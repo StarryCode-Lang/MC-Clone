@@ -5,6 +5,7 @@
 import { H } from './config';
 import { EMISSION, lightBlocks, lightExtra } from './blocks';
 import { chunks, ckey, getChunk } from './world';
+import { W } from './wasm/wasm';
 
 
 /* ============================================================
@@ -32,65 +33,80 @@ export function relightRegion(cx, cz) {
     const need = 256 * Hmax;
     if (!ch.light || ch.light.length < need) ch.light = new Uint8Array(need); // 稀疏光照数组
   }
-  // 拷贝方块数据（按行复制，只到 Hmax）
+  // 拷贝方块数据（按行复制，只到 Hmax；wasm 可用时直接写入 wasm 内存省一次拷贝）
+  const rdataT = W ? W.rdata : rdata;
   for (let ci = 0; ci < 9; ci++) {
     const ch = cls[ci];
     const bx = (ci % 3) * 16, bz = ((ci / 3) | 0) * 16;
     for (let y = 0; y < Hmax; y++) for (let z = 0; z < 16; z++) {
       const s = z * 16 + y * 256;
-      rdata.set(ch.data.subarray(s, s + 16), bx + (bz + z) * RW + y * RC);
+      rdataT.set(ch.data.subarray(s, s + 16), bx + (bz + z) * RW + y * RC);
     }
   }
-  rsky.fill(0, 0, Hmax * plane); rblk.fill(0, 0, Hmax * plane);
-  // 天空光种子：每列自上而下
-  for (let z = 0; z < RW; z++) for (let x = 0; x < RW; x++) {
-    let l = 15;
-    for (let y = Hmax - 1; y >= 0; y--) {
-      const t = rdata[x + z * RW + y * RC];
-      if (lightBlocks(t)) break;
-      l -= lightExtra(t);
-      if (l <= 0) break;
-      rsky[x + z * RW + y * RC] = l;
-    }
-  }
-  // 方块光种子（荧石 / 蜡烛），同时记录光源世界坐标（供火苗动画与动态点光）
   const ems = cls.map(() => []);
-  for (let i = 0; i < Hmax * plane; i++) {
-    const e = EMISSION[rdata[i]];
-    if (!e) continue;
-    rblk[i] = e;
-    const y = (i / RC) | 0, rem = i - y * RC, x = rem % RW, z = (rem / RW) | 0;
-    ems[((x / 16) | 0) + ((z / 16) | 0) * 3].push({ x: ox + x + 0.5, y: y + 0.5, z: oz + z + 0.5, t: rdata[i] });
-  }
-  for (let ci = 0; ci < 9; ci++) cls[ci].emitters = ems[ci];
-  // BFS 传播（先天空光后台块光，逐通道重建队列）
-  for (let channel = 0; channel < 2; channel++) {
-    const buf = channel === 0 ? rsky : rblk;
-    let q2h = 0, q2t = 0;
-    for (let i = 0; i < Hmax * plane; i++) {
-      if (channel === 0) { if (rsky[i] > 0) rqueue[q2t++] = i; }
-      else if (rblk[i] > 0) rqueue[q2t++] = i;
+  let rskyT = rsky, rblkT = rblk;
+  if (W) {
+    // —— wasm 路径：种子 + 光源列表 + BFS 全部在 wasm 内完成 ——
+    const n = W.relight(cx, cz, Hmax);
+    for (let k = 0; k < n; k++) {
+      const b = k * 20;
+      const ci = W.emit[b] | (W.emit[b + 1] << 8) | (W.emit[b + 2] << 16) | (W.emit[b + 3] << 24);
+      const t = W.emit[b + 4] | (W.emit[b + 5] << 8);
+      const x = W.emitF32[b / 4 + 2], y = W.emitF32[b / 4 + 3], z = W.emitF32[b / 4 + 4];
+      if (ci >= 0 && ci < 9) ems[ci].push({ x, y, z, t });
     }
-    while (q2h < q2t) {
-      const i = rqueue[q2h++];
-      const l = buf[i];
-      if (l <= 1) continue;
+    rskyT = W.rsky; rblkT = W.rblk;
+  } else {
+    rsky.fill(0, 0, Hmax * plane); rblk.fill(0, 0, Hmax * plane);
+    // 天空光种子：每列自上而下
+    for (let z = 0; z < RW; z++) for (let x = 0; x < RW; x++) {
+      let l = 15;
+      for (let y = Hmax - 1; y >= 0; y--) {
+        const t = rdata[x + z * RW + y * RC];
+        if (lightBlocks(t)) break;
+        l -= lightExtra(t);
+        if (l <= 0) break;
+        rsky[x + z * RW + y * RC] = l;
+      }
+    }
+    // 方块光种子（荧石 / 蜡烛），同时记录光源世界坐标（供火苗动画与动态点光）
+    for (let i = 0; i < Hmax * plane; i++) {
+      const e = EMISSION[rdata[i]];
+      if (!e) continue;
+      rblk[i] = e;
       const y = (i / RC) | 0, rem = i - y * RC, x = rem % RW, z = (rem / RW) | 0;
-      for (let d = 0; d < 6; d++) {
-        let nx = x, ny = y, nz = z;
-        if (d === 0) nx++; else if (d === 1) nx--; else if (d === 2) ny++; else if (d === 3) ny--; else if (d === 4) nz++; else nz--;
-        if (nx < 0 || nx >= RW || nz < 0 || nz >= RW || ny < 0 || ny >= Hmax) continue;
-        const ni = nx + nz * RW + ny * RC;
-        const t = rdata[ni];
-        if (lightBlocks(t)) continue;
-        const nl = l - 1 - lightExtra(t);
-        if (nl > buf[ni]) {
-          buf[ni] = nl;
-          if (q2t < rqueue.length) rqueue[q2t++] = ni;
+      ems[((x / 16) | 0) + ((z / 16) | 0) * 3].push({ x: ox + x + 0.5, y: y + 0.5, z: oz + z + 0.5, t: rdata[i] });
+    }
+    // BFS 传播（先天空光后台块光，逐通道重建队列）
+    for (let channel = 0; channel < 2; channel++) {
+      const buf = channel === 0 ? rsky : rblk;
+      let q2h = 0, q2t = 0;
+      for (let i = 0; i < Hmax * plane; i++) {
+        if (channel === 0) { if (rsky[i] > 0) rqueue[q2t++] = i; }
+        else if (rblk[i] > 0) rqueue[q2t++] = i;
+      }
+      while (q2h < q2t) {
+        const i = rqueue[q2h++];
+        const l = buf[i];
+        if (l <= 1) continue;
+        const y = (i / RC) | 0, rem = i - y * RC, x = rem % RW, z = (rem / RW) | 0;
+        for (let d = 0; d < 6; d++) {
+          let nx = x, ny = y, nz = z;
+          if (d === 0) nx++; else if (d === 1) nx--; else if (d === 2) ny++; else if (d === 3) ny--; else if (d === 4) nz++; else nz--;
+          if (nx < 0 || nx >= RW || nz < 0 || nz >= RW || ny < 0 || ny >= Hmax) continue;
+          const ni = nx + nz * RW + ny * RC;
+          const t = rdata[ni];
+          if (lightBlocks(t)) continue;
+          const nl = l - 1 - lightExtra(t);
+          if (nl > buf[ni]) {
+            buf[ni] = nl;
+            if (q2t < rqueue.length) rqueue[q2t++] = ni;
+          }
         }
       }
     }
   }
+  for (let ci = 0; ci < 9; ci++) cls[ci].emitters = ems[ci];
   // 写回各区块并检测变化（超出区块自身稀疏数组高度的写入会被忽略——那里没有方块，无需光照）
   const changedSet = new Set();
   for (let ci = 0; ci < 9; ci++) {
@@ -103,7 +119,7 @@ export function relightRegion(cx, cz) {
       const src = bx + (bz + z) * RW + y * RC;
       const dst = z * 16 + y * 256;
       for (let x = 0; x < 16; x++) {
-        const v = (rsky[src + x] << 4) | rblk[src + x];
+        const v = (rskyT[src + x] << 4) | rblkT[src + x];
         if (hadOld && ch.light[dst + x] !== v) diff = true;
         ch.light[dst + x] = v;
       }

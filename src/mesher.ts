@@ -12,6 +12,7 @@ import { chunks, ckey, getBlock, getChunk } from './world';
 import { getLightRaw, relightRegion } from './lighting';
 import { scene } from './render';
 import { SPAWN, player } from './player';
+import { W } from './wasm/wasm';
 import { frameNo } from './main';
 
 
@@ -132,7 +133,62 @@ function makeTerrainMat(opacity, transparent, side, isWater) {
 export const matOpaque = makeTerrainMat(1, false, THREE.FrontSide, false);
 const matWater = makeTerrainMat(0.72, true, THREE.DoubleSide, true);
 
+// —— wasm 网格化路径：3×3 数据/光照拷入 wasm 内存，结果切片拷回 ——
+// 与 JS 路径逐步等价；容量超限或异常时返回 null 回退 JS
+function meshWasm(c) {
+  const DSZ = 16 * 16 * 512;
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) getChunk(c.cx + dx, c.cz + dz);
+  const my = [0, 0, 0, 0, 0, 0, 0, 0, 0], ll = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const ch = chunks.get(ckey(c.cx + dx, c.cz + dz));
+    const k = (dx + 1) + (dz + 1) * 3;
+    if (!ch || !ch.data) return null;
+    W.data.set(ch.data, k * DSZ);
+    const lo = k * DSZ;
+    if (ch.light) W.light.set(ch.light, lo); else W.light.fill(0, lo, lo + DSZ);
+    my[k] = ch.maxY || 0; ll[k] = ch.light ? ch.light.length : 0;
+  }
+  const yTop = Math.min(H, (c.maxY || 0) + 1);
+  if (W.meshChunk(c.cx, c.cz, yTop, my, ll) !== 0) return null;
+  const ov = W.counts[0], ofc = W.counts[1], wv = W.counts[2], wfc = W.counts[3];
+  if (ov < 0 || wv < 0) return null;
+  return {
+    pos: W.oPos.slice(0, ov * 3), shade: W.oShade.slice(0, ov), skyl: W.oSkyl.slice(0, ov),
+    blockl: W.oBlockl.slice(0, ov), uv: W.oUv.slice(0, ov * 2), ind: W.oInd.slice(0, ofc * 6),
+    wpos: W.wPos.slice(0, wv * 3), wshade: W.wShade.slice(0, wv), wskyl: W.wSkyl.slice(0, wv),
+    wblockl: W.wBlockl.slice(0, wv), wuv: W.wUv.slice(0, wv * 2), wind: W.wInd.slice(0, wfc * 6),
+  };
+}
+
 export function buildChunkMesh(c) {
+  const r = W ? meshWasm(c) : null;
+  if (!r) { buildChunkMeshJS(c); return; }
+  const wx0 = c.cx * 16, wz0 = c.cz * 16;
+  if (c.mesh) { scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; }
+  if (c.wmesh) { scene.remove(c.wmesh); c.wmesh.geometry.dispose(); c.wmesh = null; }
+  function makeMesh(p, sh_, sl_, bl_, u_, i_, mat, order) {
+    if (!i_.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute('shade', new THREE.Float32BufferAttribute(sh_, 1));
+    g.setAttribute('skyl', new THREE.Float32BufferAttribute(sl_, 1));
+    g.setAttribute('blockl', new THREE.Float32BufferAttribute(bl_, 1));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(u_, 2));
+    // wasm 路径 i_ 是 Uint32Array：three 的 setIndex 对 TypedArray 只存不包，渲染端 attribute.array 会是 undefined
+    g.setIndex(Array.isArray(i_) ? new (THREE as any).Uint32BufferAttribute(i_, 1) : new THREE.BufferAttribute(i_ as unknown as Uint32Array, 1));
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, mat);
+    m.position.set(wx0, 0, wz0);
+    m.matrixAutoUpdate = false; m.updateMatrix();
+    m.renderOrder = order;
+    scene.add(m);
+    return m;
+  }
+  c.mesh = makeMesh(r.pos, r.shade, r.skyl, r.blockl, r.uv, r.ind, matOpaque, 0);
+  c.wmesh = makeMesh(r.wpos, r.wshade, r.wskyl, r.wblockl, r.wuv, r.wind, matWater, 1);
+}
+
+function buildChunkMeshJS(c) {
   const wx0 = c.cx * 16, wz0 = c.cz * 16;
   // 缓存 3x3 邻域的方块与光照数据（含各自 maxY：稀疏光照数组直取时做同样守卫）
   const nb = [], nbL = [], nbMY = [];

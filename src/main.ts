@@ -7,9 +7,10 @@ import { AIR, BLOCKS, CANDLE, DIRT, GLOWSTONE, GRASS, LEAVES, LOG, SAND, SNOW, S
 import { biomeAt, circleCenter, citadelCenter, colossusCenter, dungeonCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter } from './worldgen';
 import { chunkEdits, chunks, computeTops, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
-import { uDayUniform, uTimeUniform, updateChunks } from './mesher';
+import { uDayUniform, uTimeUniform, updateChunks, buildChunkMesh } from './mesher';
 import { DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, clouds, moon, renderer, scene, skyColors, skyGeo, skyWeights, smooth01, stars, sun, sunDir } from './render';
 import { raycast } from './targeting';
+import { initWasm, W } from './wasm/wasm';
 import { spawnBubbles, updateArrows, updateBubbles, updateDrops, updateFlames, updateLightUniforms, updateParticles } from './fx';
 import { _setWeather, _setWeatherT, updatePrecip, updateWeather, wCur, weather, weatherT, weatherTarget } from './weather';
 import { SPAWN, isSolid, keys, physicsStep, player, targetFov } from './player';
@@ -176,7 +177,7 @@ if (AUTOTEST) {
   tl.id = 'testlog';
   tl.style.cssText = 'position:fixed;top:8px;right:8px;z-index:9999;background:rgba(0,0,0,.75);color:#fff;font:13px Consolas,monospace;padding:8px 12px;white-space:pre;';
   document.body.appendChild(tl);
-  window.addEventListener('error', e => { tl.textContent += 'PAGEERROR: ' + e.message + ' @' + (e.filename || '') + ':' + e.lineno + '\n'; });
+  window.addEventListener('error', e => { tl.textContent += 'PAGEERROR: ' + e.message + ' @' + (e.filename || '') + ':' + e.lineno + '\n' + (e.error && e.error.stack ? String(e.error.stack).split('\n').slice(1, 4).join('\n') + '\n' : ''); });
   window.addEventListener('unhandledrejection', e => { tl.textContent += 'REJECTION: ' + (e.reason && e.reason.stack || e.reason) + '\n'; });
   const log = (name, ok, info) => {
     console.log(`TEST:${name}:${ok ? 'PASS' : 'FAIL'}${info ? ' [' + info + ']' : ''}`);
@@ -196,6 +197,28 @@ if (AUTOTEST) {
       await waitFrames(1);
       let m = 0; for (const c of chunks.values()) if (c.mesh) m++;
       if (m >= 30) break;
+    }
+    { // wasm 内核健康检查：已加载、高度与地形可用、网格化计时
+      const hx = heightAt(19, 25), hz = heightAt(25, 30);
+      const b0 = getBlock(19, hx, 25);
+      let solid = 0;
+      for (let x = -16; x < 16; x++) for (let z = -16; z < 16; z++) {
+        const bb = getBlock(x, heightAt(x, z), z);
+        if (bb !== AIR && bb !== WATER) solid++;
+      }
+      const t0 = performance.now();
+      let acc = 0;
+      for (let k = 0; k < 2000; k++) acc += heightAt(-2000 + k, 500 - k);
+      const t1 = performance.now();
+      const meshMs = W ? (() => {
+        const c = getChunk(2, 2);
+        if (!c.light) relightRegion(2, 2);
+        const t2 = performance.now();
+        buildChunkMesh(c);
+        return performance.now() - t2;
+      })() : -1;
+      const ok = !!W && hx >= 2 && hx <= 470 && b0 !== AIR && solid === 1024 && acc !== 0;
+      log('wasm-kernel', ok, `W=${W ? 'on' : 'off'} h=${hx} b=${b0} solid=${solid} heightAt2000=${(t1 - t0).toFixed(1)}ms mesh1chunk=${meshMs.toFixed(1)}ms`);
     }
     // 1. settle on ground
     let grounded = false;
@@ -539,4 +562,6 @@ if (params.get('demo') === '1') {
     }
   }
 }
+// wasm 体素内核就绪后再启动主循环（失败自动回退 JS 实现；wasm 加载在渲染第一帧前完成）
+await initWasm();
 animate();

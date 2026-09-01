@@ -6,6 +6,7 @@ import { CHUNK, H, SEA, SEED } from './config';
 import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, GLASS, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LEAVES, LOG, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, WATER, WHEAT, WOOL_RED } from './blocks';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { SPAWN } from './player';
+import { W } from './wasm/wasm';
 
 
 /* ============================================================
@@ -13,6 +14,7 @@ import { SPAWN } from './player';
 ============================================================ */
 /* —— 生物群系：平原 / 雪原 / 沼泽 / 丛林（温度+湿度噪声）—— */
 export function biomeAt(x, z) {
+  if (W) { const b = W.biomeAt(x | 0, z | 0); return b === 1 ? 'snow' : b === 2 ? 'swamp' : b === 3 ? 'jungle' : 'plains'; }
   const t = fbm(x * 0.0011 + 3000, z * 0.0011, 2, SEED ^ 0x1eaf);
   const m = fbm(x * 0.0014 - 3000, z * 0.0014, 2, SEED ^ 0x30a5);
   if (t < -0.26) return 'snow';
@@ -21,6 +23,7 @@ export function biomeAt(x, z) {
   return 'plains';
 }
 export function heightAt(x, z) {
+  if (W) return W.heightAt(x | 0, z | 0);
   const e = fbm(x * 0.004, z * 0.004, 4, SEED);
   const d = fbm(x * 0.022 + 999, z * 0.022, 2, SEED ^ 0x9e37);
   let h = 36 + Math.sign(e) * Math.pow(Math.abs(e), 1.2) * 13 + d * 2.5;
@@ -47,6 +50,7 @@ export function heightAt(x, z) {
   return h;
 }
 export function treeAt(x, z) {
+  if (W) return W.treeAt(x | 0, z | 0);
   const r = hash2(x, z, SEED ^ 0x51ab);
   const bio = biomeAt(x, z);
   const density = bio === 'jungle' ? 0.02 : bio === 'swamp' ? 0.013 : bio === 'snow' ? 0.004 : 0.009;
@@ -798,6 +802,9 @@ const bidx = (x, y, z) => x + z * 16 + y * 256;
 
 export function genChunkData(cx, cz) {
   const data = new Uint8Array(CHUNK * CHUNK * H);
+  if (W) {
+    data.set(W.genTerrain(cx, cz));
+  } else {
   // 高度缓存：预计算 18x18（含 ±1 边缘）列高，坡度判断不再重复采样噪声（性能 ×5）
   const hg = new Int16Array(18 * 18);
   for (let dz = -1; dz <= 16; dz++) for (let dx = -1; dx <= 16; dx++) {
@@ -870,6 +877,7 @@ export function genChunkData(cx, cz) {
         set(tx + dx, hh + dy, tz + dz, LEAVES, true);
       }
     }
+  }
   }
   // 村庄（在树木之后生成，可覆盖树木）
   for (let rz2 = Math.floor((cz * 16 - 24) / 160); rz2 <= Math.floor((cz * 16 + 40) / 160); rz2++)
