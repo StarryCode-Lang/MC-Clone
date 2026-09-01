@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>我的世界 — 网页版</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#000;
+    font-family:"Microsoft YaHei","Segoe UI",Arial,sans-serif; user-select:none; }
+  #game { display:block; width:100vw; height:100vh; cursor:crosshair; }
+  #hud { position:absolute; inset:0; pointer-events:none; }
+
+  /* 准星 */
+  #crosshair { position:absolute; left:50%; top:50%; width:22px; height:22px;
+    transform:translate(-50%,-50%); mix-blend-mode:difference; }
+  #crosshair::before, #crosshair::after { content:""; position:absolute; background:#ddd; }
+  #crosshair::before { left:50%; top:0; width:2px; height:100%; transform:translateX(-50%); }
+  #crosshair::after { top:50%; left:0; height:2px; width:100%; transform:translateY(-50%); }
+
+  /* 快捷栏 */
+  #hotbar { position:absolute; left:50%; bottom:10px; transform:translateX(-50%);
+    display:flex; gap:2px; padding:3px; background:rgba(0,0,0,0.35);
+    border:2px solid rgba(0,0,0,0.45); border-radius:4px; }
+  .slot { position:relative; width:52px; height:52px; background:rgba(30,30,30,0.55);
+    border:2px solid #6f6f6f; box-shadow:inset 0 0 0 1px rgba(255,255,255,0.08); }
+  .slot.sel { border-color:#fff; box-shadow:0 0 6px rgba(255,255,255,0.7), inset 0 0 0 1px #fff; }
+  .slot canvas { position:absolute; left:0; top:0; width:48px; height:48px;
+    image-rendering:pixelated; }
+  .slot .count { position:absolute; right:3px; bottom:1px; font-size:14px; font-weight:700;
+    color:#fff; text-shadow:1px 1px 0 #000, 2px 2px 0 rgba(0,0,0,0.5); }
+
+  #tooltip { position:absolute; left:50%; bottom:78px; transform:translateX(-50%);
+    font-size:16px; font-weight:600; color:#fff; text-shadow:2px 2px 0 rgba(0,0,0,0.7);
+    opacity:0; transition:opacity .4s; }
+
+  /* 生存状态条（血量 / 饥饿 / 氧气） */
+  #status { position:absolute; left:50%; bottom:72px; transform:translateX(-50%);
+    width:384px; height:44px; pointer-events:none; }
+  .statRow { position:absolute; display:flex; gap:1px; }
+  #hearts { left:0; bottom:0; }
+  #hunger { right:0; bottom:0; flex-direction:row-reverse; }
+  #airRow { right:0; bottom:24px; flex-direction:row-reverse; }
+  .statRow canvas { width:18px; height:16px; image-rendering:pixelated; }
+
+  #compassWrap { position:absolute; top:10px; right:10px; pointer-events:none; }
+  #compass { width:72px; height:72px; }
+
+  /* 地图界面 */
+  #mapOverlay { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    flex-direction:column; gap:10px; background:rgba(6,10,18,0.8); pointer-events:auto; z-index:30; }
+  #mapPanel { display:flex; flex-direction:column; align-items:center; gap:8px; padding:14px 18px;
+    background:rgba(16,18,26,0.94); border:2px solid #565a6e; border-radius:8px; }
+  #mapTitleEl { color:#fff; font-size:15px; font-weight:700; letter-spacing:3px; }
+  #mapCanvas { width:512px; height:512px; image-rendering:pixelated; border:2px solid #565a6e;
+    background:#0a0e16; }
+  #mapHintEl { color:#9a9aa8; font-size:12px; }
+
+  /* 受伤红闪 / 死亡界面 */
+  #hurtFlash { position:absolute; inset:0; opacity:0; transition:opacity .45s;
+    background:radial-gradient(rgba(255,30,30,0.4), rgba(130,0,0,0.55)); pointer-events:none; }
+  #deathScreen { position:absolute; inset:0; display:none; flex-direction:column;
+    align-items:center; justify-content:center; gap:24px;
+    background:rgba(110,0,0,0.55); pointer-events:auto; z-index:40; }
+  #deathScreen h1 { font-size:58px; color:#fff; letter-spacing:8px;
+    text-shadow:4px 4px 0 rgba(0,0,0,0.6); }
+
+  /* 创造模式物品库 */
+  #invPanel { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    display:none; flex-direction:column; align-items:center; gap:10px; padding:16px 20px;
+    background:rgba(16,18,26,0.93); border:2px solid #565a6e; border-radius:8px;
+    pointer-events:auto; z-index:20; }
+  #invPanel.open { display:flex; }
+  #invPanel .invTitle { color:#fff; font-size:15px; font-weight:700; letter-spacing:3px; }
+  #invGrid { display:grid; grid-template-columns:repeat(8,54px); gap:4px; }
+  .invSlot { width:54px; height:54px; background:rgba(0,0,0,0.4); border:2px solid #5a5a5a;
+    cursor:pointer; }
+  .invSlot:hover { border-color:#fff; background:rgba(255,255,255,0.12); }
+  .invSlot canvas { width:50px; height:50px; image-rendering:pixelated; }
+  #invPanel .invHint { color:#9a9aa8; font-size:12px; }
+
+  /* 提示气泡 */
+  #toast { position:absolute; left:50%; top:16%; transform:translateX(-50%); font-size:17px;
+    font-weight:700; color:#fff; text-shadow:2px 2px 0 rgba(0,0,0,0.7);
+    background:rgba(0,0,0,0.45); padding:8px 22px; border-radius:6px;
+    opacity:0; transition:opacity .35s; white-space:nowrap; }
+
+  /* ===== 主菜单 / 设置 / 帮助 ===== */
+  #overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    background:rgba(8,12,24,0.62); cursor:default; pointer-events:auto; }
+  .menuView { display:flex; flex-direction:column; align-items:center; gap:14px; }
+  .menuView h1 { font-size:64px; letter-spacing:14px; color:#fff; padding-left:14px;
+    text-shadow:4px 4px 0 #3a3a3a, 6px 6px 0 rgba(0,0,0,0.6); font-weight:800; }
+  .menuView h2 { font-size:34px; letter-spacing:10px; color:#fff; padding-left:10px;
+    text-shadow:3px 3px 0 rgba(0,0,0,0.6); font-weight:800; margin-bottom:6px; }
+  .menuView .sub { color:#ffe37a; font-size:16px; font-weight:600;
+    text-shadow:2px 2px 0 rgba(0,0,0,0.8); animation:pulse 1.6s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.45} }
+  .btns { display:flex; flex-direction:column; gap:10px; margin-top:8px; }
+  .mcbtn { width:280px; padding:11px 0; font-size:17px; font-weight:700; letter-spacing:6px;
+    color:#fff; text-shadow:2px 2px 0 rgba(0,0,0,0.7); cursor:pointer;
+    background:linear-gradient(#8a8a8a,#6e6e6e); border:2px solid #000;
+    box-shadow:inset 2px 2px 0 rgba(255,255,255,0.45), inset -2px -2px 0 rgba(0,0,0,0.45); }
+  .mcbtn:hover { background:linear-gradient(#9fb2e6,#7286c9); }
+  .mcbtn:active { box-shadow:inset -2px -2px 0 rgba(255,255,255,0.35), inset 2px 2px 0 rgba(0,0,0,0.45); }
+  .menuView .controls { display:grid; grid-template-columns:auto auto; gap:4px 22px;
+    color:#cfcfcf; font-size:14px; text-shadow:1px 1px 0 #000;
+    background:rgba(0,0,0,0.35); padding:14px 22px; border-radius:6px; }
+  .menuView .controls b { color:#fff; }
+  .menuView .hint { color:#8a8a8a; font-size:13px; }
+  /* 设置界面 */
+  .setRows { display:flex; flex-direction:column; gap:12px; background:rgba(0,0,0,0.35);
+    padding:18px 26px; border-radius:6px; min-width:460px; }
+  .setRow { display:grid; grid-template-columns:110px 1fr 64px; align-items:center; gap:12px;
+    color:#ddd; font-size:14px; text-shadow:1px 1px 0 #000; }
+  .setRow select { background:#3a3a44; color:#fff; border:2px solid #000; padding:4px 6px;
+    font-size:14px; outline:none; }
+  .setRow input[type=range] { width:100%; accent-color:#8fb1ff; }
+  .setRow .val { text-align:right; color:#ffe37a; font-weight:700; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+  <div id="waterOverlay"></div>
+  <div id="crosshair"></div>
+  <div id="debug"></div>
+  <div id="compassWrap"><canvas id="compass" width="72" height="72"></canvas></div>
+  <div id="tooltip"></div>
+  <div id="hotbar"></div>
+  <div id="status">
+    <div class="statRow" id="hearts"></div>
+    <div class="statRow" id="airRow"></div>
+    <div class="statRow" id="hunger"></div>
+  </div>
+  <div id="hurtFlash"></div>
+  <div id="mapOverlay">
+    <div id="mapPanel">
+      <div id="mapTitleEl">地 图</div>
+      <canvas id="mapCanvas" width="512" height="512"></canvas>
+      <div id="mapHintEl">Tab 关闭 · 白箭头 = 你 · 红点 = 出生点 · 黄 = 村庄 · 白块 = 天空之城</div>
+    </div>
+  </div>
+  <div id="deathScreen">
+    <h1 id="deathTitle">你死了！</h1>
+    <div id="deathCause" style="color:#ffd7d7;font-size:16px;text-shadow:1px 1px 0 #000;"></div>
+    <button id="btnRespawn" class="mcbtn">重 生</button>
+  </div>
+  <div id="toast"></div>
+  <div id="invPanel">
+    <div class="invTitle" id="invTitleEl">创造模式物品库</div>
+    <div id="invGrid"></div>
+    <div class="invHint" id="invHintEl">点击物品 → 放入当前选中的快捷栏格子（数字键 / 滚轮切换格子） · 按 E 关闭</div>
+  </div>
+
+  <div id="overlay">
+    <!-- 主菜单 -->
+    <div id="menuMain" class="menuView">
+      <h1 id="menuTitle">我的世界</h1>
+      <div class="sub" id="menuSub">— 程序化生成的平原世界，随你自由改造 —</div>
+      <div class="btns">
+        <button id="btnPlay" class="mcbtn">开始游戏</button>
+        <button id="btnSpawn" class="mcbtn">回到出生点</button>
+        <button id="btnSettings" class="mcbtn">设 置</button>
+        <button id="btnHelp" class="mcbtn">帮 助</button>
+      </div>
+      <div class="hint" id="menuHint">V 切换生存 / 创造 · E 物品库 · 双击空格飞行 · F5 视角 · M 音效</div>
+    </div>
+    <!-- 设置 -->
+    <div id="menuSettings" class="menuView" style="display:none">
+      <h2 id="settingsTitle">设 置</h2>
+      <div class="setRows">
+        <div class="setRow"><label id="setResL">渲染分辨率</label>
+          <select id="setRes">
+            <option value="1">标准（100%，最快）</option>
+            <option value="1.5">高清（150%）</option>
+            <option value="2">超清（200%，推荐）</option>
+            <option value="3">极致（300%，需强显卡）</option>
+          </select><span class="val" id="setResV"></span></div>
+        <div class="setRow"><label id="setRdL">视距（渲染距离）</label>
+          <select id="setRd">
+            <option value="8">近（8 区块）</option>
+            <option value="16">远（16 区块）</option>
+            <option value="24">超远（24 区块）</option>
+            <option value="32">极远（32 区块）</option>
+            <option value="48">无尽（48 区块）</option>
+            <option value="64">天际（64 区块 = 1024 格）</option>
+            <option value="96" selected>苍穹（96 区块 = 1536 格，推荐）</option>
+            <option value="128">无穷（128 区块 = 2048 格，需强机）</option>
+          </select><span class="val" id="setRdV"></span></div>
+        <div class="setRow"><label id="setSensL">视角灵敏度</label>
+          <input id="setSens" type="range" min="0.4" max="2" step="0.1"><span class="val" id="setSensV"></span></div>
+        <div class="setRow"><label id="setFovL">视野 (FOV)</label>
+          <input id="setFov" type="range" min="60" max="100" step="1"><span class="val" id="setFovV"></span></div>
+        <div class="setRow"><label id="setBobL">镜头摆动</label>
+          <select id="setBob"><option value="1">开</option><option value="0">关</option></select><span class="val"></span></div>
+        <div class="setRow"><label id="setVolL">音效音量</label>
+          <input id="setVol" type="range" min="0" max="1" step="0.05"><span class="val" id="setVolV"></span></div>
+        <div class="setRow"><label id="setLangL">语言 Language</label>
+          <select id="setLang"><option value="zh">中文</option><option value="en">English</option></select><span class="val"></span></div>
+      </div>
+      <button id="btnSetBack" class="mcbtn">返 回</button>
+    </div>
+    <!-- 帮助 -->
+    <div id="menuHelp" class="menuView" style="display:none">
+      <h2 id="helpTitle">帮 助</h2>
+      <div class="controls" id="helpGrid"></div>
+      <div class="hint" id="helpTipEl">光线系统：阳光洒向地表，深洞与矿道会变暗；放置荧石或蜡烛可以照亮黑暗。</div>
+      <button id="btnHelpBack" class="mcbtn">返 回</button>
+    </div>
+  </div>
+</div>
+<script src="./three.min.js"></script>
+<script>
+// 全局错误捕获（写入 DOM，便于无头调试）
+window.addEventListener('error', function (e) {
+  var d = document.createElement('div');
+  d.id = 'errtrap';
+  d.style.cssText = 'position:fixed;left:0;bottom:0;z-index:99999;background:#300;color:#fff;font:12px monospace;padding:6px;max-width:100vw;white-space:pre-wrap;';
+  d.textContent = 'PAGE ERROR: ' + e.message + ' @' + (e.filename || '?') + ':' + e.lineno + ':' + e.colno + '\n' + (e.error && e.error.stack ? String(e.error.stack).slice(0, 900) : '');
+  document.body.appendChild(d);
+});
+</script>
+<!-- 依赖顺序加载（经典脚本共享全局作用域；顺序不可调换） -->
+<!-- ?v= 版本号：每次发布必须整体递增，否则浏览器会缓存旧模块导致"改了没生效" -->
+<script src="./three.min.js"></script>
+<script src="./js/config.js?v=46"></script>
+<script src="./js/blocks.js?v=46"></script>
+<script src="./js/noise.js?v=46"></script>
+<script src="./js/atlas.js?v=46"></script>
+<script src="./js/worldgen.js?v=46"></script>
+<script src="./js/world.js?v=46"></script>
+<script src="./js/lighting.js?v=46"></script>
+<script src="./js/mesher.js?v=46"></script>
+<script src="./js/render.js?v=46"></script>
+<script src="./js/targeting.js?v=46"></script>
+<script src="./js/fx.js?v=46"></script>
+<script src="./js/weather.js?v=46"></script>
+<script src="./js/player.js?v=46"></script>
+<script src="./js/inventory.js?v=46"></script>
+<script src="./js/creative.js?v=46"></script>
+<script src="./js/menus.js?v=46"></script>
+<script src="./js/map.js?v=46"></script>
+<script src="./js/entities.js?v=46"></script>
+<script src="./js/input.js?v=46"></script>
+<script src="./js/interaction.js?v=46"></script>
+<script src="./js/audio.js?v=46"></script>
+<script src="./js/survival.js?v=46"></script>
+<script src="./main.js?v=46"></script>
+</body>
+</html>

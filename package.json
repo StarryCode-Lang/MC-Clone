@@ -1,0 +1,17 @@
+{
+  "name": "minecraft-clone",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite --port 8765 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --port 8765 --strictPort",
+    "typecheck": "tsc --noEmit",
+    "test": "node test/autotest_full.js"
+  },
+  "dependencies": {
+    "three": "^0.185.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.2.2"
+  }
+}
