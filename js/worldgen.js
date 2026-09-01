@@ -1,0 +1,880 @@
+/* 我的世界 — 网页版
+ * 世界生成：地形 / 群系 / 全部遗迹与奇观结构
+ * 加载顺序见 index.html（依赖前序模块的全局符号）
+ */
+
+/* ============================================================
+   WORLD GENERATION
+============================================================ */
+/* —— 生物群系：平原 / 雪原 / 沼泽 / 丛林（温度+湿度噪声）—— */
+function biomeAt(x, z) {
+  const t = fbm(x * 0.0011 + 3000, z * 0.0011, 2, SEED ^ 0x1eaf);
+  const m = fbm(x * 0.0014 - 3000, z * 0.0014, 2, SEED ^ 0x30a5);
+  if (t < -0.26) return 'snow';
+  if (t > 0.2 && m > 0.02) return 'jungle';
+  if (m > 0.24 && t >= -0.26 && t <= 0.2) return 'swamp';
+  return 'plains';
+}
+function heightAt(x, z) {
+  const e = fbm(x * 0.004, z * 0.004, 4, SEED);
+  const d = fbm(x * 0.022 + 999, z * 0.022, 2, SEED ^ 0x9e37);
+  let h = 36 + Math.sign(e) * Math.pow(Math.abs(e), 1.2) * 13 + d * 2.5;
+  // 局部大山丘（参考图1：陡峭草坡与露崖）
+  const m = fbm(x * 0.0028 + 500, z * 0.0028, 2, SEED ^ 0x5151);
+  if (m > 0.16) h += (m - 0.16) * 62;
+  // 壮观山脉链：区域面具 × 脊状噪声，山峰可达 260+ 格（雪顶）
+  const mMask = fbm(x * 0.0009 + 9100, z * 0.0009, 2, SEED ^ 0x4d63);
+  if (mMask > 0.15) {
+    const ridge = 1 - Math.abs(fbm(x * 0.006 + 555, z * 0.006, 3, SEED ^ 0x7331));
+    h += Math.pow(ridge, 1.7) * (mMask - 0.15) * 520;
+  }
+  // 河流：噪声零交叉切割河谷（低地成河，山地成峡谷）
+  const riv = fbm(x * 0.0013 + 7777, z * 0.0013 - 7777, 2, SEED ^ 0x5177);
+  const rf = Math.max(0, Math.min(1, (0.045 - Math.abs(riv)) / 0.045));
+  if (rf > 0 && h > SEA - 3) h = h * (1 - rf) + Math.min(h, SEA - 2) * rf;
+  // 群系调整：沼泽压平贴海并带水洼，丛林略高
+  const bio = biomeAt(x, z);
+  if (bio === 'swamp') {
+    h = Math.round((h - (SEA + 1)) * 0.22) + SEA + 1;
+    if (vnoise(x * 0.07, z * 0.07, SEED ^ 0xb105) < -0.52) h = SEA - 1; // 连片水洼
+  } else if (bio === 'jungle') h += 2;
+  h = Math.floor(Math.max(2, Math.min(470, h)));
+  return h;
+}
+function treeAt(x, z) {
+  const r = hash2(x, z, SEED ^ 0x51ab);
+  const bio = biomeAt(x, z);
+  const density = bio === 'jungle' ? 0.02 : bio === 'swamp' ? 0.013 : bio === 'snow' ? 0.004 : 0.009;
+  if (r >= density) return 0; // 密度判断前置：绝大多数列到此为止（性能）
+  const th0 = heightAt(x, z);
+  if (th0 <= SEA + 2 || th0 > 90) return 0; // 只长在低地草地上（不在沙滩/高山）
+  return bio === 'jungle' ? 8 + ((r * 10000) | 0) % 4 : 5 + ((r * 10000) | 0) % 3;
+}
+
+/* —— 村庄（随机生成：中央水井 / 木屋 / 农田 / 室内蜡烛与宝箱）—— */
+function villageCenter(rx, rz) {
+  const r = hash2(rx, rz, SEED ^ 0x8128);
+  if (r > 0.55) return null;
+  const vx = rx * 128 + 16 + ((r * 9973) | 0) % 96;
+  const vz = rz * 128 + 16 + ((r * 7919) | 0) % 96;
+  if (biomeAt(vx, vz) !== 'plains') return null;
+  const h0 = heightAt(vx, vz);
+  if (h0 <= SEA + 2) return null;
+  for (const [dx, dz] of [[9, 0], [-9, 0], [0, 9], [0, -9], [7, 7], [-7, -7], [8, -8], [-8, 8]]) {
+    if (Math.abs(heightAt(vx + dx, vz + dz) - h0) > 3) return null;
+  }
+  return { x: vx, z: vz, h: h0, n: 6 + ((r * 13131) | 0) % 4 };
+}
+function villageNear(x, z) {
+  const rx = Math.floor(x / 128), rz = Math.floor(z / 128);
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const v = villageCenter(rx + dx, rz + dz);
+    if (v) return v;
+  }
+  return null;
+}
+function stampHouse(set, bx, bh, bz) {
+  const w = 2;
+  for (let dx = -w; dx <= w; dx++) for (let dz = -w; dz <= w; dz++) {
+    for (let dy = 1; dy <= 4; dy++) set(bx + dx, bh + dy, bz + dz, AIR, false); // 清空
+    set(bx + dx, bh, bz + dz, COBBLE, false);                                  // 地板
+    for (let dy = 1; dy <= 2; dy++) set(bx + dx, bh - dy, bz + dz, COBBLE, false); // 地基
+  }
+  for (let dy = 1; dy <= 3; dy++) for (let dx = -w; dx <= w; dx++) for (let dz = -w; dz <= w; dz++) {
+    if (Math.abs(dx) !== w && Math.abs(dz) !== w) continue;
+    set(bx + dx, bh + dy, bz + dz, PLANKS, false);
+  }
+  for (const [dx, dz] of [[-w, -w], [w, -w], [-w, w], [w, w]]) for (let dy = 1; dy <= 4; dy++) set(bx + dx, bh + dy, bz + dz, LOG, false);
+  set(bx, bh + 1, bz + w, AIR, false); set(bx, bh + 2, bz + w, AIR, false); // 门
+  set(bx - w, bh + 2, bz, GLASS, false); set(bx + w, bh + 2, bz, GLASS, false); set(bx, bh + 2, bz - w, GLASS, false); // 窗
+  for (let dx = -w; dx <= w; dx++) for (let dz = -w; dz <= w; dz++) set(bx + dx, bh + 4, bz + dz, PLANKS, false);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) set(bx + dx, bh + 5, bz + dz, PLANKS, false);
+  set(bx - 1, bh + 1, bz - 1, CANDLE, false); // 室内蜡烛
+  set(bx + 1, bh + 1, bz - 1, CHEST, false);  // 宝箱
+  set(bx, bh + 1, bz - 1, BOOKSHELF, false);  // 书架
+}
+function stampFarm(set, bx, fh, bz) {
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+    const edge = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+    set(bx + dx, fh, bz + dz, edge ? COBBLE : DIRT, false);
+    for (let dy = 1; dy <= 3; dy++) set(bx + dx, fh + dy, bz + dz, AIR, false);
+    if (!edge) {
+      if (dx === 0) set(bx + dx, fh, bz + dz, WATER, false);
+      else set(bx + dx, fh + 1, bz + dz, WHEAT, true);
+    }
+  }
+}
+function stampVillage(data, cx, cz, v) {
+  // 太远则跳过（建筑/农田最大半径约 20）
+  if (v.x < cx * 16 - 24 || v.x > cx * 16 + 40 || v.z < cz * 16 - 24 || v.z > cz * 16 + 40) return;
+  const set = (wx, wy, wz, t, onlyAir) => {
+    if (((wx >> 4) !== cx) || ((wz >> 4) !== cz) || wy < 0 || wy >= H) return;
+    const i = bidx(wx & 15, wy, wz & 15);
+    if (onlyAir && data[i] !== AIR) return;
+    data[i] = t;
+  };
+  const wh = v.h;
+  // 中央水井
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    set(v.x + dx, wh, v.z + dz, COBBLE, false);
+    set(v.x + dx, wh - 1, v.z + dz, COBBLE, false);
+  }
+  set(v.x, wh, v.z, WATER, false); set(v.x, wh - 1, v.z, WATER, false);
+  for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    set(v.x + dx, wh + 1, v.z + dz, LOG, true);
+    set(v.x + dx, wh + 2, v.z + dz, LOG, true);
+  }
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) set(v.x + dx, wh + 3, v.z + dz, PLANKS, true);
+  // 村庄路灯（木柱 + 荧石）
+  for (const [lx, lz] of [[-6, 0], [6, 0], [0, -6], [0, 6]]) {
+    for (let dy = 1; dy <= 3; dy++) set(v.x + lx, wh + dy, v.z + lz, LOG, true);
+    set(v.x + lx, wh + 4, v.z + lz, GLOWSTONE, true);
+  }
+  // 建筑
+  for (let i = 0; i < v.n; i++) {
+    const a = hash2(v.x + i * 31, v.z + i * 17, SEED ^ 0x1234) * Math.PI * 2;
+    const dist = 9 + hash2(v.x + i, v.z - i, SEED ^ 0x5678) * 7;
+    const bx = Math.round(v.x + Math.cos(a) * dist), bz = Math.round(v.z + Math.sin(a) * dist);
+    const bh = heightAt(bx, bz);
+    if (bh <= SEA + 1) continue;
+    stampHouse(set, bx, bh, bz);
+  }
+  // 农田
+  const fx = v.x + Math.round(Math.cos(1.1) * 13), fz = v.z + Math.round(Math.sin(1.1) * 13);
+  stampFarm(set, fx, heightAt(fx, fz), fz);
+  // 现代瞭望塔（螺旋台阶 + 玻璃围栏 + 荧石信标）
+  const twx = v.x + Math.round(Math.cos(2.6) * 10), twz = v.z + Math.round(Math.sin(2.6) * 10);
+  const twb = heightAt(twx, twz);
+  const towerH = 9;
+  for (let dy = 0; dy <= towerH; dy++) for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) set(twx + dx, twb + dy, twz + dz, COBBLE, false);
+  for (let k = 1; k <= towerH; k++) {
+    const a = k * 0.9;
+    set(twx + Math.round(Math.cos(a) * 2.6), twb + k, twz + Math.round(Math.sin(a) * 2.6), COBBLE, false);
+  }
+  for (let dx = -1; dx <= 2; dx++) for (let dz = -1; dz <= 2; dz++) {
+    set(twx + dx, twb + towerH + 1, twz + dz, PLANKS, false);
+    const edge = dx === -1 || dx === 2 || dz === -1 || dz === 2;
+    const corner = (dx === -1 || dx === 2) && (dz === -1 || dz === 2);
+    if (edge) set(twx + dx, twb + towerH + 2, twz + dz, corner ? GLOWSTONE : GLASS, false);
+  }
+}
+/* —— 文明遗迹：荒废遗迹（老）/ 天空之城（未来，含天梯）/ 地下遗迹 —— */
+function ruinCenter(rx, rz) {
+  const r = hash2(rx * 3 + 1, rz * 3 + 2, SEED ^ 0x9e01);
+  if (r > 0.65) return null;
+  const x = rx * 72 + 10 + ((r * 7907) | 0) % 52;
+  const z = rz * 72 + 10 + ((r * 6151) | 0) % 52;
+  const h = heightAt(x, z);
+  if (h <= SEA + 2) return null;
+  return { x, z, h };
+}
+function skyCenter(rx, rz) {
+  const r = hash2(rx * 5 + 3, rz * 5 + 4, SEED ^ 0x7ace);
+  if (r > 0.75) return null;
+  const x = rx * 160 + 24 + ((r * 5381) | 0) % 112;
+  const z = rz * 160 + 24 + ((r * 3313) | 0) % 112;
+  const gy = heightAt(x, z);
+  if (gy <= SEA + 1) return null;
+  return { x, z, gy, iy: Math.min(H - 10, 300 + ((r * 1200) | 0) % 150) }; // 天空之城：300-450 格高空
+}
+function dungeonCenter(rx, rz) {
+  const r = hash2(rx * 7 + 5, rz * 7 + 6, SEED ^ 0xd06e);
+  if (r > 0.72) return null;
+  const x = rx * 64 + 8 + ((r * 4271) | 0) % 48;
+  const z = rz * 64 + 8 + ((r * 2971) | 0) % 48;
+  if (heightAt(x, z) <= SEA + 3) return null;
+  return { x, z, y: 10 + ((r * 991) | 0) % 7 };
+}
+function makeSet(data, cx, cz) {
+  return (wx, wy, wz, t, onlyAir) => {
+    if (((wx >> 4) !== cx) || ((wz >> 4) !== cz) || wy < 0 || wy >= H) return;
+    const i = bidx(wx & 15, wy, wz & 15);
+    if (onlyAir && data[i] !== AIR) return;
+    data[i] = t;
+  };
+}
+function stampRuins(data, cx, cz, s) {
+  if (s.x < cx * 16 - 26 || s.x > cx * 16 + 42 || s.z < cz * 16 - 26 || s.z > cz * 16 + 42) return;
+  const set = makeSet(data, cx, cz);
+  // 断壁残垣 17x17（高度随机 = 风化残破）
+  for (let dx = -8; dx <= 8; dx++) for (let dz = -8; dz <= 8; dz++) {
+    if (Math.abs(dx) !== 8 && Math.abs(dz) !== 8) continue;
+    const wallH = (hash2(s.x + dx, s.z + dz, SEED ^ 0x71) * 10) | 0;
+    for (let dy = 1; dy <= wallH; dy++) {
+      const t = hash2(s.x + dx * 7, s.z + dz * 3 + dy, SEED ^ 0x72) < 0.3 ? MOSS_COBBLE : STONE_BRICKS;
+      set(s.x + dx, s.h + dy, s.z + dz, t, true);
+    }
+  }
+  // 八柱残环
+  for (let k = 0; k < 8; k++) {
+    const a = k / 8 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * 5), pz = s.z + Math.round(Math.sin(a) * 5);
+    const ph = 5 + ((hash2(px, pz, SEED ^ 0x76) * 6) | 0);
+    for (let dy = 1; dy <= ph; dy++) set(px, s.h + dy, pz, STONE_BRICKS, true);
+  }
+  // 中央祭坛 + 宝箱（60%）
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) set(s.x + dx, s.h + 1, s.z + dz, STONE_BRICKS, false);
+  if (hash2(s.x, s.z, SEED ^ 0x74) < 0.6) set(s.x, s.h + 2, s.z, CHEST, false);
+}
+function stampSky(data, cx, cz, s) {
+  if (s.x < cx * 16 - 48 || s.x > cx * 16 + 64 || s.z < cz * 16 - 48 || s.z > cz * 16 + 64) return;
+  const set = makeSet(data, cx, cz);
+  const iy = s.iy;
+  for (let dx = -32; dx <= 32; dx++) for (let dz = -32; dz <= 32; dz++) set(s.x + dx, iy, s.z + dz, QUARTZ, false);
+  for (let dy = 1; dy <= 4; dy++) for (let dx = -32; dx <= 32; dx++) for (let dz = -32; dz <= 32; dz++) set(s.x + dx, iy + dy, s.z + dz, AIR, false);
+  for (let dx = -32; dx <= 32; dx++) for (let dz = -32; dz <= 32; dz++) {
+    if (Math.abs(dx) !== 32 && Math.abs(dz) !== 32) continue;
+    set(s.x + dx, iy + 1, s.z + dz, QUARTZ, true);
+  }
+  for (const [dx, dz] of [[-32, -32], [32, -32], [-32, 32], [32, 32]]) set(s.x + dx, iy + 2, s.z + dz, GLOWSTONE, true);
+  // 中央小屋 7x7
+  for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
+    if (Math.abs(dx) !== 3 && Math.abs(dz) !== 3) continue;
+    for (let dy = 1; dy <= 2; dy++) set(s.x + dx, iy + dy, s.z + dz, QUARTZ, true);
+  }
+  set(s.x, iy + 1, s.z + 3, AIR, true); set(s.x, iy + 2, s.z + 3, AIR, true);
+  set(s.x - 3, iy + 2, s.z, GLASS, true); set(s.x + 3, iy + 2, s.z, GLASS, true); set(s.x, iy + 2, s.z - 3, GLASS, true);
+  for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) set(s.x + dx, iy + 3, s.z + dz, QUARTZ, true);
+  set(s.x - 1, iy + 1, s.z - 1, CANDLE, true);
+  set(s.x + 1, iy + 1, s.z + 1, CHEST, true); // 小屋宝箱
+  // 天梯：中央石英超高石柱 + 螺旋石砖台阶（可跳攀，直上云霄）
+  for (let dy = s.gy + 1; dy < iy; dy++) {
+    for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) set(s.x + dx, dy, dz + s.z, QUARTZ, false);
+  }
+  const steps = iy - s.gy - 1;
+  for (let k = 1; k <= steps; k++) {
+    const a = k * 0.85;
+    set(s.x + Math.round(Math.cos(a) * 2.6), s.gy + k, s.z + Math.round(Math.sin(a) * 2.6), STONE_BRICKS, false);
+  }
+  // 岛缘飞瀑：一道水幕自岛底直落地面（塔底荧石照明）
+  const wfx = s.x + 24, wfz = s.z + 12;
+  for (let dy = s.gy + 1; dy < iy; dy++) set(wfx, dy, wfz, WATER, false);
+  set(wfx, s.gy, wfz, GLOWSTONE, false);
+}
+function stampDungeon(data, cx, cz, s) {
+  if (s.x < cx * 16 - 24 || s.x > cx * 16 + 40 || s.z < cz * 16 - 24 || s.z > cz * 16 + 40) return;
+  const set = makeSet(data, cx, cz);
+  const y0 = s.y;
+  for (let dx = -6; dx <= 6; dx++) for (let dz = -6; dz <= 6; dz++) for (let dy = 0; dy <= 6; dy++) {
+    const shell = Math.abs(dx) === 6 || Math.abs(dz) === 6 || dy === 0 || dy === 6;
+    const t = shell ? (hash2(s.x + dx * 5, s.z + dz * 3 + dy, SEED ^ 0xd1) < 0.35 ? MOSS_COBBLE : COBBLE) : AIR;
+    set(s.x + dx, y0 + dy, s.z + dz, t, false);
+  }
+  set(s.x - 4, y0 + 6, s.z - 4, GLOWSTONE, false);
+  set(s.x + 4, y0 + 6, s.z + 4, GLOWSTONE, false);
+  set(s.x - 4, y0 + 1, s.z + 4, CHEST, true);
+  set(s.x + 4, y0 + 1, s.z - 4, CHEST, true);
+  set(s.x, y0 + 1, s.z, CANDLE, true);
+}
+/* —— 金字塔（宏伟古代建筑，内藏隐藏宝室）—— */
+function pyramidCenter(rx, rz) {
+  const r = hash2(rx * 11 + 7, rz * 11 + 8, SEED ^ 0x9a9d);
+  if (r > 0.6) return null;
+  const x = rx * 144 + 16 + ((r * 8191) | 0) % 112;
+  const z = rz * 144 + 16 + ((r * 4409) | 0) % 112;
+  const h = heightAt(x, z);
+  if (h <= SEA + 2) return null;
+  if (Math.abs(heightAt(x + 29, z) - h) > 6 || Math.abs(heightAt(x - 29, z) - h) > 6) return null;
+  return { x, z, h };
+}
+function stampPyramid(data, cx, cz, s) {
+  if (s.x < cx * 16 - 46 || s.x > cx * 16 + 62 || s.z < cz * 16 - 46 || s.z > cz * 16 + 62) return;
+  const set = makeSet(data, cx, cz);
+  for (let dx = -29; dx <= 29; dx++) for (let dz = -29; dz <= 29; dz++) for (let dy = 1; dy <= 30; dy++) set(s.x + dx, s.h + dy, s.z + dz, AIR, false);
+  for (let li = 0; li < 29; li++) {
+    const r2 = 29 - li, y = s.h + li + 1, t = (li % 3 === 2) ? STONE_BRICKS : SANDSTONE;
+    for (let dx = -r2; dx <= r2; dx++) for (let dz = -r2; dz <= r2; dz++) {
+      if (Math.abs(dx) === r2 && Math.abs(dz) === r2) continue;
+      set(s.x + dx, y, s.z + dz, t, false);
+    }
+  }
+  // 隐藏宝室（地基下方）
+  for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
+    set(s.x + dx, s.h - 1, s.z + dz, AIR, false);
+    set(s.x + dx, s.h - 2, s.z + dz, AIR, false);
+    set(s.x + dx, s.h - 3, s.z + dz, COBBLE, false);
+  }
+  set(s.x, s.h - 2, s.z, GLOWSTONE, false);
+  set(s.x - 3, s.h - 1, s.z + 3, CHEST, false);
+  set(s.x + 3, s.h - 1, s.z - 3, CHEST, false);
+  // 鎏金塔尖 + 正面荧石圣眼（夜间远远可见）
+  for (let dy = 0; dy < 5; dy++) set(s.x, s.h + 30 + dy, s.z, GOLD_BLOCK, false);
+  set(s.x - 6, s.h + 21, s.z - 9, GLOWSTONE, false);
+  set(s.x + 6, s.h + 21, s.z - 9, GLOWSTONE, false);
+  set(s.x, s.h - 1, s.z, CANDLE, false);
+}
+/* —— 巨石阵（神秘石环 + 中央烛台）—— */
+function circleCenter(rx, rz) {
+  const r = hash2(rx * 13 + 9, rz * 13 + 10, SEED ^ 0x51c5);
+  if (r > 0.65) return null;
+  const x = rx * 96 + 12 + ((r * 6271) | 0) % 72;
+  const z = rz * 96 + 12 + ((r * 1471) | 0) % 72;
+  const h = heightAt(x, z);
+  if (h <= SEA + 3) return null;
+  return { x, z, h };
+}
+function stampCircle(data, cx, cz, s) {
+  if (s.x < cx * 16 - 30 || s.x > cx * 16 + 46 || s.z < cz * 16 - 30 || s.z > cz * 16 + 46) return;
+  const set = makeSet(data, cx, cz);
+  for (let k = 0; k < 16; k++) {
+    const a = k / 16 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * 14), pz = s.z + Math.round(Math.sin(a) * 14);
+    const ph = 6 + ((hash2(px, pz, SEED ^ 0x77) * 6) | 0);
+    for (let dy = 1; dy <= ph; dy++) set(px, s.h + dy, pz, dy === ph ? QUARTZ : STONE_BRICKS, true);
+  }
+  set(s.x, s.h + 1, s.z, STONE_BRICKS, false);
+  set(s.x, s.h + 2, s.z, CANDLE, true);
+  set(s.x + 2, s.h + 1, s.z + 2, CHEST, true); // 祭坛旁宝箱
+}
+/* —— 巫师塔（14 格高塔 + 顶层玻璃房间 + 荧石信标 + 螺旋台阶）—— */
+function wizardCenter(rx, rz) {
+  const r = hash2(rx * 17 + 11, rz * 17 + 12, SEED ^ 0x61a5);
+  if (r > 0.55) return null;
+  const x = rx * 128 + 16 + ((r * 9113) | 0) % 96;
+  const z = rz * 128 + 16 + ((r * 3571) | 0) % 96;
+  const h = heightAt(x, z);
+  if (h <= SEA + 2) return null;
+  return { x, z, h };
+}
+function stampWizard(data, cx, cz, s) {
+  if (s.x < cx * 16 - 24 || s.x > cx * 16 + 40 || s.z < cz * 16 - 24 || s.z > cz * 16 + 40) return;
+  const set = makeSet(data, cx, cz);
+  const th = 50;
+  for (let dy = 1; dy <= th; dy++) for (let dx = 0; dx <= 2; dx++) for (let dz = 0; dz <= 2; dz++) {
+    set(s.x + dx, s.h + dy, s.z + dz, dy % 4 === 0 ? STONE_BRICKS : COBBLE, false);
+  }
+  // 顶层房间 9x9
+  for (let dx = -3; dx <= 5; dx++) for (let dz = -3; dz <= 5; dz++) for (let dy = th + 1; dy <= th + 3; dy++) set(s.x + dx, s.h + dy, s.z + dz, AIR, false);
+  for (let dx = -4; dx <= 6; dx++) for (let dz = -4; dz <= 6; dz++) {
+    const edge = dx === -4 || dx === 6 || dz === -4 || dz === 6;
+    if (!edge) continue;
+    const corner = (dx === -4 || dx === 6) && (dz === -4 || dz === 6);
+    for (let dy = th + 1; dy <= th + 3; dy++) set(s.x + dx, s.h + dy, s.z + dz, corner ? LOG : STONE_BRICKS, false);
+  }
+  set(s.x + 1, s.h + th + 1, s.z + 4, AIR, false); set(s.x + 1, s.h + th + 2, s.z + 4, AIR, false); // 门
+  set(s.x - 4, s.h + th + 2, s.z + 1, GLASS, false); set(s.x + 6, s.h + th + 2, s.z + 1, GLASS, false);
+  for (let dx = -4; dx <= 6; dx++) for (let dz = -4; dz <= 6; dz++) set(s.x + dx, s.h + th + 4, s.z + dz, PLANKS, false);
+  for (const [dx, dz] of [[-4, -4], [6, -4], [-4, 6], [6, 6]]) set(s.x + dx, s.h + th + 4, s.z + dz, GLOWSTONE, false);
+  set(s.x + 2, s.h + th + 1, s.z + 1, CANDLE, false);
+  set(s.x + 3, s.h + th + 1, s.z, CHEST, false);   // 塔顶宝箱
+  set(s.x + 1, s.h + 1, s.z + 3, CHEST, false);    // 塔底宝箱
+  set(s.x + 1, s.h + 2, s.z + 3, CANDLE, false);
+  // 外部螺旋台阶（可跳攀至顶层）
+  const steps = th + 4;
+  for (let k = 1; k <= steps; k++) {
+    const a = k * 0.85;
+    set(s.x + 1 + Math.round(Math.cos(a) * 3.6), s.h + k, s.z + 1 + Math.round(Math.sin(a) * 3.6), STONE_BRICKS, false);
+  }
+}
+function stampStructures(data, cx, cz) {
+  const scan = (size, ext, centerFn, stampFn) => {
+    const r0x = Math.floor((cx * 16 - ext) / size), r1x = Math.floor((cx * 16 + 16 + ext) / size);
+    const r0z = Math.floor((cz * 16 - ext) / size), r1z = Math.floor((cz * 16 + 16 + ext) / size);
+    for (let rz2 = r0z; rz2 <= r1z; rz2++) for (let rx2 = r0x; rx2 <= r1x; rx2++) {
+      const s = centerFn(rx2, rz2);
+      // 出生地保护区：巨型造物不覆盖出生点周边 220 格
+      if (s && Math.hypot(s.x - SPAWN.x, s.z - SPAWN.z) < 220) continue;
+      if (s) stampFn(data, cx, cz, s);
+    }
+  };
+  scan(96, 24, ruinCenter, stampRuins);
+  scan(200, 48, skyCenter, stampSky);
+  scan(80, 22, dungeonCenter, stampDungeon);
+  scan(144, 46, pyramidCenter, stampPyramid);
+  scan(96, 30, circleCenter, stampCircle);
+  scan(128, 22, wizardCenter, stampWizard);
+  scan(320, 120, citadelCenter, stampCitadel);
+  scan(320, 36, colossusCenter, stampColossus);
+  scan(400, 126, ringCenter, stampRing);
+  scan(192, 182, wonderCenter, stampWonder);
+  scan(288, 192, zigguratCenter, stampZiggurat);
+  scan(448, 400, continentCenter, stampContinent);
+  scan(512, 216, crystalCenter, stampCrystalField);
+}
+/* —— 神庙金字塔：400×400 基座、8 层阶梯收分、中央大阶梯与顶端神殿（投影 16 万+）—— */
+function zigguratCenter(rx, rz) {
+  const r = hash2(rx * 31 + 19, rz * 31 + 20, SEED ^ 0x217a);
+  if (r > 0.5) return null;
+  const x = rx * 288 + 48 + ((r * 6961) | 0) % 176;
+  const z = rz * 288 + 48 + ((r * 3779) | 0) % 176;
+  const h = heightAt(x, z);
+  if (h <= SEA + 2) return null;
+  return { x, z, h };
+}
+function stampZiggurat(data, cx, cz, s) {
+  if (s.x < cx * 16 - 196 || s.x > cx * 16 + 212 || s.z < cz * 16 - 196 || s.z > cz * 16 + 212) return;
+  const set = makeSet(data, cx, cz);
+  const R0 = 200, TIERS = 8, TH = 12; // 基座半径 200（400×400），每层高 12
+  const x0 = Math.max(s.x - R0, cx * 16), x1 = Math.min(s.x + R0, cx * 16 + 15);
+  const z0 = Math.max(s.z - R0, cz * 16), z1 = Math.min(s.z + R0, cz * 16 + 15);
+  if (x0 > x1 || z0 > z1) return;
+  // 8 层阶梯：中空（3 格厚外墙）+ 顶层平台，全部沙岩/石砖相间
+  for (let ti = 0; ti < TIERS; ti++) {
+    const r2 = R0 - ti * 22, yBase = s.h + ti * TH + 1;
+    for (let x = Math.max(x0, s.x - r2); x <= Math.min(x1, s.x + r2); x++) for (let z = Math.max(z0, s.z - r2); z <= Math.min(z1, s.z + r2); z++) {
+      const dx = x - s.x, dz = z - s.z;
+      const wall = Math.abs(dx) >= r2 - 3 || Math.abs(dz) >= r2 - 3;
+      const t = ((dx + dz) % 7 === 0) ? STONE_BRICKS : SANDSTONE;
+      if (wall) {
+        for (let dy = 0; dy < TH; dy++) set(x, yBase + dy, z, t, false);
+        if ((dx + dz + 600) % 3 === 0) set(x, yBase + TH, z, GOLD_BLOCK, false); // 层檐鎏金饰带
+      } else {
+        set(x, yBase + TH - 1, z, t, false); // 每层顶板 = 上一层的地面
+      }
+    }
+  }
+  // 中央大阶梯（1:1 可攀爬，宽 9）+ 每层荧石引路灯
+  for (let dy = 1; dy <= TIERS * TH; dy++) {
+    const zz = s.z + R0 - dy;
+    for (let dx = -4; dx <= 4; dx++) set(s.x + dx, s.h + dy, zz, STONE_BRICKS, false);
+    if (dy % 12 === 0) { set(s.x - 5, s.h + dy + 1, zz, GLOWSTONE, false); set(s.x + 5, s.h + dy + 1, zz, GLOWSTONE, false); }
+  }
+  // 顶端神殿：石英柱 + 荧石 + 宝箱 + 蜡烛
+  for (const [dx, dz] of [[-12, -12], [12, -12], [-12, 12], [12, 12]]) {
+    for (let dy = 1; dy <= 14; dy++) set(s.x + dx, s.h + TIERS * TH + dy, s.z + dz, QUARTZ, false);
+    set(s.x + dx, s.h + TIERS * TH + 15, s.z + dz, GLOWSTONE, false);
+  }
+  for (let dx = -8; dx <= 8; dx++) for (let dz = -8; dz <= 8; dz++) set(s.x + dx, s.h + TIERS * TH + 1, s.z + dz, PLANKS, false);
+  // 神殿台缘金砖镶边
+  for (let dx = -8; dx <= 8; dx++) for (let dz = -8; dz <= 8; dz++) {
+    if (Math.abs(dx) !== 8 && Math.abs(dz) !== 8) continue;
+    if ((dx + dz + 16) % 2 === 0) set(s.x + dx, s.h + TIERS * TH + 1, s.z + dz, GOLD_BLOCK, false);
+  }
+  set(s.x, s.h + TIERS * TH + 2, s.z, CANDLE, false);
+  set(s.x + 4, s.h + TIERS * TH + 2, s.z + 4, CHEST, false);
+}
+/* —— 超大型宏伟建筑 —— */
+// 巨型城堡：96x96 城墙 + 四角塔楼 + 石英宫殿 + 王座塔（数万方块）
+function citadelCenter(rx, rz) {
+  const r = hash2(rx * 19 + 13, rz * 19 + 14, SEED ^ 0xc17a);
+  if (r > 0.8) return null;
+  const x = rx * 320 + 40 + ((r * 7717) | 0) % 240;
+  const z = rz * 320 + 40 + ((r * 5003) | 0) % 240;
+  const h = heightAt(x, z);
+  if (h <= SEA + 2) return null;
+  for (const [dx, dz] of [[60, 0], [-60, 0], [0, 60], [0, -60], [44, 44], [-44, -44]]) {
+    if (Math.abs(heightAt(x + dx, z + dz) - h) > 6) return null;
+  }
+  return { x, z, h };
+}
+function stampCitadel(data, cx, cz, s) {
+  if (s.x < cx * 16 - 122 || s.x > cx * 16 + 138 || s.z < cz * 16 - 122 || s.z > cz * 16 + 138) return;
+  const set = makeSet(data, cx, cz);
+  const h = s.h;
+  const top = dy => Math.min(H - 2, h + dy);
+  const W = 96; // 城墙半径（192×192 宏伟巨构）
+  for (let dx = -W; dx <= W; dx++) for (let dz = -W; dz <= W; dz++) for (let dy = 1; dy <= 14; dy++) set(s.x + dx, top(dy), s.z + dz, AIR, false);
+  for (let t = -W; t <= W; t++) for (const [dx, dz] of [[t, -W], [t, W], [-W, t], [W, t]]) {
+    for (let dy = 1; dy <= 18; dy++) set(s.x + dx, top(dy), s.z + dz, STONE_BRICKS, false);
+    if (((t + W) & 1) === 0) set(s.x + dx, top(19), s.z + dz, STONE_BRICKS, false);
+  }
+  // 城墙红旗（每 12 格一面，内侧垂挂）
+  for (let t = -W + 6; t <= W - 6; t += 12) {
+    for (let dy = 15; dy <= 17; dy++) {
+      set(s.x + t, top(dy), s.z + W - 1, WOOL_RED, false);
+      set(s.x + t, top(dy), s.z - W + 1, WOOL_RED, false);
+      set(s.x + W - 1, top(dy), s.z + t, WOOL_RED, false);
+      set(s.x - W + 1, top(dy), s.z + t, WOOL_RED, false);
+    }
+  }
+  for (const [tx, tz] of [[-W, -W], [W, -W], [-W, W], [W, W], [-W, W - 18], [W, W - 18]]) {
+    for (let dx = -6; dx <= 6; dx++) for (let dz = -6; dz <= 6; dz++) {
+      const edge = Math.abs(dx) === 6 || Math.abs(dz) === 6;
+      for (let dy = 1; dy <= 70; dy++) if (edge || dy === 70) set(s.x + tx + dx, top(dy), s.z + tz + dz, edge ? STONE_BRICKS : PLANKS, false);
+    }
+    set(s.x + tx, top(71), s.z + tz, GLOWSTONE, false);
+  }
+  for (let dy = 1; dy <= 8; dy++) for (let dx = -3; dx <= 3; dx++) set(s.x + dx, top(dy), s.z + W, AIR, false);
+  set(s.x, top(9), s.z + W, GOLD_BLOCK, false); // 城门鎏金拱心石
+  for (let t = -W; t <= W; t++) for (let w2 = -1; w2 <= 1; w2++) {
+    set(s.x + t, h, s.z + w2, COBBLE, false);
+    set(s.x + w2, h, s.z + t, COBBLE, false);
+  }
+  for (let dx = -26; dx <= 26; dx++) for (let dz = -26; dz <= 26; dz++) {
+    if (Math.abs(dx) !== 26 && Math.abs(dz) !== 26) continue;
+    for (let dy = 1; dy <= 40; dy++) set(s.x + dx, top(dy), s.z + dz, QUARTZ, false);
+  }
+  for (let dx = -26; dx <= 26; dx += 5) for (let dz = -26; dz <= 26; dz += 5) {
+    if (Math.abs(dx) === 26 || Math.abs(dz) === 26) set(s.x + dx, top(41), s.z + dz, GLOWSTONE, false);
+  }
+  // 王座塔：300 格高，直插云端（每 50 层一道鎏金环带）
+  for (let dy = 1; dy <= 300; dy++) for (let dx = -10; dx <= 10; dx++) for (let dz = -10; dz <= 10; dz++) {
+    if (Math.abs(dx) === 10 || Math.abs(dz) === 10) set(s.x + dx, top(41 + dy), s.z + dz, dy % 50 === 0 ? GOLD_BLOCK : dy % 4 === 0 ? STONE_BRICKS : QUARTZ, false);
+  }
+  for (let dx = -10; dx <= 10; dx++) for (let dz = -10; dz <= 10; dz++) set(s.x + dx, top(342), s.z + dz, GLOWSTONE, false);
+  // 塔顶四角石英尖塔（荧石收顶）
+  for (const [dx, dz] of [[-10, -10], [10, -10], [-10, 10], [10, 10]]) {
+    for (let dy = 1; dy <= 12; dy++) set(s.x + dx, top(343 + dy), s.z + dz, QUARTZ, false);
+    set(s.x + dx, top(356), s.z + dz, GLOWSTONE, false);
+  }
+  // 王座厅内部：蜡烛 + 宝座 + 宝箱
+  set(s.x, h + 1, s.z + 20, CANDLE, false);
+  set(s.x, h + 1, s.z + 21, CANDLE, false);
+  set(s.x - 3, h + 1, s.z - 20, CHEST, false);
+  for (const [ox, oz] of [[-60, -60], [60, -60], [-60, 60], [60, 60], [0, -70], [-70, 0], [70, 0]]) stampHouse(set, s.x + ox, heightAt(s.x + ox, s.z + oz), s.z + oz);
+  set(s.x - 2, h + 1, s.z - 2, CHEST, true);
+}
+// 远古巨像：40 格高的抽象石巨人
+function colossusCenter(rx, rz) {
+  const r = hash2(rx * 23 + 15, rz * 23 + 16, SEED ^ 0xc011);
+  if (r > 0.7) return null;
+  const x = rx * 320 + 60 + ((r * 6871) | 0) % 200;
+  const z = rz * 320 + 60 + ((r * 2591) | 0) % 200;
+  const h = heightAt(x, z);
+  if (h <= SEA + 2 || h > 44) return null; // 低地平原（可站立）
+  return { x, z, h };
+}
+function stampColossus(data, cx, cz, s) {
+  if (s.x < cx * 16 - 38 || s.x > cx * 16 + 54 || s.z < cz * 16 - 38 || s.z > cz * 16 + 54) return;
+  const set = makeSet(data, cx, cz);
+  const X = s.x, Y = s.h, Z = s.z;
+  const sb = (wx, wy, wz) => hash2(wx * 3, wz * 5 + wy, SEED ^ 0x41) < 0.18 ? MOSS_COBBLE : STONE_BRICKS;
+  const box = (bx, by, bz, w, ht, d, t) => {
+    for (let dx = 0; dx < w; dx++) for (let dy = 0; dy < ht; dy++) for (let dz = 0; dz < d; dz++) {
+      set(bx + dx, by + dy, bz + dz, t !== undefined ? t : sb(bx + dx, by + dy, bz + dz), false);
+    }
+  };
+  box(X - 13, Y + 1, Z - 4, 8, 68, 8);     // 左腿（高68，宽8）
+  box(X + 5, Y + 1, Z - 4, 8, 68, 8);      // 右腿
+  box(X - 12, Y + 69, Z - 6, 24, 47, 12);  // 躯干（宽24）
+  box(X - 20, Y + 70, Z - 4, 7, 52, 7);    // 左臂
+  box(X + 13, Y + 70, Z - 4, 7, 52, 7);    // 右臂
+  box(X - 8, Y + 116, Z - 6, 16, 23, 12);  // 头
+  box(X - 10, Y + 139, Z - 7, 20, 8, 14, QUARTZ); // 头冠
+  set(X - 5, Y + 123, Z - 7, GLOWSTONE, false);   // 双眼
+  set(X + 4, Y + 123, Z - 7, GLOWSTONE, false);
+  for (const [dx, dz] of [[-8, -5], [0, -5], [8, -5], [-8, 5], [0, 5], [8, 5]]) {
+    for (let dy = 0; dy < 6; dy++) set(X + dx, Y + 147 + dy, Z + dz, GOLD_BLOCK, false); // 冠顶金刺
+  }
+  for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) {
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== 3) continue;
+    set(X + dx, Y + 1, Z + dz, ((dx + dz) & 1) ? STONE_BRICKS : GLOWSTONE, false); // 足下符文环（夜光）
+  }
+  set(X - 1, Y + 1, Z - 2, CHEST, false);          // 足下宝箱（供品）
+  set(X + 1, Y + 1, Z - 2, CANDLE, false);
+}
+// 天空巨环：悬浮石英巨环 + 四根垂柱
+function ringCenter(rx, rz) {
+  const r = hash2(rx * 29 + 17, rz * 29 + 18, SEED ^ 0x8bad);
+  if (r > 0.7) return null;
+  const x = rx * 400 + 80 + ((r * 5117) | 0) % 240;
+  const z = rz * 400 + 80 + ((r * 1213) | 0) % 240;
+  return { x, z, y: Math.min(H - 16, 380 + ((r * 991) | 0) % 110) }; // 巨环悬浮 380-490 格高空
+}
+function stampRing(data, cx, cz, s) {
+  if (s.x < cx * 16 - 126 || s.x > cx * 16 + 142 || s.z < cz * 16 - 126 || s.z > cz * 16 + 142) return;
+  const set = makeSet(data, cx, cz);
+  for (let dx = -110; dx <= 110; dx++) for (let dz = -110; dz <= 110; dz++) {
+    const d2 = dx * dx + dz * dz;
+    if (d2 > 12100 || d2 < 10404) continue;
+    set(s.x + dx, s.y, s.z + dz, hash2(dx, dz, 71) < 0.08 ? GLOWSTONE : QUARTZ, false);
+  }
+  // 四根垂柱直落地面（用 heightAt 纯计算，禁止生成期 getBlock）+ 底部荧石信标
+  for (const [dx, dz] of [[102, 0], [-102, 0], [0, 102], [0, -102]]) {
+    const gy = heightAt(s.x + dx, s.z + dz);
+    for (let dy = gy + 1; dy < s.y; dy++) set(s.x + dx, dy, s.z + dz, QUARTZ, false);
+    set(s.x + dx, gy + 1, s.z + dz, GLOWSTONE, false);
+  }
+  // 环底冰棱垂饰 + 吊灯（远看如巨环悬挂水晶）
+  for (let dx = -108; dx <= 108; dx += 8) for (let dz = -108; dz <= 108; dz += 8) {
+    const d2 = dx * dx + dz * dz;
+    if (d2 > 11800 || d2 < 10600) continue;
+    const len = 2 + ((hash2(s.x + dx, s.z + dz, SEED ^ 0x1c) * 5) | 0);
+    for (let dy = 1; dy <= len; dy++) set(s.x + dx, s.y - dy, s.z + dz, hash2(dx, dz, 91) < 0.12 ? GLOWSTONE : QUARTZ, false);
+  }
+}
+// 出生圣地：庄重的石砖祭坛平台（世界出生点即在此）
+function stampSpawnSanctuary(data, cx, cz) {
+  const sx = SPAWN.ix, sz = SPAWN.iz;
+  if (sx < cx * 16 - 10 || sx > cx * 16 + 26 || sz < cz * 16 - 10 || sz > cz * 16 + 26) return;
+  const h = SPAWN.y - 1;
+  const set = makeSet(data, cx, cz);
+  for (let dx = -6; dx <= 6; dx++) for (let dz = -6; dz <= 6; dz++) {
+    for (let dy = 1; dy <= 8; dy++) set(sx + dx, h + dy, sz + dz, AIR, false);
+    set(sx + dx, h, sz + dz, hash2(sx + dx, sz + dz, 51) < 0.15 ? MOSS_COBBLE : STONE_BRICKS, false);
+  }
+  for (let k = 0; k < 6; k++) {
+    const a = k / 6 * Math.PI * 2;
+    const px = sx + Math.round(Math.cos(a) * 5), pz = sz + Math.round(Math.sin(a) * 5);
+    for (let dy = 1; dy <= 4; dy++) set(px, h + dy, pz, STONE_BRICKS, false);
+    set(px, h + 5, pz, GLOWSTONE, false);
+  }
+  set(sx + 2, h + 1, sz + 2, STONE_BRICKS, false);
+  set(sx + 2, h + 2, sz + 2, STONE_BRICKS, false);
+  set(sx + 2, h + 3, sz + 2, CANDLE, false);
+}
+/* —— 奇观：程序化随机抽象巨构（每个都独一无二，可达百万方块规模）—— */
+function wonderCenter(rx, rz) {
+  const r = hash2(rx * 37 + 21, rz * 37 + 22, SEED ^ 0x66ab);
+  if (r > 0.6) return null;
+  const x = rx * 192 + 48 + ((r * 9341) | 0) % 96;
+  const z = rz * 192 + 48 + ((r * 2237) | 0) % 96;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampWonder(data, cx, cz, s) {
+  if (s.x < cx * 16 - 184 || s.x > cx * 16 + 200 || s.z < cz * 16 - 184 || s.z > cz * 16 + 200) return;
+  const set = makeSet(data, cx, cz);
+  const R = mulberry32(s.sd);
+  const pick = arr => arr[(R() * arr.length) | 0];
+  const MATS = [QUARTZ, STONE_BRICKS, IRON_BLOCK, SANDSTONE, OBSIDIAN, DIAMOND_BLOCK, GOLD_BLOCK, ICE];
+  const P = pick(MATS), S2 = pick(MATS), A = GLOWSTONE;
+  const capY = y => Math.min(H - 2, y);
+  const disc = (x, y, z, r2, t) => {
+    for (let dx = -r2; dx <= r2; dx++) for (let dz = -r2; dz <= r2; dz++) {
+      if (dx * dx + dz * dz <= r2 * r2 + 1) set(x + dx, y, z + dz, t, false);
+    }
+  };
+  const tower = (x, z, y0, hh, r2, t) => {
+    for (let dy = 0; dy < hh; dy++) {
+      const rr = Math.max(1, Math.round(r2 * (1 - dy / hh)));
+      for (let dx = -rr; dx <= rr; dx++) for (let dz = -rr; dz <= rr; dz++) {
+        if (dx * dx + dz * dz > rr * rr + 1) continue;
+        set(x + dx, capY(y0 + dy), z + dz, dy % 7 === 0 ? S2 : t, false);
+      }
+    }
+    for (const [dx, dz] of [[r2, 0], [-r2, 0], [0, r2], [0, -r2]]) set(x + dx, capY(y0 + hh), z + dz, A, false);
+    set(x, capY(y0 + hh + 1), z, A, false);
+  };
+  const ringAt = (x, y, z, r2, t) => {
+    for (let dx = -r2; dx <= r2; dx++) for (let dz = -r2; dz <= r2; dz++) {
+      const d2 = dx * dx + dz * dz;
+      if (d2 > r2 * r2 || d2 < (r2 - 1.6) * (r2 - 1.6)) continue;
+      set(x + dx, capY(y), z + dz, hash2(dx, dz, 5) < 0.06 ? A : t, false);
+    }
+  };
+  const dome = (x, y, z, r2, t) => {
+    for (let dx = -r2; dx <= r2; dx++) for (let dy = 0; dy <= r2; dy++) for (let dz = -r2; dz <= r2; dz++) {
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > r2 * r2 || d2 < (r2 - 1.7) * (r2 - 1.7)) continue;
+      set(x + dx, y + dy, z + dz, t, false);
+    }
+    set(x, y, z, A, false);
+  };
+  const wallRun = (x, z, y0, len, t) => {
+    for (let t2 = 0; t2 < len; t2++) {
+      const wx = x + t2 - (len >> 1), wz = z + Math.round(Math.sin(t2 * 0.35) * 6);
+      const wh = 5 + (((Math.sin(t2 * 0.5) + 1) * 3) | 0);
+      for (let w1 = -1; w1 <= 1; w1++) for (let w2 = -1; w2 <= 1; w2++) {
+        for (let dy = 1; dy <= wh; dy++) set(wx + w1, capY(y0 + dy), wz + w2, dy === wh ? A : t, false);
+      }
+    }
+  };
+  const monoliths = (x, z, y0) => {
+    for (let k = 0; k < 9; k++) {
+      const px = x + ((k % 3) - 1) * 7 + ((R() * 3) | 0) - 1;
+      const pz = z + (((k / 3) | 0) - 1) * 7 + ((R() * 3) | 0) - 1;
+      const ph = 10 + ((R() * 14) | 0);
+      for (let dy = 1; dy <= ph; dy++) { set(px, capY(y0 + dy), pz, S2, false); set(px + 1, capY(y0 + dy), pz + 1, S2, false); }
+      set(px, capY(y0 + ph + 1), pz, A, false);
+    }
+  };
+  // —— 布局（巨物级：占地 200+ 格、高 400+，直插云端）——
+  const floaty = R() < 0.55;
+  const baseY = floaty ? Math.min(H - 60, 280 + ((R() * 170) | 0)) : s.h + 1;
+  if (floaty) {
+    disc(s.x, baseY, s.z, 48, P);
+    for (let dy = 1; dy <= 14; dy++) { // 底部倒锥
+      const rr = 48 - dy * 3.4;
+      for (let dx = -48; dx <= 48; dx++) for (let dz = -48; dz <= 48; dz++) if (dx * dx + dz * dz <= rr * rr) set(s.x + dx, baseY - dy, s.z + dz, S2, false);
+    }
+    for (const [dx, dz] of [[-34, 0], [34, 0], [0, -34], [0, 34]]) { // 落地巨柱
+      const gh = heightAt(s.x + dx, s.z + dz);
+      for (let dy = gh + 1; dy < baseY; dy++) set(s.x + dx, dy, s.z + dz, P, false);
+    }
+  } else {
+    disc(s.x, s.h, s.z, 48, S2);
+  }
+  const elCount = 3 + ((R() * 3) | 0);
+  for (let e = 0; e < elCount; e++) {
+    const ex = s.x + ((R() * 220) | 0) - 110, ez = s.z + ((R() * 220) | 0) - 110;
+    const kind = (R() * 5) | 0;
+    const hh = 60 + ((R() * 240) | 0);
+    if (kind === 0) tower(ex, ez, baseY, hh, 8 + ((R() * 12) | 0), P);
+    else if (kind === 1) ringAt(ex, baseY + 30 + ((R() * 120) | 0), ez, 24 + ((R() * 32) | 0), S2);
+    else if (kind === 2) dome(ex, baseY + 2, ez, 20 + ((R() * 24) | 0), P);
+    else if (kind === 3) wallRun(ex, ez, baseY, 80 + ((R() * 80) | 0), S2);
+    else monoliths(ex, ez, baseY);
+  }
+  // 中央主塔：最高可达 H-14，仰头望不到顶
+  tower(s.x, s.z, baseY, Math.min(H - 14 - baseY, 180 + ((R() * 220) | 0)), 12 + ((R() * 12) | 0), P);
+  // 塔底宝室（蜡烛 + 宝箱）
+  set(s.x - 1, baseY + 1, s.z + 14, CANDLE, false);
+  set(s.x + 1, baseY + 1, s.z + 14, CHEST, false);
+}
+/* —— 浮空大陆：半径 220-350 的巨型浮岛（投影 15 万-38 万），倒锥底部 + 瀑布垂落 + 顶部尖塔群 —— */
+function continentCenter(rx, rz) {
+  const r = hash2(rx * 41 + 23, rz * 41 + 24, SEED ^ 0xf10a);
+  if (r > 0.45) return null;
+  const x = rx * 448 + 64 + ((r * 7691) | 0) % 300;
+  const z = rz * 448 + 64 + ((r * 6317) | 0) % 300;
+  if (heightAt(x, z) <= SEA) return null;
+  return { x, z, topY: Math.min(H - 24, 330 + ((r * 991) | 0) % 100), R: 220 + ((r * 3313) | 0) % 130 };
+}
+function stampContinent(data, cx, cz, s) {
+  if (s.x < cx * 16 - 402 || s.x > cx * 16 + 418 || s.z < cz * 16 - 402 || s.z > cz * 16 + 418) return;
+  const set = makeSet(data, cx, cz);
+  const R = s.R, topY = s.topY;
+  const x0 = Math.max(s.x - R, cx * 16), x1 = Math.min(s.x + R, cx * 16 + 15);
+  const z0 = Math.max(s.z - R, cz * 16), z1 = Math.min(s.z + R, cz * 16 + 15);
+  if (x0 > x1 || z0 > z1) return;
+  // 顶面（草）+ 表层（土/石），倒锥收分
+  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+    const dx = x - s.x, dz = z - s.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > R * R) continue;
+    const hashv = hash2(x, z, SEED ^ 0xc0a1);
+    set(x, topY, z, GRASS, false);
+    for (let dy = 1; dy <= 3; dy++) set(x, topY - dy, z, DIRT, false);
+    const depth = 4 + (hashv * 6 | 0) + (d2 / (R * R)) * 34; // 越靠边缘越薄
+    for (let dy = 4; dy <= depth; dy++) set(x, topY - dy, z, STONE, false);
+  }
+  // 顶部尖塔群 + 荧石灯
+  const R2 = mulberry32(SEED ^ (s.x * 31 + s.z));
+  for (let k = 0; k < 6; k++) {
+    const a = R2() * Math.PI * 2, d2 = R2() * R * 0.6;
+    const px = Math.round(s.x + Math.cos(a) * d2), pz = Math.round(s.z + Math.sin(a) * d2);
+    const ph = 24 + ((R2() * 56) | 0);
+    for (let dy = 1; dy <= ph; dy++) { set(px, topY + dy, pz, QUARTZ, false); set(px + 1, topY + dy, pz + 1, QUARTZ, false); }
+    set(px, topY + ph + 1, pz, GLOWSTONE, false);
+  }
+  // 中央石英神殿 + 宝箱
+  for (let dx = -5; dx <= 5; dx++) for (let dz = -5; dz <= 5; dz++) {
+    if (Math.abs(dx) !== 5 && Math.abs(dz) !== 5) continue;
+    for (let dy = 1; dy <= 5; dy++) set(s.x + dx, topY + dy, s.z + dz, QUARTZ, false);
+  }
+  set(s.x, topY + 1, s.z + 5, AIR, false); set(s.x, topY + 2, s.z + 5, AIR, false);
+  for (let dx = -5; dx <= 5; dx++) for (let dz = -5; dz <= 5; dz++) set(s.x + dx, topY + 6, s.z + dz, QUARTZ, false);
+  set(s.x - 2, topY + 1, s.z - 2, CANDLE, false);
+  set(s.x + 2, topY + 1, s.z + 2, CHEST, false);
+  // 四道瀑布垂落地面（静态水柱）
+  for (const [dx, dz] of [[R - 8, 0], [-R + 8, 0], [0, R - 8], [0, -R + 8]]) {
+    const gy = heightAt(s.x + dx, s.z + dz);
+    for (let dy = gy + 1; dy < topY; dy++) set(s.x + dx, dy, s.z + dz, WATER, false);
+  }
+}
+/* —— 水晶群阵：400×400 范围内 24-40 根巨型棱柱水晶（黑曜石/钻石/石英/铁随机）—— */
+function crystalCenter(rx, rz) {
+  const r = hash2(rx * 53 + 27, rz * 53 + 28, SEED ^ 0xc77a);
+  if (r > 0.5) return null;
+  const x = rx * 512 + 64 + ((r * 5387) | 0) % 384;
+  const z = rz * 512 + 64 + ((r * 4217) | 0) % 384;
+  if (heightAt(x, z) <= SEA + 2) return null;
+  return { x, z, h: heightAt(x, z), sd: ((r * 1e9) | 0) ^ ((x * 17 + z) | 0) };
+}
+function stampCrystalField(data, cx, cz, s) {
+  if (s.x < cx * 16 - 216 || s.x > cx * 16 + 232 || s.z < cz * 16 - 216 || s.z > cz * 16 + 232) return;
+  const set = makeSet(data, cx, cz);
+  const R = mulberry32(s.sd);
+  const MATS = [OBSIDIAN, DIAMOND_BLOCK, QUARTZ, IRON_BLOCK, STONE_BRICKS];
+  const N = 24 + ((R() * 16) | 0);
+  for (let k = 0; k < N; k++) {
+    const ex = s.x + ((R() * 400) | 0) - 200, ez = s.z + ((R() * 400) | 0) - 200;
+    const x0 = Math.max(ex - 10, cx * 16), x1 = Math.min(ex + 10, cx * 16 + 15);
+    const z0 = Math.max(ez - 10, cz * 16), z1 = Math.min(ez + 10, cz * 16 + 15);
+    if (x0 > x1 || z0 > z1) continue;
+    const mat = MATS[(R() * MATS.length) | 0];
+    const gh = heightAt(ex, ez);
+    const ph = 80 + ((R() * 120) | 0);
+    const rad = 4 + ((R() * 5) | 0);
+    // 收分棱柱（4×4 放大样本的圆截面）
+    for (let dy = 0; dy < ph; dy++) {
+      const rr = Math.max(1.5, Math.round(rad * (1 - dy / ph)));
+      for (let dx = -rr; dx <= rr; dx++) for (let dz = -rr; dz <= rr; dz++) {
+        if (dx * dx + dz * dz > rr * rr + 1) continue;
+        set(ex + dx, gh + dy, ez + dz, mat, false);
+      }
+    }
+    set(ex, gh + ph + 1, ez, GLOWSTONE, false); // 晶尖发光
+  }
+}
+const bidx = (x, y, z) => x + z * 16 + y * 256;
+
+function genChunkData(cx, cz) {
+  const data = new Uint8Array(CHUNK * CHUNK * H);
+  // 高度缓存：预计算 18x18（含 ±1 边缘）列高，坡度判断不再重复采样噪声（性能 ×5）
+  const hg = new Int16Array(18 * 18);
+  for (let dz = -1; dz <= 16; dz++) for (let dx = -1; dx <= 16; dx++) {
+    hg[(dx + 1) + (dz + 1) * 18] = heightAt(cx * 16 + dx, cz * 16 + dz);
+  }
+  const H2 = (x, z) => hg[(x + 1) + (z + 1) * 18]; // 本地坐标 -1..16
+  for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
+    const x = cx * 16 + lx, z = cz * 16 + lz;
+    const h = H2(lx, lz);
+    const bio = biomeAt(x, z);
+    const beach = h >= SEA - 1 && h <= SEA + 1 && bio !== 'swamp';
+    // 陡坡露崖（参考图1）：坡度大处露出泥土/石头
+    const slope = Math.max(
+      Math.abs(H2(lx + 1, lz) - h), Math.abs(H2(lx - 1, lz) - h),
+      Math.abs(H2(lx, lz + 1) - h), Math.abs(H2(lx, lz - 1) - h)
+    );
+    for (let y = 0; y < H; y++) {
+      let t = AIR;
+      if (y === 0) t = BEDROCK;
+      else if (y < h - 2) {
+        t = STONE;
+        // 矿石分布（越深越稀有）
+        if (y > 3 && y < h - 4) {
+          if (hash2(x + y * 57, z + y * 131, SEED ^ 0xa11) < 0.012) t = COAL_ORE;
+          else if (y < 30 && hash2(x + y * 91, z + y * 47, SEED ^ 0xfe7) < 0.009) t = IRON_ORE;
+          else if (y < 14 && hash2(x + y * 23, z + y * 69, SEED ^ 0xd1a) < 0.004) t = DIAMOND_ORE;
+        }
+      }
+      else if (y < h) t = beach ? SAND : DIRT;
+      else if (y === h) {
+        if (h >= 140) t = SNOW; // 高山雪顶
+        else if (h >= 96) t = STONE; // 高山岩壁
+        else if (h < SEA || beach) t = SAND;
+        else if (bio === 'snow') t = SNOW;
+        else if (bio === 'swamp') t = slope >= 3 ? DIRT : GRASS_SWAMP;
+        else if (bio === 'jungle') t = slope >= 5 ? STONE : slope >= 3 ? DIRT : GRASS_JUNGLE;
+        else t = slope >= 5 ? STONE : slope >= 3 ? DIRT : GRASS;
+      }
+      else if (y <= SEA) t = (bio === 'snow' && y === SEA) ? ICE : WATER;
+      if (t) data[bidx(lx, y, lz)] = t;
+    }
+    // 植被（按群系）：矮草 / 蒲公英 / 玫瑰
+    const surface = data[bidx(lx, h, lz)];
+    if (bio !== 'snow' && (surface === GRASS || surface === GRASS_SWAMP || surface === GRASS_JUNGLE) && !treeAt(x, z)) {
+      const dense = bio === 'jungle' ? 0.2 : bio === 'swamp' ? 0.15 : 0.09;
+      const r = hash2(x, z, SEED ^ 0x77aa);
+      if (r < dense) data[bidx(lx, h + 1, lz)] = TALL_GRASS;
+      else if (r < dense + 0.009) data[bidx(lx, h + 1, lz)] = bio === 'jungle' ? DANDELION : (r * 1000 | 0) % 2 ? DANDELION : POPPY;
+    }
+  }
+  // trees (scan with margin so canopies cross chunk borders deterministically)
+  for (let tz = cz * 16 - 3; tz < cz * 16 + 19; tz++) for (let tx = cx * 16 - 3; tx < cx * 16 + 19; tx++) {
+    const th = treeAt(tx, tz);
+    if (!th) continue;
+    const hh = heightAt(tx, tz);
+    const set = (wx, wy, wz, t, onlyAir) => {
+      if (((wx >> 4) !== cx) || ((wz >> 4) !== cz) || wy < 0 || wy >= H) return;
+      const i = bidx(wx & 15, wy, wz & 15);
+      if (onlyAir && data[i] !== AIR) return;
+      data[i] = t;
+    };
+    set(tx, hh, tz, DIRT, false);
+    for (let i = 1; i <= th; i++) set(tx, hh + i, tz, LOG, false);
+    for (let dy = th - 3; dy <= th + 1; dy++) {
+      const r = dy <= th - 1 ? 2 : 1;
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+        if (dx === 0 && dz === 0 && dy <= th) continue;
+        if (dy === th + 1 && Math.abs(dx) + Math.abs(dz) > 1) continue;
+        if (Math.abs(dx) === r && Math.abs(dz) === r && r === 2 && hash2(tx + dx, tz + dz + dy * 31, SEED) < 0.5) continue;
+        set(tx + dx, hh + dy, tz + dz, LEAVES, true);
+      }
+    }
+  }
+  // 村庄（在树木之后生成，可覆盖树木）
+  for (let rz2 = Math.floor((cz * 16 - 24) / 160); rz2 <= Math.floor((cz * 16 + 40) / 160); rz2++)
+    for (let rx2 = Math.floor((cx * 16 - 24) / 160); rx2 <= Math.floor((cx * 16 + 40) / 160); rx2++) {
+      const v = villageCenter(rx2, rz2);
+      if (v) stampVillage(data, cx, cz, v);
+    }
+  // 文明遗迹：荒废遗迹 / 天空之城（天梯）/ 地下遗迹 / 金字塔 / 巨石阵 / 巫师塔 / 巨型城堡 / 远古巨像 / 天空巨环
+  stampStructures(data, cx, cz);
+  // 出生圣地（庄重的石砖祭坛平台）
+  stampSpawnSanctuary(data, cx, cz);
+  return data;
+}

@@ -1,0 +1,373 @@
+/* 我的世界 — 网页版
+ * 程序化纹理图集（所有方块贴图在此绘制）
+ * 加载顺序见 index.html（依赖前序模块的全局符号）
+ */
+
+/* ============================================================
+   TEXTURE ATLAS (procedural, 16px tiles, 8x8 grid)
+============================================================ */
+const atlasCanvas = document.createElement('canvas');
+atlasCanvas.width = 1024; atlasCanvas.height = 768; // 8 列 × 6 行，每格 128px（64px 高清贴图 + 32px 边距防 mipmap 串色）
+const tileAvg = []; // average color per tile for particles
+{
+  const g = atlasCanvas.getContext('2d');
+  const rng = mulberry32(SEED ^ 0xbeef);
+  const cl2 = (c, d) => [cl(c[0], d), cl(c[1], d), cl(c[2], d), c[3] === undefined ? 255 : c[3]];
+  const tileCanvas = document.createElement('canvas');
+  tileCanvas.width = 16; tileCanvas.height = 16;
+  const tg = tileCanvas.getContext('2d');
+  function paintTile(i, fn) {
+    const img = tg.createImageData(16, 16);
+    let r = 0, gg = 0, b = 0;
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const [pr, pg, pb, pa] = fn(x, y, rng);
+      const k = (y * 16 + x) * 4;
+      img.data[k] = pr; img.data[k + 1] = pg; img.data[k + 2] = pb; img.data[k + 3] = pa === undefined ? 255 : pa;
+      r += pr; gg += pg; b += pb;
+    }
+    tg.putImageData(img, 0, 0);
+    // 128px 单元格：16px 原图最近邻放大 4 倍（原版式锐利像素方块），四周 32px 边距延展防 mipmap 串色
+    const cx = (i % 8) * 128, cy = ((i / 8) | 0) * 128;
+    g.imageSmoothingEnabled = false;
+    g.drawImage(tileCanvas, 0, 0, 16, 16, cx + 32, cy + 32, 64, 64);
+    g.drawImage(tileCanvas, 0, 0, 16, 1, cx + 32, cy, 64, 32);
+    g.drawImage(tileCanvas, 0, 15, 16, 1, cx + 32, cy + 96, 64, 32);
+    g.drawImage(tileCanvas, 0, 0, 1, 16, cx, cy + 32, 32, 64);
+    g.drawImage(tileCanvas, 15, 0, 1, 16, cx + 96, cy + 32, 32, 64);
+    g.drawImage(tileCanvas, 0, 0, 1, 1, cx, cy, 32, 32);
+    g.drawImage(tileCanvas, 15, 0, 1, 1, cx + 96, cy, 32, 32);
+    g.drawImage(tileCanvas, 0, 15, 1, 1, cx, cy + 96, 32, 32);
+    g.drawImage(tileCanvas, 15, 15, 1, 1, cx + 96, cy + 96, 32, 32);
+    tileAvg[i] = (r / 256 << 16) | (gg / 256 << 8) | (b / 256);
+  }
+  const cl = (c, v) => Math.max(0, Math.min(255, c + v));
+  // 0 草顶（原版式色块团簇）
+  paintTile(0, (x, y, R) => {
+    const c = (vnoise(x * 0.5, y * 0.5, 11) + 1) / 2;
+    const t = [[100, 160, 58], [110, 172, 64], [97, 150, 52], [122, 184, 70]][Math.min(3, (c * 4) | 0)];
+    const n = (R() - 0.5) * 10;
+    return [cl(t[0], n), cl(t[1], n), cl(t[2], n)];
+  });
+  // 1 grass side
+  paintTile(1, (x, y, R) => {
+    const n = (R() - 0.5) * 30;
+    const edge = 2 + ((x * 7 + 3) % 3); // jagged grass fringe
+    if (y < edge) return [cl(96, n), cl(158, n), cl(56, n * 0.6)];
+    let c = [134, 96, 67]; if (R() < 0.1) c = [110, 78, 52];
+    return [cl(c[0], n), cl(c[1], n), cl(c[2], n)];
+  });
+  // 2 dirt（色块 + 小石粒）
+  paintTile(2, (x, y, R) => {
+    const c = (vnoise(x * 0.45, y * 0.45, 12) + 1) / 2;
+    const t = [[134, 96, 67], [121, 86, 60], [146, 105, 74], [110, 78, 54]][Math.min(3, (c * 4) | 0)];
+    if (hash2(x, y, 13) < 0.05) return [150, 148, 146];
+    const n = (R() - 0.5) * 10;
+    return [cl(t[0], n), cl(t[1], n), cl(t[2], n)];
+  });
+  // 3 stone（灰色团簇）
+  paintTile(3, (x, y, R) => {
+    const c = (vnoise(x * 0.5, y * 0.5, 14) + 1) / 2;
+    const v = [104, 120, 134, 112][Math.min(3, (c * 4) | 0)];
+    const n = (R() - 0.5) * 8;
+    return [cl(v, n), cl(v, n), cl(v, n)];
+  });
+  // 4 log side (vertical bark stripes)
+  paintTile(4, (x, y, R) => {
+    const stripe = hash2(x, 0, 77) * 22 - 11;
+    const n = (R() - 0.5) * 12;
+    return [cl(104, stripe + n), cl(82, stripe + n), cl(50, stripe * 0.7 + n)];
+  });
+  // 5 log top (rings)
+  paintTile(5, (x, y, R) => {
+    const dx = x - 7.5, dy = y - 7.5;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const ring = (Math.sin(d * 2.2) > 0) ? 12 : -12;
+    const n = (R() - 0.5) * 10;
+    return [cl(156, ring + n), cl(127, ring + n), cl(78, ring + n)];
+  });
+  // 6 leaves (some transparent pixels)
+  paintTile(6, (x, y, R) => {
+    if (R() < 0.12) return [0, 0, 0, 0];
+    const n = (R() - 0.5) * 36;
+    let c = [58, 112, 34]; if (R() < 0.15) c = [44, 88, 26];
+    return [cl(c[0], n * 0.7), cl(c[1], n), cl(c[2], n * 0.5), 255];
+  });
+  // 7 sand（官方色 + 微波纹）
+  paintTile(7, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const wave = Math.sin(x * 0.9 + (y >> 2) * 2.1) * 7;
+    let c = [219, 207, 163]; if (R() < 0.08) c = [200, 188, 145];
+    return [cl(c[0], wave + n), cl(c[1], wave + n), cl(c[2], wave + n)];
+  });
+  // 8 water（波峰亮线）
+  paintTile(8, (x, y, R) => {
+    const n = (R() - 0.5) * 20;
+    const crest = (y % 5 === 2 && hash2(x >> 1, y, 55) < 0.4) ? 24 : 0;
+    return [cl(52 + crest * 0.4, n * 0.5), cl(110 + crest * 0.6, n * 0.7), cl(206 + crest, n), 235];
+  });
+  // 9 bedrock
+  paintTile(9, (x, y, R) => {
+    const v = (hash2(x >> 1, y >> 1, 991) < 0.5) ? 60 : 105;
+    const n = (R() - 0.5) * 18;
+    return [cl(v, n), cl(v, n), cl(v, n)];
+  });
+  // 10 木板（横条纹 + 板缝）
+  paintTile(10, (x, y, R) => {
+    const seam = (y % 4 === 3) || (y < 4 && x === 7) || (y >= 8 && y < 12 && x === 3);
+    const grain = hash2(x, y >> 2, 55) * 16 - 8;
+    const n = (R() - 0.5) * 10;
+    const base = seam ? [96, 74, 44] : [164, 130, 80];
+    return [cl(base[0], grain + n), cl(base[1], grain + n), cl(base[2], grain + n)];
+  });
+  // 11 圆石（石块拼贴 + 深缝）
+  paintTile(11, (x, y, R) => {
+    const cell = hash2(x >> 2, y >> 2, 313) * 46 - 23;
+    const edge = (x % 4 === 0 || y % 4 === 0) ? -32 : 0;
+    const n = (R() - 0.5) * 14;
+    const v = cl(122, cell + edge + n);
+    return [v, v, v];
+  });
+  // 12 玻璃（边框 + 斜向高光，中间透明）
+  paintTile(12, (x, y, R) => {
+    if (x === 0 || y === 0 || x === 15 || y === 15) return [205, 224, 232, 255];
+    if ((x + y) % 16 === 6 || (x + y) % 16 === 7) return [238, 248, 252, 150];
+    return [0, 0, 0, 0];
+  });
+  // 13 砖块（错缝红砖）
+  paintTile(13, (x, y, R) => {
+    const row = y >> 2;
+    const offset = (row % 2) * 4;
+    const n = (R() - 0.5) * 14;
+    if (y % 4 === 3 || (x + offset) % 8 === 7) return [cl(186, n), cl(178, n), cl(168, n)];
+    return [cl(152, n), cl(72, n), cl(58, n)];
+  });
+  // 14 荧石（明亮斑驳）
+  paintTile(14, (x, y, R) => {
+    const n = (R() - 0.5) * 26;
+    const c = (R() < 0.3) ? [246, 224, 148] : [224, 188, 98];
+    return [cl(c[0], n), cl(c[1], n * 0.7), cl(c[2], n * 0.5)];
+  });
+  // 15 沙砾（碎石颗粒）
+  paintTile(15, (x, y, R) => {
+    const cell = hash2(x >> 1, y >> 1, 777) * 52 - 26;
+    const n = (R() - 0.5) * 16;
+    const v = cl(128, cell + n);
+    return [v, v * 0.97, v * 0.94];
+  });
+  // 16 石砖（灰色砖缝）
+  paintTile(16, (x, y, R) => {
+    const row = y >> 2;
+    const offset = (row % 2) * 4;
+    const n = (R() - 0.5) * 12;
+    if (y % 4 === 3 || (x + offset) % 8 === 7) { const m = cl(96, n); return [m, m, m]; }
+    const v = cl(138, n + hash2(x >> 2, row, 41) * 14 - 7);
+    return [v, v, v];
+  });
+  // 17 砂岩（层理）
+  paintTile(17, (x, y, R) => {
+    const band = Math.sin(y * 1.4 + hash2(x >> 3, y >> 3, 63) * 2) * 8;
+    const n = (R() - 0.5) * 12;
+    return [cl(216, band + n), cl(202, band + n), cl(158, band * 0.8 + n)];
+  });
+  // 18 煤矿石 / 19 铁矿石 / 20 钻石矿石（石底 + 矿斑）
+  const oreTile = (i, seed, col) => paintTile(i, (x, y, R) => {
+    const n = (R() - 0.5) * 18;
+    const blob = hash2(x >> 2, y >> 2, seed);
+    const inner = hash2(x >> 1, y >> 1, seed ^ 5) < 0.6;
+    if (blob < 0.32 && inner) return [cl(col[0], n), cl(col[1], n), cl(col[2], n)];
+    const v = cl(127, n);
+    return [v, v, v];
+  });
+  oreTile(18, 811, [38, 38, 40]);     // 煤
+  oreTile(19, 913, [216, 172, 138]);  // 铁
+  oreTile(20, 1021, [98, 226, 222]);  // 钻石
+  // 21 矮草（垂直草叶，透明背景）
+  paintTile(21, (x, y, R) => {
+    const c0 = hash2(x, 0, 91);
+    if (c0 < 0.42) return [0, 0, 0, 0];   // 空列
+    const hgt = 5 + c0 * 10;              // 每列草叶高度不同
+    if (y >= 16 - hgt) {
+      const n = (R() - 0.5) * 26;
+      const tip = y < 18 - hgt;
+      return [cl(98, n * 0.6), cl(tip ? 170 : 150, n), cl(58, n * 0.5), 255];
+    }
+    return [0, 0, 0, 0];
+  });
+  // 22 蒲公英 / 23 玫瑰（花茎 + 花朵）
+  const flowerTile = (i, seed, col) => paintTile(i, (x, y, R) => {
+    const stem = (x === 7 || x === 8) && y > 6;
+    const leaf = y === 10 && (x === 5 || x === 6 || x === 9 || x === 10);
+    const dx = x - 7.5, dy = y - 4.5;
+    const bloom = dx * dx + dy * dy < 7;
+    const n = (R() - 0.5) * 24;
+    if (bloom) return [cl(col[0], n), cl(col[1], n), cl(col[2], n), 255];
+    if (stem || leaf) return [cl(62, n * 0.6), cl(128, n * 0.8), cl(44, n * 0.5), 255];
+    return [0, 0, 0, 0];
+  });
+  flowerTile(22, 331, [248, 216, 68]);   // 蒲公英
+  flowerTile(23, 332, [214, 48, 48]);    // 玫瑰
+  // 24 蜡烛侧面（蜡身 + 烛芯；火苗由动态火苗精灵负责）
+  paintTile(24, (x, y, R) => {
+    // 蜡柱侧面：竖向蜡纹 + 顶部受热微融亮带
+    const n = (R() - 0.5) * 10;
+    const streak = hash2(x, 0, 331) * 16 - 8;
+    const warm = (y <= 2) ? 12 : 0;
+    if (y === 1 && x >= 7 && x <= 8) return [40, 30, 25, 255]; // 烛芯
+    return [cl(238, streak * 0.6 + n + warm), cl(230, streak * 0.5 + n + warm), cl(212, streak * 0.4 + n), 255];
+  });
+  paintTile(25, (x, y, R) => {
+    // 蜡柱顶面：融化唇缘 + 凹槽 + 烛芯孔
+    const n = (R() - 0.5) * 10;
+    const dx = x - 7.5, dy = y - 7.5;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 2.2) return [64, 48, 36, 255];               // 烛芯孔
+    if (d < 3.6) return [cl(206, n), cl(194, n), cl(176, n), 255]; // 融蜡凹槽
+    if (d > 6.6) return [cl(228, n), cl(220, n), cl(202, n), 255]; // 外缘融唇
+    return [cl(246, n), cl(238, n), cl(220, n), 255];
+  });
+  // 26 雪块（白底 + 星光闪点）
+  paintTile(26, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    if (hash2(x, y, 81) < 0.06) return [255, 255, 255, 255]; // 闪点
+    if (R() < 0.08) return [cl(214, n), cl(226, n), cl(240, n), 255];
+    return [cl(246, n), cl(248, n), cl(252, n), 255];
+  });
+  // 27 沼泽草顶（暗绿） / 28 丛林草顶（亮绿）
+  const grassTopTile = (i, seed, base) => paintTile(i, (x, y, R) => {
+    const n = (R() - 0.5) * 30;
+    let c = base;
+    if (R() < 0.12) c = [base[0] * 0.8, base[1] * 0.8, base[2] * 0.8];
+    return [cl(c[0], n * 0.7), cl(c[1], n), cl(c[2], n * 0.6), 255];
+  });
+  grassTopTile(27, 441, [74, 104, 52]);   // 沼泽
+  grassTopTile(28, 442, [118, 186, 58]);  // 丛林
+  // 29 冰（淡蓝半透明纹理）
+  paintTile(29, (x, y, R) => {
+    const n = (R() - 0.5) * 16;
+    const crack = hash2(x >> 2, y >> 2, 717) < 0.2 ? 26 : 0;
+    return [cl(158, n + crack * 0.5), cl(196, n + crack), cl(242, n + crack), 235];
+  });
+  // 30 小麦（麦秆 + 麦穗）
+  paintTile(30, (x, y, R) => {
+    const col = hash2(x, 0, 61);
+    if (col < 0.55) return [0, 0, 0, 0];
+    const hgt = 8 + col * 7;
+    if (y >= 16 - hgt) {
+      if (y < 16 - hgt + 5) { // 麦穗
+        const n = (R() - 0.5) * 20;
+        return [cl(226, n), cl(196, n), cl(84, n), 255];
+      }
+      const n = (R() - 0.5) * 20;
+      return [cl(126, n * 0.6), cl(146, n), cl(60, n * 0.5), 255];
+    }
+    return [0, 0, 0, 0];
+  });
+  // 31 宝箱正面（锁扣）/ 32 宝箱侧面 / 33 宝箱顶面
+  const chestBase = (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const grain = hash2(x, y >> 2, 87) * 16 - 8;
+    const band = (y === 5 || y === 6);
+    if (band) return [cl(96, n), cl(70, n * 0.6), cl(38, n * 0.5), 255];
+    return [cl(158, grain + n), cl(118, grain + n), cl(64, grain * 0.7 + n), 255];
+  };
+  paintTile(31, (x, y, R) => {
+    if ((y === 5 || y === 6) && x >= 6 && x <= 9) return [222, 222, 226, 255]; // 锁扣
+    if (y === 5 && x === 7) return [180, 170, 60, 255];
+    return chestBase(x, y, R);
+  });
+  paintTile(32, chestBase);
+  paintTile(33, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const dx = Math.abs(x - 7.5), dy = Math.abs(y - 7.5);
+    if (dx < 1.5 || dy < 1.5) return [cl(104, n), cl(76, n * 0.6), cl(42, n * 0.5), 255];
+    return [cl(164, n), cl(124, n), cl(68, n), 255];
+  });
+  // 34 苔石（圆石 + 苔藓斑）
+  paintTile(34, (x, y, R) => {
+    const cell = hash2(x >> 2, y >> 2, 313) * 46 - 23;
+    const edge = (x % 4 === 0 || y % 4 === 0) ? -32 : 0;
+    const moss = hash2(x >> 1, y >> 1, 353) < 0.3;
+    const n = (R() - 0.5) * 14;
+    if (moss && edge === 0) return [cl(96, n * 0.6), cl(132, n), cl(66, n * 0.5), 255];
+    const v = cl(122, cell + edge + n);
+    return [v, v, v];
+  });
+  // 35 铁块 / 36 金块 / 37 钻石块 / 38 石英块（金属拉丝边框 + 铆钉）
+  const metalTile = (i, base, hi, dark) => paintTile(i, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const border = x === 0 || y === 0 || x === 15 || y === 15;
+    const rivet = (x === 3 || x === 12) && (y === 3 || y === 12);
+    if (border) return [cl(dark[0], n), cl(dark[1], n), cl(dark[2], n), 255];
+    if (rivet) return [hi[0], hi[1], hi[2], 255];
+    const sheen = hash2(y, x >> 2, i * 7) * 14 - 7;
+    return [cl(base[0], sheen + n), cl(base[1], sheen + n), cl(base[2], sheen + n), 255];
+  });
+  metalTile(35, [206, 206, 210], [240, 240, 244], [150, 150, 156]);   // 铁
+  metalTile(36, [240, 196, 60], [255, 232, 130], [176, 136, 30]);     // 金
+  metalTile(37, [96, 222, 212], [178, 250, 242], [52, 158, 150]);     // 钻石
+  metalTile(38, [232, 228, 220], [252, 250, 246], [186, 180, 172]);   // 石英
+  // 39 黑曜石（暗紫 + 紫色流纹）
+  paintTile(39, (x, y, R) => {
+    const s = vnoise(x * 0.4, y * 0.4, SEED ^ 0x0b11);
+    if (s > 0.4) return [56, 44, 88];
+    if (hash2(x, y, 99) < 0.05) return [104, 84, 148];
+    const n = (R() - 0.5) * 10;
+    return [cl(24, n), cl(20, n), cl(40, n)];
+  });
+  // 40 书架（木板框 + 两排彩色书脊）
+  const BOOK_COLS = [[168, 58, 48], [62, 110, 168], [74, 142, 58], [196, 162, 64], [130, 84, 168], [210, 140, 60]];
+  paintTile(40, (x, y, R) => {
+    if (y < 2 || y > 13) { const n = (R() - 0.5) * 10; const t = ((x + y) % 8 < 4) ? [164, 130, 80] : [156, 122, 72]; return cl2(t, n); }
+    if (y === 2 || y === 13 || y === 7 || y === 8) return [44, 30, 16];
+    const shelf = y < 7 ? 0 : 1;
+    const bc = BOOK_COLS[(hash2(x >> 1, shelf, 91) * BOOK_COLS.length) | 0];
+    const n = (R() - 0.5) * 12;
+    return cl2(bc, n);
+  });
+  // 41-43 羊毛（白 / 红 / 蓝，织纹）
+  const woolTile = (i, base) => paintTile(i, (x, y, R) => {
+    const w = ((x + y) & 1) ? 8 : -8;
+    const n = (R() - 0.5) * 10;
+    return cl2(base, w + n);
+  });
+  woolTile(41, [230, 230, 230]);
+  woolTile(42, [176, 48, 40]);
+  woolTile(43, [62, 94, 180]);
+  // 44 南瓜侧（竖棱）/ 45 南瓜顶（瓜蒂）
+  paintTile(44, (x, y, R) => {
+    const rib = (x % 5 === 0) ? -26 : 0;
+    const n = (R() - 0.5) * 14;
+    return [cl(216, rib * 0.9 + n), cl(126, rib * 0.8 + n * 0.6), cl(34, rib * 0.6 + n * 0.4)];
+  });
+  paintTile(45, (x, y, R) => {
+    if (Math.abs(x - 7.5) < 1.5 && Math.abs(y - 7.5) < 1.5) return [92, 122, 44];
+    const rib = (x % 5 === 0) ? -20 : 0;
+    const n = (R() - 0.5) * 12;
+    return [cl(202, rib + n), cl(118, rib * 0.8 + n * 0.6), cl(30, rib * 0.5 + n * 0.4)];
+  });
+  // 46 火把（官方样式：中央 2px 木棍柱 y6..15，顶端 2×2 燃烧炭火，其余透明）
+  paintTile(46, (x, y, R) => {
+    if (x < 7 || x > 8 || y < 6) return [0, 0, 0, 0];
+    if (y <= 7) { // 炭火：黄白热斑 / 亮橙 / 深橙
+      const hot = hash2(x * 3 + 1, y * 5 + 2, SEED ^ 0x7071);
+      return hot < 0.35 ? [255, 223, 112] : hot < 0.7 ? [255, 154, 42] : [224, 120, 24];
+    }
+    const shade = x === 7 ? -14 : 8; // 左暗右亮（圆柱立体感）
+    const knot = (y === 10 || y === 13) && hash2(x, y, SEED ^ 0x7072) < 0.5 ? -18 : 0; // 木节
+    const n = (R() - 0.5) * 10;
+    return [cl(106, shade + knot + n), cl(74, shade * 0.8 + knot + n), cl(40, shade * 0.6 + knot * 0.8 + n)];
+  });
+}
+const atlasTex = new THREE.CanvasTexture(atlasCanvas);
+atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风
+atlasTex.minFilter = THREE.LinearMipmapLinearFilter;   // 远处用 mipmap 抗闪烁
+atlasTex.generateMipmaps = true;
+atlasTex.anisotropy = 16; // 各向异性过滤拉满，斜视角更清晰（显卡不支持会自动降级）
+if ('colorSpace' in atlasTex) atlasTex.colorSpace = THREE.SRGBColorSpace; // three r152+
+else atlasTex.encoding = THREE.sRGBEncoding;                             // three r147 (file:// UMD)
+const TILE_PAD = 0.0006;
+function tileUV(t) {
+  const cx = t % 8, cy = (t / 8) | 0;
+  const x0 = cx * 128 + 32, y0 = cy * 128 + 32; // 128px 单元格中的 64px 贴图
+  return [x0 / 1024 + TILE_PAD, 1 - (y0 + 64) / 768 + TILE_PAD, (x0 + 64) / 1024 - TILE_PAD, 1 - y0 / 768 - TILE_PAD];
+}

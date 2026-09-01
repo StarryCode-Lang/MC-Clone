@@ -1,0 +1,132 @@
+/* 我的世界 — 网页版
+ * 全局配置、用户设置与中英文文本
+ * 加载顺序见 index.html（依赖前序模块的全局符号）
+ */
+
+/* global THREE */
+/* 普通脚本模式（无 import）：直接双击 index.html 也能运行 */
+
+/* ============================================================
+   CONFIG
+============================================================ */
+const params = new URLSearchParams(location.search);
+const SEED = (parseInt(params.get('seed'), 10) || 1337) >>> 0;
+const AUTOTEST = params.get('autotest') === '1';
+const CHUNK = 16, H = 512, SEA = 34;        // chunk size, world height (512 格以容纳直插云端的巨构), sea level
+let RD = Math.min(128, Math.max(6, parseInt(params.get('rd'), 10) || 96)); // 渲染距离（区块）；96 区块 = 1536 格，地平线层再向外延伸 50%
+let UNLOAD = RD + 4;
+let pending = null, lastPC = null, pendingIdx = 0; // 区块流送状态（提前声明避免 TDZ）；pendingIdx = 已处理游标（避免每帧全表重扫）
+const REACH = 5;                            // mining reach
+const GRAVITY = 32, JUMP_V = 9.2;
+const WALK = 4.3, SPRINT = 5.6;
+const PW = 0.3, PH = 1.8, EYE = 1.62;       // player half-width, height, eye height
+const STEP = 1 / 60;                        // physics fixed timestep（60Hz：与帧率一致，物理开销减半；最快 21m/s 每步 0.35 格，无穿墙风险）
+// 昼夜交替：与《我的世界》官方一致 —— 1 游戏日 = 24000 tick = 20 现实分钟，20 tick/秒
+// 0=日出 6000=正午 12000=日落 18000=午夜
+let dayTime = ((parseFloat(params.get('time')) || 800) % 24000 + 24000) % 24000;
+let creative = false, flying = false;       // 创造模式 / 飞行
+let lastSpaceTap = 0, stepAcc = 0, swimAcc = 0, lastCreativeBreak = 0, digStage = 0, hinted = false;
+let bobPhase = 0, bobAmp = 0; // 行走镜头摆动
+let fpFallback = false;       // 第三人称相机入石时本帧回退第一人称
+let curBright = 1;           // 当前世界亮度（粒子等使用）
+// 用户设置（localStorage 持久化，设置界面可实时调整）
+const settings = Object.assign(
+  { res: Math.min(Math.max(devicePixelRatio || 1, 1.5), 2), sens: 1, fov: 75, bob: 1, vol: 0.55, lang: 'zh', rd: 96 },
+  (() => { try { return JSON.parse(localStorage.getItem('mc_settings') || '{}'); } catch (e) { return {}; } })()
+);
+// 视距标准整体上调（仅一次）：老存档里保存的较低视距自动提升，之后仍可手动调低
+try { if (localStorage.getItem('mc_setver') !== '2') { if ((settings.rd | 0) < 96) settings.rd = 96; localStorage.setItem('mc_setver', '2'); } } catch (e) { }
+let lang = settings.lang === 'en' ? 'en' : 'zh';
+/* —— 中英文本 —— */
+const I18N = {
+  zh: {
+    play: '开始游戏', continueGame: '继续游戏', settings: '设 置', help: '帮 助', back: '返 回',
+    menuSub: '— 程序化生成的平原世界，随你自由改造 —',
+    menuHint: 'V 切换生存 / 创造 · E 物品库 · 双击空格飞行 · F5 视角 · M 音效',
+    settingsTitle: '设 置', helpTitle: '帮 助',
+    setRes: '渲染分辨率', setSens: '视角灵敏度', setFov: '视野 (FOV)', setBob: '镜头摆动', setVol: '音效音量', setLang: '语言 Language', setRdL: '视距（渲染距离）',
+    res1: '标准（100%，最快）', res15: '高清（150%）', res2: '超清（200%，推荐）', res3: '极致（300%，需强显卡）',
+    rd8: '近（8 区块）', rd12: '中等（12 区块）', rd16: '远（16 区块）', rd24: '超远（24 区块）', rd32: '极远（32 区块）', rd48: '无尽（48 区块）', rd64: '天际（64 区块 = 1024 格）', rd96: '苍穹（96 区块 = 1536 格，推荐）', rd128: '无穷（128 区块 = 2048 格，需强机）',
+    on: '开', off: '关',
+    death: '你死了！', respawn: '重 生',
+    invTitle: '创造模式物品库',
+    invHint: '点击物品 → 放入当前选中的快捷栏格子（数字键 / 滚轮切换格子） · 按 E 关闭',
+    causeFall: '摔落', causeDrown: '溺水', causeStarve: '饥饿',
+    causeFmt: '死因：{0}', chestLoot: '从宝箱中找到了战利品！',
+    mapTitle: '地 图', mapHint: 'Tab 关闭 · 白箭头 = 你 · 红点 = 出生点 · 彩色图标 = 遍布世界的村庄与奇观',
+    goSpawn: '回到出生点', toastSpawn: '已回到出生点', toastBorder: '已抵达世界边界',
+    bPlains: '平原', bSnow: '雪原', bSwamp: '沼泽', bJungle: '丛林', facingL: '朝向', biomeL: '群系', weatherL: '天气', weatherClear: '晴朗',
+    hMove: 'W A S D', hMoveD: '移动', hLook: '鼠标', hLookD: '转动视角',
+    hJump: '空格', hJumpD: '跳跃 / 上浮 / 飞行上升', hShore: '游泳贴岸', hShoreD: '自动跃出水面（可跳上岸）',
+    hShift: 'Shift', hShiftD: '按住加速（默认）/ 双击切换减速模式后按住=潜行防坠落 / 飞行加速', hCtrl: 'Ctrl', hCtrlD: '疾跑 / 飞行下降',
+    hDblW: '双击 W', hDblWD: '疾跑（官方方式）', hQ: 'Q', hQD: '丢弃手中物品', hBow: '长按右键（持弓）', hBowD: '拉弓蓄力，松开放箭（蓄力越久越快越强）',
+    hDbl: '双击空格', hDblD: '飞行开关（创造模式）',
+    hMine: '按住鼠标左键', hMineD: '挖掘方块（创造模式即点即破）', hAtk: '左键（对准动物）', hAtkD: '攻击（动物会逃跑）',
+    hPlace: '鼠标右键', hPlaceD: '放置方块 / 手持苹果时食用', hEat: '', hEatD: '',
+    hE: 'E', hED: '物品库（创造模式）', hV: 'V', hVD: '切换 生存 / 创造 模式',
+    hNum: '数字键 1–9 / 滚轮', hNumD: '切换快捷栏', hM: 'M', hMD: '音效开关',
+    hF5: 'F5', hF5D: '循环三种视角', hMap: 'Tab / G', hMapD: '打开 / 关闭地图', hSurv: '生存模式', hSurvD: '血量 / 饥饿 / 氧气：摔落与溺水会受伤',
+    helpTip: '光线系统：阳光洒向地表，深洞与矿道会变暗；放置荧石或蜡烛可以照亮黑暗。蜡烛火光会随风摇曳。',
+    toastCreative: '创造模式：按 E 打开物品库 · 双击空格飞行 · 即点即破', toastSurvival: '生存模式：限时挖掘，物品需采集',
+    toastFlyOn: '飞行：开（Shift 加速 / 空格上升 / Ctrl 下降，可任意叠加）', toastFlyOff: '飞行：关', toastFlyLand: '飞行：关（落地）',
+    toastShiftSprint: '疾跑模式：按住 Shift 加速', toastShiftSlow: '减速模式：按住 Shift 潜行（防坠落）',
+    toastInv: '生存模式没有物品库 —— 按 V 切换创造模式', toastSoundOn: '音效：开', toastSoundOff: '音效：关',
+    toastHint: '提示：按 V 切换创造模式（物品库 / 飞行）',
+    view0: '第一人称视角', view1: '第三人称视角（背后）', view2: '第三人称视角（正面）',
+    wSunny: '天气转晴', wCloudy: '多云', wFog: '起雾了', wHeavyFog: '大雾弥漫', wOvercast: '天色阴沉', wRain: '下雨了', wSnow: '下雪了',
+    dbgMode: '模式', dbgTime: '时间', dbgLook: '指向', dbgChunks: '区块', dbgMeshed: '已渲染', dbgCached: '已缓存',
+    mSurv: '生存', mCreat: '创造', flyTag: '飞行',
+  },
+  en: {
+    play: 'Play', continueGame: 'Resume', settings: 'Settings', help: 'Help', back: 'Back',
+    menuSub: '— A procedurally generated plains world, yours to reshape —',
+    menuHint: 'V survival/creative · E inventory · double-Space fly · F5 view · M sound',
+    settingsTitle: 'Settings', helpTitle: 'Help',
+    setRes: 'Resolution', setSens: 'Sensitivity', setFov: 'FOV', setBob: 'View Bobbing', setVol: 'Volume', setLang: '语言 Language', setRdL: '视距 Render Distance',
+    res1: 'Standard (100%, fastest)', res15: 'High (150%)', res2: 'Ultra (200%, recommended)', res3: 'Extreme (300%)',
+    rd8: 'Near (8 chunks)', rd12: 'Medium (12 chunks)', rd16: 'Far (16 chunks)', rd24: 'Ultra (24 chunks)', rd32: 'Extreme (32 chunks)', rd48: 'Endless (48 chunks)', rd64: 'Horizon (64 chunks = 1024 blocks)', rd96: 'Skyline (96 chunks = 1536 blocks, recommended)', rd128: 'Boundless (128 chunks = 2048 blocks)',
+    on: 'On', off: 'Off',
+    death: 'You Died!', respawn: 'Respawn',
+    invTitle: 'Creative Inventory',
+    invHint: 'Click an item → goes to the selected hotbar slot (1-9 / scroll to switch) · E to close',
+    causeFall: 'fall damage', causeDrown: 'drowning', causeStarve: 'starvation',
+    causeFmt: 'Cause: {0}', chestLoot: 'Found loot in the chest!',
+    mapTitle: 'Map', mapHint: 'Tab close · white arrow = you · red dot = spawn · colored marks = villages & wonders everywhere',
+    goSpawn: 'Return to Spawn', toastSpawn: 'Teleported to spawn point', toastBorder: 'World border reached',
+    bPlains: 'Plains', bSnow: 'Snowfield', bSwamp: 'Swamp', bJungle: 'Jungle', facingL: 'Facing', biomeL: 'Biome', weatherL: 'Weather', weatherClear: 'Clear',
+    hMove: 'W A S D', hMoveD: 'Move', hLook: 'Mouse', hLookD: 'Look around',
+    hJump: 'Space', hJumpD: 'Jump / swim up / fly up', hShore: 'Swim to shore', hShoreD: 'Auto vault onto land',
+    hShift: 'Shift', hShiftD: 'Hold to sprint (default) / double-tap toggles slow mode (hold = sneak, edge-safe) / fly boost', hCtrl: 'Ctrl', hCtrlD: 'Sprint / fly down',
+    hDblW: 'Double-tap W', hDblWD: 'Sprint (official way)', hQ: 'Q', hQD: 'Drop held item',
+    hDbl: 'Double-Space', hDblD: 'Toggle fly (creative)',
+    hMine: 'Hold Left Click', hMineD: 'Mine block (instant in creative)', hAtk: 'Left click (on animal)', hAtkD: 'Attack (animals flee)',
+    hPlace: 'Right Click', hPlaceD: 'Place block / eat apple when held', hEat: '', hEatD: '',
+    hE: 'E', hED: 'Item library (creative)', hV: 'V', hVD: 'Toggle survival / creative',
+    hNum: '1–9 / Scroll', hNumD: 'Hotbar slot', hM: 'M', hMD: 'Toggle sound',
+    hF5: 'F5', hF5D: 'Cycle three view modes', hMap: 'Tab / G', hMapD: 'Toggle the map', hSurv: 'Survival', hSurvD: 'Health / hunger / air: falls & drowning hurt',
+    helpTip: 'Lighting: sunlight floods the surface; caves and tunnels get dark. Glowstone and candles light up the dark. Candle flames flicker in the wind.',
+    toastCreative: 'Creative: E for inventory · double-Space to fly · instant mining', toastSurvival: 'Survival: timed mining, collect your blocks',
+    toastFlyOn: 'Flying: ON (Shift boost / Space up / Ctrl down — stack freely)', toastFlyOff: 'Flying: OFF', toastFlyLand: 'Flying: OFF (landed)',
+    toastShiftSprint: 'Sprint mode: hold Shift to speed up', toastShiftSlow: 'Slow mode: hold Shift to sneak (edge-safe)',
+    toastInv: 'No inventory in survival — press V for creative', toastSoundOn: 'Sound: ON', toastSoundOff: 'Sound: OFF',
+    toastHint: 'Tip: press V to toggle creative mode (inventory / flying)',
+    view0: 'First person', view1: 'Third person (behind)', view2: 'Third person (front)',
+    wSunny: 'Clearing up', wCloudy: 'Cloudy', wFog: 'Fog rolling in', wHeavyFog: 'Dense fog', wOvercast: 'Overcast', wRain: 'Raining', wSnow: 'Snowing',
+    dbgMode: 'Mode', dbgTime: 'Time', dbgLook: 'Looking at', dbgChunks: 'Chunks', dbgMeshed: 'meshed', dbgCached: 'cached',
+    mSurv: 'Survival', mCreat: 'Creative', flyTag: 'flying',
+  }
+};
+function T(k) { return (I18N[lang] && I18N[lang][k]) || I18N.zh[k] || k; }
+let fovBase = settings.fov;
+let camMode = 0;                    // 0 第一人称 / 1 第三人称
+let dead = false, hurtT = 0;        // 死亡 / 受伤闪红
+let fallDist = 0, regenT = 0, starveT = 0, drownT = 0, attackT = 0, attackCd = 0, walkPhase = 0;
+let AC = null, sndMaster = null, sndLPF = null, muted = false, _noiseBuf = null; // 音频状态（提前声明避免 TDZ）
+function saveSettings() { try { localStorage.setItem('mc_settings', JSON.stringify(settings)); } catch (e) { } }
+function applySettings() {
+  renderer.setPixelRatio(Math.min(3, settings.res)); // 高分辨率渲染（2K/4K）
+  if (sndMaster && !muted) sndMaster.gain.value = settings.vol;
+  const wantRd = AUTOTEST ? (parseInt(params.get('trd'), 10) || 6) : settings.rd; // 自动测试默认近视距（可用 &trd= 覆盖以诊断流送释放路径）
+  if (wantRd !== RD) { RD = Math.min(128, Math.max(6, wantRd | 0)); UNLOAD = RD + 4; lastPC = null; pending = null; }
+  if (window.__syncCamFar) window.__syncCamFar(); // 远裁剪面随视距扩展（render.js 定义）
+}

@@ -1,0 +1,102 @@
+/* 我的世界 — 网页版
+ * 渲染器 / 场景 / 天空穹顶 / 日月星辰 / 云
+ * 加载顺序见 index.html（依赖前序模块的全局符号）
+ */
+
+/* ============================================================
+   RENDERER / SCENE
+============================================================ */
+const canvas = document.getElementById('game');
+// 高性能渲染：优先独立显卡；高分辨率（≥1.5x）下关闭抗锯齿（几乎无视觉差异，帧率大幅提升）
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: settings.res < 1.5,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
+else renderer.outputEncoding = THREE.sRGBEncoding;
+atlasTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+atlasTex.needsUpdate = true;
+applySettings();
+const scene = new THREE.Scene();
+const DAY_TOP = new THREE.Color(0x3d6fe0), DAY_HOR = new THREE.Color(0xaecdf5);
+const NIGHT_TOP = new THREE.Color(0x020308), NIGHT_HOR = new THREE.Color(0x070b18);
+const SUNSET_HOR = new THREE.Color(0xff8c3a), SUNSET_TOP = new THREE.Color(0x3a4470);
+scene.fog = new THREE.Fog(DAY_HOR.clone(), RD * 16 * 1.1, RD * 16 * 2.05);
+const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1700);
+scene.add(camera);
+// 远裁剪面随视距扩展（地平线层覆盖到 2×RD，雾在边缘淡出，需留余量）
+function syncCameraFar() {
+  camera.far = Math.max(1700, RD * 16 * 2.35);
+  camera.updateProjectionMatrix();
+}
+syncCameraFar();
+window.__syncCamFar = syncCameraFar;
+
+// 天空穹顶（顶点色渐变，每帧按昼夜更新）
+let skyGeo, skyWeights, skyColors;
+{
+  skyGeo = new THREE.SphereGeometry(500, 24, 12);
+  const p = skyGeo.attributes.position;
+  skyColors = new Float32Array(p.count * 3);
+  skyWeights = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) {
+    skyWeights[i] = Math.pow(Math.max(0, Math.min(1, p.getY(i) / 500)), 0.75);
+  }
+  skyGeo.setAttribute('color', new THREE.BufferAttribute(skyColors, 3));
+  const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  sky.renderOrder = -10; sky.frustumCulled = false;
+  scene.add(sky);
+  window.__sky = sky;
+}
+// 夜空星辰
+const stars = (() => {
+  const n = 380;
+  const pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const th = Math.random() * Math.PI * 2, ph = Math.acos(Math.random() * 2 - 1);
+    pos[i * 3] = Math.sin(ph) * Math.cos(th) * 470;
+    pos[i * 3 + 1] = Math.cos(ph) * 470;
+    pos[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * 470;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.5, transparent: true, opacity: 0, fog: false, depthWrite: false, sizeAttenuation: false }));
+  pts.renderOrder = -9; pts.frustumCulled = false;
+  window.__sky.add(pts);
+  return pts;
+})();
+// 方形太阳与月亮（绕世界旋转，与官方一致：6000=正午 18000=午夜）
+const sun = new THREE.Mesh(new THREE.PlaneGeometry(34, 34), new THREE.MeshBasicMaterial({ color: 0xfff6c9, fog: false }));
+sun.renderOrder = -9; scene.add(sun);
+const moon = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ color: 0xdde6ff, fog: false, transparent: true, opacity: 0.95 }));
+moon.renderOrder = -9; scene.add(moon);
+const sunDir = new THREE.Vector3(0, 1, 0); // 每帧按 dayTime 计算
+const _topC = new THREE.Color(), _horC = new THREE.Color(), _grayC = new THREE.Color(0x8a939c);
+const smooth01 = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+// clouds
+let cloudTex;
+{
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
+  const g = cv.getContext('2d');
+  const img = g.createImageData(128, 128);
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+    const n = (fbm(x * 0.06, y * 0.06, 3, SEED ^ 777) + 1) / 2;
+    const k = (y * 128 + x) * 4;
+    const on = n > 0.58;
+    img.data[k] = img.data[k + 1] = img.data[k + 2] = 255;
+    img.data[k + 3] = on ? 190 : 0;
+  }
+  g.putImageData(img, 0, 0);
+  cloudTex = new THREE.CanvasTexture(cv);
+  cloudTex.magFilter = cloudTex.minFilter = THREE.NearestFilter;
+  cloudTex.wrapS = cloudTex.wrapT = THREE.RepeatWrapping;
+  cloudTex.repeat.set(72, 72);
+}
+const cloudMat = new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.85, depthWrite: false, fog: false, side: THREE.DoubleSide });
+const clouds = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), cloudMat);
+clouds.rotation.x = -Math.PI / 2;
+clouds.renderOrder = 2;
+scene.add(clouds);
