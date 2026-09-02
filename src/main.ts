@@ -5,7 +5,7 @@
 import { AC, AUTOTEST, EYE, H, PH, PW, STEP, WALK, _setAttackT, _setBobAmp, _setCamMode, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, creative, curBright, dayTime, dead, flying, fpFallback, hurtT, lastPC, params, pendingIdx, settings, sndLPF, walkPhase } from './config';
 import { AIR, BLOCKS, CANDLE, DIRT, GLOWSTONE, GRASS, LEAVES, LOG, SAND, SNOW, STONE, TORCH, TORCH_PX, WATER } from './blocks';
 import { biomeAt, circleCenter, citadelCenter, colossusCenter, dungeonCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter } from './worldgen';
-import { chunkEdits, chunks, computeTops, getBlock, getChunk, setBlock } from './world';
+import { chunkEdits, chunks, computeTops, ckey, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
 import { uDayUniform, uTimeUniform, updateChunks, buildChunkMesh } from './mesher';
 import { DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, clouds, moon, renderer, scene, skyColors, skyGeo, skyWeights, smooth01, stars, sun, sunDir } from './render';
@@ -220,10 +220,9 @@ if (AUTOTEST) {
       const ok = !!W && hx >= 2 && hx <= 470 && b0 !== AIR && solid === 1024 && acc !== 0;
       log('wasm-kernel', ok, `W=${W ? 'on' : 'off'} h=${hx} b=${b0} solid=${solid} heightAt2000=${(t1 - t0).toFixed(1)}ms mesh1chunk=${meshMs.toFixed(1)}ms`);
     }
-    // 1. settle on ground
-    let grounded = false;
-    for (let i = 0; i < 240; i++) { await waitFrames(1); if (player.onGround) { grounded = true; break; } }
-    await waitFrames(30);
+    // 1. settle on ground —— 确定性：直接泵物理步（渲染帧率不影响判定）
+    for (let i = 0; i < 300; i++) physicsStep(1 / 60);
+    const grounded = player.onGround;
     log('spawn-grounded', grounded, `y=${player.pos.y.toFixed(2)}`);
     // 2. jump — pump physicsStep directly for determinism (same code path as the game loop)
     const pump = (n: number, step?: number) => { for (let i = 0; i < n; i++) physicsStep(step || 1 / 60); };
@@ -562,6 +561,29 @@ if (params.get('demo') === '1') {
     }
   }
 }
-// wasm 体素内核就绪后再启动主循环（失败自动回退 JS 实现；wasm 加载在渲染第一帧前完成）
+// wasm 体素内核 + WebGPU 渲染器就绪后再启动主循环（均带回退：wasm→JS，WebGPU→WebGL2）
 await initWasm();
+// ?bench=1：实时 CPU 基准（墙钟计时），输出 #bench 节点供无头读取
+if (params.get('bench') === '1') {
+  const wall = () => Date.now();
+  let t0 = wall(); let acc = 0;
+  for (let k = 0; k < 200000; k++) acc += heightAt((k * 7919) % 100000 - 50000, (k * 104729) % 100000 - 50000);
+  const tHeight = wall() - t0;
+  const genN = 12;
+  t0 = wall();
+  for (let k = 0; k < genN; k++) getChunk((k - 6) * 4, (k % 5) * 4);
+  const tGen = wall() - t0;
+  t0 = wall();
+  for (let k = 0; k < genN; k++) { const c = chunks.get(ckey((k - 6) * 4, (k % 5) * 4)); if (c) relightRegion((k - 6) * 4, (k % 5) * 4); }
+  const tLight = wall() - t0;
+  t0 = wall();
+  for (let k = 0; k < genN; k++) { const c = chunks.get(ckey((k - 6) * 4, (k % 5) * 4)); if (c) buildChunkMesh(c); }
+  const tMesh = wall() - t0;
+  const d = document.createElement('div');
+  d.id = 'bench';
+  const backend = (renderer as any).backend ? ((renderer as any).backend.isWebGPUBackend ? 'webgpu' : 'webgl2') : 'webgl';
+  d.textContent = JSON.stringify({ backend, wasm: !!W, heightAt200k: +tHeight.toFixed(0), gen12: +tGen.toFixed(0), light12: +tLight.toFixed(0), mesh12: +tMesh.toFixed(0), acc: acc | 0 });
+  document.body.appendChild(d);
+}
+await renderer.init();
 animate();

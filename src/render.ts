@@ -2,7 +2,7 @@
  * 渲染器 / 场景 / 天空穹顶 / 日月星辰 / 云
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { RD, SEED, applySettings, settings, _registerRenderer } from './config';
 import { fbm } from './noise';
 import { atlasTex } from './atlas';
@@ -12,8 +12,9 @@ import { atlasTex } from './atlas';
    RENDERER / SCENE
 ============================================================ */
 export const canvas = document.getElementById('game');
-// 高性能渲染：优先独立显卡；高分辨率（≥1.5x）下关闭抗锯齿（几乎无视觉差异，帧率大幅提升）
-export const renderer = new THREE.WebGLRenderer({
+// WebGPURenderer：WebGPU 不可用时自动回退 WebGL2 后端（NodeMaterial 双后端通用）
+// 高分辨率（≥1.5x）下关闭抗锯齿（几乎无视觉差异，帧率大幅提升）；WebGPU 下 antialias = MSAA 4x
+export const renderer = new THREE.WebGPURenderer({
   canvas,
   antialias: settings.res < 1.5,
   powerPreference: 'high-performance',
@@ -22,8 +23,8 @@ _registerRenderer(renderer);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
-else renderer.outputEncoding = THREE.sRGBEncoding;
-atlasTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+const _maxAniso = renderer.capabilities && renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 8;
+atlasTex.anisotropy = Math.min(8, _maxAniso);
 atlasTex.needsUpdate = true;
 applySettings();
 export const scene = new THREE.Scene();

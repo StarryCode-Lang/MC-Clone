@@ -28,107 +28,59 @@ export const FACES = [
   { n: [0, 0, -1], axis: 2, s: 0.8, c: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]], u: [[0, 0], [1, 0], [1, 1], [0, 1]] },
 ];
 const AO_CURVE = [0.45, 0.66, 0.84, 1.0];
-/* —— 地形着色器：逐顶点 天空光/方块光/明暗，昼夜只调天空分量，蜡烛荧石恒亮 —— */
-const TERRAIN_VSH = `
-attribute float shade;
-attribute float skyl;
-attribute float blockl;
-varying vec2 vUv; varying float vShade; varying vec2 vLight; varying float vDepth;
-varying vec3 vWorld;
-void main() {
-  vUv = uv; vShade = shade; vLight = vec2(skyl, blockl);
-  vec4 world = modelMatrix * vec4(position, 1.0);
-  vWorld = world.xyz;
-  vec4 mv = viewMatrix * world;
-  vDepth = -mv.z;
-  gl_Position = projectionMatrix * mv;
-}`;
-const TERRAIN_FSH = `
-uniform sampler2D map; uniform vec3 uDay; uniform float uOpacity;
-uniform vec4 uLights[8];
-uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
-varying vec2 vUv; varying float vShade; varying vec2 vLight; varying float vDepth;
-varying vec3 vWorld;
-void main() {
-  vec4 tex = texture2D(map, vUv);
-  if (tex.a < 0.5) discard;
-  vec3 sky = vLight.x * uDay;
-  vec3 torch = vec3(1.0, 0.84, 0.58) * vLight.y;
-  // 动态点光（蜡烛 / 荧石的光晕照亮周围方块）
-  for (int i = 0; i < 8; i++) {
-    vec4 L = uLights[i];
-    if (L.w <= 0.0) continue;
-    float d = distance(vWorld, L.xyz);
-    float a = clamp(1.0 - d / L.w, 0.0, 1.0);
-    torch += vec3(1.0, 0.62, 0.30) * (a * a);
+/* —— 地形材质（TSL 节点，WebGPU/WebGL2 双后端）：逐顶点 天空光/方块光/明暗，昼夜只调天空分量 —— */
+import { MeshBasicNodeMaterial } from 'three/webgpu';
+import { attribute, clamp, cos, float, max, min, positionLocal, positionWorld, sin, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
+
+export const uDayUniform = uniform(new THREE.Color(1, 1, 1));
+const _lightArr = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0));
+export const uLightsUniform = { value: _lightArr, node: uniformArray(_lightArr, 'vec4') }; // value 数组即节点数据源，updateLightUniforms 原地修改
+export const uTimeUniform = uniform(0);
+
+const shadeA = attribute('shade');
+const skylA = attribute('skyl');
+const blocklA = attribute('blockl');
+
+// 动态点光（蜡烛 / 荧石的光晕照亮周围方块）：8 光源展开求和，L.w<=0 时贡献为 0
+function terrainLight(skyv, blockv) {
+  let torch = vec3(1.0, 0.84, 0.58).mul(blockv);
+  for (let i = 0; i < 8; i++) {
+    const L = uLightsUniform.node.element(i);
+    const d = positionWorld.sub(L.xyz).length();
+    const a = clamp(float(1.0).sub(d.div(L.w.max(1e-4))), 0.0, 1.0);
+    torch = torch.add(vec3(1.0, 0.62, 0.30).mul(a.mul(a)));
   }
-  vec3 light = max(sky, torch);
+  let light = max(skyv, torch);
   light = max(light, vec3(0.045));
   light = min(light, vec3(1.22));
-  vec3 col = tex.rgb * vShade * light;
-  float f = smoothstep(fogNear, fogFar, vDepth);
-  gl_FragColor = vec4(mix(col, fogColor, f), tex.a * uOpacity);
-}`;
-export const uDayUniform = { value: new THREE.Color(1, 1, 1) };
-export const uLightsUniform = { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) };
-export const uTimeUniform = { value: 0 };
-const WATER_VSH = `
-uniform float uTime;
-attribute float shade;
-attribute float skyl;
-attribute float blockl;
-varying vec2 vUv; varying float vShade; varying vec2 vLight; varying float vDepth;
-varying vec3 vWorld;
-void main() {
-  vUv = uv; vShade = shade; vLight = vec2(skyl, blockl);
-  vec4 world = modelMatrix * vec4(position, 1.0);
-  world.y += sin(world.x * 1.8 + uTime * 2.4) * 0.035 + cos(world.z * 1.5 + uTime * 1.8) * 0.035;
-  vWorld = world.xyz;
-  vec4 mv = viewMatrix * world;
-  vDepth = -mv.z;
-  gl_Position = projectionMatrix * mv;
-}`;
-const WATER_FSH = `
-uniform sampler2D map; uniform vec3 uDay; uniform float uOpacity; uniform float uTime;
-uniform vec4 uLights[8];
-uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
-varying vec2 vUv; varying float vShade; varying vec2 vLight; varying float vDepth;
-varying vec3 vWorld;
-void main() {
-  vec2 uv2 = vUv + vec2(sin(uTime * 1.3 + vWorld.x) * 0.0012, cos(uTime * 1.1 + vWorld.z) * 0.0012);
-  vec4 tex = texture2D(map, uv2);
-  if (tex.a < 0.5) discard;
-  vec3 sky = vLight.x * uDay;
-  vec3 torch = vec3(1.0, 0.84, 0.58) * vLight.y;
-  for (int i = 0; i < 8; i++) {
-    vec4 L = uLights[i];
-    if (L.w <= 0.0) continue;
-    float d = distance(vWorld, L.xyz);
-    float a = clamp(1.0 - d / L.w, 0.0, 1.0);
-    torch += vec3(1.0, 0.62, 0.30) * (a * a);
-  }
-  vec3 light = max(sky, torch);
-  light = max(light, vec3(0.045));
-  light = min(light, vec3(1.22));
-  light *= 1.0 + sin(uTime * 2.2 + vWorld.x * 2.5 + vWorld.z * 1.9) * 0.06;
-  vec3 col = tex.rgb * vShade * light;
-  float f = smoothstep(fogNear, fogFar, vDepth);
-  gl_FragColor = vec4(mix(col, fogColor, f), tex.a * uOpacity);
-}`;
+  return light;
+}
+
 function makeTerrainMat(opacity, transparent, side, isWater) {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      map: { value: atlasTex },
-      uDay: uDayUniform,
-      uLights: uLightsUniform,
-      uTime: uTimeUniform,
-      uOpacity: { value: opacity },
-      fogColor: { value: new THREE.Color() }, fogNear: { value: 1 }, fogFar: { value: 10 },
-    },
-    vertexShader: isWater ? WATER_VSH : TERRAIN_VSH,
-    fragmentShader: isWater ? WATER_FSH : TERRAIN_FSH,
-    transparent, side, depthWrite: !transparent, fog: true,
-  });
+  const mat = new MeshBasicNodeMaterial();
+  mat.transparent = transparent;
+  mat.side = side;
+  mat.depthWrite = !transparent;
+  mat.fog = true; // 内置线性雾：smoothstep(fogNear, fogFar, -mv.z)，与旧手写 GLSL 逐项一致
+  const uvN = uvAttr();
+  const uv2 = isWater
+    ? uvN.add(vec2(
+      sin(uTimeUniform.mul(1.3).add(positionWorld.x)).mul(0.0012),
+      cos(uTimeUniform.mul(1.1).add(positionWorld.z)).mul(0.0012)))
+    : uvN;
+  const texN = texture(atlasTex, uv2);
+  let light = terrainLight(skylA.mul(uDayUniform), blocklA);
+  if (isWater) {
+    light = light.mul(float(1.0).add(
+      sin(uTimeUniform.mul(2.2).add(positionWorld.x.mul(2.5)).add(positionWorld.z.mul(1.9))).mul(0.06)));
+    const wave = sin(positionWorld.x.mul(1.8).add(uTimeUniform.mul(2.4))).mul(0.035)
+      .add(cos(positionWorld.z.mul(1.5).add(uTimeUniform.mul(1.8))).mul(0.035));
+    mat.positionNode = positionLocal.add(vec3(0.0, wave, 0.0)); // 仅 y 向波动（网格无旋转缩放，本地=世界）
+  }
+  mat.colorNode = texN.rgb.mul(shadeA).mul(light);
+  mat.opacityNode = texN.a.mul(opacity);
+  mat.alphaTestNode = 0.5; // 等价旧 GLSL：tex.a < 0.5 discard（植物/火把镂空）
+  return mat;
 }
 export const matOpaque = makeTerrainMat(1, false, THREE.FrontSide, false);
 const matWater = makeTerrainMat(0.72, true, THREE.DoubleSide, true);

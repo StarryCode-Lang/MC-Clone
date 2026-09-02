@@ -1,6 +1,24 @@
 # 我的世界 — 网页版（Minecraft Clone）
 
-从零开始用 Three.js (WebGL) 复刻的 Minecraft 风格体素游戏。支持中英双语、双击直接运行，无构建步骤。
+用 Three.js + TypeScript + Vite + Rust/WebGPU 复刻的 Minecraft 风格体素游戏。支持中英双语。
+
+**现代技术栈（2026-09 重构）**
+- **TypeScript + Vite + ES Modules**：`src/` 23 个模块，跨模块可变状态经 setter 访问
+- **Rust → WASM 体素内核**（`rust/mcvoxel/`）：噪声 / 地形生成 / 光照 BFS / 网格化，与 JS 实现逐步等价（`?nowasm=1` 强制回退 JS 路径）
+- **WebGPU 渲染器**（three.js r185 `three/webgpu`）：自定义地形/水材质已移植 TSL 节点，WebGPU 不可用自动回退 WebGL2
+- 旧版经典脚本（无构建直开）保留在 `index.classic.html` + `js/` + `main.js`
+
+**常用命令**
+```
+npm run dev        # 开发服务器 http://localhost:8765
+npm run build      # 生产构建 → dist/
+npm run preview    # 预览生产构建（8765）
+npm run typecheck  # tsc --noEmit
+npm test           # 无头 autotest（19 项行为等价测试，需 8765 端口服务）
+node tools/bench_node.mjs   # Node 侧真实时钟基准（JS vs wasm）
+node tools/build_wasm.mjs   # 重新构建 wasm 内核（改 rust/ 后执行）
+```
+
 
 ## 项目结构
 
