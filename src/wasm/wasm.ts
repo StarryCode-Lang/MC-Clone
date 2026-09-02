@@ -37,29 +37,46 @@ export async function initWasm(): Promise<boolean> {
       O_WPOS, O_WSHADE, O_WSKYL, O_WBLOCKL, O_WUV, O_WIND,
       O_COUNTS, O_EMIT, MAX_EMIT] = Array.from(off);
     const buf = ex.memory.buffer;
-    const u8 = (o: number, n: number) => new Uint8Array(buf, o, n);
-    const f32 = (o: number, n: number) => new Float32Array(buf, o, n);
-    const u32 = (o: number, n: number) => new Uint32Array(buf, o, n);
-
+    // 内存增长会使旧视图 detach：所有视图统一从 rebuildViews() 取
+    const views = { buffer: buf } as any;
+    function rebuildViews() {
+      const b = ex.memory.buffer;
+      views.buffer = b;
+      const u8 = (o: number, n: number) => new Uint8Array(b, o, n);
+      const f32 = (o: number, n: number) => new Float32Array(b, o, n);
+      const u32 = (o: number, n: number) => new Uint32Array(b, o, n);
+      views.data = u8(O_DATA, 9 * DATA_SZ);
+      views.light = u8(O_LIGHT, 9 * DATA_SZ);
+      views.rdata = u8(O_RDATA, 48 * 48 * 512);
+      views.rsky = u8(O_RSKY, 48 * 48 * 512);
+      views.rblk = u8(O_RBLK, 48 * 48 * 512);
+      views.gen = u8(O_GEN, DATA_SZ);
+      views.oPos = f32(O_OPOS, 300000 * 3); views.oShade = f32(O_OSHADE, 300000); views.oSkyl = f32(O_OSKYL, 300000);
+      views.oBlockl = f32(O_OBLOCKL, 300000); views.oUv = f32(O_OUV, 300000 * 2); views.oInd = u32(O_OIND, 75000 * 6);
+      views.wPos = f32(O_WPOS, 65536 * 3); views.wShade = f32(O_WSHADE, 65536); views.wSkyl = f32(O_WSKYL, 65536);
+      views.wBlockl = f32(O_WBLOCKL, 65536); views.wUv = f32(O_WUV, 65536 * 2); views.wInd = u32(O_WIND, 16384 * 6);
+      views.counts = new Int32Array(b, O_COUNTS, 4);
+      views.emit = u8(O_EMIT, MAX_EMIT * 20); views.emitF32 = f32(O_EMIT, MAX_EMIT * 5);
+    }
+    rebuildViews();
     W = {
       ex, mem: ex.memory, offs: { O_GEN }, seed: SEED, sea: SEA,
-      data: u8(O_DATA, 9 * DATA_SZ),
-      light: u8(O_LIGHT, 9 * DATA_SZ),
-      rdata: u8(O_RDATA, 48 * 48 * 512),
-      rsky: u8(O_RSKY, 48 * 48 * 512),
-      rblk: u8(O_RBLK, 48 * 48 * 512),
-      gen: u8(O_GEN, DATA_SZ),
-      oPos: f32(O_OPOS, 300000 * 3), oShade: f32(O_OSHADE, 300000), oSkyl: f32(O_OSKYL, 300000),
-      oBlockl: f32(O_OBLOCKL, 300000), oUv: f32(O_OUV, 300000 * 2), oInd: u32(O_OIND, 75000 * 6),
-      wPos: f32(O_WPOS, 65536 * 3), wShade: f32(O_WSHADE, 65536), wSkyl: f32(O_WSKYL, 65536),
-      wBlockl: f32(O_WBLOCKL, 65536), wUv: f32(O_WUV, 65536 * 2), wInd: u32(O_WIND, 16384 * 6),
-      counts: new Int32Array(buf, O_COUNTS, 4),
-      emit: u8(O_EMIT, MAX_EMIT * 20), emitF32: f32(O_EMIT, MAX_EMIT * 5), maxEmit: MAX_EMIT,
+      ensureViews() { if (ex.memory.buffer !== views.buffer) rebuildViews(); },
+      get rdata() { return views.rdata; }, get rsky() { return views.rsky; }, get rblk() { return views.rblk; },
+      get data() { return views.data; }, get light() { return views.light; }, get gen() { return views.gen; },
+      get oPos() { return views.oPos; }, get oShade() { return views.oShade; }, get oSkyl() { return views.oSkyl; },
+      get oBlockl() { return views.oBlockl; }, get oUv() { return views.oUv; }, get oInd() { return views.oInd; },
+      get wPos() { return views.wPos; }, get wShade() { return views.wShade; }, get wSkyl() { return views.wSkyl; },
+      get wBlockl() { return views.wBlockl; }, get wUv() { return views.wUv; }, get wInd() { return views.wInd; },
+      get counts() { return views.counts; }, get emit() { return views.emit; }, get emitF32() { return views.emitF32; },
+      maxEmit: MAX_EMIT,
       heightAt: (x: number, z: number) => ex.height_at(x | 0, z | 0),
       biomeAt: (x: number, z: number) => ex.biome_at(x | 0, z | 0), // 0 plains 1 snow 2 swamp 3 jungle
       treeAt: (x: number, z: number) => ex.tree_at(x | 0, z | 0),
       genTerrain: (cx: number, cz: number) => { ex.gen_terrain(cx | 0, cz | 0); return W.gen; },
       relight: (cx: number, cz: number, hmax: number) => ex.relight(cx | 0, cz | 0, hmax | 0),
+      deltaLight: (cx: number, cz: number, hmax: number, wx: number, wy: number, wz: number) =>
+        ex.delta_light(cx | 0, cz | 0, hmax | 0, wx | 0, wy | 0, wz | 0),
       meshChunk: (cx: number, cz: number, ytop: number, my: number[], ll: number[]) =>
         ex.mesh_chunk(cx | 0, cz | 0, ytop | 0, my[0], my[1], my[2], my[3], my[4], my[5], my[6], my[7], my[8],
           ll[0], ll[1], ll[2], ll[3], ll[4], ll[5], ll[6], ll[7], ll[8]),

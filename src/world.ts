@@ -5,8 +5,9 @@
 import { H } from './config';
 import { AIR, BEDROCK, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, isPlant } from './blocks';
 import { genChunkData } from './worldgen';
-import { relightRegion } from './lighting';
+import { relightRegion, relightBlockDelta } from './lighting';
 import { buildChunkMesh, markFarDirty } from './mesher';
+import { W } from './wasm/wasm';
 
 
 /* ============================================================
@@ -105,11 +106,15 @@ export function setBlock(x, y, z, t) {
       c.botType[ti] = c.bots[ti] > 0 ? (c.data[(x & 15) + (z & 15) * 16 + c.bots[ti] * 256] || c.topType[ti]) : 0;
     } else { c.bots[ti] = 0; c.botType[ti] = 0; }
   }
-  // 放置方块抬高区块最高点时，扩容稀疏光照数组
+  // 放置方块抬高区块最高点时，扩容稀疏光照数组（保留旧内容——增量光照需要编辑前解）
   if (t !== AIR && y > c.maxY) {
     c.maxY = y;
     const need = 256 * Math.min(H, c.maxY + 2);
-    if (!c.light || c.light.length < need) c.light = new Uint8Array(need);
+    if (!c.light || c.light.length < need) {
+      const nl = new Uint8Array(need);
+      if (c.light) nl.set(c.light);
+      c.light = nl;
+    }
   }
   // 挖掉方块时，依附物失去支撑一并破坏（植物 / 顶置火把 / 墙式火把）
   if (t === AIR) {
@@ -122,10 +127,14 @@ export function setBlock(x, y, z, t) {
     if (getBlock(x, y, z + 1) === TORCH_PZ) setBlock(x, y, z + 1, AIR);
     if (getBlock(x, y, z - 1) === TORCH_NZ) setBlock(x, y, z - 1, AIR);
   }
-  // 纯植物变动不影响光照；其余情况重算 3x3 区域光照
+  // 纯植物变动不影响光照；其余情况更新 3x3 区域光照
+  // 增量路径（wasm + 区块已有光照解）：局部 delta BFS；否则全量重算
   const lightInert = (isPlant(t) && (old === AIR || isPlant(old))) || (t === AIR && isPlant(old));
   let changed = null;
-  if (!lightInert || !c.light) changed = relightRegion(cx, cz);
+  if (!lightInert || !c.light) {
+    if (W && c._lit === true) changed = relightBlockDelta(cx, cz, x, y, z);
+    else changed = relightRegion(cx, cz);
+  }
   const lx = x & 15, lz = z & 15;
   buildChunkMesh(c);
   if (changed) {

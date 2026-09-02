@@ -335,6 +335,56 @@ if (AUTOTEST) {
       setBlock(bx, hgt, bz, GRASS);
       log('lighting', skyDeep === 0 && skySurf === 15 && candleLit >= 10, `sky deep=${skyDeep} surf=${skySurf} candle=${candleLit}`);
     }
+    // 8.5 增量光照差分：随机编辑走 delta 路径，定期与全量重算逐字节比对
+    {
+      const cx0 = Math.floor(player.pos.x / 16), cz0 = Math.floor(player.pos.z / 16);
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const ch = getChunk(cx0 + dx, cz0 + dz); if (!ch.light) relightRegion(cx0 + dx, cz0 + dz); }
+      let seedN = 20260902;
+      const R = () => (seedN = (seedN * 1664525 + 1013904223) | 0, ((seedN >>> 8) & 0xffffff) / 0x1000000);
+      let mismatches = 0, edits = 0, firstInfo = '';
+      const keyOf = (dx, dz) => (cx0 + dx) + ',' + (cz0 + dz);
+      for (let step = 0; step < 240; step++) {
+        const x = Math.floor(player.pos.x) + ((R() * 22) | 0) - 11;
+        const z = Math.floor(player.pos.z) + ((R() * 22) | 0) - 11;
+        const y = Math.max(1, heightAt(x, z) + ((R() * 8) | 0) - 6);
+        const oldT = getBlock(x, y, z);
+        const roll = R();
+        const t = roll < 0.45 ? AIR : roll < 0.75 ? STONE : roll < 0.9 ? GLOWSTONE : WATER;
+        if (t === oldT) continue;
+        setBlock(x, y, z, t);
+        edits++;
+        if (edits % 8 === 0) {
+          const snap = new Map();
+          for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+            const ch = chunks.get(keyOf(dx, dz));
+            snap.set(ch, ch.light.slice());
+          }
+          relightRegion(cx0, cz0); // 全量重算（成为后续编辑的基线）
+          for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+            const ch = chunks.get(keyOf(dx, dz));
+            const a = snap.get(ch), b = ch.light;
+            if (a.length !== b.length && !firstInfo) firstInfo = `len ${a.length}vs${b.length}`;
+            const n = Math.min(a.length, b.length);
+            for (let q = 0; q < n; q++) if (a[q] !== b[q]) {
+              mismatches++;
+              if (!firstInfo) {
+                const qy = (q / 256) | 0, qrem = q - qy * 256, qx = qrem % 16, qz = (qrem / 16) | 0;
+                const wx = (cx0 + dx) * 16 + qx, wz = (cz0 + dz) * 16 + qz;
+                let col = '';
+                for (let yy = Math.min(H - 1, qy + 3); yy >= Math.max(1, qy - 6); yy--) {
+                  const ii = qx + qz * 16 + yy * 256;
+                  const sIdx = qx + (wz >> 4) * 0 + qz * 16 + yy * 256;
+                  col += `${yy}:t=${ch.data[ii]},d=${a[ii]},f=${b[ii]} `;
+                }
+                firstInfo = `step${step} ch(${dx},${dz})@(${qx},${qz},${qy}) delta=${a[q]} full=${b[q]} | ${col}`;
+              }
+              break;
+            }
+          }
+        }
+      }
+      log('lighting-delta', mismatches === 0, `edits=${edits} mismatches=${mismatches} ${firstInfo}`);
+    }
     // 9. 动物：生成 + 存活 + 移动
     {
       const mx = Math.floor(player.pos.x) + 4, mz = Math.floor(player.pos.z);
@@ -508,21 +558,16 @@ if (params.get('demo') === '1') {
   if (w0) { const tg = weatherTarget(w0); if (tg) { _setWeather(w0); _setWeatherT(9999); Object.assign(wCur, tg); } }
   const st = params.get('struct'); // 传送到指定文明遗迹
   if (st === 'mountain') {
-    // 出生点 600 格内搜索最高山峰（每次 heightAt 约 14 次噪声求值，采样 1.2 万次 < 100ms）
-    // 优先自然山顶（雪/石），避开被神庙金字塔等巨构覆盖的山峰
+    // 出生点 600 格内搜索最高山峰（解析式：peak 判据与 genChunkData 地表逻辑一致 ——
+    // h>=140 雪、h>=96 石；且 h>90 处不长树，topType 必然等于地表逻辑结果，无需生成区块。
+    // 旧版逐样本 getChunk 会在同步循环里生成 1.2 万个区块（~1.5GB）导致 OOM 黑屏）
     let best = null, bestH = 0, bestNat = null, bestNatH = 0;
     for (let i = 0; i < 12000; i++) {
       const a = i * 2.39996, r = 8 + i * 0.05;
       const x = Math.floor(player.pos.x + Math.cos(a) * r), z = Math.floor(player.pos.z + Math.sin(a) * r);
       const h = heightAt(x, z);
       if (h > bestH) { bestH = h; best = [x, z]; }
-      if (h > bestNatH) {
-        const nc = getChunk(x >> 4, z >> 4);
-        if (nc.topType) {
-          const tt = nc.topType[(x & 15) + (z & 15) * 16];
-          if (tt === SNOW || tt === STONE) { bestNatH = h; bestNat = [x, z]; }
-        }
-      }
+      if (h > bestNatH && h >= 96) { bestNatH = h; bestNat = [x, z]; } // h>=96 → 地表为石/雪（自然山顶）
     }
     const target = bestNat || best, targetH = bestNat ? bestNatH : bestH;
     if (target) {

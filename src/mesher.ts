@@ -88,6 +88,7 @@ const matWater = makeTerrainMat(0.72, true, THREE.DoubleSide, true);
 // —— wasm 网格化路径：3×3 数据/光照拷入 wasm 内存，结果切片拷回 ——
 // 与 JS 路径逐步等价；容量超限或异常时返回 null 回退 JS
 function meshWasm(c) {
+  W.ensureViews();
   const DSZ = 16 * 16 * 512;
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) getChunk(c.cx + dx, c.cz + dz);
   const my = [0, 0, 0, 0, 0, 0, 0, 0, 0], ll = [0, 0, 0, 0, 0, 0, 0, 0, 0];

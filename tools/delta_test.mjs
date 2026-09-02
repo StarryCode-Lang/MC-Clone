@@ -1,0 +1,157 @@
+// delta_light 差分测试（node 直连 wasm，真实异常栈）
+import fs from 'node:fs';
+
+const SEED = 1337, SEA = 34;
+const { instance } = await WebAssembly.instantiate(fs.readFileSync(new URL('../src/wasm/mcvoxel.wasm', import.meta.url)), {});
+const ex = instance.exports;
+const OFFS = new Int32Array(ex.memory.buffer, ex.offsets(), 22);
+const [O_DATA, O_LIGHT, O_RDATA, O_RSKY, O_RBLK, , O_GEN] = Array.from(OFFS);
+const RW = 48, RC = 2304, H = 512, DSZ = 131072;
+const u8 = new Uint8Array(ex.memory.buffer);
+const rdata = new Uint8Array(ex.memory.buffer, O_RDATA, RW * RW * H);
+const rsky = new Uint8Array(ex.memory.buffer, O_RSKY, RW * RW * H);
+const rblk = new Uint8Array(ex.memory.buffer, O_RBLK, RW * RW * H);
+
+// 表（与 wasm.ts 一致）
+const IDS = Array.from({ length: 37 }, (_, i) => i); IDS.push(41);
+const flags = new Uint32Array(256);
+const OPAQUE_SET = new Set([1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36]);
+for (let t = 0; t < 256; t++) {
+  let f = 0;
+  if (OPAQUE_SET.has(t)) f |= 1;
+  if (t >= 20 && t <= 22 || t === 28) f |= 2;
+  if (t >= 41 && t <= 45) f |= 4;
+  if (t === 13) f |= 8;
+  if (t === 6) f |= 16;
+  if (t === 11) f |= 32;
+  if (t === 23) f |= 64;
+  flags[t] = f;
+}
+const uv = new Float32Array(256 * 6 * 4);
+const lb = new Uint8Array(256); [5, 6, 11].forEach(t => lb[t] = 1);
+const le = new Uint8Array(256); le[6] = 1;
+const em = new Uint8Array(256); em[13] = 15; em[23] = 13; em[41] = 14; em[42] = em[43] = em[44] = em[45] = 14;
+const lc = new Float32Array(16); for (let i = 0; i < 16; i++) lc[i] = Math.pow(0.8, 15 - i);
+new Int32Array(ex.memory.buffer, O_GEN, 38).set(IDS);
+new Uint32Array(ex.memory.buffer, O_GEN + 38 * 4, 256).set(flags);
+new Float32Array(ex.memory.buffer, O_GEN + (38 + 256) * 4, uv.length).set(uv);
+const lbOff = O_GEN + (38 + 256) * 4 + uv.length * 4;
+u8.set(lb, lbOff); u8.set(le, lbOff + 256); u8.set(em, lbOff + 512);
+new Float32Array(ex.memory.buffer, lbOff + 768, 16).set(lc);
+ex.init(SEED, SEA, O_GEN, 38, O_GEN + 38 * 4, O_GEN + (38 + 256) * 4, lbOff, lbOff + 256, lbOff + 512, lbOff + 768);
+u8.fill(0, O_GEN, O_GEN + DSZ);
+
+// 生成 3×3 区块地形并装配 rdata（0,0 为中心）
+const chunksData = [];
+for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+  ex.gen_terrain(dx, dz);
+  chunksData.push(new Uint8Array(ex.memory.buffer, O_GEN, DSZ).slice());
+}
+function assemble() {
+  for (let ci = 0; ci < 9; ci++) {
+    const bx = (ci % 3) * 16, bz = ((ci / 3) | 0) * 16;
+    const d = chunksData[ci];
+    for (let y = 0; y < 80; y++) for (let z = 0; z < 16; z++) {
+      const s = z * 16 + y * 256;
+      rdata.set(d.subarray(s, s + 16), bx + (bz + z) * RW + y * RC);
+    }
+  }
+}
+assemble();
+const HMAX = 80;
+ex.relight(0, 0, HMAX);
+
+// 中心区块数据引用（编辑写入 chunksData[4] + rdata）
+const center = chunksData[4];
+const bidx = (x, y, z) => x + z * 16 + y * 256;
+
+let seedN = Number(process.argv[2]) || 987654321;
+const R = () => (seedN = (seedN * 1664525 + 1013904223) | 0, ((seedN >>> 8) & 0xffffff) / 0x1000000);
+const choices = [0, 3, 13, 23, 41, 6, 1]; // AIR STONE GLOWSTONE CANDLE TORCH WATER GRASS
+
+let mismatches = 0, edits = 0;
+for (let step = 0; step < 3000; step++) {
+  const lx = (R() * 16) | 0, lz = (R() * 16) | 0;
+  // 高度：从 rdata 列顶附近取（地表 ±6）
+  let top = 0;
+  for (let y = HMAX - 1; y >= 0; y--) { if (rdata[lx + 16 + (lz + 16) * RW + y * RC]) { top = y; break; } }
+  const y = Math.max(1, Math.min(HMAX - 2, top + ((R() * 8) | 0) - 4));
+  const oldT = center[bidx(lx, y, lz)];
+  const t = choices[(R() * choices.length) | 0];
+  if (t === oldT) continue;
+  // 编辑：中心数据 + rdata
+  center[bidx(lx, y, lz)] = t;
+  rdata[16 + lx + (16 + lz) * RW + y * RC] = t;
+  edits++;
+  if (step >= 556 && step <= 560) {
+    const ci = 16 + lx + (16 + lz) * RW + y * RC;
+    console.log(`step=${step} edit(${lx},${y},${lz}) oldT=${oldT}→t=${t} rdata[ci]=${rdata[ci]} blk_before=${rblk[ci]} sky_before=${rsky[ci]}`);
+  }
+  // delta：装入当前光照（从上一次全量解 —— rsky/rblk 就是），跑 delta
+  const rc = ex.delta_light(0, 0, HMAX, lx, y, lz); // wx=lx（cx=0）
+  if (step >= 556 && step <= 560) {
+    const ci = 16 + lx + (16 + lz) * RW + y * RC;
+    console.log(`  after delta: blk=${rblk[ci]} sky=${rsky[ci]}`);
+  }
+  if (rc !== 0) { console.log('delta rc', rc, 'step', step); process.exit(1); }
+  // 差分：全量重算到临时缓冲？relight 直接覆盖 rsky/rblk —— 先快照 delta 结果
+  const snapSky = rsky.slice(0, HMAX * RC), snapBlk = rblk.slice(0, HMAX * RC);
+  ex.relight(0, 0, HMAX); // 全量（rdata 已是编辑后）
+  let bad = -1;
+  for (let i = 0; i < HMAX * RC; i++) {
+    if (snapSky[i] !== rsky[i] || snapBlk[i] !== rblk[i]) { bad = i; break; }
+  }
+  if (bad >= 0) {
+    mismatches++;
+    const by = (bad / RC) | 0, rem = bad - by * RC, bx2 = rem % RW, bz2 = (rem / RW) | 0;
+    console.log(`MISMATCH step=${step} edits=${edits} @region(${bx2},${bz2},${by}) delta=(${snapSky[bad]},${snapBlk[bad]}) full=(${rsky[bad]},${rblk[bad]})`);
+    // 转储 y 层 9×9 邻域：rdata / delta_blk / full_blk
+    const line = (arr, dy) => {
+      const rows = [];
+      for (let z = bz2 - 4; z <= bz2 + 4; z++) {
+        let r = '';
+        for (let x = bx2 - 4; x <= bx2 + 4; x++) r += arr[x + z * RW + (by + dy) * RC].toString(16).padStart(2, '0');
+        rows.push(r);
+      }
+      return rows.join('\n');
+    };
+    console.log('--- rdata@y ---\n' + line(rdata, 0));
+    for (const dy of [-1, 0, 1]) {
+      console.log(`--- blk delta@y${dy >= 0 ? '+' : ''}${dy} ---\n` + line(snapBlk, dy));
+      console.log(`--- blk full @y${dy >= 0 ? '+' : ''}${dy} ---\n` + line(rblk, dy));
+    }
+    console.log('--- 光源（半径10，y±4） ---');
+    for (let y = Math.max(0, by - 4); y <= Math.min(79, by + 4); y++) for (let z = Math.max(0, bz2 - 10); z <= bz2 + 10; z++) for (let x = Math.max(0, bx2 - 10); x <= bx2 + 10; x++) {
+      const v = rdata[x + z * RW + y * RC];
+      if (v === 13 || v === 23 || (v >= 41 && v <= 45)) console.log(`  src t=${v} @(${x},${z},${y})`);
+    }
+    // 梯度路径追踪：从失配格沿 (邻格值 = 当前值+1) 爬到光源
+    const trace = (arr, label) => {
+      let cx2 = bx2, cz3 = bz2, cy = by;
+      const path = [`(${cx2},${cz3},${cy})=${arr[cx2 + cz3 * RW + cy * RC]}`];
+      for (let hop = 0; hop < 30; hop++) {
+        const cur = arr[cx2 + cz3 * RW + cy * RC];
+        let found = null;
+        for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+          const nx = cx2 + dx, ny = cy + dy, nz = cz3 + dz;
+          if (nx < 0 || nx >= RW || nz < 0 || nz >= RW || ny < 0 || ny >= 80) continue;
+          if (arr[nx + nz * RW + ny * RC] === cur + 1) { found = [nx, ny, nz]; break; }
+        }
+        if (!found) break;
+        cx2 = found[0]; cy = found[1]; cz3 = found[2];
+        path.push(`(${cx2},${cz3},${cy})=${arr[cx2 + cz3 * RW + cy * RC]}`);
+      }
+      console.log(`  ${label}: ${path.join(' → ')}  末端 rdata=${rdata[cx2 + cz3 * RW + cy * RC]}`);
+    };
+    trace(snapSky, 'delta sky路径');
+    trace(rsky, 'full sky路径 ');
+    console.log('--- 失配列纵向 (y: t dSky fSky) ---');
+    for (let y = HMAX - 1; y >= 0; y--) {
+      const idx = bx2 + bz2 * RW + y * RC;
+      if (rdata[idx] === 0 && snapSky[idx] === 0 && rsky[idx] === 0) continue;
+      console.log(`  y=${y}: t=${rdata[idx]} dSky=${snapSky[idx]} fSky=${rsky[idx]}`);
+    }
+    if (mismatches >= 1) break;
+  }
+}
+console.log(`edits=${edits} mismatches=${mismatches} → ${mismatches === 0 ? 'PARITY OK' : 'FAILED'}`);
