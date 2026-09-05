@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three/webgpu';
-import { RD, SEED, applySettings, settings, _registerRenderer } from './config';
+import { RD, SEED, applySettings, effRes, settings, _registerRenderer } from './config';
 import { fbm } from './noise';
 import { atlasTex } from './atlas';
 
@@ -12,18 +12,22 @@ import { atlasTex } from './atlas';
    RENDERER / SCENE
 ============================================================ */
 export const canvas = document.getElementById('game');
-// WebGPURenderer：WebGPU 不可用时自动回退 WebGL2 后端（NodeMaterial 双后端通用）
 // gl2=1 强制 WebGL2（诊断/兼容用）
 export const forceGL2 = new URLSearchParams(location.search).get('gl2') === '1';
-// 高分辨率（≥1.5x）下关闭抗锯齿（几乎无视觉差异，帧率大幅提升）；WebGPU 下 antialias = MSAA 4x
+// —— SMAA 后处理（清晰度增强，设置项默认开启；?smaa=0 关闭 / ?smaa=1 强制）：完全惰性加载 ——
+export let smaaEnabled = new URLSearchParams(location.search).get('smaa') === '1' ||
+  (settings.smaa !== false && new URLSearchParams(location.search).get('smaa') !== '0');
+export function setSmaa(v: boolean) { smaaEnabled = v; settings.smaa = v; }
+// WebGPURenderer：WebGPU 不可用时自动回退 WebGL2 后端（NodeMaterial 双后端通用）
+// SMAA 启用时关掉 MSAA（后处理路径不会用到画布 MSAA，只白白多 4 倍带宽）；仅当用户关闭 SMAA 时才用 MSAA 补锯齿
 export const renderer = new THREE.WebGPURenderer({
   canvas,
-  antialias: settings.res < 1.5,
+  antialias: effRes() < 1.5 && !smaaEnabled,
   powerPreference: 'high-performance',
   forceWebGL: forceGL2,
 });
 _registerRenderer(renderer);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(3, effRes()));
 renderer.setSize(innerWidth, innerHeight);
 if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
 const _maxAniso = renderer.capabilities && renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 8;
@@ -34,21 +38,23 @@ export const scene = new THREE.Scene();
 export const DAY_TOP = new THREE.Color(0x3d6fe0), DAY_HOR = new THREE.Color(0xaecdf5);
 export const NIGHT_TOP = new THREE.Color(0x020308), NIGHT_HOR = new THREE.Color(0x070b18);
 export const SUNSET_HOR = new THREE.Color(0xff8c3a), SUNSET_TOP = new THREE.Color(0x3a4470);
-scene.fog = new THREE.Fog(DAY_HOR.clone(), RD * 16 * 1.1, RD * 16 * 2.05);
+scene.fog = new THREE.Fog(DAY_HOR.clone(), RD * 16 * 1.15, RD * 16 * 2.3);
 export const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1700);
 scene.add(camera);
-// 远裁剪面随视距扩展（地平线层覆盖到 2×RD，雾在边缘淡出，需留余量）
+// 远裁剪面随视距扩展（地平线层覆盖到 2.25×RD，雾在边缘淡出，需留余量）
 function syncCameraFar() {
-  camera.far = Math.max(1700, RD * 16 * 2.35);
+  camera.far = Math.max(1900, RD * 16 * 2.6);
   camera.updateProjectionMatrix();
 }
 syncCameraFar();
 window.__syncCamFar = syncCameraFar;
 
-// —— SMAA 后处理（?smaa=1 启用）：完全惰性加载（静态 import 会拖慢首帧）——
-export const useSMAA = new URLSearchParams(location.search).get('smaa') === '1';
+// —— SMAA 惰性加载（首次渲染前或设置开启时触发）——
 export const postProcessing: any = { ready: false };
-if (useSMAA) {
+let _smaaLoading = false;
+export function ensureSmaa() {
+  if (_smaaLoading || !smaaEnabled) return;
+  _smaaLoading = true;
   Promise.all([import('three/tsl'), import('three/addons/tsl/display/SMAANode.js')]).then(([tsl, smaaMod]) => {
     const pp = new (THREE as any).PostProcessing(renderer);
     const scenePass = tsl.pass(scene, camera);
@@ -57,6 +63,7 @@ if (useSMAA) {
     postProcessing.ready = true;
   });
 }
+ensureSmaa();
 
 // 天空穹顶（顶点色渐变，每帧按昼夜更新）
 export let skyGeo, skyWeights, skyColors;

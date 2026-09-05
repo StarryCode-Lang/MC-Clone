@@ -4,11 +4,11 @@
  */
 import { AC, AUTOTEST, EYE, H, PH, PW, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCamMode, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, creative, curBright, dayTime, dead, flying, fpFallback, hurtT, lastPC, params, pendingIdx, SEED, settings, sndLPF, walkPhase } from './config';
 import { AIR, BLOCKS, CANDLE, DIRT, GLOWSTONE, GRASS, LEAVES, LOG, SAND, SNOW, STONE, TORCH, TORCH_PX, WATER } from './blocks';
-import { biomeAt, circleCenter, citadelCenter, colossusCenter, computeTops, dungeonCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter } from './worldgen';
+import { biomeAt, circleCenter, citadelCenter, colossusCenter, computeTops, crystalCenter, dungeonCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter } from './worldgen';
 import { chunkEdits, chunks, ckey, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
 import { uDayUniform, uTimeUniform, updateChunks, buildChunkMesh } from './mesher';
-import { DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, clouds, moon, postProcessing, renderer, scene, skyColors, skyGeo, skyWeights, smooth01, stars, sun, sunDir, useSMAA } from './render';
+import { DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, clouds, moon, postProcessing, renderer, scene, skyColors, skyGeo, skyWeights, smaaEnabled, smooth01, stars, sun, sunDir } from './render';
 import { raycast } from './targeting';
 import { initWasm, W } from './wasm/wasm';
 import { initStream } from './stream';
@@ -166,7 +166,7 @@ function animate() {
   cloudTex.offset.x = (camera.position.x / 125 + now * 0.0035) % 1;
   cloudTex.offset.y = (-camera.position.z / 125) % 1;
 
-  if (useSMAA && postProcessing.ready) postProcessing.pp.render(); else renderer.render(scene, camera);
+  if (smaaEnabled && postProcessing.ready) postProcessing.pp.render(); else renderer.render(scene, camera);
 }
 
 /* ============================================================
@@ -584,7 +584,7 @@ if (params.get('demo') === '1') {
       player.yaw = Math.atan2(-(target[0] + 0.5 - player.pos.x), -(target[1] + 0.5 - player.pos.z));
     }
   } else if (st) {
-    const cfg: any = { sky: [224, skyCenter], ruin: [104, ruinCenter], dungeon: [88, dungeonCenter], pyramid: [152, pyramidCenter], wizard: [136, wizardCenter], circle: [104, circleCenter], ring: [408, ringCenter], wonder: [240, wonderCenter], citadel: [368, citadelCenter], colossus: [368, colossusCenter] }[st];
+    const cfg: any = { sky: [224, skyCenter], ruin: [104, ruinCenter], dungeon: [88, dungeonCenter], pyramid: [152, pyramidCenter], wizard: [136, wizardCenter], circle: [104, circleCenter], ring: [408, ringCenter], wonder: [240, wonderCenter], citadel: [368, citadelCenter], colossus: [368, colossusCenter], crystal: [560, crystalCenter] }[st];
     if (cfg) {
       let f = null;
       const r0x = Math.floor(player.pos.x / cfg[0]), r0z = Math.floor(player.pos.z / cfg[0]);
@@ -605,6 +605,14 @@ if (params.get('demo') === '1') {
         else if (st === 'wonder') { _setCreative(true); _setFlying(true); player.pos.set(f.x + 70, Math.min(H - 8, 330), f.z + 70); player.vel.set(0, 0, 0); player.pitch = 0.15; player.yaw = Math.PI * 1.25; }
         else if (st === 'citadel') { _setCreative(true); _setFlying(true); player.pos.set(f.x + 42, Math.min(H - 8, f.h + 30), f.z + 42); player.vel.set(0, 0, 0); player.pitch = -0.42; player.yaw = Math.PI * 1.25; }
         else if (st === 'colossus') { player.pos.set(f.x + 2, heightAt(f.x + 2, f.z + 24) + 3, f.z + 24); player.pitch = 0.28; player.yaw = 0; }
+        else if (st === 'crystal') { // 水晶田：cdist= 距场心距离（大距离 → 地平线剪影视图；小距离 → 真实网格视图）
+          _setCreative(true); _setFlying(true);
+          const cd = Math.min(3000, Math.max(120, parseFloat(params.get('cdist')) || 260));
+          const px = f.x + cd * 0.7071, pz = f.z + cd * 0.7071;
+          player.pos.set(px, Math.min(H - 20, f.h + Math.max(70, cd * 0.22)), pz); player.vel.set(0, 0, 0);
+          player.pitch = -0.24;
+          player.yaw = Math.atan2(-(f.x - px), -(f.z - pz));
+        }
         else { player.pos.set(f.x + 0.5, f.y + 1.05, f.z + 0.5); player.vel.set(0, 0, 0); player.pitch = -0.05; }
       }
     }

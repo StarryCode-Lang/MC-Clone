@@ -3,7 +3,8 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { T, _setFovBase, _setLang, applySettings, fovBase, lang, muted, saveSettings, settings, sndMaster } from './config';
+import { T, _setFovBase, _setLang, applySettings, effRes, fovBase, lang, muted, saveSettings, settings, sndMaster } from './config';
+import { ensureSmaa, setSmaa } from './render';
 import { BOOKSHELF, BRICKS, COAL_ORE, COBBLE, DIAMOND_ORE, DIRT, GRASS, GRASS_JUNGLE, GRASS_SWAMP, GRAVEL, ICE, IRON_ORE, ITEMS, LEAVES, LOG, PLANKS, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, WOOL_BLUE, WOOL_RED, WOOL_WHITE, isItem } from './blocks';
 import { selIdx, slots } from './inventory';
 import { lockPointer } from './input';
@@ -27,9 +28,11 @@ document.getElementById('btnHelpBack').addEventListener('click', () => showMenu(
 const elRes = document.getElementById('setRes') as HTMLSelectElement, elSens = document.getElementById('setSens') as HTMLInputElement;
 const elFov = document.getElementById('setFov') as HTMLInputElement, elBob = document.getElementById('setBob') as HTMLSelectElement, elVol = document.getElementById('setVol') as HTMLInputElement;
 const elRd = document.getElementById('setRd') as HTMLSelectElement, elLang = document.getElementById('setLang') as HTMLSelectElement;
+const elSmaa = document.getElementById('setSmaa') as HTMLSelectElement;
 function refreshSettingsUI() {
   elRes.value = String(settings.res);
-  document.getElementById('setResV').textContent = Math.round(settings.res * 100) + '%';
+  document.getElementById('setResV').textContent = settings.res > 0 ? Math.round(settings.res * 100) + '%' : '原生 ' + Math.round(effRes() * 100) + '%';
+  elSmaa.value = settings.smaa === false ? '0' : '1';
   elRd.value = String(settings.rd);
   document.getElementById('setRdV').textContent = settings.rd + ' 区块';
   elSens.value = String(settings.sens);
@@ -41,6 +44,7 @@ function refreshSettingsUI() {
   document.getElementById('setVolV').textContent = Math.round(settings.vol * 100) + '%';
 }
 elRes.addEventListener('change', () => { settings.res = parseFloat(elRes.value); saveSettings(); applySettings(); refreshSettingsUI(); });
+elSmaa.addEventListener('change', () => { setSmaa(elSmaa.value === '1'); ensureSmaa(); saveSettings(); refreshSettingsUI(); });
 elRd.addEventListener('change', () => { settings.rd = parseInt(elRd.value, 10); saveSettings(); applySettings(); refreshSettingsUI(); });
 elSens.addEventListener('input', () => { settings.sens = parseFloat(elSens.value); saveSettings(); refreshSettingsUI(); });
 elFov.addEventListener('input', () => { settings.fov = parseInt(elFov.value); _setFovBase(settings.fov); saveSettings(); refreshSettingsUI(); });
@@ -70,10 +74,10 @@ function applyLang() {
   document.getElementById('invTitleEl').textContent = T('invTitle');
   document.getElementById('invHintEl').textContent = T('invHint');
   document.getElementById('helpTipEl').textContent = T('helpTip');
-  for (const [id, k] of [['setResL', 'setRes'], ['setRdL', 'setRdL'], ['setSensL', 'setSens'], ['setFovL', 'setFov'], ['setBobL', 'setBob'], ['setVolL', 'setVol'], ['setLangL', 'setLang']]) {
+  for (const [id, k] of [['setResL', 'setRes'], ['setSmaaL', 'setSmaa'], ['setRdL', 'setRdL'], ['setSensL', 'setSens'], ['setFovL', 'setFov'], ['setBobL', 'setBob'], ['setVolL', 'setVol'], ['setLangL', 'setLang']]) {
     document.getElementById(id).textContent = T(k);
   }
-  const resOpts = ['res1', 'res15', 'res2', 'res3'];
+  const resOpts = ['res0', 'res1', 'res15', 'res2', 'res3'];
   [...elRes.options].forEach((o, i) => { o.textContent = T(resOpts[i]); });
   const rdOpts = ['rd8', 'rd16', 'rd24', 'rd32', 'rd48', 'rd64', 'rd96', 'rd128'];
   [...elRd.options].forEach((o, i) => { o.textContent = T(rdOpts[i]); });

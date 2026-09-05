@@ -1,11 +1,18 @@
 // 只跑自动测试并输出完整 testlog（含 info）
+// 安全约定：execFileSync 的程序与参数数组全部为字面量（外部输入不参与构造命令行）
 const { execFileSync } = require('child_process');
-const chrome = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const prof = 'C:/Users/Administrator/AppData/Local/Temp/mc-v35b-' + Date.now();
+const fs = require('fs');
+const profile = 'C:/Users/Administrator/AppData/Local/Temp/mc-autotest-prof';
+try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) { /* 首次运行无残留 */ }
 try { execFileSync('taskkill', ['/F', '/IM', 'chrome.exe'], { stdio: 'ignore' }); } catch (e) { /* 无残留 */ }
-const out = execFileSync(chrome, [
-  '--headless=new', '--user-data-dir=' + prof, '--no-first-run', '--enable-unsafe-swiftshader',
-  '--virtual-time-budget=120000', '--dump-dom',
+const out = execFileSync('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', [
+  '--headless=new',
+  '--user-data-dir=C:\\Users\\Administrator\\AppData\\Local\\Temp\\mc-autotest-prof',
+  '--no-first-run',
+  '--enable-unsafe-swiftshader',
+  '--virtual-time-budget=120000',
+  '--dump-dom',
+  '--',
   'http://localhost:8765/index.html?autotest=1&rd=6',
 ], { encoding: 'utf8', timeout: 300000, maxBuffer: 1e8 });
 const eIdx = out.indexOf('id="errtrap"');

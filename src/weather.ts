@@ -12,16 +12,16 @@ import { showToast } from './creative';
    天气：晴 / 多云 / 雾 / 大雾 / 阴 / 雨 / 雪
 ============================================================ */
 export let weather = 'sunny', weatherT = 40;
-export const wCur = { fogN: RD * 16 * 1.1, fogF: RD * 16 * 2.05, cloudO: 0.85, dim: 1, rain: 0, snow: 0, gray: 0 };
+export const wCur = { fogN: RD * 16 * 1.15, fogF: RD * 16 * 2.3, cloudO: 0.85, dim: 1, rain: 0, snow: 0, gray: 0 };
 export function weatherTarget(w) {
   switch (w) {
-    case 'cloudy': return { fogN: RD * 16 * 1.0, fogF: RD * 16 * 1.85, cloudO: 0.95, dim: 0.9, rain: 0, snow: 0, gray: 0.3 };
+    case 'cloudy': return { fogN: RD * 16 * 1.05, fogF: RD * 16 * 2.05, cloudO: 0.95, dim: 0.9, rain: 0, snow: 0, gray: 0.3 };
     case 'fog': return { fogN: 10, fogF: 60, cloudO: 0.9, dim: 0.85, rain: 0, snow: 0, gray: 0.55 };
     case 'heavyfog': return { fogN: 2, fogF: 26, cloudO: 0.95, dim: 0.8, rain: 0, snow: 0, gray: 0.75 };
-    case 'overcast': return { fogN: RD * 16 * 0.85, fogF: RD * 16 * 1.65, cloudO: 1, dim: 0.72, rain: 0, snow: 0, gray: 0.55 };
-    case 'rain': return { fogN: RD * 16 * 0.75, fogF: RD * 16 * 1.45, cloudO: 1, dim: 0.66, rain: 1, snow: 0, gray: 0.55 };
-    case 'snow': return { fogN: RD * 16 * 0.8, fogF: RD * 16 * 1.5, cloudO: 1, dim: 0.82, rain: 0, snow: 1, gray: 0.5 };
-    default: return { fogN: RD * 16 * 1.1, fogF: RD * 16 * 2.05, cloudO: 0.8, dim: 1, rain: 0, snow: 0, gray: 0 }; // 晴天：淡出只发生在地平线层边缘
+    case 'overcast': return { fogN: RD * 16 * 0.9, fogF: RD * 16 * 1.75, cloudO: 1, dim: 0.72, rain: 0, snow: 0, gray: 0.55 };
+    case 'rain': return { fogN: RD * 16 * 0.8, fogF: RD * 16 * 1.5, cloudO: 1, dim: 0.66, rain: 1, snow: 0, gray: 0.55 };
+    case 'snow': return { fogN: RD * 16 * 0.85, fogF: RD * 16 * 1.55, cloudO: 1, dim: 0.82, rain: 0, snow: 1, gray: 0.5 };
+    default: return { fogN: RD * 16 * 1.15, fogF: RD * 16 * 2.3, cloudO: 0.8, dim: 1, rain: 0, snow: 0, gray: 0 }; // 晴天：淡出只发生在地平线层边缘
   }
 }
 export function updateWeather(dt) {

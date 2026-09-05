@@ -4,8 +4,8 @@
  */
 import * as THREE from 'three';
 import { H, RD, SEA, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
-import { AIR, BEDROCK, BLOCKS, CANDLE, COBBLE, DIAMOND_BLOCK, GLASS, GLOWSTONE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, LC_T, OPAQUE, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isPlant, isTorch, lightBlocks } from './blocks';
-import { hash2 } from './noise';
+import { AIR, BEDROCK, BLOCKS, CANDLE, COBBLE, DIAMOND_BLOCK, GLASS, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LC_T, OBSIDIAN, OPAQUE, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isPlant, isTorch, lightBlocks } from './blocks';
+import { hash2, mulberry32 } from './noise';
 import { atlasTex, tileUV } from './atlas';
 import { biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
 import { chunkEdits, chunks, ckey, getBlock, getChunk } from './world';
@@ -393,13 +393,16 @@ export function updateChunks(budgetMs, maxN) {
   const sReady = streamReady();
   if (sReady) {
     const done = drainGenDone();
+    let lit = 0;
     for (const key of done) {
       const c = chunks.get(key);
       if (!c || !c.data) continue;
       const d2c = (c.cx - pcx) * (c.cx - pcx) + (c.cz - pcz) * (c.cz - pcz);
-      if (d2c > NEAR_R * NEAR_R) continue;
+      if (d2c > NEAR_R * NEAR_R) continue; // 玩家已离开：放弃（回近景时 pending 扫描重建）
+      if (lit >= 3) { stream.genDone.push(key); continue; } // 每帧 ≤3 个补光+派发：防止飞近时补光风暴卡帧
       if (!c.light) relightRegion(c.cx, c.cz);
       if (!requestMesh(c, c.meshVer || 0)) meshQueuePush(key); // 邻域未就绪：排队重试
+      lit++;
     }
     pumpMeshQueue(maxN);
   }
@@ -469,8 +472,8 @@ export function updateChunks(budgetMs, maxN) {
       if (c && c.light) { c.light = null; c._lit = false; } // 光照数组较大：远景不保留，回到近景时由 relightRegion 重建
     }
   }
-  // 远景组重建（预算内，按距离排序，优先近的）
-  rebuildFarGroups(maxN);
+  // 远景组重建（预算内，按距离排序，优先近的；时间预算防止成组过境时单帧爆CPU）
+  rebuildFarGroups(maxN, 3);
   rebuildHorizonTiles(); // 地平线层：超出区块流送范围的解析高度壳（不生成区块数据）
   if ((frameNo & 63) === 0) {
     for (const c of chunks.values()) {
@@ -597,7 +600,7 @@ function buildFarGroup(g) {
       if (ht) ht.dirty = true;
     }
 }
-function rebuildFarGroups(maxN) {
+function rebuildFarGroups(maxN, budgetMs) {
   const dirty = [];
   for (const [k, g] of farGroups) {
     const gcx = g.gx * FAR_GROUP + FAR_GROUP / 2, gcz = g.gz * FAR_GROUP + FAR_GROUP / 2;
@@ -614,7 +617,11 @@ function rebuildFarGroups(maxN) {
     if (g.dirty) dirty.push([d, k, g]);
   }
   dirty.sort((a, b) => a[0] - b[0]);
-  for (let i = 0; i < Math.min(maxN, dirty.length); i++) buildFarGroup(dirty[i][2]);
+  const t0 = performance.now();
+  for (let i = 0; i < Math.min(maxN, dirty.length); i++) {
+    if (i > 0 && performance.now() - t0 > budgetMs) break;
+    buildFarGroup(dirty[i][2]);
+  }
 }
 
 /* ============================================================
@@ -628,6 +635,92 @@ function rebuildFarGroups(maxN) {
 const HZ_CELL = 16; // 地平线瓦片：16×16 区块（256×256 格）合并为 1 个 draw call
 const hzGroups = new Map(); // "hx,hz" → { mesh, wmesh, hx, hz }
 const matHorizon = makeTerrainMat(1, false, THREE.DoubleSide, false); // 双面：剪影侧壁无论朝向都可见
+/* —— RNG 重放：远景剪影与真实生成器（stampCrystalField / stampWonder）消耗同一随机序列，
+   逐元素重放得到精确的位置/材质/高度/半径，因此地平线剪影与飞近后的真实巨构形状一致，
+   不再出现"远看是柱子、飞近变成别的东西"。剪影按场址坐标记忆化（每个场址只算一次）。—— */
+// 收分棱柱剪影高度：与生成器的 rr = max(1, r·(1-dy/h)) 半径公式互逆
+function taperTop(t, y0, hgt, rad) {
+  if (t <= 1.5) return y0 + hgt; // 芯柱全程保持半径 ≥1（生成器 max(1, …)）
+  if (t > rad) return -1;
+  return y0 + Math.max(2, hgt * (1 - t / rad));
+}
+// Center 函数每次调用返回新对象，剪影按场址坐标记忆化（Map 有上限，防止长航程积累）
+const _silCache = new Map();
+function silMemo(c: any, build: (c: any) => any) {
+  const k = c.x + ',' + c.z;
+  let v = _silCache.get(k);
+  if (v === undefined) {
+    if (_silCache.size > 96) _silCache.clear();
+    v = build(c);
+    _silCache.set(k, v);
+  }
+  return v;
+}
+// 水晶田：重放 24-40 根巨型棱柱水晶（黑曜石/钻石/石英/铁/石砖，高 80-200，半径 4-9 收分）
+function crystalSil(c: any) {
+  return silMemo(c, (c) => {
+    const R = mulberry32(c.sd);
+    const MATS = [OBSIDIAN, DIAMOND_BLOCK, QUARTZ, IRON_BLOCK, STONE_BRICKS];
+    const N = 24 + ((R() * 16) | 0);
+    const list = [];
+    for (let k = 0; k < N; k++) {
+      const ex = c.x + ((R() * 400) | 0) - 200, ez = c.z + ((R() * 400) | 0) - 200;
+      const mat = MATS[(R() * MATS.length) | 0];
+      const ph = 80 + ((R() * 120) | 0), rad = 4 + ((R() * 5) | 0);
+      list.push({ x: ex, z: ez, mat, ph, rad, base: heightAt(ex, ez) });
+    }
+    return list;
+  });
+}
+// 奇观：重放 floaty/元素序列 → 塔/穹顶/蛇形墙/巨碑/落地柱（浮环细环无法用高度图表达，只消耗随机数）
+function wonderSil(c: any) {
+  return silMemo(c, (c) => {
+    const R = mulberry32(c.sd);
+    const MATS = [QUARTZ, STONE_BRICKS, IRON_BLOCK, SANDSTONE, OBSIDIAN, DIAMOND_BLOCK, GOLD_BLOCK, ICE];
+    const P = MATS[(R() * MATS.length) | 0], S2 = MATS[(R() * MATS.length) | 0];
+    const floaty = R() < 0.55;
+    const baseY = floaty ? Math.min(H - 60, 280 + ((R() * 170) | 0)) : c.h + 1;
+    const els: any[] = [];
+    if (floaty) for (const [dx, dz] of [[-34, 0], [34, 0], [0, -34], [0, 34]]) els.push({ t: 'col', x: c.x + dx, z: c.z + dz, mat: P }); // 落地巨柱
+    const elCount = 3 + ((R() * 3) | 0);
+    for (let e = 0; e < elCount; e++) {
+      const ex = c.x + ((R() * 220) | 0) - 110, ez = c.z + ((R() * 220) | 0) - 110;
+      const kind = (R() * 5) | 0;
+      const hh = 60 + ((R() * 240) | 0);
+      if (kind === 0) els.push({ t: 'tower', x: ex, z: ez, y0: baseY, hh, r2: 8 + ((R() * 12) | 0), mat: P });
+      else if (kind === 1) { R(); R(); }
+      else if (kind === 2) els.push({ t: 'dome', x: ex, z: ez, y0: baseY + 2, r2: 20 + ((R() * 24) | 0), mat: P });
+      else if (kind === 3) els.push({ t: 'wall', x: ex, z: ez, len: 80 + ((R() * 80) | 0), mat: S2 });
+      else for (let k = 0; k < 9; k++) {
+        const px = ex + ((k % 3) - 1) * 7 + ((R() * 3) | 0) - 1;
+        const pz = ez + (((k / 3) | 0) - 1) * 7 + ((R() * 3) | 0) - 1;
+        els.push({ t: 'mono', x: px, z: pz, hh: 10 + ((R() * 14) | 0), mat: S2 });
+      }
+    }
+    els.push({ t: 'tower', x: c.x, z: c.z, y0: baseY, hh: Math.min(H - 14 - baseY, 180 + ((R() * 220) | 0)), r2: 12 + ((R() * 12) | 0), mat: P });
+    return { floaty, baseY, els, P };
+  });
+}
+function wonderStamp(c, wx, wz) {
+  const sil = wonderSil(c);
+  if (sil.floaty) return null; // 悬浮奇观由 HZ_FLOAT 盒体负责（高度图无法表达悬空）
+  let best = -1, mat = 0;
+  for (const el of sil.els) {
+    const dx = wx - el.x, dz = wz - el.z, d2 = dx * dx + dz * dz;
+    let top = -1;
+    if (el.t === 'tower') top = taperTop(Math.sqrt(d2), el.y0, el.hh, el.r2);
+    else if (el.t === 'dome') { if (d2 <= el.r2 * el.r2) top = el.y0 + Math.sqrt(el.r2 * el.r2 - d2); }
+    else if (el.t === 'mono') { if (wx >= el.x && wx <= el.x + 1 && wz >= el.z && wz <= el.z + 1) top = sil.baseY + el.hh; }
+    else if (el.t === 'col') { if (wx === el.x && wz === el.z) top = sil.baseY; }
+    else if (el.t === 'wall') {
+      const tt = wx - (el.x - (el.len >> 1));
+      if (tt >= 0 && tt < el.len && Math.abs(wz - (el.z + Math.round(Math.sin(tt * 0.35) * 6))) <= 1)
+        top = sil.baseY + 5 + (((Math.sin(tt * 0.5) + 1) * 3) | 0) + 1;
+    }
+    if (top > best) { best = top; mat = el.mat; }
+  }
+  return best > 0 ? [best, mat] : null;
+}
 // 地面巨构剪影：g = 区域网格尺寸（与 worldgen 一致），stamp 返回 [顶部y, 材质] 或 null
 const HZ_STRUCTS = [
   { g: 160, fn: villageCenter, stamp: (c, wx, wz) => Math.hypot(wx - c.x, wz - c.z) < 26 ? [c.h + 9, PLANKS] : null },
@@ -636,28 +729,47 @@ const HZ_STRUCTS = [
   { g: 96, fn: circleCenter, stamp: (c, wx, wz) => Math.hypot(wx - c.x, wz - c.z) < 17 ? [c.h + 10, STONE_BRICKS] : null },
   { g: 128, fn: wizardCenter, stamp: (c, wx, wz) => Math.hypot(wx - c.x, wz - c.z) < 7 ? [c.h + 50, COBBLE] : null },
   { g: 320, fn: citadelCenter, stamp: (c, wx, wz) => {
-      const dx = Math.abs(wx - c.x), dz = Math.abs(wz - c.z), md = Math.max(dx, dz), d = Math.hypot(dx, dz);
-      if (d < 22) return [c.h + 70, STONE_BRICKS];          // 国王塔
-      if (md >= 86 && md <= 96) return [c.h + 18, STONE_BRICKS]; // 城墙环
-      return null;
-    } },
-  { g: 320, fn: colossusCenter, stamp: (c, wx, wz) => Math.hypot(wx - c.x, wz - c.z) < 24 ? [c.h + 147, STONE] : null },
-  { g: 288, fn: zigguratCenter, stamp: (c, wx, wz) => { const d = Math.hypot(wx - c.x, wz - c.z); return d < 200 ? [c.h + (Math.min(7, ((200 - d) / 25) | 0) + 1) * 12, SANDSTONE] : null; } },
-  { g: 192, fn: wonderCenter, stamp: (c, wx, wz) => {
-      const d = Math.hypot(wx - c.x, wz - c.z);
-      const rv = hash2(c.x, c.z, SEED ^ 0x77a1);
-      if (d < 12) return [c.h + 200 + rv * 140, QUARTZ]; // 中央巨塔（高度随种子变化）
-      for (const [ox, oz] of [[80, 0], [-80, 0], [0, 80], [0, -80]]) {
-        if (Math.hypot(wx - c.x - ox, wz - c.z - oz) < 9) return [c.h + 130 + rv * 90, QUARTZ];
+      const dx = Math.abs(wx - c.x), dz = Math.abs(wz - c.z), md = Math.max(dx, dz);
+      let top = -1, mat = STONE_BRICKS;
+      if (md <= 10) { top = c.h + 342; mat = QUARTZ; }                       // 王座塔（真实 300 格塔身 + 41 层基座）
+      else if (md >= 25 && md <= 26.5) { top = c.h + 41; mat = QUARTZ; }     // 石英宫殿环廊
+      else if (md >= 86 && md <= 96) top = c.h + 19;                          // 城墙环
+      for (const [tx, tz] of [[-96, -96], [96, -96], [-96, 96], [96, 96], [-96, 78], [96, 78]]) {
+        if (Math.abs(wx - c.x - tx) <= 6 && Math.abs(wz - c.z - tz) <= 6 && c.h + 70 > top) { top = c.h + 70; mat = STONE_BRICKS; } // 角塔
       }
-      return d < 48 ? [c.h + 24, QUARTZ] : null; // 悬浮圆盘
+      return top > 0 ? [top, mat] : null;
     } },
-  { g: 512, fn: crystalCenter, stamp: (c, wx, wz) => {
+  { g: 320, fn: colossusCenter, stamp: (c, wx, wz) => {
+      const dx = wx - c.x, dz = wz - c.z;
+      let top = -1, mat = STONE_BRICKS;
+      const box = (x0, z0, x1, z1, y1, m) => { if (dx >= x0 && dx <= x1 && dz >= z0 && dz <= z1 && y1 > top) { top = y1; mat = m; } };
+      box(-13, -4, -6, 3, 68, STONE_BRICKS);   // 左腿（真实尺寸）
+      box(5, -4, 12, 3, 68, STONE_BRICKS);     // 右腿
+      box(-12, -6, 11, 5, 116, STONE_BRICKS);  // 躯干
+      box(-20, -4, -14, 3, 122, STONE_BRICKS); // 左臂
+      box(13, -4, 19, 3, 122, STONE_BRICKS);   // 右臂
+      box(-8, -6, 7, 5, 139, STONE_BRICKS);    // 头
+      box(-10, -7, 9, 6, 147, QUARTZ);         // 头冠
+      return top > 0 ? [c.h + top, mat] : null;
+    } },
+  { g: 288, fn: zigguratCenter, stamp: (c, wx, wz) => {
       const d = Math.hypot(wx - c.x, wz - c.z);
       if (d >= 200) return null;
-      const r = hash2((wx / 16) | 0, (wz / 16) | 0, SEED ^ 0xc9f1);
-      return (d < 200 && r < 0.28) ? [c.h + 80 + r * 320, DIAMOND_BLOCK] : null;
+      let top = c.h + Math.min(8, (((200 - d) / 22) | 0) + 1) * 12; // 8 层阶梯（每层 12，真实收分 22/层）
+      if (d < 12) top = Math.max(top, c.h + 96 + 15);               // 顶端神殿
+      return [top, SANDSTONE];
     } },
+  { g: 512, fn: crystalCenter, stamp: (c, wx, wz) => {
+      let best = -1, mat = 0;
+      for (const cr of crystalSil(c)) {
+        const dx = wx - cr.x, dz = wz - cr.z, t2 = dx * dx + dz * dz;
+        if (t2 > cr.rad * cr.rad) continue;
+        const top = taperTop(Math.sqrt(t2), cr.base, cr.ph, cr.rad);
+        if (top > best) { best = top; mat = cr.mat; }
+      }
+      return best > 0 ? [best, mat] : null;
+    } },
+  { g: 192, fn: wonderCenter, stamp: wonderStamp }, // 地面奇观（悬浮奇观见 HZ_FLOAT）
 ];
 // 悬浮巨构：以独立盒体附加（高度图壳无法表达悬空结构）；真实区块生成后自动消失
 const HZ_FLOAT = [
@@ -668,6 +780,23 @@ const HZ_FLOAT = [
       for (let k = 0; k < 12; k++) {
         const a = k / 12 * Math.PI * 2, cx0 = c.x + Math.cos(a) * 110, cz0 = c.z + Math.sin(a) * 110;
         out.push([cx0 - 28, c.y - 5, cz0 - 28, cx0 + 28, c.y + 5, cz0 + 28, QUARTZ, QUARTZ]);
+      }
+      return out;
+    } },
+  { g: 192, fn: wonderCenter, boxes: c => { // 悬浮奇观：圆盘 + 倒锥 + 三段收分塔 + 落地柱
+      const sil = wonderSil(c);
+      if (!sil.floaty) return [];
+      const out = [[c.x - 48, sil.baseY - 8, c.z - 48, c.x + 48, sil.baseY + 1, c.z + 48, sil.P, sil.P]];
+      for (const el of sil.els) {
+        if (el.t === 'tower') {
+          for (const [f, y0f, y1f] of [[1, 0, 0.45], [0.65, 0.45, 0.75], [0.3, 0.75, 1]]) {
+            const r = Math.max(1.5, el.r2 * f);
+            out.push([el.x - r, sil.baseY + el.hh * y0f, el.z - r, el.x + r, sil.baseY + el.hh * y1f, el.z + r, el.mat, el.mat]);
+          }
+        } else if (el.t === 'col') {
+          const gy = heightAt(el.x, el.z);
+          out.push([el.x, gy, el.z, el.x + 1, sil.baseY, el.z + 1, el.mat, el.mat]);
+        }
       }
       return out;
     } },
@@ -830,7 +959,7 @@ function buildHorizonTile(t) {
   t.wmesh = mkHz(wpos, wshade, wskyl, wblockl, wuv, wind, matWater, 1);
 }
 function rebuildHorizonTiles() {
-  const hr = RD * 2; // 地平线覆盖 2×RD（解析层无区块生成成本，铺满整个远景）
+  const hr = RD * 2.25; // 地平线覆盖 2.25×RD（解析层无区块生成成本，铺满整个远景）
   const pcx = player.pos.x / 16, pcz = player.pos.z / 16;
   const hx0 = Math.floor((pcx - hr) / HZ_CELL), hx1 = Math.floor((pcx + hr) / HZ_CELL);
   const hz0 = Math.floor((pcz - hr) / HZ_CELL), hz1 = Math.floor((pcz + hr) / HZ_CELL);

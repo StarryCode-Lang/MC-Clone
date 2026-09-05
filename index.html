@@ -172,11 +172,14 @@
       <div class="setRows">
         <div class="setRow"><label id="setResL">渲染分辨率</label>
           <select id="setRes">
+            <option value="0">原生分辨率（推荐）</option>
             <option value="1">标准（100%，最快）</option>
-            <option value="1.5">高清（150%）</option>
-            <option value="2">超清（200%，推荐）</option>
-            <option value="3">极致（300%，需强显卡）</option>
+            <option value="1.5">高清（150% 超采样）</option>
+            <option value="2">超清（200% 超采样）</option>
+            <option value="3">极致（300% 超采样，需强显卡）</option>
           </select><span class="val" id="setResV"></span></div>
+        <div class="setRow"><label id="setSmaaL">清晰度增强 (SMAA)</label>
+          <select id="setSmaa"><option value="1">开</option><option value="0">关</option></select><span class="val" id="setSmaaV"></span></div>
         <div class="setRow"><label id="setRdL">视距（渲染距离）</label>
           <select id="setRd">
             <option value="8">近（8 区块）</option>

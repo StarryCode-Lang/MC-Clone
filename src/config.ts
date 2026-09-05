@@ -31,12 +31,21 @@ export let bobPhase = 0, bobAmp = 0; // 行走镜头摆动
 export let fpFallback = false;       // 第三人称相机入石时本帧回退第一人称
 export let curBright = 1;           // 当前世界亮度（粒子等使用）
 // 用户设置（localStorage 持久化，设置界面可实时调整）
+// res: 0 = 原生分辨率（跟随 devicePixelRatio，推荐）；>0 = 固定超采样倍率
 export const settings = Object.assign(
-  { res: Math.min(Math.max((typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1) || 1, 1.5), 2), sens: 1, fov: 75, bob: 1, vol: 0.55, lang: 'zh', rd: 96 },
+  { res: 0, sens: 1, fov: 75, bob: 1, vol: 0.55, lang: 'zh', rd: 96, smaa: true },
   (() => { try { return JSON.parse(localStorage.getItem('mc_settings') || '{}'); } catch (e) { return {}; } })()
 );
-// 视距标准整体上调（仅一次）：老存档里保存的较低视距自动提升，之后仍可手动调低
-try { if (localStorage.getItem('mc_setver') !== '2') { if ((settings.rd | 0) < 96) settings.rd = 96; localStorage.setItem('mc_setver', '2'); } } catch (e) { }
+export function effRes() { return settings.res > 0 ? settings.res : (typeof devicePixelRatio !== 'undefined' ? devicePixelRatio || 1 : 1); }
+// 设置标准整体上调（仅一次）：v2 视距 ≥96；v3 渲染分辨率改原生（超采样交给 SMAA），旧的超采样默认值迁回原生
+try {
+  if (localStorage.getItem('mc_setver') !== '3') {
+    if (localStorage.getItem('mc_setver') !== '2' && (settings.rd | 0) < 96) settings.rd = 96;
+    if (settings.res === 1.5 || settings.res === 2) settings.res = 0;
+    localStorage.setItem('mc_setver', '3');
+    try { localStorage.setItem('mc_settings', JSON.stringify(settings)); } catch (e) { }
+  }
+} catch (e) { }
 let _renderer: any = null;
 export function _registerRenderer(r: any) { _renderer = r; }
 export let lang = settings.lang === 'en' ? 'en' : 'zh';
@@ -47,8 +56,8 @@ const I18N = {
     menuSub: '— 程序化生成的平原世界，随你自由改造 —',
     menuHint: 'V 切换生存 / 创造 · E 物品库 · 双击空格飞行 · F5 视角 · M 音效',
     settingsTitle: '设 置', helpTitle: '帮 助',
-    setRes: '渲染分辨率', setSens: '视角灵敏度', setFov: '视野 (FOV)', setBob: '镜头摆动', setVol: '音效音量', setLang: '语言 Language', setRdL: '视距（渲染距离）',
-    res1: '标准（100%，最快）', res15: '高清（150%）', res2: '超清（200%，推荐）', res3: '极致（300%，需强显卡）',
+    setRes: '渲染分辨率', setSens: '视角灵敏度', setFov: '视野 (FOV)', setBob: '镜头摆动', setVol: '音效音量', setLang: '语言 Language', setRdL: '视距（渲染距离）', setSmaa: '清晰度增强 (SMAA)',
+    res0: '原生分辨率（推荐）', res1: '标准（100%，最快）', res15: '高清（150% 超采样）', res2: '超清（200% 超采样）', res3: '极致（300% 超采样，需强显卡）',
     rd8: '近（8 区块）', rd12: '中等（12 区块）', rd16: '远（16 区块）', rd24: '超远（24 区块）', rd32: '极远（32 区块）', rd48: '无尽（48 区块）', rd64: '天际（64 区块 = 1024 格）', rd96: '苍穹（96 区块 = 1536 格，推荐）', rd128: '无穷（128 区块 = 2048 格，需强机）',
     on: '开', off: '关',
     death: '你死了！', respawn: '重 生',
@@ -85,8 +94,8 @@ const I18N = {
     menuSub: '— A procedurally generated plains world, yours to reshape —',
     menuHint: 'V survival/creative · E inventory · double-Space fly · F5 view · M sound',
     settingsTitle: 'Settings', helpTitle: 'Help',
-    setRes: 'Resolution', setSens: 'Sensitivity', setFov: 'FOV', setBob: 'View Bobbing', setVol: 'Volume', setLang: '语言 Language', setRdL: '视距 Render Distance',
-    res1: 'Standard (100%, fastest)', res15: 'High (150%)', res2: 'Ultra (200%, recommended)', res3: 'Extreme (300%)',
+    setRes: 'Resolution', setSens: 'Sensitivity', setFov: 'FOV', setBob: 'View Bobbing', setVol: 'Volume', setLang: '语言 Language', setRdL: '视距 Render Distance', setSmaa: 'Clarity boost (SMAA)',
+    res0: 'Native resolution (recommended)', res1: 'Standard (100%, fastest)', res15: 'High (150% supersample)', res2: 'Ultra (200% supersample)', res3: 'Extreme (300%)',
     rd8: 'Near (8 chunks)', rd12: 'Medium (12 chunks)', rd16: 'Far (16 chunks)', rd24: 'Ultra (24 chunks)', rd32: 'Extreme (32 chunks)', rd48: 'Endless (48 chunks)', rd64: 'Horizon (64 chunks = 1024 blocks)', rd96: 'Skyline (96 chunks = 1536 blocks, recommended)', rd128: 'Boundless (128 chunks = 2048 blocks)',
     on: 'On', off: 'Off',
     death: 'You Died!', respawn: 'Respawn',
@@ -128,7 +137,7 @@ export let AC = null, sndMaster = null, sndLPF = null, muted = false, _noiseBuf 
 export function saveSettings() { try { localStorage.setItem('mc_settings', JSON.stringify(settings)); } catch (e) { } }
 export function applySettings() {
   if (!_renderer) return;
-  _renderer.setPixelRatio(Math.min(3, settings.res)); // 高分辨率渲染（2K/4K）
+  _renderer.setPixelRatio(Math.min(3, effRes())); // 0 = 原生分辨率（跟随 devicePixelRatio）
   if (sndMaster && !muted) sndMaster.gain.value = settings.vol;
   const wantRd = AUTOTEST ? (parseInt(params.get('trd'), 10) || 6) : settings.rd; // 自动测试默认近视距（可用 &trd= 覆盖以诊断流送释放路径）
   if (wantRd !== RD) { RD = Math.min(128, Math.max(6, wantRd | 0)); UNLOAD = RD + 4; lastPC = null; pending = null; }
