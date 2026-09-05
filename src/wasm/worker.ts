@@ -50,7 +50,7 @@ sw.onmessage = async (e: MessageEvent) => {
     const blockl = K.oBlockl.slice(0, ov), uvA = K.oUv.slice(0, ov * 2), ind = K.oInd.slice(0, ofc * 6);
     const wpos = K.wPos.slice(0, wv * 3), wshade = K.wShade.slice(0, wv), wskyl = K.wSkyl.slice(0, wv);
     const wblockl = K.wBlockl.slice(0, wv), wuv = K.wUv.slice(0, wv * 2), wind = K.wInd.slice(0, wfc * 6);
-    sw.postMessage({ type: 'mesh', id: m.id, ov, ofc, wv, wfc,
+    sw.postMessage({ type: 'mesh', id: m.id, cx: m.cx, cz: m.cz, ov, ofc, wv, wfc,
       pos: pos.buffer, shade: shade.buffer, skyl: skyl.buffer, blockl: blockl.buffer, uv: uvA.buffer, ind: ind.buffer,
       wpos: wpos.buffer, wshade: wshade.buffer, wskyl: wskyl.buffer, wblockl: wblockl.buffer, wuv: wuv.buffer, wind: wind.buffer },
       [pos.buffer, shade.buffer, skyl.buffer, blockl.buffer, uvA.buffer, ind.buffer,

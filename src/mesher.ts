@@ -445,8 +445,10 @@ export function updateChunks(budgetMs, maxN) {
     } else {
       if (!cc.light) relightRegion(cx, cz); // 光照先行（近景需要）
       if (sReady) {
-        // 网格派发 worker；邻域缺失时排队重试
+        // 网格派发 worker；邻域缺失时排队重试；派发后 180 帧仍未建网则同步兜底
         if (!requestMesh(cc, cc.meshVer || 0)) meshQueuePush(ckey(cx, cz));
+        else if (cc.meshDispatched === undefined) cc.meshDispatched = frameNo;
+        if ((!cc.mesh && !cc.wmesh) && cc.meshDispatched !== undefined && frameNo - cc.meshDispatched > 180) buildChunkMesh(cc);
       } else buildChunkMesh(cc);
       cc.lodFar = false;
       markFarDirty(cx, cz); // 该列从远景组中移除
