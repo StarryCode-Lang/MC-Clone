@@ -4,10 +4,10 @@
  */
 import { H } from './config';
 import { AIR, BEDROCK, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, isPlant } from './blocks';
-import { genChunkData } from './worldgen';
+import { computeTops, genChunkData } from './worldgen';
 import { relightRegion, relightBlockDelta } from './lighting';
 import { buildChunkMesh, markFarDirty } from './mesher';
-import { W } from './wasm/wasm';
+import { getW } from './wasm/registry';
 
 
 /* ============================================================
@@ -17,33 +17,6 @@ export const chunks = new Map();
 export const ckey = (cx, cz) => cx + ',' + cz;
 export const chunkEdits = new Map(); // "cx,cz" → Map(索引 → 方块ID)：玩家编辑记录（数据释放后重建时回放）
 
-export function computeTops(c) {
-  // 每列最高非空气方块（y 值 + 方块类型），供远景 LOD 与光照使用；
-  // 同时记录顶块所在连续实体柱的底 y（bots）：悬浮巨构（浮空大陆/天空之城/巨环）
-  // 的远景壳依赖它画出有厚度的侧壁与底面，否则远景呈现"薄片"。
-  c.maxY = 0;
-  if (!c.tops) {
-    c.tops = new Int16Array(256); c.topType = new Uint8Array(256);
-    c.bots = new Int16Array(256); c.botType = new Uint8Array(256);
-  } else { c.tops.fill(0); c.topType.fill(0); c.bots.fill(0); c.botType.fill(0); }
-  let remaining = 256;
-  for (let y = H - 1; y >= 0 && remaining > 0; y--) {
-    const base = y * 256;
-    for (let i = 0; i < 256; i++) {
-      if (c.tops[i] !== 0 || c.topType[i] !== 0) continue;
-      const t = c.data[base + i];
-      if (t) {
-        c.tops[i] = y; c.topType[i] = t; remaining--; if (y > c.maxY) c.maxY = y;
-        let yb = y - 1;
-        while (yb > 0 && c.data[yb * 256 + i] !== 0) yb--;
-        if (yb <= 0 || c.data[yb * 256 + i] === 0) { // 到底=普通地形（bots 0）；遇空=悬空实体
-          c.bots[i] = yb <= 0 ? 0 : yb + 1;
-          if (c.bots[i] > 0) c.botType[i] = c.data[c.bots[i] * 256 + i] || t;
-        }
-      }
-    }
-  }
-}
 export function getChunk(cx, cz) {
   const k = ckey(cx, cz);
   let c = chunks.get(k);
@@ -132,10 +105,12 @@ export function setBlock(x, y, z, t) {
   const lightInert = (isPlant(t) && (old === AIR || isPlant(old))) || (t === AIR && isPlant(old));
   let changed = null;
   if (!lightInert || !c.light) {
+    const W = getW();
     if (W && c._lit === true) changed = relightBlockDelta(cx, cz, x, y, z);
     else changed = relightRegion(cx, cz);
   }
   const lx = x & 15, lz = z & 15;
+  c.meshVer = (c.meshVer || 0) + 1; // worker 网格结果版本号：编辑使在途结果过期
   buildChunkMesh(c);
   if (changed) {
     for (const ch of changed) if (ch !== c && (ch.mesh || ch.wmesh)) buildChunkMesh(ch);

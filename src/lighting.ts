@@ -7,7 +7,7 @@
 import { H } from './config';
 import { EMISSION, lightBlocks, lightExtra } from './blocks';
 import { chunks, ckey, getChunk } from './world';
-import { W } from './wasm/wasm';
+import { getW } from './wasm/registry';
 
 const RW = 48, RC = RW * RW;                       // 3x3 区块合并区域
 const rsky = new Uint8Array(RW * RW * H);
@@ -116,6 +116,7 @@ function jsBFS(Hmax: number) {
 }
 
 export function relightRegion(cx, cz) {
+  const W = getW();
   const ox = cx * 16 - 16, oz = cz * 16 - 16;
   const { cls, Hmax } = gatherRegion(cx, cz);
   const plane = RC;
@@ -148,6 +149,7 @@ export function relightRegion(cx, cz) {
 // —— 增量路径：单方块编辑（仅 wasm；JS 回退走全量） ——
 // 前置：方块数据已更新（编辑后），但 3×3 区块光照仍是编辑前解（ch._lit === true）。
 export function relightBlockDelta(cx, cz, wx, wy, wz) {
+  const W = getW();
   const ox = cx * 16 - 16, oz = cz * 16 - 16;
   const { cls, Hmax } = gatherRegion(cx, cz);
   W.ensureViews();

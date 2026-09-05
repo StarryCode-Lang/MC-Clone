@@ -32,7 +32,7 @@ export let fpFallback = false;       // 第三人称相机入石时本帧回退�
 export let curBright = 1;           // 当前世界亮度（粒子等使用）
 // 用户设置（localStorage 持久化，设置界面可实时调整）
 export const settings = Object.assign(
-  { res: Math.min(Math.max(devicePixelRatio || 1, 1.5), 2), sens: 1, fov: 75, bob: 1, vol: 0.55, lang: 'zh', rd: 96 },
+  { res: Math.min(Math.max((typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1) || 1, 1.5), 2), sens: 1, fov: 75, bob: 1, vol: 0.55, lang: 'zh', rd: 96 },
   (() => { try { return JSON.parse(localStorage.getItem('mc_settings') || '{}'); } catch (e) { return {}; } })()
 );
 // 视距标准整体上调（仅一次）：老存档里保存的较低视距自动提升，之后仍可手动调低

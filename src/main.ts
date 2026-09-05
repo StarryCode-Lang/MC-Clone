@@ -2,15 +2,17 @@
  * 主循环 + 自动化测试 + 演示参数。
  * 全部游戏逻辑按依赖顺序在 index.html 中加载 js/ 目录的各模块。
  */
-import { AC, AUTOTEST, EYE, H, PH, PW, STEP, WALK, _setAttackT, _setBobAmp, _setCamMode, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, creative, curBright, dayTime, dead, flying, fpFallback, hurtT, lastPC, params, pendingIdx, settings, sndLPF, walkPhase } from './config';
+import { AC, AUTOTEST, EYE, H, PH, PW, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCamMode, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, creative, curBright, dayTime, dead, flying, fpFallback, hurtT, lastPC, params, pendingIdx, SEED, settings, sndLPF, walkPhase } from './config';
 import { AIR, BLOCKS, CANDLE, DIRT, GLOWSTONE, GRASS, LEAVES, LOG, SAND, SNOW, STONE, TORCH, TORCH_PX, WATER } from './blocks';
-import { biomeAt, circleCenter, citadelCenter, colossusCenter, dungeonCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter } from './worldgen';
-import { chunkEdits, chunks, computeTops, ckey, getBlock, getChunk, setBlock } from './world';
+import { biomeAt, circleCenter, citadelCenter, colossusCenter, computeTops, dungeonCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter } from './worldgen';
+import { chunkEdits, chunks, ckey, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
 import { uDayUniform, uTimeUniform, updateChunks, buildChunkMesh } from './mesher';
-import { DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, clouds, moon, renderer, scene, skyColors, skyGeo, skyWeights, smooth01, stars, sun, sunDir } from './render';
+import { DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, clouds, moon, postProcessing, renderer, scene, skyColors, skyGeo, skyWeights, smooth01, stars, sun, sunDir, useSMAA } from './render';
 import { raycast } from './targeting';
 import { initWasm, W } from './wasm/wasm';
+import { initStream } from './stream';
+import { initCache } from './cache';
 import { spawnBubbles, updateArrows, updateBubbles, updateDrops, updateFlames, updateLightUniforms, updateParticles } from './fx';
 import { _setWeather, _setWeatherT, updatePrecip, updateWeather, wCur, weather, weatherT, weatherTarget } from './weather';
 import { SPAWN, isSolid, keys, physicsStep, player, targetFov } from './player';
@@ -29,6 +31,8 @@ import { updateDebug, updateStatusUI, waterOverlayEl } from './survival';
 export let last = performance.now() / 1000, acc = 0, frameNo = 0;
 function animate() {
   requestAnimationFrame(animate);
+  // renderer.init 未就绪（部分环境长时间 pending）：跳过本帧渲染，循环保持
+  if (!rendererReady) return;
   const now = performance.now() / 1000;
   let dt = Math.min(0.1, now - last);
   last = now;
@@ -162,7 +166,7 @@ function animate() {
   cloudTex.offset.x = (camera.position.x / 125 + now * 0.0035) % 1;
   cloudTex.offset.y = (-camera.position.z / 125) % 1;
 
-  renderer.render(scene, camera);
+  if (useSMAA && postProcessing.ready) postProcessing.pp.render(); else renderer.render(scene, camera);
 }
 
 /* ============================================================
@@ -606,8 +610,11 @@ if (params.get('demo') === '1') {
     }
   }
 }
-// wasm 体素内核 + WebGPU 渲染器就绪后再启动主循环（均带回退：wasm→JS，WebGPU→WebGL2）
+// wasm 体素内核就绪后继续（失败回退 JS 实现）；随后 IndexedDB 缓存与 worker 池异步就绪
 await initWasm();
+await initCache(SEED);
+// worker 池：gen/mesh 移出主线程（不可用或失败时自动回退主线程同步路径；pool=0 强制关闭）
+if (params.get('pool') !== '0') await initStream(SEED, SEA);
 // ?bench=1：实时 CPU 基准（墙钟计时），输出 #bench 节点供无头读取
 if (params.get('bench') === '1') {
   const wall = () => Date.now();
@@ -630,5 +637,14 @@ if (params.get('bench') === '1') {
   d.textContent = JSON.stringify({ backend, wasm: !!W, heightAt200k: +tHeight.toFixed(0), gen12: +tGen.toFixed(0), light12: +tLight.toFixed(0), mesh12: +tMesh.toFixed(0), acc: acc | 0 });
   document.body.appendChild(d);
 }
-await renderer.init();
+// renderer.init 在部分环境（虚拟时间/慢 GPU）下长时间 pending——
+// 非阻塞初始化，就绪前 animate 跳过渲染（requestAnimationFrame 保持循环）
+let rendererReady = false;
+let frames = 0;
+renderer.init().then(() => {
+  rendererReady = true;
+}).catch((e: any) => {
+  rendererReady = true;
+  console.warn('[renderer] init 失败:', e);
+});
 animate();

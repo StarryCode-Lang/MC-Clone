@@ -8,11 +8,14 @@ import { AIR, BEDROCK, BLOCKS, CANDLE, COBBLE, DIAMOND_BLOCK, GLASS, GLOWSTONE, 
 import { hash2 } from './noise';
 import { atlasTex, tileUV } from './atlas';
 import { biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
-import { chunks, ckey, getBlock, getChunk } from './world';
+import { chunkEdits, chunks, ckey, getBlock, getChunk } from './world';
 import { getLightRaw, relightRegion } from './lighting';
 import { scene } from './render';
 import { SPAWN, player } from './player';
-import { W } from './wasm/wasm';
+import { getW } from './wasm/registry';
+import { stream, streamReady, requestGen, requestMesh, inflightGenCount, drainGenDone, meshQueuePush, pumpMeshQueue } from './stream';
+import { cacheGet, cachePut } from './cache';
+import { computeTops } from './worldgen';
 import { frameNo } from './main';
 
 
@@ -88,6 +91,8 @@ const matWater = makeTerrainMat(0.72, true, THREE.DoubleSide, true);
 // —— wasm 网格化路径：3×3 数据/光照拷入 wasm 内存，结果切片拷回 ——
 // 与 JS 路径逐步等价；容量超限或异常时返回 null 回退 JS
 function meshWasm(c) {
+  const W = getW();
+  if (!W) return null;
   W.ensureViews();
   const DSZ = 16 * 16 * 512;
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) getChunk(c.cx + dx, c.cz + dz);
@@ -113,9 +118,8 @@ function meshWasm(c) {
   };
 }
 
-export function buildChunkMesh(c) {
-  const r = W ? meshWasm(c) : null;
-  if (!r) { buildChunkMeshJS(c); return; }
+// 网格创建尾段（wasm 主线程路径与 worker 结果共用）：dispose 旧网格 + 建新网格
+export function applyMeshResult(c, r) {
   const wx0 = c.cx * 16, wz0 = c.cz * 16;
   if (c.mesh) { scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; }
   if (c.wmesh) { scene.remove(c.wmesh); c.wmesh.geometry.dispose(); c.wmesh = null; }
@@ -139,6 +143,13 @@ export function buildChunkMesh(c) {
   }
   c.mesh = makeMesh(r.pos, r.shade, r.skyl, r.blockl, r.uv, r.ind, matOpaque, 0);
   c.wmesh = makeMesh(r.wpos, r.wshade, r.wskyl, r.wblockl, r.wuv, r.wind, matWater, 1);
+}
+
+export function buildChunkMesh(c) {
+  const W = getW();
+  const r = W ? meshWasm(c) : null;
+  if (!r) { buildChunkMeshJS(c); return; }
+  applyMeshResult(c, r);
 }
 
 function buildChunkMeshJS(c) {
@@ -362,7 +373,7 @@ function refreshPending(pcx, pcz) {
   pending.sort((a, b) => a[2] - b[2]);
   _setPendingIdx(0); // 玩家跨区块后队列重排，游标归零
 }
-const NEAR_R = 16; // 全精细渲染半径（区块）；更远处使用远景组网格
+export const NEAR_R = 16; // 全精细渲染半径（区块）；更远处使用远景组网格
 const FAR_GROUP = 8; // 远景组：8×8 区块（128×128 格）合并为 1 个 draw call
 const farGroups = new Map(); // "gx,gz" → { mesh, wmesh, tier, dirty, gx, gz }
 export function markFarDirty(cx, cz) {
@@ -378,6 +389,20 @@ export function updateChunks(budgetMs, maxN) {
   if (!pending || pcKey !== lastPC) { refreshPending(pcx, pcz); _setLastPC(pcKey); }
   const t0 = performance.now();
   let n = 0;
+  // —— worker 结果泵：gen 完成的近景区块补光 + 网格派发 ——
+  const sReady = streamReady();
+  if (sReady) {
+    const done = drainGenDone();
+    for (const key of done) {
+      const c = chunks.get(key);
+      if (!c || !c.data) continue;
+      const d2c = (c.cx - pcx) * (c.cx - pcx) + (c.cz - pcz) * (c.cz - pcz);
+      if (d2c > NEAR_R * NEAR_R) continue;
+      if (!c.light) relightRegion(c.cx, c.cz);
+      if (!requestMesh(c, c.meshVer || 0)) meshQueuePush(key); // 邻域未就绪：排队重试
+    }
+    pumpMeshQueue(maxN);
+  }
   // 游标扫描：已完成的条目永久跳过（而非每帧从头重扫数万条目），预算中断处续扫
   for (let pi = pendingIdx; pi < pending.length; pi++) {
     if (n >= maxN || performance.now() - t0 > budgetMs) break;
@@ -387,6 +412,27 @@ export function updateChunks(budgetMs, maxN) {
     if (c && c.lodFar === wantFar) {
       if (wantFar) { _setPendingIdx(pi + 1); continue; } // 远景：由合并组网格负责
       if (c.mesh !== null || c.wmesh !== null) { _setPendingIdx(pi + 1); continue; } // 近景已建
+    }
+    // 无数据区块：缓存命中直接构建，否则 worker 异步生成（主线程同步生成仅作回退——物理到达时 getChunk 兜底）
+    if (!c && sReady) {
+      const key0 = ckey(cx, cz);
+      if (inflightGenCount() < 16) {
+        cacheGet(cx, cz).then((hit) => {
+          if (chunks.has(key0) || !streamReady()) return;
+          if (!hit) { if (inflightGenCount() < 16) requestGen(cx, cz); return; } // 未命中 → worker 生成
+          const c2: any = { cx, cz, data: hit, light: null, mesh: null, wmesh: null,
+            maxY: 0, tops: null, topType: null, bots: null, botType: null,
+            lodFar: false, dataFreed: false, meshVer: 0, emitters: [] };
+          const em = chunkEdits.get(key0);
+          if (em) for (const [i2, t2] of em) c2.data[i2] = t2;
+          computeTops(c2);
+          chunks.set(key0, c2);
+          const pcx2 = Math.floor(player.pos.x / 16), pcz2 = Math.floor(player.pos.z / 16);
+          if (Math.max(Math.abs(cx - pcx2), Math.abs(cz - pcz2)) <= NEAR_R) stream.genDone.push(key0);
+          markFarDirty(cx, cz);
+        });
+      }
+      _setPendingIdx(pi + 1); n++; continue;
     }
     const cc = getChunk(cx, cz);
     if (wantFar) {
@@ -398,7 +444,10 @@ export function updateChunks(budgetMs, maxN) {
       markFarDirty(cx, cz);
     } else {
       if (!cc.light) relightRegion(cx, cz); // 光照先行（近景需要）
-      buildChunkMesh(cc);
+      if (sReady) {
+        // 网格派发 worker；邻域缺失时排队重试
+        if (!requestMesh(cc, cc.meshVer || 0)) meshQueuePush(ckey(cx, cz));
+      } else buildChunkMesh(cc);
       cc.lodFar = false;
       markFarDirty(cx, cz); // 该列从远景组中移除
       const ht = hzGroups.get((cx >> 4) + ',' + (cz >> 4));
@@ -408,13 +457,13 @@ export function updateChunks(budgetMs, maxN) {
     n++;
   }
   // 内存管理（每 8 帧批量执行一次，而非每帧全表扫描）：远于全精细半径 +2 的区块
-  // 释放方块数据与光照数组（组网格/顶点高度/玩家编辑均保留）
+  // 释放方块数据与光照数组（组网格/顶点高度/玩家编辑均保留；数据入 IndexedDB 缓存供重访）
   if ((frameNo & 7) === 0) {
     const nr2 = (NEAR_R + 2) * (NEAR_R + 2);
     for (const [cx, cz, d2] of pending) {
       if (d2 <= nr2) continue;
       const c = chunks.get(ckey(cx, cz));
-      if (c && c.data !== null) c.data = null;
+      if (c && c.data !== null) { cachePut(cx, cz, c.data); c.data = null; }
       if (c && c.light) { c.light = null; c._lit = false; } // 光照数组较大：远景不保留，回到近景时由 relightRegion 重建
     }
   }

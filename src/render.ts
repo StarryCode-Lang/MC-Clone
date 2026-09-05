@@ -13,11 +13,14 @@ import { atlasTex } from './atlas';
 ============================================================ */
 export const canvas = document.getElementById('game');
 // WebGPURenderer：WebGPU 不可用时自动回退 WebGL2 后端（NodeMaterial 双后端通用）
+// gl2=1 强制 WebGL2（诊断/兼容用）
+export const forceGL2 = new URLSearchParams(location.search).get('gl2') === '1';
 // 高分辨率（≥1.5x）下关闭抗锯齿（几乎无视觉差异，帧率大幅提升）；WebGPU 下 antialias = MSAA 4x
 export const renderer = new THREE.WebGPURenderer({
   canvas,
   antialias: settings.res < 1.5,
   powerPreference: 'high-performance',
+  forceWebGL: forceGL2,
 });
 _registerRenderer(renderer);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -41,6 +44,19 @@ function syncCameraFar() {
 }
 syncCameraFar();
 window.__syncCamFar = syncCameraFar;
+
+// —— SMAA 后处理（?smaa=1 启用）：完全惰性加载（静态 import 会拖慢首帧）——
+export const useSMAA = new URLSearchParams(location.search).get('smaa') === '1';
+export const postProcessing: any = { ready: false };
+if (useSMAA) {
+  Promise.all([import('three/tsl'), import('three/addons/tsl/display/SMAANode.js')]).then(([tsl, smaaMod]) => {
+    const pp = new (THREE as any).PostProcessing(renderer);
+    const scenePass = tsl.pass(scene, camera);
+    pp.outputNode = smaaMod.smaa(scenePass.getTextureNode());
+    postProcessing.pp = pp;
+    postProcessing.ready = true;
+  });
+}
 
 // 天空穹顶（顶点色渐变，每帧按昼夜更新）
 export let skyGeo, skyWeights, skyColors;

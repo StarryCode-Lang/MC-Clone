@@ -5,13 +5,15 @@
 import * as THREE from 'three';
 import { EYE, GRAVITY, JUMP_V, PH, PW, SEA, SPRINT, T, WALK, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, starveT, stepAcc, swimAcc } from './config';
 import { AIR, DIAMOND_BLOCK, ICE, PUMPKIN, SOLID, WATER, WOOL_BLUE, WOOL_RED, WOOL_WHITE } from './blocks';
-import { heightAt, treeAt } from './worldgen';
+import { heightAt, SPAWN, treeAt } from './worldgen';
 import { getBlock } from './world';
 import { showToast } from './creative';
 import { heldItem } from './menus';
 import { shiftMode, sprintLatch } from './input';
 import { playNoise, sndLand, sndSplash, sndStep } from './audio';
 import { damage } from './survival';
+
+export { SPAWN };
 
 
 /* ============================================================
@@ -20,20 +22,6 @@ import { damage } from './survival';
 export const player = { pos: new THREE.Vector3(8.5, 50, 8.5), vel: new THREE.Vector3(), yaw: 0.65, pitch: -0.12, onGround: false, inWater: false, headInWater: false, health: 20, hunger: 20, air: 10 };
 export const keys: Record<string, boolean> = {};
 export const KEY_ALIAS = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD' };
-
-function computeSpawn() {
-  for (let r = 0; r < 200; r += 4) {
-    for (let a = 0; a < 12; a++) {
-      const x = Math.floor(Math.cos(a / 12 * 6.283) * r) + 8;
-      const z = Math.floor(Math.sin(a / 12 * 6.283) * r) + 8;
-      const h = heightAt(x, z);
-      if (h > SEA + 2 && !treeAt(x, z)) return { x: x + 0.5, z: z + 0.5, y: h + 1, ix: x, iz: z };
-    }
-  }
-  const h = heightAt(8, 8);
-  return { x: 8.5, z: 8.5, y: h + 1, ix: 8, iz: 8 };
-}
-export const SPAWN = computeSpawn();
 player.pos.set(SPAWN.x, SPAWN.y + 0.02, SPAWN.z);
 
 export function isSolid(b) { return SOLID[b] === 1; }

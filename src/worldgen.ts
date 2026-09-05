@@ -5,8 +5,7 @@
 import { CHUNK, H, SEA, SEED } from './config';
 import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, GLASS, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LEAVES, LOG, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, WATER, WHEAT, WOOL_RED } from './blocks';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
-import { SPAWN } from './player';
-import { W } from './wasm/wasm';
+import { getW } from './wasm/registry';
 
 
 /* ============================================================
@@ -14,6 +13,7 @@ import { W } from './wasm/wasm';
 ============================================================ */
 /* —— 生物群系：平原 / 雪原 / 沼泽 / 丛林（温度+湿度噪声）—— */
 export function biomeAt(x, z) {
+  const W = getW();
   if (W) { const b = W.biomeAt(x | 0, z | 0); return b === 1 ? 'snow' : b === 2 ? 'swamp' : b === 3 ? 'jungle' : 'plains'; }
   const t = fbm(x * 0.0011 + 3000, z * 0.0011, 2, SEED ^ 0x1eaf);
   const m = fbm(x * 0.0014 - 3000, z * 0.0014, 2, SEED ^ 0x30a5);
@@ -23,6 +23,7 @@ export function biomeAt(x, z) {
   return 'plains';
 }
 export function heightAt(x, z) {
+  const W = getW();
   if (W) return W.heightAt(x | 0, z | 0);
   const e = fbm(x * 0.004, z * 0.004, 4, SEED);
   const d = fbm(x * 0.022 + 999, z * 0.022, 2, SEED ^ 0x9e37);
@@ -50,6 +51,7 @@ export function heightAt(x, z) {
   return h;
 }
 export function treeAt(x, z) {
+  const W = getW();
   if (W) return W.treeAt(x | 0, z | 0);
   const r = hash2(x, z, SEED ^ 0x51ab);
   const bio = biomeAt(x, z);
@@ -58,6 +60,47 @@ export function treeAt(x, z) {
   const th0 = heightAt(x, z);
   if (th0 <= SEA + 2 || th0 > 90) return 0; // 只长在低地草地上（不在沙滩/高山）
   return bio === 'jungle' ? 8 + ((r * 10000) | 0) % 4 : 5 + ((r * 10000) | 0) % 3;
+}
+
+/* —— 出生点（worker 安全：worldgen 不再依赖 player 模块）—— */
+function computeSpawn() {
+  for (let r = 0; r < 200; r += 4) {
+    for (let a = 0; a < 12; a++) {
+      const x = Math.floor(Math.cos(a / 12 * 6.283) * r) + 8;
+      const z = Math.floor(Math.sin(a / 12 * 6.283) * r) + 8;
+      const h = heightAt(x, z);
+      if (h > SEA + 2 && !treeAt(x, z)) return { x: x + 0.5, z: z + 0.5, y: h + 1, ix: x, iz: z };
+    }
+  }
+  const h = heightAt(8, 8);
+  return { x: 8.5, z: 8.5, y: h + 1, ix: 8, iz: 8 };
+}
+export const SPAWN = computeSpawn();
+
+/* —— computeTops：每列最高方块 / 顶块类型 / 悬浮柱底（worker 安全，主线程与 worker 共用）—— */
+export function computeTops(c) {
+  c.maxY = 0;
+  if (!c.tops) {
+    c.tops = new Int16Array(256); c.topType = new Uint8Array(256);
+    c.bots = new Int16Array(256); c.botType = new Uint8Array(256);
+  } else { c.tops.fill(0); c.topType.fill(0); c.bots.fill(0); c.botType.fill(0); }
+  let remaining = 256;
+  for (let y = H - 1; y >= 0 && remaining > 0; y--) {
+    const base = y * 256;
+    for (let i = 0; i < 256; i++) {
+      if (c.tops[i] !== 0 || c.topType[i] !== 0) continue;
+      const t = c.data[base + i];
+      if (t) {
+        c.tops[i] = y; c.topType[i] = t; remaining--; if (y > c.maxY) c.maxY = y;
+        let yb = y - 1;
+        while (yb > 0 && c.data[yb * 256 + i] !== 0) yb--;
+        if (yb <= 0 || c.data[yb * 256 + i] === 0) {
+          c.bots[i] = yb <= 0 ? 0 : yb + 1;
+          if (c.bots[i] > 0) c.botType[i] = c.data[c.bots[i] * 256 + i] || t;
+        }
+      }
+    }
+  }
 }
 
 /* —— 村庄（随机生成：中央水井 / 木屋 / 农田 / 室内蜡烛与宝箱）—— */
@@ -801,6 +844,7 @@ function stampCrystalField(data, cx, cz, s) {
 const bidx = (x, y, z) => x + z * 16 + y * 256;
 
 export function genChunkData(cx, cz) {
+  const W = getW();
   const data = new Uint8Array(CHUNK * CHUNK * H);
   if (W) {
     data.set(W.genTerrain(cx, cz));
