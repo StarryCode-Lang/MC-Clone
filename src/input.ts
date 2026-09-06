@@ -23,17 +23,31 @@ import { debugEl } from './survival';
 export let locked = false, mouseL = false, mouseR = false;
 export let lastWTap = 0, sprintLatch = false; // 双击 W 疾跑
 export const overlayEl = document.getElementById('overlay');
+const crosshairEl = document.getElementById('crosshair');
+function setGameCursor(active: boolean) {
+  document.documentElement.classList.toggle('game-input', active);
+  canvas.style.cursor = active ? 'none' : 'default';
+  crosshairEl.style.display = active ? 'block' : 'none';
+}
 function enterGameInput() {
   // 逻辑游玩状态不能依赖 Pointer Lock：内嵌浏览器可能因 iframe 权限拒绝锁定。
   // 即使锁定失败，一次点击也必须关闭菜单并启用键盘/普通鼠标移动。
   locked = true;
   overlayEl.style.display = 'none';
-  canvas.style.cursor = 'none'; // HUD 已提供白色准星；软锁定模式也要隐藏系统十字指针
+  setGameCursor(true);
   canvas.tabIndex = 0;
   canvas.focus({ preventScroll: true });
   initAudio();
   markGameStarted();
   if (!hinted) { _setHinted(true); showToast(T('toastHint')); }
+}
+export function releaseGameInput(showPause = false) {
+  locked = false;
+  setGameCursor(false);
+  mouseL = mouseR = false;
+  for (const k in keys) keys[k] = false;
+  if (showPause) overlayEl.style.display = 'flex';
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
 }
 function requestNativePointerLock() {
   try {
@@ -54,11 +68,8 @@ document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement === canvas) {
     enterGameInput();
   } else {
-    locked = false;
-    canvas.style.cursor = 'crosshair';
-    mouseL = mouseR = false;
-    for (const k in keys) keys[k] = false;
-    overlayEl.style.display = (invOpen || dead || mapOpen) ? 'none' : 'flex';
+    releaseGameInput(false);
+    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || dead || mapOpen) ? 'none' : 'flex';
     if (!invOpen) {
       const bp = document.getElementById('btnPlay');
       bp.dataset.started = '1';
@@ -112,11 +123,7 @@ document.addEventListener('keydown', e => {
   // 无原生 Pointer Lock 的内嵌浏览器用 Escape 退出逻辑游玩状态。
   if (code === 'Escape' && locked && document.pointerLockElement !== canvas) {
     e.preventDefault();
-    locked = false;
-    canvas.style.cursor = 'crosshair';
-    mouseL = mouseR = false;
-    for (const k in keys) keys[k] = false;
-    overlayEl.style.display = 'flex';
+    releaseGameInput(true);
     return;
   }
   if (code === 'Tab' || code === 'KeyG') { e.preventDefault(); toggleMap(); return; }

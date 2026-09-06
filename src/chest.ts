@@ -12,7 +12,7 @@ import { slots, updateHeld, updateHotbar } from './inventory';
 import { iconFor } from './creative';
 import { showToast } from './creative';
 import { keys, player } from './player';
-import { _setMouseL, _setMouseR, lockPointer, locked, overlayEl } from './input';
+import { _setMouseL, _setMouseR, lockPointer, locked, overlayEl, releaseGameInput } from './input';
 import { markSaveDirty } from './savedata';
 import { sndClick } from './audio';
 import { spawnDrop } from './fx';
@@ -203,10 +203,10 @@ export function openChest(x, y, z) {
   if (chestOpen) return;
   curChest = getChest(x, y, z);
   chestOpen = true;
+  releaseGameInput(false);
   panel.classList.add('open');
   _setMouseL(_setMouseR(false));
   for (const k in keys) keys[k] = false;
-  if (document.pointerLockElement) document.exitPointerLock();
   redraw();
 }
 export function closeChest(backToPause = false) {

@@ -10,7 +10,7 @@ import { weather } from './weather';
 import { SPAWN, keys, player } from './player';
 import { handItemModel, heldGroup, heldItemModel } from './inventory';
 import { invOpen, showToast } from './creative';
-import { _setMouseL, _setMouseR, lockPointer, locked, mouseL, mouseR, overlayEl } from './input';
+import { _setMouseL, _setMouseR, lockPointer, locked, mouseL, mouseR, overlayEl, releaseGameInput } from './input';
 
 
 /* ============================================================
@@ -155,10 +155,10 @@ export function toggleMap() {
   mapOpen = !mapOpen;
   mapOverlay.style.display = mapOpen ? 'flex' : 'none';
   if (mapOpen) {
+    releaseGameInput(false);
     for (const k in keys) keys[k] = false;
     _setMouseL(_setMouseR(false));
     ensureMapBase();
-    if (document.pointerLockElement) document.exitPointerLock();
   } else {
     lockPointer();
     setTimeout(() => { if (!locked && !invOpen && !mapOpen && !dead) overlayEl.style.display = 'flex'; }, 350);

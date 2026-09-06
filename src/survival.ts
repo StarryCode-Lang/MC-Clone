@@ -10,7 +10,7 @@ import { weather } from './weather';
 import { SPAWN, keys, player, respawnPos } from './player';
 import { makePixIcon } from './creative';
 import { heldItem } from './menus';
-import { _setMouseL, _setMouseR, lockPointer, mouseL, mouseR } from './input';
+import { _setMouseL, _setMouseR, lockPointer, mouseL, mouseR, releaseGameInput } from './input';
 import { target } from './interaction';
 import { playTone, sndHurt } from './audio';
 
@@ -32,9 +32,9 @@ export function damage(n, cause) {
 }
 function die(cause) {
   _setDead(true);
+  releaseGameInput(false);
   _setMouseL(_setMouseR(false));
   for (const k in keys) keys[k] = false;
-  if (document.pointerLockElement) document.exitPointerLock();
   document.getElementById('deathCause').textContent = T('causeFmt').replace('{0}', T(cause || ''));
   document.getElementById('deathScreen').style.display = 'flex';
   playTone(200, 0.7, 'sawtooth', 0.12, 55);

@@ -8,7 +8,7 @@ import { T, _setCreative, _setFlying, creative, dead, flying } from './config';
 import { BED, BEDROCK, BOOKSHELF, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_BLOCK, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRAVEL, ICE, IRON_BLOCK, IRON_ORE, ITEMS, IT_APPLE, IT_AXE_D, IT_AXE_G, IT_AXE_I, IT_BEEF_RAW, IT_BONE, IT_BOW, IT_BREAD, IT_BUCKET, IT_BUCKET_W, IT_CARROT, IT_CHESTPLATE, IT_COAL, IT_COD, IT_COD_COOKED, IT_COPPER_INGOT, IT_DIAMOND, IT_EGG, IT_EMERALD, IT_FEATHER, IT_FLESH, IT_GAPPLE, IT_GOLD_INGOT, IT_HELMET, IT_IRON_INGOT, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_PORK_RAW, IT_PORKCHOP, IT_ROD, IT_SEEDS, IT_SHEARS, IT_SHOVEL_D, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SNOWBALL, IT_STEAK, IT_STICK, IT_SWORD_D, IT_SWORD_G, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LAVA, LEAVES, LOG, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_BLUE, WOOL_RED, WOOL_WHITE, isItem, nameOf } from './blocks';
 import { keys } from './player';
 import { makeIcon, selIdx, slots, updateHeld, updateHotbar } from './inventory';
-import { _setMouseL, _setMouseR, lockPointer, locked, mouseL, mouseR, overlayEl } from './input';
+import { _setMouseL, _setMouseR, lockPointer, locked, mouseL, mouseR, overlayEl, releaseGameInput } from './input';
 import { sndClick } from './audio';
 
 
@@ -578,10 +578,10 @@ for (const id of CREATIVE_ITEMS) {
 export function openInventory() {
   if (invOpen) return;
   invOpen = true;
+  releaseGameInput(false);
   invPanel.classList.add('open');
   for (const k in keys) keys[k] = false;
   _setMouseL(_setMouseR(false));
-  if (document.pointerLockElement) document.exitPointerLock();
 }
 export function closeInventory(showPause) {
   if (!invOpen) return;

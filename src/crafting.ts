@@ -10,7 +10,7 @@ import { BED, CHEST, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, FURNACE
 import { slots, addItem, updateHeld, updateHotbar, selIdx } from './inventory';
 import { showToast, iconFor } from './creative';
 import { keys } from './player';
-import { _setMouseL, _setMouseR, lockPointer, overlayEl } from './input';
+import { _setMouseL, _setMouseR, lockPointer, overlayEl, releaseGameInput } from './input';
 import { sndClick } from './audio';
 import { markSaveDirty } from './savedata';
 
@@ -116,11 +116,11 @@ function rebuild() {
 export function openCrafting() {
   if (isCraftOpen) return;
   isCraftOpen = true;
+  releaseGameInput(false);
   rebuild();
   panel.classList.add('open');
   for (const k in keys) keys[k] = false;
   _setMouseL(_setMouseR(false));
-  if (document.pointerLockElement) document.exitPointerLock();
 }
 export function closeCrafting(backToPause = false) {
   if (!isCraftOpen) return;

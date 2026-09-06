@@ -8,12 +8,16 @@
   * { margin:0; padding:0; box-sizing:border-box; }
   html,body { width:100%; height:100%; overflow:hidden; background:#000;
     font-family:"Microsoft YaHei","Segoe UI",Arial,sans-serif; user-select:none; }
-  #game { display:block; width:100vw; height:100vh; cursor:crosshair; }
+  #game { display:block; width:100vw; height:100vh; cursor:default; }
   #hud { position:absolute; inset:0; pointer-events:none; }
 
+  /* 游玩时全页面隐藏系统指针，只保留中央游戏准星。暂停或打开界面时恢复。 */
+  html.game-input, html.game-input body, html.game-input body * { cursor:none !important; }
+
   /* 准星 */
-  #crosshair { position:absolute; left:50%; top:50%; width:22px; height:22px;
+  #crosshair { display:none; position:absolute; left:50%; top:50%; width:22px; height:22px;
     transform:translate(-50%,-50%); mix-blend-mode:difference; }
+  html.game-input #crosshair { display:block; }
   #crosshair::before, #crosshair::after { content:""; position:absolute; background:#ddd; }
   #crosshair::before { left:50%; top:0; width:2px; height:100%; transform:translateX(-50%); }
   #crosshair::after { top:50%; left:0; height:2px; width:100%; transform:translateY(-50%); }

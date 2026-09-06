@@ -215,7 +215,11 @@ if (AUTOTEST) {
     const playButton = document.getElementById('btnPlay') as HTMLButtonElement;
     playButton.click(); // 无用户手势的无头环境会拒绝 Pointer Lock，必须仍能一次进入
     const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
-    log('single-click-entry', locked && overlayEl.style.display === 'none' && gameCanvas.style.cursor === 'none', `locked=${locked} overlay=${overlayEl.style.display} cursor=${gameCanvas.style.cursor}`);
+    const crosshair = document.getElementById('crosshair') as HTMLElement;
+    log('single-click-entry', locked && overlayEl.style.display === 'none' && gameCanvas.style.cursor === 'none' && document.documentElement.classList.contains('game-input') && getComputedStyle(crosshair).display !== 'none', `locked=${locked} overlay=${overlayEl.style.display} cursor=${gameCanvas.style.cursor}`);
+    document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true, cancelable: true }));
+    log('escape-cursor-release', !locked && overlayEl.style.display === 'flex' && gameCanvas.style.cursor === 'default' && !document.documentElement.classList.contains('game-input') && getComputedStyle(crosshair).display === 'none', `locked=${locked} overlay=${overlayEl.style.display} cursor=${gameCanvas.style.cursor}`);
+    playButton.click();
     log('overlay-clickable', getComputedStyle(overlayEl).pointerEvents !== 'none', 'pointerEvents=' + getComputedStyle(overlayEl).pointerEvents);
     // warm up: let chunk streaming finish before gameplay tests
     for (let i = 0; i < 900; i++) {
