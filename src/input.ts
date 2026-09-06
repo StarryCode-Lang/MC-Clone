@@ -28,6 +28,7 @@ function enterGameInput() {
   // 即使锁定失败，一次点击也必须关闭菜单并启用键盘/普通鼠标移动。
   locked = true;
   overlayEl.style.display = 'none';
+  canvas.style.cursor = 'none'; // HUD 已提供白色准星；软锁定模式也要隐藏系统十字指针
   canvas.tabIndex = 0;
   canvas.focus({ preventScroll: true });
   initAudio();
@@ -54,6 +55,7 @@ document.addEventListener('pointerlockchange', () => {
     enterGameInput();
   } else {
     locked = false;
+    canvas.style.cursor = 'crosshair';
     mouseL = mouseR = false;
     for (const k in keys) keys[k] = false;
     overlayEl.style.display = (invOpen || dead || mapOpen) ? 'none' : 'flex';
@@ -111,6 +113,7 @@ document.addEventListener('keydown', e => {
   if (code === 'Escape' && locked && document.pointerLockElement !== canvas) {
     e.preventDefault();
     locked = false;
+    canvas.style.cursor = 'crosshair';
     mouseL = mouseR = false;
     for (const k in keys) keys[k] = false;
     overlayEl.style.display = 'flex';

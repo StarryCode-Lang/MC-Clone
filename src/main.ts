@@ -212,7 +212,8 @@ if (AUTOTEST) {
   autoTestFn = async () => {
     const playButton = document.getElementById('btnPlay') as HTMLButtonElement;
     playButton.click(); // 无用户手势的无头环境会拒绝 Pointer Lock，必须仍能一次进入
-    log('single-click-entry', locked && overlayEl.style.display === 'none', `locked=${locked} overlay=${overlayEl.style.display}`);
+    const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
+    log('single-click-entry', locked && overlayEl.style.display === 'none' && gameCanvas.style.cursor === 'none', `locked=${locked} overlay=${overlayEl.style.display} cursor=${gameCanvas.style.cursor}`);
     log('overlay-clickable', getComputedStyle(overlayEl).pointerEvents !== 'none', 'pointerEvents=' + getComputedStyle(overlayEl).pointerEvents);
     // warm up: let chunk streaming finish before gameplay tests
     for (let i = 0; i < 900; i++) {
