@@ -44,6 +44,8 @@ try {
       const {renderer,scene,camera}=await import('/src/render.ts');
       const {BLOCKS,ITEMS}=await import('/src/blocks.ts');
       const {iconFor,itemSpriteGeometry}=await import('/src/creative.ts');
+      const {player}=await import('/src/player.ts');
+      const {ckey}=await import('/src/world.ts');
       let covered=0;
       for(const id of [...Object.keys(BLOCKS),...Object.keys(ITEMS)]){
         const cv=iconFor(+id),px=cv.getContext('2d').getImageData(0,0,48,48).data;
@@ -52,6 +54,12 @@ try {
         covered++;
       }
       const {chunks}=await import('/src/world.ts');
+      const pcx=Math.floor(player.pos.x/16),pcz=Math.floor(player.pos.z/16);
+      let coreMissing=0;
+      for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){
+        const c=chunks.get(ckey(pcx+dx,pcz+dz));
+        if(!c||(!c.mesh&&!c.wmesh))coreMissing++;
+      }
       let faces=0;const bad=[];
       for(const c of chunks.values()) {
         const g=c.mesh?.geometry;if(!g?.attributes.tileOrigin)continue;
@@ -70,9 +78,11 @@ try {
       }
       if(bad.length)throw Error('face tile mismatch '+JSON.stringify(bad));
       renderer.render(scene,camera);
-      return {covered,faces,backend:renderer.backend.isWebGPUBackend?'webgpu':'webgl2',chunks:GAME.chunkCount(),fallback:globalThis.__mcMeshFallback};
+      return {covered,faces,coreMissing,backend:renderer.backend.isWebGPUBackend?'webgpu':'webgl2',chunks:GAME.chunkCount(),fallback:globalThis.__mcMeshFallback};
     })()`);
-    assert.ok(details.chunks>0);results.push({label,coverage,...details});
+    assert.ok(details.chunks>0);
+    assert.equal(details.coreMissing,0,`${label}: missing ${details.coreMissing}/49 meshes in 7x7 player core`);
+    results.push({label,coverage,...details});
     const shot=await send('Page.captureScreenshot',{format:'png'});
     await fs.writeFile(path.join(out,`world-${label}.png`),Buffer.from(shot.data,'base64'));
     if(label==='wasm') {

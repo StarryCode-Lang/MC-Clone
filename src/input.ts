@@ -23,25 +23,40 @@ import { debugEl } from './survival';
 export let locked = false, mouseL = false, mouseR = false;
 export let lastWTap = 0, sprintLatch = false; // 双击 W 疾跑
 export const overlayEl = document.getElementById('overlay');
-export function lockPointer() {
-  // Chrome 在 Esc 退出后约 1.25 秒内会拒绝锁定，静默处理该 Promise
+function enterGameInput() {
+  // 逻辑游玩状态不能依赖 Pointer Lock：内嵌浏览器可能因 iframe 权限拒绝锁定。
+  // 即使锁定失败，一次点击也必须关闭菜单并启用键盘/普通鼠标移动。
+  locked = true;
+  overlayEl.style.display = 'none';
+  canvas.tabIndex = 0;
+  canvas.focus({ preventScroll: true });
+  initAudio();
+  markGameStarted();
+  if (!hinted) { _setHinted(true); showToast(T('toastHint')); }
+}
+function requestNativePointerLock() {
   try {
-    const ae = document.activeElement as HTMLElement; if (ae && ae.blur) ae.blur();
+    const ae = document.activeElement as HTMLElement; if (ae && ae !== canvas && ae.blur) ae.blur();
     const p = canvas.requestPointerLock();
     if (p && p.catch) p.catch(() => {});
   } catch (e) { /* 忽略 */ }
 }
-canvas.addEventListener('click', () => { if (!locked) lockPointer(); });
+export function lockPointer() {
+  enterGameInput();
+  requestNativePointerLock();
+}
+canvas.addEventListener('click', () => {
+  if (!locked) lockPointer();
+  else if (document.pointerLockElement !== canvas) requestNativePointerLock();
+});
 document.addEventListener('pointerlockchange', () => {
-  locked = document.pointerLockElement === canvas;
-  overlayEl.style.display = (locked || invOpen || dead || mapOpen) ? 'none' : 'flex';
-  if (locked) {
-    initAudio();
-    markGameStarted(); // 开始游玩后启用自动存档
-    if (!hinted) { _setHinted(true); showToast(T('toastHint')); }
+  if (document.pointerLockElement === canvas) {
+    enterGameInput();
   } else {
+    locked = false;
     mouseL = mouseR = false;
     for (const k in keys) keys[k] = false;
+    overlayEl.style.display = (invOpen || dead || mapOpen) ? 'none' : 'flex';
     if (!invOpen) {
       const bp = document.getElementById('btnPlay');
       bp.dataset.started = '1';
@@ -90,6 +105,15 @@ document.addEventListener('keydown', e => {
     // 物品库内：E / Esc 都直接关闭并继续游戏（不回主页）
     if (code === 'KeyE' || code === 'Escape') closeInventory(false);
     else if (/^Digit[1-9]$/.test(code)) selectSlot(parseInt(code[5]) - 1);
+    return;
+  }
+  // 无原生 Pointer Lock 的内嵌浏览器用 Escape 退出逻辑游玩状态。
+  if (code === 'Escape' && locked && document.pointerLockElement !== canvas) {
+    e.preventDefault();
+    locked = false;
+    mouseL = mouseR = false;
+    for (const k in keys) keys[k] = false;
+    overlayEl.style.display = 'flex';
     return;
   }
   if (code === 'Tab' || code === 'KeyG') { e.preventDefault(); toggleMap(); return; }

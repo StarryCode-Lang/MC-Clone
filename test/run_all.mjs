@@ -17,7 +17,7 @@ const steps = [
   ['区块缓存编解码 round-trip', 'node', ['tools/cache_codec_test.mjs']],
   ['结构生成奇偶校验 (vs baseline)', 'node', ['tools/structure_parity_check.mjs',
     path.join(parityOutDir, 'parity_last.json'), '--baseline', 'tools/parity_baseline.json']],
-  ['无头浏览器 autotest (20 项)', 'node', ['test/run_autotest.mjs']],
+  ['无头浏览器 autotest (24 项)', 'node', ['test/run_autotest.mjs']],
 ];
 
 let failed = 0;

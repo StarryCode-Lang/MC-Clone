@@ -177,6 +177,7 @@ export function pumpGenDone(pcx: number, pcz: number, litMax: number) {
   for (const key of items) {
     const c: any = chunks.get(key);
     if (!c || !c.data) continue;
+    if (c.mesh || c.wmesh) continue; // 核心区可能已由主线程保底完成，避免重复派发
     const d2c = (c.cx - pcx) * (c.cx - pcx) + (c.cz - pcz) * (c.cz - pcz);
     if (d2c > NEAR_R * NEAR_R) continue; // 玩家已离开：放弃（回近景时 pending 扫描重建）
     if (lit >= cap) { done.push(key); continue; } // 每帧 ≤cap 个补光+派发：防止飞近时补光风暴卡帧
@@ -321,8 +322,10 @@ export function meshQueuePush(key: string) {
 // 每帧重试网格派发（邻域数据到齐后成功）
 export function pumpMeshQueue(maxN: number) {
   let n = 0;
+  let scanned = 0;
+  const scanMax = Math.max(24, maxN * 6); // 邻域未齐时也限制单帧扫描量，避免队列重试拖慢渲染
   const keep: string[] = [];
-  while (stream.meshQueue.length && n < maxN) {
+  while (stream.meshQueue.length && n < maxN && scanned++ < scanMax) {
     const key = stream.meshQueue.shift() as string;
     stream.meshQueued.delete(key);
     const c = chunks.get(key);

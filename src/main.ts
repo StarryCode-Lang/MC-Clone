@@ -148,7 +148,8 @@ function animate() {
   // 自适应流送预算：按近期平均帧时长缩放（EMA），帧耗时长时压低预算、宽裕时提高
   _frameAvgMs = _frameAvgMs * 0.95 + dt * 1000 * 0.05;
   const chunkBudget = Math.max(2, Math.min(24, _frameAvgMs * 0.35));
-  updateChunks(locked ? Math.min(8, chunkBudget) : Math.max(8, chunkBudget), 6);
+  // 菜单背景优先把出生点附近生成完整；进入游戏后回到更保守的帧预算。
+  updateChunks(locked ? Math.min(8, chunkBudget) : Math.max(10, chunkBudget), locked ? 8 : 12);
   updateSectorCulling(); // 方位角扇区剔除：隐藏相机背后远处扇区（O(扇区)/帧）
   updateParticles(dt);
   updateSmoke(dt);   // 燃烧烟雾（池化粒子）
@@ -208,12 +209,15 @@ if (AUTOTEST) {
     const t = setInterval(() => { if (++c >= n) { clearInterval(t); r(); } }, 16);
   });
   log('start', true, 'autotest booted');
-  (async () => {
+  autoTestFn = async () => {
+    const playButton = document.getElementById('btnPlay') as HTMLButtonElement;
+    playButton.click(); // 无用户手势的无头环境会拒绝 Pointer Lock，必须仍能一次进入
+    log('single-click-entry', locked && overlayEl.style.display === 'none', `locked=${locked} overlay=${overlayEl.style.display}`);
     log('overlay-clickable', getComputedStyle(overlayEl).pointerEvents !== 'none', 'pointerEvents=' + getComputedStyle(overlayEl).pointerEvents);
     // warm up: let chunk streaming finish before gameplay tests
     for (let i = 0; i < 900; i++) {
       await waitFrames(1);
-      let m = 0; for (const c of chunks.values()) if (c.mesh) m++;
+      let m = 0; for (const c of chunks.values()) if (c.mesh || c.wmesh) m++;
       if (m >= 30) break;
     }
     { // wasm 内核健康检查：已加载、高度与地形可用、网格化计时
@@ -574,7 +578,7 @@ if (AUTOTEST) {
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';
-  })();
+  };
 }
 // demo mode for visual verification: pre-filled hotbar + held item
 if (params.get('demo') === '1') {
@@ -744,3 +748,4 @@ renderer.init().then(() => {
   console.warn('[renderer] init 失败:', e);
 });
 animate();
+if (AUTOTEST && autoTestFn) autoTestFn();

@@ -19,7 +19,7 @@ const storedSeed = (() => { try { return Number.parseInt(localStorage.getItem(SE
 export const SEED = (Number.isFinite(requestedSeed) ? requestedSeed : Number.isFinite(storedSeed) ? storedSeed : 1337) >>> 0;
 export const AUTOTEST = params.get('autotest') === '1';
 export const CHUNK = 16, H = 512, SEA = 34;        // chunk size, world height (512 格以容纳直插云端的巨构), sea level
-export let RD = Math.min(128, Math.max(6, parseInt(params.get('rd'), 10) || 96)); // 渲染距离（区块）；96 区块 = 1536 格，地平线层再向外延伸 50%
+export let RD = Math.min(128, Math.max(6, parseInt(params.get('rd'), 10) || 48)); // 默认 48 区块 = 768 格，地平线层再向外延伸 50%
 export let UNLOAD = RD + 4;
 export let pending = null, lastPC = null, pendingIdx = 0; // 区块流送状态（提前声明避免 TDZ）；pendingIdx = 已处理游标（避免每帧全表重扫）
 export const REACH = 5;                            // mining reach
@@ -39,7 +39,7 @@ export let curBright = 1;           // 当前世界亮度（粒子等使用）
 // res: 0 = 原生分辨率（跟随 devicePixelRatio，推荐）；>0 = 固定超采样倍率
 // rm: 减弱动效（无障碍）；tsens: 触屏视角灵敏度倍率
 export const settings = Object.assign(
-  { res: 0, sens: 1, tsens: 1, fov: 75, bob: 1, vol: 0.55, lang: 'zh', rd: 96, smaa: true, rm: false },
+  { res: 0, sens: 1, tsens: 1, fov: 75, bob: 1, vol: 0.55, lang: 'zh', rd: 48, smaa: true, rm: false },
   (() => {
     let stored: any = {};
     try { stored = JSON.parse(localStorage.getItem('mc_settings') || '{}') || {}; } catch (e) { stored = {}; }
@@ -53,12 +53,12 @@ export function effRes() { return settings.res > 0 ? settings.res : (typeof devi
 export function reducedMotion() { return settings.rm === true; }
 // 触屏视角灵敏度倍率（异常/缺省回退 1，保持原有手感）
 export function touchSens() { return typeof settings.tsens === 'number' && settings.tsens > 0 ? settings.tsens : 1; }
-// 设置标准整体上调（仅一次）：v2 视距 ≥96；v3 渲染分辨率改原生（超采样交给 SMAA），旧的超采样默认值迁回原生
+// v4：撤销旧版强制 96 区块的浏览器默认值；48 区块配合地平线 LOD 能更快形成连续画面。
 try {
-  if (localStorage.getItem('mc_setver') !== '3') {
-    if (localStorage.getItem('mc_setver') !== '2' && (settings.rd | 0) < 96) settings.rd = 96;
+  if (localStorage.getItem('mc_setver') !== '4') {
+    if ((settings.rd | 0) >= 96) settings.rd = 48;
     if (settings.res === 1.5 || settings.res === 2) settings.res = 0;
-    localStorage.setItem('mc_setver', '3');
+    localStorage.setItem('mc_setver', '4');
     try { localStorage.setItem('mc_settings', JSON.stringify(settings)); } catch (e) { }
   }
 } catch (e) { }

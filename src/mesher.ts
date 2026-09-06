@@ -480,14 +480,16 @@ function refreshPending(pcx, pcz) {
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
   for (let dz = -RD; dz <= RD; dz++) for (let dx = -RD; dx <= RD; dx++) {
     if (dx * dx + dz * dz > (RD + 0.5) * (RD + 0.5)) continue;
-    // 距离相同时优先加载视线前方，避免快速移动时前方先出现空洞。
+    // 严格近处优先；只在距离完全相同时用朝向打破平局。
+    // 方向权重不能跨距离环，否则会把生成中心推离玩家并在脚下/侧面留下空洞。
     const d2 = dx * dx + dz * dz, ahead = dx * fx + dz * fz;
-    pending.push([pcx + dx, pcz + dz, d2, d2 - Math.max(0, ahead) * 18]);
+    pending.push([pcx + dx, pcz + dz, d2, -ahead]);
   }
-  pending.sort((a, b) => a[3] - b[3]);
+  pending.sort((a, b) => a[2] - b[2] || a[3] - b[3]);
   _setPendingIdx(0); // 玩家跨区块后队列重排，游标归零
 }
-export const NEAR_R = 16; // 全精细渲染半径（区块）；更远处使用远景组网格
+export const NEAR_R = 12; // 12 区块内全精细；更远处用连续远景网格，缩短首屏完整生成时间
+const CORE_R = 4; // 玩家周围 9×9 区块必须优先连续，不能等待异步 worker 队列
 
 /* —— 方位角扇区剔除（Directional sector culling）——
  * 把所有已渲染的地形网格按“世界方位角扇区 × 距近环”分桶；每帧只做 O(扇区) 次可见性翻转，
@@ -576,7 +578,7 @@ export function updateChunks(budgetMs, maxN) {
   // —— worker 结果泵：gen 完成的近景区块补光（worker 优先）+ 网格派发 ——
   const sReady = streamReady();
   if (sReady) {
-    pumpGenDone(pcx, pcz, 3);
+    pumpGenDone(pcx, pcz, Math.min(6, maxN));
     pumpMeshQueue(maxN);
   }
   // 游标扫描：已完成的条目永久跳过（而非每帧从头重扫数万条目），预算中断处续扫
@@ -584,13 +586,14 @@ export function updateChunks(budgetMs, maxN) {
     if (n >= maxN || performance.now() - t0 > budgetMs) break;
     const [cx, cz, d2] = pending[pi];
     const wantFar = d2 > NEAR_R * NEAR_R;
+    const core = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) <= CORE_R;
     const c = chunks.get(ckey(cx, cz));
     if (c && c.lodFar === wantFar) {
       if (wantFar) { _setPendingIdx(pi + 1); continue; } // 远景：由合并组网格负责
       if (c.mesh !== null || c.wmesh !== null) { _setPendingIdx(pi + 1); continue; } // 近景已建
     }
     // 无数据区块：缓存命中直接构建，否则 worker 异步生成（主线程同步生成仅作回退——物理到达时 getChunk 兜底）
-    if (!c && sReady) {
+    if (!c && sReady && !core) {
       const key0 = ckey(cx, cz);
       if (inflightGenCount() < 16) {
         cacheGet(cx, cz).then((hit) => {
@@ -620,7 +623,11 @@ export function updateChunks(budgetMs, maxN) {
       markFarDirty(cx, cz);
     } else {
       if (!cc.light) relightRegion(cx, cz); // 光照先行（近景需要）
-      if (sReady) {
+      if (core) {
+        // 核心区直接建网格。每帧仍受 updateChunks 的时间/数量预算限制，
+        // 但不再因 worker 补光、3×3 缓存或队列拥塞留下玩家眼前的空洞。
+        if (!cc.mesh && !cc.wmesh) buildChunkMesh(cc);
+      } else if (sReady) {
         // 网格派发 worker；邻域缺失时排队重试；派发后 180 帧仍未建网则同步兜底
         if (!requestMesh(cc, cc.meshVer || 0)) meshQueuePush(ckey(cx, cz));
         else if (cc.meshDispatched === undefined) cc.meshDispatched = frameNo;
