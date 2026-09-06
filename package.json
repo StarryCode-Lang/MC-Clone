@@ -1,6 +1,7 @@
 {
   "name": "minecraft-clone",
   "private": true,
+  "type": "module",
   "version": "1.0.0",
   "scripts": {
     "dev": "vite --port 8765 --strictPort",

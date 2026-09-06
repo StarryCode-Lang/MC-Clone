@@ -1,5 +1,6 @@
 node_modules/
 dist/
 .mimosa/
+.codex-remote-attachments/
 *.png
-wasm/target/
+rust/mcvoxel/target/

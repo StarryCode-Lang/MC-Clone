@@ -268,24 +268,34 @@ const flameTex = (() => {
 const flameGeo = new THREE.PlaneGeometry(2.6, 2.6);
 const flameMat = new THREE.MeshBasicMaterial({ map: flameTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
 const flamePool = new Map();
+let flameScanFrame = 0;
+let flameScanChunk = '';
+let flameWant = new Map();
 export function updateFlames(now) {
   const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
-  const want = new Map();
-  let count = 0;
-  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-    const ch = chunks.get(ckey(pcx + dx, pcz + dz));
-    if (!ch || !ch.emitters) continue;
-    for (const e of ch.emitters) {
-      const tor = isTorch(e.t);
-      if (e.t !== CANDLE && !tor) continue;
-      const d2 = (e.x - player.pos.x) ** 2 + (e.y - player.pos.y) ** 2 + (e.z - player.pos.z) ** 2;
-      if (d2 > 48 * 48 || count >= 30) continue;
-      count++;
-      want.set(e.x + ',' + e.y + ',' + e.z, e);
+  const chunkKey = pcx + ',' + pcz;
+  // 光源集合变化远低于火焰动画帧率。每 12 帧或跨区块时重建一次候选集，
+  // 其余帧只更新最多 30 个精灵，避免奇观中的大量荧石反复进入 JS 扫描。
+  if (chunkKey !== flameScanChunk || (flameScanFrame++ % 12) === 0) {
+    flameScanChunk = chunkKey;
+    const next = new Map();
+    let count = 0;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const ch = chunks.get(ckey(pcx + dx, pcz + dz));
+      if (!ch || !ch.emitters) continue;
+      for (const e of ch.emitters) {
+        const tor = isTorch(e.t);
+        if (e.t !== CANDLE && !tor) continue;
+        const d2 = (e.x - player.pos.x) ** 2 + (e.y - player.pos.y) ** 2 + (e.z - player.pos.z) ** 2;
+        if (d2 > 48 * 48 || count >= 30) continue;
+        count++;
+        next.set(e.x + ',' + e.y + ',' + e.z, e);
+      }
     }
+    flameWant = next;
   }
-  for (const [k, m] of flamePool) if (!want.has(k)) { scene.remove(m); flamePool.delete(k); }
-  for (const [k, e] of want) {
+  for (const [k, m] of flamePool) if (!flameWant.has(k)) { scene.remove(m); flamePool.delete(k); }
+  for (const [k, e] of flameWant) {
     let m = flamePool.get(k);
     if (!m) {
       m = new THREE.Mesh(flameGeo, flameMat);
@@ -313,7 +323,10 @@ export function updateFlames(now) {
  * 零分配：预定长数组 + 有序插入（等距时保持遍历顺序，与原 Array.sort 稳定排序行为一致） */
 const _topD = new Float64Array(8);
 const _topE = new Array(8);
+let lightScanFrame = 0;
 export function updateLightUniforms() {
+  // 点光位置无需以显示帧率重选；15 Hz 足以跟随玩家，扫描开销降至约四分之一。
+  if ((lightScanFrame++ & 3) !== 0) return;
   const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
   let topN = 0;
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {

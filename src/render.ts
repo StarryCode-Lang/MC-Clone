@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { float, max, mix, positionLocal, pow, uniform } from 'three/tsl';
-import { RD, SEED, applySettings, effRes, settings, _registerRenderer } from './config';
+import { FANTASY_WORLD, RD, SEED, applySettings, effRes, settings, _registerRenderer } from './config';
 import { fbm } from './noise';
 import { atlasTex } from './atlas';
 
@@ -32,14 +32,15 @@ renderer.setPixelRatio(Math.min(3, effRes()));
 renderer.setSize(innerWidth, innerHeight);
 if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
 const _maxAniso = renderer.capabilities && renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 8;
-atlasTex.anisotropy = Math.min(8, _maxAniso);
+atlasTex.anisotropy = Math.min(16, _maxAniso);
 atlasTex.needsUpdate = true;
 applySettings();
 export const scene = new THREE.Scene();
-export const DAY_TOP = new THREE.Color(0x3d6fe0), DAY_HOR = new THREE.Color(0xaecdf5);
+export const DAY_TOP = new THREE.Color(FANTASY_WORLD ? 0x356bd8 : 0x3d6fe0);
+export const DAY_HOR = new THREE.Color(FANTASY_WORLD ? 0xc4ddf7 : 0xaecdf5);
 export const NIGHT_TOP = new THREE.Color(0x020308), NIGHT_HOR = new THREE.Color(0x070b18);
 export const SUNSET_HOR = new THREE.Color(0xff8c3a), SUNSET_TOP = new THREE.Color(0x3a4470);
-scene.fog = new THREE.Fog(DAY_HOR.clone(), RD * 16 * 1.15, RD * 16 * 2.3);
+scene.fog = new THREE.Fog(DAY_HOR.clone(), RD * 16 * (FANTASY_WORLD ? 1.38 : 1.15), RD * 16 * 2.3);
 export const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1700);
 scene.add(camera);
 // 远裁剪面随视距扩展（地平线层覆盖到 2.25×RD，雾在边缘淡出，需留余量）

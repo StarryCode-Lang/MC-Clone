@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { RD, T, muted, reducedMotion } from './config';
+import { FANTASY_WORLD, RD, T, muted, reducedMotion } from './config';
 import { camera, scene } from './render';
 import { showToast } from './creative';
 
@@ -12,16 +12,18 @@ import { showToast } from './creative';
    天气：晴 / 多云 / 雾 / 大雾 / 阴 / 雨 / 雪
 ============================================================ */
 export let weather = 'sunny', weatherT = 40;
-export const wCur = { fogN: RD * 16 * 1.15, fogF: RD * 16 * 2.3, cloudO: 0.85, dim: 1, rain: 0, snow: 0, gray: 0 };
+const clearFogNear = () => RD * 16 * (FANTASY_WORLD ? 1.38 : 1.15);
+const clearFogFar = () => RD * 16 * 2.3;
+export const wCur = { fogN: clearFogNear(), fogF: clearFogFar(), cloudO: FANTASY_WORLD ? 0.72 : 0.85, dim: 1, rain: 0, snow: 0, gray: 0 };
 export function weatherTarget(w) {
   switch (w) {
-    case 'cloudy': return { fogN: RD * 16 * 1.05, fogF: RD * 16 * 2.05, cloudO: 0.95, dim: 0.9, rain: 0, snow: 0, gray: 0.3 };
+    case 'cloudy': return { fogN: RD * 16 * (FANTASY_WORLD ? 1.18 : 1.05), fogF: RD * 16 * 2.05, cloudO: 0.95, dim: 0.9, rain: 0, snow: 0, gray: 0.3 };
     case 'fog': return { fogN: 10, fogF: 60, cloudO: 0.9, dim: 0.85, rain: 0, snow: 0, gray: 0.55 };
     case 'heavyfog': return { fogN: 2, fogF: 26, cloudO: 0.95, dim: 0.8, rain: 0, snow: 0, gray: 0.75 };
     case 'overcast': return { fogN: RD * 16 * 0.9, fogF: RD * 16 * 1.75, cloudO: 1, dim: 0.72, rain: 0, snow: 0, gray: 0.55 };
     case 'rain': return { fogN: RD * 16 * 0.8, fogF: RD * 16 * 1.5, cloudO: 1, dim: 0.66, rain: 1, snow: 0, gray: 0.55 };
     case 'snow': return { fogN: RD * 16 * 0.85, fogF: RD * 16 * 1.55, cloudO: 1, dim: 0.82, rain: 0, snow: 1, gray: 0.5 };
-    default: return { fogN: RD * 16 * 1.15, fogF: RD * 16 * 2.3, cloudO: 0.8, dim: 1, rain: 0, snow: 0, gray: 0 }; // 晴天：淡出只发生在地平线层边缘
+    default: return { fogN: clearFogNear(), fogF: clearFogFar(), cloudO: FANTASY_WORLD ? 0.68 : 0.8, dim: 1, rain: 0, snow: 0, gray: 0 }; // 晴天：淡出只发生在地平线层边缘
   }
 }
 export function updateWeather(dt) {

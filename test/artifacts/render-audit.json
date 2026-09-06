@@ -7,10 +7,10 @@
         "actual": 7922
       },
       "covered": 111,
-      "faces": 132308,
+      "faces": 130576,
       "coreMissing": 0,
       "backend": "webgl2",
-      "chunks": 1032,
+      "chunks": 530,
       "fallback": {
         "wasmFail": 0,
         "jsFallback": 0,
@@ -27,7 +27,7 @@
       "faces": 0,
       "coreMissing": 0,
       "backend": "webgl2",
-      "chunks": 1065,
+      "chunks": 798,
       "fallback": {
         "wasmFail": 0,
         "jsFallback": 0,
@@ -41,10 +41,10 @@
         "actual": 7922
       },
       "covered": 111,
-      "faces": 74761,
+      "faces": 82428,
       "coreMissing": 0,
       "backend": "webgl2",
-      "chunks": 1722,
+      "chunks": 1345,
       "fallback": {
         "wasmFail": 0,
         "jsFallback": 0,
@@ -61,7 +61,7 @@
       "faces": 132308,
       "coreMissing": 0,
       "backend": "webgpu",
-      "chunks": 1225,
+      "chunks": 562,
       "fallback": {
         "wasmFail": 0,
         "jsFallback": 0,

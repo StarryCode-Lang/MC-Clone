@@ -1,7 +1,7 @@
 import { FANTASY_WORLD } from './config';
 /* 我的世界 — 网页版 · 入口
  * 主循环 + 自动化测试 + 演示参数。
- * 全部游戏逻辑按依赖顺序在 index.html 中加载 js/ 目录的各模块。
+ * 由 Vite 从 src/ 的 ES 模块依赖图构建并加载。
  */
 import { AC, AUTOTEST, EYE, H, PH, PW, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCamMode, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, creative, curBright, dayTime, dead, flying, fpFallback, hurtT, lastPC, params, pendingIdx, reducedMotion, SEED, settings, sndLPF, walkPhase } from './config';
 import { AIR, BLOCKS, CANDLE, DIRT, FURNACE, GLOWSTONE, GRASS, IRON_ORE, IT_COAL, IT_IRON_INGOT, LEAVES, LOG, SAND, SNOW, STONE, TORCH, TORCH_PX, WATER } from './blocks';
@@ -28,6 +28,7 @@ import { deleteFurnaceRecord, getFurnace, updateFurnaces } from './furnace';
 import { resetFluid, updateFluid } from './fluid';
 import { updateDebug, updateStatusUI, waterOverlayEl } from './survival';
 import { touchPlaying } from './touch';
+import { updateWonderFx } from './wonder_fx';
 
 
 /* ============================================================
@@ -157,6 +158,7 @@ function animate() {
   updateArrows(dt);
   updateFlames(now);
   updateLightUniforms();
+  updateWonderFx(now);
   updateBubbles(dt, now);
   // 减弱动效（无障碍）：缩 dt → 雨雪更稀疏、下落更缓（粒子重生率同步降低，视觉更平静）
   updatePrecip(reducedMotion() ? dt * 0.35 : dt, now);

@@ -224,7 +224,7 @@ export function ruinCenter(rx, rz) {
 export function skyCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 5 + 3, rz * 5 + 4, SEED ^ 0x7ace);
-  if (r > 0.75) return null;
+  if (r > 0.28) return null;
   const x = rx * 160 + 24 + ((r * 5381) | 0) % 112;
   const z = rz * 160 + 24 + ((r * 3313) | 0) % 112;
   const gy = heightAt(x, z);
@@ -422,9 +422,9 @@ function stampWizard(data, cx, cz, s) {
  *    群系/高度等生成门控内嵌于各 *Center 函数（与旧版一致，保证逐种子确定性）。 —— */
 type StructDesc = { name: string, cell: number, ext: number, margin: [number, number, number, number], center: (rx: number, rz: number) => any, stamp: (data: any, cx: number, cz: number, s: any) => void };
 const STRUCTURES: StructDesc[] = [
-  { name: 'ruins',     cell: 96,  ext: 24,  margin: [-26, 42, -26, 42],      center: ruinCenter,      stamp: stampRuins },
-  { name: 'sky',       cell: 200, ext: 48,  margin: [-48, 64, -48, 64],      center: skyCenter,       stamp: stampSky },
-  { name: 'dungeon',   cell: 80,  ext: 22,  margin: [-24, 40, -24, 40],      center: dungeonCenter,   stamp: stampDungeon },
+  { name: 'ruins',     cell: 72,  ext: 24,  margin: [-26, 42, -26, 42],      center: ruinCenter,      stamp: stampRuins },
+  { name: 'sky',       cell: 160, ext: 48,  margin: [-48, 64, -48, 64],      center: skyCenter,       stamp: stampSky },
+  { name: 'dungeon',   cell: 64,  ext: 22,  margin: [-24, 40, -24, 40],      center: dungeonCenter,   stamp: stampDungeon },
   { name: 'pyramid',   cell: 144, ext: 46,  margin: [-46, 62, -46, 62],      center: pyramidCenter,   stamp: stampPyramid },
   { name: 'circle',    cell: 96,  ext: 30,  margin: [-30, 46, -30, 46],      center: circleCenter,    stamp: stampCircle },
   { name: 'wizard',    cell: 128, ext: 22,  margin: [-24, 40, -24, 40],      center: wizardCenter,    stamp: stampWizard },
@@ -432,7 +432,7 @@ const STRUCTURES: StructDesc[] = [
   { name: 'colossus',  cell: 320, ext: 36,  margin: [-38, 54, -38, 54],      center: colossusCenter,  stamp: stampColossus },
   { name: 'ring',      cell: 400, ext: 126, margin: [-126, 142, -126, 142],  center: ringCenter,      stamp: stampRing },
   { name: 'wonder',    cell: 192, ext: 182, margin: [-184, 200, -184, 200],  center: wonderCenter,    stamp: stampWonder },
-  { name: 'ziggurat',  cell: 288, ext: 192, margin: [-196, 212, -196, 212],  center: zigguratCenter,  stamp: stampZiggurat },
+  { name: 'ziggurat',  cell: 288, ext: 216, margin: [-200, 215, -200, 215],  center: zigguratCenter,  stamp: stampZiggurat },
   { name: 'continent', cell: 448, ext: 400, margin: [-402, 418, -402, 418],  center: continentCenter, stamp: stampContinent },
   { name: 'crystal',   cell: 512, ext: 216, margin: [-216, 232, -216, 232],  center: crystalCenter,   stamp: stampCrystalField },
 ];
@@ -456,7 +456,7 @@ function stampStructures(data, cx, cz) {
 export function zigguratCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 31 + 19, rz * 31 + 20, SEED ^ 0x217a);
-  if (r > 0.5) return null;
+  if (r > 0.22) return null;
   const x = rx * 288 + 48 + ((r * 6961) | 0) % 176;
   const z = rz * 288 + 48 + ((r * 3779) | 0) % 176;
   const h = heightAt(x, z);
@@ -509,7 +509,7 @@ function stampZiggurat(data, cx, cz, s) {
 export function citadelCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 19 + 13, rz * 19 + 14, SEED ^ 0xc17a);
-  if (r > 0.8) return null;
+  if (r > 0.30) return null;
   const x = rx * 320 + 40 + ((r * 7717) | 0) % 240;
   const z = rz * 320 + 40 + ((r * 5003) | 0) % 240;
   const h = heightAt(x, z);
@@ -579,7 +579,7 @@ function stampCitadel(data, cx, cz, s) {
 export function colossusCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 23 + 15, rz * 23 + 16, SEED ^ 0xc011);
-  if (r > 0.7) return null;
+  if (r > 0.32) return null;
   const x = rx * 320 + 60 + ((r * 6871) | 0) % 200;
   const z = rz * 320 + 60 + ((r * 2591) | 0) % 200;
   const h = heightAt(x, z);
@@ -618,7 +618,7 @@ function stampColossus(data, cx, cz, s) {
 export function ringCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 29 + 17, rz * 29 + 18, SEED ^ 0x8bad);
-  if (r > 0.7) return null;
+  if (r > 0.28) return null;
   const x = rx * 400 + 80 + ((r * 5117) | 0) % 240;
   const z = rz * 400 + 80 + ((r * 1213) | 0) % 240;
   return { x, z, y: Math.min(H - 16, 380 + ((r * 991) | 0) % 110) }; // 巨环悬浮 380-490 格高空
@@ -669,7 +669,7 @@ function stampSpawnSanctuary(data, cx, cz) {
 export function wonderCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 37 + 21, rz * 37 + 22, SEED ^ 0x66ab);
-  if (r > 0.6) return null;
+  if (r > 0.22) return null;
   const x = rx * 192 + 48 + ((r * 9341) | 0) % 96;
   const z = rz * 192 + 48 + ((r * 2237) | 0) % 96;
   const h = heightAt(x, z);
@@ -769,7 +769,7 @@ function stampWonder(data, cx, cz, s) {
 export function continentCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 41 + 23, rz * 41 + 24, SEED ^ 0xf10a);
-  if (r > 0.45) return null;
+  if (r > 0.18) return null;
   const x = rx * 448 + 64 + ((r * 7691) | 0) % 300;
   const z = rz * 448 + 64 + ((r * 6317) | 0) % 300;
   if (heightAt(x, z) <= SEA) return null;
@@ -820,7 +820,7 @@ function stampContinent(data, cx, cz, s) {
 export function crystalCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 53 + 27, rz * 53 + 28, SEED ^ 0xc77a);
-  if (r > 0.5) return null;
+  if (r > 0.24) return null;
   const x = rx * 512 + 64 + ((r * 5387) | 0) % 384;
   const z = rz * 512 + 64 + ((r * 4217) | 0) % 384;
   if (heightAt(x, z) <= SEA + 2) return null;

@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { H, RD, SEA, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
+import { FANTASY_WORLD, H, RD, SEA, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
 import { AIR, BEDROCK, BLOCKS, CANDLE, COBBLE, DIAMOND_BLOCK, GLASS, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LC_T, OBSIDIAN, OPAQUE, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isPlant, isTorch, lightBlocks } from './blocks';
 import { hash2, mulberry32 } from './noise';
 import { atlasTex, tileUV } from './atlas';
@@ -488,19 +488,22 @@ function refreshPending(pcx, pcz) {
   pending.sort((a, b) => a[2] - b[2] || a[3] - b[3]);
   _setPendingIdx(0); // 玩家跨区块后队列重排，游标归零
 }
-export const NEAR_R = 12; // 12 区块内全精细；更远处用连续远景网格，缩短首屏完整生成时间
+// 奇观世界的大型建筑会让单区块网格的面数和 draw call 显著增加。
+// 112 格内保持完整体素细节，更远处转为 8×8 区块合并网格；自然世界保持原有 192 格精细半径。
+export const NEAR_R = FANTASY_WORLD ? 7 : 12;
 const CORE_R = 4; // 玩家周围 9×9 区块必须优先连续，不能等待异步 worker 队列
 
 /* —— 方位角扇区剔除（Directional sector culling）——
  * 把所有已渲染的地形网格按“世界方位角扇区 × 距近环”分桶；每帧只做 O(扇区) 次可见性翻转，
  * 隐藏相机背后远处的扇区。保留 three 的视锥剔除（frustumCulled 不动）。
- * 保守裕量：仅在扇区偏离视线 >6×22.5°(=135°) 时隐藏；重新显示阈值 5×22.5°(≈112°)（滞回），
+ * 自然世界仅在扇区偏离视线 >135° 时隐藏；奇观世界的大型网格采用 >112°，两者均远在视锥外并带滞回，
  * 近距（CLOSE_R 环内）网格永不隐藏——快速转身/转视角不产生弹入。
  */
 const SEC_N = 16;                      // 扇区数
 const SEC_A = (Math.PI * 2) / SEC_N;   // 每扇区弧度
 const CLOSE_R = 4 * 16;                // 世界单位：此距离内的网格始终渲染（≈2+ 区块环，留余量）
-const HIDE_SEC = 6, SHOW_SEC = 5;      // 滞回阈值（以扇区数为单位）
+const HIDE_SEC = FANTASY_WORLD ? 5 : 6;
+const SHOW_SEC = FANTASY_WORLD ? 4 : 5; // 滞回阈值（以扇区数为单位）
 type CullRec = { mesh: THREE.Mesh; wx: number; wz: number; sec: number; close: boolean };
 const cullRecs: CullRec[] = [];                    // 注册表（惰性清理已移除网格）
 const secBuckets: CullRec[][] = [];                // 每扇区的网格记录

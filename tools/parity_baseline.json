@@ -21,35 +21,35 @@
       "z": 65
     },
     "continent": {
-      "x": 1450,
-      "z": 611
+      "x": 3729,
+      "z": 664
     }
   },
   "regions": [
     {
       "name": "spawn",
       "cols": 5329,
-      "hash": "1ce36fe0"
+      "hash": "2b23e464"
     },
     {
       "name": "crystal",
       "cols": 5329,
-      "hash": "346efbf8"
+      "hash": "47c40330"
     },
     {
       "name": "citadel",
       "cols": 5329,
-      "hash": "686571e4"
+      "hash": "9ff7f3e8"
     },
     {
       "name": "ziggurat",
       "cols": 5329,
-      "hash": "3ea1921c"
+      "hash": "bf33ddcc"
     },
     {
       "name": "continent",
-      "cols": 5329,
-      "hash": "a62975d4"
+      "cols": 5402,
+      "hash": "59b1f55c"
     }
   ]
 }

@@ -1,0 +1,107 @@
+/* 奇观世界的单批次环境粒子：所有地标共享一个 Points draw call。
+ * 粒子只在已知程序化巨构附近出现，用稀疏的符文微光强化轮廓与纵深。 */
+import * as THREE from 'three';
+import { FANTASY_WORLD, reducedMotion } from './config';
+import { hash2 } from './noise';
+import { player } from './player';
+import { scene } from './render';
+import {
+  citadelCenter, colossusCenter, continentCenter, crystalCenter,
+  ringCenter, wonderCenter, zigguratCenter,
+} from './worldgen';
+
+const MAX_MOTES = 144;
+const positions = new Float32Array(MAX_MOTES * 3);
+const colors = new Float32Array(MAX_MOTES * 3);
+const bases: Array<{ x: number; y: number; z: number; phase: number; drift: number }> = [];
+for (let i = 0; i < MAX_MOTES; i++) positions[i * 3 + 1] = -9999;
+const geometry = new THREE.BufferGeometry();
+geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+geometry.setDrawRange(0, 0);
+const material = new THREE.PointsMaterial({
+  size: 0.82,
+  vertexColors: true,
+  transparent: true,
+  opacity: 0.72,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  fog: true,
+});
+const motes = new THREE.Points(geometry, material);
+motes.frustumCulled = false;
+motes.renderOrder = 3;
+motes.visible = FANTASY_WORLD;
+scene.add(motes);
+
+const defs = [
+  { kind: 'citadel', cell: 320, center: citadelCenter, radius: 108, lift: 24, span: 300, color: 0xffd36b },
+  { kind: 'colossus', cell: 320, center: colossusCenter, radius: 30, lift: 10, span: 145, color: 0x79d9ff },
+  { kind: 'ring', cell: 400, center: ringCenter, radius: 116, lift: -18, span: 42, color: 0xc6ecff },
+  { kind: 'wonder', cell: 192, center: wonderCenter, radius: 100, lift: 12, span: 220, color: 0xd9a5ff },
+  { kind: 'ziggurat', cell: 288, center: zigguratCenter, radius: 205, lift: 8, span: 105, color: 0xffc65a },
+  { kind: 'continent', cell: 448, center: continentCenter, radius: 230, lift: -24, span: 120, color: 0x8ef2c2 },
+  { kind: 'crystal', cell: 512, center: crystalCenter, radius: 205, lift: 8, span: 210, color: 0x8ce8ff },
+];
+let anchorX = Infinity;
+let anchorZ = Infinity;
+
+function rebuildMotes() {
+  anchorX = player.pos.x;
+  anchorZ = player.pos.z;
+  const candidates: any[] = [];
+  const searchRadius = 720;
+  for (const def of defs) {
+    const rx0 = Math.floor((player.pos.x - searchRadius) / def.cell);
+    const rx1 = Math.floor((player.pos.x + searchRadius) / def.cell);
+    const rz0 = Math.floor((player.pos.z - searchRadius) / def.cell);
+    const rz1 = Math.floor((player.pos.z + searchRadius) / def.cell);
+    for (let rz = rz0; rz <= rz1; rz++) for (let rx = rx0; rx <= rx1; rx++) {
+      const c: any = def.center(rx, rz);
+      if (!c) continue;
+      const d2 = (c.x - player.pos.x) ** 2 + (c.z - player.pos.z) ** 2;
+      if (d2 <= searchRadius * searchRadius) candidates.push({ ...def, ...c, d2 });
+    }
+  }
+  candidates.sort((a, b) => a.d2 - b.d2);
+  bases.length = 0;
+  const anchors = candidates.slice(0, 6);
+  const perAnchor = Math.max(12, Math.min(32, Math.floor(MAX_MOTES / Math.max(1, anchors.length))));
+  let cursor = 0;
+  for (const a of anchors) {
+    const baseY = a.y ?? a.topY ?? a.h ?? 40;
+    const color = new THREE.Color(a.color);
+    for (let i = 0; i < perAnchor && cursor < MAX_MOTES; i++, cursor++) {
+      const seed = hash2(a.x + i * 31, a.z - i * 17, 0x71a5);
+      const angle = seed * Math.PI * 2 + i * 2.399963;
+      const radius = a.radius * (0.2 + hash2(a.x - i * 7, a.z + i * 13, 0x33e1) * 0.8);
+      const y = baseY + a.lift + hash2(a.x + i * 19, a.z + i * 23, 0x9e37) * a.span;
+      const x = a.x + Math.cos(angle) * radius;
+      const z = a.z + Math.sin(angle) * radius;
+      bases.push({ x, y, z, phase: angle, drift: 0.3 + seed * 0.7 });
+      positions[cursor * 3] = x;
+      positions[cursor * 3 + 1] = y;
+      positions[cursor * 3 + 2] = z;
+      colors[cursor * 3] = color.r;
+      colors[cursor * 3 + 1] = color.g;
+      colors[cursor * 3 + 2] = color.b;
+    }
+  }
+  geometry.setDrawRange(0, cursor);
+  geometry.attributes.color.needsUpdate = true;
+}
+
+export function updateWonderFx(now: number) {
+  if (!FANTASY_WORLD) return;
+  if ((player.pos.x - anchorX) ** 2 + (player.pos.z - anchorZ) ** 2 > 96 * 96) rebuildMotes();
+  const still = reducedMotion();
+  for (let i = 0; i < bases.length; i++) {
+    const p = bases[i];
+    const wobble = still ? 0 : Math.sin(now * p.drift + p.phase) * 0.7;
+    positions[i * 3] = p.x + wobble;
+    positions[i * 3 + 1] = p.y + (still ? 0 : Math.sin(now * 0.45 + p.phase) * 1.4);
+    positions[i * 3 + 2] = p.z + Math.cos(now * p.drift + p.phase) * 0.7;
+  }
+  geometry.attributes.position.needsUpdate = bases.length > 0;
+  material.opacity = still ? 0.5 : 0.66 + Math.sin(now * 1.3) * 0.06;
+}
