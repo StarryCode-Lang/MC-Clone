@@ -477,11 +477,14 @@ function buildChunkMeshJS(c) {
 ============================================================ */
 function refreshPending(pcx, pcz) {
   _setPending([]);
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
   for (let dz = -RD; dz <= RD; dz++) for (let dx = -RD; dx <= RD; dx++) {
     if (dx * dx + dz * dz > (RD + 0.5) * (RD + 0.5)) continue;
-    pending.push([pcx + dx, pcz + dz, dx * dx + dz * dz]);
+    // 距离相同时优先加载视线前方，避免快速移动时前方先出现空洞。
+    const d2 = dx * dx + dz * dz, ahead = dx * fx + dz * fz;
+    pending.push([pcx + dx, pcz + dz, d2, d2 - Math.max(0, ahead) * 18]);
   }
-  pending.sort((a, b) => a[2] - b[2]);
+  pending.sort((a, b) => a[3] - b[3]);
   _setPendingIdx(0); // 玩家跨区块后队列重排，游标归零
 }
 export const NEAR_R = 16; // 全精细渲染半径（区块）；更远处使用远景组网格

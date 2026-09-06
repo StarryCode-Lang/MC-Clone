@@ -80,11 +80,13 @@ export function physicsStep(dt) {
   const wasWater = player.inWater;
 
   if (creative && flying) {
-    // —— 创造飞行（官方逻辑）：Shift 只管加速；空格=上升，Ctrl=下降，可任意叠加 ——
-    const fs = keys.ControlLeft || keys.ControlRight ? 21 : 10.9;
+    // —— 创造飞行：Shift 向前加速，Shift+空格快速上升，Ctrl 保留为下降 ——
+    const shift = keys.ShiftLeft || keys.ShiftRight;
+    const ctrl = keys.ControlLeft || keys.ControlRight;
+    const fs = shift || ctrl ? 21 : 10.9;
     player.vel.x += (wx * fs - player.vel.x) * Math.min(1, 8 * dt);
     player.vel.z += (wz * fs - player.vel.z) * Math.min(1, 8 * dt);
-    const vy = (keys.Space ? 7.5 : 0) + ((keys.ShiftLeft || keys.ShiftRight) ? -7.5 : 0);
+    const vy = keys.Space ? (shift ? 13.5 : 7.5) : (ctrl && !shift ? -7.5 : 0);
     player.vel.y += (vy - player.vel.y) * Math.min(1, 8 * dt);
     moveAxis('x', player.vel.x * dt);
     moveAxis('z', player.vel.z * dt);
@@ -96,9 +98,9 @@ export function physicsStep(dt) {
     return;
   }
 
-  // —— 键位：Shift 按住=加速（默认）/ 切换减速模式后按住=减速潜行；Ctrl 或双击W=疾跑 ——
-  const sneaking = (keys.ShiftLeft || keys.ShiftRight) && player.onGround;
-  const sprinting = (keys.ControlLeft || keys.ControlRight || sprintLatch) && f > 0 && !sneaking;
+  // —— 键位：Shift 向前加速；Ctrl 和双击 W 作为兼容疾跑键 ——
+  const sneaking = false;
+  const sprinting = (keys.ShiftLeft || keys.ShiftRight || keys.ControlLeft || keys.ControlRight || sprintLatch) && f > 0;
   // 脚下方块决定摩擦力
   const underB = player.onGround ? getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z)) : 0;
   const speed = sneaking ? 1.3 : player.inWater ? 3.1 : (sprinting ? SPRINT : WALK);

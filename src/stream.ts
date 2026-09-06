@@ -11,7 +11,7 @@ import { FANTASY_WORLD } from './config';
  */
 import { chunks, ckey, chunkEdits, getChunk } from './world';
 import type { Chunk } from './chunktypes';
-import { markFarDirty, NEAR_R, applyMeshResult } from './mesher';
+import { buildChunkMesh, markFarDirty, NEAR_R, applyMeshResult } from './mesher';
 import { relightRegion } from './lighting';
 import { player } from './player';
 
@@ -284,7 +284,12 @@ function onWorkerMessage(w: any, m: any) {
     releaseInflight(w); // mesh 请求已回复（成功或失败均算完成）：释放占用
     const c = chunks.get(ckey(m.cx, m.cz));
     if (!c) return;
-    if (m.fail) return; // 容量超限：主线程同步重建
+    if (m.fail) {
+      // worker 容量超限时立即回退，不让区块等待 180 帧才补网格。
+      c.meshDispatched = undefined;
+      if (c.data) buildChunkMesh(c);
+      return;
+    }
     const ver = stream.meshVer.get(ckey(m.cx, m.cz)) || 0;
     if ((c.meshVer || 0) !== ver) { stream.stats.dropped++; stream.stats.stale++; return; } // 编辑已使结果过期：丢弃
     applyMeshResult(c, {

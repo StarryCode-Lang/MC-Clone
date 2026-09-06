@@ -134,8 +134,9 @@ export function hasSave(): Promise<boolean> {
   return new Promise((resolve) => {
     if (!db) { resolve(false); return; }
     try {
-      const req = db.transaction('slots').objectStore('slots').count();
-      req.onsuccess = () => resolve((req.result || 0) > 0);
+      // 自然世界和奇幻世界共用一个数据库，但使用不同的 slot。只查当前世界，避免错显示“继续游戏”。
+      const req = db.transaction('slots').objectStore('slots').get(SLOT_NAME);
+      req.onsuccess = () => resolve(!!req.result);
       req.onerror = () => resolve(false);
     } catch (e) { resolve(false); }
   });

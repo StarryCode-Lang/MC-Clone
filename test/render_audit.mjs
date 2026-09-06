@@ -90,5 +90,7 @@ try {
   console.log(JSON.stringify({results,errors},null,2));
 } finally {
   ws?.close();browser?.kill();server.kill();
-  await fs.rm(profile,{recursive:true,force:true});
+  // Chrome may release Crashpad files a moment after kill; cleanup failure must
+  // not turn a successful rendering audit into a false negative.
+  try { await fs.rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:120}); } catch { /* diagnostic temp only */ }
 }

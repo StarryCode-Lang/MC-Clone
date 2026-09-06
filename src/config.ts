@@ -70,7 +70,7 @@ const I18N = {
   zh: {
     play: '开始游戏', continueGame: '继续游戏', settings: '设 置', help: '帮 助', back: '返 回',
     menuSub: '— 程序化生成的平原世界，随你自由改造 —',
-    menuHint: 'V 切换生存 / 创造 · E 物品库 · 双击空格飞行 · F5 视角 · M 音效',
+    menuHint: 'V 切换生存 / 创造 · Shift 向前加速 · 双击空格飞行 · F5 视角 · M 音效',
     settingsTitle: '设 置', helpTitle: '帮 助',
     setRes: '渲染分辨率', setSens: '视角灵敏度', setFov: '视野 (FOV)', setBob: '镜头摆动', setVol: '音效音量', setLang: '语言 Language', setRdL: '视距（渲染距离）', setSmaa: '清晰度增强 (SMAA)',
     setRm: '减弱动效', setTsens: '触屏视角灵敏度',
@@ -91,7 +91,7 @@ const I18N = {
     bPlains: '平原', bSnow: '雪原', bSwamp: '沼泽', bJungle: '丛林', facingL: '朝向', biomeL: '群系', weatherL: '天气', weatherClear: '晴朗',
     hMove: 'W A S D', hMoveD: '移动', hLook: '鼠标', hLookD: '转动视角',
     hJump: '空格', hJumpD: '跳跃 / 上浮 / 飞行上升', hShore: '游泳贴岸', hShoreD: '自动跃出水面（可跳上岸）',
-    hShift: 'Shift', hShiftD: '按住潜行、防止走落边缘 / 飞行下降', hCtrl: 'Ctrl', hCtrlD: '疾跑 / 飞行加速',
+    hShift: 'Shift', hShiftD: '按住并向前移动时加速；创造飞行时 Shift+空格快速上升', hCtrl: 'Ctrl', hCtrlD: '创造飞行下降',
     hDblW: '双击 W', hDblWD: '疾跑（官方方式）', hQ: 'Q', hQD: '丢弃手中物品', hBow: '长按右键（持弓）', hBowD: '拉弓蓄力，松开放箭（蓄力越久越快越强）',
     hDbl: '双击空格', hDblD: '飞行开关（创造模式）',
     hMine: '按住鼠标左键', hMineD: '挖掘方块（创造模式即点即破）', hAtk: '左键（对准动物）', hAtkD: '攻击（动物会逃跑）',
@@ -101,7 +101,7 @@ const I18N = {
     hF5: 'F5', hF5D: '循环三种视角', hMap: 'Tab / G', hMapD: '打开 / 关闭地图', hSurv: '生存模式', hSurvD: '血量 / 饥饿 / 氧气：摔落与溺水会受伤',
     helpTip: '光线系统：阳光洒向地表，深洞与矿道会变暗；放置荧石或蜡烛可以照亮黑暗。蜡烛火光会随风摇曳。',
     toastCreative: '创造模式：按 E 打开物品库 · 双击空格飞行 · 即点即破', toastSurvival: '生存模式：限时挖掘，物品需采集',
-    toastFlyOn: '飞行：开（Shift 加速 / 空格上升 / Ctrl 下降，可任意叠加）', toastFlyOff: '飞行：关', toastFlyLand: '飞行：关（落地）',
+    toastFlyOn: '飞行：开（Shift 向前加速 / 空格上升 / Shift+空格快速上升 / Ctrl 下降）', toastFlyOff: '飞行：关', toastFlyLand: '飞行：关（落地）',
     toastShiftSprint: '疾跑模式：按住 Shift 加速', toastShiftSlow: '减速模式：按住 Shift 潜行（防坠落）',
     toastInv: '生存模式没有物品库 —— 按 V 切换创造模式', toastSoundOn: '音效：开', toastSoundOff: '音效：关',
     toastHint: '提示：按 V 切换创造模式（物品库 / 飞行）',
@@ -113,7 +113,7 @@ const I18N = {
   en: {
     play: 'Play', continueGame: 'Resume', settings: 'Settings', help: 'Help', back: 'Back',
     menuSub: '— A procedurally generated plains world, yours to reshape —',
-    menuHint: 'V survival/creative · E inventory · double-Space fly · F5 view · M sound',
+    menuHint: 'V survival/creative · Shift sprint · double-Space fly · F5 view · M sound',
     settingsTitle: 'Settings', helpTitle: 'Help',
     setRes: 'Resolution', setSens: 'Sensitivity', setFov: 'FOV', setBob: 'View Bobbing', setVol: 'Volume', setLang: '语言 Language', setRdL: '视距 Render Distance', setSmaa: 'Clarity boost (SMAA)',
     setRm: 'Reduced Motion', setTsens: 'Touch Look Sensitivity',
@@ -134,7 +134,7 @@ const I18N = {
     bPlains: 'Plains', bSnow: 'Snowfield', bSwamp: 'Swamp', bJungle: 'Jungle', facingL: 'Facing', biomeL: 'Biome', weatherL: 'Weather', weatherClear: 'Clear',
     hMove: 'W A S D', hMoveD: 'Move', hLook: 'Mouse', hLookD: 'Look around',
     hJump: 'Space', hJumpD: 'Jump / swim up / fly up', hShore: 'Swim to shore', hShoreD: 'Auto vault onto land',
-    hShift: 'Shift', hShiftD: 'Hold to sneak, stay at edges / descend in flight', hCtrl: 'Ctrl', hCtrlD: 'Sprint / fly faster',
+    hShift: 'Shift', hShiftD: 'Hold while moving forward to sprint; Shift+Space boosts creative ascent', hCtrl: 'Ctrl', hCtrlD: 'Descend in creative flight',
     hDblW: 'Double-tap W', hDblWD: 'Sprint (official way)', hQ: 'Q', hQD: 'Drop held item',
     hDbl: 'Double-Space', hDblD: 'Toggle fly (creative)',
     hMine: 'Hold Left Click', hMineD: 'Mine block (instant in creative)', hAtk: 'Left click (on animal)', hAtkD: 'Attack (animals flee)',
@@ -144,7 +144,7 @@ const I18N = {
     hF5: 'F5', hF5D: 'Cycle three view modes', hMap: 'Tab / G', hMapD: 'Toggle the map', hSurv: 'Survival', hSurvD: 'Health / hunger / air: falls & drowning hurt',
     helpTip: 'Lighting: sunlight floods the surface; caves and tunnels get dark. Glowstone and candles light up the dark. Candle flames flicker in the wind.',
     toastCreative: 'Creative: E for inventory · double-Space to fly · instant mining', toastSurvival: 'Survival: timed mining, collect your blocks',
-    toastFlyOn: 'Flying: ON (Shift boost / Space up / Ctrl down — stack freely)', toastFlyOff: 'Flying: OFF', toastFlyLand: 'Flying: OFF (landed)',
+    toastFlyOn: 'Flying: ON (Shift sprint / Space up / Shift+Space boost / Ctrl down)', toastFlyOff: 'Flying: OFF', toastFlyLand: 'Flying: OFF (landed)',
     toastShiftSprint: 'Sprint mode: hold Shift to speed up', toastShiftSlow: 'Slow mode: hold Shift to sneak (edge-safe)',
     toastInv: 'No inventory in survival — press V for creative', toastSoundOn: 'Sound: ON', toastSoundOff: 'Sound: OFF',
     toastHint: 'Tip: press V to toggle creative mode (inventory / flying)',
@@ -163,7 +163,7 @@ export let AC = null, sndMaster = null, sndLPF = null, muted = false, _noiseBuf 
 export function saveSettings() { try { localStorage.setItem('mc_settings', JSON.stringify(settings)); } catch (e) { } }
 export function applySettings() {
   if (!_renderer) return;
-  _renderer.setPixelRatio(Math.min(3, effRes())); // 0 = 原生分辨率（跟随 devicePixelRatio）
+  _renderer.setPixelRatio(Math.min(2, effRes())); // 高 DPI 设备最高 2x，避免超采样占用大量显卡带宽
   if (sndMaster && !muted) sndMaster.gain.value = settings.vol;
   const wantRd = AUTOTEST ? (parseInt(params.get('trd'), 10) || 6) : settings.rd; // 自动测试默认近视距（可用 &trd= 覆盖以诊断流送释放路径）
   if (wantRd !== RD) { RD = Math.min(128, Math.max(6, wantRd | 0)); UNLOAD = RD + 4; lastPC = null; pending = null; }

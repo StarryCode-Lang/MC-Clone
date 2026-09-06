@@ -9,7 +9,7 @@ import { biomeAt, circleCenter, citadelCenter, colossusCenter, computeTops, cont
 import { chunkEdits, chunks, ckey, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
 import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling, buildChunkMesh } from './mesher';
-import { DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, clouds, moon, postProcessing, renderer, scene, smaaEnabled, smooth01, stars, sun, sunDir, uSkyHor, uSkyTop } from './render';
+import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, clouds, moon, postProcessing, renderer, scene, smaaEnabled, smooth01, stars, sun, sunDir, uSkyHor, uSkyTop } from './render';
 import { raycast } from './targeting';
 import { initWasm, W } from './wasm/wasm';
 import { initStream } from './stream';
@@ -170,12 +170,14 @@ function animate() {
   updateStatusUI();
   updateDebug(dt);
 
-  // 天空 / 云跟随相机
+  // 天空固定在世界；云层只按云纹周期网格跳转，避免飞行时云层与玩家同步移动
   window.__sky.position.copy(camera.position);
-  clouds.position.set(camera.position.x, 132, camera.position.z);
-  // 云世界锚定：相机移动时按世界坐标反向补偿贴图偏移（125 格一格），叠加缓慢自然西风漂移
-  cloudTex.offset.x = (camera.position.x / 125 + now * 0.0035) % 1;
-  cloudTex.offset.y = (-camera.position.z / 125) % 1;
+  const cloudX = Math.round(camera.position.x / CLOUD_PERIOD) * CLOUD_PERIOD;
+  const cloudZ = Math.round(camera.position.z / CLOUD_PERIOD) * CLOUD_PERIOD;
+  clouds.position.set(cloudX, 192, cloudZ);
+  // 贴图偏移与云平面的网格锚定同步，跨越周期时无突跳；风向漂移保持缓慢。
+  cloudTex.offset.x = (cloudX / CLOUD_PERIOD + now * 0.0035) % 1;
+  cloudTex.offset.y = (-cloudZ / CLOUD_PERIOD + now * 0.002) % 1;
 
   if (smaaEnabled && postProcessing.ready) postProcessing.pp.render(); else renderer.render(scene, camera);
 }

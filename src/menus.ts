@@ -22,7 +22,13 @@ const menuViews = {
   help: document.getElementById('menuHelp'),
 };
 function showMenu(v) { for (const k in menuViews) menuViews[k].style.display = k === v ? 'flex' : 'none'; }
-document.getElementById('btnPlay').addEventListener('click', () => lockPointer());
+// “开始”和“继续”统一走入场路径，不需要先进设置界面。
+const btnPlay = document.getElementById('btnPlay') as HTMLButtonElement;
+btnPlay.addEventListener('click', () => {
+  btnPlay.dataset.started = '1';
+  btnPlay.textContent = T('continueGame');
+  lockPointer();
+});
 /* —— 存档菜单：有存档时「开始游戏」变为「继续游戏」（存档已在启动时自动应用），并显示「新世界」—— */
 const btnNewWorld = document.getElementById('btnNewWorld') as HTMLElement;
 const btnWorldStyle = document.createElement('button');
@@ -104,8 +110,7 @@ elLang.addEventListener('change', () => { _setLang(elLang.value); settings.lang 
 refreshSettingsUI();
 /* —— 语言切换：刷新所有界面文本 —— */
 function applyLang() {
-  document.title = lang === 'en' ? 'Minecraft — Web Edition' : '我的世界 — 网页版';
-  const btnPlay = document.getElementById('btnPlay');
+  document.title = lang === 'en' ? 'MCC — Minecraft-style Sandbox' : 'MCC — 我的世界风格沙盒';
   btnPlay.textContent = btnPlay.dataset.started === '1' ? T('continueGame') : T('play');
   btnNewWorld.textContent = T('btnNewWorld');
   btnWorldStyle.textContent = lang === 'en' ? (FANTASY_WORLD ? 'Switch to natural world' : 'Open fantasy / legacy world') : (FANTASY_WORLD ? '切换到自然世界' : '进入奇观世界 / 旧存档');
@@ -122,7 +127,7 @@ function applyLang() {
   document.getElementById('deathTitle').textContent = T('death');
   document.getElementById('mapTitleEl').textContent = T('mapTitle');
   document.getElementById('mapHintEl').textContent = T('mapHint');
-  document.getElementById('menuTitle').textContent = lang === 'en' ? 'MINECRAFT' : '我的世界';
+  document.getElementById('menuTitle').textContent = 'MCC';
   document.getElementById('menuSub').textContent = T('menuSub');
   document.getElementById('menuHint').textContent = T('menuHint');
   document.getElementById('settingsTitle').textContent = T('settingsTitle');

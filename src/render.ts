@@ -114,6 +114,8 @@ export const _topC = new THREE.Color(), _horC = new THREE.Color(), _grayC = new 
 export const smooth01 = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
 // clouds
 export let cloudTex;
+export const CLOUD_SPAN = 9000;
+export const CLOUD_PERIOD = CLOUD_SPAN / 8;
 {
   const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
   const g = cv.getContext('2d');
@@ -132,7 +134,7 @@ export let cloudTex;
   cloudTex.repeat.set(8, 8);
 }
 export const cloudMat = new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.85, depthWrite: false, fog: false, side: THREE.DoubleSide });
-export const clouds = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), cloudMat);
+export const clouds = new THREE.Mesh(new THREE.PlaneGeometry(CLOUD_SPAN, CLOUD_SPAN), cloudMat);
 clouds.rotation.x = -Math.PI / 2;
 clouds.renderOrder = 2;
 scene.add(clouds);

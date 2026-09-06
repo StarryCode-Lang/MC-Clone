@@ -31,10 +31,6 @@ export function lockPointer() {
     if (p && p.catch) p.catch(() => {});
   } catch (e) { /* 忽略 */ }
 }
-overlayEl.addEventListener('click', e => {
-  // 只有点击主菜单的“开始游戏”按钮才进入游戏；点设置/帮助/滑条不锁定指针
-  if ((e.target as HTMLElement).id === 'btnPlay') lockPointer();
-});
 canvas.addEventListener('click', () => { if (!locked) lockPointer(); });
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
