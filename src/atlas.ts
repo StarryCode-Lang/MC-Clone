@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { SEED } from './config';
+const TEXTURE_SEED = 1337;
 import { hash2, mulberry32, vnoise } from './noise';
 
 
@@ -11,11 +11,11 @@ import { hash2, mulberry32, vnoise } from './noise';
    TEXTURE ATLAS (procedural, 16px tiles, 8x8 grid)
 ============================================================ */
 export const atlasCanvas = document.createElement('canvas');
-atlasCanvas.width = 1024; atlasCanvas.height = 768; // 8 列 × 6 行，每格 128px（64px 高清贴图 + 32px 边距防 mipmap 串色）
+atlasCanvas.width = 1024; atlasCanvas.height = 1024; // 8 列 × 8 行，每格 128px（64px 高清贴图 + 32px 边距防 mipmap 串色；图块 0-56，47 保留空位）
 export const tileAvg = []; // average color per tile for particles
 {
   const g = atlasCanvas.getContext('2d');
-  const rng = mulberry32(SEED ^ 0xbeef);
+  const rng = mulberry32(TEXTURE_SEED ^ 0xbeef);
   const cl2 = (c, d) => [cl(c[0], d), cl(c[1], d), cl(c[2], d), c[3] === undefined ? 255 : c[3]];
   const tileCanvas = document.createElement('canvas');
   tileCanvas.width = 16; tileCanvas.height = 16;
@@ -312,7 +312,7 @@ export const tileAvg = []; // average color per tile for particles
   metalTile(38, [232, 228, 220], [252, 250, 246], [186, 180, 172]);   // 石英
   // 39 黑曜石（暗紫 + 紫色流纹）
   paintTile(39, (x, y, R) => {
-    const s = vnoise(x * 0.4, y * 0.4, SEED ^ 0x0b11);
+    const s = vnoise(x * 0.4, y * 0.4, TEXTURE_SEED ^ 0x0b11);
     if (s > 0.4) return [56, 44, 88];
     if (hash2(x, y, 99) < 0.05) return [104, 84, 148];
     const n = (R() - 0.5) * 10;
@@ -353,21 +353,77 @@ export const tileAvg = []; // average color per tile for particles
   paintTile(46, (x, y, R) => {
     if (x < 7 || x > 8 || y < 6) return [0, 0, 0, 0];
     if (y <= 7) { // 炭火：黄白热斑 / 亮橙 / 深橙
-      const hot = hash2(x * 3 + 1, y * 5 + 2, SEED ^ 0x7071);
+      const hot = hash2(x * 3 + 1, y * 5 + 2, TEXTURE_SEED ^ 0x7071);
       return hot < 0.35 ? [255, 223, 112] : hot < 0.7 ? [255, 154, 42] : [224, 120, 24];
     }
     const shade = x === 7 ? -14 : 8; // 左暗右亮（圆柱立体感）
-    const knot = (y === 10 || y === 13) && hash2(x, y, SEED ^ 0x7072) < 0.5 ? -18 : 0; // 木节
+    const knot = (y === 10 || y === 13) && hash2(x, y, TEXTURE_SEED ^ 0x7072) < 0.5 ? -18 : 0; // 木节
     const n = (R() - 0.5) * 10;
     return [cl(106, shade + knot + n), cl(74, shade * 0.8 + knot + n), cl(40, shade * 0.6 + knot * 0.8 + n)];
   });
+  // 47：保留空位（未绘制；BLOCKS 不引用）
+  // 48 熔炉正面（石身 + 深色炉口；燃烧态不做贴图区分，炉口底部一抹暖光暗示炭火）
+  paintTile(48, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const cell = hash2(x >> 2, y >> 2, 949) * 30 - 15;
+    // 炉口：居中矩形开口（x5..10，y7..13），外圈一圈深色石框
+    if (x >= 5 && x <= 10 && y >= 7 && y <= 13) {
+      const ember = false;
+      return ember ? [236, 118, 24] : [26 + (R() * 10 | 0), 18, 14];
+    }
+    if ((x >= 4 && x <= 11 && (y === 6 || y === 14)) || ((x === 4 || x === 11) && y >= 6 && y <= 14)) {
+      return [cl(66, n), cl(62, n), cl(60, n)]; // 炉口石框（深灰勾边）
+    }
+    const v = cl(116, cell + n);
+    return [v, v, v]; // 石身（圆石拼块基调，略深于圆石）
+  });
+  // 49 熔炉侧面 / 50 熔炉顶面（光滑石身 + 勾边）
+  const furnBase = (x, y, R, top) => {
+    const n = (R() - 0.5) * 10;
+    const vnoiseV = (vnoise(x * 0.5, y * 0.5, 15) + 1) / 2;
+    let v = cl(top ? 138 : 120, (vnoiseV - 0.5) * 24 + n);
+    if (x === 0 || y === 0 || x === 15 || y === 15) v = cl(top ? 96 : 86, n); // 外缘勾边
+    if (!top && (y === 5 || y === 10) && x % 8 !== 7) v = cl(96, n); // 侧缝（石砖式横缝）
+    return [v, v, v];
+  };
+  paintTile(49, (x, y, R) => furnBase(x, y, R, false));
+  paintTile(50, (x, y, R) => furnBase(x, y, R, true));
+  // 51 熔岩（炽亮斑驳：橙红基底 + 亮黄热斑 + 暗红结壳）
+  paintTile(51, (x, y, R) => {
+    const c = (vnoise(x * 0.42, y * 0.42, TEXTURE_SEED ^ 0x1a7a) + 1) / 2;
+    const n = (R() - 0.5) * 20;
+    if (c > 0.66) return [cl(255, n * 0.4), cl(196 + n * 0.3, n * 0.4), cl(48, n * 0.3)]; // 亮黄热斑
+    if (c < 0.3) return [cl(148, n * 0.5), cl(34, n * 0.4), cl(8, n * 0.3)];              // 暗红结壳
+    return [cl(232, n * 0.5), cl(96, n * 0.5), cl(16, n * 0.4)];                          // 橙红流动基底
+  });
+  // 52-54 新矿石（石底 + 矿斑，复用 oreTile：金 / 铜 / 绿宝石）
+  oreTile(52, 1129, [250, 208, 68]);  // 金
+  oreTile(53, 1201, [222, 130, 72]);  // 铜
+  oreTile(54, 1277, [60, 210, 110]);  // 绿宝石
+  // 55 铜块 / 56 绿宝石块（复用 metalTile：金属/宝石光泽 + 铆钉 + 勾边）
+  metalTile(55, [206, 118, 66], [248, 178, 120], [148, 76, 34]);   // 铜
+  metalTile(56, [52, 198, 100], [164, 250, 192], [22, 130, 62]);
+  // Biome tint changes only the grass fringe; dirt retains its base colour.
+  for (const [tile, base] of [[57, [74,104,52]], [58, [118,186,58]]] as [number, number[]][]) {
+    paintTile(tile, (x,y,R) => {
+      const n = (R()-0.5)*20;
+      return y < 2 + ((x*7+3)%3) ? cl2(base,n) : cl2([134,96,67],n);
+    });
+  }
+  paintTile(59, (x,y,R) => cl2([219,207,163], (R()-0.5)*12)); // sandstone top
+  paintTile(60, (x,y,R) => cl2([199,184,137], ((x+y*3)%7===0 ? -15 : 0)+(R()-0.5)*10)); // bottom
+  paintTile(61, (x,y,R) => {
+    if (y < 4) return cl2([231,227,218], (R()-0.5)*8); // pillow
+    return cl2([166,37,32], (x===0 || x===15 ? -18 : 0)+(R()-0.5)*10);
+  });
+  // Quartz has fine mineral flecks, not the rivets used by metal blocks.
+  paintTile(38, (x,y,R) => cl2([231,226,216],(R()-0.5)*9+(x===0 || y===15 ? -9 : 0)));   // 绿宝石
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风
 atlasTex.minFilter = THREE.LinearMipmapLinearFilter;   // 远处用 mipmap 抗闪烁
 atlasTex.generateMipmaps = true;
 atlasTex.anisotropy = 16; // 各向异性过滤拉满，斜视角更清晰（显卡不支持会自动降级）
-if ('colorSpace' in atlasTex) atlasTex.colorSpace = THREE.SRGBColorSpace; // three r152+
-else atlasTex.encoding = THREE.sRGBEncoding;                             // three r147 (file:// UMD)
+atlasTex.colorSpace = THREE.SRGBColorSpace;
 // tileUV 抽离到 tileuv.ts（纯函数，worker 安全）；此处转出保持兼容
 export { tileUV, TILE_PAD } from './tileuv';

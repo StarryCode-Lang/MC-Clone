@@ -2,8 +2,8 @@
  * 世界生成：地形 / 群系 / 全部遗迹与奇观结构
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { CHUNK, H, SEA, SEED } from './config';
-import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, GLASS, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LEAVES, LOG, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, WATER, WHEAT, WOOL_RED } from './blocks';
+import { CHUNK, H, SEA, SEED, FANTASY_WORLD } from './config';
+import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LEAVES, LOG, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, WATER, WHEAT, WOOL_RED } from './blocks';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
 
@@ -212,6 +212,7 @@ function stampVillage(data, cx, cz, v) {
 }
 /* —— 文明遗迹：荒废遗迹（老）/ 天空之城（未来，含天梯）/ 地下遗迹 —— */
 export function ruinCenter(rx, rz) {
+  if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 3 + 1, rz * 3 + 2, SEED ^ 0x9e01);
   if (r > 0.65) return null;
   const x = rx * 72 + 10 + ((r * 7907) | 0) % 52;
@@ -221,6 +222,7 @@ export function ruinCenter(rx, rz) {
   return { x, z, h };
 }
 export function skyCenter(rx, rz) {
+  if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 5 + 3, rz * 5 + 4, SEED ^ 0x7ace);
   if (r > 0.75) return null;
   const x = rx * 160 + 24 + ((r * 5381) | 0) % 112;
@@ -246,7 +248,6 @@ function makeSet(data, cx, cz) {
   };
 }
 function stampRuins(data, cx, cz, s) {
-  if (s.x < cx * 16 - 26 || s.x > cx * 16 + 42 || s.z < cz * 16 - 26 || s.z > cz * 16 + 42) return;
   const set = makeSet(data, cx, cz);
   // 断壁残垣 17x17（高度随机 = 风化残破）
   for (let dx = -8; dx <= 8; dx++) for (let dz = -8; dz <= 8; dz++) {
@@ -269,7 +270,6 @@ function stampRuins(data, cx, cz, s) {
   if (hash2(s.x, s.z, SEED ^ 0x74) < 0.6) set(s.x, s.h + 2, s.z, CHEST, false);
 }
 function stampSky(data, cx, cz, s) {
-  if (s.x < cx * 16 - 48 || s.x > cx * 16 + 64 || s.z < cz * 16 - 48 || s.z > cz * 16 + 64) return;
   const set = makeSet(data, cx, cz);
   const iy = s.iy;
   for (let dx = -32; dx <= 32; dx++) for (let dz = -32; dz <= 32; dz++) set(s.x + dx, iy, s.z + dz, QUARTZ, false);
@@ -304,7 +304,6 @@ function stampSky(data, cx, cz, s) {
   set(wfx, s.gy, wfz, GLOWSTONE, false);
 }
 function stampDungeon(data, cx, cz, s) {
-  if (s.x < cx * 16 - 24 || s.x > cx * 16 + 40 || s.z < cz * 16 - 24 || s.z > cz * 16 + 40) return;
   const set = makeSet(data, cx, cz);
   const y0 = s.y;
   for (let dx = -6; dx <= 6; dx++) for (let dz = -6; dz <= 6; dz++) for (let dy = 0; dy <= 6; dy++) {
@@ -320,6 +319,7 @@ function stampDungeon(data, cx, cz, s) {
 }
 /* —— 金字塔（宏伟古代建筑，内藏隐藏宝室）—— */
 export function pyramidCenter(rx, rz) {
+  if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 11 + 7, rz * 11 + 8, SEED ^ 0x9a9d);
   if (r > 0.6) return null;
   const x = rx * 144 + 16 + ((r * 8191) | 0) % 112;
@@ -330,7 +330,6 @@ export function pyramidCenter(rx, rz) {
   return { x, z, h };
 }
 function stampPyramid(data, cx, cz, s) {
-  if (s.x < cx * 16 - 46 || s.x > cx * 16 + 62 || s.z < cz * 16 - 46 || s.z > cz * 16 + 62) return;
   const set = makeSet(data, cx, cz);
   for (let dx = -29; dx <= 29; dx++) for (let dz = -29; dz <= 29; dz++) for (let dy = 1; dy <= 30; dy++) set(s.x + dx, s.h + dy, s.z + dz, AIR, false);
   for (let li = 0; li < 29; li++) {
@@ -357,6 +356,7 @@ function stampPyramid(data, cx, cz, s) {
 }
 /* —— 巨石阵（神秘石环 + 中央烛台）—— */
 export function circleCenter(rx, rz) {
+  if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 13 + 9, rz * 13 + 10, SEED ^ 0x51c5);
   if (r > 0.65) return null;
   const x = rx * 96 + 12 + ((r * 6271) | 0) % 72;
@@ -366,7 +366,6 @@ export function circleCenter(rx, rz) {
   return { x, z, h };
 }
 function stampCircle(data, cx, cz, s) {
-  if (s.x < cx * 16 - 30 || s.x > cx * 16 + 46 || s.z < cz * 16 - 30 || s.z > cz * 16 + 46) return;
   const set = makeSet(data, cx, cz);
   for (let k = 0; k < 16; k++) {
     const a = k / 16 * Math.PI * 2;
@@ -380,6 +379,7 @@ function stampCircle(data, cx, cz, s) {
 }
 /* —— 巫师塔（14 格高塔 + 顶层玻璃房间 + 荧石信标 + 螺旋台阶）—— */
 export function wizardCenter(rx, rz) {
+  if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 17 + 11, rz * 17 + 12, SEED ^ 0x61a5);
   if (r > 0.55) return null;
   const x = rx * 128 + 16 + ((r * 9113) | 0) % 96;
@@ -389,7 +389,6 @@ export function wizardCenter(rx, rz) {
   return { x, z, h };
 }
 function stampWizard(data, cx, cz, s) {
-  if (s.x < cx * 16 - 24 || s.x > cx * 16 + 40 || s.z < cz * 16 - 24 || s.z > cz * 16 + 40) return;
   const set = makeSet(data, cx, cz);
   const th = 50;
   for (let dy = 1; dy <= th; dy++) for (let dx = 0; dx <= 2; dx++) for (let dz = 0; dz <= 2; dz++) {
@@ -418,33 +417,44 @@ function stampWizard(data, cx, cz, s) {
     set(s.x + 1 + Math.round(Math.cos(a) * 3.6), s.h + k, s.z + 1 + Math.round(Math.sin(a) * 3.6), STONE_BRICKS, false);
   }
 }
+/* —— 结构族描述表：一处声明格距 / 扫描外扩 / 越界余量 / 中心门控 / 盖章函数，
+ *    stampStructures 统一扫描。世界输出与旧版逐 scan() 写法逐位一致（确定性：噪声与哈希不动）。
+ *    群系/高度等生成门控内嵌于各 *Center 函数（与旧版一致，保证逐种子确定性）。 —— */
+type StructDesc = { name: string, cell: number, ext: number, margin: [number, number, number, number], center: (rx: number, rz: number) => any, stamp: (data: any, cx: number, cz: number, s: any) => void };
+const STRUCTURES: StructDesc[] = [
+  { name: 'ruins',     cell: 96,  ext: 24,  margin: [-26, 42, -26, 42],      center: ruinCenter,      stamp: stampRuins },
+  { name: 'sky',       cell: 200, ext: 48,  margin: [-48, 64, -48, 64],      center: skyCenter,       stamp: stampSky },
+  { name: 'dungeon',   cell: 80,  ext: 22,  margin: [-24, 40, -24, 40],      center: dungeonCenter,   stamp: stampDungeon },
+  { name: 'pyramid',   cell: 144, ext: 46,  margin: [-46, 62, -46, 62],      center: pyramidCenter,   stamp: stampPyramid },
+  { name: 'circle',    cell: 96,  ext: 30,  margin: [-30, 46, -30, 46],      center: circleCenter,    stamp: stampCircle },
+  { name: 'wizard',    cell: 128, ext: 22,  margin: [-24, 40, -24, 40],      center: wizardCenter,    stamp: stampWizard },
+  { name: 'citadel',   cell: 320, ext: 120, margin: [-122, 138, -122, 138],  center: citadelCenter,   stamp: stampCitadel },
+  { name: 'colossus',  cell: 320, ext: 36,  margin: [-38, 54, -38, 54],      center: colossusCenter,  stamp: stampColossus },
+  { name: 'ring',      cell: 400, ext: 126, margin: [-126, 142, -126, 142],  center: ringCenter,      stamp: stampRing },
+  { name: 'wonder',    cell: 192, ext: 182, margin: [-184, 200, -184, 200],  center: wonderCenter,    stamp: stampWonder },
+  { name: 'ziggurat',  cell: 288, ext: 192, margin: [-196, 212, -196, 212],  center: zigguratCenter,  stamp: stampZiggurat },
+  { name: 'continent', cell: 448, ext: 400, margin: [-402, 418, -402, 418],  center: continentCenter, stamp: stampContinent },
+  { name: 'crystal',   cell: 512, ext: 216, margin: [-216, 232, -216, 232],  center: crystalCenter,   stamp: stampCrystalField },
+];
 function stampStructures(data, cx, cz) {
-  const scan = (size, ext, centerFn, stampFn) => {
-    const r0x = Math.floor((cx * 16 - ext) / size), r1x = Math.floor((cx * 16 + 16 + ext) / size);
-    const r0z = Math.floor((cz * 16 - ext) / size), r1z = Math.floor((cz * 16 + 16 + ext) / size);
+  const bx0 = cx * 16, bz0 = cz * 16;
+  for (const d of STRUCTURES) {
+    const r0x = Math.floor((bx0 - d.ext) / d.cell), r1x = Math.floor((bx0 + 16 + d.ext) / d.cell);
+    const r0z = Math.floor((bz0 - d.ext) / d.cell), r1z = Math.floor((bz0 + 16 + d.ext) / d.cell);
     for (let rz2 = r0z; rz2 <= r1z; rz2++) for (let rx2 = r0x; rx2 <= r1x; rx2++) {
-      const s = centerFn(rx2, rz2);
+      const s = d.center(rx2, rz2);
+      if (!s) continue;
       // 出生地保护区：巨型造物不覆盖出生点周边 220 格
-      if (s && Math.hypot(s.x - SPAWN.x, s.z - SPAWN.z) < 220) continue;
-      if (s) stampFn(data, cx, cz, s);
+      if (Math.hypot(s.x - SPAWN.x, s.z - SPAWN.z) < 220) continue;
+      // 越界余量：结构最大投影半径超出本区块则跳过（与旧 stamp 内首行检查逐位等价）
+      if (s.x < bx0 + d.margin[0] || s.x > bx0 + d.margin[1] || s.z < bz0 + d.margin[2] || s.z > bz0 + d.margin[3]) continue;
+      d.stamp(data, cx, cz, s);
     }
-  };
-  scan(96, 24, ruinCenter, stampRuins);
-  scan(200, 48, skyCenter, stampSky);
-  scan(80, 22, dungeonCenter, stampDungeon);
-  scan(144, 46, pyramidCenter, stampPyramid);
-  scan(96, 30, circleCenter, stampCircle);
-  scan(128, 22, wizardCenter, stampWizard);
-  scan(320, 120, citadelCenter, stampCitadel);
-  scan(320, 36, colossusCenter, stampColossus);
-  scan(400, 126, ringCenter, stampRing);
-  scan(192, 182, wonderCenter, stampWonder);
-  scan(288, 192, zigguratCenter, stampZiggurat);
-  scan(448, 400, continentCenter, stampContinent);
-  scan(512, 216, crystalCenter, stampCrystalField);
+  }
 }
 /* —— 神庙金字塔：400×400 基座、8 层阶梯收分、中央大阶梯与顶端神殿（投影 16 万+）—— */
 export function zigguratCenter(rx, rz) {
+  if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 31 + 19, rz * 31 + 20, SEED ^ 0x217a);
   if (r > 0.5) return null;
   const x = rx * 288 + 48 + ((r * 6961) | 0) % 176;
@@ -454,7 +464,6 @@ export function zigguratCenter(rx, rz) {
   return { x, z, h };
 }
 function stampZiggurat(data, cx, cz, s) {
-  if (s.x < cx * 16 - 196 || s.x > cx * 16 + 212 || s.z < cz * 16 - 196 || s.z > cz * 16 + 212) return;
   const set = makeSet(data, cx, cz);
   const R0 = 200, TIERS = 8, TH = 12; // 基座半径 200（400×400），每层高 12
   const x0 = Math.max(s.x - R0, cx * 16), x1 = Math.min(s.x + R0, cx * 16 + 15);
@@ -498,6 +507,7 @@ function stampZiggurat(data, cx, cz, s) {
 /* —— 超大型宏伟建筑 —— */
 // 巨型城堡：96x96 城墙 + 四角塔楼 + 石英宫殿 + 王座塔（数万方块）
 export function citadelCenter(rx, rz) {
+  if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 19 + 13, rz * 19 + 14, SEED ^ 0xc17a);
   if (r > 0.8) return null;
   const x = rx * 320 + 40 + ((r * 7717) | 0) % 240;
@@ -510,7 +520,6 @@ export function citadelCenter(rx, rz) {
   return { x, z, h };
 }
 function stampCitadel(data, cx, cz, s) {
-  if (s.x < cx * 16 - 122 || s.x > cx * 16 + 138 || s.z < cz * 16 - 122 || s.z > cz * 16 + 138) return;
   const set = makeSet(data, cx, cz);
   const h = s.h;
   const top = dy => Math.min(H - 2, h + dy);
@@ -568,6 +577,7 @@ function stampCitadel(data, cx, cz, s) {
 }
 // 远古巨像：40 格高的抽象石巨人
 export function colossusCenter(rx, rz) {
+  if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 23 + 15, rz * 23 + 16, SEED ^ 0xc011);
   if (r > 0.7) return null;
   const x = rx * 320 + 60 + ((r * 6871) | 0) % 200;
@@ -577,7 +587,6 @@ export function colossusCenter(rx, rz) {
   return { x, z, h };
 }
 function stampColossus(data, cx, cz, s) {
-  if (s.x < cx * 16 - 38 || s.x > cx * 16 + 54 || s.z < cz * 16 - 38 || s.z > cz * 16 + 54) return;
   const set = makeSet(data, cx, cz);
   const X = s.x, Y = s.h, Z = s.z;
   const sb = (wx, wy, wz) => hash2(wx * 3, wz * 5 + wy, SEED ^ 0x41) < 0.18 ? MOSS_COBBLE : STONE_BRICKS;
@@ -607,6 +616,7 @@ function stampColossus(data, cx, cz, s) {
 }
 // 天空巨环：悬浮石英巨环 + 四根垂柱
 export function ringCenter(rx, rz) {
+  if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 29 + 17, rz * 29 + 18, SEED ^ 0x8bad);
   if (r > 0.7) return null;
   const x = rx * 400 + 80 + ((r * 5117) | 0) % 240;
@@ -614,7 +624,6 @@ export function ringCenter(rx, rz) {
   return { x, z, y: Math.min(H - 16, 380 + ((r * 991) | 0) % 110) }; // 巨环悬浮 380-490 格高空
 }
 function stampRing(data, cx, cz, s) {
-  if (s.x < cx * 16 - 126 || s.x > cx * 16 + 142 || s.z < cz * 16 - 126 || s.z > cz * 16 + 142) return;
   const set = makeSet(data, cx, cz);
   for (let dx = -110; dx <= 110; dx++) for (let dz = -110; dz <= 110; dz++) {
     const d2 = dx * dx + dz * dz;
@@ -637,6 +646,7 @@ function stampRing(data, cx, cz, s) {
 }
 // 出生圣地：庄重的石砖祭坛平台（世界出生点即在此）
 function stampSpawnSanctuary(data, cx, cz) {
+  if (!FANTASY_WORLD) return;
   const sx = SPAWN.ix, sz = SPAWN.iz;
   if (sx < cx * 16 - 10 || sx > cx * 16 + 26 || sz < cz * 16 - 10 || sz > cz * 16 + 26) return;
   const h = SPAWN.y - 1;
@@ -657,6 +667,7 @@ function stampSpawnSanctuary(data, cx, cz) {
 }
 /* —— 奇观：程序化随机抽象巨构（每个都独一无二，可达百万方块规模）—— */
 export function wonderCenter(rx, rz) {
+  if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 37 + 21, rz * 37 + 22, SEED ^ 0x66ab);
   if (r > 0.6) return null;
   const x = rx * 192 + 48 + ((r * 9341) | 0) % 96;
@@ -666,7 +677,6 @@ export function wonderCenter(rx, rz) {
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
 function stampWonder(data, cx, cz, s) {
-  if (s.x < cx * 16 - 184 || s.x > cx * 16 + 200 || s.z < cz * 16 - 184 || s.z > cz * 16 + 200) return;
   const set = makeSet(data, cx, cz);
   const R = mulberry32(s.sd);
   const pick = arr => arr[(R() * arr.length) | 0];
@@ -757,6 +767,7 @@ function stampWonder(data, cx, cz, s) {
 }
 /* —— 浮空大陆：半径 220-350 的巨型浮岛（投影 15 万-38 万），倒锥底部 + 瀑布垂落 + 顶部尖塔群 —— */
 export function continentCenter(rx, rz) {
+  if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 41 + 23, rz * 41 + 24, SEED ^ 0xf10a);
   if (r > 0.45) return null;
   const x = rx * 448 + 64 + ((r * 7691) | 0) % 300;
@@ -765,7 +776,6 @@ export function continentCenter(rx, rz) {
   return { x, z, topY: Math.min(H - 24, 330 + ((r * 991) | 0) % 100), R: 220 + ((r * 3313) | 0) % 130 };
 }
 function stampContinent(data, cx, cz, s) {
-  if (s.x < cx * 16 - 402 || s.x > cx * 16 + 418 || s.z < cz * 16 - 402 || s.z > cz * 16 + 418) return;
   const set = makeSet(data, cx, cz);
   const R = s.R, topY = s.topY;
   const x0 = Math.max(s.x - R, cx * 16), x1 = Math.min(s.x + R, cx * 16 + 15);
@@ -808,6 +818,7 @@ function stampContinent(data, cx, cz, s) {
 }
 /* —— 水晶群阵：400×400 范围内 24-40 根巨型棱柱水晶（黑曜石/钻石/石英/铁随机）—— */
 export function crystalCenter(rx, rz) {
+  if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 53 + 27, rz * 53 + 28, SEED ^ 0xc77a);
   if (r > 0.5) return null;
   const x = rx * 512 + 64 + ((r * 5387) | 0) % 384;
@@ -816,7 +827,6 @@ export function crystalCenter(rx, rz) {
   return { x, z, h: heightAt(x, z), sd: ((r * 1e9) | 0) ^ ((x * 17 + z) | 0) };
 }
 function stampCrystalField(data, cx, cz, s) {
-  if (s.x < cx * 16 - 216 || s.x > cx * 16 + 232 || s.z < cz * 16 - 216 || s.z > cz * 16 + 232) return;
   const set = makeSet(data, cx, cz);
   const R = mulberry32(s.sd);
   const MATS = [OBSIDIAN, DIAMOND_BLOCK, QUARTZ, IRON_BLOCK, STONE_BRICKS];
@@ -875,6 +885,11 @@ export function genChunkData(cx, cz) {
           if (hash2(x + y * 57, z + y * 131, SEED ^ 0xa11) < 0.012) t = COAL_ORE;
           else if (y < 30 && hash2(x + y * 91, z + y * 47, SEED ^ 0xfe7) < 0.009) t = IRON_ORE;
           else if (y < 14 && hash2(x + y * 23, z + y * 69, SEED ^ 0xd1a) < 0.004) t = DIAMOND_ORE;
+          // 新增矿石（else-if 链固定顺序：前三条历史分支不动 → 煤/铁/钻石逐格输出与旧版完全一致；
+          // 新矿只把原本的石头换成矿，纯增量、确定性同种子）
+          else if (y < 20 && hash2(x + y * 37, z + y * 89, SEED ^ 0x60d7) < 0.0035) t = GOLD_ORE;                    // 金矿：深层（y<20）稀有
+          else if (y < 52 && hash2(x + y * 73, z + y * 29, SEED ^ 0xc0de) < 0.011) t = COPPER_ORE;                   // 铜矿：中浅层（y<52）常见
+          else if (h >= 96 && y > h - 40 && hash2(x + y * 19, z + y * 53, SEED ^ 0x3e3d) < 0.002) t = EMERALD_ORE;   // 绿宝石：高山（地表 h≥96）单块极稀有
         }
       }
       else if (y < h) t = beach ? SAND : DIRT;
@@ -923,9 +938,10 @@ export function genChunkData(cx, cz) {
     }
   }
   }
+  const villageSpacing = FANTASY_WORLD ? 160 : 128;
   // 村庄（在树木之后生成，可覆盖树木）
-  for (let rz2 = Math.floor((cz * 16 - 24) / 160); rz2 <= Math.floor((cz * 16 + 40) / 160); rz2++)
-    for (let rx2 = Math.floor((cx * 16 - 24) / 160); rx2 <= Math.floor((cx * 16 + 40) / 160); rx2++) {
+  for (let rz2 = Math.floor((cz * 16 - 24) / villageSpacing); rz2 <= Math.floor((cz * 16 + 40) / villageSpacing); rz2++)
+    for (let rx2 = Math.floor((cx * 16 - 24) / villageSpacing); rx2 <= Math.floor((cx * 16 + 40) / villageSpacing); rx2++) {
       const v = villageCenter(rx2, rz2);
       if (v) stampVillage(data, cx, cz, v);
     }

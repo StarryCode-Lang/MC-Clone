@@ -34,8 +34,16 @@ const settings = Object.assign(
   { res: Math.min(Math.max(devicePixelRatio || 1, 1.5), 2), sens: 1, fov: 75, bob: 1, vol: 0.55, lang: 'zh', rd: 96 },
   (() => { try { return JSON.parse(localStorage.getItem('mc_settings') || '{}'); } catch (e) { return {}; } })()
 );
-// 视距标准整体上调（仅一次）：老存档里保存的较低视距自动提升，之后仍可手动调低
-try { if (localStorage.getItem('mc_setver') !== '2') { if ((settings.rd | 0) < 96) settings.rd = 96; localStorage.setItem('mc_setver', '2'); } } catch (e) { }
+// 设置迁移（与 src/config.ts 的 v3 语义对齐，避免两条入口互相覆盖对方已完成的迁移）：
+// v2：视距标准整体上调 ≥96；v3：渲染分辨率默认改原生（超采样交给 SMAA）——
+// 经典脚本版不支持 res=0（原生），故这里只保留 rd≥96 的迁移并把版本号推进到 3，
+// 不再回落写 '2'（否则现代版会把 res 迁回原生、而本版又会把它顶回去，来回打架）。
+try {
+  if (localStorage.getItem('mc_setver') !== '3') {
+    if (localStorage.getItem('mc_setver') !== '2' && (settings.rd | 0) < 96) settings.rd = 96;
+    localStorage.setItem('mc_setver', '3');
+  }
+} catch (e) { }
 let lang = settings.lang === 'en' ? 'en' : 'zh';
 /* —— 中英文本 —— */
 const I18N = {

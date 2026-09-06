@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { AIR, WATER } from './blocks';
+import { AIR, WATER, LAVA } from './blocks';
 import { mulberry32 } from './noise';
 import { getBlock } from './world';
 import { scene } from './render';
@@ -42,7 +42,7 @@ export const crackMat = new THREE.MeshBasicMaterial({ map: crackTexs[0], transpa
 export const crack = new THREE.Mesh(new THREE.BoxGeometry(1.002, 1.002, 1.002), crackMat);
 crack.visible = false; scene.add(crack);
 
-export function raycast(ox, oy, oz, dx, dy, dz, maxD) {
+export function raycast(ox, oy, oz, dx, dy, dz, maxD, includeFluids = false) {
   let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
   const stx = dx > 0 ? 1 : -1, sty = dy > 0 ? 1 : -1, stz = dz > 0 ? 1 : -1;
   const tdx = dx !== 0 ? Math.abs(1 / dx) : Infinity;
@@ -54,7 +54,7 @@ export function raycast(ox, oy, oz, dx, dy, dz, maxD) {
   let fx = 0, fy = 0, fz = 0;
   for (let i = 0; i < 200; i++) {
     const b = getBlock(x, y, z);
-    if (b !== AIR && b !== WATER) return { x, y, z, b, fx, fy, fz };
+    if (b !== AIR && (includeFluids || (b !== WATER && b !== LAVA))) return { x, y, z, b, fx, fy, fz };
     if (tmx < tmy && tmx < tmz) { if (tmx > maxD) return null; x += stx; fx = -stx; fy = 0; fz = 0; tmx += tdx; }
     else if (tmy < tmz) { if (tmy > maxD) return null; y += sty; fx = 0; fy = -sty; fz = 0; tmy += tdy; }
     else { if (tmz > maxD) return null; z += stz; fx = 0; fy = 0; fz = -stz; tmz += tdz; }

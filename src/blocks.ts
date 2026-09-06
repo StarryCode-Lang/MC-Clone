@@ -18,6 +18,15 @@ export const OBSIDIAN = 35, BOOKSHELF = 36, WOOL_WHITE = 37, WOOL_RED = 38, WOOL
 // —— 火把（官方规格：顶置 1 种 + 墙式 4 朝向；光照 14 级；只能放顶面/侧面，不能挂天花板）——
 export const TORCH = 41, TORCH_PX = 42, TORCH_NX = 43, TORCH_PZ = 44, TORCH_NZ = 45;
 export const isTorch = t => t >= TORCH && t <= TORCH_NZ;
+// —— 新增方块（只能追加在末尾，不得改动既有 ID）——
+export const BED = 46; // 床：右键夜晚入睡（跳到清晨）并设置重生点
+export const FURNACE = 47; // 熔炉：右键打开冶炼界面（实时熔炼，状态随存档持久化）
+export const LAVA = 48; // 熔岩：简化流体（仅玩家改动触发流动；与水相遇变黑曜石/圆石；专用高亮贴图）
+// —— 新增方块（只能追加在末尾，不得改动既有 ID；金矿/铜矿/绿宝石矿 + 铜/绿宝石存储块）——
+// 注：钻石矿石(19)/金块(32)/钻石块(33) 早已存在，不在此重复定义
+export const GOLD_ORE = 49, COPPER_ORE = 50, EMERALD_ORE = 51;
+export const COPPER_BLOCK = 52, EMERALD_BLOCK = 53;
+export const IT_FLESH = 134, IT_BONE = 135; // 僵尸掉落（腐肉）/ 骷髅掉落（骨头）
 // —— 物品（非方块）——
 export const IT_SWORD_W = 100, IT_SWORD_S = 101, IT_SWORD_D = 102;
 export const IT_PICK_W = 103, IT_PICK_S = 104, IT_PICK_D = 105;
@@ -29,22 +38,39 @@ export const IT_BOW = 117;
 export const IT_COAL = 118, IT_BREAD = 119, IT_PORKCHOP = 120, IT_STEAK = 121, IT_GAPPLE = 122;
 export const IT_CARROT = 123, IT_COD = 124, IT_SNOWBALL = 125, IT_EGG = 126, IT_PEARL = 127;
 export const IT_FEATHER = 128, IT_SHEARS = 129, IT_ROD = 130, IT_BUCKET = 131, IT_BUCKET_W = 132, IT_CHESTPLATE = 133;
+// —— 熔炉配套物品（铁锭 / 生肉 / 熟鱼 / 木棍；只能追加在末尾）——
+export const IT_IRON_INGOT = 136, IT_PORK_RAW = 137, IT_BEEF_RAW = 138, IT_COD_COOKED = 139, IT_STICK = 140;
+// —— 矿物材料 / 新工具（只能追加在末尾）——
+export const IT_GOLD_INGOT = 141, IT_DIAMOND = 142, IT_COPPER_INGOT = 143, IT_EMERALD = 144;
+export const IT_SHOVEL_W = 145, IT_SHOVEL_S = 146, IT_SHOVEL_G = 147, IT_AXE_G = 148;
+export const IT_RAW_IRON = 149, IT_RAW_GOLD = 150, IT_RAW_COPPER = 151;
+export const IT_WHEAT = 152, IT_FLINT = 153, IT_GLOWSTONE_DUST = 154, IT_BOOK = 155;
+export const IT_STRING = 156, IT_ARROW = 157;
 export const isItem = id => id >= 100;
 export const ITEMS = {
+  [IT_RAW_IRON]: { name: '粗铁', en: 'Raw Iron', kind: 'rawIron', col: 0xcaa58c },
+  [IT_RAW_GOLD]: { name: '粗金', en: 'Raw Gold', kind: 'rawGold', col: 0xe3b544 },
+  [IT_RAW_COPPER]: { name: '粗铜', en: 'Raw Copper', kind: 'rawCopper', col: 0xc78055 },
+  [IT_WHEAT]: { name: '小麦', en: 'Wheat', kind: 'wheatItem', col: 0xc9a743 },
+  [IT_FLINT]: { name: '燧石', en: 'Flint', kind: 'flint', col: 0x505056 },
+  [IT_GLOWSTONE_DUST]: { name: '荧石粉', en: 'Glowstone Dust', kind: 'glowDust', col: 0xe8c45c },
+  [IT_BOOK]: { name: '书', en: 'Book', kind: 'book', col: 0x95633b },
+  [IT_STRING]: { name: '线', en: 'String', kind: 'string', col: 0xe1ded4 },
+  [IT_ARROW]: { name: '箭', en: 'Arrow', kind: 'arrow', col: 0xc7c7c7 },
   [IT_SWORD_W]: { name: '木剑', en: 'Wooden Sword', dmg: 3, kind: 'sword', col: 0x9a6b39, noMine: true },
   [IT_SWORD_S]: { name: '石剑', en: 'Stone Sword', dmg: 4, kind: 'sword', col: 0x8f8f8f, noMine: true },
   [IT_SWORD_I]: { name: '铁剑', en: 'Iron Sword', dmg: 4.5, kind: 'sword', col: 0xd8d8d8, noMine: true },
   [IT_SWORD_D]: { name: '钻石剑', en: 'Diamond Sword', dmg: 5.5, kind: 'sword', col: 0x4aedd9, noMine: true },
   [IT_SWORD_G]: { name: '金剑', en: 'Golden Sword', dmg: 3.5, kind: 'sword', col: 0xf2c53d, noMine: true },
-  [IT_PICK_W]: { name: '木镐', en: 'Wooden Pickaxe', speed: 3, tier: 1, kind: 'pick', col: 0x9a6b39 },
-  [IT_PICK_S]: { name: '石镐', en: 'Stone Pickaxe', speed: 5, tier: 2, kind: 'pick', col: 0x8f8f8f },
-  [IT_PICK_I]: { name: '铁镐', en: 'Iron Pickaxe', speed: 7, tier: 3, kind: 'pick', col: 0xd8d8d8 },
-  [IT_PICK_D]: { name: '钻石镐', en: 'Diamond Pickaxe', speed: 9, tier: 4, kind: 'pick', col: 0x4aedd9 },
-  [IT_PICK_G]: { name: '金镐', en: 'Golden Pickaxe', speed: 7, tier: 3, kind: 'pick', col: 0xf2c53d },
+  [IT_PICK_W]: { name: '木镐', en: 'Wooden Pickaxe', speed: 2, tier: 1, kind: 'pick', col: 0x9a6b39 },
+  [IT_PICK_S]: { name: '石镐', en: 'Stone Pickaxe', speed: 4, tier: 2, kind: 'pick', col: 0x8f8f8f },
+  [IT_PICK_I]: { name: '铁镐', en: 'Iron Pickaxe', speed: 6, tier: 3, kind: 'pick', col: 0xd8d8d8 },
+  [IT_PICK_D]: { name: '钻石镐', en: 'Diamond Pickaxe', speed: 8, tier: 4, kind: 'pick', col: 0x4aedd9 },
+  [IT_PICK_G]: { name: '金镐', en: 'Golden Pickaxe', speed: 12, tier: 1, kind: 'pick', col: 0xf2c53d },
   [IT_AXE_I]: { name: '铁斧', en: 'Iron Axe', speed: 6, dmg: 2.5, kind: 'axe', col: 0xd8d8d8 },
-  [IT_AXE_D]: { name: '钻石斧', en: 'Diamond Axe', speed: 9, dmg: 3, kind: 'axe', col: 0x4aedd9 },
+  [IT_AXE_D]: { name: '钻石斧', en: 'Diamond Axe', speed: 8, dmg: 3, kind: 'axe', col: 0x4aedd9 },
   [IT_SHOVEL_I]: { name: '铁锹', en: 'Iron Shovel', speed: 6, dmg: 1.5, kind: 'shovel', col: 0xd8d8d8 },
-  [IT_SHOVEL_D]: { name: '钻石锹', en: 'Diamond Shovel', speed: 9, dmg: 2, kind: 'shovel', col: 0x4aedd9 },
+  [IT_SHOVEL_D]: { name: '钻石锹', en: 'Diamond Shovel', speed: 8, dmg: 2, kind: 'shovel', col: 0x4aedd9 },
   [IT_HELMET]: { name: '铁头盔', en: 'Iron Helmet', armor: 0.25, kind: 'helmet', col: 0xd8d8d8, noMine: true },
   [IT_APPLE]: { name: '苹果', en: 'Apple', food: 4, kind: 'apple', col: 0xe03030, noMine: true },
   [IT_SEEDS]: { name: '小麦种子', en: 'Wheat Seeds', plant: true, kind: 'seeds', col: 0x5a9e2a, noMine: true },
@@ -65,44 +91,59 @@ export const ITEMS = {
   [IT_BUCKET]: { name: '铁桶', en: 'Bucket', kind: 'bucket', col: 0xd8d8d8, noMine: true },
   [IT_BUCKET_W]: { name: '水桶', en: 'Water Bucket', kind: 'bucketW', col: 0x3a6ad0, noMine: true },
   [IT_CHESTPLATE]: { name: '铁胸甲', en: 'Iron Chestplate', armor: 0.35, kind: 'chestplate', col: 0xd8d8d8, noMine: true },
+  [IT_FLESH]: { name: '腐肉', en: 'Rotten Flesh', food: 2, kind: 'meat', col: 0x7a6a3a, noMine: true },
+  [IT_BONE]: { name: '骨头', en: 'Bone', kind: 'bone', col: 0xe8e4d8, noMine: true },
+  [IT_IRON_INGOT]: { name: '铁锭', en: 'Iron Ingot', kind: 'ingot', col: 0xd8d8d8, noMine: true },
+  [IT_PORK_RAW]: { name: '生猪排', en: 'Raw Porkchop', food: 3, kind: 'meatRaw', col: 0xe8928a, noMine: true },
+  [IT_BEEF_RAW]: { name: '生牛肉', en: 'Raw Beef', food: 3, kind: 'meatRaw', col: 0xc05a4a, noMine: true },
+  [IT_COD_COOKED]: { name: '烤鳕鱼', en: 'Cooked Cod', food: 6, kind: 'fishCooked', col: 0xb8862a, noMine: true },
+  [IT_STICK]: { name: '木棍', en: 'Stick', kind: 'stick', col: 0x9a6b39, noMine: true },
+  [IT_GOLD_INGOT]: { name: '金锭', en: 'Gold Ingot', kind: 'ingotG', col: 0xf2c53d, noMine: true },
+  [IT_DIAMOND]: { name: '钻石', en: 'Diamond', kind: 'gem', col: 0x4aedd9, noMine: true },
+  [IT_COPPER_INGOT]: { name: '铜锭', en: 'Copper Ingot', kind: 'ingotC', col: 0xe08040, noMine: true },
+  [IT_EMERALD]: { name: '绿宝石', en: 'Emerald', kind: 'emerald', col: 0x2ac14a, noMine: true },
+  [IT_SHOVEL_W]: { name: '木锹', en: 'Wooden Shovel', speed: 2, dmg: 0.5, kind: 'shovel', col: 0x9a6b39 },
+  [IT_SHOVEL_S]: { name: '石锹', en: 'Stone Shovel', speed: 4, dmg: 1, kind: 'shovel', col: 0x8f8f8f },
+  [IT_SHOVEL_G]: { name: '金锹', en: 'Golden Shovel', speed: 12, dmg: 1, tier: 1, kind: 'shovel', col: 0xf2c53d },
+  [IT_AXE_G]: { name: '金斧', en: 'Golden Axe', speed: 12, dmg: 2.5, tier: 1, kind: 'axe', col: 0xf2c53d },
 };
 // tiles order: [+x, -x, +y(top), -y(bottom), +z, -z]
 export const BLOCKS = {
-  [GRASS]:   { name: '草方块',   tiles: [1, 1, 0, 2, 1, 1], drop: DIRT,   hard: 0.7 },
-  [DIRT]:    { name: '泥土',     tiles: [2, 2, 2, 2, 2, 2], drop: DIRT,   hard: 0.6 },
-  [STONE]:   { name: '石头',     tiles: [3, 3, 3, 3, 3, 3], drop: STONE,  hard: 2.0 },
-  [LOG]:     { name: '橡木原木', tiles: [4, 4, 5, 5, 4, 4], drop: LOG,    hard: 1.5 },
-  [LEAVES]:  { name: '橡树树叶', tiles: [6, 6, 6, 6, 6, 6], drop: LEAVES, hard: 0.3 },
+  [GRASS]:   { name: '草方块',   tiles: [1, 1, 0, 2, 1, 1], drop: DIRT,   hard: 0.6 },
+  [DIRT]:    { name: '泥土',     tiles: [2, 2, 2, 2, 2, 2], drop: DIRT,   hard: 0.5 },
+  [STONE]:   { name: '石头',     tiles: [3, 3, 3, 3, 3, 3], drop: COBBLE, hard: 1.5 },
+  [LOG]:     { name: '橡木原木', tiles: [4, 4, 5, 5, 4, 4], drop: LOG,    hard: 2 },
+  [LEAVES]:  { name: '橡树树叶', tiles: [6, 6, 6, 6, 6, 6], drop: LEAVES, hard: 0.2 },
   [WATER]:   { name: '水',       tiles: [8, 8, 8, 8, 8, 8], drop: 0,      hard: Infinity },
-  [SAND]:    { name: '沙子',     tiles: [7, 7, 7, 7, 7, 7], drop: SAND,   hard: 0.55 },
+  [SAND]:    { name: '沙子',     tiles: [7, 7, 7, 7, 7, 7], drop: SAND,   hard: 0.5 },
   [BEDROCK]: { name: '基岩',     tiles: [9, 9, 9, 9, 9, 9], drop: 0,      hard: Infinity },
-  [PLANKS]:  { name: '木板',     tiles: [10, 10, 10, 10, 10, 10], drop: PLANKS,   hard: 1.5 },
+  [PLANKS]:  { name: '木板',     tiles: [10, 10, 10, 10, 10, 10], drop: PLANKS,   hard: 2 },
   [COBBLE]:  { name: '圆石',     tiles: [11, 11, 11, 11, 11, 11], drop: COBBLE,   hard: 2.0 },
-  [GLASS]:   { name: '玻璃',     tiles: [12, 12, 12, 12, 12, 12], drop: GLASS,    hard: 0.4 },
+  [GLASS]:   { name: '玻璃',     tiles: [12, 12, 12, 12, 12, 12], drop: GLASS,    hard: 0.3 },
   [BRICKS]:  { name: '砖块',     tiles: [13, 13, 13, 13, 13, 13], drop: BRICKS,   hard: 2.0 },
-  [GLOWSTONE]: { name: '荧石',   tiles: [14, 14, 14, 14, 14, 14], drop: GLOWSTONE, hard: 0.4 },
+  [GLOWSTONE]: { name: '荧石',   tiles: [14, 14, 14, 14, 14, 14], drop: GLOWSTONE, hard: 0.3 },
   [GRAVEL]:  { name: '沙砾',     tiles: [15, 15, 15, 15, 15, 15], drop: GRAVEL,   hard: 0.6 },
-  [STONE_BRICKS]: { name: '石砖',     tiles: [16, 16, 16, 16, 16, 16], drop: STONE_BRICKS, hard: 2.0 },
-  [SANDSTONE]:    { name: '砂岩',     tiles: [17, 17, 17, 17, 17, 17], drop: SANDSTONE,    hard: 1.2 },
-  [COAL_ORE]:     { name: '煤矿石',   tiles: [18, 18, 18, 18, 18, 18], drop: COAL_ORE,     hard: 2.5 },
-  [IRON_ORE]:     { name: '铁矿石',   tiles: [19, 19, 19, 19, 19, 19], drop: IRON_ORE,     hard: 2.5 },
+  [STONE_BRICKS]: { name: '石砖',     tiles: [16, 16, 16, 16, 16, 16], drop: STONE_BRICKS, hard: 1.5 },
+  [SANDSTONE]:    { name: '砂岩',     tiles: [17, 17, 59, 60, 17, 17], drop: SANDSTONE,    hard: 0.8 },
+  [COAL_ORE]:     { name: '煤矿石',   tiles: [18, 18, 18, 18, 18, 18], drop: COAL_ORE,     hard: 3 },
+  [IRON_ORE]:     { name: '铁矿石',   tiles: [19, 19, 19, 19, 19, 19], drop: IRON_ORE,     hard: 3 },
   [DIAMOND_ORE]:  { name: '钻石矿石', tiles: [20, 20, 20, 20, 20, 20], drop: DIAMOND_ORE,  hard: 3.0 },
   [TALL_GRASS]:   { name: '矮草',     tiles: [21, 21, 21, 21, 21, 21], drop: 0,            hard: 0.05 },
   [DANDELION]:    { name: '蒲公英',   tiles: [22, 22, 22, 22, 22, 22], drop: DANDELION,    hard: 0.05 },
-  [POPPY]:        { name: '玫瑰',     tiles: [23, 23, 23, 23, 23, 23], drop: POPPY,        hard: 0.05 },
+  [POPPY]:        { name: '虞美人',     tiles: [23, 23, 23, 23, 23, 23], drop: POPPY,        hard: 0.05 },
   [CANDLE]:       { name: '蜡烛',     tiles: [24, 24, 25, 24, 24, 24], drop: CANDLE,       hard: 0.1 },
-  [SNOW]:         { name: '雪块',     tiles: [26, 26, 26, 26, 26, 26], drop: SNOW,         hard: 0.5 },
-  [GRASS_SWAMP]:  { name: '沼泽草方块', tiles: [1, 1, 27, 2, 1, 1], drop: DIRT,   hard: 0.7 },
-  [GRASS_JUNGLE]: { name: '丛林草方块', tiles: [1, 1, 28, 2, 1, 1], drop: DIRT,   hard: 0.7 },
-  [ICE]:          { name: '冰',       tiles: [29, 29, 29, 29, 29, 29], drop: ICE,          hard: 0.6 },
+  [SNOW]:         { name: '雪块',     tiles: [26, 26, 26, 26, 26, 26], drop: SNOW,         hard: 0.2 },
+  [GRASS_SWAMP]:  { name: '沼泽草方块', tiles: [57, 57, 27, 2, 57, 57], drop: DIRT,   hard: 0.6 },
+  [GRASS_JUNGLE]: { name: '丛林草方块', tiles: [58, 58, 28, 2, 58, 58], drop: DIRT,   hard: 0.6 },
+  [ICE]:          { name: '冰',       tiles: [29, 29, 29, 29, 29, 29], drop: ICE,          hard: 0.5 },
   [WHEAT]:        { name: '小麦',     tiles: [30, 30, 30, 30, 30, 30], drop: 0,            hard: 0.05 },
-  [CHEST]:        { name: '宝箱',     tiles: [32, 32, 33, 32, 31, 32], drop: 0,            hard: 0.8 },
+  [CHEST]:        { name: '箱子',     tiles: [32, 32, 33, 32, 31, 32], drop: CHEST,        hard: 2.5 }, // 破坏掉落箱子本体（内容物另行散落）
   [MOSS_COBBLE]:  { name: '苔石',     tiles: [34, 34, 34, 34, 34, 34], drop: MOSS_COBBLE,  hard: 2.0 },
-  [IRON_BLOCK]:   { name: '铁块',     tiles: [35, 35, 35, 35, 35, 35], drop: IRON_BLOCK,   hard: 3.0 },
+  [IRON_BLOCK]:   { name: '铁块',     tiles: [35, 35, 35, 35, 35, 35], drop: IRON_BLOCK,   hard: 5 },
   [GOLD_BLOCK]:   { name: '金块',     tiles: [36, 36, 36, 36, 36, 36], drop: GOLD_BLOCK,   hard: 3.0 },
-  [DIAMOND_BLOCK]:{ name: '钻石块',   tiles: [37, 37, 37, 37, 37, 37], drop: DIAMOND_BLOCK, hard: 3.5 },
-  [QUARTZ]:       { name: '石英块',   tiles: [38, 38, 38, 38, 38, 38], drop: QUARTZ,       hard: 1.8 },
-  [OBSIDIAN]:     { name: '黑曜石',   tiles: [39, 39, 39, 39, 39, 39], drop: OBSIDIAN,     hard: 5.0 },
+  [DIAMOND_BLOCK]:{ name: '钻石块',   tiles: [37, 37, 37, 37, 37, 37], drop: DIAMOND_BLOCK, hard: 5 },
+  [QUARTZ]:       { name: '石英块',   tiles: [38, 38, 38, 38, 38, 38], drop: QUARTZ,       hard: 0.8 },
+  [OBSIDIAN]:     { name: '黑曜石',   tiles: [39, 39, 39, 39, 39, 39], drop: OBSIDIAN,     hard: 50 },
   [BOOKSHELF]:    { name: '书架',     tiles: [40, 40, 10, 10, 40, 40], drop: BOOKSHELF,    hard: 1.5 },
   [WOOL_WHITE]:   { name: '白色羊毛', tiles: [41, 41, 41, 41, 41, 41], drop: WOOL_WHITE,   hard: 0.8 },
   [WOOL_RED]:     { name: '红色羊毛', tiles: [42, 42, 42, 42, 42, 42], drop: WOOL_RED,     hard: 0.8 },
@@ -113,13 +154,23 @@ export const BLOCKS = {
   [TORCH_NX]:     { name: '火把',     tiles: [46, 46, 46, 46, 46, 46], drop: TORCH,        hard: 0.05 },
   [TORCH_PZ]:     { name: '火把',     tiles: [46, 46, 46, 46, 46, 46], drop: TORCH,        hard: 0.05 },
   [TORCH_NZ]:     { name: '火把',     tiles: [46, 46, 46, 46, 46, 46], drop: TORCH,        hard: 0.05 },
+  [BED]:          { name: '床',       tiles: [42, 42, 61, 10, 42, 42], drop: BED,          hard: 0.2 }, // 床：羊毛顶 + 木板底（复用现有贴图，不新增图块）
+  [FURNACE]:      { name: '熔炉',     tiles: [49, 49, 50, 50, 48, 49], drop: FURNACE,      hard: 3.5 }, // 熔炉：专用贴图（48 正面炉口 / 49 侧石身 / 50 石顶；正面 = +z，同宝箱机制）
+  [LAVA]:         { name: '熔岩',     tiles: [51, 51, 51, 51, 51, 51], drop: 0,            hard: Infinity }, // 熔岩：专用炽亮斑驳贴图 + 15 级自发光
+  // —— 新增矿石与存储块（贴图 52-56；金/铜/绿宝石矿需镐挖掘，存储块掉落自身）——
+  [GOLD_ORE]:     { name: '金矿石',   tiles: [52, 52, 52, 52, 52, 52], drop: GOLD_ORE,     hard: 3.0 },
+  [COPPER_ORE]:   { name: '铜矿石',   tiles: [53, 53, 53, 53, 53, 53], drop: COPPER_ORE,   hard: 3 },
+  [EMERALD_ORE]:  { name: '绿宝石矿石', tiles: [54, 54, 54, 54, 54, 54], drop: EMERALD_ORE, hard: 3.0 },
+  [COPPER_BLOCK]: { name: '铜块',     tiles: [55, 55, 55, 55, 55, 55], drop: COPPER_BLOCK, hard: 3.0 },
+  [EMERALD_BLOCK]:{ name: '绿宝石块', tiles: [56, 56, 56, 56, 56, 56], drop: EMERALD_BLOCK, hard: 5 },
 };
 export const OPAQUE = new Array(64).fill(0);
-for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN]) OPAQUE[id] = 1;
+for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK]) OPAQUE[id] = 1;
 export const SOLID = OPAQUE.slice();
+SOLID[LAVA] = 0; // 熔岩是流体，可以进入并受伤
 SOLID[GLASS] = 1; // 玻璃透明但可碰撞
 export const isPlant = t => t === TALL_GRASS || t === DANDELION || t === POPPY || t === WHEAT;
-const BLOCK_EN = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt', [STONE]: 'Stone', [LOG]: 'Oak Log', [LEAVES]: 'Oak Leaves', [WATER]: 'Water', [SAND]: 'Sand', [BEDROCK]: 'Bedrock', [PLANKS]: 'Oak Planks', [COBBLE]: 'Cobblestone', [GLASS]: 'Glass', [BRICKS]: 'Bricks', [GLOWSTONE]: 'Glowstone', [GRAVEL]: 'Gravel', [STONE_BRICKS]: 'Stone Bricks', [SANDSTONE]: 'Sandstone', [COAL_ORE]: 'Coal Ore', [IRON_ORE]: 'Iron Ore', [DIAMOND_ORE]: 'Diamond Ore', [TALL_GRASS]: 'Tall Grass', [DANDELION]: 'Dandelion', [POPPY]: 'Poppy', [CANDLE]: 'Candle', [SNOW]: 'Snow Block', [GRASS_SWAMP]: 'Swamp Grass', [GRASS_JUNGLE]: 'Jungle Grass', [ICE]: 'Ice', [WHEAT]: 'Wheat', [CHEST]: 'Chest', [MOSS_COBBLE]: 'Mossy Cobblestone', [IRON_BLOCK]: 'Block of Iron', [GOLD_BLOCK]: 'Block of Gold', [DIAMOND_BLOCK]: 'Block of Diamond', [QUARTZ]: 'Quartz Block', [OBSIDIAN]: 'Obsidian', [BOOKSHELF]: 'Bookshelf', [WOOL_WHITE]: 'White Wool', [WOOL_RED]: 'Red Wool', [WOOL_BLUE]: 'Blue Wool', [PUMPKIN]: 'Pumpkin', [TORCH]: 'Torch', [TORCH_PX]: 'Torch', [TORCH_NX]: 'Torch', [TORCH_PZ]: 'Torch', [TORCH_NZ]: 'Torch' };
+const BLOCK_EN = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt', [STONE]: 'Stone', [LOG]: 'Oak Log', [LEAVES]: 'Oak Leaves', [WATER]: 'Water', [SAND]: 'Sand', [BEDROCK]: 'Bedrock', [PLANKS]: 'Oak Planks', [COBBLE]: 'Cobblestone', [GLASS]: 'Glass', [BRICKS]: 'Bricks', [GLOWSTONE]: 'Glowstone', [GRAVEL]: 'Gravel', [STONE_BRICKS]: 'Stone Bricks', [SANDSTONE]: 'Sandstone', [COAL_ORE]: 'Coal Ore', [IRON_ORE]: 'Iron Ore', [DIAMOND_ORE]: 'Diamond Ore', [TALL_GRASS]: 'Tall Grass', [DANDELION]: 'Dandelion', [POPPY]: 'Poppy', [CANDLE]: 'Candle', [SNOW]: 'Snow Block', [GRASS_SWAMP]: 'Swamp Grass', [GRASS_JUNGLE]: 'Jungle Grass', [ICE]: 'Ice', [WHEAT]: 'Wheat', [CHEST]: 'Chest', [MOSS_COBBLE]: 'Mossy Cobblestone', [IRON_BLOCK]: 'Block of Iron', [GOLD_BLOCK]: 'Block of Gold', [DIAMOND_BLOCK]: 'Block of Diamond', [QUARTZ]: 'Quartz Block', [OBSIDIAN]: 'Obsidian', [BOOKSHELF]: 'Bookshelf', [WOOL_WHITE]: 'White Wool', [WOOL_RED]: 'Red Wool', [WOOL_BLUE]: 'Blue Wool', [PUMPKIN]: 'Pumpkin', [TORCH]: 'Torch', [TORCH_PX]: 'Torch', [TORCH_NX]: 'Torch', [TORCH_PZ]: 'Torch', [TORCH_NZ]: 'Torch', [BED]: 'Bed', [FURNACE]: 'Furnace', [LAVA]: 'Lava', [GOLD_ORE]: 'Gold Ore', [COPPER_ORE]: 'Copper Ore', [EMERALD_ORE]: 'Emerald Ore', [COPPER_BLOCK]: 'Block of Copper', [EMERALD_BLOCK]: 'Block of Emerald' };
 export function nameOf(id) {
   const B = ITEMS[id] || BLOCKS[id];
   if (!B) return '?';
@@ -130,7 +181,8 @@ export function nameOf(id) {
 /* ---- 光照参数：天空光 / 方块光（洪水填充） ---- */
 export const EMISSION = new Array(64).fill(0);
 EMISSION[GLOWSTONE] = 15;
-EMISSION[CANDLE] = 13;
+EMISSION[CANDLE] = 3;
+EMISSION[LAVA] = 15; // 熔岩自发光（15 级，与荧石同档）
 EMISSION[TORCH] = EMISSION[TORCH_PX] = EMISSION[TORCH_NX] = EMISSION[TORCH_PZ] = EMISSION[TORCH_NZ] = 14; // 官方光照 14 级
 export const lightBlocks = t => OPAQUE[t] === 1 && t !== LEAVES; // 树叶透光（衰减）
 export const lightExtra = t => (t === WATER ? 2 : t === LEAVES ? 1 : 0);

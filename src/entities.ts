@@ -1,16 +1,20 @@
+import { IT_ARROW } from './blocks';
 /* 我的世界 — 网页版
  * 角色模型与生物（Steve / 猪羊牛鸡 / 村民）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { SEA, curBright } from './config';
-import { GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IT_EGG, IT_FEATHER, IT_PORKCHOP, IT_STEAK, WOOL_WHITE } from './blocks';
+import { SEA, curBright, dead, dayTime } from './config';
+import { GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IT_BEEF_RAW, IT_BONE, IT_EGG, IT_FEATHER, IT_FLESH, IT_PORK_RAW, WOOL_WHITE } from './blocks';
 import { citadelCenter, heightAt, villageNear } from './worldgen';
 import { getBlock } from './world';
+import { getLightRaw } from './lighting';
 import { camera, scene } from './render';
-import { burst, spawnDrop } from './fx';
+import { burst, emitSmoke, spawnArrow, spawnDrop } from './fx';
 import { isSolid, player } from './player';
 import { camDir } from './interaction';
+import { damage } from './survival';
+import { deserializeEntities, serializeEntities } from './savedata';
 import { playNoise, playTone, sndMob } from './audio';
 
 
@@ -30,7 +34,7 @@ function mobBox(m, parent, w, h, d, color, x, y, z) {
 }
 export function spawnMobAt(x, z, type, home?) {
   const h = heightAt(x, z);
-  const m: any = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: type === 'villager' ? 12 : type === 'cow' ? 10 : type === 'chicken' ? 4 : 8, phase: 0, legs: [], mats: [], home: home || null, kbT: 0, kbx: 0, kbz: 0 };
+  const m: any = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: type === 'villager' ? 12 : type === 'cow' ? 10 : type === 'chicken' ? 4 : type === 'zombie' ? 12 : type === 'skeleton' ? 8 : 8, phase: 0, legs: [], mats: [], home: home || null, kbT: 0, kbx: 0, kbz: 0, hostile: type === 'zombie' || type === 'skeleton' };
   const g = new THREE.Group();
   m.group = g;
   if (type === 'pig') {
@@ -74,6 +78,51 @@ export function spawnMobAt(x, z, type, home?) {
       mobBox(m, piv, 0.05, 0.2, 0.05, 0xe8b83a, 0, -0.1, 0);
       g.add(piv); m.legs.push(piv);
     }
+  } else if (type === 'zombie') {
+    // 僵尸：绿色人形（双臂前伸）
+    mobBox(m, g, 0.5, 0.72, 0.28, 0x3a7d44, 0, 0.84, 0); // 躯干
+    const head = new THREE.Group();
+    head.position.set(0, 1.32, 0);
+    mobBox(m, head, 0.42, 0.42, 0.42, 0x5a9e4a, 0, 0.2, 0);
+    mobBox(m, head, 0.1, 0.08, 0.02, 0x1c2e18, -0.1, 0.24, -0.215); // 眼
+    mobBox(m, head, 0.1, 0.08, 0.02, 0x1c2e18, 0.1, 0.24, -0.215);
+    g.add(head);
+    m.head = head;
+    for (const lx of [-0.33, 0.33]) { // 前伸手臂
+      const arm = new THREE.Group();
+      arm.position.set(lx, 1.14, -0.1);
+      mobBox(m, arm, 0.18, 0.18, 0.62, 0x356e3c, 0, -0.02, -0.28);
+      g.add(arm);
+    }
+    for (const lx of [-0.13, 0.13]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.48, 0);
+      mobBox(m, piv, 0.2, 0.48, 0.2, 0x2a4a8a, 0, -0.24, 0);
+      g.add(piv); m.legs.push(piv);
+    }
+  } else if (type === 'skeleton') {
+    // 骷髅：灰白瘦削人形
+    mobBox(m, g, 0.36, 0.7, 0.2, 0xd8d8d0, 0, 0.86, 0); // 躯干
+    mobBox(m, g, 0.34, 0.08, 0.2, 0xbdbdb4, 0, 0.56, 0); // 骨盆
+    const head = new THREE.Group();
+    head.position.set(0, 1.34, 0);
+    mobBox(m, head, 0.4, 0.4, 0.4, 0xe4e4dc, 0, 0.2, 0);
+    mobBox(m, head, 0.09, 0.09, 0.02, 0x222222, -0.1, 0.24, -0.205); // 眼窝
+    mobBox(m, head, 0.09, 0.09, 0.02, 0x222222, 0.1, 0.24, -0.205);
+    g.add(head);
+    m.head = head;
+    for (const lx of [-0.28, 0.28]) {
+      const arm = new THREE.Group();
+      arm.position.set(lx, 1.16, 0);
+      mobBox(m, arm, 0.13, 0.5, 0.13, 0xd0d0c8, 0, -0.22, -0.12);
+      g.add(arm);
+    }
+    for (const lx of [-0.11, 0.11]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.5, 0);
+      mobBox(m, piv, 0.13, 0.5, 0.13, 0xd0d0c8, 0, -0.25, 0);
+      g.add(piv); m.legs.push(piv);
+    }
   } else { // villager 村民
     mobBox(m, g, 0.5, 0.85, 0.34, 0x7a5b3a, 0, 0.85, 0);
     mobBox(m, g, 0.56, 0.18, 0.4, 0x6a4f34, 0, 1.12, 0);
@@ -90,6 +139,23 @@ export function spawnMobAt(x, z, type, home?) {
   scene.add(g);
   return m;
 }
+/* —— 实体存档快照（save.ts 经全局钩子调用，避免循环导入）：类型/位置/朝向/血量，上限 64 只取最近 —— */
+export function serializeMobs() { return serializeEntities(mobs, player.pos, 64); }
+export function restoreMobs(arr) {
+  const list = deserializeEntities(arr);
+  for (const e of list) {
+    // 先按类型重建模型，再回填存档坐标/朝向/血量（跳过生成时的地表吸附）；村民随档恢复 home（恋家 AI 依赖）
+    const m = spawnMobAt(Math.floor(e.x), Math.floor(e.z), e.type, e.home);
+    m.pos.set(e.x, e.y, e.z);
+    m.group.position.set(m.pos.x, m.pos.y, m.pos.z);
+    m.yaw = e.yaw;
+    m.health = e.health;
+  }
+  return list.length;
+}
+(globalThis as any).__mobSerializer = serializeMobs;
+(globalThis as any).__mobRestorer = restoreMobs;
+
 export function killMob(m) {
   m.dying = 0.9; // 倒地死亡动画
   m.deathDir = Math.random() < 0.5 ? 1 : -1;
@@ -111,10 +177,12 @@ export function updateMobs(dt) {
       if (m.dying <= 0) {
         burst(m.pos.x, m.pos.y + 0.4, m.pos.z, 0xdddddd);
         const dp = (t, n) => { for (let k = 0; k < n; k++) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, t); };
-        if (m.type === 'cow') dp(IT_STEAK, 1 + (Math.random() * 2 | 0));           // 牛→牛排
-        else if (m.type === 'pig') dp(IT_PORKCHOP, 1 + (Math.random() * 2 | 0));   // 猪→熟猪排
+        if (m.type === 'cow') dp(IT_BEEF_RAW, 1 + (Math.random() * 2 | 0));         // 牛→生牛肉（熔炉可烤成牛排）
+        else if (m.type === 'pig') dp(IT_PORK_RAW, 1 + (Math.random() * 2 | 0));    // 猪→生猪排（熔炉可烤成熟猪排）
         else if (m.type === 'chicken') dp(IT_FEATHER, 1 + (Math.random() * 2 | 0)); // 鸡→羽毛
         else if (m.type === 'sheep') dp(WOOL_WHITE, 1);                            // 羊→羊毛
+        else if (m.type === 'zombie') dp(IT_FLESH, 1 + (Math.random() * 2 | 0));   // 僵尸→腐肉
+        else if (m.type === 'skeleton') { dp(IT_BONE, Math.random() * 3 | 0); dp(IT_ARROW, Math.random() * 3 | 0); } // 骷髅→骨头
         scene.remove(m.group);
         mobs.splice(i, 1);
       }
@@ -148,7 +216,61 @@ export function updateMobs(dt) {
     // 附近随机叫声
     m.sndT = (m.sndT ?? 4 + Math.random() * 8) - dt;
     if (m.sndT <= 0) { m.sndT = 6 + Math.random() * 10; if (d2p < 14 * 14 && m.flee <= 0) sndMob(m.type, 0.6); }
-    if (m.flee > 0) { m.flee -= dt; m.moving = true; }
+    // —— 敌对生物 AI（僵尸追击近战 / 骷髅保持距离射箭；白天日光燃烧）——
+    if (m.hostile) {
+      m.flee = 0; // 敌对生物被打不逃跑，继续追击
+      const dist = Math.sqrt(d2p);
+      const dxp = player.pos.x - m.pos.x, dzp = player.pos.z - m.pos.z;
+      // 日光燃烧：白天 + 头顶天空光满级时周期性掉血并冒烟
+      const daylight = dayTime > 1000 && dayTime < 11500;
+      const raw = getLightRaw(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.5), Math.floor(m.pos.z));
+      if (daylight && (raw >> 4) >= 15) {
+        m.burnAcc = (m.burnAcc || 0) + dt;
+        m.hurtT = 0.25;
+        // 燃烧烟雾：约 1 缕/秒（池化粒子，零稳态分配）
+        m.smokeT = (m.smokeT ?? 0) - dt;
+        if (m.smokeT <= 0) { m.smokeT = 1; emitSmoke(m.pos.x, m.pos.y + 1.35, m.pos.z); }
+        if (m.burnAcc > 0.5) {
+          m.burnAcc = 0;
+          m.health -= 2;
+          burst(m.pos.x, m.pos.y + 1.3, m.pos.z, 0xff8a2a);
+          if (m.health <= 0 && m.dying === undefined) killMob(m);
+        }
+      }
+      if (!dead && dist < 24 && m.dying === undefined) {
+        m.moving = true;
+        m.yaw = Math.atan2(-dxp, -dzp); // 面向玩家
+        if (m.type === 'zombie') {
+          // 近战：贴身接触造成伤害（带冷却），并给玩家一点击退
+          m.atkCd = Math.max(0, (m.atkCd || 0) - dt);
+          if (dist < 1.6 && Math.abs(player.pos.y - m.pos.y) < 2 && m.atkCd <= 0) {
+            m.atkCd = 1.2;
+            damage(3, 'causeZombie');
+            const dl = Math.max(0.001, Math.hypot(dxp, dzp));
+            player.vel.x += dxp / dl * 4; player.vel.z += dzp / dl * 4; player.vel.y = Math.max(player.vel.y, 3);
+            sndMob('zombie', 0.9);
+          }
+        } else {
+          // 骷髅：>16 靠近，<9 后撤，10-16 间定点射箭（复用投掷物系统）
+          if (dist > 16) { /* 面向玩家前进 */ }
+          else if (dist < 9) m.yaw = Math.atan2(dxp, dzp); // 掉头后撤
+          else m.moving = false;
+          m.shootT = (m.shootT ?? 1.2 + Math.random()) - dt;
+          if (m.shootT <= 0 && dist < 17 && dist > 4) {
+            m.shootT = 2 + Math.random() * 1.6;
+            const sx = m.pos.x, sy = m.pos.y + 1.4, sz = m.pos.z;
+            const dx3 = player.pos.x - sx, dy3 = player.pos.y + 1.0 - sy, dz3 = player.pos.z - sz;
+            const dl = Math.max(0.001, Math.hypot(dx3, dy3, dz3));
+            const sp = 20;
+            spawnArrow(sx + dx3 / dl * 0.7, sy, sz + dz3 / dl * 0.7, dx3 / dl * sp, dy3 / dl * sp + dl * 0.28, dz3 / dl * sp, 3, true);
+            playTone(500, 0.1, 'square', 0.07, 200);
+          }
+        }
+      } else if (m.timer <= 0) {
+        if (Math.random() < 0.45) { m.moving = false; m.timer = 1.5 + Math.random() * 2.5; }
+        else { m.moving = true; m.yaw = Math.random() * Math.PI * 2; m.timer = 1 + Math.random() * 2.5; }
+      }
+    } else if (m.flee > 0) { m.flee -= dt; m.moving = true; }
     else if (m.timer <= 0) {
       if (Math.random() < 0.45) { m.moving = false; m.timer = 1.5 + Math.random() * 2.5; }
       else { m.moving = true; m.yaw = Math.random() * Math.PI * 2; m.timer = 1 + Math.random() * 2.5; }
@@ -221,7 +343,7 @@ export function updateMobs(dt) {
       const h = heightAt(x, z);
       if (!isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) spawnMobAt(x, z, 'villager', home);
     }
-    const animalCount = mobs.filter(m => m.type !== 'villager').length;
+    const animalCount = mobs.filter(m => m.type !== 'villager' && !m.hostile).length;
     if (animalCount < 8) {
       const a = Math.random() * Math.PI * 2, d = 22 + Math.random() * 16;
       const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
@@ -232,6 +354,19 @@ export function updateMobs(dt) {
         const r = Math.random();
         const type = r < 0.28 ? 'pig' : r < 0.56 ? 'sheep' : r < 0.8 ? 'cow' : 'chicken';
         spawnMobAt(x, z, type);
+      }
+    }
+    // —— 敌对生物生成：夜晚（或黑暗处）+ 距玩家 20-40 格 + 上限 8 只 ——
+    const daylight = dayTime > 1000 && dayTime < 11500;
+    const hostileCount = mobs.filter(m => m.hostile).length;
+    if (!dead && !daylight && hostileCount < 8) {
+      const a = Math.random() * Math.PI * 2, d = 20 + Math.random() * 20;
+      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+      const h = heightAt(x, z);
+      if (h > SEA + 1 && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z)) && getBlock(x, h + 1, z) === 0) {
+        const raw = getLightRaw(x, h + 1, z);
+        const dark = (raw & 15) < 8 && (!daylight || (raw >> 4) < 8); // 方块光低，且非白天日光直射
+        if (dark) spawnMobAt(x, z, Math.random() < 0.6 ? 'zombie' : 'skeleton');
       }
     }
   }

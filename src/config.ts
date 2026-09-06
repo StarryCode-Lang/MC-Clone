@@ -11,7 +11,12 @@
    CONFIG
 ============================================================ */
 export const params = new URLSearchParams(location.search);
-export const SEED = (parseInt(params.get('seed'), 10) || 1337) >>> 0;
+export let FANTASY_WORLD = params.get('world') === 'fantasy' || params.has('struct');
+export function _setFantasyWorld(value: boolean) { FANTASY_WORLD = value; }
+export const SEED_STORAGE_KEY = FANTASY_WORLD ? 'mc_seed' : 'mc_seed_natural';
+const requestedSeed = Number.parseInt(params.get('seed') || '', 10);
+const storedSeed = (() => { try { return Number.parseInt(localStorage.getItem(SEED_STORAGE_KEY) || '', 10); } catch { return NaN; } })();
+export const SEED = (Number.isFinite(requestedSeed) ? requestedSeed : Number.isFinite(storedSeed) ? storedSeed : 1337) >>> 0;
 export const AUTOTEST = params.get('autotest') === '1';
 export const CHUNK = 16, H = 512, SEA = 34;        // chunk size, world height (512 格以容纳直插云端的巨构), sea level
 export let RD = Math.min(128, Math.max(6, parseInt(params.get('rd'), 10) || 96)); // 渲染距离（区块）；96 区块 = 1536 格，地平线层再向外延伸 50%
@@ -32,11 +37,22 @@ export let fpFallback = false;       // 第三人称相机入石时本帧回退�
 export let curBright = 1;           // 当前世界亮度（粒子等使用）
 // 用户设置（localStorage 持久化，设置界面可实时调整）
 // res: 0 = 原生分辨率（跟随 devicePixelRatio，推荐）；>0 = 固定超采样倍率
+// rm: 减弱动效（无障碍）；tsens: 触屏视角灵敏度倍率
 export const settings = Object.assign(
-  { res: 0, sens: 1, fov: 75, bob: 1, vol: 0.55, lang: 'zh', rd: 96, smaa: true },
-  (() => { try { return JSON.parse(localStorage.getItem('mc_settings') || '{}'); } catch (e) { return {}; } })()
+  { res: 0, sens: 1, tsens: 1, fov: 75, bob: 1, vol: 0.55, lang: 'zh', rd: 96, smaa: true, rm: false },
+  (() => {
+    let stored: any = {};
+    try { stored = JSON.parse(localStorage.getItem('mc_settings') || '{}') || {}; } catch (e) { stored = {}; }
+    // 减弱动效：首次运行（从未保存过该偏好）时跟随系统 prefers-reduced-motion 自动开启
+    if (stored.rm === undefined && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) stored.rm = true;
+    return stored;
+  })()
 );
 export function effRes() { return settings.res > 0 ? settings.res : (typeof devicePixelRatio !== 'undefined' ? devicePixelRatio || 1 : 1); }
+// 减弱动效（无障碍）：开启时禁用行走镜头摆动、降低降水粒子密度/更新率等屏幕动效
+export function reducedMotion() { return settings.rm === true; }
+// 触屏视角灵敏度倍率（异常/缺省回退 1，保持原有手感）
+export function touchSens() { return typeof settings.tsens === 'number' && settings.tsens > 0 ? settings.tsens : 1; }
 // 设置标准整体上调（仅一次）：v2 视距 ≥96；v3 渲染分辨率改原生（超采样交给 SMAA），旧的超采样默认值迁回原生
 try {
   if (localStorage.getItem('mc_setver') !== '3') {
@@ -57,20 +73,25 @@ const I18N = {
     menuHint: 'V 切换生存 / 创造 · E 物品库 · 双击空格飞行 · F5 视角 · M 音效',
     settingsTitle: '设 置', helpTitle: '帮 助',
     setRes: '渲染分辨率', setSens: '视角灵敏度', setFov: '视野 (FOV)', setBob: '镜头摆动', setVol: '音效音量', setLang: '语言 Language', setRdL: '视距（渲染距离）', setSmaa: '清晰度增强 (SMAA)',
+    setRm: '减弱动效', setTsens: '触屏视角灵敏度',
     res0: '原生分辨率（推荐）', res1: '标准（100%，最快）', res15: '高清（150% 超采样）', res2: '超清（200% 超采样）', res3: '极致（300% 超采样，需强显卡）',
     rd8: '近（8 区块）', rd12: '中等（12 区块）', rd16: '远（16 区块）', rd24: '超远（24 区块）', rd32: '极远（32 区块）', rd48: '无尽（48 区块）', rd64: '天际（64 区块 = 1024 格）', rd96: '苍穹（96 区块 = 1536 格，推荐）', rd128: '无穷（128 区块 = 2048 格，需强机）',
     on: '开', off: '关',
     death: '你死了！', respawn: '重 生',
     invTitle: '创造模式物品库',
     invHint: '点击物品 → 放入当前选中的快捷栏格子（数字键 / 滚轮切换格子） · 按 E 关闭',
-    causeFall: '摔落', causeDrown: '溺水', causeStarve: '饥饿',
+    causeFall: '摔落', causeDrown: '溺水', causeStarve: '饥饿', causeZombie: '被僵尸袭击', causeArrow: '被骷髅射中', causeLava: '熔岩灼烧',
     causeFmt: '死因：{0}', chestLoot: '从宝箱中找到了战利品！',
+    btnNewWorld: '新世界', sleepDay: '现在还睡不着——只能在夜晚入睡', sleepOk: '一觉睡到天亮', respawnSet: '重生点已设置',
+    chestTitle: '箱 子', chestHint: '点击取放物品 · Shift+点击 快速移动 · E / Esc 关闭',
+    furnaceTitle: '熔 炉', furnaceHint: '上方投入矿物/食物 · 下方放入燃料 · E / Esc 关闭',
+    craftTitle: '合 成', craftHint: '消耗背包材料点击合成 · E / Esc 关闭', craftMake: '合成了 {0}', craftNo: '材料不足',
     mapTitle: '地 图', mapHint: 'Tab 关闭 · 白箭头 = 你 · 红点 = 出生点 · 彩色图标 = 遍布世界的村庄与奇观',
     goSpawn: '回到出生点', toastSpawn: '已回到出生点', toastBorder: '已抵达世界边界',
     bPlains: '平原', bSnow: '雪原', bSwamp: '沼泽', bJungle: '丛林', facingL: '朝向', biomeL: '群系', weatherL: '天气', weatherClear: '晴朗',
     hMove: 'W A S D', hMoveD: '移动', hLook: '鼠标', hLookD: '转动视角',
     hJump: '空格', hJumpD: '跳跃 / 上浮 / 飞行上升', hShore: '游泳贴岸', hShoreD: '自动跃出水面（可跳上岸）',
-    hShift: 'Shift', hShiftD: '按住加速（默认）/ 双击切换减速模式后按住=潜行防坠落 / 飞行加速', hCtrl: 'Ctrl', hCtrlD: '疾跑 / 飞行下降',
+    hShift: 'Shift', hShiftD: '按住潜行、防止走落边缘 / 飞行下降', hCtrl: 'Ctrl', hCtrlD: '疾跑 / 飞行加速',
     hDblW: '双击 W', hDblWD: '疾跑（官方方式）', hQ: 'Q', hQD: '丢弃手中物品', hBow: '长按右键（持弓）', hBowD: '拉弓蓄力，松开放箭（蓄力越久越快越强）',
     hDbl: '双击空格', hDblD: '飞行开关（创造模式）',
     hMine: '按住鼠标左键', hMineD: '挖掘方块（创造模式即点即破）', hAtk: '左键（对准动物）', hAtkD: '攻击（动物会逃跑）',
@@ -87,7 +108,7 @@ const I18N = {
     view0: '第一人称视角', view1: '第三人称视角（背后）', view2: '第三人称视角（正面）',
     wSunny: '天气转晴', wCloudy: '多云', wFog: '起雾了', wHeavyFog: '大雾弥漫', wOvercast: '天色阴沉', wRain: '下雨了', wSnow: '下雪了',
     dbgMode: '模式', dbgTime: '时间', dbgLook: '指向', dbgChunks: '区块', dbgMeshed: '已渲染', dbgCached: '已缓存',
-    mSurv: '生存', mCreat: '创造', flyTag: '飞行',
+    mSurv: '生存', mCreat: '创造', flyTag: '飞行', tOpen: '开',
   },
   en: {
     play: 'Play', continueGame: 'Resume', settings: 'Settings', help: 'Help', back: 'Back',
@@ -95,20 +116,25 @@ const I18N = {
     menuHint: 'V survival/creative · E inventory · double-Space fly · F5 view · M sound',
     settingsTitle: 'Settings', helpTitle: 'Help',
     setRes: 'Resolution', setSens: 'Sensitivity', setFov: 'FOV', setBob: 'View Bobbing', setVol: 'Volume', setLang: '语言 Language', setRdL: '视距 Render Distance', setSmaa: 'Clarity boost (SMAA)',
+    setRm: 'Reduced Motion', setTsens: 'Touch Look Sensitivity',
     res0: 'Native resolution (recommended)', res1: 'Standard (100%, fastest)', res15: 'High (150% supersample)', res2: 'Ultra (200% supersample)', res3: 'Extreme (300%)',
     rd8: 'Near (8 chunks)', rd12: 'Medium (12 chunks)', rd16: 'Far (16 chunks)', rd24: 'Ultra (24 chunks)', rd32: 'Extreme (32 chunks)', rd48: 'Endless (48 chunks)', rd64: 'Horizon (64 chunks = 1024 blocks)', rd96: 'Skyline (96 chunks = 1536 blocks, recommended)', rd128: 'Boundless (128 chunks = 2048 blocks)',
     on: 'On', off: 'Off',
     death: 'You Died!', respawn: 'Respawn',
     invTitle: 'Creative Inventory',
     invHint: 'Click an item → goes to the selected hotbar slot (1-9 / scroll to switch) · E to close',
-    causeFall: 'fall damage', causeDrown: 'drowning', causeStarve: 'starvation',
+    causeFall: 'fall damage', causeDrown: 'drowning', causeStarve: 'starvation', causeZombie: 'slain by a zombie', causeArrow: 'shot by a skeleton', causeLava: 'burned by lava',
     causeFmt: 'Cause: {0}', chestLoot: 'Found loot in the chest!',
+    btnNewWorld: 'New World', sleepDay: "Can't sleep now — only at night", sleepOk: 'Slept until morning', respawnSet: 'Respawn point set',
+    chestTitle: 'Chest', chestHint: 'Click to take/place · Shift+click quick move · E / Esc to close',
+    furnaceTitle: 'Furnace', furnaceHint: 'Ores/food on top · fuel below · E / Esc to close',
+    craftTitle: 'Crafting', craftHint: 'Click a recipe to craft from your items · E / Esc to close', craftMake: 'Crafted {0}', craftNo: 'Missing materials',
     mapTitle: 'Map', mapHint: 'Tab close · white arrow = you · red dot = spawn · colored marks = villages & wonders everywhere',
     goSpawn: 'Return to Spawn', toastSpawn: 'Teleported to spawn point', toastBorder: 'World border reached',
     bPlains: 'Plains', bSnow: 'Snowfield', bSwamp: 'Swamp', bJungle: 'Jungle', facingL: 'Facing', biomeL: 'Biome', weatherL: 'Weather', weatherClear: 'Clear',
     hMove: 'W A S D', hMoveD: 'Move', hLook: 'Mouse', hLookD: 'Look around',
     hJump: 'Space', hJumpD: 'Jump / swim up / fly up', hShore: 'Swim to shore', hShoreD: 'Auto vault onto land',
-    hShift: 'Shift', hShiftD: 'Hold to sprint (default) / double-tap toggles slow mode (hold = sneak, edge-safe) / fly boost', hCtrl: 'Ctrl', hCtrlD: 'Sprint / fly down',
+    hShift: 'Shift', hShiftD: 'Hold to sneak, stay at edges / descend in flight', hCtrl: 'Ctrl', hCtrlD: 'Sprint / fly faster',
     hDblW: 'Double-tap W', hDblWD: 'Sprint (official way)', hQ: 'Q', hQD: 'Drop held item',
     hDbl: 'Double-Space', hDblD: 'Toggle fly (creative)',
     hMine: 'Hold Left Click', hMineD: 'Mine block (instant in creative)', hAtk: 'Left click (on animal)', hAtkD: 'Attack (animals flee)',
@@ -125,7 +151,7 @@ const I18N = {
     view0: 'First person', view1: 'Third person (behind)', view2: 'Third person (front)',
     wSunny: 'Clearing up', wCloudy: 'Cloudy', wFog: 'Fog rolling in', wHeavyFog: 'Dense fog', wOvercast: 'Overcast', wRain: 'Raining', wSnow: 'Snowing',
     dbgMode: 'Mode', dbgTime: 'Time', dbgLook: 'Looking at', dbgChunks: 'Chunks', dbgMeshed: 'meshed', dbgCached: 'cached',
-    mSurv: 'Survival', mCreat: 'Creative', flyTag: 'flying',
+    mSurv: 'Survival', mCreat: 'Creative', flyTag: 'flying', tOpen: 'Open',
   }
 };
 export function T(k) { return (I18N[lang] && I18N[lang][k]) || I18N.zh[k] || k; }

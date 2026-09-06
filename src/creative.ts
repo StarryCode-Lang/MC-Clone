@@ -1,10 +1,11 @@
+import { IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER, IT_WHEAT, IT_FLINT, IT_GLOWSTONE_DUST, IT_BOOK, IT_STRING, IT_ARROW } from './blocks';
 /* 我的世界 — 网页版
  * 创造模式物品库 + 像素图标工具
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
 import { T, _setCreative, _setFlying, creative, dead, flying } from './config';
-import { BEDROCK, BOOKSHELF, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, GLASS, GLOWSTONE, GOLD_BLOCK, GRASS, GRAVEL, ICE, IRON_BLOCK, IRON_ORE, ITEMS, IT_APPLE, IT_AXE_D, IT_AXE_I, IT_BOW, IT_BREAD, IT_BUCKET, IT_BUCKET_W, IT_CARROT, IT_CHESTPLATE, IT_COAL, IT_COD, IT_EGG, IT_FEATHER, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_PORKCHOP, IT_ROD, IT_SEEDS, IT_SHEARS, IT_SHOVEL_D, IT_SHOVEL_I, IT_SNOWBALL, IT_STEAK, IT_SWORD_D, IT_SWORD_G, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LEAVES, LOG, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_BLUE, WOOL_RED, WOOL_WHITE, isItem, nameOf } from './blocks';
+import { BED, BEDROCK, BOOKSHELF, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_BLOCK, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRAVEL, ICE, IRON_BLOCK, IRON_ORE, ITEMS, IT_APPLE, IT_AXE_D, IT_AXE_G, IT_AXE_I, IT_BEEF_RAW, IT_BONE, IT_BOW, IT_BREAD, IT_BUCKET, IT_BUCKET_W, IT_CARROT, IT_CHESTPLATE, IT_COAL, IT_COD, IT_COD_COOKED, IT_COPPER_INGOT, IT_DIAMOND, IT_EGG, IT_EMERALD, IT_FEATHER, IT_FLESH, IT_GAPPLE, IT_GOLD_INGOT, IT_HELMET, IT_IRON_INGOT, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_PORK_RAW, IT_PORKCHOP, IT_ROD, IT_SEEDS, IT_SHEARS, IT_SHOVEL_D, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SNOWBALL, IT_STEAK, IT_STICK, IT_SWORD_D, IT_SWORD_G, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LAVA, LEAVES, LOG, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_BLUE, WOOL_RED, WOOL_WHITE, isItem, nameOf } from './blocks';
 import { keys } from './player';
 import { makeIcon, selIdx, slots, updateHeld, updateHotbar } from './inventory';
 import { _setMouseL, _setMouseR, lockPointer, locked, mouseL, mouseR, overlayEl } from './input';
@@ -335,8 +336,116 @@ const ITEM_MAPS = {
     '............',
     '............',
   ],
+  bone: [
+    '..........X.',
+    '.........XX.',
+    '.XX.....XXx.',
+    '.XXX...XXXx.',
+    '..XXX.XXXx..',
+    '...XXXXXx...',
+    '....XXXx....',
+    '...XXXXXx...',
+    '..XXX.XXXx..',
+    '.XX.....Xx..',
+    '............',
+    '............',
+  ],
+  /* —— 熔炉配套物品 —— */
+  ingot: [
+    '............',
+    '............',
+    '............',
+    '...XXXXXX...',
+    '..XxXXXXXX..',
+    '.XXXXXXXXXo.',
+    '.XXXXXXXXo..',
+    '..XXXXXXo...',
+    '..ooooooo...',
+    '............',
+    '............',
+    '............',
+  ],
+  stick: [
+    '..........X.',
+    '.........XX.',
+    '........Xx..',
+    '.......XX...',
+    '......XX....',
+    '.....Xx.....',
+    '....XX......',
+    '...XX.......',
+    '..Xx........',
+    '.XX.........',
+    '.X..........',
+    '............',
+  ],
+  meatRaw: [
+    '............',
+    '...XXXXX....',
+    '..XXxxxXX...',
+    '.XXxHHxXXX..',
+    '.XXxxHxxxxo.',
+    '.XXxxxXXXXo.',
+    '..XXxXXXXo..',
+    '...XXXXXo...',
+    '............',
+    '............',
+    '............',
+    '............',
+  ],
+  fishCooked: [
+    '............',
+    '............',
+    '...XXXXX....',
+    '..XKXXXXXX..',
+    '.XXXXXXXXXK.',
+    '.XXXXXXXXXK.',
+    '..XxXXXXXX..',
+    '...XXXXX....',
+    '............',
+    '............',
+    '............',
+    '............',
+  ],
+  /* —— 矿物材料（钻石 / 绿宝石宝石切面）—— */
+  gem: [
+    '............',
+    '....XXXX....',
+    '...XxXXXo...',
+    '..XXxXXXXo..',
+    '.XXXXXXXXXo.',
+    '..XXXXXXXo..',
+    '...XXXXXo...',
+    '....XXXo....',
+    '.....Xo.....',
+    '............',
+    '............',
+    '............',
+  ],
 };
+// 同图异色：金锭/铜锭复用锭形，绿宝石复用宝石切面
+(ITEM_MAPS as any).ingotG = ITEM_MAPS.ingot;
+(ITEM_MAPS as any).ingotC = ITEM_MAPS.ingot;
+(ITEM_MAPS as any).emerald = ITEM_MAPS.gem;
+Object.assign(ITEM_MAPS, {
+  bone: ['.........XX.','........XXX.','........Xx..','.......Xx...','......Xx....','.....Xx.....','....Xx......','...Xx.......','.XXXx.......','.XX.........','............','............'],
+  rawIron: ITEM_MAPS.coal, rawGold: ITEM_MAPS.coal, rawCopper: ITEM_MAPS.coal,
+  flint: ITEM_MAPS.coal, glowDust: ITEM_MAPS.seeds,
+  wheatItem: ['..X.X.X.....','..xXxXx.....','...XXX......','..XxXxX.....','...XXX......','....H.......','....H.......','...HH.......','...H........','...H........','............','............'],
+  book: ['............','...XXXXXX...','..XXXXXXX...','.XXXXXXXX...','.XSSSSSSX...','.XSSSSSSX...','.XSSSSSSX...','.XSSSSSSX...','.XXXXXXXX...','..XXXXXXX...','............','............'],
+  string: ['............','...XXXX.....','..X....X....','..X.XX.X....','..X.X..X....','...X..X.....','......X.....','.....X......','...XX.......','..X.........','............','............'],
+  arrow: ['.........XXX','.........XX.','........X.X.','.......H....','......H.....','.....H......','....H.......','.S.H........','..SH........','.HS.........','S..S........','............'],
+});
 const ITEM_TONES = {
+  rawIron: { X: '#bba18c', x: '#e1c6aa' },
+  rawGold: { X: '#c99b37', x: '#f7d265' },
+  rawCopper: { X: '#b47350', x: '#6ca68b' },
+  flint: { X: '#3d3d42', x: '#77777d' },
+  glowDust: { X: '#cda33a', x: '#f4d36c' },
+  wheatItem: { X: '#b59535', x: '#ddc25b', H: '#827d2d' },
+  book: { X: '#825132', S: '#e2d8ad' },
+  string: { X: '#e1ded4' },
+  arrow: { X: '#b5b7ba', H: '#86643d', S: '#e5e2d9' },
   wood: { X: '#9a6b39', x: '#c49a5f', o: '#6e4a24', G: '#4a3620', H: '#5a3a1a', L: '#5a9e2a', S: '#e8e2d0' },
   stone: { X: '#8f8f8f', x: '#b8b8b8', o: '#646464', G: '#4a3620', H: '#5a3a1a', L: '#5a9e2a', S: '#e8e2d0' },
   diamond: { X: '#3dd6c4', x: '#9ff8ec', o: '#1f9e90', G: '#4a3620', H: '#5a3a1a', L: '#5a9e2a', S: '#e8e2d0' },
@@ -359,6 +468,17 @@ const ITEM_TONES = {
   bucket: { X: '#d8d8d8', x: '#f4f4f4', o: '#8a8a8a' },
   bucketW: { X: '#d8d8d8', x: '#f4f4f4', o: '#8a8a8a', W: '#3a6ad0' },
   chestplate: { X: '#d8d8d8', x: '#f4f4f4' },
+  bone: { X: '#e8e4d8', x: '#f8f4e8' },
+  /* —— 熔炉配套物品配色（铁锭 / 生肉 / 熟鱼 / 木棍）—— */
+  ingot: { X: '#d8d8d8', x: '#f4f4f4', o: '#9a9a9a' },
+  meatRaw: { X: '#e08a7a', x: '#f4b8a8', H: '#f4d8c8', o: '#b85a48' },
+  fishCooked: { X: '#c8863a', x: '#e8ac5c', K: '#6a4218' },
+  stick: { X: '#9a6b39', x: '#c49a5f' },
+  /* —— 矿物材料 / 新工具配色 —— */
+  gem: { X: '#4aedd9', x: '#aef8ec', o: '#1f9e90' },
+  emerald: { X: '#2ac14a', x: '#8af08a', o: '#1a8a30' },
+  ingotG: { X: '#f2c53d', x: '#ffe98a', o: '#b8912a' },
+  ingotC: { X: '#e08040', x: '#f4b084', o: '#a05828' },
 };
 function itemTone(it) {
   if (ITEM_TONES[it.kind]) return ITEM_TONES[it.kind]; // 扩展物品按种类直接配色
@@ -393,14 +513,52 @@ function itemSpriteTexture(id) {
     t.magFilter = THREE.NearestFilter;
     t.minFilter = THREE.NearestFilter;
     t.generateMipmaps = false;
+    t.colorSpace = THREE.SRGBColorSpace;
     spriteTexCache.set(id, t);
   }
   return t;
 }
+const spriteMatCache = new Map();
 export function itemSpriteMaterial(id) {
-  return new THREE.MeshBasicMaterial({ map: itemSpriteTexture(id), transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
+  if (!spriteMatCache.has(id)) spriteMatCache.set(id, new THREE.MeshBasicMaterial({
+    map: itemSpriteTexture(id), alphaTest: 0.5, side: THREE.DoubleSide,
+  }));
+  return spriteMatCache.get(id);
 }
-const CREATIVE_ITEMS = [GRASS, DIRT, STONE, COBBLE, MOSS_COBBLE, STONE_BRICKS, SANDSTONE, OBSIDIAN, COAL_ORE, IRON_ORE, DIAMOND_ORE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, PLANKS, LOG, LEAVES, BOOKSHELF, GLASS, BRICKS, GLOWSTONE, SAND, GRAVEL, SNOW, ICE, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, WATER, BEDROCK, CANDLE, TORCH, TALL_GRASS, DANDELION, POPPY, WHEAT, CHEST, IT_SWORD_W, IT_SWORD_S, IT_SWORD_I, IT_SWORD_G, IT_SWORD_D, IT_PICK_W, IT_PICK_S, IT_PICK_I, IT_PICK_G, IT_PICK_D, IT_AXE_I, IT_AXE_D, IT_SHOVEL_I, IT_SHOVEL_D, IT_HELMET, IT_CHESTPLATE, IT_APPLE, IT_GAPPLE, IT_BREAD, IT_PORKCHOP, IT_STEAK, IT_CARROT, IT_COD, IT_COAL, IT_FEATHER, IT_SNOWBALL, IT_EGG, IT_PEARL, IT_SHEARS, IT_ROD, IT_BUCKET, IT_BUCKET_W, IT_SEEDS, IT_BOW];
+const spriteGeoCache = new Map();
+// Extrude the opaque silhouette so tools remain visible edge-on. Shared by
+// first-person hands, third-person hands and dropped item entities.
+export function itemSpriteGeometry(id) {
+  if (spriteGeoCache.has(id)) return spriteGeoCache.get(id);
+  const cv = iconFor(id), w = cv.width, h = cv.height;
+  const pixels = cv.getContext('2d').getImageData(0, 0, w, h).data;
+  const positions = [], uvs = [], indices = [];
+  const quad = (corners, tex) => {
+    const v = positions.length / 3;
+    for (const c of corners) positions.push(...c);
+    for (const t of tex) uvs.push(...t);
+    indices.push(v, v+1, v+2, v, v+2, v+3);
+  };
+  const depth = 1 / 32;
+  for (const z of [-depth, depth]) quad([[-0.5,-0.5,z],[0.5,-0.5,z],[0.5,0.5,z],[-0.5,0.5,z]], [[0,0],[1,0],[1,1],[0,1]]);
+  const opaque = (x,y) => x >= 0 && y >= 0 && x < w && y < h && pixels[(y*w+x)*4+3] >= 128;
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+    if (!opaque(x,y)) continue;
+    const x0=x/w-0.5,x1=(x+1)/w-0.5,y0=0.5-(y+1)/h,y1=0.5-y/h;
+    const tex = Array.from({length:4},()=>[(x+0.5)/w,1-(y+0.5)/h]);
+    if (!opaque(x-1,y)) quad([[x0,y0,-depth],[x0,y0,depth],[x0,y1,depth],[x0,y1,-depth]],tex);
+    if (!opaque(x+1,y)) quad([[x1,y0,depth],[x1,y0,-depth],[x1,y1,-depth],[x1,y1,depth]],tex);
+    if (!opaque(x,y-1)) quad([[x0,y1,depth],[x1,y1,depth],[x1,y1,-depth],[x0,y1,-depth]],tex);
+    if (!opaque(x,y+1)) quad([[x0,y0,-depth],[x1,y0,-depth],[x1,y0,depth],[x0,y0,depth]],tex);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+  geo.setIndex(indices); geo.computeVertexNormals();
+  spriteGeoCache.set(id,geo);
+  return geo;
+}
+const CREATIVE_ITEMS = [IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER, IT_WHEAT, IT_FLINT, IT_GLOWSTONE_DUST, IT_BOOK, IT_STRING, IT_ARROW, GRASS, DIRT, STONE, COBBLE, MOSS_COBBLE, STONE_BRICKS, SANDSTONE, OBSIDIAN, COAL_ORE, IRON_ORE, COPPER_ORE, GOLD_ORE, DIAMOND_ORE, EMERALD_ORE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, COPPER_BLOCK, EMERALD_BLOCK, QUARTZ, PLANKS, LOG, LEAVES, BOOKSHELF, GLASS, BRICKS, GLOWSTONE, SAND, GRAVEL, SNOW, ICE, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, WATER, LAVA, BEDROCK, CANDLE, TORCH, TALL_GRASS, DANDELION, POPPY, WHEAT, CHEST, FURNACE, BED, IT_SWORD_W, IT_SWORD_S, IT_SWORD_I, IT_SWORD_G, IT_SWORD_D, IT_PICK_W, IT_PICK_S, IT_PICK_I, IT_PICK_G, IT_PICK_D, IT_AXE_I, IT_AXE_G, IT_AXE_D, IT_SHOVEL_W, IT_SHOVEL_S, IT_SHOVEL_I, IT_SHOVEL_G, IT_SHOVEL_D, IT_HELMET, IT_CHESTPLATE, IT_APPLE, IT_GAPPLE, IT_BREAD, IT_PORK_RAW, IT_PORKCHOP, IT_BEEF_RAW, IT_STEAK, IT_CARROT, IT_COD, IT_COD_COOKED, IT_FLESH, IT_BONE, IT_COAL, IT_IRON_INGOT, IT_GOLD_INGOT, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_STICK, IT_FEATHER, IT_SNOWBALL, IT_EGG, IT_PEARL, IT_SHEARS, IT_ROD, IT_BUCKET, IT_BUCKET_W, IT_SEEDS, IT_BOW];
 for (const id of CREATIVE_ITEMS) {
   const d = document.createElement('div');
   d.className = 'invSlot';
@@ -452,9 +610,9 @@ export function makePixIcon(map, colors, half?, scale?) {
   for (const [ox, oy] of offs) {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const ch = map[y][x];
-      if (ch === '.') continue;
+      if (!ch || ch === '.') continue;
       if (half && x >= Math.ceil(w / 2)) continue;
-      g.fillStyle = (ox === 0 && oy === 0) ? colors[ch] : '#1c1c1c';
+      g.fillStyle = (ox === 0 && oy === 0) ? (colors[ch] || '#1c1c1c') : '#1c1c1c';
       g.fillRect(1 + x * s + ox, 1 + y * s + oy, s, s);
     }
   }

@@ -1,0 +1,167 @@
+// 方块表漂移检查（node 直连，Node 24 类型剥离 import src/blocktables.ts）
+// 权威表 = src/blocktables.ts（与 src/wasm/kernel.ts 的表构建语义一致，而 kernel.ts 又以 src/blocks.ts 的
+// OPAQUE / EMISSION / lightBlocks / lightExtra 为源）。
+// 被检副本：
+//   1. src/blocks.ts —— 静态解析源码，验证 ID / OPAQUE / EMISSION 与 blocktables 无漂移；
+//   2. tools/delta_test.mjs —— 静态解析其硬拷贝的 flags / lb / le / em / lc / IDS，逐项比对。
+// 任何漂移 → 明细输出 + 非零退出码。
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, '..');
+const BT = await import(new URL('../src/blocktables.ts', import.meta.url).href);
+
+let failures = 0;
+const fail = (msg) => { failures++; console.error('DRIFT: ' + msg); };
+const ok = (msg) => console.log('  ok  ' + msg);
+
+/* ---------- 1. src/blocks.ts（源码静态解析） ---------- */
+const blocksSrc = fs.readFileSync(path.join(root, 'src', 'blocks.ts'), 'utf8');
+
+// 1a. ID 常量
+const idsFromBlocks = {};
+const idLineRe = /export const ([A-Z_0-9]+) = (\d+)([^;\n]*)/g;
+let m;
+while ((m = idLineRe.exec(blocksSrc))) {
+  idsFromBlocks[m[1]] = +m[2];
+  const rest = m[3] || '';
+  const chainRe = /([A-Z_0-9]+) = (\d+)/g;
+  let c;
+  while ((c = chainRe.exec(rest))) idsFromBlocks[c[1]] = +c[2];
+}
+const btIds = { AIR: BT.AIR, GRASS: BT.GRASS, DIRT: BT.DIRT, STONE: BT.STONE, LOG: BT.LOG, LEAVES: BT.LEAVES, WATER: BT.WATER, SAND: BT.SAND, BEDROCK: BT.BEDROCK,
+  PLANKS: BT.PLANKS, COBBLE: BT.COBBLE, GLASS: BT.GLASS, BRICKS: BT.BRICKS, GLOWSTONE: BT.GLOWSTONE, GRAVEL: BT.GRAVEL,
+  STONE_BRICKS: BT.STONE_BRICKS, SANDSTONE: BT.SANDSTONE, COAL_ORE: BT.COAL_ORE, IRON_ORE: BT.IRON_ORE, DIAMOND_ORE: BT.DIAMOND_ORE,
+  TALL_GRASS: BT.TALL_GRASS, DANDELION: BT.DANDELION, POPPY: BT.POPPY, CANDLE: BT.CANDLE,
+  SNOW: BT.SNOW, GRASS_SWAMP: BT.GRASS_SWAMP, GRASS_JUNGLE: BT.GRASS_JUNGLE, ICE: BT.ICE, WHEAT: BT.WHEAT, CHEST: BT.CHEST,
+  MOSS_COBBLE: BT.MOSS_COBBLE, IRON_BLOCK: BT.IRON_BLOCK, GOLD_BLOCK: BT.GOLD_BLOCK, DIAMOND_BLOCK: BT.DIAMOND_BLOCK, QUARTZ: BT.QUARTZ,
+  OBSIDIAN: BT.OBSIDIAN, BOOKSHELF: BT.BOOKSHELF, WOOL_WHITE: BT.WOOL_WHITE, WOOL_RED: BT.WOOL_RED, WOOL_BLUE: BT.WOOL_BLUE, PUMPKIN: BT.PUMPKIN,
+  TORCH: BT.TORCH, TORCH_PX: BT.TORCH_PX, TORCH_NX: BT.TORCH_NX, TORCH_PZ: BT.TORCH_PZ, TORCH_NZ: BT.TORCH_NZ };
+console.log('[1] src/blocks.ts ID 常量 vs src/blocktables.ts');
+const idNames = Object.keys(btIds);
+const missing = idNames.filter(n => !(n in idsFromBlocks));
+if (missing.length) fail(`blocks.ts 缺少 ID 常量: ${missing.join(',')}`);
+for (const n of idNames.filter(n => n in idsFromBlocks)) {
+  if (idsFromBlocks[n] !== btIds[n]) fail(`blocks.ts ${n}=${idsFromBlocks[n]} ≠ blocktables ${btIds[n]}`);
+}
+if (!failures) ok(`${idNames.length} 个块 ID 全部一致`);
+
+// 1b. OPAQUE 列表
+const opqMatch = blocksSrc.match(/for \(const id of \[([^\]]+)\]\) OPAQUE\[id\] = 1;/);
+if (!opqMatch) { fail('blocks.ts OPAQUE 列表解析失败'); }
+else {
+  const names = opqMatch[1].split(',').map(s => s.trim());
+  const ids = names.map(n => idsFromBlocks[n]);
+  const btSet = new Set(BT.OPAQUE_IDS);
+  const onlyBlocks = ids.filter(t => !btSet.has(t));
+  const onlyBt = [...btSet].filter(t => !ids.includes(t));
+  console.log('[2] blocks.ts OPAQUE vs blocktables OPAQUE_IDS');
+  if (onlyBlocks.length || onlyBt.length) {
+    const name = t => Object.entries(btIds).find(([, v]) => v === t)?.[0] || ('#' + t);
+    if (onlyBlocks.length) fail(`仅在 blocks.ts OPAQUE: ${onlyBlocks.map(name).join(',')}`);
+    if (onlyBt.length) fail(`仅在 blocktables OPAQUE_IDS: ${onlyBt.map(name).join(',')}`);
+  } else ok(`${ids.length} 个不透明块一致`);
+}
+
+// 1c. EMISSION
+const btEm = Object.fromEntries(Object.entries(BT.EMISSION_TABLE).map(([k, v]) => [+k, v]));
+const emBlocks = {};
+const emRe = /EMISSION\[([A-Z_0-9]+)\]( = EMISSION\[([A-Z_0-9]+)\])* = (\d+);/g;
+const emChainRe = /EMISSION\[([A-Z_0-9]+)\](?:\s*=\s*EMISSION\[([A-Z_0-9]+)\])*\s*=\s*(\d+);/g;
+// 解析链式赋值行：EMISSION[A] = EMISSION[B] = ... = N;
+for (const line of blocksSrc.split('\n')) {
+  if (!line.includes('EMISSION[')) continue;
+  const names = [...line.matchAll(/EMISSION\[([A-Z_0-9]+)\]/g)].map(x => x[1]);
+  const val = line.match(/=\s*(\d+)\s*;/);
+  if (val) for (const n of names) emBlocks[idsFromBlocks[n]] = +val[1];
+}
+console.log('[3] blocks.ts EMISSION vs blocktables EMISSION_TABLE');
+{
+  const keys = new Set([...Object.keys(emBlocks).map(Number), ...Object.keys(btEm).map(Number)]);
+  let bad = 0;
+  for (const k of keys) {
+    if (emBlocks[k] !== btEm[k]) { fail(`EMISSION[${k}] blocks=${emBlocks[k]} ≠ blocktables=${btEm[k]}`); bad++; }
+  }
+  if (!bad) ok(`${Object.keys(btEm).length} 个光源等级一致`);
+}
+
+/* ---------- 2. tools/delta_test.mjs 硬拷贝 ---------- */
+const deltaSrc = fs.readFileSync(path.join(root, 'tools', 'delta_test.mjs'), 'utf8');
+console.log('[4] tools/delta_test.mjs 硬拷贝 vs blocktables（内核权威）');
+
+// 2a. IDS
+const idsLen = deltaSrc.match(/length: (\d+)/), idsPush = deltaSrc.match(/IDS\.push\((\d+)\)/);
+if (!idsLen || !idsPush) fail('delta_test IDS 解析失败');
+else {
+  const ids = Array.from({ length: +idsLen[1] }, (_, i) => i); ids.push(+idsPush[1]);
+  if (JSON.stringify(ids) === JSON.stringify(BT.GEN_IDS)) ok(`GEN_IDS 一致（${ids.length} 项）`);
+  else fail(`GEN_IDS 漂移: delta=${JSON.stringify(ids)} vs blocktables=${JSON.stringify(BT.GEN_IDS)}`);
+}
+
+// 2b. OPAQUE_SET → flags bit0
+const opqSet = deltaSrc.match(/OPAQUE_SET = new Set\(\[([^\]]*)\]\)/);
+if (!opqSet) fail('delta_test OPAQUE_SET 解析失败');
+else {
+  const ids2 = opqSet[1].split(',').map(s => +s.trim()).filter(t => !Number.isNaN(t));
+  const btOpq = new Set(BT.OPAQUE_IDS);
+  const onlyDelta = ids2.filter(t => !btOpq.has(t));
+  const onlyBt = [...btOpq].filter(t => !ids2.includes(t));
+  if (onlyDelta.length || onlyBt.length) {
+    const name = t => Object.entries(btIds).find(([, v]) => v === t)?.[0] || ('#' + t);
+    fail(`flags bit0 (OPAQUE) 漂移 —— delta_test 缺少: ${onlyBt.map(name).join(',') || '无'}；delta_test 多出: ${onlyDelta.map(name).join(',') || '无'}（wasm/kernel.ts 以 blocks.ts OPAQUE 为源，delta_test 硬拷贝已过期）`);
+  } else ok('OPAQUE_SET 一致');
+}
+
+// 2c. lb / le / em
+// lb：与 delta_test 一致地由其 OPAQUE_SET 推导（lb = OPAQUE && t!==LEAVES）
+const leLines = [...deltaSrc.matchAll(/le\[(\d+)\] = (\d+)/g)];
+const emLines = [...deltaSrc.matchAll(/em\[(\d+)\] = (\d+)/g)].map(x => [+x[1], +x[2]]);
+const emChain = [...deltaSrc.matchAll(/em\[(\d+)\] = em\[(\d+)\] = em\[(\d+)\] = em\[(\d+)\] = (\d+)/g)];
+const emDelta = {};
+if (!opqSet) fail('delta_test OPAQUE_SET 解析失败（lb 依赖之）');
+else {
+  const deltaOpqIds = opqSet[1].split(',').map(s => +s.trim()).filter(t => !Number.isNaN(t));
+  const btLb = new Set(BT.OPAQUE_IDS.filter(t => t !== BT.LEAVES));
+  const deltaLb = new Set(deltaOpqIds.filter(t => t !== BT.LEAVES)); // OPAQUE_SET.forEach(t => { if (t !== 5) lb[t] = 1 })
+  const onlyBt = [...btLb].filter(t => !deltaLb.has(t));
+  const onlyDelta = [...deltaLb].filter(t => !btLb.has(t));
+  if (onlyBt.length || onlyDelta.length) {
+    const name = t => Object.entries(btIds).find(([, v]) => v === t)?.[0] || ('#' + t);
+    fail(`lb（透光衰减块）漂移 —— kernel(lightBlocks) 含 ${onlyBt.length} 块未列入 delta_test；delta_test 多出: ${onlyDelta.map(name).join(',')}`);
+  } else ok('lb 一致');
+}
+if (!leLines.length) fail('delta_test le 解析失败');
+else {
+  // 权威 le = lightExtra：水(WATER)=2、树叶(LEAVES)=1
+  const btLe = new Uint8Array(256); btLe[BT.LEAVES] = 1; btLe[BT.WATER] = 2;
+  const deltaLe = new Uint8Array(256); for (const [, t, v] of leLines) deltaLe[+t] = +v;
+  let bad = 0;
+  for (let t = 0; t < 256; t++) if (deltaLe[t] !== btLe[t]) { fail(`le[${t}] delta=${deltaLe[t]} ≠ 权威=${btLe[t]}（lightExtra: WATER=2, LEAVES=1）`); bad++; }
+  if (!bad) ok('le 一致');
+}
+if (!emLines.length) fail('delta_test em 解析失败');
+else {
+  const deltaEm = {};
+  for (const [a, v] of emLines) deltaEm[a] = v;
+  for (const chain of emChain) for (const g of [1, 2, 3, 4]) deltaEm[+chain[g]] = +chain[5];
+  let bad = 0;
+  for (const [t, v] of Object.entries(BT.EMISSION_TABLE)) {
+    if (deltaEm[t] !== v) { fail(`em[${t}] delta=${deltaEm[t]} ≠ blocktables=${v}`); bad++; }
+  }
+  if (!bad) ok(`em 一致（${Object.keys(BT.EMISSION_TABLE).length} 项）`);
+}
+
+// 2d. lc 曲线（数值比对）
+{
+  let same = true;
+  for (let i = 0; i < 16; i++) {
+    const expect = Math.pow(0.8, 15 - i);
+    if (Math.abs(BT.LC[i] - expect) > 1e-6 * Math.max(1, expect)) { same = false; fail(`LC[${i}] 异常`); } // Float32 精度容差
+  }
+  if (same) ok('lc 亮度曲线一致（0.8^(15-l)）');
+}
+
+console.log(failures === 0 ? 'TABLE DRIFT CHECK: OK' : `TABLE DRIFT CHECK: ${failures} 处漂移（见上）`);
+process.exit(failures === 0 ? 0 : 1);

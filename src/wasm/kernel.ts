@@ -4,12 +4,13 @@
  */
 import wasmUrl from './mcvoxel.wasm?url';
 import { BLOCKS, OPAQUE, isPlant, isTorch, LC_T, EMISSION, lightBlocks, lightExtra,
-  WATER, GLASS, GLOWSTONE, CANDLE, TORCH } from '../blocks';
-import { tileUV } from '../tileuv';
+  WATER, GLASS, GLOWSTONE, CANDLE, TORCH, GOLD_ORE, COPPER_ORE, EMERALD_ORE } from '../blocks';
 
-// ID 顺序契约（与 rust/mcvoxel/src/mesher.rs 顶部一致）：索引 0..36 = 方块 ID 0..36，索引 37 = TORCH(41)
+// ID 顺序契约（与 rust/mcvoxel/src/mesher.rs 顶部一致）：索引 0..36 = 方块 ID 0..36，索引 37 = TORCH(41)，
+// 索引 38..40 = GOLD_ORE(49)/COPPER_ORE(50)/EMERALD_ORE(51)（worldgen.rs 矿石分支使用）
 const IDS_REAL = [0, 1, 2, 3, 4, 5, WATER, 7, 8, 9, 10, GLASS, 12, GLOWSTONE, 14,
-  15, 16, 17, 18, 19, 20, 21, 22, CANDLE, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, TORCH];
+  15, 16, 17, 18, 19, 20, 21, 22, CANDLE, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, TORCH,
+  GOLD_ORE, COPPER_ORE, EMERALD_ORE];
 
 const DATA_SZ = 16 * 16 * 512;
 
@@ -92,10 +93,13 @@ export async function loadKernel(seed: number, sea: number): Promise<any> {
   for (let t = 0; t < 256; t++) {
     const B = BLOCKS[t];
     if (!B || !B.tiles) continue;
+    // 图集"单元格坐标"（贪心合并用）：整数部分 = 贴图格 (cx, 5-cy)，小数部分 = 块内局部 [0,1]。
+    // 材质端以 floor/fract 重映射回图集内部（(floor+0.25+fract*0.5)/(8,6)），逐块纹理重复不变。
     for (let f = 0; f < 6; f++) {
-      const [u0, v0, u1, v1] = tileUV(B.tiles[f] ?? 0);
+      const tt = B.tiles[f] ?? 0;
+      const cx = tt % 8, cy = (tt / 8) | 0;
       const b = (t * 6 + f) * 4;
-      uv[b] = u0; uv[b + 1] = v0; uv[b + 2] = u1; uv[b + 3] = v1;
+      uv[b] = cx; uv[b + 1] = 7 - cy; uv[b + 2] = cx + 1; uv[b + 3] = 8 - cy;
     }
   }
   const lb = new Uint8Array(256), le = new Uint8Array(256), em = new Uint8Array(256);

@@ -4,12 +4,12 @@
  */
 import * as THREE from 'three';
 import { EYE, GRAVITY, JUMP_V, PH, PW, SEA, SPRINT, T, WALK, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, starveT, stepAcc, swimAcc } from './config';
-import { AIR, DIAMOND_BLOCK, ICE, PUMPKIN, SOLID, WATER, WOOL_BLUE, WOOL_RED, WOOL_WHITE } from './blocks';
+import { AIR, DIAMOND_BLOCK, ICE, LAVA, PUMPKIN, SOLID, WATER, WOOL_BLUE, WOOL_RED, WOOL_WHITE } from './blocks';
 import { heightAt, SPAWN, treeAt } from './worldgen';
 import { getBlock } from './world';
 import { showToast } from './creative';
 import { heldItem } from './menus';
-import { shiftMode, sprintLatch } from './input';
+import { sprintLatch } from './input';
 import { playNoise, sndLand, sndSplash, sndStep } from './audio';
 import { damage } from './survival';
 
@@ -21,7 +21,11 @@ export { SPAWN };
 ============================================================ */
 export const player = { pos: new THREE.Vector3(8.5, 50, 8.5), vel: new THREE.Vector3(), yaw: 0.65, pitch: -0.12, onGround: false, inWater: false, headInWater: false, health: 20, hunger: 20, air: 10 };
 export const keys: Record<string, boolean> = {};
+// 重生点：默认出生点；睡床可改（存档系统持久化）
+export let respawnPos: { x: number, y: number, z: number } | null = null;
+export function setRespawnPos(v) { respawnPos = v ? { x: v.x, y: v.y, z: v.z } : null; }
 export const KEY_ALIAS = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD' };
+let lavaT = 0; // 熔岩灼烧计时（与 drownT 同类的模块内累计器）
 player.pos.set(SPAWN.x, SPAWN.y + 0.02, SPAWN.z);
 
 export function isSolid(b) { return SOLID[b] === 1; }
@@ -77,10 +81,10 @@ export function physicsStep(dt) {
 
   if (creative && flying) {
     // —— 创造飞行（官方逻辑）：Shift 只管加速；空格=上升，Ctrl=下降，可任意叠加 ——
-    const fs = keys.ShiftLeft ? 21 : 10.9;
+    const fs = keys.ControlLeft || keys.ControlRight ? 21 : 10.9;
     player.vel.x += (wx * fs - player.vel.x) * Math.min(1, 8 * dt);
     player.vel.z += (wz * fs - player.vel.z) * Math.min(1, 8 * dt);
-    const vy = (keys.Space ? 7.5 : 0) + (keys.ControlLeft ? -7.5 : 0);
+    const vy = (keys.Space ? 7.5 : 0) + ((keys.ShiftLeft || keys.ShiftRight) ? -7.5 : 0);
     player.vel.y += (vy - player.vel.y) * Math.min(1, 8 * dt);
     moveAxis('x', player.vel.x * dt);
     moveAxis('z', player.vel.z * dt);
@@ -93,9 +97,9 @@ export function physicsStep(dt) {
   }
 
   // —— 键位：Shift 按住=加速（默认）/ 切换减速模式后按住=减速潜行；Ctrl 或双击W=疾跑 ——
-  const sneaking = keys.ShiftLeft && shiftMode === 'slow' && player.onGround;
-  const sprinting = (keys.ControlLeft || sprintLatch || (keys.ShiftLeft && shiftMode === 'sprint')) && f > 0 && !sneaking;
-  // 脚下方块（冰面滑 / 钻石块回血 / 铁块锻造 / 羊毛南瓜缓冲）
+  const sneaking = (keys.ShiftLeft || keys.ShiftRight) && player.onGround;
+  const sprinting = (keys.ControlLeft || keys.ControlRight || sprintLatch) && f > 0 && !sneaking;
+  // 脚下方块决定摩擦力
   const underB = player.onGround ? getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z)) : 0;
   const speed = sneaking ? 1.3 : player.inWater ? 3.1 : (sprinting ? SPRINT : WALK);
   const accel = player.inWater ? 8 : underB === ICE ? 2.2 : (player.onGround ? 22 : 5.5); // 冰面极滑
@@ -167,20 +171,22 @@ export function physicsStep(dt) {
     }
     if (player.inWater || flying) _setFallDist(0);
     if (player.onGround && fallDist > 3.5) {
-      const landB = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.5), Math.floor(player.pos.z));
-      if (landB === WOOL_WHITE || landB === WOOL_RED || landB === WOOL_BLUE || landB === PUMPKIN) _setFallDist(0); // 羊毛/南瓜缓冲
-      else { damage(Math.floor(fallDist - 3), 'causeFall'); _setFallDist(0); }
+      damage(Math.floor(fallDist - 3), 'causeFall'); _setFallDist(0);
     }
     if (player.onGround) _setFallDist(0);
     if (player.headInWater) {
       player.air = Math.max(0, player.air - dt / 1.5);
       if (player.air <= 0) { _setDrownT(drownT + dt); if (drownT > 1) { _setDrownT(0); damage(1, 'causeDrown'); } }
     } else { player.air = Math.min(10, player.air + dt * 4); _setDrownT(0); }
+    // 熔岩灼烧：站入（脚下 0.4 格）或站在熔岩面上（y-0.1 格）时周期性掉血（复用溺水/摔落的计周期伤害模式）
+    if (feetB === LAVA || underB === LAVA) {
+      lavaT += dt;
+      if (lavaT >= 0.5) { lavaT = 0; damage(3, 'causeLava'); playNoise(0.2, 'lowpass', 320, 0.12, 0.7); }
+    } else lavaT = 0;
     player.hunger = Math.max(0, player.hunger - dt * (sprinting ? 0.055 : 0.009));
-    const onDiamond = underB === DIAMOND_BLOCK; // 钻石块：回复祭坛
-    if ((player.hunger >= 16 || onDiamond) && player.health < 20) {
+    if ((player.hunger >= 18) && player.health < 20) {
       _setRegenT(regenT + dt);
-      if (regenT > (onDiamond ? 1 : 3)) { _setRegenT(0); player.health = Math.min(20, player.health + 1); player.hunger = Math.max(0, player.hunger - (onDiamond ? 0.1 : 0.5)); }
+      if (regenT > 4) { _setRegenT(0); player.health = Math.min(20, player.health + 1); player.hunger = Math.max(0, player.hunger - 0.5); }
     } else if (player.hunger <= 0) {
       _setStarveT(starveT + dt);
       if (starveT > 4) { _setStarveT(0); if (player.health > 2) damage(1, 'causeStarve'); }

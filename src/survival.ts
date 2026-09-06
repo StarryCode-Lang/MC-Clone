@@ -7,7 +7,7 @@ import { nameOf } from './blocks';
 import { biomeAt } from './worldgen';
 import { chunks } from './world';
 import { weather } from './weather';
-import { SPAWN, keys, player } from './player';
+import { SPAWN, keys, player, respawnPos } from './player';
 import { makePixIcon } from './creative';
 import { heldItem } from './menus';
 import { _setMouseL, _setMouseR, lockPointer, mouseL, mouseR } from './input';
@@ -40,7 +40,9 @@ function die(cause) {
   playTone(200, 0.7, 'sawtooth', 0.12, 55);
 }
 function respawn() {
-  player.pos.set(SPAWN.x, SPAWN.y + 0.02, SPAWN.z);
+  const rp = respawnPos; // 睡床设置的重生点优先，否则回出生点
+  if (rp) player.pos.set(rp.x, rp.y + 0.02, rp.z);
+  else player.pos.set(SPAWN.x, SPAWN.y + 0.02, SPAWN.z);
   player.vel.set(0, 0, 0);
   player.health = 20; player.hunger = 20; player.air = 10;
   _setFallDist(0); _setDead(false);

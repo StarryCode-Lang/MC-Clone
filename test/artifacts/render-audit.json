@@ -1,0 +1,69 @@
+{
+  "results": [
+    {
+      "label": "wasm",
+      "coverage": {
+        "expected": 7922,
+        "actual": 7922
+      },
+      "covered": 111,
+      "faces": 121926,
+      "backend": "webgl2",
+      "chunks": 494,
+      "fallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "label": "js",
+      "coverage": {
+        "expected": 7922,
+        "actual": 7922
+      },
+      "covered": 111,
+      "faces": 0,
+      "backend": "webgl2",
+      "chunks": 846,
+      "fallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "label": "worker",
+      "coverage": {
+        "expected": 7922,
+        "actual": 7922
+      },
+      "covered": 111,
+      "faces": 86872,
+      "backend": "webgl2",
+      "chunks": 718,
+      "fallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "label": "auto",
+      "coverage": {
+        "expected": 7922,
+        "actual": 7922
+      },
+      "covered": 111,
+      "faces": 97767,
+      "backend": "webgpu",
+      "chunks": 384,
+      "fallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    }
+  ],
+  "errors": []
+}

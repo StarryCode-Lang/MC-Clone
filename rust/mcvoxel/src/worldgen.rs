@@ -75,11 +75,13 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
     let h_total = H as i32;
     unsafe {
         let data = core::slice::from_raw_parts_mut(mem_u8(OFF_GEN), DATA_SZ);
+        data.fill(0); // GEN 复用：必须清零——地形只写非空格，不清零会把上一区块的方块泄漏进本区块空气格
         // 方块 ID（init 传入顺序，见 mesher.rs 顶部注释）
         let (air, grass, dirt, stone, log, leaves, water, sand, bedrock) =
             (id(0), id(1), id(2), id(3), id(4), id(5), id(6), id(7), id(8));
         let (stone_bricks, sandstone, coal_ore, iron_ore, diamond_ore) =
             (id(15), id(16), id(17), id(18), id(19));
+        let (gold_ore, copper_ore, emerald_ore) = (id(38), id(39), id(40)); // 块 ID 49/50/51（kernel IDS_REAL 追加段）
         let (tall_grass, dandelion, poppy, snow, grass_swamp, grass_jungle, ice) =
             (id(20), id(21), id(22), id(24), id(25), id(26), id(27));
         let sd = seed();
@@ -110,6 +112,10 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
                         if hash2(x + y * 57, z + y * 131, sd ^ 0xa11) < 0.012 { t = coal_ore; }
                         else if y < 30 && hash2(x + y * 91, z + y * 47, sd ^ 0xfe7) < 0.009 { t = iron_ore; }
                         else if y < 14 && hash2(x + y * 23, z + y * 69, sd ^ 0xd1a) < 0.004 { t = diamond_ore; }
+                        // 新增矿石（与 worldgen.ts else-if 链顺序一致：前三分支不动，历史输出逐位一致）
+                        else if y < 20 && hash2(x + y * 37, z + y * 89, sd ^ 0x60d7) < 0.0035 { t = gold_ore; }
+                        else if y < 52 && hash2(x + y * 73, z + y * 29, sd ^ 0xc0de) < 0.011 { t = copper_ore; }
+                        else if h >= 96 && y > h - 40 && hash2(x + y * 19, z + y * 53, sd ^ 0x3e3d) < 0.002 { t = emerald_ore; }
                     }
                 }
                 else if y < h { t = if beach { sand } else { dirt }; }

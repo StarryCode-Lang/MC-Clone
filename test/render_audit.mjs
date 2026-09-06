@@ -1,0 +1,94 @@
+// Real browser/GPU smoke checks, screenshots and complete registry icon coverage.
+// Only the server and browser spawned here are stopped.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+const root=path.resolve('.'), out=path.join(root,'test/artifacts');
+await fs.mkdir(out,{recursive:true});
+const profile=path.join(root,'node_modules/.tmp','render-audit-'+Date.now());
+const chrome=process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const port=8767, debug=9447;
+const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--port',String(port),'--strictPort'],{stdio:'ignore',windowsHide:true});
+let browser,ws; const errors=[]; const results=[];
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+async function until(fn,ms=45000) { const end=Date.now()+ms; while(Date.now()<end){try{const r=await fn();if(r)return r;}catch{} await pause(250);}throw Error('timeout'); }
+try {
+  await until(async()=> (await fetch(`http://localhost:${port}`)).ok);
+  browser=spawn(chrome,['--headless=new',`--user-data-dir=${profile}`,`--remote-debugging-port=${debug}`,'--no-first-run','--enable-unsafe-swiftshader','--window-size=1365,900','about:blank'],{stdio:'ignore',windowsHide:true});
+  const pages=await until(async()=>{const p=await (await fetch(`http://localhost:${debug}/json`)).json(); return p.find(x=>x.type==='page');});
+  ws=new WebSocket(pages.webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
+  let id=0; const pending=new Map();
+  ws.onmessage=event=>{const m=JSON.parse(event.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p?.reject(Error(JSON.stringify(m.error))):p?.resolve(m.result);}if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails);};
+  const send=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}));});
+  const evaluate=async expression=>{const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
+  await send('Runtime.enable');await send('Page.enable');
+  await send('Emulation.setDeviceMetricsOverride',{width:1365,height:900,deviceScaleFactor:1,mobile:false});
+  for (const [label,query] of [['wasm','pool=0'],['js','nowasm=1&pool=0'],['worker','pool=1'],['auto','pool=0']]) {
+    await send('Page.navigate',{url:`http://localhost:${port}/?demo=1&fresh=1&rd=6&time=6000&gl2=${label==='auto'?0:1}&smaa=0&${query}`});
+    await until(()=>evaluate('!!window.GAME'),60000);await pause(4000);
+    const coverage=await evaluate(`(async()=>{
+      const {loadKernel}=await import('/src/wasm/kernel.ts');const K=await loadKernel(1337,34);
+      const n=16*16*512;K.data.fill(0);K.light.fill(255);const a=K.data.subarray(4*n,5*n);
+      let expected=0,actual=0;
+      for(let z=0;z<16;z++)for(let x=0;x<16;x++)for(let y=1;y<=2+(x*13+z*7)%31+(x===4&&z===12?55:0);y++)a[x+z*16+y*256]=3;
+      const at=(x,y,z)=>x<0||x>15||z<0||z>15||y<0||y>=512?0:a[x+z*16+y*256];
+      for(let z=0;z<16;z++)for(let x=0;x<16;x++)for(let y=1;y<100;y++)if(at(x,y,z))for(const [dx,dy,dz]of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]])if(!at(x+dx,y+dy,z+dz))expected++;
+      const rc=K.meshChunk(0,0,100,Array(9).fill(100),Array(9).fill(n));if(rc)throw Error('kernel mesh '+rc);
+      for(let q=0;q<K.counts[0]*3;q+=12){const p=K.oPos;const ax=p[q+3]-p[q],ay=p[q+4]-p[q+1],az=p[q+5]-p[q+2],bx=p[q+9]-p[q],by=p[q+10]-p[q+1],bz=p[q+11]-p[q+2];actual+=Math.hypot(ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx);}
+      if(actual!==expected)throw Error('missing voxel faces '+actual+' / '+expected);
+      return {expected,actual};
+    })()`);
+    const details=await evaluate(`(async()=>{
+      const {renderer,scene,camera}=await import('/src/render.ts');
+      const {BLOCKS,ITEMS}=await import('/src/blocks.ts');
+      const {iconFor,itemSpriteGeometry}=await import('/src/creative.ts');
+      let covered=0;
+      for(const id of [...Object.keys(BLOCKS),...Object.keys(ITEMS)]){
+        const cv=iconFor(+id),px=cv.getContext('2d').getImageData(0,0,48,48).data;
+        if(!px.some((v,i)=>i%4===3&&v>0))throw Error('blank icon '+id);
+        if(ITEMS[id] && !itemSpriteGeometry(+id).attributes.position.count)throw Error('empty model '+id);
+        covered++;
+      }
+      const {chunks}=await import('/src/world.ts');
+      let faces=0;const bad=[];
+      for(const c of chunks.values()) {
+        const g=c.mesh?.geometry;if(!g?.attributes.tileOrigin)continue;
+        const p=g.attributes.position.array,tiles=g.attributes.tileOrigin.array;
+        for(let q=0;q<p.length;q+=12){
+          const ax=p[q+3]-p[q],ay=p[q+4]-p[q+1],az=p[q+5]-p[q+2],bx=p[q+6]-p[q],by=p[q+7]-p[q+1],bz=p[q+8]-p[q+2];
+          const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
+          const f=Math.abs(nx)>0.001&&Math.abs(ny)<0.001&&Math.abs(nz)<0.001?(nx>0?0:1):Math.abs(ny)>0.001&&Math.abs(nx)<0.001&&Math.abs(nz)<0.001?(ny>0?2:3):Math.abs(nz)>0.001&&Math.abs(nx)<0.001&&Math.abs(ny)<0.001?(nz>0?4:5):-1;
+          if(f<0)continue;
+          const x=Math.floor((p[q]+p[q+3]+p[q+6]+p[q+9])/4-Math.sign(nx)*0.001),y=Math.floor((p[q+1]+p[q+4]+p[q+7]+p[q+10])/4-Math.sign(ny)*0.001),z=Math.floor((p[q+2]+p[q+5]+p[q+8]+p[q+11])/4-Math.sign(nz)*0.001);
+          if(x<0||x>15||z<0||z>15||y<0||y>=512)continue;
+          const b=c.data[x+z*16+y*256];if(!BLOCKS[b]||[20,21,22,23,28,41,42,43,44,45].includes(b))continue;
+          const t=tiles[q/3*2]+(7-tiles[q/3*2+1])*8;faces++;
+          if(t!==BLOCKS[b].tiles[f]&&bad.length<10)bad.push({b,f,t,want:BLOCKS[b].tiles[f],x,y,z});
+        }
+      }
+      if(bad.length)throw Error('face tile mismatch '+JSON.stringify(bad));
+      renderer.render(scene,camera);
+      return {covered,faces,backend:renderer.backend.isWebGPUBackend?'webgpu':'webgl2',chunks:GAME.chunkCount(),fallback:globalThis.__mcMeshFallback};
+    })()`);
+    assert.ok(details.chunks>0);results.push({label,coverage,...details});
+    const shot=await send('Page.captureScreenshot',{format:'png'});
+    await fs.writeFile(path.join(out,`world-${label}.png`),Buffer.from(shot.data,'base64'));
+    if(label==='wasm') {
+      const sheet=await evaluate(`(async()=>{
+        const {BLOCKS,ITEMS,nameOf}=await import('/src/blocks.ts');const {iconFor}=await import('/src/creative.ts');
+        const ids=[...Object.keys(BLOCKS),...Object.keys(ITEMS)];const cv=document.createElement('canvas');cv.width=960;cv.height=Math.ceil(ids.length/10)*96;
+        const g=cv.getContext('2d');g.fillStyle='#20272c';g.fillRect(0,0,cv.width,cv.height);g.imageSmoothingEnabled=false;g.textAlign='center';g.font='12px sans-serif';
+        ids.forEach((id,i)=>{const x=i%10*96,y=Math.floor(i/10)*96;g.drawImage(iconFor(+id),x+24,y+6);g.fillStyle='#eeeeee';g.fillText(nameOf(+id),x+48,y+72,94);g.fillStyle='#87979e';g.fillText(id,x+48,y+88);});return cv.toDataURL('image/png').split(',')[1];
+      })()`);
+      await fs.writeFile(path.join(out,'registry-icons.png'),Buffer.from(sheet,'base64'));
+    }
+  }
+  assert.equal(errors.length,0,JSON.stringify(errors));
+  await fs.writeFile(path.join(out,'render-audit.json'),JSON.stringify({results,errors},null,2));
+  console.log(JSON.stringify({results,errors},null,2));
+} finally {
+  ws?.close();browser?.kill();server.kill();
+  await fs.rm(profile,{recursive:true,force:true});
+}

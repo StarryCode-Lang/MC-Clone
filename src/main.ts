@@ -1,34 +1,40 @@
+import { FANTASY_WORLD } from './config';
 /* 我的世界 — 网页版 · 入口
  * 主循环 + 自动化测试 + 演示参数。
  * 全部游戏逻辑按依赖顺序在 index.html 中加载 js/ 目录的各模块。
  */
-import { AC, AUTOTEST, EYE, H, PH, PW, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCamMode, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, creative, curBright, dayTime, dead, flying, fpFallback, hurtT, lastPC, params, pendingIdx, SEED, settings, sndLPF, walkPhase } from './config';
-import { AIR, BLOCKS, CANDLE, DIRT, GLOWSTONE, GRASS, LEAVES, LOG, SAND, SNOW, STONE, TORCH, TORCH_PX, WATER } from './blocks';
-import { biomeAt, circleCenter, citadelCenter, colossusCenter, computeTops, crystalCenter, dungeonCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter } from './worldgen';
+import { AC, AUTOTEST, EYE, H, PH, PW, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCamMode, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, creative, curBright, dayTime, dead, flying, fpFallback, hurtT, lastPC, params, pendingIdx, reducedMotion, SEED, settings, sndLPF, walkPhase } from './config';
+import { AIR, BLOCKS, CANDLE, DIRT, FURNACE, GLOWSTONE, GRASS, IRON_ORE, IT_COAL, IT_IRON_INGOT, LEAVES, LOG, SAND, SNOW, STONE, TORCH, TORCH_PX, WATER } from './blocks';
+import { biomeAt, circleCenter, citadelCenter, colossusCenter, computeTops, continentCenter, crystalCenter, dungeonCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
 import { chunkEdits, chunks, ckey, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
-import { uDayUniform, uTimeUniform, updateChunks, buildChunkMesh } from './mesher';
-import { DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, clouds, moon, postProcessing, renderer, scene, skyColors, skyGeo, skyWeights, smaaEnabled, smooth01, stars, sun, sunDir } from './render';
+import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling, buildChunkMesh } from './mesher';
+import { DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, clouds, moon, postProcessing, renderer, scene, smaaEnabled, smooth01, stars, sun, sunDir, uSkyHor, uSkyTop } from './render';
 import { raycast } from './targeting';
 import { initWasm, W } from './wasm/wasm';
 import { initStream } from './stream';
 import { initCache } from './cache';
-import { spawnBubbles, updateArrows, updateBubbles, updateDrops, updateFlames, updateLightUniforms, updateParticles } from './fx';
+import { applySaveData, initSave, loadGame } from './save';
+import { spawnBubbles, updateArrows, updateBubbles, updateDrops, updateFlames, updateLightUniforms, updateParticles, updateSmoke } from './fx';
 import { _setWeather, _setWeatherT, updatePrecip, updateWeather, wCur, weather, weatherT, weatherTarget } from './weather';
 import { SPAWN, isSolid, keys, physicsStep, player, targetFov } from './player';
 import { _setSwingT, addItem, heldGroup, selIdx, selectSlot, slots, swingT, totalItems, updateHeld, updateHotbar } from './inventory';
 import { closeInventory, openInventory, setCreative, showToast } from './creative';
 import { _setMapOpen, drawHUDCompass, drawMap, ensureMapBase, mapOpen, mapOverlay, markExplored, updateSteve } from './map';
-import { mobs, spawnMobAt, updateMobs } from './entities';
+import { mobs, restoreMobs, serializeMobs, spawnMobAt, updateMobs } from './entities';
 import { locked, overlayEl } from './input';
 import { breakBlock, camDir, tryPlace, updateInteraction } from './interaction';
+import { deleteFurnaceRecord, getFurnace, updateFurnaces } from './furnace';
+import { resetFluid, updateFluid } from './fluid';
 import { updateDebug, updateStatusUI, waterOverlayEl } from './survival';
+import { touchPlaying } from './touch';
 
 
 /* ============================================================
    MAIN LOOP
 ============================================================ */
 export let last = performance.now() / 1000, acc = 0, frameNo = 0;
+let _frameAvgMs = 16.7; // 滚动平均帧时长（EMA，供自适应流送预算）
 function animate() {
   requestAnimationFrame(animate);
   // renderer.init 未就绪（部分环境长时间 pending）：跳过本帧渲染，循环保持
@@ -53,8 +59,9 @@ function animate() {
   }
 
   // 行走镜头摆动 + 手持物品随步摆动（walkPhase 同时驱动第三人称四肢动画）
+  // 减弱动效（无障碍）：禁用镜头摆动与手持摆动（bobAmp 归零即静止，第三人称四肢动画不受影响）
   const hsp = Math.hypot(player.vel.x, player.vel.z);
-  const bobTarget = (player.onGround && !flying && hsp > 0.4) ? Math.min(1, hsp / WALK) * settings.bob : 0;
+  const bobTarget = (player.onGround && !flying && hsp > 0.4 && !reducedMotion()) ? Math.min(1, hsp / WALK) * settings.bob : 0;
   _setBobAmp(bobAmp + (bobTarget - bobAmp) * Math.min(1, 9 * dt));
   if (hsp > 0.4 && player.onGround && !flying) _setWalkPhase(walkPhase + dt * (5 + hsp * 2.2));
   if (bobAmp > 0.005 && settings.bob > 0) {
@@ -96,13 +103,9 @@ function animate() {
   _topC.copy(NIGHT_TOP).lerp(DAY_TOP, dayF).lerp(SUNSET_TOP, duskF * 0.5).lerp(_grayC, wCur.gray * 0.8);
   _horC.copy(NIGHT_HOR).lerp(DAY_HOR, dayF).lerp(SUNSET_HOR, duskF * 0.85);
   _horC.lerp(_grayC, wCur.gray * 0.85);
-  for (let i = 0; i < skyWeights.length; i++) {
-    const w = skyWeights[i];
-    skyColors[i * 3] = _horC.r + (_topC.r - _horC.r) * w;
-    skyColors[i * 3 + 1] = _horC.g + (_topC.g - _horC.g) * w;
-    skyColors[i * 3 + 2] = _horC.b + (_topC.b - _horC.b) * w;
-  }
-  skyGeo.attributes.color.needsUpdate = true;
+  // 天空渐变改为 GPU 端混合：只上传顶部/地平线两个 vec3 uniform（与原顶点色公式一致）
+  uSkyTop.value.set(_topC.r, _topC.g, _topC.b);
+  uSkyHor.value.set(_horC.r, _horC.g, _horC.b);
   updateWeather(dt);
   const b = 0.22 + 0.78 * dayF; // 世界亮度（天气削弱）
   _setCurBright(b * wCur.dim);
@@ -131,7 +134,7 @@ function animate() {
   }
   if (sndLPF) sndLPF.frequency.setTargetAtTime(player.headInWater ? 650 : 20000, AC.currentTime, 0.12);
 
-  if (locked || AUTOTEST) updateInteraction(dt);
+  if (locked || AUTOTEST || touchPlaying) updateInteraction(dt);
 
   // held item swing
   if (swingT > 0) {
@@ -142,20 +145,28 @@ function animate() {
     heldGroup.position.z = -0.85 - k * 0.18;
   }
 
-  updateChunks(locked ? 8 : 16, 6); // 预算封顶每帧 ~8-16ms、至多 6 区块：流送更快且不卡视角
+  // 自适应流送预算：按近期平均帧时长缩放（EMA），帧耗时长时压低预算、宽裕时提高
+  _frameAvgMs = _frameAvgMs * 0.95 + dt * 1000 * 0.05;
+  const chunkBudget = Math.max(2, Math.min(24, _frameAvgMs * 0.35));
+  updateChunks(locked ? Math.min(8, chunkBudget) : Math.max(8, chunkBudget), 6);
+  updateSectorCulling(); // 方位角扇区剔除：隐藏相机背后远处扇区（O(扇区)/帧）
   updateParticles(dt);
+  updateSmoke(dt);   // 燃烧烟雾（池化粒子）
   updateDrops(dt, now);
   updateArrows(dt);
   updateFlames(now);
   updateLightUniforms();
   updateBubbles(dt, now);
-  updatePrecip(dt, now);
+  // 减弱动效（无障碍）：缩 dt → 雨雪更稀疏、下落更缓（粒子重生率同步降低，视觉更平静）
+  updatePrecip(reducedMotion() ? dt * 0.35 : dt, now);
   if (player.headInWater && Math.random() < dt * 5) spawnBubbles();
   markExplored();
   drawHUDCompass();
   if (mapOpen) drawMap();
   updateSteve(dt);
   updateMobs(dt);
+  updateFurnaces(dt); // 熔炉实时冶炼（界面关闭仍继续）
+  updateFluid(dt);    // 简化流体 tick（有界队列；仅玩家改动触发，世界生成不受影响）
   updateStatusUI();
   updateDebug(dt);
 
@@ -173,6 +184,7 @@ function animate() {
    AUTOTEST (headless smoke test, ?autotest=1)
 ============================================================ */
 window.GAME = { player, keys, slots, selIdx, getBlock, setBlock, heightAt, chunkCount: () => chunks.size, breakBlock, tryPlace, selectSlot: i => selectSlot(i), addItem, totalItems, raycast, camDir, camera, setCreative, openInventory, closeInventory, showToast, getLightRaw,
+  getFurnace, updateFurnaces, updateFluid, serializeMobs, restoreMobs,
   get creative() { return creative; }, get flying() { return flying; }, get dayTime() { return dayTime; } };
 let autoTestFn = null;
 if (AUTOTEST) {
@@ -337,7 +349,7 @@ if (AUTOTEST) {
       const hgt = Math.min(H - 2, heightAt(bx, bz));
       for (let yy = 13; yy < hgt; yy++) setBlock(bx, yy, bz, DIRT);
       setBlock(bx, hgt, bz, GRASS);
-      log('lighting', skyDeep === 0 && skySurf === 15 && candleLit >= 10, `sky deep=${skyDeep} surf=${skySurf} candle=${candleLit}`);
+      log('lighting', skyDeep === 0 && skySurf === 15 && candleLit === 2, `sky deep=${skyDeep} surf=${skySurf} candle=${candleLit}`);
     }
     // 8.5 增量光照差分：随机编辑走 delta 路径，定期与全量重算逐字节比对
     {
@@ -510,6 +522,54 @@ if (AUTOTEST) {
       _setCreative(false);
       log('roundtrip', airN === 0, `airAfterRoundtrip=${airN}/${samples}`);
     }
+    // 20. 熔炉：放置 → 投入铁矿石+煤 → 泵 11s → 产出铁锭（实时冶炼，不依赖界面打开）
+    {
+      const bx = Math.floor(player.pos.x) + 9, bz = Math.floor(player.pos.z) + 3;
+      const gy = heightAt(bx, bz);
+      setBlock(bx, gy + 1, bz, FURNACE);
+      const st = getFurnace(bx, gy + 1, bz);
+      st.i = { type: IRON_ORE, count: 2 };
+      st.f = { type: IT_COAL, count: 1 };
+      updateFurnaces(11); // 一次泵完 11s（≥10s 单件时长；煤热值 8 件 → 燃烧余量应 >0）
+      const outOk = !!st.o && st.o.type === IT_IRON_INGOT && st.o.count === 1 && !!st.i && st.i.count === 1;
+      const burnOk = st.burn > 60; // 80s 燃时 - 11s ≈ 69s
+      setBlock(bx, gy + 1, bz, AIR);
+      deleteFurnaceRecord(bx, gy + 1, bz);
+      log('furnace-smelt', outOk && burnOk, `out=${st.o ? st.o.type + '×' + st.o.count : 'none'} burn=${st.burn.toFixed(1)}`);
+    }
+    // 21. 简化流体：空中石台引水 → 水平扩散 3 格（+4 处不入水）；移除源 → 流动格反向干涸
+    {
+      const px = Math.floor(player.pos.x) + 14, pz = Math.floor(player.pos.z) + 6;
+      const py = Math.min(H - 4, heightAt(px, pz) + 30); // 空中隔离平台，避开地表零散水体
+      for (let i = -4; i <= 4; i++) for (let j = -1; j <= 1; j++) {
+        setBlock(px + i, py, pz + j, STONE);
+        setBlock(px + i, py + 1, pz + j, AIR);
+        setBlock(px + i, py + 2, pz + j, AIR);
+      }
+      setBlock(px, py + 1, pz, WATER); // 源
+      for (let i = 0; i < 60; i++) updateFluid(1 / 60);
+      const spreadOk = getBlock(px + 1, py + 1, pz) === WATER && getBlock(px + 2, py + 1, pz) === WATER
+        && getBlock(px + 3, py + 1, pz) === WATER && getBlock(px + 4, py + 1, pz) === AIR;
+      setBlock(px, py + 1, pz, AIR); // 拆源 → 反向 tick 干涸
+      for (let i = 0; i < 160; i++) updateFluid(1 / 60);
+      const dryOk = getBlock(px + 1, py + 1, pz) === AIR && getBlock(px + 2, py + 1, pz) === AIR && getBlock(px + 3, py + 1, pz) === AIR;
+      for (let i = -4; i <= 4; i++) for (let j = -1; j <= 1; j++) {
+        setBlock(px + i, py, pz + j, AIR);
+        setBlock(px + i, py + 1, pz + j, AIR);
+      }
+      resetFluid();
+      log('fluid-flow', spreadOk && dryOk, `spread=${spreadOk} dry=${dryOk}`);
+    }
+    // 22. 实体存档往返：序列化 → 清场 → 恢复（类型集合一致）
+    {
+      spawnMobAt(Math.floor(player.pos.x) + 2, Math.floor(player.pos.z) + 2, 'sheep');
+      const snap = serializeMobs();
+      const types0 = mobs.filter(m => m.dying === undefined).map(m => m.type).sort().join(',');
+      for (let i = mobs.length - 1; i >= 0; i--) { scene.remove(mobs[i].group); mobs.splice(i, 1); }
+      const n = restoreMobs(snap);
+      const types1 = mobs.map(m => m.type).sort().join(',');
+      log('mob-save', n > 0 && n === snap.length && types1 === types0, `${n}/${snap.length} restored [${types1}]`);
+    }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';
   })();
@@ -584,7 +644,7 @@ if (params.get('demo') === '1') {
       player.yaw = Math.atan2(-(target[0] + 0.5 - player.pos.x), -(target[1] + 0.5 - player.pos.z));
     }
   } else if (st) {
-    const cfg: any = { sky: [224, skyCenter], ruin: [104, ruinCenter], dungeon: [88, dungeonCenter], pyramid: [152, pyramidCenter], wizard: [136, wizardCenter], circle: [104, circleCenter], ring: [408, ringCenter], wonder: [240, wonderCenter], citadel: [368, citadelCenter], colossus: [368, colossusCenter], crystal: [560, crystalCenter] }[st];
+    const cfg: any = { sky: [224, skyCenter], ruin: [104, ruinCenter], dungeon: [88, dungeonCenter], pyramid: [152, pyramidCenter], wizard: [136, wizardCenter], circle: [104, circleCenter], ring: [408, ringCenter], wonder: [240, wonderCenter], citadel: [368, citadelCenter], colossus: [368, colossusCenter], crystal: [560, crystalCenter], ziggurat: [450, zigguratCenter], continent: [600, continentCenter] }[st];
     if (cfg) {
       let f = null;
       const r0x = Math.floor(player.pos.x / cfg[0]), r0z = Math.floor(player.pos.z / cfg[0]);
@@ -613,6 +673,22 @@ if (params.get('demo') === '1') {
           player.pitch = -0.24;
           player.yaw = Math.atan2(-(f.x - px), -(f.z - pz));
         }
+        else if (st === 'ziggurat') { // 神庙金字塔：400×400 基座（cdist 默认 450 → 全貌剪影视角）
+          _setCreative(true); _setFlying(true);
+          const cd = Math.min(3000, Math.max(150, parseFloat(params.get('cdist')) || 450));
+          const px = f.x + cd * 0.7071, pz = f.z + cd * 0.7071;
+          player.pos.set(px, Math.min(H - 20, f.h + Math.max(80, cd * 0.22)), pz); player.vel.set(0, 0, 0);
+          player.pitch = -0.22;
+          player.yaw = Math.atan2(-(f.x - px), -(f.z - pz));
+        }
+        else if (st === 'continent') { // 浮空大陆：巨型浮岛（cdist 默认 600 → 顶面全貌）
+          _setCreative(true); _setFlying(true);
+          const cd = Math.min(4000, Math.max(200, parseFloat(params.get('cdist')) || 600));
+          const px = f.x + cd * 0.7071, pz = f.z + cd * 0.7071;
+          player.pos.set(px, Math.min(H - 20, f.topY + cd * 0.18), pz); player.vel.set(0, 0, 0);
+          player.pitch = -0.18;
+          player.yaw = Math.atan2(-(f.x - px), -(f.z - pz));
+        }
         else { player.pos.set(f.x + 0.5, f.y + 1.05, f.z + 0.5); player.vel.set(0, 0, 0); player.pitch = -0.05; }
       }
     }
@@ -620,7 +696,17 @@ if (params.get('demo') === '1') {
 }
 // wasm 体素内核就绪后继续（失败回退 JS 实现）；随后 IndexedDB 缓存与 worker 池异步就绪
 await initWasm();
-await initCache(SEED);
+await initCache(SEED, !FANTASY_WORLD);
+// —— 存档：启动时自动应用（在区块大量生成前回放 chunkEdits），主菜单「开始游戏」即继续 ——
+await initSave();
+{
+  const saved = (params.get('fresh') === '1' || AUTOTEST) ? null : await loadGame();
+  if (saved && saved.seed === SEED) {
+    applySaveData(saved);
+    updateHotbar(); updateHeld();
+    selectSlot((applySaveData as any).pendingSel ?? 0);
+  }
+}
 // worker 池：gen/mesh 移出主线程（不可用或失败时自动回退主线程同步路径；pool=0 强制关闭）
 if (params.get('pool') !== '0') await initStream(SEED, SEA);
 // ?bench=1：实时 CPU 基准（墙钟计时），输出 #bench 节点供无头读取

@@ -7,13 +7,14 @@ import { H, RD, SEA, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, last
 import { AIR, BEDROCK, BLOCKS, CANDLE, COBBLE, DIAMOND_BLOCK, GLASS, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LC_T, OBSIDIAN, OPAQUE, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isPlant, isTorch, lightBlocks } from './blocks';
 import { hash2, mulberry32 } from './noise';
 import { atlasTex, tileUV } from './atlas';
+import { ATLAS_GRID, quadTileOrigins } from './tileuv';
 import { biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
-import { chunkEdits, chunks, ckey, getBlock, getChunk } from './world';
+import { chunkEdits, chunks, ckey, flushDirtyMeshes, getBlock, getChunk } from './world';
 import { getLightRaw, relightRegion } from './lighting';
-import { scene } from './render';
+import { camera, scene } from './render';
 import { SPAWN, player } from './player';
 import { getW } from './wasm/registry';
-import { stream, streamReady, requestGen, requestMesh, inflightGenCount, drainGenDone, meshQueuePush, pumpMeshQueue } from './stream';
+import { stream, streamReady, requestGen, requestMesh, inflightGenCount, pumpGenDone, meshQueuePush, pumpMeshQueue } from './stream';
 import { cacheGet, cachePut } from './cache';
 import { computeTops } from './worldgen';
 import { frameNo } from './main';
@@ -33,7 +34,7 @@ export const FACES = [
 const AO_CURVE = [0.45, 0.66, 0.84, 1.0];
 /* —— 地形材质（TSL 节点，WebGPU/WebGL2 双后端）：逐顶点 天空光/方块光/明暗，昼夜只调天空分量 —— */
 import { MeshBasicNodeMaterial } from 'three/webgpu';
-import { attribute, clamp, cos, float, max, min, positionLocal, positionWorld, sin, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
+import { attribute, clamp, cos, float, floor, fract, max, min, positionLocal, positionWorld, sin, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
 
 export const uDayUniform = uniform(new THREE.Color(1, 1, 1));
 const _lightArr = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0));
@@ -45,13 +46,15 @@ const skylA = attribute('skyl');
 const blocklA = attribute('blockl');
 
 // 动态点光（蜡烛 / 荧石的光晕照亮周围方块）：8 光源展开求和，L.w<=0 时贡献为 0
-function terrainLight(skyv, blockv) {
+function terrainLight(skyv, blockv, dynLights: boolean) {
   let torch = vec3(1.0, 0.84, 0.58).mul(blockv);
-  for (let i = 0; i < 8; i++) {
-    const L = uLightsUniform.node.element(i);
-    const d = positionWorld.sub(L.xyz).length();
-    const a = clamp(float(1.0).sub(d.div(L.w.max(1e-4))), 0.0, 1.0);
-    torch = torch.add(vec3(1.0, 0.62, 0.30).mul(a.mul(a)));
+  if (dynLights) {
+    for (let i = 0; i < 8; i++) {
+      const L = uLightsUniform.node.element(i);
+      const d = positionWorld.sub(L.xyz).length();
+      const a = clamp(float(1.0).sub(d.div(L.w.max(1e-4))), 0.0, 1.0);
+      torch = torch.add(vec3(1.0, 0.62, 0.30).mul(a.mul(a)));
+    }
   }
   let light = max(skyv, torch);
   light = max(light, vec3(0.045));
@@ -59,20 +62,27 @@ function terrainLight(skyv, blockv) {
   return light;
 }
 
-function makeTerrainMat(opacity, transparent, side, isWater) {
+// WASM cell UVs repeat inside an independently supplied tile origin.
+// JS, held items and distant terrain already contain normalized atlas UVs.
+function terrainUV(isWater: boolean) {
+  const uvCell = uvAttr();
+  const uvMap = attribute('tileOrigin', 'vec2').add(0.25).add(fract(uvCell).mul(0.5)).div(ATLAS_GRID);
+  if (!isWater) return uvMap;
+  // 水面微波动（加在重映射后的图集 UV 上，幅度与旧版一致）
+  return uvMap.add(vec2(
+    sin(uTimeUniform.mul(1.3).add(positionWorld.x)).mul(0.0012),
+    cos(uTimeUniform.mul(1.1).add(positionWorld.z)).mul(0.0012)));
+}
+
+function makeTerrainMat(opacity, transparent, side, isWater, opts: { dynLights: boolean; cellUV: boolean }) {
   const mat = new MeshBasicNodeMaterial();
   mat.transparent = transparent;
   mat.side = side;
   mat.depthWrite = !transparent;
   mat.fog = true; // 内置线性雾：smoothstep(fogNear, fogFar, -mv.z)，与旧手写 GLSL 逐项一致
-  const uvN = uvAttr();
-  const uv2 = isWater
-    ? uvN.add(vec2(
-      sin(uTimeUniform.mul(1.3).add(positionWorld.x)).mul(0.0012),
-      cos(uTimeUniform.mul(1.1).add(positionWorld.z)).mul(0.0012)))
-    : uvN;
+  const uv2 = opts.cellUV ? terrainUV(isWater) : uvAttr();
   const texN = texture(atlasTex, uv2);
-  let light = terrainLight(skylA.mul(uDayUniform), blocklA);
+  let light = terrainLight(skylA.mul(uDayUniform), blocklA, opts.dynLights);
   if (isWater) {
     light = light.mul(float(1.0).add(
       sin(uTimeUniform.mul(2.2).add(positionWorld.x.mul(2.5)).add(positionWorld.z.mul(1.9))).mul(0.06)));
@@ -85,11 +95,77 @@ function makeTerrainMat(opacity, transparent, side, isWater) {
   mat.alphaTestNode = 0.5; // 等价旧 GLSL：tex.a < 0.5 discard（植物/火把镂空）
   return mat;
 }
-export const matOpaque = makeTerrainMat(1, false, THREE.FrontSide, false);
-const matWater = makeTerrainMat(0.72, true, THREE.DoubleSide, true);
+// matOpaque：图集 UV 旧语义（fx.ts 掉落物 / inventory.ts 手持预览网格使用，勿改其 UV 解释）
+export const matOpaque = makeTerrainMat(1, false, THREE.FrontSide, false, { dynLights: false, cellUV: false });
+// 区块地形：单元格 UV（贪心合并逐块纹理重复）
+const matTerrain = makeTerrainMat(1, false, THREE.FrontSide, false, { dynLights: false, cellUV: true });
+const matWater = makeTerrainMat(0.72, true, THREE.DoubleSide, true, { dynLights: false, cellUV: true });
+// 远景组 / 地平线：无 8 点光源循环（远处烛光光晕本就不可见，省一截片元开销），剪影双面
+const matHorizon = makeTerrainMat(1, false, THREE.DoubleSide, false, { dynLights: false, cellUV: false });
+const matWaterFar = makeTerrainMat(0.72, true, THREE.DoubleSide, true, { dynLights: false, cellUV: false });
+const matWaterDirect = makeTerrainMat(0.72, true, THREE.DoubleSide, true, { dynLights: false, cellUV: false });
 
-// —— wasm 网格化路径：3×3 数据/光照拷入 wasm 内存，结果切片拷回 ——
-// 与 JS 路径逐步等价；容量超限或异常时返回 null 回退 JS
+/* ============================================================
+   几何属性池（size-class 复用，消除逐次建网的 .slice()/Float32Array 分配垃圾）
+   - acquireBuf 返回"池容量 × 4 字节 buffer 上的精确长度视图"（byteOffset 恒 0，
+     three 各后端对视图均按 array.length/count 处理，无额外拷贝）
+   - 网格 geometry 释放时（disposeMeshGeo）把 buffer 归还池；超过每级保留额度的交给 GC
+   - worker transferable 路径的 buffer 不属于池（pooledBufs 弱集合判定），释放时自然跳过
+============================================================ */
+const POOL_CLASSES = [4096, 16384, 65536, 262144, 1048576]; // 元素数（f32/u32 通用 4 字节）
+const POOL_KEEP: Record<number, number> = { 4096: 24, 16384: 12, 65536: 6, 262144: 3, 1048576: 2 };
+const poolFree = new Map<number, ArrayBuffer[]>();
+const pooledBufs = new WeakSet<ArrayBuffer>();
+export const meshPoolStats = { acq: 0, hit: 0, rel: 0, drop: 0 };
+
+function acquireBuf(kind: 'f32' | 'u32', n: number): { view: Float32Array | Uint32Array; buf: ArrayBuffer } {
+  meshPoolStats.acq++;
+  let cls = 0;
+  while (cls < POOL_CLASSES.length && POOL_CLASSES[cls] < n) cls++;
+  if (cls === POOL_CLASSES.length) { // 超最大等级：精确一次性分配（不入池）
+    const buf = new ArrayBuffer(n * 4);
+    return { view: kind === 'f32' ? new Float32Array(buf) : new Uint32Array(buf), buf };
+  }
+  const cap = POOL_CLASSES[cls];
+  const free = poolFree.get(cap);
+  const buf = free && free.length ? free.pop()! : new ArrayBuffer(cap * 4);
+  if (free && free.length === 0) poolFree.delete(cap);
+  if (pooledBufs.has(buf)) meshPoolStats.hit++; else pooledBufs.add(buf);
+  return { view: kind === 'f32' ? new Float32Array(buf, 0, n) : new Uint32Array(buf, 0, n), buf };
+}
+
+function releaseBuf(buf: ArrayBuffer | null | undefined) {
+  if (!buf || !pooledBufs.has(buf)) return; // 非池缓冲（worker 转移/一次性）：交给 GC
+  pooledBufs.delete(buf);
+  const idx = POOL_CLASSES.indexOf(buf.byteLength >>> 2);
+  if (idx < 0) { meshPoolStats.drop++; return; }
+  const cap = POOL_CLASSES[idx];
+  let free = poolFree.get(cap);
+  if (!free) { free = []; poolFree.set(cap, free); }
+  if (free.length < POOL_KEEP[cap]) { free.push(buf); meshPoolStats.rel++; }
+  else meshPoolStats.drop++;
+}
+(globalThis as any).__mcMeshPool = meshPoolStats;
+
+// 从源 TypedArray 拷入池视图（wasm 路径：代替 .slice()）
+function pooledFrom(src: Float32Array | Uint32Array, n: number, kind: 'f32' | 'u32') {
+  const a = acquireBuf(kind, n);
+  a.view.set((src as any).subarray ? (src as any).subarray(0, n) : src);
+  return a.view;
+}
+// 从普通 number[] 拷入池视图（JS 路径 / 远景组 / 地平线构建器）
+function pooledFromJS(arr: number[], itemSize: 1 | 2 | 3, kind: 'f32' | 'u32') {
+  const a = acquireBuf(kind, arr.length);
+  a.view.set(arr);
+  void itemSize;
+  return a.view;
+}
+
+/* —— wasm 网格化路径：3×3 数据/光照拷入 wasm 内存，结果拷回池视图 ——
+   与 JS 路径逐步等价；容量超限或异常时返回 null 回退 JS（回退可见：警告一次 + 计数器） */
+export const meshFallbackStats = { wasmFail: 0, jsFallback: 0, warned: false };
+(globalThis as any).__mcMeshFallback = meshFallbackStats;
+
 function meshWasm(c) {
   const W = getW();
   if (!W) return null;
@@ -107,30 +183,41 @@ function meshWasm(c) {
     my[k] = ch.maxY || 0; ll[k] = ch.light ? ch.light.length : 0;
   }
   const yTop = Math.min(H, (c.maxY || 0) + 1);
-  if (W.meshChunk(c.cx, c.cz, yTop, my, ll) !== 0) return null;
+  const rc = W.meshChunk(c.cx, c.cz, yTop, my, ll);
+  if (rc !== 0) {
+    meshFallbackStats.wasmFail++;
+    (globalThis as any).__mcMeshFallback = meshFallbackStats;
+    if (!meshFallbackStats.warned) {
+      meshFallbackStats.warned = true;
+      console.warn('[mesher] wasm 网格化容量超限（rc=' + rc + '）→ 本区块回退 JS 路径（每会话警告一次）', { cx: c.cx, cz: c.cz });
+    }
+    return null;
+  }
   const ov = W.counts[0], ofc = W.counts[1], wv = W.counts[2], wfc = W.counts[3];
   if (ov < 0 || wv < 0) return null;
   return {
-    pos: W.oPos.slice(0, ov * 3), shade: W.oShade.slice(0, ov), skyl: W.oSkyl.slice(0, ov),
-    blockl: W.oBlockl.slice(0, ov), uv: W.oUv.slice(0, ov * 2), ind: W.oInd.slice(0, ofc * 6),
-    wpos: W.wPos.slice(0, wv * 3), wshade: W.wShade.slice(0, wv), wskyl: W.wSkyl.slice(0, wv),
-    wblockl: W.wBlockl.slice(0, wv), wuv: W.wUv.slice(0, wv * 2), wind: W.wInd.slice(0, wfc * 6),
+    pos: pooledFrom(W.oPos, ov * 3, 'f32'), shade: pooledFrom(W.oShade, ov, 'f32'), skyl: pooledFrom(W.oSkyl, ov, 'f32'),
+    blockl: pooledFrom(W.oBlockl, ov, 'f32'), uv: pooledFrom(W.oUv, ov * 2, 'f32'), ind: pooledFrom(W.oInd, ofc * 6, 'u32'),
+    wpos: pooledFrom(W.wPos, wv * 3, 'f32'), wshade: pooledFrom(W.wShade, wv, 'f32'), wskyl: pooledFrom(W.wSkyl, wv, 'f32'),
+    wblockl: pooledFrom(W.wBlockl, wv, 'f32'), wuv: pooledFrom(W.wUv, wv * 2, 'f32'), wind: pooledFrom(W.wInd, wfc * 6, 'u32'),
   };
 }
 
 // 网格创建尾段（wasm 主线程路径与 worker 结果共用）：dispose 旧网格 + 建新网格
 export function applyMeshResult(c, r) {
   const wx0 = c.cx * 16, wz0 = c.cz * 16;
-  if (c.mesh) { scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; }
-  if (c.wmesh) { scene.remove(c.wmesh); c.wmesh.geometry.dispose(); c.wmesh = null; }
+  disposeMeshGeo(c.mesh); c.mesh = null;
+  disposeMeshGeo(c.wmesh); c.wmesh = null;
   function makeMesh(p, sh_, sl_, bl_, u_, i_, mat, order) {
     if (!i_.length) return null;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-    g.setAttribute('shade', new THREE.Float32BufferAttribute(sh_, 1));
-    g.setAttribute('skyl', new THREE.Float32BufferAttribute(sl_, 1));
-    g.setAttribute('blockl', new THREE.Float32BufferAttribute(bl_, 1));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(u_, 2));
+    // 池视图直接作属性（BufferAttribute 不拷贝；数组长度=实际顶点数，包围球/绘制均按精确长度）
+    g.setAttribute('position', new THREE.BufferAttribute(p as Float32Array, 3));
+    g.setAttribute('shade', new THREE.BufferAttribute(sh_ as Float32Array, 1));
+    g.setAttribute('skyl', new THREE.BufferAttribute(sl_ as Float32Array, 1));
+    g.setAttribute('blockl', new THREE.BufferAttribute(bl_ as Float32Array, 1));
+    g.setAttribute('uv', new THREE.BufferAttribute(u_ as Float32Array, 2));
+    g.setAttribute('tileOrigin', new THREE.BufferAttribute(quadTileOrigins(u_), 2));
     // wasm 路径 i_ 是 Uint32Array：three 的 setIndex 对 TypedArray 只存不包，渲染端 attribute.array 会是 undefined
     g.setIndex(Array.isArray(i_) ? new (THREE as any).Uint32BufferAttribute(i_, 1) : new THREE.BufferAttribute(i_ as unknown as Uint32Array, 1));
     g.computeBoundingSphere();
@@ -141,8 +228,24 @@ export function applyMeshResult(c, r) {
     scene.add(m);
     return m;
   }
-  c.mesh = makeMesh(r.pos, r.shade, r.skyl, r.blockl, r.uv, r.ind, matOpaque, 0);
+  c.mesh = makeMesh(r.pos, r.shade, r.skyl, r.blockl, r.uv, r.ind, matTerrain, 0);
   c.wmesh = makeMesh(r.wpos, r.wshade, r.wskyl, r.wblockl, r.wuv, r.wind, matWater, 1);
+  if (c.mesh) registerCullMesh(c.mesh, wx0 + 8, wz0 + 8);
+  if (c.wmesh) registerCullMesh(c.wmesh, wx0 + 8, wz0 + 8);
+}
+
+// 网格释放（场景移除 + 属性数组归还池 + GPU 资源释放）
+export function disposeMeshGeo(m: THREE.Mesh | null) {
+  if (!m) return;
+  scene.remove(m);
+  const g = m.geometry as THREE.BufferGeometry;
+  const attrs = g.attributes as any;
+  for (const k in attrs) {
+    const arr = attrs[k] && attrs[k].array;
+    if (arr && arr.buffer) releaseBuf(arr.buffer as ArrayBuffer);
+  }
+  if (g.index) releaseBuf((g.index as THREE.BufferAttribute).array.buffer as ArrayBuffer);
+  g.dispose();
 }
 
 export function buildChunkMesh(c) {
@@ -151,6 +254,12 @@ export function buildChunkMesh(c) {
   if (!r) { buildChunkMeshJS(c); return; }
   applyMeshResult(c, r);
 }
+
+/* ============================================================
+   JS 回退路径（?nowasm / wasm 容量超限）：原始逐面网格化。
+   （生产环境走 worker+wasm 贪心合并路径；本函数为旧算法保留，
+   保证 wasm 不可用时渲染正确。）
+============================================================ */
 
 function buildChunkMeshJS(c) {
   const wx0 = c.cx * 16, wz0 = c.cz * 16;
@@ -249,9 +358,9 @@ function buildChunkMeshJS(c) {
         for (const fi of [0, 1, 4, 5]) emitBoxFace(fi);
         emitBoxFace(2); // 顶面
       };
-      boxF(0.32, 0.68, 0, 0.42, 0.32, 0.68, B.tiles[0], 0.75);        // 底层蜡身
-      boxF(0.38, 0.62, 0.42, 0.62, 0.38, 0.62, B.tiles[0], 0.85);     // 上层细蜡
-      boxF(0.38, 0.62, 0.62, 0.62, 0.38, 0.62, B.tiles[2], 1);        // 顶面
+      boxF(0.4375, 0.5625, 0, 0.375, 0.4375, 0.5625, B.tiles[0], 0.75);        // 底层蜡身
+      boxF(0.46875, 0.53125, 0.375, 0.4375, 0.46875, 0.53125, B.tiles[0], 0.85);     // 上层细蜡
+      boxF(0.4375, 0.5625, 0.375, 0.375, 0.4375, 0.5625, B.tiles[2], 1);        // 顶面
       continue;
     }
 
@@ -358,7 +467,9 @@ function buildChunkMeshJS(c) {
     return m;
   }
   c.mesh = makeMesh(pos, shade, skyl, blockl, uv, ind, matOpaque, 0);
-  c.wmesh = makeMesh(wpos, wshade, wskyl, wblockl, wuv, wind, matWater, 1);
+  c.wmesh = makeMesh(wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
+  if (c.mesh) registerCullMesh(c.mesh, wx0 + 8, wz0 + 8);
+  if (c.wmesh) registerCullMesh(c.wmesh, wx0 + 8, wz0 + 8);
 }
 
 /* ============================================================
@@ -374,6 +485,75 @@ function refreshPending(pcx, pcz) {
   _setPendingIdx(0); // 玩家跨区块后队列重排，游标归零
 }
 export const NEAR_R = 16; // 全精细渲染半径（区块）；更远处使用远景组网格
+
+/* —— 方位角扇区剔除（Directional sector culling）——
+ * 把所有已渲染的地形网格按“世界方位角扇区 × 距近环”分桶；每帧只做 O(扇区) 次可见性翻转，
+ * 隐藏相机背后远处的扇区。保留 three 的视锥剔除（frustumCulled 不动）。
+ * 保守裕量：仅在扇区偏离视线 >6×22.5°(=135°) 时隐藏；重新显示阈值 5×22.5°(≈112°)（滞回），
+ * 近距（CLOSE_R 环内）网格永不隐藏——快速转身/转视角不产生弹入。
+ */
+const SEC_N = 16;                      // 扇区数
+const SEC_A = (Math.PI * 2) / SEC_N;   // 每扇区弧度
+const CLOSE_R = 4 * 16;                // 世界单位：此距离内的网格始终渲染（≈2+ 区块环，留余量）
+const HIDE_SEC = 6, SHOW_SEC = 5;      // 滞回阈值（以扇区数为单位）
+type CullRec = { mesh: THREE.Mesh; wx: number; wz: number; sec: number; close: boolean };
+const cullRecs: CullRec[] = [];                    // 注册表（惰性清理已移除网格）
+const secBuckets: CullRec[][] = [];                // 每扇区的网格记录
+const closeSet: CullRec[] = [];                    // 近距：始终可见
+const secHidden = new Array<boolean>(SEC_N).fill(false);
+for (let i = 0; i < SEC_N; i++) secBuckets.push([]);
+let lastRebucketFrame = -1, lastBucketKey = '';
+
+// 网格创建时注册（wx/wz 为网格代表点，通常为区块/组中心）
+export function registerCullMesh(mesh, wx, wz) {
+  const rec: CullRec = { mesh, wx, wz, sec: -1, close: true };
+  mesh.userData.__cullRec = rec;
+  cullRecs.push(rec);
+}
+let _cullDirty = true; // 分桶变化后需整批同步一次可见性（新网格落入隐藏扇区的情况）
+function bucketCullRecs() {
+  const cx = camera.position.x, cz = camera.position.z;
+  const pcx = Math.floor(cx / 16), pcz = Math.floor(cz / 16);
+  const key = pcx + ',' + pcz;
+  const periodic = frameNo - lastRebucketFrame >= 16;
+  if (!_cullDirty && !periodic && key === lastBucketKey) return; // 相机未跨区块且周期未到：分桶仍有效
+  lastBucketKey = key; lastRebucketFrame = frameNo; _cullDirty = false;
+  for (const b of secBuckets) b.length = 0;
+  closeSet.length = 0;
+  for (let i = cullRecs.length - 1; i >= 0; i--) {
+    const r = cullRecs[i];
+    if (!r.mesh.parent) { cullRecs[i] = cullRecs[cullRecs.length - 1]; cullRecs.pop(); continue; } // 网格已释放：惰性剔除
+    const dx = r.wx - cx, dz = r.wz - cz;
+    r.close = dx * dx + dz * dz < CLOSE_R * CLOSE_R;
+    if (r.close) { r.sec = -1; closeSet.push(r); continue; }
+    // 世界方位角扇区（与相机朝向无关，分桶不随转身失效）
+    let s = Math.round(Math.atan2(dx, dz) / SEC_A) % SEC_N; if (s < 0) s += SEC_N;
+    r.sec = s;
+    secBuckets[s].push(r);
+  }
+  // 整批同步：隐藏扇区内的网格立即不可见（含本次新注册的）
+  for (let i = 0; i < SEC_N; i++) {
+    const b = secBuckets[i];
+    if (!b.length) continue;
+    const vis = !secHidden[i];
+    for (let j = 0; j < b.length; j++) b[j].mesh.visible = vis;
+  }
+}
+export function updateSectorCulling() {
+  bucketCullRecs();
+  camera.getWorldDirection(_cullDir);
+  const camSec = ((Math.round(Math.atan2(_cullDir.x, _cullDir.z) / SEC_A) % SEC_N) + SEC_N) % SEC_N;
+  for (let i = 0; i < SEC_N; i++) {
+    let rel = Math.abs(i - camSec); if (rel > SEC_N / 2) rel = SEC_N - rel;
+    const wantHide = secHidden[i] ? rel > SHOW_SEC : rel > HIDE_SEC; // 滞回
+    if (wantHide === secHidden[i]) continue;
+    secHidden[i] = wantHide;
+    const b = secBuckets[i];
+    for (let j = 0; j < b.length; j++) b[j].mesh.visible = !wantHide;
+  }
+}
+const _cullDir = new (THREE as any).Vector3();
+
 const FAR_GROUP = 8; // 远景组：8×8 区块（128×128 格）合并为 1 个 draw call
 const farGroups = new Map(); // "gx,gz" → { mesh, wmesh, tier, dirty, gx, gz }
 export function markFarDirty(cx, cz) {
@@ -389,21 +569,11 @@ export function updateChunks(budgetMs, maxN) {
   if (!pending || pcKey !== lastPC) { refreshPending(pcx, pcz); _setLastPC(pcKey); }
   const t0 = performance.now();
   let n = 0;
-  // —— worker 结果泵：gen 完成的近景区块补光 + 网格派发 ——
+  flushDirtyMeshes(); // 帧末批量重建本帧编辑的区块（每区块恰好一次）
+  // —— worker 结果泵：gen 完成的近景区块补光（worker 优先）+ 网格派发 ——
   const sReady = streamReady();
   if (sReady) {
-    const done = drainGenDone();
-    let lit = 0;
-    for (const key of done) {
-      const c = chunks.get(key);
-      if (!c || !c.data) continue;
-      const d2c = (c.cx - pcx) * (c.cx - pcx) + (c.cz - pcz) * (c.cz - pcz);
-      if (d2c > NEAR_R * NEAR_R) continue; // 玩家已离开：放弃（回近景时 pending 扫描重建）
-      if (lit >= 3) { stream.genDone.push(key); continue; } // 每帧 ≤3 个补光+派发：防止飞近时补光风暴卡帧
-      if (!c.light) relightRegion(c.cx, c.cz);
-      if (!requestMesh(c, c.meshVer || 0)) meshQueuePush(key); // 邻域未就绪：排队重试
-      lit++;
-    }
+    pumpGenDone(pcx, pcz, 3);
     pumpMeshQueue(maxN);
   }
   // 游标扫描：已完成的条目永久跳过（而非每帧从头重扫数万条目），预算中断处续扫
@@ -592,7 +762,9 @@ function buildFarGroup(g) {
     return m;
   }
   g.mesh = mkFar(pos, shade, skyl, blockl, uv, ind, matHorizon, 0);
-  g.wmesh = mkFar(wpos, wshade, wskyl, wblockl, wuv, wind, matWater, 1);
+  g.wmesh = mkFar(wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
+  if (g.mesh) registerCullMesh(g.mesh, originX + FAR_GROUP * 8, originZ + FAR_GROUP * 8);
+  if (g.wmesh) registerCullMesh(g.wmesh, originX + FAR_GROUP * 8, originZ + FAR_GROUP * 8);
   // 远景组网格已建成：其覆盖的地平线瓦片才可剔除重复列（重建在预算内进行，避免交接空档）
   for (let hx = (g.gx * FAR_GROUP) >> 4, hxEnd = (g.gx * FAR_GROUP + FAR_GROUP - 1) >> 4; hx <= hxEnd; hx++)
     for (let hz = (g.gz * FAR_GROUP) >> 4, hzEnd = (g.gz * FAR_GROUP + FAR_GROUP - 1) >> 4; hz <= hzEnd; hz++) {
@@ -634,7 +806,6 @@ function rebuildFarGroups(maxN, budgetMs) {
 ============================================================ */
 const HZ_CELL = 16; // 地平线瓦片：16×16 区块（256×256 格）合并为 1 个 draw call
 const hzGroups = new Map(); // "hx,hz" → { mesh, wmesh, hx, hz }
-const matHorizon = makeTerrainMat(1, false, THREE.DoubleSide, false); // 双面：剪影侧壁无论朝向都可见
 /* —— RNG 重放：远景剪影与真实生成器（stampCrystalField / stampWonder）消耗同一随机序列，
    逐元素重放得到精确的位置/材质/高度/半径，因此地平线剪影与飞近后的真实巨构形状一致，
    不再出现"远看是柱子、飞近变成别的东西"。剪影按场址坐标记忆化（每个场址只算一次）。—— */
@@ -956,7 +1127,9 @@ function buildHorizonTile(t) {
     return m;
   }
   t.mesh = mkHz(pos, shade, skyl, blockl, uv, ind, matHorizon, 0);
-  t.wmesh = mkHz(wpos, wshade, wskyl, wblockl, wuv, wind, matWater, 1);
+  t.wmesh = mkHz(wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
+  if (t.mesh) registerCullMesh(t.mesh, originX + 128, originZ + 128);
+  if (t.wmesh) registerCullMesh(t.wmesh, originX + 128, originZ + 128);
 }
 function rebuildHorizonTiles() {
   const hr = RD * 2.25; // 地平线覆盖 2.25×RD（解析层无区块生成成本，铺满整个远景）

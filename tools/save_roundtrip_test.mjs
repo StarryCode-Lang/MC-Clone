@@ -1,0 +1,154 @@
+// 存档数据编解码 round-trip 测试：node tools/save_roundtrip_test.mjs
+// 模拟 chunkEdits Map → serialize → JSON → deserialize → Map 的完整往返，
+// 并校验物品栏 / 箱子内容物 / 熔炉状态 / 实体快照编解码。Node >=23.6 原生类型剥离。
+const { serializeEdits, deserializeEdits, serializeSlots, deserializeSlots,
+  serializeFurnaces, deserializeFurnaces, serializeEntities, deserializeEntities } = await import('../src/savedata.ts');
+
+let ok = true;
+const fail = (msg) => { ok = false; console.log('FAIL ' + msg); };
+
+// ---- 1. chunkEdits 往返 ----
+function makeEdits() {
+  const edits = new Map();
+  const add = (ck, pairs) => {
+    const m = new Map();
+    for (const [i, t] of pairs) m.set(i, t);
+    edits.set(ck, m);
+  };
+  add('1,2', [[123, 3], [4567, 0], [78901, 46], [130815, 29]]);
+  add('-3,0', [[0, 1], [131071, 6]]);
+  add('1000,-77', [[65535, 255]]); // 边界：最大索引 / 最大方块 ID
+  return edits;
+}
+function editsEqual(a, b) {
+  if (a.size !== b.size) return false;
+  for (const [k, m] of a) {
+    const m2 = b.get(k);
+    if (!m2 || m2.size !== m.size) return false;
+    for (const [i, t] of m) if (m2.get(i) !== t) return false;
+  }
+  return true;
+}
+const e1 = makeEdits();
+const json = JSON.stringify({ edits: serializeEdits(e1) });
+const e2 = deserializeEdits(JSON.parse(json).edits);
+if (!editsEqual(e1, e2)) fail('chunkEdits roundtrip mismatch');
+else console.log(`PASS chunkEdits roundtrip (${e1.size} chunks, ${json.length} bytes JSON)`);
+
+// ---- 2. 空编辑记录 ----
+const e3 = deserializeEdits(serializeEdits(new Map()));
+if (e3.size !== 0) fail('empty edits');
+else console.log('PASS empty edits');
+
+// ---- 3. 损坏输入不抛异常 ----
+const e4 = deserializeEdits({ a: 'not-an-array', b: [1, 2, 3], c: null, d: [[5]] });
+if (e4.get('b')?.get(1) !== 2 || e4.size !== 2 || e4.get('d')?.size !== 0) fail('corrupt input handling');
+else console.log('PASS corrupt input tolerated (skip malformed, keep valid)');
+
+// ---- 4. 物品栏往复 ----
+const slots1 = [{ type: 1, count: 64 }, null, { type: 134, count: 3 }, null, null, null, null, null, { type: 117, count: 1 }];
+const sJson = JSON.stringify(serializeSlots(slots1));
+const slots2 = deserializeSlots(JSON.parse(sJson));
+if (JSON.stringify(serializeSlots(slots2)) !== sJson) fail('slots roundtrip');
+else console.log('PASS slots roundtrip');
+
+// ---- 5. 存档对象整体快照（ver 2：含 ver/seed/edits/chests/furnaces/entities）----
+const save1 = {
+  ver: 2, seed: 1337, savedAt: Date.now(),
+  player: { x: 19.5, y: 65, z: 30.5, yaw: 0.65, pitch: -0.12, health: 17, hunger: 12.5, air: 10 },
+  inv: serializeSlots(slots1), sel: 3, creative: false, dayTime: 17321, weather: 'rain', respawn: { x: 1, y: 2, z: 3 },
+  edits: serializeEdits(e1),
+  chests: { '5,60,-2': [[3, 12], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, [117, 1]] },
+  furnaces: serializeFurnaces(new Map([
+    ['7,64,12', { i: { type: 18, count: 5 }, f: { type: 118, count: 1 }, o: { type: 136, count: 2 }, prog: 3.42, burn: 66.58, burnMax: 80 }],
+    ['-3,40,7', { i: null, f: null, o: null, prog: 0, burn: 0, burnMax: 1 }],
+  ])),
+  entities: [
+    ['pig', 20.5, 63.02, 31.5, 1.25, 8],
+    ['zombie', 18.2, 62.0, 33.7, -0.5, 12],
+  ],
+};
+const round = JSON.parse(JSON.stringify(save1));
+const e5 = deserializeEdits(round.edits);
+const f5 = deserializeFurnaces(round.furnaces);
+const ent5 = deserializeEntities(round.entities);
+if (!editsEqual(e1, e5) || round.player.health !== 17 || round.chests['5,60,-2'][0][0] !== 3) fail('full save snapshot');
+else console.log('PASS full save snapshot (JSON-stable, ver 2)');
+
+// ---- 6. 熔炉状态往返 ----
+{
+  const m1 = new Map([
+    ['1,65,-4', { i: { type: 18, count: 3 }, f: { type: 140, count: 4 }, o: { type: 136, count: 1 }, prog: 7.5, burn: 2.5, burnMax: 5 }],
+    ['9,70,9', { i: null, f: { type: 118, count: 2 }, o: null, prog: 0, burn: 0, burnMax: 1 }],
+  ]);
+  const j = JSON.stringify(serializeFurnaces(m1));
+  const m2 = deserializeFurnaces(JSON.parse(j));
+  const a = m2.get('1,65,-4'), b = m2.get('9,70,9');
+  const ok6 = a && a.i.type === 18 && a.i.count === 3 && a.f.type === 140 && a.o.type === 136 && a.o.count === 1
+    && Math.abs(a.prog - 7.5) < 1e-9 && Math.abs(a.burn - 2.5) < 1e-9 && Math.abs(a.burnMax - 5) < 1e-9
+    && b && b.i === null && b.o === null && b.f.type === 118 && JSON.stringify(serializeFurnaces(m2)) === j;
+  if (!ok6) fail('furnace state roundtrip');
+  else console.log(`PASS furnace state roundtrip (${j.length} bytes JSON)`);
+  // 损坏输入不抛异常
+  const m3 = deserializeFurnaces({ bad: 'x', short: [1, 2], ok: [[18, 1], 0, 0, 0, 0, 80], nul: null });
+  if (m3.size !== 1 || m3.get('ok').i.type !== 18) fail('furnace corrupt input');
+  else console.log('PASS furnace corrupt input tolerated');
+  // ver1 → ver2 迁移：furnaces/entities 字段缺省 → 空（熔炉全空、实体不恢复）
+  const legacy = { ver: 1, seed: 1337, edits: {} };
+  if (deserializeFurnaces(legacy.furnaces).size !== 0 || deserializeEntities(legacy.entities).length !== 0) fail('ver1 migration');
+  else console.log('PASS ver1 → ver2 migration (furnaces empty, entities regenerate)');
+}
+
+// ---- 7. 实体快照往返 + 就近截断 ----
+{
+  const mobs = [
+    { type: 'pig', pos: { x: 1, y: 2, z: 3 }, yaw: 0.5, health: 8 },
+    { type: 'zombie', pos: { x: 10.5, y: 64, z: -2.25 }, yaw: -1.25, health: 12 },
+    { type: 'cow', pos: { x: 0.5, y: 2, z: 0.5 }, yaw: 3.1, health: 10, dying: 0.5 }, // 濒死不保留
+    { type: 'sheep', pos: { x: 100, y: 2, z: 100 }, yaw: 0, health: 8 }, // 距离最远
+  ];
+  const ref = { x: 0, y: 2, z: 0 };
+  const j = JSON.stringify(serializeEntities(mobs, ref, 64));
+  const list = deserializeEntities(JSON.parse(j));
+  const order = list.map(e => e.type).join(',');
+  const okAll = list.length === 3 && order.startsWith('pig') // 濒死的 cow 被排除 → 只有 3 只，最近者在前
+    && list[0].x === 1 && list[0].health === 8 && list.find(e => e.type === 'zombie').y === 64
+    && JSON.stringify(deserializeEntities(JSON.parse(j))) !== '[]'
+    && JSON.stringify(serializeEntities(list.map(e => ({ ...e, pos: { x: e.x, y: e.y, z: e.z }, dying: undefined })), ref, 64)) === j;
+  if (!okAll) fail(`entities roundtrip (${order})`);
+  else console.log(`PASS entities roundtrip (${j.length} bytes JSON, dying dropped)`);
+  // 就近截断：cap=2 → 保留距 ref 最近的两只（最远的 sheep 被丢弃）
+  const c2 = deserializeEntities(JSON.parse(JSON.stringify(serializeEntities(mobs, ref, 2))));
+  if (c2.length !== 2 || c2.some(e => e.type === 'sheep')) fail('entities cap nearest');
+  else console.log('PASS entities cap nearest (cap=2 keeps closest, sheep dropped)');
+  // 损坏输入
+  const bad = deserializeEntities([null, [1, 2, 3], ['pig', 1, 2, 3, 0, 8], 'x']);
+  if (bad.length !== 1 || bad[0].type !== 'pig') fail('entities corrupt input');
+  else console.log('PASS entities corrupt input tolerated');
+}
+
+// ---- 8. 村民 home 持久化（ver 2 可选字段：长度 8 条目；长度 6 旧格式保持兼容）----
+{
+  const mobs = [
+    { type: 'villager', pos: { x: 5.2, y: 64, z: -3.8 }, yaw: 0.4, health: 12, home: { x: 5, z: -4 } },
+    { type: 'villager', pos: { x: 1, y: 64, z: 1 }, yaw: 0, health: 12 }, // 无 home（未记录/非村民）
+  ];
+  const ref = { x: 0, y: 64, z: 0 };
+  const j = JSON.stringify(serializeEntities(mobs, ref, 64));
+  const list = deserializeEntities(JSON.parse(j));
+  const withHome = list.find(e => e.type === 'villager' && e.home);
+  const ok8 = !!withHome && withHome.home.x === 5 && withHome.home.z === -4
+    && list.some(e => e.type === 'villager' && !e.home) // 无 home 的条目不伪造字段
+    && deserializeEntities([['villager', 1, 64, 2, 0, 12]]).length === 1 // 旧长度 6 条目兼容
+    && deserializeEntities([['villager', 1, 64, 2, 0, 12]])[0].home === undefined
+    && JSON.stringify(serializeEntities(list.map(e => ({ ...e, pos: { x: e.x, y: e.y, z: e.z }, dying: undefined })), ref, 64)) === j; // 再序列化 JSON 稳定
+  if (!ok8) fail('villager home roundtrip');
+  else console.log(`PASS villager home roundtrip (${j.length} bytes JSON, optional field, len-6 legacy kept)`);
+  // 损坏输入：长度 7（home 字段不完整）跳过不抛异常
+  const bad7 = deserializeEntities([['villager', 1, 64, 2, 0, 12, 5]]);
+  if (bad7.length !== 0) fail('entities length-7 rejected');
+  else console.log('PASS entities incomplete home rejected (len 7 skipped)');
+}
+
+if (!ok) process.exit(1);
+console.log('ALL PASS');

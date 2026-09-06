@@ -1,0 +1,55 @@
+{
+  "seed": "1337",
+  "spawn": {
+    "x": 48.5,
+    "z": 8.5,
+    "y": 38,
+    "ix": 48,
+    "iz": 8
+  },
+  "centers": {
+    "crystal": {
+      "x": 290,
+      "z": 241
+    },
+    "citadel": {
+      "x": 460,
+      "z": 580
+    },
+    "ziggurat": {
+      "x": 367,
+      "z": 65
+    },
+    "continent": {
+      "x": 1450,
+      "z": 611
+    }
+  },
+  "regions": [
+    {
+      "name": "spawn",
+      "cols": 5329,
+      "hash": "1ce36fe0"
+    },
+    {
+      "name": "crystal",
+      "cols": 5329,
+      "hash": "346efbf8"
+    },
+    {
+      "name": "citadel",
+      "cols": 5329,
+      "hash": "686571e4"
+    },
+    {
+      "name": "ziggurat",
+      "cols": 5329,
+      "hash": "3ea1921c"
+    },
+    {
+      "name": "continent",
+      "cols": 5329,
+      "hash": "a62975d4"
+    }
+  ]
+}

@@ -10,6 +10,9 @@ import { selIdx, selectSlot, slots, updateHeld, updateHotbar } from './inventory
 import { closeInventory, invOpen, openInventory, setCreative, showToast } from './creative';
 import { mapOpen, toggleMap } from './map';
 import { _setPlaceTimer, camDir, fireHeldBow, placeTimer } from './interaction';
+import { chestOpen, closeChest } from './chest';
+import { closeCrafting, isCraftOpen, openCrafting } from './crafting';
+import { markGameStarted } from './save';
 import { initAudio } from './audio';
 import { debugEl } from './survival';
 
@@ -19,7 +22,6 @@ import { debugEl } from './survival';
 ============================================================ */
 export let locked = false, mouseL = false, mouseR = false;
 export let lastWTap = 0, sprintLatch = false; // 双击 W 疾跑
-export let shiftMode = 'sprint', lastShiftTap = 0; // Shift 模式：sprint(按住=加速) / slow(按住=减速潜行)
 export const overlayEl = document.getElementById('overlay');
 export function lockPointer() {
   // Chrome 在 Esc 退出后约 1.25 秒内会拒绝锁定，静默处理该 Promise
@@ -39,6 +41,7 @@ document.addEventListener('pointerlockchange', () => {
   overlayEl.style.display = (locked || invOpen || dead || mapOpen) ? 'none' : 'flex';
   if (locked) {
     initAudio();
+    markGameStarted(); // 开始游玩后启用自动存档
     if (!hinted) { _setHinted(true); showToast(T('toastHint')); }
   } else {
     mouseL = mouseR = false;
@@ -74,6 +77,18 @@ document.addEventListener('keydown', e => {
   const code = KEY_ALIAS[e.code] || e.code;
   if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ControlLeft'].includes(code)) e.preventDefault();
   if (code === 'F3') { e.preventDefault(); debugEl.style.display = debugEl.style.display === 'none' ? 'block' : 'none'; return; }
+  // 箱子界面打开时：E / Esc 关闭
+  if (chestOpen) {
+    if (code === 'KeyE' || code === 'Escape') closeChest();
+    else if (/^Digit[1-9]$/.test(code)) selectSlot(parseInt(code[5]) - 1);
+    return;
+  }
+  // 合成界面打开时：E / Esc 关闭
+  if (isCraftOpen) {
+    if (code === 'KeyE' || code === 'Escape') closeCrafting();
+    else if (/^Digit[1-9]$/.test(code)) selectSlot(parseInt(code[5]) - 1);
+    return;
+  }
   // 物品库打开时：只响应 关闭 / 切格子
   if (invOpen) {
     // 物品库内：E / Esc 都直接关闭并继续游戏（不回主页）
@@ -97,15 +112,6 @@ document.addEventListener('keydown', e => {
     if (now - lastWTap < 260) sprintLatch = true;
     lastWTap = now;
   }
-  // Shift 模式：双击切换 加速 ⇄ 减速（按住生效）
-  if (code === 'ShiftLeft' && !e.repeat) {
-    const now = performance.now();
-    if (now - lastShiftTap < 280) {
-      shiftMode = shiftMode === 'sprint' ? 'slow' : 'sprint';
-      showToast(shiftMode === 'sprint' ? T('toastShiftSprint') : T('toastShiftSlow'));
-      lastShiftTap = 0;
-    } else lastShiftTap = now;
-  }
   // 官方键位：Q 丢弃手中物品
   if (code === 'KeyQ' && !e.repeat) {
     const s = slots[selIdx];
@@ -121,7 +127,7 @@ document.addEventListener('keydown', e => {
   if (code === 'KeyV' && locked) { setCreative(!creative); return; }
   if (code === 'KeyE' && locked) {
     if (creative) openInventory();
-    else showToast(T('toastInv'));
+    else openCrafting(); // 生存模式：E 打开合成（配方列表）
     return;
   }
   if (code === 'Space' && creative && locked && !e.repeat) {

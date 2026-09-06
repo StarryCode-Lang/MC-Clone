@@ -5,6 +5,17 @@ use crate::*;
 pub const MAX_EMIT: usize = 4096;
 const RC: usize = RW * RW;
 
+// —— 队列峰值插桩（内存布局调参用；queue_peak 返回历史最大值，queue_peak_reset 清零）——
+pub static mut Q_PEAK: u32 = 0;
+
+#[no_mangle]
+pub extern "C" fn queue_peak() -> i32 { unsafe { Q_PEAK as i32 } }
+#[no_mangle]
+pub extern "C" fn queue_peak_reset() { unsafe { Q_PEAK = 0; } }
+
+#[inline]
+fn q_note(v: usize) { unsafe { if (v as u32) > Q_PEAK { Q_PEAK = v as u32; } } }
+
 #[inline]
 fn light_blocks(t: u8) -> bool { unsafe { LBLOCKS[t as usize] != 0 } }
 #[inline]
@@ -20,11 +31,14 @@ fn emission(t: u8) -> u8 { unsafe { EMISSION[t as usize] } }
 #[no_mangle]
 pub extern "C" fn delta_light(cx: i32, cz: i32, hmax: i32, wx: i32, wy: i32, wz: i32) -> i32 {
     unsafe {
-        const QH: usize = 1 << 22; // 半区容量（总 8MB：prop 4M + removal 4M）
+        // 队列半区 1<<21（实测峰值 1.1M 见于全量 relight 的天空种子；delta 级联远小于此）。
+        // 溢出防御：任何入队失败即放弃增量结果，内部退化为全量 relight（结果与全量重算逐位等价）。
+        const QH: usize = 1 << 21;
+        let mut ovf = false;
         let rdata = core::slice::from_raw_parts_mut(mem_u8(OFF_RDATA), RW * RW * H);
         let rsky = core::slice::from_raw_parts_mut(mem_u8(OFF_RSKY), RW * RW * H);
         let rblk = core::slice::from_raw_parts_mut(mem_u8(OFF_RBLK), RW * RW * H);
-        let rq = core::slice::from_raw_parts_mut(mem_u8(OFF_RQUEUE) as *mut u32, 2 << 22);
+        let rq = core::slice::from_raw_parts_mut(mem_u8(OFF_RQUEUE) as *mut u32, 2 << 21);
         let mut touch = [0u32; 72]; // 48×48 列位图
         let rx = (wx - cx * 16) as usize + 16;
         let rz = (wz - cz * 16) as usize + 16;
@@ -52,8 +66,8 @@ pub extern "C" fn delta_light(cx: i32, cz: i32, hmax: i32, wx: i32, wy: i32, wz:
                 // 有发射体就必须入传播队（旧>新 时同时入移除队，否则邻格欠恢复）
                 let new_emit = emission(rdata[ci]); // rdata 是编辑后数据
                 let old = buf[ci];
-                if old > new_emit { buf[ci] = new_emit; rq[QH + r_t] = (ci as u32) | ((old as u32) << 21); r_t += 1; }
-                if new_emit > 0 { buf[ci] = new_emit; rq[p_t] = ci as u32; p_t += 1; }
+                if old > new_emit { if r_t < QH { buf[ci] = new_emit; rq[QH + r_t] = (ci as u32) | ((old as u32) << 21); r_t += 1; } else { ovf = true; } }
+                if new_emit > 0 { if p_t < QH { buf[ci] = new_emit; rq[p_t] = ci as u32; p_t += 1; } else { ovf = true; } }
             } else {
                 // 天空光：重算编辑列的直接天光。遮挡/衰减归零段以下的旧直射光必须入移除队；
                 // 编辑列标记 touched（清零段需修复通道整列重播，否则水面等残留旧值）
@@ -65,14 +79,14 @@ pub extern "C" fn delta_light(cx: i32, cz: i32, hmax: i32, wx: i32, wy: i32, wz:
                     let t = rdata[idx];
                     if light_blocks(t) { blocked = true; }
                     if blocked {
-                        if buf[idx] > 0 && r_t < QH { rq[QH + r_t] = (idx as u32) | ((buf[idx] as u32) << 21); r_t += 1; }
+                        if buf[idx] > 0 { if r_t < QH { rq[QH + r_t] = (idx as u32) | ((buf[idx] as u32) << 21); r_t += 1; } else { ovf = true; } }
                         buf[idx] = 0;
                         touch[rx + rz * RW >> 5] |= 1 << ((rx + rz * RW) & 31);
                     } else {
                         l -= light_extra(t);
                         if l <= 0 {
                             blocked = true;
-                            if buf[idx] > 0 && r_t < QH { rq[QH + r_t] = (idx as u32) | ((buf[idx] as u32) << 21); r_t += 1; }
+                            if buf[idx] > 0 { if r_t < QH { rq[QH + r_t] = (idx as u32) | ((buf[idx] as u32) << 21); r_t += 1; } else { ovf = true; } }
                             buf[idx] = 0;
                             touch[rx + rz * RW >> 5] |= 1 << ((rx + rz * RW) & 31);
                             y -= 1;
@@ -81,8 +95,8 @@ pub extern "C" fn delta_light(cx: i32, cz: i32, hmax: i32, wx: i32, wy: i32, wz:
                         let nd = l as u8;
                         let old = buf[idx];
                         if old != nd {
-                            if old > nd { if r_t < QH { rq[QH + r_t] = (idx as u32) | ((old as u32) << 21); r_t += 1; } buf[idx] = 0; }
-                            else { buf[idx] = nd; rq[p_t] = idx as u32; p_t += 1; }
+                            if old > nd { if r_t < QH { rq[QH + r_t] = (idx as u32) | ((old as u32) << 21); r_t += 1; } else { ovf = true; } buf[idx] = 0; }
+                            else { if p_t < QH { buf[idx] = nd; rq[p_t] = idx as u32; p_t += 1; } else { ovf = true; } }
                         }
                     }
                     y -= 1;
@@ -91,7 +105,7 @@ pub extern "C" fn delta_light(cx: i32, cz: i32, hmax: i32, wx: i32, wy: i32, wz:
             // 编辑格的 6 邻居作为再传播种子（光照流入新开的洞）
             for d in 0..6 {
                 if let Some(ni) = neighbor(ci, d) {
-                    if buf[ni] > 0 && p_t < QH { rq[p_t] = ni as u32; p_t += 1; }
+                    if buf[ni] > 0 { if p_t < QH { rq[p_t] = ni as u32; p_t += 1; } else { ovf = true; } }
                 }
             }
             // 收敛循环：移除 BFS → 天空光被触及列修复（可能再产生移除）→ … → 传播
@@ -112,16 +126,16 @@ pub extern "C" fn delta_light(cx: i32, cz: i32, hmax: i32, wx: i32, wy: i32, wz:
                             if em > 0 {
                                 // 发射体：保留发射值，超出部分继续级联移除
                                 buf[ni] = em;
-                                if r_t < QH { rq[QH + r_t] = (ni as u32) | ((nl as u32) << 21); r_t += 1; }
+                                if r_t < QH { rq[QH + r_t] = (ni as u32) | ((nl as u32) << 21); r_t += 1; } else { ovf = true; }
                             } else {
                                 buf[ni] = 0;
                                 let col = ni % RC;
                                 touch[col >> 5] |= 1 << (col & 31);
-                                if r_t < QH { rq[QH + r_t] = (ni as u32) | ((nl as u32) << 21); r_t += 1; }
+                                if r_t < QH { rq[QH + r_t] = (ni as u32) | ((nl as u32) << 21); r_t += 1; } else { ovf = true; }
                             }
                         } else if p_t < QH {
                             rq[p_t] = ni as u32; p_t += 1;
-                        }
+                        } else { ovf = true; }
                     }
                 }
                 if channel != 0 { break; }
@@ -142,7 +156,7 @@ pub extern "C" fn delta_light(cx: i32, cz: i32, hmax: i32, wx: i32, wy: i32, wz:
                             let v = buf[idx];
                             if v > 0 {
                                 buf[idx] = 0;
-                                if r_t < QH { rq[QH + r_t] = (idx as u32) | ((v as u32) << 21); r_t += 1; any_removal = true; }
+                                if r_t < QH { rq[QH + r_t] = (idx as u32) | ((v as u32) << 21); r_t += 1; any_removal = true; } else { ovf = true; }
                             }
                         }
                         // 2) 直射补种（自顶向下，遇遮挡即止）
@@ -156,7 +170,7 @@ pub extern "C" fn delta_light(cx: i32, cz: i32, hmax: i32, wx: i32, wy: i32, wz:
                             l -= light_extra(t);
                             if l <= 0 { break; }
                             buf[idx] = l as u8;
-                            if p_t < QH { rq[p_t] = idx as u32; p_t += 1; }
+                            if p_t < QH { rq[p_t] = idx as u32; p_t += 1; } else { ovf = true; }
                         }
                     }
                 }
@@ -176,10 +190,16 @@ pub extern "C" fn delta_light(cx: i32, cz: i32, hmax: i32, wx: i32, wy: i32, wz:
                     let nl = l - 1 - light_extra(t);
                     if nl > buf[ni] as i32 {
                         buf[ni] = nl as u8;
-                        if p_t < QH { rq[p_t] = ni as u32; p_t += 1; }
+                        if p_t < QH { rq[p_t] = ni as u32; p_t += 1; } else { ovf = true; }
                     }
                 }
             }
+            q_note(p_t);
+            q_note(r_t);
+        }
+        if ovf {
+            // 队列溢出（极端级联，实测远未触及）：放弃增量结果，全量重算——输出与 relight 逐位等价
+            return relight(cx, cz, hmax);
         }
         0
     }
@@ -270,6 +290,7 @@ pub extern "C" fn relight(cx: i32, cz: i32, hmax: i32) -> i32 {
                     }
                 }
             }
+            q_note(q2t);
         }
         emit_n as i32
     }

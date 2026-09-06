@@ -1,4 +1,20 @@
 <!DOCTYPE html>
+<!--
+  ⚠️  DEPRECATED — LEGACY CLASSIC BUILD (maintenance-only)
+
+  This file and the js/ + main.js classic-script codebase are FROZEN for feature work.
+  本文件与 js/ + main.js 经典脚本代码已冻结，仅作 file:// 双击直开的兜底，不再新增功能。
+
+  The actively developed entry point is the Vite app: index.html + src/ (TypeScript + Vite + Rust/WASM).
+  开发入口已迁移到 Vite 应用（index.html + src/）。请使用：
+
+      npm install
+      npm run dev        # http://localhost:8765
+      npm run preview    # serve the production build (dist/)
+
+  Because js/ is frozen, block/table/settings data here can drift behind src/.
+  Settings migration is aligned with src/config.ts (mc_setver=3), but new features land in src/ only.
+-->
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -213,6 +229,7 @@
 <script src="./three.min.js"></script>
 <script>
 // 全局错误捕获（写入 DOM，便于无头调试）
+console.warn('[deprecated] index.classic.html + js/ is the frozen legacy build. Use `npm run dev` (index.html + src/) for the actively developed version.');
 window.addEventListener('error', function (e) {
   var d = document.createElement('div');
   d.id = 'errtrap';

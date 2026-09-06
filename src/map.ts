@@ -264,7 +264,7 @@ steveGroup.add(legL); steveGroup.add(legR);
       new THREE.MeshBasicMaterial({ color: SHIRT }), new THREE.MeshBasicMaterial({ color: SHIRT }),
       new THREE.MeshBasicMaterial({ color: SHIRT }), new THREE.MeshBasicMaterial({ color: SHIRT }),
       new THREE.MeshBasicMaterial({ color: SHIRT }),
-      new THREE.MeshBasicMaterial({ map: bodyTex, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter }),
+      new THREE.MeshBasicMaterial({ map: bodyTex }),
     ]
   );
   bodyMesh.material.forEach(m => steveMats.push({ mat: m, base: new THREE.Color(m.color ? m.color.getHex() : 0xffffff) }));
@@ -287,7 +287,7 @@ steveBox(headPivot, 0.52, 0.14, 0.52, HAIR, 0, 0.44, 0);
 steveBox(headPivot, 0.52, 0.3, 0.1, HAIR, 0, 0.28, 0.24); // 后脑勺头发
 // 脸部贴图（正前方 -Z，8×8 像素放大）
 {
-  const faceMat = new THREE.MeshBasicMaterial({ map: faceTex, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter });
+  const faceMat = new THREE.MeshBasicMaterial({ map: faceTex });
   steveMats.push({ mat: faceMat, base: new THREE.Color(0xffffff) });
   const face = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), faceMat);
   face.position.set(0, 0.25, -0.253);

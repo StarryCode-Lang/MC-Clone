@@ -7,7 +7,8 @@
     "build": "vite build",
     "preview": "vite preview --port 8765 --strictPort",
     "typecheck": "tsc --noEmit",
-    "test": "node test/autotest_full.js"
+    "test": "node test/run_autotest.mjs",
+    "test:all": "node test/run_all.mjs"
   },
   "dependencies": {
     "three": "^0.185.1",

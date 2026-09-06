@@ -3,6 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three/webgpu';
+import { float, max, mix, positionLocal, pow, uniform } from 'three/tsl';
 import { RD, SEED, applySettings, effRes, settings, _registerRenderer } from './config';
 import { fbm } from './noise';
 import { atlasTex } from './atlas';
@@ -56,7 +57,7 @@ export function ensureSmaa() {
   if (_smaaLoading || !smaaEnabled) return;
   _smaaLoading = true;
   Promise.all([import('three/tsl'), import('three/addons/tsl/display/SMAANode.js')]).then(([tsl, smaaMod]) => {
-    const pp = new (THREE as any).PostProcessing(renderer);
+    const pp = new (THREE as any).RenderPipeline(renderer);
     const scenePass = tsl.pass(scene, camera);
     pp.outputNode = smaaMod.smaa(scenePass.getTextureNode());
     postProcessing.pp = pp;
@@ -65,18 +66,23 @@ export function ensureSmaa() {
 }
 ensureSmaa();
 
-// 天空穹顶（顶点色渐变，每帧按昼夜更新）
+// 天空穹顶（TSL 渐变：每帧仅更新 uSkyTop / uSkyHor 两个 uniform，不再 CPU 逐顶点刷色）
+// 用 vec3 uniform 直传线性数值，与旧版顶点色路径的数值语义完全一致（不做颜色空间转换）
+export const uSkyTop = uniform(new THREE.Vector3(NIGHT_TOP.r, NIGHT_TOP.g, NIGHT_TOP.b));
+export const uSkyHor = uniform(new THREE.Vector3(NIGHT_HOR.r, NIGHT_HOR.g, NIGHT_HOR.b));
 export let skyGeo, skyWeights, skyColors;
 {
   skyGeo = new THREE.SphereGeometry(500, 24, 12);
   const p = skyGeo.attributes.position;
-  skyColors = new Float32Array(p.count * 3);
   skyWeights = new Float32Array(p.count);
   for (let i = 0; i < p.count; i++) {
     skyWeights[i] = Math.pow(Math.max(0, Math.min(1, p.getY(i) / 500)), 0.75);
   }
-  skyGeo.setAttribute('color', new THREE.BufferAttribute(skyColors, 3));
-  const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  const skyMat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
+  // 渐变权重：w = pow(saturate(y/500), 0.75)，与原 CPU 顶点色公式一致
+  const wY = pow(max(float(positionLocal.y).div(500), 0), 0.75);
+  skyMat.colorNode = mix(uSkyHor, uSkyTop, wY);
+  const sky = new THREE.Mesh(skyGeo, skyMat);
   sky.renderOrder = -10; sky.frustumCulled = false;
   scene.add(sky);
   window.__sky = sky;
@@ -123,7 +129,7 @@ export let cloudTex;
   cloudTex = new THREE.CanvasTexture(cv);
   cloudTex.magFilter = cloudTex.minFilter = THREE.NearestFilter;
   cloudTex.wrapS = cloudTex.wrapT = THREE.RepeatWrapping;
-  cloudTex.repeat.set(72, 72);
+  cloudTex.repeat.set(8, 8);
 }
 export const cloudMat = new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.85, depthWrite: false, fog: false, side: THREE.DoubleSide });
 export const clouds = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), cloudMat);

@@ -1,9 +1,11 @@
+import { itemSpriteGeometry, itemSpriteMaterial } from './creative';
+import { isPlant } from './blocks';
 /* 我的世界 — 网页版
- * 特效（粒子 / 掉落物 / 火苗 / 气泡 / 动态点光）
+ * 特效（粒子 / 燃烧烟雾 / 掉落物 / 火苗 / 气泡 / 动态点光）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { EYE, curBright } from './config';
+import { EYE, curBright, reducedMotion } from './config';
 import { CANDLE, TORCH, isItem, isTorch } from './blocks';
 import { tileAvg } from './atlas';
 import { chunks, ckey, getBlock } from './world';
@@ -56,11 +58,52 @@ export function updateParticles(dt) {
   }
 }
 
+/* —— 燃烧烟雾（僵尸日光燃烧等）：定点池化粒子（固定 THREE.Points + 环形覆盖，零稳态分配）——
+ * 灰色、缓慢上升，约 1 缕/秒由 entities.ts 的燃烧分支调用；死亡粒子沉到视野外回收。 */
+const SMOKE_N = 96;
+const smokeGeo = new THREE.BufferGeometry();
+const smokePos = new Float32Array(SMOKE_N * 3);
+const smokeVel = new Float32Array(SMOKE_N * 3);
+const smokeCol = new Float32Array(SMOKE_N * 3);
+const smokeLife = new Float32Array(SMOKE_N);
+for (let i = 0; i < SMOKE_N; i++) smokePos[i * 3 + 1] = -9999; // 初始沉入视野外
+smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePos, 3));
+smokeGeo.setAttribute('color', new THREE.BufferAttribute(smokeCol, 3));
+const smokePts = new THREE.Points(smokeGeo, new THREE.PointsMaterial({ size: 0.16, vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false }));
+smokePts.frustumCulled = false; // 粒子散布全场且动态回收，关闭包围球剔除
+scene.add(smokePts);
+let smokeCursor = 0;
+export function emitSmoke(x, y, z) {
+  const i = smokeCursor; smokeCursor = (smokeCursor + 1) % SMOKE_N; // 环形覆盖最旧粒子（不分配）
+  smokePos[i * 3] = x + (Math.random() - 0.5) * 0.3;
+  smokePos[i * 3 + 1] = y + Math.random() * 0.2;
+  smokePos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.3;
+  smokeVel[i * 3] = (Math.random() - 0.5) * 0.25;
+  smokeVel[i * 3 + 1] = 0.8 + Math.random() * 0.6; // 上升
+  smokeVel[i * 3 + 2] = (Math.random() - 0.5) * 0.25;
+  const g = 0.35 + Math.random() * 0.22; // 灰色深浅
+  smokeCol[i * 3] = g; smokeCol[i * 3 + 1] = g; smokeCol[i * 3 + 2] = g;
+  smokeLife[i] = 1.2 + Math.random() * 0.5;
+}
+export function updateSmoke(dt) {
+  let any = false;
+  for (let i = 0; i < SMOKE_N; i++) {
+    if (smokeLife[i] <= 0) continue;
+    any = true;
+    smokeLife[i] -= dt;
+    if (smokeLife[i] <= 0) { smokePos[i * 3 + 1] = -9999; continue; } // 到寿回收
+    smokePos[i * 3] += smokeVel[i * 3] * dt;
+    smokePos[i * 3 + 1] += smokeVel[i * 3 + 1] * dt;
+    smokePos[i * 3 + 2] += smokeVel[i * 3 + 2] * dt;
+  }
+  if (any) { smokeGeo.attributes.position.needsUpdate = true; smokeGeo.attributes.color.needsUpdate = true; }
+}
+
 /* —— 掉落物实体：小方块/模型旋转落地，再吸附飞向玩家拾取 —— */
 const drops = [];
 export function spawnDrop(x, y, z, type, vx = 0, vz = 0, hold = 0.4) {
   let mesh;
-  if (isItem(type)) { mesh = buildItemModel(type); mesh.scale.setScalar(0.45); }
+  if (isItem(type) || isPlant(type) || isTorch(type)) { mesh = new THREE.Mesh(itemSpriteGeometry(type), itemSpriteMaterial(type)); mesh.scale.setScalar(0.35); }
   else { mesh = new THREE.Mesh(blockGeo(type), matOpaque); mesh.scale.setScalar(0.16); }
   mesh.position.set(x, y, z);
   scene.add(mesh);
@@ -101,11 +144,11 @@ export function updateDrops(dt, now) {
 
 /* —— 箭矢/投掷物实体：抛物线飞行；箭造成伤害，雪球/鸡蛋/珍珠带专属效果 —— */
 const arrows = [];
-export function spawnArrow(x, y, z, vx, vy, vz, dmg) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.55), new THREE.MeshBasicMaterial({ color: 0x8a6b47 }));
+export function spawnArrow(x, y, z, vx, vy, vz, dmg, hostile = false) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.55), new THREE.MeshBasicMaterial({ color: hostile ? 0x9a8a6a : 0x8a6b47 }));
   m.position.set(x, y, z);
   scene.add(m);
-  arrows.push({ mesh: m, vx, vy, vz, dmg, life: 12 });
+  arrows.push({ mesh: m, vx, vy, vz, dmg, life: 12, hostile }); // hostile=true：骷髅射出，会伤害玩家
 }
 /* 投掷物：雪球=击退、鸡蛋=1/8 孵小鸡、末影珍珠=落点传送 */
 export function throwProj(kind) {
@@ -142,6 +185,16 @@ export function updateArrows(dt) {
     }
     p.set(nx, ny, nz);
     a.mesh.lookAt(p.x + a.vx, p.y + a.vy, p.z + a.vz);
+    // 敌方箭矢命中玩家（骷髅射击；出手 0.2s 后才判定，避免自伤）
+    if (a.hostile && a.life < 11.8) {
+      const dxp = player.pos.x - p.x, dyp = player.pos.y + 0.9 - p.y, dzp = player.pos.z - p.z;
+      if (dxp * dxp + dyp * dyp + dzp * dzp < 0.7) {
+        damage(Math.round(a.dmg), 'causeArrow');
+        const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));
+        player.vel.x += a.vx / dl * 3; player.vel.z += a.vz / dl * 3;
+        scene.remove(a.mesh); arrows.splice(i, 1); continue;
+      }
+    }
     let hit = false;
     for (const m of mobs) {
       if (m.dying !== undefined) continue;
@@ -240,37 +293,45 @@ export function updateFlames(now) {
       scene.add(m);
       flamePool.set(k, m);
     }
-    const sway = Math.sin(now * 9 + e.x * 3.1 + e.z) * 0.025;
+    // 减弱动效（无障碍）：摇曳/闪烁幅度归零，火苗保持静止（光照与光晕不受影响）
+    const rm = reducedMotion();
+    const sway = rm ? 0 : Math.sin(now * 9 + e.x * 3.1 + e.z) * 0.025;
     if (isTorch(e.t)) {
       // 火把焰：贴在木棍顶端的小火苗（顶置略高，墙式略低）
       m.position.set(e.x + sway * 0.6, e.y + (e.t === TORCH ? 0.22 : 0.12), e.z + sway * 0.4);
-      const fs = 0.52 + Math.sin(now * 13 + e.z * 5.3) * 0.05 + Math.sin(now * 29 + e.x) * 0.03;
+      const fs = 0.52 + (rm ? 0 : Math.sin(now * 13 + e.z * 5.3) * 0.05 + Math.sin(now * 29 + e.x) * 0.03);
       m.scale.set(fs, fs * 1.15, 1);
     } else {
-      m.position.set(e.x + sway, e.y + 0.5, e.z + sway * 0.6);
-      const fs = 1 + Math.sin(now * 13 + e.z * 5.3) * 0.1 + Math.sin(now * 29 + e.x) * 0.05;
-      m.scale.set(fs, fs * (1.05 + Math.sin(now * 17 + e.x * 2) * 0.08), 1);
+      m.position.set(e.x + sway * 0.2, e.y + 0.03, e.z + sway * 0.2);
+      const fs = 0.14 + (rm ? 0 : Math.sin(now * 13 + e.z * 5.3) * 0.008);
+      m.scale.set(fs, fs * (1.05 + (rm ? 0 : Math.sin(now * 17 + e.x * 2) * 0.08)), 1);
     }
     m.lookAt(camera.position);
   }
 }
-/* —— 动态点光 uniforms：取最近的 8 个光源（光晕照亮周围方块）—— */
+/* —— 动态点光 uniforms：取最近的 8 个光源（光晕照亮周围方块）——
+ * 零分配：预定长数组 + 有序插入（等距时保持遍历顺序，与原 Array.sort 稳定排序行为一致） */
+const _topD = new Float64Array(8);
+const _topE = new Array(8);
 export function updateLightUniforms() {
   const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
-  const list = [];
+  let topN = 0;
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const ch = chunks.get(ckey(pcx + dx, pcz + dz));
     if (!ch || !ch.emitters) continue;
     for (const e of ch.emitters) {
       const d2 = (e.x - player.pos.x) ** 2 + (e.y - player.pos.y) ** 2 + (e.z - player.pos.z) ** 2;
-      if (d2 < 36 * 36) list.push({ e, d2 });
+      if (d2 >= 36 * 36) continue;
+      if (topN === 8 && d2 >= _topD[7]) continue;
+      let i = topN < 8 ? topN++ : 7;
+      while (i > 0 && _topD[i - 1] > d2) { _topD[i] = _topD[i - 1]; _topE[i] = _topE[i - 1]; i--; }
+      _topD[i] = d2; _topE[i] = e;
     }
   }
-  list.sort((a, b) => a.d2 - b.d2);
   const u = uLightsUniform.value;
   for (let i = 0; i < 8; i++) {
-    if (i < list.length) {
-      const e = list[i].e;
+    if (i < topN) {
+      const e = _topE[i];
       u[i].set(e.x, e.y + 0.1, e.z, e.t === CANDLE ? 9 : isTorch(e.t) ? 12 : 14);
     } else u[i].set(0, 0, 0, 0);
   }

@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { RD, T, muted } from './config';
+import { RD, T, muted, reducedMotion } from './config';
 import { camera, scene } from './render';
 import { showToast } from './creative';
 
@@ -50,7 +50,10 @@ const snowGeo = new THREE.BufferGeometry();
 const snowPts = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.13, transparent: true, opacity: 0.9 }));
 snowPts.visible = false;
 scene.add(snowPts);
-const RN = 700;
+const RN = 700;        // 雨线全量（减弱动效时按 drawRange 只更新/绘制前 RN_RM 条）
+const RN_RM = 240;     // 减弱动效（无障碍）雨线数
+const SNOW_N = 300;    // 雪花全量
+const SNOW_RM = 100;   // 减弱动效（无障碍）雪花数
 const rainGeo = new THREE.BufferGeometry();
 {
   const p = new Float32Array(RN * 6);
@@ -68,12 +71,17 @@ let rainGain = null;
 export function updatePrecip(dt, now) {
   const active = Math.max(wCur.rain, wCur.snow);
   const isRain = wCur.rain >= wCur.snow;
+  // 减弱动效（无障碍）：按 drawRange 缩减粒子数量（缓冲区仍按全量分配，切换设置即时生效）
+  const rm = reducedMotion();
+  const rainN = rm ? RN_RM : RN, snowN = rm ? SNOW_RM : SNOW_N;
+  rainGeo.setDrawRange(0, rainN * 2); // LineSegments：每条雨线 2 顶点
+  snowGeo.setDrawRange(0, snowN);
   rainLines.visible = active > 0.03 && isRain;
   snowPts.visible = active > 0.03 && !isRain;
   if (rainGain) rainGain.gain.value = muted ? 0 : wCur.rain * 0.13;
   if (rainLines.visible) {
     const arr = rainGeo.attributes.position.array;
-    for (let i = 0; i < RN; i++) {
+    for (let i = 0; i < rainN; i++) {
       const k = i * 6;
       const fall = 24 * dt * (0.8 + (i % 5) * 0.1);
       arr[k + 1] -= fall; arr[k + 4] -= fall;
@@ -89,7 +97,7 @@ export function updatePrecip(dt, now) {
   }
   if (snowPts.visible) {
     const arr = snowGeo.attributes.position.array;
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < snowN; i++) {
       arr[i * 3 + 1] -= 1.6 * dt * (0.8 + (i % 5) * 0.1);
       arr[i * 3] += Math.sin(now * 2 + i) * 0.4 * dt;
       if (arr[i * 3 + 1] < -5) {

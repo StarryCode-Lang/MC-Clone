@@ -8,7 +8,7 @@ import { BLOCKS, CANDLE, ITEMS, isItem, isPlant, isTorch, nameOf } from './block
 import { atlasCanvas, tileUV } from './atlas';
 import { FACES, matOpaque } from './mesher';
 import { camera } from './render';
-import { iconFor, itemSpriteMaterial } from './creative';
+import { iconFor, itemSpriteMaterial, itemSpriteGeometry } from './creative';
 import { buildItemModel } from './menus';
 import { armR, headPivot } from './map';
 
@@ -43,7 +43,14 @@ export function makeIcon(type) {
     g.fillStyle = '#ffdf70'; g.fillRect(23, 3, 3, 4);
     return c;
   }
-  if (isPlant(type) || type === CANDLE) { // 草 / 花 / 蜡烛用平面图标
+  if (type === CANDLE) {
+    g.fillStyle = '#aeaa95'; g.fillRect(20, 15, 9, 29);
+    g.fillStyle = '#eee5ca'; g.fillRect(20, 15, 6, 27);
+    g.fillStyle = '#fff2db'; g.fillRect(21, 13, 6, 3);
+    g.fillStyle = '#40382e'; g.fillRect(23, 8, 2, 7);
+    return c;
+  }
+  if (isPlant(type)) { // 草 / 花 / 蜡烛用平面图标
     const [sx, sy] = src(B.tiles[0]);
     g.drawImage(atlasCanvas, sx, sy, 64, 64, 4, 4, 40, 40);
     return c;
@@ -144,12 +151,13 @@ export function updateHeld() {
   if (helmetOnHead) { headPivot.remove(helmetOnHead); helmetOnHead = null; }
   const s = slots[selIdx];
   if (!s) return;
-  if (isItem(s.type) || isTorch(s.type)) {
+  if (isItem(s.type) || isTorch(s.type) || isPlant(s.type) || s.type === CANDLE) {
     // 手持物品/火把 = 物品栏同款像素贴图，竖直握持（微微内倾，官方持握姿势）
-    heldItemModel = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), itemSpriteMaterial(s.type));
+    heldItemModel = new THREE.Mesh(itemSpriteGeometry(s.type), itemSpriteMaterial(s.type));
     heldItemModel.rotation.set(-0.12, -0.55, -0.1);
     heldGroup.add(heldItemModel);
-    handItemModel = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), itemSpriteMaterial(s.type));
+    handItemModel = new THREE.Mesh(itemSpriteGeometry(s.type), itemSpriteMaterial(s.type));
+    handItemModel.scale.setScalar(0.6);
     handItemModel.position.set(0, -0.58, -0.12);
     handItemModel.rotation.set(0.2, 0, 0.05);
     armR.add(handItemModel);

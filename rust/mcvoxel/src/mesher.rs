@@ -1,8 +1,13 @@
-// 网格构建：剔除面 + 烘焙顶点 AO + 平滑光照（与 mesher.js buildChunkMesh 逐步等价）
+// 网格构建：剔除面 + 烘焙顶点 AO + 平滑光照 + 贪心合并（与 mesher.js buildChunkMesh 逐步等价）
 // 输入：DATA 区 3×3 区块数据、LIGHT 区 3×3 光照 + maxY/长度
 // 输出：独立属性数组 + 索引（COUNTS: [oVerts, oQuads, wVerts, wQuads]）
+//
+// 贪心合并（greedy meshing）：同平面同朝向、方块类型/AO/平滑光照完全一致的相邻面
+// 合并为一个大四边形。UV 以"图集单元格坐标"输出（整数部分=贴图格，小数部分=块内
+// 局部坐标 × 合并跨度），材质端用 floor/fract 重映射回图集内部实现逐块纹理重复。
+// 注意：每方块微明暗抖动（jit）会破坏合并键，立方体/水面已统一去掉（纹理噪声仍逐块
+// 重复，整体观感一致）；植物/蜡烛/火把等非立方体与水面低 1/8 沉降照旧逐块处理。
 use crate::*;
-use crate::noise::hash2;
 
 pub const MAX_VO: usize = 300_000; // 不透明顶点上限（超出 → JS 回退路径）
 pub const MAX_VW: usize = 65_536;
@@ -30,6 +35,10 @@ const FACE_U: [[[u8; 2]; 4]; 6] = [
     [[0, 0], [1, 0], [1, 1], [0, 1]],
     [[0, 0], [1, 0], [1, 1], [0, 1]],
 ];
+// 贪心掩码的切向轴（按面轴 a）：mu 恒为 16 宽的轴，mv 为高轴（y 或 z）。
+// UV-u 沿 mu 伸展、UV-v 沿 mv 伸展（FACE_U 的 0/1 与 FACES 角点的 mu/mv 分量一致）。
+const FACE_MU: [usize; 3] = [2, 0, 0]; // a=0(X):mu=z  a=1(Y):mu=x  a=2(Z):mu=x
+const FACE_MV: [usize; 3] = [1, 2, 1]; // a=0:mv=y     a=1:mv=z     a=2:mv=y
 
 // init ids 顺序（JS 侧按此数组传入，双方一致）
 // 0 AIR, 1 GRASS, 2 DIRT, 3 STONE, 4 LOG, 5 LEAVES, 6 WATER, 7 SAND, 8 BEDROCK,
@@ -83,7 +92,8 @@ unsafe fn get_l(ctx: &Ctx, wx: i32, wy: i32, wz: i32) -> u8 {
 fn lc(v: i32) -> f32 { unsafe { LC_T[v.min(15) as usize] } }
 
 // 顶点平滑光照（与 JS vertLight 一致）；o = [o1, o2, o3]
-unsafe fn vert_light(ctx: &Ctx, bx: i32, by: i32, bz: i32, o: &[[i32; 3]; 3]) -> (f32, f32) {
+// 返回整数均值 (天空光, 方块光)——贪心合并键用整数，发射时再经 LC_T 曲线
+unsafe fn vert_light(ctx: &Ctx, bx: i32, by: i32, bz: i32, o: &[[i32; 3]; 3]) -> (i32, i32) {
     let mut s = 0i32; let mut b = 0i32; let mut n = 0i32;
     for k in 0..4 {
         let (ox, oy, oz) = if k == 0 { (0, 0, 0) } else { (o[k - 1][0], o[k - 1][1], o[k - 1][2]) };
@@ -96,7 +106,7 @@ unsafe fn vert_light(ctx: &Ctx, bx: i32, by: i32, bz: i32, o: &[[i32; 3]; 3]) ->
         let lv = get_l(ctx, bx, by, bz) as i32;
         s = lv >> 4; b = lv & 15; n = 1;
     }
-    (lc(s / n), lc(b / n))
+    (s / n, b / n)
 }
 
 #[inline]
@@ -121,7 +131,7 @@ macro_rules! vert {
         *(m.skyl as *mut f32).add(m.v) = $sl;
         *(m.blockl as *mut f32).add(m.v) = $bl;
         *(m.uv as *mut f32).add(m.v * 2) = ($u) as f32;
-        *(m.uv as *mut f32).add(m.v * 2 + 1) = ($v) as f32;
+        *(m.uv as *mut f32).add(m.v * 2 + 1) = $v;
         m.v += 1;
     }};
 }
@@ -138,6 +148,180 @@ macro_rules! quad6 {
     }};
 }
 
+/* ============================================================
+   贪心合并（greedy meshing）
+   合并键（u64，0=空）：方块类型(8) + 4 角 AO(8) + 4 角天空光(16) +
+   4 角方块光(16) + 水面沉降标记(1)。键相同 ⇒ 每角属性值相同，
+   合并后逐顶点属性与逐面输出完全一致（含 AO 翻转对角线）。
+============================================================ */
+const SPECIAL_MASK: u32 = 2 | 4 | 64; // PLANT | TORCH | CANDLE：非立方体，不参与合并
+static mut MASK_P: [u64; 16 * 512] = [0; 16 * 512]; // 平面 + 侧（每平面整体重写，无需清零）
+static mut MASK_N: [u64; 16 * 512] = [0; 16 * 512]; // 平面 - 侧
+
+#[inline]
+fn pack_key(t: u8, aol: &[i32; 4], sky: &[i32; 4], blk: &[i32; 4], wt: bool) -> u64 {
+    let mut k = t as u64;
+    k |= (((aol[0] & 3) | ((aol[1] & 3) << 2) | ((aol[2] & 3) << 4) | ((aol[3] & 3) << 6)) as u64) << 8;
+    k |= (((sky[0] & 15) as u64) | (((sky[1] & 15) as u64) << 4) | (((sky[2] & 15) as u64) << 8) | (((sky[3] & 15) as u64) << 12)) << 16;
+    k |= (((blk[0] & 15) as u64) | (((blk[1] & 15) as u64) << 4) | (((blk[2] & 15) as u64) << 8) | (((blk[3] & 15) as u64) << 12)) << 32;
+    if wt { k |= 1u64 << 48; }
+    k
+}
+
+// 计算一个已判定存在的面的合并键。bn = 面外侧空气格世界坐标；wt = 水面沉降标记。
+unsafe fn face_key(ctx: &Ctx, t: u8, f: usize, bnx: i32, bny: i32, bnz: i32, wt: bool) -> u64 {
+    let axis = FACE_AXIS[f];
+    let t1 = (axis + 1) % 3;
+    let t2 = (axis + 2) % 3;
+    if is_water(t) {
+        let lv = get_l(ctx, bnx, bny, bnz) as i32;
+        let s = lv >> 4; let b = lv & 15;
+        pack_key(t, &[3, 3, 3, 3], &[s, s, s, s], &[b, b, b, b], wt)
+    } else {
+        let mut aol = [3i32; 4];
+        let mut sky = [0i32; 4];
+        let mut blk = [0i32; 4];
+        for k in 0..4usize {
+            let cc = FACES[f][k];
+            let mut o1 = [bnx, bny, bnz];
+            let mut o2 = [bnx, bny, bnz];
+            let mut o3 = [bnx, bny, bnz];
+            let cc_t1 = cc[t1];
+            let cc_t2 = cc[t2];
+            let d1 = if cc_t1 != 0 { 1 } else { -1 };
+            let d2 = if cc_t2 != 0 { 1 } else { -1 };
+            o1[t1] += d1; o2[t2] += d2; o3[t1] += d1; o3[t2] += d2;
+            let s1 = is_opaque(get_b(ctx, o1[0], o1[1], o1[2])) as i32;
+            let s2 = is_opaque(get_b(ctx, o2[0], o2[1], o2[2])) as i32;
+            let s3 = is_opaque(get_b(ctx, o3[0], o3[1], o3[2])) as i32;
+            let l = if s1 != 0 && s2 != 0 { 0 } else { 3 - (s1 + s2 + s3) };
+            aol[k] = l;
+            let (sv, bv) = vert_light(ctx, bnx, bny, bnz, &[o1, o2, o3]);
+            sky[k] = sv; blk[k] = bv;
+        }
+        pack_key(t, &aol, &sky, &blk, wt)
+    }
+}
+
+// 发射一个合并矩形（切片 s 上，mu0..+mu_w × mv0..+mv_h，面索引 f）
+#[allow(clippy::too_many_arguments)]
+unsafe fn emit_rect(o: &mut MeshOut, w: &mut MeshOut, f: usize, s: i32,
+                    mu0: i32, mv0: i32, mu_w: i32, mv_h: i32, key: u64,
+                    water_id: u8, glow_id: u8) -> i32 {
+    let t = (key & 0xFF) as u8;
+    let is_water = t == water_id;
+    let cap_ok = if is_water { w.v + 4 <= w.vcap && w.f + 1 <= w.fcap } else { o.v + 4 <= o.vcap && o.f + 1 <= o.fcap };
+    if !cap_ok { return -1; }
+    let m: &mut MeshOut = if is_water { &mut *w } else { &mut *o };
+    let axis = FACE_AXIS[f];
+    let mu_ax = FACE_MU[axis];
+    let mv_ax = FACE_MV[axis];
+    let aol = [((key >> 8) & 3) as i32, ((key >> 10) & 3) as i32, ((key >> 12) & 3) as i32, ((key >> 14) & 3) as i32];
+    let sky = [((key >> 16) & 15) as i32, ((key >> 20) & 15) as i32, ((key >> 24) & 15) as i32, ((key >> 28) & 15) as i32];
+    let blk = [((key >> 32) & 15) as i32, ((key >> 36) & 15) as i32, ((key >> 40) & 15) as i32, ((key >> 44) & 15) as i32];
+    let water_top = (key >> 48) & 1 != 0;
+    let (u0, v0, _, _) = uv_rect(t, f);
+    let vi = m.v;
+    for k in 0..4usize {
+        let cc = FACES[f][k];
+        // 角点坐标：轴向 = 切片平面，mu/mv = 矩形原点 + 角分量 × 跨度
+        let (wx, wy, wz) = match axis {
+            0 => ((s + cc[0]) as f64, (mv0 + cc[1] as i32 * mv_h) as f64, (mu0 + cc[2] as i32 * mu_w) as f64),
+            1 => ((mu0 + cc[0] as i32 * mu_w) as f64, (s + cc[1]) as f64, (mv0 + cc[2] as i32 * mv_h) as f64),
+            _ => ((mu0 + cc[0] as i32 * mu_w) as f64, (mv0 + cc[1] as i32 * mv_h) as f64, (s + cc[2]) as f64),
+        };
+        let mut py = wy;
+        if is_water && water_top && f != 3 && cc[1] == 1 { py -= 0.125; } // 水面低 1/8
+        let sh = if t == glow_id { 1.0 } else { FACE_S[f] * AO_CURVE[aol[k] as usize] };
+        let tu = u0 + FACE_U[f][k][0] as f32 * mu_w as f32;
+        let tv = v0 + FACE_U[f][k][1] as f32 * mv_h as f32;
+        vert!(m, wx, py, wz, sh, lc(sky[k]), lc(blk[k]), tu, tv);
+    }
+    if aol[0] + aol[2] > aol[1] + aol[3] {
+        quad6!(m, vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
+    } else {
+        quad6!(m, vi + 1, vi + 2, vi + 3, vi + 1, vi + 3, vi);
+    }
+    0
+}
+
+// 在一张掩码上做贪心矩形合并并发射（掩码行主序：mu + mv*16）
+unsafe fn merge_emit(mask: *const u64, o: &mut MeshOut, w: &mut MeshOut, f: usize, s: i32,
+                     dim_mv: usize, water_id: u8, glow_id: u8) -> i32 {
+    let mut mv = 0usize;
+    while mv < dim_mv {
+        let mut mu = 0usize;
+        while mu < 16 {
+            let k = *mask.add(mu + mv * 16);
+            if k == 0 { mu += 1; continue; }
+            let mut mu_w = 1usize;
+            while mu + mu_w < 16 && *mask.add(mu + mu_w + mv * 16) == k { mu_w += 1; }
+            let mut mv_h = 1usize;
+            'v: while mv + mv_h < dim_mv {
+                let row = (mv + mv_h) * 16;
+                for uu in mu..mu + mu_w {
+                    if *mask.add(uu + row) != k { break 'v; }
+                }
+                mv_h += 1;
+            }
+            if emit_rect(o, w, f, s, mu as i32, mv as i32, mu_w as i32, mv_h as i32, k, water_id, glow_id) != 0 { return -1; }
+            let mp = mask as *mut u64;
+            for hh in 0..mv_h {
+                let row = (mv + hh) * 16;
+                for uu in mu..mu + mu_w { *mp.add(uu + row) = 0; }
+            }
+            mu += mu_w;
+        }
+        mv += 1;
+    }
+    0
+}
+
+// 非立方体形状逐块输出（植物 / 蜡烛 / 火把；不参与贪心合并）
+#[allow(clippy::too_many_arguments)]
+unsafe fn emit_special(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32, t: u8,
+                       candle_id: u8, torch_id: u8) -> i32 {
+    let lv0 = get_l(ctx, wx, y, wz) as i32;
+    let sl0 = lc(lv0 >> 4);
+    let bl0 = lc(lv0 & 15);
+    if is_plant(t) {
+        let (u0, v0, u1, v1) = uv_rect(t, 0);
+        for q in 0..2 {
+            let (a, b2) = if q == 0 { (0.15f64, 0.85f64) } else { (0.85f64, 0.15f64) };
+            if m.v + 4 > m.vcap || m.f + 2 > m.fcap { return -1; }
+            let vi = m.v;
+            vert!(m, x as f64 + a, y as f64, z as f64 + 0.15, 1.0, sl0, bl0, u0, v0);
+            vert!(m, x as f64 + b2, y as f64, z as f64 + 0.85, 1.0, sl0, bl0, u1, v0);
+            vert!(m, x as f64 + b2, y as f64 + 0.85, z as f64 + 0.85, 1.0, sl0, bl0, u1, v1);
+            vert!(m, x as f64 + a, y as f64 + 0.85, z as f64 + 0.15, 1.0, sl0, bl0, u0, v1);
+            // 双面 12 索引（与 JS 一致）
+            let ind = m.ind as *mut u32;
+            let base = m.f * 6;
+            *ind.add(base) = vi as u32; *ind.add(base + 1) = (vi + 1) as u32; *ind.add(base + 2) = (vi + 2) as u32;
+            *ind.add(base + 3) = vi as u32; *ind.add(base + 4) = (vi + 2) as u32; *ind.add(base + 5) = (vi + 3) as u32;
+            *ind.add(base + 6) = (vi + 1) as u32; *ind.add(base + 7) = vi as u32; *ind.add(base + 8) = (vi + 2) as u32;
+            *ind.add(base + 9) = vi as u32; *ind.add(base + 10) = (vi + 3) as u32; *ind.add(base + 11) = (vi + 2) as u32;
+            m.f += 2;
+        }
+        return 0;
+    }
+    if t == candle_id {
+        // Three five-face boxes below: reserve the complete shape before writing.
+        if m.v + 60 > m.vcap || m.f + 15 > m.fcap { return -1; }
+        let t0 = uv_rect(t, 0);
+        let t2 = uv_rect(t, 2);
+        candle_box(m, x, y, z, 0.4375, 0.5625, 0.0, 0.375, 0.4375, 0.5625, t0, 0.75, sl0, bl0);
+        candle_box(m, x, y, z, 0.46875, 0.53125, 0.375, 0.4375, 0.46875, 0.53125, t0, 0.85, sl0, bl0);
+        candle_box(m, x, y, z, 0.4375, 0.5625, 0.375, 0.375, 0.4375, 0.5625, t2, 1.0, sl0, bl0);
+        return 0;
+    }
+    if t >= torch_id && is_torch(t) {
+        if m.v + 20 > m.vcap || m.f + 10 > m.fcap { return -1; }
+        torch_mesh(m, ctx, x, y, z, wx, wz, t);
+    }
+    0
+}
+
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn mesh_chunk(cx: i32, cz: i32, ytop: i32,
@@ -147,125 +331,138 @@ pub extern "C" fn mesh_chunk(cx: i32, cz: i32, ytop: i32,
         let ctx = Ctx { cx, cz, my: [my0, my1, my2, my3, my4, my5, my6, my7, my8], ll: [ll0, ll1, ll2, ll3, ll4, ll5, ll6, ll7, ll8] };
         let mut o = MeshOut { pos: mem_u8(OFF_OPOS), shade: mem_u8(OFF_OSHADE), skyl: mem_u8(OFF_OSKYL), blockl: mem_u8(OFF_OBLOCKL), uv: mem_u8(OFF_OUV), ind: mem_u8(OFF_OIND), v: 0, f: 0, vcap: MAX_VO, fcap: MAX_FO };
         let mut w = MeshOut { pos: mem_u8(OFF_WPOS), shade: mem_u8(OFF_WSHADE), skyl: mem_u8(OFF_WSKYL), blockl: mem_u8(OFF_WBLOCKL), uv: mem_u8(OFF_WUV), ind: mem_u8(OFF_WIND), v: 0, f: 0, vcap: MAX_VW, fcap: MAX_FW };
-        let (water_id, glow_id, glass_id, candle_id, torch_id) = (id(6) as u8, id(13) as u8, id(11) as u8, id(23) as u8, id(37) as u8);
-        let sd = seed();
+        let (water_id, glow_id, glass_id, candle_id, torch_id, bedrock_id) = (id(6) as u8, id(13) as u8, id(11) as u8, id(23) as u8, id(37) as u8, id(8) as u8);
         let wx0 = cx * 16;
         let wz0 = cz * 16;
 
         let y_top = ytop.min(H as i32);
-        let mut y = 0i32;
-        while y < y_top {
+        let bedrock = bedrock_id;
+
+        // —— 立方体/水面贪心合并 + 非立方体形状（植物/蜡烛/火把）随 a=1 扫描逐块输出 ——
+        // 逐轴逐切片平面构建 ± 侧掩码，再矩形合并发射。
+        // 平面 p：+侧来自 p-1 层方块（面在平面 p），-侧来自 p 层方块（面在平面 p）。
+        // 同一面两侧至多一个面存在（互斥剔除规则），两掩码可同平面构建。
+        // 优化：列层方块缓存（cur/prv 交替，块只读一次）、按列顶截断掩码行（列顶之上全为空气）。
+        let mut tops = [0i32; 256]; // 每列最高非空方块 y（空列 = -1）
+        {
             for z in 0..16i32 {
                 for x in 0..16i32 {
-                    let t = data_at(4, (x + z * 16 + y * 256) as usize); // 槽位 4 = 中心
-                    if t == 0 { continue; }
-                    let is_water = t == water_id;
-                    let wx = wx0 + x;
-                    let wz = wz0 + z;
-                    let jit = 0.94 + hash2(wx * 3 + y * 17, wz * 7 + y * 29, sd) * 0.06;
-                    let lv0 = get_l(&ctx, wx, y, wz) as i32;
-                    let sl0 = lc(lv0 >> 4);
-                    let bl0 = lc(lv0 & 15);
-
-                    if is_plant(t) {
-                        let (u0, v0, u1, v1) = uv_rect(t, 0);
-                        for q in 0..2 {
-                            let (a, b2) = if q == 0 { (0.15f64, 0.85f64) } else { (0.85f64, 0.15f64) };
-                            if o.v + 4 > o.vcap || o.f + 2 > o.fcap { return -1; }
-                            let vi = o.v;
-                            vert!(&mut o, x as f64 + a, y as f64, z as f64 + 0.15, 1.0, sl0, bl0, u0, v0);
-                            vert!(&mut o, x as f64 + b2, y as f64, z as f64 + 0.85, 1.0, sl0, bl0, u1, v0);
-                            vert!(&mut o, x as f64 + b2, y as f64 + 0.85, z as f64 + 0.85, 1.0, sl0, bl0, u1, v1);
-                            vert!(&mut o, x as f64 + a, y as f64 + 0.85, z as f64 + 0.15, 1.0, sl0, bl0, u0, v1);
-                            // 双面 12 索引（与 JS 一致）
-                            let ind = o.ind as *mut u32;
-                            let base = o.f * 6;
-                            *ind.add(base) = vi as u32; *ind.add(base + 1) = (vi + 1) as u32; *ind.add(base + 2) = (vi + 2) as u32;
-                            *ind.add(base + 3) = vi as u32; *ind.add(base + 4) = (vi + 2) as u32; *ind.add(base + 5) = (vi + 3) as u32;
-                            *ind.add(base + 6) = (vi + 1) as u32; *ind.add(base + 7) = vi as u32; *ind.add(base + 8) = (vi + 2) as u32;
-                            *ind.add(base + 9) = vi as u32; *ind.add(base + 10) = (vi + 3) as u32; *ind.add(base + 11) = (vi + 2) as u32;
-                            o.f += 2;
-                        }
-                        continue;
+                    let mut ty = y_top - 1;
+                    while ty >= 0 {
+                        if data_at(4, (x + z * 16 + ty * 256) as usize) != 0 { break; }
+                        ty -= 1;
                     }
-
-                    if t == candle_id {
-                        if o.v + 20 > o.vcap || o.f + 5 > o.fcap { return -1; }
-                        let t0 = uv_rect(t, 0);
-                        let t2 = uv_rect(t, 2);
-                        candle_box(&mut o, x, y, z, 0.32, 0.68, 0.0, 0.42, 0.32, 0.68, t0, 0.75, sl0, bl0);
-                        candle_box(&mut o, x, y, z, 0.38, 0.62, 0.42, 0.62, 0.38, 0.62, t0, 0.85, sl0, bl0);
-                        candle_box(&mut o, x, y, z, 0.38, 0.62, 0.62, 0.62, 0.38, 0.62, t2, 1.0, sl0, bl0);
-                        continue;
-                    }
-
-                    if t >= torch_id && is_torch(t) {
-                        if o.v + 20 > o.vcap || o.f + 10 > o.fcap { return -1; }
-                        torch_mesh(&mut o, &ctx, x, y, z, wx, wz, t);
-                        continue;
-                    }
-
-                    let water_top = is_water && get_b(&ctx, wx, y + 1, wz) != water_id;
-                    for f in 0..6usize {
-                        let n = FACE_N[f];
-                        let nbid = get_b(&ctx, wx + n[0], y + n[1], wz + n[2]);
-                        if is_water { if nbid != 0 { continue; } }
-                        else if is_opaque(nbid) { continue; }
-                        else if t == glass_id && nbid == glass_id { continue; }
-
-                        let cap_ok = if is_water { w.v + 4 <= w.vcap && w.f + 1 <= w.fcap } else { o.v + 4 <= o.vcap && o.f + 1 <= o.fcap };
-                        if !cap_ok { return -1; }
-                        let (u0, v0, u1, v1) = uv_rect(t, f);
-                        let vi = if is_water { w.v } else { o.v };
-                        let axis = FACE_AXIS[f];
-                        let t1 = (axis + 1) % 3;
-                        let t2 = (axis + 2) % 3;
-                        let bnx = wx + n[0]; let bny = y + n[1]; let bnz = wz + n[2];
-                        let mut aol = [3i32; 4];
-                        for k in 0..4usize {
-                            let cc = FACES[f][k];
-                            let mut vy = y as f64 + cc[1] as f64;
-                            if is_water && cc[1] == 1 && water_top { vy = y as f64 + 0.875; }
-                            let px = x as f64 + cc[0] as f64;
-                            let pz = z as f64 + cc[2] as f64;
-                            let tu = if FACE_U[f][k][0] != 0 { u1 } else { u0 };
-                            let tv = if FACE_U[f][k][1] != 0 { v1 } else { v0 };
-                            if is_water {
-                                let lv = get_l(&ctx, bnx, bny, bnz) as i32;
-                                let slv = lc(lv >> 4);
-                                let blv = lc(lv & 15);
-                                let sh = if t == glow_id { 1.0 } else { FACE_S[f] * jit };
-                                if is_water { vert!(&mut w, px, vy, pz, sh, slv, blv, tu, tv); } else { vert!(&mut o, px, vy, pz, sh, slv, blv, tu, tv); }
-                            } else {
-                                let mut o1 = [bnx, bny, bnz];
-                                let mut o2 = [bnx, bny, bnz];
-                                let mut o3 = [bnx, bny, bnz];
-                                let cc_t1 = cc[t1];
-                                let cc_t2 = cc[t2];
-                                let d1 = if cc_t1 != 0 { 1 } else { -1 };
-                                let d2 = if cc_t2 != 0 { 1 } else { -1 };
-                                o1[t1] += d1; o2[t2] += d2; o3[t1] += d1; o3[t2] += d2;
-                                let s1 = is_opaque(get_b(&ctx, o1[0], o1[1], o1[2])) as i32;
-                                let s2 = is_opaque(get_b(&ctx, o2[0], o2[1], o2[2])) as i32;
-                                let s3 = is_opaque(get_b(&ctx, o3[0], o3[1], o3[2])) as i32;
-                                let l = if s1 != 0 && s2 != 0 { 0 } else { 3 - (s1 + s2 + s3) };
-                                aol[k] = l;
-                                let ao = AO_CURVE[l as usize];
-                                let (a, b) = vert_light(&ctx, bnx, bny, bnz, &[o1, o2, o3]);
-                                let sh = if t == glow_id { 1.0 } else { FACE_S[f] * ao * jit };
-                                if is_water { vert!(&mut w, px, vy, pz, sh, a, b, tu, tv); } else { vert!(&mut o, px, vy, pz, sh, a, b, tu, tv); }
-                            }
-                        }
-                        let m: &mut MeshOut = if is_water { &mut w } else { &mut o };
-                        if aol[0] + aol[2] > aol[1] + aol[3] {
-                            quad6!(m, vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
-                        } else {
-                            quad6!(m, vi + 1, vi + 2, vi + 3, vi + 1, vi + 3, vi);
-                        }
-                    }
+                    tops[(x + z * 16) as usize] = ty;
                 }
             }
-            y += 1;
+        }
+        for a in 0..3usize {
+            let dim_a = if a == 1 { y_top } else { 16 };           // 切片沿轴数量
+            let dim_mv = if a == 1 { 16usize } else { y_top as usize }; // 掩码高轴维度
+            let f_p = a * 2;     // +侧面索引
+            let f_n = f_p + 1;   // -侧面索引
+            // 列顶查表：axis 上的列 = (a=0: x=p, z=mu) / (a=2: x=mu, z=p)。越界侧返回 MAX（不设限）。
+            let col_top = |col: i32, mu: usize| -> i32 {
+                if col < 0 || col >= dim_a { return i32::MAX; }
+                match a {
+                    0 => tops[(col as usize) + mu * 16],
+                    1 => tops[mu + (col as usize) * 16],
+                    _ => tops[mu + (col as usize) * 16],
+                }
+            };
+            // 预算每平面掩码行数与每列行限：面只存在于两列较高者之下（之上双方块皆空气）。
+            // a=1 的掩码是 (x,z) 平面，行限不适用（用 per-cell 列顶跳过），恒为 16 行。
+            let mut row_max = [0usize; 513];
+            let mut col_lim = [0i32; 16];
+            for p in 0..=dim_a {
+                let mut r = dim_mv;
+                if a != 1 && dim_mv > 0 {
+                    r = 0;
+                    for mu in 0..16usize {
+                        let l = col_top(p - 1, mu).max(col_top(p, mu)).min(dim_mv as i32 - 1).max(-1);
+                        col_lim[mu] = l;
+                        if l + 1 > r as i32 { r = (l + 1) as usize; }
+                    }
+                }
+                row_max[p as usize] = r;
+            }
+            for p in 0..=dim_a {
+                let p_i = p as i32;
+                let rows = row_max[p as usize];
+                if a != 1 {
+                    for mu in 0..16usize {
+                        col_lim[mu] = col_top(p_i - 1, mu).max(col_top(p_i, mu));
+                    }
+                }
+                // 构建两掩码（跳过的格保持 0：merge 会清掉所有已消费格，平面起始时掩码恒为全 0）
+                for mv in 0..rows {
+                    let row_p = mv * 16;
+                    let mvi = mv as i32;
+                    for mu in 0..16usize {
+                        // 列顶之上双方块皆空气（a=1 的两格同列，列顶即本列）：整格无面
+                        if (a != 1 && mvi > col_lim[mu]) || (a == 1 && p_i - 1 > tops[mu + mv * 16]) {
+                            continue;
+                        }
+                        // 两层格坐标（局部 idx 与世界坐标）
+                        let (lix, liy, liz, hix, hiy, hiz) = match a {
+                            0 => (p_i - 1, mv as i32, mu as i32, p_i, mv as i32, mu as i32),
+                            1 => (mu as i32, p_i - 1, mv as i32, mu as i32, p_i, mv as i32),
+                            _ => (mu as i32, mv as i32, p_i - 1, mu as i32, mv as i32, p_i),
+                        };
+                        let b_lo = if p > 0 {
+                            data_at(4, (lix + liz * 16 + liy * 256) as usize)
+                        } else if a == 1 {
+                            bedrock // y=-1 恒为基岩（get_b 语义）
+                        } else if a == 0 {
+                            get_b(&ctx, wx0 - 1, liy, wz0 + liz)
+                        } else {
+                            get_b(&ctx, wx0 + lix, liy, wz0 - 1)
+                        };
+                        let b_hi = if p < dim_a {
+                            data_at(4, (hix + hiz * 16 + hiy * 256) as usize)
+                        } else if a == 0 {
+                            get_b(&ctx, wx0 + 16, hiy, wz0 + hiz)
+                        } else if a == 1 {
+                            0 // y=y_top 之上视为空气
+                        } else {
+                            get_b(&ctx, wx0 + hix, hiy, wz0 + 16)
+                        };
+                        // 两层格的世界坐标（面键/AO 采样用）
+                        let (bxl, byl, bzl, bxh, byh, bzh) = match a {
+                            0 => (wx0 + p_i - 1, mv as i32, wz0 + mu as i32, wx0 + p_i, mv as i32, wz0 + mu as i32),
+                            1 => (wx0 + mu as i32, p_i - 1, wz0 + mv as i32, wx0 + mu as i32, p_i, wz0 + mv as i32),
+                            _ => (wx0 + mu as i32, mv as i32, wz0 + p_i - 1, wx0 + mu as i32, mv as i32, wz0 + p_i),
+                        };
+                        // 非立方体形状：仅在 a=1 的 b_hi 扫描里恰好访问每格一次，就地输出
+                        if a == 1 && b_hi != 0 && (flags(b_hi) & SPECIAL_MASK) != 0 {
+                            if emit_special(&mut o, &ctx, hix, hiy, hiz, wx0 + hix, wz0 + hiz, b_hi, candle_id, torch_id) != 0 { return -1; }
+                        }
+                        let mut kp = 0u64;
+                        let mut kn = 0u64;
+                        if b_lo != 0 && (flags(b_lo) & SPECIAL_MASK) == 0 && p > 0 {
+                            let exists = if b_lo == water_id { b_hi == 0 }
+                                else { !is_opaque(b_hi) && !(b_lo == glass_id && b_hi == glass_id) };
+                            if exists {
+                                // 水面沉降标记：底面（f=3）几何不受影响，不进键；owner = b_lo
+                                let wt = b_lo == water_id && f_p != 3 && get_b(&ctx, bxl, byl + 1, bzl) != water_id;
+                                kp = face_key(&ctx, b_lo, f_p, bxh, byh, bzh, wt); // 面外侧 = b_hi 格
+                            }
+                        }
+                        if b_hi != 0 && (flags(b_hi) & SPECIAL_MASK) == 0 && p < dim_a {
+                            let exists = if b_hi == water_id { b_lo == 0 }
+                                else { !is_opaque(b_lo) && !(b_hi == glass_id && b_lo == glass_id) };
+                            if exists {
+                                let wt = b_hi == water_id && f_n != 3 && get_b(&ctx, bxh, byh + 1, bzh) != water_id;
+                                kn = face_key(&ctx, b_hi, f_n, bxl, byl, bzl, wt); // 面外侧 = b_lo 格
+                            }
+                        }
+                        MASK_P[mu + row_p] = kp;
+                        MASK_N[mu + row_p] = kn;
+                    }
+                }
+                if merge_emit(&raw const MASK_P as *const u64, &mut o, &mut w, f_p, p_i - 1, rows, water_id, glow_id) != 0 { return -1; }
+                if merge_emit(&raw const MASK_N as *const u64, &mut o, &mut w, f_n, p_i, rows, water_id, glow_id) != 0 { return -1; }
+            }
         }
 
         let counts = mem_u8(OFF_COUNTS) as *mut i32;

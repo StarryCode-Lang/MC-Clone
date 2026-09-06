@@ -1,20 +1,26 @@
+import { IT_ARROW, SOLID, LAVA } from './blocks';
+import { blockLoot, miningSeconds } from './mining';
 /* 我的世界 — 网页版
  * 挖掘 / 放置 / 攻击交互
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setLastCreativeBreak, attackCd, creative, lastCreativeBreak } from './config';
-import { AIR, BLOCKS, CANDLE, CHEST, COAL_ORE, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, GRASS, GRASS_JUNGLE, GRASS_SWAMP, GRAVEL, IRON_BLOCK, IRON_ORE, ITEMS, IT_APPLE, IT_BREAD, IT_BUCKET, IT_BUCKET_W, IT_CARROT, IT_CHESTPLATE, IT_COAL, IT_COD, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SEEDS, IT_SHEARS, IT_SNOWBALL, IT_SWORD_D, IT_SWORD_G, LEAVES, OBSIDIAN, SAND, SNOW, TALL_GRASS, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WHEAT, isItem, isPlant, isTorch } from './blocks';
+import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, attackCd, creative, dayTime, lastCreativeBreak } from './config';
+import { AIR, BED, BLOCKS, CANDLE, CHEST, COAL_ORE, COPPER_ORE, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, GRAVEL, IRON_BLOCK, ITEMS, IT_APPLE, IT_BREAD, IT_BUCKET, IT_BUCKET_W, IT_CARROT, IT_CHESTPLATE, IT_COAL, IT_COD, IT_DIAMOND, IT_EMERALD, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SEEDS, IT_SHEARS, IT_SNOWBALL, IT_SWORD_D, IT_SWORD_G, LEAVES, OBSIDIAN, SAND, SNOW, TALL_GRASS, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WHEAT, isItem, isPlant, isTorch } from './blocks';
 import { getBlock, setBlock } from './world';
 import { camera } from './render';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
 import { spawnArrow, spawnDrop, spawnParticles, throwProj } from './fx';
-import { player } from './player';
+import { player, keys } from './player';
 import { selIdx, slots, swing, swingT, updateHeld, updateHotbar } from './inventory';
 import { showToast } from './creative';
 import { SHEARY, SOFTY, STONY, WOODY, heldItem } from './menus';
 import { killMob, pickMob } from './entities';
 import { mouseL, mouseR } from './input';
+import { chestContents, chestOpen, closeChest, dropChestContents, openChest } from './chest';
+import { deleteFurnaceRecord, dropFurnaceContents, furnaceOpen, closeFurnace, openFurnace } from './furnace';
+import { setRespawnPos } from './player';
+import { markSaveDirty } from './savedata';
 import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMob, sndPlace } from './audio';
 
 
@@ -28,11 +34,8 @@ function consumeSlot(s) {
 // 沿视线扫描水面（raycast 跳过水，桶/鱼竿需要专门的探测）
 function scanWater() {
   const d = camDir();
-  for (let t = 0.8; t <= 4.5; t += 0.4) {
-    const wx = Math.floor(player.pos.x + d.x * t), wy = Math.floor(player.pos.y + EYE + d.y * t), wz = Math.floor(player.pos.z + d.z * t);
-    if (getBlock(wx, wy, wz) === WATER) return { x: wx, y: wy, z: wz };
-  }
-  return null;
+  const hit = raycast(player.pos.x, player.pos.y + EYE, player.pos.z, d.x, d.y, d.z, 4.5, true);
+  return hit?.b === WATER ? hit : null;
 }
 export function camDir() {
   return new THREE.Vector3(
@@ -43,37 +46,37 @@ export function camDir() {
 }
 export function breakBlock(hit) {
   const B = BLOCKS[hit.b];
+  if (!B || (!creative && !Number.isFinite(B.hard))) return;
   setBlock(hit.x, hit.y, hit.z, AIR);
   if (creative) { // 创造模式无掉落
+    if (hit.b === CHEST) { // 箱子仍需清掉容器记录（避免孤儿数据）
+      chestContents.delete(hit.x + ',' + hit.y + ',' + hit.z);
+      markSaveDirty();
+      if (chestOpen) closeChest(true);
+    }
+    if (hit.b === FURNACE) { // 熔炉同样只清容器记录（不掉落）
+      deleteFurnaceRecord(hit.x, hit.y, hit.z);
+      if (furnaceOpen) closeFurnace(true);
+    }
     spawnParticles(hit.x, hit.y, hit.z, B.tiles[0]);
     sndBreak(hit.b);
+    settleGravity(hit.x, hit.y, hit.z);
     return;
   }
   if (hit.b === CHEST) {
-    // 宝箱战利品以掉落物形式散落（官方物品池：装备 / 食物 / 珍宝 / 工具）
-    const n = 2 + (Math.random() * 2 | 0);
-    for (let i = 0; i < n; i++) spawnDrop(hit.x + 0.5, hit.y + 0.4, hit.z + 0.5, IT_APPLE);
-    const roll = Math.random();
-    if (roll < 0.20) spawnDrop(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, IT_SWORD_D);
-    else if (roll < 0.38) spawnDrop(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, IT_PICK_D);
-    else if (roll < 0.50) spawnDrop(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, IT_HELMET);
-    else if (roll < 0.60) spawnDrop(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, IT_SWORD_G);
-    else if (roll < 0.68) spawnDrop(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, IT_PICK_G);
-    else if (roll < 0.76) spawnDrop(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, IT_CHESTPLATE);
-    else if (roll < 0.83) { spawnDrop(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, IT_PEARL); spawnDrop(hit.x + 0.5, hit.y + 0.7, hit.z + 0.5, IT_PEARL); }
-    else if (roll < 0.90) spawnDrop(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, IT_GAPPLE);
-    else if (roll < 0.95) { spawnDrop(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, IT_BUCKET); spawnDrop(hit.x + 0.5, hit.y + 0.7, hit.z + 0.5, IT_ROD); }
-    else { spawnDrop(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, IT_SHEARS); spawnDrop(hit.x + 0.5, hit.y + 0.7, hit.z + 0.5, IT_BREAD); }
+    // 箱子 = 真实容器：内容物散落（世界生成宝箱首次访问按战利品表填充）
+    dropChestContents(hit.x, hit.y, hit.z);
     showToast(T('chestLoot'));
+    if (chestOpen) closeChest(true); // 正在查看的箱子被破坏：关界面
   }
-  if (hit.b === SNOW) { for (let i = 0; i < 4; i++) spawnDrop(hit.x + 0.5, hit.y + 0.4, hit.z + 0.5, IT_SNOWBALL); } // 雪块→雪球×4
-  else if (hit.b === COAL_ORE) { spawnDrop(hit.x + 0.5, hit.y + 0.4, hit.z + 0.5, IT_COAL); spawnDrop(hit.x + 0.5, hit.y + 0.55, hit.z + 0.5, TORCH); spawnDrop(hit.x + 0.5, hit.y + 0.7, hit.z + 0.5, CANDLE); } // 煤矿→煤炭+火把+蜡烛
-  else if (hit.b === IRON_ORE) spawnDrop(hit.x + 0.5, hit.y + 0.4, hit.z + 0.5, IRON_BLOCK);   // 铁→铁块
-  else if (hit.b === DIAMOND_ORE) spawnDrop(hit.x + 0.5, hit.y + 0.4, hit.z + 0.5, DIAMOND_BLOCK); // 钻石→钻石块
-  else if (hit.b === WHEAT) { spawnDrop(hit.x + 0.5, hit.y + 0.3, hit.z + 0.5, IT_BREAD); spawnDrop(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, IT_SEEDS); if (Math.random() < 0.15) spawnDrop(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, IT_CARROT); } // 麦→面包+种子(+胡萝卜)
-  else if (hit.b === TALL_GRASS) { if (heldItem() && heldItem().kind === 'shears') spawnDrop(hit.x + 0.5, hit.y + 0.3, hit.z + 0.5, TALL_GRASS); else if (Math.random() < 0.5) spawnDrop(hit.x + 0.5, hit.y + 0.3, hit.z + 0.5, IT_SEEDS); } // 剪刀剪草可回收
-  else if (hit.b === LEAVES) { if (Math.random() < 0.08) spawnDrop(hit.x + 0.5, hit.y + 0.3, hit.z + 0.5, IT_APPLE); } // 树叶偶落苹果
-  else if (B.drop) spawnDrop(hit.x + 0.5, hit.y + 0.3, hit.z + 0.5, B.drop);
+  if (hit.b === FURNACE) {
+    // 熔炉 = 容器：内容物散落（方块本体走 B.drop 通用路径）
+    dropFurnaceContents(hit.x, hit.y, hit.z);
+    if (furnaceOpen) closeFurnace(true); // 正在查看的熔炉被破坏：关界面
+  }
+  for (const drop of blockLoot(hit.b, heldItem())) {
+    for (let i = 0; i < drop.count; i++) spawnDrop(hit.x + 0.5, hit.y + 0.3, hit.z + 0.5, drop.type);
+  }
   spawnParticles(hit.x, hit.y, hit.z, B.tiles[0]);
   sndBreak(hit.b);
   // 沙砾重力：上方沙/砾随之下落
@@ -92,14 +95,9 @@ function settleGravity(x, y, z) {
   }
 }
 export function tryPlace(hit) {
-  if (!hit) return;
-  const px = hit.x + hit.fx, py = hit.y + hit.fy, pz = hit.z + hit.fz;
-  const cur = getBlock(px, py, pz);
-  if (cur !== AIR && cur !== WATER && !isPlant(cur)) return;
-  const p = player.pos;
-  if (px < p.x + PW && px + 1 > p.x - PW && py < p.y + PH && py + 1 > p.y && pz < p.z + PW && pz + 1 > p.z - PW) return;
   const s = slots[selIdx];
   if (!s || s.count <= 0) return;
+  const px = hit ? hit.x + hit.fx : 0, py = hit ? hit.y + hit.fy : 0, pz = hit ? hit.z + hit.fz : 0;
   if (isItem(s.type)) {
     const it = ITEMS[s.type];
     // —— 通用进食：所有 food 物品（金苹果额外回满血）——
@@ -112,7 +110,7 @@ export function tryPlace(hit) {
       swing(); updateHotbar(); updateHeld();
     }
     // —— 种子：右键泥土/草地顶部播种 ——
-    if (it.plant && hit.fy === 1) {
+    if (it.plant && hit?.fy === 1) {
       const below = getBlock(hit.x, hit.y, hit.z);
       if ((below === DIRT || below === GRASS || below === GRASS_SWAMP || below === GRASS_JUNGLE) && getBlock(hit.x, hit.y + 1, hit.z) === AIR) {
         setBlock(hit.x, hit.y + 1, hit.z, WHEAT);
@@ -120,12 +118,6 @@ export function tryPlace(hit) {
         playNoise(0.08, 'lowpass', 800, 0.08);
         updateHotbar(); updateHeld();
       }
-    }
-    // —— 煤炭：右键地面 = 就地插一支火把 ——
-    if (it.kind === 'coal' && hit.fy === 1 && getBlock(hit.x, hit.y + 1, hit.z) === AIR) {
-      setBlock(hit.x, hit.y + 1, hit.z, TORCH);
-      consumeSlot(s);
-      updateHotbar(); updateHeld(); sndPlace();
     }
     // —— 投掷物：雪球 / 鸡蛋 / 末影珍珠 ——
     if (it.kind === 'snowball' || it.kind === 'egg' || it.kind === 'pearl') {
@@ -138,15 +130,15 @@ export function tryPlace(hit) {
       const w = scanWater();
       if (w) {
         setBlock(w.x, w.y, w.z, AIR);
-        s.type = IT_BUCKET_W;
+        if (!creative) s.type = IT_BUCKET_W;
         playNoise(0.12, 'lowpass', 600, 0.12);
         updateHotbar(); updateHeld();
       }
     }
     // —— 水桶：右键地面放水 ——
-    if (it.kind === 'bucketW' && hit.fy === 1 && getBlock(hit.x, hit.y + 1, hit.z) === AIR) {
-      setBlock(hit.x, hit.y + 1, hit.z, WATER);
-      s.type = IT_BUCKET;
+    if (it.kind === 'bucketW' && hit && py >= 1 && py < H && (getBlock(px, py, pz) === AIR || isPlant(getBlock(px, py, pz)))) {
+      setBlock(px, py, pz, WATER);
+      if (!creative) s.type = IT_BUCKET;
       sndPlace();
       updateHotbar(); updateHeld();
     }
@@ -160,7 +152,14 @@ export function tryPlace(hit) {
     }
     return; // 武器 / 工具不可放置
   }
+  if (!hit || py < 1 || py >= H) return;
+  const cur = getBlock(px, py, pz);
+  if (cur !== AIR && cur !== WATER && cur !== LAVA && !isPlant(cur)) return;
+  const p = player.pos;
+  if (SOLID[s.type] && px < p.x + PW && px + 1 > p.x - PW && py < p.y + PH && py + 1 > p.y && pz < p.z + PW && pz + 1 > p.z - PW) return;
   let tid = s.type;
+  if ((isTorch(tid) || tid === CANDLE || isPlant(tid)) && !SOLID[hit.b]) return;
+  if ((tid === CANDLE || isPlant(tid)) && hit.fy !== 1) return;
   if (isTorch(tid)) {
     // 官方放置规则：只能放方块顶面或侧面，不能挂天花板
     if (hit.fy === -1) return;
@@ -171,6 +170,8 @@ export function tryPlace(hit) {
     else tid = TORCH_NZ;
   }
   setBlock(px, py, pz, tid);
+  // 玩家放置的箱子：登记空容器（与世界生成宝箱区分，防止被误填战利品）
+  if (tid === CHEST) { chestContents.set(px + ',' + py + ',' + pz, new Array(27).fill(null)); markSaveDirty(); }
   // 沙子/沙砾放置在空中会下落
   if (tid === SAND || tid === GRAVEL) {
     let fy = py;
@@ -195,7 +196,7 @@ export function updateInteraction(dt) {
   _setAttackCd(attackCd - dt);
   const mobT = pickMob(3.4);
   const it = heldItem();
-  const canMine = !it || !it.noMine; // 剑/头盔/苹果/种子只能挥舞，不能挖方块
+  const canMine = !(creative && it?.kind === 'sword'); // 生存中任意手持物均能挖掘
   if (mouseL && mobT && attackCd <= 0) {
     // —— 攻击动物 ——
     _setAttackCd(0.35);
@@ -213,7 +214,7 @@ export function updateInteraction(dt) {
     if (mobT.health <= 0 && mobT.dying === undefined) killMob(mobT);
     mineProgress = 0; mineTarget = null; crack.visible = false;
   } else if (mouseL && target && !mobT && !canMine) {
-    // 手持武器/食物/种子：只能挥舞，无法击碎方块
+    // 创造模式手持剑不破坏方块
     if (swingT <= 0) swing();
     crack.visible = false;
     mineProgress = 0; mineTarget = null;
@@ -234,12 +235,8 @@ export function updateInteraction(dt) {
       if (swingT <= 0) swing();
       const prevStage = Math.min(3, (mineProgress * 4) | 0);
       const it = heldItem();
-      const toolSet = it ? (it.kind === 'pick' ? STONY : it.kind === 'axe' ? WOODY : it.kind === 'shovel' ? SOFTY : it.kind === 'shears' ? SHEARY : null) : null;
-      let spd = it && it.speed && toolSet && toolSet.has(target.b) ? it.speed : 1; // 工具加速对应材质
-      if (target.b === OBSIDIAN && (!it || it.kind !== 'pick' || (it.tier || 0) < 3)) spd = Math.min(spd, 0.35); // 黑曜石需铁镐以上
-      const underB = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z));
-      if (underB === IRON_BLOCK) spd *= 1.35; // 铁块锻造台：挖掘加速
-      mineProgress += dt * spd / B.hard;
+      const seconds = miningSeconds(target.b, it, !player.onGround, player.headInWater);
+      mineProgress += seconds === 0 ? 1 : dt / seconds;
         const nowStage = Math.min(3, (mineProgress * 4) | 0);
         if (nowStage !== prevStage) sndDig(target.b); // 挖掘进行声
         if (mineProgress >= 1) { breakBlock(target); mineProgress = 0; mineTarget = null; crack.visible = false; }
@@ -279,8 +276,31 @@ export function updateInteraction(dt) {
 
   if (mouseR && !heldIsBow) {
     placeTimer -= dt;
-    if (placeTimer <= 0) { tryPlace(target); placeTimer = 0.24; }
+    if (placeTimer <= 0) {
+      if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === CHEST) { openChest(target.x, target.y, target.z); placeTimer = 0.35; } // 右键箱子：开容器
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === FURNACE) { openFurnace(target.x, target.y, target.z); placeTimer = 0.35; } // 右键熔炉：开冶炼界面
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === BED) { useBed(target.x, target.y, target.z); placeTimer = 0.5; }   // 右键床：入睡/设重生点
+      else { tryPlace(target); placeTimer = 0.24; }
+    }
   }
+}
+
+/* —— 床：夜晚入睡跳到清晨 + 设置重生点；白天提示 —— */
+function useBed(x, y, z) {
+  const t = dayTime;
+  const night = t >= 12500 || t < 950; // 日落~日出（12000=日落，0=日出）
+  if (!night) { showToast(T('sleepDay')); return; }
+  setRespawnPos({ x: x + 0.5, y: y + 1.02, z: z + 0.5 });
+  showToast(T('respawnSet'));
+  const fade = document.getElementById('sleepFade');
+  if (fade) {
+    fade.classList.add('on');
+    setTimeout(() => {
+      _setDayTime(0); // 一觉到天亮（0 = 日出）
+      showToast(T('sleepOk'));
+      fade.classList.remove('on');
+    }, 1400);
+  } else _setDayTime(0);
 }
 let mineTarget = null;
 let bowCharge = -1; // -1 = 未在拉弓；0-1 = 蓄力进度
@@ -289,7 +309,13 @@ export function fireHeldBow() {
   const charge = bowCharge;
   bowCharge = -1;
   const it = heldItem();
-  if (!it || it.kind !== 'bow') return;
+  if (!it || it.kind !== 'bow' || charge < 0.1) return;
+  if (!creative) {
+    const ammo = slots.findIndex(s => s?.type === IT_ARROW && s.count > 0);
+    if (ammo < 0) return;
+    if (--slots[ammo].count === 0) slots[ammo] = null;
+    updateHotbar(); markSaveDirty();
+  }
   const d = camDir();
   const sp = 18 + 36 * charge;
   spawnArrow(
