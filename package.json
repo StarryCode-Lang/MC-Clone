@@ -11,7 +11,8 @@
     "test": "node test/run_autotest.mjs",
     "test:all": "node test/run_all.mjs",
     "test:render": "node test/render_audit.mjs",
-    "test:perf": "node test/fantasy_audit.mjs"
+    "test:perf": "node test/fantasy_audit.mjs",
+    "test:viewpoints": "node test/fantasy_viewpoints_audit.mjs"
   },
   "dependencies": {
     "three": "^0.185.1",

@@ -101,6 +101,7 @@ export const matOpaque = makeTerrainMat(1, false, THREE.FrontSide, false, { dynL
 const matTerrain = makeTerrainMat(1, false, THREE.FrontSide, false, { dynLights: false, cellUV: true });
 const matWater = makeTerrainMat(0.72, true, THREE.DoubleSide, true, { dynLights: false, cellUV: true });
 // 远景组 / 地平线：无 8 点光源循环（远处烛光光晕本就不可见，省一截片元开销），剪影双面
+const matFarTerrain = makeTerrainMat(1, false, THREE.DoubleSide, false, { dynLights: false, cellUV: false });
 const matHorizon = makeTerrainMat(1, false, THREE.DoubleSide, false, { dynLights: false, cellUV: false });
 const matWaterFar = makeTerrainMat(0.72, true, THREE.DoubleSide, true, { dynLights: false, cellUV: false });
 const matWaterDirect = makeTerrainMat(0.72, true, THREE.DoubleSide, true, { dynLights: false, cellUV: false });
@@ -108,10 +109,15 @@ const matWaterDirect = makeTerrainMat(0.72, true, THREE.DoubleSide, true, { dynL
 // 近景完整网格与远景/地平线替代层在交接期间可能短暂重叠。
 // 把替代层稳定地压到完整网格后方，避免同一表面争夺深度缓冲产生频闪；
 // 不改变分辨率、视距、透明度或网格数量。
-for (const mat of [matHorizon, matWaterFar, matWaterDirect]) {
+for (const mat of [matFarTerrain, matWaterFar]) {
   mat.polygonOffset = true;
   mat.polygonOffsetFactor = 1;
   mat.polygonOffsetUnits = 1;
+}
+for (const mat of [matHorizon, matWaterDirect]) {
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = 2;
+  mat.polygonOffsetUnits = 2;
 }
 
 /* ============================================================
@@ -659,15 +665,18 @@ function buildFarGroup(g) {
     if (oldMesh) { scene.remove(oldMesh); oldMesh.geometry.dispose(); }
     if (oldWaterMesh) { scene.remove(oldWaterMesh); oldWaterMesh.geometry.dispose(); }
     g.mesh = g.wmesh = null;
+    g.coveredChunks = new Set<string>();
     return; // 全近景：成员由全精细网格负责
   }
   const step = tier === 1 ? 2 : 4;
   const pos = [], shade = [], skyl = [], blockl = [], uv = [], ind = [];
   const wpos = [], wshade = [], wskyl = [], wblockl = [], wuv = [], wind = [];
+  const nextCoveredChunks = new Set<string>();
   for (let lx = 0; lx < FAR_GROUP; lx++) for (let lz = 0; lz < FAR_GROUP; lz++) {
     const cx = g.gx * FAR_GROUP + lx, cz = g.gz * FAR_GROUP + lz;
     const c = chunks.get(ckey(cx, cz));
     if (!c || !c.tops || !c.lodFar) continue; // 近景成员由全精细网格负责
+    nextCoveredChunks.add(ckey(cx, cz));
     for (let x = 0; x < 16; x += step) for (let z = 0; z < 16; z += step) {
       const ti = x + z * 16;
       const top = c.tops[ti]; if (top <= 0) continue;
@@ -745,8 +754,9 @@ function buildFarGroup(g) {
     scene.add(m);
     return m;
   }
-  g.mesh = mkFar(pos, shade, skyl, blockl, uv, ind, matHorizon, 0);
-  g.wmesh = mkFar(wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
+  g.mesh = mkFar(pos, shade, skyl, blockl, uv, ind, matFarTerrain, 0);
+  g.wmesh = mkFar(wpos, wshade, wskyl, wblockl, wuv, wind, matWaterFar, 1);
+  g.coveredChunks = nextCoveredChunks;
   if (oldMesh) { scene.remove(oldMesh); oldMesh.geometry.dispose(); }
   if (oldWaterMesh) { scene.remove(oldWaterMesh); oldWaterMesh.geometry.dispose(); }
   if (g.mesh) registerCullMesh(g.mesh, originX + FAR_GROUP * 8, originZ + FAR_GROUP * 8);
@@ -941,31 +951,53 @@ const HZ_STRUCTS = [
     } },
   { g: 192, fn: wonderCenter, stamp: wonderStamp }, // 地面奇观（悬浮奇观见 HZ_FLOAT）
 ];
-// 悬浮巨构：以独立盒体附加（高度图壳无法表达悬空结构）；真实区块生成后自动消失
+// 悬浮巨构：按地平线采样单元重放真实轮廓。每个单元独立让位给真实网格，
+// 避免以结构中心区块为开关造成整座巨构同时消失，也禁止巨大包围盒冒充圆形结构。
 const HZ_FLOAT = [
-  { g: 200, fn: skyCenter, boxes: c => [[c.x - 22, c.iy - 10, c.z - 22, c.x + 22, c.iy + 2, c.z + 22, QUARTZ, QUARTZ]] },
-  { g: 448, fn: continentCenter, boxes: c => [[c.x - c.R, c.topY - 24, c.z - c.R, c.x + c.R, c.topY, c.z + c.R, GRASS, STONE]] },
-  { g: 400, fn: ringCenter, boxes: c => {
-      const out = [];
-      for (let k = 0; k < 12; k++) {
-        const a = k / 12 * Math.PI * 2, cx0 = c.x + Math.cos(a) * 110, cz0 = c.z + Math.sin(a) * 110;
-        out.push([cx0 - 28, c.y - 5, cz0 - 28, cx0 + 28, c.y + 5, cz0 + 28, QUARTZ, QUARTZ]);
-      }
-      return out;
+  { g: 160, ext: 48, fn: skyCenter, sample: (c, wx, wz, step) => {
+      const dx = wx - c.x, dz = wz - c.z;
+      if (Math.abs(dx) > 32 + step / 2 || Math.abs(dz) > 32 + step / 2
+        || Math.abs(dx) + Math.abs(dz) > 52 + step * 0.72) return [];
+      const segs: any[] = [[c.iy - 1, c.iy + 0.5, QUARTZ, QUARTZ]];
+      if (Math.abs(dx) <= step / 2 + 1 && Math.abs(dz) <= step / 2 + 1)
+        segs.push([c.gy, c.iy, QUARTZ, QUARTZ]);
+      return segs;
     } },
-  { g: 192, fn: wonderCenter, boxes: c => { // 悬浮奇观：圆盘 + 倒锥 + 三段收分塔 + 落地柱
+  { g: 448, ext: 400, fn: continentCenter, sample: (c, wx, wz, step) => {
+      const dx = wx - c.x, dz = wz - c.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > (c.R + step * 0.55) * (c.R + step * 0.55)) return [];
+      const edge = Math.min(1, d2 / (c.R * c.R));
+      const depth = 4 + ((hash2(Math.round(wx), Math.round(wz), SEED ^ 0xc0a1) * 6) | 0) + edge * 34;
+      return [[c.topY - depth, c.topY + 0.5, GRASS, STONE]];
+    } },
+  { g: 400, ext: 142, fn: ringCenter, sample: (c, wx, wz, step) => {
+      const dx = wx - c.x, dz = wz - c.z;
+      const half = step * 0.72;
+      const d = Math.hypot(dx, dz);
+      const segs: any[] = [];
+      if (d + half >= 102 && d - half <= 110) segs.push([c.y - 0.5, c.y + 0.5, QUARTZ, QUARTZ]);
+      const cardinal = (Math.abs(Math.abs(dx) - 102) <= half && Math.abs(dz) <= half)
+        || (Math.abs(Math.abs(dz) - 102) <= half && Math.abs(dx) <= half);
+      if (cardinal) segs.push([heightAt(Math.round(wx), Math.round(wz)), c.y, QUARTZ, QUARTZ]);
+      return segs;
+    } },
+  { g: 192, ext: 184, fn: wonderCenter, sample: (c, wx, wz, step) => { // 悬浮奇观：圆盘、倒锥、主塔和支柱
       const sil = wonderSil(c);
       if (!sil.floaty) return [];
-      const out = [[c.x - 48, sil.baseY - 8, c.z - 48, c.x + 48, sil.baseY + 1, c.z + 48, sil.P, sil.P]];
+      const out: any[] = [];
+      const dc = Math.hypot(wx - c.x, wz - c.z);
+      if (dc <= 48 + step * 0.55) {
+        const depth = Math.max(1, Math.min(14, Math.floor((48 - Math.min(48, dc)) / 3.4) + 1));
+        out.push([sil.baseY - depth, sil.baseY + 0.5, sil.P, sil.P]);
+      }
       for (const el of sil.els) {
         if (el.t === 'tower') {
-          for (const [f, y0f, y1f] of [[1, 0, 0.45], [0.65, 0.45, 0.75], [0.3, 0.75, 1]]) {
-            const r = Math.max(1.5, el.r2 * f);
-            out.push([el.x - r, sil.baseY + el.hh * y0f, el.z - r, el.x + r, sil.baseY + el.hh * y1f, el.z + r, el.mat, el.mat]);
-          }
+          const d = Math.hypot(wx - el.x, wz - el.z);
+          if (d <= el.r2 + step * 0.55) out.push([el.y0, taperTop(Math.max(0, d - step * 0.4), el.y0, el.hh, el.r2), el.mat, el.mat]);
         } else if (el.t === 'col') {
-          const gy = heightAt(el.x, el.z);
-          out.push([el.x, gy, el.z, el.x + 1, sil.baseY, el.z + 1, el.mat, el.mat]);
+          if (Math.abs(wx - el.x) <= step * 0.55 && Math.abs(wz - el.z) <= step * 0.55)
+            out.push([heightAt(el.x, el.z), sil.baseY, el.mat, el.mat]);
         }
       }
       return out;
@@ -988,6 +1020,15 @@ function hzBox(x0, y0, z0, x1, y1, z1, topTile, sideTile, buf) {
     uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
     ind.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
   }
+}
+
+function chunkHasRenderedCoverage(cx: number, cz: number) {
+  const cc: any = chunks.get(ckey(cx, cz));
+  if (!cc || !cc.tops) return false;
+  if (!cc.lodFar) return !!(cc.mesh || cc.wmesh);
+  const g: any = farGroups.get((cx >> 3) + ',' + (cz >> 3));
+  // dirty 只表示下一版待建；原子交换期间旧网格仍在场景内，仍算有效覆盖。
+  return !!(g && (g.mesh || g.wmesh) && g.coveredChunks?.has(ckey(cx, cz)));
 }
 function buildHorizonTile(t) {
   // 自适应步长：中距离带（最显眼、真实网格尚未流送到）用 8 格细采样，更远用 16 格
@@ -1032,19 +1073,12 @@ function buildHorizonTile(t) {
   const cov = new Uint8Array(NP * NP);
   for (let iz = 0; iz < NP; iz++) for (let ix = 0; ix < NP; ix++) {
     const ccx = t.hx * HZ_CELL + ((ix * step) >> 4), ccz = t.hz * HZ_CELL + ((iz * step) >> 4);
-    const cc = chunks.get(ckey(ccx, ccz));
-    if (!cc || !cc.tops) continue;
-    let covered = false;
-    if (!cc.lodFar) covered = !!(cc.mesh || cc.wmesh);
-    else {
-      const g2 = farGroups.get((ccx >> 3) + ',' + (ccz >> 3));
-      covered = !!(g2 && !g2.dirty && (g2.mesh || g2.wmesh));
-    }
-    if (covered) cov[ix + iz * NP] = 1;
+    if (chunkHasRenderedCoverage(ccx, ccz)) cov[ix + iz * NP] = 1;
   }
   const pos = [], shade = [], skyl = [], blockl = [], uv = [], ind = [];
   const wpos = [], wshade = [], wskyl = [], wblockl = [], wuv = [], wind = [];
   const buf = { pos, shade, skyl, blockl, uv, ind };
+  const proxyChunks = new Set<string>();
   for (let iz = 0; iz < N; iz++) for (let ix = 0; ix < N; ix++) {
     const i = ix + iz * NP;
     const top = gh[i], t2 = gt[i];
@@ -1092,22 +1126,28 @@ function buildHorizonTile(t) {
       ind.push(vi2, vi2 + 1, vi2 + 2, vi2, vi2 + 2, vi2 + 3);
     }
   }
-  // 悬浮巨构盒体（天空之城 / 浮空大陆 / 巨环）：下方已有真实区块数据时跳过（真实网格接管）
+  // 悬浮巨构远景壳：逐采样单元裁切。一个真实区块就绪时只接管自己的 16×16 区域，
+  // 不再以中心区块为开关，也不会让不可碰撞的远景壳覆盖玩家附近的真实网格。
   for (const ft of HZ_FLOAT) {
-    const r0x = Math.floor((originX - 420) / ft.g), r1x = Math.floor((originX + 256 + 420) / ft.g);
-    const r0z = Math.floor((originZ - 420) / ft.g), r1z = Math.floor((originZ + 256 + 420) / ft.g);
+    const r0x = Math.floor((originX - ft.ext) / ft.g), r1x = Math.floor((originX + 256 + ft.ext) / ft.g);
+    const r0z = Math.floor((originZ - ft.ext) / ft.g), r1z = Math.floor((originZ + 256 + ft.ext) / ft.g);
     for (let rz = r0z; rz <= r1z; rz++) for (let rx = r0x; rx <= r1x; rx++) {
       const c = ft.fn(rx, rz);
       if (!c || Math.hypot(c.x - SPAWN.x, c.z - SPAWN.z) <= 220) continue;
-      const cc2 = chunks.get(ckey(c.x >> 4, c.z >> 4));
-      if (cc2 && cc2.tops) continue;
-      for (const b of ft.boxes(c)) {
-        hzBox(b[0] - originX, b[1], b[2] - originZ, b[3] - originX, b[4], b[5] - originZ, b[6], b[7], buf);
+      for (let z = originZ; z < originZ + 256; z += step) for (let x = originX; x < originX + 256; x += step) {
+        const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
+        const ccx = x >> 4, ccz = z >> 4;
+        // CORE_R 内的区块由同步优先队列保证真实网格完整；这里绝不允许无碰撞替身进入。
+        if (Math.max(Math.abs(ccx - pcx), Math.abs(ccz - pcz)) <= CORE_R || chunkHasRenderedCoverage(ccx, ccz)) continue;
+        const segs = ft.sample(c, x + step / 2, z + step / 2, step);
+        for (const s of segs) {
+          if (s[1] <= s[0]) continue;
+          proxyChunks.add((x >> 4) + ',' + (z >> 4));
+          hzBox(x - originX, s[0], z - originZ, x + step - originX, s[1], z + step - originZ, s[2], s[3], buf);
+        }
       }
     }
   }
-  if (t.mesh) { scene.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh = null; }
-  if (t.wmesh) { scene.remove(t.wmesh); t.wmesh.geometry.dispose(); t.wmesh = null; }
   function mkHz(p, sh_, sl_, bl_, u_, i_, mat, order) {
     if (!i_.length) return null;
     const geo = new THREE.BufferGeometry();
@@ -1125,8 +1165,14 @@ function buildHorizonTile(t) {
     scene.add(m);
     return m;
   }
+  const oldMesh = t.mesh, oldWater = t.wmesh;
   t.mesh = mkHz(pos, shade, skyl, blockl, uv, ind, matHorizon, 0);
   t.wmesh = mkHz(wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
+  t.proxyChunks = proxyChunks;
+  t.focusCx = Math.floor(player.pos.x / 16);
+  t.focusCz = Math.floor(player.pos.z / 16);
+  if (oldMesh) { scene.remove(oldMesh); oldMesh.geometry.dispose(); }
+  if (oldWater) { scene.remove(oldWater); oldWater.geometry.dispose(); }
   if (t.mesh) registerCullMesh(t.mesh, originX + 128, originZ + 128);
   if (t.wmesh) registerCullMesh(t.wmesh, originX + 128, originZ + 128);
 }
@@ -1142,6 +1188,13 @@ function rebuildHorizonTiles() {
     if (d > hr + HZ_CELL / 2) continue;
     want.add(hx + ',' + hz);
     const ex = hzGroups.get(hx + ',' + hz);
+    // 玩家跨区块移动后，核心范围内的旧替身遮罩必须重算；只标记与 9×9 核心相交的瓦片。
+    if (ex && (ex.focusCx !== Math.floor(pcx) || ex.focusCz !== Math.floor(pcz))) {
+      const minCx = hx * HZ_CELL, minCz = hz * HZ_CELL;
+      const maxCx = minCx + HZ_CELL - 1, maxCz = minCz + HZ_CELL - 1;
+      if (maxCx >= Math.floor(pcx) - CORE_R && minCx <= Math.floor(pcx) + CORE_R
+        && maxCz >= Math.floor(pcz) - CORE_R && minCz <= Math.floor(pcz) + CORE_R) ex.dirty = true;
+    }
     if (!ex || ex.dirty) todo.push([d, hx, hz, ex || null]);
   }
   for (const [k, t] of hzGroups) { // 移出范围的瓦片释放
@@ -1175,7 +1228,23 @@ export function terrainCoverageState(cx: number, cz: number) {
     lodFar: !!c?.lodFar,
     local: !!(c?.mesh || c?.wmesh),
     // dirty 表示下一版待重建；原子交换会让当前版继续留在场景中，因此仍是有效覆盖。
-    far: !!(g && (g.mesh || g.wmesh)),
+    far: !!(g && (g.mesh || g.wmesh) && g.coveredChunks?.has(ckey(cx, cz))),
     horizon: !!(h && (h.mesh || h.wmesh)),
   };
+}
+
+// 审计远景替身是否泄漏到玩家的真实交互范围，或与已接管的真实网格重叠。
+export function horizonProxyState(radius = CORE_R) {
+  const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
+  let total = 0, near = 0, overlaps = 0, overlapsNear = 0;
+  const seen = new Set<string>();
+  for (const h of hzGroups.values()) for (const key of h.proxyChunks || []) {
+    if (seen.has(key)) continue;
+    seen.add(key); total++;
+    const [cx, cz] = key.split(',').map(Number);
+    const isNear = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) <= radius;
+    if (isNear) near++;
+    if (chunkHasRenderedCoverage(cx, cz)) { overlaps++; if (isNear) overlapsNear++; }
+  }
+  return { total, near, overlaps, overlapsNear };
 }

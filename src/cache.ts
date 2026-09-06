@@ -129,9 +129,9 @@ function onPageHide() { flushPending(); }
 
 export function initCache(seed: number, natural = false): Promise<boolean> {
   seedV = seed;
-  // 奇观世界 v2 修正了结构扫描半径和巨构密度；使用新命名空间，
+  // 奇观世界 v3 修正了远景交接并重新编排巨构密度/支撑；使用新命名空间，
   // 防止旧缓存把已经修复的截断结构重新带回画面。玩家编辑仍由存档层独立回放。
-  worldNamespace = natural ? 'natural-v1:' : 'fantasy-v2:';
+  worldNamespace = natural ? 'natural-v1:' : 'fantasy-v3:';
   return new Promise((resolve) => {
     if (typeof indexedDB === 'undefined') { resolve(false); return; }
     try {

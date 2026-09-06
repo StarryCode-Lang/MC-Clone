@@ -1,0 +1,95 @@
+{
+  "results": [
+    {
+      "label": "p1",
+      "x": 183.2,
+      "y": 345,
+      "z": 542.5,
+      "fps": 48.87049319347423,
+      "worstMs": 44.5,
+      "coreMissing": 0,
+      "chunks": 2163,
+      "proxy": {
+        "total": 358,
+        "near": 0,
+        "overlaps": 0,
+        "overlapsNear": 0
+      },
+      "calls": 992,
+      "triangles": 315455
+    },
+    {
+      "label": "p2",
+      "x": -183.2,
+      "y": 345,
+      "z": 542.5,
+      "fps": 43.34975369496311,
+      "worstMs": 55.60000000000218,
+      "coreMissing": 0,
+      "chunks": 4154,
+      "proxy": {
+        "total": 3568,
+        "near": 0,
+        "overlaps": 0,
+        "overlapsNear": 0
+      },
+      "calls": 1906,
+      "triangles": 496425
+    },
+    {
+      "label": "p3",
+      "x": -372.2,
+      "y": 440.7,
+      "z": 710.7,
+      "fps": 65.99670016479517,
+      "worstMs": 44.60000000000582,
+      "coreMissing": 0,
+      "chunks": 6045,
+      "proxy": {
+        "total": 3170,
+        "near": 0,
+        "overlaps": 0,
+        "overlapsNear": 0
+      },
+      "calls": 3000,
+      "triangles": 427077
+    },
+    {
+      "label": "p4",
+      "x": -372.2,
+      "y": 233.2,
+      "z": 710.7,
+      "fps": 90.5022376926902,
+      "worstMs": 11.5,
+      "coreMissing": 0,
+      "chunks": 6045,
+      "proxy": {
+        "total": 3170,
+        "near": 0,
+        "overlaps": 0,
+        "overlapsNear": 0
+      },
+      "calls": 5030,
+      "triangles": 626143
+    },
+    {
+      "label": "p5",
+      "x": 69.2,
+      "y": 152.3,
+      "z": 736.5,
+      "fps": 90.38250274669865,
+      "worstMs": 11.30000000000291,
+      "coreMissing": 0,
+      "chunks": 7301,
+      "proxy": {
+        "total": 2358,
+        "near": 0,
+        "overlaps": 0,
+        "overlapsNear": 0
+      },
+      "calls": 6222,
+      "triangles": 705097
+    }
+  ],
+  "errors": []
+}

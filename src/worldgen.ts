@@ -224,7 +224,7 @@ export function ruinCenter(rx, rz) {
 export function skyCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 5 + 3, rz * 5 + 4, SEED ^ 0x7ace);
-  if (r > 0.28) return null;
+  if (r > 0.08) return null;
   const x = rx * 160 + 24 + ((r * 5381) | 0) % 112;
   const z = rz * 160 + 24 + ((r * 3313) | 0) % 112;
   const gy = heightAt(x, z);
@@ -272,10 +272,16 @@ function stampRuins(data, cx, cz, s) {
 function stampSky(data, cx, cz, s) {
   const set = makeSet(data, cx, cz);
   const iy = s.iy;
-  for (let dx = -32; dx <= 32; dx++) for (let dz = -32; dz <= 32; dz++) set(s.x + dx, iy, s.z + dz, QUARTZ, false);
+  // 八角平台：削去方形四角，远看有明确轮廓而不是一张悬空方片。
+  for (let dx = -32; dx <= 32; dx++) for (let dz = -32; dz <= 32; dz++) {
+    if (Math.abs(dx) + Math.abs(dz) > 52) continue;
+    set(s.x + dx, iy, s.z + dz, QUARTZ, false);
+  }
   for (let dy = 1; dy <= 4; dy++) for (let dx = -32; dx <= 32; dx++) for (let dz = -32; dz <= 32; dz++) set(s.x + dx, iy + dy, s.z + dz, AIR, false);
   for (let dx = -32; dx <= 32; dx++) for (let dz = -32; dz <= 32; dz++) {
-    if (Math.abs(dx) !== 32 && Math.abs(dz) !== 32) continue;
+    if (Math.abs(dx) + Math.abs(dz) > 52) continue;
+    const edge = Math.abs(dx) === 32 || Math.abs(dz) === 32 || Math.abs(dx) + Math.abs(dz) >= 51;
+    if (!edge) continue;
     set(s.x + dx, iy + 1, s.z + dz, QUARTZ, true);
   }
   for (const [dx, dz] of [[-32, -32], [32, -32], [-32, 32], [32, 32]]) set(s.x + dx, iy + 2, s.z + dz, GLOWSTONE, true);
@@ -289,9 +295,13 @@ function stampSky(data, cx, cz, s) {
   for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) set(s.x + dx, iy + 3, s.z + dz, QUARTZ, true);
   set(s.x - 1, iy + 1, s.z - 1, CANDLE, true);
   set(s.x + 1, iy + 1, s.z + 1, CHEST, true); // 小屋宝箱
-  // 天梯：中央石英超高石柱 + 螺旋石砖台阶（可跳攀，直上云霄）
+  // 天梯：5×5 分段塔芯 + 螺旋石砖台阶。粗基座、收分和灯带替代针状单柱。
   for (let dy = s.gy + 1; dy < iy; dy++) {
-    for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) set(s.x + dx, dy, dz + s.z, QUARTZ, false);
+    const rr = dy < s.gy + 18 ? 3 : dy < iy - 24 ? 2 : 1;
+    for (let dx = -rr; dx <= rr; dx++) for (let dz = -rr; dz <= rr; dz++) {
+      if (rr > 1 && Math.abs(dx) < rr && Math.abs(dz) < rr) continue;
+      set(s.x + dx, dy, s.z + dz, (dy - s.gy) % 40 === 0 ? GLOWSTONE : QUARTZ, false);
+    }
   }
   const steps = iy - s.gy - 1;
   for (let k = 1; k <= steps; k++) {
@@ -456,7 +466,7 @@ function stampStructures(data, cx, cz) {
 export function zigguratCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 31 + 19, rz * 31 + 20, SEED ^ 0x217a);
-  if (r > 0.22) return null;
+  if (r > 0.06) return null;
   const x = rx * 288 + 48 + ((r * 6961) | 0) % 176;
   const z = rz * 288 + 48 + ((r * 3779) | 0) % 176;
   const h = heightAt(x, z);
@@ -509,7 +519,7 @@ function stampZiggurat(data, cx, cz, s) {
 export function citadelCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 19 + 13, rz * 19 + 14, SEED ^ 0xc17a);
-  if (r > 0.30) return null;
+  if (r > 0.08) return null;
   const x = rx * 320 + 40 + ((r * 7717) | 0) % 240;
   const z = rz * 320 + 40 + ((r * 5003) | 0) % 240;
   const h = heightAt(x, z);
@@ -579,7 +589,7 @@ function stampCitadel(data, cx, cz, s) {
 export function colossusCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 23 + 15, rz * 23 + 16, SEED ^ 0xc011);
-  if (r > 0.32) return null;
+  if (r > 0.10) return null;
   const x = rx * 320 + 60 + ((r * 6871) | 0) % 200;
   const z = rz * 320 + 60 + ((r * 2591) | 0) % 200;
   const h = heightAt(x, z);
@@ -618,7 +628,7 @@ function stampColossus(data, cx, cz, s) {
 export function ringCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 29 + 17, rz * 29 + 18, SEED ^ 0x8bad);
-  if (r > 0.28) return null;
+  if (r > 0.08) return null;
   const x = rx * 400 + 80 + ((r * 5117) | 0) % 240;
   const z = rz * 400 + 80 + ((r * 1213) | 0) % 240;
   return { x, z, y: Math.min(H - 16, 380 + ((r * 991) | 0) % 110) }; // 巨环悬浮 380-490 格高空
@@ -630,11 +640,16 @@ function stampRing(data, cx, cz, s) {
     if (d2 > 12100 || d2 < 10404) continue;
     set(s.x + dx, s.y, s.z + dz, hash2(dx, dz, 71) < 0.08 ? GLOWSTONE : QUARTZ, false);
   }
-  // 四根垂柱直落地面（用 heightAt 纯计算，禁止生成期 getBlock）+ 底部荧石信标
+  // 四座分段桥墩直落地面：5×5 空心塔身、9×9 基座和周期灯带。
   for (const [dx, dz] of [[102, 0], [-102, 0], [0, 102], [0, -102]]) {
     const gy = heightAt(s.x + dx, s.z + dz);
-    for (let dy = gy + 1; dy < s.y; dy++) set(s.x + dx, dy, s.z + dz, QUARTZ, false);
-    set(s.x + dx, gy + 1, s.z + dz, GLOWSTONE, false);
+    for (let dy = gy + 1; dy < s.y; dy++) for (let px = -2; px <= 2; px++) for (let pz = -2; pz <= 2; pz++) {
+      if (Math.abs(px) !== 2 && Math.abs(pz) !== 2) continue;
+      set(s.x + dx + px, dy, s.z + dz + pz, (dy - gy) % 48 === 0 ? GLOWSTONE : QUARTZ, false);
+    }
+    for (let px = -4; px <= 4; px++) for (let pz = -4; pz <= 4; pz++) for (let by = 1; by <= 3; by++)
+      if (Math.max(Math.abs(px), Math.abs(pz)) <= 5 - by) set(s.x + dx + px, gy + by, s.z + dz + pz, STONE_BRICKS, false);
+    set(s.x + dx, gy + 4, s.z + dz, GLOWSTONE, false);
   }
   // 环底冰棱垂饰 + 吊灯（远看如巨环悬挂水晶）
   for (let dx = -108; dx <= 108; dx += 8) for (let dz = -108; dz <= 108; dz += 8) {
@@ -669,7 +684,7 @@ function stampSpawnSanctuary(data, cx, cz) {
 export function wonderCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 37 + 21, rz * 37 + 22, SEED ^ 0x66ab);
-  if (r > 0.22) return null;
+  if (r > 0.07) return null;
   const x = rx * 192 + 48 + ((r * 9341) | 0) % 96;
   const z = rz * 192 + 48 + ((r * 2237) | 0) % 96;
   const h = heightAt(x, z);
@@ -741,9 +756,14 @@ function stampWonder(data, cx, cz, s) {
       const rr = 48 - dy * 3.4;
       for (let dx = -48; dx <= 48; dx++) for (let dz = -48; dz <= 48; dz++) if (dx * dx + dz * dz <= rr * rr) set(s.x + dx, baseY - dy, s.z + dz, S2, false);
     }
-    for (const [dx, dz] of [[-34, 0], [34, 0], [0, -34], [0, 34]]) { // 落地巨柱
+    for (const [dx, dz] of [[-34, 0], [34, 0], [0, -34], [0, 34]]) { // 四座分段落地桥墩
       const gh = heightAt(s.x + dx, s.z + dz);
-      for (let dy = gh + 1; dy < baseY; dy++) set(s.x + dx, dy, s.z + dz, P, false);
+      for (let dy = gh + 1; dy < baseY; dy++) for (let px = -2; px <= 2; px++) for (let pz = -2; pz <= 2; pz++) {
+        if (Math.abs(px) !== 2 && Math.abs(pz) !== 2) continue;
+        set(s.x + dx + px, dy, s.z + dz + pz, (dy - gh) % 42 === 0 ? A : P, false);
+      }
+      for (let px = -4; px <= 4; px++) for (let pz = -4; pz <= 4; pz++) for (let by = 1; by <= 3; by++)
+        if (Math.max(Math.abs(px), Math.abs(pz)) <= 5 - by) set(s.x + dx + px, gh + by, s.z + dz + pz, S2, false);
     }
   } else {
     disc(s.x, s.h, s.z, 48, S2);
@@ -769,7 +789,7 @@ function stampWonder(data, cx, cz, s) {
 export function continentCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 41 + 23, rz * 41 + 24, SEED ^ 0xf10a);
-  if (r > 0.18) return null;
+  if (r > 0.05) return null;
   const x = rx * 448 + 64 + ((r * 7691) | 0) % 300;
   const z = rz * 448 + 64 + ((r * 6317) | 0) % 300;
   if (heightAt(x, z) <= SEA) return null;
@@ -820,7 +840,7 @@ function stampContinent(data, cx, cz, s) {
 export function crystalCenter(rx, rz) {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 53 + 27, rz * 53 + 28, SEED ^ 0xc77a);
-  if (r > 0.24) return null;
+  if (r > 0.08) return null;
   const x = rx * 512 + 64 + ((r * 5387) | 0) % 384;
   const z = rz * 512 + 64 + ((r * 4217) | 0) % 384;
   if (heightAt(x, z) <= SEA + 2) return null;
