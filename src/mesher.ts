@@ -11,7 +11,7 @@ import { ATLAS_GRID, quadTileOrigins } from './tileuv';
 import { biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
 import { chunkEdits, chunks, ckey, flushDirtyMeshes, getBlock, getChunk } from './world';
 import { getLightRaw, relightRegion } from './lighting';
-import { camera, scene } from './render';
+import { scene } from './render';
 import { SPAWN, player } from './player';
 import { getW } from './wasm/registry';
 import { stream, streamReady, requestGen, requestMesh, inflightGenCount, pumpGenDone, meshQueuePush, pumpMeshQueue } from './stream';
@@ -104,6 +104,15 @@ const matWater = makeTerrainMat(0.72, true, THREE.DoubleSide, true, { dynLights:
 const matHorizon = makeTerrainMat(1, false, THREE.DoubleSide, false, { dynLights: false, cellUV: false });
 const matWaterFar = makeTerrainMat(0.72, true, THREE.DoubleSide, true, { dynLights: false, cellUV: false });
 const matWaterDirect = makeTerrainMat(0.72, true, THREE.DoubleSide, true, { dynLights: false, cellUV: false });
+
+// 近景完整网格与远景/地平线替代层在交接期间可能短暂重叠。
+// 把替代层稳定地压到完整网格后方，避免同一表面争夺深度缓冲产生频闪；
+// 不改变分辨率、视距、透明度或网格数量。
+for (const mat of [matHorizon, matWaterFar, matWaterDirect]) {
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = 1;
+  mat.polygonOffsetUnits = 1;
+}
 
 /* ============================================================
    几何属性池（size-class 复用，消除逐次建网的 .slice()/Float32Array 分配垃圾）
@@ -206,8 +215,8 @@ function meshWasm(c) {
 // 网格创建尾段（wasm 主线程路径与 worker 结果共用）：dispose 旧网格 + 建新网格
 export function applyMeshResult(c, r) {
   const wx0 = c.cx * 16, wz0 = c.cz * 16;
-  disposeMeshGeo(c.mesh); c.mesh = null;
-  disposeMeshGeo(c.wmesh); c.wmesh = null;
+  const oldMesh = c.mesh;
+  const oldWaterMesh = c.wmesh;
   function makeMesh(p, sh_, sl_, bl_, u_, i_, mat, order) {
     if (!i_.length) return null;
     const g = new THREE.BufferGeometry();
@@ -228,8 +237,12 @@ export function applyMeshResult(c, r) {
     scene.add(m);
     return m;
   }
+  // 先把新几何完整建好并加入场景，再移除旧几何。即使重建发生在交互或
+  // worker 回包期间，渲染循环也不会观察到“旧层已删、新层未就绪”的空窗。
   c.mesh = makeMesh(r.pos, r.shade, r.skyl, r.blockl, r.uv, r.ind, matTerrain, 0);
   c.wmesh = makeMesh(r.wpos, r.wshade, r.wskyl, r.wblockl, r.wuv, r.wind, matWater, 1);
+  disposeMeshGeo(oldMesh);
+  disposeMeshGeo(oldWaterMesh);
   if (c.mesh) registerCullMesh(c.mesh, wx0 + 8, wz0 + 8);
   if (c.wmesh) registerCullMesh(c.wmesh, wx0 + 8, wz0 + 8);
 }
@@ -493,82 +506,33 @@ function refreshPending(pcx, pcz) {
 export const NEAR_R = FANTASY_WORLD ? 7 : 12;
 const CORE_R = 4; // 玩家周围 9×9 区块必须优先连续，不能等待异步 worker 队列
 
-/* —— 方位角扇区剔除（Directional sector culling）——
- * 把所有已渲染的地形网格按“世界方位角扇区 × 距近环”分桶；每帧只做 O(扇区) 次可见性翻转，
- * 隐藏相机背后远处的扇区。保留 three 的视锥剔除（frustumCulled 不动）。
- * 自然世界仅在扇区偏离视线 >135° 时隐藏；奇观世界的大型网格采用 >112°，两者均远在视锥外并带滞回，
- * 近距（CLOSE_R 环内）网格永不隐藏——快速转身/转视角不产生弹入。
- */
-const SEC_N = 16;                      // 扇区数
-const SEC_A = (Math.PI * 2) / SEC_N;   // 每扇区弧度
-const CLOSE_R = 4 * 16;                // 世界单位：此距离内的网格始终渲染（≈2+ 区块环，留余量）
-const HIDE_SEC = FANTASY_WORLD ? 5 : 6;
-const SHOW_SEC = FANTASY_WORLD ? 4 : 5; // 滞回阈值（以扇区数为单位）
-type CullRec = { mesh: THREE.Mesh; wx: number; wz: number; sec: number; close: boolean };
-const cullRecs: CullRec[] = [];                    // 注册表（惰性清理已移除网格）
-const secBuckets: CullRec[][] = [];                // 每扇区的网格记录
-const closeSet: CullRec[] = [];                    // 近距：始终可见
-const secHidden = new Array<boolean>(SEC_N).fill(false);
-for (let i = 0; i < SEC_N; i++) secBuckets.push([]);
-let lastRebucketFrame = -1, lastBucketKey = '';
-
-// 网格创建时注册（wx/wz 为网格代表点，通常为区块/组中心）
-export function registerCullMesh(mesh, wx, wz) {
-  const rec: CullRec = { mesh, wx, wz, sec: -1, close: true };
-  mesh.userData.__cullRec = rec;
-  cullRecs.push(rec);
+/* Three.js 已按每个几何体的真实包围球执行视锥剔除。旧的方位角扇区逻辑
+ * 只看 128/256 格大网格的中心点，会在转身时把仍横跨视野边缘的整块网格
+ * 设为 invisible，造成弹出和频闪。保留调用接口，但不再覆盖 mesh.visible；
+ * 这样可见性由真实相机视锥唯一决定，也省去每帧额外分桶与切换开销。 */
+export function registerCullMesh(mesh, _wx, _wz) {
+  // 仅作运行时审计标记；不参与可见性决策。
+  mesh.userData.terrainManaged = true;
 }
-let _cullDirty = true; // 分桶变化后需整批同步一次可见性（新网格落入隐藏扇区的情况）
-function bucketCullRecs() {
-  const cx = camera.position.x, cz = camera.position.z;
-  const pcx = Math.floor(cx / 16), pcz = Math.floor(cz / 16);
-  const key = pcx + ',' + pcz;
-  const periodic = frameNo - lastRebucketFrame >= 16;
-  if (!_cullDirty && !periodic && key === lastBucketKey) return; // 相机未跨区块且周期未到：分桶仍有效
-  lastBucketKey = key; lastRebucketFrame = frameNo; _cullDirty = false;
-  for (const b of secBuckets) b.length = 0;
-  closeSet.length = 0;
-  for (let i = cullRecs.length - 1; i >= 0; i--) {
-    const r = cullRecs[i];
-    if (!r.mesh.parent) { cullRecs[i] = cullRecs[cullRecs.length - 1]; cullRecs.pop(); continue; } // 网格已释放：惰性剔除
-    const dx = r.wx - cx, dz = r.wz - cz;
-    r.close = dx * dx + dz * dz < CLOSE_R * CLOSE_R;
-    if (r.close) { r.sec = -1; closeSet.push(r); continue; }
-    // 世界方位角扇区（与相机朝向无关，分桶不随转身失效）
-    let s = Math.round(Math.atan2(dx, dz) / SEC_A) % SEC_N; if (s < 0) s += SEC_N;
-    r.sec = s;
-    secBuckets[s].push(r);
-  }
-  // 整批同步：隐藏扇区内的网格立即不可见（含本次新注册的）
-  for (let i = 0; i < SEC_N; i++) {
-    const b = secBuckets[i];
-    if (!b.length) continue;
-    const vis = !secHidden[i];
-    for (let j = 0; j < b.length; j++) b[j].mesh.visible = vis;
-  }
-}
-export function updateSectorCulling() {
-  bucketCullRecs();
-  camera.getWorldDirection(_cullDir);
-  const camSec = ((Math.round(Math.atan2(_cullDir.x, _cullDir.z) / SEC_A) % SEC_N) + SEC_N) % SEC_N;
-  for (let i = 0; i < SEC_N; i++) {
-    let rel = Math.abs(i - camSec); if (rel > SEC_N / 2) rel = SEC_N - rel;
-    const wantHide = secHidden[i] ? rel > SHOW_SEC : rel > HIDE_SEC; // 滞回
-    if (wantHide === secHidden[i]) continue;
-    secHidden[i] = wantHide;
-    const b = secBuckets[i];
-    for (let j = 0; j < b.length; j++) b[j].mesh.visible = !wantHide;
-  }
-}
-const _cullDir = new (THREE as any).Vector3();
+export function updateSectorCulling() { /* native frustum culling */ }
 
 const FAR_GROUP = 8; // 远景组：8×8 区块（128×128 格）合并为 1 个 draw call
 const farGroups = new Map(); // "gx,gz" → { mesh, wmesh, tier, dirty, gx, gz }
+function farGroupHasMembers(g) {
+  for (let lx = 0; lx < FAR_GROUP; lx++) for (let lz = 0; lz < FAR_GROUP; lz++) {
+    const c = chunks.get(ckey(g.gx * FAR_GROUP + lx, g.gz * FAR_GROUP + lz));
+    if (c && c.tops && c.lodFar) return true;
+  }
+  return false;
+}
 export function markFarDirty(cx, cz) {
-  if (Math.hypot(cx - player.pos.x / 16, cz - player.pos.z / 16) <= NEAR_R + 2) return;
   const k = (cx >> 3) + ',' + (cz >> 3);
   let g = farGroups.get(k);
-  if (!g) { g = { mesh: null, wmesh: null, tier: -1, dirty: true, gx: cx >> 3, gz: cz >> 3 }; farGroups.set(k, g); }
+  const c: any = chunks.get(ckey(cx, cz));
+  // 纯近景区块无需创建远景组；从远景回到近景时已有组仍必须标脏，
+  // 从近景跨到远景时 lodFar=true，会按需创建组。
+  if (!g && !c?.lodFar) return;
+  if (!g) { g = { mesh: null, wmesh: null, tier: -1, dirty: true, hasFar: false, gx: cx >> 3, gz: cz >> 3 }; farGroups.set(k, g); }
   g.dirty = true;
 }
 export function updateChunks(budgetMs, maxN) {
@@ -618,10 +582,9 @@ export function updateChunks(budgetMs, maxN) {
     }
     const cc = getChunk(cx, cz);
     if (wantFar) {
-      // 进入远景：释放全网格与数据，标记所在组需要重建
+      // 进入远景：先标记并构建替代层；完整网格必须保留到远景组就绪，
+      // 避免快速移动时出现“旧层已删、新层仍在预算队列”的空洞。
       cc.lodFar = true;
-      if (cc.mesh) { scene.remove(cc.mesh); cc.mesh.geometry.dispose(); cc.mesh = null; }
-      if (cc.wmesh) { scene.remove(cc.wmesh); cc.wmesh.geometry.dispose(); cc.wmesh = null; }
       if (Math.sqrt(d2) > NEAR_R + 2 && cc.data !== null) cc.data = null;
       markFarDirty(cx, cz);
     } else {
@@ -662,8 +625,8 @@ export function updateChunks(budgetMs, maxN) {
     for (const c of chunks.values()) {
       const d = Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz));
       if (d > UNLOAD) {
-        if (c.mesh) { scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; }
-        if (c.wmesh) { scene.remove(c.wmesh); c.wmesh.geometry.dispose(); c.wmesh = null; }
+        disposeMeshGeo(c.mesh); c.mesh = null;
+        disposeMeshGeo(c.wmesh); c.wmesh = null;
         if (c.data !== null) c.data = null; // 数据一并释放（编辑已记录，可重建）
         if (c.light) { c.light = null; c._lit = false; }
       }
@@ -685,11 +648,19 @@ function buildFarGroup(g) {
   const originX = g.gx * FAR_GROUP * 16, originZ = g.gz * FAR_GROUP * 16;
   const gcx = g.gx * FAR_GROUP + FAR_GROUP / 2, gcz = g.gz * FAR_GROUP + FAR_GROUP / 2;
   const gd = Math.hypot(gcx - player.pos.x / 16, gcz - player.pos.z / 16);
-  const tier = gd > RD + 4 ? 2 : (gd > NEAR_R + 2 ? 1 : 0);
-  if (g.mesh) { scene.remove(g.mesh); g.mesh.geometry.dispose(); g.mesh = null; }
-  if (g.wmesh) { scene.remove(g.wmesh); g.wmesh.geometry.dispose(); g.wmesh = null; }
+  const hasFarMember = !!g.hasFar;
+  // 组中心已进入近景不代表整个 8×8 组都已由完整网格接管。
+  // 只要仍有远景成员，就至少保留 tier 1 替代层。
+  const tier = hasFarMember ? (gd > RD + 4 ? 2 : 1) : 0;
+  const oldMesh = g.mesh;
+  const oldWaterMesh = g.wmesh;
   g.dirty = false; g.tier = tier;
-  if (tier === 0) return; // 全近景：成员由全精细网格负责
+  if (tier === 0) {
+    if (oldMesh) { scene.remove(oldMesh); oldMesh.geometry.dispose(); }
+    if (oldWaterMesh) { scene.remove(oldWaterMesh); oldWaterMesh.geometry.dispose(); }
+    g.mesh = g.wmesh = null;
+    return; // 全近景：成员由全精细网格负责
+  }
   const step = tier === 1 ? 2 : 4;
   const pos = [], shade = [], skyl = [], blockl = [], uv = [], ind = [];
   const wpos = [], wshade = [], wskyl = [], wblockl = [], wuv = [], wind = [];
@@ -776,8 +747,20 @@ function buildFarGroup(g) {
   }
   g.mesh = mkFar(pos, shade, skyl, blockl, uv, ind, matHorizon, 0);
   g.wmesh = mkFar(wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
+  if (oldMesh) { scene.remove(oldMesh); oldMesh.geometry.dispose(); }
+  if (oldWaterMesh) { scene.remove(oldWaterMesh); oldWaterMesh.geometry.dispose(); }
   if (g.mesh) registerCullMesh(g.mesh, originX + FAR_GROUP * 8, originZ + FAR_GROUP * 8);
   if (g.wmesh) registerCullMesh(g.wmesh, originX + FAR_GROUP * 8, originZ + FAR_GROUP * 8);
+  // 远景替代层已经在场景中，至此才释放对应成员的完整网格。
+  // 新层先加入、旧层后移除，使每一帧至少存在一份可见几何。
+  if (g.mesh || g.wmesh) {
+    for (let lx = 0; lx < FAR_GROUP; lx++) for (let lz = 0; lz < FAR_GROUP; lz++) {
+      const c = chunks.get(ckey(g.gx * FAR_GROUP + lx, g.gz * FAR_GROUP + lz));
+      if (!c || !c.lodFar) continue;
+      disposeMeshGeo(c.mesh); c.mesh = null;
+      disposeMeshGeo(c.wmesh); c.wmesh = null;
+    }
+  }
   // 远景组网格已建成：其覆盖的地平线瓦片才可剔除重复列（重建在预算内进行，避免交接空档）
   for (let hx = (g.gx * FAR_GROUP) >> 4, hxEnd = (g.gx * FAR_GROUP + FAR_GROUP - 1) >> 4; hx <= hxEnd; hx++)
     for (let hz = (g.gz * FAR_GROUP) >> 4, hzEnd = (g.gz * FAR_GROUP + FAR_GROUP - 1) >> 4; hz <= hzEnd; hz++) {
@@ -797,7 +780,10 @@ function rebuildFarGroups(maxN, budgetMs) {
       continue;
     }
     // 采样档位随距离变化时标记重建
-    const tier = d > RD + 4 ? 2 : (d > NEAR_R + 2 ? 1 : 0);
+    // 成员归类只在 markFarDirty 触发时变化；非脏组复用缓存，避免每帧
+    // 对每个 8×8 组执行 64 次 Map 查询。
+    if (g.dirty) g.hasFar = farGroupHasMembers(g);
+    const tier = g.hasFar ? (d > RD + 4 ? 2 : 1) : 0;
     if (g.tier !== -1 && g.tier !== tier) g.dirty = true;
     if (g.dirty) dirty.push([d, k, g]);
   }
@@ -1177,4 +1163,19 @@ function rebuildHorizonTiles() {
     hzGroups.set(hx + ',' + hz, t);
     if (ex) nDirty++; else nNew++;
   }
+}
+
+// 真实浏览器连续帧审计使用：验证近景 → 远景交接期间至少一层已就绪。
+export function terrainCoverageState(cx: number, cz: number) {
+  const c: any = chunks.get(ckey(cx, cz));
+  const g: any = farGroups.get((cx >> 3) + ',' + (cz >> 3));
+  const h: any = hzGroups.get((cx >> 4) + ',' + (cz >> 4));
+  return {
+    loaded: !!c,
+    lodFar: !!c?.lodFar,
+    local: !!(c?.mesh || c?.wmesh),
+    // dirty 表示下一版待重建；原子交换会让当前版继续留在场景中，因此仍是有效覆盖。
+    far: !!(g && (g.mesh || g.wmesh)),
+    horizon: !!(h && (h.mesh || h.wmesh)),
+  };
 }

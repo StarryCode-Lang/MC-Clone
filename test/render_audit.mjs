@@ -1,4 +1,5 @@
-// Real browser/GPU smoke checks, screenshots and complete registry icon coverage.
+// Real browser/GPU coverage, continuous LOD/rotation stability, screenshots,
+// and complete registry icon coverage.
 // Only the server and browser spawned here are stopped.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -82,7 +83,33 @@ try {
     })()`);
     assert.ok(details.chunks>0);
     assert.equal(details.coreMissing,0,`${label}: missing ${details.coreMissing}/49 meshes in 7x7 player core`);
-    results.push({label,coverage,...details});
+    const stability=await evaluate(`(async()=>{
+      const {scene}=await import('/src/render.ts');
+      const {player}=await import('/src/player.ts');
+      const {_setFlying}=await import('/src/config.ts');
+      const {chunks}=await import('/src/world.ts');
+      const {terrainCoverageState}=await import('/src/mesher.ts');
+      const tracked=[];
+      for(const c of chunks.values())if(c.mesh||c.wmesh)tracked.push([c.cx,c.cz]);
+      let forcedHidden=0,handoffGaps=0,transitioned=0;const gapSamples=[];
+      GAME.setCreative(true);_setFlying(true);player.pos.y=180;
+      for(let frame=0;frame<300;frame++){
+        player.pos.x+=0.75;
+        player.yaw=(frame/300)*Math.PI*4;
+        await new Promise(requestAnimationFrame);
+        for(const o of scene.children)if(o.userData?.terrainManaged&&o.visible===false)forcedHidden++;
+        for(const [cx,cz] of tracked){
+          const s=terrainCoverageState(cx,cz);
+          if(!s.lodFar)continue;
+          transitioned++;
+          if(!s.local&&!s.far&&!s.horizon){handoffGaps++;if(gapSamples.length<12)gapSamples.push({frame,cx,cz,px:player.pos.x,pz:player.pos.z,...s});}
+        }
+      }
+      return {frames:300,forcedHidden,handoffGaps,transitioned,gapSamples};
+    })()`);
+    assert.equal(stability.forcedHidden,0,`${label}: terrain was forcibly hidden during camera rotation`);
+    assert.equal(stability.handoffGaps,0,`${label}: ${stability.handoffGaps} uncovered LOD handoff frames ${JSON.stringify(stability.gapSamples)}`);
+    results.push({label,coverage,...details,stability});
     const shot=await send('Page.captureScreenshot',{format:'png'});
     await fs.writeFile(path.join(out,`world-${label}.png`),Buffer.from(shot.data,'base64'));
     if(label==='wasm') {
@@ -95,6 +122,7 @@ try {
       await fs.writeFile(path.join(out,'registry-icons.png'),Buffer.from(sheet,'base64'));
     }
   }
+  assert.ok(results.some(result=>result.stability.transitioned>0),'LOD handoff was not exercised by any renderer path');
   assert.equal(errors.length,0,JSON.stringify(errors));
   await fs.writeFile(path.join(out,'render-audit.json'),JSON.stringify({results,errors},null,2));
   console.log(JSON.stringify({results,errors},null,2));

@@ -9,7 +9,9 @@
     "preview": "vite preview --port 8765 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "node test/run_autotest.mjs",
-    "test:all": "node test/run_all.mjs"
+    "test:all": "node test/run_all.mjs",
+    "test:render": "node test/render_audit.mjs",
+    "test:perf": "node test/fantasy_audit.mjs"
   },
   "dependencies": {
     "three": "^0.185.1",

@@ -2,42 +2,42 @@
   "results": [
     {
       "label": "citadel",
-      "fps": 25.753793732105276,
-      "worstMs": 66.70000000000073,
-      "chunks": 608,
+      "fps": 24.795040991624333,
+      "worstMs": 77.70000000000073,
+      "chunks": 593,
       "meshed": 149,
       "coreMissing": 0,
-      "calls": 378,
-      "triangles": 161893,
-      "geometries": 147,
+      "calls": 380,
+      "triangles": 216853,
+      "geometries": 155,
       "textures": 5,
-      "objects": 285
+      "objects": 290
     },
     {
       "label": "crystal",
-      "fps": 24.68054615654348,
-      "worstMs": 55.69999999999982,
-      "chunks": 636,
+      "fps": 28.36142845723055,
+      "worstMs": 55.600000000000364,
+      "chunks": 843,
       "meshed": 149,
       "coreMissing": 0,
-      "calls": 410,
-      "triangles": 297703,
-      "geometries": 202,
+      "calls": 498,
+      "triangles": 425301,
+      "geometries": 229,
       "textures": 4,
-      "objects": 377
+      "objects": 445
     },
     {
       "label": "ring",
-      "fps": 25.824394119861793,
-      "worstMs": 77.80000000000109,
-      "chunks": 786,
+      "fps": 30.583469039347253,
+      "worstMs": 55.19999999999891,
+      "chunks": 1014,
       "meshed": 149,
       "coreMissing": 0,
-      "calls": 424,
-      "triangles": 213583,
-      "geometries": 120,
+      "calls": 526,
+      "triangles": 306161,
+      "geometries": 136,
       "textures": 4,
-      "objects": 479
+      "objects": 518
     }
   ],
   "errors": []
