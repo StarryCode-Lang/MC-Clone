@@ -76,6 +76,11 @@ for (let i = 0; i < 9; i++) {
   const cnt = document.createElement('span'); cnt.className = 'count';
   d.appendChild(cv); d.appendChild(cnt);
   hotbarEl.appendChild(d);
+  d.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+    e.preventDefault();
+    selectSlot(i);
+  });
   slotEls.push({ el: d, cv, cnt });
 }
 let tooltipTimer = 0;

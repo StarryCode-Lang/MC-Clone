@@ -109,6 +109,14 @@ const I18N = {
     wSunny: '天气转晴', wCloudy: '多云', wFog: '起雾了', wHeavyFog: '大雾弥漫', wOvercast: '天色阴沉', wRain: '下雨了', wSnow: '下雪了',
     dbgMode: '模式', dbgTime: '时间', dbgLook: '指向', dbgChunks: '区块', dbgMeshed: '已渲染', dbgCached: '已缓存',
     mSurv: '生存', mCreat: '创造', flyTag: '飞行', tOpen: '开',
+    tMine: '攻击', tUse: '使用', tJump: '跳跃', tSneak: '潜行', tSprint: '疾跑',
+    tInventory: '背包', tPause: '暂停', tClose: '返回游戏',
+    touchMenuHint: '左侧摇杆移动 · 右侧滑动视角 · 满推摇杆疾跑 · 双击跳跃飞行',
+    thMove: '左侧摇杆', thMoveD: '按方向移动；向前推到底自动疾跑',
+    thLook: '滑动右侧画面', thLookD: '转动视角并用中央准星瞄准',
+    thAction: '攻击 / 使用', thActionD: '按住攻击挖掘；使用可放置、开箱或拉弓',
+    thJump: '跳跃 / 潜行', thJumpD: '飞行时分别上升 / 下降；双击跳跃切换飞行',
+    thBar: '快捷栏 / 背包', thBarD: '点按格子切换物品，背包按钮打开物品界面',
   },
   en: {
     play: 'Play', continueGame: 'Resume', settings: 'Settings', help: 'Help', back: 'Back',
@@ -152,6 +160,14 @@ const I18N = {
     wSunny: 'Clearing up', wCloudy: 'Cloudy', wFog: 'Fog rolling in', wHeavyFog: 'Dense fog', wOvercast: 'Overcast', wRain: 'Raining', wSnow: 'Snowing',
     dbgMode: 'Mode', dbgTime: 'Time', dbgLook: 'Looking at', dbgChunks: 'Chunks', dbgMeshed: 'meshed', dbgCached: 'cached',
     mSurv: 'Survival', mCreat: 'Creative', flyTag: 'flying', tOpen: 'Open',
+    tMine: 'Attack', tUse: 'Use', tJump: 'Jump', tSneak: 'Sneak', tSprint: 'Sprint',
+    tInventory: 'Inventory', tPause: 'Pause', tClose: 'Back to game',
+    touchMenuHint: 'Left joystick to move · swipe right side to look · full push to sprint · double-jump to fly',
+    thMove: 'Left joystick', thMoveD: 'Move in any direction; push fully forward to sprint',
+    thLook: 'Swipe the right side', thLookD: 'Look around and aim with the center crosshair',
+    thAction: 'Attack / Use', thActionD: 'Hold Attack to mine; Use places, opens, or draws a bow',
+    thJump: 'Jump / Sneak', thJumpD: 'Move up/down while flying; double-tap Jump to toggle flight',
+    thBar: 'Hotbar / Inventory', thBarD: 'Tap a slot to select it; use Inventory for items',
   }
 };
 export function T(k) { return (I18N[lang] && I18N[lang][k]) || I18N.zh[k] || k; }

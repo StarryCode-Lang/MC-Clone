@@ -10,6 +10,7 @@ import { getBlock } from './world';
 import { showToast } from './creative';
 import { heldItem } from './menus';
 import { sprintLatch } from './input';
+import { touchMove } from './touch_state';
 import { playNoise, sndLand, sndSplash, sndStep } from './audio';
 import { damage } from './survival';
 
@@ -66,14 +67,17 @@ function moveAxis(axis, delta) {
 export function physicsStep(dt) {
   _setDayTime((dayTime + dt * 20) % 24000); // 20 tick / 秒
   if (dead) return;
-  const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
-  const s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
-  const len = Math.hypot(f, s);
+  const keyF = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  const keyS = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  const f = Math.abs(touchMove.forward) > Math.abs(keyF) ? touchMove.forward : keyF;
+  const s = Math.abs(touchMove.strafe) > Math.abs(keyS) ? touchMove.strafe : keyS;
+  const len = Math.min(1, Math.hypot(f, s));
   let wx = 0, wz = 0;
   if (len > 0) {
     const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
-    wx = (f * -sinY + s * cosY) / len;
-    wz = (f * -cosY + s * -sinY) / len;
+    const rawLen = Math.hypot(f, s);
+    wx = (f * -sinY + s * cosY) / rawLen * len;
+    wz = (f * -cosY + s * -sinY) / rawLen * len;
   }
   const feetB = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 0.4), Math.floor(player.pos.z));
   player.inWater = feetB === WATER;
@@ -81,8 +85,8 @@ export function physicsStep(dt) {
 
   if (creative && flying) {
     // —— 创造飞行：Shift 向前加速，Shift+空格快速上升，Ctrl 保留为下降 ——
-    const shift = keys.ShiftLeft || keys.ShiftRight;
-    const ctrl = keys.ControlLeft || keys.ControlRight;
+    const shift = keys.ShiftLeft || keys.ShiftRight || touchMove.sprint;
+    const ctrl = keys.ControlLeft || keys.ControlRight || touchMove.sneak;
     const fs = shift || ctrl ? 21 : 10.9;
     player.vel.x += (wx * fs - player.vel.x) * Math.min(1, 8 * dt);
     player.vel.z += (wz * fs - player.vel.z) * Math.min(1, 8 * dt);
@@ -99,8 +103,8 @@ export function physicsStep(dt) {
   }
 
   // —— 键位：Shift 向前加速；Ctrl 和双击 W 作为兼容疾跑键 ——
-  const sneaking = false;
-  const sprinting = (keys.ShiftLeft || keys.ShiftRight || keys.ControlLeft || keys.ControlRight || sprintLatch) && f > 0;
+  const sneaking = touchMove.sneak;
+  const sprinting = !sneaking && (keys.ShiftLeft || keys.ShiftRight || keys.ControlLeft || keys.ControlRight || sprintLatch || touchMove.sprint) && f > 0;
   // 脚下方块决定摩擦力
   const underB = player.onGround ? getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z)) : 0;
   const speed = sneaking ? 1.3 : player.inWater ? 3.1 : (sprinting ? SPRINT : WALK);

@@ -123,6 +123,7 @@ export function restoreFurnaces(obj) {
    熔炉界面（动态 DOM，复用箱子面板样式）
 ============================================================ */
 const panel = document.createElement('div');
+panel.id = 'furnacePanel';
 panel.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;flex-direction:column;align-items:center;gap:10px;padding:16px 20px;background:rgba(16,18,26,0.93);border:2px solid #565a6e;border-radius:8px;pointer-events:auto;z-index:21;max-height:86vh;overflow:auto;';
 const titleEl = document.createElement('div');
 titleEl.className = 'invTitle';

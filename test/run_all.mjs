@@ -19,6 +19,7 @@ const steps = [
   ['结构生成奇偶校验 (vs baseline)', 'node', ['tools/structure_parity_check.mjs',
     path.join(parityOutDir, 'parity_last.json'), '--baseline', 'tools/parity_baseline.json']],
   ['无头浏览器 autotest (25 项)', 'node', ['test/run_autotest.mjs']],
+  ['手机/平板触控审计', 'node', ['test/touch_audit.mjs']],
 ];
 
 let failed = 0;

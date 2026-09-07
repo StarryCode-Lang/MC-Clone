@@ -11,6 +11,7 @@ import { selIdx, slots, selectSlot, updateHeld, updateHotbar } from './inventory
 import { lockPointer } from './input';
 import { SEED, FANTASY_WORLD } from './config';
 import { clearSave, hasSave } from './save';
+import { IS_TOUCH_DEVICE } from './device';
 
 
 /* ============================================================
@@ -27,7 +28,7 @@ const btnPlay = document.getElementById('btnPlay') as HTMLButtonElement;
 btnPlay.addEventListener('click', () => {
   btnPlay.dataset.started = '1';
   btnPlay.textContent = T('continueGame');
-  lockPointer();
+  if (!IS_TOUCH_DEVICE) lockPointer();
 });
 /* —— 存档菜单：有存档时「开始游戏」变为「继续游戏」（存档已在启动时自动应用），并显示「新世界」—— */
 const btnNewWorld = document.getElementById('btnNewWorld') as HTMLElement;
@@ -129,7 +130,7 @@ function applyLang() {
   document.getElementById('mapHintEl').textContent = T('mapHint');
   document.getElementById('menuTitle').textContent = 'MCC';
   document.getElementById('menuSub').textContent = T('menuSub');
-  document.getElementById('menuHint').textContent = T('menuHint');
+  document.getElementById('menuHint').textContent = T(IS_TOUCH_DEVICE ? 'touchMenuHint' : 'menuHint');
   document.getElementById('settingsTitle').textContent = T('settingsTitle');
   document.getElementById('helpTitle').textContent = T('helpTitle');
   document.getElementById('invTitleEl').textContent = T('invTitle');
@@ -146,10 +147,13 @@ function applyLang() {
   elBob.options[1].textContent = T('off');
   elRm.options[0].textContent = T('on');
   elRm.options[1].textContent = T('off');
-  const rows = [['hMove', 'hMoveD'], ['hLook', 'hLookD'], ['hJump', 'hJumpD'], ['hShore', 'hShoreD'], ['hShift', 'hShiftD'], ['hCtrl', 'hCtrlD'], ['hDblW', 'hDblWD'], ['hQ', 'hQD'], ['hBow', 'hBowD'], ['hDbl', 'hDblD'], ['hMine', 'hMineD'], ['hAtk', 'hAtkD'], ['hPlace', 'hPlaceD'], ['hE', 'hED'], ['hV', 'hVD'], ['hNum', 'hNumD'], ['hM', 'hMD'], ['hF5', 'hF5D'], ['hMap', 'hMapD'], ['hSurv', 'hSurvD']];
+  const rows = IS_TOUCH_DEVICE
+    ? [['thMove', 'thMoveD'], ['thLook', 'thLookD'], ['thAction', 'thActionD'], ['thJump', 'thJumpD'], ['thBar', 'thBarD']]
+    : [['hMove', 'hMoveD'], ['hLook', 'hLookD'], ['hJump', 'hJumpD'], ['hShore', 'hShoreD'], ['hShift', 'hShiftD'], ['hCtrl', 'hCtrlD'], ['hDblW', 'hDblWD'], ['hQ', 'hQD'], ['hBow', 'hBowD'], ['hDbl', 'hDblD'], ['hMine', 'hMineD'], ['hAtk', 'hAtkD'], ['hPlace', 'hPlaceD'], ['hE', 'hED'], ['hV', 'hVD'], ['hNum', 'hNumD'], ['hM', 'hMD'], ['hF5', 'hF5D'], ['hMap', 'hMapD'], ['hSurv', 'hSurvD']];
   document.getElementById('helpGrid').innerHTML = rows.map(([a, b]) => `<span><b>${T(a)}</b></span><span>${T(b)}</span>`).join('');
   elLang.value = lang;
   refreshSettingsUI();
+  document.dispatchEvent(new Event('mcc-languagechange'));
 }
 applyLang();
 

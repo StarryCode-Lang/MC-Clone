@@ -9,6 +9,7 @@
     "preview": "vite preview --port 8765 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "node test/run_autotest.mjs",
+    "test:touch": "node test/touch_audit.mjs",
     "test:all": "node test/run_all.mjs",
     "test:render": "node test/render_audit.mjs",
     "test:perf": "node test/fantasy_audit.mjs",

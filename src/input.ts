@@ -15,6 +15,7 @@ import { closeCrafting, isCraftOpen, openCrafting } from './crafting';
 import { markGameStarted } from './save';
 import { initAudio } from './audio';
 import { debugEl } from './survival';
+import { IS_TOUCH_DEVICE } from './device';
 
 
 /* ============================================================
@@ -61,6 +62,7 @@ export function lockPointer() {
   requestNativePointerLock();
 }
 canvas.addEventListener('click', () => {
+  if (IS_TOUCH_DEVICE) return;
   if (!locked) lockPointer();
   else if (document.pointerLockElement !== canvas) requestNativePointerLock();
 });
