@@ -22,7 +22,8 @@ export let touchPlaying = false;
 if (IS_TOUCH) {
   const css = document.createElement('style');
   css.textContent = `
-    html.touch-capable, html.touch-capable body { overscroll-behavior:none; }
+    html.touch-capable, html.touch-capable body { overscroll-behavior:none; touch-action:none; }
+    html.touch-capable #game, html.touch-capable #hud { touch-action:none; }
     html.touch-input #crosshair { display:block; }
     #touchUI { position:fixed; inset:0; z-index:15; display:none; pointer-events:none;
       padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -50,6 +51,13 @@ if (IS_TOUCH) {
     #touchModalClose { position:fixed; right:max(14px, env(safe-area-inset-right)); top:max(14px, env(safe-area-inset-top));
       z-index:70; display:none; min-height:46px; padding:0 16px; border-radius:8px; border:2px solid #aaa;
       background:rgba(20,24,28,.92); color:white; font:700 14px inherit; touch-action:manipulation; }
+    #touchRotate { position:fixed; inset:0; z-index:100; display:none; pointer-events:auto; align-items:center;
+      justify-content:center; flex-direction:column; gap:14px; padding:28px; text-align:center;
+      background:radial-gradient(circle at 50% 42%, #263442 0, #101820 45%, #05080b 100%); color:#fff; }
+    #touchRotate .rotateIcon { width:78px; height:46px; border:4px solid #dce6ec; border-radius:10px;
+      transform:rotate(-8deg); box-shadow:0 0 20px rgba(185,220,242,.2); }
+    #touchRotate strong { font-size:clamp(23px, 7vw, 34px); letter-spacing:3px; }
+    #touchRotate span { color:#c3ced5; font-size:14px; }
     @media (max-width:560px) {
       #hotbar { transform:translateX(-50%) scale(.70); transform-origin:bottom center; bottom:max(4px, env(safe-area-inset-bottom)); }
       #tooltip { bottom:58px; }
@@ -107,6 +115,12 @@ if (IS_TOUCH) {
   modalClose.textContent = T('tClose');
   document.body.appendChild(modalClose);
 
+  const rotateGate = document.createElement('div');
+  rotateGate.id = 'touchRotate';
+  rotateGate.innerHTML = `<div class="rotateIcon" aria-hidden="true"></div><strong>${T('tRotateTitle')}</strong><span>${T('tRotateHint')}</span>`;
+  rotateGate.setAttribute('role', 'status');
+  document.body.appendChild(rotateGate);
+
   function refreshTouchLabels() {
     button('tBtnSprint').textContent = `» ${T('tSprint')}`;
     button('tBtnMine').textContent = T('tMine');
@@ -115,6 +129,8 @@ if (IS_TOUCH) {
     button('tBtnSneak').textContent = `▼ ${T('tSneak')}`;
     button('tBtnInventory').textContent = T('tInventory');
     modalClose.textContent = T('tClose');
+    rotateGate.querySelector('strong')!.textContent = T('tRotateTitle');
+    rotateGate.querySelector('span')!.textContent = T('tRotateHint');
   }
 
   const joyBase = document.getElementById('joyBase') as HTMLElement;
@@ -171,6 +187,16 @@ if (IS_TOUCH) {
   let lookId = -1;
   let lookX = 0;
   let lookY = 0;
+  let lookCapture: Element | null = null;
+  const lookYawPerPixel = () => Math.PI * 1.65 / Math.max(360, innerWidth) * touchSens();
+  const lookPitchPerPixel = () => Math.PI * 1.10 / Math.max(240, innerHeight) * touchSens();
+  function applyLook(clientX: number, clientY: number) {
+    player.yaw -= (clientX - lookX) * lookYawPerPixel();
+    player.pitch -= (clientY - lookY) * lookPitchPerPixel();
+    player.pitch = Math.max(-1.55, Math.min(1.55, player.pitch));
+    lookX = clientX;
+    lookY = clientY;
+  }
   document.addEventListener('pointerdown', (e) => {
     if (!touchPlaying || lookId !== -1 || e.pointerType === 'mouse') return;
     const target = e.target as HTMLElement;
@@ -178,19 +204,23 @@ if (IS_TOUCH) {
     lookId = e.pointerId;
     lookX = e.clientX;
     lookY = e.clientY;
+    lookCapture = target;
+    try { (lookCapture as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* Safari / 合成事件 */ }
     e.preventDefault();
   }, { passive: false });
   document.addEventListener('pointermove', (e) => {
     if (e.pointerId !== lookId || !touchPlaying) return;
-    const sensitivity = .0045 * touchSens();
-    player.yaw -= (e.clientX - lookX) * sensitivity;
-    player.pitch -= (e.clientY - lookY) * sensitivity;
-    player.pitch = Math.max(-1.55, Math.min(1.55, player.pitch));
-    lookX = e.clientX;
-    lookY = e.clientY;
+    const coalesced = e.getCoalescedEvents?.();
+    const samples = coalesced && coalesced.length ? coalesced : [e];
+    for (const sample of samples) applyLook(sample.clientX, sample.clientY);
     e.preventDefault();
   }, { passive: false });
-  const endLook = (e: PointerEvent) => { if (e.pointerId === lookId) lookId = -1; };
+  const endLook = (e: PointerEvent) => {
+    if (e.pointerId !== lookId) return;
+    try { (lookCapture as HTMLElement | null)?.releasePointerCapture?.(e.pointerId); } catch { /* ignore */ }
+    lookId = -1;
+    lookCapture = null;
+  };
   document.addEventListener('pointerup', endLook);
   document.addEventListener('pointercancel', endLook);
 
@@ -252,11 +282,14 @@ if (IS_TOUCH) {
   }
 
   function anyModalOpen() { return invOpen || isCraftOpen || chestOpen || furnaceOpen || mapOpen; }
+  function isLandscape() { return innerWidth > innerHeight; }
   function refreshTouchUI() {
     const modal = anyModalOpen();
-    ui.style.display = touchPlaying && !modal ? 'block' : 'none';
-    modalClose.style.display = touchPlaying && modal ? 'block' : 'none';
-    document.documentElement.classList.toggle('touch-input', touchPlaying && !modal);
+    const landscape = isLandscape();
+    rotateGate.style.display = landscape ? 'none' : 'flex';
+    ui.style.display = touchPlaying && !modal && landscape ? 'block' : 'none';
+    modalClose.style.display = touchPlaying && modal && landscape ? 'block' : 'none';
+    document.documentElement.classList.toggle('touch-input', touchPlaying && !modal && landscape);
   }
 
   button('tBtnInventory').addEventListener('pointerdown', (e) => {
@@ -304,6 +337,7 @@ if (IS_TOUCH) {
     initAudio();
     markGameStarted();
     overlayEl.style.display = 'none';
+    try { (screen.orientation as any)?.lock?.('landscape').catch(() => {}); } catch { /* 浏览器不支持时由旋转提示兜底 */ }
     refreshTouchUI();
   });
 
@@ -312,6 +346,8 @@ if (IS_TOUCH) {
   }
 
   window.addEventListener('blur', clearActions);
+  window.addEventListener('resize', refreshTouchUI);
+  screen.orientation?.addEventListener?.('change', refreshTouchUI);
   window.addEventListener('pagehide', clearActions);
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearActions(); });
   document.addEventListener('mcc-languagechange', refreshTouchLabels);
@@ -333,6 +369,19 @@ if (IS_TOUCH) {
       bubbles: true, cancelable: true, pointerId: id, pointerType: 'touch', clientX: x, clientY: y,
     }));
 
+    const finish = () => {
+      const out = document.createElement('pre');
+      out.id = 'touchtestlog';
+      out.textContent = results.join('\n') + '\nTOUCH:DONE';
+      document.body.appendChild(out);
+    };
+    refreshTouchUI();
+    if (!isLandscape()) {
+      check('portrait-rotate-gate', rotateGate.style.display === 'flex' && ui.style.display === 'none');
+      finish();
+      return;
+    }
+
     (document.getElementById('btnPlay') as HTMLButtonElement).click();
     check('entry', touchPlaying && !locked && ui.style.display === 'block');
     const jr = joyBase.getBoundingClientRect();
@@ -344,10 +393,14 @@ if (IS_TOUCH) {
 
     const yaw = player.yaw;
     const canvas = document.getElementById('game')!;
-    pe('pointerdown', canvas, 12, innerWidth * .72, innerHeight * .42);
-    pe('pointermove', canvas, 12, innerWidth * .82, innerHeight * .46);
-    pe('pointerup', canvas, 12, innerWidth * .82, innerHeight * .46);
-    check('swipe-look', Math.abs(player.yaw - yaw) > .05);
+    const lookStartX = innerWidth * .55;
+    const lookEndX = innerWidth * .80;
+    pe('pointerdown', canvas, 12, lookStartX, innerHeight * .42);
+    for (let i = 1; i <= 5; i++) pe('pointermove', canvas, 12, lookStartX + (lookEndX - lookStartX) * i / 5, innerHeight * .42);
+    pe('pointerup', canvas, 12, lookEndX, innerHeight * .42);
+    const expectedYaw = (lookEndX - lookStartX) * lookYawPerPixel();
+    const actualYaw = Math.abs(player.yaw - yaw);
+    check('swipe-look-sync', Math.abs(actualYaw - expectedYaw) < .02 && actualYaw > .8, `actual=${actualYaw.toFixed(2)},expected=${expectedYaw.toFixed(2)}`);
 
     const jump = button('tBtnJump');
     pe('pointerdown', jump, 13, 0, 0);
@@ -391,9 +444,6 @@ if (IS_TOUCH) {
     check('resume', touchPlaying && overlayEl.style.display === 'none' && ui.style.display === 'block');
 
     clearActions();
-    const out = document.createElement('pre');
-    out.id = 'touchtestlog';
-    out.textContent = results.join('\n') + '\nTOUCH:DONE';
-    document.body.appendChild(out);
+    finish();
   }
 }

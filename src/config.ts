@@ -117,6 +117,7 @@ const I18N = {
     thAction: '攻击 / 使用', thActionD: '按住攻击挖掘；使用可放置、开箱或拉弓',
     thJump: '跳跃 / 潜行', thJumpD: '飞行时分别上升 / 下降；双击跳跃切换飞行',
     thBar: '快捷栏 / 背包', thBarD: '点按格子切换物品，背包按钮打开物品界面',
+    tRotateTitle: '请横屏使用', tRotateHint: '旋转手机或平板后即可开始游戏',
   },
   en: {
     play: 'Play', continueGame: 'Resume', settings: 'Settings', help: 'Help', back: 'Back',
@@ -168,6 +169,7 @@ const I18N = {
     thAction: 'Attack / Use', thActionD: 'Hold Attack to mine; Use places, opens, or draws a bow',
     thJump: 'Jump / Sneak', thJumpD: 'Move up/down while flying; double-tap Jump to toggle flight',
     thBar: 'Hotbar / Inventory', thBarD: 'Tap a slot to select it; use Inventory for items',
+    tRotateTitle: 'Landscape required', tRotateHint: 'Rotate your phone or tablet to start playing',
   }
 };
 export function T(k) { return (I18N[lang] && I18N[lang][k]) || I18N.zh[k] || k; }

@@ -88,7 +88,8 @@ try {
     }
   }
 
-  await audit('phone-portrait', 390, 844, 3);
+  await audit('phone-portrait-gate', 390, 844, 3);
+  await audit('phone-landscape', 844, 390, 3);
   await audit('tablet-landscape', 1024, 768, 2);
   console.log('TOUCH:AUDIT:PASS');
 } finally {
