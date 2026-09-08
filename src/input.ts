@@ -16,6 +16,7 @@ import { markGameStarted } from './save';
 import { initAudio } from './audio';
 import { debugEl } from './survival';
 import { IS_TOUCH_DEVICE } from './device';
+import { markSaveDirty } from './savedata';
 
 
 /* ============================================================
@@ -23,8 +24,9 @@ import { IS_TOUCH_DEVICE } from './device';
 ============================================================ */
 export let locked = false, mouseL = false, mouseR = false;
 export let lastWTap = 0, sprintLatch = false; // 双击 W 疾跑
-export const overlayEl = document.getElementById('overlay');
-const crosshairEl = document.getElementById('crosshair');
+export const overlayEl = document.getElementById('overlay') as HTMLElement;
+const crosshairEl = document.getElementById('crosshair') as HTMLElement;
+if (!overlayEl || !crosshairEl) throw new Error('Missing input overlay elements');
 function setGameCursor(active: boolean) {
   document.documentElement.classList.toggle('game-input', active);
   canvas.style.cursor = active ? 'none' : 'default';
@@ -46,6 +48,9 @@ export function releaseGameInput(showPause = false) {
   locked = false;
   setGameCursor(false);
   mouseL = mouseR = false;
+  lastWTap = 0;
+  sprintLatch = false;
+  _setPlaceTimer(0);
   for (const k in keys) keys[k] = false;
   if (showPause) overlayEl.style.display = 'flex';
   if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -71,11 +76,13 @@ document.addEventListener('pointerlockchange', () => {
     enterGameInput();
   } else {
     releaseGameInput(false);
-    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || dead || mapOpen) ? 'none' : 'flex';
+    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || globalThis.__furnaceOpen || dead || mapOpen) ? 'none' : 'flex';
     if (!invOpen) {
       const bp = document.getElementById('btnPlay');
-      bp.dataset.started = '1';
-      bp.textContent = T('continueGame');
+      if (bp) {
+        bp.dataset.started = '1';
+        bp.textContent = T('continueGame');
+      }
     }
   }
 });
@@ -100,9 +107,11 @@ document.addEventListener('wheel', e => {
   selectSlot((selIdx + (e.deltaY > 0 ? 1 : 8)) % 9);
 }, { passive: true });
 document.addEventListener('keydown', e => {
+  const target = e.target as HTMLElement | null;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
   const code = KEY_ALIAS[e.code] || e.code;
   if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ControlLeft'].includes(code)) e.preventDefault();
-  if (code === 'F3') { e.preventDefault(); debugEl.style.display = debugEl.style.display === 'none' ? 'block' : 'none'; return; }
+  if (code === 'F3') { e.preventDefault(); if (debugEl) debugEl.style.display = debugEl.style.display === 'none' ? 'block' : 'none'; return; }
   // 箱子界面打开时：E / Esc 关闭
   if (chestOpen) {
     if (code === 'KeyE' || code === 'Escape') closeChest();
@@ -128,7 +137,8 @@ document.addEventListener('keydown', e => {
     releaseGameInput(true);
     return;
   }
-  if (code === 'Tab' || code === 'KeyG') { e.preventDefault(); toggleMap(); return; }
+  if (code === 'Tab' && (locked || mapOpen)) { e.preventDefault(); toggleMap(); return; }
+  if (code === 'KeyG' && locked) { e.preventDefault(); toggleMap(); return; }
   if (!locked) return; // 主菜单 / 暂停界面打开时不接受游戏按键
   if (dead) return;
   if (code === 'F5') { e.preventDefault(); _setCamMode((camMode + 1) % 3); showToast(T('view' + camMode)); return; }
@@ -152,6 +162,7 @@ document.addEventListener('keydown', e => {
       spawnDrop(camera.position.x + d.x * 0.8, camera.position.y - 0.2, camera.position.z + d.z * 0.8,
         s.type, d.x * 7 + player.vel.x, d.z * 7 + player.vel.z, 1.1);
       if (!creative) { s.count--; if (s.count <= 0) slots[selIdx] = null; }
+      markSaveDirty();
       updateHotbar(); updateHeld();
     }
   }
@@ -183,7 +194,9 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
+window.addEventListener('blur', () => releaseGameInput(false));
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseGameInput(false); });
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */
-export function _setMouseL(v: any) { mouseL = v; }
-export function _setMouseR(v: any) { mouseR = v; }
+export function _setMouseL(v: boolean) { mouseL = v; }
+export function _setMouseR(v: boolean) { mouseR = v; }

@@ -21,22 +21,52 @@ import { playNoise, playTone, sndMob } from './audio';
 /* ============================================================
    动物：猪 / 羊（游走 AI，被打会逃跑）
 ============================================================ */
-export const mobs = [];
+interface Mob {
+  type: string;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  yaw: number;
+  timer: number;
+  moving: boolean;
+  flee: number;
+  hurtT: number;
+  health: number;
+  phase: number;
+  legs: THREE.Group[];
+  mats: Array<{ mat: THREE.MeshBasicMaterial; base: THREE.Color }>;
+  home: { x: number; z: number } | null;
+  kbT: number;
+  kbx: number;
+  kbz: number;
+  hostile: boolean;
+  group: THREE.Group;
+  head?: THREE.Group;
+  dying?: number;
+  deathDir?: number;
+  magT?: number;
+  magnet?: { x: number; z: number } | null;
+  eggT?: number;
+  sndT?: number;
+  burnAcc?: number;
+  smokeT?: number;
+  atkCd?: number;
+  shootT?: number;
+}
+export const mobs: Mob[] = [];
 let mobSpawnT = 2;
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
-function mobBox(m, parent, w, h, d, color, x, y, z) {
+function mobBox(m: Mob, parent: THREE.Group, w: number, h: number, d: number, color: number, x: number, y: number, z: number) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color, transparent: true }));
   m.mats.push({ mat: mesh.material, base: new THREE.Color(color) });
   mesh.position.set(x, y, z);
   parent.add(mesh);
   return mesh;
 }
-export function spawnMobAt(x, z, type, home?) {
+export function spawnMobAt(x: number, z: number, type: string, home?: { x: number; z: number }): Mob {
   const h = heightAt(x, z);
-  const m: any = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: type === 'villager' ? 12 : type === 'cow' ? 10 : type === 'chicken' ? 4 : type === 'zombie' ? 12 : type === 'skeleton' ? 8 : 8, phase: 0, legs: [], mats: [], home: home || null, kbT: 0, kbx: 0, kbz: 0, hostile: type === 'zombie' || type === 'skeleton' };
-  const g = new THREE.Group();
-  m.group = g;
+  const m: Mob = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: type === 'villager' ? 12 : type === 'cow' ? 10 : type === 'chicken' ? 4 : type === 'zombie' ? 12 : type === 'skeleton' ? 8 : 8, phase: 0, legs: [], mats: [], home: home || null, kbT: 0, kbx: 0, kbz: 0, hostile: type === 'zombie' || type === 'skeleton', group: new THREE.Group() };
+  const g = m.group;
   if (type === 'pig') {
     mobBox(m, g, 0.62, 0.5, 0.95, 0xeb9c9c, 0, 0.62, 0.05);
     mobBox(m, g, 0.5, 0.5, 0.42, 0xf0a8a8, 0, 0.72, -0.62);
@@ -139,9 +169,25 @@ export function spawnMobAt(x, z, type, home?) {
   scene.add(g);
   return m;
 }
+function disposeMob(m: Mob) {
+  if (!m) return;
+  scene.remove(m.group);
+  m.group?.traverse((o: THREE.Object3D) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const mat of mats) mat.dispose();
+    }
+  });
+}
 /* —— 实体存档快照（save.ts 经全局钩子调用，避免循环导入）：类型/位置/朝向/血量，上限 64 只取最近 —— */
 export function serializeMobs() { return serializeEntities(mobs, player.pos, 64); }
-export function restoreMobs(arr) {
+export function restoreMobs(arr: unknown) {
+  // Applying a save twice must replace the prior snapshot, not append a second
+  // copy of every mob.  Mob geometry/materials are private to each instance.
+  for (const m of mobs) disposeMob(m);
+  mobs.length = 0;
   const list = deserializeEntities(arr);
   for (const e of list) {
     // 先按类型重建模型，再回填存档坐标/朝向/血量（跳过生成时的地表吸附）；村民随档恢复 home（恋家 AI 依赖）
@@ -153,15 +199,15 @@ export function restoreMobs(arr) {
   }
   return list.length;
 }
-(globalThis as any).__mobSerializer = serializeMobs;
-(globalThis as any).__mobRestorer = restoreMobs;
+globalThis.__mobSerializer = serializeMobs;
+globalThis.__mobRestorer = restoreMobs;
 
-export function killMob(m) {
+export function killMob(m: Mob) {
   m.dying = 0.9; // 倒地死亡动画
   m.deathDir = Math.random() < 0.5 ? 1 : -1;
   playTone(320, 0.22, 'square', 0.1, 90);
 }
-export function updateMobs(dt) {
+export function updateMobs(dt: number) {
   for (let i = mobs.length - 1; i >= 0; i--) {
     const m = mobs[i];
     // 死亡动画：侧倒 + 变红 + 沉入，结束后烟雾消散
@@ -176,20 +222,20 @@ export function updateMobs(dt) {
       }
       if (m.dying <= 0) {
         burst(m.pos.x, m.pos.y + 0.4, m.pos.z, 0xdddddd);
-        const dp = (t, n) => { for (let k = 0; k < n; k++) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, t); };
+        const dp = (t: number, n: number) => { for (let k = 0; k < n; k++) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, t); };
         if (m.type === 'cow') dp(IT_BEEF_RAW, 1 + (Math.random() * 2 | 0));         // 牛→生牛肉（熔炉可烤成牛排）
         else if (m.type === 'pig') dp(IT_PORK_RAW, 1 + (Math.random() * 2 | 0));    // 猪→生猪排（熔炉可烤成熟猪排）
         else if (m.type === 'chicken') dp(IT_FEATHER, 1 + (Math.random() * 2 | 0)); // 鸡→羽毛
         else if (m.type === 'sheep') dp(WOOL_WHITE, 1);                            // 羊→羊毛
         else if (m.type === 'zombie') dp(IT_FLESH, 1 + (Math.random() * 2 | 0));   // 僵尸→腐肉
         else if (m.type === 'skeleton') { dp(IT_BONE, Math.random() * 3 | 0); dp(IT_ARROW, Math.random() * 3 | 0); } // 骷髅→骨头
-        scene.remove(m.group);
-        mobs.splice(i, 1);
+          disposeMob(m);
+          mobs.splice(i, 1);
       }
       continue;
     }
     const d2p = (m.pos.x - player.pos.x) ** 2 + (m.pos.z - player.pos.z) ** 2;
-    if (d2p > 80 * 80) { scene.remove(m.group); mobs.splice(i, 1); continue; }
+      if (d2p > 80 * 80) { disposeMob(m); mobs.splice(i, 1); continue; }
     m.timer -= dt;
     m.hurtT = Math.max(0, m.hurtT - dt);
     // 金块磁石：附近动物被吸引（每 2 秒扫描一次）
@@ -210,7 +256,7 @@ export function updateMobs(dt) {
       if (m.eggT <= 0) {
         m.eggT = 120 + Math.random() * 120;
         spawnDrop(m.pos.x + 0.5, m.pos.y + 0.3, m.pos.z + 0.5, IT_EGG);
-        playNoise(0.07, 'square', 900, 0.05);
+        playTone(900, 0.07, 'square', 0.05);
       }
     }
     // 附近随机叫声
@@ -328,7 +374,7 @@ export function updateMobs(dt) {
     const village = villageNear(player.pos.x, player.pos.z);
     const dv = village ? Math.hypot(player.pos.x - village.x, player.pos.z - village.z) : 1e9;
     // 巨型城堡也住村民
-    let home = null;
+    let home: { x: number; z: number } | null = null;
     if (village && dv < 70) home = { x: village.x, z: village.z };
     else {
       const r0cx = Math.floor(player.pos.x / 320), r0cz = Math.floor(player.pos.z / 320);
@@ -371,14 +417,19 @@ export function updateMobs(dt) {
     }
   }
 }
-export function pickMob(maxDist) {
+export function pickMob(maxDist: number): Mob | null {
   const o = camera.position, d = camDir();
-  let best = null, bt = maxDist;
+  let best: Mob | null = null, bt = maxDist;
   for (const m of mobs) {
     if (m.dying !== undefined) continue;
     const cx = m.pos.x - o.x, cy = m.pos.y + 0.55 - o.y, cz = m.pos.z - o.z;
     const t = cx * d.x + cy * d.y + cz * d.z;
     if (t < 0.3 || t > bt) continue;
+    let blocked = false;
+    for (let q = 0.35; q < t - 0.2; q += 0.35) {
+      if (isSolid(getBlock(Math.floor(o.x + d.x * q), Math.floor(o.y + d.y * q), Math.floor(o.z + d.z * q)))) { blocked = true; break; }
+    }
+    if (blocked) continue;
     const px = cx - d.x * t, py = cy - d.y * t, pz = cz - d.z * t;
     if (px * px + py * py + pz * pz < 0.3) { best = m; bt = t; }
   }

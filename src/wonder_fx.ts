@@ -34,7 +34,10 @@ motes.renderOrder = 3;
 motes.visible = FANTASY_WORLD;
 scene.add(motes);
 
-const defs = [
+type WonderCenter = { x: number; z: number; y?: number; topY?: number; h?: number; sd?: number; R?: number };
+type WonderDefinition = { kind: string; cell: number; center: (rx: number, rz: number) => WonderCenter | null; radius: number; lift: number; span: number; color: number };
+
+const defs: WonderDefinition[] = [
   { kind: 'citadel', cell: 320, center: citadelCenter, radius: 108, lift: 24, span: 300, color: 0xffd36b },
   { kind: 'colossus', cell: 320, center: colossusCenter, radius: 30, lift: 10, span: 145, color: 0x79d9ff },
   { kind: 'ring', cell: 400, center: ringCenter, radius: 116, lift: -18, span: 42, color: 0xc6ecff },
@@ -49,7 +52,7 @@ let anchorZ = Infinity;
 function rebuildMotes() {
   anchorX = player.pos.x;
   anchorZ = player.pos.z;
-  const candidates: any[] = [];
+  const candidates: Array<WonderDefinition & WonderCenter & { d2: number }> = [];
   const searchRadius = 720;
   for (const def of defs) {
     const rx0 = Math.floor((player.pos.x - searchRadius) / def.cell);
@@ -57,7 +60,7 @@ function rebuildMotes() {
     const rz0 = Math.floor((player.pos.z - searchRadius) / def.cell);
     const rz1 = Math.floor((player.pos.z + searchRadius) / def.cell);
     for (let rz = rz0; rz <= rz1; rz++) for (let rx = rx0; rx <= rx1; rx++) {
-      const c: any = def.center(rx, rz);
+      const c = def.center(rx, rz);
       if (!c) continue;
       const d2 = (c.x - player.pos.x) ** 2 + (c.z - player.pos.z) ** 2;
       if (d2 <= searchRadius * searchRadius) candidates.push({ ...def, ...c, d2 });
@@ -100,7 +103,7 @@ export function updateWonderFx(now: number) {
     const wobble = still ? 0 : Math.sin(now * p.drift + p.phase) * 0.7;
     positions[i * 3] = p.x + wobble;
     positions[i * 3 + 1] = p.y + (still ? 0 : Math.sin(now * 0.45 + p.phase) * 1.4);
-    positions[i * 3 + 2] = p.z + Math.cos(now * p.drift + p.phase) * 0.7;
+    positions[i * 3 + 2] = p.z + (still ? 0 : Math.cos(now * p.drift + p.phase) * 0.7);
   }
   geometry.attributes.position.needsUpdate = bases.length > 0;
   material.opacity = still ? 0.5 : 0.66 + Math.sin(now * 1.3) * 0.06;

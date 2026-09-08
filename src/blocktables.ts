@@ -1,10 +1,8 @@
 /* 方块注册表 —— 单一权威数据源（wasm 内核表 / 光照表 / 块 ID）
  * 设计约束：纯 TS、零依赖、零 DOM —— Node 24 类型剥离可直接 import（tools/table_drift_check.mjs）。
  *
- * 与 src/blocks.ts 的关系：blocks.ts 的 ID 常量与 OPAQUE/EMISSION 在语义上必须与本文件一致，
- * 一致性由 tools/table_drift_check.mjs 静态校验（解析 blocks.ts / tools/delta_test.mjs 源码比对）。
- * 无法直接改 blocks.ts 反向引用本文件（blocks.ts 的 ID 常量正是本文件的输入，反向引用会构成
- * 循环导入，且 blocks.ts 由并行工作的其他 agent 周边文件共享，故保持单向：本文件为权威，blocks.ts 为镜像）。
+ * 与 src/blocks.ts 的关系：blocks.ts 直接重导出这里的方块 ID，运行时名称、贴图、掉落和交互语义
+ * 仍由 blocks.ts 维护；OPAQUE/EMISSION 的语义由 tools/table_drift_check.mjs 与本表逐项校验。
  */
 
 /* ---- 块 ID（权威定义；blocks.ts 的 export const 与此一一对应） ---- */
@@ -22,9 +20,9 @@ export const LAVA = 48; // 熔岩（简化流体，15 级自发光；镜像 bloc
 export const GOLD_ORE = 49, COPPER_ORE = 50, EMERALD_ORE = 51; // 新增矿石（镜像 blocks.ts 追加块）
 export const COPPER_BLOCK = 52, EMERALD_BLOCK = 53; // 新增存储块（镜像 blocks.ts 追加块）
 
-/* ---- wasm 内核 gen 表块 ID 序列（0..36 顺序 + 41 火把族） ---- */
+/* ---- wasm 内核 gen 表块 ID 序列：地形基础块 + 火把 + 新增矿石 ---- */
 export const GEN_IDS: number[] = Array.from({ length: 37 }, (_, i) => i);
-GEN_IDS.push(TORCH);
+GEN_IDS.push(TORCH, GOLD_ORE, COPPER_ORE, EMERALD_ORE);
 
 /* ---- 不透明集合（wasm flags bit0）----
  * = blocks.ts 的 OPAQUE 列表（注意含 WOOL_WHITE/WOOL_BLUE/PUMPKIN，与内核 OPAQUE_SET 一致） */
@@ -38,8 +36,9 @@ export const OPAQUE_IDS = [
 export const OPAQUE_SET = new Set(OPAQUE_IDS);
 
 /* ---- 光照参数 ---- */
-// 透光但不透明（衰减通过）：树叶 / 玻璃 —— blocks.ts lightBlocks = OPAQUE && t!==LEAVES；内核 lb = [LEAVES, GLASS, WATER] 附加衰减
-export const LIGHT_BLOCK_IDS = [LEAVES, GLASS, WATER];
+// 方块光阻挡表：与 blocks.ts `lightBlocks` 语义一致——不透明且不是树叶
+// 的方块阻挡方块光；树叶/玻璃/水的额外衰减由 LE 单独表达。
+export const LIGHT_BLOCK_IDS = OPAQUE_IDS.filter(t => t !== LEAVES);
 // 额外衰减表：水 2 / 树叶 1（blocks.ts lightExtra）
 export const LIGHT_EXTRA_ID = LEAVES; // le[6]=1
 export const EMISSION_TABLE: Record<number, number> = {
@@ -71,7 +70,7 @@ export const FLAGS: Uint32Array = buildFlags();
 
 /* ---- 内核辅助表（lb / le / em / lc）—— 与 tools/delta_test.mjs 装配逻辑一致 ---- */
 export const LB = new Uint8Array(256); LIGHT_BLOCK_IDS.forEach(t => (LB[t] = 1));
-export const LE = new Uint8Array(256); LE[LIGHT_EXTRA_ID] = 1;
+export const LE = new Uint8Array(256); LE[LIGHT_EXTRA_ID] = 1; LE[WATER] = 2;
 export const EM = new Uint8Array(256); for (const [t, v] of Object.entries(EMISSION_TABLE)) EM[+t] = v;
 export const LC = new Float32Array(16); // 光照等级 → 亮度曲线 0.8^(15-l)
 for (let i = 0; i < 16; i++) LC[i] = Math.pow(0.8, 15 - i);

@@ -2,13 +2,10 @@
  * 地图系统与罗盘（探索迷雾 / 地标 / 出生点）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import * as THREE from 'three';
-import { SEA, T, WALK, _setFallDist, attackT, camMode, curBright, dead, fallDist, fpFallback, hurtT, lang, walkPhase } from './config';
+import { SEA, T, _setFallDist, dead, lang } from './config';
 import { biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
-import { scene } from './render';
 import { weather } from './weather';
 import { SPAWN, keys, player } from './player';
-import { handItemModel, heldGroup, heldItemModel } from './inventory';
 import { invOpen, showToast } from './creative';
 import { _setMouseL, _setMouseR, lockPointer, locked, mouseL, mouseR, overlayEl, releaseGameInput } from './input';
 
@@ -16,20 +13,33 @@ import { _setMouseL, _setMouseR, lockPointer, locked, mouseL, mouseR, overlayEl,
 /* ============================================================
    地图系统（Tab 打开）+ 罗盘 + 世界边界 + 探索迷雾
 ============================================================ */
-export let mapOpen = false, mapBase = null, mapCenter = { x: 0, z: 0 }, mapIcons = [], borderT = 0;
+type MapIcon = { x: number; z: number; c: string; s: number };
+type StructurePoint = { x: number; z: number };
+export let mapOpen = false;
+export let mapBase: HTMLCanvasElement | null = null;
+export let mapCenter = { x: 0, z: 0 };
+export let mapIcons: MapIcon[] = [];
+export let borderT = 0;
 const explored = new Map(); // "cx,cz" → 已探索区块（无限世界）
+let exploredCenter = '';
+let lastMapDrawAt = 0;
 export const mapOverlay = document.getElementById('mapOverlay');
 export function markExplored() {
   const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
+  const center = pcx + ',' + pcz;
+  if (center === exploredCenter) return;
+  exploredCenter = center;
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) explored.set((pcx + dx) + ',' + (pcz + dz), 1);
 }
-export function ensureMapBase(force?) {
+export function ensureMapBase(force = false) {
   // 以玩家为中心绘制 512×512 范围的基图（2 块/像素）；移动超过 80 格才重绘
   if (!force && mapBase && Math.hypot(player.pos.x - mapCenter.x, player.pos.z - mapCenter.z) < 80) return;
   mapCenter = { x: Math.round(player.pos.x / 2) * 2, z: Math.round(player.pos.z / 2) * 2 };
-  mapBase = document.createElement('canvas');
-  mapBase.width = 256; mapBase.height = 256;
-  const g = mapBase.getContext('2d');
+  const base = document.createElement('canvas');
+  base.width = 256; base.height = 256;
+  mapBase = base;
+  const g = base.getContext('2d');
+  if (!g) throw new Error('2D canvas context unavailable for map');
   const img = g.createImageData(256, 256);
   const hgrid = new Float32Array(256 * 256);
   for (let py = 0; py < 256; py++) for (let px = 0; px < 256; px++) {
@@ -62,9 +72,9 @@ export function ensureMapBase(force?) {
   g.putImageData(img, 0, 0);
   mapIcons = gatherMapIcons();
 }
-function gatherMapIcons() {
-  const list = [];
-  const scan = (size, fn, c, s) => {
+function gatherMapIcons(): MapIcon[] {
+  const list: MapIcon[] = [];
+  const scan = (size: number, fn: (x: number, z: number) => StructurePoint | null, c: string, s: number) => {
     const r0x = Math.floor((player.pos.x - 300) / size), r1x = Math.floor((player.pos.x + 300) / size);
     const r0z = Math.floor((player.pos.z - 300) / size), r1z = Math.floor((player.pos.z + 300) / size);
     for (let rz2 = r0z; rz2 <= r1z; rz2++) for (let rx2 = r0x; rx2 <= r1x; rx2++) {
@@ -86,7 +96,7 @@ function gatherMapIcons() {
   scan(512, crystalCenter, '#d9a5ff', 6);
   return list;
 }
-function drawCompassRose(g, cx, cy, r, northUp) {
+function drawCompassRose(g: CanvasRenderingContext2D, cx: number, cy: number, r: number, northUp: boolean) {
   g.save(); g.translate(cx, cy);
   g.beginPath(); g.arc(0, 0, r, 0, 7);
   g.fillStyle = 'rgba(18,22,32,0.82)'; g.fill();
@@ -109,9 +119,15 @@ function drawCompassRose(g, cx, cy, r, northUp) {
   g.restore();
 }
 export function drawMap() {
+  const now = performance.now();
+  if (now - lastMapDrawAt < 33) return;
+  lastMapDrawAt = now;
   if (Math.hypot(player.pos.x - mapCenter.x, player.pos.z - mapCenter.z) > 48) ensureMapBase(true); // 走远后自动重新取景
-  const cv = document.getElementById('mapCanvas') as HTMLCanvasElement;
+  const cv = document.getElementById('mapCanvas') as HTMLCanvasElement | null;
+  if (!cv) return;
   const g = cv.getContext('2d');
+  if (!g) return;
+  if (!mapBase) { ensureMapBase(true); if (!mapBase) return; }
   g.imageSmoothingEnabled = false;
   g.drawImage(mapBase, 0, 0, 512, 512);
   // 探索迷雾（未走过的区块变暗）
@@ -153,15 +169,15 @@ export function drawMap() {
 export function toggleMap() {
   if (dead) return;
   mapOpen = !mapOpen;
-  mapOverlay.style.display = mapOpen ? 'flex' : 'none';
+  if (mapOverlay) mapOverlay.style.display = mapOpen ? 'flex' : 'none';
   if (mapOpen) {
     releaseGameInput(false);
     for (const k in keys) keys[k] = false;
-    _setMouseL(_setMouseR(false));
+    _setMouseR(false); _setMouseL(false);
     ensureMapBase();
   } else {
     lockPointer();
-    setTimeout(() => { if (!locked && !invOpen && !mapOpen && !dead) overlayEl.style.display = 'flex'; }, 350);
+    setTimeout(() => { if (!locked && !invOpen && !mapOpen && !dead && overlayEl) overlayEl.style.display = 'flex'; }, 350);
   }
 }
 function returnToSpawn() {
@@ -175,6 +191,7 @@ export function drawHUDCompass() {
   const cv = document.getElementById('compass') as HTMLCanvasElement;
   if (!cv) return;
   const g = cv.getContext('2d');
+  if (!g) return;
   g.clearRect(0, 0, 72, 72);
   g.save(); g.translate(36, 36);
   g.beginPath(); g.arc(0, 0, 32, 0, 7);
@@ -204,121 +221,8 @@ export function drawHUDCompass() {
   g.fillText(dist < 6 ? ' Spawn' : Math.round(dist) + 'm', 0, 26);
   g.restore();
 }
-document.getElementById('btnSpawn').addEventListener('click', () => { returnToSpawn(); });
-/* —— Steve 角色模型（官方 32px 比例：腿0.75 + 身0.75 + 头0.5 = 2 格，像素贴图）—— */
-const steveGroup = new THREE.Group();
-const steveMats = [];
-const SKIN = '#c8946c', HAIR = '#3b2a1a', SHIRT = '#00a2a2', PANTS = '#3f3fa0', SHOE = '#44446a';
-function steveTex(w, h, painter) {
-  const cv = document.createElement('canvas');
-  cv.width = w; cv.height = h;
-  const g = cv.getContext('2d');
-  painter(g);
-  const t = new THREE.CanvasTexture(cv);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestFilter;
-  t.generateMipmaps = false;
-  return t;
-}
-function steveBox(parent, w, h, d, color, x, y, z) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color }));
-  steveMats.push({ mat: m.material, base: new THREE.Color(color) });
-  m.position.set(x, y, z);
-  parent.add(m);
-  return m;
-}
-// 脸部 8×8 像素贴图（发际 / 眼睛 / 鼻影 / 嘴）
-const faceTex = steveTex(8, 8, g => {
-  const px = (x, y, c) => { g.fillStyle = c; g.fillRect(x, y, 1, 1); };
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-    let c = SKIN;
-    if (y < 2 || (y === 2 && (x === 0 || x === 7))) c = HAIR;
-    if (y === 4) c = (x === 1 || x === 6) ? '#ffffff' : (x === 2 || x === 5) ? '#4a3fa8' : c;
-    if (y === 5 && (x === 3 || x === 4)) c = '#a8785a';
-    if (y === 6 && (x === 3 || x === 4)) c = '#8a5a4a';
-    px(x, y, c);
-  }
-});
-// 身体正面 8×12（青色上衣 + 领口 + 下摆阴影）
-const bodyTex = steveTex(8, 12, g => {
-  for (let y = 0; y < 12; y++) for (let x = 0; x < 8; x++) {
-    let c = SHIRT;
-    if (y === 0 && (x === 3 || x === 4)) c = SKIN; // 领口
-    if (y === 1) c = '#008f8f';
-    if (y >= 10) c = '#008a8a';
-    g.fillStyle = c; g.fillRect(x, y, 1, 1);
-  }
-});
-const legL = new THREE.Group(), legR = new THREE.Group();
-legL.position.set(-0.125, 0.75, 0); legR.position.set(0.125, 0.75, 0);
-steveBox(legL, 0.25, 0.6, 0.25, PANTS, 0, -0.3, 0);
-steveBox(legL, 0.26, 0.16, 0.27, SHOE, 0, -0.67, 0.01);
-steveBox(legR, 0.25, 0.6, 0.25, PANTS, 0, -0.3, 0);
-steveBox(legR, 0.26, 0.16, 0.27, SHOE, 0, -0.67, 0.01);
-steveGroup.add(legL); steveGroup.add(legR);
-// 身体：正面贴图 + 侧面纯色
-{
-  const bodyMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.5, 0.75, 0.25),
-    [
-      new THREE.MeshBasicMaterial({ color: SHIRT }), new THREE.MeshBasicMaterial({ color: SHIRT }),
-      new THREE.MeshBasicMaterial({ color: SHIRT }), new THREE.MeshBasicMaterial({ color: SHIRT }),
-      new THREE.MeshBasicMaterial({ color: SHIRT }),
-      new THREE.MeshBasicMaterial({ map: bodyTex }),
-    ]
-  );
-  bodyMesh.material.forEach(m => steveMats.push({ mat: m, base: new THREE.Color(m.color ? m.color.getHex() : 0xffffff) }));
-  bodyMesh.position.set(0, 1.125, 0);
-  steveGroup.add(bodyMesh);
-}
-export const armL = new THREE.Group(), armR = new THREE.Group();
-armL.position.set(-0.375, 1.425, 0); armR.position.set(0.375, 1.425, 0);
-steveBox(armL, 0.25, 0.55, 0.25, SKIN, 0, -0.28, 0);
-steveBox(armL, 0.26, 0.2, 0.26, SHIRT, 0, -0.06, 0);
-steveBox(armL, 0.24, 0.12, 0.24, '#b5845e', 0, -0.62, 0);
-steveBox(armR, 0.25, 0.55, 0.25, SKIN, 0, -0.28, 0);
-steveBox(armR, 0.26, 0.2, 0.26, SHIRT, 0, -0.06, 0);
-steveBox(armR, 0.24, 0.12, 0.24, '#b5845e', 0, -0.62, 0);
-steveGroup.add(armL); steveGroup.add(armR);
-export const headPivot = new THREE.Group();
-headPivot.position.set(0, 1.5, 0);
-steveBox(headPivot, 0.5, 0.5, 0.5, SKIN, 0, 0.25, 0);
-steveBox(headPivot, 0.52, 0.14, 0.52, HAIR, 0, 0.44, 0);
-steveBox(headPivot, 0.52, 0.3, 0.1, HAIR, 0, 0.28, 0.24); // 后脑勺头发
-// 脸部贴图（正前方 -Z，8×8 像素放大）
-{
-  const faceMat = new THREE.MeshBasicMaterial({ map: faceTex });
-  steveMats.push({ mat: faceMat, base: new THREE.Color(0xffffff) });
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), faceMat);
-  face.position.set(0, 0.25, -0.253);
-  headPivot.add(face);
-}
-steveGroup.scale.setScalar(1.12); // 略大于碰撞箱，第三人称存在感更强
-steveGroup.visible = false;
-scene.add(steveGroup);
-export function updateSteve(dt) {
-  // 手持贴图亮度跟随昼夜（方块用的是地形 ShaderMaterial，无 color 属性，需跳过）
-  const hb = Math.max(0.35, Math.min(1, curBright * 1.15));
-  if (heldItemModel && heldItemModel.material.color) heldItemModel.material.color.setScalar(hb);
-  if (handItemModel && handItemModel.material.color) handItemModel.material.color.setScalar(hb);
-  steveGroup.visible = camMode !== 0 && !fpFallback && !dead;
-  heldGroup.visible = camMode === 0 || fpFallback;
-  if (!steveGroup.visible) return;
-  steveGroup.position.copy(player.pos);
-  steveGroup.rotation.y = player.yaw;
-  const hsp = Math.hypot(player.vel.x, player.vel.z);
-  const swing = (player.onGround && hsp > 0.4 ? Math.sin(walkPhase) : 0) * 0.75 * Math.min(1, hsp / WALK);
-  armL.rotation.x = swing;
-  armR.rotation.x = -swing - (attackT > 0 ? Math.sin((attackT / 0.3) * Math.PI) * 1.7 : 0);
-  legL.rotation.x = -swing;
-  legR.rotation.x = swing;
-  headPivot.rotation.x = -player.pitch * 0.85;
-  const red = new THREE.Color(1, 0.15, 0.15);
-  for (const s of steveMats) {
-    s.mat.color.copy(s.base).multiplyScalar(Math.max(0.3, curBright));
-    if (hurtT > 0) s.mat.color.lerp(red, 0.55);
-  }
-}
+document.getElementById('btnSpawn')?.addEventListener('click', () => { returnToSpawn(); });
+export { armR, headPivot, updateSteve } from './steve';
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */
-export function _setMapOpen(v: any) { mapOpen = v; }
+export function _setMapOpen(v: boolean) { mapOpen = v; }

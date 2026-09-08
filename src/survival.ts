@@ -13,30 +13,36 @@ import { heldItem } from './menus';
 import { _setMouseL, _setMouseR, lockPointer, mouseL, mouseR, releaseGameInput } from './input';
 import { target } from './interaction';
 import { playTone, sndHurt } from './audio';
+import { markSaveDirty } from './savedata';
 
 
 /* ============================================================
    生存状态：伤害 / 死亡 / 重生
 ============================================================ */
-export function damage(n, cause) {
+export function damage(n: number, cause: string) {
   if (creative || dead || n <= 0) return;
   const h = heldItem();
   if (h && h.armor) n = Math.max(1, Math.round(n * (1 - h.armor))); // 头盔减伤
   player.health = Math.max(0, player.health - n);
+  markSaveDirty();
   _setHurtT(0.4);
   const hf = document.getElementById('hurtFlash');
-  hf.style.opacity = '0.55';
-  setTimeout(() => { hf.style.opacity = '0'; }, 130);
+  if (hf) {
+    hf.style.opacity = '0.55';
+    setTimeout(() => { hf.style.opacity = '0'; }, 130);
+  }
   sndHurt();
   if (player.health <= 0) die(cause);
 }
-function die(cause) {
+function die(cause: string) {
   _setDead(true);
   releaseGameInput(false);
-  _setMouseL(_setMouseR(false));
+  _setMouseR(false); _setMouseL(false);
   for (const k in keys) keys[k] = false;
-  document.getElementById('deathCause').textContent = T('causeFmt').replace('{0}', T(cause || ''));
-  document.getElementById('deathScreen').style.display = 'flex';
+  const deathCause = document.getElementById('deathCause');
+  const deathScreen = document.getElementById('deathScreen');
+  if (deathCause) deathCause.textContent = T('causeFmt').replace('{0}', T(cause || ''));
+  if (deathScreen) deathScreen.style.display = 'flex';
   playTone(200, 0.7, 'sawtooth', 0.12, 55);
 }
 function respawn() {
@@ -45,11 +51,13 @@ function respawn() {
   else player.pos.set(SPAWN.x, SPAWN.y + 0.02, SPAWN.z);
   player.vel.set(0, 0, 0);
   player.health = 20; player.hunger = 20; player.air = 10;
+  markSaveDirty();
   _setFallDist(0); _setDead(false);
-  document.getElementById('deathScreen').style.display = 'none';
+  const deathScreen = document.getElementById('deathScreen');
+  if (deathScreen) deathScreen.style.display = 'none';
   lockPointer();
 }
-document.getElementById('btnRespawn').addEventListener('click', respawn);
+document.getElementById('btnRespawn')?.addEventListener('click', respawn);
 
 /* ============================================================
    生存 HUD：血量 / 饥饿 / 氧气（像素图标）
@@ -64,6 +72,7 @@ const heartHalf = (() => {
   const c = document.createElement('canvas');
   c.width = heartFull.width; c.height = heartFull.height;
   const g = c.getContext('2d');
+  if (!g) throw new Error('2D canvas context unavailable for half-heart icon');
   g.drawImage(heartEmpty, 0, 0);
   g.drawImage(heartFull, 0, 0, Math.ceil(heartFull.width / 2), heartFull.height, 0, 0, Math.ceil(heartFull.width / 2), heartFull.height);
   return c;
@@ -71,10 +80,13 @@ const heartHalf = (() => {
 const foodFull = makePixIcon(FOOD_MAP, { M: '#c07a2a', B: '#e8e2d0' });
 const foodEmpty = makePixIcon(FOOD_MAP, { M: '#3f3f3f', B: '#4a4a4a' });
 const bubbleIcon = makePixIcon(BUBBLE_MAP, { X: '#cfe9ff', W: '#ffffff' });
-const heartsEl = document.getElementById('hearts'), hungerEl = document.getElementById('hunger'), airRowEl = document.getElementById('airRow');
-const statusEl = document.getElementById('status');
-function buildRow(el) {
-  const arr = [];
+const heartsEl = document.getElementById('hearts') as HTMLElement;
+const hungerEl = document.getElementById('hunger') as HTMLElement;
+const airRowEl = document.getElementById('airRow') as HTMLElement;
+const statusEl = document.getElementById('status') as HTMLElement;
+if (!heartsEl || !hungerEl || !airRowEl || !statusEl) throw new Error('Missing survival HUD elements');
+function buildRow(el: HTMLElement): HTMLCanvasElement[] {
+  const arr: HTMLCanvasElement[] = [];
   for (let i = 0; i < 10; i++) {
     const cv = document.createElement('canvas');
     cv.width = 16; cv.height = 14;
@@ -84,8 +96,9 @@ function buildRow(el) {
   return arr;
 }
 const heartCvs = buildRow(heartsEl), foodCvs = buildRow(hungerEl), airCvs = buildRow(airRowEl);
-function drawStat(cv, icon) {
+function drawStat(cv: HTMLCanvasElement, icon: CanvasImageSource | null) {
   const g = cv.getContext('2d');
+  if (!g) return;
   g.clearRect(0, 0, cv.width, cv.height);
   if (icon) g.drawImage(icon, 0, 0);
 }
@@ -111,10 +124,10 @@ export function updateStatusUI() {
 /* ============================================================
    HUD
 ============================================================ */
-export const debugEl = document.getElementById('debug');
-export const waterOverlayEl = document.getElementById('waterOverlay');
+export const debugEl = document.getElementById('debug') as HTMLElement | null;
+export const waterOverlayEl = document.getElementById('waterOverlay') as HTMLElement | null;
 let fps = 0, fpsAcc = 0, fpsN = 0, lastDbg = 0;
-export function updateDebug(dt) {
+export function updateDebug(dt: number) {
   fpsAcc += dt; fpsN++;
   const now = performance.now();
   if (now - lastDbg > 300) {
@@ -127,6 +140,7 @@ export function updateDebug(dt) {
     const tM = Math.floor((dayTime % 1000) / 1000 * 60);
     const bioName = { plains: T('bPlains'), snow: T('bSnow'), swamp: T('bSwamp'), jungle: T('bJungle') }[biomeAt(Math.floor(p.x), Math.floor(p.z))];
     const facing = ['北 N', '西 W', '南 S', '东 E'][((Math.round(player.yaw / (Math.PI / 2)) % 4) + 4) % 4];
+    if (!debugEl) return;
     debugEl.textContent =
       `${lang === 'en' ? 'Minecraft' : '我的世界'} (${lang === 'en' ? 'seed' : '种子'} ${SEED})  ${fps} FPS\n` +
       `${lang === 'en' ? 'XYZ' : '坐标'}: ${p.x.toFixed(1)} / ${p.y.toFixed(1)} / ${p.z.toFixed(1)}\n` +

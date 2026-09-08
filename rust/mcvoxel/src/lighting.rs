@@ -246,7 +246,7 @@ pub extern "C" fn relight(cx: i32, cz: i32, hmax: i32) -> i32 {
             let x = rem % RW;
             let z = rem / RW;
             if emit_n < MAX_EMIT {
-                let b = emit.add(emit_n * 20);
+                let b = emit.add(emit_n * EMITTER_STRIDE);
                 *(b as *mut u32) = ((x / 16) + (z / 16) * 3) as u32;
                 *(b.add(4) as *mut u32) = rdata[i] as u32;
                 *(b.add(8) as *mut f32) = (ox + x as f64 + 0.5) as f32;

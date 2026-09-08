@@ -2,23 +2,42 @@
 
 MCC 是一个可直接在浏览器中运行的程序化体素世界。项目包含自然世界和奇观世界、创造与生存玩法、昼夜天气、村庄与大型奇观、合成与熔炼、方块交互、生物、存档以及键鼠和触屏控制。
 
-线上版本：[mcc.roberfan.chatgpt.site](https://mcc.roberfan.chatgpt.site/)
-
 ## 本地运行
 
-需要 Node.js 20 或更新版本。
+长期使用推荐直接双击 `start.bat`。它会更新本地生产版本并打开 `http://127.0.0.1:8765/`；以后每次都使用这个固定地址，浏览器才能持续读取同一份本地存档。站点删除后不影响本地游戏。
+
+需要 Node.js 20.19+ 或 22.12+。仓库已经有 `dist/` 时，即使没有安装项目依赖也能直接启动现有版本；需要从源码更新时，启动器会使用现有依赖重新构建。开发模式使用：
 
 ```text
-npm install
+npm ci
 npm run dev
 ```
 
-打开 `http://localhost:8765/`。生产构建使用：
+只有修改依赖声明时才使用 `npm install`，并提交同步更新的 lock 文件。
+
+首次构建 WASM：
+
+```text
+rustup target add wasm32-unknown-unknown
+node tools/build_wasm.mjs
+```
+
+生产构建也可手动使用：
 
 ```text
 npm run build
-npm run preview
+npm run local
 ```
+
+## 删除站点前迁移存档
+
+浏览器会按域名隔离存档，线上站点的世界不会自动出现在本地地址。删除站点前必须完成一次迁移：
+
+1. 打开尚未删除的线上站点，在主菜单点击“下载存档备份”，保存 JSON 文件。
+2. 双击 `start.bat`，在本地主菜单点击“导入存档备份”，选择刚下载的文件。
+3. 进入导入的世界并正常退出；以后始终从 `http://127.0.0.1:8765/` 运行。
+
+备份会同时包含当前浏览器中的自然世界和奇观世界。建议保留 JSON 文件，换电脑或清理浏览器数据后也能恢复。
 
 ## 操作
 
@@ -31,8 +50,8 @@ npm run preview
 ## 代码结构
 
 - `src/`：唯一的游戏运行时代码。
-- `src/wasm/`：浏览器中的 WASM 内核、worker 和后端注册。
-- `rust/mcvoxel/`：WASM 的 Rust 源码；编译产物不会提交。
+- `src/wasm/`：浏览器中的 WASM 内核、worker 和后端注册；`mcvoxel.wasm` 是与源码同步的可追溯构建产物。
+- `rust/mcvoxel/`：WASM 的 Rust 源码；修改后用上面的命令重建并重新跑 ABI/差分检查。
 - `test/`：规则测试、浏览器测试和真实渲染审计。
 - `tools/`：WASM 构建、性能基准、缓存和生成一致性检查。
 - `docs/`：架构和 Minecraft 对照记录。
@@ -44,14 +63,22 @@ npm run preview
 
 ```text
 npm run typecheck
+npm run typecheck:data
+npm run typecheck:worldgen
+npm run typecheck:worker
+npm run typecheck:wasm
 npm run build
 npm run test:all
 node tools/save_roundtrip_test.mjs
 node test/render_audit.mjs
 node test/fantasy_audit.mjs
+node test/fantasy_viewpoints_audit.mjs
+npm run test:long
 ```
 
-`test:all` 检查玩法规则、方块表、WASM 光照、缓存编码、结构生成指纹、罗盘方向和浏览器交互。两个渲染审计分别检查普通世界的多后端完整性，以及城堡、水晶群、天空巨环三个奇观场景的帧率、绘制量和玩家周围 7×7 区块连续性。
+`test:all` 检查玩法规则、方块表、WASM 光照、缓存编码、结构生成指纹、罗盘方向、桌面浏览器交互和触屏模拟。三个浏览器审计分别检查普通世界的多后端完整性、城堡/水晶群/天空巨环的帧率与绘制量，以及五个高空奇观视点的核心区块连续性。`test:long` 运行 20 分钟重复探索路线，对比两圈的活动区块、缓存、JS 堆和 GPU 资源是否进入稳定平台。
+
+结构生成版本写入 `src/config.ts` 的 `WORLDGEN_VERSION`，奇观缓存按版本隔离；升级生成算法时应同步更新 `tools/parity_baseline.json`，不能用覆盖旧数据的方式消除差异。
 
 ## 调试参数
 

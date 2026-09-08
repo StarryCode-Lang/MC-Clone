@@ -1,0 +1,32 @@
+{
+  "chestQuickMove": {
+    "before": 32,
+    "after": 0,
+    "target": {
+      "type": 1,
+      "count": 0
+    },
+    "source": null
+  },
+  "fullInventoryCraft": {
+    "materialBefore": 64,
+    "materialAfter": 63,
+    "outputCount": 0
+  },
+  "wasmEmitterLayout": {
+    "tablePointer": 37813296,
+    "emitterPointer": 37747760,
+    "capacity": 4096,
+    "reservedBytes": 65536,
+    "requiredBytes": 81920,
+    "firstOverlappingEntry": 3276
+  },
+  "transferOwnership": {
+    "cachedViewBytesAfterTransfer": 0
+  },
+  "saveFailure": {
+    "saveDirtyAfterFailure": false,
+    "lastJSONAlreadyAdvanced": true
+  },
+  "revision": "41def8495ab9e765991b572e5107dea46de52971"
+}

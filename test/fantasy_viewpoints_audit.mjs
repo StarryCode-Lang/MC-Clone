@@ -3,9 +3,14 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 
 const root = path.resolve('.');
 const out = path.join(root, 'test/artifacts/fantasy-viewpoints');
+const commitSha = (() => { try { return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(); } catch { return 'unknown'; } })();
+const worktreeDirty = (() => { try { return !!execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim(); } catch { return true; } })();
+const wasmSha = await fs.readFile(path.join(root, 'src/wasm/mcvoxel.wasm')).then(b => crypto.createHash('sha256').update(b).digest('hex')).catch(() => 'missing');
 const profile = path.join(root, 'node_modules/.tmp', `fantasy-viewpoints-${Date.now()}`);
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const port = 8769, debug = 9449;
@@ -79,15 +84,24 @@ try {
       const {chunks,ckey}=await import('/src/world.ts');
       const {player}=await import('/src/player.ts');
       const {horizonProxyState}=await import('/src/mesher.ts');
+      const {streamDiagnostics}=await import('/src/stream.ts');
+      const {cacheStats}=await import('/src/cache.ts');
+      const {meshPoolStats,meshFallbackStats}=await import('/src/mesher.ts');
+      const {getW}=await import('/src/wasm/registry.ts');
       const pcx=Math.floor(player.pos.x/16),pcz=Math.floor(player.pos.z/16);
       let coreMissing=0;
       for(let dz=-4;dz<=4;dz++)for(let dx=-4;dx<=4;dx++){
         const c=chunks.get(ckey(pcx+dx,pcz+dz)); if(!c||(!c.mesh&&!c.wmesh))coreMissing++;
       }
-      const frame=await new Promise(resolve=>{let count=0,last=performance.now(),worst=0;const start=last;
-        const tick=now=>{worst=Math.max(worst,now-last);last=now;count++;if(now-start>=2000)resolve({fps:count*1000/(now-start),worstMs:worst});else requestAnimationFrame(tick)};requestAnimationFrame(tick)});
+      const frame=await new Promise(resolve=>{let count=0,last=performance.now(),worst=0;const start=last,samples=[];
+        const tick=now=>{const dt=now-last;samples.push(dt);worst=Math.max(worst,dt);last=now;count++;if(now-start>=2000){const sorted=samples.slice().sort((a,b)=>a-b),q=p=>sorted[Math.min(sorted.length-1,Math.floor(sorted.length*p))]||0;resolve({fps:count*1000/(now-start),p50Ms:q(.50),p95Ms:q(.95),p99Ms:q(.99),longFrames:samples.filter(v=>v>50).length,worstMs:worst});}else requestAnimationFrame(tick)};requestAnimationFrame(tick)});
       renderer.render(scene,camera);
-      return {...frame,coreMissing,chunks:chunks.size,proxy:horizonProxyState(4),calls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
+      const mem=performance.memory ? {usedJSHeapSize:performance.memory.usedJSHeapSize,totalJSHeapSize:performance.memory.totalJSHeapSize,jsHeapSizeLimit:performance.memory.jsHeapSizeLimit} : null;
+      const w=getW();
+      return {...frame,coreMissing,chunks:chunks.size,proxy:horizonProxyState(4),calls:renderer.info.render.drawCalls,triangles:renderer.info.render.triangles,
+        geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,objects:scene.children.length,
+        memory:mem,wasmBytes:w?.data?.buffer?.byteLength || 0,stream:streamDiagnostics(),cache:cacheStats(),
+        meshPool:{...meshPoolStats},meshFallback:{...meshFallbackStats}};
     })()`);
     assert.equal(metrics.coreMissing, 0, `${label}: incomplete 9x9 player core`);
     assert.equal(metrics.proxy.near, 0, `${label}: visual-only proxy leaked into interaction range`);
@@ -98,8 +112,9 @@ try {
     await fs.writeFile(path.join(out, `${label}.png`), Buffer.from(shot.data, 'base64'));
   }
   assert.equal(errors.length, 0, JSON.stringify(errors));
-  await fs.writeFile(path.join(out, 'audit.json'), JSON.stringify({ results, errors }, null, 2));
-  console.log(JSON.stringify({ results, errors }, null, 2));
+  const report = { results, errors, commitSha, worktreeDirty, wasmSha };
+  await fs.writeFile(path.join(out, 'audit.json'), JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report, null, 2));
 } finally {
   ws?.close(); browser?.kill(); server.kill();
   try { await fs.rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 }); } catch { /* temp only */ }

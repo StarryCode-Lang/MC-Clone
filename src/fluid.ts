@@ -25,7 +25,7 @@ const BUDGET = 64;                 // 每帧处理格数上限
 const LAVA_INTERVAL = 0.45;        // 熔岩 tick 间隔（秒）—— 比水慢
 const MAX_QUEUE = 20000;           // 队列有界（防极端地形爆内存）
 
-const flow = new Map(); // packed → 流动层级 1..MAX_SPREAD（无记录的液体块 = 源，层级 0）
+const flow = new Map<number, number>(); // packed → 流动层级 1..MAX_SPREAD（无记录的液体块 = 源，层级 0）
 const waterQ: number[] = []; // 水队列（FIFO，游标读取避免 shift）
 const lavaQ: number[] = [];
 const waterQSet = new Set<number>();
@@ -33,14 +33,14 @@ const lavaQSet = new Set<number>();
 let lavaAcc = 0;
 
 /* —— 坐标打包（±32767 内双射；y ≤ 511）—— */
-const pack = (x, y, z) => (x & 0xFFFF) + (z & 0xFFFF) * 65536 + y * 4294967296;
-const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const pack = (x: number, y: number, z: number) => (x & 0xFFFF) + (z & 0xFFFF) * 65536 + y * 4294967296;
+const DIRS4: Array<[number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 
 /* ============================================================
    调度（world.setBlock 尾部钩子调用）
 ============================================================ */
-function schedule(x, y, z) {
+function schedule(x: number, y: number, z: number) {
   const t = getBlock(x, y, z);
   if (t !== WATER && t !== LAVA) return;
   const k = pack(x, y, z);
@@ -50,7 +50,8 @@ function schedule(x, y, z) {
     if (!lavaQSet.has(k) && lavaQ.length < MAX_QUEUE) { lavaQSet.add(k); lavaQ.push(k); }
   }
 }
-export function notifyFluid(x, y, z, oldT, newT) {
+export function notifyFluid(x: number, y: number, z: number, oldT: number, newT: number) {
+  void oldT; void newT;
   // 只在改动可能波及液体时入队：改动本身与六邻逐格调度的成本可忽略（6 次 getBlock）
   schedule(x, y, z);
   schedule(x + 1, y, z); schedule(x - 1, y, z);
@@ -63,13 +64,13 @@ export function notifyFluid(x, y, z, oldT, newT) {
    单格 tick
 ============================================================ */
 /* 水遇熔岩（或熔岩遇水）：熔岩源 → 黑曜石；流动熔岩 → 圆石 */
-function solidifyLava(x, y, z) {
+function solidifyLava(x: number, y: number, z: number) {
   const k = pack(x, y, z);
   const src = !flow.has(k);
   flow.delete(k);
   setBlock(x, y, z, src ? OBSIDIAN : COBBLE);
 }
-function tickWater(x, y, z) {
+function tickWater(x: number, y: number, z: number) {
   const k = pack(x, y, z);
   if (getBlock(x, y, z) !== WATER) { flow.delete(k); return; }
   // 支撑判定：上方同为水 → 悬空下落格（层级重置 1）；否则取四邻最小层级 +1
@@ -111,7 +112,7 @@ function tickWater(x, y, z) {
     }
   }
 }
-function tickLava(x, y, z) {
+function tickLava(x: number, y: number, z: number) {
   const k = pack(x, y, z);
   if (getBlock(x, y, z) !== LAVA) { flow.delete(k); return; }
   // 水熔岩相遇：任一水平邻或上方为水 → 固化（源→黑曜石 / 流→圆石）
@@ -153,7 +154,7 @@ function tickLava(x, y, z) {
 /* ============================================================
    帧驱动（main 循环调用）
 ============================================================ */
-function processQueue(q, qSet, tick) {
+function processQueue(q: number[], qSet: Set<number>, tick: (x: number, y: number, z: number) => void) {
   let budget = BUDGET;
   let ptr = 0;
   while (budget > 0 && ptr < q.length) {
@@ -170,7 +171,7 @@ function processQueue(q, qSet, tick) {
   }
   if (ptr > 0) q.splice(0, ptr); // 移出已处理段（摊销 O(1)）
 }
-export function updateFluid(dt) {
+export function updateFluid(dt: number) {
   processQueue(waterQ, waterQSet, tickWater);
   lavaAcc += dt;
   if (lavaAcc >= LAVA_INTERVAL) { lavaAcc = 0; processQueue(lavaQ, lavaQSet, tickLava); }

@@ -2,7 +2,9 @@
 // 模拟 chunkEdits Map → serialize → JSON → deserialize → Map 的完整往返，
 // 并校验物品栏 / 箱子内容物 / 熔炉状态 / 实体快照编解码。Node >=23.6 原生类型剥离。
 const { serializeEdits, deserializeEdits, serializeSlots, deserializeSlots,
-  serializeFurnaces, deserializeFurnaces, serializeEntities, deserializeEntities } = await import('../src/savedata.ts');
+  serializeFurnaces, deserializeFurnaces, serializeEntities, deserializeEntities,
+  validateSaveData } = await import('../src/savedata.ts');
+const { createSaveBackup, parseSaveBackup } = await import('../src/save_backup.ts');
 
 let ok = true;
 const fail = (msg) => { ok = false; console.log('FAIL ' + msg); };
@@ -42,8 +44,42 @@ else console.log('PASS empty edits');
 
 // ---- 3. 损坏输入不抛异常 ----
 const e4 = deserializeEdits({ a: 'not-an-array', b: [1, 2, 3], c: null, d: [[5]] });
-if (e4.get('b')?.get(1) !== 2 || e4.size !== 2 || e4.get('d')?.size !== 0) fail('corrupt input handling');
-else console.log('PASS corrupt input tolerated (skip malformed, keep valid)');
+if (e4.size !== 0) fail('corrupt input handling');
+else console.log('PASS corrupt input tolerated (reject malformed pairs)');
+
+// ---- 3b. 游标物品使用与物品栏相同的紧凑槽位格式 ----
+const validCursorSave = { ver: 2, seed: 1337, player: { x: 0, y: 64, z: 0, yaw: 0, pitch: 0, health: 20, hunger: 20, air: 10 }, inv: [0, 0, 0, 0, 0, 0, 0, 0, 0], cursorStack: [12, 3] };
+if (!validateSaveData(validCursorSave) || validateSaveData({ ...validCursorSave, cursorStack: { type: 12, count: 3 } })) fail('cursor save schema');
+else console.log('PASS cursor save schema ([type,count])');
+const malformedSave = [
+  { ...validCursorSave, inv: [[12, 65]] },
+  { ...validCursorSave, edits: { '1,2': [0, 3, 4] } },
+  { ...validCursorSave, chests: { '1,2,3': [[12, 65]] } },
+  { ...validCursorSave, furnaces: { '1,2,3': [0, 0, 0, -1, 0, 1] } },
+  { ...validCursorSave, entities: [['pig', 0, 0, 0, 0, Infinity]] },
+  { ...validCursorSave, ver: 3 },
+  { ...validCursorSave, seed: -1 },
+  { ...validCursorSave, seed: 0x100000000 },
+  { ...validCursorSave, player: { ...validCursorSave.player, x: NaN } },
+  { ...validCursorSave, sel: 9 },
+  { ...validCursorSave, savedAt: Infinity },
+  { ...validCursorSave, respawn: { x: 0, y: NaN, z: 0 } },
+];
+if (malformedSave.some(validateSaveData)) fail('malformed nested save fields accepted');
+else console.log('PASS nested save schema validation');
+
+// ---- 3c. 跨域/本地迁移备份：双世界、损坏文件与类型错配 ----
+const fantasySave = { ...validCursorSave, worldStyle: 'fantasy-v4', seed: 1337 };
+const naturalSave = { ...validCursorSave, worldStyle: 'natural-v1', seed: 2026 };
+const backup = createSaveBackup([{ slot: 'fantasy', data: fantasySave }, { slot: 'natural', data: naturalSave }]);
+const restoredBackup = parseSaveBackup(JSON.parse(JSON.stringify(backup)), 'natural');
+if (!restoredBackup || restoredBackup.length !== 2 || restoredBackup[0].data.seed !== 1337 || restoredBackup[1].data.seed !== 2026) fail('world backup roundtrip');
+else console.log('PASS two-world backup roundtrip');
+if (parseSaveBackup({ ...backup, format: 'unknown' }, 'natural') || parseSaveBackup({ ...backup, worlds: [{ slot: 'natural', data: fantasySave }] }, 'natural')) fail('invalid world backup accepted');
+else console.log('PASS invalid/mismatched world backup rejected');
+const legacyBackup = parseSaveBackup(validCursorSave, 'natural');
+if (!legacyBackup || legacyBackup[0].slot !== 'natural') fail('legacy single-save import');
+else console.log('PASS legacy single-save import');
 
 // ---- 4. 物品栏往复 ----
 const slots1 = [{ type: 1, count: 64 }, null, { type: 134, count: 3 }, null, null, null, null, null, { type: 117, count: 1 }];

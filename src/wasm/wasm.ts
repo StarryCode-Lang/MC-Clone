@@ -5,8 +5,9 @@
 import { loadKernel } from './kernel';
 import { setW } from './registry';
 import { SEED, SEA } from '../config';
+import type { VoxelKernel } from '../types';
 
-export let W: any = null;
+export let W: VoxelKernel | null = null;
 
 export async function initWasm(): Promise<boolean> {
   // ?nowasm=1：强制 JS 路径（回退测试钩子）
@@ -17,7 +18,8 @@ export async function initWasm(): Promise<boolean> {
     return true;
   } catch (e) {
     console.warn('[wasm] 初始化失败，回退 JS 实现:', e);
-    (globalThis as any).__wasmErr = String((e as any) && (e as any).stack || e);
+    const detail = e instanceof Error ? e.stack || e.message : String(e);
+    globalThis.__wasmErr = detail;
     W = null;
     setW(null);
     return false;

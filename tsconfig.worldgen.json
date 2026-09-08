@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.data.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": [
+    "src/types.ts",
+    "src/config.ts",
+    "src/blocks.ts",
+    "src/noise.ts",
+    "src/wasm/registry.ts",
+    "src/worldgen.ts"
+  ]
+}

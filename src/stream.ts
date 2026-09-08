@@ -14,49 +14,126 @@ import type { Chunk } from './chunktypes';
 import { buildChunkMesh, markFarDirty, NEAR_R, applyMeshResult } from './mesher';
 import { relightRegion } from './lighting';
 import { player } from './player';
+import { computeTops } from './worldgen';
 
-const NUM = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) - 1));
+const hc = navigator.hardwareConcurrency || 4;
+const deviceMemory = Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory) || 0;
+const memoryCap = deviceMemory > 0 && deviceMemory <= 2 ? 1 : deviceMemory > 0 && deviceMemory <= 4 ? 2 : 4;
+const NUM = Math.min(memoryCap, Math.max(1, hc - 1));
 
 export const stream = {
   ready: false,
-  workers: [] as any[],
+  workers: [] as StreamWorker[],
   inflightGen: new Set<string>(),
   meshVer: new Map<string, number>(), // key → 派发时的版本
   genDone: [] as string[],            // gen 完成、待补光+网格的近景区块
   meshQueue: [] as string[],          // 网格派发失败（邻域未就绪）的重试队列
   meshQueued: new Set<string>(),
-  lightPending: new Map<string, { w: any, t: number }>(), // key → 在途 worker 补光请求（超时回退）
-  stats: { gen: 0, mesh: 0, dropped: 0, stale: 0 }, // stale = 过期结果丢弃数（getter staleDiscards()）
+  lightPending: new Map<string, { w: StreamWorker, t: number, vers: number[] }>(), // key → 在途 worker 补光请求
+  stats: {
+    gen: 0, mesh: 0, dropped: 0, stale: 0,
+    transferBytes: 0, transferBuffers: 0,
+    dispatches: { gen: 0, mesh: 0, light: 0 },
+  }, // stale = 过期结果丢弃数（getter staleDiscards()）
 };
 
 let rr = 0; // 平局轮询指针（在途计数相同时保持轮询公平性）
 
-// —— 在途请求计账：派发 +1，回复 -1（worker 按消息序处理、请求回复严格 FIFO，释放按先进先出对齐）——
-// 泄漏防护：worker 出错清零；悬挂请求（回复永远不到，如 worker 卡死/消息反序列化失败）由
-// pruneStale 按 5s 时限剪除 —— 计数只可能短暂虚高，永不无界增长。
-const INFLIGHT_STALE_MS = 5000;
-function pruneStale(w: any) {
-  const q = w._inflightQ as number[] | undefined;
-  if (!q || !q.length) return;
-  const now = Date.now();
-  while (q.length && now - q[0] > INFLIGHT_STALE_MS) { q.shift(); if (w._inflight > 0) w._inflight--; }
+interface StreamRequest {
+  type: 'gen' | 'mesh' | 'light';
+  cx: number;
+  cz: number;
 }
-function dispatch(w: any, msg: any, transfer?: ArrayBuffer[]) {
-  w._inflight = (w._inflight | 0) + 1;
-  (w._inflightQ || (w._inflightQ = [] as number[])).push(Date.now());
-  try {
-    if (transfer) w.postMessage(msg, transfer); else w.postMessage(msg);
-  } catch (e) {
-    releaseInflight(w); // postMessage 失败（序列化异常等）：立即回退计数，防止虚增占用
-    throw e;
+type DispatchMessage = StreamRequest & Record<string, unknown>;
+interface StreamWorker extends Worker {
+  _cver: Map<string, number>;
+  _inflight: number;
+  _nextRid: number;
+  _pending: Map<number, number>;
+  _requests: Map<number, StreamRequest>;
+  _dead?: boolean;
+}
+type WorkerMessage =
+  | { type: 'ready' }
+  | { type: 'initfail'; err?: string }
+  | { type: 'evict'; keys: string[] }
+  | { type: 'gen'; rid: number; cx: number; cz: number; maxY: number; data: ArrayBuffer; tops: ArrayBuffer; topType: ArrayBuffer; bots: ArrayBuffer; botType: ArrayBuffer }
+  | { type: 'mesh'; rid: number; cx: number; cz: number; fail: true; err?: string }
+  | { type: 'mesh'; rid: number; cx: number; cz: number; fail?: false; pos: ArrayBuffer; shade: ArrayBuffer; skyl: ArrayBuffer; blockl: ArrayBuffer; uv: ArrayBuffer; ind: ArrayBuffer; wpos: ArrayBuffer; wshade: ArrayBuffer; wskyl: ArrayBuffer; wblockl: ArrayBuffer; wuv: ArrayBuffer; wind: ArrayBuffer }
+  | { type: 'light'; rid: number; cx: number; cz: number; fail: true; err?: string }
+  | { type: 'light'; rid: number; cx: number; cz: number; fail?: false; hmax: number; light: ArrayBuffer[]; emit: ArrayBuffer };
+
+// —— 在途请求计账：每个消息带独立 rid，迟到回复不会错误释放新请求 ——
+// 泄漏防护：worker 出错清零；悬挂请求由 pruneStale 按 5s 时限剪除。
+const INFLIGHT_STALE_MS = 5000;
+function requeueRequest(w: StreamWorker, rid: number) {
+  const req = w._requests?.get(rid);
+  if (!req) return;
+  if (req.type === 'gen') {
+    stream.inflightGen.delete(ckey(req.cx, req.cz));
+  } else if (req.type === 'mesh') {
+    const key = ckey(req.cx, req.cz);
+    const c: Chunk | undefined = chunks.get(key);
+    if (c) { c.meshDispatched = undefined; meshQueuePush(key); }
+  } else if (req.type === 'light') {
+    const key = ckey(req.cx, req.cz);
+    const pend = stream.lightPending.get(key);
+    if (pend?.w === w) {
+      stream.lightPending.delete(key);
+      const c: Chunk | undefined = chunks.get(key);
+      if (c && !c.light && !stream.genDone.includes(key)) stream.genDone.push(key);
+    }
   }
 }
-function releaseInflight(w: any) {
-  const q = w._inflightQ;
-  if (q && q.length) q.shift();
-  if (w._inflight > 0) w._inflight--; // 下限钳制：超时剪除后的迟到回复不会把计数打成负数
+function expireRequest(w: StreamWorker, rid: number) {
+  if (!w._pending?.delete(rid)) return;
+  requeueRequest(w, rid);
+  w._requests?.delete(rid);
+  if (w._inflight > 0) w._inflight--;
 }
-function resetInflight(w: any) { w._inflight = 0; if (w._inflightQ) w._inflightQ.length = 0; }
+function pruneStale(w: StreamWorker) {
+  const now = Date.now();
+  const p = w._pending as Map<number, number> | undefined;
+  if (!p) return;
+  for (const [rid, started] of p) if (now - started > INFLIGHT_STALE_MS) expireRequest(w, rid);
+}
+function dispatch(w: StreamWorker, msg: DispatchMessage, transfer?: ArrayBuffer[]) {
+  const rid = w._nextRid++;
+  w._inflight = (w._inflight | 0) + 1;
+  (w._pending || (w._pending = new Map<number, number>())).set(rid, Date.now());
+  w._requests.set(rid, msg);
+  const transferBytes = transfer ? transfer.reduce((sum, buffer) => sum + buffer.byteLength, 0) : 0;
+  try {
+    const payload = { ...msg, rid };
+    if (transfer) w.postMessage(payload, transfer); else w.postMessage(payload);
+    stream.stats.transferBytes += transferBytes;
+    stream.stats.transferBuffers += transfer?.length || 0;
+    if (msg.type === 'gen' || msg.type === 'mesh' || msg.type === 'light') stream.stats.dispatches[msg.type]++;
+  } catch (e) {
+    releaseInflight(w, rid); // postMessage 失败（序列化异常等）：立即回退计数
+    throw e;
+  }
+  return rid;
+}
+function releaseInflight(w: StreamWorker, rid: number) {
+  const p = w._pending as Map<number, number> | undefined;
+  if (!p || !p.delete(rid)) return; // late/duplicate reply
+  w._requests?.delete(rid);
+  if (w._inflight > 0) w._inflight--;
+}
+function resetInflight(w: StreamWorker) { w._inflight = 0; w._pending.clear(); w._requests.clear(); }
+function retireWorker(w: StreamWorker) {
+  if (w._dead) return;
+  w._dead = true;
+  if (w._pending) for (const rid of Array.from(w._pending.keys())) {
+    requeueRequest(w, rid as number);
+  }
+  resetInflight(w);
+  for (const key of w._cver?.keys?.() || []) w._cver.delete(key);
+  const i = stream.workers.indexOf(w);
+  if (i >= 0) stream.workers.splice(i, 1);
+  stream.ready = stream.workers.length > 0;
+}
 
 export function initStream(seed: number, sea: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -64,12 +141,12 @@ export function initStream(seed: number, sea: number): Promise<boolean> {
     let readyN = 0, failN = 0, finished = false;
     const done = () => { if (finished) return; finished = true; stream.ready = readyN > 0; resolve(stream.ready); };
     for (let i = 0; i < NUM; i++) {
-      const w: any = new Worker(new URL('./wasm/worker.ts', import.meta.url), { type: 'module' });
+      const w = new Worker(new URL('./wasm/worker.ts', import.meta.url), { type: 'module' }) as StreamWorker;
       w._cver = new Map<string, number>(); // 该 worker 本地缓存已持有的区块版本（key → meshVer）
-      w._inflight = 0; w._inflightQ = [] as number[]; // 在途请求计账（占用跟踪用，见 dispatch/releaseInflight）
-      w.onerror = () => { resetInflight(w); failN++; if (readyN + failN === NUM) done(); }; // worker 出错即视为不可用：清零计数防泄漏
-      w.onmessage = (e: MessageEvent) => onWorkerMessage(w, e.data);
-      w.onmessageerror = () => { resetInflight(w); failN++; }; // 回复反序列化失败：请求结果丢失，清零交由后续派发重平衡
+      w._inflight = 0; w._nextRid = 1; w._pending = new Map<number, number>(); w._requests = new Map<number, StreamRequest>();
+      w.onerror = () => { const wasReady = stream.workers.includes(w); retireWorker(w); if (!wasReady) failN++; if (readyN + failN === NUM) done(); }; // worker 出错即视为不可用：清零计数防泄漏
+      w.onmessage = (e: MessageEvent<WorkerMessage>) => onWorkerMessage(w, e.data);
+      w.onmessageerror = () => { const wasReady = stream.workers.includes(w); retireWorker(w); if (!wasReady) failN++; }; // 回复反序列化失败：请求结果丢失，清零交由后续派发重平衡
       w.postMessage({ type: 'init', seed, sea, fantasy: FANTASY_WORLD });
       // ready 信号异步到达
       const waitReady = (ev: MessageEvent) => {
@@ -84,14 +161,15 @@ export function initStream(seed: number, sea: number): Promise<boolean> {
   });
 }
 
-function idleWorker(): any {
+function idleWorker(): StreamWorker | null {
   // 最少在途请求优先（占用跟踪）：挑当前未回复请求数最小的 worker，长任务不再砸向同一下一个轮询目标；
   // 计数相同时按 rr 游标取轮询序首个，保持原有公平性。选取前先剪除悬挂请求（见 pruneStale）。
   const n = stream.workers.length;
   if (!n) return null;
-  let best: any = null, bestN = Infinity;
+  let best: StreamWorker | null = null, bestN = Infinity;
   for (let i = 0; i < n; i++) {
     const w = stream.workers[(rr + i) % n];
+    if (!w) continue;
     pruneStale(w);
     const infl = w._inflight | 0;
     if (infl < bestN) { bestN = infl; best = w; }
@@ -101,17 +179,21 @@ function idleWorker(): any {
 }
 
 // —— 请求入口（updateChunks 每帧调用；内部限速） ——
-export function requestGen(cx: number, cz: number) {
+export function requestGen(cx: number, cz: number): boolean {
   const key = ckey(cx, cz);
-  if (stream.inflightGen.has(key) || chunks.has(key)) return;
+  if (stream.inflightGen.has(key) || chunks.has(key)) return false;
   stream.inflightGen.add(key);
   const w = idleWorker();
-  if (w) dispatch(w, { type: 'gen', cx, cz });
-  else { stream.inflightGen.delete(key); } // 无可用 worker：主线程同步路径兜底
+  if (w) {
+    try { dispatch(w, { type: 'gen', cx, cz }); return true; }
+    catch { stream.inflightGen.delete(key); return false; }
+  }
+  stream.inflightGen.delete(key);
+  return false; // 无可用 worker：主线程同步路径兜底
 }
 
 // 组装 3×3 派发负载：仅发送目标 worker 缓存版本过期的槽位（数据/光照切片 + transfer）
-function buildPayload(c: any, w: any) {
+function buildPayload(c: Chunk, w: StreamWorker) {
   // 原子性：先确认 3×3 数据齐备，再提交版本记录（防止半途失败导致 worker 缓存状态与主线程认知不一致）
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const ch = chunks.get(ckey(c.cx + dx, c.cz + dz));
@@ -121,6 +203,7 @@ function buildPayload(c: any, w: any) {
   const transfer: ArrayBuffer[] = [];
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const ch = chunks.get(ckey(c.cx + dx, c.cz + dz));
+    if (!ch?.data) return null;
     const k2 = ckey(c.cx + dx, c.cz + dz);
     const cur = ch.meshVer || 0;
     vers.push(cur); my.push(ch.maxY || 0);
@@ -129,31 +212,46 @@ function buildPayload(c: any, w: any) {
       data.push(d); transfer.push(d);
       if (ch.light) { const l = ch.light.slice().buffer; light.push(l); transfer.push(l); }
       else light.push(null);
-      w._cver.set(k2, cur);
     } else { data.push(null); light.push(null); }
   }
   return { vers, data, light, my, transfer };
 }
 
-export function requestMesh(c: any, id: number) {
+export function requestMesh(c: Chunk, id: number) {
   const w = idleWorker();
   if (!w) return false;
   const p = buildPayload(c, w); // 3×3 邻域数据必须已在主线程（缺失则本帧跳过，下帧重试）
   if (!p) return false;
+  try {
+    dispatch(w, { type: 'mesh', id, cx: c.cx, cz: c.cz, ytop: Math.min(512, (c.maxY || 0) + 1),
+      vers: p.vers, my: p.my, data: p.data, light: p.light }, p.transfer);
+  } catch {
+    return false;
+  }
   stream.meshVer.set(ckey(c.cx, c.cz), id);
-  dispatch(w, { type: 'mesh', id, cx: c.cx, cz: c.cz, ytop: Math.min(512, (c.maxY || 0) + 1),
-    vers: p.vers, my: p.my, data: p.data, light: p.light }, p.transfer);
+  for (let k = 0; k < p.vers.length; k++) {
+    const version = p.vers[k];
+    if (version !== undefined) w._cver.set(ckey(c.cx + (k % 3) - 1, c.cz + ((k / 3) | 0) - 1), version);
+  }
   return true;
 }
 
 // 全量补光派发 worker：成功返回 true（结果经 light 消息回传，之后接续网格派发）
-function requestLight(c: any, w: any): boolean {
+function requestLight(c: Chunk, w: StreamWorker): boolean {
   // 与 relightRegion 的 gatherRegion 语义一致：缺失的邻域区块先在主线程物化（getChunk 兜底生成）
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) getChunk(c.cx + dx, c.cz + dz);
   const p = buildPayload(c, w);
   if (!p) return false;
-  stream.lightPending.set(ckey(c.cx, c.cz), { w, t: Date.now() });
-  dispatch(w, { type: 'light', id: 0, cx: c.cx, cz: c.cz, vers: p.vers, my: p.my, data: p.data, light: p.light }, p.transfer);
+  try {
+    dispatch(w, { type: 'light', id: 0, cx: c.cx, cz: c.cz, vers: p.vers, my: p.my, data: p.data, light: p.light }, p.transfer);
+  } catch {
+    return false;
+  }
+  stream.lightPending.set(ckey(c.cx, c.cz), { w, t: Date.now(), vers: p.vers.slice() });
+  for (let k = 0; k < p.vers.length; k++) {
+    const version = p.vers[k];
+    if (version !== undefined) w._cver.set(ckey(c.cx + (k % 3) - 1, c.cz + ((k / 3) | 0) - 1), version);
+  }
   return true;
 }
 
@@ -175,7 +273,7 @@ export function pumpGenDone(pcx: number, pcz: number, litMax: number) {
   const items = done.slice(); done.length = 0;
   let lit = 0;
   for (const key of items) {
-    const c: any = chunks.get(key);
+    const c: Chunk | undefined = chunks.get(key);
     if (!c || !c.data) continue;
     if (c.mesh || c.wmesh) continue; // 核心区可能已由主线程保底完成，避免重复派发
     const d2c = (c.cx - pcx) * (c.cx - pcx) + (c.cz - pcz) * (c.cz - pcz);
@@ -203,23 +301,26 @@ export function pumpGenDone(pcx: number, pcz: number, litMax: number) {
 }
 
 // —— 结果处理 ——
-function onWorkerMessage(w: any, m: any) {
+function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
   if (m.type === 'gen') {
-    releaseInflight(w); // gen 请求已回复：释放占用（先于一切早退分支）
+    releaseInflight(w, m.rid); // gen 请求已回复：按 rid 释放占用
     const key = ckey(m.cx, m.cz);
     stream.inflightGen.delete(key);
     if (chunks.has(key)) { stream.stats.dropped++; stream.stats.stale++; return; } // 主线程已同步生成：丢弃过期结果
+    const chunkData = new Uint8Array(m.data);
     const c: Chunk = { cx: m.cx, cz: m.cz,
-      data: new Uint8Array(m.data), light: null, mesh: null, wmesh: null,
+      data: chunkData, light: null, mesh: null, wmesh: null,
       maxY: m.maxY, tops: new Int16Array(m.tops), topType: new Uint8Array(m.topType),
       bots: new Int16Array(m.bots), botType: new Uint8Array(m.botType),
       lodFar: false, dataFreed: false, meshVer: 0, emitters: [] };
     // 玩家编辑回放（数据释放重建同路径）
     const em = chunkEdits.get(key);
-    if (em) for (const [i, t] of em) c.data[i] = t;
+    if (em) for (const [i, t] of em) chunkData[i] = t;
+    if (em) computeTops(c);
     chunks.set(key, c);
-    // worker 缓存记录：gen 数据为编辑前原始数据 —— 存在玩家编辑时标记为未持有（首次派发重发全量）
-    if (!em) w._cver.set(key, 0);
+    // gen 的 transferable 已移交主线程，worker 缓存并没有这份数据。
+    // 首次 mesh/light 必须通过 payload 重新发送，因此不要标记 _cver。
+    w._cver.delete(key);
     // 远/近归类：远景区块由合并组网格负责（lodFar 置位），近景进入补光+网格队列
     const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
     const near = Math.max(Math.abs(m.cx - pcx), Math.abs(m.cz - pcz)) <= NEAR_R;
@@ -234,22 +335,37 @@ function onWorkerMessage(w: any, m: any) {
     return;
   }
   if (m.type === 'light') {
-    releaseInflight(w); // light 请求已回复：释放占用（超时回退后的迟到回复也在此对齐，防计数泄漏）
+    releaseInflight(w, m.rid); // light 请求已回复；超时后的迟到回复只会被忽略
     const key = ckey(m.cx, m.cz);
     const pend = stream.lightPending.get(key);
     if (!pend) { stream.stats.stale++; return; } // 超时已同步回退：丢弃过期结果
     stream.lightPending.delete(key);
     if (m.fail) { // worker 补光失败：清版本记录 + 主线程同步回退
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) pend.w._cver.delete(ckey(m.cx + dx, m.cz + dz));
-      const c0: any = chunks.get(key);
+      const c0: Chunk | undefined = chunks.get(key);
       if (c0 && !c0.light) relightRegion(m.cx, m.cz);
       if (c0 && c0.light && !requestMesh(c0, c0.meshVer || 0)) meshQueuePush(key);
+      return;
+    }
+    // An edit may have changed one of the nine chunks while the worker was
+    // relighting. Never apply a result computed from an older neighbourhood.
+    let current = true;
+    for (let k = 0; k < 9; k++) {
+      const ch: Chunk | undefined = chunks.get(ckey(m.cx + (k % 3) - 1, m.cz + ((k / 3) | 0) - 1));
+      const version = pend.vers[k];
+      if (!ch || version === undefined || (ch.meshVer || 0) !== version) { current = false; break; }
+    }
+    if (!current) {
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) pend.w._cver.delete(ckey(m.cx + dx, m.cz + dz));
+      stream.stats.stale++;
+      const staleChunk: Chunk | undefined = chunks.get(key);
+      if (staleChunk && !staleChunk.light) meshQueuePush(key);
       return;
     }
     // 写回 9 份光照（与 lighting.ts writeBack 语义一致：数组不足则扩容，_lit 置位）
     let ci = 0;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++, ci++) {
-      const ch: any = chunks.get(ckey(m.cx + dx, m.cz + dz));
+      const ch: Chunk | undefined = chunks.get(ckey(m.cx + dx, m.cz + dz));
       if (!ch || !ch.data) continue;
       const need = 256 * m.hmax;
       if (!ch.light || ch.light.length < need) {
@@ -257,32 +373,36 @@ function onWorkerMessage(w: any, m: any) {
         if (ch.light) nl.set(ch.light);
         ch.light = nl;
       }
-      ch.light.set(new Uint8Array(m.light[ci]), 0);
+      const lightBuffer = m.light[ci];
+      const version = pend.vers[ci];
+      if (!lightBuffer || version === undefined) continue;
+      ch.light.set(new Uint8Array(lightBuffer), 0);
       ch._lit = true;
       // 该 worker 现持有此区块的当前版数据+光照
-      pend.w._cver.set(ckey(m.cx + dx, m.cz + dz), ch.meshVer || 0);
+      pend.w._cver.set(ckey(m.cx + dx, m.cz + dz), version);
     }
     // 光源列表解析（与 lighting.ts wasm 路径相同布局：ci u32, t u32, x/y/z f32）
     const emit = new Uint8Array(m.emit);
     const emitF32 = new Float32Array(m.emit);
-    const ems: any[][] = [[], [], [], [], [], [], [], [], []];
+    const ems: Array<Array<{ x: number; y: number; z: number; t: number }>> = [[], [], [], [], [], [], [], [], []];
     for (let b = 0; b < emit.length; b += 20) {
       const ciE = emit[b] | (emit[b + 1] << 8) | (emit[b + 2] << 16) | (emit[b + 3] << 24);
       const t = emit[b + 4] | (emit[b + 5] << 8);
       const x = emitF32[b / 4 + 2], y = emitF32[b / 4 + 3], z = emitF32[b / 4 + 4];
-      if (ciE >= 0 && ciE < 9) ems[ciE].push({ x, y, z, t });
+      const bucket = ems[ciE];
+      if (bucket) bucket.push({ x, y, z, t });
     }
     for (let k = 0; k < 9; k++) {
-      const ch: any = chunks.get(ckey(m.cx + (k % 3) - 1, m.cz + ((k / 3) | 0) - 1));
-      if (ch) ch.emitters = ems[k];
+      const ch: Chunk | undefined = chunks.get(ckey(m.cx + (k % 3) - 1, m.cz + ((k / 3) | 0) - 1));
+      if (ch) ch.emitters = ems[k] ?? [];
     }
     // 光照就绪：接续网格派发（补光派发本身受每帧预算约束，消息量不会风暴）
-    const c: any = chunks.get(key);
+    const c: Chunk | undefined = chunks.get(key);
     if (c && c.data && !requestMesh(c, c.meshVer || 0)) meshQueuePush(key);
     return;
   }
   if (m.type === 'mesh') {
-    releaseInflight(w); // mesh 请求已回复（成功或失败均算完成）：释放占用
+    releaseInflight(w, m.rid); // mesh 请求已回复（成功或失败均算完成）
     const c = chunks.get(ckey(m.cx, m.cz));
     if (!c) return;
     if (m.fail) {
@@ -308,6 +428,89 @@ export function streamReady() { return stream.ready; }
 export function inflightGenCount() { return stream.inflightGen.size; }
 // 过期结果丢弃计数（gen 主线程已生成 / mesh 版本过期 / light 超时回退后的迟到回复）
 export function staleDiscards() { return stream.stats.stale; }
+
+// 只读流送诊断：用于性能报告，不参与调度决策。
+export function streamDiagnostics() {
+  return {
+    workers: stream.workers.length,
+    workerInflight: stream.workers.map((w) => w._inflight | 0),
+    queues: { gen: stream.genDone.length, mesh: stream.meshQueue.length, light: stream.lightPending.size },
+    stats: {
+      ...stream.stats,
+      dispatches: { ...stream.stats.dispatches },
+    },
+  };
+}
+
+export interface StreamFaultProbeResult {
+  duplicateSafe: boolean;
+  timeoutRecovered: boolean;
+  postFailureRecovered: boolean;
+  crashRecovered: boolean;
+  lateReplySafe: boolean;
+}
+
+/** Explicit autotest probe for request-ledger failure paths; never called during normal play. */
+export function runStreamFaultProbe(): StreamFaultProbeResult {
+  const makeWorker = (throws = false): StreamWorker => ({
+    _cver: new Map(), _inflight: 0, _nextRid: 1, _pending: new Map(), _requests: new Map(),
+    postMessage() { if (throws) throw new Error('injected post failure'); },
+  } as unknown as StreamWorker);
+  const timeoutKey = ckey(2147483001, -2147483001);
+  const crashKey = ckey(2147483002, -2147483002);
+  const originalReady = stream.ready;
+  const originalWorkers = stream.workers.slice();
+  let duplicateSafe = false, timeoutRecovered = false, postFailureRecovered = false, crashRecovered = false, lateReplySafe = false;
+  try {
+    const duplicateWorker = makeWorker();
+    const duplicateRid = dispatch(duplicateWorker, { type: 'gen', cx: 1, cz: -1 });
+    releaseInflight(duplicateWorker, duplicateRid);
+    releaseInflight(duplicateWorker, duplicateRid);
+    duplicateSafe = duplicateWorker._inflight === 0 && duplicateWorker._pending.size === 0 && duplicateWorker._requests.size === 0;
+
+    const timeoutWorker = makeWorker();
+    stream.inflightGen.add(timeoutKey);
+    const timeoutRid = dispatch(timeoutWorker, { type: 'gen', cx: 2147483001, cz: -2147483001 });
+    timeoutWorker._pending.set(timeoutRid, Date.now() - INFLIGHT_STALE_MS - 1);
+    pruneStale(timeoutWorker);
+    timeoutRecovered = timeoutWorker._inflight === 0 && !stream.inflightGen.has(timeoutKey)
+      && timeoutWorker._pending.size === 0 && timeoutWorker._requests.size === 0;
+
+    const throwWorker = makeWorker(true);
+    try { dispatch(throwWorker, { type: 'gen', cx: 2, cz: -2 }); } catch { /* expected */ }
+    postFailureRecovered = throwWorker._inflight === 0 && throwWorker._pending.size === 0 && throwWorker._requests.size === 0;
+
+    const crashWorker = makeWorker();
+    stream.workers.push(crashWorker);
+    stream.ready = true;
+    stream.inflightGen.add(crashKey);
+    const crashRid = dispatch(crashWorker, { type: 'gen', cx: 2147483002, cz: -2147483002 });
+    retireWorker(crashWorker);
+    crashRecovered = crashWorker._inflight === 0 && crashWorker._pending.size === 0 && crashWorker._requests.size === 0
+      && !stream.inflightGen.has(crashKey) && !stream.workers.includes(crashWorker);
+    releaseInflight(crashWorker, crashRid);
+    lateReplySafe = crashWorker._inflight === 0;
+  } finally {
+    stream.inflightGen.delete(timeoutKey);
+    stream.inflightGen.delete(crashKey);
+    stream.workers.length = 0;
+    stream.workers.push(...originalWorkers);
+    stream.ready = originalReady;
+  }
+  return { duplicateSafe, timeoutRecovered, postFailureRecovered, crashRecovered, lateReplySafe };
+}
+
+// Remove all main-thread bookkeeping for a chunk that was fully unloaded.
+// In-flight replies remain harmless because their request IDs are settled by
+// the worker message or timeout path.
+export function dropChunkState(key: string) {
+  stream.meshVer.delete(key);
+  stream.lightPending.delete(key);
+  stream.genDone = stream.genDone.filter(k => k !== key);
+  stream.meshQueue = stream.meshQueue.filter(k => k !== key);
+  stream.meshQueued.delete(key);
+  stream.inflightGen.delete(key);
+}
 
 // gen 完成队列取空（保留兼容导出：泵已内置于 pumpGenDone）
 export function drainGenDone(): string[] {

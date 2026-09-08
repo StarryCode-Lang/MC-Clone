@@ -10,16 +10,16 @@ export interface Chunk {
   data: Uint8Array | null;
   /** 光照解 256*(maxY+2)；未补光 / 被释放时为 null */
   light: Uint8Array | null;
-  /** 主线程网格（THREE.Mesh）与 worker 网格结果；未建时为 null（避免引入 three 类型依赖，用 unknown 兜底） */
-  mesh: any;
-  wmesh: any;
+  /** 主线程网格（THREE.Mesh）与 worker 网格结果；只暴露区块生命周期实际需要的最小接口。 */
+  mesh: THREE.Mesh | null;
+  wmesh: THREE.Mesh | null;
   /** 列最高方块 y / 顶块类型（远景 LOD 依赖） */
   maxY: number;
   tops: Int16Array | null;
   topType: Uint8Array | null;
   /** 悬浮柱底 / 底块类型（远景巨构侧壁依赖） */
-  bots?: Int16Array | null;
-  botType?: Uint8Array | null;
+  bots: Int16Array | null;
+  botType: Uint8Array | null;
   /** 远景归类：true = 由合并组网格负责 */
   lodFar: boolean;
   /** 数据曾被释放标记（重建时回放 chunkEdits 并复位） */
@@ -33,3 +33,5 @@ export interface Chunk {
   /** 网格派发帧号（worker 在途超 180 帧未建网时同步兜底） */
   meshDispatched?: number;
 }
+
+import type * as THREE from 'three';

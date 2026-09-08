@@ -1,0 +1,1144 @@
+{
+  "revision": "41def8495ab9e765991b572e5107dea46de52971",
+  "fileCount": 87,
+  "scope": "Git-tracked project files; generated dist and installed dependencies separately inspected, not audited line by line",
+  "cycles": [
+    [
+      "src/chest.ts",
+      "src/crafting.ts",
+      "src/creative.ts",
+      "src/entities.ts",
+      "src/fluid.ts",
+      "src/furnace.ts",
+      "src/fx.ts",
+      "src/input.ts",
+      "src/interaction.ts",
+      "src/inventory.ts",
+      "src/lighting.ts",
+      "src/main.ts",
+      "src/map.ts",
+      "src/menus.ts",
+      "src/mesher.ts",
+      "src/player.ts",
+      "src/save.ts",
+      "src/stream.ts",
+      "src/survival.ts",
+      "src/targeting.ts",
+      "src/touch.ts",
+      "src/weather.ts",
+      "src/wonder_fx.ts",
+      "src/world.ts"
+    ]
+  ],
+  "files": [
+    {
+      "file": ".gitignore",
+      "bytes": 83,
+      "lines": 7,
+      "sha256": "6de47000d16325542e6f2b6ee838aa509d5173a19a0ae844098c3820159c18a1",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": ".openai/hosting.json",
+      "bytes": 106,
+      "lines": 7,
+      "sha256": "15ab4bc286a23147601d86311fc0d917827cd83df749e40f58264d9c12ea3446",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "README.md",
+      "bytes": 2690,
+      "lines": 61,
+      "sha256": "c7591c9ccb1be602952cc663699813e3a73534f8e30a3de7afe6eaa2c0c6d314",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "dev.bat",
+      "bytes": 123,
+      "lines": 5,
+      "sha256": "60359f360905507066a953602a37c250ccf72bf78fd1f9257d8abef2ba82c345",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "docs/architecture.md",
+      "bytes": 3060,
+      "lines": 37,
+      "sha256": "3d9900181b9889c79a6635a582b84c8921afcb3bd6fca4e0ce7f1e1389e66be3",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "docs/minecraft-alignment.md",
+      "bytes": 8977,
+      "lines": 79,
+      "sha256": "d00e6b49a2c4894aea780e8e9eb8dce42157260378470332cfebf62e7b61ede0",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "index.html",
+      "bytes": 15936,
+      "lines": 274,
+      "sha256": "c5245f222fa7be05cf8aba1c289b3e46278eb5babf1ad75df00d790c19a1b987",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "package-lock.json",
+      "bytes": 37009,
+      "lines": 1151,
+      "sha256": "2297bd6ddca7e11c5ea834a2f1f1818c4bb7b0f6c6d895f9931ad4020cdfaf96",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "package.json",
+      "bytes": 663,
+      "lines": 24,
+      "sha256": "9682150fece0a69f7e14d6ef41a4e960bd0c66b275e92c129124cadf79c5314c",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "rust/mcvoxel/Cargo.lock",
+      "bytes": 151,
+      "lines": 8,
+      "sha256": "1d2b17132bf03f68b58b8e83597d05d722ce5dacdf0d47637800a0f74faa24a5",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "rust/mcvoxel/Cargo.toml",
+      "bytes": 195,
+      "lines": 15,
+      "sha256": "0b924e562dc1bc1ae1d32e44f75b15991c0911c45fcee7321d74fed47015951d",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "rust/mcvoxel/src/lib.rs",
+      "bytes": 5838,
+      "lines": 117,
+      "sha256": "be626436eba30a88f0b05f82b0b456016c53dec2119f4a3501c750b41d9303c8",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "rust/mcvoxel/src/lighting.rs",
+      "bytes": 14888,
+      "lines": 298,
+      "sha256": "be537854a10ab457bcc94473f009a2e43c8eea7626d525b8f5c0ffa29c11f899",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "rust/mcvoxel/src/mesher.rs",
+      "bytes": 29732,
+      "lines": 565,
+      "sha256": "321e3d8704df2c0940a739e5bfab78dc886f13207dc8c2255118b311ac28aa4e",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "rust/mcvoxel/src/noise.rs",
+      "bytes": 1855,
+      "lines": 53,
+      "sha256": "aa63666852548e36edc1d271654ccb4f5e74265769db6a624655f667a05209fe",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "rust/mcvoxel/src/worldgen.rs",
+      "bytes": 8557,
+      "lines": 173,
+      "sha256": "60e0a3e4b2ddf9483738413b965b98c9e718cadd3ea1bef1000ac400b0f0a9bf",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/atlas.ts",
+      "bytes": 20630,
+      "lines": 430,
+      "sha256": "4a3c815966e58821cb6c364de3fc5d20ac88d331851b85fe41f61ada352a8a05",
+      "imports": [
+        "three",
+        "./noise",
+        "./tileuv"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/audio.ts",
+      "bytes": 5896,
+      "lines": 119,
+      "sha256": "d7deff859d01c11eed1d0697591aeafa80af561133af67f71668f591893d1475",
+      "imports": [
+        "./config",
+        "./blocks",
+        "./render"
+      ],
+      "anyOccurrences": 2
+    },
+    {
+      "file": "src/blocks.ts",
+      "bytes": 18559,
+      "lines": 191,
+      "sha256": "44f01803ecce65a6cd6ea279ba156284c6b986480ed0b1b99a3dbc2fe29aac5b",
+      "imports": [
+        "./config"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/blocktables.ts",
+      "bytes": 4848,
+      "lines": 78,
+      "sha256": "8d9b4b1842b5a581e595799ee30346baf889e1e9f74b48baa48e2dd837c73709",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/cache.ts",
+      "bytes": 8029,
+      "lines": 203,
+      "sha256": "aad5ba58c940d4830b0f7fb64b2d4733f00b2bdc678439a981454bf06911deb9",
+      "imports": [
+        "./chunkcodec.ts"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/chest.ts",
+      "bytes": 9372,
+      "lines": 232,
+      "sha256": "e866ef80c07a224d5464d04224dee8669640fdbad2f64c8a123d7525d5762503",
+      "imports": [
+        "./blocks",
+        "./config",
+        "./blocks",
+        "./world",
+        "./blocks",
+        "./inventory",
+        "./creative",
+        "./creative",
+        "./player",
+        "./input",
+        "./savedata",
+        "./audio",
+        "./fx"
+      ],
+      "anyOccurrences": 4
+    },
+    {
+      "file": "src/chunkcodec.ts",
+      "bytes": 3366,
+      "lines": 87,
+      "sha256": "faa62248c7de005a74f5906fa1941d80d5e29f4ac747cfc46180af161e739d26",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/chunktypes.ts",
+      "bytes": 1738,
+      "lines": 36,
+      "sha256": "531e56914b1f68eee781bf4ccae6b20e0c57c32b6995d7deadba583d06ab0ce3",
+      "imports": [],
+      "anyOccurrences": 2
+    },
+    {
+      "file": "src/config.ts",
+      "bytes": 19370,
+      "lines": 223,
+      "sha256": "00f6f7e660d21b8bde5c35e2a067ad66bb7ba51b2fcf327557ffa39a906fdf93",
+      "imports": [],
+      "anyOccurrences": 35
+    },
+    {
+      "file": "src/crafting.ts",
+      "bytes": 6973,
+      "lines": 135,
+      "sha256": "bb32af0175eaac9958e99ed833acfd39a5abd417c6fee062bdc4cf957c3832e0",
+      "imports": [
+        "./blocks",
+        "./config",
+        "./blocks",
+        "./inventory",
+        "./creative",
+        "./player",
+        "./input",
+        "./audio",
+        "./savedata"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/creative.ts",
+      "bytes": 20944,
+      "lines": 621,
+      "sha256": "9a8e71af513207083a1a49c27485613ac5970d42a34a8298a19c78afd871a7be",
+      "imports": [
+        "./blocks",
+        "three",
+        "./config",
+        "./blocks",
+        "./player",
+        "./inventory",
+        "./input",
+        "./audio"
+      ],
+      "anyOccurrences": 3
+    },
+    {
+      "file": "src/device.ts",
+      "bytes": 444,
+      "lines": 9,
+      "sha256": "55c4a861536550ad007098c098925c27c76a3efdeadd9687a02cc13653dc68dd",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/entities.ts",
+      "bytes": 19581,
+      "lines": 387,
+      "sha256": "a97721809fa869c2ae124525be8f7f1a4fecf6dba42e9e0bb03d61dbec22ef6d",
+      "imports": [
+        "./blocks",
+        "three",
+        "./config",
+        "./blocks",
+        "./worldgen",
+        "./world",
+        "./lighting",
+        "./render",
+        "./fx",
+        "./player",
+        "./interaction",
+        "./survival",
+        "./savedata",
+        "./audio"
+      ],
+      "anyOccurrences": 3
+    },
+    {
+      "file": "src/fluid.ts",
+      "bytes": 7438,
+      "lines": 183,
+      "sha256": "a21203d20180972c37a7c2ca4f8e8b371f59ebe471dd7bf2a96f84d28f2ecd3c",
+      "imports": [
+        "./blocks",
+        "./world"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/furnace.ts",
+      "bytes": 15289,
+      "lines": 349,
+      "sha256": "7e2807e8df213056b30068ae1fc6085f35f88adb24145d96a7a557ba5abddadb",
+      "imports": [
+        "./blocks",
+        "./config",
+        "./blocks",
+        "./inventory",
+        "./creative",
+        "./player",
+        "./input",
+        "./savedata",
+        "./audio",
+        "./fx",
+        "./chest"
+      ],
+      "anyOccurrences": 4
+    },
+    {
+      "file": "src/fx.ts",
+      "bytes": 17924,
+      "lines": 385,
+      "sha256": "c64a242cf7981500e9a0deb4f936876bc56edc3d8ff55ff3b09b8780ab60e5b7",
+      "imports": [
+        "./creative",
+        "./blocks",
+        "three",
+        "./config",
+        "./blocks",
+        "./atlas",
+        "./world",
+        "./mesher",
+        "./render",
+        "./player",
+        "./inventory",
+        "./menus",
+        "./entities",
+        "./interaction",
+        "./audio",
+        "./survival"
+      ],
+      "anyOccurrences": 3
+    },
+    {
+      "file": "src/globals.d.ts",
+      "bytes": 107,
+      "lines": 7,
+      "sha256": "1be4b844b825abbd724b9b6b19fb71032d6aeaa140d9b1372a9e27ae04e62890",
+      "imports": [],
+      "anyOccurrences": 3
+    },
+    {
+      "file": "src/input.ts",
+      "bytes": 7928,
+      "lines": 190,
+      "sha256": "b7131cad8fb6164b35c9514e066aa86e5ff059aae6dcc12e4126398ab924cc85",
+      "imports": [
+        "./config",
+        "./render",
+        "./fx",
+        "./player",
+        "./inventory",
+        "./creative",
+        "./map",
+        "./interaction",
+        "./chest",
+        "./crafting",
+        "./save",
+        "./audio",
+        "./survival",
+        "./device"
+      ],
+      "anyOccurrences": 2
+    },
+    {
+      "file": "src/interaction.ts",
+      "bytes": 14897,
+      "lines": 331,
+      "sha256": "53ecadccd20349b6e4302c9911dcfa64d98ff895cc79925c3ce3c65bf58b6124",
+      "imports": [
+        "./blocks",
+        "./mining",
+        "three",
+        "./config",
+        "./blocks",
+        "./world",
+        "./render",
+        "./targeting",
+        "./fx",
+        "./player",
+        "./inventory",
+        "./creative",
+        "./menus",
+        "./entities",
+        "./input",
+        "./chest",
+        "./furnace",
+        "./player",
+        "./savedata",
+        "./audio"
+      ],
+      "anyOccurrences": 1
+    },
+    {
+      "file": "src/inventory.ts",
+      "bytes": 8255,
+      "lines": 193,
+      "sha256": "dd609ea690d1a36abc97466fc1eb2ad789c7eb4e17f113b069daa3cfa035ad63",
+      "imports": [
+        "three",
+        "./config",
+        "./blocks",
+        "./atlas",
+        "./mesher",
+        "./render",
+        "./creative",
+        "./menus",
+        "./map"
+      ],
+      "anyOccurrences": 2
+    },
+    {
+      "file": "src/lighting.ts",
+      "bytes": 8181,
+      "lines": 205,
+      "sha256": "9f5e4b1c43cf89f75a807670afe624329d34379ec312ee9e767d6bdd1b9c7254",
+      "imports": [
+        "./config",
+        "./blocks",
+        "./world",
+        "./wasm/registry"
+      ],
+      "anyOccurrences": 5
+    },
+    {
+      "file": "src/main.ts",
+      "bytes": 44277,
+      "lines": 759,
+      "sha256": "28d67bd0df1d5be503b932266ef36da2df8cb1154b9b493905c0924b035ad697",
+      "imports": [
+        "./config",
+        "./config",
+        "./blocks",
+        "./worldgen",
+        "./world",
+        "./lighting",
+        "./mesher",
+        "./render",
+        "./targeting",
+        "./wasm/wasm",
+        "./stream",
+        "./cache",
+        "./save",
+        "./fx",
+        "./weather",
+        "./player",
+        "./inventory",
+        "./creative",
+        "./map",
+        "./entities",
+        "./input",
+        "./interaction",
+        "./furnace",
+        "./fluid",
+        "./survival",
+        "./touch",
+        "./wonder_fx"
+      ],
+      "anyOccurrences": 5
+    },
+    {
+      "file": "src/map.ts",
+      "bytes": 15913,
+      "lines": 325,
+      "sha256": "eea436d3a1ecda3a9e04b8d8a79579d155c5b9f5fa18af7090207f84d62d2caa",
+      "imports": [
+        "three",
+        "./config",
+        "./worldgen",
+        "./render",
+        "./weather",
+        "./player",
+        "./inventory",
+        "./creative",
+        "./input"
+      ],
+      "anyOccurrences": 1
+    },
+    {
+      "file": "src/menus.ts",
+      "bytes": 14103,
+      "lines": 217,
+      "sha256": "64bbad3ce48188a1be810760793382f1ddf51b8beead9c6cf0deb3a7cfb5f30a",
+      "imports": [
+        "./config",
+        "three",
+        "./config",
+        "./render",
+        "./blocks",
+        "./inventory",
+        "./input",
+        "./config",
+        "./save",
+        "./device"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/mesher.ts",
+      "bytes": 68773,
+      "lines": 1251,
+      "sha256": "a785709434bb9f141ea2e6b1b0052fd36b75fbb19ac468c8898a936278c2da07",
+      "imports": [
+        "three",
+        "./config",
+        "./blocks",
+        "./noise",
+        "./atlas",
+        "./tileuv",
+        "./worldgen",
+        "./world",
+        "./lighting",
+        "./render",
+        "./player",
+        "./wasm/registry",
+        "./stream",
+        "./cache",
+        "./worldgen",
+        "./main",
+        "three/webgpu",
+        "three/tsl"
+      ],
+      "anyOccurrences": 23
+    },
+    {
+      "file": "src/mining.ts",
+      "bytes": 3041,
+      "lines": 57,
+      "sha256": "b8c72d4b521b02bb905837fbdc5adca1b201dd869a0b91c334861a082965d4d3",
+      "imports": [
+        "./blocks"
+      ],
+      "anyOccurrences": 3
+    },
+    {
+      "file": "src/noise.ts",
+      "bytes": 1427,
+      "lines": 37,
+      "sha256": "568cc27c270b2e73fa474e7eca2a7ee22b365b7b930c4ca08ed1e981f1d58841",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/player.ts",
+      "bytes": 10579,
+      "lines": 207,
+      "sha256": "215aa3790b573baa7a59c45bae22a08c27b371ab476ae922fec2cfd55a5858d7",
+      "imports": [
+        "three",
+        "./config",
+        "./blocks",
+        "./worldgen",
+        "./world",
+        "./creative",
+        "./menus",
+        "./input",
+        "./touch_state",
+        "./audio",
+        "./survival"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/render.ts",
+      "bytes": 7375,
+      "lines": 142,
+      "sha256": "75b3cdcb5d1c7ab5c26a1e84e7d4663500d70605650ebc1e8d4bf57face8c6b8",
+      "imports": [
+        "three/webgpu",
+        "three/tsl",
+        "./config",
+        "./noise",
+        "./atlas",
+        "three/tsl",
+        "three/addons/tsl/display/SMAANode.js"
+      ],
+      "anyOccurrences": 2
+    },
+    {
+      "file": "src/save.ts",
+      "bytes": 9107,
+      "lines": 203,
+      "sha256": "542c76831e04a02284e534f683737546a5f6513e28f2b0b9a2a6107542964016",
+      "imports": [
+        "./config",
+        "./config",
+        "./world",
+        "./player",
+        "./inventory",
+        "./weather",
+        "./savedata"
+      ],
+      "anyOccurrences": 14
+    },
+    {
+      "file": "src/savedata.ts",
+      "bytes": 4218,
+      "lines": 96,
+      "sha256": "ca65cdf7a303b5a48d08b08f60f6ee2877eb1f39b5d7133b9c9b5e1ca1384e96",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/stream.ts",
+      "bytes": 18293,
+      "lines": 338,
+      "sha256": "8f4e36e7780e17d1bae75252996d28feaed3a2a85d145234e2a2cf1894367e57",
+      "imports": [
+        "./config",
+        "./world",
+        "./chunktypes",
+        "./mesher",
+        "./lighting",
+        "./player"
+      ],
+      "anyOccurrences": 23
+    },
+    {
+      "file": "src/survival.ts",
+      "bytes": 6608,
+      "lines": 139,
+      "sha256": "eee46784135c65d22cce24548ddab6c0b80b603e8c1374fa9c646533e46c2391",
+      "imports": [
+        "./config",
+        "./blocks",
+        "./worldgen",
+        "./world",
+        "./weather",
+        "./player",
+        "./creative",
+        "./menus",
+        "./input",
+        "./interaction",
+        "./audio"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/targeting.ts",
+      "bytes": 3008,
+      "lines": 64,
+      "sha256": "93843a11f920e50df8149bd34e1fdda3d96188556b4f7b3780c66223446cd733",
+      "imports": [
+        "three",
+        "./blocks",
+        "./noise",
+        "./world",
+        "./render"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/tileuv.ts",
+      "bytes": 1033,
+      "lines": 23,
+      "sha256": "47d36b8d99574aac9c670b30bb5112f25f920003f6ee76600912ee9e567ea1d1",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/touch.ts",
+      "bytes": 22058,
+      "lines": 450,
+      "sha256": "bcd67060949a3bdb0a7fc29f11c340ab25f466a193794508647862967ac5df28",
+      "imports": [
+        "./player",
+        "./config",
+        "./device",
+        "./touch_state",
+        "./input",
+        "./interaction",
+        "./audio",
+        "./crafting",
+        "./creative",
+        "./chest",
+        "./furnace",
+        "./map",
+        "./save"
+      ],
+      "anyOccurrences": 2
+    },
+    {
+      "file": "src/touch_state.ts",
+      "bytes": 567,
+      "lines": 21,
+      "sha256": "471b826a3184b46da4ac31c6be978428bd3021cbf52d755d620c01509a495e36",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/wasm/kernel.ts",
+      "bytes": 7308,
+      "lines": 130,
+      "sha256": "e2e54f287034df85bd51a2eb74bdfbbbd25e5c9539906ab7569ac0c9be6fd188",
+      "imports": [
+        "./mcvoxel.wasm?url",
+        "../blocks"
+      ],
+      "anyOccurrences": 5
+    },
+    {
+      "file": "src/wasm/mcvoxel.wasm",
+      "bytes": 59291,
+      "lines": null,
+      "sha256": "f3c7f8fa490311a755dfbd4cff431f4df021e04154a30366734352ce58bee88a",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/wasm/registry.ts",
+      "bytes": 283,
+      "lines": 8,
+      "sha256": "7eba2f4d23fd05bec863b55e80f4016825e2bcd38c64d7587b0ebe68555cf90c",
+      "imports": [],
+      "anyOccurrences": 3
+    },
+    {
+      "file": "src/wasm/wasm.ts",
+      "bytes": 890,
+      "lines": 26,
+      "sha256": "ab728215079c876e7958b5e194691fbf168987fb3f4371d15763c66ba42c0d67",
+      "imports": [
+        "./kernel",
+        "./registry",
+        "../config"
+      ],
+      "anyOccurrences": 4
+    },
+    {
+      "file": "src/wasm/worker.ts",
+      "bytes": 7756,
+      "lines": 162,
+      "sha256": "9b588925f0f3ac63a0c0a35df405599e423968f4249b500a61bd5a0c03e1c266",
+      "imports": [
+        "../config",
+        "./kernel",
+        "./registry",
+        "../worldgen"
+      ],
+      "anyOccurrences": 7
+    },
+    {
+      "file": "src/weather.ts",
+      "bytes": 5991,
+      "lines": 120,
+      "sha256": "b1cb1748b028c7ebf9940724c477611d0c03db7fd733071bd34537085455385b",
+      "imports": [
+        "three",
+        "./config",
+        "./render",
+        "./creative"
+      ],
+      "anyOccurrences": 2
+    },
+    {
+      "file": "src/wonder_fx.ts",
+      "bytes": 4813,
+      "lines": 108,
+      "sha256": "56efed2f5ef255d02016deb3b864c97a53a68148cf30f52a4a22f1c8f233d162",
+      "imports": [
+        "three",
+        "./config",
+        "./noise",
+        "./player",
+        "./render",
+        "./worldgen"
+      ],
+      "anyOccurrences": 2
+    },
+    {
+      "file": "src/world.ts",
+      "bytes": 8641,
+      "lines": 168,
+      "sha256": "4614cfee72c463a744f38776c565950c1c5c6e03eda1a1696e667ad9abc031b3",
+      "imports": [
+        "./config",
+        "./blocks",
+        "./worldgen",
+        "./lighting",
+        "./mesher",
+        "./wasm/registry",
+        "./savedata",
+        "./fluid",
+        "./chunktypes"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "src/worldgen.ts",
+      "bytes": 51786,
+      "lines": 974,
+      "sha256": "3af2281098950fe3533a4a9f0f4cba0de8b6135e5dce5517c04c438cede1fc4a",
+      "imports": [
+        "./config",
+        "./blocks",
+        "./noise",
+        "./wasm/registry"
+      ],
+      "anyOccurrences": 4
+    },
+    {
+      "file": "start.bat",
+      "bytes": 162,
+      "lines": 6,
+      "sha256": "5b3920a332145b96ad0cac1601388f5c055a557f16ad1c11d660b97a3b20f800",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "test/artifacts/fantasy-audit.json",
+      "bytes": 875,
+      "lines": 44,
+      "sha256": "f3ba974506333ec2737e867c6ec0bf8da7f9e40d0ff2d6642c9e8e3a2672b1d4",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "test/artifacts/fantasy-viewpoints/audit.json",
+      "bytes": 1836,
+      "lines": 95,
+      "sha256": "416a3b70b83d530a4324389eb4d58bb01ef9c4909059cbc5137be500ca39bddc",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "test/artifacts/render-audit.json",
+      "bytes": 2001,
+      "lines": 101,
+      "sha256": "eb6b5dec107c0c5e6595cfe5fc4a728eb35dbdcb9c608c0755ca1970b77b19bd",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "test/compass_check.js",
+      "bytes": 2195,
+      "lines": 40,
+      "sha256": "8ffff36046fcb66e3e1c39cd97a6a1a7cf4f43c7025032c44b10ab3e7caed1f9",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "test/fantasy_audit.mjs",
+      "bytes": 5637,
+      "lines": 120,
+      "sha256": "3e5918f1cf93f927d6e1db0d5289c671b3dafe64b20b1660cc642eed3e3bca50",
+      "imports": [
+        "node:child_process",
+        "node:fs/promises",
+        "node:path",
+        "node:assert/strict",
+        "/src/render.ts",
+        "/src/world.ts",
+        "/src/player.ts",
+        "/src/render.ts"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "test/fantasy_viewpoints_audit.mjs",
+      "bytes": 5845,
+      "lines": 107,
+      "sha256": "5ec3fec4f5bccf7f1bd31a31721a017ad5bc7b588a6c22fe0cba42aa77186e14",
+      "imports": [
+        "node:child_process",
+        "node:fs/promises",
+        "node:path",
+        "node:assert/strict",
+        "/src/player.ts",
+        "/src/config.ts",
+        "/src/render.ts",
+        "/src/world.ts",
+        "/src/player.ts",
+        "/src/mesher.ts"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "test/gameplay_contracts.ts",
+      "bytes": 3966,
+      "lines": 57,
+      "sha256": "01d191209d6ca6852083d30f32e8db62f137e1c37a26a5e78cff0a98e2f84180",
+      "imports": [
+        "node:assert/strict",
+        "../src/blocks",
+        "../src/mining",
+        "../src/tileuv",
+        "../src/worldgen",
+        "../src/config"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "test/render_audit.mjs",
+      "bytes": 10014,
+      "lines": 135,
+      "sha256": "d1a476469661fced497691e63ca42fe2a2771ee0fc610c6ad9c4b00b8173c355",
+      "imports": [
+        "node:child_process",
+        "node:fs/promises",
+        "node:path",
+        "node:assert/strict",
+        "/src/wasm/kernel.ts",
+        "/src/render.ts",
+        "/src/blocks.ts",
+        "/src/creative.ts",
+        "/src/player.ts",
+        "/src/world.ts",
+        "/src/world.ts",
+        "/src/render.ts",
+        "/src/player.ts",
+        "/src/config.ts",
+        "/src/world.ts",
+        "/src/mesher.ts",
+        "/src/blocks.ts",
+        "/src/creative.ts"
+      ],
+      "anyOccurrences": 1
+    },
+    {
+      "file": "test/run_all.mjs",
+      "bytes": 1820,
+      "lines": 34,
+      "sha256": "8c0d200d1fcfe264d3b11ac54d930a3d1a1643852a89f6955fb5427a55cce07f",
+      "imports": [
+        "node:child_process",
+        "node:fs",
+        "node:path",
+        "node:url"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "test/run_autotest.mjs",
+      "bytes": 6350,
+      "lines": 142,
+      "sha256": "35922aa77bb1672a0226efee5cf97445d74d5e65d67c4de592cdb48fc7f24cc1",
+      "imports": [
+        "node:child_process",
+        "node:fs",
+        "node:os",
+        "node:path",
+        "node:url"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "test/run_contracts.mjs",
+      "bytes": 787,
+      "lines": 20,
+      "sha256": "d7fecfef901c137788b1f43d9624442b58cb1c6518287569050fed5cda94d5bb",
+      "imports": [
+        "rolldown",
+        "node:fs/promises",
+        "node:url",
+        "node:path"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "test/touch_audit.mjs",
+      "bytes": 4536,
+      "lines": 101,
+      "sha256": "c2c86f16ffd124474a0453d130198da09c9a4b3ca312af26e4bd971990505f84",
+      "imports": [
+        "node:child_process",
+        "node:fs",
+        "node:os",
+        "node:path",
+        "node:url"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "tools/bench_node.mjs",
+      "bytes": 13704,
+      "lines": 266,
+      "sha256": "5b846b71342044eaa5a3510d6ad9ac194025269073016c083ca3c21e4e666f59",
+      "imports": [
+        "node:fs"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "tools/build_wasm.mjs",
+      "bytes": 782,
+      "lines": 16,
+      "sha256": "fa37d5632120b1e2c7aa23348dbf172ec2e9d8cf9510bd89a65d8641686a48be",
+      "imports": [
+        "node:child_process",
+        "node:fs",
+        "node:path"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "tools/cache_codec_test.mjs",
+      "bytes": 3551,
+      "lines": 77,
+      "sha256": "f8e5906b1bbcfea3bc5718ee3c1b49ac08f3278779c7117d4a4f95e6a7f2925f",
+      "imports": [
+        "../src/chunkcodec.ts"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "tools/delta_test.mjs",
+      "bytes": 8172,
+      "lines": 161,
+      "sha256": "18fd23ace765d2bd71093e2cb95e08c92e7213d9a15819730a132edff5c2699b",
+      "imports": [
+        "node:fs"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "tools/mesh_stats.mjs",
+      "bytes": 6188,
+      "lines": 124,
+      "sha256": "9625d64ad6c0d80f745bba81f1b365f292ca358f8f97b3e3a70f899c4e5c4934",
+      "imports": [
+        "node:fs"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "tools/parity_baseline.json",
+      "bytes": 783,
+      "lines": 55,
+      "sha256": "bbdcb2c3d7c07f8bd547d8907abf44f1df0c3629987423696eb8892d90aeb93f",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "tools/parity_entry_impl.ts",
+      "bytes": 2751,
+      "lines": 47,
+      "sha256": "c3008c609b089635ba180b7e6d40ee86fd1ef1a2b987e983febcd7073bc59cac",
+      "imports": [
+        "../src/worldgen"
+      ],
+      "anyOccurrences": 1
+    },
+    {
+      "file": "tools/save_roundtrip_test.mjs",
+      "bytes": 8592,
+      "lines": 155,
+      "sha256": "e2db0447c5e62569d33b656ec071bef6171e4fb5bdea53e98d20e3f75eafcde9",
+      "imports": [
+        "../src/savedata.ts"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "tools/structure_parity_check.mjs",
+      "bytes": 3283,
+      "lines": 59,
+      "sha256": "75dedde3a8c5f049837e47770d99e7d87cf01230729a6ce15673d5841005e898",
+      "imports": [
+        "node:fs",
+        "node:path",
+        "node:url"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "tools/table_drift_check.mjs",
+      "bytes": 9105,
+      "lines": 168,
+      "sha256": "b0c3e1efb673092692e5e394484688416f1bb4140eccc13a29354d78fe82697a",
+      "imports": [
+        "node:fs",
+        "node:path",
+        "node:url"
+      ],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "tsconfig.json",
+      "bytes": 355,
+      "lines": 16,
+      "sha256": "d7271da60ab71d3b9f5c079e4decc89663622ea4a90fdc9116ce5e2a5d37038a",
+      "imports": [],
+      "anyOccurrences": 0
+    },
+    {
+      "file": "vite.config.ts",
+      "bytes": 213,
+      "lines": 11,
+      "sha256": "5d160ff54202438f501d8e766dcfd3c3952b8e47af97c2e0212c60ee6b001d49",
+      "imports": [
+        "vite"
+      ],
+      "anyOccurrences": 0
+    }
+  ]
+}

@@ -2,8 +2,12 @@
 // 环境 shim 由打包 banner 注入（在模块求值前执行）
 declare const process: any;
 import { genChunkData, SPAWN, crystalCenter, citadelCenter, zigguratCenter, continentCenter } from '../src/worldgen';
+import { WORLDGEN_VERSION } from '../src/config';
 const H = 512;
-function findCenter(centerFn, x0, z0) {
+type Center = { x: number; z: number; [field: string]: number };
+type Region = { name: string; cx0: number; cz0: number; n: number };
+type RegionResult = { name: string; cols: number; hash: string };
+function findCenter(centerFn: (rx: number, rz: number) => Center | null, x0: number, z0: number): Center | null {
   for (let rz = z0; rz <= z0 + 24; rz++) for (let rx = x0; rx <= x0 + 24; rx++) {
     const s = centerFn(rx, rz);
     if (s) return s;
@@ -14,16 +18,16 @@ const crystal = findCenter(crystalCenter, Math.floor((SPAWN.x + 200) / 512), Mat
 const citadel = findCenter(citadelCenter, Math.floor((SPAWN.x + 300) / 320), Math.floor((SPAWN.z + 300) / 320));
 const ziggurat = findCenter(zigguratCenter, Math.floor((SPAWN.x + 250) / 288), Math.floor((SPAWN.z + 250) / 288));
 const continent = findCenter(continentCenter, Math.floor((SPAWN.x + 450) / 448), Math.floor((SPAWN.z + 450) / 448));
-const regions = [
+const regions: Region[] = [
   { name: 'spawn', cx0: Math.floor(SPAWN.x / 16) - 16, cz0: Math.floor(SPAWN.z / 16) - 16, n: 32 },
   crystal ? { name: 'crystal', cx0: Math.floor(crystal.x / 16) - 16, cz0: Math.floor(crystal.z / 16) - 16, n: 32 } : null,
   citadel ? { name: 'citadel', cx0: Math.floor(citadel.x / 16) - 16, cz0: Math.floor(citadel.z / 16) - 16, n: 32 } : null,
   ziggurat ? { name: 'ziggurat', cx0: Math.floor(ziggurat.x / 16) - 16, cz0: Math.floor(ziggurat.z / 16) - 16, n: 32 } : null,
   continent ? { name: 'continent', cx0: Math.floor(continent.x / 16) - 16, cz0: Math.floor(continent.z / 16) - 16, n: 32 } : null,
-].filter(Boolean);
-const results = { seed: process.env.PARITY_SEED || '1337', spawn: SPAWN,
+].filter((region): region is Region => region !== null);
+const results = { seed: process.env.PARITY_SEED || '1337', worldgenVersion: WORLDGEN_VERSION, spawn: SPAWN,
   centers: { crystal: crystal && { x: crystal.x, z: crystal.z }, citadel: citadel && { x: citadel.x, z: citadel.z },
-    ziggurat: ziggurat && { x: ziggurat.x, z: ziggurat.z }, continent: continent && { x: continent.x, z: continent.z } }, regions: [] };
+    ziggurat: ziggurat && { x: ziggurat.x, z: ziggurat.z }, continent: continent && { x: continent.x, z: continent.z } }, regions: [] as RegionResult[] };
 for (const reg of regions) {
   let h = 0x811c9dc5, cols = 0;
   for (let cz = reg.cz0; cz < reg.cz0 + reg.n; cz++) for (let cx = reg.cx0; cx < reg.cx0 + reg.n; cx++) {

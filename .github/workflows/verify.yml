@@ -1,0 +1,52 @@
+name: verify
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.x'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run typecheck:data
+      - run: npm run typecheck:worldgen
+      - run: npm run typecheck:worker
+      - run: npm run typecheck:wasm
+      - run: npm run build
+      - run: node tools/table_drift_check.mjs
+      - run: node tools/cache_codec_test.mjs
+      - run: node tools/save_roundtrip_test.mjs
+      - run: node tools/save_transaction_test.mjs
+      - run: node tools/stack_ops_test.mjs
+      - run: node tools/worldgen_wasm_parity_test.mjs
+      - run: node tools/render_recovery_test.mjs
+      - run: node tools/delta_test.mjs
+      - run: mkdir -p node_modules/.tmp
+      - run: node tools/structure_parity_check.mjs node_modules/.tmp/parity-ci.json --baseline tools/parity_baseline.json
+
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.x'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: npm ci
+      - run: node tools/build_wasm.mjs
+      - run: git diff --exit-code -- src/wasm/mcvoxel.wasm
+      - run: node tools/delta_test.mjs
+      - run: npm run typecheck

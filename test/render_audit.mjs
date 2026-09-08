@@ -5,7 +5,12 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 const root=path.resolve('.'), out=path.join(root,'test/artifacts');
+const commitSha=(()=>{try{return execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();}catch{return 'unknown';}})();
+const worktreeDirty=(()=>{try{return !!execFileSync('git',['status','--porcelain'],{cwd:root,encoding:'utf8'}).trim();}catch{return true;}})();
+const wasmSha=await fs.readFile(path.join(root,'src/wasm/mcvoxel.wasm')).then(b=>crypto.createHash('sha256').update(b).digest('hex')).catch(()=> 'missing');
 await fs.mkdir(out,{recursive:true});
 const profile=path.join(root,'node_modules/.tmp','render-audit-'+Date.now());
 const chrome=process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -29,7 +34,8 @@ try {
   for (const [label,query] of [['wasm','pool=0'],['js','nowasm=1&pool=0'],['worker','pool=1'],['auto','pool=0']]) {
     await send('Page.navigate',{url:`http://localhost:${port}/?demo=1&fresh=1&rd=6&time=6000&gl2=${label==='auto'?0:1}&smaa=0&${query}`});
     await until(()=>evaluate('!!window.GAME'),60000);await pause(4000);
-    const coverage=await evaluate(`(async()=>{
+    const runtime=await evaluate(`(async()=>{const c=await import('/src/config.ts');const s=await import('/src/stream.ts');const w=await import('/src/wasm/wasm.ts');return {requestedRd:new URLSearchParams(location.search).get('rd'),effectiveRd:c.RD,seed:c.SEED,fantasy:c.FANTASY_WORLD,wasm:!!w.W,workerReady:!!s.stream?.workers?.length};})()`);
+    const coverage=label==='js'?{skipped:true,backend:'js'}:await evaluate(`(async()=>{
       const {loadKernel}=await import('/src/wasm/kernel.ts');const K=await loadKernel(1337,34);
       const n=16*16*512;K.data.fill(0);K.light.fill(255);const a=K.data.subarray(4*n,5*n);
       let expected=0,actual=0;
@@ -109,7 +115,7 @@ try {
     })()`);
     assert.equal(stability.forcedHidden,0,`${label}: terrain was forcibly hidden during camera rotation`);
     assert.equal(stability.handoffGaps,0,`${label}: ${stability.handoffGaps} uncovered LOD handoff frames ${JSON.stringify(stability.gapSamples)}`);
-    results.push({label,coverage,...details,stability});
+    results.push({label,requested:Object.fromEntries(new URLSearchParams(`rd=6&time=6000&gl2=${label==='auto'?0:1}&smaa=0&${query}`)),runtime,coverage,...details,stability,commitSha,worktreeDirty,wasmSha});
     const shot=await send('Page.captureScreenshot',{format:'png'});
     await fs.writeFile(path.join(out,`world-${label}.png`),Buffer.from(shot.data,'base64'));
     if(label==='wasm') {

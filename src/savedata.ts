@@ -2,94 +2,166 @@
  * 存档数据编解码（纯函数、零依赖，可被 node 单测直接加载）
  * chunkEdits: Map("cx,cz" → Map(格索引→方块ID)) ⇄ 紧凑 JSON（扁平 [i0,t0,i1,t1,...] 省键名）
  */
+import type { EntityLike, EntitySave, FurnaceSave, ItemStack, SaveData, SerializedEntity, SerializedFurnace, SerializedSlot } from './types';
 
 /* —— 玩家编辑记录（写档）—— */
-export function serializeEdits(edits) {
-  const out = {};
+export function serializeEdits(edits: Map<string, Map<number, number>>): Record<string, number[]> {
+  const out: Record<string, number[]> = {};
   for (const [k, m] of edits) {
-    const arr = [];
+    const arr: number[] = [];
     for (const [i, t] of m) { arr.push(i, t); }
     out[k] = arr;
   }
   return out;
 }
 /* —— 玩家编辑记录（读档，返回新 Map）—— */
-export function deserializeEdits(obj) {
-  const edits = new Map();
+export function deserializeEdits(obj: unknown): Map<string, Map<number, number>> {
+  const edits = new Map<string, Map<number, number>>();
   if (!obj || typeof obj !== 'object') return edits;
-  for (const k in obj) {
-    const arr = obj[k];
-    if (!Array.isArray(arr)) continue;
-    const m = new Map();
-    for (let i = 0; i + 1 < arr.length; i += 2) m.set(arr[i], arr[i + 1]);
+  const source = obj as Record<string, unknown>;
+  for (const k in source) {
+    const arr = source[k];
+    if (!/^-?\d+,-?\d+$/.test(k) || !Array.isArray(arr) || arr.length % 2) continue;
+    const m = new Map<number, number>();
+    for (let i = 0; i + 1 < arr.length; i += 2) {
+      const idx = arr[i], type = arr[i + 1];
+      if (Number.isInteger(idx) && idx >= 0 && idx < 16 * 16 * 512 && Number.isInteger(type) && type >= 0 && type <= 255) m.set(idx, type);
+    }
     edits.set(k, m);
   }
   return edits;
 }
 /* —— 物品格子 ⇄ 紧凑数组（[type,count] 或 0=空）—— */
-export function serializeSlots(slots) { return slots.map(s => (s ? [s.type, s.count] : 0)); }
-export function deserializeSlots(arr, n = 9) {
-  const out = new Array(n).fill(null);
+export function serializeSlots(slots: Array<ItemStack | null>): SerializedSlot[] {
+  return slots.map(s => (s ? [s.type, s.count] as [number, number] : 0));
+}
+export function validSlot(e: unknown): e is [number, number] {
+  return Array.isArray(e) && e.length === 2 && Number.isInteger(e[0]) && e[0] >= 0 && e[0] <= 255 && Number.isInteger(e[1]) && e[1] >= 1 && e[1] <= 64;
+}
+export function deserializeSlots(arr: unknown, n = 9): Array<ItemStack | null> {
+  const out: Array<ItemStack | null> = new Array(n).fill(null);
   if (Array.isArray(arr)) {
     for (let i = 0; i < Math.min(n, arr.length); i++) {
       const e = arr[i];
-      out[i] = e && e.length === 2 ? { type: e[0], count: e[1] } : null;
+      out[i] = validSlot(e) ? { type: e[0], count: e[1] } : null;
     }
   }
   return out;
 }
 /* —— 熔炉状态 ⇄ 紧凑数组（["x,y,z" → [输入,燃料,产出,进度,燃烧剩余,燃烧总量]]，槽位为 [type,count] 或 0）—— */
-export function serializeFurnaces(map) {
-  const out = {};
-  const r2 = v => Math.round(v * 100) / 100; // 浮点取两位，保持 JSON 稳定
+export function serializeFurnaces(map: Map<string, FurnaceSave>): Record<string, SerializedFurnace> {
+  const out: Record<string, SerializedFurnace> = {};
+  const r2 = (v: number) => Math.round(v * 100) / 100; // 浮点取两位，保持 JSON 稳定
   for (const [k, st] of map) {
     out[k] = [
-      st.i ? [st.i.type, st.i.count] : 0,
-      st.f ? [st.f.type, st.f.count] : 0,
-      st.o ? [st.o.type, st.o.count] : 0,
+      st.i ? [st.i.type, st.i.count] as [number, number] : 0,
+      st.f ? [st.f.type, st.f.count] as [number, number] : 0,
+      st.o ? [st.o.type, st.o.count] as [number, number] : 0,
       r2(st.prog), r2(st.burn), r2(st.burnMax),
     ];
   }
   return out;
 }
-export function deserializeFurnaces(obj) {
-  const map = new Map();
+export function deserializeFurnaces(obj: unknown): Map<string, FurnaceSave> {
+  const map = new Map<string, FurnaceSave>();
   if (!obj || typeof obj !== 'object') return map;
-  const slot = e => (Array.isArray(e) && e.length === 2 ? { type: e[0], count: e[1] } : null);
-  for (const k in obj) {
-    const a = obj[k];
+  const source = obj as Record<string, unknown>;
+  const slot = (e: unknown): ItemStack | null => (validSlot(e) ? { type: e[0], count: e[1] } : null);
+  for (const k in source) {
+    const a = source[k];
     if (!Array.isArray(a) || a.length !== 6) continue; // 损坏条目跳过，不抛异常
-    map.set(k, { i: slot(a[0]), f: slot(a[1]), o: slot(a[2]), prog: +a[3] || 0, burn: +a[4] || 0, burnMax: +a[5] || 1 });
+    const nums = a.slice(3).map(Number);
+    if (!nums.every(Number.isFinite) || nums.some(v => v < 0)) continue;
+    map.set(k, { i: slot(a[0]), f: slot(a[1]), o: slot(a[2]), prog: nums[0], burn: nums[1], burnMax: nums[2] || 1 });
   }
   return map;
 }
 /* —— 实体快照 ⇄ 紧凑数组（[type,x,y,z,yaw,health]；村民可选追加 [homeX,homeZ]（长度 8）——
  * home 为可选字段（ver 2 语义不变：缺省/长度 6 的旧条目照常解析），按距 refPos 距离升序截前 cap 只）—— */
-export function serializeEntities(mobs, refPos, cap = 64) {
-  const list = [];
+export function serializeEntities(mobs: EntityLike[], refPos: { x: number; y: number; z: number } | null, cap = 64): SerializedEntity[] {
+  const list: Array<[number, SerializedEntity]> = [];
   for (const m of mobs) {
     if (!m || m.dying !== undefined) continue; // 濒死/死亡中的不保留
     const d2 = refPos ? (m.pos.x - refPos.x) ** 2 + (m.pos.y - refPos.y) ** 2 + (m.pos.z - refPos.z) ** 2 : 0;
-    const base = [m.type, Math.round(m.pos.x * 100) / 100, Math.round(m.pos.y * 100) / 100, Math.round(m.pos.z * 100) / 100,
-      Math.round(m.yaw * 1000) / 1000, Math.max(1, Math.round(m.health))];
-    if (m.home) base.push(Math.round(m.home.x * 100) / 100, Math.round(m.home.z * 100) / 100); // 村民恋家：家坐标（村庄/城堡中心）
+    const fields = [Math.round(m.pos.x * 100) / 100, Math.round(m.pos.y * 100) / 100, Math.round(m.pos.z * 100) / 100,
+      Math.round(m.yaw * 1000) / 1000, Math.max(1, Math.round(m.health))] as [number, number, number, number, number];
+    const base: SerializedEntity = m.home
+      ? [m.type, ...fields, Math.round(m.home.x * 100) / 100, Math.round(m.home.z * 100) / 100]
+      : [m.type, ...fields];
     list.push([d2, base]);
   }
   list.sort((a, b) => a[0] - b[0]); // 距玩家近者优先保留
   return list.slice(0, cap).map(e => e[1]);
 }
-export function deserializeEntities(arr) {
-  const out = [];
+export function deserializeEntities(arr: unknown): EntitySave[] {
+  const out: EntitySave[] = [];
   if (!Array.isArray(arr)) return out;
-  for (const e of arr) {
+  for (const e of arr as unknown[]) {
     if (!Array.isArray(e) || typeof e[0] !== 'string') continue;
     if (e.length !== 6 && e.length !== 8) continue; // 6 = 基本字段（旧档），8 = 含村民 home
-    const home = e.length === 8 ? { x: +e[6] || 0, z: +e[7] || 0 } : undefined;
-    out.push({ type: e[0], x: +e[1] || 0, y: +e[2] || 0, z: +e[3] || 0, yaw: +e[4] || 0, health: +e[5] || 10, home });
+    const nums = e.slice(1).map(Number);
+    if (!nums.every(Number.isFinite)) continue;
+    const home = e.length === 8 ? { x: nums[6 - 1], z: nums[7 - 1] } : undefined;
+    out.push({ type: e[0], x: nums[0], y: nums[1], z: nums[2], yaw: nums[3], health: Math.max(1, nums[4]), home });
   }
   return out;
 }
 /* —— 存档脏标记（避免每次 setBlock 都序列化；由 save.ts 的定时器消费）—— */
 export let saveDirty = false;
-export function markSaveDirty() { saveDirty = true; }
+export let saveRevision = 0;
+export function markSaveDirty() { saveDirty = true; saveRevision++; }
 export function clearSaveDirty() { saveDirty = false; }
+
+export function validateSaveData(d: unknown): d is SaveData {
+  if (!d || typeof d !== 'object') return false;
+  const x = d as Record<string, unknown>;
+  if (x.ver !== 1 && x.ver !== 2) return false;
+  if (!Number.isInteger(x.seed) || (x.seed as number) < 0 || (x.seed as number) > 0xffffffff) return false;
+  const p = x.player;
+  if (!p || typeof p !== 'object') return false;
+  const player = p as Record<string, unknown>;
+  if (!['x', 'y', 'z', 'yaw', 'pitch', 'health', 'hunger', 'air'].every(k => Number.isFinite(player[k]))) return false;
+
+  const slotsValid = (value: unknown, max: number) => Array.isArray(value) && value.length <= max
+    && value.every((e: unknown) => e === 0 || validSlot(e));
+  if (!slotsValid(x.inv, 9)) return false;
+  if (x.cursorStack !== undefined && x.cursorStack !== null && !validSlot(x.cursorStack)) return false;
+
+  const coordKey = (key: string) => /^-?\d+,-?\d+(?:,-?\d+)?$/.test(key);
+  const recordOf = (value: unknown) => value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown> : null;
+  const edits = recordOf(x.edits);
+  if (x.edits !== undefined && (!edits || Object.entries(edits).some(([key, value]) => {
+    if (!/^-?\d+,-?\d+$/.test(key) || !Array.isArray(value) || value.length % 2 !== 0) return true;
+    for (let i = 0; i < value.length; i += 2) {
+      if (!Number.isInteger(value[i]) || (value[i] as number) < 0 || (value[i] as number) >= 16 * 16 * 512
+        || !Number.isInteger(value[i + 1]) || (value[i + 1] as number) < 0 || (value[i + 1] as number) > 255) return true;
+    }
+    return false;
+  }))) return false;
+
+  const chests = recordOf(x.chests);
+  if (x.chests !== undefined && (!chests || Object.entries(chests).some(([key, value]) => !coordKey(key) || !slotsValid(value, 27)))) return false;
+
+  const furnaces = recordOf(x.furnaces);
+  if (x.furnaces !== undefined && (!furnaces || Object.entries(furnaces).some(([key, value]) => {
+    if (!coordKey(key) || !Array.isArray(value) || value.length !== 6) return true;
+    const f = value as unknown[];
+    return (f[0] !== 0 && !validSlot(f[0])) || (f[1] !== 0 && !validSlot(f[1])) || (f[2] !== 0 && !validSlot(f[2]))
+      || !f.slice(3).every(v => Number.isFinite(v) && (v as number) >= 0);
+  }))) return false;
+
+  if (x.entities !== undefined && (!Array.isArray(x.entities) || x.entities.length > 64 || x.entities.some(e => {
+    if (!Array.isArray(e) || (e.length !== 6 && e.length !== 8) || typeof e[0] !== 'string' || e[0].length === 0) return true;
+    return !e.slice(1).every(v => Number.isFinite(v));
+  }))) return false;
+  if (x.savedAt !== undefined && !Number.isFinite(x.savedAt)) return false;
+  if (x.sel !== undefined && (!Number.isInteger(x.sel) || (x.sel as number) < 0 || (x.sel as number) > 8)) return false;
+  if (x.dayTime !== undefined && !Number.isFinite(x.dayTime)) return false;
+  if (x.weather !== undefined && typeof x.weather !== 'string') return false;
+  if (x.respawn !== undefined && x.respawn !== null) {
+    const r = recordOf(x.respawn);
+    if (!r || ![r.x, r.y, r.z].every(Number.isFinite)) return false;
+  }
+  return true;
+}

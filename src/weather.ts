@@ -11,11 +11,13 @@ import { showToast } from './creative';
 /* ============================================================
    天气：晴 / 多云 / 雾 / 大雾 / 阴 / 雨 / 雪
 ============================================================ */
-export let weather = 'sunny', weatherT = 40;
+export type WeatherName = 'sunny' | 'cloudy' | 'fog' | 'heavyfog' | 'overcast' | 'rain' | 'snow';
+type WeatherState = { fogN: number; fogF: number; cloudO: number; dim: number; rain: number; snow: number; gray: number };
+export let weather: WeatherName = 'sunny', weatherT = 40;
 const clearFogNear = () => RD * 16 * (FANTASY_WORLD ? 1.38 : 1.15);
 const clearFogFar = () => RD * 16 * 2.3;
-export const wCur = { fogN: clearFogNear(), fogF: clearFogFar(), cloudO: FANTASY_WORLD ? 0.72 : 0.85, dim: 1, rain: 0, snow: 0, gray: 0 };
-export function weatherTarget(w) {
+export const wCur: WeatherState = { fogN: clearFogNear(), fogF: clearFogFar(), cloudO: FANTASY_WORLD ? 0.72 : 0.85, dim: 1, rain: 0, snow: 0, gray: 0 };
+export function weatherTarget(w: string): WeatherState {
   switch (w) {
     case 'cloudy': return { fogN: RD * 16 * (FANTASY_WORLD ? 1.18 : 1.05), fogF: RD * 16 * 2.05, cloudO: 0.95, dim: 0.9, rain: 0, snow: 0, gray: 0.3 };
     case 'fog': return { fogN: 10, fogF: 60, cloudO: 0.9, dim: 0.85, rain: 0, snow: 0, gray: 0.55 };
@@ -26,7 +28,7 @@ export function weatherTarget(w) {
     default: return { fogN: clearFogNear(), fogF: clearFogFar(), cloudO: FANTASY_WORLD ? 0.68 : 0.8, dim: 1, rain: 0, snow: 0, gray: 0 }; // 晴天：淡出只发生在地平线层边缘
   }
 }
-export function updateWeather(dt) {
+export function updateWeather(dt: number) {
   weatherT -= dt;
   if (weatherT <= 0) {
     const r = Math.random();
@@ -36,7 +38,7 @@ export function updateWeather(dt) {
   }
   const tg = weatherTarget(weather);
   const k = Math.min(1, dt * 0.5);
-  for (const key of ['fogN', 'fogF', 'cloudO', 'dim', 'rain', 'snow', 'gray']) wCur[key] += (tg[key] - wCur[key]) * k;
+  for (const key of ['fogN', 'fogF', 'cloudO', 'dim', 'rain', 'snow', 'gray'] as Array<keyof WeatherState>) wCur[key] += (tg[key] - wCur[key]) * k;
 }
 // 降水粒子：雨 = 竖线段，雪 = 点状雪花（绕相机循环下落）
 const snowGeo = new THREE.BufferGeometry();
@@ -69,8 +71,8 @@ const rainGeo = new THREE.BufferGeometry();
 const rainLines = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0x5a7caa, transparent: true, opacity: 0.62 }));
 rainLines.visible = false;
 scene.add(rainLines);
-let rainGain = null;
-export function updatePrecip(dt, now) {
+let rainGain: GainNode | null = null;
+export function updatePrecip(dt: number, now: number) {
   const active = Math.max(wCur.rain, wCur.snow);
   const isRain = wCur.rain >= wCur.snow;
   // 减弱动效（无障碍）：按 drawRange 缩减粒子数量（缓冲区仍按全量分配，切换设置即时生效）
@@ -115,5 +117,5 @@ export function updatePrecip(dt, now) {
 }
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */
-export function _setWeather(v: any) { weather = v; }
-export function _setWeatherT(v: any) { weatherT = v; }
+export function _setWeather(v: string) { weather = v as WeatherName; }
+export function _setWeatherT(v: number) { weatherT = v; }

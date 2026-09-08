@@ -10,63 +10,114 @@ import { BOOKSHELF, BRICKS, COAL_ORE, COBBLE, COPPER_BLOCK, COPPER_ORE, DIAMOND_
 import { selIdx, slots, selectSlot, updateHeld, updateHotbar } from './inventory';
 import { lockPointer } from './input';
 import { SEED, FANTASY_WORLD } from './config';
-import { clearSave, hasSave } from './save';
+import { clearSave, exportWorldBackup, hasSave, importWorldBackup } from './save';
 import { IS_TOUCH_DEVICE } from './device';
 
 
 /* ============================================================
    主菜单 / 设置界面 / 帮助界面
 ============================================================ */
+function byId<T extends HTMLElement = HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing required menu element: ${id}`);
+  return el as T;
+}
 const menuViews = {
-  main: document.getElementById('menuMain'),
-  settings: document.getElementById('menuSettings'),
-  help: document.getElementById('menuHelp'),
+  main: byId('menuMain'),
+  settings: byId('menuSettings'),
+  help: byId('menuHelp'),
 };
-function showMenu(v) { for (const k in menuViews) menuViews[k].style.display = k === v ? 'flex' : 'none'; }
+type MenuView = keyof typeof menuViews;
+function showMenu(v: MenuView) {
+  for (const k of Object.keys(menuViews) as MenuView[]) menuViews[k].style.display = k === v ? 'flex' : 'none';
+}
 // “开始”和“继续”统一走入场路径，不需要先进设置界面。
-const btnPlay = document.getElementById('btnPlay') as HTMLButtonElement;
+const btnPlay = byId<HTMLButtonElement>('btnPlay');
 btnPlay.addEventListener('click', () => {
   btnPlay.dataset.started = '1';
   btnPlay.textContent = T('continueGame');
   if (!IS_TOUCH_DEVICE) lockPointer();
 });
 /* —— 存档菜单：有存档时「开始游戏」变为「继续游戏」（存档已在启动时自动应用），并显示「新世界」—— */
-const btnNewWorld = document.getElementById('btnNewWorld') as HTMLElement;
+const btnNewWorld = byId('btnNewWorld');
 const btnWorldStyle = document.createElement('button');
 btnWorldStyle.className = 'mcbtn'; btnWorldStyle.id = 'btnWorldStyle';
 btnWorldStyle.style.letterSpacing = '1px';
-btnNewWorld.parentElement.appendChild(btnWorldStyle);
+btnNewWorld.parentElement?.appendChild(btnWorldStyle);
+const btnExportSave = document.createElement('button');
+btnExportSave.className = 'mcbtn'; btnExportSave.id = 'btnExportSave'; btnExportSave.style.letterSpacing = '1px';
+const btnImportSave = document.createElement('button');
+btnImportSave.className = 'mcbtn'; btnImportSave.id = 'btnImportSave'; btnImportSave.style.letterSpacing = '1px';
+const importInput = document.createElement('input');
+importInput.type = 'file'; importInput.accept = '.json,application/json'; importInput.hidden = true;
+btnNewWorld.parentElement?.append(btnExportSave, btnImportSave, importInput);
 btnWorldStyle.addEventListener('click', () => {
   const url = new URL(location.href);
   url.searchParams.delete('struct'); url.searchParams.delete('fresh'); url.searchParams.delete('demo');
   url.searchParams.set('world', FANTASY_WORLD ? 'natural' : 'fantasy');
   location.href = url.href;
 });
-hasSave().then((ok) => {
+btnExportSave.addEventListener('click', async () => {
+  const backup = await exportWorldBackup();
+  if (!backup) {
+    alert(lang === 'en' ? 'No saved world was found in this browser.' : '当前浏览器中还没有可备份的世界。');
+    return;
+  }
+  const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = `mcc-worlds-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+});
+btnImportSave.addEventListener('click', () => importInput.click());
+importInput.addEventListener('change', async () => {
+  const file = importInput.files?.[0];
+  importInput.value = '';
+  if (!file || file.size > 50 * 1024 * 1024) {
+    if (file) alert(lang === 'en' ? 'The backup file is too large.' : '备份文件过大，无法导入。');
+    return;
+  }
+  try {
+    const result = await importWorldBackup(JSON.parse(await file.text()));
+    if (!result) throw new Error('invalid backup');
+    alert(lang === 'en' ? `Imported ${result.imported} world(s).` : `已导入 ${result.imported} 个世界。`);
+    location.href = `${location.pathname}?${result.slot === 'fantasy' ? 'world=fantasy&' : ''}seed=${result.seed}`;
+  } catch {
+    alert(lang === 'en' ? 'This is not a valid MCC world backup.' : '该文件不是有效的 MCC 世界备份。');
+  }
+});
+export function refreshSaveMenu() {
+  return hasSave().then((ok) => {
   if (!ok) return;
   btnNewWorld.style.display = '';
-  const bp = document.getElementById('btnPlay');
+  const bp = byId<HTMLButtonElement>('btnPlay');
   if (bp.dataset.started !== '1') bp.textContent = T('continueGame');
-});
+  });
+}
+// The save store is opened by main.ts during bootstrap.  Refreshing here at
+// module evaluation races that initialization and can transiently hide the
+// Continue action; main performs the first refresh after initSave resolves.
 btnNewWorld.addEventListener('click', async () => {
-  await clearSave();
+  if (!await clearSave()) return;
   try { localStorage.setItem(SEED_STORAGE_KEY, String((Math.random() * 4294967296) >>> 0)); } catch (e) { }
   location.href = location.pathname + (FANTASY_WORLD ? '?world=fantasy' : '');
 });
-document.getElementById('btnSettings').addEventListener('click', () => showMenu('settings'));
-document.getElementById('btnHelp').addEventListener('click', () => showMenu('help'));
-document.getElementById('btnSetBack').addEventListener('click', () => showMenu('main'));
-document.getElementById('btnHelpBack').addEventListener('click', () => showMenu('main'));
+byId('btnSettings').addEventListener('click', () => showMenu('settings'));
+byId('btnHelp').addEventListener('click', () => showMenu('help'));
+byId('btnSetBack').addEventListener('click', () => showMenu('main'));
+byId('btnHelpBack').addEventListener('click', () => showMenu('main'));
 // —— 设置项绑定（实时生效 + 本地保存）——
-const elRes = document.getElementById('setRes') as HTMLSelectElement, elSens = document.getElementById('setSens') as HTMLInputElement;
-const elFov = document.getElementById('setFov') as HTMLInputElement, elBob = document.getElementById('setBob') as HTMLSelectElement, elVol = document.getElementById('setVol') as HTMLInputElement;
-const elRd = document.getElementById('setRd') as HTMLSelectElement, elLang = document.getElementById('setLang') as HTMLSelectElement;
-const elSmaa = document.getElementById('setSmaa') as HTMLSelectElement;
+const elRes = byId<HTMLSelectElement>('setRes'), elSens = byId<HTMLInputElement>('setSens');
+const elFov = byId<HTMLInputElement>('setFov'), elBob = byId<HTMLSelectElement>('setBob'), elVol = byId<HTMLInputElement>('setVol');
+const elRd = byId<HTMLSelectElement>('setRd'), elLang = byId<HTMLSelectElement>('setLang');
+const elSmaa = byId<HTMLSelectElement>('setSmaa');
 /* —— 新增设置行（动态注入，不改 index.html）：触屏视角灵敏度 + 减弱动效 —— */
 function addSetRow(after: HTMLElement, labelId: string, control: HTMLElement, valId: string): HTMLElement {
   const row = document.createElement('div');
   row.className = 'setRow'; // 复用现有 .setRow 网格样式（110px 标签 / 控件 / 64px 值）
-  const lb = document.createElement('label'); lb.id = labelId;
+  const lb = document.createElement('label'); lb.id = labelId; lb.htmlFor = control.id;
   const val = document.createElement('span'); val.className = 'val'; val.id = valId;
   row.append(lb, control, val);
   after.parentNode!.insertBefore(row, after.nextSibling);
@@ -82,21 +133,21 @@ elRm.id = 'setRm'; elRm.innerHTML = '<option value="1">开</option><option value
 const elRmRow = addSetRow(elTsensRow, 'setRmL', elRm, 'setRmV');
 function refreshSettingsUI() {
   elRes.value = String(settings.res);
-  document.getElementById('setResV').textContent = settings.res > 0 ? Math.round(settings.res * 100) + '%' : '原生 ' + Math.round(effRes() * 100) + '%';
+  byId('setResV').textContent = settings.res > 0 ? Math.round(settings.res * 100) + '%' : '原生 ' + Math.round(effRes() * 100) + '%';
   elSmaa.value = settings.smaa === false ? '0' : '1';
   elRd.value = String(settings.rd);
-  document.getElementById('setRdV').textContent = settings.rd + ' 区块';
+  byId('setRdV').textContent = settings.rd + ' 区块';
   elSens.value = String(settings.sens);
-  document.getElementById('setSensV').textContent = settings.sens.toFixed(1) + 'x';
+  byId('setSensV').textContent = settings.sens.toFixed(1) + 'x';
   elTsens.value = String(touchSens());
-  document.getElementById('setTsensV').textContent = touchSens().toFixed(1) + 'x';
+  byId('setTsensV').textContent = touchSens().toFixed(1) + 'x';
   elRm.value = settings.rm ? '1' : '0';
-  document.getElementById('setRmV').textContent = settings.rm ? T('on') : T('off');
+  byId('setRmV').textContent = settings.rm ? T('on') : T('off');
   elFov.value = String(settings.fov);
-  document.getElementById('setFovV').textContent = settings.fov + '°';
+  byId('setFovV').textContent = settings.fov + '°';
   elBob.value = String(settings.bob);
   elVol.value = String(settings.vol);
-  document.getElementById('setVolV').textContent = Math.round(settings.vol * 100) + '%';
+  byId('setVolV').textContent = Math.round(settings.vol * 100) + '%';
 }
 elRes.addEventListener('change', () => { settings.res = parseFloat(elRes.value); saveSettings(); applySettings(); refreshSettingsUI(); });
 elSmaa.addEventListener('change', () => { setSmaa(elSmaa.value === '1'); ensureSmaa(); saveSettings(); refreshSettingsUI(); });
@@ -112,32 +163,35 @@ refreshSettingsUI();
 /* —— 语言切换：刷新所有界面文本 —— */
 function applyLang() {
   document.title = lang === 'en' ? 'MCC — Minecraft-style Sandbox' : 'MCC — 我的世界风格沙盒';
+  document.documentElement.lang = lang;
   btnPlay.textContent = btnPlay.dataset.started === '1' ? T('continueGame') : T('play');
   btnNewWorld.textContent = T('btnNewWorld');
   btnWorldStyle.textContent = lang === 'en' ? (FANTASY_WORLD ? 'Switch to natural world' : 'Open fantasy / legacy world') : (FANTASY_WORLD ? '切换到自然世界' : '进入奇观世界 / 旧存档');
-  document.getElementById('chestTitleEl').textContent = T('chestTitle');
-  document.getElementById('chestHintEl').textContent = T('chestHint');
-  document.getElementById('craftTitleEl').textContent = T('craftTitle');
-  document.getElementById('craftHintEl').textContent = T('craftHint');
-  document.getElementById('btnSettings').textContent = T('settings');
-  document.getElementById('btnHelp').textContent = T('help');
-  document.getElementById('btnSetBack').textContent = T('back');
-  document.getElementById('btnHelpBack').textContent = T('back');
-  document.getElementById('btnRespawn').textContent = T('respawn');
-  document.getElementById('btnSpawn').textContent = T('goSpawn');
-  document.getElementById('deathTitle').textContent = T('death');
-  document.getElementById('mapTitleEl').textContent = T('mapTitle');
-  document.getElementById('mapHintEl').textContent = T('mapHint');
-  document.getElementById('menuTitle').textContent = 'MCC';
-  document.getElementById('menuSub').textContent = T('menuSub');
-  document.getElementById('menuHint').textContent = T(IS_TOUCH_DEVICE ? 'touchMenuHint' : 'menuHint');
-  document.getElementById('settingsTitle').textContent = T('settingsTitle');
-  document.getElementById('helpTitle').textContent = T('helpTitle');
-  document.getElementById('invTitleEl').textContent = T('invTitle');
-  document.getElementById('invHintEl').textContent = T('invHint');
-  document.getElementById('helpTipEl').textContent = T('helpTip');
+  btnExportSave.textContent = lang === 'en' ? 'Download world backup' : '下载存档备份';
+  btnImportSave.textContent = lang === 'en' ? 'Import world backup' : '导入存档备份';
+  byId('chestTitleEl').textContent = T('chestTitle');
+  byId('chestHintEl').textContent = T('chestHint');
+  byId('craftTitleEl').textContent = T('craftTitle');
+  byId('craftHintEl').textContent = T('craftHint');
+  byId('btnSettings').textContent = T('settings');
+  byId('btnHelp').textContent = T('help');
+  byId('btnSetBack').textContent = T('back');
+  byId('btnHelpBack').textContent = T('back');
+  byId('btnRespawn').textContent = T('respawn');
+  byId('btnSpawn').textContent = T('goSpawn');
+  byId('deathTitle').textContent = T('death');
+  byId('mapTitleEl').textContent = T('mapTitle');
+  byId('mapHintEl').textContent = T('mapHint');
+  byId('menuTitle').textContent = 'MCC';
+  byId('menuSub').textContent = T('menuSub');
+  byId('menuHint').textContent = T(IS_TOUCH_DEVICE ? 'touchMenuHint' : 'menuHint');
+  byId('settingsTitle').textContent = T('settingsTitle');
+  byId('helpTitle').textContent = T('helpTitle');
+  byId('invTitleEl').textContent = T('invTitle');
+  byId('invHintEl').textContent = T('invHint');
+  byId('helpTipEl').textContent = T('helpTip');
   for (const [id, k] of [['setResL', 'setRes'], ['setSmaaL', 'setSmaa'], ['setRdL', 'setRdL'], ['setSensL', 'setSens'], ['setTsensL', 'setTsens'], ['setRmL', 'setRm'], ['setFovL', 'setFov'], ['setBobL', 'setBob'], ['setVolL', 'setVol'], ['setLangL', 'setLang']]) {
-    document.getElementById(id).textContent = T(k);
+    byId(id).textContent = T(k);
   }
   const resOpts = ['res0', 'res1', 'res15', 'res2', 'res3'];
   [...elRes.options].forEach((o, i) => { o.textContent = T(resOpts[i]); });
@@ -150,17 +204,17 @@ function applyLang() {
   const rows = IS_TOUCH_DEVICE
     ? [['thMove', 'thMoveD'], ['thLook', 'thLookD'], ['thAction', 'thActionD'], ['thJump', 'thJumpD'], ['thBar', 'thBarD']]
     : [['hMove', 'hMoveD'], ['hLook', 'hLookD'], ['hJump', 'hJumpD'], ['hShore', 'hShoreD'], ['hShift', 'hShiftD'], ['hCtrl', 'hCtrlD'], ['hDblW', 'hDblWD'], ['hQ', 'hQD'], ['hBow', 'hBowD'], ['hDbl', 'hDblD'], ['hMine', 'hMineD'], ['hAtk', 'hAtkD'], ['hPlace', 'hPlaceD'], ['hE', 'hED'], ['hV', 'hVD'], ['hNum', 'hNumD'], ['hM', 'hMD'], ['hF5', 'hF5D'], ['hMap', 'hMapD'], ['hSurv', 'hSurvD']];
-  document.getElementById('helpGrid').innerHTML = rows.map(([a, b]) => `<span><b>${T(a)}</b></span><span>${T(b)}</span>`).join('');
+  byId('helpGrid').innerHTML = rows.map(([a, b]) => `<span><b>${T(a)}</b></span><span>${T(b)}</span>`).join('');
   elLang.value = lang;
   refreshSettingsUI();
   document.dispatchEvent(new Event('mcc-languagechange'));
 }
 applyLang();
 
-export function buildItemModel(id) {
+export function buildItemModel(id: number) {
   const it = ITEMS[id];
   const g = new THREE.Group();
-  const B = (w, h, d, c, x, y, z) => {
+  const B = (w: number, h: number, d: number, c: number, x: number, y: number, z: number) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: c }));
     m.position.set(x, y, z);
     g.add(m);

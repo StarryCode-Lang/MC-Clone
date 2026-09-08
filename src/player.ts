@@ -13,6 +13,7 @@ import { sprintLatch } from './input';
 import { touchMove } from './touch_state';
 import { playNoise, sndLand, sndSplash, sndStep } from './audio';
 import { damage } from './survival';
+import { markSaveDirty } from './savedata';
 
 export { SPAWN };
 
@@ -24,12 +25,12 @@ export const player = { pos: new THREE.Vector3(8.5, 50, 8.5), vel: new THREE.Vec
 export const keys: Record<string, boolean> = {};
 // 重生点：默认出生点；睡床可改（存档系统持久化）
 export let respawnPos: { x: number, y: number, z: number } | null = null;
-export function setRespawnPos(v) { respawnPos = v ? { x: v.x, y: v.y, z: v.z } : null; }
-export const KEY_ALIAS = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD' };
+export function setRespawnPos(v: { x: number; y: number; z: number } | null) { respawnPos = v ? { x: v.x, y: v.y, z: v.z } : null; }
+export const KEY_ALIAS: Record<string, string> = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD' };
 let lavaT = 0; // 熔岩灼烧计时（与 drownT 同类的模块内累计器）
 player.pos.set(SPAWN.x, SPAWN.y + 0.02, SPAWN.z);
 
-export function isSolid(b) { return SOLID[b] === 1; }
+export function isSolid(b: number) { return SOLID[b] === 1; }
 
 // 潜行边缘保护：脚下四角是否有支撑
 function groundBelow() {
@@ -41,7 +42,7 @@ function groundBelow() {
   return false;
 }
 
-function moveAxis(axis, delta) {
+function moveAxis(axis: 'x' | 'y' | 'z', delta: number) {
   if (!delta) return;
   const p = player.pos;
   p[axis] += delta;
@@ -64,7 +65,7 @@ function moveAxis(axis, delta) {
   }
 }
 
-export function physicsStep(dt) {
+export function physicsStep(dt: number) {
   _setDayTime((dayTime + dt * 20) % 24000); // 20 tick / 秒
   if (dead) return;
   const keyF = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
@@ -80,8 +81,8 @@ export function physicsStep(dt) {
     wz = (f * -cosY + s * -sinY) / rawLen * len;
   }
   const feetB = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 0.4), Math.floor(player.pos.z));
-  player.inWater = feetB === WATER;
   const wasWater = player.inWater;
+  player.inWater = feetB === WATER;
 
   if (creative && flying) {
     // —— 创造飞行：Shift 向前加速，Shift+空格快速上升，Ctrl 保留为下降 ——
@@ -95,10 +96,12 @@ export function physicsStep(dt) {
     moveAxis('x', player.vel.x * dt);
     moveAxis('z', player.vel.z * dt);
     player.onGround = false;
+    const descending = player.vel.y < 0;
     moveAxis('y', player.vel.y * dt);
     player.inWater = false;
     targetFov = fs > 11 ? 83 : fovBase;
-    if (player.onGround && player.vel.y < 0) { _setFlying(false); showToast(T('toastFlyLand')); }
+    if (player.onGround && descending) { _setFlying(false); showToast(T('toastFlyLand')); }
+    markSaveDirty();
     return;
   }
 
@@ -202,5 +205,8 @@ export function physicsStep(dt) {
   const eyeB = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + EYE), Math.floor(player.pos.z));
   player.headInWater = eyeB === WATER;
   targetFov = sprinting && !player.inWater ? fovBase + 8 : fovBase;
+  // Movement, hunger and air are part of the save snapshot. Mark once per
+  // simulation step so autosave cannot clear a snapshot while it is changing.
+  markSaveDirty();
 }
 export let targetFov = 75;

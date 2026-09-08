@@ -8,6 +8,7 @@
  * 首次失败 console.warn 一次（不刷屏），统计经 cacheStats() 暴露。
  */
 import { encodeChunk, decodeChunk, CHUNK_BYTES } from './chunkcodec.ts';
+import { WORLDGEN_VERSION } from './config';
 
 let db: IDBDatabase | null = null;
 let seedV = 0;
@@ -24,7 +25,8 @@ let storedCount = 0;            // 估算的库存条目数
 let evictions = 0;
 let quotaWarned = false;
 let bytesStored = 0;            // 压缩后字节估算
-const pendingSizes = new Map<string, number>(); // key → 本次 pending 压缩字节数（粗略）
+const storedSizes = new Map<string, number>();  // committed compressed size by key
+const knownKeys = new Set<string>();             // keys observed in this session
 
 export function cacheStats() {
   return {
@@ -62,17 +64,38 @@ function flushPending(): Promise<void> {
       }
       tx.oncomplete = () => {
         flushing = false;
-        for (const [key, data] of batch) {
-          const prev = pendingSizes.get(key);
-          if (prev !== undefined) bytesStored += data.length - prev;
-          else bytesStored += data.length;
-        }
+        commitBatch(batch);
+        if (pending.size) scheduleFlush();
         resolve();
       };
-      tx.onerror = () => { flushing = false; handleQuota(batch); resolve(); };
-      tx.onabort = () => { flushing = false; handleQuota(batch); resolve(); };
-    } catch (e) { flushing = false; handleQuota(batch); resolve(); }
+      let failed = false;
+      const fail = () => {
+        if (failed) return;
+        failed = true;
+        flushing = false;
+        restoreBatch(batch);
+        handleQuota(batch);
+        resolve();
+      };
+      tx.onerror = fail;
+      tx.onabort = fail;
+    } catch (e) { flushing = false; restoreBatch(batch); handleQuota(batch); resolve(); }
   });
+}
+
+function commitBatch(batch: Array<[string, Uint8Array]>) {
+  for (const [key, data] of batch) {
+    const prev = storedSizes.get(key) || 0;
+    storedSizes.set(key, data.length);
+    knownKeys.add(key);
+    bytesStored += data.length - prev;
+  }
+  storedCount = knownKeys.size || storedCount;
+}
+
+function restoreBatch(batch: Array<[string, Uint8Array]>) {
+  for (const [key, data] of batch) if (!pending.has(key)) pending.set(key, data);
+  if (pending.size) scheduleFlush();
 }
 
 function handleQuota(batch: Array<[string, Uint8Array]>) {
@@ -89,6 +112,9 @@ function handleQuota(batch: Array<[string, Uint8Array]>) {
       for (const [key, data] of batch) {
         try { store.put(data, key); } catch (e) { /* 放弃该条 */ }
       }
+      tx.oncomplete = () => { commitBatch(batch); if (pending.size) scheduleFlush(); maybeEvictProactive(); };
+      tx.onerror = () => restoreBatch(batch);
+      tx.onabort = () => restoreBatch(batch);
     } catch (e) { /* 彻底放弃：静默 */ }
   });
 }
@@ -108,7 +134,13 @@ function evictOldest(count: number): Promise<void> {
       }
       tx.oncomplete = () => {
         evictions += keys.length;
-        storedCount = Math.max(0, storedCount - keys.length);
+        for (const k of keys) {
+          knownKeys.delete(k);
+          const n = storedSizes.get(k);
+          if (n !== undefined) bytesStored = Math.max(0, bytesStored - n);
+          storedSizes.delete(k);
+        }
+        storedCount = knownKeys.size || Math.max(0, storedCount - keys.length);
         resolve();
       };
       tx.onerror = () => resolve();
@@ -129,9 +161,9 @@ function onPageHide() { flushPending(); }
 
 export function initCache(seed: number, natural = false): Promise<boolean> {
   seedV = seed;
-  // 奇观世界 v3 修正了远景交接并重新编排巨构密度/支撑；使用新命名空间，
+  // 奇观世界按 WORLDGEN_VERSION 隔离远景交接与巨构随机流变更；使用新命名空间，
   // 防止旧缓存把已经修复的截断结构重新带回画面。玩家编辑仍由存档层独立回放。
-  worldNamespace = natural ? 'natural-v1:' : 'fantasy-v3:';
+  worldNamespace = natural ? 'natural-v1:' : `fantasy-v${WORLDGEN_VERSION}:`;
   return new Promise((resolve) => {
     if (typeof indexedDB === 'undefined') { resolve(false); return; }
     try {
@@ -159,8 +191,19 @@ function estimateCount(): Promise<number> {
   return new Promise((resolve) => {
     if (!db) { resolve(0); return; }
     try {
-      const req = db.transaction('chunks').objectStore('chunks').count();
-      req.onsuccess = () => resolve(req.result || 0);
+      const store = db.transaction('chunks').objectStore('chunks');
+      const req = store.openCursor();
+      let count = 0;
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur) { resolve(count); return; }
+        count++;
+        knownKeys.add(String(cur.key));
+        const raw = cur.value instanceof Uint8Array ? cur.value : new Uint8Array(cur.value);
+        storedSizes.set(String(cur.key), raw.length);
+        bytesStored += raw.length;
+        cur.continue();
+      };
       req.onerror = () => resolve(0);
     } catch (e) { resolve(0); }
   });
@@ -173,7 +216,6 @@ export function cachePut(cx: number, cz: number, data: Uint8Array) {
   if (!db) return;
   const key = cacheKey(cx, cz);
   lastAccess.set(key, Date.now()); // 写也算访问（刚编辑的区块最不该被淘汰）
-  if (pendingSizes.has(key)) { /* 覆盖旧 pending：字节数留待 flush 时结算 */ }
   const packed = encodeChunk(data);
   pending.set(key, packed);
   if (pending.size >= FLUSH_BATCH) flushPending();
@@ -185,14 +227,29 @@ export function cacheGet(cx: number, cz: number): Promise<Uint8Array | null> {
     if (!db) { resolve(null); return; }
     const key = cacheKey(cx, cz);
     lastAccess.set(key, Date.now());
+    const queued = pending.get(key);
+    if (queued) {
+      try { resolve(decodeChunk(queued)); } catch { pending.delete(key); resolve(null); }
+      return;
+    }
     try {
       const req = db.transaction('chunks').objectStore('chunks').get(key);
       req.onsuccess = () => {
         if (!req.result) { resolve(null); return; }
         const raw = req.result instanceof Uint8Array ? req.result : new Uint8Array(req.result);
-        const out = decodeChunk(raw);
-        storedCount++; // 读到即存在（计数是估算，evict/put 会修正）
-        resolve(out);
+        try {
+          const out = decodeChunk(raw);
+          knownKeys.add(key);
+          resolve(out);
+        } catch {
+          // Remove a corrupt row so repeated visits do not replay the same
+          // invalid payload forever; generation remains the safe fallback.
+          try { db!.transaction('chunks', 'readwrite').objectStore('chunks').delete(key); } catch { /* ignore */ }
+          knownKeys.delete(key);
+          storedSizes.delete(key);
+          storedCount = knownKeys.size || Math.max(0, storedCount - 1);
+          resolve(null);
+        }
       };
       req.onerror = () => resolve(null);
     } catch (e) { resolve(null); }

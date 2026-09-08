@@ -30,10 +30,16 @@ const built = await rolldown.rolldown({
   transform: { typescript: { onlyRemoveTypeImports: true } },
 });
 const out = await built.generate({ format: 'esm', banner: BANNER });
-const bundlePath = path.join(here, '.parity_bundle.mjs');
+// Use a process-specific bundle so two audits can run concurrently without
+// deleting each other's temporary module. Keep cleanup in finally so a failed
+// import does not leave a misleading stale bundle in the tools directory.
+const bundlePath = path.join(here, `.parity_bundle.${process.pid}.mjs`);
 fs.writeFileSync(bundlePath, out.output[0].code);
-await import(pathToFileURL(bundlePath).href);
-fs.rmSync(bundlePath);
+try {
+  await import(pathToFileURL(bundlePath).href);
+} finally {
+  fs.rmSync(bundlePath, { force: true });
+}
 const results = globalThis.__PARITY_RESULT;
 if (!results) { console.error('parity entry did not produce results'); process.exit(1); }
 console.log(JSON.stringify(results, null, 2));
@@ -42,6 +48,10 @@ if (baselineIdx >= 0) {
   const base = JSON.parse(fs.readFileSync(argv[baselineIdx + 1], 'utf8'));
   let bad = 0;
   if (base.seed !== results.seed) { console.error('SEED mismatch'); process.exit(1); }
+  if (base.worldgenVersion !== results.worldgenVersion) {
+    console.error(`WORLDGEN_VERSION mismatch baseline(${base.worldgenVersion}) vs now(${results.worldgenVersion})`);
+    process.exit(1);
+  }
   for (const r of results.regions) {
     const b = base.regions.find(x => x.name === r.name);
     if (!b) { console.error(`region ${r.name}: missing in baseline`); bad++; continue; }
@@ -49,6 +59,10 @@ if (baselineIdx >= 0) {
       console.error(`region ${r.name}: MISMATCH baseline(${b.cols},${b.hash}) vs now(${r.cols},${r.hash})`);
       bad++;
     } else console.log(`region ${r.name}: PARITY OK (${r.cols} cols, ${r.hash})`);
+  }
+  const currentNames = new Set(results.regions.map(r => r.name));
+  for (const b of base.regions) {
+    if (!currentNames.has(b.name)) { console.error(`region ${b.name}: missing from current result`); bad++; }
   }
   console.log(bad === 0 ? 'ALL REGIONS PARITY OK' : `FAILED: ${bad} region(s) differ`);
   process.exit(bad === 0 ? 0 : 1);

@@ -5,7 +5,7 @@ import { isPlant } from './blocks';
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { EYE, curBright, reducedMotion } from './config';
+import { EYE, PH, PW, curBright, reducedMotion } from './config';
 import { CANDLE, TORCH, isItem, isTorch } from './blocks';
 import { tileAvg } from './atlas';
 import { chunks, ckey, getBlock } from './world';
@@ -23,13 +23,14 @@ import { damage } from './survival';
 /* ============================================================
    PARTICLES
 ============================================================ */
-const particles = [];
-export function spawnParticles(bx, by, bz, tile) { burst(bx, by, bz, tileAvg[tile] ?? 0x888888); }
-export function burst(x, y, z, colorHex) {
+interface ParticleBurst { pts: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>; vel: THREE.Vector3[]; life: number }
+const particles: ParticleBurst[] = [];
+export function spawnParticles(bx: number, by: number, bz: number, tile: number) { burst(bx, by, bz, tileAvg[tile] ?? 0x888888); }
+export function burst(x: number, y: number, z: number, colorHex: number) {
   const n = 14;
   const g = new THREE.BufferGeometry();
   const p = new Float32Array(n * 3);
-  const vel = [];
+  const vel: THREE.Vector3[] = [];
   for (let i = 0; i < n; i++) {
     p[i * 3] = x + 0.15 + Math.random() * 0.7;
     p[i * 3 + 1] = y + 0.15 + Math.random() * 0.7;
@@ -42,18 +43,19 @@ export function burst(x, y, z, colorHex) {
   scene.add(pts);
   particles.push({ pts, vel, life: 0.55 + Math.random() * 0.25 });
 }
-export function updateParticles(dt) {
+export function updateParticles(dt: number) {
   for (let i = particles.length - 1; i >= 0; i--) {
     const pt = particles[i];
     pt.life -= dt;
-    const arr = pt.pts.geometry.attributes.position.array;
+    const position = pt.pts.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const arr = position.array as Float32Array;
     for (let j = 0; j < pt.vel.length; j++) {
       pt.vel[j].y -= 18 * dt;
       arr[j * 3] += pt.vel[j].x * dt;
       arr[j * 3 + 1] += pt.vel[j].y * dt;
       arr[j * 3 + 2] += pt.vel[j].z * dt;
     }
-    pt.pts.geometry.attributes.position.needsUpdate = true;
+    position.needsUpdate = true;
     if (pt.life <= 0) { scene.remove(pt.pts); pt.pts.geometry.dispose(); pt.pts.material.dispose(); particles.splice(i, 1); }
   }
 }
@@ -73,7 +75,7 @@ const smokePts = new THREE.Points(smokeGeo, new THREE.PointsMaterial({ size: 0.1
 smokePts.frustumCulled = false; // 粒子散布全场且动态回收，关闭包围球剔除
 scene.add(smokePts);
 let smokeCursor = 0;
-export function emitSmoke(x, y, z) {
+export function emitSmoke(x: number, y: number, z: number) {
   const i = smokeCursor; smokeCursor = (smokeCursor + 1) % SMOKE_N; // 环形覆盖最旧粒子（不分配）
   smokePos[i * 3] = x + (Math.random() - 0.5) * 0.3;
   smokePos[i * 3 + 1] = y + Math.random() * 0.2;
@@ -85,7 +87,7 @@ export function emitSmoke(x, y, z) {
   smokeCol[i * 3] = g; smokeCol[i * 3 + 1] = g; smokeCol[i * 3 + 2] = g;
   smokeLife[i] = 1.2 + Math.random() * 0.5;
 }
-export function updateSmoke(dt) {
+export function updateSmoke(dt: number) {
   let any = false;
   for (let i = 0; i < SMOKE_N; i++) {
     if (smokeLife[i] <= 0) continue;
@@ -100,16 +102,29 @@ export function updateSmoke(dt) {
 }
 
 /* —— 掉落物实体：小方块/模型旋转落地，再吸附飞向玩家拾取 —— */
-const drops = [];
-export function spawnDrop(x, y, z, type, vx = 0, vz = 0, hold = 0.4) {
-  let mesh;
+interface DropEntity { mesh: THREE.Mesh; type: number; vy: number; vx: number; vz: number; hold: number; age: number }
+const drops: DropEntity[] = [];
+function disposePrivateMesh(mesh: THREE.Mesh) {
+  if (!mesh) return;
+  if (mesh.geometry) mesh.geometry.dispose();
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  for (const mat of mats) if (mat) mat.dispose();
+}
+function removeDropMesh(mesh: THREE.Mesh, type: number) {
+  scene.remove(mesh);
+  // Item and block drops use shared cached geometry/materials.
+  if (!isItem(type) && !isPlant(type) && !isTorch(type)) return;
+  // sprite geometry/material are also shared, so nothing to dispose here.
+}
+export function spawnDrop(x: number, y: number, z: number, type: number, vx = 0, vz = 0, hold = 0.4) {
+  let mesh: THREE.Mesh;
   if (isItem(type) || isPlant(type) || isTorch(type)) { mesh = new THREE.Mesh(itemSpriteGeometry(type), itemSpriteMaterial(type)); mesh.scale.setScalar(0.35); }
   else { mesh = new THREE.Mesh(blockGeo(type), matOpaque); mesh.scale.setScalar(0.16); }
   mesh.position.set(x, y, z);
   scene.add(mesh);
   drops.push({ mesh, type, vy: 3.2, vx, vz, hold, age: 0 });
 }
-export function updateDrops(dt, now) {
+export function updateDrops(dt: number, now: number) {
   for (let i = drops.length - 1; i >= 0; i--) {
     const d = drops[i];
     d.age += dt;
@@ -132,26 +147,43 @@ export function updateDrops(dt, now) {
       p.x += dx / dl * sp * dt; p.y += dy / dl * sp * dt; p.z += dz / dl * sp * dt;
       if (dl < 0.55) {
         addItem(d.type);
-        playNoise(0.06, 'square', 760, 0.05, 0, 980);
-        scene.remove(d.mesh);
+        playTone(760, 0.06, 'square', 0.05, 980);
+        removeDropMesh(d.mesh, d.type);
         drops.splice(i, 1);
         continue;
       }
     }
-    if (d.age > 60) { scene.remove(d.mesh); drops.splice(i, 1); }
+    if (d.age > 60) { removeDropMesh(d.mesh, d.type); drops.splice(i, 1); }
   }
 }
 
 /* —— 箭矢/投掷物实体：抛物线飞行；箭造成伤害，雪球/鸡蛋/珍珠带专属效果 —— */
-const arrows = [];
-export function spawnArrow(x, y, z, vx, vy, vz, dmg, hostile = false) {
+type ProjectileKind = 'snowball' | 'egg' | 'pearl';
+interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg: number; life: number; hostile?: boolean; kind?: ProjectileKind }
+const arrows: Projectile[] = [];
+export function projectileCount() { return arrows.length; }
+function canStandAt(x: number, y: number, z: number) {
+  const x0 = Math.floor(x - PW), x1 = Math.floor(x + PW - 1e-6);
+  const z0 = Math.floor(z - PW), z1 = Math.floor(z + PW - 1e-6);
+  const y0 = Math.floor(y), y1 = Math.floor(y + PH - 1e-6);
+  for (let yy = y0; yy <= y1; yy++) for (let zz = z0; zz <= z1; zz++) for (let xx = x0; xx <= x1; xx++) {
+    if (isSolid(getBlock(xx, yy, zz))) return false;
+  }
+  return true;
+}
+function safeTeleport(x: number, y: number, z: number) {
+  const candidates: Array<[number, number, number]> = [[x, y, z], [x, y + 1, z], [x, y + 2, z], [x + 1, y, z], [x - 1, y, z], [x, y, z + 1], [x, y, z - 1]];
+  for (const [cx, cy, cz] of candidates) if (canStandAt(cx, cy, cz)) { player.pos.set(cx, cy, cz); return true; }
+  return false;
+}
+export function spawnArrow(x: number, y: number, z: number, vx: number, vy: number, vz: number, dmg: number, hostile = false) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.55), new THREE.MeshBasicMaterial({ color: hostile ? 0x9a8a6a : 0x8a6b47 }));
   m.position.set(x, y, z);
   scene.add(m);
   arrows.push({ mesh: m, vx, vy, vz, dmg, life: 12, hostile }); // hostile=true：骷髅射出，会伤害玩家
 }
 /* 投掷物：雪球=击退、鸡蛋=1/8 孵小鸡、末影珍珠=落点传送 */
-export function throwProj(kind) {
+export function throwProj(kind: ProjectileKind) {
   const d = camDir();
   const col = kind === 'snowball' ? 0xeef3fa : kind === 'egg' ? 0xe8dcc8 : 0x2a8a7a;
   const m = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), new THREE.MeshBasicMaterial({ color: col }));
@@ -160,7 +192,7 @@ export function throwProj(kind) {
   arrows.push({ mesh: m, vx: d.x * 16, vy: d.y * 16 + 2.5, vz: d.z * 16, dmg: 0, life: 8, kind });
   playTone(300, 0.1, 'square', 0.06, 120);
 }
-export function updateArrows(dt) {
+export function updateArrows(dt: number) {
   for (let i = arrows.length - 1; i >= 0; i--) {
     const a = arrows[i];
     const kind = a.kind || 'arrow';
@@ -168,9 +200,22 @@ export function updateArrows(dt) {
     a.vy -= 20 * dt;
     const p = a.mesh.position;
     const nx = p.x + a.vx * dt, ny = p.y + a.vy * dt, nz = p.z + a.vz * dt;
-    if (isSolid(getBlock(Math.floor(nx), Math.floor(ny), Math.floor(nz)))) {
+    // Substep fast projectiles so a 20-block/s arrow cannot skip through a
+    // thin wall between two render frames.
+    const travel = Math.hypot(nx - p.x, ny - p.y, nz - p.z);
+    let blockHit = false;
+    const steps = Math.max(1, Math.ceil(travel / 0.35));
+    for (let si = 1; si <= steps; si++) {
+      const f = si / steps;
+      if (isSolid(getBlock(Math.floor(p.x + (nx - p.x) * f), Math.floor(p.y + (ny - p.y) * f), Math.floor(p.z + (nz - p.z) * f)))) {
+        p.set(p.x + (nx - p.x) * f, p.y + (ny - p.y) * f, p.z + (nz - p.z) * f);
+        blockHit = true;
+        break;
+      }
+    }
+    if (blockHit) {
       if (kind === 'pearl') { // 末影珍珠：落点传送
-        player.pos.set(p.x - a.vx * 0.02, p.y + 0.2, p.z - a.vz * 0.02);
+        safeTeleport(p.x - a.vx * 0.02, p.y + 0.2, p.z - a.vz * 0.02);
         player.vel.set(0, 0, 0);
         burst(p.x, p.y, p.z, 0x2a8a7a);
         sndHurt(0.35);
@@ -181,7 +226,7 @@ export function updateArrows(dt) {
       } else if (kind === 'snowball') {
         burst(p.x, p.y, p.z, 0xeef3fa);
       }
-      scene.remove(a.mesh); arrows.splice(i, 1); continue;
+      scene.remove(a.mesh); disposePrivateMesh(a.mesh); arrows.splice(i, 1); continue;
     }
     p.set(nx, ny, nz);
     a.mesh.lookAt(p.x + a.vx, p.y + a.vy, p.z + a.vz);
@@ -192,7 +237,7 @@ export function updateArrows(dt) {
         damage(Math.round(a.dmg), 'causeArrow');
         const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));
         player.vel.x += a.vx / dl * 3; player.vel.z += a.vz / dl * 3;
-        scene.remove(a.mesh); arrows.splice(i, 1); continue;
+        scene.remove(a.mesh); disposePrivateMesh(a.mesh); arrows.splice(i, 1); continue;
       }
     }
     let hit = false;
@@ -215,7 +260,7 @@ export function updateArrows(dt) {
           m.hurtT = 0.3; m.flee = 2.5; m.moving = true;
           sndMob(m.type, 0.5);
           if (kind === 'pearl') {
-            player.pos.set(p.x, p.y + 0.2, p.z);
+            safeTeleport(p.x, p.y + 0.2, p.z);
             player.vel.set(0, 0, 0);
             burst(p.x, p.y, p.z, 0x2a8a7a);
             sndHurt(0.35);
@@ -225,8 +270,8 @@ export function updateArrows(dt) {
         hit = true; break;
       }
     }
-    if (hit) { scene.remove(a.mesh); arrows.splice(i, 1); continue; }
-    if (a.life <= 0 || p.y < -10) { scene.remove(a.mesh); arrows.splice(i, 1); }
+    if (hit) { scene.remove(a.mesh); disposePrivateMesh(a.mesh); arrows.splice(i, 1); continue; }
+    if (a.life <= 0 || p.y < -10) { scene.remove(a.mesh); disposePrivateMesh(a.mesh); arrows.splice(i, 1); }
   }
 }
 
@@ -236,6 +281,7 @@ const flameTex = (() => {
   const cv = document.createElement('canvas');
   cv.width = 128; cv.height = 128;
   const g2 = cv.getContext('2d');
+  if (!g2) throw new Error('2D canvas is required for the flame texture');
   // 外圈暖光晕
   const halo = g2.createRadialGradient(64, 58, 4, 64, 58, 60);
   halo.addColorStop(0, 'rgba(255,180,90,0.5)');
@@ -267,18 +313,19 @@ const flameTex = (() => {
 })();
 const flameGeo = new THREE.PlaneGeometry(2.6, 2.6);
 const flameMat = new THREE.MeshBasicMaterial({ map: flameTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-const flamePool = new Map();
+type LightEmitter = { x: number; y: number; z: number; t: number };
+const flamePool = new Map<string, THREE.Mesh>();
 let flameScanFrame = 0;
 let flameScanChunk = '';
-let flameWant = new Map();
-export function updateFlames(now) {
+let flameWant = new Map<string, LightEmitter>();
+export function updateFlames(now: number) {
   const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
   const chunkKey = pcx + ',' + pcz;
   // 光源集合变化远低于火焰动画帧率。每 12 帧或跨区块时重建一次候选集，
   // 其余帧只更新最多 30 个精灵，避免奇观中的大量荧石反复进入 JS 扫描。
   if (chunkKey !== flameScanChunk || (flameScanFrame++ % 12) === 0) {
     flameScanChunk = chunkKey;
-    const next = new Map();
+    const next = new Map<string, LightEmitter>();
     let count = 0;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
       const ch = chunks.get(ckey(pcx + dx, pcz + dz));
@@ -322,7 +369,7 @@ export function updateFlames(now) {
 /* —— 动态点光 uniforms：取最近的 8 个光源（光晕照亮周围方块）——
  * 零分配：预定长数组 + 有序插入（等距时保持遍历顺序，与原 Array.sort 稳定排序行为一致） */
 const _topD = new Float64Array(8);
-const _topE = new Array(8);
+const _topE: Array<LightEmitter | undefined> = new Array(8);
 let lightScanFrame = 0;
 export function updateLightUniforms() {
   // 点光位置无需以显示帧率重选；15 Hz 足以跟随玩家，扫描开销降至约四分之一。
@@ -345,18 +392,20 @@ export function updateLightUniforms() {
   for (let i = 0; i < 8; i++) {
     if (i < topN) {
       const e = _topE[i];
-      u[i].set(e.x, e.y + 0.1, e.z, e.t === CANDLE ? 9 : isTorch(e.t) ? 12 : 14);
-    } else u[i].set(0, 0, 0, 0);
+      const light = u[i];
+      if (e && light) light.set(e.x, e.y + 0.1, e.z, e.t === CANDLE ? 9 : isTorch(e.t) ? 12 : 14);
+    } else u[i]?.set(0, 0, 0, 0);
   }
 }
 
 /* —— 水下气泡 —— */
-const bubbles = [];
+interface BubbleBurst { pts: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>; vel: number[]; life: number }
+const bubbles: BubbleBurst[] = [];
 export function spawnBubbles() {
   const n = 3;
   const g = new THREE.BufferGeometry();
   const p = new Float32Array(n * 3);
-  const vel = [];
+  const vel: number[] = [];
   for (let i = 0; i < n; i++) {
     p[i * 3] = player.pos.x + (Math.random() - 0.5) * 0.5;
     p[i * 3 + 1] = player.pos.y + 0.5 + Math.random() * 0.9;
@@ -369,16 +418,17 @@ export function spawnBubbles() {
   scene.add(pts);
   bubbles.push({ pts, vel, life: 1.4 });
 }
-export function updateBubbles(dt, now) {
+export function updateBubbles(dt: number, now: number) {
   for (let i = bubbles.length - 1; i >= 0; i--) {
     const b = bubbles[i];
     b.life -= dt;
-    const arr = b.pts.geometry.attributes.position.array;
+    const position = b.pts.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const arr = position.array as Float32Array;
     for (let j = 0; j < b.vel.length; j++) {
       arr[j * 3 + 1] += b.vel[j] * dt;
       arr[j * 3] += Math.sin(now * 7 + j * 2.1) * 0.16 * dt;
     }
-    b.pts.geometry.attributes.position.needsUpdate = true;
+    position.needsUpdate = true;
     if (b.life <= 0) { scene.remove(b.pts); b.pts.geometry.dispose(); b.pts.material.dispose(); bubbles.splice(i, 1); }
   }
 }

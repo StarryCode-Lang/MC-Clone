@@ -10,31 +10,47 @@ import { FACES, matOpaque } from './mesher';
 import { camera } from './render';
 import { iconFor, itemSpriteMaterial, itemSpriteGeometry } from './creative';
 import { buildItemModel } from './menus';
-import { armR, headPivot } from './map';
+import { armR, headPivot } from './steve';
+import { markSaveDirty } from './savedata';
+import type { ItemStack } from './types';
+import { addStackAtomic } from './stack_ops';
 
 
 /* ============================================================
    INVENTORY + HOTBAR UI
 ============================================================ */
-export const slots = new Array(9).fill(null);
+export const slots: Array<ItemStack | null> = new Array<ItemStack | null>(9).fill(null);
 export let selIdx = 0;
-export function addItem(type) {
-  for (const s of slots) if (s && s.type === type && s.count < 64) { s.count++; updateHotbar(); return true; }
-  for (let i = 0; i < 9; i++) if (!slots[i]) { slots[i] = { type, count: 1 }; updateHotbar(); return true; }
+export function addItem(type: number) {
+  for (const s of slots) if (s && s.type === type && s.count < 64) { s.count++; updateHotbar(); markSaveDirty(); return true; }
+  for (let i = 0; i < 9; i++) if (!slots[i]) { slots[i] = { type, count: 1 }; updateHotbar(); markSaveDirty(); return true; }
   return false;
+}
+/**
+ * Add a whole stack atomically.  Crafting and container transfers must not
+ * deduct their inputs until the complete output fits in the hotbar.
+ */
+export function addItems(type: number, count: number) {
+  if (!addStackAtomic(slots, type, count)) return false;
+  updateHotbar();
+  markSaveDirty();
+  return true;
 }
 export function totalItems() { return slots.reduce((a, s) => a + (s ? s.count : 0), 0); }
 
-const hotbarEl = document.getElementById('hotbar');
-const tooltipEl = document.getElementById('tooltip');
-const slotEls = [];
-const iconCache = new Map();
-export function makeIcon(type) {
+const hotbarEl = document.getElementById('hotbar') as HTMLElement;
+const tooltipEl = document.getElementById('tooltip') as HTMLElement;
+if (!hotbarEl || !tooltipEl) throw new Error('Missing inventory UI elements');
+type SlotElement = { el: HTMLDivElement; cv: HTMLCanvasElement; cnt: HTMLSpanElement };
+const slotEls: SlotElement[] = [];
+const iconCache = new Map<number, HTMLCanvasElement>();
+export function makeIcon(type: number) {
   const c = document.createElement('canvas'); c.width = 48; c.height = 48;
   const g = c.getContext('2d');
+  if (!g) throw new Error('2D canvas context unavailable for item icon');
   g.imageSmoothingEnabled = false;
   const B = BLOCKS[type];
-  const src = t => [(t % 8) * 128 + 32, ((t / 8) | 0) * 128 + 32]; // 128px 单元格中的 64px 贴图
+  const src = (t: number): [number, number] => [(t % 8) * 128 + 32, ((t / 8) | 0) * 128 + 32]; // 128px 单元格中的 64px 贴图
   if (isTorch(type)) { // 火把：竖直棍身 + 顶部焰芯（贴图仅中央 2px，放大关键区域）
     const [sx, sy] = src(46);
     g.drawImage(atlasCanvas, sx + 28, sy + 24, 8, 40, 21, 8, 7, 36); // 2×10 棍身（含炭火顶）
@@ -88,18 +104,23 @@ export function updateHotbar() {
   for (let i = 0; i < 9; i++) {
     const s = slots[i], e = slotEls[i];
     const g = e.cv.getContext('2d');
+    if (!g) continue;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, 48, 48);
     if (s) {
-      if (!iconCache.has(s.type)) iconCache.set(s.type, iconFor(s.type));
+      let icon = iconCache.get(s.type);
+      if (!icon) {
+        icon = iconFor(s.type);
+        iconCache.set(s.type, icon);
+      }
       g.imageSmoothingEnabled = false;
-      g.drawImage(iconCache.get(s.type), 0, 0);
-      e.cnt.textContent = s.count;
+      g.drawImage(icon, 0, 0);
+      e.cnt.textContent = String(s.count);
     } else e.cnt.textContent = '';
     e.el.classList.toggle('sel', i === selIdx);
   }
 }
-export let selectSlot = (i: any) => {
+export let selectSlot = (i: number) => {
   if (i === selIdx) return;
   selIdx = i;
   updateHotbar();
@@ -120,12 +141,12 @@ export const heldGroup = new THREE.Group();
 camera.add(heldGroup);
 heldGroup.position.set(0.55, -0.55, -0.85);
 heldGroup.rotation.set(0, -0.35, 0);
-export let heldMesh = null, swingT = 0;
-const heldGeoCache = new Map();
-export function blockGeo(type) {
+export let heldMesh: THREE.Mesh | null = null, swingT = 0;
+const heldGeoCache = new Map<number, THREE.BufferGeometry>();
+export function blockGeo(type: number) {
   if (heldGeoCache.has(type)) return heldGeoCache.get(type);
   const B = BLOCKS[type];
-  const pos = [], sh_ = [], sl_ = [], bl_ = [], uv = [], ind = [];
+  const pos: number[] = [], sh_: number[] = [], sl_: number[] = [], bl_: number[] = [], uv: number[] = [], ind: number[] = [];
   for (let f = 0; f < 6; f++) {
     const F = FACES[f];
     const [u0, v0, u1, v1] = tileUV(B.tiles[f]);
@@ -148,12 +169,23 @@ export function blockGeo(type) {
   heldGeoCache.set(type, g);
   return g;
 }
-export let heldItemModel = null, handItemModel = null, helmetOnHead = null;
+export let heldItemModel: THREE.Object3D | null = null;
+export let handItemModel: THREE.Object3D | null = null;
+export let helmetOnHead: THREE.Object3D | null = null;
+function disposeOwnedModel(model: THREE.Object3D | null | undefined) {
+  if (!model) return;
+  model.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    if (o.geometry) o.geometry.dispose();
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const mat of mats) if (mat) mat.dispose();
+  });
+}
 export function updateHeld() {
   if (heldMesh) { heldGroup.remove(heldMesh); heldMesh = null; }
   if (heldItemModel) { heldGroup.remove(heldItemModel); heldItemModel = null; }
   if (handItemModel) { armR.remove(handItemModel); handItemModel = null; }
-  if (helmetOnHead) { headPivot.remove(helmetOnHead); helmetOnHead = null; }
+  if (helmetOnHead) { headPivot.remove(helmetOnHead); disposeOwnedModel(helmetOnHead); helmetOnHead = null; }
   const s = slots[selIdx];
   if (!s) return;
   if (isItem(s.type) || isTorch(s.type) || isPlant(s.type) || s.type === CANDLE) {
@@ -189,4 +221,4 @@ updateHeld();
 export function swing() { swingT = 1; _setAttackT(0.3); }
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */
-export function _setSwingT(v: any) { swingT = v; }
+export function _setSwingT(v: number) { swingT = v; }

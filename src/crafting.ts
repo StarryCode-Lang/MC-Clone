@@ -7,15 +7,22 @@ import { IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, I
  */
 import { T } from './config';
 import { BED, CHEST, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, FURNACE, GOLD_BLOCK, IRON_BLOCK, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE } from './blocks';
-import { slots, addItem, updateHeld, updateHotbar, selIdx } from './inventory';
+import { slots, updateHeld, updateHotbar, selIdx } from './inventory';
 import { showToast, iconFor } from './creative';
 import { keys } from './player';
 import { _setMouseL, _setMouseR, lockPointer, overlayEl, releaseGameInput } from './input';
 import { sndClick } from './audio';
 import { markSaveDirty } from './savedata';
+import { craftStacksAtomic } from './stack_ops';
 
 /* —— 配方表：out 产出 / n 数量 / cost 消耗 [[物品,数量],...] —— */
-export const RECIPES = [
+export type RecipeCost = readonly [type: number, count: number];
+export interface Recipe {
+  out: number;
+  n: number;
+  cost: RecipeCost[];
+}
+export const RECIPES: Recipe[] = [
   { out: IT_STICK, n: 4, cost: [[PLANKS, 2]] },
   { out: IT_BREAD, n: 1, cost: [[IT_WHEAT, 3]] },
   { out: IT_ARROW, n: 4, cost: [[IT_FLINT, 1], [IT_STICK, 1], [IT_FEATHER, 1]] },
@@ -59,45 +66,36 @@ export const RECIPES = [
   { out: IT_BOW, n: 1, cost: [[IT_STICK, 3], [IT_STRING, 3]] },
 ];
 
-const panel = document.getElementById('craftPanel');
-const listEl = document.getElementById('craftList');
+const panel = document.getElementById('craftPanel') as HTMLElement;
+const listEl = document.getElementById('craftList') as HTMLElement;
+if (!panel || !listEl) throw new Error('Missing crafting UI elements');
 export let isCraftOpen = false;
 
 /* —— 背包物品计数 —— */
-function countOf(type) {
+function countOf(type: number): number {
   let n = 0;
   for (const s of slots) if (s && s.type === type) n += s.count;
   return n;
 }
-function deduct(type, need) {
-  for (let i = 0; i < 9 && need > 0; i++) {
-    const s = slots[i];
-    if (s && s.type === type) {
-      const take = Math.min(need, s.count);
-      s.count -= take; need -= take;
-      if (s.count <= 0) slots[i] = null;
-    }
-  }
-}
-function craft(r) {
-  for (const [t, q] of r.cost) if (countOf(t) < q) { showToast(T('craftNo')); return; }
-  for (const [t, q] of r.cost) deduct(t, q);
-  for (let i = 0; i < r.n; i++) addItem(r.out);
+function craft(r: Recipe): void {
+  if (!craftStacksAtomic(slots, r.cost, r.out, r.n)) { showToast(T('craftNo')); return; }
   showToast(T('craftMake').replace('{0}', nameOf(r.out)));
   sndClick();
   markSaveDirty();
   updateHotbar(); updateHeld();
   rebuild();
 }
-function rebuild() {
+function rebuild(): void {
   listEl.innerHTML = '';
   for (const r of RECIPES) {
     const ok = r.cost.every(([t, q]) => countOf(t) >= q);
     const row = document.createElement('div');
     row.className = 'craftRow' + (ok ? '' : ' no');
+    row.setAttribute('role', 'button'); row.tabIndex = ok ? 0 : -1;
     const cv = document.createElement('canvas');
     cv.width = 48; cv.height = 48;
     const g = cv.getContext('2d');
+    if (!g) continue;
     g.imageSmoothingEnabled = false;
     g.drawImage(iconFor(r.out), 0, 0);
     row.appendChild(cv);
@@ -109,7 +107,11 @@ function rebuild() {
     cost.className = 'cCost';
     cost.textContent = r.cost.map(([t, q]) => nameOf(t) + '×' + q).join(' + ');
     row.appendChild(cost);
-    if (ok) row.addEventListener('click', () => craft(r));
+    if (ok) {
+      row.setAttribute('aria-label', nameOf(r.out) + (r.n > 1 ? ' ×' + r.n : ''));
+      row.addEventListener('click', () => craft(r));
+      row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); craft(r); } });
+    }
     listEl.appendChild(row);
   }
 }
@@ -120,7 +122,7 @@ export function openCrafting() {
   rebuild();
   panel.classList.add('open');
   for (const k in keys) keys[k] = false;
-  _setMouseL(_setMouseR(false));
+  _setMouseR(false); _setMouseL(false);
 }
 export function closeCrafting(backToPause = false) {
   if (!isCraftOpen) return;
@@ -129,6 +131,5 @@ export function closeCrafting(backToPause = false) {
   if (backToPause) overlayEl.style.display = 'flex';
   else {
     lockPointer();
-    setTimeout(() => { if (!isCraftOpen && !document.pointerLockElement) overlayEl.style.display = 'flex'; }, 350);
   }
 }

@@ -6,13 +6,13 @@ export const touchMove = {
   sneak: false,
 };
 
-export function setTouchMove(strafe: number, forward: number, sprint = false) {
+export function setTouchMove(strafe: number, forward: number, sprint = false): void {
   touchMove.strafe = Math.max(-1, Math.min(1, strafe));
   touchMove.forward = Math.max(-1, Math.min(1, forward));
   touchMove.sprint = sprint;
 }
 
-export function resetTouchMove() {
+export function resetTouchMove(): void {
   touchMove.strafe = 0;
   touchMove.forward = 0;
   touchMove.sprint = false;

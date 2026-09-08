@@ -12,16 +12,22 @@ import { hash2, mulberry32, vnoise } from './noise';
 ============================================================ */
 export const atlasCanvas = document.createElement('canvas');
 atlasCanvas.width = 1024; atlasCanvas.height = 1024; // 8 列 × 8 行，每格 128px（64px 高清贴图 + 32px 边距防 mipmap 串色；图块 0-56，47 保留空位）
-export const tileAvg = []; // average color per tile for particles
+export const tileAvg: number[] = []; // average color per tile for particles
 {
   const g = atlasCanvas.getContext('2d');
+  if (!g) throw new Error('2D canvas context unavailable for atlas');
+  const atlasCtx = g;
   const rng = mulberry32(TEXTURE_SEED ^ 0xbeef);
-  const cl2 = (c, d) => [cl(c[0], d), cl(c[1], d), cl(c[2], d), c[3] === undefined ? 255 : c[3]];
+  type Pixel = number[];
+  type TilePainter = (x: number, y: number, random: () => number) => Pixel;
+  const cl2 = (c: readonly number[], d: number): Pixel => [cl(c[0] ?? 0, d), cl(c[1] ?? 0, d), cl(c[2] ?? 0, d), c[3] === undefined ? 255 : c[3]];
   const tileCanvas = document.createElement('canvas');
   tileCanvas.width = 16; tileCanvas.height = 16;
   const tg = tileCanvas.getContext('2d');
-  function paintTile(i, fn) {
-    const img = tg.createImageData(16, 16);
+  if (!tg) throw new Error('2D canvas context unavailable for tile');
+  const tileCtx = tg;
+  function paintTile(i: number, fn: TilePainter) {
+    const img = tileCtx.createImageData(16, 16);
     let r = 0, gg = 0, b = 0;
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
       const [pr, pg, pb, pa] = fn(x, y, rng);
@@ -29,22 +35,22 @@ export const tileAvg = []; // average color per tile for particles
       img.data[k] = pr; img.data[k + 1] = pg; img.data[k + 2] = pb; img.data[k + 3] = pa === undefined ? 255 : pa;
       r += pr; gg += pg; b += pb;
     }
-    tg.putImageData(img, 0, 0);
+    tileCtx.putImageData(img, 0, 0);
     // 128px 单元格：16px 原图最近邻放大 4 倍（原版式锐利像素方块），四周 32px 边距延展防 mipmap 串色
     const cx = (i % 8) * 128, cy = ((i / 8) | 0) * 128;
-    g.imageSmoothingEnabled = false;
-    g.drawImage(tileCanvas, 0, 0, 16, 16, cx + 32, cy + 32, 64, 64);
-    g.drawImage(tileCanvas, 0, 0, 16, 1, cx + 32, cy, 64, 32);
-    g.drawImage(tileCanvas, 0, 15, 16, 1, cx + 32, cy + 96, 64, 32);
-    g.drawImage(tileCanvas, 0, 0, 1, 16, cx, cy + 32, 32, 64);
-    g.drawImage(tileCanvas, 15, 0, 1, 16, cx + 96, cy + 32, 32, 64);
-    g.drawImage(tileCanvas, 0, 0, 1, 1, cx, cy, 32, 32);
-    g.drawImage(tileCanvas, 15, 0, 1, 1, cx + 96, cy, 32, 32);
-    g.drawImage(tileCanvas, 0, 15, 1, 1, cx, cy + 96, 32, 32);
-    g.drawImage(tileCanvas, 15, 15, 1, 1, cx + 96, cy + 96, 32, 32);
+    atlasCtx.imageSmoothingEnabled = false;
+    atlasCtx.drawImage(tileCanvas, 0, 0, 16, 16, cx + 32, cy + 32, 64, 64);
+    atlasCtx.drawImage(tileCanvas, 0, 0, 16, 1, cx + 32, cy, 64, 32);
+    atlasCtx.drawImage(tileCanvas, 0, 15, 16, 1, cx + 32, cy + 96, 64, 32);
+    atlasCtx.drawImage(tileCanvas, 0, 0, 1, 16, cx, cy + 32, 32, 64);
+    atlasCtx.drawImage(tileCanvas, 15, 0, 1, 16, cx + 96, cy + 32, 32, 64);
+    atlasCtx.drawImage(tileCanvas, 0, 0, 1, 1, cx, cy, 32, 32);
+    atlasCtx.drawImage(tileCanvas, 15, 0, 1, 1, cx + 96, cy, 32, 32);
+    atlasCtx.drawImage(tileCanvas, 0, 15, 1, 1, cx, cy + 96, 32, 32);
+    atlasCtx.drawImage(tileCanvas, 15, 15, 1, 1, cx + 96, cy + 96, 32, 32);
     tileAvg[i] = (r / 256 << 16) | (gg / 256 << 8) | (b / 256);
   }
-  const cl = (c, v) => Math.max(0, Math.min(255, c + v));
+  const cl = (c: number, v: number) => Math.max(0, Math.min(255, c + v));
   // 0 草顶（原版式色块团簇）
   paintTile(0, (x, y, R) => {
     const c = (vnoise(x * 0.5, y * 0.5, 11) + 1) / 2;
@@ -174,7 +180,7 @@ export const tileAvg = []; // average color per tile for particles
     return [cl(216, band + n), cl(202, band + n), cl(158, band * 0.8 + n)];
   });
   // 18 煤矿石 / 19 铁矿石 / 20 钻石矿石（石底 + 矿斑）
-  const oreTile = (i, seed, col) => paintTile(i, (x, y, R) => {
+  const oreTile = (i: number, seed: number, col: readonly number[]) => paintTile(i, (x, y, R) => {
     const n = (R() - 0.5) * 18;
     const blob = hash2(x >> 2, y >> 2, seed);
     const inner = hash2(x >> 1, y >> 1, seed ^ 5) < 0.6;
@@ -198,7 +204,7 @@ export const tileAvg = []; // average color per tile for particles
     return [0, 0, 0, 0];
   });
   // 22 蒲公英 / 23 玫瑰（花茎 + 花朵）
-  const flowerTile = (i, seed, col) => paintTile(i, (x, y, R) => {
+  const flowerTile = (i: number, seed: number, col: readonly number[]) => paintTile(i, (x, y, R) => {
     const stem = (x === 7 || x === 8) && y > 6;
     const leaf = y === 10 && (x === 5 || x === 6 || x === 9 || x === 10);
     const dx = x - 7.5, dy = y - 4.5;
@@ -237,7 +243,7 @@ export const tileAvg = []; // average color per tile for particles
     return [cl(246, n), cl(248, n), cl(252, n), 255];
   });
   // 27 沼泽草顶（暗绿） / 28 丛林草顶（亮绿）
-  const grassTopTile = (i, seed, base) => paintTile(i, (x, y, R) => {
+  const grassTopTile = (i: number, seed: number, base: readonly number[]) => paintTile(i, (x, y, R) => {
     const n = (R() - 0.5) * 30;
     let c = base;
     if (R() < 0.12) c = [base[0] * 0.8, base[1] * 0.8, base[2] * 0.8];
@@ -267,7 +273,7 @@ export const tileAvg = []; // average color per tile for particles
     return [0, 0, 0, 0];
   });
   // 31 宝箱正面（锁扣）/ 32 宝箱侧面 / 33 宝箱顶面
-  const chestBase = (x, y, R) => {
+  const chestBase: TilePainter = (x, y, R) => {
     const n = (R() - 0.5) * 14;
     const grain = hash2(x, y >> 2, 87) * 16 - 8;
     const band = (y === 5 || y === 6);
@@ -297,7 +303,7 @@ export const tileAvg = []; // average color per tile for particles
     return [v, v, v];
   });
   // 35 铁块 / 36 金块 / 37 钻石块 / 38 石英块（金属拉丝边框 + 铆钉）
-  const metalTile = (i, base, hi, dark) => paintTile(i, (x, y, R) => {
+  const metalTile = (i: number, base: readonly number[], hi: readonly number[], dark: readonly number[]) => paintTile(i, (x, y, R) => {
     const n = (R() - 0.5) * 10;
     const border = x === 0 || y === 0 || x === 15 || y === 15;
     const rivet = (x === 3 || x === 12) && (y === 3 || y === 12);
@@ -329,7 +335,7 @@ export const tileAvg = []; // average color per tile for particles
     return cl2(bc, n);
   });
   // 41-43 羊毛（白 / 红 / 蓝，织纹）
-  const woolTile = (i, base) => paintTile(i, (x, y, R) => {
+  const woolTile = (i: number, base: readonly number[]) => paintTile(i, (x, y, R) => {
     const w = ((x + y) & 1) ? 8 : -8;
     const n = (R() - 0.5) * 10;
     return cl2(base, w + n);
@@ -378,7 +384,7 @@ export const tileAvg = []; // average color per tile for particles
     return [v, v, v]; // 石身（圆石拼块基调，略深于圆石）
   });
   // 49 熔炉侧面 / 50 熔炉顶面（光滑石身 + 勾边）
-  const furnBase = (x, y, R, top) => {
+  const furnBase = (x: number, y: number, R: () => number, top: boolean): Pixel => {
     const n = (R() - 0.5) * 10;
     const vnoiseV = (vnoise(x * 0.5, y * 0.5, 15) + 1) / 2;
     let v = cl(top ? 138 : 120, (vnoiseV - 0.5) * 24 + n);

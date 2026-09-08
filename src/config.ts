@@ -7,6 +7,12 @@
 /* global THREE */
 /* 普通脚本模式（无 import）：直接双击 index.html 也能运行 */
 
+declare global {
+  interface Window {
+    __syncCamFar?: () => void;
+  }
+}
+
 /* ============================================================
    CONFIG
 ============================================================ */
@@ -19,9 +25,14 @@ const storedSeed = (() => { try { return Number.parseInt(localStorage.getItem(SE
 export const SEED = (Number.isFinite(requestedSeed) ? requestedSeed : Number.isFinite(storedSeed) ? storedSeed : 1337) >>> 0;
 export const AUTOTEST = params.get('autotest') === '1';
 export const CHUNK = 16, H = 512, SEA = 34;        // chunk size, world height (512 格以容纳直插云端的巨构), sea level
-export let RD = Math.min(128, Math.max(6, parseInt(params.get('rd'), 10) || 48)); // 默认 48 区块 = 768 格，地平线层再向外延伸 50%
+// World generation changes that alter terrain/structure output must advance this
+// value so persisted chunks can never be mistaken for a newer generator.
+export const WORLDGEN_VERSION = 4;
+const requestedRd = Number.parseInt(params.get('rd') || '', 10);
+export let RD = Math.min(128, Math.max(6, Number.isFinite(requestedRd) ? requestedRd : 48)); // 默认 48 区块 = 768 格，地平线层再向外延伸 50%
 export let UNLOAD = RD + 4;
-export let pending = null, lastPC = null, pendingIdx = 0; // 区块流送状态（提前声明避免 TDZ）；pendingIdx = 已处理游标（避免每帧全表重扫）
+type PendingChunk = [cx: number, cz: number, distanceSq: number, priority: number];
+export let pending: PendingChunk[] | null = null, lastPC: string | null = null, pendingIdx = 0; // 区块流送状态（提前声明避免 TDZ）；pendingIdx = 已处理游标（避免每帧全表重扫）
 export const REACH = 5;                            // mining reach
 export const GRAVITY = 32, JUMP_V = 9.2;
 export const WALK = 4.3, SPRINT = 5.6;
@@ -29,7 +40,8 @@ export const PW = 0.3, PH = 1.8, EYE = 1.62;       // player half-width, height,
 export const STEP = 1 / 60;                        // physics fixed timestep（60Hz：与帧率一致，物理开销减半；最快 21m/s 每步 0.35 格，无穿墙风险）
 // 昼夜交替：与《我的世界》官方一致 —— 1 游戏日 = 24000 tick = 20 现实分钟，20 tick/秒
 // 0=日出 6000=正午 12000=日落 18000=午夜
-export let dayTime = ((parseFloat(params.get('time')) || 800) % 24000 + 24000) % 24000;
+const requestedTime = Number(params.get('time'));
+export let dayTime = ((Number.isFinite(requestedTime) ? requestedTime : 800) % 24000 + 24000) % 24000;
 export let creative = false, flying = false;       // 创造模式 / 飞行
 export let lastSpaceTap = 0, stepAcc = 0, swimAcc = 0, lastCreativeBreak = 0, digStage = 0, hinted = false;
 export let bobPhase = 0, bobAmp = 0; // 行走镜头摆动
@@ -38,11 +50,19 @@ export let curBright = 1;           // 当前世界亮度（粒子等使用）
 // 用户设置（localStorage 持久化，设置界面可实时调整）
 // res: 0 = 原生分辨率（跟随 devicePixelRatio，推荐）；>0 = 固定超采样倍率
 // rm: 减弱动效（无障碍）；tsens: 触屏视角灵敏度倍率
-export const settings = Object.assign(
-  { res: 0, sens: 1, tsens: 1, fov: 75, bob: 1, vol: 0.55, lang: 'zh', rd: 48, smaa: true, rm: false },
+export interface UserSettings {
+  res: number; sens: number; tsens: number; fov: number; bob: number; vol: number;
+  lang: 'zh' | 'en'; rd: number; smaa: boolean; rm: boolean;
+}
+const settingsDefaults: UserSettings = { res: 0, sens: 1, tsens: 1, fov: 75, bob: 1, vol: 0.55, lang: 'zh', rd: 48, smaa: true, rm: false };
+export const settings: UserSettings = Object.assign(
+  settingsDefaults,
   (() => {
-    let stored: any = {};
-    try { stored = JSON.parse(localStorage.getItem('mc_settings') || '{}') || {}; } catch (e) { stored = {}; }
+    let stored: Partial<UserSettings> = {};
+    try {
+      const parsed: unknown = JSON.parse(localStorage.getItem('mc_settings') || '{}');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) stored = parsed as Partial<UserSettings>;
+    } catch (e) { stored = {}; }
     // 减弱动效：首次运行（从未保存过该偏好）时跟随系统 prefers-reduced-motion 自动开启
     if (stored.rm === undefined && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) stored.rm = true;
     return stored;
@@ -62,9 +82,10 @@ try {
     try { localStorage.setItem('mc_settings', JSON.stringify(settings)); } catch (e) { }
   }
 } catch (e) { }
-let _renderer: any = null;
-export function _registerRenderer(r: any) { _renderer = r; }
-export let lang = settings.lang === 'en' ? 'en' : 'zh';
+interface PixelRatioRenderer { setPixelRatio(value: number): void; }
+let _renderer: PixelRatioRenderer | null = null;
+export function _registerRenderer(r: PixelRatioRenderer) { _renderer = r; }
+export let lang: 'zh' | 'en' = settings.lang === 'en' ? 'en' : 'zh';
 /* —— 中英文本 —— */
 const I18N = {
   zh: {
@@ -172,51 +193,62 @@ const I18N = {
     tRotateTitle: 'Landscape required', tRotateHint: 'Rotate your phone or tablet to start playing',
   }
 };
-export function T(k) { return (I18N[lang] && I18N[lang][k]) || I18N.zh[k] || k; }
+type I18nKey = keyof typeof I18N.zh | keyof typeof I18N.en;
+export function T(k: string): string {
+  const key = k as I18nKey;
+  const current = I18N[lang] as Partial<Record<I18nKey, string>>;
+  const fallback = I18N.zh as Partial<Record<I18nKey, string>>;
+  return current[key] || fallback[key] || k;
+}
 export let fovBase = settings.fov;
 export let camMode = 0;                    // 0 第一人称 / 1 第三人称
 export let dead = false, hurtT = 0;        // 死亡 / 受伤闪红
 export let fallDist = 0, regenT = 0, starveT = 0, drownT = 0, attackT = 0, attackCd = 0, walkPhase = 0;
-export let AC = null, sndMaster = null, sndLPF = null, muted = false, _noiseBuf = null; // 音频状态（提前声明避免 TDZ）
+export let AC: AudioContext | null = null;
+export let sndMaster: GainNode | null = null;
+export let sndLPF: BiquadFilterNode | null = null;
+export let muted = false;
+export let _noiseBuf: AudioBuffer | null = null; // 音频状态（提前声明避免 TDZ）
 export function saveSettings() { try { localStorage.setItem('mc_settings', JSON.stringify(settings)); } catch (e) { } }
 export function applySettings() {
   if (!_renderer) return;
-  _renderer.setPixelRatio(Math.min(2, effRes())); // 高 DPI 设备最高 2x，避免超采样占用大量显卡带宽
+  _renderer.setPixelRatio(Math.min(3, effRes())); // 与设置中的 300% 上限一致
   if (sndMaster && !muted) sndMaster.gain.value = settings.vol;
-  const wantRd = AUTOTEST ? (parseInt(params.get('trd'), 10) || 6) : settings.rd; // 自动测试默认近视距（可用 &trd= 覆盖以诊断流送释放路径）
+  const testRd = Number.parseInt(params.get('trd') || '', 10);
+  const wantRd = AUTOTEST ? (Number.isFinite(testRd) ? testRd : 6) : (Number.isFinite(requestedRd) ? requestedRd : settings.rd); // URL 参数优先于保存设置
   if (wantRd !== RD) { RD = Math.min(128, Math.max(6, wantRd | 0)); UNLOAD = RD + 4; lastPC = null; pending = null; }
   if (window.__syncCamFar) window.__syncCamFar(); // 远裁剪面随视距扩展（render.js 定义）
 }
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */
-export function _setAC(v: any) { AC = v; }
-export function _set_noiseBuf(v: any) { _noiseBuf = v; }
-export function _setAttackCd(v: any) { attackCd = v; }
-export function _setAttackT(v: any) { attackT = v; }
-export function _setBobAmp(v: any) { bobAmp = v; }
-export function _setCamMode(v: any) { camMode = v; }
-export function _setCreative(v: any) { creative = v; }
-export function _setCurBright(v: any) { curBright = v; }
-export function _setDayTime(v: any) { dayTime = v; }
-export function _setDead(v: any) { dead = v; }
-export function _setDrownT(v: any) { drownT = v; }
-export function _setFallDist(v: any) { fallDist = v; }
-export function _setFlying(v: any) { flying = v; }
-export function _setFovBase(v: any) { fovBase = v; }
-export function _setFpFallback(v: any) { fpFallback = v; }
-export function _setHinted(v: any) { hinted = v; }
-export function _setHurtT(v: any) { hurtT = v; }
-export function _setLang(v: any) { lang = v; }
-export function _setLastCreativeBreak(v: any) { lastCreativeBreak = v; }
-export function _setLastPC(v: any) { lastPC = v; }
-export function _setLastSpaceTap(v: any) { lastSpaceTap = v; }
-export function _setMuted(v: any) { muted = v; }
-export function _setPending(v: any) { pending = v; }
-export function _setPendingIdx(v: any) { pendingIdx = v; }
-export function _setRegenT(v: any) { regenT = v; }
-export function _setSndLPF(v: any) { sndLPF = v; }
-export function _setSndMaster(v: any) { sndMaster = v; }
-export function _setStarveT(v: any) { starveT = v; }
-export function _setStepAcc(v: any) { stepAcc = v; }
-export function _setSwimAcc(v: any) { swimAcc = v; }
-export function _setWalkPhase(v: any) { walkPhase = v; }
+export function _setAC(v: AudioContext | null) { AC = v; }
+export function _set_noiseBuf(v: AudioBuffer | null) { _noiseBuf = v; }
+export function _setAttackCd(v: number) { attackCd = v; }
+export function _setAttackT(v: number) { attackT = v; }
+export function _setBobAmp(v: number) { bobAmp = v; }
+export function _setCamMode(v: number) { camMode = v; }
+export function _setCreative(v: boolean) { creative = v; }
+export function _setCurBright(v: number) { curBright = v; }
+export function _setDayTime(v: number) { dayTime = v; }
+export function _setDead(v: boolean) { dead = v; }
+export function _setDrownT(v: number) { drownT = v; }
+export function _setFallDist(v: number) { fallDist = v; }
+export function _setFlying(v: boolean) { flying = v; }
+export function _setFovBase(v: number) { fovBase = v; }
+export function _setFpFallback(v: boolean) { fpFallback = v; }
+export function _setHinted(v: boolean) { hinted = v; }
+export function _setHurtT(v: number) { hurtT = v; }
+export function _setLang(v: string) { lang = v === 'en' ? 'en' : 'zh'; }
+export function _setLastCreativeBreak(v: number) { lastCreativeBreak = v; }
+export function _setLastPC(v: string | null) { lastPC = v; }
+export function _setLastSpaceTap(v: number) { lastSpaceTap = v; }
+export function _setMuted(v: boolean) { muted = v; }
+export function _setPending(v: PendingChunk[] | null) { pending = v; }
+export function _setPendingIdx(v: number) { pendingIdx = v; }
+export function _setRegenT(v: number) { regenT = v; }
+export function _setSndLPF(v: BiquadFilterNode | null) { sndLPF = v; }
+export function _setSndMaster(v: GainNode | null) { sndMaster = v; }
+export function _setStarveT(v: number) { starveT = v; }
+export function _setStepAcc(v: number) { stepAcc = v; }
+export function _setSwimAcc(v: number) { swimAcc = v; }
+export function _setWalkPhase(v: number) { walkPhase = v; }

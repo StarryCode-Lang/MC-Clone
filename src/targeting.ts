@@ -18,11 +18,12 @@ export const outline = new THREE.LineSegments(
 );
 outline.visible = false; scene.add(outline);
 
-export const crackTexs = [];
+export const crackTexs: THREE.Texture[] = [];
 {
   for (let s = 0; s < 4; s++) {
     const cv = document.createElement('canvas'); cv.width = 16; cv.height = 16;
     const g = cv.getContext('2d');
+    if (!g) throw new Error('2D canvas context unavailable for crack texture');
     const rng = mulberry32(500 + s);
     g.strokeStyle = 'rgba(0,0,0,0.85)'; g.lineWidth = 1;
     const cracks = 3 + s * 3;
@@ -42,7 +43,7 @@ export const crackMat = new THREE.MeshBasicMaterial({ map: crackTexs[0], transpa
 export const crack = new THREE.Mesh(new THREE.BoxGeometry(1.002, 1.002, 1.002), crackMat);
 crack.visible = false; scene.add(crack);
 
-export function raycast(ox, oy, oz, dx, dy, dz, maxD, includeFluids = false) {
+export function raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxD: number, includeFluids = false) {
   let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
   const stx = dx > 0 ? 1 : -1, sty = dy > 0 ? 1 : -1, stz = dz > 0 ? 1 : -1;
   const tdx = dx !== 0 ? Math.abs(1 / dx) : Infinity;

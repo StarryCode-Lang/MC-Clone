@@ -4,8 +4,9 @@ import fs from 'node:fs';
 const SEED = 1337, SEA = 34;
 const { instance } = await WebAssembly.instantiate(fs.readFileSync(new URL('../src/wasm/mcvoxel.wasm', import.meta.url)), {});
 const ex = instance.exports;
-const OFFS = new Int32Array(ex.memory.buffer, ex.offsets(), 22);
-const [O_DATA, O_LIGHT, O_RDATA, O_RSKY, O_RBLK, , O_GEN] = Array.from(OFFS);
+const offsetsPtr = ex.offsets();
+const OFFS = new Int32Array(ex.memory.buffer, offsetsPtr, 22);
+const [O_DATA, O_LIGHT, O_RDATA, O_RSKY, O_RBLK, , O_GEN,,,,,,,,,,,,,, O_EMIT, MAX_EMIT] = Array.from(OFFS);
 const RW = 48, RC = 2304, H = 512, DSZ = 131072;
 const u8 = new Uint8Array(ex.memory.buffer);
 const rdata = new Uint8Array(ex.memory.buffer, O_RDATA, RW * RW * H);
@@ -13,7 +14,7 @@ const rsky = new Uint8Array(ex.memory.buffer, O_RSKY, RW * RW * H);
 const rblk = new Uint8Array(ex.memory.buffer, O_RBLK, RW * RW * H);
 
 // 表（与 wasm.ts 一致）
-const IDS = Array.from({ length: 37 }, (_, i) => i); IDS.push(41);
+const IDS = Array.from({ length: 37 }, (_, i) => i); IDS.push(41, 49, 50, 51);
 const flags = new Uint32Array(256);
 const OPAQUE_SET = new Set([1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 46, 47, 48, 49, 50, 51, 52, 53]);
 for (let t = 0; t < 256; t++) {
@@ -35,14 +36,30 @@ const lb = new Uint8Array(256); OPAQUE_SET.forEach(t => { if (t !== 5) lb[t] = 1
 const le = new Uint8Array(256); le[5] = 1; le[6] = 2;
 const em = new Uint8Array(256); em[13] = 15; em[23] = 3; em[41] = 14; em[42] = em[43] = em[44] = em[45] = 14; em[48] = 15; // 48=熔岩（镜像 blocks.ts EMISSION）
 const lc = new Float32Array(16); for (let i = 0; i < 16; i++) lc[i] = Math.pow(0.8, 15 - i);
-new Int32Array(ex.memory.buffer, O_GEN, 38).set(IDS);
-new Uint32Array(ex.memory.buffer, O_GEN + 38 * 4, 256).set(flags);
-new Float32Array(ex.memory.buffer, O_GEN + (38 + 256) * 4, uv.length).set(uv);
-const lbOff = O_GEN + (38 + 256) * 4 + uv.length * 4;
+new Int32Array(ex.memory.buffer, O_GEN, IDS.length).set(IDS);
+new Uint32Array(ex.memory.buffer, O_GEN + IDS.length * 4, 256).set(flags);
+new Float32Array(ex.memory.buffer, O_GEN + (IDS.length + 256) * 4, uv.length).set(uv);
+const lbOff = O_GEN + (IDS.length + 256) * 4 + uv.length * 4;
 u8.set(lb, lbOff); u8.set(le, lbOff + 256); u8.set(em, lbOff + 512);
 new Float32Array(ex.memory.buffer, lbOff + 768, 16).set(lc);
-ex.init(SEED, SEA, O_GEN, 38, O_GEN + 38 * 4, O_GEN + (38 + 256) * 4, lbOff, lbOff + 256, lbOff + 512, lbOff + 768);
+ex.init(SEED, SEA, O_GEN, IDS.length, O_GEN + IDS.length * 4, O_GEN + (IDS.length + 256) * 4, lbOff, lbOff + 256, lbOff + 512, lbOff + 768);
 u8.fill(0, O_GEN, O_GEN + DSZ);
+
+// 发行 ABI 容量边界：超过 4096 个光源时必须截断，且不能覆盖紧邻的 offsets 表。
+const abiBefore = new Uint8Array(ex.memory.buffer, offsetsPtr, 22 * 4).slice();
+rdata.fill(0);
+rdata.fill(13, 0, MAX_EMIT + 904);
+const capacityCount = ex.relight(0, 0, 3);
+const abiAfter = new Uint8Array(ex.memory.buffer, offsetsPtr, 22 * 4);
+if (capacityCount !== MAX_EMIT || !abiBefore.every((v, i) => abiAfter[i] === v)) {
+  throw new Error(`emitter ABI overflow: count=${capacityCount}/${MAX_EMIT}, tableStable=${abiBefore.every((v, i) => abiAfter[i] === v)}`);
+}
+const lastEmitter = new DataView(ex.memory.buffer, O_EMIT + (MAX_EMIT - 1) * 20, 20);
+if (lastEmitter.getUint32(0, true) > 8 || lastEmitter.getUint32(4, true) !== 13
+  || !Number.isFinite(lastEmitter.getFloat32(8, true)) || !Number.isFinite(lastEmitter.getFloat32(12, true))
+  || !Number.isFinite(lastEmitter.getFloat32(16, true))) throw new Error('last emitter ABI entry invalid');
+console.log(`emitter capacity=${capacityCount} guard=stable last=valid`);
+rdata.fill(0);
 
 // 生成 3×3 区块地形并装配 rdata（0,0 为中心）
 const chunksData = [];
@@ -158,3 +175,4 @@ for (let step = 0; step < 3000; step++) {
   }
 }
 console.log(`edits=${edits} mismatches=${mismatches} → ${mismatches === 0 ? 'PARITY OK' : 'FAILED'}`);
+process.exit(mismatches === 0 ? 0 : 1);

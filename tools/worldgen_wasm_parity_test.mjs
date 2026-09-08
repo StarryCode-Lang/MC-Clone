@@ -1,0 +1,27 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const wasmBase64 = fs.readFileSync(path.join(here, '..', 'src', 'wasm', 'mcvoxel.wasm')).toString('base64');
+const banner = `
+globalThis.location = new URL('http://localhost/?world=fantasy&seed=1337');
+globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+globalThis.window = globalThis;
+globalThis.__WASM_BYTES = Uint8Array.from(Buffer.from('${wasmBase64}', 'base64'));
+try { globalThis.navigator = globalThis.navigator || { hardwareConcurrency: 4 }; } catch {}
+`;
+const rolldown = await import(pathToFileURL(path.join(here, '..', 'node_modules', 'rolldown', 'dist', 'index.mjs')).href);
+const built = await rolldown.rolldown({
+  input: { worldgen_wasm_parity: path.join(here, 'worldgen_wasm_parity_entry.ts') },
+  platform: 'node',
+  transform: { typescript: { onlyRemoveTypeImports: true } },
+});
+const out = await built.generate({ format: 'esm', banner });
+const bundlePath = path.join(here, `.worldgen_wasm_parity.${process.pid}.mjs`);
+fs.writeFileSync(bundlePath, out.output[0].code);
+try { await import(pathToFileURL(bundlePath).href); }
+finally { fs.rmSync(bundlePath, { force: true }); }
+const result = globalThis.__WORLDGEN_WASM_PARITY;
+if (!result) throw new Error('worldgen parity result missing');
+console.log(`WORLDGEN WASM PARITY PASS: ${result.seeds} seeds, ${result.chunks} chunks, ${result.bytes} bytes`);

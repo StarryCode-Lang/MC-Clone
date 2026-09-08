@@ -1,8 +1,8 @@
 // 方块表漂移检查（node 直连，Node 24 类型剥离 import src/blocktables.ts）
 // 权威表 = src/blocktables.ts（与 src/wasm/kernel.ts 的表构建语义一致，而 kernel.ts 又以 src/blocks.ts 的
 // OPAQUE / EMISSION / lightBlocks / lightExtra 为源）。
-// 被检副本：
-//   1. src/blocks.ts —— 静态解析源码，验证 ID / OPAQUE / EMISSION 与 blocktables 无漂移；
+// 被检边界：
+//   1. src/blocks.ts —— 静态解析源码，验证方块 ID 通过 blocktables 重导出，且 OPAQUE / EMISSION 语义无漂移；
 //   2. tools/delta_test.mjs —— 静态解析其硬拷贝的 flags / lb / le / em / lc / IDS，逐项比对。
 // 任何漂移 → 明细输出 + 非零退出码。
 import fs from 'node:fs';
@@ -38,7 +38,15 @@ const btIds = { AIR: BT.AIR, GRASS: BT.GRASS, DIRT: BT.DIRT, STONE: BT.STONE, LO
   SNOW: BT.SNOW, GRASS_SWAMP: BT.GRASS_SWAMP, GRASS_JUNGLE: BT.GRASS_JUNGLE, ICE: BT.ICE, WHEAT: BT.WHEAT, CHEST: BT.CHEST,
   MOSS_COBBLE: BT.MOSS_COBBLE, IRON_BLOCK: BT.IRON_BLOCK, GOLD_BLOCK: BT.GOLD_BLOCK, DIAMOND_BLOCK: BT.DIAMOND_BLOCK, QUARTZ: BT.QUARTZ,
   OBSIDIAN: BT.OBSIDIAN, BOOKSHELF: BT.BOOKSHELF, WOOL_WHITE: BT.WOOL_WHITE, WOOL_RED: BT.WOOL_RED, WOOL_BLUE: BT.WOOL_BLUE, PUMPKIN: BT.PUMPKIN,
-  TORCH: BT.TORCH, TORCH_PX: BT.TORCH_PX, TORCH_NX: BT.TORCH_NX, TORCH_PZ: BT.TORCH_PZ, TORCH_NZ: BT.TORCH_NZ };
+  TORCH: BT.TORCH, TORCH_PX: BT.TORCH_PX, TORCH_NX: BT.TORCH_NX, TORCH_PZ: BT.TORCH_PZ, TORCH_NZ: BT.TORCH_NZ,
+  BED: BT.BED, FURNACE: BT.FURNACE, LAVA: BT.LAVA, GOLD_ORE: BT.GOLD_ORE, COPPER_ORE: BT.COPPER_ORE,
+  EMERALD_ORE: BT.EMERALD_ORE, COPPER_BLOCK: BT.COPPER_BLOCK, EMERALD_BLOCK: BT.EMERALD_BLOCK };
+const reexportMatch = blocksSrc.match(/export\s*\{([\s\S]*?)\}\s*from\s*['"]\.\/blocktables['"]/);
+if (reexportMatch) {
+  for (const name of reexportMatch[1].split(',').map(s => s.trim()).filter(Boolean)) {
+    if (name in btIds) idsFromBlocks[name] = btIds[name];
+  }
+}
 console.log('[1] src/blocks.ts ID 常量 vs src/blocktables.ts');
 const idNames = Object.keys(btIds);
 const missing = idNames.filter(n => !(n in idsFromBlocks));
@@ -92,10 +100,11 @@ const deltaSrc = fs.readFileSync(path.join(root, 'tools', 'delta_test.mjs'), 'ut
 console.log('[4] tools/delta_test.mjs 硬拷贝 vs blocktables（内核权威）');
 
 // 2a. IDS
-const idsLen = deltaSrc.match(/length: (\d+)/), idsPush = deltaSrc.match(/IDS\.push\((\d+)\)/);
+const idsLen = deltaSrc.match(/length: (\d+)/), idsPush = deltaSrc.match(/IDS\.push\(([^)]+)\)/);
 if (!idsLen || !idsPush) fail('delta_test IDS 解析失败');
 else {
-  const ids = Array.from({ length: +idsLen[1] }, (_, i) => i); ids.push(+idsPush[1]);
+  const ids = Array.from({ length: +idsLen[1] }, (_, i) => i);
+  ids.push(...idsPush[1].split(',').map(s => Number(s.trim())).filter(Number.isInteger));
   if (JSON.stringify(ids) === JSON.stringify(BT.GEN_IDS)) ok(`GEN_IDS 一致（${ids.length} 项）`);
   else fail(`GEN_IDS 漂移: delta=${JSON.stringify(ids)} vs blocktables=${JSON.stringify(BT.GEN_IDS)}`);
 }
@@ -160,8 +169,33 @@ else {
     const expect = Math.pow(0.8, 15 - i);
     if (Math.abs(BT.LC[i] - expect) > 1e-6 * Math.max(1, expect)) { same = false; fail(`LC[${i}] 异常`); } // Float32 精度容差
   }
-  if (same) ok('lc 亮度曲线一致（0.8^(15-l)）');
+if (same) ok('lc 亮度曲线一致（0.8^(15-l)）');
 }
+
+/* ---------- 3. 全部 0..255 ABI 表项 ---------- */
+console.log('[5] blocktables 0..255 flags/lighting ABI domains');
+if (!(BT.FLAGS instanceof Uint32Array) || BT.FLAGS.length !== 256) fail(`FLAGS 长度异常: ${BT.FLAGS?.length}`);
+if (!(BT.LB instanceof Uint8Array) || BT.LB.length !== 256) fail(`LB 长度异常: ${BT.LB?.length}`);
+if (!(BT.LE instanceof Uint8Array) || BT.LE.length !== 256) fail(`LE 长度异常: ${BT.LE?.length}`);
+if (!(BT.EM instanceof Uint8Array) || BT.EM.length !== 256) fail(`EM 长度异常: ${BT.EM?.length}`);
+let abiBad = 0;
+for (let t = 0; t < 256; t++) {
+  const expected = (BT.OPAQUE_SET.has(t) ? BT.FLAG_OPAQUE : 0)
+    | (t >= BT.TALL_GRASS && t <= BT.POPPY || t === BT.WHEAT ? BT.FLAG_CROSS : 0)
+    | (t >= BT.TORCH && t <= BT.TORCH_NZ ? BT.FLAG_TORCH : 0)
+    | (t === BT.GLOWSTONE ? BT.FLAG_LIGHT : 0)
+    | (t === BT.WATER ? BT.FLAG_WATER : 0)
+    | (t === BT.GLASS ? BT.FLAG_GLASS : 0)
+    | (t === BT.CANDLE ? BT.FLAG_CANDLE : 0);
+  if (BT.FLAGS[t] !== expected) { if (abiBad++ < 5) fail(`FLAGS[${t}]=${BT.FLAGS[t]} ≠ ${expected}`); }
+  const expectedLb = BT.OPAQUE_SET.has(t) && t !== BT.LEAVES ? 1 : 0;
+  const expectedLe = t === BT.LEAVES ? 1 : t === BT.WATER ? 2 : 0;
+  const expectedEm = BT.EMISSION_TABLE[t] || 0;
+  if (BT.LB[t] !== expectedLb || BT.LE[t] !== expectedLe || BT.EM[t] !== expectedEm) {
+    if (abiBad++ < 5) fail(`lighting table mismatch at ${t}`);
+  }
+}
+if (!abiBad) ok('256 项 flags/LB/LE/EM 全部一致');
 
 console.log(failures === 0 ? 'TABLE DRIFT CHECK: OK' : `TABLE DRIFT CHECK: ${failures} 处漂移（见上）`);
 process.exit(failures === 0 ? 0 : 1);

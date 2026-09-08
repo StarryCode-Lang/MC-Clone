@@ -1,4 +1,4 @@
-import { SEED_STORAGE_KEY } from './config';
+import { SEED_STORAGE_KEY, WORLDGEN_VERSION } from './config';
 /* 我的世界 — 网页版
  * 存档系统：IndexedDB（库名 mc-saves，store slots，键 = 存档名，默认 "default"）
  * 持久化：玩家状态（位置/朝向/血量/饥饿/氧气/物品栏/创造标记/重生点）+ 昼夜时间 + 天气
@@ -15,16 +15,31 @@ import { chunkEdits } from './world';
 import { player, respawnPos, setRespawnPos } from './player';
 import { slots, selIdx } from './inventory';
 import { weather, weatherTarget, wCur, _setWeather, _setWeatherT } from './weather';
-import { clearSaveDirty, deserializeEdits, deserializeSlots, markSaveDirty, saveDirty, serializeEdits, serializeSlots } from './savedata';
+import { clearSaveDirty, deserializeEdits, deserializeSlots, markSaveDirty, saveDirty, saveRevision, serializeEdits, serializeSlots, validateSaveData } from './savedata';
+import type { SaveData, SerializedEntity, SerializedSlot } from './types';
+import { revisionStillCurrent, saveContentFingerprint, writeIndexedRecord } from './save_transaction';
+import { createSaveBackup, parseSaveBackup, type SaveBackup, type WorldSlot } from './save_backup';
 
 const SAVE_VER = 2;
 const SLOT_NAME = FANTASY_WORLD ? 'default' : 'natural-v1';
+const SLOT_KEYS: Record<WorldSlot, string> = { fantasy: 'default', natural: 'natural-v1' };
 const AUTOSAVE_MS = 30000;
+
+function compatibleWorldStyle(d: Pick<SaveData, 'worldStyle'> | null | undefined) {
+  if (!d || d.worldStyle === undefined) return true; // ver 1 legacy saves
+  const expected = FANTASY_WORLD ? `fantasy-v${WORLDGEN_VERSION}` : 'natural-v1';
+  return d.worldStyle === expected || (FANTASY_WORLD && d.worldStyle === 'fantasy');
+}
 
 let db: IDBDatabase | null = null;
 let ready = false;
 let gameStarted = false; // 只有真正开始游玩后才允许写档（防止打开页面不动就覆盖旧档）
 let lastJSON = '';       // 内容未变化时跳过重复序列化（脏标记+快照双保险）
+let saveInFlight = false;
+let pendingCursorDrops: Array<{ type: number, count: number }> = [];
+export function takePendingCursorDrops() { const out = pendingCursorDrops; pendingCursorDrops = []; return out; }
+
+export type SaveResult = 'saved' | 'unchanged' | 'clean' | 'busy' | 'unavailable' | 'failed';
 
 /* —— IndexedDB 就绪（失败静默降级：游戏照常运行，只是不存档）—— */
 export function initSave(): Promise<boolean> {
@@ -57,29 +72,37 @@ export function initSave(): Promise<boolean> {
 function persistSeed() { try { localStorage.setItem(SEED_STORAGE_KEY, String(SEED)); } catch (e) { /* 忽略 */ } }
 
 /* —— 收集当前游戏状态为可序列化对象 —— */
-function buildSave() {
+function buildSave(): SaveData {
   const chests = {};
   try {
     // 箱子内容物（chest.ts 提供，避免循环导入：经全局钩子注册）
-    const ser = (globalThis as any).__chestSerializer;
+    const ser = globalThis.__chestSerializer;
     if (ser) Object.assign(chests, ser());
   } catch (e) { /* 忽略 */ }
   let furnaces = {};
   try {
     // 熔炉状态（furnace.ts 提供，同样经全局钩子注册）
-    const ser = (globalThis as any).__furnaceSerializer;
+    const ser = globalThis.__furnaceSerializer;
     if (ser) furnaces = ser();
   } catch (e) { /* 忽略 */ }
-  let entities: any = [];
+  let entities: SerializedEntity[] = [];
   try {
     // 实体快照（entities.ts 提供：类型/位置/朝向/血量，上限 64 只取最近）
-    const ser = (globalThis as any).__mobSerializer;
+    const ser = globalThis.__mobSerializer;
     if (ser) entities = ser();
+  } catch (e) { /* 忽略 */ }
+  let cursorStack: SerializedSlot | null = null;
+  try {
+    const hooks = globalThis.__containerCursorSerializers;
+    if (Array.isArray(hooks)) for (const hook of hooks) {
+      const s = hook();
+      if (s) { cursorStack = [s.type, s.count]; break; }
+    }
   } catch (e) { /* 忽略 */ }
   return {
     ver: SAVE_VER,
     seed: SEED,
-    worldStyle: FANTASY_WORLD ? 'fantasy' : 'natural-v1',
+    worldStyle: FANTASY_WORLD ? `fantasy-v${WORLDGEN_VERSION}` : 'natural-v1',
     savedAt: Date.now(),
     player: {
       x: player.pos.x, y: player.pos.y, z: player.pos.z,
@@ -96,35 +119,42 @@ function buildSave() {
     chests,
     furnaces,
     entities,
+    cursorStack,
   };
 }
 
 /* —— 写档（sync=true 时为页面卸载兜底，尽力同步 put）—— */
-export function saveGame(sync = false) {
-  if (!ready || !db || !gameStarted) return;
-  if (!sync && !saveDirty) return; // 未变化：跳过序列化与写盘
-  clearSaveDirty();
-  let data: any;
+export function saveGame(sync = false): Promise<SaveResult> {
+  if (!ready || !db || !gameStarted) return Promise.resolve('unavailable');
+  const database = db;
+  if (!sync && !saveDirty) return Promise.resolve('clean'); // 未变化：跳过序列化与写盘
+  let data: SaveData;
+  const revision = saveRevision;
+  let fingerprint: string;
   try {
     data = buildSave();
-    const json = JSON.stringify(data);
-    if (json === lastJSON) return; // 内容没变（只置脏未改内容）：跳过写盘
-    lastJSON = json;
-  } catch (e) { return; }
-  persistSeed();
-  try {
-    const tx = db.transaction('slots', 'readwrite');
-    tx.objectStore('slots').put(data, SLOT_NAME);
-  } catch (e) { /* 配额/事务失败：静默（下个周期重试） */ }
+    fingerprint = saveContentFingerprint(data);
+    if (fingerprint === lastJSON) { if (revisionStillCurrent(revision, saveRevision)) clearSaveDirty(); return Promise.resolve('unchanged'); }
+  } catch (e) { return Promise.resolve('failed'); }
+  if (saveInFlight) return Promise.resolve('busy');
+  saveInFlight = true;
+  return writeIndexedRecord(database, 'slots', SLOT_NAME, data).then((ok): SaveResult => {
+    saveInFlight = false;
+    if (!ok) return 'failed'; // Keep dirty and retry on the next autosave.
+    lastJSON = fingerprint;
+    persistSeed();
+    if (revisionStillCurrent(revision, saveRevision)) clearSaveDirty();
+    return 'saved';
+  });
 }
 
 /* —— 读档：返回存档对象或 null —— */
-export function loadGame(): Promise<any> {
+export function loadGame(): Promise<SaveData | null> {
   return new Promise((resolve) => {
     if (!db) { resolve(null); return; }
     try {
       const req = db.transaction('slots').objectStore('slots').get(SLOT_NAME);
-      req.onsuccess = () => resolve(req.result || null);
+      req.onsuccess = () => resolve(validateSaveData(req.result) && compatibleWorldStyle(req.result) ? req.result : null);
       req.onerror = () => resolve(null);
     } catch (e) { resolve(null); }
   });
@@ -136,39 +166,85 @@ export function hasSave(): Promise<boolean> {
     try {
       // 自然世界和奇幻世界共用一个数据库，但使用不同的 slot。只查当前世界，避免错显示“继续游戏”。
       const req = db.transaction('slots').objectStore('slots').get(SLOT_NAME);
-      req.onsuccess = () => resolve(!!req.result);
+      req.onsuccess = () => resolve(validateSaveData(req.result) && compatibleWorldStyle(req.result));
       req.onerror = () => resolve(false);
     } catch (e) { resolve(false); }
   });
 }
 
 /* —— 清档（新世界）—— */
-export function clearSave(): Promise<void> {
+export function clearSave(): Promise<boolean> {
   return new Promise((resolve) => {
+    // A new-world navigation can trigger pagehide before the reload. Disable
+    // lifecycle/autosave writes first so the old world cannot be written back
+    // after its slot is deleted.
+    gameStarted = false;
     lastJSON = '';
-    if (!db) { resolve(); return; }
+    if (!db) { resolve(true); return; }
     try {
       const tx = db.transaction('slots', 'readwrite');
       tx.objectStore('slots').delete(SLOT_NAME);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch (e) { resolve(); }
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch (e) { resolve(false); }
   });
 }
 
+function readSlot(key: string): Promise<SaveData | null> {
+  return new Promise((resolve) => {
+    if (!db) { resolve(null); return; }
+    try {
+      const req = db.transaction('slots').objectStore('slots').get(key);
+      req.onsuccess = () => resolve(validateSaveData(req.result) ? req.result : null);
+      req.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+}
+
+/** 导出同一浏览器来源中的自然与奇观世界，供域名迁移和离线备份。 */
+export async function exportWorldBackup(): Promise<SaveBackup | null> {
+  if (!db) return null;
+  if (gameStarted) {
+    const result = await saveGame(true);
+    if (result === 'busy') {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      await saveGame(true);
+    }
+  }
+  const [fantasy, natural] = await Promise.all([readSlot(SLOT_KEYS.fantasy), readSlot(SLOT_KEYS.natural)]);
+  const worlds = [];
+  if (fantasy) worlds.push({ slot: 'fantasy' as const, data: fantasy });
+  if (natural) worlds.push({ slot: 'natural' as const, data: natural });
+  return worlds.length ? createSaveBackup(worlds) : null;
+}
+
+/** 校验完整文件后才覆盖对应 slot；返回首个世界，供页面切换到已导入世界。 */
+export async function importWorldBackup(value: unknown): Promise<{ imported: number; slot: WorldSlot; seed: number } | null> {
+  if (!db) return null;
+  const worlds = parseSaveBackup(value, FANTASY_WORLD ? 'fantasy' : 'natural');
+  if (!worlds) return null;
+  for (const world of worlds) {
+    if (!await writeIndexedRecord(db, 'slots', SLOT_KEYS[world.slot], world.data)) return null;
+    try { localStorage.setItem(world.slot === 'fantasy' ? 'mc_seed' : 'mc_seed_natural', String(world.data.seed)); } catch { /* 忽略 */ }
+  }
+  const first = worlds[0];
+  return { imported: worlds.length, slot: first.slot, seed: first.data.seed };
+}
+
 /* —— 把读到的存档应用到游戏状态（须在区块大量生成前调用）—— */
-export function applySaveData(d: any) {
-  if (!d || typeof d !== 'object') return;
+export function applySaveData(d: unknown) {
+  if (!validateSaveData(d) || !compatibleWorldStyle(d)) return false;
   // 区块编辑记录：先回填，后续 getChunk 生成时会幂等回放
   const edits = deserializeEdits(d.edits);
   chunkEdits.clear();
   for (const [k, v] of edits) chunkEdits.set(k, v);
   // 箱子内容物（chest.ts 注册的恢复钩子）
-  try { (globalThis as any).__chestRestorer && (globalThis as any).__chestRestorer(d.chests); } catch (e) { /* 忽略 */ }
+  try { globalThis.__chestRestorer?.(d.chests); } catch (e) { /* 忽略 */ }
   // 熔炉状态（furnace.ts 注册的恢复钩子；ver1 旧档无此字段 → 全部为空，即迁移语义）
-  try { (globalThis as any).__furnaceRestorer && (globalThis as any).__furnaceRestorer(d.furnaces); } catch (e) { /* 忽略 */ }
+  try { globalThis.__furnaceRestorer?.(d.furnaces); } catch (e) { /* 忽略 */ }
   // 实体快照（entities.ts 注册的恢复钩子；ver1 旧档无此字段 → 不恢复，按世界规则重新生成）
-  try { (globalThis as any).__mobRestorer && (globalThis as any).__mobRestorer(d.entities); } catch (e) { /* 忽略 */ }
+  try { globalThis.__mobRestorer?.(d.entities); } catch (e) { /* 忽略 */ }
   // 玩家状态
   if (d.player) {
     player.pos.set(d.player.x, d.player.y, d.player.z);
@@ -181,17 +257,30 @@ export function applySaveData(d: any) {
   }
   const inv = deserializeSlots(d.inv);
   for (let i = 0; i < 9; i++) slots[i] = inv[i];
+  const cursor = deserializeSlots(d.cursorStack ? [d.cursorStack] : [], 1)[0];
+  if (cursor) {
+    let rest = cursor;
+    for (const s of slots) if (s && s.type === rest.type && s.count < 64 && rest.count > 0) {
+      const move = Math.min(64 - s.count, rest.count); s.count += move; rest.count -= move;
+    }
+    for (let i = 0; i < slots.length && rest.count > 0; i++) if (!slots[i]) {
+      const move = Math.min(64, rest.count); slots[i] = { type: rest.type, count: move }; rest.count -= move;
+    }
+    if (rest.count > 0) pendingCursorDrops.push(rest);
+  }
   // 物品栏 UI 与手持模型在 main.ts 存档应用后统一刷新
-  (applySaveData as any).pendingSel = d.sel ?? 0;
+  pendingSavedSelection = d.sel ?? 0;
   _setCreative(!!d.creative);
   if (typeof d.dayTime === 'number') _setDayTime(((d.dayTime % 24000) + 24000) % 24000);
   if (d.weather) { _setWeather(d.weather); _setWeatherT(9999); const tg = weatherTarget(d.weather); if (tg) Object.assign(wCur, tg); }
   if (d.respawn) setRespawnPos({ x: d.respawn.x, y: d.respawn.y, z: d.respawn.z });
-  gameStarted = true;
   clearSaveDirty();
-  markSaveDirty(); // 首次保存基线
   lastJSON = '';
+  return true;
 }
+
+/** 存档应用后由 bootstrap 读取，避免把状态属性挂到函数对象上。 */
+export let pendingSavedSelection = 0;
 
 /* —— 首次开始游玩时激活存档（防止打开页面不玩就覆盖旧档）—— */
 export function markGameStarted() {

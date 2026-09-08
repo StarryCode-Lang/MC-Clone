@@ -66,21 +66,27 @@ export function encodeChunk(src: Uint8Array): Uint8Array {
 /** 解压。接受压缩格式与旧版原始数据，返回长度为 CHUNK_BYTES 的新 Uint8Array。 */
 export function decodeChunk(data: Uint8Array): Uint8Array {
   if (data.length === CHUNK_BYTES) return new Uint8Array(data); // 旧版原始数据
-  if (data.length < 4 || data[0] !== VERSION_RLE) return new Uint8Array(data); // 未知：原样
+  if (data.length < 4 || data[0] !== VERSION_RLE) throw new Error('unknown chunk codec or truncated header');
   const p = new Uint8Array(CHUNK_BYTES);
   let off = 3;
   const paletteLen = data[off++];
+  if (paletteLen === 0 || off + paletteLen > data.length) throw new Error('invalid chunk palette');
   const palette = data.subarray(off, off + paletteLen);
   off += paletteLen;
   let o = 0;
   while (off < data.length && o < CHUNK_BYTES) {
     const pi = data[off++];
+    if (pi >= paletteLen) throw new Error('invalid chunk palette index');
     // varint
     let count = 0, shift = 0, b = 0;
-    do { b = data[off++]; count |= (b & 0x7f) << shift; shift += 7; } while (b & 0x80);
-    const val = pi < paletteLen ? palette[pi] : 0;
-    p.fill(val, o, Math.min(o + count, CHUNK_BYTES));
+    do {
+      if (off >= data.length || shift > 28) throw new Error('invalid chunk run length');
+      b = data[off++]; count += (b & 0x7f) * 2 ** shift; shift += 7;
+    } while (b & 0x80);
+    if (count < 1 || o + count > CHUNK_BYTES) throw new Error('chunk run exceeds payload');
+    p.fill(palette[pi], o, o + count);
     o += count;
   }
+  if (o !== CHUNK_BYTES || off !== data.length) throw new Error('truncated chunk payload');
   return p;
 }

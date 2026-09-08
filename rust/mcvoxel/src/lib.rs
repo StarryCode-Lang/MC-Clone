@@ -34,11 +34,16 @@ pub const OFF_WUV: usize = OFF_WBLOCKL + mesher::MAX_VW * 4;
 pub const OFF_WIND: usize = OFF_WUV + mesher::MAX_VW * 8;
 pub const OFF_COUNTS: usize = OFF_WIND + mesher::MAX_FW * 24;
 pub const OFF_EMIT: usize = OFF_COUNTS + 16;
-pub const OFF_OFFTAB: usize = OFF_EMIT + lighting::MAX_EMIT * 16;
+pub const EMITTER_STRIDE: usize = 20;
+pub const ABI_VERSION: i32 = 2;
+pub const OFF_OFFTAB: usize = OFF_EMIT + lighting::MAX_EMIT * EMITTER_STRIDE;
 
 pub const TOTAL: usize = OFF_OFFTAB + 32 * 4;
 
 pub static mut MEM: [u8; TOTAL] = [0u8; TOTAL];
+
+#[no_mangle]
+pub extern "C" fn abi_version() -> i32 { ABI_VERSION }
 
 #[inline(never)]
 pub unsafe fn mem_u8(off: usize) -> *mut u8 {

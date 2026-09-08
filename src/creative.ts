@@ -10,25 +10,29 @@ import { keys } from './player';
 import { makeIcon, selIdx, slots, updateHeld, updateHotbar } from './inventory';
 import { _setMouseL, _setMouseR, lockPointer, locked, mouseL, mouseR, overlayEl, releaseGameInput } from './input';
 import { sndClick } from './audio';
+import type { ItemDefinition } from './blocks';
 
 
 /* ============================================================
    创造模式物品库 + 提示气泡
 ============================================================ */
-const toastEl = document.getElementById('toast');
+const toastEl = document.getElementById('toast') as HTMLElement;
+if (!toastEl) throw new Error('Missing toast element');
 let toastTimer = 0;
-export function showToast(msg) {
+export function showToast(msg: string) {
   toastEl.textContent = msg;
   toastEl.style.opacity = '1';
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { toastEl.style.opacity = '0'; }, 2200);
 }
 
-const invPanel = document.getElementById('invPanel');
-const invGrid = document.getElementById('invGrid');
+const invPanel = document.getElementById('invPanel') as HTMLElement;
+const invGrid = document.getElementById('invGrid') as HTMLElement;
+if (!invPanel || !invGrid) throw new Error('Missing inventory panel elements');
 export let invOpen = false;
 /* —— 物品（剑/镐/头盔/苹果/种子）精细像素图标（12x12 多层次明暗）—— */
-const ITEM_MAPS = {
+type PixelMap = string[];
+const ITEM_MAPS: Record<string, PixelMap> = {
   sword: [
     '..........Xx',
     '.........XXx',
@@ -424,9 +428,9 @@ const ITEM_MAPS = {
   ],
 };
 // 同图异色：金锭/铜锭复用锭形，绿宝石复用宝石切面
-(ITEM_MAPS as any).ingotG = ITEM_MAPS.ingot;
-(ITEM_MAPS as any).ingotC = ITEM_MAPS.ingot;
-(ITEM_MAPS as any).emerald = ITEM_MAPS.gem;
+ITEM_MAPS.ingotG = ITEM_MAPS.ingot;
+ITEM_MAPS.ingotC = ITEM_MAPS.ingot;
+ITEM_MAPS.emerald = ITEM_MAPS.gem;
 Object.assign(ITEM_MAPS, {
   bone: ['.........XX.','........XXX.','........Xx..','.......Xx...','......Xx....','.....Xx.....','....Xx......','...Xx.......','.XXXx.......','.XX.........','............','............'],
   rawIron: ITEM_MAPS.coal, rawGold: ITEM_MAPS.coal, rawCopper: ITEM_MAPS.coal,
@@ -436,7 +440,7 @@ Object.assign(ITEM_MAPS, {
   string: ['............','...XXXX.....','..X....X....','..X.XX.X....','..X.X..X....','...X..X.....','......X.....','.....X......','...XX.......','..X.........','............','............'],
   arrow: ['.........XXX','.........XX.','........X.X.','.......H....','......H.....','.....H......','....H.......','.S.H........','..SH........','.HS.........','S..S........','............'],
 });
-const ITEM_TONES = {
+const ITEM_TONES: Record<string, Record<string, string>> = {
   rawIron: { X: '#bba18c', x: '#e1c6aa' },
   rawGold: { X: '#c99b37', x: '#f7d265' },
   rawCopper: { X: '#b47350', x: '#6ca68b' },
@@ -480,7 +484,7 @@ const ITEM_TONES = {
   ingotG: { X: '#f2c53d', x: '#ffe98a', o: '#b8912a' },
   ingotC: { X: '#e08040', x: '#f4b084', o: '#a05828' },
 };
-function itemTone(it) {
+function itemTone(it: ItemDefinition): Record<string, string> {
   if (ITEM_TONES[it.kind]) return ITEM_TONES[it.kind]; // 扩展物品按种类直接配色
   if (it.kind === 'seeds') return ITEM_TONES.seeds;
   if (it.kind === 'helmet') return ITEM_TONES.iron;
@@ -492,21 +496,29 @@ function itemTone(it) {
   if (c === 0xf2c53d) return ITEM_TONES.gold;
   return ITEM_TONES.iron;
 }
-function makeItemIcon(id) {
+function makeItemIcon(id: number) {
   const it = ITEMS[id];
   const map = ITEM_MAPS[it.kind];
   const base = makePixIcon(map, itemTone(it), false, 3);
   const c = document.createElement('canvas');
   c.width = 48; c.height = 48;
   const g = c.getContext('2d');
+  if (!g) throw new Error('2D canvas context unavailable for item icon');
   g.imageSmoothingEnabled = false;
   g.drawImage(base, (48 - base.width) >> 1, (48 - base.height) >> 1);
   return c;
 }
-export function iconFor(type) { return isItem(type) ? makeItemIcon(type) : makeIcon(type); }
+const uiIconCache = new Map<number, HTMLCanvasElement>();
+export function iconFor(type: number) {
+  const cached = uiIconCache.get(type);
+  if (cached) return cached;
+  const icon = isItem(type) ? makeItemIcon(type) : makeIcon(type);
+  uiIconCache.set(type, icon);
+  return icon;
+}
 /* —— 手持物品的像素贴图（与物品栏图标完全一致，最近邻采样保持锐利）—— */
-const spriteTexCache = new Map();
-function itemSpriteTexture(id) {
+const spriteTexCache = new Map<number, THREE.CanvasTexture>();
+function itemSpriteTexture(id: number) {
   let t = spriteTexCache.get(id);
   if (!t) {
     t = new THREE.CanvasTexture(iconFor(id));
@@ -518,22 +530,24 @@ function itemSpriteTexture(id) {
   }
   return t;
 }
-const spriteMatCache = new Map();
-export function itemSpriteMaterial(id) {
+const spriteMatCache = new Map<number, THREE.MeshBasicMaterial>();
+export function itemSpriteMaterial(id: number) {
   if (!spriteMatCache.has(id)) spriteMatCache.set(id, new THREE.MeshBasicMaterial({
     map: itemSpriteTexture(id), alphaTest: 0.5, side: THREE.DoubleSide,
   }));
   return spriteMatCache.get(id);
 }
-const spriteGeoCache = new Map();
+const spriteGeoCache = new Map<number, THREE.BufferGeometry>();
 // Extrude the opaque silhouette so tools remain visible edge-on. Shared by
 // first-person hands, third-person hands and dropped item entities.
-export function itemSpriteGeometry(id) {
+export function itemSpriteGeometry(id: number) {
   if (spriteGeoCache.has(id)) return spriteGeoCache.get(id);
   const cv = iconFor(id), w = cv.width, h = cv.height;
-  const pixels = cv.getContext('2d').getImageData(0, 0, w, h).data;
-  const positions = [], uvs = [], indices = [];
-  const quad = (corners, tex) => {
+  const context = cv.getContext('2d');
+  if (!context) throw new Error('2D canvas context unavailable for sprite geometry');
+  const pixels = context.getImageData(0, 0, w, h).data;
+  const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
+  const quad = (corners: number[][], tex: number[][]) => {
     const v = positions.length / 3;
     for (const c of corners) positions.push(...c);
     for (const t of tex) uvs.push(...t);
@@ -541,7 +555,7 @@ export function itemSpriteGeometry(id) {
   };
   const depth = 1 / 32;
   for (const z of [-depth, depth]) quad([[-0.5,-0.5,z],[0.5,-0.5,z],[0.5,0.5,z],[-0.5,0.5,z]], [[0,0],[1,0],[1,1],[0,1]]);
-  const opaque = (x,y) => x >= 0 && y >= 0 && x < w && y < h && pixels[(y*w+x)*4+3] >= 128;
+  const opaque = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && pixels[(y*w+x)*4+3] >= 128;
   for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
     if (!opaque(x,y)) continue;
     const x0=x/w-0.5,x1=(x+1)/w-0.5,y0=0.5-(y+1)/h,y1=0.5-y/h;
@@ -563,16 +577,20 @@ for (const id of CREATIVE_ITEMS) {
   const d = document.createElement('div');
   d.className = 'invSlot';
   d.title = nameOf(id);
+  d.setAttribute('role', 'button'); d.tabIndex = 0; d.setAttribute('aria-label', nameOf(id));
   const cv = document.createElement('canvas');
   cv.width = 48; cv.height = 48;
   const g = cv.getContext('2d');
+  if (!g) throw new Error('2D canvas context unavailable for pixel icon');
   g.imageSmoothingEnabled = false;
   g.drawImage(iconFor(id), 0, 0);
   d.appendChild(cv);
-  d.addEventListener('click', () => {
+  const choose = () => {
     slots[selIdx] = { type: id, count: 64 };
     updateHotbar(); updateHeld(); sndClick();
-  });
+  };
+  d.addEventListener('click', choose);
+  d.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
   invGrid.appendChild(d);
 }
 export function openInventory() {
@@ -581,9 +599,9 @@ export function openInventory() {
   releaseGameInput(false);
   invPanel.classList.add('open');
   for (const k in keys) keys[k] = false;
-  _setMouseL(_setMouseR(false));
+  _setMouseR(false); _setMouseL(false);
 }
-export function closeInventory(showPause) {
+export function closeInventory(showPause: boolean) {
   if (!invOpen) return;
   invOpen = false;
   invPanel.classList.remove('open');
@@ -594,18 +612,19 @@ export function closeInventory(showPause) {
     setTimeout(() => { if (!locked && !invOpen && !dead) overlayEl.style.display = 'flex'; }, 350);
   }
 }
-export function setCreative(on) {
+export function setCreative(on: boolean) {
   _setCreative(on);
   if (!creative) _setFlying(false);
   showToast(creative ? T('toastCreative') : T('toastSurvival'));
   sndClick();
 }
 
-export function makePixIcon(map, colors, half?, scale?) {
-  const h = map.length, w = map[0].length, s = scale || 2;
+export function makePixIcon(map: string[], colors: Record<string, string>, half = false, scale = 2) {
+  const h = map.length, w = map[0].length, s = scale;
   const cv = document.createElement('canvas');
   cv.width = w * s + 2; cv.height = h * s + 2;
   const g = cv.getContext('2d');
+  if (!g) throw new Error('2D canvas context unavailable for pixel icon');
   const offs = [[1, 0], [-1, 0], [0, 1], [0, -1], [0, 0]];
   for (const [ox, oy] of offs) {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {

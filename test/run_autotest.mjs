@@ -114,6 +114,14 @@ try {
     ], { encoding: 'utf8', timeout: 300000, maxBuffer: 1e8 }, (err, stdout) => err ? reject(err) : resolve(stdout));
   }).finally(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* 忽略 */ } });
 
+  const requiredTests = new Set([
+    'single-click-entry', 'escape-cursor-release', 'overlay-clickable', 'wasm-kernel',
+    'spawn-grounded', 'jump', 'walk', 'collision', 'mine-collect', 'place',
+    'creative-fly-place', 'daynight-clock', 'lighting', 'lighting-delta', 'mobs',
+    'terrain', 'torch', 'underground', 'dig-down', 'spawn-underground', 'deep-dig',
+    'roundtrip', 'furnace-smelt', 'fluid-flow', 'mob-save',
+  ]);
+  const seenTests = new Set();
   let failN = 0, passN = 0, done = false;
   const eIdx = out.indexOf('id="errtrap"');
   if (eIdx >= 0) {
@@ -122,13 +130,21 @@ try {
   }
   const i = out.indexOf('testlog');
   const seg = i >= 0 ? out.slice(i, out.indexOf('</div>', i)).replace(/<[^>]+>/g, '') : '';
+  if (/\b(?:PAGEERROR|REJECTION):/.test(seg)) {
+    console.error('[runner] testlog 包含页面异常或未处理 rejection');
+    failN++;
+  }
   for (const line of seg.split(/\r?\n/)) {
     const t = line.trim();
     if (!t) continue;
     if (t === 'TEST:DONE') { done = true; continue; }
+    const match = /^TEST:([^:]+):(PASS|FAIL)\b/.exec(t);
+    if (match) seenTests.add(match[1]);
     if (/^TEST:.*:FAIL\b/.test(t)) { failN++; console.log('FAIL ' + t); }
     else if (/^TEST:.*:PASS\b/.test(t)) { passN++; console.log('pass ' + t); }
   }
+  const missing = [...requiredTests].filter(name => !seenTests.has(name));
+  if (missing.length) { console.error('[runner] 缺少必需用例: ' + missing.join(', ')); failN++; }
   console.log(`\n[runner] ${passN} pass, ${failN} fail, TEST:DONE=${done}`);
   if (!done) { console.error('[runner] 测试未跑完（无 TEST:DONE）——可能超时或页面崩溃'); failN++; }
   exitCode = failN === 0 ? 0 : 1;

@@ -6,8 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const port = 8769;
-const debugPort = 9449;
+const port = 8770;
+const debugPort = 9450;
 const base = `http://localhost:${port}`;
 const profile = path.join(os.tmpdir(), `mcc-touch-audit-${process.pid}-${Date.now()}`);
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));

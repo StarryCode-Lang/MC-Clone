@@ -3,32 +3,60 @@
  * 注意：任何 wasm 侧堆分配都可能 grow 内存并 detach 旧视图，故视图统一经 rebuildViews 重建
  */
 import wasmUrl from './mcvoxel.wasm?url';
+import { GEN_IDS } from '../blocktables';
 import { BLOCKS, OPAQUE, isPlant, isTorch, LC_T, EMISSION, lightBlocks, lightExtra,
-  WATER, GLASS, GLOWSTONE, CANDLE, TORCH, GOLD_ORE, COPPER_ORE, EMERALD_ORE } from '../blocks';
+  WATER, GLASS, GLOWSTONE, CANDLE } from '../blocks';
+import type { VoxelKernel } from '../types';
+
+interface KernelExports {
+  memory: WebAssembly.Memory;
+  offsets(): number;
+  abi_version?(): number;
+  height_at(x: number, z: number): number;
+  biome_at(x: number, z: number): number;
+  tree_at(x: number, z: number): number;
+  gen_terrain(cx: number, cz: number): void;
+  relight(cx: number, cz: number, hmax: number): number;
+  delta_light(cx: number, cz: number, hmax: number, wx: number, wy: number, wz: number): number;
+  mesh_chunk(...args: number[]): number;
+  init(...args: number[]): void;
+}
+interface KernelViews {
+  buffer: ArrayBuffer;
+  data: Uint8Array; light: Uint8Array; rdata: Uint8Array; rsky: Uint8Array; rblk: Uint8Array; gen: Uint8Array;
+  oPos: Float32Array; oShade: Float32Array; oSkyl: Float32Array; oBlockl: Float32Array; oUv: Float32Array; oInd: Uint32Array;
+  wPos: Float32Array; wShade: Float32Array; wSkyl: Float32Array; wBlockl: Float32Array; wUv: Float32Array; wInd: Uint32Array;
+  counts: Int32Array; emit: Uint8Array; emitF32: Float32Array;
+}
 
 // ID 顺序契约（与 rust/mcvoxel/src/mesher.rs 顶部一致）：索引 0..36 = 方块 ID 0..36，索引 37 = TORCH(41)，
 // 索引 38..40 = GOLD_ORE(49)/COPPER_ORE(50)/EMERALD_ORE(51)（worldgen.rs 矿石分支使用）
-const IDS_REAL = [0, 1, 2, 3, 4, 5, WATER, 7, 8, 9, 10, GLASS, 12, GLOWSTONE, 14,
-  15, 16, 17, 18, 19, 20, 21, 22, CANDLE, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, TORCH,
-  GOLD_ORE, COPPER_ORE, EMERALD_ORE];
+const IDS_REAL = GEN_IDS;
 
 const DATA_SZ = 16 * 16 * 512;
+const EMITTER_STRIDE = 20;
+const ABI_VERSION = 2;
 
-export async function loadKernel(seed: number, sea: number): Promise<any> {
+export async function loadKernel(seed: number, sea: number): Promise<VoxelKernel> {
   const res = await fetch(wasmUrl);
   if (!res.ok) throw new Error('wasm fetch ' + res.status);
   const wasmBytes = new Uint8Array(await res.arrayBuffer());
   let sum = 0; for (let i = 0; i < wasmBytes.length; i += 997) sum = (sum + wasmBytes[i] * (i + 1)) >>> 0;
-  (globalThis as any).__wasmCheck = { len: wasmBytes.length, sum };
+  globalThis.__wasmCheck = { len: wasmBytes.length, sum };
   const { instance } = await WebAssembly.instantiate(wasmBytes, {});
-  const ex: any = instance.exports;
-  const off = new Int32Array(ex.memory.buffer, ex.offsets() * 1, 22);
+  const ex = instance.exports as unknown as KernelExports;
+  const offPtr = ex.offsets() * 1;
+  const off = new Int32Array(ex.memory.buffer, offPtr, 22);
+  if (typeof ex.abi_version === 'function' && ex.abi_version() !== ABI_VERSION) throw new Error('wasm ABI version mismatch');
   const [O_DATA, O_LIGHT, O_RDATA, O_RSKY, O_RBLK, , O_GEN,
     O_OPOS, O_OSHADE, O_OSKYL, O_OBLOCKL, O_OUV, O_OIND,
     O_WPOS, O_WSHADE, O_WSKYL, O_WBLOCKL, O_WUV, O_WIND,
     O_COUNTS, O_EMIT, MAX_EMIT] = Array.from(off);
+  const offsets = Array.from(off).slice(0, -1) as number[];
+  for (let i = 1; i < offsets.length; i++) if (offsets[i] < offsets[i - 1]) throw new Error('wasm offsets overlap');
+  if (O_EMIT + MAX_EMIT * EMITTER_STRIDE > offPtr || offPtr + off.byteLength > ex.memory.buffer.byteLength) throw new Error('wasm emitter/table overflow');
 
-  const views: any = { buffer: ex.memory.buffer };
+  const views = { buffer: ex.memory.buffer } as KernelViews;
   function rebuildViews() {
     const b = ex.memory.buffer;
     views.buffer = b;
@@ -46,11 +74,11 @@ export async function loadKernel(seed: number, sea: number): Promise<any> {
     views.wPos = f32(O_WPOS, 65536 * 3); views.wShade = f32(O_WSHADE, 65536); views.wSkyl = f32(O_WSKYL, 65536);
     views.wBlockl = f32(O_WBLOCKL, 65536); views.wUv = f32(O_WUV, 65536 * 2); views.wInd = u32(O_WIND, 16384 * 6);
     views.counts = new Int32Array(b, O_COUNTS, 4);
-    views.emit = u8(O_EMIT, MAX_EMIT * 20); views.emitF32 = f32(O_EMIT, MAX_EMIT * 5);
+    views.emit = u8(O_EMIT, MAX_EMIT * EMITTER_STRIDE); views.emitF32 = f32(O_EMIT, MAX_EMIT * (EMITTER_STRIDE / 4));
   }
   rebuildViews();
 
-  const K: any = {
+  const K: VoxelKernel & { ex: KernelExports; mem: WebAssembly.Memory } = {
     ex, mem: ex.memory, offs: { O_GEN }, seed, sea, maxEmit: MAX_EMIT,
     ensureViews() { if (ex.memory.buffer !== views.buffer) rebuildViews(); },
     get rdata() { return views.rdata; }, get rsky() { return views.rsky; }, get rblk() { return views.rblk; },

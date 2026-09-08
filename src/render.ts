@@ -7,18 +7,30 @@ import { float, max, mix, positionLocal, pow, uniform } from 'three/tsl';
 import { FANTASY_WORLD, RD, SEED, applySettings, effRes, settings, _registerRenderer } from './config';
 import { fbm } from './noise';
 import { atlasTex } from './atlas';
+import { loadOptionalWithRetry } from './async_recovery';
 
 
 /* ============================================================
    RENDERER / SCENE
 ============================================================ */
-export const canvas = document.getElementById('game');
+export const canvas = document.getElementById('game') as HTMLCanvasElement;
+if (!canvas) throw new Error('Missing game canvas');
 // gl2=1 强制 WebGL2（诊断/兼容用）
 export const forceGL2 = new URLSearchParams(location.search).get('gl2') === '1';
 // —— SMAA 后处理（清晰度增强，设置项默认开启；?smaa=0 关闭 / ?smaa=1 强制）：完全惰性加载 ——
 export let smaaEnabled = new URLSearchParams(location.search).get('smaa') === '1' ||
   (settings.smaa !== false && new URLSearchParams(location.search).get('smaa') !== '0');
-export function setSmaa(v: boolean) { smaaEnabled = v; settings.smaa = v; }
+export function setSmaa(v: boolean) {
+  smaaEnabled = v;
+  settings.smaa = v;
+  if (!v && postProcessing.pp) {
+    postProcessing.pp.dispose?.();
+    postProcessing.pp = undefined;
+    postProcessing.ready = false;
+  } else if (v) {
+    ensureSmaa();
+  }
+}
 // WebGPURenderer：WebGPU 不可用时自动回退 WebGL2 后端（NodeMaterial 双后端通用）
 // SMAA 启用时关掉 MSAA（后处理路径不会用到画布 MSAA，只白白多 4 倍带宽）；仅当用户关闭 SMAA 时才用 MSAA 补锯齿
 export const renderer = new THREE.WebGPURenderer({
@@ -31,7 +43,8 @@ _registerRenderer(renderer);
 renderer.setPixelRatio(Math.min(3, effRes()));
 renderer.setSize(innerWidth, innerHeight);
 if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
-const _maxAniso = renderer.capabilities && renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 8;
+const rendererCaps = (renderer as unknown as { capabilities?: { getMaxAnisotropy?: () => number } }).capabilities;
+const _maxAniso = rendererCaps?.getMaxAnisotropy?.() ?? 8;
 atlasTex.anisotropy = Math.min(16, _maxAniso);
 atlasTex.needsUpdate = true;
 applySettings();
@@ -52,17 +65,23 @@ syncCameraFar();
 window.__syncCamFar = syncCameraFar;
 
 // —— SMAA 惰性加载（首次渲染前或设置开启时触发）——
-export const postProcessing: any = { ready: false };
-let _smaaLoading = false;
+interface RenderPipelineLike { outputNode: unknown; render(): void; dispose?(): void; }
+interface PostProcessingState { ready: boolean; loading?: boolean; pp?: RenderPipelineLike; error?: string; }
+export const postProcessing: PostProcessingState = { ready: false };
 export function ensureSmaa() {
-  if (_smaaLoading || !smaaEnabled) return;
-  _smaaLoading = true;
-  Promise.all([import('three/tsl'), import('three/addons/tsl/display/SMAANode.js')]).then(([tsl, smaaMod]) => {
-    const pp = new (THREE as any).RenderPipeline(renderer);
+  void loadOptionalWithRetry(postProcessing, smaaEnabled, async () => {
+    const [tsl, smaaMod] = await Promise.all([import('three/tsl'), import('three/addons/tsl/display/SMAANode.js')]);
+    const RenderPipeline = (THREE as unknown as { RenderPipeline: new (renderer: unknown) => RenderPipelineLike }).RenderPipeline;
+    const pp = new RenderPipeline(renderer);
     const scenePass = tsl.pass(scene, camera);
     pp.outputNode = smaaMod.smaa(scenePass.getTextureNode());
     postProcessing.pp = pp;
-    postProcessing.ready = true;
+  }).then((result) => {
+    if (result !== 'failed') return;
+    // A post-process module is optional; keep the base renderer usable and
+    // allow a later settings change to retry the import.
+    smaaEnabled = false;
+    console.warn('[renderer] SMAA disabled after load failure:', postProcessing.error);
   });
 }
 ensureSmaa();
@@ -71,7 +90,8 @@ ensureSmaa();
 // 用 vec3 uniform 直传线性数值，与旧版顶点色路径的数值语义完全一致（不做颜色空间转换）
 export const uSkyTop = uniform(new THREE.Vector3(NIGHT_TOP.r, NIGHT_TOP.g, NIGHT_TOP.b));
 export const uSkyHor = uniform(new THREE.Vector3(NIGHT_HOR.r, NIGHT_HOR.g, NIGHT_HOR.b));
-export let skyGeo, skyWeights, skyColors;
+export let skyGeo: THREE.SphereGeometry;
+export let skyWeights: Float32Array;
 {
   skyGeo = new THREE.SphereGeometry(500, 24, 12);
   const p = skyGeo.attributes.position;
@@ -102,7 +122,9 @@ export const stars = (() => {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.5, transparent: true, opacity: 0, fog: false, depthWrite: false, sizeAttenuation: false }));
   pts.renderOrder = -9; pts.frustumCulled = false;
-  window.__sky.add(pts);
+  const skyRoot = window.__sky;
+  if (!skyRoot) throw new Error('Sky root was not initialized');
+  skyRoot.add(pts);
   return pts;
 })();
 // 方形太阳与月亮（绕世界旋转，与官方一致：6000=正午 18000=午夜）
@@ -112,14 +134,15 @@ export const moon = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.Me
 moon.renderOrder = -9; scene.add(moon);
 export const sunDir = new THREE.Vector3(0, 1, 0); // 每帧按 dayTime 计算
 export const _topC = new THREE.Color(), _horC = new THREE.Color(), _grayC = new THREE.Color(0x8a939c);
-export const smooth01 = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+export const smooth01 = (x: number) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
 // clouds
-export let cloudTex;
+export let cloudTex: THREE.CanvasTexture;
 export const CLOUD_SPAN = 9000;
 export const CLOUD_PERIOD = CLOUD_SPAN / 8;
 {
   const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
   const g = cv.getContext('2d');
+  if (!g) throw new Error('2D canvas context unavailable for cloud texture');
   const img = g.createImageData(128, 128);
   for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
     const n = (fbm(x * 0.06, y * 0.06, 3, SEED ^ 777) + 1) / 2;

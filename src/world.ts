@@ -17,25 +17,38 @@ import type { Chunk } from './chunktypes';
    WORLD STORAGE + ACCESS
 ============================================================ */
 export const chunks = new Map<string, Chunk>();
-export const ckey = (cx, cz) => cx + ',' + cz;
-export const chunkEdits = new Map(); // "cx,cz" → Map(索引 → 方块ID)：玩家编辑记录（数据释放后重建时回放）
+export const ckey = (cx: number, cz: number): string => cx + ',' + cz;
+export type ChunkEdits = Map<number, number>;
+export const chunkEdits = new Map<string, ChunkEdits>(); // "cx,cz" → Map(索引 → 方块ID)：玩家编辑记录（数据释放后重建时回放）
 
 /* —— 同步回退侧缓存（recently-evicted snapshot）——
  * getChunk 是同步的而 IndexedDB 是异步的：区块数据被流送层释放（mesher 内存管理）后，
  * 异步路径走 cacheGet 命中缓存，但同步物理/交互回退只会从噪声重生成。
- * 若玩家曾在该区块编辑过，这里保留一份带编辑的数据快照（有界 LRU，64 区块 ≈ 8MB），
- * getChunk 重建时优先采用快照（再幂等回放 chunkEdits），编辑永不丢失。 */
+ * 若玩家曾在该区块编辑过，这里保留带编辑的数据快照（有界 LRU，64 区块约 8MB），
+ * getChunk 重建时优先采用快照（再幂等回放 chunkEdits），编辑永不丢失。快照直接复用
+ * 当前区块数组；这样连续编辑不会为每次 setBlock 再复制一份 128 KiB，区块卸载后仍由
+ * snap.slice() 生成新的可写数组。
+ */
 const RECENT_MAX = 64;
-const recentChunkData = new Map(); // "seed:cx:cz" → Uint8Array 快照
-const snapKey = (cx, cz) => SEED + ':' + cx + ':' + cz;
-function snapshotChunkData(cx, cz, data) {
+const recentChunkData = new Map<string, Uint8Array>(); // "seed:cx:cz" → Uint8Array 快照
+const snapKey = (cx: number, cz: number): string => SEED + ':' + cx + ':' + cz;
+function snapshotChunkData(cx: number, cz: number, data: Uint8Array): void {
   const k = snapKey(cx, cz);
   if (recentChunkData.has(k)) recentChunkData.delete(k);
-  recentChunkData.set(k, data.slice());
-  while (recentChunkData.size > RECENT_MAX) recentChunkData.delete(recentChunkData.keys().next().value);
+  recentChunkData.set(k, data);
+  while (recentChunkData.size > RECENT_MAX) {
+    const oldest = recentChunkData.keys().next().value;
+    if (oldest === undefined) break;
+    recentChunkData.delete(oldest);
+  }
 }
 
-export function getChunk(cx, cz): Chunk {
+function requireChunkData(c: Chunk): Uint8Array {
+  if (!c.data) throw new Error(`chunk data unavailable: ${c.cx},${c.cz}`);
+  return c.data;
+}
+
+export function getChunk(cx: number, cz: number): Chunk {
   const k = ckey(cx, cz);
   let c = chunks.get(k);
   const wasFreed = c && c.data === null;
@@ -43,7 +56,7 @@ export function getChunk(cx, cz): Chunk {
   if (!c) {
     const snap = recentChunkData.get(snapKey(cx, cz));
     const data = snap ? snap.slice() : genChunkData(cx, cz); // 优先快照（可能含上一次释放前的编辑），否则噪声重生成
-    c = { cx, cz, data, light: null, mesh: null, wmesh: null, maxY: 0, tops: null, topType: null, lodFar: false, dataFreed: false };
+    c = { cx, cz, data, light: null, mesh: null, wmesh: null, maxY: 0, tops: null, topType: null, bots: null, botType: null, lodFar: false, dataFreed: false };
     chunks.set(k, c);
     applyChunkEdits(c); // 编辑记录幂等回放（同步路径与异步 cacheGet 路径同语义）
     computeTops(c);
@@ -59,51 +72,63 @@ export function getChunk(cx, cz): Chunk {
   if ((isNewChunk || wasFreed) && typeof markFarDirty === 'function') markFarDirty(cx, cz);
   return c;
 }
-function applyChunkEdits(c) {
+function applyChunkEdits(c: Chunk): void {
   const em = chunkEdits.get(ckey(c.cx, c.cz));
   if (!em) return;
-  for (const [i, t] of em) c.data[i] = t;
+  const data = requireChunkData(c);
+  for (const [i, t] of em) data[i] = t;
 }
-export function getBlock(x, y, z) {
+export function getBlock(x: number, y: number, z: number): number {
   if (y < 0) return BEDROCK;
   if (y >= H) return AIR;
-  return getChunk(x >> 4, z >> 4).data[((x & 15)) + ((z & 15)) * 16 + y * 256];
+  return requireChunkData(getChunk(x >> 4, z >> 4))[((x & 15)) + ((z & 15)) * 16 + y * 256];
 }
-export function setBlock(x, y, z, t) {
+export function setBlock(x: number, y: number, z: number, t: number): void {
   if (y < 1 || y >= H) return;
   const cx = x >> 4, cz = z >> 4;
   const k = ckey(cx, cz);
   const c = getChunk(cx, cz);
   const i = ((x & 15)) + ((z & 15)) * 16 + y * 256;
-  const old = c.data[i];
+  const data = requireChunkData(c);
+  const old = data[i];
   if (old === t) return;
-  c.data[i] = t;
+  data[i] = t;
   // 记录玩家编辑：区块数据被远景内存管理释放后，重建时会回放这些修改
   let em = chunkEdits.get(k);
-  if (!em) { em = new Map(); chunkEdits.set(k, em); }
+  if (!em) { em = new Map<number, number>(); chunkEdits.set(k, em); }
   em.set(i, t);
   markSaveDirty(); // 玩家编辑：置存档脏标记（30s 定时器/页面隐藏时统一序列化）
-  snapshotChunkData(cx, cz, c.data); // 同步回退侧缓存同步更新（有界，见 recentChunkData 注释）
+  snapshotChunkData(cx, cz, data); // 同步回退侧缓存同步更新（有界，见 recentChunkData 注释）
   // 维护每列最高方块（远景 LOD 依赖）
   const ti = (x & 15) + (z & 15) * 16;
-  if (t !== AIR && y > c.tops[ti]) { c.tops[ti] = y; c.topType[ti] = t; if (y > c.maxY) c.maxY = y; }
-  else if (t === AIR && y === c.tops[ti]) {
+  if (!c.tops || !c.topType || !c.bots || !c.botType) computeTops(c);
+  const tops = c.tops;
+  const topType = c.topType;
+  const bots = c.bots;
+  const botType = c.botType;
+  if (!tops || !topType || !bots || !botType) throw new Error('chunk summary unavailable');
+  if (t !== AIR && y >= tops[ti]) {
+    // Replacing a block at the current top must update topType as well; the
+    // old strict comparison left the far LOD showing the removed material.
+    tops[ti] = y; topType[ti] = t;
+    if (y > c.maxY) c.maxY = y;
+  }
+  else if (t === AIR && y === tops[ti]) {
     let yy = y - 1;
-    while (yy > 0 && c.data[(x & 15) + (z & 15) * 16 + yy * 256] === AIR) yy--;
-    c.tops[ti] = yy; c.topType[ti] = c.data[(x & 15) + (z & 15) * 16 + yy * 256];
+    while (yy > 0 && data[(x & 15) + (z & 15) * 16 + yy * 256] === AIR) yy--;
+    tops[ti] = yy; topType[ti] = data[(x & 15) + (z & 15) * 16 + yy * 256];
+    c.maxY = 0;
+    for (let q = 0; q < tops.length; q++) if (tops[q] > c.maxY) c.maxY = tops[q];
   }
   // 维护列底（远景悬浮巨构侧壁/底面依赖）
-  if (c.bots) {
-    if (c.tops[ti] > 0) {
-      let yb = c.tops[ti] - 1;
-      while (yb > 0 && c.data[(x & 15) + (z & 15) * 16 + yb * 256] !== 0) yb--;
-      c.bots[ti] = (yb > 0 && c.data[(x & 15) + (z & 15) * 16 + yb * 256] === 0) ? yb + 1 : 0;
-      c.botType[ti] = c.bots[ti] > 0 ? (c.data[(x & 15) + (z & 15) * 16 + c.bots[ti] * 256] || c.topType[ti]) : 0;
-    } else { c.bots[ti] = 0; c.botType[ti] = 0; }
-  }
+  if (tops[ti] > 0) {
+    let yb = tops[ti] - 1;
+    while (yb > 0 && data[(x & 15) + (z & 15) * 16 + yb * 256] !== 0) yb--;
+    bots[ti] = (yb > 0 && data[(x & 15) + (z & 15) * 16 + yb * 256] === 0) ? yb + 1 : 0;
+    botType[ti] = bots[ti] > 0 ? (data[(x & 15) + (z & 15) * 16 + bots[ti] * 256] || topType[ti]) : 0;
+  } else { bots[ti] = 0; botType[ti] = 0; }
   // 放置方块抬高区块最高点时，扩容稀疏光照数组（保留旧内容——增量光照需要编辑前解）
-  if (t !== AIR && y > c.maxY) {
-    c.maxY = y;
+  if (t !== AIR && y >= c.maxY) {
     const need = 256 * Math.min(H, c.maxY + 2);
     if (!c.light || c.light.length < need) {
       const nl = new Uint8Array(need);
@@ -114,7 +139,7 @@ export function setBlock(x, y, z, t) {
   // 挖掉方块时，依附物失去支撑一并破坏（植物 / 顶置火把 / 墙式火把）
   if (t === AIR) {
     if (y + 1 < H) {
-      const above = c.data[(x & 15) + (z & 15) * 16 + (y + 1) * 256];
+      const above = data[(x & 15) + (z & 15) * 16 + (y + 1) * 256];
       if (isPlant(above) || above === TORCH) setBlock(x, y + 1, z, AIR);
     }
     if (getBlock(x + 1, y, z) === TORCH_PX) setBlock(x + 1, y, z, AIR);
@@ -125,7 +150,7 @@ export function setBlock(x, y, z, t) {
   // 纯植物变动不影响光照；其余情况更新 3x3 区域光照
   // 增量路径（wasm + 区块已有光照解）：局部 delta BFS；否则全量重算
   const lightInert = (isPlant(t) && (old === AIR || isPlant(old))) || (t === AIR && isPlant(old));
-  let changed = null;
+  let changed: Set<Chunk> | null = null;
   if (!lightInert || !c.light) {
     const W = getW();
     if (W && c._lit === true) changed = relightBlockDelta(cx, cz, x, y, z);
@@ -150,14 +175,16 @@ export function setBlock(x, y, z, t) {
 }
 // —— 脏区块集合：true=强制重建（编辑中心区块，即使尚无网格）；false=仅已建网格时重建 ——
 export const dirtyMeshes = new Map<string, boolean>();
-function markChunkDirty(cx, cz, force) {
+function markChunkDirty(cx: number, cz: number, force: boolean): void {
   const k = ckey(cx, cz);
   if (force || !dirtyMeshes.has(k)) dirtyMeshes.set(k, force);
 }
 // 帧末统一重建（mesher.updateChunks 每帧调用；保持在 delta_light 即时更新之后，光照始终正确）
-export function flushDirtyMeshes() {
+export function flushDirtyMeshes(maxMs = Infinity): void {
   if (!dirtyMeshes.size) return;
+  const started = performance.now();
   for (const [k, force] of dirtyMeshes) {
+    if (performance.now() - started >= maxMs) break;
     dirtyMeshes.delete(k);
     const c = chunks.get(k);
     if (!c || !c.data) continue; // 已卸载/数据已释放

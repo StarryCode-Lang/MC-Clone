@@ -11,11 +11,13 @@ import { COBBLE, COPPER_ORE, GLASS, GOLD_ORE, IRON_ORE, IT_BEEF_RAW, IT_COD, IT_
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { iconFor } from './creative';
 import { keys, player } from './player';
-import { _setMouseL, _setMouseR, lockPointer } from './input';
+import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { markSaveDirty, serializeFurnaces, deserializeFurnaces } from './savedata';
 import { sndClick } from './audio';
 import { spawnDrop } from './fx';
 import { drawStack, makeCell, mergeInto } from './chest';
+import type { FurnaceSave, ItemStack } from './types';
+import { transferStack } from './stack_ops';
 
 
 /* ============================================================
@@ -23,7 +25,7 @@ import { drawStack, makeCell, mergeInto } from './chest';
 ============================================================ */
 export const SMELT_SECONDS = 10; // 单件熔炼时长（秒，约官方值）
 /* —— 熔炼配方：输入 → 产出（官方炉方；钻石/绿宝石矿直接掉宝石，不入炉）—— */
-const SMELTS = new Map([
+const SMELTS = new Map<number, number>([
   [IT_RAW_IRON, IT_IRON_INGOT], [IT_RAW_GOLD, IT_GOLD_INGOT], [IT_RAW_COPPER, IT_COPPER_INGOT],
   [IRON_ORE, IT_IRON_INGOT],    // 铁矿石 → 铁锭
   [GOLD_ORE, IT_GOLD_INGOT],    // 金矿石 → 金锭
@@ -35,22 +37,22 @@ const SMELTS = new Map([
   [IT_COD, IT_COD_COOKED],    // 鳕鱼 → 烤鳕鱼
 ]);
 /* —— 燃料热值（可熔炼件数，近似官方：煤 8 / 木板·原木 1.5 / 木棍 0.5）—— */
-const FUELS = new Map([
+const FUELS = new Map<number, number>([
   [IT_COAL, 8],
   [PLANKS, 1.5],
   [LOG, 1.5],
   [IT_STICK, 0.5],
 ]);
-export function isSmeltable(type) { return SMELTS.has(type); }
-export function isFuel(type) { return FUELS.has(type); }
+export function isSmeltable(type: number) { return SMELTS.has(type); }
+export function isFuel(type: number) { return FUELS.has(type); }
 
 
 /* ============================================================
    熔炉状态存储
 ============================================================ */
-export const furnaceState = new Map(); // "x,y,z" → { i, f, o, prog, burn, burnMax }
-const fkeyOf = (x, y, z) => x + ',' + y + ',' + z;
-export function getFurnace(x, y, z) {
+export const furnaceState = new Map<string, FurnaceSave>(); // "x,y,z" → { i, f, o, prog, burn, burnMax }
+const fkeyOf = (x: number, y: number, z: number) => x + ',' + y + ',' + z;
+export function getFurnace(x: number, y: number, z: number): FurnaceSave {
   const k = fkeyOf(x, y, z);
   let st = furnaceState.get(k);
   if (!st) {
@@ -61,7 +63,7 @@ export function getFurnace(x, y, z) {
   return st;
 }
 /* —— 破坏熔炉：内容物散落 + 删除记录（方块本体由 B.drop 通用路径掉落）—— */
-export function dropFurnaceContents(x, y, z) {
+export function dropFurnaceContents(x: number, y: number, z: number) {
   const k = fkeyOf(x, y, z);
   const st = furnaceState.get(k);
   if (st) {
@@ -71,12 +73,12 @@ export function dropFurnaceContents(x, y, z) {
   }
 }
 /* —— 创造模式破坏：只清记录不掉落（与箱子行为一致）—— */
-export function deleteFurnaceRecord(x, y, z) {
+export function deleteFurnaceRecord(x: number, y: number, z: number) {
   if (furnaceState.delete(fkeyOf(x, y, z))) markSaveDirty();
 }
 /* —— 实时熔炼 tick（主循环每帧调用；界面关闭同样继续）——
  * 返回本帧是否有状态变化（供测试断言）。 */
-export function updateFurnaces(dt) {
+export function updateFurnaces(dt: number) {
   let changed = false;
   for (const st of furnaceState.values()) {
     if (!st.i && !st.f && st.burn <= 0 && st.prog <= 0) continue; // 空炉快速跳过
@@ -85,14 +87,15 @@ export function updateFurnaces(dt) {
     if (st.burn > 0) st.burn = Math.max(0, st.burn - dt);
     if (st.burn <= 0) {
       // 熄火：有可熔物且有燃料 → 点火并消耗 1 份燃料
-      if (canSmelt && st.f && FUELS.has(st.f.type)) {
-        st.burnMax = st.burn = FUELS.get(st.f.type) * SMELT_SECONDS;
+      const fuelValue = st.f ? FUELS.get(st.f.type) : undefined;
+      if (canSmelt && st.f && fuelValue !== undefined) {
+        st.burnMax = st.burn = fuelValue * SMELT_SECONDS;
         st.f.count--;
         if (st.f.count <= 0) st.f = null;
         changed = true;
       } else st.prog = 0;
     }
-    if (st.burn > 0 && canSmelt) {
+    if (st.burn > 0 && canSmelt && st.i && out !== undefined) {
       st.prog += dt;
       if (st.prog >= SMELT_SECONDS) { // 一件出炉
         st.prog = 0;
@@ -104,19 +107,19 @@ export function updateFurnaces(dt) {
     } else if (st.prog > 0) st.prog = Math.max(0, st.prog - dt * 2); // 无火回退
   }
   if (changed) markSaveDirty();
-  if (furnaceOpen) redraw(); // 界面打开时实时刷新箭头/火焰/格子
+  if (furnaceOpen && (changed || performance.now() - lastDrawAt >= 100)) { lastDrawAt = performance.now(); redraw(); } // 进度按可见频率刷新
   return changed;
 }
 
 /* —— 存档序列化 / 恢复（save.ts 经全局钩子调用，避免循环导入）—— */
 export function serializeFurnaceMap() { return serializeFurnaces(furnaceState); }
-export function restoreFurnaces(obj) {
+export function restoreFurnaces(obj: unknown) {
   const m = deserializeFurnaces(obj);
   furnaceState.clear();
   for (const [k, st] of m) furnaceState.set(k, st);
 }
-(globalThis as any).__furnaceSerializer = serializeFurnaceMap;
-(globalThis as any).__furnaceRestorer = restoreFurnaces;
+globalThis.__furnaceSerializer = serializeFurnaceMap;
+globalThis.__furnaceRestorer = restoreFurnaces;
 
 
 /* ============================================================
@@ -163,9 +166,12 @@ cursorCv.style.cssText = 'position:fixed;width:40px;height:40px;pointer-events:n
 document.body.appendChild(cursorCv);
 
 export let furnaceOpen = false;
-let curFurnace: any = null; // 当前打开熔炉的状态对象
-let cursorStack: { type: number, count: number } | null = null; // 鼠标手持堆
-const hotCells: any[] = [];
+let curFurnace: ReturnType<typeof getFurnace> | null = null; // 当前打开熔炉的状态对象
+let cursorStack: ItemStack | null = null; // 鼠标手持堆
+let lastDrawAt = 0;
+const cursorHooks = globalThis.__containerCursorSerializers || (globalThis.__containerCursorSerializers = []);
+cursorHooks.push(() => cursorStack ? { type: cursorStack.type, count: cursorStack.count } : null);
+const hotCells: ReturnType<typeof makeCell>[] = [];
 for (let i = 0; i < 9; i++) hotCells.push(makeCell(invRowEl));
 
 function redraw() {
@@ -176,6 +182,7 @@ function redraw() {
   for (let i = 0; i < 9; i++) drawStack(hotCells[i].cv, hotCells[i].cnt, slots[i]);
   // 进度箭头（灰底 + 白色填充按熔炼进度）
   const g = arrowCv.getContext('2d');
+  if (!g) throw new Error('2D canvas is required for the furnace progress indicator');
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, 64, 32);
   g.fillStyle = '#3a3a46';
@@ -194,6 +201,7 @@ function redraw() {
   }
   // 火焰余量（灰底 + 橙焰按燃烧剩余比例，自下而上）
   const f = flameCv.getContext('2d');
+  if (!f) throw new Error('2D canvas is required for the furnace fuel indicator');
   f.setTransform(1, 0, 0, 1, 0, 0);
   f.clearRect(0, 0, 28, 28);
   f.fillStyle = '#3a3a46';
@@ -210,6 +218,7 @@ function redraw() {
 }
 function drawCursor() {
   const g = cursorCv.getContext('2d');
+  if (!g) throw new Error('2D canvas is required for the furnace cursor');
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, 40, 40);
   if (cursorStack) {
@@ -228,21 +237,21 @@ document.addEventListener('mousemove', (e) => {
 });
 
 /* —— 格子点击：输入/燃料格 = 通用取放（与箱子同规则）；产出格 = 只取不放 —— */
-function slotClickSt(st, field) {
-  const cur = st[field];
+function slotClick(get: () => ItemStack | null, set: (value: ItemStack | null) => void) {
+  const cur = get();
   if (cur && cursorStack && cur.type === cursorStack.type) {
     const rest = mergeInto(cur, cursorStack); // 同类合并：目标格保留合并后的堆，鼠标只留剩余
-    st[field] = cur;
+    set(cur);
     cursorStack = rest;
   } else {
-    st[field] = cursorStack;
+    set(cursorStack);
     cursorStack = cur || null;
   }
   sndClick();
   markSaveDirty();
   updateHotbar(); updateHeld(); redraw();
 }
-function outputClick(st) {
+function outputClick(st: FurnaceSave) {
   if (!st.o) return;
   if (!cursorStack) { cursorStack = st.o; st.o = null; }
   else if (cursorStack.type === st.o.type && cursorStack.count < 64) {
@@ -254,7 +263,7 @@ function outputClick(st) {
   markSaveDirty();
   updateHotbar(); updateHeld(); redraw();
 }
-function quickMoveHotbar(i) {
+function quickMoveHotbar(i: number) {
   // 快捷栏 → 熔炉：可熔物进输入格，燃料进燃料格
   const s = slots[i];
   if (!s || !curFurnace) return;
@@ -267,51 +276,56 @@ function quickMoveHotbar(i) {
   markSaveDirty();
   updateHotbar(); updateHeld(); redraw();
 }
-function quickMoveToHotbar(slotRef) {
+function quickMoveToHotbar(slotRef: { get: () => ItemStack | null; set: (value: ItemStack | null) => void }) {
   // 熔炉格 → 快捷栏（先并堆再找空位）
-  const s = slotRef.get();
-  if (!s) return;
-  for (let j = 0; j < 9 && s.count > 0; j++) {
-    const t = slots[j];
-    if (t && t.type === s.type && t.count < 64) { const keep = mergeInto(t, s); if (!keep) break; }
-  }
-  if (s.count > 0) for (let j = 0; j < 9; j++) if (!slots[j]) { slots[j] = s; s.count = 0; break; }
-  slotRef.set(s.count > 0 ? s : null);
+  const source = [slotRef.get()];
+  if (!source[0]) return;
+  transferStack(source, 0, slots);
+  slotRef.set(source[0]);
   sndClick();
   markSaveDirty();
   updateHotbar(); updateHeld(); redraw();
 }
 inCell.el.addEventListener('click', (e) => {
-  if (!curFurnace) return;
-  if (e.shiftKey) quickMoveToHotbar({ get: () => curFurnace.i, set: v => curFurnace.i = v });
-  else slotClickSt(curFurnace, 'i');
+  const furnace = curFurnace;
+  if (!furnace) return;
+  if (e.shiftKey) quickMoveToHotbar({ get: () => furnace.i, set: v => furnace.i = v });
+  else slotClick(() => furnace.i, v => furnace.i = v);
 });
+inCell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inCell.el.click(); } });
 fuelCell.el.addEventListener('click', (e) => {
-  if (!curFurnace) return;
-  if (e.shiftKey) quickMoveToHotbar({ get: () => curFurnace.f, set: v => curFurnace.f = v });
-  else slotClickSt(curFurnace, 'f');
+  const furnace = curFurnace;
+  if (!furnace) return;
+  if (e.shiftKey) quickMoveToHotbar({ get: () => furnace.f, set: v => furnace.f = v });
+  else slotClick(() => furnace.f, v => furnace.f = v);
 });
+fuelCell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fuelCell.el.click(); } });
 outCell.el.addEventListener('click', (e) => {
-  if (!curFurnace) return;
-  if (e.shiftKey) quickMoveToHotbar({ get: () => curFurnace.o, set: v => curFurnace.o = v });
-  else outputClick(curFurnace);
+  const furnace = curFurnace;
+  if (!furnace) return;
+  if (e.shiftKey) quickMoveToHotbar({ get: () => furnace.o, set: v => furnace.o = v });
+  else outputClick(furnace);
 });
+outCell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); outCell.el.click(); } });
 for (let i = 0; i < 9; i++) {
   hotCells[i].el.addEventListener('click', (e) => {
     if (!curFurnace) return;
-    if (e.shiftKey) quickMoveHotbar(i); else slotClickSt(slots, i);
+    if (e.shiftKey) quickMoveHotbar(i); else slotClick(() => slots[i], v => slots[i] = v);
   });
+  hotCells[i].el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hotCells[i].el.click(); } });
 }
 
 /* —— 打开 / 关闭（与箱子面板同流程）—— */
-export function openFurnace(x, y, z) {
+export function openFurnace(x: number, y: number, z: number) {
   if (furnaceOpen) return;
   curFurnace = getFurnace(x, y, z);
   furnaceOpen = true;
+  globalThis.__furnaceOpen = true;
   titleEl.textContent = T('furnaceTitle');
   hintEl.textContent = T('furnaceHint');
   panel.style.display = 'flex';
-  _setMouseL(_setMouseR(false));
+  releaseGameInput(false);
+  _setMouseR(false); _setMouseL(false);
   for (const k in keys) keys[k] = false;
   if (document.pointerLockElement) document.exitPointerLock();
   redraw();
@@ -319,9 +333,10 @@ export function openFurnace(x, y, z) {
 export function closeFurnace(backToPause = false) {
   if (!furnaceOpen) return;
   furnaceOpen = false;
+  globalThis.__furnaceOpen = false;
   // 手里没放回去的堆：先尝试放回输入/燃料格与快捷栏，否则就地掉落
   if (cursorStack) {
-    let s = cursorStack;
+    let s: ItemStack | null = cursorStack;
     if (curFurnace) {
       if (!curFurnace.i) { curFurnace.i = s; s = null; }
       else if (!curFurnace.f) { curFurnace.f = s; s = null; }

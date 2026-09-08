@@ -8,7 +8,6 @@ import * as THREE from 'three';
 import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, attackCd, creative, dayTime, lastCreativeBreak } from './config';
 import { AIR, BED, BLOCKS, CANDLE, CHEST, COAL_ORE, COPPER_ORE, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, GRAVEL, IRON_BLOCK, ITEMS, IT_APPLE, IT_BREAD, IT_BUCKET, IT_BUCKET_W, IT_CARROT, IT_CHESTPLATE, IT_COAL, IT_COD, IT_DIAMOND, IT_EMERALD, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SEEDS, IT_SHEARS, IT_SNOWBALL, IT_SWORD_D, IT_SWORD_G, LEAVES, OBSIDIAN, SAND, SNOW, TALL_GRASS, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WHEAT, isItem, isPlant, isTorch } from './blocks';
 import { getBlock, setBlock } from './world';
-import { camera } from './render';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
 import { spawnArrow, spawnDrop, spawnParticles, throwProj } from './fx';
 import { player, keys } from './player';
@@ -22,14 +21,20 @@ import { deleteFurnaceRecord, dropFurnaceContents, furnaceOpen, closeFurnace, op
 import { setRespawnPos } from './player';
 import { markSaveDirty } from './savedata';
 import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMob, sndPlace } from './audio';
+import type { ItemStack } from './types';
 
 
 /* ============================================================
    MINING + PLACING
 ============================================================ */
-export let target = null, mineProgress = 0, placeTimer = 0, rodCast = null;
-function consumeSlot(s) {
-  if (!creative) { s.count--; if (s.count <= 0) slots[selIdx] = null; }
+interface BlockHit { x: number; y: number; z: number; b: number; fx: number; fy: number; fz: number; }
+type BreakHit = Pick<BlockHit, 'x' | 'y' | 'z' | 'b'>;
+type PlaceHit = Pick<BlockHit, 'x' | 'y' | 'z' | 'b' | 'fx' | 'fy' | 'fz'>;
+export let target: BlockHit | null = null;
+export let mineProgress = 0, placeTimer = 0;
+export let rodCast: { t: number } | null = null;
+function consumeSlot(s: ItemStack) {
+  if (!creative) { s.count--; if (s.count <= 0) slots[selIdx] = null; markSaveDirty(); }
 }
 // 沿视线扫描水面（raycast 跳过水，桶/鱼竿需要专门的探测）
 function scanWater() {
@@ -44,7 +49,7 @@ export function camDir() {
     -Math.cos(player.yaw) * Math.cos(player.pitch)
   );
 }
-export function breakBlock(hit) {
+export function breakBlock(hit: BreakHit) {
   const B = BLOCKS[hit.b];
   if (!B || (!creative && !Number.isFinite(B.hard))) return;
   setBlock(hit.x, hit.y, hit.z, AIR);
@@ -83,7 +88,7 @@ export function breakBlock(hit) {
   settleGravity(hit.x, hit.y, hit.z);
 }
 /* —— 沙子/沙砾重力沉降（破坏支撑后整列下落）—— */
-function settleGravity(x, y, z) {
+function settleGravity(x: number, y: number, z: number) {
   let gap = y;
   for (let yy = y + 1; yy < H; yy++) {
     const t = getBlock(x, yy, z);
@@ -94,7 +99,7 @@ function settleGravity(x, y, z) {
     else break;
   }
 }
-export function tryPlace(hit) {
+export function tryPlace(hit: PlaceHit | null) {
   const s = slots[selIdx];
   if (!s || s.count <= 0) return;
   const px = hit ? hit.x + hit.fx : 0, py = hit ? hit.y + hit.fy : 0, pz = hit ? hit.z + hit.fz : 0;
@@ -184,8 +189,10 @@ export function tryPlace(hit) {
   }
   updateHotbar(); updateHeld(); swing(); sndPlace();
 }
-export function updateInteraction(dt) {
-  const o = camera.position;
+export function updateInteraction(dt: number) {
+  // Gameplay raycasts originate at the player's eye in every camera mode;
+  // third-person camera placement is presentation only.
+  const o = { x: player.pos.x, y: player.pos.y + EYE, z: player.pos.z };
   const d = camDir();
   target = raycast(o.x, o.y, o.z, d.x, d.y, d.z, REACH);
   if (target) {
@@ -286,7 +293,7 @@ export function updateInteraction(dt) {
 }
 
 /* —— 床：夜晚入睡跳到清晨 + 设置重生点；白天提示 —— */
-function useBed(x, y, z) {
+function useBed(x: number, y: number, z: number) {
   const t = dayTime;
   const night = t >= 12500 || t < 950; // 日落~日出（12000=日落，0=日出）
   if (!night) { showToast(T('sleepDay')); return; }
@@ -302,7 +309,7 @@ function useBed(x, y, z) {
     }, 1400);
   } else _setDayTime(0);
 }
-let mineTarget = null;
+let mineTarget: BlockHit | null = null;
 let bowCharge = -1; // -1 = 未在拉弓；0-1 = 蓄力进度
 export function fireHeldBow() {
   if (bowCharge < 0) return;
@@ -313,7 +320,9 @@ export function fireHeldBow() {
   if (!creative) {
     const ammo = slots.findIndex(s => s?.type === IT_ARROW && s.count > 0);
     if (ammo < 0) return;
-    if (--slots[ammo].count === 0) slots[ammo] = null;
+    const ammoStack = slots[ammo];
+    if (!ammoStack) return;
+    if (--ammoStack.count === 0) slots[ammo] = null;
     updateHotbar(); markSaveDirty();
   }
   const d = camDir();
@@ -327,4 +336,4 @@ export function fireHeldBow() {
 }
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */
-export function _setPlaceTimer(v: any) { placeTimer = v; }
+export function _setPlaceTimer(v: number) { placeTimer = v; }

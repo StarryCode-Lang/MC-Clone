@@ -337,7 +337,8 @@ if (IS_TOUCH) {
     initAudio();
     markGameStarted();
     overlayEl.style.display = 'none';
-    try { (screen.orientation as any)?.lock?.('landscape').catch(() => {}); } catch { /* 浏览器不支持时由旋转提示兜底 */ }
+    const orientation = screen.orientation as ScreenOrientation & { lock?: (mode: 'landscape') => Promise<void> };
+    try { orientation.lock?.('landscape').catch(() => {}); } catch { /* 浏览器不支持时由旋转提示兜底 */ }
     refreshTouchUI();
   });
 
@@ -352,7 +353,7 @@ if (IS_TOUCH) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearActions(); });
   document.addEventListener('mcc-languagechange', refreshTouchLabels);
 
-  (window as any).__MCC_TOUCH__ = {
+  window.__MCC_TOUCH__ = {
     state: () => ({ ...touchMove, touchPlaying, locked, flying }),
     pause: pauseTouch,
     refresh: refreshTouchUI,

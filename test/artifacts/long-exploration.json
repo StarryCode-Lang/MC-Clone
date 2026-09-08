@@ -1,0 +1,1308 @@
+{
+  "durationMinutes": 20,
+  "steps": 120,
+  "pointsPerLap": 60,
+  "samples": [
+    {
+      "minute": 1,
+      "lap": 1,
+      "coreMissing": 0,
+      "chunks": 1425,
+      "geometries": 271,
+      "textures": 4,
+      "objects": 693,
+      "memory": {
+        "used": 515490210,
+        "total": 516652374
+      },
+      "cache": {
+        "stored": 1249,
+        "pending": 0,
+        "bytesEst": 2602286,
+        "evictions": 0,
+        "lastAccessTracked": 1751,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 9,
+          "light": 0
+        },
+        "stats": {
+          "gen": 1537,
+          "mesh": 1426,
+          "dropped": 16,
+          "stale": 16,
+          "transferBytes": 925989376,
+          "transferBuffers": 11241,
+          "dispatches": {
+            "gen": 1553,
+            "mesh": 1527,
+            "light": 201
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 2700,
+        "hit": 179,
+        "rel": 215,
+        "drop": 1183
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 2,
+      "lap": 1,
+      "coreMissing": 0,
+      "chunks": 1472,
+      "geometries": 338,
+      "textures": 4,
+      "objects": 783,
+      "memory": {
+        "used": 770393041,
+        "total": 772490873
+      },
+      "cache": {
+        "stored": 2367,
+        "pending": 0,
+        "bytesEst": 4672037,
+        "evictions": 0,
+        "lastAccessTracked": 3224,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 9,
+          "light": 0
+        },
+        "stats": {
+          "gen": 2862,
+          "mesh": 2721,
+          "dropped": 32,
+          "stale": 32,
+          "transferBytes": 1696681728,
+          "transferBuffers": 20700,
+          "dispatches": {
+            "gen": 2894,
+            "mesh": 2838,
+            "light": 339
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 4452,
+        "hit": 395,
+        "rel": 431,
+        "drop": 1879
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 3,
+      "lap": 1,
+      "coreMissing": 0,
+      "chunks": 1371,
+      "geometries": 143,
+      "textures": 4,
+      "objects": 700,
+      "memory": {
+        "used": 972194118,
+        "total": 974817170
+      },
+      "cache": {
+        "stored": 3489,
+        "pending": 0,
+        "bytesEst": 6176749,
+        "evictions": 0,
+        "lastAccessTracked": 4699,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 6,
+          "light": 0
+        },
+        "stats": {
+          "gen": 4198,
+          "mesh": 4031,
+          "dropped": 41,
+          "stale": 41,
+          "transferBytes": 2452785920,
+          "transferBuffers": 30165,
+          "dispatches": {
+            "gen": 4239,
+            "mesh": 4160,
+            "light": 482
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 6432,
+        "hit": 579,
+        "rel": 615,
+        "drop": 2787
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 4,
+      "lap": 1,
+      "coreMissing": 0,
+      "chunks": 1446,
+      "geometries": 18,
+      "textures": 4,
+      "objects": 660,
+      "memory": {
+        "used": 1196058215,
+        "total": 1199298571
+      },
+      "cache": {
+        "stored": 4512,
+        "pending": 0,
+        "bytesEst": 7881606,
+        "evictions": 0,
+        "lastAccessTracked": 6047,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 12,
+          "light": 0
+        },
+        "stats": {
+          "gen": 5381,
+          "mesh": 5312,
+          "dropped": 48,
+          "stale": 48,
+          "transferBytes": 3218311680,
+          "transferBuffers": 39412,
+          "dispatches": {
+            "gen": 5429,
+            "mesh": 5458,
+            "light": 650
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 8352,
+        "hit": 759,
+        "rel": 795,
+        "drop": 3849
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 5,
+      "lap": 1,
+      "coreMissing": 0,
+      "chunks": 1399,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 617,
+      "memory": {
+        "used": 1243893501,
+        "total": 1246704265
+      },
+      "cache": {
+        "stored": 5658,
+        "pending": 0,
+        "bytesEst": 11234041,
+        "evictions": 0,
+        "lastAccessTracked": 7542,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 8,
+          "light": 0
+        },
+        "stats": {
+          "gen": 6705,
+          "mesh": 6586,
+          "dropped": 56,
+          "stale": 56,
+          "transferBytes": 4035794176,
+          "transferBuffers": 48586,
+          "dispatches": {
+            "gen": 6761,
+            "mesh": 6741,
+            "light": 787
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 10200,
+        "hit": 973,
+        "rel": 1009,
+        "drop": 4685
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 6,
+      "lap": 1,
+      "coreMissing": 0,
+      "chunks": 1423,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 669,
+      "memory": {
+        "used": 1188379016,
+        "total": 1190873368
+      },
+      "cache": {
+        "stored": 6781,
+        "pending": 0,
+        "bytesEst": 14200168,
+        "evictions": 0,
+        "lastAccessTracked": 8992,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 9,
+          "light": 0
+        },
+        "stats": {
+          "gen": 8024,
+          "mesh": 7847,
+          "dropped": 56,
+          "stale": 56,
+          "transferBytes": 4842616832,
+          "transferBuffers": 57840,
+          "dispatches": {
+            "gen": 8080,
+            "mesh": 8019,
+            "light": 919
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 11916,
+        "hit": 1189,
+        "rel": 1231,
+        "drop": 5489
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 7,
+      "lap": 1,
+      "coreMissing": 0,
+      "chunks": 1472,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 902,
+      "memory": {
+        "used": 1174722587,
+        "total": 1177494731
+      },
+      "cache": {
+        "stored": 7902,
+        "pending": 0,
+        "bytesEst": 15721680,
+        "evictions": 0,
+        "lastAccessTracked": 10440,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 6,
+          "light": 0
+        },
+        "stats": {
+          "gen": 9339,
+          "mesh": 9112,
+          "dropped": 58,
+          "stale": 58,
+          "transferBytes": 5588002560,
+          "transferBuffers": 67179,
+          "dispatches": {
+            "gen": 9397,
+            "mesh": 9302,
+            "light": 1071
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 13620,
+        "hit": 1345,
+        "rel": 1375,
+        "drop": 6599
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 8,
+      "lap": 1,
+      "coreMissing": 0,
+      "chunks": 1371,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 590,
+      "memory": {
+        "used": 1215264691,
+        "total": 1218643723
+      },
+      "cache": {
+        "stored": 9029,
+        "pending": 0,
+        "bytesEst": 18924783,
+        "evictions": 0,
+        "lastAccessTracked": 11915,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 8,
+          "light": 0
+        },
+        "stats": {
+          "gen": 10671,
+          "mesh": 10386,
+          "dropped": 67,
+          "stale": 67,
+          "transferBytes": 6417738496,
+          "transferBuffers": 76497,
+          "dispatches": {
+            "gen": 10738,
+            "mesh": 10600,
+            "light": 1205
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 15564,
+        "hit": 1557,
+        "rel": 1599,
+        "drop": 7779
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 9,
+      "lap": 1,
+      "coreMissing": 0,
+      "chunks": 1480,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 727,
+      "memory": {
+        "used": 1170421305,
+        "total": 1174055485
+      },
+      "cache": {
+        "stored": 10151,
+        "pending": 0,
+        "bytesEst": 20835398,
+        "evictions": 0,
+        "lastAccessTracked": 13381,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 11,
+          "light": 0
+        },
+        "stats": {
+          "gen": 12002,
+          "mesh": 11643,
+          "dropped": 73,
+          "stale": 73,
+          "transferBytes": 7174230784,
+          "transferBuffers": 85762,
+          "dispatches": {
+            "gen": 12075,
+            "mesh": 11873,
+            "light": 1340
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 17280,
+        "hit": 1763,
+        "rel": 1805,
+        "drop": 8473
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 10,
+      "lap": 1,
+      "coreMissing": 0,
+      "chunks": 1398,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 693,
+      "memory": {
+        "used": 1184734193,
+        "total": 1188215533
+      },
+      "cache": {
+        "stored": 11153,
+        "pending": 0,
+        "bytesEst": 22325322,
+        "evictions": 0,
+        "lastAccessTracked": 14590,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 9,
+          "light": 0
+        },
+        "stats": {
+          "gen": 13150,
+          "mesh": 12891,
+          "dropped": 74,
+          "stale": 74,
+          "transferBytes": 7915047168,
+          "transferBuffers": 94912,
+          "dispatches": {
+            "gen": 13224,
+            "mesh": 13144,
+            "light": 1472
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 19056,
+        "hit": 1922,
+        "rel": 1957,
+        "drop": 9299
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 11,
+      "lap": 2,
+      "coreMissing": 0,
+      "chunks": 1425,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 687,
+      "memory": {
+        "used": 1202240222,
+        "total": 1205160062
+      },
+      "cache": {
+        "stored": 11153,
+        "pending": 0,
+        "bytesEst": 22325322,
+        "evictions": 0,
+        "lastAccessTracked": 14718,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 10,
+          "light": 0
+        },
+        "stats": {
+          "gen": 13482,
+          "mesh": 13965,
+          "dropped": 79,
+          "stale": 79,
+          "transferBytes": 8703163904,
+          "transferBuffers": 104581,
+          "dispatches": {
+            "gen": 13561,
+            "mesh": 14541,
+            "light": 1606
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 21480,
+        "hit": 2268,
+        "rel": 2310,
+        "drop": 10608
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 12,
+      "lap": 2,
+      "coreMissing": 0,
+      "chunks": 1472,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 787,
+      "memory": {
+        "used": 1173160874,
+        "total": 1175731562
+      },
+      "cache": {
+        "stored": 11153,
+        "pending": 0,
+        "bytesEst": 22325322,
+        "evictions": 0,
+        "lastAccessTracked": 14854,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 4,
+          "light": 0
+        },
+        "stats": {
+          "gen": 13818,
+          "mesh": 15229,
+          "dropped": 79,
+          "stale": 79,
+          "transferBytes": 9452199424,
+          "transferBuffers": 113679,
+          "dispatches": {
+            "gen": 13897,
+            "mesh": 15845,
+            "light": 1745
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 23244,
+        "hit": 2496,
+        "rel": 2538,
+        "drop": 11268
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 13,
+      "lap": 2,
+      "coreMissing": 0,
+      "chunks": 1371,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 703,
+      "memory": {
+        "used": 1159120105,
+        "total": 1162794377
+      },
+      "cache": {
+        "stored": 11153,
+        "pending": 0,
+        "bytesEst": 22325322,
+        "evictions": 0,
+        "lastAccessTracked": 14959,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 8,
+          "light": 0
+        },
+        "stats": {
+          "gen": 14152,
+          "mesh": 16492,
+          "dropped": 81,
+          "stale": 81,
+          "transferBytes": 10205093888,
+          "transferBuffers": 123095,
+          "dispatches": {
+            "gen": 14233,
+            "mesh": 17138,
+            "light": 1876
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 25104,
+        "hit": 2718,
+        "rel": 2760,
+        "drop": 12072
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 14,
+      "lap": 2,
+      "coreMissing": 0,
+      "chunks": 1480,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 658,
+      "memory": {
+        "used": 1199486573,
+        "total": 1202670025
+      },
+      "cache": {
+        "stored": 11236,
+        "pending": 0,
+        "bytesEst": 22484867,
+        "evictions": 0,
+        "lastAccessTracked": 15135,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 7,
+          "light": 0
+        },
+        "stats": {
+          "gen": 14566,
+          "mesh": 17762,
+          "dropped": 83,
+          "stale": 83,
+          "transferBytes": 10967626752,
+          "transferBuffers": 132388,
+          "dispatches": {
+            "gen": 14649,
+            "mesh": 18437,
+            "light": 2013
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 26796,
+        "hit": 2874,
+        "rel": 2916,
+        "drop": 13098
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 15,
+      "lap": 2,
+      "coreMissing": 0,
+      "chunks": 1399,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 619,
+      "memory": {
+        "used": 1245269561,
+        "total": 1248620393
+      },
+      "cache": {
+        "stored": 11236,
+        "pending": 0,
+        "bytesEst": 22484867,
+        "evictions": 0,
+        "lastAccessTracked": 15259,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 10,
+          "light": 0
+        },
+        "stats": {
+          "gen": 14896,
+          "mesh": 19028,
+          "dropped": 88,
+          "stale": 88,
+          "transferBytes": 11791116800,
+          "transferBuffers": 141646,
+          "dispatches": {
+            "gen": 14984,
+            "mesh": 19725,
+            "light": 2146
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 28584,
+        "hit": 3098,
+        "rel": 3137,
+        "drop": 13843
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 16,
+      "lap": 2,
+      "coreMissing": 0,
+      "chunks": 1423,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 671,
+      "memory": {
+        "used": 1189521720,
+        "total": 1193234772
+      },
+      "cache": {
+        "stored": 11236,
+        "pending": 0,
+        "bytesEst": 22484867,
+        "evictions": 0,
+        "lastAccessTracked": 15360,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 5,
+          "light": 0
+        },
+        "stats": {
+          "gen": 15231,
+          "mesh": 20297,
+          "dropped": 88,
+          "stale": 88,
+          "transferBytes": 12596807680,
+          "transferBuffers": 150859,
+          "dispatches": {
+            "gen": 15319,
+            "mesh": 21006,
+            "light": 2281
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 30276,
+        "hit": 3340,
+        "rel": 3382,
+        "drop": 14582
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 17,
+      "lap": 2,
+      "coreMissing": 0,
+      "chunks": 1472,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 895,
+      "memory": {
+        "used": 1175034007,
+        "total": 1177764655
+      },
+      "cache": {
+        "stored": 11236,
+        "pending": 0,
+        "bytesEst": 22484867,
+        "evictions": 0,
+        "lastAccessTracked": 15481,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 6,
+          "light": 0
+        },
+        "stats": {
+          "gen": 15563,
+          "mesh": 21536,
+          "dropped": 94,
+          "stale": 94,
+          "transferBytes": 13342808320,
+          "transferBuffers": 160169,
+          "dispatches": {
+            "gen": 15657,
+            "mesh": 22306,
+            "light": 2419
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 31980,
+        "hit": 3520,
+        "rel": 3550,
+        "drop": 15650
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 18,
+      "lap": 2,
+      "coreMissing": 0,
+      "chunks": 1371,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 590,
+      "memory": {
+        "used": 1216011447,
+        "total": 1218665931
+      },
+      "cache": {
+        "stored": 11236,
+        "pending": 0,
+        "bytesEst": 22484867,
+        "evictions": 0,
+        "lastAccessTracked": 15565,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 8,
+          "light": 0
+        },
+        "stats": {
+          "gen": 15885,
+          "mesh": 22796,
+          "dropped": 102,
+          "stale": 102,
+          "transferBytes": 14205118464,
+          "transferBuffers": 169910,
+          "dispatches": {
+            "gen": 15987,
+            "mesh": 23640,
+            "light": 2547
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 34032,
+        "hit": 3826,
+        "rel": 3868,
+        "drop": 16808
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 19,
+      "lap": 2,
+      "coreMissing": 0,
+      "chunks": 1480,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 706,
+      "memory": {
+        "used": 1170981147,
+        "total": 1174523319
+      },
+      "cache": {
+        "stored": 11236,
+        "pending": 0,
+        "bytesEst": 22484867,
+        "evictions": 0,
+        "lastAccessTracked": 15685,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 9,
+          "light": 0
+        },
+        "stats": {
+          "gen": 16203,
+          "mesh": 24025,
+          "dropped": 103,
+          "stale": 103,
+          "transferBytes": 14951689472,
+          "transferBuffers": 179056,
+          "dispatches": {
+            "gen": 16306,
+            "mesh": 24928,
+            "light": 2688
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 35760,
+        "hit": 4019,
+        "rel": 4061,
+        "drop": 17527
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    {
+      "minute": 20,
+      "lap": 2,
+      "coreMissing": 0,
+      "chunks": 1398,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 673,
+      "memory": {
+        "used": 1183681737,
+        "total": 1186851741
+      },
+      "cache": {
+        "stored": 11236,
+        "pending": 0,
+        "bytesEst": 22484867,
+        "evictions": 0,
+        "lastAccessTracked": 15756,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 9,
+          "light": 0
+        },
+        "stats": {
+          "gen": 16539,
+          "mesh": 25275,
+          "dropped": 107,
+          "stale": 107,
+          "transferBytes": 15698113280,
+          "transferBuffers": 188261,
+          "dispatches": {
+            "gen": 16646,
+            "mesh": 26219,
+            "light": 2832
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 37560,
+        "hit": 4214,
+        "rel": 4249,
+        "drop": 18347
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    }
+  ],
+  "errors": [],
+  "plateau": {
+    "firstLap": {
+      "minute": 10,
+      "lap": 1,
+      "coreMissing": 0,
+      "chunks": 1398,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 693,
+      "memory": {
+        "used": 1184734193,
+        "total": 1188215533
+      },
+      "cache": {
+        "stored": 11153,
+        "pending": 0,
+        "bytesEst": 22325322,
+        "evictions": 0,
+        "lastAccessTracked": 14590,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 9,
+          "light": 0
+        },
+        "stats": {
+          "gen": 13150,
+          "mesh": 12891,
+          "dropped": 74,
+          "stale": 74,
+          "transferBytes": 7915047168,
+          "transferBuffers": 94912,
+          "dispatches": {
+            "gen": 13224,
+            "mesh": 13144,
+            "light": 1472
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 19056,
+        "hit": 1922,
+        "rel": 1957,
+        "drop": 9299
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    },
+    "secondLap": {
+      "minute": 20,
+      "lap": 2,
+      "coreMissing": 0,
+      "chunks": 1398,
+      "geometries": 4,
+      "textures": 4,
+      "objects": 673,
+      "memory": {
+        "used": 1183681737,
+        "total": 1186851741
+      },
+      "cache": {
+        "stored": 11236,
+        "pending": 0,
+        "bytesEst": 22484867,
+        "evictions": 0,
+        "lastAccessTracked": 15756,
+        "maxEntries": 20000
+      },
+      "stream": {
+        "workers": 4,
+        "workerInflight": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "queues": {
+          "gen": 0,
+          "mesh": 9,
+          "light": 0
+        },
+        "stats": {
+          "gen": 16539,
+          "mesh": 25275,
+          "dropped": 107,
+          "stale": 107,
+          "transferBytes": 15698113280,
+          "transferBuffers": 188261,
+          "dispatches": {
+            "gen": 16646,
+            "mesh": 26219,
+            "light": 2832
+          }
+        }
+      },
+      "meshPool": {
+        "acq": 37560,
+        "hit": 4214,
+        "rel": 4249,
+        "drop": 18347
+      },
+      "meshFallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      }
+    }
+  }
+}

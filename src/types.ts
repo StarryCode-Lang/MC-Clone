@@ -1,0 +1,175 @@
+/* 纯数据边界类型。此文件不导入 DOM、Three.js 或运行时模块，供存档和 worker
+ * 协议逐步收紧类型时复用。运行时仍会对外部数据做完整校验。 */
+
+export interface ItemStack {
+  type: number;
+  count: number;
+}
+
+export interface FurnaceSave {
+  i: ItemStack | null;
+  f: ItemStack | null;
+  o: ItemStack | null;
+  prog: number;
+  burn: number;
+  burnMax: number;
+}
+
+export interface EntityLike {
+  type: string;
+  pos: { x: number; y: number; z: number };
+  yaw: number;
+  health: number;
+  dying?: unknown;
+  home?: { x: number; z: number } | null;
+}
+
+export interface EntitySave {
+  type: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  health: number;
+  home?: { x: number; z: number };
+}
+
+export type SerializedSlot = 0 | [type: number, count: number];
+export type SerializedFurnace = [SerializedSlot, SerializedSlot, SerializedSlot, number, number, number];
+export type SerializedEntity = [type: string, x: number, y: number, z: number, yaw: number, health: number] | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number];
+
+export interface PlayerSave {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  health: number;
+  hunger: number;
+  air: number;
+}
+
+export interface SaveData {
+  ver: 1 | 2;
+  seed: number;
+  worldStyle?: string;
+  savedAt?: number;
+  player: PlayerSave;
+  inv: SerializedSlot[];
+  sel?: number;
+  creative?: boolean;
+  dayTime?: number;
+  weather?: string;
+  respawn?: { x: number; y: number; z: number } | null;
+  edits?: Record<string, number[]>;
+  chests?: Record<string, SerializedSlot[]>;
+  furnaces?: Record<string, SerializedFurnace>;
+  entities?: SerializedEntity[];
+  cursorStack?: SerializedSlot | null;
+}
+
+export interface WorldContext {
+  seed: number;
+  fantasy: boolean;
+  generationVersion: number;
+  sea: number;
+  height: number;
+}
+
+export type WorkerRequest =
+  | { type: 'init'; seed: number; sea: number; fantasy: boolean }
+  | { type: 'gen'; rid: number; cx: number; cz: number }
+  | { type: 'mesh' | 'light'; rid: number; id: number; cx: number; cz: number; vers: number[]; my: number[]; data: (ArrayBuffer | null)[]; light: (ArrayBuffer | null)[]; ytop?: number };
+
+export interface WorkerResult {
+  type: 'ready' | 'initfail' | 'gen' | 'mesh' | 'light' | 'evict';
+  rid?: number;
+  id?: number;
+  cx?: number;
+  cz?: number;
+  fail?: boolean;
+  err?: string;
+}
+
+export type ChunkLifecycle = 'queued' | 'cache-loading' | 'generating' | 'lighting' | 'meshing' | 'ready' | 'released';
+
+/** computeTops 的最小输入，主线程 Chunk 与 worker 生成结果共用。 */
+export interface TopSummary {
+  data: Uint8Array | null;
+  maxY: number;
+  tops: Int16Array | null;
+  topType: Uint8Array | null;
+  bots: Int16Array | null;
+  botType: Uint8Array | null;
+}
+
+/** 主线程与 worker 共用的 WASM 视图/调用边界。内部 ABI 细节留在 kernel.ts。 */
+export interface VoxelKernel {
+  seed: number;
+  sea: number;
+  maxEmit: number;
+  offs: { O_GEN: number };
+  data: Uint8Array<ArrayBufferLike>;
+  light: Uint8Array<ArrayBufferLike>;
+  rdata: Uint8Array<ArrayBufferLike>;
+  rsky: Uint8Array<ArrayBufferLike>;
+  rblk: Uint8Array<ArrayBufferLike>;
+  gen: Uint8Array<ArrayBufferLike>;
+  oPos: Float32Array;
+  oShade: Float32Array;
+  oSkyl: Float32Array;
+  oBlockl: Float32Array;
+  oUv: Float32Array;
+  oInd: Uint32Array;
+  wPos: Float32Array;
+  wShade: Float32Array;
+  wSkyl: Float32Array;
+  wBlockl: Float32Array;
+  wUv: Float32Array;
+  wInd: Uint32Array;
+  counts: Int32Array;
+  emit: Uint8Array<ArrayBufferLike>;
+  emitF32: Float32Array;
+  ensureViews(): void;
+  heightAt(x: number, z: number): number;
+  biomeAt(x: number, z: number): number;
+  treeAt(x: number, z: number): number;
+  genTerrain(cx: number, cz: number): Uint8Array;
+  relight(cx: number, cz: number, hmax: number): number;
+  deltaLight(cx: number, cz: number, hmax: number, wx: number, wy: number, wz: number): number;
+  meshChunk(cx: number, cz: number, ytop: number, my: number[], ll: number[]): number;
+}
+
+/** 自动化入口使用的最小调试面；实现模块不再通过 `window.GAME: any` 暴露。 */
+export type DebugFn = (...args: never[]) => unknown;
+export interface GameDebugSurface {
+  player: object;
+  keys: Record<string, boolean>;
+  slots: Array<ItemStack | null>;
+  selIdx: number;
+  getBlock: DebugFn;
+  setBlock: DebugFn;
+  heightAt: DebugFn;
+  chunkCount: () => number;
+  breakBlock: DebugFn;
+  tryPlace: DebugFn;
+  selectSlot: DebugFn;
+  addItem: DebugFn;
+  totalItems: () => number;
+  raycast: DebugFn;
+  camDir: DebugFn;
+  camera: object;
+  setCreative: DebugFn;
+  openInventory: DebugFn;
+  closeInventory: DebugFn;
+  showToast: DebugFn;
+  getLightRaw: DebugFn;
+  getFurnace: DebugFn;
+  updateFurnaces: DebugFn;
+  updateFluid: DebugFn;
+  serializeMobs: DebugFn;
+  restoreMobs: DebugFn;
+  readonly creative: boolean;
+  readonly flying: boolean;
+  readonly dayTime: number;
+}

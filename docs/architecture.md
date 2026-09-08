@@ -10,13 +10,15 @@
 | --- | --- | --- |
 | 配置与注册表 | `config.ts`、`blocks.ts`、`blocktables.ts` | 世界参数、设置、方块与物品定义 |
 | 世界生成 | `noise.ts`、`worldgen.ts`、`world.ts` | 地形、群系、结构、区块数据与玩家编辑 |
-| 光照与网格 | `lighting.ts`、`mesher.ts`、`tileuv.ts` | 方块光、面剔除、AO、近景与远景 LOD |
+| 光照与网格 | `lighting.ts`、`mesher.ts`、`mesher_materials.ts`、`far_lod.ts`、`horizon.ts`、`tileuv.ts` | 方块光、面剔除、AO、近景网格、远景合并 LOD 与解析地平线 |
 | 流送与缓存 | `stream.ts`、`cache.ts`、`chunkcodec.ts` | worker 调度、IndexedDB 缓存和压缩 |
 | 渲染与画面 | `render.ts`、`weather.ts`、`fx.ts`、`wonder_fx.ts` | 天空、天气、材质、粒子与奇观微光 |
 | 玩家与交互 | `player.ts`、`input.ts`、`interaction.ts`、`targeting.ts` | 移动、碰撞、飞行、准星和方块交互 |
 | 玩法系统 | `inventory.ts`、`crafting.ts`、`mining.ts`、`furnace.ts`、`chest.ts`、`fluid.ts` | 物品、合成、采集、熔炼、容器和流体 |
 | 生物与状态 | `entities.ts`、`survival.ts`、`save.ts`、`savedata.ts` | 生物、生命饥饿、世界存档和迁移 |
 | 界面与设备 | `creative.ts`、`menus.ts`、`map.ts`、`touch.ts`、`audio.ts` | 菜单、物品栏、地图、触屏和声音 |
+| 启动与审计入口 | `main.ts`、`renderer_boot.ts`、`debug_boot.ts`、`autotest.ts`、`bench.ts`、`demo.ts` | 启动协调、渲染失败处理、调试面、浏览器回归、基准和演示场景 |
+| 角色模型 | `steve.ts` | 第三人称角色与手持模型，不参与地图/背包状态管理 |
 | 加速内核 | `src/wasm/`、`rust/mcvoxel/src/` | 地形、光照和网格化的 WASM 路径及 JS 回退 |
 
 ## 渲染层级

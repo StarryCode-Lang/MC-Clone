@@ -2,15 +2,30 @@
   "results": [
     {
       "label": "wasm",
+      "requested": {
+        "rd": "6",
+        "time": "6000",
+        "gl2": "1",
+        "smaa": "0",
+        "pool": "0"
+      },
+      "runtime": {
+        "requestedRd": "6",
+        "effectiveRd": 6,
+        "seed": 1337,
+        "fantasy": false,
+        "wasm": true,
+        "workerReady": false
+      },
       "coverage": {
         "expected": 7922,
         "actual": 7922
       },
       "covered": 111,
-      "faces": 132308,
+      "faces": 24556,
       "coreMissing": 0,
       "backend": "webgl2",
-      "chunks": 754,
+      "chunks": 137,
       "fallback": {
         "wasmFail": 0,
         "jsFallback": 0,
@@ -20,21 +35,40 @@
         "frames": 300,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 43394,
+        "transitioned": 14290,
         "gapSamples": []
-      }
+      },
+      "commitSha": "41def8495ab9e765991b572e5107dea46de52971",
+      "worktreeDirty": true,
+      "wasmSha": "eaf77acbc0fc862a8052ed8f6cae2d05c1691f839fa426f0702b94682f8b30eb"
     },
     {
       "label": "js",
+      "requested": {
+        "rd": "6",
+        "time": "6000",
+        "gl2": "1",
+        "smaa": "0",
+        "nowasm": "1",
+        "pool": "0"
+      },
+      "runtime": {
+        "requestedRd": "6",
+        "effectiveRd": 6,
+        "seed": 1337,
+        "fantasy": false,
+        "wasm": false,
+        "workerReady": false
+      },
       "coverage": {
-        "expected": 7922,
-        "actual": 7922
+        "skipped": true,
+        "backend": "js"
       },
       "covered": 111,
       "faces": 0,
       "coreMissing": 0,
       "backend": "webgl2",
-      "chunks": 886,
+      "chunks": 386,
       "fallback": {
         "wasmFail": 0,
         "jsFallback": 0,
@@ -44,21 +78,39 @@
         "frames": 300,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 0,
+        "transitioned": 13719,
         "gapSamples": []
-      }
+      },
+      "commitSha": "41def8495ab9e765991b572e5107dea46de52971",
+      "worktreeDirty": true,
+      "wasmSha": "eaf77acbc0fc862a8052ed8f6cae2d05c1691f839fa426f0702b94682f8b30eb"
     },
     {
       "label": "worker",
+      "requested": {
+        "rd": "6",
+        "time": "6000",
+        "gl2": "1",
+        "smaa": "0",
+        "pool": "1"
+      },
+      "runtime": {
+        "requestedRd": "6",
+        "effectiveRd": 6,
+        "seed": 1337,
+        "fantasy": false,
+        "wasm": true,
+        "workerReady": true
+      },
       "coverage": {
         "expected": 7922,
         "actual": 7922
       },
       "covered": 111,
-      "faces": 85396,
+      "faces": 24556,
       "coreMissing": 0,
       "backend": "webgl2",
-      "chunks": 1713,
+      "chunks": 137,
       "fallback": {
         "wasmFail": 0,
         "jsFallback": 0,
@@ -68,21 +120,39 @@
         "frames": 300,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 22147,
+        "transitioned": 14319,
         "gapSamples": []
-      }
+      },
+      "commitSha": "41def8495ab9e765991b572e5107dea46de52971",
+      "worktreeDirty": true,
+      "wasmSha": "eaf77acbc0fc862a8052ed8f6cae2d05c1691f839fa426f0702b94682f8b30eb"
     },
     {
       "label": "auto",
+      "requested": {
+        "rd": "6",
+        "time": "6000",
+        "gl2": "0",
+        "smaa": "0",
+        "pool": "0"
+      },
+      "runtime": {
+        "requestedRd": "6",
+        "effectiveRd": 6,
+        "seed": 1337,
+        "fantasy": false,
+        "wasm": true,
+        "workerReady": false
+      },
       "coverage": {
         "expected": 7922,
         "actual": 7922
       },
       "covered": 111,
-      "faces": 132308,
+      "faces": 24556,
       "coreMissing": 0,
       "backend": "webgpu",
-      "chunks": 1203,
+      "chunks": 137,
       "fallback": {
         "wasmFail": 0,
         "jsFallback": 0,
@@ -92,9 +162,12 @@
         "frames": 300,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 43737,
+        "transitioned": 14289,
         "gapSamples": []
-      }
+      },
+      "commitSha": "41def8495ab9e765991b572e5107dea46de52971",
+      "worktreeDirty": true,
+      "wasmSha": "eaf77acbc0fc862a8052ed8f6cae2d05c1691f839fa426f0702b94682f8b30eb"
     }
   ],
   "errors": []

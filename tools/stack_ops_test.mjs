@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { craftStacksAtomic, stackTotal, transferStack } from '../src/stack_ops.ts';
+
+let checks = 0;
+const check = (condition, message) => { checks++; assert.ok(condition, message); };
+const clone = slots => slots.map(stack => stack ? { ...stack } : null);
+
+for (const count of [1, 32, 64]) {
+  for (const reverse of [false, true]) {
+    const a = [{ type: 7, count }, null];
+    const b = [null, null, null];
+    const source = reverse ? b : a;
+    const target = reverse ? a : b;
+    if (reverse) { source[0] = { type: 7, count }; target[0] = null; }
+    const before = stackTotal(source) + stackTotal(target);
+    check(transferStack(source, 0, target) === count, `${count} items move in ${reverse ? 'reverse' : 'forward'} direction`);
+    check(stackTotal(source) + stackTotal(target) === before, `${count} items conserved`);
+    check(source[0] === null, `${count} source cleared`);
+  }
+}
+
+{
+  const source = [{ type: 9, count: 32 }];
+  const target = [{ type: 9, count: 50 }, null];
+  const original = source[0];
+  check(transferStack(source, 0, target) === 32, 'partial merge plus empty slot moves all');
+  check(target[0]?.count === 64 && target[1]?.count === 18, 'partial merge distribution is exact');
+  check(target[1] !== original, 'destination never aliases cleared source object');
+}
+
+{
+  const source = [{ type: 9, count: 32 }];
+  const target = new Array(9).fill(null).map((_, i) => ({ type: i === 0 ? 9 : 40 + i, count: 64 }));
+  target[0].count = 60;
+  check(transferStack(source, 0, target) === 4, 'full target only accepts merge capacity');
+  check(source[0]?.count === 28 && target[0].count === 64, 'unmoved remainder stays in source');
+}
+
+for (const outputCount of [4, 9]) {
+  const slots = [{ type: 1, count: 3 }, { type: 2, count: 2 }, null, null, null, null, null, null, null];
+  check(craftStacksAtomic(slots, [[1, 2], [2, 1]], 90, outputCount), `craft ${outputCount} output succeeds`);
+  check(slots.some(stack => stack?.type === 90 && stack.count === outputCount), `craft ${outputCount} output committed`);
+  check(stackTotal(slots) === 2 + outputCount, `craft ${outputCount} has exact material/output balance`);
+}
+
+{
+  const full = new Array(9).fill(null).map((_, i) => ({ type: i === 0 ? 1 : 20 + i, count: 64 }));
+  const before = clone(full);
+  check(!craftStacksAtomic(full, [[1, 1]], 99, 9), 'full inventory rejects multi-item output');
+  check(JSON.stringify(full) === JSON.stringify(before), 'failed craft leaves all inputs unchanged');
+}
+
+console.log(`STACK OPS PASS: ${checks} checks`);

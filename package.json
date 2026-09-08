@@ -7,17 +7,30 @@
     "dev": "vite --port 8765 --strictPort",
     "build": "vite build",
     "preview": "vite preview --port 8765 --strictPort",
+    "local": "node tools/local_server.mjs --open --port 8765",
     "typecheck": "tsc --noEmit",
     "test": "node test/run_autotest.mjs",
     "test:touch": "node test/touch_audit.mjs",
     "test:all": "node test/run_all.mjs",
+    "typecheck:data": "tsc -p tsconfig.data.json",
+    "typecheck:worldgen": "tsc -p tsconfig.worldgen.json",
+    "typecheck:worker": "tsc -p tsconfig.worker.json",
+    "typecheck:wasm": "tsc -p tsconfig.wasm.json",
     "test:render": "node test/render_audit.mjs",
     "test:perf": "node test/fantasy_audit.mjs",
-    "test:viewpoints": "node test/fantasy_viewpoints_audit.mjs"
+    "test:viewpoints": "node test/fantasy_viewpoints_audit.mjs",
+    "test:long": "node test/long_exploration_audit.mjs"
   },
   "dependencies": {
-    "three": "^0.185.1",
-    "typescript": "^7.0.2",
+    "three": "^0.185.1"
+  },
+  "devDependencies": {
+    "@types/three": "^0.185.0",
+    "rolldown": "^1.2.6",
+    "typescript": "^5.9.3",
     "vite": "^8.2.2"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
   }
 }

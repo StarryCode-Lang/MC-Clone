@@ -3,29 +3,36 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { lang } from './config';
+import {
+  AIR, GRASS, DIRT, STONE, LOG, LEAVES, WATER, SAND, BEDROCK,
+  PLANKS, COBBLE, GLASS, BRICKS, GLOWSTONE, GRAVEL,
+  STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE,
+  TALL_GRASS, DANDELION, POPPY, CANDLE, SNOW, GRASS_SWAMP, GRASS_JUNGLE,
+  ICE, WHEAT, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK,
+  QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN,
+  TORCH, TORCH_PX, TORCH_NX, TORCH_PZ, TORCH_NZ, BED, FURNACE, LAVA,
+  GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK,
+} from './blocktables';
+export {
+  AIR, GRASS, DIRT, STONE, LOG, LEAVES, WATER, SAND, BEDROCK,
+  PLANKS, COBBLE, GLASS, BRICKS, GLOWSTONE, GRAVEL,
+  STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE,
+  TALL_GRASS, DANDELION, POPPY, CANDLE, SNOW, GRASS_SWAMP, GRASS_JUNGLE,
+  ICE, WHEAT, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK,
+  QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN,
+  TORCH, TORCH_PX, TORCH_NX, TORCH_PZ, TORCH_NZ, BED, FURNACE, LAVA,
+  GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK,
+} from './blocktables';
 
 
 /* ============================================================
    BLOCKS
+   方块 ID 由 blocktables.ts 单一权威源提供；本文件只维护运行时语义表。
 ============================================================ */
-export const AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, LOG = 4, LEAVES = 5, WATER = 6, SAND = 7, BEDROCK = 8;
-export const PLANKS = 9, COBBLE = 10, GLASS = 11, BRICKS = 12, GLOWSTONE = 13, GRAVEL = 14;
-export const STONE_BRICKS = 15, SANDSTONE = 16, COAL_ORE = 17, IRON_ORE = 18, DIAMOND_ORE = 19;
-export const TALL_GRASS = 20, DANDELION = 21, POPPY = 22, CANDLE = 23;
-export const SNOW = 24, GRASS_SWAMP = 25, GRASS_JUNGLE = 26, ICE = 27, WHEAT = 28, CHEST = 29;
-export const MOSS_COBBLE = 30, IRON_BLOCK = 31, GOLD_BLOCK = 32, DIAMOND_BLOCK = 33, QUARTZ = 34;
-export const OBSIDIAN = 35, BOOKSHELF = 36, WOOL_WHITE = 37, WOOL_RED = 38, WOOL_BLUE = 39, PUMPKIN = 40;
-// —— 火把（官方规格：顶置 1 种 + 墙式 4 朝向；光照 14 级；只能放顶面/侧面，不能挂天花板）——
-export const TORCH = 41, TORCH_PX = 42, TORCH_NX = 43, TORCH_PZ = 44, TORCH_NZ = 45;
-export const isTorch = t => t >= TORCH && t <= TORCH_NZ;
+export const isTorch = (t: number): boolean => t >= TORCH && t <= TORCH_NZ;
 // —— 新增方块（只能追加在末尾，不得改动既有 ID）——
-export const BED = 46; // 床：右键夜晚入睡（跳到清晨）并设置重生点
-export const FURNACE = 47; // 熔炉：右键打开冶炼界面（实时熔炼，状态随存档持久化）
-export const LAVA = 48; // 熔岩：简化流体（仅玩家改动触发流动；与水相遇变黑曜石/圆石；专用高亮贴图）
 // —— 新增方块（只能追加在末尾，不得改动既有 ID；金矿/铜矿/绿宝石矿 + 铜/绿宝石存储块）——
 // 注：钻石矿石(19)/金块(32)/钻石块(33) 早已存在，不在此重复定义
-export const GOLD_ORE = 49, COPPER_ORE = 50, EMERALD_ORE = 51;
-export const COPPER_BLOCK = 52, EMERALD_BLOCK = 53;
 export const IT_FLESH = 134, IT_BONE = 135; // 僵尸掉落（腐肉）/ 骷髅掉落（骨头）
 // —— 物品（非方块）——
 export const IT_SWORD_W = 100, IT_SWORD_S = 101, IT_SWORD_D = 102;
@@ -46,8 +53,29 @@ export const IT_SHOVEL_W = 145, IT_SHOVEL_S = 146, IT_SHOVEL_G = 147, IT_AXE_G =
 export const IT_RAW_IRON = 149, IT_RAW_GOLD = 150, IT_RAW_COPPER = 151;
 export const IT_WHEAT = 152, IT_FLINT = 153, IT_GLOWSTONE_DUST = 154, IT_BOOK = 155;
 export const IT_STRING = 156, IT_ARROW = 157;
-export const isItem = id => id >= 100;
-export const ITEMS = {
+export const isItem = (id: number): boolean => id >= 100;
+export interface ItemDefinition {
+  name: string;
+  en?: string;
+  kind: string;
+  col: number;
+  dmg?: number;
+  speed?: number;
+  tier?: number;
+  armor?: number;
+  food?: number;
+  heal?: boolean;
+  plant?: boolean;
+  noMine?: boolean;
+}
+export interface BlockDefinition {
+  name: string;
+  en?: string;
+  tiles: number[];
+  drop: number;
+  hard: number;
+}
+export const ITEMS: Record<number, ItemDefinition> = {
   [IT_RAW_IRON]: { name: '粗铁', en: 'Raw Iron', kind: 'rawIron', col: 0xcaa58c },
   [IT_RAW_GOLD]: { name: '粗金', en: 'Raw Gold', kind: 'rawGold', col: 0xe3b544 },
   [IT_RAW_COPPER]: { name: '粗铜', en: 'Raw Copper', kind: 'rawCopper', col: 0xc78055 },
@@ -108,7 +136,7 @@ export const ITEMS = {
   [IT_AXE_G]: { name: '金斧', en: 'Golden Axe', speed: 12, dmg: 2.5, tier: 1, kind: 'axe', col: 0xf2c53d },
 };
 // tiles order: [+x, -x, +y(top), -y(bottom), +z, -z]
-export const BLOCKS = {
+export const BLOCKS: Record<number, BlockDefinition> = {
   [GRASS]:   { name: '草方块',   tiles: [1, 1, 0, 2, 1, 1], drop: DIRT,   hard: 0.6 },
   [DIRT]:    { name: '泥土',     tiles: [2, 2, 2, 2, 2, 2], drop: DIRT,   hard: 0.5 },
   [STONE]:   { name: '石头',     tiles: [3, 3, 3, 3, 3, 3], drop: COBBLE, hard: 1.5 },
@@ -169,9 +197,9 @@ for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE
 export const SOLID = OPAQUE.slice();
 SOLID[LAVA] = 0; // 熔岩是流体，可以进入并受伤
 SOLID[GLASS] = 1; // 玻璃透明但可碰撞
-export const isPlant = t => t === TALL_GRASS || t === DANDELION || t === POPPY || t === WHEAT;
-const BLOCK_EN = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt', [STONE]: 'Stone', [LOG]: 'Oak Log', [LEAVES]: 'Oak Leaves', [WATER]: 'Water', [SAND]: 'Sand', [BEDROCK]: 'Bedrock', [PLANKS]: 'Oak Planks', [COBBLE]: 'Cobblestone', [GLASS]: 'Glass', [BRICKS]: 'Bricks', [GLOWSTONE]: 'Glowstone', [GRAVEL]: 'Gravel', [STONE_BRICKS]: 'Stone Bricks', [SANDSTONE]: 'Sandstone', [COAL_ORE]: 'Coal Ore', [IRON_ORE]: 'Iron Ore', [DIAMOND_ORE]: 'Diamond Ore', [TALL_GRASS]: 'Tall Grass', [DANDELION]: 'Dandelion', [POPPY]: 'Poppy', [CANDLE]: 'Candle', [SNOW]: 'Snow Block', [GRASS_SWAMP]: 'Swamp Grass', [GRASS_JUNGLE]: 'Jungle Grass', [ICE]: 'Ice', [WHEAT]: 'Wheat', [CHEST]: 'Chest', [MOSS_COBBLE]: 'Mossy Cobblestone', [IRON_BLOCK]: 'Block of Iron', [GOLD_BLOCK]: 'Block of Gold', [DIAMOND_BLOCK]: 'Block of Diamond', [QUARTZ]: 'Quartz Block', [OBSIDIAN]: 'Obsidian', [BOOKSHELF]: 'Bookshelf', [WOOL_WHITE]: 'White Wool', [WOOL_RED]: 'Red Wool', [WOOL_BLUE]: 'Blue Wool', [PUMPKIN]: 'Pumpkin', [TORCH]: 'Torch', [TORCH_PX]: 'Torch', [TORCH_NX]: 'Torch', [TORCH_PZ]: 'Torch', [TORCH_NZ]: 'Torch', [BED]: 'Bed', [FURNACE]: 'Furnace', [LAVA]: 'Lava', [GOLD_ORE]: 'Gold Ore', [COPPER_ORE]: 'Copper Ore', [EMERALD_ORE]: 'Emerald Ore', [COPPER_BLOCK]: 'Block of Copper', [EMERALD_BLOCK]: 'Block of Emerald' };
-export function nameOf(id) {
+export const isPlant = (t: number): boolean => t === TALL_GRASS || t === DANDELION || t === POPPY || t === WHEAT;
+const BLOCK_EN: Record<number, string> = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt', [STONE]: 'Stone', [LOG]: 'Oak Log', [LEAVES]: 'Oak Leaves', [WATER]: 'Water', [SAND]: 'Sand', [BEDROCK]: 'Bedrock', [PLANKS]: 'Oak Planks', [COBBLE]: 'Cobblestone', [GLASS]: 'Glass', [BRICKS]: 'Bricks', [GLOWSTONE]: 'Glowstone', [GRAVEL]: 'Gravel', [STONE_BRICKS]: 'Stone Bricks', [SANDSTONE]: 'Sandstone', [COAL_ORE]: 'Coal Ore', [IRON_ORE]: 'Iron Ore', [DIAMOND_ORE]: 'Diamond Ore', [TALL_GRASS]: 'Tall Grass', [DANDELION]: 'Dandelion', [POPPY]: 'Poppy', [CANDLE]: 'Candle', [SNOW]: 'Snow Block', [GRASS_SWAMP]: 'Swamp Grass', [GRASS_JUNGLE]: 'Jungle Grass', [ICE]: 'Ice', [WHEAT]: 'Wheat', [CHEST]: 'Chest', [MOSS_COBBLE]: 'Mossy Cobblestone', [IRON_BLOCK]: 'Block of Iron', [GOLD_BLOCK]: 'Block of Gold', [DIAMOND_BLOCK]: 'Block of Diamond', [QUARTZ]: 'Quartz Block', [OBSIDIAN]: 'Obsidian', [BOOKSHELF]: 'Bookshelf', [WOOL_WHITE]: 'White Wool', [WOOL_RED]: 'Red Wool', [WOOL_BLUE]: 'Blue Wool', [PUMPKIN]: 'Pumpkin', [TORCH]: 'Torch', [TORCH_PX]: 'Torch', [TORCH_NX]: 'Torch', [TORCH_PZ]: 'Torch', [TORCH_NZ]: 'Torch', [BED]: 'Bed', [FURNACE]: 'Furnace', [LAVA]: 'Lava', [GOLD_ORE]: 'Gold Ore', [COPPER_ORE]: 'Copper Ore', [EMERALD_ORE]: 'Emerald Ore', [COPPER_BLOCK]: 'Block of Copper', [EMERALD_BLOCK]: 'Block of Emerald' };
+export function nameOf(id: number): string {
   const B = ITEMS[id] || BLOCKS[id];
   if (!B) return '?';
   if (lang === 'en') return B.en || BLOCK_EN[id] || B.name;
@@ -184,7 +212,7 @@ EMISSION[GLOWSTONE] = 15;
 EMISSION[CANDLE] = 3;
 EMISSION[LAVA] = 15; // 熔岩自发光（15 级，与荧石同档）
 EMISSION[TORCH] = EMISSION[TORCH_PX] = EMISSION[TORCH_NX] = EMISSION[TORCH_PZ] = EMISSION[TORCH_NZ] = 14; // 官方光照 14 级
-export const lightBlocks = t => OPAQUE[t] === 1 && t !== LEAVES; // 树叶透光（衰减）
-export const lightExtra = t => (t === WATER ? 2 : t === LEAVES ? 1 : 0);
+export const lightBlocks = (t: number): boolean => OPAQUE[t] === 1 && t !== LEAVES; // 树叶透光（衰减）
+export const lightExtra = (t: number): number => (t === WATER ? 2 : t === LEAVES ? 1 : 0);
 export const LC_T = new Float32Array(16); // 光照等级 → 亮度曲线（0.8^(15-l)，与官方一致）
 for (let i = 0; i < 16; i++) LC_T[i] = Math.pow(0.8, 15 - i);

@@ -4,3 +4,10 @@ dist/
 .codex-remote-attachments/
 *.png
 rust/mcvoxel/target/
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+.cache/
+tmp/

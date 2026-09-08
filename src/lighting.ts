@@ -8,8 +8,10 @@ import { H } from './config';
 import { EMISSION, lightBlocks, lightExtra } from './blocks';
 import { chunks, ckey, getChunk } from './world';
 import { getW } from './wasm/registry';
+import type { Chunk } from './chunktypes';
 
 const RW = 48, RC = RW * RW;                       // 3x3 区块合并区域
+const EMITTER_STRIDE = 20;
 const rsky = new Uint8Array(RW * RW * H);
 const rblk = new Uint8Array(RW * RW * H);
 const rdata = new Uint8Array(RW * RW * H);
@@ -17,7 +19,7 @@ const rqueue = new Int32Array(1 << 22);
 
 // —— 共享：收集 3×3 区块、分配稀疏光照、装配 rdata ——
 function gatherRegion(cx: number, cz: number) {
-  const cls: any[] = [];
+  const cls: Chunk[] = [];
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) cls.push(getChunk(cx + dx, cz + dz));
   let Hmax = 2;
   for (const ch of cls) Hmax = Math.max(Hmax, (ch.maxY || 0) + 2);
@@ -28,21 +30,25 @@ function gatherRegion(cx: number, cz: number) {
   }
   return { cls, Hmax };
 }
-function assembleRdata(cls: any[], Hmax: number, target: Uint8Array) {
+function assembleRdata(cls: Chunk[], Hmax: number, target: Uint8Array) {
   for (let ci = 0; ci < 9; ci++) {
     const ch = cls[ci];
+    const data = ch.data;
+    if (!data) throw new Error(`chunk data unavailable: ${ch.cx},${ch.cz}`);
     const bx = (ci % 3) * 16, bz = ((ci / 3) | 0) * 16;
     for (let y = 0; y < Hmax; y++) for (let z = 0; z < 16; z++) {
       const s = z * 16 + y * 256;
-      target.set(ch.data.subarray(s, s + 16), bx + (bz + z) * RW + y * RC);
+      target.set(data.subarray(s, s + 16), bx + (bz + z) * RW + y * RC);
     }
   }
 }
 // —— 共享：写回各区块并检测变化 ——
-function writeBack(cls: any[], Hmax: number, rskyT: Uint8Array, rblkT: Uint8Array) {
-  const changedSet = new Set();
+function writeBack(cls: Chunk[], Hmax: number, rskyT: Uint8Array<ArrayBufferLike>, rblkT: Uint8Array<ArrayBufferLike>): Set<Chunk> {
+  const changedSet = new Set<Chunk>();
   for (let ci = 0; ci < 9; ci++) {
     const ch = cls[ci];
+    const light = ch.light;
+    if (!light) throw new Error(`chunk light unavailable: ${ch.cx},${ch.cz}`);
     const bx = (ci % 3) * 16, bz = ((ci / 3) | 0) * 16;
     const hadOld = ch._lit === true;
     const chHmax = Math.min(Hmax, (ch.maxY || 0) + 2);
@@ -52,8 +58,8 @@ function writeBack(cls: any[], Hmax: number, rskyT: Uint8Array, rblkT: Uint8Arra
       const dst = z * 16 + y * 256;
       for (let x = 0; x < 16; x++) {
         const v = (rskyT[src + x] << 4) | rblkT[src + x];
-        if (hadOld && ch.light[dst + x] !== v) diff = true;
-        ch.light[dst + x] = v;
+        if (hadOld && light[dst + x] !== v) diff = true;
+        light[dst + x] = v;
       }
     }
     if (hadOld && diff) changedSet.add(ch);
@@ -62,7 +68,7 @@ function writeBack(cls: any[], Hmax: number, rskyT: Uint8Array, rblkT: Uint8Arra
   return changedSet;
 }
 // —— 共享：JS 回退路径的天空光种子 + 方块光种子（含光源列表）——
-function jsSeeds(cls: any[], Hmax: number, ox: number, oz: number) {
+function jsSeeds(cls: Chunk[], Hmax: number, ox: number, oz: number) {
   const plane = RC;
   rsky.fill(0, 0, Hmax * plane); rblk.fill(0, 0, Hmax * plane);
   for (let z = 0; z < RW; z++) for (let x = 0; x < RW; x++) {
@@ -75,7 +81,7 @@ function jsSeeds(cls: any[], Hmax: number, ox: number, oz: number) {
       rsky[x + z * RW + y * RC] = l;
     }
   }
-  const ems = cls.map(() => []);
+  const ems: Array<Array<{ x: number; y: number; z: number; t: number }>> = cls.map(() => []);
   for (let i = 0; i < Hmax * plane; i++) {
     const e = EMISSION[rdata[i]];
     if (!e) continue;
@@ -115,21 +121,21 @@ function jsBFS(Hmax: number) {
   }
 }
 
-export function relightRegion(cx, cz) {
+export function relightRegion(cx: number, cz: number) {
   const W = getW();
   const ox = cx * 16 - 16, oz = cz * 16 - 16;
   const { cls, Hmax } = gatherRegion(cx, cz);
   const plane = RC;
   const rdataT = W ? W.rdata : rdata;
   assembleRdata(cls, Hmax, rdataT);
-  const ems = cls.map(() => []);
-  let rskyT = rsky, rblkT = rblk;
+  const ems: Array<Array<{ x: number; y: number; z: number; t: number }>> = cls.map(() => []);
+  let rskyT: Uint8Array<ArrayBufferLike> = rsky, rblkT: Uint8Array<ArrayBufferLike> = rblk;
   if (W) {
     W.ensureViews();
     // —— wasm 路径：种子 + 光源列表 + BFS 全部在 wasm 内完成 ——
     const n = W.relight(cx, cz, Hmax);
     for (let k = 0; k < n; k++) {
-      const b = k * 20;
+      const b = k * EMITTER_STRIDE;
       const ci = W.emit[b] | (W.emit[b + 1] << 8) | (W.emit[b + 2] << 16) | (W.emit[b + 3] << 24);
       const t = W.emit[b + 4] | (W.emit[b + 5] << 8);
       const x = W.emitF32[b / 4 + 2], y = W.emitF32[b / 4 + 3], z = W.emitF32[b / 4 + 4];
@@ -148,8 +154,9 @@ export function relightRegion(cx, cz) {
 
 // —— 增量路径：单方块编辑（仅 wasm；JS 回退走全量） ——
 // 前置：方块数据已更新（编辑后），但 3×3 区块光照仍是编辑前解（ch._lit === true）。
-export function relightBlockDelta(cx, cz, wx, wy, wz) {
+export function relightBlockDelta(cx: number, cz: number, wx: number, wy: number, wz: number) {
   const W = getW();
+  if (!W) throw new Error('delta lighting requires WASM kernel');
   const ox = cx * 16 - 16, oz = cz * 16 - 16;
   const { cls, Hmax } = gatherRegion(cx, cz);
   W.ensureViews();
@@ -161,13 +168,15 @@ export function relightBlockDelta(cx, cz, wx, wy, wz) {
   rblkT.fill(0, 0, Hmax * RC);
   for (let ci = 0; ci < 9; ci++) {
     const ch = cls[ci];
+    const light = ch.light;
+    if (!light) throw new Error(`chunk light unavailable: ${ch.cx},${ch.cz}`);
     const bx = (ci % 3) * 16, bz = ((ci / 3) | 0) * 16;
-    const len = Math.min(ch.light.length, 256 * Hmax);
+    const len = Math.min(light.length, 256 * Hmax);
     for (let y = 0; y * 256 < len; y++) for (let z = 0; z < 16; z++) {
       const s = y * 256 + z * 16;
       if (s >= len) break;
       const n = Math.min(16, len - s);
-      const src = ch.light.subarray(s, s + n);
+      const src = light.subarray(s, s + n);
       const dSky = bx + (bz + z) * RW + y * RC;
       for (let x = 0; x < n; x++) {
         W.rsky[dSky + x] = src[x] >> 4;
@@ -178,21 +187,23 @@ export function relightBlockDelta(cx, cz, wx, wy, wz) {
   W.deltaLight(cx, cz, Hmax, wx, wy, wz);
   // 光源列表：仅中心区块受影响——重扫其 EMISSION
   const chC = cls[4];
-  const ems: any[] = [];
+  const data = chC.data;
+  if (!data) throw new Error(`chunk data unavailable: ${chC.cx},${chC.cz}`);
+  const ems: Array<{ x: number; y: number; z: number; t: number }> = [];
   {
-    const len = Math.min(chC.data.length, 256 * Hmax);
+    const len = Math.min(data.length, 256 * Hmax);
     for (let i = 0; i < len; i++) {
-      const e = EMISSION[chC.data[i]];
+      const e = EMISSION[data[i]];
       if (!e) continue;
       const y = (i / 256) | 0, rem = i - y * 256, x = rem % 16, z = (rem / 16) | 0;
-      ems.push({ x: ox + 16 + x + 0.5, y: y + 0.5, z: oz + 16 + z + 0.5, t: chC.data[i] });
+      ems.push({ x: ox + 16 + x + 0.5, y: y + 0.5, z: oz + 16 + z + 0.5, t: data[i] });
     }
   }
   chC.emitters = ems;
   return writeBack(cls, Hmax, rskyT, rblkT);
 }
 
-export function getLightRaw(wx, wy, wz) {
+export function getLightRaw(wx: number, wy: number, wz: number) {
   if (wy >= H) return 0xF0;
   if (wy < 0) return 0;
   const c = chunks.get(ckey(wx >> 4, wz >> 4));
