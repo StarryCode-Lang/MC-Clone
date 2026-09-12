@@ -194,7 +194,6 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
-window.addEventListener('blur', () => releaseGameInput(false));
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseGameInput(false); });
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */
