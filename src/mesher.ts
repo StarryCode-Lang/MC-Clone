@@ -3,26 +3,26 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { FANTASY_WORLD, H, RD, SEA, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
-import { AIR, BEDROCK, BLOCKS, CANDLE, COBBLE, DIAMOND_BLOCK, GLASS, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LC_T, OBSIDIAN, OPAQUE, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isPlant, isTorch, lightBlocks } from './blocks';
-import { hash2, mulberry32 } from './noise';
+import { FANTASY_WORLD, H, RD, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
+import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isPlant, isTorch, lightBlocks } from './blocks';
+import { hash2 } from './noise';
 import { tileUV } from './atlas';
 import { quadTileOrigins } from './tileuv';
-import { biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
 import { chunkEdits, chunks, ckey, dirtyMeshes, flushDirtyMeshes, getBlock, getChunk } from './world';
 import { getLightRaw, relightRegion } from './lighting';
 import { scene } from './render';
-import { SPAWN, player } from './player';
+import { player } from './player';
 import { getW } from './wasm/registry';
 import { dropChunkState, stream, streamReady, requestGen, requestMesh, inflightGenCount, pumpGenDone, meshQueuePush, pumpMeshQueue } from './stream';
 import { cacheGet, cachePut } from './cache';
 import { computeTops } from './worldgen';
 import { frameNo } from './main';
 import type { Chunk } from './chunktypes';
-import { matOpaque, matTerrain, matWater, matFarTerrain, matHorizon, matWaterFar, matWaterDirect, uDayUniform, uLightsUniform, uTimeUniform } from './mesher_materials';
+import { matOpaque, matTerrain, matWater, matWaterDirect } from './mesher_materials';
 import { createHorizon } from './horizon';
 import { FAR_GROUP, createFarLod } from './far_lod';
 import type { FarGroup } from './far_lod';
+import { encodeFarColumns } from './far_columns';
 
 export { matOpaque, uDayUniform, uLightsUniform, uTimeUniform } from './mesher_materials';
 
@@ -99,14 +99,6 @@ function pooledFrom(src: Float32Array | Uint32Array, n: number, kind: 'f32' | 'u
   a.view.set(src.subarray(0, n));
   return a.view;
 }
-// 从普通 number[] 拷入池视图（JS 路径 / 远景组 / 地平线构建器）
-function pooledFromJS(arr: number[], itemSize: 1 | 2 | 3, kind: 'f32' | 'u32') {
-  const a = acquireBuf(kind, arr.length);
-  a.view.set(arr);
-  void itemSize;
-  return a.view;
-}
-
 /* —— wasm 网格化路径：3×3 数据/光照拷入 wasm 内存，结果拷回池视图 ——
    与 JS 路径逐步等价；容量超限或异常时返回 null 回退 JS（回退可见：警告一次 + 计数器） */
 export const meshFallbackStats = { wasmFail: 0, jsFallback: 0, warned: false };
@@ -182,6 +174,15 @@ export function applyMeshResult(c: Chunk, r: MeshResult) {
   disposeMeshGeo(oldWaterMesh);
   if (c.mesh) registerCullMesh(c.mesh, wx0 + 8, wz0 + 8);
   if (c.wmesh) registerCullMesh(c.wmesh, wx0 + 8, wz0 + 8);
+  finishNearHandoff(c);
+}
+
+function finishNearHandoff(c: Chunk) {
+  const dx = c.cx - Math.floor(player.pos.x / 16), dz = c.cz - Math.floor(player.pos.z / 16);
+  if (c.lodFar && dx * dx + dz * dz <= NEAR_R * NEAR_R && (c.mesh || c.wmesh)) {
+    c.lodFar = false;
+    markFarDirty(c.cx, c.cz);
+  }
 }
 
 // 网格释放（场景移除 + 属性数组归还池 + GPU 资源释放）
@@ -422,6 +423,7 @@ function buildChunkMeshJS(c: Chunk) {
   c.wmesh = makeMesh(wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
   if (c.mesh) registerCullMesh(c.mesh, wx0 + 8, wz0 + 8);
   if (c.wmesh) registerCullMesh(c.wmesh, wx0 + 8, wz0 + 8);
+  finishNearHandoff(c);
 }
 
 /* ============================================================
@@ -549,7 +551,7 @@ export function updateChunks(budgetMs: number, maxN: number) {
       // 进入远景：先标记并构建替代层；完整网格必须保留到远景组就绪，
       // 避免快速移动时出现“旧层已删、新层仍在预算队列”的空洞。
       cc.lodFar = true;
-      if (Math.sqrt(d2) > NEAR_R + 2 && cc.data !== null) cc.data = null;
+      if (cc.data && !cc.farColumns) cc.farColumns = encodeFarColumns(cc.data, cc.maxY);
       markFarDirty(cx, cz);
     } else {
       if (!cc.light) relightRegion(cx, cz); // 光照先行（近景需要）
@@ -563,7 +565,8 @@ export function updateChunks(budgetMs: number, maxN: number) {
         else if (cc.meshDispatched === undefined) cc.meshDispatched = frameNo;
         if ((!cc.mesh && !cc.wmesh) && cc.meshDispatched !== undefined && frameNo - cc.meshDispatched > 180) buildChunkMesh(cc);
       } else buildChunkMesh(cc);
-      cc.lodFar = false;
+      // Keep the far member until its asynchronous replacement actually exists.
+      if (cc.mesh || cc.wmesh) cc.lodFar = false;
       markFarDirty(cx, cz); // 该列从远景组中移除
       horizon.markDirtyForChunk(cx, cz); // 真实近景网格已建成：地平线瓦片才能剔除该列（防止交接空档）
     }
@@ -577,7 +580,10 @@ export function updateChunks(budgetMs: number, maxN: number) {
     for (const [cx, cz, d2] of queue) {
       if (d2 <= nr2) continue;
       const c = chunks.get(ckey(cx, cz));
-      if (c && c.data !== null) { cachePut(cx, cz, c.data); c.data = null; }
+      if (c && c.data !== null) {
+        if (!c.farColumns) c.farColumns = encodeFarColumns(c.data, c.maxY);
+        cachePut(cx, cz, c.data); c.data = null;
+      }
       if (c && c.light) { c.light = null; c._lit = false; } // 光照数组较大：远景不保留，回到近景时由 relightRegion 重建
     }
   }
@@ -626,7 +632,7 @@ function chunkHasRenderedCoverage(cx: number, cz: number) {
   if (!cc.lodFar) return !!(cc.mesh || cc.wmesh);
   const g: FarGroup | undefined = farGroups.get((cx >> 3) + ',' + (cz >> 3));
   // dirty 只表示下一版待建；原子交换期间旧网格仍在场景内，仍算有效覆盖。
-  return !!(g && (g.mesh || g.wmesh) && g.coveredChunks?.has(ckey(cx, cz)));
+  return !!(cc.mesh || cc.wmesh || (g && (g.mesh || g.wmesh) && g.coveredChunks?.has(ckey(cx, cz))));
 }
 
 horizon = createHorizon({

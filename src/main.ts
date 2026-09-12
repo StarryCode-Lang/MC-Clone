@@ -3,22 +3,22 @@ import { FANTASY_WORLD } from './config';
  * 主循环 + 自动化测试 + 演示参数。
  * 由 Vite 从 src/ 的 ES 模块依赖图构建并加载。
  */
-import { AC, AUTOTEST, EYE, H, PH, PW, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, creative, curBright, dayTime, dead, flying, fpFallback, hurtT, lastPC, params, pendingIdx, reducedMotion, SEED, settings, sndLPF, walkPhase } from './config';
+import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, dayTime, dead, flying, hurtT, params, reducedMotion, SEED, settings, sndLPF, walkPhase } from './config';
 import { getBlock } from './world';
-import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling, buildChunkMesh } from './mesher';
+import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
 import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, clouds, moon, postProcessing, renderer, scene, smaaEnabled, smooth01, stars, sun, sunDir, uSkyHor, uSkyTop } from './render';
 import { initWasm } from './wasm/wasm';
 import { initStream } from './stream';
 import { initCache } from './cache';
 import { applySaveData, initSave, loadGame, pendingSavedSelection, takePendingCursorDrops } from './save';
 import { spawnBubbles, spawnDrop, updateArrows, updateBubbles, updateDrops, updateFlames, updateLightUniforms, updateParticles, updateSmoke } from './fx';
-import { updatePrecip, updateWeather, wCur, weather, weatherT } from './weather';
-import { SPAWN, isSolid, keys, physicsStep, player, targetFov } from './player';
+import { updatePrecip, updateWeather, wCur } from './weather';
+import { isSolid, physicsStep, player, targetFov } from './player';
 import { _setSwingT, handItemModel, heldGroup, heldItemModel, selectSlot, swingT, updateHeld, updateHotbar } from './inventory';
 import { drawHUDCompass, drawMap, mapOpen, markExplored } from './map';
 import { updateSteve } from './steve';
 import { updateMobs } from './entities';
-import { locked, overlayEl } from './input';
+import { locked } from './input';
 import { camDir, updateInteraction } from './interaction';
 import { updateFurnaces } from './furnace';
 import { updateFluid } from './fluid';

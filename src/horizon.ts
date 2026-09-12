@@ -1,7 +1,7 @@
 /* 地平线层（HORIZON LOD）：解析高度壳、结构剪影与交接状态。 */
 import * as THREE from 'three';
 import { H, RD, SEA, SEED } from './config';
-import { BLOCKS, COBBLE, DIAMOND_BLOCK, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, WATER } from './blocks';
+import { BLOCKS, COBBLE, DIAMOND_BLOCK, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
 import { hash2, mulberry32 } from './noise';
 import { tileUV } from './atlas';
 import { biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';

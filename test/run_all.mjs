@@ -11,6 +11,7 @@ const parityOutDir = path.join(root, 'node_modules', '.tmp');
 fs.mkdirSync(parityOutDir, { recursive: true });
 
 const steps = [
+  ['远景多层结构与表面合并', 'node', ['test/far_columns_test.mjs']],
   ['采集、材质坐标、自然世界规则', 'node', ['test/run_contracts.mjs']],
   ['物品转移与合成事务', 'node', ['tools/stack_ops_test.mjs']],
   ['存档事务与并发修订', 'node', ['tools/save_transaction_test.mjs']],

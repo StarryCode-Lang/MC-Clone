@@ -93,6 +93,7 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
   const old = data[i];
   if (old === t) return;
   data[i] = t;
+  c.farColumns = undefined;
   // 记录玩家编辑：区块数据被远景内存管理释放后，重建时会回放这些修改
   let em = chunkEdits.get(k);
   if (!em) { em = new Map<number, number>(); chunkEdits.set(k, em); }

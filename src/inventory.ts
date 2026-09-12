@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { _setAttackT, attackT } from './config';
+import { _setAttackT } from './config';
 import { BLOCKS, CANDLE, ITEMS, isItem, isPlant, isTorch, nameOf } from './blocks';
 import { atlasCanvas, tileUV } from './atlas';
 import { FACES, matOpaque } from './mesher';

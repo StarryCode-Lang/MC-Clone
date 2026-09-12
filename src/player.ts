@@ -3,9 +3,9 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { EYE, GRAVITY, JUMP_V, PH, PW, SEA, SPRINT, T, WALK, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, starveT, stepAcc, swimAcc } from './config';
-import { AIR, DIAMOND_BLOCK, ICE, LAVA, PUMPKIN, SOLID, WATER, WOOL_BLUE, WOOL_RED, WOOL_WHITE } from './blocks';
-import { heightAt, SPAWN, treeAt } from './worldgen';
+import { EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, starveT, stepAcc, swimAcc } from './config';
+import { AIR, ICE, LAVA, SOLID, WATER } from './blocks';
+import { SPAWN } from './worldgen';
 import { getBlock } from './world';
 import { showToast } from './creative';
 import { heldItem } from './menus';

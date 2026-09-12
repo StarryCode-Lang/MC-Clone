@@ -5,7 +5,7 @@ import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
 import { buildChunkMesh } from './mesher';
-import { scene, camera } from './render';
+import { scene } from './render';
 import { W } from './wasm/wasm';
 import { projectileCount, spawnArrow, updateArrows, updateDrops, updateParticles } from './fx';
 import { isSolid, keys, physicsStep, player } from './player';
@@ -60,7 +60,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       if (m >= 30) break;
     }
     { // wasm 内核健康检查：已加载、高度与地形可用、网格化计时
-      const hx = heightAt(19, 25), hz = heightAt(25, 30);
+      const hx = heightAt(19, 25);
       const b0 = getBlock(19, hx, 25);
       let solid = 0;
       for (let x = -16; x < 16; x++) for (let z = -16; z < 16; z++) {
@@ -271,11 +271,9 @@ export function createAutotest(): (() => Promise<void>) | null {
               mismatches++;
               if (!firstInfo) {
                 const qy = (q / 256) | 0, qrem = q - qy * 256, qx = qrem % 16, qz = (qrem / 16) | 0;
-                const wx = (cx0 + dx) * 16 + qx, wz = (cz0 + dz) * 16 + qz;
                 let col = '';
                 for (let yy = Math.min(H - 1, qy + 3); yy >= Math.max(1, qy - 6); yy--) {
                   const ii = qx + qz * 16 + yy * 256;
-                  const sIdx = qx + (wz >> 4) * 0 + qz * 16 + yy * 256;
                   col += `${yy}:t=${ch.data[ii]},d=${a[ii]},f=${b[ii]} `;
                 }
                 firstInfo = `step${step} ch(${dx},${dz})@(${qx},${qz},${qy}) delta=${a[q]} full=${b[q]} | ${col}`;

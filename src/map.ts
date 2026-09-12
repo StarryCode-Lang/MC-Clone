@@ -7,7 +7,7 @@ import { biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, 
 import { weather } from './weather';
 import { SPAWN, keys, player } from './player';
 import { invOpen, showToast } from './creative';
-import { _setMouseL, _setMouseR, lockPointer, locked, mouseL, mouseR, overlayEl, releaseGameInput } from './input';
+import { _setMouseL, _setMouseR, lockPointer, locked, overlayEl, releaseGameInput } from './input';
 
 
 /* ============================================================

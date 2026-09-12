@@ -2,7 +2,7 @@
  * 生存系统（伤害 / 死亡 / 血量饥饿氧气 HUD / 调试）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { SEED, T, _setDead, _setFallDist, _setHurtT, creative, dayTime, dead, fallDist, flying, hurtT, lang } from './config';
+import { SEED, T, _setDead, _setFallDist, _setHurtT, creative, dayTime, dead, flying, lang } from './config';
 import { nameOf } from './blocks';
 import { biomeAt } from './worldgen';
 import { chunks } from './world';
@@ -10,7 +10,7 @@ import { weather } from './weather';
 import { SPAWN, keys, player, respawnPos } from './player';
 import { makePixIcon } from './creative';
 import { heldItem } from './menus';
-import { _setMouseL, _setMouseR, lockPointer, mouseL, mouseR, releaseGameInput } from './input';
+import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { target } from './interaction';
 import { playTone, sndHurt } from './audio';
 import { markSaveDirty } from './savedata';

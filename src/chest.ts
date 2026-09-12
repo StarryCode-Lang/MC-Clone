@@ -4,15 +4,11 @@ import { IT_STRING } from './blocks';
  * 内容物按方块坐标存储（Map "x,y,z" → 27 格数组），由存档系统持久化。
  * 世界生成（巨构/村庄）的宝箱首次打开时按原有战利品表填充。
  */
-import { T } from './config';
-import { BLOCKS, CHEST, IT_APPLE, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, ITEMS } from './blocks';
-import { getBlock, setBlock } from './world';
-import { AIR } from './blocks';
+import { IT_APPLE, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SHEARS, IT_SWORD_D, IT_SWORD_G } from './blocks';
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { iconFor } from './creative';
-import { showToast } from './creative';
 import { keys, player } from './player';
-import { _setMouseL, _setMouseR, lockPointer, locked, overlayEl, releaseGameInput } from './input';
+import { _setMouseL, _setMouseR, lockPointer, overlayEl, releaseGameInput } from './input';
 import { markSaveDirty } from './savedata';
 import { sndClick } from './audio';
 import { spawnDrop } from './fx';

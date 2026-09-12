@@ -15,7 +15,7 @@ import { isSolid, player } from './player';
 import { camDir } from './interaction';
 import { damage } from './survival';
 import { deserializeEntities, serializeEntities } from './savedata';
-import { playNoise, playTone, sndMob } from './audio';
+import { playTone, sndMob } from './audio';
 
 
 /* ============================================================

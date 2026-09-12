@@ -4,12 +4,12 @@ import { SEED_STORAGE_KEY } from './config';
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { T, _setFovBase, _setLang, applySettings, effRes, fovBase, lang, muted, saveSettings, settings, sndMaster, touchSens } from './config';
+import { T, _setFovBase, _setLang, applySettings, effRes, lang, muted, saveSettings, settings, sndMaster, touchSens } from './config';
 import { ensureSmaa, setSmaa } from './render';
 import { BOOKSHELF, BRICKS, COAL_ORE, COBBLE, COPPER_BLOCK, COPPER_ORE, DIAMOND_ORE, DIRT, EMERALD_BLOCK, EMERALD_ORE, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, GRAVEL, ICE, IRON_ORE, ITEMS, LEAVES, LOG, PLANKS, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, WOOL_BLUE, WOOL_RED, WOOL_WHITE, isItem } from './blocks';
-import { selIdx, slots, selectSlot, updateHeld, updateHotbar } from './inventory';
+import { selIdx, slots } from './inventory';
 import { lockPointer } from './input';
-import { SEED, FANTASY_WORLD } from './config';
+import { FANTASY_WORLD } from './config';
 import { clearSave, exportWorldBackup, hasSave, importWorldBackup } from './save';
 import { IS_TOUCH_DEVICE } from './device';
 
@@ -130,7 +130,7 @@ const elTsensRow = addSetRow(document.querySelector('#setSens')!.closest('.setRo
 // 减弱动效开关：开/关下拉（复用 setBob 的选项文案），排在触屏灵敏度之后
 const elRm = document.createElement('select') as HTMLSelectElement;
 elRm.id = 'setRm'; elRm.innerHTML = '<option value="1">开</option><option value="0">关</option>';
-const elRmRow = addSetRow(elTsensRow, 'setRmL', elRm, 'setRmV');
+addSetRow(elTsensRow, 'setRmL', elRm, 'setRmV');
 function refreshSettingsUI() {
   elRes.value = String(settings.res);
   byId('setResV').textContent = settings.res > 0 ? Math.round(settings.res * 100) + '%' : '原生 ' + Math.round(effRes() * 100) + '%';

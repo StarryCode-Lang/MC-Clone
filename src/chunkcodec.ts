@@ -16,7 +16,6 @@ export const CHUNK_Y = 512;
 export const CHUNK_BYTES = CHUNK_X * CHUNK_Z * CHUNK_Y; // 131072
 
 const VERSION_RLE = 1;
-const VERSION_RAW = 0;
 
 function writeVarint(out: number[], v: number) {
   while (v >= 0x80) { out.push((v & 0x7f) | 0x80); v >>>= 7; }

@@ -2,23 +2,23 @@
   "results": [
     {
       "label": "citadel",
-      "fps": 65.83935198128341,
-      "p50Ms": 11.200000000000728,
-      "p95Ms": 22.300000000000182,
-      "p99Ms": 33.19999999999982,
+      "fps": 70.37466512056444,
+      "p50Ms": 11.199999999998909,
+      "p95Ms": 33.20000000000073,
+      "p99Ms": 33.30000000000109,
       "longFrames": 0,
-      "worstMs": 33.19999999999982,
+      "worstMs": 33.399999999999636,
       "chunks": 1085,
       "meshed": 149,
       "coreMissing": 0,
-      "calls": 137,
-      "triangles": 129527,
-      "geometries": 110,
+      "calls": 111,
+      "triangles": 42961,
+      "geometries": 93,
       "textures": 4,
-      "objects": 253,
+      "objects": 217,
       "memory": {
-        "usedJSHeapSize": 211281364,
-        "totalJSHeapSize": 263932288,
+        "usedJSHeapSize": 151270193,
+        "totalJSHeapSize": 173135269,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -45,11 +45,11 @@
         }
       },
       "cache": {
-        "stored": 0,
+        "stored": 832,
         "pending": 0,
-        "bytesEst": 0,
+        "bytesEst": 1401187,
         "evictions": 0,
-        "lastAccessTracked": 0,
+        "lastAccessTracked": 832,
         "maxEntries": 20000
       },
       "meshPool": {
@@ -66,23 +66,23 @@
     },
     {
       "label": "crystal",
-      "fps": 68.75599616245601,
-      "p50Ms": 11.199999999998909,
-      "p95Ms": 22.399999999999636,
-      "p99Ms": 33.20000000000073,
+      "fps": 72.94614740702085,
+      "p50Ms": 11.199999999999818,
+      "p95Ms": 22.200000000000728,
+      "p99Ms": 33.399999999999636,
       "longFrames": 0,
       "worstMs": 33.399999999999636,
       "chunks": 1085,
       "meshed": 149,
       "coreMissing": 0,
-      "calls": 89,
-      "triangles": 214227,
-      "geometries": 82,
+      "calls": 80,
+      "triangles": 77505,
+      "geometries": 73,
       "textures": 4,
-      "objects": 239,
+      "objects": 213,
       "memory": {
-        "usedJSHeapSize": 454399986,
-        "totalJSHeapSize": 518716390,
+        "usedJSHeapSize": 288181742,
+        "totalJSHeapSize": 345670334,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -109,11 +109,11 @@
         }
       },
       "cache": {
-        "stored": 0,
+        "stored": 1420,
         "pending": 0,
-        "bytesEst": 0,
+        "bytesEst": 2746116,
         "evictions": 0,
-        "lastAccessTracked": 0,
+        "lastAccessTracked": 832,
         "maxEntries": 20000
       },
       "meshPool": {
@@ -130,23 +130,23 @@
     },
     {
       "label": "ring",
-      "fps": 90.36385445827054,
+      "fps": 75.91800855077084,
       "p50Ms": 11.100000000000364,
-      "p95Ms": 11.299999999999272,
-      "p99Ms": 11.300000000001091,
+      "p95Ms": 22.299999999999272,
+      "p99Ms": 33.400000000000546,
       "longFrames": 0,
-      "worstMs": 11.400000000000546,
+      "worstMs": 33.600000000000364,
       "chunks": 1085,
       "meshed": 149,
       "coreMissing": 0,
       "calls": 50,
-      "triangles": 73057,
+      "triangles": 64095,
       "geometries": 46,
       "textures": 4,
-      "objects": 344,
+      "objects": 305,
       "memory": {
-        "usedJSHeapSize": 646636877,
-        "totalJSHeapSize": 714217385,
+        "usedJSHeapSize": 442316690,
+        "totalJSHeapSize": 497606234,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -173,11 +173,11 @@
         }
       },
       "cache": {
-        "stored": 0,
+        "stored": 2252,
         "pending": 0,
-        "bytesEst": 0,
+        "bytesEst": 4262417,
         "evictions": 0,
-        "lastAccessTracked": 0,
+        "lastAccessTracked": 832,
         "maxEntries": 20000
       },
       "meshPool": {
@@ -194,7 +194,7 @@
     }
   ],
   "errors": [],
-  "commitSha": "41def8495ab9e765991b572e5107dea46de52971",
+  "commitSha": "8ccfe6b6c3ea933a26f8f8a0700567b200ebaed3",
   "worktreeDirty": true,
   "wasmSha": "eaf77acbc0fc862a8052ed8f6cae2d05c1691f839fa426f0702b94682f8b30eb"
 }

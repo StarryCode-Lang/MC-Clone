@@ -125,7 +125,6 @@ export function relightRegion(cx: number, cz: number) {
   const W = getW();
   const ox = cx * 16 - 16, oz = cz * 16 - 16;
   const { cls, Hmax } = gatherRegion(cx, cz);
-  const plane = RC;
   const rdataT = W ? W.rdata : rdata;
   assembleRdata(cls, Hmax, rdataT);
   const ems: Array<Array<{ x: number; y: number; z: number; t: number }>> = cls.map(() => []);

@@ -13,10 +13,9 @@ import { matOpaque, uLightsUniform } from './mesher';
 import { camera, scene } from './render';
 import { isSolid, player } from './player';
 import { addItem, blockGeo } from './inventory';
-import { buildItemModel } from './menus';
 import { killMob, mobs, spawnMobAt } from './entities';
 import { camDir } from './interaction';
-import { playNoise, playTone, sndHurt, sndMob } from './audio';
+import { playTone, sndHurt, sndMob } from './audio';
 import { damage } from './survival';
 
 

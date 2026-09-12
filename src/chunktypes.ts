@@ -4,6 +4,7 @@
  * 使各处赋值均可通过类型检查。 */
 
 export interface Chunk {
+  farColumns?: import('./far_columns').FarColumns;
   cx: number;
   cz: number;
   /** 方块数据 16*16*H；被远景内存管理释放后为 null（编辑记录保留在 chunkEdits） */

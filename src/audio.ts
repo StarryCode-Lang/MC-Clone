@@ -2,7 +2,7 @@
  * 音效（WebAudio 程序化合成，零素材文件）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { AC, _noiseBuf, _setAC, _setSndLPF, _setSndMaster, _set_noiseBuf, muted, settings, sndLPF, sndMaster } from './config';
+import { AC, _noiseBuf, _setAC, _setSndLPF, _setSndMaster, _set_noiseBuf, muted, settings, sndMaster } from './config';
 import { BEDROCK, BRICKS, COBBLE, GRAVEL, LOG, PLANKS, SAND, STONE } from './blocks';
 import { sunDir } from './render';
 

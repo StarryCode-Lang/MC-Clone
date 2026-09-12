@@ -6,14 +6,14 @@ import { blockLoot, miningSeconds } from './mining';
  */
 import * as THREE from 'three';
 import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, attackCd, creative, dayTime, lastCreativeBreak } from './config';
-import { AIR, BED, BLOCKS, CANDLE, CHEST, COAL_ORE, COPPER_ORE, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, GRAVEL, IRON_BLOCK, ITEMS, IT_APPLE, IT_BREAD, IT_BUCKET, IT_BUCKET_W, IT_CARROT, IT_CHESTPLATE, IT_COAL, IT_COD, IT_DIAMOND, IT_EMERALD, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SEEDS, IT_SHEARS, IT_SNOWBALL, IT_SWORD_D, IT_SWORD_G, LEAVES, OBSIDIAN, SAND, SNOW, TALL_GRASS, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WHEAT, isItem, isPlant, isTorch } from './blocks';
+import { AIR, BED, BLOCKS, CANDLE, CHEST, DIRT, FURNACE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, GRAVEL, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WHEAT, isItem, isPlant, isTorch } from './blocks';
 import { getBlock, setBlock } from './world';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
 import { spawnArrow, spawnDrop, spawnParticles, throwProj } from './fx';
 import { player, keys } from './player';
 import { selIdx, slots, swing, swingT, updateHeld, updateHotbar } from './inventory';
 import { showToast } from './creative';
-import { SHEARY, SOFTY, STONY, WOODY, heldItem } from './menus';
+import { heldItem } from './menus';
 import { killMob, pickMob } from './entities';
 import { mouseL, mouseR } from './input';
 import { chestContents, chestOpen, closeChest, dropChestContents, openChest } from './chest';

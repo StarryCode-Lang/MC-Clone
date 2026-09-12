@@ -9,7 +9,7 @@ import { KEY_ALIAS, keys, player } from './player';
 import { selIdx, selectSlot, slots, updateHeld, updateHotbar } from './inventory';
 import { closeInventory, invOpen, openInventory, setCreative, showToast } from './creative';
 import { mapOpen, toggleMap } from './map';
-import { _setPlaceTimer, camDir, fireHeldBow, placeTimer } from './interaction';
+import { _setPlaceTimer, camDir, fireHeldBow } from './interaction';
 import { chestOpen, closeChest } from './chest';
 import { closeCrafting, isCraftOpen, openCrafting } from './crafting';
 import { markGameStarted } from './save';
