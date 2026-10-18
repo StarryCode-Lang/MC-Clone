@@ -50,7 +50,7 @@ function respawn() {
   if (rp) player.pos.set(rp.x, rp.y + 0.02, rp.z);
   else player.pos.set(SPAWN.x, SPAWN.y + 0.02, SPAWN.z);
   player.vel.set(0, 0, 0);
-  player.health = 20; player.hunger = 20; player.air = 10;
+  player.health = 20; player.hunger = 20; player.saturation = 5; player.air = 10; // 官方 Hunger：重生后饥饿 20 / 饱和度 5
   markSaveDirty();
   _setFallDist(0); _setDead(false);
   const deathScreen = document.getElementById('deathScreen');

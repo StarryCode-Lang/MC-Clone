@@ -8,6 +8,7 @@ import { player } from './player';
 import { matTerrain, matWater } from './mesher_materials';
 import type { Chunk } from './chunktypes';
 import { encodeFarColumns, exposedIntervals, mergeSurfaceRects, type SurfaceRect } from './far_columns';
+import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
 
 export const FAR_GROUP = 8;
 
@@ -93,7 +94,7 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
     const vi = p.length / 3;
     p.push(...vertices);
     for (let i = 0; i < 4; i++) { sh.push(light); sl.push(1); bl.push(0); }
-    const tile = BLOCKS[t].tiles[face], tx = tile % 8, ty = 7 - Math.floor(tile / 8);
+    const tile = BLOCKS[t].tiles[face], tx = tile % ATLAS_COLS, ty = (ATLAS_ROWS - 1) - Math.floor(tile / ATLAS_COLS);
     const o = water ? worigins : origins;
     for (let i = 0; i < 4; i++) o.push(tx,ty);
     const width = Math.hypot(vertices[3]-vertices[0], vertices[4]-vertices[1], vertices[5]-vertices[2]);

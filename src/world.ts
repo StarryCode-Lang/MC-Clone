@@ -3,13 +3,14 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { H, SEED } from './config';
-import { AIR, BEDROCK, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, isPlant } from './blocks';
+import { AIR, BEDROCK, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, isFarmland, isPlant } from './blocks';
 import { computeTops, genChunkData } from './worldgen';
 import { relightRegion, relightBlockDelta } from './lighting';
 import { buildChunkMesh, markFarDirty } from './mesher';
 import { getW } from './wasm/registry';
 import { markSaveDirty } from './savedata'; // 存档脏标记（零依赖模块，避免与 save.ts 循环导入）
 import { notifyFluid } from './fluid'; // 简化流体调度（仅玩家 setBlock 路径触发；世界生成/存档回放不走此处）
+import { notifyCrops, registerChunkCrops } from './crops'; // 耕地湿度/作物生长登记（同流体模式：世界生成与回放走扫描登记）
 import type { Chunk } from './chunktypes';
 
 
@@ -60,12 +61,14 @@ export function getChunk(cx: number, cz: number): Chunk {
     chunks.set(k, c);
     applyChunkEdits(c); // 编辑记录幂等回放（同步路径与异步 cacheGet 路径同语义）
     computeTops(c);
+    registerChunkCrops(c.cx, c.cz, data); // 农业登记（世界生成/回放不走 setBlock）
   } else if (wasFreed) {
     // 数据曾被释放（远景内存管理）：优先快照，否则重新生成；再回放玩家编辑
     const snap = recentChunkData.get(snapKey(cx, cz));
     c.data = snap ? snap.slice() : genChunkData(cx, cz);
     applyChunkEdits(c);
     computeTops(c);
+    registerChunkCrops(c.cx, c.cz, c.data); // 重新登记（卸载期间被 tick 清除）
     c.dataFreed = false;
   }
   // 新生成/重建的区块若在远景带，标记其所在组需要重建（markFarDirty 自带近景过滤）
@@ -148,9 +151,9 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
     if (getBlock(x, y, z + 1) === TORCH_PZ) setBlock(x, y, z + 1, AIR);
     if (getBlock(x, y, z - 1) === TORCH_NZ) setBlock(x, y, z - 1, AIR);
   }
-  // 纯植物变动不影响光照；其余情况更新 3x3 区域光照
+  // 纯植物变动不影响光照；耕地湿度变化（同为不透明块）也不影响；其余情况更新 3x3 区域光照
   // 增量路径（wasm + 区块已有光照解）：局部 delta BFS；否则全量重算
-  const lightInert = (isPlant(t) && (old === AIR || isPlant(old))) || (t === AIR && isPlant(old));
+  const lightInert = (isPlant(t) && (old === AIR || isPlant(old))) || (t === AIR && isPlant(old)) || (isFarmland(t) && isFarmland(old));
   let changed: Set<Chunk> | null = null;
   if (!lightInert || !c.light) {
     const W = getW();
@@ -173,6 +176,8 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
   }
   // 简化流体调度：玩家改动波及液体时入队（帧末 updateFluid 按预算处理，仍走本函数的脏网格批处理）
   notifyFluid(x, y, z, old, t);
+  // 耕地/作物登记（湿度变化与生长阶段推进都走 setBlock，tick 集合持续有效）
+  notifyCrops(x, y, z, old, t);
 }
 // —— 脏区块集合：true=强制重建（编辑中心区块，即使尚无网格）；false=仅已建网格时重建 ——
 export const dirtyMeshes = new Map<string, boolean>();

@@ -19,7 +19,7 @@ import { transferStack } from './stack_ops';
 /* ============================================================
    箱子内容物存储
 ============================================================ */
-type Stack = { type: number; count: number };
+type Stack = { type: number; count: number; dur?: number };
 export const chestContents = new Map<string, Array<Stack | null>>(); // "x,y,z" → Array(27)（元素 {type,count}|null）
 const ckeyOf = (x: number, y: number, z: number) => x + ',' + y + ',' + z;
 export function getChest(x: number, y: number, z: number): Array<Stack | null> {

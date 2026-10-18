@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, starveT, stepAcc, swimAcc } from './config';
-import { AIR, ICE, LAVA, SOLID, WATER } from './blocks';
+import { AIR, ICE, LAVA, SOLID, WATER, isFarmland } from './blocks';
 import { SPAWN } from './worldgen';
 import { getBlock } from './world';
 import { showToast } from './creative';
@@ -14,6 +14,7 @@ import { touchMove } from './touch_state';
 import { playNoise, sndLand, sndSplash, sndStep } from './audio';
 import { damage } from './survival';
 import { markSaveDirty } from './savedata';
+import { trampleFarmland } from './crops';
 
 export { SPAWN };
 
@@ -21,7 +22,14 @@ export { SPAWN };
 /* ============================================================
    PLAYER
 ============================================================ */
-export const player = { pos: new THREE.Vector3(8.5, 50, 8.5), vel: new THREE.Vector3(), yaw: 0.65, pitch: -0.12, onGround: false, inWater: false, headInWater: false, health: 20, hunger: 20, air: 10 };
+export const player = { pos: new THREE.Vector3(8.5, 50, 8.5), vel: new THREE.Vector3(), yaw: 0.65, pitch: -0.12, onGround: false, inWater: false, headInWater: false, health: 20, hunger: 20, saturation: 5, eatT: 0, air: 10 };
+/* 饥饿消耗：饱和度先于饥饿值被扣（官方 Hunger：foodSaturationLevel 先耗尽，之后才扣 foodLevel）。
+   本项目的消耗率是简化模型（未建模 4 点疲劳值 → 1 点的换算），只保留「先扣饱和度」的次序。 */
+export function drainFood(n: number) {
+  const s = Math.min(player.saturation, n);
+  player.saturation -= s;
+  player.hunger = Math.max(0, player.hunger - (n - s));
+}
 export const keys: Record<string, boolean> = {};
 // 重生点：默认出生点；睡床可改（存档系统持久化）
 export let respawnPos: { x: number, y: number, z: number } | null = null;
@@ -107,10 +115,13 @@ export function physicsStep(dt: number) {
 
   // —— 键位：Shift 向前加速；Ctrl 和双击 W 作为兼容疾跑键 ——
   const sneaking = touchMove.sneak;
-  const sprinting = !sneaking && (keys.ShiftLeft || keys.ShiftRight || keys.ControlLeft || keys.ControlRight || sprintLatch || touchMove.sprint) && f > 0;
+  // 官方 Hunger：饥饿值 ≤ 6 时无法疾跑
+  const sprinting = !sneaking && player.hunger > 6 && (keys.ShiftLeft || keys.ShiftRight || keys.ControlLeft || keys.ControlRight || sprintLatch || touchMove.sprint) && f > 0;
   // 脚下方块决定摩擦力
   const underB = player.onGround ? getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z)) : 0;
-  const speed = sneaking ? 1.3 : player.inWater ? 3.1 : (sprinting ? SPRINT : WALK);
+  // 进食时移动速度大幅降低（官方 Food：Eating also slows the user significantly，为原速的 20%）
+  const useFactor = player.eatT > 0 ? 0.2 : 1;
+  const speed = (sneaking ? 1.3 : player.inWater ? 3.1 : (sprinting ? SPRINT : WALK)) * useFactor;
   const accel = player.inWater ? 8 : underB === ICE ? 2.2 : (player.onGround ? 22 : 5.5); // 冰面极滑
   player.vel.x += (wx * speed - player.vel.x) * Math.min(1, accel * dt);
   player.vel.z += (wz * speed - player.vel.z) * Math.min(1, accel * dt);
@@ -122,7 +133,7 @@ export function physicsStep(dt: number) {
   } else {
     player.vel.y -= GRAVITY * dt;
     if (player.vel.y < -70) player.vel.y = -70;
-    if (keys.Space && player.onGround) { player.vel.y = JUMP_V; player.onGround = false; if (!creative) player.hunger = Math.max(0, player.hunger - 0.04); }
+    if (keys.Space && player.onGround) { player.vel.y = JUMP_V; player.onGround = false; if (!creative) drainFood(0.04); }
   }
 
   const pvx = player.vel.x, pvz = player.vel.z;
@@ -171,6 +182,12 @@ export function physicsStep(dt: number) {
   if (!wasWater && player.inWater) sndSplash(Math.min(1, 0.3 + Math.max(0, -fallV) / 16));
   if (wasWater && !player.inWater) sndSplash(0.45);
 
+  // —— 耕地踩踏：落到耕地上按坠落距离概率退化为泥土（官方：chance = fallDistance - 0.5；潜行免疫；创造模式不累积坠落距离故不触发）——
+  if (!wasGround && player.onGround && fallDist > 0.5 && Math.random() < fallDist - 0.5 && !(keys.ControlLeft || keys.ControlRight || touchMove.sneak)) {
+    const tx = Math.floor(player.pos.x), ty = Math.floor(player.pos.y - 0.1), tz = Math.floor(player.pos.z);
+    if (isFarmland(getBlock(tx, ty, tz))) trampleFarmland(tx, ty, tz);
+  }
+
   // —— 生存状态：摔落伤害 / 溺水 / 饥饿 / 回复 ——
   if (!creative) {
     const holdFeather = (h => h && h.kind === 'feather')(heldItem());
@@ -192,10 +209,12 @@ export function physicsStep(dt: number) {
       lavaT += dt;
       if (lavaT >= 0.5) { lavaT = 0; damage(3, 'causeLava'); playNoise(0.2, 'lowpass', 320, 0.12, 0.7); }
     } else lavaT = 0;
-    player.hunger = Math.max(0, player.hunger - dt * (sprinting ? 0.055 : 0.009));
+    drainFood(dt * (sprinting ? 0.055 : 0.009));
     if ((player.hunger >= 18) && player.health < 20) {
+      // 官方 Hunger：饥饿值 20 且仍有饱和度时每 0.5s 回 1 点；18–19 时每 4s 回 1 点
       _setRegenT(regenT + dt);
-      if (regenT > 4) { _setRegenT(0); player.health = Math.min(20, player.health + 1); player.hunger = Math.max(0, player.hunger - 0.5); }
+      const regenGap = player.hunger >= 20 && player.saturation > 0 ? 0.5 : 4;
+      if (regenT > regenGap) { _setRegenT(0); player.health = Math.min(20, player.health + 1); drainFood(0.5); }
     } else if (player.hunger <= 0) {
       _setStarveT(starveT + dt);
       if (starveT > 4) { _setStarveT(0); if (player.health > 2) damage(1, 'causeStarve'); }

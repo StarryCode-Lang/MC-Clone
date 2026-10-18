@@ -25,6 +25,24 @@ import { damage } from './survival';
 interface ParticleBurst { pts: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>; vel: THREE.Vector3[]; life: number }
 const particles: ParticleBurst[] = [];
 export function spawnParticles(bx: number, by: number, bz: number, tile: number) { burst(bx, by, bz, tileAvg[tile] ?? 0x888888); }
+/** 进食粒子：嘴部附近少量食物碎屑（官方 Food：食物粒子从玩家嘴部生成） */
+export function spawnEatParticles(x: number, y: number, z: number, colorHex: number) {
+  const n = 4;
+  const g = new THREE.BufferGeometry();
+  const p = new Float32Array(n * 3);
+  const vel: THREE.Vector3[] = [];
+  for (let i = 0; i < n; i++) {
+    p[i * 3] = x + (Math.random() - 0.5) * 0.26;
+    p[i * 3 + 1] = y + (Math.random() - 0.5) * 0.18;
+    p[i * 3 + 2] = z + (Math.random() - 0.5) * 0.26;
+    vel.push(new THREE.Vector3((Math.random() - 0.5) * 0.9, Math.random() * 0.6 - 0.15, (Math.random() - 0.5) * 0.9));
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  const mat = new THREE.PointsMaterial({ color: new THREE.Color(colorHex).multiplyScalar(Math.max(0.3, curBright)), size: 0.08 });
+  const pts = new THREE.Points(g, mat);
+  scene.add(pts);
+  particles.push({ pts, vel, life: 0.3 + Math.random() * 0.2 });
+}
 export function burst(x: number, y: number, z: number, colorHex: number) {
   const n = 14;
   const g = new THREE.BufferGeometry();

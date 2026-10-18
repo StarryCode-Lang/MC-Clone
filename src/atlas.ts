@@ -11,7 +11,10 @@ import { hash2, mulberry32, vnoise } from './noise';
    TEXTURE ATLAS (procedural, 16px tiles, 8x8 grid)
 ============================================================ */
 export const atlasCanvas = document.createElement('canvas');
-atlasCanvas.width = 1024; atlasCanvas.height = 1024; // 8 列 × 8 行，每格 128px（64px 高清贴图 + 32px 边距防 mipmap 串色；图块 0-56，47 保留空位）
+// 8 列 × 16 行，每格 128px（64px 高清贴图 + 32px 边距防 mipmap 串色）；图块 0-71，
+// 47/62/63 为耕地贴图，64-67 胡萝卜 4 个外观阶段、68-71 马铃薯 4 个外观阶段。
+export const atlasCanvasW = 1024, atlasCanvasH = 2048;
+atlasCanvas.width = atlasCanvasW; atlasCanvas.height = atlasCanvasH;
 export const tileAvg: number[] = []; // average color per tile for particles
 {
   const g = atlasCanvas.getContext('2d');
@@ -367,7 +370,29 @@ export const tileAvg: number[] = []; // average color per tile for particles
     const n = (R() - 0.5) * 10;
     return [cl(106, shade + knot + n), cl(74, shade * 0.8 + knot + n), cl(40, shade * 0.6 + knot * 0.8 + n)];
   });
-  // 47：保留空位（未绘制；BLOCKS 不引用）
+  // 47 耕地侧面（泥土底 + 顶部深色翻耕带）/ 62 耕地干顶（犁沟）/ 63 耕地湿顶（深色犁沟）
+  paintTile(47, (x, y, R) => {
+    const c = (vnoise(x * 0.45, y * 0.45, 12) + 1) / 2;
+    const t = [[134, 96, 67], [121, 86, 60], [146, 105, 74], [110, 78, 54]][Math.min(3, (c * 4) | 0)];
+    if (hash2(x, y, 13) < 0.05) return [150, 148, 146];
+    const n = (R() - 0.5) * 10;
+    if (y < 4) return [cl(t[0] * 0.72, n), cl(t[1] * 0.72, n), cl(t[2] * 0.72, n)]; // 顶部深色翻耕带
+    return [cl(t[0], n), cl(t[1], n), cl(t[2], n)];
+  });
+  paintTile(62, (x, y, R) => {
+    const furrow = (y % 4 === 3) ? -22 : 0; // 犁沟（每 4px 一道）
+    const c = (vnoise(x * 0.5, y * 0.5, 12) + 1) / 2;
+    const t = [[134, 96, 67], [121, 86, 60], [146, 105, 74]][Math.min(2, (c * 3) | 0)];
+    const n = (R() - 0.5) * 10;
+    return [cl(t[0] + furrow, n), cl(t[1] + furrow, n), cl(t[2] + furrow * 0.8, n)];
+  });
+  paintTile(63, (x, y, R) => {
+    const furrow = (y % 4 === 3) ? -26 : 0; // 湿土更深
+    const c = (vnoise(x * 0.5, y * 0.5, 12) + 1) / 2;
+    const t = [[104, 74, 50], [94, 66, 44], [114, 82, 56]][Math.min(2, (c * 3) | 0)];
+    const n = (R() - 0.5) * 10;
+    return [cl(t[0] + furrow, n), cl(t[1] + furrow, n), cl(t[2] + furrow * 0.8, n)];
+  });
   // 48 熔炉正面（石身 + 深色炉口；燃烧态不做贴图区分，炉口底部一抹暖光暗示炭火）
   paintTile(48, (x, y, R) => {
     const n = (R() - 0.5) * 12;
@@ -424,6 +449,52 @@ export const tileAvg: number[] = []; // average color per tile for particles
   });
   // Quartz has fine mineral flecks, not the rivets used by metal blocks.
   paintTile(38, (x,y,R) => cl2([231,226,216],(R()-0.5)*9+(x===0 || y===15 ? -9 : 0)));   // 绿宝石
+  /* 64-67 胡萝卜 / 68-71 马铃薯：官方 8 个 age 只有 4 个外观阶段（0-1 / 2-3 / 4-6 / 7），
+     因此每种作物只需 4 张 16px 贴图；作物走十字面，透明背景。 */
+  const CROP_H = [4, 7, 11, 15];
+  const carrotTile = (i: number, stage: number) => paintTile(i, (x, y, R) => {
+    const h = CROP_H[stage], top = 15 - h;
+    if (y < top) return [0, 0, 0, 0];
+    const n = (R() - 0.5) * 18;
+    // 成熟：底部露出橙色根头（原版成熟胡萝卜贴图的辨识特征）
+    if (stage === 3 && y >= 12 && Math.abs(x - 7.5) <= 1.6 && hash2(x, y, 171) > 0.22) {
+      return [cl(232, n), cl(126, n * 0.7), cl(26, n * 0.5), 255];
+    }
+    // 5 条羽状叶：顶部散开、底部收拢
+    for (let k = 0; k < 5; k++) {
+      const t = (y - top) / h;
+      const cxp = 7.5 + (k - 2) * 2.4 * (1 - t);
+      const wide = k === 2 ? 1.2 : 0.95;
+      if (Math.abs(x - cxp) <= wide && (y + k * 3) % 7 !== 0) {
+        const shade = k === 2 ? 1 : 0.85;
+        return [cl(74 * shade, n * 0.6), cl(140 * shade, n), cl(46 * shade, n * 0.5), 255];
+      }
+    }
+    return [0, 0, 0, 0];
+  });
+  const potatoTile = (i: number, stage: number) => paintTile(i, (x, y, R) => {
+    const h = CROP_H[stage], top = 15 - h;
+    if (y < top) return [0, 0, 0, 0];
+    const n = (R() - 0.5) * 18;
+    // 成熟：顶端两朵小白花（原版马铃薯成熟贴图的辨识特征）
+    if (stage === 3 && y <= top + 2 && (x === 5 || x === 6 || x === 9 || x === 10)) {
+      return y === top + 1 && (x === 6 || x === 9) ? [246, 232, 160, 255] : [238, 242, 226, 255];
+    }
+    if (Math.abs(x - 7.5) <= 0.6) return [cl(84, n * 0.6), cl(118, n), cl(50, n * 0.5), 255]; // 主茎
+    const pairs = stage === 0 ? 1 : stage === 1 ? 2 : 3;
+    for (let k = 0; k < pairs; k++) {
+      const ly = 15 - Math.round(h * (0.22 + k * 0.28));
+      const half = 4.4 - k * 0.5;
+      const dx = Math.abs(x - 7.5), dy = Math.abs(y - ly);
+      if (dx > 0.8 && dx <= half && dy <= 1.2) {
+        const shade = dx > half - 1 ? 0.82 : 1;
+        return [cl(76 * shade, n * 0.6), cl(136 * shade, n), cl(54 * shade, n * 0.5), 255];
+      }
+    }
+    return [0, 0, 0, 0];
+  });
+  for (let s = 0; s < 4; s++) carrotTile(64 + s, s);
+  for (let s = 0; s < 4; s++) potatoTile(68 + s, s);
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风

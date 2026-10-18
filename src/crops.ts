@@ -1,0 +1,222 @@
+/* 我的世界 — 网页版
+ * 耕地湿度与作物生长模拟（C04 农业循环：小麦 / 胡萝卜 / 马铃薯）
+ *
+ * 官方规则（2026-10-18 抓取 minecraft.wiki 词条，见 docs/minecraft-alignment.md 参考节）：
+ *   - 耕地：锄头翻耕泥土/草方块得到；湿度 0-7；水平 4 格内（含对角）、与耕地同层或
+ *     高一层的水（流动/静止均可，中间方块无影响）使耕地湿润（湿度 7）；下雨同样湿润。
+ *   - 干燥（湿度 0）且上方无作物的耕地退化为泥土；任意湿度下顶面被固块覆盖也退化；
+ *     踩踏（概率 = 坠落距离 - 0.5，潜行免疫）与活塞同样退化（踩踏见 player.ts）。
+ *   - 作物：8 个 age（0-7，7 = 成熟），但只有 4 个外观阶段（age 0-1 / 2-3 / 4-6 / 7）。
+ *   - 光照：种植需 ≥ 8（Java 版），生长需 ≥ 9；光照不足**不破坏作物**，只是停止生长
+ *     （minecraft.wiki Wheat Seeds：「Crops break if pushed by a piston or if their supporting
+ *     farmland breaks or turns to dirt」—— 与光照无关）。
+ *   - 生长判定：随机刻命中后按生长点数 points 取概率 1/(floor(25/points)+1)。
+ *     points = 中心耕地(干 1 / 湿 3) + 周围 8 格耕地各(干 1 / 湿 3)/4，最大 9。
+ *     因此「孤立干耕地 1/26、孤立湿耕地 1/9、9 点满水 1/3」。
+ *   - 随机刻频率：原版每个 16³ section 每游戏刻 3 次。本实现按登记集合等价换算
+ *     （单格每 tick 概率 = 3/4096），因此成熟时间与官方量级一致：
+ *     9 点满水单阶段约 3.4 分钟（7 阶段 ≈ 24 分钟），孤立干耕地单阶段约 30 分钟。
+ *   - 骨粉：随机推进 2-5 个阶段（官方：bone meal increases growth stage by 2-5）。
+ *   - 收获：小麦成熟 = 小麦 1 + 种子 1-4；胡萝卜/马铃薯成熟 = 固定 2 + 3 次 4/7 追加，
+ *     马铃薯另有 2% 毒马铃薯；未成熟 = 该作物 1 个（小麦未成熟只掉 1 种子）。
+ *
+ * 简化（文档化，与原版的已知差异）：
+ *   - 耕地湿度不是原版的 neighborChanged 驱动，而是每 MOISTURE_TICK 秒巡检一次（有界批量）。
+ *   - 作物登记集合上限 MAX_TRACKED；超出后新作物不参与随机刻（不会生长，但可正常收获）。
+ *   - 大农场（超过 CROP_TICK_BUDGET）按比例放大单格概率以保持平均速率，避免只长前 N 格。
+ *   - 耕地按整格实心方块处理（原版 15/16 高、不可生成生物）。
+ *   - 未实现：活塞破坏耕地、雪落顶面、末影人传送踩踏、生物踩踏（仅玩家坠落）、
+ *     兔子啃食、蜜蜂授粉、时运附魔加成。
+ */
+import { AIR, DIRT, SOLID, cropDrops, cropKindOf, cropOfStage, cropStageOf, CROP_MAX_STAGE, farmlandOf, growthChance, growthPoints, hydratedByWater, isCrop, isFarmland, moistureOf } from './blocks';
+import { chunks, ckey, getBlock, setBlock } from './world';
+import { spawnDrop } from './fx';
+import { playNoise } from './audio';
+import { getLightRaw } from './lighting';
+import { wCur } from './weather';
+
+
+/* ============================================================
+   常量与登记
+============================================================ */
+const GAME_TICK = 1 / 20;             // 模拟刻（20 tick/s，与 fluid.ts 同规约）
+const RANDOM_TICKS_PER_SECTION = 3;   // 官方：每个 16³ section 每游戏刻 3 次随机刻
+const SECTION_VOLUME = 4096;          // 16³
+const CROP_TICK_BUDGET = 512;         // 每游戏刻最多检查的作物数（超出按比例放大单格概率）
+const MAX_CATCHUP_TICKS = 4;          // 单帧最多补算的游戏刻数（长卡顿后不追算）
+const MOISTURE_TICK = 3.0;            // 耕地湿度/退化巡检周期（秒，简化实现）
+const MOISTURE_BUDGET = 64;           // 每周期最多处理的耕地数
+const MAX_TRACKED = 16384;            // 登记上限（防止巨量农场拖慢模拟）
+const RAIN_ON = 0.3;                  // wCur.rain 超过该值视为下雨
+
+const crops = new Set<number>();  // 作物位置（随机刻驱动）
+const farms = new Set<number>();  // 耕地位置（湿度巡检驱动）
+let cropArr: number[] = [];       // crops 的数组镜像（轮转游标用；集合变化后懒重建）
+let cropDirty = true;
+let cropCursor = 0;
+let cropAcc = 0, farmAcc = 0;
+
+/* —— 坐标打包/解包（与 fluid.ts 同规约：x/z ±32767，y ≤ 511）—— */
+const pack = (x: number, y: number, z: number): number => (x & 0xFFFF) + (z & 0xFFFF) * 65536 + y * 4294967296;
+const unpack = (k: number): [number, number, number] => {
+  const y = Math.floor(k / 4294967296);
+  const rem = k - y * 4294967296;
+  const zr = Math.floor(rem / 65536);
+  const xr = rem - zr * 65536;
+  return [xr >= 32768 ? xr - 65536 : xr, y, zr >= 32768 ? zr - 65536 : zr];
+};
+
+
+/* ============================================================
+   登记（world.setBlock 钩子 + 区块数据就绪扫描）
+============================================================ */
+export function notifyCrops(x: number, y: number, z: number, oldT: number, newT: number): void {
+  void oldT;
+  const k = pack(x, y, z);
+  if (isCrop(newT)) { if (crops.size < MAX_TRACKED) { crops.add(k); cropDirty = true; } }
+  else if (crops.delete(k)) cropDirty = true;
+  if (isFarmland(newT)) { if (farms.size < MAX_TRACKED) farms.add(k); }
+  else farms.delete(k);
+}
+/** 区块数据就绪后登记其中全部耕地/作物（世界生成/存档回放不走 setBlock，需扫描登记）。 */
+export function registerChunkCrops(cx: number, cz: number, data: Uint8Array): void {
+  for (let i = 0; i < data.length; i++) {
+    const t = data[i];
+    const crop = isCrop(t), farm = isFarmland(t);
+    if (!crop && !farm) continue;
+    const y = (i / 256) | 0, rem = i - y * 256;
+    const k = pack(cx * 16 + (rem % 16), y, cz * 16 + ((rem / 16) | 0));
+    if (crop) { if (crops.size < MAX_TRACKED) { crops.add(k); cropDirty = true; } }
+    else if (farms.size < MAX_TRACKED) farms.add(k);
+  }
+}
+
+
+/* ============================================================
+   生长模型（官方 CropBlock.getGrowthSpeed 语义，纯函数在 blocktables.ts）
+============================================================ */
+export { growthPoints, growthChance } from './blocks';
+
+
+/* ============================================================
+   单格规则
+============================================================ */
+/** 耕地（任意湿度）→ 泥土；上方作物按常规掉落（踩踏 / 顶面被固块覆盖 / 支撑破坏共用）。 */
+export function trampleFarmland(x: number, y: number, z: number): void {
+  dropCropAbove(x, y, z);
+  setBlock(x, y, z, DIRT);
+  playNoise(0.09, 'lowpass', 380, 0.11);
+}
+export function dropCropAbove(x: number, y: number, z: number): void {
+  const above = getBlock(x, y + 1, z);
+  if (!isCrop(above)) return;
+  for (const d of cropDrops(above)) {
+    for (let i = 0; i < d.count; i++) spawnDrop(x + 0.5, y + 0.3, z + 0.5, d.type);
+  }
+}
+/** 作物失去支撑（下方不是耕地）→ 破坏并掉常规掉落（官方：supporting farmland breaks）。 */
+function uprootCrop(x: number, y: number, z: number, t: number): void {
+  for (const d of cropDrops(t)) {
+    for (let i = 0; i < d.count; i++) spawnDrop(x + 0.5, y + 0.3, z + 0.5, d.type);
+  }
+  setBlock(x, y, z, AIR);
+}
+function tickFarmland(x: number, y: number, z: number, raining: boolean): void {
+  const t = getBlock(x, y, z);
+  if (!isFarmland(t)) { farms.delete(pack(x, y, z)); return; }
+  const above = getBlock(x, y + 1, z);
+  // 顶面被固块覆盖 → 任意湿度都退化（官方：南瓜/西瓜生长、树生长、雪落等）
+  if (above !== AIR && !isCrop(above) && SOLID[above]) {
+    trampleFarmland(x, y, z);
+    return;
+  }
+  const m = moistureOf(t);
+  if (raining || hydratedByWater(getBlock, x, y, z)) {
+    if (m !== 7) setBlock(x, y, z, farmlandOf(7));
+    return;
+  }
+  if (m > 0) { setBlock(x, y, z, farmlandOf(m - 1)); return; }
+  // 干燥且上方无作物 → 退化泥土（官方规则）
+  if (!isCrop(above)) setBlock(x, y, z, DIRT);
+}
+/** 一次随机刻命中后的处理（生长概率已由 growthChance 决定）。 */
+function tickCrop(x: number, y: number, z: number, force = false): void {
+  const t = getBlock(x, y, z);
+  if (!isCrop(t)) { crops.delete(pack(x, y, z)); return; }
+  const below = getBlock(x, y - 1, z);
+  if (!isFarmland(below)) { uprootCrop(x, y, z, t); return; } // 支撑消失：断裂掉落（成熟作物同样适用）
+  const stage = cropStageOf(t);
+  if (stage >= CROP_MAX_STAGE) return;
+  const lv = getLightRaw(x, y, z);
+  if (Math.max(lv >> 4, lv & 15) < 9) return; // 光照不足：停止生长（不破坏）
+  const p = growthChance(growthPoints(getBlock, x, y, z));
+  if (!force && Math.random() >= p) return;
+  setBlock(x, y, z, cropOfStage(cropKindOf(t), stage + 1));
+}
+
+
+/* ============================================================
+   帧驱动（main 循环在 simulationActive 时调用；暂停即停）
+============================================================ */
+/* 每个游戏刻：从登记集合中轮转取 CROP_TICK_BUDGET 个作物，各自以 3/4096（大农场时按比例放大）
+ * 的概率获得一次随机刻。轮转保证长农场里每一格机会均等，不会只长前 N 格。 */
+function randomTickCrops(): void {
+  const n = crops.size;
+  if (n === 0) { cropArr = []; cropCursor = 0; cropDirty = false; return; }
+  if (cropDirty) { cropArr = Array.from(crops); cropCursor = 0; cropDirty = false; }
+  const budget = Math.min(n, CROP_TICK_BUDGET);
+  const pTick = (RANDOM_TICKS_PER_SECTION / SECTION_VOLUME) * (n / budget);
+  for (let i = 0; i < budget; i++) {
+    const k = cropArr[(cropCursor + i) % n];
+    if (k === undefined) continue; // 本 tick 内集合已重建，尾部索引留到下一 tick
+    if (Math.random() >= pTick) continue;
+    const [x, y, z] = unpack(k);
+    const cc = chunks.get(ckey(x >> 4, z >> 4));
+    if (!cc || !cc.data) { crops.delete(k); cropDirty = true; continue; } // 区块已卸载：移除登记（重载时再登记）
+    tickCrop(x, y, z);
+  }
+  cropCursor = (cropCursor + budget) % n;
+}
+function sweepFarmland(): void {
+  if (farms.size === 0) return;
+  let budget = MOISTURE_BUDGET;
+  const raining = wCur.rain > RAIN_ON;
+  for (const k of farms) {
+    if (budget-- <= 0) break;
+    const [x, y, z] = unpack(k);
+    const cc = chunks.get(ckey(x >> 4, z >> 4));
+    if (!cc || !cc.data) { farms.delete(k); continue; }
+    tickFarmland(x, y, z, raining);
+  }
+}
+export function updateCrops(dt: number): void {
+  cropAcc += dt;
+  for (let i = 0; i < MAX_CATCHUP_TICKS && cropAcc >= GAME_TICK; i++) {
+    cropAcc -= GAME_TICK;
+    randomTickCrops();
+  }
+  if (cropAcc > GAME_TICK) cropAcc = 0; // 超出补算上限的积压直接丢弃
+  farmAcc += dt;
+  if (farmAcc >= MOISTURE_TICK) { farmAcc -= MOISTURE_TICK; sweepFarmland(); }
+}
+/* —— 测试钩子：清空登记（autotest 隔离用）—— */
+export function resetCrops(): void { crops.clear(); farms.clear(); cropArr = []; cropDirty = true; cropCursor = 0; cropAcc = 0; farmAcc = 0; }
+/* —— 诊断：当前登记数量 —— */
+export function cropTrackCount(): number { return crops.size; }
+export function farmTrackCount(): number { return farms.size; }
+/** 测试钩子：强制让所有登记作物各推进 1 个阶段（跳过随机刻与生长概率，仍受光照/支撑限制）。 */
+export function forceCropGrowth(): number {
+  if (cropDirty) { cropArr = Array.from(crops); cropDirty = false; }
+  let grown = 0;
+  for (const k of cropArr) {
+    const [x, y, z] = unpack(k);
+    const before = getBlock(x, y, z);
+    tickCrop(x, y, z, true);
+    if (getBlock(x, y, z) !== before) grown++;
+  }
+  return grown;
+}
+/** 骨粉催熟（interaction.ts 调用）：随机推进 2-5 个阶段，到 7 为止（官方：bone meal +2..5）。 */
+export function bonemealAdvance(stage: number): number {
+  return Math.min(CROP_MAX_STAGE, stage + 2 + Math.floor(Math.random() * 4));
+}

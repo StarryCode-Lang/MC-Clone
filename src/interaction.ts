@@ -6,10 +6,10 @@ import { blockLoot, miningSeconds } from './mining';
  */
 import * as THREE from 'three';
 import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, attackCd, creative, dayTime, lastCreativeBreak } from './config';
-import { AIR, BED, BLOCKS, CANDLE, CHEST, DIRT, FURNACE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, GRAVEL, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WHEAT, isItem, isPlant, isTorch } from './blocks';
+import { AIR, BED, BLOCKS, CANDLE, CHEST, EAT_SECONDS, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, applyFood, canTill, isFarmland, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, CROP_MAX_STAGE } from './blocks';
 import { getBlock, setBlock } from './world';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
-import { spawnArrow, spawnDrop, spawnParticles, throwProj } from './fx';
+import { spawnArrow, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
 import { player, keys } from './player';
 import { selIdx, slots, swing, swingT, updateHeld, updateHotbar } from './inventory';
 import { showToast } from './creative';
@@ -21,6 +21,8 @@ import { deleteFurnaceRecord, dropFurnaceContents, furnaceOpen, closeFurnace, op
 import { setRespawnPos } from './player';
 import { markSaveDirty } from './savedata';
 import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMob, sndPlace } from './audio';
+import { getLightRaw } from './lighting';
+import { bonemealAdvance, dropCropAbove } from './crops';
 import type { ItemStack } from './types';
 
 
@@ -35,6 +37,19 @@ export let mineProgress = 0, placeTimer = 0;
 export let rodCast: { t: number } | null = null;
 function consumeSlot(s: ItemStack) {
   if (!creative) { s.count--; if (s.count <= 0) slots[selIdx] = null; markSaveDirty(); }
+}
+/** 生存模式工具/武器耐久 -1；耐久归零时消耗该物品。创造模式不损耗。 */
+function damageTool(): void {
+  if (creative) return;
+  const s = slots[selIdx];
+  if (!s || s.dur === undefined || s.dur <= 0) return;
+  s.dur--;
+  if (s.dur <= 0) {
+    slots[selIdx] = null;
+    updateHotbar(); updateHeld();
+    playNoise(0.06, 'highpass', 2000, 0.05);
+  }
+  markSaveDirty();
 }
 // 沿视线扫描水面（raycast 跳过水，桶/鱼竿需要专门的探测）
 function scanWater() {
@@ -59,7 +74,7 @@ export function breakBlock(hit: BreakHit) {
       markSaveDirty();
       if (chestOpen) closeChest(true);
     }
-    if (hit.b === FURNACE) { // 熔炉同样只清容器记录（不掉落）
+    if (isFurnace(hit.b)) { // 熔炉同样只清容器记录（不掉落）
       deleteFurnaceRecord(hit.x, hit.y, hit.z);
       if (furnaceOpen) closeFurnace(true);
     }
@@ -74,11 +89,12 @@ export function breakBlock(hit: BreakHit) {
     showToast(T('chestLoot'));
     if (chestOpen) closeChest(true); // 正在查看的箱子被破坏：关界面
   }
-  if (hit.b === FURNACE) {
+  if (isFurnace(hit.b)) {
     // 熔炉 = 容器：内容物散落（方块本体走 B.drop 通用路径）
     dropFurnaceContents(hit.x, hit.y, hit.z);
     if (furnaceOpen) closeFurnace(true); // 正在查看的熔炉被破坏：关界面
   }
+  if (isFarmland(hit.b)) dropCropAbove(hit.x, hit.y, hit.z); // 耕地被破坏：上方作物按常规掉落（官方规则）
   for (const drop of blockLoot(hit.b, heldItem())) {
     for (let i = 0; i < drop.count; i++) spawnDrop(hit.x + 0.5, hit.y + 0.3, hit.z + 0.5, drop.type);
   }
@@ -86,6 +102,8 @@ export function breakBlock(hit: BreakHit) {
   sndBreak(hit.b);
   // 沙砾重力：上方沙/砾随之下落
   settleGravity(hit.x, hit.y, hit.z);
+  // 工具耐久损耗（生存模式；创造模式无损耗）
+  damageTool();
 }
 /* —— 沙子/沙砾重力沉降（破坏支撑后整列下落）—— */
 function settleGravity(x: number, y: number, z: number) {
@@ -105,23 +123,36 @@ export function tryPlace(hit: PlaceHit | null) {
   const px = hit ? hit.x + hit.fx : 0, py = hit ? hit.y + hit.fy : 0, pz = hit ? hit.z + hit.fz : 0;
   if (isItem(s.type)) {
     const it = ITEMS[s.type];
-    // —— 通用进食：所有 food 物品（金苹果额外回满血）——
-    if (it.food && (player.hunger < 20 || it.heal)) {
-      player.hunger = Math.min(20, player.hunger + it.food);
-      if (it.heal) player.health = 20;
-      consumeSlot(s);
-      playNoise(0.09, 'lowpass', 900, 0.1);
-      setTimeout(() => playNoise(0.09, 'lowpass', 700, 0.09), 140);
-      swing(); updateHotbar(); updateHeld();
-    }
-    // —— 种子：右键泥土/草地顶部播种 ——
-    if (it.plant && hit?.fy === 1) {
+    // 进食不在此处即时完成：由 updateInteraction 按住右键累计 EAT_SECONDS 后结算（见 tryEat）
+    // —— 锄头：右键泥土/草地顶部翻耕为耕地（官方：锄地消耗 1 耐久；创造不损耗）——
+    if (it.kind === 'hoe' && hit?.fy === 1) {
       const below = getBlock(hit.x, hit.y, hit.z);
-      if ((below === DIRT || below === GRASS || below === GRASS_SWAMP || below === GRASS_JUNGLE) && getBlock(hit.x, hit.y + 1, hit.z) === AIR) {
-        setBlock(hit.x, hit.y + 1, hit.z, WHEAT);
-        consumeSlot(s);
-        playNoise(0.08, 'lowpass', 800, 0.08);
-        updateHotbar(); updateHeld();
+      if (canTill(below) && getBlock(hit.x, hit.y + 1, hit.z) === AIR) {
+        setBlock(hit.x, hit.y, hit.z, FARMLAND);
+        damageTool();
+        playNoise(0.09, 'lowpass', 500, 0.1);
+        swing(); updateHotbar(); updateHeld();
+      }
+    }
+    // —— 骨粉：右键作物随机推进 2-5 阶段（官方：bone meal +2..5，对小麦/胡萝卜/马铃薯一致）——
+    if (it.kind === 'boneMeal' && hit && isCrop(hit.b) && cropStageOf(hit.b) < CROP_MAX_STAGE) {
+      setBlock(hit.x, hit.y, hit.z, cropOfStage(cropKindOf(hit.b), bonemealAdvance(cropStageOf(hit.b))));
+      consumeSlot(s);
+      spawnParticles(hit.x, hit.y, hit.z, 0); // 绿色碎屑（草方块色调）
+      playNoise(0.07, 'bandpass', 1400, 0.08);
+      updateHotbar(); updateHeld();
+    }
+    // —— 种子 / 胡萝卜 / 马铃薯：只能种在耕地上（官方：种植需光照 ≥ 8，生长需 ≥ 9）——
+    if (it.plant && it.plantCrop !== undefined && hit?.fy === 1) {
+      const below = getBlock(hit.x, hit.y, hit.z);
+      if (isFarmland(below) && getBlock(hit.x, hit.y + 1, hit.z) === AIR) {
+        const lv = getLightRaw(hit.x, hit.y + 1, hit.z);
+        if (Math.max(lv >> 4, lv & 15) >= 8) {
+          setBlock(hit.x, hit.y + 1, hit.z, cropOfStage(it.plantCrop, 0));
+          consumeSlot(s);
+          playNoise(0.08, 'lowpass', 800, 0.08);
+          updateHotbar(); updateHeld();
+        }
       }
     }
     // —— 投掷物：雪球 / 鸡蛋 / 末影珍珠 ——
@@ -174,6 +205,7 @@ export function tryPlace(hit: PlaceHit | null) {
     else if (hit.fz === 1) tid = TORCH_PZ;
     else tid = TORCH_NZ;
   }
+  if (tid === FURNACE) { const d = camDir(); tid = furnaceFacing(d.x, d.z); } // 熔炉正面朝玩家（官方：炉口面向放置者）
   setBlock(px, py, pz, tid);
   // 玩家放置的箱子：登记空容器（与世界生成宝箱区分，防止被误填战利品）
   if (tid === CHEST) { chestContents.set(px + ',' + py + ',' + pz, new Array(27).fill(null)); markSaveDirty(); }
@@ -219,6 +251,7 @@ export function updateInteraction(dt: number) {
     mobT.yaw = Math.atan2(-ddx, -ddz); // 背向玩家逃跑
     sndHurt(0.55); sndMob(mobT.type);
     if (mobT.health <= 0 && mobT.dying === undefined) killMob(mobT);
+    damageTool(); // 武器耐久损耗
     mineProgress = 0; mineTarget = null; crack.visible = false;
   } else if (mouseL && target && !mobT && !canMine) {
     // 创造模式手持剑不破坏方块
@@ -266,6 +299,34 @@ export function updateInteraction(dt: number) {
   }
   if (!mouseR && bowCharge >= 0) fireHeldBow();
 
+  // —— 进食：按住右键累计 EAT_SECONDS（官方 Food：多数食物 1.61s ≈ 32 tick）——
+  // 松手 / 换手持物 / 饥饿值已满（金苹果与创造模式例外）都会中断并清零进度。
+  const held = slots[selIdx];
+  const foodIt = it && held && it.food !== undefined && !heldIsBow && !chestOpen && !furnaceOpen
+    && (creative || it.alwaysEdible || player.hunger < 20) ? it : null;
+  if (mouseR && foodIt) {
+    if (eatType !== held!.type) { eatType = held!.type; eatAcc = 0; eatSndT = 0; }
+    eatAcc += dt;
+    player.eatT = eatAcc;
+    eatSndT -= dt;
+    if (eatSndT <= 0) { // 咀嚼声与嘴部食物粒子（官方：每 4 tick 左右一次）
+      eatSndT = 0.2;
+      playNoise(0.07, 'lowpass', 900, 0.06);
+      spawnEatParticles(player.pos.x + d.x * 0.35, player.pos.y + EYE - 0.12, player.pos.z + d.z * 0.35, foodIt.col);
+    }
+    if (eatAcc >= EAT_SECONDS) {
+      eatAcc = 0; player.eatT = 0; eatSndT = 0;
+      // 官方 Hunger：先补饥饿值（同时抬高饱和度上限），再补饱和度，且饱和度不超过饥饿值
+      const fed = applyFood(player.hunger, player.saturation, foodIt);
+      player.hunger = fed.hunger;
+      player.saturation = fed.saturation;
+      if (foodIt.heal) player.health = 20;
+      consumeSlot(held!);
+      playNoise(0.09, 'lowpass', 700, 0.09);
+      swing(); updateHotbar(); updateHeld();
+    }
+  } else { eatAcc = 0; eatType = -1; player.eatT = 0; }
+
   // —— 钓鱼竿收竿计时 ——
   if (rodCast) {
     const it2 = heldItem();
@@ -285,7 +346,7 @@ export function updateInteraction(dt: number) {
     placeTimer -= dt;
     if (placeTimer <= 0) {
       if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === CHEST) { openChest(target.x, target.y, target.z); placeTimer = 0.35; } // 右键箱子：开容器
-      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === FURNACE) { openFurnace(target.x, target.y, target.z); placeTimer = 0.35; } // 右键熔炉：开冶炼界面
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isFurnace(target.b)) { openFurnace(target.x, target.y, target.z); placeTimer = 0.35; } // 右键熔炉：开冶炼界面
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === BED) { useBed(target.x, target.y, target.z); placeTimer = 0.5; }   // 右键床：入睡/设重生点
       else { tryPlace(target); placeTimer = 0.24; }
     }
@@ -311,6 +372,7 @@ function useBed(x: number, y: number, z: number) {
 }
 let mineTarget: BlockHit | null = null;
 let bowCharge = -1; // -1 = 未在拉弓；0-1 = 蓄力进度
+let eatAcc = 0, eatType = -1, eatSndT = 0; // 进食进度（秒）/ 当前进食的物品 ID / 下次咀嚼声计时
 export function fireHeldBow() {
   if (bowCharge < 0) return;
   const charge = bowCharge;
@@ -333,6 +395,7 @@ export function fireHeldBow() {
     2 + 4.5 * charge
   );
   playTone(420 + 380 * charge, 0.14, 'square', 0.09, 150);
+  damageTool(); // 弓耐久损耗
 }
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */

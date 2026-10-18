@@ -7,7 +7,7 @@ import { IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER } from './blocks';
  * 简化说明：燃烧不改变方块外观（无点亮贴图）；产出格只取不放。
  */
 import { T } from './config';
-import { COBBLE, COPPER_ORE, GLASS, GOLD_ORE, IRON_ORE, IT_BEEF_RAW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PORK_RAW, IT_PORKCHOP, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE } from './blocks';
+import { COBBLE, COPPER_ORE, GLASS, GOLD_ORE, IRON_ORE, IT_BEEF_RAW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PORK_RAW, IT_PORKCHOP, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE, IT_POTATO, IT_BAKED_POTATO } from './blocks';
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { iconFor } from './creative';
 import { keys, player } from './player';
@@ -35,6 +35,7 @@ const SMELTS = new Map<number, number>([
   [IT_PORK_RAW, IT_PORKCHOP], // 生猪排 → 熟猪排
   [IT_BEEF_RAW, IT_STEAK],    // 生牛肉 → 牛排
   [IT_COD, IT_COD_COOKED],    // 鳕鱼 → 烤鳕鱼
+  [IT_POTATO, IT_BAKED_POTATO], // 马铃薯 → 烤马铃薯（官方炉方）
 ]);
 /* —— 燃料热值（可熔炼件数，近似官方：煤 8 / 木板·原木 1.5 / 木棍 0.5）—— */
 const FUELS = new Map<number, number>([

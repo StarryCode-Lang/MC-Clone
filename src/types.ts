@@ -4,6 +4,7 @@
 export interface ItemStack {
   type: number;
   count: number;
+  dur?: number;          // 当前剩余耐久（仅工具/盔甲；undefined = 非工具）
 }
 
 export interface FurnaceSave {
@@ -34,9 +35,11 @@ export interface EntitySave {
   home?: { x: number; z: number };
 }
 
-export type SerializedSlot = 0 | [type: number, count: number];
+export type SerializedSlot = 0 | [type: number, count: number] | [type: number, count: number, dur: number];
 export type SerializedFurnace = [SerializedSlot, SerializedSlot, SerializedSlot, number, number, number];
 export type SerializedEntity = [type: string, x: number, y: number, z: number, yaw: number, health: number] | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number];
+/** 流体流动层级快照：[x, y, z, level 1..MAX_SPREAD]。源方块（无流动记录）不入表。 */
+export type SerializedFluidCell = [x: number, y: number, z: number, level: number];
 
 export interface PlayerSave {
   x: number;
@@ -46,6 +49,8 @@ export interface PlayerSave {
   pitch: number;
   health: number;
   hunger: number;
+  /** 饱和度（ver 2 可选字段；缺省 = 旧档，按原版初始值 5 处理，且不超过饥饿值） */
+  saturation?: number;
   air: number;
 }
 
@@ -65,6 +70,8 @@ export interface SaveData {
   chests?: Record<string, SerializedSlot[]>;
   furnaces?: Record<string, SerializedFurnace>;
   entities?: SerializedEntity[];
+  /** 流动层级（ver 2 可选字段；缺省 = 旧档，重载后全部按源处理） */
+  fluid?: SerializedFluidCell[];
   cursorStack?: SerializedSlot | null;
 }
 

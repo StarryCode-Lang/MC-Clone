@@ -2,20 +2,25 @@ import { SEED_STORAGE_KEY, WORLDGEN_VERSION } from './config';
 /* 我的世界 — 网页版
  * 存档系统：IndexedDB（库名 mc-saves，store slots，键 = 存档名，默认 "default"）
  * 持久化：玩家状态（位置/朝向/血量/饥饿/氧气/物品栏/创造标记/重生点）+ 昼夜时间 + 天气
- *          + 全部区块玩家编辑（chunkEdits）+ 箱子内容物 + 熔炉状态 + 实体快照 + 世界种子（保证区块再生一致）
+ *          + 全部区块玩家编辑（chunkEdits）+ 箱子内容物 + 熔炉状态 + 实体快照 + 流体流动层级 + 世界种子（保证区块再生一致）
  * 写入策略：每 30s 定时保存 + pagehide / visibilitychange(hidden) 兜底；
  *          setBlock 等高频事件只置脏标记（savedata.markSaveDirty），绝不每帧序列化。
  * 版本：ver 2（2026-09）—— 新增 furnaces / entities 字段；
  *       ver 1 → 2 迁移：旧档两字段缺省 → 熔炉全部为空、实体按世界规则重新生成（无需数据变换）；
  *       实体条目为可选扩展：村民追加 [homeX, homeZ]（长度 8，无 home 仍为长度 6）——
  *       纯可选字段、解析向后兼容，因此 SAVE_VER 保持 2 不递增。
+ *       流体流动层级同为 ver 2 可选字段（fluid：[[x,y,z,level], ...]）——缺省 = 旧档，
+ *       重载后此前的流动格按源处理（不干涸），与旧行为一致，因此 SAVE_VER 保持 2。
+ *       饱和度同为 ver 2 可选字段（player.saturation）——缺省 = 旧档，按原版初始值 5 处理并夹到饥饿值以内。
  */
 import { SEED, FANTASY_WORLD, _setCreative, _setDayTime, creative, dayTime } from './config';
 import { chunkEdits } from './world';
 import { player, respawnPos, setRespawnPos } from './player';
 import { slots, selIdx } from './inventory';
+import { maxStackFor, durabilityFor } from './blocks';
 import { weather, weatherTarget, wCur, _setWeather, _setWeatherT } from './weather';
 import { clearSaveDirty, deserializeEdits, deserializeSlots, markSaveDirty, saveDirty, saveRevision, serializeEdits, serializeSlots, validateSaveData } from './savedata';
+import { deserializeFluidFlow, serializeFluidFlow } from './fluid';
 import type { SaveData, SerializedEntity, SerializedSlot } from './types';
 import { revisionStillCurrent, saveContentFingerprint, writeIndexedRecord } from './save_transaction';
 import { createSaveBackup, parseSaveBackup, type SaveBackup, type WorldSlot } from './save_backup';
@@ -107,7 +112,7 @@ function buildSave(): SaveData {
     player: {
       x: player.pos.x, y: player.pos.y, z: player.pos.z,
       yaw: player.yaw, pitch: player.pitch,
-      health: player.health, hunger: player.hunger, air: player.air,
+      health: player.health, hunger: player.hunger, saturation: player.saturation, air: player.air,
     },
     inv: serializeSlots(slots),
     sel: selIdx,
@@ -119,6 +124,7 @@ function buildSave(): SaveData {
     chests,
     furnaces,
     entities,
+    fluid: serializeFluidFlow(),
     cursorStack,
   };
 }
@@ -245,6 +251,8 @@ export function applySaveData(d: unknown) {
   try { globalThis.__furnaceRestorer?.(d.furnaces); } catch (e) { /* 忽略 */ }
   // 实体快照（entities.ts 注册的恢复钩子；ver1 旧档无此字段 → 不恢复，按世界规则重新生成）
   try { globalThis.__mobRestorer?.(d.entities); } catch (e) { /* 忽略 */ }
+  // 流体流动层级（旧档/无字段 → 空表，重载后此前的流动格按源处理）
+  deserializeFluidFlow(d.fluid);
   // 玩家状态
   if (d.player) {
     player.pos.set(d.player.x, d.player.y, d.player.z);
@@ -253,18 +261,33 @@ export function applySaveData(d: unknown) {
     player.pitch = d.player.pitch || 0;
     player.health = d.player.health ?? 20;
     player.hunger = d.player.hunger ?? 20;
+    // 饱和度：旧档无该字段按原版初始值 5；任何时候不超过饥饿值（官方 Hunger）
+    player.saturation = Math.min(player.hunger, d.player.saturation ?? 5);
     player.air = d.player.air ?? 10;
   }
   const inv = deserializeSlots(d.inv);
-  for (let i = 0; i < 9; i++) slots[i] = inv[i];
+  for (let i = 0; i < 9; i++) {
+    slots[i] = inv[i];
+    // 旧档迁移：工具/盔甲无 dur 字段时，初始化为最大耐久
+    const s = slots[i];
+    if (s && s.dur === undefined) {
+      const dur = durabilityFor(s.type);
+      if (dur > 0) s.dur = dur;
+    }
+  }
   const cursor = deserializeSlots(d.cursorStack ? [d.cursorStack] : [], 1)[0];
   if (cursor) {
+    if (cursor.dur === undefined) {
+      const dur = durabilityFor(cursor.type);
+      if (dur > 0) cursor.dur = dur;
+    }
     let rest = cursor;
-    for (const s of slots) if (s && s.type === rest.type && s.count < 64 && rest.count > 0) {
-      const move = Math.min(64 - s.count, rest.count); s.count += move; rest.count -= move;
+    const limit = maxStackFor(rest.type);
+    for (const s of slots) if (s && s.type === rest.type && s.count < limit && rest.count > 0) {
+      const move = Math.min(limit - s.count, rest.count); s.count += move; rest.count -= move;
     }
     for (let i = 0; i < slots.length && rest.count > 0; i++) if (!slots[i]) {
-      const move = Math.min(64, rest.count); slots[i] = { type: rest.type, count: move }; rest.count -= move;
+      const move = Math.min(limit, rest.count); slots[i] = rest.dur !== undefined ? { type: rest.type, count: move, dur: rest.dur } : { type: rest.type, count: move }; rest.count -= move;
     }
     if (rest.count > 0) pendingCursorDrops.push(rest);
   }

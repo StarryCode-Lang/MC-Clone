@@ -1,6 +1,6 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
-import { AUTOTEST, H, PH, PW, _setCreative, _setFlying, _setLastPC, _setPendingIdx, dayTime } from './config';
-import { AIR, BLOCKS, CANDLE, DIRT, FURNACE, GLOWSTONE, GRASS, IRON_ORE, IT_COAL, IT_HELMET, IT_IRON_INGOT, STONE, TORCH, TORCH_PX, WATER } from './blocks';
+import { AUTOTEST, H, PH, PW, _setCreative, _setFlying, _setLastPC, _setPendingIdx, creative, dayTime } from './config';
+import { AIR, BLOCKS, CANDLE, CARROT_S0, CARROT_S7, DIRT, FARMLAND_M7, FURNACE, FURNACE_NX, GLOWSTONE, GRASS, IRON_ORE, IT_APPLE, IT_CARROT, IT_COAL, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_POTATO, IT_SEEDS, IT_WHEAT, POTATO_S0, POTATO_S7, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, cropKindOf, cropStageOf } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -8,13 +8,15 @@ import { buildChunkMesh } from './mesher';
 import { scene } from './render';
 import { W } from './wasm/wasm';
 import { projectileCount, spawnArrow, updateArrows, updateDrops, updateParticles } from './fx';
-import { isSolid, keys, physicsStep, player } from './player';
+import { SPAWN, drainFood, isSolid, keys, physicsStep, player } from './player';
 import { addItem, helmetOnHead, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
 import { killMob, mobs, restoreMobs, serializeMobs, spawnMobAt, updateMobs } from './entities';
-import { breakBlock, tryPlace } from './interaction';
+import { breakBlock, tryPlace, updateInteraction } from './interaction';
+import { blockLoot } from './mining';
 import { deleteFurnaceRecord, getFurnace, updateFurnaces } from './furnace';
-import { resetFluid, updateFluid } from './fluid';
-import { locked, overlayEl } from './input';
+import { deserializeFluidFlow, resetFluid, serializeFluidFlow, updateFluid } from './fluid';
+import { cropTrackCount, forceCropGrowth, resetCrops } from './crops';
+import { _setMouseR, locked, overlayEl } from './input';
 import type { Chunk } from './chunktypes';
 import { runStreamFaultProbe } from './stream';
 import { headPivot } from './steve';
@@ -421,28 +423,164 @@ export function createAutotest(): (() => Promise<void>) | null {
       deleteFurnaceRecord(bx, gy + 1, bz);
       log('furnace-smelt', outOk && burnOk, `out=${st.o ? st.o.type + '×' + st.o.count : 'none'} burn=${st.burn.toFixed(1)}`);
     }
-    // 21. 简化流体：空中石台引水 → 水平扩散 3 格（+4 处不入水）；移除源 → 流动格反向干涸
+    // 20b. 熔炉朝向：面向 +x 放置 → 炉口朝 -x（朝玩家）；四个朝向共用同一容器记录
+    {
+      const bx = Math.floor(player.pos.x) + 11, bz = Math.floor(player.pos.z) + 3;
+      const gy = heightAt(bx, bz);
+      const prevYaw = player.yaw, prevPitch = player.pitch, prevSlot = slots[selIdx];
+      _setCreative(true);
+      player.yaw = -Math.PI / 2; player.pitch = 0; // 视线 +x
+      slots[selIdx] = { type: FURNACE, count: 1 };
+      tryPlace({ x: bx, y: gy, z: bz, b: getBlock(bx, gy, bz), fx: 0, fy: 1, fz: 0 });
+      const placed = getBlock(bx, gy + 1, bz);
+      const recOk = !!getFurnace(bx, gy + 1, bz);
+      setBlock(bx, gy + 1, bz, AIR); deleteFurnaceRecord(bx, gy + 1, bz);
+      slots[selIdx] = prevSlot; player.yaw = prevYaw; player.pitch = prevPitch; _setCreative(false);
+      log('furnace-facing', placed === FURNACE_NX && recOk, `placed=${placed} rec=${recOk}`);
+    }
+    // 21. 简化流体：空中石台引水 → 水平扩散 8 格（官方 flowdistance 8；+9 处不入水）；移除源 → 流动格反向干涸
     {
       const px = Math.floor(player.pos.x) + 14, pz = Math.floor(player.pos.z) + 6;
       const py = Math.min(H - 4, heightAt(px, pz) + 30); // 空中隔离平台，避开地表零散水体
-      for (let i = -4; i <= 4; i++) for (let j = -1; j <= 1; j++) {
+      for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) {
         setBlock(px + i, py, pz + j, STONE);
         setBlock(px + i, py + 1, pz + j, AIR);
         setBlock(px + i, py + 2, pz + j, AIR);
       }
       setBlock(px, py + 1, pz, WATER); // 源
-      for (let i = 0; i < 60; i++) updateFluid(1 / 60);
-      const spreadOk = getBlock(px + 1, py + 1, pz) === WATER && getBlock(px + 2, py + 1, pz) === WATER
-        && getBlock(px + 3, py + 1, pz) === WATER && getBlock(px + 4, py + 1, pz) === AIR;
+      for (let i = 0; i < 150; i++) updateFluid(1 / 60); // 2.5s ≥ 8 层 × 0.25s
+      let spreadOk = true;
+      for (let d = 1; d <= 8; d++) if (getBlock(px + d, py + 1, pz) !== WATER) spreadOk = false;
+      if (getBlock(px + 9, py + 1, pz) !== AIR) spreadOk = false;
       setBlock(px, py + 1, pz, AIR); // 拆源 → 反向 tick 干涸
-      for (let i = 0; i < 160; i++) updateFluid(1 / 60);
-      const dryOk = getBlock(px + 1, py + 1, pz) === AIR && getBlock(px + 2, py + 1, pz) === AIR && getBlock(px + 3, py + 1, pz) === AIR;
-      for (let i = -4; i <= 4; i++) for (let j = -1; j <= 1; j++) {
+      for (let i = 0; i < 200; i++) updateFluid(1 / 60);
+      let dryOk = true;
+      for (let d = 1; d <= 8; d++) if (getBlock(px + d, py + 1, pz) !== AIR) dryOk = false;
+      for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) {
         setBlock(px + i, py, pz + j, AIR);
         setBlock(px + i, py + 1, pz + j, AIR);
       }
       resetFluid();
       log('fluid-flow', spreadOk && dryOk, `spread=${spreadOk} dry=${dryOk}`);
+    }
+    // 21b. 固定 tick 分层 + 流动层级持久化：每 tick 只推进 1 层；序列化 → resetFluid → 反序列化后拆源仍能反向干涸
+    {
+      resetFluid();
+      const px = Math.floor(player.pos.x) + 14, pz = Math.floor(player.pos.z) + 6;
+      const py = Math.min(H - 4, heightAt(px, pz) + 30);
+      for (let i = -4; i <= 4; i++) for (let j = -1; j <= 1; j++) {
+        setBlock(px + i, py, pz + j, STONE);
+        setBlock(px + i, py + 1, pz + j, AIR);
+      }
+      setBlock(px, py + 1, pz, WATER); // 源
+      for (let i = 0; i < 40; i++) updateFluid(1 / 60); // 40 帧 = 2 tick（0.25s/tick）
+      const snap = serializeFluidFlow();
+      const lvlAt = (dx: number) => { const c = snap.find(c => c[0] === px + dx && c[1] === py + 1 && c[2] === pz); return c ? c[3] : 0; };
+      const srcExcluded = !snap.some(c => c[0] === px && c[1] === py + 1 && c[2] === pz); // 源不入表
+      const layered = lvlAt(1) === 1 && lvlAt(2) === 2 && lvlAt(3) === 0; // 每 tick 推进 1 层，2 tick 只到 +2
+      resetFluid();
+      deserializeFluidFlow(snap);
+      setBlock(px, py + 1, pz, AIR); // 拆源 → 反序列化回来的流动格必须仍按流动语义干涸
+      for (let i = 0; i < 200; i++) updateFluid(1 / 60);
+      const dryOk = getBlock(px + 1, py + 1, pz) === AIR && getBlock(px + 2, py + 1, pz) === AIR;
+      for (let i = -4; i <= 4; i++) for (let j = -1; j <= 1; j++) {
+        setBlock(px + i, py, pz + j, AIR);
+        setBlock(px + i, py + 1, pz + j, AIR);
+      }
+      resetFluid();
+      log('fluid-persist', srcExcluded && layered && dryOk,
+        `cells=${snap.length} lvl(+1,+2)=${lvlAt(1)},${lvlAt(2)} src=${srcExcluded} dry=${dryOk}`);
+    }
+    // 21c. 进食：按住右键 1.6s 才结算（官方 Food：1.61s / 32 tick）；提前松手不消耗；
+    //      饱和度先于饥饿值被扣且不超过饥饿值；饥饿值已满时只有金苹果可进食（官方例外）。
+    {
+      const prevCreative = creative;
+      _setCreative(false);
+      const prevHunger = player.hunger, prevSat = player.saturation, prevHealth = player.health;
+      const prevPos = player.pos.clone(), prevPitch = player.pitch, prevYaw = player.yaw;
+      // 移到无方块的高空并抬头，避免右键命中箱子/熔炉而打开容器（进食会被容器界面中断）
+      player.pos.set(SPAWN.x, H - 8, SPAWN.z); player.pitch = 1.5; player.yaw = 0; player.vel.set(0, 0, 0);
+      player.hunger = 10; player.saturation = 0; player.health = 20;
+      slots[selIdx] = { type: IT_APPLE, count: 2 }; updateHotbar();
+      _setMouseR(true);
+      for (let i = 0; i < 8; i++) updateInteraction(0.1); // 0.8s < 1.6s
+      const notEaten = (slots[selIdx]?.count ?? 0) === 2 && player.hunger === 10;
+      const slowed = player.eatT > 0;
+      for (let i = 0; i < 12; i++) updateInteraction(0.1); // 累计 2.0s ≥ 1.6s
+      const eaten = (slots[selIdx]?.count ?? 0) === 1 && player.hunger === 14 && Math.abs(player.saturation - 2.4) < 1e-6;
+      _setMouseR(false); updateInteraction(0.1);
+      const eatTReset = player.eatT === 0;
+      // 饥饿值已满：普通食物不可进食
+      player.hunger = 20; player.saturation = 20;
+      _setMouseR(true);
+      for (let i = 0; i < 20; i++) updateInteraction(0.1);
+      const fullBlocked = (slots[selIdx]?.count ?? 0) === 1;
+      _setMouseR(false); updateInteraction(0.1);
+      // 金苹果例外：满饥饿值仍可进食，并回满血（heal 效果）
+      slots[selIdx] = { type: IT_GAPPLE, count: 1 }; player.health = 10; updateHotbar();
+      _setMouseR(true);
+      for (let i = 0; i < 20; i++) updateInteraction(0.1);
+      const gappleOk = slots[selIdx] === null && player.health === 20 && player.saturation <= player.hunger;
+      _setMouseR(false); updateInteraction(0.1);
+      // 饱和度先于饥饿值被扣（官方 Hunger：foodSaturationLevel 先耗尽）
+      player.hunger = 12; player.saturation = 0.5;
+      drainFood(0.5);
+      const satFirst = player.saturation === 0 && player.hunger === 12;
+      drainFood(1);
+      const thenHunger = player.saturation === 0 && player.hunger === 11;
+      slots[selIdx] = null; updateHotbar();
+      player.pos.copy(prevPos); player.pitch = prevPitch; player.yaw = prevYaw;
+      player.hunger = prevHunger; player.saturation = prevSat; player.health = prevHealth;
+      _setCreative(prevCreative);
+      log('eating', notEaten && slowed && eaten && eatTReset && fullBlocked && gappleOk && satFirst && thenHunger,
+        `hold=${notEaten} slow=${slowed} eat=${eaten} reset=${eatTReset} full=${fullBlocked} gapple=${gappleOk} satFirst=${satFirst} hungerAfter=${thenHunger}`);
+    }
+    // 21d. 农业循环：耕地 → 三种作物 → 随机刻生长（强制推进）→ 成熟收获 → 失去支撑断裂
+    {
+      resetCrops();
+      const px = Math.floor(player.pos.x) + 22, pz = Math.floor(player.pos.z) + 10;
+      const py = Math.min(H - 4, heightAt(px, pz) + 26);
+      for (let i = -1; i <= 3; i++) for (let j = -1; j <= 1; j++) {
+        setBlock(px + i, py, pz + j, STONE);
+        setBlock(px + i, py + 1, pz + j, AIR);
+        setBlock(px + i, py + 2, pz + j, AIR);
+      }
+      for (let i = 0; i < 3; i++) setBlock(px + i, py, pz, FARMLAND_M7);
+      setBlock(px, py + 1, pz, WHEAT_S0);
+      setBlock(px + 1, py + 1, pz, CARROT_S0);
+      setBlock(px + 2, py + 1, pz, POTATO_S0);
+      const trackedOk = cropTrackCount() === 3;
+      forceCropGrowth();
+      const stageOk = cropStageOf(getBlock(px, py + 1, pz)) === 1
+        && cropStageOf(getBlock(px + 1, py + 1, pz)) === 1
+        && cropStageOf(getBlock(px + 2, py + 1, pz)) === 1;
+      for (let i = 0; i < 6; i++) forceCropGrowth();
+      const matureOk = getBlock(px, py + 1, pz) === WHEAT
+        && getBlock(px + 1, py + 1, pz) === CARROT_S7
+        && getBlock(px + 2, py + 1, pz) === POTATO_S7
+        && cropKindOf(CARROT_S7) === 1 && cropKindOf(POTATO_S7) === 2;
+      // 收获数量：random 固定 0.5 → 小麦种子 3、胡萝卜/马铃薯 2+3=5、毒马铃薯 0
+      const wheatDrops = blockLoot(WHEAT, null, () => 0.5);
+      const carrotDrops = blockLoot(CARROT_S7, null, () => 0.5);
+      const potatoDrops = blockLoot(POTATO_S7, null, () => 0.5);
+      const dropOk = wheatDrops.some(d => d.type === IT_WHEAT && d.count === 1)
+        && wheatDrops.some(d => d.type === IT_SEEDS && d.count === 3)
+        && carrotDrops[0].type === IT_CARROT && carrotDrops[0].count === 5
+        && potatoDrops[0].type === IT_POTATO && potatoDrops[0].count === 5;
+      const youngOk = blockLoot(WHEAT_S0, null, () => 0.5)[0].type === IT_SEEDS
+        && blockLoot(CARROT_S0, null, () => 0.5)[0].type === IT_CARROT
+        && blockLoot(POTATO_S0, null, () => 0.5)[0].type === IT_POTATO;
+      // 支撑消失（耕地变泥土）→ 作物断裂并消失
+      setBlock(px + 2, py, pz, DIRT);
+      forceCropGrowth();
+      const uprootOk = getBlock(px + 2, py + 1, pz) === AIR;
+      for (let i = -1; i <= 3; i++) for (let j = -1; j <= 1; j++) {
+        setBlock(px + i, py, pz + j, AIR);
+        setBlock(px + i, py + 1, pz + j, AIR);
+      }
+      resetCrops();
+      log('crops', trackedOk && stageOk && matureOk && dropOk && youngOk && uprootOk,
+        `track=${trackedOk} stage=${stageOk} mature=${matureOk} drop=${dropOk} young=${youngOk} uproot=${uprootOk}`);
     }
     // 22. 实体存档往返：序列化 → 清场 → 恢复（类型集合一致）
     {

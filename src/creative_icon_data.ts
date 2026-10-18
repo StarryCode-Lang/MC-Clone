@@ -168,6 +168,20 @@ export const ITEM_MAPS: Record<string, PixelMap> = {
     '............',
     '............',
   ],
+  potato: [
+    '............',
+    '............',
+    '....XXXX....',
+    '..XXxXXXo...',
+    '.XXxXXXXXXo.',
+    '.XXXXXXXXXo.',
+    '.XXxXXXxXXo.',
+    '.XXXXXXXXXo.',
+    '..XXXXXXXo..',
+    '...XXXXXo...',
+    '....oooo....',
+    '............',
+  ],
   fish: [
     '............',
     '............',
@@ -407,7 +421,13 @@ Object.assign(ITEM_MAPS, {
   book: ['............','...XXXXXX...','..XXXXXXX...','.XXXXXXXX...','.XSSSSSSX...','.XSSSSSSX...','.XSSSSSSX...','.XSSSSSSX...','.XXXXXXXX...','..XXXXXXX...','............','............'],
   string: ['............','...XXXX.....','..X....X....','..X.XX.X....','..X.X..X....','...X..X.....','......X.....','.....X......','...XX.......','..X.........','............','............'],
   arrow: ['.........XXX','.........XX.','........X.X.','.......H....','......H.....','.....H......','....H.......','.S.H........','..SH........','.HS.........','S..S........','............'],
+  hoe: ['............','..XXXXXX....','.XXxxxxXX...','.XX....XX...','.......H....','......H.....','.....H......','....H.......','...H........','..H.........','............','............'],
+  boneMeal: ['............','....XXXX....','...XxXXxX...','..XxXXXXxX..','..XXXXXXXX..','...XXXXXX...','....XXXX....','.....XX.....','............','............','............','............'],
 });
+// 烤马铃薯 / 毒马铃薯复用马铃薯轮廓，仅由 ITEM_TONES 换配色。
+ITEM_MAPS.bakedPotato = ITEM_MAPS.potato;
+ITEM_MAPS.poisonousPotato = ITEM_MAPS.potato;
+
 export const ITEM_TONES: Record<string, Record<string, string>> = {
   rawIron: { X: '#bba18c', x: '#e1c6aa' },
   rawGold: { X: '#c99b37', x: '#f7d265' },
@@ -430,6 +450,9 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   meat: { X: '#a04828', x: '#c87a4a', H: '#e8d0b0', o: '#6a2a14' },
   gapple: { X: '#f2c53d', x: '#fff0a0', L: '#5a9e2a' },
   carrot: { X: '#e87a1a', x: '#ffa040', L: '#4a8f2a' },
+  potato: { X: '#d8b45a', x: '#f0d489', o: '#8a6a2a' },
+  bakedPotato: { X: '#c8933f', x: '#e8bb70', o: '#7a5420' },
+  poisonousPotato: { X: '#8a9a3a', x: '#b4c460', o: '#4a5a1a' },
   fish: { X: '#8aa8c8', x: '#b8d0e8', K: '#2a3a4a' },
   snowball: { X: '#e8eef8', x: '#ffffff' },
   egg: { X: '#e8dcc8', x: '#f8f0e0' },
@@ -451,4 +474,6 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   emerald: { X: '#2ac14a', x: '#8af08a', o: '#1a8a30' },
   ingotG: { X: '#f2c53d', x: '#ffe98a', o: '#b8912a' },
   ingotC: { X: '#e08040', x: '#f4b084', o: '#a05828' },
+  hoe: { X: '#9a6b39', x: '#c49a5f', H: '#5a3a1a' },
+  boneMeal: { X: '#e8e4d8', x: '#f8f4e8' },
 };

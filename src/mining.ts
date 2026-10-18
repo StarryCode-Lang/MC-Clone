@@ -9,7 +9,7 @@ interface MiningTool {
 // Java-style base rules, without enchantments or status effects.
 const pickLevels = new Map<number, number>([
   ...[B.STONE, B.COBBLE, B.MOSS_COBBLE, B.STONE_BRICKS, B.BRICKS,
-    B.SANDSTONE, B.COAL_ORE, B.QUARTZ, B.FURNACE].map(id => [id, 1] as [number, number]),
+    B.SANDSTONE, B.COAL_ORE, B.QUARTZ, B.FURNACE, B.FURNACE_PX, B.FURNACE_NX, B.FURNACE_NZ].map(id => [id, 1] as [number, number]),
   ...[B.IRON_ORE, B.COPPER_ORE, B.IRON_BLOCK, B.COPPER_BLOCK].map(id => [id, 2] as [number, number]),
   ...[B.GOLD_ORE, B.DIAMOND_ORE, B.EMERALD_ORE, B.GOLD_BLOCK,
     B.DIAMOND_BLOCK, B.EMERALD_BLOCK].map(id => [id, 3] as [number, number]),
@@ -42,6 +42,7 @@ export function miningSeconds(id: number, tool: MiningTool | null = null, airbor
 export function blockLoot(id: number, tool: MiningTool | null = null, random: () => number = Math.random): { type: number; count: number }[] {
   if (!canHarvest(id, tool)) return [];
   const one = (type: number, count = 1) => type ? [{ type, count }] : [];
+  if (B.isCrop(id)) return B.cropDrops(id, random); // 小麦/胡萝卜/马铃薯：成熟产量与未成熟掉落见 cropDrops
   switch (id) {
     case B.COAL_ORE: return one(B.IT_COAL);
     case B.IRON_ORE: return one(B.IT_RAW_IRON);
@@ -54,7 +55,6 @@ export function blockLoot(id: number, tool: MiningTool | null = null, random: ()
     case B.GLOWSTONE: return one(B.IT_GLOWSTONE_DUST, 2 + Math.floor(random() * 3));
     case B.BOOKSHELF: return one(B.IT_BOOK, 3);
     case B.GRAVEL: return one(random() < 0.1 ? B.IT_FLINT : B.GRAVEL);
-    case B.WHEAT: return [{ type: B.IT_WHEAT, count: 1 }, { type: B.IT_SEEDS, count: 1 + Math.floor(random() * 3) }];
     case B.TALL_GRASS: return tool?.kind === 'shears' ? one(id) : random() < 0.125 ? one(B.IT_SEEDS) : [];
     case B.LEAVES: return tool?.kind === 'shears' ? one(id) : random() < 0.005 ? one(B.IT_APPLE) : [];
     default: return one(B.BLOCKS[id]?.drop || 0);

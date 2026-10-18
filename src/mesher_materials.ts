@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { attribute, clamp, float, fract, max, min, positionLocal, positionWorld, sin, cos, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
 import { atlasTex } from './atlas';
-import { ATLAS_GRID } from './tileuv';
+import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
 
 export const uDayUniform = uniform(new THREE.Color(1, 1, 1));
 const _lightArr = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0));
@@ -39,7 +39,7 @@ function terrainLight(skyv: LightNode, blockv: LightNode, dynLights: boolean) {
 function terrainUV(isWater: boolean) {
   const uvCell = uvAttr();
   // @ts-expect-error @types/three does not carry the explicit attribute node type through fluent TSL operations.
-  const uvMap = attribute('tileOrigin', 'vec2').add(0.25).add(fract(uvCell).mul(0.5)).div(ATLAS_GRID);
+  const uvMap = attribute('tileOrigin', 'vec2').add(0.25).add(fract(uvCell).mul(0.5)).div(vec2(ATLAS_COLS, ATLAS_ROWS));
   if (!isWater) return uvMap;
   return uvMap.add(vec2(
     sin(uTimeUniform.mul(1.3).add(positionWorld.x)).mul(0.0012),

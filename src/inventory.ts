@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { _setAttackT } from './config';
-import { BLOCKS, CANDLE, ITEMS, isItem, isPlant, isTorch, nameOf } from './blocks';
+import { BLOCKS, CANDLE, ITEMS, isItem, isPlant, isTorch, maxStackFor, durabilityFor, nameOf } from './blocks';
 import { atlasCanvas, tileUV } from './atlas';
 import { FACES, matOpaque } from './mesher';
 import { camera } from './render';
@@ -22,8 +22,13 @@ import { addStackAtomic } from './stack_ops';
 export const slots: Array<ItemStack | null> = new Array<ItemStack | null>(9).fill(null);
 export let selIdx = 0;
 export function addItem(type: number) {
-  for (const s of slots) if (s && s.type === type && s.count < 64) { s.count++; updateHotbar(); markSaveDirty(); return true; }
-  for (let i = 0; i < 9; i++) if (!slots[i]) { slots[i] = { type, count: 1 }; updateHotbar(); markSaveDirty(); return true; }
+  const limit = maxStackFor(type);
+  for (const s of slots) if (s && s.type === type && s.count < limit) { s.count++; updateHotbar(); markSaveDirty(); return true; }
+  for (let i = 0; i < 9; i++) if (!slots[i]) {
+    const dur = durabilityFor(type);
+    slots[i] = dur > 0 ? { type, count: 1, dur } : { type, count: 1 };
+    updateHotbar(); markSaveDirty(); return true;
+  }
   return false;
 }
 /**

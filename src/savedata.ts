@@ -31,19 +31,24 @@ export function deserializeEdits(obj: unknown): Map<string, Map<number, number>>
   }
   return edits;
 }
-/* —— 物品格子 ⇄ 紧凑数组（[type,count] 或 0=空）—— */
+/* —— 物品格子 ⇄ 紧凑数组（[type,count] 或 [type,count,dur] 或 0=空）—— */
 export function serializeSlots(slots: Array<ItemStack | null>): SerializedSlot[] {
-  return slots.map(s => (s ? [s.type, s.count] as [number, number] : 0));
+  return slots.map(s => (s ? (s.dur !== undefined ? [s.type, s.count, s.dur] as [number, number, number] : [s.type, s.count] as [number, number]) : 0));
 }
-export function validSlot(e: unknown): e is [number, number] {
-  return Array.isArray(e) && e.length === 2 && Number.isInteger(e[0]) && e[0] >= 0 && e[0] <= 255 && Number.isInteger(e[1]) && e[1] >= 1 && e[1] <= 64;
+export function validSlot(e: unknown): e is [number, number] | [number, number, number] {
+  return Array.isArray(e) && (e.length === 2 || e.length === 3)
+    && Number.isInteger(e[0]) && e[0] >= 0 && e[0] <= 255
+    && Number.isInteger(e[1]) && e[1] >= 1 && e[1] <= 64
+    && (e.length === 2 || (Number.isInteger(e[2]) && (e[2] as number) >= 0));
 }
 export function deserializeSlots(arr: unknown, n = 9): Array<ItemStack | null> {
   const out: Array<ItemStack | null> = new Array(n).fill(null);
   if (Array.isArray(arr)) {
     for (let i = 0; i < Math.min(n, arr.length); i++) {
       const e = arr[i];
-      out[i] = validSlot(e) ? { type: e[0], count: e[1] } : null;
+      if (validSlot(e)) {
+        out[i] = e.length === 3 ? { type: e[0], count: e[1], dur: e[2] } : { type: e[0], count: e[1] };
+      }
     }
   }
   return out;
@@ -51,12 +56,11 @@ export function deserializeSlots(arr: unknown, n = 9): Array<ItemStack | null> {
 /* —— 熔炉状态 ⇄ 紧凑数组（["x,y,z" → [输入,燃料,产出,进度,燃烧剩余,燃烧总量]]，槽位为 [type,count] 或 0）—— */
 export function serializeFurnaces(map: Map<string, FurnaceSave>): Record<string, SerializedFurnace> {
   const out: Record<string, SerializedFurnace> = {};
-  const r2 = (v: number) => Math.round(v * 100) / 100; // 浮点取两位，保持 JSON 稳定
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  const serSlot = (s: ItemStack | null): SerializedSlot => s ? (s.dur !== undefined ? [s.type, s.count, s.dur] : [s.type, s.count]) : 0;
   for (const [k, st] of map) {
     out[k] = [
-      st.i ? [st.i.type, st.i.count] as [number, number] : 0,
-      st.f ? [st.f.type, st.f.count] as [number, number] : 0,
-      st.o ? [st.o.type, st.o.count] as [number, number] : 0,
+      serSlot(st.i), serSlot(st.f), serSlot(st.o),
       r2(st.prog), r2(st.burn), r2(st.burnMax),
     ];
   }
@@ -66,10 +70,13 @@ export function deserializeFurnaces(obj: unknown): Map<string, FurnaceSave> {
   const map = new Map<string, FurnaceSave>();
   if (!obj || typeof obj !== 'object') return map;
   const source = obj as Record<string, unknown>;
-  const slot = (e: unknown): ItemStack | null => (validSlot(e) ? { type: e[0], count: e[1] } : null);
+  const slot = (e: unknown): ItemStack | null => {
+    if (!validSlot(e)) return null;
+    return e.length === 3 ? { type: e[0], count: e[1], dur: e[2] } : { type: e[0], count: e[1] };
+  };
   for (const k in source) {
     const a = source[k];
-    if (!Array.isArray(a) || a.length !== 6) continue; // 损坏条目跳过，不抛异常
+    if (!Array.isArray(a) || a.length !== 6) continue;
     const nums = a.slice(3).map(Number);
     if (!nums.every(Number.isFinite) || nums.some(v => v < 0)) continue;
     map.set(k, { i: slot(a[0]), f: slot(a[1]), o: slot(a[2]), prog: nums[0], burn: nums[1], burnMax: nums[2] || 1 });
@@ -121,6 +128,9 @@ export function validateSaveData(d: unknown): d is SaveData {
   if (!p || typeof p !== 'object') return false;
   const player = p as Record<string, unknown>;
   if (!['x', 'y', 'z', 'yaw', 'pitch', 'health', 'hunger', 'air'].every(k => Number.isFinite(player[k]))) return false;
+  // 饱和度（ver 2 可选字段）：缺省 = 旧档（按原版初始值 5 处理）；存在时必须是 0..20 的有限数
+  if (player.saturation !== undefined
+    && (!Number.isFinite(player.saturation) || (player.saturation as number) < 0 || (player.saturation as number) > 20)) return false;
 
   const slotsValid = (value: unknown, max: number) => Array.isArray(value) && value.length <= max
     && value.every((e: unknown) => e === 0 || validSlot(e));
@@ -154,6 +164,14 @@ export function validateSaveData(d: unknown): d is SaveData {
   if (x.entities !== undefined && (!Array.isArray(x.entities) || x.entities.length > 64 || x.entities.some(e => {
     if (!Array.isArray(e) || (e.length !== 6 && e.length !== 8) || typeof e[0] !== 'string' || e[0].length === 0) return true;
     return !e.slice(1).every(v => Number.isFinite(v));
+  }))) return false;
+  // 流体流动层级（可选：[[x,y,z,level], ...]；坐标须在 16 位打包范围内，层级 1..7）
+  if (x.fluid !== undefined && (!Array.isArray(x.fluid) || x.fluid.length > 65536 || x.fluid.some(e => {
+    if (!Array.isArray(e) || e.length !== 4) return true;
+    const c = e as number[];
+    if (!c.every(Number.isInteger)) return true;
+    return c[0] < -32768 || c[0] > 32767 || c[2] < -32768 || c[2] > 32767 || c[1] < 1 || c[1] > 511
+      || c[3] < 1 || c[3] > 8;
   }))) return false;
   if (x.savedAt !== undefined && !Number.isFinite(x.savedAt)) return false;
   if (x.sel !== undefined && (!Number.isInteger(x.sel) || (x.sel as number) < 0 || (x.sel as number) > 8)) return false;

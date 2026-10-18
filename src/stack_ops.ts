@@ -1,4 +1,5 @@
 import type { ItemStack } from './types';
+import { maxStackFor, durabilityFor } from './blocks';
 
 export const STACK_LIMIT = 64;
 
@@ -7,24 +8,29 @@ export function stackTotal(slots: ReadonlyArray<ItemStack | null>): number {
 }
 
 export function capacityFor(slots: ReadonlyArray<ItemStack | null>, type: number): number {
-  return slots.reduce((capacity, stack) => capacity + (!stack ? STACK_LIMIT : stack.type === type ? Math.max(0, STACK_LIMIT - stack.count) : 0), 0);
+  const limit = maxStackFor(type);
+  return slots.reduce((capacity, stack) => capacity + (!stack ? limit : stack.type === type ? Math.max(0, limit - stack.count) : 0), 0);
 }
 
 export function transferStack(source: Array<ItemStack | null>, sourceIndex: number, target: Array<ItemStack | null>): number {
   const stack = source[sourceIndex];
   if (!stack || stack.count <= 0 || source === target) return 0;
   const before = stack.count;
-  for (const dst of target) {
-    if (!dst || dst.type !== stack.type || dst.count >= STACK_LIMIT) continue;
-    const moved = Math.min(STACK_LIMIT - dst.count, stack.count);
-    dst.count += moved;
-    stack.count -= moved;
-    if (stack.count === 0) break;
+  const limit = maxStackFor(stack.type);
+  // 工具/盔甲（maxStack=1）不合并到已有堆叠，只进空槽
+  if (limit > 1) {
+    for (const dst of target) {
+      if (!dst || dst.type !== stack.type || dst.count >= limit) continue;
+      const moved = Math.min(limit - dst.count, stack.count);
+      dst.count += moved;
+      stack.count -= moved;
+      if (stack.count === 0) break;
+    }
   }
   if (stack.count > 0) {
     const empty = target.indexOf(null);
     if (empty >= 0) {
-      target[empty] = { type: stack.type, count: stack.count };
+      target[empty] = { type: stack.type, count: stack.count, dur: stack.dur };
       stack.count = 0;
     }
   }
@@ -34,18 +40,22 @@ export function transferStack(source: Array<ItemStack | null>, sourceIndex: numb
 
 export function addStackAtomic(slots: Array<ItemStack | null>, type: number, count: number): boolean {
   if (!Number.isInteger(count) || count < 0 || capacityFor(slots, type) < count) return false;
+  const limit = maxStackFor(type);
+  const dur = durabilityFor(type);
   let left = count;
-  for (const stack of slots) {
-    if (!stack || stack.type !== type || stack.count >= STACK_LIMIT) continue;
-    const moved = Math.min(STACK_LIMIT - stack.count, left);
-    stack.count += moved;
-    left -= moved;
-    if (left === 0) return true;
+  if (limit > 1) {
+    for (const stack of slots) {
+      if (!stack || stack.type !== type || stack.count >= limit) continue;
+      const moved = Math.min(limit - stack.count, left);
+      stack.count += moved;
+      left -= moved;
+      if (left === 0) return true;
+    }
   }
   for (let i = 0; i < slots.length && left > 0; i++) {
     if (slots[i]) continue;
-    const moved = Math.min(STACK_LIMIT, left);
-    slots[i] = { type, count: moved };
+    const moved = Math.min(limit, left);
+    slots[i] = dur > 0 ? { type, count: moved, dur } : { type, count: moved };
     left -= moved;
   }
   return left === 0;

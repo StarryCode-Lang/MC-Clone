@@ -22,6 +22,7 @@ import { locked } from './input';
 import { camDir, updateInteraction } from './interaction';
 import { updateFurnaces } from './furnace';
 import { updateFluid } from './fluid';
+import { updateCrops } from './crops';
 import { updateDebug, updateStatusUI, waterOverlayEl } from './survival';
 import { touchPlaying } from './touch';
 import { updateWonderFx } from './wonder_fx';
@@ -179,6 +180,7 @@ function animate() {
     updateMobs(dt);
     updateFurnaces(dt); // 熔炉实时冶炼（暂停时停止）
     updateFluid(dt);    // 简化流体 tick（有界队列；仅玩家改动触发，世界生成不受影响）
+    updateCrops(dt);    // 耕地湿度 / 作物生长 tick（登记制有界批处理；暂停时停止）
     updateStatusUI();
   }
   updateDebug(dt);
