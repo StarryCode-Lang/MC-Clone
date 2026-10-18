@@ -11,3 +11,4 @@ rust/mcvoxel/target/
 *.rej
 .cache/
 tmp/
+.workbuddy-ai/
