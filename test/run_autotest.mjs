@@ -105,6 +105,7 @@ try {
   const out = await new Promise((resolve, reject) => {
     execFile(browser, [
       '--headless=new',
+    '--no-proxy-server',
       `--user-data-dir=${profile}`,
       '--no-first-run',
       '--enable-unsafe-swiftshader',

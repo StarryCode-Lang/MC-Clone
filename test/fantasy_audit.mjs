@@ -37,7 +37,8 @@ try {
   await fs.mkdir(out, { recursive: true });
   await until(async () => (await fetch(`http://localhost:${port}`)).ok);
   browser = spawn(chrome, [
-    '--headless=new', `--user-data-dir=${profile}`, `--remote-debugging-port=${debug}`,
+    '--headless=new',
+    '--no-proxy-server', `--user-data-dir=${profile}`, `--remote-debugging-port=${debug}`,
     '--no-first-run', '--enable-unsafe-swiftshader', '--window-size=1365,900', 'about:blank',
   ], { stdio: 'ignore', windowsHide: true });
   const page = await until(async () => {

@@ -21,7 +21,8 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,ms=45000) { const end=Date.now()+ms; while(Date.now()<end){try{const r=await fn();if(r)return r;}catch{} await pause(250);}throw Error('timeout'); }
 try {
   await until(async()=> (await fetch(`http://localhost:${port}`)).ok);
-  browser=spawn(chrome,['--headless=new',`--user-data-dir=${profile}`,`--remote-debugging-port=${debug}`,'--no-first-run','--enable-unsafe-swiftshader','--window-size=1365,900','about:blank'],{stdio:'ignore',windowsHide:true});
+  browser=spawn(chrome,['--headless=new',
+    '--no-proxy-server',`--user-data-dir=${profile}`,`--remote-debugging-port=${debug}`,'--no-first-run','--enable-unsafe-swiftshader','--window-size=1365,900','about:blank'],{stdio:'ignore',windowsHide:true});
   const pages=await until(async()=>{const p=await (await fetch(`http://localhost:${debug}/json`)).json(); return p.find(x=>x.type==='page');});
   ws=new WebSocket(pages.webSocketDebuggerUrl);
   await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});

@@ -42,7 +42,8 @@ let socket;
 
 try {
   await until(async () => (await fetch(base)).ok);
-  browser = spawn(chrome, ['--headless=new', '--no-first-run', '--enable-unsafe-swiftshader',
+  browser = spawn(chrome, ['--headless=new',
+    '--no-proxy-server', '--no-first-run', '--enable-unsafe-swiftshader',
     `--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
   const page = await until(async () => {
     const pages = await (await fetch(`http://localhost:${debugPort}/json`)).json();

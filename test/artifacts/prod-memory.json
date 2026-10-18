@@ -1,0 +1,278 @@
+{
+  "url": "http://127.0.0.1:8799",
+  "minutes": 5,
+  "samples": [
+    {
+      "minute": 1,
+      "heapUsed": 50666560,
+      "heapTotal": 120381440,
+      "layoutCount": 44,
+      "scriptDuration": 9.938871,
+      "chunks": 951,
+      "inGame": true
+    },
+    {
+      "minute": 2,
+      "heapUsed": 80488896,
+      "heapTotal": 126898176,
+      "layoutCount": 78,
+      "scriptDuration": 18.053743,
+      "chunks": 917,
+      "inGame": true
+    },
+    {
+      "minute": 3,
+      "heapUsed": 48646596,
+      "heapTotal": 118870016,
+      "layoutCount": 112,
+      "scriptDuration": 25.603162,
+      "chunks": 1053,
+      "inGame": true
+    },
+    {
+      "minute": 4,
+      "heapUsed": 42677264,
+      "heapTotal": 132366336,
+      "layoutCount": 145,
+      "scriptDuration": 33.654135,
+      "chunks": 1171,
+      "inGame": true
+    },
+    {
+      "minute": 5,
+      "heapUsed": 72823908,
+      "heapTotal": 135925760,
+      "layoutCount": 179,
+      "scriptDuration": 41.392097,
+      "chunks": 1116,
+      "inGame": true
+    },
+    {
+      "minute": 6,
+      "heapUsed": 83464148,
+      "heapTotal": 150593536,
+      "layoutCount": 214,
+      "scriptDuration": 48.295602,
+      "chunks": 1062,
+      "inGame": true
+    },
+    {
+      "minute": 7,
+      "heapUsed": 162262080,
+      "heapTotal": 217456640,
+      "layoutCount": 248,
+      "scriptDuration": 56.558857,
+      "chunks": 1081,
+      "inGame": true
+    },
+    {
+      "minute": 8,
+      "heapUsed": 131960696,
+      "heapTotal": 183328768,
+      "layoutCount": 282,
+      "scriptDuration": 63.402367,
+      "chunks": 1160,
+      "inGame": true
+    },
+    {
+      "minute": 9,
+      "heapUsed": 95319928,
+      "heapTotal": 170553344,
+      "layoutCount": 315,
+      "scriptDuration": 71.384019,
+      "chunks": 1110,
+      "inGame": true
+    },
+    {
+      "minute": 10,
+      "heapUsed": 142848620,
+      "heapTotal": 221552640,
+      "layoutCount": 349,
+      "scriptDuration": 79.543692,
+      "chunks": 1032,
+      "inGame": true
+    },
+    {
+      "minute": 11,
+      "heapUsed": 109332828,
+      "heapTotal": 179007488,
+      "layoutCount": 383,
+      "scriptDuration": 88.58846,
+      "chunks": 1140,
+      "inGame": true
+    },
+    {
+      "minute": 12,
+      "heapUsed": 74896444,
+      "heapTotal": 165216256,
+      "layoutCount": 416,
+      "scriptDuration": 97.248055,
+      "chunks": 1113,
+      "inGame": true
+    },
+    {
+      "minute": 13,
+      "heapUsed": 168489000,
+      "heapTotal": 234258432,
+      "layoutCount": 451,
+      "scriptDuration": 106.459203,
+      "chunks": 1080,
+      "inGame": true
+    },
+    {
+      "minute": 14,
+      "heapUsed": 146786536,
+      "heapTotal": 211398656,
+      "layoutCount": 484,
+      "scriptDuration": 114.8236,
+      "chunks": 1015,
+      "inGame": true
+    },
+    {
+      "minute": 15,
+      "heapUsed": 98478096,
+      "heapTotal": 177774592,
+      "layoutCount": 518,
+      "scriptDuration": 123.58593,
+      "chunks": 1085,
+      "inGame": true
+    },
+    {
+      "minute": 16,
+      "heapUsed": 141761736,
+      "heapTotal": 200957952,
+      "layoutCount": 550,
+      "scriptDuration": 131.901984,
+      "chunks": 1197,
+      "inGame": true
+    },
+    {
+      "minute": 17,
+      "heapUsed": 105245156,
+      "heapTotal": 190943232,
+      "layoutCount": 582,
+      "scriptDuration": 140.158747,
+      "chunks": 1052,
+      "inGame": true
+    },
+    {
+      "minute": 18,
+      "heapUsed": 231633660,
+      "heapTotal": 298692608,
+      "layoutCount": 615,
+      "scriptDuration": 148.948054,
+      "chunks": 1062,
+      "inGame": true
+    },
+    {
+      "minute": 19,
+      "heapUsed": 231066628,
+      "heapTotal": 311443456,
+      "layoutCount": 649,
+      "scriptDuration": 158.031354,
+      "chunks": 1180,
+      "inGame": true
+    },
+    {
+      "minute": 20,
+      "heapUsed": 159600616,
+      "heapTotal": 228732928,
+      "layoutCount": 682,
+      "scriptDuration": 166.479203,
+      "chunks": 1116,
+      "inGame": true
+    },
+    {
+      "minute": 21,
+      "heapUsed": 127697572,
+      "heapTotal": 225366016,
+      "layoutCount": 717,
+      "scriptDuration": 173.974869,
+      "chunks": 1062,
+      "inGame": true
+    },
+    {
+      "minute": 22,
+      "heapUsed": 217011428,
+      "heapTotal": 273526784,
+      "layoutCount": 750,
+      "scriptDuration": 182.64157,
+      "chunks": 1102,
+      "inGame": true
+    },
+    {
+      "minute": 23,
+      "heapUsed": 146047088,
+      "heapTotal": 241459200,
+      "layoutCount": 784,
+      "scriptDuration": 191.037341,
+      "chunks": 1160,
+      "inGame": true
+    },
+    {
+      "minute": 24,
+      "heapUsed": 178074252,
+      "heapTotal": 256684032,
+      "layoutCount": 817,
+      "scriptDuration": 199.182571,
+      "chunks": 1110,
+      "inGame": true
+    },
+    {
+      "minute": 25,
+      "heapUsed": 259596276,
+      "heapTotal": 342827008,
+      "layoutCount": 851,
+      "scriptDuration": 207.919231,
+      "chunks": 1041,
+      "inGame": true
+    },
+    {
+      "minute": 26,
+      "heapUsed": 222596412,
+      "heapTotal": 279080960,
+      "layoutCount": 884,
+      "scriptDuration": 216.819008,
+      "chunks": 1140,
+      "inGame": true
+    },
+    {
+      "minute": 27,
+      "heapUsed": 230514676,
+      "heapTotal": 295006208,
+      "layoutCount": 917,
+      "scriptDuration": 225.353073,
+      "chunks": 1113,
+      "inGame": true
+    },
+    {
+      "minute": 28,
+      "heapUsed": 132672296,
+      "heapTotal": 229240832,
+      "layoutCount": 951,
+      "scriptDuration": 234.415452,
+      "chunks": 1086,
+      "inGame": true
+    },
+    {
+      "minute": 29,
+      "heapUsed": 180247752,
+      "heapTotal": 245116928,
+      "layoutCount": 983,
+      "scriptDuration": 242.318462,
+      "chunks": 984,
+      "inGame": true
+    },
+    {
+      "minute": 30,
+      "heapUsed": 199053732,
+      "heapTotal": 263897088,
+      "layoutCount": 1015,
+      "scriptDuration": 250.724326,
+      "chunks": 1074,
+      "inGame": true
+    }
+  ],
+  "plateau": 170657927,
+  "generatedAt": "2026-10-16T11:15:22.158Z"
+}
