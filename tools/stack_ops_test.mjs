@@ -1,5 +1,28 @@
+// 物品转移与合成事务：先用 rolldown 打包 src/stack_ops.ts（含运行时 ./blocks 依赖，
+// 且 blocks→config 顶层引用浏览器全局），再在 shim 环境下执行断言。
+import { rolldown } from 'rolldown';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import path from 'node:path';
 import assert from 'node:assert/strict';
-import { craftStacksAtomic, stackTotal, transferStack } from '../src/stack_ops.ts';
+
+const built = await rolldown({ input: 'src/stack_ops.ts', platform: 'node' });
+const result = await built.generate({ format: 'esm', banner: `
+globalThis.location = new URL('http://localhost/?seed=1337');
+globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+globalThis.window = globalThis;
+` });
+const output = path.resolve('node_modules/.tmp/stack-ops.mjs');
+await mkdir(path.dirname(output), { recursive: true });
+await writeFile(output, result.output[0].code);
+await built.close();
+let mod;
+try {
+  mod = await import(pathToFileURL(output).href);
+} finally {
+  await rm(output, { force: true });
+}
+const { craftStacksAtomic, stackTotal, transferStack } = mod;
 
 let checks = 0;
 const check = (condition, message) => { checks++; assert.ok(condition, message); };
