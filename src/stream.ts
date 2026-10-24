@@ -10,6 +10,7 @@ import { FANTASY_WORLD } from './config';
  * - 传输全部走 transferable（零拷贝移交）
  */
 import { chunks, ckey, chunkEdits, getChunk } from './world';
+import { terrainMeshPoolStats } from './mesh_pool';
 import type { Chunk } from './chunktypes';
 import { buildChunkMesh, markFarDirty, NEAR_R, applyMeshResult } from './mesher';
 import { relightRegion } from './lighting';
@@ -435,10 +436,21 @@ export function streamDiagnostics() {
     workers: stream.workers.length,
     workerInflight: stream.workers.map((w) => w._inflight | 0),
     queues: { gen: stream.genDone.length, mesh: stream.meshQueue.length, light: stream.lightPending.size },
+    // 长测排查用：这几个 Map/Set 若随区块数增长而不清理，就是稳定的泄漏源
+    maps: {
+      meshVer: stream.meshVer.size,
+      inflightGen: stream.inflightGen.size,
+      meshQueued: stream.meshQueued.size,
+      cver: stream.workers.map((w) => w._cver?.size ?? 0),
+      requests: stream.workers.map((w) => w._requests?.size ?? 0),
+      pending: stream.workers.map((w) => w._pending?.size ?? 0),
+    },
     stats: {
       ...stream.stats,
       dispatches: { ...stream.stats.dispatches },
     },
+    // 地形网格池：creates 不随探索增长才说明 Mesh 真的被复用了（RenderObject 不再累积）
+    terrainMeshes: terrainMeshPoolStats(),
   };
 }
 

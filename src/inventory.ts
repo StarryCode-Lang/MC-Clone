@@ -9,8 +9,9 @@ import { atlasCanvas, tileUV } from './atlas';
 import { FACES, matOpaque } from './mesher';
 import { camera } from './render';
 import { iconFor, itemSpriteMaterial, itemSpriteGeometry } from './creative';
-import { buildItemModel } from './menus';
-import { armR, headPivot } from './steve';
+import { armR } from './steve';
+import { setArmorVisual } from './steve';
+import { ARMOR_SLOT_COUNT, armorSlots } from './armor';
 import { markSaveDirty } from './savedata';
 import type { ItemStack } from './types';
 import { addStackAtomic } from './stack_ops';
@@ -176,53 +177,72 @@ export function blockGeo(type: number) {
 }
 export let heldItemModel: THREE.Object3D | null = null;
 export let handItemModel: THREE.Object3D | null = null;
-export let helmetOnHead: THREE.Object3D | null = null;
-function disposeOwnedModel(model: THREE.Object3D | null | undefined) {
-  if (!model) return;
-  model.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    if (o.geometry) o.geometry.dispose();
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    for (const mat of mats) if (mat) mat.dispose();
-  });
+/** 已装备护甲在第三人称模型上的外观（盒子只建一次，见 steve.setArmorVisual）。 */
+export function refreshArmorVisuals() {
+  for (let i = 0; i < ARMOR_SLOT_COUNT; i++) {
+    const s = armorSlots[i];
+    setArmorVisual(i, s ? (ITEMS[s.type]?.col ?? 0xffffff) : null);
+  }
+}
+/* 手持模型只建一次，之后只换 geometry / material。
+ * 每次切换快捷栏都 new Mesh 会让 three 的 RenderObject 缓存累积（切 100 次 = 100 条），
+ * 与地形网格同一个问题，见 mesh_pool.ts 的说明。 */
+function ensureHeldModels() {
+  if (!heldItemModel) {
+    heldItemModel = new THREE.Mesh(new THREE.BufferGeometry());
+    heldGroup.add(heldItemModel);
+  }
+  if (!heldMesh) {
+    heldMesh = new THREE.Mesh(new THREE.BufferGeometry(), matOpaque);
+    heldGroup.add(heldMesh);
+  }
+  if (!handItemModel) {
+    handItemModel = new THREE.Mesh(new THREE.BufferGeometry());
+    armR.add(handItemModel);
+  }
 }
 export function updateHeld() {
-  if (heldMesh) { heldGroup.remove(heldMesh); heldMesh = null; }
-  if (heldItemModel) { heldGroup.remove(heldItemModel); heldItemModel = null; }
-  if (handItemModel) { armR.remove(handItemModel); handItemModel = null; }
-  if (helmetOnHead) { headPivot.remove(helmetOnHead); disposeOwnedModel(helmetOnHead); helmetOnHead = null; }
+  ensureHeldModels();
+  const heldSprite = heldItemModel as THREE.Mesh;
+  const handMesh = handItemModel as THREE.Mesh;
+  refreshArmorVisuals();
   const s = slots[selIdx];
-  if (!s) return;
+  if (!s) {
+    heldSprite.visible = false; heldMesh!.visible = false; handMesh.visible = false;
+    return;
+  }
   if (isItem(s.type) || isTorch(s.type) || isPlant(s.type) || s.type === CANDLE) {
     // 手持物品/火把 = 物品栏同款像素贴图，竖直握持（微微内倾，官方持握姿势）
-    heldItemModel = new THREE.Mesh(itemSpriteGeometry(s.type), itemSpriteMaterial(s.type));
-    heldItemModel.rotation.set(-0.12, -0.55, -0.1);
-    heldGroup.add(heldItemModel);
-    handItemModel = new THREE.Mesh(itemSpriteGeometry(s.type), itemSpriteMaterial(s.type));
-    handItemModel.scale.setScalar(0.6);
-    handItemModel.position.set(0, -0.58, -0.12);
-    handItemModel.rotation.set(0.2, 0, 0.05);
-    armR.add(handItemModel);
-    if (isItem(s.type) && ITEMS[s.type].kind === 'helmet') {
-      helmetOnHead = buildItemModel(s.type);
-      helmetOnHead.position.set(0, 0.34, 0);
-      helmetOnHead.scale.setScalar(1.12);
-      headPivot.add(helmetOnHead);
-    }
+    const geo = itemSpriteGeometry(s.type)!, mat = itemSpriteMaterial(s.type)!;
+    heldSprite.geometry = geo; heldSprite.material = mat;
+    heldSprite.position.set(0, 0, 0); heldSprite.scale.setScalar(1);
+    heldSprite.rotation.set(-0.12, -0.55, -0.1);
+    heldSprite.visible = true;
+    heldMesh!.visible = false;
+    handMesh.geometry = geo; handMesh.material = mat;
+    handMesh.scale.setScalar(0.6);
+    handMesh.position.set(0, -0.58, -0.12);
+    handMesh.rotation.set(0.2, 0, 0.05);
+    handMesh.visible = true;
   } else {
-    heldMesh = new THREE.Mesh(blockGeo(s.type), matOpaque);
-    heldMesh.scale.setScalar(0.5);
-    heldGroup.add(heldMesh);
-    handItemModel = new THREE.Mesh(blockGeo(s.type), matOpaque);
-    handItemModel.scale.setScalar(0.42);
-    handItemModel.position.set(0, -0.68, -0.14);
-    handItemModel.rotation.set(0.2, 0.6, 0);
-    armR.add(handItemModel);
+    const geo = blockGeo(s.type)!, mesh = heldMesh!;
+    mesh.geometry = geo; mesh.material = matOpaque;
+    mesh.scale.setScalar(0.5);
+    mesh.position.set(0, 0, 0);
+    mesh.rotation.set(0, 0, 0);
+    mesh.visible = true;
+    heldSprite.visible = false;
+    handMesh.geometry = geo; handMesh.material = matOpaque;
+    handMesh.scale.setScalar(0.42);
+    handMesh.position.set(0, -0.68, -0.14);
+    handMesh.rotation.set(0.2, 0.6, 0);
+    handMesh.visible = true;
   }
 }
 const _origSelect = selectSlot;
 selectSlot = function (i) { _origSelect(i); updateHeld(); };
-updateHeld();
+/* 首次 updateHeld 由 main 的 bootstrap 调用：本模块在循环依赖里可能早于 mesher 求值，
+ * 这里直接调用会读到尚在 TDZ 的 matOpaque。 */
 export function swing() { swingT = 1; _setAttackT(0.3); }
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */

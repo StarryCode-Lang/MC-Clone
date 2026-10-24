@@ -43,6 +43,7 @@
     width:384px; height:44px; pointer-events:none; }
   .statRow { position:absolute; display:flex; gap:1px; }
   #hearts { left:0; bottom:0; }
+  #armorRow { left:0; bottom:24px; }
   #hunger { right:0; bottom:0; flex-direction:row-reverse; }
   #airRow { right:0; bottom:24px; flex-direction:row-reverse; }
   .statRow canvas { width:18px; height:16px; image-rendering:pixelated; }
@@ -95,6 +96,13 @@
   #chestCursor { position:fixed; width:40px; height:40px; pointer-events:none; z-index:60;
     image-rendering:pixelated; display:none; }
   #craftList { display:flex; flex-direction:column; gap:4px; min-width:360px; max-height:52vh; overflow:auto; }
+  #armorSlots { display:grid; grid-template-columns:repeat(4,54px); gap:4px; }
+  #armorSlots .armorSlot { width:54px; height:54px; background:rgba(0,0,0,0.45); border:2px solid #5a5a5a;
+    position:relative; cursor:pointer; }
+  #armorSlots .armorSlot:hover { border-color:#fff; background:rgba(255,255,255,0.12); }
+  #armorSlots .armorSlot canvas { width:50px; height:50px; image-rendering:pixelated; }
+  #armorSlots .armorSlot.empty::after { content:attr(data-hint); position:absolute; inset:0; display:flex;
+    align-items:center; justify-content:center; color:#6a6a7a; font-size:11px; }
   .craftRow { display:flex; align-items:center; gap:10px; padding:6px 10px;
     background:rgba(0,0,0,0.4); border:2px solid #5a5a5a; cursor:pointer; }
   .craftRow:hover { border-color:#fff; background:rgba(255,255,255,0.12); }
@@ -159,6 +167,7 @@
   <div id="tooltip"></div>
   <div id="hotbar"></div>
   <div id="status">
+    <div class="statRow" id="armorRow"></div>
     <div class="statRow" id="hearts"></div>
     <div class="statRow" id="airRow"></div>
     <div class="statRow" id="hunger"></div>
@@ -187,6 +196,7 @@
   <canvas id="chestCursor" width="40" height="40"></canvas>
   <div id="craftPanel">
     <div class="invTitle" id="craftTitleEl">合 成</div>
+    <div id="armorSlots"></div>
     <div id="craftList"></div>
     <div class="invHint" id="craftHintEl"></div>
   </div>

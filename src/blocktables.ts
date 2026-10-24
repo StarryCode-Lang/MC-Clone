@@ -35,8 +35,80 @@ export const POTATO_S0 = 77, POTATO_S1 = 78, POTATO_S2 = 79, POTATO_S3 = 80;
 export const POTATO_S4 = 81, POTATO_S5 = 82, POTATO_S6 = 83, POTATO_S7 = 84;
 /* ---- 熔炉朝向（C02：正面 = 炉口所在面；FURNACE(47) 正面为 +z，追加另外三个方向）---- */
 export const FURNACE_PX = 85, FURNACE_NX = 86, FURNACE_NZ = 87; // 正面 +z 复用 FURNACE(47)
-/** 熔炉（任意朝向；正面朝向由方块 ID 编码）。 */
-export const isFurnace = (t: number): boolean => t === FURNACE || (t >= FURNACE_PX && t <= FURNACE_NZ);
+/* ---- 箱子朝向（C02：正面 = 带锁扣的一面，放置时朝玩家；CHEST(29) 正面为 +z）---- */
+export const CHEST_PX = 88, CHEST_NX = 89, CHEST_NZ = 90;
+/* ---- 熔炉燃烧态（C02：燃烧中炉口发光，发出 13 级方块光；熄火恢复普通朝向 ID）---- */
+export const FURNACE_LIT = 91, FURNACE_LIT_PX = 92, FURNACE_LIT_NX = 93, FURNACE_LIT_NZ = 94;
+/* ---- 床（C02：双格 = 床头 + 床脚；facing 0=+z 1=+x 2=-z 3=-x，方向由床脚指向床头）----
+ * 既有 BED(46) 保持「床脚、朝 +z」语义（旧存档与旧放置路径继续有效）。 */
+export const BED_HEAD = 95, BED_HEAD_PX = 96, BED_HEAD_NX = 97, BED_HEAD_NZ = 98;
+export const BED_PX = 99, BED_NX = 100, BED_NZ = 101;
+
+/** 熔炉燃烧态（任意朝向）。 */
+export const isLitFurnace = (t: number): boolean => t >= FURNACE_LIT && t <= FURNACE_LIT_NZ;
+/** 熔炉（任意朝向、任意燃烧态；正面朝向由方块 ID 编码）。 */
+export const isFurnace = (t: number): boolean =>
+  t === FURNACE || (t >= FURNACE_PX && t <= FURNACE_NZ) || isLitFurnace(t);
+/** 熔炉 → 点燃态（保持朝向）。 */
+export const furnaceLitOf = (t: number): number => {
+  if (t === FURNACE) return FURNACE_LIT;
+  if (t === FURNACE_PX) return FURNACE_LIT_PX;
+  if (t === FURNACE_NX) return FURNACE_LIT_NX;
+  if (t === FURNACE_NZ) return FURNACE_LIT_NZ;
+  return t;
+};
+/** 熔炉 → 熄灭态（保持朝向）。 */
+export const furnaceUnlitOf = (t: number): number => {
+  if (t === FURNACE_LIT) return FURNACE;
+  if (t === FURNACE_LIT_PX) return FURNACE_PX;
+  if (t === FURNACE_LIT_NX) return FURNACE_NX;
+  if (t === FURNACE_LIT_NZ) return FURNACE_NZ;
+  return t;
+};
+/** 熔炉炉口朝外的水平方向（火苗粒子定位；燃烧态沿用熄灭态的朝向）。 */
+export function furnaceFrontDir(t: number): [number, number] {
+  const u = furnaceUnlitOf(t);
+  if (u === FURNACE_PX) return [1, 0];
+  if (u === FURNACE_NX) return [-1, 0];
+  if (u === FURNACE_NZ) return [0, -1];
+  return [0, 1];
+}
+/** 箱子（任意朝向）。 */
+export const isChest = (t: number): boolean => t === CHEST || (t >= CHEST_PX && t <= CHEST_NZ);
+/** 放置箱子时的朝向 ID：正面（锁扣）朝玩家，即视线水平方向的相反侧。 */
+export const chestFacingId = (dx: number, dz: number): number =>
+  Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? CHEST_NX : CHEST_PX) : (dz > 0 ? CHEST_NZ : CHEST);
+/** 箱子正面朝外的水平方向（供开盖动画决定铰链位置）。 */
+export function chestFrontDir(t: number): [number, number] {
+  if (t === CHEST_PX) return [1, 0];
+  if (t === CHEST_NX) return [-1, 0];
+  if (t === CHEST_NZ) return [0, -1];
+  return [0, 1];
+}
+/** 床（任意半部、任意朝向）。 */
+export const isBed = (t: number): boolean => t === BED || (t >= BED_HEAD && t <= BED_NZ);
+/** 床的该格是否为床头（有枕头的一格）。 */
+export const bedIsHead = (t: number): boolean => t >= BED_HEAD && t <= BED_HEAD_NZ;
+/** 床朝向（0=+z 1=+x 2=-z 3=-x，由床脚指向床头）。 */
+export function bedFacingOf(t: number): number {
+  if (t === BED || t === BED_HEAD) return 0;
+  if (t === BED_PX || t === BED_HEAD_PX) return 1;
+  if (t === BED_NZ || t === BED_HEAD_NZ) return 2;
+  return 3; // BED_NX / BED_HEAD_NX
+}
+/** (朝向, 是否床头) → 方块 ID。 */
+export function bedOf(facing: number, head: boolean): number {
+  const f = ((facing % 4) + 4) % 4;
+  if (f === 0) return head ? BED_HEAD : BED;
+  if (f === 1) return head ? BED_HEAD_PX : BED_PX;
+  if (f === 2) return head ? BED_HEAD_NZ : BED_NZ;
+  return head ? BED_HEAD_NX : BED_NX;
+}
+/** 朝向 → 单位方向（床脚指向床头）。 */
+export const BED_DIR: ReadonlyArray<readonly [number, number]> = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+/** 水平方向 → 最近的床朝向。 */
+export const bedFacingFromDir = (dx: number, dz: number): number =>
+  Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? 1 : 3) : (dz > 0 ? 0 : 2);
 /** 耕地（任意湿度状态）。 */
 export const isFarmland = (t: number): boolean => t >= FARMLAND && t <= FARMLAND_M7;
 /** 湿度 → 耕地 ID（0=干 … 7=湿）。 */
@@ -105,6 +177,9 @@ export const OPAQUE_IDS = [
   ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF,
   WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA,
   GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK,
+  CHEST_PX, CHEST_NX, CHEST_NZ, // 箱子朝向（C02）
+  FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, // 熔炉燃烧态（C02）
+  BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, // 双格床（C02）
   ...Array.from({ length: 8 }, (_, i) => FARMLAND + i), // 耕地湿度 0-7（整格实心简化）
 ];
 export const OPAQUE_SET = new Set(OPAQUE_IDS);
@@ -120,6 +195,8 @@ export const EMISSION_TABLE: Record<number, number> = {
   [CANDLE]: 3,
   [LAVA]: 15,
   [TORCH]: 14, [TORCH_PX]: 14, [TORCH_NX]: 14, [TORCH_PZ]: 14, [TORCH_NZ]: 14,
+  // 燃烧中的熔炉：官方亮度 13（Block light 13）
+  [FURNACE_LIT]: 13, [FURNACE_LIT_PX]: 13, [FURNACE_LIT_NX]: 13, [FURNACE_LIT_NZ]: 13,
 };
 
 /* ---- wasm 内核 flags 位域 ---- */

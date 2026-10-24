@@ -1,0 +1,109 @@
+/* 我的世界 — 网页版
+ * 状态效果（官方 Effect 子集：中毒 / 再生 / 伤害吸收 / 饥饿）
+ *
+ * 数值口径（Java 版，普通难度）：
+ * - 中毒 Poison：每 25 tick（1.25s）扣 1 点血，**不会致死**（最低留 1 点）；等级每 +1 间隔减半。
+ * - 再生 Regeneration：每 50 tick（2.5s）回 1 点血；等级每 +1 间隔减半。
+ * - 伤害吸收 Absorption：吸收点数 = 4 × 等级，受伤时先扣吸收再扣血，到期归零。
+ * - 饥饿 Hunger：每 tick 增加 exhaustion 0.005 × 等级 → 每秒 0.1 点 exhaustion，
+ *   4 点 exhaustion 折 1 点饥饿值，因此每秒约 0.025 点饥饿（本项目直接用 drainFood 折算）。
+ *
+ * 边界：效果不写入存档（重载后清空）；没有 HUD 图标与粒子，只在调试行显示；
+ * 未实现抗性/跳跃提升/速度等其余效果，也没有牛奶清除与药水来源。
+ */
+import { creative, dead } from './config';
+import { drainFood, player } from './player';
+
+export interface ActiveEffect { id: string; t: number; amp: number }
+
+export const activeEffects: ActiveEffect[] = [];
+/** 伤害吸收剩余点数（受伤先扣这里）。 */
+let absorption = 0;
+/** 每个效果的下一次结算计时（秒）。 */
+const tickT: Record<string, number> = {};
+
+/** 中毒结算间隔（秒）。amp = 等级 - 1。 */
+export function poisonInterval(amp: number) { return 1.25 / (1 + Math.max(0, amp)); }
+/** 再生结算间隔（秒）。 */
+export function regenInterval(amp: number) { return 2.5 / (1 + Math.max(0, amp)); }
+/** 伤害吸收点数（官方 4 点/级）。 */
+export function absorptionFor(amp: number) { return 4 * (1 + Math.max(0, amp)); }
+/** 饥饿效果每秒折算的饥饿点数（官方 exhaustion 0.005/tick，4 点折 1 点饥饿）。 */
+export function hungerDrainPerSecond(amp: number) { return 0.005 * (1 + Math.max(0, amp)) * 20 / 4; }
+
+export function addEffect(id: string, seconds: number, amp = 0) {
+  if (!(seconds > 0)) return;
+  const cur = activeEffects.find(e => e.id === id);
+  if (cur) {
+    // 官方：同效果取更长的剩余时间与更高的等级
+    cur.t = Math.max(cur.t, seconds);
+    cur.amp = Math.max(cur.amp, amp);
+  } else {
+    activeEffects.push({ id, t: seconds, amp });
+    tickT[id] = 0;
+  }
+  if (id === 'absorption') absorption = Math.max(absorption, absorptionFor(amp));
+}
+
+export function clearEffects() {
+  activeEffects.length = 0;
+  absorption = 0;
+  for (const k in tickT) delete tickT[k];
+}
+
+export function effectRemaining(id: string) {
+  return activeEffects.find(e => e.id === id)?.t ?? 0;
+}
+export function effectAmp(id: string) {
+  return activeEffects.find(e => e.id === id)?.amp ?? 0;
+}
+export function absorptionPoints() { return absorption; }
+
+/** 受伤前的吸收结算：返回剩余应扣的生命值。 */
+export function absorbDamage(n: number) {
+  if (absorption <= 0 || n <= 0) return n;
+  const used = Math.min(absorption, n);
+  absorption -= used;
+  if (absorption <= 0) {
+    absorption = 0;
+    const i = activeEffects.findIndex(e => e.id === 'absorption');
+    if (i >= 0) activeEffects.splice(i, 1);
+  }
+  return n - used;
+}
+
+export function updateEffects(dt: number) {
+  if (dt <= 0) return;
+  if (creative || dead) return;
+  for (let i = activeEffects.length - 1; i >= 0; i--) {
+    const e = activeEffects[i];
+    e.t -= dt;
+    if (e.t <= 0) {
+      if (e.id === 'absorption') absorption = 0;
+      activeEffects.splice(i, 1);
+      delete tickT[e.id];
+      continue;
+    }
+    if (e.id === 'poison') {
+      tickT.poison = (tickT.poison ?? 0) - dt;
+      if (tickT.poison <= 0) {
+        tickT.poison = poisonInterval(e.amp);
+        // 官方：中毒不会致死，最低留 1 点血
+        if (player.health > 1) player.health = Math.max(1, player.health - 1);
+      }
+    } else if (e.id === 'regeneration') {
+      tickT.regeneration = (tickT.regeneration ?? 0) - dt;
+      if (tickT.regeneration <= 0) {
+        tickT.regeneration = regenInterval(e.amp);
+        if (player.health < 20) player.health = Math.min(20, player.health + 1);
+      }
+    } else if (e.id === 'hunger') {
+      drainFood(hungerDrainPerSecond(e.amp) * dt);
+    }
+  }
+}
+
+/** 调试/HUD 用的紧凑描述（无效果时返回空串）。 */
+export function effectSummary() {
+  return activeEffects.map(e => `${e.id}${e.amp > 0 ? ' ' + (e.amp + 1) : ''} ${e.t.toFixed(0)}s`).join(', ');
+}

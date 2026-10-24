@@ -1,25 +1,34 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
-import { AUTOTEST, H, PH, PW, _setCreative, _setFlying, _setLastPC, _setPendingIdx, creative, dayTime } from './config';
-import { AIR, BLOCKS, CANDLE, CARROT_S0, CARROT_S7, DIRT, FARMLAND_M7, FURNACE, FURNACE_NX, GLOWSTONE, GRASS, IRON_ORE, IT_APPLE, IT_CARROT, IT_COAL, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_POTATO, IT_SEEDS, IT_WHEAT, POTATO_S0, POTATO_S7, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, cropKindOf, cropStageOf } from './blocks';
+import { AUTOTEST, H, PH, PW, _setCreative, _setFlying, _setLastPC, _setPendingIdx, creative, dayTime, settings } from './config';
+import { AIR, BED, BED_HEAD_PX, BED_PX, BLOCKS, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, IRON_ORE, IT_APPLE, IT_CARROT, IT_COAL, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_MUTTON_RAW, IT_POTATO, IT_SEEDS, IT_WHEAT, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, POTATO_S0, POTATO_S7, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
-import { buildChunkMesh } from './mesher';
-import { scene } from './render';
+import { buildChunkMesh, disposeMeshGeo } from './mesher';
+import { terrainMeshPoolStats } from './mesh_pool';
+import { camera, scene } from './render';
 import { W } from './wasm/wasm';
-import { projectileCount, spawnArrow, updateArrows, updateDrops, updateParticles } from './fx';
+import { fxPoolStats, particlePoolStats, projectileCount, spawnArrow, spawnDrop, spawnParticles, updateArrows, updateDrops, updateParticles } from './fx';
 import { SPAWN, drainFood, isSolid, keys, physicsStep, player } from './player';
-import { addItem, helmetOnHead, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
-import { killMob, mobs, restoreMobs, serializeMobs, spawnMobAt, updateMobs } from './entities';
+import { addItem, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
+import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
+import { hasLOS, feedMob, killMob, mobModelStats, mobs, restoreMobs, serializeMobs, shearMob, spawnMobAt, updateMobs } from './entities';
 import { breakBlock, tryPlace, updateInteraction } from './interaction';
 import { blockLoot } from './mining';
 import { deleteFurnaceRecord, getFurnace, updateFurnaces } from './furnace';
+import { chestContents, chestOpen, chestViewState, closeChest, dropChestContents, openChest } from './chest';
+import { chestLidState, updateChestLid } from './chest_lid';
 import { deserializeFluidFlow, resetFluid, serializeFluidFlow, updateFluid } from './fluid';
 import { cropTrackCount, forceCropGrowth, resetCrops } from './crops';
 import { _setMouseR, locked, overlayEl } from './input';
+import { MAX_VOICES, activeVoiceCount, attenuationGain, reserveVoice, resetVoices, setAudioListener, spatialGain } from './audio';
+import { _setWeather, columnTopAt, precipBlocked, precipStats, updatePrecip, wCur, weather } from './weather';
 import type { Chunk } from './chunktypes';
 import { runStreamFaultProbe } from './stream';
 import { headPivot } from './steve';
+import { damage } from './survival';
+import { mobDrops } from './mobrules';
+import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, updateEffects } from './effects';
 
 export function createAutotest(): (() => Promise<void>) | null {
   if (!AUTOTEST) return null;
@@ -96,14 +105,18 @@ export function createAutotest(): (() => Promise<void>) | null {
       log('mob-lifecycle-100', mobs.length === beforeMobs && scene.children.length === beforeScene,
         `mobs=${beforeMobs}->${mobs.length} scene=${beforeScene}->${scene.children.length}`);
     }
-    {
-      const old0 = slots[0], old1 = slots[1], oldSelection = selIdx, beforeChildren = headPivot.children.length;
-      slots[0] = { type: IT_HELMET, count: 1 };
-      slots[1] = null;
-      for (let i = 0; i < 100; i++) { selectSlot(0); selectSlot(1); }
-      const released = helmetOnHead === null && headPivot.children.length === beforeChildren;
-      slots[0] = old0; slots[1] = old1; selectSlot(oldSelection);
-      log('equipment-replace-100', released, `helmet=${helmetOnHead ? 'present' : 'released'} headChildren=${beforeChildren}->${headPivot.children.length}`);
+    { // 护甲装备槽：反复穿脱不新增模型（headPivot 子节点恒定；护甲盒只在模块求值时建一次）
+      const beforeChildren = headPivot.children.length;
+      const saved = armorSlots.slice();
+      for (let i = 0; i < 100; i++) {
+        equipArmor(0, { type: IT_HELMET, count: 1, dur: 165 });
+        updateHeld();
+        unequipArmor(0);
+        updateHeld();
+      }
+      const released = armorSlots[0] === null && headPivot.children.length === beforeChildren;
+      setArmorSlots(saved); updateHeld();
+      log('equipment-replace-100', released, `helmet=${armorSlots[0] ? 'present' : 'released'} headChildren=${beforeChildren}->${headPivot.children.length}`);
     }
     {
       const bx = Math.floor(player.pos.x) + 7, by = Math.floor(player.pos.y) + 5, bz = Math.floor(player.pos.z);
@@ -438,6 +451,85 @@ export function createAutotest(): (() => Promise<void>) | null {
       slots[selIdx] = prevSlot; player.yaw = prevYaw; player.pitch = prevPitch; _setCreative(false);
       log('furnace-facing', placed === FURNACE_NX && recOk, `placed=${placed} rec=${recOk}`);
     }
+    // 20c. 箱子朝向 + 开盖：面向 +x 放置 → 锁扣朝 -x；容器与开盖动画走同一开关
+    {
+      const bx = Math.floor(player.pos.x) + 11, bz = Math.floor(player.pos.z) + 5;
+      const gy = heightAt(bx, bz);
+      const prevYaw = player.yaw, prevPitch = player.pitch, prevSlot = slots[selIdx];
+      _setCreative(true);
+      player.yaw = -Math.PI / 2; player.pitch = 0; // 视线 +x
+      slots[selIdx] = { type: CHEST, count: 1 };
+      tryPlace({ x: bx, y: gy, z: bz, b: getBlock(bx, gy, bz), fx: 0, fy: 1, fz: 0 });
+      const placed = getBlock(bx, gy + 1, bz);
+      const recOk = !!chestContents.get(bx + ',' + (gy + 1) + ',' + bz);
+      openChest(bx, gy + 1, bz, placed);
+      const openedOk = chestOpen;
+      for (let i = 0; i < 20; i++) updateChestLid(1 / 60); // 开盖动画推进
+      const lidOpenOk = chestLidState().visible && chestLidState().open > 0.9;
+      closeChest();
+      const closedOk = !chestOpen;
+      for (let i = 0; i < 40; i++) updateChestLid(1 / 60);
+      const lidClosedOk = !chestLidState().visible;
+      setBlock(bx, gy + 1, bz, AIR);
+      chestContents.delete(bx + ',' + (gy + 1) + ',' + bz);
+      slots[selIdx] = prevSlot; player.yaw = prevYaw; player.pitch = prevPitch; _setCreative(false);
+      log('chest-facing', placed === CHEST_NX && recOk && openedOk && lidOpenOk && closedOk && lidClosedOk,
+        `placed=${placed} rec=${recOk} open=${openedOk} lid=${lidOpenOk} close=${closedOk} lidOff=${lidClosedOk}`);
+    }
+    // 20d. 熔炉燃烧态：点火 → 方块换成点亮 ID（炉口发光、13 级方块光）；燃尽 → 恢复普通朝向
+    {
+      const bx = Math.floor(player.pos.x) + 11, bz = Math.floor(player.pos.z) + 7;
+      const gy = heightAt(bx, bz);
+      setBlock(bx, gy + 1, bz, FURNACE);
+      const st = getFurnace(bx, gy + 1, bz);
+      st.i = { type: IRON_ORE, count: 1 };
+      st.f = { type: IT_COAL, count: 1 };
+      updateFurnaces(0.1); // 点火
+      const litOk = getBlock(bx, gy + 1, bz) === FURNACE_LIT && st.burn > 0;
+      const lightOk = (getLightRaw(bx, gy + 1, bz) & 15) >= 13; // 炉口自身 13 级方块光
+      updateFurnaces(0.2); // 触发 0.16s 的烟/火苗扫描
+      const flameOk = particlePoolStats().flame > 0; // 官方：燃烧中的熔炉有 flame 粒子
+      updateFurnaces(10.5); // 熔完一件（10s），仍有燃烧余量
+      updateFurnaces(100); // 燃尽（煤 80s）
+      const unlitOk = getBlock(bx, gy + 1, bz) === FURNACE && st.burn === 0;
+      const outOk = !!st.o && st.o.type === IT_IRON_INGOT && st.o.count === 1;
+      setBlock(bx, gy + 1, bz, AIR); deleteFurnaceRecord(bx, gy + 1, bz);
+      log('furnace-lit', litOk && lightOk && flameOk && unlitOk && outOk,
+        `lit=${litOk} light=${lightOk} flame=${flameOk} unlit=${unlitOk} out=${outOk}`);
+    }
+    // 20e. 双格床：床脚在点击处、床头沿视线方向；床头被占不放置；破坏任一半连带另一格
+    {
+      const px = Math.floor(player.pos.x) + 16, pz = Math.floor(player.pos.z) + 2;
+      const py = Math.min(H - 4, heightAt(px, pz) + 24);
+      for (let i = -2; i <= 4; i++) for (let j = -1; j <= 1; j++) {
+        setBlock(px + i, py, pz + j, STONE);
+        setBlock(px + i, py + 1, pz + j, AIR);
+        setBlock(px + i, py + 2, pz + j, AIR);
+      }
+      const prevYaw = player.yaw, prevPitch = player.pitch, prevSlot = slots[selIdx];
+      _setCreative(true);
+      player.yaw = -Math.PI / 2; player.pitch = 0; // 视线 +x
+      slots[selIdx] = { type: BED, count: 2 };
+      tryPlace({ x: px, y: py, z: pz, b: getBlock(px, py, pz), fx: 0, fy: 1, fz: 0 });
+      const foot = getBlock(px, py + 1, pz), head = getBlock(px + 1, py + 1, pz);
+      const shapeOk = foot === BED_PX && head === BED_HEAD_PX && bedFacingOf(foot) === 1
+        && bedFacingOf(head) === 1 && bedIsHead(head) && !bedIsHead(foot);
+      // 床头被占：整张床放不下，也不消耗物品
+      setBlock(px + 4, py + 1, pz, STONE);
+      const before = slots[selIdx]?.count ?? 0;
+      tryPlace({ x: px + 3, y: py, z: pz, b: getBlock(px + 3, py, pz), fx: 0, fy: 1, fz: 0 });
+      const blockedOk = getBlock(px + 3, py + 1, pz) === AIR && (slots[selIdx]?.count ?? 0) === before;
+      // 破坏床脚：床头同时消失
+      _setCreative(false);
+      breakBlock({ x: px, y: py + 1, z: pz, b: foot });
+      const clearedOk = getBlock(px, py + 1, pz) === AIR && getBlock(px + 1, py + 1, pz) === AIR;
+      for (let i = -2; i <= 4; i++) for (let j = -1; j <= 1; j++) {
+        setBlock(px + i, py, pz + j, AIR);
+        setBlock(px + i, py + 1, pz + j, AIR);
+      }
+      slots[selIdx] = prevSlot; player.yaw = prevYaw; player.pitch = prevPitch; _setCreative(false);
+      log('bed', shapeOk && blockedOk && clearedOk, `shape=${shapeOk} blocked=${blockedOk} cleared=${clearedOk}`);
+    }
     // 21. 简化流体：空中石台引水 → 水平扩散 8 格（官方 flowdistance 8；+9 处不入水）；移除源 → 流动格反向干涸
     {
       const px = Math.floor(player.pos.x) + 14, pz = Math.floor(player.pos.z) + 6;
@@ -516,11 +608,13 @@ export function createAutotest(): (() => Promise<void>) | null {
       for (let i = 0; i < 20; i++) updateInteraction(0.1);
       const fullBlocked = (slots[selIdx]?.count ?? 0) === 1;
       _setMouseR(false); updateInteraction(0.1);
-      // 金苹果例外：满饥饿值仍可进食，并回满血（heal 效果）
+      // 金苹果例外：满饥饿值仍可进食，并施加再生 II + 伤害吸收（官方效果，不再直接回满血）
+      clearEffects();
       slots[selIdx] = { type: IT_GAPPLE, count: 1 }; player.health = 10; updateHotbar();
       _setMouseR(true);
       for (let i = 0; i < 20; i++) updateInteraction(0.1);
-      const gappleOk = slots[selIdx] === null && player.health === 20 && player.saturation <= player.hunger;
+      const gappleOk = slots[selIdx] === null && player.saturation <= player.hunger
+        && effectAmp('regeneration') === 1 && absorptionPoints() === 4 && effectRemaining('absorption') > 100;
       _setMouseR(false); updateInteraction(0.1);
       // 饱和度先于饥饿值被扣（官方 Hunger：foodSaturationLevel 先耗尽）
       player.hunger = 12; player.saturation = 0.5;
@@ -531,6 +625,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       slots[selIdx] = null; updateHotbar();
       player.pos.copy(prevPos); player.pitch = prevPitch; player.yaw = prevYaw;
       player.hunger = prevHunger; player.saturation = prevSat; player.health = prevHealth;
+      clearEffects(); // 金苹果施加的伤害吸收不能留给后面的战斗用例
       _setCreative(prevCreative);
       log('eating', notEaten && slowed && eaten && eatTReset && fullBlocked && gappleOk && satFirst && thenHunger,
         `hold=${notEaten} slow=${slowed} eat=${eaten} reset=${eatTReset} full=${fullBlocked} gapple=${gappleOk} satFirst=${satFirst} hungerAfter=${thenHunger}`);
@@ -591,6 +686,286 @@ export function createAutotest(): (() => Promise<void>) | null {
       const n = restoreMobs(snap);
       const types1 = mobs.map(m => m.type).sort().join(',');
       log('mob-save', n > 0 && n === snap.length && types1 === types0, `${n}/${snap.length} restored [${types1}]`);
+    }
+    // 23. 降水遮挡：屋顶挡住雨线（列最高方块判定），移开屋顶后恢复露天
+    {
+      const px = Math.floor(player.pos.x), pz = Math.floor(player.pos.z);
+      const roofY = Math.floor(player.pos.y + 1.6) + 3;
+      const restore: Array<[number, number, number, number]> = [];
+      for (let dx = -7; dx <= 7; dx++) {
+        for (let dz = -7; dz <= 7; dz++) {
+          const bx = px + dx, bz = pz + dz;
+          restore.push([bx, roofY, bz, getBlock(bx, roofY, bz)]);
+          setBlock(bx, roofY, bz, STONE);
+        }
+      }
+      const prevWeather = weather, prevRain = wCur.rain, prevSnow = wCur.snow, prevRm = settings.rm;
+      settings.rm = false; // 用全量雨线（700 条）保证遮挡计数有统计意义
+      _setWeather('rain'); wCur.rain = 1; wCur.snow = 0;
+      updatePrecip(0.016, 0);
+      const roofTop = columnTopAt(px, pz);
+      const sheltered = precipStats.sheltered;
+      const hiddenRoof = precipStats.hidden, visibleRoof = precipStats.visible;
+      for (const [bx, by, bz, id] of restore) setBlock(bx, by, bz, id);
+      updatePrecip(0.016, 0);
+      const openShelter = precipStats.sheltered, hiddenOpen = precipStats.hidden, openTop = columnTopAt(px, pz);
+      _setWeather(prevWeather); wCur.rain = prevRain; wCur.snow = prevSnow; settings.rm = prevRm;
+      updatePrecip(0.016, 0);
+      // 纯判定：方块占 [top, top+1)，其下被挡、其上露天；未加载列按露天
+      const ruleOk = precipBlocked(roofY, roofY - 0.5) && !precipBlocked(roofY, roofY + 1) && !precipBlocked(-1, 0);
+      log('precip-shelter', ruleOk && roofTop === roofY && openTop < roofY && sheltered && !openShelter && hiddenRoof >= hiddenOpen + 4 && visibleRoof > 0,
+        `top=${roofTop}/${roofY}->${openTop} sheltered=${sheltered}->${openShelter} hidden=${hiddenRoof}->${hiddenOpen} visible=${visibleRoof}`);
+    }
+    // 24. 声音空间化：16 格线性衰减 + 一次性音效并发上限
+    {
+      setAudioListener(0, 0, 0);
+      const near = attenuationGain(0), half = attenuationGain(8), far = attenuationGain(16), beyond = attenuationGain(64);
+      const g0 = spatialGain(0, 0, 0), g8 = spatialGain(8, 0, 0), g24 = spatialGain(24, 0, 0);
+      resetVoices();
+      let granted = 0;
+      for (let i = 0; i < MAX_VOICES + 3; i++) if (reserveVoice(0.5)) granted++;
+      const capped = granted === MAX_VOICES && activeVoiceCount() === MAX_VOICES;
+      resetVoices();
+      log('audio-spatial', near === 1 && Math.abs(half - 0.5) < 1e-9 && far === 0 && beyond === 0 && g0 === 1 && Math.abs(g8 - 0.5) < 1e-9 && g24 === 0 && capped,
+        `near=${near} half=${half} far=${far} spatial=${g0}/${g8}/${g24} voices=${granted}/${MAX_VOICES}`);
+    }
+    // 25. 生物视线与战斗门禁：骷髅隔墙不开火、拆墙后开火；僵尸近战按官方数值扣血
+    {
+      const prevCreative = creative, prevHealth = player.health;
+      _setCreative(false);
+      for (let i = mobs.length - 1; i >= 0; i--) { scene.remove(mobs[i].group); mobs.splice(i, 1); }
+      const px = Math.floor(player.pos.x), pz = Math.floor(player.pos.z);
+      const py = Math.floor(player.pos.y);
+      // 清出一条 1×2 的走廊，保证拆墙后视线确实通畅（地形高低不参与判定）
+      for (let x = px + 1; x <= px + 9; x++) for (let dz = -1; dz <= 1; dz++) {
+        setBlock(x, py, pz + dz, STONE);
+        setBlock(x, py + 1, pz + dz, AIR);
+        setBlock(x, py + 2, pz + dz, AIR);
+      }
+      const wallX = px + 4;
+      const wall = () => { for (let dy = 1; dy <= 2; dy++) for (let dz = -1; dz <= 1; dz++) setBlock(wallX, py + dy, pz + dz, STONE); };
+      wall();
+      const sk = spawnMobAt(px + 8, pz, 'skeleton');
+      sk.pos.set(px + 8.5, py + 1.02, pz + 0.5);
+      const losBlocked = !hasLOS(sk.pos.x, sk.pos.y + 1.5, sk.pos.z, player.pos.x, player.pos.y + 0.9, player.pos.z);
+      const before = projectileCount();
+      for (let k = 0; k < 8; k++) { sk.shootT = 0; updateMobs(0.05); }
+      const blockedShots = projectileCount() - before;
+      for (let dy = 1; dy <= 2; dy++) for (let dz = -1; dz <= 1; dz++) setBlock(wallX, py + dy, pz + dz, AIR);
+      const losOpen = hasLOS(sk.pos.x, sk.pos.y + 1.5, sk.pos.z, player.pos.x, player.pos.y + 0.9, player.pos.z);
+      const before2 = projectileCount();
+      for (let k = 0; k < 8; k++) { sk.shootT = 0; updateMobs(0.05); }
+      const openShots = projectileCount() - before2;
+      // 僵尸：贴身在命中距离内且视线通畅时按 ZOMBIE.damage 扣血
+      for (let i = mobs.length - 1; i >= 0; i--) { scene.remove(mobs[i].group); mobs.splice(i, 1); }
+      const zb = spawnMobAt(px + 1, pz, 'zombie');
+      zb.pos.set(player.pos.x + 1.2, py + 1.02, player.pos.z);
+      zb.atkCd = 0;
+      const hp0 = player.health;
+      for (let k = 0; k < 4; k++) updateMobs(0.05);
+      const hp1 = player.health;
+      const stateOk = zb.aiState === 'chase' || zb.aiState === 'attack';
+      for (let i = mobs.length - 1; i >= 0; i--) { scene.remove(mobs[i].group); mobs.splice(i, 1); }
+      player.health = prevHealth;
+      _setCreative(prevCreative);
+      log('mob-los', losBlocked && losOpen && blockedShots === 0 && openShots > 0 && hp1 < hp0 && stateOk,
+        `los=${losBlocked}/${losOpen} shots=${blockedShots}->${openShots} hp=${hp0}->${hp1} state=${zb.aiState}`);
+    }
+    // 26. 剪羊毛：剪刀剪未剪毛的羊得 1-3 个羊毛，羊变无毛且死亡不再掉羊毛；羊毛定时长回
+    {
+      for (let i = mobs.length - 1; i >= 0; i--) { scene.remove(mobs[i].group); mobs.splice(i, 1); }
+      const px = Math.floor(player.pos.x), pz = Math.floor(player.pos.z), py = Math.floor(player.pos.y);
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        setBlock(px + dx, py, pz + dz, STONE);
+        setBlock(px + dx, py + 1, pz + dz, AIR);
+        setBlock(px + dx, py + 2, pz + dz, AIR);
+      }
+      const sh = spawnMobAt(px, pz, 'sheep');
+      sh.pos.set(px + 0.5, py + 1.02, pz + 0.5);
+      const woolHigh = shearMob(sh, () => 0.999);          // 上界 = 3
+      const sheared = sh.sheared === true;
+      const again = shearMob(sh, () => 0.5);               // 已剪毛：剪不到
+      const dropsSheared = mobDrops('sheep', () => 0.5, false, true);
+      const noWool = dropsSheared.every(d => d.type !== WOOL_WHITE);
+      const mutton = dropsSheared.some(d => d.type === IT_MUTTON_RAW);
+      // 吃草恢复（官方：sheared 羊吃草，草方块变泥土并长回羊毛）
+      setBlock(px, py, pz, GRASS);
+      sh.pos.set(px + 0.5, py + 1.02, pz + 0.5);
+      sh.grazeT = 0.01;
+      updateMobs(0.05);
+      const regrown = sh.sheared === false && getBlock(px, py, pz) === DIRT;
+      for (let i = mobs.length - 1; i >= 0; i--) { scene.remove(mobs[i].group); mobs.splice(i, 1); }
+      log('shear', woolHigh === 3 && sheared && again === 0 && noWool && mutton && regrown,
+        `wool=${woolHigh} sheared=${sheared} again=${again} noWool=${noWool} mutton=${mutton} grazed=${regrown}`);
+    }
+    // 26b. 护甲：点数累加、官方减伤公式、受伤扣耐久、溺水不被减免
+    {
+      const prevCreative = creative, prevHealth = player.health;
+      _setCreative(false);
+      const savedArmor = armorSlots.slice();
+      setArmorSlots([
+        { type: IT_DIAMOND_HELMET, count: 1, dur: 363 },
+        { type: IT_DIAMOND_CHESTPLATE, count: 1, dur: 528 },
+        { type: IT_DIAMOND_LEGGINGS, count: 1, dur: 495 },
+        { type: IT_DIAMOND_BOOTS, count: 1, dur: 429 },
+      ]);
+      const pts = armorPoints();                        // 3+8+6+3 = 20
+      const r8 = armorReduction(8, 20, 8);              // 官方：min(20, max(4, 18))/25 = 0.72
+      player.health = 20;
+      damage(8, 'causeZombie');
+      const taken = 20 - player.health;                 // 8 × 0.28 = 2.24 → 2（半颗心粒度）
+      const worn = armorSlots[0]?.dur === 361 && armorSlots.every(s => s !== null);
+      player.health = 20;
+      damage(1, 'causeDrown');                          // 溺水不被护甲减免
+      const drown = 20 - player.health === 1;
+      setArmorSlots(savedArmor); updateHeld();
+      player.health = prevHealth;
+      _setCreative(prevCreative);
+      log('armor', pts === 20 && Math.abs(r8 - 0.72) < 1e-9 && Math.abs(taken - 2) < 1e-9 && worn && drown,
+        `points=${pts} r8=${r8.toFixed(2)} taken=${taken} worn=${worn} drown=${drown}`);
+    }
+    // 26c. 繁殖：两只同类求爱 → 幼崽（体型 0.5 倍、双方 5 分钟冷却）；喂食幼崽缩短成长
+    {
+      for (let i = mobs.length - 1; i >= 0; i--) { scene.remove(mobs[i].group); mobs.splice(i, 1); }
+      const px = Math.floor(player.pos.x), pz = Math.floor(player.pos.z), py = Math.floor(player.pos.y);
+      for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+        setBlock(px + dx, py, pz + dz, STONE);
+        setBlock(px + dx, py + 1, pz + dz, AIR);
+        setBlock(px + dx, py + 2, pz + dz, AIR);
+      }
+      const a = spawnMobAt(px - 1, pz, 'cow'); a.pos.set(px - 0.5, py + 1.02, pz + 0.5);
+      const b = spawnMobAt(px + 1, pz, 'cow'); b.pos.set(px + 1.5, py + 1.02, pz + 0.5);
+      const la = feedMob(a, IT_WHEAT), lb = feedMob(b, IT_WHEAT);
+      const before = mobs.length;
+      updateMobs(0.6);                                  // breedTick 到点 → 生一只幼崽
+      const baby = mobs.find(m => m.baby === true);
+      const born = mobs.length === before + 1 && !!baby;
+      const scaleOk = !!baby && Math.abs(baby.group.scale.x - 0.5) < 1e-6;
+      const cdOk = a.breedCd === 300 && b.breedCd === 300;
+      const g0 = baby ? (baby.growT ?? 0) : 0;
+      const fed = baby ? feedMob(baby, IT_WHEAT) : 'refuse';
+      const faster = baby ? (baby.growT ?? 0) < g0 : false;
+      for (let i = mobs.length - 1; i >= 0; i--) { scene.remove(mobs[i].group); mobs.splice(i, 1); }
+      log('breed', la === 'love' && lb === 'love' && born && scaleOk && cdOk && fed === 'baby' && faster,
+        `love=${la}/${lb} born=${born} scale=${baby ? baby.group.scale.x : 0} cd=${a.breedCd} feed=${fed} grow=${g0.toFixed(0)}->${baby ? (baby.growT ?? 0).toFixed(0) : 0}`);
+    }
+    // 27. 状态效果：中毒按 1.25s 扣血但不致死、再生回血、伤害吸收优先抵扣
+    {
+      const prevHealth = player.health, prevCreative = creative;
+      _setCreative(false);
+      clearEffects();
+      player.health = 10;
+      addEffect('poison', 5, 0);
+      for (let i = 0; i < 40; i++) updateEffects(0.1);      // 4s → 0.1/1.35/2.6/3.85 共 4 次结算
+      const poisonHp = player.health;
+      clearEffects();
+      player.health = 1;
+      addEffect('poison', 5, 0);
+      for (let i = 0; i < 40; i++) updateEffects(0.1);
+      const notLethal = player.health === 1;
+      clearEffects();
+      player.health = 10;
+      addEffect('regeneration', 5, 1);                      // 再生 II：1.25s 一次
+      for (let i = 0; i < 45; i++) updateEffects(0.1);
+      const regenHp = player.health;
+      clearEffects();
+      player.health = 10;
+      addEffect('absorption', 30, 0);                       // 4 点吸收
+      const absBefore = absorptionPoints();
+      damage(3, 'causeFall');
+      const hpAfterAbs = player.health, absLeft = absorptionPoints();
+      damage(3, 'causeFall');                               // 1 点吸收 + 2 点血
+      const hpAfterBoth = player.health;
+      clearEffects();
+      player.health = prevHealth;
+      _setCreative(prevCreative);
+      log('effects',
+        poisonHp === 6 && notLethal && regenHp >= 13 && regenHp <= 15
+          && absBefore === 4 && hpAfterAbs === 10 && absLeft === 1 && hpAfterBoth === 8,
+        `poison=${poisonHp} lethal=${!notLethal} regen=${regenHp} absorb=${absBefore}->${absLeft} hp=${hpAfterAbs}->${hpAfterBoth}`);
+    }
+    // 28. 运行时对象池：粒子/掉落物/箭矢/生物模型都不再每次新建 3D 对象（长测堆增长的回归门禁）
+    {
+      for (let i = mobs.length - 1; i >= 0; i--) { scene.remove(mobs[i].group); mobs.splice(i, 1); }
+      const px = Math.floor(player.pos.x), pz = Math.floor(player.pos.z), py = Math.floor(player.pos.y);
+      const p0 = fxPoolStats();
+      const baseDrops = p0.drops, basePool = p0.dropPool;
+      for (let i = 0; i < 10; i++) spawnParticles(px, py, pz, 0);
+      const pBurst = fxPoolStats();
+      for (let i = 0; i < 10; i++) updateParticles(0.2);
+      const pSettled = fxPoolStats();
+      // 掉落物：生成在玩家脚下 → 越过 hold 立即被吸附拾取 → Mesh 回到池
+      for (let i = 0; i < 6; i++) spawnDrop(player.pos.x, player.pos.y + 0.9, player.pos.z, STONE, 0, 0, 0);
+      const dLive = fxPoolStats();
+      for (let i = 0; i < 12; i++) updateDrops(0.1, i * 0.1);
+      const dSettled = fxPoolStats(); // 场上其余掉落物来自更早的用例，只比较增量
+      // 箭矢：出膛即过期 → 回到池
+      spawnArrow(player.pos.x + 3, player.pos.y + 2, player.pos.z, 0, 0, 0, 0);
+      updateArrows(13);
+      const aSettled = fxPoolStats();
+      // 生物模型：生成 → 卸载后回到类型池（不销毁 Mesh）
+      spawnMobAt(px, pz, 'cow');
+      const mLive = mobModelStats();
+      restoreMobs([]);
+      const mPooled = mobModelStats();
+      log('fx-pool',
+        p0.particles.allocated === 4 && pBurst.particles.burst > 0 && pSettled.particles.burst === 0
+          && pSettled.particles.allocated === 4
+          && dLive.drops === baseDrops + 6 && dSettled.drops === baseDrops && dSettled.dropPool >= basePool + 6
+          && aSettled.arrows === 0 && aSettled.arrowPool >= 1
+          && mLive.live === 1 && mPooled.pooled >= 1 && mPooled.live === 0,
+        `particles=${pBurst.particles.burst}->${pSettled.particles.burst} alloc=${pSettled.particles.allocated} drops=${dLive.drops}->${dSettled.drops} dpool=${dSettled.dropPool} arrows=${aSettled.arrows} apool=${aSettled.arrowPool} mob=${mLive.live}->${mPooled.live} mpool=${mPooled.pooled}`);
+    }
+    // 29. 大箱子：相邻同朝向两箱合成 54 格（上三行左半 / 下三行右半）；破坏一半只掉该半内容
+    {
+      const bx = Math.floor(player.pos.x) + 13, bz = Math.floor(player.pos.z) + 9;
+      const gy = heightAt(bx, bz);
+      const y = gy + 1;
+      const kA = bx + ',' + y + ',' + bz, kB = (bx + 1) + ',' + y + ',' + bz;
+      const mk = (type: number, count: number) => { const arr: Array<{ type: number, count: number } | null> = new Array(27).fill(null); arr[0] = { type, count }; return arr; };
+      setBlock(bx, y, bz, CHEST);          // 正面 +z → 左手方向 = +x，两箱沿 x 相邻
+      setBlock(bx + 1, y, bz, CHEST);
+      chestContents.set(kA, mk(STONE, 3));
+      chestContents.set(kB, mk(DIRT, 5));
+      openChest(bx, y, bz, CHEST);
+      const largeView = chestViewState();
+      for (let i = 0; i < 20; i++) updateChestLid(1 / 60);
+      const wideLid = chestLidState().wide === true;
+      closeChest();
+      // 破坏左半：只掉该半内容，右半继续存在（可单独打开成 27 格小箱子）
+      dropChestContents(bx, y, bz);
+      const leftGone = !chestContents.has(kA);
+      const rightKept = chestContents.get(kB)?.[0]?.count === 5;
+      setBlock(bx, y, bz, AIR);
+      openChest(bx + 1, y, bz, CHEST);
+      const singleAfterBreak = chestViewState();
+      closeChest();
+      // 朝向不同不合并
+      setBlock(bx, y, bz, CHEST_NX);
+      setBlock(bx + 1, y, bz, CHEST);
+      openChest(bx, y, bz, CHEST_NX);
+      const mixedFacing = chestViewState();
+      closeChest();
+      setBlock(bx, y, bz, AIR); setBlock(bx + 1, y, bz, AIR);
+      chestContents.delete(kA); chestContents.delete(kB);
+      log('large-chest',
+        largeView.size === 54 && largeView.halves === 2 && wideLid
+          && leftGone && rightKept && singleAfterBreak.size === 27 && mixedFacing.size === 27,
+        `size=${largeView.size} halves=${largeView.halves} wide=${wideLid} leftGone=${leftGone} right=${rightKept} after=${singleAfterBreak.size} mixed=${mixedFacing.size}`);
+    }
+    // 30. 地形网格池：区块卸载后重建复用同一个 Mesh（RenderObject 缓存不再随探索累积）
+    {
+      const cc = getChunk(Math.floor(player.pos.x / 16), Math.floor(player.pos.z / 16));
+      const s0 = terrainMeshPoolStats();
+      buildChunkMesh(cc);
+      const built = !!cc.mesh;
+      disposeMeshGeo(cc.mesh); cc.mesh = null;
+      const s1 = terrainMeshPoolStats();
+      buildChunkMesh(cc);
+      const s2 = terrainMeshPoolStats();
+      const reused = !!cc.mesh && s2.creates === s1.creates;
+      log('mesh-pool', built && s1.pooled > s0.pooled && reused,
+        `built=${built} pooled=${s0.pooled}->${s1.pooled} creates=${s1.creates}->${s2.creates} reuses=${s2.reuses}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

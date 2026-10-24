@@ -15,6 +15,8 @@ export interface HeldModels {
 const steveGroup = new THREE.Group();
 const steveMats: Array<{ mat: THREE.MeshBasicMaterial; base: THREE.Color }> = [];
 const SKIN = '#c8946c', HAIR = '#3b2a1a', SHIRT = '#00a2a2', PANTS = '#3f3fa0', SHOE = '#44446a';
+/** 受伤染色（模块级复用，避免每帧新建 Color） */
+const STEVE_RED = new THREE.Color(1, 0.15, 0.15);
 
 function steveTex(w: number, h: number, painter: (g: CanvasRenderingContext2D) => void) {
   const cv = document.createElement('canvas');
@@ -102,6 +104,38 @@ steveGroup.scale.setScalar(1.12);
 steveGroup.visible = false;
 scene.add(steveGroup);
 
+/* ============================================================
+   护甲外观（第三人称）：四件护甲各一组盒子，模块求值时建一次，之后只改颜色与可见性。
+   盒子挂在对应骨骼组上（头 / 躯干 / 双腿），随行走动画一起动，不新增 draw call 结构。
+============================================================ */
+const armorMats: Array<{ mat: THREE.MeshBasicMaterial; base: THREE.Color }> = [];
+const armorPieces: Array<Array<{ mesh: THREE.Mesh; entry: { mat: THREE.MeshBasicMaterial; base: THREE.Color } }>> = [[], [], [], []];
+function armorPiece(slot: number, parent: THREE.Group, w: number, h: number, d: number, x: number, y: number, z: number) {
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const entry = { mat, base: new THREE.Color(0xffffff) };
+  armorMats.push(entry);
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  mesh.position.set(x, y, z);
+  mesh.visible = false;
+  parent.add(mesh);
+  armorPieces[slot].push({ mesh, entry });
+}
+armorPiece(0, headPivot, 0.54, 0.54, 0.54, 0, 0.26, 0);      // 头盔
+armorPiece(1, steveGroup, 0.54, 0.7, 0.28, 0, 1.13, 0);      // 胸甲
+armorPiece(2, legL, 0.27, 0.46, 0.27, 0, -0.26, 0);          // 护腿（左）
+armorPiece(2, legR, 0.27, 0.46, 0.27, 0, -0.26, 0);          // 护腿（右）
+armorPiece(3, legL, 0.28, 0.17, 0.29, 0, -0.66, 0.01);       // 靴子（左）
+armorPiece(3, legR, 0.28, 0.17, 0.29, 0, -0.66, 0.01);       // 靴子（右）
+/** 0 头盔 / 1 胸甲 / 2 护腿 / 3 靴子；color = null 表示脱下。 */
+export function setArmorVisual(slot: number, color: number | null) {
+  const list = armorPieces[slot];
+  if (!list) return;
+  for (const p of list) {
+    p.mesh.visible = color !== null;
+    if (color !== null) { p.entry.base.setHex(color); p.entry.mat.color.setHex(color); }
+  }
+}
+
 export function updateSteve(_dt: number, held: HeldModels) {
   const hb = Math.max(0.35, Math.min(1, curBright * 1.15));
   const heldItemModel = held.heldItemModel as THREE.Mesh | null;
@@ -120,9 +154,12 @@ export function updateSteve(_dt: number, held: HeldModels) {
   legL.rotation.x = -swing;
   legR.rotation.x = swing;
   headPivot.rotation.x = -player.pitch * 0.85;
-  const red = new THREE.Color(1, 0.15, 0.15);
   for (const s of steveMats) {
     s.mat.color.copy(s.base).multiplyScalar(Math.max(0.3, curBright));
-    if (hurtT > 0) s.mat.color.lerp(red, 0.55);
+    if (hurtT > 0) s.mat.color.lerp(STEVE_RED, 0.55);
+  }
+  for (const a of armorMats) {
+    a.mat.color.copy(a.base).multiplyScalar(Math.max(0.3, curBright));
+    if (hurtT > 0) a.mat.color.lerp(STEVE_RED, 0.55);
   }
 }

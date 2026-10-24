@@ -4,6 +4,7 @@
  */
 import wasmUrl from './mcvoxel.wasm?url';
 import { GEN_IDS } from '../blocktables';
+import { ATLAS_COLS, ATLAS_ROWS } from '../tileuv';
 import { BLOCKS, OPAQUE, isPlant, isTorch, LC_T, EMISSION, lightBlocks, lightExtra,
   WATER, GLASS, GLOWSTONE, CANDLE } from '../blocks';
 import type { VoxelKernel } from '../types';
@@ -121,13 +122,14 @@ export async function loadKernel(seed: number, sea: number): Promise<VoxelKernel
   for (let t = 0; t < 256; t++) {
     const B = BLOCKS[t];
     if (!B || !B.tiles) continue;
-    // 图集"单元格坐标"（贪心合并用）：整数部分 = 贴图格 (cx, 5-cy)，小数部分 = 块内局部 [0,1]。
-    // 材质端以 floor/fract 重映射回图集内部（(floor+0.25+fract*0.5)/(8,6)），逐块纹理重复不变。
+    // 图集"单元格坐标"（贪心合并用）：整数部分 = 贴图格 (cx, ROWS-1-cy)，小数部分 = 块内局部 [0,1]。
+    // 材质端以 floor/fract 重映射回图集内部（(floor+0.25+fract*0.5)/(COLS,ROWS)），逐块纹理重复不变。
+    // 行数必须取 ATLAS_ROWS（8 列 × 16 行图集扩容后，硬编码 8 行会把第 8 行以后的图块映射到图集外）。
     for (let f = 0; f < 6; f++) {
       const tt = B.tiles[f] ?? 0;
-      const cx = tt % 8, cy = (tt / 8) | 0;
+      const cx = tt % ATLAS_COLS, cy = (tt / ATLAS_COLS) | 0;
       const b = (t * 6 + f) * 4;
-      uv[b] = cx; uv[b + 1] = 7 - cy; uv[b + 2] = cx + 1; uv[b + 3] = 8 - cy;
+      uv[b] = cx; uv[b + 1] = ATLAS_ROWS - 1 - cy; uv[b + 2] = cx + 1; uv[b + 3] = ATLAS_ROWS - cy;
     }
   }
   const lb = new Uint8Array(256), le = new Uint8Array(256), em = new Uint8Array(256);

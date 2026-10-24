@@ -4,17 +4,18 @@ import { IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER } from './blocks';
  * 主循环每帧 tick（updateFurnaces），界面关闭同样继续冶炼；状态按方块坐标存储
  * （Map "x,y,z" → { i, f, o, prog, burn, burnMax }），由存档系统持久化（save ver 2 新增 furnaces 字段）。
  * 面板 DOM 动态创建（复用 chest.ts 的格子/堆叠/绘制工具，样式与箱子面板一致，避免改 index.html）。
- * 简化说明：燃烧不改变方块外观（无点亮贴图）；产出格只取不放。
+ * 燃烧中炉口发光并发出 13 级方块光（切换方块 ID，见 syncFurnaceLit）；产出格只取不放。
  */
 import { T } from './config';
-import { COBBLE, COPPER_ORE, GLASS, GOLD_ORE, IRON_ORE, IT_BEEF_RAW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PORK_RAW, IT_PORKCHOP, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE, IT_POTATO, IT_BAKED_POTATO } from './blocks';
+import { COBBLE, COPPER_ORE, GLASS, GOLD_ORE, IRON_ORE, furnaceFrontDir, IT_BEEF_RAW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PORK_RAW, IT_PORKCHOP, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE, IT_POTATO, IT_BAKED_POTATO, IT_MUTTON_RAW, IT_MUTTON_COOKED, IT_CHICKEN_RAW, IT_CHICKEN_COOKED, furnaceLitOf, furnaceUnlitOf, isFurnace, isLitFurnace } from './blocks';
+import { chunks, ckey, getBlock, setBlock } from './world';
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { iconFor } from './creative';
 import { keys, player } from './player';
 import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { markSaveDirty, serializeFurnaces, deserializeFurnaces } from './savedata';
-import { sndClick } from './audio';
-import { spawnDrop } from './fx';
+import { SND_RANGE, attenuationGain, setFurnaceCrackle, sndClick, sndFurnaceCrackle } from './audio';
+import { emitFlame, emitSmoke, spawnDrop } from './fx';
 import { drawStack, makeCell, mergeInto } from './chest';
 import type { FurnaceSave, ItemStack } from './types';
 import { transferStack } from './stack_ops';
@@ -36,6 +37,8 @@ const SMELTS = new Map<number, number>([
   [IT_BEEF_RAW, IT_STEAK],    // 生牛肉 → 牛排
   [IT_COD, IT_COD_COOKED],    // 鳕鱼 → 烤鳕鱼
   [IT_POTATO, IT_BAKED_POTATO], // 马铃薯 → 烤马铃薯（官方炉方）
+  [IT_MUTTON_RAW, IT_MUTTON_COOKED],   // 生羊肉 → 熟羊肉
+  [IT_CHICKEN_RAW, IT_CHICKEN_COOKED], // 生鸡肉 → 熟鸡肉
 ]);
 /* —— 燃料热值（可熔炼件数，近似官方：煤 8 / 木板·原木 1.5 / 木棍 0.5）—— */
 const FUELS = new Map<number, number>([
@@ -77,11 +80,29 @@ export function dropFurnaceContents(x: number, y: number, z: number) {
 export function deleteFurnaceRecord(x: number, y: number, z: number) {
   if (furnaceState.delete(fkeyOf(x, y, z))) markSaveDirty();
 }
+/* —— 燃烧态方块外观同步（C02）——
+ * 燃烧中的熔炉换成点亮 ID（炉口发光 + 13 级方块光），熄火换回普通朝向 ID。
+ * 只同步「区块已加载」的熔炉：未加载的等它重新进入视野后由周期性扫描补上，
+ * 这样不会因为远处的熔炉把区块提前生成出来。 */
+let litSweepT = 0;
+let smokeT = 0;
+function syncFurnaceLit(key: string, st: FurnaceSave) {
+  const parts = key.split(',');
+  if (parts.length !== 3) return;
+  const x = +parts[0], y = +parts[1], z = +parts[2];
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+  if (!chunks.has(ckey(x >> 4, z >> 4))) return;
+  const cur = getBlock(x, y, z);
+  if (!isFurnace(cur)) return;
+  const wantLit = st.burn > 0;
+  if (wantLit === isLitFurnace(cur)) return;
+  setBlock(x, y, z, wantLit ? furnaceLitOf(cur) : furnaceUnlitOf(cur));
+}
 /* —— 实时熔炼 tick（主循环每帧调用；界面关闭同样继续）——
  * 返回本帧是否有状态变化（供测试断言）。 */
 export function updateFurnaces(dt: number) {
   let changed = false;
-  for (const st of furnaceState.values()) {
+  for (const [key, st] of furnaceState) {
     if (!st.i && !st.f && st.burn <= 0 && st.prog <= 0) continue; // 空炉快速跳过
     const out = st.i ? SMELTS.get(st.i.type) : undefined;
     const canSmelt = out !== undefined && (!st.o || (st.o.type === out && st.o.count < 64));
@@ -106,6 +127,39 @@ export function updateFurnaces(dt: number) {
         changed = true;
       }
     } else if (st.prog > 0) st.prog = Math.max(0, st.prog - dt * 2); // 无火回退
+  }
+  // 燃烧态外观：状态变化时立即同步；否则每 0.5s 扫一遍（补上刚加载的区块 / 读档后的首次点亮）
+  litSweepT -= dt;
+  if (changed || litSweepT <= 0) {
+    litSweepT = 0.5;
+    for (const [key, st] of furnaceState) syncFurnaceLit(key, st);
+  }
+  // 冒烟 / 火苗 / 噼啪声：官方燃烧中的熔炉有 smoke 与 flame 粒子、13 级光与随机 fire_crackle（16 格）。
+  // 全部走池化粒子与惰性音频，稳态零分配；只在玩家 24 格内的已加载区块执行。
+  smokeT -= dt;
+  if (smokeT <= 0) {
+    smokeT = 0.16;
+    let crackle = 0;
+    for (const [key, st] of furnaceState) {
+      if (st.burn <= 0) continue;
+      const parts = key.split(',');
+      if (parts.length !== 3) continue;
+      const x = +parts[0], y = +parts[1], z = +parts[2];
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+      const dx = x + 0.5 - player.pos.x, dz = z + 0.5 - player.pos.z;
+      if (Math.abs(dx) > 24 || Math.abs(dz) > 24) continue;
+      if (!chunks.has(ckey(x >> 4, z >> 4))) continue;
+      emitSmoke(x + 0.5, y + 1.02, z + 0.5);
+      const dist = Math.hypot(dx, y + 0.5 - player.pos.y, dz);
+      const gain = attenuationGain(dist);
+      if (gain > crackle) crackle = gain;
+      if (dist <= SND_RANGE) { // 炉口正前方冒火苗（朝向由方块 ID 决定）
+        const [fx, fz] = furnaceFrontDir(getBlock(x, y, z));
+        emitFlame(x + 0.5 + fx * 0.52, y + 0.5, z + 0.5 + fz * 0.52);
+      }
+    }
+    setFurnaceCrackle(crackle);
+    if (crackle > 0 && Math.random() < 0.28) sndFurnaceCrackle(crackle);
   }
   if (changed) markSaveDirty();
   if (furnaceOpen && (changed || performance.now() - lastDrawAt >= 100)) { lastDrawAt = performance.now(); redraw(); } // 进度按可见频率刷新

@@ -83,8 +83,11 @@ export function deserializeFurnaces(obj: unknown): Map<string, FurnaceSave> {
   }
   return map;
 }
-/* —— 实体快照 ⇄ 紧凑数组（[type,x,y,z,yaw,health]；村民可选追加 [homeX,homeZ]（长度 8）——
- * home 为可选字段（ver 2 语义不变：缺省/长度 6 的旧条目照常解析），按距 refPos 距离升序截前 cap 只）—— */
+/* —— 实体快照 ⇄ 紧凑数组（[type,x,y,z,yaw,health]，可选追加 home / flags）——
+ * 长度语义：6 = 基础；7 = 基础 + flags；8 = 基础 + home；9 = 基础 + home + flags。
+ * flags bit0 = 羊已剪毛（sheared），bit1 = 幼崽（baby）。旧档只有 6 / 8，7 与 9 是新增且与旧格式不冲突。 */
+const ENT_FLAG_SHEARED = 1;
+const ENT_FLAG_BABY = 2;
 export function serializeEntities(mobs: EntityLike[], refPos: { x: number; y: number; z: number } | null, cap = 64): SerializedEntity[] {
   const list: Array<[number, SerializedEntity]> = [];
   for (const m of mobs) {
@@ -92,9 +95,12 @@ export function serializeEntities(mobs: EntityLike[], refPos: { x: number; y: nu
     const d2 = refPos ? (m.pos.x - refPos.x) ** 2 + (m.pos.y - refPos.y) ** 2 + (m.pos.z - refPos.z) ** 2 : 0;
     const fields = [Math.round(m.pos.x * 100) / 100, Math.round(m.pos.y * 100) / 100, Math.round(m.pos.z * 100) / 100,
       Math.round(m.yaw * 1000) / 1000, Math.max(1, Math.round(m.health))] as [number, number, number, number, number];
+    const flags = (m.sheared ? ENT_FLAG_SHEARED : 0) | (m.baby ? ENT_FLAG_BABY : 0);
     const base: SerializedEntity = m.home
-      ? [m.type, ...fields, Math.round(m.home.x * 100) / 100, Math.round(m.home.z * 100) / 100]
-      : [m.type, ...fields];
+      ? (flags
+        ? [m.type, ...fields, Math.round(m.home.x * 100) / 100, Math.round(m.home.z * 100) / 100, flags]
+        : [m.type, ...fields, Math.round(m.home.x * 100) / 100, Math.round(m.home.z * 100) / 100])
+      : (flags ? [m.type, ...fields, flags] : [m.type, ...fields]);
     list.push([d2, base]);
   }
   list.sort((a, b) => a[0] - b[0]); // 距玩家近者优先保留
@@ -105,11 +111,16 @@ export function deserializeEntities(arr: unknown): EntitySave[] {
   if (!Array.isArray(arr)) return out;
   for (const e of arr as unknown[]) {
     if (!Array.isArray(e) || typeof e[0] !== 'string') continue;
-    if (e.length !== 6 && e.length !== 8) continue; // 6 = 基本字段（旧档），8 = 含村民 home
+    const len = e.length;
+    if (len !== 6 && len !== 7 && len !== 8 && len !== 9) continue; // 6 基础 / 7 +flags / 8 +home / 9 +home+flags
     const nums = e.slice(1).map(Number);
     if (!nums.every(Number.isFinite)) continue;
-    const home = e.length === 8 ? { x: nums[6 - 1], z: nums[7 - 1] } : undefined;
-    out.push({ type: e[0], x: nums[0], y: nums[1], z: nums[2], yaw: nums[3], health: Math.max(1, nums[4]), home });
+    const hasHome = len === 8 || len === 9;
+    const home = hasHome ? { x: nums[5], z: nums[6] } : undefined;
+    const flags = hasHome ? (len === 9 ? nums[7] : 0) : (len === 7 ? nums[5] : 0);
+    const sheared = (flags & ENT_FLAG_SHEARED) !== 0;
+    const baby = (flags & ENT_FLAG_BABY) !== 0;
+    out.push({ type: e[0], x: nums[0], y: nums[1], z: nums[2], yaw: nums[3], health: Math.max(1, nums[4]), home, sheared, baby });
   }
   return out;
 }
@@ -135,6 +146,7 @@ export function validateSaveData(d: unknown): d is SaveData {
   const slotsValid = (value: unknown, max: number) => Array.isArray(value) && value.length <= max
     && value.every((e: unknown) => e === 0 || validSlot(e));
   if (!slotsValid(x.inv, 9)) return false;
+  if (x.armor !== undefined && !slotsValid(x.armor, 4)) return false;
   if (x.cursorStack !== undefined && x.cursorStack !== null && !validSlot(x.cursorStack)) return false;
 
   const coordKey = (key: string) => /^-?\d+,-?\d+(?:,-?\d+)?$/.test(key);
@@ -162,7 +174,10 @@ export function validateSaveData(d: unknown): d is SaveData {
   }))) return false;
 
   if (x.entities !== undefined && (!Array.isArray(x.entities) || x.entities.length > 64 || x.entities.some(e => {
-    if (!Array.isArray(e) || (e.length !== 6 && e.length !== 8) || typeof e[0] !== 'string' || e[0].length === 0) return true;
+    // 长度 6/7/8/9 都是合法快照（7 = +flags、9 = +home+flags）；旧实现只允许 6/8，
+    // 会把「剪过毛的羊」或「幼崽」写出的存档整体判为损坏（P0：整档被拒 → 读档等于丢档）。
+    if (!Array.isArray(e) || (e.length !== 6 && e.length !== 7 && e.length !== 8 && e.length !== 9)
+      || typeof e[0] !== 'string' || e[0].length === 0) return true;
     return !e.slice(1).every(v => Number.isFinite(v));
   }))) return false;
   // 流体流动层级（可选：[[x,y,z,level], ...]；坐标须在 16 位打包范围内，层级 1..7）

@@ -495,6 +495,34 @@ export const tileAvg: number[] = []; // average color per tile for particles
   });
   for (let s = 0; s < 4; s++) carrotTile(64 + s, s);
   for (let s = 0; s < 4; s++) potatoTile(68 + s, s);
+  /* 72 熔炉正面（燃烧态）：与 48 同构，但炉口内是炽亮炭火 + 外圈暖色反光。 */
+  paintTile(72, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const cell = hash2(x >> 2, y >> 2, 949) * 30 - 15;
+    if (x >= 5 && x <= 10 && y >= 7 && y <= 13) {
+      // 炉膛：底部最亮（炭床），向上过渡到暗红烟道
+      const t = (y - 7) / 6;              // 0 = 顶部，1 = 底部
+      const flick = (vnoise(x * 0.9, y * 0.9, 733) + 1) / 2;
+      const heat = Math.max(0, t * 0.85 + flick * 0.35 - 0.15);
+      return [cl(90 + 165 * heat, n * 0.3), cl(28 + 130 * heat * heat, n * 0.3), cl(10 + 40 * heat * heat, n * 0.2)];
+    }
+    if ((x >= 4 && x <= 11 && (y === 6 || y === 14)) || ((x === 4 || x === 11) && y >= 6 && y <= 14)) {
+      // 炉口石框：靠近炉膛的一侧被火光照暖
+      const warm = y >= 12 ? 22 : 0;
+      return [cl(66 + warm, n), cl(62 + warm * 0.7, n), cl(60, n)];
+    }
+    // 石身：炉口上下方各有一圈被烤暖的渐变
+    const glow = y > 14 ? Math.max(0, 10 - (y - 14) * 3) : y < 6 ? Math.max(0, 10 - (6 - y) * 3) : 0;
+    const v = cl(116, cell + n);
+    return [cl(v + glow, 0), cl(v + glow * 0.55, 0), v];
+  });
+  /* 73 床脚顶面：纯被面（与床头 61 的枕头区分），带横向被缝与轻微褶皱。 */
+  paintTile(73, (x, y, R) => {
+    const seam = (y % 5 === 0) ? -16 : 0;
+    const edge = x === 0 || x === 15 || y === 0 || y === 15 ? -14 : 0;
+    const n = (R() - 0.5) * 9;
+    return cl2([166, 37, 32], seam + edge + n);
+  });
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风

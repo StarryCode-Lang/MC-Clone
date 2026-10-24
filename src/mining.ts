@@ -9,7 +9,8 @@ interface MiningTool {
 // Java-style base rules, without enchantments or status effects.
 const pickLevels = new Map<number, number>([
   ...[B.STONE, B.COBBLE, B.MOSS_COBBLE, B.STONE_BRICKS, B.BRICKS,
-    B.SANDSTONE, B.COAL_ORE, B.QUARTZ, B.FURNACE, B.FURNACE_PX, B.FURNACE_NX, B.FURNACE_NZ].map(id => [id, 1] as [number, number]),
+    B.SANDSTONE, B.COAL_ORE, B.QUARTZ, B.FURNACE, B.FURNACE_PX, B.FURNACE_NX, B.FURNACE_NZ,
+    B.FURNACE_LIT, B.FURNACE_LIT_PX, B.FURNACE_LIT_NX, B.FURNACE_LIT_NZ].map(id => [id, 1] as [number, number]),
   ...[B.IRON_ORE, B.COPPER_ORE, B.IRON_BLOCK, B.COPPER_BLOCK].map(id => [id, 2] as [number, number]),
   ...[B.GOLD_ORE, B.DIAMOND_ORE, B.EMERALD_ORE, B.GOLD_BLOCK,
     B.DIAMOND_BLOCK, B.EMERALD_BLOCK].map(id => [id, 3] as [number, number]),

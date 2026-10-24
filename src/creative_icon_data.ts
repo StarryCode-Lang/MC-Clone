@@ -322,6 +322,34 @@ export const ITEM_MAPS: Record<string, PixelMap> = {
     '............',
     '............',
   ],
+  leggings: [
+    '............',
+    '..XXX..XXX..',
+    '..XXXX.XXXX.',
+    '..XXXX.XXXX.',
+    '..XXXX.XXXX.',
+    '..XXX..XXX..',
+    '..XXX..XXX..',
+    '..XXX..XXX..',
+    '..XXX..XXX..',
+    '..XX....XX..',
+    '............',
+    '............',
+  ],
+  boots: [
+    '............',
+    '............',
+    '.XXX....XXX.',
+    '.XXXX..XXXX.',
+    '.XXXX..XXXX.',
+    '.XXXX..XXXX.',
+    '.XXXX..XXXX.',
+    '.XXXXXXXXXX.',
+    '.XXXXXXXXXX.',
+    '............',
+    '............',
+    '............',
+  ],
   bone: [
     '..........X.',
     '.........XX.',
@@ -427,6 +455,26 @@ Object.assign(ITEM_MAPS, {
 // 烤马铃薯 / 毒马铃薯复用马铃薯轮廓，仅由 ITEM_TONES 换配色。
 ITEM_MAPS.bakedPotato = ITEM_MAPS.potato;
 ITEM_MAPS.poisonousPotato = ITEM_MAPS.potato;
+// 羊肉 / 鸡肉复用生肉与熟肉轮廓，仅由 ITEM_TONES 换配色（羊肉更红、鸡肉更浅）。
+ITEM_MAPS.muttonRaw = ITEM_MAPS.meatRaw;
+ITEM_MAPS.muttonCooked = ITEM_MAPS.meat;
+ITEM_MAPS.chickenRaw = ITEM_MAPS.meatRaw;
+ITEM_MAPS.chickenCooked = ITEM_MAPS.meat;
+// 皮革：不规则的皮片轮廓（牛掉落，无食物属性）
+ITEM_MAPS.leather = [
+  '............',
+  '..XXX..XXX..',
+  '.XxxxXXxxxX.',
+  '.XxxxxxxxxX.',
+  '.XxxxXXxxxX.',
+  '..XXX..XXX..',
+  '...Xo..Xo...',
+  '............',
+  '............',
+  '............',
+  '............',
+  '............',
+];
 
 export const ITEM_TONES: Record<string, Record<string, string>> = {
   rawIron: { X: '#bba18c', x: '#e1c6aa' },
@@ -467,6 +515,12 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   /* —— 熔炉配套物品配色（铁锭 / 生肉 / 熟鱼 / 木棍）—— */
   ingot: { X: '#d8d8d8', x: '#f4f4f4', o: '#9a9a9a' },
   meatRaw: { X: '#e08a7a', x: '#f4b8a8', H: '#f4d8c8', o: '#b85a48' },
+  /* —— 生物掉落物配色（皮革 / 羊肉 / 鸡肉）—— */
+  leather: { X: '#a06a3a', x: '#c89060', o: '#6e4520' },
+  muttonRaw: { X: '#d87878', x: '#f0a8a8', H: '#f8e0d8', o: '#a04848' },
+  muttonCooked: { X: '#8a4a2a', x: '#b8703f', H: '#e8d0b0', o: '#5a2a14' },
+  chickenRaw: { X: '#f0c8b8', x: '#fce4d8', H: '#fff4ec', o: '#c89a88' },
+  chickenCooked: { X: '#c08a48', x: '#e0b070', H: '#f4e4c4', o: '#8a5a24' },
   fishCooked: { X: '#c8863a', x: '#e8ac5c', K: '#6a4218' },
   stick: { X: '#9a6b39', x: '#c49a5f' },
   /* —— 矿物材料 / 新工具配色 —— */

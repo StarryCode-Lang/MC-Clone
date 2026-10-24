@@ -7,13 +7,14 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { resolveSpawnableBrowser } from './browser_path.mjs';
 const root=path.resolve('.'), out=path.join(root,'test/artifacts');
 const commitSha=(()=>{try{return execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();}catch{return 'unknown';}})();
 const worktreeDirty=(()=>{try{return !!execFileSync('git',['status','--porcelain'],{cwd:root,encoding:'utf8'}).trim();}catch{return true;}})();
 const wasmSha=await fs.readFile(path.join(root,'src/wasm/mcvoxel.wasm')).then(b=>crypto.createHash('sha256').update(b).digest('hex')).catch(()=> 'missing');
 await fs.mkdir(out,{recursive:true});
 const profile=path.join(root,'node_modules/.tmp','render-audit-'+Date.now());
-const chrome=process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const chrome = await resolveSpawnableBrowser();
 const port=8767, debug=9447;
 const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--port',String(port),'--strictPort'],{stdio:'ignore',windowsHide:true});
 let browser,ws; const errors=[]; const results=[];
@@ -23,7 +24,7 @@ try {
   await until(async()=> (await fetch(`http://localhost:${port}`)).ok);
   browser=spawn(chrome,['--headless=new',
     '--no-proxy-server',`--user-data-dir=${profile}`,`--remote-debugging-port=${debug}`,'--no-first-run','--enable-unsafe-swiftshader','--window-size=1365,900','about:blank'],{stdio:'ignore',windowsHide:true});
-  const pages=await until(async()=>{const p=await (await fetch(`http://localhost:${debug}/json`)).json(); return p.find(x=>x.type==='page');});
+  const pages=await until(async()=>{const p=await (await fetch(`http://localhost:${debug}/json`)).json(); return p.find(x=>x.type==='page'&&x.url==='about:blank')||p.find(x=>x.type==='page');});
   ws=new WebSocket(pages.webSocketDebuggerUrl);
   await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
   let id=0; const pending=new Map();
@@ -32,9 +33,24 @@ try {
   const evaluate=async expression=>{const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
   await send('Runtime.enable');await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride',{width:1365,height:900,deviceScaleFactor:1,mobile:false});
+  // 软件渲染（SwiftShader / llvmpipe，无 GPU 的 CI）下流送慢一个数量级：
+  // 给核心区更长的收敛时间，但「7×7 核心区必须完整」的断言不放宽。
+  const gpuName=await evaluate(`(()=>{const c=document.createElement('canvas');const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return '';const ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)):''})()`).catch(()=> '');
+  const software=/swiftshader|llvmpipe|software|basic render/i.test(gpuName);
+  console.log('[audit] renderer:',gpuName||'(unknown)');
+  const waitCore=async()=>{
+    const end=Date.now()+(software?120000:25000);
+    while(Date.now()<end){
+      const left=await evaluate(`(async()=>{const {chunks,ckey}=await import('/src/world.ts');const {player}=await import('/src/player.ts');const pcx=Math.floor(player.pos.x/16),pcz=Math.floor(player.pos.z/16);let n=0;for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){const c=chunks.get(ckey(pcx+dx,pcz+dz));if(!c||(!c.mesh&&!c.wmesh))n++;}return n})()`);
+      if(left===0)return true;
+      await pause(800);
+    }
+    return false;
+  };
   for (const [label,query] of [['wasm','pool=0'],['js','nowasm=1&pool=0'],['worker','pool=1'],['auto','pool=0']]) {
     await send('Page.navigate',{url:`http://localhost:${port}/?demo=1&fresh=1&rd=6&time=6000&gl2=${label==='auto'?0:1}&smaa=0&${query}`});
     await until(()=>evaluate('!!window.GAME'),60000);await pause(4000);
+    await waitCore();
     const runtime=await evaluate(`(async()=>{const c=await import('/src/config.ts');const s=await import('/src/stream.ts');const w=await import('/src/wasm/wasm.ts');return {requestedRd:new URLSearchParams(location.search).get('rd'),effectiveRd:c.RD,seed:c.SEED,fantasy:c.FANTASY_WORLD,wasm:!!w.W,workerReady:!!s.stream?.workers?.length};})()`);
     const coverage=label==='js'?{skipped:true,backend:'js'}:await evaluate(`(async()=>{
       const {loadKernel}=await import('/src/wasm/kernel.ts');const K=await loadKernel(1337,34);
@@ -62,13 +78,15 @@ try {
         covered++;
       }
       const {chunks}=await import('/src/world.ts');
+      const {ATLAS_COLS,ATLAS_ROWS,tileUV}=await import('/src/tileuv.ts');
+      const cellSkip=${label === 'js'};
       const pcx=Math.floor(player.pos.x/16),pcz=Math.floor(player.pos.z/16);
       let coreMissing=0;
       for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){
         const c=chunks.get(ckey(pcx+dx,pcz+dz));
         if(!c||(!c.mesh&&!c.wmesh))coreMissing++;
       }
-      let faces=0;const bad=[];
+      let faces=0;const bad=[];const badUv=[];
       for(const c of chunks.values()) {
         const g=c.mesh?.geometry;if(!g?.attributes.tileOrigin)continue;
         const p=g.attributes.position.array,tiles=g.attributes.tileOrigin.array;
@@ -80,11 +98,20 @@ try {
           const x=Math.floor((p[q]+p[q+3]+p[q+6]+p[q+9])/4-Math.sign(nx)*0.001),y=Math.floor((p[q+1]+p[q+4]+p[q+7]+p[q+10])/4-Math.sign(ny)*0.001),z=Math.floor((p[q+2]+p[q+5]+p[q+8]+p[q+11])/4-Math.sign(nz)*0.001);
           if(x<0||x>15||z<0||z>15||y<0||y>=512)continue;
           const b=c.data[x+z*16+y*256];if(!BLOCKS[b]||[20,21,22,23,28,41,42,43,44,45].includes(b))continue;
-          const t=tiles[q/3*2]+(7-tiles[q/3*2+1])*8;faces++;
+          // tileOrigin 是"图集单元格"坐标：列 = u，行 = (ROWS-1) - v（图集 8 列 × 16 行）
+          const t=tiles[q/3*2]+((ATLAS_ROWS-1)-tiles[q/3*2+1])*ATLAS_COLS;faces++;
           if(t!==BLOCKS[b].tiles[f]&&bad.length<10)bad.push({b,f,t,want:BLOCKS[b].tiles[f],x,y,z});
+          // 单元格 → 真实图集 UV 必须落在该图块的贴图矩形内（材质公式 (origin+0.25+fract*0.5)/(COLS,ROWS)）。
+          // 只对 WASM/worker 单元格路径成立；JS 回退直接用 tileUV，跳过。
+          if(!cellSkip){
+            const au=(tiles[q/3*2]+0.25)/ATLAS_COLS,av=(tiles[q/3*2+1]+0.25)/ATLAS_ROWS;
+            const [tu0,tv0,tu1,tv1]=tileUV(BLOCKS[b].tiles[f]);
+            if((au<tu0-0.001||au>tu1+0.001||av<tv0-0.001||av>tv1+0.001)&&badUv.length<10)badUv.push({b,f,au,av,want:[tu0,tv0,tu1,tv1],x,y,z});
+          }
         }
       }
       if(bad.length)throw Error('face tile mismatch '+JSON.stringify(bad));
+      if(badUv.length)throw Error('atlas uv mismatch '+JSON.stringify(badUv));
       renderer.render(scene,camera);
       return {covered,faces,coreMissing,backend:renderer.backend.isWebGPUBackend?'webgpu':'webgl2',chunks:GAME.chunkCount(),fallback:globalThis.__mcMeshFallback};
     })()`);
@@ -131,8 +158,8 @@ try {
   }
   assert.ok(results.some(result=>result.stability.transitioned>0),'LOD handoff was not exercised by any renderer path');
   assert.equal(errors.length,0,JSON.stringify(errors));
-  await fs.writeFile(path.join(out,'render-audit.json'),JSON.stringify({results,errors},null,2));
-  console.log(JSON.stringify({results,errors},null,2));
+  await fs.writeFile(path.join(out,'render-audit.json'),JSON.stringify({results,errors,softwareRenderer:software,gpuName},null,2));
+  console.log(JSON.stringify({results,errors,softwareRenderer:software,gpuName},null,2));
 } finally {
   ws?.close();browser?.kill();server.kill();
   // Chrome may release Crashpad files a moment after kill; cleanup failure must

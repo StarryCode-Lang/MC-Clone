@@ -191,6 +191,42 @@ else console.log('PASS full save snapshot (JSON-stable, ver 2)');
   else console.log('PASS entities corrupt input tolerated');
 }
 
+// ---- 7b. 实体 flags：剪毛（bit0）与幼崽（bit1），长度 7/9 必须通过存档校验 ----
+{
+  const mobs = [
+    { type: 'sheep', pos: { x: 1, y: 2, z: 3 }, yaw: 0, health: 8, sheared: true },
+    { type: 'cow', pos: { x: 2, y: 2, z: 3 }, yaw: 0, health: 5, baby: true },
+    { type: 'villager', pos: { x: 3, y: 2, z: 3 }, yaw: 0, health: 12, home: { x: 3, z: 3 }, baby: true },
+  ];
+  const arr = serializeEntities(mobs, { x: 0, y: 2, z: 0 }, 64);
+  const back = deserializeEntities(JSON.parse(JSON.stringify(arr)));
+  const sheep = back.find(e => e.type === 'sheep'), cow = back.find(e => e.type === 'cow'), vil = back.find(e => e.type === 'villager');
+  if (!sheep?.sheared || sheep.baby || !cow?.baby || cow.sheared || !vil?.baby || !vil.home) fail('entity flags roundtrip');
+  else console.log('PASS entity flags roundtrip (bit0 sheared / bit1 baby, home preserved)');
+  // 关键回归：长度 7 / 9 的实体条目必须被 validateSaveData 接受。
+  // 旧实现只允许 6/8，任何「剪过毛的羊」或「幼崽」都会让整份存档被判为损坏（读档等于丢档）。
+  const withFlags = { ...validCursorSave, entities: arr };
+  if (!validateSaveData(withFlags)) fail('flagged entity snapshot rejected by validateSaveData');
+  else console.log('PASS flagged entity snapshot accepted by validateSaveData (6/7/8/9)');
+  if (validateSaveData({ ...validCursorSave, entities: [['pig', 1, 2, 3, 0, 8, 0, 0, 0, 0]] })) fail('over-long entity accepted');
+  else console.log('PASS over-long entity snapshot rejected');
+}
+
+// ---- 7c. 装备槽（ver 2 可选：4 格，越界或坏槽位须拒绝）----
+{
+  const armorSave = { ...validCursorSave, armor: [0, [106, 1, 165], [133, 1, 240], 0] };
+  const badArmor = [
+    { ...validCursorSave, armor: [0, 0, 0, 0, 0] },              // 超过 4 格
+    { ...validCursorSave, armor: [[106, 65]] },                  // 数量越界
+    { ...validCursorSave, armor: [[106, 1, -1]] },               // 耐久为负
+    { ...validCursorSave, armor: 'nope' },
+  ];
+  if (!validateSaveData(armorSave) || badArmor.some(validateSaveData)) fail('armor save schema');
+  else console.log('PASS armor slot schema (4 slots, optional field)');
+  if (!validateSaveData(validCursorSave)) fail('legacy save without armor rejected');
+  else console.log('PASS legacy save without armor accepted (empty equipment)');
+}
+
 // ---- 8. 村民 home 持久化（ver 2 可选字段：长度 8 条目；长度 6 旧格式保持兼容）----
 {
   const mobs = [
@@ -208,10 +244,36 @@ else console.log('PASS full save snapshot (JSON-stable, ver 2)');
     && JSON.stringify(serializeEntities(list.map(e => ({ ...e, pos: { x: e.x, y: e.y, z: e.z }, dying: undefined })), ref, 64)) === j; // 再序列化 JSON 稳定
   if (!ok8) fail('villager home roundtrip');
   else console.log(`PASS villager home roundtrip (${j.length} bytes JSON, optional field, len-6 legacy kept)`);
-  // 损坏输入：长度 7（home 字段不完整）跳过不抛异常
-  const bad7 = deserializeEntities([['villager', 1, 64, 2, 0, 12, 5]]);
-  if (bad7.length !== 0) fail('entities length-7 rejected');
-  else console.log('PASS entities incomplete home rejected (len 7 skipped)');
+  // 长度 7 = 基础 + flags（羊已剪毛），不含 home
+  const flags7 = deserializeEntities([['sheep', 1, 64, 2, 0, 8, 1]]);
+  if (flags7.length !== 1 || flags7[0].sheared !== true || flags7[0].home !== undefined) fail('entities length-7 flags rejected');
+  else console.log('PASS entities length-7 parses as flags without home');
+  // flags bit0 之外的值按未剪毛处理；长度 5 / 10 仍然拒绝
+  const flagsZero = deserializeEntities([['sheep', 1, 64, 2, 0, 8, 0]]);
+  const flagsOdd = deserializeEntities([['sheep', 1, 64, 2, 0, 8, 2]]);
+  const badLen = deserializeEntities([['sheep', 1, 64, 2, 0], ['sheep', 1, 64, 2, 0, 8, 1, 1, 1, 1]]);
+  if (flagsZero[0].sheared !== false || flagsOdd[0].sheared !== false || badLen.length !== 0) fail('entity flags bounds');
+  else console.log('PASS entity flags bit0 only, other lengths rejected');
+}
+
+// ---- 9. 剪毛状态持久化（长度 7 / 9，与村民 home 组合）----
+{
+  const mobs = [
+    { type: 'sheep', pos: { x: 3, y: 64, z: 2 }, yaw: 1.2, health: 8, sheared: true },
+    { type: 'sheep', pos: { x: 4, y: 64, z: 2 }, yaw: 0, health: 8 },
+    { type: 'villager', pos: { x: 6, y: 64, z: 2 }, yaw: 0, health: 12, home: { x: 6, z: 2 }, sheared: true },
+  ];
+  const ref = { x: 0, y: 64, z: 0 };
+  const raw = serializeEntities(mobs, ref, 64);
+  const lens = raw.map(e => e.length).sort((a, b) => a - b);
+  const back = deserializeEntities(JSON.parse(JSON.stringify(raw)));
+  const shearedSheep = back.filter(e => e.type === 'sheep' && e.sheared);
+  const plainSheep = back.filter(e => e.type === 'sheep' && !e.sheared);
+  const villager = back.find(e => e.type === 'villager');
+  const ok9 = lens.join() === '6,7,9' && shearedSheep.length === 1 && plainSheep.length === 1
+    && !!villager && villager.sheared === true && villager.home && villager.home.x === 6;
+  if (!ok9) fail('sheared flag roundtrip');
+  else console.log('PASS sheared flag roundtrip (len 7 / 9, sheep and villager+home)');
 }
 
 if (!ok) process.exit(1);

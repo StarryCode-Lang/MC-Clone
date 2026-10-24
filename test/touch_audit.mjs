@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveSpawnableBrowser } from './browser_path.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const port = 8770;
@@ -11,17 +12,6 @@ const debugPort = 9450;
 const base = `http://localhost:${port}`;
 const profile = path.join(os.tmpdir(), `mcc-touch-audit-${process.pid}-${Date.now()}`);
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-function browserPath() {
-  const pf = process.env.ProgramFiles || 'C:\\Program Files';
-  const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
-  const local = process.env.LocalAppData || path.join(os.homedir(), 'AppData', 'Local');
-  return [process.env.CHROME_PATH,
-    path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-    path.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe')]
-    .find(candidate => candidate && fs.existsSync(candidate));
-}
 
 async function until(fn, timeout = 45000) {
   const end = Date.now() + timeout;
@@ -32,8 +22,7 @@ async function until(fn, timeout = 45000) {
   throw new Error('触控审计等待超时');
 }
 
-const chrome = browserPath();
-if (!chrome) throw new Error('未发现 Chrome/Edge；可用 CHROME_PATH 指定浏览器');
+const chrome = await resolveSpawnableBrowser();
 const server = spawn(process.execPath, [path.join(root, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', String(port), '--strictPort'], {
   cwd: root, stdio: 'ignore', windowsHide: true,
 });
@@ -47,7 +36,8 @@ try {
     `--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
   const page = await until(async () => {
     const pages = await (await fetch(`http://localhost:${debugPort}/json`)).json();
-    return pages.find(item => item.type === 'page');
+    // 优先取空白页：Edge 会先给出扩展页，取错页面会让 CDP 一直等不到导航
+    return pages.find(item => item.type === 'page' && item.url === 'about:blank') || pages.find(item => item.type === 'page');
   });
   socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });

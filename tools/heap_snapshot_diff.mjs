@@ -13,7 +13,7 @@ function aggregate(file) {
   const stride = fields.length;
   const iType = fields.indexOf('type'), iName = fields.indexOf('name'), iSelf = fields.indexOf('self_size');
   const types = s.meta.node_types[0]; // 形如 ["hidden","array","string","object","code","closure","regexp","number","native","synthetic","concatenated string","sliced string","symbol","bigint"]
-  const nodes = s.nodes, strings = s.strings;
+  const nodes = snap.nodes ?? s.nodes, strings = snap.strings ?? s.strings;
   const agg = new Map(); // name → {count, self}
   for (let i = 0; i < nodes.length; i += stride) {
     const typeIdx = nodes[i + iType];

@@ -23,6 +23,10 @@ export interface EntityLike {
   health: number;
   dying?: unknown;
   home?: { x: number; z: number } | null;
+  /** 羊：已剪毛（无毛外观、不再掉羊毛；吃草后恢复） */
+  sheared?: boolean;
+  /** 幼崽（体型 0.5 倍、不掉落、不参与繁殖） */
+  baby?: boolean;
 }
 
 export interface EntitySave {
@@ -33,11 +37,19 @@ export interface EntitySave {
   yaw: number;
   health: number;
   home?: { x: number; z: number };
+  sheared?: boolean;
+  baby?: boolean;
 }
 
 export type SerializedSlot = 0 | [type: number, count: number] | [type: number, count: number, dur: number];
 export type SerializedFurnace = [SerializedSlot, SerializedSlot, SerializedSlot, number, number, number];
-export type SerializedEntity = [type: string, x: number, y: number, z: number, yaw: number, health: number] | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number];
+/** 实体快照。长度语义：6 = 基础；7 = 基础 + flags；8 = 基础 + 村民 home；9 = 基础 + home + flags。
+ *  flags bit0 = 羊已剪毛（sheared），bit1 = 幼崽（baby）。旧档只有 6 / 8，7 与 9 是新增且不与旧格式冲突。 */
+export type SerializedEntity =
+  | [type: string, x: number, y: number, z: number, yaw: number, health: number]
+  | [type: string, x: number, y: number, z: number, yaw: number, health: number, flags: number]
+  | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number]
+  | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number, flags: number];
 /** 流体流动层级快照：[x, y, z, level 1..MAX_SPREAD]。源方块（无流动记录）不入表。 */
 export type SerializedFluidCell = [x: number, y: number, z: number, level: number];
 
@@ -61,6 +73,8 @@ export interface SaveData {
   savedAt?: number;
   player: PlayerSave;
   inv: SerializedSlot[];
+  /** 装备槽（ver 2 可选字段：头/胸/腿/脚 4 格；缺省 = 旧档，全部为空） */
+  armor?: SerializedSlot[];
   sel?: number;
   creative?: boolean;
   dayTime?: number;

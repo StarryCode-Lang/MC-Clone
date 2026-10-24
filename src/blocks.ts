@@ -16,7 +16,11 @@ import {
   WHEAT_S0, WHEAT_S1, WHEAT_S2, WHEAT_S3, WHEAT_S4, WHEAT_S5, WHEAT_S6,
   CARROT_S0, CARROT_S1, CARROT_S2, CARROT_S3, CARROT_S4, CARROT_S5, CARROT_S6, CARROT_S7,
   POTATO_S0, POTATO_S1, POTATO_S2, POTATO_S3, POTATO_S4, POTATO_S5, POTATO_S6, POTATO_S7,
-  FURNACE_PX, FURNACE_NX, FURNACE_NZ, isFurnace,
+  FURNACE_PX, FURNACE_NX, FURNACE_NZ, isFurnace, furnaceFrontDir,
+  CHEST_PX, CHEST_NX, CHEST_NZ, isChest, chestFacingId, chestFrontDir,
+  FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, isLitFurnace, furnaceLitOf, furnaceUnlitOf,
+  BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ,
+  isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir,
   CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE,
   isFarmland, farmlandOf, moistureOf, isWheatCrop, wheatStageOf, wheatOfStage,
   isCarrotCrop, isPotatoCrop, isCrop, cropKindOf, cropStageOf, cropOfStage, growthPoints, growthChance,
@@ -34,7 +38,11 @@ export {
   WHEAT_S0, WHEAT_S1, WHEAT_S2, WHEAT_S3, WHEAT_S4, WHEAT_S5, WHEAT_S6,
   CARROT_S0, CARROT_S1, CARROT_S2, CARROT_S3, CARROT_S4, CARROT_S5, CARROT_S6, CARROT_S7,
   POTATO_S0, POTATO_S1, POTATO_S2, POTATO_S3, POTATO_S4, POTATO_S5, POTATO_S6, POTATO_S7,
-  FURNACE_PX, FURNACE_NX, FURNACE_NZ, isFurnace,
+  FURNACE_PX, FURNACE_NX, FURNACE_NZ, isFurnace, furnaceFrontDir,
+  CHEST_PX, CHEST_NX, CHEST_NZ, isChest, chestFacingId, chestFrontDir,
+  FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, isLitFurnace, furnaceLitOf, furnaceUnlitOf,
+  BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ,
+  isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir,
   CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE,
   isFarmland, farmlandOf, moistureOf, isWheatCrop, wheatStageOf, wheatOfStage,
   isCarrotCrop, isPotatoCrop, isCrop, cropKindOf, cropStageOf, cropOfStage, growthPoints, growthChance,
@@ -77,6 +85,14 @@ export const IT_STRING = 156, IT_ARROW = 157;
 // —— 农业物品（木锄 / 骨粉 / 马铃薯系列；只能追加在末尾）——
 export const IT_HOE_W = 158, IT_BONE_MEAL = 159;
 export const IT_POTATO = 160, IT_BAKED_POTATO = 161, IT_POISONOUS_POTATO = 162;
+// —— 生物掉落物品（皮革 / 羊肉 / 鸡肉；只能追加在末尾）——
+export const IT_LEATHER = 163, IT_MUTTON_RAW = 164, IT_MUTTON_COOKED = 165;
+export const IT_CHICKEN_RAW = 166, IT_CHICKEN_COOKED = 167;
+// —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
+export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
+export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
+export const IT_GOLD_HELMET = 174, IT_GOLD_CHESTPLATE = 175, IT_GOLD_LEGGINGS = 176, IT_GOLD_BOOTS = 177;
+export const IT_DIAMOND_HELMET = 178, IT_DIAMOND_CHESTPLATE = 179, IT_DIAMOND_LEGGINGS = 180, IT_DIAMOND_BOOTS = 181;
 export const isItem = (id: number): boolean => id >= 100;
 /** 锄头可翻耕的方块：泥土 / 草方块（官方：dirt、grass block、dirt path 等；沼泽/丛林草方块沿用本项目变体）。 */
 export const canTill = (t: number): boolean => t === DIRT || t === GRASS || t === GRASS_SWAMP || t === GRASS_JUNGLE;
@@ -125,11 +141,16 @@ export interface ItemDefinition {
   kind: string;
   col: number;
   dmg?: number;
+  atkSpeed?: number;     // 攻击速度（次/秒，官方 attack speed）；缺省按 kind 取默认值，空手 4.0
   speed?: number;
-  tier?: number;
+  tier?: number;         // 采集等级（镐 1–4）；与护甲无关
+  /** 护甲点数（官方 Armor points，整件 1–8；全套 7/11/15/20）。不再是旧的「减伤比例」。 */
   armor?: number;
+  /** 护甲韧性（官方 armor toughness；只有钻石与下界合金护甲有，全套钻石 8）。 */
+  tough?: number;
   food?: number;
   sat?: number;          // 进食恢复的饱和度点数（官方 Food/table 的 Saturation restored）
+  effects?: FoodEffect[]; // 进食后按概率施加的状态效果（官方：生鸡肉 30% 饥饿、腐肉 80% 饥饿等）
   heal?: boolean;
   alwaysEdible?: boolean; // 饥饿值已满时仍可进食（官方例外：金苹果等）
   plant?: boolean;
@@ -138,6 +159,8 @@ export interface ItemDefinition {
   maxStack?: number;     // 最大堆叠（默认 64；工具/盔甲 = 1；雪球/鸡蛋/末影珍珠 = 16）
   durability?: number;  // 最大耐久（仅工具/盔甲）
 }
+/** 进食后可能施加的状态效果（官方 Food 词条：概率 + 时长 + 等级）。 */
+export interface FoodEffect { id: string; chance: number; seconds: number; amp?: number }
 export interface BlockDefinition {
   name: string;
   en?: string;
@@ -154,6 +177,13 @@ export function applyFood(hunger: number, saturation: number, it: ItemDefinition
   const h = Math.min(20, hunger + (it.food ?? 0));
   return { hunger: h, saturation: Math.min(h, saturation + (it.sat ?? 0)) };
 }
+/** 进食效果的掷骰（官方 Food：每个效果各自独立判定概率）。
+ *  返回要施加的效果列表；纯函数，便于契约测试注入随机源。 */
+export function rollFoodEffects(it: ItemDefinition, random: () => number = Math.random): FoodEffect[] {
+  const out: FoodEffect[] = [];
+  for (const e of it.effects ?? []) if (random() < e.chance) out.push(e);
+  return out;
+}
 export const ITEMS: Record<number, ItemDefinition> = {
   [IT_RAW_IRON]: { name: '粗铁', en: 'Raw Iron', kind: 'rawIron', col: 0xcaa58c },
   [IT_RAW_GOLD]: { name: '粗金', en: 'Raw Gold', kind: 'rawGold', col: 0xe3b544 },
@@ -166,21 +196,21 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_ARROW]: { name: '箭', en: 'Arrow', kind: 'arrow', col: 0xc7c7c7 },
   [IT_HOE_W]: { name: '木锄', en: 'Wooden Hoe', kind: 'hoe', col: 0x9a6b39, noMine: true, maxStack: 1, durability: 59 },
   [IT_BONE_MEAL]: { name: '骨粉', en: 'Bone Meal', kind: 'boneMeal', col: 0xe8e4d8, noMine: true },
-  [IT_SWORD_W]: { name: '木剑', en: 'Wooden Sword', dmg: 3, kind: 'sword', col: 0x9a6b39, noMine: true, maxStack: 1, durability: 59 },
-  [IT_SWORD_S]: { name: '石剑', en: 'Stone Sword', dmg: 4, kind: 'sword', col: 0x8f8f8f, noMine: true, maxStack: 1, durability: 131 },
-  [IT_SWORD_I]: { name: '铁剑', en: 'Iron Sword', dmg: 4.5, kind: 'sword', col: 0xd8d8d8, noMine: true, maxStack: 1, durability: 250 },
-  [IT_SWORD_D]: { name: '钻石剑', en: 'Diamond Sword', dmg: 5.5, kind: 'sword', col: 0x4aedd9, noMine: true, maxStack: 1, durability: 1561 },
-  [IT_SWORD_G]: { name: '金剑', en: 'Golden Sword', dmg: 3.5, kind: 'sword', col: 0xf2c53d, noMine: true, maxStack: 1, durability: 32 },
+  [IT_SWORD_W]: { name: '木剑', en: 'Wooden Sword', dmg: 3, atkSpeed: 1.6, kind: 'sword', col: 0x9a6b39, noMine: true, maxStack: 1, durability: 59 },
+  [IT_SWORD_S]: { name: '石剑', en: 'Stone Sword', dmg: 4, atkSpeed: 1.6, kind: 'sword', col: 0x8f8f8f, noMine: true, maxStack: 1, durability: 131 },
+  [IT_SWORD_I]: { name: '铁剑', en: 'Iron Sword', dmg: 4.5, atkSpeed: 1.6, kind: 'sword', col: 0xd8d8d8, noMine: true, maxStack: 1, durability: 250 },
+  [IT_SWORD_D]: { name: '钻石剑', en: 'Diamond Sword', dmg: 5.5, atkSpeed: 1.6, kind: 'sword', col: 0x4aedd9, noMine: true, maxStack: 1, durability: 1561 },
+  [IT_SWORD_G]: { name: '金剑', en: 'Golden Sword', dmg: 3.5, atkSpeed: 1.6, kind: 'sword', col: 0xf2c53d, noMine: true, maxStack: 1, durability: 32 },
   [IT_PICK_W]: { name: '木镐', en: 'Wooden Pickaxe', speed: 2, tier: 1, kind: 'pick', col: 0x9a6b39, maxStack: 1, durability: 59 },
   [IT_PICK_S]: { name: '石镐', en: 'Stone Pickaxe', speed: 4, tier: 2, kind: 'pick', col: 0x8f8f8f, maxStack: 1, durability: 131 },
   [IT_PICK_I]: { name: '铁镐', en: 'Iron Pickaxe', speed: 6, tier: 3, kind: 'pick', col: 0xd8d8d8, maxStack: 1, durability: 250 },
   [IT_PICK_D]: { name: '钻石镐', en: 'Diamond Pickaxe', speed: 8, tier: 4, kind: 'pick', col: 0x4aedd9, maxStack: 1, durability: 1561 },
   [IT_PICK_G]: { name: '金镐', en: 'Golden Pickaxe', speed: 12, tier: 1, kind: 'pick', col: 0xf2c53d, maxStack: 1, durability: 32 },
-  [IT_AXE_I]: { name: '铁斧', en: 'Iron Axe', speed: 6, dmg: 2.5, kind: 'axe', col: 0xd8d8d8, maxStack: 1, durability: 250 },
-  [IT_AXE_D]: { name: '钻石斧', en: 'Diamond Axe', speed: 8, dmg: 3, kind: 'axe', col: 0x4aedd9, maxStack: 1, durability: 1561 },
+  [IT_AXE_I]: { name: '铁斧', en: 'Iron Axe', speed: 6, dmg: 2.5, atkSpeed: 0.9, kind: 'axe', col: 0xd8d8d8, maxStack: 1, durability: 250 },
+  [IT_AXE_D]: { name: '钻石斧', en: 'Diamond Axe', speed: 8, dmg: 3, atkSpeed: 1.0, kind: 'axe', col: 0x4aedd9, maxStack: 1, durability: 1561 },
   [IT_SHOVEL_I]: { name: '铁锹', en: 'Iron Shovel', speed: 6, dmg: 1.5, kind: 'shovel', col: 0xd8d8d8, maxStack: 1, durability: 250 },
   [IT_SHOVEL_D]: { name: '钻石锹', en: 'Diamond Shovel', speed: 8, dmg: 2, kind: 'shovel', col: 0x4aedd9, maxStack: 1, durability: 1561 },
-  [IT_HELMET]: { name: '铁头盔', en: 'Iron Helmet', armor: 0.25, kind: 'helmet', col: 0xd8d8d8, noMine: true, maxStack: 1, durability: 165 },
+  [IT_HELMET]: { name: '铁头盔', en: 'Iron Helmet', armor: 2, kind: 'helmet', col: 0xd8d8d8, noMine: true, maxStack: 1, durability: 165 },
   [IT_APPLE]: { name: '苹果', en: 'Apple', food: 4, sat: 2.4, kind: 'apple', col: 0xe03030, noMine: true },
   [IT_SEEDS]: { name: '小麦种子', en: 'Wheat Seeds', plant: true, plantCrop: CROP_WHEAT, kind: 'seeds', col: 0x5a9e2a, noMine: true },
   [IT_BOW]: { name: '弓', en: 'Bow', kind: 'bow', col: 0x9a6b39, noMine: true, maxStack: 1, durability: 384 },
@@ -188,7 +218,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_BREAD]: { name: '面包', en: 'Bread', food: 5, sat: 6, kind: 'bread', col: 0xc88a3a, noMine: true },
   [IT_PORKCHOP]: { name: '熟猪排', en: 'Cooked Porkchop', food: 8, sat: 12.8, kind: 'meat', col: 0xa04828, noMine: true },
   [IT_STEAK]: { name: '牛排', en: 'Steak', food: 8, sat: 12.8, kind: 'meat', col: 0x8a3a1e, noMine: true },
-  [IT_GAPPLE]: { name: '金苹果', en: 'Golden Apple', food: 4, sat: 9.6, heal: true, alwaysEdible: true, kind: 'gapple', col: 0xf2c53d, noMine: true },
+  [IT_GAPPLE]: { name: '金苹果', en: 'Golden Apple', food: 4, sat: 9.6, alwaysEdible: true, kind: 'gapple', col: 0xf2c53d, noMine: true, effects: [{ id: 'regeneration', chance: 1, seconds: 5, amp: 1 }, { id: 'absorption', chance: 1, seconds: 120, amp: 0 }] },
   [IT_CARROT]: { name: '胡萝卜', en: 'Carrot', food: 3, sat: 3.6, plant: true, plantCrop: CROP_CARROT, kind: 'carrot', col: 0xe87a1a, noMine: true },
   [IT_COD]: { name: '鳕鱼', en: 'Cod', food: 2, sat: 0.4, kind: 'fish', col: 0x8aa8c8, noMine: true },
   [IT_SNOWBALL]: { name: '雪球', en: 'Snowball', kind: 'snowball', col: 0xeef3fa, noMine: true, maxStack: 16 },
@@ -199,8 +229,8 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_ROD]: { name: '钓鱼竿', en: 'Fishing Rod', kind: 'rod', col: 0x9a6b39, noMine: true, maxStack: 1, durability: 64 },
   [IT_BUCKET]: { name: '铁桶', en: 'Bucket', kind: 'bucket', col: 0xd8d8d8, noMine: true, maxStack: 1 },
   [IT_BUCKET_W]: { name: '水桶', en: 'Water Bucket', kind: 'bucketW', col: 0x3a6ad0, noMine: true, maxStack: 1 },
-  [IT_CHESTPLATE]: { name: '铁胸甲', en: 'Iron Chestplate', armor: 0.35, kind: 'chestplate', col: 0xd8d8d8, noMine: true, maxStack: 1, durability: 240 },
-  [IT_FLESH]: { name: '腐肉', en: 'Rotten Flesh', food: 4, sat: 0.8, kind: 'meat', col: 0x7a6a3a, noMine: true },
+  [IT_CHESTPLATE]: { name: '铁胸甲', en: 'Iron Chestplate', armor: 6, kind: 'chestplate', col: 0xd8d8d8, noMine: true, maxStack: 1, durability: 240 },
+  [IT_FLESH]: { name: '腐肉', en: 'Rotten Flesh', food: 4, sat: 0.8, kind: 'meat', col: 0x7a6a3a, noMine: true, effects: [{ id: 'hunger', chance: 0.8, seconds: 30, amp: 0 }] },
   [IT_BONE]: { name: '骨头', en: 'Bone', kind: 'bone', col: 0xe8e4d8, noMine: true },
   [IT_IRON_INGOT]: { name: '铁锭', en: 'Iron Ingot', kind: 'ingot', col: 0xd8d8d8, noMine: true },
   [IT_PORK_RAW]: { name: '生猪排', en: 'Raw Porkchop', food: 3, sat: 1.8, kind: 'meatRaw', col: 0xe8928a, noMine: true },
@@ -214,11 +244,32 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_SHOVEL_W]: { name: '木锹', en: 'Wooden Shovel', speed: 2, dmg: 0.5, kind: 'shovel', col: 0x9a6b39, maxStack: 1, durability: 59 },
   [IT_SHOVEL_S]: { name: '石锹', en: 'Stone Shovel', speed: 4, dmg: 1, kind: 'shovel', col: 0x8f8f8f, maxStack: 1, durability: 131 },
   [IT_SHOVEL_G]: { name: '金锹', en: 'Golden Shovel', speed: 12, dmg: 1, tier: 1, kind: 'shovel', col: 0xf2c53d, maxStack: 1, durability: 32 },
-  [IT_AXE_G]: { name: '金斧', en: 'Golden Axe', speed: 12, dmg: 2.5, tier: 1, kind: 'axe', col: 0xf2c53d, maxStack: 1, durability: 32 },
+  [IT_AXE_G]: { name: '金斧', en: 'Golden Axe', speed: 12, dmg: 2.5, atkSpeed: 1.0, tier: 1, kind: 'axe', col: 0xf2c53d, maxStack: 1, durability: 32 },
   // 马铃薯系列（官方 Template:Food table：马铃薯 1/0.6、烤马铃薯 5/6、毒马铃薯 2/1.2）
   [IT_POTATO]: { name: '马铃薯', en: 'Potato', food: 1, sat: 0.6, plant: true, plantCrop: CROP_POTATO, kind: 'potato', col: 0xd8b45a, noMine: true },
   [IT_BAKED_POTATO]: { name: '烤马铃薯', en: 'Baked Potato', food: 5, sat: 6, kind: 'bakedPotato', col: 0xc8933f, noMine: true },
-  [IT_POISONOUS_POTATO]: { name: '毒马铃薯', en: 'Poisonous Potato', food: 2, sat: 1.2, kind: 'poisonousPotato', col: 0x8a9a3a, noMine: true },
+  [IT_POISONOUS_POTATO]: { name: '毒马铃薯', en: 'Poisonous Potato', food: 2, sat: 1.2, kind: 'poisonousPotato', col: 0x8a9a3a, noMine: true, effects: [{ id: 'poison', chance: 0.6, seconds: 4, amp: 0 }] },
+  // 生物掉落物品（官方 Template:Food table：生羊肉 2/1.2、熟羊肉 6/9.6、生鸡肉 2/1.2、熟鸡肉 6/7.2）
+  [IT_LEATHER]: { name: '皮革', en: 'Leather', kind: 'leather', col: 0xa06a3a, noMine: true },
+  [IT_MUTTON_RAW]: { name: '生羊肉', en: 'Raw Mutton', food: 2, sat: 1.2, kind: 'muttonRaw', col: 0xd87878, noMine: true },
+  [IT_MUTTON_COOKED]: { name: '熟羊肉', en: 'Cooked Mutton', food: 6, sat: 9.6, kind: 'muttonCooked', col: 0x8a4a2a, noMine: true },
+  [IT_CHICKEN_RAW]: { name: '生鸡肉', en: 'Raw Chicken', food: 2, sat: 1.2, kind: 'chickenRaw', col: 0xf0c8b8, noMine: true, effects: [{ id: 'hunger', chance: 0.3, seconds: 30, amp: 0 }] },
+  [IT_CHICKEN_COOKED]: { name: '熟鸡肉', en: 'Cooked Chicken', food: 6, sat: 7.2, kind: 'chickenCooked', col: 0xc08a48, noMine: true },
+  // —— 护甲（官方 Armor 词条的护甲点数 / 耐久表；钻石护甲另有韧性 2/件，全套 8）——
+  [IT_LEATHER_HELMET]: { name: '皮革帽子', en: 'Leather Cap', armor: 1, kind: 'helmet', col: 0xa06a3a, noMine: true, maxStack: 1, durability: 55 },
+  [IT_LEATHER_CHESTPLATE]: { name: '皮革外套', en: 'Leather Tunic', armor: 3, kind: 'chestplate', col: 0xa06a3a, noMine: true, maxStack: 1, durability: 80 },
+  [IT_LEATHER_LEGGINGS]: { name: '皮革裤子', en: 'Leather Pants', armor: 2, kind: 'leggings', col: 0xa06a3a, noMine: true, maxStack: 1, durability: 75 },
+  [IT_LEATHER_BOOTS]: { name: '皮革靴子', en: 'Leather Boots', armor: 1, kind: 'boots', col: 0xa06a3a, noMine: true, maxStack: 1, durability: 65 },
+  [IT_IRON_LEGGINGS]: { name: '铁护腿', en: 'Iron Leggings', armor: 5, kind: 'leggings', col: 0xd8d8d8, noMine: true, maxStack: 1, durability: 225 },
+  [IT_IRON_BOOTS]: { name: '铁靴子', en: 'Iron Boots', armor: 2, kind: 'boots', col: 0xd8d8d8, noMine: true, maxStack: 1, durability: 195 },
+  [IT_GOLD_HELMET]: { name: '金头盔', en: 'Golden Helmet', armor: 2, kind: 'helmet', col: 0xf2c53d, noMine: true, maxStack: 1, durability: 77 },
+  [IT_GOLD_CHESTPLATE]: { name: '金胸甲', en: 'Golden Chestplate', armor: 5, kind: 'chestplate', col: 0xf2c53d, noMine: true, maxStack: 1, durability: 112 },
+  [IT_GOLD_LEGGINGS]: { name: '金护腿', en: 'Golden Leggings', armor: 3, kind: 'leggings', col: 0xf2c53d, noMine: true, maxStack: 1, durability: 105 },
+  [IT_GOLD_BOOTS]: { name: '金靴子', en: 'Golden Boots', armor: 1, kind: 'boots', col: 0xf2c53d, noMine: true, maxStack: 1, durability: 91 },
+  [IT_DIAMOND_HELMET]: { name: '钻石头盔', en: 'Diamond Helmet', armor: 3, tough: 2, kind: 'helmet', col: 0x4aedd9, noMine: true, maxStack: 1, durability: 363 },
+  [IT_DIAMOND_CHESTPLATE]: { name: '钻石胸甲', en: 'Diamond Chestplate', armor: 8, tough: 2, kind: 'chestplate', col: 0x4aedd9, noMine: true, maxStack: 1, durability: 528 },
+  [IT_DIAMOND_LEGGINGS]: { name: '钻石护腿', en: 'Diamond Leggings', armor: 6, tough: 2, kind: 'leggings', col: 0x4aedd9, noMine: true, maxStack: 1, durability: 495 },
+  [IT_DIAMOND_BOOTS]: { name: '钻石靴子', en: 'Diamond Boots', armor: 3, tough: 2, kind: 'boots', col: 0x4aedd9, noMine: true, maxStack: 1, durability: 429 },
 };
 // tiles order: [+x, -x, +y(top), -y(bottom), +z, -z]
 export const BLOCKS: Record<number, BlockDefinition> = {
@@ -280,6 +331,23 @@ export const BLOCKS: Record<number, BlockDefinition> = {
   [EMERALD_ORE]:  { name: '绿宝石矿石', tiles: [54, 54, 54, 54, 54, 54], drop: EMERALD_ORE, hard: 3.0 },
   [COPPER_BLOCK]: { name: '铜块',     tiles: [55, 55, 55, 55, 55, 55], drop: COPPER_BLOCK, hard: 3.0 },
   [EMERALD_BLOCK]:{ name: '绿宝石块', tiles: [56, 56, 56, 56, 56, 56], drop: EMERALD_BLOCK, hard: 5 },
+  // —— C02 箱子朝向：正面（锁扣）贴图 31，其余面 32，顶面 33；正面 = +z 复用 CHEST(29) ——
+  [CHEST_PX]:     { name: '箱子', en: 'Chest', tiles: [31, 32, 33, 32, 32, 32], drop: CHEST, hard: 2.5 },
+  [CHEST_NX]:     { name: '箱子', en: 'Chest', tiles: [32, 31, 33, 32, 32, 32], drop: CHEST, hard: 2.5 },
+  [CHEST_NZ]:     { name: '箱子', en: 'Chest', tiles: [32, 32, 33, 32, 32, 31], drop: CHEST, hard: 2.5 },
+  // —— C02 熔炉燃烧态：炉口贴图 72（炽亮炭火），熄灭后回到 48；四种朝向各自对应 ——
+  [FURNACE_LIT]:  { name: '熔炉', en: 'Furnace', tiles: [49, 49, 50, 50, 72, 49], drop: FURNACE, hard: 3.5 },
+  [FURNACE_LIT_PX]: { name: '熔炉', en: 'Furnace', tiles: [72, 49, 50, 50, 49, 49], drop: FURNACE, hard: 3.5 },
+  [FURNACE_LIT_NX]: { name: '熔炉', en: 'Furnace', tiles: [49, 72, 50, 50, 49, 49], drop: FURNACE, hard: 3.5 },
+  [FURNACE_LIT_NZ]: { name: '熔炉', en: 'Furnace', tiles: [49, 49, 50, 50, 49, 72], drop: FURNACE, hard: 3.5 },
+  // —— C02 双格床：床头有枕头（顶面贴图 61），床脚为纯被面（顶面贴图 73）；侧面 42 羊毛、底面 10 木板 ——
+  [BED_HEAD]:     { name: '床', en: 'Bed', tiles: [42, 42, 61, 10, 42, 42], drop: BED, hard: 0.2 },
+  [BED_HEAD_PX]:  { name: '床', en: 'Bed', tiles: [42, 42, 61, 10, 42, 42], drop: BED, hard: 0.2 },
+  [BED_HEAD_NX]:  { name: '床', en: 'Bed', tiles: [42, 42, 61, 10, 42, 42], drop: BED, hard: 0.2 },
+  [BED_HEAD_NZ]:  { name: '床', en: 'Bed', tiles: [42, 42, 61, 10, 42, 42], drop: BED, hard: 0.2 },
+  [BED_PX]:       { name: '床', en: 'Bed', tiles: [42, 42, 73, 10, 42, 42], drop: BED, hard: 0.2 },
+  [BED_NX]:       { name: '床', en: 'Bed', tiles: [42, 42, 73, 10, 42, 42], drop: BED, hard: 0.2 },
+  [BED_NZ]:       { name: '床', en: 'Bed', tiles: [42, 42, 73, 10, 42, 42], drop: BED, hard: 0.2 },
 };
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。
@@ -306,7 +374,7 @@ for (let s = 0; s <= 7; s++) {
   };
 }
 export const OPAQUE = new Array(128).fill(0);
-for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7]) OPAQUE[id] = 1;
+for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, CHEST_PX, CHEST_NX, CHEST_NZ, FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7]) OPAQUE[id] = 1;
 export const SOLID = OPAQUE.slice();
 SOLID[LAVA] = 0; // 熔岩是流体，可以进入并受伤
 SOLID[GLASS] = 1; // 玻璃透明但可碰撞
@@ -325,6 +393,8 @@ EMISSION[GLOWSTONE] = 15;
 EMISSION[CANDLE] = 3;
 EMISSION[LAVA] = 15; // 熔岩自发光（15 级，与荧石同档）
 EMISSION[TORCH] = EMISSION[TORCH_PX] = EMISSION[TORCH_NX] = EMISSION[TORCH_PZ] = EMISSION[TORCH_NZ] = 14; // 官方光照 14 级
+// 燃烧中的熔炉：官方方块光 13 级（四种朝向共用）
+EMISSION[FURNACE_LIT] = EMISSION[FURNACE_LIT_PX] = EMISSION[FURNACE_LIT_NX] = EMISSION[FURNACE_LIT_NZ] = 13;
 export const lightBlocks = (t: number): boolean => OPAQUE[t] === 1 && t !== LEAVES; // 树叶透光（衰减）
 export const lightExtra = (t: number): number => (t === WATER ? 2 : t === LEAVES ? 1 : 0);
 export const LC_T = new Float32Array(16); // 光照等级 → 亮度曲线（0.8^(15-l)，与官方一致）

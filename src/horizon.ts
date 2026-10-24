@@ -1,5 +1,6 @@
 /* 地平线层（HORIZON LOD）：解析高度壳、结构剪影与交接状态。 */
 import * as THREE from 'three';
+import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
 import { H, RD, SEA, SEED } from './config';
 import { BLOCKS, COBBLE, DIAMOND_BLOCK, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
 import { hash2, mulberry32 } from './noise';
@@ -369,8 +370,10 @@ function buildHorizonTile(t: HorizonGroup) {
       }
     }
   }
-  function mkHz(p: number[], sh_: number[], sl_: number[], bl_: number[], u_: number[], i_: number[], mat: THREE.Material, order: number) {
-    if (!i_.length) return null;
+  // 重建时复用已有 Mesh（只换 geometry）：WebGPURenderer 的 RenderObject 按 Object3D 缓存，
+  // 每次新建 Mesh 都会在 LightsNode 上多留一条记录，长时间飞行会线性吃内存。
+  function mkHz(existing: THREE.Mesh | null, p: number[], sh_: number[], sl_: number[], bl_: number[], u_: number[], i_: number[], mat: THREE.Material, order: number) {
+    if (!i_.length) { if (existing) recycleTerrainMesh(existing); return null; }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
     geo.setAttribute('shade', new THREE.Float32BufferAttribute(sh_, 1));
@@ -379,21 +382,26 @@ function buildHorizonTile(t: HorizonGroup) {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(u_, 2));
     geo.setIndex(i_);
     geo.computeBoundingSphere();
-    const m = new THREE.Mesh(geo, mat);
+    if (existing) {
+      const old = existing.geometry as THREE.BufferGeometry;
+      existing.geometry = geo;
+      existing.position.set(originX, 0, originZ);
+      existing.renderOrder = order;
+      existing.updateMatrix();
+      old.dispose();
+      return existing;
+    }
+    const m = acquireTerrainMesh(geo, mat, order);
     m.position.set(originX, 0, originZ);
     m.matrixAutoUpdate = false; m.updateMatrix();
-    m.renderOrder = order;
-    scene.add(m);
     return m;
   }
   const oldMesh = t.mesh, oldWater = t.wmesh;
-  t.mesh = mkHz(pos, shade, skyl, blockl, uv, ind, matHorizon, 0);
-  t.wmesh = mkHz(wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
+  t.mesh = mkHz(oldMesh, pos, shade, skyl, blockl, uv, ind, matHorizon, 0);
+  t.wmesh = mkHz(oldWater, wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
   t.proxyChunks = proxyChunks;
   t.focusCx = Math.floor(player.pos.x / 16);
   t.focusCz = Math.floor(player.pos.z / 16);
-  if (oldMesh) { scene.remove(oldMesh); oldMesh.geometry.dispose(); }
-  if (oldWater) { scene.remove(oldWater); oldWater.geometry.dispose(); }
   if (t.mesh) deps.registerCullMesh(t.mesh, originX + 128, originZ + 128);
   if (t.wmesh) deps.registerCullMesh(t.wmesh, originX + 128, originZ + 128);
 }
@@ -420,8 +428,8 @@ function rebuildHorizonTiles(budgetMs = 7) {
   }
   for (const [k, t] of hzGroups) { // 移出范围的瓦片释放
     if (want.has(k)) continue;
-    if (t.mesh) { scene.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh = null; }
-    if (t.wmesh) { scene.remove(t.wmesh); t.wmesh.geometry.dispose(); t.wmesh = null; }
+    if (t.mesh) { recycleTerrainMesh(t.mesh); t.mesh = null; }
+    if (t.wmesh) { recycleTerrainMesh(t.wmesh); t.wmesh = null; }
     hzGroups.delete(k);
   }
   if (!todo.length) return;

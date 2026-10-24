@@ -1,0 +1,172 @@
+/* 我的世界 — 网页版
+ * 生物与战斗规则（纯函数与常量，供 entities / interaction / 契约测试共用）
+ *
+ * 数值口径（普通难度）：
+ * - 僵尸：索敌 35 格、近战命中 3 点、约 1.2s 一次；不能隔墙攻击（官方：僵尸无法穿墙造成伤害）。
+ * - 骷髅：有视线且 15 格内才射箭、16 格内追击、普通难度 3s 一箭、箭伤 3.5–5。
+ * - 武器：官方 attack speed 决定冷却（剑 1.6、斧 0.8–1.0、镐 1.2、锹/锄 1.0、空手 4.0），
+ *   伤害按蓄力缩放 0.2 + 0.8×charge²（官方 Attack cooldown）。
+ */
+import {
+  IT_ARROW, IT_BEEF_RAW, IT_BONE, IT_CARROT, IT_CHICKEN_COOKED, IT_CHICKEN_RAW, IT_FEATHER, IT_FLESH,
+  IT_LEATHER, IT_MUTTON_COOKED, IT_MUTTON_RAW, IT_PORK_RAW, IT_POTATO, IT_SEEDS, IT_STEAK, IT_PORKCHOP, IT_WHEAT, WOOL_WHITE,
+} from './blocks';
+import type { ItemDefinition } from './blocks';
+
+export interface Drop { type: number; count: number }
+
+/* ---------------- 生物数值 ---------------- */
+export const ZOMBIE = {
+  follow: 35,        // 官方索敌/追踪范围
+  reach: 1.6,        // 近战命中距离（玩家半宽 0.3 + 生物半宽，近似官方 3 格中心距）
+  damage: 3,         // 普通难度
+  cooldown: 1.2,     // 攻击间隔（秒）
+  memory: 5,         // 丢失视线后仍朝最后已知位置移动的时间（秒）
+} as const;
+
+export const SKELETON = {
+  follow: 16,        // 追击侦测
+  shootRange: 15,    // 有视线才射击
+  minRange: 4,       // 太近不再射（本项目保留后退行为）
+  cooldown: 3,       // 普通难度 3s 一箭
+  arrowMin: 3.5,
+  arrowMax: 5,
+  aimSpread: 0.06,   // 普通难度命中误差（弧度）
+  lead: 0.28,        // 每水平 1 格抬高 0.2 格的重力补偿
+} as const;
+
+/** 生物碰撞体（宽 / 高，格）。用于水平移动的 AABB 判定与互相分离。 */
+export const MOB_BODY: Record<string, { w: number; h: number }> = {
+  pig: { w: 0.62, h: 0.9 },
+  sheep: { w: 0.75, h: 1.3 },
+  cow: { w: 0.72, h: 1.4 },
+  chicken: { w: 0.38, h: 0.7 },
+  villager: { w: 0.5, h: 1.9 },
+  zombie: { w: 0.5, h: 1.9 },
+  skeleton: { w: 0.5, h: 1.9 },
+};
+
+export function mobBody(type: string) {
+  return MOB_BODY[type] ?? { w: 0.6, h: 1.2 };
+}
+
+/* ---------------- 武器攻击 ---------------- */
+/** 官方 attack speed（次/秒）。未标注的武器按 kind 取默认值。 */
+const KIND_SPEED: Record<string, number> = {
+  sword: 1.6,
+  axe: 0.9,
+  pick: 1.2,
+  shovel: 1.0,
+  hoe: 1.0,
+  shears: 1.0,
+};
+/** 空手 / 非武器：官方 4.0 次/秒。 */
+export const HAND_SPEED = 4.0;
+
+export interface AttackStats { damage: number; cooldown: number; speed: number }
+
+/** 由手持物推导攻击伤害与冷却。空手 1 点伤害、0.25s 冷却。 */
+export function attackStats(it?: ItemDefinition | null): AttackStats {
+  const speed = it?.atkSpeed ?? (it ? KIND_SPEED[it.kind] : undefined) ?? HAND_SPEED;
+  return { damage: it?.dmg ?? 1, cooldown: 1 / speed, speed };
+}
+
+/** 官方蓄力曲线：伤害 × (0.2 + 0.8 × charge²)，charge ∈ [0,1]。 */
+export function chargeScale(charge: number) {
+  const c = Math.max(0, Math.min(1, charge));
+  return 0.2 + 0.8 * c * c;
+}
+
+/** 蓄力进度：距上次攻击已过 seconds 秒，冷却 cooldown 秒（+0.5 tick 的官方偏移已折算）。 */
+export function chargeProgress(seconds: number, cooldown: number) {
+  if (cooldown <= 0) return 1;
+  return Math.max(0, Math.min(1, (seconds + 0.025) / cooldown));
+}
+
+/* ---------------- 视线与近战 ---------------- */
+/** 僵尸近战是否可以命中：必须有视线、在命中距离内、且高度差不超过 2 格。 */
+export function meleeHitAllowed(dist: number, dy: number, los: boolean) {
+  return los && dist <= ZOMBIE.reach && Math.abs(dy) < 2;
+}
+
+/** 骷髅是否可以开火：必须有视线且在射程内。 */
+export function canShoot(dist: number, los: boolean) {
+  return los && dist <= SKELETON.shootRange;
+}
+
+/* ---------------- 掉落表 ---------------- */
+const span = (random: () => number, min: number, max: number) => min + Math.floor(random() * (max - min + 1));
+
+/** 生物掉落（官方默认掉落，无抢夺附魔）。返回空数组表示不掉落。
+ *  `burned` = 死于火焰（官方：被烧死的牛/羊/鸡掉熟肉而不是生肉）。
+ *  羊的羊毛只在未剪毛时掉 1 个（官方：sheared 状态不掉羊毛）。 */
+export function mobDrops(type: string, random: () => number = Math.random, burned = false, sheared = false): Drop[] {
+  const out: Drop[] = [];
+  const add = (t: number, n: number) => { if (t && n > 0) out.push({ type: t, count: n }); };
+  switch (type) {
+    case 'cow':                                                    // 官方 1–3 生牛肉 + 0–2 皮革
+      add(burned ? IT_STEAK : IT_BEEF_RAW, span(random, 1, 3));
+      add(IT_LEATHER, span(random, 0, 2));
+      break;
+    case 'pig': add(burned ? IT_PORKCHOP : IT_PORK_RAW, span(random, 1, 3)); break; // 官方 1–3 生猪排
+    case 'chicken':                                                // 官方 1 生鸡肉 + 0–2 羽毛
+      add(burned ? IT_CHICKEN_COOKED : IT_CHICKEN_RAW, 1);
+      add(IT_FEATHER, span(random, 0, 2));
+      break;
+    case 'sheep':                                                  // 官方 1–2 生羊肉 + 未剪毛时 1 羊毛
+      add(burned ? IT_MUTTON_COOKED : IT_MUTTON_RAW, span(random, 1, 2));
+      if (!sheared) add(WOOL_WHITE, 1);
+      break;
+    case 'zombie': add(IT_FLESH, span(random, 0, 2)); break;       // 官方 0–2 腐肉
+    case 'skeleton':
+      add(IT_BONE, span(random, 0, 2));                            // 官方 0–2 骨头
+      add(IT_ARROW, span(random, 0, 2));                           // 官方 0–2 箭
+      break;
+    default: break;                                                // 村民：无掉落
+  }
+  return out;
+}
+
+/* ---------------- 剪羊毛 ---------------- */
+/** 官方：用剪刀剪羊毛得 1–3 个羊毛；羊进入 sheared 状态（无毛外观），
+ *  之后吃草方块恢复（草方块变泥土）。本项目按此实现，没有定时自动长回。 */
+export const SHEAR_MIN = 1, SHEAR_MAX = 3;
+export function shearWool(random: () => number = Math.random) {
+  return SHEAR_MIN + Math.floor(random() * (SHEAR_MAX - SHEAR_MIN + 1));
+}
+/** 无毛羊两次吃草判定之间的间隔（秒）。 */
+export const GRAZE_MIN = 6, GRAZE_MAX = 16;
+export function grazeDelay(random: () => number = Math.random) {
+  return GRAZE_MIN + random() * (GRAZE_MAX - GRAZE_MIN);
+}
+
+/* ---------------- 繁殖 ---------------- */
+/** 可繁殖动物的喂食物品（官方 Breeding）：牛 / 羊 吃小麦，猪吃胡萝卜或马铃薯，鸡吃种子。 */
+export const BREED_FOOD: Record<string, readonly number[]> = {
+  cow: [IT_WHEAT],
+  sheep: [IT_WHEAT],
+  pig: [IT_CARROT, IT_POTATO],
+  chicken: [IT_SEEDS],
+};
+/** 官方：进入求爱状态持续 30 秒（Java 版 in love 计时 600 tick）。 */
+export const LOVE_SECONDS = 30;
+/** 官方：繁殖后 5 分钟冷却（6000 tick）。 */
+export const BREED_COOLDOWN = 300;
+/** 官方：幼崽 20 分钟成年（24000 tick）。 */
+export const BABY_GROW_SECONDS = 1200;
+/** 幼崽体型（官方成年体的 0.5 倍）。 */
+export const BABY_SCALE = 0.5;
+/** 每次喂食幼崽缩短的成长时间比例（官方：每次 10% 剩余时间）。 */
+export const BABY_FEED_SPEEDUP = 0.1;
+
+export function isBreedFood(type: string, item: number): boolean {
+  return (BREED_FOOD[type] ?? []).includes(item);
+}
+/** 是否可以进入求爱状态（成年 + 冷却结束 + 不是敌对生物）。 */
+export function canEnterLove(type: string, breedCd: number, hostile: boolean): boolean {
+  return !hostile && BREED_FOOD[type] !== undefined && breedCd <= 0;
+}
+/** 两只同类动物是否配对成功（都在求爱期、距离够近）。 */
+export function canPair(a: { type: string; loveT: number }, b: { type: string; loveT: number }, dist: number): boolean {
+  return a.type === b.type && a.loveT > 0 && b.loveT > 0 && dist <= 8;
+}

@@ -1,8 +1,8 @@
 // CI-portable autotest runner（替代旧版 test/autotest_full.js 的硬编码路径 + taskkill 方案）
 //   node test/run_autotest.mjs [--url BASE] [--no-serve] [--budget MS]
 // 行为：
-//   1. 发现浏览器：CHROME_PATH 环境变量 → 常见 Chrome/Edge/Chromium 安装路径 → `where chrome msedge` 回退。
-//      Edge (msedge.exe) 是 Chromium 内核，同样可用。
+//   1. 发现浏览器：见 test/browser_path.mjs（CHROME_PATH → 系统 Chrome/Edge/Chromium →
+//      Playwright 自带 chrome-headless-shell）。受限环境里系统 chrome.exe 可能 EPERM，兜底仍可跑。
 //   2. 服务：默认自动拉起 vite dev server（项目内 node_modules，端口 8765 strictPort）；
 //      若 8765 已有服务（开发者自开）则直接复用。--no-serve 跳过自启，只打既有服务。
 //   3. 以 --headless=new --dump-dom 驱动 ?autotest=1，解析 testlog，退出码 0/1。
@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveSpawnableBrowser } from './browser_path.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -25,39 +26,22 @@ const NO_SERVE = argv.includes('--no-serve');
 const BUDGET = argOf('--budget', '120000');
 
 /* ---------- 浏览器发现 ---------- */
-function findBrowserSync() {
-  const cands = [];
-  if (process.env.CHROME_PATH) cands.push(process.env.CHROME_PATH);
-  const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
-  const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
-  const lf = process.env['LocalAppData'] || path.join(os.homedir(), 'AppData', 'Local');
-  for (const base of [pf, pf86, lf]) {
-    cands.push(path.join(base, 'Google', 'Chrome', 'Application', 'chrome.exe'));
-    cands.push(path.join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe'));
-    cands.push(path.join(base, 'Chromium', 'Application', 'chrome.exe'));
-  }
-  for (const c of cands) { try { if (c && fs.existsSync(c)) return c; } catch { /* 忽略 */ } }
-  return null;
-}
-// 同步路径失败后 `where chrome / msedge` 回退（PATH 内）
-function findBrowserAsync() {
-  return new Promise(resolve => {
-    const sync = findBrowserSync();
-    if (sync) return resolve(sync);
-    const names = ['chrome', 'msedge'];
-    let i = 0;
-    const next = () => {
-      if (i >= names.length) return resolve(null);
-      execFile('where', [names[i++]], (err, stdout) => {
-        if (!err) {
-          const first = String(stdout).split(/\r?\n/).map(s => s.trim()).find(Boolean);
-          if (first && fs.existsSync(first)) return resolve(first);
-        }
-        next();
+// 统一走 test/browser_path.mjs：会真跑一次探测，跳过存在但无法 spawn 的候选
+// （受限环境里系统 chrome.exe 可能 EPERM）。再退到 `where chrome / msedge`。
+async function findBrowserAsync() {
+  try { return await resolveSpawnableBrowser(); } catch { /* PATH 回退 */ }
+  const names = ['chrome', 'msedge'];
+  for (const name of names) {
+    const found = await new Promise((resolve) => {
+      execFile('where', [name], (err, stdout) => {
+        if (err) return resolve(null);
+        const first = String(stdout).split(/\r?\n/).map(s => s.trim()).find(Boolean);
+        resolve(first && fs.existsSync(first) ? first : null);
       });
-    };
-    next();
-  });
+    });
+    if (found) return found;
+  }
+  return null;
 }
 
 /* ---------- 端口探测 / 服务管理 ---------- */
@@ -120,7 +104,8 @@ try {
     'spawn-grounded', 'jump', 'walk', 'collision', 'mine-collect', 'place',
     'creative-fly-place', 'daynight-clock', 'lighting', 'lighting-delta', 'mobs',
     'terrain', 'torch', 'underground', 'dig-down', 'spawn-underground', 'deep-dig',
-    'roundtrip', 'furnace-smelt', 'fluid-flow', 'mob-save',
+    'roundtrip', 'furnace-smelt', 'fluid-flow', 'mob-save', 'mob-los', 'shear', 'effects', 'fx-pool', 'large-chest', 'mesh-pool',
+    'armor', 'breed', 'equipment-replace-100',
   ]);
   const seenTests = new Set();
   let failN = 0, passN = 0, done = false;

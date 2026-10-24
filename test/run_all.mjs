@@ -24,7 +24,7 @@ const steps = [
   ['罗盘方向公式', 'node', ['test/compass_check.js']],
   ['结构生成奇偶校验 (vs baseline)', 'node', ['tools/structure_parity_check.mjs',
     path.join(parityOutDir, 'parity_last.json'), '--baseline', 'tools/parity_baseline.json']],
-  ['无头浏览器 autotest (29 项)', 'node', ['test/run_autotest.mjs']],
+  ['无头浏览器 autotest (41 项)', 'node', ['test/run_autotest.mjs']],
   ['手机/平板触控审计', 'node', ['test/touch_audit.mjs']],
 ];
 

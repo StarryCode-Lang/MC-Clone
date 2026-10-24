@@ -4,6 +4,9 @@ import { blockLoot, canHarvest, miningSeconds } from '../src/mining';
 import { tileUV, quadTileOrigins, ATLAS_COLS, ATLAS_ROWS } from '../src/tileuv';
 import { genChunkData, SPAWN, crystalCenter, ringCenter } from '../src/worldgen';
 import { _setFantasyWorld } from '../src/config';
+import * as M from '../src/mobrules';
+import * as P from '../src/pathfind';
+import * as A from '../src/armor';
 
 let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
@@ -83,6 +86,40 @@ check(B.isFurnace(B.FURNACE) && B.isFurnace(B.FURNACE_PX) && B.isFurnace(B.FURNA
 check(B.BLOCKS[B.FURNACE_PX].tiles[0] === 48 && B.BLOCKS[B.FURNACE_NX].tiles[1] === 48
   && B.BLOCKS[B.FURNACE_NZ].tiles[5] === 48 && B.BLOCKS[B.FURNACE].tiles[4] === 48, 'furnace front tile follows facing');
 check(B.BLOCKS[B.FURNACE_PX].drop === B.FURNACE && blockLoot(B.FURNACE_NZ, tool(B.IT_PICK_W))[0].type === B.FURNACE, 'all facings drop a furnace');
+// —— 箱子朝向（C02）：锁扣面朝玩家，四种朝向共用同一容器记录与掉落 ——
+check(B.chestFacingId(0, 1) === B.CHEST_NZ && B.chestFacingId(0, -1) === B.CHEST, 'chest faces player along z');
+check(B.chestFacingId(1, 0) === B.CHEST_NX && B.chestFacingId(-1, 0) === B.CHEST_PX, 'chest faces player along x');
+check(B.isChest(B.CHEST) && B.isChest(B.CHEST_PX) && B.isChest(B.CHEST_NX) && B.isChest(B.CHEST_NZ)
+  && !B.isChest(B.FURNACE), 'isChest covers every facing');
+check(B.BLOCKS[B.CHEST_PX].tiles[0] === 31 && B.BLOCKS[B.CHEST_NX].tiles[1] === 31
+  && B.BLOCKS[B.CHEST_NZ].tiles[5] === 31 && B.BLOCKS[B.CHEST].tiles[4] === 31, 'chest latch tile follows facing');
+check(B.chestFrontDir(B.CHEST).join() === '0,1' && B.chestFrontDir(B.CHEST_PX).join() === '1,0'
+  && B.chestFrontDir(B.CHEST_NX).join() === '-1,0' && B.chestFrontDir(B.CHEST_NZ).join() === '0,-1', 'chest front direction');
+check(blockLoot(B.CHEST_NZ, tool(B.IT_PICK_W))[0].type === B.CHEST, 'all chest facings drop a chest');
+// —— 熔炉燃烧态（C02）：点亮 ID 保持朝向、发 13 级光、掉落熔炉本体 ——
+for (const id of [B.FURNACE, B.FURNACE_PX, B.FURNACE_NX, B.FURNACE_NZ]) {
+  const lit = B.furnaceLitOf(id);
+  check(B.isLitFurnace(lit) && B.isFurnace(lit) && !B.isLitFurnace(id), 'lit furnace recognized for facing ' + id);
+  check(B.furnaceUnlitOf(lit) === id && B.furnaceUnlitOf(id) === id, 'lit -> unlit roundtrip for facing ' + id);
+  check(B.BLOCKS[lit].drop === B.FURNACE, 'lit furnace drops a furnace');
+  check(B.EMISSION[lit] === 13, 'lit furnace emits block light 13');
+  check(canHarvest(lit, tool(B.IT_PICK_W)) && !canHarvest(lit, tool(B.IT_SWORD_W)), 'lit furnace still needs a pickaxe');
+}
+check(B.BLOCKS[B.FURNACE_LIT].tiles[4] === 72 && B.BLOCKS[B.FURNACE_LIT_PX].tiles[0] === 72
+  && B.BLOCKS[B.FURNACE_LIT_NX].tiles[1] === 72 && B.BLOCKS[B.FURNACE_LIT_NZ].tiles[5] === 72, 'lit mouth tile follows facing');
+// —— 双格床（C02）：头/脚 × 4 朝向，破坏任一半掉一个床 ——
+for (let f = 0; f < 4; f++) for (const head of [false, true]) {
+  const id = B.bedOf(f, head);
+  check(B.bedFacingOf(id) === f, 'bed facing roundtrip ' + f + '/' + head);
+  check(B.bedIsHead(id) === head, 'bed half roundtrip ' + f + '/' + head);
+  check(B.isBed(id) && B.BLOCKS[id].drop === B.BED, 'bed id recognized and drops one bed ' + f + '/' + head);
+}
+check(B.isBed(B.BED) && !B.isBed(B.WOOL_RED), 'isBed covers head and foot ids only');
+check(B.BED_DIR[0].join() === '0,1' && B.BED_DIR[1].join() === '1,0'
+  && B.BED_DIR[2].join() === '0,-1' && B.BED_DIR[3].join() === '-1,0', 'bed direction table');
+check(B.bedFacingFromDir(0.2, 1) === 0 && B.bedFacingFromDir(1, 0.1) === 1
+  && B.bedFacingFromDir(0, -1) === 2 && B.bedFacingFromDir(-1, 0) === 3, 'bed facing from look direction');
+check(B.BLOCKS[B.BED_HEAD].tiles[2] === 61 && B.BLOCKS[B.BED_PX].tiles[2] === 73, 'head keeps pillow tile, foot uses plain tile');
 // —— 食物循环：饥饿值 / 饱和度数值对齐官方 Food/table 与 Hunger 词条 ——
 check(B.EAT_SECONDS === 1.6, 'eat duration is 1.6s (32 ticks at 20 tps)');
 check(tool(B.IT_APPLE).food === 4 && tool(B.IT_APPLE).sat === 2.4, 'apple restores 4 hunger / 2.4 saturation');
@@ -105,6 +142,20 @@ const fedCap = B.applyFood(8, 0, tool(B.IT_GAPPLE));
 check(fedCap.hunger === 12 && fedCap.saturation === 9.6, 'golden apple at hunger 8 keeps saturation under the new hunger cap');
 const fedOver = B.applyFood(20, 20, tool(B.IT_STEAK));
 check(fedOver.hunger === 20 && fedOver.saturation === 20, 'eating at full hunger wastes both hunger and saturation');
+// 进食效果掷骰（官方 Food：生鸡肉 30% 饥饿、腐肉 80% 饥饿、毒马铃薯 60% 中毒 4s、金苹果再生 II + 吸收）
+const roll = (id: number, r: number) => B.rollFoodEffects(tool(id), () => r);
+check(roll(B.IT_CHICKEN_RAW, 0.1).length === 1 && roll(B.IT_CHICKEN_RAW, 0.5).length === 0, 'raw chicken 30% hunger effect');
+check(roll(B.IT_FLESH, 0.7).length === 1 && roll(B.IT_FLESH, 0.9).length === 0, 'rotten flesh 80% hunger effect');
+check(roll(B.IT_POISONOUS_POTATO, 0.5)[0]?.id === 'poison' && roll(B.IT_POISONOUS_POTATO, 0.5)[0]?.seconds === 4,
+  'poisonous potato 60% poison for 4s');
+check(roll(B.IT_POISONOUS_POTATO, 0.7).length === 0, 'poisonous potato can roll no effect');
+const gappleFx = roll(B.IT_GAPPLE, 0.99);
+check(gappleFx.length === 2 && gappleFx[0].id === 'regeneration' && gappleFx[0].amp === 1 && gappleFx[0].seconds === 5,
+  'golden apple always grants regeneration II for 5s');
+check(gappleFx[1].id === 'absorption' && gappleFx[1].amp === 0 && gappleFx[1].seconds === 120,
+  'golden apple always grants absorption I for 120s');
+check(tool(B.IT_CHICKEN_COOKED).effects === undefined && tool(B.IT_MUTTON_COOKED).effects === undefined,
+  'cooked food has no effects');
 
 check(!B.SOLID[B.LAVA], 'lava is not a solid collision cube');
 for (const [id, block] of Object.entries(B.BLOCKS)) {
@@ -122,6 +173,128 @@ for (let tile=0;tile<ATLAS_COLS*ATLAS_ROWS;tile++) {
   const u=(origins[0]+0.25+0.5*0.5)/ATLAS_COLS, v=(origins[1]+0.25+0.5*0.5)/ATLAS_ROWS;
   check(Math.floor(u*ATLAS_COLS)+(ATLAS_ROWS-1-Math.floor(v*ATLAS_ROWS))*ATLAS_COLS===tile,'fragment maps to original tile '+tile);
 }
+// —— 战斗：官方 attack speed、蓄力曲线、视线门禁与生物掉落（Zombie / Skeleton / Attack cooldown）——
+const swordD = M.attackStats(B.ITEMS[B.IT_SWORD_D]);
+check(Math.abs(swordD.cooldown - 1 / 1.6) < 1e-9, 'diamond sword cooldown = 1/1.6');
+check(Math.abs(M.attackStats(B.ITEMS[B.IT_AXE_I]).cooldown - 1 / 0.9) < 1e-9, 'iron axe cooldown = 1/0.9');
+check(Math.abs(M.attackStats(B.ITEMS[B.IT_PICK_D]).cooldown - 1 / 1.2) < 1e-9, 'pickaxe cooldown = 1/1.2');
+check(Math.abs(M.attackStats(null).cooldown - 0.25) < 1e-9, 'bare hand cooldown = 0.25s');
+check(M.attackStats(null).damage === 1, 'bare hand damage = 1');
+check(Math.abs(M.chargeScale(0) - 0.2) < 1e-9 && Math.abs(M.chargeScale(0.5) - 0.4) < 1e-9 && Math.abs(M.chargeScale(1) - 1) < 1e-9, 'charge curve 0.2 + 0.8c^2');
+check(M.chargeProgress(0, 0.625) < 0.1 && M.chargeProgress(10, 0.625) === 1, 'charge progress clamps to 1');
+check(M.meleeHitAllowed(1.5, 0, true) && !M.meleeHitAllowed(1.5, 0, false), 'zombie melee needs line of sight');
+check(!M.meleeHitAllowed(2.2, 0, true) && !M.meleeHitAllowed(1, 2.5, true), 'zombie melee reach and height limits');
+check(M.canShoot(14, true) && !M.canShoot(14, false) && !M.canShoot(16, true), 'skeleton needs LOS and 15 blocks');
+// 掉落：官方默认掉落（牛 生牛肉1-3+皮革0-2 / 猪 生猪排1-3 / 鸡 生鸡肉1+羽毛0-2 / 羊 生羊肉1-2+羊毛）
+const cowLow = M.mobDrops('cow', () => 0), cowHigh = M.mobDrops('cow', () => 0.999);
+check(cowLow[0].type === B.IT_BEEF_RAW && cowLow[0].count === 1 && cowHigh[0].count === 3, 'cow drops 1-3 raw beef');
+check(cowLow.length === 1 && cowHigh.length === 2 && cowHigh[1].type === B.IT_LEATHER, 'cow leather rolls 0-2 (0 omitted)');
+check(cowHigh[1].type === B.IT_LEATHER && cowHigh[1].count === 2, 'cow drops 0-2 leather');
+check(M.mobDrops('pig', () => 0)[0].type === B.IT_PORK_RAW, 'pig drops raw porkchop');
+const chickLow = M.mobDrops('chicken', () => 0);
+check(chickLow[0].type === B.IT_CHICKEN_RAW && chickLow[0].count === 1, 'chicken drops exactly 1 raw chicken');
+check(chickLow.length === 1 && M.mobDrops('chicken', () => 0.999)[1].type === B.IT_FEATHER
+  && M.mobDrops('chicken', () => 0.999)[1].count === 2, 'chicken drops 0-2 feathers');
+const sheepLow = M.mobDrops('sheep', () => 0), sheepHigh = M.mobDrops('sheep', () => 0.999);
+check(sheepLow[0].type === B.IT_MUTTON_RAW && sheepLow[0].count === 1 && sheepHigh[0].count === 2, 'sheep drops 1-2 raw mutton');
+check(sheepLow[1].type === B.WOOL_WHITE && sheepLow[1].count === 1, 'unsheared sheep drops 1 wool');
+check(M.mobDrops('sheep', () => 0.5, false, true).every(d => d.type !== B.WOOL_WHITE), 'sheared sheep drops no wool');
+// 烧死掉熟肉（官方：死于火焰掉熟肉）
+check(M.mobDrops('cow', () => 0, true)[0].type === B.IT_STEAK, 'burned cow drops steak');
+check(M.mobDrops('pig', () => 0, true)[0].type === B.IT_PORKCHOP, 'burned pig drops cooked porkchop');
+check(M.mobDrops('chicken', () => 0, true)[0].type === B.IT_CHICKEN_COOKED, 'burned chicken drops cooked chicken');
+check(M.mobDrops('sheep', () => 0, true)[0].type === B.IT_MUTTON_COOKED, 'burned sheep drops cooked mutton');
+check(M.mobDrops('zombie', () => 0.999)[0].count === 2, 'zombie drops 0-2 rotten flesh');
+check(M.mobDrops('skeleton', () => 0).length === 0, 'skeleton can drop nothing');
+const skelDrops = M.mobDrops('skeleton', () => 0.999);
+check(skelDrops.length === 2 && skelDrops[0].type === B.IT_BONE && skelDrops[1].type === B.IT_ARROW, 'skeleton drops bones and arrows');
+check(M.mobDrops('villager', () => 0.5).length === 0, 'villager drops nothing');
+check(M.mobBody('zombie').w > 0 && M.mobBody('cow').w > M.mobBody('chicken').w, 'mob body widths ordered');
+// —— A* 寻路（pathfind.ts 纯函数）：平地直连、绕墙、封闭无路、不可站立目标、预算耗尽 ——
+{
+  const flat = (x: number, y: number, z: number) => y === 0 && x >= -6 && x <= 6 && z >= -6 && z <= 6;
+  const straight = P.findPath(flat, { x: 0, y: 0, z: 0 }, { x: 4, y: 0, z: 4 });
+  check(!!straight && straight.length > 0, 'path exists on flat ground');
+  check(straight!.at(-1)!.x === 4 && straight!.at(-1)!.z === 4, 'path ends at goal');
+  check(straight!.length <= 6, 'diagonal moves keep the path short');
+  // 竖直一堵墙（x=2 整列，2 格高）：必须绕到 z 两端之外
+  const walled = (x: number, y: number, z: number) => flat(x, y, z) && !(x === 2 && Math.abs(z) <= 1);
+  const around = P.findPath(walled, { x: 0, y: 0, z: 0 }, { x: 4, y: 0, z: 0 });
+  check(!!around && around!.every(n => !(n.x === 2 && Math.abs(n.z) <= 1)), 'path routes around a wall');
+  check(!!around && around!.at(-1)!.x === 4, 'detour still reaches the goal');
+  // 目标四周封死 → 无路
+  const boxed = (x: number, y: number, z: number) => flat(x, y, z) && !(x === 4 && Math.abs(z) <= 1);
+  check(P.findPath(boxed, { x: 0, y: 0, z: 0 }, { x: 4, y: 0, z: 0 }) === null, 'no path through a closed wall');
+  check(P.findPath(flat, { x: 0, y: 0, z: 0 }, { x: 0, y: 5, z: 0 }) === null, 'unreachable goal returns null');
+  check(P.findPath(flat, { x: 0, y: 0, z: 0 }, { x: 4, y: 0, z: 4 }, 1) === null, 'node budget exhaustion returns null');
+  check(P.findPath(flat, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 })?.length === 0, 'same start and goal yields empty path');
+  // 上跳 1 格与下落 3 格都在邻居范围内
+  const step = (x: number, y: number, z: number) => y >= 0 && y <= 1 && x >= 0 && x <= 2 && z === 0;
+  const climb = P.findPath(step, { x: 0, y: 0, z: 0 }, { x: 2, y: 1, z: 0 });
+  check(!!climb && climb!.at(-1)!.y === 1, 'one-block step up is pathable');
+}
+// 剪羊毛：官方 1-3 个、剪后 60-120s 长回
+check(M.shearWool(() => 0) === 1 && M.shearWool(() => 0.999) === 3, 'shearing yields 1-3 wool');
+const graze = M.grazeDelay(() => 0.5);
+check(graze >= M.GRAZE_MIN && graze <= M.GRAZE_MAX, 'sheared sheep re-grazes within 6-16 seconds');
+// 新食物数值（官方 Template:Food table）
+check(tool(B.IT_MUTTON_RAW).food === 2 && tool(B.IT_MUTTON_RAW).sat === 1.2, 'raw mutton restores 2 hunger / 1.2 saturation');
+check(tool(B.IT_MUTTON_COOKED).food === 6 && tool(B.IT_MUTTON_COOKED).sat === 9.6, 'cooked mutton restores 6 hunger / 9.6 saturation');
+check(tool(B.IT_CHICKEN_RAW).food === 2 && tool(B.IT_CHICKEN_RAW).sat === 1.2, 'raw chicken restores 2 hunger / 1.2 saturation');
+check(tool(B.IT_CHICKEN_COOKED).food === 6 && tool(B.IT_CHICKEN_COOKED).sat === 7.2, 'cooked chicken restores 6 hunger / 7.2 saturation');
+check(tool(B.IT_LEATHER).food === undefined && tool(B.IT_LEATHER).maxStack !== 1, 'leather is a stackable material, not food');
+
+/* ============ 护甲（官方 Armor 词条） ============ */
+// 护甲点数（件）与全套总和：皮革 7 / 金 11 / 铁 15 / 钻石 20
+check(tool(B.IT_LEATHER_HELMET).armor === 1 && tool(B.IT_LEATHER_CHESTPLATE).armor === 3
+  && tool(B.IT_LEATHER_LEGGINGS).armor === 2 && tool(B.IT_LEATHER_BOOTS).armor === 1, 'leather set = 1/3/2/1 armor points');
+check(tool(B.IT_HELMET).armor === 2 && tool(B.IT_CHESTPLATE).armor === 6
+  && tool(B.IT_IRON_LEGGINGS).armor === 5 && tool(B.IT_IRON_BOOTS).armor === 2, 'iron set = 2/6/5/2 armor points');
+check(tool(B.IT_GOLD_HELMET).armor === 2 && tool(B.IT_GOLD_CHESTPLATE).armor === 5
+  && tool(B.IT_GOLD_LEGGINGS).armor === 3 && tool(B.IT_GOLD_BOOTS).armor === 1, 'golden set = 2/5/3/1 armor points');
+check(tool(B.IT_DIAMOND_HELMET).armor === 3 && tool(B.IT_DIAMOND_CHESTPLATE).armor === 8
+  && tool(B.IT_DIAMOND_LEGGINGS).armor === 6 && tool(B.IT_DIAMOND_BOOTS).armor === 3, 'diamond set = 3/8/6/3 armor points');
+check(tool(B.IT_DIAMOND_HELMET).tough === 2 && tool(B.IT_HELMET).tough === undefined, 'only diamond armor has toughness');
+// 耐久（官方 Armor 统计表）
+check(tool(B.IT_LEATHER_HELMET).durability === 55 && tool(B.IT_LEATHER_CHESTPLATE).durability === 80
+  && tool(B.IT_LEATHER_LEGGINGS).durability === 75 && tool(B.IT_LEATHER_BOOTS).durability === 65, 'leather durability 55/80/75/65');
+check(tool(B.IT_HELMET).durability === 165 && tool(B.IT_CHESTPLATE).durability === 240
+  && tool(B.IT_IRON_LEGGINGS).durability === 225 && tool(B.IT_IRON_BOOTS).durability === 195, 'iron durability 165/240/225/195');
+check(tool(B.IT_GOLD_HELMET).durability === 77 && tool(B.IT_GOLD_CHESTPLATE).durability === 112
+  && tool(B.IT_GOLD_LEGGINGS).durability === 105 && tool(B.IT_GOLD_BOOTS).durability === 91, 'golden durability 77/112/105/91');
+check(tool(B.IT_DIAMOND_HELMET).durability === 363 && tool(B.IT_DIAMOND_CHESTPLATE).durability === 528
+  && tool(B.IT_DIAMOND_LEGGINGS).durability === 495 && tool(B.IT_DIAMOND_BOOTS).durability === 429, 'diamond durability 363/528/495/429');
+// 装备槽匹配（头 0 / 胸 1 / 腿 2 / 脚 3）
+check(A.armorSlotOf(B.IT_DIAMOND_HELMET) === 0 && A.armorSlotOf(B.IT_LEATHER_CHESTPLATE) === 1
+  && A.armorSlotOf(B.IT_IRON_LEGGINGS) === 2 && A.armorSlotOf(B.IT_GOLD_BOOTS) === 3, 'armor pieces map to the four slots');
+check(A.armorSlotOf(B.IT_SWORD_I) === -1 && !A.isArmor(B.IT_APPLE), 'non-armor items have no armor slot');
+// 减伤公式：min(20, max(armor/5, armor − 4d/(t+8))) / 25
+check(A.armorReduction(5, 0, 0) === 0, 'no armor means no reduction');
+check(Math.abs(A.armorReduction(1, 20, 0) - 0.78) < 1e-9, '20 armor vs 1 damage = 78% (toughness 0)');
+check(Math.abs(A.armorReduction(8, 20, 8) - 0.72) < 1e-9, '20 armor + 8 toughness vs 8 damage = 72%');
+check(Math.abs(A.armorReduction(100, 20, 0) - 0.16) < 1e-9, 'huge damage falls back to the armor/5 floor');
+check(A.armorReduction(8, 20, 8) > A.armorReduction(8, 20, 0), 'toughness slows the reduction decay');
+check(A.damageAfterArmor(8, 20, 8) === 2.2, 'damage after armor keeps 0.1 precision');
+// 耐久消耗：每 4 点伤害 1 点，最低 1
+check(A.armorDurabilityCost(1) === 1 && A.armorDurabilityCost(4) === 1
+  && A.armorDurabilityCost(8) === 2 && A.armorDurabilityCost(15) === 3, 'armor loses 1 durability per 4 damage (min 1)');
+// 溺水与饥饿不被护甲减免
+check(!A.armorApplies('causeDrown') && !A.armorApplies('causeStarve')
+  && A.armorApplies('causeZombie') && A.armorApplies('causeFall'), 'armor does not block drowning/starvation');
+
+/* ============ 繁殖（官方 Breeding） ============ */
+check(M.isBreedFood('cow', B.IT_WHEAT) && !M.isBreedFood('cow', B.IT_CARROT), 'cows breed with wheat only');
+check(M.isBreedFood('sheep', B.IT_WHEAT), 'sheep breed with wheat');
+check(M.isBreedFood('pig', B.IT_CARROT) && M.isBreedFood('pig', B.IT_POTATO) && !M.isBreedFood('pig', B.IT_WHEAT), 'pigs eat carrots/potatoes');
+check(M.isBreedFood('chicken', B.IT_SEEDS) && !M.isBreedFood('chicken', B.IT_WHEAT), 'chickens eat seeds');
+check(!M.isBreedFood('zombie', B.IT_WHEAT), 'hostile mobs have no breeding food');
+check(M.canEnterLove('cow', 0, false) && !M.canEnterLove('cow', 10, false) && !M.canEnterLove('zombie', 0, true), 'love requires cooldown over and a passive mob');
+check(M.canPair({ type: 'cow', loveT: 5 }, { type: 'cow', loveT: 5 }, 7), 'same-type pair in love within 8 blocks');
+check(!M.canPair({ type: 'cow', loveT: 5 }, { type: 'pig', loveT: 5 }, 7), 'different species cannot pair');
+check(!M.canPair({ type: 'cow', loveT: 5 }, { type: 'cow', loveT: 0 }, 7), 'one-sided love does not breed');
+check(!M.canPair({ type: 'cow', loveT: 5 }, { type: 'cow', loveT: 5 }, 9), 'pairing needs to be within 8 blocks');
+check(M.LOVE_SECONDS === 30 && M.BREED_COOLDOWN === 300 && M.BABY_GROW_SECONDS === 1200 && M.BABY_SCALE === 0.5, 'breeding timings match vanilla');
+
 _setFantasyWorld(false);
 check(crystalCenter(0,0) === null && ringCenter(0,0) === null,'natural world has no fantasy landmarks');
 const cx=Math.floor(SPAWN.x/16),cz=Math.floor(SPAWN.z/16);

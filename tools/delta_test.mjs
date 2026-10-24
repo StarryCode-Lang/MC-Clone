@@ -16,7 +16,7 @@ const rblk = new Uint8Array(ex.memory.buffer, O_RBLK, RW * RW * H);
 // 表（与 wasm.ts 一致）
 const IDS = Array.from({ length: 37 }, (_, i) => i); IDS.push(41, 49, 50, 51);
 const flags = new Uint32Array(256);
-const OPAQUE_SET = new Set([1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 85, 86, 87]);
+const OPAQUE_SET = new Set([1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101]);
 for (let t = 0; t < 256; t++) {
   let f = 0;
   if (OPAQUE_SET.has(t)) f |= 1;
@@ -35,6 +35,7 @@ const lb = new Uint8Array(256); OPAQUE_SET.forEach(t => { if (t !== 5) lb[t] = 1
 // le = lightExtra：树叶(5)=1，水(6)=2
 const le = new Uint8Array(256); le[5] = 1; le[6] = 2;
 const em = new Uint8Array(256); em[13] = 15; em[23] = 3; em[41] = 14; em[42] = em[43] = em[44] = em[45] = 14; em[48] = 15; // 48=熔岩（镜像 blocks.ts EMISSION）
+em[91] = em[92] = em[93] = em[94] = 13; // 91-94 燃烧中的熔炉（官方方块光 13）
 const lc = new Float32Array(16); for (let i = 0; i < 16; i++) lc[i] = Math.pow(0.8, 15 - i);
 new Int32Array(ex.memory.buffer, O_GEN, IDS.length).set(IDS);
 new Uint32Array(ex.memory.buffer, O_GEN + IDS.length * 4, 256).set(flags);

@@ -89,3 +89,15 @@ for (const mat of [matHorizon, matWaterDirect]) {
   mat.polygonOffsetFactor = 2;
   mat.polygonOffsetUnits = 2;
 }
+
+/* 家具类小网格材质（箱子开盖等独立于区块贪心网格的动态物件）：
+ * 与地形共用图集、光照曲线与昼夜 uniform，几何需自带 shade/skyl/blockl/uv 属性。 */
+export const matFurniture = (() => {
+  const mat = new MeshBasicNodeMaterial();
+  const texN = texture(atlasTex, uvAttr());
+  // @ts-expect-error @types/three loses the vec3 type of custom attributes; the mesh attributes are defined by the caller.
+  let light = terrainLight(skylA.mul(uDayUniform), blocklA, false);
+  // @ts-expect-error @types/three loses the custom shade attribute type in this valid TSL color expression.
+  mat.colorNode = texN.rgb.mul(shadeA).mul(light);
+  return mat;
+})();

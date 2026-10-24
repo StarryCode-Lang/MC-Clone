@@ -8,6 +8,43 @@ import { sunDir } from './render';
 
 
 /* ============================================================
+   空间化与并发预算
+   官方 Sound：多数音效的衰减距离是 16 格（weather.rain 0.2 / weather.rain.above 0.1 且更闷）。
+   本项目用 16 格线性衰减近似（未做 HRTF / 多普勒），并对一次性音效加并发上限。
+============================================================ */
+export const SND_RANGE = 16;
+export const MAX_VOICES = 24;
+let listenerX = 0, listenerY = 0, listenerZ = 0, listenerSet = false;
+/** 每帧由主循环写入听者（相机）位置；未设置时不做衰减，保持旧的全局音量行为 */
+export function setAudioListener(x: number, y: number, z: number) {
+  listenerX = x; listenerY = y; listenerZ = z; listenerSet = true;
+}
+/** 距离衰减：0 格 = 1，SND_RANGE 格及以上 = 0（线性近似官方 16 格衰减距离） */
+export function attenuationGain(dist: number, range = SND_RANGE): number {
+  if (!(dist > 0)) return 1;
+  if (!(range > 0) || dist >= range) return 0;
+  return 1 - dist / range;
+}
+export function spatialGain(x: number, y: number, z: number): number {
+  if (!listenerSet) return 1;
+  return attenuationGain(Math.hypot(x - listenerX, y - listenerY, z - listenerZ));
+}
+/* 一次性音效并发预算：同时最多 MAX_VOICES 个，超出直接丢弃（雨声等持续音不计入） */
+const voices: number[] = [];
+function audioClock() { return AC ? AC.currentTime : performance.now() / 1000; }
+/** 预留一个一次性音效槽位；并发已满返回 false（无音频设备时用 performance.now 计时，便于无头测试） */
+export function reserveVoice(dur: number): boolean {
+  const now = audioClock();
+  for (let i = voices.length - 1; i >= 0; i--) if (voices[i] <= now) voices.splice(i, 1);
+  if (voices.length >= MAX_VOICES) return false;
+  voices.push(now + Math.max(0.02, dur));
+  return true;
+}
+export function activeVoiceCount() { return voices.length; }
+export function resetVoices() { voices.length = 0; }
+
+
+/* ============================================================
    音效（WebAudio 程序化合成：脚步 / 挖掘 / 放置 / 环境音）
 ============================================================ */
 export function initAudio() {
@@ -20,6 +57,7 @@ export function initAudio() {
     const master = context.createGain();
     const lpf = context.createBiquadFilter();
     _setSndMaster(master); _setSndLPF(lpf);
+    resetVoices(); // 时钟从 AudioContext.currentTime 重新计时
     master.gain.value = Math.max(0, Math.min(1, Number(settings.vol) || 0));
     lpf.type = 'lowpass'; lpf.frequency.value = 20000;
     master.connect(lpf); lpf.connect(context.destination);
@@ -41,6 +79,7 @@ function getNoiseBuf() {
 export function playNoise(dur: number, type: BiquadFilterType = 'lowpass', freq = 800, vol = 0.1, q = 0, slideTo?: number) {
   const context = AC, master = sndMaster;
   if (!context || !master || muted) return;
+  if (!reserveVoice(dur)) return;
   try {
     const src = context.createBufferSource();
     src.buffer = getNoiseBuf(); src.loop = true;
@@ -58,6 +97,7 @@ export function playNoise(dur: number, type: BiquadFilterType = 'lowpass', freq 
 export function playTone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.1, slideTo?: number) {
   const context = AC, master = sndMaster;
   if (!context || !master || muted) return;
+  if (!reserveVoice(dur)) return;
   try {
     const o = context.createOscillator(); o.type = type || 'sine';
     o.frequency.setValueAtTime(freq, context.currentTime);
@@ -129,4 +169,69 @@ export function sndMob(type: string, v?: number) {
   else if (type === 'cow') playTone(150, 0.34, 'sawtooth', vol, 105);
   else if (type === 'chicken') { playTone(640, 0.07, 'square', vol * 0.7); setTimeout(() => playTone(560, 0.08, 'square', vol * 0.6), 110); }
   else if (type === 'villager') playTone(210, 0.24, 'triangle', vol, 158);
+}
+/** 位置化的生物叫声：按到听者的距离衰减，超出 16 格直接不发声 */
+export function sndMobAt(type: string, x: number, y: number, z: number, v = 1) {
+  const g = spatialGain(x, y, z);
+  if (g <= 0.002) return;
+  sndMob(type, v * g);
+}
+
+/* —— 熔炉噼啪声（官方 block.furnace.fire_crackle：燃烧中随机播放、16 格衰减）——
+ * 连续带通噪声承载「炉火」底噪，随机短促爆点承载「噼啪」；与雨声一样惰性创建，
+ * 没有音频设备（无头测试）时直接返回，不影响逻辑。 */
+let crackleSrc: AudioBufferSourceNode | null = null;
+let crackleGainNode: GainNode | null = null;
+let crackleFilter: BiquadFilterNode | null = null;
+export function setFurnaceCrackle(level: number) {
+  const context = AC, master = sndMaster;
+  if (!context || !master) return;
+  if (!crackleSrc) {
+    if (level <= 0.002) return;
+    try {
+      const src = context.createBufferSource();
+      src.buffer = getNoiseBuf(); src.loop = true;
+      const f = context.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 0.8;
+      const g = context.createGain(); g.gain.value = 0;
+      src.connect(f); f.connect(g); g.connect(master);
+      src.start();
+      crackleSrc = src; crackleFilter = f; crackleGainNode = g;
+    } catch { return; }
+  }
+  if (!crackleGainNode || !crackleFilter) return;
+  crackleGainNode.gain.setTargetAtTime(Math.min(0.05, Math.max(0, level) * 0.05), context.currentTime, 0.3);
+  crackleFilter.frequency.setTargetAtTime(900 + 700 * Math.min(1, level), context.currentTime, 0.3);
+}
+/** 单次噼啪爆点（音量已按距离衰减；走一次性音效并发预算） */
+export function sndFurnaceCrackle(level: number) {
+  const v = 0.05 * Math.max(0, Math.min(1, level));
+  if (v <= 0.002) return;
+  playTone(240 + Math.random() * 220, 0.03, 'square', v, 120 + Math.random() * 120);
+}
+
+/* —— 雨声环境音 ——
+ * 官方 weather.rain 音量 0.2、16 格内可听；头顶有方块时改用更轻更闷的 weather.rain.above（0.1）。
+ * 首次需要时创建循环噪声，之后只改增益与低通频率（无稳态分配）。 */
+let rainSrc: AudioBufferSourceNode | null = null;
+let rainGainNode: GainNode | null = null;
+let rainLPF: BiquadFilterNode | null = null;
+export function setRainAmbient(level: number, muffled: boolean) {
+  const context = AC, master = sndMaster;
+  if (!context || !master) return;
+  if (!rainSrc) {
+    if (level <= 0.002) return;
+    try {
+      const src = context.createBufferSource();
+      src.buffer = getNoiseBuf(); src.loop = true;
+      const f = context.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 3200; f.Q.value = 0.4;
+      const g = context.createGain(); g.gain.value = 0;
+      src.connect(f); f.connect(g); g.connect(master);
+      src.start();
+      rainSrc = src; rainLPF = f; rainGainNode = g;
+    } catch (e) { return; }
+  }
+  if (!rainGainNode || !rainLPF) return;
+  const target = Math.min(0.2, Math.max(0, level) * 0.16);
+  rainGainNode.gain.setTargetAtTime(target, context.currentTime, 0.25);
+  rainLPF.frequency.setTargetAtTime(muffled ? 700 : 3200, context.currentTime, 0.2);
 }

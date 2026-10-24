@@ -81,6 +81,12 @@ function applyChunkEdits(c: Chunk): void {
   const data = requireChunkData(c);
   for (const [i, t] of em) data[i] = t;
 }
+/** 已加载区块的每列最高方块表；未加载返回 null（不触发按需生成）。
+ *  降水遮挡等只读查询用这个入口，避免为远处列提前生成区块。 */
+export function columnTops(cx: number, cz: number): Int16Array | null {
+  const c = chunks.get(ckey(cx, cz));
+  return c && c.tops ? c.tops : null;
+}
 export function getBlock(x: number, y: number, z: number): number {
   if (y < 0) return BEDROCK;
   if (y >= H) return AIR;

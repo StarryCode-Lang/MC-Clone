@@ -1,5 +1,6 @@
 /* 远景 LOD：保留完整列结构、合并共面矩形、分帧构建与原子交接。 */
 import * as THREE from 'three';
+import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
 import { RD } from './config';
 import { BLOCKS, WATER } from './blocks';
 import { chunks, ckey } from './world';
@@ -62,8 +63,8 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
   const oldWaterMesh = g.wmesh;
   g.dirty = false; g.tier = tier;
   if (tier === 0) {
-    if (oldMesh) { scene.remove(oldMesh); oldMesh.geometry.dispose(); }
-    if (oldWaterMesh) { scene.remove(oldWaterMesh); oldWaterMesh.geometry.dispose(); }
+    if (oldMesh) recycleTerrainMesh(oldMesh);
+    if (oldWaterMesh) recycleTerrainMesh(oldWaterMesh);
     g.mesh = g.wmesh = null;
     g.coveredChunks = new Set<string>();
     return; // 全近景：成员由全精细网格负责
@@ -154,8 +155,10 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
   // Membership or edits changed while yielding. Keep the previous visible
   // group and build the new snapshot; never publish mixed near/far coverage.
   if (g.dirty) return;
-  function mkFar(p: number[], sh_: number[], sl_: number[], bl_: number[], u_: number[], i_: number[], mat: THREE.Material, order: number): THREE.Mesh | null {
-    if (!i_.length) return null;
+  // 复用组内已有 Mesh（只换 geometry）：WebGPURenderer 的 RenderObject 按 Object3D 缓存，
+  // 每次新建 Mesh 都会多留一条记录，长时间飞行线性吃内存。
+  function mkFar(existing: THREE.Mesh | null, p: number[], sh_: number[], sl_: number[], bl_: number[], u_: number[], i_: number[], mat: THREE.Material, order: number): THREE.Mesh | null {
+    if (!i_.length) { if (existing) recycleTerrainMesh(existing); return null; }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
     geo.setAttribute('shade', new THREE.Float32BufferAttribute(sh_, 1));
@@ -165,18 +168,23 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
     geo.setAttribute('tileOrigin', new THREE.Float32BufferAttribute(order === 1 ? worigins : origins, 2));
     geo.setIndex(i_);
     geo.computeBoundingSphere();
-    const m = new THREE.Mesh(geo, mat);
+    if (existing) {
+      const old = existing.geometry as THREE.BufferGeometry;
+      existing.geometry = geo;
+      existing.position.set(originX, 0, originZ);
+      existing.renderOrder = order;
+      existing.updateMatrix();
+      old.dispose();
+      return existing;
+    }
+    const m = acquireTerrainMesh(geo, mat, order);
     m.position.set(originX, 0, originZ);
     m.matrixAutoUpdate = false; m.updateMatrix();
-    m.renderOrder = order;
-    scene.add(m);
     return m;
   }
-  g.mesh = mkFar(pos, shade, skyl, blockl, uv, ind, matTerrain, 0);
-  g.wmesh = mkFar(wpos, wshade, wskyl, wblockl, wuv, wind, matWater, 1);
+  g.mesh = mkFar(oldMesh, pos, shade, skyl, blockl, uv, ind, matTerrain, 0);
+  g.wmesh = mkFar(oldWaterMesh, wpos, wshade, wskyl, wblockl, wuv, wind, matWater, 1);
   g.coveredChunks = nextCoveredChunks;
-  if (oldMesh) { scene.remove(oldMesh); oldMesh.geometry.dispose(); }
-  if (oldWaterMesh) { scene.remove(oldWaterMesh); oldWaterMesh.geometry.dispose(); }
   if (g.mesh) deps.registerCullMesh(g.mesh, originX + FAR_GROUP * 8, originZ + FAR_GROUP * 8);
   if (g.wmesh) deps.registerCullMesh(g.wmesh, originX + FAR_GROUP * 8, originZ + FAR_GROUP * 8);
   // 远景替代层已经在场景中，至此才释放对应成员的完整网格。
@@ -200,8 +208,8 @@ function rebuild(maxN: number, budgetMs: number) {
     const gcx = g.gx * FAR_GROUP + FAR_GROUP / 2, gcz = g.gz * FAR_GROUP + FAR_GROUP / 2;
     const d = Math.hypot(gcx - player.pos.x / 16, gcz - player.pos.z / 16);
     if (d > RD + 8) { // 组远超视距：释放
-      if (g.mesh) { scene.remove(g.mesh); g.mesh.geometry.dispose(); g.mesh = null; }
-      if (g.wmesh) { scene.remove(g.wmesh); g.wmesh.geometry.dispose(); g.wmesh = null; }
+      if (g.mesh) { recycleTerrainMesh(g.mesh); g.mesh = null; }
+      if (g.wmesh) { recycleTerrainMesh(g.wmesh); g.wmesh = null; }
       // A released group is outside the requested radius. Clear its members'
       // handoff flag so stale records cannot be reported as uncovered far LOD.
       for (let lx = 0; lx < FAR_GROUP; lx++) for (let lz = 0; lz < FAR_GROUP; lz++) {

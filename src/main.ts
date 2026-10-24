@@ -4,26 +4,29 @@ import { FANTASY_WORLD } from './config';
  * 由 Vite 从 src/ 的 ES 模块依赖图构建并加载。
  */
 import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, dayTime, dead, flying, hurtT, params, reducedMotion, SEED, settings, sndLPF, walkPhase } from './config';
-import { getBlock } from './world';
+import { columnTops, getBlock } from './world';
 import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
 import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, clouds, moon, postProcessing, renderer, scene, smaaEnabled, smooth01, stars, sun, sunDir, uSkyHor, uSkyTop } from './render';
 import { initWasm } from './wasm/wasm';
 import { initStream } from './stream';
 import { initCache } from './cache';
 import { applySaveData, initSave, loadGame, pendingSavedSelection, takePendingCursorDrops } from './save';
-import { spawnBubbles, spawnDrop, updateArrows, updateBubbles, updateDrops, updateFlames, updateLightUniforms, updateParticles, updateSmoke } from './fx';
-import { updatePrecip, updateWeather, wCur } from './weather';
+import { spawnBubbles, spawnDrop, updateArrows, updateDrops, updateFlames, updateLightUniforms, updateParticles, updateSmoke } from './fx';
+import { updatePrecip, updateWeather, wCur, setColumnTopSource, setPrecipViewpointSource } from './weather';
 import { isSolid, physicsStep, player, targetFov } from './player';
 import { _setSwingT, handItemModel, heldGroup, heldItemModel, selectSlot, swingT, updateHeld, updateHotbar } from './inventory';
 import { drawHUDCompass, drawMap, mapOpen, markExplored } from './map';
 import { updateSteve } from './steve';
 import { updateMobs } from './entities';
+import { setAudioListener } from './audio';
 import { locked } from './input';
 import { camDir, updateInteraction } from './interaction';
 import { updateFurnaces } from './furnace';
+import { updateEffects } from './effects';
+import { updateChestLid } from './chest_lid';
 import { updateFluid } from './fluid';
 import { updateCrops } from './crops';
-import { updateDebug, updateStatusUI, waterOverlayEl } from './survival';
+import { updateDebug, updateStatusUI, setArmorVisualsRefresher, waterOverlayEl } from './survival';
 import { touchPlaying } from './touch';
 import { updateWonderFx } from './wonder_fx';
 import { refreshSaveMenu } from './menus';
@@ -141,6 +144,8 @@ function animate() {
     sceneFog.color.copy(_horC); sceneFog.near = wCur.fogN; sceneFog.far = wCur.fogF;
   }
   if (sndLPF && AC) sndLPF.frequency.setTargetAtTime(player.headInWater ? 650 : 20000, AC.currentTime, 0.12);
+  // 听者跟随相机：生物叫声按 16 格衰减（未进入游戏时也保持最新位置）
+  setAudioListener(camera.position.x, camera.position.y, camera.position.z);
 
   if (locked || AUTOTEST || touchPlaying) updateInteraction(dt);
 
@@ -167,7 +172,6 @@ function animate() {
     updateArrows(dt);
     updateFlames(now);
     updateWonderFx(now);
-    updateBubbles(dt, now);
   // 减弱动效（无障碍）：缩 dt → 雨雪更稀疏、下落更缓（粒子重生率同步降低，视觉更平静）
     updatePrecip(reducedMotion() ? dt * 0.35 : dt, now);
     if (player.headInWater && Math.random() < dt * 5) spawnBubbles();
@@ -181,9 +185,11 @@ function animate() {
     updateFurnaces(dt); // 熔炉实时冶炼（暂停时停止）
     updateFluid(dt);    // 简化流体 tick（有界队列；仅玩家改动触发，世界生成不受影响）
     updateCrops(dt);    // 耕地湿度 / 作物生长 tick（登记制有界批处理；暂停时停止）
+    updateEffects(dt);  // 状态效果（中毒/再生/吸收/饥饿；暂停时停止）
     updateStatusUI();
   }
   updateDebug(dt);
+  updateChestLid(dt); // 开盖动画：容器界面期间世界暂停，但盖子仍要动
 
   // 天空固定在世界；云层只按云纹周期网格跳转，避免飞行时云层与玩家同步移动
   window.__sky?.position.copy(camera.position);
@@ -202,6 +208,11 @@ function animate() {
    AUTOTEST (headless smoke test, ?autotest=1)
 ============================================================ */
 installDefaultDebugSurface();
+updateHeld(); // 手持模型与护甲外观首帧就位（此时 mesher 的 matOpaque 已初始化）
+setColumnTopSource(columnTops); // 降水遮挡用「列最高方块」；只读已加载区块
+setPrecipViewpointSource(() => player.pos); // 遮挡/雨声以玩家眼位为锚点（相机在无头环境不跟随）
+// 护甲碎掉后刷新第三人称外观（survival → inventory 的注入点，避免模块环）
+setArmorVisualsRefresher(() => { updateHeld(); });
 const autoTestFn = createAutotest();
 runDemo();
 // wasm 体素内核就绪后继续（失败回退 JS 实现）；随后 IndexedDB 缓存与 worker 池异步就绪
@@ -227,3 +238,12 @@ runBench();
 startRenderer();
 animate();
 if (AUTOTEST && autoTestFn) autoTestFn();
+
+/* —— PWA：仅生产构建注册 Service Worker（离线可玩）。
+ * 开发模式不注册，避免缓存 vite 模块破坏 HMR；AUTOTEST 也不注册，保持测试环境干净。 */
+const prodBuild = (import.meta as unknown as { env?: { PROD?: boolean } }).env?.PROD === true;
+if (prodBuild && !AUTOTEST && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => { /* 离线能力不可用时静默降级 */ });
+  });
+}

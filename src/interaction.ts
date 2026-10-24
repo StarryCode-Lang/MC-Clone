@@ -6,7 +6,7 @@ import { blockLoot, miningSeconds } from './mining';
  */
 import * as THREE from 'three';
 import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, attackCd, creative, dayTime, lastCreativeBreak } from './config';
-import { AIR, BED, BLOCKS, CANDLE, CHEST, EAT_SECONDS, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, applyFood, canTill, isFarmland, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, CROP_MAX_STAGE } from './blocks';
+import { AIR, BED, BLOCKS, CANDLE, CHEST, EAT_SECONDS, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf } from './blocks';
 import { getBlock, setBlock } from './world';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
 import { spawnArrow, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
@@ -14,15 +14,18 @@ import { player, keys } from './player';
 import { selIdx, slots, swing, swingT, updateHeld, updateHotbar } from './inventory';
 import { showToast } from './creative';
 import { heldItem } from './menus';
-import { killMob, pickMob } from './entities';
+import { killMob, pickMob, shearMob, feedMob } from './entities';
+import { armorSlotOf, equipArmor } from './armor';
 import { mouseL, mouseR } from './input';
 import { chestContents, chestOpen, closeChest, dropChestContents, openChest } from './chest';
 import { deleteFurnaceRecord, dropFurnaceContents, furnaceOpen, closeFurnace, openFurnace } from './furnace';
 import { setRespawnPos } from './player';
 import { markSaveDirty } from './savedata';
-import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMob, sndPlace } from './audio';
+import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPlace } from './audio';
 import { getLightRaw } from './lighting';
 import { bonemealAdvance, dropCropAbove } from './crops';
+import { attackStats, chargeProgress, chargeScale, isBreedFood } from './mobrules';
+import { addEffect } from './effects';
 import type { ItemStack } from './types';
 
 
@@ -67,9 +70,22 @@ export function camDir() {
 export function breakBlock(hit: BreakHit) {
   const B = BLOCKS[hit.b];
   if (!B || (!creative && !Number.isFinite(B.hard))) return;
+  // —— 双格床（C02）：破坏任一半都连带另一半，整体只掉一个床 ——
+  if (isBed(hit.b)) {
+    const f = bedFacingOf(hit.b), head = bedIsHead(hit.b);
+    const [dx, dz] = BED_DIR[f];
+    const ox = head ? hit.x - dx : hit.x + dx, oz = head ? hit.z - dz : hit.z + dz;
+    setBlock(hit.x, hit.y, hit.z, AIR);
+    if (isBed(getBlock(ox, hit.y, oz))) setBlock(ox, hit.y, oz, AIR);
+    if (!creative) { spawnDrop(hit.x + 0.5, hit.y + 0.3, hit.z + 0.5, BED); damageTool(); }
+    spawnParticles(hit.x, hit.y, hit.z, B.tiles[0]);
+    sndBreak(BED);
+    settleGravity(hit.x, hit.y, hit.z);
+    return;
+  }
   setBlock(hit.x, hit.y, hit.z, AIR);
   if (creative) { // 创造模式无掉落
-    if (hit.b === CHEST) { // 箱子仍需清掉容器记录（避免孤儿数据）
+    if (isChest(hit.b)) { // 箱子仍需清掉容器记录（避免孤儿数据）
       chestContents.delete(hit.x + ',' + hit.y + ',' + hit.z);
       markSaveDirty();
       if (chestOpen) closeChest(true);
@@ -83,7 +99,7 @@ export function breakBlock(hit: BreakHit) {
     settleGravity(hit.x, hit.y, hit.z);
     return;
   }
-  if (hit.b === CHEST) {
+  if (isChest(hit.b)) {
     // 箱子 = 真实容器：内容物散落（世界生成宝箱首次访问按战利品表填充）
     dropChestContents(hit.x, hit.y, hit.z);
     showToast(T('chestLoot'));
@@ -123,6 +139,16 @@ export function tryPlace(hit: PlaceHit | null) {
   const px = hit ? hit.x + hit.fx : 0, py = hit ? hit.y + hit.fy : 0, pz = hit ? hit.z + hit.fz : 0;
   if (isItem(s.type)) {
     const it = ITEMS[s.type];
+    // —— 护甲：右键直接穿上（官方：右键装备到对应装备槽；同槽旧件换回手里）——
+    const armorSlot = armorSlotOf(s.type);
+    if (armorSlot >= 0) {
+      const prev = equipArmor(armorSlot, s);
+      slots[selIdx] = prev ?? null;
+      showToast(T('armorEquip').replace('{0}', nameOf(s.type)));
+      markSaveDirty();
+      updateHotbar(); updateHeld(); sndPlace();
+      return;
+    }
     // 进食不在此处即时完成：由 updateInteraction 按住右键累计 EAT_SECONDS 后结算（见 tryEat）
     // —— 锄头：右键泥土/草地顶部翻耕为耕地（官方：锄地消耗 1 耐久；创造不损耗）——
     if (it.kind === 'hoe' && hit?.fy === 1) {
@@ -206,9 +232,24 @@ export function tryPlace(hit: PlaceHit | null) {
     else tid = TORCH_NZ;
   }
   if (tid === FURNACE) { const d = camDir(); tid = furnaceFacing(d.x, d.z); } // 熔炉正面朝玩家（官方：炉口面向放置者）
+  if (tid === CHEST) { const d = camDir(); tid = chestFacingId(d.x, d.z); } // 箱子锁扣朝玩家（官方：正面朝向放置者）
+  // —— 双格床（C02）：床脚放在点击处，床头沿视线方向延伸一格（官方：枕头远离玩家）——
+  if (tid === BED) {
+    const d = camDir();
+    const f = bedFacingFromDir(d.x, d.z);
+    const [dx, dz] = BED_DIR[f];
+    const hx = px + dx, hz = pz + dz;
+    const headCur = getBlock(hx, py, hz);
+    if (headCur !== AIR && !isPlant(headCur)) return; // 床头被占：整张床放不下（不消耗物品）
+    setBlock(px, py, pz, bedOf(f, false));
+    setBlock(hx, py, hz, bedOf(f, true));
+    if (!creative) { s.count--; if (s.count <= 0) slots[selIdx] = null; }
+    updateHotbar(); updateHeld(); swing(); sndPlace();
+    return;
+  }
   setBlock(px, py, pz, tid);
   // 玩家放置的箱子：登记空容器（与世界生成宝箱区分，防止被误填战利品）
-  if (tid === CHEST) { chestContents.set(px + ',' + py + ',' + pz, new Array(27).fill(null)); markSaveDirty(); }
+  if (isChest(tid)) { chestContents.set(px + ',' + py + ',' + pz, new Array(27).fill(null)); markSaveDirty(); }
   // 沙子/沙砾放置在空中会下落
   if (tid === SAND || tid === GRAVEL) {
     let fy = py;
@@ -237,10 +278,14 @@ export function updateInteraction(dt: number) {
   const it = heldItem();
   const canMine = !(creative && it?.kind === 'sword'); // 生存中任意手持物均能挖掘
   if (mouseL && mobT && attackCd <= 0) {
-    // —— 攻击动物 ——
-    _setAttackCd(0.35);
+    // 官方 Attack cooldown：冷却由武器的 attack speed 决定，伤害按蓄力缩放
+    // （0.2 + 0.8×charge²）；蓄力 = 距上次挥击的时间 / 冷却。
+    const stats = attackStats(it);
+    const charge = chargeProgress(stats.cooldown - attackCd, stats.cooldown);
+    _setAttackCd(stats.cooldown);
     swing();
-    mobT.health -= creative ? 10 : Math.max(it?.dmg || 1, it?.kind === 'axe' ? 2.5 : 0, it?.kind === 'shovel' ? 1.5 : 0); // 斧锹也有攻击加成
+    const base = Math.max(stats.damage, it?.kind === 'axe' ? 2.5 : 0, it?.kind === 'shovel' ? 1.5 : 0);
+    mobT.health -= creative ? 10 : Math.max(0.2, Math.round(base * chargeScale(charge) * 10) / 10);
     mobT.hurtT = 0.35;
     mobT.flee = 3.5;
     mobT.moving = true;
@@ -249,7 +294,7 @@ export function updateInteraction(dt: number) {
     mobT.kbx = ddx / dl * 9; mobT.kbz = ddz / dl * 9; mobT.kbT = 0.5; // 击退
     mobT.vel.y = Math.max(mobT.vel.y, 4.2);
     mobT.yaw = Math.atan2(-ddx, -ddz); // 背向玩家逃跑
-    sndHurt(0.55); sndMob(mobT.type);
+    sndHurt(0.55); sndMobAt(mobT.type, mobT.pos.x, mobT.pos.y + 1, mobT.pos.z);
     if (mobT.health <= 0 && mobT.dying === undefined) killMob(mobT);
     damageTool(); // 武器耐久损耗
     mineProgress = 0; mineTarget = null; crack.visible = false;
@@ -321,6 +366,8 @@ export function updateInteraction(dt: number) {
       player.hunger = fed.hunger;
       player.saturation = fed.saturation;
       if (foodIt.heal) player.health = 20;
+      // 官方 Food：生鸡肉 30% 饥饿、腐肉 80% 饥饿、毒马铃薯 60% 中毒、金苹果再生 II + 吸收
+      for (const e of rollFoodEffects(foodIt)) addEffect(e.id, e.seconds, e.amp ?? 0);
       consumeSlot(held!);
       playNoise(0.09, 'lowpass', 700, 0.09);
       swing(); updateHotbar(); updateHeld();
@@ -345,9 +392,44 @@ export function updateInteraction(dt: number) {
   if (mouseR && !heldIsBow) {
     placeTimer -= dt;
     if (placeTimer <= 0) {
-      if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === CHEST) { openChest(target.x, target.y, target.z); placeTimer = 0.35; } // 右键箱子：开容器
+      // 剪刀剪羊毛：官方 1–3 个羊毛，羊变无毛（本项目 60–120s 长回）
+      const shearing = mobT && it?.kind === 'shears' && mobT.type === 'sheep' && !mobT.sheared;
+      // 喂食繁殖：小麦（牛/羊）、胡萝卜或马铃薯（猪）、种子（鸡）
+      const feedStack = slots[selIdx];
+      const feeding = mobT && feedStack && isBreedFood(mobT.type, feedStack.type) && it?.kind !== 'shears';
+      if (feeding) {
+        const r = feedMob(mobT, feedStack.type);
+        if (r === 'love') {
+          consumeSlot(feedStack);
+          spawnParticles(mobT.pos.x + 0.5, mobT.pos.y + 0.9, mobT.pos.z + 0.5, 23); // 虞美人红（心形近似）
+          showToast(T('mobLove'));
+          placeTimer = 0.5;
+        } else if (r === 'baby') {
+          consumeSlot(feedStack);
+          spawnParticles(mobT.pos.x + 0.5, mobT.pos.y + 0.5, mobT.pos.z + 0.5, 21); // 矮草绿
+          placeTimer = 0.5;
+        } else if (r === 'waiting') { showToast(T('mobLoveWait')); placeTimer = 0.6; }
+        else { showToast(T('mobNoBreed')); placeTimer = 0.6; }
+        if (r === 'love' || r === 'baby') { playNoise(0.07, 'lowpass', 800, 0.06); updateHotbar(); updateHeld(); }
+      }
+      else if (shearing) {
+        const n = shearMob(mobT);
+        if (n > 0) {
+          for (let k = 0; k < n; k++) spawnDrop(mobT.pos.x + 0.5, mobT.pos.y + 0.6, mobT.pos.z + 0.5, WOOL_WHITE);
+          spawnParticles(mobT.pos.x + 0.5, mobT.pos.y + 0.8, mobT.pos.z + 0.5, 41); // 41 = 白色羊毛图块
+          sndHurt(0.4);
+          damageTool();
+          placeTimer = 0.4;
+        }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isChest(target.b)) { openChest(target.x, target.y, target.z, target.b); placeTimer = 0.35; } // 右键箱子：开容器 + 开盖动画
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isFurnace(target.b)) { openFurnace(target.x, target.y, target.z); placeTimer = 0.35; } // 右键熔炉：开冶炼界面
-      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === BED) { useBed(target.x, target.y, target.z); placeTimer = 0.5; }   // 右键床：入睡/设重生点
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isBed(target.b)) { // 右键床：入睡/设重生点（重生点取床头）
+        const bf = bedFacingOf(target.b), bh = bedIsHead(target.b);
+        const [bdx, bdz] = BED_DIR[bf];
+        useBed(bh ? target.x : target.x + bdx, target.y, bh ? target.z : target.z + bdz);
+        placeTimer = 0.5;
+      }
       else { tryPlace(target); placeTimer = 0.24; }
     }
   }

@@ -4,7 +4,10 @@ import { IT_STRING } from './blocks';
  * 内容物按方块坐标存储（Map "x,y,z" → 27 格数组），由存档系统持久化。
  * 世界生成（巨构/村庄）的宝箱首次打开时按原有战利品表填充。
  */
-import { IT_APPLE, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SHEARS, IT_SWORD_D, IT_SWORD_G } from './blocks';
+import { IT_APPLE, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isChest } from './blocks';
+import { getBlock } from './world';
+import { T } from './config';
+import { hideChestLid, showChestLid } from './chest_lid';
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { iconFor } from './creative';
 import { keys, player } from './player';
@@ -18,6 +21,8 @@ import { transferStack } from './stack_ops';
 
 /* ============================================================
    箱子内容物存储
+   每个箱子各自持有 27 格；相邻且同朝向的两个箱子在界面上合成 54 格大箱子（官方 Large chest）。
+   存两个 27 格数组而不是一个 54 格数组，是为了破坏一半时「只掉该半内容、另一半继续当小箱子」。
 ============================================================ */
 type Stack = { type: number; count: number; dur?: number };
 export const chestContents = new Map<string, Array<Stack | null>>(); // "x,y,z" → Array(27)（元素 {type,count}|null）
@@ -32,6 +37,22 @@ export function getChest(x: number, y: number, z: number): Array<Stack | null> {
     markSaveDirty();
   }
   return arr;
+}
+/** 大箱子的另一半（官方：相邻 + 同朝向才合并；任一侧已有第三个箱子则不合并，避免三连箱）。 */
+export function chestPartner(x: number, y: number, z: number, blockId: number): [number, number, number] | null {
+  if (!isChest(blockId)) return null;
+  const [fx, fz] = chestFrontDir(blockId);
+  const px = fz, pz = -fx; // 面朝箱子时玩家的左手方向
+  for (const sgn of [1, -1]) {
+    const nx = x + px * sgn, nz = z + pz * sgn;
+    const nb = getBlock(nx, y, nz);
+    if (!isChest(nb)) continue;
+    const [nfx, nfz] = chestFrontDir(nb);
+    if (nfx !== fx || nfz !== fz) continue; // 朝向不同不合并
+    if (isChest(getBlock(x - px * sgn, y, z - pz * sgn))) continue; // 对面也有箱子：试另一侧
+    return [nx, y, nz];
+  }
+  return null;
 }
 /* —— 世界生成宝箱战利品表（与旧破坏掉落逻辑同池）—— */
 function genLoot(arr: Array<Stack | null>) {
@@ -87,7 +108,10 @@ const invRowEl = document.getElementById('chestInvRow') as HTMLElement;
 const cursorCv = document.getElementById('chestCursor') as HTMLCanvasElement;
 if (!panel || !gridEl || !invRowEl || !cursorCv) throw new Error('Missing chest UI elements');
 export let chestOpen = false;
-let curChest: Array<{ type: number, count: number } | null> | null = null; // 当前打开箱子的 27 格
+const SINGLE_SLOTS = 27, LARGE_SLOTS = 54;
+let viewSize = SINGLE_SLOTS; // 当前界面格数：小箱子 27、大箱子 54
+let curChest: Array<{ type: number, count: number } | null> | null = null; // 当前界面视图（27 或 54 格）
+let chestHalves: Array<Array<Stack | null>> = []; // 视图对应的实际存储（1 或 2 个 27 格数组）
 let cursorStack: { type: number, count: number } | null = null; // 鼠标手持堆
 const cursorHooks = globalThis.__containerCursorSerializers || (globalThis.__containerCursorSerializers = []);
 cursorHooks.push(() => cursorStack ? { type: cursorStack.type, count: cursorStack.count } : null);
@@ -108,11 +132,21 @@ function makeCell(parent: HTMLElement) {
   return { el: d, cv, cnt };
 }
 export { makeCell, drawStack, mergeInto }; // 熔炉面板复用（furnace.ts）
-// 27 格箱子 + 9 格快捷栏
+// 54 格（大箱子用满 6 行，小箱子隐藏后三行）+ 9 格快捷栏
 type ActivationEvent = Event & { shiftKey?: boolean };
 const chestCells: ReturnType<typeof makeCell>[] = [], hotCells: ReturnType<typeof makeCell>[] = [];
-for (let i = 0; i < 27; i++) { const c = makeCell(gridEl); chestCells.push(c); cellEls.push(c); }
+for (let i = 0; i < LARGE_SLOTS; i++) { const c = makeCell(gridEl); chestCells.push(c); cellEls.push(c); }
 for (let i = 0; i < 9; i++) { const c = makeCell(invRowEl); hotCells.push(c); }
+
+/** 视图 → 实际存储：容器界面所有改动都经这里落回各自的 27 格数组。 */
+function commitChestView() {
+  if (!curChest || chestHalves.length === 0) return;
+  for (let h = 0; h < chestHalves.length; h++) {
+    const arr = chestHalves[h];
+    for (let i = 0; i < SINGLE_SLOTS; i++) arr[i] = curChest[h * SINGLE_SLOTS + i];
+  }
+  markSaveDirty();
+}
 
 function drawStack(cv: HTMLCanvasElement, cnt: HTMLElement, s: Stack | null) {
   const g = cv.getContext('2d');
@@ -127,7 +161,10 @@ function drawStack(cv: HTMLCanvasElement, cnt: HTMLElement, s: Stack | null) {
 }
 function redraw() {
   if (!curChest) return;
-  for (let i = 0; i < 27; i++) drawStack(chestCells[i].cv, chestCells[i].cnt, curChest[i]);
+  for (let i = 0; i < LARGE_SLOTS; i++) {
+    if (i < viewSize) { chestCells[i].el.style.display = ''; drawStack(chestCells[i].cv, chestCells[i].cnt, curChest[i]); }
+    else { chestCells[i].el.style.display = 'none'; drawStack(chestCells[i].cv, chestCells[i].cnt, null); }
+  }
   for (let i = 0; i < 9; i++) drawStack(hotCells[i].cv, hotCells[i].cnt, slots[i]);
   drawCursor();
 }
@@ -160,7 +197,7 @@ function mergeInto(dst: Stack | null, s: Stack): Stack | null {
   }
   return s.count > 0 ? s : null;
 }
-function slotClick(arr: Array<Stack | null>, i: number) {
+function slotClick(arr: Array<Stack | null>, i: number, inChest: boolean) {
   const cur = arr[i];
   if (cur && cursorStack && cur.type === cursorStack.type) {
     // 同类合并：目标格保留合并后的堆，鼠标只留剩余
@@ -170,23 +207,25 @@ function slotClick(arr: Array<Stack | null>, i: number) {
   } else {
     arr[i] = cursorStack; cursorStack = cur || null;
   }
+  if (inChest) commitChestView();
   sndClick();
   markSaveDirty();
   updateHotbar(); updateHeld(); redraw();
 }
 function quickMove(arr: Array<Stack | null>, i: number, isHotbar: boolean) {
-  // Shift+点击：箱子 ⇄ 快捷栏 快速搬运
+  // Shift+点击：箱子 ⇄ 快捷栏 快速搬运（大箱子按 54 格目标寻找空位/并堆）
   if (!arr[i]) return;
   const target = isHotbar ? curChest! : slots;
   transferStack(arr, i, target);
+  commitChestView(); // 两个方向都可能改到视图（大箱子视图是副本），统一落回存储
   sndClick();
   markSaveDirty();
   updateHotbar(); updateHeld(); redraw();
 }
-for (let i = 0; i < 27; i++) {
+for (let i = 0; i < LARGE_SLOTS; i++) {
   const activate = (e: ActivationEvent) => {
-    if (!curChest) return;
-    if (e.shiftKey) quickMove(curChest, i, false); else slotClick(curChest, i);
+    if (!curChest || i >= viewSize) return;
+    if (e.shiftKey) quickMove(curChest, i, false); else slotClick(curChest, i, true);
   };
   chestCells[i].el.addEventListener('click', activate);
   chestCells[i].el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(e); } });
@@ -194,37 +233,61 @@ for (let i = 0; i < 27; i++) {
 for (let i = 0; i < 9; i++) {
   const activate = (e: ActivationEvent) => {
     if (!curChest) return;
-    if (e.shiftKey) quickMove(slots, i, true); else slotClick(slots, i);
+    if (e.shiftKey) quickMove(slots, i, true); else slotClick(slots, i, false);
   };
   hotCells[i].el.addEventListener('click', activate);
   hotCells[i].el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(e); } });
 }
 
 /* —— 打开 / 关闭 —— */
-export function openChest(x: number, y: number, z: number) {
+export function openChest(x: number, y: number, z: number, blockId = CHEST) {
   if (chestOpen) return;
-  curChest = getChest(x, y, z);
+  const own = getChest(x, y, z);
+  const partner = chestPartner(x, y, z, blockId);
+  if (partner) {
+    const other = getChest(partner[0], partner[1], partner[2]);
+    // 官方 Java 版：上三行 = 面朝箱子时左半，下三行 = 右半。左手方向 = (fz, -fx)。
+    const [fx, fz] = chestFrontDir(blockId);
+    const plusSide = (partner[0] - x) * fz + (partner[2] - z) * -fx > 0;
+    chestHalves = plusSide ? [own, other] : [other, own];
+    curChest = chestHalves[0].concat(chestHalves[1]);
+    viewSize = LARGE_SLOTS;
+  } else {
+    chestHalves = [own];
+    curChest = own;
+    viewSize = SINGLE_SLOTS;
+  }
   chestOpen = true;
+  const titleEl = document.getElementById('chestTitleEl');
+  if (titleEl) titleEl.textContent = T(partner ? 'largeChestTitle' : 'chestTitle');
+  showChestLid(x, y, z, blockId, partner); // 开盖动画（独立小网格，与容器状态同步；大箱子用宽盖）
   releaseGameInput(false);
   panel.classList.add('open');
   _setMouseR(false); _setMouseL(false);
   for (const k in keys) keys[k] = false;
   redraw();
 }
+/** 容器视图状态（测试钩子）：界面格数、拼接的半数、已打开坐标 */
+export function chestViewState() {
+  return { open: chestOpen, size: viewSize, halves: chestHalves.length, large: viewSize === LARGE_SLOTS };
+}
 export function closeChest(backToPause = false) {
   if (!chestOpen) return;
   chestOpen = false;
+  hideChestLid();
   // 手里没放回去的堆：先尝试放回箱子/快捷栏，否则就地掉落
   if (cursorStack) {
     let s: Stack | null = cursorStack;
-    if (curChest) for (let i = 0; i < 27 && s.count > 0; i++) if (!curChest[i]) { curChest[i] = s; s = null; break; }
+    if (curChest) for (let i = 0; i < viewSize && s.count > 0; i++) if (!curChest[i]) { curChest[i] = s; s = null; break; }
     if (s && s.count > 0) {
       for (let i = 0; i < 9 && s && s.count > 0; i++) if (!slots[i]) { slots[i] = s; s = null; }
     }
     if (s && s.count > 0) for (let i = 0; i < s.count; i++) spawnDrop(player.pos.x, player.pos.y + 0.5, player.pos.z, s.type, 0, 0, 0.5);
     cursorStack = null;
   }
+  commitChestView(); // 关界面前把视图落回两半存储
   curChest = null;
+  chestHalves = [];
   panel.classList.remove('open');
   drawCursor();
   markSaveDirty();

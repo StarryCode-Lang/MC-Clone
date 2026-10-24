@@ -6,6 +6,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { resolveSpawnableBrowser } from './browser_path.mjs';
 
 const root = path.resolve('.');
 const out = path.join(root, 'test/artifacts');
@@ -13,7 +14,7 @@ const commitSha = (() => { try { return execFileSync('git', ['rev-parse', 'HEAD'
 const worktreeDirty = (() => { try { return !!execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim(); } catch { return true; } })();
 const wasmSha = await fs.readFile(path.join(root, 'src/wasm/mcvoxel.wasm')).then(b => crypto.createHash('sha256').update(b).digest('hex')).catch(() => 'missing');
 const profile = path.join(root, 'node_modules/.tmp', `fantasy-audit-${Date.now()}`);
-const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const chrome = await resolveSpawnableBrowser();
 const port = 8768;
 const debug = 9448;
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort'], {
@@ -43,7 +44,8 @@ try {
   ], { stdio: 'ignore', windowsHide: true });
   const page = await until(async () => {
     const pages = await (await fetch(`http://localhost:${debug}/json`)).json();
-    return pages.find(candidate => candidate.type === 'page');
+    // 优先取空白页：Edge 会先给出扩展页，取错页面会让 CDP 一直等不到导航
+    return pages.find(candidate => candidate.type === 'page' && candidate.url === 'about:blank') || pages.find(candidate => candidate.type === 'page');
   });
   ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
@@ -71,6 +73,20 @@ try {
   await send('Runtime.enable');
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1365, height: 900, deviceScaleFactor: 1, mobile: false });
+  // 软件渲染（SwiftShader / llvmpipe，无 GPU 的 CI）帧率与流送都慢一个数量级：
+  // 放宽帧率下限并等核心区收敛，但「7×7 核心区完整」的断言不放宽。
+  const gpuName = await evaluate(`(()=>{const c=document.createElement('canvas');const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return '';const ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)):''})()`).catch(() => '');
+  const software = /swiftshader|llvmpipe|software|basic render/i.test(gpuName);
+  console.log('[audit] renderer:', gpuName || '(unknown)');
+  const waitCore = async () => {
+    const end = Date.now() + (software ? 120000 : 25000);
+    while (Date.now() < end) {
+      const left = await evaluate(`(async()=>{const {chunks,ckey}=await import('/src/world.ts');const {player}=await import('/src/player.ts');const pcx=Math.floor(player.pos.x/16),pcz=Math.floor(player.pos.z/16);let n=0;for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){const c=chunks.get(ckey(pcx+dx,pcz+dz));if(!c||(!c.mesh&&!c.wmesh))n++;}return n})()`);
+      if (left === 0) return true;
+      await pause(800);
+    }
+    return false;
+  };
 
   const scenes = [
     ['citadel', 'citadel', -0.12, 0.78],
@@ -84,7 +100,9 @@ try {
     });
     await send('Page.navigate', { url: `http://localhost:${port}/?${query}` });
     await until(() => evaluate('!!window.GAME'));
-    await pause(6000);
+    await pause(2000);
+    await waitCore();
+    await pause(1200);
     const metrics = await evaluate(`(async () => {
       const {renderer,scene}=await import('/src/render.ts');
       const {chunks,ckey}=await import('/src/world.ts');
@@ -118,7 +136,7 @@ try {
         meshPool:{...meshPoolStats}, meshFallback:{...meshFallbackStats} };
     })()`);
     assert.equal(metrics.coreMissing, 0, `${label}: incomplete 7x7 player core`);
-    assert.ok(metrics.fps > 10, `${label}: browser rendered below 10 FPS`);
+    assert.ok(metrics.fps > (software ? 3 : 10), `${label}: browser rendered below ${software ? 3 : 10} FPS`);
     results.push({ label, ...metrics });
     const shot = await send('Page.captureScreenshot', { format: 'png' });
     await fs.writeFile(path.join(out, `fantasy-${label}.png`), Buffer.from(shot.data, 'base64'));

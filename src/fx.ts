@@ -15,66 +15,130 @@ import { isSolid, player } from './player';
 import { addItem, blockGeo } from './inventory';
 import { killMob, mobs, spawnMobAt } from './entities';
 import { camDir } from './interaction';
-import { playTone, sndHurt, sndMob } from './audio';
+import { playTone, sndHurt, sndMobAt } from './audio';
 import { damage } from './survival';
 
 
 /* ============================================================
-   PARTICLES
+   PARTICLES（固定容量池）
+   为什么不每次 burst 都 new Points：three 的 WebGPURenderer 会为每个
+   Points/Mesh 建一条 RenderObject 并挂在 LightsNode 上，dispose 几何只释放
+   GPU 资源，JS 对象仍然可达 —— 反复破坏方块会让堆单调增长（2026-10-22 长测定位）。
+   这里改成三个固定容量的顶点色 Points 池，粒子在数组里轮转，稳态零分配。
 ============================================================ */
-interface ParticleBurst { pts: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>; vel: THREE.Vector3[]; life: number }
-const particles: ParticleBurst[] = [];
+interface ParticlePool {
+  readonly n: number;
+  readonly geo: THREE.BufferGeometry;
+  readonly pos: Float32Array;
+  readonly col: Float32Array;
+  readonly vel: Float32Array;
+  readonly life: Float32Array;
+  readonly gravity: number;
+  cursor: number;
+  live: number;
+}
+const PARTICLE_FAR = -4096; // 死亡粒子停放到远平面外（与燃烧烟雾同一约定）
+function makeParticlePool(n: number, size: number, gravity: number, opacity = 1): ParticlePool {
+  const pos = new Float32Array(n * 3);
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) pos[i * 3 + 1] = PARTICLE_FAR;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+    size, vertexColors: true, transparent: opacity < 1, opacity, depthWrite: opacity >= 1,
+  }));
+  pts.frustumCulled = false; // 粒子散布全场且动态回收，包围球无意义
+  scene.add(pts);
+  return { n, geo, pos, col, vel: new Float32Array(n * 3), life: new Float32Array(n), gravity, cursor: 0, live: 0 };
+}
+const burstPool = makeParticlePool(240, 0.14, 18);
+const eatPool = makeParticlePool(32, 0.08, 18);
+const bubblePool = makeParticlePool(48, 0.09, 0);
+const flameFxPool = makeParticlePool(64, 0.11, -1.8); // 负重力 = 上升（熔炉火苗）
+const _pc = new THREE.Color();
+function emitParticle(
+  pool: ParticlePool, x: number, y: number, z: number,
+  vx: number, vy: number, vz: number, life: number, colorHex: number,
+) {
+  const i = pool.cursor;
+  pool.cursor = (i + 1) % pool.n;
+  if (pool.life[i] <= 0) pool.live++; // 覆盖仍在飞的粒子时存活数不变
+  const j = i * 3;
+  pool.pos[j] = x; pool.pos[j + 1] = y; pool.pos[j + 2] = z;
+  pool.vel[j] = vx; pool.vel[j + 1] = vy; pool.vel[j + 2] = vz;
+  _pc.setHex(colorHex).multiplyScalar(Math.max(0.3, curBright));
+  pool.col[j] = _pc.r; pool.col[j + 1] = _pc.g; pool.col[j + 2] = _pc.b;
+  pool.life[i] = life;
+  (pool.geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+}
+function updatePool(pool: ParticlePool, dt: number) {
+  if (pool.live <= 0) return;
+  const { pos, vel, life, n } = pool;
+  let live = 0;
+  for (let i = 0; i < n; i++) {
+    if (life[i] <= 0) continue;
+    life[i] -= dt;
+    const j = i * 3;
+    if (life[i] <= 0) { pos[j + 1] = PARTICLE_FAR; continue; }
+    vel[j + 1] -= pool.gravity * dt;
+    pos[j] += vel[j] * dt;
+    pos[j + 1] += vel[j + 1] * dt;
+    pos[j + 2] += vel[j + 2] * dt;
+    live++;
+  }
+  pool.live = live;
+  (pool.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+}
 export function spawnParticles(bx: number, by: number, bz: number, tile: number) { burst(bx, by, bz, tileAvg[tile] ?? 0x888888); }
 /** 进食粒子：嘴部附近少量食物碎屑（官方 Food：食物粒子从玩家嘴部生成） */
 export function spawnEatParticles(x: number, y: number, z: number, colorHex: number) {
-  const n = 4;
-  const g = new THREE.BufferGeometry();
-  const p = new Float32Array(n * 3);
-  const vel: THREE.Vector3[] = [];
-  for (let i = 0; i < n; i++) {
-    p[i * 3] = x + (Math.random() - 0.5) * 0.26;
-    p[i * 3 + 1] = y + (Math.random() - 0.5) * 0.18;
-    p[i * 3 + 2] = z + (Math.random() - 0.5) * 0.26;
-    vel.push(new THREE.Vector3((Math.random() - 0.5) * 0.9, Math.random() * 0.6 - 0.15, (Math.random() - 0.5) * 0.9));
+  for (let i = 0; i < 4; i++) {
+    emitParticle(eatPool,
+      x + (Math.random() - 0.5) * 0.26, y + (Math.random() - 0.5) * 0.18, z + (Math.random() - 0.5) * 0.26,
+      (Math.random() - 0.5) * 0.9, Math.random() * 0.6 - 0.15, (Math.random() - 0.5) * 0.9,
+      0.3 + Math.random() * 0.2, colorHex);
   }
-  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-  const mat = new THREE.PointsMaterial({ color: new THREE.Color(colorHex).multiplyScalar(Math.max(0.3, curBright)), size: 0.08 });
-  const pts = new THREE.Points(g, mat);
-  scene.add(pts);
-  particles.push({ pts, vel, life: 0.3 + Math.random() * 0.2 });
 }
 export function burst(x: number, y: number, z: number, colorHex: number) {
-  const n = 14;
-  const g = new THREE.BufferGeometry();
-  const p = new Float32Array(n * 3);
-  const vel: THREE.Vector3[] = [];
-  for (let i = 0; i < n; i++) {
-    p[i * 3] = x + 0.15 + Math.random() * 0.7;
-    p[i * 3 + 1] = y + 0.15 + Math.random() * 0.7;
-    p[i * 3 + 2] = z + 0.15 + Math.random() * 0.7;
-    vel.push(new THREE.Vector3((Math.random() - 0.5) * 3.5, Math.random() * 4 + 1, (Math.random() - 0.5) * 3.5));
+  for (let i = 0; i < 14; i++) {
+    emitParticle(burstPool,
+      x + 0.15 + Math.random() * 0.7, y + 0.15 + Math.random() * 0.7, z + 0.15 + Math.random() * 0.7,
+      (Math.random() - 0.5) * 3.5, Math.random() * 4 + 1, (Math.random() - 0.5) * 3.5,
+      0.55 + Math.random() * 0.25, colorHex);
   }
-  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-  const mat = new THREE.PointsMaterial({ color: new THREE.Color(colorHex).multiplyScalar(Math.max(0.3, curBright)), size: 0.14 });
-  const pts = new THREE.Points(g, mat);
-  scene.add(pts);
-  particles.push({ pts, vel, life: 0.55 + Math.random() * 0.25 });
 }
 export function updateParticles(dt: number) {
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const pt = particles[i];
-    pt.life -= dt;
-    const position = pt.pts.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const arr = position.array as Float32Array;
-    for (let j = 0; j < pt.vel.length; j++) {
-      pt.vel[j].y -= 18 * dt;
-      arr[j * 3] += pt.vel[j].x * dt;
-      arr[j * 3 + 1] += pt.vel[j].y * dt;
-      arr[j * 3 + 2] += pt.vel[j].z * dt;
-    }
-    position.needsUpdate = true;
-    if (pt.life <= 0) { scene.remove(pt.pts); pt.pts.geometry.dispose(); pt.pts.material.dispose(); particles.splice(i, 1); }
+  updatePool(burstPool, dt);
+  updatePool(eatPool, dt);
+  updatePool(bubblePool, dt);
+  updatePool(flameFxPool, dt);
+}
+/** 熔炉火苗：官方燃烧中的熔炉有 smoke 与 flame 粒子（light 13）。
+ *  从炉口正前方冒出、缓慢上升、短寿命，池化零分配。 */
+export function emitFlame(x: number, y: number, z: number) {
+  for (let i = 0; i < 2; i++) {
+    emitParticle(flameFxPool,
+      x + (Math.random() - 0.5) * 0.24, y + (Math.random() - 0.5) * 0.12, z + (Math.random() - 0.5) * 0.24,
+      (Math.random() - 0.5) * 0.12, 0.22 + Math.random() * 0.26, (Math.random() - 0.5) * 0.12,
+      0.26 + Math.random() * 0.2, i === 0 ? 0xffb44a : 0xffe0a0);
   }
+}
+/** 特效池总览（测试钩子）：粒子存活/容量、掉落物与箭矢的在场数及池内缓存数 */
+export function fxPoolStats() {
+  return {
+    particles: particlePoolStats(),
+    drops: drops.length, dropPool: dropMeshPool.length,
+    arrows: arrows.length, arrowPool: arrowMeshPool.length, projPool: projMeshPool.length,
+  };
+}
+/** 粒子池状态（测试钩子）：存活数 / 容量 / 已分配对象数（恒定 3 个 Points） */
+export function particlePoolStats() {
+  return {
+    burst: burstPool.live, eat: eatPool.live, bubble: bubblePool.live, flame: flameFxPool.live,
+    burstCap: burstPool.n, eatCap: eatPool.n, bubbleCap: bubblePool.n, flameCap: flameFxPool.n,
+    allocated: 4,
+  };
 }
 
 /* —— 燃烧烟雾（僵尸日光燃烧等）：定点池化粒子（固定 THREE.Points + 环形覆盖，零稳态分配）——
@@ -118,25 +182,38 @@ export function updateSmoke(dt: number) {
   if (any) { smokeGeo.attributes.position.needsUpdate = true; smokeGeo.attributes.color.needsUpdate = true; }
 }
 
-/* —— 掉落物实体：小方块/模型旋转落地，再吸附飞向玩家拾取 —— */
+/* —— 掉落物实体：小方块/模型旋转落地，再吸附飞向玩家拾取 ——
+ * Mesh 池化：几何与材质都是共享缓存（blockGeo / itemSprite*），所以只需要复用 Mesh 本身。
+ * 上限 MAX_DROPS，超出的回收最旧的一条，避免一次拆双箱（54 件）把场景对象撑爆。 */
 interface DropEntity { mesh: THREE.Mesh; type: number; vy: number; vx: number; vz: number; hold: number; age: number }
 const drops: DropEntity[] = [];
-function disposePrivateMesh(mesh: THREE.Mesh) {
-  if (!mesh) return;
-  if (mesh.geometry) mesh.geometry.dispose();
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  for (const mat of mats) if (mat) mat.dispose();
+const MAX_DROPS = 96;
+const dropMeshPool: THREE.Mesh[] = [];
+function acquireDropMesh(): THREE.Mesh {
+  const pooled = dropMeshPool.pop();
+  if (pooled) return pooled;
+  if (drops.length >= MAX_DROPS) {
+    const oldest = drops.shift(); // 场上已到上限：直接接管最旧掉落物的 Mesh
+    if (oldest) { scene.remove(oldest.mesh); return oldest.mesh; }
+  }
+  return new THREE.Mesh(new THREE.BufferGeometry(), matOpaque); // 占位几何，调用方立刻换成目标共享几何
 }
-function removeDropMesh(mesh: THREE.Mesh, type: number) {
+function releaseDropMesh(mesh: THREE.Mesh) {
   scene.remove(mesh);
-  // Item and block drops use shared cached geometry/materials.
-  if (!isItem(type) && !isPlant(type) && !isTorch(type)) return;
-  // sprite geometry/material are also shared, so nothing to dispose here.
+  if (dropMeshPool.length < 64) dropMeshPool.push(mesh); // 几何/材质共享，只回收 Mesh
 }
 export function spawnDrop(x: number, y: number, z: number, type: number, vx = 0, vz = 0, hold = 0.4) {
-  let mesh: THREE.Mesh;
-  if (isItem(type) || isPlant(type) || isTorch(type)) { mesh = new THREE.Mesh(itemSpriteGeometry(type), itemSpriteMaterial(type)); mesh.scale.setScalar(0.35); }
-  else { mesh = new THREE.Mesh(blockGeo(type), matOpaque); mesh.scale.setScalar(0.16); }
+  const mesh = acquireDropMesh();
+  if (isItem(type) || isPlant(type) || isTorch(type)) {
+    mesh.geometry = itemSpriteGeometry(type)!;
+    mesh.material = itemSpriteMaterial(type)!;
+    mesh.scale.setScalar(0.35);
+  } else {
+    mesh.geometry = blockGeo(type)!;
+    mesh.material = matOpaque;
+    mesh.scale.setScalar(0.16);
+  }
+  mesh.rotation.set(0, 0, 0);
   mesh.position.set(x, y, z);
   scene.add(mesh);
   drops.push({ mesh, type, vy: 3.2, vx, vz, hold, age: 0 });
@@ -165,20 +242,47 @@ export function updateDrops(dt: number, now: number) {
       if (dl < 0.55) {
         addItem(d.type);
         playTone(760, 0.06, 'square', 0.05, 980);
-        removeDropMesh(d.mesh, d.type);
+        releaseDropMesh(d.mesh);
         drops.splice(i, 1);
         continue;
       }
     }
-    if (d.age > 60) { removeDropMesh(d.mesh, d.type); drops.splice(i, 1); }
+    if (d.age > 60) { releaseDropMesh(d.mesh); drops.splice(i, 1); }
   }
 }
 
-/* —— 箭矢/投掷物实体：抛物线飞行；箭造成伤害，雪球/鸡蛋/珍珠带专属效果 —— */
+/* —— 箭矢/投掷物实体：抛物线飞行；箭造成伤害，雪球/鸡蛋/珍珠带专属效果 ——
+ * 几何与材质共享，Mesh 池化（箭与投掷物形状不同，各自一套池）。 */
 type ProjectileKind = 'snowball' | 'egg' | 'pearl';
 interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg: number; life: number; hostile?: boolean; kind?: ProjectileKind }
 const arrows: Projectile[] = [];
 export function projectileCount() { return arrows.length; }
+const ARROW_GEO = new THREE.BoxGeometry(0.05, 0.05, 0.55);
+const ARROW_MAT_PLAYER = new THREE.MeshBasicMaterial({ color: 0x8a6b47 });
+const ARROW_MAT_HOSTILE = new THREE.MeshBasicMaterial({ color: 0x9a8a6a });
+const PROJ_GEO = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+const PROJ_MATS: Record<ProjectileKind, THREE.MeshBasicMaterial> = {
+  snowball: new THREE.MeshBasicMaterial({ color: 0xeef3fa }),
+  egg: new THREE.MeshBasicMaterial({ color: 0xe8dcc8 }),
+  pearl: new THREE.MeshBasicMaterial({ color: 0x2a8a7a }),
+};
+const arrowMeshPool: THREE.Mesh[] = [];
+const projMeshPool: THREE.Mesh[] = [];
+const MAX_PROJECTILES = 32;
+function acquireProjMesh(pool: THREE.Mesh[], geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh {
+  const pooled = pool.pop();
+  if (pooled) { pooled.geometry = geo; pooled.material = mat; return pooled; }
+  if (arrows.length >= MAX_PROJECTILES) {
+    const oldest = arrows.shift(); // 到上限：接管最早的一发
+    if (oldest) { scene.remove(oldest.mesh); oldest.mesh.geometry = geo; oldest.mesh.material = mat; return oldest.mesh; }
+  }
+  return new THREE.Mesh(geo, mat);
+}
+function releaseProjMesh(mesh: THREE.Mesh) {
+  scene.remove(mesh);
+  const pool = (mesh.geometry === ARROW_GEO) ? arrowMeshPool : projMeshPool;
+  if (pool.length < 16) pool.push(mesh);
+}
 function canStandAt(x: number, y: number, z: number) {
   const x0 = Math.floor(x - PW), x1 = Math.floor(x + PW - 1e-6);
   const z0 = Math.floor(z - PW), z1 = Math.floor(z + PW - 1e-6);
@@ -194,17 +298,18 @@ function safeTeleport(x: number, y: number, z: number) {
   return false;
 }
 export function spawnArrow(x: number, y: number, z: number, vx: number, vy: number, vz: number, dmg: number, hostile = false) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.55), new THREE.MeshBasicMaterial({ color: hostile ? 0x9a8a6a : 0x8a6b47 }));
+  const m = acquireProjMesh(arrowMeshPool, ARROW_GEO, hostile ? ARROW_MAT_HOSTILE : ARROW_MAT_PLAYER);
   m.position.set(x, y, z);
+  m.rotation.set(0, 0, 0);
   scene.add(m);
   arrows.push({ mesh: m, vx, vy, vz, dmg, life: 12, hostile }); // hostile=true：骷髅射出，会伤害玩家
 }
 /* 投掷物：雪球=击退、鸡蛋=1/8 孵小鸡、末影珍珠=落点传送 */
 export function throwProj(kind: ProjectileKind) {
   const d = camDir();
-  const col = kind === 'snowball' ? 0xeef3fa : kind === 'egg' ? 0xe8dcc8 : 0x2a8a7a;
-  const m = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), new THREE.MeshBasicMaterial({ color: col }));
+  const m = acquireProjMesh(projMeshPool, PROJ_GEO, PROJ_MATS[kind]);
   m.position.set(player.pos.x + d.x * 0.7, player.pos.y + EYE - 0.05, player.pos.z + d.z * 0.7);
+  m.rotation.set(0, 0, 0);
   scene.add(m);
   arrows.push({ mesh: m, vx: d.x * 16, vy: d.y * 16 + 2.5, vz: d.z * 16, dmg: 0, life: 8, kind });
   playTone(300, 0.1, 'square', 0.06, 120);
@@ -243,7 +348,7 @@ export function updateArrows(dt: number) {
       } else if (kind === 'snowball') {
         burst(p.x, p.y, p.z, 0xeef3fa);
       }
-      scene.remove(a.mesh); disposePrivateMesh(a.mesh); arrows.splice(i, 1); continue;
+      releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
     }
     p.set(nx, ny, nz);
     a.mesh.lookAt(p.x + a.vx, p.y + a.vy, p.z + a.vz);
@@ -254,7 +359,7 @@ export function updateArrows(dt: number) {
         damage(Math.round(a.dmg), 'causeArrow');
         const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));
         player.vel.x += a.vx / dl * 3; player.vel.z += a.vz / dl * 3;
-        scene.remove(a.mesh); disposePrivateMesh(a.mesh); arrows.splice(i, 1); continue;
+        releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
       }
     }
     let hit = false;
@@ -267,7 +372,7 @@ export function updateArrows(dt: number) {
           const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));
           m.kbx = a.vx / dl * 6; m.kbz = a.vz / dl * 6; m.kbT = 0.4;
           m.vel.y = Math.max(m.vel.y, 3);
-          sndHurt(0.5); sndMob(m.type, 0.7);
+          sndHurt(0.5); sndMobAt(m.type, m.pos.x, m.pos.y + 0.6, m.pos.z, 0.7);
           if (m.health <= 0 && m.dying === undefined) killMob(m);
         } else { // 投掷物：仅击退（雪球重击退，珍珠附带传送）
           const kb = kind === 'snowball' ? 5 : 3;
@@ -275,7 +380,7 @@ export function updateArrows(dt: number) {
           m.kbx = a.vx / dl * kb; m.kbz = a.vz / dl * kb; m.kbT = 0.4;
           m.vel.y = Math.max(m.vel.y, 2.4);
           m.hurtT = 0.3; m.flee = 2.5; m.moving = true;
-          sndMob(m.type, 0.5);
+          sndMobAt(m.type, m.pos.x, m.pos.y + 0.6, m.pos.z, 0.5);
           if (kind === 'pearl') {
             safeTeleport(p.x, p.y + 0.2, p.z);
             player.vel.set(0, 0, 0);
@@ -287,8 +392,8 @@ export function updateArrows(dt: number) {
         hit = true; break;
       }
     }
-    if (hit) { scene.remove(a.mesh); disposePrivateMesh(a.mesh); arrows.splice(i, 1); continue; }
-    if (a.life <= 0 || p.y < -10) { scene.remove(a.mesh); disposePrivateMesh(a.mesh); arrows.splice(i, 1); }
+    if (hit) { releaseProjMesh(a.mesh); arrows.splice(i, 1); continue; }
+    if (a.life <= 0 || p.y < -10) { releaseProjMesh(a.mesh); arrows.splice(i, 1); }
   }
 }
 
@@ -415,37 +520,12 @@ export function updateLightUniforms() {
   }
 }
 
-/* —— 水下气泡 —— */
-interface BubbleBurst { pts: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>; vel: number[]; life: number }
-const bubbles: BubbleBurst[] = [];
+/* —— 水下气泡：写入 bubblePool（与破坏粒子同一套池，稳态零分配）—— */
 export function spawnBubbles() {
-  const n = 3;
-  const g = new THREE.BufferGeometry();
-  const p = new Float32Array(n * 3);
-  const vel: number[] = [];
-  for (let i = 0; i < n; i++) {
-    p[i * 3] = player.pos.x + (Math.random() - 0.5) * 0.5;
-    p[i * 3 + 1] = player.pos.y + 0.5 + Math.random() * 0.9;
-    p[i * 3 + 2] = player.pos.z + (Math.random() - 0.5) * 0.5;
-    vel.push(0.8 + Math.random() * 0.9);
-  }
-  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-  const mat = new THREE.PointsMaterial({ color: 0xcfe6ff, size: 0.09, transparent: true, opacity: 0.85 });
-  const pts = new THREE.Points(g, mat);
-  scene.add(pts);
-  bubbles.push({ pts, vel, life: 1.4 });
-}
-export function updateBubbles(dt: number, now: number) {
-  for (let i = bubbles.length - 1; i >= 0; i--) {
-    const b = bubbles[i];
-    b.life -= dt;
-    const position = b.pts.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const arr = position.array as Float32Array;
-    for (let j = 0; j < b.vel.length; j++) {
-      arr[j * 3 + 1] += b.vel[j] * dt;
-      arr[j * 3] += Math.sin(now * 7 + j * 2.1) * 0.16 * dt;
-    }
-    position.needsUpdate = true;
-    if (b.life <= 0) { scene.remove(b.pts); b.pts.geometry.dispose(); b.pts.material.dispose(); bubbles.splice(i, 1); }
+  for (let i = 0; i < 3; i++) {
+    emitParticle(bubblePool,
+      player.pos.x + (Math.random() - 0.5) * 0.5, player.pos.y + 0.5 + Math.random() * 0.9,
+      player.pos.z + (Math.random() - 0.5) * 0.5,
+      0, 0.8 + Math.random() * 0.9, 0, 1.4, 0xcfe6ff);
   }
 }

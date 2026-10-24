@@ -1,13 +1,12 @@
-import { IT_ARROW } from './blocks';
 /* 我的世界 — 网页版
  * 角色模型与生物（Steve / 猪羊牛鸡 / 村民）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
 import { SEA, curBright, dead, dayTime } from './config';
-import { GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IT_BEEF_RAW, IT_BONE, IT_EGG, IT_FEATHER, IT_FLESH, IT_PORK_RAW, WOOL_WHITE } from './blocks';
+import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IT_EGG } from './blocks';
 import { citadelCenter, heightAt, villageNear } from './worldgen';
-import { getBlock } from './world';
+import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
 import { camera, scene } from './render';
 import { burst, emitSmoke, spawnArrow, spawnDrop } from './fx';
@@ -15,12 +14,16 @@ import { isSolid, player } from './player';
 import { camDir } from './interaction';
 import { damage } from './survival';
 import { deserializeEntities, serializeEntities } from './savedata';
-import { playTone, sndMob } from './audio';
+import { playTone, sndMobAt } from './audio';
+import { SKELETON, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, LOVE_SECONDS, canEnterLove, canPair, canShoot, grazeDelay, isBreedFood, meleeHitAllowed, mobBody, mobDrops, shearWool } from './mobrules';
+import { findPath } from './pathfind';
+import type { Vec3i } from './pathfind';
 
 
 /* ============================================================
    动物：猪 / 羊（游走 AI，被打会逃跑）
 ============================================================ */
+type AiState = 'idle' | 'wander' | 'chase' | 'attack' | 'flee';
 interface Mob {
   type: string;
   pos: THREE.Vector3;
@@ -51,134 +54,310 @@ interface Mob {
   smokeT?: number;
   atkCd?: number;
   shootT?: number;
+  aiState: AiState;
+  losT: number;                 // 距上次看见目标的秒数（用于丢失视线后的短暂记忆）
+  losCache?: boolean;           // 视线判定结果（0.1s 刷新一次，避免每帧沿线采样）
+  losTick?: number;
+  seenX?: number;               // 最后已知目标位置
+  seenZ?: number;
+  sheared?: boolean;            // 羊：已剪毛（无毛外观、不再掉羊毛）
+  grazeT?: number;              // 羊：距下次吃草判定的秒数
+  woolMesh?: THREE.Mesh;        // 羊：羊毛身体盒（剪毛时缩身换色）
+  woolMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color }; // 羊毛身体盒的材质条目
+  burned?: boolean;             // 死于火焰 → 掉熟肉
+  detourT?: number;             // 侧向绕障剩余时间（秒）；>0 时不按目标朝向行走
+  detourYaw?: number;           // 绕障方向
+  path?: Vec3i[];               // A* 路径（被挡时计算，走到尽头或超时清空）
+  pathI?: number;               // 当前路径点索引
+  pathT?: number;               // 下次允许重算路径的冷却
+  loveT?: number;               // 求爱剩余秒数（>0 时与其他同类求爱个体配对繁殖）
+  breedCd?: number;             // 繁殖冷却剩余秒数（官方 5 分钟）
+  baby?: boolean;               // 幼崽（体型 0.5 倍、不掉落、不会繁殖）
+  growT?: number;               // 幼崽成年倒计时（秒，官方 20 分钟）
 }
 export const mobs: Mob[] = [];
 let mobSpawnT = 2;
+let breedTick = 0;
+/** 各类生物的成年生命值（幼崽为其一半，官方幼崽血量减半）。 */
+const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8 };
+function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
-function mobBox(m: Mob, parent: THREE.Group, w: number, h: number, d: number, color: number, x: number, y: number, z: number) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color, transparent: true }));
-  m.mats.push({ mat: mesh.material, base: new THREE.Color(color) });
+/* 生物盒子的面明暗：顶面最亮、侧面略暗、底面最暗。
+   用顶点色实现，不增加 draw call、不需要额外灯光，比纯色盒子更容易看出体积。 */
+const FACE_TOP = 1, FACE_SIDE = 0.84, FACE_BOTTOM = 0.66;
+/* 羊的羊毛 / 剪毛后外观：官方 sheared 羊保留一层贴身的浅色羊皮，体积比羊毛小一圈。
+   这里用「缩小羊毛盒 + 换成羊皮色」近似，不新增网格也不增加 draw call。 */
+const WOOL_BODY_COLOR = 0xe6e6e6, SHEARED_BODY_COLOR = 0xd9b7a5;
+const WOOL_SCALE = [1, 1, 1] as const, SHEARED_SCALE = [0.84, 0.86, 0.92] as const;
+/* 绕障候选角度（相对当前朝向）：先试直角侧移，再试斜向。0 不参与（0 表示「没有可行方向」）。 */
+const DETOUR_ANGLES = [Math.PI / 2, -Math.PI / 2, Math.PI / 4, -Math.PI / 4] as const;
+/* 生物模型池：结构按类型固定，回收后复位变换即可再次使用（见 buildMobModel 注释） */
+interface MobModel {
+  group: THREE.Group;
+  mats: Array<{ mat: THREE.MeshBasicMaterial; base: THREE.Color }>;
+  legs: THREE.Group[];
+  head?: THREE.Group;
+  woolMesh?: THREE.Mesh;
+  woolMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color };
+}
+const mobModelPool = new Map<string, MobModel[]>();
+const MOB_POOL_MAX = 8; // 每类型最多缓存 8 个（一个视野里的同类型上限）
+function resetMobModel(model: MobModel) {
+  model.group.position.set(0, 0, 0);
+  model.group.rotation.set(0, 0, 0);
+  model.group.scale.setScalar(1);
+  for (const leg of model.legs) leg.rotation.x = 0;
+  model.head?.rotation.set(0, 0, 0);
+  for (const pm of model.mats) { pm.mat.opacity = 1; pm.mat.color.copy(pm.base); }
+  if (model.woolMesh) model.woolMesh.scale.set(WOOL_SCALE[0], WOOL_SCALE[1], WOOL_SCALE[2]);
+  if (model.woolMat) model.woolMat.base.setHex(WOOL_BODY_COLOR);
+}
+function acquireMobModel(type: string): MobModel {
+  const pool = mobModelPool.get(type);
+  const pooled = pool && pool.length > 0 ? pool.pop() : undefined;
+  if (pooled) { resetMobModel(pooled); return pooled; }
+  return buildMobModel(type);
+}
+function releaseMobModel(type: string, model: MobModel) {
+  scene.remove(model.group);
+  let pool = mobModelPool.get(type);
+  if (!pool) { pool = []; mobModelPool.set(type, pool); }
+  if (pool.length < MOB_POOL_MAX) pool.push(model);
+}
+/** 模型池状态（测试钩子）：已缓存模型数 / 场景中模型对象数 */
+export function mobModelStats() {
+  let pooled = 0;
+  for (const list of mobModelPool.values()) pooled += list.length;
+  return { pooled, live: mobs.length, types: mobModelPool.size };
+}
+function mobBox(mm: MobModel, parent: THREE.Group, w: number, h: number, d: number, color: number, x: number, y: number, z: number) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const nrm = geo.attributes.normal;
+  const shade = new Float32Array(geo.attributes.position.count * 3);
+  for (let i = 0; i < geo.attributes.position.count; i++) {
+    const ny = nrm.getY(i);
+    const s = ny > 0.5 ? FACE_TOP : ny < -0.5 ? FACE_BOTTOM : FACE_SIDE;
+    shade[i * 3] = s; shade[i * 3 + 1] = s; shade[i * 3 + 2] = s;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, vertexColors: true }));
+  mm.mats.push({ mat: mesh.material as THREE.MeshBasicMaterial, base: new THREE.Color(color) });
   mesh.position.set(x, y, z);
   parent.add(mesh);
   return mesh;
 }
-export function spawnMobAt(x: number, z: number, type: string, home?: { x: number; z: number }): Mob {
+/* —— 视线判定：沿线段按 0.3 格步长采样，遇到实心方块即遮挡 ——
+   官方：僵尸不能穿墙造成伤害，骷髅需要清晰视线才射箭。 */
+export function hasLOS(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
+  const dx = bx - ax, dy = by - ay, dz = bz - az;
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-6) return true;
+  const steps = Math.ceil(len / 0.3);
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    if (isSolid(getBlock(Math.floor(ax + dx * t), Math.floor(ay + dy * t), Math.floor(az + dz * t)))) return false;
+  }
+  return true;
+}
+/* 生物体积的水平碰撞：按身体宽高取四角，分别在脚部与胸部两层判定。
+   单点判定会让 0.7 格宽的生物贴着墙角穿进去。 */
+function mobBlockedAt(m: Mob, nx: number, nz: number) {
+  const b = mobBody(m.type);
+  const hw = b.w / 2 * (m.baby ? BABY_SCALE : 1);
+  const y0 = Math.floor(m.pos.y + 0.2);
+  const y1 = Math.floor(m.pos.y + Math.max(0.4, (b.h * (m.baby ? BABY_SCALE : 1)) - 0.4));
+  for (let i = 0; i < 4; i++) {
+    const ox = (i & 1) ? hw : -hw, oz = (i & 2) ? hw : -hw;
+    const bx = Math.floor(nx + ox), bz = Math.floor(nz + oz);
+    if (isSolid(getBlock(bx, y0, bz))) return true;
+    if (y1 !== y0 && isSolid(getBlock(bx, y1, bz))) return true;
+  }
+  return false;
+}
+export function spawnMobAt(x: number, z: number, type: string, home?: { x: number; z: number }, baby = false): Mob {
   const h = heightAt(x, z);
-  const m: Mob = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: type === 'villager' ? 12 : type === 'cow' ? 10 : type === 'chicken' ? 4 : type === 'zombie' ? 12 : type === 'skeleton' ? 8 : 8, phase: 0, legs: [], mats: [], home: home || null, kbT: 0, kbx: 0, kbz: 0, hostile: type === 'zombie' || type === 'skeleton', group: new THREE.Group() };
-  const g = m.group;
+  const model = acquireMobModel(type);
+  const m: Mob = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: baseHealth(type), phase: 0, legs: model.legs, mats: model.mats, home: home || null, kbT: 0, kbx: 0, kbz: 0, hostile: type === 'zombie' || type === 'skeleton', group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, aiState: 'idle', losT: 99 };
+  if (baby) { m.baby = true; m.growT = BABY_GROW_SECONDS; m.health = Math.max(1, Math.round(m.health / 2)); }
+  model.group.position.set(m.pos.x, m.pos.y, m.pos.z);
+  model.group.rotation.y = m.yaw;
+  model.group.scale.setScalar(baby ? BABY_SCALE : 1);
+  scene.add(model.group);
+  mobs.push(m);
+  return m;
+}
+/* —— 生物模型：按类型构建一次，回收进池复用 ——
+ * 每次生成都 new Group + 6~9 个 Mesh 会让 three 的 RenderObject 挂在 LightsNode 上累积
+ * （dispose 只释放 GPU 资源，JS 对象仍可达），玩家来回探索时堆会单调增长。
+ * 同类型的模型结构完全一致，因此按类型池化：回收只 scene.remove + 复位变换，不销毁。 */
+function buildMobModel(type: string): MobModel {
+  const mm: MobModel = { group: new THREE.Group(), mats: [], legs: [] };
+  const g = mm.group;
   if (type === 'pig') {
-    mobBox(m, g, 0.62, 0.5, 0.95, 0xeb9c9c, 0, 0.62, 0.05);
-    mobBox(m, g, 0.5, 0.5, 0.42, 0xf0a8a8, 0, 0.72, -0.62);
-    mobBox(m, g, 0.24, 0.16, 0.1, 0xd88181, 0, 0.66, -0.88);
+    mobBox(mm, g, 0.62, 0.5, 0.95, 0xeb9c9c, 0, 0.62, 0.05);
+    mobBox(mm, g, 0.5, 0.5, 0.42, 0xf0a8a8, 0, 0.72, -0.62);
+    mobBox(mm, g, 0.24, 0.16, 0.1, 0xd88181, 0, 0.66, -0.88);
     for (const [lx, lz] of [[-0.2, -0.32], [0.2, -0.32], [-0.2, 0.34], [0.2, 0.34]]) {
       const piv = new THREE.Group();
       piv.position.set(lx, 0.38, lz);
-      mobBox(m, piv, 0.17, 0.38, 0.17, 0xdf8f8f, 0, -0.19, 0);
-      g.add(piv); m.legs.push(piv);
+      mobBox(mm, piv, 0.17, 0.38, 0.17, 0xdf8f8f, 0, -0.19, 0);
+      g.add(piv); mm.legs.push(piv);
     }
   } else if (type === 'sheep') {
-    mobBox(m, g, 0.75, 0.7, 1.05, 0xe6e6e6, 0, 0.72, 0.05);
-    mobBox(m, g, 0.36, 0.4, 0.4, 0xcdbdb0, 0, 0.95, -0.62);
+    mm.woolMesh = mobBox(mm, g, 0.75, 0.7, 1.05, WOOL_BODY_COLOR, 0, 0.72, 0.05);
+    mm.woolMat = mm.mats[mm.mats.length - 1];
+    mobBox(mm, g, 0.36, 0.4, 0.4, 0xcdbdb0, 0, 0.95, -0.62);
     for (const [lx, lz] of [[-0.22, -0.32], [0.22, -0.32], [-0.22, 0.34], [0.22, 0.34]]) {
       const piv = new THREE.Group();
       piv.position.set(lx, 0.42, lz);
-      mobBox(m, piv, 0.16, 0.42, 0.16, 0xcfcfcf, 0, -0.21, 0);
-      g.add(piv); m.legs.push(piv);
+      mobBox(mm, piv, 0.16, 0.42, 0.16, 0xcfcfcf, 0, -0.21, 0);
+      g.add(piv); mm.legs.push(piv);
     }
   } else if (type === 'cow') {
-    mobBox(m, g, 0.72, 0.62, 1.0, 0x6b4a33, 0, 0.78, 0.05);
-    mobBox(m, g, 0.3, 0.2, 0.3, 0xe8e4dc, 0, 0.85, 0.35);
-    mobBox(m, g, 0.44, 0.44, 0.4, 0x5e4230, 0, 0.92, -0.66);
-    mobBox(m, g, 0.46, 0.14, 0.1, 0xd8cfc4, 0, 0.84, -0.88);
+    mobBox(mm, g, 0.72, 0.62, 1.0, 0x6b4a33, 0, 0.78, 0.05);
+    mobBox(mm, g, 0.3, 0.2, 0.3, 0xe8e4dc, 0, 0.85, 0.35);
+    mobBox(mm, g, 0.44, 0.44, 0.4, 0x5e4230, 0, 0.92, -0.66);
+    mobBox(mm, g, 0.46, 0.14, 0.1, 0xd8cfc4, 0, 0.84, -0.88);
     for (const [lx, lz] of [[-0.2, -0.32], [0.2, -0.32], [-0.2, 0.34], [0.2, 0.34]]) {
       const piv = new THREE.Group();
       piv.position.set(lx, 0.48, lz);
-      mobBox(m, piv, 0.16, 0.48, 0.16, 0x543a28, 0, -0.24, 0);
-      g.add(piv); m.legs.push(piv);
+      mobBox(mm, piv, 0.16, 0.48, 0.16, 0x543a28, 0, -0.24, 0);
+      g.add(piv); mm.legs.push(piv);
     }
   } else if (type === 'chicken') {
-    mobBox(m, g, 0.38, 0.38, 0.5, 0xececec, 0, 0.42, 0);
-    mobBox(m, g, 0.22, 0.26, 0.2, 0xf4f4f4, 0, 0.66, -0.24);
-    mobBox(m, g, 0.12, 0.07, 0.12, 0xe8b83a, 0, 0.62, -0.38);
-    mobBox(m, g, 0.08, 0.1, 0.06, 0xd04040, 0, 0.5, -0.36);
+    mobBox(mm, g, 0.38, 0.38, 0.5, 0xececec, 0, 0.42, 0);
+    mobBox(mm, g, 0.22, 0.26, 0.2, 0xf4f4f4, 0, 0.66, -0.24);
+    mobBox(mm, g, 0.12, 0.07, 0.12, 0xe8b83a, 0, 0.62, -0.38);
+    mobBox(mm, g, 0.08, 0.1, 0.06, 0xd04040, 0, 0.5, -0.36);
     for (const lx of [-0.07, 0.07]) {
       const piv = new THREE.Group();
       piv.position.set(lx, 0.2, 0);
-      mobBox(m, piv, 0.05, 0.2, 0.05, 0xe8b83a, 0, -0.1, 0);
-      g.add(piv); m.legs.push(piv);
+      mobBox(mm, piv, 0.05, 0.2, 0.05, 0xe8b83a, 0, -0.1, 0);
+      g.add(piv); mm.legs.push(piv);
     }
   } else if (type === 'zombie') {
     // 僵尸：绿色人形（双臂前伸）
-    mobBox(m, g, 0.5, 0.72, 0.28, 0x3a7d44, 0, 0.84, 0); // 躯干
+    mobBox(mm, g, 0.5, 0.72, 0.28, 0x3a7d44, 0, 0.84, 0); // 躯干
     const head = new THREE.Group();
     head.position.set(0, 1.32, 0);
-    mobBox(m, head, 0.42, 0.42, 0.42, 0x5a9e4a, 0, 0.2, 0);
-    mobBox(m, head, 0.1, 0.08, 0.02, 0x1c2e18, -0.1, 0.24, -0.215); // 眼
-    mobBox(m, head, 0.1, 0.08, 0.02, 0x1c2e18, 0.1, 0.24, -0.215);
+    mobBox(mm, head, 0.42, 0.42, 0.42, 0x5a9e4a, 0, 0.2, 0);
+    mobBox(mm, head, 0.1, 0.08, 0.02, 0x1c2e18, -0.1, 0.24, -0.215); // 眼
+    mobBox(mm, head, 0.1, 0.08, 0.02, 0x1c2e18, 0.1, 0.24, -0.215);
     g.add(head);
-    m.head = head;
+    mm.head = head;
     for (const lx of [-0.33, 0.33]) { // 前伸手臂
       const arm = new THREE.Group();
       arm.position.set(lx, 1.14, -0.1);
-      mobBox(m, arm, 0.18, 0.18, 0.62, 0x356e3c, 0, -0.02, -0.28);
+      mobBox(mm, arm, 0.18, 0.18, 0.62, 0x356e3c, 0, -0.02, -0.28);
       g.add(arm);
     }
     for (const lx of [-0.13, 0.13]) {
       const piv = new THREE.Group();
       piv.position.set(lx, 0.48, 0);
-      mobBox(m, piv, 0.2, 0.48, 0.2, 0x2a4a8a, 0, -0.24, 0);
-      g.add(piv); m.legs.push(piv);
+      mobBox(mm, piv, 0.2, 0.48, 0.2, 0x2a4a8a, 0, -0.24, 0);
+      g.add(piv); mm.legs.push(piv);
     }
   } else if (type === 'skeleton') {
     // 骷髅：灰白瘦削人形
-    mobBox(m, g, 0.36, 0.7, 0.2, 0xd8d8d0, 0, 0.86, 0); // 躯干
-    mobBox(m, g, 0.34, 0.08, 0.2, 0xbdbdb4, 0, 0.56, 0); // 骨盆
+    mobBox(mm, g, 0.36, 0.7, 0.2, 0xd8d8d0, 0, 0.86, 0); // 躯干
+    mobBox(mm, g, 0.34, 0.08, 0.2, 0xbdbdb4, 0, 0.56, 0); // 骨盆
     const head = new THREE.Group();
     head.position.set(0, 1.34, 0);
-    mobBox(m, head, 0.4, 0.4, 0.4, 0xe4e4dc, 0, 0.2, 0);
-    mobBox(m, head, 0.09, 0.09, 0.02, 0x222222, -0.1, 0.24, -0.205); // 眼窝
-    mobBox(m, head, 0.09, 0.09, 0.02, 0x222222, 0.1, 0.24, -0.205);
+    mobBox(mm, head, 0.4, 0.4, 0.4, 0xe4e4dc, 0, 0.2, 0);
+    mobBox(mm, head, 0.09, 0.09, 0.02, 0x222222, -0.1, 0.24, -0.205); // 眼窝
+    mobBox(mm, head, 0.09, 0.09, 0.02, 0x222222, 0.1, 0.24, -0.205);
     g.add(head);
-    m.head = head;
+    mm.head = head;
     for (const lx of [-0.28, 0.28]) {
       const arm = new THREE.Group();
       arm.position.set(lx, 1.16, 0);
-      mobBox(m, arm, 0.13, 0.5, 0.13, 0xd0d0c8, 0, -0.22, -0.12);
+      mobBox(mm, arm, 0.13, 0.5, 0.13, 0xd0d0c8, 0, -0.22, -0.12);
       g.add(arm);
     }
     for (const lx of [-0.11, 0.11]) {
       const piv = new THREE.Group();
       piv.position.set(lx, 0.5, 0);
-      mobBox(m, piv, 0.13, 0.5, 0.13, 0xd0d0c8, 0, -0.25, 0);
-      g.add(piv); m.legs.push(piv);
+      mobBox(mm, piv, 0.13, 0.5, 0.13, 0xd0d0c8, 0, -0.25, 0);
+      g.add(piv); mm.legs.push(piv);
     }
   } else { // villager 村民
-    mobBox(m, g, 0.5, 0.85, 0.34, 0x7a5b3a, 0, 0.85, 0);
-    mobBox(m, g, 0.56, 0.18, 0.4, 0x6a4f34, 0, 1.12, 0);
-    mobBox(m, g, 0.4, 0.12, 0.12, 0x6a4f34, 0, 1.0, -0.2);
+    mobBox(mm, g, 0.5, 0.85, 0.34, 0x7a5b3a, 0, 0.85, 0);
+    mobBox(mm, g, 0.56, 0.18, 0.4, 0x6a4f34, 0, 1.12, 0);
+    mobBox(mm, g, 0.4, 0.12, 0.12, 0x6a4f34, 0, 1.0, -0.2);
     const head = new THREE.Group();
     head.position.set(0, 1.32, 0);
-    mobBox(m, head, 0.42, 0.42, 0.42, 0xc8a080, 0, 0.2, 0);
-    mobBox(m, head, 0.1, 0.26, 0.1, 0xb08860, 0, 0.1, -0.24);
-    mobBox(m, head, 0.36, 0.05, 0.02, 0x4a3a2a, 0, 0.3, -0.215);
+    mobBox(mm, head, 0.42, 0.42, 0.42, 0xc8a080, 0, 0.2, 0);
+    mobBox(mm, head, 0.1, 0.26, 0.1, 0xb08860, 0, 0.1, -0.24);
+    mobBox(mm, head, 0.36, 0.05, 0.02, 0x4a3a2a, 0, 0.3, -0.215);
     g.add(head);
-    m.head = head;
+    mm.head = head;
   }
-  mobs.push(m);
-  scene.add(g);
-  return m;
+  return mm;
+}
+/* —— 剪羊毛 —— 官方：剪刀剪未剪毛的羊得 1–3 羊毛，羊变无毛；吃草或用发射器恢复。
+   本项目简化：剪毛后 60–120 秒自行长回（不要求吃草），且 sheared 状态不写入存档。 */
+function applyShearedLook(m: Mob) {
+  if (!m.woolMesh || !m.woolMat) return;
+  const s = m.sheared ? SHEARED_SCALE : WOOL_SCALE;
+  m.woolMesh.scale.set(s[0], s[1], s[2]);
+  m.woolMat.base.setHex(m.sheared ? SHEARED_BODY_COLOR : WOOL_BODY_COLOR);
+}
+/** 剪羊毛：只有未剪毛的羊有效。返回剪下的羊毛数量（0 = 剪不到）。 */
+export function shearMob(m: Mob, random: () => number = Math.random): number {
+  if (!m || m.type !== 'sheep' || m.sheared || m.dying !== undefined) return 0;
+  m.sheared = true;
+  m.grazeT = grazeDelay(random); // 剪毛后隔几秒才开始找草吃
+  applyShearedLook(m);
+  return shearWool(random);
+}
+/** 右键喂食（官方 Breeding）：成年动物进入求爱期；幼崽每次缩短 10% 剩余成长时间。
+ *  返回 'love'（进入求爱）/ 'baby'（加速成长）/ 'waiting'（已在求爱期）/ 'refuse'（不接受）。 */
+export function feedMob(m: Mob, item: number): 'love' | 'baby' | 'waiting' | 'refuse' {
+  if (!m || m.dying !== undefined) return 'refuse';
+  if (m.baby) {
+    if (!isBreedFood(m.type, item)) return 'refuse';
+    const left = m.growT ?? BABY_GROW_SECONDS;
+    // 官方：每次喂食缩短剩余时间 10%，剩余不足 9 秒时不再生效
+    if (left > 9) m.growT = left * (1 - BABY_FEED_SPEEDUP);
+    return 'baby';
+  }
+  if (!isBreedFood(m.type, item) || !canEnterLove(m.type, m.breedCd ?? 0, m.hostile)) return 'refuse';
+  if ((m.loveT ?? 0) > 0) return 'waiting';
+  m.loveT = LOVE_SECONDS;
+  return 'love';
+}
+/** 测试钩子：求爱 / 冷却 / 幼崽状态。 */
+export function mobBreedState(m: Mob) {
+  return { loveT: m.loveT ?? 0, breedCd: m.breedCd ?? 0, baby: m.baby === true, growT: m.growT ?? 0 };
+}
+/** 繁殖配对（每 0.5s 扫描一次）：两只同类都在求爱期且相距 8 格内 → 生一只幼崽，双方进入 5 分钟冷却。 */
+function tryBreed() {
+  for (let i = 0; i < mobs.length; i++) {
+    const a = mobs[i];
+    if (a.dying !== undefined || a.baby || !((a.loveT ?? 0) > 0)) continue;
+    for (let j = i + 1; j < mobs.length; j++) {
+      const b = mobs[j];
+      if (b.dying !== undefined || b.baby) continue;
+      const dist = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+      if (!canPair({ type: a.type, loveT: a.loveT ?? 0 }, { type: b.type, loveT: b.loveT ?? 0 }, dist)) continue;
+      a.loveT = 0; b.loveT = 0;
+      a.breedCd = BREED_COOLDOWN; b.breedCd = BREED_COOLDOWN;
+      const mx = (a.pos.x + b.pos.x) / 2, mz = (a.pos.z + b.pos.z) / 2;
+      const baby = spawnMobAt(Math.floor(mx), Math.floor(mz), a.type, undefined, true);
+      baby.pos.set(mx, a.pos.y, mz);
+      baby.group.position.copy(baby.pos);
+      burst(mx, baby.pos.y + 0.4, mz, 0xff6aa8); // 求爱成功（用粉色粒子近似官方心形粒子）
+      return; // 每次扫描最多生一只，避免一帧内连生
+    }
+  }
 }
 function disposeMob(m: Mob) {
   if (!m) return;
-  scene.remove(m.group);
-  m.group?.traverse((o: THREE.Object3D) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    if (o.geometry) o.geometry.dispose();
-    if (o.material) {
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const mat of mats) mat.dispose();
-    }
+  // 回收而不是销毁：同类型模型复用，避免反复生成/卸载把 RenderObject 堆在 LightsNode 上
+  releaseMobModel(m.type, {
+    group: m.group, mats: m.mats, legs: m.legs,
+    head: m.head, woolMesh: m.woolMesh, woolMat: m.woolMat,
   });
 }
 /* —— 实体存档快照（save.ts 经全局钩子调用，避免循环导入）：类型/位置/朝向/血量，上限 64 只取最近 —— */
@@ -196,6 +375,8 @@ export function restoreMobs(arr: unknown) {
     m.group.position.set(m.pos.x, m.pos.y, m.pos.z);
     m.yaw = e.yaw;
     m.health = e.health;
+    if (e.sheared) { m.sheared = true; applyShearedLook(m); }
+    if (e.baby) { m.baby = true; m.growT = BABY_GROW_SECONDS; m.group.scale.setScalar(BABY_SCALE); }
   }
   return list.length;
 }
@@ -207,7 +388,26 @@ export function killMob(m: Mob) {
   m.deathDir = Math.random() < 0.5 ? 1 : -1;
   playTone(320, 0.22, 'square', 0.1, 90);
 }
+/* 金块磁石扫描缓存：按 8 格单元格、以格中心为锚点扫描，结果 2 秒有效。
+   同一格的生物共享一次扫描；这是本项目自定义规则（非原版机制）。 */
+let mobClock = 0;
+const goldScans = new Map<string, { t: number; found: { x: number; z: number } | null }>();
+function nearestGold(x: number, y: number, z: number) {
+  const cx = Math.floor(x / 8), cy = Math.floor(y / 8), cz = Math.floor(z / 8);
+  const key = `${cx},${cy},${cz}`;
+  const hit = goldScans.get(key);
+  if (hit && mobClock - hit.t < 2) return hit.found;
+  const mx = cx * 8 + 4, my = cy * 8 + 4, mz = cz * 8 + 4;
+  let found: { x: number; z: number } | null = null;
+  outer: for (let dy = -1; dy <= 1; dy++) for (let dx = -12; dx <= 12; dx++) for (let dz = -12; dz <= 12; dz++) {
+    if (getBlock(mx + dx, my + dy, mz + dz) === GOLD_BLOCK) { found = { x: mx + dx + 0.5, z: mz + dz + 0.5 }; break outer; }
+  }
+  if (goldScans.size > 96) goldScans.clear(); // 有界：2 秒内会重建
+  goldScans.set(key, { t: mobClock, found });
+  return found;
+}
 export function updateMobs(dt: number) {
+  mobClock += dt;
   for (let i = mobs.length - 1; i >= 0; i--) {
     const m = mobs[i];
     // 死亡动画：侧倒 + 变红 + 沉入，结束后烟雾消散
@@ -222,13 +422,11 @@ export function updateMobs(dt: number) {
       }
       if (m.dying <= 0) {
         burst(m.pos.x, m.pos.y + 0.4, m.pos.z, 0xdddddd);
-        const dp = (t: number, n: number) => { for (let k = 0; k < n; k++) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, t); };
-        if (m.type === 'cow') dp(IT_BEEF_RAW, 1 + (Math.random() * 2 | 0));         // 牛→生牛肉（熔炉可烤成牛排）
-        else if (m.type === 'pig') dp(IT_PORK_RAW, 1 + (Math.random() * 2 | 0));    // 猪→生猪排（熔炉可烤成熟猪排）
-        else if (m.type === 'chicken') dp(IT_FEATHER, 1 + (Math.random() * 2 | 0)); // 鸡→羽毛
-        else if (m.type === 'sheep') dp(WOOL_WHITE, 1);                            // 羊→羊毛
-        else if (m.type === 'zombie') dp(IT_FLESH, 1 + (Math.random() * 2 | 0));   // 僵尸→腐肉
-        else if (m.type === 'skeleton') { dp(IT_BONE, Math.random() * 3 | 0); dp(IT_ARROW, Math.random() * 3 | 0); } // 骷髅→骨头
+        // 官方默认掉落（无抢夺附魔），见 mobrules.mobDrops：烧死掉熟肉、剪过毛的羊不掉羊毛；
+        // 幼崽不掉落任何物品（官方行为）。
+        if (!m.baby) for (const drop of mobDrops(m.type, Math.random, m.burned === true, m.sheared === true)) {
+          for (let k = 0; k < drop.count; k++) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, drop.type);
+        }
           disposeMob(m);
           mobs.splice(i, 1);
       }
@@ -238,15 +436,39 @@ export function updateMobs(dt: number) {
       if (d2p > 80 * 80) { disposeMob(m); mobs.splice(i, 1); continue; }
     m.timer -= dt;
     m.hurtT = Math.max(0, m.hurtT - dt);
-    // 金块磁石：附近动物被吸引（每 2 秒扫描一次）
+    // 繁殖计时：求爱期 / 冷却 / 幼崽成长（官方 20 分钟，喂食可加速 10%）
+    if (m.loveT !== undefined && m.loveT > 0) m.loveT = Math.max(0, m.loveT - dt);
+    if (m.breedCd !== undefined && m.breedCd > 0) m.breedCd = Math.max(0, m.breedCd - dt);
+    if (m.baby) {
+      m.growT = (m.growT ?? BABY_GROW_SECONDS) - dt;
+      if (m.growT <= 0) {
+        m.baby = false; m.growT = undefined;
+        m.group.scale.setScalar(1);
+        m.health = baseHealth(m.type);
+      }
+    }
+    // 金块磁石：附近动物被吸引。扫描是 25×3×25 = 1875 次查表，按 8 格单元格
+    // 缓存结果（同一格的生物共享一次扫描，2 秒过期），避免每只怪各自全扫。
     if (m.type !== 'villager') {
       m.magT = (m.magT ?? Math.random() * 2) - dt;
       if (m.magT <= 0) {
         m.magT = 2;
-        m.magnet = null;
-        const mx = Math.floor(m.pos.x), my = Math.floor(m.pos.y), mz = Math.floor(m.pos.z);
-        outer: for (let dy = -1; dy <= 1; dy++) for (let dx = -12; dx <= 12; dx++) for (let dz = -12; dz <= 12; dz++) {
-          if (getBlock(mx + dx, my + dy, mz + dz) === GOLD_BLOCK) { m.magnet = { x: mx + dx + 0.5, z: mz + dz + 0.5 }; break outer; }
+        m.magnet = nearestGold(m.pos.x, m.pos.y, m.pos.z);
+      }
+    }
+    // 无毛羊吃草长回羊毛（官方：sheared 的羊会吃掉脚下方块上的草，把草方块变成泥土并恢复羊毛）
+    if (m.type === 'sheep' && m.sheared) {
+      m.grazeT = (m.grazeT ?? 5 + Math.random() * 6) - dt;
+      if (m.grazeT <= 0) {
+        m.grazeT = grazeDelay();
+        const bx = Math.floor(m.pos.x), bz = Math.floor(m.pos.z), by = Math.floor(m.pos.y - 0.5);
+        const under = getBlock(bx, by, bz);
+        if (under === GRASS || under === GRASS_SWAMP || under === GRASS_JUNGLE) {
+          setBlock(bx, by, bz, DIRT); // 官方：吃草后草方块变泥土
+          m.sheared = false;
+          m.grazeT = undefined;
+          applyShearedLook(m);
+          burst(m.pos.x, m.pos.y + 0.4, m.pos.z, 0x6ab04a);
         }
       }
     }
@@ -261,8 +483,10 @@ export function updateMobs(dt: number) {
     }
     // 附近随机叫声
     m.sndT = (m.sndT ?? 4 + Math.random() * 8) - dt;
-    if (m.sndT <= 0) { m.sndT = 6 + Math.random() * 10; if (d2p < 14 * 14 && m.flee <= 0) sndMob(m.type, 0.6); }
+    if (m.sndT <= 0) { m.sndT = 6 + Math.random() * 10; if (d2p < 14 * 14 && m.flee <= 0) sndMobAt(m.type, m.pos.x, m.pos.y + 1, m.pos.z, 0.6); }
     // —— 敌对生物 AI（僵尸追击近战 / 骷髅保持距离射箭；白天日光燃烧）——
+    // 状态：idle / wander / chase / attack。追击与攻击都要求视线（hasLOS）：
+    // 官方僵尸不能穿墙造成伤害，骷髅必须看到目标才射箭。
     if (m.hostile) {
       m.flee = 0; // 敌对生物被打不逃跑，继续追击
       const dist = Math.sqrt(d2p);
@@ -280,45 +504,77 @@ export function updateMobs(dt: number) {
           m.burnAcc = 0;
           m.health -= 2;
           burst(m.pos.x, m.pos.y + 1.3, m.pos.z, 0xff8a2a);
-          if (m.health <= 0 && m.dying === undefined) killMob(m);
+          if (m.health <= 0 && m.dying === undefined) { m.burned = true; killMob(m); }
         }
       }
-      if (!dead && dist < 24 && m.dying === undefined) {
-        m.moving = true;
-        m.yaw = Math.atan2(-dxp, -dzp); // 面向玩家
+      const range = m.type === 'zombie' ? ZOMBIE.follow : SKELETON.follow;
+      // 视线采样（35 格 ≈ 117 次查表）按 0.1s 节流：8 只敌对生物从每帧 900+ 次
+      // 降到每秒约 80 次，视觉上仍跟得上转身与掩体变化。
+      m.losTick = (m.losTick ?? 0) - dt;
+      if (m.losTick <= 0) {
+        m.losTick = 0.1;
+        m.losCache = !dead && dist <= range + 4
+          && hasLOS(m.pos.x, m.pos.y + 1.5, m.pos.z, player.pos.x, player.pos.y + 0.9, player.pos.z);
+      }
+      const los = m.losCache === true;
+      if (los) { m.losT = 0; m.seenX = player.pos.x; m.seenZ = player.pos.z; }
+      else m.losT += dt;
+      const memory = m.type === 'zombie' ? ZOMBIE.memory : 2;
+      const hunting = !dead && m.dying === undefined && dist <= range
+        && (los || (m.losT < memory && m.seenX !== undefined));
+      if (hunting) {
+        const tx = los ? player.pos.x : m.seenX!, tz = los ? player.pos.z : m.seenZ!;
+        const tdx = tx - m.pos.x, tdz = tz - m.pos.z;
         if (m.type === 'zombie') {
-          // 近战：贴身接触造成伤害（带冷却），并给玩家一点击退
+          m.aiState = 'chase';
+          m.moving = true;
+          if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz); // 面向目标（绕行中保持绕行朝向）
           m.atkCd = Math.max(0, (m.atkCd || 0) - dt);
-          if (dist < 1.6 && Math.abs(player.pos.y - m.pos.y) < 2 && m.atkCd <= 0) {
-            m.atkCd = 1.2;
-            damage(3, 'causeZombie');
+          // 近战：必须贴身在命中距离内、有视线、且高度差 < 2 格
+          if (meleeHitAllowed(dist, player.pos.y - m.pos.y, los) && m.atkCd <= 0) {
+            m.atkCd = ZOMBIE.cooldown;
+            m.aiState = 'attack';
+            damage(ZOMBIE.damage, 'causeZombie');
             const dl = Math.max(0.001, Math.hypot(dxp, dzp));
             player.vel.x += dxp / dl * 4; player.vel.z += dzp / dl * 4; player.vel.y = Math.max(player.vel.y, 3);
-            sndMob('zombie', 0.9);
+            sndMobAt('zombie', m.pos.x, m.pos.y + 1, m.pos.z, 0.9);
           }
         } else {
-          // 骷髅：>16 靠近，<9 后撤，10-16 间定点射箭（复用投掷物系统）
-          if (dist > 16) { /* 面向玩家前进 */ }
-          else if (dist < 9) m.yaw = Math.atan2(dxp, dzp); // 掉头后撤
-          else m.moving = false;
+          // 骷髅：有视线且进入 15 格才停下开火；>16 靠近；<9 后退
           m.shootT = (m.shootT ?? 1.2 + Math.random()) - dt;
-          if (m.shootT <= 0 && dist < 17 && dist > 4) {
-            m.shootT = 2 + Math.random() * 1.6;
-            const sx = m.pos.x, sy = m.pos.y + 1.4, sz = m.pos.z;
-            const dx3 = player.pos.x - sx, dy3 = player.pos.y + 1.0 - sy, dz3 = player.pos.z - sz;
-            const dl = Math.max(0.001, Math.hypot(dx3, dy3, dz3));
-            const sp = 20;
-            spawnArrow(sx + dx3 / dl * 0.7, sy, sz + dz3 / dl * 0.7, dx3 / dl * sp, dy3 / dl * sp + dl * 0.28, dz3 / dl * sp, 3, true);
-            playTone(500, 0.1, 'square', 0.07, 200);
+          if (canShoot(dist, los) && dist > SKELETON.minRange) {
+            m.aiState = 'attack';
+            m.moving = false;
+            m.yaw = Math.atan2(-dxp, -dzp);
+            if (m.shootT <= 0) {
+              m.shootT = SKELETON.cooldown;
+              const sx = m.pos.x, sy = m.pos.y + 1.4, sz = m.pos.z;
+              const dx3 = player.pos.x - sx, dy3 = player.pos.y + 1.0 - sy, dz3 = player.pos.z - sz;
+              const dl = Math.max(0.001, Math.hypot(dx3, dy3, dz3));
+              // 普通难度命中误差 + 重力补偿（官方：每水平 1 格抬高约 0.2 格）
+              const spread = (Math.random() - 0.5) * 2 * SKELETON.aimSpread;
+              const sp = 20;
+              const arrowDmg = SKELETON.arrowMin + Math.random() * (SKELETON.arrowMax - SKELETON.arrowMin);
+              spawnArrow(sx + dx3 / dl * 0.7, sy, sz + dz3 / dl * 0.7,
+                dx3 / dl * sp + spread * sp, dy3 / dl * sp + dl * SKELETON.lead, dz3 / dl * sp - spread * sp, arrowDmg, true);
+              playTone(500, 0.1, 'square', 0.07, 200);
+            }
+          } else {
+            m.aiState = 'chase';
+            m.moving = true;
+            if (dist < SKELETON.minRange && los) m.yaw = Math.atan2(dxp, dzp); // 掉头后撤
+            else if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz);
           }
         }
       } else if (m.timer <= 0) {
-        if (Math.random() < 0.45) { m.moving = false; m.timer = 1.5 + Math.random() * 2.5; }
+        m.aiState = Math.random() < 0.45 ? 'idle' : 'wander';
+        if (m.aiState === 'idle') { m.moving = false; m.timer = 1.5 + Math.random() * 2.5; }
         else { m.moving = true; m.yaw = Math.random() * Math.PI * 2; m.timer = 1 + Math.random() * 2.5; }
       }
-    } else if (m.flee > 0) { m.flee -= dt; m.moving = true; }
+    } else if (m.flee > 0) { m.flee -= dt; m.moving = true; m.aiState = 'flee'; }
     else if (m.timer <= 0) {
-      if (Math.random() < 0.45) { m.moving = false; m.timer = 1.5 + Math.random() * 2.5; }
+      m.aiState = Math.random() < 0.45 ? 'idle' : 'wander';
+      if (m.aiState === 'idle') { m.moving = false; m.timer = 1.5 + Math.random() * 2.5; }
       else { m.moving = true; m.yaw = Math.random() * Math.PI * 2; m.timer = 1 + Math.random() * 2.5; }
     }
     let grounded = false;
@@ -330,24 +586,76 @@ export function updateMobs(dt: number) {
     }
     m.pos.y = ny;
     if (m.moving) {
-      const sp = m.type === 'villager' ? 1.0 : m.flee > 0 ? 3.4 : 1.25;
+      const sp = m.type === 'villager' ? 1.0 : m.flee > 0 ? 3.4 : m.hostile ? 1.45 : 1.25;
       // 村民恋家：离村太远就往回走
       if (m.type === 'villager' && m.home && m.flee <= 0) {
         const dh = Math.hypot(m.pos.x - m.home.x, m.pos.z - m.home.z);
-        if (dh > 14) m.yaw = Math.atan2(-(m.home.x - m.pos.x), -(m.home.z - m.pos.z));
+        if (dh > 14 && !m.detourT) m.yaw = Math.atan2(-(m.home.x - m.pos.x), -(m.home.z - m.pos.z));
       }
       // 金块吸引：朝金块走
       if (m.magnet && m.flee <= 0) {
         const dh = Math.hypot(m.magnet.x - m.pos.x, m.magnet.z - m.pos.z);
-        if (dh > 1.6 && dh < 26) m.yaw = Math.atan2(-(m.magnet.x - m.pos.x), -(m.magnet.z - m.pos.z));
+        if (dh > 1.6 && dh < 26 && !m.detourT) m.yaw = Math.atan2(-(m.magnet.x - m.pos.x), -(m.magnet.z - m.pos.z));
         else m.moving = dh > 1.6;
       }
-      const dx = -Math.sin(m.yaw) * sp * dt, dz = -Math.cos(m.yaw) * sp * dt;
-      const nx = m.pos.x + dx, nz = m.pos.z + dz;
-      if (isSolid(getBlock(Math.floor(nx), Math.floor(m.pos.y + 0.2), Math.floor(nz)))) {
-        if (grounded && !isSolid(getBlock(Math.floor(nx), Math.floor(m.pos.y + 1.2), Math.floor(nz)))) m.vel.y = 6.4;
-        else m.yaw += Math.PI * (0.5 + Math.random() * 0.5);
-      } else { m.pos.x = nx; m.pos.z = nz; }
+      // A* 路径跟随：有路径时朝下一个路点走（每到一个点就推进），路径走完或失效则回退
+      let moveYaw = m.yaw;
+      if (m.path && m.pathI !== undefined) {
+        const node = m.path[m.pathI];
+        if (!node) { m.path = undefined; m.pathI = undefined; }
+        else {
+          const nx0 = node.x + 0.5 - m.pos.x, nz0 = node.z + 0.5 - m.pos.z;
+          if (Math.hypot(nx0, nz0) < 0.55) {
+            m.pathI++;
+            if (m.pathI >= m.path.length) { m.path = undefined; m.pathI = undefined; }
+          }
+          if (m.path) { moveYaw = Math.atan2(-nx0, -nz0); m.yaw = moveYaw; }
+        }
+      }
+      const dx = -Math.sin(moveYaw) * sp * dt, dz = -Math.cos(moveYaw) * sp * dt;
+      // 分轴推进：贴墙时只被挡住的那一轴停下，不会整只卡死
+      let stepped = false;
+      if (!mobBlockedAt(m, m.pos.x + dx, m.pos.z)) { m.pos.x += dx; stepped = true; }
+      if (!mobBlockedAt(m, m.pos.x, m.pos.z + dz)) { m.pos.z += dz; stepped = true; }
+      if (!stepped) {
+        // 被挡住：先试 A*（只在追击/逃跑时、附近范围内、有冷却），拿到路径就沿路点走
+        m.pathT = (m.pathT ?? 0) - dt;
+        const wantPath = (m.hostile || m.flee > 0) && m.pathT <= 0;
+        if (wantPath && !m.path) {
+          m.pathT = 0.6;
+          const tx0 = m.hostile && m.seenX !== undefined ? m.seenX : player.pos.x;
+          const tz0 = m.hostile && m.seenZ !== undefined ? m.seenZ : player.pos.z;
+          if (Math.hypot(tx0 - m.pos.x, tz0 - m.pos.z) <= 24) {
+            const canStand = (x: number, y: number, z: number) => isSolid(getBlock(x, y - 1, z))
+              && !isSolid(getBlock(x, y, z)) && !isSolid(getBlock(x, y + 1, z));
+            const path = findPath(canStand,
+              { x: Math.floor(m.pos.x), y: Math.floor(m.pos.y - 0.1), z: Math.floor(m.pos.z) },
+              { x: Math.floor(tx0), y: Math.floor(player.pos.y), z: Math.floor(tz0) }, 150);
+            if (path && path.length > 1) { m.path = path; m.pathI = 0; m.detourT = undefined; m.detourYaw = undefined; }
+          }
+        }
+        if (m.path) { m.detourT = undefined; m.detourYaw = undefined; }
+        // 撞墙：脚下有支撑且头顶有空间就跳一格（下一帧水平推进即可跨过）
+        else if (grounded && !isSolid(getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.2), Math.floor(m.pos.z)))) m.vel.y = 6.4;
+        // 跳不过去（2 格以上或头顶被堵）时侧向绕行：按 ±90° / ±45° 顺序找第一个能走通的方向，
+        // 沿它走 0.7-1.2s 再回到目标方向。这是「绕墙角」而不是原地的随机转身 ——
+        // 追击中的生物因此能绕过 1 格宽的柱子与墙角，不会一直顶着墙。
+        else {
+          let picked = 0;
+          for (const s of DETOUR_ANGLES) {
+            const ty = m.yaw + s;
+            const tx = -Math.sin(ty) * sp * 0.35, tz = -Math.cos(ty) * sp * 0.35;
+            if (!mobBlockedAt(m, m.pos.x + tx, m.pos.z + tz)) { picked = s; break; }
+          }
+          if (picked !== 0) { m.detourYaw = m.yaw + picked; m.detourT = 0.7 + Math.random() * 0.5; m.yaw = m.detourYaw; }
+          else m.yaw += Math.PI * (0.5 + Math.random() * 0.5); // 四面都堵：掉头
+        }
+      }
+      if (m.detourT !== undefined && m.detourT > 0) {
+        m.detourT -= dt;
+        if (m.detourT <= 0) { m.detourT = undefined; m.detourYaw = undefined; }
+        else m.yaw = m.detourYaw ?? m.yaw; // 绕行期间保持绕行朝向（不被追击朝向覆盖）
+      }
       m.phase += dt * sp * 4.5;
     }
     if (m.type === 'villager' && m.head) m.head.rotation.x = Math.sin(m.phase * 0.5) * 0.08;
@@ -355,7 +663,8 @@ export function updateMobs(dt: number) {
     if (m.kbT > 0) {
       m.kbT -= dt;
       const nx2 = m.pos.x + m.kbx * dt, nz2 = m.pos.z + m.kbz * dt;
-      if (!isSolid(getBlock(Math.floor(nx2), Math.floor(m.pos.y + 0.2), Math.floor(nz2)))) { m.pos.x = nx2; m.pos.z = nz2; }
+      if (!mobBlockedAt(m, nx2, m.pos.z)) m.pos.x = nx2;
+      if (!mobBlockedAt(m, m.pos.x, nz2)) m.pos.z = nz2;
       m.kbx *= Math.max(0, 1 - 5 * dt); m.kbz *= Math.max(0, 1 - 5 * dt);
     }
     m.group.position.set(m.pos.x, m.pos.y, m.pos.z);
@@ -367,6 +676,10 @@ export function updateMobs(dt: number) {
       if (m.hurtT > 0) pm.mat.color.lerp(MOB_RED, 0.5);
     }
   }
+  separateMobs();
+  // 繁殖配对（0.5s 一次）：同类 + 双方求爱 + 距离 8 格内 → 幼崽
+  breedTick -= dt;
+  if (breedTick <= 0) { breedTick = 0.5; tryBreed(); }
   // 定期生成：草地上的动物 + 村庄/城堡里的村民
   mobSpawnT -= dt;
   if (mobSpawnT <= 0) {
@@ -414,6 +727,32 @@ export function updateMobs(dt: number) {
         const dark = (raw & 15) < 8 && (!daylight || (raw >> 4) < 8); // 方块光低，且非白天日光直射
         if (dark) spawnMobAt(x, z, Math.random() < 0.6 ? 'zombie' : 'skeleton');
       }
+    }
+  }
+}
+/* 生物互相分离：同格重叠时按身体半径各退一半，避免一堆怪叠成一个。
+   生物上限约 30，O(n²) 只有数百次比较，比建空间索引更划算。 */
+function separateMobs() {
+  for (let i = 0; i < mobs.length; i++) {
+    const a = mobs[i];
+    if (a.dying !== undefined) continue;
+    for (let j = i + 1; j < mobs.length; j++) {
+      const b = mobs[j];
+      if (b.dying !== undefined) continue;
+      const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+      const minD = (mobBody(a.type).w + mobBody(b.type).w) * 0.5;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= minD * minD) continue;
+      if (Math.abs(b.pos.y - a.pos.y) > 1.6) continue; // 上下层不算重叠
+      const d = Math.sqrt(d2);
+      const push = (minD - d) * 0.5;
+      const ux = d > 1e-4 ? dx / d : 1, uz = d > 1e-4 ? dz / d : 0;
+      const ax = a.pos.x - ux * push, az = a.pos.z - uz * push;
+      const bx = b.pos.x + ux * push, bz = b.pos.z + uz * push;
+      if (!mobBlockedAt(a, ax, az)) { a.pos.x = ax; a.pos.z = az; }
+      if (!mobBlockedAt(b, bx, bz)) { b.pos.x = bx; b.pos.z = bz; }
+      a.group.position.set(a.pos.x, a.pos.y, a.pos.z);
+      b.group.position.set(b.pos.x, b.pos.y, b.pos.z);
     }
   }
 }

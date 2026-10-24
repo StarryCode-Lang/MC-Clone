@@ -1,4 +1,3 @@
-import { IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D } from './blocks';
 /* 我的世界 — 网页版
  * 合成系统（配方列表 UI）：按背包内容实时列出可合成配方，点击即合成
  * E 键在生存模式打开（创造模式 E 仍是物品库）。
@@ -6,7 +5,7 @@ import { IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, I
  * 此处保留 铁块⇄铁锭 双向配方作为旧档兼容（旧简化配方产出的铁块可分解为锭）。
  */
 import { T } from './config';
-import { BED, CHEST, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, FURNACE, GOLD_BLOCK, IRON_BLOCK, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE } from './blocks';
+import { BED, CHEST, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, FURNACE, GOLD_BLOCK, IRON_BLOCK, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE, IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D, IT_LEATHER, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS } from './blocks';
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { showToast, iconFor } from './creative';
 import { keys } from './player';
@@ -14,6 +13,7 @@ import { _setMouseL, _setMouseR, lockPointer, overlayEl, releaseGameInput } from
 import { sndClick } from './audio';
 import { markSaveDirty } from './savedata';
 import { craftStacksAtomic } from './stack_ops';
+import { ARMOR_SLOT_COUNT, armorSlots, unequipArmor } from './armor';
 
 /* —— 配方表：out 产出 / n 数量 / cost 消耗 [[物品,数量],...] —— */
 export type RecipeCost = readonly [type: number, count: number];
@@ -64,12 +64,77 @@ export const RECIPES: Recipe[] = [
   { out: BED, n: 1, cost: [[WOOL_WHITE, 3], [PLANKS, 3]] },
   { out: STONE_BRICKS, n: 4, cost: [[STONE, 4]] },
   { out: IT_BOW, n: 1, cost: [[IT_STICK, 3], [IT_STRING, 3]] },
+  // —— 护甲（官方配方：头盔 5 / 胸甲 8 / 护腿 7 / 靴子 4 份材料）——
+  { out: IT_LEATHER_HELMET, n: 1, cost: [[IT_LEATHER, 5]] },
+  { out: IT_LEATHER_CHESTPLATE, n: 1, cost: [[IT_LEATHER, 8]] },
+  { out: IT_LEATHER_LEGGINGS, n: 1, cost: [[IT_LEATHER, 7]] },
+  { out: IT_LEATHER_BOOTS, n: 1, cost: [[IT_LEATHER, 4]] },
+  { out: IT_HELMET, n: 1, cost: [[IT_IRON_INGOT, 5]] },
+  { out: IT_CHESTPLATE, n: 1, cost: [[IT_IRON_INGOT, 8]] },
+  { out: IT_IRON_LEGGINGS, n: 1, cost: [[IT_IRON_INGOT, 7]] },
+  { out: IT_IRON_BOOTS, n: 1, cost: [[IT_IRON_INGOT, 4]] },
+  { out: IT_GOLD_HELMET, n: 1, cost: [[IT_GOLD_INGOT, 5]] },
+  { out: IT_GOLD_CHESTPLATE, n: 1, cost: [[IT_GOLD_INGOT, 8]] },
+  { out: IT_GOLD_LEGGINGS, n: 1, cost: [[IT_GOLD_INGOT, 7]] },
+  { out: IT_GOLD_BOOTS, n: 1, cost: [[IT_GOLD_INGOT, 4]] },
+  { out: IT_DIAMOND_HELMET, n: 1, cost: [[IT_DIAMOND, 5]] },
+  { out: IT_DIAMOND_CHESTPLATE, n: 1, cost: [[IT_DIAMOND, 8]] },
+  { out: IT_DIAMOND_LEGGINGS, n: 1, cost: [[IT_DIAMOND, 7]] },
+  { out: IT_DIAMOND_BOOTS, n: 1, cost: [[IT_DIAMOND, 4]] },
 ];
 
 const panel = document.getElementById('craftPanel') as HTMLElement;
 const listEl = document.getElementById('craftList') as HTMLElement;
-if (!panel || !listEl) throw new Error('Missing crafting UI elements');
+const armorRowEl = document.getElementById('armorSlots') as HTMLElement;
+if (!panel || !listEl || !armorRowEl) throw new Error('Missing crafting UI elements');
 export let isCraftOpen = false;
+
+/* ============================================================
+   装备槽（护甲）：4 个格子，点击把护甲脱回快捷栏。
+   穿装备走「手持护甲右键」（interaction.tryPlace），这里只负责查看与脱下。
+============================================================ */
+const ARMOR_SLOT_HINT = ['armorHelmet', 'armorChestplate', 'armorLeggings', 'armorBoots'];
+const armorSlotEls: Array<{ el: HTMLDivElement; cv: HTMLCanvasElement }> = [];
+for (let i = 0; i < ARMOR_SLOT_COUNT; i++) {
+  const d = document.createElement('div');
+  d.className = 'armorSlot';
+  d.setAttribute('role', 'button');
+  d.tabIndex = 0;
+  const cv = document.createElement('canvas');
+  cv.width = 48; cv.height = 48;
+  d.appendChild(cv);
+  d.addEventListener('click', () => unequipToHotbar(i));
+  d.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); unequipToHotbar(i); } });
+  armorRowEl.appendChild(d);
+  armorSlotEls.push({ el: d, cv });
+}
+function unequipToHotbar(i: number) {
+  const stack = armorSlots[i];
+  if (!stack) return;
+  const free = slots.findIndex(s => !s);
+  if (free < 0) { showToast(T('craftNo')); return; }
+  unequipArmor(i);
+  slots[free] = stack;
+  showToast(T('armorUnequip').replace('{0}', nameOf(stack.type)));
+  sndClick();
+  markSaveDirty();
+  updateHotbar(); updateHeld();
+  renderArmorSlots();
+}
+export function renderArmorSlots() {
+  for (let i = 0; i < ARMOR_SLOT_COUNT; i++) {
+    const { el, cv } = armorSlotEls[i];
+    const s = armorSlots[i];
+    const g = cv.getContext('2d');
+    if (!g) continue;
+    g.clearRect(0, 0, 48, 48);
+    el.classList.toggle('empty', !s);
+    el.dataset.hint = T(ARMOR_SLOT_HINT[i]);
+    el.title = s ? nameOf(s.type) : T(ARMOR_SLOT_HINT[i]);
+    el.setAttribute('aria-label', el.title);
+    if (s) { g.imageSmoothingEnabled = false; g.drawImage(iconFor(s.type), 0, 0); }
+  }
+}
 
 /* —— 背包物品计数 —— */
 function countOf(type: number): number {
@@ -120,6 +185,7 @@ export function openCrafting() {
   isCraftOpen = true;
   releaseGameInput(false);
   rebuild();
+  renderArmorSlots();
   panel.classList.add('open');
   for (const k in keys) keys[k] = false;
   _setMouseR(false); _setMouseL(false);

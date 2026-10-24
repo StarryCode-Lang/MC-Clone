@@ -13,6 +13,7 @@ import { getLightRaw, relightRegion } from './lighting';
 import { scene } from './render';
 import { player } from './player';
 import { getW } from './wasm/registry';
+import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
 import { dropChunkState, stream, streamReady, requestGen, requestMesh, inflightGenCount, pumpGenDone, meshQueuePush, pumpMeshQueue } from './stream';
 import { cacheGet, cachePut } from './cache';
 import { computeTops } from './worldgen';
@@ -146,8 +147,8 @@ export function applyMeshResult(c: Chunk, r: MeshResult) {
   const wx0 = c.cx * 16, wz0 = c.cz * 16;
   const oldMesh = c.mesh;
   const oldWaterMesh = c.wmesh;
-  function makeMesh(p: Float32Array, sh_: Float32Array, sl_: Float32Array, bl_: Float32Array, u_: Float32Array, i_: Uint32Array, mat: THREE.Material, order: number) {
-    if (!i_.length) return null;
+  function makeMesh(existing: THREE.Mesh | null, p: Float32Array, sh_: Float32Array, sl_: Float32Array, bl_: Float32Array, u_: Float32Array, i_: Uint32Array, mat: THREE.Material, order: number) {
+    if (!i_.length) { if (existing) disposeMeshGeo(existing); return null; }
     const g = new THREE.BufferGeometry();
     // 池视图直接作属性（BufferAttribute 不拷贝；数组长度=实际顶点数，包围球/绘制均按精确长度）
     g.setAttribute('position', new THREE.BufferAttribute(p as Float32Array, 3));
@@ -159,19 +160,12 @@ export function applyMeshResult(c: Chunk, r: MeshResult) {
     // wasm 路径 i_ 是 Uint32Array：three 的 setIndex 对 TypedArray 只存不包，渲染端 attribute.array 会是 undefined
     g.setIndex(new THREE.BufferAttribute(i_, 1));
     g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, mat);
-    m.position.set(wx0, 0, wz0);
-    m.matrixAutoUpdate = false; m.updateMatrix();
-    m.renderOrder = order;
-    scene.add(m);
-    return m;
+    return reuseOrCreateMesh(existing, g, mat, order, wx0, wz0);
   }
-  // 先把新几何完整建好并加入场景，再移除旧几何。即使重建发生在交互或
+  // 先把新几何完整建好并挂到（复用的）Mesh 上，再释放旧几何。即使重建发生在交互或
   // worker 回包期间，渲染循环也不会观察到“旧层已删、新层未就绪”的空窗。
-  c.mesh = makeMesh(r.pos, r.shade, r.skyl, r.blockl, r.uv, r.ind, matTerrain, 0);
-  c.wmesh = makeMesh(r.wpos, r.wshade, r.wskyl, r.wblockl, r.wuv, r.wind, matWater, 1);
-  disposeMeshGeo(oldMesh);
-  disposeMeshGeo(oldWaterMesh);
+  c.mesh = makeMesh(oldMesh, r.pos, r.shade, r.skyl, r.blockl, r.uv, r.ind, matTerrain, 0);
+  c.wmesh = makeMesh(oldWaterMesh, r.wpos, r.wshade, r.wskyl, r.wblockl, r.wuv, r.wind, matWater, 1);
   if (c.mesh) registerCullMesh(c.mesh, wx0 + 8, wz0 + 8);
   if (c.wmesh) registerCullMesh(c.wmesh, wx0 + 8, wz0 + 8);
   finishNearHandoff(c);
@@ -185,11 +179,9 @@ function finishNearHandoff(c: Chunk) {
   }
 }
 
-// 网格释放（场景移除 + 属性数组归还池 + GPU 资源释放）
-export function disposeMeshGeo(m: THREE.Mesh | null) {
-  if (!m) return;
-  scene.remove(m);
-  const g = m.geometry as THREE.BufferGeometry;
+// 只释放几何（归还池 buffer + GPU 资源），不动 Mesh 对象本身 —— 重建时复用 Mesh
+function releaseGeometry(g: THREE.BufferGeometry | null | undefined) {
+  if (!g) return;
   const attrs = g.attributes as Record<string, THREE.BufferAttribute>;
   for (const k in attrs) {
     const arr = attrs[k] && attrs[k].array;
@@ -197,6 +189,30 @@ export function disposeMeshGeo(m: THREE.Mesh | null) {
   }
   if (g.index) releaseBuf((g.index as THREE.BufferAttribute).array.buffer as ArrayBuffer);
   g.dispose();
+}
+// 网格释放（几何还给缓冲池 + Mesh 回收进池；不再丢弃 Mesh 对象，见 mesh_pool.ts）
+export function disposeMeshGeo(m: THREE.Mesh | null) {
+  recycleTerrainMesh(m, releaseGeometry);
+}
+/* 重建时复用同一个 Mesh，只替换 geometry。
+ * 原因：three 的 WebGPURenderer 按 (object, material, renderContext, lightsNode) 缓存 RenderObject，
+ * 每次新建 Mesh 都会新增一条 RenderObject 并挂在 LightsNode 上 —— 长测里 2 分钟泄漏 7441 个
+ * Mesh / 58046 个 ArrayBuffer（约 490MB）。复用 Mesh 后对象数只随区块数变化。 */
+function reuseOrCreateMesh(existing: THREE.Mesh | null, g: THREE.BufferGeometry, mat: THREE.Material, order: number, wx0: number, wz0: number) {
+  if (existing) {
+    const old = existing.geometry as THREE.BufferGeometry;
+    existing.geometry = g;
+    if (existing.material !== mat) existing.material = mat;
+    existing.position.set(wx0, 0, wz0);
+    existing.renderOrder = order;
+    existing.updateMatrix();
+    releaseGeometry(old);
+    return existing;
+  }
+  const m = acquireTerrainMesh(g, mat, order);
+  m.position.set(wx0, 0, wz0);
+  m.matrixAutoUpdate = false; m.updateMatrix();
+  return m;
 }
 
 export function buildChunkMesh(c: Chunk) {
@@ -400,10 +416,9 @@ function buildChunkMeshJS(c: Chunk) {
     }
   }
 
-  if (c.mesh) { scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; }
-  if (c.wmesh) { scene.remove(c.wmesh); c.wmesh.geometry.dispose(); c.wmesh = null; }
-  function makeMesh(p: number[], sh_: number[], sl_: number[], bl_: number[], u_: number[], i_: number[], mat: THREE.Material, order: number) {
-    if (!i_.length) return null;
+  const oldMesh = c.mesh, oldWaterMesh = c.wmesh;
+  function makeMesh(existing: THREE.Mesh | null, p: number[], sh_: number[], sl_: number[], bl_: number[], u_: number[], i_: number[], mat: THREE.Material, order: number) {
+    if (!i_.length) { if (existing) disposeMeshGeo(existing); return null; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
     g.setAttribute('shade', new THREE.Float32BufferAttribute(sh_, 1));
@@ -412,15 +427,10 @@ function buildChunkMeshJS(c: Chunk) {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(u_, 2));
     g.setIndex(i_);
     g.computeBoundingSphere(); // 包围球按实际顶点计算——固定球心在 H=512 世界会错误剔除地形（低头时地表消失）
-    const m = new THREE.Mesh(g, mat);
-    m.position.set(wx0, 0, wz0);
-    m.matrixAutoUpdate = false; m.updateMatrix();
-    m.renderOrder = order;
-    scene.add(m);
-    return m;
+    return reuseOrCreateMesh(existing, g, mat, order, wx0, wz0);
   }
-  c.mesh = makeMesh(pos, shade, skyl, blockl, uv, ind, matOpaque, 0);
-  c.wmesh = makeMesh(wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
+  c.mesh = makeMesh(oldMesh, pos, shade, skyl, blockl, uv, ind, matOpaque, 0);
+  c.wmesh = makeMesh(oldWaterMesh, wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
   if (c.mesh) registerCullMesh(c.mesh, wx0 + 8, wz0 + 8);
   if (c.wmesh) registerCullMesh(c.wmesh, wx0 + 8, wz0 + 8);
   finishNearHandoff(c);

@@ -3,9 +3,10 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { FANTASY_WORLD, RD, T, muted, reducedMotion } from './config';
+import { EYE, FANTASY_WORLD, RD, T, reducedMotion } from './config';
 import { camera, scene } from './render';
 import { showToast } from './creative';
+import { setRainAmbient } from './audio';
 
 
 /* ============================================================
@@ -41,23 +42,26 @@ export function updateWeather(dt: number) {
   for (const key of ['fogN', 'fogF', 'cloudO', 'dim', 'rain', 'snow', 'gray'] as Array<keyof WeatherState>) wCur[key] += (tg[key] - wCur[key]) * k;
 }
 // 降水粒子：雨 = 竖线段，雪 = 点状雪花（绕相机循环下落）
+const RN = 700;        // 雨线全量（减弱动效时按 drawRange 只更新/绘制前 RN_RM 条）
+const RN_RM = 240;     // 减弱动效（无障碍）雨线数
+const SNOW_N = 300;    // 雪花全量
+const SNOW_RM = 100;   // 减弱动效（无障碍）雪花数
+const PRECIP_PARK_Y = -1e5; // 被遮挡粒子的停放高度（远在所有远裁剪面之外，不产生片元）
 const snowGeo = new THREE.BufferGeometry();
+const snowY = new Float32Array(SNOW_N); // 雪花逻辑高度（渲染位置可能被停放到 PRECIP_PARK_Y）
 {
-  const p = new Float32Array(300 * 3);
-  for (let i = 0; i < 300; i++) {
+  const p = new Float32Array(SNOW_N * 3);
+  for (let i = 0; i < SNOW_N; i++) {
     p[i * 3] = (Math.random() - 0.5) * 44;
     p[i * 3 + 1] = Math.random() * 26;
     p[i * 3 + 2] = (Math.random() - 0.5) * 44;
+    snowY[i] = p[i * 3 + 1];
   }
   snowGeo.setAttribute('position', new THREE.BufferAttribute(p, 3));
 }
 const snowPts = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.13, transparent: true, opacity: 0.9 }));
 snowPts.visible = false;
 scene.add(snowPts);
-const RN = 700;        // 雨线全量（减弱动效时按 drawRange 只更新/绘制前 RN_RM 条）
-const RN_RM = 240;     // 减弱动效（无障碍）雨线数
-const SNOW_N = 300;    // 雪花全量
-const SNOW_RM = 100;   // 减弱动效（无障碍）雪花数
 const rainGeo = new THREE.BufferGeometry();
 {
   const p = new Float32Array(RN * 6);
@@ -71,7 +75,52 @@ const rainGeo = new THREE.BufferGeometry();
 const rainLines = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0x5a7caa, transparent: true, opacity: 0.62 }));
 rainLines.visible = false;
 scene.add(rainLines);
-let rainGain: GainNode | null = null;
+/* —— 降水遮挡（官方 Rain：完整方块／玻璃／树叶／门／栅栏阻挡，植物／作物／火把／地毯不阻挡）——
+ * 本项目按「列最高非空气方块」（chunk.tops）近似：屋顶、树叶、玻璃都能挡住雨雪；
+ * 顶部是植物时仍按阻挡处理，误差仅限植物所在那 1 格（已写入未宣称清单）。
+ * 每帧只取相机周围 5×5 区块的 tops 表，700 条雨线 + 300 片雪花共享这 25 次查表。 */
+const TOPS_SPAN = 2;
+const TOPS_W = TOPS_SPAN * 2 + 1;
+const topsCache: Array<Int16Array | null> = new Array(TOPS_W * TOPS_W).fill(null);
+let topsBaseCx = 0, topsBaseCz = 0;
+type TopsSource = (cx: number, cz: number) => Int16Array | null;
+let topsSource: TopsSource | null = null;
+/** 由 main 注入 world.columnTops（避免 weather → world → crops → weather 的模块环） */
+export function setColumnTopSource(fn: TopsSource) { topsSource = fn; }
+/* 降水锚点（玩家眼位）：相机在无头环境可能不跟随玩家（渲染未就绪时主循环提前返回），
+ * 遮挡判定必须用真实眼位，否则「屋内不下雨」会以错误位置判定。
+ * 由 main 注入 () => player.pos（避免 weather → player → crops → weather 的模块环）。 */
+const vp = { x: 0, y: 0, z: 0 };
+let vpSource: (() => { x: number; y: number; z: number }) | null = null;
+export function setPrecipViewpointSource(fn: () => { x: number; y: number; z: number }) { vpSource = fn; }
+function precipOrigin() {
+  if (!vpSource) return camera.position;
+  const p = vpSource();
+  vp.x = p.x; vp.y = p.y + EYE; vp.z = p.z;
+  return vp;
+}
+export const precipStats = { visible: 0, hidden: 0, sheltered: false };
+/** 该列最高方块是否挡住了世界坐标 worldY 处的降水；columnTop < 0 表示该列未加载 = 露天 */
+export function precipBlocked(columnTop: number, worldY: number): boolean {
+  return columnTop >= 0 && worldY < columnTop + 1;
+}
+function refreshTops(cx: number, cz: number) {
+  topsBaseCx = cx; topsBaseCz = cz;
+  if (!topsSource) return;
+  for (let dz = -TOPS_SPAN; dz <= TOPS_SPAN; dz++) {
+    for (let dx = -TOPS_SPAN; dx <= TOPS_SPAN; dx++) {
+      topsCache[(dz + TOPS_SPAN) * TOPS_W + (dx + TOPS_SPAN)] = topsSource(cx + dx, cz + dz);
+    }
+  }
+}
+/** 该列最高非空气方块（未加载/超出相机 5×5 范围返回 -1）；供遮挡判定与测试 */
+export function columnTopAt(x: number, z: number): number {
+  if (!topsSource) return -1;
+  const ix = (x >> 4) - topsBaseCx + TOPS_SPAN, iz = (z >> 4) - topsBaseCz + TOPS_SPAN;
+  if (ix < 0 || ix >= TOPS_W || iz < 0 || iz >= TOPS_W) return -1;
+  const t = topsCache[iz * TOPS_W + ix];
+  return t ? t[(x & 15) + (z & 15) * 16] : -1;
+}
 export function updatePrecip(dt: number, now: number) {
   const active = Math.max(wCur.rain, wCur.snow);
   const isRain = wCur.rain >= wCur.snow;
@@ -82,7 +131,15 @@ export function updatePrecip(dt: number, now: number) {
   snowGeo.setDrawRange(0, snowN);
   rainLines.visible = active > 0.03 && isRain;
   snowPts.visible = active > 0.03 && !isRain;
-  if (rainGain) rainGain.gain.value = muted ? 0 : wCur.rain * 0.13;
+  const cam = precipOrigin();
+  // 晴天不做列查询（无降水时遮挡判定没有意义）；开始降水的那一帧会立即刷新
+  if (active > 0.03) refreshTops(Math.floor(cam.x) >> 4, Math.floor(cam.z) >> 4);
+  // 眼位以上是否有方块遮挡（室内判定）：雨声改用更闷、更轻的「头顶雨声」
+  const eyeTop = columnTopAt(Math.floor(cam.x), Math.floor(cam.z));
+  const sheltered = eyeTop >= 0 && eyeTop + 1 > cam.y - 0.2;
+  precipStats.sheltered = sheltered;
+  precipStats.visible = 0; precipStats.hidden = 0;
+  setRainAmbient(wCur.rain * (sheltered ? 0.45 : 1), sheltered);
   if (rainLines.visible) {
     const arr = rainGeo.attributes.position.array;
     for (let i = 0; i < rainN; i++) {
@@ -94,24 +151,40 @@ export function updatePrecip(dt: number, now: number) {
         arr[k] = x; arr[k + 1] = y; arr[k + 2] = z;
         arr[k + 3] = x; arr[k + 4] = y + 0.6; arr[k + 5] = z;
       }
+      // 被屋顶/树叶挡住：把线段两端收成同一点（零长度线段不产生片元），逻辑高度保留在两端
+      if (precipBlocked(columnTopAt(Math.floor(cam.x + arr[k]), Math.floor(cam.z + arr[k + 2])), cam.y + arr[k + 1])) {
+        arr[k + 3] = arr[k]; arr[k + 4] = arr[k + 1]; arr[k + 5] = arr[k + 2];
+        precipStats.hidden++;
+      } else {
+        arr[k + 4] = arr[k + 1] + 0.6;
+        precipStats.visible++;
+      }
     }
     rainGeo.attributes.position.needsUpdate = true;
-    rainLines.position.copy(camera.position);
+    rainLines.position.copy(cam);
     rainLines.material.opacity = active * 0.62;
   }
   if (snowPts.visible) {
     const arr = snowGeo.attributes.position.array;
     for (let i = 0; i < snowN; i++) {
-      arr[i * 3 + 1] -= 1.6 * dt * (0.8 + (i % 5) * 0.1);
+      snowY[i] -= 1.6 * dt * (0.8 + (i % 5) * 0.1);
       arr[i * 3] += Math.sin(now * 2 + i) * 0.4 * dt;
-      if (arr[i * 3 + 1] < -5) {
-        arr[i * 3 + 1] = 20 + Math.random() * 6;
+      if (snowY[i] < -5) {
+        snowY[i] = 20 + Math.random() * 6;
         arr[i * 3] = (Math.random() - 0.5) * 44;
         arr[i * 3 + 2] = (Math.random() - 0.5) * 44;
       }
+      // 雪花是点图元：遮挡时停放到远裁剪面之外，逻辑高度留在 snowY
+      if (precipBlocked(columnTopAt(Math.floor(cam.x + arr[i * 3]), Math.floor(cam.z + arr[i * 3 + 2])), cam.y + snowY[i])) {
+        arr[i * 3 + 1] = PRECIP_PARK_Y;
+        precipStats.hidden++;
+      } else {
+        arr[i * 3 + 1] = snowY[i];
+        precipStats.visible++;
+      }
     }
     snowGeo.attributes.position.needsUpdate = true;
-    snowPts.position.copy(camera.position);
+    snowPts.position.copy(cam);
     snowPts.material.opacity = active * 0.9;
   }
 }

@@ -17,6 +17,7 @@ import { SEED, FANTASY_WORLD, _setCreative, _setDayTime, creative, dayTime } fro
 import { chunkEdits } from './world';
 import { player, respawnPos, setRespawnPos } from './player';
 import { slots, selIdx } from './inventory';
+import { armorSlots, setArmorSlots } from './armor';
 import { maxStackFor, durabilityFor } from './blocks';
 import { weather, weatherTarget, wCur, _setWeather, _setWeatherT } from './weather';
 import { clearSaveDirty, deserializeEdits, deserializeSlots, markSaveDirty, saveDirty, saveRevision, serializeEdits, serializeSlots, validateSaveData } from './savedata';
@@ -115,6 +116,7 @@ function buildSave(): SaveData {
       health: player.health, hunger: player.hunger, saturation: player.saturation, air: player.air,
     },
     inv: serializeSlots(slots),
+    armor: serializeSlots(armorSlots),
     sel: selIdx,
     creative,
     dayTime,
@@ -275,6 +277,15 @@ export function applySaveData(d: unknown) {
       if (dur > 0) s.dur = dur;
     }
   }
+  // 装备槽（旧档无该字段 → 全部为空；缺 dur 的护甲按最大耐久补）
+  const armorInv = deserializeSlots(d.armor, 4);
+  for (const s of armorInv) {
+    if (s && s.dur === undefined) {
+      const dur = durabilityFor(s.type);
+      if (dur > 0) s.dur = dur;
+    }
+  }
+  setArmorSlots(armorInv);
   const cursor = deserializeSlots(d.cursorStack ? [d.cursorStack] : [], 1)[0];
   if (cursor) {
     if (cursor.dur === undefined) {

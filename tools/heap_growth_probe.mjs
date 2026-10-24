@@ -89,14 +89,17 @@ try {
     })()`);
     await pause(10000);
     const minute = step + 1;
-    if (minute !== 1 && minute !== steps) continue;
+    // 采样点：区块加载完成之后（1/6）与更晚（1/2），避开「首次加载」的正常增长
+    const firstStep = Math.max(2, Math.floor(steps / 6));
+    const midStep = Math.max(firstStep + 2, Math.floor(steps / 2));
+    if (minute !== firstStep && minute !== midStep) continue;
     await send('HeapProfiler.collectGarbage');
     await pause(300);
     const before = await evaluate('performance.memory ? performance.memory.usedJSHeapSize : 0');
     chunks.length = 0;
-    await send('HeapProfiler.takeHeapSnapshot', { reportProgress: false }, 180000);
+    await send('HeapProfiler.takeHeapSnapshot', { reportProgress: false }, 420000);
     await pause(1500); // 等待 chunk 流式传输完成
-    const file = path.join(outDir, `heap-${minute === 1 ? 'a' : 'b'}.heapsnapshot`);
+    const file = path.join(outDir, `heap-${minute === firstStep ? 'a' : 'b'}.heapsnapshot`);
     await fs.writeFile(file, chunks.join(''));
     const after = await evaluate('performance.memory ? performance.memory.usedJSHeapSize : 0');
     console.log(`[heap-probe] minute ${minute}: usedMB=${(before / 1048576).toFixed(0)} snapshotMB=${(chunks.join('').length / 1048576).toFixed(0)} afterMB=${(after / 1048576).toFixed(0)} -> ${file}`);

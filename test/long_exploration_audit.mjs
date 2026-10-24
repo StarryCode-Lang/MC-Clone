@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { resolveSpawnableBrowser } from './browser_path.mjs';
 
 const root = path.resolve('.');
 const out = path.join(root, 'test/artifacts/long-exploration.json');
-const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const chrome = await resolveSpawnableBrowser();
 const minutesArg = process.argv.find(arg => arg.startsWith('--minutes='));
 const minutes = Number(minutesArg?.split('=')[1] ?? 20);
 assert.ok(Number.isFinite(minutes) && minutes > 0, 'minutes must be positive');
@@ -42,7 +43,8 @@ try {
   ], { stdio: 'ignore', windowsHide: true });
   const page = await until(async () => {
     const pages = await (await fetch(`http://localhost:${debug}/json`)).json();
-    return pages.find(candidate => candidate.type === 'page');
+    // 优先取空白页：Edge 会先给出扩展页，取错页面会让 CDP 一直等不到导航
+    return pages.find(candidate => candidate.type === 'page' && candidate.url === 'about:blank') || pages.find(candidate => candidate.type === 'page');
   });
   ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
@@ -89,7 +91,7 @@ try {
     await send('HeapProfiler.collectGarbage');
     const metrics = await evaluate(`(async()=>{
       const {renderer,scene}=await import('/src/render.ts');
-      const {chunks,ckey}=await import('/src/world.ts');
+      const {chunks,ckey,chunkEdits}=await import('/src/world.ts');
       const {player}=await import('/src/player.ts');
       const {cacheStats}=await import('/src/cache.ts');
       const {streamDiagnostics}=await import('/src/stream.ts');
@@ -100,14 +102,17 @@ try {
         const c=chunks.get(ckey(pcx+dx,pcz+dz));if(!c||(!c.mesh&&!c.wmesh))coreMissing++;
       }
       const mem=performance.memory?{used:performance.memory.usedJSHeapSize,total:performance.memory.totalJSHeapSize}:null;
+      let editChunks=chunkEdits.size, editEntries=0;
+      for (const m of chunkEdits.values()) editEntries+=m.size;
       return {coreMissing,chunks:chunks.size,geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,
-        objects:scene.children.length,memory:mem,cache:cacheStats(),stream:streamDiagnostics(),meshPool:{...meshPoolStats},meshFallback:{...meshFallbackStats}};
+        objects:scene.children.length,memory:mem,cache:cacheStats(),stream:streamDiagnostics(),meshPool:{...meshPoolStats},meshFallback:{...meshFallbackStats},
+        edits:{chunks:editChunks,entries:editEntries}, lastAccess:cacheStats().lastAccessTracked};
     })()`);
     assert.equal(metrics.coreMissing, 0, `step ${step + 1}: incomplete player core`);
     assert.ok(metrics.cache.stored <= metrics.cache.maxEntries + 512, `step ${step + 1}: cache exceeded bounded eviction window`);
     assert.equal(metrics.meshFallback.wasmFail, 0, `step ${step + 1}: WASM mesh failure`);
     samples.push({ minute: Number(((step + 1) * stepMs / 60_000).toFixed(1)), lap: Math.floor(step / pointsPerLap) + 1, ...metrics });
-    console.log(`LONG:${samples.at(-1).minute}m chunks=${metrics.chunks} heap=${metrics.memory?.used ?? 0} cache=${metrics.cache.stored} geo=${metrics.geometries}`);
+    console.log(`LONG:${samples.at(-1).minute}m chunks=${metrics.chunks} heap=${metrics.memory?.used ?? 0} cache=${metrics.cache.stored} geo=${metrics.geometries} edits=${metrics.edits.chunks}/${metrics.edits.entries} lru=${metrics.lastAccess} stream=${JSON.stringify(metrics.stream)}`);
   }
 
   assert.equal(errors.length, 0, JSON.stringify(errors));

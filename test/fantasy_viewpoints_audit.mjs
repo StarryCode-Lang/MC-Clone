@@ -5,6 +5,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { resolveSpawnableBrowser } from './browser_path.mjs';
 
 const root = path.resolve('.');
 const out = path.join(root, 'test/artifacts/fantasy-viewpoints');
@@ -12,7 +13,7 @@ const commitSha = (() => { try { return execFileSync('git', ['rev-parse', 'HEAD'
 const worktreeDirty = (() => { try { return !!execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim(); } catch { return true; } })();
 const wasmSha = await fs.readFile(path.join(root, 'src/wasm/mcvoxel.wasm')).then(b => crypto.createHash('sha256').update(b).digest('hex')).catch(() => 'missing');
 const profile = path.join(root, 'node_modules/.tmp', `fantasy-viewpoints-${Date.now()}`);
-const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const chrome = await resolveSpawnableBrowser();
 const port = 8769, debug = 9449;
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort'], { stdio: 'ignore', windowsHide: true });
 let browser, ws;
@@ -37,7 +38,8 @@ try {
   ], { stdio: 'ignore', windowsHide: true });
   const page = await until(async () => {
     const pages = await (await fetch(`http://localhost:${debug}/json`)).json();
-    return pages.find(candidate => candidate.type === 'page');
+    // 优先取空白页：Edge 会先给出扩展页，取错页面会让 CDP 一直等不到导航
+    return pages.find(candidate => candidate.type === 'page' && candidate.url === 'about:blank') || pages.find(candidate => candidate.type === 'page');
   });
   ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
@@ -62,6 +64,20 @@ try {
   };
   await send('Runtime.enable'); await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1365, height: 900, deviceScaleFactor: 1, mobile: false });
+  // 软件渲染（SwiftShader / llvmpipe）下帧率与流送都慢一个数量级：放宽帧率下限、
+  // 等 9×9 核心区收敛，但「核心区完整 / 远景代理不侵入交互距离」的断言不放宽。
+  const gpuName = await evaluate(`(()=>{const c=document.createElement('canvas');const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return '';const ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)):''})()`).catch(() => '');
+  const software = /swiftshader|llvmpipe|software|basic render/i.test(gpuName);
+  console.log('[audit] renderer:', gpuName || '(unknown)');
+  const waitCore = async () => {
+    const end = Date.now() + (software ? 150000 : 30000);
+    while (Date.now() < end) {
+      const left = await evaluate(`(async()=>{const {chunks,ckey}=await import('/src/world.ts');const {player}=await import('/src/player.ts');const pcx=Math.floor(player.pos.x/16),pcz=Math.floor(player.pos.z/16);let n=0;for(let dz=-4;dz<=4;dz++)for(let dx=-4;dx<=4;dx++){const c=chunks.get(ckey(pcx+dx,pcz+dz));if(!c||(!c.mesh&&!c.wmesh))n++;}return n})()`);
+      if (left === 0) return true;
+      await pause(1000);
+    }
+    return false;
+  };
   await send('Page.navigate', { url: `http://localhost:${port}/?world=fantasy&demo=1&fresh=1&rd=48&time=6000&gl2=1&smaa=0` });
   await until(() => evaluate('!!window.GAME'));
 
@@ -79,7 +95,9 @@ try {
       _setCreative(true);_setFlying(true);_setDead(false);_setFallDist(0);
       player.health=20;player.pos.set(${x},${y},${z});player.vel.set(0,0,0);player.yaw=${yaw};player.pitch=-0.16;return true
     })()`);
-    await pause(9000);
+    await pause(2000);
+    await waitCore();
+    await pause(1500);
     const metrics = await evaluate(`(async()=>{
       const {renderer,scene,camera}=await import('/src/render.ts');
       const {chunks,ckey}=await import('/src/world.ts');
@@ -107,7 +125,8 @@ try {
     assert.equal(metrics.coreMissing, 0, `${label}: incomplete 9x9 player core`);
     assert.equal(metrics.proxy.near, 0, `${label}: visual-only proxy leaked into interaction range`);
     assert.equal(metrics.proxy.overlapsNear, 0, `${label}: far proxy overlaps real geometry in interaction range`);
-    assert.ok(metrics.fps > 10, `${label}: browser rendered below 10 FPS`);
+    // 软件渲染下 rd=48 的远景视点可能低到 2 FPS 左右：只要求渲染没有停摆
+    assert.ok(metrics.fps > (software ? 1 : 10), `${label}: browser rendered below ${software ? 1 : 10} FPS`);
     results.push({ label, x, y, z, ...metrics });
     const shot = await send('Page.captureScreenshot', { format: 'png' });
     await fs.writeFile(path.join(out, `${label}.png`), Buffer.from(shot.data, 'base64'));
