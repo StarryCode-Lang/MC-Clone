@@ -12,6 +12,9 @@ const out = path.join(root, 'test/artifacts/far-structure-regression');
 const commitSha = (() => { try { return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(); } catch { return 'unknown'; } })();
 const worktreeDirty = (() => { try { return !!execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim(); } catch { return true; } })();
 const wasmSha = await fs.readFile(path.join(root, 'src/wasm/mcvoxel.wasm')).then(b => crypto.createHash('sha256').update(b).digest('hex')).catch(() => 'missing');
+// 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）
+const tmpRoot = path.join(root, 'node_modules/.tmp');
+await Promise.all((await fs.readdir(tmpRoot).catch(() => [])).filter(n => n.startsWith('fantasy-viewpoints-')).map(n => fs.rm(path.join(tmpRoot, n), { recursive: true, force: true })));
 const profile = path.join(root, 'node_modules/.tmp', `fantasy-viewpoints-${Date.now()}`);
 const chrome = await resolveSpawnableBrowser();
 const port = 8771, debug = 9451;

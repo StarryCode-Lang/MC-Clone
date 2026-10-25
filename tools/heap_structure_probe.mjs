@@ -4,6 +4,7 @@
 // → 增长在 V8/浏览器内部（环境漂移特征）；若某项内部结构增长 → 即泄漏点。
 //   node tools/heap_structure_probe.mjs --port 8796 --minutes 6
 import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const root = path.resolve('.');
@@ -16,6 +17,9 @@ const drive = argOf('--drive', '1') === '1'; // --drive=0：只采样不驱玩�
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
+// 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）
+const tmpRoot = path.join(root, 'node_modules/.tmp');
+await Promise.all((await fs.readdir(tmpRoot).catch(() => [])).filter(n => n.startsWith('heap-struct-')).map(n => fs.rm(path.join(tmpRoot, n), { recursive: true, force: true })));
 const profile = path.join(root, 'node_modules/.tmp', `heap-struct-${Date.now()}`);
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort'], { stdio: 'ignore', windowsHide: true });
 const browser = spawn(chrome, [

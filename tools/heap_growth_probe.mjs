@@ -18,6 +18,9 @@ const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Applic
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
 await fs.mkdir(outDir, { recursive: true });
+// 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）
+const tmpRoot = path.join(root, 'node_modules/.tmp');
+await Promise.all((await fs.readdir(tmpRoot).catch(() => [])).filter(n => n.startsWith('heap-probe-')).map(n => fs.rm(path.join(tmpRoot, n), { recursive: true, force: true })));
 const profile = path.join(root, 'node_modules/.tmp', `heap-probe-${Date.now()}`);
 await fs.mkdir(path.dirname(profile), { recursive: true });
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort'], { stdio: 'ignore', windowsHide: true });

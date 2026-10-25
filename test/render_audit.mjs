@@ -13,6 +13,9 @@ const commitSha=(()=>{try{return execFileSync('git',['rev-parse','HEAD'],{cwd:ro
 const worktreeDirty=(()=>{try{return !!execFileSync('git',['status','--porcelain'],{cwd:root,encoding:'utf8'}).trim();}catch{return true;}})();
 const wasmSha=await fs.readFile(path.join(root,'src/wasm/mcvoxel.wasm')).then(b=>crypto.createHash('sha256').update(b).digest('hex')).catch(()=> 'missing');
 await fs.mkdir(out,{recursive:true});
+// 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）
+const tmpRoot=path.join(root,'node_modules/.tmp');
+await Promise.all((await fs.readdir(tmpRoot).catch(()=>[])).filter(n=>n.startsWith('render-audit-')).map(n=>fs.rm(path.join(tmpRoot,n),{recursive:true,force:true})));
 const profile=path.join(root,'node_modules/.tmp','render-audit-'+Date.now());
 const chrome = await resolveSpawnableBrowser();
 const port=8767, debug=9447;

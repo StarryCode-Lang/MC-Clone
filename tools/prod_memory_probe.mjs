@@ -17,6 +17,9 @@ const BASE = argOf('--url', 'http://127.0.0.1:8765').replace(/\/+$/, '');
 const minutes = Math.max(1, Number(argOf('--minutes', '5')) | 0);
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const debug = 9461;
+// 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）
+const tmpRoot = path.join(root, 'node_modules/.tmp');
+await Promise.all((await fs.readdir(tmpRoot).catch(() => [])).filter(n => n.startsWith('prod-memory-')).map(n => fs.rm(path.join(tmpRoot, n), { recursive: true, force: true })));
 const profile = path.join(root, 'node_modules/.tmp', `prod-memory-${Date.now()}`);
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
