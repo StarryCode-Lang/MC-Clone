@@ -23,6 +23,7 @@ import { locked } from './input';
 import { camDir, updateInteraction } from './interaction';
 import { updateFurnaces } from './furnace';
 import { updateEffects } from './effects';
+import { updateXpUI } from './experience';
 import { updateChestLid } from './chest_lid';
 import { updateFluid } from './fluid';
 import { updateCrops } from './crops';
@@ -189,6 +190,7 @@ function animate() {
     updateStatusUI();
   }
   updateDebug(dt);
+  updateXpUI();       // 经验条：按等级与进度脏检查，未变化时零绘制
   updateChestLid(dt); // 开盖动画：容器界面期间世界暂停，但盖子仍要动
 
   // 天空固定在世界；云层只按云纹周期网格跳转，避免飞行时云层与玩家同步移动

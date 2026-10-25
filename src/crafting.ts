@@ -5,8 +5,8 @@
  * 此处保留 铁块⇄铁锭 双向配方作为旧档兼容（旧简化配方产出的铁块可分解为锭）。
  */
 import { T } from './config';
-import { BED, CHEST, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, FURNACE, GOLD_BLOCK, IRON_BLOCK, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE, IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D, IT_LEATHER, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS } from './blocks';
-import { slots, updateHeld, updateHotbar } from './inventory';
+import { BED, CHEST, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, FURNACE, GOLD_BLOCK, IRON_BLOCK, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE, IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D, IT_LEATHER, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, durabilityFor } from './blocks';
+import { slots, updateHeld, updateHotbar, drawDurability } from './inventory';
 import { showToast, iconFor } from './creative';
 import { keys } from './player';
 import { _setMouseL, _setMouseR, lockPointer, overlayEl, releaseGameInput } from './input';
@@ -132,7 +132,14 @@ export function renderArmorSlots() {
     el.dataset.hint = T(ARMOR_SLOT_HINT[i]);
     el.title = s ? nameOf(s.type) : T(ARMOR_SLOT_HINT[i]);
     el.setAttribute('aria-label', el.title);
-    if (s) { g.imageSmoothingEnabled = false; g.drawImage(iconFor(s.type), 0, 0); }
+    if (s) {
+      g.imageSmoothingEnabled = false; g.drawImage(iconFor(s.type), 0, 0);
+      // 护甲耐久条（与快捷栏同一套绘制）
+      if (s.dur !== undefined) {
+        const maxDur = durabilityFor(s.type);
+        if (maxDur > 0 && s.dur < maxDur) drawDurability(g, s.dur / maxDur);
+      }
+    }
   }
 }
 
@@ -150,10 +157,17 @@ function craft(r: Recipe): void {
   updateHotbar(); updateHeld();
   rebuild();
 }
+/** 该配方在当前背包下最多能合成几次（受每种材料数量与快捷栏空位约束）。 */
+function maxCraftable(r: Recipe): number {
+  let n = Infinity;
+  for (const [t, q] of r.cost) n = Math.min(n, Math.floor(countOf(t) / q));
+  return Number.isFinite(n) ? Math.max(0, n) : 0;
+}
 function rebuild(): void {
   listEl.innerHTML = '';
   for (const r of RECIPES) {
-    const ok = r.cost.every(([t, q]) => countOf(t) >= q);
+    const max = maxCraftable(r);
+    const ok = max > 0;
     const row = document.createElement('div');
     row.className = 'craftRow' + (ok ? '' : ' no');
     row.setAttribute('role', 'button'); row.tabIndex = ok ? 0 : -1;
@@ -172,6 +186,17 @@ function rebuild(): void {
     cost.className = 'cCost';
     cost.textContent = r.cost.map(([t, q]) => nameOf(t) + '×' + q).join(' + ');
     row.appendChild(cost);
+    // 缺料明细 / 可合成上限（C07）：缺料时列出还差多少，够料时给出次数
+    const status = document.createElement('span');
+    status.className = 'cCost';
+    status.style.color = ok ? '#8fe06a' : '#e08a8a';
+    if (ok) status.textContent = T('craftMax').replace('{0}', String(max));
+    else {
+      const missing = r.cost.filter(([t, q]) => countOf(t) < q)
+        .map(([t, q]) => nameOf(t) + '×' + (q - countOf(t))).join(', ');
+      status.textContent = T('craftMissing').replace('{0}', missing);
+    }
+    row.appendChild(status);
     if (ok) {
       row.setAttribute('aria-label', nameOf(r.out) + (r.n > 1 ? ' ×' + r.n : ''));
       row.addEventListener('click', () => craft(r));

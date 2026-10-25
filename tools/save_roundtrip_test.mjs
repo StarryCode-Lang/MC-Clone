@@ -96,6 +96,18 @@ else console.log('PASS saturation schema (0..20, optional field)');
 if (!validateSaveData(validCursorSave)) fail('legacy save without saturation field rejected');
 else console.log('PASS legacy save without saturation field accepted (defaults to 5, capped by hunger)');
 
+// ---- 3f. 累计经验字段（ver 2 可选；越界/负数/非数须拒绝）----
+const xpSave = { ...validCursorSave, player: { ...validCursorSave.player, xp: 1507 } };
+const badXp = [
+  { ...validCursorSave, player: { ...validCursorSave.player, xp: -1 } },
+  { ...validCursorSave, player: { ...validCursorSave.player, xp: 1e9 + 1 } },
+  { ...validCursorSave, player: { ...validCursorSave.player, xp: NaN } },
+];
+if (!validateSaveData(xpSave) || badXp.some(validateSaveData)) fail('xp save schema');
+else console.log('PASS xp schema (0..1e9, optional field)');
+if (!validateSaveData(validCursorSave)) fail('legacy save without xp field rejected');
+else console.log('PASS legacy save without xp field accepted (defaults to 0)');
+
 // ---- 3c. 跨域/本地迁移备份：双世界、损坏文件与类型错配 ----
 const fantasySave = { ...validCursorSave, worldStyle: 'fantasy-v4', seed: 1337 };
 const naturalSave = { ...validCursorSave, worldStyle: 'natural-v1', seed: 2026 };
@@ -119,7 +131,7 @@ else console.log('PASS slots roundtrip');
 // ---- 5. 存档对象整体快照（ver 2：含 ver/seed/edits/chests/furnaces/entities）----
 const save1 = {
   ver: 2, seed: 1337, savedAt: Date.now(),
-  player: { x: 19.5, y: 65, z: 30.5, yaw: 0.65, pitch: -0.12, health: 17, hunger: 12.5, saturation: 4.5, air: 10 },
+  player: { x: 19.5, y: 65, z: 30.5, yaw: 0.65, pitch: -0.12, health: 17, hunger: 12.5, saturation: 4.5, air: 10, xp: 1507 },
   inv: serializeSlots(slots1), sel: 3, creative: false, dayTime: 17321, weather: 'rain', respawn: { x: 1, y: 2, z: 3 },
   edits: serializeEdits(e1),
   chests: { '5,60,-2': [[3, 12], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, [117, 1]] },
@@ -136,7 +148,7 @@ const round = JSON.parse(JSON.stringify(save1));
 const e5 = deserializeEdits(round.edits);
 const f5 = deserializeFurnaces(round.furnaces);
 const ent5 = deserializeEntities(round.entities);
-if (!editsEqual(e1, e5) || round.player.health !== 17 || round.player.saturation !== 4.5 || round.chests['5,60,-2'][0][0] !== 3) fail('full save snapshot');
+if (!editsEqual(e1, e5) || round.player.health !== 17 || round.player.saturation !== 4.5 || round.player.xp !== 1507 || round.chests['5,60,-2'][0][0] !== 3) fail('full save snapshot');
 else console.log('PASS full save snapshot (JSON-stable, ver 2)');
 
 // ---- 6. 熔炉状态往返 ----

@@ -2,23 +2,23 @@
   "results": [
     {
       "label": "citadel",
-      "fps": 84.37637461540943,
+      "fps": 78.3874580063452,
       "p50Ms": 11.100000000000364,
-      "p95Ms": 22.100000000000364,
-      "p99Ms": 22.200000000000728,
+      "p95Ms": 22.199999999999818,
+      "p99Ms": 22.300000000000182,
       "longFrames": 0,
       "worstMs": 22.399999999999636,
-      "chunks": 1085,
+      "chunks": 1009,
       "meshed": 149,
       "coreMissing": 0,
-      "calls": 118,
-      "triangles": 55897,
-      "geometries": 99,
+      "calls": 115,
+      "triangles": 42977,
+      "geometries": 97,
       "textures": 4,
-      "objects": 224,
+      "objects": 222,
       "memory": {
-        "usedJSHeapSize": 159640547,
-        "totalJSHeapSize": 181497871,
+        "usedJSHeapSize": 155306493,
+        "totalJSHeapSize": 181924701,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -54,15 +54,15 @@
         "terrainMeshes": {
           "pooled": 0,
           "reuses": 0,
-          "creates": 207
+          "creates": 205
         }
       },
       "cache": {
-        "stored": 828,
-        "pending": 4,
-        "bytesEst": 1392371,
+        "stored": 719,
+        "pending": 23,
+        "bytesEst": 1207874,
         "evictions": 0,
-        "lastAccessTracked": 832,
+        "lastAccessTracked": 742,
         "maxEntries": 20000
       },
       "meshPool": {
@@ -79,23 +79,23 @@
     },
     {
       "label": "crystal",
-      "fps": 85.76671453625691,
+      "fps": 74.99002792128402,
       "p50Ms": 11.100000000000364,
-      "p95Ms": 22,
-      "p99Ms": 22.200000000000728,
+      "p95Ms": 22.200000000000728,
+      "p99Ms": 33.30000000000018,
       "longFrames": 0,
-      "worstMs": 22.299999999999272,
-      "chunks": 1085,
+      "worstMs": 33.399999999999636,
+      "chunks": 1015,
       "meshed": 149,
       "coreMissing": 0,
-      "calls": 88,
-      "triangles": 227173,
-      "geometries": 81,
+      "calls": 84,
+      "triangles": 77621,
+      "geometries": 77,
       "textures": 4,
-      "objects": 223,
+      "objects": 218,
       "memory": {
-        "usedJSHeapSize": 316628000,
-        "totalJSHeapSize": 377188664,
+        "usedJSHeapSize": 299236692,
+        "totalJSHeapSize": 336753216,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -131,15 +131,15 @@
         "terrainMeshes": {
           "pooled": 0,
           "reuses": 0,
-          "creates": 206
+          "creates": 201
         }
       },
       "cache": {
-        "stored": 1420,
-        "pending": 0,
-        "bytesEst": 2746116,
+        "stored": 1342,
+        "pending": 27,
+        "bytesEst": 2565637,
         "evictions": 0,
-        "lastAccessTracked": 832,
+        "lastAccessTracked": 752,
         "maxEntries": 20000
       },
       "meshPool": {
@@ -156,23 +156,23 @@
     },
     {
       "label": "ring",
-      "fps": 88.43916819387444,
+      "fps": 77.66758274603214,
       "p50Ms": 11.100000000000364,
-      "p95Ms": 11.300000000000182,
-      "p99Ms": 22.199999999999818,
+      "p95Ms": 22.199999999999818,
+      "p99Ms": 33.100000000000364,
       "longFrames": 0,
-      "worstMs": 22.399999999999636,
+      "worstMs": 33.20000000000073,
       "chunks": 1085,
       "meshed": 149,
       "coreMissing": 0,
-      "calls": 54,
-      "triangles": 85291,
-      "geometries": 50,
+      "calls": 53,
+      "triangles": 35099,
+      "geometries": 49,
       "textures": 4,
-      "objects": 316,
+      "objects": 308,
       "memory": {
-        "usedJSHeapSize": 468039736,
-        "totalJSHeapSize": 534037120,
+        "usedJSHeapSize": 395954116,
+        "totalJSHeapSize": 452659276,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -208,13 +208,13 @@
         "terrainMeshes": {
           "pooled": 0,
           "reuses": 1,
-          "creates": 299
+          "creates": 291
         }
       },
       "cache": {
-        "stored": 2252,
-        "pending": 0,
-        "bytesEst": 4262417,
+        "stored": 2232,
+        "pending": 20,
+        "bytesEst": 4222688,
         "evictions": 0,
         "lastAccessTracked": 832,
         "maxEntries": 20000
@@ -233,7 +233,7 @@
     }
   ],
   "errors": [],
-  "commitSha": "825771dd97b37fd1a1ee5ff0c6c98b42c5cacae7",
+  "commitSha": "9b91701e5ba1441996bb140eea3245e62fc6761b",
   "worktreeDirty": true,
   "wasmSha": "eaf77acbc0fc862a8052ed8f6cae2d05c1691f839fa426f0702b94682f8b30eb"
 }

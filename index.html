@@ -34,12 +34,16 @@
   .slot .count { position:absolute; right:3px; bottom:1px; font-size:14px; font-weight:700;
     color:#fff; text-shadow:1px 1px 0 #000, 2px 2px 0 rgba(0,0,0,0.5); }
 
-  #tooltip { position:absolute; left:50%; bottom:78px; transform:translateX(-50%);
+  #tooltip { position:absolute; left:50%; bottom:138px; transform:translateX(-50%);
     font-size:16px; font-weight:600; color:#fff; text-shadow:2px 2px 0 rgba(0,0,0,0.7);
     opacity:0; transition:opacity .4s; }
 
+  /* 经验条 + 等级数字（官方位置：快捷栏正上方、血量行下方） */
+  #xpBar { position:absolute; left:50%; bottom:72px; transform:translateX(-50%);
+    width:384px; height:20px; display:none; pointer-events:none; }
+
   /* 生存状态条（血量 / 饥饿 / 氧气） */
-  #status { position:absolute; left:50%; bottom:72px; transform:translateX(-50%);
+  #status { position:absolute; left:50%; bottom:94px; transform:translateX(-50%);
     width:384px; height:44px; pointer-events:none; }
   .statRow { position:absolute; display:flex; gap:1px; }
   #hearts { left:0; bottom:0; }
@@ -77,7 +81,18 @@
     pointer-events:auto; z-index:20; }
   #invPanel.open { display:flex; }
   #invPanel .invTitle { color:#fff; font-size:15px; font-weight:700; letter-spacing:3px; }
-  #invGrid { display:grid; grid-template-columns:repeat(8,54px); gap:4px; }
+  /* 创造库分类标签 + 搜索框（C07） */
+  #invTabs { display:flex; flex-wrap:wrap; gap:4px; justify-content:center; max-width:480px; }
+  #invTabs .invTab { padding:4px 10px; font-size:12px; font-weight:700; color:#cfcfd8; cursor:pointer;
+    background:rgba(0,0,0,0.45); border:2px solid #5a5a5a; letter-spacing:1px; }
+  #invTabs .invTab:hover { border-color:#fff; color:#fff; }
+  #invTabs .invTab.on { background:rgba(255,255,255,0.16); border-color:#fff; color:#fff; }
+  #invSearch { width:480px; max-width:80vw; padding:6px 10px; font-size:13px; color:#fff;
+    background:rgba(0,0,0,0.5); border:2px solid #5a5a5a; outline:none; }
+  #invSearch:focus { border-color:#fff; }
+  #invSearch::placeholder { color:#7d7d8a; }
+  #invGrid { display:grid; grid-template-columns:repeat(8,54px); gap:4px; max-height:58vh; overflow:auto; }
+  #invEmpty { color:#9a9aa8; font-size:13px; padding:12px 0; }
   .invSlot { width:54px; height:54px; background:rgba(0,0,0,0.4); border:2px solid #5a5a5a;
     cursor:pointer; }
   .invSlot:hover { border-color:#fff; background:rgba(255,255,255,0.12); }
@@ -166,6 +181,7 @@
   <div id="compassWrap"><canvas id="compass" width="72" height="72"></canvas></div>
   <div id="tooltip"></div>
   <div id="hotbar"></div>
+  <canvas id="xpBar" width="384" height="20"></canvas>
   <div id="status">
     <div class="statRow" id="armorRow"></div>
     <div class="statRow" id="hearts"></div>
@@ -202,7 +218,10 @@
   </div>
   <div id="invPanel">
     <div class="invTitle" id="invTitleEl">创造模式物品库</div>
+    <div id="invTabs"></div>
+    <input id="invSearch" type="text" autocomplete="off" spellcheck="false" placeholder="搜索物品…">
     <div id="invGrid"></div>
+    <div id="invEmpty" style="display:none">没有匹配的物品</div>
     <div class="invHint" id="invHintEl">点击物品 → 放入当前选中的快捷栏格子（数字键 / 滚轮切换格子） · 按 E 关闭</div>
   </div>
 

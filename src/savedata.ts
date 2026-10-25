@@ -142,6 +142,9 @@ export function validateSaveData(d: unknown): d is SaveData {
   // 饱和度（ver 2 可选字段）：缺省 = 旧档（按原版初始值 5 处理）；存在时必须是 0..20 的有限数
   if (player.saturation !== undefined
     && (!Number.isFinite(player.saturation) || (player.saturation as number) < 0 || (player.saturation as number) > 20)) return false;
+  // 累计经验（ver 2 可选字段）：缺省 = 旧档（0）；存在时必须是 0..1e9 的有限数
+  if (player.xp !== undefined
+    && (!Number.isFinite(player.xp) || (player.xp as number) < 0 || (player.xp as number) > 1e9)) return false;
 
   const slotsValid = (value: unknown, max: number) => Array.isArray(value) && value.length <= max
     && value.every((e: unknown) => e === 0 || validSlot(e));

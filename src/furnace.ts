@@ -19,6 +19,7 @@ import { emitFlame, emitSmoke, spawnDrop } from './fx';
 import { drawStack, makeCell, mergeInto } from './chest';
 import type { FurnaceSave, ItemStack } from './types';
 import { transferStack } from './stack_ops';
+import { addXp, smeltXp } from './experience';
 
 
 /* ============================================================
@@ -72,6 +73,8 @@ export function dropFurnaceContents(x: number, y: number, z: number) {
   const st = furnaceState.get(k);
   if (st) {
     for (const s of [st.i, st.f, st.o]) if (s) for (let i = 0; i < s.count; i++) spawnDrop(x + 0.5, y + 0.4, z + 0.5, s.type, 0, 0, 0.6);
+    // 官方：破坏熔炉会掉落储存的经验（本项目没有经验球实体，直接结算给玩家）
+    if (st.xp) { addXp(st.xp); st.xp = 0; }
     furnaceState.delete(k);
     markSaveDirty();
   }
@@ -121,9 +124,12 @@ export function updateFurnaces(dt: number) {
       st.prog += dt;
       if (st.prog >= SMELT_SECONDS) { // 一件出炉
         st.prog = 0;
+        const inputType = st.i.type; // 先取输入类型：下面可能把输入格清空
         st.i.count--;
         if (st.i.count <= 0) st.i = null;
         if (st.o) st.o.count++; else st.o = { type: out, count: 1 };
+        // 熔炼经验（官方 Smelting）：按输入物品累计，取出产物时才结算
+        st.xp = (st.xp ?? 0) + smeltXp(inputType);
         changed = true;
       }
     } else if (st.prog > 0) st.prog = Math.max(0, st.prog - dt * 2); // 无火回退
@@ -308,12 +314,21 @@ function slotClick(get: () => ItemStack | null, set: (value: ItemStack | null) =
 }
 function outputClick(st: FurnaceSave) {
   if (!st.o) return;
+  const before = st.o.count;
   if (!cursorStack) { cursorStack = st.o; st.o = null; }
   else if (cursorStack.type === st.o.type && cursorStack.count < 64) {
     const move = Math.min(64 - cursorStack.count, st.o.count);
     cursorStack.count += move; st.o.count -= move;
     if (st.o.count <= 0) st.o = null;
   } else return;
+  // 取出产物才结算熔炼经验（官方：必须手动从界面取出；本项目没有漏斗，因此等价）
+  const taken = before - (st.o ? st.o.count : 0);
+  if (taken > 0 && st.xp) {
+    const award = (st.xp / before) * taken;
+    st.xp -= award;
+    if (st.xp < 1e-6) st.xp = 0;
+    addXp(award);
+  }
   sndClick();
   markSaveDirty();
   updateHotbar(); updateHeld(); redraw();

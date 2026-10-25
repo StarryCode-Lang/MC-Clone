@@ -1,6 +1,6 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
-import { AUTOTEST, H, PH, PW, _setCreative, _setFlying, _setLastPC, _setPendingIdx, creative, dayTime, settings } from './config';
-import { AIR, BED, BED_HEAD_PX, BED_PX, BLOCKS, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, IRON_ORE, IT_APPLE, IT_CARROT, IT_COAL, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_MUTTON_RAW, IT_POTATO, IT_SEEDS, IT_WHEAT, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, POTATO_S0, POTATO_S7, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
+import { AUTOTEST, H, PH, PW, T, _setCreative, _setFlying, _setLastPC, _setPendingIdx, creative, dayTime, settings } from './config';
+import { AIR, BED, BED_HEAD_PX, BED_PX, BLOCKS, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, IRON_ORE, IT_APPLE, IT_CARROT, IT_COAL, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, POTATO_S0, POTATO_S7, PLANKS, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -29,6 +29,9 @@ import { headPivot } from './steve';
 import { damage } from './survival';
 import { mobDrops } from './mobrules';
 import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, updateEffects } from './effects';
+import { addXp, levelFromXp, setXpTotal, updateXpUI, xpTotal } from './experience';
+import { closeInventory, creativeFilterState, openInventory } from './creative';
+import { closeCrafting, openCrafting } from './crafting';
 
 export function createAutotest(): (() => Promise<void>) | null {
   if (!AUTOTEST) return null;
@@ -966,6 +969,136 @@ export function createAutotest(): (() => Promise<void>) | null {
       const reused = !!cc.mesh && s2.creates === s1.creates;
       log('mesh-pool', built && s1.pooled > s0.pooled && reused,
         `built=${built} pooled=${s0.pooled}->${s1.pooled} creates=${s1.creates}->${s2.creates} reuses=${s2.reuses}`);
+    }
+    // 31. 经验：挖矿 0–2 / 3–7、击杀 5、幼崽 0、等级反解与 HUD 经验条、创造不给经验
+    {
+      const prevCreative = creative;
+      _setCreative(false);
+      setXpTotal(0);
+      const px = Math.floor(player.pos.x), pz = Math.floor(player.pos.z), py = Math.floor(player.pos.y);
+      const bx = px + 2, by = py + 1, bz = pz + 2;
+      const oldB = getBlock(bx, by, bz);
+      // 经验与掉落同门禁：手里得有够等级的镐
+      const prevSlot0 = slots[0];
+      slots[0] = { type: IT_PICK_D, count: 1, dur: 1561 };
+      updateHotbar(); updateHeld();
+      setBlock(bx, by, bz, COAL_ORE);
+      breakBlock({ x: bx, y: by, z: bz, b: COAL_ORE });
+      const mined = xpTotal;
+      setBlock(bx, by, bz, DIAMOND_ORE);
+      breakBlock({ x: bx, y: by, z: bz, b: DIAMOND_ORE });
+      const diamond = xpTotal - mined;
+      setBlock(bx, by, bz, oldB);
+      // 击杀僵尸 = 5 点（死亡动画播完才结算）
+      setBlock(px + 3, py, pz, STONE);
+      const xpBeforeMob = xpTotal;
+      const zb = spawnMobAt(px + 3, pz, 'zombie');
+      zb.pos.set(px + 3.5, py + 1.02, pz + 0.5);
+      killMob(zb);
+      for (let i = 0; i < 30; i++) updateMobs(0.05);
+      const mobGain = xpTotal - xpBeforeMob;
+      // 幼崽不给经验
+      setBlock(px - 3, py, pz, STONE);
+      const xpBeforeBaby = xpTotal;
+      const calf = spawnMobAt(px - 3, pz, 'cow');
+      calf.pos.set(px - 2.5, py + 1.02, pz + 0.5);
+      calf.baby = true;
+      killMob(calf);
+      for (let i = 0; i < 30; i++) updateMobs(0.05);
+      const babyGain = xpTotal - xpBeforeBaby;
+      // 等级：352 点 = 16 级；HUD 经验条可见；创造模式不获得经验
+      setXpTotal(352);
+      const lvl = levelFromXp(xpTotal);
+      updateXpUI();
+      const xpEl = document.getElementById('xpBar') as HTMLCanvasElement | null;
+      const hudShown = !!xpEl && xpEl.style.display === 'block';
+      // 布局：经验条在快捷栏正上方、血量行下方，且宽度与状态行一致
+      let layoutOk = false;
+      if (xpEl) {
+        const xr = xpEl.getBoundingClientRect();
+        const hr = (document.getElementById('hotbar') as HTMLElement).getBoundingClientRect();
+        const sr = (document.getElementById('status') as HTMLElement).getBoundingClientRect();
+        layoutOk = xr.top >= sr.bottom - 1 && xr.bottom <= hr.top + 1 && xr.width > 200;
+      }
+      _setCreative(true);
+      const creativeGain = addXp(10);
+      _setCreative(prevCreative);
+      setXpTotal(0);
+      updateXpUI();
+      slots[0] = prevSlot0;
+      updateHotbar(); updateHeld();
+      log('xp',
+        mined >= 0 && mined <= 2 && diamond >= 3 && diamond <= 7 && mobGain === 5 && babyGain === 0
+          && lvl === 16 && hudShown && layoutOk && creativeGain === 0,
+        `coal=${mined} diamond=${diamond} mob=${mobGain} baby=${babyGain} lvl=${lvl} hud=${hudShown} layout=${layoutOk} creative=${creativeGain}`);
+    }
+    // 32. 创造库分类 / 搜索：标签切换与搜索都只筛不丢（全部 ≥ 任一分类）
+    {
+      const prevCreative = creative;
+      _setCreative(true);
+      openInventory();
+      const tabs = Array.from(document.querySelectorAll('#invTabs .invTab')) as HTMLElement[];
+      const allCount = document.querySelectorAll('#invGrid .invSlot').length;
+      const toolTab = tabs.find(t => t.textContent === T('catTools'));
+      toolTab?.click();
+      const toolCount = document.querySelectorAll('#invGrid .invSlot').length;
+      const toolCat = creativeFilterState().cat;
+      // 回到「全部」再搜索：剑类在「战斗」分类里，搜索应当跨分类命中
+      tabs.find(t => t.textContent === T('catAll'))?.click();
+      const search = document.getElementById('invSearch') as HTMLInputElement;
+      search.value = '剑';
+      search.dispatchEvent(new Event('input'));
+      const swordCount = document.querySelectorAll('#invGrid .invSlot').length;
+      const swordNames = Array.from(document.querySelectorAll('#invGrid .invSlot')).map(e => (e as HTMLElement).title);
+      search.value = '';
+      search.dispatchEvent(new Event('input'));
+      const backAll = document.querySelectorAll('#invGrid .invSlot').length;
+      closeInventory(false);
+      _setCreative(prevCreative);
+      log('creative-filter',
+        tabs.length === 8 && allCount > 100 && toolCat === 'tools' && toolCount > 10 && toolCount < allCount
+          && swordCount === 5 && swordNames.every(n => n.includes('剑')) && backAll === allCount,
+        `tabs=${tabs.length} all=${allCount} tools=${toolCount} sword=${swordCount} back=${backAll}`);
+    }
+    // 33. 耐久条：满耐久不画、受损按绿→红显示
+    {
+      const prev = slots[1];
+      const cv = (document.querySelectorAll('#hotbar .slot canvas')[1] as HTMLCanvasElement);
+      const g = cv.getContext('2d')!;
+      slots[1] = { type: IT_PICK_W, count: 1, dur: 59 };
+      updateHotbar();
+      const fullA = g.getImageData(5, 43, 1, 1).data[3];
+      slots[1] = { type: IT_PICK_W, count: 1, dur: 53 }; // 90%
+      updateHotbar();
+      const hi = g.getImageData(5, 43, 1, 1).data;
+      slots[1] = { type: IT_PICK_W, count: 1, dur: 6 };  // 10%
+      updateHotbar();
+      const lo = g.getImageData(5, 43, 1, 1).data;
+      slots[1] = prev;
+      updateHotbar();
+      log('durability-bar',
+        fullA === 0 && hi[3] > 0 && lo[3] > 0 && hi[1] > hi[0] && lo[0] > lo[1],
+        `full=${fullA} hi=${hi[0]},${hi[1]},${hi[2]} lo=${lo[0]},${lo[1]},${lo[2]}`);
+    }
+    // 34. 合成界面：可合成上限与缺料明细
+    {
+      const prev = slots.slice();
+      for (let i = 0; i < 9; i++) slots[i] = null;
+      slots[0] = { type: PLANKS, count: 4 };
+      openCrafting();
+      const rows = Array.from(document.querySelectorAll('#craftList .craftRow')) as HTMLElement[];
+      const statusOf = (name: string) => {
+        const row = rows.find(r => (r.querySelector('.cName')?.textContent ?? '').includes(name));
+        return row?.querySelectorAll('.cCost')[1]?.textContent ?? '';
+      };
+      const stickStatus = statusOf('木棍');   // 木板×2 → 4 个木板可合成 2 次
+      const swordStatus = statusOf('钻石剑'); // 背包没有钻石 → 缺料明细
+      closeCrafting(false);
+      for (let i = 0; i < 9; i++) slots[i] = prev[i];
+      updateHotbar(); updateHeld();
+      log('craft-status',
+        stickStatus.includes('2') && swordStatus.includes('钻石'),
+        `stick="${stickStatus}" sword="${swordStatus}"`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

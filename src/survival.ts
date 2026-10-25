@@ -15,6 +15,7 @@ import { playNoise, playTone, sndHurt } from './audio';
 import { markSaveDirty } from './savedata';
 import { absorbDamage, effectSummary } from './effects';
 import { armorApplies, armorPoints, damageAfterArmor, wearArmor } from './armor';
+import { resetXp } from './experience';
 
 
 /* ============================================================
@@ -52,6 +53,9 @@ let updateHeldArmorVisuals: () => void = () => { };
 export function setArmorVisualsRefresher(fn: () => void) { updateHeldArmorVisuals = fn; }
 function die(cause: string) {
   _setDead(true);
+  // 官方 Experience：死亡掉落 7×等级（上限 100）的经验球，其余全部消失。
+  // 本项目没有经验球实体，因此直接清空（边界见 docs/minecraft-alignment.md）。
+  resetXp();
   releaseGameInput(false);
   _setMouseR(false); _setMouseL(false);
   for (const k in keys) keys[k] = false;

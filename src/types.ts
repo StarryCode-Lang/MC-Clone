@@ -14,6 +14,8 @@ export interface FurnaceSave {
   prog: number;
   burn: number;
   burnMax: number;
+  /** 待领取的熔炼经验（官方：取出产物时才结算）。仅内存态，不写档。 */
+  xp?: number;
 }
 
 export interface EntityLike {
@@ -63,6 +65,8 @@ export interface PlayerSave {
   hunger: number;
   /** 饱和度（ver 2 可选字段；缺省 = 旧档，按原版初始值 5 处理，且不超过饥饿值） */
   saturation?: number;
+  /** 累计经验点（ver 2 可选字段；缺省 = 旧档，按 0 处理）。等级由累计点数按官方公式反解。 */
+  xp?: number;
   air: number;
 }
 

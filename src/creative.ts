@@ -6,7 +6,7 @@ import { IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER, IT_WHEAT, IT_FLINT, IT_GLOWSTO
 import * as THREE from 'three';
 import { T, _setCreative, _setFlying, creative, dead } from './config';
 import { IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS } from './blocks';
-import { BED, BEDROCK, BOOKSHELF, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_BLOCK, EMERALD_ORE, FARMLAND, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRAVEL, ICE, IRON_BLOCK, IRON_ORE, ITEMS, IT_APPLE, IT_AXE_D, IT_AXE_G, IT_AXE_I, IT_BEEF_RAW, IT_BONE, IT_BONE_MEAL, IT_BOW, IT_BREAD, IT_BUCKET, IT_BUCKET_W, IT_CARROT, IT_POTATO, IT_BAKED_POTATO, IT_CHESTPLATE, IT_COAL, IT_COD, IT_COD_COOKED, IT_COPPER_INGOT, IT_DIAMOND, IT_EGG, IT_EMERALD, IT_FEATHER, IT_FLESH, IT_GAPPLE, IT_GOLD_INGOT, IT_HELMET, IT_HOE_W, IT_IRON_INGOT, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_PORK_RAW, IT_PORKCHOP, IT_ROD, IT_SEEDS, IT_SHEARS, IT_SHOVEL_D, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SNOWBALL, IT_STEAK, IT_STICK, IT_SWORD_D, IT_SWORD_G, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LAVA, LEAVES, LOG, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_BLUE, WOOL_RED, WOOL_WHITE, isItem, nameOf } from './blocks';
+import { BED, BEDROCK, BLOCKS, BOOKSHELF, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_BLOCK, EMERALD_ORE, FARMLAND, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRAVEL, ICE, IRON_BLOCK, IRON_ORE, ITEMS, IT_APPLE, IT_AXE_D, IT_AXE_G, IT_AXE_I, IT_BEEF_RAW, IT_BONE, IT_BONE_MEAL, IT_BOW, IT_BREAD, IT_BUCKET, IT_BUCKET_W, IT_CARROT, IT_POTATO, IT_BAKED_POTATO, IT_CHESTPLATE, IT_COAL, IT_COD, IT_COD_COOKED, IT_COPPER_INGOT, IT_DIAMOND, IT_EGG, IT_EMERALD, IT_FEATHER, IT_FLESH, IT_GAPPLE, IT_GOLD_INGOT, IT_HELMET, IT_HOE_W, IT_IRON_INGOT, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_PORK_RAW, IT_PORKCHOP, IT_ROD, IT_SEEDS, IT_SHEARS, IT_SHOVEL_D, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SNOWBALL, IT_STEAK, IT_STICK, IT_SWORD_D, IT_SWORD_G, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LAVA, LEAVES, LOG, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_BLUE, WOOL_RED, WOOL_WHITE, isItem, nameOf } from './blocks';
 import { keys } from './player';
 import { makeIcon, selIdx, slots, updateHeld, updateHotbar } from './inventory';
 import { _setMouseL, _setMouseR, lockPointer, locked, overlayEl, releaseGameInput } from './input';
@@ -128,7 +128,74 @@ export function itemSpriteGeometry(id: number) {
   return geo;
 }
 const CREATIVE_ITEMS = [IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER, IT_WHEAT, IT_FLINT, IT_GLOWSTONE_DUST, IT_BOOK, IT_STRING, IT_ARROW, GRASS, DIRT, STONE, COBBLE, MOSS_COBBLE, STONE_BRICKS, SANDSTONE, OBSIDIAN, COAL_ORE, IRON_ORE, COPPER_ORE, GOLD_ORE, DIAMOND_ORE, EMERALD_ORE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, COPPER_BLOCK, EMERALD_BLOCK, QUARTZ, PLANKS, LOG, LEAVES, BOOKSHELF, GLASS, BRICKS, GLOWSTONE, SAND, GRAVEL, SNOW, ICE, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, WATER, LAVA, BEDROCK, CANDLE, TORCH, TALL_GRASS, DANDELION, POPPY, WHEAT, CHEST, FURNACE, BED, FARMLAND, IT_SWORD_W, IT_SWORD_S, IT_SWORD_I, IT_SWORD_G, IT_SWORD_D, IT_PICK_W, IT_PICK_S, IT_PICK_I, IT_PICK_G, IT_PICK_D, IT_AXE_I, IT_AXE_G, IT_AXE_D, IT_SHOVEL_W, IT_SHOVEL_S, IT_SHOVEL_I, IT_SHOVEL_G, IT_SHOVEL_D, IT_HOE_W, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, IT_APPLE, IT_GAPPLE, IT_BREAD, IT_PORK_RAW, IT_PORKCHOP, IT_BEEF_RAW, IT_STEAK, IT_CARROT, IT_POTATO, IT_BAKED_POTATO, IT_COD, IT_COD_COOKED, IT_FLESH, IT_BONE, IT_BONE_MEAL, IT_COAL, IT_IRON_INGOT, IT_GOLD_INGOT, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_STICK, IT_FEATHER, IT_LEATHER, IT_MUTTON_RAW, IT_MUTTON_COOKED, IT_CHICKEN_RAW, IT_CHICKEN_COOKED, IT_SNOWBALL, IT_EGG, IT_PEARL, IT_SHEARS, IT_ROD, IT_BUCKET, IT_BUCKET_W, IT_SEEDS, IT_BOW];
-for (const id of CREATIVE_ITEMS) {
+
+/* —— 创造库分类（C07）——
+ * 分类只决定「归到哪个标签页」，物品总表 CREATIVE_ITEMS 仍是唯一权威来源：
+ * 未列入任何分类的新物品会自动落到「材料」，因此新增物品不会从界面里消失。 */
+const CATEGORIES: Array<{ id: string; label: string; items: number[] }> = [
+  {
+    id: 'building', label: 'catBuilding', items: [
+      GRASS, DIRT, STONE, COBBLE, MOSS_COBBLE, STONE_BRICKS, SANDSTONE, BRICKS, PLANKS, LOG,
+      GLASS, QUARTZ, OBSIDIAN, BEDROCK, SAND, GRAVEL, SNOW, ICE,
+      IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, COPPER_BLOCK, EMERALD_BLOCK,
+    ],
+  },
+  {
+    id: 'nature', label: 'catNature', items: [
+      LEAVES, TALL_GRASS, DANDELION, POPPY, WHEAT, FARMLAND, PUMPKIN, WATER, LAVA,
+    ],
+  },
+  {
+    id: 'deco', label: 'catDeco', items: [
+      TORCH, CANDLE, GLOWSTONE, CHEST, FURNACE, BED, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE,
+    ],
+  },
+  {
+    id: 'tools', label: 'catTools', items: [
+      IT_PICK_W, IT_PICK_S, IT_PICK_I, IT_PICK_G, IT_PICK_D,
+      IT_AXE_I, IT_AXE_G, IT_AXE_D, IT_SHOVEL_W, IT_SHOVEL_S, IT_SHOVEL_I, IT_SHOVEL_G, IT_SHOVEL_D,
+      IT_HOE_W, IT_SHEARS, IT_BUCKET, IT_BUCKET_W, IT_ROD, IT_BOW, IT_ARROW,
+    ],
+  },
+  {
+    id: 'combat', label: 'catCombat', items: [
+      IT_SWORD_W, IT_SWORD_S, IT_SWORD_I, IT_SWORD_G, IT_SWORD_D,
+      IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS,
+      IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS,
+      IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS,
+      IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS,
+    ],
+  },
+  {
+    id: 'food', label: 'catFood', items: [
+      IT_APPLE, IT_GAPPLE, IT_BREAD, IT_PORK_RAW, IT_PORKCHOP, IT_BEEF_RAW, IT_STEAK,
+      IT_MUTTON_RAW, IT_MUTTON_COOKED, IT_CHICKEN_RAW, IT_CHICKEN_COOKED,
+      IT_CARROT, IT_POTATO, IT_BAKED_POTATO, IT_COD, IT_COD_COOKED, IT_FLESH,
+    ],
+  },
+  {
+    id: 'materials', label: 'catMaterials', items: [
+      IT_COAL, IT_IRON_INGOT, IT_GOLD_INGOT, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD,
+      IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER, COAL_ORE, IRON_ORE, COPPER_ORE, GOLD_ORE, DIAMOND_ORE, EMERALD_ORE,
+      IT_STICK, IT_FEATHER, IT_LEATHER, IT_STRING, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, IT_BONE, IT_BONE_MEAL,
+      IT_WHEAT, IT_SEEDS, IT_SNOWBALL, IT_EGG, IT_PEARL,
+    ],
+  },
+];
+/* 物品 → 分类索引（后写的分类覆盖先写的；未命中一律算「材料」） */
+const CAT_OF = new Map<number, string>();
+for (const c of CATEGORIES) for (const id of c.items) CAT_OF.set(id, c.id);
+function catOf(id: number): string { return CAT_OF.get(id) ?? 'materials'; }
+
+const invTabs = document.getElementById('invTabs') as HTMLElement | null;
+const invSearch = document.getElementById('invSearch') as HTMLInputElement | null;
+const invEmpty = document.getElementById('invEmpty') as HTMLElement | null;
+let activeCat = 'all';
+let invQuery = '';
+const slotCache = new Map<number, HTMLDivElement>();
+function creativeSlot(id: number) {
+  const cached = slotCache.get(id);
+  if (cached) return cached;
   const d = document.createElement('div');
   d.className = 'invSlot';
   d.title = nameOf(id);
@@ -146,7 +213,67 @@ for (const id of CREATIVE_ITEMS) {
   };
   d.addEventListener('click', choose);
   d.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
-  invGrid.appendChild(d);
+  slotCache.set(id, d);
+  return d;
+}
+function matchesQuery(id: number, q: string) {
+  if (!q) return true;
+  // 中文名（当前语言）+ 注册表里的英文名都能命中
+  const names = [nameOf(id), ITEMS[id]?.en ?? '', BLOCKS[id]?.en ?? ''];
+  return names.some(n => n.toLowerCase().includes(q));
+}
+function renderCreativeGrid() {
+  if (!invGrid) return;
+  const q = invQuery.trim().toLowerCase();
+  invGrid.innerHTML = '';
+  let n = 0;
+  for (const id of CREATIVE_ITEMS) {
+    if (activeCat !== 'all' && catOf(id) !== activeCat) continue;
+    if (!matchesQuery(id, q)) continue;
+    invGrid.appendChild(creativeSlot(id));
+    n++;
+  }
+  if (invEmpty) invEmpty.style.display = n ? 'none' : 'block';
+}
+function buildCreativeTabs() {
+  if (!invTabs) return;
+  const tabs: Array<{ id: string; text: string }> = [{ id: 'all', text: T('catAll') }];
+  for (const c of CATEGORIES) tabs.push({ id: c.id, text: T(c.label) });
+  for (const t of tabs) {
+    const b = document.createElement('div');
+    b.className = 'invTab' + (t.id === activeCat ? ' on' : '');
+    b.textContent = t.text;
+    b.setAttribute('role', 'button'); b.tabIndex = 0;
+    b.setAttribute('aria-label', t.text);
+    const pick = () => {
+      activeCat = t.id;
+      for (const el of invTabs.children) el.classList.toggle('on', (el as HTMLElement).textContent === t.text);
+      renderCreativeGrid();
+      sndClick();
+    };
+    b.addEventListener('click', pick);
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+    invTabs.appendChild(b);
+  }
+}
+buildCreativeTabs();
+renderCreativeGrid();
+if (invSearch) {
+  invSearch.placeholder = T('invSearch');
+  if (invEmpty) invEmpty.textContent = T('invEmpty');
+  invSearch.addEventListener('input', () => { invQuery = invSearch.value; renderCreativeGrid(); });
+  // 搜索框内按 Esc / E 直接关闭物品库（避免要先用鼠标移出输入框）
+  invSearch.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' || e.key === 'e' || e.key === 'E') {
+      e.preventDefault(); e.stopPropagation();
+      invSearch.blur();
+      closeInventory(false);
+    }
+  });
+}
+/** 当前创造库的筛选状态（测试钩子）。 */
+export function creativeFilterState() {
+  return { cat: activeCat, query: invQuery, visible: invGrid ? invGrid.children.length : 0 };
 }
 export function openInventory() {
   if (invOpen) return;

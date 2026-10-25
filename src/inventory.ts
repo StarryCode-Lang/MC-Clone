@@ -106,6 +106,16 @@ for (let i = 0; i < 9; i++) {
   slotEls.push({ el: d, cv, cnt });
 }
 let tooltipTimer = 0;
+/** 耐久条（官方 HUD：只在受损时显示，颜色由绿到红）。快捷栏与装备槽共用。 */
+export function drawDurability(g: CanvasRenderingContext2D, ratio: number) {
+  const p = Math.max(0, Math.min(1, ratio));
+  const x = 4, y = 42, w = 40;
+  g.fillStyle = 'rgba(0,0,0,0.75)';
+  g.fillRect(x, y, w, 4);
+  const fw = Math.max(1, Math.round(w * p));
+  g.fillStyle = `hsl(${Math.round(120 * p)},95%,42%)`;
+  g.fillRect(x, y + 1, fw, 2);
+}
 export function updateHotbar() {
   for (let i = 0; i < 9; i++) {
     const s = slots[i], e = slotEls[i];
@@ -121,10 +131,22 @@ export function updateHotbar() {
       }
       g.imageSmoothingEnabled = false;
       g.drawImage(icon, 0, 0);
+      // 耐久条：只在「有耐久且已受损」时显示
+      if (s.dur !== undefined) {
+        const maxDur = durabilityFor(s.type);
+        if (maxDur > 0 && s.dur < maxDur) drawDurability(g, s.dur / maxDur);
+      }
       e.cnt.textContent = String(s.count);
     } else e.cnt.textContent = '';
     e.el.classList.toggle('sel', i === selIdx);
   }
+}
+/** 选中物品的提示文字：受损的工具有官方 F3+H 风格的 剩余/最大 耐久。 */
+export function stackLabel(s: ItemStack | null): string {
+  if (!s) return '';
+  const maxDur = durabilityFor(s.type);
+  if (maxDur > 0 && s.dur !== undefined && s.dur < maxDur) return `${nameOf(s.type)} ${s.dur}/${maxDur}`;
+  return nameOf(s.type);
 }
 export let selectSlot = (i: number) => {
   if (i === selIdx) return;
@@ -132,7 +154,7 @@ export let selectSlot = (i: number) => {
   updateHotbar();
   const s = slots[i];
   if (s) {
-    tooltipEl.textContent = nameOf(s.type);
+    tooltipEl.textContent = stackLabel(s);
     tooltipEl.style.opacity = '1';
     clearTimeout(tooltipTimer);
     tooltipTimer = setTimeout(() => tooltipEl.style.opacity = '0', 1300);

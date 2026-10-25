@@ -1,5 +1,5 @@
 import { IT_ARROW, SOLID, LAVA } from './blocks';
-import { blockLoot, miningSeconds } from './mining';
+import { blockLoot, canHarvest, miningSeconds } from './mining';
 /* 我的世界 — 网页版
  * 挖掘 / 放置 / 攻击交互
  * 加载顺序见 index.html（依赖前序模块的全局符号）
@@ -9,7 +9,7 @@ import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBr
 import { AIR, BED, BLOCKS, CANDLE, CHEST, EAT_SECONDS, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf } from './blocks';
 import { getBlock, setBlock } from './world';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
-import { spawnArrow, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
+import { spawnArrow, burst, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
 import { player, keys } from './player';
 import { selIdx, slots, swing, swingT, updateHeld, updateHotbar } from './inventory';
 import { showToast } from './creative';
@@ -26,6 +26,7 @@ import { getLightRaw } from './lighting';
 import { bonemealAdvance, dropCropAbove } from './crops';
 import { attackStats, chargeProgress, chargeScale, isBreedFood } from './mobrules';
 import { addEffect } from './effects';
+import { addXp, blockXp } from './experience';
 import type { ItemStack } from './types';
 
 
@@ -113,6 +114,12 @@ export function breakBlock(hit: BreakHit) {
   if (isFarmland(hit.b)) dropCropAbove(hit.x, hit.y, hit.z); // 耕地被破坏：上方作物按常规掉落（官方规则）
   for (const drop of blockLoot(hit.b, heldItem())) {
     for (let i = 0; i < drop.count; i++) spawnDrop(hit.x + 0.5, hit.y + 0.3, hit.z + 0.5, drop.type);
+  }
+  // 挖矿经验（官方 Experience：煤矿 0–2、钻石/绿宝石矿 3–7；铁/金/铜矿的经验在熔炼时给）。
+  // 与掉落同一条门禁：工具不够等级时不掉物品，也不给经验。
+  {
+    const xp = canHarvest(hit.b, heldItem()) ? blockXp(hit.b) : 0;
+    if (xp > 0) { addXp(xp); burst(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, 0x8cf05a); }
   }
   spawnParticles(hit.x, hit.y, hit.z, B.tiles[0]);
   sndBreak(hit.b);

@@ -18,6 +18,7 @@ import { playTone, sndMobAt } from './audio';
 import { SKELETON, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, LOVE_SECONDS, canEnterLove, canPair, canShoot, grazeDelay, isBreedFood, meleeHitAllowed, mobBody, mobDrops, shearWool } from './mobrules';
 import { findPath } from './pathfind';
 import type { Vec3i } from './pathfind';
+import { addXp, mobXp } from './experience';
 
 
 /* ============================================================
@@ -422,6 +423,11 @@ export function updateMobs(dt: number) {
       }
       if (m.dying <= 0) {
         burst(m.pos.x, m.pos.y + 0.4, m.pos.z, 0xdddddd);
+        // 击杀经验（官方 Experience）：敌对生物 5 点、被动生物 1–3 点、幼崽 0 点
+        {
+          const xp = mobXp(m.type, m.baby === true);
+          if (xp > 0) { addXp(xp); burst(m.pos.x, m.pos.y + 0.6, m.pos.z, 0x8cf05a); }
+        }
         // 官方默认掉落（无抢夺附魔），见 mobrules.mobDrops：烧死掉熟肉、剪过毛的羊不掉羊毛；
         // 幼崽不掉落任何物品（官方行为）。
         if (!m.baby) for (const drop of mobDrops(m.type, Math.random, m.burned === true, m.sheared === true)) {

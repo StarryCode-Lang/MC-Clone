@@ -60,7 +60,12 @@ if (IS_TOUCH) {
     #touchRotate span { color:#c3ced5; font-size:14px; }
     @media (max-width:560px) {
       #hotbar { transform:translateX(-50%) scale(.70); transform-origin:bottom center; bottom:max(4px, env(safe-area-inset-bottom)); }
-      #tooltip { bottom:58px; }
+      #tooltip { bottom:118px; }
+      /* 经验条与状态行跟随缩小的快捷栏一起上移（触屏竖排 HUD 空间更紧） */
+      #xpBar { transform:translateX(-50%) scale(.70); transform-origin:bottom center;
+        bottom:max(46px, calc(env(safe-area-inset-bottom) + 44px)); }
+      #status { transform:translateX(-50%) scale(.82); transform-origin:bottom center;
+        bottom:max(70px, calc(env(safe-area-inset-bottom) + 66px)); }
       #invPanel, #chestPanel, #craftPanel, #furnacePanel { width:calc(100vw - 12px); max-width:calc(100vw - 12px);
         max-height:calc(100vh - 12px); box-sizing:border-box; padding:56px 8px 12px; overflow:auto; }
       #invGrid { grid-template-columns:repeat(6, 42px); gap:3px; }
@@ -85,6 +90,8 @@ if (IS_TOUCH) {
     }
     @media (max-height:500px) {
       #joyBase { width:112px; bottom:58px; }
+      #xpBar { bottom:max(38px, calc(env(safe-area-inset-bottom) + 36px)); }
+      #status { bottom:max(60px, calc(env(safe-area-inset-bottom) + 56px)); }
       #tBtnSprint { left:40px; bottom:176px; }
       #tBtnMine { right:84px; bottom:78px; }
       #tBtnUse { right:14px; bottom:58px; }

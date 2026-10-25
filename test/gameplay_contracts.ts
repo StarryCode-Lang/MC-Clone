@@ -7,6 +7,7 @@ import { _setFantasyWorld } from '../src/config';
 import * as M from '../src/mobrules';
 import * as P from '../src/pathfind';
 import * as A from '../src/armor';
+import * as X from '../src/experience';
 
 let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
@@ -294,6 +295,53 @@ check(!M.canPair({ type: 'cow', loveT: 5 }, { type: 'pig', loveT: 5 }, 7), 'diff
 check(!M.canPair({ type: 'cow', loveT: 5 }, { type: 'cow', loveT: 0 }, 7), 'one-sided love does not breed');
 check(!M.canPair({ type: 'cow', loveT: 5 }, { type: 'cow', loveT: 5 }, 9), 'pairing needs to be within 8 blocks');
 check(M.LOVE_SECONDS === 30 && M.BREED_COOLDOWN === 300 && M.BABY_GROW_SECONDS === 1200 && M.BABY_SCALE === 0.5, 'breeding timings match vanilla');
+
+/* ============ 经验与等级（官方 Experience / Smelting） ============ */
+// 升级所需：0–15 级 2L+7、16–30 级 5L−38、31+ 级 9L−158
+check(X.xpToNext(0) === 7 && X.xpToNext(15) === 37, 'level cost 2L+7 for levels 0-15');
+check(X.xpToNext(16) === 42 && X.xpToNext(30) === 112, 'level cost 5L-38 for levels 16-30');
+check(X.xpToNext(31) === 121 && X.xpToNext(40) === 202, 'level cost 9L-158 for levels 31+');
+// 累计：0–16 级 L²+6L、17–31 级 2.5L²−40.5L+360、32+ 级 4.5L²−162.5L+2220
+check(X.xpForLevel(0) === 0 && X.xpForLevel(1) === 7 && X.xpForLevel(16) === 352, 'cumulative xp levels 0-16');
+check(X.xpForLevel(17) === 394 && X.xpForLevel(31) === 1507, 'cumulative xp levels 17-31');
+check(X.xpForLevel(32) === 1628 && X.xpForLevel(40) === 2920, 'cumulative xp levels 32+');
+// 反解与累计必须互为逆：到级边界正好升级，边界前 1 点仍是上一级
+for (let L = 0; L <= 40; L++) {
+  check(X.levelFromXp(X.xpForLevel(L)) === L, 'levelFromXp at boundary ' + L);
+  if (L > 0) check(X.levelFromXp(X.xpForLevel(L) - 1) === L - 1, 'levelFromXp just below level ' + L);
+}
+check(X.levelFromXp(0) === 0 && X.levelFromXp(-5) === 0, 'no xp is level 0');
+{
+  const p = X.levelProgress(X.xpForLevel(12) + 5);
+  check(p.level === 12 && p.into === 5 && p.need === X.xpToNext(12), 'level progress reports into/need');
+}
+// 死亡掉落 7×等级，上限 100
+check(X.xpDeathDrop(0) === 0 && X.xpDeathDrop(5) === 35 && X.xpDeathDrop(14) === 98, 'death drops 7 per level');
+check(X.xpDeathDrop(15) === 100 && X.xpDeathDrop(60) === 100, 'death drop caps at 100 points');
+// 挖矿经验：煤矿 0–2、钻石/绿宝石矿 3–7，铁/金/铜矿挖矿不给经验
+check(X.blockXp(B.COAL_ORE, () => 0) === 0 && X.blockXp(B.COAL_ORE, () => 0.999) === 2, 'coal ore gives 0-2 xp');
+check(X.blockXp(B.DIAMOND_ORE, () => 0) === 3 && X.blockXp(B.DIAMOND_ORE, () => 0.999) === 7, 'diamond ore gives 3-7 xp');
+check(X.blockXp(B.EMERALD_ORE, () => 0) === 3 && X.blockXp(B.EMERALD_ORE, () => 0.999) === 7, 'emerald ore gives 3-7 xp');
+check(X.blockXp(B.IRON_ORE) === 0 && X.blockXp(B.GOLD_ORE) === 0 && X.blockXp(B.COPPER_ORE) === 0,
+  'iron/gold/copper ore give xp when smelted, not mined');
+check(X.blockXp(B.STONE) === 0 && X.blockXp(B.COBBLE) === 0, 'plain blocks give no xp');
+// 击杀经验：敌对 5、被动 1–3、幼崽 0
+check(X.mobXp('zombie') === 5 && X.mobXp('skeleton') === 5, 'hostile mobs give 5 xp');
+check(X.mobXp('cow', false, () => 0) === 1 && X.mobXp('cow', false, () => 0.999) === 3, 'passive mobs give 1-3 xp');
+check(X.mobXp('cow', true) === 0 && X.mobXp('zombie', true) === 0, 'baby animals give no xp');
+// 熔炼经验：矿物→锭 0.7/1.0、食物 0.35、其它 0.1
+check(X.smeltXp(B.IT_RAW_IRON) === 0.7 && X.smeltXp(B.IT_IRON_INGOT) === 0 && X.smeltXp(B.IRON_ORE) === 0.7,
+  'iron smelting gives 0.7 xp');
+check(X.smeltXp(B.GOLD_ORE) === 1 && X.smeltXp(B.IT_RAW_GOLD) === 1, 'gold smelting gives 1.0 xp');
+check(X.smeltXp(B.SAND) === 0.1 && X.smeltXp(B.COBBLE) === 0.1, 'glass/stone smelting gives 0.1 xp');
+check(X.smeltXp(B.IT_BEEF_RAW) === 0.35 && X.smeltXp(B.IT_POTATO) === 0.35, 'cooking food gives 0.35 xp');
+// 小数经验累加器：10 次 0.1 正好 1 点
+X.setXpTotal(0);
+let acc = 0;
+for (let i = 0; i < 10; i++) acc += X.addXp(0.1);
+check(acc === 1 && X.xpTotal === 1, 'fractional smelting xp accumulates to whole points');
+check(X.addXp(0) === 0 && X.addXp(-3) === 0, 'non-positive xp is ignored');
+X.setXpTotal(0);
 
 _setFantasyWorld(false);
 check(crystalCenter(0,0) === null && ringCenter(0,0) === null,'natural world has no fantasy landmarks');

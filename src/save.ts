@@ -25,6 +25,7 @@ import { deserializeFluidFlow, serializeFluidFlow } from './fluid';
 import type { SaveData, SerializedEntity, SerializedSlot } from './types';
 import { revisionStillCurrent, saveContentFingerprint, writeIndexedRecord } from './save_transaction';
 import { createSaveBackup, parseSaveBackup, type SaveBackup, type WorldSlot } from './save_backup';
+import { setXpTotal, xpTotal } from './experience';
 
 const SAVE_VER = 2;
 const SLOT_NAME = FANTASY_WORLD ? 'default' : 'natural-v1';
@@ -114,6 +115,7 @@ function buildSave(): SaveData {
       x: player.pos.x, y: player.pos.y, z: player.pos.z,
       yaw: player.yaw, pitch: player.pitch,
       health: player.health, hunger: player.hunger, saturation: player.saturation, air: player.air,
+      xp: xpTotal,
     },
     inv: serializeSlots(slots),
     armor: serializeSlots(armorSlots),
@@ -266,6 +268,8 @@ export function applySaveData(d: unknown) {
     // 饱和度：旧档无该字段按原版初始值 5；任何时候不超过饥饿值（官方 Hunger）
     player.saturation = Math.min(player.hunger, d.player.saturation ?? 5);
     player.air = d.player.air ?? 10;
+    // 经验：旧档无该字段 → 0（迁移语义）
+    setXpTotal(d.player.xp ?? 0);
   }
   const inv = deserializeSlots(d.inv);
   for (let i = 0; i < 9; i++) {

@@ -14,8 +14,8 @@
 | 流送与缓存 | `stream.ts`、`cache.ts`、`chunkcodec.ts` | worker 调度、IndexedDB 缓存和压缩 |
 | 渲染与画面 | `render.ts`、`weather.ts`、`fx.ts`、`wonder_fx.ts` | 天空、天气、材质、粒子与奇观微光 |
 | 玩家与交互 | `player.ts`、`input.ts`、`interaction.ts`、`targeting.ts` | 移动、碰撞、飞行、准星和方块交互 |
-| 玩法系统 | `inventory.ts`、`crafting.ts`、`mining.ts`、`furnace.ts`、`chest.ts`、`fluid.ts` | 物品、合成、采集、熔炼、容器和流体 |
-| 生物与状态 | `entities.ts`、`survival.ts`、`save.ts`、`savedata.ts` | 生物、生命饥饿、世界存档和迁移 |
+| 玩法系统 | `inventory.ts`、`crafting.ts`、`mining.ts`、`furnace.ts`、`chest.ts`、`fluid.ts`、`experience.ts` | 物品、合成、采集、熔炼、容器、流体与经验等级 |
+| 生物与状态 | `entities.ts`、`survival.ts`、`armor.ts`、`effects.ts`、`save.ts`、`savedata.ts` | 生物、生命饥饿、护甲、状态效果、世界存档和迁移 |
 | 界面与设备 | `creative.ts`、`creative_icon_data.ts`、`menus.ts`、`map.ts`、`touch.ts`、`audio.ts` | 物品库 UI/状态、静态像素图标数据、菜单、地图、触屏和声音 |
 | 启动与审计入口 | `main.ts`、`renderer_boot.ts`、`debug_boot.ts`、`autotest.ts`、`bench.ts`、`demo.ts` | 启动协调、渲染失败处理、调试面、浏览器回归、基准和演示场景 |
 | 角色模型 | `steve.ts` | 第三人称角色与手持模型，不参与地图/背包状态管理 |
