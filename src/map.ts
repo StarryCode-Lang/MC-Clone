@@ -19,7 +19,6 @@ export let mapOpen = false;
 export let mapBase: HTMLCanvasElement | null = null;
 export let mapCenter = { x: 0, z: 0 };
 export let mapIcons: MapIcon[] = [];
-export let borderT = 0;
 const explored = new Map(); // "cx,cz" → 已探索区块（无限世界）
 let exploredCenter = '';
 let lastMapDrawAt = 0;
@@ -187,9 +186,15 @@ function returnToSpawn() {
   showToast(T('toastSpawn'));
 }
 /* —— HUD 小罗盘（右上角，指向出生点 + 方位）—— */
+/* 每帧全量重绘 72×72 画布曾是纯浪费：朝向 / 位置不变时画面逐位相同。
+   按「量化朝向 + 量化位置 + 语言」脏检查，静止时零绘制（主菜单背景同样受益）。 */
+let _compassKey = '';
 export function drawHUDCompass() {
   const cv = document.getElementById('compass') as HTMLCanvasElement;
   if (!cv) return;
+  const key = (Math.round(player.yaw * 120)) + '|' + (Math.round(player.pos.x * 2)) + '|' + (Math.round(player.pos.z * 2)) + '|' + lang;
+  if (key === _compassKey) return;
+  _compassKey = key;
   const g = cv.getContext('2d');
   if (!g) return;
   g.clearRect(0, 0, 72, 72);
@@ -222,7 +227,6 @@ export function drawHUDCompass() {
   g.restore();
 }
 document.getElementById('btnSpawn')?.addEventListener('click', () => { returnToSpawn(); });
-export { armR, headPivot, updateSteve } from './steve';
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */
 export function _setMapOpen(v: boolean) { mapOpen = v; }

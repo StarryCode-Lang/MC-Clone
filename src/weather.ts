@@ -18,7 +18,19 @@ export let weather: WeatherName = 'sunny', weatherT = 40;
 const clearFogNear = () => RD * 16 * (FANTASY_WORLD ? 1.38 : 1.15);
 const clearFogFar = () => RD * 16 * 2.3;
 export const wCur: WeatherState = { fogN: clearFogNear(), fogF: clearFogFar(), cloudO: FANTASY_WORLD ? 0.72 : 0.85, dim: 1, rain: 0, snow: 0, gray: 0 };
+/* 天气目标状态只由 (天气名, 视距) 决定，两种输入都极少变化。
+   这里做记忆化：每帧的插值循环复用同一目标对象，不再分配。 */
+const WEATHER_KEYS = ['fogN', 'fogF', 'cloudO', 'dim', 'rain', 'snow', 'gray'] as const;
+const targetCache = new Map<string, WeatherState>();
 export function weatherTarget(w: string): WeatherState {
+  const ck = w + ':' + RD;
+  const hit = targetCache.get(ck);
+  if (hit) return hit;
+  const tg = computeWeatherTarget(w);
+  targetCache.set(ck, tg);
+  return tg;
+}
+function computeWeatherTarget(w: string): WeatherState {
   switch (w) {
     case 'cloudy': return { fogN: RD * 16 * (FANTASY_WORLD ? 1.18 : 1.05), fogF: RD * 16 * 2.05, cloudO: 0.95, dim: 0.9, rain: 0, snow: 0, gray: 0.3 };
     case 'fog': return { fogN: 10, fogF: 60, cloudO: 0.9, dim: 0.85, rain: 0, snow: 0, gray: 0.55 };
@@ -39,7 +51,7 @@ export function updateWeather(dt: number) {
   }
   const tg = weatherTarget(weather);
   const k = Math.min(1, dt * 0.5);
-  for (const key of ['fogN', 'fogF', 'cloudO', 'dim', 'rain', 'snow', 'gray'] as Array<keyof WeatherState>) wCur[key] += (tg[key] - wCur[key]) * k;
+  for (const key of WEATHER_KEYS) wCur[key] += (tg[key] - wCur[key]) * k;
 }
 // 降水粒子：雨 = 竖线段，雪 = 点状雪花（绕相机循环下落）
 const RN = 700;        // 雨线全量（减弱动效时按 drawRange 只更新/绘制前 RN_RM 条）

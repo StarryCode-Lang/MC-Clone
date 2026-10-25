@@ -405,32 +405,51 @@ function buildHorizonTile(t: HorizonGroup) {
   if (t.mesh) deps.registerCullMesh(t.mesh, originX + 128, originZ + 128);
   if (t.wmesh) deps.registerCullMesh(t.wmesh, originX + 128, originZ + 128);
 }
+/* want 集合只随「玩家所在区块 / 视距」变化（约每走 16 格一次）。
+   之前每帧重建 ~700 个字符串键 + Set，是稳定的分配垃圾来源；
+   现在键不变时复用平行数组（键 / hx / hz），逐帧循环只做已有键的 Map 读取。 */
+const wantKeys: string[] = [], wantHx: number[] = [], wantHz: number[] = [];
+let wantSet: Set<string> | null = null;
+let wantKeyCache = '';
 function rebuildHorizonTiles(budgetMs = 7) {
   const hr = RD * 2.25; // 地平线覆盖 2.25×RD（解析层无区块生成成本，铺满整个远景）
   const pcx = player.pos.x / 16, pcz = player.pos.z / 16;
-  const hx0 = Math.floor((pcx - hr) / HZ_CELL), hx1 = Math.floor((pcx + hr) / HZ_CELL);
-  const hz0 = Math.floor((pcz - hr) / HZ_CELL), hz1 = Math.floor((pcz + hr) / HZ_CELL);
-  const want = new Set<string>();
+  const pcxI = Math.floor(pcx), pczI = Math.floor(pcz);
+  const wantKey = pcxI + ',' + pczI + ',' + RD;
+  const wantChanged = wantKey !== wantKeyCache;
+  if (wantChanged) {
+    wantKeyCache = wantKey;
+    wantKeys.length = 0; wantHx.length = 0; wantHz.length = 0;
+    const hx0 = Math.floor((pcx - hr) / HZ_CELL), hx1 = Math.floor((pcx + hr) / HZ_CELL);
+    const hz0 = Math.floor((pcz - hr) / HZ_CELL), hz1 = Math.floor((pcz + hr) / HZ_CELL);
+    for (let hz = hz0; hz <= hz1; hz++) for (let hx = hx0; hx <= hx1; hx++) {
+      const d = Math.hypot(hx * HZ_CELL + HZ_CELL / 2 - pcx, hz * HZ_CELL + HZ_CELL / 2 - pcz);
+      if (d > hr + HZ_CELL / 2) continue;
+      wantKeys.push(hx + ',' + hz); wantHx.push(hx); wantHz.push(hz);
+    }
+    wantSet = new Set(wantKeys);
+  }
   const todo: Array<[number, number, number, HorizonGroup | null]> = []; // [距离, hx, hz, 已建瓦片或 null]
-  for (let hz = hz0; hz <= hz1; hz++) for (let hx = hx0; hx <= hx1; hx++) {
+  for (let i = 0; i < wantKeys.length; i++) {
+    const k = wantKeys[i], hx = wantHx[i], hz = wantHz[i];
     const d = Math.hypot(hx * HZ_CELL + HZ_CELL / 2 - pcx, hz * HZ_CELL + HZ_CELL / 2 - pcz);
-    if (d > hr + HZ_CELL / 2) continue;
-    want.add(hx + ',' + hz);
-    const ex = hzGroups.get(hx + ',' + hz);
+    const ex = hzGroups.get(k);
     // 玩家跨区块移动后，核心范围内的旧替身遮罩必须重算；只标记与 9×9 核心相交的瓦片。
-    if (ex && (ex.focusCx !== Math.floor(pcx) || ex.focusCz !== Math.floor(pcz))) {
+    if (ex && (ex.focusCx !== pcxI || ex.focusCz !== pczI)) {
       const minCx = hx * HZ_CELL, minCz = hz * HZ_CELL;
       const maxCx = minCx + HZ_CELL - 1, maxCz = minCz + HZ_CELL - 1;
-      if (maxCx >= Math.floor(pcx) - coreRadius && minCx <= Math.floor(pcx) + coreRadius
-        && maxCz >= Math.floor(pcz) - coreRadius && minCz <= Math.floor(pcz) + coreRadius) ex.dirty = true;
+      if (maxCx >= pcxI - coreRadius && minCx <= pcxI + coreRadius
+        && maxCz >= pczI - coreRadius && minCz <= pczI + coreRadius) ex.dirty = true;
     }
     if (!ex || ex.dirty) todo.push([d, hx, hz, ex || null]);
   }
-  for (const [k, t] of hzGroups) { // 移出范围的瓦片释放
-    if (want.has(k)) continue;
-    if (t.mesh) { recycleTerrainMesh(t.mesh); t.mesh = null; }
-    if (t.wmesh) { recycleTerrainMesh(t.wmesh); t.wmesh = null; }
-    hzGroups.delete(k);
+  if (wantChanged && wantSet) {
+    for (const [k, t] of hzGroups) { // 移出范围的瓦片释放
+      if (wantSet.has(k)) continue;
+      if (t.mesh) { recycleTerrainMesh(t.mesh); t.mesh = null; }
+      if (t.wmesh) { recycleTerrainMesh(t.wmesh); t.wmesh = null; }
+      hzGroups.delete(k);
+    }
   }
   if (!todo.length) return;
   todo.sort((a, b) => a[0] - b[0]); // 纯距离优先：玩家身边的脏瓦片必须立即重建（新瓦片在远处，晚几帧无碍）

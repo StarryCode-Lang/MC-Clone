@@ -17,12 +17,11 @@ export const CHUNK_BYTES = CHUNK_X * CHUNK_Z * CHUNK_Y; // 131072
 
 const VERSION_RLE = 1;
 
-function writeVarint(out: number[], v: number) {
-  while (v >= 0x80) { out.push((v & 0x7f) | 0x80); v >>>= 7; }
-  out.push(v);
-}
+/* RLE 游程暂存（[paletteIdx, count, ...]）：模块级复用，编码路径零中间分配。
+ * 最坏情况（逐字节交替）run 数 = CHUNK_BYTES，因此容量取 2×CHUNK_BYTES 个 i32（1MB）。 */
+const RUN_SCRATCH = new Int32Array(CHUNK_BYTES * 2);
 
-/** 调色板 + RLE 压缩。返回（可能原样的）Uint8Array，无损。 */
+/** 调色板 + RLE 压缩。返回（可能原样的）Uint8Array，无损；输出字节与旧 number[] 实现逐位一致。 */
 export function encodeChunk(src: Uint8Array): Uint8Array {
   if (src.length !== CHUNK_BYTES) return src; // 非标准尺寸：不动
   // maxYHint：跳过数组扫描的近似 —— 从高到低找第一个非零
@@ -33,33 +32,43 @@ export function encodeChunk(src: Uint8Array): Uint8Array {
       if (src[base + i] !== 0) { maxYHint = y + 1; break outer; }
     }
   }
-  // 调色板
+  // 调色板 + 游程（写入复用暂存，避免旧实现里可达数十万元素的 number[] 分配）
   const palette: number[] = [];
   const paletteIdx = new Int32Array(256).fill(-1);
-  const runs: number[] = []; // [paletteIdx, count, ...]
+  let runCount = 0;
   let v = src[0], run = 1;
   for (let i = 1; i < src.length; i++) {
     const b = src[i];
     if (b === v) { run++; continue; }
     let pi = paletteIdx[v];
     if (pi < 0) { pi = palette.length; paletteIdx[v] = pi; palette.push(v); }
-    runs.push(pi, run);
+    RUN_SCRATCH[runCount * 2] = pi; RUN_SCRATCH[runCount * 2 + 1] = run; runCount++;
     v = b; run = 1;
   }
   let pi = paletteIdx[v];
   if (pi < 0) { pi = palette.length; paletteIdx[v] = pi; palette.push(v); }
-  runs.push(pi, run);
+  RUN_SCRATCH[runCount * 2] = pi; RUN_SCRATCH[runCount * 2 + 1] = run; runCount++;
   if (palette.length > 255) return src; // 调色板溢出：回退原样
-  // 组装
-  const out: number[] = [VERSION_RLE, maxYHint & 0xff, (maxYHint >>> 8) & 0xff, palette.length];
-  for (let i = 0; i < palette.length; i++) out.push(palette[i]);
-  for (let i = 0; i < runs.length; i += 2) {
-    out.push(runs[i]);
-    writeVarint(out, runs[i + 1]);
+  // 精确计算输出长度后一次分配（varint ≤ 3 字节：count 最大 = CHUNK_BYTES = 0x20000）
+  let payload = 0;
+  for (let r = 0; r < runCount; r++) {
+    const c = RUN_SCRATCH[r * 2 + 1];
+    payload += 1 + (c < 0x80 ? 1 : c < 0x4000 ? 2 : 3);
   }
-  const packed = Uint8Array.from(out);
-  if (packed.length >= CHUNK_BYTES) return src; // 不划算：回退原样
-  return packed;
+  const total = 4 + palette.length + payload;
+  if (total >= CHUNK_BYTES) return src; // 不划算：回退原样
+  // 组装
+  const out = new Uint8Array(total);
+  out[0] = VERSION_RLE; out[1] = maxYHint & 0xff; out[2] = (maxYHint >>> 8) & 0xff; out[3] = palette.length;
+  let o = 4;
+  for (let i = 0; i < palette.length; i++) out[o++] = palette[i];
+  for (let r = 0; r < runCount; r++) {
+    out[o++] = RUN_SCRATCH[r * 2];
+    let c = RUN_SCRATCH[r * 2 + 1];
+    while (c >= 0x80) { out[o++] = (c & 0x7f) | 0x80; c >>>= 7; }
+    out[o++] = c;
+  }
+  return out;
 }
 
 /** 解压。接受压缩格式与旧版原始数据，返回长度为 CHUNK_BYTES 的新 Uint8Array。 */

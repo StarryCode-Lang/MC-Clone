@@ -524,12 +524,6 @@ export function dropChunkState(key: string) {
   stream.inflightGen.delete(key);
 }
 
-// gen 完成队列取空（保留兼容导出：泵已内置于 pumpGenDone）
-export function drainGenDone(): string[] {
-  const d = stream.genDone.slice();
-  stream.genDone.length = 0;
-  return d;
-}
 // 网格派发失败入重试队列
 export function meshQueuePush(key: string) {
   if (!stream.meshQueued.has(key)) { stream.meshQueued.add(key); stream.meshQueue.push(key); }
