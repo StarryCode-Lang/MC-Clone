@@ -3,6 +3,7 @@
 // 并校验物品栏 / 箱子内容物 / 熔炉状态 / 实体快照编解码。Node >=23.6 原生类型剥离。
 const { serializeEdits, deserializeEdits, serializeSlots, deserializeSlots,
   serializeFurnaces, deserializeFurnaces, serializeEntities, deserializeEntities,
+  serializeEffects, deserializeEffects,
   validateSaveData } = await import('../src/savedata.ts');
 const { createSaveBackup, parseSaveBackup } = await import('../src/save_backup.ts');
 
@@ -173,6 +174,92 @@ else console.log('PASS full save snapshot (JSON-stable, ver 2)');
   const legacy = { ver: 1, seed: 1337, edits: {} };
   if (deserializeFurnaces(legacy.furnaces).size !== 0 || deserializeEntities(legacy.entities).length !== 0) fail('ver1 migration');
   else console.log('PASS ver1 → ver2 migration (furnaces empty, entities regenerate)');
+}
+
+// ---- 6b. 熔炉待领经验持久化（第 7 元素；0 时省略保持旧形状）----
+{
+  const m = new Map([
+    ['1,65,-4', { i: null, f: { type: 118, count: 2 }, o: { type: 136, count: 3 }, prog: 2.13, burn: 4.2, burnMax: 80, xp: 2.1 }],
+    ['9,70,9', { i: null, f: null, o: null, prog: 0, burn: 0, burnMax: 1, xp: 0 }],
+  ]);
+  const ser = serializeFurnaces(m);
+  const back = deserializeFurnaces(JSON.parse(JSON.stringify(ser)));
+  const a = back.get('1,65,-4'), b = back.get('9,70,9');
+  const ok6b = ser['1,65,-4'].length === 7 && Math.abs(a.xp - 2.1) < 1e-9
+    && ser['9,70,9'].length === 6 && b.xp === undefined
+    && JSON.stringify(serializeFurnaces(back)) === JSON.stringify(ser);
+  if (!ok6b) fail('furnace xp roundtrip');
+  else console.log('PASS furnace xp roundtrip (7th element, zero omitted)');
+  // 旧档 6 元素 → xp 缺省；7 元素负值/8 元素由校验拒绝
+  const legacy6 = deserializeFurnaces({ '1,2,3': [0, 0, 0, 1, 2, 80] });
+  const badLen = deserializeFurnaces({ '1,2,3': [0, 0, 0, 1, 2, 80, 1, 1] });
+  const badXp = [
+    { ...validCursorSave, furnaces: { '1,2,3': [0, 0, 0, 1, 2, 80, -0.5] } },
+    { ...validCursorSave, furnaces: { '1,2,3': [0, 0, 0, 1, 2, 80, 1, 1] } },
+  ];
+  if (legacy6.get('1,2,3').xp !== undefined || badLen.size !== 0 || !badXp.every(s => !validateSaveData(s))) fail('furnace xp schema');
+  else console.log('PASS furnace xp schema (legacy 6 accepted, negative/8-length rejected)');
+}
+
+// ---- 6c. 状态效果持久化（[[id, amp, 剩余秒], ...]）----
+{
+  const ser = serializeEffects([{ id: 'poison', amp: 0, t: 4.2 }, { id: 'regeneration', amp: 1, t: 3 }, { id: '', amp: 0, t: 9 }, { id: 'absorption', amp: 0, t: 0 }]);
+  const back = deserializeEffects(JSON.parse(JSON.stringify(ser)));
+  const ok6c = ser.length === 2 && ser[0][0] === 'poison' && ser[0][1] === 0 && Math.abs(ser[0][2] - 4.2) < 1e-9
+    && back.length === 2 && back[1].id === 'regeneration' && back[1].amp === 1 && back[1].t === 3;
+  if (!ok6c) fail('effects roundtrip');
+  else console.log('PASS effects roundtrip (invalid entries dropped)');
+  // 坏输入（长度、类型、amp 越界、t 非正）与 schema 校验
+  const bad = deserializeEffects([['poison'], ['poison', 0, 5, 5], ['', 0, 5], ['poison', -1, 5], ['poison', 256, 5], ['poison', 0, 0], ['poison', 0, NaN], 'x', null]);
+  const badSaves = [
+    { ...validCursorSave, effects: [['poison', -1, 5]] },
+    { ...validCursorSave, effects: [['poison', 0, 0]] },
+    { ...validCursorSave, effects: [['poison', 0]] },
+    { ...validCursorSave, effects: 'x' },
+  ];
+  if (bad.length !== 0 || badSaves.some(s => validateSaveData(s)) || !validateSaveData({ ...validCursorSave, effects: [['regeneration', 2, 12.5]] })) fail('effects schema');
+  else console.log('PASS effects schema (amp 0..255, t in (0,1e6], cap 32)');
+}
+
+
+// ---- 6d. 附魔槽位（长度 4 = [type, count, dur|null, ench]；旧档 2/3 长度不变）----
+{
+  const plain = serializeSlots([null, { type: 103, count: 1, dur: 59 }, { type: 12, count: 5 }]);
+  const enchanted = serializeSlots([{ type: 105, count: 1, dur: 40, ench: [1, 3, 3, 2] }]);
+  const enchNoDur = serializeSlots([{ type: 118, count: 3, ench: [0, 1] }]);
+  const back = deserializeSlots(JSON.parse(JSON.stringify([...plain, ...enchanted, ...enchNoDur])), 5);
+  const ok6d = plain[0] === 0 && plain[1].length === 3 && plain[2].length === 2
+    && enchanted[0].length === 4 && enchanted[0][2] === 40 && JSON.stringify(enchanted[0][3]) === '[1,3,3,2]'
+    && enchNoDur[0].length === 4 && enchNoDur[0][2] === null
+    && back[1].dur === 59 && back[2].dur === undefined
+    && JSON.stringify(back[3].ench) === '[1,3,3,2]' && back[3].dur === 40
+    && JSON.stringify(back[4].ench) === '[0,1]' && back[4].dur === undefined;
+  if (!ok6d) fail('enchanted slot roundtrip');
+  else console.log('PASS enchanted slot roundtrip (length 4, null dur, legacy 2/3 unchanged)');
+  // 坏输入：奇数长度附魔、等级越界、空数组、非数组、5 元素
+  const bad = [
+    [105, 1, 40, [1]],
+    [105, 1, 40, [1, 9]],
+    [105, 1, 40, []],
+    [105, 1, 40, 'x'],
+    [105, 1, 40, [1, 3], 7],
+    [105, 1, null],
+  ];
+  const badSlots = deserializeSlots(bad, bad.length);
+  const badSaves = [
+    { ...validCursorSave, inv: [[105, 1, 40, [1, 9]], 0, 0, 0, 0, 0, 0, 0, 0] },
+    { ...validCursorSave, inv: [[105, 1, 40, [1]], 0, 0, 0, 0, 0, 0, 0, 0] },
+    { ...validCursorSave, inv: [[105, 1, 40, [1, 3, 2]], 0, 0, 0, 0, 0, 0, 0, 0] },
+  ];
+  if (badSlots.some(v => v !== null) || badSaves.some(s => validateSaveData(s))
+    || !validateSaveData({ ...validCursorSave, inv: [[105, 1, 40, [1, 3]], 0, 0, 0, 0, 0, 0, 0, 0] })) fail('enchanted slot schema');
+  else console.log('PASS enchanted slot schema (levels 1..5, even pairs, cap 4 enchantments)');
+  // 熔炉槽位复用同一编码：附魔工具进熔炉（燃料）也要往返一致
+  const fm = new Map([['2,64,2', { i: { type: 105, count: 1, dur: 12, ench: [1, 2] }, f: null, o: null, prog: 0, burn: 0, burnMax: 1 }]]);
+  const fback = deserializeFurnaces(JSON.parse(JSON.stringify(serializeFurnaces(fm))));
+  const f = fback.get('2,64,2');
+  if (!f || f.i.dur !== 12 || JSON.stringify(f.i.ench) !== '[1,2]') fail('furnace enchanted slot roundtrip');
+  else console.log('PASS furnace enchanted slot roundtrip');
 }
 
 // ---- 7. 实体快照往返 + 就近截断 ----

@@ -11,6 +11,7 @@ import { closeInventory, invOpen, openInventory, setCreative, showToast } from '
 import { mapOpen, toggleMap } from './map';
 import { _setPlaceTimer, camDir, fireHeldBow } from './interaction';
 import { chestOpen, closeChest } from './chest';
+import { closeEnchanting, enchantingOpen } from './enchanting';
 import { closeCrafting, isCraftOpen, openCrafting } from './crafting';
 import { markGameStarted } from './save';
 import { initAudio } from './audio';
@@ -23,6 +24,8 @@ import { markSaveDirty } from './savedata';
    INPUT
 ============================================================ */
 export let locked = false, mouseL = false, mouseR = false;
+export let pickQueued = false; // 中键选取方块：mousedown 置位，updateInteraction 消费（_consumePick）
+export function _consumePick() { pickQueued = false; }
 export let lastWTap = 0, sprintLatch = false; // 双击 W 疾跑
 export const overlayEl = document.getElementById('overlay') as HTMLElement;
 const crosshairEl = document.getElementById('crosshair') as HTMLElement;
@@ -48,6 +51,7 @@ export function releaseGameInput(showPause = false) {
   locked = false;
   setGameCursor(false);
   mouseL = mouseR = false;
+  pickQueued = false;
   lastWTap = 0;
   sprintLatch = false;
   _setPlaceTimer(0);
@@ -76,7 +80,7 @@ document.addEventListener('pointerlockchange', () => {
     enterGameInput();
   } else {
     releaseGameInput(false);
-    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || globalThis.__furnaceOpen || dead || mapOpen) ? 'none' : 'flex';
+    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || globalThis.__furnaceOpen || enchantingOpen || dead || mapOpen) ? 'none' : 'flex';
     if (!invOpen) {
       const bp = document.getElementById('btnPlay');
       if (bp) {
@@ -95,6 +99,7 @@ document.addEventListener('mousemove', e => {
 document.addEventListener('mousedown', e => {
   if (!locked) return;
   if (e.button === 0) { mouseL = true; }
+  else if (e.button === 1) { e.preventDefault(); pickQueued = true; } // 官方创造键位：中键选取方块（阻止中键自动滚动）
   if (e.button === 2) { mouseR = true; _setPlaceTimer(0); }
 });
 document.addEventListener('mouseup', e => {
@@ -112,6 +117,11 @@ document.addEventListener('keydown', e => {
   const code = KEY_ALIAS[e.code] || e.code;
   if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ControlLeft'].includes(code)) e.preventDefault();
   if (code === 'F3') { e.preventDefault(); if (debugEl) debugEl.style.display = debugEl.style.display === 'none' ? 'block' : 'none'; return; }
+  // 附魔台界面打开时：E / Esc 关闭
+  if (enchantingOpen) {
+    if (code === 'KeyE' || code === 'Escape') closeEnchanting();
+    return;
+  }
   // 箱子界面打开时：E / Esc 关闭
   if (chestOpen) {
     if (code === 'KeyE' || code === 'Escape') closeChest();

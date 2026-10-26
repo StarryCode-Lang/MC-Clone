@@ -8,11 +8,12 @@
  * - 饥饿 Hunger：每 tick 增加 exhaustion 0.005 × 等级 → 每秒 0.1 点 exhaustion，
  *   4 点 exhaustion 折 1 点饥饿值，因此每秒约 0.025 点饥饿（本项目直接用 drainFood 折算）。
  *
- * 边界：效果不写入存档（重载后清空）；没有 HUD 图标与粒子，只在调试行显示；
- * 未实现抗性/跳跃提升/速度等其余效果，也没有牛奶清除与药水来源。
+ * 边界：没有 HUD 图标与粒子，只在调试行显示；未实现抗性/跳跃提升/速度等其余效果，
+ * 也没有牛奶清除与药水来源。效果随存档持久化（[id, amp, 剩余秒]；吸收点数不单独存，重载按等级恢复满额）。
  */
 import { creative, dead } from './config';
 import { drainFood, player } from './player';
+import { deserializeEffects, markSaveDirty, serializeEffects } from './savedata';
 
 export interface ActiveEffect { id: string; t: number; amp: number }
 
@@ -43,6 +44,7 @@ export function addEffect(id: string, seconds: number, amp = 0) {
     tickT[id] = 0;
   }
   if (id === 'absorption') absorption = Math.max(absorption, absorptionFor(amp));
+  markSaveDirty(); // 效果增删要落档（重载不再清空）
 }
 
 export function clearEffects() {
@@ -82,6 +84,7 @@ export function updateEffects(dt: number) {
       if (e.id === 'absorption') absorption = 0;
       activeEffects.splice(i, 1);
       delete tickT[e.id];
+      markSaveDirty();
       continue;
     }
     if (e.id === 'poison') {
@@ -107,3 +110,10 @@ export function updateEffects(dt: number) {
 export function effectSummary() {
   return activeEffects.map(e => `${e.id}${e.amp > 0 ? ' ' + (e.amp + 1) : ''} ${e.t.toFixed(0)}s`).join(', ');
 }
+
+/* —— 存档序列化 / 恢复（save.ts 经全局钩子调用，避免循环导入；与 furnace.ts 同一模式）—— */
+globalThis.__effectsSerializer = () => serializeEffects(activeEffects);
+globalThis.__effectsRestorer = (arr: unknown) => {
+  clearEffects();
+  for (const e of deserializeEffects(arr)) addEffect(e.id, e.t, e.amp);
+};

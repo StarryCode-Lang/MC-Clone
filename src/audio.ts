@@ -125,6 +125,11 @@ export function sndPlace() { playNoise(0.09, 'lowpass', 600, 0.13); playTone(150
 export function sndSplash(v?: number) { playNoise(0.32, 'bandpass', 520, 0.22 * (v === undefined ? 1 : v), 0.8, 1500); }
 export function sndLand(v: number) { playNoise(0.12, 'lowpass', 320, Math.min(0.25, v / 55)); }
 export function sndClick() { playTone(880, 0.05, 'square', 0.045); }
+export function sndChest(open: boolean) {
+  // 官方 chest.open/close 是木质闩锁声：带通噪声 + 低频滑音近似（开盖下滑、关盖上滑）
+  playNoise(0.16, 'bandpass', open ? 400 : 300, 0.09, 1.4, open ? 240 : 360);
+  playTone(open ? 190 : 150, 0.16, 'triangle', 0.05, open ? 140 : 200);
+}
 function startAmbient(context: AudioContext, master: GainNode) {
   // 持续的风声（低通噪声 + 慢速调制）
   const wind = context.createBufferSource();

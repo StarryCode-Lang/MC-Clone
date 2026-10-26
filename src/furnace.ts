@@ -55,7 +55,7 @@ export function isFuel(type: number) { return FUELS.has(type); }
 /* ============================================================
    熔炉状态存储
 ============================================================ */
-export const furnaceState = new Map<string, FurnaceSave>(); // "x,y,z" → { i, f, o, prog, burn, burnMax }
+export const furnaceState = new Map<string, FurnaceSave>(); // "x,y,z" → { i, f, o, prog, burn, burnMax, xp? }（xp = 待领经验，随存档持久化）
 const fkeyOf = (x: number, y: number, z: number) => x + ',' + y + ',' + z;
 export function getFurnace(x: number, y: number, z: number): FurnaceSave {
   const k = fkeyOf(x, y, z);

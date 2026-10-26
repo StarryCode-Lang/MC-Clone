@@ -1009,3 +1009,38 @@ export function genChunkData(cx: number, cz: number): Uint8Array {
   stampSpawnSanctuary(data, cx, cz);
   return data;
 }
+
+/* —— 奇观世界新档出生锚点 ——
+ * 奇观世界地标稀疏（cell 192-512），默认出生 (8.5, 50, 8.5) 第一眼往往只有普通地形。
+ * 这里扫描附近的奇观地标（含小型：金字塔/巨石阵/巫师塔/遗迹等），取最近的，
+ * 出生在其边缘外 min(ext+24, 160) 格的地表上、面朝地标 —— 只影响没有存档的新世界；
+ * 扫描不到（理论上不会）返回 null，保持默认出生。 */
+export function wonderSpawnAnchor(px = 8.5, pz = 8.5): { x: number; y: number; z: number; yaw: number } | null {
+  if (!FANTASY_WORLD) return null;
+  let best = { x: 0, z: 0, d2: Infinity, ext: 0 }; // 哨兵 d2 = Infinity：避免闭包赋值导致的 TS 收窄问题
+  const scan = (cell: number, ext: number, fn: (rx: number, rz: number) => StructureCenter | null) => {
+    const r0x = Math.floor((px - 2 * cell) / cell), r1x = Math.floor((px + 2 * cell) / cell);
+    const r0z = Math.floor((pz - 2 * cell) / cell), r1z = Math.floor((pz + 2 * cell) / cell);
+    for (let rz = r0z; rz <= r1z; rz++) for (let rx = r0x; rx <= r1x; rx++) {
+      const s = fn(rx, rz);
+      if (!s) continue;
+      const d2 = (s.x - px) ** 2 + (s.z - pz) ** 2;
+      if (d2 < best.d2) best = { x: s.x, z: s.z, d2, ext };
+    }
+  };
+  scan(72, 24, ruinCenter); scan(160, 48, skyCenter); scan(64, 22, dungeonCenter);
+  scan(144, 46, pyramidCenter); scan(96, 30, circleCenter); scan(128, 22, wizardCenter);
+  scan(320, 120, citadelCenter); scan(320, 36, colossusCenter); scan(400, 126, ringCenter);
+  scan(192, 182, wonderCenter); scan(288, 216, zigguratCenter); scan(448, 400, continentCenter); scan(512, 216, crystalCenter);
+  if (!Number.isFinite(best.d2)) return null;
+  const off = Math.min(best.ext + 24, 160); // 巨型结构（神庙/巨陆/水晶群）也最多站到 160 格外，保证在地标近旁
+  // 东西南北四个候选站位：取第一个不在水里的（地表高于海面 +1）
+  for (const [dx, dz] of [[0, off], [off, 0], [-off, 0], [0, -off]]) {
+    const sx = best.x + dx, sz = best.z + dz;
+    const h = heightAt(sx, sz);
+    if (h <= SEA + 1) continue;
+    const yaw = Math.atan2(-(best.x - sx), -(best.z - sz)); // 面朝地标（camDir 语义：yaw = atan2(-dx, -dz)）
+    return { x: sx + 0.5, y: h + 1.02, z: sz + 0.5, yaw };
+  }
+  return null;
+}

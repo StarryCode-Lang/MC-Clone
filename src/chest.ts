@@ -4,7 +4,8 @@ import { IT_STRING } from './blocks';
  * 内容物按方块坐标存储（Map "x,y,z" → 27 格数组），由存档系统持久化。
  * 世界生成（巨构/村庄）的宝箱首次打开时按原有战利品表填充。
  */
-import { IT_APPLE, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isChest } from './blocks';
+import { IT_APPLE, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isChest, maxStackFor } from './blocks';
+import { sameItem } from './enchants';
 import { getBlock } from './world';
 import { T } from './config';
 import { hideChestLid, showChestLid } from './chest_lid';
@@ -12,8 +13,8 @@ import { slots, updateHeld, updateHotbar } from './inventory';
 import { iconFor } from './creative';
 import { keys, player } from './player';
 import { _setMouseL, _setMouseR, lockPointer, overlayEl, releaseGameInput } from './input';
-import { markSaveDirty } from './savedata';
-import { sndClick } from './audio';
+import { deserializeSlots, markSaveDirty, serializeSlots } from './savedata';
+import { sndChest, sndClick } from './audio';
 import { spawnDrop } from './fx';
 import type { SerializedSlot } from './types';
 import { transferStack } from './stack_ops';
@@ -84,7 +85,8 @@ export function dropChestContents(x: number, y: number, z: number) {
 /* —— 存档序列化 / 恢复（save.ts 经全局钩子调用，避免循环导入）—— */
 export function serializeChests() {
   const out: Record<string, SerializedSlot[]> = {};
-  for (const [k, arr] of chestContents) out[k] = arr.map(s => (s ? [s.type, s.count] : 0));
+  // 走 savedata 的统一槽位编码：箱子里的工具/盔甲要保留耐久与附魔（旧实现只存 type/count，读档即丢）
+  for (const [k, arr] of chestContents) out[k] = serializeSlots(arr);
   return out;
 }
 export function restoreChests(obj: unknown) {
@@ -92,7 +94,7 @@ export function restoreChests(obj: unknown) {
   if (!obj || typeof obj !== 'object') return;
   for (const [k, arr] of Object.entries(obj)) {
     if (!Array.isArray(arr)) continue;
-    chestContents.set(k, arr.map((e: unknown) => (Array.isArray(e) && e.length === 2 && Number.isFinite(e[0]) && Number.isFinite(e[1]) ? { type: Number(e[0]), count: Number(e[1]) } : null)));
+    chestContents.set(k, deserializeSlots(arr, arr.length));
   }
 }
 globalThis.__chestSerializer = serializeChests;
@@ -191,8 +193,10 @@ document.addEventListener('mousemove', (e) => {
 /* —— 堆叠工具：同类型可合并（上限 64）—— */
 function mergeInto(dst: Stack | null, s: Stack): Stack | null {
   if (!dst) return s;
-  if (dst.type === s.type && dst.count < 64) {
-    const move = Math.min(64 - dst.count, s.count);
+  // 同类才合并；上限按注册表（工具/盔甲 maxStack=1，不能叠成 2）；附魔不同的同种物品也不合并
+  const limit = maxStackFor(s.type);
+  if (sameItem(dst, s) && limit > 1 && dst.count < limit) {
+    const move = Math.min(limit - dst.count, s.count);
     dst.count += move; s.count -= move;
   }
   return s.count > 0 ? s : null;
@@ -258,6 +262,7 @@ export function openChest(x: number, y: number, z: number, blockId = CHEST) {
     viewSize = SINGLE_SLOTS;
   }
   chestOpen = true;
+  sndChest(true); // 开盖闩锁声（替代通用点击声）
   const titleEl = document.getElementById('chestTitleEl');
   if (titleEl) titleEl.textContent = T(partner ? 'largeChestTitle' : 'chestTitle');
   showChestLid(x, y, z, blockId, partner); // 开盖动画（独立小网格，与容器状态同步；大箱子用宽盖）
@@ -274,6 +279,7 @@ export function chestViewState() {
 export function closeChest(backToPause = false) {
   if (!chestOpen) return;
   chestOpen = false;
+  sndChest(false);
   hideChestLid();
   // 手里没放回去的堆：先尝试放回箱子/快捷栏，否则就地掉落
   if (cursorStack) {

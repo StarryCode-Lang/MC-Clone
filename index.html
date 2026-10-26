@@ -100,12 +100,12 @@
   #invPanel .invHint { color:#9a9aa8; font-size:12px; }
 
   /* 箱子容器界面 / 合成界面（复用物品库面板样式） */
-  #chestPanel, #craftPanel { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  #chestPanel, #craftPanel, #enchantPanel { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
     display:none; flex-direction:column; align-items:center; gap:10px; padding:16px 20px;
     background:rgba(16,18,26,0.93); border:2px solid #565a6e; border-radius:8px;
     pointer-events:auto; z-index:21; max-height:86vh; overflow:auto; }
-  #chestPanel.open, #craftPanel.open { display:flex; }
-  #chestPanel .invTitle, #craftPanel .invTitle { color:#fff; font-size:15px; font-weight:700; letter-spacing:3px; }
+  #chestPanel.open, #craftPanel.open, #enchantPanel.open { display:flex; }
+  #chestPanel .invTitle, #craftPanel .invTitle, #enchantPanel .invTitle { color:#fff; font-size:15px; font-weight:700; letter-spacing:3px; }
   #chestGrid { display:grid; grid-template-columns:repeat(9,54px); gap:4px; }
   #chestInvRow { display:grid; grid-template-columns:repeat(9,54px); gap:4px; margin-top:4px; }
   #chestCursor { position:fixed; width:40px; height:40px; pointer-events:none; z-index:60;
@@ -125,7 +125,23 @@
   .craftRow canvas { width:36px; height:36px; image-rendering:pixelated; }
   .craftRow .cName { color:#fff; font-size:14px; font-weight:600; min-width:96px; }
   .craftRow .cCost { color:#9a9aa8; font-size:12px; }
-  #chestPanel .invHint, #craftPanel .invHint { color:#9a9aa8; font-size:12px; }
+  #chestPanel .invHint, #craftPanel .invHint, #enchantPanel .invHint { color:#9a9aa8; font-size:12px; }
+  /* 附魔台：物品格 + 书架信息 + 3 个附魔选项 */
+  #enchantTop { display:flex; align-items:center; gap:14px; }
+  #enchantSlot { width:54px; height:54px; background:rgba(0,0,0,0.45); border:2px solid #5a5a5a;
+    position:relative; cursor:pointer; }
+  #enchantSlot:hover { border-color:#fff; }
+  #enchantSlot canvas { width:50px; height:50px; image-rendering:pixelated; }
+  #enchantInfo { color:#cfcfd8; font-size:13px; line-height:1.6; min-width:180px; }
+  #enchantInfo b { color:#8fe0ff; }
+  #enchantOffers { display:flex; flex-direction:column; gap:6px; }
+  .enchantRow { display:flex; align-items:center; justify-content:space-between; gap:16px;
+    min-width:360px; padding:8px 12px; background:rgba(0,0,0,0.42); border:2px solid #5a5a5a;
+    color:#fff; font-size:14px; cursor:pointer; }
+  .enchantRow:hover { border-color:#fff; background:rgba(255,255,255,0.12); }
+  .enchantRow.no { opacity:0.4; cursor:default; }
+  .enchantRow .eName { font-weight:600; }
+  .enchantRow .eCost { color:#8fe0ff; font-size:13px; white-space:nowrap; }
 
   /* 入睡黑屏渐隐 */
   #sleepFade { position:absolute; inset:0; background:#000; opacity:0; pointer-events:none;
@@ -210,6 +226,15 @@
     <div class="invHint" id="chestHintEl">点击取放 · Shift+点击 快速移动 · E / Esc 关闭</div>
   </div>
   <canvas id="chestCursor" width="40" height="40"></canvas>
+  <div id="enchantPanel">
+    <div class="invTitle" id="enchantTitleEl">附 魔 台</div>
+    <div id="enchantTop">
+      <div id="enchantSlot" role="button" tabindex="0"></div>
+      <div id="enchantInfo"></div>
+    </div>
+    <div id="enchantOffers"></div>
+    <div class="invHint" id="enchantHintEl">点击物品格放入 / 取回 · 点击选项消耗经验等级 · E / Esc 关闭</div>
+  </div>
   <div id="craftPanel">
     <div class="invTitle" id="craftTitleEl">合 成</div>
     <div id="armorSlots"></div>

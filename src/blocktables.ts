@@ -43,6 +43,8 @@ export const FURNACE_LIT = 91, FURNACE_LIT_PX = 92, FURNACE_LIT_NX = 93, FURNACE
  * 既有 BED(46) 保持「床脚、朝 +z」语义（旧存档与旧放置路径继续有效）。 */
 export const BED_HEAD = 95, BED_HEAD_PX = 96, BED_HEAD_NX = 97, BED_HEAD_NZ = 98;
 export const BED_PX = 99, BED_NX = 100, BED_NZ = 101;
+/* ---- 附魔台（102；仅玩家放置，gen 表不含；无朝向，方块本身不发光）---- */
+export const ENCHANTING_TABLE = 102;
 
 /** 熔炉燃烧态（任意朝向）。 */
 export const isLitFurnace = (t: number): boolean => t >= FURNACE_LIT && t <= FURNACE_LIT_NZ;
@@ -180,6 +182,7 @@ export const OPAQUE_IDS = [
   CHEST_PX, CHEST_NX, CHEST_NZ, // 箱子朝向（C02）
   FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, // 熔炉燃烧态（C02）
   BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, // 双格床（C02）
+  ENCHANTING_TABLE, // 附魔台
   ...Array.from({ length: 8 }, (_, i) => FARMLAND + i), // 耕地湿度 0-7（整格实心简化）
 ];
 export const OPAQUE_SET = new Set(OPAQUE_IDS);

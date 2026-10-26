@@ -1,9 +1,10 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
-import { AUTOTEST, H, PH, PW, T, _setCreative, _setFlying, _setLastPC, _setPendingIdx, creative, dayTime, settings } from './config';
-import { AIR, BED, BED_HEAD_PX, BED_PX, BLOCKS, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, IRON_ORE, IT_APPLE, IT_CARROT, IT_COAL, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, POTATO_S0, POTATO_S7, PLANKS, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
+import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setFlying, _setLastPC, _setPendingIdx, creative, dayTime, settings } from './config';
+import { AIR, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, IRON_ORE, IT_APPLE, IT_CARROT, IT_COAL, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, POTATO_S0, POTATO_S7, PLANKS, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
+import { raycast } from './targeting';
 import { buildChunkMesh, disposeMeshGeo } from './mesher';
 import { terrainMeshPoolStats } from './mesh_pool';
 import { camera, scene } from './render';
@@ -13,7 +14,8 @@ import { SPAWN, drainFood, isSolid, keys, physicsStep, player } from './player';
 import { addItem, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
 import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
 import { hasLOS, feedMob, killMob, mobModelStats, mobs, restoreMobs, serializeMobs, shearMob, spawnMobAt, updateMobs } from './entities';
-import { breakBlock, tryPlace, updateInteraction } from './interaction';
+import { breakBlock, tryPickBlock, tryPlace, updateInteraction } from './interaction';
+import { closeEnchanting, enchantChoose, enchantPut, enchantState, openEnchanting } from './enchanting';
 import { blockLoot } from './mining';
 import { deleteFurnaceRecord, getFurnace, updateFurnaces } from './furnace';
 import { chestContents, chestOpen, chestViewState, closeChest, dropChestContents, openChest } from './chest';
@@ -29,7 +31,7 @@ import { headPivot } from './steve';
 import { damage } from './survival';
 import { mobDrops } from './mobrules';
 import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, updateEffects } from './effects';
-import { addXp, levelFromXp, setXpTotal, updateXpUI, xpTotal } from './experience';
+import { addXp, levelFromXp, setXpTotal, updateXpUI, xpForLevel as xpForLevelCheck, xpTotal } from './experience';
 import { closeInventory, creativeFilterState, openInventory } from './creative';
 import { closeCrafting, openCrafting } from './crafting';
 
@@ -1099,6 +1101,84 @@ export function createAutotest(): (() => Promise<void>) | null {
       log('craft-status',
         stickStatus.includes('2') && swordStatus.includes('钻石'),
         `stick="${stickStatus}" sword="${swordStatus}"`);
+    }
+    // 35. 中键选取方块（pick block）：创造替换手持格、朝向变体归一、生存仅切换已有格。
+    // 无头环境主循环可能不跑（渲染器未就绪）且 Pointer Lock 被拒 → locked=false，
+    // 因此不走事件派发，直接以 raycast 命中调用 tryPickBlock（与其它测试同一风格）。
+    {
+      const prev = slots.slice(), prevSel = selIdx, prevCreative = creative;
+      const prevYaw = player.yaw, prevPitch = player.pitch;
+      const slotAt = (i: number) => slots[i]; // 经函数读取，绕开 TS 对索引赋值后的元素收窄
+      const px = Math.floor(player.pos.x), pz = Math.floor(player.pos.z);
+      const ty = Math.floor(player.pos.y + EYE);
+      const tx = px, tz = pz - 2; // yaw=0/pitch=0 → camDir=(0,0,-1)，目标在眼前 2 格
+      player.yaw = 0; player.pitch = 0;
+      const eyeHit = () => raycast(player.pos.x, player.pos.y + EYE, player.pos.z, 0, 0, -1, REACH);
+      selectSlot(8); slots[8] = null; updateHotbar();
+      setBlock(tx, ty, tz, STONE);
+      _setCreative(true); // autotest 默认生存模式：创造分支须显式开启
+      tryPickBlock(eyeHit());
+      const picked = slotAt(8)?.type === STONE;
+      setBlock(tx, ty, tz, FURNACE_NX); // 朝向变体 → 应归一为 FURNACE
+      tryPickBlock(eyeHit());
+      const norm = slotAt(8)?.type === FURNACE;
+      _setCreative(false); // 生存：快捷栏已有该物品 → 选中那一格；没有 → 不变
+      for (let i = 0; i < 9; i++) slots[i] = null;
+      slots[3] = { type: STONE, count: 64 };
+      updateHotbar(); selectSlot(0);
+      setBlock(tx, ty, tz, STONE);
+      tryPickBlock(eyeHit());
+      const surv = selIdx === 3;
+      slots[0] = null; updateHotbar(); selectSlot(0); // 无该物品：保持原格（官方生存行为）
+      const survMiss = selIdx === 0;
+      setBlock(tx, ty, tz, AIR);
+      for (let i = 0; i < 9; i++) slots[i] = prev[i];
+      selectSlot(prevSel); _setCreative(prevCreative);
+      player.yaw = prevYaw; player.pitch = prevPitch;
+      updateHotbar(); updateHeld();
+      log('pick-block', picked && norm && surv && survMiss,
+        `picked=${picked} norm=${norm} surv=${surv} miss=${survMiss}`);
+    }
+    // 36. 附魔台：书架提供附魔之力、3 个选项消耗 1/2/3 级、附魔写进物品、关闭时交还物品。
+    {
+      const prev = slots.slice(), prevSel = selIdx;
+      const bx = Math.floor(player.pos.x) + 6, bz = Math.floor(player.pos.z) + 6;
+      const by = Math.floor(player.pos.y) + 2;
+      setBlock(bx, by, bz, ENCHANTING_TABLE);
+      // 官方布局：水平 ±2 格、0..+1 层（计数上限 15）
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        if (dx === 0 && dz === 0) continue;
+        setBlock(bx + dx, by, bz + dz, BOOKSHELF);
+        setBlock(bx + dx, by + 1, bz + dz, BOOKSHELF);
+      }
+      setXpTotal(0); addXp(xpForLevelCheck(45)); // 45 级：15 书架时第三槽固定 30 级
+      openEnchanting(bx, by, bz);
+      const st0 = enchantState();
+      enchantPut(IT_PICK_D, 1, 1561);
+      const st1 = enchantState();
+      const before = st1.level;
+      enchantChoose(2); // 第 3 个选项：15 书架时固定消耗 30 级
+      const st2 = enchantState();
+      const ench = st2.item?.ench ?? [];
+      const gained = ench.length >= 2;
+      const spent = st1.level - st2.level;
+      closeEnchanting();
+      const back = slots.some(s => s?.type === IT_PICK_D && (s.ench?.length ?? 0) >= 2);
+      // 清理
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        if (dx === 0 && dz === 0) continue;
+        setBlock(bx + dx, by, bz + dz, AIR);
+        setBlock(bx + dx, by + 1, bz + dz, AIR);
+      }
+      setBlock(bx, by, bz, AIR);
+      for (let i = 0; i < 9; i++) slots[i] = prev[i];
+      selectSlot(prevSel); updateHotbar(); updateHeld();
+      setXpTotal(0);
+      log('enchant',
+        st0.power === 15 && st1.offers.length === 3 && st1.offers.every((o, i) => o.lapis === i + 1)
+          && st1.offers[2].cost === 30 && st1.offers[0].cost <= st1.offers[1].cost && st1.offers[1].cost <= st1.offers[2].cost
+          && st1.offers.some(o => o.enchants.length > 0) && gained && spent === st1.offers[2].cost && back,
+        `power=${st0.power} costs=${st1.offers.map(o => o.cost).join('/')} ench=[${ench.join(',')}] lv=${before}->${st2.level} back=${back}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

@@ -2,7 +2,8 @@ import { SEED_STORAGE_KEY, WORLDGEN_VERSION } from './config';
 /* 我的世界 — 网页版
  * 存档系统：IndexedDB（库名 mc-saves，store slots，键 = 存档名，默认 "default"）
  * 持久化：玩家状态（位置/朝向/血量/饥饿/氧气/物品栏/创造标记/重生点）+ 昼夜时间 + 天气
- *          + 全部区块玩家编辑（chunkEdits）+ 箱子内容物 + 熔炉状态 + 实体快照 + 流体流动层级 + 世界种子（保证区块再生一致）
+ *          + 全部区块玩家编辑（chunkEdits）+ 箱子内容物 + 熔炉状态（含待领经验）+ 实体快照
+ *          + 流体流动层级 + 状态效果 + 世界种子（保证区块再生一致）
  * 写入策略：每 30s 定时保存 + pagehide / visibilitychange(hidden) 兜底；
  *          setBlock 等高频事件只置脏标记（savedata.markSaveDirty），绝不每帧序列化。
  * 版本：ver 2（2026-09）—— 新增 furnaces / entities 字段；
@@ -20,9 +21,9 @@ import { slots, selIdx } from './inventory';
 import { armorSlots, setArmorSlots } from './armor';
 import { maxStackFor, durabilityFor } from './blocks';
 import { weather, weatherTarget, wCur, _setWeather, _setWeatherT } from './weather';
-import { clearSaveDirty, deserializeEdits, deserializeSlots, markSaveDirty, saveDirty, saveRevision, serializeEdits, serializeSlots, validateSaveData } from './savedata';
+import { clearSaveDirty, deserializeEdits, deserializeSlots, markSaveDirty, saveDirty, saveRevision, serializeEdits, serializeSlot, serializeSlots, validateSaveData } from './savedata';
 import { deserializeFluidFlow, serializeFluidFlow } from './fluid';
-import type { SaveData, SerializedEntity, SerializedSlot } from './types';
+import type { SaveData, SerializedEffect, SerializedEntity, SerializedSlot } from './types';
 import { revisionStillCurrent, saveContentFingerprint, writeIndexedRecord } from './save_transaction';
 import { createSaveBackup, parseSaveBackup, type SaveBackup, type WorldSlot } from './save_backup';
 import { setXpTotal, xpTotal } from './experience';
@@ -98,12 +99,19 @@ function buildSave(): SaveData {
     const ser = globalThis.__mobSerializer;
     if (ser) entities = ser();
   } catch (e) { /* 忽略 */ }
+  let effects: SerializedEffect[] = [];
+  try {
+    // 状态效果（effects.ts 提供，同样经全局钩子注册）
+    const ser = globalThis.__effectsSerializer;
+    if (ser) effects = ser();
+  } catch (e) { /* 忽略 */ }
   let cursorStack: SerializedSlot | null = null;
   try {
     const hooks = globalThis.__containerCursorSerializers;
     if (Array.isArray(hooks)) for (const hook of hooks) {
       const s = hook();
-      if (s) { cursorStack = [s.type, s.count]; break; }
+      // 用统一槽位编码：光标上的工具/盔甲要保留耐久与附魔（旧实现只存 type/count，读档后满耐久且掉附魔）
+      if (s) { cursorStack = serializeSlot(s); break; }
     }
   } catch (e) { /* 忽略 */ }
   return {
@@ -129,6 +137,7 @@ function buildSave(): SaveData {
     furnaces,
     entities,
     fluid: serializeFluidFlow(),
+    effects,
     cursorStack,
   };
 }
@@ -257,6 +266,8 @@ export function applySaveData(d: unknown) {
   try { globalThis.__mobRestorer?.(d.entities); } catch (e) { /* 忽略 */ }
   // 流体流动层级（旧档/无字段 → 空表，重载后此前的流动格按源处理）
   deserializeFluidFlow(d.fluid);
+  // 状态效果（effects.ts 注册的恢复钩子；旧档/无字段 → 效果清空，与旧行为一致）
+  try { globalThis.__effectsRestorer?.(d.effects); } catch (e) { /* 忽略 */ }
   // 玩家状态
   if (d.player) {
     player.pos.set(d.player.x, d.player.y, d.player.z);

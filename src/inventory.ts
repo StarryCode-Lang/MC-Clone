@@ -3,8 +3,9 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { _setAttackT } from './config';
+import { _setAttackT, lang } from './config';
 import { BLOCKS, CANDLE, ITEMS, isItem, isPlant, isTorch, maxStackFor, durabilityFor, nameOf } from './blocks';
+import { itemEnchantLabel } from './enchants';
 import { atlasCanvas, tileUV } from './atlas';
 import { FACES, matOpaque } from './mesher';
 import { camera } from './render';
@@ -144,9 +145,12 @@ export function updateHotbar() {
 /** 选中物品的提示文字：受损的工具有官方 F3+H 风格的 剩余/最大 耐久。 */
 export function stackLabel(s: ItemStack | null): string {
   if (!s) return '';
+  // 附魔后缀（官方 tooltip 把附魔列在物品名下方；这里拼在同一行，保持气泡单行）
+  const ench = itemEnchantLabel(s, lang === 'en');
+  const suffix = ench ? ` · ${ench}` : '';
   const maxDur = durabilityFor(s.type);
-  if (maxDur > 0 && s.dur !== undefined && s.dur < maxDur) return `${nameOf(s.type)} ${s.dur}/${maxDur}`;
-  return nameOf(s.type);
+  if (maxDur > 0 && s.dur !== undefined && s.dur < maxDur) return `${nameOf(s.type)} ${s.dur}/${maxDur}${suffix}`;
+  return nameOf(s.type) + suffix;
 }
 export let selectSlot = (i: number) => {
   if (i === selIdx) return;

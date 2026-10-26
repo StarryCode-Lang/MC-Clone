@@ -229,6 +229,12 @@ await refreshSaveMenu();
     for (const s of takePendingCursorDrops()) for (let i = 0; i < s.count; i++) spawnDrop(player.pos.x, player.pos.y + 0.5, player.pos.z, s.type, 0, 0, 0.5);
     updateHotbar(); updateHeld();
     selectSlot(pendingSavedSelection);
+  } else if (FANTASY_WORLD) {
+    // 奇观世界新档：出生在最近的奇观地标旁、面朝它（第一眼就是奇观而不是普通地形）。
+    // 动态 import：worldgen 只在此分支加载，不进主包（生成常规走 worker/wasm）。
+    const { wonderSpawnAnchor } = await import('./worldgen');
+    const a = wonderSpawnAnchor();
+    if (a) { player.pos.set(a.x, a.y, a.z); player.yaw = a.yaw; }
   }
 }
 // worker 池：gen/mesh 移出主线程（不可用或失败时自动回退主线程同步路径；pool=0 强制关闭）

@@ -1,10 +1,11 @@
-import type { ItemStack, SerializedEntity, SerializedFurnace, SerializedSlot } from './types';
+import type { ItemStack, SerializedEffect, SerializedEntity, SerializedFurnace, SerializedSlot } from './types';
 import type { Object3D } from 'three';
 import type { GameDebugSurface } from './types';
 
 type ChestSerializer = () => Record<string, SerializedSlot[]>;
 type FurnaceSerializer = () => Record<string, SerializedFurnace>;
 type MobSerializer = () => SerializedEntity[];
+type EffectsSerializer = () => SerializedEffect[];
 type ContainerCursorSerializer = () => ItemStack | null;
 type TouchDebugSurface = {
   state: () => Record<string, unknown>;
@@ -24,6 +25,8 @@ declare global {
     __furnaceRestorer?: (value: unknown) => void;
     __mobSerializer?: MobSerializer;
     __mobRestorer?: (value: unknown) => void;
+    __effectsSerializer?: EffectsSerializer;
+    __effectsRestorer?: (value: unknown) => void;
     __containerCursorSerializers?: ContainerCursorSerializer[];
     __furnaceOpen?: boolean;
     __wasmCheck?: { len: number; sum: number };
@@ -40,6 +43,8 @@ declare global {
   var __furnaceRestorer: ((value: unknown) => void) | undefined;
   var __mobSerializer: MobSerializer | undefined;
   var __mobRestorer: ((value: unknown) => void) | undefined;
+  var __effectsSerializer: EffectsSerializer | undefined;
+  var __effectsRestorer: ((value: unknown) => void) | undefined;
   var __containerCursorSerializers: ContainerCursorSerializer[] | undefined;
   var __furnaceOpen: boolean | undefined;
   var __wasmCheck: { len: number; sum: number } | undefined;

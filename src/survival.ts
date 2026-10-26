@@ -14,7 +14,7 @@ import { target } from './interaction';
 import { playNoise, playTone, sndHurt } from './audio';
 import { markSaveDirty } from './savedata';
 import { absorbDamage, effectSummary } from './effects';
-import { armorApplies, armorPoints, damageAfterArmor, wearArmor } from './armor';
+import { armorApplies, armorPoints, damageAfterArmor, enchantProtectionMultiplier, wearArmor } from './armor';
 import { resetXp } from './experience';
 
 
@@ -27,7 +27,8 @@ export function damage(n: number, cause: string) {
   // 溺水与饥饿不被护甲减免，也不消耗耐久。
   if (armorApplies(cause) && armorPoints() > 0) {
     const broken = wearArmor(n);
-    n = Math.max(0.5, Math.round(damageAfterArmor(n) * 2) / 2); // 半颗心（1 点）粒度
+    // 护甲点数减伤 × 保护附魔减伤（官方两套独立计算，结果相乘）
+    n = Math.max(0.5, Math.round(damageAfterArmor(n) * enchantProtectionMultiplier() * 2) / 2); // 半颗心（1 点）粒度
     if (broken.length) {
       updateHeldArmorVisuals();
       playNoise(0.12, 'highpass', 1800, 0.1);

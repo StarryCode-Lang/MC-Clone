@@ -6,21 +6,23 @@ import { blockLoot, canHarvest, miningSeconds } from './mining';
  */
 import * as THREE from 'three';
 import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, attackCd, creative, dayTime, lastCreativeBreak } from './config';
-import { AIR, BED, BLOCKS, CANDLE, CHEST, EAT_SECONDS, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf } from './blocks';
+import { AIR, BED, BLOCKS, CANDLE, CHEST, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT } from './blocks';
 import { getBlock, setBlock } from './world';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
 import { spawnArrow, burst, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
 import { player, keys } from './player';
-import { selIdx, slots, swing, swingT, updateHeld, updateHotbar } from './inventory';
+import { selIdx, slots, selectSlot, swing, swingT, updateHeld, updateHotbar } from './inventory';
 import { showToast } from './creative';
 import { heldItem } from './menus';
 import { killMob, pickMob, shearMob, feedMob } from './entities';
 import { armorSlotOf, equipArmor } from './armor';
-import { mouseL, mouseR } from './input';
+import { mouseL, mouseR, pickQueued, _consumePick } from './input';
 import { chestContents, chestOpen, closeChest, dropChestContents, openChest } from './chest';
 import { deleteFurnaceRecord, dropFurnaceContents, furnaceOpen, closeFurnace, openFurnace } from './furnace';
+import { closeEnchanting, enchantingOpen, openEnchanting } from './enchanting';
 import { setRespawnPos } from './player';
 import { markSaveDirty } from './savedata';
+import { ENCH_EFFICIENCY, ENCH_SHARPNESS, ENCH_UNBREAKING, enchLevelOf, efficiencyMultiplier, sharpnessBonus, unbreakingSave } from './enchants';
 import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPlace } from './audio';
 import { getLightRaw } from './lighting';
 import { bonemealAdvance, dropCropAbove } from './crops';
@@ -47,6 +49,7 @@ function damageTool(): void {
   if (creative) return;
   const s = slots[selIdx];
   if (!s || s.dur === undefined || s.dur <= 0) return;
+  if (unbreakingSave(enchLevelOf(s, ENCH_UNBREAKING))) return; // 耐久附魔：按 1/(等级+1) 概率免掉这次损耗
   s.dur--;
   if (s.dur <= 0) {
     slots[selIdx] = null;
@@ -95,6 +98,7 @@ export function breakBlock(hit: BreakHit) {
       deleteFurnaceRecord(hit.x, hit.y, hit.z);
       if (furnaceOpen) closeFurnace(true);
     }
+    if (hit.b === ENCHANTING_TABLE && enchantingOpen) closeEnchanting(); // 附魔台被破坏：关界面并交还物品
     spawnParticles(hit.x, hit.y, hit.z, B.tiles[0]);
     sndBreak(hit.b);
     settleGravity(hit.x, hit.y, hit.z);
@@ -269,12 +273,42 @@ export function tryPlace(hit: PlaceHit | null) {
   }
   updateHotbar(); updateHeld(); swing(); sndPlace();
 }
+/* —— 中键选取方块（官方 pick block）——
+ * 目标方块 → 可放置物品：朝向/状态变体归一为可放置的基础 ID（四向熔炉与燃烧态 → FURNACE、
+ * 四向箱子 → CHEST、双格床 → BED、四向火把 → TORCH、耕地 → 泥土、作物 → 对应种子/根茎）；
+ * 水 → 水桶（官方创造把水拾取为水桶），熔岩没有桶、不选取。其余方块直接以自身 ID 放置。 */
+function pickItemOf(b: number): number | null {
+  if (b === WATER) return IT_BUCKET_W;
+  if (b === LAVA) return null;
+  if (isFurnace(b)) return FURNACE;
+  if (isChest(b)) return CHEST;
+  if (isBed(b)) return BED;
+  if (isFarmland(b)) return DIRT;
+  if (isCrop(b)) { const k = cropKindOf(b); return k === CROP_CARROT ? IT_CARROT : k === CROP_POTATO ? IT_POTATO : IT_SEEDS; }
+  if (isTorch(b)) return TORCH;
+  return b;
+}
+export function tryPickBlock(hit: BlockHit | null = target) {
+  if (!hit) return;
+  const item = pickItemOf(hit.b);
+  if (item === null || item === undefined || !isItem(item) && !BLOCKS[item]) return;
+  if (creative) {
+    // 创造：替换当前手持格（官方行为；不做 Ctrl+pick 的数据变体，本项目无 NBT）
+    slots[selIdx] = { type: item, count: 1 };
+    updateHotbar(); updateHeld();
+    markSaveDirty();
+  } else {
+    // 生存：只在快捷栏已有该物品时切换到那一格（官方生存 pick-block 不凭空给物品）
+    for (let i = 0; i < 9; i++) if (slots[i]?.type === item) { selectSlot(i); break; }
+  }
+}
 export function updateInteraction(dt: number) {
   // Gameplay raycasts originate at the player's eye in every camera mode;
   // third-person camera placement is presentation only.
   const o = { x: player.pos.x, y: player.pos.y + EYE, z: player.pos.z };
   const d = camDir();
   target = raycast(o.x, o.y, o.z, d.x, d.y, d.z, REACH);
+  if (pickQueued) { _consumePick(); tryPickBlock(); } // 官方创造键位：中键选取方块（用本帧刚算好的 target）
   if (target) {
     outline.visible = true;
     outline.position.set(target.x + 0.5, target.y + 0.5, target.z + 0.5);
@@ -291,7 +325,8 @@ export function updateInteraction(dt: number) {
     const charge = chargeProgress(stats.cooldown - attackCd, stats.cooldown);
     _setAttackCd(stats.cooldown);
     swing();
-    const base = Math.max(stats.damage, it?.kind === 'axe' ? 2.5 : 0, it?.kind === 'shovel' ? 1.5 : 0);
+    const base = Math.max(stats.damage, it?.kind === 'axe' ? 2.5 : 0, it?.kind === 'shovel' ? 1.5 : 0)
+      + sharpnessBonus(enchLevelOf(slots[selIdx], ENCH_SHARPNESS)); // 锋利：+0.5×等级+0.5
     mobT.health -= creative ? 10 : Math.max(0.2, Math.round(base * chargeScale(charge) * 10) / 10);
     mobT.hurtT = 0.35;
     mobT.flee = 3.5;
@@ -327,7 +362,8 @@ export function updateInteraction(dt: number) {
       if (swingT <= 0) swing();
       const prevStage = Math.min(3, (mineProgress * 4) | 0);
       const it = heldItem();
-      const seconds = miningSeconds(target.b, it, !player.onGround, player.headInWater);
+      const seconds = miningSeconds(target.b, it, !player.onGround, player.headInWater,
+        efficiencyMultiplier(enchLevelOf(slots[selIdx], ENCH_EFFICIENCY)));
       mineProgress += seconds === 0 ? 1 : dt / seconds;
         const nowStage = Math.min(3, (mineProgress * 4) | 0);
         if (nowStage !== prevStage) sndDig(target.b); // 挖掘进行声
@@ -431,6 +467,7 @@ export function updateInteraction(dt: number) {
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isChest(target.b)) { openChest(target.x, target.y, target.z, target.b); placeTimer = 0.35; } // 右键箱子：开容器 + 开盖动画
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isFurnace(target.b)) { openFurnace(target.x, target.y, target.z); placeTimer = 0.35; } // 右键熔炉：开冶炼界面
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ENCHANTING_TABLE) { openEnchanting(target.x, target.y, target.z); placeTimer = 0.35; } // 右键附魔台：开附魔界面
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isBed(target.b)) { // 右键床：入睡/设重生点（重生点取床头）
         const bf = bedFacingOf(target.b), bh = bedIsHead(target.b);
         const [bdx, bdz] = BED_DIR[bf];

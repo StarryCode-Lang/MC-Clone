@@ -5,6 +5,8 @@ export interface ItemStack {
   type: number;
   count: number;
   dur?: number;          // 当前剩余耐久（仅工具/盔甲；undefined = 非工具）
+  /** 附魔（扁平 [id, level, id, level...]；undefined = 无附魔）。规则见 src/enchants.ts。 */
+  ench?: number[];
 }
 
 export interface FurnaceSave {
@@ -14,7 +16,7 @@ export interface FurnaceSave {
   prog: number;
   burn: number;
   burnMax: number;
-  /** 待领取的熔炼经验（官方：取出产物时才结算）。仅内存态，不写档。 */
+  /** 待领取的熔炼经验（官方：取出产物时才结算）。随存档持久化（序列化数组第 7 元素，为 0 时省略）。 */
   xp?: number;
 }
 
@@ -43,8 +45,16 @@ export interface EntitySave {
   baby?: boolean;
 }
 
-export type SerializedSlot = 0 | [type: number, count: number] | [type: number, count: number, dur: number];
-export type SerializedFurnace = [SerializedSlot, SerializedSlot, SerializedSlot, number, number, number];
+/** 物品格快照：0 = 空；长度 2 = [type,count]；3 = +dur；4 = +dur(可为 null) + 附魔扁平数组。
+ *  长度 4 只在「有附魔」时出现，因此旧档的 2/3 长度形状完全不变。 */
+export type SerializedSlot =
+  | 0
+  | [type: number, count: number]
+  | [type: number, count: number, dur: number]
+  | [type: number, count: number, dur: number | null, ench: number[]];
+export type SerializedFurnace = [SerializedSlot, SerializedSlot, SerializedSlot, number, number, number, number?];
+/** 状态效果快照：[id, amplifier, 剩余秒]。吸收点数不单独存——重载按等级恢复满额（官方存 AbsorptionAmount，此处简化）。 */
+export type SerializedEffect = [id: string, amp: number, seconds: number];
 /** 实体快照。长度语义：6 = 基础；7 = 基础 + flags；8 = 基础 + 村民 home；9 = 基础 + home + flags。
  *  flags bit0 = 羊已剪毛（sheared），bit1 = 幼崽（baby）。旧档只有 6 / 8，7 与 9 是新增且不与旧格式冲突。 */
 export type SerializedEntity =
@@ -90,6 +100,8 @@ export interface SaveData {
   entities?: SerializedEntity[];
   /** 流动层级（ver 2 可选字段；缺省 = 旧档，重载后全部按源处理） */
   fluid?: SerializedFluidCell[];
+  /** 活动状态效果（ver 2 可选字段；缺省 = 旧档，重载后效果清空） */
+  effects?: SerializedEffect[];
   cursorStack?: SerializedSlot | null;
 }
 

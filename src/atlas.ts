@@ -523,6 +523,28 @@ export const tileAvg: number[] = []; // average color per tile for particles
     const n = (R() - 0.5) * 9;
     return cl2([166, 37, 32], seam + edge + n);
   });
+  /* 74 附魔台顶面：红毯 + 中央摊开的书（官方外观：红毯、书与金色包角）。 */
+  paintTile(74, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    if (x >= 5 && x <= 10 && y >= 5 && y <= 10) {
+      if (x === 7 || x === 8) return cl2([126, 92, 60], n);          // 书脊
+      if (y === 5 || y === 10) return cl2([70, 46, 30], n);           // 封面上下沿
+      if ((x === 6 && y === 7) || (x === 9 && y === 7)) return cl2([212, 176, 74], n); // 金色包角
+      return cl2([232, 224, 202], n);                                 // 书页
+    }
+    const edge = x === 0 || x === 15 || y === 0 || y === 15 ? -30 : 0;
+    const weave = ((x + y) & 1) ? -12 : 0;
+    return cl2([150, 32, 28], edge + weave + n);
+  });
+  /* 75 附魔台侧面：黑曜石身 + 底部钻石镶嵌带（官方外观：黑曜石、钻石、红毯）。 */
+  paintTile(75, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    if (y >= 12) return cl2([26, 22, 40], n);                         // 底座：更暗的黑曜石
+    if ((y === 9 || y === 10) && x % 5 === 2) return cl2([92, 226, 214], n); // 钻石镶嵌
+    if (y <= 1) return cl2([120, 26, 24], n);                          // 顶部红毯边缘
+    const cell = hash2(x >> 1, y >> 1, 977) * 24 - 12;
+    return cl2([44, 36, 58], cell + n);
+  });
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风

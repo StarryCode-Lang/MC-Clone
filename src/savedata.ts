@@ -2,7 +2,7 @@
  * 存档数据编解码（纯函数、零依赖，可被 node 单测直接加载）
  * chunkEdits: Map("cx,cz" → Map(格索引→方块ID)) ⇄ 紧凑 JSON（扁平 [i0,t0,i1,t1,...] 省键名）
  */
-import type { EntityLike, EntitySave, FurnaceSave, ItemStack, SaveData, SerializedEntity, SerializedFurnace, SerializedSlot } from './types';
+import type { EntityLike, EntitySave, FurnaceSave, ItemStack, SaveData, SerializedEffect, SerializedEntity, SerializedFurnace, SerializedSlot } from './types';
 
 /* —— 玩家编辑记录（写档）—— */
 export function serializeEdits(edits: Map<string, Map<number, number>>): Record<string, number[]> {
@@ -31,38 +31,62 @@ export function deserializeEdits(obj: unknown): Map<string, Map<number, number>>
   }
   return edits;
 }
-/* —— 物品格子 ⇄ 紧凑数组（[type,count] 或 [type,count,dur] 或 0=空）—— */
-export function serializeSlots(slots: Array<ItemStack | null>): SerializedSlot[] {
-  return slots.map(s => (s ? (s.dur !== undefined ? [s.type, s.count, s.dur] as [number, number, number] : [s.type, s.count] as [number, number]) : 0));
+/* —— 物品格子 ⇄ 紧凑数组（0=空 / [type,count] / [type,count,dur] / [type,count,dur|null,ench]）——
+ * 长度 4 只在「有附魔」时出现，因此旧档的 2/3 长度形状不变（向后兼容）。
+ * 全部容器（物品栏 / 装备槽 / 快捷栏光标 / 箱子 / 熔炉）共用这里的编解码。 */
+export const MAX_ENCH_ENTRIES = 8; // 最多 4 条附魔（扁平数组 8 个数）
+function validEnch(v: unknown): v is number[] {
+  if (!Array.isArray(v) || v.length === 0 || v.length > MAX_ENCH_ENTRIES || v.length % 2 !== 0) return false;
+  for (let i = 0; i < v.length; i += 2) {
+    const id = v[i], lv = v[i + 1];
+    if (!Number.isInteger(id) || (id as number) < 0 || (id as number) > 63) return false;
+    if (!Number.isInteger(lv) || (lv as number) < 1 || (lv as number) > 5) return false;
+  }
+  return true;
 }
-export function validSlot(e: unknown): e is [number, number] | [number, number, number] {
-  return Array.isArray(e) && (e.length === 2 || e.length === 3)
-    && Number.isInteger(e[0]) && e[0] >= 0 && e[0] <= 255
-    && Number.isInteger(e[1]) && e[1] >= 1 && e[1] <= 64
-    && (e.length === 2 || (Number.isInteger(e[2]) && (e[2] as number) >= 0));
+export function serializeSlot(s: ItemStack | null): SerializedSlot {
+  if (!s) return 0;
+  if (s.ench && s.ench.length) {
+    return [s.type, s.count, s.dur === undefined ? null : s.dur, s.ench.slice()] as SerializedSlot;
+  }
+  return s.dur !== undefined ? [s.type, s.count, s.dur] : [s.type, s.count];
+}
+export function serializeSlots(slots: Array<ItemStack | null>): SerializedSlot[] {
+  return slots.map(serializeSlot);
+}
+export function validSlot(e: unknown): e is Exclude<SerializedSlot, 0> {
+  if (!Array.isArray(e) || e.length < 2 || e.length > 4) return false;
+  if (!Number.isInteger(e[0]) || e[0] < 0 || e[0] > 255) return false;
+  if (!Number.isInteger(e[1]) || e[1] < 1 || e[1] > 64) return false;
+  if (e.length === 2) return true;
+  if (e[2] !== null && !(Number.isInteger(e[2]) && (e[2] as number) >= 0)) return false;
+  if (e.length === 3) return e[2] !== null;
+  return validEnch(e[3]);
+}
+export function deserializeSlot(e: unknown): ItemStack | null {
+  if (!validSlot(e)) return null;
+  const out: ItemStack = { type: e[0], count: e[1] };
+  if (e.length >= 3 && e[2] !== null) out.dur = e[2] as number;
+  if (e.length === 4) out.ench = (e[3] as number[]).slice();
+  return out;
 }
 export function deserializeSlots(arr: unknown, n = 9): Array<ItemStack | null> {
   const out: Array<ItemStack | null> = new Array(n).fill(null);
   if (Array.isArray(arr)) {
-    for (let i = 0; i < Math.min(n, arr.length); i++) {
-      const e = arr[i];
-      if (validSlot(e)) {
-        out[i] = e.length === 3 ? { type: e[0], count: e[1], dur: e[2] } : { type: e[0], count: e[1] };
-      }
-    }
+    for (let i = 0; i < Math.min(n, arr.length); i++) out[i] = deserializeSlot(arr[i]);
   }
   return out;
 }
-/* —— 熔炉状态 ⇄ 紧凑数组（["x,y,z" → [输入,燃料,产出,进度,燃烧剩余,燃烧总量]]，槽位为 [type,count] 或 0）—— */
+/* —— 熔炉状态 ⇄ 紧凑数组（["x,y,z" → [输入,燃料,产出,进度,燃烧剩余,燃烧总量]]，槽位为 [type,count] 或 0；
+ * 可选第 7 元素 = 待领取经验，为 0 时省略以保持旧档形状）—— */
 export function serializeFurnaces(map: Map<string, FurnaceSave>): Record<string, SerializedFurnace> {
   const out: Record<string, SerializedFurnace> = {};
   const r2 = (v: number) => Math.round(v * 100) / 100;
-  const serSlot = (s: ItemStack | null): SerializedSlot => s ? (s.dur !== undefined ? [s.type, s.count, s.dur] : [s.type, s.count]) : 0;
+  const serSlot = serializeSlot;
   for (const [k, st] of map) {
-    out[k] = [
-      serSlot(st.i), serSlot(st.f), serSlot(st.o),
-      r2(st.prog), r2(st.burn), r2(st.burnMax),
-    ];
+    out[k] = st.xp && st.xp > 0
+      ? [serSlot(st.i), serSlot(st.f), serSlot(st.o), r2(st.prog), r2(st.burn), r2(st.burnMax), r2(st.xp)]
+      : [serSlot(st.i), serSlot(st.f), serSlot(st.o), r2(st.prog), r2(st.burn), r2(st.burnMax)];
   }
   return out;
 }
@@ -70,18 +94,38 @@ export function deserializeFurnaces(obj: unknown): Map<string, FurnaceSave> {
   const map = new Map<string, FurnaceSave>();
   if (!obj || typeof obj !== 'object') return map;
   const source = obj as Record<string, unknown>;
-  const slot = (e: unknown): ItemStack | null => {
-    if (!validSlot(e)) return null;
-    return e.length === 3 ? { type: e[0], count: e[1], dur: e[2] } : { type: e[0], count: e[1] };
-  };
+  const slot = deserializeSlot;
   for (const k in source) {
     const a = source[k];
-    if (!Array.isArray(a) || a.length !== 6) continue;
+    if (!Array.isArray(a) || (a.length !== 6 && a.length !== 7)) continue;
     const nums = a.slice(3).map(Number);
     if (!nums.every(Number.isFinite) || nums.some(v => v < 0)) continue;
-    map.set(k, { i: slot(a[0]), f: slot(a[1]), o: slot(a[2]), prog: nums[0], burn: nums[1], burnMax: nums[2] || 1 });
+    map.set(k, { i: slot(a[0]), f: slot(a[1]), o: slot(a[2]), prog: nums[0], burn: nums[1], burnMax: nums[2] || 1, xp: nums[3] > 0 ? nums[3] : undefined });
   }
   return map;
+}
+/* —— 状态效果 ⇄ 紧凑数组（[[id, amplifier, 剩余秒], ...]；吸收点数不单独存，重载按等级恢复满额）—— */
+export interface EffectLike { id: string; t: number; amp: number }
+export function serializeEffects(list: EffectLike[]): SerializedEffect[] {
+  const out: SerializedEffect[] = [];
+  for (const e of list) {
+    if (e && typeof e.id === 'string' && e.id && Number.isFinite(e.t) && e.t > 0) {
+      out.push([e.id, Math.max(0, Math.round(e.amp)), Math.round(e.t * 100) / 100]);
+    }
+  }
+  return out;
+}
+export function deserializeEffects(arr: unknown): EffectLike[] {
+  const out: EffectLike[] = [];
+  if (!Array.isArray(arr)) return out;
+  for (const e of arr) {
+    if (!Array.isArray(e) || e.length !== 3) continue;
+    const [id, amp, t] = e as [unknown, unknown, unknown];
+    if (typeof id !== 'string' || !id || !Number.isInteger(amp) || (amp as number) < 0 || (amp as number) > 255
+      || !Number.isFinite(t) || (t as number) <= 0 || (t as number) > 1e6) continue;
+    out.push({ id, amp: amp as number, t: t as number });
+  }
+  return out.slice(0, 32);
 }
 /* —— 实体快照 ⇄ 紧凑数组（[type,x,y,z,yaw,health]，可选追加 home / flags）——
  * 长度语义：6 = 基础；7 = 基础 + flags；8 = 基础 + home；9 = 基础 + home + flags。
@@ -170,7 +214,7 @@ export function validateSaveData(d: unknown): d is SaveData {
 
   const furnaces = recordOf(x.furnaces);
   if (x.furnaces !== undefined && (!furnaces || Object.entries(furnaces).some(([key, value]) => {
-    if (!coordKey(key) || !Array.isArray(value) || value.length !== 6) return true;
+    if (!coordKey(key) || !Array.isArray(value) || (value.length !== 6 && value.length !== 7)) return true;
     const f = value as unknown[];
     return (f[0] !== 0 && !validSlot(f[0])) || (f[1] !== 0 && !validSlot(f[1])) || (f[2] !== 0 && !validSlot(f[2]))
       || !f.slice(3).every(v => Number.isFinite(v) && (v as number) >= 0);
@@ -190,6 +234,13 @@ export function validateSaveData(d: unknown): d is SaveData {
     if (!c.every(Number.isInteger)) return true;
     return c[0] < -32768 || c[0] > 32767 || c[2] < -32768 || c[2] > 32767 || c[1] < 1 || c[1] > 511
       || c[3] < 1 || c[3] > 8;
+  }))) return false;
+  // 状态效果（可选：[[id, amp, 剩余秒], ...]；与 deserializeEffects 同一套界：amp 0..255、剩余 0<t≤1e6、上限 32 条）
+  if (x.effects !== undefined && (!Array.isArray(x.effects) || x.effects.length > 32 || x.effects.some(e => {
+    if (!Array.isArray(e) || e.length !== 3) return true;
+    const [id, amp, t] = e as unknown[];
+    return typeof id !== 'string' || id.length === 0 || !Number.isInteger(amp) || (amp as number) < 0 || (amp as number) > 255
+      || !Number.isFinite(t) || (t as number) <= 0 || (t as number) > 1e6;
   }))) return false;
   if (x.savedAt !== undefined && !Number.isFinite(x.savedAt)) return false;
   if (x.sel !== undefined && (!Number.isInteger(x.sel) || (x.sel as number) < 0 || (x.sel as number) > 8)) return false;

@@ -123,6 +123,23 @@ export function resetXp() {
   xpFrac = 0;
   refreshXpUI();
 }
+/** 消耗等级（附魔台）：官方只扣等级、保留当前等级内的进度。
+ *  等级不足时不做任何改动并返回 false；创造模式不扣（返回 true）。 */
+export function spendLevels(n: number): boolean {
+  const cost = Math.max(0, Math.floor(n));
+  if (cost === 0) return true;
+  if (creative) return true;
+  const level = levelFromXp(xpTotal);
+  if (level < cost) return false;
+  const into = xpTotal - xpForLevel(level);
+  const target = level - cost;
+  const span = Math.max(1, xpToNext(target));
+  xpTotal = xpForLevel(target) + Math.min(into, span - 1);
+  xpFrac = 0;
+  markSaveDirty();
+  refreshXpUI();
+  return true;
+}
 
 /* ============================================================
    HUD：经验条 + 等级数字（单画布，官方位置在快捷栏正上方）

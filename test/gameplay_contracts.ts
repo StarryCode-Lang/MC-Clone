@@ -8,6 +8,7 @@ import * as M from '../src/mobrules';
 import * as P from '../src/pathfind';
 import * as A from '../src/armor';
 import * as X from '../src/experience';
+import * as E from '../src/enchants';
 
 let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
@@ -341,6 +342,64 @@ let acc = 0;
 for (let i = 0; i < 10; i++) acc += X.addXp(0.1);
 check(acc === 1 && X.xpTotal === 1, 'fractional smelting xp accumulates to whole points');
 check(X.addXp(0) === 0 && X.addXp(-3) === 0, 'non-positive xp is ignored');
+X.setXpTotal(0);
+
+// —— 附魔（官方 Enchanting：书架之力、3 个选项、等级消耗 1/2/3、附魔能力与效果公式）——
+check(E.enchantabilityOf(B.IT_PICK_W) === 15 && E.enchantabilityOf(B.IT_PICK_S) === 5, 'wood 15 / stone 5 enchantability');
+check(E.enchantabilityOf(B.IT_PICK_I) === 14 && E.enchantabilityOf(B.IT_PICK_D) === 10, 'iron 14 / diamond 10 enchantability');
+check(E.enchantabilityOf(B.IT_PICK_G) === 22, 'gold 22 enchantability');
+check(E.enchantabilityOf(B.IT_LEATHER_HELMET) === 15 && E.enchantabilityOf(B.IT_HELMET) === 9, 'leather 15 / iron armor 9');
+check(E.enchantabilityOf(B.IT_GOLD_CHESTPLATE) === 25 && E.enchantabilityOf(B.IT_DIAMOND_CHESTPLATE) === 10, 'gold 25 / diamond armor 10');
+check(E.isEnchantable(B.IT_PICK_D) && !E.isEnchantable(B.IT_APPLE) && !E.isEnchantable(B.STONE), 'only tools/armor are enchantable');
+check(E.lapisCost(0) === 1 && E.lapisCost(1) === 2 && E.lapisCost(2) === 3, 'lapis cost is 1/2/3 per slot');
+check(E.enchantLevelForCost(E.ENCH_SHARPNESS, 11) === 1 && E.enchantLevelForCost(E.ENCH_SHARPNESS, 45) === 5
+  && E.enchantLevelForCost(E.ENCH_SHARPNESS, 66) === 0, 'sharpness cost ranges I..V');
+check(E.enchantLevelForCost(E.ENCH_EFFICIENCY, 41) === 5 && E.enchantLevelForCost(E.ENCH_PROTECTION, 29) === 4
+  && E.enchantLevelForCost(E.ENCH_UNBREAKING, 71) === 3, 'efficiency/protection/unbreaking cost ranges');
+check(E.bookshelfPower(0) === 0 && E.bookshelfPower(15) === 15 && E.bookshelfPower(40) === 15, 'bookshelf power caps at 15');
+const noShelf = E.rollOffers(B.IT_PICK_D, 0, () => 0.5);
+const fullShelf = E.rollOffers(B.IT_PICK_D, 15, () => 0.5);
+check(noShelf.length === 3 && noShelf.every((o, i) => o.lapis === i + 1), 'always three offers with lapis 1/2/3');
+check(noShelf.map(o => o.cost).join() === '1,4,5' && fullShelf.map(o => o.cost).join() === '6,14,30',
+  'slot costs follow the official 1/3, 2/3+1, max(base, 2*bookshelves) rules');
+check(fullShelf[2].cost === 30 && fullShelf[2].power === 30, 'third offer is fixed at 30 levels with 15 bookshelves');
+check(fullShelf[0].power >= 1 && fullShelf[0].power <= fullShelf[2].power, 'first offer is the weakest');
+check(fullShelf.every(o => o.enchants.length > 0), 'diamond pickaxe always gets at least one enchantment');
+check(fullShelf.every(o => o.enchants.every(e => e.level >= 1 && e.level <= (E.enchantDef(e.id)?.max ?? 0))), 'enchantment levels clamp to max');
+check(fullShelf.every(o => o.enchants.every(e => E.enchantDef(e.id)!.kinds.includes('pick'))), 'pickaxe only rolls pickaxe enchantments');
+const armorOffers = E.rollOffers(B.IT_DIAMOND_CHESTPLATE, 15, () => 0.4);
+check(armorOffers.every(o => o.enchants.every(e => e.id === E.ENCH_PROTECTION || e.id === E.ENCH_UNBREAKING)), 'armor only rolls protection/unbreaking');
+const plain = E.rollOffers(B.IT_APPLE, 15, () => 0.5);
+check(plain.every(o => o.enchants.length === 0), 'non-enchantable items get empty offers');
+// 附魔写入：夹到上限、只升不降、同物品判定
+const pick: import('../src/types').ItemStack = { type: B.IT_PICK_D, count: 1, dur: 1561 };
+check(E.setEnchant(pick, E.ENCH_EFFICIENCY, 3) && E.enchLevelOf(pick, E.ENCH_EFFICIENCY) === 3, 'set enchant level 3');
+check(!E.setEnchant(pick, E.ENCH_EFFICIENCY, 2), 'lower level never overwrites');
+check(E.setEnchant(pick, E.ENCH_EFFICIENCY, 9) && E.enchLevelOf(pick, E.ENCH_EFFICIENCY) === 5, 'level clamps to max 5');
+check(pick.ench!.length === 2, 'enchantment stored as flat pairs');
+check(E.sameItem(pick, { type: B.IT_PICK_D, count: 1, dur: 1561, ench: [E.ENCH_EFFICIENCY, 5] }), 'same item with same enchants');
+check(!E.sameItem(pick, { type: B.IT_PICK_D, count: 1, dur: 1561 }), 'plain pickaxe is a different stack');
+check(E.enchantLabel([{ id: E.ENCH_EFFICIENCY, level: 3 }]) === '效率 III', 'enchantment label roman numeral');
+check(E.enchantLabel([{ id: E.ENCH_SHARPNESS, level: 5 }], true) === 'Sharpness V', 'english enchantment label');
+// 效果公式：效率 1+L²、锋利 0.5L+0.5、保护 4%/级上限 80%、耐久 1/(L+1)
+check(E.efficiencyMultiplier(0) === 1 && E.efficiencyMultiplier(3) === 10, 'efficiency speed 1 + L^2');
+check(E.sharpnessBonus(0) === 0 && E.sharpnessBonus(1) === 1 && E.sharpnessBonus(5) === 3, 'sharpness 1 + 0.5*(L-1)');
+check(Math.abs(E.protectionMultiplier([4, 4, 4, 4]) - 0.36) < 1e-9, 'protection IV on four pieces = 64% reduction');
+check(Math.abs(E.protectionMultiplier([5, 5, 5, 5]) - 0.2) < 1e-9, 'protection reduction caps at 80%');
+check(E.unbreakingSave(0, () => 0) === false, 'no unbreaking without the enchantment');
+check(E.unbreakingSave(1, () => 0.4) && !E.unbreakingSave(1, () => 0.6), 'unbreaking I saves 50%');
+check(!E.unbreakingSave(3, () => 0.8), 'unbreaking III saves 75%');
+// 效率附魔只对正确工具加速
+check(miningSeconds(B.STONE, tool(B.IT_PICK_D), false, false, E.efficiencyMultiplier(3))
+  < miningSeconds(B.STONE, tool(B.IT_PICK_D)) / 5, 'efficiency V speeds up the right tool');
+check(miningSeconds(B.STONE, tool(B.IT_APPLE), false, false, E.efficiencyMultiplier(5))
+  === miningSeconds(B.STONE, tool(B.IT_APPLE)), 'efficiency does not help the wrong tool');
+// 等级消耗：保留本级进度
+X.setXpTotal(X.xpForLevel(10) + 5);
+check(X.spendLevels(3) && X.xpLevel() === 7, 'spending 3 levels drops 10 -> 7');
+check(X.levelProgress(X.xpTotal).into === 5, 'progress inside the level is preserved');
+X.setXpTotal(X.xpForLevel(2));
+check(!X.spendLevels(3) && X.xpLevel() === 2, 'not enough levels refuses to spend');
 X.setXpTotal(0);
 
 _setFantasyWorld(false);

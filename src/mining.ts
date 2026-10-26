@@ -27,14 +27,15 @@ export function canHarvest(id: number, tool: MiningTool | null = null): boolean 
   return id !== B.BEDROCK && id !== B.WATER && id !== B.LAVA;
 }
 
-export function miningSeconds(id: number, tool: MiningTool | null = null, airborne = false, submerged = false): number {
+export function miningSeconds(id: number, tool: MiningTool | null = null, airborne = false, submerged = false, speedMul = 1): number {
   const hard = B.BLOCKS[id]?.hard ?? Infinity;
   if (!Number.isFinite(hard)) return Infinity;
   const effective = tool && (tool.kind === 'pick' && (pickLevels.has(id) || id === B.ICE)
     || tool.kind === 'axe' && axeBlocks.has(id)
     || tool.kind === 'shovel' && shovelBlocks.has(id)
     || tool.kind === 'shears' && shearBlocks.has(id));
-  const speed = effective ? tool.speed || 1 : 1;
+  // 效率附魔只对「该工具有效的方块」加速（官方：基础速度乘 1 + level²）
+  const speed = (effective ? tool.speed || 1 : 1) * (effective ? Math.max(1, speedMul) : 1);
   const seconds = hard * (canHarvest(id, tool) ? 1.5 : 5) / speed
     * (airborne ? 5 : 1) * (submerged ? 5 : 1);
   return Math.ceil(seconds * 20) / 20;

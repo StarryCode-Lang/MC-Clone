@@ -19,7 +19,7 @@ const port = 8772;
 const debug = 9452;
 // 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）
 const tmpRoot = path.join(root, 'node_modules/.tmp');
-await Promise.all((await fs.readdir(tmpRoot).catch(() => [])).filter(n => n.startsWith('long-exploration-')).map(n => fs.rm(path.join(tmpRoot, n), { recursive: true, force: true })));
+await Promise.all((await fs.readdir(tmpRoot).catch(() => [])).filter(n => n.startsWith('long-exploration-')).map(n => fs.rm(path.join(tmpRoot, n), { recursive: true, force: true }).catch(() => {})));
 const profile = path.join(root, 'node_modules/.tmp', `long-exploration-${Date.now()}`);
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort'], { stdio: 'ignore', windowsHide: true });
 let browser;

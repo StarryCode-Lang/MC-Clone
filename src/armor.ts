@@ -11,6 +11,7 @@
  * 本模块只维护状态与纯函数，不直接碰 DOM / Three.js，便于契约测试直接调用。
  */
 import { ITEMS } from './blocks';
+import { ENCH_PROTECTION, ENCH_UNBREAKING, enchLevelOf, protectionMultiplier, unbreakingSave } from './enchants';
 import type { ItemStack } from './types';
 
 export const ARMOR_SLOT_COUNT = 4;
@@ -59,6 +60,11 @@ export function damageAfterArmor(damage: number, points = armorPoints(), toughne
 export function armorApplies(cause: string): boolean {
   return cause !== 'causeDrown' && cause !== 'causeStarve';
 }
+/** 附魔「保护」的额外减伤倍率（官方 EPF：每级 4%，四件合计上限 80%）。
+ *  与护甲点数减伤**相乘**叠加（官方也是两套独立计算后再相乘）。 */
+export function enchantProtectionMultiplier(): number {
+  return protectionMultiplier(armorSlots.map(s => enchLevelOf(s, ENCH_PROTECTION)));
+}
 /** 每件护甲应扣的耐久（官方：每 4 点伤害 1 点，向下取整，最低 1）。 */
 export function armorDurabilityCost(damage: number): number {
   return Math.max(1, Math.floor(damage / 4));
@@ -67,12 +73,14 @@ export function armorDurabilityCost(damage: number): number {
  * 结算一次受伤的护甲耐久。返回损毁的槽位下标（护甲碎掉时该槽清空）。
  * 不在这里做音效/UI —— 调用方（survival.damage）负责。
  */
-export function wearArmor(damage: number): number[] {
+export function wearArmor(damage: number, random: () => number = Math.random): number[] {
   const broken: number[] = [];
   const cost = armorDurabilityCost(damage);
   for (let i = 0; i < armorSlots.length; i++) {
     const s = armorSlots[i];
     if (!s || s.dur === undefined) continue;
+    // 耐久附魔：每件独立按 1/(等级+1) 概率免掉这次损耗（官方 Unbreaking）
+    if (unbreakingSave(enchLevelOf(s, ENCH_UNBREAKING), random)) continue;
     s.dur -= cost;
     if (s.dur <= 0) { armorSlots[i] = null; broken.push(i); }
   }
