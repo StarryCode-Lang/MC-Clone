@@ -35,12 +35,12 @@
         "frames": 300,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 14252,
+        "transitioned": 14293,
         "gapSamples": []
       },
-      "commitSha": "f59ba0c6069d74c3591606e968bb028c6cc2e1c4",
+      "commitSha": "163e01f91a242b026a1a4d02d64ebaa11f7189fc",
       "worktreeDirty": true,
-      "wasmSha": "d5d8db8d3ba8c0a238182b708b49065fd61e9bb71f85954cb8241d9b7402d534"
+      "wasmSha": "5b304eee0f83e6bb0967af5865a98dbc76c899e093c712fd005bef414d81cd79"
     },
     {
       "label": "js",
@@ -81,9 +81,9 @@
         "transitioned": 13702,
         "gapSamples": []
       },
-      "commitSha": "f59ba0c6069d74c3591606e968bb028c6cc2e1c4",
+      "commitSha": "163e01f91a242b026a1a4d02d64ebaa11f7189fc",
       "worktreeDirty": true,
-      "wasmSha": "d5d8db8d3ba8c0a238182b708b49065fd61e9bb71f85954cb8241d9b7402d534"
+      "wasmSha": "5b304eee0f83e6bb0967af5865a98dbc76c899e093c712fd005bef414d81cd79"
     },
     {
       "label": "worker",
@@ -120,12 +120,12 @@
         "frames": 300,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 14287,
+        "transitioned": 14263,
         "gapSamples": []
       },
-      "commitSha": "f59ba0c6069d74c3591606e968bb028c6cc2e1c4",
+      "commitSha": "163e01f91a242b026a1a4d02d64ebaa11f7189fc",
       "worktreeDirty": true,
-      "wasmSha": "d5d8db8d3ba8c0a238182b708b49065fd61e9bb71f85954cb8241d9b7402d534"
+      "wasmSha": "5b304eee0f83e6bb0967af5865a98dbc76c899e093c712fd005bef414d81cd79"
     },
     {
       "label": "auto",
@@ -162,12 +162,12 @@
         "frames": 300,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 14232,
+        "transitioned": 14268,
         "gapSamples": []
       },
-      "commitSha": "f59ba0c6069d74c3591606e968bb028c6cc2e1c4",
+      "commitSha": "163e01f91a242b026a1a4d02d64ebaa11f7189fc",
       "worktreeDirty": true,
-      "wasmSha": "d5d8db8d3ba8c0a238182b708b49065fd61e9bb71f85954cb8241d9b7402d534"
+      "wasmSha": "5b304eee0f83e6bb0967af5865a98dbc76c899e093c712fd005bef414d81cd79"
     }
   ],
   "errors": [],

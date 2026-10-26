@@ -76,10 +76,12 @@ export function blockXp(id: number, random: () => number = Math.random): number 
   return 0;
 }
 export const MOB_XP_HOSTILE = 5;
-/** 击杀经验：敌对生物 5 点；被动生物 1–3 点；幼崽 0（官方：幼年动物不掉经验）。 */
+/** 击杀经验：敌对生物 5 点；被动生物 1–3 点；幼崽 0（官方：幼年动物不掉经验）；
+ *  村民 0（官方 Experience：村民与幼崽同列不掉经验——2026-10-26 修正，此前落入被动分支）。 */
 export function mobXp(type: string, baby = false, random: () => number = Math.random): number {
   if (baby) return 0;
   if (type === 'zombie' || type === 'skeleton') return MOB_XP_HOSTILE;
+  if (type === 'villager') return 0;
   return 1 + Math.floor(random() * 3);
 }
 /** 熔炼经验（官方 Smelting 表，按输入物品计）。 */
@@ -148,7 +150,9 @@ function findMendingTarget(): ItemStack | null {
 /** 加经验。points 可以是小数（熔炼）；创造模式不获得经验。返回实际进账的整数点数。
  *  经验修补（官方 Mending）：入账前先修一件受损物品 —— 每 1 点经验修 2 点耐久
  *  （耐久取整数，最多修 ⌊经验×2⌋ 点，剩余半点以内的小数照旧进累加器），
- *  溢出经验继续给玩家；物品未修满前经验不进玩家条（官方语义）。 */
+ *  溢出经验继续给玩家；物品未修满前经验不进玩家条（官方语义）。
+ *  Day5：经验球（orbs.ts）收集入账复用本函数 —— 官方 "one is randomly selected for each
+ *  experience orb" 的逐球修补语义因此天然成立，无需单独入口。 */
 export function addXp(points: number): number {
   if (!Number.isFinite(points) || points <= 0 || creative) return 0;
   let rest = points;
@@ -186,7 +190,8 @@ export function setXpTotal(total: unknown) {
   refreshXpUI();
 }
 /** 死亡结算：官方掉落 7×等级（上限 100）的经验球，其余全部消失。
- *  本项目没有经验球实体，因此只清空（边界见 docs/minecraft-alignment.md）。 */
+ *  Day5：survival.ts 的 die() 先按该规则 spawnOrbs（位置=死亡点），再调用本函数清空；
+ *  经验球为内存态，不入存档。 */
 export function resetXp() {
   xpTotal = 0;
   xpFrac = 0;

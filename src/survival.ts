@@ -15,7 +15,8 @@ import { playNoise, playTone, sndHurt } from './audio';
 import { markSaveDirty } from './savedata';
 import { absorbDamage, effectSummary } from './effects';
 import { armorApplies, armorPoints, damageAfterArmor, enchantProtectionMultiplier, wearArmor } from './armor';
-import { resetXp } from './experience';
+import { levelFromXp, resetXp, xpDeathDrop, xpTotal } from './experience';
+import { spawnOrbs } from './orbs';
 
 
 /* ============================================================
@@ -55,7 +56,9 @@ export function setArmorVisualsRefresher(fn: () => void) { updateHeldArmorVisual
 function die(cause: string) {
   _setDead(true);
   // 官方 Experience：死亡掉落 7×等级（上限 100）的经验球，其余全部消失。
-  // 本项目没有经验球实体，因此直接清空（边界见 docs/minecraft-alignment.md）。
+  // Day5：先在死亡位置按官方拆分生成经验球，再清空累计经验（球为内存态，不写存档）。
+  const drop = xpDeathDrop(levelFromXp(xpTotal));
+  if (drop > 0) spawnOrbs(player.pos.x, player.pos.y + 0.5, player.pos.z, drop);
   resetXp();
   releaseGameInput(false);
   _setMouseR(false); _setMouseL(false);

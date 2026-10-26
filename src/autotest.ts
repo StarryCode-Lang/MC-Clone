@@ -34,6 +34,7 @@ import { damage } from './survival';
 import { mobDrops } from './mobrules';
 import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, updateEffects } from './effects';
 import { addXp, levelFromXp, setXpTotal, updateXpUI, xpForLevel as xpForLevelCheck, xpTotal } from './experience';
+import { clearOrbsForTest, orbStats, spawnOrbs, updateOrbs } from './orbs';
 import { closeInventory, creativeFilterState, openInventory } from './creative';
 import { closeCrafting, craftTableClose, craftTableOpen, craftTableState, craftTableUiClear, craftTableUiPut, craftTableUiTakeResult, openCrafting, recipeBookState } from './crafting';
 
@@ -993,22 +994,22 @@ export function createAutotest(): (() => Promise<void>) | null {
       breakBlock({ x: bx, y: by, z: bz, b: DIAMOND_ORE });
       const diamond = xpTotal - mined;
       setBlock(bx, by, bz, oldB);
-      // 击杀僵尸 = 5 点（死亡动画播完才结算）
+      // 击杀僵尸 = 5 点（死亡动画播完才结算；Day5 起以经验球飞向玩家后入账）
       setBlock(px + 3, py, pz, STONE);
       const xpBeforeMob = xpTotal;
       const zb = spawnMobAt(px + 3, pz, 'zombie');
       zb.pos.set(px + 3.5, py + 1.02, pz + 0.5);
       killMob(zb);
-      for (let i = 0; i < 30; i++) updateMobs(0.05);
+      for (let i = 0; i < 600 && xpTotal - xpBeforeMob < 5; i++) updateMobs(0.05); // 30s 内必被磁性收集
       const mobGain = xpTotal - xpBeforeMob;
-      // 幼崽不给经验
+      // 幼崽不给经验（先确保上一批球收完，避免串扰）
       setBlock(px - 3, py, pz, STONE);
       const xpBeforeBaby = xpTotal;
       const calf = spawnMobAt(px - 3, pz, 'cow');
       calf.pos.set(px - 2.5, py + 1.02, pz + 0.5);
       calf.baby = true;
       killMob(calf);
-      for (let i = 0; i < 30; i++) updateMobs(0.05);
+      for (let i = 0; i < 60; i++) updateMobs(0.05);
       const babyGain = xpTotal - xpBeforeBaby;
       // 等级：352 点 = 16 级；HUD 经验条可见；创造模式不获得经验
       setXpTotal(352);
@@ -1315,6 +1316,21 @@ export function createAutotest(): (() => Promise<void>) | null {
       setXpTotal(0);
       const okBook = st0.item?.type === IT_ENCH_BOOK && (st0.item?.ench?.length ?? 0) >= 1 && !!book && applied;
       log('enchbook', okBook, `bookEnch=[${bookEnch.join(',')}] applied=${applied} ${dbg}`);
+    }
+    // 42. 经验球（Day5）：官方拆分 100 → [73,17,7,3]、磁性收集入账、池有界。
+    {
+      clearOrbsForTest();
+      setXpTotal(0);
+      const p0 = player.pos;
+      spawnOrbs(p0.x, p0.y + 0.5, p0.z, 100);
+      const st0 = orbStats();
+      let guard = 0;
+      while (orbStats().count > 0 && guard++ < 400) updateOrbs(0.05); // 20s 模拟内必收完（7.25 格吸引）
+      const st1 = orbStats();
+      clearOrbsForTest();
+      log('orbs', st0.count === 4 && st0.totalValue === 100 && st1.count === 0 && xpTotal === 100
+        && st1.pool <= 192,
+        `spawn=${st0.count}/${st0.totalValue} collected=${st1.count} xp=${xpTotal} pool=${st1.pool}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

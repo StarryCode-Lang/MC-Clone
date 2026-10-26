@@ -6,7 +6,7 @@
 // 合并为一个大四边形。UV 以"图集单元格坐标"输出（整数部分=贴图格，小数部分=块内
 // 局部坐标 × 合并跨度），材质端用 floor/fract 重映射回图集内部实现逐块纹理重复。
 // 注意：每方块微明暗抖动（jit）会破坏合并键，立方体/水面已统一去掉（纹理噪声仍逐块
-// 重复，整体观感一致）；植物/蜡烛/火把等非立方体与水面低 1/8 沉降照旧逐块处理。
+// 重复，整体观感一致）；植物/蜡烛/火把与床（9/16 高盒体）等非立方体与水面低 1/8 沉降照旧逐块处理。
 use crate::*;
 
 pub const MAX_VO: usize = 300_000; // 不透明顶点上限（超出 → JS 回退路径）
@@ -319,7 +319,55 @@ unsafe fn emit_special(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i
         if m.v + 20 > m.vcap || m.f + 10 > m.fcap { return -1; }
         torch_mesh(m, ctx, x, y, z, wx, wz, t);
     }
+    if is_bed_id(t) {
+        // 床：整格宽 × 9/16 高盒体（六面；先预留容量再写，与蜡烛同型）
+        if m.v + 24 > m.vcap || m.f + 6 > m.fcap { return -1; }
+        bed_mesh(m, ctx, x, y, z, wx, wz, t);
+    }
     0
+}
+
+// 床盒体：六面 + 标准剔除（邻居不透明且非床才剔，床头/床脚相接面照画），
+// 逐顶点 AO/平滑光与立方体面同型（无每块 jit，与 JS 床分支逐值一致）。
+#[allow(clippy::too_many_arguments)]
+unsafe fn bed_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32, t: u8) {
+    const BED_H: f64 = 0.5625;
+    for f in 0..6usize {
+        let n = FACE_N[f];
+        let nb = get_b(ctx, wx + n[0], y + n[1], wz + n[2]);
+        if culls_neighbor(nb) { continue; }
+        let axis = FACE_AXIS[f];
+        let t1 = (axis + 1) % 3;
+        let t2 = (axis + 2) % 3;
+        let bn = [wx + n[0], y + n[1], wz + n[2]];
+        let (u0, v0, u1, v1) = uv_rect(t, f);
+        let vi = m.v;
+        let mut aol = [3i32; 4];
+        for k in 0..4usize {
+            let cc = FACES[f][k];
+            let mut o1 = bn; let mut o2 = bn; let mut o3 = bn;
+            let d1 = if cc[t1] != 0 { 1 } else { -1 };
+            let d2 = if cc[t2] != 0 { 1 } else { -1 };
+            o1[t1] += d1; o2[t2] += d2; o3[t1] += d1; o3[t2] += d2;
+            let s1 = is_opaque(get_b(ctx, o1[0], o1[1], o1[2])) as i32;
+            let s2 = is_opaque(get_b(ctx, o2[0], o2[1], o2[2])) as i32;
+            let s3 = is_opaque(get_b(ctx, o3[0], o3[1], o3[2])) as i32;
+            let l = if s1 != 0 && s2 != 0 { 0 } else { 3 - (s1 + s2 + s3) };
+            aol[k] = l;
+            let (sv, bv) = vert_light(ctx, bn[0], bn[1], bn[2], &[o1, o2, o3]);
+            let px = x as f64 + cc[0] as f64;
+            let py = y as f64 + cc[1] as f64 * BED_H;
+            let pz = z as f64 + cc[2] as f64;
+            let tu = if FACE_U[f][k][0] != 0 { u1 } else { u0 };
+            let tv = if FACE_U[f][k][1] != 0 { v1 } else { v0 };
+            vert!(m, px, py, pz, FACE_S[f] * AO_CURVE[l as usize], lc(sv), lc(bv), tu, tv);
+        }
+        if aol[0] + aol[2] > aol[1] + aol[3] {
+            quad6!(m, vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
+        } else {
+            quad6!(m, vi + 1, vi + 2, vi + 3, vi + 1, vi + 3, vi);
+        }
+    }
 }
 
 #[no_mangle]
@@ -434,23 +482,25 @@ pub extern "C" fn mesh_chunk(cx: i32, cz: i32, ytop: i32,
                             _ => (wx0 + mu as i32, mv as i32, wz0 + p_i - 1, wx0 + mu as i32, mv as i32, wz0 + p_i),
                         };
                         // 非立方体形状：仅在 a=1 的 b_hi 扫描里恰好访问每格一次，就地输出
-                        if a == 1 && b_hi != 0 && (flags(b_hi) & SPECIAL_MASK) != 0 {
+                        // （床不占整格：同在此处逐块输出，不参与贪心合并）
+                        if a == 1 && b_hi != 0 && ((flags(b_hi) & SPECIAL_MASK) != 0 || is_bed_id(b_hi)) {
                             if emit_special(&mut o, &ctx, hix, hiy, hiz, wx0 + hix, wz0 + hiz, b_hi, candle_id, torch_id) != 0 { return -1; }
                         }
                         let mut kp = 0u64;
                         let mut kn = 0u64;
-                        if b_lo != 0 && (flags(b_lo) & SPECIAL_MASK) == 0 && p > 0 {
+                        if b_lo != 0 && (flags(b_lo) & SPECIAL_MASK) == 0 && !is_bed_id(b_lo) && p > 0 {
+                            // 邻居是床（9/16 高，其上 7/16 为空气）→ 本面照画（culls_neighbor 为假）
                             let exists = if b_lo == water_id { b_hi == 0 }
-                                else { !is_opaque(b_hi) && !(b_lo == glass_id && b_hi == glass_id) };
+                                else { !culls_neighbor(b_hi) && !(b_lo == glass_id && b_hi == glass_id) };
                             if exists {
                                 // 水面沉降标记：底面（f=3）几何不受影响，不进键；owner = b_lo
                                 let wt = b_lo == water_id && f_p != 3 && get_b(&ctx, bxl, byl + 1, bzl) != water_id;
                                 kp = face_key(&ctx, b_lo, f_p, bxh, byh, bzh, wt); // 面外侧 = b_hi 格
                             }
                         }
-                        if b_hi != 0 && (flags(b_hi) & SPECIAL_MASK) == 0 && p < dim_a {
+                        if b_hi != 0 && (flags(b_hi) & SPECIAL_MASK) == 0 && !is_bed_id(b_hi) && p < dim_a {
                             let exists = if b_hi == water_id { b_lo == 0 }
-                                else { !is_opaque(b_lo) && !(b_hi == glass_id && b_lo == glass_id) };
+                                else { !culls_neighbor(b_lo) && !(b_hi == glass_id && b_lo == glass_id) };
                             if exists {
                                 let wt = b_hi == water_id && f_n != 3 && get_b(&ctx, bxh, byh + 1, bzh) != water_id;
                                 kn = face_key(&ctx, b_hi, f_n, bxl, byl, bzl, wt); // 面外侧 = b_lo 格
@@ -476,6 +526,18 @@ pub extern "C" fn mesh_chunk(cx: i32, cz: i32, ytop: i32,
 
 #[inline]
 fn is_plant(t: u8) -> bool { flags(t) & 2 != 0 }
+
+// 床（官方 9/16 格高盒体）。ID 为固定常量（src/blocktables.ts：BED=46、
+// BED_HEAD..BED_HEAD_NZ=95..98、BED_PX..BED_NZ=99..101）。FLAGS 表由 kernel.ts 构建
+// 传入且只含 bit0..bit6（本次批次不改 kernel.ts/blocktables.ts），故内核按 ID 直接判定，
+// 不新增 flags 位；区块数据 u8 即方块 ID，判值与 JS isBed 完全一致。
+#[inline]
+fn is_bed_id(t: u8) -> bool { t == 46 || (95..=101).contains(&t) }
+
+// 与 JS player.ts opaqueCullNeighbor 同语义：邻居不透明且不是床才剔除本面。
+// 床只占下方 9/16、其上 7/16 是空气——邻居是床时必须照画本面，否则床侧上方露洞。
+#[inline]
+fn culls_neighbor(nb: u8) -> bool { is_opaque(nb) && !is_bed_id(nb) }
 
 // 蜡烛盒体：四个侧面 + 顶面（与 JS boxF 顺序 [0,1,4,5] + 2 一致）
 #[allow(clippy::too_many_arguments)]

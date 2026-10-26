@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, starveT, stepAcc, swimAcc } from './config';
-import { AIR, ICE, LAVA, SOLID, WATER, isFarmland } from './blocks';
+import { AIR, ICE, LAVA, OPAQUE, SOLID, WATER, isBed, isFarmland } from './blocks';
 import { SPAWN } from './worldgen';
 import { getBlock } from './world';
 import { showToast } from './creative';
@@ -40,6 +40,24 @@ player.pos.set(SPAWN.x, SPAWN.y + 0.02, SPAWN.z);
 
 export function isSolid(b: number) { return SOLID[b] === 1; }
 
+/* —— 床几何共享表（纯函数、零 DOM；契约测试 node 直跑，网格路径与碰撞共用）——
+ * 官方 Bed：碰撞箱 9/16 格高（0.5625）。WASM 内核侧由 rust 按 ID 硬判
+ * （rust/mcvoxel/src/mesher.rs is_bed_id），本模块是 JS 侧唯一权威定义。 */
+export const BED_TOP_HEIGHT = 0.5625;
+/** 落在床上的摔落伤害系数（官方 wiki Bed：fall damage halved）。 */
+export const BED_FALL_DAMAGE_FACTOR = 0.5;
+/** 方块顶面高度（碰撞用）：非实心 0、床 9/16、其余实心 1。 */
+export function blockTopHeight(b: number): number {
+  if (SOLID[b] !== 1) return 0;
+  return isBed(b) ? BED_TOP_HEIGHT : 1;
+}
+/** 网格面剔除谓词（JS/WASM 两路径同语义）：邻居不透明且不是床时才剔除本面。
+ *  床只占下方 9/16、其上 7/16 是空气——邻居是床时必须照画本面，
+ *  否则床侧上方 7/16 空隙会露出「看穿世界」的洞。 */
+export function opaqueCullNeighbor(nb: number): boolean {
+  return OPAQUE[nb] === 1 && !isBed(nb);
+}
+
 // 潜行边缘保护：脚下四角是否有支撑
 function groundBelow() {
   const p = player.pos;
@@ -58,16 +76,27 @@ function moveAxis(axis: 'x' | 'y' | 'z', delta: number) {
   const y0 = Math.floor(p.y), y1 = Math.floor(p.y + PH - 1e-7);
   const z0 = Math.floor(p.z - PW), z1 = Math.floor(p.z + PW - 1e-7);
   for (let vy = y0; vy <= y1; vy++) for (let vz = z0; vz <= z1; vz++) for (let vx = x0; vx <= x1; vx++) {
-    if (!isSolid(getBlock(vx, vy, vz))) continue;
+    const b = getBlock(vx, vy, vz);
+    if (!isSolid(b)) continue;
+    const top = vy + blockTopHeight(b); // 顶面高度：床 9/16、其余实心 1
     if (axis === 'y') {
-      if (delta < 0) { p.y = vy + 1; player.onGround = true; } else { p.y = vy - PH - 0.001; }
+      if (delta < 0) {
+        // 脚部仍高于顶面（床顶 9/16 之上的 7/16 空气层）：本帧尚未落到床面，继续下落
+        if (p.y > top) continue;
+        p.y = top; player.onGround = true;
+      } else { p.y = vy - PH - 0.001; }
       player.vel.y = 0;
-    } else if (axis === 'x') {
-      if (delta > 0) p.x = vx - PW - 0.001; else p.x = vx + 1 + PW + 0.001;
-      player.vel.x = 0;
     } else {
-      if (delta > 0) p.z = vz - PW - 0.001; else p.z = vz + 1 + PW + 0.001;
-      player.vel.z = 0;
+      // 水平：脚部已不低于格顶时不碰撞（床 9/16 可被走上/跳越；整格块 top=vy+1 行为不变——
+      // 站在床面上时脚部格 y0=床格，若按全格碰撞会把站在床上的玩家水平推出）
+      if (p.y >= top - 1e-4) continue;
+      if (axis === 'x') {
+        if (delta > 0) p.x = vx - PW - 0.001; else p.x = vx + 1 + PW + 0.001;
+        player.vel.x = 0;
+      } else {
+        if (delta > 0) p.z = vz - PW - 0.001; else p.z = vz + 1 + PW + 0.001;
+        player.vel.z = 0;
+      }
     }
     return;
   }
@@ -197,7 +226,10 @@ export function physicsStep(dt: number) {
     }
     if (player.inWater || flying) _setFallDist(0);
     if (player.onGround && fallDist > 3.5) {
-      damage(Math.floor(fallDist - 3), 'causeFall'); _setFallDist(0);
+      // 官方彩蛋（wiki Bed）：落在床上摔落伤害减半（落点判定与耕地踩踏同式：脚下方块 y-0.1）
+      const landB = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z));
+      const base = Math.floor(fallDist - 3);
+      damage(isBed(landB) ? base * BED_FALL_DAMAGE_FACTOR : base, 'causeFall'); _setFallDist(0);
     }
     if (player.onGround) _setFallDist(0);
     if (player.headInWater) {

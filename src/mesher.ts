@@ -4,14 +4,14 @@
  */
 import * as THREE from 'three';
 import { FANTASY_WORLD, H, RD, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
-import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isPlant, isTorch, lightBlocks } from './blocks';
+import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isPlant, isTorch, lightBlocks } from './blocks';
 import { hash2 } from './noise';
 import { tileUV } from './atlas';
 import { quadTileOrigins } from './tileuv';
 import { chunkEdits, chunks, ckey, dirtyMeshes, flushDirtyMeshes, getBlock, getChunk } from './world';
 import { getLightRaw, relightRegion } from './lighting';
 import { scene } from './render';
-import { player } from './player';
+import { BED_TOP_HEIGHT, opaqueCullNeighbor, player } from './player';
 import { getW } from './wasm/registry';
 import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
 import { dropChunkState, stream, streamReady, requestGen, requestMesh, inflightGenCount, pumpGenDone, meshQueuePush, pumpMeshQueue } from './stream';
@@ -372,12 +372,46 @@ function buildChunkMeshJS(c: Chunk) {
       continue;
     }
 
+    if (isBed(t)) {
+      // —— 床（官方模型：整格宽 × 9/16 高的盒体，双格床头/床脚各一格）——
+      // 六面剔除沿用标准谓词（邻居不透明且非床才剔；床头/床脚相接面照画），
+      // 逐顶点 AO/平滑光与立方体面同型；shade 不乘每块 jit（与 wasm 路径逐值一致）。
+      for (let f = 0; f < 6; f++) {
+        const F = FACES[f];
+        const nbid = getB(wx + F.n[0], y + F.n[1], wz + F.n[2]);
+        if (opaqueCullNeighbor(nbid)) continue;
+        const [u0, v0, u1, v1] = tileUV(B.tiles[f]);
+        const vi = pos.length / 3;
+        const ao = [1, 1, 1, 1], aol = [3, 3, 3, 3];
+        const t1 = (F.axis + 1) % 3, t2 = (F.axis + 2) % 3;
+        const bn = [wx + F.n[0], y + F.n[1], wz + F.n[2]];
+        for (let k = 0; k < 4; k++) {
+          const cc = F.c[k];
+          pos.push(x + cc[0], y + cc[1] * BED_TOP_HEIGHT, z + cc[2]);
+          const o1: Vec3 = [bn[0], bn[1], bn[2]], o2: Vec3 = [...o1], o3: Vec3 = [...o1];
+          const d1 = cc[t1] ? 1 : -1, d2 = cc[t2] ? 1 : -1;
+          o1[t1] += d1; o2[t2] += d2; o3[t1] += d1; o3[t2] += d2;
+          const s1 = OPAQUE[getB(o1[0], o1[1], o1[2])];
+          const s2 = OPAQUE[getB(o2[0], o2[1], o2[2])];
+          const s3 = OPAQUE[getB(o3[0], o3[1], o3[2])];
+          const l = (s1 && s2) ? 0 : 3 - (s1 + s2 + s3);
+          aol[k] = l; ao[k] = AO_CURVE[l];
+          const lv = vertLight(bn[0], bn[1], bn[2], o1, o2, o3);
+          shade.push(F.s * ao[k]); skyl.push(lv[0]); blockl.push(lv[1]);
+          uv.push(F.u[k][0] ? u1 : u0, F.u[k][1] ? v1 : v0);
+        }
+        if (aol[0] + aol[2] > aol[1] + aol[3]) ind.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
+        else ind.push(vi + 1, vi + 2, vi + 3, vi + 1, vi + 3, vi);
+      }
+      continue;
+    }
+
     const waterTop = isWater && getB(wx, y + 1, wz) !== WATER;
     for (let f = 0; f < 6; f++) {
       const F = FACES[f];
       const nbid = getB(wx + F.n[0], y + F.n[1], wz + F.n[2]);
       if (isWater) { if (nbid !== AIR) continue; }
-      else if (OPAQUE[nbid]) continue;
+      else if (opaqueCullNeighbor(nbid)) continue; // 邻居不透明且非床才剔：床 9/16 高，其上 7/16 空隙必须照画邻居面
       else if (t === GLASS && nbid === GLASS) continue; // 玻璃相邻面剔除
 
       const P = isWater ? wpos : pos, S = isWater ? wshade : shade, SL = isWater ? wskyl : skyl, BL = isWater ? wblockl : blockl, U = isWater ? wuv : uv, I = isWater ? wind : ind;

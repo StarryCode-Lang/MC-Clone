@@ -20,7 +20,8 @@ import { ENCH_LOOTING, enchListLevel } from './enchants';
 import { selIdx, slots } from './inventory';
 import { findPath } from './pathfind';
 import type { Vec3i } from './pathfind';
-import { addXp, mobXp } from './experience';
+import { mobXp } from './experience';
+import { spawnOrbs, updateOrbs } from './orbs';
 
 
 /* ============================================================
@@ -411,6 +412,7 @@ function nearestGold(x: number, y: number, z: number) {
 }
 export function updateMobs(dt: number) {
   mobClock += dt;
+  updateOrbs(dt); // 经验球：运动 / 磁性 / 收集（与生物同门驱动 —— main.ts 的 simulationActive 门内）
   for (let i = mobs.length - 1; i >= 0; i--) {
     const m = mobs[i];
     // 死亡动画：侧倒 + 变红 + 沉入，结束后烟雾消散
@@ -425,10 +427,11 @@ export function updateMobs(dt: number) {
       }
       if (m.dying <= 0) {
         burst(m.pos.x, m.pos.y + 0.4, m.pos.z, 0xdddddd);
-        // 击杀经验（官方 Experience）：敌对生物 5 点、被动生物 1–3 点、幼崽 0 点
+        // 击杀经验（官方 Experience）：敌对生物 5 点、被动生物 1–3 点、幼崽 0 点。
+        // Day5：官方以经验球掉落（不再直接入账）——收集入账走 orbs 的 addXp，经验修补语义不变。
         {
           const xp = mobXp(m.type, m.baby === true);
-          if (xp > 0) { addXp(xp); burst(m.pos.x, m.pos.y + 0.6, m.pos.z, 0x8cf05a); }
+          if (xp > 0) spawnOrbs(m.pos.x, m.pos.y + 0.4, m.pos.z, xp);
         }
         // 官方默认掉落：烧死掉熟肉、剪过毛的羊不掉羊毛；幼崽不掉落任何物品（官方行为）。
         // 抢夺（Day3）：按玩家当前手持剑的抢夺等级加成（简化：不区分致死来源，边界见日志）。
