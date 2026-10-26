@@ -12,6 +12,8 @@ import { lockPointer } from './input';
 import { FANTASY_WORLD } from './config';
 import { clearSave, exportWorldBackup, hasSave, importWorldBackup } from './save';
 import { IS_TOUCH_DEVICE } from './device';
+import { DIFF_EASY, DIFF_HARD, DIFF_NORMAL, DIFF_PEACEFUL, DIFF_LABELS, difficulty, setDifficulty } from './mobrules';
+import { showToast } from './creative';
 
 
 /* ============================================================
@@ -130,7 +132,25 @@ const elTsensRow = addSetRow(document.querySelector('#setSens')!.closest('.setRo
 // 减弱动效开关：开/关下拉（复用 setBob 的选项文案），排在触屏灵敏度之后
 const elRm = document.createElement('select') as HTMLSelectElement;
 elRm.id = 'setRm'; elRm.innerHTML = '<option value="1">开</option><option value="0">关</option>';
-addSetRow(elTsensRow, 'setRmL', elRm, 'setRmV');
+const elRmRow = addSetRow(elTsensRow, 'setRmL', elRm, 'setRmV');
+/* —— 难度下拉（Day10）：4 档（0 和平 / 1 简单 / 2 普通 / 3 困难，默认普通），会话内状态即时生效；
+ *    存档接线（SaveData.difficulty / localStorage）由集成者后续处理，本行不写 settings —— */
+const elDiff = document.createElement('select') as HTMLSelectElement;
+elDiff.id = 'setDiff';
+elDiff.innerHTML = [DIFF_PEACEFUL, DIFF_EASY, DIFF_NORMAL, DIFF_HARD].map(v => `<option value="${v}"></option>`).join('');
+addSetRow(elRmRow, 'setDiffL', elDiff, 'setDiffV');
+function refreshDifficultyUI() {
+  elDiff.value = String(difficulty);
+  byId('setDiffV').textContent = T(DIFF_LABELS[difficulty] ?? 'diffNormal');
+  // 和平档在值列补充官方语义提示（diffPeacefulHint）
+  byId('setDiffV').title = difficulty === DIFF_PEACEFUL ? T('diffPeacefulHint') : '';
+  elDiff.title = difficulty === DIFF_PEACEFUL ? T('diffPeacefulHint') : '';
+}
+elDiff.addEventListener('change', () => {
+  const v = setDifficulty(parseInt(elDiff.value, 10));
+  showToast(T('diffChanged').replace('{0}', T(DIFF_LABELS[v] ?? 'diffNormal')));
+  refreshDifficultyUI();
+});
 function refreshSettingsUI() {
   elRes.value = String(settings.res);
   byId('setResV').textContent = settings.res > 0 ? Math.round(settings.res * 100) + '%' : '原生 ' + Math.round(effRes() * 100) + '%';
@@ -148,6 +168,7 @@ function refreshSettingsUI() {
   elBob.value = String(settings.bob);
   elVol.value = String(settings.vol);
   byId('setVolV').textContent = Math.round(settings.vol * 100) + '%';
+  refreshDifficultyUI();
 }
 elRes.addEventListener('change', () => { settings.res = parseFloat(elRes.value); saveSettings(); applySettings(); refreshSettingsUI(); });
 elSmaa.addEventListener('change', () => { setSmaa(elSmaa.value === '1'); ensureSmaa(); saveSettings(); refreshSettingsUI(); });
@@ -190,7 +211,7 @@ function applyLang() {
   byId('invTitleEl').textContent = T('invTitle');
   byId('invHintEl').textContent = T('invHint');
   byId('helpTipEl').textContent = T('helpTip');
-  for (const [id, k] of [['setResL', 'setRes'], ['setSmaaL', 'setSmaa'], ['setRdL', 'setRdL'], ['setSensL', 'setSens'], ['setTsensL', 'setTsens'], ['setRmL', 'setRm'], ['setFovL', 'setFov'], ['setBobL', 'setBob'], ['setVolL', 'setVol'], ['setLangL', 'setLang']]) {
+  for (const [id, k] of [['setResL', 'setRes'], ['setSmaaL', 'setSmaa'], ['setRdL', 'setRdL'], ['setSensL', 'setSens'], ['setTsensL', 'setTsens'], ['setRmL', 'setRm'], ['setDiffL', 'diffL'], ['setFovL', 'setFov'], ['setBobL', 'setBob'], ['setVolL', 'setVol'], ['setLangL', 'setLang']]) {
     byId(id).textContent = T(k);
   }
   const resOpts = ['res0', 'res1', 'res15', 'res2', 'res3'];
@@ -201,6 +222,7 @@ function applyLang() {
   elBob.options[1].textContent = T('off');
   elRm.options[0].textContent = T('on');
   elRm.options[1].textContent = T('off');
+  [...elDiff.options].forEach((o, i) => { o.textContent = T(DIFF_LABELS[i] ?? ''); });
   const rows = IS_TOUCH_DEVICE
     ? [['thMove', 'thMoveD'], ['thLook', 'thLookD'], ['thAction', 'thActionD'], ['thJump', 'thJumpD'], ['thBar', 'thBarD']]
     : [['hMove', 'hMoveD'], ['hLook', 'hLookD'], ['hJump', 'hJumpD'], ['hShore', 'hShoreD'], ['hShift', 'hShiftD'], ['hCtrl', 'hCtrlD'], ['hDblW', 'hDblWD'], ['hQ', 'hQD'], ['hBow', 'hBowD'], ['hDbl', 'hDblD'], ['hMine', 'hMineD'], ['hAtk', 'hAtkD'], ['hPlace', 'hPlaceD'], ['hE', 'hED'], ['hV', 'hVD'], ['hNum', 'hNumD'], ['hM', 'hMD'], ['hF5', 'hF5D'], ['hMap', 'hMapD'], ['hSurv', 'hSurvD']];

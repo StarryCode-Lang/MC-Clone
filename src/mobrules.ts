@@ -11,8 +11,12 @@
  * Day9 追加：羊的 16 色 —— mobDrops 增加可选 color 形参（官方：羊毛掉对应色）；
  *   sheepSpawnColor（官方生成概率表：白 81.836%…粉 0.164%）与 babySheepColor（官方繁殖遗传：
  *   同色→同色、可调和→混合色、否则随机取一亲本）。
+ * Day10 追加：难度分级 —— 模块级 difficulty 状态（0 和平 / 1 简单 / 2 普通 / 3 困难，默认普通）+
+ *   setDifficulty（含变更监听，entities 用它做和平清场）+ mobMeleeDamage / arrowDamage /
+ *   hostileSpawnAllowed 按档取值（既有调用不传档位 = 普通档，行为零回归）。
  * 官方依据：minecraft.wiki/w/Looting 与 /w/Zombie、/w/Skeleton、/w/Cow、/w/Pig、/w/Chicken、
- * /w/Sheep 的掉落表（抢夺 I/II/III 行值）；羊色数值口径 minecraft.wiki/w/Sheep、/w/Dye、/w/Wool。
+ * /w/Sheep 的掉落表（抢夺 I/II/III 行值）；羊色数值口径 minecraft.wiki/w/Sheep、/w/Dye、/w/Wool；
+ * 难度数值口径 minecraft.wiki/w/Difficulty、/w/Zombie、/w/Skeleton、/w/Hunger、/w/Spawn（2026-10 实抓）。
  */
 import {
   DYE_MIXES, IT_ARROW, IT_BEEF_RAW, IT_BONE, IT_BONE_MEAL, IT_CARROT, IT_CHICKEN_COOKED, IT_CHICKEN_RAW,
@@ -31,7 +35,7 @@ export interface Drop { type: number; count: number }
 export const ZOMBIE = {
   follow: 35,        // 官方索敌/追踪范围
   reach: 1.6,        // 近战命中距离（玩家半宽 0.3 + 生物半宽，近似官方 3 格中心距）
-  damage: 3,         // 普通难度
+  damage: 3,         // 普通难度（各档伤害经 mobMeleeDamage('zombie', difficulty) 取官方值）
   cooldown: 1.2,     // 攻击间隔（秒）
   memory: 5,         // 丢失视线后仍朝最后已知位置移动的时间（秒）
 } as const;
@@ -41,8 +45,8 @@ export const SKELETON = {
   shootRange: 15,    // 有视线才射击
   minRange: 4,       // 太近不再射（本项目保留后退行为）
   cooldown: 3,       // 普通难度 3s 一箭
-  arrowMin: 3.5,
-  arrowMax: 5,
+  arrowMin: 3.5,     // 普通档箭伤下限（各档区间经 arrowDamage(difficulty) 取值）
+  arrowMax: 5,       // 普通档箭伤上限
   aimSpread: 0.06,   // 普通难度命中误差（弧度）
   lead: 0.28,        // 每水平 1 格抬高 0.2 格的重力补偿
 } as const;
@@ -104,6 +108,68 @@ export function meleeHitAllowed(dist: number, dy: number, los: boolean) {
 /** 骷髅是否可以开火：必须有视线且在射程内。 */
 export function canShoot(dist: number, los: boolean) {
   return los && dist <= SKELETON.shootRange;
+}
+
+/* ---------------- 难度分级（Day10） ----------------
+ * 官方四档语义与数值（minecraft.wiki 各页 2026-10 实抓）：
+ * - 和平：不自然生成敌对生物（/w/Spawn、/w/Difficulty），现存敌对生物立即消失；
+ *   饥饿值不消耗且恒为满值 20（/w/Hunger："The hunger value does not drain on Peaceful
+ *   difficulty, and always remains at the maximum value of 20"）；生命经既有回复路径快速回复。
+ * - 饿死地板（/w/Hunger、/w/Difficulty 一致）：简单止于 10 HP、普通止于 1 HP、困难可饿死（0）。
+ *   本项目把地板实现为「饥饿值下限」（见 survival.HUNGER_FLOOR），简单/普通因此不触发饿死。
+ * - 僵尸近战（/w/Zombie 信息框，Java）：Easy 2.5×1.25 / Normal 3 / Hard 4.5×2.25。
+ * - 骷髅箭伤（/w/Skeleton，Java）：Easy 2–4 / Normal 3–5 / Hard 4–8；
+ *   本项目普通档自始按 3.5–5 实现（见 SKELETON.arrowMin/Max 注释），为普通档零回归保持 3.5–5，
+ *   简单/困难按 wiki 页面取值（下限差 0.5 仅普通档，见交付报告）。
+ * 难度是会话内状态：SaveData.difficulty 与 localStorage 持久化由集成者后续接线（本批不做）。 */
+export const DIFF_PEACEFUL = 0, DIFF_EASY = 1, DIFF_NORMAL = 2, DIFF_HARD = 3;
+export const DIFF_LABELS: readonly string[] = ['diffPeaceful', 'diffEasy', 'diffNormal', 'diffHard'];
+/** 当前难度（0 和平 / 1 简单 / 2 普通 / 3 困难，默认普通）。ESM live binding：读它总取最新档。 */
+export let difficulty = DIFF_NORMAL;
+type DifficultyListener = (d: number) => void;
+const difficultyListeners: DifficultyListener[] = [];
+/** 注册难度变更监听（entities 用它做和平清场；只在档位真正变化时触发）。 */
+export function onDifficultyChanged(fn: DifficultyListener) { difficultyListeners.push(fn); }
+/** 设置难度：收敛到 0..3（非法 / NaN 保持不变），变更时触发监听；返回收敛后的档位。 */
+export function setDifficulty(v: number): number {
+  if (!Number.isFinite(v)) return difficulty;
+  const d = Math.max(DIFF_PEACEFUL, Math.min(DIFF_HARD, Math.trunc(v)));
+  if (d === difficulty) return difficulty;
+  difficulty = d;
+  for (const fn of difficultyListeners) fn(d);
+  return difficulty;
+}
+/** 难度入参统一闸口：截断并收敛到 0..3（NaN / 非法值 → 普通档）。 */
+function clampDifficulty(v: number): number {
+  const d = Math.trunc(v);
+  return Number.isFinite(d) ? Math.max(DIFF_PEACEFUL, Math.min(DIFF_HARD, d)) : DIFF_NORMAL;
+}
+/** 近战伤害表（[简单, 普通, 困难]，Java 各档 HP）：
+ *  僵尸 /w/Zombie 信息框；骷髅 /w/Skeleton（本项目骷髅只射箭不近战，数值备查）。 */
+const MELEE_DAMAGE: Record<string, readonly [number, number, number]> = {
+  zombie: [2.5, 3, 4.5],
+  skeleton: [2, 2, 3],
+};
+/** 生物近战伤害按难度取值（未知类型 0；和平档无敌对生物，钳到简单档兜底）。
+ *  不传 diff = 当前难度（既有调用零回归：默认档普通，zombie 仍为 3）。 */
+export function mobMeleeDamage(type: string, diff: number = difficulty): number {
+  const row = MELEE_DAMAGE[type];
+  if (!row) return 0;
+  return row[Math.max(DIFF_EASY, clampDifficulty(diff)) - DIFF_EASY] ?? 0;
+}
+/** 骷髅箭伤区间（[min, max] 按档）：和平占位同简单（和平无骷髅）/ 简单 2–4 /
+ *  普通 3.5–5（项目既有口径，保持）/ 困难 4–8（/w/Skeleton）。 */
+export const ARROW_DAMAGE: ReadonlyArray<readonly [number, number]> = [
+  [2, 4], [2, 4], [3.5, 5], [4, 8],
+];
+/** 骷髅箭伤按难度滚动（注入 random 可测端点；不传 diff = 当前难度，random 默认 Math.random）。 */
+export function arrowDamage(diff: number = difficulty, random: () => number = Math.random): number {
+  const [lo, hi] = ARROW_DAMAGE[clampDifficulty(diff)];
+  return lo + random() * (hi - lo);
+}
+/** 敌对生物是否允许自然生成（官方：和平档不生成僵尸/骷髅等敌对生物，其余档允许）。 */
+export function hostileSpawnAllowed(diff: number = difficulty): boolean {
+  return clampDifficulty(diff) !== DIFF_PEACEFUL;
 }
 
 /* ---------------- 掉落表 ---------------- */

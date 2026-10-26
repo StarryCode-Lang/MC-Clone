@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _setFantasyWorld } from './config';
-import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, WATER, WHEAT, WOOL_RED } from './blocks';
+import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, WATER, WHEAT, WOOL_RED, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
@@ -1004,13 +1004,48 @@ export function genChunkData(cx: number, cz: number): Uint8Array {
       else if (y <= SEA) t = (bio === 'snow' && y === SEA) ? ICE : WATER;
       if (t) data[bidx(lx, y, lz)] = t;
     }
-    // 植被（按群系）：矮草 / 蒲公英 / 玫瑰
+    // 植被（按群系）：矮草 / 蒲公英 / 玫瑰 + Day8 染料花
     const surface = data[bidx(lx, h, lz)];
     if (bio !== 'snow' && (surface === GRASS || surface === GRASS_SWAMP || surface === GRASS_JUNGLE) && !treeAt(x, z)) {
       const dense = bio === 'jungle' ? 0.2 : bio === 'swamp' ? 0.15 : 0.09;
       const r = hash2(x, z, SEED ^ 0x77aa);
       if (r < dense) data[bidx(lx, h + 1, lz)] = TALL_GRASS;
-      else if (r < dense + 0.009) data[bidx(lx, h + 1, lz)] = bio === 'jungle' ? DANDELION : (r * 1000 | 0) % 2 ? DANDELION : POPPY;
+      else if (r < dense + 0.009) {
+        // 花带（仍占草地列 0.9%，与旧版同带不扩密）：非丛林按新盐值把 6 种花切分。
+        // 官方（wiki/w/Flower）：平原随机抽取「蒲公英（更多）/虞美人/蓝色花美草/滨菊/矢车菊」，
+        // 绛紫花属花森林——本项目无花森林群系，按任务口径并入草地花带；丛林沿用既有「只出蒲公英」。
+        if (bio === 'jungle') data[bidx(lx, h + 1, lz)] = DANDELION;
+        else {
+          const fr = hash2(x, z, SEED ^ 0xf70a);
+          data[bidx(lx, h + 1, lz)] =
+            fr < 0.32 ? DANDELION : fr < 0.56 ? POPPY : fr < 0.68 ? ALLIUM :
+            fr < 0.80 ? CORNFLOWER : fr < 0.90 ? AZURE_BLUET : OXEYE_DAISY;
+        }
+      }
+    }
+    // 甘蔗（官方 Sugar Cane 生成：支撑块为沙/草类，且「水平 4 邻与支撑块同层」有水；
+    // patch 高度 2(11/18)/3(5/18)/4(2/18)，主群系 1/6 区块一 patch → 折算 eligible 列概率 0.12）。
+    // 与 worldgen.rs gen_terrain 甘蔗段逐式一致（盐 0xca1e/0xca1f）。
+    if ((surface === SAND || surface === GRASS || surface === GRASS_SWAMP || surface === GRASS_JUNGLE)
+      && data[bidx(lx, h + 1, lz)] === AIR && h <= SEA && h + 5 < H && hash2(x, z, SEED ^ 0xca1e) < 0.12) {
+      const adjWater = H2(lx + 1, lz) < h || H2(lx - 1, lz) < h || H2(lx, lz + 1) < h || H2(lx, lz - 1) < h;
+      if (adjWater) {
+        const hh = hash2(x, z, SEED ^ 0xca1f);
+        const hgt = hh < 11 / 18 ? 2 : hh < 16 / 18 ? 3 : 4; // 官方 2/3/4 高分布（11/18, 5/18, 2/18）
+        for (let i = 1; i <= hgt; i++) data[bidx(lx, h + i, lz)] = SUGAR_CANE;
+      }
+    }
+    // 野生南瓜（官方 Pumpkin：草方块上随机 patch，每区块 1/300 概率 → 折算列概率 0.00015；
+    // 仅无植被的草面（官方 "grass blocks with air above, clear of any plants"）。
+    if (hash2(x, z, SEED ^ 0xc0f1) < 0.00015
+      && (surface === GRASS || surface === GRASS_SWAMP || surface === GRASS_JUNGLE)
+      && data[bidx(lx, h + 1, lz)] === AIR && h + 1 < H) {
+      data[bidx(lx, h + 1, lz)] = PUMPKIN;
+    }
+    // 野生西瓜（官方 Melon 仅 jungle 以 patch 生成——丛林草地低频单块近似；其余群系不生成 = 官方边界）。
+    if (bio === 'jungle' && surface === GRASS_JUNGLE
+      && data[bidx(lx, h + 1, lz)] === AIR && h + 1 < H && hash2(x, z, SEED ^ 0xc0f2) < 0.0005) {
+      data[bidx(lx, h + 1, lz)] = MELON;
     }
   }
   // trees (scan with margin so canopies cross chunk borders deterministically)

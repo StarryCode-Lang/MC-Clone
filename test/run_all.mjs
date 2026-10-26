@@ -18,6 +18,8 @@ const steps = [
   ['附魔深测契约（Day3）', 'node', ['test/contracts/enchant_deep.ts']],
   ['合成网格契约（Day4）', 'node', ['test/contracts/crafting_grid.ts']],
   ['经验球契约（Day5）', 'node', ['test/contracts/orbs.ts']],
+  ['难度分级契约（Day10）', 'node', ['test/contracts/difficulty.ts']],
+  ['新作物契约（Day8）', 'node', ['test/contracts/crops2.ts']],
   ['床几何契约（Day6）', 'node', ['test/contracts/bed_geometry.ts']],
   ['水位与箱子契约（Day7）', 'node', ['test/contracts/water_chest.ts']],
   ['染料与羊契约（Day9）', 'node', ['test/contracts/dye_sheep.ts']],

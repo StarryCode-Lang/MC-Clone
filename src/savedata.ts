@@ -254,6 +254,8 @@ export function validateSaveData(d: unknown): d is SaveData {
   }))) return false;
   if (x.savedAt !== undefined && !Number.isFinite(x.savedAt)) return false;
   if (x.sel !== undefined && (!Number.isInteger(x.sel) || (x.sel as number) < 0 || (x.sel as number) > 8)) return false;
+  // 难度（可选）：0..3 整数，旧档缺省 = 普通
+  if (x.difficulty !== undefined && (!Number.isInteger(x.difficulty) || (x.difficulty as number) < 0 || (x.difficulty as number) > 3)) return false;
   if (x.dayTime !== undefined && !Number.isFinite(x.dayTime)) return false;
   if (x.weather !== undefined && typeof x.weather !== 'string') return false;
   if (x.respawn !== undefined && x.respawn !== null) {

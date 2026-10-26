@@ -109,7 +109,7 @@ const { B, F, C, tileCell, tileUV, ATLAS_COLS, ATLAS_ROWS, GEN_IDS, WORLDGEN_VER
 let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
 
-check(WORLDGEN_VERSION === 6, 'WORLDGEN_VERSION stays 6 (water rendering is mesh-side only, no worldgen change)');
+check(WORLDGEN_VERSION === 7, 'WORLDGEN_VERSION stays 6 (water rendering is mesh-side only, no worldgen change)');
 
 /* ============================================================
    1. waterHeightAt：层 → 高度（wiki Water #Height）

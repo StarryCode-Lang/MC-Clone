@@ -84,6 +84,11 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
         let (gold_ore, copper_ore, emerald_ore) = (id(38), id(39), id(40)); // 块 ID 49/50/51（kernel IDS_REAL 追加段）
         let (tall_grass, dandelion, poppy, snow, grass_swamp, grass_jungle, ice) =
             (id(20), id(21), id(22), id(24), id(25), id(26), id(27));
+        // Day8 世界生成新块（GEN_IDS 内核索引 42-48，见 blocktables.ts GEN_IDS.push）
+        let sugar_cane = id(42); // SUGAR_CANE(184)
+        let pumpkin = id(43);    // PUMPKIN(40)
+        let (allium, cornflower, azure_bluet, oxeye_daisy) = (id(44), id(45), id(46), id(47)); // 240-243
+        let melon = id(48);      // MELON(189)
         let sd = seed();
         let sea = sea() as i32;
 
@@ -133,15 +138,44 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
                 else if y <= sea { t = if bio == SNOW_B && y == sea { ice } else { water }; }
                 if t != 0 { data[bidx(lx, y, lz)] = t as u8; }
             }
-            // 植被
+            // 植被（矮草/蒲公英/玫瑰 + Day8 染料花；与 worldgen.ts 植被段逐式一致）
             let surface = data[bidx(lx, h, lz)] as i32;
             if bio != SNOW_B && (surface == grass || surface == grass_swamp || surface == grass_jungle) && tree_at(x, z) == 0 {
                 let dense = if bio == JUNGLE { 0.2 } else if bio == SWAMP { 0.15 } else { 0.09 };
                 let r = hash2(x, z, sd ^ 0x77aa);
-                if r < dense { data[bidx(lx, h + 1, lz)] = tall_grass as u8; }
-                else if r < dense + 0.009 {
-                    data[bidx(lx, h + 1, lz)] = if bio == JUNGLE { dandelion } else if ((r * 1000.0) as i32) % 2 == 1 { dandelion } else { poppy } as u8;
+                if r < dense {
+                    data[bidx(lx, h + 1, lz)] = tall_grass as u8;
+                } else if r < dense + 0.009 {
+                    // 花带（0.9%）：非丛林 6 种花切分（盐 0xf70a；蒲公英 32% 最多，
+                    // 虞美人 24%，绛紫/矢车菊/淡灰两白花各 12%/10%/10%）——官方 w/Flower 口径。
+                    data[bidx(lx, h + 1, lz)] = (if bio == JUNGLE { dandelion } else {
+                        let fr = hash2(x, z, sd ^ 0xf70a);
+                        if fr < 0.32 { dandelion } else if fr < 0.56 { poppy } else if fr < 0.68 { allium }
+                        else if fr < 0.80 { cornflower } else if fr < 0.90 { azure_bluet } else { oxeye_daisy }
+                    }) as u8;
                 }
+            }
+            // 甘蔗（官方 Sugar Cane：沙/草支撑 + 支撑层水平 4 邻有水；高度 2(11/18)/3(5/18)/4(2/18)；
+            // eligible 列概率 0.12）——与 worldgen.ts 甘蔗段逐式一致（盐 0xca1e/0xca1f）。
+            if (surface == sand || surface == grass || surface == grass_swamp || surface == grass_jungle)
+                && data[bidx(lx, h + 1, lz)] == 0 && h <= sea && h + 5 < h_total && hash2(x, z, sd ^ 0xca1e) < 0.12 {
+                let adj_water = h2(lx + 1, lz) < h || h2(lx - 1, lz) < h || h2(lx, lz + 1) < h || h2(lx, lz - 1) < h;
+                if adj_water {
+                    let hh = hash2(x, z, sd ^ 0xca1f);
+                    let hgt: i32 = if hh < 11.0 / 18.0 { 2 } else if hh < 16.0 / 18.0 { 3 } else { 4 };
+                    for i in 1..=hgt { data[bidx(lx, h + i, lz)] = sugar_cane as u8; }
+                }
+            }
+            // 野生南瓜（官方 Pumpkin：草方块随机 patch，每区块 1/300 → 列概率 0.00015；仅空草面）。
+            if hash2(x, z, sd ^ 0xc0f1) < 0.00015
+                && (surface == grass || surface == grass_swamp || surface == grass_jungle)
+                && data[bidx(lx, h + 1, lz)] == 0 && h + 1 < h_total {
+                data[bidx(lx, h + 1, lz)] = pumpkin as u8;
+            }
+            // 野生西瓜（官方 Melon 仅 jungle 生成；其余群系不生成 = 官方边界）。
+            if bio == JUNGLE && surface == grass_jungle
+                && data[bidx(lx, h + 1, lz)] == 0 && h + 1 < h_total && hash2(x, z, sd ^ 0xc0f2) < 0.0005 {
+                data[bidx(lx, h + 1, lz)] = melon as u8;
             }
         } }
         // 树木（±3 边缘扫描，树冠跨区块确定性生成）

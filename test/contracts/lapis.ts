@@ -128,7 +128,7 @@ check(blockXp(B.LAPIS_ORE, () => 0.5) === 4, 'lapis ore XP mid roll 4');
 check(blockXp(B.STONE) === 0, 'plain stone gives no XP');
 
 /* —— 4. 世界生成：确定性 + 矿脉存在 + y 区间 —— */
-check(WORLDGEN_VERSION === 6, 'WORLDGEN_VERSION bumped to 6 (lapis veins + block ID renumber 251-255)');
+check(WORLDGEN_VERSION === 7, 'WORLDGEN_VERSION bumped to 6 (lapis veins + block ID renumber 251-255 + Day8 worldgen v7)');
 setWorldGenContext(1337, false);
 const H = 512, SEA = 34;
 let total = 0, minY = Infinity, maxY = -Infinity;

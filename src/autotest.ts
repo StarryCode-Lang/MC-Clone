@@ -1,6 +1,6 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setFlying, _setLastPC, _setPendingIdx, creative, dayTime, settings } from './config';
-import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
+import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -31,6 +31,7 @@ import type { Chunk } from './chunktypes';
 import { runStreamFaultProbe } from './stream';
 import { headPivot } from './steve';
 import { damage } from './survival';
+import { setDifficulty, DIFF_EASY, DIFF_PEACEFUL, DIFF_NORMAL, DIFF_HARD, mobMeleeDamage, hostileSpawnAllowed } from './mobrules';
 import { mobDrops } from './mobrules';
 import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, updateEffects } from './effects';
 import { addXp, levelFromXp, setXpTotal, updateXpUI, xpForLevel as xpForLevelCheck, xpTotal } from './experience';
@@ -1277,7 +1278,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 93 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 98 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1331,6 +1332,48 @@ export function createAutotest(): (() => Promise<void>) | null {
       log('orbs', st0.count === 4 && st0.totalValue === 100 && st1.count === 0 && xpTotal === 100
         && st1.pool <= 192,
         `spawn=${st0.count}/${st0.totalValue} collected=${st1.count} xp=${xpTotal} pool=${st1.pool}`);
+    }
+    // 43. 新作物（Day8）：甜菜根 4 阶段封顶、瓜茎成熟结果一果、甘蔗生长上限 3。
+    {
+      resetCrops();
+      const px = Math.floor(player.pos.x) + 26, pz = Math.floor(player.pos.z) + 10;
+      const py = Math.min(H - 4, heightAt(px, pz) + 26);
+      for (let i = -1; i <= 4; i++) for (let j = -1; j <= 1; j++) {
+        setBlock(px + i, py, pz + j, STONE);
+        setBlock(px + i, py + 1, pz + j, AIR);
+        setBlock(px + i, py + 2, pz + j, AIR);
+        setBlock(px + i, py + 3, pz + j, AIR);
+        setBlock(px + i, py + 4, pz + j, AIR);
+      }
+      setBlock(px, py, pz, FARMLAND_M7);
+      setBlock(px + 1, py, pz, FARMLAND_M7);
+      for (let i = 0; i <= 2; i++) for (let j = -1; j <= 1; j++) if (!((i === 0 || i === 1) && j === 0)) setBlock(px + i, py, pz + j, DIRT); // 瓜格下方须泥土/草/耕地（官方 StemBlock）；甜菜根/茎自身脚下保留耕地
+      setBlock(px, py + 1, pz, BEETROOT_S0);
+      setBlock(px + 1, py + 1, pz, MELON_STEM0);
+      setBlock(px + 2, py + 1, pz, SUGAR_CANE);
+      setBlock(px + 2, py + 2, pz, SUGAR_CANE); // 2 高甘蔗
+      for (let i = 0; i < 10; i++) forceCropGrowth();
+      const beet = getBlock(px, py + 1, pz);
+      const beetMax = beet === BEETROOT_S3; // 甜菜根封顶 stage 3（官方 4 age）
+      let melonOk = false;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        if (getBlock(px + 1 + i, py + 1, pz + j) === MELON) melonOk = true; // 茎四邻结果
+      }
+      const cane3 = getBlock(px + 2, py + 3, pz) === SUGAR_CANE && getBlock(px + 2, py + 4, pz) !== SUGAR_CANE; // 上限 3
+      const stalkIntact = getBlock(px + 2, py + 1, pz) === SUGAR_CANE && getBlock(px + 2, py + 2, pz) === SUGAR_CANE;
+      resetCrops();
+      log('crops2', beetMax && melonOk && cane3 && stalkIntact, `beet=${beet} melon=${melonOk} cane3=${cane3}`);
+    }
+    // 44. 难度分级（Day10）：切换生效、和平禁止敌对生成、困难僵尸伤害 4.5。
+    {
+      setDifficulty(DIFF_EASY);
+      const easyOk = mobMeleeDamage('zombie') === 2.5 && hostileSpawnAllowed();
+      setDifficulty(DIFF_PEACEFUL);
+      const peaceOk = !hostileSpawnAllowed() && mobMeleeDamage('zombie') === 2.5;
+      setDifficulty(DIFF_HARD);
+      const hardOk = mobMeleeDamage('zombie') === 4.5;
+      setDifficulty(DIFF_NORMAL);
+      log('difficulty', easyOk && peaceOk && hardOk && !hostileSpawnAllowed(DIFF_PEACEFUL), `easy=${easyOk} peaceful=${peaceOk} hard=${hardOk}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

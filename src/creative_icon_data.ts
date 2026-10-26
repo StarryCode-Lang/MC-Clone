@@ -498,6 +498,71 @@ ITEM_MAPS.leather = [
   '............',
   '............',
 ];
+/* —— Day8 新作物链物品轮廓 —— */
+// 糖：中央白色粉末小堆
+ITEM_MAPS.sugar = [
+  '............',
+  '............',
+  '............',
+  '....XX......',
+  '...XXXXx....',
+  '..XXxXXXx...',
+  '.XXXxXXXXx..',
+  '.XXxXXXXxx..',
+  '..XXXXXx....',
+  '...XXXX.....',
+  '............',
+  '............',
+];
+// 纸：微微错开的两张纸（官方 Paper 图标）
+ITEM_MAPS.paper = [
+  '............',
+  '...XXXXXXX..',
+  '...XSSSSSX..',
+  '...XSSSSSX..',
+  '.XXXXXXXXX..',
+  '.XSSSSSSX...',
+  '.XSSSSSSX...',
+  '.XSSSSSSX...',
+  '.XXXXXXXX...',
+  '............',
+  '............',
+  '............',
+];
+// 甜菜根：圆紫红根 + 顶部叶（官方 Beetroot 图标）
+ITEM_MAPS.beetroot = [
+  '....L..L....',
+  '..L.LLL.L...',
+  '...LLLLL....',
+  '....LLL.....',
+  '...XXXXX....',
+  '..XXxxxXX...',
+  '.XXxxxxxXX..',
+  '.XXxxxxxXX..',
+  '.XXxxxxxXX..',
+  '..XXxxxXX...',
+  '...XXXXX....',
+  '....XXX.....',
+];
+// 西瓜片：红瓤 + 绿皮弧（官方 Melon Slice 图标）
+ITEM_MAPS.melonSlice = [
+  '............',
+  '....XXXXX...',
+  '..XXxxxxXX..',
+  '.XXxxxxxxXX.',
+  '.XxxRRRxxxX.',
+  'G.XxRRRx..G.',
+  'GG.XXR...GG.',
+  '.GG.....GG..',
+  '............',
+  '............',
+  '............',
+  '............',
+];
+// 三种种子：复用小麦种子轮廓，配色区分（甜菜紫红 / 西瓜墨绿 / 南瓜土黄）
+ITEM_MAPS.beetrootSeeds = ITEM_MAPS.seeds;
+ITEM_MAPS.melonSeeds = ITEM_MAPS.seeds;
+ITEM_MAPS.pumpkinSeeds = ITEM_MAPS.seeds;
 
 export const ITEM_TONES: Record<string, Record<string, string>> = {
   rawIron: { X: '#bba18c', x: '#e1c6aa' },
@@ -564,4 +629,12 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   ingotC: { X: '#e08040', x: '#f4b084', o: '#a05828' },
   hoe: { X: '#9a6b39', x: '#c49a5f', H: '#5a3a1a' },
   boneMeal: { X: '#e8e4d8', x: '#f8f4e8' },
+  /* —— Day8 新作物链配色（键须覆盖对应 ITEM_MAPS 用到的所有字母）—— */
+  sugar: { X: '#f4f4f4', x: '#ffffff' },
+  paper: { X: '#d8d4c4', S: '#f4f0e4' },
+  beetroot: { X: '#9c3054', x: '#c04870', L: '#4a8f2a' },
+  melonSlice: { X: '#3a7a2a', x: '#e8582a', R: '#f07060', G: '#4a8f2a' },
+  beetrootSeeds: { X: '#a84848', x: '#d06868', o: '#6e2828', G: '#4a3620', H: '#5a3a1a', L: '#8fd44f', S: '#e8e2d0' },
+  melonSeeds: { X: '#3a6a24', x: '#5a8f38', o: '#24471a', G: '#4a3620', H: '#5a3a1a', L: '#8fd44f', S: '#e8e2d0' },
+  pumpkinSeeds: { X: '#c07830', x: '#e0a050', o: '#8a5420', G: '#4a3620', H: '#5a3a1a', L: '#8fd44f', S: '#e8e2d0' },
 };

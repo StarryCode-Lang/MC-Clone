@@ -23,11 +23,17 @@ import {
   isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir,
   ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE,
   ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY,
+  SUGAR_CANE, BEETROOT_S0, BEETROOT_S1, BEETROOT_S2, BEETROOT_S3, MELON,
+  MELON_STEM0, MELON_STEM1, MELON_STEM2, MELON_STEM3,
+  MELON_STEM4, MELON_STEM5, MELON_STEM6, MELON_STEM7,
+  PUMPKIN_STEM0, PUMPKIN_STEM1, PUMPKIN_STEM2, PUMPKIN_STEM3,
+  PUMPKIN_STEM4, PUMPKIN_STEM5, PUMPKIN_STEM6, PUMPKIN_STEM7,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
   WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
-  CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE,
+  CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_BEETROOT, CROP_MELON_STEM, CROP_PUMPKIN_STEM, CROP_MAX_STAGE,
   isFarmland, farmlandOf, moistureOf, isWheatCrop, wheatStageOf, wheatOfStage,
-  isCarrotCrop, isPotatoCrop, isCrop, cropKindOf, cropStageOf, cropOfStage, growthPoints, growthChance,
+  isCarrotCrop, isPotatoCrop, isBeetrootCrop, isMelonStem, isPumpkinStem,
+  isCrop, cropKindOf, cropStageOf, cropOfStage, cropMaxStageOf, growthPoints, growthChance,
 } from './blocktables';
 export {
   AIR, GRASS, DIRT, STONE, LOG, LEAVES, WATER, SAND, BEDROCK,
@@ -49,11 +55,17 @@ export {
   isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir,
   ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE,
   ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY,
+  SUGAR_CANE, BEETROOT_S0, BEETROOT_S1, BEETROOT_S2, BEETROOT_S3, MELON,
+  MELON_STEM0, MELON_STEM1, MELON_STEM2, MELON_STEM3,
+  MELON_STEM4, MELON_STEM5, MELON_STEM6, MELON_STEM7,
+  PUMPKIN_STEM0, PUMPKIN_STEM1, PUMPKIN_STEM2, PUMPKIN_STEM3,
+  PUMPKIN_STEM4, PUMPKIN_STEM5, PUMPKIN_STEM6, PUMPKIN_STEM7,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
   WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
-  CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE,
+  CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_BEETROOT, CROP_MELON_STEM, CROP_PUMPKIN_STEM, CROP_MAX_STAGE,
   isFarmland, farmlandOf, moistureOf, isWheatCrop, wheatStageOf, wheatOfStage,
-  isCarrotCrop, isPotatoCrop, isCrop, cropKindOf, cropStageOf, cropOfStage, growthPoints, growthChance,
+  isCarrotCrop, isPotatoCrop, isBeetrootCrop, isMelonStem, isPumpkinStem,
+  isCrop, cropKindOf, cropStageOf, cropOfStage, cropMaxStageOf, growthPoints, growthChance,
 } from './blocktables';
 
 
@@ -100,6 +112,14 @@ export const IT_CHICKEN_RAW = 166, IT_CHICKEN_COOKED = 167;
 export const IT_LAPIS = 182;
 // —— 附魔书（铁砧应用；Day3；只能追加在末尾）——
 export const IT_ENCH_BOOK = 183;
+// —— Day8 新作物链物品（只能追加在末尾）——
+// 任务原计划 IT_SUGAR=256..IT_PUMPKIN_SEEDS=262，但 260-262 已被 Day9 染料占用
+// （IT_DYE_RED/ORANGE/YELLOW=260/261/262，同一 ITEMS 注册表会静默覆盖）；256-259 虽空闲，
+// 但七件物品拆两个号段反增漂移风险——统一顺延到染料之后 275-281（连续、零碰撞）：
+// IT_SUGAR=275 糖（甘蔗 1:1）/ IT_PAPER=276 纸（甘蔗×3 横排 → 3）/ IT_BEETROOT=277 甜菜根（食物）
+// IT_BEETROOT_SEEDS=278 / IT_MELON_SLICE=279 西瓜片（食物 2/1.2）/ IT_MELON_SEEDS=280 / IT_PUMPKIN_SEEDS=281
+export const IT_SUGAR = 275, IT_PAPER = 276, IT_BEETROOT = 277;
+export const IT_BEETROOT_SEEDS = 278, IT_MELON_SLICE = 279, IT_MELON_SEEDS = 280, IT_PUMPKIN_SEEDS = 281;
 // —— 染料（Day9；白=骨粉 IT_BONE_MEAL、蓝=IT_DYE_BLUE 由青金石合成；只能追加在末尾）——
 export const IT_DYE_RED = 260, IT_DYE_ORANGE = 261, IT_DYE_YELLOW = 262, IT_DYE_LIME = 263, IT_DYE_GREEN = 264;
 export const IT_DYE_CYAN = 265, IT_DYE_LIGHT_BLUE = 266, IT_DYE_PURPLE = 267, IT_DYE_MAGENTA = 268;
@@ -128,12 +148,28 @@ export function hydratedByWater(get: (x: number, y: number, z: number) => number
   }
   return false;
 }
-/** 作物掉落（官方 Wiki：Wheat Seeds / Carrot / Potato）：
+/** 作物掉落（官方 Wiki：Wheat Seeds / Carrot / Potato / Beetroot Seeds / Melon Seeds / Pumpkin Seeds）：
  *  - 小麦：成熟 = 小麦×1 + 种子 1-4；未成熟 = 种子×1。
  *  - 胡萝卜：成熟 = 固定 2 个 + 3 次 4/7 概率追加（期望 3 5/7）；未成熟 = 胡萝卜×1。
- *  - 马铃薯：同上，另加 2% 毒马铃薯；未成熟 = 马铃薯×1。 */
+ *  - 马铃薯：同上，另加 2% 毒马铃薯；未成熟 = 马铃薯×1。
+ *  - 甜菜根：成熟 = 甜菜根×1 + 种子 1-4（官方 1 + Binomial(3, 4/7)，均值 2 5/7）；
+ *    未成熟 = 种子×1。
+ *  - 西瓜/南瓜茎：0-3 枚种子，概率随 age 增大（官方两档分布 81.3%/10.16% 零种子
+ *    分别对应 age 0/7，以 Binomial(3, (age+1)/15) 拟合：1/15 与 8/15）。 */
 export function cropDrops(id: number, random: () => number = Math.random): { type: number; count: number }[] {
-  const kind = cropKindOf(id), mature = cropStageOf(id) >= CROP_MAX_STAGE;
+  const kind = cropKindOf(id), stage = cropStageOf(id), mature = stage >= cropMaxStageOf(kind);
+  if (kind === CROP_MELON_STEM || kind === CROP_PUMPKIN_STEM) {
+    const seed = kind === CROP_MELON_STEM ? IT_MELON_SEEDS : IT_PUMPKIN_SEEDS;
+    let n = 0;
+    for (let i = 0; i < 3; i++) if (random() < (stage + 1) / 15) n++;
+    return n > 0 ? [{ type: seed, count: n }] : [];
+  }
+  if (kind === CROP_BEETROOT) {
+    if (!mature) return [{ type: IT_BEETROOT_SEEDS, count: 1 }];
+    let seeds = 1;
+    for (let i = 0; i < 3; i++) if (random() < 4 / 7) seeds++;
+    return [{ type: IT_BEETROOT, count: 1 }, { type: IT_BEETROOT_SEEDS, count: seeds }];
+  }
   if (kind === CROP_CARROT || kind === CROP_POTATO) {
     const item = kind === CROP_CARROT ? IT_CARROT : IT_POTATO;
     if (!mature) return [{ type: item, count: 1 }];
@@ -297,6 +333,16 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_DYE_GRAY]: { name: '灰色染料', en: 'Gray Dye', kind: 'dyeGray', col: 0x58585c, noMine: true },
   [IT_DYE_LIGHT_GRAY]: { name: '淡灰色染料', en: 'Light Gray Dye', kind: 'dyeLightGray', col: 0x8e8e88, noMine: true },
   [IT_DYE_BLUE]: { name: '蓝色染料', en: 'Blue Dye', kind: 'dyeBlue', col: 0x2a52c0, noMine: true },
+  // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——
+  // 官方数值出处：minecraft.wiki/w/Beetroot（甜菜根恢复 1 饥饿 / 0.4 饱和度）、
+  // /w/Melon（西瓜片恢复 2 饥饿 / 1.2 饱和度）、/w/Sugar、/w/Paper。
+  [IT_SUGAR]: { name: '糖', en: 'Sugar', kind: 'sugar', col: 0xf4f4f4, noMine: true },
+  [IT_PAPER]: { name: '纸', en: 'Paper', kind: 'paper', col: 0xf0ede4, noMine: true },
+  [IT_BEETROOT]: { name: '甜菜根', en: 'Beetroot', food: 1, sat: 0.4, kind: 'beetroot', col: 0x9c3054, noMine: true },
+  [IT_BEETROOT_SEEDS]: { name: '甜菜种子', en: 'Beetroot Seeds', plant: true, plantCrop: CROP_BEETROOT, kind: 'beetrootSeeds', col: 0xa84848, noMine: true },
+  [IT_MELON_SLICE]: { name: '西瓜片', en: 'Melon Slice', food: 2, sat: 1.2, kind: 'melonSlice', col: 0xe8582a, noMine: true },
+  [IT_MELON_SEEDS]: { name: '西瓜种子', en: 'Melon Seeds', plant: true, plantCrop: CROP_MELON_STEM, kind: 'melonSeeds', col: 0x4a8f2a, noMine: true },
+  [IT_PUMPKIN_SEEDS]: { name: '南瓜种子', en: 'Pumpkin Seeds', plant: true, plantCrop: CROP_PUMPKIN_STEM, kind: 'pumpkinSeeds', col: 0xc07830, noMine: true },
   // —— 护甲（官方 Armor 词条的护甲点数 / 耐久表；钻石护甲另有韧性 2/件，全套 8）——
   [IT_LEATHER_HELMET]: { name: '皮革帽子', en: 'Leather Cap', armor: 1, kind: 'helmet', col: 0xa06a3a, noMine: true, maxStack: 1, durability: 55 },
   [IT_LEATHER_CHESTPLATE]: { name: '皮革外套', en: 'Leather Tunic', armor: 3, kind: 'chestplate', col: 0xa06a3a, noMine: true, maxStack: 1, durability: 80 },
@@ -407,8 +453,7 @@ export const BLOCKS: Record<number, BlockDefinition> = {
   [AZURE_BLUET]:  { name: '蓝色花美草', en: 'Azure Bluet', tiles: [101, 101, 101, 101, 101, 101], drop: AZURE_BLUET, hard: 0.05 },
   [OXEYE_DAISY]:  { name: '滨菊', en: 'Oxeye Daisy', tiles: [102, 102, 102, 102, 102, 102], drop: OXEYE_DAISY, hard: 0.05 },
   // —— 羊毛 13 个新色（官方 16 色；白/红/蓝为既有 37/38/39）——
-  [WOOL_ORANGE]:  { name: '橙色羊毛', en: 'Orange Wool', tiles: [86, 86, 86, 86, 86, 86], drop: WOOL_ORANGE, hard: 0.8 },
-  [WOOL_YELLOW]:  { name: '黄色羊毛', en: 'Yellow Wool', tiles: [87, 87, 87, 87, 87, 87], drop: WOOL_YELLOW, hard: 0.8 },
+  [WOOL_ORANGE]:  { name: '橙色羊毛', en: 'Orange Wool', tiles: [86, 86, 86, 86, 86, 86], drop: WOOL_ORANGE, hard: 0.8 },  [WOOL_YELLOW]:  { name: '黄色羊毛', en: 'Yellow Wool', tiles: [87, 87, 87, 87, 87, 87], drop: WOOL_YELLOW, hard: 0.8 },
   [WOOL_LIME]:    { name: '黄绿色羊毛', en: 'Lime Wool', tiles: [88, 88, 88, 88, 88, 88], drop: WOOL_LIME, hard: 0.8 },
   [WOOL_GREEN]:   { name: '绿色羊毛', en: 'Green Wool', tiles: [89, 89, 89, 89, 89, 89], drop: WOOL_GREEN, hard: 0.8 },
   [WOOL_CYAN]:    { name: '青色羊毛', en: 'Cyan Wool', tiles: [90, 90, 90, 90, 90, 90], drop: WOOL_CYAN, hard: 0.8 },
@@ -420,6 +465,11 @@ export const BLOCKS: Record<number, BlockDefinition> = {
   [WOOL_BLACK]:   { name: '黑色羊毛', en: 'Black Wool', tiles: [96, 96, 96, 96, 96, 96], drop: WOOL_BLACK, hard: 0.8 },
   [WOOL_GRAY]:    { name: '灰色羊毛', en: 'Gray Wool', tiles: [97, 97, 97, 97, 97, 97], drop: WOOL_GRAY, hard: 0.8 },
   [WOOL_LIGHT_GRAY]: { name: '淡灰色羊毛', en: 'Light Gray Wool', tiles: [98, 98, 98, 98, 98, 98], drop: WOOL_LIGHT_GRAY, hard: 0.8 },
+  // —— Day8 新作物方块（贴图 104 甘蔗 / 105-108 甜菜根 4 age / 109-110 西瓜侧顶 / 111-114 西瓜茎 / 115-118 南瓜茎）——
+  // 甘蔗：十字植物、破坏整串逐格掉落（掉落入口在 crops.ts notifyCrops，故 drop = 0）。
+  [SUGAR_CANE]:   { name: '甘蔗', en: 'Sugar Cane', tiles: [104, 104, 104, 104, 104, 104], drop: 0, hard: 0 },
+  // 西瓜：实心方块（顶/侧两贴图，底面复用侧贴图）；破坏掉 3-7 西瓜片（mining.ts blockLoot 分支）。
+  [MELON]:        { name: '西瓜', en: 'Melon', tiles: [109, 109, 110, 109, 109, 109], drop: 0, hard: 1 },
 };
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。
@@ -445,14 +495,31 @@ for (let s = 0; s <= 7; s++) {
     name: '马铃薯', en: 'Potatoes', tiles: Array(6).fill(cropTileOf(68, s)), drop: 0, hard: 0.05,
   };
 }
+// 甜菜根：官方就 4 个 age（无 8-age 历史），每 age 一张贴图（105-108）。
+for (let s = 0; s <= 3; s++) {
+  BLOCKS[BEETROOT_S0 + s] = {
+    name: '甜菜根', en: 'Beetroots', tiles: Array(6).fill(105 + s), drop: 0, hard: 0.05,
+  };
+}
+// 西瓜茎（111-114）/ 南瓜茎（115-118）：8 个 age 只有 4 个外观阶段（同胡萝卜/马铃薯惯例）。
+for (let s = 0; s <= 7; s++) {
+  BLOCKS[MELON_STEM0 + s] = {
+    name: '西瓜茎', en: 'Melon Stem', tiles: Array(6).fill(cropTileOf(111, s)), drop: 0, hard: 0.05,
+  };
+  BLOCKS[PUMPKIN_STEM0 + s] = {
+    name: '南瓜茎', en: 'Pumpkin Stem', tiles: Array(6).fill(cropTileOf(115, s)), drop: 0, hard: 0.05,
+  };
+}
+// Day8 西瓜（实心方块；甘蔗/甜菜根/茎为十字植物，不入 OPAQUE）
 export const OPAQUE = new Array(256).fill(0);
 for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, CHEST_PX, CHEST_NX, CHEST_NZ, FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE, WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
-  FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7]) OPAQUE[id] = 1;
+  FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7,
+  MELON]) OPAQUE[id] = 1;
 export const SOLID = OPAQUE.slice();
 SOLID[LAVA] = 0; // 熔岩是流体，可以进入并受伤
 SOLID[GLASS] = 1; // 玻璃透明但可碰撞
-export const isPlant = (t: number): boolean => t === TALL_GRASS || t === DANDELION || t === POPPY || t === ALLIUM || t === CORNFLOWER || t === AZURE_BLUET || t === OXEYE_DAISY || isCrop(t);
+export const isPlant = (t: number): boolean => t === TALL_GRASS || t === DANDELION || t === POPPY || t === ALLIUM || t === CORNFLOWER || t === AZURE_BLUET || t === OXEYE_DAISY || t === SUGAR_CANE || isCrop(t);
 /** 染料 → 羊毛方块（官方 16 色；白=骨粉、蓝=IT_DYE_BLUE）。Day9 染羊毛用。 */
 export const WOOL_OF_DYE: Record<number, number> = {
   [IT_BONE_MEAL]: WOOL_WHITE, [IT_DYE_RED]: WOOL_RED, [IT_DYE_BLUE]: WOOL_BLUE,
@@ -474,6 +541,11 @@ export const DYE_MIXES: Record<string, number> = {
 };
 const BLOCK_EN: Record<number, string> = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt', [STONE]: 'Stone', [LOG]: 'Oak Log', [LEAVES]: 'Oak Leaves', [WATER]: 'Water', [SAND]: 'Sand', [BEDROCK]: 'Bedrock', [PLANKS]: 'Oak Planks', [COBBLE]: 'Cobblestone', [GLASS]: 'Glass', [BRICKS]: 'Bricks', [GLOWSTONE]: 'Glowstone', [GRAVEL]: 'Gravel', [STONE_BRICKS]: 'Stone Bricks', [SANDSTONE]: 'Sandstone', [COAL_ORE]: 'Coal Ore', [IRON_ORE]: 'Iron Ore', [DIAMOND_ORE]: 'Diamond Ore', [TALL_GRASS]: 'Tall Grass', [DANDELION]: 'Dandelion', [POPPY]: 'Poppy', [CANDLE]: 'Candle', [SNOW]: 'Snow Block', [GRASS_SWAMP]: 'Swamp Grass', [GRASS_JUNGLE]: 'Jungle Grass', [ICE]: 'Ice', [WHEAT]: 'Wheat', [CHEST]: 'Chest', [MOSS_COBBLE]: 'Mossy Cobblestone', [IRON_BLOCK]: 'Block of Iron', [GOLD_BLOCK]: 'Block of Gold', [DIAMOND_BLOCK]: 'Block of Diamond', [QUARTZ]: 'Quartz Block', [OBSIDIAN]: 'Obsidian', [BOOKSHELF]: 'Bookshelf', [WOOL_WHITE]: 'White Wool', [WOOL_RED]: 'Red Wool', [WOOL_BLUE]: 'Blue Wool', [PUMPKIN]: 'Pumpkin', [TORCH]: 'Torch', [TORCH_PX]: 'Torch', [TORCH_NX]: 'Torch', [TORCH_PZ]: 'Torch', [TORCH_NZ]: 'Torch', [BED]: 'Bed', [FURNACE]: 'Furnace', [LAVA]: 'Lava', [GOLD_ORE]: 'Gold Ore', [COPPER_ORE]: 'Copper Ore', [EMERALD_ORE]: 'Emerald Ore', [COPPER_BLOCK]: 'Block of Copper', [EMERALD_BLOCK]: 'Block of Emerald', [ENCHANTING_TABLE]: 'Enchanting Table', [ANVIL]: 'Anvil', [GRINDSTONE]: 'Grindstone', [LAPIS_ORE]: 'Lapis Lazuli Ore', [LAPIS_BLOCK]: 'Block of Lapis', [CRAFTING_TABLE]: 'Crafting Table',
   [ALLIUM]: 'Allium', [CORNFLOWER]: 'Cornflower', [AZURE_BLUET]: 'Azure Bluet', [OXEYE_DAISY]: 'Oxeye Daisy',
+  [SUGAR_CANE]: 'Sugar Cane', [MELON]: 'Melon', [BEETROOT_S0]: 'Beetroots', [BEETROOT_S1]: 'Beetroots', [BEETROOT_S2]: 'Beetroots', [BEETROOT_S3]: 'Beetroots',
+  [MELON_STEM0]: 'Melon Stem', [MELON_STEM1]: 'Melon Stem', [MELON_STEM2]: 'Melon Stem', [MELON_STEM3]: 'Melon Stem',
+  [MELON_STEM4]: 'Melon Stem', [MELON_STEM5]: 'Melon Stem', [MELON_STEM6]: 'Melon Stem', [MELON_STEM7]: 'Melon Stem',
+  [PUMPKIN_STEM0]: 'Pumpkin Stem', [PUMPKIN_STEM1]: 'Pumpkin Stem', [PUMPKIN_STEM2]: 'Pumpkin Stem', [PUMPKIN_STEM3]: 'Pumpkin Stem',
+  [PUMPKIN_STEM4]: 'Pumpkin Stem', [PUMPKIN_STEM5]: 'Pumpkin Stem', [PUMPKIN_STEM6]: 'Pumpkin Stem', [PUMPKIN_STEM7]: 'Pumpkin Stem',
   [WOOL_ORANGE]: 'Orange Wool', [WOOL_YELLOW]: 'Yellow Wool', [WOOL_LIME]: 'Lime Wool', [WOOL_GREEN]: 'Green Wool', [WOOL_CYAN]: 'Cyan Wool', [WOOL_LIGHT_BLUE]: 'Light Blue Wool', [WOOL_PURPLE]: 'Purple Wool', [WOOL_MAGENTA]: 'Magenta Wool', [WOOL_PINK]: 'Pink Wool', [WOOL_BROWN]: 'Brown Wool', [WOOL_BLACK]: 'Black Wool', [WOOL_GRAY]: 'Gray Wool', [WOOL_LIGHT_GRAY]: 'Light Gray Wool' };
 export function nameOf(id: number): string {
   const B = ITEMS[id] || BLOCKS[id];

@@ -1,5 +1,6 @@
 /* 我的世界 — 网页版
  * 生存系统（伤害 / 死亡 / 血量饥饿氧气 HUD / 调试）
+ * Day10：难度分级 —— 官方各档饥饿地板与和平档回满（difficultySurvivalTick，见下方注释）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { SEED, T, _setDead, _setFallDist, _setHurtT, creative, dayTime, dead, flying, lang } from './config';
@@ -17,6 +18,7 @@ import { absorbDamage, effectSummary } from './effects';
 import { armorApplies, armorPoints, damageAfterArmor, enchantProtectionMultiplier, wearArmor } from './armor';
 import { levelFromXp, resetXp, xpDeathDrop, xpTotal } from './experience';
 import { spawnOrbs } from './orbs';
+import { DIFF_HARD, DIFF_PEACEFUL, difficulty } from './mobrules';
 
 
 /* ============================================================
@@ -84,6 +86,36 @@ function respawn() {
 document.getElementById('btnRespawn')?.addEventListener('click', respawn);
 
 /* ============================================================
+   难度分级（Day10）：官方各档饥饿地板与和平档回血
+   minecraft.wiki/w/Hunger（2026-10 实抓）："The hunger value does not drain on Peaceful
+   difficulty, and always remains at the maximum value of 20"；饿死止于 10/1/0 HP
+   （简单/普通/困难，/w/Difficulty 同表）。地板实现为「饥饿值下限」：消耗（player.drainFood）
+   照旧每帧发生，本 tick 再把饥饿值抬回地板 —— 简单/普通因此永不进入 player.ts 的饿死分支；
+   困难可降到 0，且在生命 ≤ 2 后由本 tick 补上官方「饿死可致死」的行为
+   （player.ts 的饿死只在 health > 2 时扣血，两段区间互斥，计时不会叠加）。
+============================================================ */
+/** 官方各档饥饿地板：和平恒满 20 / 简单 10 / 普通 1 / 困难 0（可饿死）。 */
+export const HUNGER_FLOOR: readonly number[] = [20, 10, 1, 0];
+let hardStarveT = 0; // 困难档饿死补刀计时（player.ts 的饿死在 health > 2 时驱动，≤ 2 段归这里）
+/** 难度生存 tick：每帧由 updateStatusUI 驱动（dt 由调用方测量；契约测试直接注入精确 dt）。
+ *  和平档：饥饿值立刻回满 20、饱和度抬回 ≥ 5（官方 "always remains at the maximum"）——
+ *  既有回复路径（饥饿 20 且饱和度 > 0 → 每 0.5s 回 1 HP）由此获得官方和平档的快速回血，
+ *  不另起计时器，避免与 player.ts 双重回血。 */
+export function difficultySurvivalTick(dt: number) {
+  if (creative || dead) return;
+  const floor = HUNGER_FLOOR[difficulty] ?? 1;
+  if (player.hunger < floor) {
+    player.hunger = floor;
+    if (difficulty === DIFF_PEACEFUL) player.saturation = Math.max(player.saturation, 5);
+    markSaveDirty();
+  }
+  if (difficulty === DIFF_HARD && player.hunger <= 0 && player.health > 0 && player.health <= 2) {
+    hardStarveT += dt;
+    if (hardStarveT > 4) { hardStarveT = 0; damage(1, 'causeStarve'); }
+  } else hardStarveT = 0;
+}
+
+/* ============================================================
    生存 HUD：血量 / 饥饿 / 氧气（像素图标）
 ============================================================ */
 
@@ -141,10 +173,16 @@ function drawStat(cv: HTMLCanvasElement, icon: CanvasImageSource | null) {
   if (icon) g.drawImage(icon, 0, 0);
 }
 let _lastStatus = '';
+let _tickLast = 0; // 难度生存 tick 的帧间 dt 测量（updateStatusUI 无 dt 入参，主循环每帧调用一次）
 export function updateStatusUI() {
   const show = !creative && !dead;
   statusEl.style.display = show ? 'block' : 'none';
-  if (!show) { _lastStatus = 'hidden'; return; }
+  if (!show) { _lastStatus = 'hidden'; _tickLast = 0; return; }
+  // 难度生存 tick（Day10）：饥饿地板 / 和平回满。dt 自测（上限 0.1s，与主循环节流一致）
+  const now = performance.now();
+  const tickDt = _tickLast > 0 ? Math.min(0.1, (now - _tickLast) / 1000) : 0;
+  _tickLast = now;
+  difficultySurvivalTick(tickDt);
   // 按需重绘：状态未变化时跳过 40 次画布绘制（每帧节省可观开销）
   const ap = armorPoints();
   const key = player.health + '|' + player.hunger.toFixed(2) + '|' + Math.ceil(player.air) + '|' + (player.headInWater ? 1 : 0) + '|' + ap;

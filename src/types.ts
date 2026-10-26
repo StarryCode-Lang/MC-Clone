@@ -93,6 +93,8 @@ export interface SaveData {
   armor?: SerializedSlot[];
   sel?: number;
   creative?: boolean;
+  /** 难度（0 和平 / 1 简单 / 2 普通 / 3 困难；可选字段，旧档缺省 = 普通）。 */
+  difficulty?: number;
   dayTime?: number;
   weather?: string;
   respawn?: { x: number; y: number; z: number } | null;

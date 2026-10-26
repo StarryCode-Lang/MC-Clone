@@ -30,6 +30,8 @@ import type { SaveData, SerializedEffect, SerializedEntity, SerializedSlot, Item
 import { revisionStillCurrent, saveContentFingerprint, writeIndexedRecord } from './save_transaction';
 import { createSaveBackup, parseSaveBackup, type SaveBackup, type WorldSlot } from './save_backup';
 import { setXpTotal, xpTotal } from './experience';
+import { difficulty as currentDifficulty, setDifficulty, DIFF_PEACEFUL } from './mobrules';
+import { clearHostileMobs } from './entities';
 
 const SAVE_VER = 3;
 const SLOT_NAME = FANTASY_WORLD ? 'default' : 'natural-v1';
@@ -136,6 +138,7 @@ function buildSave(): SaveData {
     armor: serializeSlots(armorSlots),
     sel: selIdx,
     creative,
+    difficulty: currentDifficulty,
     dayTime,
     weather,
     respawn: respawnPos ? { x: respawnPos.x, y: respawnPos.y, z: respawnPos.z } : null,
@@ -350,8 +353,11 @@ export function applySaveData(d: unknown) {
     }
   }
   // 物品栏 UI 与手持模型在 main.ts 存档应用后统一刷新
-  pendingSavedSelection = d.sel ?? 0;
-  _setCreative(!!d.creative);
+  pendingSavedSelection = save.sel ?? 0;
+  _setCreative(!!save.creative);
+  // 难度（旧档缺省 = 普通）：恢复后若为和平档，官方语义「敌对生物立即消失」也适用于存档里的怪
+  setDifficulty(save.difficulty ?? 2);
+  if ((save.difficulty ?? 2) === DIFF_PEACEFUL) clearHostileMobs();
   if (typeof d.dayTime === 'number') _setDayTime(((d.dayTime % 24000) + 24000) % 24000);
   if (d.weather) { _setWeather(d.weather); _setWeatherT(9999); const tg = weatherTarget(d.weather); if (tg) Object.assign(wCur, tg); }
   if (d.respawn) setRespawnPos({ x: d.respawn.x, y: d.respawn.y, z: d.respawn.z });

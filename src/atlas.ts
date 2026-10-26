@@ -11,8 +11,9 @@ import { hash2, mulberry32, vnoise } from './noise';
    TEXTURE ATLAS (procedural, 16px tiles, 8x8 grid)
 ============================================================ */
 export const atlasCanvas = document.createElement('canvas');
-// 8 列 × 16 行，每格 128px（64px 高清贴图 + 32px 边距防 mipmap 串色）；图块 0-71，
-// 47/62/63 为耕地贴图，64-67 胡萝卜 4 个外观阶段、68-71 马铃薯 4 个外观阶段。
+// 8 列 × 16 行，每格 128px（64px 高清贴图 + 32px 边距防 mipmap 串色）；图块 0-118，
+// 47/62/63 为耕地贴图，64-67 胡萝卜 4 个外观阶段、68-71 马铃薯 4 个外观阶段，
+// 104-118 为 Day8 新作物（甘蔗/甜菜根/西瓜/茎）。
 export const atlasCanvasW = 1024, atlasCanvasH = 2048;
 atlasCanvas.width = atlasCanvasW; atlasCanvas.height = atlasCanvasH;
 export const tileAvg: number[] = []; // average color per tile for particles
@@ -637,6 +638,62 @@ export const tileAvg: number[] = []; // average color per tile for particles
   flowerTile(102, 354, [238, 236, 224]); // 滨菊
   /* 103 大箱子正面·左半（无锁扣；双箱右半仍用 31——官方 Chest 双箱正面只有一半带锁扣）。 */
   paintTile(103, chestBase);
+  /* —— Day8 新作物贴图 104-118（图集 8×16=128 槽的 104-118，仍余 119-127）——
+     104 甘蔗（带节青绿蔗茎）/ 105-108 甜菜根 4 age / 109 西瓜侧面 / 110 西瓜顶面 /
+     111-114 西瓜茎 4 外观阶段（age 0-1/2-3/4-6/7）/ 115-118 南瓜茎 4 外观阶段。 */
+  paintTile(104, (x, y, R) => {
+    // 官方样式：两根带节的蔗茎（每 5px 一道深色蔗节），左暗右亮做圆柱感，背景透明
+    const stalk = x === 3 || x === 4 || x === 10 || x === 11;
+    if (!stalk || y < 1) return [0, 0, 0, 0];
+    const n = (R() - 0.5) * 18;
+    const shade = (x === 3 || x === 10) ? -16 : 8;
+    if (y % 5 === 0) return cl2([84, 124, 52], shade * 0.5 + n);          // 蔗节
+    return cl2([116 + shade, 166 + shade, 72], n);
+  });
+  const beetrootTile = (i: number, stage: number) => paintTile(i, (x, y, R) => {
+    // 官方 4 个 age 各一张：叶丛渐高；成熟（stage 3）叶丛底部露出紫色根头
+    const h = CROP_H[stage], top = 15 - h;
+    if (y < top) return [0, 0, 0, 0];
+    const n = (R() - 0.5) * 18;
+    if (stage >= 2 && y >= 15 - Math.max(2, Math.round(h * 0.32)) && Math.abs(x - 7.5) <= (stage === 3 ? 2.1 : 1.5)) {
+      return [cl(150, n), cl(46, n * 0.6), cl(80, n * 0.6), 255];          // 紫红根头
+    }
+    const dx = Math.abs(x - 7.5), t = (y - top) / h;
+    const spread = 1.4 + t * 5.4 - hash2(x, 0, 191) * 1.4;                 // 圆叶向上张开
+    if (dx <= spread && (y + x) % 9 !== 0) {
+      const shade = dx > spread - 1 ? 0.85 : 1;
+      return [cl(64 * shade, n * 0.6), cl(126 * shade, n), cl(56 * shade, n * 0.5), 255];
+    }
+    return [0, 0, 0, 0];
+  });
+  for (let s = 0; s < 4; s++) beetrootTile(105 + s, s);
+  paintTile(109, (x, y, R) => {
+    // 西瓜侧面：深浅相间的锯齿竖纹（官方 Melon side 的斑驳条纹）
+    const band = hash2(x >> 1, y >> 3, 211) < 0.45;
+    const n = (R() - 0.5) * 12;
+    return cl2(band ? [86, 138, 40] : [134, 180, 66], n);
+  });
+  paintTile(110, (x, y, R) => {
+    // 西瓜顶面：同色系粗斑（官方顶面为斑驳圆纹）
+    const band = hash2(x >> 2, y >> 2, 212) < 0.45;
+    const n = (R() - 0.5) * 12;
+    return cl2(band ? [86, 138, 40] : [134, 180, 66], n);
+  });
+  const stemTile = (i: number, stage: number, young: readonly number[], ripe: readonly number[]) => paintTile(i, (x, y, R) => {
+    // 官方 StemBlock：细茎 + 卷须，逐龄长高；完全成熟转黄褐（"green when young, yellow once fully grown"）
+    const h = CROP_H[stage], top = 15 - h;
+    if (y < top) return [0, 0, 0, 0];
+    const n = (R() - 0.5) * 16;
+    const col = stage === 3 ? ripe : young;
+    const curl = Math.round(hash2(0, y >> 2, 221) * 2.4) - 1;              // 茎身左右蜿蜒 -1..1
+    if (Math.abs(x - (7.5 + curl)) <= 0.8) return cl2(col, n);
+    if (stage >= 1 && ((y === top + 2 && (x === 5 || x === 10)) || (y === top + 7 && (x === 5 || x === 10)))) {
+      return cl2(col, n * 0.85);                                           // 侧卷须
+    }
+    return [0, 0, 0, 0];
+  });
+  for (let s = 0; s < 4; s++) stemTile(111 + s, s, [70, 130, 52], [172, 150, 60]);  // 西瓜茎
+  for (let s = 0; s < 4; s++) stemTile(115 + s, s, [84, 124, 54], [180, 144, 66]);  // 南瓜茎
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风

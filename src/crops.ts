@@ -1,34 +1,54 @@
 /* 我的世界 — 网页版
- * 耕地湿度与作物生长模拟（C04 农业循环：小麦 / 胡萝卜 / 马铃薯）
+ * 耕地湿度与作物生长模拟（C04 农业循环：小麦 / 胡萝卜 / 马铃薯 + Day8：甜菜根 / 西瓜茎 / 南瓜茎 / 甘蔗）
  *
- * 官方规则（2026-10-18 抓取 minecraft.wiki 词条，见 docs/minecraft-alignment.md 参考节）：
+ * 官方规则（2026-10-18 抓取 minecraft.wiki 词条，见 docs/minecraft-alignment.md 参考节；
+ * Day8 增补 2026-10-26 抓取 /w/Beetroot_Seeds、/w/Melon_Seeds、/w/Pumpkin_Seeds、/w/Sugar_Cane）：
  *   - 耕地：锄头翻耕泥土/草方块得到；湿度 0-7；水平 4 格内（含对角）、与耕地同层或
  *     高一层的水（流动/静止均可，中间方块无影响）使耕地湿润（湿度 7）；下雨同样湿润。
  *   - 干燥（湿度 0）且上方无作物的耕地退化为泥土；任意湿度下顶面被固块覆盖也退化；
  *     踩踏（概率 = 坠落距离 - 0.5，潜行免疫）与活塞同样退化（踩踏见 player.ts）。
- *   - 作物：8 个 age（0-7，7 = 成熟），但只有 4 个外观阶段（age 0-1 / 2-3 / 4-6 / 7）。
+ *   - 作物：小麦/胡萝卜/马铃薯 8 个 age（0-7，7 = 成熟），但只有 4 个外观阶段（age 0-1 / 2-3 / 4-6 / 7）；
+ *     甜菜根官方只有 4 个 age（0-3，3 = 成熟，见 /w/Beetroot_Seeds "only four growth stages"）；
+ *     西瓜/南瓜茎 8 个 age（外观阶段同 4 档惯例）。
  *   - 光照：种植需 ≥ 8（Java 版），生长需 ≥ 9；光照不足**不破坏作物**，只是停止生长
  *     （minecraft.wiki Wheat Seeds：「Crops break if pushed by a piston or if their supporting
  *     farmland breaks or turns to dirt」—— 与光照无关）。
  *   - 生长判定：随机刻命中后按生长点数 points 取概率 1/(floor(25/points)+1)。
  *     points = 中心耕地(干 1 / 湿 3) + 周围 8 格耕地各(干 1 / 湿 3)/4，最大 9。
  *     因此「孤立干耕地 1/26、孤立湿耕地 1/9、9 点满水 1/3」。
+ *     甜菜根额外有 1/3 概率不推进（官方 "each growth tick has a 1/3 chance of not advancing"）。
  *   - 随机刻频率：原版每个 16³ section 每游戏刻 3 次。本实现按登记集合等价换算
  *     （单格每 tick 概率 = 3/4096），因此成熟时间与官方量级一致：
  *     9 点满水单阶段约 3.4 分钟（7 阶段 ≈ 24 分钟），孤立干耕地单阶段约 30 分钟。
- *   - 骨粉：随机推进 2-5 个阶段（官方：bone meal increases growth stage by 2-5）。
+ *   - 茎结瓜（官方 StemBlock / /w/Melon_Seeds）：茎成熟（age 7）后随机刻尝试在水平邻格
+ *     生成果实——目标格为空气、其下为泥土/草方块/耕地（官方 supported 列表在本项目的子集）；
+ *     「If a melon is already occupying a spot adjacent to a stem it does not grow more melons
+ *     until the melon is removed」→ 本实现以「茎旁已有同类果实则跳过」实现（收获后可再结）。
+ *     果实生成无光照门槛（官方光照 9 只约束茎的生长阶段）。
+ *   - 骨粉：随机推进 2-5 个阶段（官方：bone meal increases growth stage by 2-5；对茎只加速
+ *     茎生长、不直接结果，官方 /w/Melon_Seeds）。
+ *   - 甘蔗（官方 /w/Sugar_Cane）：随机刻推进 age 0-15，age 15 的顶端甘蔗在柱高 < 3 时向上
+ *     长一格（平均 16 次随机刻 1 格），光照无关；本实现不逐格存 age——以每次随机刻 1/16
+ *     概率等价。破坏任一格时上方整串逐格各掉 1 甘蔗（world.setBlock 依附物递归 + notifyCrops
+ *     掉落钩子）；Java 版骨粉对甘蔗无效（Bedrock 才有，见 wiki，本实现遵循 Java）。
  *   - 收获：小麦成熟 = 小麦 1 + 种子 1-4；胡萝卜/马铃薯成熟 = 固定 2 + 3 次 4/7 追加，
- *     马铃薯另有 2% 毒马铃薯；未成熟 = 该作物 1 个（小麦未成熟只掉 1 种子）。
+ *     马铃薯另有 2% 毒马铃薯；未成熟 = 该作物 1 个（小麦未成熟只掉 1 种子）；
+ *     甜菜根成熟 = 甜菜根 1 + 种子 1-4（官方 1 + Binomial(3, 4/7)，均值 2 5/7）；
+ *     茎 0-3 枚种子随 age 增大（见 blocks.ts cropDrops）。
  *
  * 简化（文档化，与原版的已知差异）：
  *   - 耕地湿度不是原版的 neighborChanged 驱动，而是每 MOISTURE_TICK 秒巡检一次（有界批量）。
  *   - 作物登记集合上限 MAX_TRACKED；超出后新作物不参与随机刻（不会生长，但可正常收获）。
  *   - 大农场（超过 CROP_TICK_BUDGET）按比例放大单格概率以保持平均速率，避免只长前 N 格。
  *   - 耕地按整格实心方块处理（原版 15/16 高、不可生成生物）。
+ *   - 甘蔗不实现「邻水消失/支撑被挖后枯死」的 block-update 判定（只在被破坏时掉落）。
  *   - 未实现：活塞破坏耕地、雪落顶面、末影人传送踩踏、生物踩踏（仅玩家坠落）、
  *     兔子啃食、蜜蜂授粉、时运附魔加成。
  */
-import { AIR, DIRT, SOLID, cropDrops, cropKindOf, cropOfStage, cropStageOf, CROP_MAX_STAGE, farmlandOf, growthChance, growthPoints, hydratedByWater, isCrop, isFarmland, moistureOf } from './blocks';
+import { AIR, DIRT, GRASS, GRASS_JUNGLE, GRASS_SWAMP, MELON, PUMPKIN, SUGAR_CANE, SOLID,
+  cropDrops, cropKindOf, cropMaxStageOf, cropOfStage, cropStageOf, CROP_BEETROOT, CROP_MELON_STEM, CROP_PUMPKIN_STEM, CROP_MAX_STAGE,
+  farmlandOf, growthChance, growthPoints, hydratedByWater, isCrop, isFarmland, moistureOf } from './blocks';
+import { creative } from './config';
 import { chunks, ckey, getBlock, setBlock } from './world';
 import { spawnDrop } from './fx';
 import { playNoise } from './audio';
@@ -73,16 +93,23 @@ const unpack = (k: number): [number, number, number] => {
 export function notifyCrops(x: number, y: number, z: number, oldT: number, newT: number): void {
   void oldT;
   const k = pack(x, y, z);
-  if (isCrop(newT)) { if (crops.size < MAX_TRACKED) { crops.add(k); cropDirty = true; } }
+  if (isCrop(newT) || newT === SUGAR_CANE) { if (crops.size < MAX_TRACKED) { crops.add(k); cropDirty = true; } }
   else if (crops.delete(k)) cropDirty = true;
   if (isFarmland(newT)) { if (farms.size < MAX_TRACKED) farms.add(k); }
   else farms.delete(k);
+  // 甘蔗整串掉落（官方 Sugar Cane：破坏任一格，整串随依附物递归逐格各掉 1 甘蔗）。
+  // blockLoot(SUGAR_CANE) 不掉（避免玩家直接挖的那格双份）：每格甘蔗的掉落统一走本钩子，
+  // 包括玩家直接破坏格（world.setBlock → 依附物递归自上而下逐格 setBlock(AIR) → 每格触发一次）。
+  // 创造模式不掉落（与 interaction 的创造无掉落口径一致）。
+  if (oldT === SUGAR_CANE && newT === AIR && !creative) {
+    spawnDrop(x + 0.5, y + 0.3, z + 0.5, SUGAR_CANE);
+  }
 }
 /** 区块数据就绪后登记其中全部耕地/作物（世界生成/存档回放不走 setBlock，需扫描登记）。 */
 export function registerChunkCrops(cx: number, cz: number, data: Uint8Array): void {
   for (let i = 0; i < data.length; i++) {
     const t = data[i];
-    const crop = isCrop(t), farm = isFarmland(t);
+    const crop = isCrop(t) || t === SUGAR_CANE, farm = isFarmland(t);
     if (!crop && !farm) continue;
     const y = (i / 256) | 0, rem = i - y * 256;
     const k = pack(cx * 16 + (rem % 16), y, cz * 16 + ((rem / 16) | 0));
@@ -139,19 +166,54 @@ function tickFarmland(x: number, y: number, z: number, raining: boolean): void {
   // 干燥且上方无作物 → 退化泥土（官方规则）
   if (!isCrop(above)) setBlock(x, y, z, DIRT);
 }
+/** 甘蔗随机刻（官方 Sugar Cane：age 0-15 逐随机刻推进，age 15 的顶端在柱高 < 3 时长出一格，
+ *  平均 16 次随机刻 1 格、光照无关；本实现不逐格存 age——以每次随机刻 1/16 概率等价，
+ *  自然生长上限 3 格）。 */
+function tickSugarcane(x: number, y: number, z: number, force: boolean): void {
+  if (getBlock(x, y + 1, z) !== AIR) return; // 只处理顶端甘蔗
+  if (!force && Math.random() >= 1 / 16) return;
+  let bottom = y;
+  while (bottom > 0 && getBlock(x, bottom - 1, z) === SUGAR_CANE) bottom--;
+  if (y - bottom + 1 >= 3) return;           // 自然生长上限 3 格
+  setBlock(x, y + 1, z, SUGAR_CANE);
+}
+
+const HORIZ: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+/** 茎结瓜（官方 StemBlock：成熟茎随机刻时尝试在水平邻格生成果实——目标格为空气、
+ *  其下为泥土/草方块/耕地（官方 supported 列表在本项目方块集中的子集）；
+ *  茎旁已有同类果实则跳过 = 官方「一茎同时至多一果，收获后可再结」。 */
+function tryGrowFruit(kind: number, x: number, y: number, z: number): void {
+  const fruit = kind === CROP_MELON_STEM ? MELON : PUMPKIN;
+  for (const [dx, dz] of HORIZ) if (getBlock(x + dx, y, z + dz) === fruit) return;
+  const [dx, dz] = HORIZ[Math.floor(Math.random() * 4)];
+  const tx = x + dx, tz = z + dz;
+  if (getBlock(tx, y, tz) !== AIR) return;
+  const below = getBlock(tx, y - 1, tz);
+  if (below !== DIRT && below !== GRASS && below !== GRASS_SWAMP && below !== GRASS_JUNGLE && !isFarmland(below)) return;
+  setBlock(tx, y, tz, fruit);
+}
 /** 一次随机刻命中后的处理（生长概率已由 growthChance 决定）。 */
 function tickCrop(x: number, y: number, z: number, force = false): void {
   const t = getBlock(x, y, z);
+  if (t === SUGAR_CANE) { tickSugarcane(x, y, z, force); return; }
   if (!isCrop(t)) { crops.delete(pack(x, y, z)); return; }
   const below = getBlock(x, y - 1, z);
   if (!isFarmland(below)) { uprootCrop(x, y, z, t); return; } // 支撑消失：断裂掉落（成熟作物同样适用）
+  const kind = cropKindOf(t);
   const stage = cropStageOf(t);
-  if (stage >= CROP_MAX_STAGE) return;
+  const maxStage = cropMaxStageOf(kind); // 甜菜根官方 4 阶段（0-3），其余 0-7
+  if (stage >= maxStage) {
+    // 官方 StemBlock：成熟茎每次随机刻尝试结瓜（无光照门槛；果实生成不属于「生长」）。
+    if (kind === CROP_MELON_STEM || kind === CROP_PUMPKIN_STEM) tryGrowFruit(kind, x, y, z);
+    return;
+  }
   const lv = getLightRaw(x, y, z);
   if (Math.max(lv >> 4, lv & 15) < 9) return; // 光照不足：停止生长（不破坏）
   const p = growthChance(growthPoints(getBlock, x, y, z));
   if (!force && Math.random() >= p) return;
-  setBlock(x, y, z, cropOfStage(cropKindOf(t), stage + 1));
+  // 甜菜根：官方 "each growth tick has a 1/3 chance of not advancing the growth stage"
+  if (kind === CROP_BEETROOT && !force && Math.random() < 1 / 3) return;
+  setBlock(x, y, z, cropOfStage(kind, stage + 1));
 }
 
 
@@ -216,7 +278,8 @@ export function forceCropGrowth(): number {
   }
   return grown;
 }
-/** 骨粉催熟（interaction.ts 调用）：随机推进 2-5 个阶段，到 7 为止（官方：bone meal +2..5）。 */
+/** 骨粉催熟（interaction.ts 调用）：随机推进 2-5 个阶段，到 7 为止（官方：bone meal +2..5）。
+ *  甜菜根的阶段钳制由 cropOfStage 分族完成（对 3 阶段甜菜根再喂骨粉停在成熟 ID）。 */
 export function bonemealAdvance(stage: number): number {
   return Math.min(CROP_MAX_STAGE, stage + 2 + Math.floor(Math.random() * 4));
 }

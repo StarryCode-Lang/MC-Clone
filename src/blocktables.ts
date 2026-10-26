@@ -62,6 +62,23 @@ export const CRAFTING_TABLE = 239;
  * 花：ALLIUM 紫红 / CORNFLOWER 蓝色 / AZURE_BLUET 淡灰 / OXEYE_DAISY 淡灰（世界生成在 W5 接入）。
  * 羊毛 13 个新色（白 37/红 38/蓝 39 已有）；染料物品 260-274（白=骨粉、蓝=青金石之外官方身份独立）。 */
 export const ALLIUM = 240, CORNFLOWER = 241, AZURE_BLUET = 242, OXEYE_DAISY = 243;
+/* ---- Day8 新作物（W7：甘蔗 / 甜菜根 / 西瓜 / 南瓜茎；染料花世界生成同批接入）----
+ * 号段：任务原计划 182-207，但 182/183 已被物品注册表占用（IT_LAPIS=182、IT_ENCH_BOOK=183，
+ * 存档背包已含该编号）。isItem(id)=id>=100 的粗判使「方块 ID ≥100 且与物品同号」时物品解释
+ * 优先（isBlockItem = BLOCKS 有而 ITEMS 无才按方块），方块物品将无法放置/渲染——沿用
+ * 102→255 迁移先例，方块区顺延到 184 起（184-207 共 24 格，本批用 184-205，206/207 留空）：
+ *   SUGAR_CANE=184（甘蔗，十字植物 1 张贴图；可拾取方块物品，必须避开物品号段）
+ *   BEETROOT_S0..S3=185-188（甜菜根官方仅 4 个 age：0-3，3 = 成熟）
+ *   MELON=189（西瓜实心方块；破坏掉 3-7 西瓜片）
+ *   MELON_STEM0..S7=190-197（西瓜茎 8 age，4 外观阶段 0-1/2-3/4-6/7）
+ *   PUMPKIN_STEM0..S7=198-205（南瓜茎同构） */
+export const SUGAR_CANE = 184;
+export const BEETROOT_S0 = 185, BEETROOT_S1 = 186, BEETROOT_S2 = 187, BEETROOT_S3 = 188;
+export const MELON = 189;
+export const MELON_STEM0 = 190, MELON_STEM1 = 191, MELON_STEM2 = 192, MELON_STEM3 = 193;
+export const MELON_STEM4 = 194, MELON_STEM5 = 195, MELON_STEM6 = 196, MELON_STEM7 = 197;
+export const PUMPKIN_STEM0 = 198, PUMPKIN_STEM1 = 199, PUMPKIN_STEM2 = 200, PUMPKIN_STEM3 = 201;
+export const PUMPKIN_STEM4 = 202, PUMPKIN_STEM5 = 203, PUMPKIN_STEM6 = 204, PUMPKIN_STEM7 = 205;
 export const WOOL_ORANGE = 208, WOOL_YELLOW = 209, WOOL_LIME = 210, WOOL_GREEN = 211;
 export const WOOL_CYAN = 212, WOOL_LIGHT_BLUE = 213, WOOL_PURPLE = 214, WOOL_MAGENTA = 215;
 export const WOOL_PINK = 216, WOOL_BROWN = 217, WOOL_BLACK = 218, WOOL_GRAY = 219, WOOL_LIGHT_GRAY = 220;
@@ -138,33 +155,52 @@ export const farmlandOf = (moisture: number): number => FARMLAND + moisture;
 /** 耕地 ID → 湿度（0-7）。 */
 export const moistureOf = (t: number): number => t - FARMLAND;
 
-/* ---- 作物族（kind 用于区分掉落与贴图；stage 0-7，7 = 成熟）---- */
+/* ---- 作物族（kind 用于区分掉落与贴图；小麦/胡萝卜/马铃薯/茎 stage 0-7，7 = 成熟；
+ *      甜菜根官方仅 4 个 age：stage 0-3，3 = 成熟——由 cropMaxStageOf 分族钳制）---- */
 export const CROP_WHEAT = 0, CROP_CARROT = 1, CROP_POTATO = 2;
+export const CROP_BEETROOT = 3, CROP_MELON_STEM = 4, CROP_PUMPKIN_STEM = 5;
 export const CROP_MAX_STAGE = 7;
+/** 作物族 → 最大生长阶段（官方 Beetroot Seeds：甜菜根仅 4 个生长阶段，其余作物 8 个）。 */
+export const cropMaxStageOf = (kind: number): number => (kind === CROP_BEETROOT ? 3 : CROP_MAX_STAGE);
 /** 小麦作物（任意生长阶段；成熟阶段沿用既有 WHEAT(28)）。 */
 export const isWheatCrop = (t: number): boolean => t === WHEAT || (t >= WHEAT_S0 && t <= WHEAT_S6);
 /** 胡萝卜作物（任意生长阶段，成熟 = CARROT_S7）。 */
 export const isCarrotCrop = (t: number): boolean => t >= CARROT_S0 && t <= CARROT_S7;
 /** 马铃薯作物（任意生长阶段，成熟 = POTATO_S7）。 */
 export const isPotatoCrop = (t: number): boolean => t >= POTATO_S0 && t <= POTATO_S7;
-/** 任意作物（小麦/胡萝卜/马铃薯）。 */
-export const isCrop = (t: number): boolean => isWheatCrop(t) || isCarrotCrop(t) || isPotatoCrop(t);
-/** 作物 ID → 族（CROP_WHEAT/CARROT/POTATO；非作物返回 -1）。 */
+/** 甜菜根作物（官方 4 个 age：BEETROOT_S0..S3，成熟 = S3）。 */
+export const isBeetrootCrop = (t: number): boolean => t >= BEETROOT_S0 && t <= BEETROOT_S3;
+/** 西瓜茎（8 个 age，成熟 = MELON_STEM7；随机刻成熟后在邻格结瓜）。 */
+export const isMelonStem = (t: number): boolean => t >= MELON_STEM0 && t <= MELON_STEM7;
+/** 南瓜茎（同西瓜茎同构）。 */
+export const isPumpkinStem = (t: number): boolean => t >= PUMPKIN_STEM0 && t <= PUMPKIN_STEM7;
+/** 任意作物（小麦/胡萝卜/马铃薯/甜菜根/西瓜茎/南瓜茎）。 */
+export const isCrop = (t: number): boolean =>
+  isWheatCrop(t) || isCarrotCrop(t) || isPotatoCrop(t) || isBeetrootCrop(t) || isMelonStem(t) || isPumpkinStem(t);
+/** 作物 ID → 族（CROP_WHEAT/CARROT/POTATO/BEETROOT/MELON_STEM/PUMPKIN_STEM；非作物返回 -1）。 */
 export const cropKindOf = (t: number): number =>
-  isWheatCrop(t) ? CROP_WHEAT : isCarrotCrop(t) ? CROP_CARROT : isPotatoCrop(t) ? CROP_POTATO : -1;
-/** 作物 ID → 生长阶段（0-7）。 */
+  isWheatCrop(t) ? CROP_WHEAT : isCarrotCrop(t) ? CROP_CARROT : isPotatoCrop(t) ? CROP_POTATO :
+  isBeetrootCrop(t) ? CROP_BEETROOT : isMelonStem(t) ? CROP_MELON_STEM : isPumpkinStem(t) ? CROP_PUMPKIN_STEM : -1;
+/** 作物 ID → 生长阶段（0-7；甜菜根 0-3）。 */
 export const cropStageOf = (t: number): number => {
   if (t === WHEAT) return CROP_MAX_STAGE;
   if (isWheatCrop(t)) return t - WHEAT_S0;
   if (isCarrotCrop(t)) return t - CARROT_S0;
   if (isPotatoCrop(t)) return t - POTATO_S0;
+  if (isBeetrootCrop(t)) return t - BEETROOT_S0;
+  if (isMelonStem(t)) return t - MELON_STEM0;
+  if (isPumpkinStem(t)) return t - PUMPKIN_STEM0;
   return -1;
 };
-/** (族, 阶段) → 作物 ID（阶段 ≥ 7 一律取成熟 ID）。 */
+/** (族, 阶段) → 作物 ID（阶段按族钳制：甜菜根 ≥3 取成熟 ID，其余 ≥7 取成熟 ID）。 */
 export const cropOfStage = (kind: number, stage: number): number => {
-  const s = stage >= CROP_MAX_STAGE ? CROP_MAX_STAGE : stage < 0 ? 0 : stage;
+  const max = cropMaxStageOf(kind);
+  const s = stage >= max ? max : stage < 0 ? 0 : stage;
   if (kind === CROP_CARROT) return CARROT_S0 + s;
   if (kind === CROP_POTATO) return POTATO_S0 + s;
+  if (kind === CROP_BEETROOT) return BEETROOT_S0 + s;
+  if (kind === CROP_MELON_STEM) return MELON_STEM0 + s;
+  if (kind === CROP_PUMPKIN_STEM) return PUMPKIN_STEM0 + s;
   return s >= CROP_MAX_STAGE ? WHEAT : WHEAT_S0 + s;
 };
 /** 小麦作物 ID → 生长阶段（0-7）。 */
@@ -189,7 +225,12 @@ export const growthChance = (points: number): number => points <= 0 ? 0 : 1 / (M
 
 /* ---- wasm 内核 gen 表块 ID 序列：地形基础块 + 火把 + 新增矿石 ---- */
 export const GEN_IDS: number[] = Array.from({ length: 37 }, (_, i) => i);
-GEN_IDS.push(TORCH, GOLD_ORE, COPPER_ORE, EMERALD_ORE, LAPIS_ORE);
+/* 内核索引 37-41 = 火把/金/铜/绿宝石/青金石矿（worldgen.rs 矿石分支）；
+ * 索引 42-47 = Day8 世界生成新块：SUGAR_CANE(184)/PUMPKIN(40)/ALLIUM(240)/CORNFLOWER(241)/
+ * AZURE_BLUET(242)/OXEYE_DAISY(243)（worldgen.rs 甘蔗/南瓜/染料花分支）。只在尾部追加，
+ * 既有索引 0-41 不得变动（kernel.ts / mesher.rs / delta_test.mjs 的 ID 顺序契约）。 */
+GEN_IDS.push(TORCH, GOLD_ORE, COPPER_ORE, EMERALD_ORE, LAPIS_ORE,
+  SUGAR_CANE, PUMPKIN, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY);
 
 /* ---- 不透明集合（wasm flags bit0）----
  * = blocks.ts 的 OPAQUE 列表（注意含 WOOL_WHITE/WOOL_BLUE/PUMPKIN，与内核 OPAQUE_SET 一致） */
@@ -209,6 +250,7 @@ export const OPAQUE_IDS = [
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
   WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY, // 羊毛 13 色
   ...Array.from({ length: 8 }, (_, i) => FARMLAND + i), // 耕地湿度 0-7（整格实心简化）
+  MELON, // 西瓜（Day8 实心方块；甘蔗/甜菜根/茎是十字植物不在此列）
 ];
 export const OPAQUE_SET = new Set(OPAQUE_IDS);
 
@@ -235,7 +277,7 @@ export function buildFlags(): Uint32Array {
   for (let t = 0; t < 256; t++) {
     let f = 0;
     if (OPAQUE_SET.has(t)) f |= FLAG_OPAQUE;
-    if (t >= TALL_GRASS && t <= POPPY || isCrop(t)) f |= FLAG_CROSS;
+    if (t >= TALL_GRASS && t <= POPPY || t === SUGAR_CANE || isCrop(t)) f |= FLAG_CROSS;
     if (t >= TORCH && t <= TORCH_NZ) f |= FLAG_TORCH;
     if (t === GLOWSTONE) f |= FLAG_LIGHT;
     if (t === WATER) f |= FLAG_WATER;

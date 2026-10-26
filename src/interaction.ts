@@ -6,7 +6,7 @@ import { blockLoot, canHarvest, miningSeconds } from './mining';
  */
 import * as THREE from 'three';
 import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, attackCd, creative, dayTime, lastCreativeBreak } from './config';
-import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, CRAFTING_TABLE, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT } from './blocks';
+import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, CRAFTING_TABLE, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, cropMaxStageOf, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT } from './blocks';
 import { getBlock, setBlock } from './world';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
 import { spawnArrow, burst, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
@@ -187,7 +187,7 @@ export function tryPlace(hit: PlaceHit | null) {
       }
     }
     // —— 骨粉：右键作物随机推进 2-5 阶段（官方：bone meal +2..5，对小麦/胡萝卜/马铃薯一致）——
-    if (it.kind === 'boneMeal' && hit && isCrop(hit.b) && cropStageOf(hit.b) < CROP_MAX_STAGE) {
+    if (it.kind === 'boneMeal' && hit && isCrop(hit.b) && cropStageOf(hit.b) < cropMaxStageOf(cropKindOf(hit.b))) { // 甜菜根成熟于 3（Day8）；骨粉对甘蔗无效（官方 Java）
       setBlock(hit.x, hit.y, hit.z, cropOfStage(cropKindOf(hit.b), bonemealAdvance(cropStageOf(hit.b))));
       consumeSlot(s);
       spawnParticles(hit.x, hit.y, hit.z, 0); // 绿色碎屑（草方块色调）

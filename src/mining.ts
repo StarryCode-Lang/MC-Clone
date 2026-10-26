@@ -27,7 +27,7 @@ const pickLevels = new Map<number, number>([
   // 铁砧 / 砂轮：任意等级镐可采集（官方 Anvil / Grindstone：Pickaxe required）
   [B.ANVIL, 1], [B.GRINDSTONE, 1], [B.LAPIS_BLOCK, 2],
 ]);
-const axeBlocks = new Set([B.LOG, B.PLANKS, B.BOOKSHELF, B.CHEST, B.PUMPKIN, B.CRAFTING_TABLE]);
+const axeBlocks = new Set([B.LOG, B.PLANKS, B.BOOKSHELF, B.CHEST, B.PUMPKIN, B.MELON, B.CRAFTING_TABLE]);
 const shovelBlocks = new Set([B.DIRT, B.GRASS, B.GRASS_SWAMP, B.GRASS_JUNGLE, B.SAND, B.GRAVEL, B.SNOW]);
 const shearBlocks = new Set([B.LEAVES, B.WOOL_WHITE, B.WOOL_RED, B.WOOL_BLUE, B.TALL_GRASS]);
 
@@ -68,6 +68,7 @@ const SILK_DROPS: ReadonlyMap<number, number> = (() => {
     [B.LAPIS_ORE, B.LAPIS_ORE],
     [B.GLASS, B.GLASS], [B.ICE, B.ICE], [B.LEAVES, B.LEAVES], [B.BOOKSHELF, B.BOOKSHELF],
     [B.GLOWSTONE, B.GLOWSTONE], [B.GRAVEL, B.GRAVEL], [B.SNOW, B.SNOW], [B.TALL_GRASS, B.TALL_GRASS],
+    [B.MELON, B.MELON], // 官方：西瓜精准采集掉方块本身（无精准时掉 3-7 片）
   ]);
   for (let stage = 0; stage <= 7; stage++) m.set(B.farmlandOf(stage), B.DIRT);
   return m;
@@ -101,12 +102,18 @@ const wheatSeedCount = (level: number, random: () => number): number => {
 /** 作物掉落 + 时运修正（只在成熟期生效，官方：未成熟只掉 1 个种子/作物，不受时运影响）。
  *  - 小麦种子：官方 1 + Binomial(3+L, 4/7)（覆盖默认条目；L=0 时保持项目既有的均匀 1–4 口径，
  *    见 gameplay_contracts 既有断言）；
- *  - 胡萝卜/马铃薯：官方同 ore_drops 乘数（毒马铃薯条目不受影响）。 */
+ *  - 胡萝卜/马铃薯：官方同 ore_drops 乘数（毒马铃薯条目不受影响）；
+ *  - 甜菜根种子：官方 "Fortune can be used to improve the drop rate" → 同小麦种子公式
+ *    1 + Binomial(3+L, 4/7)（成熟判定按甜菜根 4 阶段的 cropMaxStageOf）；
+ *  - 西瓜/南瓜茎种子：官方未记载时运加成，不放大。 */
 function cropLoot(id: number, fortune: number, random: () => number): { type: number; count: number }[] {
   const drops = B.cropDrops(id, random);
-  if (fortune <= 0 || B.cropStageOf(id) !== 7) return drops; // cropStageOf：非作物返回 -1，未成熟 < 7
+  const kind = B.cropKindOf(id);
+  if (fortune <= 0 || B.cropStageOf(id) < B.cropMaxStageOf(kind)) return drops; // 未成熟：不放大
   for (const d of drops) {
     if (B.isWheatCrop(id) && d.type === B.IT_SEEDS) {
+      d.count = wheatSeedCount(fortune, random);
+    } else if (B.isBeetrootCrop(id) && d.type === B.IT_BEETROOT_SEEDS) {
       d.count = wheatSeedCount(fortune, random);
     } else if ((B.isCarrotCrop(id) && d.type === B.IT_CARROT) || (B.isPotatoCrop(id) && d.type === B.IT_POTATO)) {
       d.count *= oreDropsMultiplier(fortune, random);
@@ -114,6 +121,14 @@ function cropLoot(id: number, fortune: number, random: () => number): { type: nu
   }
   return drops;
 }
+
+/** 西瓜片掉落（官方 Melon：破坏掉 3-7 片；时运 "increases the chance of getting 9 slices"
+ *  —— 上限 9，每级时运按 4/7 追加 1 片后钳到 9；L=3 均值 ≈6.7，官方 6.43 的近似，见交付报告）。 */
+const melonSlices = (fortune: number, random: () => number): number => {
+  let n = 3 + Math.floor(random() * 5);
+  for (let i = 0; i < Math.max(0, fortune | 0); i++) if (random() < 4 / 7) n++;
+  return Math.min(9, n);
+};
 
 export function blockLoot(id: number, tool: MiningTool | null = null, random: () => number = Math.random,
   ench?: readonly number[]): { type: number; count: number }[] {
@@ -141,6 +156,11 @@ export function blockLoot(id: number, tool: MiningTool | null = null, random: ()
     case B.BOOKSHELF: return one(B.IT_BOOK, 3);
     case B.GRAVEL: return one(random() < flintChance(fortune) ? B.IT_FLINT : B.GRAVEL); // 官方 10%→1/7→1/4→100%
     case B.TALL_GRASS: return tool?.kind === 'shears' ? one(id) : (() => { const n = tallGrassSeedCount(fortune, random); return n > 0 ? one(B.IT_SEEDS, n) : []; })();
+    case B.MELON: return one(B.IT_MELON_SLICE, melonSlices(fortune, random));  // 官方 3-7 片（时运上限 9）
+    // 甘蔗：blockLoot 统一不掉——掉落入口在 crops.ts notifyCrops（破坏整串需世界上下文：
+    // world.setBlock 的依附物递归逐格移除并对每格各掉 1 甘蔗，blockLoot 再掉会使玩家直接
+    // 挖的那格双份）。可采集性仍由 canHarvest 保证（官方 "mined instantly with anything"）。
+    case B.SUGAR_CANE: return [];
     case B.LEAVES: return tool?.kind === 'shears' ? one(id) : random() < 0.005 ? one(B.IT_APPLE) : [];
     default: return one(B.BLOCKS[id]?.drop || 0);
   }

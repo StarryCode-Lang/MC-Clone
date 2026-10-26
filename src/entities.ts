@@ -15,9 +15,10 @@ import { camDir } from './interaction';
 import { damage } from './survival';
 import { deserializeEntities, serializeEntities } from './savedata';
 import { playTone, sndMobAt } from './audio';
-import { SKELETON, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, LOVE_SECONDS,
-  WOOL_OF_COLOR, babySheepColor, canEnterLove, canPair, canShoot, grazeDelay, isBreedFood, meleeHitAllowed,
-  mobBody, mobDrops, sheepColorIndex, sheepColorOfDye, sheepSpawnColor, shearWool } from './mobrules';
+import { SKELETON, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
+  WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, difficulty, grazeDelay, hostileSpawnAllowed,
+  isBreedFood, meleeHitAllowed, mobBody, mobDrops, mobMeleeDamage, onDifficultyChanged, sheepColorIndex, sheepColorOfDye,
+  sheepSpawnColor, shearWool } from './mobrules';
 import { ENCH_LOOTING, enchListLevel } from './enchants';
 import { selIdx, slots } from './inventory';
 import { findPath } from './pathfind';
@@ -519,6 +520,22 @@ export function killMob(m: Mob) {
   m.deathDir = Math.random() < 0.5 ? 1 : -1;
   playTone(320, 0.22, 'square', 0.1, 90);
 }
+/* —— 和平难度清场（Day10）：官方 Peaceful —— 敌对生物 "despawn instantaneously, with no
+ *  visible spawning"（minecraft.wiki/w/Difficulty），不掉落物品也不给经验。已在死亡动画中的
+ *  敌对生物放行动画自然结束（它们死于切换前，掉落已按既有规则结算）。由 mobrules 的
+ *  onDifficultyChanged 钩子在 setDifficulty(和平) 时触发（模块加载即注册）。 —— */
+export function clearHostileMobs(): number {
+  let n = 0;
+  for (let i = mobs.length - 1; i >= 0; i--) {
+    const m = mobs[i];
+    if (!m.hostile || m.dying !== undefined) continue;
+    disposeMob(m);
+    mobs.splice(i, 1);
+    n++;
+  }
+  return n;
+}
+onDifficultyChanged((d) => { if (d === DIFF_PEACEFUL) clearHostileMobs(); });
 /* 金块磁石扫描缓存：按 8 格单元格、以格中心为锚点扫描，结果 2 秒有效。
    同一格的生物共享一次扫描；这是本项目自定义规则（非原版机制）。 */
 let mobClock = 0;
@@ -676,7 +693,8 @@ export function updateMobs(dt: number) {
           if (meleeHitAllowed(dist, player.pos.y - m.pos.y, los) && m.atkCd <= 0) {
             m.atkCd = ZOMBIE.cooldown;
             m.aiState = 'attack';
-            damage(ZOMBIE.damage, 'causeZombie');
+            // Day10：近战伤害按官方难度取值（/w/Zombie：简单 2.5 / 普通 3 / 困难 4.5；和平无僵尸）
+            damage(mobMeleeDamage('zombie', difficulty), 'causeZombie');
             const dl = Math.max(0.001, Math.hypot(dxp, dzp));
             player.vel.x += dxp / dl * 4; player.vel.z += dzp / dl * 4; player.vel.y = Math.max(player.vel.y, 3);
             sndMobAt('zombie', m.pos.x, m.pos.y + 1, m.pos.z, 0.9);
@@ -696,7 +714,8 @@ export function updateMobs(dt: number) {
               // 普通难度命中误差 + 重力补偿（官方：每水平 1 格抬高约 0.2 格）
               const spread = (Math.random() - 0.5) * 2 * SKELETON.aimSpread;
               const sp = 20;
-              const arrowDmg = SKELETON.arrowMin + Math.random() * (SKELETON.arrowMax - SKELETON.arrowMin);
+              // Day10：箭伤按官方难度区间滚动（/w/Skeleton：简单 2–4 / 普通 3.5–5（项目口径）/ 困难 4–8）
+              const arrowDmg = arrowDamage(difficulty);
               spawnArrow(sx + dx3 / dl * 0.7, sy, sz + dz3 / dl * 0.7,
                 dx3 / dl * sp + spread * sp, dy3 / dl * sp + dl * SKELETON.lead, dz3 / dl * sp - spread * sp, arrowDmg, true);
               playTone(500, 0.1, 'square', 0.07, 200);
@@ -857,10 +876,10 @@ export function updateMobs(dt: number) {
         spawnMobAt(x, z, type);
       }
     }
-    // —— 敌对生物生成：夜晚（或黑暗处）+ 距玩家 20-40 格 + 上限 8 只 ——
+    // —— 敌对生物生成：夜晚（或黑暗处）+ 距玩家 20-40 格 + 上限 8 只 + 难度门禁（Day10：和平不生成，官方 /w/Spawn）——
     const daylight = dayTime > 1000 && dayTime < 11500;
     const hostileCount = mobs.filter(m => m.hostile).length;
-    if (!dead && !daylight && hostileCount < 8) {
+    if (!dead && !daylight && hostileSpawnAllowed() && hostileCount < 8) {
       const a = Math.random() * Math.PI * 2, d = 20 + Math.random() * 20;
       const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
       const h = heightAt(x, z);
