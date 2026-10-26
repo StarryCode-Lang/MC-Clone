@@ -8,12 +8,20 @@
  *   伤害按蓄力缩放 0.2 + 0.8×charge²（官方 Attack cooldown）。
  *
  * Day3 追加：mobDrops 增加可选 looting 形参（抢夺，官方 +1/级、基础上限 +3 封顶、羊毛不受影响）。
+ * Day9 追加：羊的 16 色 —— mobDrops 增加可选 color 形参（官方：羊毛掉对应色）；
+ *   sheepSpawnColor（官方生成概率表：白 81.836%…粉 0.164%）与 babySheepColor（官方繁殖遗传：
+ *   同色→同色、可调和→混合色、否则随机取一亲本）。
  * 官方依据：minecraft.wiki/w/Looting 与 /w/Zombie、/w/Skeleton、/w/Cow、/w/Pig、/w/Chicken、
- * /w/Sheep 的掉落表（抢夺 I/II/III 行值）。
+ * /w/Sheep 的掉落表（抢夺 I/II/III 行值）；羊色数值口径 minecraft.wiki/w/Sheep、/w/Dye、/w/Wool。
  */
 import {
-  IT_ARROW, IT_BEEF_RAW, IT_BONE, IT_CARROT, IT_CHICKEN_COOKED, IT_CHICKEN_RAW, IT_FEATHER, IT_FLESH,
-  IT_LEATHER, IT_MUTTON_COOKED, IT_MUTTON_RAW, IT_PORK_RAW, IT_POTATO, IT_SEEDS, IT_STEAK, IT_PORKCHOP, IT_WHEAT, WOOL_WHITE,
+  DYE_MIXES, IT_ARROW, IT_BEEF_RAW, IT_BONE, IT_BONE_MEAL, IT_CARROT, IT_CHICKEN_COOKED, IT_CHICKEN_RAW,
+  IT_DYE_BLACK, IT_DYE_BLUE, IT_DYE_BROWN, IT_DYE_CYAN, IT_DYE_GRAY, IT_DYE_GREEN, IT_DYE_LIGHT_BLUE,
+  IT_DYE_LIGHT_GRAY, IT_DYE_LIME, IT_DYE_MAGENTA, IT_DYE_ORANGE, IT_DYE_PINK, IT_DYE_PURPLE, IT_DYE_RED,
+  IT_DYE_YELLOW, IT_FEATHER, IT_FLESH, IT_LEATHER, IT_MUTTON_COOKED, IT_MUTTON_RAW, IT_PORK_RAW, IT_POTATO,
+  IT_SEEDS, IT_STEAK, IT_PORKCHOP, IT_WHEAT,
+  WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
+  WOOL_LIME, WOOL_MAGENTA, WOOL_ORANGE, WOOL_PINK, WOOL_PURPLE, WOOL_RED, WOOL_WHITE, WOOL_YELLOW,
 } from './blocks';
 import type { ItemDefinition } from './blocks';
 
@@ -109,9 +117,11 @@ export const lootingProbe = (type: string, level: number, random: () => number =
  *  `looting` = 抢夺附魔等级（官方 Looting：常见掉落上限每级 +1，条目各自有封顶；
  *  minecraft.wiki/w/Looting 及各生物页面掉落表 —— 腐肉/骨头/箭 0-2→0-5、牛肉/生猪排 1-3→1-6、
  *  生鸡肉 1→1-4、羽毛/皮革 0-2→0-5、生羊肉 1-2→1-5，全部 = 基础上限 +3 封顶；
- *  羊毛不受抢夺影响）。参数默认 0，既有 4 参调用完全兼容。 */
+ *  羊毛不受抢夺影响）。参数默认 0，既有 4 参调用完全兼容。
+ *  `color` = 羊的颜色序号 0..15（Day9；官方 Sheep#Dye：羊毛掉落对应颜色，
+ *  "Color of dropped wool corresponds to color of sheep"）。缺省 0 = 白（向后兼容）。 */
 export function mobDrops(type: string, random: () => number = Math.random, burned = false, sheared = false,
-  looting = 0): Drop[] {
+  looting = 0, color = 0): Drop[] {
   const lvl = Math.max(0, Math.min(3, Math.floor(looting))); // 官方上限 III（更高级按 III 计）
   const out: Drop[] = [];
   // 掉落数量：min..(max + 抢夺等级) 均匀判定（与官方各掉落表逐级行值一致）。
@@ -131,10 +141,11 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
       add(burned ? IT_CHICKEN_COOKED : IT_CHICKEN_RAW, 1, 1);
       add(IT_FEATHER, 0, 2);
       break;
-    case 'sheep':                                                  // 官方 1–2 生羊肉 + 未剪毛时 1 羊毛（羊毛无抢夺加成）
+    case 'sheep': {                                                // 官方 1–2 生羊肉 + 未剪毛时 1 羊毛（羊毛无抢夺加成）
       add(burned ? IT_MUTTON_COOKED : IT_MUTTON_RAW, 1, 2);
-      if (!sheared) add(WOOL_WHITE, 1, 1, false);
+      if (!sheared) add(WOOL_OF_COLOR[sheepColorIndex(color)], 1, 1, false); // 官方：掉对应色羊毛
       break;
+    }
     case 'zombie': add(IT_FLESH, 0, 2); break;                     // 官方 0–2 腐肉
     case 'skeleton':
       add(IT_BONE, 0, 2);                                          // 官方 0–2 骨头
@@ -187,4 +198,78 @@ export function canEnterLove(type: string, breedCd: number, hostile: boolean): b
 /** 两只同类动物是否配对成功（都在求爱期、距离够近）。 */
 export function canPair(a: { type: string; loveT: number }, b: { type: string; loveT: number }, dist: number): boolean {
   return a.type === b.type && a.loveT > 0 && b.loveT > 0 && dist <= 8;
+}
+
+/* ---------------- 羊的 16 色（Day9） ----------------
+ * 颜色序号 0..15 = 官方 Java 存档的 Color byte / 染料顺序（minecraft.wiki/w/Sheep 的 ID 表），
+ * entities（状态/染色/渲染/快照）、crafting（调和与染羊毛配方）与契约测试共用本表，不得改动：
+ *   0=white 1=orange 2=magenta 3=light_blue 4=yellow 5=lime 6=pink 7=gray
+ *   8=light_gray 9=cyan 10=purple 11=blue 12=brown 13=green 14=red 15=black
+ */
+export const SHEEP_COLORS: readonly string[] = [
+  'white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray',
+  'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black',
+];
+/** 颜色序号 → 对应色羊毛方块（16 色羊毛均已在 blocks.ts 注册进 BLOCKS/OPAQUE）。 */
+export const WOOL_OF_COLOR: readonly number[] = [
+  WOOL_WHITE, WOOL_ORANGE, WOOL_MAGENTA, WOOL_LIGHT_BLUE, WOOL_YELLOW, WOOL_LIME, WOOL_PINK, WOOL_GRAY,
+  WOOL_LIGHT_GRAY, WOOL_CYAN, WOOL_PURPLE, WOOL_BLUE, WOOL_BROWN, WOOL_GREEN, WOOL_RED, WOOL_BLACK,
+];
+/** 颜色序号 → 对应染料物品（白 = 骨粉 IT_BONE_MEAL，官方 Bedrock 同一物品充当白色染料）。 */
+export const DYE_OF_COLOR: readonly number[] = [
+  IT_BONE_MEAL, IT_DYE_ORANGE, IT_DYE_MAGENTA, IT_DYE_LIGHT_BLUE, IT_DYE_YELLOW, IT_DYE_LIME, IT_DYE_PINK,
+  IT_DYE_GRAY, IT_DYE_LIGHT_GRAY, IT_DYE_CYAN, IT_DYE_PURPLE, IT_DYE_BLUE, IT_DYE_BROWN, IT_DYE_GREEN,
+  IT_DYE_RED, IT_DYE_BLACK,
+];
+/** 把任意输入收敛到合法颜色序号 0..15（非整数 / 越界 / NaN → 0 白）。存档与测试入参的统一闸口。 */
+export function sheepColorIndex(value: number): number {
+  const v = Math.trunc(value);
+  return v >= 0 && v <= 15 ? v : 0;
+}
+/** 染料物品 → 颜色序号（DYE_OF_COLOR 的逆映射；不是染料物品返回 -1）。 */
+export function sheepColorOfDye(item: number): number {
+  return DYE_OF_COLOR.indexOf(item);
+}
+
+/** 官方自然生成颜色概率（minecraft.wiki/w/Sheep 的 Spawn 颜色表，累计区间实现；
+ *  白 81.836%、浅灰 5%、灰 5%、黑 5%、棕 3%、粉 0.164%，合计 100%。
+ *  其余 10 色自然生成概率为 0，只能通过染色获得）。 */
+const SPAWN_COLOR_BANDS: ReadonlyArray<readonly [number, number]> = [ // [区间上界(不含), 颜色序号]
+  [0.81836, 0],   // white
+  [0.86836, 8],   // light_gray
+  [0.91836, 7],   // gray
+  [0.96836, 15],  // black
+  [0.99836, 12],  // brown
+  [1.0, 6],       // pink
+];
+/** 生成时随机羊色：注入 random 可测端点（0 → 白、0.999 → 粉、区间边界严格小于）。 */
+export function sheepSpawnColor(random: () => number = Math.random): number {
+  const r = random();
+  for (const [hi, color] of SPAWN_COLOR_BANDS) if (r < hi) return color;
+  return 0; // r ≥ 1（异常随机源）兜底为白
+}
+
+/** 颜色序号域的官方调和表（minecraft.wiki/w/Sheep#Breeding 的 "Color mixing" 9 组，与
+ *  blocks.DYE_MIXES 同源 —— 由它 + SHEEP_COLORS/DYE_OF_COLOR 推导；键 = 两色名按字典序排序）。 */
+const MIX_OF_COLOR_PAIR: ReadonlyMap<string, number> = (() => {
+  const colorOfDye = new Map<number, number>();
+  DYE_OF_COLOR.forEach((dye, c) => colorOfDye.set(dye, c));
+  const map = new Map<string, number>();
+  for (const [pair, dye] of Object.entries(DYE_MIXES)) {
+    const names = pair.split(',').sort();
+    const a = SHEEP_COLORS.indexOf(names[0]), b = SHEEP_COLORS.indexOf(names[1]);
+    const mixed = colorOfDye.get(dye);
+    if (a >= 0 && b >= 0 && mixed !== undefined) map.set([SHEEP_COLORS[a], SHEEP_COLORS[b]].sort().join(','), mixed);
+  }
+  return map;
+})();
+/** 幼羊颜色（官方 Sheep#Breeding）：两亲本同色 → 同色；异色但「对应染料可调和出第三色」
+ *  → 幼羊取混合色（如 blue+white → light_blue）；不可调和 → 等概率随机取一亲本色。
+ *  注入 random 只在「不可调和」分支被消耗，同色 / 混合两条路径确定。 */
+export function babySheepColor(a: number, b: number, random: () => number = Math.random): number {
+  const pa = sheepColorIndex(a), pb = sheepColorIndex(b);
+  if (pa === pb) return pa; // 同色亲本 → 同色幼羊
+  const mix = MIX_OF_COLOR_PAIR.get([SHEEP_COLORS[pa], SHEEP_COLORS[pb]].sort().join(','));
+  if (mix !== undefined) return mix; // 可调和 → 官方混合色
+  return random() < 0.5 ? pa : pb;   // 不可调和 → 随机取一亲本
 }

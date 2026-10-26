@@ -463,6 +463,26 @@ ITEM_MAPS.chickenRaw = ITEM_MAPS.meatRaw;
 ITEM_MAPS.chickenCooked = ITEM_MAPS.meat;
 // 附魔书：复用书的轮廓（书页染成淡紫以示附魔；ITEM_TONES.enchBook 提供配色）
 ITEM_MAPS.enchBook = ITEM_MAPS.book;
+// 染料：共用小堆轮廓（14 种配色由 ITEM_TONES 提供；白=骨粉、蓝=青金石合成）
+ITEM_MAPS.dye = [
+  '............',
+  '............',
+  '............',
+  '....XX......',
+  '...XXXX.....',
+  '..XXxXXX....',
+  '.XXXxxXXX...',
+  '.XXxxXXXx...',
+  '..XXXXXx....',
+  '...XXXX.....',
+  '............',
+  '............',
+];
+ITEM_MAPS.dyeRed = ITEM_MAPS.dye; ITEM_MAPS.dyeOrange = ITEM_MAPS.dye; ITEM_MAPS.dyeYellow = ITEM_MAPS.dye;
+ITEM_MAPS.dyeLime = ITEM_MAPS.dye; ITEM_MAPS.dyeGreen = ITEM_MAPS.dye; ITEM_MAPS.dyeCyan = ITEM_MAPS.dye;
+ITEM_MAPS.dyeLightBlue = ITEM_MAPS.dye; ITEM_MAPS.dyePurple = ITEM_MAPS.dye; ITEM_MAPS.dyeMagenta = ITEM_MAPS.dye;
+ITEM_MAPS.dyePink = ITEM_MAPS.dye; ITEM_MAPS.dyeBrown = ITEM_MAPS.dye; ITEM_MAPS.dyeBlack = ITEM_MAPS.dye;
+ITEM_MAPS.dyeGray = ITEM_MAPS.dye; ITEM_MAPS.dyeLightGray = ITEM_MAPS.dye; ITEM_MAPS.dyeBlue = ITEM_MAPS.dye;
 // 皮革：不规则的皮片轮廓（牛掉落，无食物属性）
 ITEM_MAPS.leather = [
   '............',
@@ -531,6 +551,15 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   emerald: { X: '#2ac14a', x: '#8af08a', o: '#1a8a30' },
   lapis: { X: '#2a5ac8', x: '#7a9ae8', o: '#1a3a8a' },
   enchBook: { X: '#825132', S: '#c8b4e8', B: '#a86ad8' },
+  /* —— 染料配色（Day9；共用 dye 轮廓）—— */
+  dyeRed: { X: '#c03028', x: '#e05848' }, dyeOrange: { X: '#e07a2a', x: '#f4a050' },
+  dyeYellow: { X: '#e8c43c', x: '#f8e070' }, dyeLime: { X: '#88c026', x: '#b0e050' },
+  dyeGreen: { X: '#54782a', x: '#789c48' }, dyeCyan: { X: '#2a9292', x: '#50b8b8' },
+  dyeLightBlue: { X: '#6eaadc', x: '#98c8f0' }, dyePurple: { X: '#783eac', x: '#a064d0' },
+  dyeMagenta: { X: '#be5cbe', x: '#de84de' }, dyePink: { X: '#de8c98', x: '#f4b4bc' },
+  dyeBrown: { X: '#724836', x: '#96684f' }, dyeBlack: { X: '#1c1c22', x: '#3c3c44' },
+  dyeGray: { X: '#58585c', x: '#7c7c80' }, dyeLightGray: { X: '#8e8e88', x: '#b4b4ae' },
+  dyeBlue: { X: '#2a52c0', x: '#5078e0' },
   ingotG: { X: '#f2c53d', x: '#ffe98a', o: '#b8912a' },
   ingotC: { X: '#e08040', x: '#f4b084', o: '#a05828' },
   hoe: { X: '#9a6b39', x: '#c49a5f', H: '#5a3a1a' },

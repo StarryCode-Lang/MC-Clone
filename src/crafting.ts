@@ -17,7 +17,8 @@
  * ingredients/result 字段；matchRecipe / countCraftable / consumeGridOnce 为纯函数，node 可直跑。
  */
 import { T } from './config';
-import { BED, CHEST, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, ENCHANTING_TABLE, CRAFTING_TABLE, FURNACE, IT_LAPIS, LAPIS_BLOCK, OBSIDIAN, GOLD_BLOCK, IRON_BLOCK, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE, IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D, IT_LEATHER, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, durabilityFor } from './blocks';
+import { BED, CHEST, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, ENCHANTING_TABLE, CRAFTING_TABLE, FURNACE, IT_LAPIS, LAPIS_BLOCK, OBSIDIAN, GOLD_BLOCK, IRON_BLOCK, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE, IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D, IT_LEATHER, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, IT_DYE_BLUE, DYE_OF_FLOWER, DYE_MIXES, durabilityFor } from './blocks';
+import { DYE_OF_COLOR, SHEEP_COLORS, WOOL_OF_COLOR } from './mobrules';
 import { slots, updateHeld, updateHotbar, drawDurability } from './inventory';
 // Day4 新增辅助（3×3 格 ↔ 快捷栏）经命名空间访问：lapis 契约测试以桩替换 ./inventory，
 // 命名空间导入不会因桩缺少新导出而构建失败（具名导入会），运行时也不会在顶层调用。
@@ -81,6 +82,24 @@ function shapeless(ingredients: number[], out: number, n: number): Recipe {
     cost: [...cost.entries()].sort((a, b) => a[0] - b[0]),
   };
 }
+
+/* —— Day9 染料配方（官方 minecraft.wiki/w/Dye 的 Crafting / Color mixing 表）——
+ *  - 花 → 染料：1:1 shapeless（DYE_OF_FLOWER 6 条：虞美人→红、蒲公英→黄、绛紫花→品红、
+ *    矢车菊→蓝、蓝色花美草/滨菊→淡灰）。
+ *  - 青金石 → 蓝色染料：1:1 shapeless（官方 Lapis Lazuli → Blue Dye）。
+ *  - 二次调和：DYE_MIXES 9 条（官方 Color mixing，各 1:1 shapeless；键 = 两染料名排序，
+ *    白 = 骨粉 —— 见 mobrules 的颜色序号表）。
+ *  - 染羊毛：1 染料 + 1 羊毛 → 1 对应色羊毛，16 条 shapeless（白 = 骨粉 + 白羊毛 → 白羊毛）。
+ *    边界：官方允许「任意色羊毛 + 染料」都产出对应色；本批按任务口径只开放白羊毛底
+ *    （16 条），其余色羊毛可由调和/花染获得后再染回白色（骨粉）闭环。 */
+const FLOWER_DYE_RECIPES: Recipe[] = Object.entries(DYE_OF_FLOWER)
+  .map(([blk, dye]) => shapeless([Number(blk)], dye, 1));
+const DYE_MIX_RECIPES: Recipe[] = Object.entries(DYE_MIXES).map(([pair, out]) => {
+  const [aName, bName] = pair.split(',');
+  const a = DYE_OF_COLOR[SHEEP_COLORS.indexOf(aName)], b = DYE_OF_COLOR[SHEEP_COLORS.indexOf(bName)];
+  return shapeless([a, b], out, 1);
+});
+const WOOL_DYE_RECIPES: Recipe[] = DYE_OF_COLOR.map((dye, c) => shapeless([dye, WOOL_WHITE], WOOL_OF_COLOR[c], 1));
 
 /* —— 配方表：形状按官方（minecraft.wiki/w/Crafting 各条目）；
  *    产物集合与旧列表配方完全一致（硬验收：全部产物继续可合成，见契约测试）。 —— */
@@ -147,6 +166,11 @@ export const RECIPES: Recipe[] = [
   shaped(['X X', 'XXX', 'XXX'], { X: IT_DIAMOND }, IT_DIAMOND_CHESTPLATE),
   shaped(['XXX', 'X X', 'X X'], { X: IT_DIAMOND }, IT_DIAMOND_LEGGINGS),
   shaped(['X X', 'X X'], { X: IT_DIAMOND }, IT_DIAMOND_BOOTS),
+  // —— Day9 染料（官方 minecraft.wiki/w/Dye）——
+  ...FLOWER_DYE_RECIPES,                            // 花 → 染料（6 条 1:1）
+  shapeless([IT_LAPIS], IT_DYE_BLUE, 1),            // 青金石 → 蓝色染料
+  ...DYE_MIX_RECIPES,                               // 二次调和（9 条，官方 Color mixing）
+  ...WOOL_DYE_RECIPES,                              // 染羊毛（16 条：染料 + 白羊毛 → 对应色）
 ];
 
 /* ============================================================

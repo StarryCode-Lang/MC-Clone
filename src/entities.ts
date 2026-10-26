@@ -15,7 +15,9 @@ import { camDir } from './interaction';
 import { damage } from './survival';
 import { deserializeEntities, serializeEntities } from './savedata';
 import { playTone, sndMobAt } from './audio';
-import { SKELETON, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, LOVE_SECONDS, canEnterLove, canPair, canShoot, grazeDelay, isBreedFood, meleeHitAllowed, mobBody, mobDrops, shearWool } from './mobrules';
+import { SKELETON, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, LOVE_SECONDS,
+  WOOL_OF_COLOR, babySheepColor, canEnterLove, canPair, canShoot, grazeDelay, isBreedFood, meleeHitAllowed,
+  mobBody, mobDrops, sheepColorIndex, sheepColorOfDye, sheepSpawnColor, shearWool } from './mobrules';
 import { ENCH_LOOTING, enchListLevel } from './enchants';
 import { selIdx, slots } from './inventory';
 import { findPath } from './pathfind';
@@ -68,6 +70,7 @@ interface Mob {
   grazeT?: number;              // 羊：距下次吃草判定的秒数
   woolMesh?: THREE.Mesh;        // 羊：羊毛身体盒（剪毛时缩身换色）
   woolMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color }; // 羊毛身体盒的材质条目
+  color?: number;               // 羊：羊毛颜色序号 0..15（官方 Color byte；缺省 0 = 白，见 mobrules.SHEEP_COLORS）
   burned?: boolean;             // 死于火焰 → 掉熟肉
   detourT?: number;             // 侧向绕障剩余时间（秒）；>0 时不按目标朝向行走
   detourYaw?: number;           // 绕障方向
@@ -94,6 +97,32 @@ const FACE_TOP = 1, FACE_SIDE = 0.84, FACE_BOTTOM = 0.66;
    这里用「缩小羊毛盒 + 换成羊皮色」近似，不新增网格也不增加 draw call。 */
 const WOOL_BODY_COLOR = 0xe6e6e6, SHEARED_BODY_COLOR = 0xd9b7a5;
 const WOOL_SCALE = [1, 1, 1] as const, SHEARED_SCALE = [0.84, 0.86, 0.92] as const;
+/* 官方 16 色羊毛显示色（Dye/Wool 词条的 Color code，即 Java 羊着色的同一组基色；
+ * 0 白 = 既有 WOOL_BODY_COLOR #E6E6E6，白色羊视觉零回归）。
+ * 渲染路径与护甲 setArmorVisual 同思路：只改 woolMat.base 一个颜色值，
+ * 不新增网格 / 材质 / draw call（受击变红与昼夜亮度仍走既有的逐帧 base 复制路径）。 */
+const SHEEP_WOOL_HEX: readonly number[] = [
+  0xe6e6e6, // 0 white
+  0xf9801d, // 1 orange
+  0xc74ebd, // 2 magenta
+  0x3ab3da, // 3 light_blue
+  0xfed83d, // 4 yellow
+  0x80c71f, // 5 lime
+  0xf38baa, // 6 pink
+  0x474f52, // 7 gray
+  0x9d9d97, // 8 light_gray
+  0x169c9c, // 9 cyan
+  0x8932b8, // 10 purple
+  0x3c44aa, // 11 blue
+  0x835432, // 12 brown
+  0x5e7c16, // 13 green
+  0xb02e26, // 14 red
+  0x1d1d21, // 15 black
+];
+/** 羊毛显示色：颜色序号 → 十六进制（越界收敛到白）。渲染与契约测试共用。 */
+export function sheepWoolHex(color: number): number {
+  return SHEEP_WOOL_HEX[sheepColorIndex(color)] ?? WOOL_BODY_COLOR;
+}
 /* 绕障候选角度（相对当前朝向）：先试直角侧移，再试斜向。0 不参与（0 表示「没有可行方向」）。 */
 const DETOUR_ANGLES = [Math.PI / 2, -Math.PI / 2, Math.PI / 4, -Math.PI / 4] as const;
 /* 生物模型池：结构按类型固定，回收后复位变换即可再次使用（见 buildMobModel 注释） */
@@ -183,6 +212,10 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
   const h = heightAt(x, z);
   const model = acquireMobModel(type);
   const m: Mob = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: baseHealth(type), phase: 0, legs: model.legs, mats: model.mats, home: home || null, kbT: 0, kbx: 0, kbz: 0, hostile: type === 'zombie' || type === 'skeleton', group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, aiState: 'idle', losT: 99 };
+  if (type === 'sheep') {
+    m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
+    applyShearedLook(m);                    // 模型池默认白 → 立即按随机色着色
+  }
   if (baby) { m.baby = true; m.growT = BABY_GROW_SECONDS; m.health = Math.max(1, Math.round(m.health / 2)); }
   model.group.position.set(m.pos.x, m.pos.y, m.pos.z);
   model.group.rotation.y = m.yaw;
@@ -300,12 +333,14 @@ function buildMobModel(type: string): MobModel {
   return mm;
 }
 /* —— 剪羊毛 —— 官方：剪刀剪未剪毛的羊得 1–3 羊毛，羊变无毛；吃草或用发射器恢复。
-   本项目简化：剪毛后 60–120 秒自行长回（不要求吃草），且 sheared 状态不写入存档。 */
-function applyShearedLook(m: Mob) {
+   本项目简化：剪毛后 60–120 秒自行长回（不要求吃草），且 sheared 状态不写入存档。
+   Day9：羊毛外观按 m.color 着色（白色 = 既有常量，视觉零回归）；sheared 是贴身羊皮色，与 color 无关。
+   剪过毛的羊染色 → 长回的羊毛就是新色（官方 dyed→sheared→regrow 保留新色）。 */
+export function applyShearedLook(m: Mob) {
   if (!m.woolMesh || !m.woolMat) return;
   const s = m.sheared ? SHEARED_SCALE : WOOL_SCALE;
   m.woolMesh.scale.set(s[0], s[1], s[2]);
-  m.woolMat.base.setHex(m.sheared ? SHEARED_BODY_COLOR : WOOL_BODY_COLOR);
+  m.woolMat.base.setHex(m.sheared ? SHEARED_BODY_COLOR : sheepWoolHex(m.color ?? 0));
 }
 /** 剪羊毛：只有未剪毛的羊有效。返回剪下的羊毛数量（0 = 剪不到）。 */
 export function shearMob(m: Mob, random: () => number = Math.random): number {
@@ -314,6 +349,34 @@ export function shearMob(m: Mob, random: () => number = Math.random): number {
   m.grazeT = grazeDelay(random); // 剪毛后隔几秒才开始找草吃
   applyShearedLook(m);
   return shearWool(random);
+}
+/** 剪毛掉落物类型（官方：剪对应色羊毛 1–3 个；interaction 剪毛路径与测试共用）。 */
+export function shearDropType(m: Mob): number {
+  return m && m.type === 'sheep' ? WOOL_OF_COLOR[sheepColorIndex(m.color ?? 0)] : 0;
+}
+
+/* —— 染色（官方 Dye#Sheep / Sheep#Dye）——
+ * 手持染料右键羊 → 变色；同色无效不消耗；剪过毛的羊官方不可染色（"A sheared sheep cannot be
+ * dyed until its wool grows back"）。白 = 骨粉（官方 Bedrock 同一物品）。
+ * 判定为纯函数（sheepDyeDecision，只读不写）；applySheepDye 负责落状态与外观。
+ * 返回值供 interaction 决定是否消耗手持物：'dyed' = 变色成功（消耗 1 染料）；
+ * 'same' = 同色（不消耗）；'sheared' = 已剪毛不可染（不消耗）；'refuse' = 非羊/濒死/非染料（不消耗）。 */
+export type SheepDyeResult = 'dyed' | 'same' | 'sheared' | 'refuse';
+export function sheepDyeDecision(m: Mob | null | undefined, dyeItem: number): SheepDyeResult {
+  if (!m || m.type !== 'sheep' || m.dying !== undefined) return 'refuse';
+  const color = sheepColorOfDye(dyeItem);
+  if (color < 0) return 'refuse';
+  if (m.sheared) return 'sheared'; // 官方：剪过毛的羊长回羊毛前不可染色
+  if (color === (m.color ?? 0)) return 'same'; // 同色无效不消耗
+  return 'dyed';
+}
+/** 应用染色：只更新 color 与外观，不改 sheared 状态（官方 dyed→sheared→regrow 长出新色）。 */
+export function applySheepDye(m: Mob | null | undefined, dyeItem: number): SheepDyeResult {
+  const r = sheepDyeDecision(m, dyeItem);
+  if (r !== 'dyed' || !m) return r;
+  m.color = sheepColorOfDye(dyeItem);
+  applyShearedLook(m);
+  return r;
 }
 /** 右键喂食（官方 Breeding）：成年动物进入求爱期；幼崽每次缩短 10% 剩余成长时间。
  *  返回 'love'（进入求爱）/ 'baby'（加速成长）/ 'waiting'（已在求爱期）/ 'refuse'（不接受）。 */
@@ -351,6 +414,11 @@ function tryBreed() {
       const baby = spawnMobAt(Math.floor(mx), Math.floor(mz), a.type, undefined, true);
       baby.pos.set(mx, a.pos.y, mz);
       baby.group.position.copy(baby.pos);
+      if (a.type === 'sheep') {
+        // 官方繁殖遗传（Sheep#Breeding）：同色→同色；可调和→混合色；否则随机取一亲本色
+        baby.color = babySheepColor(a.color ?? 0, b.color ?? 0, Math.random);
+        applyShearedLook(baby); // spawnMobAt 已按生成随机色着色 → 覆盖为遗传色
+      }
       burst(mx, baby.pos.y + 0.4, mz, 0xff6aa8); // 求爱成功（用粉色粒子近似官方心形粒子）
       return; // 每次扫描最多生一只，避免一帧内连生
     }
@@ -364,25 +432,84 @@ function disposeMob(m: Mob) {
     head: m.head, woolMesh: m.woolMesh, woolMat: m.woolMat,
   });
 }
-/* —— 实体存档快照（save.ts 经全局钩子调用，避免循环导入）：类型/位置/朝向/血量，上限 64 只取最近 —— */
-export function serializeMobs() { return serializeEntities(mobs, player.pos, 64); }
+/* —— 实体存档快照（save.ts 经全局钩子调用，避免循环导入）：类型/位置/朝向/血量，上限 64 只取最近 ——
+ * Day9：羊颜色持久化。形状规则「长度 10 = 基础(6) + home(2) + flags(1) + color(1)」：
+ *   [type, x, y, z, yaw, health, homeX, homeZ, flags, color]
+ * 仅 color ≠ 0（非白）的羊升级为长度 10；白羊与所有非羊实体保持既有 6/7/8/9 形状不变
+ * （缺省色 = 白，旧档语义完全不变）。savedata.serializeEntities 不感知 color，这里按同一套
+ * 排序口径（过滤濒死 → 按距玩家距离升序 → 截前 64）把 color 对齐回快照行；restore 侧的
+ * 长度 10 解析见 restoreMobs（types.ts 的长度 10 类型与 savedata/roundtrip 校验由集成方补充）。 */
+export function serializeMobs() {
+  const snap = serializeEntities(mobs, player.pos, 64);
+  if (snap.length === 0 || !mobs.some(m => m.type === 'sheep' && (m.color ?? 0) !== 0)) return snap;
+  const ref = player.pos;
+  const ordered = mobs.filter(m => m.dying === undefined)
+    .map(m => ({ m, d2: (m.pos.x - ref.x) ** 2 + (m.pos.y - ref.y) ** 2 + (m.pos.z - ref.z) ** 2 }))
+    .sort((a, b) => a.d2 - b.d2) // 与 savedata.serializeEntities 相同的「近者优先」排序
+    .slice(0, snap.length);      // 同一个 64 上限
+  const rows: Array<Array<string | number>> = snap.map((e, i) => {
+    const m = ordered[i]?.m;
+    if (!m || m.type !== 'sheep' || (m.color ?? 0) === 0) return [...e];
+    // 从 mob 重建行（与 savedata 同一舍入口径）：羊无 home → homeX/homeZ 补 0，flags 语义 bit0=sheared bit1=baby
+    return [
+      m.type,
+      Math.round(m.pos.x * 100) / 100, Math.round(m.pos.y * 100) / 100, Math.round(m.pos.z * 100) / 100,
+      Math.round(m.yaw * 1000) / 1000, Math.max(1, Math.round(m.health)),
+      m.home ? Math.round(m.home.x * 100) / 100 : 0,
+      m.home ? Math.round(m.home.z * 100) / 100 : 0,
+      (m.sheared ? 1 : 0) | (m.baby ? 2 : 0),
+      sheepColorIndex(m.color ?? 0),
+    ];
+  });
+  return rows as unknown as ReturnType<typeof serializeEntities>; // 长度 10 形状待集成方扩入 SerializedEntity
+}
 export function restoreMobs(arr: unknown) {
   // Applying a save twice must replace the prior snapshot, not append a second
   // copy of every mob.  Mob geometry/materials are private to each instance.
   for (const m of mobs) disposeMob(m);
   mobs.length = 0;
-  const list = deserializeEntities(arr);
-  for (const e of list) {
+  // Day9：长度 10（+color）由 entities 自行解析，其余形状原样交回 savedata（旧档 6/7/8/9 语义不动）。
+  // flags 位与 savedata.deserializeEntities 一致：bit0 = sheared、bit1 = baby。
+  const raw = Array.isArray(arr) ? arr as unknown[] : [];
+  const legacy: unknown[] = [];
+  const colored: Array<{ type: string; x: number; y: number; z: number; yaw: number; health: number;
+    home?: { x: number; z: number }; sheared: boolean; baby: boolean; color: number }> = [];
+  for (const e of raw) {
+    if (!Array.isArray(e) || e.length !== 10) { legacy.push(e); continue; }
+    const [type, x, y, z, yaw, health, hx, hz, flags, color] = e as unknown[];
+    const nums = [x, y, z, yaw, health, hx, hz, flags, color].map(Number);
+    if (typeof type !== 'string' || type.length === 0 || !nums.every(Number.isFinite)) continue; // 与 savedata 容错一致
+    const f = Math.trunc(nums[7]);
+    colored.push({
+      type, x: nums[0], y: nums[1], z: nums[2], yaw: nums[3], health: Math.max(1, nums[4]),
+      home: nums[5] !== 0 || nums[6] !== 0 ? { x: nums[5], z: nums[6] } : undefined,
+      sheared: (f & 1) !== 0, baby: (f & 2) !== 0, color: sheepColorIndex(nums[8]),
+    });
+  }
+  const list = deserializeEntities(legacy);
+  // 合并保持原数组相对顺序：长度 10 行用本地解析，其余依序取 savedata 解析结果
+  const merged: Array<ReturnType<typeof deserializeEntities>[number] & { color?: number }> = [];
+  let li = 0, ci = 0;
+  for (const e of raw) {
+    if (Array.isArray(e) && e.length === 10) { if (ci < colored.length) merged.push(colored[ci++]); }
+    else if (li < list.length) merged.push(list[li++]);
+  }
+  for (const e of merged) {
     // 先按类型重建模型，再回填存档坐标/朝向/血量（跳过生成时的地表吸附）；村民随档恢复 home（恋家 AI 依赖）
     const m = spawnMobAt(Math.floor(e.x), Math.floor(e.z), e.type, e.home);
     m.pos.set(e.x, e.y, e.z);
     m.group.position.set(m.pos.x, m.pos.y, m.pos.z);
     m.yaw = e.yaw;
     m.health = e.health;
-    if (e.sheared) { m.sheared = true; applyShearedLook(m); }
+    if (e.sheared) m.sheared = true;
+    if (m.type === 'sheep') {
+      // 缺省色 = 白：旧档 6/7/8/9 无 color 字段（也覆盖 spawnMobAt 的随机生成色），长度 10 才带色
+      m.color = e.color !== undefined ? e.color : 0;
+      applyShearedLook(m);
+    }
     if (e.baby) { m.baby = true; m.growT = BABY_GROW_SECONDS; m.group.scale.setScalar(BABY_SCALE); }
   }
-  return list.length;
+  return merged.length;
 }
 globalThis.__mobSerializer = serializeMobs;
 globalThis.__mobRestorer = restoreMobs;
@@ -435,9 +562,10 @@ export function updateMobs(dt: number) {
         }
         // 官方默认掉落：烧死掉熟肉、剪过毛的羊不掉羊毛；幼崽不掉落任何物品（官方行为）。
         // 抢夺（Day3）：按玩家当前手持剑的抢夺等级加成（简化：不区分致死来源，边界见日志）。
+        // Day9：羊掉对应色羊毛（官方 "Color of dropped wool corresponds to color of sheep"）。
         const held = slots[selIdx];
         const looting = held && ITEMS[held.type]?.kind === 'sword' ? enchListLevel(held.ench, ENCH_LOOTING) : 0;
-        if (!m.baby) for (const drop of mobDrops(m.type, Math.random, m.burned === true, m.sheared === true, looting)) {
+        if (!m.baby) for (const drop of mobDrops(m.type, Math.random, m.burned === true, m.sheared === true, looting, m.color ?? 0)) {
           for (let k = 0; k < drop.count; k++) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, drop.type);
         }
           disposeMob(m);
@@ -469,7 +597,8 @@ export function updateMobs(dt: number) {
         m.magnet = nearestGold(m.pos.x, m.pos.y, m.pos.z);
       }
     }
-    // 无毛羊吃草长回羊毛（官方：sheared 的羊会吃掉脚下方块上的草，把草方块变成泥土并恢复羊毛）
+    // 无毛羊吃草长回羊毛（官方：sheared 的羊会吃掉脚下方块上的草，把草方块变成泥土并恢复羊毛；
+    // 长回的是羊当前 color —— 官方 dyed→sheared→regrow 保留新染色，见 applyShearedLook）
     if (m.type === 'sheep' && m.sheared) {
       m.grazeT = (m.grazeT ?? 5 + Math.random() * 6) - dt;
       if (m.grazeT <= 0) {

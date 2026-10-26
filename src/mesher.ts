@@ -4,7 +4,8 @@
  */
 import * as THREE from 'three';
 import { FANTASY_WORLD, H, RD, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
-import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isPlant, isTorch, lightBlocks } from './blocks';
+import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks } from './blocks';
+import { waterHeightAt, waterCornerHeight, reconstructFlowLevels } from './fluid';
 import { hash2 } from './noise';
 import { tileUV } from './atlas';
 import { quadTileOrigins } from './tileuv';
@@ -228,6 +229,29 @@ export function buildChunkMesh(c: Chunk) {
    保证 wasm 不可用时渲染正确。）
 ============================================================ */
 
+/* —— 双箱正面左右半（官方 Chest：正面只有一半带锁扣，锁扣在面朝观察者的右半）——
+ * 判定 = 沿「观察者右侧」向量 (fz,−fx)（chest.ts 合并判定同向量）的邻格是同朝向箱子、
+ * 且反侧不是 → 本格是双箱左半，正面改用无锁扣图块 CHEST_FRONT_LEFT(103)。
+ * chest.ts chestFrontTile（权威纯函数，契约测试直测）与 rust mesher.rs 同型实现。 */
+const CHEST_FRONT_TILE = 31;         // 单箱/右半正面（带锁扣）
+const CHEST_FRONT_LEFT_TILE = 103;   // 双箱左半正面（无锁扣；atlas.ts chestBase）
+function chestFrontLeftHalf(getB: (x: number, y: number, z: number) => number, wx: number, wy: number, wz: number, t: number): boolean {
+  const [fx, fz] = chestFrontDir(t);
+  const rx = fz, rz = -fx; // 面朝箱子时观察者的右手方向
+  const sameFacing = (x: number, z: number): boolean => {
+    const b = getB(x, wy, z);
+    if (!isChest(b)) return false;
+    const [nfx, nfz] = chestFrontDir(b);
+    return nfx === fx && nfz === fz;
+  };
+  return sameFacing(wx + rx, wz + rz) && !sameFacing(wx - rx, wz - rz);
+}
+
+/* 水位重建层图 scratch（48×48×512 = 3×3 区块邻域；懒分配，逐次建网复用）。
+ * 0 = 源/未触及，2..8 = 流动层，9 = 水上满柱 —— 语义见 fluid.ts 水位渲染节。 */
+let waterLvlScratch: Int8Array | null = null;
+
+
 function buildChunkMeshJS(c: Chunk) {
   const wx0 = c.cx * 16, wz0 = c.cz * 16;
   // 缓存 3x3 邻域的方块与光照数据（含各自 maxY：稀疏光照数组直取时做同样守卫）
@@ -277,11 +301,34 @@ function buildChunkMeshJS(c: Chunk) {
     return _sl;
   }
 
+  /* —— 水位层图（Day7）：区块含水时在 3×3 邻域上重建（语义与 rust mesher.rs 逐式一致）——
+   * 层编码见 fluid.ts 水位渲染节：0 源/未触及、2..8 流动层、9 水上满柱。
+   * root = 水上有水（满柱），4 邻 BFS 到 8；两侧同钳 3×3 区域 → JS↔WASM 面集合一致。
+   * 渲染层查询（fluid.ts WaterLevelFn 语义）：区域外/非水 = -1，水格 = 层图值。 */
+  const wRegion = (bx: number, by: number, bz: number): number => {
+    const lx = bx - wx0 + 16, lz = bz - wz0 + 16;
+    return lx >= 0 && lx <= 47 && lz >= 0 && lz <= 47 && by >= 0 && by < H ? lx + lz * 48 + by * 2304 : -1;
+  };
+
   const pos: number[] = [], shade: number[] = [], skyl: number[] = [], blockl: number[] = [], uv: number[] = [], ind: number[] = [];
   const wpos: number[] = [], wshade: number[] = [], wskyl: number[] = [], wblockl: number[] = [], wuv: number[] = [], wind: number[] = [];
   const data = c.data;
   if (!data) return;
   const yTop = Math.min(H, (c.maxY || 0) + 1); // 只遍历到区块最高方块（H=512 时性能 ~10×）
+
+  let wLvl: Int8Array | null = null;
+  if (data.includes(WATER)) {
+    wLvl = waterLvlScratch ?? (waterLvlScratch = new Int8Array(48 * 48 * 512));
+    wLvl.fill(0, 0, 2304 * yTop);
+    reconstructFlowLevels(wx0 - 16, wx0 + 31, 0, yTop - 1, wz0 - 16, wz0 + 31,
+      (bx, by, bz) => wRegion(bx, by, bz) >= 0 && getB(bx, by, bz) === WATER,
+      (bx, by, bz) => wLvl![wRegion(bx, by, bz)],
+      (bx, by, bz, l) => { wLvl![wRegion(bx, by, bz)] = l; });
+  }
+  const wLvlOf = (bx: number, by: number, bz: number): number => {
+    const i = wRegion(bx, by, bz);
+    return i < 0 || getB(bx, by, bz) !== WATER ? -1 : wLvl![i];
+  };
 
   for (let y = 0; y < yTop; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
     const t = data[x + z * 16 + y * 256];
@@ -406,7 +453,16 @@ function buildChunkMeshJS(c: Chunk) {
       continue;
     }
 
-    const waterTop = isWater && getB(wx, y + 1, wz) !== WATER;
+    /* —— 水面（Day7）：逐格顶高 + 四角各自高度（fluid.ts waterHeightAt / waterCornerHeight）。
+     * 源 0.875、流动 (8−L)/9、满柱（水上有水）1.0；角点 = 触角 4 格水面高平均（非水邻按本格高）。
+     * 与空气相邻的侧面照常画（顶边随角高倾斜）；相邻水格高度差由下方条面补齐。 —— */
+    const wOwn = isWater ? waterHeightAt(wLvlOf, wx, y, wz) : 0;
+    const wCorner = isWater ? [
+      waterCornerHeight(wLvlOf, wx, y, wz, 0, 0, wOwn), // 角 (0,0) → 索引 dz*2+dx = 0
+      waterCornerHeight(wLvlOf, wx, y, wz, 1, 0, wOwn), // (1,0) → 1
+      waterCornerHeight(wLvlOf, wx, y, wz, 0, 1, wOwn), // (0,1) → 2
+      waterCornerHeight(wLvlOf, wx, y, wz, 1, 1, wOwn), // (1,1) → 3
+    ] : null; // 索引 = dz*2+dx
     for (let f = 0; f < 6; f++) {
       const F = FACES[f];
       const nbid = getB(wx + F.n[0], y + F.n[1], wz + F.n[2]);
@@ -415,7 +471,10 @@ function buildChunkMeshJS(c: Chunk) {
       else if (t === GLASS && nbid === GLASS) continue; // 玻璃相邻面剔除
 
       const P = isWater ? wpos : pos, S = isWater ? wshade : shade, SL = isWater ? wskyl : skyl, BL = isWater ? wblockl : blockl, U = isWater ? wuv : uv, I = isWater ? wind : ind;
-      const [u0, v0, u1, v1] = tileUV(B.tiles[f]);
+      // 双箱正面：本格是左半（观察者右侧邻为同朝向箱）→ 无锁扣图块 103；其余照常
+      const ftile = isChest(t) && B.tiles[f] === CHEST_FRONT_TILE && chestFrontLeftHalf(getB, wx, y, wz, t)
+        ? CHEST_FRONT_LEFT_TILE : B.tiles[f];
+      const [u0, v0, u1, v1] = tileUV(ftile);
       const vi = P.length / 3;
       const ao = [1, 1, 1, 1], aol = [3, 3, 3, 3];
       const t1 = (F.axis + 1) % 3, t2 = (F.axis + 2) % 3;
@@ -423,7 +482,7 @@ function buildChunkMeshJS(c: Chunk) {
       for (let k = 0; k < 4; k++) {
         const cc = F.c[k];
         let vy = y + cc[1];
-        if (isWater && cc[1] === 1 && waterTop) vy = y + 0.875;
+        if (isWater && cc[1] === 1) vy = y + wCorner![cc[2] * 2 + cc[0]]; // 顶边随角高（底边恒 y）
         P.push(x + cc[0], vy, z + cc[2]);
         let slv, blv;
         if (isWater) {
@@ -441,12 +500,45 @@ function buildChunkMeshJS(c: Chunk) {
           const lv = vertLight(bn[0], bn[1], bn[2], o1, o2, o3);
           slv = lv[0]; blv = lv[1];
         }
-        const sh = (t === GLOWSTONE) ? 1.0 : F.s * ao[k] * jit; // 荧石自发光
+        const sh = (t === GLOWSTONE) ? 1.0 : isWater ? F.s : F.s * ao[k] * jit; // 水面无 AO/jit（与 wasm 路径一致）
         S.push(sh); SL.push(slv); BL.push(blv);
         U.push(F.u[k][0] ? u1 : u0, F.u[k][1] ? v1 : v0);
       }
       if (aol[0] + aol[2] > aol[1] + aol[3]) I.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
       else I.push(vi + 1, vi + 2, vi + 3, vi + 1, vi + 3, vi);
+    }
+
+    /* —— 水位差竖直条面：相邻水格在共享边上的角高不同时补 [min..max] 条面。
+     * 只由「较高一侧」发射（求和比较，平局看首角），保证每条边恰好一张；
+     * 光照取对侧（较低格，等价于较高格侧面朝外采样），贴图整格。
+     * 角高/层查询用世界坐标，输出顶点用区块局部坐标（与立方/水面一致）。 —— */
+    if (isWater) {
+      for (const f of [0, 1, 4, 5]) {
+        const F = FACES[f];
+        const nx = wx + F.n[0], nz = wz + F.n[2];
+        if (getB(nx, y, nz) !== WATER) continue;
+        const isX = F.n[0] !== 0;
+        const plX = x + (isX ? (F.n[0] > 0 ? 1 : 0) : 0);  // 共享边平面（局部坐标）
+        const plZ = z + (isX ? 0 : (F.n[2] > 0 ? 1 : 0));
+        const c1x = isX ? plX : x, c1z = isX ? z : plZ;         // 规范序：±x 边按 z 升序
+        const c2x = isX ? plX : x + 1, c2z = isX ? z + 1 : plZ; //           ±z 边按 x 升序
+        const ownN = waterHeightAt(wLvlOf, nx, y, nz);
+        const eA0 = wCorner![(c1z - z) * 2 + (c1x - x)], eA1 = wCorner![(c2z - z) * 2 + (c2x - x)];
+        const eB0 = waterCornerHeight(wLvlOf, nx, y, nz, (c1x - x - F.n[0]) as 0 | 1, (c1z - z - F.n[2]) as 0 | 1, ownN);
+        const eB1 = waterCornerHeight(wLvlOf, nx, y, nz, (c2x - x - F.n[0]) as 0 | 1, (c2z - z - F.n[2]) as 0 | 1, ownN);
+        const sa = eA0 + eA1, sb = eB0 + eB1;
+        if ((eA0 === eB0 && eA1 === eB1) || !(sa > sb || (sa === sb && eA0 > eB0))) continue;
+        const b0 = Math.min(eA0, eB0), t0 = Math.max(eA0, eB0);
+        const b1 = Math.min(eA1, eB1), t1 = Math.max(eA1, eB1);
+        const lv = getL(nx, y, nz);
+        const [u0, v0, u1, v1] = tileUV(B.tiles[f]);
+        const vi = wpos.length / 3;
+        if (isX) wpos.push(plX, y + b0, c1z, plX, y + b1, c2z, plX, y + t1, c2z, plX, y + t0, c1z);
+        else wpos.push(c1x, y + b0, plZ, c2x, y + b1, plZ, c2x, y + t1, plZ, c1x, y + t0, plZ);
+        for (let k = 0; k < 4; k++) { wshade.push(F.s); wskyl.push(LC_T[lv >> 4]); wblockl.push(LC_T[lv & 15]); }
+        wuv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+        wind.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
+      }
     }
   }
 

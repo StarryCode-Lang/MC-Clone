@@ -28,6 +28,19 @@ import { transferStack } from './stack_ops';
 type Stack = { type: number; count: number; dur?: number };
 export const chestContents = new Map<string, Array<Stack | null>>(); // "x,y,z" → Array(27)（元素 {type,count}|null）
 const ckeyOf = (x: number, y: number, z: number) => x + ',' + y + ',' + z;
+/* —— 潜行放置不合并（官方 Chest：按住潜行放置的箱子不与相邻箱子合成大箱；
+ * 官方没有解除方式——标记保持到箱子被破坏）—— */
+const noMerge = new Set<string>(); // 带标记的箱子坐标（永不并入大箱，另一方也不与它合并）
+export function markChestNoMerge(x: number, y: number, z: number) {
+  noMerge.add(ckeyOf(x, y, z));
+  markSaveDirty();
+}
+export function clearChestNoMerge(x: number, y: number, z: number) {
+  if (noMerge.delete(ckeyOf(x, y, z))) markSaveDirty();
+}
+export function isChestNoMerge(x: number, y: number, z: number): boolean {
+  return noMerge.has(ckeyOf(x, y, z));
+}
 export function getChest(x: number, y: number, z: number): Array<Stack | null> {
   const k = ckeyOf(x, y, z);
   let arr = chestContents.get(k);
@@ -39,13 +52,16 @@ export function getChest(x: number, y: number, z: number): Array<Stack | null> {
   }
   return arr;
 }
-/** 大箱子的另一半（官方：相邻 + 同朝向才合并；任一侧已有第三个箱子则不合并，避免三连箱）。 */
+/** 大箱子的另一半（官方：相邻 + 同朝向才合并；任一侧已有第三个箱子则不合并，避免三连箱）。
+ *  潜行放置的不合并标记（noMerge）：任一侧带标记即不合并（官方 Sneak-place 规则）。 */
 export function chestPartner(x: number, y: number, z: number, blockId: number): [number, number, number] | null {
   if (!isChest(blockId)) return null;
+  const selfMarked = noMerge.has(ckeyOf(x, y, z));
   const [fx, fz] = chestFrontDir(blockId);
   const px = fz, pz = -fx; // 面朝箱子时玩家的左手方向
   for (const sgn of [1, -1]) {
     const nx = x + px * sgn, nz = z + pz * sgn;
+    if (selfMarked || noMerge.has(ckeyOf(nx, y, nz))) continue; // 带标记的箱子永不并入（另一方也不与它合并）
     const nb = getBlock(nx, y, nz);
     if (!isChest(nb)) continue;
     const [nfx, nfz] = chestFrontDir(nb);
@@ -54,6 +70,27 @@ export function chestPartner(x: number, y: number, z: number, blockId: number): 
     return [nx, y, nz];
   }
   return null;
+}
+
+/* —— 双箱正面左右半贴图（权威纯函数；mesher.ts / rust mesher.rs 同型实现）——
+ * 官方 Chest 双箱正面只有一半带锁扣：锁扣在面朝观察者的右半，左半为无锁扣正面。
+ * 返回正面图块：单箱/右半 = 31（带锁扣），双箱左半 = 103（无锁扣，atlas.ts chestBase）。 */
+export const CHEST_FRONT_TILE = 31;
+export const CHEST_FRONT_LEFT_TILE = 103;
+export function chestFrontTile(
+  getBlockFn: (x: number, y: number, z: number) => number,
+  x: number, y: number, z: number, blockId: number,
+): number {
+  const [fx, fz] = chestFrontDir(blockId);
+  const rx = fz, rz = -fx; // 面朝箱子时观察者的右手方向
+  const sameFacing = (bx: number, bz: number): boolean => {
+    const b = getBlockFn(bx, y, bz);
+    if (!isChest(b)) return false;
+    const [nfx, nfz] = chestFrontDir(b);
+    return nfx === fx && nfz === fz;
+  };
+  // 观察者右侧邻是同朝向箱、反侧不是 → 本格是双箱的左半（接缝在左侧）→ 无锁扣
+  return sameFacing(x + rx, z + rz) && !sameFacing(x - rx, z - rz) ? CHEST_FRONT_LEFT_TILE : CHEST_FRONT_TILE;
 }
 /* —— 世界生成宝箱战利品表（与旧破坏掉落逻辑同池）—— */
 function genLoot(arr: Array<Stack | null>) {
@@ -75,26 +112,43 @@ function genLoot(arr: Array<Stack | null>) {
   else if (roll < 0.95) { put(IT_BUCKET); put(IT_ROD); }
   else { put(IT_SHEARS); put(IT_BREAD); }
 }
-/* —— 破坏箱子：内容物全部散落（spawnDrop 一次一个），删除记录 —— */
+/* —— 破坏箱子：内容物全部散落（spawnDrop 一次一个），删除记录（不合并标记一并清除）—— */
 export function dropChestContents(x: number, y: number, z: number) {
   const arr = getChest(x, y, z);
   for (const s of arr) if (s) for (let i = 0; i < s.count; i++) spawnDrop(x + 0.5, y + 0.4, z + 0.5, s.type, 0, 0, 0.6);
   chestContents.delete(ckeyOf(x, y, z));
+  noMerge.delete(ckeyOf(x, y, z));
   markSaveDirty();
 }
-/* —— 存档序列化 / 恢复（save.ts 经全局钩子调用，避免循环导入）—— */
-export function serializeChests() {
+/* —— 存档序列化 / 恢复（save.ts 经全局钩子调用，避免循环导入）——
+ * schema（Day7 扩展）：值 = 27 个槽位（旧档形状）| 27 个槽位 + 第 28 元素 1
+ * （1 = 潜行放置不合并标记；旧档无该元素 → 无标记。save.ts 只透传 JSON，
+ * restoreChests 兼容两种形状。） */
+const NO_MERGE_MARK = 1;
+export function serializeChests(): Record<string, SerializedSlot[]> {
   const out: Record<string, SerializedSlot[]> = {};
   // 走 savedata 的统一槽位编码：箱子里的工具/盔甲要保留耐久与附魔（旧实现只存 type/count，读档即丢）
-  for (const [k, arr] of chestContents) out[k] = serializeSlots(arr);
+  for (const [k, arr] of chestContents) {
+    const slots = serializeSlots(arr);
+    if (noMerge.has(k)) slots.push(NO_MERGE_MARK as unknown as SerializedSlot);
+    out[k] = slots;
+  }
   return out;
 }
 export function restoreChests(obj: unknown) {
   chestContents.clear();
+  noMerge.clear();
   if (!obj || typeof obj !== 'object') return;
   for (const [k, arr] of Object.entries(obj)) {
     if (!Array.isArray(arr)) continue;
-    chestContents.set(k, deserializeSlots(arr, arr.length));
+    // 第 28 元素 = 不合并标记（严格判 1，避免与未来扩展混淆）；其余形状照旧
+    if (arr.length === 28 && arr[27] === NO_MERGE_MARK) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(z)) noMerge.add(k);
+      chestContents.set(k, deserializeSlots(arr.slice(0, 27), 27));
+    } else {
+      chestContents.set(k, deserializeSlots(arr, arr.length));
+    }
   }
 }
 globalThis.__chestSerializer = serializeChests;

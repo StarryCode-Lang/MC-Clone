@@ -617,6 +617,26 @@ export const tileAvg: number[] = []; // average color per tile for particles
     if (y >= 4 && y <= 7 && x >= 3 && x <= 12) return y === 7 ? cl2([70, 52, 34], (R() - 0.5) * 8) : cl2([188, 190, 196], (R() - 0.5) * 8);
     return craftWood(x, y, R);
   });
+  /* 86-98 羊毛 13 个新色（41-43 白红蓝同款织纹）；99-102 染料源花卉（花茎 + 花冠，22/23 同款）。 */
+  woolTile(86, [224, 122, 42]);   // 橙
+  woolTile(87, [240, 196, 60]);   // 黄
+  woolTile(88, [136, 192, 38]);   // 黄绿
+  woolTile(89, [84, 120, 42]);    // 绿
+  woolTile(90, [42, 146, 146]);   // 青
+  woolTile(91, [110, 170, 220]);  // 淡蓝
+  woolTile(92, [120, 62, 172]);   // 紫
+  woolTile(93, [190, 92, 190]);   // 品红
+  woolTile(94, [222, 140, 152]);  // 粉红
+  woolTile(95, [114, 72, 52]);    // 棕
+  woolTile(96, [34, 34, 40]);     // 黑
+  woolTile(97, [88, 88, 92]);     // 灰
+  woolTile(98, [142, 142, 136]);  // 淡灰
+  flowerTile(99, 351, [188, 100, 208]);  // 绛紫花（球状花冠）
+  flowerTile(100, 352, [78, 110, 200]);  // 矢车菊
+  flowerTile(101, 353, [214, 220, 238]); // 蓝色花美草
+  flowerTile(102, 354, [238, 236, 224]); // 滨菊
+  /* 103 大箱子正面·左半（无锁扣；双箱右半仍用 31——官方 Chest 双箱正面只有一半带锁扣）。 */
+  paintTile(103, chestBase);
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风

@@ -58,6 +58,13 @@ export const ANVIL = 253, GRINDSTONE = 254, LAPIS_ORE = 251, LAPIS_BLOCK = 252;
 /* ---- 工作台（239；仅玩家放置，gen 表不含）----
  * 官方 Crafting Table：硬度 2.5、斧加速、掉自身；右键打开 3×3 形状合成网格（Day4）。 */
 export const CRAFTING_TABLE = 239;
+/* ---- 染料系统（Day9：花/羊毛 16 色；仅玩家/生成放置）----
+ * 花：ALLIUM 紫红 / CORNFLOWER 蓝色 / AZURE_BLUET 淡灰 / OXEYE_DAISY 淡灰（世界生成在 W5 接入）。
+ * 羊毛 13 个新色（白 37/红 38/蓝 39 已有）；染料物品 260-274（白=骨粉、蓝=青金石之外官方身份独立）。 */
+export const ALLIUM = 240, CORNFLOWER = 241, AZURE_BLUET = 242, OXEYE_DAISY = 243;
+export const WOOL_ORANGE = 208, WOOL_YELLOW = 209, WOOL_LIME = 210, WOOL_GREEN = 211;
+export const WOOL_CYAN = 212, WOOL_LIGHT_BLUE = 213, WOOL_PURPLE = 214, WOOL_MAGENTA = 215;
+export const WOOL_PINK = 216, WOOL_BROWN = 217, WOOL_BLACK = 218, WOOL_GRAY = 219, WOOL_LIGHT_GRAY = 220;
 
 /** 熔炉燃烧态（任意朝向）。 */
 export const isLitFurnace = (t: number): boolean => t >= FURNACE_LIT && t <= FURNACE_LIT_NZ;
@@ -199,6 +206,8 @@ export const OPAQUE_IDS = [
   ANVIL, GRINDSTONE, // 附魔闭环（铁砧/砂轮）
   LAPIS_ORE, LAPIS_BLOCK, // 青金石
   CRAFTING_TABLE, // 工作台（Day4）
+  WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
+  WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY, // 羊毛 13 色
   ...Array.from({ length: 8 }, (_, i) => FARMLAND + i), // 耕地湿度 0-7（整格实心简化）
 ];
 export const OPAQUE_SET = new Set(OPAQUE_IDS);

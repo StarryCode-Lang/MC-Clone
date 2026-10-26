@@ -146,12 +146,19 @@ const EXPECTED: Array<[number, number]> = [
   [B.IT_SHOVEL_W, 1], [B.IT_SHOVEL_S, 1], [B.IT_SHOVEL_G, 1], [B.IT_AXE_G, 1], [B.IT_SHEARS, 1],
   [B.FURNACE, 1], [B.ENCHANTING_TABLE, 1], [B.CHEST, 1], [B.BED, 1], [B.STONE_BRICKS, 4], [B.IT_BOW, 1],
   [B.CRAFTING_TABLE, 1],
+  // —— Day9 染料系统 32 条（花→染料 6 / 青金石→蓝染料 1 / 调和 9 / 染羊毛 16）——
+  [B.IT_DYE_RED, 1], [B.IT_DYE_YELLOW, 1], [B.IT_DYE_MAGENTA, 1], [B.IT_DYE_BLUE, 1], [B.IT_DYE_LIGHT_GRAY, 1], [B.IT_DYE_LIGHT_GRAY, 1],
+  [B.IT_DYE_BLUE, 1], [B.IT_DYE_ORANGE, 1], [B.IT_DYE_LIGHT_BLUE, 1], [B.IT_DYE_CYAN, 1], [B.IT_DYE_PINK, 1],
+  [B.IT_DYE_LIME, 1], [B.IT_DYE_PURPLE, 1], [B.IT_DYE_MAGENTA, 1], [B.IT_DYE_GRAY, 1], [B.IT_DYE_LIGHT_GRAY, 1],
+  [B.WOOL_RED, 1], [B.WOOL_YELLOW, 1], [B.WOOL_LIME, 1], [B.WOOL_GREEN, 1], [B.WOOL_BLUE, 1], [B.WOOL_LIGHT_BLUE, 1],
+  [B.WOOL_ORANGE, 1], [B.WOOL_PURPLE, 1], [B.WOOL_MAGENTA, 1], [B.WOOL_PINK, 1], [B.WOOL_BROWN, 1], [B.WOOL_BLACK, 1],
+  [B.WOOL_GRAY, 1], [B.WOOL_LIGHT_GRAY, 1], [B.WOOL_WHITE, 1], [B.WOOL_CYAN, 1],
   [B.IT_LEATHER_HELMET, 1], [B.IT_LEATHER_CHESTPLATE, 1], [B.IT_LEATHER_LEGGINGS, 1], [B.IT_LEATHER_BOOTS, 1],
   [B.IT_HELMET, 1], [B.IT_CHESTPLATE, 1], [B.IT_IRON_LEGGINGS, 1], [B.IT_IRON_BOOTS, 1],
   [B.IT_GOLD_HELMET, 1], [B.IT_GOLD_CHESTPLATE, 1], [B.IT_GOLD_LEGGINGS, 1], [B.IT_GOLD_BOOTS, 1],
   [B.IT_DIAMOND_HELMET, 1], [B.IT_DIAMOND_CHESTPLATE, 1], [B.IT_DIAMOND_LEGGINGS, 1], [B.IT_DIAMOND_BOOTS, 1],
 ];
-check(RECIPES.length === 61, `recipe count preserved: 61 (60 + Day4 crafting table) (got ${RECIPES.length})`);
+check(RECIPES.length === 93, `recipe count preserved: 93 (61 + Day9 dye system 32) (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -325,7 +332,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 61, 'recipe book lists every recipe (unlock simplified to all-visible)');
+  check(book.count === RECIPES.length && book.count === 93, 'recipe book lists every recipe (unlock simplified to all-visible)');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');

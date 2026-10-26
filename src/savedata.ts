@@ -212,7 +212,12 @@ export function validateSaveData(d: unknown): d is SaveData {
   }))) return false;
 
   const chests = recordOf(x.chests);
-  if (x.chests !== undefined && (!chests || Object.entries(chests).some(([key, value]) => !coordKey(key) || !slotsValid(value, 27)))) return false;
+  if (x.chests !== undefined && (!chests || Object.entries(chests).some(([key, value]) => {
+    if (!coordKey(key) || !Array.isArray(value)) return true;
+    // Day7：可选第 28 元素 === 1 = 「潜行放置不合并」标记；剥离后按 27 槽校验（旧档 27 形状不变）
+    const slots = value.length === 28 && value[27] === 1 ? value.slice(0, 27) : value;
+    return !slotsValid(slots, 27);
+  }))) return false;
 
   const furnaces = recordOf(x.furnaces);
   if (x.furnaces !== undefined && (!furnaces || Object.entries(furnaces).some(([key, value]) => {
@@ -225,8 +230,11 @@ export function validateSaveData(d: unknown): d is SaveData {
   if (x.entities !== undefined && (!Array.isArray(x.entities) || x.entities.length > 64 || x.entities.some(e => {
     // 长度 6/7/8/9 都是合法快照（7 = +flags、9 = +home+flags）；旧实现只允许 6/8，
     // 会把「剪过毛的羊」或「幼崽」写出的存档整体判为损坏（P0：整档被拒 → 读档等于丢档）。
-    if (!Array.isArray(e) || (e.length !== 6 && e.length !== 7 && e.length !== 8 && e.length !== 9)
+    // 长度 10 = 9 形状 + color（羊 16 色，0..15；Day9）。
+    if (!Array.isArray(e) || (e.length !== 6 && e.length !== 7 && e.length !== 8 && e.length !== 9 && e.length !== 10)
       || typeof e[0] !== 'string' || e[0].length === 0) return true;
+    // 长度 10 的第 10 元素 = 羊色（0..15 整数；其余长度无此约束）
+    if (e.length === 10 && (!Number.isInteger(e[9]) || (e[9] as number) < 0 || (e[9] as number) > 15)) return true;
     return !e.slice(1).every(v => Number.isFinite(v));
   }))) return false;
   // 流体流动层级（可选：[[x,y,z,level], ...]；坐标须在 16 位打包范围内，层级 1..7）

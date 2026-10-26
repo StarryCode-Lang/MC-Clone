@@ -55,13 +55,15 @@ export type SerializedSlot =
 export type SerializedFurnace = [SerializedSlot, SerializedSlot, SerializedSlot, number, number, number, number?];
 /** 状态效果快照：[id, amplifier, 剩余秒]。吸收点数不单独存——重载按等级恢复满额（官方存 AbsorptionAmount，此处简化）。 */
 export type SerializedEffect = [id: string, amp: number, seconds: number];
-/** 实体快照。长度语义：6 = 基础；7 = 基础 + flags；8 = 基础 + 村民 home；9 = 基础 + home + flags。
- *  flags bit0 = 羊已剪毛（sheared），bit1 = 幼崽（baby）。旧档只有 6 / 8，7 与 9 是新增且不与旧格式冲突。 */
+/** 实体快照。长度语义：6 = 基础；7 = 基础 + flags；8 = 基础 + 村民 home；9 = 基础 + home + flags；
+ *  10 = 9 形状末尾追加 color（0..15，羊 16 色；仅 color ≠ 0 的实体使用，缺省 = 白色）。
+ *  flags bit0 = 羊已剪毛（sheared），bit1 = 幼崽（baby）。旧档只有 6 / 8，7/9/10 是新增且不与旧格式冲突。 */
 export type SerializedEntity =
   | [type: string, x: number, y: number, z: number, yaw: number, health: number]
   | [type: string, x: number, y: number, z: number, yaw: number, health: number, flags: number]
   | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number]
-  | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number, flags: number];
+  | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number, flags: number]
+  | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number, flags: number, color: number];
 /** 流体流动层级快照：[x, y, z, level 1..MAX_SPREAD]。源方块（无流动记录）不入表。 */
 export type SerializedFluidCell = [x: number, y: number, z: number, level: number];
 

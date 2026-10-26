@@ -22,6 +22,9 @@ import {
   BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ,
   isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir,
   ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE,
+  ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY,
+  WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
+  WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE,
   isFarmland, farmlandOf, moistureOf, isWheatCrop, wheatStageOf, wheatOfStage,
   isCarrotCrop, isPotatoCrop, isCrop, cropKindOf, cropStageOf, cropOfStage, growthPoints, growthChance,
@@ -45,6 +48,9 @@ export {
   BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ,
   isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir,
   ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE,
+  ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY,
+  WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
+  WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE,
   isFarmland, farmlandOf, moistureOf, isWheatCrop, wheatStageOf, wheatOfStage,
   isCarrotCrop, isPotatoCrop, isCrop, cropKindOf, cropStageOf, cropOfStage, growthPoints, growthChance,
@@ -94,6 +100,11 @@ export const IT_CHICKEN_RAW = 166, IT_CHICKEN_COOKED = 167;
 export const IT_LAPIS = 182;
 // —— 附魔书（铁砧应用；Day3；只能追加在末尾）——
 export const IT_ENCH_BOOK = 183;
+// —— 染料（Day9；白=骨粉 IT_BONE_MEAL、蓝=IT_DYE_BLUE 由青金石合成；只能追加在末尾）——
+export const IT_DYE_RED = 260, IT_DYE_ORANGE = 261, IT_DYE_YELLOW = 262, IT_DYE_LIME = 263, IT_DYE_GREEN = 264;
+export const IT_DYE_CYAN = 265, IT_DYE_LIGHT_BLUE = 266, IT_DYE_PURPLE = 267, IT_DYE_MAGENTA = 268;
+export const IT_DYE_PINK = 269, IT_DYE_BROWN = 270, IT_DYE_BLACK = 271, IT_DYE_GRAY = 272;
+export const IT_DYE_LIGHT_GRAY = 273, IT_DYE_BLUE = 274;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -270,6 +281,22 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_LAPIS]: { name: '青金石', en: 'Lapis Lazuli', kind: 'lapis', col: 0x2a5ac8, noMine: true },
   // 附魔书（官方 Enchanted Book：铁砧应用携带的附魔；本身不可附魔，创造库可取）
   [IT_ENCH_BOOK]: { name: '附魔书', en: 'Enchanted Book', kind: 'enchBook', col: 0xd8a63a, noMine: true, maxStack: 1 },
+  // —— 染料（官方 Dye：每种染料一个物品；白色即骨粉、蓝色由青金石合成）——
+  [IT_DYE_RED]: { name: '红色染料', en: 'Red Dye', kind: 'dyeRed', col: 0xc03028, noMine: true },
+  [IT_DYE_ORANGE]: { name: '橙色染料', en: 'Orange Dye', kind: 'dyeOrange', col: 0xe07a2a, noMine: true },
+  [IT_DYE_YELLOW]: { name: '黄色染料', en: 'Yellow Dye', kind: 'dyeYellow', col: 0xe8c43c, noMine: true },
+  [IT_DYE_LIME]: { name: '黄绿色染料', en: 'Lime Dye', kind: 'dyeLime', col: 0x88c026, noMine: true },
+  [IT_DYE_GREEN]: { name: '绿色染料', en: 'Green Dye', kind: 'dyeGreen', col: 0x54782a, noMine: true },
+  [IT_DYE_CYAN]: { name: '青色染料', en: 'Cyan Dye', kind: 'dyeCyan', col: 0x2a9292, noMine: true },
+  [IT_DYE_LIGHT_BLUE]: { name: '淡蓝色染料', en: 'Light Blue Dye', kind: 'dyeLightBlue', col: 0x6eaadc, noMine: true },
+  [IT_DYE_PURPLE]: { name: '紫色染料', en: 'Purple Dye', kind: 'dyePurple', col: 0x783eac, noMine: true },
+  [IT_DYE_MAGENTA]: { name: '品红色染料', en: 'Magenta Dye', kind: 'dyeMagenta', col: 0xbe5cbe, noMine: true },
+  [IT_DYE_PINK]: { name: '粉红色染料', en: 'Pink Dye', kind: 'dyePink', col: 0xde8c98, noMine: true },
+  [IT_DYE_BROWN]: { name: '棕色染料', en: 'Brown Dye', kind: 'dyeBrown', col: 0x724836, noMine: true },
+  [IT_DYE_BLACK]: { name: '黑色染料', en: 'Black Dye', kind: 'dyeBlack', col: 0x1c1c22, noMine: true },
+  [IT_DYE_GRAY]: { name: '灰色染料', en: 'Gray Dye', kind: 'dyeGray', col: 0x58585c, noMine: true },
+  [IT_DYE_LIGHT_GRAY]: { name: '淡灰色染料', en: 'Light Gray Dye', kind: 'dyeLightGray', col: 0x8e8e88, noMine: true },
+  [IT_DYE_BLUE]: { name: '蓝色染料', en: 'Blue Dye', kind: 'dyeBlue', col: 0x2a52c0, noMine: true },
   // —— 护甲（官方 Armor 词条的护甲点数 / 耐久表；钻石护甲另有韧性 2/件，全套 8）——
   [IT_LEATHER_HELMET]: { name: '皮革帽子', en: 'Leather Cap', armor: 1, kind: 'helmet', col: 0xa06a3a, noMine: true, maxStack: 1, durability: 55 },
   [IT_LEATHER_CHESTPLATE]: { name: '皮革外套', en: 'Leather Tunic', armor: 3, kind: 'chestplate', col: 0xa06a3a, noMine: true, maxStack: 1, durability: 80 },
@@ -374,6 +401,25 @@ export const BLOCKS: Record<number, BlockDefinition> = {
   [LAPIS_BLOCK]:   { name: '青金石块', en: 'Block of Lapis', tiles: [82, 82, 82, 82, 82, 82], drop: LAPIS_BLOCK, hard: 3 },
   // 工作台（官方：硬度 2.5、斧加速、掉自身；顶面合成网格 + 侧面工具图案）
   [CRAFTING_TABLE]:{ name: '工作台', en: 'Crafting Table', tiles: [84, 84, 83, 10, 85, 84], drop: CRAFTING_TABLE, hard: 2.5 },
+  // —— 染料源花卉（Day9）：十字面植物，掉自身；世界生成在后续批次接入 ——
+  [ALLIUM]:       { name: '绛紫花', en: 'Allium', tiles: [99, 99, 99, 99, 99, 99], drop: ALLIUM, hard: 0.05 },
+  [CORNFLOWER]:   { name: '矢车菊', en: 'Cornflower', tiles: [100, 100, 100, 100, 100, 100], drop: CORNFLOWER, hard: 0.05 },
+  [AZURE_BLUET]:  { name: '蓝色花美草', en: 'Azure Bluet', tiles: [101, 101, 101, 101, 101, 101], drop: AZURE_BLUET, hard: 0.05 },
+  [OXEYE_DAISY]:  { name: '滨菊', en: 'Oxeye Daisy', tiles: [102, 102, 102, 102, 102, 102], drop: OXEYE_DAISY, hard: 0.05 },
+  // —— 羊毛 13 个新色（官方 16 色；白/红/蓝为既有 37/38/39）——
+  [WOOL_ORANGE]:  { name: '橙色羊毛', en: 'Orange Wool', tiles: [86, 86, 86, 86, 86, 86], drop: WOOL_ORANGE, hard: 0.8 },
+  [WOOL_YELLOW]:  { name: '黄色羊毛', en: 'Yellow Wool', tiles: [87, 87, 87, 87, 87, 87], drop: WOOL_YELLOW, hard: 0.8 },
+  [WOOL_LIME]:    { name: '黄绿色羊毛', en: 'Lime Wool', tiles: [88, 88, 88, 88, 88, 88], drop: WOOL_LIME, hard: 0.8 },
+  [WOOL_GREEN]:   { name: '绿色羊毛', en: 'Green Wool', tiles: [89, 89, 89, 89, 89, 89], drop: WOOL_GREEN, hard: 0.8 },
+  [WOOL_CYAN]:    { name: '青色羊毛', en: 'Cyan Wool', tiles: [90, 90, 90, 90, 90, 90], drop: WOOL_CYAN, hard: 0.8 },
+  [WOOL_LIGHT_BLUE]: { name: '淡蓝色羊毛', en: 'Light Blue Wool', tiles: [91, 91, 91, 91, 91, 91], drop: WOOL_LIGHT_BLUE, hard: 0.8 },
+  [WOOL_PURPLE]:  { name: '紫色羊毛', en: 'Purple Wool', tiles: [92, 92, 92, 92, 92, 92], drop: WOOL_PURPLE, hard: 0.8 },
+  [WOOL_MAGENTA]: { name: '品红色羊毛', en: 'Magenta Wool', tiles: [93, 93, 93, 93, 93, 93], drop: WOOL_MAGENTA, hard: 0.8 },
+  [WOOL_PINK]:    { name: '粉红色羊毛', en: 'Pink Wool', tiles: [94, 94, 94, 94, 94, 94], drop: WOOL_PINK, hard: 0.8 },
+  [WOOL_BROWN]:   { name: '棕色羊毛', en: 'Brown Wool', tiles: [95, 95, 95, 95, 95, 95], drop: WOOL_BROWN, hard: 0.8 },
+  [WOOL_BLACK]:   { name: '黑色羊毛', en: 'Black Wool', tiles: [96, 96, 96, 96, 96, 96], drop: WOOL_BLACK, hard: 0.8 },
+  [WOOL_GRAY]:    { name: '灰色羊毛', en: 'Gray Wool', tiles: [97, 97, 97, 97, 97, 97], drop: WOOL_GRAY, hard: 0.8 },
+  [WOOL_LIGHT_GRAY]: { name: '淡灰色羊毛', en: 'Light Gray Wool', tiles: [98, 98, 98, 98, 98, 98], drop: WOOL_LIGHT_GRAY, hard: 0.8 },
 };
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。
@@ -400,12 +446,35 @@ for (let s = 0; s <= 7; s++) {
   };
 }
 export const OPAQUE = new Array(256).fill(0);
-for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, CHEST_PX, CHEST_NX, CHEST_NZ, FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE, FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7]) OPAQUE[id] = 1;
+for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, CHEST_PX, CHEST_NX, CHEST_NZ, FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE,
+  WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE, WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
+  FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7]) OPAQUE[id] = 1;
 export const SOLID = OPAQUE.slice();
 SOLID[LAVA] = 0; // 熔岩是流体，可以进入并受伤
 SOLID[GLASS] = 1; // 玻璃透明但可碰撞
-export const isPlant = (t: number): boolean => t === TALL_GRASS || t === DANDELION || t === POPPY || isCrop(t);
-const BLOCK_EN: Record<number, string> = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt', [STONE]: 'Stone', [LOG]: 'Oak Log', [LEAVES]: 'Oak Leaves', [WATER]: 'Water', [SAND]: 'Sand', [BEDROCK]: 'Bedrock', [PLANKS]: 'Oak Planks', [COBBLE]: 'Cobblestone', [GLASS]: 'Glass', [BRICKS]: 'Bricks', [GLOWSTONE]: 'Glowstone', [GRAVEL]: 'Gravel', [STONE_BRICKS]: 'Stone Bricks', [SANDSTONE]: 'Sandstone', [COAL_ORE]: 'Coal Ore', [IRON_ORE]: 'Iron Ore', [DIAMOND_ORE]: 'Diamond Ore', [TALL_GRASS]: 'Tall Grass', [DANDELION]: 'Dandelion', [POPPY]: 'Poppy', [CANDLE]: 'Candle', [SNOW]: 'Snow Block', [GRASS_SWAMP]: 'Swamp Grass', [GRASS_JUNGLE]: 'Jungle Grass', [ICE]: 'Ice', [WHEAT]: 'Wheat', [CHEST]: 'Chest', [MOSS_COBBLE]: 'Mossy Cobblestone', [IRON_BLOCK]: 'Block of Iron', [GOLD_BLOCK]: 'Block of Gold', [DIAMOND_BLOCK]: 'Block of Diamond', [QUARTZ]: 'Quartz Block', [OBSIDIAN]: 'Obsidian', [BOOKSHELF]: 'Bookshelf', [WOOL_WHITE]: 'White Wool', [WOOL_RED]: 'Red Wool', [WOOL_BLUE]: 'Blue Wool', [PUMPKIN]: 'Pumpkin', [TORCH]: 'Torch', [TORCH_PX]: 'Torch', [TORCH_NX]: 'Torch', [TORCH_PZ]: 'Torch', [TORCH_NZ]: 'Torch', [BED]: 'Bed', [FURNACE]: 'Furnace', [LAVA]: 'Lava', [GOLD_ORE]: 'Gold Ore', [COPPER_ORE]: 'Copper Ore', [EMERALD_ORE]: 'Emerald Ore', [COPPER_BLOCK]: 'Block of Copper', [EMERALD_BLOCK]: 'Block of Emerald', [ENCHANTING_TABLE]: 'Enchanting Table', [ANVIL]: 'Anvil', [GRINDSTONE]: 'Grindstone', [LAPIS_ORE]: 'Lapis Lazuli Ore', [LAPIS_BLOCK]: 'Block of Lapis', [CRAFTING_TABLE]: 'Crafting Table' };
+export const isPlant = (t: number): boolean => t === TALL_GRASS || t === DANDELION || t === POPPY || t === ALLIUM || t === CORNFLOWER || t === AZURE_BLUET || t === OXEYE_DAISY || isCrop(t);
+/** 染料 → 羊毛方块（官方 16 色；白=骨粉、蓝=IT_DYE_BLUE）。Day9 染羊毛用。 */
+export const WOOL_OF_DYE: Record<number, number> = {
+  [IT_BONE_MEAL]: WOOL_WHITE, [IT_DYE_RED]: WOOL_RED, [IT_DYE_BLUE]: WOOL_BLUE,
+  [IT_DYE_ORANGE]: WOOL_ORANGE, [IT_DYE_YELLOW]: WOOL_YELLOW, [IT_DYE_LIME]: WOOL_LIME,
+  [IT_DYE_GREEN]: WOOL_GREEN, [IT_DYE_CYAN]: WOOL_CYAN, [IT_DYE_LIGHT_BLUE]: WOOL_LIGHT_BLUE,
+  [IT_DYE_PURPLE]: WOOL_PURPLE, [IT_DYE_MAGENTA]: WOOL_MAGENTA, [IT_DYE_PINK]: WOOL_PINK,
+  [IT_DYE_BROWN]: WOOL_BROWN, [IT_DYE_BLACK]: WOOL_BLACK, [IT_DYE_GRAY]: WOOL_GRAY, [IT_DYE_LIGHT_GRAY]: WOOL_LIGHT_GRAY,
+};
+/** 花 → 染料（官方；玉米花→蓝、绛紫花→品红、两种白花→淡灰）。 */
+export const DYE_OF_FLOWER: Record<number, number> = {
+  [POPPY]: IT_DYE_RED, [DANDELION]: IT_DYE_YELLOW, [ALLIUM]: IT_DYE_MAGENTA,
+  [CORNFLOWER]: IT_DYE_BLUE, [AZURE_BLUET]: IT_DYE_LIGHT_GRAY, [OXEYE_DAISY]: IT_DYE_LIGHT_GRAY,
+};
+/** 染料调和（官方 Dye 二次配方：shapeless 1+1；键 = 排序后的「a,b」）。 */
+export const DYE_MIXES: Record<string, number> = {
+  'red,yellow': IT_DYE_ORANGE, 'blue,white': IT_DYE_LIGHT_BLUE, 'blue,green': IT_DYE_CYAN,
+  'red,white': IT_DYE_PINK, 'green,white': IT_DYE_LIME, 'blue,red': IT_DYE_PURPLE,
+  'purple,pink': IT_DYE_MAGENTA, 'black,white': IT_DYE_GRAY, 'gray,white': IT_DYE_LIGHT_GRAY,
+};
+const BLOCK_EN: Record<number, string> = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt', [STONE]: 'Stone', [LOG]: 'Oak Log', [LEAVES]: 'Oak Leaves', [WATER]: 'Water', [SAND]: 'Sand', [BEDROCK]: 'Bedrock', [PLANKS]: 'Oak Planks', [COBBLE]: 'Cobblestone', [GLASS]: 'Glass', [BRICKS]: 'Bricks', [GLOWSTONE]: 'Glowstone', [GRAVEL]: 'Gravel', [STONE_BRICKS]: 'Stone Bricks', [SANDSTONE]: 'Sandstone', [COAL_ORE]: 'Coal Ore', [IRON_ORE]: 'Iron Ore', [DIAMOND_ORE]: 'Diamond Ore', [TALL_GRASS]: 'Tall Grass', [DANDELION]: 'Dandelion', [POPPY]: 'Poppy', [CANDLE]: 'Candle', [SNOW]: 'Snow Block', [GRASS_SWAMP]: 'Swamp Grass', [GRASS_JUNGLE]: 'Jungle Grass', [ICE]: 'Ice', [WHEAT]: 'Wheat', [CHEST]: 'Chest', [MOSS_COBBLE]: 'Mossy Cobblestone', [IRON_BLOCK]: 'Block of Iron', [GOLD_BLOCK]: 'Block of Gold', [DIAMOND_BLOCK]: 'Block of Diamond', [QUARTZ]: 'Quartz Block', [OBSIDIAN]: 'Obsidian', [BOOKSHELF]: 'Bookshelf', [WOOL_WHITE]: 'White Wool', [WOOL_RED]: 'Red Wool', [WOOL_BLUE]: 'Blue Wool', [PUMPKIN]: 'Pumpkin', [TORCH]: 'Torch', [TORCH_PX]: 'Torch', [TORCH_NX]: 'Torch', [TORCH_PZ]: 'Torch', [TORCH_NZ]: 'Torch', [BED]: 'Bed', [FURNACE]: 'Furnace', [LAVA]: 'Lava', [GOLD_ORE]: 'Gold Ore', [COPPER_ORE]: 'Copper Ore', [EMERALD_ORE]: 'Emerald Ore', [COPPER_BLOCK]: 'Block of Copper', [EMERALD_BLOCK]: 'Block of Emerald', [ENCHANTING_TABLE]: 'Enchanting Table', [ANVIL]: 'Anvil', [GRINDSTONE]: 'Grindstone', [LAPIS_ORE]: 'Lapis Lazuli Ore', [LAPIS_BLOCK]: 'Block of Lapis', [CRAFTING_TABLE]: 'Crafting Table',
+  [ALLIUM]: 'Allium', [CORNFLOWER]: 'Cornflower', [AZURE_BLUET]: 'Azure Bluet', [OXEYE_DAISY]: 'Oxeye Daisy',
+  [WOOL_ORANGE]: 'Orange Wool', [WOOL_YELLOW]: 'Yellow Wool', [WOOL_LIME]: 'Lime Wool', [WOOL_GREEN]: 'Green Wool', [WOOL_CYAN]: 'Cyan Wool', [WOOL_LIGHT_BLUE]: 'Light Blue Wool', [WOOL_PURPLE]: 'Purple Wool', [WOOL_MAGENTA]: 'Magenta Wool', [WOOL_PINK]: 'Pink Wool', [WOOL_BROWN]: 'Brown Wool', [WOOL_BLACK]: 'Black Wool', [WOOL_GRAY]: 'Gray Wool', [WOOL_LIGHT_GRAY]: 'Light Gray Wool' };
 export function nameOf(id: number): string {
   const B = ITEMS[id] || BLOCKS[id];
   if (!B) return '?';

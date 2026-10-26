@@ -14,10 +14,10 @@ import { player, keys } from './player';
 import { selIdx, slots, selectSlot, swing, swingT, updateHeld, updateHotbar } from './inventory';
 import { showToast } from './creative';
 import { heldItem } from './menus';
-import { killMob, pickMob, shearMob, feedMob } from './entities';
+import { applySheepDye, killMob, pickMob, shearDropType, shearMob, feedMob } from './entities';
 import { armorSlotOf, equipArmor } from './armor';
 import { mouseL, mouseR, pickQueued, _consumePick } from './input';
-import { chestContents, chestOpen, closeChest, dropChestContents, openChest } from './chest';
+import { chestContents, chestOpen, clearChestNoMerge, closeChest, dropChestContents, markChestNoMerge, openChest } from './chest';
 import { deleteFurnaceRecord, dropFurnaceContents, furnaceOpen, closeFurnace, openFurnace } from './furnace';
 import { closeEnchanting, enchantingOpen, openEnchanting } from './enchanting';
 import { anvilOpen, closeAnvil, openAnvil } from './anvil';
@@ -29,7 +29,7 @@ import { ENCH_EFFICIENCY, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_UNBREAKING, ench
 import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPlace } from './audio';
 import { getLightRaw } from './lighting';
 import { bonemealAdvance, dropCropAbove } from './crops';
-import { attackStats, chargeProgress, chargeScale, isBreedFood } from './mobrules';
+import { attackStats, chargeProgress, chargeScale, isBreedFood, sheepColorOfDye } from './mobrules';
 import { addEffect } from './effects';
 import { addXp, blockXp } from './experience';
 import type { ItemStack } from './types';
@@ -92,8 +92,9 @@ export function breakBlock(hit: BreakHit) {
   }
   setBlock(hit.x, hit.y, hit.z, AIR);
   if (creative) { // 创造模式无掉落
-    if (isChest(hit.b)) { // 箱子仍需清掉容器记录（避免孤儿数据）
+    if (isChest(hit.b)) { // 箱子仍需清掉容器记录（避免孤儿数据；潜行不合并标记一并清）
       chestContents.delete(hit.x + ',' + hit.y + ',' + hit.z);
+      clearChestNoMerge(hit.x, hit.y, hit.z);
       markSaveDirty();
       if (chestOpen) closeChest(true);
     }
@@ -273,8 +274,13 @@ export function tryPlace(hit: PlaceHit | null) {
     return;
   }
   setBlock(px, py, pz, tid);
-  // 玩家放置的箱子：登记空容器（与世界生成宝箱区分，防止被误填战利品）
-  if (isChest(tid)) { chestContents.set(px + ',' + py + ',' + pz, new Array(27).fill(null)); markSaveDirty(); }
+  // 玩家放置的箱子：登记空容器（与世界生成宝箱区分，防止被误填战利品）；
+  // 按住 Shift 潜行放置 → 带不合并标记（官方 Chest：潜行放置的箱子不与相邻箱子合成大箱）
+  if (isChest(tid)) {
+    chestContents.set(px + ',' + py + ',' + pz, new Array(27).fill(null));
+    if (keys.ShiftLeft || keys.ShiftRight) markChestNoMerge(px, py, pz);
+    markSaveDirty();
+  }
   // 沙子/沙砾放置在空中会下落
   if (tid === SAND || tid === GRAVEL) {
     let fy = py;
@@ -472,12 +478,20 @@ export function updateInteraction(dt: number) {
       else if (shearing) {
         const n = shearMob(mobT);
         if (n > 0) {
-          for (let k = 0; k < n; k++) spawnDrop(mobT.pos.x + 0.5, mobT.pos.y + 0.6, mobT.pos.z + 0.5, WOOL_WHITE);
+          const dropWool = shearDropType(mobT); // 官方：剪毛掉对应颜色羊毛（Day9）
+          for (let k = 0; k < n; k++) spawnDrop(mobT.pos.x + 0.5, mobT.pos.y + 0.6, mobT.pos.z + 0.5, dropWool);
           spawnParticles(mobT.pos.x + 0.5, mobT.pos.y + 0.8, mobT.pos.z + 0.5, 41); // 41 = 白色羊毛图块
           sndHurt(0.4);
           damageTool();
           placeTimer = 0.4;
         }
+      }
+      else if (mobT?.type === 'sheep' && feedStack && sheepColorOfDye(feedStack.type) >= 0) {
+        // 官方 Sheep：手持任意染料右键羊 → 变色（同色/剪毛中/非染料不消耗；Day9）
+        const r = applySheepDye(mobT, feedStack.type);
+        if (r === 'dyed') { consumeSlot(feedStack); spawnParticles(mobT.pos.x + 0.5, mobT.pos.y + 0.8, mobT.pos.z + 0.5, 41); playNoise(0.07, 'bandpass', 1200, 0.06); updateHotbar(); updateHeld(); placeTimer = 0.4; }
+        else if (r === 'same') { showToast(T('mobNoBreed')); placeTimer = 0.5; }
+        else if (r === 'sheared') placeTimer = 0.5;
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isChest(target.b)) { openChest(target.x, target.y, target.z, target.b); placeTimer = 0.35; } // 右键箱子：开容器 + 开盖动画
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isFurnace(target.b)) { openFurnace(target.x, target.y, target.z); placeTimer = 0.35; } // 右键熔炉：开冶炼界面

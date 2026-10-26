@@ -329,7 +329,7 @@ else console.log('PASS full save snapshot (JSON-stable, ver 2)');
   const withFlags = { ...validCursorSave, entities: arr };
   if (!validateSaveData(withFlags)) fail('flagged entity snapshot rejected by validateSaveData');
   else console.log('PASS flagged entity snapshot accepted by validateSaveData (6/7/8/9)');
-  if (validateSaveData({ ...validCursorSave, entities: [['pig', 1, 2, 3, 0, 8, 0, 0, 0, 0]] })) fail('over-long entity accepted');
+  if (validateSaveData({ ...validCursorSave, entities: [['pig', 1, 2, 3, 0, 8, 0, 0, 0, 0, 0]] })) fail('over-long entity accepted');
   else console.log('PASS over-long entity snapshot rejected');
 }
 
@@ -346,6 +346,15 @@ else console.log('PASS full save snapshot (JSON-stable, ver 2)');
   else console.log('PASS armor slot schema (4 slots, optional field)');
   if (!validateSaveData(validCursorSave)) fail('legacy save without armor rejected');
   else console.log('PASS legacy save without armor accepted (empty equipment)');
+}
+
+// ---- 7d. 羊 16 色（Day9：长度 10 = 9 形状 + color 0..15；白羊保持 9 形状）----
+{
+  const colored = { ...validCursorSave, entities: [['sheep', 1, 2, 3, 0, 8, 0, 0, 1, 14]] }; // 红 14 + sheared
+  if (!validateSaveData(colored)) fail('sheep color snapshot (len 10) rejected');
+  else console.log('PASS sheep color snapshot (length 10, color 0..15)');
+  if (validateSaveData({ ...colored, entities: [['sheep', 1, 2, 3, 0, 8, 0, 0, 1, 16]] })) fail('color > 15 accepted');
+  else console.log('PASS over-range color rejected by schema');
 }
 
 // ---- 8. 村民 home 持久化（ver 2 可选字段：长度 8 条目；长度 6 旧格式保持兼容）----

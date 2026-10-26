@@ -18,8 +18,8 @@
  * 性能：每 tick 预算 MAX_PER_TICK 格，队列去重并有界（MAX_QUEUE），零逐帧分配。
  * 坐标范围：流动坐标按 16 位打包，仅 |x|,|z| ≤ 32767 且 1 ≤ y ≤ 511 的格参与模拟
  *   （超出范围的格直接不调度，避免与相隔 65536 格的坐标互相污染）。
- * 仍未对齐原版（记录，本批未实现）：水位按 flowlevel 递减渲染高度（本项目流体始终整格）、
- *   下界熔岩 10 tick/8 格、流体队列本身不持久化、原版水位方块状态编码。
+ * 仍未对齐原版（记录）：下界熔岩 10 tick/8 格、流体队列本身不持久化。
+ *   水位递减渲染已于 2026-10-26（Day7）实现：waterHeightAt/waterCornerHeight（本文件末尾纯函数）+ mesher/mesher.rs 按层渲染。
  */
 import { AIR, COBBLE, LAVA, OBSIDIAN, WATER } from './blocks';
 import { getBlock, setBlock } from './world';
@@ -231,4 +231,103 @@ export function deserializeFluidFlow(arr: unknown): void {
 export function resetFluid() {
   flow.clear(); waterQ.length = 0; lavaQ.length = 0;
   waterQSet.clear(); lavaQSet.clear(); waterAcc = 0; lavaAcc = 0;
+}
+
+
+/* ============================================================
+   水位渲染（Day7）：层 → 高度 纯函数（mesher JS / WASM 内核共用语义）
+   —— 本节只追加纯函数导出，不读不写上方的模拟状态 ——
+
+   层编码（getLevel 回调的返回值，渲染专用，与 flow Map 的模拟层级同刻度）：
+     -1      非水格
+      0      源（无流动记录，或重建时未被任何竖直水流触及）
+      1..8   流动层（项目语义：1 = 紧邻源/落地格，8 = 最远；见文件头）
+      9      水上满柱（该格上方也是水 —— wiki Water「Height」规则：满柱高 1.0）
+
+   与 minecraft.wiki/w/Water 的映射（抓取于 2026-10，#Block_state / #Height 节）：
+     - wiki fluidstate level：0 = 源、1..7 = 流动（1 紧邻源）、8 = falling —— 与本项目
+       「流动层级 1..8、1 紧邻源」同刻度，即 项目层 L ↔ wiki level L；
+     - 高度：wiki 高度表 0→8/9≈0.889、n→(8−n)/9；本项目源沿用既有渲染高度 14/16=0.875，
+       流动格按同式 (8−L)/9；wiki 流动层最高到 7（高 1/9），项目第 8 层钳到 1/9
+       （否则最远环高度为 0、与地面 z-fighting）；
+     - 满柱：wiki「If the block above the current one also contains water, then the
+       water's height will instead be 1.0 blocks.」→ 层 9 渲染 1.0（顶面被水面剔除规则吞掉）。
+
+   渲染层的层来源 = 下方 reconstructFlowLevels 的重建结果（为什么不用 flow Map：
+   WASM 内核只拿得到 3×3 方块数据，模拟层不在区块数据里；两侧用同一套「从方块数据
+   重建」才能保证 JS↔WASM 面集合逐格一致）。重建与模拟层在一切含竖直流动的场景
+   （倒水/瀑布/落地环）逐格一致；纯水平源流（湖泊开渠、无任何落水柱）重建不出层、
+   整片按源平铺 0.875 —— 记录为已知边界。
+============================================================ */
+/** getLevel 回调类型：见上表。 */
+export type WaterLevelFn = (x: number, y: number, z: number) => number;
+
+/** 源格水面高度（项目沿用 14/16；wiki 为 8/9≈0.889，不改以保持既有海面渲染不变）。 */
+export const WATER_SOURCE_HEIGHT = 0.875;
+/** 流动层最低渲染高度（wiki 最远流动层 7 的高度 1/9；项目层 8 钳到此值）。 */
+export const WATER_FLOW_MIN_HEIGHT = 1 / 9;
+
+/** 层 → 本格水面高度。源 0.875；流动 (8−L)/9（L=8 钳 1/9）；满柱 1.0（wiki Height 规则）。 */
+export function waterHeightAt(getLevel: WaterLevelFn, x: number, y: number, z: number): number {
+  const l = getLevel(x, y, z);
+  if (l === 9) return 1.0; // 满柱（水上有水）
+  if (l <= 0) return l === 0 ? WATER_SOURCE_HEIGHT : 0; // 源 / 非水
+  return Math.max((8 - l) / 9, WATER_FLOW_MIN_HEIGHT); // 流动层（wiki (8−level)/9，L=8 钳 1/9）
+}
+
+/**
+ * 角点高度（wiki/官方 getCornerHeight 语义）：格 (x,z) 在角 (x+dx, z+dz)（dx,dz ∈ {0,1}）
+ * 处的水面高 = 触及该角的 4 格（本格 + 两正交邻 + 对角邻）水面高的平均；
+ * 水格取各自 waterHeightAt（满柱邻贡献 1.0），非水格按本格高度 selfHeight 计入
+ * （岸线不向地形内塌陷）。调用方保证 selfHeight 为本格自身水面高。
+ */
+export function waterCornerHeight(getLevel: WaterLevelFn, x: number, y: number, z: number,
+                                  dx: 0 | 1, dz: 0 | 1, selfHeight: number): number {
+  // 求和顺序固定（两两正交邻 + 对角），JS/Rust 两侧逐运算一致（浮点次序敏感）
+  const x0 = x - 1 + dx, x1 = x + dx, z0 = z - 1 + dz, z1 = z + dz;
+  const sum = waterTouchH(getLevel, x0, y, z0, selfHeight)
+    + waterTouchH(getLevel, x1, y, z0, selfHeight)
+    + waterTouchH(getLevel, x0, y, z1, selfHeight)
+    + waterTouchH(getLevel, x1, y, z1, selfHeight);
+  return sum / 4;
+}
+/** 角点平均的单格贡献：水格取其水面高，非水格取本格高度。 */
+function waterTouchH(getLevel: WaterLevelFn, x: number, y: number, z: number, selfHeight: number): number {
+  return getLevel(x, y, z) < 0 ? selfHeight : waterHeightAt(getLevel, x, y, z);
+}
+
+/**
+ * 重建渲染水位层（纯函数）：区域 [x0..x1]×[y0..y1]×[z0..z1]（闭区间）内，
+ *   根 = 水上有水的格（模拟里落水/满柱格恒为层 1）→ 记 9；
+ *   之后按模拟同款传播 L(n) = 1 + min(L(4 水平水邻)) 逐环 BFS 到层 8；
+ *   未触及的水格保持 lvlSet 未调用（调用方以 0 = 源渲染）。
+ * isWater 对区域外/越界必须返回 false（两侧实现一致钳制在 3×3 区块邻域）。
+ * lvlGet/lvlSet 操作调用方的层存储：初始应全为 0（0 兼作「未定/源」）。
+ */
+export function reconstructFlowLevels(
+  x0: number, x1: number, y0: number, y1: number, z0: number, z1: number,
+  isWater: (x: number, y: number, z: number) => boolean,
+  lvlGet: (x: number, y: number, z: number) => number,
+  lvlSet: (x: number, y: number, z: number, lvl: number) => void,
+): void {
+  const cols = x1 - x0 + 1; // 前沿打包：p = (z−z0)*cols + (x−x0)，k = p*512 + y（全非负、f64 精确）
+  let roots: number[] = [];
+  const pack = (x: number, y: number, z: number) => ((z - z0) * cols + (x - x0)) * 512 + y;
+  for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+    if (isWater(x, y, z) && isWater(x, y + 1, z)) { lvlSet(x, y, z, 9); roots.push(pack(x, y, z)); }
+  }
+  const DIRS4: Array<[number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (let lvl = 2; lvl <= 8 && roots.length > 0; lvl++) {
+    const next: number[] = [];
+    for (let i = 0; i < roots.length; i++) {
+      const k = roots[i], y = k % 512, p = (k - y) / 512;
+      const x = x0 + (p % cols), z = z0 + Math.floor(p / cols);
+      for (const [dx, dz] of DIRS4) {
+        const nx = x + dx, nz = z + dz;
+        if (nx < x0 || nx > x1 || nz < z0 || nz > z1) continue;
+        if (isWater(nx, y, nz) && lvlGet(nx, y, nz) === 0) { lvlSet(nx, y, nz, lvl); next.push(pack(nx, y, nz)); }
+      }
+    }
+    roots = next;
+  }
 }

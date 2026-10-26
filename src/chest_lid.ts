@@ -26,16 +26,23 @@ const LID_D = 0.88;
 const HINGE_Y = 0.86; // 盖底相对方块底面
 const OPEN_ANGLE = 1.45; // 打开约 83°
 
-function emitQuad(
+function emitQuadUV(
   pos: number[], uv: number[], shade: number[], ind: number[],
-  corners: V3[], tile: number, sh: number,
+  corners: V3[], u0: number, v0: number, u1: number, v1: number, sh: number,
 ) {
-  const [u0, v0, u1, v1] = tileUV(tile);
   const vi = pos.length / 3;
   for (const c of corners) pos.push(c[0], c[1], c[2]);
   uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
   for (let k = 0; k < 4; k++) shade.push(sh);
   ind.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
+}
+
+function emitQuad(
+  pos: number[], uv: number[], shade: number[], ind: number[],
+  corners: V3[], tile: number, sh: number,
+) {
+  const [u0, v0, u1, v1] = tileUV(tile);
+  emitQuadUV(pos, uv, shade, ind, corners, u0, v0, u1, v1, sh);
 }
 
 function finish(pos: number[], uv: number[], shade: number[], ind: number[]) {
@@ -53,15 +60,28 @@ function finish(pos: number[], uv: number[], shade: number[], ind: number[]) {
   return { geo: g, skyl, blockl };
 }
 
-/* —— 盖子：顶面 33 / 正面（锁扣）31 / 其余 32 —— */
-function buildLid(halfW: number) {
+/* —— 盖子：顶面 33 / 正面（锁扣）31 / 其余 32 ——
+ * 大箱子宽盖（split）：盖面沿接缝分成左右两半 UV，各自取贴图半区——顶面左半取 33 左半、
+ * 右半取 33 右半（纹理中央十字带正好落在接缝上，读作官方大箱盖的中缝）；
+ * 正面左半用无锁扣图块 103、右半用带锁扣 31 整格（官方双箱正面只有观察者右侧一半带锁扣；
+ * 锁扣居中于 31，取半区会把锁扣切成两半，故两半各用整格）。局部 +x = 观察者右侧。 */
+function buildLid(halfW: number, split = false) {
   const pos: number[] = [], uv: number[] = [], shade: number[] = [], ind: number[] = [];
   const x0 = -halfW, x1 = halfW, y0 = 0, y1 = LID_H, z0 = 0, z1 = LID_D;
-  emitQuad(pos, uv, shade, ind, [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], 33, 1.0);   // 顶
+  if (!split) {
+    emitQuad(pos, uv, shade, ind, [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], 33, 1.0);   // 顶
+    emitQuad(pos, uv, shade, ind, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], 31, 0.8);   // +z（正面锁扣）
+  } else {
+    const [tu0, tv0, tu1, tv1] = tileUV(33);
+    const vm = tv0 + (tv1 - tv0) / 2; // 顶面 UV-v ↔ 局部 x（左半 v∈[v0,vm]、右半 v∈[vm,v1]）
+    emitQuadUV(pos, uv, shade, ind, [[x0, y1, z0], [x0, y1, z1], [0, y1, z1], [0, y1, z0]], tu0, tv0, tu1, vm, 1.0); // 顶·左
+    emitQuadUV(pos, uv, shade, ind, [[0, y1, z0], [0, y1, z1], [x1, y1, z1], [x1, y1, z0]], tu0, vm, tu1, tv1, 1.0); // 顶·右
+    emitQuad(pos, uv, shade, ind, [[x0, y0, z1], [0, y0, z1], [0, y1, z1], [x0, y1, z1]], 103, 0.8); // 正面·左（无锁扣）
+    emitQuad(pos, uv, shade, ind, [[0, y0, z1], [x1, y0, z1], [x1, y1, z1], [0, y1, z1]], 31, 0.8);  // 正面·右（锁扣）
+  }
   emitQuad(pos, uv, shade, ind, [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], 32, 0.5);   // 底
   emitQuad(pos, uv, shade, ind, [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], 32, 0.6);   // +x
   emitQuad(pos, uv, shade, ind, [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], 32, 0.6);   // -x
-  emitQuad(pos, uv, shade, ind, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], 31, 0.8);   // +z（正面锁扣）
   emitQuad(pos, uv, shade, ind, [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], 32, 0.8);   // -z（铰链端）
   return finish(pos, uv, shade, ind);
 }
@@ -74,7 +94,7 @@ function buildInner(halfW: number) {
   return finish(pos, uv, shade, ind);
 }
 const lidBuilt = buildLid(LID_W);
-const lidBuiltWide = buildLid(LID_W_WIDE);
+const lidBuiltWide = buildLid(LID_W_WIDE, true); // 宽盖：接缝分半 UV + 正面 103/31
 const innerBuilt = buildInner(LID_W);
 const innerBuiltWide = buildInner(LID_W_WIDE);
 const ALL_BUILT = [lidBuilt, lidBuiltWide, innerBuilt, innerBuiltWide];
