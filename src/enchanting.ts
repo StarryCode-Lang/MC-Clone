@@ -1,15 +1,15 @@
 /* 我的世界 — 网页版
  * 附魔台界面（官方 Enchanting Table）：
  *  - 右键附魔台打开；物品格放一件可附魔物品，界面给出 3 个选项。
- *  - 每个选项消耗 1 / 2 / 3 级经验（官方同时消耗 1/2/3 个青金石；本项目未生成青金石矿石，
- *    因此只消耗等级，边界见 docs/minecraft-alignment.md）。
+ *  - 每个选项消耗 1 / 2 / 3 级经验与对应数量的青金石（官方：槽位 0/1/2 → 1/2/3 颗，
+ *    minecraft.wiki/w/Enchanting；创造模式免消耗）。
  *  - 选项的等级基数由附近书架数量决定（官方：±2 格水平、0..+1 层，上限 15）。
  *  - 附魔后重新掷骰（官方行为），已附魔的物品只会升级、不会降级（enchants.setEnchant）。
  *
  * 与其它容器的差异：这里只有 1 个物品格，因此不做鼠标手持堆（避免第二套光标），
  * 点击物品格 = 放入当前选中的快捷栏格子 / 取回到快捷栏（无空位时掉在脚下）。
  */
-import { BOOKSHELF, ENCHANTING_TABLE, nameOf } from './blocks';
+import { BOOKSHELF, ENCHANTING_TABLE, IT_LAPIS, nameOf } from './blocks';
 import { getBlock } from './world';
 import { creative, T } from './config';
 import { selIdx, slots, updateHeld, updateHotbar } from './inventory';
@@ -76,6 +76,28 @@ export function bookshelfCount(x: number, y: number, z: number, get = getBlock):
   return bookshelfPower(n);
 }
 
+/* —— 青金石库存（官方：每次附魔消耗槽位对应数量的青金石）——
+ * 物品栏范围 = 快捷栏 9 格（inventory.ts 的 slots 即全部随身物品，本项目没有独立背包）；
+ * 附魔台物品格里的东西不是青金石来源（官方也只从玩家背包扣）。 */
+function lapisCount(): number {
+  let n = 0;
+  for (const s of slots) if (s && s.type === IT_LAPIS) n += s.count;
+  return n;
+}
+/** 从物品栏扣除 n 个青金石（数量必须足够，由调用方先校验）。 */
+function consumeLapis(n: number): void {
+  let left = n;
+  for (let i = 0; i < slots.length && left > 0; i++) {
+    const s = slots[i];
+    if (!s || s.type !== IT_LAPIS) continue;
+    const used = Math.min(left, s.count);
+    s.count -= used;
+    left -= used;
+    if (s.count <= 0) slots[i] = null; // 扣空即清格（空格 = null 的 slots 语义）
+  }
+  updateHotbar();
+}
+
 function refreshOffers() {
   offers = item && isEnchantable(item.type) ? rollOffers(item.type, power) : [];
   if (!item || !isEnchantable(item.type)) {
@@ -95,17 +117,19 @@ function draw() {
     if (item) { g.imageSmoothingEnabled = false; g.drawImage(iconFor(item.type), 0, 0); }
   }
   const lv = xpLevel();
+  const lapis = lapisCount();
   const ench = item ? itemEnchantLabel(item) : '';
   infoEl.innerHTML = item
-    ? `${nameOf(item.type)}${ench ? `<br><b>${ench}</b>` : ''}<br>书架：${power} / 15 · 等级：${creative ? '创造' : lv}`
-    : `把物品放进左侧格子<br>书架：${power} / 15 · 等级：${creative ? '创造' : lv}`;
+    ? `${nameOf(item.type)}${ench ? `<br><b>${ench}</b>` : ''}<br>书架：${power} / 15 · 等级：${creative ? '创造' : lv} · 青金石：${creative ? '∞' : lapis}`
+    : `把物品放进左侧格子<br>书架：${power} / 15 · 等级：${creative ? '创造' : lv} · 青金石：${creative ? '∞' : lapis}`;
   for (let i = 0; i < 3; i++) {
     const off = offers[i];
     const row = rows[i];
     const label = off && off.enchants.length ? enchantLabel(off.enchants) : (item && !isEnchantable(item.type) ? '不可附魔' : '—');
     row.name.textContent = label;
-    row.cost.textContent = off ? `等级 ${off.cost}` : '';
-    const usable = !!off && off.enchants.length > 0 && (creative || lv >= off.cost);
+    row.cost.textContent = off ? `等级 ${off.cost} · ${T('enchantLapisCost').replace('{0}', String(off.lapis))}` : '';
+    const usable = !!off && off.enchants.length > 0
+      && (creative || (lv >= off.cost && lapis >= off.lapis));
     row.el.classList.toggle('no', !usable);
   }
 }
@@ -129,8 +153,14 @@ function returnItem() {
 function takeOffer(i: number) {
   const off = offers[i];
   if (!item || !off || off.enchants.length === 0) return;
+  // 官方语义：消耗「等级 + 槽位对应数量的青金石」，两者都够才能附魔；创造模式免消耗。
   if (!creative && xpLevel() < off.cost) { showToast(T('enchantNeedLevels')); return; }
+  if (!creative && lapisCount() < off.lapis) {
+    showToast(T('enchantNeedLapis').replace('{0}', String(off.lapis)));
+    return;
+  }
   if (!spendLevels(off.cost)) { showToast(T('enchantNeedLevels')); return; }
+  if (!creative) consumeLapis(off.lapis);
   for (const e of off.enchants) setEnchant(item, e.id, e.level);
   playNoise(0.22, 'bandpass', 900, 0.1, 1.6, 320);
   markSaveDirty();
@@ -180,12 +210,13 @@ export function closeEnchanting() {
 /** 附魔台被破坏时：界面关闭并交还物品。 */
 export function isEnchantingTable(id: number): boolean { return id === ENCHANTING_TABLE; }
 
-/** 测试钩子：当前界面状态（选项、物品、书架之力）。 */
+/** 测试钩子：当前界面状态（选项、物品、书架之力、青金石库存）。 */
 export function enchantState() {
   return {
     open: enchantingOpen,
     power,
     level: xpLevel(),
+    lapis: lapisCount(),
     item: item ? { type: item.type, ench: item.ench ? item.ench.slice() : [] } : null,
     offers: offers.map(o => ({ cost: o.cost, lapis: o.lapis, enchants: o.enchants.map(e => ({ id: e.id, level: e.level })) })),
   };

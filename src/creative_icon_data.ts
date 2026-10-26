@@ -441,6 +441,7 @@ export const ITEM_MAPS: Record<string, PixelMap> = {
 ITEM_MAPS.ingotG = ITEM_MAPS.ingot;
 ITEM_MAPS.ingotC = ITEM_MAPS.ingot;
 ITEM_MAPS.emerald = ITEM_MAPS.gem;
+ITEM_MAPS.lapis = ITEM_MAPS.gem;
 Object.assign(ITEM_MAPS, {
   bone: ['.........XX.','........XXX.','........Xx..','.......Xx...','......Xx....','.....Xx.....','....Xx......','...Xx.......','.XXXx.......','.XX.........','............','............'],
   rawIron: ITEM_MAPS.coal, rawGold: ITEM_MAPS.coal, rawCopper: ITEM_MAPS.coal,
@@ -460,6 +461,8 @@ ITEM_MAPS.muttonRaw = ITEM_MAPS.meatRaw;
 ITEM_MAPS.muttonCooked = ITEM_MAPS.meat;
 ITEM_MAPS.chickenRaw = ITEM_MAPS.meatRaw;
 ITEM_MAPS.chickenCooked = ITEM_MAPS.meat;
+// 附魔书：复用书的轮廓（书页染成淡紫以示附魔；ITEM_TONES.enchBook 提供配色）
+ITEM_MAPS.enchBook = ITEM_MAPS.book;
 // 皮革：不规则的皮片轮廓（牛掉落，无食物属性）
 ITEM_MAPS.leather = [
   '............',
@@ -526,6 +529,8 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   /* —— 矿物材料 / 新工具配色 —— */
   gem: { X: '#4aedd9', x: '#aef8ec', o: '#1f9e90' },
   emerald: { X: '#2ac14a', x: '#8af08a', o: '#1a8a30' },
+  lapis: { X: '#2a5ac8', x: '#7a9ae8', o: '#1a3a8a' },
+  enchBook: { X: '#825132', S: '#c8b4e8', B: '#a86ad8' },
   ingotG: { X: '#f2c53d', x: '#ffe98a', o: '#b8912a' },
   ingotC: { X: '#e08040', x: '#f4b084', o: '#a05828' },
   hoe: { X: '#9a6b39', x: '#c49a5f', H: '#5a3a1a' },

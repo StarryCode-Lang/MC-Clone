@@ -1,6 +1,6 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setFlying, _setLastPC, _setPendingIdx, creative, dayTime, settings } from './config';
-import { AIR, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, IRON_ORE, IT_APPLE, IT_CARROT, IT_COAL, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, POTATO_S0, POTATO_S7, PLANKS, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
+import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_CARROT, IT_COAL, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, POTATO_S0, POTATO_S7, PLANKS, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -16,6 +16,8 @@ import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, une
 import { hasLOS, feedMob, killMob, mobModelStats, mobs, restoreMobs, serializeMobs, shearMob, spawnMobAt, updateMobs } from './entities';
 import { breakBlock, tryPickBlock, tryPlace, updateInteraction } from './interaction';
 import { closeEnchanting, enchantChoose, enchantPut, enchantState, openEnchanting } from './enchanting';
+import { anvilState, anvilUiClose, anvilUiOpen, anvilUiPut, anvilUiTakeResult } from './anvil';
+import { grindstoneState, grindstoneUiClose, grindstoneUiOpen, grindstoneUiPut, grindstoneUiTakeResult } from './grindstone';
 import { blockLoot } from './mining';
 import { deleteFurnaceRecord, getFurnace, updateFurnaces } from './furnace';
 import { chestContents, chestOpen, chestViewState, closeChest, dropChestContents, openChest } from './chest';
@@ -1152,6 +1154,7 @@ export function createAutotest(): (() => Promise<void>) | null {
         setBlock(bx + dx, by + 1, bz + dz, BOOKSHELF);
       }
       setXpTotal(0); addXp(xpForLevelCheck(45)); // 45 级：15 书架时第三槽固定 30 级
+      slots[8] = { type: IT_LAPIS, count: 8 }; // 官方：附魔还消耗 1/2/3 个青金石（2026-10-26 起）
       openEnchanting(bx, by, bz);
       const st0 = enchantState();
       enchantPut(IT_PICK_D, 1, 1561);
@@ -1179,6 +1182,80 @@ export function createAutotest(): (() => Promise<void>) | null {
           && st1.offers[2].cost === 30 && st1.offers[0].cost <= st1.offers[1].cost && st1.offers[1].cost <= st1.offers[2].cost
           && st1.offers.some(o => o.enchants.length > 0) && gained && spent === st1.offers[2].cost && back,
         `power=${st0.power} costs=${st1.offers.map(o => o.cost).join('/')} ench=[${ench.join(',')}] lv=${before}->${st2.level} back=${back}`);
+    }
+    // 37. 铁砧：两件受损铁镐合并耐久（+12% 奖励、封顶 250）、消耗 2 级（材料修复费）、结果带回快捷栏。
+    {
+      const prev = slots.slice(), prevSel = selIdx, prevCreative = creative;
+      for (let i = 0; i < 9; i++) slots[i] = null;
+      _setCreative(false); // XP/等级按生存语义结算
+      setXpTotal(0); addXp(xpForLevelCheck(45));
+      anvilUiOpen(Math.floor(player.pos.x) + 2, Math.floor(player.pos.y), Math.floor(player.pos.z));
+      anvilUiPut(0, IT_PICK_I, 1, 100);
+      anvilUiPut(1, IT_PICK_I, 1, 100);
+      const st0 = anvilState();
+      anvilUiTakeResult();
+      const st1 = anvilState();
+      anvilUiClose();
+      const merged = slots.find(s => s?.type === IT_PICK_I);
+      // 官方 Anvil mechanics：合并耐久 = 100+100+⌊250×0.12⌋=230；修理费 2 级
+      const okAnvil = st0.cost === 2 && !st0.tooExpensive && st0.result?.dur === 230
+        && st1.level === 45 - 2 && !!merged && merged.dur === 230 && st1.slots.every(s => !s);
+      for (let i = 0; i < 9; i++) slots[i] = prev[i];
+      selectSlot(prevSel); updateHotbar(); updateHeld();
+      setXpTotal(0); _setCreative(prevCreative);
+      log('anvil', okAnvil, `cost=${st0.cost} dur=${st0.result?.dur} lv=45->${st1.level} back=${merged?.dur}`);
+    }
+    // 38. 砂轮：祛魔返还经验（锋利 III 花费区间下限 23 → 返还 ⌈23×50%..100%⌉ = 12..23）、结果无附魔。
+    {
+      const prev = slots.slice(), prevSel = selIdx, prevCreative = creative;
+      for (let i = 0; i < 9; i++) slots[i] = null;
+      _setCreative(false);
+      setXpTotal(0);
+      grindstoneUiOpen(Math.floor(player.pos.x) + 2, Math.floor(player.pos.y), Math.floor(player.pos.z));
+      grindstoneUiPut(0, IT_PICK_D, 1, 1561, [0, 3]); // ENCH_SHARPNESS=0，等级 III
+      const st0 = grindstoneState();
+      grindstoneUiTakeResult();
+      const credited = xpTotal; // 立即捕获：state 读数与 takeResult 各自掷骰，二者只比区间不比相等
+      const st1 = grindstoneState();
+      grindstoneUiClose();
+      const cleaned = slots.find(s => s?.type === IT_PICK_D);
+      const okGrind = st0.xp >= 12 && st0.xp <= 23 && !!st0.result && !(st0.result.ench?.length)
+        && credited >= 12 && credited <= 23 && !!cleaned && !(cleaned.ench?.length) && cleaned.dur === 1561;
+      for (let i = 0; i < 9; i++) slots[i] = prev[i];
+      selectSlot(prevSel); updateHotbar(); updateHeld();
+      setXpTotal(0); _setCreative(prevCreative);
+      log('grindstone', okGrind, `xp=${st0.xp} credited=${credited} ench=${JSON.stringify(st0.result?.ench ?? null)}`);
+    }
+    // 39. 青金石：附魔选项显示「等级 + 青金石×N」且两者同时扣除；无青金石时拒绝附魔。
+    {
+      const prev = slots.slice(), prevSel = selIdx;
+      for (let i = 0; i < 9; i++) slots[i] = null;
+      slots[8] = { type: IT_LAPIS, count: 5 };
+      setXpTotal(0); addXp(xpForLevelCheck(10));
+      const bx = Math.floor(player.pos.x) + 4, by = Math.floor(player.pos.y) + 2, bz = Math.floor(player.pos.z) + 4;
+      setBlock(bx, by, bz, LAPIS_ORE); // 世界里确实能生成该方块（此处顺带验证 ID 可用）
+      setBlock(bx, by + 1, bz, AIR);
+      openEnchanting(bx, by + 1, bz);
+      enchantPut(IT_PICK_W, 1, 59);
+      const st0 = enchantState();
+      enchantChoose(0); // 顶槽：消耗 1 青金石 + cost 级
+      const st1 = enchantState();
+      const spentLevels = st0.level - st1.level;
+      const lapisSpent = (st0.lapis ?? 0) - (st1.lapis ?? 0);
+      // 清空青金石再试：等级与物品都不应变化
+      slots[8] = null;
+      enchantPut(IT_PICK_D, 1, 1561);
+      const lvBefore = enchantState().level;
+      enchantChoose(0);
+      const st2 = enchantState();
+      closeEnchanting();
+      setBlock(bx, by, bz, AIR);
+      for (let i = 0; i < 9; i++) slots[i] = prev[i];
+      selectSlot(prevSel); updateHotbar(); updateHeld();
+      setXpTotal(0);
+      const okLapis = st0.offers[0].lapis === 1 && lapisSpent === 1 && spentLevels === st0.offers[0].cost
+        && st2.level === lvBefore && st2.lapis === 0;
+      log('lapis', okLapis, `cost=${st0.offers[0].cost} lapisSpent=${lapisSpent} lvSpent=${spentLevels} rejectLv=${st2.level}/${lvBefore}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

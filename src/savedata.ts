@@ -177,7 +177,7 @@ export function clearSaveDirty() { saveDirty = false; }
 export function validateSaveData(d: unknown): d is SaveData {
   if (!d || typeof d !== 'object') return false;
   const x = d as Record<string, unknown>;
-  if (x.ver !== 1 && x.ver !== 2) return false;
+  if (x.ver !== 1 && x.ver !== 2 && x.ver !== 3) return false;
   if (!Number.isInteger(x.seed) || (x.seed as number) < 0 || (x.seed as number) > 0xffffffff) return false;
   const p = x.player;
   if (!p || typeof p !== 'object') return false;
@@ -195,6 +195,8 @@ export function validateSaveData(d: unknown): d is SaveData {
   if (!slotsValid(x.inv, 9)) return false;
   if (x.armor !== undefined && !slotsValid(x.armor, 4)) return false;
   if (x.cursorStack !== undefined && x.cursorStack !== null && !validSlot(x.cursorStack)) return false;
+  // 界面暂存物品溢出（ver 3 可选）：最多 8 格（铁砧/砂轮/附魔台输入格合计）
+  if (x.heldOverflow !== undefined && !slotsValid(x.heldOverflow, 8)) return false;
 
   const coordKey = (key: string) => /^-?\d+,-?\d+(?:,-?\d+)?$/.test(key);
   const recordOf = (value: unknown) => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -251,4 +253,24 @@ export function validateSaveData(d: unknown): d is SaveData {
     if (!r || ![r.x, r.y, r.z].every(Number.isFinite)) return false;
   }
   return true;
+}
+
+/* —— 方块 ID 重编号迁移（ver ≤ 2 → ver 3，2026-10-26）——
+ * 物品注册表占用 100-181 号段，而 isItem(id)=id>=100 的粗判使 ≥100 的方块无法从
+ * 创造库放置（附魔台 102 被解释成钻石剑 IT_SWORD_D）。把附魔台/铁砧/砂轮/青金石
+ * 迁到 u8 空间顶段 251-255；旧档只有 edits（世界编辑记录）携带方块 ID 需要重映射：
+ *   102(附魔台)→255、103→253、104→254、105→251、106→252。
+ * 103-106 在 ver ≤ 2 的世界里不可能由生成或玩家产生（当时方块 ID 止于 102），
+ * 重映射是无害的；物品栏/箱子/熔炉槽位携带的都是物品 ID（100-181 语义未变），不迁移。 */
+const BLOCK_ID_REMAP: Record<number, number> = { 102: 255, 103: 253, 104: 254, 105: 251, 106: 252 };
+export function migrateSaveData(d: SaveData): SaveData {
+  if (d.ver >= 3 || !d.edits) return d;
+  const edits: Record<string, number[]> = {};
+  for (const k in d.edits) {
+    const arr = d.edits[k];
+    const out: number[] = [];
+    for (let i = 0; i + 1 < arr.length; i += 2) out.push(arr[i], BLOCK_ID_REMAP[arr[i + 1]] ?? arr[i + 1]);
+    edits[k] = out;
+  }
+  return { ...d, ver: 3, edits };
 }

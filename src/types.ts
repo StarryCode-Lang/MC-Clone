@@ -81,7 +81,7 @@ export interface PlayerSave {
 }
 
 export interface SaveData {
-  ver: 1 | 2;
+  ver: 1 | 2 | 3;
   seed: number;
   worldStyle?: string;
   savedAt?: number;
@@ -103,6 +103,9 @@ export interface SaveData {
   /** 活动状态效果（ver 2 可选字段；缺省 = 旧档，重载后效果清空） */
   effects?: SerializedEffect[];
   cursorStack?: SerializedSlot | null;
+  /** 界面暂存物品溢出（ver 3 可选；铁砧/砂轮等多格界面开着时崩溃兜底：
+   *  cursorStack 之外的多余暂存格，读档时按光标规则掉在玩家脚下） */
+  heldOverflow?: SerializedSlot[];
 }
 
 export interface WorldContext {

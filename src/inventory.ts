@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { _setAttackT, lang } from './config';
-import { BLOCKS, CANDLE, ITEMS, isItem, isPlant, isTorch, maxStackFor, durabilityFor, nameOf } from './blocks';
+import { BLOCKS, CANDLE, ITEMS, isBlockItem, isItem, isPlant, isTorch, maxStackFor, durabilityFor, nameOf } from './blocks';
 import { itemEnchantLabel } from './enchants';
 import { atlasCanvas, tileUV } from './atlas';
 import { FACES, matOpaque } from './mesher';
@@ -237,7 +237,7 @@ export function updateHeld() {
     heldSprite.visible = false; heldMesh!.visible = false; handMesh.visible = false;
     return;
   }
-  if (isItem(s.type) || isTorch(s.type) || isPlant(s.type) || s.type === CANDLE) {
+  if ((isItem(s.type) && !isBlockItem(s.type)) || isTorch(s.type) || isPlant(s.type) || s.type === CANDLE) {
     // 手持物品/火把 = 物品栏同款像素贴图，竖直握持（微微内倾，官方持握姿势）
     const geo = itemSpriteGeometry(s.type)!, mat = itemSpriteMaterial(s.type)!;
     heldSprite.geometry = geo; heldSprite.material = mat;

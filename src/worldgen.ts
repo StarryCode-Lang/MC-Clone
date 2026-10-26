@@ -3,7 +3,8 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _setFantasyWorld } from './config';
-import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LEAVES, LOG, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, WATER, WHEAT, WOOL_RED } from './blocks';
+import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, WATER, WHEAT, WOOL_RED } from './blocks';
+import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
 import type { TopSummary, WorldContext } from './types';
@@ -27,6 +28,10 @@ export interface StructureCenter { x: number; z: number; [field: string]: number
 export interface VillageCenter extends StructureCenter { n: number; }
 type BlockSetter = (wx: number, wy: number, wz: number, t: number, onlyAir: boolean) => void;
 
+/* —— 青金石矿石生成表（GEN_IDS 索引 41）——
+ * 2026-10-26 起由 blocktables.ts 收编（GEN_IDS.push(..., LAPIS_ORE)）；这里的 includes
+ * 守卫保留为对旧引用顺序的防重兜底（重复追加会错位内核 ID 表，必须防）。 */
+if (!GEN_IDS.includes(LAPIS_ORE)) GEN_IDS.push(LAPIS_ORE);
 
 /* ============================================================
    WORLD GENERATION
@@ -911,6 +916,42 @@ function stampCrystalField(data: Uint8Array, cx: number, cz: number, s: Structur
 }
 const bidx = (x: number, y: number, z: number): number => x + z * 16 + y * 256;
 
+/* —— 青金石矿脉（官方 Lapis Lazuli Ore，minecraft.wiki/w/Lapis_Lazuli_Ore）——
+ * 官方 Java 1.18+：每区块 2 次三角分布批次（Y −32..32，峰值 0）+ 4 次均匀批次
+ * （Y −64..64，且不露出空气），每次矿脉大小 0-10。映射决策：官方 Y=0 → 本项目 y=28，
+ * 官方 128 格高度带线性压缩到本项目矿石带 y 4..52（4 ≈ 基岩层之上、52 = 铜矿上限）——
+ *   三角批次 → y 16..39（峰值 ≈28）；均匀批次 → y 4..52。
+ * 算法：矿脉起点由哈希锚定在尝试所属区块内，随机游走 size 步（每步先落子再走 ±1），
+ * 只替换石头（不覆盖既有矿石，历史煤/铁/钻石/金/铜/绿宝石输出逐位不变）；落子仅写
+ * 本区块内的格子。跨区块一致性：扫描 3×3 邻域区块的尝试（游走 ≤10 步，2 区块外够不到），
+ * 与树木同构。本函数必须与 worldgen.rs gen_terrain 末尾的青金石矿脉段逐式一致（盐 0x1a51..0x1a57）。 */
+const LAPIS_VEIN_ATTEMPTS = 6; // 官方：2（三角批次）+ 4（均匀批次）
+const LAPIS_VEIN_MAX_SIZE = 10; // 官方：0-10（floor(h*11) → 0..10，0 = 本次跳过）
+function stampLapisVeins(data: Uint8Array, cx: number, cz: number): void {
+  for (let acz = cz - 1; acz <= cz + 1; acz++) for (let acx = cx - 1; acx <= cx + 1; acx++) {
+    for (let k = 0; k < LAPIS_VEIN_ATTEMPTS; k++) {
+      const size = Math.floor(hash2(acx * 6 + k, acz * 6 - k, SEED ^ 0x1a51) * (LAPIS_VEIN_MAX_SIZE + 1));
+      if (size === 0) continue;
+      const lx = Math.floor(hash2(acx + k * 131, acz + k * 37, SEED ^ 0x1a52) * 16);
+      const lz = Math.floor(hash2(acx + k * 53, acz + k * 71, SEED ^ 0x1a53) * 16);
+      const yh = hash2(acx * 3 + k, acz * 3 - k, SEED ^ 0x1a54);
+      const ly = k < 2
+        ? 16 + Math.floor(yh * 12) + Math.floor(hash2(acx * 5 + k, acz * 5 - k, SEED ^ 0x1a55) * 12) // 三角分布（两个均匀 0..11 求和）
+        : 4 + Math.floor(yh * 49); // 均匀分布 4..52
+      let wx = acx * 16 + lx, wz = acz * 16 + lz, wy = ly;
+      for (let s = 0; s < size; s++) {
+        if ((wx >> 4) === cx && (wz >> 4) === cz && wy >= 1 && wy < H) {
+          const i = bidx(wx & 15, wy, wz & 15);
+          if (data[i] === STONE) data[i] = LAPIS_ORE;
+        }
+        const axis = Math.floor(hash2(s * 7 + acx, s * 13 + acz + k, SEED ^ 0x1a56) * 3);
+        const dir = hash2(s * 17 + acz, s * 19 + acx - k, SEED ^ 0x1a57) < 0.5 ? -1 : 1;
+        if (axis === 0) wx += dir; else if (axis === 1) wy += dir; else wz += dir;
+      }
+    }
+  }
+}
+
 export function genChunkData(cx: number, cz: number): Uint8Array {
   const W = getW();
   const data = new Uint8Array(CHUNK * CHUNK * H);
@@ -995,6 +1036,8 @@ export function genChunkData(cx: number, cz: number): Uint8Array {
       }
     }
   }
+  // 青金石矿脉（在树木之后、结构之前：只替换石头，与 WASM 内核逐式一致）
+  stampLapisVeins(data, cx, cz);
   }
   const villageSpacing = FANTASY_WORLD ? 160 : 128;
   // 村庄（在树木之后生成，可覆盖树木）

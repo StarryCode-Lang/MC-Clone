@@ -12,6 +12,8 @@ import { mapOpen, toggleMap } from './map';
 import { _setPlaceTimer, camDir, fireHeldBow } from './interaction';
 import { chestOpen, closeChest } from './chest';
 import { closeEnchanting, enchantingOpen } from './enchanting';
+import { anvilOpen, closeAnvil } from './anvil';
+import { closeGrindstone, grindstoneOpen } from './grindstone';
 import { closeCrafting, isCraftOpen, openCrafting } from './crafting';
 import { markGameStarted } from './save';
 import { initAudio } from './audio';
@@ -80,7 +82,7 @@ document.addEventListener('pointerlockchange', () => {
     enterGameInput();
   } else {
     releaseGameInput(false);
-    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || globalThis.__furnaceOpen || enchantingOpen || dead || mapOpen) ? 'none' : 'flex';
+    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || globalThis.__furnaceOpen || enchantingOpen || anvilOpen || grindstoneOpen || dead || mapOpen) ? 'none' : 'flex';
     if (!invOpen) {
       const bp = document.getElementById('btnPlay');
       if (bp) {
@@ -120,6 +122,16 @@ document.addEventListener('keydown', e => {
   // 附魔台界面打开时：E / Esc 关闭
   if (enchantingOpen) {
     if (code === 'KeyE' || code === 'Escape') closeEnchanting();
+    return;
+  }
+  // 铁砧界面打开时：E / Esc 关闭
+  if (anvilOpen) {
+    if (code === 'KeyE' || code === 'Escape') closeAnvil();
+    return;
+  }
+  // 砂轮界面打开时：E / Esc 关闭
+  if (grindstoneOpen) {
+    if (code === 'KeyE' || code === 'Escape') closeGrindstone();
     return;
   }
   // 箱子界面打开时：E / Esc 关闭

@@ -6,7 +6,10 @@ import { SEED_STORAGE_KEY, WORLDGEN_VERSION } from './config';
  *          + 流体流动层级 + 状态效果 + 世界种子（保证区块再生一致）
  * 写入策略：每 30s 定时保存 + pagehide / visibilitychange(hidden) 兜底；
  *          setBlock 等高频事件只置脏标记（savedata.markSaveDirty），绝不每帧序列化。
- * 版本：ver 2（2026-09）—— 新增 furnaces / entities 字段；
+ * 版本：ver 3（2026-10-26）—— 方块 ID 重编号（附魔台 102→255、铁砧 253、砂轮 254、
+ *       青金石 251/252，让位给物品 ID 空间）：旧档 edits 由 migrateSaveData 重映射；
+ *       新增 heldOverflow（多格界面崩溃时 cursorStack 之外的暂存物品，读档掉在脚下）。
+ *       ver 2（2026-09）—— 新增 furnaces / entities 字段；
  *       ver 1 → 2 迁移：旧档两字段缺省 → 熔炉全部为空、实体按世界规则重新生成（无需数据变换）；
  *       实体条目为可选扩展：村民追加 [homeX, homeZ]（长度 8，无 home 仍为长度 6）——
  *       纯可选字段、解析向后兼容，因此 SAVE_VER 保持 2 不递增。
@@ -21,14 +24,14 @@ import { slots, selIdx } from './inventory';
 import { armorSlots, setArmorSlots } from './armor';
 import { maxStackFor, durabilityFor } from './blocks';
 import { weather, weatherTarget, wCur, _setWeather, _setWeatherT } from './weather';
-import { clearSaveDirty, deserializeEdits, deserializeSlots, markSaveDirty, saveDirty, saveRevision, serializeEdits, serializeSlot, serializeSlots, validateSaveData } from './savedata';
+import { clearSaveDirty, deserializeEdits, deserializeSlots, markSaveDirty, migrateSaveData, saveDirty, saveRevision, serializeEdits, serializeSlot, serializeSlots, validateSaveData } from './savedata';
 import { deserializeFluidFlow, serializeFluidFlow } from './fluid';
-import type { SaveData, SerializedEffect, SerializedEntity, SerializedSlot } from './types';
+import type { SaveData, SerializedEffect, SerializedEntity, SerializedSlot, ItemStack } from './types';
 import { revisionStillCurrent, saveContentFingerprint, writeIndexedRecord } from './save_transaction';
 import { createSaveBackup, parseSaveBackup, type SaveBackup, type WorldSlot } from './save_backup';
 import { setXpTotal, xpTotal } from './experience';
 
-const SAVE_VER = 2;
+const SAVE_VER = 3;
 const SLOT_NAME = FANTASY_WORLD ? 'default' : 'natural-v1';
 const SLOT_KEYS: Record<WorldSlot, string> = { fantasy: 'default', natural: 'natural-v1' };
 const AUTOSAVE_MS = 30000;
@@ -106,12 +109,16 @@ function buildSave(): SaveData {
     if (ser) effects = ser();
   } catch (e) { /* 忽略 */ }
   let cursorStack: SerializedSlot | null = null;
+  const overflow: SerializedSlot[] = [];
   try {
     const hooks = globalThis.__containerCursorSerializers;
     if (Array.isArray(hooks)) for (const hook of hooks) {
       const s = hook();
       // 用统一槽位编码：光标上的工具/盔甲要保留耐久与附魔（旧实现只存 type/count，读档后满耐久且掉附魔）
-      if (s) { cursorStack = serializeSlot(s); break; }
+      if (!s) continue;
+      const ser = serializeSlot(s);
+      if (!cursorStack) cursorStack = ser;   // 第一件沿用光标槽语义（读档合并进物品栏）
+      else if (overflow.length < 8) overflow.push(ser); // 铁砧/砂轮等多格界面的其余暂存格
     }
   } catch (e) { /* 忽略 */ }
   return {
@@ -139,6 +146,7 @@ function buildSave(): SaveData {
     fluid: serializeFluidFlow(),
     effects,
     cursorStack,
+    heldOverflow: overflow.length ? overflow : undefined,
   };
 }
 
@@ -167,13 +175,17 @@ export function saveGame(sync = false): Promise<SaveResult> {
   });
 }
 
-/* —— 读档：返回存档对象或 null —— */
+/* —— 读档：返回存档对象或 null（ver ≤ 2 先做方块 ID 重编号迁移）—— */
 export function loadGame(): Promise<SaveData | null> {
   return new Promise((resolve) => {
     if (!db) { resolve(null); return; }
     try {
       const req = db.transaction('slots').objectStore('slots').get(SLOT_NAME);
-      req.onsuccess = () => resolve(validateSaveData(req.result) && compatibleWorldStyle(req.result) ? req.result : null);
+      req.onsuccess = () => {
+        if (!validateSaveData(req.result)) { resolve(null); return; }
+        const d = migrateSaveData(req.result);
+        resolve(compatibleWorldStyle(d) ? d : null);
+      };
       req.onerror = () => resolve(null);
     } catch (e) { resolve(null); }
   });
@@ -183,9 +195,12 @@ export function hasSave(): Promise<boolean> {
   return new Promise((resolve) => {
     if (!db) { resolve(false); return; }
     try {
-      // 自然世界和奇幻世界共用一个数据库，但使用不同的 slot。只查当前世界，避免错显示“继续游戏”。
+      // 自然世界和奇观世界共用一个数据库，但使用不同的 slot。只查当前世界，避免错显示“继续游戏”。
       const req = db.transaction('slots').objectStore('slots').get(SLOT_NAME);
-      req.onsuccess = () => resolve(validateSaveData(req.result) && compatibleWorldStyle(req.result));
+      req.onsuccess = () => {
+        if (!validateSaveData(req.result)) { resolve(false); return; }
+        resolve(compatibleWorldStyle(migrateSaveData(req.result)));
+      };
       req.onerror = () => resolve(false);
     } catch (e) { resolve(false); }
   });
@@ -215,7 +230,10 @@ function readSlot(key: string): Promise<SaveData | null> {
     if (!db) { resolve(null); return; }
     try {
       const req = db.transaction('slots').objectStore('slots').get(key);
-      req.onsuccess = () => resolve(validateSaveData(req.result) ? req.result : null);
+      req.onsuccess = () => {
+        if (!validateSaveData(req.result)) { resolve(null); return; }
+        resolve(migrateSaveData(req.result));
+      };
       req.onerror = () => resolve(null);
     } catch { resolve(null); }
   });
@@ -254,35 +272,36 @@ export async function importWorldBackup(value: unknown): Promise<{ imported: num
 /* —— 把读到的存档应用到游戏状态（须在区块大量生成前调用）—— */
 export function applySaveData(d: unknown) {
   if (!validateSaveData(d) || !compatibleWorldStyle(d)) return false;
-  // 区块编辑记录：先回填，后续 getChunk 生成时会幂等回放
-  const edits = deserializeEdits(d.edits);
+  const save = migrateSaveData(d);
+  // 区块编辑记录：先回填，后续 getChunk 生成时会幂等回放（ver ≤ 2 已按 ver 3 重映射方块 ID）
+  const edits = deserializeEdits(save.edits);
   chunkEdits.clear();
   for (const [k, v] of edits) chunkEdits.set(k, v);
   // 箱子内容物（chest.ts 注册的恢复钩子）
-  try { globalThis.__chestRestorer?.(d.chests); } catch (e) { /* 忽略 */ }
+  try { globalThis.__chestRestorer?.(save.chests); } catch (e) { /* 忽略 */ }
   // 熔炉状态（furnace.ts 注册的恢复钩子；ver1 旧档无此字段 → 全部为空，即迁移语义）
-  try { globalThis.__furnaceRestorer?.(d.furnaces); } catch (e) { /* 忽略 */ }
+  try { globalThis.__furnaceRestorer?.(save.furnaces); } catch (e) { /* 忽略 */ }
   // 实体快照（entities.ts 注册的恢复钩子；ver1 旧档无此字段 → 不恢复，按世界规则重新生成）
-  try { globalThis.__mobRestorer?.(d.entities); } catch (e) { /* 忽略 */ }
+  try { globalThis.__mobRestorer?.(save.entities); } catch (e) { /* 忽略 */ }
   // 流体流动层级（旧档/无字段 → 空表，重载后此前的流动格按源处理）
-  deserializeFluidFlow(d.fluid);
+  deserializeFluidFlow(save.fluid);
   // 状态效果（effects.ts 注册的恢复钩子；旧档/无字段 → 效果清空，与旧行为一致）
-  try { globalThis.__effectsRestorer?.(d.effects); } catch (e) { /* 忽略 */ }
+  try { globalThis.__effectsRestorer?.(save.effects); } catch (e) { /* 忽略 */ }
   // 玩家状态
-  if (d.player) {
-    player.pos.set(d.player.x, d.player.y, d.player.z);
+  if (save.player) {
+    player.pos.set(save.player.x, save.player.y, save.player.z);
     player.vel.set(0, 0, 0);
-    player.yaw = d.player.yaw || 0;
-    player.pitch = d.player.pitch || 0;
-    player.health = d.player.health ?? 20;
-    player.hunger = d.player.hunger ?? 20;
+    player.yaw = save.player.yaw || 0;
+    player.pitch = save.player.pitch || 0;
+    player.health = save.player.health ?? 20;
+    player.hunger = save.player.hunger ?? 20;
     // 饱和度：旧档无该字段按原版初始值 5；任何时候不超过饥饿值（官方 Hunger）
-    player.saturation = Math.min(player.hunger, d.player.saturation ?? 5);
-    player.air = d.player.air ?? 10;
+    player.saturation = Math.min(player.hunger, save.player.saturation ?? 5);
+    player.air = save.player.air ?? 10;
     // 经验：旧档无该字段 → 0（迁移语义）
-    setXpTotal(d.player.xp ?? 0);
+    setXpTotal(save.player.xp ?? 0);
   }
-  const inv = deserializeSlots(d.inv);
+  const inv = deserializeSlots(save.inv);
   for (let i = 0; i < 9; i++) {
     slots[i] = inv[i];
     // 旧档迁移：工具/盔甲无 dur 字段时，初始化为最大耐久
@@ -293,7 +312,7 @@ export function applySaveData(d: unknown) {
     }
   }
   // 装备槽（旧档无该字段 → 全部为空；缺 dur 的护甲按最大耐久补）
-  const armorInv = deserializeSlots(d.armor, 4);
+  const armorInv = deserializeSlots(save.armor, 4);
   for (const s of armorInv) {
     if (s && s.dur === undefined) {
       const dur = durabilityFor(s.type);
@@ -301,12 +320,18 @@ export function applySaveData(d: unknown) {
     }
   }
   setArmorSlots(armorInv);
-  const cursor = deserializeSlots(d.cursorStack ? [d.cursorStack] : [], 1)[0];
-  if (cursor) {
-    if (cursor.dur === undefined) {
-      const dur = durabilityFor(cursor.type);
-      if (dur > 0) cursor.dur = dur;
+  const restoreSlot = (raw: unknown): ItemStack | null => {
+    const st = deserializeSlots(raw ? [raw] : [], 1)[0];
+    if (!st) return null;
+    if (st.dur === undefined) {
+      const dur = durabilityFor(st.type);
+      if (dur > 0) st.dur = dur;
     }
+    return st;
+  };
+  // 光标堆：优先合并回物品栏（保留耐久），放不下由 pendingCursorDrops 掉在脚下
+  const cursor = restoreSlot(save.cursorStack);
+  if (cursor) {
     let rest = cursor;
     const limit = maxStackFor(rest.type);
     for (const s of slots) if (s && s.type === rest.type && s.count < limit && rest.count > 0) {
@@ -316,6 +341,13 @@ export function applySaveData(d: unknown) {
       const move = Math.min(limit, rest.count); slots[i] = rest.dur !== undefined ? { type: rest.type, count: move, dur: rest.dur } : { type: rest.type, count: move }; rest.count -= move;
     }
     if (rest.count > 0) pendingCursorDrops.push(rest);
+  }
+  // 多格界面暂存溢出（ver 3；铁砧/砂轮开着崩溃时第二格之后的物品）：与光标同语义掉在脚下
+  if (Array.isArray(save.heldOverflow)) {
+    for (const raw of save.heldOverflow) {
+      const st = restoreSlot(raw);
+      if (st) pendingCursorDrops.push(st);
+    }
   }
   // 物品栏 UI 与手持模型在 main.ts 存档应用后统一刷新
   pendingSavedSelection = d.sel ?? 0;

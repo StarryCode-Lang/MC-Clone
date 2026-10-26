@@ -31,7 +31,7 @@ interface KernelViews {
 }
 
 // ID 顺序契约（与 rust/mcvoxel/src/mesher.rs 顶部一致）：索引 0..36 = 方块 ID 0..36，索引 37 = TORCH(41)，
-// 索引 38..40 = GOLD_ORE(49)/COPPER_ORE(50)/EMERALD_ORE(51)（worldgen.rs 矿石分支使用）
+// 索引 38..40 = GOLD_ORE(49)/COPPER_ORE(50)/EMERALD_ORE(51)、索引 41 = LAPIS_ORE(251)（worldgen.rs 矿石/青金石分支使用）
 const IDS_REAL = GEN_IDS;
 
 const DATA_SZ = 16 * 16 * 512;

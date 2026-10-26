@@ -13,6 +13,8 @@ fs.mkdirSync(parityOutDir, { recursive: true });
 const steps = [
   ['远景多层结构与表面合并', 'node', ['test/far_columns_test.mjs']],
   ['采集、材质坐标、自然世界规则', 'node', ['test/run_contracts.mjs']],
+  ['铁砧/砂轮契约（Day1）', 'node', ['test/contracts/anvil_grindstone.ts']],
+  ['青金石契约（Day2）', 'node', ['test/contracts/lapis.ts']],
   ['物品转移与合成事务', 'node', ['tools/stack_ops_test.mjs']],
   ['存档事务与并发修订', 'node', ['tools/save_transaction_test.mjs']],
   ['存档编解码与校验', 'node', ['tools/save_roundtrip_test.mjs']],
@@ -24,7 +26,7 @@ const steps = [
   ['罗盘方向公式', 'node', ['test/compass_check.js']],
   ['结构生成奇偶校验 (vs baseline)', 'node', ['tools/structure_parity_check.mjs',
     path.join(parityOutDir, 'parity_last.json'), '--baseline', 'tools/parity_baseline.json']],
-  ['无头浏览器 autotest (41 项)', 'node', ['test/run_autotest.mjs']],
+  ['无头浏览器 autotest (55 项)', 'node', ['test/run_autotest.mjs']],
   ['手机/平板触控审计', 'node', ['test/touch_audit.mjs']],
 ];
 

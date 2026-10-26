@@ -4,7 +4,7 @@
 const { serializeEdits, deserializeEdits, serializeSlots, deserializeSlots,
   serializeFurnaces, deserializeFurnaces, serializeEntities, deserializeEntities,
   serializeEffects, deserializeEffects,
-  validateSaveData } = await import('../src/savedata.ts');
+  validateSaveData, migrateSaveData } = await import('../src/savedata.ts');
 const { createSaveBackup, parseSaveBackup } = await import('../src/save_backup.ts');
 
 let ok = true;
@@ -58,7 +58,7 @@ const malformedSave = [
   { ...validCursorSave, chests: { '1,2,3': [[12, 65]] } },
   { ...validCursorSave, furnaces: { '1,2,3': [0, 0, 0, -1, 0, 1] } },
   { ...validCursorSave, entities: [['pig', 0, 0, 0, 0, Infinity]] },
-  { ...validCursorSave, ver: 3 },
+  { ...validCursorSave, ver: 4 }, // ver 3 自 2026-10-26 起合法（方块 ID 重编号），ver 4 仍拒绝
   { ...validCursorSave, seed: -1 },
   { ...validCursorSave, seed: 0x100000000 },
   { ...validCursorSave, player: { ...validCursorSave.player, x: NaN } },
@@ -68,6 +68,28 @@ const malformedSave = [
 ];
 if (malformedSave.some(validateSaveData)) fail('malformed nested save fields accepted');
 else console.log('PASS nested save schema validation');
+
+// ---- 3b-2. ver 3：方块 ID 重编号迁移（2026-10-26）与 heldOverflow 兜底字段 ----
+if (!validateSaveData({ ...validCursorSave, ver: 3 })) fail('ver 3 save schema rejected');
+else console.log('PASS ver 3 accepted');
+const badOverflow = [
+  { ...validCursorSave, heldOverflow: [[12]] },            // 槽位形状不足
+  { ...validCursorSave, heldOverflow: [[12, 65]] },        // count > 64
+  { ...validCursorSave, heldOverflow: [[12, 1, 'x']] },    // dur 非数
+];
+if (badOverflow.some(validateSaveData)) fail('heldOverflow schema');
+else console.log('PASS heldOverflow schema (8-slot optional field)');
+if (!validateSaveData({ ...validCursorSave, ver: 3, heldOverflow: [[253, 1, 100, [1, 3]], 0] })) fail('heldOverflow valid rejected');
+else console.log('PASS heldOverflow valid (enchanted anvil item + empty slot)');
+{
+  const legacy = { ...validCursorSave, ver: 2, edits: { '3,4': [40, 102, 41, 3, 42, 106] } };
+  const migrated = migrateSaveData(legacy);
+  const ok = migrated.ver === 3
+    && JSON.stringify(migrated.edits['3,4']) === JSON.stringify([40, 255, 41, 3, 42, 252])
+    && migrateSaveData({ ...legacy, ver: 3 }).edits['3,4'][1] === 102; // ver 3 不再重映射
+  if (!ok) fail('block id remap migration');
+  else console.log('PASS block id remap migration (102→255, 106→252, ver 3 untouched)');
+}
 
 // ---- 3d. 流体流动层级字段（ver 2 可选；坐标/层级越界须拒绝）----
 const fluidSave = { ...validCursorSave, fluid: [[0, 64, 0, 1], [-32768, 1, 32767, 3], [8, 70, -8, 8]] }; // 层级上限 8 = 官方水 flowdistance

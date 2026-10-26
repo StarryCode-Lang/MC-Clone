@@ -21,7 +21,7 @@ import {
   FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, isLitFurnace, furnaceLitOf, furnaceUnlitOf,
   BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ,
   isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir,
-  ENCHANTING_TABLE,
+  ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK,
   CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE,
   isFarmland, farmlandOf, moistureOf, isWheatCrop, wheatStageOf, wheatOfStage,
   isCarrotCrop, isPotatoCrop, isCrop, cropKindOf, cropStageOf, cropOfStage, growthPoints, growthChance,
@@ -44,7 +44,7 @@ export {
   FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, isLitFurnace, furnaceLitOf, furnaceUnlitOf,
   BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ,
   isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir,
-  ENCHANTING_TABLE,
+  ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK,
   CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE,
   isFarmland, farmlandOf, moistureOf, isWheatCrop, wheatStageOf, wheatOfStage,
   isCarrotCrop, isPotatoCrop, isCrop, cropKindOf, cropStageOf, cropOfStage, growthPoints, growthChance,
@@ -90,12 +90,21 @@ export const IT_POTATO = 160, IT_BAKED_POTATO = 161, IT_POISONOUS_POTATO = 162;
 // —— 生物掉落物品（皮革 / 羊肉 / 鸡肉；只能追加在末尾）——
 export const IT_LEATHER = 163, IT_MUTTON_RAW = 164, IT_MUTTON_COOKED = 165;
 export const IT_CHICKEN_RAW = 166, IT_CHICKEN_COOKED = 167;
+// —— 附魔材料（青金石；只能追加在末尾）——
+export const IT_LAPIS = 182;
+// —— 附魔书（铁砧应用；Day3；只能追加在末尾）——
+export const IT_ENCH_BOOK = 183;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
 export const IT_GOLD_HELMET = 174, IT_GOLD_CHESTPLATE = 175, IT_GOLD_LEGGINGS = 176, IT_GOLD_BOOTS = 177;
 export const IT_DIAMOND_HELMET = 178, IT_DIAMOND_CHESTPLATE = 179, IT_DIAMOND_LEGGINGS = 180, IT_DIAMOND_BOOTS = 181;
 export const isItem = (id: number): boolean => id >= 100;
+/** 库存槽语义判别：同一个数字既可能指向物品（ITEMS，100-181 与 256+）也可能指向方块
+ *  （BLOCKS，251-255 新号段）。isItem 只按数值范围粗判；需要区分「方块物品」时用这里：
+ *  两者同时存在的历史遗留号段（100/101 = BED_NX/BED_NZ 与木/石剑同号）按物品解释，
+ *  与旧行为一致——床的朝向变体本来就不会进入物品栏（pick block 已归一化）。 */
+export const isBlockItem = (id: number): boolean => BLOCKS[id] !== undefined && ITEMS[id] === undefined;
 /** 锄头可翻耕的方块：泥土 / 草方块（官方：dirt、grass block、dirt path 等；沼泽/丛林草方块沿用本项目变体）。 */
 export const canTill = (t: number): boolean => t === DIRT || t === GRASS || t === GRASS_SWAMP || t === GRASS_JUNGLE;
 /** 官方耕地灌溉判定：水平 4 格内（含对角）、与耕地同层或高一层的任意水（流动/静止均可，中间方块无影响）。 */
@@ -257,6 +266,10 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_MUTTON_COOKED]: { name: '熟羊肉', en: 'Cooked Mutton', food: 6, sat: 9.6, kind: 'muttonCooked', col: 0x8a4a2a, noMine: true },
   [IT_CHICKEN_RAW]: { name: '生鸡肉', en: 'Raw Chicken', food: 2, sat: 1.2, kind: 'chickenRaw', col: 0xf0c8b8, noMine: true, effects: [{ id: 'hunger', chance: 0.3, seconds: 30, amp: 0 }] },
   [IT_CHICKEN_COOKED]: { name: '熟鸡肉', en: 'Cooked Chicken', food: 6, sat: 7.2, kind: 'chickenCooked', col: 0xc08a48, noMine: true },
+  // 附魔材料（官方 Enchanting：附魔台每次附魔消耗 1/2/3 个青金石；块可反合成）
+  [IT_LAPIS]: { name: '青金石', en: 'Lapis Lazuli', kind: 'lapis', col: 0x2a5ac8, noMine: true },
+  // 附魔书（官方 Enchanted Book：铁砧应用携带的附魔；本身不可附魔，创造库可取）
+  [IT_ENCH_BOOK]: { name: '附魔书', en: 'Enchanted Book', kind: 'enchBook', col: 0xd8a63a, noMine: true, maxStack: 1 },
   // —— 护甲（官方 Armor 词条的护甲点数 / 耐久表；钻石护甲另有韧性 2/件，全套 8）——
   [IT_LEATHER_HELMET]: { name: '皮革帽子', en: 'Leather Cap', armor: 1, kind: 'helmet', col: 0xa06a3a, noMine: true, maxStack: 1, durability: 55 },
   [IT_LEATHER_CHESTPLATE]: { name: '皮革外套', en: 'Leather Tunic', armor: 3, kind: 'chestplate', col: 0xa06a3a, noMine: true, maxStack: 1, durability: 80 },
@@ -352,6 +365,13 @@ export const BLOCKS: Record<number, BlockDefinition> = {
   [BED_NZ]:       { name: '床', en: 'Bed', tiles: [42, 42, 73, 10, 42, 42], drop: BED, hard: 0.2 },
   // 附魔台（官方：硬度 5、需镐、掉自身；顶面红毯 + 书，侧面黑曜石 + 钻石镶嵌）
   [ENCHANTING_TABLE]: { name: '附魔台', en: 'Enchanting Table', tiles: [75, 75, 74, 39, 75, 75], drop: ENCHANTING_TABLE, hard: 5 },
+  // 铁砧（官方：硬度 5、任意等级镐、掉自身；顶面砧面 / 侧面深灰铁身 / 底座）
+  [ANVIL]:         { name: '铁砧', en: 'Anvil', tiles: [77, 77, 76, 78, 77, 77], drop: ANVIL, hard: 5 },
+  // 砂轮（官方：硬度 2、任意等级镐、掉自身；顶面磨石圆盘 / 侧面石身木脚，底面木板）
+  [GRINDSTONE]:    { name: '砂轮', en: 'Grindstone', tiles: [80, 80, 79, 10, 80, 80], drop: GRINDSTONE, hard: 2 },
+  // 青金石矿石（官方：硬度 3、需石镐、掉 4-9 青金石）与青金石块（存储块）
+  [LAPIS_ORE]:     { name: '青金石矿石', en: 'Lapis Lazuli Ore', tiles: [81, 81, 81, 81, 81, 81], drop: LAPIS_ORE, hard: 3 },
+  [LAPIS_BLOCK]:   { name: '青金石块', en: 'Block of Lapis', tiles: [82, 82, 82, 82, 82, 82], drop: LAPIS_BLOCK, hard: 3 },
 };
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。
@@ -377,13 +397,13 @@ for (let s = 0; s <= 7; s++) {
     name: '马铃薯', en: 'Potatoes', tiles: Array(6).fill(cropTileOf(68, s)), drop: 0, hard: 0.05,
   };
 }
-export const OPAQUE = new Array(128).fill(0);
-for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, CHEST_PX, CHEST_NX, CHEST_NZ, FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, ENCHANTING_TABLE, FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7]) OPAQUE[id] = 1;
+export const OPAQUE = new Array(256).fill(0);
+for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, CHEST_PX, CHEST_NX, CHEST_NZ, FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7]) OPAQUE[id] = 1;
 export const SOLID = OPAQUE.slice();
 SOLID[LAVA] = 0; // 熔岩是流体，可以进入并受伤
 SOLID[GLASS] = 1; // 玻璃透明但可碰撞
 export const isPlant = (t: number): boolean => t === TALL_GRASS || t === DANDELION || t === POPPY || isCrop(t);
-const BLOCK_EN: Record<number, string> = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt', [STONE]: 'Stone', [LOG]: 'Oak Log', [LEAVES]: 'Oak Leaves', [WATER]: 'Water', [SAND]: 'Sand', [BEDROCK]: 'Bedrock', [PLANKS]: 'Oak Planks', [COBBLE]: 'Cobblestone', [GLASS]: 'Glass', [BRICKS]: 'Bricks', [GLOWSTONE]: 'Glowstone', [GRAVEL]: 'Gravel', [STONE_BRICKS]: 'Stone Bricks', [SANDSTONE]: 'Sandstone', [COAL_ORE]: 'Coal Ore', [IRON_ORE]: 'Iron Ore', [DIAMOND_ORE]: 'Diamond Ore', [TALL_GRASS]: 'Tall Grass', [DANDELION]: 'Dandelion', [POPPY]: 'Poppy', [CANDLE]: 'Candle', [SNOW]: 'Snow Block', [GRASS_SWAMP]: 'Swamp Grass', [GRASS_JUNGLE]: 'Jungle Grass', [ICE]: 'Ice', [WHEAT]: 'Wheat', [CHEST]: 'Chest', [MOSS_COBBLE]: 'Mossy Cobblestone', [IRON_BLOCK]: 'Block of Iron', [GOLD_BLOCK]: 'Block of Gold', [DIAMOND_BLOCK]: 'Block of Diamond', [QUARTZ]: 'Quartz Block', [OBSIDIAN]: 'Obsidian', [BOOKSHELF]: 'Bookshelf', [WOOL_WHITE]: 'White Wool', [WOOL_RED]: 'Red Wool', [WOOL_BLUE]: 'Blue Wool', [PUMPKIN]: 'Pumpkin', [TORCH]: 'Torch', [TORCH_PX]: 'Torch', [TORCH_NX]: 'Torch', [TORCH_PZ]: 'Torch', [TORCH_NZ]: 'Torch', [BED]: 'Bed', [FURNACE]: 'Furnace', [LAVA]: 'Lava', [GOLD_ORE]: 'Gold Ore', [COPPER_ORE]: 'Copper Ore', [EMERALD_ORE]: 'Emerald Ore', [COPPER_BLOCK]: 'Block of Copper', [EMERALD_BLOCK]: 'Block of Emerald', [ENCHANTING_TABLE]: 'Enchanting Table' };
+const BLOCK_EN: Record<number, string> = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt', [STONE]: 'Stone', [LOG]: 'Oak Log', [LEAVES]: 'Oak Leaves', [WATER]: 'Water', [SAND]: 'Sand', [BEDROCK]: 'Bedrock', [PLANKS]: 'Oak Planks', [COBBLE]: 'Cobblestone', [GLASS]: 'Glass', [BRICKS]: 'Bricks', [GLOWSTONE]: 'Glowstone', [GRAVEL]: 'Gravel', [STONE_BRICKS]: 'Stone Bricks', [SANDSTONE]: 'Sandstone', [COAL_ORE]: 'Coal Ore', [IRON_ORE]: 'Iron Ore', [DIAMOND_ORE]: 'Diamond Ore', [TALL_GRASS]: 'Tall Grass', [DANDELION]: 'Dandelion', [POPPY]: 'Poppy', [CANDLE]: 'Candle', [SNOW]: 'Snow Block', [GRASS_SWAMP]: 'Swamp Grass', [GRASS_JUNGLE]: 'Jungle Grass', [ICE]: 'Ice', [WHEAT]: 'Wheat', [CHEST]: 'Chest', [MOSS_COBBLE]: 'Mossy Cobblestone', [IRON_BLOCK]: 'Block of Iron', [GOLD_BLOCK]: 'Block of Gold', [DIAMOND_BLOCK]: 'Block of Diamond', [QUARTZ]: 'Quartz Block', [OBSIDIAN]: 'Obsidian', [BOOKSHELF]: 'Bookshelf', [WOOL_WHITE]: 'White Wool', [WOOL_RED]: 'Red Wool', [WOOL_BLUE]: 'Blue Wool', [PUMPKIN]: 'Pumpkin', [TORCH]: 'Torch', [TORCH_PX]: 'Torch', [TORCH_NX]: 'Torch', [TORCH_PZ]: 'Torch', [TORCH_NZ]: 'Torch', [BED]: 'Bed', [FURNACE]: 'Furnace', [LAVA]: 'Lava', [GOLD_ORE]: 'Gold Ore', [COPPER_ORE]: 'Copper Ore', [EMERALD_ORE]: 'Emerald Ore', [COPPER_BLOCK]: 'Block of Copper', [EMERALD_BLOCK]: 'Block of Emerald', [ENCHANTING_TABLE]: 'Enchanting Table', [ANVIL]: 'Anvil', [GRINDSTONE]: 'Grindstone', [LAPIS_ORE]: 'Lapis Lazuli Ore', [LAPIS_BLOCK]: 'Block of Lapis' };
 export function nameOf(id: number): string {
   const B = ITEMS[id] || BLOCKS[id];
   if (!B) return '?';
@@ -392,7 +412,7 @@ export function nameOf(id: number): string {
 }
 
 /* ---- 光照参数：天空光 / 方块光（洪水填充） ---- */
-export const EMISSION = new Array(128).fill(0);
+export const EMISSION = new Array(256).fill(0);
 EMISSION[GLOWSTONE] = 15;
 EMISSION[CANDLE] = 3;
 EMISSION[LAVA] = 15; // 熔岩自发光（15 级，与荧石同档）

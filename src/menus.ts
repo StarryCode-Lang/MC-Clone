@@ -6,7 +6,7 @@ import { SEED_STORAGE_KEY } from './config';
 import * as THREE from 'three';
 import { T, _setFovBase, _setLang, applySettings, effRes, lang, muted, saveSettings, settings, sndMaster, touchSens } from './config';
 import { ensureSmaa, setSmaa } from './render';
-import { BOOKSHELF, BRICKS, COAL_ORE, COBBLE, COPPER_BLOCK, COPPER_ORE, DIAMOND_ORE, DIRT, EMERALD_BLOCK, EMERALD_ORE, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, GRAVEL, ICE, IRON_ORE, ITEMS, LEAVES, LOG, PLANKS, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, WOOL_BLUE, WOOL_RED, WOOL_WHITE, isItem } from './blocks';
+import { BOOKSHELF, BRICKS, COAL_ORE, COBBLE, COPPER_BLOCK, COPPER_ORE, DIAMOND_ORE, DIRT, EMERALD_BLOCK, EMERALD_ORE, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, GRAVEL, ICE, IRON_ORE, ITEMS, LEAVES, LOG, PLANKS, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, WOOL_BLUE, WOOL_RED, WOOL_WHITE, isBlockItem, isItem } from './blocks';
 import { selIdx, slots } from './inventory';
 import { lockPointer } from './input';
 import { FANTASY_WORLD } from './config';
@@ -267,4 +267,4 @@ export const STONY = new Set([STONE, COBBLE, STONE_BRICKS, BRICKS, COAL_ORE, IRO
 export const WOODY = new Set([LOG, PLANKS, BOOKSHELF]);
 export const SOFTY = new Set([DIRT, SAND, GRAVEL, GRASS, GRASS_SWAMP, GRASS_JUNGLE, SNOW]);
 export const SHEARY = new Set([LEAVES, WOOL_WHITE, WOOL_RED, WOOL_BLUE, TALL_GRASS]); // 剪刀高效处理植物/羊毛
-export function heldItem() { const s = slots[selIdx]; return s && isItem(s.type) ? ITEMS[s.type] : null; }
+export function heldItem() { const s = slots[selIdx]; return s && isItem(s.type) && !isBlockItem(s.type) ? ITEMS[s.type] : null; }

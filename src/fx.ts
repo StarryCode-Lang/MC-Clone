@@ -6,7 +6,7 @@ import { isPlant } from './blocks';
  */
 import * as THREE from 'three';
 import { EYE, PH, PW, curBright, reducedMotion } from './config';
-import { CANDLE, TORCH, isItem, isTorch } from './blocks';
+import { CANDLE, TORCH, isBlockItem, isItem, isTorch } from './blocks';
 import { tileAvg } from './atlas';
 import { chunks, ckey, getBlock } from './world';
 import { matOpaque, uLightsUniform } from './mesher';
@@ -204,7 +204,7 @@ function releaseDropMesh(mesh: THREE.Mesh) {
 }
 export function spawnDrop(x: number, y: number, z: number, type: number, vx = 0, vz = 0, hold = 0.4) {
   const mesh = acquireDropMesh();
-  if (isItem(type) || isPlant(type) || isTorch(type)) {
+  if ((isItem(type) && !isBlockItem(type)) || isPlant(type) || isTorch(type)) {
     mesh.geometry = itemSpriteGeometry(type)!;
     mesh.material = itemSpriteMaterial(type)!;
     mesh.scale.setScalar(0.35);

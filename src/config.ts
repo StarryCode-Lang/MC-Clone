@@ -27,7 +27,11 @@ export const AUTOTEST = params.get('autotest') === '1';
 export const CHUNK = 16, H = 512, SEA = 34;        // chunk size, world height (512 格以容纳直插云端的巨构), sea level
 // World generation changes that alter terrain/structure output must advance this
 // value so persisted chunks can never be mistaken for a newer generator.
-export const WORLDGEN_VERSION = 4;
+// v5：新增青金石矿脉生成（官方批次/大小，见 worldgen.ts stampLapisVeins）——地形输出改变，
+// 旧版本生成的区块不含青金石，必须递增以避免新旧生成器混淆。
+// v6（2026-10-26）：方块 ID 重编号（青金石矿 105→251、附魔台 102→255 等，让位给物品 ID
+// 空间）——v5 缓存里以 105 存储的青金石在 v6 语义下无效，必须整体失效重建。
+export const WORLDGEN_VERSION = 6;
 const requestedRd = Number.parseInt(params.get('rd') || '', 10);
 export let RD = Math.min(128, Math.max(6, Number.isFinite(requestedRd) ? requestedRd : 48)); // 默认 48 区块 = 768 格，地平线层再向外延伸 50%
 export let UNLOAD = RD + 4;
@@ -111,6 +115,15 @@ const I18N = {
     furnaceTitle: '熔 炉', furnaceHint: '上方投入矿物/食物 · 下方放入燃料 · E / Esc 关闭',
     enchantTitle: '附 魔 台', enchantHint: '点击物品格放入 / 取回 · 点击选项消耗经验等级 · E / Esc 关闭',
     enchantNeedLevels: '经验等级不足', enchantNotEnchantable: '该物品不能附魔',
+    enchantNeedLapis: '青金石不足（需要 {0} 个）', enchantLapisCost: '青金石 ×{0}',
+    anvilTitle: '铁 砧', anvilHint: '放入两件同类物品合并 / 修复 · 消耗经验等级 · E / Esc 关闭',
+    anvilNeedLevels: '经验等级不足（需要 {0} 级）', anvilTooExpensive: '过于昂贵！（超过 39 级）',
+    anvilCombined: '已合并附魔', anvilRepaired: '已修复', anvilNeedSame: '需要两件同类物品',
+    grindstoneTitle: '砂 轮', grindstoneHint: '放入已附魔物品祛魔返还经验 · 两件同类可修理 · E / Esc 关闭',
+    grindstoneDone: '祛魔完成，返还 {0} 点经验', grindstoneNoEnchant: '该物品没有可祛除的附魔',
+    craftTableTitle: '工 作 台', craftTableHint: '按官方 3×3 形状摆放材料 · 点击结果格取出 · E / Esc 关闭',
+    recipeBookL: '配方书', recipeBookHint: '点击配方自动摆料（可合成时）', craftClear: '清空',
+    craftShapeNo: '摆放形状不匹配',
     craftTitle: '合 成', craftHint: '消耗背包材料点击合成 · 点击护甲槽脱下装备 · E / Esc 关闭', craftMake: '合成了 {0}', craftNo: '材料不足',
     craftMissing: '缺 {0}', craftMax: '可合成 ×{0}',
     armorTitle: '装 备', armorEquip: '已装备 {0}', armorUnequip: '已脱下 {0}',
@@ -172,6 +185,15 @@ const I18N = {
     furnaceTitle: 'Furnace', furnaceHint: 'Ores/food on top · fuel below · E / Esc to close',
     enchantTitle: 'Enchanting Table', enchantHint: 'Click the slot to place/take · click an option to spend levels · E / Esc to close',
     enchantNeedLevels: 'Not enough experience levels', enchantNotEnchantable: 'This item cannot be enchanted',
+    enchantNeedLapis: 'Not enough lapis lazuli (need {0})', enchantLapisCost: 'Lapis ×{0}',
+    anvilTitle: 'Anvil', anvilHint: 'Place two similar items to merge or repair · costs levels · E / Esc to close',
+    anvilNeedLevels: 'Not enough levels (need {0})', anvilTooExpensive: 'Too Expensive! (over 39 levels)',
+    anvilCombined: 'Enchants merged', anvilRepaired: 'Repaired', anvilNeedSame: 'Two similar items required',
+    grindstoneTitle: 'Grindstone', grindstoneHint: 'Disenchant to reclaim XP · two similar items to repair · E / Esc to close',
+    grindstoneDone: 'Disenchanted, refunded {0} XP', grindstoneNoEnchant: 'Nothing to disenchant',
+    craftTableTitle: 'Crafting Table', craftTableHint: 'Arrange materials in the official 3×3 shape · click the result · E / Esc to close',
+    recipeBookL: 'Recipe Book', recipeBookHint: 'Click a recipe to auto-fill (when craftable)', craftClear: 'Clear',
+    craftShapeNo: 'Pattern does not match',
     craftTitle: 'Crafting', craftHint: 'Click a recipe to craft from your items · click an armor slot to take it off · E / Esc to close', craftMake: 'Crafted {0}', craftNo: 'Missing materials',
     craftMissing: 'Need {0}', craftMax: 'Can craft ×{0}',
     armorTitle: 'Armor', armorEquip: 'Equipped {0}', armorUnequip: 'Removed {0}',

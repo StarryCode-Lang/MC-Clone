@@ -4,14 +4,14 @@
  * 数值来源见 docs/minecraft-alignment.md 的「经验与等级」行与参考链接（Experience / Smelting）：
  *  - 升到下一级：0–15 级 2L+7、16–30 级 5L−38、31+ 级 9L−158
  *  - 累计到 L 级：0–16 级 L²+6L、17–31 级 2.5L²−40.5L+360、32+ 级 4.5L²−162.5L+2220
- *  - 挖矿：煤矿 0–2、钻石矿 3–7、绿宝石矿 3–7；铁/金/铜矿挖矿不给经验（改为熔炼时给）
+ *  - 挖矿：煤矿 0–2、钻石矿 3–7、绿宝石矿 3–7、青金石矿 2–5；铁/金/铜矿挖矿不给经验（改为熔炼时给）
  *  - 击杀：敌对 5、被动 1–3、幼崽 0
  *  - 熔炼：矿物→锭 0.7/1.0、食物 0.35、其它 0.1（小数部分按概率进 1 点，这里用累加器等价实现）
  *  - 死亡：掉落 7×等级（上限 100 点），其余全部消失
  *
  * 本模块只做纯数值 + 玩家经验状态 + HUD；不参与世界生成，也不写存档结构（由 save.ts 负责）。
  */
-import { COAL_ORE, DIAMOND_ORE, EMERALD_ORE, GOLD_ORE, IRON_ORE, COPPER_ORE, SAND, COBBLE,
+import { COAL_ORE, DIAMOND_ORE, EMERALD_ORE, GOLD_ORE, IRON_ORE, COPPER_ORE, LAPIS_ORE, SAND, COBBLE,
   IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER, IT_PORK_RAW, IT_BEEF_RAW, IT_COD,
   IT_MUTTON_RAW, IT_CHICKEN_RAW, IT_POTATO } from './blocks';
 import { creative, dead } from './config';
@@ -60,10 +60,12 @@ export function xpDeathDrop(level: number): number {
 /* ============================================================
    经验来源
 ============================================================ */
-/** 挖矿经验（官方 Experience 的矿石表）。铁/金/铜矿返回 0：它们的经验在熔炼时给。 */
+/** 挖矿经验（官方 Experience 的矿石表）。铁/金/铜矿返回 0：它们的经验在熔炼时给。
+ *  青金石矿石 2-5（官方 Lapis Lazuli Ore 词条）。 */
 export function blockXp(id: number, random: () => number = Math.random): number {
   if (id === COAL_ORE) return Math.floor(random() * 3);
   if (id === DIAMOND_ORE || id === EMERALD_ORE) return 3 + Math.floor(random() * 5);
+  if (id === LAPIS_ORE) return 2 + Math.floor(random() * 4);
   return 0;
 }
 export const MOB_XP_HOSTILE = 5;

@@ -104,7 +104,9 @@ pub extern "C" fn offsets() -> *const i32 {
 /// ids 顺序: [AIR,GRASS,DIRT,STONE,LOG,LEAVES,WATER,SAND,BEDROCK,PLANKS,COBBLE,GLASS,GLOWSTONE,
 ///           STONE_BRICKS,SANDSTONE,COAL_ORE,IRON_ORE,DIAMOND_ORE,TALL_GRASS,DANDELION,POPPY,
 ///           CANDLE,SNOW,GRASS_SWAMP,GRASS_JUNGLE,ICE,WHEAT,CHEST,MOSS_COBBLE,IRON_BLOCK,
-///           GOLD_BLOCK,DIAMOND_BLOCK,QUARTZ,OBSIDIAN,BOOKSHELF,TORCH]
+///           GOLD_BLOCK,DIAMOND_BLOCK,QUARTZ,OBSIDIAN,BOOKSHELF,TORCH,
+///           37..40 = GOLD_ORE(49)/COPPER_ORE(50)/EMERALD_ORE(51)（worldgen.rs 矿石分支）,
+///           41 = LAPIS_ORE(105)（worldgen.rs 青金石矿脉分支；worldgen.ts 模块作用域追加进 GEN_IDS）]
 #[no_mangle]
 pub extern "C" fn init(seed: i32, sea_lvl: i32, ids_ptr: *const i32, ids_len: i32,
                        flags_ptr: *const u32, uv_ptr: *const f32,

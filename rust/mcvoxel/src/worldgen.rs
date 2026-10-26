@@ -167,6 +167,39 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
                 } }
             }
         } }
+        // 青金石矿脉（官方 Lapis Lazuli Ore；与 worldgen.ts stampLapisVeins 逐式一致）
+        // 官方：每区块 2 次三角批次（Y −32..32 峰值 0）+ 4 次均匀批次（Y −64..64），大小 0-10。
+        // 映射：官方 Y=0 → 本项目 y=28，128 格高度带压缩到 y 4..52（三角 16..39 / 均匀 4..52）。
+        // 起点：哈希锚定在尝试所属区块内；随机游走 size 步（先落子再走 ±1），只替换石头；
+        // 落子仅写本区块格子。跨区块一致性：扫描 3×3 邻域区块的尝试（游走 ≤10 步）。
+        // 盐 0x1a51..0x1a57 与 JS 完全相同，哈希走同一个 hash2。
+        let lapis_ore = id(41); // GEN_IDS 索引 41 = LAPIS_ORE(105)（worldgen.ts 模块作用域追加）
+        for acz in (cz - 1)..=(cz + 1) { for acx in (cx - 1)..=(cx + 1) {
+            for k in 0..6i32 {
+                let size = (hash2(acx * 6 + k, acz * 6 - k, sd ^ 0x1a51) * 11.0).floor() as i32;
+                if size == 0 { continue; }
+                let lx = (hash2(acx + k * 131, acz + k * 37, sd ^ 0x1a52) * 16.0).floor() as i32;
+                let lz = (hash2(acx + k * 53, acz + k * 71, sd ^ 0x1a53) * 16.0).floor() as i32;
+                let yh = hash2(acx * 3 + k, acz * 3 - k, sd ^ 0x1a54);
+                let ly = if k < 2 {
+                    16 + (yh * 12.0).floor() as i32 + (hash2(acx * 5 + k, acz * 5 - k, sd ^ 0x1a55) * 12.0).floor() as i32
+                } else {
+                    4 + (yh * 49.0).floor() as i32
+                };
+                let mut wx = acx * 16 + lx;
+                let mut wz = acz * 16 + lz;
+                let mut wy = ly;
+                for s in 0..size {
+                    if (wx >> 4) == cx && (wz >> 4) == cz && wy >= 1 && wy < h_total {
+                        let i = bidx(wx & 15, wy, wz & 15);
+                        if data[i] == stone as u8 { data[i] = lapis_ore as u8; }
+                    }
+                    let axis = (hash2(s * 7 + acx, s * 13 + acz + k, sd ^ 0x1a56) * 3.0).floor() as i32;
+                    let dir = if hash2(s * 17 + acz, s * 19 + acx - k, sd ^ 0x1a57) < 0.5 { -1 } else { 1 };
+                    if axis == 0 { wx += dir; } else if axis == 1 { wy += dir; } else { wz += dir; }
+                }
+            }
+        } }
         let _ = (stone_bricks, sandstone); // 预留：后续结构若下沉到 Rust
     }
 }

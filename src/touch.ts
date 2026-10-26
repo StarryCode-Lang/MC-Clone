@@ -66,7 +66,7 @@ if (IS_TOUCH) {
         bottom:max(46px, calc(env(safe-area-inset-bottom) + 44px)); }
       #status { transform:translateX(-50%) scale(.82); transform-origin:bottom center;
         bottom:max(70px, calc(env(safe-area-inset-bottom) + 66px)); }
-      #invPanel, #chestPanel, #craftPanel, #furnacePanel { width:calc(100vw - 12px); max-width:calc(100vw - 12px);
+      #invPanel, #chestPanel, #craftPanel, #furnacePanel, #enchantPanel, #anvilPanel, #grindstonePanel { width:calc(100vw - 12px); max-width:calc(100vw - 12px);
         max-height:calc(100vh - 12px); box-sizing:border-box; padding:56px 8px 12px; overflow:auto; }
       #invGrid { grid-template-columns:repeat(6, 42px); gap:3px; }
       #invGrid .invSlot { width:40px; height:40px; }
@@ -333,7 +333,7 @@ if (IS_TOUCH) {
     if (anyModalOpen()) clearActions();
     refreshTouchUI();
   });
-  for (const id of ['invPanel', 'craftPanel', 'chestPanel', 'furnacePanel', 'mapOverlay']) {
+  for (const id of ['invPanel', 'craftPanel', 'chestPanel', 'furnacePanel', 'enchantPanel', 'anvilPanel', 'grindstonePanel', 'mapOverlay']) {
     const el = document.getElementById(id);
     if (el) modalObserver.observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
   }

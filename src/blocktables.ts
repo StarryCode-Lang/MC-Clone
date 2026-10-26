@@ -43,8 +43,18 @@ export const FURNACE_LIT = 91, FURNACE_LIT_PX = 92, FURNACE_LIT_NX = 93, FURNACE
  * 既有 BED(46) 保持「床脚、朝 +z」语义（旧存档与旧放置路径继续有效）。 */
 export const BED_HEAD = 95, BED_HEAD_PX = 96, BED_HEAD_NX = 97, BED_HEAD_NZ = 98;
 export const BED_PX = 99, BED_NX = 100, BED_NZ = 101;
-/* ---- 附魔台（102；仅玩家放置，gen 表不含；无朝向，方块本身不发光）---- */
-export const ENCHANTING_TABLE = 102;
+/* ---- 附魔台（255；仅玩家放置，gen 表不含；无朝向，方块本身不发光）----
+ * 102 → 255：让位给物品 ID 空间（此前 isItem(id)=id>=100 使 102 号附魔台被当作
+ * 钻石剑 IT_SWORD_D，创造库里的附魔台无法放置）；旧档 edits 由 ver 3 迁移重映射。 */
+export const ENCHANTING_TABLE = 255;
+/* ---- 附魔闭环（Day1/D2：铁砧、砂轮、青金石；仅玩家/生成放置）----
+ * 铁砧：合并与修复已附魔物品（官方硬度 5，任意等级镐可采集，掉自身）。
+ * 砂轮：祛魔返经验 + 修理（官方硬度 2，任意等级镐，掉自身）。
+ * 青金石矿石：附魔台的官方消耗材料（生成于石层，需石镐），青金石块为存储块。
+ * ID 251-255：物品注册表占用 100-181（历史），方块 ID 必须避开该号段——
+ * 旧附魔台 102 与铁砧/砂轮/青金石统一迁移到 u8 空间顶段（区块数据为 u8，合法），
+ * 旧档的 edits 由 savedata.migrateSaveData 重映射（存档 ver 3）。 */
+export const ANVIL = 253, GRINDSTONE = 254, LAPIS_ORE = 251, LAPIS_BLOCK = 252;
 
 /** 熔炉燃烧态（任意朝向）。 */
 export const isLitFurnace = (t: number): boolean => t >= FURNACE_LIT && t <= FURNACE_LIT_NZ;
@@ -169,7 +179,7 @@ export const growthChance = (points: number): number => points <= 0 ? 0 : 1 / (M
 
 /* ---- wasm 内核 gen 表块 ID 序列：地形基础块 + 火把 + 新增矿石 ---- */
 export const GEN_IDS: number[] = Array.from({ length: 37 }, (_, i) => i);
-GEN_IDS.push(TORCH, GOLD_ORE, COPPER_ORE, EMERALD_ORE);
+GEN_IDS.push(TORCH, GOLD_ORE, COPPER_ORE, EMERALD_ORE, LAPIS_ORE);
 
 /* ---- 不透明集合（wasm flags bit0）----
  * = blocks.ts 的 OPAQUE 列表（注意含 WOOL_WHITE/WOOL_BLUE/PUMPKIN，与内核 OPAQUE_SET 一致） */
@@ -183,6 +193,8 @@ export const OPAQUE_IDS = [
   FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, // 熔炉燃烧态（C02）
   BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, // 双格床（C02）
   ENCHANTING_TABLE, // 附魔台
+  ANVIL, GRINDSTONE, // 附魔闭环（铁砧/砂轮）
+  LAPIS_ORE, LAPIS_BLOCK, // 青金石
   ...Array.from({ length: 8 }, (_, i) => FARMLAND + i), // 耕地湿度 0-7（整格实心简化）
 ];
 export const OPAQUE_SET = new Set(OPAQUE_IDS);

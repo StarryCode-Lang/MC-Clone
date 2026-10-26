@@ -545,6 +545,54 @@ export const tileAvg: number[] = []; // average color per tile for particles
     const cell = hash2(x >> 1, y >> 1, 977) * 24 - 12;
     return cl2([44, 36, 58], cell + n);
   });
+  /* 76 铁砧顶面 / 77 铁砧侧面 / 78 铁砧底座（官方外观：深灰铁质、磨损划痕）。
+     顶面带砧角缺口（上宽下窄的十字面），侧面为整块铁身。 */
+  const anvilMetal = (x: number, y: number, R: () => number, hi = 0): Pixel => {
+    const n = (R() - 0.5) * 10;
+    const wear = hash2(x, y >> 1, 601) < 0.18 ? 18 : 0; // 划痕亮斑
+    if (hi) return cl2([196, 200, 206], n + wear);
+    return cl2([72 + wear, 74 + wear, 80 + wear], n);
+  };
+  paintTile(76, (x, y, R) => anvilMetal(x, y, R, (x >= 3 && x <= 12 && y >= 5 && y <= 10) ? 1 : 0));
+  paintTile(77, (x, y, R) => {
+    // 砧身侧面：上沿砧口收窄（顶部两角内收由碰撞箱表达，贴图整面铁身）
+    const n = (R() - 0.5) * 10;
+    if (y <= 3) return cl2([88, 90, 96], n);                            // 砧颈上部
+    if (y >= 12) return cl2([58, 60, 66], n);                           // 底座
+    return anvilMetal(x, y, R);
+  });
+  paintTile(78, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const step = (x >= 4 && x <= 11 && y >= 4 && y <= 11) ? 16 : 0;
+    return cl2([50 + step, 52 + step, 58 + step], n);                   // 底座（中央凸台）
+  });
+  /* 79 砂轮顶面（磨石圆盘 + 中心木轴）/ 80 砂轮侧面（石盘 + 木脚架）。 */
+  paintTile(79, (x, y, R) => {
+    const dx = x - 7.5, dy = y - 7.5;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const n = (R() - 0.5) * 12;
+    if (d < 1.8) return cl2([120, 86, 48], n);                          // 中心木轴
+    if (d < 7.2) {
+      const grain = hash2(x, y, 709) * 30 - 15;
+      return cl2([128 + grain, 126 + grain, 120 + grain], n);           // 磨石盘面
+    }
+    return cl2([70, 50, 30], n);                                        // 木架边缘
+  });
+  paintTile(80, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    if (y <= 8) { const grain = hash2(x, y, 709) * 26 - 13; return cl2([120 + grain, 118 + grain, 112 + grain], n); }
+    const leg = (x >= 3 && x <= 5) || (x >= 10 && x <= 12);
+    if (leg) return cl2([104, 74, 42], n);
+    return cl2([46, 34, 22], n * 0.6); // 木脚之间的暗色填充（侧面为整格贴图）
+  });
+  /* 81 青金石矿石（石底 + 蓝色矿斑，复用 oreTile）/ 82 青金石块（蓝色石质块）。 */
+  oreTile(81, 1483, [38, 86, 200]);   // 青金石
+  paintTile(82, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const cell = hash2(x >> 1, y >> 1, 633) * 30 - 15;
+    if (x === 0 || y === 0 || x === 15 || y === 15) return cl2([26, 54, 128], n);
+    return cl2([38 + cell * 0.5, 86 + cell * 0.5, 200 + cell * 0.4], n);
+  });
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风
