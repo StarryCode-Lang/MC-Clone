@@ -2,6 +2,10 @@
  *
  * 数值与结构参考 minecraft.wiki 的 Enchanting / Enchantment 词条；
  * 文件末尾追加铁砧（Anvil mechanics）/ 砂轮（Grindstone）/ 材料修复（Repair）的纯函数。
+ * Day3 追加：时运 / 精准采集 / 抢夺 / 经验修补的注册表与互斥组、附魔书（Enchanted Book）、
+ * 铁砧应用附魔书（anvilEnchantedBookPlan）。本批官方依据页面：
+ *   /w/Fortune /w/Silk_Touch /w/Looting /w/Mending /w/Enchanted_Book
+ *   /w/Enchanting /w/Enchanting_table_mechanics /w/Enchanting/Levels /w/Anvil_mechanics
  * - 附魔台界面固定 3 个选项，等级消耗 1 / 2 / 3 级（官方 lapis 消耗同为 1/2/3；
  *   2026-10-26 起青金石矿石已生成（LAPIS_ORE 251），附魔台按官方语义同时扣除等级与青金石）。
  * - 书架提供附魔之力：水平 ±2 格、垂直 0..+1 层，上限 15。
@@ -13,8 +17,8 @@
  */
 import type { ItemStack } from './types';
 import {
-  COBBLE, durabilityFor, ITEMS, IT_AXE_D, IT_AXE_G, IT_AXE_I, IT_BOW, IT_CHESTPLATE, IT_DIAMOND,
-  IT_DIAMOND_BOOTS, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_LEGGINGS, IT_GOLD_BOOTS,
+  COBBLE, durabilityFor, ITEMS, IT_AXE_D, IT_AXE_G, IT_AXE_I, IT_BOW, IT_BOOK, IT_CHESTPLATE, IT_DIAMOND,
+  IT_DIAMOND_BOOTS, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_LEGGINGS, IT_ENCH_BOOK, IT_GOLD_BOOTS,
   IT_GOLD_CHESTPLATE, IT_GOLD_HELMET, IT_GOLD_INGOT, IT_GOLD_LEGGINGS, IT_HELMET, IT_HOE_W,
   IT_IRON_BOOTS, IT_IRON_INGOT, IT_IRON_LEGGINGS, IT_LEATHER, IT_LEATHER_BOOTS, IT_LEATHER_CHESTPLATE,
   IT_LEATHER_HELMET, IT_LEATHER_LEGGINGS, IT_PICK_D, IT_PICK_G, IT_PICK_I, IT_PICK_S, IT_PICK_W,
@@ -22,8 +26,11 @@ import {
   IT_SWORD_D, IT_SWORD_G, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, PLANKS,
 } from './blocks';
 
-/* ---- 附魔 ID（写进存档的整数，只能追加）---- */
+/* ---- 附魔 ID（写进存档的整数，只能追加）----
+ * Day3 追加：时运 / 精准采集 / 抢夺 / 经验修补。
+ * 官方依据：minecraft.wiki/w/Enchantment、/w/Fortune、/w/Silk_Touch、/w/Looting、/w/Mending。 */
 export const ENCH_SHARPNESS = 0, ENCH_EFFICIENCY = 1, ENCH_PROTECTION = 2, ENCH_UNBREAKING = 3;
+export const ENCH_FORTUNE = 4, ENCH_SILK_TOUCH = 5, ENCH_LOOTING = 6, ENCH_MENDING = 7;
 
 export interface EnchantDef {
   id: number;
@@ -43,8 +50,36 @@ export const ENCHANTS: readonly EnchantDef[] = [
   { id: ENCH_EFFICIENCY, key: 'efficiency', zh: '效率', en: 'Efficiency', max: 5, weight: 10, kinds: ['pick', 'shovel', 'axe', 'hoe', 'shears'] },
   { id: ENCH_PROTECTION, key: 'protection', zh: '保护', en: 'Protection', max: 4, weight: 10, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
   { id: ENCH_UNBREAKING, key: 'unbreaking', zh: '耐久', en: 'Unbreaking', max: 3, weight: 5, kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'helmet', 'chestplate', 'leggings', 'boots'] },
+  // 时运：镐/锹/斧/锄（官方 primary: Pickaxe/Shovel/Axe/Hoe）；上限 III、权重 2。
+  { id: ENCH_FORTUNE, key: 'fortune', zh: '时运', en: 'Fortune', max: 3, weight: 2, kinds: ['pick', 'shovel', 'axe', 'hoe'] },
+  // 精准采集：同上四种工具（Shears 仅基岩版可经书获得，不纳入）；上限 I、权重 1。
+  { id: ENCH_SILK_TOUCH, key: 'silkTouch', zh: '精准采集', en: 'Silk Touch', max: 1, weight: 1, kinds: ['pick', 'shovel', 'axe', 'hoe'] },
+  // 抢夺：剑（官方 primary: Sword）；上限 III、权重 2。
+  { id: ENCH_LOOTING, key: 'looting', zh: '抢夺', en: 'Looting', max: 3, weight: 2, kinds: ['sword'] },
+  // 经验修补：一切有耐久的物品（官方 "any item with durability"）；上限 I、权重 2。
+  { id: ENCH_MENDING, key: 'mending', zh: '经验修补', en: 'Mending', max: 1, weight: 2,
+    kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'helmet', 'chestplate', 'leggings', 'boots'] },
 ];
 export const enchantDef = (id: number): EnchantDef | undefined => ENCHANTS.find(e => e.id === id);
+
+/** 官方「宝藏级」附魔（Treasure，minecraft.wiki/w/Enchanting）：不能从附魔台抽出（也不出现在
+ *  Receivable enchantments 表中），只能经铁砧应用附魔书、战利品等途径获得。经验修补在此列。
+ *  本项目暂无战利品箱子 / 村民交易来源，经验修补的唯一入口 = 创造物品库取附魔书 → 铁砧应用
+ *  （见交付报告「集成遗留项」）。rollOffers 抽取池会跳过本集合中的附魔。 */
+export const TREASURE_ENCHANTS: ReadonlySet<number> = new Set<number>([ENCH_MENDING]);
+
+/** 官方互斥组（minecraft.wiki/w/Enchantment 的 Incompatibilities）：同组附魔不能共存于同一物品。
+ *  - 时运 ↔ 精准采集（官方；命令强加同持时精准优先，本注册表在抽取/合并两条写入路径都拦截）。
+ *  - 结构预留：后续批次的保护类互斥（保护/防火/爆炸保护/弹射物保护四选一）只需往新组里加 id；
+ *    锋利/亡灵杀手/节肢杀手同理。组与组之间不互斥，同组内两两互斥。 */
+export const ENCH_EXCLUSIVE_GROUPS: ReadonlyArray<readonly number[]> = [
+  [ENCH_FORTUNE, ENCH_SILK_TOUCH],
+];
+/** 两条附魔是否互斥（同一物品上不能共存）。 */
+export function enchantsConflict(a: number, b: number): boolean {
+  if (a === b) return false;
+  return ENCH_EXCLUSIVE_GROUPS.some(g => g.includes(a) && g.includes(b));
+}
 
 /* ---- 物品附魔能力（官方 Enchanting 词条：木质 15、石质 5、铁 14、金 22、钻石 10；护甲皮革 15、铁 9、金 25、钻石 10）---- */
 const ENCHANTABILITY: ReadonlyMap<number, number> = new Map<number, number>([
@@ -60,6 +95,8 @@ const ENCHANTABILITY: ReadonlyMap<number, number> = new Map<number, number>([
   [IT_HELMET, 9], [IT_CHESTPLATE, 9], [IT_IRON_LEGGINGS, 9], [IT_IRON_BOOTS, 9],
   [IT_GOLD_HELMET, 25], [IT_GOLD_CHESTPLATE, 25], [IT_GOLD_LEGGINGS, 25], [IT_GOLD_BOOTS, 25],
   [IT_DIAMOND_HELMET, 10], [IT_DIAMOND_CHESTPLATE, 10], [IT_DIAMOND_LEGGINGS, 10], [IT_DIAMOND_BOOTS, 10],
+  // 书：附魔能力 1（官方 Enchantability 表 Book = 1；因此一次附魔几乎没有加成区间）
+  [IT_BOOK, 1],
 ]);
 
 /** 物品的附魔能力；0 = 不可附魔（方块、食物、材料等）。 */
@@ -73,12 +110,21 @@ export const bookshelfPower = (count: number): number => Math.max(0, Math.min(15
 export const lapisCost = (slot: number): number => Math.max(1, Math.min(3, slot + 1));
 
 /* —— 附魔等级花费区间（官方 Enchanting table mechanics 的 Receivable enchantments 表）——
- * 某个附魔的花费落在哪一段，就取该段的等级；都不落在区间内则本次不提供该附魔。 */
+ * 某个附魔的花费落在哪一段，就取该段的等级；都不落在区间内则本次不提供该附魔。
+ * Day3 新增（同一张表）：时运 I 15–23 / II 24–32 / III 33–83（权重 2）、
+ * 精准采集 I 15–65（权重 1）、抢夺 I 15–23 / II 24–32 / III 33–83（权重 2）。
+ * 经验修补是宝藏级附魔，不在 Receivable 表中（见 TREASURE_ENCHANTS）；
+ * 这里的 25–75 取官方基础花费（minecraft.wiki/w/Enchanting/Levels），供砂轮经验
+ * （minModifiedEnchantLevel）与注册表完整性使用。 */
 const COST_RANGES: Record<number, ReadonlyArray<readonly [level: number, min: number, max: number]>> = {
   [ENCH_SHARPNESS]: [[1, 1, 11], [2, 12, 22], [3, 23, 33], [4, 34, 44], [5, 45, 65]],
   [ENCH_EFFICIENCY]: [[1, 1, 10], [2, 11, 20], [3, 21, 30], [4, 31, 40], [5, 41, 91]],
   [ENCH_PROTECTION]: [[1, 5, 12], [2, 13, 20], [3, 21, 28], [4, 29, 37]],
   [ENCH_UNBREAKING]: [[1, 5, 12], [2, 13, 20], [3, 21, 71]],
+  [ENCH_FORTUNE]: [[1, 15, 23], [2, 24, 32], [3, 33, 83]],
+  [ENCH_SILK_TOUCH]: [[1, 15, 65]],
+  [ENCH_LOOTING]: [[1, 15, 23], [2, 24, 32], [3, 33, 83]],
+  [ENCH_MENDING]: [[1, 25, 75]],
 };
 /** 花费 → 该附魔的等级（0 = 本次不提供）。 */
 export function enchantLevelForCost(id: number, cost: number): number {
@@ -151,11 +197,18 @@ function weightedPick(pool: EnchantDef[], random: () => number): EnchantDef | nu
 
 /** 生成某个物品在给定书架数量下的 3 个附魔选项（不修改物品）。
  *  官方流程：先算槽位等级基数 base（= 界面上要求的花费），再加上附魔能力的小幅随机得到 eCost，
- *  按 eCost 落在哪个等级区间决定每条附魔的等级，选中一条后 eCost 减半再选下一条（最多 3 条）。 */
+ *  按 eCost 落在哪个等级区间决定每条附魔的等级，选中一条后 eCost 减半再选下一条（最多 3 条）。
+ *  Day3 修正：
+ *  - 抽取池跳过宝藏级附魔（TREASURE_ENCHANTS，官方经验修补不能从附魔台抽出）；
+ *  - 书（kind 'book'）最多得 1 条附魔（官方：对书附魔产物为单条附魔的附魔书）；
+ *  - 互斥组（ENCH_EXCLUSIVE_GROUPS）：已选中的附魔会把同组候选从池中剔除（官方时运↔精准互斥）。 */
 export function rollOffers(type: number, bookshelves: number, random: () => number = Math.random): EnchantOffer[] {
   const power = bookshelfPower(bookshelves);
   const e = enchantabilityOf(type);
-  const pool = applicableEnchants(type);
+  const kind = kindOfItem(type);
+  const isBook = kind === 'book' || kind === 'enchBook';
+  const maxEnchants = isBook ? 1 : 3; // 官方：书每次只得 1 条
+  const pool = applicableEnchants(type).filter(d => !TREASURE_ENCHANTS.has(d.id));
   const out: EnchantOffer[] = [];
   for (let slot = 0; slot < 3; slot++) {
     const lapis = lapisCost(slot);
@@ -169,8 +222,10 @@ export function rollOffers(type: number, bookshelves: number, random: () => numb
     const spread = (random() + random() - 1) * 0.15;
     let eCost = Math.round((base + 1 + Math.floor(random() * (q + 1)) + Math.floor(random() * (q + 1))) * (1 + spread));
     const picked: EnchantRoll[] = [];
-    while (eCost > 0 && picked.length < 3) {
-      const cand = pool.filter(d => !picked.some(p => p.id === d.id) && enchantLevelForCost(d.id, eCost) > 0);
+    while (eCost > 0 && picked.length < maxEnchants) {
+      const cand = pool.filter(d => !picked.some(p => p.id === d.id)
+        && !picked.some(p => enchantsConflict(p.id, d.id)) // 官方互斥：时运与精准不共现
+        && enchantLevelForCost(d.id, eCost) > 0);
       if (cand.length === 0) break;
       const def = weightedPick(cand, random);
       if (!def) break;
@@ -188,9 +243,12 @@ export const kindsOf = (type: number): string[] => {
   const k = kindOfItem(type);
   return k ? [k] : [];
 };
-/** 该物品可用的附魔集合（按 kind 过滤）。 */
+/** 该物品可用的附魔集合（按 kind 过滤）。
+ *  官方：书（普通书 / 附魔书）可承载附魔台的全部附魔（Java 1.21+ 的 #minecraft:enchantable/book
+ *  覆盖所有附魔），因此 kind 为 book/enchBook 时返回全表 —— 书是铁砧转移经验修补等宝藏附魔的载体。 */
 export function applicableEnchants(type: number): EnchantDef[] {
   const k = kindOfItem(type);
+  if (k === 'book' || k === 'enchBook') return ENCHANTS.slice();
   return k ? ENCHANTS.filter(d => d.kinds.includes(k)) : [];
 }
 
@@ -244,13 +302,25 @@ export const GRINDSTONE_DURABILITY_BONUS = 0.05;
 /** 材料修复：每件材料恢复 25% × 最大耐久（官方 Repair "rounded down"），每件 1 级。 */
 export const MATERIAL_REPAIR_RATIO = 0.25;
 
-/** 铁砧附魔等级花费乘数（官方 Anvil mechanics 乘数表「from item」列：锋利/效率/保护 1、耐久 2）。 */
+/** 铁砧附魔等级花费乘数（官方 Anvil mechanics 乘数表「from item」列：锋利/效率/保护 1、耐久 2；
+ *  Day3 按同一张表补齐：时运 4、精准采集 8、抢夺 4、经验修补 4 —— 用于两件同类工具合并）。 */
 export const ANVIL_COST_MULTIPLIER: ReadonlyMap<number, number> = new Map<number, number>([
   [ENCH_SHARPNESS, 1], [ENCH_EFFICIENCY, 1], [ENCH_PROTECTION, 1], [ENCH_UNBREAKING, 2],
+  [ENCH_FORTUNE, 4], [ENCH_SILK_TOUCH, 8], [ENCH_LOOTING, 4], [ENCH_MENDING, 4],
+]);
+/** 铁砧「附魔书」花费乘数（官方 Anvil mechanics 乘数表「from book」列 —— Java 对书来源减半：
+ *  锋利/效率/保护/耐久 1、时运/抢夺/经验修补 2、精准采集 4）。
+ *  官方说明："using an enchanted book gets significant discounts at the anvil"。 */
+export const ANVIL_BOOK_COST_MULTIPLIER: ReadonlyMap<number, number> = new Map<number, number>([
+  [ENCH_SHARPNESS, 1], [ENCH_EFFICIENCY, 1], [ENCH_PROTECTION, 1], [ENCH_UNBREAKING, 1],
+  [ENCH_FORTUNE, 2], [ENCH_SILK_TOUCH, 4], [ENCH_LOOTING, 2], [ENCH_MENDING, 2],
 ]);
 /** 某条附魔在铁砧上的等级花费（官方 Java：「结果等级 × 乘数」；等级不变/取高时也照计）。 */
 export const anvilEnchantCost = (id: number, level: number): number =>
   Math.max(0, Math.floor(level)) * (ANVIL_COST_MULTIPLIER.get(id) ?? 1);
+/** 附魔书来源的等级花费（结果等级 × from-book 乘数）。 */
+export const anvilBookEnchantCost = (id: number, level: number): number =>
+  Math.max(0, Math.floor(level)) * (ANVIL_BOOK_COST_MULTIPLIER.get(id) ?? 1);
 
 /** 附魔的「最小修正附魔等级」：附魔台花费区间中该等级的下限（官方 Grindstone 经验公式的基数：
  *  锋利 V = 45、效率 V = 41、保护 IV = 29、耐久 III = 21）。 */
@@ -276,11 +346,14 @@ export const grindstoneXp = (ench: readonly number[] | undefined, random: () => 
   grindstoneXpOf([ench], random);
 
 /* ---- 扁平附魔数组（ItemStack.ench 形状 [id, level, ...]）的小工具 ---- */
-const flatLevel = (list: readonly number[] | undefined, id: number): number => {
+/** 读取扁平附魔数组里某条附魔的等级（无该条 = 0）。
+ *  公开给 mining.ts / mobrules.ts 等纯模块按 ench 形参读取时运 / 精准 / 抢夺等级。 */
+export function enchListLevel(list: readonly number[] | undefined, id: number): number {
   if (!list) return 0;
   for (let i = 0; i + 1 < list.length; i += 2) if (list[i] === id) return list[i + 1] ?? 0;
   return 0;
-};
+}
+const flatLevel = (list: readonly number[] | undefined, id: number): number => enchListLevel(list, id);
 const flatSet = (list: number[], id: number, level: number): void => {
   for (let i = 0; i + 1 < list.length; i += 2) if (list[i] === id) { list[i + 1] = level; return; }
   list.push(id, level);
@@ -289,13 +362,17 @@ const flatSet = (list: number[], id: number, level: number): void => {
 export interface AnvilEnchMerge { ench: number[]; cost: number }
 /** 铁砧合并附魔（官方 Java 规则，Anvil mechanics「Combining enchantments」）：
  *  - 同 id：牺牲件更高 → 取高；同级且未满级 → 等级 +1；牺牲件更低或同级已满 → 不变；
- *  - 不同 id → 直接共存（本项目仅 4 种附魔，彼此无官方互斥集合）；
+ *  - 不同 id → 直接共存，但互斥组（ENCH_EXCLUSIVE_GROUPS）冲突的附魔忽略（官方：不可共存的
+ *    附魔不转移；Java 还会为每个不兼容项加 1 级费用 —— 本项目互斥在写入路径已拦截，该 +1 不可达）；
  *  - 不能作用于该物品 kind 的附魔忽略（官方忽略不可用附魔）；
- *  - 花费 = 每条「结果等级 × 乘数」（Java：即使等级不变也照计）。 */
+ *  - 花费 = 每条「结果等级 × 乘数」（Java：即使等级不变也照计）；fromBook = 牺牲件是附魔书时
+ *    用减半的 from-book 乘数（官方 "significant discounts"）。
+ *  注：书与书同名同级同样按 +1 升级（官方铁砧对书/工具走同一套同 id 合并逻辑）。 */
 export function anvilMergeEnchants(
   target: readonly number[] | undefined,
   sacrifice: readonly number[] | undefined,
   type: number,
+  fromBook = false,
 ): AnvilEnchMerge {
   const merged = target ? target.slice() : [];
   const applicable = new Set(applicableEnchants(type).map(d => d.id));
@@ -306,13 +383,16 @@ export function anvilMergeEnchants(
     const lv = Math.max(1, sac[i + 1] ?? 1);
     const def = enchantDef(id);
     if (!def || !applicable.has(id)) continue;
+    // 官方互斥：与目标已有附魔冲突的条目不转移（Anvil mechanics「Ignore any enchantment that
+    // cannot be applied」；时运/精准经命令强加同持时精准优先，这里直接丢弃冲突条目）
+    if (merged.some(mid => enchantsConflict(mid, id))) continue;
     const cur = flatLevel(merged, id);
     let next = cur;
     if (cur < lv) next = lv;                              // 异级 → 取高
     else if (cur === lv && cur < def.max) next = cur + 1; // 同级且未满级 → +1
     const final = Math.min(def.max, next);
     flatSet(merged, id, final);
-    cost += anvilEnchantCost(id, final);
+    cost += fromBook ? anvilBookEnchantCost(id, final) : anvilEnchantCost(id, final);
   }
   return { ench: merged, cost };
 }
@@ -346,6 +426,46 @@ export function anvilPlan(
   const dur = Math.min(maxDur, tDur + sDur + Math.floor(maxDur * ANVIL_DURABILITY_BONUS));
   if (cost > ANVIL_MAX_COST) return { tooExpensive: true, cost };
   return { tooExpensive: false, result: { dur, ench }, cost };
+}
+
+/* ---- 附魔书（Day3）----
+ * 官方 Enchanted Book / Anvil mechanics：
+ *  - 附魔台对书附魔 → 产物是「附魔书」，只带 1 条附魔（rollOffers 对书 cap 1）；
+ *  - 铁砧：目标物品 + 附魔书（牺牲格）→ 书上的兼容附魔转移到物品（同名取高、同级 +1，
+ *    与工具合并同一套逻辑），书被消耗；书来源不收 2 级修理费（"If the sacrifice is a book,
+ *    there is no repair"），每条附魔按 from-book 乘数计费；
+ *  - 与物品 kind 不兼容的条目丢失（"the appropriate spells are transferred, while the
+ *    unusable ones are lost"）。 */
+
+/** 对「书」附魔后的产物转换：带附魔的 IT_BOOK 原地变为 IT_ENCH_BOOK（官方产物形状）。
+ *  返回是否发生了转换；无附魔的书保持原样。 */
+export function materializeEnchantedBook(s: ItemStack): boolean {
+  if (!s || s.type !== IT_BOOK || !s.ench || s.ench.length === 0) return false;
+  s.type = IT_ENCH_BOOK;
+  s.count = 1; // 附魔书 maxStack 1
+  return true;
+}
+
+/** 铁砧应用附魔书的方案（纯计算，不改物品、不扣经验；anvilPlan 的「牺牲件是书」变体）。
+ *  - 结果 = 目标物品本体（耐久不变）+ 书上兼容附魔的合并（同名取高、同级 +1，互斥条目丢失）；
+ *  - 花费 = Σ「结果等级 × from-book 乘数」+ priorWork（书来源没有 2 级修理费）；
+ *  - 返回 null = 无可执行操作（目标无耐久 / 书无附魔 / 无附魔可并 —— 官方红叉）；
+ *  - 目标是书（书+书合并）官方支持但本项目未实现，见交付报告边界。 */
+export function anvilEnchantedBookPlan(
+  target: ItemStack | null | undefined,
+  book: ItemStack | null | undefined,
+  priorWork = 0,
+): AnvilPlan | null {
+  if (!target || !book) return null;
+  if (book.type !== IT_ENCH_BOOK) return null;
+  if (!book.ench || book.ench.length === 0) return null; // 无附魔的附魔书：无操作
+  const maxDur = durabilityFor(target.type);
+  if (!Number.isFinite(maxDur) || maxDur <= 0) return null; // 铁砧应用只对有耐久的物品有效
+  const { ench, cost: enchCost } = anvilMergeEnchants(target.ench, book.ench, target.type, true);
+  if (enchCost <= 0) return null; // 书上没有该物品可用的附魔：官方拒绝
+  const cost = enchCost + Math.max(0, Math.floor(priorWork));
+  if (cost > ANVIL_MAX_COST) return { tooExpensive: true, cost };
+  return { tooExpensive: false, result: { dur: Math.max(0, Math.min(maxDur, target.dur ?? maxDur)), ench }, cost };
 }
 
 /** 材料修复表（官方 Repair 词条：工具/盔甲用其制造材质修复；弓、剪刀、钓竿没有材料修复，

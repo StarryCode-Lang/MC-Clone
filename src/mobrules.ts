@@ -6,6 +6,10 @@
  * - 骷髅：有视线且 15 格内才射箭、16 格内追击、普通难度 3s 一箭、箭伤 3.5–5。
  * - 武器：官方 attack speed 决定冷却（剑 1.6、斧 0.8–1.0、镐 1.2、锹/锄 1.0、空手 4.0），
  *   伤害按蓄力缩放 0.2 + 0.8×charge²（官方 Attack cooldown）。
+ *
+ * Day3 追加：mobDrops 增加可选 looting 形参（抢夺，官方 +1/级、基础上限 +3 封顶、羊毛不受影响）。
+ * 官方依据：minecraft.wiki/w/Looting 与 /w/Zombie、/w/Skeleton、/w/Cow、/w/Pig、/w/Chicken、
+ * /w/Sheep 的掉落表（抢夺 I/II/III 行值）。
  */
 import {
   IT_ARROW, IT_BEEF_RAW, IT_BONE, IT_CARROT, IT_CHICKEN_COOKED, IT_CHICKEN_RAW, IT_FEATHER, IT_FLESH,
@@ -95,32 +99,46 @@ export function canShoot(dist: number, los: boolean) {
 }
 
 /* ---------------- 掉落表 ---------------- */
-const span = (random: () => number, min: number, max: number) => min + Math.floor(random() * (max - min + 1));
+/** 抢夺探针：等价 mobDrops(type, random, false, false, level)，供 autotest/契约测试注入端点。 */
+export const lootingProbe = (type: string, level: number, random: () => number = Math.random): Drop[] =>
+  mobDrops(type, random, false, false, Math.max(0, Math.floor(level)));
 
-/** 生物掉落（官方默认掉落，无抢夺附魔）。返回空数组表示不掉落。
+/** 生物掉落（官方默认掉落）。返回空数组表示不掉落。
  *  `burned` = 死于火焰（官方：被烧死的牛/羊/鸡掉熟肉而不是生肉）。
- *  羊的羊毛只在未剪毛时掉 1 个（官方：sheared 状态不掉羊毛）。 */
-export function mobDrops(type: string, random: () => number = Math.random, burned = false, sheared = false): Drop[] {
+ *  羊的羊毛只在未剪毛时掉 1 个（官方：sheared 状态不掉羊毛）。
+ *  `looting` = 抢夺附魔等级（官方 Looting：常见掉落上限每级 +1，条目各自有封顶；
+ *  minecraft.wiki/w/Looting 及各生物页面掉落表 —— 腐肉/骨头/箭 0-2→0-5、牛肉/生猪排 1-3→1-6、
+ *  生鸡肉 1→1-4、羽毛/皮革 0-2→0-5、生羊肉 1-2→1-5，全部 = 基础上限 +3 封顶；
+ *  羊毛不受抢夺影响）。参数默认 0，既有 4 参调用完全兼容。 */
+export function mobDrops(type: string, random: () => number = Math.random, burned = false, sheared = false,
+  looting = 0): Drop[] {
+  const lvl = Math.max(0, Math.min(3, Math.floor(looting))); // 官方上限 III（更高级按 III 计）
   const out: Drop[] = [];
-  const add = (t: number, n: number) => { if (t && n > 0) out.push({ type: t, count: n }); };
+  // 掉落数量：min..(max + 抢夺等级) 均匀判定（与官方各掉落表逐级行值一致）。
+  // 固定数量且无加成时不消耗随机数（保持既有调用序列）；boostable = false 的条目不受抢夺影响。
+  const add = (t: number, min: number, max: number, boostable = true) => {
+    const hi = max + (boostable ? lvl : 0);
+    const n = hi > min ? min + Math.floor(random() * (hi - min + 1)) : min;
+    if (t && n > 0) out.push({ type: t, count: n });
+  };
   switch (type) {
-    case 'cow':                                                    // 官方 1–3 生牛肉 + 0–2 皮革
-      add(burned ? IT_STEAK : IT_BEEF_RAW, span(random, 1, 3));
-      add(IT_LEATHER, span(random, 0, 2));
+    case 'cow':                                                    // 官方 1–3 生牛肉 + 0–2 皮革（抢夺各 +3 封顶）
+      add(burned ? IT_STEAK : IT_BEEF_RAW, 1, 3);
+      add(IT_LEATHER, 0, 2);
       break;
-    case 'pig': add(burned ? IT_PORKCHOP : IT_PORK_RAW, span(random, 1, 3)); break; // 官方 1–3 生猪排
+    case 'pig': add(burned ? IT_PORKCHOP : IT_PORK_RAW, 1, 3); break; // 官方 1–3 生猪排
     case 'chicken':                                                // 官方 1 生鸡肉 + 0–2 羽毛
-      add(burned ? IT_CHICKEN_COOKED : IT_CHICKEN_RAW, 1);
-      add(IT_FEATHER, span(random, 0, 2));
+      add(burned ? IT_CHICKEN_COOKED : IT_CHICKEN_RAW, 1, 1);
+      add(IT_FEATHER, 0, 2);
       break;
-    case 'sheep':                                                  // 官方 1–2 生羊肉 + 未剪毛时 1 羊毛
-      add(burned ? IT_MUTTON_COOKED : IT_MUTTON_RAW, span(random, 1, 2));
-      if (!sheared) add(WOOL_WHITE, 1);
+    case 'sheep':                                                  // 官方 1–2 生羊肉 + 未剪毛时 1 羊毛（羊毛无抢夺加成）
+      add(burned ? IT_MUTTON_COOKED : IT_MUTTON_RAW, 1, 2);
+      if (!sheared) add(WOOL_WHITE, 1, 1, false);
       break;
-    case 'zombie': add(IT_FLESH, span(random, 0, 2)); break;       // 官方 0–2 腐肉
+    case 'zombie': add(IT_FLESH, 0, 2); break;                     // 官方 0–2 腐肉
     case 'skeleton':
-      add(IT_BONE, span(random, 0, 2));                            // 官方 0–2 骨头
-      add(IT_ARROW, span(random, 0, 2));                           // 官方 0–2 箭
+      add(IT_BONE, 0, 2);                                          // 官方 0–2 骨头
+      add(IT_ARROW, 0, 2);                                         // 官方 0–2 箭
       break;
     default: break;                                                // 村民：无掉落
   }

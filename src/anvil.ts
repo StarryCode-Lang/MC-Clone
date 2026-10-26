@@ -5,6 +5,9 @@
  *    异级 → 取高、不同 id 共存），目标未满耐久时修理费固定 2 级；
  *    附魔花费 = 每条「结果等级 × 乘数」（锋利/效率/保护 1、耐久 2，Java 规则）。
  *  - 工具 + 对应材料 → 每件材料恢复 25% 最大耐久、耗 1 级，一次消耗补满所需的最少件数。
+ *  - Day3：右格放附魔书 → 书上的兼容附魔转移到左格物品（同名取高、同级 +1），书被消耗；
+ *    不收 2 级修理费，每条附魔按 from-book 乘数计费（minecraft.wiki/w/Enchanted_Book、
+ *    /w/Anvil_mechanics；纯规则 = enchants.anvilEnchantedBookPlan）。只放书不产生结果。
  *  - 总花费 40 级及以上 → 「过于昂贵」不可执行（官方上限 39 级）；创造模式免等级。
  *  - prior work penalty（每次使用累计的指数惩罚）与改名未实现，见 docs/minecraft-alignment.md 边界。
  *
@@ -13,7 +16,7 @@
  * 结果格是派生值，点击后先扣等级再进快捷栏（放不下掉在脚下）。
  * 纯规则计算在 src/enchants.ts（anvilPlan / anvilMaterialPlan），本模块只做界面接线。
  */
-import { ANVIL, durabilityFor, nameOf } from './blocks';
+import { ANVIL, durabilityFor, IT_ENCH_BOOK, nameOf } from './blocks';
 import { creative, T } from './config';
 import { drawDurability, selIdx, slots, updateHeld, updateHotbar } from './inventory';
 import { _setMouseL, _setMouseR, releaseGameInput } from './input';
@@ -24,8 +27,9 @@ import { spawnDrop } from './fx';
 import { playNoise } from './audio';
 import { spendLevels, xpLevel } from './experience';
 import {
-  anvilMaterialPlan, anvilPlan, enchantLabel, enchantsOf, itemEnchantLabel, repairMaterialOf,
+  anvilEnchantedBookPlan, anvilMaterialPlan, anvilPlan, enchantLabel, enchantsOf, itemEnchantLabel, repairMaterialOf,
 } from './enchants';
+import { registerMendingSource } from './experience';
 import type { ItemStack } from './types';
 
 const panel = document.getElementById('anvilPanel') as HTMLElement;
@@ -56,9 +60,9 @@ slotAEl.appendChild(cvA);
 slotBEl.appendChild(cvB);
 slotOutEl.appendChild(cvOut);
 
-/* ---- 计算当前方案（同类合并 / 材料修复；纯规则在 enchants.ts）---- */
+/* ---- 计算当前方案（同类合并 / 材料修复 / 应用附魔书；纯规则在 enchants.ts）---- */
 interface UiPlan {
-  kind: 'combine' | 'material';
+  kind: 'combine' | 'material' | 'book';
   /** 结果物品；tooExpensive 时为 null（官方结果格为空）。 */
   result: ItemStack | null;
   cost: number;
@@ -71,6 +75,16 @@ function computeUiPlan(): UiPlan | null {
   if (!a) return null;
   const maxDur = durabilityFor(a.type);
   const b = slotB;
+  // 官方 Anvil mechanics：牺牲格（右格）放附魔书 → 书上的兼容附魔转移到目标（同名取高、同级 +1），
+  // 书被消耗；书来源不收 2 级修理费，每条附魔按 from-book 乘数计费（enchants.anvilEnchantedBookPlan）。
+  if (b && b.type === IT_ENCH_BOOK && (b.ench?.length ?? 0) > 0) {
+    const p = anvilEnchantedBookPlan(a, b);
+    if (!p) return null;
+    if (p.tooExpensive) return { kind: 'book', result: null, cost: p.cost, tooExpensive: true, units: 0 };
+    const result: ItemStack = { type: a.type, count: 1, dur: p.result.dur };
+    if (p.result.ench.length > 0) result.ench = p.result.ench.slice();
+    return { kind: 'book', result, cost: p.cost, tooExpensive: false, units: 0 };
+  }
   if (b && b.type === a.type && maxDur > 0) {
     const p = anvilPlan(a, b, maxDur);
     if (!p) return null;
@@ -143,17 +157,17 @@ function takeResult() {
   if (!spendLevels(p.cost)) { showToast(T('anvilNeedLevels').replace('{0}', String(p.cost))); return; }
   const target = slotA;
   const resEnch = p.result.ench ?? [];
-  const enchChanged = p.kind === 'combine' && target !== null &&
+  const enchChanged = (p.kind === 'combine' || p.kind === 'book') && target !== null &&
     ((target.ench ?? []).length !== resEnch.length || (target.ench ?? []).some((v, i) => v !== resEnch[i]));
-  // 消耗输入：合并 → 两格清空；材料修复 → 左格清空、右格扣件数
-  if (p.kind === 'combine') { slotA = null; slotB = null; }
+  // 消耗输入：合并 / 应用附魔书 → 两格清空（书被消耗）；材料修复 → 左格清空、右格扣件数
+  if (p.kind === 'combine' || p.kind === 'book') { slotA = null; slotB = null; }
   else {
     slotA = null;
     if (slotB) { slotB.count -= p.units; if (slotB.count <= 0) slotB = null; }
   }
   if (!givePlayer(p.result)) dropAtFeet(p.result); // 官方结果留在铁砧里；本项目退化为掉在脚下
   playNoise(0.18, 'bandpass', 700, 0.1, 1.4, 300);
-  showToast(p.kind === 'material' || !enchChanged ? T('anvilRepaired') : T('anvilCombined'));
+  showToast(enchChanged && p.kind !== 'material' ? T('anvilCombined') : T('anvilRepaired'));
   updateHotbar(); updateHeld(); markSaveDirty();
   draw();
 }
@@ -203,6 +217,21 @@ function draw() {
 }
 
 /* ---- 开关 ---- */
+/* 经验修补（Day3）的数据源注册：experience.addXp 需要读快捷栏做耐久重定向，但
+ * experience.ts 必须保持零 DOM 可直跑（inventory.ts 顶层访问 document），因此这里在
+ * 模块加载时把 live 快捷栏注册进去（本模块必然加载：input.ts / interaction.ts / autotest.ts
+ * 均引用）。顺序 = 快捷栏选中格 → 其余快捷栏格（官方在受损持用物品中随机选一，
+ * 这里取确定性顺序，见 experience.ts 注释）；装备槽由 experience.ts 直接读 armor.armorSlots。 */
+registerMendingSource('hotbar', {
+  slots: () => {
+    const ordered: Array<ItemStack | null> = [];
+    if (slots[selIdx]) ordered.push(slots[selIdx]);
+    for (let i = 0; i < slots.length; i++) if (i !== selIdx) ordered.push(slots[i]);
+    return ordered;
+  },
+  refresh: updateHotbar,
+});
+
 export function openAnvil(x: number, y: number, z: number) {
   if (anvilOpen) return;
   pos = { x, y, z };

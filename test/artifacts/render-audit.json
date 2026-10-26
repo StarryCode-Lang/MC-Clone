@@ -21,7 +21,7 @@
         "expected": 7922,
         "actual": 7922
       },
-      "covered": 190,
+      "covered": 191,
       "faces": 24556,
       "coreMissing": 0,
       "backend": "webgl2",
@@ -35,10 +35,10 @@
         "frames": 300,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 14223,
+        "transitioned": 14252,
         "gapSamples": []
       },
-      "commitSha": "7177b71978f5ebb08a13302e7260836de548a641",
+      "commitSha": "f59ba0c6069d74c3591606e968bb028c6cc2e1c4",
       "worktreeDirty": true,
       "wasmSha": "d5d8db8d3ba8c0a238182b708b49065fd61e9bb71f85954cb8241d9b7402d534"
     },
@@ -64,7 +64,7 @@
         "skipped": true,
         "backend": "js"
       },
-      "covered": 190,
+      "covered": 191,
       "faces": 0,
       "coreMissing": 0,
       "backend": "webgl2",
@@ -81,7 +81,7 @@
         "transitioned": 13702,
         "gapSamples": []
       },
-      "commitSha": "7177b71978f5ebb08a13302e7260836de548a641",
+      "commitSha": "f59ba0c6069d74c3591606e968bb028c6cc2e1c4",
       "worktreeDirty": true,
       "wasmSha": "d5d8db8d3ba8c0a238182b708b49065fd61e9bb71f85954cb8241d9b7402d534"
     },
@@ -106,7 +106,7 @@
         "expected": 7922,
         "actual": 7922
       },
-      "covered": 190,
+      "covered": 191,
       "faces": 24556,
       "coreMissing": 0,
       "backend": "webgl2",
@@ -120,10 +120,10 @@
         "frames": 300,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 14262,
+        "transitioned": 14287,
         "gapSamples": []
       },
-      "commitSha": "7177b71978f5ebb08a13302e7260836de548a641",
+      "commitSha": "f59ba0c6069d74c3591606e968bb028c6cc2e1c4",
       "worktreeDirty": true,
       "wasmSha": "d5d8db8d3ba8c0a238182b708b49065fd61e9bb71f85954cb8241d9b7402d534"
     },
@@ -148,7 +148,7 @@
         "expected": 7922,
         "actual": 7922
       },
-      "covered": 190,
+      "covered": 191,
       "faces": 24556,
       "coreMissing": 0,
       "backend": "webgpu",
@@ -162,10 +162,10 @@
         "frames": 300,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 14213,
+        "transitioned": 14232,
         "gapSamples": []
       },
-      "commitSha": "7177b71978f5ebb08a13302e7260836de548a641",
+      "commitSha": "f59ba0c6069d74c3591606e968bb028c6cc2e1c4",
       "worktreeDirty": true,
       "wasmSha": "d5d8db8d3ba8c0a238182b708b49065fd61e9bb71f85954cb8241d9b7402d534"
     }

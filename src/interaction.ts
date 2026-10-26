@@ -6,7 +6,7 @@ import { blockLoot, canHarvest, miningSeconds } from './mining';
  */
 import * as THREE from 'three';
 import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, attackCd, creative, dayTime, lastCreativeBreak } from './config';
-import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT } from './blocks';
+import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, CRAFTING_TABLE, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT } from './blocks';
 import { getBlock, setBlock } from './world';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
 import { spawnArrow, burst, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
@@ -21,10 +21,11 @@ import { chestContents, chestOpen, closeChest, dropChestContents, openChest } fr
 import { deleteFurnaceRecord, dropFurnaceContents, furnaceOpen, closeFurnace, openFurnace } from './furnace';
 import { closeEnchanting, enchantingOpen, openEnchanting } from './enchanting';
 import { anvilOpen, closeAnvil, openAnvil } from './anvil';
+import { closeCraftTable, craftTableAnchor, openCraftTable } from './crafting';
 import { closeGrindstone, grindstoneOpen, openGrindstone } from './grindstone';
 import { setRespawnPos } from './player';
 import { markSaveDirty } from './savedata';
-import { ENCH_EFFICIENCY, ENCH_SHARPNESS, ENCH_UNBREAKING, enchLevelOf, efficiencyMultiplier, sharpnessBonus, unbreakingSave } from './enchants';
+import { ENCH_EFFICIENCY, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_UNBREAKING, enchLevelOf, enchListLevel, efficiencyMultiplier, sharpnessBonus, unbreakingSave } from './enchants';
 import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPlace } from './audio';
 import { getLightRaw } from './lighting';
 import { bonemealAdvance, dropCropAbove } from './crops';
@@ -103,6 +104,7 @@ export function breakBlock(hit: BreakHit) {
     if (hit.b === ENCHANTING_TABLE && enchantingOpen) closeEnchanting(); // 附魔台被破坏：关界面并交还物品
     if (hit.b === ANVIL && anvilOpen) closeAnvil(); // 铁砧被破坏：关界面并交还物品
     if (hit.b === GRINDSTONE && grindstoneOpen) closeGrindstone(); // 砂轮被破坏：关界面并交还物品
+    if (hit.b === CRAFTING_TABLE && craftTableAnchor()) closeCraftTable(); // 工作台被破坏：关 3×3 并退回物品
     spawnParticles(hit.x, hit.y, hit.z, B.tiles[0]);
     sndBreak(hit.b);
     settleGravity(hit.x, hit.y, hit.z);
@@ -122,14 +124,18 @@ export function breakBlock(hit: BreakHit) {
   if (hit.b === ENCHANTING_TABLE && enchantingOpen) closeEnchanting(); // 附魔台被破坏：关界面并交还物品
   if (hit.b === ANVIL && anvilOpen) closeAnvil(); // 铁砧被破坏：关界面并交还物品
   if (hit.b === GRINDSTONE && grindstoneOpen) closeGrindstone(); // 砂轮被破坏：关界面并交还物品
+  if (hit.b === CRAFTING_TABLE && craftTableAnchor()) closeCraftTable(); // 工作台被破坏：关 3×3 并退回物品
   if (isFarmland(hit.b)) dropCropAbove(hit.x, hit.y, hit.z); // 耕地被破坏：上方作物按常规掉落（官方规则）
-  for (const drop of blockLoot(hit.b, heldItem())) {
+  // 时运/精准采集（Day3）：掉落按手持工具的附魔计算（ench 缺省 = 无附魔，行为与旧版一致）
+  const heldEnch = slots[selIdx]?.ench;
+  for (const drop of blockLoot(hit.b, heldItem(), Math.random, heldEnch)) {
     for (let i = 0; i < drop.count; i++) spawnDrop(hit.x + 0.5, hit.y + 0.3, hit.z + 0.5, drop.type);
   }
   // 挖矿经验（官方 Experience：煤矿 0–2、钻石/绿宝石矿 3–7；铁/金/铜矿的经验在熔炼时给）。
-  // 与掉落同一条门禁：工具不够等级时不掉物品，也不给经验。
+  // 与掉落同一条门禁：工具不够等级时不掉物品，也不给经验；精准采集挖矿不给经验（官方 Silk Touch）。
   {
-    const xp = canHarvest(hit.b, heldItem()) ? blockXp(hit.b) : 0;
+    const silk = enchListLevel(heldEnch, ENCH_SILK_TOUCH) > 0;
+    const xp = canHarvest(hit.b, heldItem()) && !silk ? blockXp(hit.b) : 0;
     if (xp > 0) { addXp(xp); burst(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, 0x8cf05a); }
   }
   spawnParticles(hit.x, hit.y, hit.z, B.tiles[0]);
@@ -478,6 +484,7 @@ export function updateInteraction(dt: number) {
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ENCHANTING_TABLE) { openEnchanting(target.x, target.y, target.z); placeTimer = 0.35; } // 右键附魔台：开附魔界面
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ANVIL) { openAnvil(target.x, target.y, target.z); placeTimer = 0.35; } // 右键铁砧：开铁砧界面（合并附魔 / 修复耐久）
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === GRINDSTONE) { openGrindstone(target.x, target.y, target.z); placeTimer = 0.35; } // 右键砂轮：开砂轮界面（祛魔返经验）
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === CRAFTING_TABLE) { openCraftTable(target.x, target.y, target.z); placeTimer = 0.35; } // 右键工作台：开 3×3 形状合成（Day4）
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isBed(target.b)) { // 右键床：入睡/设重生点（重生点取床头）
         const bf = bedFacingOf(target.b), bh = bedIsHead(target.b);
         const [bdx, bdz] = BED_DIR[bf];

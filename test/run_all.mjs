@@ -15,6 +15,8 @@ const steps = [
   ['采集、材质坐标、自然世界规则', 'node', ['test/run_contracts.mjs']],
   ['铁砧/砂轮契约（Day1）', 'node', ['test/contracts/anvil_grindstone.ts']],
   ['青金石契约（Day2）', 'node', ['test/contracts/lapis.ts']],
+  ['附魔深测契约（Day3）', 'node', ['test/contracts/enchant_deep.ts']],
+  ['合成网格契约（Day4）', 'node', ['test/contracts/crafting_grid.ts']],
   ['物品转移与合成事务', 'node', ['tools/stack_ops_test.mjs']],
   ['存档事务与并发修订', 'node', ['tools/save_transaction_test.mjs']],
   ['存档编解码与校验', 'node', ['tools/save_roundtrip_test.mjs']],

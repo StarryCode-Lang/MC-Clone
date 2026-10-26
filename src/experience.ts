@@ -8,14 +8,21 @@
  *  - 击杀：敌对 5、被动 1–3、幼崽 0
  *  - 熔炼：矿物→锭 0.7/1.0、食物 0.35、其它 0.1（小数部分按概率进 1 点，这里用累加器等价实现）
  *  - 死亡：掉落 7×等级（上限 100 点），其余全部消失
+ *  - 经验修补（Day3）：addXp 入账前每点经验先修 2 点耐久（minecraft.wiki/w/Mending），
+ *    只修「带经验修补附魔」的一件受损持用/装备物品，溢出经验才给玩家；
+ *    快捷栏数据经 registerMendingSource 晚绑定。
  *
  * 本模块只做纯数值 + 玩家经验状态 + HUD；不参与世界生成，也不写存档结构（由 save.ts 负责）。
+ * 不 import DOM/world 模块（armor.ts 为纯模块可直接引用；inventory.ts 经注册钩子接入，见上）。
  */
 import { COAL_ORE, DIAMOND_ORE, EMERALD_ORE, GOLD_ORE, IRON_ORE, COPPER_ORE, LAPIS_ORE, SAND, COBBLE,
   IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER, IT_PORK_RAW, IT_BEEF_RAW, IT_COD,
-  IT_MUTTON_RAW, IT_CHICKEN_RAW, IT_POTATO } from './blocks';
+  IT_MUTTON_RAW, IT_CHICKEN_RAW, IT_POTATO, durabilityFor } from './blocks';
+import { ENCH_MENDING, enchLevelOf } from './enchants';
+import { armorSlots } from './armor';
 import { creative, dead } from './config';
 import { markSaveDirty } from './savedata';
+import type { ItemStack } from './types';
 
 /* ============================================================
    等级公式（官方 Experience）
@@ -96,11 +103,71 @@ let xpFrac = 0; // 熔炼等小数经验的累加器：满 1 点进整数（官�
 
 export function xpLevel(): number { return levelFromXp(xpTotal); }
 
-/** 加经验。points 可以是小数（熔炼）；创造模式不获得经验。返回实际进账的整数点数。 */
+/* ============================================================
+   经验修补（Day3；官方 Mending —— minecraft.wiki/w/Mending）
+   每点经验修 2 点耐久；每次入账只修「一件」受损的持用/装备物品，溢出经验继续给玩家
+   （官方："one is randomly selected for each experience orb"；物品未修满前经验不入玩家条）。
+============================================================ */
+/** 经验修补的物品格数据源。inventory.ts 是 DOM UI 模块（顶层访问 document，node 无法打包），
+ *  而 experience.ts 必须保持零 DOM 可直跑 —— 因此快捷栏数据经「晚绑定注册」接入：
+ *  浏览器端由本批次的 anvil.ts 顶层注册 live 快捷栏（代码路径上必然加载：input.ts/interaction.ts
+ *  均引用 anvil）；armor.ts 为纯模块，直接 import（见下）。注册方持 live 数组引用，
+ *  修复直接改其中的 ItemStack.dur（与 import 同一份数据，无拷贝）。 */
+export interface MendingSource {
+  /** 返回按修复优先序排列的物品格（live 引用；快捷栏来源应把选中格排在最前）。 */
+  slots: () => ReadonlyArray<ItemStack | null>;
+  /** 可选：耐久变化后的界面刷新（浏览器端传 updateHotbar）。 */
+  refresh?: () => void;
+}
+const mendingSources = new Map<string, MendingSource>();
+/** 注册/覆盖一个经验修补数据源（同 key 覆盖）。node 契约测试用它注入桩数据。 */
+export function registerMendingSource(key: string, src: MendingSource): void {
+  mendingSources.set(key, src);
+}
+
+/** 一件物品是否是「经验修补的目标」：带经验修补附魔、有耐久且受损（dur < max）。
+ *  官方 Mending 只修复带该附魔的物品 —— 普通受损工具不消耗经验。 */
+const isMendable = (s: ItemStack | null | undefined): boolean => {
+  if (!s) return false;
+  const max = durabilityFor(s.type);
+  return max > 0 && enchLevelOf(s, ENCH_MENDING) > 0 && (s.dur ?? max) < max;
+};
+
+/** 经验修补的目标物品。扫描顺序：注册源（快捷栏：选中格 → 其余格）→ 装备槽（头→脚）。
+ *  官方在所有受损持用/装备物品中随机选一件；本项目取确定性顺序的第一件 —— 契约测试与
+ *  自动化可稳定复现，且「选中格优先」符合玩家直觉（简化理由，见交付报告）。 */
+function findMendingTarget(): ItemStack | null {
+  for (const src of mendingSources.values()) {
+    const arr = src.slots() ?? [];
+    for (let i = 0; i < arr.length; i++) if (isMendable(arr[i])) return arr[i]!;
+  }
+  for (const s of armorSlots) if (isMendable(s)) return s;
+  return null;
+}
+
+/** 加经验。points 可以是小数（熔炼）；创造模式不获得经验。返回实际进账的整数点数。
+ *  经验修补（官方 Mending）：入账前先修一件受损物品 —— 每 1 点经验修 2 点耐久
+ *  （耐久取整数，最多修 ⌊经验×2⌋ 点，剩余半点以内的小数照旧进累加器），
+ *  溢出经验继续给玩家；物品未修满前经验不进玩家条（官方语义）。 */
 export function addXp(points: number): number {
   if (!Number.isFinite(points) || points <= 0 || creative) return 0;
+  let rest = points;
+  const target = findMendingTarget();
+  if (target) {
+    const max = durabilityFor(target.type);
+    const missing = max - (target.dur ?? max);
+    const repair = Math.min(missing, Math.floor(rest * 2));
+    if (repair > 0) {
+      target.dur = (target.dur ?? max) + repair;
+      rest -= repair / 2;
+      markSaveDirty();
+      for (const src of mendingSources.values()) src.refresh?.();
+    }
+    // 官方：修补中的物品未修满前，经验不给玩家。剩余 <1 点的小数仍进累加器
+    //（熔炼小数经验的既有机制），凑满 1 点才入账 —— 亚点级精度的简化，见交付报告。
+  }
   const before = xpTotal;
-  xpFrac += points;
+  xpFrac += rest;
   // +1e-9：0.1 累加十次是 0.9999999999999999，需要按 1 点结算
   const whole = Math.floor(xpFrac + 1e-9);
   if (whole > 0) { xpFrac -= whole; xpTotal += whole; }

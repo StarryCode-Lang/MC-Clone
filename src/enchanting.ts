@@ -5,6 +5,8 @@
  *    minecraft.wiki/w/Enchanting；创造模式免消耗）。
  *  - 选项的等级基数由附近书架数量决定（官方：±2 格水平、0..+1 层，上限 15）。
  *  - 附魔后重新掷骰（官方行为），已附魔的物品只会升级、不会降级（enchants.setEnchant）。
+ *  - Day3：书（IT_BOOK，附魔能力 1）可入附魔台，附魔产物变为附魔书（官方 Enchanted Book：
+ *    单条附魔、书消失于产物转换 —— minecraft.wiki/w/Enchanted_Book）。
  *
  * 与其它容器的差异：这里只有 1 个物品格，因此不做鼠标手持堆（避免第二套光标），
  * 点击物品格 = 放入当前选中的快捷栏格子 / 取回到快捷栏（无空位时掉在脚下）。
@@ -22,7 +24,7 @@ import { playNoise } from './audio';
 import { xpLevel, spendLevels } from './experience';
 import {
   bookshelfPower, enchantLabel, isEnchantable, itemEnchantLabel,
-  rollOffers, setEnchant, type EnchantOffer,
+  materializeEnchantedBook, rollOffers, setEnchant, type EnchantOffer,
 } from './enchants';
 import type { ItemStack } from './types';
 
@@ -162,6 +164,9 @@ function takeOffer(i: number) {
   if (!spendLevels(off.cost)) { showToast(T('enchantNeedLevels')); return; }
   if (!creative) consumeLapis(off.lapis);
   for (const e of off.enchants) setEnchant(item, e.id, e.level);
+  // 官方 Enchanted Book：对书附魔的产物是附魔书（IT_ENCH_BOOK，maxStack 1，ench 随物品落档）；
+  // rollOffers 对书只给 1 条附魔（enchants.ts 的 cap 1）。普通书仍可正常进出界面。
+  materializeEnchantedBook(item);
   playNoise(0.22, 'bandpass', 900, 0.1, 1.6, 320);
   markSaveDirty();
   refreshOffers(); // 官方：每次附魔后重新掷骰

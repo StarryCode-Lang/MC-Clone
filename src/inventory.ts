@@ -273,3 +273,33 @@ export function swing() { swingT = 1; _setAttackT(0.3); }
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */
 export function _setSwingT(v: number) { swingT = v; }
+
+/* ============================================================
+   3×3 工作台格 ↔ 快捷栏 交互辅助（Day4 追加；只新增，不改上方既有函数行为）
+   工作台 3×3 格里的物品不在快捷栏（存档经 __containerCursorSerializers 落档），
+   这里提供格子交互的两件公共辅助，crafting.ts（经命名空间导入）与后续触屏接线共用。
+============================================================ */
+/** 左键交互（最简方案）：把当前选中的快捷栏格与目标格【整堆】交换，随后刷新 HUD 与存档标记。 */
+export function swapSelectedWith(target: Array<ItemStack | null>, idx: number): void {
+  const tmp = slots[selIdx];
+  slots[selIdx] = target[idx];
+  target[idx] = tmp;
+  updateHotbar();
+  updateHeld();
+  markSaveDirty();
+}
+/** 把一格物品并回快捷栏：可堆叠先原子合并（省空格），否则整件进空格（原对象入栏，耐久/附魔不丢）；放不下返回 false。 */
+export function returnStackToHotbar(stack: ItemStack): boolean {
+  const limit = maxStackFor(stack.type);
+  if (limit > 1 && addStackAtomic(slots, stack.type, stack.count)) {
+    updateHotbar(); updateHeld(); markSaveDirty();
+    return true;
+  }
+  const empty = slots.indexOf(null);
+  if (empty >= 0) {
+    slots[empty] = stack;
+    updateHotbar(); updateHeld(); markSaveDirty();
+    return true;
+  }
+  return false;
+}

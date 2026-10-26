@@ -1,96 +1,284 @@
 /* 我的世界 — 网页版
- * 合成系统（配方列表 UI）：按背包内容实时列出可合成配方，点击即合成
- * E 键在生存模式打开（创造模式 E 仍是物品库）。
- * 冶炼类（铁矿→铁锭 / 沙→玻璃等）已迁移至熔炉（furnace.ts，右键方块打开）；
- * 此处保留 铁块⇄铁锭 双向配方作为旧档兼容（旧简化配方产出的铁块可分解为锭）。
+ * 合成系统（Day4：3×3 形状合成网格 + 配方书）
+ *  - 配方定义升级为官方语义（minecraft.wiki/w/Crafting）：
+ *      shaped    = 图案配方，允许在 3×3 内任意平移 + 水平镜像（官方："They can also be
+ *                  flipped horizontally, but not vertically"，不旋转）；
+ *      shapeless = 无序配方，材料多重集合相等即可（如 9 锭⇄块的分解向、木板、荧石）。
+ *  - 右键工作台打开 3×3（openCraftTable，interaction 接线）；E 键仍打开随身合成
+ *    （openCrafting，同一面板：2×2 随身合成不做，直接提供 3×3 + 配方书，见交付报告边界）。
+ *  - 结果格点击取出（每格消耗 1 件）；Shift+点击连续合成（产物总量 ≤64 上限，材料/背包空间约束）。
+ *  - 配方书列出全部配方，点击自动从快捷栏摆料（不够料摆到缺为止并 toast，官方 Bedrock 行为）。
+ *  - 列表区（#craftList）保留为「一键合成」入口：净效果等价于配方书摆料+取出，走
+ *    craftStacksAtomic 原子扣料（强于逐格摆料的原子性，见交付报告）。
+ *  - 存档安全：3×3 格里的物品不在快捷栏，逐格注册 __containerCursorSerializers
+ *    （1 光标 + 8 heldOverflow 恰好 9 格，参照 enchanting.ts / anvil.ts 做法）；
+ *    界面关闭时全部退回快捷栏，放不下的留在格内（经上述钩子落档，不丢）。
+ * 兼容：Recipe 保留 out/n/cost 字段（lapis 契约测试与列表 UI 依赖），新增 kind/pattern/key/
+ * ingredients/result 字段；matchRecipe / countCraftable / consumeGridOnce 为纯函数，node 可直跑。
  */
 import { T } from './config';
-import { BED, CHEST, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, ENCHANTING_TABLE, FURNACE, IT_LAPIS, LAPIS_BLOCK, OBSIDIAN, GOLD_BLOCK, IRON_BLOCK, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE, IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D, IT_LEATHER, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, durabilityFor } from './blocks';
+import { BED, CHEST, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, ENCHANTING_TABLE, CRAFTING_TABLE, FURNACE, IT_LAPIS, LAPIS_BLOCK, OBSIDIAN, GOLD_BLOCK, IRON_BLOCK, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE, IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D, IT_LEATHER, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, durabilityFor } from './blocks';
 import { slots, updateHeld, updateHotbar, drawDurability } from './inventory';
+// Day4 新增辅助（3×3 格 ↔ 快捷栏）经命名空间访问：lapis 契约测试以桩替换 ./inventory，
+// 命名空间导入不会因桩缺少新导出而构建失败（具名导入会），运行时也不会在顶层调用。
+import * as invGrid from './inventory';
 import { showToast, iconFor } from './creative';
 import { keys } from './player';
 import { _setMouseL, _setMouseR, lockPointer, overlayEl, releaseGameInput } from './input';
 import { sndClick } from './audio';
 import { markSaveDirty } from './savedata';
-import { craftStacksAtomic } from './stack_ops';
+import { capacityFor, craftStacksAtomic } from './stack_ops';
 import { ARMOR_SLOT_COUNT, armorSlots, unequipArmor } from './armor';
+import type { ItemStack } from './types';
 
-/* —— 配方表：out 产出 / n 数量 / cost 消耗 [[物品,数量],...] —— */
+/* ============================================================
+   配方定义（官方 shaped / shapeless 语义）
+============================================================ */
 export type RecipeCost = readonly [type: number, count: number];
 export interface Recipe {
+  kind: 'shaped' | 'shapeless';
+  /** 产物类型（兼容字段 = result.type；lapis 契约与列表 UI 依赖）。 */
   out: number;
+  /** 产物数量（兼容字段 = result.count）。 */
   n: number;
+  /** 官方语义的产物（与 out/n 同源，构建时一起算出）。 */
+  result: { type: number; count: number };
+  /** 材料多重集合汇总（shaped 按图案字符计数 / shapeless 按清单计数）；
+   *  列表 UI、maxCraftable 与 craftStacksAtomic 消耗都用它。 */
   cost: RecipeCost[];
+  /** shaped：图案（每行等宽，' ' = 空格），在 3×3 内可平移 + 水平镜像。 */
+  pattern?: string[];
+  /** shaped：图案字符 → 物品类型。 */
+  key?: Record<string, number>;
+  /** shapeless：材料类型多重集合（已排序，顺序无关）。 */
+  ingredients?: number[];
 }
+
+/** shaped 配方构造：由图案推导 cost / result，保证三种表达永不脱节。 */
+function shaped(pattern: string[], key: Record<string, number>, out: number, n = 1): Recipe {
+  const w = Math.max(...pattern.map(row => row.length));
+  const rows = pattern.map(row => row.padEnd(w, ' '));
+  const cost = new Map<number, number>();
+  for (const row of rows) for (const ch of row) {
+    if (ch === ' ') continue;
+    const t = key[ch];
+    if (t === undefined) throw new Error('shaped recipe key missing char: ' + ch);
+    cost.set(t, (cost.get(t) ?? 0) + 1);
+  }
+  return {
+    kind: 'shaped', pattern: rows, key, out, n,
+    result: { type: out, count: n },
+    cost: [...cost.entries()].sort((a, b) => a[0] - b[0]),
+  };
+}
+/** shapeless 配方构造：ingredients 为多重集合（顺序无关），产出 n 个 out。 */
+function shapeless(ingredients: number[], out: number, n: number): Recipe {
+  const cost = new Map<number, number>();
+  for (const t of ingredients) cost.set(t, (cost.get(t) ?? 0) + 1);
+  return {
+    kind: 'shapeless', ingredients: [...ingredients].sort((a, b) => a - b), out, n,
+    result: { type: out, count: n },
+    cost: [...cost.entries()].sort((a, b) => a[0] - b[0]),
+  };
+}
+
+/* —— 配方表：形状按官方（minecraft.wiki/w/Crafting 各条目）；
+ *    产物集合与旧列表配方完全一致（硬验收：全部产物继续可合成，见契约测试）。 —— */
 export const RECIPES: Recipe[] = [
-  { out: IT_STICK, n: 4, cost: [[PLANKS, 2]] },
-  { out: IT_BREAD, n: 1, cost: [[IT_WHEAT, 3]] },
-  { out: IT_ARROW, n: 4, cost: [[IT_FLINT, 1], [IT_STICK, 1], [IT_FEATHER, 1]] },
-  { out: BOOKSHELF, n: 1, cost: [[PLANKS, 6], [IT_BOOK, 3]] },
-  { out: GLOWSTONE, n: 1, cost: [[IT_GLOWSTONE_DUST, 4]] },
-  { out: IT_PICK_D, n: 1, cost: [[IT_DIAMOND, 3], [IT_STICK, 2]] },
-  { out: IT_PICK_G, n: 1, cost: [[IT_GOLD_INGOT, 3], [IT_STICK, 2]] },
-  { out: IT_SWORD_D, n: 1, cost: [[IT_DIAMOND, 2], [IT_STICK, 1]] },
-  { out: IT_SWORD_G, n: 1, cost: [[IT_GOLD_INGOT, 2], [IT_STICK, 1]] },
-  { out: IT_AXE_D, n: 1, cost: [[IT_DIAMOND, 3], [IT_STICK, 2]] },
-  { out: IT_SHOVEL_D, n: 1, cost: [[IT_DIAMOND, 1], [IT_STICK, 2]] },
-  { out: PLANKS, n: 4, cost: [[LOG, 1]] },
-  { out: TORCH, n: 4, cost: [[IT_COAL, 1], [IT_STICK, 1]] },
-  { out: IT_SWORD_W, n: 1, cost: [[PLANKS, 2], [IT_STICK, 1]] },
-  { out: IT_PICK_W, n: 1, cost: [[PLANKS, 3], [IT_STICK, 2]] },
-  { out: IT_SWORD_S, n: 1, cost: [[COBBLE, 2], [IT_STICK, 1]] },
-  { out: IT_PICK_S, n: 1, cost: [[COBBLE, 3], [IT_STICK, 2]] },
-  { out: IT_SWORD_I, n: 1, cost: [[IT_IRON_INGOT, 2], [IT_STICK, 1]] }, 
-  { out: IT_PICK_I, n: 1, cost: [[IT_IRON_INGOT, 3], [IT_STICK, 2]] },
-  { out: IT_AXE_I, n: 1, cost: [[IT_IRON_INGOT, 3], [IT_STICK, 2]] },
-  { out: IT_SHOVEL_I, n: 1, cost: [[IT_IRON_INGOT, 1], [IT_STICK, 2]] },
-  { out: IRON_BLOCK, n: 1, cost: [[IT_IRON_INGOT, 9]] },            // 官方压缩配方：9 锭 → 铁块
-  { out: IT_IRON_INGOT, n: 9, cost: [[IRON_BLOCK, 1]] },           
-  { out: GOLD_BLOCK, n: 1, cost: [[IT_GOLD_INGOT, 9]] },            // 官方压缩配方：9 金锭 ⇄ 金块（双向）
-  { out: IT_GOLD_INGOT, n: 9, cost: [[GOLD_BLOCK, 1]] },
-  { out: DIAMOND_BLOCK, n: 1, cost: [[IT_DIAMOND, 9]] },            // 9 钻石 ⇄ 钻石块（双向）
-  { out: IT_DIAMOND, n: 9, cost: [[DIAMOND_BLOCK, 1]] },
-  { out: COPPER_BLOCK, n: 1, cost: [[IT_COPPER_INGOT, 9]] },        // 9 铜锭 ⇄ 铜块（双向）
-  { out: IT_COPPER_INGOT, n: 9, cost: [[COPPER_BLOCK, 1]] },
-  { out: EMERALD_BLOCK, n: 1, cost: [[IT_EMERALD, 9]] },            // 9 绿宝石 ⇄ 绿宝石块（双向）
-  { out: IT_EMERALD, n: 9, cost: [[EMERALD_BLOCK, 1]] },
-  { out: LAPIS_BLOCK, n: 1, cost: [[IT_LAPIS, 9]] },                // 9 青金石 ⇄ 青金石块（双向，官方配方）
-  { out: IT_LAPIS, n: 9, cost: [[LAPIS_BLOCK, 1]] },
-  { out: IT_SHOVEL_W, n: 1, cost: [[PLANKS, 1], [IT_STICK, 2]] },                 
-  { out: IT_SHOVEL_S, n: 1, cost: [[COBBLE, 1], [IT_STICK, 2]] },    
-  { out: IT_SHOVEL_G, n: 1, cost: [[IT_GOLD_INGOT, 1], [IT_STICK, 2]] },
-  { out: IT_AXE_G, n: 1, cost: [[IT_GOLD_INGOT, 3], [IT_STICK, 2]] },   
-  { out: IT_SHEARS, n: 1, cost: [[IT_IRON_INGOT, 2]] },            
-  { out: FURNACE, n: 1, cost: [[COBBLE, 8]] },                      // 熔炉：圆石×8（官方配方）
-  { out: ENCHANTING_TABLE, n: 1, cost: [[OBSIDIAN, 4], [IT_DIAMOND, 2], [IT_BOOK, 1]] }, // 附魔台：黑曜石×4 + 钻石×2 + 书（官方配方）
-  { out: CHEST, n: 1, cost: [[PLANKS, 8]] },
-  { out: BED, n: 1, cost: [[WOOL_WHITE, 3], [PLANKS, 3]] },
-  { out: STONE_BRICKS, n: 4, cost: [[STONE, 4]] },
-  { out: IT_BOW, n: 1, cost: [[IT_STICK, 3], [IT_STRING, 3]] },
+  shaped(['P', 'P'], { P: PLANKS }, IT_STICK, 4),                                        // 木棍：木板竖排 ×2
+  shaped(['WWW'], { W: IT_WHEAT }, IT_BREAD),                                            // 面包：小麦一横排
+  shaped(['F', 'S', 'E'], { F: IT_FLINT, S: IT_STICK, E: IT_FEATHER }, IT_ARROW, 4),     // 箭：燧石/木棍/羽毛 竖排
+  shaped(['PPP', 'BBB', 'PPP'], { P: PLANKS, B: IT_BOOK }, BOOKSHELF),                   // 书架：板6 + 书3
+  shapeless([IT_GLOWSTONE_DUST, IT_GLOWSTONE_DUST, IT_GLOWSTONE_DUST, IT_GLOWSTONE_DUST], GLOWSTONE, 1), // 荧石：粉×4 无序
+  shaped(['DDD', ' S ', ' S '], { D: IT_DIAMOND, S: IT_STICK }, IT_PICK_D),              // 钻石镐
+  shaped(['GGG', ' S ', ' S '], { G: IT_GOLD_INGOT, S: IT_STICK }, IT_PICK_G),           // 金镐
+  shaped(['D', 'D', 'S'], { D: IT_DIAMOND, S: IT_STICK }, IT_SWORD_D),                   // 钻石剑
+  shaped(['G', 'G', 'S'], { G: IT_GOLD_INGOT, S: IT_STICK }, IT_SWORD_G),                // 金剑
+  shaped(['DD', 'DS', ' S'], { D: IT_DIAMOND, S: IT_STICK }, IT_AXE_D),                  // 钻石斧（镜像可换边）
+  shaped(['D', 'S', 'S'], { D: IT_DIAMOND, S: IT_STICK }, IT_SHOVEL_D),                  // 钻石锹
+  shapeless([LOG], PLANKS, 4),                                                           // 木板：原木 1 → 4（无序）
+  shaped(['PP', 'PP'], { P: PLANKS }, CRAFTING_TABLE),                                   // 工作台：2×2 木板（Day4 新增方块）
+  shaped(['C', 'S'], { C: IT_COAL, S: IT_STICK }, TORCH, 4),                             // 火把：煤上棍下
+  shaped(['P', 'P', 'S'], { P: PLANKS, S: IT_STICK }, IT_SWORD_W),                       // 木剑
+  shaped(['PPP', ' S ', ' S '], { P: PLANKS, S: IT_STICK }, IT_PICK_W),                  // 木镐
+  shaped(['C', 'C', 'S'], { C: COBBLE, S: IT_STICK }, IT_SWORD_S),                       // 石剑
+  shaped(['CCC', ' S ', ' S '], { C: COBBLE, S: IT_STICK }, IT_PICK_S),                  // 石镐
+  shaped(['I', 'I', 'S'], { I: IT_IRON_INGOT, S: IT_STICK }, IT_SWORD_I),                // 铁剑
+  shaped(['III', ' S ', ' S '], { I: IT_IRON_INGOT, S: IT_STICK }, IT_PICK_I),           // 铁镐
+  shaped(['II', 'IS', ' S'], { I: IT_IRON_INGOT, S: IT_STICK }, IT_AXE_I),               // 铁斧
+  shaped(['I', 'S', 'S'], { I: IT_IRON_INGOT, S: IT_STICK }, IT_SHOVEL_I),               // 铁锹
+  shaped(['III', 'III', 'III'], { I: IT_IRON_INGOT }, IRON_BLOCK),                       // 官方压缩配方：9 锭 → 铁块
+  shapeless([IRON_BLOCK], IT_IRON_INGOT, 9),                                             // 铁块 ⇄ 9 锭（旧档兼容分解向）
+  shaped(['GGG', 'GGG', 'GGG'], { G: IT_GOLD_INGOT }, GOLD_BLOCK),                       // 9 金锭 ⇄ 金块（双向）
+  shapeless([GOLD_BLOCK], IT_GOLD_INGOT, 9),
+  shaped(['DDD', 'DDD', 'DDD'], { D: IT_DIAMOND }, DIAMOND_BLOCK),                       // 9 钻石 ⇄ 钻石块（双向）
+  shapeless([DIAMOND_BLOCK], IT_DIAMOND, 9),
+  shaped(['CCC', 'CCC', 'CCC'], { C: IT_COPPER_INGOT }, COPPER_BLOCK),                   // 9 铜锭 ⇄ 铜块（双向）
+  shapeless([COPPER_BLOCK], IT_COPPER_INGOT, 9),
+  shaped(['EEE', 'EEE', 'EEE'], { E: IT_EMERALD }, EMERALD_BLOCK),                       // 9 绿宝石 ⇄ 绿宝石块（双向）
+  shapeless([EMERALD_BLOCK], IT_EMERALD, 9),
+  shaped(['LLL', 'LLL', 'LLL'], { L: IT_LAPIS }, LAPIS_BLOCK),                           // 9 青金石 ⇄ 青金石块（双向，官方配方）
+  shapeless([LAPIS_BLOCK], IT_LAPIS, 9),
+  shaped(['P', 'S', 'S'], { P: PLANKS, S: IT_STICK }, IT_SHOVEL_W),                      // 木锹
+  shaped(['C', 'S', 'S'], { C: COBBLE, S: IT_STICK }, IT_SHOVEL_S),                      // 石锹
+  shaped(['G', 'S', 'S'], { G: IT_GOLD_INGOT, S: IT_STICK }, IT_SHOVEL_G),               // 金锹
+  shaped(['GG', 'GS', ' S'], { G: IT_GOLD_INGOT, S: IT_STICK }, IT_AXE_G),               // 金斧
+  shaped([' I', 'I '], { I: IT_IRON_INGOT }, IT_SHEARS),                                 // 剪刀：两锭对角（镜像 = 两种对角都行）
+  shaped(['CCC', 'C C', 'CCC'], { C: COBBLE }, FURNACE),                                 // 熔炉：圆石×8 环形
+  shaped([' B ', 'DOD', 'OOO'], { B: IT_BOOK, D: IT_DIAMOND, O: OBSIDIAN }, ENCHANTING_TABLE), // 附魔台：书/钻×2/黑曜石×4
+  shaped(['PPP', 'P P', 'PPP'], { P: PLANKS }, CHEST),                                   // 箱子：板×8 环形
+  shaped(['WWW', 'PPP'], { W: WOOL_WHITE, P: PLANKS }, BED),                             // 床：羊毛×3 + 板×3
+  shaped(['SS', 'SS'], { S: STONE }, STONE_BRICKS, 4),                                   // 石砖：石×4（2×2）
+  shaped([' IS', 'I S', ' IS'], { I: IT_STICK, S: IT_STRING }, IT_BOW),                  // 弓：弦在右列（镜像 = 弦在左）
   // —— 护甲（官方配方：头盔 5 / 胸甲 8 / 护腿 7 / 靴子 4 份材料）——
-  { out: IT_LEATHER_HELMET, n: 1, cost: [[IT_LEATHER, 5]] },
-  { out: IT_LEATHER_CHESTPLATE, n: 1, cost: [[IT_LEATHER, 8]] },
-  { out: IT_LEATHER_LEGGINGS, n: 1, cost: [[IT_LEATHER, 7]] },
-  { out: IT_LEATHER_BOOTS, n: 1, cost: [[IT_LEATHER, 4]] },
-  { out: IT_HELMET, n: 1, cost: [[IT_IRON_INGOT, 5]] },
-  { out: IT_CHESTPLATE, n: 1, cost: [[IT_IRON_INGOT, 8]] },
-  { out: IT_IRON_LEGGINGS, n: 1, cost: [[IT_IRON_INGOT, 7]] },
-  { out: IT_IRON_BOOTS, n: 1, cost: [[IT_IRON_INGOT, 4]] },
-  { out: IT_GOLD_HELMET, n: 1, cost: [[IT_GOLD_INGOT, 5]] },
-  { out: IT_GOLD_CHESTPLATE, n: 1, cost: [[IT_GOLD_INGOT, 8]] },
-  { out: IT_GOLD_LEGGINGS, n: 1, cost: [[IT_GOLD_INGOT, 7]] },
-  { out: IT_GOLD_BOOTS, n: 1, cost: [[IT_GOLD_INGOT, 4]] },
-  { out: IT_DIAMOND_HELMET, n: 1, cost: [[IT_DIAMOND, 5]] },
-  { out: IT_DIAMOND_CHESTPLATE, n: 1, cost: [[IT_DIAMOND, 8]] },
-  { out: IT_DIAMOND_LEGGINGS, n: 1, cost: [[IT_DIAMOND, 7]] },
-  { out: IT_DIAMOND_BOOTS, n: 1, cost: [[IT_DIAMOND, 4]] },
+  shaped(['XXX', 'X X'], { X: IT_LEATHER }, IT_LEATHER_HELMET),
+  shaped(['X X', 'XXX', 'XXX'], { X: IT_LEATHER }, IT_LEATHER_CHESTPLATE),
+  shaped(['XXX', 'X X', 'X X'], { X: IT_LEATHER }, IT_LEATHER_LEGGINGS),
+  shaped(['X X', 'X X'], { X: IT_LEATHER }, IT_LEATHER_BOOTS),
+  shaped(['XXX', 'X X'], { X: IT_IRON_INGOT }, IT_HELMET),
+  shaped(['X X', 'XXX', 'XXX'], { X: IT_IRON_INGOT }, IT_CHESTPLATE),
+  shaped(['XXX', 'X X', 'X X'], { X: IT_IRON_INGOT }, IT_IRON_LEGGINGS),
+  shaped(['X X', 'X X'], { X: IT_IRON_INGOT }, IT_IRON_BOOTS),
+  shaped(['XXX', 'X X'], { X: IT_GOLD_INGOT }, IT_GOLD_HELMET),
+  shaped(['X X', 'XXX', 'XXX'], { X: IT_GOLD_INGOT }, IT_GOLD_CHESTPLATE),
+  shaped(['XXX', 'X X', 'X X'], { X: IT_GOLD_INGOT }, IT_GOLD_LEGGINGS),
+  shaped(['X X', 'X X'], { X: IT_GOLD_INGOT }, IT_GOLD_BOOTS),
+  shaped(['XXX', 'X X'], { X: IT_DIAMOND }, IT_DIAMOND_HELMET),
+  shaped(['X X', 'XXX', 'XXX'], { X: IT_DIAMOND }, IT_DIAMOND_CHESTPLATE),
+  shaped(['XXX', 'X X', 'X X'], { X: IT_DIAMOND }, IT_DIAMOND_LEGGINGS),
+  shaped(['X X', 'X X'], { X: IT_DIAMOND }, IT_DIAMOND_BOOTS),
 ];
+
+/* ============================================================
+   匹配器（纯函数，node 可直跑）
+   shaped：网格非空格的包围盒与图案尺寸一致 + 逐格类型相等（原图案或水平镜像）；
+           即官方「图案可上下左右平移 + 水平镜像、不旋转」的语义。
+   shapeless：非空格类型的多重集合与 ingredients 相等（顺序无关）。
+   匹配只看物品类型，不看堆叠数 / 耐久 / 附魔。
+============================================================ */
+export interface RecipeMatch { recipe: Recipe; out: ItemStack }
+
+function typesOf(grid: readonly (ItemStack | null)[]): Array<number | null> {
+  const types: Array<number | null> = [];
+  for (let i = 0; i < 9; i++) {
+    const s = grid[i];
+    types.push(s && s.count > 0 ? s.type : null);
+  }
+  return types;
+}
+/** 图案（可镜像后）从 (r0,c0) 起逐格与网格类型比对（' ' 要求空格）。 */
+function patternFits(pat: string[], key: Record<string, number>, types: Array<number | null>, r0: number, c0: number): boolean {
+  for (let i = 0; i < pat.length; i++) for (let j = 0; j < pat[i].length; j++) {
+    const ch = pat[i][j];
+    const want = ch === ' ' ? null : key[ch];
+    if (types[(r0 + i) * 3 + (c0 + j)] !== want) return false;
+  }
+  return true;
+}
+/** 水平镜像（官方允许左右翻转，不允许上下翻转/旋转）。 */
+function mirrorPattern(pat: string[]): string[] {
+  return pat.map(row => row.split('').reverse().join(''));
+}
+/** 产物堆（工具新带满耐久由 returnStackToHotbar/addStackAtomic 入栏语义保持一致）。 */
+function freshOutput(type: number, count: number): ItemStack {
+  const dur = durabilityFor(type);
+  return dur > 0 ? { type, count, dur } : { type, count };
+}
+
+/** 匹配 3×3 网格（ItemStack|null ×9，空格 = null）→ 命中配方与产物，未命中返回 null。 */
+export function matchRecipe(grid: readonly (ItemStack | null)[]): RecipeMatch | null {
+  const types = typesOf(grid);
+  // 非空格包围盒（shaped 平移 = 图案与包围盒对齐比较）
+  let minR = 3, maxR = -1, minC = 3, maxC = -1;
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+    if (types[r * 3 + c] !== null) {
+      if (r < minR) minR = r;
+      if (r > maxR) maxR = r;
+      if (c < minC) minC = c;
+      if (c > maxC) maxC = c;
+    }
+  }
+  const have: number[] = [];
+  for (const t of types) if (t !== null) have.push(t);
+  have.sort((a, b) => a - b);
+  for (const r of RECIPES) {
+    if (r.kind === 'shapeless') {
+      const want = r.ingredients!;
+      if (want.length === have.length && want.every((v, i) => v === have[i])) {
+        return { recipe: r, out: freshOutput(r.out, r.n) };
+      }
+    } else {
+      if (maxR < 0) continue; // 空网格不匹配 shaped
+      const pat = r.pattern!;
+      const h = pat.length, w = pat[0].length;
+      if (maxR - minR + 1 !== h || maxC - minC + 1 !== w) continue;
+      const key = r.key!;
+      if (patternFits(pat, key, types, minR, minC) || patternFits(mirrorPattern(pat), key, types, minR, minC)) {
+        return { recipe: r, out: freshOutput(r.out, r.n) };
+      }
+    }
+  }
+  return null;
+}
+/** 纯函数：按「每格 -1」消耗规则合成一次；无匹配时不动网格并返回 false。 */
+export function consumeGridOnce(grid: Array<ItemStack | null>): boolean {
+  if (!matchRecipe(grid)) return false;
+  for (let i = 0; i < 9; i++) {
+    const s = grid[i];
+    if (!s) continue;
+    s.count--;
+    if (s.count <= 0) grid[i] = null;
+  }
+  return true;
+}
+/** 纯函数：当前网格的材料按每格 -1 最多能连续合成几次（limit = 产物总量上限，Shift 合成用 64）。 */
+export function countCraftable(grid: readonly (ItemStack | null)[], limit = 64): number {
+  const sim: Array<ItemStack | null> = [];
+  for (let i = 0; i < 9; i++) {
+    const s = grid[i];
+    sim.push(s ? { type: s.type, count: s.count } : null);
+  }
+  const n = matchRecipe(sim)?.out.count ?? 0;
+  if (n <= 0) return 0;
+  let times = 0;
+  while ((times + 1) * n <= limit && matchRecipe(sim)) {
+    times++;
+    for (let i = 0; i < 9; i++) {
+      const s = sim[i];
+      if (!s) continue;
+      s.count--;
+      if (s.count <= 0) sim[i] = null;
+    }
+  }
+  return times;
+}
 
 const panel = document.getElementById('craftPanel') as HTMLElement;
 const listEl = document.getElementById('craftList') as HTMLElement;
 const armorRowEl = document.getElementById('armorSlots') as HTMLElement;
-if (!panel || !listEl || !armorRowEl) throw new Error('Missing crafting UI elements');
+const gridEl = document.getElementById('craftGrid3') as HTMLElement;
+const resultSlotEl = document.getElementById('craftResultSlot') as HTMLElement;
+const bookEl = document.getElementById('recipeBook') as HTMLElement;
+const titleEl = document.getElementById('craftTitleEl') as HTMLElement;
+const hintEl = document.getElementById('craftHintEl') as HTMLElement;
+if (!panel || !listEl || !armorRowEl || !gridEl || !resultSlotEl || !bookEl || !titleEl || !hintEl) {
+  throw new Error('Missing crafting UI elements');
+}
 export let isCraftOpen = false;
+/** 工作台模式（右键打开）锚点；E 键随身模式为 null（仅影响标题/提示文案，2×2 随身合成不做）。 */
+let tablePos: { x: number; y: number; z: number } | null = null;
+
+/* —— 3×3 工作格（不属于快捷栏；存档经下方逐格光标序列化钩子落档）—— */
+const grid3: Array<ItemStack | null> = new Array<ItemStack | null>(9).fill(null);
+// 存档钩子：1 个 cursorStack + 8 个 heldOverflow 恰好容纳 9 格（save.ts 的收集规则）。
+const cursorHooks = globalThis.__containerCursorSerializers || (globalThis.__containerCursorSerializers = []);
+for (let i = 0; i < 9; i++) {
+  const idx = i;
+  cursorHooks.push(() => {
+    const s = grid3[idx];
+    return s ? { type: s.type, count: s.count, dur: s.dur, ench: s.ench ? s.ench.slice() : undefined } : null;
+  });
+}
 
 /* ============================================================
    装备槽（护甲）：4 个格子，点击把护甲脱回快捷栏。
@@ -146,12 +334,215 @@ export function renderArmorSlots() {
   }
 }
 
-/* —— 背包物品计数 —— */
+/* ============================================================
+   3×3 工作格 UI：左键点击 = 与快捷栏选中格整堆交换（最简方案，见交付报告）
+============================================================ */
+const gridSlots: Array<{ el: HTMLDivElement; cv: HTMLCanvasElement }> = [];
+for (let i = 0; i < 9; i++) {
+  const d = document.createElement('div');
+  d.className = 'workSlot';
+  d.setAttribute('role', 'button');
+  d.tabIndex = 0;
+  const cv = document.createElement('canvas');
+  cv.width = 48; cv.height = 48;
+  d.appendChild(cv);
+  d.addEventListener('click', () => gridClick(i));
+  d.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); gridClick(i); } });
+  gridEl.appendChild(d);
+  gridSlots.push({ el: d, cv });
+}
+const resultCv = document.createElement('canvas');
+resultCv.width = 48; resultCv.height = 48;
+resultSlotEl.appendChild(resultCv);
+
+/** 格内堆绘制（与铁砧工作格同一套：图标 + 耐久条 + 右上角数量）。 */
+function drawStack(cv: HTMLCanvasElement, s: ItemStack | null) {
+  const g = cv.getContext('2d');
+  if (!g) return;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, 48, 48);
+  if (!s) return;
+  g.imageSmoothingEnabled = false;
+  g.drawImage(iconFor(s.type), 0, 0);
+  const maxDur = durabilityFor(s.type);
+  if (s.dur !== undefined && maxDur > 0 && s.dur < maxDur) drawDurability(g, s.dur / maxDur);
+  if (s.count > 1) {
+    g.font = 'bold 13px Consolas,monospace';
+    g.textAlign = 'right'; g.textBaseline = 'alphabetic';
+    g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.85)';
+    g.strokeText(String(s.count), 44, 14);
+    g.fillStyle = '#fff';
+    g.fillText(String(s.count), 44, 14);
+  }
+}
+function renderGrid() {
+  for (let i = 0; i < 9; i++) {
+    drawStack(gridSlots[i].cv, grid3[i]);
+    const s = grid3[i];
+    gridSlots[i].el.title = s ? nameOf(s.type) + (s.count > 1 ? ' ×' + s.count : '') : '';
+  }
+}
+/** 结果格 = matchRecipe(grid3) 的实时视图；返回当前匹配（供点击处理复用）。 */
+function renderResult(): RecipeMatch | null {
+  const m = matchRecipe(grid3);
+  drawStack(resultCv, m ? m.out : null);
+  resultSlotEl.classList.toggle('no', !m);
+  resultSlotEl.title = m ? nameOf(m.out.type) + (m.out.count > 1 ? ' ×' + m.out.count : '') : '';
+  resultSlotEl.setAttribute('aria-label', resultSlotEl.title);
+  return m;
+}
+function gridClick(i: number) {
+  if (!isCraftOpen) return;
+  invGrid.swapSelectedWith(grid3, i); // 左键整堆交换（含 HUD 刷新与存档标记）
+  renderGrid();
+  renderResult();
+}
+
+/* —— 结果格取出 —— */
+const SHIFT_CRAFT_LIMIT = 64; // Shift 连续合成的产物总量上限（官方无上限；本项目简化为一次一叠）
+function takeResult(shift = false) {
+  if (!isCraftOpen) return;
+  const m = matchRecipe(grid3);
+  if (!m) {
+    if (grid3.some(s => s)) showToast(T('craftShapeNo')); // 有料但形状不对
+    return;
+  }
+  const n = m.out.count;
+  let times = 1;
+  if (shift) {
+    const byRoom = Math.floor(capacityFor(slots, m.out.type) / n);
+    times = Math.min(countCraftable(grid3, SHIFT_CRAFT_LIMIT), byRoom);
+    if (times <= 0) { showToast(T('craftNo')); return; }
+  } else {
+    if (capacityFor(slots, m.out.type) < n) { showToast(T('craftNo')); return; } // 背包放不下：结果留在格里
+  }
+  for (let k = 0; k < times; k++) {
+    // 逐次放产物：工具/护甲（maxStack 1）每次 1 件进空格（耐久对象保留）；可堆叠自动合并/分堆
+    if (!invGrid.returnStackToHotbar(freshOutput(m.out.type, n))) return; // 容量已预检，防御性兜底
+  }
+  for (let k = 0; k < times; k++) consumeGridOnce(grid3); // 每格消耗 1 件（消耗正确性由 consumeGridOnce 保证）
+  showToast(T('craftMake').replace('{0}', nameOf(m.out.type)) + (times > 1 ? ' ×' + times : ''));
+  sndClick();
+  markSaveDirty();
+  renderGrid();
+  renderResult();
+}
+resultSlotEl.addEventListener('click', () => takeResult(false));
+resultSlotEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); takeResult(false); } });
+
+/* ============================================================
+   配方书：全部配方可见（解锁机制简化为全量，见交付报告边界）
+   可合成的正常显示，缺料置灰；点击 = 自动从快捷栏摆料（不够摆到缺为止 + toast）。
+============================================================ */
 function countOf(type: number): number {
   let n = 0;
   for (const s of slots) if (s && s.type === type) n += s.count;
   return n;
 }
+/** 该配方按背包材料最多能合成几次（既有导出，列表 UI 与配方书共用）。 */
+export function maxCraftable(r: Recipe): number {
+  let n = Infinity;
+  for (const [t, q] of r.cost) n = Math.min(n, Math.floor(countOf(t) / q));
+  return Number.isFinite(n) ? Math.max(0, n) : 0;
+}
+/** 从快捷栏扣 1 件 type（fillRecipe 用）。 */
+function takeOneFromHotbar(type: number): boolean {
+  for (let i = 0; i < 9; i++) {
+    const s = slots[i];
+    if (!s || s.type !== type || s.count <= 0) continue;
+    s.count--;
+    if (s.count <= 0) slots[i] = null;
+    updateHotbar(); updateHeld();
+    return true;
+  }
+  return false;
+}
+/** 自动摆料：shaped 按图案从左上角锚定、shapeless 逐格；不够料摆到缺为止并 toast（craftMissing）。 */
+function fillRecipe(idx: number) {
+  if (!isCraftOpen) return;
+  const r = RECIPES[idx];
+  if (!r) return;
+  const missing = new Map<number, number>();
+  const need = (t: number) => missing.set(t, (missing.get(t) ?? 0) + 1);
+  if (r.kind === 'shaped') {
+    const pat = r.pattern!, key = r.key!;
+    for (let i = 0; i < pat.length; i++) for (let j = 0; j < pat[i].length; j++) {
+      const ch = pat[i][j];
+      if (ch === ' ') continue;
+      const t = key[ch];
+      const cell = i * 3 + j;
+      const cur = grid3[cell];
+      if (cur && cur.type === t) continue; // 该格已摆好同类
+      if (takeOneFromHotbar(t)) grid3[cell] = { type: t, count: 1 };
+      else need(t);
+    }
+  } else {
+    let cell = 0;
+    for (const t of r.ingredients!) {
+      while (cell < 9 && grid3[cell]) cell++; // 逐格找空位（已占用格不覆盖）
+      if (cell >= 9) { need(t); continue; }
+      if (takeOneFromHotbar(t)) { grid3[cell] = { type: t, count: 1 }; cell++; }
+      else need(t);
+    }
+  }
+  if (missing.size > 0) {
+    const txt = [...missing.entries()].map(([t, q]) => nameOf(t) + '×' + q).join(', ');
+    showToast(T('craftMissing').replace('{0}', txt));
+  }
+  sndClick();
+  markSaveDirty();
+  renderGrid();
+  renderResult();
+}
+function rebuildBook() {
+  bookEl.innerHTML = '';
+  // 头部：标题 + 清空网格按钮（craftClear）
+  const head = document.createElement('div');
+  head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 2px 2px;';
+  const label = document.createElement('span');
+  label.textContent = T('recipeBookL');
+  label.style.cssText = 'color:#cfcfd8;font-size:12px;font-weight:700;letter-spacing:1px;';
+  const clearBtn = document.createElement('span');
+  clearBtn.textContent = '✕ ' + T('craftClear');
+  clearBtn.setAttribute('role', 'button');
+  clearBtn.tabIndex = 0;
+  clearBtn.style.cssText = 'color:#e0c88a;font-size:12px;cursor:pointer;padding:1px 6px;border:1px solid #5a5a5a;';
+  const clearGrid = () => { if (returnGridToHotbar() === 0) sndClick(); };
+  clearBtn.addEventListener('click', clearGrid);
+  clearBtn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); clearGrid(); } });
+  head.appendChild(label);
+  head.appendChild(clearBtn);
+  bookEl.appendChild(head);
+  RECIPES.forEach((r, idx) => {
+    const ok = maxCraftable(r) > 0;
+    const row = document.createElement('div');
+    row.className = 'craftRow' + (ok ? '' : ' no');
+    row.setAttribute('role', 'button'); row.tabIndex = 0;
+    row.dataset.recipe = String(idx);
+    row.title = T('recipeBookHint');
+    const cv = document.createElement('canvas');
+    cv.width = 48; cv.height = 48;
+    const g = cv.getContext('2d');
+    if (g) { g.imageSmoothingEnabled = false; g.drawImage(iconFor(r.out), 0, 0); }
+    row.appendChild(cv);
+    const nm = document.createElement('span');
+    nm.className = 'cName';
+    nm.textContent = nameOf(r.out) + (r.n > 1 ? ' ×' + r.n : '');
+    row.appendChild(nm);
+    const cost = document.createElement('span');
+    cost.className = 'cCost';
+    cost.textContent = r.cost.map(([t, q]) => nameOf(t) + '×' + q).join(' + ');
+    row.appendChild(cost);
+    const activate = () => fillRecipe(idx);
+    row.addEventListener('click', activate); // 缺料也允许点：摆到缺为止 + toast（官方 Bedrock 行为）
+    row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } });
+    bookEl.appendChild(row);
+  });
+}
+
+/* ============================================================
+   列表式合成（一键合成入口）与背包含量
+============================================================ */
 function craft(r: Recipe): void {
   if (!craftStacksAtomic(slots, r.cost, r.out, r.n)) { showToast(T('craftNo')); return; }
   showToast(T('craftMake').replace('{0}', nameOf(r.out)));
@@ -159,12 +550,7 @@ function craft(r: Recipe): void {
   markSaveDirty();
   updateHotbar(); updateHeld();
   rebuild();
-}
-/** 该配方在当前背包下最多能合成几次（受每种材料数量与快捷栏空位约束）。 */
-function maxCraftable(r: Recipe): number {
-  let n = Infinity;
-  for (const [t, q] of r.cost) n = Math.min(n, Math.floor(countOf(t) / q));
-  return Number.isFinite(n) ? Math.max(0, n) : 0;
+  rebuildBook(); // 材料变化 → 配方书可合成态刷新
 }
 function rebuild(): void {
   listEl.innerHTML = '';
@@ -208,22 +594,108 @@ function rebuild(): void {
     listEl.appendChild(row);
   }
 }
-export function openCrafting() {
+
+/* —— 3×3 物品退回：快捷栏放不下的留在格内（经光标序列化钩子落档，不丢；见交付报告） —— */
+function returnGridToHotbar(): number {
+  let kept = 0;
+  for (let i = 0; i < 9; i++) {
+    const s = grid3[i];
+    if (!s) continue;
+    if (invGrid.returnStackToHotbar(s)) grid3[i] = null;
+    else kept++;
+  }
+  renderGrid();
+  renderResult();
+  return kept;
+}
+
+/* ============================================================
+   开关：E 键随身合成（openCrafting）/ 右键工作台（openCraftTable）
+   E / Esc 关闭由 input.ts 既有接线调用 closeCrafting → 3×3 物品退回快捷栏。
+============================================================ */
+function openPanel(pos: { x: number; y: number; z: number } | null) {
   if (isCraftOpen) return;
   isCraftOpen = true;
+  tablePos = pos;
   releaseGameInput(false);
   rebuild();
+  rebuildBook();
+  renderGrid();
+  renderResult();
   renderArmorSlots();
+  titleEl.textContent = T(pos ? 'craftTableTitle' : 'craftTitle');
+  hintEl.textContent = T(pos ? 'craftTableHint' : 'craftHint');
   panel.classList.add('open');
   for (const k in keys) keys[k] = false;
   _setMouseR(false); _setMouseL(false);
+  if (pos && document.pointerLockElement) document.exitPointerLock(); // 右键打开时与附魔台/铁砧同一处理
+}
+/** E 键打开（随身合成界面；本面板直接提供 3×3 + 配方书，玩家 2×2 随身合成不做）。 */
+export function openCrafting() {
+  openPanel(null);
+}
+/** 右键工作台打开（interaction 接线；锚点用于后续「工作台被破坏时关界面」的定位）。 */
+export function openCraftTable(x: number, y: number, z: number) {
+  openPanel({ x, y, z });
 }
 export function closeCrafting(backToPause = false) {
   if (!isCraftOpen) return;
   isCraftOpen = false;
   panel.classList.remove('open');
+  returnGridToHotbar(); // 3×3 全部退回快捷栏；放不下的留在格内（不丢，见交付报告）
+  tablePos = null;
   if (backToPause) overlayEl.style.display = 'flex';
   else {
     lockPointer();
   }
+}
+/** 右键工作台路径的显式关闭（与 closeCrafting 同一清理语义；工作台被破坏时也调它）。 */
+export function closeCraftTable() {
+  closeCrafting();
+}
+
+/* ============================================================
+   自动化测试钩子（浏览器 autotest 与后续接线共用）
+============================================================ */
+const snap = (s: ItemStack | null) => (s ? { type: s.type, count: s.count, dur: s.dur, ench: s.ench ? s.ench.slice() : undefined } : null);
+/** 测试钩子：工作台界面状态（开闭、3×3 快照、当前结果；result 为纯派生值，与铁砧 anvilState 同风格）。 */
+export function craftTableState() {
+  const m = matchRecipe(grid3);
+  return {
+    open: isCraftOpen,
+    grid: grid3.map(snap),
+    result: m ? { type: m.out.type, count: m.out.count, dur: m.out.dur } : null,
+  };
+}
+/** 测试钩子：直接往 3×3 某格放一堆（等价摆料；原格物品先并回快捷栏，放不下则放弃放置）。 */
+export function craftTableUiPut(idx: number, type: number, count: number) {
+  if (idx < 0 || idx > 8) return;
+  const cur = grid3[idx];
+  if (cur && !invGrid.returnStackToHotbar(cur)) return;
+  grid3[idx] = { type, count };
+  markSaveDirty();
+  renderGrid();
+  renderResult();
+}
+/** 测试钩子：点击结果格（shift = Shift+点击 连续合成）。 */
+export function craftTableUiTakeResult(shift = false) { takeResult(shift); }
+/** 测试钩子：清空 3×3（全部退回快捷栏）。 */
+export function craftTableUiClear() { if (isCraftOpen) returnGridToHotbar(); }
+/** 测试钩子：打开 / 关闭工作台界面（等价右键方块）。 */
+export function craftTableOpen(x: number, y: number, z: number) { openCraftTable(x, y, z); }
+export function craftTableClose() { closeCraftTable(); }
+/** 测试钩子：配方书状态（条目数 + 首条摘要）。 */
+export function recipeBookState() {
+  const first = RECIPES[0];
+  return {
+    count: RECIPES.length,
+    firstRecipe: first ? { kind: first.kind, out: first.out, n: first.n, cost: first.cost.map(([t, q]) => ({ type: t, count: q })) } : null,
+  };
+}
+/** 测试钩子：点击配方书某条（自动摆料）。 */
+export function recipeBookFill(recipeIndex: number) { fillRecipe(recipeIndex); }
+
+/** 当前打开的工作台锚点（interaction 接线「工作台被破坏时关界面」可用；未打开为 null）。 */
+export function craftTableAnchor(): { x: number; y: number; z: number } | null {
+  return tablePos;
 }

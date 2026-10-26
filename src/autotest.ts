@@ -1,6 +1,6 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setFlying, _setLastPC, _setPendingIdx, creative, dayTime, settings } from './config';
-import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_CARROT, IT_COAL, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, POTATO_S0, POTATO_S7, PLANKS, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
+import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -35,7 +35,7 @@ import { mobDrops } from './mobrules';
 import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, updateEffects } from './effects';
 import { addXp, levelFromXp, setXpTotal, updateXpUI, xpForLevel as xpForLevelCheck, xpTotal } from './experience';
 import { closeInventory, creativeFilterState, openInventory } from './creative';
-import { closeCrafting, openCrafting } from './crafting';
+import { closeCrafting, craftTableClose, craftTableOpen, craftTableState, craftTableUiClear, craftTableUiPut, craftTableUiTakeResult, openCrafting, recipeBookState } from './crafting';
 
 export function createAutotest(): (() => Promise<void>) | null {
   if (!AUTOTEST) return null;
@@ -1256,6 +1256,65 @@ export function createAutotest(): (() => Promise<void>) | null {
       const okLapis = st0.offers[0].lapis === 1 && lapisSpent === 1 && spentLevels === st0.offers[0].cost
         && st2.level === lvBefore && st2.lapis === 0;
       log('lapis', okLapis, `cost=${st0.offers[0].cost} lapisSpent=${lapisSpent} lvSpent=${spentLevels} rejectLv=${st2.level}/${lvBefore}`);
+    }
+    // 40. 工作台 3×3（Day4）：原木 → 4 木板（shaped 平移无关）、配方书全量列出、Shift 连续合成受 64 上限。
+    {
+      const prev = slots.slice(), prevSel = selIdx;
+      for (let i = 0; i < 9; i++) slots[i] = null;
+      slots[0] = { type: LOG, count: 5 };
+      const bx = Math.floor(player.pos.x) + 2, by = Math.floor(player.pos.y), bz = Math.floor(player.pos.z) + 2;
+      craftTableOpen(bx, by, bz);
+      const book0 = recipeBookState();
+      craftTableUiPut(4, LOG, 1); // 居中放置：shaped 平移匹配
+      const st0 = craftTableState();
+      craftTableUiTakeResult(); // 取出 4 木板
+      const st1 = craftTableState();
+      // Shift 连续合成：剩余 4 根原木 → 4 次合成 16 木板（材料约束）
+      for (let k = 0; k < 4; k++) { craftTableUiPut(4, LOG, 1); craftTableUiTakeResult(true); }
+      const planks = slots.filter(s => s?.type === PLANKS).reduce((a, s) => a + (s?.count ?? 0), 0);
+      craftTableUiClear();
+      craftTableClose();
+      for (let i = 0; i < 9; i++) slots[i] = prev[i];
+      selectSlot(prevSel); updateHotbar(); updateHeld();
+      const okCraft3 = book0.count === 61 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+        && !st1.result && planks === 20;
+      log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
+    }
+    // 41. 附魔书（Day3）：书在附魔台附魔 → 变附魔书；铁砧应用附魔书把附魔转移给工具。
+    {
+      const prev = slots.slice(), prevSel = selIdx;
+      for (let i = 0; i < 9; i++) slots[i] = null;
+      setXpTotal(0); addXp(xpForLevelCheck(20));
+      slots[8] = { type: IT_LAPIS, count: 8 };
+      const bx = Math.floor(player.pos.x) + 4, by = Math.floor(player.pos.y) + 2, bz = Math.floor(player.pos.z) + 4;
+      openEnchanting(bx, by + 1, bz);
+      enchantPut(IT_BOOK, 1);
+      enchantChoose(0);
+      const st0 = enchantState();
+      closeEnchanting();
+      const book = slots.find(s => s?.type === IT_ENCH_BOOK);
+      const bookEnch = book?.ench ?? [];
+      // 铁砧应用：按书的附魔选对应工具（锋利/抢夺→剑、效率/时运/精准→镐、保护→胸甲、耐久/修补→镐）
+      const applicable = (id0: number): { type: number; dur: number } =>
+        (id0 === 0 || id0 === 6) ? { type: IT_SWORD_W, dur: 59 }
+        : id0 === 2 ? { type: IT_CHESTPLATE, dur: 240 }
+        : { type: IT_PICK_W, dur: 59 };
+      let applied = false, dbg = '';
+      if (book && bookEnch.length >= 1) {
+        const tool = applicable(bookEnch[0]);
+        anvilUiOpen(Math.floor(player.pos.x) + 2, Math.floor(player.pos.y), Math.floor(player.pos.z));
+        anvilUiPut(0, tool.type, 1, tool.dur);
+        anvilUiPut(1, IT_ENCH_BOOK, 1, undefined, bookEnch.slice());
+        const stA = anvilState();
+        dbg = 'result=' + JSON.stringify(stA.result) + ' cost=' + stA.cost + ' too=' + stA.tooExpensive;
+        if (stA.result) { anvilUiTakeResult(); applied = !!slots.find(s => s && s.type === tool.type && (s.ench?.length ?? 0) >= 1); }
+        anvilUiClose();
+      }
+      for (let i = 0; i < 9; i++) slots[i] = prev[i];
+      selectSlot(prevSel); updateHotbar(); updateHeld();
+      setXpTotal(0);
+      const okBook = st0.item?.type === IT_ENCH_BOOK && (st0.item?.ench?.length ?? 0) >= 1 && !!book && applied;
+      log('enchbook', okBook, `bookEnch=[${bookEnch.join(',')}] applied=${applied} ${dbg}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

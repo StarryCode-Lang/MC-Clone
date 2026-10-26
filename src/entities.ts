@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { SEA, curBright, dead, dayTime } from './config';
-import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IT_EGG } from './blocks';
+import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IT_EGG, ITEMS } from './blocks';
 import { citadelCenter, heightAt, villageNear } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
@@ -16,6 +16,8 @@ import { damage } from './survival';
 import { deserializeEntities, serializeEntities } from './savedata';
 import { playTone, sndMobAt } from './audio';
 import { SKELETON, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, LOVE_SECONDS, canEnterLove, canPair, canShoot, grazeDelay, isBreedFood, meleeHitAllowed, mobBody, mobDrops, shearWool } from './mobrules';
+import { ENCH_LOOTING, enchListLevel } from './enchants';
+import { selIdx, slots } from './inventory';
 import { findPath } from './pathfind';
 import type { Vec3i } from './pathfind';
 import { addXp, mobXp } from './experience';
@@ -428,9 +430,11 @@ export function updateMobs(dt: number) {
           const xp = mobXp(m.type, m.baby === true);
           if (xp > 0) { addXp(xp); burst(m.pos.x, m.pos.y + 0.6, m.pos.z, 0x8cf05a); }
         }
-        // 官方默认掉落（无抢夺附魔），见 mobrules.mobDrops：烧死掉熟肉、剪过毛的羊不掉羊毛；
-        // 幼崽不掉落任何物品（官方行为）。
-        if (!m.baby) for (const drop of mobDrops(m.type, Math.random, m.burned === true, m.sheared === true)) {
+        // 官方默认掉落：烧死掉熟肉、剪过毛的羊不掉羊毛；幼崽不掉落任何物品（官方行为）。
+        // 抢夺（Day3）：按玩家当前手持剑的抢夺等级加成（简化：不区分致死来源，边界见日志）。
+        const held = slots[selIdx];
+        const looting = held && ITEMS[held.type]?.kind === 'sword' ? enchListLevel(held.ench, ENCH_LOOTING) : 0;
+        if (!m.baby) for (const drop of mobDrops(m.type, Math.random, m.burned === true, m.sheared === true, looting)) {
           for (let k = 0; k < drop.count; k++) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, drop.type);
         }
           disposeMob(m);

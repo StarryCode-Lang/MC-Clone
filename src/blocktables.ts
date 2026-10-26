@@ -55,6 +55,9 @@ export const ENCHANTING_TABLE = 255;
  * 旧附魔台 102 与铁砧/砂轮/青金石统一迁移到 u8 空间顶段（区块数据为 u8，合法），
  * 旧档的 edits 由 savedata.migrateSaveData 重映射（存档 ver 3）。 */
 export const ANVIL = 253, GRINDSTONE = 254, LAPIS_ORE = 251, LAPIS_BLOCK = 252;
+/* ---- 工作台（239；仅玩家放置，gen 表不含）----
+ * 官方 Crafting Table：硬度 2.5、斧加速、掉自身；右键打开 3×3 形状合成网格（Day4）。 */
+export const CRAFTING_TABLE = 239;
 
 /** 熔炉燃烧态（任意朝向）。 */
 export const isLitFurnace = (t: number): boolean => t >= FURNACE_LIT && t <= FURNACE_LIT_NZ;
@@ -195,6 +198,7 @@ export const OPAQUE_IDS = [
   ENCHANTING_TABLE, // 附魔台
   ANVIL, GRINDSTONE, // 附魔闭环（铁砧/砂轮）
   LAPIS_ORE, LAPIS_BLOCK, // 青金石
+  CRAFTING_TABLE, // 工作台（Day4）
   ...Array.from({ length: 8 }, (_, i) => FARMLAND + i), // 耕地湿度 0-7（整格实心简化）
 ];
 export const OPAQUE_SET = new Set(OPAQUE_IDS);

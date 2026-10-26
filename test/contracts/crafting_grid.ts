@@ -1,0 +1,345 @@
+/* 契约测试：3×3 形状合成 + 配方书（Day4 批次）—— node 直跑：node test/contracts/crafting_grid.ts
+ *
+ * 覆盖（语义来源 minecraft.wiki/w/Crafting、/w/Recipe_book、/w/Crafting_Table）：
+ *   1. 配方表完整性：60 条既有产物全部保留（旧列表配方 → shaped/shapeless 迁移的硬验收）
+ *   2. cost / pattern / ingredients / result 四种表达互相一致（构建器不变量）
+ *   3. 全部旧配方在新匹配器下可合成：遍历 RECIPES 按图案/清单构造网格 → matchRecipe 命中同一产物
+ *   4. shaped 平移：图案在 3×3 内任意位置（石砖四角、木棍任意列、铁斧左右两列）
+ *   5. shaped 镜像：官方「可水平翻转、不可垂直翻转、不旋转」——斧/剪刀/弓镜像可合成；
+ *      垂直翻转的镐与竖放的面包不匹配（负例）
+ *   6. shapeless 顺序无关：荧石粉×4 散布、青金石块单格分解
+ *   7. 空网格 / 部分材料 → null；匹配只看类型不看堆叠数
+ *   8. 产物数量：木棍/木板/火把/箭/石砖 ×4，块 ×1，分解 ×9；工具产物带满耐久
+ *   9. 9⇄块双向：9 锭 3×3 shaped → 块；块 shapeless → 9 锭（lapis 契约依赖的旧 cost 形状同时复核）
+ *  10. 消耗正确：consumeGridOnce 每格 -1、清空置 null、材料耗尽拒绝；countCraftable 受
+ *      最少格约束 / 产物总量上限（64，Shift 合成语义）约束
+ *  11. UI 状态钩子烟测（node 可直跑的部分）：craftTableState / recipeBookState / craftTableUiPut
+ *
+ * 运行方式说明（自打包，与 test/contracts/lapis.ts 同构）：src 业务模块互相以无扩展名说明符
+ * 引用且 config.ts 顶层访问 location/localStorage —— 这里用项目自带的 rolldown 打包为单文件
+ * ESM 再 import。crafting.ts 的 UI 依赖（inventory/creative/player/input/audio/armor）以桩模块
+ * 替换（同 lapis.ts 的桩清单）；被测对象 = RECIPES 数据 + matchRecipe/consumeGridOnce/
+ * countCraftable 纯函数 + UI 状态钩子（fake DOM 下可求值）。
+ */
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '..', '..');
+const tmpDir = path.join(root, 'node_modules', '.tmp');
+mkdirSync(tmpDir, { recursive: true });
+
+/* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
+const entryPath = path.join(tmpDir, 'crafting_grid_contracts_entry.ts');
+writeFileSync(entryPath, `
+import * as B from '../../src/blocks';
+import {
+  RECIPES, matchRecipe, consumeGridOnce, countCraftable,
+  craftTableState, recipeBookState, craftTableUiPut,
+} from '../../src/crafting';
+export { B, RECIPES, matchRecipe, consumeGridOnce, countCraftable, craftTableState, recipeBookState, craftTableUiPut };
+`);
+
+/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）—— */
+const BANNER = `
+globalThis.location = new URL('http://localhost/?seed=1337');
+globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+globalThis.window = globalThis;
+const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
+  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
+globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
+`;
+
+/* —— UI 桩：crafting.ts 的渲染/输入依赖置空（同 lapis.ts 桩清单）—— */
+const STUB_SOURCE: Record<string, string> = {
+  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
+    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
+  creative: 'export function showToast() {} export function iconFor() { return null; }',
+  player: 'export const keys = {};',
+  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
+    'export function lockPointer() {} export function releaseGameInput() {}\n' +
+    'export const overlayEl = { style: {} };',
+  audio: 'export function sndClick() {}',
+  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
+    'export function unequipArmor() {}',
+};
+const uiStubs = {
+  name: 'crafting-grid-contracts-ui-stubs',
+  resolveId(source: string, importer: string | undefined) {
+    if (!importer || !importer.replace(/\\/g, '/').includes('/src/crafting')) return null;
+    const m = /^\.\/(inventory|creative|player|input|audio|armor)$/.exec(source);
+    return m ? 'stub:' + m[1] : null;
+  },
+  load(id: string) {
+    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
+  },
+};
+
+const { rolldown } = await import('rolldown');
+const built = await rolldown({
+  input: { crafting_grid_contracts: entryPath },
+  platform: 'node',
+  plugins: [uiStubs as never],
+  transform: { typescript: { onlyRemoveTypeImports: true } },
+});
+const gen = await built.generate({ format: 'esm', banner: BANNER });
+await built.close();
+const bundlePath = path.join(tmpDir, 'crafting_grid_contracts.mjs');
+writeFileSync(bundlePath, gen.output[0].code);
+
+const M = await import(pathToFileURL(bundlePath).href);
+const { B, RECIPES, matchRecipe, consumeGridOnce, countCraftable, craftTableState, recipeBookState, craftTableUiPut } = M as {
+  B: typeof import('../../src/blocks');
+  RECIPES: import('../../src/crafting').Recipe[];
+  matchRecipe: typeof import('../../src/crafting')['matchRecipe'];
+  consumeGridOnce: typeof import('../../src/crafting')['consumeGridOnce'];
+  countCraftable: typeof import('../../src/crafting')['countCraftable'];
+  craftTableState: typeof import('../../src/crafting')['craftTableState'];
+  recipeBookState: typeof import('../../src/crafting')['recipeBookState'];
+  craftTableUiPut: typeof import('../../src/crafting')['craftTableUiPut'];
+};
+
+let checks = 0;
+function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+
+type Grid = Array<{ type: number; count: number } | null>;
+const empty = (): Grid => new Array(9).fill(null);
+const put = (g: Grid, idx: number, type: number, count = 1) => { g[idx] = { type, count }; };
+
+/** 按 shaped 图案在 (r0,c0) 锚点摆网格；mirror = 水平翻转（官方允许的镜像摆放）。 */
+function gridFromPattern(pattern: string[], key: Record<string, number>, r0 = 0, c0 = 0, mirror = false): Grid {
+  const g = empty();
+  const w = Math.max(...pattern.map(row => row.length));
+  pattern.forEach((row, i) => {
+    const chars = row.padEnd(w, ' ').split('');
+    if (mirror) chars.reverse();
+    chars.forEach((ch, j) => {
+      if (ch === ' ') return;
+      g[(r0 + i) * 3 + (c0 + j)] = { type: key[ch], count: 1 };
+    });
+  });
+  return g;
+}
+/** shapeless：材料按清单顺序逐格摆放（顺序无关是断言目标，摆放顺序随意）。 */
+function gridFromIngredients(ingredients: number[]): Grid {
+  const g = empty();
+  ingredients.forEach((t, i) => put(g, i, t));
+  return g;
+}
+const find = (out: number, n = 1) => {
+  const r = RECIPES.find(x => x.out === out && x.n === n);
+  check(!!r, `recipe out=${out} n=${n} exists`);
+  return r!;
+};
+
+/* —— 1. 配方表完整性：60 条旧产物一个不少（旧列表配方 → 新表达的硬验收）—— */
+const EXPECTED: Array<[number, number]> = [
+  [B.IT_STICK, 4], [B.IT_BREAD, 1], [B.IT_ARROW, 4], [B.BOOKSHELF, 1], [B.GLOWSTONE, 1],
+  [B.IT_PICK_D, 1], [B.IT_PICK_G, 1], [B.IT_SWORD_D, 1], [B.IT_SWORD_G, 1], [B.IT_AXE_D, 1], [B.IT_SHOVEL_D, 1],
+  [B.PLANKS, 4], [B.TORCH, 4], [B.IT_SWORD_W, 1], [B.IT_PICK_W, 1], [B.IT_SWORD_S, 1], [B.IT_PICK_S, 1],
+  [B.IT_SWORD_I, 1], [B.IT_PICK_I, 1], [B.IT_AXE_I, 1], [B.IT_SHOVEL_I, 1],
+  [B.IRON_BLOCK, 1], [B.IT_IRON_INGOT, 9], [B.GOLD_BLOCK, 1], [B.IT_GOLD_INGOT, 9],
+  [B.DIAMOND_BLOCK, 1], [B.IT_DIAMOND, 9], [B.COPPER_BLOCK, 1], [B.IT_COPPER_INGOT, 9],
+  [B.EMERALD_BLOCK, 1], [B.IT_EMERALD, 9], [B.LAPIS_BLOCK, 1], [B.IT_LAPIS, 9],
+  [B.IT_SHOVEL_W, 1], [B.IT_SHOVEL_S, 1], [B.IT_SHOVEL_G, 1], [B.IT_AXE_G, 1], [B.IT_SHEARS, 1],
+  [B.FURNACE, 1], [B.ENCHANTING_TABLE, 1], [B.CHEST, 1], [B.BED, 1], [B.STONE_BRICKS, 4], [B.IT_BOW, 1],
+  [B.CRAFTING_TABLE, 1],
+  [B.IT_LEATHER_HELMET, 1], [B.IT_LEATHER_CHESTPLATE, 1], [B.IT_LEATHER_LEGGINGS, 1], [B.IT_LEATHER_BOOTS, 1],
+  [B.IT_HELMET, 1], [B.IT_CHESTPLATE, 1], [B.IT_IRON_LEGGINGS, 1], [B.IT_IRON_BOOTS, 1],
+  [B.IT_GOLD_HELMET, 1], [B.IT_GOLD_CHESTPLATE, 1], [B.IT_GOLD_LEGGINGS, 1], [B.IT_GOLD_BOOTS, 1],
+  [B.IT_DIAMOND_HELMET, 1], [B.IT_DIAMOND_CHESTPLATE, 1], [B.IT_DIAMOND_LEGGINGS, 1], [B.IT_DIAMOND_BOOTS, 1],
+];
+check(RECIPES.length === 61, `recipe count preserved: 61 (60 + Day4 crafting table) (got ${RECIPES.length})`);
+{
+  const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
+  const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
+  check(JSON.stringify(actual) === JSON.stringify(expected), 'old product multiset fully preserved (out:n pairs)');
+}
+
+/* —— 2. 构建器不变量：cost / pattern / ingredients / result 互相一致 —— */
+for (const r of RECIPES) {
+  const want = new Map<number, number>();
+  if (r.kind === 'shaped') {
+    check(!!r.pattern && !!r.key && r.pattern.length <= 3 && r.pattern[0].length <= 3, `shaped ${r.out} fits 3x3`);
+    for (const row of r.pattern!) for (const ch of row) {
+      if (ch === ' ') continue;
+      const t = r.key![ch];
+      check(t !== undefined, `shaped ${r.out}: key has char '${ch}'`);
+      want.set(t, (want.get(t) ?? 0) + 1);
+    }
+  } else {
+    check(!!r.ingredients && r.ingredients!.length >= 1 && r.ingredients!.length <= 9, `shapeless ${r.out} ingredient count`);
+    for (const t of r.ingredients!) want.set(t, (want.get(t) ?? 0) + 1);
+  }
+  const got = new Map<number, number>(r.cost.map(([t, q]) => [t, q]));
+  check(want.size === got.size && [...want].every(([t, q]) => got.get(t) === q), `cost matches pattern for out=${r.out}`);
+  check(r.result.type === r.out && r.result.count === r.n, `result mirrors legacy out/n for out=${r.out}`);
+}
+
+/* —— 3. 全部旧配方在新匹配器下可合成（遍历：构造图案网格 → 命中同一产物）—— */
+for (const r of RECIPES) {
+  const g = r.kind === 'shaped' ? gridFromPattern(r.pattern!, r.key!) : gridFromIngredients(r.ingredients!);
+  const m = matchRecipe(g);
+  check(!!m && m.out.type === r.out && m.out.count === r.n, `old recipe still crafts under new matcher: out=${r.out} n=${r.n}`);
+}
+
+/* —— 4. shaped 平移：图案在 3×3 内任意位置 —— */
+{
+  const bricks = find(B.STONE_BRICKS, 4); // 2×2
+  check(bricks.kind === 'shaped' && bricks.pattern![0] === 'SS', 'stone bricks is the official 2x2 shaped');
+  for (const [r0, c0] of [[0, 0], [0, 1], [1, 0], [1, 1]] as const) {
+    const g = gridFromPattern(bricks.pattern!, bricks.key!, r0, c0);
+    check(matchRecipe(g)?.recipe === bricks, `stone bricks matches at offset (${r0},${c0})`);
+  }
+  const stick = RECIPES[0]; // 1×2 竖排
+  check(stick.out === B.IT_STICK && stick.pattern![0] === 'P' && stick.pattern![1] === 'P', 'sticks = 2 planks stacked (official)');
+  for (const [r0, c0] of [[0, 0], [0, 2], [1, 1]] as const) {
+    check(matchRecipe(gridFromPattern(stick.pattern!, stick.key!, r0, c0))?.recipe === stick, `sticks translate to (${r0},${c0})`);
+  }
+  const axe = find(B.IT_AXE_I); // 2×3，左右两列都可（平移）
+  for (const c0 of [0, 1] as const) {
+    check(matchRecipe(gridFromPattern(axe.pattern!, axe.key!, 0, c0))?.recipe === axe, `iron axe translates to column ${c0}`);
+  }
+  // 工作台语义同款：3×3 占满型配方（铁块）只有一种摆法，但居中/贴边等价——9 格占满无平移空间
+  const ironBlock = find(B.IRON_BLOCK);
+  check(matchRecipe(gridFromPattern(ironBlock.pattern!, ironBlock.key!))?.recipe === ironBlock, 'full 3x3 iron block matches');
+}
+
+/* —— 5. shaped 镜像：官方「可水平翻转、不可垂直翻转、不旋转」—— */
+{
+  const axe = find(B.IT_AXE_I);
+  check(matchRecipe(gridFromPattern(axe.pattern!, axe.key!, 0, 0, true))?.recipe === axe,
+    'mirrored iron axe (head on the right) matches — wiki: "They can also be flipped horizontally"');
+  const shears = find(B.IT_SHEARS);
+  check(matchRecipe(gridFromPattern(shears.pattern!, shears.key!))?.recipe === shears
+    && matchRecipe(gridFromPattern(shears.pattern!, shears.key!, 0, 0, true))?.recipe === shears,
+    'shears craft in both diagonal orientations (mirror)');
+  const bow = find(B.IT_BOW);
+  check(matchRecipe(gridFromPattern(bow.pattern!, bow.key!))?.recipe === bow
+    && matchRecipe(gridFromPattern(bow.pattern!, bow.key!, 0, 0, true))?.recipe === bow,
+    'bow crafts with the string on the right or on the left (wiki bow example)');
+  const pick = find(B.IT_PICK_W);
+  const flipped = gridFromPattern([' S ', ' S ', 'PPP'], pick.key!); // 手工垂直翻转
+  check(matchRecipe(flipped) === null, 'vertically flipped pickaxe does NOT match (wiki: no vertical flip)');
+  const bread = find(B.IT_BREAD);
+  check(bread.kind === 'shaped' && bread.pattern![0] === 'WWW', 'bread is a horizontal row of 3 wheat (official)');
+  check(matchRecipe(gridFromPattern(['W', 'W', 'W'], bread.key!)) === null,
+    'bread placed as a column does NOT match (no rotation)');
+}
+
+/* —— 6. shapeless：多重集合相等，顺序无关 —— */
+{
+  const glow = find(B.GLOWSTONE);
+  check(glow.kind === 'shapeless' && glow.ingredients!.length === 4, 'glowstone = 4 dust, shapeless (official)');
+  const g = empty();
+  for (const c of [0, 3, 5, 8]) put(g, c, B.IT_GLOWSTONE_DUST);
+  check(matchRecipe(g)?.recipe === glow && matchRecipe(g)!.out.count === 1, 'glowstone dust scattered anywhere still matches');
+  const decomp = find(B.IT_LAPIS, 9);
+  check(decomp.kind === 'shapeless', 'lapis decompose is shapeless');
+  const g2 = empty();
+  put(g2, 8, B.LAPIS_BLOCK);
+  check(matchRecipe(g2)?.recipe === decomp && matchRecipe(g2)!.out.count === 9, 'lapis block in any single cell -> 9 lapis');
+  const planks = find(B.PLANKS, 4);
+  const g3 = empty();
+  put(g3, 4, B.LOG);
+  check(matchRecipe(g3)?.recipe === planks && matchRecipe(g3)!.out.count === 4, 'one log anywhere -> 4 planks (shapeless)');
+}
+
+/* —— 7. 空网格 / 部分材料 → null；只看类型不看堆叠数 —— */
+check(matchRecipe(empty()) === null, 'empty grid matches nothing');
+{
+  const g = empty();
+  put(g, 4, B.IT_WHEAT);
+  check(matchRecipe(g) === null, 'single wheat matches nothing');
+  const torch = find(B.TORCH, 4);
+  const g1 = gridFromPattern(torch.pattern!, torch.key!);
+  const g2 = gridFromPattern(torch.pattern!, torch.key!);
+  g2[0]!.count = 64; // 煤堆 64 件
+  check(matchRecipe(g1)?.recipe === torch && matchRecipe(g2)?.recipe === torch,
+    'matcher is type-only: a 64-stack matches like a single item');
+  check(matchRecipe(g2)!.out.count === 4, 'torch yields 4');
+}
+
+/* —— 8. 产物数量（含官方 ×4 组）—— */
+{
+  check(find(B.IT_STICK, 4).n === 4 && find(B.PLANKS, 4).n === 4 && find(B.IT_ARROW, 4).n === 4
+    && find(B.STONE_BRICKS, 4).n === 4, 'sticks/planks/arrows/stone bricks craft x4');
+  const sword = matchRecipe(gridFromPattern(['D', 'D', 'S'], { D: B.IT_DIAMOND, S: B.IT_STICK }));
+  check(sword !== null && sword.out.type === B.IT_SWORD_D && sword.out.count === 1, 'diamond sword yields 1');
+  check(sword !== null && sword.out.dur === B.durabilityFor(B.IT_SWORD_D), 'crafted tool carries fresh durability');
+}
+
+/* —— 9. 9⇄块双向（含 lapis 契约依赖的旧 cost 形状）—— */
+{
+  const pairs: Array<[number, number, number]> = [
+    [B.IRON_BLOCK, B.IT_IRON_INGOT, 1], [B.GOLD_BLOCK, B.IT_GOLD_INGOT, 1],
+    [B.DIAMOND_BLOCK, B.IT_DIAMOND, 1], [B.COPPER_BLOCK, B.IT_COPPER_INGOT, 1],
+    [B.EMERALD_BLOCK, B.IT_EMERALD, 1], [B.LAPIS_BLOCK, B.IT_LAPIS, 1],
+  ];
+  for (const [block, ingot] of pairs) {
+    const compact = find(block);
+    check(compact.kind === 'shaped' && compact.pattern!.length === 3
+      && compact.pattern!.every(row => row.length === 3 && !row.includes(' ')),
+      `9x -> ${block} is the official full 3x3 shaped`);
+    const g = gridFromPattern(compact.pattern!, compact.key!);
+    check(matchRecipe(g)?.out.type === block && matchRecipe(g)!.out.count === 1, `9 ingots -> 1 ${block}`);
+    const decomp = find(ingot, 9);
+    check(decomp.kind === 'shapeless' && decomp.ingredients!.length === 1 && decomp.ingredients![0] === block
+      && decomp.cost.length === 1 && decomp.cost[0][0] === block && decomp.cost[0][1] === 1,
+      `1 ${block} -> 9 ${ingot} is shapeless with legacy cost shape`);
+    const g2 = empty();
+    put(g2, 4, block);
+    check(matchRecipe(g2)?.out.type === ingot && matchRecipe(g2)!.out.count === 9, `${block} -> 9 ingots anywhere`);
+  }
+  const lapisCompact = find(B.LAPIS_BLOCK);
+  check(lapisCompact.n === 1 && lapisCompact.cost.length === 1 && lapisCompact.cost[0][0] === B.IT_LAPIS && lapisCompact.cost[0][1] === 9,
+    'lapis compact keeps legacy cost [[IT_LAPIS,9]] (test/contracts/lapis.ts depends on it)');
+}
+
+/* —— 10. 消耗正确（每格 -1、清空置 null、耗尽拒绝）与连续合成上限 —— */
+{
+  const g = empty();
+  put(g, 0, B.PLANKS, 3);
+  put(g, 3, B.PLANKS, 2); // 木棍：两格竖排
+  check(matchRecipe(g)?.out.type === B.IT_STICK, 'two plank cells vertically = sticks');
+  check(countCraftable(g, 64) === 2, 'material-limited crafts = min(3,2) = 2');
+  check(consumeGridOnce(g) === true && g[0]!.count === 2 && g[3]!.count === 1, 'consume decrements every occupied cell by 1');
+  check(consumeGridOnce(g) === true && g[0]!.count === 1 && g[3] === null, 'cell cleared when count reaches 0');
+  check(consumeGridOnce(g) === false, 'third craft refused (remaining bbox 1x1 != 1x2)');
+  const gFull = empty();
+  for (let i = 0; i < 9; i++) put(gFull, i, B.IT_IRON_INGOT, 9);
+  check(countCraftable(gFull, 64) === 9, '9x9 ingots craft 9 blocks (materials bind before the 64 cap)');
+  const gStick = empty();
+  put(gStick, 0, B.PLANKS, 64);
+  put(gStick, 3, B.PLANKS, 64);
+  check(countCraftable(gStick, 64) === 16, 'shift-craft cap: 64 output items = 16 stick crafts');
+  check(countCraftable(gStick, 8) === 2, 'limit parameter respected (8 sticks = 2 crafts)');
+  const gLapis = empty();
+  put(gLapis, 4, B.LAPIS_BLOCK, 64);
+  check(countCraftable(gLapis, 64) === 7, '64 lapis blocks -> 7 crafts (7x9 = 63 <= 64 output cap)');
+  check(consumeGridOnce(g) === false && g[0]!.count === 1, 'materials exhausted: consume refuses and leaves the grid untouched');
+}
+
+/* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
+{
+  const book = recipeBookState();
+  check(book.count === RECIPES.length && book.count === 61, 'recipe book lists every recipe (unlock simplified to all-visible)');
+  check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
+    && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
+    'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');
+  const st0 = craftTableState();
+  check(st0.open === false && st0.grid.length === 9 && st0.grid.every(s => s === null) && st0.result === null,
+    'craftTableState starts closed with an empty grid');
+  craftTableUiPut(0, B.PLANKS, 1);
+  craftTableUiPut(3, B.PLANKS, 1);
+  const st1 = craftTableState();
+  check(st1.grid[0]?.type === B.PLANKS && st1.grid[3]?.type === B.PLANKS, 'craftTableUiPut places stacks into the 3x3');
+  check(st1.result !== null && st1.result!.type === B.IT_STICK && st1.result!.count === 4,
+    'craftTableState.result is the live matchRecipe derivation (sticks)');
+}
+
+rmSync(bundlePath, { force: true });
+rmSync(entryPath, { force: true });
+console.log(JSON.stringify({ checks, recipes: RECIPES.length, status: 'PASS' }));

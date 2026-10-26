@@ -593,6 +593,30 @@ export const tileAvg: number[] = []; // average color per tile for particles
     if (x === 0 || y === 0 || x === 15 || y === 15) return cl2([26, 54, 128], n);
     return cl2([38 + cell * 0.5, 86 + cell * 0.5, 200 + cell * 0.4], n);
   });
+  /* 83 工作台顶面（木板底 + 3×3 合成网格线）/ 84 工作台侧面（木板 + 工具图案简化为锯与锤色块）
+     / 85 工作台正面（同侧面 + 锯图案）。官方外观：顶面网格、侧面锯与锤。 */
+  const craftWood = (x: number, y: number, R: () => number): Pixel => {
+    const grain = hash2(x, y >> 2, 87) * 16 - 8;
+    const n = (R() - 0.5) * 10;
+    return cl2([164 + grain, 130 + grain, 80 + grain], n);
+  };
+  paintTile(83, (x, y, R) => {
+    const grid = (x === 5 || x === 10 || y === 5 || y === 10) && x >= 2 && x <= 13 && y >= 2 && y <= 13;
+    if (grid) return cl2([96, 74, 44], (R() - 0.5) * 8);            // 网格深缝
+    if (x < 2 || x > 13 || y < 2 || y > 13) return cl2([120, 92, 54], (R() - 0.5) * 10); // 外框
+    return craftWood(x, y, R);
+  });
+  paintTile(84, (x, y, R) => {
+    // 侧面：上半锯（浅银斜纹）+ 下半锤柄暗示
+    if (y >= 3 && y <= 6 && x >= 4 && x <= 11 && ((x + y) & 1) === 0) return cl2([196, 198, 204], (R() - 0.5) * 8); // 锯齿
+    if (y >= 9 && y <= 12 && x >= 6 && x <= 9) return cl2([110, 74, 42], (R() - 0.5) * 8);  // 锤头暗块
+    return craftWood(x, y, R);
+  });
+  paintTile(85, (x, y, R) => {
+    // 正面：横向锯身（银灰横条 + 深色锯口）
+    if (y >= 4 && y <= 7 && x >= 3 && x <= 12) return y === 7 ? cl2([70, 52, 34], (R() - 0.5) * 8) : cl2([188, 190, 196], (R() - 0.5) * 8);
+    return craftWood(x, y, R);
+  });
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风
