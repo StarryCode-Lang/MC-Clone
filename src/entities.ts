@@ -24,6 +24,7 @@ import { blockLoot } from './mining';
 import { achvKill } from './achievements';
 import { explodeAt } from './explosion';
 import { bumpStat } from './stats';
+import { achvRide } from './achievements';
 import { ENCH_LOOTING, enchListLevel } from './enchants';
 import { selIdx, slots } from './inventory';
 import { findPath } from './pathfind';
@@ -634,6 +635,7 @@ export function mountMob(m: Mob): boolean {
   m.moving = false;
   m.aiState = 'idle';
   sndMobAt(m.type, m.pos.x, m.pos.y + 1, m.pos.z, 0.8);
+  achvRide(m.type); // 成就（D47）：骑乘
   return true;
 }
 /** 下载具：玩家挪到载具侧旁并给一点弹出速度。 */

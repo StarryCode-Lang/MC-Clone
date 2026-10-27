@@ -5,11 +5,13 @@
  */
 import {
   BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
-  isRedstonePart, isLever, isButton, RS_LAMP_LIT, TNT, rsSourcePower,
+  isRedstonePart, isLever, isButton, RS_LAMP_LIT, TNT, NOTE_BLOCK, DOOR_IRON_OPEN, rsSourcePower,
   leverToggled, buttonPressed, buttonReleased,
 } from './blocks';
 import { getBlock, setBlock } from './world';
 import { igniteTnt } from './tnt';
+import { playNoteBlock } from './notes';
+import { achvIronDoor } from './achievements';
 import { player } from './player';
 import { mobs } from './entities';
 import { isPlate, platePressed } from './blocks';
@@ -88,13 +90,16 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
       }
       if (!changes.length) break;
       for (const ch of changes) { setBlock(ch.x, ch.y, ch.z, ch.to); redstoneStats.changes++; }
+      for (const ch of changes) { if (ch.to === DOOR_IRON_OPEN) achvIronDoor(); }
       changed = true;
       unstable = pass === MAX_PASSES - 1; // 最后一轮仍在变 → 视为振荡（火把钟）
-      // TNT 红石点火（D31）：电源/亮灯/带电线 6 邻有 TNT → 点燃（igniteTnt 幂等去重）
+      // TNT 红石点火（D31）+ 音符盒触发（D46，供电沿发声；音高由 Y 位置近似官方调音）
       for (const c of cells) {
         if (rsSourcePower(c.t) > 0 || c.t === RS_LAMP_LIT || (power.get(c.k) || 0) > 0) {
           for (const [dx, dy, dz] of NEIGHBORS) {
-            if (getBlock(c.x + dx, c.y + dy, c.z + dz) === TNT) igniteTnt(c.x + dx, c.y + dy, c.z + dz);
+            const nb = getBlock(c.x + dx, c.y + dy, c.z + dz);
+            if (nb === TNT) igniteTnt(c.x + dx, c.y + dy, c.z + dz);
+            else if (nb === NOTE_BLOCK) playNoteBlock(((c.y + dy) % 25) / 25);
           }
         }
       }

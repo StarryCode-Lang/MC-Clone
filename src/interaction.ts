@@ -1,6 +1,7 @@
 import { IT_ARROW, SOLID, LAVA, ITEM_FRAME, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
+import { achvDrinkPotion, achvTnt } from './achievements';
 import { getRiding, mountMob } from './entities';
 import { effectAmp, effectRemaining } from './effects';
 import { playNoteBlock, toggleJukebox } from './notes';
@@ -480,6 +481,7 @@ export function updateInteraction(dt: number) {
       if (foodIt.heal) player.health = 20;
       // 官方 Food：生鸡肉 30% 饥饿、腐肉 80% 饥饿、毒马铃薯 60% 中毒、金苹果再生 II + 吸收
       for (const e of rollFoodEffects(foodIt)) addEffect(e.id, e.seconds, e.amp ?? 0);
+      if (foodIt.kind.startsWith('potion') || foodIt.kind.startsWith('bottle')) achvDrinkPotion(); // 成就（D47）：药水
       consumeSlot(held!);
       playNoise(0.09, 'lowpass', 700, 0.09);
       swing(); updateHotbar(); updateHeld();
@@ -613,6 +615,7 @@ export function updateInteraction(dt: number) {
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === TNT) {
         // TNT（D31）：右键点燃（无打火石边界）；引信 4s 后爆炸（tnt.ts）
         igniteTnt(target.x, target.y, target.z);
+        achvTnt(); // 成就（D47）：点燃 TNT
         placeTimer = 0.4;
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && (target.b === DOOR_WOOD || target.b === DOOR_WOOD_OPEN)) {

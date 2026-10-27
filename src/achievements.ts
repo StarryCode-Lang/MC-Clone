@@ -24,6 +24,12 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'cowTipper', zh: '皮革', en: 'Cow Tipper' },
   { id: 'monsterHunter', zh: '猎杀怪物', en: 'Monster Hunter' },
   { id: 'enchanter', zh: '附魔师', en: 'Enchanter' },
+  // —— 批 I（D47）成就扩展 II ——
+  { id: 'tntIgnited', zh: '点燃 TNT', en: 'Boom Goes the TNT' },
+  { id: 'potionDrinker', zh: '干杯', en: 'A Furious Cocktail' },
+  { id: 'pigRider', zh: '当猪骑士', en: 'When Pigs Fly' },
+  { id: 'boatRider', zh: '扬帆起航', en: 'Setting Sail' },
+  { id: 'ironDoorOpened', zh: '红石开门', en: 'Iron Belly' },
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -64,6 +70,14 @@ export function achvKill(type: string): void {
 export function achvEnchant(): void { unlock('enchanter'); }
 /** 打开背包（menus 调用）。 */
 export function achvOpenInventory(): void { unlock('takingInventory'); }
+/** 点燃 TNT（interaction 调用）。 */
+export function achvTnt(): void { unlock('tntIgnited'); }
+/** 喝下药水（进食结算）。 */
+export function achvDrinkPotion(): void { unlock('potionDrinker'); }
+/** 骑上鞍猪 / 乘船（mountMob 调用）。 */
+export function achvRide(kind: string): void { unlock(kind === 'boat' ? 'boatRider' : 'pigRider'); }
+/** 红石开启铁门（redstone 变更应用时）。 */
+export function achvIronDoor(): void { unlock('ironDoorOpened'); }
 
 /** 测试钩子：清空解锁状态。 */
 export function resetAchievements(): void { unlocked.clear(); }
