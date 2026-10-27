@@ -158,8 +158,10 @@ const EXPECTED: Array<[number, number]> = [
   [B.IT_HELMET, 1], [B.IT_CHESTPLATE, 1], [B.IT_IRON_LEGGINGS, 1], [B.IT_IRON_BOOTS, 1],
   [B.IT_GOLD_HELMET, 1], [B.IT_GOLD_CHESTPLATE, 1], [B.IT_GOLD_LEGGINGS, 1], [B.IT_GOLD_BOOTS, 1],
   [B.IT_DIAMOND_HELMET, 1], [B.IT_DIAMOND_CHESTPLATE, 1], [B.IT_DIAMOND_LEGGINGS, 1], [B.IT_DIAMOND_BOOTS, 1],
+  // —— Day22 食物深度 3 条（南瓜派/蛋糕/金胡萝卜）——
+  [B.IT_PUMPKIN_PIE, 1], [B.IT_CAKE, 1], [B.IT_GOLDEN_CARROT, 1],
 ];
-check(RECIPES.length === 98, `recipe count preserved: 98 (93 + Day8 crops 5) (got ${RECIPES.length})`);
+check(RECIPES.length === 101, `recipe count preserved: 101 (93 + Day8 crops 5 + Day22 foods 3) (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -333,7 +335,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 98, 'recipe book lists every recipe (unlock simplified to all-visible)');
+  check(book.count === RECIPES.length && book.count === 101, 'recipe book lists every recipe (unlock simplified to all-visible)');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');

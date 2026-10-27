@@ -733,6 +733,22 @@ export function updateMobs(dt: number) {
         if (m.health <= 0 && m.dying === undefined) { m.burned = true; killMob(m); }
       }
     }
+    // 村民避敌（Day20 AI 深化）：8 格内出现敌对生物 → 逃离（共用 flee 通道，0.5s 节流扫描）
+    if (m.type === 'villager') {
+      m.losTick = (m.losTick ?? 0) - dt;
+      if (m.losTick <= 0) {
+        m.losTick = 0.5;
+        for (const o of mobs) {
+          if (!o.hostile || o.dying !== undefined) continue;
+          const d2 = (o.pos.x - m.pos.x) ** 2 + (o.pos.y - m.pos.y) ** 2 + (o.pos.z - m.pos.z) ** 2;
+          if (d2 < 64) {
+            m.flee = 2.5;
+            if (!m.detourT) m.yaw = Math.atan2(m.pos.x - o.pos.x, m.pos.z - o.pos.z); // 背向敌对生物
+            break;
+          }
+        }
+      }
+    }
     // —— 敌对生物 AI（僵尸追击近战 / 骷髅保持距离射箭；白天日光燃烧）——
     // 状态：idle / wander / chase / attack。追击与攻击都要求视线（hasLOS）：
     // 官方僵尸不能穿墙造成伤害，骷髅必须看到目标才射箭。

@@ -28,6 +28,7 @@ const steps = [
   ['战斗保护附魔契约（Day15+24）', 'node', ['test/contracts/enchant_combat.ts']],
   ['苦力怕契约（Day14）', 'node', ['test/contracts/creeper.ts']],
   ['展示框/成就/雷暴契约（Day16-18）', 'node', ['test/contracts/batchc.ts']],
+  ['命令/食物/性能守护契约（Day19-22+29）', 'node', ['test/contracts/batchd.ts']],
   ['物品转移与合成事务', 'node', ['tools/stack_ops_test.mjs']],
   ['存档事务与并发修订', 'node', ['tools/save_transaction_test.mjs']],
   ['存档编解码与校验', 'node', ['tools/save_roundtrip_test.mjs']],

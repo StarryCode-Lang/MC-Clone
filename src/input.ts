@@ -8,6 +8,7 @@ import { spawnDrop } from './fx';
 import { KEY_ALIAS, keys, player } from './player';
 import { selIdx, selectSlot, slots, updateHeld, updateHotbar } from './inventory';
 import { closeInventory, invOpen, openInventory, setCreative, showToast } from './creative';
+import { openCmdBar } from './commands';
 import { mapOpen, toggleMap } from './map';
 import { _setPlaceTimer, camDir, fireHeldBow } from './interaction';
 import { chestOpen, closeChest } from './chest';
@@ -195,6 +196,7 @@ document.addEventListener('keydown', e => {
     }
   }
   if (/^Digit[1-9]$/.test(code)) { selectSlot(parseInt(code[5]) - 1); return; }
+  if (code === 'Slash' && locked && !e.repeat) { e.preventDefault(); openCmdBar(); return; } // 命令条（Day21）
   if (code === 'KeyV' && locked) { setCreative(!creative); return; }
   if (code === 'KeyE' && locked) {
     if (creative) openInventory();

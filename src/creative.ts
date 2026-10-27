@@ -315,6 +315,8 @@ export function setCreative(on: boolean) {
   showToast(creative ? T('toastCreative') : T('toastSurvival'));
   sndClick();
 }
+// /gamemode 命令的落地钩子（commands.ts 不反向 import creative 以免成环；Day21）
+(globalThis as Record<string, unknown>).__setGameMode = setCreative;
 
 export function makePixIcon(map: string[], colors: Record<string, string>, half = false, scale = 2) {
   const h = map.length, w = map[0].length, s = scale;

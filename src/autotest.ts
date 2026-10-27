@@ -1,6 +1,6 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setFlying, _setLastPC, _setPendingIdx, creative, dayTime, settings } from './config';
-import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
+import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -1281,7 +1281,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 98 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 101 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1299,10 +1299,14 @@ export function createAutotest(): (() => Promise<void>) | null {
       closeEnchanting();
       const book = slots.find(s => s?.type === IT_ENCH_BOOK);
       const bookEnch = book?.ench ?? [];
-      // 铁砧应用：按书的附魔选对应工具（锋利/抢夺→剑、效率/时运/精准→镐、保护→胸甲、耐久/修补→镐）
+      // 铁砧应用：按书的附魔选对应装备（Day15+24 扩展：火附加/击退→剑、力量/冲击/火矢→弓、
+      // 保护系→胸甲、摔落缓冲→铁靴、水下呼吸→铁盔；锋利/抢夺→剑、效率/时运/精准/耐久/修补→镐）
       const applicable = (id0: number): { type: number; dur: number } =>
-        (id0 === 0 || id0 === 6) ? { type: IT_SWORD_W, dur: 59 }
-        : id0 === 2 ? { type: IT_CHESTPLATE, dur: 240 }
+        (id0 === 0 || id0 === 6 || id0 === 8 || id0 === 9) ? { type: IT_SWORD_W, dur: 59 }
+        : (id0 === 10 || id0 === 11 || id0 === 12) ? { type: IT_BOW, dur: 384 }
+        : (id0 === 2 || id0 === 13 || id0 === 14 || id0 === 15) ? { type: IT_CHESTPLATE, dur: 240 }
+        : id0 === 16 ? { type: IT_IRON_BOOTS, dur: 195 }
+        : id0 === 17 ? { type: IT_HELMET, dur: 165 }
         : { type: IT_PICK_W, dur: 59 };
       let applied = false, dbg = '';
       if (book && bookEnch.length >= 1) {

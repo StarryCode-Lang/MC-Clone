@@ -361,7 +361,8 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_CAKE]: { name: '蛋糕', en: 'Cake', kind: 'cake', col: 0xf0ead8, noMine: true, food: 14, sat: 2.8, maxStack: 1 },
   [IT_PUMPKIN_PIE]: { name: '南瓜派', en: 'Pumpkin Pie', kind: 'pumpkinPie', col: 0xd8963a, noMine: true, food: 8, sat: 4.8 },
   [IT_BEETROOT_SOUP]: { name: '甜菜汤', en: 'Beetroot Soup', kind: 'stew', col: 0xb04050, noMine: true, food: 6, sat: 7.2, maxStack: 1 },
-  [IT_GOLDEN_CARROT]: { name: '金胡萝卜', en: 'Golden Carrot', kind: 'gcarrot', col: 0xf0c040, noMine: true, food: 6, sat: 14.4 },
+  [IT_GOLDEN_CARROT]: { name: '金胡萝卜', en: 'Golden Carrot', kind: 'gcarrot', col: 0xf0c040, noMine: true, food: 6, sat: 14.4,
+    effects: [{ id: 'absorption', chance: 1, seconds: 40, amp: 0 }] }, // 官方：吸收 I（0:40，4 点吸收）
   // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——
   // 官方数值出处：minecraft.wiki/w/Beetroot（甜菜根恢复 1 饥饿 / 0.4 饱和度）、
   // /w/Melon（西瓜片恢复 2 饥饿 / 1.2 饱和度）、/w/Sugar、/w/Paper。
