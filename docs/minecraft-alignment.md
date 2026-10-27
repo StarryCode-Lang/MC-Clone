@@ -175,3 +175,10 @@ node test/fantasy_viewpoints_audit.mjs
 - [Updated Touch Controls Feedback](https://feedback.minecraft.net/hc/en-us/community/posts/4681918652045-Updated-Touch-Controls-Feedback-Bedrock-Beta)：官方“满推摇杆触发疾跑”等触控选项说明。
 
 上述词条用于校准材质命名、交互方向和后续系统边界。酿造与命令的完整原版系统仍未实现，红石只有 I 阶段（线／火把／灯／拉杆／按钮），村民交易只有三职业新手级；当前已有功能以代码和测试为准，没有把“查阅词条”描述成完整原版实现。
+- [Creeper](https://minecraft.wiki/w/Creeper)：苦力怕 HP **20**、索敌 Follow range **16** 格、与玩家 ≤**3** 格停步点燃（嘶嘶 + 膨胀白闪）、引信 **1.5s**（30 tick）后爆炸、玩家离开约 **7** 格引信复位；爆炸威力 **3**；无甲点爆最大伤害 Java 简单 22.5 / 普通 43 / 困难 64.5、随距离线性衰减；掉落 **0–2 火药**（抢夺每级 +1，上限 5）；被骷髅箭击杀掉落**音乐唱片**；自爆非玩家击杀不给经验（本项目曲线端点与衰减按此实装，方块破坏为威力 3 球体、约 1/3 掉落，跳过基岩/黑曜石/水/熔岩）。
+- [Enchanting/Levels](https://minecraft.wiki/w/Enchanting/Levels)：附魔花费区间表（min_cost/max_cost），同一附魔的相邻等级区间可重叠、重叠段取可得的最高级（本项目 COST_RANGES 与 enchantLevelForCost 按此语义）。新增战斗/保护系：火附加 I 10-60/II 30-80、击退 I 5-55/II 25-75、力量 I 1-16…V 41-56、冲击 I 12-37/II 32-57、火矢 20-50、防火 I 10-18…IV 34-42、爆炸保护 I 5-13…IV 29-37、弹射物保护 I 3-9…IV 21-27、摔落缓冲 I 5-11…IV 23-29、水下呼吸 I 10-40/II 20-50/III 30-60。
+- [Armor#Enchantments](https://minecraft.wiki/w/Armor)：保护系 EPF 体系——总 EPF = Σ(每件护甲上每个保护系附魔的 因子×等级)，**上限 20**，减伤 = EPF × **4%**；因子：保护 1（对一切伤害）、防火/爆炸保护/弹射物保护 2（仅对应伤害类型）、摔落缓冲 3（仅摔落）；EPF 减伤与护甲点数减伤**相乘**（两套独立计算）。保护/防火/爆炸保护/弹射物保护四者互斥。
+- [Power](https://minecraft.wiki/w/Power)：力量箭伤倍率 = 1 + 25%×(等级+1)（I 150% … V 250%），随蓄力线性生效；等级 0（未附魔）恒为 1。
+- [Flame](https://minecraft.wiki/w/Flame)：火矢命中点燃 **5 秒**。[Fire Aspect](https://minecraft.wiki/w/Fire_Aspect)：火附加点燃 **4 秒 × 等级**（本项目对一切生物生效，0.5s 1 点燃烧伤害）。[Knockback](https://minecraft.wiki/w/Knockback)/[Punch](https://minecraft.wiki/w/Punch)：击退/冲击每级 +1 击退强度（本项目近战击退系数 9+4.5×级、箭矢 6+3×级，为既有基线的线性外推）。[Respiration](https://minecraft.wiki/w/Respiration)：水下呼吸每级延长 15s（本项目氧气消耗速率 ÷(1+等级)，基础 15s）。
+
+上述词条用于校准苦力怕数值、附魔花费区间与 EPF 减伤。边界：苦力怕爆炸的方块破坏是简化球体（无遮挡率/曝光率计算），水中爆炸不衰减伤害；EPF 未实现防火的抗燃烧时长缩短与水下呼吸的溺水免伤概率；唱片只有骷髅箭杀苦力怕一个来源。
