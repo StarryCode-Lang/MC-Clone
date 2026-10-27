@@ -162,14 +162,15 @@ check(kinds(ENCH_LOOTING).join() === 'sword', 'looting applies to swords only');
 for (const k of ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'helmet', 'chestplate', 'leggings', 'boots']) {
   check(kinds(ENCH_MENDING).includes(k), `mending applies to durable kind ${k}`);
 }
-check(ENCHANTS.reduce((a, d) => a + d.weight, 0) === 42,
-  'weight pool sums to 42 (10+10+10+5 original + 2+1+2+2 new)');
+check(ENCHANTS.reduce((a, d) => a + d.weight, 0) === 85,
+  'weight pool sums to 85 (42 original + 43 Day15+24: 火附加2/击退5/力量10/冲击2/火矢2/防火5/爆炸5/弹射物5/摔落5/呼吸2)');
 check(TREASURE_ENCHANTS.has(ENCH_MENDING) && TREASURE_ENCHANTS.size === 1,
   'mending is the only treasure enchantment (not receivable from the table)');
 check(enchantsConflict(ENCH_FORTUNE, ENCH_SILK_TOUCH) && !enchantsConflict(ENCH_FORTUNE, ENCH_LOOTING)
   && !enchantsConflict(ENCH_FORTUNE, ENCH_FORTUNE), 'exclusive group: fortune <-> silk touch only');
-check(ENCH_EXCLUSIVE_GROUPS.length === 1 && ENCH_EXCLUSIVE_GROUPS[0].includes(ENCH_FORTUNE)
-  && ENCH_EXCLUSIVE_GROUPS[0].includes(ENCH_SILK_TOUCH), 'exclusive group table reserves room for protection family');
+check(ENCH_EXCLUSIVE_GROUPS.length === 2 && ENCH_EXCLUSIVE_GROUPS[0].includes(ENCH_FORTUNE)
+  && ENCH_EXCLUSIVE_GROUPS[0].includes(ENCH_SILK_TOUCH)
+  && ENCH_EXCLUSIVE_GROUPS[1].length === 4, 'exclusive groups: fortune/silk + protection family (Day15+24)');
 
 /* —— 花费区间端点（Receivable enchantments 表；注入整数成本覆盖两端）—— */
 check(enchantLevelForCost(ENCH_FORTUNE, 14) === 0 && enchantLevelForCost(ENCH_FORTUNE, 15) === 1

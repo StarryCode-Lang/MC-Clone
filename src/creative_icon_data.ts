@@ -484,6 +484,12 @@ ITEM_MAPS.dyeLightBlue = ITEM_MAPS.dye; ITEM_MAPS.dyePurple = ITEM_MAPS.dye; ITE
 ITEM_MAPS.dyePink = ITEM_MAPS.dye; ITEM_MAPS.dyeBrown = ITEM_MAPS.dye; ITEM_MAPS.dyeBlack = ITEM_MAPS.dye;
 ITEM_MAPS.dyeGray = ITEM_MAPS.dye; ITEM_MAPS.dyeLightGray = ITEM_MAPS.dye; ITEM_MAPS.dyeBlue = ITEM_MAPS.dye;
 ITEM_MAPS.redstone = ITEM_MAPS.glowDust;
+ITEM_MAPS.gunpowder = ITEM_MAPS.glowDust;
+ITEM_MAPS.disc = ITEM_MAPS.gem;
+ITEM_MAPS.stew = ITEM_MAPS.bucket;
+ITEM_MAPS.cake = ITEM_MAPS.bread;
+ITEM_MAPS.pumpkinPie = ITEM_MAPS.bread;
+ITEM_MAPS.gcarrot = ITEM_MAPS.carrot;
 // 皮革：不规则的皮片轮廓（牛掉落，无食物属性）
 ITEM_MAPS.leather = [
   '............',
@@ -627,6 +633,12 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   dyeGray: { X: '#58585c', x: '#7c7c80' }, dyeLightGray: { X: '#8e8e88', x: '#b4b4ae' },
   dyeBlue: { X: '#2a52c0', x: '#5078e0' },
   redstone: { X: '#d02020', x: '#ff5050' },
+  gunpowder: { X: '#7a7a7a', x: '#9a9a9a' },
+  disc: { X: '#2a2a30', x: '#60d0d0' },
+  stew: { X: '#c8a06a', x: '#8a5a3a', W: '#7a4a2a' },
+  cake: { X: '#f0ead8', x: '#e0d0c0' },
+  pumpkinPie: { X: '#d8963a', x: '#f0b860' },
+  gcarrot: { X: '#f0c040', x: '#ffe080' },
   ingotG: { X: '#f2c53d', x: '#ffe98a', o: '#b8912a' },
   ingotC: { X: '#e08040', x: '#f4b084', o: '#a05828' },
   hoe: { X: '#9a6b39', x: '#c49a5f', H: '#5a3a1a' },

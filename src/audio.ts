@@ -174,6 +174,7 @@ export function sndMob(type: string, v?: number) {
   else if (type === 'cow') playTone(150, 0.34, 'sawtooth', vol, 105);
   else if (type === 'chicken') { playTone(640, 0.07, 'square', vol * 0.7); setTimeout(() => playTone(560, 0.08, 'square', vol * 0.6), 110); }
   else if (type === 'villager') playTone(210, 0.24, 'triangle', vol, 158);
+  else if (type === 'creeper') playNoise(vol * 2.4, 'highpass', 2800, 0.5, 1.2, 900); // 点燃嘶嘶（官方 hiss：白噪声拉高）
 }
 /** 位置化的生物叫声：按到听者的距离衰减，超出 16 格直接不发声 */
 export function sndMobAt(type: string, x: number, y: number, z: number, v = 1) {

@@ -681,6 +681,15 @@ export const tileAvg: number[] = []; // average color per tile for particles
   });
   buttonTile(125, [164, 130, 80]);
   buttonTile(126, [122, 122, 126]);
+  /* 127 展示框（图集末槽）：四边木框 + 中心全透明（展示物品由运行时贴精灵）。 */
+  paintTile(127, (x, y, R) => {
+    const border = x <= 1 || x >= 14 || y <= 1 || y >= 14;
+    const inner = x === 2 || x === 13 || y === 2 || y === 13;
+    const n = (R() - 0.5) * 10;
+    if (border) return cl2([150, 112, 62], n);
+    if (inner) return cl2([112, 82, 46], n);
+    return [0, 0, 0, 0];
+  });
   /* —— Day8 新作物贴图 104-118（图集 8×16=128 槽的 104-118，仍余 119-127）——
      104 甘蔗（带节青绿蔗茎）/ 105-108 甜菜根 4 age / 109 西瓜侧面 / 110 西瓜顶面 /
      111-114 西瓜茎 4 外观阶段（age 0-1/2-3/4-6/7）/ 115-118 南瓜茎 4 外观阶段。 */

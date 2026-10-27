@@ -6,7 +6,7 @@ import { isPlant } from './blocks';
  */
 import * as THREE from 'three';
 import { EYE, PH, PW, curBright, reducedMotion } from './config';
-import { CANDLE, TORCH, isBlockItem, isItem, isTorch } from './blocks';
+import { CANDLE, TORCH, IT_DISC, isBlockItem, isItem, isTorch } from './blocks';
 import { tileAvg } from './atlas';
 import { chunks, ckey, getBlock } from './world';
 import { matOpaque, uLightsUniform } from './mesher';
@@ -254,7 +254,7 @@ export function updateDrops(dt: number, now: number) {
 /* —— 箭矢/投掷物实体：抛物线飞行；箭造成伤害，雪球/鸡蛋/珍珠带专属效果 ——
  * 几何与材质共享，Mesh 池化（箭与投掷物形状不同，各自一套池）。 */
 type ProjectileKind = 'snowball' | 'egg' | 'pearl';
-interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg: number; life: number; hostile?: boolean; kind?: ProjectileKind }
+interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg: number; life: number; hostile?: boolean; kind?: ProjectileKind; kb?: number; fire?: number }
 const arrows: Projectile[] = [];
 export function projectileCount() { return arrows.length; }
 const ARROW_GEO = new THREE.BoxGeometry(0.05, 0.05, 0.55);
@@ -297,12 +297,14 @@ function safeTeleport(x: number, y: number, z: number) {
   for (const [cx, cy, cz] of candidates) if (canStandAt(cx, cy, cz)) { player.pos.set(cx, cy, cz); return true; }
   return false;
 }
-export function spawnArrow(x: number, y: number, z: number, vx: number, vy: number, vz: number, dmg: number, hostile = false) {
+export function spawnArrow(x: number, y: number, z: number, vx: number, vy: number, vz: number, dmg: number, hostile = false,
+  opts?: { kb?: number; fire?: number }) {
   const m = acquireProjMesh(arrowMeshPool, ARROW_GEO, hostile ? ARROW_MAT_HOSTILE : ARROW_MAT_PLAYER);
   m.position.set(x, y, z);
   m.rotation.set(0, 0, 0);
   scene.add(m);
-  arrows.push({ mesh: m, vx, vy, vz, dmg, life: 12, hostile }); // hostile=true：骷髅射出，会伤害玩家
+  // kb = 命中击退强度（冲击附魔）；fire = 命中点燃秒数（火矢）。骷髅箭不带。
+  arrows.push({ mesh: m, vx, vy, vz, dmg, life: 12, hostile, kb: opts?.kb, fire: opts?.fire });
 }
 /* 投掷物：雪球=击退、鸡蛋=1/8 孵小鸡、末影珍珠=落点传送 */
 export function throwProj(kind: ProjectileKind) {
@@ -370,10 +372,17 @@ export function updateArrows(dt: number) {
         if (kind === 'arrow') {
           m.health -= a.dmg; m.hurtT = 0.35; m.flee = 3.5; m.moving = true;
           const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));
-          m.kbx = a.vx / dl * 6; m.kbz = a.vz / dl * 6; m.kbT = 0.4;
+          const kb = a.kb ?? 6;
+          m.kbx = a.vx / dl * kb; m.kbz = a.vz / dl * kb; m.kbT = 0.4;
           m.vel.y = Math.max(m.vel.y, 3);
+          if (a.fire) m.fireT = Math.max(m.fireT ?? 0, a.fire); // 火矢点燃
           sndHurt(0.5); sndMobAt(m.type, m.pos.x, m.pos.y + 0.6, m.pos.z, 0.7);
-          if (m.health <= 0 && m.dying === undefined) killMob(m);
+          if (m.health <= 0 && m.dying === undefined) {
+            // 官方：被骷髅箭击杀的苦力怕掉落音乐唱片
+            const disc = m.type === 'creeper' && a.hostile === true;
+            killMob(m);
+            if (disc) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_DISC);
+          }
         } else { // 投掷物：仅击退（雪球重击退，珍珠附带传送）
           const kb = kind === 'snowball' ? 5 : 3;
           const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));

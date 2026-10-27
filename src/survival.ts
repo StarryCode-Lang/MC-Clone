@@ -31,7 +31,7 @@ export function damage(n: number, cause: string) {
   if (armorApplies(cause) && armorPoints() > 0) {
     const broken = wearArmor(n);
     // 护甲点数减伤 × 保护附魔减伤（官方两套独立计算，结果相乘）
-    n = Math.max(0.5, Math.round(damageAfterArmor(n) * enchantProtectionMultiplier() * 2) / 2); // 半颗心（1 点）粒度
+    n = Math.max(0.5, Math.round(damageAfterArmor(n) * enchantProtectionMultiplier(cause) * 2) / 2); // 半颗心（1 点）粒度
     if (broken.length) {
       updateHeldArmorVisuals();
       playNoise(0.12, 'highpass', 1800, 0.1);

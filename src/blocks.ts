@@ -30,6 +30,7 @@ import {
   PUMPKIN_STEM4, PUMPKIN_STEM5, PUMPKIN_STEM6, PUMPKIN_STEM7,
   RS_WIRE, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE,
   PLATE_WOOD, PLATE_STONE, PLATE_WOOD_ON, PLATE_STONE_ON, isPlate, platePressed,
+  ITEM_FRAME, NOTE_BLOCK, JUKEBOX,
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
   isRedstoneWire, isRedstoneTorch, isLever, isButton, isRedstoneLamp, isRedstoneDetail, isRedstonePart,
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
@@ -67,6 +68,7 @@ export {
   PLATE_WOOD, PLATE_STONE, PLATE_WOOD_ON, PLATE_STONE_ON, isPlate, platePressed,
   PUMPKIN_STEM4, PUMPKIN_STEM5, PUMPKIN_STEM6, PUMPKIN_STEM7,
   RS_WIRE, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE,
+  ITEM_FRAME, NOTE_BLOCK, JUKEBOX,
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
   isRedstoneWire, isRedstoneTorch, isLever, isButton, isRedstoneLamp, isRedstoneDetail, isRedstonePart,
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
@@ -137,6 +139,11 @@ export const IT_DYE_PINK = 269, IT_DYE_BROWN = 270, IT_DYE_BLACK = 271, IT_DYE_G
 export const IT_DYE_LIGHT_GRAY = 273, IT_DYE_BLUE = 274;
 // —— 红石（Day11；红石粉暂为创造库来源，无红石矿石）——
 export const IT_REDSTONE = 282;
+// —— Day14 苦力怕掉落 ——
+export const IT_GUNPOWDER = 283;
+// —— Day16/25：唱片与食物深度物品（只能追加在末尾）——
+export const IT_DISC = 284;
+export const IT_MUSHROOM_STEW = 285, IT_CAKE = 286, IT_PUMPKIN_PIE = 287, IT_BEETROOT_SOUP = 288, IT_GOLDEN_CARROT = 289;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -348,6 +355,13 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_DYE_LIGHT_GRAY]: { name: '淡灰色染料', en: 'Light Gray Dye', kind: 'dyeLightGray', col: 0x8e8e88, noMine: true },
   [IT_DYE_BLUE]: { name: '蓝色染料', en: 'Blue Dye', kind: 'dyeBlue', col: 0x2a52c0, noMine: true },
   [IT_REDSTONE]: { name: '红石粉', en: 'Redstone Dust', kind: 'redstone', col: 0xd02020, noMine: true },
+  [IT_GUNPOWDER]: { name: '火药', en: 'Gunpowder', kind: 'gunpowder', col: 0x8a8a8a, noMine: true },
+  [IT_DISC]: { name: '音乐唱片', en: 'Music Disc', kind: 'disc', col: 0x2a2a30, noMine: true, maxStack: 1 },
+  [IT_MUSHROOM_STEW]: { name: '蘑菇煲', en: 'Mushroom Stew', kind: 'stew', col: 0xc8a06a, noMine: true, food: 6, sat: 7.2, maxStack: 1 },
+  [IT_CAKE]: { name: '蛋糕', en: 'Cake', kind: 'cake', col: 0xf0ead8, noMine: true, food: 14, sat: 2.8, maxStack: 1 },
+  [IT_PUMPKIN_PIE]: { name: '南瓜派', en: 'Pumpkin Pie', kind: 'pumpkinPie', col: 0xd8963a, noMine: true, food: 8, sat: 4.8 },
+  [IT_BEETROOT_SOUP]: { name: '甜菜汤', en: 'Beetroot Soup', kind: 'stew', col: 0xb04050, noMine: true, food: 6, sat: 7.2, maxStack: 1 },
+  [IT_GOLDEN_CARROT]: { name: '金胡萝卜', en: 'Golden Carrot', kind: 'gcarrot', col: 0xf0c040, noMine: true, food: 6, sat: 14.4 },
   // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——
   // 官方数值出处：minecraft.wiki/w/Beetroot（甜菜根恢复 1 饥饿 / 0.4 饱和度）、
   // /w/Melon（西瓜片恢复 2 饥饿 / 1.2 饱和度）、/w/Sugar、/w/Paper。
@@ -477,6 +491,10 @@ export const BLOCKS: Record<number, BlockDefinition> = {
   [PLATE_STONE]:     { name: '石质压力板', en: 'Stone Pressure Plate', tiles: [126, 126, 126, 126, 126, 126], drop: PLATE_STONE, hard: 0.5 },
   [PLATE_WOOD_ON]:   { name: '木质压力板', en: 'Wooden Pressure Plate', tiles: [125, 125, 125, 125, 125, 125], drop: PLATE_WOOD, hard: 0.5 },
   [PLATE_STONE_ON]:  { name: '石质压力板', en: 'Stone Pressure Plate', tiles: [126, 126, 126, 126, 126, 126], drop: PLATE_STONE, hard: 0.5 },
+  // 展示框（图集末槽 127：木框 + 透明中空）；音符盒/唱片机复用木板贴图（图集 128 槽已满，边界见日志）
+  [ITEM_FRAME]:  { name: '物品展示框', en: 'Item Frame', tiles: [127, 127, 127, 127, 127, 127], drop: ITEM_FRAME, hard: 0.25 },
+  [NOTE_BLOCK]:  { name: '音符盒', en: 'Note Block', tiles: [10, 10, 10, 10, 10, 10], drop: NOTE_BLOCK, hard: 0.8 },
+  [JUKEBOX]:     { name: '唱片机', en: 'Jukebox', tiles: [10, 10, 10, 10, 10, 10], drop: JUKEBOX, hard: 2 },
   [BUTTON_STONE_ON]: { name: '石制按钮', en: 'Stone Button', tiles: [126, 126, 126, 126, 126, 126], drop: BUTTON_STONE, hard: 0.5 },
   // —— 染料源花卉（Day9）：十字面植物，掉自身；世界生成在后续批次接入 ——
   [ALLIUM]:       { name: '绛紫花', en: 'Allium', tiles: [99, 99, 99, 99, 99, 99], drop: ALLIUM, hard: 0.05 },
@@ -546,7 +564,7 @@ export const OPAQUE = new Array(256).fill(0);
 for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, CHEST_PX, CHEST_NX, CHEST_NZ, FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE, WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7,
-  MELON, RS_LAMP, RS_LAMP_LIT]) OPAQUE[id] = 1;
+  MELON, RS_LAMP, RS_LAMP_LIT, NOTE_BLOCK, JUKEBOX]) OPAQUE[id] = 1; // 音符盒/唱片机（Day25 预注册，实心木块）
 export const SOLID = OPAQUE.slice();
 SOLID[LAVA] = 0; // 熔岩是流体，可以进入并受伤
 SOLID[GLASS] = 1; // 玻璃透明但可碰撞

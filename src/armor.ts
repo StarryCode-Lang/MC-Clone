@@ -11,7 +11,7 @@
  * 本模块只维护状态与纯函数，不直接碰 DOM / Three.js，便于契约测试直接调用。
  */
 import { ITEMS } from './blocks';
-import { ENCH_PROTECTION, ENCH_UNBREAKING, enchLevelOf, protectionMultiplier, unbreakingSave } from './enchants';
+import { ENCH_UNBREAKING, ENCH_RESPIRATION, enchLevelOf, epfFor, unbreakingSave, type DamageKind } from './enchants';
 import type { ItemStack } from './types';
 
 export const ARMOR_SLOT_COUNT = 4;
@@ -60,11 +60,21 @@ export function damageAfterArmor(damage: number, points = armorPoints(), toughne
 export function armorApplies(cause: string): boolean {
   return cause !== 'causeDrown' && cause !== 'causeStarve';
 }
-/** 附魔「保护」的额外减伤倍率（官方 EPF：每级 4%，四件合计上限 80%）。
- *  与护甲点数减伤**相乘**叠加（官方也是两套独立计算后再相乘）。 */
-export function enchantProtectionMultiplier(): number {
-  return protectionMultiplier(armorSlots.map(s => enchLevelOf(s, ENCH_PROTECTION)));
+/** survival.damage 的 cause 字符串 → EPF 伤害类别。 */
+export function causeDamageKind(cause: string): DamageKind {
+  if (cause === 'causeFire' || cause === 'causeLava') return 'fire';
+  if (cause === 'causeExplosion') return 'blast';
+  if (cause === 'causeArrow') return 'projectile';
+  if (cause === 'causeFall') return 'fall';
+  return 'generic';
 }
+/** 保护系附魔的额外减伤倍率（官方 EPF：Σ因子×等级 上限 20，减伤 = EPF × 4%）。
+ *  与护甲点数减伤**相乘**叠加（官方也是两套独立计算后再相乘）。 */
+export function enchantProtectionMultiplier(cause = 'generic'): number {
+  return 1 - epfFor(armorSlots.map(s => s?.ench), causeDamageKind(cause)) * 0.04;
+}
+/** 头盔上的水下呼吸等级（Respiration；0 = 无）。 */
+export const respirationLevel = (): number => enchLevelOf(armorSlots[0], ENCH_RESPIRATION);
 /** 每件护甲应扣的耐久（官方：每 4 点伤害 1 点，向下取整，最低 1）。 */
 export function armorDurabilityCost(damage: number): number {
   return Math.max(1, Math.floor(damage / 4));

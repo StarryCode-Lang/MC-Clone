@@ -74,7 +74,7 @@ const STUB_SOURCE: Record<string, string> = {
   world: 'export function getBlock() { return 0; }\nexport function setBlock() {}',
   fx: 'export function burst() {} export function emitSmoke() {}\n' +
     'export function spawnArrow() {} export function spawnDrop() {}',
-  audio: 'export function playTone() {} export function sndMobAt() {} export function sndClick() {}',
+  audio: 'export function playTone() {} export function sndMobAt() {} export function sndClick() {} export function playNoise() {}',
   lighting: 'export function getLightRaw() { return 0; }',
   interaction: 'export function camDir() { return { x: 0, y: 0, z: -1 }; }',
   survival: 'export function damage() {}',

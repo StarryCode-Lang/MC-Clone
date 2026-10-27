@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { SEA, curBright, dead, dayTime } from './config';
-import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IT_EGG, ITEMS } from './blocks';
+import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IT_EGG, ITEMS, AIR, WATER, LAVA, BLOCKS } from './blocks';
 import { citadelCenter, heightAt, villageNear } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
@@ -14,11 +14,12 @@ import { isSolid, player } from './player';
 import { camDir } from './interaction';
 import { damage } from './survival';
 import { deserializeEntities, serializeEntities } from './savedata';
-import { playTone, sndMobAt } from './audio';
-import { SKELETON, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
-  WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, difficulty, grazeDelay, hostileSpawnAllowed,
+import { playNoise, playTone, sndMobAt } from './audio';
+import { CREEPER, SKELETON, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
+  WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, creeperExplosionDamage, difficulty, grazeDelay, hostileSpawnAllowed,
   isBreedFood, meleeHitAllowed, mobBody, mobDrops, mobMeleeDamage, onDifficultyChanged, sheepColorIndex, sheepColorOfDye,
   sheepSpawnColor, shearWool } from './mobrules';
+import { blockLoot } from './mining';
 import { ENCH_LOOTING, enchListLevel } from './enchants';
 import { selIdx, slots } from './inventory';
 import { findPath } from './pathfind';
@@ -73,6 +74,8 @@ export interface Mob {
   woolMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color }; // 羊毛身体盒的材质条目
   color?: number;               // 羊：羊毛颜色序号 0..15（官方 Color byte；缺省 0 = 白，见 mobrules.SHEEP_COLORS）
   burned?: boolean;             // 死于火焰 → 掉熟肉
+  fireT?: number;               // 燃烧剩余秒数（火附加/火矢点燃；Day15+24）
+  fireAcc?: number;             // 燃烧伤害累计（每 0.5s 1 点）
   detourT?: number;             // 侧向绕障剩余时间（秒）；>0 时不按目标朝向行走
   detourYaw?: number;           // 绕障方向
   path?: Vec3i[];               // A* 路径（被挡时计算，走到尽头或超时清空）
@@ -83,12 +86,13 @@ export interface Mob {
   breedCd?: number;             // 繁殖冷却剩余秒数（官方 5 分钟）
   baby?: boolean;               // 幼崽（体型 0.5 倍、不掉落、不会繁殖）
   growT?: number;               // 幼崽成年倒计时（秒，官方 20 分钟）
+  fuseT?: number;               // 苦力怕：引信剩余秒数（undefined = 未点燃）
 }
 export const mobs: Mob[] = [];
 let mobSpawnT = 2;
 let breedTick = 0;
 /** 各类生物的成年生命值（幼崽为其一半，官方幼崽血量减半）。 */
-const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8 };
+const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20 };
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -213,7 +217,7 @@ function mobBlockedAt(m: Mob, nx: number, nz: number) {
 export function spawnMobAt(x: number, z: number, type: string, home?: { x: number; z: number }, baby = false): Mob {
   const h = heightAt(x, z);
   const model = acquireMobModel(type);
-  const m: Mob = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: baseHealth(type), phase: 0, legs: model.legs, mats: model.mats, home: home || null, kbT: 0, kbx: 0, kbz: 0, hostile: type === 'zombie' || type === 'skeleton', group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, aiState: 'idle', losT: 99 };
+  const m: Mob = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: baseHealth(type), phase: 0, legs: model.legs, mats: model.mats, home: home || null, kbT: 0, kbx: 0, kbz: 0, hostile: type === 'zombie' || type === 'skeleton' || type === 'creeper', group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
     applyShearedLook(m);                    // 模型池默认白 → 立即按随机色着色
@@ -319,6 +323,23 @@ function buildMobModel(type: string): MobModel {
       const piv = new THREE.Group();
       piv.position.set(lx, 0.5, 0);
       mobBox(mm, piv, 0.13, 0.5, 0.13, 0xd0d0c8, 0, -0.25, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'creeper') {
+    // 苦力怕：绿色四足（直立躯干 + 大头 + 四条短腿；官方比例近似）
+    mobBox(mm, g, 0.5, 0.9, 0.3, 0x4fa848, 0, 0.85, 0); // 躯干
+    const head = new THREE.Group();
+    head.position.set(0, 1.3, 0);
+    mobBox(mm, head, 0.46, 0.46, 0.46, 0x58b452, 0, 0.23, 0);
+    mobBox(mm, head, 0.1, 0.1, 0.02, 0x101410, -0.11, 0.27, -0.235); // 眼
+    mobBox(mm, head, 0.1, 0.1, 0.02, 0x101410, 0.11, 0.27, -0.235);
+    mobBox(mm, head, 0.14, 0.18, 0.02, 0x0c100c, 0, 0.06, -0.235);   // 嘴
+    g.add(head);
+    mm.head = head;
+    for (const [lx, lz] of [[-0.14, -0.15], [0.14, -0.15], [-0.14, 0.15], [0.14, 0.15]] as const) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.4, lz);
+      mobBox(mm, piv, 0.22, 0.4, 0.22, 0x3d8a3c, 0, -0.2, 0);
       g.add(piv); mm.legs.push(piv);
     }
   } else { // villager 村民
@@ -522,6 +543,57 @@ export function killMob(m: Mob) {
   m.deathDir = Math.random() < 0.5 ? 1 : -1;
   playTone(320, 0.22, 'square', 0.1, 90);
 }
+/* —— 苦力怕自爆（Day14，官方 /w/Creeper）：
+ *  - 威力 3 的球体破坏（跳过基岩/黑曜石等不可破坏与水/熔岩），约 1/3 掉落（官方 1/power 概率）；
+ *  - 生物与玩家受线性衰减伤害（creeperExplosionDamage）+ 击退；
+ *  - 苦力怕本体移除：无掉落、无经验（非玩家击杀）。
+ *  调用方在倒序索引循环内，splice 安全。 —— */
+function explodeCreeper(m: Mob) {
+  const R = CREEPER.power;
+  const cx = m.pos.x, cy = m.pos.y + 0.85, cz = m.pos.z;
+  const ci = Math.floor(cx), cj = Math.floor(cy), ck = Math.floor(cz);
+  for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+    if (dx * dx + dy * dy + dz * dz > R * R + 1) continue;
+    const bx = ci + dx, by = cj + dy, bz = ck + dz;
+    const b = getBlock(bx, by, bz);
+    if (b === AIR || b === WATER || b === LAVA) continue;
+    const def = BLOCKS[b];
+    if (!def || def.hard === Infinity) continue;
+    // 官方：爆炸破坏的方块按 1/power 概率掉落，不掉时运/精准加成
+    if (Math.random() < 1 / 3) {
+      for (const d of blockLoot(b, { kind: 'pick', tier: 9 })) {
+        for (let k = 0; k < d.count; k++) spawnDrop(bx + 0.5, by + 0.5, bz + 0.5, d.type);
+      }
+    }
+    setBlock(bx, by, bz, AIR);
+  }
+  for (const o of mobs) {
+    if (o === m || o.dying !== undefined) continue;
+    const dist = Math.hypot(o.pos.x - cx, o.pos.y + 0.6 - cy, o.pos.z - cz);
+    const dmg = creeperExplosionDamage(dist, difficulty);
+    if (dmg <= 0) continue;
+    o.health -= dmg; o.hurtT = 0.35; o.flee = 3.5; o.moving = true;
+    const dl = Math.max(0.001, Math.hypot(o.pos.x - cx, o.pos.z - cz));
+    o.kbx = (o.pos.x - cx) / dl * 8; o.kbz = (o.pos.z - cz) / dl * 8; o.kbT = 0.5;
+    o.vel.y = Math.max(o.vel.y, 5);
+    if (o.health <= 0 && o.dying === undefined) killMob(o);
+  }
+  if (!dead) {
+    const pd = Math.hypot(player.pos.x - cx, player.pos.y + 0.9 - cy, player.pos.z - cz);
+    const pdmg = creeperExplosionDamage(pd, difficulty);
+    if (pdmg > 0) {
+      damage(pdmg, 'causeExplosion');
+      const dl = Math.max(0.001, Math.hypot(player.pos.x - cx, player.pos.z - cz));
+      player.vel.x += (player.pos.x - cx) / dl * 9; player.vel.z += (player.pos.z - cz) / dl * 9;
+      player.vel.y = Math.max(player.vel.y, 6);
+    }
+  }
+  burst(cx, cy, cz, 0x9a9a9a); burst(cx, cy + 0.5, cz, 0xff8a2a);
+  playNoise(0.5, 'lowpass', 380, 0.55, 0.8, 60); // 爆炸轰鸣
+  playTone(90, 0.6, 'square', 0.5, 40);
+  const i = mobs.indexOf(m);
+  if (i >= 0) { disposeMob(m); mobs.splice(i, 1); }
+}
 /* —— 和平难度清场（Day10）：官方 Peaceful —— 敌对生物 "despawn instantaneously, with no
  *  visible spawning"（minecraft.wiki/w/Difficulty），不掉落物品也不给经验。已在死亡动画中的
  *  敌对生物放行动画自然结束（它们死于切换前，掉落已按既有规则结算）。由 mobrules 的
@@ -645,6 +717,20 @@ export function updateMobs(dt: number) {
     // 附近随机叫声
     m.sndT = (m.sndT ?? 4 + Math.random() * 8) - dt;
     if (m.sndT <= 0) { m.sndT = 6 + Math.random() * 10; if (d2p < 14 * 14 && m.flee <= 0) sndMobAt(m.type, m.pos.x, m.pos.y + 1, m.pos.z, 0.6); }
+    // 附魔点燃（火附加/火矢）：对一切生物生效，与日光无关；每 0.5s 1 点伤害（官方 Fire tick 节奏）
+    if ((m.fireT ?? 0) > 0) {
+      m.fireT = Math.max(0, (m.fireT ?? 0) - dt);
+      m.fireAcc = (m.fireAcc || 0) + dt;
+      m.smokeT = (m.smokeT ?? 0) - dt;
+      if (m.smokeT <= 0) { m.smokeT = 1; emitSmoke(m.pos.x, m.pos.y + 1.35, m.pos.z); }
+      if (m.fireAcc > 0.5) {
+        m.fireAcc = 0;
+        m.health -= 1;
+        m.hurtT = 0.25;
+        burst(m.pos.x, m.pos.y + 1.3, m.pos.z, 0xff8a2a);
+        if (m.health <= 0 && m.dying === undefined) { m.burned = true; killMob(m); }
+      }
+    }
     // —— 敌对生物 AI（僵尸追击近战 / 骷髅保持距离射箭；白天日光燃烧）——
     // 状态：idle / wander / chase / attack。追击与攻击都要求视线（hasLOS）：
     // 官方僵尸不能穿墙造成伤害，骷髅必须看到目标才射箭。
@@ -700,6 +786,25 @@ export function updateMobs(dt: number) {
             const dl = Math.max(0.001, Math.hypot(dxp, dzp));
             player.vel.x += dxp / dl * 4; player.vel.z += dzp / dl * 4; player.vel.y = Math.max(player.vel.y, 3);
             sndMobAt('zombie', m.pos.x, m.pos.y + 1, m.pos.z, 0.9);
+          }
+        } else if (m.type === 'creeper') {
+          // 苦力怕：≤3 格停步点燃（1.5s 引信，嘶嘶声 + 闪烁），>7 格复位继续追；引信走完自爆
+          if (los && dist <= CREEPER.igniteDist) {
+            if (m.fuseT === undefined) {
+              m.fuseT = CREEPER.fuse;
+              sndMobAt('creeper', m.pos.x, m.pos.y + 1, m.pos.z, 0.85);
+            }
+            m.aiState = 'attack';
+            m.moving = false;
+            if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz);
+            m.fuseT -= dt;
+            m.hurtT = ((m.fuseT * 4) % 2) < 1 ? 0.22 : 0; // 引信闪烁（官方膨胀白闪的近似）
+            if (m.fuseT <= 0) { explodeCreeper(m); continue; } // updateMobs 是倒序索引循环， splice 安全
+          } else {
+            if (m.fuseT !== undefined && (!los || dist > CREEPER.cancelDist)) m.fuseT = undefined;
+            m.aiState = 'chase';
+            m.moving = true;
+            if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz);
           }
         } else {
           // 骷髅：有视线且进入 15 格才停下开火；>16 靠近；<9 后退
@@ -888,7 +993,11 @@ export function updateMobs(dt: number) {
       if (h > SEA + 1 && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z)) && getBlock(x, h + 1, z) === 0) {
         const raw = getLightRaw(x, h + 1, z);
         const dark = (raw & 15) < 8 && (!daylight || (raw >> 4) < 8); // 方块光低，且非白天日光直射
-        if (dark) spawnMobAt(x, z, Math.random() < 0.6 ? 'zombie' : 'skeleton');
+        if (dark) {
+          // 夜间敌对生成三分：僵尸 40% / 骷髅 30% / 苦力怕 30%（官方各生物权重近似）
+          const r = Math.random();
+          spawnMobAt(x, z, r < 0.4 ? 'zombie' : r < 0.7 ? 'skeleton' : 'creeper');
+        }
       }
     }
   }

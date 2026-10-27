@@ -21,7 +21,7 @@
         "expected": 7922,
         "actual": 7922
       },
-      "covered": 264,
+      "covered": 278,
       "faces": 24571,
       "coreMissing": 0,
       "backend": "webgl2",
@@ -35,10 +35,10 @@
         "frames": 300,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 14215,
+        "transitioned": 14173,
         "gapSamples": []
       },
-      "commitSha": "24e87fdc3b3e535e85e267d089fd85974fb7be5a",
+      "commitSha": "87e98325177cfde02600339dcbba5f72b0aa66b3",
       "worktreeDirty": true,
       "wasmSha": "590ef912ecc7cbe69f085a1bbc26943ea9dbf8896c6ae6bcb86f198a94566f99"
     },
@@ -63,7 +63,7 @@
         "expected": 7922,
         "actual": 7922
       },
-      "covered": 264,
+      "covered": 278,
       "faces": 24571,
       "coreMissing": 0,
       "backend": "webgpu",
@@ -77,10 +77,10 @@
         "frames": 300,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 14152,
+        "transitioned": 14240,
         "gapSamples": []
       },
-      "commitSha": "24e87fdc3b3e535e85e267d089fd85974fb7be5a",
+      "commitSha": "87e98325177cfde02600339dcbba5f72b0aa66b3",
       "worktreeDirty": true,
       "wasmSha": "590ef912ecc7cbe69f085a1bbc26943ea9dbf8896c6ae6bcb86f198a94566f99"
     }

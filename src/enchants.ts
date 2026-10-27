@@ -31,6 +31,10 @@ import {
  * 官方依据：minecraft.wiki/w/Enchantment、/w/Fortune、/w/Silk_Touch、/w/Looting、/w/Mending。 */
 export const ENCH_SHARPNESS = 0, ENCH_EFFICIENCY = 1, ENCH_PROTECTION = 2, ENCH_UNBREAKING = 3;
 export const ENCH_FORTUNE = 4, ENCH_SILK_TOUCH = 5, ENCH_LOOTING = 6, ENCH_MENDING = 7;
+/* Day15+24 追加（战斗与保护；官方依据 minecraft.wiki/w/Enchanting/Levels，2026-10-27 实抓）。 */
+export const ENCH_FIRE_ASPECT = 8, ENCH_KNOCKBACK = 9, ENCH_POWER = 10, ENCH_PUNCH = 11, ENCH_FLAME = 12;
+export const ENCH_PROTECTION_F = 13, ENCH_PROTECTION_B = 14, ENCH_PROTECTION_P = 15;
+export const ENCH_FEATHER_FALL = 16, ENCH_RESPIRATION = 17;
 
 export interface EnchantDef {
   id: number;
@@ -59,6 +63,18 @@ export const ENCHANTS: readonly EnchantDef[] = [
   // 经验修补：一切有耐久的物品（官方 "any item with durability"）；上限 I、权重 2。
   { id: ENCH_MENDING, key: 'mending', zh: '经验修补', en: 'Mending', max: 1, weight: 2,
     kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'helmet', 'chestplate', 'leggings', 'boots'] },
+  // —— Day15+24 战斗附魔 ——
+  { id: ENCH_FIRE_ASPECT, key: 'fireAspect', zh: '火附加', en: 'Fire Aspect', max: 2, weight: 2, kinds: ['sword'] },
+  { id: ENCH_KNOCKBACK, key: 'knockback', zh: '击退', en: 'Knockback', max: 2, weight: 5, kinds: ['sword'] },
+  { id: ENCH_POWER, key: 'power', zh: '力量', en: 'Power', max: 5, weight: 10, kinds: ['bow'] },
+  { id: ENCH_PUNCH, key: 'punch', zh: '冲击', en: 'Punch', max: 2, weight: 2, kinds: ['bow'] },
+  { id: ENCH_FLAME, key: 'flame', zh: '火矢', en: 'Flame', max: 1, weight: 2, kinds: ['bow'] },
+  // —— 保护系（与「保护」四选一，见 ENCH_EXCLUSIVE_GROUPS）——
+  { id: ENCH_PROTECTION_F, key: 'fireProtection', zh: '防火', en: 'Fire Protection', max: 4, weight: 5, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
+  { id: ENCH_PROTECTION_B, key: 'blastProtection', zh: '爆炸保护', en: 'Blast Protection', max: 4, weight: 5, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
+  { id: ENCH_PROTECTION_P, key: 'projectileProtection', zh: '弹射物保护', en: 'Projectile Protection', max: 4, weight: 5, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
+  { id: ENCH_FEATHER_FALL, key: 'featherFalling', zh: '摔落缓冲', en: 'Feather Falling', max: 4, weight: 5, kinds: ['boots'] },
+  { id: ENCH_RESPIRATION, key: 'respiration', zh: '水下呼吸', en: 'Respiration', max: 3, weight: 2, kinds: ['helmet'] },
 ];
 export const enchantDef = (id: number): EnchantDef | undefined => ENCHANTS.find(e => e.id === id);
 
@@ -74,6 +90,8 @@ export const TREASURE_ENCHANTS: ReadonlySet<number> = new Set<number>([ENCH_MEND
  *    锋利/亡灵杀手/节肢杀手同理。组与组之间不互斥，同组内两两互斥。 */
 export const ENCH_EXCLUSIVE_GROUPS: ReadonlyArray<readonly number[]> = [
   [ENCH_FORTUNE, ENCH_SILK_TOUCH],
+  // 保护类四选一（官方 Incompatibilities：Protection / Fire / Blast / Projectile 互斥）
+  [ENCH_PROTECTION, ENCH_PROTECTION_F, ENCH_PROTECTION_B, ENCH_PROTECTION_P],
 ];
 /** 两条附魔是否互斥（同一物品上不能共存）。 */
 export function enchantsConflict(a: number, b: number): boolean {
@@ -125,6 +143,17 @@ const COST_RANGES: Record<number, ReadonlyArray<readonly [level: number, min: nu
   [ENCH_SILK_TOUCH]: [[1, 15, 65]],
   [ENCH_LOOTING]: [[1, 15, 23], [2, 24, 32], [3, 33, 83]],
   [ENCH_MENDING]: [[1, 25, 75]],
+  // Day15+24（官方 Enchanting/Levels 表实抓）
+  [ENCH_FIRE_ASPECT]: [[1, 10, 60], [2, 30, 80]],
+  [ENCH_KNOCKBACK]: [[1, 5, 55], [2, 25, 75]],
+  [ENCH_POWER]: [[1, 1, 16], [2, 11, 26], [3, 21, 36], [4, 31, 46], [5, 41, 56]],
+  [ENCH_PUNCH]: [[1, 12, 37], [2, 32, 57]],
+  [ENCH_FLAME]: [[1, 20, 50]],
+  [ENCH_PROTECTION_F]: [[1, 10, 18], [2, 18, 26], [3, 26, 34], [4, 34, 42]],
+  [ENCH_PROTECTION_B]: [[1, 5, 13], [2, 13, 21], [3, 21, 29], [4, 29, 37]],
+  [ENCH_PROTECTION_P]: [[1, 3, 9], [2, 9, 15], [3, 15, 21], [4, 21, 27]],
+  [ENCH_FEATHER_FALL]: [[1, 5, 11], [2, 11, 17], [3, 17, 23], [4, 23, 29]],
+  [ENCH_RESPIRATION]: [[1, 10, 40], [2, 20, 50], [3, 30, 60]],
 };
 /** 花费 → 该附魔的等级（0 = 本次不提供）。 */
 export function enchantLevelForCost(id: number, cost: number): number {
@@ -555,3 +584,55 @@ export function grindstonePlan(
   if (maxDur > 0) result.dur = Math.max(0, Math.min(maxDur, a.dur ?? maxDur)); // 祛魔保留原耐久
   return { result, xp: grindstoneXpOf([enchA], random) };
 }
+
+/* ============================================================
+   Day15+24 战斗与保护附魔（纯函数；EPF 体系官方依据 minecraft.wiki/w/Armor#Enchantments）
+============================================================ */
+
+/* —— 保护附魔 EPF 体系 ——
+ * 总 EPF = Σ(每件护甲上每个保护系附魔的 因子×等级)，上限 20；减伤倍率 = 1 − EPF × 4%。
+ * 因子：保护 1（对一切伤害）、防火/爆炸保护/弹射物保护 2（仅对应伤害类型）、摔落缓冲 3（仅摔落）。 */
+const EPF_ALL = 0, EPF_FIRE = 1, EPF_BLAST = 2, EPF_PROJ = 3, EPF_FALL = 4;
+const EPF_SPEC: ReadonlyMap<number, { f: number; kind: number }> = new Map([
+  [ENCH_PROTECTION, { f: 1, kind: EPF_ALL }],
+  [ENCH_PROTECTION_F, { f: 2, kind: EPF_FIRE }],
+  [ENCH_PROTECTION_B, { f: 2, kind: EPF_BLAST }],
+  [ENCH_PROTECTION_P, { f: 2, kind: EPF_PROJ }],
+  [ENCH_FEATHER_FALL, { f: 3, kind: EPF_FALL }],
+]);
+
+/** 伤害类别（与 survival.damage 的 cause 字符串映射，见 armor.causeDamageKind）。 */
+export type DamageKind = 'generic' | 'fire' | 'blast' | 'projectile' | 'fall';
+const KIND_TAG: Record<Exclude<DamageKind, 'generic'>, number> = {
+  fire: EPF_FIRE, blast: EPF_BLAST, projectile: EPF_PROJ, fall: EPF_FALL,
+};
+
+/** 计算一组护甲附魔列表（ench 编码：[id, level, ...]）对某类伤害的 EPF，上限 20。 */
+export function epfFor(enchLists: ReadonlyArray<readonly number[] | undefined>, kind: DamageKind): number {
+  let total = 0;
+  for (const list of enchLists) {
+    if (!list) continue;
+    for (let i = 0; i + 1 < list.length; i += 2) {
+      const spec = EPF_SPEC.get(list[i] ?? 0);
+      if (!spec) continue;
+      if (spec.kind !== EPF_ALL && (kind === 'generic' || spec.kind !== KIND_TAG[kind])) continue;
+      total += spec.f * (list[i + 1] ?? 0);
+    }
+  }
+  return Math.min(20, total);
+}
+
+/** 火附加：目标燃烧秒数 = 4 × 等级（官方 Fire Aspect）。 */
+export const fireAspectSeconds = (level: number): number => (level > 0 ? 4 * level : 0);
+/** 击退：额外击退强度 = 等级（官方 Knockback：I 相当 +1 格、II +2 格）。 */
+export const knockbackBonus = (level: number): number => Math.max(0, level);
+/** 力量：箭矢伤害倍率 = 1 + 25% × (等级 + 1)，随蓄力线性生效（官方 Power：I 150% … V 250%）。
+ *  等级 0 = 未附魔，恒为 1。 */
+export const powerMultiplier = (level: number, charge: number): number =>
+  level <= 0 ? 1 : 1 + 0.25 * (level + 1) * Math.max(0, Math.min(1, charge));
+/** 冲击：箭矢击退加成 = 等级（官方 Punch：每级 +1 击退强度）。 */
+export const punchBonus = knockbackBonus;
+/** 火矢：命中点燃 5 秒（官方 Flame）。 */
+export const FLAME_SECONDS = 5;
+/** 水下呼吸：氧气时长倍数 = 1 + 等级（官方 Respiration 每级延长 15s，基础 15s）。 */
+export const respirationFactor = (level: number): number => 1 + Math.max(0, level);

@@ -29,7 +29,7 @@ import { closeCraftTable, craftTableAnchor, openCraftTable } from './crafting';
 import { closeGrindstone, grindstoneOpen, openGrindstone } from './grindstone';
 import { setRespawnPos } from './player';
 import { markSaveDirty } from './savedata';
-import { ENCH_EFFICIENCY, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_UNBREAKING, enchLevelOf, enchListLevel, efficiencyMultiplier, sharpnessBonus, unbreakingSave } from './enchants';
+import { ENCH_EFFICIENCY, ENCH_FIRE_ASPECT, ENCH_FLAME, ENCH_KNOCKBACK, ENCH_POWER, ENCH_PUNCH, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_UNBREAKING, enchLevelOf, enchListLevel, efficiencyMultiplier, fireAspectSeconds, FLAME_SECONDS, knockbackBonus, powerMultiplier, punchBonus, sharpnessBonus, unbreakingSave } from './enchants';
 import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPlace } from './audio';
 import { getLightRaw } from './lighting';
 import { bonemealAdvance, dropCropAbove } from './crops';
@@ -363,12 +363,15 @@ export function updateInteraction(dt: number) {
     const base = Math.max(stats.damage, it?.kind === 'axe' ? 2.5 : 0, it?.kind === 'shovel' ? 1.5 : 0)
       + sharpnessBonus(enchLevelOf(slots[selIdx], ENCH_SHARPNESS)); // 锋利：+0.5×等级+0.5
     mobT.health -= creative ? 10 : Math.max(0.2, Math.round(base * chargeScale(charge) * 10) / 10);
+    const fireSec = creative ? 0 : fireAspectSeconds(enchLevelOf(slots[selIdx], ENCH_FIRE_ASPECT)); // 火附加：点燃 4s×等级
+    if (fireSec > 0) mobT.fireT = Math.max(mobT.fireT ?? 0, fireSec);
     mobT.hurtT = 0.35;
     mobT.flee = 3.5;
     mobT.moving = true;
     const ddx = mobT.pos.x - player.pos.x, ddz = mobT.pos.z - player.pos.z;
     const dl = Math.max(0.001, Math.hypot(ddx, ddz));
-    mobT.kbx = ddx / dl * 9; mobT.kbz = ddz / dl * 9; mobT.kbT = 0.5; // 击退
+    const kbScale = 9 + 4.5 * knockbackBonus(enchLevelOf(slots[selIdx], ENCH_KNOCKBACK)); // 击退附魔：每级加强击退
+    mobT.kbx = ddx / dl * kbScale; mobT.kbz = ddz / dl * kbScale; mobT.kbT = 0.5; // 击退
     mobT.vel.y = Math.max(mobT.vel.y, 4.2);
     mobT.yaw = Math.atan2(-ddx, -ddz); // 背向玩家逃跑
     sndHurt(0.55); sndMobAt(mobT.type, mobT.pos.x, mobT.pos.y + 1, mobT.pos.z);
@@ -574,10 +577,15 @@ export function fireHeldBow() {
   }
   const d = camDir();
   const sp = 18 + 36 * charge;
+  // 力量：伤害倍率 1+25%×(等级+1)；冲击：击退加强；火矢：命中点燃 5s
+  const held = slots[selIdx];
+  const pw = enchLevelOf(held, ENCH_POWER), pn = enchLevelOf(held, ENCH_PUNCH), fl = enchLevelOf(held, ENCH_FLAME);
   spawnArrow(
     player.pos.x + d.x * 0.7, player.pos.y + EYE - 0.05, player.pos.z + d.z * 0.7,
     d.x * sp + player.vel.x * 0.4, d.y * sp + 2.0, d.z * sp + player.vel.z * 0.4,
-    2 + 4.5 * charge
+    (2 + 4.5 * charge) * powerMultiplier(pw, charge),
+    false,
+    { kb: 6 + 3 * punchBonus(pn), fire: fl > 0 ? FLAME_SECONDS : 0 }
   );
   playTone(420 + 380 * charge, 0.14, 'square', 0.09, 150);
   damageTool(); // 弓耐久损耗

@@ -92,6 +92,10 @@ export const WOOL_PINK = 216, WOOL_BROWN = 217, WOOL_BLACK = 218, WOOL_GRAY = 21
  * 只有灯进 OPAQUE。红石粉物品 IT_REDSTONE 暂为创造库来源（无红石矿石，边界见日志）。 */
 export const RS_WIRE = 221, RS_TORCH = 222, RS_TORCH_OFF = 223;
 export const PLATE_WOOD = 232, PLATE_STONE = 233, PLATE_WOOD_ON = 234, PLATE_STONE_ON = 235;
+/* ---- Day16 展示框 / Day25 音符盒·唱片机 ----
+ * ITEM_FRAME=238（贴墙展示物品，方块实体语义由运行时侧表承载）；
+ * NOTE_BLOCK=244 / JUKEBOX=245（实心方块；音符盒右键调音、唱片机放唱片）。 */
+export const ITEM_FRAME = 238, NOTE_BLOCK = 244, JUKEBOX = 245;
 export const RS_LAMP = 224, RS_LAMP_LIT = 225, LEVER = 226, BUTTON_WOOD = 227, BUTTON_STONE = 228;
 export const LEVER_ON = 229, BUTTON_WOOD_ON = 230, BUTTON_STONE_ON = 231;
 
@@ -295,6 +299,7 @@ export const OPAQUE_IDS = [
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
   WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY, // 羊毛 13 色
   RS_LAMP, RS_LAMP_LIT, // 红石灯（实心；线/火把/拉杆/按钮为非整格）
+  NOTE_BLOCK, JUKEBOX, // 音符盒/唱片机（实心）
   ...Array.from({ length: 8 }, (_, i) => FARMLAND + i), // 耕地湿度 0-7（整格实心简化）
   MELON, // 西瓜（Day8 实心方块；甘蔗/甜菜根/茎是十字植物不在此列）
 ];

@@ -22,7 +22,7 @@ import {
   DYE_MIXES, IT_ARROW, IT_BEEF_RAW, IT_BONE, IT_BONE_MEAL, IT_CARROT, IT_CHICKEN_COOKED, IT_CHICKEN_RAW,
   IT_DYE_BLACK, IT_DYE_BLUE, IT_DYE_BROWN, IT_DYE_CYAN, IT_DYE_GRAY, IT_DYE_GREEN, IT_DYE_LIGHT_BLUE,
   IT_DYE_LIGHT_GRAY, IT_DYE_LIME, IT_DYE_MAGENTA, IT_DYE_ORANGE, IT_DYE_PINK, IT_DYE_PURPLE, IT_DYE_RED,
-  IT_DYE_YELLOW, IT_FEATHER, IT_FLESH, IT_LEATHER, IT_MUTTON_COOKED, IT_MUTTON_RAW, IT_PORK_RAW, IT_POTATO,
+  IT_DYE_YELLOW, IT_FEATHER, IT_FLESH, IT_GUNPOWDER, IT_LEATHER, IT_MUTTON_COOKED, IT_MUTTON_RAW, IT_PORK_RAW, IT_POTATO,
   IT_SEEDS, IT_STEAK, IT_PORKCHOP, IT_WHEAT,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
   WOOL_LIME, WOOL_MAGENTA, WOOL_ORANGE, WOOL_PINK, WOOL_PURPLE, WOOL_RED, WOOL_WHITE, WOOL_YELLOW,
@@ -60,6 +60,7 @@ export const MOB_BODY: Record<string, { w: number; h: number }> = {
   villager: { w: 0.5, h: 1.9 },
   zombie: { w: 0.5, h: 1.9 },
   skeleton: { w: 0.5, h: 1.9 },
+  creeper: { w: 0.6, h: 1.7 },
 };
 
 export function mobBody(type: string) {
@@ -167,6 +168,27 @@ export function arrowDamage(diff: number = difficulty, random: () => number = Ma
   const [lo, hi] = ARROW_DAMAGE[clampDifficulty(diff)];
   return lo + random() * (hi - lo);
 }
+
+/* ---------------- 苦力怕（Day14） ----------------
+ * 官方数值（minecraft.wiki/w/Creeper，2026-10-27 实抓）：HP 20；索敌 Follow range 16 格；
+ * 与玩家水平距离 ≤3 格时停步点燃（嘶嘶 + 膨胀白闪），1.5s（30 tick）引信后爆炸；
+ * 玩家离开爆炸判定范围（约 7 格）则引信复位继续追击；爆炸威力 3；
+ * 最大伤害（Java，无甲点爆）：简单 22.5 / 普通 43 / 困难 64.5，随距离线性衰减；
+ * 掉落 0–2 火药（抢夺每级 +1 上限）；被骷髅箭击杀掉落音乐唱片（本项目用 IT_DISC）；
+ * 自爆不给击杀者经验（非玩家击杀）。 */
+export const CREEPER = {
+  follow: 16,      // 追击侦测半径（官方 Follow range）
+  igniteDist: 3,   // 进入点燃的判定距离
+  fuse: 1.5,       // 引信时长（秒）
+  cancelDist: 7,   // 玩家离开该距离引信复位
+  power: 3,        // 爆炸威力（破坏球体半径，格）
+} as const;
+/** 苦力怕爆炸伤害曲线：点爆最大值按难度（简单 22.5 / 普通 43 / 困难 64.5），
+ *  随距离到 7 格线性衰减到 0（和平档无敌对生物，取简单档端点兜底）。 */
+export function creeperExplosionDamage(dist: number, diff: number = difficulty): number {
+  const max = [22.5, 43, 64.5][Math.max(DIFF_EASY, clampDifficulty(diff)) - DIFF_EASY] ?? 43;
+  return Math.max(0, max * (1 - Math.max(0, dist) / 7));
+}
 /** 敌对生物是否允许自然生成（官方：和平档不生成僵尸/骷髅等敌对生物，其余档允许）。 */
 export function hostileSpawnAllowed(diff: number = difficulty): boolean {
   return clampDifficulty(diff) !== DIFF_PEACEFUL;
@@ -213,6 +235,7 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
       break;
     }
     case 'zombie': add(IT_FLESH, 0, 2); break;                     // 官方 0–2 腐肉
+    case 'creeper': add(IT_GUNPOWDER, 0, 2); break;                // 官方 0–2 火药（被骷髅射杀的唱片由 fx 结算）
     case 'skeleton':
       add(IT_BONE, 0, 2);                                          // 官方 0–2 骨头
       add(IT_ARROW, 0, 2);                                         // 官方 0–2 箭
