@@ -638,6 +638,49 @@ export const tileAvg: number[] = []; // average color per tile for particles
   flowerTile(102, 354, [238, 236, 224]); // 滨菊
   /* 103 大箱子正面·左半（无锁扣；双箱右半仍用 31——官方 Chest 双箱正面只有一半带锁扣）。 */
   paintTile(103, chestBase);
+  /* 119-126 红石系（Day11）：线（地面平面）/ 火把亮灭 / 灯亮灭 / 拉杆 / 木石按钮。 */
+  paintTile(119, (x, y, R) => {
+    // 红石线：十字走线 + 暗红导电颗粒
+    const cross = x >= 6 && x <= 9 || y >= 6 && y <= 9;
+    const n = (R() - 0.5) * 16;
+    if (!cross) return [0, 0, 0, 0];
+    const dot = hash2(x, y, 811) < 0.3 ? 18 : 0;
+    return [cl(150 + dot, n), cl(24, n * 0.5), cl(24, n * 0.5), 255];
+  });
+  const rsTorchTile = (i: number, lit: boolean) => paintTile(i, (x, y, R) => {
+    if (x < 7 || x > 8 || y < 6) return [0, 0, 0, 0];
+    if (y <= 7) return lit ? [255, 96, 96] : [96, 32, 32]; // 火头：亮红/暗红
+    const shade = x === 7 ? -14 : 8;
+    const n = (R() - 0.5) * 10;
+    return [cl(106, shade + n), cl(74, shade * 0.8 + n), cl(40, shade * 0.6 + n), 255];
+  });
+  rsTorchTile(120, true);
+  rsTorchTile(121, false);
+  const rsLampTile = (i: number, lit: boolean) => paintTile(i, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const border = x === 0 || y === 0 || x === 15 || y === 15;
+    if (border) return cl2(lit ? [120, 74, 34] : [64, 44, 26], n);
+    const cell = hash2(x >> 1, y >> 1, 733) * 20 - 10;
+    return cl2(lit ? [248 + cell, 208 + cell, 120] : [122 + cell, 84 + cell, 48], n);
+  });
+  rsLampTile(122, false);
+  rsLampTile(123, true);
+  paintTile(124, (x, y, R) => {
+    // 拉杆：中轴基座 + 斜杆
+    const base = y >= 11 && x >= 5 && x <= 10;
+    const stick = Math.abs(x - (11 - y)) <= 1 && y >= 3 && y <= 10;
+    const n = (R() - 0.5) * 10;
+    if (stick) return cl2([150, 110, 62], n);
+    if (base) return cl2([118, 118, 122], n);
+    return [0, 0, 0, 0];
+  });
+  const buttonTile = (i: number, col: readonly number[]) => paintTile(i, (x, y, R) => {
+    if (x < 4 || x > 11 || y < 6 || y > 12) return [0, 0, 0, 0];
+    const n = (R() - 0.5) * 8;
+    return cl2(col, n);
+  });
+  buttonTile(125, [164, 130, 80]);
+  buttonTile(126, [122, 122, 126]);
   /* —— Day8 新作物贴图 104-118（图集 8×16=128 槽的 104-118，仍余 119-127）——
      104 甘蔗（带节青绿蔗茎）/ 105-108 甜菜根 4 age / 109 西瓜侧面 / 110 西瓜顶面 /
      111-114 西瓜茎 4 外观阶段（age 0-1/2-3/4-6/7）/ 115-118 南瓜茎 4 外观阶段。 */

@@ -15,7 +15,7 @@ const wasmSha=await fs.readFile(path.join(root,'src/wasm/mcvoxel.wasm')).then(b=
 await fs.mkdir(out,{recursive:true});
 // 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）
 const tmpRoot=path.join(root,'node_modules/.tmp');
-await Promise.all((await fs.readdir(tmpRoot).catch(()=>[])).filter(n=>n.startsWith('render-audit-')).map(n=>fs.rm(path.join(tmpRoot,n),{recursive:true,force:true})));
+await Promise.all((await fs.readdir(tmpRoot).catch(()=>[])).filter(n=>n.startsWith('render-audit-')).map(n=>fs.rm(path.join(tmpRoot,n),{recursive:true,force:true}).catch(()=>{}))); // 回收站 shim 批量阈值会让清理失败，不阻塞审计
 const profile=path.join(root,'node_modules/.tmp','render-audit-'+Date.now());
 const chrome = await resolveSpawnableBrowser();
 const port=8767, debug=9447;
@@ -50,7 +50,11 @@ try {
     }
     return false;
   };
-  for (const [label,query] of [['wasm','pool=0'],['js','nowasm=1&pool=0'],['worker','pool=1'],['auto','pool=0']]) {
+  // --backends=wasm,auto 快速冒烟（verify 用）：减少浏览器轮次；断言不变，js/worker 由 verify:full 覆盖
+  const BACKEND_FILTER=(process.argv.find(a=>a.startsWith('--backends='))||'').split('=')[1];
+  const ALL_BACKENDS=[['wasm','pool=0'],['js','nowasm=1&pool=0'],['worker','pool=1'],['auto','pool=0']];
+  const BACKENDS=BACKEND_FILTER?ALL_BACKENDS.filter(([l])=>BACKEND_FILTER.split(',').includes(l)):ALL_BACKENDS;
+  for (const [label,query] of BACKENDS) {
     await send('Page.navigate',{url:`http://localhost:${port}/?demo=1&fresh=1&rd=6&time=6000&gl2=${label==='auto'?0:1}&smaa=0&${query}`});
     await until(()=>evaluate('!!window.GAME'),60000);await pause(4000);
     await waitCore();

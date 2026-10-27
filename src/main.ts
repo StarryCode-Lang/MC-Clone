@@ -27,6 +27,7 @@ import { updateXpUI } from './experience';
 import { updateChestLid } from './chest_lid';
 import { updateFluid } from './fluid';
 import { updateCrops } from './crops';
+import { updateRedstone } from './redstone';
 import { updateDebug, updateStatusUI, setArmorVisualsRefresher, waterOverlayEl } from './survival';
 import { touchPlaying } from './touch';
 import { updateWonderFx } from './wonder_fx';
@@ -186,6 +187,7 @@ function animate() {
     updateFurnaces(dt); // 熔炉实时冶炼（暂停时停止）
     updateFluid(dt);    // 简化流体 tick（有界队列；仅玩家改动触发，世界生成不受影响）
     updateCrops(dt);    // 耕地湿度 / 作物生长 tick（登记制有界批处理；暂停时停止）
+    updateRedstone(dt); // 红石网络重算 + 按钮计时（有界预算；暂停时停止）
     updateEffects(dt);  // 状态效果（中毒/再生/吸收/饥饿；暂停时停止）
     updateStatusUI();
   }

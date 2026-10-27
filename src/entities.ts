@@ -31,7 +31,7 @@ import { spawnOrbs, updateOrbs } from './orbs';
    动物：猪 / 羊（游走 AI，被打会逃跑）
 ============================================================ */
 type AiState = 'idle' | 'wander' | 'chase' | 'attack' | 'flee';
-interface Mob {
+export interface Mob {
   type: string;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
@@ -77,6 +77,7 @@ interface Mob {
   detourYaw?: number;           // 绕障方向
   path?: Vec3i[];               // A* 路径（被挡时计算，走到尽头或超时清空）
   pathI?: number;               // 当前路径点索引
+  tradeSeed?: number;           // 村民：职业与交易表的确定性种子（由出生锚点 home 推导，随存档一致）
   pathT?: number;               // 下次允许重算路径的冷却
   loveT?: number;               // 求爱剩余秒数（>0 时与其他同类求爱个体配对繁殖）
   breedCd?: number;             // 繁殖冷却剩余秒数（官方 5 分钟）
@@ -217,6 +218,7 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
     applyShearedLook(m);                    // 模型池默认白 → 立即按随机色着色
   }
+  if (type === 'villager') m.tradeSeed = villagerTradeSeed(m); // Day13：职业/交易表种子（home 推导，读档不变）
   if (baby) { m.baby = true; m.growT = BABY_GROW_SECONDS; m.health = Math.max(1, Math.round(m.health / 2)); }
   model.group.position.set(m.pos.x, m.pos.y, m.pos.z);
   model.group.rotation.y = m.yaw;
@@ -934,4 +936,14 @@ export function pickMob(maxDist: number): Mob | null {
     if (px * px + py * py + pz * pz < 0.3) { best = m; bt = t; }
   }
   return best;
+}
+
+/* —— Day13 村民交易：职业与交易表由「出生锚点 home」推导 ——
+ * home 随实体快照持久化（长度 8/9），因此同一村民读档后职业与交易表完全一致，
+ * 不需要新增存档字段。没有 home 的村民（理论上不会出现）退化到当前位置取整。 */
+export function villagerTradeSeed(m: { tradeSeed?: number; home?: { x: number; z: number } | null; pos: { x: number; z: number } }): number {
+  if (m.tradeSeed !== undefined) return m.tradeSeed;
+  const hx = m.home ? m.home.x : Math.round(m.pos.x);
+  const hz = m.home ? m.home.z : Math.round(m.pos.z);
+  return ((hx * 73856093) ^ (hz * 19349663)) >>> 0;
 }

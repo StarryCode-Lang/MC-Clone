@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { H, SEED } from './config';
-import { AIR, BEDROCK, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, isFarmland, isPlant } from './blocks';
+import { AIR, BEDROCK, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, isFarmland, isPlant, isRedstoneDetail } from './blocks';
 import { computeTops, genChunkData } from './worldgen';
 import { relightRegion, relightBlockDelta } from './lighting';
 import { buildChunkMesh, markFarDirty } from './mesher';
@@ -11,6 +11,7 @@ import { getW } from './wasm/registry';
 import { markSaveDirty } from './savedata'; // 存档脏标记（零依赖模块，避免与 save.ts 循环导入）
 import { notifyFluid } from './fluid'; // 简化流体调度（仅玩家 setBlock 路径触发；世界生成/存档回放不走此处）
 import { notifyCrops, registerChunkCrops } from './crops'; // 耕地湿度/作物生长登记（同流体模式：世界生成与回放走扫描登记）
+import { notifyRedstone } from './redstone'; // 红石网络重算登记（同流体模式）
 import type { Chunk } from './chunktypes';
 
 
@@ -146,11 +147,11 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
       c.light = nl;
     }
   }
-  // 挖掉方块时，依附物失去支撑一并破坏（植物 / 顶置火把 / 墙式火把）
+  // 挖掉方块时，依附物失去支撑一并破坏（植物 / 顶置火把 / 墙式火把 / 红石元件）
   if (t === AIR) {
     if (y + 1 < H) {
       const above = data[(x & 15) + (z & 15) * 16 + (y + 1) * 256];
-      if (isPlant(above) || above === TORCH) setBlock(x, y + 1, z, AIR);
+      if (isPlant(above) || above === TORCH || isRedstoneDetail(above)) setBlock(x, y + 1, z, AIR);
     }
     if (getBlock(x + 1, y, z) === TORCH_PX) setBlock(x + 1, y, z, AIR);
     if (getBlock(x - 1, y, z) === TORCH_NX) setBlock(x - 1, y, z, AIR);
@@ -184,6 +185,8 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
   notifyFluid(x, y, z, old, t);
   // 耕地/作物登记（湿度变化与生长阶段推进都走 setBlock，tick 集合持续有效）
   notifyCrops(x, y, z, old, t);
+  // 红石网络登记（元件增删/依附方块变化 → 帧内按预算重算供电与元件状态）
+  notifyRedstone(x, y, z, old, t);
 }
 // —— 脏区块集合：true=强制重建（编辑中心区块，即使尚无网格）；false=仅已建网格时重建 ——
 export const dirtyMeshes = new Map<string, boolean>();

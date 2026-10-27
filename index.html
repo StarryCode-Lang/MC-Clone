@@ -172,6 +172,15 @@
   #craftGrid3 .workSlot { width:54px; height:54px; }
   #craftResultSlot { width:54px; height:54px; }
   #craftResultSlot.no { opacity:0.4; cursor:default; }
+  /* 村民交易（Day13）：交易行列表 + 村民信息 */
+  #tradePanel { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    display:none; flex-direction:column; align-items:center; gap:10px; padding:16px 20px;
+    background:rgba(16,18,26,0.93); border:2px solid #565a6e; border-radius:8px;
+    pointer-events:auto; z-index:21; max-height:86vh; overflow:auto; }
+  #tradePanel.open { display:flex; }
+  #tradePanel .invTitle { color:#fff; font-size:15px; font-weight:700; letter-spacing:3px; }
+  #tradeList { display:flex; flex-direction:column; gap:4px; min-width:420px; max-height:52vh; overflow:auto; }
+  #tradeVillagerInfo { color:#9a9aa8; font-size:13px; }
 
   /* 入睡黑屏渐隐 */
   #sleepFade { position:absolute; inset:0; background:#000; opacity:0; pointer-events:none;
@@ -302,6 +311,12 @@
     </div>
     <div id="grindstoneInfo"></div>
     <div class="invHint" id="grindstoneHintEl">放入已附魔物品祛魔返还经验 · 两件同类可修理 · E / Esc 关闭</div>
+  </div>
+  <div id="tradePanel">
+    <div class="invTitle" id="tradeTitleEl">交 易</div>
+    <div id="tradeList"></div>
+    <div id="tradeVillagerInfo"></div>
+    <div class="invHint" id="tradeHintEl">点击交易完成买卖 · 需要材料或绿宝石 · E / Esc 关闭</div>
   </div>
   <div id="invPanel">
     <div class="invTitle" id="invTitleEl">创造模式物品库</div>

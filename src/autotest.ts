@@ -11,7 +11,7 @@ import { camera, scene } from './render';
 import { W } from './wasm/wasm';
 import { fxPoolStats, particlePoolStats, projectileCount, spawnArrow, spawnDrop, spawnParticles, updateArrows, updateDrops, updateParticles } from './fx';
 import { SPAWN, drainFood, isSolid, keys, physicsStep, player } from './player';
-import { addItem, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
+import { addItem, addItems, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
 import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
 import { hasLOS, feedMob, killMob, mobModelStats, mobs, restoreMobs, serializeMobs, shearMob, spawnMobAt, updateMobs } from './entities';
 import { breakBlock, tryPickBlock, tryPlace, updateInteraction } from './interaction';
@@ -37,6 +37,9 @@ import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, 
 import { addXp, levelFromXp, setXpTotal, updateXpUI, xpForLevel as xpForLevelCheck, xpTotal } from './experience';
 import { clearOrbsForTest, orbStats, spawnOrbs, updateOrbs } from './orbs';
 import { closeInventory, creativeFilterState, openInventory } from './creative';
+import { BUTTON_STONE, BUTTON_STONE_ON, IT_EMERALD, LEVER, RS_LAMP, RS_LAMP_LIT, RS_TORCH, RS_TORCH_OFF, RS_WIRE } from './blocks';
+import { pressButton, redstoneStats, resetRedstoneRuntime, toggleLever, updateRedstone } from './redstone';
+import { closeTrading, countItem, resetTrading, tradingExecute, tradingOpenForTest, tradingState } from './trading';
 import { closeCrafting, craftTableClose, craftTableOpen, craftTableState, craftTableUiClear, craftTableUiPut, craftTableUiTakeResult, openCrafting, recipeBookState } from './crafting';
 
 export function createAutotest(): (() => Promise<void>) | null {
@@ -1374,6 +1377,74 @@ export function createAutotest(): (() => Promise<void>) | null {
       const hardOk = mobMeleeDamage('zombie') === 4.5;
       setDifficulty(DIFF_NORMAL);
       log('difficulty', easyOk && peaceOk && hardOk && !hostileSpawnAllowed(DIFF_PEACEFUL), `easy=${easyOk} peaceful=${peaceOk} hard=${hardOk}`);
+    }
+    // 45. 红石 I（Day11）：拉杆 → 线 → 灯点亮（15 级方块光）；反相器（火把依附方块被充能 → 熄灭）；
+    //     石质按钮按下 1s 后自动弹起；破坏支撑方块 → 上方元件连带消失。
+    {
+      const bx = Math.floor(player.pos.x) + 13, bz = Math.floor(player.pos.z) + 9;
+      const gy = heightAt(bx, bz), y = gy + 1;
+      resetRedstoneRuntime();
+      setBlock(bx, y, bz, LEVER);
+      for (let i = 1; i <= 3; i++) setBlock(bx + i, y, bz, RS_WIRE);
+      setBlock(bx + 4, y, bz, RS_LAMP);
+      // 反相器：石头支撑在线的侧面、火把站在石头上（火把与线不相邻 → 不直接给线供电）
+      setBlock(bx + 2, y, bz + 1, STONE);
+      setBlock(bx + 2, y + 1, bz + 1, RS_TORCH);
+      const step = (n = 4) => { for (let i = 0; i < n; i++) updateRedstone(1 / 60); };
+      step();
+      const idleOk = getBlock(bx + 4, y, bz) === RS_LAMP && getBlock(bx + 2, y + 1, bz + 1) === RS_TORCH;
+      const toggled = toggleLever(bx, y, bz);
+      step(8);
+      const litOk = getBlock(bx + 4, y, bz) === RS_LAMP_LIT;
+      const lampLight = getLightRaw(bx + 4, y, bz) & 15;
+      const inverterOk = getBlock(bx + 2, y + 1, bz + 1) === RS_TORCH_OFF;
+      toggleLever(bx, y, bz);
+      step(8);
+      const darkOk = getBlock(bx + 4, y, bz) === RS_LAMP && getBlock(bx + 2, y + 1, bz + 1) === RS_TORCH;
+      // 石质按钮：按下 → 相邻灯亮；1.17s 后自动弹起 → 灯灭（官方 1s）
+      setBlock(bx + 4, y, bz, AIR);
+      setBlock(bx + 5, y, bz, BUTTON_STONE);
+      setBlock(bx + 5, y, bz + 1, RS_LAMP);
+      step();
+      pressButton(bx + 5, y, bz);
+      step(4);
+      const pressOk = getBlock(bx + 5, y, bz) === BUTTON_STONE_ON && getBlock(bx + 5, y, bz + 1) === RS_LAMP_LIT;
+      for (let i = 0; i < 70; i++) updateRedstone(1 / 60);
+      const releaseOk = getBlock(bx + 5, y, bz) === BUTTON_STONE && getBlock(bx + 5, y, bz + 1) === RS_LAMP;
+      // 破坏支撑：石头被挖 → 上方火把连带消失（world.setBlock 依附规则）
+      setBlock(bx + 2, y, bz + 1, AIR);
+      const cascadeOk = getBlock(bx + 2, y + 1, bz + 1) === AIR;
+      for (const [cx, cy, cz] of [[bx, y, bz], [bx + 1, y, bz], [bx + 2, y, bz], [bx + 3, y, bz],
+        [bx + 4, y, bz], [bx + 5, y, bz], [bx + 5, y, bz + 1]] as const) setBlock(cx, cy, cz, AIR);
+      resetRedstoneRuntime();
+      log('redstone', idleOk && toggled && litOk && lampLight >= 14 && inverterOk && darkOk && pressOk && releaseOk && cascadeOk,
+        `idle=${idleOk} toggle=${toggled} lit=${litOk} light=${lampLight} inv=${inverterOk} dark=${darkOk} press=${pressOk} release=${releaseOk} cascade=${cascadeOk} net=${redstoneStats.updates}`);
+    }
+    // 46. 村民交易（Day13）：职业/交易表确定性、卖出换绿宝石、次数递减、关闭面板。
+    {
+      resetTrading();
+      const seed = 0; // professionOf(0) = farmer（0 % 3）
+      tradingOpenForTest(seed);
+      const st = tradingState();
+      const idx = st.trades.findIndex(t => t.kind === 'sell');
+      const ok0 = st.open && st.profession === 'farmer' && idx >= 0;
+      const t = st.trades[idx];
+      addItems(t.give.type, t.give.count);
+      const emBefore = countItem(slots, IT_EMERALD);
+      tradingExecute(idx);
+      const st2 = tradingState();
+      const emAfter = countItem(slots, IT_EMERALD);
+      const paidOk = emAfter === emBefore + t.want.count && st2.trades[idx].usesLeft === t.usesLeft - 1;
+      // 同种子再开一次 → 交易表完全一致（确定性）
+      closeTrading();
+      tradingOpenForTest(seed);
+      // 只比对交易定义（kind/give/want/book）；usesLeft 与 can 是会话状态，交易后本就不同
+      const defOf = (ts: ReturnType<typeof tradingState>) => JSON.stringify(ts.trades.map(x => ({ kind: x.kind, give: x.give, give2: x.give2, want: x.want, book: x.book })));
+      const same = defOf(tradingState()) === defOf(st);
+      closeTrading();
+      resetTrading();
+      log('trading', ok0 && paidOk && same && !tradingState().open,
+        `open=${ok0} paid=${paidOk} (${emBefore}->${emAfter}) same=${same} prof=${st.profession}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

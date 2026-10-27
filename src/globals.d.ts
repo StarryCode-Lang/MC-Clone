@@ -34,6 +34,7 @@ declare global {
     __rendererState?: 'initializing' | 'ready' | 'failed';
     __mcMeshPool?: { acq: number; hit: number; rel: number; drop: number };
     __mcMeshFallback?: { wasmFail: number; jsFallback: number; warned: boolean };
+    __mcRedstone?: { updates: number; changes: number; passes: number; overflow: number; oscillations: number };
     __MCC_TOUCH__?: TouchDebugSurface;
   }
 
@@ -52,6 +53,7 @@ declare global {
   var __rendererState: 'initializing' | 'ready' | 'failed' | undefined;
   var __mcMeshPool: { acq: number; hit: number; rel: number; drop: number } | undefined;
   var __mcMeshFallback: { wasmFail: number; jsFallback: number; warned: boolean } | undefined;
+  var __mcRedstone: { updates: number; changes: number; passes: number; overflow: number; oscillations: number } | undefined;
   var __PARITY_RESULT: unknown;
 }
 

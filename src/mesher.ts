@@ -4,7 +4,8 @@
  */
 import * as THREE from 'three';
 import { FANTASY_WORLD, H, RD, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
-import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks } from './blocks';
+import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks,
+  isRedstoneTorch, isRedstoneDetail, isRedstoneWire, isLever, LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON, isFlatDecor } from './blocks';
 import { waterHeightAt, waterCornerHeight, reconstructFlowLevels } from './fluid';
 import { hash2 } from './noise';
 import { tileUV } from './atlas';
@@ -338,7 +339,7 @@ function buildChunkMeshJS(c: Chunk) {
     const wx = wx0 + x, wz = wz0 + z;
     const jit = 0.94 + hash2(wx * 3 + y * 17, wz * 7 + y * 29, SEED) * 0.06; // 每块微明暗差，打破平板感
 
-    if (isPlant(t)) {
+    if (isPlant(t) || isFlatDecor(t)) {
       // —— 交叉草叶 / 花朵（双面）——
       const [u0, v0, u1, v1] = tileUV(B.tiles[0]);
       const lv = getL(wx, y, wz);
@@ -380,8 +381,9 @@ function buildChunkMeshJS(c: Chunk) {
       continue;
     }
 
-    if (isTorch(t)) {
+    if (isTorch(t) || isRedstoneTorch(t)) {
       // —— 火把（官方模型：2/16 见方木棍、高 10/16、顶端炭火；墙式以 ~40° 倾斜依附墙面）——
+      // 红石火把（亮/灭）复用同一几何：只有站立式，贴图取自图块 120/121 的同一像素区域。
       const lv = getL(wx, y, wz);
       const sl2 = LC_T[lv >> 4], bl2 = LC_T[lv & 15];
       const [tu0, tv0, tu1, tv1] = tileUV(B.tiles[0]);
@@ -391,7 +393,7 @@ function buildChunkMeshJS(c: Chunk) {
       const cu0 = U(7), cu1 = U(9), cv0 = V(8), cv1 = V(6);      // 顶面炭火区域
       const th = 0.7, sn = Math.sin(th), cs = Math.cos(th);      // 墙式倾角
       let P: Vec3, D: Vec3, Av: Vec3, Bv: Vec3; // P=基点，D=长度方向，Av/Bv=截面正交轴（半宽 1/16）
-      if (t === TORCH) { P = [0.4375, 0, 0.4375]; D = [0, 1, 0]; Av = [1, 0, 0]; Bv = [0, 0, 1]; }
+      if (t === TORCH || isRedstoneTorch(t)) { P = [0.4375, 0, 0.4375]; D = [0, 1, 0]; Av = [1, 0, 0]; Bv = [0, 0, 1]; }
       else if (t === TORCH_PX) { P = [0.125, 0.0625, 0.5]; D = [sn, cs, 0]; Av = [0, 0, 1]; Bv = [cs, -sn, 0]; }
       else if (t === TORCH_NX) { P = [0.875, 0.0625, 0.5]; D = [-sn, cs, 0]; Av = [0, 0, 1]; Bv = [cs, sn, 0]; }
       else if (t === TORCH_PZ) { P = [0.5, 0.0625, 0.125]; D = [0, cs, sn]; Av = [1, 0, 0]; Bv = [0, -sn, cs]; }
@@ -416,6 +418,42 @@ function buildChunkMeshJS(c: Chunk) {
       quadT(b3, b4, q4, q3, su0, svLo, su1, svHi, 0.8);
       quadT(b4, b1, q1, q4, su0, svLo, su1, svHi, 0.8);
       quadT(q1, q2, q3, q4, cu0, cv0, cu1, cv1, 1.0); // 顶端炭火
+      continue;
+    }
+
+    if (isRedstoneDetail(t)) {
+      /* —— 红石 I（Day11）：非整格元件的特判几何 ——
+       * 线 = 顶面薄板（1/16 厚，整格footprint，十字贴图自带镂空）；
+       * 拉杆 = 底座 + 摇杆（关/开以摇杆左右倾斜区分）；按钮 = 底座小件（按下变薄）。
+       * 与 rust/mcvoxel/src/mesher.rs 的 rs_detail_mesh 逐面一致（5 面盒：±x/±z/顶）。
+       * 不做逐格朝向/形状：线不区分拐角与端点（简化，见 redstone.ts 头注释）。 */
+      const lv = getL(wx, y, wz);
+      const sl3 = LC_T[lv >> 4], bl3 = LC_T[lv & 15];
+      const tile = B.tiles[0];
+      const [ru0, rv0, ru1, rv1] = tileUV(tile);
+      const rsBox = (bx0: number, bx1: number, by0: number, by1: number, bz0: number, bz1: number, sh: number) => {
+        for (const fi of [0, 1, 4, 5, 2]) {
+          const F = FACES[fi];
+          const vi = pos.length / 3;
+          for (let k = 0; k < 4; k++) {
+            const cc = F.c[k];
+            pos.push(x + (cc[0] ? bx1 : bx0), y + by0 + cc[1] * (by1 - by0), z + (cc[2] ? bz1 : bz0));
+            shade.push(sh); skyl.push(sl3); blockl.push(bl3);
+            uv.push(F.u[k][0] ? ru1 : ru0, F.u[k][1] ? rv1 : rv0);
+          }
+          ind.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
+        }
+      };
+      if (isRedstoneWire(t)) {
+        rsBox(0, 1, 0, 0.0625, 0, 1, 1.0);
+      } else if (isLever(t)) {
+        rsBox(0.3125, 0.6875, 0, 0.125, 0.3125, 0.6875, 0.9); // 底座
+        if (t === LEVER_ON) rsBox(0.53125, 0.71875, 0.125, 0.5625, 0.4375, 0.5625, 1.0); // 摇杆（开：右倾）
+        else rsBox(0.28125, 0.46875, 0.125, 0.5625, 0.4375, 0.5625, 1.0);                // 摇杆（关：左倾）
+      } else {
+        const down = t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON;
+        rsBox(0.375, 0.625, 0, down ? 0.0625 : 0.125, 0.375, 0.625, 0.9); // 按钮（按下变薄）
+      }
       continue;
     }
 

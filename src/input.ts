@@ -12,6 +12,7 @@ import { mapOpen, toggleMap } from './map';
 import { _setPlaceTimer, camDir, fireHeldBow } from './interaction';
 import { chestOpen, closeChest } from './chest';
 import { closeEnchanting, enchantingOpen } from './enchanting';
+import { closeTrading, tradingOpen } from './trading';
 import { anvilOpen, closeAnvil } from './anvil';
 import { closeGrindstone, grindstoneOpen } from './grindstone';
 import { closeCrafting, isCraftOpen, openCrafting } from './crafting';
@@ -119,6 +120,11 @@ document.addEventListener('keydown', e => {
   const code = KEY_ALIAS[e.code] || e.code;
   if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ControlLeft'].includes(code)) e.preventDefault();
   if (code === 'F3') { e.preventDefault(); if (debugEl) debugEl.style.display = debugEl.style.display === 'none' ? 'block' : 'none'; return; }
+  // 交易界面打开时：E / Esc 关闭（Day13）
+  if (tradingOpen) {
+    if (code === 'KeyE' || code === 'Escape') closeTrading();
+    return;
+  }
   // 附魔台界面打开时：E / Esc 关闭
   if (enchantingOpen) {
     if (code === 'KeyE' || code === 'Escape') closeEnchanting();

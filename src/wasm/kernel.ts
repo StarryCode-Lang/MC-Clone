@@ -5,7 +5,7 @@
 import wasmUrl from './mcvoxel.wasm?url';
 import { GEN_IDS } from '../blocktables';
 import { ATLAS_COLS, ATLAS_ROWS } from '../tileuv';
-import { BLOCKS, OPAQUE, isPlant, isTorch, LC_T, EMISSION, lightBlocks, lightExtra,
+import { BLOCKS, OPAQUE, isPlant, isTorch, isRedstoneTorch, isRedstoneDetail, LC_T, EMISSION, lightBlocks, lightExtra,
   WATER, GLASS, GLOWSTONE, CANDLE } from '../blocks';
 import type { VoxelKernel } from '../types';
 
@@ -111,11 +111,12 @@ export async function loadKernel(seed: number, sea: number): Promise<VoxelKernel
     let f = 0;
     if (OPAQUE[t]) f |= 1;
     if (isPlant(t)) f |= 2;
-    if (isTorch(t)) f |= 4;
+    if (isTorch(t) || isRedstoneTorch(t)) f |= 4; // 火把族（含红石火把：同一几何，站立式）
     if (t === GLOWSTONE) f |= 8;
     if (t === WATER) f |= 16;
     if (t === GLASS) f |= 32;
     if (t === CANDLE) f |= 64;
+    if (isRedstoneDetail(t)) f |= 128; // 非整格红石元件（线/火把/拉杆/按钮）：走 emit_special
     flags[t] = f;
   }
   const uv = new Float32Array(256 * 6 * 4);

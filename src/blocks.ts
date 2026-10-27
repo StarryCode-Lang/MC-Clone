@@ -28,6 +28,10 @@ import {
   MELON_STEM4, MELON_STEM5, MELON_STEM6, MELON_STEM7,
   PUMPKIN_STEM0, PUMPKIN_STEM1, PUMPKIN_STEM2, PUMPKIN_STEM3,
   PUMPKIN_STEM4, PUMPKIN_STEM5, PUMPKIN_STEM6, PUMPKIN_STEM7,
+  RS_WIRE, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE,
+  LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
+  isRedstoneWire, isRedstoneTorch, isLever, isButton, isRedstoneLamp, isRedstoneDetail, isRedstonePart,
+  rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
   WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_BEETROOT, CROP_MELON_STEM, CROP_PUMPKIN_STEM, CROP_MAX_STAGE,
@@ -60,6 +64,10 @@ export {
   MELON_STEM4, MELON_STEM5, MELON_STEM6, MELON_STEM7,
   PUMPKIN_STEM0, PUMPKIN_STEM1, PUMPKIN_STEM2, PUMPKIN_STEM3,
   PUMPKIN_STEM4, PUMPKIN_STEM5, PUMPKIN_STEM6, PUMPKIN_STEM7,
+  RS_WIRE, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE,
+  LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
+  isRedstoneWire, isRedstoneTorch, isLever, isButton, isRedstoneLamp, isRedstoneDetail, isRedstonePart,
+  rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
   WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_BEETROOT, CROP_MELON_STEM, CROP_PUMPKIN_STEM, CROP_MAX_STAGE,
@@ -125,12 +133,16 @@ export const IT_DYE_RED = 260, IT_DYE_ORANGE = 261, IT_DYE_YELLOW = 262, IT_DYE_
 export const IT_DYE_CYAN = 265, IT_DYE_LIGHT_BLUE = 266, IT_DYE_PURPLE = 267, IT_DYE_MAGENTA = 268;
 export const IT_DYE_PINK = 269, IT_DYE_BROWN = 270, IT_DYE_BLACK = 271, IT_DYE_GRAY = 272;
 export const IT_DYE_LIGHT_GRAY = 273, IT_DYE_BLUE = 274;
+// —— 红石（Day11；红石粉暂为创造库来源，无红石矿石）——
+export const IT_REDSTONE = 282;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
 export const IT_GOLD_HELMET = 174, IT_GOLD_CHESTPLATE = 175, IT_GOLD_LEGGINGS = 176, IT_GOLD_BOOTS = 177;
 export const IT_DIAMOND_HELMET = 178, IT_DIAMOND_CHESTPLATE = 179, IT_DIAMOND_LEGGINGS = 180, IT_DIAMOND_BOOTS = 181;
 export const isItem = (id: number): boolean => id >= 100;
+/** 红石非整格装饰件（线/火把/拉杆/按钮）：走十字面渲染（官方为平面/小件，本项目以交叉面近似，边界见日志）。 */
+export const isFlatDecor = (t: number): boolean => t >= RS_WIRE && t <= BUTTON_STONE;
 /** 库存槽语义判别：同一个数字既可能指向物品（ITEMS，100-181 与 256+）也可能指向方块
  *  （BLOCKS，251-255 新号段）。isItem 只按数值范围粗判；需要区分「方块物品」时用这里：
  *  两者同时存在的历史遗留号段（100/101 = BED_NX/BED_NZ 与木/石剑同号）按物品解释，
@@ -333,6 +345,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_DYE_GRAY]: { name: '灰色染料', en: 'Gray Dye', kind: 'dyeGray', col: 0x58585c, noMine: true },
   [IT_DYE_LIGHT_GRAY]: { name: '淡灰色染料', en: 'Light Gray Dye', kind: 'dyeLightGray', col: 0x8e8e88, noMine: true },
   [IT_DYE_BLUE]: { name: '蓝色染料', en: 'Blue Dye', kind: 'dyeBlue', col: 0x2a52c0, noMine: true },
+  [IT_REDSTONE]: { name: '红石粉', en: 'Redstone Dust', kind: 'redstone', col: 0xd02020, noMine: true },
   // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——
   // 官方数值出处：minecraft.wiki/w/Beetroot（甜菜根恢复 1 饥饿 / 0.4 饱和度）、
   // /w/Melon（西瓜片恢复 2 饥饿 / 1.2 饱和度）、/w/Sugar、/w/Paper。
@@ -447,6 +460,18 @@ export const BLOCKS: Record<number, BlockDefinition> = {
   [LAPIS_BLOCK]:   { name: '青金石块', en: 'Block of Lapis', tiles: [82, 82, 82, 82, 82, 82], drop: LAPIS_BLOCK, hard: 3 },
   // 工作台（官方：硬度 2.5、斧加速、掉自身；顶面合成网格 + 侧面工具图案）
   [CRAFTING_TABLE]:{ name: '工作台', en: 'Crafting Table', tiles: [84, 84, 83, 10, 85, 84], drop: CRAFTING_TABLE, hard: 2.5 },
+  // —— 红石 I（Day11）：灯实心；线=地面薄板、火把=站立小棍、拉杆/按钮=地面小件（mesher 特判）——
+  [RS_WIRE]:      { name: '红石线', en: 'Redstone Wire', tiles: [119, 119, 119, 119, 119, 119], drop: IT_REDSTONE, hard: 0 },
+  [RS_TORCH]:     { name: '红石火把', en: 'Redstone Torch', tiles: [120, 120, 120, 120, 120, 120], drop: RS_TORCH, hard: 0 },
+  [RS_TORCH_OFF]: { name: '红石火把', en: 'Redstone Torch', tiles: [121, 121, 121, 121, 121, 121], drop: RS_TORCH, hard: 0 },
+  [RS_LAMP]:      { name: '红石灯', en: 'Redstone Lamp', tiles: [122, 122, 122, 122, 122, 122], drop: RS_LAMP, hard: 0.3 },
+  [RS_LAMP_LIT]:  { name: '红石灯', en: 'Redstone Lamp', tiles: [123, 123, 123, 123, 123, 123], drop: RS_LAMP, hard: 0.3 },
+  [LEVER]:        { name: '拉杆', en: 'Lever', tiles: [124, 124, 124, 124, 124, 124], drop: LEVER, hard: 0.5 },
+  [LEVER_ON]:     { name: '拉杆', en: 'Lever', tiles: [124, 124, 124, 124, 124, 124], drop: LEVER, hard: 0.5 },
+  [BUTTON_WOOD]:  { name: '木制按钮', en: 'Wooden Button', tiles: [125, 125, 125, 125, 125, 125], drop: BUTTON_WOOD, hard: 0.5 },
+  [BUTTON_WOOD_ON]: { name: '木制按钮', en: 'Wooden Button', tiles: [125, 125, 125, 125, 125, 125], drop: BUTTON_WOOD, hard: 0.5 },
+  [BUTTON_STONE]: { name: '石制按钮', en: 'Stone Button', tiles: [126, 126, 126, 126, 126, 126], drop: BUTTON_STONE, hard: 0.5 },
+  [BUTTON_STONE_ON]: { name: '石制按钮', en: 'Stone Button', tiles: [126, 126, 126, 126, 126, 126], drop: BUTTON_STONE, hard: 0.5 },
   // —— 染料源花卉（Day9）：十字面植物，掉自身；世界生成在后续批次接入 ——
   [ALLIUM]:       { name: '绛紫花', en: 'Allium', tiles: [99, 99, 99, 99, 99, 99], drop: ALLIUM, hard: 0.05 },
   [CORNFLOWER]:   { name: '矢车菊', en: 'Cornflower', tiles: [100, 100, 100, 100, 100, 100], drop: CORNFLOWER, hard: 0.05 },
@@ -515,7 +540,7 @@ export const OPAQUE = new Array(256).fill(0);
 for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, CHEST_PX, CHEST_NX, CHEST_NZ, FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE, WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7,
-  MELON]) OPAQUE[id] = 1;
+  MELON, RS_LAMP, RS_LAMP_LIT]) OPAQUE[id] = 1;
 export const SOLID = OPAQUE.slice();
 SOLID[LAVA] = 0; // 熔岩是流体，可以进入并受伤
 SOLID[GLASS] = 1; // 玻璃透明但可碰撞
@@ -546,7 +571,7 @@ const BLOCK_EN: Record<number, string> = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt
   [MELON_STEM4]: 'Melon Stem', [MELON_STEM5]: 'Melon Stem', [MELON_STEM6]: 'Melon Stem', [MELON_STEM7]: 'Melon Stem',
   [PUMPKIN_STEM0]: 'Pumpkin Stem', [PUMPKIN_STEM1]: 'Pumpkin Stem', [PUMPKIN_STEM2]: 'Pumpkin Stem', [PUMPKIN_STEM3]: 'Pumpkin Stem',
   [PUMPKIN_STEM4]: 'Pumpkin Stem', [PUMPKIN_STEM5]: 'Pumpkin Stem', [PUMPKIN_STEM6]: 'Pumpkin Stem', [PUMPKIN_STEM7]: 'Pumpkin Stem',
-  [WOOL_ORANGE]: 'Orange Wool', [WOOL_YELLOW]: 'Yellow Wool', [WOOL_LIME]: 'Lime Wool', [WOOL_GREEN]: 'Green Wool', [WOOL_CYAN]: 'Cyan Wool', [WOOL_LIGHT_BLUE]: 'Light Blue Wool', [WOOL_PURPLE]: 'Purple Wool', [WOOL_MAGENTA]: 'Magenta Wool', [WOOL_PINK]: 'Pink Wool', [WOOL_BROWN]: 'Brown Wool', [WOOL_BLACK]: 'Black Wool', [WOOL_GRAY]: 'Gray Wool', [WOOL_LIGHT_GRAY]: 'Light Gray Wool' };
+  [WOOL_ORANGE]: 'Orange Wool', [WOOL_YELLOW]: 'Yellow Wool', [WOOL_LIME]: 'Lime Wool', [WOOL_GREEN]: 'Green Wool', [WOOL_CYAN]: 'Cyan Wool', [WOOL_LIGHT_BLUE]: 'Light Blue Wool', [WOOL_PURPLE]: 'Purple Wool', [WOOL_MAGENTA]: 'Magenta Wool', [WOOL_PINK]: 'Pink Wool', [WOOL_BROWN]: 'Brown Wool', [WOOL_BLACK]: 'Black Wool', [WOOL_GRAY]: 'Gray Wool', [WOOL_LIGHT_GRAY]: 'Light Gray Wool', [RS_WIRE]: 'Redstone Wire', [RS_TORCH]: 'Redstone Torch', [RS_TORCH_OFF]: 'Redstone Torch', [RS_LAMP]: 'Redstone Lamp', [RS_LAMP_LIT]: 'Redstone Lamp', [LEVER]: 'Lever', [LEVER_ON]: 'Lever', [BUTTON_WOOD]: 'Wooden Button', [BUTTON_WOOD_ON]: 'Wooden Button', [BUTTON_STONE]: 'Stone Button', [BUTTON_STONE_ON]: 'Stone Button' };
 export function nameOf(id: number): string {
   const B = ITEMS[id] || BLOCKS[id];
   if (!B) return '?';
@@ -562,6 +587,9 @@ EMISSION[LAVA] = 15; // 熔岩自发光（15 级，与荧石同档）
 EMISSION[TORCH] = EMISSION[TORCH_PX] = EMISSION[TORCH_NX] = EMISSION[TORCH_PZ] = EMISSION[TORCH_NZ] = 14; // 官方光照 14 级
 // 燃烧中的熔炉：官方方块光 13 级（四种朝向共用）
 EMISSION[FURNACE_LIT] = EMISSION[FURNACE_LIT_PX] = EMISSION[FURNACE_LIT_NX] = EMISSION[FURNACE_LIT_NZ] = 13;
+// 红石火把：官方方块光 7 级；点亮红石灯：官方 15 级（熄灭为 0，换 ID 即换亮度）
+EMISSION[RS_TORCH] = 7;
+EMISSION[RS_LAMP_LIT] = 15;
 export const lightBlocks = (t: number): boolean => OPAQUE[t] === 1 && t !== LEAVES; // 树叶透光（衰减）
 export const lightExtra = (t: number): number => (t === WATER ? 2 : t === LEAVES ? 1 : 0);
 export const LC_T = new Float32Array(16); // 光照等级 → 亮度曲线（0.8^(15-l)，与官方一致）

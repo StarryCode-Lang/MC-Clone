@@ -12,6 +12,7 @@ import { initAudio } from './audio';
 import { closeCrafting, isCraftOpen, openCrafting } from './crafting';
 import { closeInventory, invOpen, openInventory, showToast } from './creative';
 import { chestOpen, closeChest } from './chest';
+import { closeTrading, tradingOpen } from './trading';
 import { closeFurnace, furnaceOpen } from './furnace';
 import { mapOpen, toggleMap } from './map';
 import { markGameStarted } from './save';
@@ -308,7 +309,8 @@ if (IS_TOUCH) {
   });
 
   modalClose.addEventListener('pointerdown', (e) => {
-    if (invOpen) closeInventory(false);
+    if (tradingOpen) closeTrading();
+    else if (invOpen) closeInventory(false);
     else if (isCraftOpen) closeCrafting(false);
     else if (chestOpen) closeChest(false);
     else if (furnaceOpen) closeFurnace(false);

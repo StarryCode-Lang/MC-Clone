@@ -1,0 +1,136 @@
+/* 我的世界 — 网页版
+ * 红石 I（Day11）运行时调度：世界改动 → 队列 → 帧内按预算重算网络。
+ * 纯逻辑（网络洪泛 / 强度 BFS / 元件目标状态）在 redstone_rules.ts（零 world 依赖，
+ * 供 node 直跑的契约测试使用）；本文件只做世界读写、按钮计时与振荡节流。
+ */
+import {
+  BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
+  isRedstonePart, isLever, isButton,
+  leverToggled, buttonPressed, buttonReleased,
+} from './blocks';
+import { getBlock, setBlock } from './world';
+import {
+  NEIGHBORS, NET_LIMIT, MAX_PASSES, CLOCK_GUARD_SECONDS, BUTTON_SECONDS_WOOD, BUTTON_SECONDS_STONE,
+  rsKey, rsUnkey, collectNetwork, computeWirePower, resolveStates,
+} from './redstone_rules';
+
+const pending = new Set<number>();
+let applying = false;
+let clockGuard = 0;
+/** 按下中的按钮 → 剩余秒数。 */
+const buttonTimers = new Map<number, number>();
+/** 诊断计数（autotest / 长测可读）。 */
+export const redstoneStats = { updates: 0, changes: 0, passes: 0, overflow: 0, oscillations: 0 };
+globalThis.__mcRedstone = redstoneStats;
+
+/** 世界改动钩子（world.setBlock 调用）：只登记红石相关格的网络重算。 */
+export function notifyRedstone(x: number, y: number, z: number, old: number, t: number): void {
+  if (!isRedstonePart(old) && !isRedstonePart(t)) {
+    // 普通方块也可能改变邻近元件的依附/供电（例如挖掉线下面的方块）——登记 6 邻
+    for (const [dx, dy, dz] of NEIGHBORS) {
+      if (isRedstonePart(getBlock(x + dx, y + dy, z + dz))) { pending.add(rsKey(x + dx, y + dy, z + dz)); }
+    }
+    if (isRedstonePart(getBlock(x, y + 1, z))) pending.add(rsKey(x, y + 1, z));
+    return;
+  }
+  const k = rsKey(x, y, z);
+  if (k >= 0) pending.add(k);
+  for (const [dx, dy, dz] of NEIGHBORS) {
+    const nk = rsKey(x + dx, y + dy, z + dz);
+    if (nk >= 0 && isRedstonePart(getBlock(x + dx, y + dy, z + dz))) pending.add(nk);
+  }
+}
+
+/** 重算单个网络（最多 MAX_PASSES 轮，直到火把/灯状态稳定）。返回是否发生变化。 */
+function recomputeAt(sx: number, sy: number, sz: number): boolean {
+  if (applying) return false;
+  applying = true;
+  let changed = false;
+  let unstable = false;
+  try {
+    for (let pass = 0; pass < MAX_PASSES; pass++) {
+      redstoneStats.passes++;
+      unstable = false;
+      const cells = collectNetwork(getBlock, sx, sy, sz);
+      if (!cells.length) break;
+      const power = computeWirePower(getBlock, cells);
+      const changes = resolveStates(getBlock, cells, power);
+      // 按下中的按钮登记计时（含读档后恢复的按下态：无计时则补满）
+      for (const c of cells) {
+        if (c.t === BUTTON_WOOD_ON) { if (!buttonTimers.has(c.k)) buttonTimers.set(c.k, BUTTON_SECONDS_WOOD); }
+        else if (c.t === BUTTON_STONE_ON) { if (!buttonTimers.has(c.k)) buttonTimers.set(c.k, BUTTON_SECONDS_STONE); }
+        else if (buttonTimers.has(c.k)) buttonTimers.delete(c.k);
+      }
+      if (!changes.length) break;
+      for (const ch of changes) { setBlock(ch.x, ch.y, ch.z, ch.to); redstoneStats.changes++; }
+      changed = true;
+      unstable = pass === MAX_PASSES - 1; // 最后一轮仍在变 → 视为振荡（火把钟）
+    }
+  } finally {
+    applying = false;
+  }
+  // 振荡（如火把反相器自馈）时按官方 1 红石刻节流，避免逐帧翻转
+  if (unstable) { clockGuard = CLOCK_GUARD_SECONDS; redstoneStats.oscillations++; }
+  redstoneStats.updates++;
+  return changed;
+}
+
+/** 每帧推进：按钮计时 + 待处理网络（预算 MAX_UPDATES_PER_FRAME 个网络）。 */
+const MAX_UPDATES_PER_FRAME = 8;
+export function updateRedstone(dt: number): void {
+  // 按钮计时
+  if (buttonTimers.size) {
+    for (const [k, left] of buttonTimers) {
+      const next = left - dt;
+      if (next > 0) { buttonTimers.set(k, next); continue; }
+      buttonTimers.delete(k);
+      const [x, y, z] = rsUnkey(k);
+      const t = getBlock(x, y, z);
+      if (t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON) setBlock(x, y, z, buttonReleased(t));
+    }
+  }
+  if (clockGuard > 0) { clockGuard = Math.max(0, clockGuard - dt); return; } // 振荡节流（红石刻）
+  if (!pending.size) return;
+  let budget = MAX_UPDATES_PER_FRAME;
+  for (const k of pending) {
+    if (budget-- <= 0) break;
+    pending.delete(k);
+    const [x, y, z] = rsUnkey(k);
+    if (!isRedstonePart(getBlock(x, y, z))) continue;
+    recomputeAt(x, y, z);
+  }
+  if (pending.size > NET_LIMIT) { pending.clear(); redstoneStats.overflow++; }
+}
+
+/* ============================================================
+   交互辅助（interaction.ts 使用）
+============================================================ */
+/** 右键拉杆：切换开关，返回是否发生了切换。 */
+export function toggleLever(x: number, y: number, z: number): boolean {
+  const t = getBlock(x, y, z);
+  if (!isLever(t)) return false;
+  const next = leverToggled(t);
+  setBlock(x, y, z, next);
+  pending.add(rsKey(x, y, z));
+  return true;
+}
+/** 右键按钮：按下并登记计时（已在按下态则不重复触发）。 */
+export function pressButton(x: number, y: number, z: number): boolean {
+  const t = getBlock(x, y, z);
+  if (!isButton(t)) return false;
+  const next = buttonPressed(t);
+  if (next === t) return false;
+  setBlock(x, y, z, next);
+  buttonTimers.set(rsKey(x, y, z), t === BUTTON_WOOD ? BUTTON_SECONDS_WOOD : BUTTON_SECONDS_STONE);
+  pending.add(rsKey(x, y, z));
+  return true;
+}
+/** 清空运行时状态（测试隔离用；不影响世界数据）。 */
+export function resetRedstoneRuntime(): void {
+  pending.clear();
+  buttonTimers.clear();
+  applying = false;
+  clockGuard = 0;
+}
+/** 待处理网络数（诊断）。 */
+export const redstonePending = (): number => pending.size;

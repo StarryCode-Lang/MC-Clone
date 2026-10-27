@@ -23,6 +23,8 @@ const steps = [
   ['床几何契约（Day6）', 'node', ['test/contracts/bed_geometry.ts']],
   ['水位与箱子契约（Day7）', 'node', ['test/contracts/water_chest.ts']],
   ['染料与羊契约（Day9）', 'node', ['test/contracts/dye_sheep.ts']],
+  ['红石契约（Day11）', 'node', ['test/contracts/redstone.ts']],
+  ['村民交易契约（Day13）', 'node', ['test/contracts/trading.ts']],
   ['物品转移与合成事务', 'node', ['tools/stack_ops_test.mjs']],
   ['存档事务与并发修订', 'node', ['tools/save_transaction_test.mjs']],
   ['存档编解码与校验', 'node', ['tools/save_roundtrip_test.mjs']],

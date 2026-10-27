@@ -82,6 +82,48 @@ export const PUMPKIN_STEM4 = 202, PUMPKIN_STEM5 = 203, PUMPKIN_STEM6 = 204, PUMP
 export const WOOL_ORANGE = 208, WOOL_YELLOW = 209, WOOL_LIME = 210, WOOL_GREEN = 211;
 export const WOOL_CYAN = 212, WOOL_LIGHT_BLUE = 213, WOOL_PURPLE = 214, WOOL_MAGENTA = 215;
 export const WOOL_PINK = 216, WOOL_BROWN = 217, WOOL_BLACK = 218, WOOL_GRAY = 219, WOOL_LIGHT_GRAY = 220;
+/* ---- 红石 I（Day11；仅玩家放置）----
+ * 线 / 火把（亮）/ 火把（灭）/ 灯（亮）/ 灯（灭）/ 拉杆（关/开）/ 木质按钮（弹起/按下）/
+ * 石质按钮（弹起/按下）。
+ * 状态直接编码进方块 ID（与熔炉燃烧态、床朝向同型）：拉杆开=LEVER_ON、按钮按下=*_ON。
+ * 好处是状态随 chunkEdits 自动持久化，无需新增存档字段。
+ * 线/火把/拉杆/按钮为非整格（线=薄板、火把=站立小棍、拉杆/按钮=地面小件），
+ * 由 mesher.ts 与 rust/mcvoxel/src/mesher.rs 的特判路径输出（flags bit7 = FLAG_DETAIL），
+ * 只有灯进 OPAQUE。红石粉物品 IT_REDSTONE 暂为创造库来源（无红石矿石，边界见日志）。 */
+export const RS_WIRE = 221, RS_TORCH = 222, RS_TORCH_OFF = 223;
+export const RS_LAMP = 224, RS_LAMP_LIT = 225, LEVER = 226, BUTTON_WOOD = 227, BUTTON_STONE = 228;
+export const LEVER_ON = 229, BUTTON_WOOD_ON = 230, BUTTON_STONE_ON = 231;
+
+/** 红石线。 */
+export const isRedstoneWire = (t: number): boolean => t === RS_WIRE;
+/** 红石火把（亮/灭）。 */
+export const isRedstoneTorch = (t: number): boolean => t === RS_TORCH || t === RS_TORCH_OFF;
+/** 拉杆（关/开）。 */
+export const isLever = (t: number): boolean => t === LEVER || t === LEVER_ON;
+/** 按钮（木质/石质 × 弹起/按下）。 */
+export const isButton = (t: number): boolean =>
+  t === BUTTON_WOOD || t === BUTTON_WOOD_ON || t === BUTTON_STONE || t === BUTTON_STONE_ON;
+/** 红石灯（灭/亮）。 */
+export const isRedstoneLamp = (t: number): boolean => t === RS_LAMP || t === RS_LAMP_LIT;
+/** 非整格红石元件（线/火把/拉杆/按钮）：走 mesher 特判，不参与贪心合并。 */
+export const isRedstoneDetail = (t: number): boolean =>
+  isRedstoneWire(t) || isRedstoneTorch(t) || isLever(t) || isButton(t);
+/** 任意红石元件（含灯）：红石网络重算的遍历范围。 */
+export const isRedstonePart = (t: number): boolean => isRedstoneDetail(t) || isRedstoneLamp(t);
+/** 元件自身的强充能等级（0 = 不是电源）。红石火把 15、拉杆开 15、按钮按下 15（官方强度）。 */
+export const rsSourcePower = (t: number): number =>
+  t === RS_TORCH || t === LEVER_ON || t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON ? 15 : 0;
+/** 拉杆：关 → 开 / 开 → 关。 */
+export const leverToggled = (t: number): number => (t === LEVER ? LEVER_ON : LEVER);
+/** 按钮 → 按下态（非按钮返回自身）。 */
+export const buttonPressed = (t: number): number =>
+  t === BUTTON_WOOD ? BUTTON_WOOD_ON : t === BUTTON_STONE ? BUTTON_STONE_ON : t;
+/** 按钮 → 弹起态（非按钮返回自身）。 */
+export const buttonReleased = (t: number): number =>
+  t === BUTTON_WOOD_ON ? BUTTON_WOOD : t === BUTTON_STONE_ON ? BUTTON_STONE : t;
+/** 灯 → 亮/灭（非灯返回自身）。 */
+export const lampOf = (t: number, lit: boolean): number =>
+  isRedstoneLamp(t) ? (lit ? RS_LAMP_LIT : RS_LAMP) : t;
 
 /** 熔炉燃烧态（任意朝向）。 */
 export const isLitFurnace = (t: number): boolean => t >= FURNACE_LIT && t <= FURNACE_LIT_NZ;
@@ -249,6 +291,7 @@ export const OPAQUE_IDS = [
   CRAFTING_TABLE, // 工作台（Day4）
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
   WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY, // 羊毛 13 色
+  RS_LAMP, RS_LAMP_LIT, // 红石灯（实心；线/火把/拉杆/按钮为非整格）
   ...Array.from({ length: 8 }, (_, i) => FARMLAND + i), // 耕地湿度 0-7（整格实心简化）
   MELON, // 西瓜（Day8 实心方块；甘蔗/甜菜根/茎是十字植物不在此列）
 ];
@@ -267,22 +310,27 @@ export const EMISSION_TABLE: Record<number, number> = {
   [TORCH]: 14, [TORCH_PX]: 14, [TORCH_NX]: 14, [TORCH_PZ]: 14, [TORCH_NZ]: 14,
   // 燃烧中的熔炉：官方亮度 13（Block light 13）
   [FURNACE_LIT]: 13, [FURNACE_LIT_PX]: 13, [FURNACE_LIT_NX]: 13, [FURNACE_LIT_NZ]: 13,
+  // 红石火把：官方亮度 7；点亮红石灯：官方亮度 15（熄灭为 0）
+  [RS_TORCH]: 7, [RS_LAMP_LIT]: 15,
 };
 
 /* ---- wasm 内核 flags 位域 ---- */
 // bit0 opaque / bit1 交叉面(植物) / bit2 火把族 / bit3 光源 / bit4 水体 / bit5 玻璃 / bit6 蜡烛
+// bit7 非整格红石元件（线/火把/拉杆/按钮：不参与贪心合并，走 emit_special 特判）
 export const FLAG_OPAQUE = 1, FLAG_CROSS = 2, FLAG_TORCH = 4, FLAG_LIGHT = 8, FLAG_WATER = 16, FLAG_GLASS = 32, FLAG_CANDLE = 64;
+export const FLAG_DETAIL = 128;
 export function buildFlags(): Uint32Array {
   const flags = new Uint32Array(256);
   for (let t = 0; t < 256; t++) {
     let f = 0;
     if (OPAQUE_SET.has(t)) f |= FLAG_OPAQUE;
-    if (t >= TALL_GRASS && t <= POPPY || t === SUGAR_CANE || isCrop(t)) f |= FLAG_CROSS;
+    if (t >= TALL_GRASS && t <= POPPY || t === SUGAR_CANE || isCrop(t) || (t >= RS_WIRE && t <= BUTTON_STONE)) f |= FLAG_CROSS;
     if (t >= TORCH && t <= TORCH_NZ) f |= FLAG_TORCH;
     if (t === GLOWSTONE) f |= FLAG_LIGHT;
     if (t === WATER) f |= FLAG_WATER;
     if (t === GLASS) f |= FLAG_GLASS;
     if (t === CANDLE) f |= FLAG_CANDLE;
+    if (isRedstoneDetail(t)) f |= FLAG_DETAIL;
     flags[t] = f;
   }
   return flags;

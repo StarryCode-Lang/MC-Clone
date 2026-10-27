@@ -157,7 +157,7 @@ macro_rules! quad6 {
    完全一致（含 AO 翻转对角线）。水（Day7 起逐格角高）与箱子（双箱半侧贴图）
    不再进贪心掩码，随 a=1 扫描逐格输出。
 ============================================================ */
-const SPECIAL_MASK: u32 = 2 | 4 | 64; // PLANT | TORCH | CANDLE：非立方体，不参与合并
+const SPECIAL_MASK: u32 = 2 | 4 | 64 | 128; // PLANT | TORCH | CANDLE | REDSTONE_DETAIL：非立方体，不参与合并
 static mut MASK_P: [u64; 16 * 512] = [0; 16 * 512]; // 平面 + 侧（每平面整体重写，无需清零）
 static mut MASK_N: [u64; 16 * 512] = [0; 16 * 512]; // 平面 - 侧
 
@@ -308,6 +308,11 @@ unsafe fn emit_special(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i
     if t >= torch_id && is_torch(t) {
         if m.v + 20 > m.vcap || m.f + 10 > m.fcap { return -1; }
         torch_mesh(m, ctx, x, y, z, wx, wz, t);
+    }
+    if is_rs_detail(t) {
+        // 红石元件（Day11）：线 = 顶面薄板、拉杆 = 底座+摇杆、按钮 = 底座小件（最多 2 个盒 = 10 面）
+        if m.v + 40 > m.vcap || m.f + 10 > m.fcap { return -1; }
+        rs_detail_mesh(m, x, y, z, t, sl0, bl0);
     }
     if is_bed_id(t) {
         // 床：整格宽 × 9/16 高盒体（六面；先预留容量再写，与蜡烛同型）
@@ -773,6 +778,37 @@ fn is_bed_id(t: u8) -> bool { t == 46 || (95..=101).contains(&t) }
 #[inline]
 fn culls_neighbor(nb: u8) -> bool { is_opaque(nb) && !is_bed_id(nb) }
 
+/* ---- 红石 I（Day11）：非整格元件几何 ----
+ * ID 与 src/blocktables.ts 一致：RS_WIRE=221、RS_TORCH=222、RS_TORCH_OFF=223、
+ * LEVER=226、BUTTON_WOOD=227、BUTTON_STONE=228、LEVER_ON=229、BUTTON_WOOD_ON=230、
+ * BUTTON_STONE_ON=231（与 is_bed_id 同风格按值硬判，避免改动 flags ABI）。
+ * 与 mesher.ts 的 isRedstoneDetail 分支逐面一致：5 面盒（±x / ±z / 顶），不含底面。 */
+#[inline]
+fn is_rs_detail(t: u8) -> bool { t == 221 || (226..=231).contains(&t) }
+
+#[inline]
+fn is_rs_torch(t: u8) -> bool { t == 222 || t == 223 }
+
+unsafe fn rs_detail_mesh(m: &mut MeshOut, x: i32, y: i32, z: i32, t: u8, sl: f32, bl: f32) {
+    let uv = uv_rect(t, 0);
+    if t == 221 {
+        // 红石线：整格 footprint × 1/16 薄板
+        candle_box(m, x, y, z, 0.0, 1.0, 0.0, 0.0625, 0.0, 1.0, uv, 1.0, sl, bl);
+    } else if t == 226 || t == 229 {
+        // 拉杆：底座 + 摇杆（关 = 左倾、开 = 右倾）
+        candle_box(m, x, y, z, 0.3125, 0.6875, 0.0, 0.125, 0.3125, 0.6875, uv, 0.9, sl, bl);
+        if t == 229 {
+            candle_box(m, x, y, z, 0.53125, 0.71875, 0.125, 0.5625, 0.4375, 0.5625, uv, 1.0, sl, bl);
+        } else {
+            candle_box(m, x, y, z, 0.28125, 0.46875, 0.125, 0.5625, 0.4375, 0.5625, uv, 1.0, sl, bl);
+        }
+    } else {
+        // 按钮：底座小件（按下变薄）
+        let top = if t == 230 || t == 231 { 0.0625 } else { 0.125 };
+        candle_box(m, x, y, z, 0.375, 0.625, 0.0, top, 0.375, 0.625, uv, 0.9, sl, bl);
+    }
+}
+
 // 蜡烛盒体：四个侧面 + 顶面（与 JS boxF 顺序 [0,1,4,5] + 2 一致）
 #[allow(clippy::too_many_arguments)]
 unsafe fn candle_box(m: &mut MeshOut, x: i32, y: i32, z: i32,
@@ -814,7 +850,7 @@ unsafe fn torch_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32
     let len = 0.625f64; let w2 = 0.0625f64;
     let base = id(37) as u8;
     let (p, d, av, bv): ([f64; 3], [f64; 3], [f64; 3], [f64; 3]) =
-        if t == base { ([0.4375, 0.0, 0.4375], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]) }
+        if t == base || is_rs_torch(t) { ([0.4375, 0.0, 0.4375], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]) }
         else {
             match t - base {
                 1 => ([0.125, 0.0625, 0.5], [sn, cs, 0.0], [0.0, 0.0, 1.0], [cs, -sn, 0.0]),

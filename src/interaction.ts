@@ -6,15 +6,19 @@ import { blockLoot, canHarvest, miningSeconds } from './mining';
  */
 import * as THREE from 'three';
 import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, attackCd, creative, dayTime, lastCreativeBreak } from './config';
-import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, CRAFTING_TABLE, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, cropMaxStageOf, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT } from './blocks';
+import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, CRAFTING_TABLE, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, cropMaxStageOf, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT,
+  RS_TORCH, RS_LAMP, LEVER, BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
+  isRedstoneDetail, isRedstoneTorch, isLever, isButton, isRedstoneLamp } from './blocks';
 import { getBlock, setBlock } from './world';
+import { pressButton, toggleLever } from './redstone';
+import { openTrading } from './trading';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
 import { spawnArrow, burst, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
 import { player, keys } from './player';
 import { selIdx, slots, selectSlot, swing, swingT, updateHeld, updateHotbar } from './inventory';
 import { showToast } from './creative';
 import { heldItem } from './menus';
-import { applySheepDye, killMob, pickMob, shearDropType, shearMob, feedMob } from './entities';
+import { applySheepDye, killMob, pickMob, shearDropType, shearMob, feedMob, villagerTradeSeed } from './entities';
 import { armorSlotOf, equipArmor } from './armor';
 import { mouseL, mouseR, pickQueued, _consumePick } from './input';
 import { chestContents, chestOpen, clearChestNoMerge, closeChest, dropChestContents, markChestNoMerge, openChest } from './chest';
@@ -248,6 +252,11 @@ export function tryPlace(hit: PlaceHit | null) {
   let tid = s.type;
   if ((isTorch(tid) || tid === CANDLE || isPlant(tid)) && !SOLID[hit.b]) return;
   if ((tid === CANDLE || isPlant(tid)) && hit.fy !== 1) return;
+  // —— 红石元件（Day11）：线/火把/拉杆/按钮只能放在方块顶面（官方：需要下方支撑方块）——
+  if (isRedstoneDetail(tid)) {
+    if (hit.fy !== 1 || !SOLID[hit.b]) return;
+    if (isRedstoneTorch(tid)) tid = RS_TORCH; // 放置一律为点亮态（供电后由网络反相熄灭）
+  }
   if (isTorch(tid)) {
     // 官方放置规则：只能放方块顶面或侧面，不能挂天花板
     if (hit.fy === -1) return;
@@ -306,6 +315,12 @@ function pickItemOf(b: number): number | null {
   if (isFarmland(b)) return DIRT;
   if (isCrop(b)) { const k = cropKindOf(b); return k === CROP_CARROT ? IT_CARROT : k === CROP_POTATO ? IT_POTATO : IT_SEEDS; }
   if (isTorch(b)) return TORCH;
+  // 红石元件：状态变体归一为可放置的基础物品（拉杆开/按钮按下/火把灭/灯亮 → 基础态）
+  if (isRedstoneTorch(b)) return RS_TORCH;
+  if (isLever(b)) return LEVER;
+  if (b === BUTTON_WOOD || b === BUTTON_WOOD_ON) return BUTTON_WOOD;
+  if (b === BUTTON_STONE || b === BUTTON_STONE_ON) return BUTTON_STONE;
+  if (isRedstoneLamp(b)) return RS_LAMP;
   return b;
 }
 export function tryPickBlock(hit: BlockHit | null = target) {
@@ -492,6 +507,19 @@ export function updateInteraction(dt: number) {
         if (r === 'dyed') { consumeSlot(feedStack); spawnParticles(mobT.pos.x + 0.5, mobT.pos.y + 0.8, mobT.pos.z + 0.5, 41); playNoise(0.07, 'bandpass', 1200, 0.06); updateHotbar(); updateHeld(); placeTimer = 0.4; }
         else if (r === 'same') { showToast(T('mobNoBreed')); placeTimer = 0.5; }
         else if (r === 'sheared') placeTimer = 0.5;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isLever(target.b)) {
+        // 右键拉杆：切换开关（官方：输出 15，右键切换；红石网络在帧内重算）
+        if (toggleLever(target.x, target.y, target.z)) { playNoise(0.08, 'bandpass', 900, 0.05); placeTimer = 0.25; }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isButton(target.b)) {
+        // 右键按钮：按下（石质 1s / 木质 1.5s 自动弹起，官方时长）
+        if (pressButton(target.x, target.y, target.z)) { playNoise(0.08, 'bandpass', 1200, 0.04); placeTimer = 0.25; }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && mobT.type === 'villager') {
+        // 右键村民：打开交易面板（Day13；职业与交易表由出生锚点推导，读档不变）
+        openTrading(villagerTradeSeed(mobT));
+        placeTimer = 0.45;
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isChest(target.b)) { openChest(target.x, target.y, target.z, target.b); placeTimer = 0.35; } // 右键箱子：开容器 + 开盖动画
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isFurnace(target.b)) { openFurnace(target.x, target.y, target.z); placeTimer = 0.35; } // 右键熔炉：开冶炼界面

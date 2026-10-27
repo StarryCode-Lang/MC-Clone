@@ -63,23 +63,12 @@ npm run local
 
 ## 验证
 
-```text
-npm run typecheck
-npm run typecheck:data
-npm run typecheck:worldgen
-npm run typecheck:worker
-npm run typecheck:wasm
-npm run build
-npm run test:all
-node test/far_structure_audit.mjs
-node tools/save_roundtrip_test.mjs
-node test/render_audit.mjs
-node test/fantasy_audit.mjs
-node test/fantasy_viewpoints_audit.mjs
-npm run test:long
-```
-
-`test:all` 检查玩法规则、方块表、WASM 光照、缓存编码、远景列区间、结构生成指纹、罗盘方向、桌面浏览器交互和触屏模拟。四个浏览器审计分别检查普通世界的多后端完整性、远景结构表面交接、城堡/水晶群/天空巨环的帧率与绘制量，以及五个高空奇观视点的核心区块连续性。`test:long` 运行 20 分钟重复探索路线，对比两圈的活动区块、缓存、JS 堆和 GPU 资源是否进入稳定平台。
+- **npm run verify**（每波，~60s）：typecheck×5 + 全部契约 + 全部 node 侧步骤（并行）+ 浏览器 autotest 全量（62 项）+ 渲染冒烟（wasm/auto 两后端全断言）。
+- **npm run verify:full**（天级/提交前）：verify + js/worker 渲染后端 + far/fantasy/viewpoints 审计 + 触屏审计。
+- **npm run verify:quick**：跳过 typecheck 与 delta 差分（纯 UI/逻辑波次用）。
+- **npm run test:all**：原全量编排保留（兼容每日自动化）。
+- npm run test:long：20 分钟长测（改流送/生成时跑）。
+器交互和触屏模拟。四个浏览器审计分别检查普通世界的多后端完整性、远景结构表面交接、城堡/水晶群/天空巨环的帧率与绘制量，以及五个高空奇观视点的核心区块连续性。`test:long` 运行 20 分钟重复探索路线，对比两圈的活动区块、缓存、JS 堆和 GPU 资源是否进入稳定平台。
 
 结构生成版本写入 `src/config.ts` 的 `WORLDGEN_VERSION`，奇观缓存按版本隔离；升级生成算法时应同步更新 `tools/parity_baseline.json`，不能用覆盖旧数据的方式消除差异。
 
