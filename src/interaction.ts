@@ -1,5 +1,6 @@
 import { IT_ARROW, SOLID, LAVA, ITEM_FRAME, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE } from './blocks';
 import { igniteTnt } from './tnt';
+import { bumpStat } from './stats';
 import { getRiding, mountMob } from './entities';
 import { effectAmp, effectRemaining } from './effects';
 import { playNoteBlock, toggleJukebox } from './notes';
@@ -162,7 +163,7 @@ export function breakBlock(hit: BreakHit) {
     frameSupportGone(hit.x + dx, hit.y + dy, hit.z + dz);
   }
   // 工具耐久损耗（生存模式；创造模式无损耗）
-  damageTool();
+  damageTool();  bumpStat('mined'); // 统计（D41）
 }
 /* —— 沙子/沙砾重力沉降（破坏支撑后整列下落）—— */
 function settleGravity(x: number, y: number, z: number) {
@@ -294,6 +295,7 @@ export function tryPlace(hit: PlaceHit | null) {
     else if (hit.fz === 1) tid = TORCH_PZ;
     else tid = TORCH_NZ;
   }
+  bumpStat('placed'); // 统计（D41）：到达放置段（后续特判失败会已消耗）
   if (tid === FURNACE) { const d = camDir(); tid = furnaceFacing(d.x, d.z); } // 熔炉正面朝玩家（官方：炉口面向放置者）
   if (tid === CHEST) { const d = camDir(); tid = chestFacingId(d.x, d.z); } // 箱子锁扣朝玩家（官方：正面朝向放置者）
   // —— 双格床（C02）：床脚放在点击处，床头沿视线方向延伸一格（官方：枕头远离玩家）——

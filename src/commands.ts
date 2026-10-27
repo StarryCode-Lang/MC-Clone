@@ -13,6 +13,7 @@ import { addXp } from './experience';
 import { damage } from './survival';
 import { showToast } from './creative';
 import { markSaveDirty } from './savedata';
+import { statsText } from './stats';
 import { _setWeather } from './weather';
 
 export interface ParsedCommand { cmd: string; args: string[] }
@@ -48,6 +49,7 @@ export function executeCommand(line: string): CmdResult {
   if (!p) return { ok: false, msg: T('cmdUnknown').replace('{0}', line) };
   const { cmd, args } = p;
   if (cmd === 'help') return { ok: true, msg: T('cmdHelp') };
+  if (cmd === 'stats') return { ok: true, msg: statsText() };
   if (cmd === 'time') {
     const v = num(args[1]);
     if (args[0] !== 'set' || v === null || v < 0 || v > 24000) return { ok: false, msg: T('cmdHelp') };

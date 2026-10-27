@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _setFantasyWorld } from './config';
-import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, WATER, WHEAT, WOOL_RED, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
+import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
@@ -467,6 +467,40 @@ function stampWizard(data: Uint8Array, cx: number, cz: number, s: StructureCente
     set(s.x + 1 + Math.round(Math.cos(a) * 3.6), s.h + k, s.z + 1 + Math.round(Math.sin(a) * 3.6), STONE_BRICKS, false);
   }
 }
+/* —— 沙漠神殿（D42；官方 Desert Pyramid 简化：砂岩半埋殿体 + 宝箱 + 下方 TNT 陷阱；
+ *    自然世界（非奇观）生成。踩中宝箱下压力板语义简化为：挖开宝箱层即暴露 TNT。 —— */
+export function desertTempleCenter(rx: number, rz: number): StructureCenter | null {
+  if (FANTASY_WORLD) return null;
+  const r = hash2(rx * 17 + 11, rz * 17 + 12, SEED ^ 0xde57);
+  if (r > 0.75) return null;
+  const x = rx * 128 + 12 + ((r * 6151) | 0) % 100;
+  const z = rz * 128 + 12 + ((r * 3571) | 0) % 100;
+  const h = heightAt(x, z);
+  if (h <= SEA + 2) return null;
+  if (Math.abs(heightAt(x + 11, z) - h) > 4 || Math.abs(heightAt(x - 11, z) - h) > 4) return null; // 地面平整度
+  if (biomeAt(x, z) !== 'plains') return null;
+  return { x, z, h };
+}
+function stampDesertTemple(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  // 清场 + 半埋金字塔殿体（底 21x21，五层收分）
+  for (let dx = -10; dx <= 10; dx++) for (let dz = -10; dz <= 10; dz++) for (let dy = 1; dy <= 8; dy++) set(s.x + dx, s.h + dy, s.z + dz, AIR, false);
+  for (let li = 0; li < 6; li++) {
+    const r2 = 10 - li * 2, y = s.h + li + 1;
+    for (let dx = -r2; dx <= r2; dx++) for (let dz = -r2; dz <= r2; dz++) {
+      if (li < 5 || Math.abs(dx) === r2 || Math.abs(dz) === r2) set(s.x + dx, y, s.z + dz, li === 0 ? SANDSTONE : li % 2 === 0 ? SANDSTONE : STONE_BRICKS, false);
+    }
+  }
+  // 内殿（空气腔 + 宝箱 + 橙羊毛标识）
+  for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) for (let dy = 1; dy <= 3; dy++) set(s.x + dx, s.h + dy, s.z + dz, AIR, false);
+  set(s.x, s.h + 1, s.z, CHEST, false);
+  set(s.x - 2, s.h + 1, s.z + 2, WOOL_ORANGE, false);
+  set(s.x + 2, s.h + 1, s.z - 2, WOOL_ORANGE, false);
+  // TNT 陷阱（官方：宝箱下 9 格 TNT；挖到宝箱层即暴露）
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) set(s.x + dx, s.h - 1, s.z + dz, TNT, false);
+  set(s.x, s.h - 2, s.z, STONE_BRICKS, false);
+}
+
 /* —— 结构族描述表：一处声明格距 / 扫描外扩 / 越界余量 / 中心门控 / 盖章函数，
  *    stampStructures 统一扫描。世界输出与旧版逐 scan() 写法逐位一致（确定性：噪声与哈希不动）。
  *    群系/高度等生成门控内嵌于各 *Center 函数（与旧版一致，保证逐种子确定性）。 —— */
@@ -476,6 +510,7 @@ const STRUCTURES: StructDesc[] = [
   { name: 'sky',       cell: 160, ext: 48,  margin: [-48, 64, -48, 64],      center: skyCenter,       stamp: stampSky },
   { name: 'dungeon',   cell: 64,  ext: 22,  margin: [-24, 40, -24, 40],      center: dungeonCenter,   stamp: stampDungeon },
   { name: 'pyramid',   cell: 144, ext: 46,  margin: [-46, 62, -46, 62],      center: pyramidCenter,   stamp: stampPyramid },
+  { name: 'desertTemple', cell: 128, ext: 14, margin: [-16, 30, -16, 30],    center: desertTempleCenter, stamp: stampDesertTemple },
   { name: 'circle',    cell: 96,  ext: 30,  margin: [-30, 46, -30, 46],      center: circleCenter,    stamp: stampCircle },
   { name: 'wizard',    cell: 128, ext: 22,  margin: [-24, 40, -24, 40],      center: wizardCenter,    stamp: stampWizard },
   { name: 'citadel',   cell: 320, ext: 120, margin: [-122, 138, -122, 138],  center: citadelCenter,   stamp: stampCitadel },

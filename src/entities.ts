@@ -23,6 +23,7 @@ import { CREEPER, SKELETON, WITCH, SNOWGOLEM, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GR
 import { blockLoot } from './mining';
 import { achvKill } from './achievements';
 import { explodeAt } from './explosion';
+import { bumpStat } from './stats';
 import { ENCH_LOOTING, enchListLevel } from './enchants';
 import { selIdx, slots } from './inventory';
 import { findPath } from './pathfind';
@@ -579,6 +580,7 @@ export function killMob(m: Mob) {
   m.dying = 0.9; // 倒地死亡动画
   m.deathDir = Math.random() < 0.5 ? 1 : -1;
   achvKill(m.type); // 成就（Day17）：Monster Hunter（敌对击杀）
+  bumpStat('kills'); // 统计（D41）
   playTone(320, 0.22, 'square', 0.1, 90);
 }
 /* —— 苦力怕自爆（Day14，官方 /w/Creeper）：通用爆炸（explosion.ts）的威力 3 规格 ——

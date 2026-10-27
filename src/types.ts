@@ -105,6 +105,8 @@ export interface SaveData {
   frames?: Record<string, number>;
   /** 已解锁成就 id 列表（ver 3 可选；旧档缺省 = 全空）。 */
   achv?: string[];
+  /** 统计计数（ver 3 可选；旧档缺省 = 全零）。 */
+  stats?: Record<string, number>;
   entities?: SerializedEntity[];
   /** 流动层级（ver 2 可选字段；缺省 = 旧档，重载后全部按源处理） */
   fluid?: SerializedFluidCell[];

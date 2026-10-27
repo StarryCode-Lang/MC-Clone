@@ -17,6 +17,7 @@ import { markSaveDirty } from './savedata';
 import { absorbDamage, effectSummary } from './effects';
 import { armorApplies, armorPoints, damageAfterArmor, enchantProtectionMultiplier, wearArmor } from './armor';
 import { levelFromXp, resetXp, xpDeathDrop, xpTotal } from './experience';
+import { bumpStat } from './stats';
 import { spawnOrbs } from './orbs';
 import { DIFF_HARD, DIFF_PEACEFUL, difficulty } from './mobrules';
 
@@ -57,6 +58,7 @@ let updateHeldArmorVisuals: () => void = () => { };
 export function setArmorVisualsRefresher(fn: () => void) { updateHeldArmorVisuals = fn; }
 function die(cause: string) {
   _setDead(true);
+  bumpStat('deaths'); // 统计（D41）
   // 官方 Experience：死亡掉落 7×等级（上限 100）的经验球，其余全部消失。
   // Day5：先在死亡位置按官方拆分生成经验球，再清空累计经验（球为内存态，不写存档）。
   const drop = xpDeathDrop(levelFromXp(xpTotal));

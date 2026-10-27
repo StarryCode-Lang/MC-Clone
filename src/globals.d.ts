@@ -31,6 +31,8 @@ declare global {
     __effectsRestorer?: (value: unknown) => void;
     __frameSerializer?: FrameSerializer;
     __frameRestorer?: (value: unknown) => void;
+    __statsSerializer?: () => Record<string, number>;
+    __statsRestorer?: (value: unknown) => void;
     __achvSerializer?: AchvSerializer;
     __achvRestorer?: (value: unknown) => void;
     __containerCursorSerializers?: ContainerCursorSerializer[];
@@ -54,6 +56,8 @@ declare global {
   var __effectsRestorer: ((value: unknown) => void) | undefined;
   var __frameSerializer: FrameSerializer | undefined;
   var __frameRestorer: ((value: unknown) => void) | undefined;
+  var __statsSerializer: (() => Record<string, number>) | undefined;
+  var __statsRestorer: ((value: unknown) => void) | undefined;
   var __achvSerializer: AchvSerializer | undefined;
   var __achvRestorer: ((value: unknown) => void) | undefined;
   var __containerCursorSerializers: ContainerCursorSerializer[] | undefined;

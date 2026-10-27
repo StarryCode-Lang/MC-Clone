@@ -108,6 +108,12 @@ function buildSave(): SaveData {
     const ser = globalThis.__frameSerializer;
     if (ser) frames = ser();
   } catch (e) { /* 忽略 */ }
+  let statBlock: Record<string, number> = {};
+  try {
+    // 统计（D41，stats.ts 全局钩子）
+    const ser = globalThis.__statsSerializer;
+    if (ser) statBlock = ser();
+  } catch (e) { /* 忽略 */ }
   let achv: string[] = [];
   try {
     // 已解锁成就（achievements.ts 提供，同型全局钩子；Day17）
@@ -162,6 +168,7 @@ function buildSave(): SaveData {
     chests,
     furnaces,
     frames,
+    stats: statBlock,
     achv,
     entities,
     fluid: serializeFluidFlow(),
@@ -333,6 +340,8 @@ export function applySaveData(d: unknown) {
   try { globalThis.__frameRestorer?.(save.frames); } catch (e) { /* 忽略 */ }
   // 已解锁成就（achievements.ts 注册的恢复钩子；旧档无此字段 → 全空）
   try { globalThis.__achvRestorer?.(save.achv); } catch (e) { /* 忽略 */ }
+  // 统计（D41；旧档缺省 = 全零）
+  try { globalThis.__statsRestorer?.(save.stats); } catch (e) { /* 忽略 */ }
   // 实体快照（entities.ts 注册的恢复钩子；ver1 旧档无此字段 → 不恢复，按世界规则重新生成）
   try { globalThis.__mobRestorer?.(save.entities); } catch (e) { /* 忽略 */ }
   // 流体流动层级（旧档/无字段 → 空表，重载后此前的流动格按源处理）
