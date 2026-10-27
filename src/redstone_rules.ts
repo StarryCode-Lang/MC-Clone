@@ -24,7 +24,7 @@
  */
 import {
   RS_TORCH, RS_TORCH_OFF, BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
-  isRedstonePart, isRedstoneWire, isRedstoneTorch, isButton, isRedstoneLamp, isLever,
+  isRedstonePart, isRedstoneWire, isRedstoneTorch, isButton, isRedstoneLamp, isLever, isIronDoor, doorIronPowered,
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
 } from './blocks';
 
@@ -152,6 +152,10 @@ export function resolveStates(get: RsGet, cells: readonly RsCell[], power: Reado
     } else if (isRedstoneLamp(c.t)) {
       const lit = blockPowered(get, power, c.x, c.y, c.z, null);
       const want = lampOf(c.t, lit);
+      if (want !== c.t) out.push({ x: c.x, y: c.y, z: c.z, from: c.t, to: want });
+    } else if (isIronDoor(c.t)) {
+      // 铁门（D32）：供电 → 开，失电 → 关（官方 iron door 只能由红石/部件开启）
+      const want = doorIronPowered(c.t, blockPowered(get, power, c.x, c.y, c.z, null));
       if (want !== c.t) out.push({ x: c.x, y: c.y, z: c.z, from: c.t, to: want });
     }
   }

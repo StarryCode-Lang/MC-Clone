@@ -49,7 +49,7 @@ const STUB_SOURCE: Record<string, string> = {
   input: 'export let sprintLatch = false;',
   audio: 'export function playNoise() {} export function sndLand() {} export function sndSplash() {} export function sndStep() {}',
   survival: 'export function damage() {}',
-  savedata: 'export function markSaveDirty() {}',
+  savedata: 'export function markSaveDirty() {}\nexport function deserializeEffects() { return []; }\nexport function serializeEffects() { return []; }',
   crops: 'export function trampleFarmland() {}',
 };
 const uiStubs = {

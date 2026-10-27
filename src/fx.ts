@@ -253,7 +253,7 @@ export function updateDrops(dt: number, now: number) {
 
 /* —— 箭矢/投掷物实体：抛物线飞行；箭造成伤害，雪球/鸡蛋/珍珠带专属效果 ——
  * 几何与材质共享，Mesh 池化（箭与投掷物形状不同，各自一套池）。 */
-type ProjectileKind = 'snowball' | 'egg' | 'pearl';
+type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash';
 interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg: number; life: number; hostile?: boolean; kind?: ProjectileKind; kb?: number; fire?: number }
 const arrows: Projectile[] = [];
 export function projectileCount() { return arrows.length; }
@@ -265,6 +265,7 @@ const PROJ_MATS: Record<ProjectileKind, THREE.MeshBasicMaterial> = {
   snowball: new THREE.MeshBasicMaterial({ color: 0xeef3fa }),
   egg: new THREE.MeshBasicMaterial({ color: 0xe8dcc8 }),
   pearl: new THREE.MeshBasicMaterial({ color: 0x2a8a7a }),
+  potionSplash: new THREE.MeshBasicMaterial({ color: 0x4e9331 }),
 };
 const arrowMeshPool: THREE.Mesh[] = [];
 const projMeshPool: THREE.Mesh[] = [];
@@ -383,6 +384,16 @@ export function updateArrows(dt: number) {
             killMob(m);
             if (disc) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_DISC);
           }
+        } else if (kind === 'potionSplash') {
+          // 喷溅药水（D35/D36）：命中 AoE 上毒（2.5 格；官方 Splash Poison 半径近似），
+          // 中毒不致死（官方 Poison：最低留 1 点）
+          for (const o of mobs) {
+            if (o.dying !== undefined) continue;
+            const d2 = (o.pos.x - p.x) ** 2 + (o.pos.y + 0.6 - p.y) ** 2 + (o.pos.z - p.z) ** 2;
+            if (d2 < 6.25) { o.poisonT = 12; o.flee = 2.5; o.moving = true; }
+          }
+          burst(p.x, p.y, p.z, 0x4e9331);
+          sndHurt(0.4);
         } else { // 投掷物：仅击退（雪球重击退，珍珠附带传送）
           const kb = kind === 'snowball' ? 5 : 3;
           const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));

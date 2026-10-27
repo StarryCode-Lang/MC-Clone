@@ -31,6 +31,7 @@ import {
   RS_WIRE, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE,
   PLATE_WOOD, PLATE_STONE, PLATE_WOOD_ON, PLATE_STONE_ON, isPlate, platePressed,
   ITEM_FRAME, NOTE_BLOCK, JUKEBOX, SNOW_LAYER,
+  TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, isDoor, isIronDoor, doorIronPowered,
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
   isRedstoneWire, isRedstoneTorch, isLever, isButton, isRedstoneLamp, isRedstoneDetail, isRedstonePart,
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
@@ -69,6 +70,7 @@ export {
   PUMPKIN_STEM4, PUMPKIN_STEM5, PUMPKIN_STEM6, PUMPKIN_STEM7,
   RS_WIRE, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE,
   ITEM_FRAME, NOTE_BLOCK, JUKEBOX, SNOW_LAYER,
+  TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, isDoor, isIronDoor, doorIronPowered,
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
   isRedstoneWire, isRedstoneTorch, isLever, isButton, isRedstoneLamp, isRedstoneDetail, isRedstonePart,
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
@@ -144,6 +146,11 @@ export const IT_GUNPOWDER = 283;
 // —— Day16/25：唱片与食物深度物品（只能追加在末尾）——
 export const IT_DISC = 284;
 export const IT_MUSHROOM_STEW = 285, IT_CAKE = 286, IT_PUMPKIN_PIE = 287, IT_BEETROOT_SOUP = 288, IT_GOLDEN_CARROT = 289;
+// —— 第二轮批 F（Day34-35/38）：药水链与鞍（只能追加在末尾）——
+export const IT_GLASS_BOTTLE = 290, IT_WATER_BOTTLE = 291;
+export const IT_POTION_HEAL = 292, IT_POTION_REGEN = 293, IT_POTION_SPEED = 294, IT_POTION_STRENGTH = 295;
+export const IT_SPLASH_POISON = 296;
+export const IT_SADDLE = 301;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -363,6 +370,19 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_BEETROOT_SOUP]: { name: '甜菜汤', en: 'Beetroot Soup', kind: 'stew', col: 0xb04050, noMine: true, food: 6, sat: 7.2, maxStack: 1 },
   [IT_GOLDEN_CARROT]: { name: '金胡萝卜', en: 'Golden Carrot', kind: 'gcarrot', col: 0xf0c040, noMine: true, food: 6, sat: 14.4,
     effects: [{ id: 'absorption', chance: 1, seconds: 40, amp: 0 }] }, // 官方：吸收 I（0:40，4 点吸收）
+  // —— Day34-35 药水链（官方 Potion；酿造材料边界见 alignment：无地狱原料 → 替代配方）——
+  [IT_GLASS_BOTTLE]: { name: '玻璃瓶', en: 'Glass Bottle', kind: 'bottle', col: 0xcfe4ee, noMine: true, maxStack: 16 },
+  [IT_WATER_BOTTLE]: { name: '水瓶', en: 'Water Bottle', kind: 'bottleW', col: 0x3a6fd0, noMine: true, maxStack: 1 },
+  [IT_POTION_HEAL]:  { name: '治疗药水', en: 'Potion of Healing', kind: 'potionHeal', col: 0xf82423, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'heal', chance: 1, seconds: 0, amp: 0 }] }, // 官方瞬间治疗 I = 4 点
+  [IT_POTION_REGEN]: { name: '再生药水', en: 'Potion of Regeneration', kind: 'potionRegen', col: 0xcd5cab, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'regeneration', chance: 1, seconds: 45, amp: 0 }] }, // 官方再生 I 0:45
+  [IT_POTION_SPEED]: { name: '速度药水', en: 'Potion of Swiftness', kind: 'potionSpeed', col: 0x7cafc6, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'speed', chance: 1, seconds: 180, amp: 0 }] }, // 官方速度 I 3:00
+  [IT_POTION_STRENGTH]: { name: '力量药水', en: 'Potion of Strength', kind: 'potionStrength', col: 0x932423, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'strength', chance: 1, seconds: 180, amp: 0 }] }, // 官方力量 I 3:00
+  [IT_SPLASH_POISON]: { name: '喷溅型剧毒', en: 'Splash Potion of Poison', kind: 'potionSplash', col: 0x4e9331, noMine: true, maxStack: 1 },
+  [IT_SADDLE]: { name: '鞍', en: 'Saddle', kind: 'saddle', col: 0x8a5a2a, noMine: true, maxStack: 1 },
   // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——
   // 官方数值出处：minecraft.wiki/w/Beetroot（甜菜根恢复 1 饥饿 / 0.4 饱和度）、
   // /w/Melon（西瓜片恢复 2 饥饿 / 1.2 饱和度）、/w/Sugar、/w/Paper。
@@ -416,6 +436,14 @@ export const BLOCKS: Record<number, BlockDefinition> = {
   [CANDLE]:       { name: '蜡烛',     tiles: [24, 24, 25, 24, 24, 24], drop: CANDLE,       hard: 0.1 },
   [SNOW]:         { name: '雪块',     tiles: [26, 26, 26, 26, 26, 26], drop: SNOW,         hard: 0.2 },
   [SNOW_LAYER]:   { name: '雪片',     tiles: [26, 26, 26, 26, 26, 26], drop: IT_SNOWBALL, hard: 0.1 }, // 官方掉雪球（单层 1 个，边界见 alignment）
+  // —— Day31-35（第二轮批 F）：方块段最后一批（贴图复用既有槽位，对齐边界已备案）——
+  [TNT]:          { name: 'TNT',      tiles: [15, 15, 15, 15, 15, 15], drop: TNT, hard: 0 }, // 砖块贴图近似（红白条纹不可得）
+  [COBWEB]:       { name: '蜘蛛网',   tiles: [26, 26, 26, 26, 26, 26], drop: IT_STRING, hard: 4 }, // 雪块贴图近似；剪刀掉本体（mining 特判）
+  [BREWING_STAND]:{ name: '酿造台',   tiles: [45, 45, 45, 45, 45, 45], drop: BREWING_STAND, hard: 0.5 }, // 熔炉贴图近似
+  [DOOR_WOOD]:    { name: '木门',     tiles: [10, 10, 10, 10, 10, 10], drop: DOOR_WOOD, hard: 3 },
+  [DOOR_WOOD_OPEN]:  { name: '木门（开）', tiles: [10, 10, 10, 10, 10, 10], drop: DOOR_WOOD, hard: 3 },
+  [DOOR_IRON]:    { name: '铁门',     tiles: [35, 35, 35, 35, 35, 35], drop: DOOR_IRON, hard: 5 },
+  [DOOR_IRON_OPEN]:  { name: '铁门（开）', tiles: [35, 35, 35, 35, 35, 35], drop: DOOR_IRON, hard: 5 },
   [GRASS_SWAMP]:  { name: '沼泽草方块', tiles: [57, 57, 27, 2, 57, 57], drop: DIRT,   hard: 0.6 },
   [GRASS_JUNGLE]: { name: '丛林草方块', tiles: [58, 58, 28, 2, 58, 58], drop: DIRT,   hard: 0.6 },
   [ICE]:          { name: '冰',       tiles: [29, 29, 29, 29, 29, 29], drop: ICE,          hard: 0.5 },
@@ -566,7 +594,7 @@ export const OPAQUE = new Array(256).fill(0);
 for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, CHEST_PX, CHEST_NX, CHEST_NZ, FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE, WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7,
-  MELON, RS_LAMP, RS_LAMP_LIT, NOTE_BLOCK, JUKEBOX]) OPAQUE[id] = 1; // 音符盒/唱片机（Day25 预注册，实心木块）
+  MELON, RS_LAMP, RS_LAMP_LIT, NOTE_BLOCK, JUKEBOX, TNT, BREWING_STAND]) OPAQUE[id] = 1; // 音符盒/唱片机 + TNT/酿造台（批 F）
 export const SOLID = OPAQUE.slice();
 SOLID[LAVA] = 0; // 熔岩是流体，可以进入并受伤
 SOLID[GLASS] = 1; // 玻璃透明但可碰撞
@@ -590,7 +618,7 @@ export const DYE_MIXES: Record<string, number> = {
   'red,white': IT_DYE_PINK, 'green,white': IT_DYE_LIME, 'blue,red': IT_DYE_PURPLE,
   'purple,pink': IT_DYE_MAGENTA, 'black,white': IT_DYE_GRAY, 'gray,white': IT_DYE_LIGHT_GRAY,
 };
-const BLOCK_EN: Record<number, string> = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt', [STONE]: 'Stone', [LOG]: 'Oak Log', [LEAVES]: 'Oak Leaves', [WATER]: 'Water', [SAND]: 'Sand', [BEDROCK]: 'Bedrock', [PLANKS]: 'Oak Planks', [COBBLE]: 'Cobblestone', [GLASS]: 'Glass', [BRICKS]: 'Bricks', [GLOWSTONE]: 'Glowstone', [GRAVEL]: 'Gravel', [STONE_BRICKS]: 'Stone Bricks', [SANDSTONE]: 'Sandstone', [COAL_ORE]: 'Coal Ore', [IRON_ORE]: 'Iron Ore', [DIAMOND_ORE]: 'Diamond Ore', [TALL_GRASS]: 'Tall Grass', [DANDELION]: 'Dandelion', [POPPY]: 'Poppy', [CANDLE]: 'Candle', [SNOW]: 'Snow Block', [SNOW_LAYER]: 'Snow', [GRASS_SWAMP]: 'Swamp Grass', [GRASS_JUNGLE]: 'Jungle Grass', [ICE]: 'Ice', [WHEAT]: 'Wheat', [CHEST]: 'Chest', [MOSS_COBBLE]: 'Mossy Cobblestone', [IRON_BLOCK]: 'Block of Iron', [GOLD_BLOCK]: 'Block of Gold', [DIAMOND_BLOCK]: 'Block of Diamond', [QUARTZ]: 'Quartz Block', [OBSIDIAN]: 'Obsidian', [BOOKSHELF]: 'Bookshelf', [WOOL_WHITE]: 'White Wool', [WOOL_RED]: 'Red Wool', [WOOL_BLUE]: 'Blue Wool', [PUMPKIN]: 'Pumpkin', [TORCH]: 'Torch', [TORCH_PX]: 'Torch', [TORCH_NX]: 'Torch', [TORCH_PZ]: 'Torch', [TORCH_NZ]: 'Torch', [BED]: 'Bed', [FURNACE]: 'Furnace', [LAVA]: 'Lava', [GOLD_ORE]: 'Gold Ore', [COPPER_ORE]: 'Copper Ore', [EMERALD_ORE]: 'Emerald Ore', [COPPER_BLOCK]: 'Block of Copper', [EMERALD_BLOCK]: 'Block of Emerald', [ENCHANTING_TABLE]: 'Enchanting Table', [ANVIL]: 'Anvil', [GRINDSTONE]: 'Grindstone', [LAPIS_ORE]: 'Lapis Lazuli Ore', [LAPIS_BLOCK]: 'Block of Lapis', [CRAFTING_TABLE]: 'Crafting Table',
+const BLOCK_EN: Record<number, string> = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt', [STONE]: 'Stone', [LOG]: 'Oak Log', [LEAVES]: 'Oak Leaves', [WATER]: 'Water', [SAND]: 'Sand', [BEDROCK]: 'Bedrock', [PLANKS]: 'Oak Planks', [COBBLE]: 'Cobblestone', [GLASS]: 'Glass', [BRICKS]: 'Bricks', [GLOWSTONE]: 'Glowstone', [GRAVEL]: 'Gravel', [STONE_BRICKS]: 'Stone Bricks', [SANDSTONE]: 'Sandstone', [COAL_ORE]: 'Coal Ore', [IRON_ORE]: 'Iron Ore', [DIAMOND_ORE]: 'Diamond Ore', [TALL_GRASS]: 'Tall Grass', [DANDELION]: 'Dandelion', [POPPY]: 'Poppy', [CANDLE]: 'Candle', [SNOW]: 'Snow Block', [SNOW_LAYER]: 'Snow', [TNT]: 'TNT', [COBWEB]: 'Cobweb', [BREWING_STAND]: 'Brewing Stand', [DOOR_WOOD]: 'Oak Door', [DOOR_WOOD_OPEN]: 'Oak Door', [DOOR_IRON]: 'Iron Door', [DOOR_IRON_OPEN]: 'Iron Door', [GRASS_SWAMP]: 'Swamp Grass', [GRASS_JUNGLE]: 'Jungle Grass', [ICE]: 'Ice', [WHEAT]: 'Wheat', [CHEST]: 'Chest', [MOSS_COBBLE]: 'Mossy Cobblestone', [IRON_BLOCK]: 'Block of Iron', [GOLD_BLOCK]: 'Block of Gold', [DIAMOND_BLOCK]: 'Block of Diamond', [QUARTZ]: 'Quartz Block', [OBSIDIAN]: 'Obsidian', [BOOKSHELF]: 'Bookshelf', [WOOL_WHITE]: 'White Wool', [WOOL_RED]: 'Red Wool', [WOOL_BLUE]: 'Blue Wool', [PUMPKIN]: 'Pumpkin', [TORCH]: 'Torch', [TORCH_PX]: 'Torch', [TORCH_NX]: 'Torch', [TORCH_PZ]: 'Torch', [TORCH_NZ]: 'Torch', [BED]: 'Bed', [FURNACE]: 'Furnace', [LAVA]: 'Lava', [GOLD_ORE]: 'Gold Ore', [COPPER_ORE]: 'Copper Ore', [EMERALD_ORE]: 'Emerald Ore', [COPPER_BLOCK]: 'Block of Copper', [EMERALD_BLOCK]: 'Block of Emerald', [ENCHANTING_TABLE]: 'Enchanting Table', [ANVIL]: 'Anvil', [GRINDSTONE]: 'Grindstone', [LAPIS_ORE]: 'Lapis Lazuli Ore', [LAPIS_BLOCK]: 'Block of Lapis', [CRAFTING_TABLE]: 'Crafting Table',
   [ALLIUM]: 'Allium', [CORNFLOWER]: 'Cornflower', [AZURE_BLUET]: 'Azure Bluet', [OXEYE_DAISY]: 'Oxeye Daisy',
   [SUGAR_CANE]: 'Sugar Cane', [MELON]: 'Melon', [BEETROOT_S0]: 'Beetroots', [BEETROOT_S1]: 'Beetroots', [BEETROOT_S2]: 'Beetroots', [BEETROOT_S3]: 'Beetroots',
   [MELON_STEM0]: 'Melon Stem', [MELON_STEM1]: 'Melon Stem', [MELON_STEM2]: 'Melon Stem', [MELON_STEM3]: 'Melon Stem',

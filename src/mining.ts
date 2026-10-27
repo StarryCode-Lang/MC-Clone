@@ -143,6 +143,7 @@ export function blockLoot(id: number, tool: MiningTool | null = null, random: ()
     if (silkType !== undefined) return one(silkType);
   }
   switch (id) {
+    case B.COBWEB: return one(tool?.kind === 'shears' || silk ? B.COBWEB : B.IT_STRING); // 官方：剪刀/精准采集体，否则线（D33）
     case B.COAL_ORE: return one(B.IT_COAL, oreDropsMultiplier(fortune, random));
     case B.IRON_ORE: return one(B.IT_RAW_IRON);                    // 官方：粗铁不受时运影响
     case B.GOLD_ORE: return one(B.IT_RAW_GOLD);                    // 官方：粗金不受时运影响

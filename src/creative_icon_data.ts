@@ -483,6 +483,11 @@ ITEM_MAPS.dyeLime = ITEM_MAPS.dye; ITEM_MAPS.dyeGreen = ITEM_MAPS.dye; ITEM_MAPS
 ITEM_MAPS.dyeLightBlue = ITEM_MAPS.dye; ITEM_MAPS.dyePurple = ITEM_MAPS.dye; ITEM_MAPS.dyeMagenta = ITEM_MAPS.dye;
 ITEM_MAPS.dyePink = ITEM_MAPS.dye; ITEM_MAPS.dyeBrown = ITEM_MAPS.dye; ITEM_MAPS.dyeBlack = ITEM_MAPS.dye;
 ITEM_MAPS.dyeGray = ITEM_MAPS.dye; ITEM_MAPS.dyeLightGray = ITEM_MAPS.dye; ITEM_MAPS.dyeBlue = ITEM_MAPS.dye;
+ITEM_MAPS.bottle = ITEM_MAPS.bucket; ITEM_MAPS.bottleW = ITEM_MAPS.bucket;
+ITEM_MAPS.potionHeal = ITEM_MAPS.bucket; ITEM_MAPS.potionRegen = ITEM_MAPS.bucket;
+ITEM_MAPS.potionSpeed = ITEM_MAPS.bucket; ITEM_MAPS.potionStrength = ITEM_MAPS.bucket;
+ITEM_MAPS.potionSplash = ITEM_MAPS.bucket;
+ITEM_MAPS.saddle = ITEM_MAPS.leather;
 ITEM_MAPS.redstone = ITEM_MAPS.glowDust;
 ITEM_MAPS.gunpowder = ITEM_MAPS.glowDust;
 ITEM_MAPS.disc = ITEM_MAPS.gem;
@@ -505,6 +510,7 @@ ITEM_MAPS.leather = [
   '............',
   '............',
 ];
+ITEM_MAPS.saddle = ITEM_MAPS.leather; // 鞍：复用皮革轮廓（批 F；须在 leather 定义之后）
 /* —— Day8 新作物链物品轮廓 —— */
 // 糖：中央白色粉末小堆
 ITEM_MAPS.sugar = [
@@ -632,6 +638,11 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   dyeBrown: { X: '#724836', x: '#96684f' }, dyeBlack: { X: '#1c1c22', x: '#3c3c44' },
   dyeGray: { X: '#58585c', x: '#7c7c80' }, dyeLightGray: { X: '#8e8e88', x: '#b4b4ae' },
   dyeBlue: { X: '#2a52c0', x: '#5078e0' },
+  bottle: { X: '#cfe4ee', x: '#9fc4d8' }, bottleW: { X: '#3a6fd0', x: '#6a9ff0' },
+  potionHeal: { X: '#f82423', x: '#ff8080' }, potionRegen: { X: '#cd5cab', x: '#e8a0d8' },
+  potionSpeed: { X: '#7cafc6', x: '#a8d0e0' }, potionStrength: { X: '#932423', x: '#c06060' },
+  potionSplash: { X: '#4e9331', x: '#80c060' },
+  saddle: { X: '#8a5a2a', x: '#b0804a' },
   redstone: { X: '#d02020', x: '#ff5050' },
   gunpowder: { X: '#7a7a7a', x: '#9a9a9a' },
   disc: { X: '#2a2a30', x: '#60d0d0' },

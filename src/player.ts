@@ -4,7 +4,8 @@
  */
 import * as THREE from 'three';
 import { EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, starveT, stepAcc, swimAcc } from './config';
-import { AIR, ICE, LAVA, OPAQUE, SOLID, WATER, isBed, isFarmland } from './blocks';
+import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, isBed, isFarmland } from './blocks';
+import { effectAmp, effectRemaining } from './effects';
 import { SPAWN } from './worldgen';
 import { getBlock } from './world';
 import { showToast } from './creative';
@@ -145,14 +146,19 @@ export function physicsStep(dt: number) {
   }
 
   // —— 键位：Shift 向前加速；Ctrl 和双击 W 作为兼容疾跑键 ——
+  // 速度效果（官方 Speed I = +20%/级）
+  const speedEffectFactor = () => effectRemaining('speed') > 0 ? 1 + 0.2 * (1 + effectAmp('speed')) : 1;
   const sneaking = touchMove.sneak;
   // 官方 Hunger：饥饿值 ≤ 6 时无法疾跑
   const sprinting = !sneaking && player.hunger > 6 && (keys.ShiftLeft || keys.ShiftRight || keys.ControlLeft || keys.ControlRight || sprintLatch || touchMove.sprint) && f > 0;
   // 脚下方块决定摩擦力
   const underB = player.onGround ? getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z)) : 0;
   // 进食时移动速度大幅降低（官方 Food：Eating also slows the user significantly，为原速的 20%）
-  const useFactor = player.eatT > 0 ? 0.2 : 1;
-  const speed = (sneaking ? 1.3 : player.inWater ? 3.1 : (sprinting ? SPRINT : WALK)) * useFactor;
+  const useFactor = (player.eatT > 0 ? 0.2 : 1) * speedEffectFactor();
+  // 蛛网（Day33）：身体任一格处于蛛网 → 强减速（官方：web slows to ~5% 且免摔落伤害）
+  const inWeb = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 0.5), Math.floor(player.pos.z)) === COBWEB
+    || getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 1.5), Math.floor(player.pos.z)) === COBWEB;
+  const speed = (sneaking ? 1.3 : player.inWater ? 3.1 : (sprinting ? SPRINT : WALK)) * (inWeb ? 0.05 : 1) * useFactor;
   const accel = player.inWater ? 8 : underB === ICE ? 2.2 : (player.onGround ? 22 : 5.5); // 冰面极滑
   player.vel.x += (wx * speed - player.vel.x) * Math.min(1, accel * dt);
   player.vel.z += (wz * speed - player.vel.z) * Math.min(1, accel * dt);
@@ -224,10 +230,12 @@ export function physicsStep(dt: number) {
     const holdFeather = (h => h && h.kind === 'feather')(heldItem());
     if (!player.onGround && player.vel.y < 0 && !player.inWater) {
       if (holdFeather && player.vel.y < -9) player.vel.y = -9; // 手持羽毛：缓降（滑翔伞式）
+      if (getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 0.5), Math.floor(player.pos.z)) === COBWEB) { player.vel.y = Math.max(player.vel.y, -0.4); _setFallDist(0); } // 蛛网缓降（官方 web 限速）
       _setFallDist(fallDist - player.vel.y * dt * (holdFeather ? 0.5 : 1)); // 羽毛再减半摔落累积
     }
     if (player.inWater || flying) _setFallDist(0);
-    if (player.onGround && fallDist > 3.5) {
+    const landedInWeb = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z)) === COBWEB;
+    if (player.onGround && fallDist > 3.5 && !landedInWeb) {
       // 官方彩蛋（wiki Bed）：落在床上摔落伤害减半（落点判定与耕地踩踏同式：脚下方块 y-0.1）
       const landB = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z));
       const base = Math.floor(fallDist - 3);

@@ -21,6 +21,7 @@ import { CREEPER, SKELETON, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_S
   sheepSpawnColor, shearWool } from './mobrules';
 import { blockLoot } from './mining';
 import { achvKill } from './achievements';
+import { explodeAt } from './explosion';
 import { ENCH_LOOTING, enchListLevel } from './enchants';
 import { selIdx, slots } from './inventory';
 import { findPath } from './pathfind';
@@ -76,6 +77,7 @@ export interface Mob {
   color?: number;               // 羊：羊毛颜色序号 0..15（官方 Color byte；缺省 0 = 白，见 mobrules.SHEEP_COLORS）
   burned?: boolean;             // 死于火焰 → 掉熟肉
   fireT?: number;               // 燃烧剩余秒数（火附加/火矢点燃；Day15+24）
+  poisonT?: number;             // 中毒剩余秒数（喷溅药水；D35，不致死）
   fireAcc?: number;             // 燃烧伤害累计（每 0.5s 1 点）
   detourT?: number;             // 侧向绕障剩余时间（秒）；>0 时不按目标朝向行走
   detourYaw?: number;           // 绕障方向
@@ -545,54 +547,18 @@ export function killMob(m: Mob) {
   achvKill(m.type); // 成就（Day17）：Monster Hunter（敌对击杀）
   playTone(320, 0.22, 'square', 0.1, 90);
 }
-/* —— 苦力怕自爆（Day14，官方 /w/Creeper）：
- *  - 威力 3 的球体破坏（跳过基岩/黑曜石等不可破坏与水/熔岩），约 1/3 掉落（官方 1/power 概率）；
- *  - 生物与玩家受线性衰减伤害（creeperExplosionDamage）+ 击退；
- *  - 苦力怕本体移除：无掉落、无经验（非玩家击杀）。
- *  调用方在倒序索引循环内，splice 安全。 —— */
+/* —— 苦力怕自爆（Day14，官方 /w/Creeper）：通用爆炸（explosion.ts）的威力 3 规格 ——
+ *  - 球体破坏约 1/3 掉落（官方 1/power）、伤害端点 简单 22.5 / 普通 43 / 困难 64.5；
+ *  - 苦力怕本体移除：无掉落、无经验（非玩家击杀）。调用方在倒序索引循环内，splice 安全。 —— */
 function explodeCreeper(m: Mob) {
-  const R = CREEPER.power;
   const cx = m.pos.x, cy = m.pos.y + 0.85, cz = m.pos.z;
-  const ci = Math.floor(cx), cj = Math.floor(cy), ck = Math.floor(cz);
-  for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
-    if (dx * dx + dy * dy + dz * dz > R * R + 1) continue;
-    const bx = ci + dx, by = cj + dy, bz = ck + dz;
-    const b = getBlock(bx, by, bz);
-    if (b === AIR || b === WATER || b === LAVA) continue;
-    const def = BLOCKS[b];
-    if (!def || def.hard === Infinity) continue;
-    // 官方：爆炸破坏的方块按 1/power 概率掉落，不掉时运/精准加成
-    if (Math.random() < 1 / 3) {
-      for (const d of blockLoot(b, { kind: 'pick', tier: 9 })) {
-        for (let k = 0; k < d.count; k++) spawnDrop(bx + 0.5, by + 0.5, bz + 0.5, d.type);
-      }
-    }
-    setBlock(bx, by, bz, AIR);
-  }
-  for (const o of mobs) {
-    if (o === m || o.dying !== undefined) continue;
-    const dist = Math.hypot(o.pos.x - cx, o.pos.y + 0.6 - cy, o.pos.z - cz);
-    const dmg = creeperExplosionDamage(dist, difficulty);
-    if (dmg <= 0) continue;
-    o.health -= dmg; o.hurtT = 0.35; o.flee = 3.5; o.moving = true;
-    const dl = Math.max(0.001, Math.hypot(o.pos.x - cx, o.pos.z - cz));
-    o.kbx = (o.pos.x - cx) / dl * 8; o.kbz = (o.pos.z - cz) / dl * 8; o.kbT = 0.5;
-    o.vel.y = Math.max(o.vel.y, 5);
-    if (o.health <= 0 && o.dying === undefined) killMob(o);
-  }
-  if (!dead) {
-    const pd = Math.hypot(player.pos.x - cx, player.pos.y + 0.9 - cy, player.pos.z - cz);
-    const pdmg = creeperExplosionDamage(pd, difficulty);
-    if (pdmg > 0) {
-      damage(pdmg, 'causeExplosion');
-      const dl = Math.max(0.001, Math.hypot(player.pos.x - cx, player.pos.z - cz));
-      player.vel.x += (player.pos.x - cx) / dl * 9; player.vel.z += (player.pos.z - cz) / dl * 9;
-      player.vel.y = Math.max(player.vel.y, 6);
-    }
-  }
-  burst(cx, cy, cz, 0x9a9a9a); burst(cx, cy + 0.5, cz, 0xff8a2a);
-  playNoise(0.5, 'lowpass', 380, 0.55, 0.8, 60); // 爆炸轰鸣
-  playTone(90, 0.6, 'square', 0.5, 40);
+  explodeAt(cx, cy, cz, {
+    power: CREEPER.power,
+    maxDamage: [22.5, 43, 64.5],
+    dropChance: 1 / 3, // 官方 1/power
+    falloff: 7,
+    exclude: m,
+  });
   const i = mobs.indexOf(m);
   if (i >= 0) { disposeMob(m); mobs.splice(i, 1); }
 }
@@ -719,6 +685,17 @@ export function updateMobs(dt: number) {
     // 附近随机叫声
     m.sndT = (m.sndT ?? 4 + Math.random() * 8) - dt;
     if (m.sndT <= 0) { m.sndT = 6 + Math.random() * 10; if (d2p < 14 * 14 && m.flee <= 0) sndMobAt(m.type, m.pos.x, m.pos.y + 1, m.pos.z, 0.6); }
+    // 中毒（D35 喷溅药水/女巫）：每 1.25s 1 点，不致死（官方 Poison：最低留 1 点）
+    if ((m.poisonT ?? 0) > 0) {
+      m.poisonT = Math.max(0, (m.poisonT ?? 0) - dt);
+      m.fireAcc = (m.fireAcc || 0) + dt;
+      if (m.fireAcc > 1.25) {
+        m.fireAcc = 0;
+        if (m.health > 1) m.health -= 1;
+        m.hurtT = 0.25;
+        if (m.health <= 1 && m.dying === undefined) { /* 不致死 */ }
+      }
+    }
     // 附魔点燃（火附加/火矢）：对一切生物生效，与日光无关；每 0.5s 1 点伤害（官方 Fire tick 节奏）
     if ((m.fireT ?? 0) > 0) {
       m.fireT = Math.max(0, (m.fireT ?? 0) - dt);

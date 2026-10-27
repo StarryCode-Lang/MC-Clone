@@ -5,7 +5,8 @@
 import * as THREE from 'three';
 import { FANTASY_WORLD, H, RD, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
 import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks,
-  isRedstoneTorch, isRedstoneDetail, isRedstoneWire, isLever, LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON, isFlatDecor, SNOW_LAYER } from './blocks';
+  isRedstoneTorch, isRedstoneDetail, isRedstoneWire, isLever, LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON, isFlatDecor, SNOW_LAYER,
+  isDoor, DOOR_WOOD, DOOR_IRON, BREWING_STAND } from './blocks';
 import { waterHeightAt, waterCornerHeight, reconstructFlowLevels } from './fluid';
 import { hash2 } from './noise';
 import { tileUV } from './atlas';
@@ -421,9 +422,11 @@ function buildChunkMeshJS(c: Chunk) {
       continue;
     }
 
-    if (isRedstoneDetail(t) || t === SNOW_LAYER) {
-      /* —— 红石 I（Day11）+ 雪片（Day26）：非整格元件的特判几何 ——
+    if (isRedstoneDetail(t) || t === SNOW_LAYER || isDoor(t) || t === BREWING_STAND) {
+      /* —— 红石 I（Day11）+ 雪片（Day26）+ 门/酿造台（批 F）：非整格件的特判几何 ——
        * 线 = 顶面薄板（1/16 厚，整格footprint，十字贴图自带镂空）；雪片 = 1/8 薄板；
+       * 门 = 贴北缘/西缘的竖薄板（关/开；单格门、无朝向，边界见 alignment）；
+       * 酿造台 = 底座 + 中心立杆。与 rust/mcvoxel/src/mesher.rs 的 rs_detail_mesh 逐面一致。
        * 拉杆 = 底座 + 摇杆（关/开以摇杆左右倾斜区分）；按钮 = 底座小件（按下变薄）。
        * 与 rust/mcvoxel/src/mesher.rs 的 rs_detail_mesh 逐面一致（5 面盒：±x/±z/顶）。
        * 不做逐格朝向/形状：线不区分拐角与端点（简化，见 redstone.ts 头注释）。 */
@@ -446,6 +449,13 @@ function buildChunkMeshJS(c: Chunk) {
       };
       if (t === SNOW_LAYER) {
         rsBox(0, 1, 0, 0.125, 0, 1, 1.0); // 雪片：1/8 薄板（官方 2px；Day26）
+      } else if (isDoor(t)) {
+        // 门（批 F）：关 = 北缘竖板，开 = 西缘竖板（官方 3px ≈ 0.1875）
+        if (t === DOOR_WOOD || t === DOOR_IRON) rsBox(0, 1, 0, 1, 0, 0.1875, 1.0);
+        else rsBox(0, 0.1875, 0, 1, 0, 1, 1.0);
+      } else if (t === BREWING_STAND) {
+        rsBox(0.3125, 0.6875, 0, 0.125, 0.3125, 0.6875, 0.9); // 底座
+        rsBox(0.4375, 0.5625, 0.125, 0.625, 0.4375, 0.5625, 1.0); // 立杆
       } else if (isRedstoneWire(t)) {
         rsBox(0, 1, 0, 0.0625, 0, 1, 1.0);
       } else if (isLever(t)) {

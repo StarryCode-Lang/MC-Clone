@@ -30,6 +30,7 @@ const steps = [
   ['展示框/成就/雷暴契约（Day16-18）', 'node', ['test/contracts/batchc.ts']],
   ['命令/食物/性能守护契约（Day19-22+29）', 'node', ['test/contracts/batchd.ts']],
   ['音符/雪片/备份契约（Day25-28）', 'node', ['test/contracts/batche.ts']],
+  ['爆炸/门/蛛网/药水契约（D31-35）', 'node', ['test/contracts/batchf.ts']],
   ['物品转移与合成事务', 'node', ['tools/stack_ops_test.mjs']],
   ['存档事务与并发修订', 'node', ['tools/save_transaction_test.mjs']],
   ['存档编解码与校验', 'node', ['tools/save_roundtrip_test.mjs']],

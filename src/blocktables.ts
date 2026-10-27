@@ -98,6 +98,18 @@ export const PLATE_WOOD = 232, PLATE_STONE = 233, PLATE_WOOD_ON = 234, PLATE_STO
 export const ITEM_FRAME = 238, NOTE_BLOCK = 244, JUKEBOX = 245;
 /** 雪片（Day26；官方 Snow layer 2px = 1/8 格薄板；只可玩家放置，不参与世界生成）。 */
 export const SNOW_LAYER = 246;
+/* ---- Day31-35（第二轮批 F）：方块段最后一批 ----
+ * TNT=236（威力 4 爆炸物）、COBWEB=237（蛛网减速）、BREWING_STAND=206（酿造台）、
+ * 门四态 247-250：木门关/开、铁门关/开（单格门边界，官方为双格高）。 */
+export const TNT = 236, COBWEB = 237, BREWING_STAND = 206;
+export const DOOR_WOOD = 247, DOOR_WOOD_OPEN = 248, DOOR_IRON = 249, DOOR_IRON_OPEN = 250;
+/** 门（木/铁，关/开）。 */
+export const isDoor = (t: number): boolean => t >= DOOR_WOOD && t <= DOOR_IRON_OPEN;
+/** 铁门（红石供电开启）。 */
+export const isIronDoor = (t: number): boolean => t === DOOR_IRON || t === DOOR_IRON_OPEN;
+/** 铁门开闭态迁移。 */
+export const doorIronPowered = (t: number, powered: boolean): number =>
+  t === DOOR_IRON && powered ? DOOR_IRON_OPEN : t === DOOR_IRON_OPEN && !powered ? DOOR_IRON : t;
 export const RS_LAMP = 224, RS_LAMP_LIT = 225, LEVER = 226, BUTTON_WOOD = 227, BUTTON_STONE = 228;
 export const LEVER_ON = 229, BUTTON_WOOD_ON = 230, BUTTON_STONE_ON = 231;
 
@@ -117,8 +129,8 @@ export const isPlate = (t: number): boolean => t === PLATE_WOOD || t === PLATE_S
 export const platePressed = (t: number): number => t === PLATE_WOOD_ON ? PLATE_WOOD : t === PLATE_STONE_ON ? PLATE_STONE : t === PLATE_WOOD ? PLATE_WOOD_ON : t === PLATE_STONE ? PLATE_STONE_ON : t;
 export const isRedstoneDetail = (t: number): boolean =>
   isRedstoneWire(t) || isRedstoneTorch(t) || isLever(t) || isButton(t);
-/** 任意红石元件（含灯）：红石网络重算的遍历范围。 */
-export const isRedstonePart = (t: number): boolean => isRedstoneDetail(t) || isRedstoneLamp(t);
+/** 任意红石元件（含灯与铁门）：红石网络重算的遍历范围。 */
+export const isRedstonePart = (t: number): boolean => isRedstoneDetail(t) || isRedstoneLamp(t) || isIronDoor(t);
 /** 元件自身的强充能等级（0 = 不是电源）。红石火把 15、拉杆开 15、按钮按下 15（官方强度）。 */
 export const rsSourcePower = (t: number): number =>
   t === RS_TORCH || t === LEVER_ON || t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON ? 15 : 0;
@@ -281,7 +293,8 @@ export const GEN_IDS: number[] = Array.from({ length: 37 }, (_, i) => i);
  * AZURE_BLUET(242)/OXEYE_DAISY(243)（worldgen.rs 甘蔗/南瓜/染料花分支）。只在尾部追加，
  * 既有索引 0-41 不得变动（kernel.ts / mesher.rs / delta_test.mjs 的 ID 顺序契约）。 */
 GEN_IDS.push(TORCH, GOLD_ORE, COPPER_ORE, EMERALD_ORE, LAPIS_ORE,
-  SUGAR_CANE, PUMPKIN, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY, SNOW_LAYER);
+  SUGAR_CANE, PUMPKIN, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY, SNOW_LAYER,
+  TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN);
 
 /* ---- 不透明集合（wasm flags bit0）----
  * = blocks.ts 的 OPAQUE 列表（注意含 WOOL_WHITE/WOOL_BLUE/PUMPKIN，与内核 OPAQUE_SET 一致） */
@@ -304,6 +317,8 @@ export const OPAQUE_IDS = [
   NOTE_BLOCK, JUKEBOX, // 音符盒/唱片机（实心）
   ...Array.from({ length: 8 }, (_, i) => FARMLAND + i), // 耕地湿度 0-7（整格实心简化）
   MELON, // 西瓜（Day8 实心方块；甘蔗/甜菜根/茎是十字植物不在此列）
+  TNT, // TNT（Day31 实心爆炸物）
+  BREWING_STAND, // 酿造台（Day34 实心方块；几何走 detail 薄件）
 ];
 export const OPAQUE_SET = new Set(OPAQUE_IDS);
 
@@ -334,13 +349,13 @@ export function buildFlags(): Uint32Array {
   for (let t = 0; t < 256; t++) {
     let f = 0;
     if (OPAQUE_SET.has(t)) f |= FLAG_OPAQUE;
-    if (t >= TALL_GRASS && t <= POPPY || t === SUGAR_CANE || isCrop(t) || (t >= RS_WIRE && t <= BUTTON_STONE) || t === ITEM_FRAME) f |= FLAG_CROSS;
+    if (t >= TALL_GRASS && t <= POPPY || t === SUGAR_CANE || isCrop(t) || (t >= RS_WIRE && t <= BUTTON_STONE) || t === ITEM_FRAME || t === COBWEB) f |= FLAG_CROSS;
     if (t >= TORCH && t <= TORCH_NZ) f |= FLAG_TORCH;
     if (t === GLOWSTONE) f |= FLAG_LIGHT;
     if (t === WATER) f |= FLAG_WATER;
     if (t === GLASS) f |= FLAG_GLASS;
     if (t === CANDLE) f |= FLAG_CANDLE;
-    if (isRedstoneDetail(t) || t === SNOW_LAYER) f |= FLAG_DETAIL;
+    if (isRedstoneDetail(t) || t === SNOW_LAYER || t === BREWING_STAND || isDoor(t)) f |= FLAG_DETAIL;
     flags[t] = f;
   }
   return flags;

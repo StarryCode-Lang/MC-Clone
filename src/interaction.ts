@@ -1,4 +1,5 @@
-import { IT_ARROW, SOLID, LAVA, ITEM_FRAME, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC } from './blocks';
+import { IT_ARROW, SOLID, LAVA, ITEM_FRAME, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE } from './blocks';
+import { igniteTnt } from './tnt';
 import { playNoteBlock, toggleJukebox } from './notes';
 import { blockLoot, canHarvest, miningSeconds } from './mining';
 /* 我的世界 — 网页版
@@ -223,7 +224,7 @@ export function tryPlace(hit: PlaceHit | null) {
       }
     }
     // —— 投掷物：雪球 / 鸡蛋 / 末影珍珠 ——
-    if (it.kind === 'snowball' || it.kind === 'egg' || it.kind === 'pearl') {
+    if (it.kind === 'snowball' || it.kind === 'egg' || it.kind === 'pearl' || it.kind === 'potionSplash') {
       throwProj(it.kind);
       consumeSlot(s);
       updateHotbar(); updateHeld(); swing();
@@ -235,6 +236,16 @@ export function tryPlace(hit: PlaceHit | null) {
         setBlock(w.x, w.y, w.z, AIR);
         if (!creative) s.type = IT_BUCKET_W;
         playNoise(0.12, 'lowpass', 600, 0.12);
+        updateHotbar(); updateHeld();
+      }
+    }
+    // —— 玻璃瓶（D34）：对准水面右键 → 水瓶（官方 Glass Bottle 用法；不消耗水源，边界）——
+    if (it.kind === 'bottle') {
+      const w = scanWater();
+      if (w) {
+        if (!creative) s.type = IT_WATER_BOTTLE;
+        else { addItem(IT_WATER_BOTTLE); }
+        playNoise(0.1, 'bandpass', 900, 0.08);
         updateHotbar(); updateHeld();
       }
     }
@@ -583,6 +594,20 @@ export function updateInteraction(dt: number) {
           playNoise(0.08, 'bandpass', 1400, 0.05);
           placeTimer = 0.4;
         }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === TNT) {
+        // TNT（D31）：右键点燃（无打火石边界）；引信 4s 后爆炸（tnt.ts）
+        igniteTnt(target.x, target.y, target.z);
+        placeTimer = 0.4;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && (target.b === DOOR_WOOD || target.b === DOOR_WOOD_OPEN)) {
+        // 木门（D32）：右键开闭（铁门只能红石开启，官方一致）
+        setBlock(target.x, target.y, target.z, target.b === DOOR_WOOD ? DOOR_WOOD_OPEN : DOOR_WOOD);
+        playNoise(0.08, 'bandpass', 700, 0.06);
+        placeTimer = 0.3;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === BREWING_STAND) {
+        showToast(T('brewHint')); placeTimer = 0.35; // 酿造台简化：配方书直接合成（边界见 alignment）
       }
       else { tryPlace(target); placeTimer = 0.24; }
     }

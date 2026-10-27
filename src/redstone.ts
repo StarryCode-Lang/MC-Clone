@@ -5,10 +5,11 @@
  */
 import {
   BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
-  isRedstonePart, isLever, isButton,
+  isRedstonePart, isLever, isButton, RS_LAMP_LIT, TNT, rsSourcePower,
   leverToggled, buttonPressed, buttonReleased,
 } from './blocks';
 import { getBlock, setBlock } from './world';
+import { igniteTnt } from './tnt';
 import { player } from './player';
 import { mobs } from './entities';
 import { isPlate, platePressed } from './blocks';
@@ -89,6 +90,14 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
       for (const ch of changes) { setBlock(ch.x, ch.y, ch.z, ch.to); redstoneStats.changes++; }
       changed = true;
       unstable = pass === MAX_PASSES - 1; // 最后一轮仍在变 → 视为振荡（火把钟）
+      // TNT 红石点火（D31）：电源/亮灯/带电线 6 邻有 TNT → 点燃（igniteTnt 幂等去重）
+      for (const c of cells) {
+        if (rsSourcePower(c.t) > 0 || c.t === RS_LAMP_LIT || (power.get(c.k) || 0) > 0) {
+          for (const [dx, dy, dz] of NEIGHBORS) {
+            if (getBlock(c.x + dx, c.y + dy, c.z + dz) === TNT) igniteTnt(c.x + dx, c.y + dy, c.z + dz);
+          }
+        }
+      }
     }
   } finally {
     applying = false;

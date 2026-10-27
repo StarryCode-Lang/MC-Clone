@@ -31,6 +31,7 @@ import { updateCrops } from './crops';
 import { updateRedstone } from './redstone';
 import { updateFrames } from './frames';
 import { updateLightning } from './lightning';
+import { updateTnt } from './tnt';
 import { setAchvNotifier } from './achievements';
 import { updateDebug, updateStatusUI, setArmorVisualsRefresher, waterOverlayEl } from './survival';
 import { touchPlaying } from './touch';
@@ -194,6 +195,7 @@ function animate() {
     updateRedstone(dt); // 红石网络重算 + 按钮计时（有界预算；暂停时停止）
     updateFrames(dt);   // 展示框 sprite 与区块加载状态对账（0.5s 一次）
     updateLightning(dt); // 雷暴闪电（Day18）：暴雨中随机落雷 + 命中伤害
+    updateTnt(dt);   // TNT 引信（D31）：白闪脉动与爆炸
     updateEffects(dt);  // 状态效果（中毒/再生/吸收/饥饿；暂停时停止）
     updateStatusUI();
   }

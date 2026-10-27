@@ -33,6 +33,11 @@ export function absorptionFor(amp: number) { return 4 * (1 + Math.max(0, amp)); 
 export function hungerDrainPerSecond(amp: number) { return 0.005 * (1 + Math.max(0, amp)) * 20 / 4; }
 
 export function addEffect(id: string, seconds: number, amp = 0) {
+  // 瞬时效果（官方 Instant Health：I = 4 点，随 amp 每级 +4）不进活动列表
+  if (id === 'heal') {
+    if (!creative && !dead) player.health = Math.min(20, player.health + 4 * (1 + Math.max(0, amp)));
+    return;
+  }
   if (!(seconds > 0)) return;
   const cur = activeEffects.find(e => e.id === id);
   if (cur) {
