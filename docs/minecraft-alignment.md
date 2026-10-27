@@ -192,3 +192,7 @@ node test/fantasy_viewpoints_audit.mjs
 - [Jukebox](https://minecraft.wiki/w/Jukebox)：空机 + 手持唱片右键 → 放入并循环播放；播放中右键 → **弹出唱片**（与官方一致）。边界：唱片只有骷髅箭杀苦力怕一个来源，音乐为 16 音内置旋律近似（无 OGG 资源）。
 - [Snow (layer)](https://minecraft.wiki/w/Snow_(layer))：雪片为 **1/8 格（2px）薄板**、需支撑、可累积至 8 层（本项目单层不可叠加——边界）、破坏掉落雪球（官方按层数掉落，本项目单层掉 1 个）；只可玩家放置，不参与世界生成。
 - [Downloads](https://zh.minecraft.wiki/w/教程：在崩溃后恢复存档)：存档备份语义 —— 主档写入成功后滚动保留 **3 份**备份（IndexedDB backups store，覆盖最旧）；主档损坏时可用 restoreBackup 恢复（暂无 UI 入口，边界）。
+- [TNT](https://minecraft.wiki/w/TNT)：威力 **4**、引信 **4s**（80 tick；爆炸波及的 TNT 为 0.5-1.5s 随机链式）、无甲最大伤害 Java 简单 14.5 / 普通 28 / 困难 42.25、被炸方块 **100% 掉落**（"as if mined by a player"）；本项目点火通道：右键（无打火石边界）、红石电源/带电线邻接、链式；贴图复用砖块槽位（图集已满，边界）。
+- [Door](https://minecraft.wiki/w/Door)：木门右键开闭、铁门**只能红石开启**（与官方一致）；边界：单格门（官方双格高）、无朝向（关=北缘/开=西缘竖板近似官方 3px 厚度）。
+- [Cobweb](https://minecraft.wiki/w/Cobweb)：蜘蛛网使实体强减速（官方 ~5% 移速）并阻止摔落伤害；剪刀或精准采集掉本体、否则掉线（与官方一致）；不参与世界生成。
+- [Potion](https://minecraft.wiki/w/Potion)/[Brewing](https://minecraft.wiki/w/Brewing)：玻璃瓶对水装瓶、水瓶+原料得药水；治疗=瞬间 4 点（Instant Health I）、再生 0:45、速度 3:00（+20%）、力量 3:00（近战 +3/级）；**边界**：官方酿造需烈焰粉/地狱疣等下界材料，本项目以工作台 shapeless 配方替代（西瓜片→治疗、金锭→力量、腐肉→喷溅剧毒），酿造台方块已实装但暂为提示性装饰；喷溅药水 AoE 2.5 格、中毒不致死。
