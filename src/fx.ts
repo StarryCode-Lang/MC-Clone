@@ -14,6 +14,7 @@ import { camera, scene } from './render';
 import { isSolid, player } from './player';
 import { addItem, blockGeo } from './inventory';
 import { killMob, mobs, spawnMobAt } from './entities';
+import { addEffect } from './effects';
 import { camDir } from './interaction';
 import { playTone, sndHurt, sndMobAt } from './audio';
 import { damage } from './survival';
@@ -307,6 +308,14 @@ export function spawnArrow(x: number, y: number, z: number, vx: number, vy: numb
   // kb = 命中击退强度（冲击附魔）；fire = 命中点燃秒数（火矢）。骷髅箭不带。
   arrows.push({ mesh: m, vx, vy, vz, dmg, life: 12, hostile, kb: opts?.kb, fire: opts?.fire });
 }
+/** 通用投掷物（D36/D37）：女巫喷溅药水 / 雪傀儡雪球，从任意位置以速度发射。 */
+export function spawnProj(kind: ProjectileKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, hostile = false) {
+  const m = acquireProjMesh(projMeshPool, PROJ_GEO, PROJ_MATS[kind]);
+  m.position.set(x, y, z);
+  m.rotation.set(0, 0, 0);
+  scene.add(m);
+  arrows.push({ mesh: m, vx, vy, vz, dmg: 0, life: 8, hostile, kind });
+}
 /* 投掷物：雪球=击退、鸡蛋=1/8 孵小鸡、末影珍珠=落点传送 */
 export function throwProj(kind: ProjectileKind) {
   const d = camDir();
@@ -383,6 +392,15 @@ export function updateArrows(dt: number) {
             const disc = m.type === 'creeper' && a.hostile === true;
             killMob(m);
             if (disc) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_DISC);
+          }
+        } else if (kind === 'potionSplash' && a.hostile) {
+          // 女巫喷溅（D36）：命中玩家 → 中毒（官方 Splash Poison：10s 近似）
+          const dxp2 = player.pos.x - p.x, dyp2 = player.pos.y + 0.9 - p.y, dzp2 = player.pos.z - p.z;
+          if (dxp2 * dxp2 + dyp2 * dyp2 + dzp2 * dzp2 < 2.25) {
+            addEffect('poison', 10, 0);
+            sndHurt(0.4);
+            burst(p.x, p.y, p.z, 0x4e9331);
+            releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
           }
         } else if (kind === 'potionSplash') {
           // 喷溅药水（D35/D36）：命中 AoE 上毒（2.5 格；官方 Splash Poison 半径近似），

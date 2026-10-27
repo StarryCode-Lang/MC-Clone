@@ -4,18 +4,19 @@
  */
 import * as THREE from 'three';
 import { SEA, curBright, dead, dayTime } from './config';
-import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IT_EGG, ITEMS, AIR, WATER, LAVA, BLOCKS } from './blocks';
+import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IT_EGG, ITEMS, AIR, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
 import { citadelCenter, heightAt, villageNear } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
 import { camera, scene } from './render';
-import { burst, emitSmoke, spawnArrow, spawnDrop } from './fx';
-import { isSolid, player } from './player';
+import { burst, emitSmoke, spawnArrow, spawnDrop, spawnProj } from './fx';
+import { touchMove } from './touch_state';
+import { isSolid, player, keys } from './player';
 import { camDir } from './interaction';
 import { damage } from './survival';
-import { deserializeEntities, serializeEntities } from './savedata';
+import { deserializeEntities, serializeEntities, markSaveDirty } from './savedata';
 import { playNoise, playTone, sndMobAt } from './audio';
-import { CREEPER, SKELETON, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
+import { CREEPER, SKELETON, WITCH, SNOWGOLEM, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
   WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, creeperExplosionDamage, difficulty, grazeDelay, hostileSpawnAllowed,
   isBreedFood, meleeHitAllowed, mobBody, mobDrops, mobMeleeDamage, onDifficultyChanged, sheepColorIndex, sheepColorOfDye,
   sheepSpawnColor, shearWool } from './mobrules';
@@ -78,6 +79,9 @@ export interface Mob {
   burned?: boolean;             // 死于火焰 → 掉熟肉
   fireT?: number;               // 燃烧剩余秒数（火附加/火矢点燃；Day15+24）
   poisonT?: number;             // 中毒剩余秒数（喷溅药水；D35，不致死）
+  saddled?: boolean;            // 猪：已装鞍（可骑乘；D38）
+  ridden?: boolean;             // 正被骑乘（AI 挂起，由玩家输入驱动）
+  snowT?: number;               // 雪傀儡：雪迹放置计时
   fireAcc?: number;             // 燃烧伤害累计（每 0.5s 1 点）
   detourT?: number;             // 侧向绕障剩余时间（秒）；>0 时不按目标朝向行走
   detourYaw?: number;           // 绕障方向
@@ -95,7 +99,7 @@ export const mobs: Mob[] = [];
 let mobSpawnT = 2;
 let breedTick = 0;
 /** 各类生物的成年生命值（幼崽为其一半，官方幼崽血量减半）。 */
-const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20 };
+const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4 };
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -220,7 +224,7 @@ function mobBlockedAt(m: Mob, nx: number, nz: number) {
 export function spawnMobAt(x: number, z: number, type: string, home?: { x: number; z: number }, baby = false): Mob {
   const h = heightAt(x, z);
   const model = acquireMobModel(type);
-  const m: Mob = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: baseHealth(type), phase: 0, legs: model.legs, mats: model.mats, home: home || null, kbT: 0, kbx: 0, kbz: 0, hostile: type === 'zombie' || type === 'skeleton' || type === 'creeper', group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, aiState: 'idle', losT: 99 };
+  const m: Mob = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: baseHealth(type), phase: 0, legs: model.legs, mats: model.mats, home: home || null, kbT: 0, kbx: 0, kbz: 0, hostile: type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch', group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
     applyShearedLook(m);                    // 模型池默认白 → 立即按随机色着色
@@ -345,6 +349,36 @@ function buildMobModel(type: string): MobModel {
       mobBox(mm, piv, 0.22, 0.4, 0.22, 0x3d8a3c, 0, -0.2, 0);
       g.add(piv); mm.legs.push(piv);
     }
+  } else if (type === 'witch') {
+    // 女巫（D36）：村民体型改紫袍 + 尖帽
+    mobBox(mm, g, 0.5, 0.85, 0.34, 0x5a3a6a, 0, 0.85, 0);
+    const head = new THREE.Group();
+    head.position.set(0, 1.34, 0);
+    mobBox(mm, head, 0.4, 0.4, 0.4, 0xc8a878, 0, 0.2, 0);
+    mobBox(mm, head, 0.46, 0.1, 0.46, 0x2a1a34, 0, 0.44, 0);   // 帽檐
+    mobBox(mm, head, 0.26, 0.36, 0.26, 0x2a1a34, 0, 0.66, 0);  // 帽尖
+    g.add(head);
+    mm.head = head;
+    for (const lx of [-0.11, 0.11]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.5, 0);
+      mobBox(mm, piv, 0.13, 0.5, 0.13, 0x4a2e58, 0, -0.25, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'snowgolem') {
+    // 雪傀儡（D37）：两段雪球身 + 南瓜头
+    mobBox(mm, g, 0.6, 0.6, 0.6, 0xf0f6f8, 0, 0.42, 0);
+    mobBox(mm, g, 0.42, 0.42, 0.42, 0xf8fbfc, 0, 0.95, 0);
+    const head = new THREE.Group();
+    head.position.set(0, 1.28, 0);
+    mobBox(mm, head, 0.4, 0.4, 0.4, 0xd88a2a, 0, 0.2, 0);
+    g.add(head);
+    mm.head = head;
+  } else if (type === 'boat') {
+    // 船（D39）：敞口船体（三段盒近似）
+    mobBox(mm, g, 1.25, 0.32, 0.65, 0x8a5a2a, 0, 0.16, 0);
+    mobBox(mm, g, 1.25, 0.18, 0.1, 0x6a4a20, 0, 0.4, 0.3);
+    mobBox(mm, g, 1.25, 0.18, 0.1, 0x6a4a20, 0, 0.4, -0.3);
   } else { // villager 村民
     mobBox(mm, g, 0.5, 0.85, 0.34, 0x7a5b3a, 0, 0.85, 0);
     mobBox(mm, g, 0.56, 0.18, 0.4, 0x6a4f34, 0, 1.12, 0);
@@ -578,6 +612,40 @@ export function clearHostileMobs(): number {
   return n;
 }
 onDifficultyChanged((d) => { if (d === DIFF_PEACEFUL) clearHostileMobs(); });
+
+/* —— 骑乘（D38/D39）：鞍猪与船。载具物理在 updateMobs 驱动，玩家 physicsStep 跟随鞍座。 —— */
+let riding: Mob | null = null;
+/** 当前骑乘的载具（死亡/丢失自动清空）。 */
+export function getRiding(): Mob | null {
+  if (riding && riding.dying === undefined && mobs.includes(riding)) return riding;
+  riding = null;
+  return null;
+}
+/** 上载具：鞍猪或船。 */
+export function mountMob(m: Mob): boolean {
+  if (m.dying !== undefined || m.ridden) return false;
+  if (m.type === 'pig' ? !m.saddled : m.type !== 'boat') return false;
+  if (getRiding()) return false;
+  riding = m;
+  m.ridden = true;
+  m.flee = 0;
+  m.moving = false;
+  m.aiState = 'idle';
+  sndMobAt(m.type, m.pos.x, m.pos.y + 1, m.pos.z, 0.8);
+  return true;
+}
+/** 下载具：玩家挪到载具侧旁并给一点弹出速度。 */
+export function dismountMob(): void {
+  if (!riding) return;
+  const m = riding;
+  m.ridden = false;
+  riding = null;
+  player.pos.x = m.pos.x + 1.1;
+  player.pos.z = m.pos.z;
+  player.vel.set(0, 2, 0);
+  markSaveDirty();
+}
+(globalThis as Record<string, unknown>).__mcRiding = () => getRiding();
 /* 金块磁石扫描缓存：按 8 格单元格、以格中心为锚点扫描，结果 2 秒有效。
    同一格的生物共享一次扫描；这是本项目自定义规则（非原版机制）。 */
 let mobClock = 0;
@@ -632,8 +700,32 @@ export function updateMobs(dt: number) {
       }
       continue;
     }
+    // 被骑乘（D38/D39）：玩家输入驱动载具，跳过常规 AI
+    if (m.ridden) {
+      const f2 = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+      const st2 = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+      const len2 = Math.min(1, Math.hypot(f2, st2));
+      let wx2 = 0, wz2 = 0;
+      if (len2 > 0) {
+        const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
+        const raw = Math.hypot(f2, st2);
+        wx2 = (f2 * -sinY + st2 * cosY) / raw * len2;
+        wz2 = (f2 * -cosY + st2 * -sinY) / raw * len2;
+      }
+      const inW2 = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.2), Math.floor(m.pos.z)) === WATER;
+      const sp2 = m.type === 'boat' ? (inW2 ? 6 : 1.5) : 1.8; // 船：水上 6 / 陆上 1.5；猪 1.8
+      m.vel.x += (wx2 * sp2 - m.vel.x) * Math.min(1, 10 * dt);
+      m.vel.z += (wz2 * sp2 - m.vel.z) * Math.min(1, 10 * dt);
+      if (keys.Space) {
+        const grounded2 = isSolid(getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y - 0.2), Math.floor(m.pos.z)));
+        if (m.type === 'boat' ? inW2 : grounded2) m.vel.y = m.type === 'boat' ? 3 : 7;
+      }
+      m.moving = len2 > 0;
+      if (keys.ShiftLeft || keys.ShiftRight || touchMove.sneak) dismountMob(); // 潜行下马
+      continue;
+    }
     const d2p = (m.pos.x - player.pos.x) ** 2 + (m.pos.z - player.pos.z) ** 2;
-      if (d2p > 80 * 80) { disposeMob(m); mobs.splice(i, 1); continue; }
+      if (d2p > 80 * 80 && !m.ridden && m.type !== 'boat') { disposeMob(m); mobs.splice(i, 1); continue; }
     m.timer -= dt;
     m.hurtT = Math.max(0, m.hurtT - dt);
     // 繁殖计时：求爱期 / 冷却 / 幼崽成长（官方 20 分钟，喂食可加速 10%）
@@ -726,6 +818,33 @@ export function updateMobs(dt: number) {
         }
       }
     }
+    // 船（D39）：无自主 AI（漂浮由浮力承担；被骑乘时由玩家驱动）
+    if (m.type === 'boat' && !m.ridden) { m.moving = false; m.timer = 1; }
+    // 雪傀儡（D37）：8 格内敌对生物 → 每 1s 投雪球（0 伤害+击退）；每 1s 在脚下留雪片
+    if (m.type === 'snowgolem') {
+      m.shootT = (m.shootT ?? 1) - dt;
+      if (m.shootT <= 0) {
+        m.shootT = SNOWGOLEM.cooldown;
+        let best: Mob | null = null;
+        let bd2 = SNOWGOLEM.follow * SNOWGOLEM.follow;
+        for (const o of mobs) {
+          if (!o.hostile || o.dying !== undefined) continue;
+          const d2 = (o.pos.x - m.pos.x) ** 2 + (o.pos.z - m.pos.z) ** 2;
+          if (d2 < bd2) { best = o; bd2 = d2; }
+        }
+        if (best) {
+          const dx3 = best.pos.x - m.pos.x, dy3 = (best.pos.y + 0.8) - (m.pos.y + 1.5), dz3 = best.pos.z - m.pos.z;
+          const dl3 = Math.max(0.001, Math.hypot(dx3, dy3, dz3));
+          spawnProj('snowball', m.pos.x, m.pos.y + 1.5, m.pos.z, dx3 / dl3 * 12, dy3 / dl3 * 12 + 2, dz3 / dl3 * 12, false);
+          if (!m.detourT) m.yaw = Math.atan2(-dx3, -dz3);
+        }
+        const fx2 = Math.floor(m.pos.x), fz2 = Math.floor(m.pos.z);
+        const below = getBlock(fx2, Math.floor(m.pos.y) - 1, fz2);
+        if (below !== AIR && below !== WATER && getBlock(fx2, Math.floor(m.pos.y), fz2) === AIR) {
+          setBlock(fx2, Math.floor(m.pos.y), fz2, SNOW_LAYER); // 官方 Snow Golem 留雪迹
+        }
+      }
+    }
     // —— 敌对生物 AI（僵尸追击近战 / 骷髅保持距离射箭；白天日光燃烧）——
     // 状态：idle / wander / chase / attack。追击与攻击都要求视线（hasLOS）：
     // 官方僵尸不能穿墙造成伤害，骷髅必须看到目标才射箭。
@@ -801,6 +920,28 @@ export function updateMobs(dt: number) {
             m.moving = true;
             if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz);
           }
+        } else if (m.type === 'witch') {
+          // 女巫（D36）：8 格内有视线 → 停步投喷溅剧毒（3s 冷却）；更远则接近
+          m.shootT = (m.shootT ?? 1.5 + Math.random()) - dt;
+          if (los && dist <= WITCH.throwRange) {
+            m.aiState = 'attack';
+            m.moving = false;
+            if (!m.detourT) m.yaw = Math.atan2(-dxp, -dzp);
+            if (m.shootT <= 0) {
+              m.shootT = WITCH.cooldown;
+              const sx = m.pos.x, sy2 = m.pos.y + 1.5, sz = m.pos.z;
+              const dx3 = player.pos.x - sx, dy3 = player.pos.y + 0.8 - sy2, dz3 = player.pos.z - sz;
+              const dl3 = Math.max(0.001, Math.hypot(dx3, dy3, dz3));
+              const sp3 = 14;
+              spawnProj('potionSplash', sx + dx3 / dl3 * 0.5, sy2, sz + dz3 / dl3 * 0.5,
+                dx3 / dl3 * sp3, dy3 / dl3 * sp3 + 3, dz3 / dl3 * sp3, true);
+              sndMobAt('witch', m.pos.x, m.pos.y + 1, m.pos.z, 0.8);
+            }
+          } else {
+            m.aiState = 'chase';
+            m.moving = true;
+            if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz);
+          }
         } else {
           // 骷髅：有视线且进入 15 格才停下开火；>16 靠近；<9 后退
           m.shootT = (m.shootT ?? 1.2 + Math.random()) - dt;
@@ -841,7 +982,12 @@ export function updateMobs(dt: number) {
       else { m.moving = true; m.yaw = Math.random() * Math.PI * 2; m.timer = 1 + Math.random() * 2.5; }
     }
     let grounded = false;
-    m.vel.y -= 24 * dt;
+    if (m.type === 'boat') {
+      // 船（D39）：水面浮力（官方 Boat 漂浮）；离水正常重力
+      const inW3 = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.1), Math.floor(m.pos.z)) === WATER;
+      if (inW3) { m.vel.y += (1.4 - m.vel.y) * Math.min(1, 6 * dt); m.vel.x *= 0.995; m.vel.z *= 0.995; }
+      else m.vel.y -= 24 * dt;
+    } else m.vel.y -= 24 * dt;
     let ny = m.pos.y + m.vel.y * dt;
     if (isSolid(getBlock(Math.floor(m.pos.x), Math.floor(ny), Math.floor(m.pos.z)))) {
       if (m.vel.y < 0) { ny = Math.floor(ny) + 1; grounded = true; }
@@ -991,7 +1137,7 @@ export function updateMobs(dt: number) {
         if (dark) {
           // 夜间敌对生成三分：僵尸 40% / 骷髅 30% / 苦力怕 30%（官方各生物权重近似）
           const r = Math.random();
-          spawnMobAt(x, z, r < 0.4 ? 'zombie' : r < 0.7 ? 'skeleton' : 'creeper');
+          spawnMobAt(x, z, r < 0.35 ? 'zombie' : r < 0.6 ? 'skeleton' : r < 0.8 ? 'creeper' : 'witch');
         }
       }
     }

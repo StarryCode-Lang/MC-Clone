@@ -58,7 +58,7 @@ export function achvCraft(type: number): void {
 }
 /** 击杀生物（entities.killMob 调用）。 */
 export function achvKill(type: string): void {
-  if (type === 'zombie' || type === 'skeleton' || type === 'creeper') unlock('monsterHunter');
+  if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch') unlock('monsterHunter');
 }
 /** 附魔一次（enchanting.takeOffer 调用）。 */
 export function achvEnchant(): void { unlock('enchanter'); }

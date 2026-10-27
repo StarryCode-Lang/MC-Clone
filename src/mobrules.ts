@@ -24,6 +24,7 @@ import {
   IT_DYE_LIGHT_GRAY, IT_DYE_LIME, IT_DYE_MAGENTA, IT_DYE_ORANGE, IT_DYE_PINK, IT_DYE_PURPLE, IT_DYE_RED,
   IT_DYE_YELLOW, IT_FEATHER, IT_FLESH, IT_GUNPOWDER, IT_LEATHER, IT_MUTTON_COOKED, IT_MUTTON_RAW, IT_PORK_RAW, IT_POTATO,
   IT_SEEDS, IT_STEAK, IT_PORKCHOP, IT_WHEAT,
+  IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
   WOOL_LIME, WOOL_MAGENTA, WOOL_ORANGE, WOOL_PINK, WOOL_PURPLE, WOOL_RED, WOOL_WHITE, WOOL_YELLOW,
 } from './blocks';
@@ -61,6 +62,9 @@ export const MOB_BODY: Record<string, { w: number; h: number }> = {
   zombie: { w: 0.5, h: 1.9 },
   skeleton: { w: 0.5, h: 1.9 },
   creeper: { w: 0.6, h: 1.7 },
+  witch: { w: 0.5, h: 1.9 },
+  snowgolem: { w: 0.6, h: 1.9 },
+  boat: { w: 1.2, h: 0.6 },
 };
 
 export function mobBody(type: string) {
@@ -150,6 +154,7 @@ function clampDifficulty(v: number): number {
 const MELEE_DAMAGE: Record<string, readonly [number, number, number]> = {
   zombie: [2.5, 3, 4.5],
   skeleton: [2, 2, 3],
+  witch: [2.5, 3, 4.5], // 官方女巫近战与僵尸同表（/w/Witch 信息框）
 };
 /** 生物近战伤害按难度取值（未知类型 0；和平档无敌对生物，钳到简单档兜底）。
  *  不传 diff = 当前难度（既有调用零回归：默认档普通，zombie 仍为 3）。 */
@@ -176,6 +181,11 @@ export function arrowDamage(diff: number = difficulty, random: () => number = Ma
  * 最大伤害（Java，无甲点爆）：简单 22.5 / 普通 43 / 困难 64.5，随距离线性衰减；
  * 掉落 0–2 火药（抢夺每级 +1 上限）；被骷髅箭击杀掉落音乐唱片（本项目用 IT_DISC）；
  * 自爆不给击杀者经验（非玩家击杀）。 */
+/* —— 女巫 / 雪傀儡（D36/D37；/w/Witch、/w/Snow_Golem 实抓）——
+ * 女巫：HP 26、投掷喷溅剧毒（8 格、约 3s 冷却、中毒 10s 近似官方 11s）。
+ * 雪傀儡：友好，对 8 格内敌对生物投雪球（0 伤害+击退，官方雪球对非烈焰生物 0 伤）；留雪迹。 */
+export const WITCH = { follow: 16, throwRange: 8, cooldown: 3, poisonSeconds: 10 } as const;
+export const SNOWGOLEM = { follow: 8, cooldown: 1, trailSeconds: 1 } as const;
 export const CREEPER = {
   follow: 16,      // 追击侦测半径（官方 Follow range）
   igniteDist: 3,   // 进入点燃的判定距离
@@ -236,6 +246,12 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
     }
     case 'zombie': add(IT_FLESH, 0, 2); break;                     // 官方 0–2 腐肉
     case 'creeper': add(IT_GUNPOWDER, 0, 2); break;                // 官方 0–2 火药（被骷髅射杀的唱片由 fx 结算）
+    case 'witch':                                                  // 官方掉落池简化：玻璃瓶/糖（/w/Witch）
+      add(IT_GLASS_BOTTLE, 0, 2);
+      add(IT_SUGAR, 0, 2);
+      break;
+    case 'snowgolem': add(IT_SNOWBALL, 0, 2); break;               // 官方 0–2 雪球
+    case 'boat': add(PLANKS, 5, 5, false); break;                  // 船被破坏掉 5 木板（官方）
     case 'skeleton':
       add(IT_BONE, 0, 2);                                          // 官方 0–2 骨头
       add(IT_ARROW, 0, 2);                                         // 官方 0–2 箭

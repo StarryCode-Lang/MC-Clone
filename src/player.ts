@@ -108,6 +108,15 @@ function moveAxis(axis: 'x' | 'y' | 'z', delta: number) {
 export function physicsStep(dt: number) {
   _setDayTime((dayTime + dt * 20) % 24000); // 20 tick / 秒
   if (dead) return;
+  // 骑乘（D38/D39）：载具物理接管（entities.updateMobs 驱动），玩家位置跟随鞍座
+  const ride = (globalThis as { __mcRiding?: () => { pos: { x: number; y: number; z: number }; vel: { x: number; y: number; z: number } } | null }).__mcRiding?.() ?? null;
+  if (ride) {
+    player.pos.x = ride.pos.x; player.pos.y = ride.pos.y + 0.35; player.pos.z = ride.pos.z;
+    player.vel.x = ride.vel.x; player.vel.y = ride.vel.y; player.vel.z = ride.vel.z;
+    player.onGround = false; player.inWater = false;
+    _setFallDist(0); _setDrownT(0); player.air = 10;
+    return;
+  }
   const keyF = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
   const keyS = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   const f = Math.abs(touchMove.forward) > Math.abs(keyF) ? touchMove.forward : keyF;

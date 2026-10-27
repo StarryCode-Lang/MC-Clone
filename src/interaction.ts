@@ -1,5 +1,7 @@
-import { IT_ARROW, SOLID, LAVA, ITEM_FRAME, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE } from './blocks';
+import { IT_ARROW, SOLID, LAVA, ITEM_FRAME, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE } from './blocks';
 import { igniteTnt } from './tnt';
+import { getRiding, mountMob } from './entities';
+import { effectAmp, effectRemaining } from './effects';
 import { playNoteBlock, toggleJukebox } from './notes';
 import { blockLoot, canHarvest, miningSeconds } from './mining';
 /* 我的世界 — 网页版
@@ -388,6 +390,7 @@ export function updateInteraction(dt: number) {
     swing();
     const base = Math.max(stats.damage, it?.kind === 'axe' ? 2.5 : 0, it?.kind === 'shovel' ? 1.5 : 0)
       + sharpnessBonus(enchLevelOf(slots[selIdx], ENCH_SHARPNESS)); // 锋利：+0.5×等级+0.5
+      + (effectRemaining('strength') > 0 ? 3 * (1 + effectAmp('strength')) : 0); // 力量药水（D34）：+3/级（官方 +3 HP）
     mobT.health -= creative ? 10 : Math.max(0.2, Math.round(base * chargeScale(charge) * 10) / 10);
     const fireSec = creative ? 0 : fireAspectSeconds(enchLevelOf(slots[selIdx], ENCH_FIRE_ASPECT)); // 火附加：点燃 4s×等级
     if (fireSec > 0) mobT.fireT = Math.max(mobT.fireT ?? 0, fireSec);
@@ -536,6 +539,16 @@ export function updateInteraction(dt: number) {
         if (r === 'dyed') { consumeSlot(feedStack); spawnParticles(mobT.pos.x + 0.5, mobT.pos.y + 0.8, mobT.pos.z + 0.5, 41); playNoise(0.07, 'bandpass', 1200, 0.06); updateHotbar(); updateHeld(); placeTimer = 0.4; }
         else if (r === 'same') { showToast(T('mobNoBreed')); placeTimer = 0.5; }
         else if (r === 'sheared') placeTimer = 0.5;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && mobT.type === 'pig' && !mobT.saddled && feedStack?.type === IT_SADDLE) {
+        mobT.saddled = true; // 鞍猪（D38）：官方鞍无合成（地牢战利品），本项目皮革合成替代（边界）
+        if (!creative) { consumeSlot(feedStack); updateHotbar(); updateHeld(); }
+        showToast(T('mobSaddled'));
+        placeTimer = 0.4;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && !getRiding() && ((mobT.type === 'pig' && mobT.saddled) || mobT.type === 'boat')) {
+        mountMob(mobT); // 骑乘（D38/D39）：鞍猪 / 船
+        placeTimer = 0.5;
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isLever(target.b)) {
         // 右键拉杆：切换开关（官方：输出 15，右键切换；红石网络在帧内重算）

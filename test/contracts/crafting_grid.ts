@@ -164,8 +164,9 @@ const EXPECTED: Array<[number, number]> = [
   [B.TNT, 1], [B.DOOR_WOOD, 3], [B.DOOR_IRON, 1], [B.BREWING_STAND, 1],
   [B.IT_GLASS_BOTTLE, 3], [B.IT_POTION_HEAL, 1], [B.IT_POTION_REGEN, 1], [B.IT_POTION_SPEED, 1],
   [B.IT_POTION_STRENGTH, 1], [B.IT_SPLASH_POISON, 1],
+  [B.IT_SADDLE, 1], // 批 G：鞍（皮革×3）
 ];
-check(RECIPES.length === 111, `recipe count preserved: 111 (93 + Day8 crops 5 + Day22 foods 3 + 批F 10) (got ${RECIPES.length})`);
+check(RECIPES.length === 112, `recipe count preserved: 112 (…+批F 10+批G 1) (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -339,7 +340,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 111, 'recipe book lists every recipe (unlock simplified to all-visible)');
+  check(book.count === RECIPES.length && book.count === 112, 'recipe book lists every recipe (unlock simplified to all-visible)');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');

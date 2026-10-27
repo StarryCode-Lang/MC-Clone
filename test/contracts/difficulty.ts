@@ -84,7 +84,7 @@ const STUB_SOURCE: Record<string, string> = {
     'export function getBlock() { return 0; }\nexport function setBlock() {}\n' +
     'export function ckey() { return ""; }\nexport function getChunk() { return null; }',
   lighting: 'export function getLightRaw() { return 0; }',
-  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}',
+  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\n' +
     'export function sndMobAt() {}\nexport function sndClick() {}\nexport function sndLand() {}\n' +
     'export function sndSplash() {}\nexport function sndStep() {}',
