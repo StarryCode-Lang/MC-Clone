@@ -182,3 +182,6 @@ node test/fantasy_viewpoints_audit.mjs
 - [Flame](https://minecraft.wiki/w/Flame)：火矢命中点燃 **5 秒**。[Fire Aspect](https://minecraft.wiki/w/Fire_Aspect)：火附加点燃 **4 秒 × 等级**（本项目对一切生物生效，0.5s 1 点燃烧伤害）。[Knockback](https://minecraft.wiki/w/Knockback)/[Punch](https://minecraft.wiki/w/Punch)：击退/冲击每级 +1 击退强度（本项目近战击退系数 9+4.5×级、箭矢 6+3×级，为既有基线的线性外推）。[Respiration](https://minecraft.wiki/w/Respiration)：水下呼吸每级延长 15s（本项目氧气消耗速率 ÷(1+等级)，基础 15s）。
 
 上述词条用于校准苦力怕数值、附魔花费区间与 EPF 减伤。边界：苦力怕爆炸的方块破坏是简化球体（无遮挡率/曝光率计算），水中爆炸不衰减伤害；EPF 未实现防火的抗燃烧时长缩短与水下呼吸的溺水免伤概率；唱片只有骷髅箭杀苦力怕一个来源。
+- [Item Frame](https://minecraft.wiki/w/Item_Frame)：展示框附着于方块任一面、一次展示 1 个物品；右键放入/旋转/取出（本项目无旋转），支撑方块被移除时连框带物掉落（本项目框体以十字面渲染近似官方贴面方框，见下）。
+- [Achievement](https://zh.minecraft.wiki/w/成就)：老版成就的可达子集 10 项（Taking Inventory / Getting Wood / Benchmarking / Time to Mine! / Hot Topic / Acquire Hardware / DIAMONDS! / Cow Tipper / Monster Hunter / Enchanter），事件驱动幂等触发，随存档持久化；无成就页 UI（toast 通知）。
+- [Lightning](https://minecraft.wiki/w/Lightning)：闪电对实体造成 **5 点**伤害、**可被护甲减免**（generic 类别，保护系附魔按普通档位计算）；本项目雷暴只在降雨时按平均 20s 指数调度落雷、命中玩家 2 格内结算；边界：不着火、不充能苦力怕、不改变降雨状态、无避雷针语义。
