@@ -1,12 +1,13 @@
 {
   "results": [
     {
-      "label": "wasm",
+      "label": "js",
       "requested": {
         "rd": "6",
         "time": "6000",
         "gl2": "1",
         "smaa": "0",
+        "nowasm": "1",
         "pool": "0"
       },
       "runtime": {
@@ -14,8 +15,50 @@
         "effectiveRd": 6,
         "seed": 1337,
         "fantasy": false,
-        "wasm": true,
+        "wasm": false,
         "workerReady": false
+      },
+      "coverage": {
+        "skipped": true,
+        "backend": "js"
+      },
+      "covered": 279,
+      "faces": 0,
+      "coreMissing": 0,
+      "backend": "webgl2",
+      "chunks": 386,
+      "fallback": {
+        "wasmFail": 0,
+        "jsFallback": 0,
+        "warned": false
+      },
+      "stability": {
+        "frames": 300,
+        "forcedHidden": 0,
+        "handoffGaps": 0,
+        "transitioned": 13702,
+        "gapSamples": []
+      },
+      "commitSha": "3ce286a03072d1f5c554ed521a12f881f4bb8e68",
+      "worktreeDirty": true,
+      "wasmSha": "ed8fa6ed70ac69898a289cea58313b8e5da5c9e91590b2319a1604cca4afe579"
+    },
+    {
+      "label": "worker",
+      "requested": {
+        "rd": "6",
+        "time": "6000",
+        "gl2": "1",
+        "smaa": "0",
+        "pool": "1"
+      },
+      "runtime": {
+        "requestedRd": "6",
+        "effectiveRd": 6,
+        "seed": 1337,
+        "fantasy": false,
+        "wasm": true,
+        "workerReady": true
       },
       "coverage": {
         "expected": 7922,
@@ -35,52 +78,10 @@
         "frames": 300,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 14220,
+        "transitioned": 14262,
         "gapSamples": []
       },
-      "commitSha": "f3e353ad3220c262f5c7755a447718740607c9b1",
-      "worktreeDirty": true,
-      "wasmSha": "ed8fa6ed70ac69898a289cea58313b8e5da5c9e91590b2319a1604cca4afe579"
-    },
-    {
-      "label": "auto",
-      "requested": {
-        "rd": "6",
-        "time": "6000",
-        "gl2": "0",
-        "smaa": "0",
-        "pool": "0"
-      },
-      "runtime": {
-        "requestedRd": "6",
-        "effectiveRd": 6,
-        "seed": 1337,
-        "fantasy": false,
-        "wasm": true,
-        "workerReady": false
-      },
-      "coverage": {
-        "expected": 7922,
-        "actual": 7922
-      },
-      "covered": 279,
-      "faces": 24606,
-      "coreMissing": 0,
-      "backend": "webgpu",
-      "chunks": 137,
-      "fallback": {
-        "wasmFail": 0,
-        "jsFallback": 0,
-        "warned": false
-      },
-      "stability": {
-        "frames": 300,
-        "forcedHidden": 0,
-        "handoffGaps": 0,
-        "transitioned": 14233,
-        "gapSamples": []
-      },
-      "commitSha": "f3e353ad3220c262f5c7755a447718740607c9b1",
+      "commitSha": "3ce286a03072d1f5c554ed521a12f881f4bb8e68",
       "worktreeDirty": true,
       "wasmSha": "ed8fa6ed70ac69898a289cea58313b8e5da5c9e91590b2319a1604cca4afe579"
     }
