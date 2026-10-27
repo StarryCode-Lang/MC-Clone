@@ -59,8 +59,12 @@ export function initSave(): Promise<boolean> {
   return new Promise((resolve) => {
     if (typeof indexedDB === 'undefined') { resolve(false); return; }
     try {
-      const req = indexedDB.open('mc-saves', 1);
-      req.onupgradeneeded = () => { req.result.createObjectStore('slots'); };
+      const req = indexedDB.open('mc-saves', 2);
+      req.onupgradeneeded = () => {
+        const d = req.result;
+        if (!d.objectStoreNames.contains('slots')) d.createObjectStore('slots');
+        if (!d.objectStoreNames.contains('backups')) d.createObjectStore('backups'); // Day28 备份轮转
+      };
       req.onsuccess = () => {
         db = req.result;
         ready = true;
@@ -187,8 +191,35 @@ export function saveGame(sync = false): Promise<SaveResult> {
     if (!ok) return 'failed'; // Keep dirty and retry on the next autosave.
     lastJSON = fingerprint;
     persistSeed();
+    rotateBackups(database, data); // Day28：主档成功后滚动写一份备份（失败不影响主档）
     if (revisionStillCurrent(revision, saveRevision)) clearSaveDirty();
     return 'saved';
+  });
+}
+
+/* —— 存档备份轮转（Day28）：3 个滚动槽位 backup_1..3，覆盖最旧的一份。
+ *   主档损坏时可用恢复工具从备份找回（restoreBackup 供未来 UI/调试入口调用）。 —— */
+export const BACKUP_SLOTS = 3;
+let backupN = 0;
+/** 纯函数：轮转指针 → 下一个要写的槽位（1..3 循环）。 */
+export const nextBackupSlot = (n: number): number => (n % BACKUP_SLOTS) + 1;
+function rotateBackups(database: IDBDatabase, data: SaveData): void {
+  try {
+    if (!database.objectStoreNames.contains('backups')) return;
+    backupN = nextBackupSlot(backupN);
+    void writeIndexedRecord(database, 'backups', 'backup_' + backupN, data);
+  } catch { /* 备份失败不影响主存档 */ }
+}
+/** 读指定槽位的备份（无返回 null）。 */
+export function restoreBackup(slot = 0): Promise<SaveData | null> {
+  return new Promise((resolve) => {
+    const s = slot >= 1 && slot <= BACKUP_SLOTS ? slot : backupN;
+    if (!db || s < 1) { resolve(null); return; }
+    try {
+      const req = db.transaction('backups').objectStore('backups').get('backup_' + s);
+      req.onsuccess = () => { resolve(validateSaveData(req.result) ? migrateSaveData(req.result) : null); };
+      req.onerror = () => resolve(null);
+    } catch { resolve(null); }
   });
 }
 

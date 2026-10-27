@@ -1,4 +1,5 @@
-import { IT_ARROW, SOLID, LAVA, ITEM_FRAME } from './blocks';
+import { IT_ARROW, SOLID, LAVA, ITEM_FRAME, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC } from './blocks';
+import { playNoteBlock, toggleJukebox } from './notes';
 import { blockLoot, canHarvest, miningSeconds } from './mining';
 /* 我的世界 — 网页版
  * 挖掘 / 放置 / 攻击交互
@@ -264,6 +265,8 @@ export function tryPlace(hit: PlaceHit | null) {
   if ((tid === CANDLE || isPlant(tid)) && hit.fy !== 1) return;
   // —— 展示框（Day16）：必须附着在实心方块面上（官方 Item Frame 需支撑方块）——
   if (tid === ITEM_FRAME && !frameSupportOk(px, py, pz)) return;
+  // —— 雪片（Day26）：只能放在实心方块顶面（官方 Snow layer 需支撑；不叠层，边界见 alignment）——
+  if (tid === SNOW_LAYER && (hit.fy !== 1 || !SOLID[hit.b])) return;
   // —— 红石元件（Day11）：线/火把/拉杆/按钮只能放在方块顶面（官方：需要下方支撑方块）——
   if (isRedstoneDetail(tid)) {
     if (hit.fy !== 1 || !SOLID[hit.b]) return;
@@ -561,6 +564,24 @@ export function updateInteraction(dt: number) {
             playNoise(0.07, 'bandpass', 1400, 0.05);
             placeTimer = 0.3;
           }
+        }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === NOTE_BLOCK) {
+        playNoteBlock(target.fy); // 音符盒（Day25）：右键按命中高度发声（官方 pitch = 0.5×2^(k/12)）
+        placeTimer = 0.25;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === JUKEBOX) {
+        // 唱片机（Day25）：空+持唱片 → 放入循环播放；播放中 → 弹出唱片
+        const heldS = slots[selIdx];
+        const action = toggleJukebox(!!heldS && heldS.type === IT_DISC);
+        if (action === 'play' && heldS) {
+          if (!creative) { consumeSlot(heldS); updateHotbar(); updateHeld(); }
+          playNoise(0.08, 'bandpass', 900, 0.06);
+          placeTimer = 0.4;
+        } else if (action === 'eject') {
+          spawnDrop(target.x + 0.5, target.y + 0.6, target.z + 0.5, IT_DISC);
+          playNoise(0.08, 'bandpass', 1400, 0.05);
+          placeTimer = 0.4;
         }
       }
       else { tryPlace(target); placeTimer = 0.24; }

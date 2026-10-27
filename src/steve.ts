@@ -148,7 +148,9 @@ export function updateSteve(_dt: number, held: HeldModels) {
   steveGroup.position.copy(player.pos);
   steveGroup.rotation.y = player.yaw;
   const hsp = Math.hypot(player.vel.x, player.vel.z);
-  const swing = (player.onGround && hsp > 0.4 ? Math.sin(walkPhase) : 0) * 0.75 * Math.min(1, hsp / WALK);
+  // 划水（Day27）：水中移动时手臂做划水摆动（官方游泳姿态的近似 —— 交替大摆臂）
+  const swim = player.inWater && hsp > 0.4 ? Math.sin(walkPhase * 1.5) * 1.1 : 0;
+  const swing = (player.onGround && hsp > 0.4 ? Math.sin(walkPhase) : 0) * 0.75 * Math.min(1, hsp / WALK) + swim;
   armL.rotation.x = swing;
   armR.rotation.x = -swing - (attackT > 0 ? Math.sin((attackT / 0.3) * Math.PI) * 1.7 : 0);
   legL.rotation.x = -swing;

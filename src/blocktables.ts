@@ -96,6 +96,8 @@ export const PLATE_WOOD = 232, PLATE_STONE = 233, PLATE_WOOD_ON = 234, PLATE_STO
  * ITEM_FRAME=238（贴墙展示物品，方块实体语义由运行时侧表承载）；
  * NOTE_BLOCK=244 / JUKEBOX=245（实心方块；音符盒右键调音、唱片机放唱片）。 */
 export const ITEM_FRAME = 238, NOTE_BLOCK = 244, JUKEBOX = 245;
+/** 雪片（Day26；官方 Snow layer 2px = 1/8 格薄板；只可玩家放置，不参与世界生成）。 */
+export const SNOW_LAYER = 246;
 export const RS_LAMP = 224, RS_LAMP_LIT = 225, LEVER = 226, BUTTON_WOOD = 227, BUTTON_STONE = 228;
 export const LEVER_ON = 229, BUTTON_WOOD_ON = 230, BUTTON_STONE_ON = 231;
 
@@ -279,7 +281,7 @@ export const GEN_IDS: number[] = Array.from({ length: 37 }, (_, i) => i);
  * AZURE_BLUET(242)/OXEYE_DAISY(243)（worldgen.rs 甘蔗/南瓜/染料花分支）。只在尾部追加，
  * 既有索引 0-41 不得变动（kernel.ts / mesher.rs / delta_test.mjs 的 ID 顺序契约）。 */
 GEN_IDS.push(TORCH, GOLD_ORE, COPPER_ORE, EMERALD_ORE, LAPIS_ORE,
-  SUGAR_CANE, PUMPKIN, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY);
+  SUGAR_CANE, PUMPKIN, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY, SNOW_LAYER);
 
 /* ---- 不透明集合（wasm flags bit0）----
  * = blocks.ts 的 OPAQUE 列表（注意含 WOOL_WHITE/WOOL_BLUE/PUMPKIN，与内核 OPAQUE_SET 一致） */
@@ -338,7 +340,7 @@ export function buildFlags(): Uint32Array {
     if (t === WATER) f |= FLAG_WATER;
     if (t === GLASS) f |= FLAG_GLASS;
     if (t === CANDLE) f |= FLAG_CANDLE;
-    if (isRedstoneDetail(t)) f |= FLAG_DETAIL;
+    if (isRedstoneDetail(t) || t === SNOW_LAYER) f |= FLAG_DETAIL;
     flags[t] = f;
   }
   return flags;

@@ -784,13 +784,18 @@ fn culls_neighbor(nb: u8) -> bool { is_opaque(nb) && !is_bed_id(nb) }
  * BUTTON_STONE_ON=231（与 is_bed_id 同风格按值硬判，避免改动 flags ABI）。
  * 与 mesher.ts 的 isRedstoneDetail 分支逐面一致：5 面盒（±x / ±z / 顶），不含底面。 */
 #[inline]
-fn is_rs_detail(t: u8) -> bool { t == 221 || (226..=231).contains(&t) }
+fn is_rs_detail(t: u8) -> bool { t == 221 || t == 246 || (226..=231).contains(&t) }
 
 #[inline]
 fn is_rs_torch(t: u8) -> bool { t == 222 || t == 223 }
 
 unsafe fn rs_detail_mesh(m: &mut MeshOut, x: i32, y: i32, z: i32, t: u8, sl: f32, bl: f32) {
     let uv = uv_rect(t, 0);
+    if t == 246 {
+        // 雪片（Day26）：1/8 格薄板（官方 Snow layer 2px）
+        candle_box(m, x, y, z, 0.0, 1.0, 0.0, 0.125, 0.0, 1.0, uv, 1.0, sl, bl);
+        return;
+    }
     if t == 221 {
         // 红石线：整格 footprint × 1/16 薄板
         candle_box(m, x, y, z, 0.0, 1.0, 0.0, 0.0625, 0.0, 1.0, uv, 1.0, sl, bl);

@@ -215,7 +215,7 @@ for (let t = 0; t < 256; t++) {
     | (t === BT.WATER ? BT.FLAG_WATER : 0)
     | (t === BT.GLASS ? BT.FLAG_GLASS : 0)
     | (t === BT.CANDLE ? BT.FLAG_CANDLE : 0)
-    | (BT.isRedstoneDetail(t) ? BT.FLAG_DETAIL : 0);
+    | (BT.isRedstoneDetail(t) || t === BT.SNOW_LAYER ? BT.FLAG_DETAIL : 0);
   if (BT.FLAGS[t] !== expected) { if (abiBad++ < 5) fail(`FLAGS[${t}]=${BT.FLAGS[t]} ≠ ${expected}`); }
   const expectedLb = BT.OPAQUE_SET.has(t) && t !== BT.LEAVES ? 1 : 0;
   const expectedLe = t === BT.LEAVES ? 1 : t === BT.WATER ? 2 : 0;

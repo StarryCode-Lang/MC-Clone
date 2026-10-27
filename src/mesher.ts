@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { FANTASY_WORLD, H, RD, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
 import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks,
-  isRedstoneTorch, isRedstoneDetail, isRedstoneWire, isLever, LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON, isFlatDecor } from './blocks';
+  isRedstoneTorch, isRedstoneDetail, isRedstoneWire, isLever, LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON, isFlatDecor, SNOW_LAYER } from './blocks';
 import { waterHeightAt, waterCornerHeight, reconstructFlowLevels } from './fluid';
 import { hash2 } from './noise';
 import { tileUV } from './atlas';
@@ -421,9 +421,9 @@ function buildChunkMeshJS(c: Chunk) {
       continue;
     }
 
-    if (isRedstoneDetail(t)) {
-      /* —— 红石 I（Day11）：非整格元件的特判几何 ——
-       * 线 = 顶面薄板（1/16 厚，整格footprint，十字贴图自带镂空）；
+    if (isRedstoneDetail(t) || t === SNOW_LAYER) {
+      /* —— 红石 I（Day11）+ 雪片（Day26）：非整格元件的特判几何 ——
+       * 线 = 顶面薄板（1/16 厚，整格footprint，十字贴图自带镂空）；雪片 = 1/8 薄板；
        * 拉杆 = 底座 + 摇杆（关/开以摇杆左右倾斜区分）；按钮 = 底座小件（按下变薄）。
        * 与 rust/mcvoxel/src/mesher.rs 的 rs_detail_mesh 逐面一致（5 面盒：±x/±z/顶）。
        * 不做逐格朝向/形状：线不区分拐角与端点（简化，见 redstone.ts 头注释）。 */
@@ -444,7 +444,9 @@ function buildChunkMeshJS(c: Chunk) {
           ind.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
         }
       };
-      if (isRedstoneWire(t)) {
+      if (t === SNOW_LAYER) {
+        rsBox(0, 1, 0, 0.125, 0, 1, 1.0); // 雪片：1/8 薄板（官方 2px；Day26）
+      } else if (isRedstoneWire(t)) {
         rsBox(0, 1, 0, 0.0625, 0, 1, 1.0);
       } else if (isLever(t)) {
         rsBox(0.3125, 0.6875, 0, 0.125, 0.3125, 0.6875, 0.9); // 底座
