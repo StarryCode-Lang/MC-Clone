@@ -9,12 +9,36 @@ import {
   leverToggled, buttonPressed, buttonReleased,
 } from './blocks';
 import { getBlock, setBlock } from './world';
+import { player } from './player';
+import { mobs } from './entities';
+import { isPlate, platePressed } from './blocks';
 import {
   NEIGHBORS, NET_LIMIT, MAX_PASSES, CLOCK_GUARD_SECONDS, BUTTON_SECONDS_WOOD, BUTTON_SECONDS_STONE,
   rsKey, rsUnkey, collectNetwork, computeWirePower, resolveStates,
 } from './redstone_rules';
 
 const pending = new Set<number>();
+/** 已登记的压力板（放置/重算时发现 → 实体检测集合）。 */
+const plateCells = new Set<number>();
+/** 板上有实体（玩家或任意生物脚部格重合）→ 官方：生物与玩家均可触发。 */
+function plateHasEntity(x: number, y: number, z: number): boolean {
+  const on = (px: number, py: number, pz: number) => Math.floor(px) === x && Math.floor(py - 0.001) === y && Math.floor(pz) === z;
+  if (on(player.pos.x, player.pos.y, player.pos.z)) return true;
+  for (const m of mobs) if (m.dying === undefined && on(m.pos.x, m.pos.y, m.pos.z)) return true;
+  return false;
+}
+function updatePlates(dt: number): void {
+  if (!plateCells.size) return;
+  for (const k of plateCells) {
+    const [x, y, z] = rsUnkey(k);
+    const t = getBlock(x, y, z);
+    if (!isPlate(t)) { plateCells.delete(k); continue; }
+    const pressed = plateHasEntity(x, y, z);
+    const next = platePressed(t);
+    const isOn = next !== t;
+    if (pressed !== isOn) { setBlock(x, y, z, next); pending.add(k); redstoneStats.changes++; }
+  }
+}
 let applying = false;
 let clockGuard = 0;
 /** 按下中的按钮 → 剩余秒数。 */
@@ -78,6 +102,7 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
 /** 每帧推进：按钮计时 + 待处理网络（预算 MAX_UPDATES_PER_FRAME 个网络）。 */
 const MAX_UPDATES_PER_FRAME = 8;
 export function updateRedstone(dt: number): void {
+  updatePlates(dt);
   // 按钮计时
   if (buttonTimers.size) {
     for (const [k, left] of buttonTimers) {

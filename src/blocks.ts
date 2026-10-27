@@ -29,6 +29,7 @@ import {
   PUMPKIN_STEM0, PUMPKIN_STEM1, PUMPKIN_STEM2, PUMPKIN_STEM3,
   PUMPKIN_STEM4, PUMPKIN_STEM5, PUMPKIN_STEM6, PUMPKIN_STEM7,
   RS_WIRE, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE,
+  PLATE_WOOD, PLATE_STONE, PLATE_WOOD_ON, PLATE_STONE_ON, isPlate, platePressed,
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
   isRedstoneWire, isRedstoneTorch, isLever, isButton, isRedstoneLamp, isRedstoneDetail, isRedstonePart,
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
@@ -63,6 +64,7 @@ export {
   MELON_STEM0, MELON_STEM1, MELON_STEM2, MELON_STEM3,
   MELON_STEM4, MELON_STEM5, MELON_STEM6, MELON_STEM7,
   PUMPKIN_STEM0, PUMPKIN_STEM1, PUMPKIN_STEM2, PUMPKIN_STEM3,
+  PLATE_WOOD, PLATE_STONE, PLATE_WOOD_ON, PLATE_STONE_ON, isPlate, platePressed,
   PUMPKIN_STEM4, PUMPKIN_STEM5, PUMPKIN_STEM6, PUMPKIN_STEM7,
   RS_WIRE, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE,
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
@@ -142,7 +144,7 @@ export const IT_GOLD_HELMET = 174, IT_GOLD_CHESTPLATE = 175, IT_GOLD_LEGGINGS = 
 export const IT_DIAMOND_HELMET = 178, IT_DIAMOND_CHESTPLATE = 179, IT_DIAMOND_LEGGINGS = 180, IT_DIAMOND_BOOTS = 181;
 export const isItem = (id: number): boolean => id >= 100;
 /** 红石非整格装饰件（线/火把/拉杆/按钮）：走十字面渲染（官方为平面/小件，本项目以交叉面近似，边界见日志）。 */
-export const isFlatDecor = (t: number): boolean => t >= RS_WIRE && t <= BUTTON_STONE;
+export const isFlatDecor = (t: number): boolean => (t >= RS_WIRE && t <= BUTTON_STONE) || isPlate(t);
 /** 库存槽语义判别：同一个数字既可能指向物品（ITEMS，100-181 与 256+）也可能指向方块
  *  （BLOCKS，251-255 新号段）。isItem 只按数值范围粗判；需要区分「方块物品」时用这里：
  *  两者同时存在的历史遗留号段（100/101 = BED_NX/BED_NZ 与木/石剑同号）按物品解释，
@@ -471,6 +473,10 @@ export const BLOCKS: Record<number, BlockDefinition> = {
   [BUTTON_WOOD]:  { name: '木制按钮', en: 'Wooden Button', tiles: [125, 125, 125, 125, 125, 125], drop: BUTTON_WOOD, hard: 0.5 },
   [BUTTON_WOOD_ON]: { name: '木制按钮', en: 'Wooden Button', tiles: [125, 125, 125, 125, 125, 125], drop: BUTTON_WOOD, hard: 0.5 },
   [BUTTON_STONE]: { name: '石制按钮', en: 'Stone Button', tiles: [126, 126, 126, 126, 126, 126], drop: BUTTON_STONE, hard: 0.5 },
+  [PLATE_WOOD]:      { name: '木质压力板', en: 'Wooden Pressure Plate', tiles: [125, 125, 125, 125, 125, 125], drop: PLATE_WOOD, hard: 0.5 },
+  [PLATE_STONE]:     { name: '石质压力板', en: 'Stone Pressure Plate', tiles: [126, 126, 126, 126, 126, 126], drop: PLATE_STONE, hard: 0.5 },
+  [PLATE_WOOD_ON]:   { name: '木质压力板', en: 'Wooden Pressure Plate', tiles: [125, 125, 125, 125, 125, 125], drop: PLATE_WOOD, hard: 0.5 },
+  [PLATE_STONE_ON]:  { name: '石质压力板', en: 'Stone Pressure Plate', tiles: [126, 126, 126, 126, 126, 126], drop: PLATE_STONE, hard: 0.5 },
   [BUTTON_STONE_ON]: { name: '石制按钮', en: 'Stone Button', tiles: [126, 126, 126, 126, 126, 126], drop: BUTTON_STONE, hard: 0.5 },
   // —— 染料源花卉（Day9）：十字面植物，掉自身；世界生成在后续批次接入 ——
   [ALLIUM]:       { name: '绛紫花', en: 'Allium', tiles: [99, 99, 99, 99, 99, 99], drop: ALLIUM, hard: 0.05 },

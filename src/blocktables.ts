@@ -91,6 +91,7 @@ export const WOOL_PINK = 216, WOOL_BROWN = 217, WOOL_BLACK = 218, WOOL_GRAY = 21
  * 由 mesher.ts 与 rust/mcvoxel/src/mesher.rs 的特判路径输出（flags bit7 = FLAG_DETAIL），
  * 只有灯进 OPAQUE。红石粉物品 IT_REDSTONE 暂为创造库来源（无红石矿石，边界见日志）。 */
 export const RS_WIRE = 221, RS_TORCH = 222, RS_TORCH_OFF = 223;
+export const PLATE_WOOD = 232, PLATE_STONE = 233, PLATE_WOOD_ON = 234, PLATE_STONE_ON = 235;
 export const RS_LAMP = 224, RS_LAMP_LIT = 225, LEVER = 226, BUTTON_WOOD = 227, BUTTON_STONE = 228;
 export const LEVER_ON = 229, BUTTON_WOOD_ON = 230, BUTTON_STONE_ON = 231;
 
@@ -106,6 +107,8 @@ export const isButton = (t: number): boolean =>
 /** 红石灯（灭/亮）。 */
 export const isRedstoneLamp = (t: number): boolean => t === RS_LAMP || t === RS_LAMP_LIT;
 /** 非整格红石元件（线/火把/拉杆/按钮）：走 mesher 特判，不参与贪心合并。 */
+export const isPlate = (t: number): boolean => t === PLATE_WOOD || t === PLATE_STONE || t === PLATE_WOOD_ON || t === PLATE_STONE_ON;
+export const platePressed = (t: number): number => t === PLATE_WOOD_ON ? PLATE_WOOD : t === PLATE_STONE_ON ? PLATE_STONE : t === PLATE_WOOD ? PLATE_WOOD_ON : t === PLATE_STONE ? PLATE_STONE_ON : t;
 export const isRedstoneDetail = (t: number): boolean =>
   isRedstoneWire(t) || isRedstoneTorch(t) || isLever(t) || isButton(t);
 /** 任意红石元件（含灯）：红石网络重算的遍历范围。 */
