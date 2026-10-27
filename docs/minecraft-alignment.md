@@ -188,3 +188,7 @@ node test/fantasy_viewpoints_audit.mjs
 - [Commands](https://minecraft.wiki/w/Commands)：斜杠命令（本项目仅单人本地，无权限体系）：/help、/time set <0-24000>、/gamemode <survival|creative>、/tp、/weather <clear|rain>、/xp、/kill、/heal、/give（按物品中/英文名或 id 匹配）。
 - [Pumpkin Pie](https://minecraft.wiki/w/Pumpkin_Pie)/[Cake](https://minecraft.wiki/w/Cake)/[Golden Carrot](https://minecraft.wiki/w/Golden_Carrot)：南瓜派 = 南瓜+糖+蛋（与官方一致）；蛋糕官方配方含**牛奶×3**、金胡萝卜官方用**金粒**——本项目无奶桶与金粒，分别以**蛋**与**金锭**替代（边界）；金胡萝卜进食效果 = **吸收 I 0:40**（与官方一致）。
 - [Villager](https://minecraft.wiki/w/Villager)：村民发现 8 格内敌对生物会逃离（官方 Flleeing 语义的简化：共用被打逃跑通道，无铁傀儡援助）。
+- [Note Block](https://minecraft.wiki/w/Note_Block)：右键发声，音高 = **0.5 × 2^(档位/12)**，25 档（0.5..2.0），由点击面高度映射（本项目边界：无红石触发、无乐器音色区分，playTone 三角波近似）。
+- [Jukebox](https://minecraft.wiki/w/Jukebox)：空机 + 手持唱片右键 → 放入并循环播放；播放中右键 → **弹出唱片**（与官方一致）。边界：唱片只有骷髅箭杀苦力怕一个来源，音乐为 16 音内置旋律近似（无 OGG 资源）。
+- [Snow (layer)](https://minecraft.wiki/w/Snow_(layer))：雪片为 **1/8 格（2px）薄板**、需支撑、可累积至 8 层（本项目单层不可叠加——边界）、破坏掉落雪球（官方按层数掉落，本项目单层掉 1 个）；只可玩家放置，不参与世界生成。
+- [Downloads](https://zh.minecraft.wiki/w/教程：在崩溃后恢复存档)：存档备份语义 —— 主档写入成功后滚动保留 **3 份**备份（IndexedDB backups store，覆盖最旧）；主档损坏时可用 restoreBackup 恢复（暂无 UI 入口，边界）。
