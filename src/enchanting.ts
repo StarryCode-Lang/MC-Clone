@@ -22,6 +22,7 @@ import { iconFor, showToast } from './creative';
 import { spawnDrop } from './fx';
 import { playNoise } from './audio';
 import { xpLevel, spendLevels } from './experience';
+import { achvEnchant } from './achievements';
 import {
   bookshelfPower, enchantLabel, isEnchantable, itemEnchantLabel,
   materializeEnchantedBook, rollOffers, setEnchant, type EnchantOffer,
@@ -164,6 +165,7 @@ function takeOffer(i: number) {
   if (!spendLevels(off.cost)) { showToast(T('enchantNeedLevels')); return; }
   if (!creative) consumeLapis(off.lapis);
   for (const e of off.enchants) setEnchant(item, e.id, e.level);
+  achvEnchant(); // 成就（Day17）：Enchanter
   // 官方 Enchanted Book：对书附魔的产物是附魔书（IT_ENCH_BOOK，maxStack 1，ench 随物品落档）；
   // rollOffers 对书只给 1 条附魔（enchants.ts 的 cap 1）。普通书仍可正常进出界面。
   materializeEnchantedBook(item);

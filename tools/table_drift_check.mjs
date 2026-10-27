@@ -209,7 +209,7 @@ if (!(BT.EM instanceof Uint8Array) || BT.EM.length !== 256) fail(`EM 长度异�
 let abiBad = 0;
 for (let t = 0; t < 256; t++) {
   const expected = (BT.OPAQUE_SET.has(t) ? BT.FLAG_OPAQUE : 0)
-    | (t >= BT.TALL_GRASS && t <= BT.POPPY || t === BT.SUGAR_CANE || (t >= BT.RS_WIRE && t <= BT.BUTTON_STONE) || BT.isCrop(t) ? BT.FLAG_CROSS : 0)
+    | (t >= BT.TALL_GRASS && t <= BT.POPPY || t === BT.SUGAR_CANE || (t >= BT.RS_WIRE && t <= BT.BUTTON_STONE) || t === BT.ITEM_FRAME || BT.isCrop(t) ? BT.FLAG_CROSS : 0)
     | (t >= BT.TORCH && t <= BT.TORCH_NZ ? BT.FLAG_TORCH : 0)
     | (t === BT.GLOWSTONE ? BT.FLAG_LIGHT : 0)
     | (t === BT.WATER ? BT.FLAG_WATER : 0)

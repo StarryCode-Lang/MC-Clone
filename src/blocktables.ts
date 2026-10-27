@@ -332,7 +332,7 @@ export function buildFlags(): Uint32Array {
   for (let t = 0; t < 256; t++) {
     let f = 0;
     if (OPAQUE_SET.has(t)) f |= FLAG_OPAQUE;
-    if (t >= TALL_GRASS && t <= POPPY || t === SUGAR_CANE || isCrop(t) || (t >= RS_WIRE && t <= BUTTON_STONE)) f |= FLAG_CROSS;
+    if (t >= TALL_GRASS && t <= POPPY || t === SUGAR_CANE || isCrop(t) || (t >= RS_WIRE && t <= BUTTON_STONE) || t === ITEM_FRAME) f |= FLAG_CROSS;
     if (t >= TORCH && t <= TORCH_NZ) f |= FLAG_TORCH;
     if (t === GLOWSTONE) f |= FLAG_LIGHT;
     if (t === WATER) f |= FLAG_WATER;

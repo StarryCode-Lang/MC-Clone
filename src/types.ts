@@ -101,6 +101,10 @@ export interface SaveData {
   edits?: Record<string, number[]>;
   chests?: Record<string, SerializedSlot[]>;
   furnaces?: Record<string, SerializedFurnace>;
+  /** 展示框内容物（ver 3 可选；键 'x,y,z' → 物品 ID。旧档缺省 = 全空）。 */
+  frames?: Record<string, number>;
+  /** 已解锁成就 id 列表（ver 3 可选；旧档缺省 = 全空）。 */
+  achv?: string[];
   entities?: SerializedEntity[];
   /** 流动层级（ver 2 可选字段；缺省 = 旧档，重载后全部按源处理） */
   fluid?: SerializedFluidCell[];

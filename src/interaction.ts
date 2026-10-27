@@ -1,4 +1,4 @@
-import { IT_ARROW, SOLID, LAVA } from './blocks';
+import { IT_ARROW, SOLID, LAVA, ITEM_FRAME } from './blocks';
 import { blockLoot, canHarvest, miningSeconds } from './mining';
 /* 我的世界 — 网页版
  * 挖掘 / 放置 / 攻击交互
@@ -15,7 +15,8 @@ import { openTrading } from './trading';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
 import { spawnArrow, burst, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
 import { player, keys } from './player';
-import { selIdx, slots, selectSlot, swing, swingT, updateHeld, updateHotbar } from './inventory';
+import { selIdx, slots, selectSlot, swing, swingT, updateHeld, updateHotbar, addItem } from './inventory';
+import { frameItem, frameSupportGone, frameSupportOk, isFrame, popFrame, setFrameItem } from './frames';
 import { showToast } from './creative';
 import { heldItem } from './menus';
 import { applySheepDye, killMob, pickMob, shearDropType, shearMob, feedMob, villagerTradeSeed } from './entities';
@@ -131,6 +132,11 @@ export function breakBlock(hit: BreakHit) {
   if (hit.b === GRINDSTONE && grindstoneOpen) closeGrindstone(); // 砂轮被破坏：关界面并交还物品
   if (hit.b === CRAFTING_TABLE && craftTableAnchor()) closeCraftTable(); // 工作台被破坏：关 3×3 并退回物品
   if (isFarmland(hit.b)) dropCropAbove(hit.x, hit.y, hit.z); // 耕地被破坏：上方作物按常规掉落（官方规则）
+  // 展示框被破坏：框本体走通用 drop 路径，内容物单独弹出（官方：连框带物品一起掉）
+  if (isFrame(hit.b)) {
+    const inner = popFrame(hit.x, hit.y, hit.z);
+    if (inner) spawnDrop(hit.x + 0.5, hit.y + 0.4, hit.z + 0.5, inner);
+  }
   // 时运/精准采集（Day3）：掉落按手持工具的附魔计算（ench 缺省 = 无附魔，行为与旧版一致）
   const heldEnch = slots[selIdx]?.ench;
   for (const drop of blockLoot(hit.b, heldItem(), Math.random, heldEnch)) {
@@ -147,6 +153,10 @@ export function breakBlock(hit: BreakHit) {
   sndBreak(hit.b);
   // 沙砾重力：上方沙/砾随之下落
   settleGravity(hit.x, hit.y, hit.z);
+  // 展示框失去支撑：6 邻检查（官方：附着方块被移除时掉落）
+  for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
+    frameSupportGone(hit.x + dx, hit.y + dy, hit.z + dz);
+  }
   // 工具耐久损耗（生存模式；创造模式无损耗）
   damageTool();
 }
@@ -252,6 +262,8 @@ export function tryPlace(hit: PlaceHit | null) {
   let tid = s.type;
   if ((isTorch(tid) || tid === CANDLE || isPlant(tid)) && !SOLID[hit.b]) return;
   if ((tid === CANDLE || isPlant(tid)) && hit.fy !== 1) return;
+  // —— 展示框（Day16）：必须附着在实心方块面上（官方 Item Frame 需支撑方块）——
+  if (tid === ITEM_FRAME && !frameSupportOk(px, py, pz)) return;
   // —— 红石元件（Day11）：线/火把/拉杆/按钮只能放在方块顶面（官方：需要下方支撑方块）——
   if (isRedstoneDetail(tid)) {
     if (hit.fy !== 1 || !SOLID[hit.b]) return;
@@ -535,6 +547,21 @@ export function updateInteraction(dt: number) {
         const [bdx, bdz] = BED_DIR[bf];
         useBed(bh ? target.x : target.x + bdx, target.y, bh ? target.z : target.z + bdz);
         placeTimer = 0.5;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isFrame(target.b)) {
+        // 右键展示框（Day16）：框里有物品 → 取回；空框 + 手持物品 → 放入（官方一次展示 1 个）
+        const cur = frameItem(target.x, target.y, target.z);
+        if (cur) {
+          if (addItem(cur)) { setFrameItem(target.x, target.y, target.z, 0); playNoise(0.07, 'bandpass', 1000, 0.05); placeTimer = 0.3; }
+          else placeTimer = 0.4; // 背包满：物品留在框里
+        } else {
+          const held = slots[selIdx];
+          if (held && setFrameItem(target.x, target.y, target.z, held.type)) {
+            if (!creative) { consumeSlot(held); updateHotbar(); updateHeld(); }
+            playNoise(0.07, 'bandpass', 1400, 0.05);
+            placeTimer = 0.3;
+          }
+        }
       }
       else { tryPlace(target); placeTimer = 0.24; }
     }

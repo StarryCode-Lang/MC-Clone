@@ -1,0 +1,77 @@
+/* 我的世界 — 网页版
+ * 成就（Day17；官方 Advancements 的简版，取老版 Achievement 语义）：
+ *  - 事件驱动：拾取 / 合成 / 击杀 / 附魔 / 开背包。解锁 → 通知回调（main.ts 注入 showToast）
+ *    + markSaveDirty；SaveData.achv: string[] 持久化（可选字段，旧档全空）。
+ *  - 触发函数全部幂等（已解锁直接返回 false），核心可注入测试。
+ *  - 不 import creative/inventory（经 notifier 回调解耦，避免环形依赖）。
+ */
+import { markSaveDirty } from './savedata';
+import {
+  CRAFTING_TABLE, FURNACE, IT_DIAMOND, IT_IRON_INGOT, IT_LEATHER, IT_PICK_S, LOG,
+} from './blocks';
+
+export interface AchvDef { id: string; zh: string; en: string }
+
+/** 成就注册表（官方 /w/Tutorial/Achievement guide 的可达子集；只追加）。 */
+export const ACHIEVEMENTS: readonly AchvDef[] = [
+  { id: 'takingInventory', zh: '打开背包', en: 'Taking Inventory' },
+  { id: 'gettingWood', zh: '获得木头', en: 'Getting Wood' },
+  { id: 'benchmarking', zh: '合成工作台', en: 'Benchmarking' },
+  { id: 'timeToMine', zh: '石镐！', en: 'Time to Mine!' },
+  { id: 'hotTopic', zh: '热点', en: 'Hot Topic' },
+  { id: 'acquireHardware', zh: '获得硬件', en: 'Acquire Hardware' },
+  { id: 'diamonds', zh: '钻石！', en: 'DIAMONDS!' },
+  { id: 'cowTipper', zh: '皮革', en: 'Cow Tipper' },
+  { id: 'monsterHunter', zh: '猎杀怪物', en: 'Monster Hunter' },
+  { id: 'enchanter', zh: '附魔师', en: 'Enchanter' },
+];
+const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
+
+/** 已解锁集合（存档持久化）。 */
+export const unlocked = new Set<string>();
+
+let notify: ((a: AchvDef) => void) | null = null;
+/** 注入解锁通知（main.ts 注入 showToast；测试可注入捕获器）。 */
+export function setAchvNotifier(fn: (a: AchvDef) => void): void { notify = fn; }
+
+/** 解锁核心：未解锁则登记并通知；返回是否刚刚解锁（幂等）。 */
+function unlock(id: string): boolean {
+  if (!DEF_IDS.has(id) || unlocked.has(id)) return false;
+  unlocked.add(id);
+  markSaveDirty();
+  notify?.(ACHIEVEMENTS.find(a => a.id === id)!);
+  return true;
+}
+
+/** 拾取物品（inventory.addItem 调用）。 */
+export function achvPickup(type: number): void {
+  if (type === LOG) unlock('gettingWood');
+  else if (type === IT_IRON_INGOT) unlock('acquireHardware');
+  else if (type === IT_DIAMOND) unlock('diamonds');
+  else if (type === IT_LEATHER) unlock('cowTipper');
+}
+/** 合成产物（crafting 结算调用）。 */
+export function achvCraft(type: number): void {
+  if (type === CRAFTING_TABLE) unlock('benchmarking');
+  else if (type === IT_PICK_S) unlock('timeToMine');
+  else if (type === FURNACE) unlock('hotTopic');
+}
+/** 击杀生物（entities.killMob 调用）。 */
+export function achvKill(type: string): void {
+  if (type === 'zombie' || type === 'skeleton' || type === 'creeper') unlock('monsterHunter');
+}
+/** 附魔一次（enchanting.takeOffer 调用）。 */
+export function achvEnchant(): void { unlock('enchanter'); }
+/** 打开背包（menus 调用）。 */
+export function achvOpenInventory(): void { unlock('takingInventory'); }
+
+/** 测试钩子：清空解锁状态。 */
+export function resetAchievements(): void { unlocked.clear(); }
+
+/* —— 存档钩子（save.ts 全局钩子模式）—— */
+(globalThis as Record<string, unknown>).__achvSerializer = () => Array.from(unlocked);
+export function restoreAchievements(obj: unknown): void {
+  unlocked.clear();
+  if (Array.isArray(obj)) for (const id of obj) if (typeof id === 'string' && DEF_IDS.has(id)) unlocked.add(id);
+}
+(globalThis as Record<string, unknown>).__achvRestorer = restoreAchievements;

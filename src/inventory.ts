@@ -16,6 +16,7 @@ import { ARMOR_SLOT_COUNT, armorSlots } from './armor';
 import { markSaveDirty } from './savedata';
 import type { ItemStack } from './types';
 import { addStackAtomic } from './stack_ops';
+import { achvPickup } from './achievements';
 
 
 /* ============================================================
@@ -25,6 +26,7 @@ export const slots: Array<ItemStack | null> = new Array<ItemStack | null>(9).fil
 export let selIdx = 0;
 export function addItem(type: number) {
   const limit = maxStackFor(type);
+  achvPickup(type); // 成就（Day17）：木头/铁锭/钻石/皮革
   for (const s of slots) if (s && s.type === type && s.count < limit) { s.count++; updateHotbar(); markSaveDirty(); return true; }
   for (let i = 0; i < 9; i++) if (!slots[i]) {
     const dur = durabilityFor(type);

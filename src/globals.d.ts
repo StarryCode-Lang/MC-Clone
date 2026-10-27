@@ -6,6 +6,8 @@ type ChestSerializer = () => Record<string, SerializedSlot[]>;
 type FurnaceSerializer = () => Record<string, SerializedFurnace>;
 type MobSerializer = () => SerializedEntity[];
 type EffectsSerializer = () => SerializedEffect[];
+type FrameSerializer = () => Record<string, number>;
+type AchvSerializer = () => string[];
 type ContainerCursorSerializer = () => ItemStack | null;
 type TouchDebugSurface = {
   state: () => Record<string, unknown>;
@@ -27,6 +29,10 @@ declare global {
     __mobRestorer?: (value: unknown) => void;
     __effectsSerializer?: EffectsSerializer;
     __effectsRestorer?: (value: unknown) => void;
+    __frameSerializer?: FrameSerializer;
+    __frameRestorer?: (value: unknown) => void;
+    __achvSerializer?: AchvSerializer;
+    __achvRestorer?: (value: unknown) => void;
     __containerCursorSerializers?: ContainerCursorSerializer[];
     __furnaceOpen?: boolean;
     __wasmCheck?: { len: number; sum: number };
@@ -46,6 +52,10 @@ declare global {
   var __mobRestorer: ((value: unknown) => void) | undefined;
   var __effectsSerializer: EffectsSerializer | undefined;
   var __effectsRestorer: ((value: unknown) => void) | undefined;
+  var __frameSerializer: FrameSerializer | undefined;
+  var __frameRestorer: ((value: unknown) => void) | undefined;
+  var __achvSerializer: AchvSerializer | undefined;
+  var __achvRestorer: ((value: unknown) => void) | undefined;
   var __containerCursorSerializers: ContainerCursorSerializer[] | undefined;
   var __furnaceOpen: boolean | undefined;
   var __wasmCheck: { len: number; sum: number } | undefined;

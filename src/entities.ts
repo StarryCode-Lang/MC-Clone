@@ -20,6 +20,7 @@ import { CREEPER, SKELETON, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_S
   isBreedFood, meleeHitAllowed, mobBody, mobDrops, mobMeleeDamage, onDifficultyChanged, sheepColorIndex, sheepColorOfDye,
   sheepSpawnColor, shearWool } from './mobrules';
 import { blockLoot } from './mining';
+import { achvKill } from './achievements';
 import { ENCH_LOOTING, enchListLevel } from './enchants';
 import { selIdx, slots } from './inventory';
 import { findPath } from './pathfind';
@@ -541,6 +542,7 @@ globalThis.__mobRestorer = restoreMobs;
 export function killMob(m: Mob) {
   m.dying = 0.9; // 倒地死亡动画
   m.deathDir = Math.random() < 0.5 ? 1 : -1;
+  achvKill(m.type); // 成就（Day17）：Monster Hunter（敌对击杀）
   playTone(320, 0.22, 'square', 0.1, 90);
 }
 /* —— 苦力怕自爆（Day14，官方 /w/Creeper）：

@@ -19,6 +19,7 @@
 import { T } from './config';
 import { BED, CHEST, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, ENCHANTING_TABLE, CRAFTING_TABLE, FURNACE, IT_LAPIS, LAPIS_BLOCK, OBSIDIAN, GOLD_BLOCK, IRON_BLOCK, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE, IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D, IT_LEATHER, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, IT_DYE_BLUE, DYE_OF_FLOWER, DYE_MIXES, durabilityFor, SUGAR_CANE, MELON, IT_SUGAR, IT_PAPER, IT_MELON_SLICE } from './blocks';
 import { DYE_OF_COLOR, SHEEP_COLORS, WOOL_OF_COLOR } from './mobrules';
+import { achvCraft } from './achievements';
 import { slots, updateHeld, updateHotbar, drawDurability } from './inventory';
 // Day4 新增辅助（3×3 格 ↔ 快捷栏）经命名空间访问：lapis 契约测试以桩替换 ./inventory，
 // 命名空间导入不会因桩缺少新导出而构建失败（具名导入会），运行时也不会在顶层调用。
@@ -451,6 +452,7 @@ function takeResult(shift = false) {
     if (!invGrid.returnStackToHotbar(freshOutput(m.out.type, n))) return; // 容量已预检，防御性兜底
   }
   for (let k = 0; k < times; k++) consumeGridOnce(grid3); // 每格消耗 1 件（消耗正确性由 consumeGridOnce 保证）
+  achvCraft(m.out.type); // 成就（Day17）：工作台/石镐/熔炉
   showToast(T('craftMake').replace('{0}', nameOf(m.out.type)) + (times > 1 ? ' ×' + times : ''));
   sndClick();
   markSaveDirty();

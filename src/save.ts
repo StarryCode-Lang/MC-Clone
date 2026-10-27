@@ -98,6 +98,18 @@ function buildSave(): SaveData {
     const ser = globalThis.__furnaceSerializer;
     if (ser) furnaces = ser();
   } catch (e) { /* 忽略 */ }
+  let frames: Record<string, number> = {};
+  try {
+    // 展示框内容物（frames.ts 提供，同型全局钩子；Day16）
+    const ser = globalThis.__frameSerializer;
+    if (ser) frames = ser();
+  } catch (e) { /* 忽略 */ }
+  let achv: string[] = [];
+  try {
+    // 已解锁成就（achievements.ts 提供，同型全局钩子；Day17）
+    const ser = globalThis.__achvSerializer;
+    if (ser) achv = ser();
+  } catch (e) { /* 忽略 */ }
   let entities: SerializedEntity[] = [];
   try {
     // 实体快照（entities.ts 提供：类型/位置/朝向/血量，上限 64 只取最近）
@@ -145,6 +157,8 @@ function buildSave(): SaveData {
     edits: serializeEdits(chunkEdits),
     chests,
     furnaces,
+    frames,
+    achv,
     entities,
     fluid: serializeFluidFlow(),
     effects,
@@ -284,6 +298,10 @@ export function applySaveData(d: unknown) {
   try { globalThis.__chestRestorer?.(save.chests); } catch (e) { /* 忽略 */ }
   // 熔炉状态（furnace.ts 注册的恢复钩子；ver1 旧档无此字段 → 全部为空，即迁移语义）
   try { globalThis.__furnaceRestorer?.(save.furnaces); } catch (e) { /* 忽略 */ }
+  // 展示框内容物（frames.ts 注册的恢复钩子；旧档无此字段 → 全空）
+  try { globalThis.__frameRestorer?.(save.frames); } catch (e) { /* 忽略 */ }
+  // 已解锁成就（achievements.ts 注册的恢复钩子；旧档无此字段 → 全空）
+  try { globalThis.__achvRestorer?.(save.achv); } catch (e) { /* 忽略 */ }
   // 实体快照（entities.ts 注册的恢复钩子；ver1 旧档无此字段 → 不恢复，按世界规则重新生成）
   try { globalThis.__mobRestorer?.(save.entities); } catch (e) { /* 忽略 */ }
   // 流体流动层级（旧档/无字段 → 空表，重载后此前的流动格按源处理）

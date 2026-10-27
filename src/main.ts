@@ -20,6 +20,7 @@ import { updateSteve } from './steve';
 import { updateMobs } from './entities';
 import { setAudioListener } from './audio';
 import { locked } from './input';
+import { showToast } from './creative';
 import { camDir, updateInteraction } from './interaction';
 import { updateFurnaces } from './furnace';
 import { updateEffects } from './effects';
@@ -28,6 +29,9 @@ import { updateChestLid } from './chest_lid';
 import { updateFluid } from './fluid';
 import { updateCrops } from './crops';
 import { updateRedstone } from './redstone';
+import { updateFrames } from './frames';
+import { updateLightning } from './lightning';
+import { setAchvNotifier } from './achievements';
 import { updateDebug, updateStatusUI, setArmorVisualsRefresher, waterOverlayEl } from './survival';
 import { touchPlaying } from './touch';
 import { updateWonderFx } from './wonder_fx';
@@ -188,6 +192,8 @@ function animate() {
     updateFluid(dt);    // 简化流体 tick（有界队列；仅玩家改动触发，世界生成不受影响）
     updateCrops(dt);    // 耕地湿度 / 作物生长 tick（登记制有界批处理；暂停时停止）
     updateRedstone(dt); // 红石网络重算 + 按钮计时（有界预算；暂停时停止）
+    updateFrames(dt);   // 展示框 sprite 与区块加载状态对账（0.5s 一次）
+    updateLightning(dt); // 雷暴闪电（Day18）：暴雨中随机落雷 + 命中伤害
     updateEffects(dt);  // 状态效果（中毒/再生/吸收/饥饿；暂停时停止）
     updateStatusUI();
   }
@@ -214,6 +220,8 @@ function animate() {
 installDefaultDebugSurface();
 updateHeld(); // 手持模型与护甲外观首帧就位（此时 mesher 的 matOpaque 已初始化）
 setColumnTopSource(columnTops); // 降水遮挡用「列最高方块」；只读已加载区块
+// 成就解锁 → 系统提示条（Day17；achievements 不直接依赖 creative，经回调注入避免环）
+setAchvNotifier((a) => showToast(`✔ ${a.zh} · ${a.en}`));
 setPrecipViewpointSource(() => player.pos); // 遮挡/雨声以玩家眼位为锚点（相机在无头环境不跟随）
 // 护甲碎掉后刷新第三人称外观（survival → inventory 的注入点，避免模块环）
 setArmorVisualsRefresher(() => { updateHeld(); });

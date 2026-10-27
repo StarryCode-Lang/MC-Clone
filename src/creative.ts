@@ -21,6 +21,7 @@ import { _setMouseL, _setMouseR, lockPointer, locked, overlayEl, releaseGameInpu
 import { sndClick } from './audio';
 import type { ItemDefinition } from './blocks';
 import { ITEM_MAPS, ITEM_TONES } from './creative_icon_data';
+import { achvOpenInventory } from './achievements';
 
 
 /* ============================================================
@@ -291,6 +292,7 @@ export function creativeFilterState() {
 export function openInventory() {
   if (invOpen) return;
   invOpen = true;
+  achvOpenInventory(); // 成就（Day17）：Taking Inventory
   releaseGameInput(false);
   invPanel.classList.add('open');
   for (const k in keys) keys[k] = false;
