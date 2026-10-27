@@ -185,3 +185,6 @@ node test/fantasy_viewpoints_audit.mjs
 - [Item Frame](https://minecraft.wiki/w/Item_Frame)：展示框附着于方块任一面、一次展示 1 个物品；右键放入/旋转/取出（本项目无旋转），支撑方块被移除时连框带物掉落（本项目框体以十字面渲染近似官方贴面方框，见下）。
 - [Achievement](https://zh.minecraft.wiki/w/成就)：老版成就的可达子集 10 项（Taking Inventory / Getting Wood / Benchmarking / Time to Mine! / Hot Topic / Acquire Hardware / DIAMONDS! / Cow Tipper / Monster Hunter / Enchanter），事件驱动幂等触发，随存档持久化；无成就页 UI（toast 通知）。
 - [Lightning](https://minecraft.wiki/w/Lightning)：闪电对实体造成 **5 点**伤害、**可被护甲减免**（generic 类别，保护系附魔按普通档位计算）；本项目雷暴只在降雨时按平均 20s 指数调度落雷、命中玩家 2 格内结算；边界：不着火、不充能苦力怕、不改变降雨状态、无避雷针语义。
+- [Commands](https://minecraft.wiki/w/Commands)：斜杠命令（本项目仅单人本地，无权限体系）：/help、/time set <0-24000>、/gamemode <survival|creative>、/tp、/weather <clear|rain>、/xp、/kill、/heal、/give（按物品中/英文名或 id 匹配）。
+- [Pumpkin Pie](https://minecraft.wiki/w/Pumpkin_Pie)/[Cake](https://minecraft.wiki/w/Cake)/[Golden Carrot](https://minecraft.wiki/w/Golden_Carrot)：南瓜派 = 南瓜+糖+蛋（与官方一致）；蛋糕官方配方含**牛奶×3**、金胡萝卜官方用**金粒**——本项目无奶桶与金粒，分别以**蛋**与**金锭**替代（边界）；金胡萝卜进食效果 = **吸收 I 0:40**（与官方一致）。
+- [Villager](https://minecraft.wiki/w/Villager)：村民发现 8 格内敌对生物会逃离（官方 Flleeing 语义的简化：共用被打逃跑通道，无铁傀儡援助）。
