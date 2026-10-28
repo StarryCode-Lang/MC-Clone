@@ -103,6 +103,8 @@ export interface SaveData {
   furnaces?: Record<string, SerializedFurnace>;
   /** 展示框内容物（ver 3 可选；键 'x,y,z' → 物品 ID。旧档缺省 = 全空）。 */
   frames?: Record<string, number>;
+  /** 地图标记（ver 3 可选；世界坐标 + 可选名字。旧档缺省 = 无标记）。 */
+  markers?: Array<{ x: number; z: number; name?: string }>;
   /** 已解锁成就 id 列表（ver 3 可选；旧档缺省 = 全空）。 */
   achv?: string[];
   /** 统计计数（ver 3 可选；旧档缺省 = 全零）。 */

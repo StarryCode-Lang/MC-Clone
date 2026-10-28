@@ -241,3 +241,32 @@ export function setRainAmbient(level: number, muffled: boolean) {
   rainGainNode.gain.setTargetAtTime(target, context.currentTime, 0.25);
   rainLPF.frequency.setTargetAtTime(muffled ? 700 : 3200, context.currentTime, 0.2);
 }
+
+/* —— 洞穴氛围音（官方 ambient.cave 近似）——
+ * 边界：官方洞穴氛围音没有固定的播放周期常数（随机采样触发），25~60s 的间隔为体验校准值。
+ * 本模块不做 DOM/Three 依赖；undergroundDark（光照+深度判断）由调用方（main.ts）每帧传入。
+ * 无音频设备（无头测试）时所有调用安全 no-op（AC 为空直接返回）。 */
+const CAVE_AMBIENCE_MIN = 25; // 播放间隔下限（秒）
+const CAVE_AMBIENCE_MAX = 60; // 播放间隔上限（秒）
+let caveAmbienceTimer = CAVE_AMBIENCE_MIN + Math.random() * (CAVE_AMBIENCE_MAX - CAVE_AMBIENCE_MIN);
+/** 测试钩子：重置洞穴氛围计时（回到一个全新的随机间隔）。 */
+export function resetCaveAmbience(): void {
+  caveAmbienceTimer = CAVE_AMBIENCE_MIN + Math.random() * (CAVE_AMBIENCE_MAX - CAVE_AMBIENCE_MIN);
+}
+/** 单次洞穴氛围：低通噪声垫底 + 随机音高的低频长音下滑衰减（官方为随机采样组，此处程序化近似；音量刻意压低）。 */
+function playCaveAmbientSound() {
+  const base = 90 + Math.random() * 130; // 随机基频 ~90..220Hz
+  playNoise(3.4, 'lowpass', 240 + Math.random() * 160, 0.05, 0.7, 90);
+  playTone(base, 2.8 + Math.random() * 1.6, 'sine', 0.06, base * 0.55);
+}
+/** 每帧推进：undergroundDark=true（玩家在黑暗地下）时按 25~60s 随机间隔播一次洞穴氛围。
+ *  不在黑暗地下时计时不下探到最小间隔以下（重新进洞后至少再等一个最小间隔，避免进洞瞬间爆音）。 */
+export function updateCaveAmbience(dt: number, undergroundDark: boolean): void {
+  if (!AC) return;
+  if (!(dt > 0)) return; // NaN / 非正 dt 直接忽略
+  if (!undergroundDark) { caveAmbienceTimer = Math.max(caveAmbienceTimer, CAVE_AMBIENCE_MIN); return; }
+  caveAmbienceTimer -= dt;
+  if (caveAmbienceTimer > 0) return;
+  playCaveAmbientSound();
+  caveAmbienceTimer = CAVE_AMBIENCE_MIN + Math.random() * (CAVE_AMBIENCE_MAX - CAVE_AMBIENCE_MIN);
+}

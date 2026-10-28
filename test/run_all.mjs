@@ -33,6 +33,7 @@ const steps = [
   ['爆炸/门/蛛网/药水契约（D31-35）', 'node', ['test/contracts/batchf.ts']],
   ['女巫/雪傀儡/骑乘/船契约（D36-39）', 'node', ['test/contracts/batchg.ts']],
   ['成就II/音符红石契约（D46-47）', 'node', ['test/contracts/batchi.ts']],
+  ['丛林神庙/村庄铁匠铺契约（D48）', 'node', ['test/contracts/batchj.ts']],
   ['物品转移与合成事务', 'node', ['tools/stack_ops_test.mjs']],
   ['存档事务与并发修订', 'node', ['tools/save_transaction_test.mjs']],
   ['存档编解码与校验', 'node', ['tools/save_roundtrip_test.mjs']],

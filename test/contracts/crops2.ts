@@ -16,7 +16,7 @@
  *      茎成熟后在四邻生成果实且一茎同时一果（官方 StemBlock）；甘蔗自然生长上限 3。
  *   5. 配方走 matchRecipe：甘蔗→糖 1:1（shapeless）、甘蔗×3 横排→纸×3（官方形状）、
  *      纸×3+皮革→书（官方 shapeless）、瓜片×9 ⇄ 西瓜块。
- *   6. 世界生成（seed 1337 自然世界，WORLDGEN_VERSION===8）：
+ *   6. 世界生成（seed 1337 自然世界，WORLDGEN_VERSION===9）：
  *      窗口 A（±10 区块，丛林为主）：甘蔗 / 丛林西瓜 / 蒲公英确实生成；
  *      窗口 B（区块 9..23 × -6..8）：4 种新染料花 + 虞美人 + 野生南瓜确实生成；输出确定性。
  *
@@ -168,7 +168,7 @@ const grid = (...cells: Array<{ type: number; count: number } | null>) => {
 /* ============================================================
    1. ID / 作物族编码
 ============================================================ */
-check(WORLDGEN_VERSION === 8, 'WORLDGEN_VERSION at 8 (v8: desert temple; v7 flowers etc.)');
+check(WORLDGEN_VERSION === 9, 'WORLDGEN_VERSION at 9 (v9: jungle temple + smithy; v8 desert temple; v7 flowers etc.)');
 check(BT.SUGAR_CANE === 184 && BT.BEETROOT_S0 === 185 && BT.BEETROOT_S3 === 188, 'sugar cane 184, beetroot stages 185-188');
 check(BT.MELON === 189, 'melon block 189');
 check(BT.MELON_STEM0 === 190 && BT.MELON_STEM7 === 197, 'melon stems 190-197');

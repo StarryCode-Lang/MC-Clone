@@ -108,6 +108,12 @@ function buildSave(): SaveData {
     const ser = globalThis.__frameSerializer;
     if (ser) frames = ser();
   } catch (e) { /* 忽略 */ }
+  let markers: SaveData['markers'];
+  try {
+    // 地图标记（map.ts 提供，同型全局钩子；空表返回 undefined → 落档省略字段）
+    const ser = globalThis.__mapMarkerSerializer;
+    if (ser) markers = ser();
+  } catch (e) { /* 忽略 */ }
   let statBlock: Record<string, number> = {};
   try {
     // 统计（D41，stats.ts 全局钩子）
@@ -168,6 +174,7 @@ function buildSave(): SaveData {
     chests,
     furnaces,
     frames,
+    markers,
     stats: statBlock,
     achv,
     entities,
@@ -338,6 +345,8 @@ export function applySaveData(d: unknown) {
   try { globalThis.__furnaceRestorer?.(save.furnaces); } catch (e) { /* 忽略 */ }
   // 展示框内容物（frames.ts 注册的恢复钩子；旧档无此字段 → 全空）
   try { globalThis.__frameRestorer?.(save.frames); } catch (e) { /* 忽略 */ }
+  // 地图标记（map.ts 注册的恢复钩子；旧档无此字段 → 标记清空）
+  try { globalThis.__mapMarkerRestorer?.(save.markers); } catch (e) { /* 忽略 */ }
   // 已解锁成就（achievements.ts 注册的恢复钩子；旧档无此字段 → 全空）
   try { globalThis.__achvRestorer?.(save.achv); } catch (e) { /* 忽略 */ }
   // 统计（D41；旧档缺省 = 全零）

@@ -31,7 +31,7 @@ export const CHUNK = 16, H = 512, SEA = 34;        // chunk size, world height (
 // 旧版本生成的区块不含青金石，必须递增以避免新旧生成器混淆。
 // v6（2026-10-26）：方块 ID 重编号（青金石矿 105→251、附魔台 102→255 等，让位给物品 ID
 // 空间）——v5 缓存里以 105 存储的青金石在 v6 语义下无效，必须整体失效重建。
-export const WORLDGEN_VERSION = 8;
+export const WORLDGEN_VERSION = 9;
 /** 游戏规则（/gamerule；会话内状态，不随存档持久化——边界）。
  *  keepInventory 默认 true = 本项目既有行为（死亡不掉物品）；false = 官方默认语义（死亡掉落）。 */
 export const gameRules = { keepInventory: true, doDaylightCycle: true }; // v8：D42 沙漠神殿结构接入（自然世界）——地形输出改变，v7 缓存/存档整体失效重建

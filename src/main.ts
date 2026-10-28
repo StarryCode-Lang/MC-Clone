@@ -31,6 +31,9 @@ import { updateCrops } from './crops';
 import { updateRedstone } from './redstone';
 import { updateFrames } from './frames';
 import { updateLightning } from './lightning';
+import { updateCaveAmbience } from './audio';
+import { getLightRaw } from './lighting';
+import { columnTopAt } from './weather';
 import { updateTnt } from './tnt';
 import { setAchvNotifier } from './achievements';
 import { updateDebug, updateStatusUI, setArmorVisualsRefresher, waterOverlayEl } from './survival';
@@ -196,6 +199,13 @@ function animate() {
     updateFrames(dt);   // 展示框 sprite 与区块加载状态对账（0.5s 一次）
     updateLightning(dt); // 雷暴闪电（Day18）：暴雨中随机落雷 + 命中伤害
     updateTnt(dt);   // TNT 引信（D31）：白闪脉动与爆炸
+    // 洞穴氛围音（D52）：玩家在黑暗地下（头顶列顶下方 ≥3 格且光照 <4）时随机低鸣
+    {
+      const topHere = columnTopAt(Math.floor(player.pos.x), Math.floor(player.pos.z));
+      const lv = getLightRaw(Math.floor(player.pos.x), Math.floor(player.pos.y + 1.5), Math.floor(player.pos.z));
+      const undergroundDark = topHere >= 0 && player.pos.y < topHere - 3 && (lv & 15) < 4 && (lv >> 4) < 4;
+      updateCaveAmbience(dt, undergroundDark);
+    }
     updateEffects(dt);  // 状态效果（中毒/再生/吸收/饥饿；暂停时停止）
     updateStatusUI();
   }

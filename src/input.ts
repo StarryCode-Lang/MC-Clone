@@ -9,7 +9,7 @@ import { KEY_ALIAS, keys, player } from './player';
 import { selIdx, selectSlot, slots, updateHeld, updateHotbar } from './inventory';
 import { closeInventory, invOpen, openInventory, setCreative, showToast } from './creative';
 import { openCmdBar } from './commands';
-import { mapOpen, toggleMap } from './map';
+import { mapOpen, toggleMap, addMapMarker, removeMapMarker, mapMarkers } from './map';
 import { _setPlaceTimer, camDir, fireHeldBow } from './interaction';
 import { chestOpen, closeChest } from './chest';
 import { closeEnchanting, enchantingOpen } from './enchanting';
@@ -167,6 +167,17 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (code === 'Tab' && (locked || mapOpen)) { e.preventDefault(); toggleMap(); return; }
+  // 地图标记（D50）：地图打开时 P 在玩家位置加标记 / Shift+P 撤销最后一个
+  if (mapOpen && code === 'KeyP') {
+    if (e.shiftKey) {
+      const n = mapMarkers().length;
+      if (n > 0) { removeMapMarker(n - 1); showToast('已撤销最后一个标记'); }
+      return;
+    }
+    const mk = addMapMarker(player.pos.x, player.pos.z);
+    if (mk >= 0) showToast(mk === 0 ? '已放置第 1 个标记' : '已放置第 ' + (mk + 1) + ' 个标记');
+    return;
+  }
   if (code === 'KeyG' && locked) { e.preventDefault(); toggleMap(); return; }
   if (!locked) return; // 主菜单 / 暂停界面打开时不接受游戏按键
   if (dead) return;

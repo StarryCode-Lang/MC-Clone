@@ -8,6 +8,7 @@ import { weather } from './weather';
 import { SPAWN, keys, player } from './player';
 import { invOpen, showToast } from './creative';
 import { _setMouseL, _setMouseR, lockPointer, locked, overlayEl, releaseGameInput } from './input';
+import { markSaveDirty } from './savedata';
 
 
 /* ============================================================
@@ -153,6 +154,21 @@ export function drawMap() {
     g.fillStyle = '#fff'; g.font = 'bold 10px sans-serif'; g.textAlign = 'center';
     g.fillText(lang === 'en' ? 'SPAWN' : '出生点', sxp, szp - 9);
   }
+  // 地图标记（玩家自标：红点黑描边 + 可选 8px 白字黑描边名字；无编辑 UI，仅经 API/存档维护）
+  for (const mk of mapMarkerList) {
+    const mx = mk.x - mapCenter.x + 256, mz = mk.z - mapCenter.z + 256;
+    if (mx < -8 || mx > 520 || mz < -8 || mz > 520) continue;
+    g.beginPath(); g.arc(mx, mz, 3.5, 0, 7);
+    g.fillStyle = '#ff3b30'; g.fill();
+    g.lineWidth = 1.5; g.strokeStyle = '#000'; g.stroke();
+    if (mk.name) {
+      g.font = '8px sans-serif'; g.textAlign = 'center';
+      g.lineWidth = 2; g.strokeStyle = '#000';
+      g.strokeText(mk.name, mx, mz - 6);
+      g.fillStyle = '#fff';
+      g.fillText(mk.name, mx, mz - 6);
+    }
+  }
   // 玩家箭头（地图以玩家为中心）
   const ppx = player.pos.x - mapCenter.x + 256, ppz = player.pos.z - mapCenter.z + 256;
   g.save(); g.translate(ppx, ppz); g.rotate(-player.yaw);
@@ -227,6 +243,44 @@ export function drawHUDCompass() {
   g.restore();
 }
 document.getElementById('btnSpawn')?.addEventListener('click', () => { returnToSpawn(); });
+
+/* —— 地图标记（大地图上的自定义标记，红点 + 可选名字标签）——
+ * 边界：本模块只提供标记存储 / 地图绘制 / 存档钩子，没有标记编辑 UI
+ * （添加、移除、命名的入口由调用方接线；名字为中文字面量，不走 T()）。 */
+export type MapMarker = { x: number; z: number; name: string };
+const MAX_MAP_MARKERS = 128; // 上限防存档膨胀（本地实现自保值，官方无此限制）
+const mapMarkerList: MapMarker[] = []; // 标记存储（模块私有；外部经 mapMarkers() 只读访问）
+/** 只读访问当前全部地图标记。 */
+export function mapMarkers(): ReadonlyArray<MapMarker> { return mapMarkerList; }
+/** 添加标记（世界坐标；name 可为空串）。返回其在标记表中的序号；已达上限返回 -1。 */
+export function addMapMarker(x: number, z: number, name = ''): number {
+  if (mapMarkerList.length >= MAX_MAP_MARKERS) return -1;
+  mapMarkerList.push({ x, z, name });
+  markSaveDirty();
+  return mapMarkerList.length - 1;
+}
+/** 按序号移除标记。返回是否移除了有效条目。 */
+export function removeMapMarker(index: number): boolean {
+  if (!Number.isInteger(index) || index < 0 || index >= mapMarkerList.length) return false;
+  mapMarkerList.splice(index, 1);
+  markSaveDirty();
+  return true;
+}
+/** 读档恢复（旧档无 markers 字段 / 条目非法 → 清空后忽略非法条目）。 */
+export function restoreMapMarkers(obj: unknown): void {
+  mapMarkerList.length = 0;
+  if (!Array.isArray(obj)) return;
+  for (const raw of obj) {
+    if (!raw || typeof raw !== 'object') continue;
+    const p = raw as Record<string, unknown>;
+    if (typeof p.x !== 'number' || !Number.isFinite(p.x) || typeof p.z !== 'number' || !Number.isFinite(p.z)) continue;
+    mapMarkerList.push({ x: p.x, z: p.z, name: typeof p.name === 'string' ? p.name : '' });
+  }
+}
+/* 存档钩子（save.ts 全局钩子模式，与 frames.ts 同型）：空表返回 undefined，落档省略该字段 */
+(globalThis as Record<string, unknown>).__mapMarkerSerializer = () =>
+  mapMarkerList.length ? mapMarkerList.map(m => ({ x: m.x, z: m.z, name: m.name })) : undefined;
+(globalThis as Record<string, unknown>).__mapMarkerRestorer = restoreMapMarkers;
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */
 export function _setMapOpen(v: boolean) { mapOpen = v; }

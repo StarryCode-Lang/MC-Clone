@@ -8,6 +8,8 @@ type MobSerializer = () => SerializedEntity[];
 type EffectsSerializer = () => SerializedEffect[];
 type FrameSerializer = () => Record<string, number>;
 type AchvSerializer = () => string[];
+type MapMarkerSerializer = () => Array<{ x: number; z: number; name?: string }> | undefined;
+type MapMarkerRestorer = (value: unknown) => void;
 type ContainerCursorSerializer = () => ItemStack | null;
 type TouchDebugSurface = {
   state: () => Record<string, unknown>;
@@ -31,6 +33,8 @@ declare global {
     __effectsRestorer?: (value: unknown) => void;
     __frameSerializer?: FrameSerializer;
     __frameRestorer?: (value: unknown) => void;
+    __mapMarkerSerializer?: MapMarkerSerializer;
+    __mapMarkerRestorer?: MapMarkerRestorer;
     __statsSerializer?: () => Record<string, number>;
     __statsRestorer?: (value: unknown) => void;
     __achvSerializer?: AchvSerializer;
@@ -56,6 +60,8 @@ declare global {
   var __effectsRestorer: ((value: unknown) => void) | undefined;
   var __frameSerializer: FrameSerializer | undefined;
   var __frameRestorer: ((value: unknown) => void) | undefined;
+  var __mapMarkerSerializer: MapMarkerSerializer | undefined;
+  var __mapMarkerRestorer: MapMarkerRestorer | undefined;
   var __statsSerializer: (() => Record<string, number>) | undefined;
   var __statsRestorer: ((value: unknown) => void) | undefined;
   var __achvSerializer: AchvSerializer | undefined;

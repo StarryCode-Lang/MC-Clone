@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _setFantasyWorld } from './config';
-import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
+import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
@@ -165,6 +165,19 @@ export function villageNear(x: number, z: number): VillageCenter | null {
   }
   return null;
 }
+/* —— 村庄铁匠铺选址（官方 Village：铁匠铺是平原村庄的固定组成之一，minecraft.wiki/w/Village）——
+ * 纯函数、确定性（哈希定角，无 Math.random）：按候选序取第一个不落水的点；
+ * 全部落水（村庄贴水洼）则本村无铁匠铺。stampVillage 与契约测试共用同一选址。 */
+export function villageSmithyCenter(v: VillageCenter): { x: number; z: number; h: number } | null {
+  const a0 = hash2(v.x + 71, v.z - 23, SEED ^ 0x5117) * Math.PI * 2;
+  for (const [da, dist] of [[0, 11], [1.3, 10], [2.6, 12], [4.2, 10]] as const) {
+    const x = v.x + Math.round(Math.cos(a0 + da) * dist);
+    const z = v.z + Math.round(Math.sin(a0 + da) * dist);
+    const h = heightAt(x, z);
+    if (h > SEA + 1) return { x, z, h };
+  }
+  return null;
+}
 function stampHouse(set: BlockSetter, bx: number, bh: number, bz: number): void {
   const w = 2;
   for (let dx = -w; dx <= w; dx++) for (let dz = -w; dz <= w; dz++) {
@@ -195,6 +208,26 @@ function stampFarm(set: BlockSetter, bx: number, fh: number, bz: number): void {
       else set(bx + dx, fh + 1, bz + dz, WHEAT, true);
     }
   }
+}
+/* —— 铁匠铺小屋（官方 Plains Village Smithy 简化：圆石地基 + 木板墙/原木柱 5x5，
+ *    室内熔炉 + 战利品宝箱。官方的熔岩坑与铁砧不作：熔岩有静态水流/蔓延风险，铁砧
+ *    属交互方块不进世界生成盖章（边界）。宝箱战利品按坐标通用填充（chest.ts
+ *    getChest 首次访问走 genLoot），无需按结构类型扩展。 —— */
+function stampSmithy(set: BlockSetter, bx: number, bh: number, bz: number): void {
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+    for (let dy = 1; dy <= 4; dy++) set(bx + dx, bh + dy, bz + dz, AIR, false); // 清空
+    set(bx + dx, bh, bz + dz, COBBLE, false);                                   // 地板
+    for (let dy = 1; dy <= 2; dy++) set(bx + dx, bh - dy, bz + dz, COBBLE, false); // 地基
+  }
+  for (let dy = 1; dy <= 3; dy++) for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+    if (Math.abs(dx) !== 2 && Math.abs(dz) !== 2) continue;
+    set(bx + dx, bh + dy, bz + dz, PLANKS, false);
+  }
+  for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) for (let dy = 1; dy <= 4; dy++) set(bx + dx, bh + dy, bz + dz, LOG, false);
+  set(bx, bh + 1, bz + 2, AIR, false); set(bx, bh + 2, bz + 2, AIR, false); // 门（南侧）
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) set(bx + dx, bh + 4, bz + dz, PLANKS, false); // 平顶
+  set(bx - 1, bh + 1, bz - 1, FURNACE, false); // 熔炉
+  set(bx + 1, bh + 1, bz - 1, CHEST, false);   // 战利品宝箱
 }
 function stampVillage(data: Uint8Array, cx: number, cz: number, v: VillageCenter): void {
   // 太远则跳过（建筑/农田最大半径约 20）
@@ -249,6 +282,10 @@ function stampVillage(data: Uint8Array, cx: number, cz: number, v: VillageCenter
     const corner = (dx === -1 || dx === 2) && (dz === -1 || dz === 2);
     if (edge) set(twx + dx, twb + towerH + 2, twz + dz, corner ? GLOWSTONE : GLASS, false);
   }
+  // 铁匠铺（官方村庄固定组成；放在房屋/农田/瞭望塔之后盖章——与既有建筑重叠时小屋后到先赢，
+  // 且不会被房屋的清场 AIR 打穿）
+  const sm = villageSmithyCenter(v);
+  if (sm) stampSmithy(set, sm.x, sm.h, sm.z);
 }
 /* —— 文明遗迹：荒废遗迹（老）/ 天空之城（未来，含天梯）/ 地下遗迹 —— */
 export function ruinCenter(rx: number, rz: number): StructureCenter | null {
@@ -500,6 +537,52 @@ function stampDesertTemple(data: Uint8Array, cx: number, cz: number, s: Structur
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) set(s.x + dx, s.h - 1, s.z + dz, TNT, false);
   set(s.x, s.h - 2, s.z, STONE_BRICKS, false);
 }
+/* —— 丛林神庙（官方 Jungle Temple 简化：苔石+圆石三层收分小庙 13x13；
+ *    自然世界（非奇观）生成于丛林群系，与沙漠神殿同界。官方庙内有拉杆谜题与
+ *    绊线+发射器箭矢陷阱，本项目无发射器方块 → 不做陷阱（边界），仅保留
+ *    战利品宝箱与蜡烛照明。 —— */
+export function jungleTempleCenter(rx: number, rz: number): StructureCenter | null {
+  if (FANTASY_WORLD) return null; // 自然世界限定（与沙漠神殿同界，奇观世界不重复出自然遗迹）
+  const r = hash2(rx * 61 + 29, rz * 61 + 31, SEED ^ 0x7e17); // 素数 61/31 与盐 0x7e17 均为结构表独占，不与既有结构冲突
+  if (r > 0.75) return null;
+  const x = rx * 128 + 14 + ((r * 3331) | 0) % 100;
+  const z = rz * 128 + 14 + ((r * 2179) | 0) % 100;
+  const h = heightAt(x, z);
+  if (h <= SEA + 2) return null;
+  // 地面平整度：13x13 殿体四向 ±11 高差 ≤4（官方庙基半嵌坡地，这里取平地近似）
+  if (Math.abs(heightAt(x + 11, z) - h) > 4 || Math.abs(heightAt(x - 11, z) - h) > 4) return null;
+  if (Math.abs(heightAt(x, z + 11) - h) > 4 || Math.abs(heightAt(x, z - 11) - h) > 4) return null;
+  if (biomeAt(x, z) !== 'jungle') return null;
+  return { x, z, h };
+}
+function stampJungleTemple(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const stone = (wx: number, wy: number, wz: number): number => hash2(wx * 3 + wy * 7, wz * 5, SEED ^ 0x7e18) < 0.45 ? MOSS_COBBLE : COBBLE; // 苔石风化混铺
+  // 清场 + 地板 + 1 层地基（嵌入地表，吸收平整度余差）
+  for (let dx = -6; dx <= 6; dx++) for (let dz = -6; dz <= 6; dz++) {
+    for (let dy = 1; dy <= 7; dy++) set(s.x + dx, s.h + dy, s.z + dz, AIR, false);
+    set(s.x + dx, s.h, s.z + dz, stone(s.x + dx, 0, s.z + dz), false);
+    set(s.x + dx, s.h - 1, s.z + dz, stone(s.x + dx, -1, s.z + dz), false);
+  }
+  // 三层收分殿体：底层环 13x13（dy1-3）、中层环 9x9（dy4-5）、顶层 5x5（dy6 环 + dy7 实心顶）
+  const ring = (r2: number, dy: number): void => {
+    for (let dx = -r2; dx <= r2; dx++) for (let dz = -r2; dz <= r2; dz++) {
+      if (Math.abs(dx) !== r2 && Math.abs(dz) !== r2) continue;
+      set(s.x + dx, s.h + dy, s.z + dz, stone(s.x + dx, dy, s.z + dz), false);
+    }
+  };
+  for (let dy = 1; dy <= 3; dy++) ring(6, dy);
+  for (let dy = 4; dy <= 5; dy++) ring(4, dy);
+  ring(2, 6);
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) set(s.x + dx, s.h + 7, s.z + dz, stone(s.x + dx, 7, s.z + dz), false);
+  // 南面正门（门外即丛林树冠，进场自行开路——官方庙宇同样半掩于植被）
+  set(s.x, s.h + 1, s.z + 6, AIR, false);
+  set(s.x, s.h + 2, s.z + 6, AIR, false);
+  // 内部：战利品宝箱 + 双蜡烛照明
+  set(s.x, s.h + 1, s.z - 2, CHEST, false);
+  set(s.x - 2, s.h + 1, s.z + 2, CANDLE, false);
+  set(s.x + 2, s.h + 1, s.z + 2, CANDLE, false);
+}
 
 /* —— 结构族描述表：一处声明格距 / 扫描外扩 / 越界余量 / 中心门控 / 盖章函数，
  *    stampStructures 统一扫描。世界输出与旧版逐 scan() 写法逐位一致（确定性：噪声与哈希不动）。
@@ -511,6 +594,7 @@ const STRUCTURES: StructDesc[] = [
   { name: 'dungeon',   cell: 64,  ext: 22,  margin: [-24, 40, -24, 40],      center: dungeonCenter,   stamp: stampDungeon },
   { name: 'pyramid',   cell: 144, ext: 46,  margin: [-46, 62, -46, 62],      center: pyramidCenter,   stamp: stampPyramid },
   { name: 'desertTemple', cell: 128, ext: 14, margin: [-16, 30, -16, 30],    center: desertTempleCenter, stamp: stampDesertTemple },
+  { name: 'jungleTemple', cell: 128, ext: 8,  margin: [-10, 26, -10, 26],    center: jungleTempleCenter, stamp: stampJungleTemple },
   { name: 'circle',    cell: 96,  ext: 30,  margin: [-30, 46, -30, 46],      center: circleCenter,    stamp: stampCircle },
   { name: 'wizard',    cell: 128, ext: 22,  margin: [-24, 40, -24, 40],      center: wizardCenter,    stamp: stampWizard },
   { name: 'citadel',   cell: 320, ext: 120, margin: [-122, 138, -122, 138],  center: citadelCenter,   stamp: stampCitadel },

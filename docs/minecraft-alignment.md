@@ -200,3 +200,7 @@ node test/fantasy_viewpoints_audit.mjs
 - [Snow Golem](https://minecraft.wiki/w/Snow_Golem)：构造 = 雪块×2 + 南瓜（本项目按「雪块上放南瓜即生成」实装，零新物品）；向 8 格内敌对生物投雪球（对非烈焰生物 0 伤害+击退，与官方一致）；移动留雪迹；雨天消融未实现（边界）。
 - [Saddle](https://minecraft.wiki/w/Saddle)：官方鞍无合成（仅战利品/交易）——本项目以**皮革×3 合成**替代（边界）；装鞍后右键猪骑乘，WASD 驱动、空格跳、潜行下马；鞍不可卸下（与官方一致）。
 - [Boat](https://minecraft.wiki/w/Boat)：船 HP 4、被破坏掉 5 块木板（与官方一致）；水面行驶明显快于陆上；无船桨物品（右键上下船）。
+- [Jungle Temple](https://minecraft.wiki/w/Jungle_Temple)：丛林神庙为官方近似——苔石/圆石三层小庙 + 1 宝箱（官方 3）+ 蜡烛；**无发射器/绊线陷阱**（方块 ID 段已满）；丛林生物群系 + 平整度门控，自然世界限定。
+- [Weaponsmith's shop](https://minecraft.wiki/w/Village/Structure_blueprints)：村庄铁匠铺 5x5（圆石+木板，熔炉 + 战利品箱）；选址为确定性哈希（全落水村庄无铁匠铺）；无熔岩坑与铁砧（熔岩流动风险，边界）。
+- [Map](https://minecraft.wiki/w/Map)：地图标记为本地扩展（官方为旗帜物品）——地图打开时 P 放置 / Shift+P 撤销，随存档持久化（上限 128）。
+- [Ambience](https://minecraft.wiki/w/Sounds#Ambience)：洞穴氛围音 25~60s 随机间隔（官方无固定周期常数，体验校准值）；仅在「列顶下方 ≥3 格且光照 <4」时触发。
