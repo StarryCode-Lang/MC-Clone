@@ -26,7 +26,8 @@ mkdirSync(tmpDir, { recursive: true });
 const entryPath = path.join(tmpDir, 'trading_contracts_entry.ts');
 writeFileSync(entryPath, `export * from '../../src/trading';
 export { IT_WHEAT, IT_POTATO, IT_CARROT, IT_BEETROOT, IT_EMERALD, IT_BREAD, IT_PAPER, IT_BOOK,
-  IT_ENCH_BOOK, BOOKSHELF, IT_SHEARS, WOOL_WHITE, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, STONE } from '../../src/blocks';
+  IT_ENCH_BOOK, BOOKSHELF, IT_SHEARS, WOOL_WHITE, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, STONE,
+  PUMPKIN, IT_PUMPKIN_PIE, IT_APPLE, IT_BONE_MEAL, IT_DYE_GRAY, IT_DYE_BLACK, IT_DYE_LIGHT_BLUE, IT_DYE_LIME } from '../../src/blocks';
 `);
 
 const BANNER = `
@@ -123,8 +124,11 @@ const { NOVICE_TRADES, pickTrades, professionOf, canTrade, executeTrade, enchant
     const b = JSON.stringify(pickTrades(seed));
     check(a === b, 'pickTrades deterministic for seed ' + seed);
     const trades = pickTrades(seed);
-    const table = NOVICE_TRADES[professionOf(seed)];
-    check(trades.length <= 4 && trades.length <= table.length, 'trade count bounded for seed ' + seed);
+    const novice = trades.filter(t => t.level === 0);
+    const appr = trades.filter(t => t.level === 1);
+    check(novice.length <= 4, 'novice trade count bounded for seed ' + seed);
+    check(appr.length === 2, 'apprentice offers exactly 2 trades for seed ' + seed);
+    check(trades.every(t => t.level === 0 || t.level === 1), 'only implemented levels are offered');
     check(trades.some(t => t.kind === 'sell') && trades.some(t => t.kind === 'buy'),
       'both directions present for seed ' + seed);
   }
@@ -189,6 +193,45 @@ const { NOVICE_TRADES, pickTrades, professionOf, canTrade, executeTrade, enchant
   check(enchantedBookPrice(1, 0) === 5 && enchantedBookPrice(2, 0) === 8, 'lower bound 2+3L');
   check(enchantedBookPrice(1, 1) === 19 && enchantedBookPrice(2, 1) === 32, 'upper bound 6+13L');
   check(enchantedBookPrice(5, 1) === 64 && enchantedBookPrice(99, 1) === 64, 'price capped at 64, level clamped to 5');
+}
+
+/* —— 7. 村民等级与学徒级交易（D61）—— */
+{
+  const { TRADE_LEVELS, APPRENTICE_TRADES, levelForXp, xpToNextLevel } = M;
+  check(TRADE_LEVELS.length === 5, 'five villager levels');
+  check(TRADE_LEVELS.map(l => l.xp).join(',') === '0,10,70,150,250', 'official xp thresholds 0/10/70/150/250');
+  check(levelForXp(0) === 0 && levelForXp(9) === 0, 'novice below 10 xp');
+  check(levelForXp(10) === 1 && levelForXp(69) === 1, 'apprentice 10..69');
+  check(levelForXp(70) === 2 && levelForXp(150) === 3 && levelForXp(250) === 4, 'journeyman/expert/master thresholds');
+  check(xpToNextLevel(0) === 10 && xpToNextLevel(4) === 6 && xpToNextLevel(250) === 0, 'xp to next level');
+
+  // 农民学徒：6 南瓜 → 1 绿宝石（12 次、10 xp）；1 绿宝石 → 4 南瓜派 / 4 苹果
+  const fa = APPRENTICE_TRADES.farmer;
+  const pump = fa.find(t => t.give.type === B.PUMPKIN)!;
+  check(pump.give.count === 6 && pump.maxUses === 12 && pump.xp === 10 && pump.level === 1, 'farmer apprentice: 6 pumpkin → 1 emerald (12 uses, 10 xp)');
+  check(fa.some(t => t.want.type === B.IT_PUMPKIN_PIE && t.want.count === 4 && t.give.count === 1), 'farmer apprentice: 1 emerald → 4 pumpkin pie');
+  check(fa.some(t => t.want.type === B.IT_APPLE && t.want.count === 4), 'farmer apprentice: 1 emerald → 4 apple');
+
+  // 图书管理员学徒：4 书 → 1 绿宝石（12 次、10 xp）；附魔书交易为 12 次、5 xp
+  const la = APPRENTICE_TRADES.librarian;
+  const lb = la.find(t => t.give.type === B.IT_BOOK)!;
+  check(lb.give.count === 4 && lb.maxUses === 12 && lb.xp === 10, 'librarian apprentice: 4 book → 1 emerald');
+  const lbook = la.find(t => t.want.type === B.IT_ENCH_BOOK)!;
+  check(!!lbook && lbook.maxUses === 12 && lbook.xp === 5 && !!lbook.give2, 'librarian apprentice: enchanted book trade');
+
+  // 牧羊人学徒：12 染料 → 1 绿宝石（16 次、10 xp）× 5 色；1 绿宝石 → 1 羊毛
+  const sa = APPRENTICE_TRADES.shepherd;
+  const dyes = [B.IT_BONE_MEAL, B.IT_DYE_GRAY, B.IT_DYE_BLACK, B.IT_DYE_LIGHT_BLUE, B.IT_DYE_LIME];
+  for (const d of dyes) {
+    const t = sa.find(x => x.give.type === d)!;
+    check(!!t && t.give.count === 12 && t.maxUses === 16 && t.xp === 10 && t.want.type === B.IT_EMERALD,
+      'shepherd apprentice: 12 dye#' + d + ' → 1 emerald');
+  }
+  check(sa.some(t => t.give.type === B.IT_EMERALD && t.want.type === B.WOOL_WHITE && t.want.count === 1), 'shepherd apprentice: 1 emerald → 1 wool');
+
+  // 新手级经验列（官方 Villager experience）
+  check(NOVICE_TRADES.farmer.every(t => t.xp === (t.kind === 'sell' ? 2 : 1)), 'novice farmer xp 2 / 1');
+  check(NOVICE_TRADES.librarian.every(t => t.xp === (t.kind === 'sell' ? 2 : 1)), 'novice librarian xp 2 / 1');
 }
 
 rmSync(bundlePath, { force: true });

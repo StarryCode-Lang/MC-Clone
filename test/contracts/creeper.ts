@@ -65,16 +65,16 @@ const STUB_SOURCE: Record<string, string> = {
     'export function getBlock() { return 0; }\nexport function setBlock() {}\n' +
     'export function ckey() { return ""; }\nexport function getChunk() { return null; }',
   lighting: 'export function getLightRaw() { return 0; }',
-  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}',
+  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\n' +
     'export function sndMobAt() {}\nexport function sndClick() {}\nexport function sndLand() {}\n' +
     'export function sndSplash() {}\nexport function sndStep() {}',
   input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\n' +
     'export function releaseGameInput() {}\nexport const sprintLatch = false;',
   interaction: 'export let target = null;\nexport function camDir() { return { x: 0, y: 0, z: 1 }; }',
-  inventory: 'export const selIdx = 0;\nexport const slots = [];',
+  inventory: 'export const selIdx = 0;\nexport const slots = [];\nexport function updateHotbar() {}',
   creative: 'export function showToast() {}\nexport function makePixIcon() { return { width: 16, height: 14 }; }',
-  weather: 'export const weather = ["clear"];',
+  weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
   crops: 'export function trampleFarmland() {}',
   menus: 'export function heldItem() { return null; }',
 };

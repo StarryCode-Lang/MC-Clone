@@ -22,11 +22,12 @@
  * 因此同一村民读档后职业与交易表完全一致，不需要新增存档字段。
  */
 import {
-  BOOKSHELF, IT_BEETROOT, IT_BOOK, IT_BREAD, IT_CARROT, IT_EMERALD, IT_ENCH_BOOK,
-  IT_PAPER, IT_POTATO, IT_SHEARS, IT_WHEAT, WOOL_BLACK, WOOL_BROWN, WOOL_GRAY, WOOL_WHITE,
-  maxStackFor, nameOf,
+  BOOKSHELF, IT_APPLE, IT_BEETROOT, IT_BOOK, IT_BONE_MEAL, IT_BREAD, IT_CARROT, IT_DYE_BLACK,
+  IT_DYE_GRAY, IT_DYE_LIGHT_BLUE, IT_DYE_LIME, IT_EMERALD, IT_ENCH_BOOK,
+  IT_PAPER, IT_POTATO, IT_PUMPKIN_PIE, IT_SHEARS, IT_WHEAT, PUMPKIN, WOOL_BLACK, WOOL_BROWN,
+  WOOL_GRAY, WOOL_WHITE, maxStackFor, nameOf,
 } from './blocks';
-import { T } from './config';
+import { T, dayCount } from './config';
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { _setMouseL, _setMouseR, releaseGameInput } from './input';
 import { keys } from './player';
@@ -51,8 +52,37 @@ export interface Trade {
   maxUses: number;
   /** 玩家视角：sell = 玩家卖出换绿宝石；buy = 玩家用绿宝石买入 */
   kind: 'sell' | 'buy';
+  /** 解锁该交易所需的村民等级（0 新手 / 1 学徒 / 2 老手 / 3 专家 / 4 大师，官方 Trading） */
+  level: number;
+  /** 村民经验（官方每个等级表的 Villager experience 列；每成交一次加一次） */
+  xp: number;
   /** 附魔书交易：产物带 1 条随机附魔（打开面板时按种子掷定，价格随等级） */
   book?: { enchId: number; level: number };
+}
+
+/* ---- 村民等级（官方 Trading：Novice 0 / Apprentice 10 / Journeyman 70 / Expert 150 / Master 250）----
+ * 每个等级解锁「最多 2 条」新交易（官方：pool 多于 2 条时随机抽 2 条）。
+ * 本项目实现新手级（全部条目直接开放，见边界）与学徒级（从池中确定性抽 2 条）；老手及以上未实现。 */
+export const TRADE_LEVELS = [
+  { key: 'novice', zh: '新手', xp: 0 },
+  { key: 'apprentice', zh: '学徒', xp: 10 },
+  { key: 'journeyman', zh: '老手', xp: 70 },
+  { key: 'expert', zh: '专家', xp: 150 },
+  { key: 'master', zh: '大师', xp: 250 },
+] as const;
+export const MAX_TRADE_LEVEL = 1; // 已实装的最高等级（学徒）；等级表其余档位只用于展示边界
+
+/** 经验 → 村民等级（0..4）。 */
+export function levelForXp(xp: number): number {
+  let lv = 0;
+  for (let i = 0; i < TRADE_LEVELS.length; i++) if (xp >= TRADE_LEVELS[i].xp) lv = i;
+  return lv;
+}
+/** 升到下一级还需要的经验（满级返回 0）。 */
+export function xpToNextLevel(xp: number): number {
+  const lv = levelForXp(xp);
+  if (lv >= TRADE_LEVELS.length - 1) return 0;
+  return Math.max(0, TRADE_LEVELS[lv + 1].xp - xp);
 }
 
 export const PROFESSIONS = ['farmer', 'librarian', 'shepherd'] as const;
@@ -74,25 +104,51 @@ export function enchantedBookPrice(level: number, r = 0.5): number {
 /** 新手级交易表（wiki 数值逐条对齐；kind 由玩家视角标注）。导出供契约测试逐条核对。 */
 export const NOVICE_TRADES: Record<Profession, Trade[]> = {
   farmer: [
-    { give: { type: IT_WHEAT, count: 20 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell' },
-    { give: { type: IT_POTATO, count: 26 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell' },
-    { give: { type: IT_CARROT, count: 22 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell' },
-    { give: { type: IT_BEETROOT, count: 15 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell' },
-    { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_BREAD, count: 6 }, maxUses: 16, kind: 'buy' },
+    { give: { type: IT_WHEAT, count: 20 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: IT_POTATO, count: 26 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: IT_CARROT, count: 22 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: IT_BEETROOT, count: 15 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_BREAD, count: 6 }, maxUses: 16, kind: 'buy', level: 0, xp: 1 },
   ],
   librarian: [
-    { give: { type: IT_PAPER, count: 24 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell' },
-    { give: { type: IT_EMERALD, count: 9 }, want: { type: BOOKSHELF, count: 1 }, maxUses: 12, kind: 'buy' },
+    { give: { type: IT_PAPER, count: 24 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: IT_EMERALD, count: 9 }, want: { type: BOOKSHELF, count: 1 }, maxUses: 12, kind: 'buy', level: 0, xp: 1 },
     // 附魔书：绿宝石价格随附魔等级（2+3L，上限 64）+ 书×1；具体附魔在 pickTrades 里掷定
     { give: { type: IT_EMERALD, count: 5 }, give2: { type: IT_BOOK, count: 1 },
-      want: { type: IT_ENCH_BOOK, count: 1 }, maxUses: 12, kind: 'buy' },
+      want: { type: IT_ENCH_BOOK, count: 1 }, maxUses: 12, kind: 'buy', level: 0, xp: 1 },
   ],
   shepherd: [
-    { give: { type: WOOL_WHITE, count: 18 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell' },
-    { give: { type: WOOL_BROWN, count: 18 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell' },
-    { give: { type: WOOL_BLACK, count: 18 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell' },
-    { give: { type: WOOL_GRAY, count: 18 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell' },
-    { give: { type: IT_EMERALD, count: 22 }, want: { type: IT_SHEARS, count: 1 }, maxUses: 12, kind: 'buy' },
+    { give: { type: WOOL_WHITE, count: 18 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: WOOL_BROWN, count: 18 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: WOOL_BLACK, count: 18 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: WOOL_GRAY, count: 18 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: IT_EMERALD, count: 22 }, want: { type: IT_SHEARS, count: 1 }, maxUses: 12, kind: 'buy', level: 0, xp: 1 },
+  ],
+};
+
+/* 学徒级（Apprentice）交易表 —— wiki Farmer / Librarian / Shepherd 词条的 Apprentice 行。
+ * 只收录本项目注册表已有的物品：农民 6 南瓜→绿宝石、绿宝石→4 南瓜派、绿宝石→4 苹果；
+ * 图书管理员 4 书→绿宝石、绿宝石+书→附魔书（官方另有灯笼，本项目无灯笼物品 → 未收录）；
+ * 牧羊人 12 染料（白/灰/黑/淡蓝/黄绿）→绿宝石、绿宝石→任意色羊毛（本项目取白色）。
+ * 官方该级的「4 任意色地毯」因无地毯方块未收录。 */
+export const APPRENTICE_TRADES: Record<Profession, Trade[]> = {
+  farmer: [
+    { give: { type: PUMPKIN, count: 6 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 12, kind: 'sell', level: 1, xp: 10 },
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_PUMPKIN_PIE, count: 4 }, maxUses: 12, kind: 'buy', level: 1, xp: 5 },
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_APPLE, count: 4 }, maxUses: 16, kind: 'buy', level: 1, xp: 5 },
+  ],
+  librarian: [
+    { give: { type: IT_BOOK, count: 4 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 12, kind: 'sell', level: 1, xp: 10 },
+    { give: { type: IT_EMERALD, count: 5 }, give2: { type: IT_BOOK, count: 1 },
+      want: { type: IT_ENCH_BOOK, count: 1 }, maxUses: 12, kind: 'buy', level: 1, xp: 5 },
+  ],
+  shepherd: [
+    { give: { type: IT_BONE_MEAL, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
+    { give: { type: IT_DYE_GRAY, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
+    { give: { type: IT_DYE_BLACK, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
+    { give: { type: IT_DYE_LIGHT_BLUE, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
+    { give: { type: IT_DYE_LIME, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: WOOL_WHITE, count: 1 }, maxUses: 16, kind: 'buy', level: 1, xp: 5 },
   ],
 };
 
@@ -113,18 +169,23 @@ export function professionOf(seed: number): Profession {
   return PROFESSIONS[Math.abs(seed | 0) % PROFESSIONS.length];
 }
 
-/** 种子 → 该村民的交易列表（确定性；官方按概率抽若干条，本项目取前 N 条并保证买卖各一条）。 */
+/** 种子 → 该村民的交易列表（确定性；官方按概率抽若干条，本项目取前 N 条并保证买卖各一条）。
+ *  返回值 = 新手级（≤ max 条）+ 学徒级（≤ 2 条）；等级不足的条目由面板按 `level` 锁定。 */
 export function pickTrades(seed: number, max = 4): Trade[] {
   const prof = professionOf(seed);
   const table = NOVICE_TRADES[prof];
   const rng = tradeRng(seed ^ 0x9E3779B9);
   // 确定性洗牌（Fisher-Yates，用同一 PRNG）
-  const idx = table.map((_, i) => i);
-  for (let i = idx.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    const tmp = idx[i]; idx[i] = idx[j]; idx[j] = tmp;
-  }
-  const picked = idx.slice(0, Math.min(max, table.length)).sort((a, b) => a - b).map(i => table[i]);
+  const shuffle = <X>(arr: readonly X[]): X[] => {
+    const idx = arr.map((_, i) => i);
+    for (let i = idx.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = idx[i]; idx[i] = idx[j]; idx[j] = tmp;
+    }
+    return idx.map(i => arr[i]);
+  };
+  const picked = shuffle(table).slice(0, Math.min(max, table.length))
+    .sort((a, b) => table.indexOf(a) - table.indexOf(b));
   // 保证至少一条「卖出」与一条「买入」：官方每个村民都同时提供两种方向
   const hasSell = picked.some(t => t.kind === 'sell');
   const hasBuy = picked.some(t => t.kind === 'buy');
@@ -135,7 +196,9 @@ export function pickTrades(seed: number, max = 4): Trade[] {
   };
   if (!hasSell) ensure('sell');
   if (!hasBuy) ensure('buy');
-  return picked.map(t => {
+  // 学徒级：官方「每级最多 2 条，池多于 2 条时随机抽 2 条」
+  const appr = shuffle(APPRENTICE_TRADES[prof]).slice(0, 2);
+  return [...picked, ...appr].map(t => {
     const copy: Trade = { ...t, give: { ...t.give }, want: { ...t.want } };
     if (t.give2) copy.give2 = { ...t.give2 };
     if (prof === 'librarian' && t.want.type === IT_ENCH_BOOK) {
@@ -234,8 +297,58 @@ export let tradingOpen = false;
 let curSeed = 0;
 let curProfession: Profession = 'farmer';
 let curTrades: Trade[] = [];
-/** 会话内剩余次数（key = seed:tradeIndex）。官方每日补货，这里不落档、重载恢复满额。 */
+let curLevel = 0;
+/** 会话内剩余次数（key = seed:tradeIndex）。官方每日补货，这里按世界日补满、不落档。 */
 const usesLeft = new Map<string, number>();
+/** 村民经验（key = 交易种子；随存档 tradeXp 持久化，等级由经验反解）。 */
+const villagerXp = new Map<number, number>();
+/** 上次补货的世界日（-1 = 尚未同步）。 */
+let restockDay = -1;
+
+/** 世界日推进 → 全部交易次数补满（官方每天在工作站补货 2 次，本项目按日一次补满，见边界）。 */
+function syncRestock() {
+  if (restockDay === dayCount) return;
+  restockDay = dayCount;
+  usesLeft.clear();
+}
+
+export function villagerXpOf(seed: number): number {
+  return villagerXp.get(seed | 0) ?? 0;
+}
+/** 累加村民经验，返回升了几级（0 = 未升级）。 */
+export function addVillagerXp(seed: number, xp: number): number {
+  const k = seed | 0;
+  const before = levelForXp(villagerXpOf(k));
+  const next = Math.min(1e6, Math.max(0, villagerXpOf(k) + Math.max(0, Math.floor(xp))));
+  villagerXp.set(k, next);
+  return levelForXp(next) - before;
+}
+/** 测试/读档：直接设经验。 */
+export function setVillagerXp(seed: number, xp: number): void {
+  villagerXp.set(seed | 0, Math.min(1e6, Math.max(0, Math.floor(xp))));
+}
+export function resetVillagerXp(): void { villagerXp.clear(); }
+
+/** 存档序列化（空表 → undefined，落档省略字段）。 */
+export function serializeTradeXp(): [number, number][] | undefined {
+  const rows: [number, number][] = [];
+  for (const [seed, xp] of villagerXp) if (xp > 0 && rows.length < 256) rows.push([seed, xp]);
+  return rows.length ? rows : undefined;
+}
+/** 存档恢复（容错：只接受 [seed, xp] 二元组，xp 0..1e6）。 */
+export function restoreTradeXp(arr: unknown): void {
+  villagerXp.clear();
+  if (!Array.isArray(arr)) return;
+  for (const e of arr) {
+    if (!Array.isArray(e) || e.length !== 2) continue;
+    const seed = Number(e[0]), xp = Number(e[1]);
+    if (!Number.isFinite(seed) || !Number.isFinite(xp) || xp <= 0) continue;
+    if (villagerXp.size >= 256) break;
+    villagerXp.set(seed | 0, Math.min(1e6, Math.floor(xp)));
+  }
+}
+globalThis.__tradeXpSerializer = serializeTradeXp;
+globalThis.__tradeXpRestorer = restoreTradeXp;
 
 function usesKey(i: number): string { return curSeed + ':' + i; }
 function getUses(i: number): number {
@@ -269,6 +382,7 @@ const rowCache: Array<{ row: HTMLElement; icon: HTMLCanvasElement; text: HTMLEle
 
 function draw() {
   if (!listEl) return;
+  syncRestock();
   while (rowCache.length < curTrades.length) rowCache.push(makeRow(rowCache.length));
   for (let i = 0; i < rowCache.length; i++) {
     const r = rowCache[i];
@@ -283,11 +397,16 @@ function draw() {
       g.drawImage(iconFor(t.want.type), 0, 0); // 图标取产物（一眼看清能换到什么）
     }
     const left = getUses(i);
+    const locked = t.level > curLevel;
     const label = t.kind === 'buy' ? T('tradeBuy') : T('tradeSell');
     const bookTxt = t.book ? ` · 附魔 ${t.book.level} 级` : '';
-    r.text.textContent = `${label} · ${stackLabel(t.want)}${bookTxt}`;
-    r.cost.textContent = `${stackLabel(t.give)}${t.give2 ? ' + ' + stackLabel(t.give2) : ''} · ${T('tradeStock').replace('{0}', String(left))}`;
-    const ok = canTrade(slots, t, left);
+    const lvTxt = t.level > 0 ? `【${TRADE_LEVELS[t.level].zh}】` : '';
+    r.text.textContent = locked
+      ? `${lvTxt}${label} · ${stackLabel(t.want)}${bookTxt} · 需${TRADE_LEVELS[t.level].zh}级`
+      : `${lvTxt}${label} · ${stackLabel(t.want)}${bookTxt}`;
+    r.cost.textContent = locked ? '—'
+      : `${stackLabel(t.give)}${t.give2 ? ' + ' + stackLabel(t.give2) : ''} · ${T('tradeStock').replace('{0}', String(left))}`;
+    const ok = !locked && canTrade(slots, t, left);
     r.row.classList.toggle('no', !ok);
   }
   if (titleEl) titleEl.textContent = T('tradeTitle');
@@ -295,13 +414,16 @@ function draw() {
   if (infoEl) {
     const profName = PROFESSION_NAMES[curProfession];
     const em = countItem(slots, IT_EMERALD);
-    infoEl.textContent = `${T('tradeVillager')}：${profName} · 绿宝石 ${em}`;
+    const xp = villagerXpOf(curSeed);
+    const nextTxt = curLevel >= TRADE_LEVELS.length - 1 ? '' : ` · 升级还需 ${xpToNextLevel(xp)} XP`;
+    infoEl.textContent = `${T('tradeVillager')}：${profName} · ${TRADE_LEVELS[curLevel].zh}（${xp} XP）${nextTxt} · 绿宝石 ${em}`;
   }
 }
 
 function doTrade(i: number) {
   const t = curTrades[i];
   if (!t) return;
+  if (t.level > curLevel) { showToast(`需要村民达到${TRADE_LEVELS[t.level].zh}级`); return; }
   const left = getUses(i);
   if (left <= 0) { showToast(T('tradeNoItems')); return; }
   if (countItem(slots, t.give.type) < t.give.count
@@ -313,18 +435,27 @@ function doTrade(i: number) {
   if (!res) { showToast(T('tradeNoItems')); return; }
   for (let k = 0; k < res.slots.length; k++) slots[k] = res.slots[k];
   usesLeft.set(usesKey(i), left - 1);
+  const ups = addVillagerXp(curSeed, t.xp);
+  curLevel = levelForXp(villagerXpOf(curSeed));
   markSaveDirty();
   updateHotbar(); updateHeld();
   playNoise(0.16, 'bandpass', 760, 0.08, 1.2, 260);
-  showToast(T('tradeDone'));
+  if (ups > 0) {
+    showToast(`村民升级：${TRADE_LEVELS[curLevel].zh}`);
+    playNoise(0.22, 'bandpass', 980, 0.06, 1.6, 420);
+  } else {
+    showToast(T('tradeDone'));
+  }
   draw();
 }
 
 /** 右键村民打开交易面板。seed 由实体按出生锚点推导（见 entities.villagerTradeSeed）。 */
 export function openTrading(seed: number) {
   if (tradingOpen || !panel) return;
+  syncRestock();
   curSeed = seed | 0;
   curProfession = professionOf(curSeed);
+  curLevel = levelForXp(villagerXpOf(curSeed));
   curTrades = pickTrades(curSeed);
   tradingOpen = true;
   panel.classList.add('open');
@@ -351,14 +482,20 @@ export function tradingState() {
     open: tradingOpen,
     seed: curSeed,
     profession: curProfession,
+    level: curLevel,
+    xp: villagerXpOf(curSeed),
+    xpToNext: xpToNextLevel(villagerXpOf(curSeed)),
     trades: curTrades.map((t, i) => ({
       kind: t.kind,
+      level: t.level,
+      locked: t.level > curLevel,
+      xp: t.xp,
       give: { ...t.give },
       give2: t.give2 ? { ...t.give2 } : null,
       want: { ...t.want },
       usesLeft: getUses(i),
       book: t.book ? { ...t.book } : null,
-      can: canTrade(slots, t, getUses(i)),
+      can: t.level <= curLevel && canTrade(slots, t, getUses(i)),
     })),
   };
 }
@@ -367,5 +504,7 @@ export function tradingOpenForTest(seed: number) { closeTrading(); openTrading(s
 /** 测试：执行第 i 条交易（等价点击）。 */
 export function tradingExecute(i: number) { doTrade(i); }
 export const tradingClose = closeTrading;
-/** 测试：清空会话内的次数记录（隔离用例）。 */
-export function resetTrading(): void { usesLeft.clear(); }
+/** 测试：清空会话内的次数记录与补货日（隔离用例；村民经验不在此清理）。 */
+export function resetTrading(): void { usesLeft.clear(); restockDay = -1; }
+/** 测试：当日补货检查（等价于 draw 内的 syncRestock）。 */
+export function tradingRestockCheck(): void { syncRestock(); }

@@ -49,6 +49,8 @@ export const STEP = 1 / 60;                        // physics fixed timestep（6
 // 0=日出 6000=正午 12000=日落 18000=午夜
 const requestedTime = Number(params.get('time'));
 export let dayTime = ((Number.isFinite(requestedTime) ? requestedTime : 800) % 24000 + 24000) % 24000;
+/** 世界日计数（dayTime 每次回绕 +1；村民每日补货与未来日结系统使用，不落档）。 */
+export let dayCount = 0;
 export let creative = false, flying = false;       // 创造模式 / 飞行
 export let lastSpaceTap = 0, stepAcc = 0, swimAcc = 0, lastCreativeBreak = 0, digStage = 0, hinted = false;
 export let bobPhase = 0, bobAmp = 0; // 行走镜头摆动
@@ -287,6 +289,7 @@ export function _setCamMode(v: number) { camMode = v; }
 export function _setCreative(v: boolean) { creative = v; }
 export function _setCurBright(v: number) { curBright = v; }
 export function _setDayTime(v: number) { dayTime = v; }
+export function _setDayCount(v: number) { dayCount = v; }
 export function _setDead(v: boolean) { dead = v; }
 export function _setDrownT(v: number) { drownT = v; }
 export function _setFallDist(v: number) { fallDist = v; }

@@ -55,7 +55,7 @@ const STUB_SOURCE: Record<string, string> = {
     'export function iconFor() { return document.createElement("canvas"); }\nexport const creative = false;\n' +
     'export function setCreative() {}\nexport function openInventory() {}\nexport function closeInventory() {}\n' +
     'export function itemSpriteGeometry() { return {}; }\nexport function itemSpriteMaterial() { return {}; }',
-  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}',
+  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
   input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\n' +
     'export function releaseGameInput() {}\nexport const sprintLatch = false;\nexport const overlayEl = null;\nexport const locked = false;',
   interaction: 'export function camDir() { return { x: 0, y: 0, z: 1 }; }',

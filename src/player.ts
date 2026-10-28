@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { gameRules, EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, starveT, stepAcc, swimAcc } from './config';
+import { gameRules, EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayCount, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayCount, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, starveT, stepAcc, swimAcc } from './config';
 import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, isBed, isFarmland } from './blocks';
 import { effectAmp, effectRemaining } from './effects';
 import { updateStats } from './stats';
@@ -107,8 +107,11 @@ function moveAxis(axis: 'x' | 'y' | 'z', delta: number) {
 }
 
 export function physicsStep(dt: number) {
-  if (gameRules.doDaylightCycle) _setDayTime((dayTime + dt * 20) % 24000); // 20 tick / 秒；/gamerule doDaylightCycle 可停
-  else _setDayTime(dayTime);
+  if (gameRules.doDaylightCycle) {
+    const nextTime = (dayTime + dt * 20) % 24000;
+    if (nextTime < dayTime) _setDayCount(dayCount + 1); // 跨日（村民每日补货）
+    _setDayTime(nextTime); // 20 tick / 秒；/gamerule doDaylightCycle 可停
+  } else _setDayTime(dayTime);
   if (dead) return;
   updateStats(dt, player.pos.x, player.pos.z); // 统计（D41）：时长+步行距离
   // 骑乘（D38/D39）：载具物理接管（entities.updateMobs 驱动），玩家位置跟随鞍座

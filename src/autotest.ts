@@ -1,6 +1,6 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
-import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setFlying, _setLastPC, _setPendingIdx, creative, dayTime, settings } from './config';
-import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
+import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setFlying, _setLastPC, _setPendingIdx, creative, dayCount, dayTime, settings } from './config';
+import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -20,7 +20,7 @@ import { anvilState, anvilUiClose, anvilUiOpen, anvilUiPut, anvilUiTakeResult } 
 import { grindstoneState, grindstoneUiClose, grindstoneUiOpen, grindstoneUiPut, grindstoneUiTakeResult } from './grindstone';
 import { blockLoot } from './mining';
 import { deleteFurnaceRecord, getFurnace, updateFurnaces } from './furnace';
-import { chestContents, chestOpen, chestViewState, closeChest, dropChestContents, openChest } from './chest';
+import { chestContents, chestBlockedAbove, chestOpen, chestViewState, closeChest, dropChestContents, openChest } from './chest';
 import { chestLidState, updateChestLid } from './chest_lid';
 import { deserializeFluidFlow, resetFluid, serializeFluidFlow, updateFluid } from './fluid';
 import { cropTrackCount, forceCropGrowth, resetCrops } from './crops';
@@ -39,7 +39,7 @@ import { clearOrbsForTest, orbStats, spawnOrbs, updateOrbs } from './orbs';
 import { closeInventory, creativeFilterState, openInventory } from './creative';
 import { BUTTON_STONE, BUTTON_STONE_ON, IT_EMERALD, LEVER, RS_LAMP, RS_LAMP_LIT, RS_TORCH, RS_TORCH_OFF, RS_WIRE } from './blocks';
 import { pressButton, redstoneStats, resetRedstoneRuntime, toggleLever, updateRedstone } from './redstone';
-import { closeTrading, countItem, resetTrading, tradingExecute, tradingOpenForTest, tradingState } from './trading';
+import { closeTrading, countItem, resetTrading, resetVillagerXp, tradingExecute, tradingOpenForTest, tradingRestockCheck, tradingState } from './trading';
 import { closeCrafting, craftTableClose, craftTableOpen, craftTableState, craftTableUiClear, craftTableUiPut, craftTableUiTakeResult, openCrafting, recipeBookState } from './crafting';
 
 export function createAutotest(): (() => Promise<void>) | null {
@@ -965,6 +965,24 @@ export function createAutotest(): (() => Promise<void>) | null {
           && leftGone && rightKept && singleAfterBreak.size === 27 && mixedFacing.size === 27,
         `size=${largeView.size} halves=${largeView.halves} wide=${wideLid} leftGone=${leftGone} right=${rightKept} after=${singleAfterBreak.size} mixed=${mixedFacing.size}`);
     }
+    // 29b. 箱子开盖门禁（官方 Chest）：上方是完整不透明方块时打不开；玻璃不算阻挡
+    {
+      const bx = Math.floor(player.pos.x) + 15, bz = Math.floor(player.pos.z) + 9;
+      const y = heightAt(bx, bz) + 1;
+      setBlock(bx, y, bz, CHEST);
+      setBlock(bx, y + 1, bz, STONE);
+      const blocked = chestBlockedAbove(bx, y, bz);
+      openChest(bx, y, bz, CHEST);
+      const stayedClosed = chestViewState().open === false;
+      setBlock(bx, y + 1, bz, GLASS); // 玻璃透明 → 不阻挡开盖
+      const glassOk = !chestBlockedAbove(bx, y, bz);
+      openChest(bx, y, bz, CHEST);
+      const opened = chestViewState().open === true;
+      closeChest();
+      setBlock(bx, y + 1, bz, AIR); setBlock(bx, y, bz, AIR);
+      log('chest-blocked', blocked && stayedClosed && glassOk && opened,
+        `blocked=${blocked} closed=${stayedClosed} glassOk=${glassOk} opened=${opened}`);
+    }
     // 30. 地形网格池：区块卸载后重建复用同一个 Mesh（RenderObject 缓存不再随探索累积）
     {
       const cc = getChunk(Math.floor(player.pos.x / 16), Math.floor(player.pos.z / 16));
@@ -1449,6 +1467,44 @@ export function createAutotest(): (() => Promise<void>) | null {
       resetTrading();
       log('trading', ok0 && paidOk && same && !tradingState().open,
         `open=${ok0} paid=${paidOk} (${emBefore}->${emAfter}) same=${same} prof=${st.profession}`);
+    }
+    // 46b. 村民交易 II（D61）：学徒级锁定 → 交易攒经验 → 升级解锁 → 经验随存档往返 → 每日补货
+    {
+      resetTrading(); resetVillagerXp();
+      const seed = 0; // farmer
+      tradingOpenForTest(seed);
+      let st = tradingState();
+      const apprIdx = st.trades.findIndex(t => t.level === 1);
+      const lockedOk = apprIdx >= 0 && st.trades[apprIdx].locked === true && st.level === 0 && st.xp === 0;
+      tradingExecute(apprIdx); // 锁定条目不能成交
+      const stillLocked = tradingState().level === 0 && tradingState().trades[apprIdx].usesLeft === st.trades[apprIdx].usesLeft;
+      // 新手级卖出交易 5 次（每次 2 XP）→ 10 XP → 学徒
+      const sellIdx = st.trades.findIndex(t => t.level === 0 && t.kind === 'sell');
+      const cost = st.trades[sellIdx].give;
+      addItems(cost.type, cost.count * 5);
+      for (let i = 0; i < 5; i++) tradingExecute(sellIdx);
+      st = tradingState();
+      const leveled = st.level === 1 && st.xp === 10 && st.trades[apprIdx].locked === false && st.xpToNext === 60;
+      // 存档往返（tradeXp 钩子）
+      const ser = globalThis.__tradeXpSerializer?.();
+      const serOk = Array.isArray(ser) && ser.length === 1 && ser[0][0] === seed && ser[0][1] === 10;
+      resetVillagerXp();
+      const cleared = globalThis.__tradeXpSerializer?.() === undefined;
+      globalThis.__tradeXpRestorer?.(ser);
+      tradingOpenForTest(seed);
+      const restored = tradingState().level === 1 && tradingState().xp === 10;
+      closeTrading();
+      // 每日补货：用尽一条交易的次数 → 推进世界日 → 次数补满
+      const d0 = dayCount;
+      _setDayCount(d0 + 1);
+      tradingRestockCheck();
+      tradingOpenForTest(seed);
+      const restocked = tradingState().trades[sellIdx].usesLeft === st.trades[sellIdx].usesLeft + 5;
+      closeTrading();
+      _setDayCount(d0);
+      resetTrading(); resetVillagerXp();
+      log('trading-level', lockedOk && stillLocked && leveled && serOk && cleared && restored && restocked,
+        `locked=${lockedOk} still=${stillLocked} lv=${st.level} xp=${st.xp} ser=${serOk} cleared=${cleared} restored=${restored} restock=${restocked}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

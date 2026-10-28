@@ -61,7 +61,7 @@ const STUB_SOURCE: Record<string, string> = {
   chest_lid: 'export function showChestLid() {} export function hideChestLid() {} export function updateChestLid() {}',
   inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
     'export function updateHeld() {} export function updateHotbar() {}',
-  creative: 'export function iconFor() { return null; }',
+  creative: 'export function iconFor() { return null; }\nexport function showToast() {}',
   input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
     'export function lockPointer() {} export function releaseGameInput() {}\n' +
     'export const overlayEl = { style: {} };',

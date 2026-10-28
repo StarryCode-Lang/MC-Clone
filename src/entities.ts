@@ -1014,11 +1014,19 @@ export function updateMobs(dt: number) {
       else { m.moving = true; m.yaw = Math.random() * Math.PI * 2; m.timer = 1 + Math.random() * 2.5; }
     }
     let grounded = false;
+    // 水中判定（脚部格）：被动生物上浮、敌对生物下沉（官方近似：动物漂浮，僵尸/骷髅在水底行走）
+    const inWaterMob = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.1), Math.floor(m.pos.z)) === WATER;
     if (m.type === 'boat') {
       // 船（D39）：水面浮力（官方 Boat 漂浮）；离水正常重力
       const inW3 = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.1), Math.floor(m.pos.z)) === WATER;
       if (inW3) { m.vel.y += (1.4 - m.vel.y) * Math.min(1, 6 * dt); m.vel.x *= 0.995; m.vel.z *= 0.995; }
       else m.vel.y -= 24 * dt;
+    } else if (inWaterMob) {
+      // 头没入水中 → 全速上浮；已到水面 → 只维持轻微上浮（避免出水后又被重力拉回的抖动）
+      const headWater = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.0), Math.floor(m.pos.z)) === WATER;
+      const buoy = m.hostile ? -2.5 : headWater ? 1.1 : 0.15;
+      m.vel.y += (buoy - m.vel.y) * Math.min(1, 6 * dt);
+      m.vel.x *= 0.97; m.vel.z *= 0.97; // 水中阻力
     } else m.vel.y -= 24 * dt;
     let ny = m.pos.y + m.vel.y * dt;
     if (isSolid(getBlock(Math.floor(m.pos.x), Math.floor(ny), Math.floor(m.pos.z)))) {
@@ -1027,7 +1035,7 @@ export function updateMobs(dt: number) {
     }
     m.pos.y = ny;
     if (m.moving) {
-      const sp = m.type === 'villager' ? 1.0 : m.flee > 0 ? 3.4 : m.hostile ? 1.45 : 1.25;
+      const sp = (m.type === 'villager' ? 1.0 : m.flee > 0 ? 3.4 : m.hostile ? 1.45 : 1.25) * (inWaterMob ? 0.55 : 1);
       // 村民恋家：离村太远就往回走
       if (m.type === 'villager' && m.home && m.flee <= 0) {
         const dh = Math.hypot(m.pos.x - m.home.x, m.pos.z - m.home.z);

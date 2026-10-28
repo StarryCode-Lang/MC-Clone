@@ -368,7 +368,11 @@ check(fullShelf.every(o => o.enchants.length > 0), 'diamond pickaxe always gets 
 check(fullShelf.every(o => o.enchants.every(e => e.level >= 1 && e.level <= (E.enchantDef(e.id)?.max ?? 0))), 'enchantment levels clamp to max');
 check(fullShelf.every(o => o.enchants.every(e => E.enchantDef(e.id)!.kinds.includes('pick'))), 'pickaxe only rolls pickaxe enchantments');
 const armorOffers = E.rollOffers(B.IT_DIAMOND_CHESTPLATE, 15, () => 0.4);
-check(armorOffers.every(o => o.enchants.every(e => e.id === E.ENCH_PROTECTION || e.id === E.ENCH_UNBREAKING)), 'armor only rolls protection/unbreaking');
+// 护甲池（Day15+24 扩展）：保护系四种（互斥）+ 耐久；摔落缓冲只给靴、水下呼吸只给头盔
+const ARMOR_ENCH = new Set([E.ENCH_PROTECTION, E.ENCH_PROTECTION_F, E.ENCH_PROTECTION_B, E.ENCH_PROTECTION_P, E.ENCH_UNBREAKING, E.ENCH_FEATHER_FALL, E.ENCH_RESPIRATION]);
+check(armorOffers.every(o => o.enchants.every(e => ARMOR_ENCH.has(e.id))), 'armor only rolls armor enchantments');
+check(armorOffers.every(o => o.enchants.filter(e => [E.ENCH_PROTECTION, E.ENCH_PROTECTION_F, E.ENCH_PROTECTION_B, E.ENCH_PROTECTION_P].includes(e.id)).length <= 1),
+  'protection family is mutually exclusive');
 const plain = E.rollOffers(B.IT_APPLE, 15, () => 0.5);
 check(plain.every(o => o.enchants.length === 0), 'non-enchantable items get empty offers');
 // 附魔写入：夹到上限、只升不降、同物品判定

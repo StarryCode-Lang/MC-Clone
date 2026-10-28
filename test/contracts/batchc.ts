@@ -64,12 +64,14 @@ const STUB_SOURCE: Record<string, string> = {
     'export function __resetCells() { cells.clear(); }\n' +
     'export const chunks = new Map();\nexport function ckey() { return ""; }',
   player: 'export function isSolid(t) { return t === 1; } // 桩：1 = 实心（石头）\n' +
+    'export const keys = {};\n' +
     'export const player = { pos: { x: 8.5, y: 64, z: 8.5 }, vel: { x: 0, y: 0, z: 0 } };',
   fx: 'export const dropped = [];\nexport function spawnDrop(x, y, z, type) { dropped.push(type); }\n' +
-    'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}',
+    'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnProj() {}',
   creative: 'export function itemSpriteGeometry(t) { return { t }; }\nexport function itemSpriteMaterial(t) { return { t }; }\n' +
     'export function showToast() {}\nexport function makePixIcon() { return { width: 16, height: 14 }; }',
-  render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };',
+  render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
+    'export const camera = { position: { x: 0, y: 64, z: 0 } };',
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndMobAt() {}',
   survival: 'export const hits = [];\nexport function damage(n, cause) { hits.push([n, cause]); }',
   weather: 'export let weather = "sunny";\nexport const wCur = { rain: 0, snow: 0 };\n' +
@@ -152,7 +154,7 @@ check(FR.frameItem(11, 6, 7) === 282, 'restoreFrames roundtrip');
 AC.resetAchievements();
 const toast: string[] = [];
 AC.setAchvNotifier((a) => toast.push(a.id));
-check(AC.ACHIEVEMENTS.length === 10, '10 achievements registered');
+check(AC.ACHIEVEMENTS.length === 15, '15 achievements registered (D47 added 5)');
 check(AC.ACHIEVEMENTS.some(a => a.id === 'gettingWood' && a.en === 'Getting Wood'), 'registry keeps official ids/names');
 AC.achvPickup(4); // LOG=4（blocktables）
 check(AC.unlocked.has('gettingWood') && toast[0] === 'gettingWood', 'picking up log unlocks Getting Wood (notifier fired)');

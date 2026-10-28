@@ -37,6 +37,8 @@ declare global {
     __mapMarkerRestorer?: MapMarkerRestorer;
     __statsSerializer?: () => Record<string, number>;
     __statsRestorer?: (value: unknown) => void;
+    __tradeXpSerializer?: () => Array<[number, number]> | undefined;
+    __tradeXpRestorer?: (value: unknown) => void;
     __achvSerializer?: AchvSerializer;
     __achvRestorer?: (value: unknown) => void;
     __containerCursorSerializers?: ContainerCursorSerializer[];
@@ -64,6 +66,8 @@ declare global {
   var __mapMarkerRestorer: MapMarkerRestorer | undefined;
   var __statsSerializer: (() => Record<string, number>) | undefined;
   var __statsRestorer: ((value: unknown) => void) | undefined;
+  var __tradeXpSerializer: (() => Array<[number, number]> | undefined) | undefined;
+  var __tradeXpRestorer: ((value: unknown) => void) | undefined;
   var __achvSerializer: AchvSerializer | undefined;
   var __achvRestorer: ((value: unknown) => void) | undefined;
   var __containerCursorSerializers: ContainerCursorSerializer[] | undefined;

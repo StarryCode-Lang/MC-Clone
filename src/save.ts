@@ -120,6 +120,12 @@ function buildSave(): SaveData {
     const ser = globalThis.__statsSerializer;
     if (ser) statBlock = ser();
   } catch (e) { /* 忽略 */ }
+  let tradeXp: SaveData['tradeXp'];
+  try {
+    // 村民交易经验（trading.ts 全局钩子；空表返回 undefined → 落档省略字段）
+    const ser = globalThis.__tradeXpSerializer;
+    if (ser) tradeXp = ser();
+  } catch (e) { /* 忽略 */ }
   let achv: string[] = [];
   try {
     // 已解锁成就（achievements.ts 提供，同型全局钩子；Day17）
@@ -176,6 +182,7 @@ function buildSave(): SaveData {
     frames,
     markers,
     stats: statBlock,
+    tradeXp,
     achv,
     entities,
     fluid: serializeFluidFlow(),
@@ -351,6 +358,8 @@ export function applySaveData(d: unknown) {
   try { globalThis.__achvRestorer?.(save.achv); } catch (e) { /* 忽略 */ }
   // 统计（D41；旧档缺省 = 全零）
   try { globalThis.__statsRestorer?.(save.stats); } catch (e) { /* 忽略 */ }
+  // 村民交易经验（旧档缺省 = 全零 → 全部村民回到新手级）
+  try { globalThis.__tradeXpRestorer?.(save.tradeXp); } catch (e) { /* 忽略 */ }
   // 实体快照（entities.ts 注册的恢复钩子；ver1 旧档无此字段 → 不恢复，按世界规则重新生成）
   try { globalThis.__mobRestorer?.(save.entities); } catch (e) { /* 忽略 */ }
   // 流体流动层级（旧档/无字段 → 空表，重载后此前的流动格按源处理）

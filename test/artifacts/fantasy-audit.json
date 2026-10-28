@@ -2,23 +2,23 @@
   "results": [
     {
       "label": "citadel",
-      "fps": 80.09244501191806,
+      "fps": 85.97936495282131,
       "p50Ms": 11.100000000000364,
-      "p95Ms": 22.299999999999272,
-      "p99Ms": 33.30000000000018,
+      "p95Ms": 22.099999999999454,
+      "p99Ms": 22.199999999999818,
       "longFrames": 0,
-      "worstMs": 44.30000000000018,
+      "worstMs": 33.19999999999982,
       "chunks": 1085,
       "meshed": 149,
       "coreMissing": 0,
       "calls": 83,
-      "triangles": 86745,
+      "triangles": 136973,
       "geometries": 77,
       "textures": 4,
-      "objects": 215,
+      "objects": 217,
       "memory": {
-        "usedJSHeapSize": 198361456,
-        "totalJSHeapSize": 230440112,
+        "usedJSHeapSize": 202794475,
+        "totalJSHeapSize": 255723935,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -54,7 +54,7 @@
         "terrainMeshes": {
           "pooled": 0,
           "reuses": 0,
-          "creates": 198
+          "creates": 200
         }
       },
       "cache": {
@@ -79,12 +79,12 @@
     },
     {
       "label": "crystal",
-      "fps": 85.34056468356543,
+      "fps": 85.73593332576546,
       "p50Ms": 11.100000000000364,
       "p95Ms": 22.199999999999818,
       "p99Ms": 22.300000000000182,
       "longFrames": 0,
-      "worstMs": 22.300000000000182,
+      "worstMs": 22.399999999999636,
       "chunks": 1085,
       "meshed": 149,
       "coreMissing": 0,
@@ -94,8 +94,8 @@
       "textures": 4,
       "objects": 216,
       "memory": {
-        "usedJSHeapSize": 329247492,
-        "totalJSHeapSize": 390684700,
+        "usedJSHeapSize": 393122575,
+        "totalJSHeapSize": 441547951,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -156,23 +156,23 @@
     },
     {
       "label": "ring",
-      "fps": 85.73935236818747,
+      "fps": 87.5789810441318,
       "p50Ms": 11.100000000000364,
-      "p95Ms": 11.399999999999636,
-      "p99Ms": 22.399999999999636,
+      "p95Ms": 11.400000000000546,
+      "p99Ms": 22.199999999999818,
       "longFrames": 0,
-      "worstMs": 33.30000000000018,
+      "worstMs": 22.300000000000182,
       "chunks": 1085,
       "meshed": 149,
       "coreMissing": 0,
-      "calls": 85,
-      "triangles": 89391,
-      "geometries": 79,
+      "calls": 89,
+      "triangles": 194535,
+      "geometries": 82,
       "textures": 4,
-      "objects": 216,
+      "objects": 219,
       "memory": {
-        "usedJSHeapSize": 512092895,
-        "totalJSHeapSize": 560351379,
+        "usedJSHeapSize": 481035602,
+        "totalJSHeapSize": 548265758,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -206,9 +206,9 @@
           }
         },
         "terrainMeshes": {
-          "pooled": 0,
+          "pooled": 1,
           "reuses": 0,
-          "creates": 199
+          "creates": 203
         }
       },
       "cache": {
@@ -233,7 +233,7 @@
     }
   ],
   "errors": [],
-  "commitSha": "33cfbe3bcb845db6bd85fb3b3f1256e4b7ad328a",
+  "commitSha": "c5e42c9a3d15e560cbe7946c9274162d368e704a",
   "worktreeDirty": true,
   "wasmSha": "5de2741b84d4880608f6c0ee7ebd4c08918b910e06bcdb417dafd1cde381708b"
 }

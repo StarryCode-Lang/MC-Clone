@@ -4,13 +4,13 @@ import { IT_STRING } from './blocks';
  * 内容物按方块坐标存储（Map "x,y,z" → 27 格数组），由存档系统持久化。
  * 世界生成（巨构/村庄）的宝箱首次打开时按原有战利品表填充。
  */
-import { IT_APPLE, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isChest, maxStackFor } from './blocks';
+import { IT_APPLE, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isBed, isChest, maxStackFor, OPAQUE } from './blocks';
 import { sameItem } from './enchants';
 import { getBlock } from './world';
 import { T } from './config';
 import { hideChestLid, showChestLid } from './chest_lid';
 import { slots, updateHeld, updateHotbar } from './inventory';
-import { iconFor } from './creative';
+import { iconFor, showToast } from './creative';
 import { keys, player } from './player';
 import { _setMouseL, _setMouseR, lockPointer, overlayEl, releaseGameInput } from './input';
 import { deserializeSlots, markSaveDirty, serializeSlots } from './savedata';
@@ -298,10 +298,21 @@ for (let i = 0; i < 9; i++) {
 }
 
 /* —— 打开 / 关闭 —— */
+/** 官方 Chest：箱子上方有完整不透明方块时无法打开（空气/玻璃/植物/床不算）。
+ *  本项目无猫实体，故只做「上方方块」这一半判定。 */
+export function chestBlockedAbove(x: number, y: number, z: number): boolean {
+  const above = getBlock(x, y + 1, z);
+  return OPAQUE[above] === 1 && !isBed(above);
+}
 export function openChest(x: number, y: number, z: number, blockId = CHEST) {
   if (chestOpen) return;
-  const own = getChest(x, y, z);
   const partner = chestPartner(x, y, z, blockId);
+  if (chestBlockedAbove(x, y, z) || (partner && chestBlockedAbove(partner[0], partner[1], partner[2]))) {
+    showToast('箱子上方有方块，打不开'); // 官方同样拒绝开盖（无 UI）
+    sndClick();
+    return;
+  }
+  const own = getChest(x, y, z);
   if (partner) {
     const other = getChest(partner[0], partner[1], partner[2]);
     // 官方 Java 版：上三行 = 面朝箱子时左半，下三行 = 右半。左手方向 = (fz, -fx)。

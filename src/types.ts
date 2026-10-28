@@ -109,6 +109,8 @@ export interface SaveData {
   achv?: string[];
   /** 统计计数（ver 3 可选；旧档缺省 = 全零）。 */
   stats?: Record<string, number>;
+  /** 村民交易经验（ver 3 可选；[[交易种子, 经验], ...]，等级由经验反解。旧档缺省 = 全零）。 */
+  tradeXp?: Array<[number, number]>;
   entities?: SerializedEntity[];
   /** 流动层级（ver 2 可选字段；缺省 = 旧档，重载后全部按源处理） */
   fluid?: SerializedFluidCell[];
