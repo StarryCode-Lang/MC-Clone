@@ -9,13 +9,16 @@ import { biomeAt } from './worldgen';
 import { chunks } from './world';
 import { weather } from './weather';
 import { SPAWN, keys, player, respawnPos } from './player';
-import { makePixIcon } from './creative';
+import { gameRules } from './config';
+import { makePixIcon, showToast } from './creative';
+import { slots, updateHotbar } from './inventory';
+import { spawnDrop } from './fx';
 import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { target } from './interaction';
 import { playNoise, playTone, sndHurt } from './audio';
 import { markSaveDirty } from './savedata';
 import { absorbDamage, effectSummary } from './effects';
-import { armorApplies, armorPoints, damageAfterArmor, enchantProtectionMultiplier, wearArmor } from './armor';
+import { armorApplies, armorPoints, armorSlots, damageAfterArmor, enchantProtectionMultiplier, wearArmor } from './armor';
 import { levelFromXp, resetXp, xpDeathDrop, xpTotal } from './experience';
 import { bumpStat } from './stats';
 import { spawnOrbs } from './orbs';
@@ -64,6 +67,20 @@ function die(cause: string) {
   const drop = xpDeathDrop(levelFromXp(xpTotal));
   if (drop > 0) spawnOrbs(player.pos.x, player.pos.y + 0.5, player.pos.z, drop);
   resetXp();
+  // 官方 keepInventory 默认 false = 死亡掉落全部物品（本项目默认 true 保持既有零回归；/gamerule 切换）
+  if (!gameRules.keepInventory) {
+    for (let i = 0; i < 9; i++) {
+      const st = slots[i];
+      if (st) { for (let k = 0; k < st.count; k++) spawnDrop(player.pos.x, player.pos.y + 0.8, player.pos.z, st.type); slots[i] = null; }
+    }
+    for (let si = 0; si < armorSlots.length; si++) {
+      const as = armorSlots[si];
+      if (as) { spawnDrop(player.pos.x, player.pos.y + 0.8, player.pos.z, as.type); armorSlots[si] = null; }
+    }
+    updateHotbar();
+    updateHeldArmorVisuals();
+    showToast(T('deathDropped'));
+  }
   releaseGameInput(false);
   _setMouseR(false); _setMouseL(false);
   for (const k in keys) keys[k] = false;

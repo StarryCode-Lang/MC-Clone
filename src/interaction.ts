@@ -1,8 +1,8 @@
-import { IT_ARROW, SOLID, LAVA, ITEM_FRAME, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE } from './blocks';
+import { IT_ARROW, IT_GLASS_BOTTLE, SOLID, LAVA, ITEM_FRAME, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
 import { achvDrinkPotion, achvTnt } from './achievements';
-import { getRiding, mountMob } from './entities';
+import { getRiding, mountMob, spawnMobAt, mobs } from './entities';
 import { effectAmp, effectRemaining } from './effects';
 import { playNoteBlock, toggleJukebox } from './notes';
 import { blockLoot, canHarvest, miningSeconds } from './mining';
@@ -407,6 +407,12 @@ export function updateInteraction(dt: number) {
     mobT.vel.y = Math.max(mobT.vel.y, 4.2);
     mobT.yaw = Math.atan2(-ddx, -ddz); // 背向玩家逃跑
     sndHurt(0.55); sndMobAt(mobT.type, mobT.pos.x, mobT.pos.y + 1, mobT.pos.z);
+    // 僵尸援军（官方 Zombie reinforcement 简化：受伤 20% 召唤 1 只，上限 14 只）
+    if (mobT.type === 'zombie' && Math.random() < 0.2 && mobs.length < 14) {
+      const rx = Math.floor(player.pos.x) + ((Math.random() * 10) | 0) - 5;
+      const rz = Math.floor(player.pos.z) + ((Math.random() * 10) | 0) - 5;
+      if (getBlock(rx, Math.floor(player.pos.y), rz) === 0) spawnMobAt(rx, rz, 'zombie');
+    }
     if (mobT.health <= 0 && mobT.dying === undefined) killMob(mobT);
     damageTool(); // 武器耐久损耗
     mineProgress = 0; mineTarget = null; crack.visible = false;
@@ -482,6 +488,7 @@ export function updateInteraction(dt: number) {
       // 官方 Food：生鸡肉 30% 饥饿、腐肉 80% 饥饿、毒马铃薯 60% 中毒、金苹果再生 II + 吸收
       for (const e of rollFoodEffects(foodIt)) addEffect(e.id, e.seconds, e.amp ?? 0);
       if (foodIt.kind.startsWith('potion') || foodIt.kind.startsWith('bottle')) achvDrinkPotion(); // 成就（D47）：药水
+      if (foodIt.kind !== 'bottle') { addItem(IT_GLASS_BOTTLE); updateHotbar(); } // 官方：饮用后返还玻璃瓶（水瓶/药水）
       consumeSlot(held!);
       playNoise(0.09, 'lowpass', 700, 0.09);
       swing(); updateHotbar(); updateHeld();
@@ -637,6 +644,13 @@ function useBed(x: number, y: number, z: number) {
   const t = dayTime;
   const night = t >= 12500 || t < 950; // 日落~日出（12000=日落，0=日出）
   if (!night) { showToast(T('sleepDay')); return; }
+  // 官方 Bed：附近有敌对生物无法入睡（8 格内）
+  for (const o of mobs) {
+    if (o.hostile && o.dying === undefined && (o.pos.x - x) ** 2 + (o.pos.y - y) ** 2 + (o.pos.z - z) ** 2 < 64) {
+      showToast(T('sleepBlocked'));
+      return;
+    }
+  }
   setRespawnPos({ x: x + 0.5, y: y + 1.02, z: z + 0.5 });
   showToast(T('respawnSet'));
   const fade = document.getElementById('sleepFade');

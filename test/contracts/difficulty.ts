@@ -91,9 +91,9 @@ const STUB_SOURCE: Record<string, string> = {
   input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\n' +
     'export function releaseGameInput() {}\nexport const sprintLatch = false;',
   interaction: 'export let target = null;\nexport function camDir() { return { x: 0, y: 0, z: 1 }; }',
-  inventory: 'export const selIdx = 0;\nexport const slots = [];',
+  inventory: 'export const selIdx = 0;\nexport const slots = [];\nexport function updateHotbar() {}\nexport function updateHeld() {}\nexport function addItem() { return true; }',
   creative: 'export function showToast() {}\nexport function makePixIcon() { return { width: 16, height: 14 }; }',
-  weather: 'export const weather = ["clear"];',
+  weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
   crops: 'export function trampleFarmland() {}',
   menus: 'export function heldItem() { return null; }',
 };

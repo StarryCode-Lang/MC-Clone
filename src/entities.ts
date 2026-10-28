@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { SEA, curBright, dead, dayTime } from './config';
+import { weather, wCur } from './weather';
 import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IT_EGG, ITEMS, AIR, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
 import { citadelCenter, heightAt, villageNear } from './worldgen';
 import { getBlock, setBlock } from './world';
@@ -17,7 +18,7 @@ import { damage } from './survival';
 import { deserializeEntities, serializeEntities, markSaveDirty } from './savedata';
 import { playNoise, playTone, sndMobAt } from './audio';
 import { CREEPER, SKELETON, WITCH, SNOWGOLEM, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
-  WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, creeperExplosionDamage, difficulty, grazeDelay, hostileSpawnAllowed,
+  WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, difficulty, grazeDelay, hostileSpawnAllowed,
   isBreedFood, meleeHitAllowed, mobBody, mobDrops, mobMeleeDamage, onDifficultyChanged, sheepColorIndex, sheepColorOfDye,
   sheepSpawnColor, shearWool } from './mobrules';
 import { blockLoot } from './mining';
@@ -83,7 +84,7 @@ export interface Mob {
   poisonT?: number;             // 中毒剩余秒数（喷溅药水；D35，不致死）
   saddled?: boolean;            // 猪：已装鞍（可骑乘；D38）
   ridden?: boolean;             // 正被骑乘（AI 挂起，由玩家输入驱动）
-  snowT?: number;               // 雪傀儡：雪迹放置计时
+  meltAcc?: number;             // 雪傀儡：雨天消融累计
   fireAcc?: number;             // 燃烧伤害累计（每 0.5s 1 点）
   detourT?: number;             // 侧向绕障剩余时间（秒）；>0 时不按目标朝向行走
   detourYaw?: number;           // 绕障方向
@@ -577,6 +578,23 @@ export function restoreMobs(arr: unknown) {
 globalThis.__mobSerializer = serializeMobs;
 globalThis.__mobRestorer = restoreMobs;
 
+/** 官方：闪电击中村民 → 变女巫（4 格内取最近；原村民移除，原位生成女巫）。 */
+export function villagerLightningCheck(sx: number, sz: number): void {
+  let best: Mob | null = null;
+  let bd2 = 16;
+  for (const o of mobs) {
+    if (o.type !== 'villager' || o.dying !== undefined) continue;
+    const d2 = (o.pos.x - sx) ** 2 + (o.pos.z - sz) ** 2;
+    if (d2 < bd2) { best = o; bd2 = d2; }
+  }
+  if (!best) return;
+  const i = mobs.indexOf(best);
+  const px = best.pos.x, py = best.pos.y, pz = best.pos.z;
+  disposeMob(best);
+  mobs.splice(i, 1);
+  spawnMobAt(Math.floor(px), Math.floor(pz), 'witch');
+  burst(px, py + 1.2, pz, 0x5a3a6a);
+}
 export function killMob(m: Mob) {
   m.dying = 0.9; // 倒地死亡动画
   m.deathDir = Math.random() < 0.5 ? 1 : -1;
@@ -822,6 +840,16 @@ export function updateMobs(dt: number) {
         }
       }
     }
+    // 雪傀儡雨天消融（官方 Snow Golem：露天雨中每秒 1 伤）
+    if (m.type === 'snowgolem' && weather === 'rain' && wCur.rain > 0) {
+      const rawL = getLightRaw(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.5), Math.floor(m.pos.z));
+      if ((rawL >> 4) >= 15 || (rawL & 15) >= 15) {
+        m.meltAcc = (m.meltAcc || 0) + dt;
+        if (m.meltAcc > 1) { m.meltAcc = 0; m.health -= 1; m.hurtT = 0.25; emitSmoke(m.pos.x, m.pos.y + 1.4, m.pos.z); if (m.health <= 0 && m.dying === undefined) killMob(m); }
+      }
+    }
+    // 苦力怕入水复位引信（官方水中爆炸不破坏方块——取更强语义，边界见 alignment）
+    if (m.type === 'creeper' && m.fuseT !== undefined && getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.8), Math.floor(m.pos.z)) === WATER) m.fuseT = undefined;
     // 船（D39）：无自主 AI（漂浮由浮力承担；被骑乘时由玩家驱动）
     if (m.type === 'boat' && !m.ridden) { m.moving = false; m.timer = 1; }
     // 雪傀儡（D37）：8 格内敌对生物 → 每 1s 投雪球（0 伤害+击退）；每 1s 在脚下留雪片

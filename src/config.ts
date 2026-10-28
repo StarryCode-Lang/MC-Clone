@@ -31,7 +31,10 @@ export const CHUNK = 16, H = 512, SEA = 34;        // chunk size, world height (
 // 旧版本生成的区块不含青金石，必须递增以避免新旧生成器混淆。
 // v6（2026-10-26）：方块 ID 重编号（青金石矿 105→251、附魔台 102→255 等，让位给物品 ID
 // 空间）——v5 缓存里以 105 存储的青金石在 v6 语义下无效，必须整体失效重建。
-export const WORLDGEN_VERSION = 8; // v8：D42 沙漠神殿结构接入（自然世界）——地形输出改变，v7 缓存/存档整体失效重建
+export const WORLDGEN_VERSION = 8;
+/** 游戏规则（/gamerule；会话内状态，不随存档持久化——边界）。
+ *  keepInventory 默认 true = 本项目既有行为（死亡不掉物品）；false = 官方默认语义（死亡掉落）。 */
+export const gameRules = { keepInventory: true, doDaylightCycle: true }; // v8：D42 沙漠神殿结构接入（自然世界）——地形输出改变，v7 缓存/存档整体失效重建
 const requestedRd = Number.parseInt(params.get('rd') || '', 10);
 export let RD = Math.min(128, Math.max(6, Number.isFinite(requestedRd) ? requestedRd : 48)); // 默认 48 区块 = 768 格，地平线层再向外延伸 50%
 export let UNLOAD = RD + 4;
@@ -110,7 +113,7 @@ const I18N = {
     invSearch: '搜索物品…', invEmpty: '没有匹配的物品',
     causeFall: '摔落', causeDrown: '溺水', causeStarve: '饥饿', causeZombie: '被僵尸袭击', causeArrow: '被骷髅射中', causeLava: '熔岩灼烧',
     causeFmt: '死因：{0}', chestLoot: '从宝箱中找到了战利品！',
-    btnNewWorld: '新世界', sleepDay: '现在还睡不着——只能在夜晚入睡', sleepOk: '一觉睡到天亮', respawnSet: '重生点已设置',
+    btnNewWorld: '新世界', sleepBlocked: '附近有怪物，无法入睡', deathDropped: '物品已掉落在死亡地点', mobSaddled: '鞍已装上！右键猪即可骑乘', sleepDay: '现在还睡不着——只能在夜晚入睡', sleepOk: '一觉睡到天亮', respawnSet: '重生点已设置',
     chestTitle: '箱 子', largeChestTitle: '大 箱 子', chestHint: '点击取放物品 · Shift+点击 快速移动 · E / Esc 关闭',
     furnaceTitle: '熔 炉', furnaceHint: '上方投入矿物/食物 · 下方放入燃料 · E / Esc 关闭',
     enchantTitle: '附 魔 台', enchantHint: '点击物品格放入 / 取回 · 点击选项消耗经验等级 · E / Esc 关闭',
@@ -187,7 +190,7 @@ const I18N = {
     invSearch: 'Search items…', invEmpty: 'No matching items',
     causeFall: 'fall damage', causeDrown: 'drowning', causeStarve: 'starvation', causeZombie: 'slain by a zombie', causeArrow: 'shot by a skeleton', causeLava: 'burned by lava',
     causeFmt: 'Cause: {0}', chestLoot: 'Found loot in the chest!',
-    btnNewWorld: 'New World', sleepDay: "Can't sleep now — only at night", sleepOk: 'Slept until morning', respawnSet: 'Respawn point set',
+    btnNewWorld: 'New World', sleepBlocked: 'You may not rest now; there are monsters nearby', deathDropped: 'Items dropped at death location', mobSaddled: 'Saddle equipped! Right-click the pig to ride', sleepDay: "Can't sleep now — only at night", sleepOk: 'Slept until morning', respawnSet: 'Respawn point set',
     chestTitle: 'Chest', largeChestTitle: 'Large Chest', chestHint: 'Click to take/place · Shift+click quick move · E / Esc to close',
     furnaceTitle: 'Furnace', furnaceHint: 'Ores/food on top · fuel below · E / Esc to close',
     enchantTitle: 'Enchanting Table', enchantHint: 'Click the slot to place/take · click an option to spend levels · E / Esc to close',

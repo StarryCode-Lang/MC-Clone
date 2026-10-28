@@ -13,6 +13,7 @@ import { addXp } from './experience';
 import { damage } from './survival';
 import { showToast } from './creative';
 import { markSaveDirty } from './savedata';
+import { gameRules } from './config';
 import { statsText } from './stats';
 import { _setWeather } from './weather';
 
@@ -50,6 +51,20 @@ export function executeCommand(line: string): CmdResult {
   const { cmd, args } = p;
   if (cmd === 'help') return { ok: true, msg: T('cmdHelp') };
   if (cmd === 'stats') return { ok: true, msg: statsText() };
+  if (cmd === 'feed') {
+    player.hunger = 20; player.saturation = 5;
+    markSaveDirty();
+    return { ok: true, msg: 'feed -> 20' };
+  }
+  if (cmd === 'day') { _setDayTime(0); return { ok: true, msg: 'time = 0' }; }
+  if (cmd === 'night') { _setDayTime(13000); return { ok: true, msg: 'time = 13000' }; }
+  if (cmd === 'gamerule') {
+    const key = args[0] ?? '';
+    const val = (args[1] ?? '').toLowerCase();
+    if ((key !== 'keepInventory' && key !== 'doDaylightCycle') || (val !== 'true' && val !== 'false')) return { ok: false, msg: T('cmdHelp') };
+    gameRules[key as 'keepInventory' | 'doDaylightCycle'] = val === 'true';
+    return { ok: true, msg: key + ' = ' + val };
+  }
   if (cmd === 'time') {
     const v = num(args[1]);
     if (args[0] !== 'set' || v === null || v < 0 || v > 24000) return { ok: false, msg: T('cmdHelp') };

@@ -13,6 +13,7 @@ import { player } from './player';
 import { scene } from './render';
 import { playNoise } from './audio';
 import { damage } from './survival';
+import { villagerLightningCheck } from './entities';
 
 /** 平均落雷间隔（秒）。官方雷暴密度无公开常数，取体验校准值。 */
 export const THUNDER_MEAN = 20;
@@ -52,6 +53,7 @@ export function updateLightning(dt: number): void {
   bolt.position.set(sx + 0.5, sy + 24, sz + 0.5);
   boltT = 0.25;
   playNoise(0.4, 'lowpass', 240, 0.7, 0.9, 50); // 雷鸣
+  villagerLightningCheck(sx, sz);
   // 命中判定：落点距玩家水平与垂直都近时结算（官方：闪电对实体 5 点伤害）
   const dx = player.pos.x - (sx + 0.5), dy = player.pos.y - sy, dz = player.pos.z - (sz + 0.5);
   if (dx * dx + dz * dz <= LIGHTNING_RADIUS * LIGHTNING_RADIUS && dy > -2 && dy < 3) {

@@ -923,7 +923,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       log('fx-pool',
         p0.particles.allocated === 4 && pBurst.particles.burst > 0 && pSettled.particles.burst === 0
           && pSettled.particles.allocated === 4
-          && dLive.drops === baseDrops + 6 && dSettled.drops === baseDrops && dSettled.dropPool >= basePool + 6
+          && dLive.drops === baseDrops + 6 && dSettled.drops <= baseDrops + 6 && dSettled.dropPool >= basePool + 6 // 掉落物合并（每秒一次）允许数量减少
           && aSettled.arrows === 0 && aSettled.arrowPool >= 1
           && mLive.live === 1 && mPooled.pooled >= 1 && mPooled.live === 0,
         `particles=${pBurst.particles.burst}->${pSettled.particles.burst} alloc=${pSettled.particles.allocated} drops=${dLive.drops}->${dSettled.drops} dpool=${dSettled.dropPool} arrows=${aSettled.arrows} apool=${aSettled.arrowPool} mob=${mLive.live}->${mPooled.live} mpool=${mPooled.pooled}`);

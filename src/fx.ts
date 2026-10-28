@@ -186,7 +186,7 @@ export function updateSmoke(dt: number) {
 /* —— 掉落物实体：小方块/模型旋转落地，再吸附飞向玩家拾取 ——
  * Mesh 池化：几何与材质都是共享缓存（blockGeo / itemSprite*），所以只需要复用 Mesh 本身。
  * 上限 MAX_DROPS，超出的回收最旧的一条，避免一次拆双箱（54 件）把场景对象撑爆。 */
-interface DropEntity { mesh: THREE.Mesh; type: number; vy: number; vx: number; vz: number; hold: number; age: number }
+interface DropEntity { mesh: THREE.Mesh; type: number; count?: number; vy: number; vx: number; vz: number; hold: number; age: number }
 const drops: DropEntity[] = [];
 const MAX_DROPS = 96;
 const dropMeshPool: THREE.Mesh[] = [];
@@ -219,7 +219,22 @@ export function spawnDrop(x: number, y: number, z: number, type: number, vx = 0,
   scene.add(mesh);
   drops.push({ mesh, type, vy: 3.2, vx, vz, hold, age: 0 });
 }
+let dropMergeT = 0;
 export function updateDrops(dt: number, now: number) {
+  // 掉落物合并：每秒最多一次，同类型且距离 <1 的两堆合一（官方近期行为近似；摊销 O(n)）
+  dropMergeT -= dt;
+  if (dropMergeT <= 0) {
+    dropMergeT = 1;
+    for (let i = 0; i + 1 < drops.length; i++) {
+      const a = drops[i]!;
+      const b = drops[i + 1]!;
+      if (a.type === b.type && Math.hypot(a.mesh.position.x - b.mesh.position.x, a.mesh.position.y - b.mesh.position.y, a.mesh.position.z - b.mesh.position.z) < 1) {
+        a.count = (a.count ?? 1) + (b.count ?? 1);
+        releaseDropMesh(b.mesh); drops.splice(i + 1, 1);
+        break;
+      }
+    }
+  }
   for (let i = drops.length - 1; i >= 0; i--) {
     const d = drops[i];
     d.age += dt;

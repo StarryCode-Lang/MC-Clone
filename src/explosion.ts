@@ -69,10 +69,10 @@ export function explodeAt(cx: number, cy: number, cz: number, spec: ExplosionSpe
     o.vel.y = Math.max(o.vel.y, 5);
     if (o.health <= 0 && o.dying === undefined) killMob(o);
   }
-  if (spec.exclude !== (undefined as unknown as Mob) || true) {
+  {
     // 玩家伤害（击退略强于生物，官方爆炸击退显著）
     const pd = falloffDamage(player.pos.x, player.pos.y + 0.9, player.pos.z);
-    if (pd > 0 && !playerDeadSafe()) {
+    if (pd > 0) {
       damage(pd, spec.cause ?? 'causeExplosion');
       const dl = Math.max(0.001, Math.hypot(player.pos.x - cx, player.pos.z - cz));
       player.vel.x += (player.pos.x - cx) / dl * 9; player.vel.z += (player.pos.z - cz) / dl * 9;
@@ -83,4 +83,3 @@ export function explodeAt(cx: number, cy: number, cz: number, spec: ExplosionSpe
   playNoise(0.5, 'lowpass', 380, 0.55, 0.8, 60);
   playTone(90, 0.6, 'square', 0.5, 40);
 }
-function playerDeadSafe(): boolean { return false; } // survival.damage 自带 creative/dead 门禁；占位保留扩展点
