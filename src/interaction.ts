@@ -30,6 +30,7 @@ import { armorSlotOf, equipArmor } from './armor';
 import { mouseL, mouseR, pickQueued, _consumePick } from './input';
 import { chestContents, chestOpen, clearChestNoMerge, closeChest, dropChestContents, markChestNoMerge, openChest } from './chest';
 import { deleteFurnaceRecord, dropFurnaceContents, furnaceOpen, closeFurnace, openFurnace } from './furnace';
+import { deleteBrewRecord, dropBrewContents, brewingOpen, closeBrewing, openBrewing } from './brew';
 import { closeEnchanting, enchantingOpen, openEnchanting } from './enchanting';
 import { anvilOpen, closeAnvil, openAnvil } from './anvil';
 import { closeCraftTable, craftTableAnchor, openCraftTable } from './crafting';
@@ -113,6 +114,10 @@ export function breakBlock(hit: BreakHit) {
       deleteFurnaceRecord(hit.x, hit.y, hit.z);
       if (furnaceOpen) closeFurnace(true);
     }
+    if (hit.b === BREWING_STAND) { // 酿造台：清容器记录并关界面
+      deleteBrewRecord(hit.x, hit.y, hit.z);
+      if (brewingOpen) closeBrewing(true);
+    }
     if (hit.b === ENCHANTING_TABLE && enchantingOpen) closeEnchanting(); // 附魔台被破坏：关界面并交还物品
     if (hit.b === ANVIL && anvilOpen) closeAnvil(); // 铁砧被破坏：关界面并交还物品
     if (hit.b === GRINDSTONE && grindstoneOpen) closeGrindstone(); // 砂轮被破坏：关界面并交还物品
@@ -132,6 +137,11 @@ export function breakBlock(hit: BreakHit) {
     // 熔炉 = 容器：内容物散落（方块本体走 B.drop 通用路径）
     dropFurnaceContents(hit.x, hit.y, hit.z);
     if (furnaceOpen) closeFurnace(true); // 正在查看的熔炉被破坏：关界面
+  }
+  if (hit.b === BREWING_STAND) {
+    // 酿造台 = 容器：瓶位/材料/燃料散落（方块本体走 B.drop 通用路径）
+    dropBrewContents(hit.x, hit.y, hit.z);
+    if (brewingOpen) closeBrewing(true);
   }
   if (hit.b === ENCHANTING_TABLE && enchantingOpen) closeEnchanting(); // 附魔台被破坏：关界面并交还物品
   if (hit.b === ANVIL && anvilOpen) closeAnvil(); // 铁砧被破坏：关界面并交还物品
@@ -632,7 +642,7 @@ export function updateInteraction(dt: number) {
         placeTimer = 0.3;
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === BREWING_STAND) {
-        showToast(T('brewHint')); placeTimer = 0.35; // 酿造台简化：配方书直接合成（边界见 alignment）
+        openBrewing(target.x, target.y, target.z); placeTimer = 0.35; // 酿造台（D62）：3 瓶位 + 材料 + 烈焰粉燃料
       }
       else { tryPlace(target); placeTimer = 0.24; }
     }

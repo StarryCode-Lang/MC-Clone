@@ -1,9 +1,10 @@
-import type { ItemStack, SerializedEffect, SerializedEntity, SerializedFurnace, SerializedSlot } from './types';
+import type { ItemStack, SerializedEffect, SerializedEntity, SerializedBrew, SerializedFurnace, SerializedSlot } from './types';
 import type { Object3D } from 'three';
 import type { GameDebugSurface } from './types';
 
 type ChestSerializer = () => Record<string, SerializedSlot[]>;
 type FurnaceSerializer = () => Record<string, SerializedFurnace>;
+type BrewSerializer = () => Record<string, SerializedBrew>;
 type MobSerializer = () => SerializedEntity[];
 type EffectsSerializer = () => SerializedEffect[];
 type FrameSerializer = () => Record<string, number>;
@@ -27,6 +28,8 @@ declare global {
     __chestRestorer?: (value: unknown) => void;
     __furnaceSerializer?: FurnaceSerializer;
     __furnaceRestorer?: (value: unknown) => void;
+    __brewSerializer?: BrewSerializer;
+    __brewRestorer?: (value: unknown) => void;
     __mobSerializer?: MobSerializer;
     __mobRestorer?: (value: unknown) => void;
     __effectsSerializer?: EffectsSerializer;
@@ -43,6 +46,7 @@ declare global {
     __achvRestorer?: (value: unknown) => void;
     __containerCursorSerializers?: ContainerCursorSerializer[];
     __furnaceOpen?: boolean;
+    __brewOpen?: boolean;
     __wasmCheck?: { len: number; sum: number };
     __wasmErr?: string;
     __rendererState?: 'initializing' | 'ready' | 'failed';
@@ -56,6 +60,8 @@ declare global {
   var __chestRestorer: ((value: unknown) => void) | undefined;
   var __furnaceSerializer: FurnaceSerializer | undefined;
   var __furnaceRestorer: ((value: unknown) => void) | undefined;
+  var __brewSerializer: BrewSerializer | undefined;
+  var __brewRestorer: ((value: unknown) => void) | undefined;
   var __mobSerializer: MobSerializer | undefined;
   var __mobRestorer: ((value: unknown) => void) | undefined;
   var __effectsSerializer: EffectsSerializer | undefined;
@@ -72,6 +78,7 @@ declare global {
   var __achvRestorer: ((value: unknown) => void) | undefined;
   var __containerCursorSerializers: ContainerCursorSerializer[] | undefined;
   var __furnaceOpen: boolean | undefined;
+  var __brewOpen: boolean | undefined;
   var __wasmCheck: { len: number; sum: number } | undefined;
   var __wasmErr: string | undefined;
   var __rendererState: 'initializing' | 'ready' | 'failed' | undefined;

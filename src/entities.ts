@@ -97,6 +97,8 @@ export interface Mob {
   baby?: boolean;               // 幼崽（体型 0.5 倍、不掉落、不会繁殖）
   growT?: number;               // 幼崽成年倒计时（秒，官方 20 分钟）
   fuseT?: number;               // 苦力怕：引信剩余秒数（undefined = 未点燃）
+  swimYaw?: number;             // 水中：朝最近岸边的方向（D62；undefined = 8 格内没有岸）
+  swimT?: number;               // 下次重新寻找岸边的冷却（秒）
 }
 export const mobs: Mob[] = [];
 let mobSpawnT = 2;
@@ -141,6 +143,30 @@ export function sheepWoolHex(color: number): number {
 }
 /* 绕障候选角度（相对当前朝向）：先试直角侧移，再试斜向。0 不参与（0 表示「没有可行方向」）。 */
 const DETOUR_ANGLES = [Math.PI / 2, -Math.PI / 2, Math.PI / 4, -Math.PI / 4] as const;
+/* 游泳寻岸（D62）：8 个水平方向 × 最多 8 格环扫，取最近的「脚下非水、头顶可站」列。
+ * 返回该方向的 yaw（本项目的 yaw 约定：dx = -sin(yaw)、dz = -cos(yaw)）；8 格内无岸返回 undefined。 */
+const SHORE_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1],
+];
+export function findShoreYaw(x: number, y: number, z: number): number | undefined {
+  const bx = Math.floor(x), by = Math.floor(y + 0.1), bz = Math.floor(z);
+  if (getBlock(bx, by, bz) !== WATER) return undefined; // 只在水中寻岸
+  let best: number | undefined;
+  let bestD = Infinity;
+  for (const [dx, dz] of SHORE_DIRS) {
+    for (let d = 1; d <= 8; d++) {
+      const here = getBlock(bx + dx * d, by, bz + dz * d);
+      if (here === WATER) continue;
+      const above = getBlock(bx + dx * d, by + 1, bz + dz * d);
+      if (!isSolid(here) && !isSolid(above)) {
+        const dist = d * (dx && dz ? 1.4143 : 1);
+        if (dist < bestD) { bestD = dist; best = Math.atan2(-dx, -dz); }
+      }
+      break; // 非水列到此为止（实心岸壁不可穿过）
+    }
+  }
+  return best;
+}
 /* 生物模型池：结构按类型固定，回收后复位变换即可再次使用（见 buildMobModel 注释） */
 interface MobModel {
   group: THREE.Group;
@@ -1024,10 +1050,17 @@ export function updateMobs(dt: number) {
     } else if (inWaterMob) {
       // 头没入水中 → 全速上浮；已到水面 → 只维持轻微上浮（避免出水后又被重力拉回的抖动）
       const headWater = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.0), Math.floor(m.pos.z)) === WATER;
-      const buoy = m.hostile ? -2.5 : headWater ? 1.1 : 0.15;
+      // 游泳寻岸（D62）：每 0.8s 重算最近岸边；找到岸就朝岸游（此时敌对生物也上浮，否则维持下沉）
+      m.swimT = (m.swimT ?? 0) - dt;
+      if (m.swimT <= 0) {
+        m.swimT = 0.8;
+        m.swimYaw = findShoreYaw(m.pos.x, m.pos.y, m.pos.z);
+      }
+      if (m.swimYaw !== undefined && !m.path) { m.yaw = m.swimYaw; m.moving = true; }
+      const buoy = m.hostile ? (m.swimYaw !== undefined ? 0.9 : -2.5) : headWater ? 1.1 : 0.15;
       m.vel.y += (buoy - m.vel.y) * Math.min(1, 6 * dt);
       m.vel.x *= 0.97; m.vel.z *= 0.97; // 水中阻力
-    } else m.vel.y -= 24 * dt;
+    } else { m.vel.y -= 24 * dt; m.swimYaw = undefined; m.swimT = 0; }
     let ny = m.pos.y + m.vel.y * dt;
     if (isSolid(getBlock(Math.floor(m.pos.x), Math.floor(ny), Math.floor(m.pos.z)))) {
       if (m.vel.y < 0) { ny = Math.floor(ny) + 1; grounded = true; }

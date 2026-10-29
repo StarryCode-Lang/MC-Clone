@@ -2,7 +2,7 @@
  * 存档数据编解码（纯函数、零依赖，可被 node 单测直接加载）
  * chunkEdits: Map("cx,cz" → Map(格索引→方块ID)) ⇄ 紧凑 JSON（扁平 [i0,t0,i1,t1,...] 省键名）
  */
-import type { EntityLike, EntitySave, FurnaceSave, ItemStack, SaveData, SerializedEffect, SerializedEntity, SerializedFurnace, SerializedSlot } from './types';
+import type { EntityLike, EntitySave, BrewSave, FurnaceSave, ItemStack, SaveData, SerializedBrew, SerializedEffect, SerializedEntity, SerializedFurnace, SerializedSlot } from './types';
 
 /* —— 玩家编辑记录（写档）—— */
 export function serializeEdits(edits: Map<string, Map<number, number>>): Record<string, number[]> {
@@ -54,9 +54,13 @@ export function serializeSlot(s: ItemStack | null): SerializedSlot {
 export function serializeSlots(slots: Array<ItemStack | null>): SerializedSlot[] {
   return slots.map(serializeSlot);
 }
+/** 槽位物品 ID 上界。方块 ID 用满 0..255，物品 ID 从 100 起追加到 308（染料/药水/酿造材料等）。
+ *  旧实现写死 255，导致 ID>255 的物品（染料 260-274、糖/纸、药水 290-296、下界疣/烈焰粉 305-306）
+ *  在**校验阶段**被判为非法 → 整档被拒（读档等于丢档），是 D62 修复的 P0。 */
+const MAX_SLOT_ID = 999;
 export function validSlot(e: unknown): e is Exclude<SerializedSlot, 0> {
   if (!Array.isArray(e) || e.length < 2 || e.length > 4) return false;
-  if (!Number.isInteger(e[0]) || e[0] < 0 || e[0] > 255) return false;
+  if (!Number.isInteger(e[0]) || e[0] < 0 || e[0] > MAX_SLOT_ID) return false;
   if (!Number.isInteger(e[1]) || e[1] < 1 || e[1] > 64) return false;
   if (e.length === 2) return true;
   if (e[2] !== null && !(Number.isInteger(e[2]) && (e[2] as number) >= 0)) return false;
@@ -101,6 +105,35 @@ export function deserializeFurnaces(obj: unknown): Map<string, FurnaceSave> {
     const nums = a.slice(3).map(Number);
     if (!nums.every(Number.isFinite) || nums.some(v => v < 0)) continue;
     map.set(k, { i: slot(a[0]), f: slot(a[1]), o: slot(a[2]), prog: nums[0], burn: nums[1], burnMax: nums[2] || 1, xp: nums[3] > 0 ? nums[3] : undefined });
+  }
+  return map;
+}
+/* —— 酿造台状态 ⇄ 紧凑数组（["x,y,z" → [瓶0,瓶1,瓶2,材料,燃料,剩余燃料次数,进度秒]]）—— */
+export function serializeBrews(map: Map<string, BrewSave>): Record<string, SerializedBrew> {
+  const out: Record<string, SerializedBrew> = {};
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  for (const [k, st] of map) {
+    out[k] = [
+      serializeSlot(st.b[0] ?? null), serializeSlot(st.b[1] ?? null), serializeSlot(st.b[2] ?? null),
+      serializeSlot(st.i), serializeSlot(st.f), Math.max(0, Math.round(st.uses)), r2(st.prog),
+    ];
+  }
+  return out;
+}
+export function deserializeBrews(obj: unknown): Map<string, BrewSave> {
+  const map = new Map<string, BrewSave>();
+  if (!obj || typeof obj !== 'object') return map;
+  const source = obj as Record<string, unknown>;
+  for (const k in source) {
+    const a = source[k];
+    if (!Array.isArray(a) || a.length !== 7) continue;
+    const uses = Number(a[5]), prog = Number(a[6]);
+    if (!Number.isFinite(uses) || !Number.isFinite(prog) || uses < 0 || prog < 0) continue;
+    map.set(k, {
+      b: [deserializeSlot(a[0]), deserializeSlot(a[1]), deserializeSlot(a[2])],
+      i: deserializeSlot(a[3]), f: deserializeSlot(a[4]),
+      uses: Math.min(1e6, Math.floor(uses)), prog: Math.min(120, prog),
+    });
   }
   return map;
 }
@@ -226,6 +259,17 @@ export function validateSaveData(d: unknown): d is SaveData {
     return (f[0] !== 0 && !validSlot(f[0])) || (f[1] !== 0 && !validSlot(f[1])) || (f[2] !== 0 && !validSlot(f[2]))
       || !f.slice(3).every(v => Number.isFinite(v) && (v as number) >= 0);
   }))) return false;
+
+  if (x.brews !== undefined) {
+    const brews = recordOf(x.brews);
+    if (!brews) return false;
+    for (const [key, value] of Object.entries(brews)) {
+      if (!coordKey(key) || !Array.isArray(value) || value.length !== 7) return false;
+      const b = value as unknown[];
+      if (![0, 1, 2, 3, 4].every(i => b[i] === 0 || validSlot(b[i]))) return false;
+      if (!Number.isFinite(b[5]) || !Number.isFinite(b[6]) || (b[5] as number) < 0 || (b[6] as number) < 0) return false;
+    }
+  }
 
   if (x.entities !== undefined && (!Array.isArray(x.entities) || x.entities.length > 64 || x.entities.some(e => {
     // 长度 6/7/8/9 都是合法快照（7 = +flags、9 = +home+flags）；旧实现只允许 6/8，

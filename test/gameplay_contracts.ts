@@ -9,6 +9,8 @@ import * as P from '../src/pathfind';
 import * as A from '../src/armor';
 import * as X from '../src/experience';
 import * as E from '../src/enchants';
+import * as BR from '../src/brew_rules';
+import * as SD from '../src/savedata';
 
 let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
@@ -414,4 +416,44 @@ check(Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'natural gen
 check(!natural.includes(B.DIAMOND_BLOCK) && !natural.includes(B.GOLD_BLOCK),'natural spawn has no precious-metal altar');
 _setFantasyWorld(true);
 check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy sanctuary remains in fantasy world');
+// —— D62 酿造：官方酿造树、时长与燃料 ——
+{
+  check(BR.BREW_SECONDS === 20 && BR.BREW_FUEL_USES === 20, 'brewing takes 20s and 1 blaze powder fuels 20 brews');
+  check(BR.BREW_RECIPES.length === 7, `7 brewing recipes (got ${BR.BREW_RECIPES.length})`);
+  check(BR.brewResultOf(B.IT_WATER_BOTTLE, B.IT_NETHER_WART) === B.IT_POTION_AWKWARD, 'water bottle + nether wart -> awkward');
+  const effects: Array<[number, number]> = [
+    [B.IT_SUGAR, B.IT_POTION_SPEED], [B.IT_MELON_SLICE, B.IT_POTION_HEAL],
+    [B.IT_GOLDEN_CARROT, B.IT_POTION_REGEN], [B.IT_BLAZE_POWDER, B.IT_POTION_STRENGTH],
+    [B.IT_FLESH, B.IT_POTION_POISON],
+  ];
+  for (const [ing, out] of effects) {
+    check(BR.brewResultOf(B.IT_POTION_AWKWARD, ing) === out, `awkward + ${ing} -> ${out}`);
+  }
+  check(BR.brewResultOf(B.IT_POTION_POISON, B.IT_GUNPOWDER) === B.IT_SPLASH_POISON, 'poison + gunpowder -> splash poison');
+  check(BR.brewResultOf(B.IT_WATER_BOTTLE, B.IT_SUGAR) === null, 'sugar on plain water bottle does nothing');
+  check(BR.brewResultOf(B.IT_POTION_HEAL, B.IT_NETHER_WART) === null, 'nether wart on a finished potion does nothing');
+  check(BR.isBrewIngredient(B.IT_NETHER_WART) && !BR.isBrewIngredient(B.IT_BREAD), 'ingredient whitelist');
+  check(BR.BOTTLE_ITEMS.has(B.IT_WATER_BOTTLE) && BR.BOTTLE_ITEMS.has(B.IT_POTION_AWKWARD)
+    && !BR.BOTTLE_ITEMS.has(B.IT_BREAD), 'bottle slot accepts bottles and potions only');
+  // 瓶位筛选：只对能反应的瓶位生效（其余瓶不消耗、不变质）
+  const slots = [{ type: B.IT_WATER_BOTTLE }, { type: B.IT_POTION_HEAL }, null];
+  const act = BR.brewActiveSlots(slots, B.IT_NETHER_WART);
+  check(act.length === 1 && act[0] === 0, 'only the water bottle reacts to nether wart');
+  // 新物品注册与药水数值（官方剧毒 I 0:45）
+  const poison = B.ITEMS[B.IT_POTION_POISON];
+  check(!!poison && poison.effects?.[0]?.id === 'poison' && poison.effects[0].seconds === 45 && poison.maxStack === 1,
+    'potion of poison: 0:45 poison I, stack 1');
+  check(!!B.ITEMS[B.IT_NETHER_WART] && !!B.ITEMS[B.IT_BLAZE_POWDER] && !!B.ITEMS[B.IT_POTION_AWKWARD],
+    'brewing items registered (nether wart / blaze powder / awkward potion)');
+}
+// —— P0 回归（D62）：ID > 255 的物品必须能通过槽位校验并往返（旧实现写死 255 → 整档被判损坏）——
+{
+  for (const t of [274, 282, 291, 294, 305, 308]) {
+    const enc = SD.serializeSlot({ type: t, count: 1 });
+    const dec = SD.deserializeSlot(enc);
+    check(!!dec && dec.type === t && dec.count === 1, `slot roundtrip keeps item id ${t} (> 255)`);
+  }
+  check(SD.deserializeSlot([1000, 1]) === null, 'ids above the slot bound are still rejected');
+  check(SD.deserializeSlot([1, 0]) === null, 'count 0 rejected');
+}
 console.log(`GAMEPLAY CONTRACTS PASS: ${checks} checks`);

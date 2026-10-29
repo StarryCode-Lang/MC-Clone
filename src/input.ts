@@ -84,7 +84,7 @@ document.addEventListener('pointerlockchange', () => {
     enterGameInput();
   } else {
     releaseGameInput(false);
-    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || globalThis.__furnaceOpen || enchantingOpen || anvilOpen || grindstoneOpen || dead || mapOpen) ? 'none' : 'flex';
+    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || globalThis.__furnaceOpen || globalThis.__brewOpen || enchantingOpen || anvilOpen || grindstoneOpen || dead || mapOpen) ? 'none' : 'flex';
     if (!invOpen) {
       const bp = document.getElementById('btnPlay');
       if (bp) {

@@ -119,12 +119,8 @@ export const RECIPES: Recipe[] = [
   shaped(['II', 'II'], { I: IT_IRON_INGOT }, DOOR_IRON, 1),                              // 铁门：锭4→1（官方）
   shaped([' I ', 'CCC'], { I: IT_STICK, C: COBBLE }, BREWING_STAND, 1),                  // 酿造台（官方烈焰棒 → 木棍边界）
   shaped(['G', 'G', 'G'], { G: GLASS }, IT_GLASS_BOTTLE, 3),                             // 玻璃瓶：玻璃3→3（官方 V 形即竖排）
-  shapeless([IT_WATER_BOTTLE, IT_MELON_SLICE], IT_POTION_HEAL, 1),                       // 治疗（官方闪烁西瓜 → 西瓜片边界）
-  shapeless([IT_WATER_BOTTLE, IT_GOLDEN_CARROT], IT_POTION_REGEN, 1),                    // 再生（官方金胡萝卜 ✓）
-  shapeless([IT_WATER_BOTTLE, IT_SUGAR], IT_POTION_SPEED, 1),                            // 速度（官方糖 ✓）
-  shapeless([IT_WATER_BOTTLE, IT_GOLD_INGOT], IT_POTION_STRENGTH, 1),                    // 力量（官方烈焰粉 → 金锭边界）
-  shapeless([IT_WATER_BOTTLE, IT_FLESH], IT_SPLASH_POISON, 1),
-  shapeless([IT_LEATHER, IT_LEATHER, IT_LEATHER], IT_SADDLE, 1),                           // 鞍（官方无合成 → 皮革×3 边界）                           // 喷溅剧毒（官方蜘蛛眼+火药 → 腐肉替代边界）
+  // D62：药水链改由酿造台产出（brew.ts），工作台的 5 条药水快捷配方已移除（对齐官方酿造树）
+  shapeless([IT_LEATHER, IT_LEATHER, IT_LEATHER], IT_SADDLE, 1),                           // 鞍（官方无合成 → 皮革×3 边界）
   shaped(['F', 'S', 'E'], { F: IT_FLINT, S: IT_STICK, E: IT_FEATHER }, IT_ARROW, 4),     // 箭：燧石/木棍/羽毛 竖排
   shaped(['PPP', 'BBB', 'PPP'], { P: PLANKS, B: IT_BOOK }, BOOKSHELF),                   // 书架：板6 + 书3
   shapeless([IT_GLOWSTONE_DUST, IT_GLOWSTONE_DUST, IT_GLOWSTONE_DUST, IT_GLOWSTONE_DUST], GLOWSTONE, 1), // 荧石：粉×4 无序

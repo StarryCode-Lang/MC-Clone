@@ -20,6 +20,15 @@ export interface FurnaceSave {
   xp?: number;
 }
 
+/** 酿造台状态：3 个瓶位 + 材料 + 燃料（烈焰粉堆）+ 剩余燃料次数 + 当前酿造进度（秒）。 */
+export interface BrewSave {
+  b: Array<ItemStack | null>;
+  i: ItemStack | null;
+  f: ItemStack | null;
+  uses: number;
+  prog: number;
+}
+
 export interface EntityLike {
   type: string;
   pos: { x: number; y: number; z: number };
@@ -53,6 +62,8 @@ export type SerializedSlot =
   | [type: number, count: number, dur: number]
   | [type: number, count: number, dur: number | null, ench: number[]];
 export type SerializedFurnace = [SerializedSlot, SerializedSlot, SerializedSlot, number, number, number, number?];
+/** 酿造台快照：[瓶0, 瓶1, 瓶2, 材料, 燃料, 剩余燃料次数, 进度秒]。 */
+export type SerializedBrew = [SerializedSlot, SerializedSlot, SerializedSlot, SerializedSlot, SerializedSlot, number, number];
 /** 状态效果快照：[id, amplifier, 剩余秒]。吸收点数不单独存——重载按等级恢复满额（官方存 AbsorptionAmount，此处简化）。 */
 export type SerializedEffect = [id: string, amp: number, seconds: number];
 /** 实体快照。长度语义：6 = 基础；7 = 基础 + flags；8 = 基础 + 村民 home；9 = 基础 + home + flags；
@@ -101,6 +112,8 @@ export interface SaveData {
   edits?: Record<string, number[]>;
   chests?: Record<string, SerializedSlot[]>;
   furnaces?: Record<string, SerializedFurnace>;
+  /** 酿造台状态（ver 3 可选；键 'x,y,z' → 快照。旧档缺省 = 无记录）。 */
+  brews?: Record<string, SerializedBrew>;
   /** 展示框内容物（ver 3 可选；键 'x,y,z' → 物品 ID。旧档缺省 = 全空）。 */
   frames?: Record<string, number>;
   /** 地图标记（ver 3 可选；世界坐标 + 可选名字。旧档缺省 = 无标记）。 */

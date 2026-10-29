@@ -2,7 +2,8 @@
 // 模拟 chunkEdits Map → serialize → JSON → deserialize → Map 的完整往返，
 // 并校验物品栏 / 箱子内容物 / 熔炉状态 / 实体快照编解码。Node >=23.6 原生类型剥离。
 const { serializeEdits, deserializeEdits, serializeSlots, deserializeSlots,
-  serializeFurnaces, deserializeFurnaces, serializeEntities, deserializeEntities,
+  serializeFurnaces, deserializeFurnaces, serializeBrews, deserializeBrews,
+  serializeEntities, deserializeEntities,
   serializeEffects, deserializeEffects,
   validateSaveData, migrateSaveData } = await import('../src/savedata.ts');
 const { createSaveBackup, parseSaveBackup } = await import('../src/save_backup.ts');
@@ -404,6 +405,40 @@ else console.log('PASS full save snapshot (JSON-stable, ver 2)');
     && !!villager && villager.sheared === true && villager.home && villager.home.x === 6;
   if (!ok9) fail('sheared flag roundtrip');
   else console.log('PASS sheared flag roundtrip (len 7 / 9, sheep and villager+home)');
+}
+
+/* —— D62：酿造台状态往返 + 药水（ID 294）等 >255 物品的槽位校验 —— */
+{
+  const map = new Map([
+    ['10,64,-3', { b: [{ type: 291, count: 1 }, { type: 307, count: 1 }, null], i: { type: 305, count: 3 }, f: { type: 306, count: 2 }, uses: 17, prog: 8.5 }],
+  ]);
+  const raw = serializeBrews(map);
+  const back = deserializeBrews(JSON.parse(JSON.stringify(raw)));
+  const st = back.get('10,64,-3');
+  const okBrew = !!st && st.b[0]?.type === 291 && st.b[1]?.type === 307 && st.b[2] === null
+    && st.i?.type === 305 && st.i.count === 3 && st.f?.type === 306 && st.uses === 17 && Math.abs(st.prog - 8.5) < 1e-9;
+  if (!okBrew) fail('brew state roundtrip');
+  else console.log('PASS brew state roundtrip (bottles/ingredient/fuel/uses/progress)');
+
+  const brewSave = { ...validCursorSave, ver: 3, brews: raw };
+  if (!validateSaveData(brewSave)) fail('brews field rejected by schema');
+  const badBrews = [
+    { ...brewSave, brews: { '10,64,-3': [0, 0, 0, 0, 0, 17] } },              // 长度 6
+    { ...brewSave, brews: { '10,64,-3': [0, 0, 0, 0, 0, -1, 0] } },           // 负数次数
+    { ...brewSave, brews: { 'not-a-key': [0, 0, 0, 0, 0, 1, 0] } },           // 坏坐标
+    { ...brewSave, brews: { '10,64,-3': [0, 0, 0, 0, 0, 1, 0, 9] } },         // 长度 8
+  ];
+  if (badBrews.some(validateSaveData)) fail('malformed brews accepted');
+  else console.log('PASS brews schema (valid accepted, malformed rejected)');
+
+  // >255 的物品 ID 必须能通过槽位校验（P0：旧实现写死 255 → 含药水/染料的整档被判损坏）
+  const highIds = [274, 282, 291, 294, 305, 306, 308];
+  const enc = serializeSlots(highIds.map(t => ({ type: t, count: 1 })));
+  const dec = deserializeSlots(enc, highIds.length);
+  const okHigh = dec.every((s, i) => s && s.type === highIds[i]);
+  const highSave = { ...validCursorSave, ver: 3, inv: enc.concat(new Array(9 - enc.length).fill(0)) };
+  if (!okHigh || !validateSaveData(highSave)) fail('item ids > 255 in slots');
+  else console.log('PASS slot ids above 255 (dyes/potions/brewing items survive schema)');
 }
 
 if (!ok) process.exit(1);

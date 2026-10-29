@@ -25,6 +25,7 @@ import {
   IT_DYE_YELLOW, IT_FEATHER, IT_FLESH, IT_GUNPOWDER, IT_LEATHER, IT_MUTTON_COOKED, IT_MUTTON_RAW, IT_PORK_RAW, IT_POTATO,
   IT_SEEDS, IT_STEAK, IT_PORKCHOP, IT_WHEAT,
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
+  IT_NETHER_WART, IT_BLAZE_POWDER,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
   WOOL_LIME, WOOL_MAGENTA, WOOL_ORANGE, WOOL_PINK, WOOL_PURPLE, WOOL_RED, WOOL_WHITE, WOOL_YELLOW,
 } from './blocks';
@@ -249,6 +250,9 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
     case 'witch':                                                  // 官方掉落池简化：玻璃瓶/糖（/w/Witch）
       add(IT_GLASS_BOTTLE, 0, 2);
       add(IT_SUGAR, 0, 2);
+      // D62 边界：本项目无下界维度，酿造材料（下界疣/烈焰粉）只能由女巫提供
+      add(IT_NETHER_WART, 0, 1);
+      add(IT_BLAZE_POWDER, 0, 2);
       break;
     case 'snowgolem': add(IT_SNOWBALL, 0, 2); break;               // 官方 0–2 雪球
     case 'boat': add(PLANKS, 5, 5, false); break;                  // 船被破坏掉 5 木板（官方）

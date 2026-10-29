@@ -23,6 +23,7 @@ import { locked } from './input';
 import { showToast } from './creative';
 import { camDir, updateInteraction } from './interaction';
 import { updateFurnaces } from './furnace';
+import { updateBrews, refreshBrewPanel } from './brew';
 import { updateEffects } from './effects';
 import { updateXpUI } from './experience';
 import { updateChestLid } from './chest_lid';
@@ -193,6 +194,8 @@ function animate() {
   if (simulationActive) {
     updateMobs(dt);
     updateFurnaces(dt); // 熔炉实时冶炼（暂停时停止）
+    updateBrews(dt);    // 酿造台实时酿造（D62；暂停时停止）
+    refreshBrewPanel(); // 酿造面板 10Hz 重绘（未打开时直接返回）
     updateFluid(dt);    // 简化流体 tick（有界队列；仅玩家改动触发，世界生成不受影响）
     updateCrops(dt);    // 耕地湿度 / 作物生长 tick（登记制有界批处理；暂停时停止）
     updateRedstone(dt); // 红石网络重算 + 按钮计时（有界预算；暂停时停止）

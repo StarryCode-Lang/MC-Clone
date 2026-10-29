@@ -67,15 +67,15 @@ if (IS_TOUCH) {
         bottom:max(46px, calc(env(safe-area-inset-bottom) + 44px)); }
       #status { transform:translateX(-50%) scale(.82); transform-origin:bottom center;
         bottom:max(70px, calc(env(safe-area-inset-bottom) + 66px)); }
-      #invPanel, #chestPanel, #craftPanel, #furnacePanel, #enchantPanel, #anvilPanel, #grindstonePanel { width:calc(100vw - 12px); max-width:calc(100vw - 12px);
+      #invPanel, #chestPanel, #craftPanel, #furnacePanel, #brewPanel, #enchantPanel, #anvilPanel, #grindstonePanel { width:calc(100vw - 12px); max-width:calc(100vw - 12px);
         max-height:calc(100vh - 12px); box-sizing:border-box; padding:56px 8px 12px; overflow:auto; }
       #invGrid { grid-template-columns:repeat(6, 42px); gap:3px; }
       #invGrid .invSlot { width:40px; height:40px; }
       #invGrid .invSlot canvas { width:36px; height:36px; }
-      #chestGrid, #chestInvRow, #furnacePanel > div[style*="grid-template-columns"] {
+      #chestGrid, #chestInvRow, #furnacePanel > div[style*="grid-template-columns"], #brewPanel > div[style*="grid-template-columns"] {
         grid-template-columns:repeat(9, 36px) !important; gap:2px !important; }
-      #chestGrid .invSlot, #chestInvRow .invSlot, #furnacePanel .invSlot { width:34px; height:34px; }
-      #chestGrid .invSlot canvas, #chestInvRow .invSlot canvas, #furnacePanel .invSlot canvas { width:30px; height:30px; }
+      #chestGrid .invSlot, #chestInvRow .invSlot, #furnacePanel .invSlot, #brewPanel .invSlot { width:34px; height:34px; }
+      #chestGrid .invSlot canvas, #chestInvRow .invSlot canvas, #furnacePanel .invSlot canvas, #brewPanel .invSlot canvas { width:30px; height:30px; }
       #craftList { min-width:0; width:100%; }
       .tbtn { min-width:54px; height:54px; font-size:12px; }
       #joyBase { bottom:max(80px, calc(env(safe-area-inset-bottom) + 62px)); }
@@ -335,7 +335,7 @@ if (IS_TOUCH) {
     if (anyModalOpen()) clearActions();
     refreshTouchUI();
   });
-  for (const id of ['invPanel', 'craftPanel', 'chestPanel', 'furnacePanel', 'enchantPanel', 'anvilPanel', 'grindstonePanel', 'mapOverlay']) {
+  for (const id of ['invPanel', 'craftPanel', 'chestPanel', 'furnacePanel', 'brewPanel', 'enchantPanel', 'anvilPanel', 'grindstonePanel', 'mapOverlay']) {
     const el = document.getElementById(id);
     if (el) modalObserver.observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
   }

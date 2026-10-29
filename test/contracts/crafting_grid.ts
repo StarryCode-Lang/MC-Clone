@@ -160,13 +160,13 @@ const EXPECTED: Array<[number, number]> = [
   [B.IT_DIAMOND_HELMET, 1], [B.IT_DIAMOND_CHESTPLATE, 1], [B.IT_DIAMOND_LEGGINGS, 1], [B.IT_DIAMOND_BOOTS, 1],
   // —— Day22 食物深度 3 条（南瓜派/蛋糕/金胡萝卜）——
   [B.IT_PUMPKIN_PIE, 1], [B.IT_CAKE, 1], [B.IT_GOLDEN_CARROT, 1],
-  // —— 批 F（D31-34）10 条：TNT/木门×3/铁门/酿造台/玻璃瓶×3/药水×5/喷溅 ——
+  // —— 批 F（D31-34）：TNT/木门×3/铁门/酿造台/玻璃瓶×3 ——
+  // D62：5 条药水快捷配方移出工作台（改由酿造台产出，见 src/brew_rules.ts）
   [B.TNT, 1], [B.DOOR_WOOD, 3], [B.DOOR_IRON, 1], [B.BREWING_STAND, 1],
-  [B.IT_GLASS_BOTTLE, 3], [B.IT_POTION_HEAL, 1], [B.IT_POTION_REGEN, 1], [B.IT_POTION_SPEED, 1],
-  [B.IT_POTION_STRENGTH, 1], [B.IT_SPLASH_POISON, 1],
+  [B.IT_GLASS_BOTTLE, 3],
   [B.IT_SADDLE, 1], // 批 G：鞍（皮革×3）
 ];
-check(RECIPES.length === 112, `recipe count preserved: 112 (…+批F 10+批G 1) (got ${RECIPES.length})`);
+check(RECIPES.length === 107, `recipe count preserved: 107 (…+批F 5+批G 1；D62 药水 -5) (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -340,7 +340,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 112, 'recipe book lists every recipe (unlock simplified to all-visible)');
+  check(book.count === RECIPES.length && book.count === 107, 'recipe book lists every recipe (unlock simplified to all-visible; D62 药水 -5)');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');

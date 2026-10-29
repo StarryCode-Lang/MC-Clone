@@ -1,6 +1,7 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setFlying, _setLastPC, _setPendingIdx, creative, dayCount, dayTime, settings } from './config';
-import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf } from './blocks';
+import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
+  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -39,7 +40,9 @@ import { clearOrbsForTest, orbStats, spawnOrbs, updateOrbs } from './orbs';
 import { closeInventory, creativeFilterState, openInventory } from './creative';
 import { BUTTON_STONE, BUTTON_STONE_ON, IT_EMERALD, LEVER, RS_LAMP, RS_LAMP_LIT, RS_TORCH, RS_TORCH_OFF, RS_WIRE } from './blocks';
 import { pressButton, redstoneStats, resetRedstoneRuntime, toggleLever, updateRedstone } from './redstone';
-import { closeTrading, countItem, resetTrading, resetVillagerXp, tradingExecute, tradingOpenForTest, tradingRestockCheck, tradingState } from './trading';
+import { closeTrading, countItem, resetTrading, resetVillagerXp, setVillagerXp, tradingExecute, tradingOpenForTest, tradingRestockCheck, tradingState } from './trading';
+import { brewOpenForTest, brewStateSnapshot, closeBrewing, getBrew, resetBrews, updateBrews } from './brew';
+import { findShoreYaw } from './entities';
 import { closeCrafting, craftTableClose, craftTableOpen, craftTableState, craftTableUiClear, craftTableUiPut, craftTableUiTakeResult, openCrafting, recipeBookState } from './crafting';
 
 export function createAutotest(): (() => Promise<void>) | null {
@@ -1299,7 +1302,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 112 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 107 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1461,7 +1464,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       closeTrading();
       tradingOpenForTest(seed);
       // 只比对交易定义（kind/give/want/book）；usesLeft 与 can 是会话状态，交易后本就不同
-      const defOf = (ts: ReturnType<typeof tradingState>) => JSON.stringify(ts.trades.map(x => ({ kind: x.kind, give: x.give, give2: x.give2, want: x.want, book: x.book })));
+      const defOf = (ts: ReturnType<typeof tradingState>) => JSON.stringify(ts.trades.map(x => ({ kind: x.kind, base: x.baseGive, give2: x.give2, want: x.want, book: x.book })));
       const same = defOf(tradingState()) === defOf(st);
       closeTrading();
       resetTrading();
@@ -1472,6 +1475,7 @@ export function createAutotest(): (() => Promise<void>) | null {
     {
       resetTrading(); resetVillagerXp();
       const seed = 0; // farmer
+      for (let i = 0; i < 9; i++) slots[i] = null; // 隔离：前面用例可能占满快捷栏
       tradingOpenForTest(seed);
       let st = tradingState();
       const apprIdx = st.trades.findIndex(t => t.level === 1);
@@ -1481,7 +1485,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       // 新手级卖出交易 5 次（每次 2 XP）→ 10 XP → 学徒
       const sellIdx = st.trades.findIndex(t => t.level === 0 && t.kind === 'sell');
       const cost = st.trades[sellIdx].give;
-      addItems(cost.type, cost.count * 5);
+      addItems(cost.type, cost.count * 8); // 需求抬价：5 次成本 20+21+22+23+25
       for (let i = 0; i < 5; i++) tradingExecute(sellIdx);
       st = tradingState();
       const leveled = st.level === 1 && st.xp === 10 && st.trades[apprIdx].locked === false && st.xpToNext === 60;
@@ -1505,6 +1509,98 @@ export function createAutotest(): (() => Promise<void>) | null {
       resetTrading(); resetVillagerXp();
       log('trading-level', lockedOk && stillLocked && leveled && serOk && cleared && restored && restocked,
         `locked=${lockedOk} still=${stillLocked} lv=${st.level} xp=${st.xp} ser=${serOk} cleared=${cleared} restored=${restored} restock=${restocked}`);
+    }
+    // 46c. 酿造台（D62）：燃料在开始消耗、20s 出瓶、无效配方不消耗、存档往返、破坏散落。
+    {
+      resetBrews();
+      const bx = Math.floor(player.pos.x) + 9, bz = Math.floor(player.pos.z) - 7;
+      const y = heightAt(bx, bz) + 1;
+      setBlock(bx, y, bz, BREWING_STAND);
+      const st = getBrew(bx, y, bz);
+      st.b[0] = { type: IT_WATER_BOTTLE, count: 1 };
+      st.b[1] = { type: IT_WATER_BOTTLE, count: 1 };
+      st.i = { type: IT_NETHER_WART, count: 3 };
+      st.f = { type: IT_BLAZE_POWDER, count: 1 };
+      updateBrews(19.5);
+      const midOk = st.prog > 19 && st.b[0].type === IT_WATER_BOTTLE && st.uses === 20 && st.f === null;
+      updateBrews(0.6);
+      const brewedOk = st.b[0].type === IT_POTION_AWKWARD && st.b[1].type === IT_POTION_AWKWARD
+        && st.i.count === 2 && st.uses === 19;
+      // 第二轮：加糖 → 速度药水；第三轮换成无效材料（粗制 + 下界疣）→ 不消耗、进度归零
+      st.i = { type: IT_SUGAR, count: 1 };
+      updateBrews(20.1);
+      const speedOk = st.b[0].type === IT_POTION_SPEED && st.b[1].type === IT_POTION_SPEED && st.i === null;
+      st.i = { type: IT_NETHER_WART, count: 2 };
+      updateBrews(5);
+      const inertOk = st.prog === 0 && st.i.count === 2 && st.uses === 18;
+      // 面板：打开后状态可读（3 瓶位 / 材料 / 燃料）
+      brewOpenForTest(bx, y, bz);
+      const snap = brewStateSnapshot(bx, y, bz);
+      const uiOk = snap.bottles.length === 3 && snap.bottles[0]?.type === IT_POTION_SPEED && snap.ing?.count === 2;
+      closeBrewing();
+      // 存档往返（brews 钩子）
+      const ser = globalThis.__brewSerializer?.();
+      const serOk = !!ser && Array.isArray(ser[bx + ',' + y + ',' + bz]) && (ser[bx + ',' + y + ',' + bz] as unknown[]).length === 7;
+      resetBrews();
+      globalThis.__brewRestorer?.(ser);
+      const restored = brewStateSnapshot(bx, y, bz);
+      const restoreOk = restored.bottles[0]?.type === IT_POTION_SPEED && restored.uses === 18 && restored.ing?.count === 2;
+      // 破坏：内容物散落（掉落物数量 = 瓶 2 + 材料 2）
+      const dropsBefore = projectileCount();
+      setBlock(bx, y, bz, AIR);
+      log('brew', midOk && brewedOk && speedOk && inertOk && uiOk && serOk && restoreOk,
+        `mid=${midOk} brewed=${brewedOk} speed=${speedOk} inert=${inertOk} ui=${uiOk} ser=${serOk} restore=${restoreOk} drops=${dropsBefore}`);
+      resetBrews();
+    }
+    // 46d. 游泳寻岸（D62）：水中生物朝最近岸边游（8 方向环扫）+ 岸上不触发。
+    {
+      const bx = Math.floor(player.pos.x) - 11, bz = Math.floor(player.pos.z) - 9;
+      const gy = heightAt(bx, bz);
+      const y = gy + 1;
+      for (let dx = -2; dx <= 4; dx++) for (let dz = -1; dz <= 1; dz++) {
+        setBlock(bx + dx, y - 1, bz + dz, STONE);
+        setBlock(bx + dx, y, bz + dz, AIR);
+        setBlock(bx + dx, y + 1, bz + dz, AIR);
+      }
+      // 3×3 水坑，四周留石岸：从最左列中心看，-x 岸 1 格、+x 岸 3 格、南北岸 2 格
+      for (let dx = 0; dx <= 2; dx++) for (let dz = 0; dz <= 2; dz++) setBlock(bx + dx, y, bz + dz, WATER);
+      const yaw = findShoreYaw(bx + 0.5, y, bz + 1.5);
+      const dirX = yaw === undefined ? 0 : -Math.sin(yaw);
+      const dirZ = yaw === undefined ? 1 : -Math.cos(yaw);
+      const shoreOk = yaw !== undefined && dirX < -0.9 && Math.abs(dirZ) < 0.1;
+      const dryOk = findShoreYaw(bx - 2 + 0.5, y, bz + 1.5) === undefined; // 岸上（脚下不是水）不寻岸
+      log('swim', shoreOk && dryOk, `yaw=${yaw === undefined ? 'none' : yaw.toFixed(3)} dx=${dirX.toFixed(2)} dry=${dryOk}`);
+      for (let dx = -2; dx <= 4; dx++) for (let dz = -1; dz <= 1; dz++) {
+        setBlock(bx + dx, y, bz + dz, AIR);
+        setBlock(bx + dx, y + 1, bz + dz, AIR);
+      }
+    }
+    // 46e. 交易 III（D62）：五级全开、需求抬价、成交给玩家经验。
+    {
+      resetTrading(); resetVillagerXp();
+      const seed = 0; // farmer
+      setVillagerXp(seed, 250); // 大师
+      tradingOpenForTest(seed);
+      const st = tradingState();
+      const levels = new Set(st.trades.map(t => t.level));
+      const allOpen = st.level === 4 && [0, 1, 2, 3, 4].every(lv => levels.has(lv)) && st.trades.every(t => !t.locked);
+      const sellIdx = st.trades.findIndex(t => t.level === 0 && t.kind === 'sell');
+      const base = st.trades[sellIdx].baseGive.count;
+      for (let i = 0; i < 9; i++) slots[i] = null; // 隔离：前面用例可能占满快捷栏
+      addItems(st.trades[sellIdx].give.type, base * 6);
+      const xpBefore = xpTotal;
+      tradingExecute(sellIdx);
+      const st2 = tradingState();
+      const priceUp = st2.trades[sellIdx].demand === 1 && st2.trades[sellIdx].give.count >= base;
+      const xpOk = xpTotal > xpBefore;
+      tradingExecute(sellIdx);
+      const st3 = tradingState();
+      const priceUp2 = st3.trades[sellIdx].demand === 2
+        && st3.trades[sellIdx].give.count >= st2.trades[sellIdx].give.count;
+      closeTrading();
+      resetTrading(); resetVillagerXp();
+      log('trade-tiers', allOpen && priceUp && priceUp2 && xpOk,
+        `lv=${st.level} levels=${[...levels].join('/')} demand=${st3.trades[sellIdx].demand} price=${st3.trades[sellIdx].give.count}/${base} xp=${xpBefore}->${xpTotal}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

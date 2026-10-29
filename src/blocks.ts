@@ -151,6 +151,10 @@ export const IT_GLASS_BOTTLE = 290, IT_WATER_BOTTLE = 291;
 export const IT_POTION_HEAL = 292, IT_POTION_REGEN = 293, IT_POTION_SPEED = 294, IT_POTION_STRENGTH = 295;
 export const IT_SPLASH_POISON = 296;
 export const IT_SADDLE = 301;
+// —— D62 酿造链物品（只能追加在末尾）——
+// 下界疣/烈焰粉：本项目无下界维度，来源为女巫掉落（边界，见 alignment）；烈焰粉兼作酿造台燃料。
+export const IT_NETHER_WART = 305, IT_BLAZE_POWDER = 306;
+export const IT_POTION_AWKWARD = 307, IT_POTION_POISON = 308;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -382,6 +386,12 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_POTION_STRENGTH]: { name: '力量药水', en: 'Potion of Strength', kind: 'potionStrength', col: 0x932423, noMine: true, maxStack: 1, food: 0, sat: 0,
     effects: [{ id: 'strength', chance: 1, seconds: 180, amp: 0 }] }, // 官方力量 I 3:00
   [IT_SPLASH_POISON]: { name: '喷溅型剧毒', en: 'Splash Potion of Poison', kind: 'potionSplash', col: 0x4e9331, noMine: true, maxStack: 1 },
+  // —— D62 酿造链：下界疣 / 烈焰粉（燃料 + 力量材料）/ 粗制的药水 / 剧毒药水 ——
+  [IT_NETHER_WART]: { name: '下界疣', en: 'Nether Wart', kind: 'wart', col: 0x8c1a1a, noMine: true },
+  [IT_BLAZE_POWDER]: { name: '烈焰粉', en: 'Blaze Powder', kind: 'blazePowder', col: 0xf0a020, noMine: true },
+  [IT_POTION_AWKWARD]: { name: '粗制的药水', en: 'Awkward Potion', kind: 'potionAwkward', col: 0x7a4ab0, noMine: true, maxStack: 1, food: 0, sat: 0 },
+  [IT_POTION_POISON]: { name: '剧毒药水', en: 'Potion of Poison', kind: 'potionPoison', col: 0x4e9331, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'poison', chance: 1, seconds: 45, amp: 0 }] }, // 官方剧毒 I 0:45
   [IT_SADDLE]: { name: '鞍', en: 'Saddle', kind: 'saddle', col: 0x8a5a2a, noMine: true, maxStack: 1 },
   // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——
   // 官方数值出处：minecraft.wiki/w/Beetroot（甜菜根恢复 1 饥饿 / 0.4 饱和度）、

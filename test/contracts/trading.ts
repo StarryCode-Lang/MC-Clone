@@ -27,7 +27,8 @@ const entryPath = path.join(tmpDir, 'trading_contracts_entry.ts');
 writeFileSync(entryPath, `export * from '../../src/trading';
 export { IT_WHEAT, IT_POTATO, IT_CARROT, IT_BEETROOT, IT_EMERALD, IT_BREAD, IT_PAPER, IT_BOOK,
   IT_ENCH_BOOK, BOOKSHELF, IT_SHEARS, WOOL_WHITE, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, STONE,
-  PUMPKIN, IT_PUMPKIN_PIE, IT_APPLE, IT_BONE_MEAL, IT_DYE_GRAY, IT_DYE_BLACK, IT_DYE_LIGHT_BLUE, IT_DYE_LIME } from '../../src/blocks';
+  PUMPKIN, IT_PUMPKIN_PIE, IT_APPLE, IT_BONE_MEAL, IT_DYE_GRAY, IT_DYE_BLACK, IT_DYE_LIGHT_BLUE, IT_DYE_LIME,
+  MELON, GLASS, CANDLE, BED, IT_DYE_YELLOW, IT_DYE_BROWN, IT_GOLDEN_CARROT, IT_MELON_SLICE } from '../../src/blocks';
 `);
 
 const BANNER = `
@@ -76,7 +77,9 @@ const B = M as unknown as Record<string, number>;
 let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
 
-const { NOVICE_TRADES, pickTrades, professionOf, canTrade, executeTrade, enchantedBookPrice, PROFESSIONS } = M;
+const { NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MASTER_TRADES, TIERED_TRADES,
+  pickTrades, professionOf, canTrade, executeTrade, enchantedBookPrice, tradePrice, PRICE_MULTIPLIER,
+  MAX_TRADE_LEVEL, levelForXp, PROFESSIONS } = M;
 
 /* —— 1. 交易表逐条数值（wiki）—— */
 {
@@ -128,7 +131,11 @@ const { NOVICE_TRADES, pickTrades, professionOf, canTrade, executeTrade, enchant
     const appr = trades.filter(t => t.level === 1);
     check(novice.length <= 4, 'novice trade count bounded for seed ' + seed);
     check(appr.length === 2, 'apprentice offers exactly 2 trades for seed ' + seed);
-    check(trades.every(t => t.level === 0 || t.level === 1), 'only implemented levels are offered');
+    check(trades.every(t => t.level >= 0 && t.level <= MAX_TRADE_LEVEL), 'only implemented levels are offered');
+    // D62：老手/专家/大师每级最多 2 条（官方每级 2 条；池为空时该级 0 条）
+    for (let lv = 2; lv <= 4; lv++) {
+      check(trades.filter(t => t.level === lv).length <= 2, `level ${lv} offers at most 2 trades`);
+    }
     check(trades.some(t => t.kind === 'sell') && trades.some(t => t.kind === 'buy'),
       'both directions present for seed ' + seed);
   }
@@ -232,6 +239,45 @@ const { NOVICE_TRADES, pickTrades, professionOf, canTrade, executeTrade, enchant
   // 新手级经验列（官方 Villager experience）
   check(NOVICE_TRADES.farmer.every(t => t.xp === (t.kind === 'sell' ? 2 : 1)), 'novice farmer xp 2 / 1');
   check(NOVICE_TRADES.librarian.every(t => t.xp === (t.kind === 'sell' ? 2 : 1)), 'novice librarian xp 2 / 1');
+}
+
+/* —— 7. D62：老手/专家/大师表 + 价格浮动 + 等级门槛 —— */
+{
+  check(MAX_TRADE_LEVEL === 4, 'all five villager levels implemented');
+  check(levelForXp(0) === 0 && levelForXp(10) === 1 && levelForXp(70) === 2 && levelForXp(150) === 3 && levelForXp(250) === 4,
+    'level thresholds 0/10/70/150/250');
+  for (const prof of PROFESSIONS) {
+    const tiers = TIERED_TRADES[prof];
+    check(tiers.length === 5, `five tier tables for ${prof}`);
+    for (let lv = 0; lv < 5; lv++) {
+      for (const t of tiers[lv]) {
+        check(t.level === lv, `${prof} tier ${lv} entries carry the right level`);
+        check(t.xp > 0 && t.maxUses > 0, `${prof} tier ${lv} has xp and uses`);
+        check(t.give.count > 0 && t.want.count > 0, `${prof} tier ${lv} has non-empty stacks`);
+      }
+    }
+  }
+  // wiki 逐条数值（Farmer/Librarian/Shepherd 的 Journeyman/Expert/Master 行）
+  check(JOURNEYMAN_TRADES.farmer[0].give.count === 4 && JOURNEYMAN_TRADES.farmer[0].give.type === B.MELON
+    && JOURNEYMAN_TRADES.farmer[0].maxUses === 12 && JOURNEYMAN_TRADES.farmer[0].xp === 20, 'farmer journeyman: 4 melon -> 1 emerald (12/20)');
+  check(JOURNEYMAN_TRADES.librarian.some(t => t.give.type === B.IT_EMERALD && t.give.count === 1 && t.want.type === B.GLASS && t.want.count === 4),
+    'librarian journeyman: 1 emerald -> 4 glass');
+  check(JOURNEYMAN_TRADES.shepherd.some(t => t.give.type === B.IT_DYE_YELLOW && t.give.count === 12 && t.maxUses === 16 && t.xp === 20),
+    'shepherd journeyman: 12 yellow dye -> emerald (16/20)');
+  check(JOURNEYMAN_TRADES.shepherd.some(t => t.give.type === B.IT_EMERALD && t.give.count === 3 && t.want.type === B.BED),
+    'shepherd journeyman: 3 emerald -> bed');
+  check(EXPERT_TRADES.shepherd.some(t => t.give.type === B.IT_DYE_BROWN && t.xp === 30), 'shepherd expert: brown dye (30 xp)');
+  check(MASTER_TRADES.farmer.some(t => t.give.type === B.IT_EMERALD && t.give.count === 3 && t.want.type === B.IT_GOLDEN_CARROT && t.want.count === 3),
+    'farmer master: 3 emerald -> 3 golden carrot');
+  check(MASTER_TRADES.librarian.some(t => t.give.count === 3 && t.want.type === B.CANDLE), 'librarian master: 3 emerald -> candle');
+  // 价格浮动：只涨不降、下限 1、上限堆叠上限
+  check(PRICE_MULTIPLIER === 0.05, 'price multiplier 0.05');
+  check(tradePrice(20, 0) === 20, 'demand 0 keeps base price');
+  check(tradePrice(20, 10) === 30, 'demand 10 raises 20 -> 30 (0.05 multiplier)');
+  check(tradePrice(1, 64) >= 1, 'price never drops below 1');
+  check(tradePrice(20, -5) === 20, 'negative demand never discounts');
+  check(tradePrice(20, 1000) === tradePrice(20, 64), 'demand is clamped at 64');
+  check(tradePrice(20, 10) > tradePrice(20, 5), 'higher demand is strictly more expensive');
 }
 
 rmSync(bundlePath, { force: true });

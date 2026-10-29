@@ -487,6 +487,8 @@ ITEM_MAPS.bottle = ITEM_MAPS.bucket; ITEM_MAPS.bottleW = ITEM_MAPS.bucket;
 ITEM_MAPS.potionHeal = ITEM_MAPS.bucket; ITEM_MAPS.potionRegen = ITEM_MAPS.bucket;
 ITEM_MAPS.potionSpeed = ITEM_MAPS.bucket; ITEM_MAPS.potionStrength = ITEM_MAPS.bucket;
 ITEM_MAPS.potionSplash = ITEM_MAPS.bucket;
+ITEM_MAPS.wart = ITEM_MAPS.glowDust; ITEM_MAPS.blazePowder = ITEM_MAPS.glowDust;
+ITEM_MAPS.potionAwkward = ITEM_MAPS.bucket; ITEM_MAPS.potionPoison = ITEM_MAPS.bucket;
 ITEM_MAPS.saddle = ITEM_MAPS.leather;
 ITEM_MAPS.redstone = ITEM_MAPS.glowDust;
 ITEM_MAPS.gunpowder = ITEM_MAPS.glowDust;
@@ -642,6 +644,8 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   potionHeal: { X: '#f82423', x: '#ff8080' }, potionRegen: { X: '#cd5cab', x: '#e8a0d8' },
   potionSpeed: { X: '#7cafc6', x: '#a8d0e0' }, potionStrength: { X: '#932423', x: '#c06060' },
   potionSplash: { X: '#4e9331', x: '#80c060' },
+  wart: { X: '#8c1a1a', x: '#b04040' }, blazePowder: { X: '#f0a020', x: '#ffd060' },
+  potionAwkward: { X: '#7a4ab0', x: '#a878d8' }, potionPoison: { X: '#4e9331', x: '#80c060' },
   saddle: { X: '#8a5a2a', x: '#b0804a' },
   redstone: { X: '#d02020', x: '#ff5050' },
   gunpowder: { X: '#7a7a7a', x: '#9a9a9a' },

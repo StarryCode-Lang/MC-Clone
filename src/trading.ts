@@ -11,21 +11,24 @@
  *     绿宝石（5–64，按附魔等级 2+3L…6+13L，上限 64）+ 书×1 → 附魔书×1（12 次）。
  *   /w/Shepherd —— 新手级：白/棕/黑/灰羊毛各×18 → 绿宝石×1（各 16 次）；绿宝石×22 → 剪刀×1（12 次）。
  *
+ * D61：学徒级 + 村民经验/等级（0/10/70/150/250）+ 每日补货 + tradeXp 存档字段。
+ * D62：老手/专家/大师三档（每级 ≤2 条）+ 需求驱动的价格浮动（price multiplier 0.05）+ 成交给玩家 3–6 点经验。
+ *
  * 简化（文档化，与原版的已知差异）：
  *   - 无工作站方块 → 职业在生成时按确定性种子分配（官方由工作站决定）；
- *   - 无价格浮动/需求/声望折扣（官方 price multiplier 与 demand 未实现，价格固定）；
- *   - 无村民等级与升级（新手级 5 级体系未实现，只给 novice 表）；
- *   - 无补货计时：使用次数只在会话内记录，重载后恢复满额（官方每日补货 2 次）；
- *   - 交易不给村民经验、玩家经验按官方 3–6 点也不发放（本项目经验系统只覆盖挖掘/击杀/熔炼）。
+ *   - 需求只按「成交次数 +1、每日补货减半」近似（官方公式含 -2×库存初值与声望项，本项目无声望）；
+ *   - 使用次数与需求只在会话内记录，重载后恢复满额（官方每日补货 2 次，本项目按世界日补满一次）；
+ *   - 交易表只收录本项目注册表已有的物品（灯笼/地毯/旗帜/画/曲奇/迷之炖菜/墨囊/指南针/时钟等未收录）。
  *
  * 职业与交易表的确定性：村民的 `tradeSeed` 由**出生锚点（home）坐标**推导（home 随存档持久化），
  * 因此同一村民读档后职业与交易表完全一致，不需要新增存档字段。
  */
 import {
-  BOOKSHELF, IT_APPLE, IT_BEETROOT, IT_BOOK, IT_BONE_MEAL, IT_BREAD, IT_CARROT, IT_DYE_BLACK,
-  IT_DYE_GRAY, IT_DYE_LIGHT_BLUE, IT_DYE_LIME, IT_EMERALD, IT_ENCH_BOOK,
-  IT_PAPER, IT_POTATO, IT_PUMPKIN_PIE, IT_SHEARS, IT_WHEAT, PUMPKIN, WOOL_BLACK, WOOL_BROWN,
-  WOOL_GRAY, WOOL_WHITE, maxStackFor, nameOf,
+  BED, BOOKSHELF, CANDLE, GLASS, IT_APPLE, IT_BEETROOT, IT_BOOK, IT_BONE_MEAL, IT_BREAD, IT_CAKE, IT_CARROT, IT_DYE_BLACK,
+  IT_DYE_BLUE, IT_DYE_BROWN, IT_DYE_CYAN, IT_DYE_GRAY, IT_DYE_GREEN, IT_DYE_LIGHT_BLUE, IT_DYE_LIGHT_GRAY, IT_DYE_LIME,
+  IT_DYE_MAGENTA, IT_DYE_ORANGE, IT_DYE_PINK, IT_DYE_PURPLE, IT_DYE_RED, IT_DYE_YELLOW, IT_EMERALD, IT_ENCH_BOOK,
+  IT_GOLDEN_CARROT, IT_MELON_SLICE, IT_PAPER, IT_POTATO, IT_PUMPKIN_PIE, IT_SHEARS, IT_WHEAT, MELON, PUMPKIN,
+  WOOL_BLACK, WOOL_BROWN, WOOL_GRAY, WOOL_WHITE, maxStackFor, nameOf,
 } from './blocks';
 import { T, dayCount } from './config';
 import { slots, updateHeld, updateHotbar } from './inventory';
@@ -35,6 +38,7 @@ import { markSaveDirty } from './savedata';
 import { iconFor, showToast } from './creative';
 import { playNoise } from './audio';
 import { rollOffers } from './enchants';
+import { addXp } from './experience';
 import type { ItemStack } from './types';
 
 /* ============================================================
@@ -70,7 +74,7 @@ export const TRADE_LEVELS = [
   { key: 'expert', zh: '专家', xp: 150 },
   { key: 'master', zh: '大师', xp: 250 },
 ] as const;
-export const MAX_TRADE_LEVEL = 1; // 已实装的最高等级（学徒）；等级表其余档位只用于展示边界
+export const MAX_TRADE_LEVEL = 4; // 已实装的最高等级（大师）；五个等级全部开放
 
 /** 经验 → 村民等级（0..4）。 */
 export function levelForXp(xp: number): number {
@@ -152,6 +156,77 @@ export const APPRENTICE_TRADES: Record<Profession, Trade[]> = {
   ],
 };
 
+/** 老手级（Journeyman，村民 XP ≥ 70）—— wiki Farmer / Librarian / Shepherd 的 Journeyman 行。
+ *  只收录注册表已有物品：农民 4 西瓜→绿宝石、绿宝石→床（牧羊人）；图书管理员 绿宝石→4 玻璃 + 附魔书。
+ *  未收录：曲奇（农民）、墨囊（图书管理员）—— 本项目没有对应物品。 */
+export const JOURNEYMAN_TRADES: Record<Profession, Trade[]> = {
+  farmer: [
+    { give: { type: MELON, count: 4 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 12, kind: 'sell', level: 2, xp: 20 },
+  ],
+  librarian: [
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: GLASS, count: 4 }, maxUses: 12, kind: 'buy', level: 2, xp: 10 },
+    { give: { type: IT_EMERALD, count: 5 }, give2: { type: IT_BOOK, count: 1 },
+      want: { type: IT_ENCH_BOOK, count: 1 }, maxUses: 12, kind: 'buy', level: 2, xp: 10 },
+  ],
+  shepherd: [
+    { give: { type: IT_DYE_YELLOW, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 2, xp: 20 },
+    { give: { type: IT_DYE_LIGHT_GRAY, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 2, xp: 20 },
+    { give: { type: IT_DYE_ORANGE, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 2, xp: 20 },
+    { give: { type: IT_DYE_RED, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 2, xp: 20 },
+    { give: { type: IT_DYE_PINK, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 2, xp: 20 },
+    { give: { type: IT_EMERALD, count: 3 }, want: { type: BED, count: 1 }, maxUses: 12, kind: 'buy', level: 2, xp: 10 },
+  ],
+};
+
+/** 专家级（Expert，村民 XP ≥ 150）。未收录：迷之炖菜（农民）、书与笔/指南针/时钟（图书管理员）、旗帜（牧羊人）。 */
+export const EXPERT_TRADES: Record<Profession, Trade[]> = {
+  farmer: [
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_CAKE, count: 1 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
+  ],
+  librarian: [
+    { give: { type: IT_EMERALD, count: 5 }, give2: { type: IT_BOOK, count: 1 },
+      want: { type: IT_ENCH_BOOK, count: 1 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
+  ],
+  shepherd: [
+    { give: { type: IT_DYE_BROWN, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 3, xp: 30 },
+    { give: { type: IT_DYE_PURPLE, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 3, xp: 30 },
+    { give: { type: IT_DYE_BLUE, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 3, xp: 30 },
+    { give: { type: IT_DYE_GREEN, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 3, xp: 30 },
+    { give: { type: IT_DYE_MAGENTA, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 3, xp: 30 },
+    { give: { type: IT_DYE_CYAN, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 3, xp: 30 },
+  ],
+};
+
+/** 大师级（Master，村民 XP ≥ 250）。未收录：闪烁的西瓜片（农民，用西瓜片替代）、红/黄蜡烛（图书管理员，
+ *  用普通蜡烛替代）、画（牧羊人，无画物品 → 该职业大师级为空，见 alignment 边界）。 */
+export const MASTER_TRADES: Record<Profession, Trade[]> = {
+  farmer: [
+    { give: { type: IT_EMERALD, count: 3 }, want: { type: IT_GOLDEN_CARROT, count: 3 }, maxUses: 12, kind: 'buy', level: 4, xp: 30 },
+    { give: { type: IT_EMERALD, count: 4 }, want: { type: IT_MELON_SLICE, count: 3 }, maxUses: 12, kind: 'buy', level: 4, xp: 30 },
+  ],
+  librarian: [
+    { give: { type: IT_EMERALD, count: 3 }, want: { type: CANDLE, count: 1 }, maxUses: 12, kind: 'buy', level: 4, xp: 30 },
+  ],
+  shepherd: [],
+};
+
+/** 全部等级的交易表（按等级索引，供 pickTrades 与契约测试遍历）。 */
+export const TIERED_TRADES: Record<Profession, Trade[][]> = {
+  farmer: [NOVICE_TRADES.farmer, APPRENTICE_TRADES.farmer, JOURNEYMAN_TRADES.farmer, EXPERT_TRADES.farmer, MASTER_TRADES.farmer],
+  librarian: [NOVICE_TRADES.librarian, APPRENTICE_TRADES.librarian, JOURNEYMAN_TRADES.librarian, EXPERT_TRADES.librarian, MASTER_TRADES.librarian],
+  shepherd: [NOVICE_TRADES.shepherd, APPRENTICE_TRADES.shepherd, JOURNEYMAN_TRADES.shepherd, EXPERT_TRADES.shepherd, MASTER_TRADES.shepherd],
+};
+
+/** 价格乘数（官方 Trading：每种交易固定 0.05 或 0.2；本项目统一 0.05）。 */
+export const PRICE_MULTIPLIER = 0.05;
+/** 需求驱动的价格（官方：只作用于第一件付出物品；价格下限 1、上限堆叠上限）。
+ *  简化：需求由成交次数累积、每日补货减半（官方公式含 -2×库存初值，见 alignment 边界）。 */
+export function tradePrice(base: number, demand: number): number {
+  const d = Math.max(0, Math.min(64, Math.floor(demand)));
+  const price = Math.floor(base * (1 + PRICE_MULTIPLIER * d));
+  return Math.max(1, Math.min(maxStackFor(IT_EMERALD), price));
+}
+
 /** 确定性 PRNG（mulberry32）：同 seed 同序列，node 与浏览器一致。 */
 export function tradeRng(seed: number): () => number {
   let a = (seed | 0) >>> 0;
@@ -198,7 +273,11 @@ export function pickTrades(seed: number, max = 4): Trade[] {
   if (!hasBuy) ensure('buy');
   // 学徒级：官方「每级最多 2 条，池多于 2 条时随机抽 2 条」
   const appr = shuffle(APPRENTICE_TRADES[prof]).slice(0, 2);
-  return [...picked, ...appr].map(t => {
+  // 老手 / 专家 / 大师（D62）：同一规则，每级最多 2 条；大师级池为空时该级无新交易
+  const jm = shuffle(JOURNEYMAN_TRADES[prof]).slice(0, 2);
+  const ex = shuffle(EXPERT_TRADES[prof]).slice(0, 2);
+  const ms = shuffle(MASTER_TRADES[prof]).slice(0, 2);
+  return [...picked, ...appr, ...jm, ...ex, ...ms].map(t => {
     const copy: Trade = { ...t, give: { ...t.give }, want: { ...t.want } };
     if (t.give2) copy.give2 = { ...t.give2 };
     if (prof === 'librarian' && t.want.type === IT_ENCH_BOOK) {
@@ -262,12 +341,13 @@ export function executeTrade(inv: Inv, trade: Trade): TradeResult | null {
   };
   take(trade.give.type, trade.give.count);
   if (trade.give2) take(trade.give2.type, trade.give2.count);
-  // 产物入包：先叠现有同类可堆叠堆（附魔书 maxStack 1，不会叠），否则找空格
+  // 产物入包：先叠现有同类可堆叠堆（附魔书产物不合并、附魔堆也不合并），否则找空格
   const maxStack = maxStackFor(trade.want.type);
   let left = trade.want.count;
   for (let i = 0; i < out.length && left > 0; i++) {
     const s = out[i];
-    if (!s || s.type !== trade.want.type || !s.ench) continue;
+    // 旧实现写成「只合并到带附魔的堆」，普通物品永远新占一格 → 背包更快塞满（D62 修正）
+    if (trade.book || !s || s.type !== trade.want.type || s.ench) continue;
     const room = maxStack - s.count;
     if (room <= 0) continue;
     const put = Math.min(room, left);
@@ -302,6 +382,8 @@ let curLevel = 0;
 const usesLeft = new Map<string, number>();
 /** 村民经验（key = 交易种子；随存档 tradeXp 持久化，等级由经验反解）。 */
 const villagerXp = new Map<number, number>();
+/** 需求（价格浮动）：key = seed:tradeIndex。成交 +1、每日补货减半（官方公式的简化，边界见 alignment）。 */
+const demandMap = new Map<string, number>();
 /** 上次补货的世界日（-1 = 尚未同步）。 */
 let restockDay = -1;
 
@@ -310,6 +392,8 @@ function syncRestock() {
   if (restockDay === dayCount) return;
   restockDay = dayCount;
   usesLeft.clear();
+  // 需求衰减：补货后价格回落（官方在补货时按成交次数重算，本项目取「减半」近似）
+  for (const [k, d] of demandMap) demandMap.set(k, Math.floor(d * 0.5));
 }
 
 export function villagerXpOf(seed: number): number {
@@ -356,6 +440,18 @@ function getUses(i: number): number {
   if (!usesLeft.has(k)) usesLeft.set(k, curTrades[i]?.maxUses ?? 0);
   return usesLeft.get(k) ?? 0;
 }
+/** 当前需求值（0 = 原价）。 */
+function getDemand(i: number): number { return demandMap.get(usesKey(i)) ?? 0; }
+/** 应用价格浮动的交易副本（官方：只作用于第一件付出物品）。 */
+export function pricedTrade(t: Trade, demand: number): Trade {
+  const copy: Trade = { ...t, give: { ...t.give, count: tradePrice(t.give.count, demand) } };
+  if (t.give2) copy.give2 = { ...t.give2 };
+  return copy;
+}
+function pricedAt(i: number): Trade {
+  const t = curTrades[i];
+  return pricedTrade(t, getDemand(i));
+}
 
 function stackLabel(s: TradeStack): string {
   return `${s.count} × ${nameOf(s.type)}`;
@@ -398,15 +494,17 @@ function draw() {
     }
     const left = getUses(i);
     const locked = t.level > curLevel;
+    const pt = pricedAt(i); // 价格浮动后的付出（只影响第一件）
     const label = t.kind === 'buy' ? T('tradeBuy') : T('tradeSell');
     const bookTxt = t.book ? ` · 附魔 ${t.book.level} 级` : '';
     const lvTxt = t.level > 0 ? `【${TRADE_LEVELS[t.level].zh}】` : '';
     r.text.textContent = locked
       ? `${lvTxt}${label} · ${stackLabel(t.want)}${bookTxt} · 需${TRADE_LEVELS[t.level].zh}级`
       : `${lvTxt}${label} · ${stackLabel(t.want)}${bookTxt}`;
+    const surge = pt.give.count > t.give.count ? ` ↑${pt.give.count - t.give.count}` : '';
     r.cost.textContent = locked ? '—'
-      : `${stackLabel(t.give)}${t.give2 ? ' + ' + stackLabel(t.give2) : ''} · ${T('tradeStock').replace('{0}', String(left))}`;
-    const ok = !locked && canTrade(slots, t, left);
+      : `${stackLabel(pt.give)}${surge}${pt.give2 ? ' + ' + stackLabel(pt.give2) : ''} · ${T('tradeStock').replace('{0}', String(left))}`;
+    const ok = !locked && canTrade(slots, pt, left);
     r.row.classList.toggle('no', !ok);
   }
   if (titleEl) titleEl.textContent = T('tradeTitle');
@@ -426,17 +524,22 @@ function doTrade(i: number) {
   if (t.level > curLevel) { showToast(`需要村民达到${TRADE_LEVELS[t.level].zh}级`); return; }
   const left = getUses(i);
   if (left <= 0) { showToast(T('tradeNoItems')); return; }
-  if (countItem(slots, t.give.type) < t.give.count
-    || (t.give2 && countItem(slots, t.give2.type) < t.give2.count)) {
-    showToast(t.give.type === IT_EMERALD || t.give2?.type === IT_EMERALD ? T('tradeNoEmeralds') : T('tradeNoItems'));
+  const pt = pricedAt(i); // 需求驱动的价格：付出数量按 demand 上浮
+  if (countItem(slots, pt.give.type) < pt.give.count
+    || (pt.give2 && countItem(slots, pt.give2.type) < pt.give2.count)) {
+    showToast(pt.give.type === IT_EMERALD || pt.give2?.type === IT_EMERALD ? T('tradeNoEmeralds') : T('tradeNoItems'));
     return;
   }
-  const res = executeTrade(slots, t);
+  const res = executeTrade(slots, pt);
   if (!res) { showToast(T('tradeNoItems')); return; }
   for (let k = 0; k < res.slots.length; k++) slots[k] = res.slots[k];
   usesLeft.set(usesKey(i), left - 1);
+  // 需求累积：本次成交让该条交易更贵（补货时减半回落）
+  demandMap.set(usesKey(i), Math.min(64, getDemand(i) + 1));
   const ups = addVillagerXp(curSeed, t.xp);
   curLevel = levelForXp(villagerXpOf(curSeed));
+  // 官方 Trading：每次交易给玩家 3–6 点经验，村民升级时额外 +5
+  addXp(3 + Math.floor(Math.random() * 4) + (ups > 0 ? 5 : 0));
   markSaveDirty();
   updateHotbar(); updateHeld();
   playNoise(0.16, 'bandpass', 760, 0.08, 1.2, 260);
@@ -485,18 +588,23 @@ export function tradingState() {
     level: curLevel,
     xp: villagerXpOf(curSeed),
     xpToNext: xpToNextLevel(villagerXpOf(curSeed)),
-    trades: curTrades.map((t, i) => ({
-      kind: t.kind,
-      level: t.level,
-      locked: t.level > curLevel,
-      xp: t.xp,
-      give: { ...t.give },
-      give2: t.give2 ? { ...t.give2 } : null,
-      want: { ...t.want },
-      usesLeft: getUses(i),
-      book: t.book ? { ...t.book } : null,
-      can: t.level <= curLevel && canTrade(slots, t, getUses(i)),
-    })),
+    trades: curTrades.map((t, i) => {
+      const pt = pricedAt(i);
+      return {
+        kind: t.kind,
+        level: t.level,
+        locked: t.level > curLevel,
+        xp: t.xp,
+        give: { ...pt.give },
+        baseGive: { ...t.give },
+        demand: getDemand(i),
+        give2: pt.give2 ? { ...pt.give2 } : null,
+        want: { ...t.want },
+        usesLeft: getUses(i),
+        book: t.book ? { ...t.book } : null,
+        can: t.level <= curLevel && canTrade(slots, pt, getUses(i)),
+      };
+    }),
   };
 }
 /** 测试：直接按种子打开（不依赖世界里真的站着村民）。 */
@@ -504,7 +612,7 @@ export function tradingOpenForTest(seed: number) { closeTrading(); openTrading(s
 /** 测试：执行第 i 条交易（等价点击）。 */
 export function tradingExecute(i: number) { doTrade(i); }
 export const tradingClose = closeTrading;
-/** 测试：清空会话内的次数记录与补货日（隔离用例；村民经验不在此清理）。 */
-export function resetTrading(): void { usesLeft.clear(); restockDay = -1; }
+/** 测试：清空会话内的次数与需求记录及补货日（隔离用例；村民经验不在此清理）。 */
+export function resetTrading(): void { usesLeft.clear(); demandMap.clear(); restockDay = -1; }
 /** 测试：当日补货检查（等价于 draw 内的 syncRestock）。 */
 export function tradingRestockCheck(): void { syncRestock(); }

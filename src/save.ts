@@ -102,6 +102,12 @@ function buildSave(): SaveData {
     const ser = globalThis.__furnaceSerializer;
     if (ser) furnaces = ser();
   } catch (e) { /* 忽略 */ }
+  let brews = {};
+  try {
+    // 酿造台状态（brew.ts 提供，同型全局钩子；D62）
+    const ser = globalThis.__brewSerializer;
+    if (ser) brews = ser();
+  } catch (e) { /* 忽略 */ }
   let frames: Record<string, number> = {};
   try {
     // 展示框内容物（frames.ts 提供，同型全局钩子；Day16）
@@ -179,6 +185,7 @@ function buildSave(): SaveData {
     edits: serializeEdits(chunkEdits),
     chests,
     furnaces,
+    brews,
     frames,
     markers,
     stats: statBlock,
@@ -350,6 +357,8 @@ export function applySaveData(d: unknown) {
   try { globalThis.__chestRestorer?.(save.chests); } catch (e) { /* 忽略 */ }
   // 熔炉状态（furnace.ts 注册的恢复钩子；ver1 旧档无此字段 → 全部为空，即迁移语义）
   try { globalThis.__furnaceRestorer?.(save.furnaces); } catch (e) { /* 忽略 */ }
+  // 酿造台状态（brew.ts 注册的恢复钩子；旧档无此字段 → 全部为空）
+  try { globalThis.__brewRestorer?.(save.brews); } catch (e) { /* 忽略 */ }
   // 展示框内容物（frames.ts 注册的恢复钩子；旧档无此字段 → 全空）
   try { globalThis.__frameRestorer?.(save.frames); } catch (e) { /* 忽略 */ }
   // 地图标记（map.ts 注册的恢复钩子；旧档无此字段 → 标记清空）
