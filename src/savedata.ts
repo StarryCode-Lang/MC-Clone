@@ -274,13 +274,37 @@ export function validateSaveData(d: unknown): d is SaveData {
   if (x.entities !== undefined && (!Array.isArray(x.entities) || x.entities.length > 64 || x.entities.some(e => {
     // 长度 6/7/8/9 都是合法快照（7 = +flags、9 = +home+flags）；旧实现只允许 6/8，
     // 会把「剪过毛的羊」或「幼崽」写出的存档整体判为损坏（P0：整档被拒 → 读档等于丢档）。
-    // 长度 10 = 9 形状 + color（羊 16 色，0..15；Day9）。
-    if (!Array.isArray(e) || (e.length !== 6 && e.length !== 7 && e.length !== 8 && e.length !== 9 && e.length !== 10)
+    // 长度 10 = 9 形状 + color（羊 16 色，0..15；Day9）；长度 13 = 再追加拴绳桩坐标
+    //（knotX/knotY/knotZ，D68–73：驯服/坐下/拴绳 flags bit2-4 + leashKnot）。
+    if (!Array.isArray(e) || (e.length !== 6 && e.length !== 7 && e.length !== 8 && e.length !== 9 && e.length !== 10 && e.length !== 13)
       || typeof e[0] !== 'string' || e[0].length === 0) return true;
-    // 长度 10 的第 10 元素 = 羊色（0..15 整数；其余长度无此约束）
-    if (e.length === 10 && (!Number.isInteger(e[9]) || (e[9] as number) < 0 || (e[9] as number) > 15)) return true;
+    // 长度 10/13 的第 10 元素 = 羊色槽（0..15 整数；非羊实体恒为 0；其余长度无此约束）
+    if ((e.length === 10 || e.length === 13) && (!Number.isInteger(e[9]) || (e[9] as number) < 0 || (e[9] as number) > 15)) return true;
     return !e.slice(1).every(v => Number.isFinite(v));
   }))) return false;
+  // 画（ver 3 可选）：[[x,y,z,f,w,h,motif], ...]；f 0..3、w/h 为官方 9 种画布尺寸之一、motif 0..9
+  // 官方尺寸（minecraft.wiki/w/Painting「Canvases」）：1×1、1×2、2×1、2×2、3×3、3×4、4×2、4×3、4×4。
+  // 这里内联常量而非 import painting_rules —— savedata 是零依赖纯模块（契约桩按硬拷贝替换）。
+  const PAINTING_CANVASES: ReadonlyArray<readonly [number, number]> = [
+    [1, 1], [1, 2], [2, 1], [2, 2], [3, 3], [3, 4], [4, 2], [4, 3], [4, 4],
+  ];
+  if (x.paintings !== undefined && (!Array.isArray(x.paintings) || x.paintings.length > 256 || x.paintings.some(e => {
+    if (!Array.isArray(e) || e.length !== 7) return true;
+    const p = e as number[];
+    if (!p.every(Number.isInteger)) return true;
+    if (p[3] < 0 || p[3] > 3 || p[6] < 0 || p[6] > 9) return true;
+    if (!PAINTING_CANVASES.some(s => s[0] === p[4] && s[1] === p[5])) return true;
+    return p[0] < -32768 || p[0] > 32767 || p[2] < -32768 || p[2] > 32767 || p[1] < 1 || p[1] > 511;
+  }))) return false;
+  // 空拴绳桩（ver 3 可选）：[[x,y,z], ...]
+  if (x.leashKnots !== undefined && (!Array.isArray(x.leashKnots) || x.leashKnots.length > 128 || x.leashKnots.some(e => {
+    if (!Array.isArray(e) || e.length !== 3) return true;
+    const k = e as number[];
+    if (!k.every(Number.isInteger)) return true;
+    return k[0] < -32768 || k[0] > 32767 || k[2] < -32768 || k[2] > 32767 || k[1] < 1 || k[1] > 511;
+  }))) return false;
+  // 失眠计时（ver 3 可选）：距上次睡眠的秒数
+  if (x.rest !== undefined && (!Number.isFinite(x.rest) || (x.rest as number) < 0 || (x.rest as number) > 1e7)) return false;
   // 流体流动层级（可选：[[x,y,z,level], ...]；坐标须在 16 位打包范围内，层级 1..7）
   if (x.fluid !== undefined && (!Array.isArray(x.fluid) || x.fluid.length > 65536 || x.fluid.some(e => {
     if (!Array.isArray(e) || e.length !== 4) return true;

@@ -30,6 +30,12 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'pigRider', zh: '当猪骑士', en: 'When Pigs Fly' },
   { id: 'boatRider', zh: '扬帆起航', en: 'Setting Sail' },
   { id: 'ironDoorOpened', zh: '红石开门', en: 'Iron Belly' },
+  // —— 第三轮 30 天（D63+）成就扩展 III（驯服/构造/格挡为本项目自制成就，先例：tntIgnited）——
+  { id: 'tameWolf', zh: '驯服高手', en: 'Best Friends Forever' },
+  { id: 'ironGolem', zh: '钢铁守护者', en: 'Iron Golem Builder' },
+  { id: 'milkDrinker', zh: '一杯牛奶', en: 'A Balanced Diet' },
+  { id: 'shieldBlock', zh: '格挡专家', en: 'Feel the Block' },
+  { id: 'phantomBane', zh: '制服幻翼', en: 'Phantom Bane' },
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -78,6 +84,17 @@ export function achvDrinkPotion(): void { unlock('potionDrinker'); }
 export function achvRide(kind: string): void { unlock(kind === 'boat' ? 'boatRider' : 'pigRider'); }
 /** 红石开启铁门（redstone 变更应用时）。 */
 export function achvIronDoor(): void { unlock('ironDoorOpened'); }
+/* —— 第三轮 30 天（D63+）触发函数（entities/interaction/survival 接线）—— */
+/** 驯服狼成功（entities 驯服结算）。 */
+export function achvTameWolf(): void { unlock('tameWolf'); }
+/** 构造出铁傀儡（entities 构造结算）。 */
+export function achvGolemBuilt(): void { unlock('ironGolem'); }
+/** 喝下奶桶（清除状态效果的饮用结算）。 */
+export function achvMilkDrunk(): void { unlock('milkDrinker'); }
+/** 盾牌格挡成功（survival.damage 格挡分支）。 */
+export function achvShieldBlock(): void { unlock('shieldBlock'); }
+/** 击杀幻翼（entities 击杀结算）。 */
+export function achvPhantomKilled(): void { unlock('phantomBane'); }
 
 /** 测试钩子：清空解锁状态。 */
 export function resetAchievements(): void { unlocked.clear(); }

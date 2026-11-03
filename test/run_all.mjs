@@ -34,6 +34,7 @@ const steps = [
   ['女巫/雪傀儡/骑乘/船契约（D36-39）', 'node', ['test/contracts/batchg.ts']],
   ['成就II/音符红石契约（D46-47）', 'node', ['test/contracts/batchi.ts']],
   ['丛林神庙/村庄铁匠铺契约（D48）', 'node', ['test/contracts/batchj.ts']],
+  ['世界生成III契约（D80-85）', 'node', ['test/contracts/world3.ts']],
   ['物品转移与合成事务', 'node', ['tools/stack_ops_test.mjs']],
   ['存档事务与并发修订', 'node', ['tools/save_transaction_test.mjs']],
   ['存档编解码与校验', 'node', ['tools/save_roundtrip_test.mjs']],
@@ -45,7 +46,7 @@ const steps = [
   ['罗盘方向公式', 'node', ['test/compass_check.js']],
   ['结构生成奇偶校验 (vs baseline)', 'node', ['tools/structure_parity_check.mjs',
     path.join(parityOutDir, 'parity_last.json'), '--baseline', 'tools/parity_baseline.json']],
-  ['无头浏览器 autotest (55 项)', 'node', ['test/run_autotest.mjs']],
+  ['无头浏览器 autotest (72 项)', 'node', ['test/run_autotest.mjs']],
   ['手机/平板触控审计', 'node', ['test/touch_audit.mjs']],
 ];
 

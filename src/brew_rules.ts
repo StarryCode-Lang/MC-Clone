@@ -7,12 +7,21 @@
  *   /w/Brewing_Stand —— 燃料烈焰粉，1 份 = 20 次酿造。
  *
  * 材料替代（本项目无下界维度，边界见 docs/minecraft-alignment.md）：
- *   闪烁的西瓜片 → 西瓜片；恶魂之泪 → 金胡萝卜；蜘蛛眼 → 腐肉。
+ *   闪烁的西瓜片 → 西瓜片；恶魂之泪 → 金胡萝卜。D74 起蜘蛛/女巫上线，剧毒材料改回官方蜘蛛眼。
+ *
+ * D89 药水修饰（官方 Potion「Modifiers」段，2026-11 抓取）：
+ *   「Adding glowstone dust into certain potions enhances their level of effect.」
+ *   「Adding redstone extends the duration of the effect.」
+ *   「The modifications of enhancement and extension are mutually exclusive.」
+ *   「Extending a potion generally makes it last 8⁄3 times as long as its base potion.」
+ *   官方边界：虚弱可延长不可增强；治疗是瞬间药水不可延长。
  */
 import {
-  IT_BLAZE_POWDER, IT_FLESH, IT_GOLDEN_CARROT, IT_GUNPOWDER, IT_MELON_SLICE, IT_NETHER_WART,
-  IT_POTION_AWKWARD, IT_POTION_HEAL, IT_POTION_POISON, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH,
-  IT_SPLASH_POISON, IT_SUGAR, IT_WATER_BOTTLE,
+  IT_BLAZE_POWDER, IT_FERMENTED_SPIDER_EYE, IT_GOLDEN_CARROT, IT_GLOWSTONE_DUST, IT_GUNPOWDER, IT_MELON_SLICE,
+  IT_NETHER_WART, IT_POTION_AWKWARD, IT_POTION_HEAL, IT_POTION_HEAL_II, IT_POTION_POISON, IT_POTION_POISON_EXT,
+  IT_POTION_POISON_II, IT_POTION_REGEN, IT_POTION_REGEN_EXT, IT_POTION_REGEN_II, IT_POTION_SPEED,
+  IT_POTION_SPEED_EXT, IT_POTION_SPEED_II, IT_POTION_STRENGTH, IT_POTION_STRENGTH_EXT, IT_POTION_STRENGTH_II,
+  IT_POTION_WEAKNESS, IT_POTION_WEAKNESS_EXT, IT_REDSTONE, IT_SPLASH_POISON, IT_SPIDER_EYE, IT_SUGAR, IT_WATER_BOTTLE,
 } from './blocks';
 
 /** 单次酿造时长（秒）：官方 400 tick = 20 秒。 */
@@ -23,20 +32,65 @@ export const BREW_FUEL_USES = 20;
 /** 可放入瓶位的物品（水瓶与各类药水）。 */
 export const BOTTLE_ITEMS: ReadonlySet<number> = new Set([
   IT_WATER_BOTTLE, IT_POTION_AWKWARD, IT_POTION_HEAL, IT_POTION_REGEN,
-  IT_POTION_SPEED, IT_POTION_STRENGTH, IT_POTION_POISON, IT_SPLASH_POISON,
+  IT_POTION_SPEED, IT_POTION_STRENGTH, IT_POTION_POISON, IT_SPLASH_POISON, IT_POTION_WEAKNESS,
+  // D89 药水修饰产物（长效 / 强效）同样可入瓶继续修饰
+  IT_POTION_SPEED_EXT, IT_POTION_STRENGTH_EXT, IT_POTION_REGEN_EXT, IT_POTION_POISON_EXT, IT_POTION_WEAKNESS_EXT,
+  IT_POTION_HEAL_II, IT_POTION_SPEED_II, IT_POTION_STRENGTH_II, IT_POTION_REGEN_II, IT_POTION_POISON_II,
 ]);
 
 export interface BrewRecipe { from: number; ing: number; to: number }
 
-/** 酿造配方表（官方酿造树；替代材料见文件头）。 */
+/** 基础效果药水 → 可用的修饰产物（官方 Potion「Modifiers」）。
+ *  D89 药水源码：红石粉 = 延长时长（×8⁄3）、荧石粉 = 增强等级（+1 且时长减半），两者**互斥**
+ *  （官方原文：The modifications of enhancement and extension are mutually exclusive）。
+ *  官方边界：虚弱（Weakness）可延长但**不可增强**；治疗（Healing）是瞬间药水，**不可延长**。 */
+export const POTION_MODIFIERS: ReadonlyArray<{ base: number; extended?: number; enhanced?: number }> = [
+  { base: IT_POTION_SPEED, extended: IT_POTION_SPEED_EXT, enhanced: IT_POTION_SPEED_II },
+  { base: IT_POTION_STRENGTH, extended: IT_POTION_STRENGTH_EXT, enhanced: IT_POTION_STRENGTH_II },
+  { base: IT_POTION_REGEN, extended: IT_POTION_REGEN_EXT, enhanced: IT_POTION_REGEN_II },
+  { base: IT_POTION_POISON, extended: IT_POTION_POISON_EXT, enhanced: IT_POTION_POISON_II },
+  { base: IT_POTION_WEAKNESS, extended: IT_POTION_WEAKNESS_EXT },
+  { base: IT_POTION_HEAL, enhanced: IT_POTION_HEAL_II },
+];
+
+/** 修饰产物 → 修饰种类（'extended' 长效 / 'enhanced' 强效）。 */
+export const POTION_MODIFIER_KIND: ReadonlyMap<number, 'extended' | 'enhanced'> = new Map(
+  POTION_MODIFIERS.flatMap(m => [
+    ...(m.extended !== undefined ? [[m.extended, 'extended'] as const] : []),
+    ...(m.enhanced !== undefined ? [[m.enhanced, 'enhanced'] as const] : []),
+  ]),
+);
+
+/** 该物品是长效（extended）还是强效（enhanced）药水；非修饰产物返回 null。 */
+export function potionModifierOf(type: number): 'extended' | 'enhanced' | null {
+  return POTION_MODIFIER_KIND.get(type) ?? null;
+}
+
+/** 纯函数：基础药水 + 修饰材料 → 修饰后药水（无对应修饰 → null，材料不消耗）。
+ *  表里只列**基础**药水，所以「长效 + 荧石」「强效 + 红石」自动返回 null —— 即官方互斥语义。 */
+export function brewModifierResult(from: number, ing: number): number | null {
+  if (ing !== IT_REDSTONE && ing !== IT_GLOWSTONE_DUST) return null;
+  const m = POTION_MODIFIERS.find(x => x.base === from);
+  if (!m) return null;
+  return ing === IT_REDSTONE ? (m.extended ?? null) : (m.enhanced ?? null);
+}
+
+/** 酿造配方表（官方酿造树；替代材料见文件头）。
+ *  D74 酿造 II：剧毒材料改回官方蜘蛛眼（D62 因缺蜘蛛以腐肉替代）；新增官方 Awkward + 发酵蜘蛛眼 → 虚弱。 */
 export const BREW_RECIPES: readonly BrewRecipe[] = [
   { from: IT_WATER_BOTTLE, ing: IT_NETHER_WART, to: IT_POTION_AWKWARD },
   { from: IT_POTION_AWKWARD, ing: IT_SUGAR, to: IT_POTION_SPEED },
   { from: IT_POTION_AWKWARD, ing: IT_MELON_SLICE, to: IT_POTION_HEAL },
   { from: IT_POTION_AWKWARD, ing: IT_GOLDEN_CARROT, to: IT_POTION_REGEN },
   { from: IT_POTION_AWKWARD, ing: IT_BLAZE_POWDER, to: IT_POTION_STRENGTH },
-  { from: IT_POTION_AWKWARD, ing: IT_FLESH, to: IT_POTION_POISON },
+  { from: IT_POTION_AWKWARD, ing: IT_SPIDER_EYE, to: IT_POTION_POISON },
+  { from: IT_POTION_AWKWARD, ing: IT_FERMENTED_SPIDER_EYE, to: IT_POTION_WEAKNESS },
   { from: IT_POTION_POISON, ing: IT_GUNPOWDER, to: IT_SPLASH_POISON },
+  // —— D89 药水修饰：红石粉延长 / 荧石粉增强（展开自 POTION_MODIFIERS，保证表与规则一致）——
+  ...POTION_MODIFIERS.flatMap(m => [
+    ...(m.extended !== undefined ? [{ from: m.base, ing: IT_REDSTONE, to: m.extended } as BrewRecipe] : []),
+    ...(m.enhanced !== undefined ? [{ from: m.base, ing: IT_GLOWSTONE_DUST, to: m.enhanced } as BrewRecipe] : []),
+  ]),
 ];
 
 /** 纯函数：给定瓶内物品与材料，返回产物（无配方 → null）。 */

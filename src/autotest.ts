@@ -1,7 +1,7 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
-import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setFlying, _setLastPC, _setPendingIdx, creative, dayCount, dayTime, settings } from './config';
+import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, restT, settings } from './config';
 import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
-  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON } from './blocks';
+  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -14,8 +14,10 @@ import { fxPoolStats, particlePoolStats, projectileCount, spawnArrow, spawnDrop,
 import { SPAWN, drainFood, isSolid, keys, physicsStep, player } from './player';
 import { addItem, addItems, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
 import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
-import { hasLOS, feedMob, killMob, mobModelStats, mobs, restoreMobs, serializeMobs, shearMob, spawnMobAt, updateMobs } from './entities';
-import { breakBlock, tryPickBlock, tryPlace, updateInteraction } from './interaction';
+import { applyTameCat, applyTameWolf, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs } from './entities';
+import { breakPainting, paintings, paintingStats, pickPainting, tryPlacePainting, updatePaintings } from './painting';
+import { breakBlock, crossbowChargeForTest, tryPickBlock, tryPlace, updateInteraction } from './interaction';
+import { ENCH_MULTISHOT, ENCH_QUICK_CHARGE } from './enchants';
 import { closeEnchanting, enchantChoose, enchantPut, enchantState, openEnchanting } from './enchanting';
 import { anvilState, anvilUiClose, anvilUiOpen, anvilUiPut, anvilUiTakeResult } from './anvil';
 import { grindstoneState, grindstoneUiClose, grindstoneUiOpen, grindstoneUiPut, grindstoneUiTakeResult } from './grindstone';
@@ -31,8 +33,9 @@ import { _setWeather, columnTopAt, precipBlocked, precipStats, updatePrecip, wCu
 import type { Chunk } from './chunktypes';
 import { runStreamFaultProbe } from './stream';
 import { headPivot } from './steve';
-import { damage } from './survival';
-import { setDifficulty, DIFF_EASY, DIFF_PEACEFUL, DIFF_NORMAL, DIFF_HARD, mobMeleeDamage, hostileSpawnAllowed } from './mobrules';
+import { damage, updateStatusUI } from './survival';
+import { executeCommand } from './commands';
+import { setDifficulty, DIFF_EASY, DIFF_PEACEFUL, DIFF_NORMAL, DIFF_HARD, mobMeleeDamage, hostileSpawnAllowed, phantomSpawnAllowed } from './mobrules';
 import { mobDrops } from './mobrules';
 import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, updateEffects } from './effects';
 import { addXp, levelFromXp, setXpTotal, updateXpUI, xpForLevel as xpForLevelCheck, xpTotal } from './experience';
@@ -1302,7 +1305,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 107 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 113 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1533,10 +1536,17 @@ export function createAutotest(): (() => Promise<void>) | null {
       st.i = { type: IT_NETHER_WART, count: 2 };
       updateBrews(5);
       const inertOk = st.prog === 0 && st.i.count === 2 && st.uses === 18;
+      // 第四轮：红石粉延长（速度 → 长效 8:00）；第五轮长效 + 荧石粉 → 互斥，无反应、材料不消耗
+      st.i = { type: IT_REDSTONE, count: 2 };
+      updateBrews(20.1);
+      const extOk = st.b[0].type === IT_POTION_SPEED_EXT && st.b[1].type === IT_POTION_SPEED_EXT && st.i.count === 1;
+      st.i = { type: IT_GLOWSTONE_DUST, count: 1 };
+      updateBrews(5);
+      const mutexOk = st.prog === 0 && st.i.count === 1 && st.b[0].type === IT_POTION_SPEED_EXT && st.uses === 17;
       // 面板：打开后状态可读（3 瓶位 / 材料 / 燃料）
       brewOpenForTest(bx, y, bz);
       const snap = brewStateSnapshot(bx, y, bz);
-      const uiOk = snap.bottles.length === 3 && snap.bottles[0]?.type === IT_POTION_SPEED && snap.ing?.count === 2;
+      const uiOk = snap.bottles.length === 3 && snap.bottles[0]?.type === IT_POTION_SPEED_EXT && snap.ing?.count === 1;
       closeBrewing();
       // 存档往返（brews 钩子）
       const ser = globalThis.__brewSerializer?.();
@@ -1544,12 +1554,12 @@ export function createAutotest(): (() => Promise<void>) | null {
       resetBrews();
       globalThis.__brewRestorer?.(ser);
       const restored = brewStateSnapshot(bx, y, bz);
-      const restoreOk = restored.bottles[0]?.type === IT_POTION_SPEED && restored.uses === 18 && restored.ing?.count === 2;
+      const restoreOk = restored.bottles[0]?.type === IT_POTION_SPEED_EXT && restored.uses === 17 && restored.ing?.count === 1;
       // 破坏：内容物散落（掉落物数量 = 瓶 2 + 材料 2）
       const dropsBefore = projectileCount();
       setBlock(bx, y, bz, AIR);
-      log('brew', midOk && brewedOk && speedOk && inertOk && uiOk && serOk && restoreOk,
-        `mid=${midOk} brewed=${brewedOk} speed=${speedOk} inert=${inertOk} ui=${uiOk} ser=${serOk} restore=${restoreOk} drops=${dropsBefore}`);
+      log('brew', midOk && brewedOk && speedOk && inertOk && extOk && mutexOk && uiOk && serOk && restoreOk,
+        `mid=${midOk} brewed=${brewedOk} speed=${speedOk} inert=${inertOk} ext=${extOk} mutex=${mutexOk} ui=${uiOk} ser=${serOk} restore=${restoreOk} drops=${dropsBefore}`);
       resetBrews();
     }
     // 46d. 游泳寻岸（D62）：水中生物朝最近岸边游（8 方向环扫）+ 岸上不触发。
@@ -1601,6 +1611,234 @@ export function createAutotest(): (() => Promise<void>) | null {
       resetTrading(); resetVillagerXp();
       log('trade-tiers', allOpen && priceUp && priceUp2 && xpOk,
         `lv=${st.level} levels=${[...levels].join('/')} demand=${st3.trades[sellIdx].demand} price=${st3.trades[sellIdx].give.count}/${base} xp=${xpBefore}->${xpTotal}`);
+    }
+    // 46f. 盾牌（D63）：格挡全额减免近战/箭并磨盾耐久（伤害值），放下后照常受伤，耐久归零断盾。
+    {
+      const prevSel = selIdx;
+      slots[0] = { type: IT_SHIELD, count: 1, dur: 336 };
+      selectSlot(0);
+      player.health = 20;
+      _setShieldBlockT(0.3); // 越过 0.25s 起手延迟
+      _setShieldBlocking(true);
+      damage(5, 'causeZombie');
+      const blocked = player.health === 20 && !!slots[0] && slots[0].dur === 331;
+      _setShieldBlocking(false);
+      damage(2, 'causeZombie');
+      const unblocked = player.health === 18;
+      slots[0] = { type: IT_SHIELD, count: 1, dur: 2 };
+      _setShieldBlockT(0.3);
+      _setShieldBlocking(true);
+      damage(5, 'causeArrow');
+      const broke = slots[0] === null;
+      _setShieldBlocking(false);
+      player.health = 20;
+      slots[0] = null;
+      selectSlot(prevSel);
+      log('shield', blocked && unblocked && broke, `blocked=${blocked} unblocked=${unblocked} broke=${broke}`);
+    }
+    // 46g. 效果 HUD（D86）：添加效果 → effectRow 图标显示；clear → 隐藏。
+    {
+      clearEffects();
+      addEffect('poison', 30, 0);
+      updateEffects(0.001);
+      updateStatusUI();
+      const row = document.getElementById('effectRow');
+      const visAdd = !!row && row.children.length >= 1 && (row.children[0] as HTMLElement).style.display !== 'none';
+      clearEffects();
+      updateStatusUI();
+      const visClear = !!row && row.children.length >= 1 && (row.children[0] as HTMLElement).style.display === 'none';
+      log('effecthud', visAdd && visClear, `add=${visAdd} clear=${visClear} n=${row?.children.length ?? 0}`);
+    }
+    // 46h. 命令 II（D87）：/seed /effect（含 clear 与非法 id）/sethome /home /summon。
+    {
+      const seedOk = executeCommand('/seed').ok;
+      clearEffects();
+      const effOk = executeCommand('/effect poison 30').ok && effectRemaining('poison') > 0;
+      const effBad = !executeCommand('/effect fly 30').ok;
+      const clearOk = executeCommand('/effect clear').ok && effectRemaining('poison') === 0;
+      const x0 = player.pos.x, z0 = player.pos.z;
+      const setOk = executeCommand('/sethome').ok;
+      player.pos.x = x0 + 50; player.pos.z = z0 + 50;
+      const homeOk = executeCommand('/home').ok && Math.abs(player.pos.x - x0) < 0.1;
+      const mobsBefore = mobs.length;
+      const sumOk = executeCommand('/summon cow').ok && mobs.length === mobsBefore + 1;
+      const sumBad = !executeCommand('/summon dragon').ok;
+      if (mobs.length > mobsBefore) mobs.pop();
+      log('command2', seedOk && effOk && effBad && clearOk && setOk && homeOk && sumOk && sumBad,
+        `seed=${seedOk} eff=${effOk} bad=${effBad} clr=${clearOk} home=${homeOk} sum=${sumOk} bad=${sumBad}`);
+    }
+    // 46i. 奶桶（D73）：饮用 1.6s 清除全部效果并返还空桶。
+    {
+      const prevSel = selIdx;
+      clearEffects();
+      addEffect('poison', 30, 0);
+      slots[0] = { type: IT_MILK_BUCKET, count: 1 };
+      selectSlot(0);
+      _setMouseR(true);
+      for (let i = 0; i < 20; i++) updateInteraction(0.1); // 累计 2.0s ≥ 1.6s
+      _setMouseR(false); updateInteraction(0.1);
+      const cleared = effectRemaining('poison') === 0;
+      const bucket = slots.some(s => s?.type === IT_BUCKET);
+      slots[0] = null; updateHotbar(); selectSlot(prevSel);
+      log('milk', cleared && bucket, `cleared=${cleared} bucket=${bucket}`);
+    }
+    // 46j. 六种新生物（D68–73）：驯服/坐下/拴绳/铁傀儡构造/猫阻止开箱。
+    {
+      const bx = Math.floor(player.pos.x) + 8, bz = Math.floor(player.pos.z) + 8;
+      const gy = heightAt(bx, bz);
+      for (let dx = -2; dx <= 5; dx++) for (let dz = -2; dz <= 2; dz++) {
+        setBlock(bx + dx, gy, bz + dz, STONE);
+        for (let dy = 1; dy <= 4; dy++) setBlock(bx + dx, gy + dy, bz + dz, AIR);
+      }
+      const before = mobs.length;
+      const wolf = spawnMobAt(bx, bz, 'wolf');
+      const wildOk = wolf.hostile === true && wolf.health === 8;
+      const tamed = applyTameWolf(wolf, () => 0);
+      const tameOk = tamed === 'tamed' && wolf.tame === true && wolf.hostile === false
+        && wolf.health === 40 && wolf.collar?.visible === true;
+      const sitOk = togglePetSit(wolf) && wolf.sitting === true;
+      const standOk = togglePetSit(wolf) && wolf.sitting === false;
+      const leashOk = leashMob(wolf) && wolf.leashed === true;
+      unleashMob(wolf);
+      const unleashOk = !wolf.leashed;
+      const cat = spawnMobAt(bx + 1, bz, 'cat');
+      const catOk = applyTameCat(cat, () => 0) === 'tamed' && cat.tame === true && cat.health === 10;
+      const spider = spawnMobAt(bx - 1, bz, 'spider');
+      const spiderOk = spider.health === 16;
+      // 铁傀儡：4 铁块 T 形（下躯干 + 上躯干 + 左右臂）+ 南瓜最后放
+      const gx = bx + 4, gz = bz;
+      setBlock(gx, gy + 1, gz, IRON_BLOCK);
+      setBlock(gx, gy + 2, gz, IRON_BLOCK);
+      setBlock(gx - 1, gy + 2, gz, IRON_BLOCK);
+      setBlock(gx + 1, gy + 2, gz, IRON_BLOCK);
+      setBlock(gx, gy + 3, gz, PUMPKIN);
+      const built = trySpawnGolem(gx, gy + 3, gz);
+      const golem = mobs.find(m => m.type === 'irongolem');
+      const golemOk = built && !!golem && golem.health === 100
+        && getBlock(gx, gy + 3, gz) === AIR && getBlock(gx, gy + 1, gz) === AIR; // 材料被消耗
+      // 猫阻止开箱：坐下猫坐在箱子上方
+      const cx = bx + 2, cz = bz + 1;
+      setBlock(cx, gy + 1, cz, CHEST);
+      cat.pos.set(cx + 0.5, gy + 2.02, cz + 0.5); // 站在箱子顶面
+      togglePetSit(cat); // 坐下
+      const catBlock = chestBlockedAbove(cx, gy + 1, cz);
+      togglePetSit(cat); // 起身
+      const catFree = !chestBlockedAbove(cx, gy + 1, cz);
+      while (mobs.length > before) mobs.pop();
+      log('mobs3', wildOk && tameOk && sitOk && standOk && leashOk && unleashOk && catOk && spiderOk && golemOk && catBlock && catFree,
+        `wild=${wildOk} tame=${tameOk} sit=${sitOk}/${standOk} leash=${leashOk}/${unleashOk} cat=${catOk} spider=${spiderOk} golem=${golemOk} chest=${catBlock}/${catFree}`);
+    }
+    // 34. 画（Painting）：贴墙放置（官方最大画布 4×4）、射线选中、破坏掉落、失去支撑 1 秒宽限后自动掉落
+    {
+      const bx = Math.floor(player.pos.x) + 9, bz = Math.floor(player.pos.z) + 12;
+      const y = heightAt(bx, bz) + 1;
+      // 5×5 实心墙（x=bx 平面），点击格取中心 (y+1, bz+1)：左右各 2 格、上下 1/2 格 → 可放 4×4
+      for (let dy = -1; dy <= 3; dy++) for (let dz = -1; dz <= 3; dz++) setBlock(bx, y + dy, bz + dz, STONE);
+      const before = paintingStats();
+      const placed = tryPlacePainting({ x: bx, y: y + 1, z: bz + 1, fx: 1, fy: 0, fz: 0 });
+      const p = paintings[0];
+      // 官方：取可用空间内最大的画布 → 4×4（+X 朝向，占 x=bx+1 平面、z=bz..bz+3、y-1..y+2）
+      const sizeOk = placed && !!p && p.w === 4 && p.h === 4 && p.f === 0 && p.x === bx + 1;
+      const meshOk = paintingStats().count === before.count + 1 && paintingStats().meshes === paintingStats().count;
+      const hit = pickPainting(bx + 2.5, y + 1, bz + 1.5, -1, 0, 0, 5);
+      const pickOk = !!p && hit === p;
+      const dropsBefore = fxPoolStats().drops;
+      if (p) breakPainting(p);
+      const gone = paintings.length === before.count;
+      const dropped = fxPoolStats().drops === dropsBefore + 1;
+      // 失去支撑：重放一张后挖掉背墙 → 官方 20 game ticks（1 秒）宽限内补回则保留，超过则掉落
+      const placed2 = tryPlacePainting({ x: bx, y: y + 1, z: bz + 1, fx: 1, fy: 0, fz: 0 });
+      setBlock(bx, y, bz + 1, AIR);              // 挖掉背墙
+      updatePaintings(0.5);                      // 第一次校验：进入 1 秒宽限
+      const survived = placed2 && paintings.length === before.count + 1;
+      setBlock(bx, y, bz + 1, STONE);            // 宽限期内补回支撑
+      updatePaintings(0.5);
+      const kept = survived && paintings.length === before.count + 1;
+      setBlock(bx, y, bz + 1, AIR);              // 再次挖掉 → 宽限重新计时
+      updatePaintings(0.5);
+      updatePaintings(0.5);                      // 累计满 1 秒 → 掉落
+      const popped = kept && paintings.length === before.count;
+      while (paintings.length) breakPainting(paintings[0]!, false);
+      for (let dy = -1; dy <= 3; dy++) for (let dz = -1; dz <= 3; dz++) setBlock(bx, y + dy, bz + dz, AIR);
+      log('painting', sizeOk && meshOk && pickOk && gone && dropped && survived && kept && popped,
+        `placed=${placed} size=${p?.w}x${p?.h} f=${p?.f} mesh=${meshOk} pick=${pickOk} gone=${gone} drop=${dropped} grace=${survived} kept=${kept} popped=${popped}`);
+    }
+    // 35. 铁傀儡：铁锭修复 +25 HP（官方 Iron Golem），满血不消耗；受损档位压暗
+    {
+      const gx = Math.floor(player.pos.x) + 6, gz = Math.floor(player.pos.z) - 6;
+      const g = spawnMobAt(gx, gz, 'irongolem');
+      g.health = 40;
+      updateMobs(0.016); // 进入 AI 分支 → 计算裂纹档位
+      const cracked = (g.crackStage ?? 0) > 0;
+      const healed = repairGolem(g) && g.health === 65;
+      const healed2 = repairGolem(g) && g.health === 90;
+      const healed3 = repairGolem(g) && g.health === 100;
+      const fullRefused = repairGolem(g) === false && g.health === 100;
+      const i = mobs.indexOf(g);
+      if (i >= 0) { scene.remove(g.group); mobs.splice(i, 1); }
+      log('golem-repair', cracked && healed && healed2 && healed3 && fullRefused,
+        `crack=${cracked} 40->65=${healed} ->90=${healed2} ->100=${healed3} fullRefused=${fullRefused}`);
+    }
+    // 36. 幻翼失眠计时：连续 3 游戏日未睡才允许生成；睡眠清零；蜘蛛按有效光照中立
+    {
+      const prevRnd = Math.random;
+      const prevTime = dayTime;
+      _setDayTime(18000); // 夜晚
+      _setRestT(0);
+      const early = phantomSpawnAllowed(restT, 18000, true) === false;
+      _setRestT(7200);
+      const late = phantomSpawnAllowed(restT, 18000, true) === true;
+      const dayBlocked = phantomSpawnAllowed(7200, 6000, true) === false;
+      const peaceBlocked = phantomSpawnAllowed(7200, 18000, false) === false;
+      const t0 = restT;
+      updateMobs(0.5);
+      const accrues = restT > t0;
+      Math.random = () => 0.05; // 钉死随机数：满足生成概率且不引入额外分支
+      for (let i = 0; i < 6 && !mobs.some(m => m.type === 'phantom'); i++) updateMobs(2.5);
+      const spawned = mobs.some(m => m.type === 'phantom');
+      Math.random = prevRnd;
+      for (const m of mobs.filter(m => m.type === 'phantom')) {
+        const i = mobs.indexOf(m);
+        if (i >= 0) { scene.remove(m.group); mobs.splice(i, 1); }
+      }
+      _setRestT(0);
+      _setDayTime(prevTime);
+      log('insomnia', early && late && dayBlocked && peaceBlocked && accrues && spawned,
+        `early=${early} late=${late} day=${dayBlocked} peace=${peaceBlocked} accrues=${accrues} spawned=${spawned}`);
+    }
+    // 37. 弩（D89）：蓄力 1.25s 才发射（未满保留上弦）、快速装填 III 缩到 0.5s、多重射击一次 3 支
+    {
+      _setCreative(true);
+      slots[selIdx] = { type: IT_CROSSBOW, count: 1, dur: 465 };
+      slots[1] = { type: IT_ARROW, count: 16 };
+      updateHeld();
+      // 蓄力 1.0s 松开：未满 1.25s → 不发射，保留上弦进度
+      const base = projectileCount();
+      _setMouseR(true); updateInteraction(1.0);
+      _setMouseR(false); updateInteraction(0.05);
+      const early = projectileCount() === base && crossbowChargeForTest() > 0.9;
+      // 继续蓄满再松开 → 发射 1 支
+      _setMouseR(true); updateInteraction(0.4);
+      _setMouseR(false); updateInteraction(0.05);
+      const fired = projectileCount() === base + 1;
+      // 快速装填 III：0.55s 即可发射
+      slots[selIdx] = { type: IT_CROSSBOW, count: 1, dur: 465, ench: [ENCH_QUICK_CHARGE, 3] };
+      updateHeld();
+      const b2 = projectileCount();
+      _setMouseR(true); updateInteraction(0.55);
+      _setMouseR(false); updateInteraction(0.05);
+      const fast = projectileCount() === b2 + 1;
+      // 多重射击：一次射出 3 支
+      slots[selIdx] = { type: IT_CROSSBOW, count: 1, dur: 465, ench: [ENCH_MULTISHOT, 1] };
+      updateHeld();
+      const b3 = projectileCount();
+      _setMouseR(true); updateInteraction(1.4);
+      _setMouseR(false); updateInteraction(0.05);
+      const multi = projectileCount() === b3 + 3;
+      slots[selIdx] = null; slots[1] = null; updateHeld();
+      _setCreative(false);
+      log('crossbow', early && fired && fast && multi,
+        `early=${early} fired=${fired} fast=${fast} multi=${multi}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

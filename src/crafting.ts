@@ -17,7 +17,7 @@
  * ingredients/result 字段；matchRecipe / countCraftable / consumeGridOnce 为纯函数，node 可直跑。
  */
 import { T } from './config';
-import { BED, CHEST, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, ENCHANTING_TABLE, CRAFTING_TABLE, FURNACE, IT_LAPIS, LAPIS_BLOCK, OBSIDIAN, GOLD_BLOCK, IRON_BLOCK, TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_IRON, SAND, GLASS, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE, IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D, IT_LEATHER, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, IT_DYE_BLUE, DYE_OF_FLOWER, DYE_MIXES, durabilityFor, SUGAR_CANE, MELON, IT_SUGAR, IT_PAPER, IT_MELON_SLICE, PUMPKIN, IT_EGG, IT_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_GOLDEN_CARROT, IT_GUNPOWDER, IT_GLASS_BOTTLE, IT_WATER_BOTTLE, IT_POTION_HEAL, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH, IT_SPLASH_POISON, IT_FLESH, IT_SADDLE } from './blocks';
+import { BED, CHEST, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, ENCHANTING_TABLE, CRAFTING_TABLE, FURNACE, IT_LAPIS, LAPIS_BLOCK, OBSIDIAN, GOLD_BLOCK, IRON_BLOCK, TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_IRON, SAND, GLASS, IT_LEAD, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE, IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D, IT_LEATHER, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, IT_DYE_BLUE, DYE_OF_FLOWER, DYE_MIXES, durabilityFor, SUGAR_CANE, MELON, IT_SUGAR, IT_PAPER, IT_MELON_SLICE, PUMPKIN, IT_EGG, IT_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_GOLDEN_CARROT, IT_GUNPOWDER, IT_GLASS_BOTTLE, IT_WATER_BOTTLE, IT_POTION_HEAL, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH, IT_SPLASH_POISON, IT_FLESH, IT_SADDLE, IT_SHIELD, IT_MILK_BUCKET, IT_GAPPLE, IT_APPLE, IT_PAINTING, IT_CROSSBOW, IT_TRIPWIRE_HOOK } from './blocks';
 import { DYE_OF_COLOR, SHEEP_COLORS, WOOL_OF_COLOR } from './mobrules';
 import { achvCraft } from './achievements';
 import { bumpStat } from './stats';
@@ -108,11 +108,11 @@ const WOOL_DYE_RECIPES: Recipe[] = DYE_OF_COLOR.map((dye, c) => shapeless([dye, 
 export const RECIPES: Recipe[] = [
   shaped(['P', 'P'], { P: PLANKS }, IT_STICK, 4),                                        // 木棍：木板竖排 ×2
   shaped(['WWW'], { W: IT_WHEAT }, IT_BREAD),                                            // 面包：小麦一横排
-  // —— 食物深度（Day22；边界：官方南瓜派/蛋糕含奶/蛋都成立，蛋糕官方需牛奶×3 本项目无奶桶、
-  //    金胡萝卜官方用金粒本项目无金粒 → 用金锭替代，见 alignment 边界）——
+  // —— 食物深度（Day22；D74 起奶桶上线：蛋糕改回官方配方 牛奶×3；金胡萝卜官方金粒 → 金锭，边界保留）——
   shapeless([PUMPKIN, IT_SUGAR, IT_EGG], IT_PUMPKIN_PIE, 1),                             // 南瓜派：南瓜+糖+蛋
-  shapeless([IT_WHEAT, IT_WHEAT, IT_WHEAT, IT_SUGAR, IT_EGG], IT_CAKE, 1),               // 蛋糕（官方牛奶×3 → 蛋替代）
+  shapeless([IT_WHEAT, IT_WHEAT, IT_WHEAT, IT_SUGAR, IT_MILK_BUCKET, IT_MILK_BUCKET, IT_MILK_BUCKET], IT_CAKE, 1), // 蛋糕（官方小麦×3+糖+牛奶×3；官方返还空桶，本项目合成无容器返还，边界）
   shapeless([IT_CARROT, IT_GOLD_INGOT], IT_GOLDEN_CARROT, 1),                            // 金胡萝卜（官方金粒 → 金锭）
+  shaped(['III', 'IAI', 'III'], { I: IT_GOLD_INGOT, A: IT_APPLE }, IT_GAPPLE),           // 金苹果（D74：官方金锭×8 环 + 苹果；效果=吸收+再生，见 items effects）
   // —— 批 F（D31-34）：TNT/门/酿造台/药水链（酿造材料替代边界见 alignment）——
   shapeless([IT_GUNPOWDER, IT_GUNPOWDER, IT_GUNPOWDER, IT_GUNPOWDER, IT_GUNPOWDER, SAND, SAND, SAND, SAND], TNT, 1), // TNT：火药5+沙4（官方）
   shaped(['PP', 'PP', 'PP'], { P: PLANKS }, DOOR_WOOD, 3),                               // 木门：板6→3（官方）
@@ -124,6 +124,10 @@ export const RECIPES: Recipe[] = [
   shaped(['F', 'S', 'E'], { F: IT_FLINT, S: IT_STICK, E: IT_FEATHER }, IT_ARROW, 4),     // 箭：燧石/木棍/羽毛 竖排
   shaped(['PPP', 'BBB', 'PPP'], { P: PLANKS, B: IT_BOOK }, BOOKSHELF),                   // 书架：板6 + 书3
   shapeless([IT_GLOWSTONE_DUST, IT_GLOWSTONE_DUST, IT_GLOWSTONE_DUST, IT_GLOWSTONE_DUST], GLOWSTONE, 1), // 荧石：粉×4 无序
+  // —— D89 弩 + 绊线钩（官方 Crossbow / Tripwire Hook 配方，2026-11 实抓 Wiki 词条）——
+  // 绊线钩：铁锭/木棍/木板 竖排（matcher 按包围盒对齐，3×3 内居中与紧凑写法等价）→ 2
+  shaped(['I', 'S', 'P'], { I: IT_IRON_INGOT, S: IT_STICK, P: PLANKS }, IT_TRIPWIRE_HOOK, 2),
+  shaped(['SIS', 'THT', ' S '], { S: IT_STICK, I: IT_IRON_INGOT, T: IT_STRING, H: IT_TRIPWIRE_HOOK }, IT_CROSSBOW, 1), // 弩：3木棍+2线+1铁锭+1绊线钩
   shaped(['DDD', ' S ', ' S '], { D: IT_DIAMOND, S: IT_STICK }, IT_PICK_D),              // 钻石镐
   shaped(['GGG', ' S ', ' S '], { G: IT_GOLD_INGOT, S: IT_STICK }, IT_PICK_G),           // 金镐
   shaped(['D', 'D', 'S'], { D: IT_DIAMOND, S: IT_STICK }, IT_SWORD_D),                   // 钻石剑
@@ -164,6 +168,9 @@ export const RECIPES: Recipe[] = [
   shaped(['WWW', 'PPP'], { W: WOOL_WHITE, P: PLANKS }, BED),                             // 床：羊毛×3 + 板×3
   shaped(['SS', 'SS'], { S: STONE }, STONE_BRICKS, 4),                                   // 石砖：石×4（2×2）
   shaped([' IS', 'I S', ' IS'], { I: IT_STICK, S: IT_STRING }, IT_BOW),                  // 弓：弦在右列（镜像 = 弦在左）
+  shaped(['WWI', 'WWW', ' W '], { W: PLANKS, I: IT_IRON_INGOT }, IT_SHIELD),             // 盾牌（D63：官方 Shield 配方 板×6 + 铁锭 1，铁在右上角）
+  shapeless([IT_STRING, IT_STRING, IT_STRING, IT_STRING, IT_STRING], IT_LEAD, 1),         // 拴绳（官方 1.21.90+：线×5）
+  shaped(['SSS', 'SWS', 'SSS'], { S: IT_STICK, W: WOOL_WHITE }, IT_PAINTING),             // 画（官方 Painting：木棍×8 + 任意羊毛×1；本项目取白色羊毛）
   // —— 护甲（官方配方：头盔 5 / 胸甲 8 / 护腿 7 / 靴子 4 份材料）——
   shaped(['XXX', 'X X'], { X: IT_LEATHER }, IT_LEATHER_HELMET),
   shaped(['X X', 'XXX', 'XXX'], { X: IT_LEATHER }, IT_LEATHER_CHESTPLATE),

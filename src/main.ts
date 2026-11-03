@@ -31,6 +31,7 @@ import { updateFluid } from './fluid';
 import { updateCrops } from './crops';
 import { updateRedstone } from './redstone';
 import { updateFrames } from './frames';
+import { updatePaintings } from './painting';
 import { updateLightning } from './lightning';
 import { updateCaveAmbience } from './audio';
 import { getLightRaw } from './lighting';
@@ -200,6 +201,7 @@ function animate() {
     updateCrops(dt);    // 耕地湿度 / 作物生长 tick（登记制有界批处理；暂停时停止）
     updateRedstone(dt); // 红石网络重算 + 按钮计时（有界预算；暂停时停止）
     updateFrames(dt);   // 展示框 sprite 与区块加载状态对账（0.5s 一次）
+    updatePaintings(dt); // 画（Painting）：支撑校验 + 远离时隐藏（0.5s 一次）
     updateLightning(dt); // 雷暴闪电（Day18）：暴雨中随机落雷 + 命中伤害
     updateTnt(dt);   // TNT 引信（D31）：白闪脉动与爆炸
     // 洞穴氛围音（D52）：玩家在黑暗地下（头顶列顶下方 ≥3 格且光照 <4）时随机低鸣

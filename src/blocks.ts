@@ -155,6 +155,23 @@ export const IT_SADDLE = 301;
 // 下界疣/烈焰粉：本项目无下界维度，来源为女巫掉落（边界，见 alignment）；烈焰粉兼作酿造台燃料。
 export const IT_NETHER_WART = 305, IT_BLAZE_POWDER = 306;
 export const IT_POTION_AWKWARD = 307, IT_POTION_POISON = 308;
+// —— 第三轮 30 天（D63+）：战斗/生物/生活新物品（只能追加在末尾）——
+// 盾牌（官方耐久 336）/ 拴绳（无栅栏方块，拴点用任意实心方块，边界）/ 奶桶（清除状态效果，官方 Milk）；
+// 蜘蛛眼（蜘蛛掉落 + 官方剧毒酿造材料，替代 D62 的腐肉边界）/ 发酵蜘蛛眼（酿造修饰，替代配方见 crafting）。
+// 画（Painting）：贴墙平面实体（painting.ts），不占方块 ID，物品只用于放置。
+export const IT_SHIELD = 309, IT_LEAD = 310, IT_MILK_BUCKET = 311;
+export const IT_SPIDER_EYE = 312, IT_FERMENTED_SPIDER_EYE = 313;
+export const IT_PAINTING = 316; // 画（官方 Painting：8 木棍 + 1 羊毛；贴墙 1×1/2×1/1×2/2×2）
+export const IT_POTION_WEAKNESS = 315; // 虚弱药水（D74 酿造 II：粗制 + 发酵蜘蛛眼；近战伤害 −4，边界见 alignment）
+// —— D89 药水修饰（官方 Potion「Modifiers」：红石粉延长时长、荧石粉增强等级；两者互斥）——
+// 长效（Extended，官方表内「+」号药水的 8⁄3 倍时长）与强效（Enhanced，等级 +1、时长减半）各 5 种。
+export const IT_POTION_SPEED_EXT = 317, IT_POTION_STRENGTH_EXT = 318, IT_POTION_REGEN_EXT = 319;
+export const IT_POTION_POISON_EXT = 320, IT_POTION_WEAKNESS_EXT = 321;
+export const IT_POTION_HEAL_II = 322, IT_POTION_SPEED_II = 323, IT_POTION_STRENGTH_II = 324;
+export const IT_POTION_REGEN_II = 325, IT_POTION_POISON_II = 326;
+// —— D89 弩 + 绊线钩（官方 Crossbow / Tripwire Hook；弩耐久 465、蓄力 1.25s）——
+// 绊线钩本批只做「物品 + 配方」（官方是方块，绊线电路未实现 —— 边界见 docs/minecraft-alignment.md）。
+export const IT_CROSSBOW = 327, IT_TRIPWIRE_HOOK = 328;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -393,6 +410,43 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_POTION_POISON]: { name: '剧毒药水', en: 'Potion of Poison', kind: 'potionPoison', col: 0x4e9331, noMine: true, maxStack: 1, food: 0, sat: 0,
     effects: [{ id: 'poison', chance: 1, seconds: 45, amp: 0 }] }, // 官方剧毒 I 0:45
   [IT_SADDLE]: { name: '鞍', en: 'Saddle', kind: 'saddle', col: 0x8a5a2a, noMine: true, maxStack: 1 },
+  // —— 第三轮 30 天（D63+）——
+  [IT_SHIELD]: { name: '盾牌', en: 'Shield', kind: 'shield', col: 0x6a4a2a, noMine: true, maxStack: 1, durability: 336 },
+  [IT_LEAD]: { name: '拴绳', en: 'Lead', kind: 'lead', col: 0xd8d8e8, noMine: true, maxStack: 1 },
+  [IT_MILK_BUCKET]: { name: '奶桶', en: 'Milk Bucket', kind: 'milkBucket', col: 0xf4f4f0, noMine: true, maxStack: 1 },
+  // 蜘蛛眼：官方 Spider Eye food 2 / sat 3.2，食用 100% 中毒 4s（Effect）
+  [IT_SPIDER_EYE]: { name: '蜘蛛眼', en: 'Spider Eye', kind: 'spiderEye', col: 0x7a2828, noMine: true, food: 2, sat: 3.2, effects: [{ id: 'poison', chance: 1, seconds: 4, amp: 0 }] },
+  [IT_FERMENTED_SPIDER_EYE]: { name: '发酵蜘蛛眼', en: 'Fermented Spider Eye', kind: 'fermEye', col: 0x5a4a18, noMine: true },
+  [IT_PAINTING]: { name: '画', en: 'Painting', kind: 'painting', col: 0xb08040, noMine: true },
+  // 虚弱药水：官方 Weakness（Awkward + Fermented Spider Eye）——近战伤害 −4/级，本项目单级
+  [IT_POTION_WEAKNESS]: { name: '虚弱药水', en: 'Potion of Weakness', kind: 'potionWeakness', col: 0x484d56, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'weakness', chance: 1, seconds: 90, amp: 0 }] }, // 官方 1:30
+  // —— D89 药水修饰（官方 Potion「Modifiers」：红石粉=延长、荧石粉=增强；两者互斥）——
+  // 长效（官方「+」）：时长 = 基础 × 8⁄3（速度/力量 3:00→8:00、再生/剧毒 0:45→1:30、虚弱 1:30→4:00）
+  [IT_POTION_SPEED_EXT]: { name: '长效速度药水', en: 'Potion of Swiftness (Extended)', kind: 'potionSpeedExt', col: 0x7cafc6, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'speed', chance: 1, seconds: 480, amp: 0 }] }, // 官方 8:00
+  [IT_POTION_STRENGTH_EXT]: { name: '长效力量药水', en: 'Potion of Strength (Extended)', kind: 'potionStrengthExt', col: 0x932423, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'strength', chance: 1, seconds: 480, amp: 0 }] }, // 官方 8:00
+  [IT_POTION_REGEN_EXT]: { name: '长效再生药水', en: 'Potion of Regeneration (Extended)', kind: 'potionRegenExt', col: 0xcd5cab, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'regeneration', chance: 1, seconds: 90, amp: 0 }] }, // 官方 1:30（JE）
+  [IT_POTION_POISON_EXT]: { name: '长效剧毒药水', en: 'Potion of Poison (Extended)', kind: 'potionPoisonExt', col: 0x4e9331, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'poison', chance: 1, seconds: 90, amp: 0 }] }, // 官方 1:30（JE）
+  [IT_POTION_WEAKNESS_EXT]: { name: '长效虚弱药水', en: 'Potion of Weakness (Extended)', kind: 'potionWeaknessExt', col: 0x484d56, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'weakness', chance: 1, seconds: 240, amp: 0 }] }, // 官方 4:00
+  // 强效（等级 +1、时长减半）：治疗 II 瞬时 8 点；速度/力量 II 1:30；再生 II 0:22.5；剧毒 II 0:21.6（JE）
+  [IT_POTION_HEAL_II]: { name: '强效治疗药水', en: 'Potion of Healing II', kind: 'potionHealII', col: 0xf82423, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'heal', chance: 1, seconds: 0, amp: 1 }] }, // 官方 瞬间 8 点
+  [IT_POTION_SPEED_II]: { name: '强效速度药水', en: 'Potion of Swiftness II', kind: 'potionSpeedII', col: 0x7cafc6, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'speed', chance: 1, seconds: 90, amp: 1 }] }, // 官方 1:30
+  [IT_POTION_STRENGTH_II]: { name: '强效力量药水', en: 'Potion of Strength II', kind: 'potionStrengthII', col: 0x932423, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'strength', chance: 1, seconds: 90, amp: 1 }] }, // 官方 1:30
+  [IT_POTION_REGEN_II]: { name: '强效再生药水', en: 'Potion of Regeneration II', kind: 'potionRegenII', col: 0xcd5cab, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'regeneration', chance: 1, seconds: 22.5, amp: 1 }] }, // 官方 0:22.5
+  [IT_POTION_POISON_II]: { name: '强效剧毒药水', en: 'Potion of Poison II', kind: 'potionPoisonII', col: 0x4e9331, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'poison', chance: 1, seconds: 21.6, amp: 1 }] }, // 官方 0:21.6（JE）
+  // —— D89 弩 + 绊线钩（官方 Crossbow / Tripwire Hook，2026-11 实抓）——
+  [IT_CROSSBOW]: { name: '弩', en: 'Crossbow', kind: 'crossbow', col: 0x9a7a4a, noMine: true, maxStack: 1, durability: 465 }, // 官方 JE 耐久 465
+  [IT_TRIPWIRE_HOOK]: { name: '绊线钩', en: 'Tripwire Hook', kind: 'tripwireHook', col: 0x9a8a6a, noMine: true }, // 官方可堆叠 64
   // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——
   // 官方数值出处：minecraft.wiki/w/Beetroot（甜菜根恢复 1 饥饿 / 0.4 饱和度）、
   // /w/Melon（西瓜片恢复 2 饥饿 / 1.2 饱和度）、/w/Sugar、/w/Paper。

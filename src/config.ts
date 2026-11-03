@@ -31,7 +31,7 @@ export const CHUNK = 16, H = 512, SEA = 34;        // chunk size, world height (
 // 旧版本生成的区块不含青金石，必须递增以避免新旧生成器混淆。
 // v6（2026-10-26）：方块 ID 重编号（青金石矿 105→251、附魔台 102→255 等，让位给物品 ID
 // 空间）——v5 缓存里以 105 存储的青金石在 v6 语义下无效，必须整体失效重建。
-export const WORLDGEN_VERSION = 9;
+export const WORLDGEN_VERSION = 10;
 /** 游戏规则（/gamerule；会话内状态，不随存档持久化——边界）。
  *  keepInventory 默认 true = 本项目既有行为（死亡不掉物品）；false = 官方默认语义（死亡掉落）。 */
 export const gameRules = { keepInventory: true, doDaylightCycle: true }; // v8：D42 沙漠神殿结构接入（自然世界）——地形输出改变，v7 缓存/存档整体失效重建
@@ -51,6 +51,9 @@ const requestedTime = Number(params.get('time'));
 export let dayTime = ((Number.isFinite(requestedTime) ? requestedTime : 800) % 24000 + 24000) % 24000;
 /** 世界日计数（dayTime 每次回绕 +1；村民每日补货与未来日结系统使用，不落档）。 */
 export let dayCount = 0;
+/** 距上次睡眠的秒数（官方 timeSinceRest：连续 3 游戏日 = 3600s 未睡 → 幻翼开始生成）。
+ *  只在睡觉时清零，随存档 `rest` 字段持久化。 */
+export let restT = 0;
 export let creative = false, flying = false;       // 创造模式 / 飞行
 export let lastSpaceTap = 0, stepAcc = 0, swimAcc = 0, lastCreativeBreak = 0, digStage = 0, hinted = false;
 export let bobPhase = 0, bobAmp = 0; // 行走镜头摆动
@@ -137,7 +140,8 @@ const I18N = {
     brewTitle: '酿 造 台', brewHint: '上格放材料 · 左格放烈焰粉燃料 · 下排 3 个瓶位 · E / Esc 关闭',
     brewFuel: '燃料剩余', brewIdle: '无有效配方',
     brewHintEn: 'Brewing: ingredient on top, blaze powder as fuel, 3 bottles below', cmdHint: '输入 / 命令（/help 查看）', cmdUnknown: '未知命令：{0}', cmdDone: '{0}',
-    cmdHelp: '/time set <0-24000> · /give <物品> <数量> · /tp <x> <y> <z> · /gamemode <survival|creative> · /weather <clear|rain> · /xp <点数> · /kill · /heal',
+    cmdHelp: '/time set <0-24000> · /give <物品> <数量> · /tp <x> <y> <z> · /gamemode <survival|creative> · /weather <clear|rain> · /xp <点数> · /kill · /heal · /seed · /summon <生物> [x z] · /effect <效果|clear> [秒] [等级] · /sethome · /home · /locate <village|igloo|outpost|wreck> [半径]',
+    cmdSummon: '可召唤：{0}', cmdEffect: '效果：{0}', cmdHome: '未设置家点（/sethome）', cmdLocate: '结构：village / igloo / outpost / wreck [区域半径 1-64]', cmdLocateNone: '半径内未找到 {0}',
     craftTitle: '合 成', craftHint: '消耗背包材料点击合成 · 点击护甲槽脱下装备 · E / Esc 关闭', craftMake: '合成了 {0}', craftNo: '材料不足',
     craftMissing: '缺 {0}', craftMax: '可合成 ×{0}',
     armorTitle: '装 备', armorEquip: '已装备 {0}', armorUnequip: '已脱下 {0}',
@@ -216,7 +220,8 @@ const I18N = {
     brewTitle: 'Brewing Stand', brewHint: 'Ingredient above · blaze powder fuel · 3 bottle slots · E / Esc to close',
     brewFuel: 'Fuel left', brewIdle: 'No valid recipe',
     brewHintEn: 'Brewing: ingredient on top, blaze powder as fuel, 3 bottles below', cmdHint: 'Type / for commands (/help)', cmdUnknown: 'Unknown command: {0}', cmdDone: '{0}',
-    cmdHelp: '/time set <0-24000> · /give <item> <n> · /tp <x> <y> <z> · /gamemode <survival|creative> · /weather <clear|rain> · /xp <points> · /kill · /heal',
+    cmdHelp: '/time set <0-24000> · /give <item> <n> · /tp <x> <y> <z> · /gamemode <survival|creative> · /weather <clear|rain> · /xp <points> · /kill · /heal · /seed · /summon <mob> [x z] · /effect <effect|clear> [sec] [amp] · /sethome · /home · /locate <village|igloo|outpost|wreck> [半径]',
+    cmdSummon: 'Summonable: {0}', cmdEffect: 'Effects: {0}', cmdHome: 'No home set (/sethome)', cmdLocate: 'Structures: village / igloo / outpost / wreck [region radius 1-64]', cmdLocateNone: 'No {0} within radius',
     craftTitle: 'Crafting', craftHint: 'Click a recipe to craft from your items · click an armor slot to take it off · E / Esc to close', craftMake: 'Crafted {0}', craftNo: 'Missing materials',
     craftMissing: 'Need {0}', craftMax: 'Can craft ×{0}',
     armorTitle: 'Armor', armorEquip: 'Equipped {0}', armorUnequip: 'Removed {0}',
@@ -267,6 +272,10 @@ export let fovBase = settings.fov;
 export let camMode = 0;                    // 0 第一人称 / 1 第三人称
 export let dead = false, hurtT = 0;        // 死亡 / 受伤闪红
 export let fallDist = 0, regenT = 0, starveT = 0, drownT = 0, attackT = 0, attackCd = 0, walkPhase = 0;
+/** 盾牌格挡中（D63：官方 Shield——按住右键举起盾牌；interaction 每帧刷新，survival/player 读取）。 */
+export let shieldBlocking = false;
+/** 举盾已持续秒数（官方 0.25s 起手延迟：这段时间内仍会受伤）。interaction 每帧刷新。 */
+export let shieldBlockT = 0;
 export let AC: AudioContext | null = null;
 export let sndMaster: GainNode | null = null;
 export let sndLPF: BiquadFilterNode | null = null;
@@ -287,6 +296,8 @@ export function applySettings() {
 export function _setAC(v: AudioContext | null) { AC = v; }
 export function _set_noiseBuf(v: AudioBuffer | null) { _noiseBuf = v; }
 export function _setAttackCd(v: number) { attackCd = v; }
+export function _setShieldBlocking(v: boolean) { shieldBlocking = v; }
+export function _setShieldBlockT(v: number) { shieldBlockT = v; }
 export function _setAttackT(v: number) { attackT = v; }
 export function _setBobAmp(v: number) { bobAmp = v; }
 export function _setCamMode(v: number) { camMode = v; }
@@ -294,6 +305,7 @@ export function _setCreative(v: boolean) { creative = v; }
 export function _setCurBright(v: number) { curBright = v; }
 export function _setDayTime(v: number) { dayTime = v; }
 export function _setDayCount(v: number) { dayCount = v; }
+export function _setRestT(v: number) { restT = Math.max(0, v); }
 export function _setDead(v: boolean) { dead = v; }
 export function _setDrownT(v: number) { drownT = v; }
 export function _setFallDist(v: number) { fallDist = v; }

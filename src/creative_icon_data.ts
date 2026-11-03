@@ -97,6 +97,35 @@ export const ITEM_MAPS: Record<string, PixelMap> = {
     '........XS..',
     '............',
   ],
+  /* —— D89 弩 / 绊线钩（官方 Crossbow / Tripwire Hook）—— */
+  crossbow: [
+    '............',
+    '.X........X.',
+    '.XX......XX.',
+    '..XXXXXXXX..',
+    '.....XX.....',
+    '.....XX.....',
+    '....XHX.....',
+    '....XH......',
+    '...XH.......',
+    '...H........',
+    '..H.........',
+    '............',
+  ],
+  tripwireHook: [
+    '............',
+    '..XXXXXXXX..',
+    '..X......X..',
+    '..X..XX..X..',
+    '..X..XX..X..',
+    '...X.XX.X...',
+    '.....XX.....',
+    '.....HX.....',
+    '.....HX.....',
+    '....HX......',
+    '....X.......',
+    '............',
+  ],
   /* —— 扩展物品（官方 Wiki 分类）—— */
   coal: [
     '............',
@@ -436,6 +465,91 @@ export const ITEM_MAPS: Record<string, PixelMap> = {
     '............',
     '............',
   ],
+  /* —— 第三轮 30 天（D63+）：盾/拴绳/奶桶/蜘蛛眼/发酵蛛眼/画 —— */
+  shield: [
+    '............',
+    '.XXXXXXXXXX.',
+    '.XOooooooOX.',
+    '.XOooooooOX.',
+    '.XOooooxxOX.',
+    '.XOooooxxOX.',
+    '.XOooooooOX.',
+    '.XOooooooOX.',
+    '..XOooooOX..',
+    '...XOooOX...',
+    '....XOOX....',
+    '.....XX.....',
+  ],
+  lead: [
+    '............',
+    '.XX.........',
+    '.ooX........',
+    '..ooX.......',
+    '...ooX......',
+    '....ooX.....',
+    '.....ooX....',
+    '......ooX...',
+    '.......ooX..',
+    '........oo..',
+    '............',
+    '............',
+  ],
+  painting: [
+    '............',
+    '.XXXXXXXXXX.',
+    '.XSSSSSSSSX.',
+    '.XSSSYYSSSX.',
+    '.XSSSYYSSSX.',
+    '.XSSSSSSSSX.',
+    '.XGGGGGGGGX.',
+    '.XGGGGGGGGX.',
+    '.XooooooooX.',
+    '.XXXXXXXXXX.',
+    '............',
+    '............',
+  ],
+  milkBucket: [
+    '............',
+    '.XXXXXXXXXX.',
+    '.XoMMMMMMXx.',
+    '.XXMMMMMMX..',
+    '..XX...XX...',
+    '..XX...XX...',
+    '...XX.XX....',
+    '...XX.XX....',
+    '....XXX.....',
+    '....XXX.....',
+    '............',
+    '............',
+  ],
+  spiderEye: [
+    '............',
+    '...XXXX.....',
+    '..XooooX....',
+    '.XooRRooX...',
+    '.XoRRRRoX...',
+    '.XoRPPRRoX..',
+    '.XoRPPRRoX..',
+    '.XoRRRRoX...',
+    '..XooooX....',
+    '...XXXX.....',
+    '............',
+    '............',
+  ],
+  fermEye: [
+    '............',
+    '...XXXX.....',
+    '..XooooX....',
+    '.XooRRooX...',
+    '.XoRRRRoX...',
+    '.XoRPPRRoX..',
+    '.XoRPPRRoX..',
+    '.XoRRRRoX...',
+    '..XooooX....',
+    '...XXXX.....',
+    '............',
+    '............',
+  ],
 };
 // 同图异色：金锭/铜锭复用锭形，绿宝石复用宝石切面
 ITEM_MAPS.ingotG = ITEM_MAPS.ingot;
@@ -488,7 +602,15 @@ ITEM_MAPS.potionHeal = ITEM_MAPS.bucket; ITEM_MAPS.potionRegen = ITEM_MAPS.bucke
 ITEM_MAPS.potionSpeed = ITEM_MAPS.bucket; ITEM_MAPS.potionStrength = ITEM_MAPS.bucket;
 ITEM_MAPS.potionSplash = ITEM_MAPS.bucket;
 ITEM_MAPS.wart = ITEM_MAPS.glowDust; ITEM_MAPS.blazePowder = ITEM_MAPS.glowDust;
+ITEM_MAPS.potionWeakness = ITEM_MAPS.bucket; // 虚弱药水（D74）：复用瓶形
 ITEM_MAPS.potionAwkward = ITEM_MAPS.bucket; ITEM_MAPS.potionPoison = ITEM_MAPS.bucket;
+// D89 药水修饰产物：复用瓶形轮廓，靠配色区分（长效＝同色更亮，增强＝同色更深）
+ITEM_MAPS.potionSpeedExt = ITEM_MAPS.bucket; ITEM_MAPS.potionStrengthExt = ITEM_MAPS.bucket;
+ITEM_MAPS.potionRegenExt = ITEM_MAPS.bucket; ITEM_MAPS.potionPoisonExt = ITEM_MAPS.bucket;
+ITEM_MAPS.potionWeaknessExt = ITEM_MAPS.bucket;
+ITEM_MAPS.potionHealII = ITEM_MAPS.bucket; ITEM_MAPS.potionSpeedII = ITEM_MAPS.bucket;
+ITEM_MAPS.potionStrengthII = ITEM_MAPS.bucket; ITEM_MAPS.potionRegenII = ITEM_MAPS.bucket;
+ITEM_MAPS.potionPoisonII = ITEM_MAPS.bucket;
 ITEM_MAPS.saddle = ITEM_MAPS.leather;
 ITEM_MAPS.redstone = ITEM_MAPS.glowDust;
 ITEM_MAPS.gunpowder = ITEM_MAPS.glowDust;
@@ -595,6 +717,7 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   gold: { X: '#f2c53d', x: '#ffe98a', o: '#b8912a', G: '#4a3620', H: '#5a3a1a', L: '#5a9e2a', S: '#e8e2d0' },
   iron: { X: '#d8d8d8', x: '#f4f4f4', o: '#9a9a9a', G: '#4a3620', H: '#5a3a1a', L: '#5a9e2a', S: '#e8e2d0' },
   seeds: { X: '#5a9e2a', x: '#8fd44f', o: '#3d7a1c', G: '#4a3620', H: '#5a3a1a', L: '#8fd44f', S: '#e8e2d0' },
+  painting: { X: '#b08040', x: '#d8a860', o: '#6a4a20', S: '#8ec5e8', G: '#4d7a3f', Y: '#f2d24a' },
   /* —— 扩展物品配色（键须覆盖对应 ITEM_MAPS 用到的所有字母）—— */
   coal: { X: '#2e2e33', x: '#4c4c54' },
   bread: { X: '#c88a3a', x: '#e8b86a', H: '#f0e2b4', o: '#8a5a24' },
@@ -643,10 +766,25 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   bottle: { X: '#cfe4ee', x: '#9fc4d8' }, bottleW: { X: '#3a6fd0', x: '#6a9ff0' },
   potionHeal: { X: '#f82423', x: '#ff8080' }, potionRegen: { X: '#cd5cab', x: '#e8a0d8' },
   potionSpeed: { X: '#7cafc6', x: '#a8d0e0' }, potionStrength: { X: '#932423', x: '#c06060' },
-  potionSplash: { X: '#4e9331', x: '#80c060' },
+  potionSplash: { X: '#4e9331', x: '#80c060' }, potionWeakness: { X: '#484d56', x: '#7a828c' },
+  /* —— 第三轮 30 天（D63+）：盾/拴绳/奶桶/蜘蛛眼/发酵蛛眼/画 —— */
+  shield: { X: '#8a8a92', x: '#b8b8c0', O: '#5a3a1a', o: '#9a6b39' },
+  lead: { X: '#6a6a7a', o: '#d8d8e8' },
+  milkBucket: { X: '#d8d8d8', x: '#f4f4f4', o: '#8a8a8a', M: '#f8f8f2' },
+  spiderEye: { X: '#3a1414', o: '#a04040', R: '#d05050', P: '#201010' },
+  fermEye: { X: '#241c08', o: '#6a5a20', R: '#8a7a28', P: '#302a10' },
   wart: { X: '#8c1a1a', x: '#b04040' }, blazePowder: { X: '#f0a020', x: '#ffd060' },
   potionAwkward: { X: '#7a4ab0', x: '#a878d8' }, potionPoison: { X: '#4e9331', x: '#80c060' },
+  /* —— D89 药水修饰：长效＝原色提亮、增强＝原色加深 —— */
+  potionSpeedExt: { X: '#9ccbdc', x: '#c8e8f4' }, potionStrengthExt: { X: '#c04a4a', x: '#e08080' },
+  potionRegenExt: { X: '#e08ac8', x: '#f4b8e0' }, potionPoisonExt: { X: '#6cb848', x: '#98d878' },
+  potionWeaknessExt: { X: '#6a707c', x: '#98a0ac' },
+  potionHealII: { X: '#c01c1c', x: '#e05050' }, potionSpeedII: { X: '#54849c', x: '#7ca8bc' },
+  potionStrengthII: { X: '#6e1818', x: '#943838' }, potionRegenII: { X: '#9c4488', x: '#c070a8' },
+  potionPoisonII: { X: '#38681f', x: '#5c9040' },
   saddle: { X: '#8a5a2a', x: '#b0804a' },
+  crossbow: { X: '#6a4a2a', x: '#9a7a4a', H: '#8a6a3a' },
+  tripwireHook: { X: '#8a7a5a', x: '#b0a080', H: '#6a5a3a' },
   redstone: { X: '#d02020', x: '#ff5050' },
   gunpowder: { X: '#7a7a7a', x: '#9a9a9a' },
   disc: { X: '#2a2a30', x: '#60d0d0' },

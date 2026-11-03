@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { gameRules, EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayCount, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayCount, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, starveT, stepAcc, swimAcc } from './config';
+import { gameRules, EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayCount, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayCount, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, shieldBlocking, starveT, stepAcc, swimAcc } from './config';
 import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, isBed, isFarmland } from './blocks';
 import { effectAmp, effectRemaining } from './effects';
 import { updateStats } from './stats';
@@ -165,15 +165,17 @@ export function physicsStep(dt: number) {
   const speedEffectFactor = () => effectRemaining('speed') > 0 ? 1 + 0.2 * (1 + effectAmp('speed')) : 1;
   const sneaking = touchMove.sneak;
   // 官方 Hunger：饥饿值 ≤ 6 时无法疾跑
-  const sprinting = !sneaking && player.hunger > 6 && (keys.ShiftLeft || keys.ShiftRight || keys.ControlLeft || keys.ControlRight || sprintLatch || touchMove.sprint) && f > 0;
+  // 官方 Shield：举盾时移动降到潜行速度，且不能疾跑
+  const sprinting = !sneaking && !shieldBlocking && player.hunger > 6 && (keys.ShiftLeft || keys.ShiftRight || keys.ControlLeft || keys.ControlRight || sprintLatch || touchMove.sprint) && f > 0;
   // 脚下方块决定摩擦力
   const underB = player.onGround ? getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z)) : 0;
-  // 进食时移动速度大幅降低（官方 Food：Eating also slows the user significantly，为原速的 20%）
-  const useFactor = (player.eatT > 0 ? 0.2 : 1) * speedEffectFactor();
+  // 进食时移动速度大幅降低（官方 Food：Eating also slows the user significantly，为原速的 20%）；
+  // 盾牌格挡中使用减速 50%（D63：官方 Shield 使用中减速，取 50% 近似官方阻挡姿态）
+  const useFactor = (player.eatT > 0 ? 0.2 : 1) * (shieldBlocking ? 0.5 : 1) * speedEffectFactor();
   // 蛛网（Day33）：身体任一格处于蛛网 → 强减速（官方：web slows to ~5% 且免摔落伤害）
   const inWeb = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 0.5), Math.floor(player.pos.z)) === COBWEB
     || getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 1.5), Math.floor(player.pos.z)) === COBWEB;
-  const speed = (sneaking ? 1.3 : player.inWater ? 3.1 : (sprinting ? SPRINT : WALK)) * (inWeb ? 0.05 : 1) * useFactor;
+  const speed = ((sneaking || shieldBlocking) ? 1.3 : player.inWater ? 3.1 : (sprinting ? SPRINT : WALK)) * (inWeb ? 0.05 : 1) * useFactor;
   const accel = player.inWater ? 8 : underB === ICE ? 2.2 : (player.onGround ? 22 : 5.5); // 冰面极滑
   player.vel.x += (wx * speed - player.vel.x) * Math.min(1, accel * dt);
   player.vel.z += (wz * speed - player.vel.z) * Math.min(1, accel * dt);

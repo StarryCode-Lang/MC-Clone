@@ -154,7 +154,7 @@ check(FR.frameItem(11, 6, 7) === 282, 'restoreFrames roundtrip');
 AC.resetAchievements();
 const toast: string[] = [];
 AC.setAchvNotifier((a) => toast.push(a.id));
-check(AC.ACHIEVEMENTS.length === 15, '15 achievements registered (D47 added 5)');
+check(AC.ACHIEVEMENTS.length === 20, '20 achievements registered (D47 +5, D63 +5)');
 check(AC.ACHIEVEMENTS.some(a => a.id === 'gettingWood' && a.en === 'Getting Wood'), 'registry keeps official ids/names');
 AC.achvPickup(4); // LOG=4（blocktables）
 check(AC.unlocked.has('gettingWood') && toast[0] === 'gettingWood', 'picking up log unlocks Getting Wood (notifier fired)');

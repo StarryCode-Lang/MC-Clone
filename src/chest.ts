@@ -299,10 +299,14 @@ for (let i = 0; i < 9; i++) {
 
 /* —— 打开 / 关闭 —— */
 /** 官方 Chest：箱子上方有完整不透明方块时无法打开（空气/玻璃/植物/床不算）。
- *  本项目无猫实体，故只做「上方方块」这一半判定。 */
+ *  官方 Cat：坐着的猫同样阻止开盖（D72）——经 globalThis 钩子取 entities.catBlockingChest
+ *  （不直接 import entities：避免把全套实体依赖拉进 water_chest 契约的极简桩）。
+ *  大箱两半由 openChest 各查一遍。 */
 export function chestBlockedAbove(x: number, y: number, z: number): boolean {
   const above = getBlock(x, y + 1, z);
-  return OPAQUE[above] === 1 && !isBed(above);
+  if (OPAQUE[above] === 1 && !isBed(above)) return true;
+  const catBlock = (globalThis as Record<string, unknown>).__catBlockingChest as ((x: number, y: number, z: number) => boolean) | undefined;
+  return catBlock ? catBlock(x, y, z) : false;
 }
 export function openChest(x: number, y: number, z: number, blockId = CHEST) {
   if (chestOpen) return;

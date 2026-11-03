@@ -334,6 +334,41 @@ else console.log('PASS full save snapshot (JSON-stable, ver 2)');
   else console.log('PASS over-long entity snapshot rejected');
 }
 
+// ---- 7c. 长度 13：驯服/坐下/拴绳 flags（bit2-4）+ 拴绳桩坐标（D68-73）----
+// 形状 = [type, x, y, z, yaw, health, homeX, homeZ, flags, color, knotX, knotY, knotZ]
+{
+  const tamed = ['wolf', 1, 64, 2, 0, 20, 0, 0, 4, 0, 0, 0, 0]; // flags bit2 = tame
+  const leashed = ['cow', 2, 64, 3, 0, 10, 0, 0, 16, 0, 5, 64, 3]; // bit4 = leashed + 桩坐标
+  if (!validateSaveData({ ...validCursorSave, entities: [tamed, leashed] })) fail('length-13 entity snapshot rejected');
+  else console.log('PASS length-13 entity snapshot accepted (tame / leash knot)');
+  // 羊色槽仍在第 10 位：13 长度同样必须 0..15
+  if (validateSaveData({ ...validCursorSave, entities: [['wolf', 1, 64, 2, 0, 20, 0, 0, 4, 16, 0, 0, 0]] })) fail('length-13 bad color accepted');
+  else console.log('PASS length-13 color slot range enforced');
+  // 桩坐标必须有限数
+  if (validateSaveData({ ...validCursorSave, entities: [['cow', 2, 64, 3, 0, 10, 0, 0, 16, 0, 'x', 64, 3]] })) fail('length-13 bad knot accepted');
+  else console.log('PASS length-13 leash knot must be finite');
+}
+
+// ---- 7d. 画 / 空拴绳桩 / 失眠计时（ver 3 可选字段，D88）----
+{
+  const ok = { ...validCursorSave, paintings: [[10, 20, 30, 0, 2, 2, 1], [-5, 64, 7, 3, 1, 2, 4], [0, 40, 0, 0, 4, 4, 9]], leashKnots: [[1, 64, 2]], rest: 3600.5 };
+  if (!validateSaveData(ok)) fail('paintings / leashKnots / rest rejected');
+  else console.log('PASS paintings + leash knots + rest accepted');
+  const bad = [
+    { ...validCursorSave, paintings: [[10, 20, 30, 4, 2, 2, 1]] },      // 朝向越界
+    { ...validCursorSave, paintings: [[10, 20, 30, 0, 3, 2, 1]] },      // 非官方画布（3×2）
+    { ...validCursorSave, paintings: [[10, 20, 30, 0, 2, 2, 10]] },     // 图案越界（motif ≥ 10）
+    { ...validCursorSave, paintings: [[10, 0, 30, 0, 2, 2, 1]] },       // y 越界
+    { ...validCursorSave, paintings: [[10, 20, 30, 0, 2, 2]] },         // 长度不是 7
+    { ...validCursorSave, leashKnots: [[1, 64]] },                      // 桩坐标长度不是 3
+    { ...validCursorSave, rest: -1 },                                   // 负数
+  ];
+  if (bad.some(validateSaveData)) fail('bad paintings / leashKnots / rest accepted');
+  else console.log('PASS paintings / leashKnots / rest bounds enforced');
+  if (!validateSaveData(validCursorSave)) fail('legacy save without paintings rejected');
+  else console.log('PASS legacy save without paintings accepted (empty)');
+}
+
 // ---- 7c. 装备槽（ver 2 可选：4 格，越界或坏槽位须拒绝）----
 {
   const armorSave = { ...validCursorSave, armor: [0, [106, 1, 165], [133, 1, 240], 0] };

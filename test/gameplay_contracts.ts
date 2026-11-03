@@ -11,6 +11,11 @@ import * as X from '../src/experience';
 import * as E from '../src/enchants';
 import * as BR from '../src/brew_rules';
 import * as SD from '../src/savedata';
+import * as ACH from '../src/achievements';
+import * as ST from '../src/stats';
+import * as EFX from '../src/effect_rules';
+import * as FISH from '../src/fishing';
+import * as PR from '../src/painting_rules';
 
 let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
@@ -416,19 +421,20 @@ check(Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'natural gen
 check(!natural.includes(B.DIAMOND_BLOCK) && !natural.includes(B.GOLD_BLOCK),'natural spawn has no precious-metal altar');
 _setFantasyWorld(true);
 check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy sanctuary remains in fantasy world');
-// —— D62 酿造：官方酿造树、时长与燃料 ——
+// —— D62 酿造：官方酿造树、时长与燃料（D74 起剧毒材料改回官方蜘蛛眼，新增虚弱链）——
 {
   check(BR.BREW_SECONDS === 20 && BR.BREW_FUEL_USES === 20, 'brewing takes 20s and 1 blaze powder fuels 20 brews');
-  check(BR.BREW_RECIPES.length === 7, `7 brewing recipes (got ${BR.BREW_RECIPES.length})`);
+  check(BR.BREW_RECIPES.length === 18, `18 brewing recipes incl. 10 modifier recipes (got ${BR.BREW_RECIPES.length})`);
   check(BR.brewResultOf(B.IT_WATER_BOTTLE, B.IT_NETHER_WART) === B.IT_POTION_AWKWARD, 'water bottle + nether wart -> awkward');
   const effects: Array<[number, number]> = [
     [B.IT_SUGAR, B.IT_POTION_SPEED], [B.IT_MELON_SLICE, B.IT_POTION_HEAL],
     [B.IT_GOLDEN_CARROT, B.IT_POTION_REGEN], [B.IT_BLAZE_POWDER, B.IT_POTION_STRENGTH],
-    [B.IT_FLESH, B.IT_POTION_POISON],
+    [B.IT_SPIDER_EYE, B.IT_POTION_POISON], [B.IT_FERMENTED_SPIDER_EYE, B.IT_POTION_WEAKNESS],
   ];
   for (const [ing, out] of effects) {
     check(BR.brewResultOf(B.IT_POTION_AWKWARD, ing) === out, `awkward + ${ing} -> ${out}`);
   }
+  check(BR.brewResultOf(B.IT_POTION_AWKWARD, B.IT_FLESH) === null, 'rotten flesh no longer brews poison (official spider eye)');
   check(BR.brewResultOf(B.IT_POTION_POISON, B.IT_GUNPOWDER) === B.IT_SPLASH_POISON, 'poison + gunpowder -> splash poison');
   check(BR.brewResultOf(B.IT_WATER_BOTTLE, B.IT_SUGAR) === null, 'sugar on plain water bottle does nothing');
   check(BR.brewResultOf(B.IT_POTION_HEAL, B.IT_NETHER_WART) === null, 'nether wart on a finished potion does nothing');
@@ -443,8 +449,166 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
   const poison = B.ITEMS[B.IT_POTION_POISON];
   check(!!poison && poison.effects?.[0]?.id === 'poison' && poison.effects[0].seconds === 45 && poison.maxStack === 1,
     'potion of poison: 0:45 poison I, stack 1');
+  // D74 虚弱药水：官方 Weakness 1:30（Awkward + Fermented Spider Eye）
+  const weak = B.ITEMS[B.IT_POTION_WEAKNESS];
+  check(!!weak && weak.effects?.[0]?.id === 'weakness' && weak.effects[0].seconds === 90 && weak.maxStack === 1,
+    'potion of weakness: 1:30 weakness I, stack 1');
   check(!!B.ITEMS[B.IT_NETHER_WART] && !!B.ITEMS[B.IT_BLAZE_POWDER] && !!B.ITEMS[B.IT_POTION_AWKWARD],
     'brewing items registered (nether wart / blaze powder / awkward potion)');
+}
+// —— D89 药水修饰：红石延长 / 荧石增强（官方 Potion「Modifiers」，两者互斥）——
+{
+  // 红石粉 = 延长（官方 ×8⁄3）：速度/力量 3:00→8:00、再生/剧毒 0:45→1:30、虚弱 1:30→4:00
+  const extPairs: Array<[number, number]> = [
+    [B.IT_POTION_SPEED, B.IT_POTION_SPEED_EXT],
+    [B.IT_POTION_STRENGTH, B.IT_POTION_STRENGTH_EXT],
+    [B.IT_POTION_REGEN, B.IT_POTION_REGEN_EXT],
+    [B.IT_POTION_POISON, B.IT_POTION_POISON_EXT],
+    [B.IT_POTION_WEAKNESS, B.IT_POTION_WEAKNESS_EXT],
+  ];
+  for (const [base, ext] of extPairs) {
+    check(BR.brewResultOf(base, B.IT_REDSTONE) === ext, `potion + redstone -> extended (${base})`);
+    check(BR.potionModifierOf(ext) === 'extended', `extended potion kind (${ext})`);
+  }
+  // 荧石粉 = 增强（等级 +1、时长减半）：速度/力量/再生/剧毒/治疗
+  const enhPairs: Array<[number, number]> = [
+    [B.IT_POTION_SPEED, B.IT_POTION_SPEED_II],
+    [B.IT_POTION_STRENGTH, B.IT_POTION_STRENGTH_II],
+    [B.IT_POTION_REGEN, B.IT_POTION_REGEN_II],
+    [B.IT_POTION_POISON, B.IT_POTION_POISON_II],
+    [B.IT_POTION_HEAL, B.IT_POTION_HEAL_II],
+  ];
+  for (const [base, enh] of enhPairs) {
+    check(BR.brewResultOf(base, B.IT_GLOWSTONE_DUST) === enh, `potion + glowstone -> enhanced (${base})`);
+    check(BR.potionModifierOf(enh) === 'enhanced', `enhanced potion kind (${enh})`);
+  }
+  // 官方互斥：长效 + 荧石 / 强效 + 红石 都无反应（材料不消耗）
+  check(BR.brewResultOf(B.IT_POTION_SPEED_EXT, B.IT_GLOWSTONE_DUST) === null,
+    'extended + glowstone does nothing (mutually exclusive)');
+  check(BR.brewResultOf(B.IT_POTION_SPEED_II, B.IT_REDSTONE) === null,
+    'enhanced + redstone does nothing (mutually exclusive)');
+  // 官方边界：虚弱可延长不可增强；治疗是瞬间药水不可延长
+  check(BR.brewResultOf(B.IT_POTION_WEAKNESS, B.IT_GLOWSTONE_DUST) === null,
+    'weakness cannot be enhanced (wiki)');
+  check(BR.brewResultOf(B.IT_POTION_HEAL, B.IT_REDSTONE) === null,
+    'instant healing cannot be extended (wiki)');
+  // 数值：官方 Potion 效果表（时长秒 / amp = 等级 − 1）
+  const secs = (id: number) => B.ITEMS[id]?.effects?.[0]?.seconds;
+  const amps = (id: number) => B.ITEMS[id]?.effects?.[0]?.amp ?? 0;
+  check(secs(B.IT_POTION_SPEED_EXT) === 480 && secs(B.IT_POTION_STRENGTH_EXT) === 480,
+    'extended swiftness/strength last 8:00');
+  check(secs(B.IT_POTION_REGEN_EXT) === 90 && secs(B.IT_POTION_POISON_EXT) === 90,
+    'extended regeneration/poison last 1:30');
+  check(secs(B.IT_POTION_WEAKNESS_EXT) === 240, 'extended weakness lasts 4:00');
+  check(secs(B.IT_POTION_SPEED_II) === 90 && amps(B.IT_POTION_SPEED_II) === 1,
+    'enhanced swiftness II lasts 1:30 at level II');
+  check(secs(B.IT_POTION_REGEN_II) === 22.5 && amps(B.IT_POTION_REGEN_II) === 1,
+    'enhanced regeneration II lasts 0:22.5 at level II');
+  check(secs(B.IT_POTION_POISON_II) === 21.6 && amps(B.IT_POTION_POISON_II) === 1,
+    'enhanced poison II lasts 0:21.6 at level II');
+  check(amps(B.IT_POTION_HEAL_II) === 1 && B.ITEMS[B.IT_POTION_HEAL_II]?.effects?.[0]?.id === 'heal',
+    'enhanced healing II restores 8 hp (amp 1 → 4×(1+1))');
+  // 修饰产物同样可入瓶位
+  check(BR.BOTTLE_ITEMS.has(B.IT_POTION_SPEED_EXT) && BR.BOTTLE_ITEMS.has(B.IT_POTION_HEAL_II),
+    'modifier potions are accepted in bottle slots');
+}
+// —— 第三轮 D63+：盾牌 / 钓鱼附魔 / 物品注册 / 成就扩展 / 统计键 ——
+{
+  // 盾牌物品与官方耐久
+  const shield = B.ITEMS[B.IT_SHIELD];
+  check(!!shield && shield.kind === 'shield' && shield.durability === 336 && shield.maxStack === 1,
+    'shield: kind shield, durability 336 (official), stack 1');
+  // 蜘蛛眼：官方食物数值 2/3.2 + 100% 中毒 4s
+  const eye = B.ITEMS[B.IT_SPIDER_EYE];
+  check(!!eye && eye.food === 2 && eye.sat === 3.2 && eye.effects?.[0]?.id === 'poison' && eye.effects[0].seconds === 4,
+    'spider eye: food 2 / sat 3.2, poison 4s (official)');
+  // 虚弱惩罚函数（官方 Weakness 近战 −4/级）
+  check(EFX.weaknessMeleePenalty(0) === 4 && EFX.weaknessMeleePenalty(1) === 8, 'weakness melee penalty -4 per level');
+  // 钓鱼竿附魔（官方 Lure / Luck of the Sea：max III、weight 2、区间 15-65/24-74/33-83）
+  const lureDef = E.ENCHANTS.find(e => e.id === E.ENCH_LURE);
+  const luckDef = E.ENCHANTS.find(e => e.id === E.ENCH_LUCK_OF_SEA);
+  check(!!lureDef && lureDef.max === 3 && lureDef.weight === 2 && lureDef.kinds.includes('rod'), 'lure: max III, weight 2, rod');
+  check(!!luckDef && luckDef.max === 3 && luckDef.weight === 2 && luckDef.kinds.includes('rod'), 'luck of the sea: max III, weight 2, rod');
+  // 区间两端闭区间、重叠时取最高等级（与 enchantLevelForCost 既有语义一致）：
+  // 15 只在 I 档、24 已进 II 档、33 已进 III 档；14 与 84 落在所有区间外。
+  check(E.enchantLevelForCost(E.ENCH_LURE, 15) === 1 && E.enchantLevelForCost(E.ENCH_LURE, 23) === 1
+    && E.enchantLevelForCost(E.ENCH_LURE, 24) === 2 && E.enchantLevelForCost(E.ENCH_LURE, 32) === 2
+    && E.enchantLevelForCost(E.ENCH_LURE, 33) === 3 && E.enchantLevelForCost(E.ENCH_LURE, 83) === 3
+    && E.enchantLevelForCost(E.ENCH_LURE, 14) === 0 && E.enchantLevelForCost(E.ENCH_LURE, 84) === 0,
+    'lure cost ranges 15-65/24-74/33-83 (official)');
+  check(E.enchantabilityOf(B.IT_ROD) === 1, 'fishing rod enchantability 1 (official)');
+  // —— D89 弩 + 绊线钩（官方 Crossbow / Tripwire Hook，2026-11 实抓）——
+  {
+    const cb = B.ITEMS[B.IT_CROSSBOW];
+    check(!!cb && cb.kind === 'crossbow' && cb.durability === 465 && cb.maxStack === 1,
+      'crossbow: kind crossbow, durability 465 (JE), stack 1');
+    check(!!B.ITEMS[B.IT_TRIPWIRE_HOOK] && B.ITEMS[B.IT_TRIPWIRE_HOOK].kind === 'tripwireHook',
+      'tripwire hook registered');
+    // 附魔注册表：官方 Quick Charge max III / weight 5、Multishot max I / weight 2、Piercing max IV / weight 10
+    const qcDef = E.ENCHANTS.find(e => e.id === E.ENCH_QUICK_CHARGE);
+    const msDef = E.ENCHANTS.find(e => e.id === E.ENCH_MULTISHOT);
+    const prDef = E.ENCHANTS.find(e => e.id === E.ENCH_PIERCING);
+    check(!!qcDef && qcDef.max === 3 && qcDef.weight === 5 && qcDef.kinds.includes('crossbow'), 'quick charge: max III, weight 5, crossbow');
+    check(!!msDef && msDef.max === 1 && msDef.weight === 2 && msDef.kinds.includes('crossbow'), 'multishot: max I, weight 2, crossbow');
+    check(!!prDef && prDef.max === 4 && prDef.weight === 10 && prDef.kinds.includes('crossbow'), 'piercing: max IV, weight 10, crossbow');
+    // 官方互斥：Multishot ↔ Piercing
+    check(E.enchantsConflict(E.ENCH_MULTISHOT, E.ENCH_PIERCING), 'multishot and piercing are mutually exclusive (official)');
+    check(!E.enchantsConflict(E.ENCH_QUICK_CHARGE, E.ENCH_PIERCING), 'quick charge is compatible with piercing');
+    // 花费区间（官方 Enchantment/Levels 表）
+    check(E.enchantLevelForCost(E.ENCH_MULTISHOT, 20) === 1 && E.enchantLevelForCost(E.ENCH_MULTISHOT, 19) === 0,
+      'multishot cost range 20-50');
+    check(E.enchantLevelForCost(E.ENCH_PIERCING, 1) === 1 && E.enchantLevelForCost(E.ENCH_PIERCING, 11) === 2
+      && E.enchantLevelForCost(E.ENCH_PIERCING, 21) === 3 && E.enchantLevelForCost(E.ENCH_PIERCING, 31) === 4,
+      'piercing cost ranges 1-50/11-50/21-50/31-50');
+    check(E.enchantLevelForCost(E.ENCH_QUICK_CHARGE, 12) === 1 && E.enchantLevelForCost(E.ENCH_QUICK_CHARGE, 32) === 2
+      && E.enchantLevelForCost(E.ENCH_QUICK_CHARGE, 52) === 3, 'quick charge cost ranges 12/32/52');
+    // 弩数值：蓄力 1.25s、快速装填 I/II/III → 1/0.75/0.5s
+    check(E.CROSSBOW_CHARGE_SECONDS === 1.25, 'crossbow base charge time 1.25s (official)');
+    check(E.crossbowChargeTime(0) === 1.25 && E.crossbowChargeTime(1) === 1
+      && E.crossbowChargeTime(2) === 0.75 && E.crossbowChargeTime(3) === 0.5,
+      'quick charge I/II/III shorten charge to 1 / 0.75 / 0.5s');
+    // 箭伤 7–11 HP（官方 JE）：用固定随机源覆盖两端
+    check(E.crossbowArrowDamage(() => 0) === 7 && E.crossbowArrowDamage(() => 0.999) === 11,
+      'crossbow arrow damage 7..11 hp (official JE)');
+    // 多重射击 3 支 / 水平 10°；穿透共 level+1 个实体
+    check(E.MULTISHOT_ARROWS === 3 && E.MULTISHOT_SPREAD_DEG === 10, 'multishot: 3 arrows, 10 degrees apart');
+    check(E.piercingEntities(0) === 1 && E.piercingEntities(1) === 2 && E.piercingEntities(4) === 5,
+      'piercing hits level+1 entities (official)');
+    check(E.enchantabilityOf(B.IT_CROSSBOW) === 1, 'crossbow enchantability 1 (official)');
+    check(E.applicableEnchants(B.IT_CROSSBOW).every(d => d.kinds.includes('crossbow')),
+      'crossbow only receives crossbow enchantments');
+  }
+  // 新物品段注册（309-315）
+  for (const id of [B.IT_SHIELD, B.IT_LEAD, B.IT_MILK_BUCKET, B.IT_SPIDER_EYE, B.IT_FERMENTED_SPIDER_EYE, B.IT_POTION_WEAKNESS]) {
+    check(!!B.ITEMS[id], `third-round item registered: ${id}`);
+  }
+  // 成就注册表扩展（+5 = 20 项）
+  check(ACH.ACHIEVEMENTS.length === 20, `20 achievements registered (got ${ACH.ACHIEVEMENTS.length})`);
+  // 统计新键
+  ST.bumpStat('arrowsShot', 3); ST.bumpStat('shieldBlocks', 2); ST.bumpStat('fishCaught', 1);
+  check(ST.stats.arrowsShot === 3 && ST.stats.shieldBlocks === 2 && ST.stats.fishCaught === 1, 'third-round stat keys count');
+  ST.stats.arrowsShot = 0; ST.stats.shieldBlocks = 0; ST.stats.fishCaught = 0;
+  // —— D63 第三轮：钓鱼（官方 5–30s / 饵钓 / 三档战利品）、狼数值、拴绳配方 ——
+  check(FISH.fishingWaitSeconds(0, () => 0) === FISH.FISH_WAIT_MIN
+    && Math.abs(FISH.fishingWaitSeconds(0, () => 0.999999) - FISH.FISH_WAIT_MAX) < 0.01,
+    'fishing wait 5-30s at lure 0 (official)');
+  check(Math.abs(FISH.fishingWaitSeconds(3, () => 0.999999) - 15) < 0.01 && FISH.fishingWaitSeconds(9, () => 0) === FISH.WAIT_FLOOR,
+    'lure -5s per level with 0.25s floor');
+  check(FISH.fishingTier(0, () => 0.04) === 'treasure' && FISH.fishingTier(0, () => 0.14) === 'junk'
+    && FISH.fishingTier(0, () => 0.5) === 'fish', 'loot tiers 5% treasure / 10% junk at luck 0');
+  check(FISH.fishingTier(3, () => 0.11) === 'treasure' && FISH.fishingTier(3, () => 0.12) === 'junk'
+    && FISH.fishingTier(3, () => 0.5) === 'fish', 'luck of the sea III: 11.3% treasure / 4.15% junk');
+  check(FISH.fishingItem('fish') === B.IT_COD && FISH.FISHING_TREASURE.includes(B.IT_ENCH_BOOK)
+    && FISH.FISHING_JUNK.includes(B.IT_LEATHER), 'fishing pools: cod / enchanted book / leather');
+  // 狼：野生 8 HP、驯服 40 HP，野生伤害 3/4/6（官方 Wolf）
+  check(M.WOLF.tameHp === 40 && M.mobMeleeDamage('wolf', 1) === 3 && M.mobMeleeDamage('wolf', 2) === 4
+    && M.mobMeleeDamage('wolf', 3) === 6, 'wolf: tame 40 HP, wild damage 3/4/6 (official)');
+  // 高位物品槽位往返（309-315 段抽查）
+  for (const t of [309, 311, 315]) {
+    const enc = SD.serializeSlot({ type: t, count: 1 });
+    const dec = SD.deserializeSlot(enc);
+    check(!!dec && dec.type === t && dec.count === 1, `slot roundtrip keeps item id ${t}`);
+  }
 }
 // —— P0 回归（D62）：ID > 255 的物品必须能通过槽位校验并往返（旧实现写死 255 → 整档被判损坏）——
 {
@@ -455,5 +619,94 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
   }
   check(SD.deserializeSlot([1000, 1]) === null, 'ids above the slot bound are still rejected');
   check(SD.deserializeSlot([1, 0]) === null, 'count 0 rejected');
+}
+// —— D88：画（Painting）纯规则 / 铁傀儡伤害区间 / 有效光照门禁 ——
+{
+  // 尺寸表：官方 9 种画布（1×1/1×2/2×1/2×2/3×3/3×4/4×2/4×3/4×4），从大到小、每种尺寸的图案索引合法
+  check(PR.PAINTING_SIZES.length === 9, 'painting: nine official canvas sizes');
+  check(PR.PAINTING_SIZES.every((s, i, a) => i === 0 || (s.w * s.h) <= (a[i - 1].w * a[i - 1].h)), 'painting: sizes ordered largest first');
+  check(PR.PAINTING_SIZES.every(s => s.motifs.every(m => m >= 0 && m < PR.PAINTING_MOTIF_COUNT)), 'painting: motifs in range');
+  check(PR.PAINTING_MOTIF_SIZE.every((m, i) => {
+    const owner = PR.PAINTING_SIZES.find(s => s.motifs.includes(i));
+    return !!owner && owner.w === m.w && owner.h === m.h;
+  }), 'painting: motif aspect matches its size');
+  // 官方 9 种尺寸集合（minecraft.wiki/w/Painting「Canvases」）
+  const CANVASES = [[1, 1], [1, 2], [2, 1], [2, 2], [3, 3], [3, 4], [4, 2], [4, 3], [4, 4]];
+  check(PR.PAINTING_SIZES.length === CANVASES.length
+    && CANVASES.every(c => PR.PAINTING_SIZES.some(s => s.w === c[0] && s.h === c[1])), 'painting: official canvas set matches wiki');
+  check(PR.PAINTING_MAX_SPAN === 4, 'painting: max span is 4 (largest official canvas)');
+  // 空间选择：按「中心点四周可用空间」挑最大可放尺寸
+  const big = PR.paintingMaxSizes({ left: 3, right: 3, down: 3, up: 3 });
+  check(big.length === 1 && big[0].w === 4 && big[0].h === 4, 'painting: 4x4 chosen in a roomy wall');
+  const wide = PR.paintingMaxSizes({ left: 1, right: 1, down: 1, up: 1 });
+  check(wide.length === 1 && wide[0].w === 3 && wide[0].h === 3, 'painting: 3x3 chosen in a 3x3 gap');
+  const sq2 = PR.paintingMaxSizes({ left: 1, right: 1, down: 0, up: 0 });
+  check(sq2.length === 1 && sq2[0].w === 2 && sq2[0].h === 1, 'painting: 2x1 chosen in a 2-wide single row');
+  // 只有中心格可用（四周无空间）→ 仍可放 1×1，但放不下任何更大的画布
+  const zero = PR.paintingMaxSizes({ left: 0, right: 0, down: 0, up: 0 });
+  check(zero.length === 1 && zero[0].w === 1 && zero[0].h === 1,
+    'painting: 1x1 fits when only the centre cell is available');
+  check(PR.paintingSizesInSpace({ left: 0, right: 0, down: 0, up: 0 }).length === 1,
+    'painting: no canvas larger than 1x1 fits without surrounding room');
+  // 朝向：四面合法，天花板/地面/斜向非法
+  check(PR.paintingFacingOf(1, 0, 0) === 0 && PR.paintingFacingOf(-1, 0, 0) === 1
+    && PR.paintingFacingOf(0, 0, 1) === 2 && PR.paintingFacingOf(0, 0, -1) === 3, 'painting: four wall facings');
+  check(PR.paintingFacingOf(0, 1, 0) === null && PR.paintingFacingOf(0, -1, 0) === null, 'painting: floor/ceiling rejected');
+  // 占用格与墙格：2×2 朝 +X → 4 格空气 + 4 格墙（x-1）
+  const cells = PR.paintingCells(10, 20, 30, 0, 2, 2);
+  check(cells.length === 4 && cells.every(c => c[0] === 10 && (c[1] === 20 || c[1] === 21)
+    && (c[2] === 30 || c[2] === 29)), 'painting: 2x2 cells on +X wall');
+  const walls = PR.paintingWallCells(10, 20, 30, 0, 2, 2);
+  check(walls.every(c => c[0] === 9), 'painting: wall cells one block behind');
+  // 锚点：偶数尺寸以点击格为中心做上下/左右镜像（最多 4 个候选）
+  const a22 = PR.paintingAnchors(5, 5, 5, 2, 2, 2);
+  check(a22.length === 4, 'painting: 2x2 yields four mirrored anchors');
+  check(a22.some(a => a[0] === 4 && a[1] === 4) && a22.some(a => a[0] === 5 && a[1] === 4)
+    && a22.some(a => a[0] === 4 && a[1] === 5) && a22.some(a => a[0] === 5 && a[1] === 5),
+  'painting: 2x2 anchors cover both mirrors around the clicked cell');
+  const a12 = PR.paintingAnchors(5, 5, 5, 2, 1, 2);
+  check(a12.length === 2 && a12[0][1] === 4 && a12[1][1] === 5, 'painting: 1x2 mirrors vertically only');
+  // AABB：厚度 0.1，宽高覆盖整格
+  const box = PR.paintingBox({ x: 10, y: 20, z: 30, f: 0, w: 2, h: 2 });
+  check(Math.abs((box.maxX - box.minX) - 0.1) < 1e-9 && box.minY === 20 && box.maxY === 22
+    && Math.abs((box.maxZ - box.minZ) - 2) < 1e-9, 'painting: box is a thin 2x2 slab');
+  // 射线：正对命中、背向不命中
+  check(PR.rayPainting(8, 21, 29.5, 1, 0, 0, box, 8) !== null, 'painting: ray hits the canvas');
+  check(PR.rayPainting(8, 21, 29.5, -1, 0, 0, box, 8) === null, 'painting: ray behind misses');
+  // 物品：画已注册（配方断言在 crafting_grid 契约，那里带 DOM 桩）
+  check(B.ITEMS[B.IT_PAINTING]?.kind === 'painting', 'painting item registered');
+  // 铁傀儡伤害区间（官方 7.5–21.5 普通档；端点可测）
+  check(M.golemAttackDamage(2, () => 0) === 7.5 && M.golemAttackDamage(2, () => 1) === 21.5, 'golem damage normal 7.5-21.5');
+  check(M.golemAttackDamage(1, () => 0) === 4.75 && M.golemAttackDamage(1, () => 1) === 11.75
+    && M.golemAttackDamage(3, () => 1) === 32.25, 'golem damage scales with difficulty');
+  // 有效光照：白天天空光 15 → 15；夜晚 15×0.2 = 3；方块光直接生效
+  check(M.skyLightFactor(6000) === 1 && M.skyLightFactor(18000) === 0.2, 'sky light factor day/night');
+  check(M.effectiveLight(15, 0, 6000) === 15 && M.effectiveLight(15, 0, 18000) === 3, 'effective light scales sky at night');
+  check(M.effectiveLight(0, 12, 18000) === 12, 'block light is not scaled');
+  check(M.spiderNeutralLight(15, 0, 6000) && !M.spiderNeutralLight(15, 0, 18000), 'spider neutral in daylight, hostile at night');
+  check(M.spiderNeutralLight(0, 12, 18000), 'spider neutral under torch light >= 12');
+  // 失眠计时常量：3 游戏日 = 3600s
+  check(M.PHANTOM.insomniaSeconds === 3600, 'phantom insomnia threshold = 3 game days');
+  // 新字段的存档校验
+  check(SD.validateSaveData({
+    ver: 3, seed: 1, inv: [], player: { x: 0, y: 64, z: 0, yaw: 0, pitch: 0, health: 20, hunger: 20, air: 10 },
+    paintings: [[10, 20, 30, 0, 2, 2, 1]], leashKnots: [[1, 64, 2]], rest: 120,
+  }), 'save accepts paintings / leashKnots / rest');
+  check(SD.validateSaveData({
+    ver: 3, seed: 1, inv: [], player: { x: 0, y: 64, z: 0, yaw: 0, pitch: 0, health: 20, hunger: 20, air: 10 },
+    paintings: [[10, 20, 30, 0, 4, 4, 9], [12, 20, 30, 2, 3, 4, 6]],
+  }), 'save accepts large official canvases (4x4 / 3x4)');
+  check(!SD.validateSaveData({
+    ver: 3, seed: 1, inv: [], player: { x: 0, y: 64, z: 0, yaw: 0, pitch: 0, health: 20, hunger: 20, air: 10 },
+    paintings: [[10, 20, 30, 4, 2, 2, 1]],
+  }), 'save rejects invalid painting facing');
+  check(!SD.validateSaveData({
+    ver: 3, seed: 1, inv: [], player: { x: 0, y: 64, z: 0, yaw: 0, pitch: 0, health: 20, hunger: 20, air: 10 },
+    paintings: [[10, 20, 30, 0, 3, 2, 5]],
+  }), 'save rejects non-official canvas 3x2');
+  check(!SD.validateSaveData({
+    ver: 3, seed: 1, inv: [], player: { x: 0, y: 64, z: 0, yaw: 0, pitch: 0, health: 20, hunger: 20, air: 10 },
+    paintings: [[10, 20, 30, 0, 4, 4, 10]],
+  }), 'save rejects motif index above the motif table');
 }
 console.log(`GAMEPLAY CONTRACTS PASS: ${checks} checks`);

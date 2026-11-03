@@ -116,6 +116,12 @@ export interface SaveData {
   brews?: Record<string, SerializedBrew>;
   /** 展示框内容物（ver 3 可选；键 'x,y,z' → 物品 ID。旧档缺省 = 全空）。 */
   frames?: Record<string, number>;
+  /** 画（ver 3 可选；[[x,y,z,f,w,h,motif], ...]，f=墙面朝向 0..3。旧档缺省 = 无画）。 */
+  paintings?: number[][];
+  /** 空拴绳桩（ver 3 可选；[[x,y,z], ...]。「拴着生物」的桩已在实体快照长度 13 中）。 */
+  leashKnots?: Array<[number, number, number]>;
+  /** 距上次睡眠的秒数（ver 3 可选；幻翼失眠计时，连续 3 游戏日未睡开始生成）。 */
+  rest?: number;
   /** 地图标记（ver 3 可选；世界坐标 + 可选名字。旧档缺省 = 无标记）。 */
   markers?: Array<{ x: number; z: number; name?: string }>;
   /** 已解锁成就 id 列表（ver 3 可选；旧档缺省 = 全空）。 */

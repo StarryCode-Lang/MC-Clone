@@ -14,6 +14,11 @@
 import { creative, dead } from './config';
 import { drainFood, player } from './player';
 import { deserializeEffects, markSaveDirty, serializeEffects } from './savedata';
+import { absorptionFor, hungerDrainPerSecond, poisonInterval, regenInterval, weaknessMeleePenalty } from './effect_rules';
+
+/* 纯数值规则在 effect_rules.ts（node 契约测试可直接加载，不拉 DOM 链）；此处原样重导出，
+   既有 `from './effects'` 的调用方（survival / player / autotest / 契约桩）零改动。 */
+export { absorptionFor, hungerDrainPerSecond, poisonInterval, regenInterval, weaknessMeleePenalty };
 
 export interface ActiveEffect { id: string; t: number; amp: number }
 
@@ -23,14 +28,6 @@ let absorption = 0;
 /** 每个效果的下一次结算计时（秒）。 */
 const tickT: Record<string, number> = {};
 
-/** 中毒结算间隔（秒）。amp = 等级 - 1。 */
-export function poisonInterval(amp: number) { return 1.25 / (1 + Math.max(0, amp)); }
-/** 再生结算间隔（秒）。 */
-export function regenInterval(amp: number) { return 2.5 / (1 + Math.max(0, amp)); }
-/** 伤害吸收点数（官方 4 点/级）。 */
-export function absorptionFor(amp: number) { return 4 * (1 + Math.max(0, amp)); }
-/** 饥饿效果每秒折算的饥饿点数（官方 exhaustion 0.005/tick，4 点折 1 点饥饿）。 */
-export function hungerDrainPerSecond(amp: number) { return 0.005 * (1 + Math.max(0, amp)) * 20 / 4; }
 
 export function addEffect(id: string, seconds: number, amp = 0) {
   // 瞬时效果（官方 Instant Health：I = 4 点，随 amp 每级 +4）不进活动列表

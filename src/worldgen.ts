@@ -584,6 +584,142 @@ function stampJungleTemple(data: Uint8Array, cx: number, cz: number, s: Structur
   set(s.x + 2, s.h + 1, s.z + 2, CANDLE, false);
 }
 
+/* —— 雪屋（D80；官方 Igloo 简化：雪块圆顶 9x9 + 冰窗 + 红毯 + 战利品宝箱 + 蜡烛；
+ *    自然世界（非奇观）生成于雪原群系。官方地下部分（石室/陷阱/酿造台）不做（边界）。 —— */
+export function iglooCenter(rx: number, rz: number): StructureCenter | null {
+  if (FANTASY_WORLD) return null;
+  const r = hash2(rx * 97 + 13, rz * 97 + 17, SEED ^ 0x10c9); // 素数 97/13/17 与盐 0x10c9 为雪屋独占
+  if (r > 0.7) return null;
+  const x = rx * 128 + 16 + ((r * 4441) | 0) % 96;
+  const z = rz * 128 + 16 + ((r * 3001) | 0) % 96;
+  const h = heightAt(x, z);
+  if (h <= SEA + 2) return null;
+  // 平整度：9x9 圆顶四向 ±6 高差 ≤3（圆顶半嵌雪原，取平地近似）
+  if (Math.abs(heightAt(x + 6, z) - h) > 3 || Math.abs(heightAt(x - 6, z) - h) > 3) return null;
+  if (Math.abs(heightAt(x, z + 6) - h) > 3 || Math.abs(heightAt(x, z - 6) - h) > 3) return null;
+  if (biomeAt(x, z) !== 'snow') return null;
+  return { x, z, h };
+}
+function stampIgloo(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  // 清场
+  for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) for (let dy = 1; dy <= 5; dy++) set(s.x + dx, s.h + dy, s.z + dz, AIR, false);
+  // 半球壳：dy1/2 半径 4、dy3 半径 3、dy4 半径 2（外圈为壳，内腔空气）；顶帽 dy5 3x3
+  const rings: Array<[number, number]> = [[4, 1], [4, 2], [3, 3], [2, 4]];
+  for (const [rr, dy] of rings) {
+    for (let dx = -rr; dx <= rr; dx++) for (let dz = -rr; dz <= rr; dz++) {
+      const d = Math.hypot(dx, dz);
+      if (d > rr || d <= rr - 1.2) continue; // 只画壳（厚度约 1.2 格）
+      set(s.x + dx, s.h + dy, s.z + dz, SNOW, false);
+    }
+  }
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) set(s.x + dx, s.h + 5, s.z + dz, SNOW, false);
+  // 南向门洞（dz +3..+4 两格高）与东西冰窗
+  set(s.x, s.h + 1, s.z + 3, AIR, false); set(s.x, s.h + 2, s.z + 3, AIR, false);
+  set(s.x, s.h + 1, s.z + 4, AIR, false); set(s.x, s.h + 2, s.z + 4, AIR, false);
+  set(s.x + 4, s.h + 2, s.z, ICE, false); set(s.x - 4, s.h + 2, s.z, ICE, false);
+  // 内部：红毯通道 + 战利品宝箱 + 蜡烛
+  set(s.x, s.h + 1, s.z + 1, WOOL_RED, false); set(s.x, s.h + 1, s.z + 2, WOOL_RED, false);
+  set(s.x, s.h + 1, s.z - 2, CHEST, false);
+  set(s.x - 2, s.h + 1, s.z - 2, CANDLE, false);
+  set(s.x + 2, s.h + 1, s.z - 2, CANDLE, false);
+}
+
+/* —— 掠夺者前哨站（D82；官方 Pillager Outpost 简化：5x5 圆石塔 + 原木角柱 + 悬挑顶台；
+ *    自然世界生成于平原群系。官方深色橡木本项目无 → 原木替代（边界）；掠夺者由
+ *    entities 按 outpostCenter 选址夜间生成（跨模块接口）。 —— */
+export function outpostCenter(rx: number, rz: number): StructureCenter | null {
+  if (FANTASY_WORLD) return null;
+  const r = hash2(rx * 131 + 41, rz * 131 + 43, SEED ^ 0x0b57); // 素数 131/41/43 与盐 0x0b57 为前哨站独占
+  if (r > 0.72) return null;
+  const x = rx * 128 + 16 + ((r * 5299) | 0) % 96;
+  const z = rz * 128 + 16 + ((r * 2729) | 0) % 96;
+  const h = heightAt(x, z);
+  if (h <= SEA + 2) return null;
+  if (biomeAt(x, z) !== 'plains') return null;
+  // 平整度：底座 ±6 高差 ≤3
+  if (Math.abs(heightAt(x + 6, z) - h) > 3 || Math.abs(heightAt(x - 6, z) - h) > 3) return null;
+  if (Math.abs(heightAt(x, z + 6) - h) > 3 || Math.abs(heightAt(x, z - 6) - h) > 3) return null;
+  if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 220) return null; // 不落在出生点保护区（塔高 12，比巨物低但同样遮挡视线）
+  return { x, z, h };
+}
+function stampOutpost(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  // 清场
+  for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) for (let dy = 1; dy <= 12; dy++) set(s.x + dx, s.h + dy, s.z + dz, AIR, false);
+  // 5x5 塔身（dy1..8）：四角原木柱、四壁圆石、内腔空气
+  for (let dy = 1; dy <= 8; dy++) for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+    const corner = Math.abs(dx) === 2 && Math.abs(dz) === 2;
+    const wall = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+    set(s.x + dx, s.h + dy, s.z + dz, corner ? LOG : wall ? COBBLE : AIR, false);
+  }
+  // 南向门洞与内部跳攀踏板（每 3 层一块，可跳至顶）
+  set(s.x, s.h + 1, s.z + 2, AIR, false); set(s.x, s.h + 2, s.z + 2, AIR, false);
+  for (let dy = 3; dy <= 7; dy += 3) set(s.x + 1, s.h + dy, s.z, COBBLE, false);
+  // 顶平台（dy9 悬挑 7x7 圆石）+ 四角原木柱（dy10）+ 顶棚（dy11 原木环）
+  for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) set(s.x + dx, s.h + 9, s.z + dz, COBBLE, false);
+  for (const [dx, dz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]] as const) {
+    set(s.x + dx, s.h + 10, s.z + dz, LOG, false);
+  }
+  for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
+    if (Math.abs(dx) !== 3 && Math.abs(dz) !== 3) continue;
+    set(s.x + dx, s.h + 11, s.z + dz, LOG, false);
+  }
+  // 战利品：塔底与顶台各一箱
+  set(s.x - 1, s.h + 1, s.z - 1, CHEST, false);
+  set(s.x, s.h + 10, s.z, CHEST, false);
+}
+
+/* —— 海底废墟沉船（D84；官方 Shipwreck/Ocean Ruins 简化：木板龙骨 + 风化缺失肋骨 +
+ *    断桅 + 战利品宝箱；浅海海底（水下 3–12 格）生成。完整船体/冷凝玄武岩不做（边界）。 —— */
+export function wreckCenter(rx: number, rz: number): StructureCenter | null {
+  if (FANTASY_WORLD) return null;
+  const r = hash2(rx * 149 + 23, rz * 149 + 29, SEED ^ 0x3ea7); // 素数 149/23/29 与盐 0x3ea7 为沉船独占
+  if (r > 0.5) return null;
+  const x = rx * 96 + 12 + ((r * 3889) | 0) % 72;
+  const z = rz * 96 + 12 + ((r * 2557) | 0) % 72;
+  const h = heightAt(x, z);
+  if (h > SEA - 3 || h < SEA - 12) return null; // 浅海海底：列顶距海面 3–12 格
+  if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 220) return null;
+  return { x, z, h };
+}
+function stampWreck(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const weathered = (wx: number, wy: number, wz: number): boolean => hash2(wx * 7 + wy * 13, wz * 11, SEED ^ 0x3ea8) < 0.42; // 42% 缺失 = 风化残破
+  // 龙骨（dy0 中轴 9 格）+ 两侧肋骨（dy1，±2 偏移）+ 艏艉收分
+  for (let dx = -4; dx <= 4; dx++) {
+    if (!weathered(s.x + dx, 0, s.z)) set(s.x + dx, s.h, s.z, PLANKS, false);
+    if (!weathered(s.x + dx, 1, s.z - 2)) set(s.x + dx, s.h + 1, s.z - 2, PLANKS, false);
+    if (!weathered(s.x + dx, 1, s.z + 2)) set(s.x + dx, s.h + 1, s.z + 2, PLANKS, false);
+  }
+  set(s.x - 5, s.h + 1, s.z, PLANKS, false);
+  set(s.x + 5, s.h + 1, s.z, PLANKS, false);
+  // 断桅（1x3 原木）+ 战利品宝箱（船腹）
+  for (let dy = 1; dy <= 3; dy++) if (!weathered(s.x, dy, s.z)) set(s.x, s.h + dy, s.z, LOG, false);
+  set(s.x + 1, s.h + 1, s.z, CHEST, false);
+}
+
+/** 结构定位（D87 /locate 命令）：kind → 对应选址函数，在 radius 个区域格内取最近命中。 */
+export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck', fromX: number, fromZ: number, radius: number): [number, number] | null {
+  if (FANTASY_WORLD) return null; // 自然结构限定（奇观世界无村庄/雪屋/前哨站/沉船）
+  const cell = kind === 'wreck' ? 96 : 128;
+  const centerOf = kind === 'village' ? (r1: number, r2: number) => villageCenter(r1, r2)
+    : kind === 'igloo' ? (r1: number, r2: number) => iglooCenter(r1, r2)
+    : kind === 'outpost' ? (r1: number, r2: number) => outpostCenter(r1, r2)
+    : (r1: number, r2: number) => wreckCenter(r1, r2);
+  let best: [number, number] | null = null;
+  let bestD = Infinity;
+  const r0x = Math.floor((fromX - radius * cell) / cell), r1x = Math.floor((fromX + radius * cell) / cell);
+  const r0z = Math.floor((fromZ - radius * cell) / cell), r1z = Math.floor((fromZ + radius * cell) / cell);
+  for (let rz2 = r0z; rz2 <= r1z; rz2++) for (let rx2 = r0x; rx2 <= r1x; rx2++) {
+    const s = centerOf(rx2, rz2);
+    if (!s) continue;
+    const d = Math.hypot(s.x - fromX, s.z - fromZ);
+    if (d < bestD) { bestD = d; best = [s.x, s.z]; }
+  }
+  return best;
+}
+
 /* —— 结构族描述表：一处声明格距 / 扫描外扩 / 越界余量 / 中心门控 / 盖章函数，
  *    stampStructures 统一扫描。世界输出与旧版逐 scan() 写法逐位一致（确定性：噪声与哈希不动）。
  *    群系/高度等生成门控内嵌于各 *Center 函数（与旧版一致，保证逐种子确定性）。 —— */
@@ -595,6 +731,9 @@ const STRUCTURES: StructDesc[] = [
   { name: 'pyramid',   cell: 144, ext: 46,  margin: [-46, 62, -46, 62],      center: pyramidCenter,   stamp: stampPyramid },
   { name: 'desertTemple', cell: 128, ext: 14, margin: [-16, 30, -16, 30],    center: desertTempleCenter, stamp: stampDesertTemple },
   { name: 'jungleTemple', cell: 128, ext: 8,  margin: [-10, 26, -10, 26],    center: jungleTempleCenter, stamp: stampJungleTemple },
+  { name: 'igloo',     cell: 128, ext: 8,  margin: [-10, 26, -10, 26],       center: iglooCenter,     stamp: stampIgloo },
+  { name: 'outpost',   cell: 128, ext: 10, margin: [-12, 28, -12, 28],       center: outpostCenter,   stamp: stampOutpost },
+  { name: 'wreck',     cell: 96,  ext: 8,  margin: [-10, 24, -10, 24],       center: wreckCenter,     stamp: stampWreck },
   { name: 'circle',    cell: 96,  ext: 30,  margin: [-30, 46, -30, 46],      center: circleCenter,    stamp: stampCircle },
   { name: 'wizard',    cell: 128, ext: 22,  margin: [-24, 40, -24, 40],      center: wizardCenter,    stamp: stampWizard },
   { name: 'citadel',   cell: 320, ext: 120, margin: [-122, 138, -122, 138],  center: citadelCenter,   stamp: stampCitadel },

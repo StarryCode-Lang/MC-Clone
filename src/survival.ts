@@ -3,7 +3,7 @@
  * Day10：难度分级 —— 官方各档饥饿地板与和平档回满（difficultySurvivalTick，见下方注释）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { SEED, T, _setDead, _setFallDist, _setHurtT, creative, dayTime, dead, flying, lang } from './config';
+import { SEED, T, _setDead, _setFallDist, _setHurtT, creative, dayTime, dead, flying, lang, shieldBlockT, shieldBlocking } from './config';
 import { nameOf } from './blocks';
 import { biomeAt } from './worldgen';
 import { chunks } from './world';
@@ -11,16 +11,18 @@ import { weather } from './weather';
 import { SPAWN, keys, player, respawnPos } from './player';
 import { gameRules } from './config';
 import { makePixIcon, showToast } from './creative';
-import { slots, updateHotbar } from './inventory';
+import { selIdx, slots, updateHotbar } from './inventory';
 import { spawnDrop } from './fx';
 import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { target } from './interaction';
 import { playNoise, playTone, sndHurt } from './audio';
 import { markSaveDirty } from './savedata';
-import { absorbDamage, effectSummary } from './effects';
+import { absorbDamage, effectSummary, activeEffects } from './effects';
 import { armorApplies, armorPoints, armorSlots, damageAfterArmor, enchantProtectionMultiplier, wearArmor } from './armor';
+import { ENCH_UNBREAKING, enchLevelOf, unbreakingSave } from './enchants';
 import { levelFromXp, resetXp, xpDeathDrop, xpTotal } from './experience';
 import { bumpStat } from './stats';
+import { achvShieldBlock } from './achievements';
 import { spawnOrbs } from './orbs';
 import { DIFF_HARD, DIFF_PEACEFUL, difficulty } from './mobrules';
 
@@ -30,6 +32,26 @@ import { DIFF_HARD, DIFF_PEACEFUL, difficulty } from './mobrules';
 ============================================================ */
 export function damage(n: number, cause: string) {
   if (creative || dead || n <= 0) return;
+  // —— 盾牌格挡（D63：官方 Shield）——近战与弹射物全额格挡（伤害与击退都不生效）；
+  // 举盾 0.25s 起手延迟内不生效；只有 ≥3 点伤害才磨耐久，消耗 = 攻击力向上取整（ceil），
+  // 受耐久附魔 1/(等级+1) 概率保护。火焰/爆炸/摔落/溺水/饥饿/闪电不格挡（官方 Java 可挡爆炸，
+  // 本项目不区分，边界见 alignment）。
+  if (shieldBlocking && shieldBlockT >= 0.25 && (cause === 'causeZombie' || cause === 'causeArrow')) {
+    const s = slots[selIdx];
+    if (s && s.dur !== undefined) {
+      if (n >= 3 && !unbreakingSave(enchLevelOf(s, ENCH_UNBREAKING))) s.dur -= Math.ceil(n);
+      if (s.dur <= 0) {
+        slots[selIdx] = null;
+        updateHotbar();
+        playNoise(0.12, 'highpass', 2000, 0.12);
+      }
+      markSaveDirty();
+    }
+    playNoise(0.08, 'bandpass', 1500, 0.1); // 格挡木响
+    bumpStat('shieldBlocks');
+    achvShieldBlock();
+    return;
+  }
   // 护甲（官方 Armor）：按「受到的伤害」先扣耐久（每 4 点 1 点，最低 1），再按护甲点数与韧性减免。
   // 溺水与饥饿不被护甲减免，也不消耗耐久。
   if (armorApplies(cause) && armorPoints() > 0) {
@@ -143,6 +165,16 @@ const FOOD_MAP = ['...MMMM', '..MMMMM', '..MMMM.', '.BMMM..', 'BB.....', 'B.....
 const BUBBLE_MAP = ['.XXX.', 'XWXXX', 'XXXXX', 'XXXXX', '.XXX.'];
 /* 护甲条图标（官方 HUD：盔甲胸形，10 个图标 = 20 点，每图标 2 点）。 */
 const ARMOR_MAP = ['.XX..XX.', 'XXXXXXXX', 'XXXXXXXX', 'XXXXXXXX', '.XXXXXX.', '..XXXX..'];
+/* 状态效果图标（D86：官方 HUD 效果图标简化——6×6 像素符 + 剩余秒数；绘制在效果条，见 updateStatusUI）。 */
+const EFFECT_SPRITES: Record<string, { map: string[]; col: string }> = {
+  poison: { map: ['.XX.XX.', 'XXXXXXX', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..'], col: '#4e9331' },
+  regeneration: { map: ['.XX.XX.', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..', '...X...'], col: '#cd5cab' },
+  speed: { map: ['...XX..', '..XXX..', '.XXXX..', 'XXXXXX.', '..XXX..', '...X...'], col: '#7cafc6' },
+  strength: { map: ['XXXXXX.', 'XXXXXXX', 'XX..XXX', 'XX..XXX', 'XXXXXXX', '.XXXXX.'], col: '#932423' },
+  absorption: { map: ['.XXXXX.', 'XX..XXX', 'XX..XXX', '.XXXXX.', '..XXX..', '...X...'], col: '#f2c53d' },
+  hunger: { map: ['....XX.', '...XXX.', '..XXX..', '.XXX...', 'BXX....', 'BB.....'], col: '#c07a2a' },
+  weakness: { map: ['XXXXXX.', 'XXXXXXX', 'XXX..XX', 'XXX..XX', 'XXXXXXX', '.XXXXX.'], col: '#7a828c' },
+};
 const heartFull = makePixIcon(HEART_MAP, { X: '#e83a3a' });
 const heartEmpty = makePixIcon(HEART_MAP, { X: '#3f3f3f' });
 const heartHalf = (() => {
@@ -172,6 +204,7 @@ const heartsEl = document.getElementById('hearts') as HTMLElement;
 const armorRowEl = document.getElementById('armorRow') as HTMLElement;
 const hungerEl = document.getElementById('hunger') as HTMLElement;
 const airRowEl = document.getElementById('airRow') as HTMLElement;
+const effectRowEl = document.getElementById('effectRow') as HTMLElement | null;
 const statusEl = document.getElementById('status') as HTMLElement;
 if (!heartsEl || !hungerEl || !airRowEl || !statusEl || !armorRowEl) throw new Error('Missing survival HUD elements');
 function buildRow(el: HTMLElement): HTMLCanvasElement[] {
@@ -191,7 +224,46 @@ function drawStat(cv: HTMLCanvasElement, icon: CanvasImageSource | null) {
   g.clearRect(0, 0, cv.width, cv.height);
   if (icon) g.drawImage(icon, 0, 0);
 }
+/** 效果条：canvas 池（每效果一个 26×16 画布，像素符 + 剩余秒数），随效果集变化增删。 */
+const effectCvs: HTMLCanvasElement[] = [];
+function drawEffectIcon(cv: HTMLCanvasElement, id: string, seconds: number) {
+  const g = cv.getContext('2d');
+  if (!g) return;
+  g.clearRect(0, 0, cv.width, cv.height);
+  const sp = EFFECT_SPRITES[id];
+  if (!sp) return;
+  const s = 2; // 6×6 符 → 12×12
+  g.fillStyle = sp.col;
+  for (let y = 0; y < sp.map.length; y++) for (let x = 0; x < sp.map[y].length; x++) {
+    if (sp.map[y][x] === 'X') g.fillRect(1 + x * s, 1 + y * s, s, s);
+  }
+  g.fillStyle = '#fff';
+  g.font = '7px monospace';
+  g.fillText(String(Math.ceil(seconds)), 14, 14);
+}
+/** 效果条状态键（时长取整秒粒度，避免每帧重绘）。 */
+function effectRowKey() {
+  return activeEffects.map(e => `${e.id}:${e.amp}:${Math.ceil(e.t)}`).join(',');
+}
+function updateEffectRow() {
+  if (!effectRowEl) return;
+  const list = activeEffects;
+  while (effectCvs.length < list.length) {
+    const cv = document.createElement('canvas');
+    cv.width = 26; cv.height = 16;
+    effectRowEl.appendChild(cv);
+    effectCvs.push(cv);
+  }
+  for (let i = 0; i < effectCvs.length; i++) {
+    const cv = effectCvs[i];
+    if (i < list.length) {
+      cv.style.display = 'block';
+      drawEffectIcon(cv, list[i].id, list[i].t);
+    } else cv.style.display = 'none';
+  }
+}
 let _lastStatus = '';
+let _lastEffectKey = '';
 let _tickLast = 0; // 难度生存 tick 的帧间 dt 测量（updateStatusUI 无 dt 入参，主循环每帧调用一次）
 export function updateStatusUI() {
   const show = !creative && !dead;
@@ -205,6 +277,9 @@ export function updateStatusUI() {
   // 按需重绘：状态未变化时跳过 40 次画布绘制（每帧节省可观开销）
   const ap = armorPoints();
   const key = player.health + '|' + player.hunger.toFixed(2) + '|' + Math.ceil(player.air) + '|' + (player.headInWater ? 1 : 0) + '|' + ap;
+  // 效果条（D86）：时长按整秒粒度刷新；无效果且上帧也无 → 跳过
+  const ek = effectRowKey();
+  if (ek !== _lastEffectKey) { _lastEffectKey = ek; updateEffectRow(); }
   if (key === _lastStatus) return;
   _lastStatus = key;
   // 官方 HUD：没有护甲时不显示护甲条

@@ -270,7 +270,13 @@ export function updateDrops(dt: number, now: number) {
 /* —— 箭矢/投掷物实体：抛物线飞行；箭造成伤害，雪球/鸡蛋/珍珠带专属效果 ——
  * 几何与材质共享，Mesh 池化（箭与投掷物形状不同，各自一套池）。 */
 type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash';
-interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg: number; life: number; hostile?: boolean; kind?: ProjectileKind; kb?: number; fire?: number }
+interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg: number; life: number; hostile?: boolean; kind?: ProjectileKind; kb?: number; fire?: number;
+  /** D89 穿透：剩余可额外穿过的实体数（官方 Piercing：等级 + 1 个实体，命中一个扣 1）。 */
+  pierce?: number;
+  /** D89：本次射击已命中的生物集合（穿透与多重射击共享；官方：同一支穿透箭不能打同一生物两次，
+   *  同一次多重射击对同一生物也只结算一次伤害 —— Java 伤害免疫）。 */
+  hits?: Set<unknown>;
+}
 const arrows: Projectile[] = [];
 export function projectileCount() { return arrows.length; }
 const ARROW_GEO = new THREE.BoxGeometry(0.05, 0.05, 0.55);
@@ -315,13 +321,17 @@ function safeTeleport(x: number, y: number, z: number) {
   return false;
 }
 export function spawnArrow(x: number, y: number, z: number, vx: number, vy: number, vz: number, dmg: number, hostile = false,
-  opts?: { kb?: number; fire?: number }) {
+  opts?: { kb?: number; fire?: number; pierce?: number; hits?: Set<unknown> }) {
   const m = acquireProjMesh(arrowMeshPool, ARROW_GEO, hostile ? ARROW_MAT_HOSTILE : ARROW_MAT_PLAYER);
   m.position.set(x, y, z);
   m.rotation.set(0, 0, 0);
   scene.add(m);
   // kb = 命中击退强度（冲击附魔）；fire = 命中点燃秒数（火矢）。骷髅箭不带。
-  arrows.push({ mesh: m, vx, vy, vz, dmg, life: 12, hostile, kb: opts?.kb, fire: opts?.fire });
+  // pierce = 穿透余量（D89 官方 Piercing）；hits = 本次射击共享的已命中集合（穿透 / 多重射击去重）。
+  const p: Projectile = { mesh: m, vx, vy, vz, dmg, life: 12, hostile, kb: opts?.kb, fire: opts?.fire };
+  if (opts?.pierce !== undefined && opts.pierce > 0) p.pierce = opts.pierce;
+  if (opts?.hits) p.hits = opts.hits;
+  arrows.push(p);
 }
 /** 通用投掷物（D36/D37）：女巫喷溅药水 / 雪傀儡雪球，从任意位置以速度发射。 */
 export function spawnProj(kind: ProjectileKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, hostile = false) {
@@ -395,19 +405,26 @@ export function updateArrows(dt: number) {
       const dx = m.pos.x - p.x, dy = m.pos.y + 0.6 - p.y, dz = m.pos.z - p.z;
       if (dx * dx + dy * dy + dz * dz < 1.2) {
         if (kind === 'arrow') {
-          m.health -= a.dmg; m.hurtT = 0.35; m.flee = 3.5; m.moving = true;
-          const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));
-          const kb = a.kb ?? 6;
-          m.kbx = a.vx / dl * kb; m.kbz = a.vz / dl * kb; m.kbT = 0.4;
-          m.vel.y = Math.max(m.vel.y, 3);
-          if (a.fire) m.fireT = Math.max(m.fireT ?? 0, a.fire); // 火矢点燃
-          sndHurt(0.5); sndMobAt(m.type, m.pos.x, m.pos.y + 0.6, m.pos.z, 0.7);
-          if (m.health <= 0 && m.dying === undefined) {
-            // 官方：被骷髅箭击杀的苦力怕掉落音乐唱片
-            const disc = m.type === 'creeper' && a.hostile === true;
-            killMob(m);
-            if (disc) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_DISC);
+          // D89 穿透 / 多重射击去重：同一支箭不重复打同一生物；同一次射击对同一生物只结算一次伤害
+          if (a.hits && a.hits.has(m)) continue;
+          {
+            m.health -= a.dmg; m.hurtT = 0.35; m.flee = 3.5; m.moving = true;
+            const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));
+            const kb = a.kb ?? 6;
+            m.kbx = a.vx / dl * kb; m.kbz = a.vz / dl * kb; m.kbT = 0.4;
+            m.vel.y = Math.max(m.vel.y, 3);
+            if (a.fire) m.fireT = Math.max(m.fireT ?? 0, a.fire); // 火矢点燃
+            sndHurt(0.5); sndMobAt(m.type, m.pos.x, m.pos.y + 0.6, m.pos.z, 0.7);
+            if (m.health <= 0 && m.dying === undefined) {
+              // 官方：被骷髅箭击杀的苦力怕掉落音乐唱片
+              const disc = m.type === 'creeper' && a.hostile === true;
+              killMob(m);
+              if (disc) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_DISC);
+            }
+            if (a.hits) a.hits.add(m);
           }
+          // 官方 Piercing：命中后箭继续飞行，直到穿透余量用尽才被消耗
+          if (a.pierce !== undefined && a.pierce > 0) { a.pierce--; continue; }
         } else if (kind === 'potionSplash' && a.hostile) {
           // 女巫喷溅（D36）：命中玩家 → 中毒（官方 Splash Poison：10s 近似）
           const dxp2 = player.pos.x - p.x, dyp2 = player.pos.y + 0.9 - p.y, dzp2 = player.pos.z - p.z;

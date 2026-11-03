@@ -48,9 +48,11 @@
   .statRow { position:absolute; display:flex; gap:1px; }
   #hearts { left:0; bottom:0; }
   #armorRow { left:0; bottom:24px; }
+  #effectRow { left:0; bottom:48px; }
   #hunger { right:0; bottom:0; flex-direction:row-reverse; }
   #airRow { right:0; bottom:24px; flex-direction:row-reverse; }
   .statRow canvas { width:18px; height:16px; image-rendering:pixelated; }
+  #effectRow canvas { width:26px; height:16px; }
 
   #compassWrap { position:absolute; top:10px; right:10px; pointer-events:none; }
   #compass { width:72px; height:72px; }
@@ -238,6 +240,7 @@
   <div id="hotbar"></div>
   <canvas id="xpBar" width="384" height="20"></canvas>
   <div id="status">
+    <div class="statRow" id="effectRow"></div>
     <div class="statRow" id="armorRow"></div>
     <div class="statRow" id="hearts"></div>
     <div class="statRow" id="airRow"></div>

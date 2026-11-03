@@ -125,6 +125,16 @@ export function sndPlace() { playNoise(0.09, 'lowpass', 600, 0.13); playTone(150
 export function sndSplash(v?: number) { playNoise(0.32, 'bandpass', 520, 0.22 * (v === undefined ? 1 : v), 0.8, 1500); }
 export function sndLand(v: number) { playNoise(0.12, 'lowpass', 320, Math.min(0.25, v / 55)); }
 export function sndClick() { playTone(880, 0.05, 'square', 0.045); }
+/* —— 画（官方 entity.painting.break / entity.painting.place，对应 Painting_break1..3 / Painting_place1..4）——
+ * 破坏：木质画框崩裂（短促带通噪声 + 下滑音）；放置：画布绷上墙面的轻拍（低频推拉）。 */
+export function sndPaintingBreak() {
+  playNoise(0.16, 'bandpass', 950, 0.11, 1.3, 380);
+  playTone(240, 0.14, 'triangle', 0.07, 110);
+}
+export function sndPaintingPlace() {
+  playNoise(0.1, 'lowpass', 700, 0.1);
+  playTone(180, 0.09, 'triangle', 0.055, 260);
+}
 export function sndChest(open: boolean) {
   // 官方 chest.open/close 是木质闩锁声：带通噪声 + 低频滑音近似（开盖下滑、关盖上滑）
   playNoise(0.16, 'bandpass', open ? 400 : 300, 0.09, 1.4, open ? 240 : 360);

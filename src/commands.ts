@@ -5,7 +5,7 @@
  *  - 命令条是模块自建 DOM（不进 index.html），Esc / 失焦关闭；执行结果走 showToast。
  *  - 仅单人本地：无权限体系（官方 Cheat Switch 语义省略）。
  */
-import { T, _setDayTime, creative, _setCreative, dead } from './config';
+import { T, SEED, _setDayTime, creative, _setCreative, dead } from './config';
 import { player } from './player';
 import { ITEMS, isItem, nameOf } from './blocks';
 import { addItem } from './inventory';
@@ -16,6 +16,20 @@ import { markSaveDirty } from './savedata';
 import { gameRules } from './config';
 import { statsText } from './stats';
 import { _setWeather } from './weather';
+import { addEffect, clearEffects } from './effects';
+import { spawnMobAt } from './entities';
+import { locateStructure } from './worldgen';
+
+/* —— 命令 II（D87）状态与白名单 —— */
+/** /sethome 的家点（会话态，不落档——边界：重载后丢失，见 alignment）。 */
+let homePos: { x: number; y: number; z: number } | null = null;
+/** 可召唤的生物（含第三轮新增；坐标可选，缺省玩家位置）。 */
+const SUMMONABLE: ReadonlySet<string> = new Set([
+  'zombie', 'skeleton', 'creeper', 'witch', 'cow', 'pig', 'sheep', 'chicken', 'villager',
+  'wolf', 'irongolem', 'spider', 'phantom', 'cat', 'pillager',
+]);
+/** /effect 可用的效果 id（清除走 /effect clear）。 */
+const EFFECT_IDS: ReadonlySet<string> = new Set(['poison', 'regeneration', 'absorption', 'hunger', 'speed', 'strength', 'weakness']);
 
 export interface ParsedCommand { cmd: string; args: string[] }
 export interface CmdResult { ok: boolean; msg: string }
@@ -112,6 +126,46 @@ export function executeCommand(line: string): CmdResult {
     player.health = 20;
     markSaveDirty();
     return { ok: true, msg: 'heal → 20' };
+  }
+  // —— 命令 II（D87）——
+  if (cmd === 'seed') return { ok: true, msg: `seed = ${SEED}` };
+  if (cmd === 'summon') {
+    const type = (args[0] ?? '').toLowerCase();
+    if (!SUMMONABLE.has(type)) return { ok: false, msg: T('cmdSummon').replace('{0}', [...SUMMONABLE].join(' / ')) };
+    const x = num(args[1]), z = num(args[2]);
+    if (args.length >= 3 && (x === null || z === null)) return { ok: false, msg: T('cmdSummon').replace('{0}', [...SUMMONABLE].join(' / ')) };
+    const sx = x !== null ? x : Math.floor(player.pos.x);
+    const sz = z !== null ? z : Math.floor(player.pos.z);
+    spawnMobAt(sx, sz, type);
+    return { ok: true, msg: `summon ${type} @ ${sx} ${sz}` };
+  }
+  if (cmd === 'effect') {
+    const id = (args[0] ?? '').toLowerCase();
+    if (id === 'clear') { clearEffects(); return { ok: true, msg: 'effect clear' }; }
+    const sec = num(args[1]) ?? 30;
+    const amp = num(args[2]) ?? 0;
+    if (!EFFECT_IDS.has(id) || sec < 1 || sec > 6000 || amp < 0 || amp > 4) return { ok: false, msg: T('cmdEffect').replace('{0}', [...EFFECT_IDS, 'clear'].join(' / ')) };
+    addEffect(id, sec, amp);
+    return { ok: true, msg: `effect ${id} ${sec}s${amp > 0 ? ' ×' + (amp + 1) : ''}` };
+  }
+  if (cmd === 'sethome') {
+    homePos = { x: player.pos.x, y: player.pos.y, z: player.pos.z };
+    return { ok: true, msg: `sethome @ ${homePos.x.toFixed(0)} ${homePos.y.toFixed(0)} ${homePos.z.toFixed(0)}` };
+  }
+  if (cmd === 'home') {
+    if (!homePos) return { ok: false, msg: T('cmdHome') };
+    player.pos.set(homePos.x, homePos.y + 0.02, homePos.z);
+    player.vel.set(0, 0, 0);
+    return { ok: true, msg: `home → ${homePos.x.toFixed(0)} ${homePos.y.toFixed(0)} ${homePos.z.toFixed(0)}` };
+  }
+  if (cmd === 'locate') {
+    const kind = (args[0] ?? '').toLowerCase();
+    if (kind !== 'village' && kind !== 'igloo' && kind !== 'outpost' && kind !== 'wreck') return { ok: false, msg: T('cmdLocate') };
+    const r = num(args[1]) ?? 8;
+    if (r < 1 || r > 64) return { ok: false, msg: T('cmdLocate') };
+    const hit = locateStructure(kind, Math.floor(player.pos.x), Math.floor(player.pos.z), r);
+    if (!hit) return { ok: true, msg: T('cmdLocateNone').replace('{0}', kind) };
+    return { ok: true, msg: `${kind} @ ${hit[0]} ${hit[1]}（${Math.round(Math.hypot(hit[0] - player.pos.x, hit[1] - player.pos.z))} 格）` };
   }
   return { ok: false, msg: T('cmdUnknown').replace('{0}', '/' + cmd) };
 }

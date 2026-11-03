@@ -22,8 +22,8 @@ import {
   IT_GOLD_CHESTPLATE, IT_GOLD_HELMET, IT_GOLD_INGOT, IT_GOLD_LEGGINGS, IT_HELMET, IT_HOE_W,
   IT_IRON_BOOTS, IT_IRON_INGOT, IT_IRON_LEGGINGS, IT_LEATHER, IT_LEATHER_BOOTS, IT_LEATHER_CHESTPLATE,
   IT_LEATHER_HELMET, IT_LEATHER_LEGGINGS, IT_PICK_D, IT_PICK_G, IT_PICK_I, IT_PICK_S, IT_PICK_W,
-  IT_SHEARS, IT_SHOVEL_D, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W,
-  IT_SWORD_D, IT_SWORD_G, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, PLANKS,
+  IT_ROD, IT_SHEARS, IT_SHOVEL_D, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W,
+  IT_CROSSBOW, IT_SWORD_D, IT_SWORD_G, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, PLANKS,
 } from './blocks';
 
 /* ---- 附魔 ID（写进存档的整数，只能追加）----
@@ -35,6 +35,13 @@ export const ENCH_FORTUNE = 4, ENCH_SILK_TOUCH = 5, ENCH_LOOTING = 6, ENCH_MENDI
 export const ENCH_FIRE_ASPECT = 8, ENCH_KNOCKBACK = 9, ENCH_POWER = 10, ENCH_PUNCH = 11, ENCH_FLAME = 12;
 export const ENCH_PROTECTION_F = 13, ENCH_PROTECTION_B = 14, ENCH_PROTECTION_P = 15;
 export const ENCH_FEATHER_FALL = 16, ENCH_RESPIRATION = 17;
+/* 第三轮 D63 追加（钓鱼竿；官方依据 minecraft.wiki/w/Lure、/w/Luck_of_the_Sea，2026-10-31 实抓）：
+ * 两者均 max III / weight 2 / 主物品钓鱼竿；花费区间（Enchanting/Levels 表）：15–65 / 24–74 / 33–83。 */
+export const ENCH_LURE = 18, ENCH_LUCK_OF_SEA = 19;
+/* D89 追加（弩；官方依据 minecraft.wiki/w/Quick_Charge、/w/Multishot、/w/Piercing，2026-11 实抓）：
+ * 快速装填 max III / weight 5；多重射击 max I / weight 2；穿透 max IV / weight 10。
+ * 官方 Multishot 与 Piercing 互斥（"Multishot and Piercing are mutually exclusive"）。 */
+export const ENCH_QUICK_CHARGE = 20, ENCH_MULTISHOT = 21, ENCH_PIERCING = 22;
 
 export interface EnchantDef {
   id: number;
@@ -75,6 +82,13 @@ export const ENCHANTS: readonly EnchantDef[] = [
   { id: ENCH_PROTECTION_P, key: 'projectileProtection', zh: '弹射物保护', en: 'Projectile Protection', max: 4, weight: 5, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
   { id: ENCH_FEATHER_FALL, key: 'featherFalling', zh: '摔落缓冲', en: 'Feather Falling', max: 4, weight: 5, kinds: ['boots'] },
   { id: ENCH_RESPIRATION, key: 'respiration', zh: '水下呼吸', en: 'Respiration', max: 3, weight: 2, kinds: ['helmet'] },
+  // —— D63 钓鱼竿附魔（官方 1.9+：饵钓只减等待不改战利品比例）——
+  { id: ENCH_LURE, key: 'lure', zh: '饵钓', en: 'Lure', max: 3, weight: 2, kinds: ['rod'] },
+  { id: ENCH_LUCK_OF_SEA, key: 'luckOfTheSea', zh: '海之眷顾', en: 'Luck of the Sea', max: 3, weight: 2, kinds: ['rod'] },
+  // —— D89 弩附魔（官方 Quick Charge / Multishot / Piercing，2026-11 实抓）——
+  { id: ENCH_QUICK_CHARGE, key: 'quickCharge', zh: '快速装填', en: 'Quick Charge', max: 3, weight: 5, kinds: ['crossbow'] },
+  { id: ENCH_MULTISHOT, key: 'multishot', zh: '多重射击', en: 'Multishot', max: 1, weight: 2, kinds: ['crossbow'] },
+  { id: ENCH_PIERCING, key: 'piercing', zh: '穿透', en: 'Piercing', max: 4, weight: 10, kinds: ['crossbow'] },
 ];
 export const enchantDef = (id: number): EnchantDef | undefined => ENCHANTS.find(e => e.id === id);
 
@@ -92,6 +106,8 @@ export const ENCH_EXCLUSIVE_GROUPS: ReadonlyArray<readonly number[]> = [
   [ENCH_FORTUNE, ENCH_SILK_TOUCH],
   // 保护类四选一（官方 Incompatibilities：Protection / Fire / Blast / Projectile 互斥）
   [ENCH_PROTECTION, ENCH_PROTECTION_F, ENCH_PROTECTION_B, ENCH_PROTECTION_P],
+  // D89：多重射击 ↔ 穿透（官方 Multishot 词条："Multishot and Piercing are mutually exclusive"）
+  [ENCH_MULTISHOT, ENCH_PIERCING],
 ];
 /** 两条附魔是否互斥（同一物品上不能共存）。 */
 export function enchantsConflict(a: number, b: number): boolean {
@@ -108,6 +124,10 @@ const ENCHANTABILITY: ReadonlyMap<number, number> = new Map<number, number>([
   [IT_SWORD_G, 22], [IT_PICK_G, 22], [IT_AXE_G, 22], [IT_SHOVEL_G, 22],
   [IT_SWORD_D, 10], [IT_PICK_D, 10], [IT_AXE_D, 10], [IT_SHOVEL_D, 10],
   [IT_SHEARS, 14], [IT_BOW, 1],
+  // 弩：附魔能力 1（官方 Crossbow 词条 "Enchantability: 1"；D89）
+  [IT_CROSSBOW, 1],
+  // 钓鱼竿：附魔能力 1（官方与弓同为 1；D63）
+  [IT_ROD, 1],
   // 护甲（皮革 15 / 铁 9 / 金 25 / 钻石 10）
   [IT_LEATHER_HELMET, 15], [IT_LEATHER_CHESTPLATE, 15], [IT_LEATHER_LEGGINGS, 15], [IT_LEATHER_BOOTS, 15],
   [IT_HELMET, 9], [IT_CHESTPLATE, 9], [IT_IRON_LEGGINGS, 9], [IT_IRON_BOOTS, 9],
@@ -154,6 +174,15 @@ const COST_RANGES: Record<number, ReadonlyArray<readonly [level: number, min: nu
   [ENCH_PROTECTION_P]: [[1, 3, 9], [2, 9, 15], [3, 15, 21], [4, 21, 27]],
   [ENCH_FEATHER_FALL]: [[1, 5, 11], [2, 11, 17], [3, 17, 23], [4, 23, 29]],
   [ENCH_RESPIRATION]: [[1, 10, 40], [2, 20, 50], [3, 30, 60]],
+  // D63（官方 Enchanting/Levels 实抓：两条区间相同）
+  [ENCH_LURE]: [[1, 15, 65], [2, 24, 74], [3, 33, 83]],
+  [ENCH_LUCK_OF_SEA]: [[1, 15, 65], [2, 24, 74], [3, 33, 83]],
+  // D89（官方 Enchantment/Levels 表 2026-11 实抓）
+  // 注意：官方表里 Quick Charge III 一栏写作「52 – 50」（区间上界小于下界，疑似排版错误），
+  // 这里按同列递增规律把上界取 60，否则该等级将永远不可得 —— 已在当日日志标注。
+  [ENCH_QUICK_CHARGE]: [[1, 12, 50], [2, 32, 50], [3, 52, 60]],
+  [ENCH_MULTISHOT]: [[1, 20, 50]],
+  [ENCH_PIERCING]: [[1, 1, 50], [2, 11, 50], [3, 21, 50], [4, 31, 50]],
 };
 /** 花费 → 该附魔的等级（0 = 本次不提供）。 */
 export function enchantLevelForCost(id: number, cost: number): number {
@@ -636,3 +665,26 @@ export const punchBonus = knockbackBonus;
 export const FLAME_SECONDS = 5;
 /** 水下呼吸：氧气时长倍数 = 1 + 等级（官方 Respiration 每级延长 15s，基础 15s）。 */
 export const respirationFactor = (level: number): number => 1 + Math.max(0, level);
+
+/* —— D89 弩（官方 Crossbow 词条：蓄力 1.25s、耐久 465、箭伤 7–11 HP）——
+ * 快速装填缩短蓄力时间：I → 1s、II → 0.75s、III → 0.5s（官方 Charge time 一栏）。 */
+export const CROSSBOW_CHARGE_SECONDS = 1.25;
+/** 弩的蓄力时间（秒）：按快速装填等级取官方值。 */
+export function crossbowChargeTime(quickCharge: number): number {
+  if (quickCharge >= 3) return 0.5;
+  if (quickCharge === 2) return 0.75;
+  if (quickCharge === 1) return 1.0;
+  return CROSSBOW_CHARGE_SECONDS;
+}
+/** 弩箭伤害（HP）：官方蓄满 7–11（"Arrow: 7 HP to 11 HP"）。 */
+export function crossbowArrowDamage(random: () => number = Math.random): number {
+  return 7 + Math.floor(Math.max(0, Math.min(0.999999, random())) * 5);
+}
+/** 多重射击一次射出的箭数（官方：中间 1 支 + 左右各 1 支，共 3 支，只消耗 1 支箭）。 */
+export const MULTISHOT_ARROWS = 3;
+/** 多重射击的水平散布角（度；官方 "10° apart horizontally"）。 */
+export const MULTISHOT_SPREAD_DEG = 10;
+/** 穿透可伤害的实体总数（官方："for a total of level + 1 entities damaged"）。 */
+export function piercingEntities(level: number): number {
+  return level > 0 ? level + 1 : 1;
+}

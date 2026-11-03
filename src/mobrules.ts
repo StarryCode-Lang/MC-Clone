@@ -22,8 +22,9 @@ import {
   DYE_MIXES, IT_ARROW, IT_BEEF_RAW, IT_BONE, IT_BONE_MEAL, IT_CARROT, IT_CHICKEN_COOKED, IT_CHICKEN_RAW,
   IT_DYE_BLACK, IT_DYE_BLUE, IT_DYE_BROWN, IT_DYE_CYAN, IT_DYE_GRAY, IT_DYE_GREEN, IT_DYE_LIGHT_BLUE,
   IT_DYE_LIGHT_GRAY, IT_DYE_LIME, IT_DYE_MAGENTA, IT_DYE_ORANGE, IT_DYE_PINK, IT_DYE_PURPLE, IT_DYE_RED,
-  IT_DYE_YELLOW, IT_FEATHER, IT_FLESH, IT_GUNPOWDER, IT_LEATHER, IT_MUTTON_COOKED, IT_MUTTON_RAW, IT_PORK_RAW, IT_POTATO,
-  IT_SEEDS, IT_STEAK, IT_PORKCHOP, IT_WHEAT,
+  IT_DYE_YELLOW, IT_FEATHER, IT_FLESH, IT_FERMENTED_SPIDER_EYE, IT_GLOWSTONE_DUST, IT_GUNPOWDER,
+  IT_IRON_INGOT, IT_LEATHER, IT_MUTTON_COOKED, IT_MUTTON_RAW, IT_PORK_RAW, IT_POTATO,
+  IT_REDSTONE, IT_SEEDS, IT_SPIDER_EYE, IT_STEAK, IT_PORKCHOP, IT_STRING, IT_WHEAT,
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
   IT_NETHER_WART, IT_BLAZE_POWDER,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
@@ -66,6 +67,12 @@ export const MOB_BODY: Record<string, { w: number; h: number }> = {
   witch: { w: 0.5, h: 1.9 },
   snowgolem: { w: 0.6, h: 1.9 },
   boat: { w: 1.2, h: 0.6 },
+  wolf: { w: 0.6, h: 0.85 },    // 官方 Wolf 0.6×0.85
+  cat: { w: 0.45, h: 0.7 },     // 官方 Cat 0.6×0.7（本项目模型略窄，取 0.45 防卡缝）
+  spider: { w: 1.4, h: 0.9 },   // 官方 Spider 1.4×0.9
+  phantom: { w: 0.9, h: 0.5 },  // 官方 Phantom 0.9×0.5
+  pillager: { w: 0.6, h: 1.95 },
+  irongolem: { w: 1.4, h: 2.7 }, // 官方 Iron Golem 1.4×2.7
 };
 
 export function mobBody(type: string) {
@@ -156,6 +163,9 @@ const MELEE_DAMAGE: Record<string, readonly [number, number, number]> = {
   zombie: [2.5, 3, 4.5],
   skeleton: [2, 2, 3],
   witch: [2.5, 3, 4.5], // 官方女巫近战与僵尸同表（/w/Witch 信息框）
+  wolf: [3, 4, 6],      // 野生狼对玩家（/w/Wolf：简单 3 / 普通 4 / 困难 6；驯服狼固定 4 点见 entities）
+  spider: [2, 2, 3],    // 官方 Spider：简单 2 / 普通 2 / 困难 3（/w/Spider 信息框）
+  phantom: [2, 2, 3],   // 官方 Phantom 俯冲擦过伤害（/w/Phantom 信息框）
 };
 /** 生物近战伤害按难度取值（未知类型 0；和平档无敌对生物，钳到简单档兜底）。
  *  不传 diff = 当前难度（既有调用零回归：默认档普通，zombie 仍为 3）。 */
@@ -187,6 +197,51 @@ export function arrowDamage(diff: number = difficulty, random: () => number = Ma
  * 雪傀儡：友好，对 8 格内敌对生物投雪球（0 伤害+击退，官方雪球对非烈焰生物 0 伤）；留雪迹。 */
 export const WITCH = { follow: 16, throwRange: 8, cooldown: 3, poisonSeconds: 10 } as const;
 export const SNOWGOLEM = { follow: 8, cooldown: 1, trailSeconds: 1 } as const;
+/* —— 第三轮 30 天新增生物（D68–73；/w/Wolf、/w/Cat、/w/Spider、/w/Phantom、/w/Pillager、
+ * /w/Iron_Golem 实抓）—— 数值口径：狼 HP 野生 8 / 驯服 20、猫 HP 10、蜘蛛 HP 16、
+ * 幻翼 HP 20、掠夺者 HP 24、铁傀儡 HP 100。 */
+export const WOLF = { follow: 16, tameHp: 40, tameDamage: 4 } as const;   // /w/Wolf：驯服后 40 HP、攻击固定 4 点
+export const CAT = { follow: 12, scareDist: 6 } as const;                 // 苦力怕逃离半径 6 格（/w/Cat）
+export const PHANTOM = { hoverGap: 9, orbitRadius: 6, diveSpeed: 13, diveSeconds: 1.2, hoverMin: 3.5, hoverMax: 6.5,
+  insomniaSeconds: 3600 } as const; // 官方：连续 3 游戏日（3×24000 tick = 3600s）未睡才开始生成
+export const PILLAGER = { follow: 16, cooldown: 3, arrowMin: 4, arrowMax: 5 } as const; // 弩箭 4–5、3s 冷却
+export const IRONGOLEM = { follow: 16, damage: 15, cooldown: 1.2, kb: 14, repair: 25 } as const; // 近战 7.5–21.5 + 强击退；铁锭修复 +25 HP
+/* —— 铁傀儡伤害区间（官方 /w/Iron_Golem 信息框）：简单 4.75–11.75、普通 7.5–21.5、
+ *    困难 11.25–32.25。和平档不生成，占位同普通。 —— */
+export const GOLEM_DAMAGE: ReadonlyArray<readonly [number, number]> = [
+  [7.5, 21.5], [4.75, 11.75], [7.5, 21.5], [11.25, 32.25],
+];
+/** 铁傀儡近战伤害按难度滚动（注入 random 可测端点；不传 diff = 当前难度）。 */
+export function golemAttackDamage(diff: number = difficulty, random: () => number = Math.random): number {
+  const [lo, hi] = GOLEM_DAMAGE[clampDifficulty(diff)];
+  return lo + random() * (hi - lo);
+}
+/* —— 有效光照（官方 Spider：光照等级 ≥ 12 时白天中立，而不是简单的「白天」布尔）——
+ * 天空光按 timeSinceRest 无关的昼夜曲线缩放：白天 1.0、夜晚 0.2，日出/日落线性过渡
+ * （官方 getSkyDarken 的近似）。方块光直接取原值。 */
+export function skyLightFactor(t: number): number {
+  const tt = ((t % 24000) + 24000) % 24000;
+  if (tt >= 1000 && tt <= 11500) return 1;
+  if (tt >= 13000 && tt <= 23000) return 0.2;
+  if (tt > 11500 && tt < 13000) return 1 - 0.8 * (tt - 11500) / 1500;
+  const x = tt > 23000 ? tt - 23000 : tt + 1000; // 23000..24000 与 0..1000 连续
+  return 0.2 + 0.8 * (x / 2000);
+}
+/** 有效光照 = max(方块光, 天空光 × 昼夜系数)，四舍五入到 0..15。 */
+export function effectiveLight(sky: number, block: number, t: number): number {
+  return Math.max(0, Math.min(15, Math.max(block, Math.round(sky * skyLightFactor(t)))));
+}
+/** 蜘蛛中立门禁：有效光照 ≥ 12（官方 Spider「光照等级 12 及以上时中立」）。 */
+export function spiderNeutralLight(sky: number, block: number, t: number): boolean {
+  return effectiveLight(sky, block, t) >= 12;
+}
+/** 幻翼生成门禁（官方 Phantom）：夜晚 + 连续 3 游戏日（3600s）未睡 + 难度允许。 */
+export function phantomSpawnAllowed(rest: number, t: number, hostileAllowed: boolean): boolean {
+  const day = t > 1000 && t < 11500;
+  return hostileAllowed && !day && rest >= PHANTOM.insomniaSeconds;
+}
+/** 拴绳（官方 Lead 简化——无栅栏方块，拴到任意实心方块）：>8 格拉拽、>12 格断绳。 */
+export const LEASH = { pullDist: 8, breakDist: 12 } as const;
 export const CREEPER = {
   follow: 16,      // 追击侦测半径（官方 Follow range）
   igniteDist: 3,   // 进入点燃的判定距离
@@ -253,6 +308,10 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
       // D62 边界：本项目无下界维度，酿造材料（下界疣/烈焰粉）只能由女巫提供
       add(IT_NETHER_WART, 0, 1);
       add(IT_BLAZE_POWDER, 0, 2);
+      // D73 掉落池扩展（官方 Witch 掉落表近似：红石/荧石粉 0–2、发酵蛛眼 0–1）
+      add(IT_REDSTONE, 0, 2);
+      add(IT_GLOWSTONE_DUST, 0, 2);
+      add(IT_FERMENTED_SPIDER_EYE, 0, 1);
       break;
     case 'snowgolem': add(IT_SNOWBALL, 0, 2); break;               // 官方 0–2 雪球
     case 'boat': add(PLANKS, 5, 5, false); break;                  // 船被破坏掉 5 木板（官方）
@@ -260,7 +319,13 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
       add(IT_BONE, 0, 2);                                          // 官方 0–2 骨头
       add(IT_ARROW, 0, 2);                                         // 官方 0–2 箭
       break;
-    default: break;                                                // 村民：无掉落
+    case 'spider':                                                 // 官方 0–2 线（抢夺每级 +1）+ 1/3 概率 1 蜘蛛眼（抢夺每级 +1 上限）
+      add(IT_STRING, 0, 2);
+      if (random() < 1 / 3) add(IT_SPIDER_EYE, 1, 1);
+      break;
+    case 'pillager': add(IT_ARROW, 0, 2); break;                   // 官方 Pillager 0–2 箭（近似掉落）
+    case 'irongolem': add(IT_IRON_INGOT, 3, 5); break;             // 官方 3–5 铁锭（不受抢夺影响，近似）
+    default: break;                                                // 村民/狼/猫/幻翼：无掉落（幻翼膜未实现，边界）
   }
   return out;
 }

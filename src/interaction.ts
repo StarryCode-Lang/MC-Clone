@@ -1,9 +1,9 @@
-import { IT_ARROW, IT_GLASS_BOTTLE, SOLID, LAVA, ITEM_FRAME, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE } from './blocks';
+import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
-import { achvDrinkPotion, achvTnt } from './achievements';
+import { achvDrinkPotion, achvMilkDrunk, achvTnt } from './achievements';
 import { getRiding, mountMob, spawnMobAt, mobs } from './entities';
-import { effectAmp, effectRemaining } from './effects';
+import { clearEffects, effectAmp, effectRemaining, weaknessMeleePenalty } from './effects';
 import { playNoteBlock, toggleJukebox } from './notes';
 import { blockLoot, canHarvest, miningSeconds } from './mining';
 /* 我的世界 — 网页版
@@ -11,8 +11,8 @@ import { blockLoot, canHarvest, miningSeconds } from './mining';
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, attackCd, creative, dayTime, lastCreativeBreak } from './config';
-import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, CRAFTING_TABLE, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, cropMaxStageOf, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT,
+import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, _setRestT, _setShieldBlocking, _setShieldBlockT, attackCd, creative, dayTime, lastCreativeBreak, shieldBlockT } from './config';
+import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, CRAFTING_TABLE, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BONE, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_IRON_INGOT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, cropMaxStageOf, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT,
   RS_TORCH, RS_LAMP, LEVER, BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
   isRedstoneDetail, isRedstoneTorch, isLever, isButton, isRedstoneLamp } from './blocks';
 import { getBlock, setBlock } from './world';
@@ -25,7 +25,8 @@ import { selIdx, slots, selectSlot, swing, swingT, updateHeld, updateHotbar, add
 import { frameItem, frameSupportGone, frameSupportOk, isFrame, popFrame, setFrameItem } from './frames';
 import { showToast } from './creative';
 import { heldItem } from './menus';
-import { applySheepDye, killMob, pickMob, shearDropType, shearMob, feedMob, villagerTradeSeed } from './entities';
+import { applySheepDye, killMob, pickMob, repairGolem, shearDropType, shearMob, feedMob, villagerTradeSeed,
+  applyTameCat, applyTameWolf, breakLeashKnot, leashMob, setOwnerTarget, tieLeash, togglePetSit, trySpawnGolem, hasUnfixedLeash, unleashMob } from './entities';
 import { armorSlotOf, equipArmor } from './armor';
 import { mouseL, mouseR, pickQueued, _consumePick } from './input';
 import { chestContents, chestOpen, clearChestNoMerge, closeChest, dropChestContents, markChestNoMerge, openChest } from './chest';
@@ -37,12 +38,14 @@ import { closeCraftTable, craftTableAnchor, openCraftTable } from './crafting';
 import { closeGrindstone, grindstoneOpen, openGrindstone } from './grindstone';
 import { setRespawnPos } from './player';
 import { markSaveDirty } from './savedata';
-import { ENCH_EFFICIENCY, ENCH_FIRE_ASPECT, ENCH_FLAME, ENCH_KNOCKBACK, ENCH_POWER, ENCH_PUNCH, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_UNBREAKING, enchLevelOf, enchListLevel, efficiencyMultiplier, fireAspectSeconds, FLAME_SECONDS, knockbackBonus, powerMultiplier, punchBonus, sharpnessBonus, unbreakingSave } from './enchants';
-import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPlace } from './audio';
+import { ENCH_EFFICIENCY, ENCH_FIRE_ASPECT, ENCH_FLAME, ENCH_KNOCKBACK, ENCH_LUCK_OF_SEA, ENCH_LURE, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_POWER, ENCH_PUNCH, ENCH_QUICK_CHARGE, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_UNBREAKING, crossbowArrowDamage, crossbowChargeTime, enchLevelOf, enchListLevel, efficiencyMultiplier, fireAspectSeconds, FLAME_SECONDS, knockbackBonus, MULTISHOT_ARROWS, MULTISHOT_SPREAD_DEG, powerMultiplier, punchBonus, sharpnessBonus, unbreakingSave } from './enchants';
+import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPaintingPlace, sndPlace } from './audio';
+import { fishingItem, fishingTier, fishingWaitSeconds } from './fishing';
 import { getLightRaw } from './lighting';
 import { bonemealAdvance, dropCropAbove } from './crops';
 import { attackStats, chargeProgress, chargeScale, isBreedFood, sheepColorOfDye } from './mobrules';
 import { addEffect } from './effects';
+import { breakPainting, paintingOccupies, pickPainting, tryPlacePainting } from './painting';
 import { addXp, blockXp } from './experience';
 import type { ItemStack } from './types';
 
@@ -55,17 +58,22 @@ type BreakHit = Pick<BlockHit, 'x' | 'y' | 'z' | 'b'>;
 type PlaceHit = Pick<BlockHit, 'x' | 'y' | 'z' | 'b' | 'fx' | 'fy' | 'fz'>;
 export let target: BlockHit | null = null;
 export let mineProgress = 0, placeTimer = 0;
+let lastPaintingBreak = 0;
 export let rodCast: { t: number } | null = null;
 function consumeSlot(s: ItemStack) {
   if (!creative) { s.count--; if (s.count <= 0) slots[selIdx] = null; markSaveDirty(); }
 }
-/** 生存模式工具/武器耐久 -1；耐久归零时消耗该物品。创造模式不损耗。 */
-function damageTool(): void {
+/** 生存模式工具/武器耐久 -1（n > 1 时按点逐个 roll 耐久附魔）；耐久归零时消耗该物品。创造模式不损耗。 */
+function damageTool(n = 1): void {
   if (creative) return;
   const s = slots[selIdx];
   if (!s || s.dur === undefined || s.dur <= 0) return;
-  if (unbreakingSave(enchLevelOf(s, ENCH_UNBREAKING))) return; // 耐久附魔：按 1/(等级+1) 概率免掉这次损耗
-  s.dur--;
+  // 耐久附魔：每点耐久单独 roll 一次 1/(等级+1) 的免伤（官方 Java 逐点判定）
+  const unbreaking = enchLevelOf(s, ENCH_UNBREAKING);
+  let lost = 0;
+  for (let i = 0; i < n; i++) if (!unbreakingSave(unbreaking)) lost++;
+  if (lost <= 0) return;
+  s.dur -= lost;
   if (s.dur <= 0) {
     slots[selIdx] = null;
     updateHotbar(); updateHeld();
@@ -89,6 +97,7 @@ export function camDir() {
 export function breakBlock(hit: BreakHit) {
   const B = BLOCKS[hit.b];
   if (!B || (!creative && !Number.isFinite(B.hard))) return;
+  breakLeashKnot(hit.x, hit.y, hit.z); // 拴绳桩（D69）：拴桩方块被破坏 → 断绳掉落（官方 Lead）
   // —— 双格床（C02）：破坏任一半都连带另一半，整体只掉一个床 ——
   if (isBed(hit.b)) {
     const f = bedFacingOf(hit.b), head = bedIsHead(hit.b);
@@ -195,6 +204,14 @@ export function tryPlace(hit: PlaceHit | null) {
   // isBlockItem：方块物品（铁砧 253 等 ≥100 号段）不算「物品」，走下方方块放置分支
   if (isItem(s.type) && !isBlockItem(s.type)) {
     const it = ITEMS[s.type];
+    // —— 画（Painting）：贴在点击面的垂直墙面上（官方：以点击格为中心量空间 → 取最大可放画布再随机画作）——
+    if (it.kind === 'painting') {
+      if (tryPlacePainting(hit)) {
+        if (!creative) { s.count--; if (s.count <= 0) slots[selIdx] = null; }
+        updateHotbar(); updateHeld(); swing(); sndPaintingPlace();
+      }
+      return;
+    }
     // —— 护甲：右键直接穿上（官方：右键装备到对应装备槽；同槽旧件换回手里）——
     const armorSlot = armorSlotOf(s.type);
     if (armorSlot >= 0) {
@@ -270,11 +287,12 @@ export function tryPlace(hit: PlaceHit | null) {
       sndPlace();
       updateHotbar(); updateHeld();
     }
-    // —— 钓鱼竿：对准水面抛竿，片刻后钓上鳕鱼 ——
+    // —— 钓鱼竿：对准水面抛竿（官方 Fishing：等待 5–30s，饵钓每级 −5s，下限 0.25s；D63 起对齐官方）——
     if (it.kind === 'rod') {
       const w = scanWater();
       if (w && !rodCast) {
-        rodCast = { t: 2.5 + Math.random() * 2.5 };
+        const lure = enchLevelOf(it as unknown as ItemStack, ENCH_LURE);
+        rodCast = { t: fishingWaitSeconds(lure) }; // 官方 5–30s，饵钓每级 −5s
         playNoise(0.1, 'lowpass', 500, 0.12);
       }
     }
@@ -290,6 +308,8 @@ export function tryPlace(hit: PlaceHit | null) {
   if ((tid === CANDLE || isPlant(tid)) && hit.fy !== 1) return;
   // —— 展示框（Day16）：必须附着在实心方块面上（官方 Item Frame 需支撑方块）——
   if (tid === ITEM_FRAME && !frameSupportOk(px, py, pz)) return;
+  // —— 展示框与画互斥（官方：画不能与展示框相交）——
+  if (tid === ITEM_FRAME && paintingOccupies(px, py, pz)) return;
   // —— 雪片（Day26）：只能放在实心方块顶面（官方 Snow layer 需支撑；不叠层，边界见 alignment）——
   if (tid === SNOW_LAYER && (hit.fy !== 1 || !SOLID[hit.b])) return;
   // —— 红石元件（Day11）：线/火把/拉杆/按钮只能放在方块顶面（官方：需要下方支撑方块）——
@@ -324,6 +344,8 @@ export function tryPlace(hit: PlaceHit | null) {
     return;
   }
   setBlock(px, py, pz, tid);
+  // 铁傀儡构造检测（官方 Iron Golem：铁块 4 块 T 型 + 顶部南瓜，放最后一块时生成；D70）
+  if (tid === PUMPKIN || tid === IRON_BLOCK) trySpawnGolem(px, py, pz);
   // 玩家放置的箱子：登记空容器（与世界生成宝箱区分，防止被误填战利品）；
   // 按住 Shift 潜行放置 → 带不合并标记（官方 Chest：潜行放置的箱子不与相邻箱子合成大箱）
   if (isChest(tid)) {
@@ -378,12 +400,25 @@ export function tryPickBlock(hit: BlockHit | null = target) {
     for (let i = 0; i < 9; i++) if (slots[i]?.type === item) { selectSlot(i); break; }
   }
 }
+/** 方块命中面的射线距离（用于判断贴墙的画是否比方块更近）。 */
+function blockHitT(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, t: BlockHit): number {
+  const axis = (o0: number, d0: number, cell: number, f: number) => {
+    if (f === 1) return d0 > 0 ? (cell + 1 - o0) / d0 : Infinity;
+    if (f === -1) return d0 < 0 ? (cell - o0) / d0 : Infinity;
+    return Infinity;
+  };
+  const best = Math.min(axis(o.x, d.x, t.x, t.fx), axis(o.y, d.y, t.y, t.fy), axis(o.z, d.z, t.z, t.fz));
+  return Number.isFinite(best) ? best : REACH;
+}
+
 export function updateInteraction(dt: number) {
   // Gameplay raycasts originate at the player's eye in every camera mode;
   // third-person camera placement is presentation only.
   const o = { x: player.pos.x, y: player.pos.y + EYE, z: player.pos.z };
   const d = camDir();
   target = raycast(o.x, o.y, o.z, d.x, d.y, d.z, REACH);
+  // 画（Painting）：贴在墙前的平面实体，命中距离早于墙后方块时优先选中
+  const paintHit = pickPainting(o.x, o.y, o.z, d.x, d.y, d.z, target ? blockHitT(o, d, target) : REACH);
   if (pickQueued) { _consumePick(); tryPickBlock(); } // 官方创造键位：中键选取方块（用本帧刚算好的 target）
   if (target) {
     outline.visible = true;
@@ -402,9 +437,11 @@ export function updateInteraction(dt: number) {
     _setAttackCd(stats.cooldown);
     swing();
     const base = Math.max(stats.damage, it?.kind === 'axe' ? 2.5 : 0, it?.kind === 'shovel' ? 1.5 : 0)
-      + sharpnessBonus(enchLevelOf(slots[selIdx], ENCH_SHARPNESS)); // 锋利：+0.5×等级+0.5
-      + (effectRemaining('strength') > 0 ? 3 * (1 + effectAmp('strength')) : 0); // 力量药水（D34）：+3/级（官方 +3 HP）
+      + sharpnessBonus(enchLevelOf(slots[selIdx], ENCH_SHARPNESS)) // 锋利：+0.5×等级+0.5
+      + (effectRemaining('strength') > 0 ? 3 * (1 + effectAmp('strength')) : 0) // 力量药水（D34）：+3/级（官方 +3 HP）
+      - (effectRemaining('weakness') > 0 ? weaknessMeleePenalty(effectAmp('weakness')) : 0); // 虚弱药水（D73）：官方 Weakness −4/级
     mobT.health -= creative ? 10 : Math.max(0.2, Math.round(base * chargeScale(charge) * 10) / 10);
+    setOwnerTarget(mobT); // 主人攻击的目标 → 已驯服狼跟随攻击（官方 Wolf；D68）
     const fireSec = creative ? 0 : fireAspectSeconds(enchLevelOf(slots[selIdx], ENCH_FIRE_ASPECT)); // 火附加：点燃 4s×等级
     if (fireSec > 0) mobT.fireT = Math.max(mobT.fireT ?? 0, fireSec);
     mobT.hurtT = 0.35;
@@ -425,6 +462,15 @@ export function updateInteraction(dt: number) {
     }
     if (mobT.health <= 0 && mobT.dying === undefined) killMob(mobT);
     damageTool(); // 武器耐久损耗
+    mineProgress = 0; mineTarget = null; crack.visible = false;
+  } else if (mouseL && paintHit) {
+    // 画（Painting）：一击取下（官方画无耐久、瞬间掉落），0.25s 冷却防连点；破坏音效由 breakPainting 统一发出
+    lastPaintingBreak -= dt;
+    if (lastPaintingBreak <= 0) {
+      lastPaintingBreak = 0.25;
+      breakPainting(paintHit);
+      swing();
+    }
     mineProgress = 0; mineTarget = null; crack.visible = false;
   } else if (mouseL && target && !mobT && !canMine) {
     // 创造模式手持剑不破坏方块
@@ -473,11 +519,33 @@ export function updateInteraction(dt: number) {
   }
   if (!mouseR && bowCharge >= 0) fireHeldBow();
 
+  // —— 弩（D89）：按住右键蓄力（官方 1.25s；快速装填 I/II/III → 1 / 0.75 / 0.5s），
+  // 蓄满后松开发射。未蓄满松手会保留上弦进度（官方弩保持装填状态），再次按住继续蓄力。——
+  const heldIsCrossbow = it && it.kind === 'crossbow';
+  if (!heldIsCrossbow && crossbowCharge >= 0) crossbowCharge = -1; // 换手持物即卸弦
+  if (mouseR && heldIsCrossbow) {
+    if (crossbowCharge < 0) { crossbowCharge = 0; swing(); }
+    crossbowCharge += dt;
+  } else if (!mouseR && crossbowCharge >= 0 && heldIsCrossbow) {
+    fireHeldCrossbow();
+  }
+
+  // —— 盾牌（D63）：按住右键举起格挡（官方 Shield：近战/弹射物全额格挡，使用中减速；
+  // 松开、换手持物、切到弓即放下。伤害结算与耐久损耗在 survival.damage）——
+  {
+    const wantBlock = !!(mouseR && it && it.kind === 'shield' && !heldIsBow);
+    // 官方 Shield：举盾 0.25s 后才真正挡伤害（起手延迟内照常受伤）；放下即清零
+    if (wantBlock) _setShieldBlockT(Math.min(1, shieldBlockT + dt));
+    else _setShieldBlockT(0);
+    _setShieldBlocking(wantBlock);
+  }
+
   // —— 进食：按住右键累计 EAT_SECONDS（官方 Food：多数食物 1.61s ≈ 32 tick）——
-  // 松手 / 换手持物 / 饥饿值已满（金苹果与创造模式例外）都会中断并清零进度。
+  // 松手 / 换手持物 / 饥饿值已满（金苹果/奶桶与创造模式例外）都会中断并清零进度。
+  // 奶桶（D73）：官方 Milk 随时可饮（不补饥饿），走同一条进食链路但结算为清效果 + 返还空桶。
   const held = slots[selIdx];
-  const foodIt = it && held && it.food !== undefined && !heldIsBow && !chestOpen && !furnaceOpen
-    && (creative || it.alwaysEdible || player.hunger < 20) ? it : null;
+  const foodIt = it && held && (it.food !== undefined || it.kind === 'milkBucket') && !heldIsBow && !chestOpen && !furnaceOpen
+    && (creative || it.alwaysEdible || it.kind === 'milkBucket' || player.hunger < 20) ? it : null;
   if (mouseR && foodIt) {
     if (eatType !== held!.type) { eatType = held!.type; eatAcc = 0; eatSndT = 0; }
     eatAcc += dt;
@@ -498,14 +566,21 @@ export function updateInteraction(dt: number) {
       // 官方 Food：生鸡肉 30% 饥饿、腐肉 80% 饥饿、毒马铃薯 60% 中毒、金苹果再生 II + 吸收
       for (const e of rollFoodEffects(foodIt)) addEffect(e.id, e.seconds, e.amp ?? 0);
       if (foodIt.kind.startsWith('potion') || foodIt.kind.startsWith('bottle')) achvDrinkPotion(); // 成就（D47）：药水
-      if (foodIt.kind !== 'bottle') { addItem(IT_GLASS_BOTTLE); updateHotbar(); } // 官方：饮用后返还玻璃瓶（水瓶/药水）
+      if (foodIt.kind === 'milkBucket') {
+        // 奶桶（D73）：官方 Milk 清除一切状态效果；饮用后返还空桶（官方 Milk Bucket）
+        clearEffects();
+        achvMilkDrunk();
+        addItem(IT_BUCKET);
+        updateHotbar();
+      }
+      if (foodIt.kind !== 'bottle' && foodIt.kind !== 'milkBucket') { addItem(IT_GLASS_BOTTLE); updateHotbar(); } // 官方：饮用后返还玻璃瓶（水瓶/药水）
       consumeSlot(held!);
       playNoise(0.09, 'lowpass', 700, 0.09);
       swing(); updateHotbar(); updateHeld();
     }
   } else { eatAcc = 0; eatType = -1; player.eatT = 0; }
 
-  // —— 钓鱼竿收竿计时 ——
+  // —— 钓鱼竿收竿计时（D63：官方 Fishing 战利品三档 + 海之眷顾）——
   if (rodCast) {
     const it2 = heldItem();
     if (!it2 || it2.kind !== 'rod') rodCast = null;
@@ -513,8 +588,13 @@ export function updateInteraction(dt: number) {
       rodCast.t -= dt;
       if (rodCast.t <= 0) {
         rodCast = null;
+        // 海之眷顾：宝藏 +2.1%/级、垃圾 −1.95%/级（官方 Luck_of_the_Sea）；掷骰与池子见 src/fishing.ts
+        const luck = enchLevelOf(it2 as unknown as ItemStack, ENCH_LUCK_OF_SEA);
+        const loot = fishingItem(fishingTier(luck));
+        bumpStat('fishCaught');
         const d = camDir();
-        spawnDrop(player.pos.x + d.x * 1.5, player.pos.y + 1.2, player.pos.z + d.z * 1.5, IT_COD);
+        spawnDrop(player.pos.x + d.x * 1.5, player.pos.y + 1.2, player.pos.z + d.z * 1.5, loot);
+        bumpStat('fishCaught'); // 统计（D73）：钓鱼收竿有战利品
         playNoise(0.12, 'lowpass', 600, 0.14);
       }
     }
@@ -528,7 +608,16 @@ export function updateInteraction(dt: number) {
       // 喂食繁殖：小麦（牛/羊）、胡萝卜或马铃薯（猪）、种子（鸡）
       const feedStack = slots[selIdx];
       const feeding = mobT && feedStack && isBreedFood(mobT.type, feedStack.type) && it?.kind !== 'shears';
-      if (feeding) {
+      // 铁锭修复铁傀儡（官方 Iron Golem：每个铁锭 +25 HP；满血不消耗）
+      if (mobT?.type === 'irongolem' && feedStack?.type === IT_IRON_INGOT) {
+        if (repairGolem(mobT)) {
+          consumeSlot(feedStack);
+          spawnParticles(mobT.pos.x + 0.5, mobT.pos.y + 1.2, mobT.pos.z + 0.5, 21); // 矮草绿碎屑近似铁屑
+          playNoise(0.08, 'bandpass', 700, 0.08);
+          updateHotbar(); updateHeld();
+        }
+        placeTimer = 0.4;
+      } else if (feeding) {
         const r = feedMob(mobT, feedStack.type);
         if (r === 'love') {
           consumeSlot(feedStack);
@@ -560,6 +649,60 @@ export function updateInteraction(dt: number) {
         if (r === 'dyed') { consumeSlot(feedStack); spawnParticles(mobT.pos.x + 0.5, mobT.pos.y + 0.8, mobT.pos.z + 0.5, 41); playNoise(0.07, 'bandpass', 1200, 0.06); updateHotbar(); updateHeld(); placeTimer = 0.4; }
         else if (r === 'same') { showToast(T('mobNoBreed')); placeTimer = 0.5; }
         else if (r === 'sheared') placeTimer = 0.5;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT?.type === 'wolf' && !mobT.tame && feedStack?.type === IT_BONE) {
+        // 驯服狼（官方 Wolf：手持骨头 1/3 概率，每次消耗 1 根；D68）
+        const r = applyTameWolf(mobT);
+        if (r !== 'refuse') {
+          consumeSlot(feedStack);
+          if (r === 'tamed') { spawnParticles(mobT.pos.x + 0.5, mobT.pos.y + 0.9, mobT.pos.z + 0.5, 23); showToast('驯服了狼！'); }
+          playNoise(0.07, 'lowpass', 800, 0.06);
+          updateHotbar(); updateHeld(); placeTimer = 0.4;
+        }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT?.type === 'cat' && !mobT.tame && feedStack?.type === IT_COD) {
+        // 驯服猫（官方 Cat：手持鳕鱼 1/3 概率；D72）
+        const r = applyTameCat(mobT);
+        if (r !== 'refuse') {
+          consumeSlot(feedStack);
+          if (r === 'tamed') { spawnParticles(mobT.pos.x + 0.5, mobT.pos.y + 0.9, mobT.pos.z + 0.5, 23); showToast('驯服了猫！'); }
+          playNoise(0.07, 'lowpass', 800, 0.06);
+          updateHotbar(); updateHeld(); placeTimer = 0.4;
+        }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && it?.kind === 'lead' && feedStack) {
+        // 拴绳（官方 Lead 简化；D69）：未拴 → 拴上（消耗 1 拴绳）；已拴 → 解开并返还
+        if (!mobT.leashed) {
+          if (leashMob(mobT)) {
+            if (!creative) { consumeSlot(feedStack); updateHotbar(); updateHeld(); }
+            playNoise(0.06, 'bandpass', 1000, 0.05);
+          }
+        } else {
+          unleashMob(mobT);
+          addItem(IT_LEAD); updateHotbar(); // 返还拴绳（参照水瓶返还玻璃瓶模式）
+          playNoise(0.06, 'bandpass', 1000, 0.05);
+        }
+        placeTimer = 0.4;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && mobT.tame && (mobT.type === 'wolf' || mobT.type === 'cat')) {
+        // 坐下/起立切换（官方：驯服狼/猫再次右键切换 sit；D68/D72）
+        togglePetSit(mobT);
+        placeTimer = 0.35;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && !mobT && it?.kind === 'lead' && target && SOLID[target.b] && hasUnfixedLeash()) {
+        // 拴绳桩（D69）：把手上全部拴住的生物拴到该实心方块坐标
+        if (tieLeash(target.x, target.y, target.z) > 0) { playNoise(0.06, 'bandpass', 1000, 0.05); placeTimer = 0.35; }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT?.type === 'cow' && feedStack?.type === IT_BUCKET) {
+        // 挤奶（官方 Cow + Bucket → Milk Bucket；D73）：
+        // achvMilkDrunk + clearEffects 为任务指定口径（官方 Milk 清除一切状态效果，饮用侧同调）
+        if (creative) addItem(IT_MILK_BUCKET);
+        else feedStack.type = IT_MILK_BUCKET;
+        playNoise(0.1, 'lowpass', 600, 0.1);
+        achvMilkDrunk();
+        clearEffects();
+        updateHotbar(); updateHeld();
+        placeTimer = 0.5;
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && mobT.type === 'pig' && !mobT.saddled && feedStack?.type === IT_SADDLE) {
         mobT.saddled = true; // 鞍猪（D38）：官方鞍无合成（地牢战利品），本项目皮革合成替代（边界）
@@ -663,6 +806,8 @@ function useBed(x: number, y: number, z: number) {
   }
   setRespawnPos({ x: x + 0.5, y: y + 1.02, z: z + 0.5 });
   showToast(T('respawnSet'));
+  // 官方 Bed：睡觉清零 timeSinceRest（幻翼失眠计时），醒后天亮
+  _setRestT(0);
   const fade = document.getElementById('sleepFade');
   if (fade) {
     fade.classList.add('on');
@@ -675,6 +820,9 @@ function useBed(x: number, y: number, z: number) {
 }
 let mineTarget: BlockHit | null = null;
 let bowCharge = -1; // -1 = 未在拉弓；0-1 = 蓄力进度
+/** 弩的蓄力秒数（D89）：-1 = 未上弦；>= 0 = 已蓄力时长（官方蓄满 1.25s，快速装填缩短）。 */
+let crossbowCharge = -1;
+export function crossbowChargeForTest() { return crossbowCharge; }
 let eatAcc = 0, eatType = -1, eatSndT = 0; // 进食进度（秒）/ 当前进食的物品 ID / 下次咀嚼声计时
 export function fireHeldBow() {
   if (bowCharge < 0) return;
@@ -703,7 +851,55 @@ export function fireHeldBow() {
     { kb: 6 + 3 * punchBonus(pn), fire: fl > 0 ? FLAME_SECONDS : 0 }
   );
   playTone(420 + 380 * charge, 0.14, 'square', 0.09, 150);
+  bumpStat('arrowsShot'); // 统计（D73）：射出箭矢
   damageTool(); // 弓耐久损耗
+}
+
+/** 弩射击（D89，官方 Crossbow）：
+ *  - 蓄力必须达到 crossbowChargeTime(快速装填) 才发射；未蓄满则保留上弦状态、不消耗箭；
+ *  - 伤害 7–11 HP（官方 JE），初速 60 格/秒（官方 3.0 格/tick）；
+ *  - 多重射击：一次 3 支（水平各偏 10°），只消耗 1 支箭、扣 3 点耐久，同一生物只结算一次伤害；
+ *  - 穿透：箭可多伤害「等级 + 1」个实体，且同一支箭不会二次命中同一生物。
+ *  边界：不实现烟花火箭弹药、弩的「已装填」存档状态（见 docs/minecraft-alignment.md）。 */
+export function fireHeldCrossbow() {
+  if (crossbowCharge < 0) return;
+  const it = heldItem();
+  if (!it || it.kind !== 'crossbow') { crossbowCharge = -1; return; }
+  const held = slots[selIdx];
+  const qc = enchLevelOf(held, ENCH_QUICK_CHARGE);
+  if (crossbowCharge < crossbowChargeTime(qc)) return; // 未蓄满：保持上弦，不发射也不扣箭
+  // 弹药：创造模式免消耗；生存模式必须有箭（官方：无箭时弩不能发射）
+  if (!creative) {
+    const ammo = slots.findIndex(s => s?.type === IT_ARROW && s.count > 0);
+    if (ammo < 0) { crossbowCharge = -1; return; }
+    const ammoStack = slots[ammo];
+    if (!ammoStack) { crossbowCharge = -1; return; }
+    if (--ammoStack.count === 0) slots[ammo] = null;
+    updateHotbar(); markSaveDirty();
+  }
+  crossbowCharge = -1;
+  const d = camDir();
+  const ms = enchLevelOf(held, ENCH_MULTISHOT) > 0;
+  const pierceLv = enchLevelOf(held, ENCH_PIERCING);
+  const n = ms ? MULTISHOT_ARROWS : 1;
+  const hits = new Set<unknown>(); // 本次射击共享：同一生物只结算一次伤害（官方 Java 伤害免疫）
+  const sp = 60;
+  for (let i = 0; i < n; i++) {
+    // 多重射击：以中心为基准水平各偏 10°（官方 "10° apart horizontally"）
+    const ang = (i - (n - 1) / 2) * MULTISHOT_SPREAD_DEG * Math.PI / 180;
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const dx = d.x * ca + d.z * sa;
+    const dz = -d.x * sa + d.z * ca;
+    spawnArrow(
+      player.pos.x + dx * 0.7, player.pos.y + EYE - 0.05, player.pos.z + dz * 0.7,
+      dx * sp + player.vel.x * 0.4, d.y * sp + 2.0, dz * sp + player.vel.z * 0.4,
+      crossbowArrowDamage(), false,
+      { kb: 6, pierce: pierceLv > 0 ? pierceLv : undefined, hits }
+    );
+  }
+  playTone(300, 0.16, 'square', 0.1, 120); // 弩机扣发（低沉短促，区别于弓的渐强音）
+  bumpStat('arrowsShot');
+  damageTool(n); // 官方：多重射击每支箭各消耗 1 点耐久
 }
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */

@@ -3,10 +3,10 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { SEA, curBright, dead, dayTime } from './config';
+import { H, SEA, curBright, dead, dayTime, restT, _setRestT } from './config';
 import { weather, wCur } from './weather';
-import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IT_EGG, ITEMS, AIR, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
-import { citadelCenter, heightAt, villageNear } from './worldgen';
+import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_LEAD, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
+import { citadelCenter, heightAt, outpostCenter, villageNear } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
 import { camera, scene } from './render';
@@ -17,12 +17,12 @@ import { camDir } from './interaction';
 import { damage } from './survival';
 import { deserializeEntities, serializeEntities, markSaveDirty } from './savedata';
 import { playNoise, playTone, sndMobAt } from './audio';
-import { CREEPER, SKELETON, WITCH, SNOWGOLEM, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
-  WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, difficulty, grazeDelay, hostileSpawnAllowed,
-  isBreedFood, meleeHitAllowed, mobBody, mobDrops, mobMeleeDamage, onDifficultyChanged, sheepColorIndex, sheepColorOfDye,
-  sheepSpawnColor, shearWool } from './mobrules';
+import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM, WITCH, WOLF, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
+  WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, difficulty, golemAttackDamage, grazeDelay, hostileSpawnAllowed,
+  isBreedFood, meleeHitAllowed, mobBody, mobDrops, mobMeleeDamage, onDifficultyChanged, phantomSpawnAllowed, sheepColorIndex, sheepColorOfDye,
+  sheepSpawnColor, shearWool, spiderNeutralLight } from './mobrules';
 import { blockLoot } from './mining';
-import { achvKill } from './achievements';
+import { achvKill, achvGolemBuilt, achvPhantomKilled, achvTameWolf } from './achievements';
 import { explodeAt } from './explosion';
 import { bumpStat } from './stats';
 import { achvRide } from './achievements';
@@ -99,12 +99,29 @@ export interface Mob {
   fuseT?: number;               // 苦力怕：引信剩余秒数（undefined = 未点燃）
   swimYaw?: number;             // 水中：朝最近岸边的方向（D62；undefined = 8 格内没有岸）
   swimT?: number;               // 下次重新寻找岸边的冷却（秒）
+  /* —— D68–73 新生物状态 —— */
+  tame?: boolean;               // 狼/猫：已驯服（跟随主人、可坐下）
+  sitting?: boolean;            // 狼/猫：坐下（原地不动；坐箱子上的猫阻止开盖）
+  collar?: THREE.Mesh;          // 狼：红色项圈小盒（驯服时显示；模型池复位为隐藏）
+  leashed?: boolean;            // 拴绳：被拴住（拴在玩家手上或拴绳桩上）
+  leashKnot?: { x: number; y: number; z: number }; // 拴绳桩坐标（undefined = 拴在玩家手上）
+  angryT?: number;              // 蜘蛛：被激怒后的剩余敌对秒数（白天中立，被打后 15s 内继续敌对）
+  aggro?: Mob;                  // 驯服狼/铁傀儡：当前攻击目标（目标死亡即清除）
+  diving?: boolean;             // 幻翼：俯冲中（true = 直线俯冲；false = 高空盘旋）
+  diveT?: number;               // 幻翼：当前状态剩余秒数（俯冲时长 / 距下次俯冲）
+  diveVX?: number;              // 幻翼：俯冲速度矢量（锁定俯冲瞬间的玩家方位）
+  diveVY?: number;
+  diveVZ?: number;
+  crackStage?: number;          // 铁傀儡：当前受损档位（0..3；undefined = 未计算）
 }
 export const mobs: Mob[] = [];
 let mobSpawnT = 2;
 let breedTick = 0;
-/** 各类生物的成年生命值（幼崽为其一半，官方幼崽血量减半）。 */
-const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4 };
+/** 各类生物的成年生命值（幼崽为其一半，官方幼崽血量减半）。
+ *  D68–73 新增：狼 野生 8（驯服 20，见 applyTameWolf）、猫 10、蜘蛛 16、幻翼 20、
+ *  掠夺者 24、铁傀儡 100（官方各页信息框）。 */
+const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4,
+  wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100 };
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -175,6 +192,7 @@ interface MobModel {
   head?: THREE.Group;
   woolMesh?: THREE.Mesh;
   woolMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color };
+  collar?: THREE.Mesh; // 狼：红色项圈（驯服状态显示，池化复位为隐藏）
 }
 const mobModelPool = new Map<string, MobModel[]>();
 const MOB_POOL_MAX = 8; // 每类型最多缓存 8 个（一个视野里的同类型上限）
@@ -187,6 +205,7 @@ function resetMobModel(model: MobModel) {
   for (const pm of model.mats) { pm.mat.opacity = 1; pm.mat.color.copy(pm.base); }
   if (model.woolMesh) model.woolMesh.scale.set(WOOL_SCALE[0], WOOL_SCALE[1], WOOL_SCALE[2]);
   if (model.woolMat) model.woolMat.base.setHex(WOOL_BODY_COLOR);
+  if (model.collar) model.collar.visible = false; // 狼项圈：默认隐藏（驯服时由 applyTameWolf 打开）
 }
 function acquireMobModel(type: string): MobModel {
   const pool = mobModelPool.get(type);
@@ -253,7 +272,11 @@ function mobBlockedAt(m: Mob, nx: number, nz: number) {
 export function spawnMobAt(x: number, z: number, type: string, home?: { x: number; z: number }, baby = false): Mob {
   const h = heightAt(x, z);
   const model = acquireMobModel(type);
-  const m: Mob = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: baseHealth(type), phase: 0, legs: model.legs, mats: model.mats, home: home || null, kbT: 0, kbx: 0, kbz: 0, hostile: type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch', group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, aiState: 'idle', losT: 99 };
+  const m: Mob = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: baseHealth(type), phase: 0, legs: model.legs, mats: model.mats, home: home || null, kbT: 0, kbx: 0, kbz: 0,
+    // 敌对生物（D68–73 扩）：蜘蛛/幻翼/掠夺者夜间敌对；野生狼以敌对态（愤怒）生成，驯服后转友好
+    hostile: type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch'
+      || type === 'spider' || type === 'phantom' || type === 'pillager' || type === 'wolf',
+    group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
     applyShearedLook(m);                    // 模型池默认白 → 立即按随机色着色
@@ -408,6 +431,115 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, g, 1.25, 0.32, 0.65, 0x8a5a2a, 0, 0.16, 0);
     mobBox(mm, g, 1.25, 0.18, 0.1, 0x6a4a20, 0, 0.4, 0.3);
     mobBox(mm, g, 1.25, 0.18, 0.1, 0x6a4a20, 0, 0.4, -0.3);
+  } else if (type === 'wolf') {
+    // 狼（D68）：灰色四足 + 尾巴；红色项圈小盒常驻模型（驯服时可见——官方 Collar 为红色染色，
+    // 与羊毛盒同思路合并进模型组，不新增运行时对象；池化复位为隐藏）
+    mobBox(mm, g, 0.4, 0.42, 0.78, 0xb4b4b4, 0, 0.6, 0.05);   // 躯干
+    const head = new THREE.Group();
+    head.position.set(0, 0.78, -0.52);
+    mobBox(mm, head, 0.34, 0.32, 0.34, 0xc2c2c2, 0, 0.12, 0);  // 头
+    mobBox(mm, head, 0.09, 0.13, 0.06, 0x8e8e8e, -0.1, 0.32, 0.04); // 耳
+    mobBox(mm, head, 0.09, 0.13, 0.06, 0x8e8e8e, 0.1, 0.32, 0.04);
+    mobBox(mm, head, 0.1, 0.1, 0.12, 0x3a3a3a, 0, 0.1, -0.22); // 吻部
+    g.add(head);
+    mm.head = head;
+    mm.collar = mobBox(mm, g, 0.38, 0.12, 0.36, 0xb02e26, 0, 0.7, -0.42); // 红色项圈（官方 Collar）
+    mm.collar.visible = false;
+    mobBox(mm, g, 0.12, 0.12, 0.42, 0x9e9e9e, 0, 0.66, 0.52);  // 尾
+    for (const [lx, lz] of [[-0.14, -0.26], [0.14, -0.26], [-0.14, 0.3], [0.14, 0.3]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.42, lz);
+      mobBox(mm, piv, 0.14, 0.42, 0.14, 0xa8a8a8, 0, -0.21, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'cat') {
+    // 猫（D72）：小四足（虎斑棕近似）；驯服判定走状态而非外观（官方 11 种花色本项目不做，边界）
+    mobBox(mm, g, 0.34, 0.3, 0.58, 0x8a5a2a, 0, 0.36, 0.04);   // 躯干
+    const head = new THREE.Group();
+    head.position.set(0, 0.5, -0.38);
+    mobBox(mm, head, 0.26, 0.24, 0.26, 0x96662e, 0, 0.1, 0);   // 头
+    mobBox(mm, head, 0.07, 0.09, 0.05, 0x7a4c20, -0.08, 0.26, 0); // 耳
+    mobBox(mm, head, 0.07, 0.09, 0.05, 0x7a4c20, 0.08, 0.26, 0);
+    mobBox(mm, head, 0.06, 0.04, 0.02, 0x4ac14a, -0.06, 0.12, -0.14); // 绿眼
+    mobBox(mm, head, 0.06, 0.04, 0.02, 0x4ac14a, 0.06, 0.12, -0.14);
+    g.add(head);
+    mm.head = head;
+    mobBox(mm, g, 0.08, 0.08, 0.34, 0x7a4c20, 0, 0.44, 0.42);  // 尾
+    for (const [lx, lz] of [[-0.11, -0.2], [0.11, -0.2], [-0.11, 0.22], [0.11, 0.22]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.24, lz);
+      mobBox(mm, piv, 0.1, 0.24, 0.1, 0x7f5224, 0, -0.12, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'spider') {
+    // 蜘蛛（D71）：深色大腹 + 头胸部 + 红眼；八足以 4 组盒近似（官方比例）
+    mobBox(mm, g, 0.85, 0.5, 0.85, 0x2c2428, 0, 0.5, 0.28);    // 腹部
+    mobBox(mm, g, 0.55, 0.42, 0.5, 0x3a3038, 0, 0.5, -0.42);   // 头胸部
+    mobBox(mm, g, 0.1, 0.1, 0.02, 0xc02020, -0.12, 0.58, -0.68); // 红眼
+    mobBox(mm, g, 0.1, 0.1, 0.02, 0xc02020, 0.12, 0.58, -0.68);
+    mobBox(mm, g, 0.07, 0.07, 0.02, 0x901818, -0.05, 0.44, -0.68);
+    mobBox(mm, g, 0.07, 0.07, 0.02, 0x901818, 0.05, 0.44, -0.68);
+    for (const [lx, lz] of [[-0.5, -0.42], [0.5, -0.42], [-0.5, 0.28], [0.5, 0.28]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.5, lz);
+      mobBox(mm, piv, 0.55, 0.1, 0.1, 0x241c20, lx < 0 ? -0.24 : 0.24, -0.06, 0); // 侧伸节肢
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'phantom') {
+    // 幻翼（D72）：蓝灰飞行体 + 双翼 + 尾（官方 Phantom 比例近似；无腿）
+    mobBox(mm, g, 0.5, 0.28, 0.9, 0x4a5a6a, 0, 0.3, 0.1);      // 身体
+    const head = new THREE.Group();
+    head.position.set(0, 0.34, -0.58);
+    mobBox(mm, head, 0.4, 0.26, 0.4, 0x556a7a, 0, 0, 0);
+    mobBox(mm, head, 0.12, 0.08, 0.02, 0x3ac14a, -0.11, 0.03, -0.21); // 绿眼
+    mobBox(mm, head, 0.12, 0.08, 0.02, 0x3ac14a, 0.11, 0.03, -0.21);
+    g.add(head);
+    mm.head = head;
+    mobBox(mm, g, 0.24, 0.18, 0.55, 0x40505e, 0, 0.3, 0.78);   // 尾
+    mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, -0.56, 0.34, 0.1); // 左翼
+    mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, 0.56, 0.34, 0.1);  // 右翼
+  } else if (type === 'pillager') {
+    // 掠夺者（D73）：灰袍人形 + 交叉持弩（复用骷髅人形体型）
+    mobBox(mm, g, 0.5, 0.72, 0.28, 0x5a5a52, 0, 0.84, 0);      // 躯干（灰袍）
+    const head = new THREE.Group();
+    head.position.set(0, 1.32, 0);
+    mobBox(mm, head, 0.4, 0.4, 0.4, 0xb0a090, 0, 0.2, 0);
+    mobBox(mm, head, 0.09, 0.09, 0.02, 0x222222, -0.1, 0.24, -0.205); // 眼
+    mobBox(mm, head, 0.09, 0.09, 0.02, 0x222222, 0.1, 0.24, -0.205);
+    mobBox(mm, head, 0.3, 0.06, 0.02, 0x4a3a2e, 0, 0.32, -0.205);     // 连眉（官方 unibrow）
+    g.add(head);
+    mm.head = head;
+    mobBox(mm, g, 0.13, 0.5, 0.13, 0x514f48, -0.28, 1.06, -0.1); // 左臂（持弩前伸）
+    mobBox(mm, g, 0.13, 0.5, 0.13, 0x514f48, 0.28, 1.06, -0.1);  // 右臂
+    mobBox(mm, g, 0.09, 0.09, 0.5, 0x6a4a2a, 0, 1.0, -0.38);     // 弩身
+    mobBox(mm, g, 0.36, 0.06, 0.08, 0x4a4a44, 0, 1.0, -0.6);     // 弩臂
+    for (const lx of [-0.12, 0.12]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.48, 0);
+      mobBox(mm, piv, 0.16, 0.48, 0.16, 0x454440, 0, -0.24, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'irongolem') {
+    // 铁傀儡（D70）：大盒身 + 长臂 + 短腿 + 鼻（官方 Iron Golem 比例近似）
+    mobBox(mm, g, 0.9, 0.85, 0.5, 0xb8b8b4, 0, 1.32, 0);       // 躯干
+    const head = new THREE.Group();
+    head.position.set(0, 2.0, 0);
+    mobBox(mm, head, 0.5, 0.5, 0.5, 0xc6c6c2, 0, 0.22, 0);
+    mobBox(mm, head, 0.1, 0.08, 0.02, 0x3a2a1a, -0.11, 0.3, -0.26); // 眼
+    mobBox(mm, head, 0.1, 0.08, 0.02, 0x3a2a1a, 0.11, 0.3, -0.26);
+    mobBox(mm, head, 0.12, 0.28, 0.06, 0x9a8a6a, 0, 0.14, -0.27);   // 鼻
+    g.add(head);
+    mm.head = head;
+    mobBox(mm, g, 0.26, 1.15, 0.26, 0xa8a8a4, -0.6, 1.05, 0);  // 长臂（左）
+    mobBox(mm, g, 0.26, 1.15, 0.26, 0xa8a8a4, 0.6, 1.05, 0);   // 长臂（右）
+    mobBox(mm, g, 0.3, 0.24, 0.3, 0x9a9a96, -0.6, 0.42, 0);    // 手
+    mobBox(mm, g, 0.3, 0.24, 0.3, 0x9a9a96, 0.6, 0.42, 0);
+    for (const lx of [-0.2, 0.2]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.9, 0);
+      mobBox(mm, piv, 0.32, 0.9, 0.32, 0x9e9e9a, 0, -0.45, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
   } else { // villager 村民
     mobBox(mm, g, 0.5, 0.85, 0.34, 0x7a5b3a, 0, 0.85, 0);
     mobBox(mm, g, 0.56, 0.18, 0.4, 0x6a4f34, 0, 1.12, 0);
@@ -519,7 +651,7 @@ function disposeMob(m: Mob) {
   // 回收而不是销毁：同类型模型复用，避免反复生成/卸载把 RenderObject 堆在 LightsNode 上
   releaseMobModel(m.type, {
     group: m.group, mats: m.mats, legs: m.legs,
-    head: m.head, woolMesh: m.woolMesh, woolMat: m.woolMat,
+    head: m.head, woolMesh: m.woolMesh, woolMat: m.woolMat, collar: m.collar,
   });
 }
 /* —— 实体存档快照（save.ts 经全局钩子调用，避免循环导入）：类型/位置/朝向/血量，上限 64 只取最近 ——
@@ -528,30 +660,42 @@ function disposeMob(m: Mob) {
  * 仅 color ≠ 0（非白）的羊升级为长度 10；白羊与所有非羊实体保持既有 6/7/8/9 形状不变
  * （缺省色 = 白，旧档语义完全不变）。savedata.serializeEntities 不感知 color，这里按同一套
  * 排序口径（过滤濒死 → 按距玩家距离升序 → 截前 64）把 color 对齐回快照行；restore 侧的
- * 长度 10 解析见 restoreMobs（types.ts 的长度 10 类型与 savedata/roundtrip 校验由集成方补充）。 */
+ * 长度 10 解析见 restoreMobs（types.ts 的长度 10 类型与 savedata/roundtrip 校验由集成方补充）。
+ * D68–73 追加：flags 扩位 bit2=tame（狼/猫驯服）、bit3=sitting（坐下）、bit4=leashed（拴绳）。
+ * 携带新位的实体升级为长度 10；带拴绳桩的再升级为长度 13：
+ *   [type, x, y, z, yaw, health, homeX, homeZ, flags, color, knotX, knotY, knotZ]
+ * （color 槽非羊恒为 0；无 home 时 homeX/homeZ 补 0，与羊的既有约定一致）。
+ * 旧形状（6/7/8/9、无新位羊的 10）输出字节不变，旧档照常读取。 */
 export function serializeMobs() {
   const snap = serializeEntities(mobs, player.pos, 64);
-  if (snap.length === 0 || !mobs.some(m => m.type === 'sheep' && (m.color ?? 0) !== 0)) return snap;
+  const needsExt = mobs.some(m => m.dying === undefined
+    && (m.tame || m.sitting || m.leashed || m.leashKnot || (m.type === 'sheep' && (m.color ?? 0) !== 0)));
+  if (snap.length === 0 || !needsExt) return snap;
   const ref = player.pos;
   const ordered = mobs.filter(m => m.dying === undefined)
     .map(m => ({ m, d2: (m.pos.x - ref.x) ** 2 + (m.pos.y - ref.y) ** 2 + (m.pos.z - ref.z) ** 2 }))
     .sort((a, b) => a.d2 - b.d2) // 与 savedata.serializeEntities 相同的「近者优先」排序
     .slice(0, snap.length);      // 同一个 64 上限
+  const r2 = (v: number) => Math.round(v * 100) / 100;
   const rows: Array<Array<string | number>> = snap.map((e, i) => {
     const m = ordered[i]?.m;
-    if (!m || m.type !== 'sheep' || (m.color ?? 0) === 0) return [...e];
-    // 从 mob 重建行（与 savedata 同一舍入口径）：羊无 home → homeX/homeZ 补 0，flags 语义 bit0=sheared bit1=baby
-    return [
+    if (!m || m.dying !== undefined) return [...e];
+    const color = m.type === 'sheep' ? sheepColorIndex(m.color ?? 0) : 0;
+    const flags = (m.sheared ? 1 : 0) | (m.baby ? 2 : 0) | (m.tame ? 4 : 0) | (m.sitting ? 8 : 0) | (m.leashed ? 16 : 0);
+    const extBits = flags & ~3; // bit2+（tame/sitting/leashed）才升级形状——sheared/baby 保持旧档形状
+    const head = [
       m.type,
-      Math.round(m.pos.x * 100) / 100, Math.round(m.pos.y * 100) / 100, Math.round(m.pos.z * 100) / 100,
+      r2(m.pos.x), r2(m.pos.y), r2(m.pos.z),
       Math.round(m.yaw * 1000) / 1000, Math.max(1, Math.round(m.health)),
-      m.home ? Math.round(m.home.x * 100) / 100 : 0,
-      m.home ? Math.round(m.home.z * 100) / 100 : 0,
-      (m.sheared ? 1 : 0) | (m.baby ? 2 : 0),
-      sheepColorIndex(m.color ?? 0),
+      m.home ? r2(m.home.x) : 0,
+      m.home ? r2(m.home.z) : 0,
+      flags, color,
     ];
+    if (m.leashKnot) return [...head, Math.round(m.leashKnot.x), Math.round(m.leashKnot.y), Math.round(m.leashKnot.z)]; // 长度 13
+    if (extBits || (m.type === 'sheep' && color !== 0)) return head; // 长度 10
+    return [...e]; // 无新状态：旧形状 6/7/8/9 原样透传（savedata 的舍入口径）
   });
-  return rows as unknown as ReturnType<typeof serializeEntities>; // 长度 10 形状待集成方扩入 SerializedEntity
+  return rows as unknown as ReturnType<typeof serializeEntities>; // 长度 10/13 形状待集成方扩入 SerializedEntity
 }
 export function restoreMobs(arr: unknown) {
   // Applying a save twice must replace the prior snapshot, not append a second
@@ -559,29 +703,35 @@ export function restoreMobs(arr: unknown) {
   for (const m of mobs) disposeMob(m);
   mobs.length = 0;
   // Day9：长度 10（+color）由 entities 自行解析，其余形状原样交回 savedata（旧档 6/7/8/9 语义不动）。
-  // flags 位与 savedata.deserializeEntities 一致：bit0 = sheared、bit1 = baby。
+  // flags 位与 savedata.deserializeEntities 一致：bit0 = sheared、bit1 = baby；
+  // D68–73 扩位：bit2 = tame、bit3 = sitting、bit4 = leashed。长度 13 追加拴绳桩坐标（3 个整数）。
   const raw = Array.isArray(arr) ? arr as unknown[] : [];
   const legacy: unknown[] = [];
   const colored: Array<{ type: string; x: number; y: number; z: number; yaw: number; health: number;
-    home?: { x: number; z: number }; sheared: boolean; baby: boolean; color: number }> = [];
+    home?: { x: number; z: number }; sheared: boolean; baby: boolean; tame: boolean; sitting: boolean;
+    leashed: boolean; knot?: { x: number; y: number; z: number }; color: number }> = [];
   for (const e of raw) {
-    if (!Array.isArray(e) || e.length !== 10) { legacy.push(e); continue; }
+    if (!Array.isArray(e) || (e.length !== 10 && e.length !== 13)) { legacy.push(e); continue; }
     const [type, x, y, z, yaw, health, hx, hz, flags, color] = e as unknown[];
-    const nums = [x, y, z, yaw, health, hx, hz, flags, color].map(Number);
+    const tail = e.length === 13 ? [e[10], e[11], e[12]] as unknown[] : [];
+    const nums = [x, y, z, yaw, health, hx, hz, flags, color, ...tail].map(Number);
     if (typeof type !== 'string' || type.length === 0 || !nums.every(Number.isFinite)) continue; // 与 savedata 容错一致
     const f = Math.trunc(nums[7]);
     colored.push({
       type, x: nums[0], y: nums[1], z: nums[2], yaw: nums[3], health: Math.max(1, nums[4]),
       home: nums[5] !== 0 || nums[6] !== 0 ? { x: nums[5], z: nums[6] } : undefined,
-      sheared: (f & 1) !== 0, baby: (f & 2) !== 0, color: sheepColorIndex(nums[8]),
+      sheared: (f & 1) !== 0, baby: (f & 2) !== 0,
+      tame: (f & 4) !== 0, sitting: (f & 8) !== 0, leashed: (f & 16) !== 0,
+      knot: e.length === 13 ? { x: Math.round(nums[9]), y: Math.round(nums[10]), z: Math.round(nums[11]) } : undefined,
+      color: sheepColorIndex(nums[8]),
     });
   }
   const list = deserializeEntities(legacy);
-  // 合并保持原数组相对顺序：长度 10 行用本地解析，其余依序取 savedata 解析结果
-  const merged: Array<ReturnType<typeof deserializeEntities>[number] & { color?: number }> = [];
+  // 合并保持原数组相对顺序：长度 10/13 行用本地解析，其余依序取 savedata 解析结果
+  const merged: Array<ReturnType<typeof deserializeEntities>[number] & { color?: number; tame?: boolean; sitting?: boolean; leashed?: boolean; knot?: { x: number; y: number; z: number } }> = [];
   let li = 0, ci = 0;
   for (const e of raw) {
-    if (Array.isArray(e) && e.length === 10) { if (ci < colored.length) merged.push(colored[ci++]); }
+    if (Array.isArray(e) && (e.length === 10 || e.length === 13)) { if (ci < colored.length) merged.push(colored[ci++]); }
     else if (li < list.length) merged.push(list[li++]);
   }
   for (const e of merged) {
@@ -597,10 +747,41 @@ export function restoreMobs(arr: unknown) {
       m.color = e.color !== undefined ? e.color : 0;
       applyShearedLook(m);
     }
+    // D68–73 新状态恢复：驯服（敌对清除 + 项圈）/ 坐下 / 拴绳（桩登记回 leashKnots Map）
+    if ((e as { tame?: boolean }).tame) {
+      m.tame = true;
+      m.hostile = false;
+      if (m.type === 'wolf' && m.collar) m.collar.visible = true;
+    }
+    if ((e as { sitting?: boolean }).sitting) m.sitting = true;
+    if ((e as { leashed?: boolean }).leashed) {
+      m.leashed = true;
+      const k = (e as { knot?: { x: number; y: number; z: number } }).knot;
+      if (k) { m.leashKnot = k; leashKnots.set(knotKeyOf(k.x, k.y, k.z), k); }
+    }
     if (e.baby) { m.baby = true; m.growT = BABY_GROW_SECONDS; m.group.scale.setScalar(BABY_SCALE); }
   }
   return merged.length;
 }
+/* —— 拴绳桩 Map 序列化（savedata 钩子模式，参照 __mapMarkerSerializer/__tradeXpSerializer）——
+ * mob 快照行（长度 13）已自带桩坐标，restoreMobs 会重建本 Map；此钩子供 save.ts 可选地
+ * 持久化「空桩」（拴绳桩尚无生物拴着的边缘态），未接线时数据完整性不受影响。 */
+function serializeLeashKnots(): Array<[number, number, number]> | undefined {
+  if (leashKnots.size === 0) return undefined;
+  return Array.from(leashKnots.values(), k => [k.x, k.y, k.z]);
+}
+function restoreLeashKnots(obj: unknown): void {
+  leashKnots.clear();
+  if (!Array.isArray(obj)) return;
+  for (const e of obj) {
+    if (!Array.isArray(e) || e.length !== 3) continue;
+    const [x, y, z] = e.map(Number);
+    if (![x, y, z].every(Number.isFinite)) continue;
+    leashKnots.set(knotKeyOf(Math.round(x), Math.round(y), Math.round(z)), { x: Math.round(x), y: Math.round(y), z: Math.round(z) });
+  }
+}
+(globalThis as Record<string, unknown>).__leashSerializer = serializeLeashKnots;
+(globalThis as Record<string, unknown>).__leashRestorer = restoreLeashKnots;
 globalThis.__mobSerializer = serializeMobs;
 globalThis.__mobRestorer = restoreMobs;
 
@@ -621,10 +802,271 @@ export function villagerLightningCheck(sx: number, sz: number): void {
   spawnMobAt(Math.floor(px), Math.floor(pz), 'witch');
   burst(px, py + 1.2, pz, 0x5a3a6a);
 }
+/* ============================================================
+   D68–73：驯服（狼/猫）· 拴绳 · 铁傀儡构造 · 坐箱猫
+============================================================ */
+/* —— 驯服判定（官方 Wolf/Cat：喂食对应物品 1/3 概率驯服）——
+ * 判定为纯函数（tameDecision，只读不写）；applyTame* 负责落状态与外观。
+ * 返回值供 interaction 决定是否消耗手持物：'tamed' = 驯服成功（消耗 1 食物）；
+ * 'failed' = 未驯服（官方同样消耗）；'refuse' = 非目标/已驯服/濒死（不消耗）。 */
+export type TameResult = 'tamed' | 'failed' | 'refuse';
+function tameDecision(m: Mob | null | undefined, wantType: string, random: () => number): TameResult {
+  if (!m || m.type !== wantType || m.tame || m.dying !== undefined) return 'refuse';
+  return random() < 1 / 3 ? 'tamed' : 'failed';
+}
+/** 驯服狼（官方 Tame：1/3 概率；驯服后 HP 升至 40、敌对清除、显示红色项圈）。 */
+export function applyTameWolf(m: Mob | null | undefined, random: () => number = Math.random): TameResult {
+  const r = tameDecision(m, 'wolf', random);
+  if (r !== 'tamed' || !m) return r;
+  m.tame = true;
+  m.hostile = false;          // 官方：驯服后转友好，不再攻击主人
+  m.health = WOLF.tameHp;     // 官方 Tame：生命值升至 40（野生 8）
+  m.aiState = 'idle';
+  if (m.collar) m.collar.visible = true;
+  achvTameWolf();
+  return r;
+}
+/** 驯服猫（官方 Cat：手持鳕鱼 1/3 概率）。 */
+export function applyTameCat(m: Mob | null | undefined, random: () => number = Math.random): TameResult {
+  const r = tameDecision(m, 'cat', random);
+  if (r !== 'tamed' || !m) return r;
+  m.tame = true;
+  m.aiState = 'idle';
+  achvTameWolf(); // 官方同属驯服成就（The Parrots and the Bats 系简化——本项目只有 tameWolf 一档）
+  return r;
+}
+/** 右键切换坐下（官方：驯服狼/猫再次右键切换 sit）。返回是否切换成功。 */
+export function togglePetSit(m: Mob): boolean {
+  if (!m || !m.tame || m.dying !== undefined || (m.type !== 'wolf' && m.type !== 'cat')) return false;
+  m.sitting = !m.sitting;
+  m.moving = false;
+  markSaveDirty();
+  return true;
+}
+/** 主人攻击的目标 → 已驯服狼跟随攻击（官方 Wolf：Tamed wolf 协助攻击；interaction 近战结算调用）。 */
+export function setOwnerTarget(prey: Mob): void {
+  if (!prey || prey.dying !== undefined) return;
+  for (const m of mobs) {
+    if (m.type !== 'wolf' || !m.tame || m.sitting || m.dying !== undefined) continue;
+    if (Math.hypot(m.pos.x - player.pos.x, m.pos.z - player.pos.z) > 16) continue;
+    m.aggro = prey;
+  }
+}
+
+/* —— 拴绳（官方 Lead 简化：无栅栏方块限定，拴到任意实心方块坐标）——
+ * 流程：手持拴绳右键生物 → leashed（拴在玩家手上，消耗 1 拴绳）→ 手持拴绳右键实心方块
+ * → 全部手上拴住的生物拴到该坐标（leashKnot）；>8 格拉向锚点、>12 格断绳掉落拴绳；
+ * 拴桩方块被破坏 / 生物死亡 → 断绳掉落。右键已拴生物（手持拴绳）→ 解开并返还拴绳。 */
+const leashKnots = new Map<string, { x: number; y: number; z: number }>(); // "x,y,z" → 桩坐标（entities 模块级，随存档序列化）
+const knotKeyOf = (x: number, y: number, z: number) => x + ',' + y + ',' + z;
+/** 拴上生物（interaction 右键拴绳生物调用）。返回是否成功。 */
+export function leashMob(m: Mob): boolean {
+  if (!m || m.dying !== undefined || m.leashed) return false;
+  m.leashed = true;
+  m.leashKnot = undefined; // 先拴在玩家手上
+  markSaveDirty();
+  return true;
+}
+/** 解开拴绳（interaction 右键已拴生物调用；返还拴绳由调用方处理）。 */
+export function unleashMob(m: Mob): void {
+  breakLeash(m, false);
+}
+/** 解开拴绳（不消耗/不返还——返还由调用方处理）。 */
+function untieLeash(m: Mob): void {
+  if (!m.leashed) return;
+  m.leashed = undefined;
+  m.leashKnot = undefined;
+  markSaveDirty();
+}
+/** 把玩家手上全部拴住的生物拴到方块坐标（interaction 右键实心方块调用）。返回拴上的数量。 */
+export function tieLeash(x: number, y: number, z: number): number {
+  let n = 0;
+  for (const m of mobs) {
+    if (!m.leashed || m.leashKnot || m.dying !== undefined) continue;
+    m.leashKnot = { x, y, z };
+    n++;
+  }
+  if (n > 0) leashKnots.set(knotKeyOf(x, y, z), { x, y, z });
+  if (n > 0) markSaveDirty();
+  return n;
+}
+/** 是否有拴在玩家手上的生物（interaction 判断右键方块是否尝试打桩）。 */
+export function hasUnfixedLeash(): boolean {
+  return mobs.some(m => m.leashed && !m.leashKnot && m.dying === undefined);
+}
+/** 断绳：可选掉落拴绳（官方 Lead：绳断/生物死亡掉落物）。 */
+function breakLeash(m: Mob, drop: boolean): void {
+  if (!m.leashed) return;
+  untieLeash(m);
+  if (drop) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_LEAD);
+}
+/** 拴桩坐标上是否有结（测试钩子 / 调试）。 */
+export function leashKnotAt(x: number, y: number, z: number): boolean {
+  return leashKnots.has(knotKeyOf(x, y, z));
+}
+/** 拴桩方块被破坏：拴在桩上的全部生物断绳掉落（interaction.breakBlock 调用）。 */
+export function breakLeashKnot(x: number, y: number, z: number): void {
+  if (!leashKnots.delete(knotKeyOf(x, y, z))) return;
+  for (const m of mobs) {
+    const k = m.leashKnot;
+    if (m.leashed && k && k.x === x && k.y === y && k.z === z) breakLeash(m, true);
+  }
+}
+/** 每帧拴绳物理：>8 格拉向锚点（强制位移 + 朝向），>12 格断绳掉落。 */
+function updateLeash(m: Mob, dt: number) {
+  if (!m.leashed || m.dying !== undefined) return;
+  const k = m.leashKnot;
+  const ax = k ? k.x + 0.5 : player.pos.x;
+  const ay = k ? k.y + 1 : player.pos.y + 1;
+  const az = k ? k.z + 0.5 : player.pos.z;
+  const dx = m.pos.x - ax, dy = m.pos.y - ay, dz = m.pos.z - az;
+  const d = Math.hypot(dx, dy, dz);
+  if (d > LEASH.breakDist) { breakLeash(m, true); return; } // 官方 Lead：距离过远绳断掉落
+  if (d > LEASH.pullDist) {
+    // 官方 Lead：超出 8 格被拉向锚点（强制位移，最多约 6 格/秒）
+    const pull = Math.min(d - LEASH.pullDist, 6 * dt);
+    const nx = m.pos.x - dx / d * pull, nz = m.pos.z - dz / d * pull;
+    if (!mobBlockedAt(m, nx, m.pos.z)) m.pos.x = nx;
+    if (!mobBlockedAt(m, m.pos.x, nz)) m.pos.z = nz;
+    m.yaw = Math.atan2(dx, dz); // 面向锚点（本项目 yaw 约定 dx = -sin(yaw)）
+    m.group.position.set(m.pos.x, m.pos.y, m.pos.z);
+  }
+}
+/* 拴绳视觉：单条持久 LineSegments（对象池纪律——绝不逐帧/逐生物新建 Line）。
+ * 容量按 32 段预分配，按在场拴绳数量 setDrawRange；无拴绳时隐藏。 */
+const LEASH_SEG_MAX = 32;
+const leashGeo = new THREE.BufferGeometry();
+const leashPos = new Float32Array(LEASH_SEG_MAX * 2 * 3);
+leashGeo.setAttribute('position', new THREE.BufferAttribute(leashPos, 3));
+const leashLine = new THREE.LineSegments(leashGeo, new THREE.LineBasicMaterial({ color: 0xd8d8e8, transparent: true, opacity: 0.85 }));
+leashLine.frustumCulled = false;
+leashLine.visible = false;
+scene.add(leashLine);
+function updateLeashVisual() {
+  let n = 0;
+  for (const m of mobs) {
+    if (!m.leashed || m.dying !== undefined || n >= LEASH_SEG_MAX) continue;
+    const k = m.leashKnot;
+    const j = n * 6;
+    leashPos[j] = m.pos.x; leashPos[j + 1] = m.pos.y + 0.7; leashPos[j + 2] = m.pos.z;
+    leashPos[j + 3] = k ? k.x + 0.5 : player.pos.x;
+    leashPos[j + 4] = k ? k.y + 0.9 : player.pos.y + 1.4;
+    leashPos[j + 5] = k ? k.z + 0.5 : player.pos.z;
+    n++;
+  }
+  if (n > 0) {
+    leashGeo.setDrawRange(0, n * 2);
+    (leashGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    leashLine.visible = true;
+  } else leashLine.visible = false;
+}
+
+/* —— 苦力怕逃离驯服猫（官方 Cat："Creepers run away from cats"，半径 6 格）—— */
+function nearestTamedCat(x: number, z: number, maxD: number): Mob | null {
+  let best: Mob | null = null;
+  let bd2 = maxD * maxD;
+  for (const o of mobs) {
+    if (o.type !== 'cat' || !o.tame || o.dying !== undefined) continue;
+    const d2 = (o.pos.x - x) ** 2 + (o.pos.z - z) ** 2;
+    if (d2 < bd2) { best = o; bd2 = d2; }
+  }
+  return best;
+}
+/** 官方 Cat：坐着的猫阻止打开其所在的箱子（chest.chestBlockedAbove 接线；大箱两半各自会查）。
+ *  chest 侧经 globalThis 钩子调用（避免 chest→entities 直接依赖破坏 water_chest 契约的极简桩）。 */
+export function catBlockingChest(x: number, y: number, z: number): boolean {
+  for (const m of mobs) {
+    if (m.type !== 'cat' || !m.tame || !m.sitting || m.dying !== undefined) continue;
+    if (Math.floor(m.pos.x) === x && Math.floor(m.pos.z) === z && Math.floor(m.pos.y - 0.01) === y + 1) return true;
+  }
+  return false;
+}
+(globalThis as Record<string, unknown>).__catBlockingChest = catBlockingChest;
+
+/* —— 铁傀儡构造（官方 Iron Golem 构造：铁块 4 块 T 型 + 顶部南瓜；放最后一块时生成）——
+ * 结构（y = 南瓜层）：(x,y,z) 南瓜；(x,y-1,z)/(x,y-2,z) 竖躯干两块；
+ * (x±1,y-1,z) 或 (x,z±1) 横臂两块。放置 IRON_BLOCK 或 PUMPKIN 时都会尝试检测。 */
+export function trySpawnGolem(x: number, y: number, z: number): boolean {
+  // 从放置点向上找南瓜顶（放的是铁块时南瓜可能在上一格）
+  const py = getBlock(x, y, z) === PUMPKIN ? y : getBlock(x, y + 1, z) === PUMPKIN ? y + 1 : -1;
+  if (py < 0 || getBlock(x, py - 1, z) !== IRON_BLOCK || getBlock(x, py - 2, z) !== IRON_BLOCK) return false;
+  const armX = getBlock(x - 1, py - 1, z) === IRON_BLOCK && getBlock(x + 1, py - 1, z) === IRON_BLOCK;
+  const armZ = getBlock(x, py - 1, z - 1) === IRON_BLOCK && getBlock(x, py - 1, z + 1) === IRON_BLOCK;
+  if (!armX && !armZ) return false;
+  // 官方：傀儡在结构旁生成——四邻（含对角）找身体两格可容纳的位（不要求脚下实心：傀儡落地走重力）
+  const base = py - 2; // 结构底层铁块的 y
+  const spots: Array<[number, number]> = [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1], [x + 1, z + 1], [x - 1, z - 1], [x + 1, z - 1], [x - 1, z + 1]];
+  for (const [sx, sz] of spots) {
+    const mid = getBlock(sx, base + 1, sz), top = getBlock(sx, base + 2, sz);
+    if (!isSolid(mid) && !isSolid(top)) {
+      const m = spawnMobAt(sx, sz, 'irongolem');
+      m.pos.set(sx + 0.5, base + 1.02, sz + 0.5); // 覆盖生成时的地表吸附（结构可能在半空/平台）
+      m.group.position.copy(m.pos);
+      // 官方：构造完成后 4 个铁块与南瓜被消耗（结构消失，傀儡取而代之）
+      setBlock(x, py, z, AIR);
+      setBlock(x, py - 1, z, AIR);
+      setBlock(x, py - 2, z, AIR);
+      setBlock(x - 1, py - 1, z, AIR);
+      setBlock(x + 1, py - 1, z, AIR);
+      setBlock(x, py - 1, z - 1, AIR);
+      setBlock(x, py - 1, z + 1, AIR);
+      achvGolemBuilt();
+      burst(m.pos.x, m.pos.y + 1.5, m.pos.z, 0xd8d8d8);
+      return true;
+    }
+  }
+  return false;
+}
+/* —— 铁傀儡索敌：16 格内敌对生物（官方 Iron Golem 攻击列表近似；0.5s 节流，复用 losTick 槽——
+ *  铁傀儡永远不进敌对分支，该槽空闲）—— */
+const GOLEM_PREY: ReadonlySet<string> = new Set(['zombie', 'skeleton', 'creeper', 'spider', 'witch', 'pillager', 'phantom']);
+function golemScan(m: Mob, dt: number): Mob | null {
+  m.losTick = (m.losTick ?? 0) - dt;
+  if (m.losTick > 0) return m.aggro ?? null;
+  m.losTick = 0.5;
+  if (m.aggro && (m.aggro.dying !== undefined || !mobs.includes(m.aggro))) m.aggro = undefined;
+  if (m.aggro) return m.aggro;
+  let best: Mob | null = null;
+  let bd2 = IRONGOLEM.follow * IRONGOLEM.follow;
+  for (const o of mobs) {
+    if (o.dying !== undefined || !GOLEM_PREY.has(o.type)) continue;
+    const d2 = (o.pos.x - m.pos.x) ** 2 + (o.pos.y - m.pos.y) ** 2 + (o.pos.z - m.pos.z) ** 2;
+    if (d2 < bd2) { best = o; bd2 = d2; }
+  }
+  m.aggro = best ?? undefined;
+  return best;
+}
+
+/** 铁傀儡受损外观（官方 crackiness）：血量 75%/50%/25% 三档，整体压暗表现裂纹加深。
+ *  只在跨档时改材质，避免每帧写颜色。 */
+export function applyGolemCracks(m: Mob): void {
+  if (m.type !== 'irongolem') return;
+  const f = Math.max(0, Math.min(1, m.health / baseHealth('irongolem')));
+  const stage = f > 0.75 ? 0 : f > 0.5 ? 1 : f > 0.25 ? 2 : 3;
+  if (m.crackStage === stage) return;
+  m.crackStage = stage;
+  const tint = [1, 0.9, 0.8, 0.68][stage];
+  for (const pm of m.mats) pm.mat.color.copy(pm.base).multiplyScalar(tint);
+}
+
+/** 铁锭修复铁傀儡（官方 Iron Golem：每个铁锭 +25 HP；已满血不消耗）。 */
+export function repairGolem(m: Mob | null | undefined): boolean {
+  if (!m || m.type !== 'irongolem' || m.dying !== undefined) return false;
+  const max = baseHealth('irongolem');
+  if (m.health >= max) return false;
+  m.health = Math.min(max, m.health + IRONGOLEM.repair);
+  m.hurtT = 0.25;
+  m.crackStage = undefined;
+  applyGolemCracks(m);
+  return true;
+}
+
 export function killMob(m: Mob) {
   m.dying = 0.9; // 倒地死亡动画
   m.deathDir = Math.random() < 0.5 ? 1 : -1;
   achvKill(m.type); // 成就（Day17）：Monster Hunter（敌对击杀）
+  if (m.type === 'phantom') achvPhantomKilled(); // 成就（D72）：击杀幻翼
+  if (m.leashed) breakLeash(m, true); // 官方 Lead：被拴生物死亡掉落拴绳
   bumpStat('kills'); // 统计（D41）
   playTone(320, 0.22, 'square', 0.1, 90);
 }
@@ -714,6 +1156,7 @@ function nearestGold(x: number, y: number, z: number) {
 }
 export function updateMobs(dt: number) {
   mobClock += dt;
+  _setRestT(restT + dt); // 幻翼失眠计时（官方 timeSinceRest）：只在模拟运行时累加，睡觉清零
   updateOrbs(dt); // 经验球：运动 / 磁性 / 收集（与生物同门驱动 —— main.ts 的 simulationActive 门内）
   for (let i = mobs.length - 1; i >= 0; i--) {
     const m = mobs[i];
@@ -910,10 +1353,12 @@ export function updateMobs(dt: number) {
       m.flee = 0; // 敌对生物被打不逃跑，继续追击
       const dist = Math.sqrt(d2p);
       const dxp = player.pos.x - m.pos.x, dzp = player.pos.z - m.pos.z;
-      // 日光燃烧：白天 + 头顶天空光满级时周期性掉血并冒烟
+      // 日光燃烧：白天 + 头顶天空光满级时周期性掉血并冒烟。
+      // 官方日光燃烧名单：僵尸/骷髅/女巫/幻翼；蜘蛛/狼/掠夺者不烧（/w/Spider、/w/Wolf、/w/Pillager）。
       const daylight = dayTime > 1000 && dayTime < 11500;
+      const burnsInSun = m.type === 'zombie' || m.type === 'skeleton' || m.type === 'witch' || m.type === 'phantom';
       const raw = getLightRaw(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.5), Math.floor(m.pos.z));
-      if (daylight && (raw >> 4) >= 15) {
+      if (burnsInSun && daylight && (raw >> 4) >= 15) {
         m.burnAcc = (m.burnAcc || 0) + dt;
         m.hurtT = 0.25;
         // 燃烧烟雾：约 1 缕/秒（池化粒子，零稳态分配）
@@ -926,6 +1371,16 @@ export function updateMobs(dt: number) {
           if (m.health <= 0 && m.dying === undefined) { m.burned = true; killMob(m); }
         }
       }
+      // 蜘蛛（官方 Spider）：光照等级 ≥ 12 时中立（用有效光照，不再用「白天」布尔），
+      // 被打激怒 15s 内恢复敌对。激怒判定用 hurtT（interaction 近战 / 箭矢命中都置 0.35s）。
+      if (m.type === 'spider') {
+        m.angryT = Math.max(0, (m.angryT ?? 0) - dt);
+        if (m.hurtT > 0) m.angryT = 15;
+      }
+      const spiderPassive = m.type === 'spider' && (m.angryT ?? 0) <= 0
+        && spiderNeutralLight(raw >> 4, raw & 15, dayTime);
+      // 苦力怕逃离驯服猫（官方 Cat："Creepers run away from cats"，6 格内直接逃）
+      const scaredCat = m.type === 'creeper' ? nearestTamedCat(m.pos.x, m.pos.z, CAT.scareDist) : null;
       const range = m.type === 'zombie' ? ZOMBIE.follow : SKELETON.follow;
       // 视线采样（35 格 ≈ 117 次查表）按 0.1s 节流：8 只敌对生物从每帧 900+ 次
       // 降到每秒约 80 次，视觉上仍跟得上转身与掩体变化。
@@ -939,9 +1394,15 @@ export function updateMobs(dt: number) {
       if (los) { m.losT = 0; m.seenX = player.pos.x; m.seenZ = player.pos.z; }
       else m.losT += dt;
       const memory = m.type === 'zombie' ? ZOMBIE.memory : 2;
-      const hunting = !dead && m.dying === undefined && dist <= range
+      const hunting = !spiderPassive && !dead && m.dying === undefined && dist <= range
         && (los || (m.losT < memory && m.seenX !== undefined));
-      if (hunting) {
+      if (scaredCat) {
+        // 苦力怕见猫：直接逃跑（复用 flee 通道；引信复位——官方被猫吓退的苦力怕不会原地爆炸）
+        m.aiState = 'flee';
+        m.moving = true;
+        m.fuseT = undefined;
+        if (!m.detourT) m.yaw = Math.atan2(m.pos.x - scaredCat.pos.x, m.pos.z - scaredCat.pos.z);
+      } else if (hunting) {
         const tx = los ? player.pos.x : m.seenX!, tz = los ? player.pos.z : m.seenZ!;
         const tdx = tx - m.pos.x, tdz = tz - m.pos.z;
         if (m.type === 'zombie') {
@@ -958,6 +1419,90 @@ export function updateMobs(dt: number) {
             const dl = Math.max(0.001, Math.hypot(dxp, dzp));
             player.vel.x += dxp / dl * 4; player.vel.z += dzp / dl * 4; player.vel.y = Math.max(player.vel.y, 3);
             sndMobAt('zombie', m.pos.x, m.pos.y + 1, m.pos.z, 0.9);
+          }
+        } else if (m.type === 'wolf') {
+          // 愤怒狼（D68）：僵尸式追击近战（伤害走 mobMeleeDamage('wolf') 难度表）
+          m.aiState = 'chase';
+          m.moving = true;
+          if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz);
+          m.atkCd = Math.max(0, (m.atkCd || 0) - dt);
+          if (meleeHitAllowed(dist, player.pos.y - m.pos.y, los) && m.atkCd <= 0) {
+            m.atkCd = ZOMBIE.cooldown;
+            m.aiState = 'attack';
+            damage(mobMeleeDamage('wolf', difficulty), 'causeWolf');
+            const dl = Math.max(0.001, Math.hypot(dxp, dzp));
+            player.vel.x += dxp / dl * 4; player.vel.z += dzp / dl * 4; player.vel.y = Math.max(player.vel.y, 3);
+            sndMobAt('wolf', m.pos.x, m.pos.y + 1, m.pos.z, 0.9);
+          }
+        } else if (m.type === 'spider') {
+          // 蜘蛛（D71）：僵尸式追击近战（爬墙位移在下方移动段处理）
+          m.aiState = 'chase';
+          m.moving = true;
+          if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz);
+          m.atkCd = Math.max(0, (m.atkCd || 0) - dt);
+          if (meleeHitAllowed(dist, player.pos.y - m.pos.y, los) && m.atkCd <= 0) {
+            m.atkCd = ZOMBIE.cooldown;
+            m.aiState = 'attack';
+            damage(mobMeleeDamage('spider', difficulty), 'causeSpider');
+            const dl = Math.max(0.001, Math.hypot(dxp, dzp));
+            player.vel.x += dxp / dl * 3; player.vel.z += dzp / dl * 3; player.vel.y = Math.max(player.vel.y, 2.5);
+            sndMobAt('spider', m.pos.x, m.pos.y + 1, m.pos.z, 0.9);
+          }
+        } else if (m.type === 'phantom') {
+          // 幻翼（D72）：飞行 AI——高空盘旋 → 周期性朝玩家俯冲 → 擦过伤害 → 拉起循环。
+          // 位移由状态机直接驱动（不走地面移动/寻路），垂直速度写入 vel.y（重力分支对幻翼跳过）。
+          m.moving = false;
+          m.atkCd = Math.max(0, (m.atkCd || 0) - dt);
+          if (m.diving) {
+            m.diveT = (m.diveT ?? 0) - dt;
+            m.vel.y = m.diveVY ?? 0;
+            const stepX = (m.diveVX ?? 0) * dt, stepZ = (m.diveVZ ?? 0) * dt;
+            if (!mobBlockedAt(m, m.pos.x + stepX, m.pos.z)) m.pos.x += stepX;
+            if (!mobBlockedAt(m, m.pos.x, m.pos.z + stepZ)) m.pos.z += stepZ;
+            m.yaw = Math.atan2(-(m.diveVX ?? 0), -(m.diveVZ ?? 0));
+            const pd = Math.hypot(player.pos.x - m.pos.x, player.pos.y + 0.9 - m.pos.y, player.pos.z - m.pos.z);
+            if (pd < 1.6 && m.atkCd <= 0) {
+              // 擦过伤害（官方 Phantom：简单 2 / 普通 2 / 困难 3）
+              m.atkCd = 1.5;
+              damage(mobMeleeDamage('phantom', difficulty), 'causePhantom');
+              const dl = Math.max(0.001, Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z));
+              player.vel.x += (player.pos.x - m.pos.x) / dl * 3;
+              player.vel.z += (player.pos.z - m.pos.z) / dl * 3;
+              player.vel.y = Math.max(player.vel.y, 2.5);
+              sndMobAt('phantom', m.pos.x, m.pos.y + 0.5, m.pos.z, 0.9);
+            }
+            if (m.diveT <= 0 || pd < 1.2) {
+              m.diving = false; // 拉起，进入盘旋
+              m.diveT = PHANTOM.hoverMin + Math.random() * (PHANTOM.hoverMax - PHANTOM.hoverMin);
+            }
+          } else {
+            m.diveT = (m.diveT ?? PHANTOM.hoverMin + Math.random() * (PHANTOM.hoverMax - PHANTOM.hoverMin)) - dt;
+            // 盘旋：绕玩家上空 PHANTOM.hoverGap 格、轨道半径 orbitRadius
+            m.phase += dt * 0.8;
+            const ang = m.phase;
+            const ox = player.pos.x + Math.cos(ang) * PHANTOM.orbitRadius;
+            const oz = player.pos.z + Math.sin(ang) * PHANTOM.orbitRadius;
+            const dx0 = ox - m.pos.x, dz0 = oz - m.pos.z;
+            const dl0 = Math.max(0.001, Math.hypot(dx0, dz0));
+            m.yaw = Math.atan2(-dx0, -dz0);
+            if (dl0 > 0.5) {
+              const step = Math.min(dl0, 3.2 * dt);
+              const sx = dx0 / dl0 * step, sz = dz0 / dl0 * step;
+              if (!mobBlockedAt(m, m.pos.x + sx, m.pos.z)) m.pos.x += sx;
+              if (!mobBlockedAt(m, m.pos.x, m.pos.z + sz)) m.pos.z += sz;
+            }
+            m.vel.y = Math.max(-3, Math.min(3, (player.pos.y + PHANTOM.hoverGap - m.pos.y) * 1.5));
+            if (m.diveT <= 0 && dist < 24) {
+              // 开始俯冲：锁定玩家当前位置直线冲过（官方俯冲近似）
+              const dx3 = player.pos.x - m.pos.x, dy3 = player.pos.y + 0.8 - m.pos.y, dz3 = player.pos.z - m.pos.z;
+              const dl3 = Math.max(0.001, Math.hypot(dx3, dy3, dz3));
+              m.diving = true;
+              m.diveT = PHANTOM.diveSeconds;
+              m.diveVX = dx3 / dl3 * PHANTOM.diveSpeed;
+              m.diveVY = dy3 / dl3 * PHANTOM.diveSpeed;
+              m.diveVZ = dz3 / dl3 * PHANTOM.diveSpeed;
+              sndMobAt('phantom', m.pos.x, m.pos.y + 0.5, m.pos.z, 0.7);
+            }
           }
         } else if (m.type === 'creeper') {
           // 苦力怕：≤3 格停步点燃（1.5s 引信，嘶嘶声 + 闪烁），>7 格复位继续追；引信走完自爆
@@ -1002,13 +1547,15 @@ export function updateMobs(dt: number) {
           }
         } else {
           // 骷髅：有视线且进入 15 格才停下开火；>16 靠近；<9 后退
+          // 掠夺者（D73）复用同一套弩箭 AI（官方 Pillager：3s 冷却、需视线；箭伤 4–5）
+          const pillager = m.type === 'pillager';
           m.shootT = (m.shootT ?? 1.2 + Math.random()) - dt;
           if (canShoot(dist, los) && dist > SKELETON.minRange) {
             m.aiState = 'attack';
             m.moving = false;
             m.yaw = Math.atan2(-dxp, -dzp);
             if (m.shootT <= 0) {
-              m.shootT = SKELETON.cooldown;
+              m.shootT = pillager ? PILLAGER.cooldown : SKELETON.cooldown;
               const sx = m.pos.x, sy = m.pos.y + 1.4, sz = m.pos.z;
               const dx3 = player.pos.x - sx, dy3 = player.pos.y + 1.0 - sy, dz3 = player.pos.z - sz;
               const dl = Math.max(0.001, Math.hypot(dx3, dy3, dz3));
@@ -1016,7 +1563,8 @@ export function updateMobs(dt: number) {
               const spread = (Math.random() - 0.5) * 2 * SKELETON.aimSpread;
               const sp = 20;
               // Day10：箭伤按官方难度区间滚动（/w/Skeleton：简单 2–4 / 普通 3.5–5（项目口径）/ 困难 4–8）
-              const arrowDmg = arrowDamage(difficulty);
+              // 掠夺者弩箭固定 4–5（官方 Pillager 普通难度近似）
+              const arrowDmg = pillager ? PILLAGER.arrowMin + Math.random() * (PILLAGER.arrowMax - PILLAGER.arrowMin) : arrowDamage(difficulty);
               spawnArrow(sx + dx3 / dl * 0.7, sy, sz + dz3 / dl * 0.7,
                 dx3 / dl * sp + spread * sp, dy3 / dl * sp + dl * SKELETON.lead, dz3 / dl * sp - spread * sp, arrowDmg, true);
               playTone(500, 0.1, 'square', 0.07, 200);
@@ -1033,6 +1581,68 @@ export function updateMobs(dt: number) {
         if (m.aiState === 'idle') { m.moving = false; m.timer = 1.5 + Math.random() * 2.5; }
         else { m.moving = true; m.yaw = Math.random() * Math.PI * 2; m.timer = 1 + Math.random() * 2.5; }
       }
+    } else if (m.type === 'irongolem') {
+      // 铁傀儡（D70）：巡逻 + 主动攻击 16 格内敌对生物；近战 7.5–21.5 + 强击退（官方 Iron Golem）
+      applyGolemCracks(m);
+      const prey = golemScan(m, dt);
+      if (prey) {
+        const dxg = prey.pos.x - m.pos.x, dzg = prey.pos.z - m.pos.z;
+        const distG = Math.hypot(dxg, dzg, prey.pos.y - m.pos.y);
+        m.aiState = 'chase';
+        m.moving = true;
+        if (!m.detourT) m.yaw = Math.atan2(-dxg, -dzg);
+        m.atkCd = Math.max(0, (m.atkCd || 0) - dt);
+        if (distG <= 2.2 && Math.abs(prey.pos.y - m.pos.y) < 3 && m.atkCd <= 0) {
+          m.atkCd = IRONGOLEM.cooldown;
+          m.aiState = 'attack';
+          prey.health -= golemAttackDamage(difficulty, Math.random); // 官方 7.5–21.5（按难度缩放）
+          prey.hurtT = 0.35;
+          const dl = Math.max(0.001, Math.hypot(dxg, dzg));
+          prey.kbx = dxg / dl * IRONGOLEM.kb; prey.kbz = dzg / dl * IRONGOLEM.kb; prey.kbT = 0.6; // 官方强击退
+          prey.vel.y = Math.max(prey.vel.y, 5);
+          sndMobAt('irongolem', m.pos.x, m.pos.y + 2, m.pos.z, 0.9);
+          if (prey.health <= 0 && prey.dying === undefined) killMob(prey);
+        }
+      } else if (m.timer <= 0) {
+        m.aiState = Math.random() < 0.45 ? 'idle' : 'wander';
+        if (m.aiState === 'idle') { m.moving = false; m.timer = 1.5 + Math.random() * 2.5; }
+        else { m.moving = true; m.yaw = Math.random() * Math.PI * 2; m.timer = 1 + Math.random() * 2.5; }
+      }
+    } else if ((m.type === 'wolf' || m.type === 'cat') && m.tame) {
+      // 驯服狼/猫（D68/D72）：坐下 = 原地不动；否则跟随主人（狼优先攻击主人指定的目标）
+      if (m.aggro && (m.aggro.dying !== undefined || !mobs.includes(m.aggro))) m.aggro = undefined;
+      if (m.sitting) {
+        m.aiState = 'idle';
+        m.moving = false;
+        m.yaw = Math.atan2(m.pos.x - player.pos.x, m.pos.z - player.pos.z); // 坐下时面向主人
+      } else if (m.type === 'wolf' && m.aggro) {
+        const dxa = m.aggro.pos.x - m.pos.x, dza = m.aggro.pos.z - m.pos.z;
+        const distA = Math.hypot(dxa, dza, m.aggro.pos.y - m.pos.y);
+        m.aiState = 'chase';
+        m.moving = true;
+        if (!m.detourT) m.yaw = Math.atan2(-dxa, -dza);
+        m.atkCd = Math.max(0, (m.atkCd || 0) - dt);
+        if (distA <= 1.7 && Math.abs(m.aggro.pos.y - m.pos.y) < 2 && m.atkCd <= 0) {
+          m.atkCd = 1; // 官方驯服狼攻击间隔约 1s
+          m.aggro.health -= WOLF.tameDamage; // 官方驯服狼近战 4 点
+          m.aggro.hurtT = 0.35;
+          const dl = Math.max(0.001, Math.hypot(dxa, dza));
+          m.aggro.kbx = dxa / dl * 7; m.aggro.kbz = dza / dl * 7; m.aggro.kbT = 0.5;
+          sndMobAt('wolf', m.pos.x, m.pos.y + 1, m.pos.z, 0.8);
+          if (m.aggro.health <= 0 && m.aggro.dying === undefined) killMob(m.aggro);
+        }
+      } else {
+        const dpd = Math.sqrt(d2p);
+        if (dpd > 3.5) {
+          m.aiState = 'chase';
+          m.moving = true;
+          if (!m.detourT) m.yaw = Math.atan2(-(player.pos.x - m.pos.x), -(player.pos.z - m.pos.z));
+        } else {
+          m.aiState = 'idle';
+          m.moving = false;
+          if (dpd > 0.6) m.yaw = Math.atan2(m.pos.x - player.pos.x, m.pos.z - player.pos.z);
+        }
+      }
     } else if (m.flee > 0) { m.flee -= dt; m.moving = true; m.aiState = 'flee'; }
     else if (m.timer <= 0) {
       m.aiState = Math.random() < 0.45 ? 'idle' : 'wander';
@@ -1042,7 +1652,10 @@ export function updateMobs(dt: number) {
     let grounded = false;
     // 水中判定（脚部格）：被动生物上浮、敌对生物下沉（官方近似：动物漂浮，僵尸/骷髅在水底行走）
     const inWaterMob = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.1), Math.floor(m.pos.z)) === WATER;
-    if (m.type === 'boat') {
+    if (m.type === 'phantom') {
+      // 幻翼（D72）：飞行——垂直速度由俯冲/盘旋 AI 直接写入 vel.y，不受重力/浮力影响。
+      // 蛛网不困任何生物（mob 物理只判 isSolid，COBWEB 非实心），蜘蛛免疫蛛网因此天然成立。
+    } else if (m.type === 'boat') {
       // 船（D39）：水面浮力（官方 Boat 漂浮）；离水正常重力
       const inW3 = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.1), Math.floor(m.pos.z)) === WATER;
       if (inW3) { m.vel.y += (1.4 - m.vel.y) * Math.min(1, 6 * dt); m.vel.x *= 0.995; m.vel.z *= 0.995; }
@@ -1102,7 +1715,7 @@ export function updateMobs(dt: number) {
       if (!stepped) {
         // 被挡住：先试 A*（只在追击/逃跑时、附近范围内、有冷却），拿到路径就沿路点走
         m.pathT = (m.pathT ?? 0) - dt;
-        const wantPath = (m.hostile || m.flee > 0) && m.pathT <= 0;
+        const wantPath = (m.hostile || m.flee > 0 || m.aggro !== undefined) && m.pathT <= 0;
         if (wantPath && !m.path) {
           m.pathT = 0.6;
           const tx0 = m.hostile && m.seenX !== undefined ? m.seenX : player.pos.x;
@@ -1117,6 +1730,9 @@ export function updateMobs(dt: number) {
           }
         }
         if (m.path) { m.detourT = undefined; m.detourYaw = undefined; }
+        // 蜘蛛爬墙（官方 Spider：贴墙攀爬——追击中撞墙且头顶有空间时匀速上爬，不做跳/绕）
+        else if (m.type === 'spider' && m.aiState === 'chase'
+          && !isSolid(getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.2), Math.floor(m.pos.z)))) m.vel.y = 3;
         // 撞墙：脚下有支撑且头顶有空间就跳一格（下一帧水平推进即可跨过）
         else if (grounded && !isSolid(getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.2), Math.floor(m.pos.z)))) m.vel.y = 6.4;
         // 跳不过去（2 格以上或头顶被堵）时侧向绕行：按 ±90° / ±45° 顺序找第一个能走通的方向，
@@ -1141,6 +1757,8 @@ export function updateMobs(dt: number) {
       m.phase += dt * sp * 4.5;
     }
     if (m.type === 'villager' && m.head) m.head.rotation.x = Math.sin(m.phase * 0.5) * 0.08;
+    // 拴绳（D69）：>8 格拉向锚点、>12 格断绳（先于渲染位置提交，位移直接生效）
+    updateLeash(m, dt);
     // 击退位移（衰减）
     if (m.kbT > 0) {
       m.kbT -= dt;
@@ -1162,6 +1780,8 @@ export function updateMobs(dt: number) {
   // 繁殖配对（0.5s 一次）：同类 + 双方求爱 + 距离 8 格内 → 幼崽
   breedTick -= dt;
   if (breedTick <= 0) { breedTick = 0.5; tryBreed(); }
+  // 拴绳视觉（D69）：单条持久 LineSegments，按在场拴绳数更新端点（对象池纪律）
+  updateLeashVisual();
   // 定期生成：草地上的动物 + 村庄/城堡里的村民
   mobSpawnT -= dt;
   if (mobSpawnT <= 0) {
@@ -1182,7 +1802,26 @@ export function updateMobs(dt: number) {
       const a = Math.random() * Math.PI * 2, d2 = 3 + Math.random() * 8;
       const x = home.x + Math.round(Math.cos(a) * d2), z = home.z + Math.round(Math.sin(a) * d2);
       const h = heightAt(x, z);
-      if (!isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) spawnMobAt(x, z, 'villager', home);
+      if (!isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) {
+        spawnMobAt(x, z, 'villager', home);
+        // 村庄猫（官方 Cat：村庄生成时附带；简化为随首批村民附带 1–2 只）
+        if (Math.random() < 0.7) {
+          const n = 1 + (Math.random() < 0.5 ? 1 : 0);
+          for (let k = 0; k < n; k++) {
+            const ca = Math.random() * Math.PI * 2, cd = 3 + Math.random() * 6;
+            const cx = home.x + Math.round(Math.cos(ca) * cd), cz = home.z + Math.round(Math.sin(ca) * cd);
+            const ch = heightAt(cx, cz);
+            if (!isSolid(getBlock(cx, ch + 1, cz)) && !isSolid(getBlock(cx, ch + 2, cz))) spawnMobAt(cx, cz, 'cat', home);
+          }
+        }
+      }
+    }
+    // 村庄猫补充：有村无猫时低概率补 1 只（上限 2，防刷爆）
+    if (home && mobs.filter(m => m.type === 'cat').length < 2 && Math.random() < 0.12) {
+      const a = Math.random() * Math.PI * 2, d2 = 3 + Math.random() * 8;
+      const x = home.x + Math.round(Math.cos(a) * d2), z = home.z + Math.round(Math.sin(a) * d2);
+      const h = heightAt(x, z);
+      if (!isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) spawnMobAt(x, z, 'cat', home);
     }
     const animalCount = mobs.filter(m => m.type !== 'villager' && !m.hostile).length;
     if (animalCount < 8) {
@@ -1208,9 +1847,54 @@ export function updateMobs(dt: number) {
         const raw = getLightRaw(x, h + 1, z);
         const dark = (raw & 15) < 8 && (!daylight || (raw >> 4) < 8); // 方块光低，且非白天日光直射
         if (dark) {
-          // 夜间敌对生成三分：僵尸 40% / 骷髅 30% / 苦力怕 30%（官方各生物权重近似）
+          // 夜间敌对生成权重（官方各生物权重近似）：僵尸 32% / 骷髅 23% / 苦力怕 15% / 女巫 13% /
+          // 蜘蛛 10%（D71）/ 愤怒狼 7%（D68）。幻翼不在这一池（官方要求连续 3 游戏日未睡），见下方独立块。
           const r = Math.random();
-          spawnMobAt(x, z, r < 0.35 ? 'zombie' : r < 0.6 ? 'skeleton' : r < 0.8 ? 'creeper' : 'witch');
+          spawnMobAt(x, z,
+            r < 0.32 ? 'zombie' : r < 0.55 ? 'skeleton' : r < 0.70 ? 'creeper' : r < 0.83 ? 'witch'
+              : r < 0.93 ? 'spider' : 'wolf');
+        }
+      }
+    }
+    // —— 幻翼（官方 Phantom）：连续 3 游戏日（3×24000 tick = 3600s）未睡 + 夜晚 →
+    //    玩家上方 20–32 格生成，上限 4 只；睡眠清零计时（config.restT，随存档 rest 持久化）。 ——
+    if (!dead && phantomSpawnAllowed(restT, dayTime, hostileSpawnAllowed())) {
+      const phCount = mobs.filter(m => m.type === 'phantom').length;
+      if (phCount < 4 && Math.random() < 0.3) {
+        const n = phCount === 0 && Math.random() < 0.5 ? 2 : 1;
+        for (let k = 0; k < n; k++) {
+          const a = Math.random() * Math.PI * 2, d = 12 + Math.random() * 12;
+          const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+          const y = Math.floor(player.pos.y) + 20 + ((Math.random() * 12) | 0);
+          if (y < 2 || y >= H - 2) continue;
+          const m = spawnMobAt(x, z, 'phantom');
+          m.pos.y = y;
+          m.group.position.y = y;
+        }
+      }
+    }
+    // —— 掠夺者生成（D73）：夜间 + 前哨站（worldgen.outpostCenter）在玩家 60 格内取最近时，
+    // 在玩家 24–48 格处生成 1–2 只（上限 4 只防刷爆；官方 Pillager 前哨站生成的近似）。 ——
+    if (!dead && !daylight && hostileSpawnAllowed()) {
+      const r0px = Math.floor(player.pos.x / 320), r0pz = Math.floor(player.pos.z / 320);
+      let oc: { x: number; z: number } | null = null;
+      for (let dz = -1; dz <= 1 && !oc; dz++) for (let dx = -1; dx <= 1 && !oc; dx++) {
+        const c = outpostCenter(r0px + dx, r0pz + dz);
+        if (c && Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < 60) oc = c;
+      }
+      const pilCount = mobs.filter(m => m.type === 'pillager').length;
+      if (oc && pilCount < 4 && Math.random() < 0.4) {
+        const a = Math.random() * Math.PI * 2, d = 24 + Math.random() * 24;
+        const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+        const h = heightAt(x, z);
+        if (h > SEA + 1 && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) {
+          spawnMobAt(x, z, 'pillager');
+          if (Math.random() < 0.5) {
+            const a2 = a + 0.5 + Math.random() * 0.5, d2 = 24 + Math.random() * 24;
+            const x2 = Math.floor(player.pos.x + Math.cos(a2) * d2), z2 = Math.floor(player.pos.z + Math.sin(a2) * d2);
+            const h2 = heightAt(x2, z2);
+            if (h2 > SEA + 1 && !isSolid(getBlock(x2, h2 + 1, z2)) && !isSolid(getBlock(x2, h2 + 2, z2))) spawnMobAt(x2, z2, 'pillager');
+          }
         }
       }
     }

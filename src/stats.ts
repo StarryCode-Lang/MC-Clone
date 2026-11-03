@@ -14,9 +14,13 @@ export interface StatBlock {
   deaths: number;
   distance: number;   // 米（格）
   playTime: number;   // 秒
+  // 第三轮 D63+ 追加（序列化走 Object.keys，旧档缺省自动补零）
+  arrowsShot: number;   // 玩家射出箭矢
+  shieldBlocks: number; // 盾牌格挡次数
+  fishCaught: number;   // 钓鱼收竿次数
 }
 
-export const stats: StatBlock = { mined: 0, placed: 0, crafted: 0, kills: 0, deaths: 0, distance: 0, playTime: 0 };
+export const stats: StatBlock = { mined: 0, placed: 0, crafted: 0, kills: 0, deaths: 0, distance: 0, playTime: 0, arrowsShot: 0, shieldBlocks: 0, fishCaught: 0 };
 
 let dirtyT = 0;
 /** 增量计数（writeThrough=false 时由每秒 playTime tick 统一落档）。 */
@@ -61,7 +65,8 @@ export function resetStats(): void {
 /** /stats 文本（commands.ts）。 */
 export function statsText(): string {
   const h = Math.floor(stats.playTime / 3600), m = Math.floor((stats.playTime % 3600) / 60);
-  return `挖掘 ${stats.mined} · 放置 ${stats.placed} · 合成 ${stats.crafted} · 击杀 ${stats.kills} · 死亡 ${stats.deaths} · 步行 ${Math.round(stats.distance)} 格 · 时长 ${h}h${m}m`;
+  return `挖掘 ${stats.mined} · 放置 ${stats.placed} · 合成 ${stats.crafted} · 击杀 ${stats.kills} · 死亡 ${stats.deaths} · 步行 ${Math.round(stats.distance)} 格 · 时长 ${h}h${m}m`
+    + ` · 射箭 ${stats.arrowsShot} · 格挡 ${stats.shieldBlocks} · 钓鱼 ${stats.fishCaught}`;
 }
 
 (globalThis as Record<string, unknown>).__statsSerializer = snapshotStats;

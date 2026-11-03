@@ -17,7 +17,7 @@ import { SEED_STORAGE_KEY, WORLDGEN_VERSION } from './config';
  *       重载后此前的流动格按源处理（不干涸），与旧行为一致，因此 SAVE_VER 保持 2。
  *       饱和度同为 ver 2 可选字段（player.saturation）——缺省 = 旧档，按原版初始值 5 处理并夹到饥饿值以内。
  */
-import { SEED, FANTASY_WORLD, _setCreative, _setDayTime, creative, dayTime } from './config';
+import { SEED, FANTASY_WORLD, _setCreative, _setDayTime, _setRestT, creative, dayTime, restT } from './config';
 import { chunkEdits } from './world';
 import { player, respawnPos, setRespawnPos } from './player';
 import { slots, selIdx } from './inventory';
@@ -114,6 +114,18 @@ function buildSave(): SaveData {
     const ser = globalThis.__frameSerializer;
     if (ser) frames = ser();
   } catch (e) { /* 忽略 */ }
+  let paintings: SaveData['paintings'];
+  try {
+    // 画（painting.ts 提供，同型全局钩子；空表返回 undefined → 落档省略字段）
+    const ser = globalThis.__paintingSerializer;
+    if (ser) paintings = ser();
+  } catch (e) { /* 忽略 */ }
+  let leashKnots: SaveData['leashKnots'];
+  try {
+    // 空拴绳桩（entities.ts 提供；被拴生物的桩已随实体快照长度 13 落档）
+    const ser = globalThis.__leashSerializer;
+    if (ser) leashKnots = ser();
+  } catch (e) { /* 忽略 */ }
   let markers: SaveData['markers'];
   try {
     // 地图标记（map.ts 提供，同型全局钩子；空表返回 undefined → 落档省略字段）
@@ -187,6 +199,9 @@ function buildSave(): SaveData {
     furnaces,
     brews,
     frames,
+    paintings,
+    leashKnots,
+    rest: restT,
     markers,
     stats: statBlock,
     tradeXp,
@@ -361,6 +376,12 @@ export function applySaveData(d: unknown) {
   try { globalThis.__brewRestorer?.(save.brews); } catch (e) { /* 忽略 */ }
   // 展示框内容物（frames.ts 注册的恢复钩子；旧档无此字段 → 全空）
   try { globalThis.__frameRestorer?.(save.frames); } catch (e) { /* 忽略 */ }
+  // 画（painting.ts 注册的恢复钩子；旧档无此字段 → 无画）
+  try { globalThis.__paintingRestorer?.(save.paintings); } catch (e) { /* 忽略 */ }
+  // 空拴绳桩（entities.ts 注册的恢复钩子；被拴生物的桩由实体快照长度 13 恢复）
+  try { globalThis.__leashRestorer?.(save.leashKnots); } catch (e) { /* 忽略 */ }
+  // 幻翼失眠计时（旧档缺省 = 0，按「刚睡过」处理，不会立刻刷幻翼）
+  _setRestT(save.rest ?? 0);
   // 地图标记（map.ts 注册的恢复钩子；旧档无此字段 → 标记清空）
   try { globalThis.__mapMarkerRestorer?.(save.markers); } catch (e) { /* 忽略 */ }
   // 已解锁成就（achievements.ts 注册的恢复钩子；旧档无此字段 → 全空）

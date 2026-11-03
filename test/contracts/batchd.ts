@@ -53,11 +53,12 @@ globalThis.performance = globalThis.performance ?? { now: () => Date.now() };
 `;
 
 const STUB_SOURCE: Record<string, string> = {
-  render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };',
+  render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
+    'export const camera = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0 } };',
   world: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }',
-  player: 'export function isSolid() { return false; }\nexport const keys = {};\n' +
-    'export const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x:0, y:0, z:0, set(){} } };',
-  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}',
+  player: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport const keys = {};\n' +
+    'export const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x:0, y:0, z:0, set(){} }, health: 20, hunger: 20, saturation: 5 };',
+  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {}',
   survival: 'export const hits = [];\nexport function damage(n, cause) { hits.push([n, cause]); }',
   weather: 'export let weather = "clear";\nexport const wCur = { rain: 0, snow: 0 };\n' +
@@ -144,15 +145,16 @@ check(X('not a command').ok === false, 'non-slash input rejected');
 /* ============ 2. 食物深度（Day22）============ */
 const R = M.recipes;
 const find = (out: number) => R.filter((r: { out: number }) => r.out === out);
-check(R.length === 107, `recipe total 107 (D62 药水移出工作台) (got ${R.length})`);
+check(R.length === 113, `recipe total 113 (D62 药水移出工作台 -5；D63 盾牌/金苹果/拴绳 +3；D89 弩/绊线钩 +2) (got ${R.length})`);
 {
   const pie = find(M.blocks.IT_PUMPKIN_PIE);
   check(pie.length === 1 && pie[0]!.kind === 'shapeless', 'pumpkin pie: single shapeless recipe');
   check(JSON.stringify(pie[0]!.ingredients) === JSON.stringify([M.blocks.IT_EGG, M.blocks.IT_SUGAR, M.blocks.PUMPKIN].sort((a, b) => a - b)),
     'pumpkin pie ingredients = pumpkin + sugar + egg');
   const cake = find(M.blocks.IT_CAKE);
-  check(cake.length === 1 && cake[0]!.kind === 'shapeless' && cake[0]!.ingredients.length === 5,
-    'cake: shapeless 5 ingredients (3 wheat + sugar + egg)');
+  // D63：奶桶上线 → 蛋糕改回官方配方（小麦×3 + 糖 + 牛奶×3 = 7 件）
+  check(cake.length === 1 && cake[0]!.kind === 'shapeless' && cake[0]!.ingredients.length === 7,
+    'cake: shapeless 7 ingredients (3 wheat + sugar + 3 milk buckets, official)');
   const gcar = find(M.blocks.IT_GOLDEN_CARROT);
   check(gcar.length === 1 && gcar[0]!.kind === 'shapeless'
     && JSON.stringify(gcar[0]!.ingredients) === JSON.stringify([M.blocks.IT_CARROT, M.blocks.IT_GOLD_INGOT].sort((a, b) => a - b)),
