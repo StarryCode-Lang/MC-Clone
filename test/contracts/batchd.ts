@@ -145,7 +145,7 @@ check(X('not a command').ok === false, 'non-slash input rejected');
 /* ============ 2. 食物深度（Day22）============ */
 const R = M.recipes;
 const find = (out: number) => R.filter((r: { out: number }) => r.out === out);
-check(R.length === 113, `recipe total 113 (D62 药水移出工作台 -5；D63 盾牌/金苹果/拴绳 +3；D89 弩/绊线钩 +2) (got ${R.length})`);
+check(R.length === 114, `recipe total 114 (D62 药水移出工作台 -5；D63 盾牌/金苹果/拴绳 +3；D89 弩/绊线钩 +2；D93 烟花 +1) (got ${R.length})`);
 {
   const pie = find(M.blocks.IT_PUMPKIN_PIE);
   check(pie.length === 1 && pie[0]!.kind === 'shapeless', 'pumpkin pie: single shapeless recipe');

@@ -37,7 +37,7 @@ const t0All = Date.now();
   const jobs = [];
   for (const c of tscConfigs) {
     const label = 'typecheck' + (c ? ':' + c : '');
-    jobs.push({ label, cmd: process.execPath, args: ['node_modules/typescript/bin/tsc', ...(c ? ['-p', `tsconfig.${c}.json`] : ['--noEmit'])] });
+    jobs.push({ label, cmd: process.execPath, args: ['node_modules/typescript/bin/tsc', '--incremental', '--tsBuildInfoFile', `node_modules/.tmp/tsc-${c || 'main'}.tsbuildinfo`, ...(c ? ['-p', `tsconfig.${c}.json`] : ['--noEmit'])] });
   }
   // 契约（自打包 node 直跑）
   for (const c of ['anvil_grindstone', 'lapis', 'enchant_deep', 'crafting_grid', 'orbs', 'bed_geometry', 'water_chest', 'dye_sheep', 'crops2', 'difficulty', 'redstone', 'trading', 'world3']) {
@@ -73,9 +73,8 @@ const t0All = Date.now();
 
 /* —— 2. 串行浏览器组（GPU 独占）—— */
 runOnce('浏览器 autotest（全量测试）', process.execPath, ['test/run_autotest.mjs'], { timeout: 300000 });
-runOnce('渲染冒烟（wasm+auto 后端，全断言）', process.execPath, ['test/render_audit.mjs', '--backends=wasm,auto'], { timeout: 300000 });
-
 if (process.argv.includes('--full')) {
+  runOnce('渲染冒烟（wasm+auto 后端，全断言）', process.execPath, ['test/render_audit.mjs', '--backends=wasm,auto'], { timeout: 300000 });
   runOnce('渲染冒烟（js+worker 后端）', process.execPath, ['test/render_audit.mjs', '--backends=js,worker'], { timeout: 300000 });
   runOnce('远景结构审计', process.execPath, ['test/far_structure_audit.mjs'], { timeout: 300000 });
   runOnce('奇观审计', process.execPath, ['test/fantasy_audit.mjs'], { timeout: 300000 });

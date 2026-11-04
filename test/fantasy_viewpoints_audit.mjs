@@ -98,9 +98,9 @@ try {
       _setCreative(true);_setFlying(true);_setDead(false);_setFallDist(0);
       player.health=20;player.pos.set(${x},${y},${z});player.vel.set(0,0,0);player.yaw=${yaw};player.pitch=-0.16;return true
     })()`);
-    await pause(2000);
+    await pause(800); // 精简：2s→0.8s
     await waitCore();
-    await pause(1500);
+    await pause(600); // 精简：1.5s→0.6s
     const metrics = await evaluate(`(async()=>{
       const {renderer,scene,camera}=await import('/src/render.ts');
       const {chunks,ckey}=await import('/src/world.ts');

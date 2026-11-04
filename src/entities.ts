@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { H, SEA, curBright, dead, dayTime, restT, _setRestT } from './config';
 import { weather, wCur } from './weather';
-import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_LEAD, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
+import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_LEAD, IT_SPLASH_POISON, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
 import { citadelCenter, heightAt, outpostCenter, villageNear } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
@@ -1537,7 +1537,7 @@ export function updateMobs(dt: number) {
               const dl3 = Math.max(0.001, Math.hypot(dx3, dy3, dz3));
               const sp3 = 14;
               spawnProj('potionSplash', sx + dx3 / dl3 * 0.5, sy2, sz + dz3 / dl3 * 0.5,
-                dx3 / dl3 * sp3, dy3 / dl3 * sp3 + 3, dz3 / dl3 * sp3, true);
+                dx3 / dl3 * sp3, dy3 / dl3 * sp3 + 3, dz3 / dl3 * sp3, true, IT_SPLASH_POISON); // D93：携带物品 id（落地统一按表结算）
               sndMobAt('witch', m.pos.x, m.pos.y + 1, m.pos.z, 0.8);
             }
           } else {

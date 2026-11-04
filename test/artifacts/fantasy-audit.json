@@ -2,13 +2,13 @@
   "results": [
     {
       "label": "citadel",
-      "fps": 64.82402068020934,
-      "p50Ms": 11.200000000000728,
-      "p95Ms": 22.400000000000546,
-      "p99Ms": 33.400000000000546,
+      "fps": 76.25663752144831,
+      "p50Ms": 11.100000000000364,
+      "p95Ms": 22.300000000000182,
+      "p99Ms": 33.30000000000018,
       "longFrames": 0,
-      "worstMs": 33.5,
-      "chunks": 611,
+      "worstMs": 33.399999999999636,
+      "chunks": 1085,
       "meshed": 149,
       "coreMissing": 0,
       "calls": 82,
@@ -17,8 +17,8 @@
       "textures": 4,
       "objects": 213,
       "memory": {
-        "usedJSHeapSize": 159945487,
-        "totalJSHeapSize": 172749035,
+        "usedJSHeapSize": 169562041,
+        "totalJSHeapSize": 200232317,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -58,11 +58,11 @@
         }
       },
       "cache": {
-        "stored": 314,
-        "pending": 6,
-        "bytesEst": 614885,
+        "stored": 822,
+        "pending": 10,
+        "bytesEst": 1597521,
         "evictions": 0,
-        "lastAccessTracked": 352,
+        "lastAccessTracked": 832,
         "maxEntries": 20000
       },
       "meshPool": {
@@ -79,13 +79,13 @@
     },
     {
       "label": "crystal",
-      "fps": 64.33566433566433,
-      "p50Ms": 11.199999999999818,
-      "p95Ms": 33.30000000000018,
-      "p99Ms": 33.5,
+      "fps": 75.0978669009811,
+      "p50Ms": 11.100000000000364,
+      "p95Ms": 22.300000000000182,
+      "p99Ms": 33.30000000000018,
       "longFrames": 0,
-      "worstMs": 33.70000000000073,
-      "chunks": 603,
+      "worstMs": 33.30000000000018,
+      "chunks": 926,
       "meshed": 149,
       "coreMissing": 0,
       "calls": 85,
@@ -94,8 +94,8 @@
       "textures": 4,
       "objects": 213,
       "memory": {
-        "usedJSHeapSize": 278516903,
-        "totalJSHeapSize": 303370019,
+        "usedJSHeapSize": 332516699,
+        "totalJSHeapSize": 373546567,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -135,11 +135,11 @@
         }
       },
       "cache": {
-        "stored": 414,
-        "pending": 0,
-        "bytesEst": 809350,
+        "stored": 832,
+        "pending": 3,
+        "bytesEst": 1616352,
         "evictions": 0,
-        "lastAccessTracked": 339,
+        "lastAccessTracked": 668,
         "maxEntries": 20000
       },
       "meshPool": {
@@ -156,23 +156,23 @@
     },
     {
       "label": "ring",
-      "fps": 66.49412701564874,
-      "p50Ms": 11.199999999999818,
-      "p95Ms": 33.30000000000018,
-      "p99Ms": 33.5,
+      "fps": 82.60505207709807,
+      "p50Ms": 11.100000000000364,
+      "p95Ms": 22.199999999999818,
+      "p99Ms": 22.300000000000182,
       "longFrames": 0,
-      "worstMs": 33.69999999999982,
-      "chunks": 711,
+      "worstMs": 44.5,
+      "chunks": 1085,
       "meshed": 149,
       "coreMissing": 0,
-      "calls": 85,
-      "triangles": 72109,
-      "geometries": 79,
+      "calls": 86,
+      "triangles": 90957,
+      "geometries": 80,
       "textures": 4,
-      "objects": 213,
+      "objects": 216,
       "memory": {
-        "usedJSHeapSize": 375619657,
-        "totalJSHeapSize": 440912869,
+        "usedJSHeapSize": 295351426,
+        "totalJSHeapSize": 359319486,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -208,15 +208,15 @@
         "terrainMeshes": {
           "pooled": 0,
           "reuses": 0,
-          "creates": 195
+          "creates": 198
         }
       },
       "cache": {
-        "stored": 428,
-        "pending": 30,
-        "bytesEst": 836115,
+        "stored": 832,
+        "pending": 0,
+        "bytesEst": 1616352,
         "evictions": 0,
-        "lastAccessTracked": 458,
+        "lastAccessTracked": 832,
         "maxEntries": 20000
       },
       "meshPool": {
@@ -233,7 +233,7 @@
     }
   ],
   "errors": [],
-  "commitSha": "8b6df49ce1b92bf612e55f3f81699de65555fc94",
+  "commitSha": "ab225ade1d98ce5c4b4462727b25c4afea288fba",
   "worktreeDirty": true,
   "wasmSha": "5de2741b84d4880608f6c0ee7ebd4c08918b910e06bcdb417dafd1cde381708b"
 }

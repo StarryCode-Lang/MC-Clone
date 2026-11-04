@@ -21,7 +21,10 @@ import {
   IT_NETHER_WART, IT_POTION_AWKWARD, IT_POTION_HEAL, IT_POTION_HEAL_II, IT_POTION_POISON, IT_POTION_POISON_EXT,
   IT_POTION_POISON_II, IT_POTION_REGEN, IT_POTION_REGEN_EXT, IT_POTION_REGEN_II, IT_POTION_SPEED,
   IT_POTION_SPEED_EXT, IT_POTION_SPEED_II, IT_POTION_STRENGTH, IT_POTION_STRENGTH_EXT, IT_POTION_STRENGTH_II,
-  IT_POTION_WEAKNESS, IT_POTION_WEAKNESS_EXT, IT_REDSTONE, IT_SPLASH_POISON, IT_SPIDER_EYE, IT_SUGAR, IT_WATER_BOTTLE,
+  IT_POTION_WEAKNESS, IT_POTION_WEAKNESS_EXT, IT_REDSTONE,
+  IT_SPLASH_HEAL, IT_SPLASH_POISON, IT_SPLASH_POISON_EXT, IT_SPLASH_POISON_II, IT_SPLASH_REGEN,
+  IT_SPLASH_SPEED, IT_SPLASH_STRENGTH, IT_SPLASH_WEAKNESS, IT_SPLASH_WEAKNESS_EXT,
+  IT_SPIDER_EYE, IT_SUGAR, IT_WATER_BOTTLE,
 } from './blocks';
 
 /** 单次酿造时长（秒）：官方 400 tick = 20 秒。 */
@@ -29,13 +32,16 @@ export const BREW_SECONDS = 20;
 /** 1 份烈焰粉可支持的酿造次数（官方 20）。 */
 export const BREW_FUEL_USES = 20;
 
-/** 可放入瓶位的物品（水瓶与各类药水）。 */
+/** 可放入瓶位的物品（水瓶与各类药水，含喷溅型 —— 官方喷溅也可作修饰底液）。 */
 export const BOTTLE_ITEMS: ReadonlySet<number> = new Set([
   IT_WATER_BOTTLE, IT_POTION_AWKWARD, IT_POTION_HEAL, IT_POTION_REGEN,
   IT_POTION_SPEED, IT_POTION_STRENGTH, IT_POTION_POISON, IT_SPLASH_POISON, IT_POTION_WEAKNESS,
   // D89 药水修饰产物（长效 / 强效）同样可入瓶继续修饰
   IT_POTION_SPEED_EXT, IT_POTION_STRENGTH_EXT, IT_POTION_REGEN_EXT, IT_POTION_POISON_EXT, IT_POTION_WEAKNESS_EXT,
   IT_POTION_HEAL_II, IT_POTION_SPEED_II, IT_POTION_STRENGTH_II, IT_POTION_REGEN_II, IT_POTION_POISON_II,
+  // D93 喷溅全链（官方 Splash Potion：任意药水 + 火药；喷溅可继续修饰）
+  IT_SPLASH_SPEED, IT_SPLASH_HEAL, IT_SPLASH_REGEN, IT_SPLASH_STRENGTH, IT_SPLASH_WEAKNESS,
+  IT_SPLASH_POISON_EXT, IT_SPLASH_POISON_II, IT_SPLASH_WEAKNESS_EXT,
 ]);
 
 export interface BrewRecipe { from: number; ing: number; to: number }
@@ -66,11 +72,29 @@ export function potionModifierOf(type: number): 'extended' | 'enhanced' | null {
   return POTION_MODIFIER_KIND.get(type) ?? null;
 }
 
+/** 基础（饮用型）药水 → 喷溅型（官方 Splash Potion：任意药水 + 火药；D93 全链）。
+ *  剧毒的喷溅版是既有 IT_SPLASH_POISON（D36 就有，见 BREW_RECIPES），不在此表重复。 */
+export const SPLASH_OF: ReadonlyMap<number, number> = new Map([
+  [IT_POTION_SPEED, IT_SPLASH_SPEED],
+  [IT_POTION_HEAL, IT_SPLASH_HEAL],
+  [IT_POTION_REGEN, IT_SPLASH_REGEN],
+  [IT_POTION_STRENGTH, IT_SPLASH_STRENGTH],
+  [IT_POTION_WEAKNESS, IT_SPLASH_WEAKNESS],
+]);
+
+/** 喷溅型修饰（D93）：官方喷溅同样吃红石/荧石；边界与饮用型一致 ——
+ *  喷溅剧毒可延长/增强、喷溅虚弱可延长不可增强、喷溅治疗（瞬间）不可延长。 */
+export const SPLASH_MODIFIERS: ReadonlyArray<{ base: number; extended?: number; enhanced?: number }> = [
+  { base: IT_SPLASH_POISON, extended: IT_SPLASH_POISON_EXT, enhanced: IT_SPLASH_POISON_II },
+  { base: IT_SPLASH_WEAKNESS, extended: IT_SPLASH_WEAKNESS_EXT },
+];
+
 /** 纯函数：基础药水 + 修饰材料 → 修饰后药水（无对应修饰 → null，材料不消耗）。
- *  表里只列**基础**药水，所以「长效 + 荧石」「强效 + 红石」自动返回 null —— 即官方互斥语义。 */
+ *  表里只列**基础**药水（饮用型 POTION_MODIFIERS + 喷溅型 SPLASH_MODIFIERS），
+ *  所以「长效 + 荧石」「强效 + 红石」自动返回 null —— 即官方互斥语义。 */
 export function brewModifierResult(from: number, ing: number): number | null {
   if (ing !== IT_REDSTONE && ing !== IT_GLOWSTONE_DUST) return null;
-  const m = POTION_MODIFIERS.find(x => x.base === from);
+  const m = POTION_MODIFIERS.find(x => x.base === from) ?? SPLASH_MODIFIERS.find(x => x.base === from);
   if (!m) return null;
   return ing === IT_REDSTONE ? (m.extended ?? null) : (m.enhanced ?? null);
 }
@@ -86,6 +110,13 @@ export const BREW_RECIPES: readonly BrewRecipe[] = [
   { from: IT_POTION_AWKWARD, ing: IT_SPIDER_EYE, to: IT_POTION_POISON },
   { from: IT_POTION_AWKWARD, ing: IT_FERMENTED_SPIDER_EYE, to: IT_POTION_WEAKNESS },
   { from: IT_POTION_POISON, ing: IT_GUNPOWDER, to: IT_SPLASH_POISON },
+  // —— D93 喷溅全链：官方「任意药水 + 火药 = 对应喷溅型」（Splash_of 展开）——
+  ...[...SPLASH_OF.entries()].map(([base, splash]) => ({ from: base, ing: IT_GUNPOWDER, to: splash }) as BrewRecipe),
+  // D93 喷溅修饰（红石延长 / 荧石增强，边界与饮用型一致）
+  ...SPLASH_MODIFIERS.flatMap(m => [
+    ...(m.extended !== undefined ? [{ from: m.base, ing: IT_REDSTONE, to: m.extended } as BrewRecipe] : []),
+    ...(m.enhanced !== undefined ? [{ from: m.base, ing: IT_GLOWSTONE_DUST, to: m.enhanced } as BrewRecipe] : []),
+  ]),
   // —— D89 药水修饰：红石粉延长 / 荧石粉增强（展开自 POTION_MODIFIERS，保证表与规则一致）——
   ...POTION_MODIFIERS.flatMap(m => [
     ...(m.extended !== undefined ? [{ from: m.base, ing: IT_REDSTONE, to: m.extended } as BrewRecipe] : []),

@@ -22,7 +22,7 @@ import {
   IT_GOLD_CHESTPLATE, IT_GOLD_HELMET, IT_GOLD_INGOT, IT_GOLD_LEGGINGS, IT_HELMET, IT_HOE_W,
   IT_IRON_BOOTS, IT_IRON_INGOT, IT_IRON_LEGGINGS, IT_LEATHER, IT_LEATHER_BOOTS, IT_LEATHER_CHESTPLATE,
   IT_LEATHER_HELMET, IT_LEATHER_LEGGINGS, IT_PICK_D, IT_PICK_G, IT_PICK_I, IT_PICK_S, IT_PICK_W,
-  IT_ROD, IT_SHEARS, IT_SHOVEL_D, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W,
+  IT_ROD, IT_SHEARS, IT_SHIELD, IT_SHOVEL_D, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W,
   IT_CROSSBOW, IT_SWORD_D, IT_SWORD_G, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, PLANKS,
 } from './blocks';
 
@@ -60,7 +60,7 @@ export const ENCHANTS: readonly EnchantDef[] = [
   { id: ENCH_SHARPNESS, key: 'sharpness', zh: '锋利', en: 'Sharpness', max: 5, weight: 10, kinds: ['sword', 'axe'] },
   { id: ENCH_EFFICIENCY, key: 'efficiency', zh: '效率', en: 'Efficiency', max: 5, weight: 10, kinds: ['pick', 'shovel', 'axe', 'hoe', 'shears'] },
   { id: ENCH_PROTECTION, key: 'protection', zh: '保护', en: 'Protection', max: 4, weight: 10, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
-  { id: ENCH_UNBREAKING, key: 'unbreaking', zh: '耐久', en: 'Unbreaking', max: 3, weight: 5, kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'helmet', 'chestplate', 'leggings', 'boots'] },
+  { id: ENCH_UNBREAKING, key: 'unbreaking', zh: '耐久', en: 'Unbreaking', max: 3, weight: 5, kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'rod', 'crossbow', 'shield', 'helmet', 'chestplate', 'leggings', 'boots'] },
   // 时运：镐/锹/斧/锄（官方 primary: Pickaxe/Shovel/Axe/Hoe）；上限 III、权重 2。
   { id: ENCH_FORTUNE, key: 'fortune', zh: '时运', en: 'Fortune', max: 3, weight: 2, kinds: ['pick', 'shovel', 'axe', 'hoe'] },
   // 精准采集：同上四种工具（Shears 仅基岩版可经书获得，不纳入）；上限 I、权重 1。
@@ -69,7 +69,7 @@ export const ENCHANTS: readonly EnchantDef[] = [
   { id: ENCH_LOOTING, key: 'looting', zh: '抢夺', en: 'Looting', max: 3, weight: 2, kinds: ['sword'] },
   // 经验修补：一切有耐久的物品（官方 "any item with durability"）；上限 I、权重 2。
   { id: ENCH_MENDING, key: 'mending', zh: '经验修补', en: 'Mending', max: 1, weight: 2,
-    kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'helmet', 'chestplate', 'leggings', 'boots'] },
+    kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'rod', 'crossbow', 'shield', 'helmet', 'chestplate', 'leggings', 'boots'] },
   // —— Day15+24 战斗附魔 ——
   { id: ENCH_FIRE_ASPECT, key: 'fireAspect', zh: '火附加', en: 'Fire Aspect', max: 2, weight: 2, kinds: ['sword'] },
   { id: ENCH_KNOCKBACK, key: 'knockback', zh: '击退', en: 'Knockback', max: 2, weight: 5, kinds: ['sword'] },
@@ -128,6 +128,8 @@ const ENCHANTABILITY: ReadonlyMap<number, number> = new Map<number, number>([
   [IT_CROSSBOW, 1],
   // 钓鱼竿：附魔能力 1（官方与弓同为 1；D63）
   [IT_ROD, 1],
+  // 盾牌：附魔能力 1（官方 Shield Enchantability = 1；D95）
+  [IT_SHIELD, 1],
   // 护甲（皮革 15 / 铁 9 / 金 25 / 钻石 10）
   [IT_LEATHER_HELMET, 15], [IT_LEATHER_CHESTPLATE, 15], [IT_LEATHER_LEGGINGS, 15], [IT_LEATHER_BOOTS, 15],
   [IT_HELMET, 9], [IT_CHESTPLATE, 9], [IT_IRON_LEGGINGS, 9], [IT_IRON_BOOTS, 9],

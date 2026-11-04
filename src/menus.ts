@@ -8,12 +8,13 @@ import { T, _setFovBase, _setLang, applySettings, effRes, lang, muted, saveSetti
 import { ensureSmaa, setSmaa } from './render';
 import { BOOKSHELF, BRICKS, COAL_ORE, COBBLE, COPPER_BLOCK, COPPER_ORE, DIAMOND_ORE, DIRT, EMERALD_BLOCK, EMERALD_ORE, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, GRAVEL, ICE, IRON_ORE, ITEMS, LEAVES, LOG, PLANKS, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, TALL_GRASS, WOOL_BLUE, WOOL_RED, WOOL_WHITE, isBlockItem, isItem } from './blocks';
 import { selIdx, slots } from './inventory';
-import { lockPointer } from './input';
+import { lockPointer, releaseGameInput } from './input';
 import { FANTASY_WORLD } from './config';
 import { clearSave, exportWorldBackup, hasSave, importWorldBackup } from './save';
 import { IS_TOUCH_DEVICE } from './device';
 import { DIFF_EASY, DIFF_HARD, DIFF_NORMAL, DIFF_PEACEFUL, DIFF_LABELS, difficulty, setDifficulty } from './mobrules';
 import { showToast } from './creative';
+import { ACHIEVEMENTS, unlocked } from './achievements';
 
 
 /* ============================================================
@@ -290,3 +291,40 @@ export const WOODY = new Set([LOG, PLANKS, BOOKSHELF]);
 export const SOFTY = new Set([DIRT, SAND, GRAVEL, GRASS, GRASS_SWAMP, GRASS_JUNGLE, SNOW]);
 export const SHEARY = new Set([LEAVES, WOOL_WHITE, WOOL_RED, WOOL_BLUE, TALL_GRASS]); // 剪刀高效处理植物/羊毛
 export function heldItem() { const s = slots[selIdx]; return s && isItem(s.type) && !isBlockItem(s.type) ? ITEMS[s.type] : null; }
+
+
+/* ============================================================
+   成就页（D98）：只读面板，L 键开关（E / Esc 关闭）
+============================================================ */
+let achvEl: HTMLElement | null = null;
+export let achvOpen = false;
+function renderAchv(): string {
+  const done = ACHIEVEMENTS.filter(a => unlocked.has(a.id)).length;
+  const rows = ACHIEVEMENTS.map(a => {
+    const got = unlocked.has(a.id);
+    const name = lang === 'en' ? a.en : a.zh;
+    return '<div style="opacity:' + (got ? 1 : 0.35) + ';margin:2px 0;">' + (got ? '✔' : '✖') + ' <b>' + name + '</b>' + (got ? '' : ' — ???') + '</div>';
+  }).join('');
+  const title = lang === 'en' ? ('Achievements (' + done + '/' + ACHIEVEMENTS.length + ')') : ('成就（' + done + '/' + ACHIEVEMENTS.length + '）');
+  return '<div style="font-weight:700;margin-bottom:8px;">' + title + '</div>' + rows +
+    '<div style="margin-top:8px;opacity:0.6;">' + (lang === 'en' ? 'E / Esc to close' : 'E / Esc 关闭') + '</div>';
+}
+export function openAchvPanel(): void {
+  if (achvOpen) return;
+  if (!achvEl) {
+    achvEl = document.createElement('div');
+    achvEl.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:420px;max-height:70vh;overflow-y:auto;background:rgba(20,20,28,0.92);border:2px solid #6a6a78;border-radius:8px;padding:14px 18px;color:#e8e8f0;font:13px/1.7 sans-serif;z-index:30;display:none;';
+    document.body.appendChild(achvEl);
+  }
+  achvEl.innerHTML = renderAchv();
+  achvEl.style.display = 'block';
+  achvOpen = true;
+  releaseGameInput(false);
+}
+export function closeAchvPanel(): void {
+  if (!achvOpen || !achvEl) return;
+  achvEl.style.display = 'none';
+  achvOpen = false;
+  lockPointer();
+}
+export function toggleAchvPanel(): void { if (achvOpen) closeAchvPanel(); else openAchvPanel(); }

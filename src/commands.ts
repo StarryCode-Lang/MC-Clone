@@ -17,6 +17,7 @@ import { gameRules } from './config';
 import { statsText } from './stats';
 import { _setWeather } from './weather';
 import { addEffect, clearEffects } from './effects';
+import { setDifficulty } from './mobrules';
 import { spawnMobAt } from './entities';
 import { locateStructure } from './worldgen';
 
@@ -129,6 +130,13 @@ export function executeCommand(line: string): CmdResult {
   }
   // —— 命令 II（D87）——
   if (cmd === 'seed') return { ok: true, msg: `seed = ${SEED}` };
+  if (cmd === 'difficulty') {
+    const d = (args[0] ?? '').toLowerCase();
+    const map: Record<string, number> = { peaceful: 0, easy: 1, normal: 2, hard: 3 };
+    if (!(d in map)) return { ok: false, msg: 'difficulty: peaceful / easy / normal / hard' };
+    setDifficulty(map[d]);
+    return { ok: true, msg: 'difficulty = ' + d };
+  }
   if (cmd === 'summon') {
     const type = (args[0] ?? '').toLowerCase();
     if (!SUMMONABLE.has(type)) return { ok: false, msg: T('cmdSummon').replace('{0}', [...SUMMONABLE].join(' / ')) };

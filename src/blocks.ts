@@ -172,6 +172,12 @@ export const IT_POTION_REGEN_II = 325, IT_POTION_POISON_II = 326;
 // —— D89 弩 + 绊线钩（官方 Crossbow / Tripwire Hook；弩耐久 465、蓄力 1.25s）——
 // 绊线钩本批只做「物品 + 配方」（官方是方块，绊线电路未实现 —— 边界见 docs/minecraft-alignment.md）。
 export const IT_CROSSBOW = 327, IT_TRIPWIRE_HOOK = 328;
+// —— D93 酿造 III（官方 Splash Potion 全链）+ 烟花火箭（官方 Firework Rocket）——
+// 喷溅版与对应饮用型同效果（官方 Splash 页效果表）；喷溅剧毒走修饰链（延长/强效），
+// 喷溅虚弱可延长不可增强（与饮用型同边界）。喷溅型不可饮用（官方只能投掷）。
+export const IT_SPLASH_SPEED = 329, IT_SPLASH_HEAL = 330, IT_SPLASH_REGEN = 331, IT_SPLASH_STRENGTH = 332;
+export const IT_SPLASH_WEAKNESS = 333, IT_SPLASH_POISON_EXT = 334, IT_SPLASH_POISON_II = 335, IT_SPLASH_WEAKNESS_EXT = 336;
+export const IT_FIREWORK_ROCKET = 337; // 烟花火箭：纸 + 火药合成；右键垂直发射 + 弩弹药（D94）
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -402,7 +408,8 @@ export const ITEMS: Record<number, ItemDefinition> = {
     effects: [{ id: 'speed', chance: 1, seconds: 180, amp: 0 }] }, // 官方速度 I 3:00
   [IT_POTION_STRENGTH]: { name: '力量药水', en: 'Potion of Strength', kind: 'potionStrength', col: 0x932423, noMine: true, maxStack: 1, food: 0, sat: 0,
     effects: [{ id: 'strength', chance: 1, seconds: 180, amp: 0 }] }, // 官方力量 I 3:00
-  [IT_SPLASH_POISON]: { name: '喷溅型剧毒', en: 'Splash Potion of Poison', kind: 'potionSplash', col: 0x4e9331, noMine: true, maxStack: 1 },
+  [IT_SPLASH_POISON]: { name: '喷溅型剧毒', en: 'Splash Potion of Poison', kind: 'potionSplash', col: 0x4e9331, noMine: true, maxStack: 1,
+    effects: [{ id: 'poison', chance: 1, seconds: 45, amp: 0 }] }, // D93 起落地效果统一读本表（女巫投掷同源）
   // —— D62 酿造链：下界疣 / 烈焰粉（燃料 + 力量材料）/ 粗制的药水 / 剧毒药水 ——
   [IT_NETHER_WART]: { name: '下界疣', en: 'Nether Wart', kind: 'wart', col: 0x8c1a1a, noMine: true },
   [IT_BLAZE_POWDER]: { name: '烈焰粉', en: 'Blaze Powder', kind: 'blazePowder', col: 0xf0a020, noMine: true },
@@ -447,6 +454,25 @@ export const ITEMS: Record<number, ItemDefinition> = {
   // —— D89 弩 + 绊线钩（官方 Crossbow / Tripwire Hook，2026-11 实抓）——
   [IT_CROSSBOW]: { name: '弩', en: 'Crossbow', kind: 'crossbow', col: 0x9a7a4a, noMine: true, maxStack: 1, durability: 465 }, // 官方 JE 耐久 465
   [IT_TRIPWIRE_HOOK]: { name: '绊线钩', en: 'Tripwire Hook', kind: 'tripwireHook', col: 0x9a8a6a, noMine: true }, // 官方可堆叠 64
+  // —— D93 喷溅药水全链（效果表与对应饮用型逐项一致；全部不可饮用，只可投掷）——
+  [IT_SPLASH_SPEED]: { name: '喷溅型速度药水', en: 'Splash Potion of Swiftness', kind: 'splashSpeed', col: 0x7cafc6, noMine: true, maxStack: 1,
+    effects: [{ id: 'speed', chance: 1, seconds: 90, amp: 0 }] },
+  [IT_SPLASH_HEAL]: { name: '喷溅型治疗药水', en: 'Splash Potion of Healing', kind: 'splashHeal', col: 0xf82423, noMine: true, maxStack: 1,
+    effects: [{ id: 'heal', chance: 1, seconds: 0, amp: 0 }] }, // 官方瞬间 4 点
+  [IT_SPLASH_REGEN]: { name: '喷溅型再生药水', en: 'Splash Potion of Regeneration', kind: 'splashRegen', col: 0xcd5cab, noMine: true, maxStack: 1,
+    effects: [{ id: 'regeneration', chance: 1, seconds: 45, amp: 0 }] },
+  [IT_SPLASH_STRENGTH]: { name: '喷溅型力量药水', en: 'Splash Potion of Strength', kind: 'splashStrength', col: 0x932423, noMine: true, maxStack: 1,
+    effects: [{ id: 'strength', chance: 1, seconds: 90, amp: 0 }] },
+  [IT_SPLASH_WEAKNESS]: { name: '喷溅型虚弱药水', en: 'Splash Potion of Weakness', kind: 'splashWeakness', col: 0x484d56, noMine: true, maxStack: 1,
+    effects: [{ id: 'weakness', chance: 1, seconds: 90, amp: 0 }] },
+  [IT_SPLASH_POISON_EXT]: { name: '喷溅型长效剧毒', en: 'Splash Potion of Poison (Extended)', kind: 'splashPoisonExt', col: 0x4e9331, noMine: true, maxStack: 1,
+    effects: [{ id: 'poison', chance: 1, seconds: 90, amp: 0 }] },
+  [IT_SPLASH_POISON_II]: { name: '喷溅型强效剧毒', en: 'Splash Potion of Poison II', kind: 'splashPoisonII', col: 0x4e9331, noMine: true, maxStack: 1,
+    effects: [{ id: 'poison', chance: 1, seconds: 21.6, amp: 1 }] },
+  [IT_SPLASH_WEAKNESS_EXT]: { name: '喷溅型长效虚弱', en: 'Splash Potion of Weakness (Extended)', kind: 'splashWeaknessExt', col: 0x484d56, noMine: true, maxStack: 1,
+    effects: [{ id: 'weakness', chance: 1, seconds: 240, amp: 0 }] },
+  // 烟花火箭（D93）：纸+火药合成；右键垂直升空 + 尾迹 + 顶点多色爆裂；弩可发射（D94）
+  [IT_FIREWORK_ROCKET]: { name: '烟花火箭', en: 'Firework Rocket', kind: 'firework', col: 0xd8d8e8, noMine: true, maxStack: 1 },
   // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——
   // 官方数值出处：minecraft.wiki/w/Beetroot（甜菜根恢复 1 饥饿 / 0.4 饱和度）、
   // /w/Melon（西瓜片恢复 2 饥饿 / 1.2 饱和度）、/w/Sugar、/w/Paper。

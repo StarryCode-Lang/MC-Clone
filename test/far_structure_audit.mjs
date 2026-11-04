@@ -91,7 +91,7 @@ try {
       _setCreative(true);_setFlying(true);_setDead(false);_setFallDist(0);
       player.health=20;player.pos.set(${x},${y},${z});player.vel.set(0,0,0);player.yaw=${yaw};player.pitch=-0.16;return true
     })()`);
-    await pause(2000);
+    await pause(800); // 精简：2s→0.8s
     // 等 9×9 核心区收敛（软件渲染下每帧 200ms，固定等待不够用）
     const settleDeadline = Date.now() + (software ? 120000 : 30000);
     let coreLeft = 81;
@@ -100,7 +100,7 @@ try {
       if (coreLeft === 0) break;
       await pause(1000);
     }
-    await pause(1500);
+    await pause(600); // 精简：1.5s→0.6s
     const metrics = await evaluate(`(async()=>{
       const {renderer,scene,camera}=await import('/src/render.ts');
       const {chunks,ckey}=await import('/src/world.ts');

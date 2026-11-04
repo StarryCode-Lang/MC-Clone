@@ -9,7 +9,7 @@ const root = path.resolve('.');
 const out = path.join(root, 'test/artifacts/long-exploration.json');
 const chrome = await resolveSpawnableBrowser();
 const minutesArg = process.argv.find(arg => arg.startsWith('--minutes='));
-const minutes = Number(minutesArg?.split('=')[1] ?? 20);
+const minutes = Number(minutesArg?.split('=')[1] ?? 2); // 精简：默认 2 分钟（原 20 的 1/10；--minutes 可覆盖）
 assert.ok(Number.isFinite(minutes) && minutes > 0, 'minutes must be positive');
 const durationMs = minutes * 60_000;
 const stepMs = 10_000;

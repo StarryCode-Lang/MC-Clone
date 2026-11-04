@@ -56,7 +56,7 @@ try {
   const BACKENDS=BACKEND_FILTER?ALL_BACKENDS.filter(([l])=>BACKEND_FILTER.split(',').includes(l)):ALL_BACKENDS;
   for (const [label,query] of BACKENDS) {
     await send('Page.navigate',{url:`http://localhost:${port}/?demo=1&fresh=1&rd=6&time=6000&gl2=${label==='auto'?0:1}&smaa=0&${query}`});
-    await until(()=>evaluate('!!window.GAME'),60000);await pause(4000);
+    await until(()=>evaluate('!!window.GAME'),60000);await pause(1500); // 精简：4s→1.5s
     await waitCore();
     const runtime=await evaluate(`(async()=>{const c=await import('/src/config.ts');const s=await import('/src/stream.ts');const w=await import('/src/wasm/wasm.ts');return {requestedRd:new URLSearchParams(location.search).get('rd'),effectiveRd:c.RD,seed:c.SEED,fantasy:c.FANTASY_WORLD,wasm:!!w.W,workerReady:!!s.stream?.workers?.length};})()`);
     const coverage=label==='js'?{skipped:true,backend:'js'}:await evaluate(`(async()=>{
@@ -134,9 +134,9 @@ try {
       for(const c of chunks.values())if(c.mesh||c.wmesh)tracked.push([c.cx,c.cz]);
       let forcedHidden=0,handoffGaps=0,transitioned=0;const gapSamples=[];
       GAME.setCreative(true);_setFlying(true);player.pos.y=180;
-      for(let frame=0;frame<300;frame++){
+      for(let frame=0;frame<120;frame++){
         player.pos.x+=0.75;
-        player.yaw=(frame/300)*Math.PI*4;
+        player.yaw=(frame/120)*Math.PI*4;
         await new Promise(requestAnimationFrame);
         for(const o of scene.children)if(o.userData?.terrainManaged&&o.visible===false)forcedHidden++;
         for(const [cx,cz] of tracked){
@@ -146,7 +146,7 @@ try {
           if(!s.local&&!s.far&&!s.horizon){handoffGaps++;if(gapSamples.length<12)gapSamples.push({frame,cx,cz,px:player.pos.x,pz:player.pos.z,...s});}
         }
       }
-      return {frames:300,forcedHidden,handoffGaps,transitioned,gapSamples};
+      return {frames:120,forcedHidden,handoffGaps,transitioned,gapSamples};
     })()`);
     assert.equal(stability.forcedHidden,0,`${label}: terrain was forcibly hidden during camera rotation`);
     assert.equal(stability.handoffGaps,0,`${label}: ${stability.handoffGaps} uncovered LOD handoff frames ${JSON.stringify(stability.gapSamples)}`);

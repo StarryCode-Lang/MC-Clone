@@ -5,7 +5,7 @@
  */
 import {
   BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
-  isRedstonePart, isLever, isButton, RS_LAMP_LIT, TNT, NOTE_BLOCK, DOOR_IRON_OPEN, rsSourcePower,
+  isRedstonePart, isLever, isButton, RS_LAMP_LIT, RS_LAMP, RS_TORCH, RS_TORCH_OFF, TNT, NOTE_BLOCK, DOOR_IRON_OPEN, rsSourcePower,
   leverToggled, buttonPressed, buttonReleased,
 } from './blocks';
 import { getBlock, setBlock } from './world';
@@ -46,8 +46,14 @@ let applying = false;
 let clockGuard = 0;
 /** 按下中的按钮 → 剩余秒数。 */
 const buttonTimers = new Map<number, number>();
+/** 红石时钟（秒；官方 60 game ticks = 3s 的烧毁窗口计时基准）。 */
+let rsClock = 0;
+/** 红石火把最近熄灭时刻（官方 Redstone Torch burnout：60 ticks 内熄灭 8 次 → 烧毁消失）。 */
+const torchOffTimes = new Map<number, number[]>();
+/** 灯熄灭延迟队列（官方 Redstone Lamp：点亮瞬时、熄灭 4 tick = 0.2s 延迟）→ 到期时刻。 */
+const lampOffQueue = new Map<number, number>();
 /** 诊断计数（autotest / 长测可读）。 */
-export const redstoneStats = { updates: 0, changes: 0, passes: 0, overflow: 0, oscillations: 0 };
+export const redstoneStats = { updates: 0, changes: 0, passes: 0, overflow: 0, oscillations: 0, burnouts: 0 };
 globalThis.__mcRedstone = redstoneStats;
 
 /** 世界改动钩子（world.setBlock 调用）：只登记红石相关格的网络重算。 */
@@ -89,7 +95,25 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
         else if (buttonTimers.has(c.k)) buttonTimers.delete(c.k);
       }
       if (!changes.length) break;
-      for (const ch of changes) { setBlock(ch.x, ch.y, ch.z, ch.to); redstoneStats.changes++; }
+      for (const ch of changes) {
+        // 灯熄灭延迟（D97：官方 Redstone Lamp 点亮瞬时、熄灭 4 tick 延迟）→ 排队到期再落
+        if (ch.from === RS_LAMP_LIT && ch.to === RS_LAMP) { lampOffQueue.set(rsKey(ch.x, ch.y, ch.z), rsClock + 0.2); continue; }
+        setBlock(ch.x, ch.y, ch.z, ch.to);
+        redstoneStats.changes++;
+        // 火把烧毁（D97：官方 Redstone Torch —— 60 game ticks（3s）内熄灭 8 次即烧毁消失）
+        if (ch.from === RS_TORCH && ch.to === RS_TORCH_OFF) {
+          const k = rsKey(ch.x, ch.y, ch.z);
+          const list = (torchOffTimes.get(k) ?? []).filter(t => rsClock - t < 3);
+          list.push(rsClock);
+          if (list.length >= 8) {
+            torchOffTimes.delete(k);
+            setBlock(ch.x, ch.y, ch.z, 0);
+            redstoneStats.burnouts++;
+            continue;
+          }
+          torchOffTimes.set(k, list);
+        }
+      }
       for (const ch of changes) { if (ch.to === DOOR_IRON_OPEN) achvIronDoor(); }
       changed = true;
       unstable = pass === MAX_PASSES - 1; // 最后一轮仍在变 → 视为振荡（火把钟）
@@ -116,7 +140,17 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
 /** 每帧推进：按钮计时 + 待处理网络（预算 MAX_UPDATES_PER_FRAME 个网络）。 */
 const MAX_UPDATES_PER_FRAME = 8;
 export function updateRedstone(dt: number): void {
+  rsClock += dt;
   updatePlates(dt);
+  // 灯熄灭延迟到期（D97）：落方块并触发邻接重算
+  if (lampOffQueue.size) {
+    for (const [k, due] of lampOffQueue) {
+      if (rsClock < due) continue;
+      lampOffQueue.delete(k);
+      const [x, y, z] = rsUnkey(k);
+      if (getBlock(x, y, z) === RS_LAMP_LIT) { setBlock(x, y, z, RS_LAMP); redstoneStats.changes++; pending.add(k); }
+    }
+  }
   // 按钮计时
   if (buttonTimers.size) {
     for (const [k, left] of buttonTimers) {
@@ -168,6 +202,8 @@ export function pressButton(x: number, y: number, z: number): boolean {
 export function resetRedstoneRuntime(): void {
   pending.clear();
   buttonTimers.clear();
+  torchOffTimes.clear();
+  lampOffQueue.clear();
   applying = false;
   clockGuard = 0;
 }

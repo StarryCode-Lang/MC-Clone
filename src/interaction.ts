@@ -12,14 +12,14 @@ import { blockLoot, canHarvest, miningSeconds } from './mining';
  */
 import * as THREE from 'three';
 import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, _setRestT, _setShieldBlocking, _setShieldBlockT, attackCd, creative, dayTime, lastCreativeBreak, shieldBlockT } from './config';
-import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, CRAFTING_TABLE, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BONE, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_IRON_INGOT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, cropMaxStageOf, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT,
+import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, IT_FIREWORK_ROCKET, CRAFTING_TABLE, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BONE, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_IRON_INGOT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, cropMaxStageOf, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT,
   RS_TORCH, RS_LAMP, LEVER, BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
   isRedstoneDetail, isRedstoneTorch, isLever, isButton, isRedstoneLamp } from './blocks';
 import { getBlock, setBlock } from './world';
 import { pressButton, toggleLever } from './redstone';
 import { openTrading } from './trading';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
-import { spawnArrow, burst, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
+import { spawnArrow, spawnProj, burst, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
 import { player, keys } from './player';
 import { selIdx, slots, selectSlot, swing, swingT, updateHeld, updateHotbar, addItem } from './inventory';
 import { frameItem, frameSupportGone, frameSupportOk, isFrame, popFrame, setFrameItem } from './frames';
@@ -254,9 +254,9 @@ export function tryPlace(hit: PlaceHit | null) {
         }
       }
     }
-    // —— 投掷物：雪球 / 鸡蛋 / 末影珍珠 ——
-    if (it.kind === 'snowball' || it.kind === 'egg' || it.kind === 'pearl' || it.kind === 'potionSplash') {
-      throwProj(it.kind);
+    // —— 投掷物：雪球 / 鸡蛋 / 末影珍珠 / 喷溅药水（D93 起 9 种，kind 前缀 splash*）/ 烟花火箭 ——
+    if (it.kind === 'snowball' || it.kind === 'egg' || it.kind === 'pearl' || it.kind === 'potionSplash' || it.kind.startsWith('splash') || it.kind === 'firework') {
+      throwProj(it.kind === 'potionSplash' ? 'potionSplash' : it.kind.startsWith('splash') ? 'potionSplash' : 'firework', s.type); // 喷溅携带物品 id（落地按表结算）；烟花竖直升空
       consumeSlot(s);
       updateHotbar(); updateHeld(); swing();
     }
@@ -868,12 +868,15 @@ export function fireHeldCrossbow() {
   const held = slots[selIdx];
   const qc = enchLevelOf(held, ENCH_QUICK_CHARGE);
   if (crossbowCharge < crossbowChargeTime(qc)) return; // 未蓄满：保持上弦，不发射也不扣箭
-  // 弹药：创造模式免消耗；生存模式必须有箭（官方：无箭时弩不能发射）
+  // 弹药：创造模式免消耗；生存模式必须有箭或烟花火箭（D94：官方 Crossbow 可装填烟花火箭）。
+  // 箭优先（先找箭，找不到再找烟花）；消耗时记录本发弹药类型。
+  let rocketAmmo = false;
   if (!creative) {
-    const ammo = slots.findIndex(s => s?.type === IT_ARROW && s.count > 0);
+    const ammo = slots.findIndex(s => s && (s.type === IT_ARROW || s.type === IT_FIREWORK_ROCKET) && s.count > 0);
     if (ammo < 0) { crossbowCharge = -1; return; }
     const ammoStack = slots[ammo];
     if (!ammoStack) { crossbowCharge = -1; return; }
+    rocketAmmo = ammoStack.type === IT_FIREWORK_ROCKET;
     if (--ammoStack.count === 0) slots[ammo] = null;
     updateHotbar(); markSaveDirty();
   }
@@ -890,6 +893,14 @@ export function fireHeldCrossbow() {
     const ca = Math.cos(ang), sa = Math.sin(ang);
     const dx = d.x * ca + d.z * sa;
     const dz = -d.x * sa + d.z * ca;
+    if (rocketAmmo) {
+      // D94 烟花弹：沿准星水平飞行 2s 后爆裂（AoE 5 点 + 击退；官方烟花弹伤害随火药数，本项目固定）
+      spawnProj('firework',
+        player.pos.x + dx * 0.7, player.pos.y + EYE - 0.05, player.pos.z + dz * 0.7,
+        dx * 26 + player.vel.x * 0.4, d.y * 26 + 1.5, dz * 26 + player.vel.z * 0.4,
+        false, IT_FIREWORK_ROCKET, 5);
+      continue;
+    }
     spawnArrow(
       player.pos.x + dx * 0.7, player.pos.y + EYE - 0.05, player.pos.z + dz * 0.7,
       dx * sp + player.vel.x * 0.4, d.y * sp + 2.0, dz * sp + player.vel.z * 0.4,

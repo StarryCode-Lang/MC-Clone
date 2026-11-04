@@ -6,7 +6,7 @@ import { isPlant } from './blocks';
  */
 import * as THREE from 'three';
 import { EYE, PH, PW, curBright, reducedMotion } from './config';
-import { CANDLE, TORCH, IT_DISC, isBlockItem, isItem, isTorch } from './blocks';
+import { CANDLE, TORCH, IT_DISC, ITEMS, isBlockItem, isItem, isTorch } from './blocks';
 import { tileAvg } from './atlas';
 import { chunks, ckey, getBlock } from './world';
 import { matOpaque, uLightsUniform } from './mesher';
@@ -16,7 +16,7 @@ import { addItem, blockGeo } from './inventory';
 import { killMob, mobs, spawnMobAt } from './entities';
 import { addEffect } from './effects';
 import { camDir } from './interaction';
-import { playTone, sndHurt, sndMobAt } from './audio';
+import { playNoise, playTone, sndHurt, sndMobAt } from './audio';
 import { damage } from './survival';
 
 
@@ -269,13 +269,17 @@ export function updateDrops(dt: number, now: number) {
 
 /* —— 箭矢/投掷物实体：抛物线飞行；箭造成伤害，雪球/鸡蛋/珍珠带专属效果 ——
  * 几何与材质共享，Mesh 池化（箭与投掷物形状不同，各自一套池）。 */
-type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash';
+type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash' | 'firework';
 interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg: number; life: number; hostile?: boolean; kind?: ProjectileKind; kb?: number; fire?: number;
   /** D89 穿透：剩余可额外穿过的实体数（官方 Piercing：等级 + 1 个实体，命中一个扣 1）。 */
   pierce?: number;
   /** D89：本次射击已命中的生物集合（穿透与多重射击共享；官方：同一支穿透箭不能打同一生物两次，
    *  同一次多重射击对同一生物也只结算一次伤害 —— Java 伤害免疫）。 */
   hits?: Set<unknown>;
+  /** D93：喷溅药水携带的物品 id（落地效果按 ITEMS[payload].effects 结算）；烟花无关。 */
+  payload?: number;
+  /** D93 烟花尾迹计时。 */
+  trailT?: number;
 }
 const arrows: Projectile[] = [];
 export function projectileCount() { return arrows.length; }
@@ -288,6 +292,7 @@ const PROJ_MATS: Record<ProjectileKind, THREE.MeshBasicMaterial> = {
   egg: new THREE.MeshBasicMaterial({ color: 0xe8dcc8 }),
   pearl: new THREE.MeshBasicMaterial({ color: 0x2a8a7a }),
   potionSplash: new THREE.MeshBasicMaterial({ color: 0x4e9331 }),
+  firework: new THREE.MeshBasicMaterial({ color: 0xe8e8f0 }),
 };
 const arrowMeshPool: THREE.Mesh[] = [];
 const projMeshPool: THREE.Mesh[] = [];
@@ -334,21 +339,27 @@ export function spawnArrow(x: number, y: number, z: number, vx: number, vy: numb
   arrows.push(p);
 }
 /** 通用投掷物（D36/D37）：女巫喷溅药水 / 雪傀儡雪球，从任意位置以速度发射。 */
-export function spawnProj(kind: ProjectileKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, hostile = false) {
+export function spawnProj(kind: ProjectileKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, hostile = false, payload?: number, dmg = 0) {
   const m = acquireProjMesh(projMeshPool, PROJ_GEO, PROJ_MATS[kind]);
   m.position.set(x, y, z);
   m.rotation.set(0, 0, 0);
   scene.add(m);
-  arrows.push({ mesh: m, vx, vy, vz, dmg: 0, life: 8, hostile, kind });
+  arrows.push({ mesh: m, vx, vy, vz, dmg, life: kind === 'firework' ? 2 : 8, hostile, kind, payload });
 }
-/* 投掷物：雪球=击退、鸡蛋=1/8 孵小鸡、末影珍珠=落点传送 */
-export function throwProj(kind: ProjectileKind) {
+/* 投掷物：雪球=击退、鸡蛋=1/8 孵小鸡、末影珍珠=落点传送、喷溅=按 payload 落效果、烟花=垂直升空爆裂 */
+export function throwProj(kind: ProjectileKind, payload?: number) {
   const d = camDir();
   const m = acquireProjMesh(projMeshPool, PROJ_GEO, PROJ_MATS[kind]);
   m.position.set(player.pos.x + d.x * 0.7, player.pos.y + EYE - 0.05, player.pos.z + d.z * 0.7);
   m.rotation.set(0, 0, 0);
   scene.add(m);
-  arrows.push({ mesh: m, vx: d.x * 16, vy: d.y * 16 + 2.5, vz: d.z * 16, dmg: 0, life: 8, kind });
+  if (kind === 'firework') {
+    // 官方 Firework Rocket：地面/手持发射 = 竖直升空（带轻微水平散布），约 1.6s 后空中爆裂
+    arrows.push({ mesh: m, vx: (Math.random() - 0.5) * 0.6, vy: 13, vz: (Math.random() - 0.5) * 0.6,
+      dmg: 0, life: 1.6, kind, payload, trailT: 0 });
+  } else {
+    arrows.push({ mesh: m, vx: d.x * 16, vy: d.y * 16 + 2.5, vz: d.z * 16, dmg: 0, life: 8, kind, payload });
+  }
   playTone(300, 0.1, 'square', 0.06, 120);
 }
 export function updateArrows(dt: number) {
@@ -356,7 +367,36 @@ export function updateArrows(dt: number) {
     const a = arrows[i];
     const kind = a.kind || 'arrow';
     a.life -= dt;
-    a.vy -= 20 * dt;
+    if (kind === 'firework') {
+      // 烟花火箭（D93）：无重力推进上升 + 尾迹；life 尽 → 多色爆裂
+      const fp = a.mesh.position;
+      a.trailT = (a.trailT ?? 0) - dt;
+      if (a.trailT <= 0) { a.trailT = 0.07; burst(fp.x, fp.y, fp.z, 0xf0d060); }
+      if (a.life <= 0) {
+        // 官方 Firework Rocket：寿命尽在空中爆裂（多色粒子 + 爆竹声）
+        const colors = [0xf05a5a, 0xf0c040, 0x58c858, 0x58a8f0, 0xd070e8];
+        for (let k = 0; k < 3; k++) burst(fp.x + (Math.random() - 0.5) * 1.6, fp.y + (Math.random() - 0.5) * 1.6, fp.z + (Math.random() - 0.5) * 1.6, colors[(Math.random() * colors.length) | 0]);
+        // D94 弩射烟花弹：爆裂 = AoE 伤害（官方烟花弹伤害随火药数；本项目固定 5 点、半径 3 格）
+        if (a.dmg > 0) {
+          for (const o of mobs) {
+            if (o.dying !== undefined) continue;
+            const d2 = (o.pos.x - fp.x) ** 2 + (o.pos.y + 0.6 - fp.y) ** 2 + (o.pos.z - fp.z) ** 2;
+            if (d2 < 9) {
+              o.health -= a.dmg; o.hurtT = 0.35; o.flee = 3; o.moving = true;
+              const dl = Math.max(0.001, Math.hypot(o.pos.x - fp.x, o.pos.z - fp.z));
+              o.kbx = (o.pos.x - fp.x) / dl * 5; o.kbz = (o.pos.z - fp.z) / dl * 5; o.kbT = 0.4;
+              sndMobAt(o.type, o.pos.x, o.pos.y + 0.6, o.pos.z, 0.6);
+              if (o.health <= 0 && o.dying === undefined) killMob(o);
+            }
+          }
+        }
+        playNoise(0.16, 'lowpass', 500, 0.14);
+        playTone(90, 0.28, 'sawtooth', 0.09, 60);
+        releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
+      }
+    } else {
+      a.vy -= 20 * dt;
+    }
     const p = a.mesh.position;
     const nx = p.x + a.vx * dt, ny = p.y + a.vy * dt, nz = p.z + a.vz * dt;
     // Substep fast projectiles so a 20-block/s arrow cannot skip through a
@@ -384,6 +424,24 @@ export function updateArrows(dt: number) {
         if (Math.random() < 0.125) spawnMobAt(Math.floor(p.x), Math.floor(p.z), 'chicken');
       } else if (kind === 'snowball') {
         burst(p.x, p.y, p.z, 0xeef3fa);
+      } else if (kind === 'firework') {
+        // D94 弩射烟花弹：撞方块提前爆裂（视觉 + AoE，与燃尽同语义）
+        const colors = [0xf05a5a, 0xf0c040, 0x58c858, 0x58a8f0, 0xd070e8];
+        for (let k = 0; k < 3; k++) burst(p.x + (Math.random() - 0.5) * 1.6, p.y + (Math.random() - 0.5) * 1.6, p.z + (Math.random() - 0.5) * 1.6, colors[(Math.random() * colors.length) | 0]);
+        if (a.dmg > 0) {
+          for (const o of mobs) {
+            if (o.dying !== undefined) continue;
+            const d2 = (o.pos.x - p.x) ** 2 + (o.pos.y + 0.6 - p.y) ** 2 + (o.pos.z - p.z) ** 2;
+            if (d2 < 9) {
+              o.health -= a.dmg; o.hurtT = 0.35; o.flee = 3; o.moving = true;
+              const dl = Math.max(0.001, Math.hypot(o.pos.x - p.x, o.pos.z - p.z));
+              o.kbx = (o.pos.x - p.x) / dl * 5; o.kbz = (o.pos.z - p.z) / dl * 5; o.kbT = 0.4;
+              sndMobAt(o.type, o.pos.x, o.pos.y + 0.6, o.pos.z, 0.6);
+              if (o.health <= 0 && o.dying === undefined) killMob(o);
+            }
+          }
+        }
+        playNoise(0.16, 'lowpass', 500, 0.14);
       }
       releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
     }
@@ -435,14 +493,23 @@ export function updateArrows(dt: number) {
             releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
           }
         } else if (kind === 'potionSplash') {
-          // 喷溅药水（D35/D36）：命中 AoE 上毒（2.5 格；官方 Splash Poison 半径近似），
-          // 中毒不致死（官方 Poison：最低留 1 点）
-          for (const o of mobs) {
-            if (o.dying !== undefined) continue;
-            const d2 = (o.pos.x - p.x) ** 2 + (o.pos.y + 0.6 - p.y) ** 2 + (o.pos.z - p.z) ** 2;
-            if (d2 < 6.25) { o.poisonT = 12; o.flee = 2.5; o.moving = true; }
+          // 喷溅药水（D35-36 / D93 全链）：落地效果按 ITEMS[payload].effects 结算 ——
+          // 剧毒对生物（poisonT + 逃离，上限 12s 不致死，官方 Poison：最低留 1 点）；
+          // 其余效果对玩家 AoE（单人语义；官方喷溅对一切实体）。
+          const defs = a.payload !== undefined ? (ITEMS[a.payload]?.effects ?? []) : [{ id: 'poison', chance: 1, seconds: 45, amp: 0 }];
+          for (const e of defs) {
+            if (e.id === 'poison') {
+              for (const o of mobs) {
+                if (o.dying !== undefined) continue;
+                const d2 = (o.pos.x - p.x) ** 2 + (o.pos.y + 0.6 - p.y) ** 2 + (o.pos.z - p.z) ** 2;
+                if (d2 < 6.25) { o.poisonT = Math.max(o.poisonT ?? 0, 12); o.flee = 2.5; o.moving = true; }
+              }
+            } else {
+              const d2p = (player.pos.x - p.x) ** 2 + (player.pos.y + 0.9 - p.y) ** 2 + (player.pos.z - p.z) ** 2;
+              if (d2p < 6.25) addEffect(e.id, e.seconds, e.amp ?? 0);
+            }
           }
-          burst(p.x, p.y, p.z, 0x4e9331);
+          burst(p.x, p.y, p.z, a.payload !== undefined ? (ITEMS[a.payload]?.col ?? 0x4e9331) : 0x4e9331);
           sndHurt(0.4);
         } else { // 投掷物：仅击退（雪球重击退，珍珠附带传送）
           const kb = kind === 'snowball' ? 5 : 3;

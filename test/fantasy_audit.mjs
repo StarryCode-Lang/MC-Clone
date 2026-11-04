@@ -105,7 +105,7 @@ try {
     await until(() => evaluate('!!window.GAME'));
     await pause(2000);
     await waitCore();
-    await pause(1200);
+    await pause(600); // 精简：1.2s→0.6s
     const metrics = await evaluate(`(async () => {
       const {renderer,scene}=await import('/src/render.ts');
       const {chunks,ckey}=await import('/src/world.ts');

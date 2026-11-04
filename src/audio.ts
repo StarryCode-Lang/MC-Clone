@@ -185,6 +185,14 @@ export function sndMob(type: string, v?: number) {
   else if (type === 'chicken') { playTone(640, 0.07, 'square', vol * 0.7); setTimeout(() => playTone(560, 0.08, 'square', vol * 0.6), 110); }
   else if (type === 'villager') playTone(210, 0.24, 'triangle', vol, 158);
   else if (type === 'creeper') playNoise(vol * 2.4, 'highpass', 2800, 0.5, 1.2, 900); // 点燃嘶嘶（官方 hiss：白噪声拉高）
+  // —— D96 第三轮新生物音色（官方 Sound 事件近似；触发点已在 entities 的攻击/受击/驯服处）——
+  else if (type === 'wolf') { playTone(430, 0.16, 'sawtooth', vol * 0.9, 320); setTimeout(() => playTone(380, 0.22, 'sawtooth', vol * 0.7, 280), 130); } // 狼吠（短促双音下探）
+  else if (type === 'cat') { playTone(760, 0.18, 'triangle', vol * 0.8, 640); setTimeout(() => playTone(820, 0.14, 'triangle', vol * 0.6, 700), 150); } // 猫叫（高频上扬）
+  else if (type === 'spider') playNoise(vol * 2.2, 'highpass', 3400, 0.4, 0.9, 1200); // 蜘蛛嘶嘶（比苦力怕尖细）
+  else if (type === 'phantom') { playTone(520, 0.3, 'sawtooth', vol, 380); setTimeout(() => playTone(660, 0.26, 'sawtooth', vol * 0.8, 470), 180); } // 幻翼尖啸（上扬双音）
+  else if (type === 'irongolem') { playTone(110, 0.26, 'square', vol, 78); setTimeout(() => playTone(88, 0.3, 'square', vol * 0.8, 62), 160); } // 铁傀儡低鸣（金属重音下探）
+  else if (type === 'pillager') { playTone(240, 0.14, 'square', vol * 0.8, 180); setTimeout(() => playTone(200, 0.18, 'square', vol * 0.7, 150), 120); } // 掠夺者咕哝
+  else if (type === 'witch') playTone(310, 0.2, 'sawtooth', vol * 0.7, 240); // 女巫咯咯
 }
 /** 位置化的生物叫声：按到听者的距离衰减，超出 16 格直接不发声 */
 export function sndMobAt(type: string, x: number, y: number, z: number, v = 1) {

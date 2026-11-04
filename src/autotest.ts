@@ -1,7 +1,7 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, restT, settings } from './config';
 import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
-  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW } from './blocks';
+  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -1305,7 +1305,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 113 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 114 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1328,6 +1328,8 @@ export function createAutotest(): (() => Promise<void>) | null {
       const applicable = (id0: number): { type: number; dur: number } =>
         (id0 === 0 || id0 === 6 || id0 === 8 || id0 === 9) ? { type: IT_SWORD_W, dur: 59 }
         : (id0 === 10 || id0 === 11 || id0 === 12) ? { type: IT_BOW, dur: 384 }
+        : (id0 === 18 || id0 === 19) ? { type: IT_ROD, dur: 64 } // D63 饵钓/海之眷顾 → 钓鱼竿
+        : (id0 === 20 || id0 === 21 || id0 === 22) ? { type: IT_CROSSBOW, dur: 465 } // D89 快速装填/多重/穿透 → 弩
         : (id0 === 2 || id0 === 13 || id0 === 14 || id0 === 15) ? { type: IT_CHESTPLATE, dur: 240 }
         : id0 === 16 ? { type: IT_IRON_BOOTS, dur: 195 }
         : id0 === 17 ? { type: IT_HELMET, dur: 165 }
@@ -1427,7 +1429,8 @@ export function createAutotest(): (() => Promise<void>) | null {
       const lampLight = getLightRaw(bx + 4, y, bz) & 15;
       const inverterOk = getBlock(bx + 2, y + 1, bz + 1) === RS_TORCH_OFF;
       toggleLever(bx, y, bz);
-      step(8);
+      step(8); // 官方灯熄灭有 0.2s 延迟（D97）——多转几帧让延迟到期
+      step(12);
       const darkOk = getBlock(bx + 4, y, bz) === RS_LAMP && getBlock(bx + 2, y + 1, bz + 1) === RS_TORCH;
       // 石质按钮：按下 → 相邻灯亮；1.17s 后自动弹起 → 灯灭（官方 1s）
       setBlock(bx + 4, y, bz, AIR);

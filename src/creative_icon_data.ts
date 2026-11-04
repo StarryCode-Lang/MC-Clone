@@ -611,7 +611,26 @@ ITEM_MAPS.potionWeaknessExt = ITEM_MAPS.bucket;
 ITEM_MAPS.potionHealII = ITEM_MAPS.bucket; ITEM_MAPS.potionSpeedII = ITEM_MAPS.bucket;
 ITEM_MAPS.potionStrengthII = ITEM_MAPS.bucket; ITEM_MAPS.potionRegenII = ITEM_MAPS.bucket;
 ITEM_MAPS.potionPoisonII = ITEM_MAPS.bucket;
+// D93 喷溅全链：复用瓶形，靠配色区分（与对应饮用型同色）
+ITEM_MAPS.splashSpeed = ITEM_MAPS.bucket; ITEM_MAPS.splashHeal = ITEM_MAPS.bucket;
+ITEM_MAPS.splashRegen = ITEM_MAPS.bucket; ITEM_MAPS.splashStrength = ITEM_MAPS.bucket;
+ITEM_MAPS.splashWeakness = ITEM_MAPS.bucket; ITEM_MAPS.splashWeaknessExt = ITEM_MAPS.bucket;
+ITEM_MAPS.splashPoisonExt = ITEM_MAPS.bucket; ITEM_MAPS.splashPoisonII = ITEM_MAPS.bucket;
 ITEM_MAPS.saddle = ITEM_MAPS.leather;
+ITEM_MAPS.firework = [
+  '............',
+  '....XX......',
+  '...XXXX.....',
+  '...XooX.R...',
+  '...XooX..G..',
+  '...XXXX.B...',
+  '...XooX.....',
+  '...XooX.....',
+  '...XooX..o..',
+  '...XXXX.....',
+  '....XX......',
+  '............',
+];
 ITEM_MAPS.redstone = ITEM_MAPS.glowDust;
 ITEM_MAPS.gunpowder = ITEM_MAPS.glowDust;
 ITEM_MAPS.disc = ITEM_MAPS.gem;
@@ -767,6 +786,12 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   potionHeal: { X: '#f82423', x: '#ff8080' }, potionRegen: { X: '#cd5cab', x: '#e8a0d8' },
   potionSpeed: { X: '#7cafc6', x: '#a8d0e0' }, potionStrength: { X: '#932423', x: '#c06060' },
   potionSplash: { X: '#4e9331', x: '#80c060' }, potionWeakness: { X: '#484d56', x: '#7a828c' },
+  /* D93 喷溅全链配色（与饮用型同色） */
+  splashSpeed: { X: '#7cafc6', x: '#a8d0e0' }, splashHeal: { X: '#f82423', x: '#ff8080' },
+  splashRegen: { X: '#cd5cab', x: '#e8a0d8' }, splashStrength: { X: '#932423', x: '#c06060' },
+  splashWeakness: { X: '#484d56', x: '#7a828c' }, splashWeaknessExt: { X: '#5a626c', x: '#8a929c' },
+  splashPoisonExt: { X: '#4e9331', x: '#80c060' }, splashPoisonII: { X: '#3a7a24', x: '#68a850' },
+  firework: { X: '#d8d8e8', x: '#f4f4fa', R: '#c05a5a', G: '#5a8a4a', B: '#5a6ac0', o: '#a0a0b0' },
   /* —— 第三轮 30 天（D63+）：盾/拴绳/奶桶/蜘蛛眼/发酵蛛眼/画 —— */
   shield: { X: '#8a8a92', x: '#b8b8c0', O: '#5a3a1a', o: '#9a6b39' },
   lead: { X: '#6a6a7a', o: '#d8d8e8' },

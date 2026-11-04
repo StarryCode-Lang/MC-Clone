@@ -8,6 +8,7 @@ import { spawnDrop } from './fx';
 import { KEY_ALIAS, keys, player } from './player';
 import { selIdx, selectSlot, slots, updateHeld, updateHotbar } from './inventory';
 import { closeInventory, invOpen, openInventory, setCreative, showToast } from './creative';
+import { achvOpen, closeAchvPanel, toggleAchvPanel } from './menus';
 import { openCmdBar } from './commands';
 import { mapOpen, toggleMap, addMapMarker, removeMapMarker, mapMarkers } from './map';
 import { _setPlaceTimer, camDir, fireHeldBow } from './interaction';
@@ -179,6 +180,12 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (code === 'KeyG' && locked) { e.preventDefault(); toggleMap(); return; }
+  // 成就页（D98）：L 键开关（面板打开时 E / Esc 关闭）
+  if (achvOpen) {
+    if (code === 'KeyE' || code === 'Escape') closeAchvPanel();
+    return;
+  }
+  if (code === 'KeyL' && locked) { e.preventDefault(); toggleAchvPanel(); return; }
   if (!locked) return; // 主菜单 / 暂停界面打开时不接受游戏按键
   if (dead) return;
   if (code === 'F5') { e.preventDefault(); _setCamMode((camMode + 1) % 3); showToast(T('view' + camMode)); return; }

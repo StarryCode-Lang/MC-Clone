@@ -169,6 +169,7 @@ const EXPECTED: Array<[number, number]> = [
   [B.IT_SHIELD, 1], [B.IT_GAPPLE, 1], [B.IT_LEAD, 1],
   [B.IT_PAINTING, 1], // D88：画（木棍×8 + 羊毛×1，官方 Painting）
   [B.IT_CROSSBOW, 1], [B.IT_TRIPWIRE_HOOK, 2], // D89：弩 / 绊线钩（官方 Crossbow / Tripwire Hook）
+  [B.IT_FIREWORK_ROCKET, 1], // D93：烟花火箭（纸 + 火药）
 ];
 // 拴绳配方（官方 1.21.90+：线×5）
 {
@@ -198,7 +199,7 @@ const EXPECTED: Array<[number, number]> = [
     && cb[0]!.cost.some(c => c[0] === B.IT_TRIPWIRE_HOOK && c[1] === 1),
     'crossbow recipe: 3 sticks + 2 string + iron ingot + tripwire hook (official)');
 }
-check(RECIPES.length === 113, `recipe count preserved: 113 (…+批F 5+批G 1；D62 药水 -5；D63+ 盾牌/金苹果/拴绳 +3；D89 弩/绊线钩 +2) (got ${RECIPES.length})`);
+check(RECIPES.length === 114, `recipe count preserved: 114 (…+批F 5+批G 1；D62 药水 -5；D63+ 盾牌/金苹果/拴绳 +3；D89 弩/绊线钩 +2；D93 烟花 +1) (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -372,7 +373,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 113, 'recipe book lists every recipe (unlock simplified to all-visible; D63+ 盾牌/金苹果/拴绳 +3; D89 弩/绊线钩 +2)');
+  check(book.count === RECIPES.length && book.count === 114, 'recipe book lists every recipe (unlock simplified to all-visible; D63+ 盾牌/金苹果/拴绳 +3; D89 弩/绊线钩 +2)');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');
