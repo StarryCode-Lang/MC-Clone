@@ -769,4 +769,16 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
   check(FISH.FISHING_TREASURE.includes(B.IT_TRIDENT), 'fishing treasure pool includes trident');
   check(FISH.FISHING_TREASURE.length === 7, 'treasure pool: 6 + trident');
 }
+
+/* —— 第四轮批次 B（D109-113）：女巫官方掉落池补全 / 经验瓶（官方数值对拍）—— */
+{
+  // 女巫掉落：官方 /w/Witch —— 玻璃瓶/糖/红石粉/蜘蛛眼/荧石粉/火药 各 0-2（D110 补蜘蛛眼+火药）
+  const drops = M.mobDrops('witch', () => 0.999); // 随机数贴近 1 → 每条掉上限，覆盖全部掉落类型
+  const types = new Set(drops.map(d => d.type));
+  for (const t of [B.IT_GLASS_BOTTLE, B.IT_SUGAR, B.IT_SPIDER_EYE, B.IT_GUNPOWDER, B.IT_REDSTONE, B.IT_GLOWSTONE_DUST])
+    check(types.has(t), `witch drop pool includes ${t}`);
+  // 经验瓶：官方 Bottle o' Enchanting（无合成；投掷落地 3-11 经验球）
+  const eb = B.ITEMS[B.IT_EXP_BOTTLE];
+  check(!!eb && eb.kind === 'expBottle' && eb.food === undefined, 'exp bottle: kind expBottle, not food');
+}
 console.log(`GAMEPLAY CONTRACTS PASS: ${checks} checks`);

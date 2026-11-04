@@ -302,13 +302,15 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
     }
     case 'zombie': add(IT_FLESH, 0, 2); break;                     // 官方 0–2 腐肉
     case 'creeper': add(IT_GUNPOWDER, 0, 2); break;                // 官方 0–2 火药（被骷髅射杀的唱片由 fx 结算）
-    case 'witch':                                                  // 官方掉落池简化：玻璃瓶/糖（/w/Witch）
+    case 'witch':                                                  // 官方掉落池（/w/Witch：玻璃瓶/糖/红石粉/蜘蛛眼/荧石粉/火药 各 0-2）
       add(IT_GLASS_BOTTLE, 0, 2);
       add(IT_SUGAR, 0, 2);
+      add(IT_SPIDER_EYE, 0, 2);                                    // D110：官方掉落池补全
+      add(IT_GUNPOWDER, 0, 2);                                     // D110：官方掉落池补全
       // D62 边界：本项目无下界维度，酿造材料（下界疣/烈焰粉）只能由女巫提供
       add(IT_NETHER_WART, 0, 1);
       add(IT_BLAZE_POWDER, 0, 2);
-      // D73 掉落池扩展（官方 Witch 掉落表近似：红石/荧石粉 0–2、发酵蛛眼 0–1）
+      // D73 掉落池扩展（红石/荧石粉 0–2、发酵蛛眼 0–1）
       add(IT_REDSTONE, 0, 2);
       add(IT_GLOWSTONE_DUST, 0, 2);
       add(IT_FERMENTED_SPIDER_EYE, 0, 1);

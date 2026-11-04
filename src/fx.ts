@@ -15,6 +15,7 @@ import { isSolid, player } from './player';
 import { addItem, blockGeo } from './inventory';
 import { killMob, mobs, spawnMobAt } from './entities';
 import { addEffect } from './effects';
+import { spawnOrbs } from './orbs'; // D113 经验瓶落地（与 entities 同模式：entities→orbs→fx 循环已存在，运行期调用安全）
 import { camDir } from './interaction';
 import { playNoise, playTone, sndHurt, sndMobAt } from './audio';
 import { damage } from './survival';
@@ -269,7 +270,7 @@ export function updateDrops(dt: number, now: number) {
 
 /* —— 箭矢/投掷物实体：抛物线飞行；箭造成伤害，雪球/鸡蛋/珍珠带专属效果 ——
  * 几何与材质共享，Mesh 池化（箭与投掷物形状不同，各自一套池）。 */
-type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash' | 'firework' | 'trident';
+type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash' | 'firework' | 'trident' | 'expBottle';
 interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg: number; life: number; hostile?: boolean; kind?: ProjectileKind; kb?: number; fire?: number;
   /** D89 穿透：剩余可额外穿过的实体数（官方 Piercing：等级 + 1 个实体，命中一个扣 1）。 */
   pierce?: number;
@@ -298,6 +299,7 @@ const PROJ_MATS: Record<ProjectileKind, THREE.MeshBasicMaterial> = {
   potionSplash: new THREE.MeshBasicMaterial({ color: 0x4e9331 }),
   firework: new THREE.MeshBasicMaterial({ color: 0xe8e8f0 }),
   trident: new THREE.MeshBasicMaterial({ color: 0x3e7c56 }),
+  expBottle: new THREE.MeshBasicMaterial({ color: 0x8fd44f }),
 };
 const arrowMeshPool: THREE.Mesh[] = [];
 const projMeshPool: THREE.Mesh[] = [];
@@ -452,6 +454,10 @@ export function updateArrows(dt: number) {
       } else if (kind === 'egg') { // 鸡蛋：1/8 孵出小鸡
         burst(p.x, p.y, p.z, 0xe8dcc8);
         if (Math.random() < 0.125) spawnMobAt(Math.floor(p.x), Math.floor(p.z), 'chicken');
+      } else if (kind === 'expBottle') { // D113 经验瓶：官方 Bottle o' Enchanting 3-11 经验
+        burst(p.x, p.y, p.z, 0x8fd44f);
+        spawnOrbs(p.x, p.y + 0.3, p.z, 3 + Math.floor(Math.random() * 9));
+        playTone(900, 0.1, 'triangle', 0.06, 300);
       } else if (kind === 'snowball') {
         burst(p.x, p.y, p.z, 0xeef3fa);
       } else if (kind === 'firework') {

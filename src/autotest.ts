@@ -10,13 +10,13 @@ import { buildChunkMesh, disposeMeshGeo } from './mesher';
 import { terrainMeshPoolStats } from './mesh_pool';
 import { camera, scene } from './render';
 import { W } from './wasm/wasm';
-import { fxPoolStats, particlePoolStats, projectileCount, spawnArrow, spawnDrop, spawnParticles, spawnTridentForTest, updateArrows, updateDrops, updateParticles } from './fx';
+import { fxPoolStats, particlePoolStats, projectileCount, spawnArrow, spawnDrop, spawnParticles, spawnProj, spawnTridentForTest, updateArrows, updateDrops, updateParticles } from './fx';
 import { SPAWN, drainFood, isSolid, keys, physicsStep, player } from './player';
 import { addItem, addItems, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
 import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
-import { applyTameCat, applyTameWolf, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs } from './entities';
+import { applyTameCat, applyTameWolf, creeperLightningCharge, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs } from './entities';
 import { breakPainting, paintings, paintingStats, pickPainting, tryPlacePainting, updatePaintings } from './painting';
-import { breakBlock, crossbowChargeForTest, crossbowLoadedForTest, tryPickBlock, tryPlace, updateInteraction } from './interaction';
+import { breakBlock, crossbowChargeForTest, crossbowLoadedForTest, sleepForTest, tryPickBlock, tryPlace, updateInteraction } from './interaction';
 import { ENCH_LOYALTY, ENCH_MULTISHOT, ENCH_QUICK_CHARGE } from './enchants';
 import { closeEnchanting, enchantChoose, enchantPut, enchantState, openEnchanting } from './enchanting';
 import { anvilState, anvilUiClose, anvilUiOpen, anvilUiPut, anvilUiTakeResult } from './anvil';
@@ -1909,6 +1909,52 @@ export function createAutotest(): (() => Promise<void>) | null {
       _setCreative(false);
       log('combat4', poisonOk && droppedOk && returned,
         `poison=${poisonOk} drop=${droppedOk} loyalty=${returned} pt=${pig.poisonT} py=${pig.pos.y.toFixed(2)} pc=${projectileCount()}`);
+    }
+    // 39. 批次 B（D109-113）：充能苦力怕 + 女巫低血自疗 + 猫睡醒送礼 + 经验瓶落地经验球
+    {
+      _setCreative(true);
+      const bx = Math.floor(player.pos.x) + 7, bz = Math.floor(player.pos.z) + 7;
+      const gy = heightAt(bx, bz);
+      for (let dx = -3; dx <= 5; dx++) for (let dz = -3; dz <= 3; dz++) {
+        setBlock(bx + dx, gy, bz + dz, STONE);
+        for (let dy = 1; dy <= 4; dy++) setBlock(bx + dx, gy + dy, bz + dz, AIR);
+      }
+      // —— D109 充能苦力怕：落雷充电标记 ——
+      const cr = spawnMobAt(bx, bz, 'creeper');
+      creeperLightningCharge(bx + 0.5, bz + 0.5);
+      const chargedOk = cr.charged === true;
+      const ci = mobs.indexOf(cr);
+      if (ci >= 0) { scene.remove(cr.group); mobs.splice(ci, 1); }
+      // —— D111 女巫低血自疗（HP<15 → +8，8s 冷却）：玩家传送进场地保证 LOS → 进 AI 分支 ——
+      player.pos.set(bx + 1.5, gy + 1.02, bz + 1.5); player.vel.set(0, 0, 0);
+      const w = spawnMobAt(bx + 3, bz + 1, 'witch');
+      w.health = 10;
+      updateMobs(0.2);
+      const witchOk = w.health === 18;
+      const wi = mobs.indexOf(w);
+      if (wi >= 0) { scene.remove(w.group); mobs.splice(wi, 1); }
+      // —— D112 猫睡醒送礼（驯服猫在床 5 格内，60% 概率 → 钉死随机数）——
+      const cat = spawnMobAt(bx - 2, bz, 'cat');
+      applyTameCat(cat, () => 0);
+      togglePetSit(cat);
+      const drops0 = fxPoolStats().drops;
+      const prevRnd = Math.random;
+      Math.random = () => 0.1; // 0.1 < 0.6 → 必送礼；礼物 index 0（羽毛）
+      _setDayTime(13000); // 夜晚可入睡
+      sleepForTest(bx, gy, bz);
+      Math.random = prevRnd;
+      const giftOk = fxPoolStats().drops === drops0 + 1;
+      const cti = mobs.indexOf(cat);
+      if (cti >= 0) { scene.remove(cat.group); mobs.splice(cti, 1); }
+      // —— D113 经验瓶：落地 3-11 经验球 ——
+      clearOrbsForTest();
+      spawnProj('expBottle', bx + 0.5, gy + 2.5, bz + 0.5, 0, -2, 0);
+      for (let k = 0; k < 30 && projectileCount() > 0; k++) updateArrows(0.05);
+      const orbsOk = orbStats().count > 0 && projectileCount() === 0;
+      _setDayTime(6000); // 恢复白天（入睡钩子期间短暂置夜）
+      _setCreative(false);
+      log('mobs4', chargedOk && witchOk && giftOk && orbsOk,
+        `charged=${chargedOk} witch=${witchOk}(${w.health} ai=${w.aiState} los=${w.losCache} seen=${w.seenX !== undefined}) gift=${giftOk} orbs=${orbStats().count}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

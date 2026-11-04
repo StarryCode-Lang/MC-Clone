@@ -5,7 +5,7 @@
  *  - 落点：玩家周围 ±20 格随机水平偏移，高度取天气模块登记的列顶（topsSource）。
  *  - 表现：白色柱状 mesh 闪现 0.25s + 低频轰鸣；命中玩家 2 格内 5 点伤害
  *    （causeLightning，generic 类别 —— 官方闪电伤害可被护甲与保护附魔减免）。
- *  - 边界：不着火、不充能苦力怕、不改变降雨状态（见 docs/minecraft-alignment.md）。
+ *  - 边界：不着火、不改变降雨状态（见 docs/minecraft-alignment.md）。
  */
 import * as THREE from 'three';
 import { weather, wCur, columnTopAt } from './weather';
@@ -13,7 +13,7 @@ import { player } from './player';
 import { scene } from './render';
 import { playNoise } from './audio';
 import { damage } from './survival';
-import { villagerLightningCheck } from './entities';
+import { villagerLightningCheck, creeperLightningCharge } from './entities';
 
 /** 平均落雷间隔（秒）。官方雷暴密度无公开常数，取体验校准值。 */
 export const THUNDER_MEAN = 20;
@@ -54,6 +54,7 @@ export function updateLightning(dt: number): void {
   boltT = 0.25;
   playNoise(0.4, 'lowpass', 240, 0.7, 0.9, 50); // 雷鸣
   villagerLightningCheck(sx, sz);
+  creeperLightningCharge(sx, sz); // D109 官方 Charged Creeper：闪电充能（爆炸伤害 ×2）
   // 命中判定：落点距玩家水平与垂直都近时结算（官方：闪电对实体 5 点伤害）
   const dx = player.pos.x - (sx + 0.5), dy = player.pos.y - sy, dz = player.pos.z - (sz + 0.5);
   if (dx * dx + dz * dz <= LIGHTNING_RADIUS * LIGHTNING_RADIUS && dy > -2 && dy < 3) {

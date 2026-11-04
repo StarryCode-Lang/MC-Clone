@@ -610,6 +610,8 @@ ITEM_MAPS.flintSteel = [
 ];
 ITEM_MAPS.enchApple = ITEM_MAPS.gapple;
 ITEM_MAPS.tippedArrow = ITEM_MAPS.arrow;
+// 经验瓶：复用瓶/桶轮廓（青绿配色示经验；注意引用 bottle 别名之前的 bucket 原图，避免 undefined）
+ITEM_MAPS.expBottle = ITEM_MAPS.bucket;
 // 染料：共用小堆轮廓（14 种配色由 ITEM_TONES 提供；白=骨粉、蓝=青金石合成）
 ITEM_MAPS.dye = [
   '............',
@@ -784,6 +786,7 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   trident: { X: '#3e7c56', x: '#68a880', H: '#5a3a1a' },
   flintSteel: { X: '#9a9aa2', x: '#c8c8d0', H: '#3d3d42' },
   enchApple: { X: '#f0b000', x: '#fff0a0', L: '#c070e0' },
+  expBottle: { X: '#8fd44f', x: '#c0f090' },
   carrot: { X: '#e87a1a', x: '#ffa040', L: '#4a8f2a' },
   potato: { X: '#d8b45a', x: '#f0d489', o: '#8a6a2a' },
   bakedPotato: { X: '#c8933f', x: '#e8bb70', o: '#7a5420' },

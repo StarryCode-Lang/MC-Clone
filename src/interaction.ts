@@ -1,4 +1,4 @@
-import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS } from './blocks';
+import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, IT_FEATHER, IT_STRING } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
 import { achvDrinkPotion, achvMilkDrunk, achvTnt } from './achievements';
@@ -254,9 +254,18 @@ export function tryPlace(hit: PlaceHit | null) {
         }
       }
     }
-    // —— 投掷物：雪球 / 鸡蛋 / 末影珍珠 / 喷溅药水（D93 起 9 种，kind 前缀 splash*）/ 烟花火箭 / 三叉戟（D104）——
-    if (it.kind === 'snowball' || it.kind === 'egg' || it.kind === 'pearl' || it.kind === 'potionSplash' || it.kind.startsWith('splash') || it.kind === 'firework') {
-      throwProj(it.kind === 'potionSplash' ? 'potionSplash' : it.kind.startsWith('splash') ? 'potionSplash' : 'firework', s.type); // 喷溅携带物品 id（落地按表结算）；烟花竖直升空
+    // —— 投掷物：雪球 / 鸡蛋 / 末影珍珠 / 喷溅药水（D93 起 9 种，kind 前缀 splash*）/ 烟花火箭 / 三叉戟（D104）/ 经验瓶（D113）——
+    if (it.kind === 'snowball' || it.kind === 'egg' || it.kind === 'pearl' || it.kind === 'potionSplash' || it.kind.startsWith('splash') || it.kind === 'firework' || it.kind === 'expBottle') {
+      // 喷溅携带物品 id（落地按表结算）；烟花竖直升空；其余按各自 kind 投出
+      //（修复：旧版把雪球/鸡蛋/珍珠兜底映射成 firework —— D93 重构引入的回归）
+      throwProj(
+        it.kind === 'potionSplash' || it.kind.startsWith('splash') ? 'potionSplash'
+          : it.kind === 'firework' ? 'firework'
+          : it.kind === 'expBottle' ? 'expBottle'
+          : it.kind === 'snowball' ? 'snowball'
+          : it.kind === 'egg' ? 'egg'
+          : 'pearl',
+        s.type);
       consumeSlot(s);
       updateHotbar(); updateHeld(); swing();
     }
@@ -850,6 +859,13 @@ function useBed(x: number, y: number, z: number) {
   showToast(T('respawnSet'));
   // 官方 Bed：睡觉清零 timeSinceRest（幻翼失眠计时），醒后天亮
   _setRestT(0);
+  // D112 官方 Cat 礼物：清晨醒来，驯服的猫有概率送礼（官方兔子脚/羽毛/生鲑鱼 → 本项目羽毛/线/生鳕鱼）
+  for (const c of mobs) {
+    if (c.type === 'cat' && c.tame && c.dying === undefined
+      && (c.pos.x - x) ** 2 + (c.pos.y - y) ** 2 + (c.pos.z - z) ** 2 < 25 && Math.random() < 0.6) {
+      spawnDrop(c.pos.x + 0.5, c.pos.y + 0.6, c.pos.z + 0.5, [IT_FEATHER, IT_STRING, IT_COD][(Math.random() * 3) | 0]);
+    }
+  }
   const fade = document.getElementById('sleepFade');
   if (fade) {
     fade.classList.add('on');
@@ -860,6 +876,8 @@ function useBed(x: number, y: number, z: number) {
     }, 1400);
   } else _setDayTime(0);
 }
+/** 测试钩子：直接调用入睡（autotest 用；正常路径经床右键进入）。 */
+export function sleepForTest(x: number, y: number, z: number) { useBed(x, y, z); }
 let mineTarget: BlockHit | null = null;
 let bowCharge = -1; // -1 = 未在拉弓；0-1 = 蓄力进度
 /** 弩的装填秒数（D89）：-1 = 未在装填；>= 0 = 本次装填已累计时长（官方 1.25s，快速装填缩短）。 */

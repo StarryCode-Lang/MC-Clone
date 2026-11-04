@@ -191,6 +191,7 @@ export const IT_ENCH_GOLDEN_APPLE = 347; // 附魔金苹果（官方 Enchanted G
 export const IT_TIPPED_HEAL = 348, IT_TIPPED_SPEED = 349, IT_TIPPED_STRENGTH = 350, IT_TIPPED_REGEN = 351, IT_TIPPED_POISON = 352, IT_TIPPED_WEAKNESS = 353;
 export const IT_TIPPED_SPEED_EXT = 354, IT_TIPPED_STRENGTH_EXT = 355, IT_TIPPED_REGEN_EXT = 356, IT_TIPPED_POISON_EXT = 357, IT_TIPPED_WEAKNESS_EXT = 358;
 export const IT_TIPPED_HEAL_II = 359, IT_TIPPED_SPEED_II = 360, IT_TIPPED_STRENGTH_II = 361, IT_TIPPED_REGEN_II = 362, IT_TIPPED_POISON_II = 363;
+export const IT_EXP_BOTTLE = 364; // 经验瓶（D113，官方 Bottle o' Enchanting：投掷落地 3-11 经验；无合成，创造库/战利品来源）
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -514,6 +515,8 @@ export const ITEMS: Record<number, ItemDefinition> = {
       { id: 'fireres', chance: 1, seconds: 300, amp: 0 },
       { id: 'resistance', chance: 1, seconds: 300, amp: 0 },
     ] },
+  // 经验瓶：官方 Bottle o' Enchanting（投掷物，落地 3-11 经验球；官方无合成配方）
+  [IT_EXP_BOTTLE]: { name: '经验瓶', en: 'Bottle o\' Enchanting', kind: 'expBottle', col: 0x8fd44f, noMine: true },
   // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——
   // 官方数值出处：minecraft.wiki/w/Beetroot（甜菜根恢复 1 饥饿 / 0.4 饱和度）、
   // /w/Melon（西瓜片恢复 2 饥饿 / 1.2 饱和度）、/w/Sugar、/w/Paper。

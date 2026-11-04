@@ -82,6 +82,8 @@ export interface Mob {
   burned?: boolean;             // 死于火焰 → 掉熟肉
   fireT?: number;               // 燃烧剩余秒数（火附加/火矢点燃；Day15+24）
   poisonT?: number;             // 中毒剩余秒数（喷溅药水；D35，不致死）
+  charged?: boolean;            // 苦力怕：被闪电充能（爆炸伤害 ×2 + 蓝环粒子；D109）
+  drinkT?: number;              // 女巫：饮药冷却剩余秒数（低血自疗；D111）
   saddled?: boolean;            // 猪：已装鞍（可骑乘；D38）
   ridden?: boolean;             // 正被骑乘（AI 挂起，由玩家输入驱动）
   meltAcc?: number;             // 雪傀儡：雨天消融累计
@@ -802,6 +804,18 @@ export function villagerLightningCheck(sx: number, sz: number): void {
   spawnMobAt(Math.floor(px), Math.floor(pz), 'witch');
   burst(px, py + 1.2, pz, 0x5a3a6a);
 }
+/** D109 充能苦力怕（官方 Charged Creeper）：落雷 2 格内（水平）且垂直接近 → charged 状态。
+ *  爆炸伤害 ×2、威力 +2（官方 charged 爆炸更大，数值近似，见 alignment）；蓝色粒子示充电。 */
+export function creeperLightningCharge(sx: number, sz: number): void {
+  for (const o of mobs) {
+    if (o.type !== 'creeper' || o.dying !== undefined || o.charged) continue;
+    if ((o.pos.x - sx) ** 2 + (o.pos.z - sz) ** 2 <= 4) {
+      o.charged = true;
+      burst(o.pos.x, o.pos.y + 1.0, o.pos.z, 0x58a8f0);
+      burst(o.pos.x, o.pos.y + 1.4, o.pos.z, 0x58a8f0);
+    }
+  }
+}
 /* ============================================================
    D68–73：驯服（狼/猫）· 拴绳 · 铁傀儡构造 · 坐箱猫
 ============================================================ */
@@ -1075,9 +1089,11 @@ export function killMob(m: Mob) {
  *  - 苦力怕本体移除：无掉落、无经验（非玩家击杀）。调用方在倒序索引循环内，splice 安全。 —— */
 function explodeCreeper(m: Mob) {
   const cx = m.pos.x, cy = m.pos.y + 0.85, cz = m.pos.z;
+  // D109 官方 Charged Creeper：爆炸伤害 ×2、威力 +2（数值近似官方更大爆炸，见 alignment）
+  const charged = m.charged === true;
   explodeAt(cx, cy, cz, {
-    power: CREEPER.power,
-    maxDamage: [22.5, 43, 64.5],
+    power: charged ? CREEPER.power + 2 : CREEPER.power,
+    maxDamage: charged ? [45, 86, 129] : [22.5, 43, 64.5],
     dropChance: 1 / 3, // 官方 1/power
     falloff: 7,
     exclude: m,
@@ -1506,6 +1522,7 @@ export function updateMobs(dt: number) {
           }
         } else if (m.type === 'creeper') {
           // 苦力怕：≤3 格停步点燃（1.5s 引信，嘶嘶声 + 闪烁），>7 格复位继续追；引信走完自爆
+          if (m.charged && Math.random() < 0.02) burst(m.pos.x, m.pos.y + 1.2, m.pos.z, 0x58a8f0); // D109 充能蓝环示警
           if (los && dist <= CREEPER.igniteDist) {
             if (m.fuseT === undefined) {
               m.fuseT = CREEPER.fuse;
@@ -1525,6 +1542,14 @@ export function updateMobs(dt: number) {
           }
         } else if (m.type === 'witch') {
           // 女巫（D36）：8 格内有视线 → 停步投喷溅剧毒（3s 冷却）；更远则接近
+          // D111 官方 Witch 战斗饮药：HP < 15 每 8s 喝一瓶治疗（+8 HP，近似官方 Instant Health）
+          m.drinkT = (m.drinkT ?? 0) - dt;
+          if (m.health < 15 && m.drinkT <= 0) {
+            m.drinkT = 8;
+            m.health = Math.min(MOB_HEALTH.witch, m.health + 8);
+            burst(m.pos.x, m.pos.y + 1.2, m.pos.z, 0xe05050);
+            sndMobAt('witch', m.pos.x, m.pos.y + 1, m.pos.z, 0.5);
+          }
           m.shootT = (m.shootT ?? 1.5 + Math.random()) - dt;
           if (los && dist <= WITCH.throwRange) {
             m.aiState = 'attack';
