@@ -735,4 +735,38 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
     paintings: [[10, 20, 30, 0, 4, 4, 10]],
   }), 'save rejects motif index above the motif table');
 }
+
+/* —— 第四轮批次 A（D104-108）：三叉戟 / 忠诚 / 药水箭 / 附魔金苹果 / 打火石（官方数值对拍）—— */
+{
+  // 三叉戟：官方 /w/Trident —— 近战/投掷 8 伤害、耐久 250、攻击速度 1.1、附魔能力 10
+  const trident = B.ITEMS[B.IT_TRIDENT];
+  check(!!trident && trident.kind === 'trident' && trident.dmg === 8 && trident.durability === 250
+    && trident.atkSpeed === 1.1 && trident.maxStack === 1, 'trident: dmg 8 / durability 250 / atkSpeed 1.1');
+  const loy = E.enchantDef(E.ENCH_LOYALTY);
+  check(!!loy && loy.max === 5 && loy.weight === 2 && loy.kinds.join() === 'trident', 'loyalty: max V / weight 2 / trident only');
+  check(E.enchantDef(E.ENCH_UNBREAKING)!.kinds.includes('trident')
+    && E.enchantDef(E.ENCH_MENDING)!.kinds.includes('trident'), 'unbreaking/mending apply to trident');
+  // 药水箭：16 对、效果与颜色复制对应喷溅药水、id 唯一、kind tippedArrow
+  check(B.TIPPED_OF_SPLASH.length === 16, '16 tipped arrow variants (one per splash potion)');
+  check(new Set(B.TIPPED_OF_SPLASH.map(x => x[1])).size === 16, 'tipped arrow ids are unique');
+  for (const [splash, tipped] of B.TIPPED_OF_SPLASH) {
+    const s = B.ITEMS[splash], t = B.ITEMS[tipped];
+    check(!!s && !!t && t.kind === 'tippedArrow' && t.col === s.col
+      && JSON.stringify(t.effects) === JSON.stringify(s.effects),
+      `tipped arrow ${tipped} copies ${splash} effects/color`);
+  }
+  // 附魔金苹果：官方 /w/Golden_Apple（Enchanted）——食物 4/9.6、吸收 IV 2:00、再生 II 0:20、抗火 5:00、抗性 5:00
+  const ea = B.ITEMS[B.IT_ENCH_GOLDEN_APPLE];
+  const ef = (id: string) => ea?.effects?.find(e => e.id === id);
+  check(!!ea && ea.food === 4 && ea.sat === 9.6 && ea.alwaysEdible === true, 'enchanted golden apple: food 4 / sat 9.6 / always edible');
+  check(ef('absorption')?.seconds === 120 && ef('absorption')?.amp === 3, 'enchanted apple absorption IV 2:00');
+  check(ef('regeneration')?.seconds === 20 && ef('regeneration')?.amp === 1, 'enchanted apple regen II 0:20');
+  check(ef('fireres')?.seconds === 300 && ef('resistance')?.seconds === 300, 'enchanted apple fireres/resistance 5:00');
+  // 打火石：官方耐久 64（/w/Flint_and_Steel）
+  const fl = B.ITEMS[B.IT_FLINT_AND_STEEL];
+  check(!!fl && fl.kind === 'flintSteel' && fl.durability === 64, 'flint and steel: durability 64');
+  // 钓鱼宝藏池：含三叉戟（溺水尸替代来源）
+  check(FISH.FISHING_TREASURE.includes(B.IT_TRIDENT), 'fishing treasure pool includes trident');
+  check(FISH.FISHING_TREASURE.length === 7, 'treasure pool: 6 + trident');
+}
 console.log(`GAMEPLAY CONTRACTS PASS: ${checks} checks`);

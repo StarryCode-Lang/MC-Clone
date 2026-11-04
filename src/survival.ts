@@ -17,7 +17,7 @@ import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { target } from './interaction';
 import { playNoise, playTone, sndHurt } from './audio';
 import { markSaveDirty } from './savedata';
-import { absorbDamage, effectSummary, activeEffects } from './effects';
+import { absorbDamage, effectAmp, effectRemaining, effectSummary, activeEffects } from './effects';
 import { armorApplies, armorPoints, armorSlots, damageAfterArmor, enchantProtectionMultiplier, wearArmor } from './armor';
 import { ENCH_UNBREAKING, enchLevelOf, unbreakingSave } from './enchants';
 import { levelFromXp, resetXp, xpDeathDrop, xpTotal } from './experience';
@@ -64,6 +64,10 @@ export function damage(n: number, cause: string) {
     }
     markSaveDirty();
   }
+  // 抗火（官方 Fire Resistance：火焰类伤害免疫；D107 附魔金苹果。本项目火焰类 = 岩浆）
+  if (effectRemaining('fireres') > 0 && cause === 'causeLava') return;
+  // 抗性（官方 Resistance：每级 −20% 伤害；D107 附魔金苹果）
+  if (effectRemaining('resistance') > 0) n *= 1 - 0.2 * (effectAmp('resistance') + 1);
   n = absorbDamage(n); // 伤害吸收（官方：先扣吸收点数，再扣生命值）
   if (n <= 0) return;
   player.health = Math.max(0, player.health - n);

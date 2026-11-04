@@ -1,7 +1,7 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, gameRules, restT, settings } from './config';
 import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
-  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD } from './blocks';
+  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -10,14 +10,14 @@ import { buildChunkMesh, disposeMeshGeo } from './mesher';
 import { terrainMeshPoolStats } from './mesh_pool';
 import { camera, scene } from './render';
 import { W } from './wasm/wasm';
-import { fxPoolStats, particlePoolStats, projectileCount, spawnArrow, spawnDrop, spawnParticles, updateArrows, updateDrops, updateParticles } from './fx';
+import { fxPoolStats, particlePoolStats, projectileCount, spawnArrow, spawnDrop, spawnParticles, spawnTridentForTest, updateArrows, updateDrops, updateParticles } from './fx';
 import { SPAWN, drainFood, isSolid, keys, physicsStep, player } from './player';
 import { addItem, addItems, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
 import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
 import { applyTameCat, applyTameWolf, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs } from './entities';
 import { breakPainting, paintings, paintingStats, pickPainting, tryPlacePainting, updatePaintings } from './painting';
 import { breakBlock, crossbowChargeForTest, crossbowLoadedForTest, tryPickBlock, tryPlace, updateInteraction } from './interaction';
-import { ENCH_MULTISHOT, ENCH_QUICK_CHARGE } from './enchants';
+import { ENCH_LOYALTY, ENCH_MULTISHOT, ENCH_QUICK_CHARGE } from './enchants';
 import { closeEnchanting, enchantChoose, enchantPut, enchantState, openEnchanting } from './enchanting';
 import { anvilState, anvilUiClose, anvilUiOpen, anvilUiPut, anvilUiTakeResult } from './anvil';
 import { grindstoneState, grindstoneUiClose, grindstoneUiOpen, grindstoneUiPut, grindstoneUiTakeResult } from './grindstone';
@@ -1305,7 +1305,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 114 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 132 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1877,6 +1877,38 @@ export function createAutotest(): (() => Promise<void>) | null {
       _setCreative(false);
       log('crossbow', early && loaded && stillLoaded && serOk && cleared && restored && keptAcrossSwap && fired && fastLoaded && fast && multi,
         `early=${early} loaded=${loaded} still=${stillLoaded} ser=${serOk} clear=${cleared} restore=${restored} swap=${keptAcrossSwap} fired=${fired} fast=${fastLoaded && fast} multi=${multi}`);
+    }
+    // 38. 批次 A（D104-108）：药水箭命中按效果结算（剧毒落 poisonT）+ 三叉戟无忠诚落点掉落 / 忠诚回手
+    {
+      _setCreative(true);
+      const bx = Math.floor(player.pos.x) + 5, bz = Math.floor(player.pos.z) + 5;
+      const gy = heightAt(bx, bz); // 地板取自然地表格（与 mobs3 一致；spawnMobAt 以 heightAt 落脚）
+      for (let dx = -2; dx <= 4; dx++) for (let dz = -2; dz <= 2; dz++) {
+        setBlock(bx + dx, gy, bz + dz, STONE);
+        for (let dy = 1; dy <= 4; dy++) setBlock(bx + dx, gy + dy, bz + dz, AIR);
+      }
+      // —— 药水箭：payload = 喷溅剧毒 → 命中生物 poisonT 生效（与喷溅同 12s 上限）——
+      const pig = spawnMobAt(bx, bz, 'pig');
+      // 小步长推进命中：大 dt 单步重力会把箭砸进地板（快箭/大步都会隧穿命中球）
+      spawnArrow(pig.pos.x, pig.pos.y + 0.8, pig.pos.z - 0.4, 0, 0.5, 2, 2, false, { payload: IT_SPLASH_POISON });
+      for (let k = 0; k < 24 && projectileCount() > 0; k++) updateArrows(0.05);
+      const poisonOk = (pig.poisonT ?? 0) > 0 && projectileCount() === 0;
+      const pi = mobs.indexOf(pig);
+      if (pi >= 0) { scene.remove(pig.group); mobs.splice(pi, 1); }
+      // —— 三叉戟（无忠诚）：命中方块 → 落点掉落自身 ——
+      const drops0 = fxPoolStats().drops;
+      spawnTridentForTest(bx + 0.5, gy + 3.2, bz + 0.5, 0, -4, 0, 0);
+      updateArrows(0.3);
+      const droppedOk = fxPoolStats().drops === drops0 + 1 && projectileCount() === 0;
+      // —— 三叉戟（忠诚 I）：命中方块 → 回飞 → 自动回到物品栏 ——
+      const base = totalItems();
+      spawnTridentForTest(bx + 0.5, gy + 3.2, bz + 0.5, 0, -4, 0, 1);
+      let returned = false;
+      for (let k = 0; k < 600 && !returned; k++) { updateArrows(0.05); returned = totalItems() === base + 1; }
+      slots[selIdx] = null; updateHeld();
+      _setCreative(false);
+      log('combat4', poisonOk && droppedOk && returned,
+        `poison=${poisonOk} drop=${droppedOk} loyalty=${returned} pt=${pig.poisonT} py=${pig.pos.y.toFixed(2)} pc=${projectileCount()}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

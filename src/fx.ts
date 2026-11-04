@@ -6,7 +6,7 @@ import { isPlant } from './blocks';
  */
 import * as THREE from 'three';
 import { EYE, PH, PW, curBright, reducedMotion } from './config';
-import { CANDLE, TORCH, IT_DISC, ITEMS, isBlockItem, isItem, isTorch } from './blocks';
+import { CANDLE, TORCH, IT_DISC, IT_TRIDENT, ITEMS, isBlockItem, isItem, isTorch } from './blocks';
 import { tileAvg } from './atlas';
 import { chunks, ckey, getBlock } from './world';
 import { matOpaque, uLightsUniform } from './mesher';
@@ -269,17 +269,21 @@ export function updateDrops(dt: number, now: number) {
 
 /* —— 箭矢/投掷物实体：抛物线飞行；箭造成伤害，雪球/鸡蛋/珍珠带专属效果 ——
  * 几何与材质共享，Mesh 池化（箭与投掷物形状不同，各自一套池）。 */
-type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash' | 'firework';
+type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash' | 'firework' | 'trident';
 interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg: number; life: number; hostile?: boolean; kind?: ProjectileKind; kb?: number; fire?: number;
   /** D89 穿透：剩余可额外穿过的实体数（官方 Piercing：等级 + 1 个实体，命中一个扣 1）。 */
   pierce?: number;
   /** D89：本次射击已命中的生物集合（穿透与多重射击共享；官方：同一支穿透箭不能打同一生物两次，
    *  同一次多重射击对同一生物也只结算一次伤害 —— Java 伤害免疫）。 */
   hits?: Set<unknown>;
-  /** D93：喷溅药水携带的物品 id（落地效果按 ITEMS[payload].effects 结算）；烟花无关。 */
+  /** D93：喷溅药水携带的物品 id（落地效果按 ITEMS[payload].effects 结算）；烟花无关。
+   *  D106：药水箭复用同字段 —— 命中生物按 ITEMS[payload].effects 结算（剧毒落 poisonT，其余视觉爆散）。 */
   payload?: number;
   /** D93 烟花尾迹计时。 */
   trailT?: number;
+  /** D104 忠诚：>0 时命中/落方块后自动飞回玩家（官方 Loyalty，速度 12 + 2×等级）。 */
+  loyalty?: number;
+  returning?: boolean;
 }
 const arrows: Projectile[] = [];
 export function projectileCount() { return arrows.length; }
@@ -293,6 +297,7 @@ const PROJ_MATS: Record<ProjectileKind, THREE.MeshBasicMaterial> = {
   pearl: new THREE.MeshBasicMaterial({ color: 0x2a8a7a }),
   potionSplash: new THREE.MeshBasicMaterial({ color: 0x4e9331 }),
   firework: new THREE.MeshBasicMaterial({ color: 0xe8e8f0 }),
+  trident: new THREE.MeshBasicMaterial({ color: 0x3e7c56 }),
 };
 const arrowMeshPool: THREE.Mesh[] = [];
 const projMeshPool: THREE.Mesh[] = [];
@@ -326,16 +331,18 @@ function safeTeleport(x: number, y: number, z: number) {
   return false;
 }
 export function spawnArrow(x: number, y: number, z: number, vx: number, vy: number, vz: number, dmg: number, hostile = false,
-  opts?: { kb?: number; fire?: number; pierce?: number; hits?: Set<unknown> }) {
+  opts?: { kb?: number; fire?: number; pierce?: number; hits?: Set<unknown>; payload?: number }) {
   const m = acquireProjMesh(arrowMeshPool, ARROW_GEO, hostile ? ARROW_MAT_HOSTILE : ARROW_MAT_PLAYER);
   m.position.set(x, y, z);
   m.rotation.set(0, 0, 0);
   scene.add(m);
   // kb = 命中击退强度（冲击附魔）；fire = 命中点燃秒数（火矢）。骷髅箭不带。
   // pierce = 穿透余量（D89 官方 Piercing）；hits = 本次射击共享的已命中集合（穿透 / 多重射击去重）。
+  // payload = 药水箭携带的药水物品 id（D106，命中按 ITEMS[payload].effects 结算）。
   const p: Projectile = { mesh: m, vx, vy, vz, dmg, life: 12, hostile, kb: opts?.kb, fire: opts?.fire };
   if (opts?.pierce !== undefined && opts.pierce > 0) p.pierce = opts.pierce;
   if (opts?.hits) p.hits = opts.hits;
+  if (opts?.payload !== undefined) p.payload = opts.payload;
   arrows.push(p);
 }
 /** 通用投掷物（D36/D37）：女巫喷溅药水 / 雪傀儡雪球，从任意位置以速度发射。 */
@@ -346,8 +353,9 @@ export function spawnProj(kind: ProjectileKind, x: number, y: number, z: number,
   scene.add(m);
   arrows.push({ mesh: m, vx, vy, vz, dmg, life: kind === 'firework' ? 2 : 8, hostile, kind, payload });
 }
-/* 投掷物：雪球=击退、鸡蛋=1/8 孵小鸡、末影珍珠=落点传送、喷溅=按 payload 落效果、烟花=垂直升空爆裂 */
-export function throwProj(kind: ProjectileKind, payload?: number) {
+/* 投掷物：雪球=击退、鸡蛋=1/8 孵小鸡、末影珍珠=落点传送、喷溅=按 payload 落效果、烟花=垂直升空爆裂、
+ * 三叉戟（D104）=8 伤害投掷，loyalty >0 时命中后自动飞回玩家（官方 Loyalty）。 */
+export function throwProj(kind: ProjectileKind, payload?: number, loyalty?: number) {
   const d = camDir();
   const m = acquireProjMesh(projMeshPool, PROJ_GEO, PROJ_MATS[kind]);
   m.position.set(player.pos.x + d.x * 0.7, player.pos.y + EYE - 0.05, player.pos.z + d.z * 0.7);
@@ -357,10 +365,20 @@ export function throwProj(kind: ProjectileKind, payload?: number) {
     // 官方 Firework Rocket：地面/手持发射 = 竖直升空（带轻微水平散布），约 1.6s 后空中爆裂
     arrows.push({ mesh: m, vx: (Math.random() - 0.5) * 0.6, vy: 13, vz: (Math.random() - 0.5) * 0.6,
       dmg: 0, life: 1.6, kind, payload, trailT: 0 });
+  } else if (kind === 'trident') {
+    // 官方 Trident：投掷初速略快于满蓄力弓（本项目 22）；伤害固定 8（近战同值）
+    arrows.push({ mesh: m, vx: d.x * 22, vy: d.y * 22 + 2.5, vz: d.z * 22, dmg: 8, life: 5, kind, loyalty });
   } else {
     arrows.push({ mesh: m, vx: d.x * 16, vy: d.y * 16 + 2.5, vz: d.z * 16, dmg: 0, life: 8, kind, payload });
   }
   playTone(300, 0.1, 'square', 0.06, 120);
+}
+/** 测试钩子：绕过 camDir 直接种一枚三叉戟弹射物（autotest 用；正常路径走 throwProj）。 */
+export function spawnTridentForTest(x: number, y: number, z: number, vx: number, vy: number, vz: number, loyalty: number) {
+  const m = acquireProjMesh(projMeshPool, PROJ_GEO, PROJ_MATS.trident);
+  m.position.set(x, y, z);
+  scene.add(m);
+  arrows.push({ mesh: m, vx, vy, vz, dmg: 8, life: 5, kind: 'trident', loyalty });
 }
 export function updateArrows(dt: number) {
   for (let i = arrows.length - 1; i >= 0; i--) {
@@ -394,10 +412,22 @@ export function updateArrows(dt: number) {
         playTone(90, 0.28, 'sawtooth', 0.09, 60);
         releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
       }
-    } else {
+    } else if (!a.returning) {
+      // 忠诚回飞中不受重力（官方 Loyalty 归位航向）；正常投掷/箭矢保持抛物线
       a.vy -= 20 * dt;
     }
     const p = a.mesh.position;
+    if (a.returning) {
+      // 忠诚（D104）：每帧把速度改写为指向玩家（速度 12 + 2×等级）；抵达 1.4 格内 → 物品回手
+      const dx2 = player.pos.x - p.x, dy2 = player.pos.y + 1 - p.y, dz2 = player.pos.z - p.z;
+      const dl2 = Math.max(0.001, Math.hypot(dx2, dy2, dz2));
+      if (dl2 < 1.4) {
+        addItem(IT_TRIDENT); // 回到物品栏（官方 "returns to the owner"；耐久损耗在投掷时已结算）
+        releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
+      }
+      const sp2 = 12 + 2 * (a.loyalty ?? 1);
+      a.vx = dx2 / dl2 * sp2; a.vy = dy2 / dl2 * sp2; a.vz = dz2 / dl2 * sp2;
+    }
     const nx = p.x + a.vx * dt, ny = p.y + a.vy * dt, nz = p.z + a.vz * dt;
     // Substep fast projectiles so a 20-block/s arrow cannot skip through a
     // thin wall between two render frames.
@@ -442,7 +472,15 @@ export function updateArrows(dt: number) {
           }
         }
         playNoise(0.16, 'lowpass', 500, 0.14);
+      } else if (kind === 'trident') {
+        burst(p.x, p.y, p.z, 0x3e7c56);
+        if ((a.loyalty ?? 0) > 0) {
+          a.returning = true; // 忠诚：撞方块后转为归位航向（官方绕过障碍飞回，本项目直接改写速度向量）
+        } else {
+          spawnDrop(p.x, p.y + 0.2, p.z, IT_TRIDENT); // 无忠诚：落点掉落（官方插在地上可拔取，本项目近似）
+        }
       }
+      if (kind === 'trident' && a.returning) continue; // 忠诚撞墙不消耗三叉戟
       releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
     }
     p.set(nx, ny, nz);
@@ -462,7 +500,7 @@ export function updateArrows(dt: number) {
       if (m.dying !== undefined) continue;
       const dx = m.pos.x - p.x, dy = m.pos.y + 0.6 - p.y, dz = m.pos.z - p.z;
       if (dx * dx + dy * dy + dz * dz < 1.2) {
-        if (kind === 'arrow') {
+        if (kind === 'arrow' || kind === 'trident') {
           // D89 穿透 / 多重射击去重：同一支箭不重复打同一生物；同一次射击对同一生物只结算一次伤害
           if (a.hits && a.hits.has(m)) continue;
           {
@@ -473,11 +511,22 @@ export function updateArrows(dt: number) {
             m.vel.y = Math.max(m.vel.y, 3);
             if (a.fire) m.fireT = Math.max(m.fireT ?? 0, a.fire); // 火矢点燃
             sndHurt(0.5); sndMobAt(m.type, m.pos.x, m.pos.y + 0.6, m.pos.z, 0.7);
+            if (a.payload !== undefined) {
+              // D106 药水箭：命中按 ITEMS[payload].effects 结算 —— 剧毒落 poisonT（与喷溅同 12s 上限，
+              // 不致死留 1 点的语义一致）；其余效果对生物无状态位，只做视觉爆散（边界见 alignment）。
+              for (const e of (ITEMS[a.payload]?.effects ?? [])) {
+                if (e.id === 'poison') m.poisonT = Math.max(m.poisonT ?? 0, Math.min(12, e.seconds));
+                burst(p.x, p.y, p.z, ITEMS[a.payload]?.col ?? 0x4e9331);
+              }
+            }
             if (m.health <= 0 && m.dying === undefined) {
               // 官方：被骷髅箭击杀的苦力怕掉落音乐唱片
               const disc = m.type === 'creeper' && a.hostile === true;
               killMob(m);
               if (disc) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_DISC);
+            }
+            if (kind === 'trident' && !(a.loyalty ?? 0)) {
+              spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_TRIDENT); // 无忠诚：命中后掉落
             }
             if (a.hits) a.hits.add(m);
           }
@@ -530,7 +579,7 @@ export function updateArrows(dt: number) {
       }
     }
     if (hit) { releaseProjMesh(a.mesh); arrows.splice(i, 1); continue; }
-    if (a.life <= 0 || p.y < -10) { releaseProjMesh(a.mesh); arrows.splice(i, 1); }
+    if ((a.life <= 0 && !(kind === 'trident' && a.returning)) || p.y < -10) { releaseProjMesh(a.mesh); arrows.splice(i, 1); }
   }
 }
 

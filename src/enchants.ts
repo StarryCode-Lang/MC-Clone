@@ -23,7 +23,7 @@ import {
   IT_IRON_BOOTS, IT_IRON_INGOT, IT_IRON_LEGGINGS, IT_LEATHER, IT_LEATHER_BOOTS, IT_LEATHER_CHESTPLATE,
   IT_LEATHER_HELMET, IT_LEATHER_LEGGINGS, IT_PICK_D, IT_PICK_G, IT_PICK_I, IT_PICK_S, IT_PICK_W,
   IT_ROD, IT_SHEARS, IT_SHIELD, IT_SHOVEL_D, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W,
-  IT_CROSSBOW, IT_SWORD_D, IT_SWORD_G, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, PLANKS,
+  IT_CROSSBOW, IT_SWORD_D, IT_SWORD_G, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, IT_TRIDENT, PLANKS,
 } from './blocks';
 
 /* ---- 附魔 ID（写进存档的整数，只能追加）----
@@ -42,6 +42,9 @@ export const ENCH_LURE = 18, ENCH_LUCK_OF_SEA = 19;
  * 快速装填 max III / weight 5；多重射击 max I / weight 2；穿透 max IV / weight 10。
  * 官方 Multishot 与 Piercing 互斥（"Multishot and Piercing are mutually exclusive"）。 */
 export const ENCH_QUICK_CHARGE = 20, ENCH_MULTISHOT = 21, ENCH_PIERCING = 22;
+/* 第四轮 D104 追加（三叉戟；官方依据 minecraft.wiki/w/Loyalty：max V / weight 2 / 主物品三叉戟）：
+ * 投出后自动飞回主人手中，等级越高回飞越快（本项目回飞速度 12 + 2×等级）。 */
+export const ENCH_LOYALTY = 23;
 
 export interface EnchantDef {
   id: number;
@@ -60,7 +63,7 @@ export const ENCHANTS: readonly EnchantDef[] = [
   { id: ENCH_SHARPNESS, key: 'sharpness', zh: '锋利', en: 'Sharpness', max: 5, weight: 10, kinds: ['sword', 'axe'] },
   { id: ENCH_EFFICIENCY, key: 'efficiency', zh: '效率', en: 'Efficiency', max: 5, weight: 10, kinds: ['pick', 'shovel', 'axe', 'hoe', 'shears'] },
   { id: ENCH_PROTECTION, key: 'protection', zh: '保护', en: 'Protection', max: 4, weight: 10, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
-  { id: ENCH_UNBREAKING, key: 'unbreaking', zh: '耐久', en: 'Unbreaking', max: 3, weight: 5, kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'rod', 'crossbow', 'shield', 'helmet', 'chestplate', 'leggings', 'boots'] },
+  { id: ENCH_UNBREAKING, key: 'unbreaking', zh: '耐久', en: 'Unbreaking', max: 3, weight: 5, kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'rod', 'crossbow', 'shield', 'trident', 'helmet', 'chestplate', 'leggings', 'boots'] },
   // 时运：镐/锹/斧/锄（官方 primary: Pickaxe/Shovel/Axe/Hoe）；上限 III、权重 2。
   { id: ENCH_FORTUNE, key: 'fortune', zh: '时运', en: 'Fortune', max: 3, weight: 2, kinds: ['pick', 'shovel', 'axe', 'hoe'] },
   // 精准采集：同上四种工具（Shears 仅基岩版可经书获得，不纳入）；上限 I、权重 1。
@@ -69,7 +72,7 @@ export const ENCHANTS: readonly EnchantDef[] = [
   { id: ENCH_LOOTING, key: 'looting', zh: '抢夺', en: 'Looting', max: 3, weight: 2, kinds: ['sword'] },
   // 经验修补：一切有耐久的物品（官方 "any item with durability"）；上限 I、权重 2。
   { id: ENCH_MENDING, key: 'mending', zh: '经验修补', en: 'Mending', max: 1, weight: 2,
-    kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'rod', 'crossbow', 'shield', 'helmet', 'chestplate', 'leggings', 'boots'] },
+    kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'rod', 'crossbow', 'shield', 'trident', 'helmet', 'chestplate', 'leggings', 'boots'] },
   // —— Day15+24 战斗附魔 ——
   { id: ENCH_FIRE_ASPECT, key: 'fireAspect', zh: '火附加', en: 'Fire Aspect', max: 2, weight: 2, kinds: ['sword'] },
   { id: ENCH_KNOCKBACK, key: 'knockback', zh: '击退', en: 'Knockback', max: 2, weight: 5, kinds: ['sword'] },
@@ -89,6 +92,8 @@ export const ENCHANTS: readonly EnchantDef[] = [
   { id: ENCH_QUICK_CHARGE, key: 'quickCharge', zh: '快速装填', en: 'Quick Charge', max: 3, weight: 5, kinds: ['crossbow'] },
   { id: ENCH_MULTISHOT, key: 'multishot', zh: '多重射击', en: 'Multishot', max: 1, weight: 2, kinds: ['crossbow'] },
   { id: ENCH_PIERCING, key: 'piercing', zh: '穿透', en: 'Piercing', max: 4, weight: 10, kinds: ['crossbow'] },
+  // —— 第四轮 D104 三叉戟附魔（官方 /w/Loyalty：max V / weight 2 / 主物品三叉戟）——
+  { id: ENCH_LOYALTY, key: 'loyalty', zh: '忠诚', en: 'Loyalty', max: 5, weight: 2, kinds: ['trident'] },
 ];
 export const enchantDef = (id: number): EnchantDef | undefined => ENCHANTS.find(e => e.id === id);
 
@@ -126,6 +131,8 @@ const ENCHANTABILITY: ReadonlyMap<number, number> = new Map<number, number>([
   [IT_SHEARS, 14], [IT_BOW, 1],
   // 弩：附魔能力 1（官方 Crossbow 词条 "Enchantability: 1"；D89）
   [IT_CROSSBOW, 1],
+  // 三叉戟：附魔能力 10（官方 Trident Enchantability = 10；D104）
+  [IT_TRIDENT, 10],
   // 钓鱼竿：附魔能力 1（官方与弓同为 1；D63）
   [IT_ROD, 1],
   // 盾牌：附魔能力 1（官方 Shield Enchantability = 1；D95）

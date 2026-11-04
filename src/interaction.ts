@@ -1,4 +1,4 @@
-import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE } from './blocks';
+import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
 import { achvDrinkPotion, achvMilkDrunk, achvTnt } from './achievements';
@@ -38,7 +38,7 @@ import { closeCraftTable, craftTableAnchor, openCraftTable } from './crafting';
 import { closeGrindstone, grindstoneOpen, openGrindstone } from './grindstone';
 import { setRespawnPos } from './player';
 import { markSaveDirty } from './savedata';
-import { ENCH_EFFICIENCY, ENCH_FIRE_ASPECT, ENCH_FLAME, ENCH_KNOCKBACK, ENCH_LUCK_OF_SEA, ENCH_LURE, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_POWER, ENCH_PUNCH, ENCH_QUICK_CHARGE, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_UNBREAKING, crossbowArrowDamage, crossbowChargeTime, enchLevelOf, enchListLevel, efficiencyMultiplier, fireAspectSeconds, FLAME_SECONDS, knockbackBonus, MULTISHOT_ARROWS, MULTISHOT_SPREAD_DEG, powerMultiplier, punchBonus, sharpnessBonus, unbreakingSave } from './enchants';
+import { ENCH_EFFICIENCY, ENCH_FIRE_ASPECT, ENCH_FLAME, ENCH_KNOCKBACK, ENCH_LOYALTY, ENCH_LUCK_OF_SEA, ENCH_LURE, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_POWER, ENCH_PUNCH, ENCH_QUICK_CHARGE, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_UNBREAKING, crossbowArrowDamage, crossbowChargeTime, enchLevelOf, enchListLevel, efficiencyMultiplier, fireAspectSeconds, FLAME_SECONDS, knockbackBonus, MULTISHOT_ARROWS, MULTISHOT_SPREAD_DEG, powerMultiplier, punchBonus, sharpnessBonus, unbreakingSave } from './enchants';
 import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPaintingPlace, sndPlace } from './audio';
 import { fishingItem, fishingTier, fishingWaitSeconds } from './fishing';
 import { getLightRaw } from './lighting';
@@ -254,11 +254,18 @@ export function tryPlace(hit: PlaceHit | null) {
         }
       }
     }
-    // —— 投掷物：雪球 / 鸡蛋 / 末影珍珠 / 喷溅药水（D93 起 9 种，kind 前缀 splash*）/ 烟花火箭 ——
+    // —— 投掷物：雪球 / 鸡蛋 / 末影珍珠 / 喷溅药水（D93 起 9 种，kind 前缀 splash*）/ 烟花火箭 / 三叉戟（D104）——
     if (it.kind === 'snowball' || it.kind === 'egg' || it.kind === 'pearl' || it.kind === 'potionSplash' || it.kind.startsWith('splash') || it.kind === 'firework') {
       throwProj(it.kind === 'potionSplash' ? 'potionSplash' : it.kind.startsWith('splash') ? 'potionSplash' : 'firework', s.type); // 喷溅携带物品 id（落地按表结算）；烟花竖直升空
       consumeSlot(s);
       updateHotbar(); updateHeld(); swing();
+    }
+    if (it.kind === 'trident') {
+      // 官方 Trident：投出离手（离手物带忠诚等级）；回手/落点掉落见 fx 的 trident 结算
+      throwProj('trident', undefined, enchLevelOf(s, ENCH_LOYALTY));
+      consumeSlot(s);
+      updateHotbar(); updateHeld(); swing();
+      playTone(520, 0.12, 'sawtooth', 0.08, 120);
     }
     // —— 铁桶：对准水面收水 ——
     if (it.kind === 'bucket') {
@@ -461,6 +468,20 @@ export function updateInteraction(dt: number) {
       if (getBlock(rx, Math.floor(player.pos.y), rz) === 0) spawnMobAt(rx, rz, 'zombie');
     }
     if (mobT.health <= 0 && mobT.dying === undefined) killMob(mobT);
+    // 横扫（官方 Sweep Attack）：满蓄力（charge ≥ 0.9）命中时对目标水平 1.1 格内的其他生物
+    // 造成 1 点溅射 + 轻击退（官方 Java 基础横扫，无附魔即有；疾跑攻击无横扫的细节不区分）
+    if (charge >= 0.9) {
+      for (const o of mobs) {
+        if (o === mobT || o.dying !== undefined) continue;
+        const dx2 = o.pos.x - mobT.pos.x, dz2 = o.pos.z - mobT.pos.z;
+        if (dx2 * dx2 + dz2 * dz2 < 1.21 && Math.abs(o.pos.y - mobT.pos.y) < 1.5) {
+          o.health -= 1; o.hurtT = 0.3; o.flee = 2.5; o.moving = true;
+          const dl2 = Math.max(0.001, Math.hypot(dx2, dz2));
+          o.kbx = dx2 / dl2 * 4; o.kbz = dz2 / dl2 * 4; o.kbT = 0.3;
+          if (o.health <= 0 && o.dying === undefined) killMob(o);
+        }
+      }
+    }
     damageTool(); // 武器耐久损耗
     mineProgress = 0; mineTarget = null; crack.visible = false;
   } else if (mouseL && paintHit) {
@@ -621,6 +642,14 @@ export function updateInteraction(dt: number) {
       // 喂食繁殖：小麦（牛/羊）、胡萝卜或马铃薯（猪）、种子（鸡）
       const feedStack = slots[selIdx];
       const feeding = mobT && feedStack && isBreedFood(mobT.type, feedStack.type) && it?.kind !== 'shears';
+      // 打火石（D108）：对生物右键点燃（官方 Flint and Steel "can be used to ignite entities"，4s 火焰）
+      if (mobT && it?.kind === 'flintSteel') {
+        mobT.fireT = Math.max(mobT.fireT ?? 0, 4);
+        mobT.flee = 3; mobT.moving = true;
+        damageTool();
+        playNoise(0.1, 'highpass', 1800, 0.08);
+        placeTimer = 0.4;
+      }
       // 铁锭修复铁傀儡（官方 Iron Golem：每个铁锭 +25 HP；满血不消耗）
       if (mobT?.type === 'irongolem' && feedStack?.type === IT_IRON_INGOT) {
         if (repairGolem(mobT)) {
@@ -883,11 +912,15 @@ export function fireHeldBow() {
   bowCharge = -1;
   const it = heldItem();
   if (!it || it.kind !== 'bow' || charge < 0.1) return;
+  let tippedPayload: number | undefined;
   if (!creative) {
-    const ammo = slots.findIndex(s => s?.type === IT_ARROW && s.count > 0);
+    // 弹药优先普通箭，其次任意药水箭（D106：弓可射药水箭，命中按其效果结算）
+    let ammo = slots.findIndex(s => s?.type === IT_ARROW && s.count > 0);
+    if (ammo < 0) ammo = slots.findIndex(s => s && s.count > 0 && TIPPED_IDS.has(s.type));
     if (ammo < 0) return;
     const ammoStack = slots[ammo];
     if (!ammoStack) return;
+    tippedPayload = ammoStack.type !== IT_ARROW ? ammoStack.type : undefined;
     if (--ammoStack.count === 0) slots[ammo] = null;
     updateHotbar(); markSaveDirty();
   }
@@ -901,7 +934,7 @@ export function fireHeldBow() {
     d.x * sp + player.vel.x * 0.4, d.y * sp + 2.0, d.z * sp + player.vel.z * 0.4,
     (2 + 4.5 * charge) * powerMultiplier(pw, charge),
     false,
-    { kb: 6 + 3 * punchBonus(pn), fire: fl > 0 ? FLAME_SECONDS : 0 }
+    { kb: 6 + 3 * punchBonus(pn), fire: fl > 0 ? FLAME_SECONDS : 0, payload: tippedPayload }
   );
   playTone(420 + 380 * charge, 0.14, 'square', 0.09, 150);
   bumpStat('arrowsShot'); // 统计（D73）：射出箭矢

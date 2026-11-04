@@ -163,8 +163,8 @@ check(kinds(ENCH_LOOTING).join() === 'sword', 'looting applies to swords only');
 for (const k of ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'helmet', 'chestplate', 'leggings', 'boots']) {
   check(kinds(ENCH_MENDING).includes(k), `mending applies to durable kind ${k}`);
 }
-check(ENCHANTS.reduce((a, d) => a + d.weight, 0) === 106,
-  'weight pool sums to 106 (89 + 17 D89 弩: 快速装填5/多重射击2/穿透10)');
+check(ENCHANTS.reduce((a, d) => a + d.weight, 0) === 108,
+  'weight pool sums to 108 (106 + 2 D104 loyalty, official /w/Loyalty weight 2)');
 check(TREASURE_ENCHANTS.has(ENCH_MENDING) && TREASURE_ENCHANTS.size === 1,
   'mending is the only treasure enchantment (not receivable from the table)');
 check(enchantsConflict(ENCH_FORTUNE, ENCH_SILK_TOUCH) && !enchantsConflict(ENCH_FORTUNE, ENCH_LOOTING)

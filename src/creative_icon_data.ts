@@ -577,6 +577,39 @@ ITEM_MAPS.chickenRaw = ITEM_MAPS.meatRaw;
 ITEM_MAPS.chickenCooked = ITEM_MAPS.meat;
 // 附魔书：复用书的轮廓（书页染成淡紫以示附魔；ITEM_TONES.enchBook 提供配色）
 ITEM_MAPS.enchBook = ITEM_MAPS.book;
+// —— 第四轮批次 A（D104-108）——
+// 三叉戟：三叉头 + 长柄；打火石：钢弧 + 燧石；附魔金苹果复用金苹果轮廓（紫光点示附魔）；
+// 药水箭复用箭轮廓（箭头按药水色，itemTone 的 tippedArrow 分支处理）。
+ITEM_MAPS.trident = [
+  '.....X......',
+  '..X..X..X...',
+  '..X..X..X...',
+  '..XxXXxX....',
+  '.....X......',
+  '.....H......',
+  '.....H......',
+  '.....H......',
+  '.....H......',
+  '.....H......',
+  '.....H......',
+  '............',
+];
+ITEM_MAPS.flintSteel = [
+  '............',
+  '....Xxxx....',
+  '..XX....X...',
+  '.X........X.',
+  '.X.....X..X.',
+  '.X....XX....',
+  '.X...XX.....',
+  '..XXXX......',
+  '...HH.......',
+  '...HH.......',
+  '............',
+  '............',
+];
+ITEM_MAPS.enchApple = ITEM_MAPS.gapple;
+ITEM_MAPS.tippedArrow = ITEM_MAPS.arrow;
 // 染料：共用小堆轮廓（14 种配色由 ITEM_TONES 提供；白=骨粉、蓝=青金石合成）
 ITEM_MAPS.dye = [
   '............',
@@ -747,6 +780,10 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   bread: { X: '#c88a3a', x: '#e8b86a', H: '#f0e2b4', o: '#8a5a24' },
   meat: { X: '#a04828', x: '#c87a4a', H: '#e8d0b0', o: '#6a2a14' },
   gapple: { X: '#f2c53d', x: '#fff0a0', L: '#5a9e2a' },
+  // 第四轮批次 A（D104-108）
+  trident: { X: '#3e7c56', x: '#68a880', H: '#5a3a1a' },
+  flintSteel: { X: '#9a9aa2', x: '#c8c8d0', H: '#3d3d42' },
+  enchApple: { X: '#f0b000', x: '#fff0a0', L: '#c070e0' },
   carrot: { X: '#e87a1a', x: '#ffa040', L: '#4a8f2a' },
   potato: { X: '#d8b45a', x: '#f0d489', o: '#8a6a2a' },
   bakedPotato: { X: '#c8933f', x: '#e8bb70', o: '#7a5420' },

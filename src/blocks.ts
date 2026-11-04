@@ -182,6 +182,15 @@ export const IT_FIREWORK_ROCKET = 337; // 烟花火箭：纸 + 火药合成；�
 // 补齐 7 个缺失的喷溅变体，使 16 种饮用型药水与喷溅型一一对应；喷溅时长与饮用型一致。
 export const IT_SPLASH_SPEED_EXT = 338, IT_SPLASH_STRENGTH_EXT = 339, IT_SPLASH_REGEN_EXT = 340;
 export const IT_SPLASH_HEAL_II = 341, IT_SPLASH_SPEED_II = 342, IT_SPLASH_STRENGTH_II = 343, IT_SPLASH_REGEN_II = 344;
+// —— 第四轮批次 A（D104-108）：战斗与装备 ——
+export const IT_TRIDENT = 345; // 三叉戟（官方 Trident：近战/投掷 8 伤害、忠诚可回收；本项目来源 = 钓鱼宝藏池 + 创造库，边界：无溺水尸）
+export const IT_FLINT_AND_STEEL = 346; // 打火石（官方 Flint and Steel：燧石+铁锭；右键点燃生物 / 激活 TNT）
+export const IT_ENCH_GOLDEN_APPLE = 347; // 附魔金苹果（官方 Enchanted Golden Apple：金块×8 环绕金苹果）
+// —— D106 药水箭（官方 Tipped Arrow；本项目按 Bedrock 口径：箭 + 任意喷溅药水 → 8 支）——
+// 16 变体与 16 种喷溅一一对应（ID 连续段 348-363），效果/颜色复制对应喷溅药水；命中生物按效果结算。
+export const IT_TIPPED_HEAL = 348, IT_TIPPED_SPEED = 349, IT_TIPPED_STRENGTH = 350, IT_TIPPED_REGEN = 351, IT_TIPPED_POISON = 352, IT_TIPPED_WEAKNESS = 353;
+export const IT_TIPPED_SPEED_EXT = 354, IT_TIPPED_STRENGTH_EXT = 355, IT_TIPPED_REGEN_EXT = 356, IT_TIPPED_POISON_EXT = 357, IT_TIPPED_WEAKNESS_EXT = 358;
+export const IT_TIPPED_HEAL_II = 359, IT_TIPPED_SPEED_II = 360, IT_TIPPED_STRENGTH_II = 361, IT_TIPPED_REGEN_II = 362, IT_TIPPED_POISON_II = 363;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -492,6 +501,19 @@ export const ITEMS: Record<number, ItemDefinition> = {
     effects: [{ id: 'regeneration', chance: 1, seconds: 22.5, amp: 1 }] }, // 官方 0:22.5
   // 烟花火箭（D93）：纸+火药合成；右键垂直升空 + 尾迹 + 顶点多色爆裂；弩可发射（D94）
   [IT_FIREWORK_ROCKET]: { name: '烟花火箭', en: 'Firework Rocket', kind: 'firework', col: 0xd8d8e8, noMine: true, maxStack: 1 },
+  // —— 第四轮批次 A（D104-108）——
+  // 三叉戟：官方近战/投掷均 8 伤害、耐久 250、攻击速度 1.1（/w/Trident）；投掷走 fx 的 trident 弹射物
+  [IT_TRIDENT]: { name: '三叉戟', en: 'Trident', kind: 'trident', col: 0x3e7c56, noMine: true, maxStack: 1, durability: 250, dmg: 8, atkSpeed: 1.1 },
+  // 打火石：官方耐久 64（/w/Flint_and_Steel）；右键点燃生物（fireT 4s）或激活 TNT
+  [IT_FLINT_AND_STEEL]: { name: '打火石', en: 'Flint and Steel', kind: 'flintSteel', col: 0x9a9aa2, noMine: true, maxStack: 1, durability: 64 },
+  // 附魔金苹果：官方 /w/Golden_Apple（Enchanted）——食物 4/9.6、吸收 IV 2:00、再生 II 0:20、抗火 5:00、抗性 5:00
+  [IT_ENCH_GOLDEN_APPLE]: { name: '附魔金苹果', en: 'Enchanted Golden Apple', kind: 'enchApple', col: 0xf0b000, noMine: true, food: 4, sat: 9.6, alwaysEdible: true,
+    effects: [
+      { id: 'absorption', chance: 1, seconds: 120, amp: 3 },
+      { id: 'regeneration', chance: 1, seconds: 20, amp: 1 },
+      { id: 'fireres', chance: 1, seconds: 300, amp: 0 },
+      { id: 'resistance', chance: 1, seconds: 300, amp: 0 },
+    ] },
   // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——
   // 官方数值出处：minecraft.wiki/w/Beetroot（甜菜根恢复 1 饥饿 / 0.4 饱和度）、
   // /w/Melon（西瓜片恢复 2 饥饿 / 1.2 饱和度）、/w/Sugar、/w/Paper。
@@ -518,6 +540,27 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_DIAMOND_LEGGINGS]: { name: '钻石护腿', en: 'Diamond Leggings', armor: 6, tough: 2, kind: 'leggings', col: 0x4aedd9, noMine: true, maxStack: 1, durability: 495 },
   [IT_DIAMOND_BOOTS]: { name: '钻石靴子', en: 'Diamond Boots', armor: 3, tough: 2, kind: 'boots', col: 0x4aedd9, noMine: true, maxStack: 1, durability: 429 },
 };
+
+// —— D106 药水箭定义：循环生成（名字/颜色/效果复制对应喷溅药水；契约对拍此表保证 16 对齐）——
+export const TIPPED_OF_SPLASH: ReadonlyArray<readonly [number, number]> = [
+  [IT_SPLASH_POISON, IT_TIPPED_POISON], [IT_SPLASH_SPEED, IT_TIPPED_SPEED], [IT_SPLASH_HEAL, IT_TIPPED_HEAL],
+  [IT_SPLASH_REGEN, IT_TIPPED_REGEN], [IT_SPLASH_STRENGTH, IT_TIPPED_STRENGTH], [IT_SPLASH_WEAKNESS, IT_TIPPED_WEAKNESS],
+  [IT_SPLASH_POISON_EXT, IT_TIPPED_POISON_EXT], [IT_SPLASH_POISON_II, IT_TIPPED_POISON_II], [IT_SPLASH_WEAKNESS_EXT, IT_TIPPED_WEAKNESS_EXT],
+  [IT_SPLASH_SPEED_EXT, IT_TIPPED_SPEED_EXT], [IT_SPLASH_STRENGTH_EXT, IT_TIPPED_STRENGTH_EXT], [IT_SPLASH_REGEN_EXT, IT_TIPPED_REGEN_EXT],
+  [IT_SPLASH_HEAL_II, IT_TIPPED_HEAL_II], [IT_SPLASH_SPEED_II, IT_TIPPED_SPEED_II], [IT_SPLASH_STRENGTH_II, IT_TIPPED_STRENGTH_II], [IT_SPLASH_REGEN_II, IT_TIPPED_REGEN_II],
+];
+for (const [splash, tipped] of TIPPED_OF_SPLASH) {
+  const p = ITEMS[splash];
+  if (!p) throw new Error('tipped arrow missing splash base: ' + splash);
+  ITEMS[tipped] = {
+    name: p.name.replace('喷溅型', '') + '箭',
+    en: (p.en ?? 'Arrow').replace('Splash Potion of ', '') + ' Arrow',
+    kind: 'tippedArrow', col: p.col, noMine: true, maxStack: 1,
+    effects: (p.effects ?? []).map(e => ({ ...e })),
+  };
+}
+/** 药水箭 id 集合（弓弹药判定用）。 */
+export const TIPPED_IDS: ReadonlySet<number> = new Set(TIPPED_OF_SPLASH.map(x => x[1]));
 // tiles order: [+x, -x, +y(top), -y(bottom), +z, -z]
 export const BLOCKS: Record<number, BlockDefinition> = {
   [GRASS]:   { name: '草方块',   tiles: [1, 1, 0, 2, 1, 1], drop: DIRT,   hard: 0.6 },

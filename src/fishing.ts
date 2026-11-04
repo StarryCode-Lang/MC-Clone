@@ -9,7 +9,7 @@
  * 与 brew_rules / redstone_rules / mobrules 同层：interaction 只负责抛竿计时与掉落，
  * 数值与掷骰在这里，node 契约测试可直接加载。
  */
-import { IT_BONE, IT_BOOK, IT_BOW, IT_COD, IT_DISC, IT_ENCH_BOOK, IT_FLESH, IT_LEATHER, IT_ROD, IT_SADDLE, IT_STICK, IT_STRING } from './blocks';
+import { IT_BONE, IT_BOOK, IT_BOW, IT_COD, IT_DISC, IT_ENCH_BOOK, IT_FLESH, IT_LEATHER, IT_ROD, IT_SADDLE, IT_STICK, IT_STRING, IT_TRIDENT } from './blocks';
 
 /** 基础等待下限 / 上限（秒）。 */
 export const FISH_WAIT_MIN = 5, FISH_WAIT_MAX = 30;
@@ -21,8 +21,9 @@ export const WAIT_FLOOR = 0.25;
 export const TREASURE_BASE = 0.05, TREASURE_PER_LUCK = 0.021;
 export const JUNK_BASE = 0.10, JUNK_PER_LUCK = 0.0195;
 
-/** 宝藏池（官方 Treasure 表的已有物品近似：弓/附魔书/钓鱼竿/鞍/唱片/书）。 */
-export const FISHING_TREASURE: readonly number[] = [IT_BOW, IT_ENCH_BOOK, IT_ROD, IT_SADDLE, IT_DISC, IT_BOOK];
+/** 宝藏池（官方 Treasure 表的已有物品近似：弓/附魔书/钓鱼竿/鞍/唱片/书；D104 加入三叉戟——
+ *  官方三叉戟只能由溺水尸掉落，本项目无溺水尸，以宝藏池替代来源，边界见 alignment）。 */
+export const FISHING_TREASURE: readonly number[] = [IT_BOW, IT_ENCH_BOOK, IT_ROD, IT_SADDLE, IT_DISC, IT_BOOK, IT_TRIDENT];
 /** 垃圾池（官方 Junk 表的已有物品近似：皮革/骨头/线/木棍/腐肉；无皮革帽靴与墨囊，边界）。 */
 export const FISHING_JUNK: readonly number[] = [IT_LEATHER, IT_BONE, IT_STRING, IT_STICK, IT_FLESH];
 
