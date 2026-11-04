@@ -612,6 +612,9 @@ ITEM_MAPS.enchApple = ITEM_MAPS.gapple;
 ITEM_MAPS.tippedArrow = ITEM_MAPS.arrow;
 // 经验瓶：复用瓶/桶轮廓（青绿配色示经验；注意引用 bottle 别名之前的 bucket 原图，避免 undefined）
 ITEM_MAPS.expBottle = ITEM_MAPS.bucket;
+// —— 第四轮批次 C（D114-118）——
+ITEM_MAPS.goldNugget = ITEM_MAPS.ingot;      // 金粒复用锭轮廓（小锭金色，ITEM_TONES 配色）
+ITEM_MAPS.explorerMap = ITEM_MAPS.book;      // 探险家地图复用书轮廓（羊皮黄配色）
 // 染料：共用小堆轮廓（14 种配色由 ITEM_TONES 提供；白=骨粉、蓝=青金石合成）
 ITEM_MAPS.dye = [
   '............',
@@ -754,7 +757,9 @@ ITEM_MAPS.melonSlice = [
   '............',
   '............',
   '............',
-];
+];
+// 闪烁西瓜片复用西瓜片轮廓（金黄配色，D114）
+ITEM_MAPS.glisterMelon = ITEM_MAPS.melonSlice;
 // 三种种子：复用小麦种子轮廓，配色区分（甜菜紫红 / 西瓜墨绿 / 南瓜土黄）
 ITEM_MAPS.beetrootSeeds = ITEM_MAPS.seeds;
 ITEM_MAPS.melonSeeds = ITEM_MAPS.seeds;
@@ -787,6 +792,10 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   flintSteel: { X: '#9a9aa2', x: '#c8c8d0', H: '#3d3d42' },
   enchApple: { X: '#f0b000', x: '#fff0a0', L: '#c070e0' },
   expBottle: { X: '#8fd44f', x: '#c0f090' },
+  // 第四轮批次 C（D114-118）
+  goldNugget: { X: '#f2c53d', x: '#ffe98a', o: '#b8912a' },
+  glisterMelon: { X: '#3a7a2a', x: '#e8c858', R: '#f0d070', G: '#4a8f2a' },
+  explorerMap: { X: '#d8c890', x: '#b0a06a', S: '#f0e8c8' },
   carrot: { X: '#e87a1a', x: '#ffa040', L: '#4a8f2a' },
   potato: { X: '#d8b45a', x: '#f0d489', o: '#8a6a2a' },
   bakedPotato: { X: '#c8933f', x: '#e8bb70', o: '#7a5420' },

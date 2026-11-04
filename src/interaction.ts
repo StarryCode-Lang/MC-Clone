@@ -38,6 +38,8 @@ import { closeCraftTable, craftTableAnchor, openCraftTable } from './crafting';
 import { closeGrindstone, grindstoneOpen, openGrindstone } from './grindstone';
 import { setRespawnPos } from './player';
 import { markSaveDirty } from './savedata';
+import { addMapMarker } from './map';
+import { locateStructure } from './worldgen';
 import { ENCH_EFFICIENCY, ENCH_FIRE_ASPECT, ENCH_FLAME, ENCH_KNOCKBACK, ENCH_LOYALTY, ENCH_LUCK_OF_SEA, ENCH_LURE, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_POWER, ENCH_PUNCH, ENCH_QUICK_CHARGE, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_UNBREAKING, crossbowArrowDamage, crossbowChargeTime, enchLevelOf, enchListLevel, efficiencyMultiplier, fireAspectSeconds, FLAME_SECONDS, knockbackBonus, MULTISHOT_ARROWS, MULTISHOT_SPREAD_DEG, powerMultiplier, punchBonus, sharpnessBonus, unbreakingSave } from './enchants';
 import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPaintingPlace, sndPlace } from './audio';
 import { fishingItem, fishingTier, fishingWaitSeconds } from './fishing';
@@ -275,6 +277,21 @@ export function tryPlace(hit: PlaceHit | null) {
       consumeSlot(s);
       updateHotbar(); updateHeld(); swing();
       playTone(520, 0.12, 'sawtooth', 0.08, 120);
+    }
+    if (it.kind === 'explorerMap') {
+      // D116 官方 Explorer Map：定位最近结构（雪屋/沉船取更近者）并加地图标记；无结构则不消耗
+      let best: [number, number] | null = null;
+      for (const k of ['igloo', 'wreck'] as const) {
+        const s2 = locateStructure(k, Math.floor(player.pos.x), Math.floor(player.pos.z), 8);
+        if (s2 && (!best || (s2[0] - player.pos.x) ** 2 + (s2[1] - player.pos.z) ** 2 < (best[0] - player.pos.x) ** 2 + (best[1] - player.pos.z) ** 2)) best = s2;
+      }
+      if (best) {
+        addMapMarker(best[0], best[1], '探索');
+        showToast(`${best[0]} ${best[1]}（${Math.round(Math.hypot(best[0] - player.pos.x, best[1] - player.pos.z))} 格）`);
+        consumeSlot(s);
+        updateHotbar();
+      } else showToast(T('cmdLocateNone').replace('{0}', 'structure'));
+      placeTimer = 0.4;
     }
     // —— 铁桶：对准水面收水 ——
     if (it.kind === 'bucket') {

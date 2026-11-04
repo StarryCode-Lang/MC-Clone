@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _setFantasyWorld } from './config';
-import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
+import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
@@ -199,13 +199,16 @@ function stampHouse(set: BlockSetter, bx: number, bh: number, bz: number): void 
   set(bx, bh + 1, bz - 1, BOOKSHELF, false);  // 书架
 }
 function stampFarm(set: BlockSetter, bx: number, fh: number, bz: number): void {
+  // D117 官方 Village 农田多样化：按农田锚点哈希选主作物（小麦 50% / 胡萝卜 25% / 马铃薯 25%）
+  const fh2 = Math.abs(((bx * 73856093) ^ (bz * 19349663)) | 0) % 100;
+  const crop = fh2 < 50 ? WHEAT : fh2 < 75 ? CARROT_S7 : POTATO_S7;
   for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
     const edge = Math.abs(dx) === 2 || Math.abs(dz) === 2;
     set(bx + dx, fh, bz + dz, edge ? COBBLE : DIRT, false);
     for (let dy = 1; dy <= 3; dy++) set(bx + dx, fh + dy, bz + dz, AIR, false);
     if (!edge) {
       if (dx === 0) set(bx + dx, fh, bz + dz, WATER, false);
-      else set(bx + dx, fh + 1, bz + dz, WHEAT, true);
+      else set(bx + dx, fh + 1, bz + dz, crop, true);
     }
   }
 }

@@ -115,7 +115,7 @@ const { NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MAST
 {
   const seen = new Set<string>();
   for (let seed = 0; seed < 60; seed++) seen.add(professionOf(seed));
-  check(seen.size === 3, 'all three professions reachable: ' + [...seen].join(','));
+  check(seen.size === 4, 'all four professions reachable: ' + [...seen].join(','));
   check(PROFESSIONS.every(p => seen.has(p)), 'profession list matches');
   check(professionOf(12345) === professionOf(12345), 'professionOf is deterministic');
 }

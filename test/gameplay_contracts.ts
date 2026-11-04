@@ -453,7 +453,7 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
   check(B.ITEMS[B.IT_FIREWORK_ROCKET]?.kind === 'firework', 'firework rocket registered');
   check(BR.brewResultOf(B.IT_WATER_BOTTLE, B.IT_NETHER_WART) === B.IT_POTION_AWKWARD, 'water bottle + nether wart -> awkward');
   const effects: Array<[number, number]> = [
-    [B.IT_SUGAR, B.IT_POTION_SPEED], [B.IT_MELON_SLICE, B.IT_POTION_HEAL],
+    [B.IT_SUGAR, B.IT_POTION_SPEED], [B.IT_GLISTERING_MELON, B.IT_POTION_HEAL], // D114：官方治疗原料 = 闪烁的西瓜片
     [B.IT_GOLDEN_CARROT, B.IT_POTION_REGEN], [B.IT_BLAZE_POWDER, B.IT_POTION_STRENGTH],
     [B.IT_SPIDER_EYE, B.IT_POTION_POISON], [B.IT_FERMENTED_SPIDER_EYE, B.IT_POTION_WEAKNESS],
   ];

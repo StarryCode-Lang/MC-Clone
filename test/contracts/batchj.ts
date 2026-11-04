@@ -68,7 +68,7 @@ function blockAtGen(x: number, y: number, z: number): number {
 }
 
 /* ============ 1. 版本（D48）============ */
-check(M.wg.WORLDGEN_VERSION === 10, 'WORLDGEN_VERSION bumped 9 -> 10 for igloo + outpost + wreck');
+check(M.wg.WORLDGEN_VERSION === 11, 'WORLDGEN_VERSION bumped 10 -> 11 for village farm diversification (D117)');
 
 /* ============ 2. 丛林神庙门控 ============ */
 M.wg.setWorldGenContext(1337, false); // 自然世界

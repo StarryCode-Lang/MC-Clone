@@ -4,7 +4,7 @@ import { IT_STRING } from './blocks';
  * 内容物按方块坐标存储（Map "x,y,z" → 27 格数组），由存档系统持久化。
  * 世界生成（巨构/村庄）的宝箱首次打开时按原有战利品表填充。
  */
-import { IT_APPLE, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_GAPPLE, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isBed, isChest, maxStackFor, OPAQUE } from './blocks';
+import { IT_APPLE, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_EXP_BOTTLE, IT_GAPPLE, IT_GOLD_NUGGET, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isBed, isChest, maxStackFor, OPAQUE } from './blocks';
 import { sameItem } from './enchants';
 import { getBlock } from './world';
 import { T } from './config';
@@ -111,6 +111,9 @@ function genLoot(arr: Array<Stack | null>) {
   else if (roll < 0.90) put(IT_GAPPLE);
   else if (roll < 0.95) { put(IT_BUCKET); put(IT_ROD); }
   else { put(IT_SHEARS); put(IT_BREAD); }
+  // D118 战利品池扩展：金粒 / 经验瓶（官方结构战利品常见小件，各 1/3 概率）
+  if (Math.random() < 1 / 3) put(IT_GOLD_NUGGET, 1 + (Math.random() * 3 | 0));
+  if (Math.random() < 1 / 3) put(IT_EXP_BOTTLE, 1 + (Math.random() * 2 | 0));
 }
 /* —— 破坏箱子：内容物全部散落（spawnDrop 一次一个），删除记录（不合并标记一并清除）—— */
 export function dropChestContents(x: number, y: number, z: number) {
