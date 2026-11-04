@@ -15,6 +15,11 @@
  *   「The modifications of enhancement and extension are mutually exclusive.」
  *   「Extending a potion generally makes it last 8⁄3 times as long as its base potion.」
  *   官方边界：虚弱可延长不可增强；治疗是瞬间药水不可延长。
+ *
+ * D103 喷溅链路修正（官方 Splash Potion 页，2026-11-05 实抓）：
+ *   「Splash and drinkable forms have the same duration.」
+ *   喷溅型由「任意药水 + 火药」得到，修饰（红石/荧石）只作用于饮用型阶段；
+ *   旧实现把「喷溅 + 红石/荧石」当修饰入口，属非官方路径，本批移除。
  */
 import {
   IT_BLAZE_POWDER, IT_FERMENTED_SPIDER_EYE, IT_GOLDEN_CARROT, IT_GLOWSTONE_DUST, IT_GUNPOWDER, IT_MELON_SLICE,
@@ -22,8 +27,9 @@ import {
   IT_POTION_POISON_II, IT_POTION_REGEN, IT_POTION_REGEN_EXT, IT_POTION_REGEN_II, IT_POTION_SPEED,
   IT_POTION_SPEED_EXT, IT_POTION_SPEED_II, IT_POTION_STRENGTH, IT_POTION_STRENGTH_EXT, IT_POTION_STRENGTH_II,
   IT_POTION_WEAKNESS, IT_POTION_WEAKNESS_EXT, IT_REDSTONE,
-  IT_SPLASH_HEAL, IT_SPLASH_POISON, IT_SPLASH_POISON_EXT, IT_SPLASH_POISON_II, IT_SPLASH_REGEN,
-  IT_SPLASH_SPEED, IT_SPLASH_STRENGTH, IT_SPLASH_WEAKNESS, IT_SPLASH_WEAKNESS_EXT,
+  IT_SPLASH_HEAL, IT_SPLASH_HEAL_II, IT_SPLASH_POISON, IT_SPLASH_POISON_EXT, IT_SPLASH_POISON_II, IT_SPLASH_REGEN,
+  IT_SPLASH_REGEN_EXT, IT_SPLASH_REGEN_II, IT_SPLASH_SPEED, IT_SPLASH_SPEED_EXT, IT_SPLASH_SPEED_II,
+  IT_SPLASH_STRENGTH, IT_SPLASH_STRENGTH_EXT, IT_SPLASH_STRENGTH_II, IT_SPLASH_WEAKNESS, IT_SPLASH_WEAKNESS_EXT,
   IT_SPIDER_EYE, IT_SUGAR, IT_WATER_BOTTLE,
 } from './blocks';
 
@@ -42,6 +48,9 @@ export const BOTTLE_ITEMS: ReadonlySet<number> = new Set([
   // D93 喷溅全链（官方 Splash Potion：任意药水 + 火药；喷溅可继续修饰）
   IT_SPLASH_SPEED, IT_SPLASH_HEAL, IT_SPLASH_REGEN, IT_SPLASH_STRENGTH, IT_SPLASH_WEAKNESS,
   IT_SPLASH_POISON_EXT, IT_SPLASH_POISON_II, IT_SPLASH_WEAKNESS_EXT,
+  // D103 补齐的喷溅变体（由对应的修饰型饮用药水 + 火药得到）
+  IT_SPLASH_SPEED_EXT, IT_SPLASH_STRENGTH_EXT, IT_SPLASH_REGEN_EXT, IT_SPLASH_HEAL_II,
+  IT_SPLASH_SPEED_II, IT_SPLASH_STRENGTH_II, IT_SPLASH_REGEN_II,
 ]);
 
 export interface BrewRecipe { from: number; ing: number; to: number }
@@ -72,29 +81,37 @@ export function potionModifierOf(type: number): 'extended' | 'enhanced' | null {
   return POTION_MODIFIER_KIND.get(type) ?? null;
 }
 
-/** 基础（饮用型）药水 → 喷溅型（官方 Splash Potion：任意药水 + 火药；D93 全链）。
- *  剧毒的喷溅版是既有 IT_SPLASH_POISON（D36 就有，见 BREW_RECIPES），不在此表重复。 */
+/** 饮用型药水 → 喷溅型（官方 Splash Potion：**任意**药水 + 火药；修饰在饮用型阶段完成）。
+ *  D103 修正：旧实现只映射 5 种基础药水，且把「喷溅 + 红石/荧石」当成修饰入口 ——
+ *  官方修饰只作用于饮用型（喷溅型由修饰后的饮用型 + 火药得到），故此处覆盖全部 16 种。 */
 export const SPLASH_OF: ReadonlyMap<number, number> = new Map([
+  // 基础（6）
   [IT_POTION_SPEED, IT_SPLASH_SPEED],
   [IT_POTION_HEAL, IT_SPLASH_HEAL],
   [IT_POTION_REGEN, IT_SPLASH_REGEN],
   [IT_POTION_STRENGTH, IT_SPLASH_STRENGTH],
   [IT_POTION_WEAKNESS, IT_SPLASH_WEAKNESS],
+  [IT_POTION_POISON, IT_SPLASH_POISON],
+  // 长效（5；治疗是瞬间药水，官方无延长版）
+  [IT_POTION_SPEED_EXT, IT_SPLASH_SPEED_EXT],
+  [IT_POTION_STRENGTH_EXT, IT_SPLASH_STRENGTH_EXT],
+  [IT_POTION_REGEN_EXT, IT_SPLASH_REGEN_EXT],
+  [IT_POTION_POISON_EXT, IT_SPLASH_POISON_EXT],
+  [IT_POTION_WEAKNESS_EXT, IT_SPLASH_WEAKNESS_EXT],
+  // 强效（5；虚弱官方无增强版）
+  [IT_POTION_HEAL_II, IT_SPLASH_HEAL_II],
+  [IT_POTION_SPEED_II, IT_SPLASH_SPEED_II],
+  [IT_POTION_STRENGTH_II, IT_SPLASH_STRENGTH_II],
+  [IT_POTION_REGEN_II, IT_SPLASH_REGEN_II],
+  [IT_POTION_POISON_II, IT_SPLASH_POISON_II],
 ]);
 
-/** 喷溅型修饰（D93）：官方喷溅同样吃红石/荧石；边界与饮用型一致 ——
- *  喷溅剧毒可延长/增强、喷溅虚弱可延长不可增强、喷溅治疗（瞬间）不可延长。 */
-export const SPLASH_MODIFIERS: ReadonlyArray<{ base: number; extended?: number; enhanced?: number }> = [
-  { base: IT_SPLASH_POISON, extended: IT_SPLASH_POISON_EXT, enhanced: IT_SPLASH_POISON_II },
-  { base: IT_SPLASH_WEAKNESS, extended: IT_SPLASH_WEAKNESS_EXT },
-];
-
-/** 纯函数：基础药水 + 修饰材料 → 修饰后药水（无对应修饰 → null，材料不消耗）。
- *  表里只列**基础**药水（饮用型 POTION_MODIFIERS + 喷溅型 SPLASH_MODIFIERS），
- *  所以「长效 + 荧石」「强效 + 红石」自动返回 null —— 即官方互斥语义。 */
+/** 纯函数：饮用型药水 + 修饰材料 → 修饰后药水（无对应修饰 → null，材料不消耗）。
+ *  表里只列**基础**药水，所以「长效 + 荧石」「强效 + 红石」自动返回 null —— 即官方互斥语义。
+ *  喷溅型不在此表：官方修饰只在饮用型阶段进行（D103 修正）。 */
 export function brewModifierResult(from: number, ing: number): number | null {
   if (ing !== IT_REDSTONE && ing !== IT_GLOWSTONE_DUST) return null;
-  const m = POTION_MODIFIERS.find(x => x.base === from) ?? SPLASH_MODIFIERS.find(x => x.base === from);
+  const m = POTION_MODIFIERS.find(x => x.base === from);
   if (!m) return null;
   return ing === IT_REDSTONE ? (m.extended ?? null) : (m.enhanced ?? null);
 }
@@ -109,14 +126,8 @@ export const BREW_RECIPES: readonly BrewRecipe[] = [
   { from: IT_POTION_AWKWARD, ing: IT_BLAZE_POWDER, to: IT_POTION_STRENGTH },
   { from: IT_POTION_AWKWARD, ing: IT_SPIDER_EYE, to: IT_POTION_POISON },
   { from: IT_POTION_AWKWARD, ing: IT_FERMENTED_SPIDER_EYE, to: IT_POTION_WEAKNESS },
-  { from: IT_POTION_POISON, ing: IT_GUNPOWDER, to: IT_SPLASH_POISON },
-  // —— D93 喷溅全链：官方「任意药水 + 火药 = 对应喷溅型」（Splash_of 展开）——
+  // —— D93/D103 喷溅全链：官方「任意药水 + 火药 = 对应喷溅型」（含修饰后的长效/强效版）——
   ...[...SPLASH_OF.entries()].map(([base, splash]) => ({ from: base, ing: IT_GUNPOWDER, to: splash }) as BrewRecipe),
-  // D93 喷溅修饰（红石延长 / 荧石增强，边界与饮用型一致）
-  ...SPLASH_MODIFIERS.flatMap(m => [
-    ...(m.extended !== undefined ? [{ from: m.base, ing: IT_REDSTONE, to: m.extended } as BrewRecipe] : []),
-    ...(m.enhanced !== undefined ? [{ from: m.base, ing: IT_GLOWSTONE_DUST, to: m.enhanced } as BrewRecipe] : []),
-  ]),
   // —— D89 药水修饰：红石粉延长 / 荧石粉增强（展开自 POTION_MODIFIERS，保证表与规则一致）——
   ...POTION_MODIFIERS.flatMap(m => [
     ...(m.extended !== undefined ? [{ from: m.base, ing: IT_REDSTONE, to: m.extended } as BrewRecipe] : []),

@@ -208,6 +208,5 @@ check(R.BUTTON_SECONDS_WOOD === 1.5 && R.BUTTON_SECONDS_STONE === 1.0, 'button d
 check(R.NET_LIMIT >= 1024, 'network recompute limit is bounded but generous');
 check(R.NEIGHBORS.length === 6, '6-neighbour propagation');
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

@@ -225,6 +225,5 @@ check(lootShears.length === 1 && lootShears[0]!.type === M.bl.COBWEB, 'cobweb wi
     'bottle stacking: water bottle 1, glass bottle 16 (official)');
 }
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

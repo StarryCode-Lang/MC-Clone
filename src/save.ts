@@ -17,7 +17,7 @@ import { SEED_STORAGE_KEY, WORLDGEN_VERSION } from './config';
  *       重载后此前的流动格按源处理（不干涸），与旧行为一致，因此 SAVE_VER 保持 2。
  *       饱和度同为 ver 2 可选字段（player.saturation）——缺省 = 旧档，按原版初始值 5 处理并夹到饥饿值以内。
  */
-import { SEED, FANTASY_WORLD, _setCreative, _setDayTime, _setRestT, creative, dayTime, restT } from './config';
+import { SEED, FANTASY_WORLD, _setCreative, _setDayTime, _setRestT, creative, dayTime, restT, gameRules } from './config';
 import { chunkEdits } from './world';
 import { player, respawnPos, setRespawnPos } from './player';
 import { slots, selIdx } from './inventory';
@@ -132,6 +132,19 @@ function buildSave(): SaveData {
     const ser = globalThis.__mapMarkerSerializer;
     if (ser) markers = ser();
   } catch (e) { /* 忽略 */ }
+  let home: SaveData['home'];
+  try {
+    // /sethome 家点（commands.ts 提供；未设置返回 undefined → 落档省略字段）
+    const ser = globalThis.__homeSerializer;
+    const h = ser?.();
+    if (h) home = { x: h[0], y: h[1], z: h[2] };
+  } catch (e) { /* 忽略 */ }
+  let crossbow: SaveData['crossbow'];
+  try {
+    // 弩的已装填状态（interaction.ts 提供；未装填返回 undefined）
+    const ser = globalThis.__crossbowSerializer;
+    if (ser) crossbow = ser();
+  } catch (e) { /* 忽略 */ }
   let statBlock: Record<string, number> = {};
   try {
     // 统计（D41，stats.ts 全局钩子）
@@ -203,6 +216,10 @@ function buildSave(): SaveData {
     leashKnots,
     rest: restT,
     markers,
+    home,
+    // 游戏规则（D103）：/gamerule 改动随存档持久化
+    rules: { keepInventory: gameRules.keepInventory, doDaylightCycle: gameRules.doDaylightCycle },
+    crossbow,
     stats: statBlock,
     tradeXp,
     achv,
@@ -384,6 +401,12 @@ export function applySaveData(d: unknown) {
   _setRestT(save.rest ?? 0);
   // 地图标记（map.ts 注册的恢复钩子；旧档无此字段 → 标记清空）
   try { globalThis.__mapMarkerRestorer?.(save.markers); } catch (e) { /* 忽略 */ }
+  try { globalThis.__homeRestorer?.(save.home); } catch (e) { /* 忽略 */ }
+  try { globalThis.__crossbowRestorer?.(save.crossbow); } catch (e) { /* 忽略 */ }
+  if (save.rules) {
+    if (typeof save.rules.keepInventory === 'boolean') gameRules.keepInventory = save.rules.keepInventory;
+    if (typeof save.rules.doDaylightCycle === 'boolean') gameRules.doDaylightCycle = save.rules.doDaylightCycle;
+  }
   // 已解锁成就（achievements.ts 注册的恢复钩子；旧档无此字段 → 全空）
   try { globalThis.__achvRestorer?.(save.achv); } catch (e) { /* 忽略 */ }
   // 统计（D41；旧档缺省 = 全零）

@@ -132,6 +132,5 @@ for (let t = 0; t < 256; t++) {
   check(opaqueCullNeighbor(t) === (B.OPAQUE[t] === 1 && !B.isBed(t)), `id ${t}: cull predicate = opaque && !bed`);
 }
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, bedIds: BED_IDS, topHeight: BED_TOP_HEIGHT, fallFactor: BED_FALL_DAMAGE_FACTOR, status: 'PASS' }));

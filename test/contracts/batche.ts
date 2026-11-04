@@ -131,6 +131,5 @@ check(M.save.BACKUP_SLOTS === 3, '3 rolling backup slots');
 check(M.save.nextBackupSlot(0) === 1 && M.save.nextBackupSlot(1) === 2 && M.save.nextBackupSlot(2) === 3 && M.save.nextBackupSlot(3) === 1,
   'nextBackupSlot cycles 1..3');
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

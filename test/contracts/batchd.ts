@@ -25,7 +25,7 @@ mkdirSync(tmpDir, { recursive: true });
 
 const entryPath = path.join(tmpDir, 'batchd_entry.ts');
 writeFileSync(entryPath, `
-import { parseCommand, findItemIdByName, executeCommand } from '../../src/commands';
+import { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates } from '../../src/commands';
 import { RECIPES } from '../../src/crafting';
 import { ITEMS, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects } from '../../src/blocks';
 import { dayTime } from '../../src/config';
@@ -33,7 +33,7 @@ import { added } from './render';
 import { given } from './inventory';
 import { hits } from './survival';
 import { __setWeather, weather } from './weather';
-export const cmd = { parseCommand, findItemIdByName, executeCommand };
+export const cmd = { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates };
 export const recipes = RECIPES;
 export const blocks = { ITEMS, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects };
 export const cfg = { dayTime: () => dayTime };
@@ -141,6 +141,16 @@ check(X('/kill').ok && M.stubs.hits.length === 1 && M.stubs.hits[0]![1] === 'cau
 check(X('/heal').ok, '/heal ok');
 check(X('/foobar').ok === false, 'unknown command rejected');
 check(X('not a command').ok === false, 'non-slash input rejected');
+// D103：Tab 补全（命令名公共前缀 / 参数候选 / 无候选）
+const C = M.cmd.commandCandidates;
+check(C('/ga').includes('gamerule') && C('/ga').includes('gamemode'), 'command name prefix candidates');
+check(M.cmd.completeCommand('/ga') === '/game', 'first Tab fills longest common prefix');
+check(M.cmd.completeCommand('/gamemode c') === '/gamemode creative', 'Tab completes enum argument');
+check(C('/summon z').includes('zombie') && !C('/summon z').includes('cow'), 'summon candidates filtered by prefix');
+check(C('/gamerule keep').includes('keepInventory'), 'gamerule key candidates');
+check(JSON.stringify(C('/gamerule keepInventory t')) === JSON.stringify(['true']), 'gamerule value candidates');
+check(C('/give 钻').includes('钻石'), 'give completes chinese item names');
+check(M.cmd.completeCommand('/nope x') === null, 'no candidates -> null');
 
 /* ============ 2. 食物深度（Day22）============ */
 const R = M.recipes;
@@ -198,6 +208,5 @@ check(R.length === 114, `recipe total 114 (D62 药水移出工作台 -5；D63 �
   check(ms < 3000, `chunk codec roundtrip floor: 100 chunks < 3s (${ms}ms)`);
 }
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

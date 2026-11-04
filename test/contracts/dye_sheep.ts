@@ -414,6 +414,5 @@ check(sheepWoolHex(14) === 0xb02e26 && sheepWoolHex(-1) === 0xe6e6e6 && sheepWoo
   check(snap2.every(e => e.length === 6), 'white-only snapshot stays legacy shape');
 }
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

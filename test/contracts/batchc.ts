@@ -221,5 +221,4 @@ M.weatherStub.__setWeather('sunny');
 LI.resetLightningRuntime();
 
 console.log(JSON.stringify({ checks, status: 'PASS' }));
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }

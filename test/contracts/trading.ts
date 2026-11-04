@@ -280,6 +280,5 @@ const { NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MAST
   check(tradePrice(20, 10) > tradePrice(20, 5), 'higher demand is strictly more expensive');
 }
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

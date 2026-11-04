@@ -197,5 +197,4 @@ check(E.respirationFactor(0) === 1 && E.respirationFactor(3) === 4, 'Respiration
 check(!!M.ITEMS_[M.IT_GUNPOWDER_] && M.ITEMS_[M.IT_GUNPOWDER_].kind === 'gunpowder', 'IT_GUNPOWDER registered as material');
 
 console.log(JSON.stringify({ checks, status: 'PASS' }));
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }

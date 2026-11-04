@@ -160,6 +160,5 @@ check(M.mr.MOB_BODY['witch'] !== undefined && M.mr.MOB_BODY['snowgolem'] !== und
   'MOB_BODY has witch/snowgolem/boat entries');
 M.ent.mobs.length = 0;
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

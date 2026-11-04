@@ -388,6 +388,5 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
     'craftTableState.result is the live matchRecipe derivation (sticks)');
 }
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, recipes: RECIPES.length, status: 'PASS' }));

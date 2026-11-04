@@ -476,6 +476,5 @@ check(mobDrops('cow', () => 0, true)[0].type === B.IT_STEAK, 'burned cow still d
 check(mobDrops('villager', () => 0.5).length === 0, 'villager still drops nothing');
 check(!canHarvest(B.DIAMOND_ORE, { kind: 'pick', tier: 2 }), 'harvest tiers unchanged');
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

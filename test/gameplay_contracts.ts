@@ -424,27 +424,32 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
 // —— D62 酿造：官方酿造树、时长与燃料（D74 起剧毒材料改回官方蜘蛛眼，新增虚弱链）——
 {
   check(BR.BREW_SECONDS === 20 && BR.BREW_FUEL_USES === 20, 'brewing takes 20s and 1 blaze powder fuels 20 brews');
-  check(BR.BREW_RECIPES.length === 26, `26 brewing recipes incl. modifiers + splash chain (got ${BR.BREW_RECIPES.length})`);
-  // D93 喷溅全链：任意基础药水 + 火药 → 对应喷溅；喷溅剧毒/虚弱可修饰（官方边界同饮用型）
+  check(BR.BREW_RECIPES.length === 33, `33 brewing recipes (7 base + 16 splash + 10 modifiers; got ${BR.BREW_RECIPES.length})`);
+  // D103 官方喷溅链路：任意（含修饰后的）药水 + 火药 → 对应喷溅；修饰只在饮用型阶段进行
   check(BR.brewResultOf(B.IT_POTION_SPEED, B.IT_GUNPOWDER) === B.IT_SPLASH_SPEED, 'speed + gunpowder -> splash speed');
   check(BR.brewResultOf(B.IT_POTION_HEAL, B.IT_GUNPOWDER) === B.IT_SPLASH_HEAL, 'heal + gunpowder -> splash heal');
   check(BR.brewResultOf(B.IT_POTION_REGEN, B.IT_GUNPOWDER) === B.IT_SPLASH_REGEN, 'regen + gunpowder -> splash regen');
   check(BR.brewResultOf(B.IT_POTION_STRENGTH, B.IT_GUNPOWDER) === B.IT_SPLASH_STRENGTH, 'strength + gunpowder -> splash strength');
   check(BR.brewResultOf(B.IT_POTION_WEAKNESS, B.IT_GUNPOWDER) === B.IT_SPLASH_WEAKNESS, 'weakness + gunpowder -> splash weakness');
-  check(BR.brewResultOf(B.IT_SPLASH_POISON, B.IT_REDSTONE) === B.IT_SPLASH_POISON_EXT, 'splash poison + redstone -> extended');
-  check(BR.brewResultOf(B.IT_SPLASH_POISON, B.IT_GLOWSTONE_DUST) === B.IT_SPLASH_POISON_II, 'splash poison + glowstone -> II');
-  check(BR.brewResultOf(B.IT_SPLASH_WEAKNESS, B.IT_REDSTONE) === B.IT_SPLASH_WEAKNESS_EXT, 'splash weakness + redstone -> extended');
-  check(BR.brewResultOf(B.IT_SPLASH_WEAKNESS, B.IT_GLOWSTONE_DUST) === null, 'splash weakness cannot be enhanced (official)');
+  check(BR.brewResultOf(B.IT_POTION_SPEED_EXT, B.IT_GUNPOWDER) === B.IT_SPLASH_SPEED_EXT, 'extended speed + gunpowder -> extended splash');
+  check(BR.brewResultOf(B.IT_POTION_STRENGTH_II, B.IT_GUNPOWDER) === B.IT_SPLASH_STRENGTH_II, 'strength II + gunpowder -> strength II splash');
+  check(BR.brewResultOf(B.IT_POTION_HEAL_II, B.IT_GUNPOWDER) === B.IT_SPLASH_HEAL_II, 'heal II + gunpowder -> heal II splash');
+  check(BR.brewResultOf(B.IT_SPLASH_POISON, B.IT_REDSTONE) === null, 'splash cannot be modified by redstone (official: modify drinkable first)');
+  check(BR.brewResultOf(B.IT_SPLASH_POISON, B.IT_GLOWSTONE_DUST) === null, 'splash cannot be enhanced directly (official)');
   check(BR.brewResultOf(B.IT_SPLASH_SPEED, B.IT_GUNPOWDER) === null, 'splash cannot be re-splashed');
-  // 喷溅效果表与饮用型逐项一致（官方 Splash 效果表）
+  check(BR.SPLASH_OF.size === 16, 'every potion variant has a splash counterpart');
+  // 喷溅效果表与饮用型逐项一致（官方：Splash and drinkable forms have the same duration）
   const splashDef = (id: number) => B.ITEMS[id]?.effects?.[0];
-  check(splashDef(B.IT_SPLASH_SPEED)?.id === 'speed' && splashDef(B.IT_SPLASH_SPEED)?.seconds === 90, 'splash speed 90s');
+  check(splashDef(B.IT_SPLASH_SPEED)?.id === 'speed' && splashDef(B.IT_SPLASH_SPEED)?.seconds === 180, 'splash speed 180s (same as drinkable)');
   check(splashDef(B.IT_SPLASH_HEAL)?.id === 'heal', 'splash heal instant');
   check(splashDef(B.IT_SPLASH_REGEN)?.seconds === 45, 'splash regen 45s');
-  check(splashDef(B.IT_SPLASH_STRENGTH)?.seconds === 90, 'splash strength 90s');
+  check(splashDef(B.IT_SPLASH_STRENGTH)?.seconds === 180, 'splash strength 180s');
   check(splashDef(B.IT_SPLASH_WEAKNESS)?.seconds === 90, 'splash weakness 90s');
   check(splashDef(B.IT_SPLASH_POISON_EXT)?.seconds === 90, 'splash poison ext 90s');
   check(splashDef(B.IT_SPLASH_POISON_II)?.seconds === 21.6 && splashDef(B.IT_SPLASH_POISON_II)?.amp === 1, 'splash poison II 21.6s amp1');
+  check(splashDef(B.IT_SPLASH_SPEED_EXT)?.seconds === 480, 'splash speed ext 480s');
+  check(splashDef(B.IT_SPLASH_REGEN_II)?.seconds === 22.5 && splashDef(B.IT_SPLASH_REGEN_II)?.amp === 1, 'splash regen II 22.5s amp1');
+  check(splashDef(B.IT_SPLASH_HEAL_II)?.amp === 1, 'splash heal II amp1');
   check(B.ITEMS[B.IT_FIREWORK_ROCKET]?.kind === 'firework', 'firework rocket registered');
   check(BR.brewResultOf(B.IT_WATER_BOTTLE, B.IT_NETHER_WART) === B.IT_POTION_AWKWARD, 'water bottle + nether wart -> awkward');
   const effects: Array<[number, number]> = [

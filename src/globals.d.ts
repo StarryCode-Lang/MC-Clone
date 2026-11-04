@@ -13,6 +13,8 @@ type LeashKnotSerializer = () => Array<[number, number, number]> | undefined;
 type AchvSerializer = () => string[];
 type MapMarkerSerializer = () => Array<{ x: number; z: number; name?: string }> | undefined;
 type MapMarkerRestorer = (value: unknown) => void;
+type HomeSerializer = () => [number, number, number] | undefined;
+type CrossbowSerializer = () => [number, number] | undefined;
 type ContainerCursorSerializer = () => ItemStack | null;
 type TouchDebugSurface = {
   state: () => Record<string, unknown>;
@@ -44,6 +46,10 @@ declare global {
     __leashRestorer?: (value: unknown) => void;
     __mapMarkerSerializer?: MapMarkerSerializer;
     __mapMarkerRestorer?: MapMarkerRestorer;
+    __homeSerializer?: HomeSerializer;
+    __homeRestorer?: (value: unknown) => void;
+    __crossbowSerializer?: CrossbowSerializer;
+    __crossbowRestorer?: (value: unknown) => void;
     __statsSerializer?: () => Record<string, number>;
     __statsRestorer?: (value: unknown) => void;
     __tradeXpSerializer?: () => Array<[number, number]> | undefined;
@@ -80,6 +86,10 @@ declare global {
   var __leashRestorer: ((value: unknown) => void) | undefined;
   var __mapMarkerSerializer: MapMarkerSerializer | undefined;
   var __mapMarkerRestorer: MapMarkerRestorer | undefined;
+  var __homeSerializer: HomeSerializer | undefined;
+  var __homeRestorer: ((value: unknown) => void) | undefined;
+  var __crossbowSerializer: CrossbowSerializer | undefined;
+  var __crossbowRestorer: ((value: unknown) => void) | undefined;
   var __statsSerializer: (() => Record<string, number>) | undefined;
   var __statsRestorer: ((value: unknown) => void) | undefined;
   var __tradeXpSerializer: (() => Array<[number, number]> | undefined) | undefined;

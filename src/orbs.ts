@@ -9,6 +9,10 @@
  *  - 磁性："float or glide toward the player up to a distance of 7.25 blocks … speeding up as they
  *    get nearer to the player"（现行 Java 值 7.25 格；本模块按任务口径取 2.5 格收紧，见 ATTRACT 常量注释）。
  *  - 寿命："If an experience orb isn't collected within 5 minutes of its appearance, it despawns."
+ *  - 合并（D103）："experience orbs of the same value can merge into a single entity, but they do not
+ *    create a higher-value orb" —— 同值球合并只累加 Count（可拾取次数），球的大小/单次价值不变。
+ *  - 销毁（D103）："Experience orbs can be destroyed by fire, lava, explosions, and cacti" ——
+ *    本项目只有岩浆方块，故仅实现岩浆销毁；火/仙人掌/爆炸方块不存在，登记为边界。
  *  - 死亡掉落："drop experience orbs worth 7 * current level experience points, up to a maximum of
  *    100 points … and all of the other experience vanishes."（survival.ts 落地）
  *  - 收集入账走 experience.addXp（Day3 的经验修补语义自动生效：每 2 点耐久 / 1 点经验）。
@@ -25,6 +29,7 @@ import * as THREE from 'three';
 import { camera, scene } from './render';
 import { getBlock } from './world';
 import { isSolid, player } from './player';
+import { LAVA, WATER } from './blocks';
 import { addXp } from './experience';
 import { playTone } from './audio';
 import { burst } from './fx';
@@ -86,6 +91,10 @@ export const ORB_BOUNCE = 0.35;
 export const ORB_REST = 0.12;
 /** 寿命：5 分钟（官方 "isn't collected within 5 minutes … despawns"，NBT Age 6000 ticks）。 */
 export const ORB_LIFETIME = 300;
+/** 合并半径（官方：同值球在大量出现时会合并成单实体）。取 0.7 格，约等于一次溅射的散布范围。 */
+export const ORB_MERGE_RADIUS = 0.7;
+/** 合并后单个实体的可拾取次数上限（官方 NBT Count 为 16 位整数）。 */
+export const ORB_MAX_COUNT = 32767;
 
 /** 磁性运动单步（纯函数，原地改写 pos/vel，返回本步是否被收集）：
  *  1) 球心距玩家脚底中心 ≤ ORB_COLLECT_RADIUS → 收集（官方按脚底中心测距）；
@@ -145,6 +154,8 @@ const ORB_CAP = 192;
 interface Orb {
   mesh: THREE.Mesh;
   value: number;
+  /** 可拾取次数（官方合并语义：同值球合并只累加 Count，不产生更高价值的球）。 */
+  count: number;
   vel: { x: number; y: number; z: number };
   age: number;
 }
@@ -168,7 +179,7 @@ function releaseOrbAt(i: number) {
   if (orbMeshPool.length < POOL_KEEP) orbMeshPool.push(o.mesh);
 }
 
-function spawnOneOrb(x: number, y: number, z: number, value: number) {
+function spawnOneOrb(x: number, y: number, z: number, value: number, count = 1) {
   const mesh = acquireOrbMesh();
   mesh.material = value >= 17 ? ORB_MAT_DENSE : ORB_MAT_SOFT;
   mesh.scale.setScalar(orbRadiusOf(value) * 2); // quad 全宽 = 直径
@@ -176,7 +187,7 @@ function spawnOneOrb(x: number, y: number, z: number, value: number) {
   mesh.rotation.set(0, 0, 0);
   scene.add(mesh);
   orbs.push({
-    mesh, value, age: 0,
+    mesh, value, count, age: 0,
     vel: { x: (Math.random() - 0.5) * 1.4, y: 1.8 + Math.random() * 1.2, z: (Math.random() - 0.5) * 1.4 }, // 官方：球带随机初速弹出
   });
 }
@@ -189,39 +200,66 @@ export function spawnOrbs(x: number, y: number, z: number, total: number) {
   }
 }
 
-/** 每帧驱动（entities.updateMobs 在 simulationActive 门内调用）：运动 / 磁性 / 收集 / 到寿消亡。
- *  收集 → experience.addXp(value)（经验修补语义自动生效）+ 官方铃音（随机音高，节流）+ 绿色粒子。 */
+/** 同值经验球合并（官方：同值球在大量出现时合并成单实体，只累加 Count，不增值）。
+ *  每 0.25s 扫一次，避免每帧 O(n²)。 */
+function mergeOrbs() {
+  for (let i = orbs.length - 1; i >= 0; i--) {
+    const a = orbs[i]!;
+    for (let j = 0; j < i; j++) {
+      const b = orbs[j]!;
+      if (a.value !== b.value) continue;
+      if (a.mesh.position.distanceTo(b.mesh.position) > ORB_MERGE_RADIUS) continue;
+      b.count = Math.min(ORB_MAX_COUNT, b.count + a.count);
+      releaseOrbAt(i);
+      break;
+    }
+  }
+}
+
+/** 每帧驱动（entities.updateMobs 在 simulationActive 门内调用）：合并 / 运动 / 磁性 / 收集 / 销毁。
+ *  收集 → experience.addXp(value)（经验修补语义自动生效）+ 官方铃音（随机音高，节流）+ 绿色粒子。
+ *  销毁：岩浆吞掉经验球（官方 fire/lava/explosions/cacti；本项目只有岩浆方块）。 */
 let lastOrbSnd = 0;
+let mergeT = 0;
 export function updateOrbs(dt: number) {
   if (orbs.length === 0) return;
+  mergeT -= dt;
+  if (mergeT <= 0) { mergeT = 0.25; mergeOrbs(); }
   for (let i = orbs.length - 1; i >= 0; i--) {
     const o = orbs[i]!;
     o.age += dt;
     if (o.age >= ORB_LIFETIME) { releaseOrbAt(i); continue; } // 官方 5 分钟未拾取消亡
     const p = o.mesh.position;
+    const bx = Math.floor(p.x), by = Math.floor(p.y), bz = Math.floor(p.z);
+    const at = getBlock(bx, by, bz);
+    if (at === LAVA) { releaseOrbAt(i); continue; } // 官方：岩浆销毁经验球（不给经验）
     // 地面：仅下落时查一次脚下方块顶面（one getBlock/球/帧），地面碰撞交给纯函数 orbStep
     let groundY: number | undefined;
     if (o.vel.y <= 0) {
-      const by = Math.floor(p.y - 0.02);
-      if (isSolid(getBlock(Math.floor(p.x), by, Math.floor(p.z)))) groundY = by + 1;
+      const fy = Math.floor(p.y - 0.02);
+      if (isSolid(getBlock(Math.floor(p.x), fy, Math.floor(p.z)))) groundY = fy + 1;
     }
     if (orbStep(p, o.vel, player.pos, dt, groundY)) {
       addXp(o.value);
       const now = performance.now();
       if (now - lastOrbSnd > 60) { lastOrbSnd = now; playTone(500 + Math.random() * 900, 0.06, 'sine', 0.05); } // 官方 random.orb 随机音高
       burst(p.x, p.y + 0.1, p.z, 0x9cf05a);
-      releaseOrbAt(i);
+      // 官方合并语义：一颗实体可被多次拾取（Count 递减），拾取完才消失
+      if (o.count > 1) o.count--;
+      else releaseOrbAt(i);
       continue;
     }
+    // 官方：经验球在水中上浮（1.13+）
+    if (at === WATER) o.vel.y = Math.min(3, o.vel.y + 14 * dt);
     o.mesh.lookAt(camera.position); // billboard：面向相机（同 fx.ts 火苗做法）
   }
 }
 
 /* —— 测试钩子（autotest TEST:orbs 与契约测试用）—— */
-/** 在场统计：count=球数、totalValue=剩余经验总和、pool=空闲 Mesh 缓存数、cap=池容量。 */
+/** 在场统计：count=实体数、totalValue=剩余经验总和（value × 可拾取次数）、pool=空闲 Mesh 缓存数、cap=池容量。 */
 export function orbStats() {
   let totalValue = 0;
-  for (const o of orbs) totalValue += o.value;
+  for (const o of orbs) totalValue += o.value * o.count;
   return { count: orbs.length, totalValue, pool: orbMeshPool.length, cap: ORB_CAP };
 }
 /** 清场（测试用）：所有在场球回池，Mesh 不销毁。 */

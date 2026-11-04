@@ -321,6 +321,27 @@ export function validateSaveData(d: unknown): d is SaveData {
       || !Number.isFinite(t) || (t as number) <= 0 || (t as number) > 1e6;
   }))) return false;
   if (x.savedAt !== undefined && !Number.isFinite(x.savedAt)) return false;
+  // /sethome 家点（可选）：有限坐标 + 世界高度范围
+  if (x.home !== undefined && x.home !== null) {
+    const h = recordOf(x.home);
+    if (!h || ![h.x, h.y, h.z].every(Number.isFinite)) return false;
+    if ((h.y as number) < 1 || (h.y as number) > 511) return false;
+  }
+  // 游戏规则（可选）：只接受布尔值
+  if (x.rules !== undefined) {
+    const r = recordOf(x.rules);
+    if (!r) return false;
+    for (const k of ['keepInventory', 'doDaylightCycle']) {
+      const v = r[k];
+      if (v !== undefined && typeof v !== 'boolean') return false;
+    }
+  }
+  // 弩已装填（可选）：[槽位 0..8, 弹药 1 箭 / 2 烟花]
+  if (x.crossbow !== undefined) {
+    const c = x.crossbow;
+    if (!Array.isArray(c) || c.length !== 2 || !Number.isInteger(c[0]) || (c[0] as number) < 0 || (c[0] as number) > 8
+      || (c[1] !== 1 && c[1] !== 2)) return false;
+  }
   if (x.sel !== undefined && (!Number.isInteger(x.sel) || (x.sel as number) < 0 || (x.sel as number) > 8)) return false;
   // 难度（可选）：0..3 整数，旧档缺省 = 普通
   if (x.difficulty !== undefined && (!Number.isInteger(x.difficulty) || (x.difficulty as number) < 0 || (x.difficulty as number) > 3)) return false;

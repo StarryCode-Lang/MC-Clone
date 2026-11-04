@@ -108,6 +108,21 @@ else console.log('PASS fluid flow schema (bounds checked, optional field)');
 if (!validateSaveData(validCursorSave)) fail('legacy save without fluid field rejected');
 else console.log('PASS legacy save without fluid field accepted (old behaviour: all water = source)');
 
+// ---- 3e. 命令家点 / 游戏规则 / 弩装填（ver 3 可选字段，D103）----
+const extraSave = { ...validCursorSave, ver: 3, home: { x: 8, y: 64, z: 8 }, rules: { keepInventory: false, doDaylightCycle: true }, crossbow: [2, 1] };
+const badExtra = [
+  { ...validCursorSave, ver: 3, home: { x: 0, y: 0, z: 0 } },            // y 越界
+  { ...validCursorSave, ver: 3, home: { x: NaN, y: 64, z: 0 } },          // 非有限坐标
+  { ...validCursorSave, ver: 3, home: [8, 64, 8] },                       // 形状错误（须为对象）
+  { ...validCursorSave, ver: 3, rules: { keepInventory: 1 } },            // 非布尔
+  { ...validCursorSave, ver: 3, rules: 'nope' },
+  { ...validCursorSave, ver: 3, crossbow: [9, 1] },                       // 槽位越界
+  { ...validCursorSave, ver: 3, crossbow: [0, 3] },                       // 弹药类型非法
+  { ...validCursorSave, ver: 3, crossbow: [0] },                          // 长度不足
+];
+if (!validateSaveData(extraSave) || badExtra.some(validateSaveData)) fail('home/rules/crossbow save schema');
+else console.log('PASS home/rules/crossbow schema (optional ver 3 fields, bounds checked)');
+
 // ---- 3e. 饱和度字段（ver 2 可选；越界须拒绝）----
 const satSave = { ...validCursorSave, player: { ...validCursorSave.player, saturation: 5 } };
 const badSat = [

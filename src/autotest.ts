@@ -1,5 +1,5 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
-import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, restT, settings } from './config';
+import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, gameRules, restT, settings } from './config';
 import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
   IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD } from './blocks';
 import { computeTops, heightAt } from './worldgen';
@@ -16,7 +16,7 @@ import { addItem, addItems, selIdx, slots, selectSlot, totalItems, updateHeld, u
 import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
 import { applyTameCat, applyTameWolf, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs } from './entities';
 import { breakPainting, paintings, paintingStats, pickPainting, tryPlacePainting, updatePaintings } from './painting';
-import { breakBlock, crossbowChargeForTest, tryPickBlock, tryPlace, updateInteraction } from './interaction';
+import { breakBlock, crossbowChargeForTest, crossbowLoadedForTest, tryPickBlock, tryPlace, updateInteraction } from './interaction';
 import { ENCH_MULTISHOT, ENCH_QUICK_CHARGE } from './enchants';
 import { closeEnchanting, enchantChoose, enchantPut, enchantState, openEnchanting } from './enchanting';
 import { anvilState, anvilUiClose, anvilUiOpen, anvilUiPut, anvilUiTakeResult } from './anvil';
@@ -34,7 +34,7 @@ import type { Chunk } from './chunktypes';
 import { runStreamFaultProbe } from './stream';
 import { headPivot } from './steve';
 import { damage, updateStatusUI } from './survival';
-import { executeCommand } from './commands';
+import { completeCommand, executeCommand } from './commands';
 import { setDifficulty, DIFF_EASY, DIFF_PEACEFUL, DIFF_NORMAL, DIFF_HARD, mobMeleeDamage, hostileSpawnAllowed, phantomSpawnAllowed } from './mobrules';
 import { mobDrops } from './mobrules';
 import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, updateEffects } from './effects';
@@ -1667,8 +1667,20 @@ export function createAutotest(): (() => Promise<void>) | null {
       const sumOk = executeCommand('/summon cow').ok && mobs.length === mobsBefore + 1;
       const sumBad = !executeCommand('/summon dragon').ok;
       if (mobs.length > mobsBefore) mobs.pop();
-      log('command2', seedOk && effOk && effBad && clearOk && setOk && homeOk && sumOk && sumBad,
-        `seed=${seedOk} eff=${effOk} bad=${effBad} clr=${clearOk} home=${homeOk} sum=${sumOk} bad=${sumBad}`);
+      // D103：家点随存档（序列化 → 清空 → 恢复）、/gamerule 落档、Tab 补全
+      const homeSer = globalThis.__homeSerializer?.();
+      const homeSerOk = Array.isArray(homeSer) && Math.abs(homeSer[0] - x0) < 0.1 && Math.abs(homeSer[2] - z0) < 0.1;
+      globalThis.__homeRestorer?.(null);
+      const homeCleared = !executeCommand('/home').ok;
+      globalThis.__homeRestorer?.(homeSer);
+      const homeRestored = executeCommand('/home').ok;
+      const grOk = executeCommand('/gamerule keepInventory false').ok && gameRules.keepInventory === false;
+      executeCommand('/gamerule keepInventory true');
+      const tabOk = completeCommand('/gamemode c') === '/gamemode creative';
+      log('command2', seedOk && effOk && effBad && clearOk && setOk && homeOk && sumOk && sumBad
+        && homeSerOk && homeCleared && homeRestored && grOk && tabOk,
+        `seed=${seedOk} eff=${effOk} bad=${effBad} clr=${clearOk} home=${homeOk} sum=${sumOk} bad=${sumBad}`
+        + ` ser=${homeSerOk} clr=${homeCleared} restore=${homeRestored} rule=${grOk} tab=${tabOk}`);
     }
     // 46i. 奶桶（D73）：饮用 1.6s 清除全部效果并返还空桶。
     {
@@ -1809,39 +1821,62 @@ export function createAutotest(): (() => Promise<void>) | null {
       log('insomnia', early && late && dayBlocked && peaceBlocked && accrues && spawned,
         `early=${early} late=${late} day=${dayBlocked} peace=${peaceBlocked} accrues=${accrues} spawned=${spawned}`);
     }
-    // 37. 弩（D89）：蓄力 1.25s 才发射（未满保留上弦）、快速装填 III 缩到 0.5s、多重射击一次 3 支
+    // 37. 弩（D89/D103）：装填 1.25s（快速装填 III → 0.5s）、装填完成即保持上弦、下一次按下扣发、
+    //     已装填状态跨换手/存档保持（官方）、多重射击一次 3 支
     {
       _setCreative(true);
       slots[selIdx] = { type: IT_CROSSBOW, count: 1, dur: 465 };
       slots[1] = { type: IT_ARROW, count: 16 };
       updateHeld();
-      // 蓄力 1.0s 松开：未满 1.25s → 不发射，保留上弦进度
+      // 装填 1.0s 松手：未满 1.25s → 不发射，且进度丢弃（官方未完成装填不保留）
       const base = projectileCount();
       _setMouseR(true); updateInteraction(1.0);
+      const midCharge = crossbowChargeForTest() > 0.9;
       _setMouseR(false); updateInteraction(0.05);
-      const early = projectileCount() === base && crossbowChargeForTest() > 0.9;
-      // 继续蓄满再松开 → 发射 1 支
-      _setMouseR(true); updateInteraction(0.4);
+      const early = projectileCount() === base && crossbowChargeForTest() < 0 && !crossbowLoadedForTest() && midCharge;
+      // 按住 1.4s 完成装填：不发射，但进入已装填状态
+      _setMouseR(true); updateInteraction(1.4);
+      const loaded = projectileCount() === base && !!crossbowLoadedForTest() && crossbowLoadedForTest()?.ammo === 1;
       _setMouseR(false); updateInteraction(0.05);
+      const stillLoaded = projectileCount() === base && !!crossbowLoadedForTest();
+      // 已装填状态存档往返（save.ts 经 __crossbowSerializer/__crossbowRestorer 钩子）
+      const ser = (globalThis as { __crossbowSerializer?: () => unknown }).__crossbowSerializer?.();
+      const serOk = Array.isArray(ser) && ser[0] === selIdx && ser[1] === 1;
+      (globalThis as { __crossbowRestorer?: (v: unknown) => void }).__crossbowRestorer?.(null);
+      const cleared = !crossbowLoadedForTest();
+      (globalThis as { __crossbowRestorer?: (v: unknown) => void }).__crossbowRestorer?.(ser);
+      const restored = !!crossbowLoadedForTest();
+      // 换手再换回来：仍保持上弦（官方）
+      selectSlot(1); updateInteraction(0.05);
+      selectSlot(0); updateInteraction(0.05);
+      const keptAcrossSwap = !!crossbowLoadedForTest();
+      // 下一次按下 → 立即扣发 1 支
+      _setMouseR(true); updateInteraction(0.05);
       const fired = projectileCount() === base + 1;
-      // 快速装填 III：0.55s 即可发射
+      _setMouseR(false); updateInteraction(0.05);
+      // 快速装填 III：0.55s 完成装填
       slots[selIdx] = { type: IT_CROSSBOW, count: 1, dur: 465, ench: [ENCH_QUICK_CHARGE, 3] };
       updateHeld();
       const b2 = projectileCount();
       _setMouseR(true); updateInteraction(0.55);
       _setMouseR(false); updateInteraction(0.05);
+      const fastLoaded = !!crossbowLoadedForTest();
+      _setMouseR(true); updateInteraction(0.05);
       const fast = projectileCount() === b2 + 1;
+      _setMouseR(false); updateInteraction(0.05);
       // 多重射击：一次射出 3 支
       slots[selIdx] = { type: IT_CROSSBOW, count: 1, dur: 465, ench: [ENCH_MULTISHOT, 1] };
       updateHeld();
       const b3 = projectileCount();
       _setMouseR(true); updateInteraction(1.4);
       _setMouseR(false); updateInteraction(0.05);
+      _setMouseR(true); updateInteraction(0.05);
       const multi = projectileCount() === b3 + 3;
+      _setMouseR(false);
       slots[selIdx] = null; slots[1] = null; updateHeld();
       _setCreative(false);
-      log('crossbow', early && fired && fast && multi,
-        `early=${early} fired=${fired} fast=${fast} multi=${multi}`);
+      log('crossbow', early && loaded && stillLoaded && serOk && cleared && restored && keptAcrossSwap && fired && fastLoaded && fast && multi,
+        `early=${early} loaded=${loaded} still=${stillLoaded} ser=${serOk} clear=${cleared} restore=${restored} swap=${keptAcrossSwap} fired=${fired} fast=${fastLoaded && fast} multi=${multi}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

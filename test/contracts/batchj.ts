@@ -178,6 +178,5 @@ check(villages > 0, 'natural seed 1337 has villages in scan range');
 check(smithies > 0, 'at least one village gets a smithy spot');
 check(smithyVerified > 0, 'at least one smithy fully stamped (furnace + loot chest + door + cobble floor + plank wall)');
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, temples, villages, smithies, smithyVerified, status: 'PASS' }));

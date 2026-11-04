@@ -34,12 +34,13 @@ mkdirSync(tmpDir, { recursive: true });
 const entryPath = path.join(tmpDir, 'orbs_contracts_entry.ts');
 writeFileSync(entryPath, `
 import { splitOrbs, orbSizeOf, orbRadiusOf, orbStep, spawnOrbs, updateOrbs, orbStats, clearOrbsForTest,
-  ORB_BASE_VALUES, ORB_ATTRACT_RADIUS, ORB_COLLECT_RADIUS, ORB_LIFETIME, ORB_BOUNCE, ORB_REST } from '../../src/orbs';
+  ORB_BASE_VALUES, ORB_ATTRACT_RADIUS, ORB_COLLECT_RADIUS, ORB_LIFETIME, ORB_BOUNCE, ORB_REST, ORB_MERGE_RADIUS } from '../../src/orbs';
 import { xpDeathDrop, setXpTotal, xpTotal, mobXp } from '../../src/experience';
+import { LAVA, WATER } from '../../src/blocks';
 const getXpTotal = () => xpTotal;
 export { splitOrbs, orbSizeOf, orbRadiusOf, orbStep, spawnOrbs, updateOrbs, orbStats, clearOrbsForTest,
-  ORB_BASE_VALUES, ORB_ATTRACT_RADIUS, ORB_COLLECT_RADIUS, ORB_LIFETIME, ORB_BOUNCE, ORB_REST,
-  xpDeathDrop, setXpTotal, getXpTotal, mobXp };
+  ORB_BASE_VALUES, ORB_ATTRACT_RADIUS, ORB_COLLECT_RADIUS, ORB_LIFETIME, ORB_BOUNCE, ORB_REST, ORB_MERGE_RADIUS,
+  xpDeathDrop, setXpTotal, getXpTotal, mobXp, LAVA, WATER };
 `);
 
 /* —— DOM / 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）—— */
@@ -61,7 +62,7 @@ const STUB_SOURCE: Record<string, string> = {
   player: 'const player = { pos: { x: 0, y: 0, z: 0 } };\n' +
     '(globalThis).__orbStubPlayer = player;\n' +
     'export function isSolid() { return false; }\nexport { player };',
-  world: 'export function getBlock() { return 0; }',
+  world: 'export function getBlock(x, y, z) { return globalThis.__orbStubBlock ? globalThis.__orbStubBlock(x, y, z) : 0; }',
   fx: 'export function burst() {}',
   audio: 'export function playTone() {}',
 };
@@ -91,7 +92,7 @@ writeFileSync(bundlePath, gen.output[0].code);
 
 const M = await import(pathToFileURL(bundlePath).href);
 const { splitOrbs, orbSizeOf, orbRadiusOf, orbStep, spawnOrbs, updateOrbs, orbStats, clearOrbsForTest,
-  ORB_BASE_VALUES, ORB_COLLECT_RADIUS, ORB_LIFETIME, ORB_REST,
+  ORB_BASE_VALUES, ORB_COLLECT_RADIUS, ORB_LIFETIME, ORB_REST, ORB_MERGE_RADIUS, LAVA,
   xpDeathDrop, setXpTotal, getXpTotal } = M as {
   splitOrbs: typeof import('../../src/orbs')['splitOrbs'];
   orbSizeOf: typeof import('../../src/orbs')['orbSizeOf'];
@@ -105,6 +106,8 @@ const { splitOrbs, orbSizeOf, orbRadiusOf, orbStep, spawnOrbs, updateOrbs, orbSt
   ORB_COLLECT_RADIUS: number;
   ORB_LIFETIME: number;
   ORB_REST: number;
+  ORB_MERGE_RADIUS: number;
+  LAVA: number;
   xpDeathDrop: typeof import('../../src/experience')['xpDeathDrop'];
   setXpTotal: typeof import('../../src/experience')['setXpTotal'];
   getXpTotal: () => number;
@@ -214,7 +217,7 @@ check(orbSizeOf(1) === 0 && orbSizeOf(3) === 1 && orbSizeOf(7) === 2 && orbSizeO
 {
   // 5c. 容量封顶：超出后接管最旧（稳态零新建），清场全量回池且缓存有界
   clearOrbsForTest();
-  for (let i = 0; i < 250; i++) spawnOrbs(1, 1, 1, 1);
+  for (let i = 0; i < 250; i++) spawnOrbs(1 + i * 2, 1, 1, 1); // 拉开间距，避免同值合并干扰容量断言
   const s = orbStats();
   check(s.count === s.cap && s.cap >= 128, 'pool capped at ORB_CAP (>= 128) with oldest reuse');
   updateOrbs(0.05);
@@ -222,6 +225,31 @@ check(orbSizeOf(1) === 0 && orbSizeOf(3) === 1 && orbSizeOf(7) === 2 && orbSizeO
   clearOrbsForTest();
   const s2 = orbStats();
   check(s2.count === 0 && s2.pool > 0 && s2.pool <= 64, 'clearOrbsForTest returns all meshes to the bounded pool');
+}
+{
+  // 5d. 同值合并（官方：只累加 Count，不产生更高价值的球）+ 多次拾取 + 岩浆销毁
+  clearOrbsForTest(); setXpTotal(0);
+  stubPlayer!.pos.x = 500; stubPlayer!.pos.y = 500; stubPlayer!.pos.z = 500;
+  spawnOrbs(0, 1, 0, 3);
+  spawnOrbs(0.1, 1, 0, 3);
+  check(orbStats().count === 2 && orbStats().totalValue === 6, 'two same-value orbs spawned separately');
+  updateOrbs(0.3); // 合并节拍（每 0.25s 一次；合并半径内）
+  const m = orbStats();
+  check(m.count === 1 && m.totalValue === 6, 'same-value orbs merge into one entity (value unchanged, count 2)');
+  check(ORB_MERGE_RADIUS > 0 && ORB_MERGE_RADIUS < 1, 'merge radius is a sub-block distance');
+  stubPlayer!.pos.x = 0; stubPlayer!.pos.y = 1; stubPlayer!.pos.z = 0;
+  updateOrbs(0.01);
+  check(orbStats().count === 1 && getXpTotal() === 3, 'merged orb pays out once and stays');
+  updateOrbs(0.01);
+  check(orbStats().count === 0 && getXpTotal() === 6, 'merged orb pays out the second time then depletes');
+  // 岩浆销毁（官方 fire/lava/explosions/cacti；本项目只有岩浆方块）
+  setXpTotal(0);
+  (globalThis as { __orbStubBlock?: (x: number, y: number, z: number) => number }).__orbStubBlock =
+    (_x, y) => (y === 5 ? LAVA : 0);
+  spawnOrbs(3.5, 5.5, 3.5, 7);
+  updateOrbs(0.01);
+  check(orbStats().count === 0 && getXpTotal() === 0, 'lava destroys orbs without granting XP');
+  (globalThis as { __orbStubBlock?: unknown }).__orbStubBlock = undefined;
 }
 
 /* —— 6. 死亡掉落纯数值：7×等级，上限 100（官方 Experience）—— */
@@ -232,6 +260,5 @@ check(xpDeathDrop(0) === 0 && xpDeathDrop(-3) === 0, 'death drop 0 at level 0 / 
 check(JSON.stringify(splitOrbs(xpDeathDrop(20))) === JSON.stringify([73, 17, 7, 3]),
   'death drop of a level-20 player splits into 4 orbs worth 100');
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

@@ -22,8 +22,13 @@ import { spawnMobAt } from './entities';
 import { locateStructure } from './worldgen';
 
 /* —— 命令 II（D87）状态与白名单 —— */
-/** /sethome 的家点（会话态，不落档——边界：重载后丢失，见 alignment）。 */
+/** /sethome 的家点（D103 起随存档持久化，重载后仍可用）。 */
 let homePos: { x: number; y: number; z: number } | null = null;
+/** 全部命令名（Tab 补全与 /help 的唯一来源）。 */
+const COMMANDS: readonly string[] = [
+  'help', 'stats', 'feed', 'day', 'night', 'gamerule', 'time', 'gamemode', 'tp', 'weather', 'xp', 'give',
+  'kill', 'heal', 'seed', 'difficulty', 'summon', 'effect', 'sethome', 'home', 'locate',
+];
 /** 可召唤的生物（含第三轮新增；坐标可选，缺省玩家位置）。 */
 const SUMMONABLE: ReadonlySet<string> = new Set([
   'zombie', 'skeleton', 'creeper', 'witch', 'cow', 'pig', 'sheep', 'chicken', 'villager',
@@ -31,6 +36,20 @@ const SUMMONABLE: ReadonlySet<string> = new Set([
 ]);
 /** /effect 可用的效果 id（清除走 /effect clear）。 */
 const EFFECT_IDS: ReadonlySet<string> = new Set(['poison', 'regeneration', 'absorption', 'hunger', 'speed', 'strength', 'weakness']);
+
+/* —— 家点存档钩子（save.ts 经全局钩子调用，避免 save→commands 的循环依赖）—— */
+function serializeHome(): [number, number, number] | undefined {
+  return homePos ? [homePos.x, homePos.y, homePos.z] : undefined;
+}
+function restoreHome(v: unknown): void {
+  homePos = null;
+  if (!Array.isArray(v) || v.length !== 3) return;
+  const [x, y, z] = v as unknown[];
+  if (![x, y, z].every(n => typeof n === 'number' && Number.isFinite(n))) return;
+  homePos = { x: x as number, y: y as number, z: z as number };
+}
+(globalThis as Record<string, unknown>).__homeSerializer = serializeHome;
+(globalThis as Record<string, unknown>).__homeRestorer = restoreHome;
 
 export interface ParsedCommand { cmd: string; args: string[] }
 export interface CmdResult { ok: boolean; msg: string }
@@ -78,6 +97,7 @@ export function executeCommand(line: string): CmdResult {
     const val = (args[1] ?? '').toLowerCase();
     if ((key !== 'keepInventory' && key !== 'doDaylightCycle') || (val !== 'true' && val !== 'false')) return { ok: false, msg: T('cmdHelp') };
     gameRules[key as 'keepInventory' | 'doDaylightCycle'] = val === 'true';
+    markSaveDirty(); // D103：规则随存档持久化
     return { ok: true, msg: key + ' = ' + val };
   }
   if (cmd === 'time') {
@@ -158,6 +178,7 @@ export function executeCommand(line: string): CmdResult {
   }
   if (cmd === 'sethome') {
     homePos = { x: player.pos.x, y: player.pos.y, z: player.pos.z };
+    markSaveDirty(); // D103：家点随存档持久化
     return { ok: true, msg: `sethome @ ${homePos.x.toFixed(0)} ${homePos.y.toFixed(0)} ${homePos.z.toFixed(0)}` };
   }
   if (cmd === 'home') {
@@ -184,6 +205,73 @@ function setGamemode(v: boolean) {
   (globalThis as { __setGameMode?: (on: boolean) => void }).__setGameMode?.(v);
 }
 
+/* —— Tab 补全（D103）：命令名与参数候选；同一行重复 Tab 循环候选 —— */
+const GAMEMODE_ARGS = ['survival', 'creative'];
+const WEATHER_ARGS = ['clear', 'rain'];
+const DIFFICULTY_ARGS = ['peaceful', 'easy', 'normal', 'hard'];
+const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck'];
+const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle'];
+const BOOL_ARGS = ['true', 'false'];
+
+function argCandidates(cmd: string, argIndex: number): readonly string[] {
+  switch (cmd) {
+    case 'gamemode': return argIndex === 0 ? GAMEMODE_ARGS : [];
+    case 'weather': return argIndex === 0 ? WEATHER_ARGS : [];
+    case 'difficulty': return argIndex === 0 ? DIFFICULTY_ARGS : [];
+    case 'locate': return argIndex === 0 ? LOCATE_ARGS : [];
+    case 'summon': return argIndex === 0 ? [...SUMMONABLE] : [];
+    case 'effect': return argIndex === 0 ? [...EFFECT_IDS, 'clear'] : [];
+    case 'time': return argIndex === 0 ? ['set'] : [];
+    case 'gamerule': return argIndex === 0 ? GAMERULE_KEYS : argIndex === 1 ? BOOL_ARGS : [];
+    case 'give': return argIndex === 0 ? Object.values(ITEMS).map(d => d.name) : [];
+    default: return [];
+  }
+}
+
+/** 当前输入行的补全候选（纯函数，契约测试直接调用）。 */
+export function commandCandidates(line: string): string[] {
+  const body = line.startsWith('/') ? line.slice(1) : line;
+  const cur = /(\S*)$/.exec(body)?.[1] ?? '';
+  const before = body.slice(0, body.length - cur.length).trim();
+  const tokens = before ? before.split(/\s+/) : [];
+  const pool = tokens.length === 0
+    ? COMMANDS
+    : argCandidates(tokens[0]!.toLowerCase(), tokens.length - 1);
+  const lower = cur.toLowerCase();
+  return pool.filter(c => c.toLowerCase().startsWith(lower));
+}
+
+let compLine = '';
+let compIdx = 0;
+/** 最长公共前缀（忽略大小写，返回首个候选的原始大小写片段）。 */
+function commonPrefix(list: readonly string[]): string {
+  if (list.length === 0) return '';
+  let p = list[0]!;
+  for (const s of list) {
+    let i = 0;
+    while (i < p.length && i < s.length && p[i]!.toLowerCase() === s[i]!.toLowerCase()) i++;
+    p = p.slice(0, i);
+    if (!p) break;
+  }
+  return p;
+}
+/** Tab 补全：返回补全后的整行；无候选返回 null。首次按补到公共前缀，同一行重复按循环候选。 */
+export function completeCommand(line: string): string | null {
+  const cands = commandCandidates(line);
+  if (cands.length === 0) return null;
+  const body = line.startsWith('/') ? line.slice(1) : line;
+  const cur = /(\S*)$/.exec(body)?.[1] ?? '';
+  const head = line.slice(0, line.length - cur.length);
+  if (compLine !== line) {
+    compLine = line; compIdx = 0;
+    const lcp = commonPrefix(cands);
+    if (lcp.length > cur.length && !cands.includes(lcp)) return head + lcp;
+  } else {
+    compIdx = (compIdx + 1) % cands.length;
+  }
+  return head + cands[compIdx];
+}
+
 /* —— 命令条 UI（模块自建；'/' 打开，Enter 执行，Esc 关闭）—— */
 let bar: HTMLInputElement | null = null;
 export function cmdBarOpen(): boolean { return !!bar && bar.style.display === 'block'; }
@@ -198,7 +286,12 @@ export function openCmdBar(): void {
       'border:1px solid #666;border-radius:4px;outline:none;';
     bar.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter') {
+      if (e.key === 'Tab') {
+        // D103：Tab 补全（命令名 / 参数），同一行重复按循环候选
+        e.preventDefault();
+        const next = completeCommand(bar!.value);
+        if (next !== null) bar!.value = next;
+      } else if (e.key === 'Enter') {
         const line = bar!.value;
         closeCmdBar();
         const r = executeCommand(line);

@@ -532,6 +532,5 @@ function parityScene(name: string, r: Region, yTop: number) {
     && restored[2]?.type === B.IT_PICK_D && restored[2]?.dur === 200, 'slots survive round-trip without the marker element');
 }
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, parity, status: 'PASS' }));

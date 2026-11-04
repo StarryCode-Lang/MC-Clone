@@ -616,6 +616,11 @@ ITEM_MAPS.splashSpeed = ITEM_MAPS.bucket; ITEM_MAPS.splashHeal = ITEM_MAPS.bucke
 ITEM_MAPS.splashRegen = ITEM_MAPS.bucket; ITEM_MAPS.splashStrength = ITEM_MAPS.bucket;
 ITEM_MAPS.splashWeakness = ITEM_MAPS.bucket; ITEM_MAPS.splashWeaknessExt = ITEM_MAPS.bucket;
 ITEM_MAPS.splashPoisonExt = ITEM_MAPS.bucket; ITEM_MAPS.splashPoisonII = ITEM_MAPS.bucket;
+// D103 补齐的喷溅变体（同样复用瓶形，按饮用型配色）
+ITEM_MAPS.splashSpeedExt = ITEM_MAPS.bucket; ITEM_MAPS.splashStrengthExt = ITEM_MAPS.bucket;
+ITEM_MAPS.splashRegenExt = ITEM_MAPS.bucket; ITEM_MAPS.splashHealII = ITEM_MAPS.bucket;
+ITEM_MAPS.splashSpeedII = ITEM_MAPS.bucket; ITEM_MAPS.splashStrengthII = ITEM_MAPS.bucket;
+ITEM_MAPS.splashRegenII = ITEM_MAPS.bucket;
 ITEM_MAPS.saddle = ITEM_MAPS.leather;
 ITEM_MAPS.firework = [
   '............',
@@ -791,6 +796,11 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   splashRegen: { X: '#cd5cab', x: '#e8a0d8' }, splashStrength: { X: '#932423', x: '#c06060' },
   splashWeakness: { X: '#484d56', x: '#7a828c' }, splashWeaknessExt: { X: '#5a626c', x: '#8a929c' },
   splashPoisonExt: { X: '#4e9331', x: '#80c060' }, splashPoisonII: { X: '#3a7a24', x: '#68a850' },
+  /* D103 喷溅变体配色（与对应饮用型同色） */
+  splashSpeedExt: { X: '#7cafc6', x: '#a8d0e0' }, splashStrengthExt: { X: '#932423', x: '#c06060' },
+  splashRegenExt: { X: '#cd5cab', x: '#e8a0d8' }, splashHealII: { X: '#f82423', x: '#ff8080' },
+  splashSpeedII: { X: '#6a9cb8', x: '#94bcd0' }, splashStrengthII: { X: '#7a1c1c', x: '#a85050' },
+  splashRegenII: { X: '#b84a98', x: '#d890c0' },
   firework: { X: '#d8d8e8', x: '#f4f4fa', R: '#c05a5a', G: '#5a8a4a', B: '#5a6ac0', o: '#a0a0b0' },
   /* —— 第三轮 30 天（D63+）：盾/拴绳/奶桶/蜘蛛眼/发酵蛛眼/画 —— */
   shield: { X: '#8a8a92', x: '#b8b8c0', O: '#5a3a1a', o: '#9a6b39' },

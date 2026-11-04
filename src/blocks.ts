@@ -178,6 +178,10 @@ export const IT_CROSSBOW = 327, IT_TRIPWIRE_HOOK = 328;
 export const IT_SPLASH_SPEED = 329, IT_SPLASH_HEAL = 330, IT_SPLASH_REGEN = 331, IT_SPLASH_STRENGTH = 332;
 export const IT_SPLASH_WEAKNESS = 333, IT_SPLASH_POISON_EXT = 334, IT_SPLASH_POISON_II = 335, IT_SPLASH_WEAKNESS_EXT = 336;
 export const IT_FIREWORK_ROCKET = 337; // 烟花火箭：纸 + 火药合成；右键垂直发射 + 弩弹药（D94）
+// —— D103 喷溅链路修正（官方 Splash Potion：修饰只在饮用型阶段做，再 + 火药转喷溅）——
+// 补齐 7 个缺失的喷溅变体，使 16 种饮用型药水与喷溅型一一对应；喷溅时长与饮用型一致。
+export const IT_SPLASH_SPEED_EXT = 338, IT_SPLASH_STRENGTH_EXT = 339, IT_SPLASH_REGEN_EXT = 340;
+export const IT_SPLASH_HEAL_II = 341, IT_SPLASH_SPEED_II = 342, IT_SPLASH_STRENGTH_II = 343, IT_SPLASH_REGEN_II = 344;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -456,13 +460,13 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_TRIPWIRE_HOOK]: { name: '绊线钩', en: 'Tripwire Hook', kind: 'tripwireHook', col: 0x9a8a6a, noMine: true }, // 官方可堆叠 64
   // —— D93 喷溅药水全链（效果表与对应饮用型逐项一致；全部不可饮用，只可投掷）——
   [IT_SPLASH_SPEED]: { name: '喷溅型速度药水', en: 'Splash Potion of Swiftness', kind: 'splashSpeed', col: 0x7cafc6, noMine: true, maxStack: 1,
-    effects: [{ id: 'speed', chance: 1, seconds: 90, amp: 0 }] },
+    effects: [{ id: 'speed', chance: 1, seconds: 180, amp: 0 }] }, // 官方：喷溅与饮用时长相同（3:00）
   [IT_SPLASH_HEAL]: { name: '喷溅型治疗药水', en: 'Splash Potion of Healing', kind: 'splashHeal', col: 0xf82423, noMine: true, maxStack: 1,
     effects: [{ id: 'heal', chance: 1, seconds: 0, amp: 0 }] }, // 官方瞬间 4 点
   [IT_SPLASH_REGEN]: { name: '喷溅型再生药水', en: 'Splash Potion of Regeneration', kind: 'splashRegen', col: 0xcd5cab, noMine: true, maxStack: 1,
     effects: [{ id: 'regeneration', chance: 1, seconds: 45, amp: 0 }] },
   [IT_SPLASH_STRENGTH]: { name: '喷溅型力量药水', en: 'Splash Potion of Strength', kind: 'splashStrength', col: 0x932423, noMine: true, maxStack: 1,
-    effects: [{ id: 'strength', chance: 1, seconds: 90, amp: 0 }] },
+    effects: [{ id: 'strength', chance: 1, seconds: 180, amp: 0 }] }, // 官方 3:00
   [IT_SPLASH_WEAKNESS]: { name: '喷溅型虚弱药水', en: 'Splash Potion of Weakness', kind: 'splashWeakness', col: 0x484d56, noMine: true, maxStack: 1,
     effects: [{ id: 'weakness', chance: 1, seconds: 90, amp: 0 }] },
   [IT_SPLASH_POISON_EXT]: { name: '喷溅型长效剧毒', en: 'Splash Potion of Poison (Extended)', kind: 'splashPoisonExt', col: 0x4e9331, noMine: true, maxStack: 1,
@@ -471,6 +475,21 @@ export const ITEMS: Record<number, ItemDefinition> = {
     effects: [{ id: 'poison', chance: 1, seconds: 21.6, amp: 1 }] },
   [IT_SPLASH_WEAKNESS_EXT]: { name: '喷溅型长效虚弱', en: 'Splash Potion of Weakness (Extended)', kind: 'splashWeaknessExt', col: 0x484d56, noMine: true, maxStack: 1,
     effects: [{ id: 'weakness', chance: 1, seconds: 240, amp: 0 }] },
+  // D103：饮用型修饰产物 + 火药得到的喷溅变体（时长与对应饮用型一致）
+  [IT_SPLASH_SPEED_EXT]: { name: '喷溅型长效速度药水', en: 'Splash Potion of Swiftness (Extended)', kind: 'splashSpeedExt', col: 0x7cafc6, noMine: true, maxStack: 1,
+    effects: [{ id: 'speed', chance: 1, seconds: 480, amp: 0 }] }, // 官方 8:00
+  [IT_SPLASH_STRENGTH_EXT]: { name: '喷溅型长效力量药水', en: 'Splash Potion of Strength (Extended)', kind: 'splashStrengthExt', col: 0x932423, noMine: true, maxStack: 1,
+    effects: [{ id: 'strength', chance: 1, seconds: 480, amp: 0 }] }, // 官方 8:00
+  [IT_SPLASH_REGEN_EXT]: { name: '喷溅型长效再生药水', en: 'Splash Potion of Regeneration (Extended)', kind: 'splashRegenExt', col: 0xcd5cab, noMine: true, maxStack: 1,
+    effects: [{ id: 'regeneration', chance: 1, seconds: 90, amp: 0 }] }, // 官方 1:30
+  [IT_SPLASH_HEAL_II]: { name: '喷溅型强效治疗药水', en: 'Splash Potion of Healing II', kind: 'splashHealII', col: 0xf82423, noMine: true, maxStack: 1,
+    effects: [{ id: 'heal', chance: 1, seconds: 0, amp: 1 }] }, // 官方瞬间 8 点
+  [IT_SPLASH_SPEED_II]: { name: '喷溅型强效速度药水', en: 'Splash Potion of Swiftness II', kind: 'splashSpeedII', col: 0x7cafc6, noMine: true, maxStack: 1,
+    effects: [{ id: 'speed', chance: 1, seconds: 90, amp: 1 }] }, // 官方 1:30
+  [IT_SPLASH_STRENGTH_II]: { name: '喷溅型强效力量药水', en: 'Splash Potion of Strength II', kind: 'splashStrengthII', col: 0x932423, noMine: true, maxStack: 1,
+    effects: [{ id: 'strength', chance: 1, seconds: 90, amp: 1 }] }, // 官方 1:30
+  [IT_SPLASH_REGEN_II]: { name: '喷溅型强效再生药水', en: 'Splash Potion of Regeneration II', kind: 'splashRegenII', col: 0xcd5cab, noMine: true, maxStack: 1,
+    effects: [{ id: 'regeneration', chance: 1, seconds: 22.5, amp: 1 }] }, // 官方 0:22.5
   // 烟花火箭（D93）：纸+火药合成；右键垂直升空 + 尾迹 + 顶点多色爆裂；弩可发射（D94）
   [IT_FIREWORK_ROCKET]: { name: '烟花火箭', en: 'Firework Rocket', kind: 'firework', col: 0xd8d8e8, noMine: true, maxStack: 1 },
   // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——

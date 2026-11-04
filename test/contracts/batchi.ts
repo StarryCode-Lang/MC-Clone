@@ -57,6 +57,5 @@ M.achv.resetAchievements();
 M.achv.achvTnt(); M.achv.achvDrinkPotion(); M.achv.achvRide('pig'); M.achv.achvRide('boat'); M.achv.achvIronDoor();
 check(M.achv.unlocked.size === 5, 'all five unlock via their trigger functions');
 check(M.notes.stepFromHit(0.5) === 12 && Math.abs(M.notes.notePitch(12) - 1) < 1e-9, 'note block pitch mapping intact for redstone trigger');
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

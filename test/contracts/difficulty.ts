@@ -305,6 +305,5 @@ check(typeof difficultySurvivalTick === 'function' && typeof clearHostileMobs ==
   'exported surface ready for TEST:difficulty wiring');
 check(getDifficulty() === DIFF_NORMAL, 'difficulty restored to Normal at end of suite');
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, difficulty: getDifficulty(), status: 'PASS' }));

@@ -519,15 +519,28 @@ export function updateInteraction(dt: number) {
   }
   if (!mouseR && bowCharge >= 0) fireHeldBow();
 
-  // —— 弩（D89）：按住右键蓄力（官方 1.25s；快速装填 I/II/III → 1 / 0.75 / 0.5s），
-  // 蓄满后松开发射。未蓄满松手会保留上弦进度（官方弩保持装填状态），再次按住继续蓄力。——
+  // —— 弩（D89/D103，官方 Crossbow）：按住右键装填（1.25s；快速装填 I/II/III → 1 / 0.75 / 0.5s），
+  // 装填完成即消耗弹药并保持上弦；**松手不发射**，下一次按下才扣发（官方）。
+  // 已装填状态可跨换手/切槽/重载保持（D103）。未装填完成就松手 → 进度丢弃（官方）。——
   const heldIsCrossbow = it && it.kind === 'crossbow';
-  if (!heldIsCrossbow && crossbowCharge >= 0) crossbowCharge = -1; // 换手持物即卸弦
-  if (mouseR && heldIsCrossbow) {
+  // 弩被移走/替换/损坏时清掉失效的装填记录
+  if (crossbowLoaded && ITEMS[slots[crossbowLoaded.slot]?.type ?? 0]?.kind !== 'crossbow') crossbowLoaded = null;
+  if (!heldIsCrossbow) {
+    crossbowCharge = -1; // 只中断「正在装填」，已装填状态保留
+  } else if (crossbowLoaded && crossbowLoaded.slot === selIdx) {
+    crossbowCharge = -1;
+    if (!mouseR) crossbowLatch = false;
+    else if (!crossbowLatch) fireHeldCrossbow();
+  } else if (mouseR) {
     if (crossbowCharge < 0) { crossbowCharge = 0; swing(); }
     crossbowCharge += dt;
-  } else if (!mouseR && crossbowCharge >= 0 && heldIsCrossbow) {
-    fireHeldCrossbow();
+    const qc = enchLevelOf(slots[selIdx], ENCH_QUICK_CHARGE);
+    if (crossbowCharge >= crossbowChargeTime(qc)) {
+      crossbowCharge = -1;
+      if (loadCrossbow(selIdx)) { crossbowLatch = true; playTone(520, 0.08, 'square', 0.07, 90); }
+    }
+  } else {
+    crossbowCharge = -1; // 未装填完成松手：进度丢弃
   }
 
   // —— 盾牌（D63）：按住右键举起格挡（官方 Shield：近战/弹射物全额格挡，使用中减速；
@@ -820,9 +833,49 @@ function useBed(x: number, y: number, z: number) {
 }
 let mineTarget: BlockHit | null = null;
 let bowCharge = -1; // -1 = 未在拉弓；0-1 = 蓄力进度
-/** 弩的蓄力秒数（D89）：-1 = 未上弦；>= 0 = 已蓄力时长（官方蓄满 1.25s，快速装填缩短）。 */
+/** 弩的装填秒数（D89）：-1 = 未在装填；>= 0 = 本次装填已累计时长（官方 1.25s，快速装填缩短）。 */
 let crossbowCharge = -1;
+/** 已装填状态（D103，官方 Crossbow：「remains loaded until it is fired」）：
+ *  slot = 物品栏槽位，ammo = 1 箭 / 2 烟花火箭。弹药在**装填时**消耗（官方）。 */
+let crossbowLoaded: { slot: number; ammo: 1 | 2 } | null = null;
+/** 装填完成的那一次按住尚未松开：必须先松手，下一次按下才发射（官方扣发时机）。 */
+let crossbowLatch = false;
 export function crossbowChargeForTest() { return crossbowCharge; }
+export function crossbowLoadedForTest() { return crossbowLoaded ? { ...crossbowLoaded } : null; }
+
+/** 装填弩：箭优先，其次烟花火箭；生存模式消耗 1 个，创造模式不消耗。返回是否成功。 */
+function loadCrossbow(slot: number): boolean {
+  if (creative) { crossbowLoaded = { slot, ammo: 1 }; return true; }
+  const ammo = slots.findIndex(s => s && (s.type === IT_ARROW || s.type === IT_FIREWORK_ROCKET) && s.count > 0);
+  if (ammo < 0) return false;
+  const stack = slots[ammo];
+  if (!stack) return false;
+  const kind: 1 | 2 = stack.type === IT_FIREWORK_ROCKET ? 2 : 1;
+  if (--stack.count === 0) slots[ammo] = null;
+  updateHotbar(); markSaveDirty();
+  crossbowLoaded = { slot, ammo: kind };
+  return true;
+}
+
+/* —— 已装填状态随存档（save.ts 经全局钩子调用，避免 save→interaction 的循环依赖）—— */
+function serializeCrossbow(): [number, number] | undefined {
+  if (!crossbowLoaded) return undefined;
+  if (ITEMS[slots[crossbowLoaded.slot]?.type ?? 0]?.kind !== 'crossbow') return undefined;
+  return [crossbowLoaded.slot, crossbowLoaded.ammo];
+}
+function restoreCrossbow(v: unknown): void {
+  crossbowLoaded = null;
+  crossbowLatch = false;
+  crossbowCharge = -1;
+  if (!Array.isArray(v) || v.length !== 2) return;
+  const [slot, ammo] = v as [unknown, unknown];
+  if (!Number.isInteger(slot) || (slot as number) < 0 || (slot as number) > 8) return;
+  if (ammo !== 1 && ammo !== 2) return;
+  if (ITEMS[slots[slot as number]?.type ?? 0]?.kind !== 'crossbow') return;
+  crossbowLoaded = { slot: slot as number, ammo };
+}
+(globalThis as Record<string, unknown>).__crossbowSerializer = serializeCrossbow;
+(globalThis as Record<string, unknown>).__crossbowRestorer = restoreCrossbow;
 let eatAcc = 0, eatType = -1, eatSndT = 0; // 进食进度（秒）/ 当前进食的物品 ID / 下次咀嚼声计时
 export function fireHeldBow() {
   if (bowCharge < 0) return;
@@ -855,32 +908,21 @@ export function fireHeldBow() {
   damageTool(); // 弓耐久损耗
 }
 
-/** 弩射击（D89，官方 Crossbow）：
- *  - 蓄力必须达到 crossbowChargeTime(快速装填) 才发射；未蓄满则保留上弦状态、不消耗箭；
+/** 弩扣发（D89/D103，官方 Crossbow）：
+ *  - 只有**已装填**状态才能发射；装填在按住阶段完成，弹药于装填时消耗（官方）；
  *  - 伤害 7–11 HP（官方 JE），初速 60 格/秒（官方 3.0 格/tick）；
- *  - 多重射击：一次 3 支（水平各偏 10°），只消耗 1 支箭、扣 3 点耐久，同一生物只结算一次伤害；
+ *  - 多重射击：一次 3 支（水平各偏 10°），扣 3 点耐久，同一生物只结算一次伤害；
  *  - 穿透：箭可多伤害「等级 + 1」个实体，且同一支箭不会二次命中同一生物。
- *  边界：不实现烟花火箭弹药、弩的「已装填」存档状态（见 docs/minecraft-alignment.md）。 */
+ *  边界：Piercing 不穿盾（单人无对手盾）；烟花弹伤害固定 5 点（官方随火药数）。 */
 export function fireHeldCrossbow() {
-  if (crossbowCharge < 0) return;
+  if (!crossbowLoaded || crossbowLoaded.slot !== selIdx) return;
   const it = heldItem();
-  if (!it || it.kind !== 'crossbow') { crossbowCharge = -1; return; }
-  const held = slots[selIdx];
-  const qc = enchLevelOf(held, ENCH_QUICK_CHARGE);
-  if (crossbowCharge < crossbowChargeTime(qc)) return; // 未蓄满：保持上弦，不发射也不扣箭
-  // 弹药：创造模式免消耗；生存模式必须有箭或烟花火箭（D94：官方 Crossbow 可装填烟花火箭）。
-  // 箭优先（先找箭，找不到再找烟花）；消耗时记录本发弹药类型。
-  let rocketAmmo = false;
-  if (!creative) {
-    const ammo = slots.findIndex(s => s && (s.type === IT_ARROW || s.type === IT_FIREWORK_ROCKET) && s.count > 0);
-    if (ammo < 0) { crossbowCharge = -1; return; }
-    const ammoStack = slots[ammo];
-    if (!ammoStack) { crossbowCharge = -1; return; }
-    rocketAmmo = ammoStack.type === IT_FIREWORK_ROCKET;
-    if (--ammoStack.count === 0) slots[ammo] = null;
-    updateHotbar(); markSaveDirty();
-  }
+  if (!it || it.kind !== 'crossbow') { crossbowLoaded = null; return; }
+  const rocketAmmo = crossbowLoaded.ammo === 2;
+  crossbowLoaded = null;
+  crossbowLatch = false;
   crossbowCharge = -1;
+  const held = slots[selIdx];
   const d = camDir();
   const ms = enchLevelOf(held, ENCH_MULTISHOT) > 0;
   const pierceLv = enchLevelOf(held, ENCH_PIERCING);

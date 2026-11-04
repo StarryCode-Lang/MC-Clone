@@ -172,6 +172,5 @@ check(lapisCost(0) === 1 && lapisCost(1) === 2 && lapisCost(2) === 3, 'enchant s
 /* —— 7. 方块表健康：不透明表已含青金石（光照/mesher 依赖）—— */
 check(B.OPAQUE[B.LAPIS_ORE] === 1 && B.OPAQUE[B.LAPIS_BLOCK] === 1, 'lapis blocks are registered opaque');
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, totalLapis: total, lapisYRange: [minY, maxY], status: 'PASS' }));

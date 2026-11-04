@@ -414,6 +414,5 @@ setWorldGenContext(1337, false);
   check(again1.every((v, i) => v === again2[i]), 'genChunkData is deterministic for the same seed');
 }
 
-rmSync(bundlePath, { force: true });
-rmSync(entryPath, { force: true });
+try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));
