@@ -6,7 +6,7 @@ import { isPlant } from './blocks';
  */
 import * as THREE from 'three';
 import { EYE, PH, PW, curBright, reducedMotion } from './config';
-import { CANDLE, TORCH, IT_DISC, IT_TRIDENT, ITEMS, isBlockItem, isItem, isTorch } from './blocks';
+import { CANDLE, TORCH, IT_DISC, IT_TRIDENT, IT_ARROW, IT_FIREWORK_2, IT_FIREWORK_3, ITEMS, isBlockItem, isItem, isTorch } from './blocks';
 import { tileAvg } from './atlas';
 import { chunks, ckey, getBlock } from './world';
 import { matOpaque, uLightsUniform } from './mesher';
@@ -354,7 +354,11 @@ export function spawnProj(kind: ProjectileKind, x: number, y: number, z: number,
   m.position.set(x, y, z);
   m.rotation.set(0, 0, 0);
   scene.add(m);
-  arrows.push({ mesh: m, vx, vy, vz, dmg, life: kind === 'firework' ? 2 : 8, hostile, kind, payload });
+  arrows.push({ mesh: m, vx, vy, vz, dmg, life: kind === 'firework' ? fireworkFlight(payload) : 8, hostile, kind, payload });
+}
+/** D126 官方烟花飞行时长：火药 1-3 → 1.6/2.4/3.2s（手持与弩弹共用）。 */
+export function fireworkFlight(payload?: number): number {
+  return payload === IT_FIREWORK_3 ? 3.2 : payload === IT_FIREWORK_2 ? 2.4 : 1.6;
 }
 /* 投掷物：雪球=击退、鸡蛋=1/8 孵小鸡、末影珍珠=落点传送、喷溅=按 payload 落效果、烟花=垂直升空爆裂、
  * 三叉戟（D104）=8 伤害投掷，loyalty >0 时命中后自动飞回玩家（官方 Loyalty）。 */
@@ -367,7 +371,7 @@ export function throwProj(kind: ProjectileKind, payload?: number, loyalty?: numb
   if (kind === 'firework') {
     // 官方 Firework Rocket：地面/手持发射 = 竖直升空（带轻微水平散布），约 1.6s 后空中爆裂
     arrows.push({ mesh: m, vx: (Math.random() - 0.5) * 0.6, vy: 13, vz: (Math.random() - 0.5) * 0.6,
-      dmg: 0, life: 1.6, kind, payload, trailT: 0 });
+      dmg: 0, life: fireworkFlight(payload), kind, payload, trailT: 0 });
   } else if (kind === 'trident') {
     // 官方 Trident：投掷初速略快于满蓄力弓（本项目 22）；伤害固定 8（近战同值）
     arrows.push({ mesh: m, vx: d.x * 22, vy: d.y * 22 + 2.5, vz: d.z * 22, dmg: 8, life: 5, kind, loyalty });
@@ -489,6 +493,9 @@ export function updateArrows(dt: number) {
         }
       }
       if (kind === 'trident' && a.returning) continue; // 忠诚撞墙不消耗三叉戟
+      if (kind === 'arrow' && !a.hostile && Math.random() < 1 / 3) {
+        spawnDrop(p.x, p.y + 0.2, p.z, IT_ARROW); // D125 官方箭矢可回收：命中方块约 1/3 概率掉落
+      }
       releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
     }
     p.set(nx, ny, nz);
@@ -532,7 +539,10 @@ export function updateArrows(dt: number) {
               // 官方：被骷髅箭击杀的苦力怕掉落音乐唱片
               const disc = m.type === 'creeper' && a.hostile === true;
               killMob(m);
-              if (disc) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_DISC);
+              if (disc) {
+                spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_DISC);
+                if (m.charged) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.3, m.pos.z + 0.5, IT_DISC); // D127：充能苦力怕双唱片（官方掉头颅的替代）
+              }
             }
             if (kind === 'trident' && !(a.loyalty ?? 0)) {
               spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_TRIDENT); // 无忠诚：命中后掉落

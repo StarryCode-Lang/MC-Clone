@@ -1,7 +1,7 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, gameRules, restT, settings } from './config';
 import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
-  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE } from './blocks';
+  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE, IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3 } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -10,7 +10,7 @@ import { buildChunkMesh, disposeMeshGeo } from './mesher';
 import { terrainMeshPoolStats } from './mesh_pool';
 import { camera, scene } from './render';
 import { W } from './wasm/wasm';
-import { fxPoolStats, particlePoolStats, projectileCount, spawnArrow, spawnDrop, spawnParticles, spawnProj, spawnTridentForTest, updateArrows, updateDrops, updateParticles } from './fx';
+import { fireworkFlight, fxPoolStats, particlePoolStats, projectileCount, spawnArrow, spawnDrop, spawnParticles, spawnProj, spawnTridentForTest, updateArrows, updateDrops, updateParticles } from './fx';
 import { SPAWN, drainFood, isSolid, keys, physicsStep, player } from './player';
 import { addItem, addItems, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
 import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
@@ -142,13 +142,19 @@ export function createAutotest(): (() => Promise<void>) | null {
       for (let x = bx - 4; x <= bx; x++) { saved.push([x, getBlock(x, by, bz)]); setBlock(x, by, bz, x === bx ? STONE : AIR); }
       const beforeScene = scene.children.length;
       const beforeProjectiles = projectileCount();
+      const slotSnapshot = slots.slice();
+      const prevRnd = Math.random; Math.random = () => 0.9; // D125 回收概率 1/3：钉死 0.9 → 本测试不产生掉落（不污染 fx-pool 基线）
       for (let i = 0; i < 100; i++) {
         spawnArrow(bx - 3.5, by + 0.5, bz + 0.5, 54, 0, 0, 3);
         updateArrows(0.1);
       }
-      const blocked = projectileCount() === beforeProjectiles && scene.children.length === beforeScene;
+      Math.random = prevRnd;
+      for (let k = 0; k < 60 && fxPoolStats().drops > 0; k++) updateDrops(0.1); // D125 箭矢回收掉落物吸回玩家
+      for (let i = 0; i < slots.length; i++) slots[i] = slotSnapshot[i] ?? null; // 还原背包（回收箭不入库）
+      updateHotbar();
+      const blocked = projectileCount() === beforeProjectiles && fxPoolStats().drops === 0 && scene.children.length === beforeScene;
       for (const [x, block] of saved) setBlock(x, by, bz, block);
-      log('projectile-thin-wall-100', blocked, `projectiles=${beforeProjectiles}->${projectileCount()} scene=${beforeScene}->${scene.children.length}`);
+      log('projectile-thin-wall-100', blocked, `projectiles=${beforeProjectiles}->${projectileCount()} drops=${fxPoolStats().drops} scene=${beforeScene}->${scene.children.length}`);
     }
     // 1. settle on ground —— 确定性：直接泵物理步（渲染帧率不影响判定）
     for (let i = 0; i < 300; i++) physicsStep(1 / 60);
@@ -1305,7 +1311,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 135 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 137 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1951,10 +1957,12 @@ export function createAutotest(): (() => Promise<void>) | null {
       spawnProj('expBottle', bx + 0.5, gy + 2.5, bz + 0.5, 0, -2, 0);
       for (let k = 0; k < 30 && projectileCount() > 0; k++) updateArrows(0.05);
       const orbsOk = orbStats().count > 0 && projectileCount() === 0;
+      // D126 烟花飞行时长层级（官方 1.6/2.4/3.2s）
+      const fwOk = fireworkFlight(IT_FIREWORK_ROCKET) === 1.6 && fireworkFlight(IT_FIREWORK_2) === 2.4 && fireworkFlight(IT_FIREWORK_3) === 3.2;
       _setDayTime(6000); // 恢复白天（入睡钩子期间短暂置夜）
       _setCreative(false);
-      log('mobs4', chargedOk && witchOk && giftOk && orbsOk,
-        `charged=${chargedOk} witch=${witchOk}(${w.health} ai=${w.aiState} los=${w.losCache} seen=${w.seenX !== undefined}) gift=${giftOk} orbs=${orbStats().count}`);
+      log('mobs4', chargedOk && witchOk && giftOk && orbsOk && fwOk,
+        `charged=${chargedOk} witch=${witchOk}(${w.health} ai=${w.aiState} los=${w.losCache} seen=${w.seenX !== undefined}) gift=${giftOk} orbs=${orbStats().count} fw=${fwOk}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

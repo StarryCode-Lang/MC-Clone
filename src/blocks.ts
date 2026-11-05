@@ -196,6 +196,8 @@ export const IT_EXP_BOTTLE = 364; // 经验瓶（D113，官方 Bottle o' Enchant
 export const IT_GOLD_NUGGET = 365;      // 金粒（官方 Gold Nugget：金锭 ⇄ 9 金粒；金胡萝卜/闪烁西瓜的官方材料）
 export const IT_GLISTERING_MELON = 366; // 闪烁的西瓜片（官方 Glistering Melon：西瓜片+8金粒；治疗药水官方酿造原料）
 export const IT_EXPLORER_MAP = 367;     // 探险家地图（官方 Explorer Map 替代：制图师交易获得；右键定位最近结构并加地图标记）
+// —— D126 烟花飞行层级（官方：火药 1-3 = 飞行时长 1.6/2.4/3.2s，弩弹 AoE 5/7/9）——
+export const IT_FIREWORK_2 = 368, IT_FIREWORK_3 = 369;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -527,6 +529,9 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_GLISTERING_MELON]: { name: '闪烁的西瓜片', en: 'Glistering Melon', kind: 'glisterMelon', col: 0xe8c858, noMine: true },
   // 探险家地图：官方 Explorer Map（本项目替代 = 制图师交易获得，右键定位最近雪屋/沉船并加地图标记）
   [IT_EXPLORER_MAP]: { name: '探险家地图', en: 'Explorer Map', kind: 'explorerMap', col: 0xd8c890, noMine: true, maxStack: 1 },
+  // D126 飞行时长 2/3 级烟花（官方 Flight Duration；名称为本项目自制）
+  [IT_FIREWORK_2]: { name: '长效烟花火箭', en: 'Long-Flight Firework Rocket', kind: 'firework', col: 0xe8e0a0, noMine: true, maxStack: 1 },
+  [IT_FIREWORK_3]: { name: '超长烟花火箭', en: 'Grand-Flight Firework Rocket', kind: 'firework', col: 0xf0d870, noMine: true, maxStack: 1 },
   // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——
   // 官方数值出处：minecraft.wiki/w/Beetroot（甜菜根恢复 1 饥饿 / 0.4 饱和度）、
   // /w/Melon（西瓜片恢复 2 饥饿 / 1.2 饱和度）、/w/Sugar、/w/Paper。

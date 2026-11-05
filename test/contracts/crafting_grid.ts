@@ -174,6 +174,8 @@ const EXPECTED: Array<[number, number]> = [
   [B.IT_FLINT_AND_STEEL, 1], [B.IT_ENCH_GOLDEN_APPLE, 1],
   // —— 第四轮批次 C（D114-118）：金粒链 / 闪烁西瓜 ——
   [B.IT_GOLD_NUGGET, 9], [B.IT_GOLD_INGOT, 1], [B.IT_GLISTERING_MELON, 1],
+  // —— 第四轮批次 E（D124-128）：烟花飞行层级 ——
+  [B.IT_FIREWORK_2, 1], [B.IT_FIREWORK_3, 1],
   ...B.TIPPED_OF_SPLASH.map(x => [x[1], 8] as [number, number]),
 ];
 // 拴绳配方（官方 1.21.90+：线×5）
@@ -221,7 +223,7 @@ const EXPECTED: Array<[number, number]> = [
     'tipped arrow: arrow + splash potion -> 8 (Bedrock recipe)');
   check(RECIPES.filter(r => B.TIPPED_IDS.has(r.out) && r.n === 8).length === 16, '16 tipped arrow recipes (one per splash)');
 }
-check(RECIPES.length === 135, `recipe count preserved: 135 (132 + 批次C D114-118：金粒链 +2、闪烁西瓜 +1) (got ${RECIPES.length})`);
+check(RECIPES.length === 137, `recipe count preserved: 137 (135 + 批次E D126 烟花层级 +2) (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -395,7 +397,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 135, 'recipe book lists every recipe (unlock simplified to all-visible; 132 + 批次C D114-118 金粒链/闪烁西瓜 +3)');
+  check(book.count === RECIPES.length && book.count === 137, 'recipe book lists every recipe (unlock simplified to all-visible; 135 + 批次E D126 烟花层级 +2)');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');

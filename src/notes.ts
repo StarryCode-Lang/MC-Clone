@@ -6,6 +6,7 @@
  *    旋律为内置短句（本项目无 OGG 资源，用 playTone 序列近似「音乐」—— 边界见 alignment）。
  *  - 纯函数（notePitch / melodyForDisc / jukeboxToggle）可注入测试；副作用仅 playTone。
  */
+import { BOOKSHELF, COBBLE, CRAFTING_TABLE, LOG, PLANKS, STONE, STONE_BRICKS } from './blocks';
 import { playTone } from './audio';
 
 /** 音高档位（0..24）→ 频率倍率（官方公式 0.5 × 2^(k/12)）。 */
@@ -34,9 +35,14 @@ export function jukeboxToggle(state: 0 | 1, holdingDisc: boolean): { action: 'pl
 let melodyTimer: number | null = null;
 let jukeboxPlaying = false;
 
-export function playNoteBlock(hitFy: number): void {
+export function playNoteBlock(hitFy: number, belowType?: number): void {
   // 官方音符盒基频近似 F#4（366Hz 中值区）；档位偏移直接乘在频率上
-  playTone(366 * notePitch(stepFromHit(hitFy)), 0.45, 'triangle', 0.22);
+  // D124 乐器音色近似：木类=三角波（贝司）、石类=方波（底鼓）、其余=正弦（竖笛）
+  const wave = belowType === undefined ? 'triangle'
+    : (belowType === PLANKS || belowType === LOG || belowType === CRAFTING_TABLE || belowType === BOOKSHELF) ? 'triangle'
+    : (belowType === STONE || belowType === COBBLE || belowType === STONE_BRICKS) ? 'square'
+    : 'sine';
+  playTone(366 * notePitch(stepFromHit(hitFy)), 0.45, wave as 'triangle' | 'square' | 'sine', 0.22);
 }
 
 /** 放入/弹出唱片机（x,y,z 仅用于将来按坐标记录播放状态；当前全局单播放器）。 */

@@ -7,7 +7,7 @@ import { IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER } from './blocks';
  * 燃烧中炉口发光并发出 13 级方块光（切换方块 ID，见 syncFurnaceLit）；产出格只取不放。
  */
 import { T } from './config';
-import { COBBLE, COPPER_ORE, GLASS, GOLD_ORE, IRON_ORE, furnaceFrontDir, IT_BEEF_RAW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PORK_RAW, IT_PORKCHOP, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE, IT_POTATO, IT_BAKED_POTATO, IT_MUTTON_RAW, IT_MUTTON_COOKED, IT_CHICKEN_RAW, IT_CHICKEN_COOKED, furnaceLitOf, furnaceUnlitOf, isFurnace, isLitFurnace } from './blocks';
+import { BOOKSHELF, CHEST, COBBLE, COPPER_ORE, CRAFTING_TABLE, GLASS, GOLD_ORE, IRON_ORE, furnaceFrontDir, IT_BEEF_RAW, IT_BOW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_CROSSBOW, IT_GOLD_INGOT, IT_HOE_W, IT_IRON_INGOT, IT_PICK_W, IT_PORK_RAW, IT_PORKCHOP, IT_ROD, IT_SHOVEL_W, IT_SWORD_W, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE, IT_POTATO, IT_BAKED_POTATO, IT_MUTTON_RAW, IT_MUTTON_COOKED, IT_CHICKEN_RAW, IT_CHICKEN_COOKED, furnaceLitOf, furnaceUnlitOf, isFurnace, isLitFurnace } from './blocks';
 import { chunks, ckey, getBlock, setBlock } from './world';
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { iconFor } from './creative';
@@ -47,6 +47,10 @@ const FUELS = new Map<number, number>([
   [PLANKS, 1.5],
   [LOG, 1.5],
   [IT_STICK, 0.5],
+  // D128 官方燃料表补全：木质方块 1.5 / 木质工具 1（官方 minecraft.wiki/w/Furnace 物品燃烧表近似）
+  [CRAFTING_TABLE, 1.5], [CHEST, 1.5], [BOOKSHELF, 1.5],
+  [IT_BOW, 1.5], [IT_ROD, 1.5], [IT_CROSSBOW, 1.5],
+  [IT_SWORD_W, 1], [IT_PICK_W, 1], [IT_SHOVEL_W, 1], [IT_HOE_W, 1],
 ]);
 export function isSmeltable(type: number) { return SMELTS.has(type); }
 export function isFuel(type: number) { return FUELS.has(type); }

@@ -123,7 +123,7 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
           for (const [dx, dy, dz] of NEIGHBORS) {
             const nb = getBlock(c.x + dx, c.y + dy, c.z + dz);
             if (nb === TNT) igniteTnt(c.x + dx, c.y + dy, c.z + dz);
-            else if (nb === NOTE_BLOCK) playNoteBlock(((c.y + dy) % 25) / 25);
+            else if (nb === NOTE_BLOCK) playNoteBlock(((c.y + dy) % 25) / 25, getBlock(c.x + dx, c.y + dy - 1, c.z + dz)); // D124：乐器音色按下方方块
           }
         }
       }

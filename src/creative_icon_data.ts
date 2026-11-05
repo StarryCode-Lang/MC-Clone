@@ -615,6 +615,9 @@ ITEM_MAPS.expBottle = ITEM_MAPS.bucket;
 // —— 第四轮批次 C（D114-118）——
 ITEM_MAPS.goldNugget = ITEM_MAPS.ingot;      // 金粒复用锭轮廓（小锭金色，ITEM_TONES 配色）
 ITEM_MAPS.explorerMap = ITEM_MAPS.book;      // 探险家地图复用书轮廓（羊皮黄配色）
+// D126 烟花层级复用烟花轮廓（golden 色示飞行时长更长）
+ITEM_MAPS.firework2 = ITEM_MAPS.firework;
+ITEM_MAPS.firework3 = ITEM_MAPS.firework;
 // 染料：共用小堆轮廓（14 种配色由 ITEM_TONES 提供；白=骨粉、蓝=青金石合成）
 ITEM_MAPS.dye = [
   '............',
@@ -851,6 +854,8 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   splashSpeedII: { X: '#6a9cb8', x: '#94bcd0' }, splashStrengthII: { X: '#7a1c1c', x: '#a85050' },
   splashRegenII: { X: '#b84a98', x: '#d890c0' },
   firework: { X: '#d8d8e8', x: '#f4f4fa', R: '#c05a5a', G: '#5a8a4a', B: '#5a6ac0', o: '#a0a0b0' },
+  firework2: { X: '#e8e0a0', x: '#f8f4c8', R: '#c05a5a', G: '#5a8a4a', B: '#5a6ac0', o: '#a0a0b0' },
+  firework3: { X: '#f0d870', x: '#fcecb0', R: '#c05a5a', G: '#5a8a4a', B: '#5a6ac0', o: '#a0a0b0' },
   /* —— 第三轮 30 天（D63+）：盾/拴绳/奶桶/蜘蛛眼/发酵蛛眼/画 —— */
   shield: { X: '#8a8a92', x: '#b8b8c0', O: '#5a3a1a', o: '#9a6b39' },
   lead: { X: '#6a6a7a', o: '#d8d8e8' },
