@@ -149,7 +149,7 @@ export function createAutotest(): (() => Promise<void>) | null {
         updateArrows(0.1);
       }
       Math.random = prevRnd;
-      for (let k = 0; k < 60 && fxPoolStats().drops > 0; k++) updateDrops(0.1); // D125 箭矢回收掉落物吸回玩家
+      for (let k = 0; k < 60 && fxPoolStats().drops > 0; k++) updateDrops(0.1, performance.now()); // D125 箭矢回收掉落物吸回玩家
       for (let i = 0; i < slots.length; i++) slots[i] = slotSnapshot[i] ?? null; // 还原背包（回收箭不入库）
       updateHotbar();
       const blocked = projectileCount() === beforeProjectiles && fxPoolStats().drops === 0 && scene.children.length === beforeScene;

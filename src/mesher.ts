@@ -4,8 +4,8 @@
  */
 import * as THREE from 'three';
 import { FANTASY_WORLD, H, RD, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
-import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks,
-  isRedstoneTorch, isRedstoneDetail, isRedstoneWire, isLever, LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON, isFlatDecor, SNOW_LAYER,
+import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, RS_WIRE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks,
+  isRedstoneTorch, isRedstoneDetail, isRedstoneWire, isRedstonePart, isLever, LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON, isFlatDecor, SNOW_LAYER,
   isDoor, DOOR_WOOD, DOOR_IRON, BREWING_STAND } from './blocks';
 import { waterHeightAt, waterCornerHeight, reconstructFlowLevels } from './fluid';
 import { hash2 } from './noise';
@@ -345,6 +345,24 @@ function buildChunkMeshJS(c: Chunk) {
       const [u0, v0, u1, v1] = tileUV(B.tiles[0]);
       const lv = getL(wx, y, wz);
       const sl = LC_T[lv >> 4], bl = LC_T[lv & 15];
+      if (t === RS_WIRE) {
+        // —— D129 红石线连接视觉（官方 Redstone Dust）：轴对齐细带 + 中心块；四向邻接为红石元件时
+        // 延伸到块边缘，孤立段保持中心块。高度 1/16（官方薄片近似），双面索引。 ——
+        const con = (dx: number, dz: number) => isRedstonePart(getB(wx + dx, y, wz + dz));
+        const emit = (ax: number, az: number, bx: number, bz: number) => {
+          const vi = pos.length / 3;
+          pos.push(x + ax, y + 0.0625, z + az, x + bx, y + 0.0625, z + bz, x + bx, y + 0.0625, z + bz, x + ax, y + 0.0625, z + az);
+          for (let k = 0; k < 4; k++) { shade.push(1); skyl.push(sl); blockl.push(bl); }
+          uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+          ind.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3, vi + 1, vi, vi + 2, vi, vi + 3, vi + 2);
+        };
+        emit(0.375, 0.375, 0.625, 0.625); // 中心块
+        if (con(1, 0)) emit(0.625, 0.375, 1, 0.625);
+        if (con(-1, 0)) emit(0, 0.375, 0.375, 0.625);
+        if (con(0, 1)) emit(0.375, 0.625, 0.625, 1);
+        if (con(0, -1)) emit(0.375, 0, 0.625, 0.375);
+        continue;
+      }
       const quads = [[[0.15, 0.15], [0.85, 0.85]], [[0.85, 0.15], [0.15, 0.85]]];
       for (const [a, b2] of quads) {
         const vi = pos.length / 3;
