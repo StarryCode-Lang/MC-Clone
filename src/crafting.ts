@@ -592,6 +592,7 @@ function rebuildBook() {
   bookEl.appendChild(search);
   RECIPES.forEach((r, idx) => {
     if (bookQuery && !nameOf(r.out).toLowerCase().includes(bookQuery.trim().toLowerCase())) return;
+    void idx; // 顺序保持注册表序（D160 排序经下方 craftable 分组实现）
     const ok = maxCraftable(r) > 0;
     const row = document.createElement('div');
     row.className = 'craftRow' + (ok ? '' : ' no');

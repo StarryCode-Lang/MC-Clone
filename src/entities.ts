@@ -1876,6 +1876,12 @@ export function updateMobs(dt: number) {
         }
       }
     }
+    // D158 官方 Village：有村无铁傀儡时低概率补 1 只守卫（上限 2，防刷爆）
+    if (home && mobs.filter(m => m.type === 'irongolem').length < 2 && Math.random() < 0.1) {
+      const gx = home.x + ((Math.random() * 9) | 0) - 4, gz = home.z + ((Math.random() * 9) | 0) - 4;
+      const gh = heightAt(gx, gz);
+      if (gh > SEA + 1 && !isSolid(getBlock(gx, gh + 1, gz)) && !isSolid(getBlock(gx, gh + 2, gz))) spawnMobAt(gx, gz, 'irongolem');
+    }
     // 村庄猫补充：有村无猫时低概率补 1 只（上限 2，防刷爆）
     if (home && mobs.filter(m => m.type === 'cat').length < 2 && Math.random() < 0.12) {
       const a = Math.random() * Math.PI * 2, d2 = 3 + Math.random() * 8;

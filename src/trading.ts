@@ -27,8 +27,8 @@ import {
   BED, BOOKSHELF, CANDLE, GLASS, IT_APPLE, IT_BEETROOT, IT_BOOK, IT_BONE_MEAL, IT_BREAD, IT_CAKE, IT_CARROT, IT_DYE_BLACK,
   IT_DYE_BLUE, IT_DYE_BROWN, IT_DYE_CYAN, IT_DYE_GRAY, IT_DYE_GREEN, IT_DYE_LIGHT_BLUE, IT_DYE_LIGHT_GRAY, IT_DYE_LIME,
   IT_DYE_MAGENTA, IT_DYE_ORANGE, IT_DYE_PINK, IT_DYE_PURPLE, IT_DYE_RED, IT_DYE_YELLOW, IT_EMERALD, IT_ENCH_BOOK,
-  IT_GOLDEN_CARROT, IT_EXPLORER_MAP, IT_MELON_SLICE, IT_PAPER, IT_POTATO, IT_PUMPKIN_PIE, IT_SHEARS, IT_WHEAT, MELON, PUMPKIN,
-  IT_CHICKEN_RAW, IT_FLESH, IT_GLASS_BOTTLE, IT_PORK_RAW, IT_REDSTONE, STONE_BRICKS, COBBLE,
+  IT_GOLDEN_CARROT, IT_EXPLORER_MAP, IT_MELON_SLICE, IT_PAPER, IT_POTATO, IT_PUMPKIN_PIE, IT_RABBIT_RAW, IT_SHEARS, IT_WHEAT, MELON, PUMPKIN, STONE,
+  IT_CHICKEN_RAW, IT_COAL, IT_FLESH, IT_GLASS_BOTTLE, IT_PORK_RAW, IT_REDSTONE, STONE_BRICKS, COBBLE,
   WOOL_BLACK, WOOL_BROWN, WOOL_GRAY, WOOL_WHITE, maxStackFor, nameOf,
 } from './blocks';
 import { T, dayCount } from './config';
@@ -159,7 +159,17 @@ export const NOVICE_TRADES: Record<Profession, Trade[]> = {
  * 官方该级的「4 任意色地毯」因无地毯方块未收录。 */
 export const APPRENTICE_TRADES: Record<Profession, Trade[]> = {
   cartographer: [],
-  butcher: [], cleric: [], mason: [],
+  // D159 官方 Apprentice 行近似（本项目物品集）：屠夫=兔肉/煤、牧师=金锭→绿宝石、石匠=石头系
+  butcher: [
+    { give: { type: IT_RABBIT_RAW, count: 4 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 12, kind: 'sell', level: 1, xp: 10 },
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_COAL, count: 15 }, maxUses: 12, kind: 'buy', level: 1, xp: 5 },
+  ],
+  cleric: [
+    { give: { type: IT_EMERALD, count: 4 }, want: { type: IT_REDSTONE, count: 1 }, maxUses: 12, kind: 'buy', level: 1, xp: 5 },
+  ],
+  mason: [
+    { give: { type: STONE, count: 20 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 12, kind: 'sell', level: 1, xp: 10 },
+  ],
   farmer: [
     { give: { type: PUMPKIN, count: 6 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 12, kind: 'sell', level: 1, xp: 10 },
     { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_PUMPKIN_PIE, count: 4 }, maxUses: 12, kind: 'buy', level: 1, xp: 5 },

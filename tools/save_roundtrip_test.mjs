@@ -117,7 +117,7 @@ const badExtra = [
   { ...validCursorSave, ver: 3, rules: { keepInventory: 1 } },            // 非布尔
   { ...validCursorSave, ver: 3, rules: 'nope' },
   { ...validCursorSave, ver: 3, crossbow: [9, 1] },                       // 槽位越界
-  { ...validCursorSave, ver: 3, crossbow: [0, 3] },                       // 弹药类型非法
+  { ...validCursorSave, ver: 3, crossbow: [0, 21] },                      // 弹药类型非法（D148 起 1-20 合法：2-4 烟花层级、5-20 药水箭）
   { ...validCursorSave, ver: 3, crossbow: [0] },                          // 长度不足
 ];
 if (!validateSaveData(extraSave) || badExtra.some(validateSaveData)) fail('home/rules/crossbow save schema');
