@@ -552,12 +552,15 @@ export function updateArrows(dt: number) {
           // 官方 Piercing：命中后箭继续飞行，直到穿透余量用尽才被消耗
           if (a.pierce !== undefined && a.pierce > 0) { a.pierce--; continue; }
         } else if (kind === 'potionSplash' && a.hostile) {
-          // 女巫喷溅（D36）：命中玩家 → 中毒（官方 Splash Poison：10s 近似）
+          // 女巫喷溅（D36/D133）：命中玩家按 ITEMS[payload].effects 结算（剧毒/虚弱；官方投伤害/迟缓/剧毒，效果集替代）
           const dxp2 = player.pos.x - p.x, dyp2 = player.pos.y + 0.9 - p.y, dzp2 = player.pos.z - p.z;
           if (dxp2 * dxp2 + dyp2 * dyp2 + dzp2 * dzp2 < 2.25) {
-            addEffect('poison', 10, 0);
+            for (const e of (a.payload !== undefined ? (ITEMS[a.payload]?.effects ?? []) : [{ id: 'poison', chance: 1, seconds: 10, amp: 0 }])) {
+              if (e.id === 'poison') addEffect('poison', Math.min(12, e.seconds), e.amp ?? 0);
+              else addEffect(e.id, e.seconds, e.amp ?? 0);
+            }
             sndHurt(0.4);
-            burst(p.x, p.y, p.z, 0x4e9331);
+            burst(p.x, p.y, p.z, a.payload !== undefined ? (ITEMS[a.payload]?.col ?? 0x4e9331) : 0x4e9331);
             releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
           }
         } else if (kind === 'potionSplash') {

@@ -1,4 +1,4 @@
-import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3 } from './blocks';
+import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
 import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvMilkDrunk, achvTnt } from './achievements';
@@ -882,7 +882,8 @@ function useBed(x: number, y: number, z: number) {
   for (const c of mobs) {
     if (c.type === 'cat' && c.tame && c.dying === undefined
       && (c.pos.x - x) ** 2 + (c.pos.y - y) ** 2 + (c.pos.z - z) ** 2 < 25 && Math.random() < 0.6) {
-      spawnDrop(c.pos.x + 0.5, c.pos.y + 0.6, c.pos.z + 0.5, [IT_FEATHER, IT_STRING, IT_COD][(Math.random() * 3) | 0]);
+      // D136 官方 Cat gift 表：兔子脚/羽毛/生鲑鱼（本项目生鳕鱼替代）
+      spawnDrop(c.pos.x + 0.5, c.pos.y + 0.6, c.pos.z + 0.5, [IT_RABBIT_FOOT, IT_FEATHER, IT_COD][(Math.random() * 3) | 0]);
     }
   }
   const fade = document.getElementById('sleepFade');

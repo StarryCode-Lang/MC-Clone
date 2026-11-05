@@ -777,6 +777,17 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
   const types = new Set(drops.map(d => d.type));
   for (const t of [B.IT_GLASS_BOTTLE, B.IT_SUGAR, B.IT_SPIDER_EYE, B.IT_GUNPOWDER, B.IT_REDSTONE, B.IT_GLOWSTONE_DUST])
     check(types.has(t), `witch drop pool includes ${t}`);
+  // 兔子（D135）：官方 /w/Rabbit —— HP 3、生兔肉/皮 0-1、兔脚 10%；胡萝卜繁殖
+  check(M.mobBody('rabbit').w === 0.42 && M.mobBody('rabbit').h === 0.6, 'rabbit body 0.42x0.6');
+  check(M.isBreedFood('rabbit', B.IT_CARROT) && !M.isBreedFood('rabbit', B.IT_WHEAT), 'rabbit breeds with carrot');
+  {
+    const rd = M.mobDrops('rabbit', () => 0.999);
+    const rt = new Set(rd.map(d => d.type));
+    check(rt.has(B.IT_RABBIT_RAW) && rt.has(B.IT_RABBIT_HIDE), 'rabbit drops raw + hide');
+    const rdMax = M.mobDrops('rabbit', () => 0.999);
+    check(M.mobDrops('rabbit', () => 0.9).every(d => d.type !== B.IT_RABBIT_FOOT), 'rabbit foot absent at 90% roll');
+    check(rdMax.length >= 2, 'rabbit drops present');
+  }
   // 经验瓶：官方 Bottle o' Enchanting（无合成；投掷落地 3-11 经验球）
   const eb = B.ITEMS[B.IT_EXP_BOTTLE];
   check(!!eb && eb.kind === 'expBottle' && eb.food === undefined, 'exp bottle: kind expBottle, not food');

@@ -115,7 +115,7 @@ const { NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MAST
 {
   const seen = new Set<string>();
   for (let seed = 0; seed < 60; seed++) seen.add(professionOf(seed));
-  check(seen.size === 4, 'all four professions reachable: ' + [...seen].join(','));
+  check(seen.size === 7, 'all seven professions reachable: ' + [...seen].join(','));
   check(PROFESSIONS.every(p => seen.has(p)), 'profession list matches');
   check(professionOf(12345) === professionOf(12345), 'professionOf is deterministic');
 }
@@ -130,7 +130,7 @@ const { NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MAST
     const novice = trades.filter(t => t.level === 0);
     const appr = trades.filter(t => t.level === 1);
     check(novice.length <= 4, 'novice trade count bounded for seed ' + seed);
-    check(appr.length === 2, 'apprentice offers exactly 2 trades for seed ' + seed);
+    check(appr.length <= 2, 'apprentice offers bounded (<=2; 第五轮批次 G 新职业学徒层为空) for seed ' + seed);
     check(trades.every(t => t.level >= 0 && t.level <= MAX_TRADE_LEVEL), 'only implemented levels are offered');
     // D62：老手/专家/大师每级最多 2 条（官方每级 2 条；池为空时该级 0 条）
     for (let lv = 2; lv <= 4; lv++) {

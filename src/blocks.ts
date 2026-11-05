@@ -198,6 +198,8 @@ export const IT_GLISTERING_MELON = 366; // 闪烁的西瓜片（官方 Glisterin
 export const IT_EXPLORER_MAP = 367;     // 探险家地图（官方 Explorer Map 替代：制图师交易获得；右键定位最近结构并加地图标记）
 // —— D126 烟花飞行层级（官方：火药 1-3 = 飞行时长 1.6/2.4/3.2s，弩弹 AoE 5/7/9）——
 export const IT_FIREWORK_2 = 368, IT_FIREWORK_3 = 369;
+// —— 第五轮批次 G（D135-136）：兔子链（官方 Rabbit：hide 0-1 / foot 10% / 生兔肉 0-1）——
+export const IT_RABBIT_HIDE = 370, IT_RABBIT_FOOT = 371, IT_RABBIT_RAW = 372, IT_RABBIT_COOKED = 373;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -532,6 +534,11 @@ export const ITEMS: Record<number, ItemDefinition> = {
   // D126 飞行时长 2/3 级烟花（官方 Flight Duration；名称为本项目自制）
   [IT_FIREWORK_2]: { name: '长效烟花火箭', en: 'Long-Flight Firework Rocket', kind: 'firework', col: 0xe8e0a0, noMine: true, maxStack: 1 },
   [IT_FIREWORK_3]: { name: '超长烟花火箭', en: 'Grand-Flight Firework Rocket', kind: 'firework', col: 0xf0d870, noMine: true, maxStack: 1 },
+  // 兔子链（官方 /w/Rabbit：hide 4→皮革、兔脚为稀有掉落与酿造材料（本项目无跳跃效果，作收藏/猫送礼）、生兔肉 3/1.8、熟兔肉 5/6）
+  [IT_RABBIT_HIDE]: { name: '兔子皮', en: 'Rabbit Hide', kind: 'rabbitHide', col: 0xc8b090, noMine: true },
+  [IT_RABBIT_FOOT]: { name: '兔子脚', en: 'Rabbit\'s Foot', kind: 'rabbitFoot', col: 0xe8dcc8, noMine: true },
+  [IT_RABBIT_RAW]: { name: '生兔肉', en: 'Raw Rabbit', kind: 'rabbitRaw', col: 0xd8a898, noMine: true, food: 3, sat: 1.8 },
+  [IT_RABBIT_COOKED]: { name: '熟兔肉', en: 'Cooked Rabbit', kind: 'rabbitCooked', col: 0xb87848, noMine: true, food: 5, sat: 6 },
   // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——
   // 官方数值出处：minecraft.wiki/w/Beetroot（甜菜根恢复 1 饥饿 / 0.4 饱和度）、
   // /w/Melon（西瓜片恢复 2 饥饿 / 1.2 饱和度）、/w/Sugar、/w/Paper。

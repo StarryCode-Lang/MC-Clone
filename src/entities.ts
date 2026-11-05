@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { H, SEA, curBright, dead, dayTime, restT, _setRestT } from './config';
 import { weather, wCur } from './weather';
-import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_LEAD, IT_SPLASH_POISON, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
+import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
 import { citadelCenter, heightAt, outpostCenter, villageNear } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
@@ -119,11 +119,12 @@ export interface Mob {
 export const mobs: Mob[] = [];
 let mobSpawnT = 2;
 let breedTick = 0;
+let patrolT = 60; // D134 掠夺者巡逻队计时（秒）
 /** 各类生物的成年生命值（幼崽为其一半，官方幼崽血量减半）。
  *  D68–73 新增：狼 野生 8（驯服 20，见 applyTameWolf）、猫 10、蜘蛛 16、幻翼 20、
  *  掠夺者 24、铁傀儡 100（官方各页信息框）。 */
 const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4,
-  wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100 };
+  wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3 };
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -341,7 +342,24 @@ function buildMobModel(type: string): MobModel {
       mobBox(mm, piv, 0.05, 0.2, 0.05, 0xe8b83a, 0, -0.1, 0);
       g.add(piv); mm.legs.push(piv);
     }
-  } else if (type === 'zombie') {
+  } else if (type === 'rabbit') {
+    // D135 官方 Rabbit：矮胖小体 + 双长耳 + 短尾（毛色 25% 白 / 75% 棕近似官方毛色变体）
+    const fur = Math.random() < 0.25 ? 0xe8e2d8 : 0x9a7a58;
+    mobBox(mm, g, 0.36, 0.3, 0.5, fur, 0, 0.34, 0.02);        // 身体
+    const head = new THREE.Group();
+    head.position.set(0, 0.5, -0.26);
+    mobBox(mm, head, 0.28, 0.24, 0.24, fur, 0, 0.12, 0);      // 头
+    mobBox(mm, head, 0.07, 0.3, 0.09, fur, -0.08, 0.4, 0.02); // 左耳
+    mobBox(mm, head, 0.07, 0.3, 0.09, fur, 0.08, 0.4, 0.02);  // 右耳
+    g.add(head); mm.head = head;
+    mobBox(mm, g, 0.1, 0.1, 0.08, 0xf4f4f4, 0, 0.42, 0.3);    // 短尾
+    for (const lx of [-0.09, 0.09]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.2, 0.14);
+      mobBox(mm, piv, 0.07, 0.2, 0.07, fur, 0, -0.1, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+} else if (type === 'zombie') {
     // 僵尸：绿色人形（双臂前伸）
     mobBox(mm, g, 0.5, 0.72, 0.28, 0x3a7d44, 0, 0.84, 0); // 躯干
     const head = new THREE.Group();
@@ -1562,8 +1580,10 @@ export function updateMobs(dt: number) {
               const dx3 = player.pos.x - sx, dy3 = player.pos.y + 0.8 - sy2, dz3 = player.pos.z - sz;
               const dl3 = Math.max(0.001, Math.hypot(dx3, dy3, dz3));
               const sp3 = 14;
+              // D133 官方 Witch：投掷伤害/迟缓/剧毒药水（本项目效果集 → 剧毒 70% / 虚弱 30% 替代迟缓，边界）
+              const wPayload = Math.random() < 0.7 ? IT_SPLASH_POISON : IT_SPLASH_WEAKNESS;
               spawnProj('potionSplash', sx + dx3 / dl3 * 0.5, sy2, sz + dz3 / dl3 * 0.5,
-                dx3 / dl3 * sp3, dy3 / dl3 * sp3 + 3, dz3 / dl3 * sp3, true, IT_SPLASH_POISON); // D93：携带物品 id（落地统一按表结算）
+                dx3 / dl3 * sp3, dy3 / dl3 * sp3 + 3, dz3 / dl3 * sp3, true, wPayload); // D93：携带物品 id（落地统一按表结算）
               sndMobAt('witch', m.pos.x, m.pos.y + 1, m.pos.z, 0.8);
             }
           } else {
@@ -1858,8 +1878,24 @@ export function updateMobs(dt: number) {
       const grassy = surf === GRASS || surf === GRASS_SWAMP || surf === GRASS_JUNGLE;
       if (h > SEA + 1 && grassy && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) {
         const r = Math.random();
-        const type = r < 0.28 ? 'pig' : r < 0.56 ? 'sheep' : r < 0.8 ? 'cow' : 'chicken';
+        // D135：兔子加入被动池 10%（官方草原/雪原常见，本项目全域草面）
+        const type = r < 0.25 ? 'pig' : r < 0.5 ? 'sheep' : r < 0.72 ? 'cow' : r < 0.9 ? 'chicken' : 'rabbit';
         spawnMobAt(x, z, type);
+      }
+    }
+    // —— D134 掠夺者巡逻队（官方 Pillager Patrol 近似）：全天可生成，每 90-150s 一队 2-3 只，距玩家 24-36 格 ——
+    patrolT -= dt;
+    if (patrolT <= 0) {
+      patrolT = 90 + Math.random() * 60;
+      if (hostileSpawnAllowed() && mobs.filter(m => m.hostile).length < 6 && !dead) {
+        const n2 = 2 + (Math.random() * 2 | 0);
+        const a2 = Math.random() * Math.PI * 2, d2 = 24 + Math.random() * 12;
+        const cx2 = Math.floor(player.pos.x + Math.cos(a2) * d2), cz2 = Math.floor(player.pos.z + Math.sin(a2) * d2);
+        for (let k = 0; k < n2; k++) {
+          const x2 = cx2 + ((Math.random() * 5) | 0) - 2, z2 = cz2 + ((Math.random() * 5) | 0) - 2;
+          const h2 = heightAt(x2, z2);
+          if (h2 > SEA + 1 && !isSolid(getBlock(x2, h2 + 1, z2))) spawnMobAt(x2, z2, 'pillager');
+        }
       }
     }
     // —— 敌对生物生成：夜晚（或黑暗处）+ 距玩家 20-40 格 + 上限 8 只 + 难度门禁（Day10：和平不生成，官方 /w/Spawn）——

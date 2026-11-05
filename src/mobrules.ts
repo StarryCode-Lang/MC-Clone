@@ -25,6 +25,7 @@ import {
   IT_DYE_YELLOW, IT_FEATHER, IT_FLESH, IT_FERMENTED_SPIDER_EYE, IT_GLOWSTONE_DUST, IT_GUNPOWDER,
   IT_IRON_INGOT, IT_LEATHER, IT_MUTTON_COOKED, IT_MUTTON_RAW, IT_PORK_RAW, IT_POTATO,
   IT_REDSTONE, IT_SEEDS, IT_SPIDER_EYE, IT_STEAK, IT_PORKCHOP, IT_STRING, IT_WHEAT,
+  IT_RABBIT_RAW, IT_RABBIT_HIDE, IT_RABBIT_FOOT,
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
   IT_NETHER_WART, IT_BLAZE_POWDER,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
@@ -60,6 +61,7 @@ export const MOB_BODY: Record<string, { w: number; h: number }> = {
   sheep: { w: 0.75, h: 1.3 },
   cow: { w: 0.72, h: 1.4 },
   chicken: { w: 0.38, h: 0.7 },
+  rabbit: { w: 0.42, h: 0.6 }, // D135 官方 Rabbit：0.4 宽 / 0.5 高近似
   villager: { w: 0.5, h: 1.9 },
   zombie: { w: 0.5, h: 1.9 },
   skeleton: { w: 0.5, h: 1.9 },
@@ -315,6 +317,11 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
       add(IT_GLOWSTONE_DUST, 0, 2);
       add(IT_FERMENTED_SPIDER_EYE, 0, 1);
       break;
+    case 'rabbit': // D135 官方 /w/Rabbit：生兔肉 0–1、兔子皮 0–1、兔子脚 10%
+      add(IT_RABBIT_RAW, 0, 1);
+      add(IT_RABBIT_HIDE, 0, 1);
+      if (random() < 0.1) add(IT_RABBIT_FOOT, 1, 1, false);
+      break;
     case 'snowgolem': add(IT_SNOWBALL, 0, 2); break;               // 官方 0–2 雪球
     case 'boat': add(PLANKS, 5, 5, false); break;                  // 船被破坏掉 5 木板（官方）
     case 'skeleton':
@@ -352,6 +359,7 @@ export const BREED_FOOD: Record<string, readonly number[]> = {
   sheep: [IT_WHEAT],
   pig: [IT_CARROT, IT_POTATO],
   chicken: [IT_SEEDS],
+  rabbit: [IT_CARROT], // D135 官方 Rabbit：胡萝卜/金胡萝卜/蒲公英繁殖（本项目胡萝卜）
 };
 /** 官方：进入求爱状态持续 30 秒（Java 版 in love 计时 600 tick）。 */
 export const LOVE_SECONDS = 30;

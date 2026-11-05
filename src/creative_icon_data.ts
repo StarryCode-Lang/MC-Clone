@@ -763,6 +763,11 @@ ITEM_MAPS.melonSlice = [
 ];
 // 闪烁西瓜片复用西瓜片轮廓（金黄配色，D114）
 ITEM_MAPS.glisterMelon = ITEM_MAPS.melonSlice;
+// D135 兔子链：皮/脚/生熟兔肉复用既有轮廓
+ITEM_MAPS.rabbitHide = ITEM_MAPS.leather ?? ITEM_MAPS.ingot;
+ITEM_MAPS.rabbitFoot = ITEM_MAPS.bone;
+ITEM_MAPS.rabbitRaw = ITEM_MAPS.meatRaw;
+ITEM_MAPS.rabbitCooked = ITEM_MAPS.meat;
 // 三种种子：复用小麦种子轮廓，配色区分（甜菜紫红 / 西瓜墨绿 / 南瓜土黄）
 ITEM_MAPS.beetrootSeeds = ITEM_MAPS.seeds;
 ITEM_MAPS.melonSeeds = ITEM_MAPS.seeds;
@@ -798,6 +803,10 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   // 第四轮批次 C（D114-118）
   goldNugget: { X: '#f2c53d', x: '#ffe98a', o: '#b8912a' },
   glisterMelon: { X: '#3a7a2a', x: '#e8c858', R: '#f0d070', G: '#4a8f2a' },
+  rabbitHide: { X: '#c8b090', x: '#e0ccb0' },
+  rabbitFoot: { X: '#e8dcc8', x: '#f8f0e0' },
+  rabbitRaw: { X: '#d8a898', x: '#f0c8b8' },
+  rabbitCooked: { X: '#b87848', x: '#d8a070' },
   explorerMap: { X: '#d8c890', x: '#b0a06a', S: '#f0e8c8' },
   carrot: { X: '#e87a1a', x: '#ffa040', L: '#4a8f2a' },
   potato: { X: '#d8b45a', x: '#f0d489', o: '#8a6a2a' },
