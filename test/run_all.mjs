@@ -36,6 +36,7 @@ const steps = [
   ['丛林神庙/村庄铁匠铺契约（D48）', 'node', ['test/contracts/batchj.ts']],
   ['世界生成III契约（D80-85）', 'node', ['test/contracts/world3.ts']],
   ['R6-A 生物行为契约（D163-168）', 'node', ['test/contracts/batch6a.ts']],
+  ['R6-B 战斗与装备契约（D169-174）', 'node', ['test/contracts/batch6b.ts']],
   ['物品转移与合成事务', 'node', ['tools/stack_ops_test.mjs']],
   ['存档事务与并发修订', 'node', ['tools/save_transaction_test.mjs']],
   ['存档编解码与校验', 'node', ['tools/save_roundtrip_test.mjs']],

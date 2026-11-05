@@ -27,6 +27,7 @@ import {
   IT_REDSTONE, IT_SEEDS, IT_SPIDER_EYE, IT_STEAK, IT_PORKCHOP, IT_STRING, IT_WHEAT,
   IT_RABBIT_RAW, IT_RABBIT_HIDE, IT_RABBIT_FOOT, IT_PHANTOM_MEMBRANE,
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
+  IT_CROSSBOW, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET,
   IT_NETHER_WART, IT_BLAZE_POWDER,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
   WOOL_LIME, WOOL_MAGENTA, WOOL_ORANGE, WOOL_PINK, WOOL_PURPLE, WOOL_RED, WOOL_WHITE, WOOL_YELLOW,
@@ -333,7 +334,11 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
       if (random() < 1 / 3) add(IT_SPIDER_EYE, 1, 1);
       break;
     case 'phantom': add(IT_PHANTOM_MEMBRANE, 0, 1); break;         // D143 官方 Phantom：膜 0–1
-    case 'pillager': add(IT_ARROW, 0, 2); break;                   // 官方 Pillager 0–2 箭（近似掉落）
+    case 'pillager':                                               // 官方 Pillager 0–2 箭（近似掉落）
+      add(IT_ARROW, 0, 2);
+      // D169 官方 Pillager 掉落表：弩 8.5%、抢夺每级 +10%（近似官方 +10.9%/级）
+      if (random() < 0.085 + 0.1 * lvl) add(IT_CROSSBOW, 1, 1, false);
+      break;
     case 'irongolem': add(IT_IRON_INGOT, 3, 5); break;             // 官方 3–5 铁锭（不受抢夺影响，近似）
     default: break;                                                // 村民/狼/猫/幻翼：无掉落（幻翼膜未实现，边界）
   }
@@ -521,3 +526,36 @@ export const CAT_VARIANTS: readonly CatVariant[] = [
 export function catVariantIndex(homeX: number, homeZ: number): number {
   return (((homeX * 73856093) ^ (homeZ * 19349663)) >>> 0) % CAT_VARIANTS.length;
 }
+
+/* ---------------- 第六轮 R6-B（D169–174） ---------------- */
+
+/* —— D169 掠夺者掉弩（官方 /w/Pillager 掉落表）：弩 8.5%，抢夺每级 +10%（近似官方
+ *    +10.9%）。加入 mobDrops 的 pillager 分支（见下方函数内）。 —— */
+
+/* —— D172 区域难度（官方 /w/Difficulty 的 Regional Difficulty 近似）——
+ * 官方成分：全局难度档 ×（游戏时间因子 0..1（前 3 天线性爬升）+ 月相因子（满月 1.0 →
+ * 新月 0.5）+ 深度因子（海平面以下越深越高）），结果 0..3 连续值。本实现三因子加权
+ * time 1.2 + moon 0.8 + depth 1.0，乘全局档系数（简单 0.6 / 普通 1.0 / 困难 1.5，
+ * 和平恒 0），封顶 3。月相 = dayCount % 8（0 = 满月，官方 8 相月循环）。 */
+export function regionalDifficulty(gameDays: number, moonPhase: number, depthBelowSea: number, diff: number): number {
+  if (diff <= 0) return 0;
+  const timeF = Math.max(0, Math.min(1, gameDays / 3));
+  const moonF = 1 - ((Math.trunc(moonPhase) % 8 + 8) % 8) / 8 * 0.5; // 满月 1.0 → 新月 0.5
+  const depthF = Math.max(0, Math.min(1, depthBelowSea / 4));
+  const d = Math.trunc(diff);
+  const base = [0, 0.6, 1.0, 1.5][Math.max(0, Math.min(3, d))];
+  return Math.min(3, (timeF * 1.2 + moonF * 0.8 + depthF * 1.0) * base);
+}
+/** D173/D174 官方装备生成（/w/Zombie、/w/Skeleton 的装备池近似）：区域难度高时概率戴盔。
+ *  返回 0 = 不戴、1 = 铁、2 = 金、3 = 钻石。概率 = 区域难度 × 10%（封顶 30%，
+ *  官方区域难度满值时约 0.15×装甲概率的近似）；档位铁 55% / 金 30% / 钻石 15%。 */
+export function rollHelmetTier(regional: number, random: () => number): number {
+  if (random() >= Math.min(0.3, Math.max(0, regional) * 0.1)) return 0;
+  const r = random();
+  return r < 0.55 ? 1 : r < 0.85 ? 2 : 3;
+}
+/** 装备档位 → 头盔物品 id（0 = 无）。戴盔的生物不在日光下燃烧（官方），死亡按官方
+ *  装备掉落概率 8.5% + 抢夺每级 +1% 掉落（见 entities.killMob）。 */
+export const HELMET_ITEM_OF_TIER: readonly number[] = [0, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET];
+/** 头盔盒的程序化配色（铁/金/钻石）。 */
+export const HELMET_COLOR_OF_TIER: readonly number[] = [0, 0xd8d8d8, 0xf2c53d, 0x4aedd9];

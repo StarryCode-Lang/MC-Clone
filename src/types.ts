@@ -7,6 +7,10 @@ export interface ItemStack {
   dur?: number;          // 当前剩余耐久（仅工具/盔甲；undefined = 非工具）
   /** 附魔（扁平 [id, level, id, level...]；undefined = 无附魔）。规则见 src/enchants.ts。 */
   ench?: number[];
+  /** D171 官方 Crossbow：弩的已装填弹药类型（1 箭 / 2-4 烟花层级 / 5-20 药水箭）。
+   *  跟随「物品实例」（换槽/换手自动跟随）；serializeSlot 不落该字段——存档仍走
+   *  既有 [slot, ammo] 记录（D148 编码 1..20），恢复时写回该槽物品实例。 */
+  loadedAmmo?: number;
 }
 
 export interface FurnaceSave {

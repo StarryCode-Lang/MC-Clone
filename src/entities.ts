@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { H, SEA, curBright, dead, dayTime, restT, _setRestT } from './config';
+import { H, SEA, curBright, dead, dayCount, dayTime, restT, _setRestT } from './config';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
 import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
@@ -22,7 +22,8 @@ import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM,
   WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, difficulty, golemAttackDamage, grazeDelay, hostileSpawnAllowed,
   isBreedFood, meleeHitAllowed, mobBody, mobDrops, mobMeleeDamage, onDifficultyChanged, phantomSpawnAllowed, sheepColorIndex, sheepColorOfDye,
   shadeSeek, SHADE_SCAN_DISTANCES, SHADE_SCAN_INTERVAL, SHADE_SCAN_RADIUS, sheepSpawnColor, shearWool, spiderNeutralLight,
-  strafeFlipSeconds, strafeYaw, BABY_ZOMBIE, CAT_VARIANTS, catVariantIndex, knockbackResist } from './mobrules';
+  strafeFlipSeconds, strafeYaw, BABY_ZOMBIE, CAT_VARIANTS, catVariantIndex, knockbackResist,
+  regionalDifficulty, rollHelmetTier, HELMET_ITEM_OF_TIER, HELMET_COLOR_OF_TIER } from './mobrules';
 import { blockLoot } from './mining';
 import { achvBreed, achvKill, achvGolemBuilt, achvPhantomKilled, achvTameWolf } from './achievements';
 import { explodeAt } from './explosion';
@@ -127,6 +128,9 @@ export interface Mob {
   strafeDir?: number;           // D164 骷髅走位：当前横移方向（±1）
   strafeYaw?: number;           // D164 骷髅走位：横移方向角（movement 用；模型朝向不变）
   variant?: number;             // D166 猫：花色序号（由 home 推导，不落档）
+  helmetTier?: number;          // D173/D174 官方装备生成：头盔档位 0..3（0=无 1=铁 2=金 3=钻石；快照 flags bit5-6）
+  helmetMesh?: THREE.Mesh;      // 头盔盒（模型池共享，applyHelmet 按档位显示/染色）
+  helmetMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color }; // 头盔盒材质条目
 }
 export const mobs: Mob[] = [];
 let mobSpawnT = 2;
@@ -208,6 +212,8 @@ interface MobModel {
   woolMesh?: THREE.Mesh;
   woolMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color };
   collar?: THREE.Mesh; // 狼：红色项圈（驯服状态显示，池化复位为隐藏）
+  helmetMesh?: THREE.Mesh; // D173/D174 僵尸/骷髅：头盔盒（默认隐藏，applyHelmet 按档位显示）
+  helmetMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color }; // 头盔盒材质条目（按档位染色）
 }
 const mobModelPool = new Map<string, MobModel[]>();
 const MOB_POOL_MAX = 8; // 每类型最多缓存 8 个（一个视野里的同类型上限）
@@ -221,6 +227,7 @@ function resetMobModel(model: MobModel) {
   if (model.woolMesh) model.woolMesh.scale.set(WOOL_SCALE[0], WOOL_SCALE[1], WOOL_SCALE[2]);
   if (model.woolMat) model.woolMat.base.setHex(WOOL_BODY_COLOR);
   if (model.collar) model.collar.visible = false; // 狼项圈：默认隐藏（驯服时由 applyTameWolf 打开）
+  if (model.helmetMesh) model.helmetMesh.visible = false; // D173/D174 头盔：默认隐藏（生成时按概率打开）
 }
 function acquireMobModel(type: string): MobModel {
   const pool = mobModelPool.get(type);
@@ -291,7 +298,7 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
     // 敌对生物（D68–73 扩）：蜘蛛/幻翼/掠夺者夜间敌对；野生狼以敌对态（愤怒）生成，驯服后转友好
     hostile: type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch'
       || type === 'spider' || type === 'phantom' || type === 'pillager' || type === 'wolf',
-    group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, aiState: 'idle', losT: 99 };
+    group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
     applyShearedLook(m);                    // 模型池默认白 → 立即按随机色着色
@@ -385,6 +392,9 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, head, 0.42, 0.42, 0.42, 0x5a9e4a, 0, 0.2, 0);
     mobBox(mm, head, 0.1, 0.08, 0.02, 0x1c2e18, -0.1, 0.24, -0.215); // 眼
     mobBox(mm, head, 0.1, 0.08, 0.02, 0x1c2e18, 0.1, 0.24, -0.215);
+    mm.helmetMesh = mobBox(mm, head, 0.5, 0.18, 0.5, 0xd8d8d8, 0, 0.42, 0); // D173 头盔盒（默认隐藏）
+    mm.helmetMesh.visible = false;
+    mm.helmetMat = mm.mats[mm.mats.length - 1];
     g.add(head);
     mm.head = head;
     for (const lx of [-0.33, 0.33]) { // 前伸手臂
@@ -408,6 +418,9 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, head, 0.4, 0.4, 0.4, 0xe4e4dc, 0, 0.2, 0);
     mobBox(mm, head, 0.09, 0.09, 0.02, 0x222222, -0.1, 0.24, -0.205); // 眼窝
     mobBox(mm, head, 0.09, 0.09, 0.02, 0x222222, 0.1, 0.24, -0.205);
+    mm.helmetMesh = mobBox(mm, head, 0.48, 0.18, 0.48, 0xd8d8d8, 0, 0.42, 0); // D174 头盔盒（默认隐藏）
+    mm.helmetMesh.visible = false;
+    mm.helmetMat = mm.mats[mm.mats.length - 1];
     g.add(head);
     mm.head = head;
     for (const lx of [-0.28, 0.28]) {
@@ -620,6 +633,16 @@ function applyCatVariant(m: Mob) {
   setBase(6, c.leg); // 尾
   for (let i = 7; i <= 10; i++) setBase(i, c.leg);
 }
+/* —— D173/D174 官方装备生成：僵尸/骷髅戴盔（区域难度概率）。头盔盒常驻模型（默认隐藏），
+ * applyHelmet 按档位显示并染色；日光燃烧跳过（官方：戴盔生物不在日光下燃烧），
+ * 死亡按官方装备掉落概率掉落对应头盔（killMob）。 —— */
+function applyHelmet(m: Mob, tier: number) {
+  if (tier <= 0 || tier >= HELMET_ITEM_OF_TIER.length) { m.helmetTier = undefined; return; }
+  m.helmetTier = tier;
+  const mat = (m as unknown as { helmetMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color } }).helmetMat;
+  if (m.helmetMesh) m.helmetMesh.visible = true;
+  if (mat) { const hex = HELMET_COLOR_OF_TIER[tier] ?? 0xd8d8d8; mat.base.setHex(hex); mat.mat.color.setHex(hex); }
+}
 /** 剪羊毛：只有未剪毛的羊有效。返回剪下的羊毛数量（0 = 剪不到）。 */
 export function shearMob(m: Mob, random: () => number = Math.random): number {
   if (!m || m.type !== 'sheep' || m.sheared || m.dying !== undefined) return 0;
@@ -726,7 +749,7 @@ function disposeMob(m: Mob) {
 export function serializeMobs() {
   const snap = serializeEntities(mobs, player.pos, 64);
   const needsExt = mobs.some(m => m.dying === undefined
-    && (m.tame || m.sitting || m.leashed || m.leashKnot || (m.type === 'sheep' && (m.color ?? 0) !== 0)));
+    && (m.tame || m.sitting || m.leashed || m.leashKnot || m.helmetTier || (m.type === 'sheep' && (m.color ?? 0) !== 0)));
   if (snap.length === 0 || !needsExt) return snap;
   const ref = player.pos;
   const ordered = mobs.filter(m => m.dying === undefined)
@@ -738,7 +761,8 @@ export function serializeMobs() {
     const m = ordered[i]?.m;
     if (!m || m.dying !== undefined) return [...e];
     const color = m.type === 'sheep' ? sheepColorIndex(m.color ?? 0) : 0;
-    const flags = (m.sheared ? 1 : 0) | (m.baby ? 2 : 0) | (m.tame ? 4 : 0) | (m.sitting ? 8 : 0) | (m.leashed ? 16 : 0);
+    // flags bit5-6 = 头盔档位 0..3（D173/D174；extBits 含头盔位 → 自动升级为长度 10 快照）
+    const flags = (m.sheared ? 1 : 0) | (m.baby ? 2 : 0) | (m.tame ? 4 : 0) | (m.sitting ? 8 : 0) | (m.leashed ? 16 : 0) | ((m.helmetTier ?? 0) << 5);
     const extBits = flags & ~3; // bit2+（tame/sitting/leashed）才升级形状——sheared/baby 保持旧档形状
     const head = [
       m.type,
@@ -766,7 +790,7 @@ export function restoreMobs(arr: unknown) {
   const legacy: unknown[] = [];
   const colored: Array<{ type: string; x: number; y: number; z: number; yaw: number; health: number;
     home?: { x: number; z: number }; sheared: boolean; baby: boolean; tame: boolean; sitting: boolean;
-    leashed: boolean; knot?: { x: number; y: number; z: number }; color: number }> = [];
+    leashed: boolean; knot?: { x: number; y: number; z: number }; color: number; helmet?: number }> = [];
   for (const e of raw) {
     if (!Array.isArray(e) || (e.length !== 10 && e.length !== 13)) { legacy.push(e); continue; }
     const [type, x, y, z, yaw, health, hx, hz, flags, color] = e as unknown[];
@@ -779,6 +803,7 @@ export function restoreMobs(arr: unknown) {
       home: nums[5] !== 0 || nums[6] !== 0 ? { x: nums[5], z: nums[6] } : undefined,
       sheared: (f & 1) !== 0, baby: (f & 2) !== 0,
       tame: (f & 4) !== 0, sitting: (f & 8) !== 0, leashed: (f & 16) !== 0,
+      helmet: (f >> 5) & 3,
       knot: e.length === 13 ? { x: Math.round(nums[9]), y: Math.round(nums[10]), z: Math.round(nums[11]) } : undefined,
       color: sheepColorIndex(nums[8]),
     });
@@ -816,7 +841,8 @@ export function restoreMobs(arr: unknown) {
       const k = (e as { knot?: { x: number; y: number; z: number } }).knot;
       if (k) { m.leashKnot = k; leashKnots.set(knotKeyOf(k.x, k.y, k.z), k); }
     }
-    if (e.baby) { m.baby = true; m.growT = BABY_GROW_SECONDS; m.group.scale.setScalar(BABY_SCALE); }
+    if (e.baby) { m.baby = true; if (m.type !== 'zombie') m.growT = BABY_GROW_SECONDS; m.group.scale.setScalar(BABY_SCALE); } // D168 幼年僵尸不长大
+    if ((e as unknown as { helmet?: number }).helmet) applyHelmet(m, (e as unknown as { helmet?: number }).helmet!); // D173/D174 头盔恢复
   }
   return merged.length;
 }
@@ -1258,6 +1284,11 @@ export function updateMobs(dt: number) {
           for (let k = 0; k < drop.count; k++) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, drop.type);
           if (m.type === 'pillager' && m.captain) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, IT_EMERALD); // D147 队长掉 1 颗绿宝石（官方灾厄旗帜替代）
         }
+        // D173/D174 官方装备掉落：戴盔的僵尸/骷髅按 8.5% + 抢夺每级 +1% 掉落头盔（幼崽不掉，官方）
+        if (m.helmetTier && !m.baby && Math.random() < 0.085 + 0.01 * looting) {
+          const hi = HELMET_ITEM_OF_TIER[m.helmetTier] ?? 0;
+          if (hi) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, hi);
+        }
           disposeMob(m);
           mobs.splice(i, 1);
       }
@@ -1428,8 +1459,9 @@ export function updateMobs(dt: number) {
       // 日光燃烧：白天 + 头顶天空光满级时周期性掉血并冒烟。
       // 官方日光燃烧名单：僵尸/骷髅/女巫/幻翼；蜘蛛/狼/掠夺者不烧（/w/Spider、/w/Wolf、/w/Pillager）。
       const daylight = dayTime > 1000 && dayTime < 11500;
-      // D168 官方 Baby Zombie：幼年僵尸不会在日光下燃烧
-      const burnsInSun = (m.type === 'zombie' && !m.baby) || m.type === 'skeleton' || m.type === 'witch' || m.type === 'phantom';
+      // D168 官方 Baby Zombie：幼年僵尸不会在日光下燃烧；D173/D174：戴盔的僵尸/骷髅不烧（官方）
+      const burnsInSun = ((m.type === 'zombie' && !m.baby) || m.type === 'skeleton') && !m.helmetTier
+        || m.type === 'witch' || m.type === 'phantom';
       const raw = getLightRaw(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.5), Math.floor(m.pos.z));
       const burning = burnsInSun && daylight && (raw >> 4) >= 15; // R6-A D163：燃烧态供 AI 找荫共用
       if (burning) {
@@ -2023,7 +2055,13 @@ export function updateMobs(dt: number) {
           const kind = r < 0.32 ? 'zombie' : r < 0.55 ? 'skeleton' : r < 0.70 ? 'creeper' : r < 0.83 ? 'witch'
             : r < 0.93 ? 'spider' : 'wolf';
           // D168 官方 Baby Zombie：僵尸生成 5% 概率为幼年（更快、不烧日光、不长大）
-          spawnMobAt(x, z, kind, undefined, kind === 'zombie' && Math.random() < BABY_ZOMBIE.chance);
+          const nm = spawnMobAt(x, z, kind, undefined, kind === 'zombie' && Math.random() < BABY_ZOMBIE.chance);
+          // D173/D174 官方装备生成（区域难度）：僵尸/骷髅概率戴盔（日光不烧、死亡小概率掉落）
+          if (kind === 'zombie' || kind === 'skeleton') {
+            const reg = regionalDifficulty(dayCount, dayCount % 8, Math.max(0, SEA - player.pos.y), difficulty);
+            const tier = rollHelmetTier(reg, Math.random);
+            if (tier > 0) applyHelmet(nm, tier);
+          }
         }
       }
     }
