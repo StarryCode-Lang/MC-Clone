@@ -7,7 +7,7 @@ import { H, SEA, curBright, dead, dayTime, restT, _setRestT } from './config';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
 import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
-import { citadelCenter, heightAt, outpostCenter, villageNear } from './worldgen';
+import { citadelCenter, heightAt, outpostCenter, villageNear , locateStructure } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
 import { camera, scene } from './render';
@@ -1659,6 +1659,16 @@ export function updateMobs(dt: number) {
       }
     } else if ((m.type === 'wolf' || m.type === 'cat') && m.tame) {
       // 驯服狼/猫（D68/D72）：坐下 = 原地不动；否则跟随主人（狼优先攻击主人指定的目标）
+      // D150 官方 Tamed pet：与主人水平距离 >12 格 → 瞬移到主人身旁（坐下/战斗目标锁定除外）
+      if (!m.sitting && !m.aggro) {
+        const dp2 = Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z);
+        if (dp2 > 12) {
+          m.pos.set(player.pos.x + 0.5, player.pos.y + 0.1, player.pos.z + 0.5);
+          m.vel.set(0, 0, 0);
+          m.path = undefined; m.detourT = undefined;
+          burst(m.pos.x, m.pos.y + 0.5, m.pos.z, 0xd8d8e8);
+        }
+      }
       if (m.aggro && (m.aggro.dying !== undefined || !mobs.includes(m.aggro))) m.aggro = undefined;
       if (m.sitting) {
         m.aiState = 'idle';
@@ -1901,6 +1911,13 @@ export function updateMobs(dt: number) {
             const p = spawnMobAt(x2, z2, 'pillager');
             if (k === 0 && Math.random() < 0.3) p.captain = true; // D147：30% 概率队长
           }
+        }
+        // D152 官方 Pillager Outpost：前哨站 128 格内周期补充驻守掠夺者（上限 4，30% 每轮；与 D73 夜间生成互补，白天随巡逻计时）
+        const op = locateStructure('outpost', Math.floor(player.pos.x), Math.floor(player.pos.z), 1);
+        if (op && Math.random() < 0.3 && mobs.filter(m => m.type === 'pillager').length < 4) {
+          const ox2 = op[0] + ((Math.random() * 9) | 0) - 4, oz2 = op[1] + ((Math.random() * 9) | 0) - 4;
+          const oh2 = heightAt(ox2, oz2);
+          if (oh2 > SEA + 1 && !isSolid(getBlock(ox2, oh2 + 1, oz2))) spawnMobAt(ox2, oz2, 'pillager');
         }
       }
     }

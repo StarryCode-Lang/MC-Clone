@@ -1,4 +1,4 @@
-import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT } from './blocks';
+import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
 import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvMilkDrunk, achvTnt } from './achievements';
@@ -905,7 +905,7 @@ let bowCharge = -1; // -1 = 未在拉弓；0-1 = 蓄力进度
 let crossbowCharge = -1;
 /** 已装填状态（D103，官方 Crossbow：「remains loaded until it is fired」）：
  *  slot = 物品栏槽位，ammo = 1 箭 / 2 烟花火箭。弹药在**装填时**消耗（官方）。 */
-let crossbowLoaded: { slot: number; ammo: 1 | 2 | 3 | 4 } | null = null;
+let crossbowLoaded: { slot: number; ammo: number } | null = null; // D148：1 箭 / 2-4 烟花 / 5-20 药水箭
 /** 装填完成的那一次按住尚未松开：必须先松手，下一次按下才发射（官方扣发时机）。 */
 let crossbowLatch = false;
 export function crossbowChargeForTest() { return crossbowCharge; }
@@ -914,12 +914,12 @@ export function crossbowLoadedForTest() { return crossbowLoaded ? { ...crossbowL
 /** 装填弩：箭优先，其次烟花火箭；生存模式消耗 1 个，创造模式不消耗。返回是否成功。 */
 function loadCrossbow(slot: number): boolean {
   if (creative) { crossbowLoaded = { slot, ammo: 1 }; return true; }
-  const ammo = slots.findIndex(s => s && (s.type === IT_ARROW || s.type === IT_FIREWORK_ROCKET || s.type === IT_FIREWORK_2 || s.type === IT_FIREWORK_3) && s.count > 0);
+  const ammo = slots.findIndex(s => s && (s.type === IT_ARROW || s.type === IT_FIREWORK_ROCKET || s.type === IT_FIREWORK_2 || s.type === IT_FIREWORK_3 || TIPPED_IDS.has(s.type)) && s.count > 0);
   if (ammo < 0) return false;
   const stack = slots[ammo];
   if (!stack) return false;
-  // 弹药类型：1 = 箭，2/3/4 = 烟花（飞行时长 1/2/3 级；旧档 1|2 兼容，D126）
-  const kind: 1 | 2 | 3 | 4 = stack.type === IT_ARROW ? 1 : stack.type === IT_FIREWORK_ROCKET ? 2 : stack.type === IT_FIREWORK_2 ? 3 : 4;
+  // 弹药类型：1 = 箭，2/3/4 = 烟花（飞行 1/2/3 级），5-20 = 药水箭（TIPPED_OF_SPLASH 序；旧档 1|2 兼容；D148）
+  const kind: number = stack.type === IT_ARROW ? 1 : stack.type === IT_FIREWORK_ROCKET ? 2 : stack.type === IT_FIREWORK_2 ? 3 : stack.type === IT_FIREWORK_3 ? 4 : 5 + TIPPED_OF_SPLASH.findIndex(x => x[1] === stack.type);
   if (--stack.count === 0) slots[ammo] = null;
   updateHotbar(); markSaveDirty();
   crossbowLoaded = { slot, ammo: kind };
@@ -1018,11 +1018,12 @@ export function fireHeldCrossbow() {
         false, fRocket, fk === 2 ? 5 : fk === 3 ? 7 : 9);
       continue;
     }
+    const tippedPayload = fk >= 5 ? TIPPED_OF_SPLASH[fk - 5]?.[1] : undefined; // D148 弩射药水箭
     spawnArrow(
       player.pos.x + dx * 0.7, player.pos.y + EYE - 0.05, player.pos.z + dz * 0.7,
       dx * sp + player.vel.x * 0.4, d.y * sp + 2.0, dz * sp + player.vel.z * 0.4,
       crossbowArrowDamage(), false,
-      { kb: 6, pierce: pierceLv > 0 ? pierceLv : undefined, hits }
+      { kb: 6, pierce: pierceLv > 0 ? pierceLv : undefined, hits, payload: tippedPayload }
     );
   }
   playTone(300, 0.16, 'square', 0.1, 120); // 弩机扣发（低沉短促，区别于弓的渐强音）

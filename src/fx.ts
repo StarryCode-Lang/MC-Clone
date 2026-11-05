@@ -529,6 +529,7 @@ export function updateArrows(dt: number) {
             m.vel.y = Math.max(m.vel.y, 3);
             if (a.fire) m.fireT = Math.max(m.fireT ?? 0, a.fire); // 火矢点燃
             sndHurt(0.5); sndMobAt(m.type, m.pos.x, m.pos.y + 0.6, m.pos.z, 0.7);
+            if (!a.hostile) playTone(660, 0.06, 'triangle', 0.07, 200); // D149 官方箭命中音（玩家箭清脆叮声）
             if (a.payload !== undefined) {
               // D106 药水箭：命中按 ITEMS[payload].effects 结算 —— 剧毒落 poisonT（与喷溅同 12s 上限，
               // 不致死留 1 点的语义一致）；其余效果对生物无状态位，只做视觉爆散（边界见 alignment）。

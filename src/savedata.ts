@@ -340,7 +340,7 @@ export function validateSaveData(d: unknown): d is SaveData {
   if (x.crossbow !== undefined) {
     const c = x.crossbow;
     if (!Array.isArray(c) || c.length !== 2 || !Number.isInteger(c[0]) || (c[0] as number) < 0 || (c[0] as number) > 8
-      || (c[1] !== 1 && c[1] !== 2)) return false;
+      || !(typeof c[1] === 'number' && Number.isInteger(c[1]) && c[1] >= 1 && c[1] <= 20)) return false;
   }
   if (x.sel !== undefined && (!Number.isInteger(x.sel) || (x.sel as number) < 0 || (x.sel as number) > 8)) return false;
   // 难度（可选）：0..3 整数，旧档缺省 = 普通

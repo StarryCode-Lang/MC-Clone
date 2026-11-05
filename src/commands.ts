@@ -102,7 +102,10 @@ export function executeCommand(line: string): CmdResult {
     return { ok: true, msg: key + ' = ' + val };
   }
   if (cmd === 'time') {
-    const v = num(args[1]);
+    // D151 官方 /time set 别名：day/noon/sunset/night/midnight/sunrise
+    const alias: Record<string, number> = { day: 1000, noon: 6000, sunset: 12000, night: 13000, midnight: 18000, sunrise: 23000 };
+    const a = alias[(args[1] ?? '').toLowerCase()];
+    const v = a !== undefined ? a : num(args[1]);
     if (args[0] !== 'set' || v === null || v < 0 || v > 24000) return { ok: false, msg: T('cmdHelp') };
     _setDayTime(v);
     return { ok: true, msg: `time = ${v}` };
