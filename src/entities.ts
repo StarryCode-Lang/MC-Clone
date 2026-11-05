@@ -7,7 +7,7 @@ import { H, SEA, curBright, dead, dayTime, restT, _setRestT } from './config';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
 import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
-import { citadelCenter, heightAt, outpostCenter, villageNear , locateStructure } from './worldgen';
+import { biomeAt, citadelCenter, heightAt, outpostCenter, villageNear, locateStructure } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
 import { camera, scene } from './render';
@@ -85,6 +85,7 @@ export interface Mob {
   poisonT?: number;             // 中毒剩余秒数（喷溅药水；D35，不致死）
   charged?: boolean;            // 苦力怕：被闪电充能（爆炸伤害 ×2 + 蓝环粒子；D109）
   captain?: boolean;            // 掠夺者：巡逻队队长（D147，掉绿宝石 1-3，官方灾厄旗帜替代）
+  giftedDay?: number;           // 猫：最近送礼的游戏日（D156 每天一份）
   drinkT?: number;              // 女巫：饮药冷却剩余秒数（低血自疗；D111）
   saddled?: boolean;            // 猪：已装鞍（可骑乘；D38）
   ridden?: boolean;             // 正被骑乘（AI 挂起，由玩家输入驱动）
@@ -1891,8 +1892,9 @@ export function updateMobs(dt: number) {
       const grassy = surf === GRASS || surf === GRASS_SWAMP || surf === GRASS_JUNGLE;
       if (h > SEA + 1 && grassy && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) {
         const r = Math.random();
-        // D135：兔子加入被动池 10%（官方草原/雪原常见，本项目全域草面）
-        const type = r < 0.25 ? 'pig' : r < 0.5 ? 'sheep' : r < 0.72 ? 'cow' : r < 0.9 ? 'chicken' : 'rabbit';
+        // D135：兔子加入被动池 10%（D157 官方：兔子不在沼泽生成 → 沼泽回落为鸡）
+        const bio2 = biomeAt(x, z);
+        const type = r < 0.25 ? 'pig' : r < 0.5 ? 'sheep' : r < 0.72 ? 'cow' : r < 0.9 || bio2 === 'swamp' ? 'chicken' : 'rabbit';
         spawnMobAt(x, z, type);
       }
     }

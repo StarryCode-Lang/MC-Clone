@@ -111,10 +111,12 @@ export function executeCommand(line: string): CmdResult {
     return { ok: true, msg: `time = ${v}` };
   }
   if (cmd === 'gamemode') {
+    // D154 官方缩写：c = creative、s = survival（/gamemode @s creative 的本项目近似）
     const mode = (args[0] ?? '').toLowerCase();
-    if (mode !== 'survival' && mode !== 'creative') return { ok: false, msg: T('cmdHelp') };
-    setGamemode(mode === 'creative');
-    return { ok: true, msg: `gamemode = ${mode}` };
+    const norm = mode === 'c' ? 'creative' : mode === 's' ? 'survival' : mode;
+    if (norm !== 'survival' && norm !== 'creative') return { ok: false, msg: T('cmdHelp') };
+    setGamemode(norm === 'creative');
+    return { ok: true, msg: 'gamemode = ' + norm };
   }
   if (cmd === 'tp') {
     const x = num(args[0]), y = num(args[1]), z = num(args[2]);

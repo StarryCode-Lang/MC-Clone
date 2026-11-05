@@ -80,7 +80,8 @@ export const MOB_XP_HOSTILE = 5;
  *  村民 0（官方 Experience：村民与幼崽同列不掉经验——2026-10-26 修正，此前落入被动分支）。 */
 export function mobXp(type: string, baby = false, random: () => number = Math.random): number {
   if (baby) return 0;
-  if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch') return MOB_XP_HOSTILE;
+  if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch'
+    || type === 'spider' || type === 'phantom' || type === 'pillager') return MOB_XP_HOSTILE; // D155 官方：全部敌对生物 5 XP
   if (type === 'villager') return 0;
   return 1 + Math.floor(random() * 3);
 }

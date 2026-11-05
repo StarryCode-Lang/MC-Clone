@@ -11,7 +11,7 @@ import { blockLoot, canHarvest, miningSeconds } from './mining';
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, _setRestT, _setShieldBlocking, _setShieldBlockT, attackCd, creative, dayTime, lastCreativeBreak, shieldBlockT } from './config';
+import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, _setRestT, _setShieldBlocking, _setShieldBlockT, attackCd, creative, dayTime, lastCreativeBreak, shieldBlockT , dayCount } from './config';
 import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, IT_FIREWORK_ROCKET, CRAFTING_TABLE, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BONE, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_IRON_INGOT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, cropMaxStageOf, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT,
   RS_TORCH, RS_LAMP, LEVER, BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
   isRedstoneDetail, isRedstoneTorch, isLever, isButton, isRedstoneLamp } from './blocks';
@@ -879,10 +879,11 @@ function useBed(x: number, y: number, z: number) {
   showToast(T('respawnSet'));
   // 官方 Bed：睡觉清零 timeSinceRest（幻翼失眠计时），醒后天亮
   _setRestT(0);
-  // D112 官方 Cat 礼物：清晨醒来，驯服的猫有概率送礼（官方兔子脚/羽毛/生鲑鱼 → 本项目羽毛/线/生鳕鱼）
+  // D112 官方 Cat 礼物：清晨醒来概率送礼；D156 官方：每猫每天最多一份（giftedDay 日计数）
   for (const c of mobs) {
     if (c.type === 'cat' && c.tame && c.dying === undefined
-      && (c.pos.x - x) ** 2 + (c.pos.y - y) ** 2 + (c.pos.z - z) ** 2 < 25 && Math.random() < 0.6) {
+      && (c.pos.x - x) ** 2 + (c.pos.y - y) ** 2 + (c.pos.z - z) ** 2 < 25 && Math.random() < 0.6 && (c.giftedDay ?? -1) !== dayCount) {
+      c.giftedDay = dayCount;
       // D136 官方 Cat gift 表：兔子脚/羽毛/生鲑鱼（本项目生鳕鱼替代）
       spawnDrop(c.pos.x + 0.5, c.pos.y + 0.6, c.pos.z + 0.5, [IT_RABBIT_FOOT, IT_FEATHER, IT_COD][(Math.random() * 3) | 0]);
     }
