@@ -777,6 +777,11 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
   const types = new Set(drops.map(d => d.type));
   for (const t of [B.IT_GLASS_BOTTLE, B.IT_SUGAR, B.IT_SPIDER_EYE, B.IT_GUNPOWDER, B.IT_REDSTONE, B.IT_GLOWSTONE_DUST])
     check(types.has(t), `witch drop pool includes ${t}`);
+  // 幻翼膜（D143）：官方 Phantom Drops 0-1
+  check(M.mobDrops('phantom', () => 0.999).some(d => d.type === B.IT_PHANTOM_MEMBRANE), 'phantom drops membrane 0-1');
+  // 钓鱼宝藏官方加权（D144）：权重表总和 22、三叉戟权重 2
+  check(FISH.FISHING_TREASURE_WEIGHTS.reduce((a, x) => a + x[1], 0) === 22, 'treasure weights sum 22');
+  check(FISH.FISHING_TREASURE_WEIGHTS.find(x => x[0] === B.IT_TRIDENT)?.[1] === 2, 'trident treasure weight 2');
   // 兔子（D135）：官方 /w/Rabbit —— HP 3、生兔肉/皮 0-1、兔脚 10%；胡萝卜繁殖
   check(M.mobBody('rabbit').w === 0.42 && M.mobBody('rabbit').h === 0.6, 'rabbit body 0.42x0.6');
   check(M.isBreedFood('rabbit', B.IT_CARROT) && !M.isBreedFood('rabbit', B.IT_WHEAT), 'rabbit breeds with carrot');

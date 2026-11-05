@@ -25,7 +25,7 @@ import {
   IT_DYE_YELLOW, IT_FEATHER, IT_FLESH, IT_FERMENTED_SPIDER_EYE, IT_GLOWSTONE_DUST, IT_GUNPOWDER,
   IT_IRON_INGOT, IT_LEATHER, IT_MUTTON_COOKED, IT_MUTTON_RAW, IT_PORK_RAW, IT_POTATO,
   IT_REDSTONE, IT_SEEDS, IT_SPIDER_EYE, IT_STEAK, IT_PORKCHOP, IT_STRING, IT_WHEAT,
-  IT_RABBIT_RAW, IT_RABBIT_HIDE, IT_RABBIT_FOOT,
+  IT_RABBIT_RAW, IT_RABBIT_HIDE, IT_RABBIT_FOOT, IT_PHANTOM_MEMBRANE,
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
   IT_NETHER_WART, IT_BLAZE_POWDER,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
@@ -332,6 +332,7 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
       add(IT_STRING, 0, 2);
       if (random() < 1 / 3) add(IT_SPIDER_EYE, 1, 1);
       break;
+    case 'phantom': add(IT_PHANTOM_MEMBRANE, 0, 1); break;         // D143 官方 Phantom：膜 0–1
     case 'pillager': add(IT_ARROW, 0, 2); break;                   // 官方 Pillager 0–2 箭（近似掉落）
     case 'irongolem': add(IT_IRON_INGOT, 3, 5); break;             // 官方 3–5 铁锭（不受抢夺影响，近似）
     default: break;                                                // 村民/狼/猫/幻翼：无掉落（幻翼膜未实现，边界）

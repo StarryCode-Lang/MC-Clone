@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { H, SEA, curBright, dead, dayTime, restT, _setRestT } from './config';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
-import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
+import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
 import { citadelCenter, heightAt, outpostCenter, villageNear } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
@@ -84,6 +84,7 @@ export interface Mob {
   fireT?: number;               // 燃烧剩余秒数（火附加/火矢点燃；Day15+24）
   poisonT?: number;             // 中毒剩余秒数（喷溅药水；D35，不致死）
   charged?: boolean;            // 苦力怕：被闪电充能（爆炸伤害 ×2 + 蓝环粒子；D109）
+  captain?: boolean;            // 掠夺者：巡逻队队长（D147，掉绿宝石 1-3，官方灾厄旗帜替代）
   drinkT?: number;              // 女巫：饮药冷却剩余秒数（低血自疗；D111）
   saddled?: boolean;            // 猪：已装鞍（可骑乘；D38）
   ridden?: boolean;             // 正被骑乘（AI 挂起，由玩家输入驱动）
@@ -1221,6 +1222,7 @@ export function updateMobs(dt: number) {
         const looting = held && ITEMS[held.type]?.kind === 'sword' ? enchListLevel(held.ench, ENCH_LOOTING) : 0;
         if (!m.baby) for (const drop of mobDrops(m.type, Math.random, m.burned === true, m.sheared === true, looting, m.color ?? 0)) {
           for (let k = 0; k < drop.count; k++) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, drop.type);
+          if (m.type === 'pillager' && m.captain) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, IT_EMERALD); // D147 队长掉 1 颗绿宝石（官方灾厄旗帜替代）
         }
           disposeMob(m);
           mobs.splice(i, 1);
@@ -1895,7 +1897,10 @@ export function updateMobs(dt: number) {
         for (let k = 0; k < n2; k++) {
           const x2 = cx2 + ((Math.random() * 5) | 0) - 2, z2 = cz2 + ((Math.random() * 5) | 0) - 2;
           const h2 = heightAt(x2, z2);
-          if (h2 > SEA + 1 && !isSolid(getBlock(x2, h2 + 1, z2))) spawnMobAt(x2, z2, 'pillager');
+          if (h2 > SEA + 1 && !isSolid(getBlock(x2, h2 + 1, z2))) {
+            const p = spawnMobAt(x2, z2, 'pillager');
+            if (k === 0 && Math.random() < 0.3) p.captain = true; // D147：30% 概率队长
+          }
         }
       }
     }

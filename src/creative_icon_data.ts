@@ -768,6 +768,8 @@ ITEM_MAPS.rabbitHide = ITEM_MAPS.leather ?? ITEM_MAPS.ingot;
 ITEM_MAPS.rabbitFoot = ITEM_MAPS.bone;
 ITEM_MAPS.rabbitRaw = ITEM_MAPS.meatRaw;
 ITEM_MAPS.rabbitCooked = ITEM_MAPS.meat;
+// D143 幻翼膜复用羽毛轮廓（灰蓝配色）
+ITEM_MAPS.phantomMembrane = ITEM_MAPS.feather;
 // 三种种子：复用小麦种子轮廓，配色区分（甜菜紫红 / 西瓜墨绿 / 南瓜土黄）
 ITEM_MAPS.beetrootSeeds = ITEM_MAPS.seeds;
 ITEM_MAPS.melonSeeds = ITEM_MAPS.seeds;
@@ -807,6 +809,7 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   rabbitFoot: { X: '#e8dcc8', x: '#f8f0e0' },
   rabbitRaw: { X: '#d8a898', x: '#f0c8b8' },
   rabbitCooked: { X: '#b87848', x: '#d8a070' },
+  phantomMembrane: { X: '#b8c8d8', x: '#d8e4f0' },
   explorerMap: { X: '#d8c890', x: '#b0a06a', S: '#f0e8c8' },
   carrot: { X: '#e87a1a', x: '#ffa040', L: '#4a8f2a' },
   potato: { X: '#d8b45a', x: '#f0d489', o: '#8a6a2a' },

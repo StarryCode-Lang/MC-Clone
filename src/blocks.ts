@@ -200,6 +200,7 @@ export const IT_EXPLORER_MAP = 367;     // 探险家地图（官方 Explorer Map
 export const IT_FIREWORK_2 = 368, IT_FIREWORK_3 = 369;
 // —— 第五轮批次 G（D135-136）：兔子链（官方 Rabbit：hide 0-1 / foot 10% / 生兔肉 0-1）——
 export const IT_RABBIT_HIDE = 370, IT_RABBIT_FOOT = 371, IT_RABBIT_RAW = 372, IT_RABBIT_COOKED = 373;
+export const IT_PHANTOM_MEMBRANE = 374; // 幻翼膜（D143，官方 Phantom Drops 0-1；修复鞘翅/缓降酿造不在本项目范围，收藏品边界）
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -539,6 +540,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_RABBIT_FOOT]: { name: '兔子脚', en: 'Rabbit\'s Foot', kind: 'rabbitFoot', col: 0xe8dcc8, noMine: true },
   [IT_RABBIT_RAW]: { name: '生兔肉', en: 'Raw Rabbit', kind: 'rabbitRaw', col: 0xd8a898, noMine: true, food: 3, sat: 1.8 },
   [IT_RABBIT_COOKED]: { name: '熟兔肉', en: 'Cooked Rabbit', kind: 'rabbitCooked', col: 0xb87848, noMine: true, food: 5, sat: 6 },
+  [IT_PHANTOM_MEMBRANE]: { name: '幻翼膜', en: 'Phantom Membrane', kind: 'phantomMembrane', col: 0xb8c8d8, noMine: true },
   // —— Day8 新作物链物品（官方 Food table：甜菜根 1/0.4？→ 见下注；西瓜片 2/1.2）——
   // 官方数值出处：minecraft.wiki/w/Beetroot（甜菜根恢复 1 饥饿 / 0.4 饱和度）、
   // /w/Melon（西瓜片恢复 2 饥饿 / 1.2 饱和度）、/w/Sugar、/w/Paper。

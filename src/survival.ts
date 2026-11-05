@@ -3,7 +3,7 @@
  * Day10：难度分级 —— 官方各档饥饿地板与和平档回满（difficultySurvivalTick，见下方注释）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { SEED, T, _setDead, _setFallDist, _setHurtT, creative, dayCount, dayTime, dead, flying, lang, shieldBlockT, shieldBlocking } from './config';
+import { EYE, SEED, T, _setDead, _setFallDist, _setHurtT, creative, dayCount, dayTime, dead, flying, lang, shieldBlockT, shieldBlocking } from './config';
 import { nameOf } from './blocks';
 import { biomeAt } from './worldgen';
 import { chunks } from './world';
@@ -13,7 +13,7 @@ import { gameRules } from './config';
 import { getLightRaw } from './lighting'; // D122 F3 光照显示（lighting 不依赖 survival，无环）
 import { makePixIcon, showToast } from './creative';
 import { selIdx, slots, updateHotbar } from './inventory';
-import { spawnDrop } from './fx';
+import { burst, spawnDrop } from './fx';
 import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { target } from './interaction';
 import { playNoise, playTone, sndHurt } from './audio';
@@ -28,9 +28,18 @@ import { spawnOrbs } from './orbs';
 import { DIFF_HARD, DIFF_PEACEFUL, difficulty } from './mobrules';
 
 
+let bubbleT = 1; // D145 水下呼出气泡计时
+
 /* ============================================================
    生存状态：伤害 / 死亡 / 重生
 ============================================================ */
+export function bubbleTick(dt: number): void {
+  bubbleT -= dt;
+  if (bubbleT > 0) return;
+  bubbleT = 1.6 + Math.random() * 1.2;
+  if (!player.headInWater || creative || dead) return;
+  burst(player.pos.x + (Math.random() - 0.5) * 0.3, player.pos.y + EYE + 0.15, player.pos.z + (Math.random() - 0.5) * 0.3, 0xbfe8f8);
+}
 export function damage(n: number, cause: string) {
   if (creative || dead || n <= 0) return;
   // —— 盾牌格挡（D63：官方 Shield）——近战与弹射物全额格挡（伤害与击退都不生效）；

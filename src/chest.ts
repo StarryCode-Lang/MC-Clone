@@ -1,10 +1,11 @@
 import { IT_STRING } from './blocks';
+import { biomeAt } from './worldgen';
 /* 我的世界 — 网页版
  * 箱子容器：27 格内容物 + 点击取放 / Shift 快速移动 / 世界生成箱子战利品填充
  * 内容物按方块坐标存储（Map "x,y,z" → 27 格数组），由存档系统持久化。
  * 世界生成（巨构/村庄）的宝箱首次打开时按原有战利品表填充。
  */
-import { IT_APPLE, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_EXP_BOTTLE, IT_GAPPLE, IT_GOLD_NUGGET, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isBed, isChest, maxStackFor, OPAQUE } from './blocks';
+import { IT_APPLE, IT_MELON_SLICE, IT_FEATHER, IT_SNOWBALL, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_EXP_BOTTLE, IT_GAPPLE, IT_GOLD_NUGGET, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isBed, isChest, maxStackFor, OPAQUE } from './blocks';
 import { sameItem } from './enchants';
 import { getBlock } from './world';
 import { T } from './config';
@@ -47,7 +48,7 @@ export function getChest(x: number, y: number, z: number): Array<Stack | null> {
   if (!arr) {
     arr = new Array(27).fill(null);
     chestContents.set(k, arr);
-    genLoot(arr); // 世界生成宝箱：首次访问按战利品表填充（玩家放置的箱子在 tryPlace 已建空格）
+    genLoot(arr, x, z); // 世界生成宝箱：首次访问按战利品表填充（玩家放置的箱子在 tryPlace 已建空格）
     markSaveDirty();
   }
   return arr;
@@ -93,7 +94,7 @@ export function chestFrontTile(
   return sameFacing(x + rx, z + rz) && !sameFacing(x - rx, z - rz) ? CHEST_FRONT_LEFT_TILE : CHEST_FRONT_TILE;
 }
 /* —— 世界生成宝箱战利品表（与旧破坏掉落逻辑同池）—— */
-function genLoot(arr: Array<Stack | null>) {
+function genLoot(arr: Array<Stack | null>, bx = 0, bz = 0) {
   const put = (type: number, count = 1) => {
     for (let i = 0; i < 27; i++) if (!arr[i]) { arr[i] = { type, count }; return; }
   };
@@ -114,6 +115,10 @@ function genLoot(arr: Array<Stack | null>) {
   // D118 战利品池扩展：金粒 / 经验瓶（官方结构战利品常见小件，各 1/3 概率）
   if (Math.random() < 1 / 3) put(IT_GOLD_NUGGET, 1 + (Math.random() * 3 | 0));
   if (Math.random() < 1 / 3) put(IT_EXP_BOTTLE, 1 + (Math.random() * 2 | 0));
+  // D146 官方结构战利品群系差异：雪原=雪球、丛林=西瓜片（官方雪屋/丛林神庙小件近似）
+  const bio = biomeAt(bx, bz);
+  if (bio === 'snow') put(IT_SNOWBALL, 2 + (Math.random() * 3 | 0));
+  else if (bio === 'jungle') put(IT_MELON_SLICE, 2 + (Math.random() * 3 | 0));
 }
 /* —— 破坏箱子：内容物全部散落（spawnDrop 一次一个），删除记录（不合并标记一并清除）—— */
 export function dropChestContents(x: number, y: number, z: number) {

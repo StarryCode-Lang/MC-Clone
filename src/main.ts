@@ -11,6 +11,7 @@ import { initWasm } from './wasm/wasm';
 import { initStream } from './stream';
 import { initCache } from './cache';
 import { applySaveData, initSave, loadGame, pendingSavedSelection, takePendingCursorDrops } from './save';
+import { bubbleTick } from './survival';
 import { spawnBubbles, spawnDrop, updateArrows, updateDrops, updateFlames, updateLightUniforms, updateParticles, updateSmoke } from './fx';
 import { updatePrecip, updateWeather, wCur, setColumnTopSource, setPrecipViewpointSource } from './weather';
 import { isSolid, physicsStep, player, targetFov } from './player';
@@ -211,6 +212,7 @@ function animate() {
       const undergroundDark = topHere >= 0 && player.pos.y < topHere - 3 && (lv & 15) < 4 && (lv >> 4) < 4;
       updateCaveAmbience(dt, undergroundDark);
     }
+    bubbleTick(dt); // D145 水下呼出气泡
     updateEffects(dt);  // 状态效果（中毒/再生/吸收/饥饿；暂停时停止）
     updateStatusUI();
   }

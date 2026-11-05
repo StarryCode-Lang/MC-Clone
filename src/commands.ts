@@ -32,7 +32,7 @@ const COMMANDS: readonly string[] = [
 ];
 /** 可召唤的生物（含第三轮新增；坐标可选，缺省玩家位置）。 */
 const SUMMONABLE: ReadonlySet<string> = new Set([
-  'zombie', 'skeleton', 'creeper', 'witch', 'cow', 'pig', 'sheep', 'chicken', 'villager',
+  'zombie', 'skeleton', 'creeper', 'witch', 'cow', 'pig', 'sheep', 'chicken', 'villager', 'rabbit',
   'wolf', 'irongolem', 'spider', 'phantom', 'cat', 'pillager',
 ]);
 /** /effect 可用的效果 id（清除走 /effect clear）。 */

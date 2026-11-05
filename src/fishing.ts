@@ -46,9 +46,20 @@ export function fishingTier(luck: number, random: () => number = Math.random): F
   return 'fish';
 }
 
+/** D144 官方宝藏权重近似（/w/Fishing Java loot：弓/附魔书/钓竿各 1/6，其余更低）：
+ *  弓 5 / 附魔书 5 / 钓竿 5 / 鞍 2 / 唱片 2 / 三叉戟 2 / 书 1（名牌/鹦鹉螺壳不在注册表，边界）。 */
+export const FISHING_TREASURE_WEIGHTS: ReadonlyArray<readonly [number, number]> = [
+  [IT_BOW, 5], [IT_ENCH_BOOK, 5], [IT_ROD, 5],
+  [IT_SADDLE, 2], [IT_DISC, 2], [IT_TRIDENT, 2], [IT_BOOK, 1],
+];
+
 /** 按档位从池里取一件（random 与档位判定分开调用，便于测试注入序列）。 */
 export function fishingItem(tier: FishingTier, random: () => number = Math.random): number {
-  if (tier === 'treasure') return FISHING_TREASURE[Math.floor(random() * FISHING_TREASURE.length) % FISHING_TREASURE.length];
+  if (tier === 'treasure') {
+    let r = random() * FISHING_TREASURE_WEIGHTS.reduce((a, x) => a + x[1], 0);
+    for (const [t, w] of FISHING_TREASURE_WEIGHTS) if ((r -= w) < 0) return t;
+    return IT_BOOK;
+  }
   if (tier === 'junk') return FISHING_JUNK[Math.floor(random() * FISHING_JUNK.length) % FISHING_JUNK.length];
   return IT_COD; // 本项目只有鳕鱼（无鲑鱼/河豚/热带鱼，边界见 alignment）
 }
