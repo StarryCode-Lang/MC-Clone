@@ -35,6 +35,7 @@ const steps = [
   ['成就II/音符红石契约（D46-47）', 'node', ['test/contracts/batchi.ts']],
   ['丛林神庙/村庄铁匠铺契约（D48）', 'node', ['test/contracts/batchj.ts']],
   ['世界生成III契约（D80-85）', 'node', ['test/contracts/world3.ts']],
+  ['R6-A 生物行为契约（D163-168）', 'node', ['test/contracts/batch6a.ts']],
   ['物品转移与合成事务', 'node', ['tools/stack_ops_test.mjs']],
   ['存档事务与并发修订', 'node', ['tools/save_transaction_test.mjs']],
   ['存档编解码与校验', 'node', ['tools/save_roundtrip_test.mjs']],

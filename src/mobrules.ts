@@ -449,7 +449,7 @@ const MIX_OF_COLOR_PAIR: ReadonlyMap<string, number> = (() => {
   return map;
 })();
 /** 幼羊颜色（官方 Sheep#Breeding）：两亲本同色 → 同色；异色但「对应染料可调和出第三色」
- *  → 幼羊取混合色（如 blue+white → light_blue）；不可调和 → 等概率随机取一亲本色。
+ *  → 幼羊取混合色（如 blue+white → light_blue）；不可调和 → 等概率随机取一亲本。
  *  注入 random 只在「不可调和」分支被消耗，同色 / 混合两条路径确定。 */
 export function babySheepColor(a: number, b: number, random: () => number = Math.random): number {
   const pa = sheepColorIndex(a), pb = sheepColorIndex(b);
@@ -457,4 +457,67 @@ export function babySheepColor(a: number, b: number, random: () => number = Math
   const mix = MIX_OF_COLOR_PAIR.get([SHEEP_COLORS[pa], SHEEP_COLORS[pb]].sort().join(','));
   if (mix !== undefined) return mix; // 可调和 → 官方混合色
   return random() < 0.5 ? pa : pb;   // 不可调和 → 随机取一亲本
+}
+
+/* ---------------- 第六轮 R6-A（D163–168） ---------------- */
+
+/* —— D163 日光找荫（官方 /w/Skeleton、/w/Zombie 的 seek shade：日光燃烧的敌对生物
+ *    会寻找阴影躲避）—— 扫描半径与间隔；方向选择是纯函数（契约注入 skyLight 测端点）。 */
+export const SHADE_SCAN_RADIUS = 8;      // 找荫扫描半径（格）
+export const SHADE_SCAN_DISTANCES = [2, 4, 6, 8] as const; // 采样距离环
+export const SHADE_SCAN_INTERVAL = 1.2;  // 扫描间隔（秒）
+
+/** 找荫方向（纯函数）：samples = 周边采样 [dx, dz, skyLight]（dx/dz 相对生物格坐标、
+ *  skyLight 0..15）。返回 skyLight < 15 的最近样本（yaw = atan2(-dx, -dz)，与实体
+ *  yaw 同语义；dx/dz 为相对目标点偏移），全部被照亮（或空表）返回 null（继续既有 AI）。 */
+export interface ShadeTarget { yaw: number; dx: number; dz: number }
+export function shadeSeek(samples: ReadonlyArray<readonly [number, number, number]>): ShadeTarget | null {
+  let best: { d2: number; dx: number; dz: number } | null = null;
+  for (const [dx, dz, sky] of samples) {
+    if (sky >= 15) continue;
+    const d2 = dx * dx + dz * dz;
+    if (best === null || d2 < best.d2) best = { d2, dx, dz };
+  }
+  if (!best) return null;
+  return { yaw: Math.atan2(-best.dx, -best.dz), dx: best.dx, dz: best.dz };
+}
+
+/* —— D164 骷髅走位（官方 Skeleton strafe：射击期间垂直于视线方向横移）——
+ * 换向间隔随机 1.5–3s；方向角 = 朝向目标的 yaw ± 90°。 */
+export const SKELETON_STRAFE_FLIP_MIN = 1.5, SKELETON_STRAFE_FLIP_MAX = 3.0;
+export function strafeFlipSeconds(random: () => number = Math.random): number {
+  return SKELETON_STRAFE_FLIP_MIN + random() * (SKELETON_STRAFE_FLIP_MAX - SKELETON_STRAFE_FLIP_MIN);
+}
+/** 走位方向角：朝向目标的 facingYaw + dir×90°（dir = ±1，0 按 +1 处理）。 */
+export function strafeYaw(facingYaw: number, dir: number): number {
+  return facingYaw + (dir >= 0 ? 1 : -1) * Math.PI / 2;
+}
+
+/* —— D167 击退抗性（官方 Knockback Resistance 0..1）：铁傀儡 1.0（/w/Iron_Golem 信息框，
+ *    「 immune to knockback」）。其他生物 0（零回归）。 —— */
+export const KB_RESIST: Record<string, number> = { irongolem: 1.0 };
+export function knockbackResist(type: string): number {
+  return KB_RESIST[type] ?? 0;
+}
+
+/* —— D168 小僵尸（官方 /w/Zombie 的 Baby Zombie）：夜间生成 5% 概率、移速约 ×2
+ *    （官方幼年僵尸明显更快）、日光不燃烧（官方：幼年僵尸不会在日光下燃烧）、
+ *    永远保持幼年（官方 Baby Zombie 不成长）。 —— */
+export const BABY_ZOMBIE = { chance: 0.05, speed: 2.0 } as const;
+
+/* —— D166 猫毛色变体（官方 Cat 11 花色 → 本项目 6 色子集）：花色序号由出生锚点 home
+ *    确定性推导（与村民职业 tradeSeed 同型的坐标 hash），读档一致、无需新增存档字段。
+ *    颜色为程序化模型盒的近似色（不是官方贴图）。 —— */
+export interface CatVariant { key: string; body: number; head: number; ear: number; leg: number }
+export const CAT_VARIANTS: readonly CatVariant[] = [
+  { key: 'tabby',   body: 0x8a5a2a, head: 0x96662e, ear: 0x7a4c20, leg: 0x7f5224 }, // 虎斑棕（默认观感不变）
+  { key: 'black',   body: 0x1c1c20, head: 0x24242a, ear: 0x141418, leg: 0x202026 },
+  { key: 'red',     body: 0xc46a2a, head: 0xd27634, ear: 0xa85a22, leg: 0xb86228 },
+  { key: 'white',   body: 0xe8e8e8, head: 0xf0f0f0, ear: 0xd8d8d8, leg: 0xdcdcda },
+  { key: 'siamese', body: 0xd8c8a8, head: 0xe0d2b4, ear: 0x6a4a34, leg: 0x8a6a4a }, // 暹罗：奶油体 + 深棕点
+  { key: 'gray',    body: 0x9a9aa0, head: 0xa4a4aa, ear: 0x84848a, leg: 0x909096 },
+];
+/** 猫花色序号：home 坐标确定性 hash（与 villagerTradeSeed 同型）→ 6 变体均匀分布。 */
+export function catVariantIndex(homeX: number, homeZ: number): number {
+  return (((homeX * 73856093) ^ (homeZ * 19349663)) >>> 0) % CAT_VARIANTS.length;
 }

@@ -21,7 +21,8 @@ import { playNoise, playTone, sndMobAt } from './audio';
 import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM, WITCH, WOLF, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
   WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, difficulty, golemAttackDamage, grazeDelay, hostileSpawnAllowed,
   isBreedFood, meleeHitAllowed, mobBody, mobDrops, mobMeleeDamage, onDifficultyChanged, phantomSpawnAllowed, sheepColorIndex, sheepColorOfDye,
-  sheepSpawnColor, shearWool, spiderNeutralLight } from './mobrules';
+  shadeSeek, SHADE_SCAN_DISTANCES, SHADE_SCAN_INTERVAL, SHADE_SCAN_RADIUS, sheepSpawnColor, shearWool, spiderNeutralLight,
+  strafeFlipSeconds, strafeYaw, BABY_ZOMBIE, CAT_VARIANTS, catVariantIndex, knockbackResist } from './mobrules';
 import { blockLoot } from './mining';
 import { achvBreed, achvKill, achvGolemBuilt, achvPhantomKilled, achvTameWolf } from './achievements';
 import { explodeAt } from './explosion';
@@ -118,6 +119,14 @@ export interface Mob {
   diveVY?: number;
   diveVZ?: number;
   crackStage?: number;          // 铁傀儡：当前受损档位（0..3；undefined = 未计算）
+  /* —— R6-A（D163–168）—— */
+  shadeX?: number;              // D163 找荫：当前遮荫目标点 x（undefined = 无目标）
+  shadeZ?: number;              // D163 找荫：当前遮荫目标点 z
+  shadeT?: number;              // D163 找荫：下次扫描倒计时（秒）
+  strafeT?: number;             // D164 骷髅走位：下次换向倒计时（秒）
+  strafeDir?: number;           // D164 骷髅走位：当前横移方向（±1）
+  strafeYaw?: number;           // D164 骷髅走位：横移方向角（movement 用；模型朝向不变）
+  variant?: number;             // D166 猫：花色序号（由 home 推导，不落档）
 }
 export const mobs: Mob[] = [];
 let mobSpawnT = 2;
@@ -287,8 +296,14 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
     applyShearedLook(m);                    // 模型池默认白 → 立即按随机色着色
   }
+  if (type === 'cat') applyCatVariant(m); // D166 花色由 home 确定性推导（与羊着色同型，读档一致）
   if (type === 'villager') m.tradeSeed = villagerTradeSeed(m); // Day13：职业/交易表种子（home 推导，读档不变）
-  if (baby) { m.baby = true; m.growT = BABY_GROW_SECONDS; m.health = Math.max(1, Math.round(m.health / 2)); }
+  if (baby) {
+    m.baby = true;
+    m.health = Math.max(1, Math.round(m.health / 2));
+    // D168 官方 Baby Zombie：幼年僵尸永不长大；被动幼崽按官方 20 分钟成年
+    if (type !== 'zombie') m.growT = BABY_GROW_SECONDS;
+  }
   model.group.position.set(m.pos.x, m.pos.y, m.pos.z);
   model.group.rotation.y = m.yaw;
   model.group.scale.setScalar(baby ? BABY_SCALE : 1);
@@ -586,6 +601,24 @@ export function applyShearedLook(m: Mob) {
   const s = m.sheared ? SHEARED_SCALE : WOOL_SCALE;
   m.woolMesh.scale.set(s[0], s[1], s[2]);
   m.woolMat.base.setHex(m.sheared ? SHEARED_BODY_COLOR : sheepWoolHex(m.color ?? 0));
+}
+/* —— D166 猫毛色变体：花色序号由出生锚点 home 推导（catVariantIndex），每次生成重染
+ * （模型池按类型共享，与羊 applyShearedLook 同一模式）。模型盒注册序（buildMobModel 的
+ * cat 分支）：0 躯干、1 头、2/3 耳、4/5 眼、6 尾、7–10 四腿 —— 只染 body/head/ear/leg，
+ * 眼睛保持绿色。 —— */
+function applyCatVariant(m: Mob) {
+  const hx = m.home ? m.home.x : Math.round(m.pos.x);
+  const hz = m.home ? m.home.z : Math.round(m.pos.z);
+  const v = catVariantIndex(hx, hz);
+  m.variant = v;
+  const c = CAT_VARIANTS[v];
+  const setBase = (i: number, hex: number) => {
+    const e = m.mats[i];
+    if (e) { e.base.setHex(hex); e.mat.color.setHex(hex); }
+  };
+  setBase(0, c.body); setBase(1, c.head); setBase(2, c.ear); setBase(3, c.ear);
+  setBase(6, c.leg); // 尾
+  for (let i = 7; i <= 10; i++) setBase(i, c.leg);
 }
 /** 剪羊毛：只有未剪毛的羊有效。返回剪下的羊毛数量（0 = 剪不到）。 */
 export function shearMob(m: Mob, random: () => number = Math.random): number {
@@ -1395,9 +1428,11 @@ export function updateMobs(dt: number) {
       // 日光燃烧：白天 + 头顶天空光满级时周期性掉血并冒烟。
       // 官方日光燃烧名单：僵尸/骷髅/女巫/幻翼；蜘蛛/狼/掠夺者不烧（/w/Spider、/w/Wolf、/w/Pillager）。
       const daylight = dayTime > 1000 && dayTime < 11500;
-      const burnsInSun = m.type === 'zombie' || m.type === 'skeleton' || m.type === 'witch' || m.type === 'phantom';
+      // D168 官方 Baby Zombie：幼年僵尸不会在日光下燃烧
+      const burnsInSun = (m.type === 'zombie' && !m.baby) || m.type === 'skeleton' || m.type === 'witch' || m.type === 'phantom';
       const raw = getLightRaw(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.5), Math.floor(m.pos.z));
-      if (burnsInSun && daylight && (raw >> 4) >= 15) {
+      const burning = burnsInSun && daylight && (raw >> 4) >= 15; // R6-A D163：燃烧态供 AI 找荫共用
+      if (burning) {
         m.burnAcc = (m.burnAcc || 0) + dt;
         m.hurtT = 0.25;
         // 燃烧烟雾：约 1 缕/秒（池化粒子，零稳态分配）
@@ -1408,6 +1443,28 @@ export function updateMobs(dt: number) {
           m.health -= 2;
           burst(m.pos.x, m.pos.y + 1.3, m.pos.z, 0xff8a2a);
           if (m.health <= 0 && m.dying === undefined) { m.burned = true; killMob(m); }
+        }
+        // D163 日光找荫（官方 Zombie/Skeleton seek shade）：燃烧中每 1.2s 扫描 8 格内
+        // 天空光 < 15 的最近格（天空 nibble < 15 即有遮蔽）；小僵尸不烧、女巫/幻翼不找荫。
+        if (m.type === 'zombie' || m.type === 'skeleton') {
+          m.shadeT = (m.shadeT ?? 0) - dt;
+          if (m.shadeT <= 0) {
+            m.shadeT = SHADE_SCAN_INTERVAL;
+            const sy = Math.floor(m.pos.y + 1.2);
+            const samples: Array<readonly [number, number, number]> = [];
+            const bx0 = Math.floor(m.pos.x), bz0 = Math.floor(m.pos.z);
+            for (const dd of SHADE_SCAN_DISTANCES) {
+              for (let k = 0; k < 8; k++) {
+                const ang = k / 8 * Math.PI * 2;
+                const dxs = Math.round(Math.cos(ang) * dd), dzs = Math.round(Math.sin(ang) * dd);
+                if (dxs === 0 && dzs === 0) continue;
+                samples.push([dxs, dzs, getLightRaw(bx0 + dxs, sy, bz0 + dzs) >> 4]);
+              }
+            }
+            const shade = shadeSeek(samples);
+            if (!shade) { m.shadeX = undefined; m.shadeZ = undefined; }
+            else { m.shadeX = m.pos.x + shade.dx; m.shadeZ = m.pos.z + shade.dz; }
+          }
         }
       }
       // 蜘蛛（官方 Spider）：光照等级 ≥ 12 时中立（用有效光照，不再用「白天」布尔），
@@ -1448,6 +1505,10 @@ export function updateMobs(dt: number) {
           m.aiState = 'chase';
           m.moving = true;
           if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz); // 面向目标（绕行中保持绕行朝向）
+          // D163 燃烧找荫：非贴身时改朝遮荫格走（官方 Zombie seek shade；近战命中保留）
+          if (burning && m.shadeX !== undefined && dist > ZOMBIE.reach + 0.5 && !m.detourT) {
+            m.yaw = Math.atan2(-(m.shadeX - m.pos.x), -(m.shadeZ! - m.pos.z));
+          }
           m.atkCd = Math.max(0, (m.atkCd || 0) - dt);
           // 近战：必须贴身在命中距离内、有视线、且高度差 < 2 格
           if (meleeHitAllowed(dist, player.pos.y - m.pos.y, los) && m.atkCd <= 0) {
@@ -1570,7 +1631,8 @@ export function updateMobs(dt: number) {
           if (m.health < 15 && m.drinkT <= 0) {
             m.drinkT = 8;
             m.health = Math.min(MOB_HEALTH.witch, m.health + 8);
-            burst(m.pos.x, m.pos.y + 1.2, m.pos.z, 0xe05050);
+            burst(m.pos.x, m.pos.y + 1.2, m.pos.z, 0xa040c0); // D165 官方 Witch 饮药视觉：紫色药水粒子
+            burst(m.pos.x, m.pos.y + 1.5, m.pos.z, 0x60c060); // 治疗绿点
             sndMobAt('witch', m.pos.x, m.pos.y + 1, m.pos.z, 0.5);
           }
           m.shootT = (m.shootT ?? 1.5 + Math.random()) - dt;
@@ -1600,10 +1662,21 @@ export function updateMobs(dt: number) {
           // 掠夺者（D73）复用同一套弩箭 AI（官方 Pillager：3s 冷却、需视线；箭伤 4–5）
           const pillager = m.type === 'pillager';
           m.shootT = (m.shootT ?? 1.2 + Math.random()) - dt;
-          if (canShoot(dist, los) && dist > SKELETON.minRange) {
+          // D163 燃烧找荫（官方 Skeleton seek shade）：燃烧且有遮荫目标时优先躲藏，期间不射击
+          if (burning && m.shadeX !== undefined) {
+            m.aiState = 'chase';
+            m.moving = true;
+            m.strafeYaw = undefined;
+            if (!m.detourT) m.yaw = Math.atan2(-(m.shadeX - m.pos.x), -(m.shadeZ! - m.pos.z));
+          } else if (canShoot(dist, los) && dist > SKELETON.minRange) {
             m.aiState = 'attack';
             m.moving = false;
             m.yaw = Math.atan2(-dxp, -dzp);
+            // D164 官方 Skeleton strafe：射击期间垂直于视线横移（1.5–3s 随机换向）；
+            // 位移走 movement 的 strafeYaw 通道，模型朝向仍是 m.yaw = 玩家方向
+            m.strafeT = (m.strafeT ?? 0) - dt;
+            if (m.strafeT <= 0) { m.strafeT = strafeFlipSeconds(); m.strafeDir = Math.random() < 0.5 ? -1 : 1; }
+            m.strafeYaw = strafeYaw(Math.atan2(-dxp, -dzp), m.strafeDir ?? 1);
             if (m.shootT <= 0) {
               m.shootT = pillager ? PILLAGER.cooldown : SKELETON.cooldown;
               const sx = m.pos.x, sy = m.pos.y + 1.4, sz = m.pos.z;
@@ -1622,6 +1695,7 @@ export function updateMobs(dt: number) {
           } else {
             m.aiState = 'chase';
             m.moving = true;
+            m.strafeYaw = undefined;
             if (dist < SKELETON.minRange && los) m.yaw = Math.atan2(dxp, dzp); // 掉头后撤
             else if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz);
           }
@@ -1741,7 +1815,9 @@ export function updateMobs(dt: number) {
     }
     m.pos.y = ny;
     if (m.moving) {
-      const sp = (m.type === 'villager' ? 1.0 : m.flee > 0 ? 3.4 : m.hostile ? 1.45 : 1.25) * (inWaterMob ? 0.55 : 1);
+      const sp = (m.type === 'villager' ? 1.0 : m.flee > 0 ? 3.4 : m.hostile ? 1.45 : 1.25)
+        * (m.baby && m.type === 'zombie' ? BABY_ZOMBIE.speed : 1) // D168 官方 Baby Zombie：移速明显更快
+        * (inWaterMob ? 0.55 : 1);
       // 村民恋家：离村太远就往回走
       if (m.type === 'villager' && m.home && m.flee <= 0) {
         const dh = Math.hypot(m.pos.x - m.home.x, m.pos.z - m.home.z);
@@ -1754,7 +1830,7 @@ export function updateMobs(dt: number) {
         else m.moving = dh > 1.6;
       }
       // A* 路径跟随：有路径时朝下一个路点走（每到一个点就推进），路径走完或失效则回退
-      let moveYaw = m.yaw;
+      let moveYaw = m.strafeYaw ?? m.yaw; // D164 骷髅走位：横移方向角优先（无走位时照常）
       if (m.path && m.pathI !== undefined) {
         const node = m.path[m.pathI];
         if (!node) { m.path = undefined; m.pathI = undefined; }
@@ -1822,7 +1898,8 @@ export function updateMobs(dt: number) {
     // 击退位移（衰减）
     if (m.kbT > 0) {
       m.kbT -= dt;
-      const nx2 = m.pos.x + m.kbx * dt, nz2 = m.pos.z + m.kbz * dt;
+      const kbk = 1 - knockbackResist(m.type); // D167 官方 Knockback Resistance（铁傀儡 1.0 = 完全免疫击退）
+      const nx2 = m.pos.x + m.kbx * kbk * dt, nz2 = m.pos.z + m.kbz * kbk * dt;
       if (!mobBlockedAt(m, nx2, m.pos.z)) m.pos.x = nx2;
       if (!mobBlockedAt(m, m.pos.x, nz2)) m.pos.z = nz2;
       m.kbx *= Math.max(0, 1 - 5 * dt); m.kbz *= Math.max(0, 1 - 5 * dt);
@@ -1943,9 +2020,10 @@ export function updateMobs(dt: number) {
           // 夜间敌对生成权重（官方各生物权重近似）：僵尸 32% / 骷髅 23% / 苦力怕 15% / 女巫 13% /
           // 蜘蛛 10%（D71）/ 愤怒狼 7%（D68）。幻翼不在这一池（官方要求连续 3 游戏日未睡），见下方独立块。
           const r = Math.random();
-          spawnMobAt(x, z,
-            r < 0.32 ? 'zombie' : r < 0.55 ? 'skeleton' : r < 0.70 ? 'creeper' : r < 0.83 ? 'witch'
-              : r < 0.93 ? 'spider' : 'wolf');
+          const kind = r < 0.32 ? 'zombie' : r < 0.55 ? 'skeleton' : r < 0.70 ? 'creeper' : r < 0.83 ? 'witch'
+            : r < 0.93 ? 'spider' : 'wolf';
+          // D168 官方 Baby Zombie：僵尸生成 5% 概率为幼年（更快、不烧日光、不长大）
+          spawnMobAt(x, z, kind, undefined, kind === 'zombie' && Math.random() < BABY_ZOMBIE.chance);
         }
       }
     }

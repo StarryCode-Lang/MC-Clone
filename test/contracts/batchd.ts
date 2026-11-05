@@ -27,7 +27,7 @@ const entryPath = path.join(tmpDir, 'batchd_entry.ts');
 writeFileSync(entryPath, `
 import { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates } from '../../src/commands';
 import { RECIPES } from '../../src/crafting';
-import { ITEMS, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects } from '../../src/blocks';
+import { ITEMS, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_GOLD_NUGGET, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects } from '../../src/blocks';
 import { dayTime } from '../../src/config';
 import { added } from './render';
 import { given } from './inventory';
@@ -35,7 +35,7 @@ import { hits } from './survival';
 import { __setWeather, weather } from './weather';
 export const cmd = { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates };
 export const recipes = RECIPES;
-export const blocks = { ITEMS, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects };
+export const blocks = { ITEMS, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_GOLD_NUGGET, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects };
 export const cfg = { dayTime: () => dayTime };
 export const stubs = { added, given, hits, __setWeather, weather: () => weather };
 `);
@@ -155,7 +155,7 @@ check(M.cmd.completeCommand('/nope x') === null, 'no candidates -> null');
 /* ============ 2. 食物深度（Day22）============ */
 const R = M.recipes;
 const find = (out: number) => R.filter((r: { out: number }) => r.out === out);
-check(R.length === 114, `recipe total 114 (D62 药水移出工作台 -5；D63 盾牌/金苹果/拴绳 +3；D89 弩/绊线钩 +2；D93 烟花 +1) (got ${R.length})`);
+check(R.length === 138, `recipe total 138（与 crafting_grid 权威口径同步；D62/D63/D89/D93 后经 D104-157 六+六批次增长到 138） (got ${R.length})`);
 {
   const pie = find(M.blocks.IT_PUMPKIN_PIE);
   check(pie.length === 1 && pie[0]!.kind === 'shapeless', 'pumpkin pie: single shapeless recipe');
@@ -166,9 +166,10 @@ check(R.length === 114, `recipe total 114 (D62 药水移出工作台 -5；D63 �
   check(cake.length === 1 && cake[0]!.kind === 'shapeless' && cake[0]!.ingredients.length === 7,
     'cake: shapeless 7 ingredients (3 wheat + sugar + 3 milk buckets, official)');
   const gcar = find(M.blocks.IT_GOLDEN_CARROT);
-  check(gcar.length === 1 && gcar[0]!.kind === 'shapeless'
-    && JSON.stringify(gcar[0]!.ingredients) === JSON.stringify([M.blocks.IT_CARROT, M.blocks.IT_GOLD_INGOT].sort((a, b) => a - b)),
-    'golden carrot: carrot + gold ingot (boundary: nugget substituted)');
+  check(gcar.length === 1 && gcar[0]!.kind === 'shaped'
+    && gcar[0]!.cost.some((c: [number, number]) => c[0] === M.blocks.IT_CARROT && c[1] === 1)
+    && gcar[0]!.cost.some((c: [number, number]) => c[0] === M.blocks.IT_GOLD_NUGGET && c[1] === 8),
+    'golden carrot: shaped 金粒×8 环绕胡萝卜（D114-115 官方配方对齐，替代旧边界 carrot + ingot）');
 }
 {
   const gc = M.blocks.ITEMS[M.blocks.IT_GOLDEN_CARROT];
