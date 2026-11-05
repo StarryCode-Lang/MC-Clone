@@ -157,6 +157,9 @@ export function executeCommand(line: string): CmdResult {
     const def = /^d+$/.test(key) ? enchantDef(Number(key)) : ENCHANTS.find(e => e.key === key || e.zh === (args[0] ?? ''));
     if (!def) return { ok: false, msg: 'enchant: unknown enchantment ' + key };
     const lv = Math.max(1, Math.min(def.max, num(args[1]) ?? 1));
+    // 官方 /enchant：附魔不适用于该物品类型时拒绝（enchants 注册表 kinds 与物品 kind 对齐）
+    const heldKind = held.type !== undefined ? (ITEMS[held.type]?.kind ?? '') : '';
+    if (!def.kinds.includes(heldKind)) return { ok: false, msg: 'enchant: ' + def.zh + ' cannot apply to this item' };
     // 附魔扁平存储 [id, lv, ...]：互斥与既有效率检查后经 enchants 的 flatSet 语义就地写入
     const ench = held.ench ?? [];
     for (let i = 0; i + 1 < ench.length; i += 2) {
