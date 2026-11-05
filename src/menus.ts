@@ -10,7 +10,7 @@ import { BOOKSHELF, BRICKS, COAL_ORE, COBBLE, COPPER_BLOCK, COPPER_ORE, DIAMOND_
 import { selIdx, slots } from './inventory';
 import { lockPointer, releaseGameInput } from './input';
 import { FANTASY_WORLD } from './config';
-import { clearSave, exportWorldBackup, hasSave, importWorldBackup } from './save';
+import { clearSave, exportWorldBackup, hasSave, importWorldBackup, restoreFromBackupSlot } from './save';
 import { IS_TOUCH_DEVICE } from './device';
 import { DIFF_EASY, DIFF_HARD, DIFF_NORMAL, DIFF_PEACEFUL, DIFF_LABELS, difficulty, setDifficulty } from './mobrules';
 import { showToast } from './creative';
@@ -54,6 +54,18 @@ btnImportSave.className = 'mcbtn'; btnImportSave.id = 'btnImportSave'; btnImport
 const importInput = document.createElement('input');
 importInput.type = 'file'; importInput.accept = '.json,application/json'; importInput.hidden = true;
 btnNewWorld.parentElement?.append(btnExportSave, btnImportSave, importInput);
+const btnRestoreBackup = document.createElement('button');
+btnRestoreBackup.className = 'mcbtn'; btnRestoreBackup.id = 'btnRestoreBackup'; btnRestoreBackup.style.letterSpacing = '1px';
+btnNewWorld.parentElement?.append(btnRestoreBackup);
+btnRestoreBackup.addEventListener('click', async () => {
+  // D120：把最新备份槽写回主档并整页重载（restorePending 期间自动保存被挂起）
+  const ok = await restoreFromBackupSlot(0);
+  if (!ok) {
+    alert(lang === 'en' ? 'No usable backup was found.' : '没有可用的备份。');
+    return;
+  }
+  location.reload();
+});
 btnWorldStyle.addEventListener('click', () => {
   const url = new URL(location.href);
   url.searchParams.delete('struct'); url.searchParams.delete('fresh'); url.searchParams.delete('demo');
@@ -191,6 +203,7 @@ function applyLang() {
   btnWorldStyle.textContent = lang === 'en' ? (FANTASY_WORLD ? 'Switch to natural world' : 'Open fantasy / legacy world') : (FANTASY_WORLD ? '切换到自然世界' : '进入奇观世界 / 旧存档');
   btnExportSave.textContent = lang === 'en' ? 'Download world backup' : '下载存档备份';
   btnImportSave.textContent = lang === 'en' ? 'Import world backup' : '导入存档备份';
+  btnRestoreBackup.textContent = lang === 'en' ? 'Restore latest backup' : '恢复最新备份';
   byId('chestTitleEl').textContent = T('chestTitle');
   byId('chestHintEl').textContent = T('chestHint');
   byId('craftTitleEl').textContent = T('craftTitle');

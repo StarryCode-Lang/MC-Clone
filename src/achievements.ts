@@ -36,6 +36,12 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'milkDrinker', zh: '一杯牛奶', en: 'A Balanced Diet' },
   { id: 'shieldBlock', zh: '格挡专家', en: 'Feel the Block' },
   { id: 'phantomBane', zh: '制服幻翼', en: 'Phantom Bane' },
+  // —— 第四轮 30 天（D121）成就扩展 IV（繁殖官方成就；药水箭/忠诚/探险家地图/附魔金苹果为本项目自制，先例同上）——
+  { id: 'breeder', zh: '生生不息', en: 'The Parrots and the Bats' },
+  { id: 'tippedBolt', zh: '药水箭命中', en: 'Tipped Bolt' },
+  { id: 'returnToSender', zh: '物归原主', en: 'Return to Sender' },
+  { id: 'pathfinder', zh: '寻路者', en: 'Pathfinder' },
+  { id: 'overpowered', zh: '不得了', en: 'Overpowered' },
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -95,6 +101,12 @@ export function achvMilkDrunk(): void { unlock('milkDrinker'); }
 export function achvShieldBlock(): void { unlock('shieldBlock'); }
 /** 击杀幻翼（entities 击杀结算）。 */
 export function achvPhantomKilled(): void { unlock('phantomBane'); }
+// —— 第四轮 D121 ——
+export function achvBreed(): void { unlock('breeder'); }
+export function achvTippedHit(): void { unlock('tippedBolt'); }
+export function achvLoyaltyReturn(): void { unlock('returnToSender'); }
+export function achvExplorerMap(): void { unlock('pathfinder'); }
+export function achvEnchApple(): void { unlock('overpowered'); }
 
 /** 测试钩子：清空解锁状态。 */
 export function resetAchievements(): void { unlocked.clear(); }

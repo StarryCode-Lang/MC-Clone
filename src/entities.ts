@@ -22,7 +22,7 @@ import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM,
   isBreedFood, meleeHitAllowed, mobBody, mobDrops, mobMeleeDamage, onDifficultyChanged, phantomSpawnAllowed, sheepColorIndex, sheepColorOfDye,
   sheepSpawnColor, shearWool, spiderNeutralLight } from './mobrules';
 import { blockLoot } from './mining';
-import { achvKill, achvGolemBuilt, achvPhantomKilled, achvTameWolf } from './achievements';
+import { achvBreed, achvKill, achvGolemBuilt, achvPhantomKilled, achvTameWolf } from './achievements';
 import { explodeAt } from './explosion';
 import { bumpStat } from './stats';
 import { achvRide } from './achievements';
@@ -644,6 +644,7 @@ function tryBreed() {
         applyShearedLook(baby); // spawnMobAt 已按生成随机色着色 → 覆盖为遗传色
       }
       burst(mx, baby.pos.y + 0.4, mz, 0xff6aa8); // 求爱成功（用粉色粒子近似官方心形粒子）
+      achvBreed(); // D121 成就：繁殖（官方 The Parrots and the Bats）
       return; // 每次扫描最多生一只，避免一帧内连生
     }
   }

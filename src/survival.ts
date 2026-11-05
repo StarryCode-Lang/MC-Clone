@@ -3,13 +3,14 @@
  * Day10：难度分级 —— 官方各档饥饿地板与和平档回满（difficultySurvivalTick，见下方注释）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { SEED, T, _setDead, _setFallDist, _setHurtT, creative, dayTime, dead, flying, lang, shieldBlockT, shieldBlocking } from './config';
+import { SEED, T, _setDead, _setFallDist, _setHurtT, creative, dayCount, dayTime, dead, flying, lang, shieldBlockT, shieldBlocking } from './config';
 import { nameOf } from './blocks';
 import { biomeAt } from './worldgen';
 import { chunks } from './world';
 import { weather } from './weather';
 import { SPAWN, keys, player, respawnPos } from './player';
 import { gameRules } from './config';
+import { getLightRaw } from './lighting'; // D122 F3 光照显示（lighting 不依赖 survival，无环）
 import { makePixIcon, showToast } from './creative';
 import { selIdx, slots, updateHotbar } from './inventory';
 import { spawnDrop } from './fx';
@@ -328,6 +329,7 @@ export function updateDebug(dt: number) {
       `${T('dbgChunks')}: ${meshes} ${T('dbgMeshed')} / ${chunks.size} ${T('dbgCached')}\n` +
       `${T('dbgMode')}: ${creative ? T('mCreat') : T('mSurv')}${flying ? ' · ' + T('flyTag') : ''}   ${T('dbgTime')}: ${String(tH).padStart(2, '0')}:${String(tM).padStart(2, '0')}\n` +
       `${T('biomeL')}: ${bioName}   ${T('facingL')}: ${facing}   ${T('weatherL')}: ${T('w' + weather[0].toUpperCase() + weather.slice(1))}\n` +
-      `${T('dbgLook')}: ${look}` + (effectSummary() ? `\n${T('dbgLook')}: ${effectSummary()}` : '');
+      `${T('dbgLook')}: ${look}` + (effectSummary() ? `\n${T('dbgLook')}: ${effectSummary()}` : '')
+      + `\n${lang === 'en' ? 'day' : '游戏日'}: ${dayCount + 1}   ${lang === 'en' ? 'light' : '光照'}: ${getLightRaw(Math.floor(p.x), Math.floor(p.y + 1), Math.floor(p.z)) >> 4}`;
   }
 }

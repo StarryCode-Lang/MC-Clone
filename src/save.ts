@@ -233,6 +233,7 @@ function buildSave(): SaveData {
 
 /* —— 写档（sync=true 时为页面卸载兜底，尽力同步 put）—— */
 export function saveGame(sync = false): Promise<SaveResult> {
+  if (restorePending) return Promise.resolve('unchanged'); // D120：备份恢复进行中，禁止自动保存覆盖
   if (!ready || !db || !gameStarted) return Promise.resolve('unavailable');
   const database = db;
   if (!sync && !saveDirty) return Promise.resolve('clean'); // 未变化：跳过序列化与写盘
@@ -271,6 +272,15 @@ function rotateBackups(database: IDBDatabase, data: SaveData): void {
   } catch { /* 备份失败不影响主存档 */ }
 }
 /** 读指定槽位的备份（无返回 null）。 */
+/** D120 备份恢复 UI：把指定备份槽写回主档槽（返回是否成功；调用方随后整页重载应用）。 */
+let restorePending = false;
+export function markRestorePending(): void { restorePending = true; }
+export async function restoreFromBackupSlot(slot = 0): Promise<boolean> {
+  const d = await restoreBackup(slot);
+  if (!d) return false;
+  markRestorePending();
+  return writeIndexedRecord(db as IDBDatabase, 'slots', SLOT_NAME, d).then((ok) => ok === true);
+}
 export function restoreBackup(slot = 0): Promise<SaveData | null> {
   return new Promise((resolve) => {
     const s = slot >= 1 && slot <= BACKUP_SLOTS ? slot : backupN;

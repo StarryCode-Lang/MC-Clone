@@ -8,7 +8,7 @@
 import { T, SEED, _setDayTime, creative, _setCreative, dead } from './config';
 import { player } from './player';
 import { ITEMS, isItem, nameOf } from './blocks';
-import { addItem } from './inventory';
+import { addItem, selIdx, slots } from './inventory';
 import { addXp } from './experience';
 import { damage } from './survival';
 import { showToast } from './creative';
@@ -18,6 +18,7 @@ import { statsText } from './stats';
 import { _setWeather } from './weather';
 import { addEffect, clearEffects } from './effects';
 import { setDifficulty } from './mobrules';
+import { ENCHANTS, enchantDef, enchantsConflict } from './enchants';
 import { spawnMobAt } from './entities';
 import { locateStructure } from './worldgen';
 
@@ -27,7 +28,7 @@ let homePos: { x: number; y: number; z: number } | null = null;
 /** 全部命令名（Tab 补全与 /help 的唯一来源）。 */
 const COMMANDS: readonly string[] = [
   'help', 'stats', 'feed', 'day', 'night', 'gamerule', 'time', 'gamemode', 'tp', 'weather', 'xp', 'give',
-  'kill', 'heal', 'seed', 'difficulty', 'summon', 'effect', 'sethome', 'home', 'locate',
+  'kill', 'heal', 'enchant', 'seed', 'difficulty', 'summon', 'effect', 'sethome', 'home', 'locate',
 ];
 /** 可召唤的生物（含第三轮新增；坐标可选，缺省玩家位置）。 */
 const SUMMONABLE: ReadonlySet<string> = new Set([
@@ -147,6 +148,25 @@ export function executeCommand(line: string): CmdResult {
     player.health = 20;
     markSaveDirty();
     return { ok: true, msg: 'heal → 20' };
+  }
+  if (cmd === 'enchant') {
+    // D119：手持物附魔（/enchant <附魔id|key> [等级]；等级钳到上限，互斥与铁砧一致）
+    const held = slots[selIdx];
+    if (!held) return { ok: false, msg: 'enchant: hold an item first' };
+    const key = (args[0] ?? '').toLowerCase();
+    const def = /^d+$/.test(key) ? enchantDef(Number(key)) : ENCHANTS.find(e => e.key === key || e.zh === (args[0] ?? ''));
+    if (!def) return { ok: false, msg: 'enchant: unknown enchantment ' + key };
+    const lv = Math.max(1, Math.min(def.max, num(args[1]) ?? 1));
+    // 附魔扁平存储 [id, lv, ...]：互斥与既有效率检查后经 enchants 的 flatSet 语义就地写入
+    const ench = held.ench ?? [];
+    for (let i = 0; i + 1 < ench.length; i += 2) {
+      if (enchantsConflict(ench[i], def.id)) return { ok: false, msg: 'enchant: conflicts with existing ' + def.zh };
+      if (ench[i] === def.id) { ench[i + 1] = Math.max(ench[i + 1], lv); held.ench = ench; return { ok: true, msg: def.zh + ' ' + lv }; }
+    }
+    ench.push(def.id, lv);
+    held.ench = ench;
+    markSaveDirty();
+    return { ok: true, msg: def.zh + ' ' + lv };
   }
   // —— 命令 II（D87）——
   if (cmd === 'seed') return { ok: true, msg: `seed = ${SEED}` };

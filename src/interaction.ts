@@ -1,7 +1,7 @@
 import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, IT_FEATHER, IT_STRING } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
-import { achvDrinkPotion, achvMilkDrunk, achvTnt } from './achievements';
+import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvMilkDrunk, achvTnt } from './achievements';
 import { getRiding, mountMob, spawnMobAt, mobs } from './entities';
 import { clearEffects, effectAmp, effectRemaining, weaknessMeleePenalty } from './effects';
 import { playNoteBlock, toggleJukebox } from './notes';
@@ -287,6 +287,7 @@ export function tryPlace(hit: PlaceHit | null) {
       }
       if (best) {
         addMapMarker(best[0], best[1], '探索');
+        achvExplorerMap(); // D121 成就：探险家地图定位
         showToast(`${best[0]} ${best[1]}（${Math.round(Math.hypot(best[0] - player.pos.x, best[1] - player.pos.z))} 格）`);
         consumeSlot(s);
         updateHotbar();
@@ -620,6 +621,7 @@ export function updateInteraction(dt: number) {
       eatAcc = 0; player.eatT = 0; eatSndT = 0;
       // 官方 Hunger：先补饥饿值（同时抬高饱和度上限），再补饱和度，且饱和度不超过饥饿值
       const fed = applyFood(player.hunger, player.saturation, foodIt);
+      if (foodIt.kind === 'enchApple') achvEnchApple(); // D121 成就：吃附魔金苹果（官方 Overpowered）
       player.hunger = fed.hunger;
       player.saturation = fed.saturation;
       if (foodIt.heal) player.health = 20;

@@ -19,6 +19,7 @@ import { spawnOrbs } from './orbs'; // D113 经验瓶落地（与 entities 同�
 import { camDir } from './interaction';
 import { playNoise, playTone, sndHurt, sndMobAt } from './audio';
 import { damage } from './survival';
+import { achvLoyaltyReturn, achvTippedHit } from './achievements';
 
 
 /* ============================================================
@@ -425,6 +426,7 @@ export function updateArrows(dt: number) {
       const dl2 = Math.max(0.001, Math.hypot(dx2, dy2, dz2));
       if (dl2 < 1.4) {
         addItem(IT_TRIDENT); // 回到物品栏（官方 "returns to the owner"；耐久损耗在投掷时已结算）
+        achvLoyaltyReturn(); // D121 成就：忠诚回手
         releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
       }
       const sp2 = 12 + 2 * (a.loyalty ?? 1);
@@ -522,6 +524,7 @@ export function updateArrows(dt: number) {
               // 不致死留 1 点的语义一致）；其余效果对生物无状态位，只做视觉爆散（边界见 alignment）。
               for (const e of (ITEMS[a.payload]?.effects ?? [])) {
                 if (e.id === 'poison') m.poisonT = Math.max(m.poisonT ?? 0, Math.min(12, e.seconds));
+                achvTippedHit(); // D121 成就：药水箭命中
                 burst(p.x, p.y, p.z, ITEMS[a.payload]?.col ?? 0x4e9331);
               }
             }
