@@ -34,7 +34,7 @@ export const CHUNK = 16, H = 512, SEA = 34;        // chunk size, world height (
 export const WORLDGEN_VERSION = 11; // D117：村庄农田作物多样化改变地形输出
 /** 游戏规则（/gamerule；会话内状态，不随存档持久化——边界）。
  *  keepInventory 默认 true = 本项目既有行为（死亡不掉物品）；false = 官方默认语义（死亡掉落）。 */
-export const gameRules = { keepInventory: true, doDaylightCycle: true }; // v8：D42 沙漠神殿结构接入（自然世界）——地形输出改变，v7 缓存/存档整体失效重建
+export const gameRules = { keepInventory: true, doDaylightCycle: true, doMobSpawning: true }; // D140：生物生成开关（官方 /gamerule doMobSpawning） // v8：D42 沙漠神殿结构接入（自然世界）——地形输出改变，v7 缓存/存档整体失效重建
 const requestedRd = Number.parseInt(params.get('rd') || '', 10);
 export let RD = Math.min(128, Math.max(6, Number.isFinite(requestedRd) ? requestedRd : 48)); // 默认 48 区块 = 768 格，地平线层再向外延伸 50%
 export let UNLOAD = RD + 4;

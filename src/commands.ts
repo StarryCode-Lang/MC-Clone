@@ -19,7 +19,7 @@ import { _setWeather } from './weather';
 import { addEffect, clearEffects } from './effects';
 import { setDifficulty } from './mobrules';
 import { ENCHANTS, enchantDef, enchantsConflict } from './enchants';
-import { spawnMobAt } from './entities';
+import { killMob, mobs, spawnMobAt } from './entities';
 import { locateStructure } from './worldgen';
 
 /* —— 命令 II（D87）状态与白名单 —— */
@@ -96,8 +96,8 @@ export function executeCommand(line: string): CmdResult {
   if (cmd === 'gamerule') {
     const key = args[0] ?? '';
     const val = (args[1] ?? '').toLowerCase();
-    if ((key !== 'keepInventory' && key !== 'doDaylightCycle') || (val !== 'true' && val !== 'false')) return { ok: false, msg: T('cmdHelp') };
-    gameRules[key as 'keepInventory' | 'doDaylightCycle'] = val === 'true';
+    if ((key !== 'keepInventory' && key !== 'doDaylightCycle' && key !== 'doMobSpawning') || (val !== 'true' && val !== 'false')) return { ok: false, msg: T('cmdHelp') };
+    gameRules[key as 'keepInventory' | 'doDaylightCycle' | 'doMobSpawning'] = val === 'true';
     markSaveDirty(); // D103：规则随存档持久化
     return { ok: true, msg: key + ' = ' + val };
   }
@@ -139,6 +139,12 @@ export function executeCommand(line: string): CmdResult {
     let left = Math.floor(n);
     while (left > 0) { if (!addItem(id)) break; left--; }
     return { ok: left < Math.floor(n), msg: left < Math.floor(n) ? `${nameOf(id)} ×${Math.floor(n) - left}` : T('cmdUnknown').replace('{0}', args[0] ?? '') };
+  }
+  if (cmd === 'kill' && args[0] === '@e') {
+    // D142 官方 /kill @e：清除全部生物（含被动；掉落与经验按常规结算）
+    let n = 0;
+    for (const m of mobs) if (m.dying === undefined) { killMob(m); n++; }
+    return { ok: true, msg: 'kill @e → ' + n };
   }
   if (cmd === 'kill') {
     if (!dead) damage(1000, 'causeCommand');

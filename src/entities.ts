@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { H, SEA, curBright, dead, dayTime, restT, _setRestT } from './config';
+import { gameRules } from './config';
 import { weather, wCur } from './weather';
 import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
 import { citadelCenter, heightAt, outpostCenter, villageNear } from './worldgen';
@@ -1870,7 +1871,7 @@ export function updateMobs(dt: number) {
       if (!isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) spawnMobAt(x, z, 'cat', home);
     }
     const animalCount = mobs.filter(m => m.type !== 'villager' && !m.hostile).length;
-    if (animalCount < 8) {
+    if (animalCount < 8 && gameRules.doMobSpawning) {
       const a = Math.random() * Math.PI * 2, d = 22 + Math.random() * 16;
       const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
       const h = heightAt(x, z);
@@ -1887,7 +1888,7 @@ export function updateMobs(dt: number) {
     patrolT -= dt;
     if (patrolT <= 0) {
       patrolT = 90 + Math.random() * 60;
-      if (hostileSpawnAllowed() && mobs.filter(m => m.hostile).length < 6 && !dead) {
+      if (gameRules.doMobSpawning && hostileSpawnAllowed() && mobs.filter(m => m.hostile).length < 6 && !dead) {
         const n2 = 2 + (Math.random() * 2 | 0);
         const a2 = Math.random() * Math.PI * 2, d2 = 24 + Math.random() * 12;
         const cx2 = Math.floor(player.pos.x + Math.cos(a2) * d2), cz2 = Math.floor(player.pos.z + Math.sin(a2) * d2);
@@ -1901,7 +1902,7 @@ export function updateMobs(dt: number) {
     // —— 敌对生物生成：夜晚（或黑暗处）+ 距玩家 20-40 格 + 上限 8 只 + 难度门禁（Day10：和平不生成，官方 /w/Spawn）——
     const daylight = dayTime > 1000 && dayTime < 11500;
     const hostileCount = mobs.filter(m => m.hostile).length;
-    if (!dead && !daylight && hostileSpawnAllowed() && hostileCount < 8) {
+    if (!dead && !daylight && hostileSpawnAllowed() && hostileCount < 8 && gameRules.doMobSpawning) {
       const a = Math.random() * Math.PI * 2, d = 20 + Math.random() * 20;
       const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
       const h = heightAt(x, z);

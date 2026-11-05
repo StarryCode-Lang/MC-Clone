@@ -326,6 +326,7 @@ const armorRowEl = document.getElementById('armorSlots') as HTMLElement;
 const gridEl = document.getElementById('craftGrid3') as HTMLElement;
 const resultSlotEl = document.getElementById('craftResultSlot') as HTMLElement;
 const bookEl = document.getElementById('recipeBook') as HTMLElement;
+let bookQuery = ''; // D138 配方书搜索词（跨开关界面保持）
 const titleEl = document.getElementById('craftTitleEl') as HTMLElement;
 const hintEl = document.getElementById('craftHintEl') as HTMLElement;
 if (!panel || !listEl || !armorRowEl || !gridEl || !resultSlotEl || !bookEl || !titleEl || !hintEl) {
@@ -582,7 +583,15 @@ function rebuildBook() {
   head.appendChild(label);
   head.appendChild(clearBtn);
   bookEl.appendChild(head);
+  // D138 配方书搜索：按产物名过滤（dataset.recipe 仍是全局索引，fillRecipe 语义不变）
+  const search = document.createElement('input');
+  search.placeholder = T('invSearch');
+  search.value = bookQuery;
+  search.style.cssText = 'margin:2px 2px 4px;width:calc(100% - 10px);background:#161616;color:#e8e8e8;border:1px solid #5a5a5a;font-size:12px;padding:2px 6px;';
+  search.addEventListener('input', () => { bookQuery = search.value; rebuildBook(); });
+  bookEl.appendChild(search);
   RECIPES.forEach((r, idx) => {
+    if (bookQuery && !nameOf(r.out).toLowerCase().includes(bookQuery.trim().toLowerCase())) return;
     const ok = maxCraftable(r) > 0;
     const row = document.createElement('div');
     row.className = 'craftRow' + (ok ? '' : ' no');

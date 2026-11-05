@@ -10,6 +10,8 @@ import { getBlock, setBlock } from './world';
 import { AIR, TNT } from './blocks';
 import { scene } from './render';
 import { explodeAt, setTntIgniter } from './explosion';
+
+(globalThis as Record<string, unknown>).__igniteTnt = igniteTnt; // D139：fx 火矢点燃 TNT 经全局钩子（避免 tnt→explosion→fx 循环导入）
 import { sndMobAt } from './audio';
 
 export const TNT_FUSE = 4; // 官方 80 tick

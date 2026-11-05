@@ -6,7 +6,7 @@ import { isPlant } from './blocks';
  */
 import * as THREE from 'three';
 import { EYE, PH, PW, curBright, reducedMotion } from './config';
-import { CANDLE, TORCH, IT_DISC, IT_TRIDENT, IT_ARROW, IT_FIREWORK_2, IT_FIREWORK_3, ITEMS, isBlockItem, isItem, isTorch } from './blocks';
+import { CANDLE, TORCH, TNT, IT_DISC, IT_TRIDENT, IT_ARROW, IT_FIREWORK_2, IT_FIREWORK_3, ITEMS, isBlockItem, isItem, isTorch } from './blocks';
 import { tileAvg } from './atlas';
 import { chunks, ckey, getBlock } from './world';
 import { matOpaque, uLightsUniform } from './mesher';
@@ -495,6 +495,9 @@ export function updateArrows(dt: number) {
       if (kind === 'trident' && a.returning) continue; // 忠诚撞墙不消耗三叉戟
       if (kind === 'arrow' && !a.hostile && Math.random() < 1 / 3) {
         spawnDrop(p.x, p.y + 0.2, p.z, IT_ARROW); // D125 官方箭矢可回收：命中方块约 1/3 概率掉落
+      }
+      if (kind === 'arrow' && a.fire && getBlock(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) === TNT) {
+        (globalThis as { __igniteTnt?: (x: number, y: number, z: number) => void }).__igniteTnt?.(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)); // D139 官方火矢点燃 TNT
       }
       releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
     }

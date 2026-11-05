@@ -127,7 +127,7 @@ export interface SaveData {
   /** /sethome 家点（ver 3 可选；旧档缺省 = 未设置）。 */
   home?: { x: number; y: number; z: number } | null;
   /** 游戏规则（ver 3 可选；旧档缺省 = 默认值）。 */
-  rules?: { keepInventory?: boolean; doDaylightCycle?: boolean };
+  rules?: { keepInventory?: boolean; doDaylightCycle?: boolean; doMobSpawning?: boolean };
   /** 弩的已装填状态（ver 3 可选；[槽位 0..8, 弹药 1 箭 / 2 烟花火箭]。旧档缺省 = 未装填）。 */
   crossbow?: [number, number];
   /** 已解锁成就 id 列表（ver 3 可选；旧档缺省 = 全空）。 */

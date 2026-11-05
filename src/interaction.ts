@@ -40,6 +40,7 @@ import { setRespawnPos } from './player';
 import { markSaveDirty } from './savedata';
 import { addMapMarker } from './map';
 import { locateStructure } from './worldgen';
+import { weather } from './weather';
 import { ENCH_EFFICIENCY, ENCH_FIRE_ASPECT, ENCH_FLAME, ENCH_KNOCKBACK, ENCH_LOYALTY, ENCH_LUCK_OF_SEA, ENCH_LURE, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_POWER, ENCH_PUNCH, ENCH_QUICK_CHARGE, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_UNBREAKING, crossbowArrowDamage, crossbowChargeTime, enchLevelOf, enchListLevel, efficiencyMultiplier, fireAspectSeconds, FLAME_SECONDS, knockbackBonus, MULTISHOT_ARROWS, MULTISHOT_SPREAD_DEG, powerMultiplier, punchBonus, sharpnessBonus, unbreakingSave } from './enchants';
 import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPaintingPlace, sndPlace } from './audio';
 import { fishingItem, fishingTier, fishingWaitSeconds } from './fishing';
@@ -865,7 +866,7 @@ export function updateInteraction(dt: number) {
 /* —— 床：夜晚入睡跳到清晨 + 设置重生点；白天提示 —— */
 function useBed(x: number, y: number, z: number) {
   const t = dayTime;
-  const night = t >= 12500 || t < 950; // 日落~日出（12000=日落，0=日出）
+  const night = t >= 12500 || t < 950 || weather === 'rain'; // D141 官方：雷暴（本项目 rain 含雷暴）白天也可入睡
   if (!night) { showToast(T('sleepDay')); return; }
   // 官方 Bed：附近有敌对生物无法入睡（8 格内）
   for (const o of mobs) {

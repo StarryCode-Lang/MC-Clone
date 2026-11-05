@@ -331,7 +331,7 @@ export function validateSaveData(d: unknown): d is SaveData {
   if (x.rules !== undefined) {
     const r = recordOf(x.rules);
     if (!r) return false;
-    for (const k of ['keepInventory', 'doDaylightCycle']) {
+    for (const k of ['keepInventory', 'doDaylightCycle', 'doMobSpawning']) {
       const v = r[k];
       if (v !== undefined && typeof v !== 'boolean') return false;
     }
