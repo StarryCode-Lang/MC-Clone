@@ -1409,8 +1409,11 @@ export function updateMobs(dt: number) {
         m.losTick = 0.5;
         for (const o of mobs) {
           if (!o.hostile || o.dying !== undefined) continue;
+          // D186 官方 Raid：袭击期间村民警觉半径加大（8 → 12 格；raid.ts 经全局钩子注入判定）
+          const raidNear = (globalThis as Record<string, unknown>).__raidNearVillage as ((x: number, z: number) => boolean) | undefined;
+          const fleeR2 = raidNear && raidNear(m.pos.x, m.pos.z) ? 144 : 64;
           const d2 = (o.pos.x - m.pos.x) ** 2 + (o.pos.y - m.pos.y) ** 2 + (o.pos.z - m.pos.z) ** 2;
-          if (d2 < 64) {
+          if (d2 < fleeR2) {
             m.flee = 2.5;
             if (!m.detourT) m.yaw = Math.atan2(m.pos.x - o.pos.x, m.pos.z - o.pos.z); // 背向敌对生物
             break;

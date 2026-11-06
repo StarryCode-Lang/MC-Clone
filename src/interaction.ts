@@ -1,4 +1,4 @@
-import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT } from './blocks';
+import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
 import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvMilkDrunk, achvTnt } from './achievements';
@@ -18,6 +18,7 @@ import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, IT_FIREWORK_ROCKET, CRAFTING_TA
 import { getBlock, setBlock } from './world';
 import { pressButton, toggleLever } from './redstone';
 import { openTrading, setTradeDiscount } from './trading';
+import { getHomePos } from './commands';
 import { currentHeroDiscount } from './raid';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
 import { spawnArrow, spawnProj, burst, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
@@ -37,7 +38,7 @@ import { closeEnchanting, enchantingOpen, openEnchanting } from './enchanting';
 import { anvilOpen, closeAnvil, openAnvil } from './anvil';
 import { closeCraftTable, craftTableAnchor, openCraftTable } from './crafting';
 import { closeGrindstone, grindstoneOpen, openGrindstone } from './grindstone';
-import { setRespawnPos } from './player';
+import { respawnPos, setRespawnPos } from './player';
 import { markSaveDirty } from './savedata';
 import { addMapMarker } from './map';
 import { locateStructure } from './worldgen';
@@ -279,6 +280,27 @@ export function tryPlace(hit: PlaceHit | null) {
       consumeSlot(s);
       updateHotbar(); updateHeld(); swing();
       playTone(520, 0.12, 'sawtooth', 0.08, 120);
+    }
+    if (it.kind === 'compass') {
+      // D182 官方 Compass（本项目近似）：右键报告家点/重生点的方向与距离（官方指向世界出生点）
+      const tgt = getHomePos() ?? respawnPos;
+      if (tgt) {
+        const dx = tgt.x - player.pos.x, dz = tgt.z - player.pos.z;
+        const dist = Math.round(Math.hypot(dx, dz));
+        const ang = Math.atan2(-dx, -dz); // 与实体 yaw 同语义：0 = 北（-z）
+        const dirs = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
+        const dir = dirs[Math.round(ang / (Math.PI / 4)) & 7];
+        showToast(`家点：${dir} ${dist} 格${getHomePos() ? '' : '（床重生点）'}`);
+      } else showToast('还没有家点或重生点（用床或 /sethome 设置）');
+      placeTimer = 0.4;
+    }
+    if (it.kind === 'clock') {
+      // D183 官方 Clock：右键报告昼夜时刻与月相（官方表盘的文本近似）
+      const tt = ((dayTime % 24000) + 24000) % 24000;
+      const hh = Math.floor(tt / 1000 + 6) % 24, mm = Math.floor((tt % 1000) / 1000 * 60);
+      const moonNames = ['满月', '亏凸月', '下弦月', '残月', '新月', '娥眉月', '上弦月', '盈凸月'];
+      showToast(`时间 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}（第 ${dayCount} 日 · ${moonNames[dayCount % 8]}）`);
+      placeTimer = 0.4;
     }
     if (it.kind === 'explorerMap') {
       // D116 官方 Explorer Map：定位最近结构（雪屋/沉船取更近者）并加地图标记；无结构则不消耗
@@ -887,8 +909,9 @@ function useBed(x: number, y: number, z: number) {
     if (c.type === 'cat' && c.tame && c.dying === undefined
       && (c.pos.x - x) ** 2 + (c.pos.y - y) ** 2 + (c.pos.z - z) ** 2 < 25 && Math.random() < 0.6 && (c.giftedDay ?? -1) !== dayCount) {
       c.giftedDay = dayCount;
-      // D136 官方 Cat gift 表：兔子脚/羽毛/生鲑鱼（本项目生鳕鱼替代）
-      spawnDrop(c.pos.x + 0.5, c.pos.y + 0.6, c.pos.z + 0.5, [IT_RABBIT_FOOT, IT_FEATHER, IT_COD][(Math.random() * 3) | 0]);
+      // D185 官方 Cat morning gift 表扩全：兔子脚/羽毛/生鳕鱼 + 线/兔子皮（官方表内全部本项目已有物品）
+      spawnDrop(c.pos.x + 0.5, c.pos.y + 0.6, c.pos.z + 0.5,
+        [IT_RABBIT_FOOT, IT_FEATHER, IT_COD, IT_STRING, IT_RABBIT_HIDE][(Math.random() * 5) | 0]);
     }
   }
   const fade = document.getElementById('sleepFade');

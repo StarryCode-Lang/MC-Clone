@@ -615,6 +615,35 @@ ITEM_MAPS.expBottle = ITEM_MAPS.bucket;
 // —— 第四轮批次 C（D114-118）——
 ITEM_MAPS.goldNugget = ITEM_MAPS.ingot;      // 金粒复用锭轮廓（小锭金色，ITEM_TONES 配色）
 ITEM_MAPS.explorerMap = ITEM_MAPS.book;      // 探险家地图复用书轮廓（羊皮黄配色）
+// R6-D（D182/183）：指南针（铁环 + 红针）/ 时钟（金环 + 表盘）
+ITEM_MAPS.compass = [
+  '............',
+  '...XXXXXX...',
+  '..XXxxxxX...',
+'.XXxxWxxxXX.',
+'.XXxWWxxxXX.',
+'.XXxWWxxxXX.',
+'.XXxxWWxxXX.',
+'.XXxxxWWxXX.',
+'..XXxxxxX...',
+  '...XXXXXX...',
+  '............',
+  '............',
+];
+ITEM_MAPS.clock = [
+  '............',
+  '...XXXXXX...',
+  '..XXxxxxX...',
+'.XXxxWWxxXX.',
+'.XXxxWWxxXX.',
+'.XXxxxxxXXX.',
+'.XXxxxxKKXX.',
+'.XXxxKKKxXX.',
+  '..XXxxxxX...',
+  '...XXXXXX...',
+  '............',
+  '............',
+];
 // D126 烟花层级复用烟花轮廓（golden 色示飞行时长更长）
 ITEM_MAPS.firework2 = ITEM_MAPS.firework;
 ITEM_MAPS.firework3 = ITEM_MAPS.firework;
@@ -819,6 +848,8 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   snowball: { X: '#e8eef8', x: '#ffffff' },
   egg: { X: '#e8dcc8', x: '#f8f0e0' },
   pearl: { X: '#2a8a7a', x: '#5ad0b8', K: '#123c38' },
+  compass: { X: '#b8b8b8', x: '#e8e8e8', W: '#e04040', K: '#3a3a44' }, // R6-D 指南针（铁环/红北针）
+  clock: { X: '#f2c53d', x: '#7cafc6', W: '#f8f4e8', K: '#303038' },   // R6-D 时钟（金环/昼面/时针）
   feather: { X: '#f0f0f0', x: '#ffffff', G: '#8a8a8a' },
   shears: { X: '#d8d8d8', H: '#d84848' },
   rod: { X: '#9a6b39', S: '#e8e2d0', K: '#7a7a7a' },

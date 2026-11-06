@@ -25,6 +25,8 @@ import { locateStructure } from './worldgen';
 /* —— 命令 II（D87）状态与白名单 —— */
 /** /sethome 的家点（D103 起随存档持久化，重载后仍可用）。 */
 let homePos: { x: number; y: number; z: number } | null = null;
+/** 家点只读访问（D182 指南针右键指向家点；无家点返回 null）。 */
+export function getHomePos(): { x: number; y: number; z: number } | null { return homePos; }
 /** 全部命令名（Tab 补全与 /help 的唯一来源）。 */
 const COMMANDS: readonly string[] = [
   'help', 'stats', 'feed', 'day', 'night', 'gamerule', 'time', 'gamemode', 'tp', 'weather', 'xp', 'give',

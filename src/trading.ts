@@ -27,7 +27,7 @@ import {
   BED, BOOKSHELF, CANDLE, GLASS, IT_APPLE, IT_BEETROOT, IT_BOOK, IT_BONE_MEAL, IT_BREAD, IT_CAKE, IT_CARROT, IT_DYE_BLACK,
   IT_DYE_BLUE, IT_DYE_BROWN, IT_DYE_CYAN, IT_DYE_GRAY, IT_DYE_GREEN, IT_DYE_LIGHT_BLUE, IT_DYE_LIGHT_GRAY, IT_DYE_LIME,
   IT_DYE_MAGENTA, IT_DYE_ORANGE, IT_DYE_PINK, IT_DYE_PURPLE, IT_DYE_RED, IT_DYE_YELLOW, IT_EMERALD, IT_ENCH_BOOK,
-  IT_GOLDEN_CARROT, IT_EXPLORER_MAP, IT_MELON_SLICE, IT_PAPER, IT_POTATO, IT_PUMPKIN_PIE, IT_RABBIT_RAW, IT_SHEARS, IT_WHEAT, MELON, PUMPKIN, STONE,
+  IT_GOLDEN_CARROT, IT_EXPLORER_MAP, IT_MELON_SLICE, IT_PAPER, IT_POTATO, IT_PUMPKIN_PIE, IT_RABBIT_RAW, IT_SHEARS, IT_WHEAT, MELON, PUMPKIN, STONE, IT_COMPASS, IT_CLOCK,
   IT_CHICKEN_RAW, IT_COAL, IT_FLESH, IT_GLASS_BOTTLE, IT_PORK_RAW, IT_REDSTONE, STONE_BRICKS, COBBLE,
   WOOL_BLACK, WOOL_BROWN, WOOL_GRAY, WOOL_WHITE, maxStackFor, nameOf,
 } from './blocks';
@@ -224,6 +224,9 @@ export const EXPERT_TRADES: Record<Profession, Trade[]> = {
   librarian: [
     { give: { type: IT_EMERALD, count: 5 }, give2: { type: IT_BOOK, count: 1 },
       want: { type: IT_ENCH_BOOK, count: 1 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
+    // D184 官方 Expert 行（wiki Trading 表）：4 绿宝石 → 指南针、5 绿宝石 → 时钟（12 次/15 XP）
+    { give: { type: IT_EMERALD, count: 4 }, want: { type: IT_COMPASS, count: 1 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
+    { give: { type: IT_EMERALD, count: 5 }, want: { type: IT_CLOCK, count: 1 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
   ],
   shepherd: [
     { give: { type: IT_DYE_BROWN, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 3, xp: 30 },

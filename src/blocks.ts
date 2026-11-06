@@ -201,6 +201,8 @@ export const IT_FIREWORK_2 = 368, IT_FIREWORK_3 = 369;
 // —— 第五轮批次 G（D135-136）：兔子链（官方 Rabbit：hide 0-1 / foot 10% / 生兔肉 0-1）——
 export const IT_RABBIT_HIDE = 370, IT_RABBIT_FOOT = 371, IT_RABBIT_RAW = 372, IT_RABBIT_COOKED = 373;
 export const IT_PHANTOM_MEMBRANE = 374; // 幻翼膜（D143，官方 Phantom Drops 0-1；修复鞘翅/缓降酿造不在本项目范围，收藏品边界）
+// —— R6-D（D182/183）：指南针/时钟（官方 Compass/Clock；Librarian Expert 出售，配方见 crafting）——
+export const IT_COMPASS = 375, IT_CLOCK = 376;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -538,6 +540,8 @@ export const ITEMS: Record<number, ItemDefinition> = {
   // 兔子链（官方 /w/Rabbit：hide 4→皮革、兔脚为稀有掉落与酿造材料（本项目无跳跃效果，作收藏/猫送礼）、生兔肉 3/1.8、熟兔肉 5/6）
   [IT_RABBIT_HIDE]: { name: '兔子皮', en: 'Rabbit Hide', kind: 'rabbitHide', col: 0xc8b090, noMine: true },
   [IT_RABBIT_FOOT]: { name: '兔子脚', en: 'Rabbit\'s Foot', kind: 'rabbitFoot', col: 0xe8dcc8, noMine: true },
+  [IT_COMPASS]: { name: '指南针', en: 'Compass', kind: 'compass', col: 0xd8d8d8, noMine: true },   // D182：右键指向家点/重生点
+  [IT_CLOCK]: { name: '时钟', en: 'Clock', kind: 'clock', col: 0xf2c53d, noMine: true },           // D183：右键显示昼夜时刻与月相
   [IT_RABBIT_RAW]: { name: '生兔肉', en: 'Raw Rabbit', kind: 'rabbitRaw', col: 0xd8a898, noMine: true, food: 3, sat: 1.8 },
   [IT_RABBIT_COOKED]: { name: '熟兔肉', en: 'Cooked Rabbit', kind: 'rabbitCooked', col: 0xb87848, noMine: true, food: 5, sat: 6 },
   [IT_PHANTOM_MEMBRANE]: { name: '幻翼膜', en: 'Phantom Membrane', kind: 'phantomMembrane', col: 0xb8c8d8, noMine: true },
