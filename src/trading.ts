@@ -265,9 +265,13 @@ export const TIERED_TRADES: Record<Profession, Trade[][]> = {
 export const PRICE_MULTIPLIER = 0.05;
 /** 需求驱动的价格（官方：只作用于第一件付出物品；价格下限 1、上限堆叠上限）。
  *  简化：需求由成交次数累积、每日补货减半（官方公式含 -2×库存初值，见 alignment 边界）。 */
-export function tradePrice(base: number, demand: number): number {
+/* —— D178/D181 村庄英雄折扣：面板打开时由 interaction 注入（raid.currentHeroDiscount）。
+ * trading 保持零浏览器依赖（契约 node 直跑），因此用注入而不是 import effects。 —— */
+let tradeDiscountValue = 0;
+export function setTradeDiscount(d: number): void { tradeDiscountValue = Math.max(0, Math.min(0.9, d)); }
+export function tradePrice(base: number, demand: number, discount = tradeDiscountValue): number {
   const d = Math.max(0, Math.min(64, Math.floor(demand)));
-  const price = Math.floor(base * (1 + PRICE_MULTIPLIER * d));
+  const price = Math.floor(base * (1 + PRICE_MULTIPLIER * d) * (1 - discount));
   return Math.max(1, Math.min(maxStackFor(IT_EMERALD), price));
 }
 

@@ -128,6 +128,7 @@ export interface Mob {
   strafeDir?: number;           // D164 骷髅走位：当前横移方向（±1）
   strafeYaw?: number;           // D164 骷髅走位：横移方向角（movement 用；模型朝向不变）
   variant?: number;             // D166 猫：花色序号（由 home 推导，不落档）
+  raider?: boolean;             // D175 袭击者（袭击波次生成；进度统计与村民近战压力）
   helmetTier?: number;          // D173/D174 官方装备生成：头盔档位 0..3（0=无 1=铁 2=金 3=钻石；快照 flags bit5-6）
   helmetMesh?: THREE.Mesh;      // 头盔盒（模型池共享，applyHelmet 按档位显示/染色）
   helmetMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color }; // 头盔盒材质条目
@@ -1288,6 +1289,11 @@ export function updateMobs(dt: number) {
         if (m.helmetTier && !m.baby && Math.random() < 0.085 + 0.01 * looting) {
           const hi = HELMET_ITEM_OF_TIER[m.helmetTier] ?? 0;
           if (hi) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, hi);
+        }
+        // D175 官方 Bad Omen：击杀掠夺者巡逻队长获得不祥之兆（raid.ts 经全局钩子注册，避免循环导入）
+        if (m.type === 'pillager' && m.captain) {
+          const cb = (globalThis as Record<string, unknown>).__raidOnCaptainKilled as (() => void) | undefined; // D175 杀队长 → 不祥之兆
+          if (cb) cb();
         }
           disposeMob(m);
           mobs.splice(i, 1);

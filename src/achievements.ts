@@ -42,6 +42,7 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'returnToSender', zh: '物归原主', en: 'Return to Sender' },
   { id: 'pathfinder', zh: '寻路者', en: 'Pathfinder' },
   { id: 'overpowered', zh: '不得了', en: 'Overpowered' },
+  { id: 'raidWinner', zh: '村庄守护者', en: 'Raid Winner' }, // D180 袭击胜利（R6-C）
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -107,6 +108,9 @@ export function achvTippedHit(): void { unlock('tippedBolt'); }
 export function achvLoyaltyReturn(): void { unlock('returnToSender'); }
 export function achvExplorerMap(): void { unlock('pathfinder'); }
 export function achvEnchApple(): void { unlock('overpowered'); }
+// —— 第六轮 R6-C ——
+/** 袭击胜利（raid.victory 结算）。 */
+export function achvRaidWin(): void { unlock('raidWinner'); }
 
 /** 测试钩子：清空解锁状态。 */
 export function resetAchievements(): void { unlocked.clear(); }

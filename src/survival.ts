@@ -188,6 +188,8 @@ const EFFECT_SPRITES: Record<string, { map: string[]; col: string }> = {
   absorption: { map: ['.XXXXX.', 'XX..XXX', 'XX..XXX', '.XXXXX.', '..XXX..', '...X...'], col: '#f2c53d' },
   hunger: { map: ['....XX.', '...XXX.', '..XXX..', '.XXX...', 'BXX....', 'BB.....'], col: '#c07a2a' },
   weakness: { map: ['XXXXXX.', 'XXXXXXX', 'XXX..XX', 'XXX..XX', 'XXXXXXX', '.XXXXX.'], col: '#7a828c' },
+  badOmen: { map: ['XX..XX.', '.X..X..', '..XX...', '.X..X..', 'XX..XX.', '......X'], col: '#b0a030' },   // D175 不祥之兆（双角）
+  heroVillage: { map: ['.XXXX.', 'XXXXXX', 'XX.XXX', 'XXXXXX', '.XXXX.', '..XX..'], col: '#f2c53d' },  // D178 村庄英雄（金盾）
 };
 const heartFull = makePixIcon(HEART_MAP, { X: '#e83a3a' });
 const heartEmpty = makePixIcon(HEART_MAP, { X: '#3f3f3f' });

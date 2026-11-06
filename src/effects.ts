@@ -49,6 +49,13 @@ export function addEffect(id: string, seconds: number, amp = 0) {
   markSaveDirty(); // 效果增删要落档（重载不再清空）
 }
 
+/** 移除单个效果（D175 袭击：触发后不祥之兆消失）。不存在时静默。 */
+export function removeEffect(id: string) {
+  const i = activeEffects.findIndex(e => e.id === id);
+  if (i >= 0) activeEffects.splice(i, 1);
+  markSaveDirty();
+}
+
 export function clearEffects() {
   activeEffects.length = 0;
   absorption = 0;

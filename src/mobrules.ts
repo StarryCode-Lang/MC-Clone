@@ -559,3 +559,53 @@ export function rollHelmetTier(regional: number, random: () => number): number {
 export const HELMET_ITEM_OF_TIER: readonly number[] = [0, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET];
 /** 头盔盒的程序化配色（铁/金/钻石）。 */
 export const HELMET_COLOR_OF_TIER: readonly number[] = [0, 0xd8d8d8, 0xf2c53d, 0x4aedd9];
+
+/* ---------------- 第六轮 R6-C（D175–180）袭击系统 ---------------- */
+/* 官方口径（minecraft.wiki/w/Raid、/w/Bad_Omen、/w/Hero_of_the_Village，2026-11 对拍近似）：
+ * - 不祥之兆（Bad Omen）：击杀巡逻队长获得；等级 I–V（每杀一位在队内的队长 +1）；
+ *   带着不祥之兆进入村庄即触发袭击（本项目：村庄中心 48 格半径）。
+ * - 波次：数量随不祥之兆等级与难度增长；本项目每波 3+level（第 2 波起 +1）、
+ *   level ≥ 2 的第 2 波起混入女巫；总波数 = 1 + level。
+ * - 村庄英雄（Hero of the Village）：袭击胜利后获得，等级 = 不祥之兆等级，时长 40 分钟；
+ *   交易折扣每级 5%（封顶 20%，官方按条目 reputations 简化）。 */
+
+export const RAID = {
+  triggerRadius: 48,        // 带不祥之兆进村触发的半径（村庄中心）
+  interWaveSeconds: 10,     // 波间休整（秒）
+  waveBase: 3,              // 每波基础掠夺者数
+  witchFromLevel: 2,        // 不祥之兆 ≥2 且第 2 波起加女巫
+  heroSeconds: 2400,        // 村庄英雄时长（官方 40 分钟）
+  heroDiscountPerLevel: 0.05, // 每级交易折扣 5%（封顶 20%）
+  maxLevel: 5,              // 不祥之兆 / 村庄英雄上限（官方 I–V）
+  badOmenSeconds: 6000,     // 不祥之兆时长（官方 100 分钟近似）
+  raiderMelee: 2,           // 袭击者对村民的近战伤害（官方掠夺者不近战，本项目简化压力源）
+  raiderMeleeCooldown: 1.2, // 袭击者近战间隔（秒）
+  failRadius: 64,           // 村庄失守判定半径（该半径内无村民 → 袭击失败）
+} as const;
+
+/** 波次构成（纯函数）：第 wave 波（1 起）的袭击者类型序列。 */
+export function raidWaveComposition(level: number, wave: number): string[] {
+  const lv = Math.max(1, Math.min(RAID.maxLevel, Math.trunc(level)));
+  const w = Math.max(1, Math.trunc(wave));
+  const n = RAID.waveBase + (lv - 1) + (w > 1 ? 1 : 0);
+  const out: string[] = [];
+  for (let i = 0; i < n; i++) out.push('pillager');
+  if (lv >= RAID.witchFromLevel && w >= 2) out.push('witch');
+  return out;
+}
+/** 袭击总波数 = 1 + 不祥之兆等级（官方波次随等级/难度增长，这里取线性近似）。 */
+export function raidWaveCount(level: number): number {
+  return 1 + Math.max(1, Math.min(RAID.maxLevel, Math.trunc(level)));
+}
+/** 点位是否在袭击区域内（进度与失败判定共用）。 */
+export function inRaidArea(px: number, pz: number, cx: number, cz: number, r: number = RAID.triggerRadius): boolean {
+  return Math.hypot(px - cx, pz - cz) <= r;
+}
+/** 村庄英雄交易折扣（D181）：等级 1..5 → 每级 5%，封顶 20%（官方 Hero of the Village 简化）。 */
+export function heroDiscount(level: number): number {
+  return Math.min(0.2, Math.max(0, Math.trunc(level)) * RAID.heroDiscountPerLevel);
+}
+/** 罗马数字等级文案（I–V；越界钳到 V）。 */
+export function romanLevel(level: number): string {
+  return ['I', 'II', 'III', 'IV', 'V'][Math.max(0, Math.min(4, Math.trunc(level) - 1))];
+}

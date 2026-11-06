@@ -17,7 +17,8 @@ import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, IT_FIREWORK_ROCKET, CRAFTING_TA
   isRedstoneDetail, isRedstoneTorch, isLever, isButton, isRedstoneLamp } from './blocks';
 import { getBlock, setBlock } from './world';
 import { pressButton, toggleLever } from './redstone';
-import { openTrading } from './trading';
+import { openTrading, setTradeDiscount } from './trading';
+import { currentHeroDiscount } from './raid';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
 import { spawnArrow, spawnProj, burst, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
 import { player, keys } from './player';
@@ -796,6 +797,7 @@ export function updateInteraction(dt: number) {
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && mobT.type === 'villager') {
         // 右键村民：打开交易面板（Day13；职业与交易表由出生锚点推导，读档不变）
+        setTradeDiscount(currentHeroDiscount()); // D178/D181 村庄英雄交易折扣（袭击胜利效果）
         openTrading(villagerTradeSeed(mobT));
         placeTimer = 0.45;
       }
