@@ -38,6 +38,7 @@ const steps = [
   ['R6-A 生物行为契约（D163-168）', 'node', ['test/contracts/batch6a.ts']],
   ['R6-B 战斗与装备契约（D169-174）', 'node', ['test/contracts/batch6b.ts']],
   ['R6-C 袭击系统契约（D175-180）', 'node', ['test/contracts/batch6c.ts']],
+  ['R7-A 钓鱼与药水契约（D193-198）', 'node', ['test/contracts/batch7a.ts']],
   ['物品转移与合成事务', 'node', ['tools/stack_ops_test.mjs']],
   ['存档事务与并发修订', 'node', ['tools/save_transaction_test.mjs']],
   ['存档编解码与校验', 'node', ['tools/save_roundtrip_test.mjs']],

@@ -38,7 +38,7 @@ const SUMMONABLE: ReadonlySet<string> = new Set([
   'wolf', 'irongolem', 'spider', 'phantom', 'cat', 'pillager',
 ]);
 /** /effect 可用的效果 id（清除走 /effect clear）。 */
-const EFFECT_IDS: ReadonlySet<string> = new Set(['poison', 'regeneration', 'absorption', 'hunger', 'speed', 'strength', 'weakness', 'badOmen', 'heroVillage']);
+const EFFECT_IDS: ReadonlySet<string> = new Set(['poison', 'regeneration', 'absorption', 'hunger', 'speed', 'strength', 'weakness', 'badOmen', 'heroVillage', 'nausea', 'waterBreathing', 'nightVision']);
 
 /* —— 家点存档钩子（save.ts 经全局钩子调用，避免 save→commands 的循环依赖）—— */
 function serializeHome(): [number, number, number] | undefined {

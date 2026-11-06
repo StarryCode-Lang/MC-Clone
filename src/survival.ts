@@ -190,6 +190,9 @@ const EFFECT_SPRITES: Record<string, { map: string[]; col: string }> = {
   weakness: { map: ['XXXXXX.', 'XXXXXXX', 'XXX..XX', 'XXX..XX', 'XXXXXXX', '.XXXXX.'], col: '#7a828c' },
   badOmen: { map: ['XX..XX.', '.X..X..', '..XX...', '.X..X..', 'XX..XX.', '......X'], col: '#b0a030' },   // D175 不祥之兆（双角）
   heroVillage: { map: ['.XXXX.', 'XXXXXX', 'XX.XXX', 'XXXXXX', '.XXXX.', '..XX..'], col: '#f2c53d' },  // D178 村庄英雄（金盾）
+  nausea: { map: ['.XXXX.', 'XX..XX', 'X.XX.X', 'X.XX.X', 'XX..XX', '.XXXX.'], col: '#3a7d44' },      // D196 反胃（螺旋）
+  waterBreathing: { map: ['..XXX..', '.XXXXX.', 'XX.X.XX', 'XX...XX', '.XXXXX.', '..XXX..'], col: '#2a5ac8' }, // D197 水肺（气泡）
+  nightVision: { map: ['XX..XX.', 'XXXXXX.', 'XXX..XX', 'XXX..XX', 'XXXXXX.', 'XX..XX.'], col: '#1a1a8a' },   // D198 夜视（眼）
 };
 const heartFull = makePixIcon(HEART_MAP, { X: '#e83a3a' });
 const heartEmpty = makePixIcon(HEART_MAP, { X: '#3f3f3f' });

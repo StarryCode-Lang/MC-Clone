@@ -9,7 +9,7 @@
  * 与 brew_rules / redstone_rules / mobrules 同层：interaction 只负责抛竿计时与掉落，
  * 数值与掷骰在这里，node 契约测试可直接加载。
  */
-import { IT_BONE, IT_BOOK, IT_BOW, IT_COD, IT_DISC, IT_ENCH_BOOK, IT_FLESH, IT_LEATHER, IT_ROD, IT_SADDLE, IT_STICK, IT_STRING, IT_TRIDENT } from './blocks';
+import { IT_BONE, IT_BOOK, IT_BOW, IT_COD, IT_DISC, IT_ENCH_BOOK, IT_FLESH, IT_LEATHER, IT_PUFFERFISH, IT_ROD, IT_SADDLE, IT_SALMON, IT_STICK, IT_STRING, IT_TRIDENT, IT_TROPICAL_FISH } from './blocks';
 
 /** 基础等待下限 / 上限（秒）。 */
 export const FISH_WAIT_MIN = 5, FISH_WAIT_MAX = 30;
@@ -53,6 +53,11 @@ export const FISHING_TREASURE_WEIGHTS: ReadonlyArray<readonly [number, number]> 
   [IT_SADDLE, 2], [IT_DISC, 2], [IT_TRIDENT, 2], [IT_BOOK, 1],
 ];
 
+/** D193-195 官方 Fish 档内部分布（/w/Fishing Java loot）：鳕鱼 60% / 鲑鱼 25% / 河豚 13% / 热带鱼 2%。 */
+export const FISH_WEIGHTS: ReadonlyArray<readonly [number, number]> = [
+  [IT_COD, 60], [IT_SALMON, 25], [IT_PUFFERFISH, 13], [IT_TROPICAL_FISH, 2],
+];
+
 /** 按档位从池里取一件（random 与档位判定分开调用，便于测试注入序列）。 */
 export function fishingItem(tier: FishingTier, random: () => number = Math.random): number {
   if (tier === 'treasure') {
@@ -61,5 +66,8 @@ export function fishingItem(tier: FishingTier, random: () => number = Math.rando
     return IT_BOOK;
   }
   if (tier === 'junk') return FISHING_JUNK[Math.floor(random() * FISHING_JUNK.length) % FISHING_JUNK.length];
-  return IT_COD; // 本项目只有鳕鱼（无鲑鱼/河豚/热带鱼，边界见 alignment）
+  // R7-A：四鱼加权（官方 Fish 档内部分布，见 FISH_WEIGHTS）
+  let r = random() * FISH_WEIGHTS.reduce((a, x) => a + x[1], 0);
+  for (const [t, w] of FISH_WEIGHTS) if ((r -= w) < 0) return t;
+  return IT_COD;
 }

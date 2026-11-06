@@ -260,9 +260,13 @@ export function physicsStep(dt: number) {
     }
     if (player.onGround) _setFallDist(0);
     if (player.headInWater) {
-      // 水下呼吸（Respiration）：氧气时长 = 1.5s × (1 + 等级)（官方每级延长 15s）
-      player.air = Math.max(0, player.air - dt / (1.5 * respirationFactor(respirationLevel())));
-      if (player.air <= 0) { _setDrownT(drownT + dt); if (drownT > 1) { _setDrownT(0); damage(1, 'causeDrown'); } }
+      // D197 官方 Water Breathing：「The oxygen bar does not decrease when underwater」
+      if (effectRemaining('waterBreathing') > 0) { player.air = 10; _setDrownT(0); }
+      else {
+        // 水下呼吸（Respiration）：氧气时长 = 1.5s × (1 + 等级)（官方每级延长 15s）
+        player.air = Math.max(0, player.air - dt / (1.5 * respirationFactor(respirationLevel())));
+        if (player.air <= 0) { _setDrownT(drownT + dt); if (drownT > 1) { _setDrownT(0); damage(1, 'causeDrown'); } }
+      }
     } else { player.air = Math.min(10, player.air + dt * 4); _setDrownT(0); }
     // 熔岩灼烧：站入（脚下 0.4 格）或站在熔岩面上（y-0.1 格）时周期性掉血（复用溺水/摔落的计周期伤害模式）
     if (feetB === LAVA || underB === LAVA) {

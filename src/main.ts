@@ -26,7 +26,8 @@ import { showToast } from './creative';
 import { camDir, updateInteraction } from './interaction';
 import { updateFurnaces } from './furnace';
 import { updateBrews, refreshBrewPanel } from './brew';
-import { updateEffects } from './effects';
+import { effectRemaining, updateEffects } from './effects';
+import { uNightVision } from './mesher_materials';
 import { updateXpUI } from './experience';
 import { updateChestLid } from './chest_lid';
 import { updateFluid } from './fluid';
@@ -136,6 +137,9 @@ function animate() {
   cloudMat.color.setScalar((0.35 + 0.65 * dayF) * (1 - wCur.gray * 0.4));
   cloudMat.opacity = wCur.cloudO * 0.85;
   uTimeUniform.value = now;
+  uNightVision.value = effectRemaining('nightVision') > 0 ? 1 : 0; // D198 夜视地板
+  // D196 官方 Nausea：屏幕轻微摇摆（程序化近似；不改移动/判定）
+  camera.rotation.z = effectRemaining('nausea') > 0 ? Math.sin(now * 2.2) * 0.035 : 0;
   stars.material.opacity = (1 - dayF) * 0.85;
   stars.visible = dayF < 0.98;
   stars.rotation.y += dt * 0.008;

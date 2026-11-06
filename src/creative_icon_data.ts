@@ -616,6 +616,19 @@ ITEM_MAPS.expBottle = ITEM_MAPS.bucket;
 ITEM_MAPS.goldNugget = ITEM_MAPS.ingot;      // 金粒复用锭轮廓（小锭金色，ITEM_TONES 配色）
 ITEM_MAPS.explorerMap = ITEM_MAPS.book;      // 探险家地图复用书轮廓（羊皮黄配色）
 // R6-D（D182/183）：指南针（铁环 + 红针）/ 时钟（金环 + 表盘）
+// R7-A（D193-198）：四鱼复用鱼形轮廓，配色区分；药水复用桶形（与既有药水一致）
+ITEM_MAPS.fishSalmon = ITEM_MAPS.fish;
+ITEM_MAPS.fishSalmonCooked = ITEM_MAPS.fish;
+ITEM_MAPS.fishPuffer = ITEM_MAPS.fish;
+ITEM_MAPS.fishTropical = ITEM_MAPS.fish;
+ITEM_MAPS.potionWaterBreathing = ITEM_MAPS.bucket;
+ITEM_MAPS.potionWaterBreathingExt = ITEM_MAPS.bucket;
+ITEM_MAPS.potionNightVision = ITEM_MAPS.bucket;
+ITEM_MAPS.potionNightVisionExt = ITEM_MAPS.bucket;
+ITEM_MAPS.splashWaterBreathing = ITEM_MAPS.bucket;
+ITEM_MAPS.splashWaterBreathingExt = ITEM_MAPS.bucket;
+ITEM_MAPS.splashNightVision = ITEM_MAPS.bucket;
+ITEM_MAPS.splashNightVisionExt = ITEM_MAPS.bucket;
 ITEM_MAPS.compass = [
   '............',
   '...XXXXXX...',
@@ -849,6 +862,12 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   egg: { X: '#e8dcc8', x: '#f8f0e0' },
   pearl: { X: '#2a8a7a', x: '#5ad0b8', K: '#123c38' },
   compass: { X: '#b8b8b8', x: '#e8e8e8', W: '#e04040', K: '#3a3a44' }, // R6-D 指南针（铁环/红北针）
+  fishSalmon: { X: '#b44a3a', x: '#d8705a', K: '#7a2a1a' },            // R7-A 鲑鱼
+  fishSalmonCooked: { X: '#c86a4a', x: '#e8a07a', K: '#8a3a2a' },      // 熟鲑鱼
+  fishPuffer: { X: '#e8c04a', x: '#f8e090', K: '#a8842a' },            // 河豚
+  fishTropical: { X: '#5ac8c8', x: '#8ae8e8', K: '#2a8888' },          // 热带鱼
+  potionWaterBreathing: { X: '#2a5ac8', x: '#5a8ae8', W: '#e8e8f8' },  // 水肺
+  potionNightVision: { X: '#1a1a6a', x: '#3a3a9a', W: '#c8c8f8' },     // 夜视
   clock: { X: '#f2c53d', x: '#7cafc6', W: '#f8f4e8', K: '#303038' },   // R6-D 时钟（金环/昼面/时针）
   feather: { X: '#f0f0f0', x: '#ffffff', G: '#8a8a8a' },
   shears: { X: '#d8d8d8', H: '#d84848' },

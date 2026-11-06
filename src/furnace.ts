@@ -7,7 +7,7 @@ import { IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER } from './blocks';
  * 燃烧中炉口发光并发出 13 级方块光（切换方块 ID，见 syncFurnaceLit）；产出格只取不放。
  */
 import { T } from './config';
-import { BOOKSHELF, CHEST, COBBLE, COPPER_ORE, CRAFTING_TABLE, GLASS, GOLD_ORE, IRON_ORE, furnaceFrontDir, IT_BEEF_RAW, IT_BOW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_CROSSBOW, IT_GOLD_INGOT, IT_HOE_W, IT_IRON_INGOT, IT_PICK_W, IT_PORK_RAW, IT_PORKCHOP, IT_RABBIT_COOKED, IT_RABBIT_RAW, IT_ROD, IT_SHOVEL_W, IT_SWORD_W, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE, IT_POTATO, IT_BAKED_POTATO, IT_MUTTON_RAW, IT_MUTTON_COOKED, IT_CHICKEN_RAW, IT_CHICKEN_COOKED, furnaceLitOf, furnaceUnlitOf, isFurnace, isLitFurnace } from './blocks';
+import { BOOKSHELF, CHEST, COBBLE, IT_SALMON, IT_SALMON_COOKED, COPPER_ORE, CRAFTING_TABLE, GLASS, GOLD_ORE, IRON_ORE, furnaceFrontDir, IT_BEEF_RAW, IT_BOW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_CROSSBOW, IT_GOLD_INGOT, IT_HOE_W, IT_IRON_INGOT, IT_PICK_W, IT_PORK_RAW, IT_PORKCHOP, IT_RABBIT_COOKED, IT_RABBIT_RAW, IT_ROD, IT_SHOVEL_W, IT_SWORD_W, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE, IT_POTATO, IT_BAKED_POTATO, IT_MUTTON_RAW, IT_MUTTON_COOKED, IT_CHICKEN_RAW, IT_CHICKEN_COOKED, furnaceLitOf, furnaceUnlitOf, isFurnace, isLitFurnace } from './blocks';
 import { chunks, ckey, getBlock, setBlock } from './world';
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { iconFor } from './creative';
@@ -38,6 +38,8 @@ const SMELTS = new Map<number, number>([
   [IT_RABBIT_RAW, IT_RABBIT_COOKED], // D135：生兔肉 → 熟兔肉（官方）
   [IT_BEEF_RAW, IT_STEAK],    // 生牛肉 → 牛排
   [IT_COD, IT_COD_COOKED],    // 鳕鱼 → 烤鳕鱼
+  [IT_SALMON, IT_SALMON_COOKED], // D193 生鲑鱼 → 熟鲑鱼（官方炉方）
+  [IT_SALMON, IT_SALMON_COOKED], // D193 生鲑鱼 → 熟鲑鱼（官方炉方）
   [IT_POTATO, IT_BAKED_POTATO], // 马铃薯 → 烤马铃薯（官方炉方）
   [IT_MUTTON_RAW, IT_MUTTON_COOKED],   // 生羊肉 → 熟羊肉
   [IT_CHICKEN_RAW, IT_CHICKEN_COOKED], // 生鸡肉 → 熟鸡肉

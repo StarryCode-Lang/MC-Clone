@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
-import { attribute, clamp, float, fract, max, min, positionLocal, positionWorld, sin, cos, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
+import { attribute, clamp, float, fract, mix, max, min, positionLocal, positionWorld, sin, cos, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
 import { atlasTex } from './atlas';
 import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
 
@@ -11,6 +11,8 @@ export const uDayUniform = uniform(new THREE.Color(1, 1, 1));
 const _lightArr = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0));
 export const uLightsUniform = { value: _lightArr, node: uniformArray(_lightArr, 'vec4') };
 export const uTimeUniform = uniform(0);
+/** R7-A D198 夜视：生效时把地形最低亮度地板从 0.045 抬到 0.62（官方「light level 15」的近似）。 */
+export const uNightVision = uniform(0);
 
 const shadeA = attribute('shade');
 const skylA = attribute('skyl');
@@ -31,7 +33,8 @@ function terrainLight(skyv: LightNode, blockv: LightNode, dynLights: boolean) {
     }
   }
   let light = max(skyv, torch);
-  light = max(light, vec3(0.045));
+  // D198 夜视：地板按 uNightVision 在 0.045 → 0.62 之间抬升（不改变方块光/天空光本身）
+  light = max(light, mix(vec3(0.045), vec3(0.62), uNightVision));
   light = min(light, vec3(1.22));
   return light;
 }
