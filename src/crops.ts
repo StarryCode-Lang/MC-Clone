@@ -227,7 +227,9 @@ function randomTickCrops(): void {
   if (n === 0) { cropArr = []; cropCursor = 0; cropDirty = false; return; }
   if (cropDirty) { cropArr = Array.from(crops); cropCursor = 0; cropDirty = false; }
   const budget = Math.min(n, CROP_TICK_BUDGET);
-  const pTick = (RANDOM_TICKS_PER_SECTION / SECTION_VOLUME) * (n / budget);
+  // R8-B D234 官方 randomTickSpeed：倍率挂 gamerule（默认 1 = 官方 3/4096；0 = 停止生长）
+  const rts = Math.max(0, Math.min(4096, ((globalThis as Record<string, unknown>).__randomTickSpeed as number | undefined) ?? 1));
+  const pTick = (RANDOM_TICKS_PER_SECTION / SECTION_VOLUME) * (n / budget) * rts;
   for (let i = 0; i < budget; i++) {
     const k = cropArr[(cropCursor + i) % n];
     if (k === undefined) continue; // 本 tick 内集合已重建，尾部索引留到下一 tick

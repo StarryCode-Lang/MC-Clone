@@ -5,7 +5,7 @@
  *  - 命令条是模块自建 DOM（不进 index.html），Esc / 失焦关闭；执行结果走 showToast。
  *  - 仅单人本地：无权限体系（官方 Cheat Switch 语义省略）。
  */
-import { T, SEED, _setDayTime, creative, _setCreative, dead } from './config';
+import { T, SEED, _setDayTime, creative, _setCreative, dead, dayTime, dayCount } from './config';
 import { player } from './player';
 import { ITEMS, isItem, nameOf } from './blocks';
 import { addItem, selIdx, slots } from './inventory';
@@ -30,7 +30,7 @@ export function getHomePos(): { x: number; y: number; z: number } | null { retur
 /** 全部命令名（Tab 补全与 /help 的唯一来源）。 */
 const COMMANDS: readonly string[] = [
   'help', 'stats', 'feed', 'day', 'night', 'gamerule', 'time', 'gamemode', 'tp', 'weather', 'xp', 'give',
-  'kill', 'heal', 'enchant', 'seed', 'difficulty', 'summon', 'effect', 'sethome', 'home', 'locate', 'title',
+  'kill', 'heal', 'enchant', 'seed', 'difficulty', 'summon', 'effect', 'sethome', 'home', 'locate', 'title', 'say',
 ];
 /** 可召唤的生物（含第三轮新增；坐标可选，缺省玩家位置）。 */
 const SUMMONABLE: ReadonlySet<string> = new Set([
@@ -85,7 +85,8 @@ function num(s: string | undefined): number | null {
 export function executeCommand(line: string): CmdResult {
   const p = parseCommand(line);
   if (!p) return { ok: false, msg: T('cmdUnknown').replace('{0}', line) };
-  const { cmd, args } = p;
+  const { cmd, args: args0 } = p;
+  let args = args0; // R8-B D229：/effect 首参选择器剥离需要重绑
   if (cmd === 'help') return { ok: true, msg: T('cmdHelp') };
   if (cmd === 'stats') return { ok: true, msg: statsText() };
   if (cmd === 'feed') {
@@ -97,6 +98,13 @@ export function executeCommand(line: string): CmdResult {
   if (cmd === 'night') { _setDayTime(13000); return { ok: true, msg: 'time = 13000' }; }
   if (cmd === 'gamerule') {
     const key = args[0] ?? '';
+    // R8-B D234 官方 randomTickSpeed：作物随机刻倍率（0 = 停止生长，默认 1；数值型规则不入档）
+    if (key === 'randomTickSpeed') {
+      const v = num(args[1]) ?? 1;
+      if (v < 0 || v > 4096) return { ok: false, msg: T('cmdHelp') };
+      (globalThis as Record<string, unknown>).__randomTickSpeed = v;
+      return { ok: true, msg: `randomTickSpeed = ${v}` };
+    }
     const val = (args[1] ?? '').toLowerCase();
     if ((key !== 'keepInventory' && key !== 'doDaylightCycle' && key !== 'doMobSpawning') || (val !== 'true' && val !== 'false')) return { ok: false, msg: T('cmdHelp') };
     gameRules[key as 'keepInventory' | 'doDaylightCycle' | 'doMobSpawning'] = val === 'true';
@@ -108,6 +116,14 @@ export function executeCommand(line: string): CmdResult {
     const alias: Record<string, number> = { day: 1000, noon: 6000, sunset: 12000, night: 13000, midnight: 18000, sunrise: 23000 };
     const a = alias[(args[1] ?? '').toLowerCase()];
     const v = a !== undefined ? a : num(args[1]);
+    // R8-B D232 官方 /time query daytime|day|gametime
+    if (args[0] === 'query') {
+      const q = (args[1] ?? '').toLowerCase();
+      if (q === 'daytime') return { ok: true, msg: `daytime = ${Math.floor(dayTime % 24000)}` };
+      if (q === 'day') return { ok: true, msg: `day = ${dayCount + 1}` };
+      if (q === 'gametime') return { ok: true, msg: `gametime = ${(dayCount + 1) * 24000 + Math.floor(dayTime % 24000)}` };
+      return { ok: false, msg: T('cmdHelp') };
+    }
     if (args[0] !== 'set' || v === null || v < 0 || v > 24000) return { ok: false, msg: T('cmdHelp') };
     _setDayTime(v);
     return { ok: true, msg: `time = ${v}` };
@@ -121,15 +137,22 @@ export function executeCommand(line: string): CmdResult {
     return { ok: true, msg: 'gamemode = ' + norm };
   }
   if (cmd === 'tp') {
-    const x = num(args[0]), y = num(args[1]), z = num(args[2]);
+    // R8-B D230 官方相对坐标：~ / ~5 / ~-3（相对当前分量），绝对值混用合法
+    const rel = (tok: string | undefined, cur: number): number | null => {
+      if (tok === undefined) return null;
+      if (tok === '~') return cur;
+      if (tok.startsWith('~')) { const d = num(tok.slice(1)); return d === null ? null : cur + d; }
+      return num(tok);
+    };
+    const x = rel(args[0], player.pos.x), y = rel(args[1], player.pos.y), z = rel(args[2], player.pos.z);
     if (x === null || y === null || z === null || y < -64 || y > 512) return { ok: false, msg: T('cmdHelp') };
-    player.pos.set(x + 0.5, y, z + 0.5);
+    player.pos.set(Math.floor(x) + 0.5, y, Math.floor(z) + 0.5);
     player.vel.set(0, 0, 0);
-    return { ok: true, msg: `tp → ${x + 0.5} ${y} ${z + 0.5}` };
+    return { ok: true, msg: `tp → ${Math.floor(x) + 0.5} ${y} ${Math.floor(z) + 0.5}` };
   }
   if (cmd === 'weather') {
     const w = (args[0] ?? '').toLowerCase();
-    if (w !== 'clear' && w !== 'rain') return { ok: false, msg: T('cmdHelp') };
+    if (w !== 'clear' && w !== 'rain' && w !== 'thunder') return { ok: false, msg: T('cmdHelp') }; // R8-B D231 官方雷暴档
     _setWeather(w);
     return { ok: true, msg: `weather = ${w}` };
   }
@@ -147,8 +170,8 @@ export function executeCommand(line: string): CmdResult {
     while (left > 0) { if (!addItem(id)) break; left--; }
     return { ok: left < Math.floor(n), msg: left < Math.floor(n) ? `${nameOf(id)} ×${Math.floor(n) - left}` : T('cmdUnknown').replace('{0}', args[0] ?? '') };
   }
-  if (cmd === 'kill' && args[0] === '@e') {
-    // D142 官方 /kill @e：清除全部生物（含被动；掉落与经验按常规结算）
+  if (cmd === 'kill' && resolveSelector(args[0]) === 'entities') {
+    // D142 官方 /kill @e：清除全部生物（含被动；掉落与经验按常规结算）；R8-B D229 经选择器入口
     let n = 0;
     for (const m of mobs) if (m.dying === undefined) { killMob(m); n++; }
     return { ok: true, msg: 'kill @e → ' + n };
@@ -204,6 +227,8 @@ export function executeCommand(line: string): CmdResult {
     return { ok: true, msg: `summon ${type} @ ${sx} ${sz}` };
   }
   if (cmd === 'effect') {
+    // R8-B D229 官方 /effect <targets> <effect>：单人近似 —— 首参可为选择器（= 自己）
+    if (resolveSelector(args[0]) !== null) { args = args.slice(1); }
     const id = (args[0] ?? '').toLowerCase();
     if (id === 'clear') { clearEffects(); return { ok: true, msg: 'effect clear' }; }
     const sec = num(args[1]) ?? 30;
@@ -222,6 +247,13 @@ export function executeCommand(line: string): CmdResult {
     player.pos.set(homePos.x, homePos.y + 0.02, homePos.z);
     player.vel.set(0, 0, 0);
     return { ok: true, msg: `home → ${homePos.x.toFixed(0)} ${homePos.y.toFixed(0)} ${homePos.z.toFixed(0)}` };
+  }
+  if (cmd === 'say') {
+    // R8-B D233 官方 /say：<sender> 文本 广播（单人 = 自己）
+    const text = args.join(' ').trim();
+    if (!text) return { ok: false, msg: '/say <text>' };
+    showToast('<You> ' + text);
+    return { ok: true, msg: '<You> ' + text };
   }
   if (cmd === 'title') {
     // R8-A D228 /title：屏幕中央大标题（2.6s 渐隐），文本为全部参数拼接
@@ -253,7 +285,7 @@ const GAMEMODE_ARGS = ['survival', 'creative'];
 const WEATHER_ARGS = ['clear', 'rain'];
 const DIFFICULTY_ARGS = ['peaceful', 'easy', 'normal', 'hard'];
 const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon']; // R7-D D215 地牢可定位
-const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle'];
+const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle', 'randomTickSpeed']; // R8-B D234 作物随机刻倍率
 const BOOL_ARGS = ['true', 'false'];
 
 function argCandidates(cmd: string, argIndex: number): readonly string[] {
@@ -320,6 +352,15 @@ let bar: HTMLInputElement | null = null;
 export function cmdBarOpen(): boolean { return !!bar && bar.style.display === 'block'; }
 const cmdHistory: string[] = [];
 let histIdx = -1; // -1 = 输入态（未在翻历史）
+/* —— R8-B D229 官方 Target selectors（单人近似）：@s/@p/@a 都解析为玩家本人（单人游戏语义
+ *    等价），@e 仅 /kill 支持（清全场）。返回 null 表示选择器无效。 —— */
+export function resolveSelector(token: string | undefined): 'self' | 'entities' | null {
+  const s = (token ?? '').toLowerCase();
+  if (s === '@s' || s === '@p' || s === '@a') return 'self';
+  if (s === '@e') return 'entities';
+  return null;
+}
+
 /* —— R8-A D228 /title 大标题：屏幕中央渐隐文字（自包含 overlay，与 cmdBar 同型）—— */
 let titleEl: HTMLDivElement | null = null;
 let titleT = 0;
