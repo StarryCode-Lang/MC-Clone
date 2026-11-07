@@ -128,7 +128,7 @@ check(blockXp(B.LAPIS_ORE, () => 0.5) === 4, 'lapis ore XP mid roll 4');
 check(blockXp(B.STONE) === 0, 'plain stone gives no XP');
 
 /* —— 4. 世界生成：确定性 + 矿脉存在 + y 区间 —— */
-check(WORLDGEN_VERSION === 11, 'WORLDGEN_VERSION at 11 (v11: village farm diversification; v10: igloo + outpost + wreck)');
+check(WORLDGEN_VERSION === 12, 'WORLDGEN_VERSION at 12 (v12: dungeon cobweb enrichment)');
 setWorldGenContext(1337, false);
 const H = 512, SEA = 34;
 let total = 0, minY = Infinity, maxY = -Infinity;

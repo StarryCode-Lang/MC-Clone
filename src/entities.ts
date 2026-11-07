@@ -7,7 +7,7 @@ import { H, SEA, curBright, dead, dayCount, dayTime, restT, _setRestT } from './
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
 import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
-import { biomeAt, citadelCenter, heightAt, outpostCenter, villageNear, locateStructure } from './worldgen';
+import { biomeAt, citadelCenter, dungeonNear, heightAt, outpostCenter, villageNear, locateStructure } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
 import { camera, scene } from './render';
@@ -36,7 +36,7 @@ export function mobModelStats() {
 // —— 解耦 re-export：既有导入路径（'./entities'）保持不变 ——
 export { sheepWoolHex, applyShearedLook, serializeMobs, restoreMobs };
 import { blockLoot } from './mining';
-import { achvBreed, achvKill, achvGolemBuilt, achvPhantomKilled, achvTameWolf } from './achievements';
+import { achvBreed, achvDungeonFound, achvKill, achvGolemBuilt, achvPhantomKilled, achvTameWolf } from './achievements';
 import { explodeAt } from './explosion';
 import { bumpStat } from './stats';
 import { achvRide } from './achievements';
@@ -1492,6 +1492,12 @@ export function updateMobs(dt: number) {
       const x = home.x + Math.round(Math.cos(a) * d2), z = home.z + Math.round(Math.sin(a) * d2);
       const h = heightAt(x, z);
       if (!isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) spawnMobAt(x, z, 'cat', home);
+    }
+    // R7-D D216 官方 Dungeon 探索：接近地牢中心（水平 20 格内、垂直 12 格内）解锁成就
+    {
+      const dgn = dungeonNear(player.pos.x, player.pos.z);
+      if (dgn && Math.hypot(player.pos.x - dgn.x, player.pos.z - dgn.z) <= 20
+        && Math.abs(player.pos.y - (dgn.y ?? 0)) <= 12) achvDungeonFound();
     }
     // R7-C D205 官方 Squid：水中被动生物（海面小概率生成，上限 4）
     if (gameRules.doMobSpawning && Math.random() < 0.18 && mobs.filter(m => m.type === 'squid').length < 4) { // BISECT-DISABLED

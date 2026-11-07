@@ -225,7 +225,7 @@ export function executeCommand(line: string): CmdResult {
   }
   if (cmd === 'locate') {
     const kind = (args[0] ?? '').toLowerCase();
-    if (kind !== 'village' && kind !== 'igloo' && kind !== 'outpost' && kind !== 'wreck') return { ok: false, msg: T('cmdLocate') };
+    if (kind !== 'village' && kind !== 'igloo' && kind !== 'outpost' && kind !== 'wreck' && kind !== 'dungeon') return { ok: false, msg: T('cmdLocate') }; // R7-D D215
     const r = num(args[1]) ?? 8;
     if (r < 1 || r > 64) return { ok: false, msg: T('cmdLocate') };
     const hit = locateStructure(kind, Math.floor(player.pos.x), Math.floor(player.pos.z), r);
@@ -245,7 +245,7 @@ function setGamemode(v: boolean) {
 const GAMEMODE_ARGS = ['survival', 'creative'];
 const WEATHER_ARGS = ['clear', 'rain'];
 const DIFFICULTY_ARGS = ['peaceful', 'easy', 'normal', 'hard'];
-const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck'];
+const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon']; // R7-D D215 地牢可定位
 const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle'];
 const BOOL_ARGS = ['true', 'false'];
 

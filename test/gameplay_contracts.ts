@@ -609,7 +609,7 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
     check(!!B.ITEMS[id], `third-round item registered: ${id}`);
   }
   // 成就注册表扩展（+5 = 20 项）
-  check(ACH.ACHIEVEMENTS.length === 27, `27 achievements registered（R6-C raidWinner + R7-C channelingBolt） (got ${ACH.ACHIEVEMENTS.length})`);
+  check(ACH.ACHIEVEMENTS.length === 28, `28 achievements registered（R7-C channelingBolt + R7-D dungeonFound） (got ${ACH.ACHIEVEMENTS.length})`);
   // 统计新键
   ST.bumpStat('arrowsShot', 3); ST.bumpStat('shieldBlocks', 2); ST.bumpStat('fishCaught', 1);
   check(ST.stats.arrowsShot === 3 && ST.stats.shieldBlocks === 2 && ST.stats.fishCaught === 1, 'third-round stat keys count');

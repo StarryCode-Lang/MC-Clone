@@ -68,7 +68,7 @@ function blockAtGen(x: number, y: number, z: number): number {
 }
 
 /* ============ 1. 版本（D48）============ */
-check(M.wg.WORLDGEN_VERSION === 11, 'WORLDGEN_VERSION bumped 10 -> 11 for village farm diversification (D117)');
+check(M.wg.WORLDGEN_VERSION === 12, 'WORLDGEN_VERSION at 12 (R7-D dungeon cobweb enrichment; v11 farm diversification)');
 
 /* ============ 2. 丛林神庙门控 ============ */
 M.wg.setWorldGenContext(1337, false); // 自然世界

@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _setFantasyWorld } from './config';
-import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
+import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
@@ -406,6 +406,16 @@ function stampDungeon(data: Uint8Array, cx: number, cz: number, s: StructureCent
   set(s.x - 4, y0 + 1, s.z + 4, CHEST, true);
   set(s.x + 4, y0 + 1, s.z - 4, CHEST, true);
   set(s.x, y0 + 1, s.z, CANDLE, true);
+  // R7-D D211 官方 Dungeon：蛛网点缀（四角 + 随机墙面，官方地牢蜘蛛网风味）
+  set(s.x - 5, y0 + 1, s.z - 5, COBWEB, true);
+  set(s.x + 5, y0 + 1, s.z + 5, COBWEB, true);
+  set(s.x - 5, y0 + 1, s.z + 5, COBWEB, true);
+  set(s.x + 5, y0 + 1, s.z - 5, COBWEB, true);
+  for (let k = 0; k < 6; k++) {
+    const wx = s.x - 5 + ((hash2(s.x + k * 7, s.z - k * 3, SEED ^ 0xd2) * 11) | 0);
+    const wz = s.z - 5 + ((hash2(s.x - k * 5, s.z + k * 11, SEED ^ 0xd3) * 11) | 0);
+    set(wx, y0 + 1 + ((hash2(wx, wz, SEED ^ 0xd4) * 3) | 0), wz, COBWEB, true);
+  }
 }
 /* —— 金字塔（宏伟古代建筑，内藏隐藏宝室）—— */
 export function pyramidCenter(rx: number, rz: number): StructureCenter | null {
@@ -703,12 +713,27 @@ function stampWreck(data: Uint8Array, cx: number, cz: number, s: StructureCenter
 }
 
 /** 结构定位（D87 /locate 命令）：kind → 对应选址函数，在 radius 个区域格内取最近命中。 */
-export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck', fromX: number, fromZ: number, radius: number): [number, number] | null {
+/** R7-D D213 地牢就近扫描（村庄 3×3 邻域同型；地牢 cell 64）。 */
+export function dungeonNear(x: number, z: number): StructureCenter | null {
+  const cell = 64;
+  const rx = Math.floor(x / cell), rz = Math.floor(z / cell);
+  let best: StructureCenter | null = null;
+  let bestD = Infinity;
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const s = dungeonCenter(rx + dx, rz + dz);
+    if (!s) continue;
+    const d = Math.hypot(s.x - x, s.z - z);
+    if (d < bestD) { bestD = d; best = s; }
+  }
+  return best;
+}
+export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon', fromX: number, fromZ: number, radius: number): [number, number] | null {
   if (FANTASY_WORLD) return null; // 自然结构限定（奇观世界无村庄/雪屋/前哨站/沉船）
-  const cell = kind === 'wreck' ? 96 : 128;
+  const cell = kind === 'wreck' ? 96 : kind === 'dungeon' ? 64 : 128;
   const centerOf = kind === 'village' ? (r1: number, r2: number) => villageCenter(r1, r2)
     : kind === 'igloo' ? (r1: number, r2: number) => iglooCenter(r1, r2)
     : kind === 'outpost' ? (r1: number, r2: number) => outpostCenter(r1, r2)
+    : kind === 'dungeon' ? (r1: number, r2: number) => dungeonCenter(r1, r2)
     : (r1: number, r2: number) => wreckCenter(r1, r2);
   let best: [number, number] | null = null;
   let bestD = Infinity;

@@ -109,7 +109,7 @@ const { B, F, C, tileCell, tileUV, ATLAS_COLS, ATLAS_ROWS, GEN_IDS, WORLDGEN_VER
 let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
 
-check(WORLDGEN_VERSION === 11, 'WORLDGEN_VERSION at 11 (v11: village farm diversification; v10: igloo + outpost + wreck)');
+check(WORLDGEN_VERSION === 12, 'WORLDGEN_VERSION at 12 (v12: dungeon cobweb enrichment)');
 
 /* ============================================================
    1. waterHeightAt：层 → 高度（wiki Water #Height）
