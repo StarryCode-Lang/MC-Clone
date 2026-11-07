@@ -140,6 +140,8 @@ export interface Mob {
   strafeYaw?: number;           // D164 骷髅走位：横移方向角（movement 用；模型朝向不变）
   variant?: number;             // D166 猫：花色序号（由 home 推导，不落档）
   raider?: boolean;             // D175 袭击者（袭击波次生成；进度统计与村民近战压力）
+  suffAcc?: number;             // R7-C 鱿鱼：离水窒息累计
+  inkT?: number;                // R7-C 鱿鱼：喷墨冷却（受伤触发）
   helmetTier?: number;          // D173/D174 官方装备生成：头盔档位 0..3（0=无 1=铁 2=金 3=钻石；快照 flags bit5-6）
   helmetMesh?: THREE.Mesh;      // 头盔盒（模型池共享，applyHelmet 按档位显示/染色）
   helmetMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color }; // 头盔盒材质条目
@@ -152,7 +154,7 @@ let patrolT = 60; // D134 掠夺者巡逻队计时（秒）
  *  D68–73 新增：狼 野生 8（驯服 20，见 applyTameWolf）、猫 10、蜘蛛 16、幻翼 20、
  *  掠夺者 24、铁傀儡 100（官方各页信息框）。 */
 const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4,
-  wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3 };
+  wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10 }; // R7-C 官方 Squid 10 HP
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -880,6 +882,25 @@ export function updateMobs(dt: number) {
         }
       }
     }
+    // R7-C D205/D207 官方 Squid：离水窒息（每秒 1 点）+ 受伤喷墨（0.8s 冷却墨云粒子）
+    if (m.type === 'squid') {
+      const headB = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.4), Math.floor(m.pos.z));
+      if (headB !== WATER) {
+        m.suffAcc = (m.suffAcc ?? 0) + dt;
+        if (m.suffAcc > 1) {
+          m.suffAcc = 0; m.health -= 1; m.hurtT = 0.25;
+          if (m.health <= 0 && m.dying === undefined) killMob(m);
+        }
+      }
+      if (m.hurtT > 0.3) {
+        m.inkT = (m.inkT ?? 0) - dt;
+        if (m.inkT <= 0) {
+          m.inkT = 0.8;
+          burst(m.pos.x, m.pos.y + 0.5, m.pos.z, 0x1a2438);
+          burst(m.pos.x + 0.3, m.pos.y + 0.2, m.pos.z, 0x1a2438);
+        }
+      }
+    }
     // 雪傀儡雨天消融（官方 Snow Golem：露天雨中每秒 1 伤）
     if (m.type === 'snowgolem' && weather === 'rain' && wCur.rain > 0) {
       const rawL = getLightRaw(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.5), Math.floor(m.pos.z));
@@ -1471,6 +1492,16 @@ export function updateMobs(dt: number) {
       const x = home.x + Math.round(Math.cos(a) * d2), z = home.z + Math.round(Math.sin(a) * d2);
       const h = heightAt(x, z);
       if (!isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) spawnMobAt(x, z, 'cat', home);
+    }
+    // R7-C D205 官方 Squid：水中被动生物（海面小概率生成，上限 4）
+    if (gameRules.doMobSpawning && Math.random() < 0.18 && mobs.filter(m => m.type === 'squid').length < 4) {
+      const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 18;
+      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+      if (getBlock(x, SEA, z) === WATER && getBlock(x, SEA - 1, z) === WATER && getBlock(x, SEA + 1, z) === WATER) {
+        const sq = spawnMobAt(x, z, 'squid');
+        sq.pos.y = SEA + 0.4;
+        sq.group.position.set(sq.pos.x, sq.pos.y, sq.pos.z);
+      }
     }
     const animalCount = mobs.filter(m => m.type !== 'villager' && !m.hostile).length;
     if (animalCount < 8 && gameRules.doMobSpawning) {

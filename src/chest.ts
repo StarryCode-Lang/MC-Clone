@@ -5,7 +5,7 @@ import { biomeAt } from './worldgen';
  * 内容物按方块坐标存储（Map "x,y,z" → 27 格数组），由存档系统持久化。
  * 世界生成（巨构/村庄）的宝箱首次打开时按原有战利品表填充。
  */
-import { IT_APPLE, IT_MELON_SLICE, IT_FEATHER, IT_SNOWBALL, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_EXP_BOTTLE, IT_GAPPLE, IT_GOLD_NUGGET, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isBed, isChest, maxStackFor, OPAQUE } from './blocks';
+import { IT_APPLE, IT_COD, IT_INK_SAC, IT_MELON_SLICE, IT_FEATHER, IT_SNOWBALL, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_EXP_BOTTLE, IT_GAPPLE, IT_GOLD_NUGGET, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SALMON, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isBed, isChest, maxStackFor, OPAQUE } from './blocks';
 import { sameItem } from './enchants';
 import { getBlock } from './world';
 import { T } from './config';
@@ -115,6 +115,9 @@ function genLoot(arr: Array<Stack | null>, bx = 0, bz = 0) {
   // D118 战利品池扩展：金粒 / 经验瓶（官方结构战利品常见小件，各 1/3 概率）
   if (Math.random() < 1 / 3) put(IT_GOLD_NUGGET, 1 + (Math.random() * 3 | 0));
   if (Math.random() < 1 / 3) put(IT_EXP_BOTTLE, 1 + (Math.random() * 2 | 0));
+  // R7-C D208 官方 Shipwreck loot：鳕鱼/鲑鱼/墨囊（官方沉船大量产鱼；共享结构宝箱小件池近似）
+  if (Math.random() < 1 / 3) put(Math.random() < 0.6 ? IT_COD : IT_SALMON, 2 + (Math.random() * 3 | 0));
+  if (Math.random() < 1 / 4) put(IT_INK_SAC, 1 + (Math.random() * 2 | 0));
   // D146 官方结构战利品群系差异：雪原=雪球、丛林=西瓜片（官方雪屋/丛林神庙小件近似）
   const bio = biomeAt(bx, bz);
   if (bio === 'snow') put(IT_SNOWBALL, 2 + (Math.random() * 3 | 0));

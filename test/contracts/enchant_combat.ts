@@ -85,7 +85,7 @@ let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
 
 /* —— 1. 注册表 —— */
-check(E.ENCHANTS.length === 24, 'ENCHANTS registry has 8 original + 10 new + 2 D63 fishing rod + 3 D89 crossbow + 1 D104 trident loyalty entries');
+check(E.ENCHANTS.length === 25, 'ENCHANTS registry: 24 + 1 R7-C trident channeling entries');
 const def = (id: number) => E.enchantDef(id)!;
 check(def(E.ENCH_FIRE_ASPECT).max === 2 && def(E.ENCH_FIRE_ASPECT).key === 'fireAspect'
   && JSON.stringify(def(E.ENCH_FIRE_ASPECT).kinds) === JSON.stringify(['sword'])

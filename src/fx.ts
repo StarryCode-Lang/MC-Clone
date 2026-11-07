@@ -19,7 +19,8 @@ import { spawnOrbs } from './orbs'; // D113 经验瓶落地（与 entities 同�
 import { camDir } from './interaction';
 import { playNoise, playTone, sndHurt, sndMobAt } from './audio';
 import { damage } from './survival';
-import { achvLoyaltyReturn, achvTippedHit } from './achievements';
+import { achvChanneling, achvLoyaltyReturn, achvTippedHit } from './achievements';
+import { wCur } from './weather';
 
 
 /* ============================================================
@@ -285,6 +286,7 @@ interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg
   trailT?: number;
   /** D104 忠诚：>0 时命中/落方块后自动飞回玩家（官方 Loyalty，速度 12 + 2×等级）。 */
   loyalty?: number;
+  channeling?: number; // R7-C D209 引雷等级（0/1）
   returning?: boolean;
 }
 const arrows: Projectile[] = [];
@@ -362,7 +364,7 @@ export function fireworkFlight(payload?: number): number {
 }
 /* 投掷物：雪球=击退、鸡蛋=1/8 孵小鸡、末影珍珠=落点传送、喷溅=按 payload 落效果、烟花=垂直升空爆裂、
  * 三叉戟（D104）=8 伤害投掷，loyalty >0 时命中后自动飞回玩家（官方 Loyalty）。 */
-export function throwProj(kind: ProjectileKind, payload?: number, loyalty?: number) {
+export function throwProj(kind: ProjectileKind, payload?: number, loyalty?: number, channeling?: number) {
   const d = camDir();
   const m = acquireProjMesh(projMeshPool, PROJ_GEO, PROJ_MATS[kind]);
   m.position.set(player.pos.x + d.x * 0.7, player.pos.y + EYE - 0.05, player.pos.z + d.z * 0.7);
@@ -374,7 +376,7 @@ export function throwProj(kind: ProjectileKind, payload?: number, loyalty?: numb
       dmg: 0, life: fireworkFlight(payload), kind, payload, trailT: 0 });
   } else if (kind === 'trident') {
     // 官方 Trident：投掷初速略快于满蓄力弓（本项目 22）；伤害固定 8（近战同值）
-    arrows.push({ mesh: m, vx: d.x * 22, vy: d.y * 22 + 2.5, vz: d.z * 22, dmg: 8, life: 5, kind, loyalty });
+    arrows.push({ mesh: m, vx: d.x * 22, vy: d.y * 22 + 2.5, vz: d.z * 22, dmg: 8, life: 5, kind, loyalty, channeling });
   } else {
     arrows.push({ mesh: m, vx: d.x * 16, vy: d.y * 16 + 2.5, vz: d.z * 16, dmg: 0, life: 8, kind, payload });
   }
@@ -546,6 +548,16 @@ export function updateArrows(dt: number) {
               if (disc) {
                 spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_DISC);
                 if (m.charged) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.3, m.pos.z + 0.5, IT_DISC); // D127：充能苦力怕双唱片（官方掉头颅的替代）
+              }
+            }
+            // D209 官方 Channeling：雷暴（降雨中）三叉戟命中实体 → 闪电劈中 + 额外 5 点（官方 Lightning 伤害）
+            if (kind === 'trident' && (a.channeling ?? 0) > 0 && wCur.rain > 0.3) {
+              const strike = (globalThis as Record<string, unknown>).__lightningStrikeAt as ((x: number, z: number) => void) | undefined;
+              if (strike) {
+                strike(Math.floor(m.pos.x), Math.floor(m.pos.z));
+                m.health -= 5;
+                achvChanneling(); // D210 成就
+                if (m.health <= 0 && m.dying === undefined) killMob(m);
               }
             }
             if (kind === 'trident' && !(a.loyalty ?? 0)) {

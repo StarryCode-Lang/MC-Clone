@@ -43,7 +43,7 @@ import { markSaveDirty } from './savedata';
 import { addMapMarker } from './map';
 import { locateStructure } from './worldgen';
 import { weather } from './weather';
-import { ENCH_EFFICIENCY, ENCH_FIRE_ASPECT, ENCH_FLAME, ENCH_KNOCKBACK, ENCH_LOYALTY, ENCH_LUCK_OF_SEA, ENCH_LURE, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_POWER, ENCH_PUNCH, ENCH_QUICK_CHARGE, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_UNBREAKING, crossbowArrowDamage, crossbowChargeTime, enchLevelOf, enchListLevel, efficiencyMultiplier, fireAspectSeconds, FLAME_SECONDS, knockbackBonus, MULTISHOT_ARROWS, MULTISHOT_SPREAD_DEG, powerMultiplier, punchBonus, sharpnessBonus, unbreakingSave } from './enchants';
+import { ENCH_CHANNELING, ENCH_EFFICIENCY, ENCH_FIRE_ASPECT, ENCH_FLAME, ENCH_KNOCKBACK, ENCH_LOYALTY, ENCH_LUCK_OF_SEA, ENCH_LURE, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_POWER, ENCH_PUNCH, ENCH_QUICK_CHARGE, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_UNBREAKING, crossbowArrowDamage, crossbowChargeTime, enchLevelOf, enchListLevel, efficiencyMultiplier, fireAspectSeconds, FLAME_SECONDS, knockbackBonus, MULTISHOT_ARROWS, MULTISHOT_SPREAD_DEG, powerMultiplier, punchBonus, sharpnessBonus, unbreakingSave } from './enchants';
 import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPaintingPlace, sndPlace } from './audio';
 import { fishingItem, fishingTier, fishingWaitSeconds } from './fishing';
 import { getLightRaw } from './lighting';
@@ -276,7 +276,7 @@ export function tryPlace(hit: PlaceHit | null) {
     }
     if (it.kind === 'trident') {
       // 官方 Trident：投出离手（离手物带忠诚等级）；回手/落点掉落见 fx 的 trident 结算
-      throwProj('trident', undefined, enchLevelOf(s, ENCH_LOYALTY));
+      throwProj('trident', undefined, enchLevelOf(s, ENCH_LOYALTY), enchLevelOf(s, ENCH_CHANNELING));
       consumeSlot(s);
       updateHotbar(); updateHeld(); swing();
       playTone(520, 0.12, 'sawtooth', 0.08, 120);

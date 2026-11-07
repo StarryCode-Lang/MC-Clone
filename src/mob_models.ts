@@ -335,6 +335,18 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, g, 0.24, 0.18, 0.55, 0x40505e, 0, 0.3, 0.78);   // 尾
     mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, -0.56, 0.34, 0.1); // 左翼
     mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, 0.56, 0.34, 0.1);  // 右翼
+  } else if (type === 'squid') {
+    // 鱿鱼（R7-C D205）：蓝灰头足体 + 触手 4 组盒近似（官方比例）
+    mobBox(mm, g, 0.7, 0.7, 0.7, 0x4a6a8a, 0, 0.55, 0);   // 头/体
+    mobBox(mm, g, 0.5, 0.3, 0.5, 0x43607e, 0, 0.2, 0);    // 下体
+    mobBox(mm, g, 0.1, 0.08, 0.02, 0x18222e, -0.14, 0.62, -0.36); // 眼
+    mobBox(mm, g, 0.1, 0.08, 0.02, 0x18222e, 0.14, 0.62, -0.36);
+    for (const [lx, lz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.12, lz);
+      mobBox(mm, piv, 0.12, 0.36, 0.12, 0x3e5a78, 0, -0.18, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
   } else if (type === 'pillager') {
     // 掠夺者（D73）：灰袍人形 + 交叉持弩（复用骷髅人形体型）
     mobBox(mm, g, 0.5, 0.72, 0.28, 0x5a5a52, 0, 0.84, 0);      // 躯干（灰袍）

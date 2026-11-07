@@ -155,7 +155,7 @@ check(M.cmd.completeCommand('/nope x') === null, 'no candidates -> null');
 /* ============ 2. 食物深度（Day22）============ */
 const R = M.recipes;
 const find = (out: number) => R.filter((r: { out: number }) => r.out === out);
-check(R.length === 140, `recipe total 140（与 crafting_grid 权威口径同步；R6-D D182/183 指南针/时钟 +2） (got ${R.length})`);
+check(R.length === 141, `recipe total 141（与 crafting_grid 权威口径同步；R7-C 墨囊→黑染料 +1） (got ${R.length})`);
 {
   const pie = find(M.blocks.IT_PUMPKIN_PIE);
   check(pie.length === 1 && pie[0]!.kind === 'shapeless', 'pumpkin pie: single shapeless recipe');

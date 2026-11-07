@@ -35,18 +35,9 @@ let bolt: THREE.Mesh | null = null;
 let boltT = 0;
 
 /** 本帧调度状态（跨帧累计的掷骰独立，无需保存）。 */
-export function updateLightning(dt: number): void {
-  // 闪现柱淡出
-  if (bolt) {
-    boltT -= dt;
-    if (boltT <= 0) { scene.remove(bolt); bolt = null; }
-    else if (bolt.material === boltMat) boltMat.opacity = Math.max(0, 0.9 * boltT / 0.25);
-  }
-  if (!lightningRoll(dt, weather === 'rain', wCur.rain)) return;
-  const ang = Math.random() * Math.PI * 2;
-  const r = Math.random() * STRIKE_SPREAD; // 0..20 均匀：0 = 玩家头顶正中（官方闪电可贴身命中）
-  const sx = Math.floor(player.pos.x + Math.cos(ang) * r);
-  const sz = Math.floor(player.pos.z + Math.sin(ang) * r);
+/** 一次落雷（R7-C D209 自 updateLightning 抽取，供引雷附魔复用）：闪现柱 + 雷鸣 +
+ *  村民变女巫 / 苦力怕充能 + 玩家命中判定（官方闪电对实体 5 点伤害）。 */
+export function lightningStrikeAt(sx: number, sz: number): void {
   const sy = columnTopAt(sx, sz);
   if (sy < 0) return; // 列顶未知（区块未加载/超出缓存范围）：本轮落雷跳过
   if (!bolt) { bolt = new THREE.Mesh(boltGeo, boltMat); scene.add(bolt); }
@@ -61,6 +52,19 @@ export function updateLightning(dt: number): void {
     damage(LIGHTNING_DAMAGE, 'causeLightning');
   }
 }
+export function updateLightning(dt: number): void {
+  // 闪现柱淡出
+  if (bolt) {
+    boltT -= dt;
+    if (boltT <= 0) { scene.remove(bolt); bolt = null; }
+    else if (bolt.material === boltMat) boltMat.opacity = Math.max(0, 0.9 * boltT / 0.25);
+  }
+  if (!lightningRoll(dt, weather === 'rain', wCur.rain)) return;
+  const ang = Math.random() * Math.PI * 2;
+  const r = Math.random() * STRIKE_SPREAD; // 0..20 均匀：0 = 玩家头顶正中（官方闪电可贴身命中）
+  lightningStrikeAt(Math.floor(player.pos.x + Math.cos(ang) * r), Math.floor(player.pos.z + Math.sin(ang) * r));
+}
+(globalThis as Record<string, unknown>).__lightningStrikeAt = lightningStrikeAt; // fx 引雷（避免 fx↔lightning 循环）
 
 /** 测试钩子：移除闪现柱。 */
 export function resetLightningRuntime(): void {

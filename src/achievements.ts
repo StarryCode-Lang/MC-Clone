@@ -43,6 +43,7 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'pathfinder', zh: '寻路者', en: 'Pathfinder' },
   { id: 'overpowered', zh: '不得了', en: 'Overpowered' },
   { id: 'raidWinner', zh: '村庄守护者', en: 'Raid Winner' }, // D180 袭击胜利（R6-C）
+  { id: 'channelingBolt', zh: '引雷针', en: 'Channeling Bolt' }, // D210 引雷命中（R7-C）
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -111,6 +112,9 @@ export function achvEnchApple(): void { unlock('overpowered'); }
 // —— 第六轮 R6-C ——
 /** 袭击胜利（raid.victory 结算）。 */
 export function achvRaidWin(): void { unlock('raidWinner'); }
+// —— 第七轮 R7-C ——
+/** 引雷附魔命中（fx 三叉戟命中结算）。 */
+export function achvChanneling(): void { unlock('channelingBolt'); }
 
 /** 测试钩子：清空解锁状态。 */
 export function resetAchievements(): void { unlocked.clear(); }

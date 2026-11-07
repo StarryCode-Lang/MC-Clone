@@ -27,7 +27,7 @@ import {
   IT_REDSTONE, IT_SEEDS, IT_SPIDER_EYE, IT_STEAK, IT_PORKCHOP, IT_STRING, IT_WHEAT,
   IT_RABBIT_RAW, IT_RABBIT_HIDE, IT_RABBIT_FOOT, IT_PHANTOM_MEMBRANE,
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
-  IT_CROSSBOW, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET,
+  IT_CROSSBOW, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET, IT_INK_SAC,
   IT_NETHER_WART, IT_BLAZE_POWDER,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
   WOOL_LIME, WOOL_MAGENTA, WOOL_ORANGE, WOOL_PINK, WOOL_PURPLE, WOOL_RED, WOOL_WHITE, WOOL_YELLOW,
@@ -76,6 +76,7 @@ export const MOB_BODY: Record<string, { w: number; h: number }> = {
   phantom: { w: 0.9, h: 0.5 },  // 官方 Phantom 0.9×0.5
   pillager: { w: 0.6, h: 1.95 },
   irongolem: { w: 1.4, h: 2.7 }, // 官方 Iron Golem 1.4×2.7
+  squid: { w: 0.8, h: 0.8 },     // R7-C 官方 Squid 0.8×0.8
 };
 
 export function mobBody(type: string) {
@@ -317,6 +318,9 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
       add(IT_REDSTONE, 0, 2);
       add(IT_GLOWSTONE_DUST, 0, 2);
       add(IT_FERMENTED_SPIDER_EYE, 0, 1);
+      break;
+    case 'squid':                                                  // R7-C D205 官方 /w/Squid：墨囊 1–3
+      add(IT_INK_SAC, 1, 3);
       break;
     case 'rabbit': // D135 官方 /w/Rabbit：生兔肉 0–1、兔子皮 0–1、兔子脚 10%
       add(IT_RABBIT_RAW, 0, 1);

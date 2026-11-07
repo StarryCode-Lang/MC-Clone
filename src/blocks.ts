@@ -220,6 +220,8 @@ export const IT_SPLASH_LEAPING = 403, IT_SPLASH_LEAPING_EXT = 404, IT_SPLASH_LEA
 export const IT_SPLASH_INVIS = 406, IT_SPLASH_INVIS_EXT = 407;
 export const IT_SPLASH_HARMING = 408, IT_SPLASH_HARMING_II = 409;
 export const IT_SPLASH_SLOWNESS = 410, IT_SPLASH_SLOWNESS_EXT = 411, IT_SPLASH_SLOWNESS_IV = 412;
+// —— R7-C（D205/206）：墨囊（官方 Ink Sac；鱿鱼 1-3 掉落，合成 → 黑染料）——
+export const IT_INK_SAC = 413;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -628,6 +630,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
     effects: [{ id: 'slowness', chance: 1, seconds: 240, amp: 0 }] },
   [IT_SPLASH_SLOWNESS_IV]: { name: '喷溅型缓慢药水 IV', en: 'Splash Potion of Slowness IV', kind: 'splashSlownessIV', col: 0x7a8a9a, noMine: true, maxStack: 1,
     effects: [{ id: 'slowness', chance: 1, seconds: 20, amp: 3 }] },
+  [IT_INK_SAC]: { name: '墨囊', en: 'Ink Sac', kind: 'inkSac', col: 0x1a2438, noMine: true }, // R7-C D206：鱿鱼掉落，可合成黑染料
   [IT_RABBIT_RAW]: { name: '生兔肉', en: 'Raw Rabbit', kind: 'rabbitRaw', col: 0xd8a898, noMine: true, food: 3, sat: 1.8 },
   [IT_RABBIT_COOKED]: { name: '熟兔肉', en: 'Cooked Rabbit', kind: 'rabbitCooked', col: 0xb87848, noMine: true, food: 5, sat: 6 },
   [IT_PHANTOM_MEMBRANE]: { name: '幻翼膜', en: 'Phantom Membrane', kind: 'phantomMembrane', col: 0xb8c8d8, noMine: true },
