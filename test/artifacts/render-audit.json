@@ -39,7 +39,7 @@
         "transitioned": 2211,
         "gapSamples": []
       },
-      "commitSha": "7999ae0b44a98245e3323045f7fdab4c1bca2554",
+      "commitSha": "15cc450a3e1a585531255c5b94840c46924010a9",
       "worktreeDirty": true,
       "wasmSha": "5de2741b84d4880608f6c0ee7ebd4c08918b910e06bcdb417dafd1cde381708b"
     },
@@ -78,10 +78,10 @@
         "frames": 120,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 2514,
+        "transitioned": 2558,
         "gapSamples": []
       },
-      "commitSha": "7999ae0b44a98245e3323045f7fdab4c1bca2554",
+      "commitSha": "15cc450a3e1a585531255c5b94840c46924010a9",
       "worktreeDirty": true,
       "wasmSha": "5de2741b84d4880608f6c0ee7ebd4c08918b910e06bcdb417dafd1cde381708b"
     }
