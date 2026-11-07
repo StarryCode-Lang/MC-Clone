@@ -1,7 +1,8 @@
 import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
-import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvMilkDrunk, achvTnt } from './achievements';
+import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvMilkDrunk, achvTnt } from './achievements';
+import { stats } from './stats';
 import { getRiding, mountMob, spawnMobAt, mobs } from './entities';
 import { clearEffects, effectAmp, effectRemaining, weaknessMeleePenalty } from './effects';
 import { playNoteBlock, toggleJukebox } from './notes';
@@ -679,6 +680,7 @@ export function updateInteraction(dt: number) {
         const luck = enchLevelOf(it2 as unknown as ItemStack, ENCH_LUCK_OF_SEA);
         const loot = fishingItem(fishingTier(luck));
         bumpStat('fishCaught');
+        if (stats.fishCaught >= 10) achvFisherman(); // R8-A D225 渔夫（累计 10 次收竿）
         const d = camDir();
         spawnDrop(player.pos.x + d.x * 1.5, player.pos.y + 1.2, player.pos.z + d.z * 1.5, loot);
         bumpStat('fishCaught'); // 统计（D73）：钓鱼收竿有战利品

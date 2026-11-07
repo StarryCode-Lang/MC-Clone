@@ -102,7 +102,7 @@ ok(M.WORLDGEN_VERSION === 12, 'WORLDGEN_VERSION at 12（地牢蛛网点缀）');
 }
 
 /* 4. 成就注册 */
-ok(M.ACHIEVEMENTS.length === 28, `成就 28 条（got ${M.ACHIEVEMENTS.length}）`);
+ok(M.ACHIEVEMENTS.length === 30, `成就 30 条（got ${M.ACHIEVEMENTS.length}）`);
 ok(M.ACHIEVEMENTS.some(a => a.id === 'dungeonFound'), 'dungeonFound 成就在列');
 
 console.log('batch7d PASS ' + n + ' items');

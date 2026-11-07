@@ -140,6 +140,7 @@ function buildSave(): SaveData {
     if (h) home = { x: h[0], y: h[1], z: h[2] };
   } catch (e) { /* 忽略 */ }
   let crossbow: SaveData['crossbow'];
+  let crafted: SaveData['crafted']; // R8-A D224
   try {
     // 弩的已装填状态（interaction.ts 提供；未装填返回 undefined）
     const ser = globalThis.__crossbowSerializer;
@@ -154,6 +155,8 @@ function buildSave(): SaveData {
   let tradeXp: SaveData['tradeXp'];
   try {
     // 村民交易经验（trading.ts 全局钩子；空表返回 undefined → 落档省略字段）
+    const cser = (globalThis as Record<string, unknown>).__craftedSerializer as (() => number[] | undefined) | undefined; // R8-A D224（无记录时省略字段）
+    if (cser) crafted = cser() as number[] | undefined;
     const ser = globalThis.__tradeXpSerializer;
     if (ser) tradeXp = ser();
   } catch (e) { /* 忽略 */ }
@@ -220,6 +223,7 @@ function buildSave(): SaveData {
     // 游戏规则（D103）：/gamerule 改动随存档持久化
     rules: { keepInventory: gameRules.keepInventory, doDaylightCycle: gameRules.doDaylightCycle },
     crossbow,
+    crafted,
     stats: statBlock,
     tradeXp,
     achv,
@@ -413,6 +417,7 @@ export function applySaveData(d: unknown) {
   try { globalThis.__mapMarkerRestorer?.(save.markers); } catch (e) { /* 忽略 */ }
   try { globalThis.__homeRestorer?.(save.home); } catch (e) { /* 忽略 */ }
   try { globalThis.__crossbowRestorer?.(save.crossbow); } catch (e) { /* 忽略 */ }
+  try { ((globalThis as Record<string, unknown>).__craftedRestorer as ((v: unknown) => void) | undefined)?.(save.crafted); } catch (e) { /* 忽略 */ } // R8-A D224
   if (save.rules) {
     if (typeof save.rules.keepInventory === 'boolean') gameRules.keepInventory = save.rules.keepInventory;
     if (typeof save.rules.doDaylightCycle === 'boolean') gameRules.doDaylightCycle = save.rules.doDaylightCycle;

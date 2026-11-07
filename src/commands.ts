@@ -30,7 +30,7 @@ export function getHomePos(): { x: number; y: number; z: number } | null { retur
 /** 全部命令名（Tab 补全与 /help 的唯一来源）。 */
 const COMMANDS: readonly string[] = [
   'help', 'stats', 'feed', 'day', 'night', 'gamerule', 'time', 'gamemode', 'tp', 'weather', 'xp', 'give',
-  'kill', 'heal', 'enchant', 'seed', 'difficulty', 'summon', 'effect', 'sethome', 'home', 'locate',
+  'kill', 'heal', 'enchant', 'seed', 'difficulty', 'summon', 'effect', 'sethome', 'home', 'locate', 'title',
 ];
 /** 可召唤的生物（含第三轮新增；坐标可选，缺省玩家位置）。 */
 const SUMMONABLE: ReadonlySet<string> = new Set([
@@ -223,6 +223,13 @@ export function executeCommand(line: string): CmdResult {
     player.vel.set(0, 0, 0);
     return { ok: true, msg: `home → ${homePos.x.toFixed(0)} ${homePos.y.toFixed(0)} ${homePos.z.toFixed(0)}` };
   }
+  if (cmd === 'title') {
+    // R8-A D228 /title：屏幕中央大标题（2.6s 渐隐），文本为全部参数拼接
+    const text = args.join(' ').trim();
+    if (!text) return { ok: false, msg: '/title <text>' };
+    showTitleOverlay(text);
+    return { ok: true, msg: text };
+  }
   if (cmd === 'locate') {
     const kind = (args[0] ?? '').toLowerCase();
     if (kind !== 'village' && kind !== 'igloo' && kind !== 'outpost' && kind !== 'wreck' && kind !== 'dungeon') return { ok: false, msg: T('cmdLocate') }; // R7-D D215
@@ -308,9 +315,26 @@ export function completeCommand(line: string): string | null {
   return head + cands[compIdx];
 }
 
-/* —— 命令条 UI（模块自建；'/' 打开，Enter 执行，Esc 关闭）—— */
+/* —— 命令条 UI（'/' 打开，Enter 执行，Esc 关闭；↑↓ 历史 R8-A D227）—— */
 let bar: HTMLInputElement | null = null;
 export function cmdBarOpen(): boolean { return !!bar && bar.style.display === 'block'; }
+const cmdHistory: string[] = [];
+let histIdx = -1; // -1 = 输入态（未在翻历史）
+/* —— R8-A D228 /title 大标题：屏幕中央渐隐文字（自包含 overlay，与 cmdBar 同型）—— */
+let titleEl: HTMLDivElement | null = null;
+let titleT = 0;
+function showTitleOverlay(text: string): void {
+  if (!titleEl) {
+    titleEl = document.createElement('div');
+    titleEl.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:55;pointer-events:none;' +
+      'font:bold 28px sans-serif;color:#fff;text-shadow:2px 2px 0 #202020;opacity:0;transition:opacity .4s;';
+    document.body.appendChild(titleEl);
+  }
+  titleEl.textContent = text;
+  titleEl.style.opacity = '1';
+  if (titleT) clearTimeout(titleT);
+  titleT = setTimeout(() => { if (titleEl) titleEl.style.opacity = '0'; titleT = 0; }, 2600) as unknown as number;
+}
 
 export function openCmdBar(): void {
   if (!bar) {
@@ -329,9 +353,24 @@ export function openCmdBar(): void {
         if (next !== null) bar!.value = next;
       } else if (e.key === 'Enter') {
         const line = bar!.value;
+        if (line.trim().length > 1 && cmdHistory[cmdHistory.length - 1] !== line) cmdHistory.push(line); // D227 历史（去连续重复）
+        if (cmdHistory.length > 50) cmdHistory.shift();
+        histIdx = -1;
         closeCmdBar();
         const r = executeCommand(line);
         showToast(r.ok ? T('cmdDone').replace('{0}', r.msg) : r.msg);
+      } else if (e.key === 'ArrowUp') {
+        // D227 命令历史：↑ 上一条、↓ 下一条（到输入态）
+        e.preventDefault();
+        if (cmdHistory.length === 0) return;
+        histIdx = histIdx < 0 ? cmdHistory.length - 1 : Math.max(0, histIdx - 1);
+        bar!.value = cmdHistory[histIdx];
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (histIdx < 0) return;
+        histIdx++;
+        if (histIdx >= cmdHistory.length) { histIdx = -1; bar!.value = '/'; }
+        else bar!.value = cmdHistory[histIdx];
       } else if (e.key === 'Escape') closeCmdBar();
     });
     document.body.appendChild(bar);

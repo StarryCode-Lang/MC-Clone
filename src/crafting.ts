@@ -595,9 +595,10 @@ function rebuildBook() {
   search.style.cssText = 'margin:2px 2px 4px;width:calc(100% - 10px);background:#161616;color:#e8e8e8;border:1px solid #5a5a5a;font-size:12px;padding:2px 6px;';
   search.addEventListener('input', () => { bookQuery = search.value; rebuildBook(); });
   bookEl.appendChild(search);
-  RECIPES.forEach((r, idx) => {
+  // R8-A D223 排序：可合成优先 → 已合成 → 注册表序（搜索过滤后仍按该序）
+  const rows = sortCraftables(RECIPES.map((r, idx) => ({ r, idx, out: r.out, max: maxCraftable(r) })));
+  rows.forEach(({ r, idx }) => {
     if (bookQuery && !nameOf(r.out).toLowerCase().includes(bookQuery.trim().toLowerCase())) return;
-    void idx; // 顺序保持注册表序（D160 排序经下方 craftable 分组实现）
     const ok = maxCraftable(r) > 0;
     const row = document.createElement('div');
     row.className = 'craftRow' + (ok ? '' : ' no');
@@ -611,7 +612,7 @@ function rebuildBook() {
     row.appendChild(cv);
     const nm = document.createElement('span');
     nm.className = 'cName';
-    nm.textContent = nameOf(r.out) + (r.n > 1 ? ' ×' + r.n : '');
+    nm.textContent = nameOf(r.out) + (r.n > 1 ? ' ×' + r.n : '') + (crafted.has(r.out) ? ' ✓' : ''); // D224 已合成角标
     row.appendChild(nm);
     const cost = document.createElement('span');
     cost.className = 'cCost';
@@ -627,9 +628,33 @@ function rebuildBook() {
 /* ============================================================
    列表式合成（一键合成入口）与背包含量
 ============================================================ */
+/* —— R8-A D224 已合成配方标记（官方 Recipe Book 解锁近似：合成一次即点亮 ✓ 角标）—— */
+const crafted = new Set<number>();
+export function craftedCountForTest(): number { return crafted.size; }
+function markCrafted(out: number): void {
+  if (crafted.has(out)) return;
+  crafted.add(out);
+  markSaveDirty();
+}
+(globalThis as Record<string, unknown>).__craftedSerializer = () => Array.from(crafted);
+(globalThis as Record<string, unknown>).__craftedRestorer = (v: unknown) => {
+  crafted.clear();
+  if (Array.isArray(v)) for (const x of v) if (Number.isInteger(x) && (x as number) >= 0 && (x as number) <= 999) crafted.add(x as number);
+};
+/** R8-A D223 排序（纯函数，契约可测）：可合成优先 → 已合成次之 → 注册表序稳定。 */
+export function sortCraftables<T extends { max: number; out: number; idx: number }>(items: readonly T[]): T[] {
+  return items.slice().sort((a, b) => {
+    const ka = a.max > 0 ? 0 : 1, kb = b.max > 0 ? 0 : 1;
+    if (ka !== kb) return ka - kb;
+    const ca = crafted.has(a.out) ? 0 : 1, cb = crafted.has(b.out) ? 0 : 1;
+    if (ca !== cb) return ca - cb;
+    return a.idx - b.idx;
+  });
+}
 function craft(r: Recipe): void {
   if (!craftStacksAtomic(slots, r.cost, r.out, r.n)) { showToast(T('craftNo')); return; }
   showToast(T('craftMake').replace('{0}', nameOf(r.out)));
+  markCrafted(r.out); // R8-A D224 已合成标记
   sndClick();
   markSaveDirty();
   updateHotbar(); updateHeld();
@@ -638,8 +663,8 @@ function craft(r: Recipe): void {
 }
 function rebuild(): void {
   listEl.innerHTML = '';
-  for (const r of RECIPES) {
-    const max = maxCraftable(r);
+  // R8-A D223 排序：可合成优先 → 已合成 → 注册表序
+  for (const { r, max } of sortCraftables(RECIPES.map((r, idx) => ({ r, idx, out: r.out, max: maxCraftable(r) })))) {
     const ok = max > 0;
     const row = document.createElement('div');
     row.className = 'craftRow' + (ok ? '' : ' no');

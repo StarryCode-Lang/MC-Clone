@@ -19,6 +19,7 @@ import {
   BOTTLE_ITEMS, BREW_FUEL_USES, BREW_RECIPES, BREW_SECONDS, brewActiveSlots, brewResultOf, isBrewIngredient,
 } from './brew_rules';
 import { T } from './config';
+import { achvBrewer } from './achievements';
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { iconFor } from './creative';
 import { keys, player } from './player';
@@ -100,6 +101,7 @@ export function updateBrews(dt: number): boolean {
     changed = true;
     if (st.prog >= BREW_SECONDS) {
       st.prog = 0;
+      achvBrewer(); // R8-A D225 酿造师（首次酿造成功）
       for (const k of active) {
         const s = st.b[k];
         if (!s) continue;

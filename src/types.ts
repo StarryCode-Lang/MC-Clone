@@ -140,6 +140,8 @@ export interface SaveData {
   stats?: Record<string, number>;
   /** 村民交易经验（ver 3 可选；[[交易种子, 经验], ...]，等级由经验反解。旧档缺省 = 全零）。 */
   tradeXp?: Array<[number, number]>;
+  /** R8-A D224 已合成配方产物 id 列表（ver 3 可选；配方书 ✓ 角标。旧档缺省 = 全空）。 */
+  crafted?: number[];
   entities?: SerializedEntity[];
   /** 流动层级（ver 2 可选字段；缺省 = 旧档，重载后全部按源处理） */
   fluid?: SerializedFluidCell[];

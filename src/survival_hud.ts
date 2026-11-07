@@ -3,7 +3,7 @@
  * updateStatusUI 每帧驱动 difficultySurvivalTick（survival 域）；对 survival 的取值导入
  * 是设计内依赖（survival 不反向引用 HUD）。既有导入路径（'./survival'）经 re-export 不变。
  */
-import { SEED, T, creative, dayCount, dayTime, dead, flying, lang } from './config';
+import { SEED, SEA, T, creative, dayCount, dayTime, dead, flying, lang } from './config';
 import { nameOf } from './blocks';
 import { biomeAt } from './worldgen';
 import { chunks } from './world';
@@ -15,6 +15,7 @@ import { activeEffects, effectRemaining, effectSummary } from './effects';
 import { armorPoints } from './armor';
 import { target } from './interaction';
 import { difficultySurvivalTick } from './survival';
+import { difficulty, regionalDifficulty } from './mobrules';
 
 const HEART_MAP = ['.XX.XX.', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..', '...X...'];
 const FOOD_MAP = ['...MMMM', '..MMMMM', '..MMMM.', '.BMMM..', 'BB.....', 'B......'];
@@ -40,6 +41,8 @@ const EFFECT_SPRITES: Record<string, { map: string[]; col: string }> = {
   invisibility: { map: ['......', '.XXXX.', 'X.XX.X', 'X.XX.X', '.XXXX.', '......'], col: '#b0b0c8' },      // D201 隐身（空相）
   slowness: { map: ['XXXXXX.', '......X', 'XXXXXX.', '......X', 'XXXXXX.', '......X'], col: '#7a8a9a' },    // D203 缓慢（蜗行）
 };
+/** R8-A D226 官方 8 相月循环名（满月 → 新月）；F3 与交互时钟共用。 */
+export const MOON_NAMES = ['满月', '亏凸月', '下弦月', '残月', '新月', '娥眉月', '上弦月', '盈凸月'];
 const heartFull = makePixIcon(HEART_MAP, { X: '#e83a3a' });
 const heartEmpty = makePixIcon(HEART_MAP, { X: '#3f3f3f' });
 const heartHalf = (() => {
@@ -190,7 +193,9 @@ export function updateDebug(dt: number) {
       `${T('dbgMode')}: ${creative ? T('mCreat') : T('mSurv')}${flying ? ' · ' + T('flyTag') : ''}   ${T('dbgTime')}: ${String(tH).padStart(2, '0')}:${String(tM).padStart(2, '0')}\n` +
       `${T('biomeL')}: ${bioName}   ${T('facingL')}: ${facing}   ${T('weatherL')}: ${T('w' + weather[0].toUpperCase() + weather.slice(1))}\n` +
       `${T('dbgLook')}: ${look}` + (effectSummary() ? `\n${T('dbgLook')}: ${effectSummary()}` : '')
-      + `\n${lang === 'en' ? 'day' : '游戏日'}: ${dayCount + 1}   ${lang === 'en' ? 'light' : '光照'}: ${getLightRaw(Math.floor(p.x), Math.floor(p.y + 1), Math.floor(p.z)) >> 4}`;
+      + `\n${lang === 'en' ? 'day' : '游戏日'}: ${dayCount + 1}   ${lang === 'en' ? 'light' : '光照'}: ${getLightRaw(Math.floor(p.x), Math.floor(p.y + 1), Math.floor(p.z)) >> 4}`
+      + `   ${lang === 'en' ? 'moon' : '月相'}: ${MOON_NAMES[dayCount % 8]}` // R8-A D226
+      + `   ${lang === 'en' ? 'regional' : '区域难度'}: ${regionalDifficulty(dayCount, dayCount % 8, Math.max(0, SEA - p.y), difficulty).toFixed(2)}`;
   }
 }
 

@@ -342,6 +342,9 @@ export function validateSaveData(d: unknown): d is SaveData {
     if (!Array.isArray(c) || c.length !== 2 || !Number.isInteger(c[0]) || (c[0] as number) < 0 || (c[0] as number) > 8
       || !(typeof c[1] === 'number' && Number.isInteger(c[1]) && c[1] >= 1 && c[1] <= 20)) return false;
   }
+  // R8-A D224 已合成配方列表（ver 3 可选；≤500 项、0..999 整数）
+  if (x.crafted !== undefined && (!Array.isArray(x.crafted) || x.crafted.length > 500
+    || !x.crafted.every(v => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 999))) return false;
   if (x.sel !== undefined && (!Number.isInteger(x.sel) || (x.sel as number) < 0 || (x.sel as number) > 8)) return false;
   // 难度（可选）：0..3 整数，旧档缺省 = 普通
   if (x.difficulty !== undefined && (!Number.isInteger(x.difficulty) || (x.difficulty as number) < 0 || (x.difficulty as number) > 3)) return false;

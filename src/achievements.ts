@@ -45,6 +45,8 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'raidWinner', zh: '村庄守护者', en: 'Raid Winner' }, // D180 袭击胜利（R6-C）
   { id: 'channelingBolt', zh: '引雷针', en: 'Channeling Bolt' }, // D210 引雷命中（R7-C）
   { id: 'dungeonFound', zh: '地下探险家', en: 'Dungeon Explorer' }, // D216 发现地牢（R7-D）
+  { id: 'fisherman', zh: '渔夫', en: 'Fisherman' }, // R8-A D225 累计钓鱼 10 次
+  { id: 'brewer', zh: '酿造师', en: 'Brewer' }, // R8-A D225 首次酿造成功
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -118,6 +120,10 @@ export function achvRaidWin(): void { unlock('raidWinner'); }
 export function achvChanneling(): void { unlock('channelingBolt'); }
 /** 发现地牢（entities 慢速扫描：接近地牢中心触发）。 */
 export function achvDungeonFound(): void { unlock('dungeonFound'); }
+/** 渔夫（钓鱼收竿累计 10 次；interaction 结算）。 */
+export function achvFisherman(): void { unlock('fisherman'); }
+/** 酿造师（首次酿造成功；brew 结算）。 */
+export function achvBrewer(): void { unlock('brewer'); }
 
 /** 测试钩子：清空解锁状态。 */
 export function resetAchievements(): void { unlocked.clear(); }
