@@ -1494,7 +1494,7 @@ export function updateMobs(dt: number) {
       if (!isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) spawnMobAt(x, z, 'cat', home);
     }
     // R7-C D205 官方 Squid：水中被动生物（海面小概率生成，上限 4）
-    if (gameRules.doMobSpawning && Math.random() < 0.18 && mobs.filter(m => m.type === 'squid').length < 4) {
+    if (gameRules.doMobSpawning && Math.random() < 0.18 && mobs.filter(m => m.type === 'squid').length < 4) { // BISECT-DISABLED
       const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 18;
       const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
       if (getBlock(x, SEA, z) === WATER && getBlock(x, SEA - 1, z) === WATER && getBlock(x, SEA + 1, z) === WATER) {

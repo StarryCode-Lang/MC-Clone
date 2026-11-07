@@ -629,6 +629,7 @@ ITEM_MAPS.splashWaterBreathing = ITEM_MAPS.bucket;
 ITEM_MAPS.splashWaterBreathingExt = ITEM_MAPS.bucket;
 ITEM_MAPS.splashNightVision = ITEM_MAPS.bucket;
 ITEM_MAPS.splashNightVisionExt = ITEM_MAPS.bucket;
+ITEM_MAPS.inkSac = ITEM_MAPS.pearl; // R7-C D206 墨囊（珍珠形轮廓 + 墨黑配色）
 // R7-B（D199-204）：缓降/跳跃/隐身/伤害/缓慢 药水复用桶形
 ITEM_MAPS.potionSlowFalling = ITEM_MAPS.bucket; ITEM_MAPS.potionSlowFallingExt = ITEM_MAPS.bucket;
 ITEM_MAPS.potionLeaping = ITEM_MAPS.bucket; ITEM_MAPS.potionLeapingExt = ITEM_MAPS.bucket; ITEM_MAPS.potionLeapingII = ITEM_MAPS.bucket;
@@ -877,6 +878,7 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   fishSalmonCooked: { X: '#c86a4a', x: '#e8a07a', K: '#8a3a2a' },      // 熟鲑鱼
   fishPuffer: { X: '#e8c04a', x: '#f8e090', K: '#a8842a' },            // 河豚
   fishTropical: { X: '#5ac8c8', x: '#8ae8e8', K: '#2a8888' },          // 热带鱼
+  inkSac: { X: '#1a2438', x: '#2a3a52', K: '#0e1620' },              // R7-C 墨囊
   potionWaterBreathing: { X: '#2a5ac8', x: '#5a8ae8', W: '#e8e8f8' },  // 水肺
   potionNightVision: { X: '#1a1a6a', x: '#3a3a9a', W: '#c8c8f8' },     // R7-A 夜视
   potionSlowFalling: { X: '#9ac8d8', x: '#c8e8f4', W: '#e8f8ff' },     // R7-B 缓降
