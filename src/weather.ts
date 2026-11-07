@@ -4,6 +4,8 @@
  */
 import * as THREE from 'three';
 import { EYE, FANTASY_WORLD, RD, T, reducedMotion } from './config';
+import { biomeAt } from './worldgen';
+import { player } from './player';
 import { camera, scene } from './render';
 import { showToast } from './creative';
 import { setRainAmbient } from './audio';
@@ -49,7 +51,13 @@ export function updateWeather(dt: number) {
     weatherT = 50 + Math.random() * 110;
     showToast(T('w' + weather[0].toUpperCase() + weather.slice(1)));
   }
-  const tg = weatherTarget(weather);
+  // D242 官方：雪原群系雨→雪（无沙漠群系，仅做雪原门禁）
+  let wEff = weather;
+  if (weather === 'rain') {
+    const bio = biomeAt(Math.floor(player.pos.x), Math.floor(player.pos.z));
+    if (bio === 'snow') wEff = 'snow';
+  }
+  const tg = weatherTarget(wEff);
   const k = Math.min(1, dt * 0.5);
   for (const key of WEATHER_KEYS) wCur[key] += (tg[key] - wCur[key]) * k;
 }

@@ -18,7 +18,7 @@ import { camDir } from './interaction';
 import { damage } from './survival';
 import { deserializeEntities, serializeEntities, markSaveDirty } from './savedata';
 import { effectRemaining } from './effects';
-import { playNoise, playTone, sndMobAt } from './audio';
+import { playNoise, playTone, sndMobAt, sndSquid } from './audio';
 import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM, WITCH, WOLF, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
   WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, difficulty, golemAttackDamage, grazeDelay, hostileSpawnAllowed,
   isBreedFood, meleeHitAllowed, mobBody, mobDrops, mobMeleeDamage, onDifficultyChanged, phantomSpawnAllowed, sheepColorIndex, sheepColorOfDye,
@@ -842,9 +842,9 @@ export function updateMobs(dt: number) {
     if ((m.poisonT ?? 0) > 0) {
       m.poisonT = Math.max(0, (m.poisonT ?? 0) - dt);
       m.fireAcc = (m.fireAcc || 0) + dt;
-      if (m.fireAcc > 1.25) {
+      if (m.fireAcc > (m.type === 'witch' ? 2.5 : 1.25)) { // D243 官方 Witch：毒/火减半
         m.fireAcc = 0;
-        if (m.health > 1) m.health -= 1;
+        if (m.health > 1) m.health -= (m.type === 'witch' ? 0.5 : 1);
         m.hurtT = 0.25;
         if (m.health <= 1 && m.dying === undefined) { /* 不致死 */ }
       }
@@ -896,13 +896,15 @@ export function updateMobs(dt: number) {
         m.inkT = (m.inkT ?? 0) - dt;
         if (m.inkT <= 0) {
           m.inkT = 0.8;
+          sndSquid(); // D240 鱿鱼喷墨音
           burst(m.pos.x, m.pos.y + 0.5, m.pos.z, 0x1a2438);
           burst(m.pos.x + 0.3, m.pos.y + 0.2, m.pos.z, 0x1a2438);
         }
       }
     }
     // 雪傀儡雨天消融（官方 Snow Golem：露天雨中每秒 1 伤）
-    if (m.type === 'snowgolem' && weather === 'rain' && wCur.rain > 0) {
+    const bioSG = biomeAt(Math.floor(m.pos.x), Math.floor(m.pos.z));
+    if (m.type === 'snowgolem' && (bioSG !== 'snow' || (weather === 'rain' && wCur.rain > 0))) { // D245 官方：非雪原 + 雨天消融
       const rawL = getLightRaw(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.5), Math.floor(m.pos.z));
       if ((rawL >> 4) >= 15 || (rawL & 15) >= 15) {
         m.meltAcc = (m.meltAcc || 0) + dt;

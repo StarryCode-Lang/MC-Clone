@@ -54,7 +54,7 @@ const STUB_SOURCE: Record<string, string> = {
   fx: 'export const dropped = [];\nexport function spawnDrop(x, y, z, type) { dropped.push(type); }\n' +
     'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnProj() {}',
   render: 'export const scene = { add() {}, remove() {} };\nexport const camera = { position: { x: 0, y: 1.62, z: 0 } };',
-  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {}',
+  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {}\nexport function sndSquid() {}',
   survival: 'export const hits = [];\nexport function damage() {}',
   lighting: 'export function getLightRaw() { return 0; }',
   input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\n' +

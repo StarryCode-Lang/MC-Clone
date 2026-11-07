@@ -124,6 +124,16 @@ export function sndBreak(mat: number) {
 export function sndPlace() { playNoise(0.09, 'lowpass', 600, 0.13); playTone(150, 0.07, 'triangle', 0.06, 100); }
 export function sndSplash(v?: number) { playNoise(0.32, 'bandpass', 520, 0.22 * (v === undefined ? 1 : v), 0.8, 1500); }
 export function sndLand(v: number) { playNoise(0.12, 'lowpass', 320, Math.min(0.25, v / 55)); }
+/** D238 袭击号角（官方 Raid horn 近似：锯齿波下行三连音）。 */
+export function sndHorn(): void {
+  playTone(196, 0.35, 'sawtooth', 0.14, 80);
+  playTone(165, 0.35, 'sawtooth', 0.14, 60);
+  playTone(131, 0.5, 'sawtooth', 0.16, 40);
+}
+/** D240 鱿鱼音色（官方 Squid：水泡喷出 = 短促带通噪声上扫）。 */
+export function sndSquid(): void {
+  playNoise(0.15, 'bandpass', 900, 0.08, 1.4, 2000);
+}
 export function sndClick() { playTone(880, 0.05, 'square', 0.045); }
 /* —— 画（官方 entity.painting.break / entity.painting.place，对应 Painting_break1..3 / Painting_place1..4）——
  * 破坏：木质画框崩裂（短促带通噪声 + 下滑音）；放置：画布绷上墙面的轻拍（低频推拉）。 */

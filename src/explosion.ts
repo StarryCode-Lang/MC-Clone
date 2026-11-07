@@ -15,6 +15,7 @@ import { playNoise, playTone } from './audio';
 import { difficulty } from './mobrules';
 import { blockLoot } from './mining';
 import { killMob, mobs, type Mob } from './entities';
+import { destroyOrbsInRadius } from './orbs';
 
 export interface ExplosionSpec {
   /** 破坏半径（官方 TNT 威力 4、苦力怕 3）。 */

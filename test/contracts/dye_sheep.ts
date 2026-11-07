@@ -75,7 +75,7 @@ const STUB_SOURCE: Record<string, string> = {
   world: 'export function getBlock() { return 0; }\nexport function setBlock() {}',
   fx: 'export function burst() {} export function emitSmoke() {}\n' +
     'export function spawnArrow() {} export function spawnDrop() {} export function spawnProj() {}',
-  audio: 'export function playTone() {} export function sndMobAt() {} export function sndClick() {} export function playNoise() {}\nexport function setRainAmbient() {}',
+  audio: 'export function playTone() {} export function sndMobAt() {}\nexport function sndSquid() {} export function sndClick() {} export function playNoise() {}\nexport function setRainAmbient() {}',
   weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
   lighting: 'export function getLightRaw() { return 0; }',
   interaction: 'export function camDir() { return { x: 0, y: 0, z: -1 }; }',

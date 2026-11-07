@@ -257,6 +257,16 @@ export function updateOrbs(dt: number) {
 
 /* —— 测试钩子（autotest TEST:orbs 与契约测试用）—— */
 /** 在场统计：count=实体数、totalValue=剩余经验总和（value × 可拾取次数）、pool=空闲 Mesh 缓存数、cap=池容量。 */
+/** D244 官方：爆炸销毁半径内全部经验球（不掉落、不给经验——官方 Experience「destroyed by explosion」）。 */
+export function destroyOrbsInRadius(x: number, y: number, z: number, r: number): number {
+  let n = 0;
+  for (let i = orbs.length - 1; i >= 0; i--) {
+    const o = orbs[i];
+    const d2 = (o.mesh.position.x - x) ** 2 + (o.mesh.position.y - y) ** 2 + (o.mesh.position.z - z) ** 2;
+    if (d2 <= r * r) { releaseOrbAt(i); n++; }
+  }
+  return n;
+}
 export function orbStats() {
   let totalValue = 0;
   for (const o of orbs) totalValue += o.value * o.count;

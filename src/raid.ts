@@ -17,6 +17,7 @@ import { getBlock } from './world';
 import { mobs, killMob, spawnMobAt } from './entities';
 import { addEffect, effectAmp, effectRemaining, removeEffect } from './effects';
 import { showToast } from './creative';
+import { sndHorn } from './audio';
 import { achvRaidWin } from './achievements';
 import { RAID, heroDiscount, inRaidArea, raidWaveComposition, raidWaveCount, romanLevel } from './mobrules';
 
@@ -118,6 +119,7 @@ export function updateRaid(dt: number): void {
         const level = effectAmp('badOmen') + 1;
         raid = { cx: v.x, cz: v.z, level, wave: 0, phase: 'between', t: 3 };
         removeEffect('badOmen'); // 官方：触发后不祥之兆消失
+        sndHorn(); // D238 袭击号角
         showToast(`袭击开始！村庄 ${romanLevel(level)}（共 ${raidWaveCount(level)} 波）`);
       }
     }
