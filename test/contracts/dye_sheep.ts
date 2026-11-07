@@ -69,6 +69,7 @@ const STUB_SOURCE: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
   player: 'const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0 } };\n' +
+    'export function drainFood() {}\n' +
     '(globalThis).__dyeStubPlayer = player;\n' +
     'export const keys = {};\nexport function isSolid() { return false; }\nexport { player };',
   world: 'export function getBlock() { return 0; }\nexport function setBlock() {}',

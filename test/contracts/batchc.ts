@@ -64,6 +64,7 @@ const STUB_SOURCE: Record<string, string> = {
     'export function __resetCells() { cells.clear(); }\n' +
     'export const chunks = new Map();\nexport function ckey() { return ""; }',
   player: 'export function isSolid(t) { return t === 1; } // 桩：1 = 实心（石头）\n' +
+    'export function drainFood() {}\n' +
     'export const keys = {};\n' +
     'export const player = { pos: { x: 8.5, y: 64, z: 8.5 }, vel: { x: 0, y: 0, z: 0 } };',
   fx: 'export const dropped = [];\nexport function spawnDrop(x, y, z, type) { dropped.push(type); }\n' +

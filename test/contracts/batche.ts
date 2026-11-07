@@ -45,7 +45,9 @@ const STUB_SOURCE: Record<string, string> = {
   world: 'export const chunks = new Map();\nexport const chunkEdits = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }\nexport function getChunk() { return null; }',
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {}',
   lighting: 'export function getLightRaw() { return 0; }',
-  player: 'export function isSolid() { return false; }\nexport const keys = {};\nexport const respawnPos = null;\nexport function setRespawnPos() {}\nexport const player = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 } };',
+  player: 'export function isSolid() { return false; }\nexport const keys = {};\nexport const respawnPos = null;\nexport function setRespawnPos() {}\n' +
+    'export function drainFood() {}\n' +
+    'export const player = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 } };',
   inventory: 'export const given = [];\nexport const selIdx = 0;\nexport const slots = [null,null,null,null,null,null,null,null,null];\n' +
     'export function addItem() { return true; }\nexport function updateHotbar() {}\nexport function updateHeld() {}\n' +
     'export function drawDurability() {}\nexport function selectSlot() {}\nexport function maxStackFor() { return 64; }\n' +

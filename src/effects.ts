@@ -14,11 +14,11 @@
 import { creative, dead } from './config';
 import { drainFood, player } from './player';
 import { deserializeEffects, markSaveDirty, serializeEffects } from './savedata';
-import { absorptionFor, hungerDrainPerSecond, poisonInterval, regenInterval, weaknessMeleePenalty } from './effect_rules';
+import { absorptionFor, hungerDrainPerSecond, poisonInterval, regenInterval, weaknessMeleePenalty, slownessFactor, jumpBoostMultiplier } from './effect_rules';
 
 /* 纯数值规则在 effect_rules.ts（node 契约测试可直接加载，不拉 DOM 链）；此处原样重导出，
    既有 `from './effects'` 的调用方（survival / player / autotest / 契约桩）零改动。 */
-export { absorptionFor, hungerDrainPerSecond, poisonInterval, regenInterval, weaknessMeleePenalty };
+export { absorptionFor, hungerDrainPerSecond, poisonInterval, regenInterval, weaknessMeleePenalty, slownessFactor, jumpBoostMultiplier };
 
 export interface ActiveEffect { id: string; t: number; amp: number }
 
@@ -33,6 +33,12 @@ export function addEffect(id: string, seconds: number, amp = 0) {
   // 瞬时效果（官方 Instant Health：I = 4 点，随 amp 每级 +4）不进活动列表
   if (id === 'heal') {
     if (!creative && !dead) player.health = Math.min(20, player.health + 4 * (1 + Math.max(0, amp)));
+    return;
+  }
+  // D202 官方 Instant Damage（I = 6 / II = 12）：经 survival 钩子走正常伤害链（护甲/死亡）
+  if (id === 'instantDamage') {
+    const cb = (globalThis as Record<string, unknown>).__instantDamageApply as ((n: number) => void) | undefined;
+    if (cb && !creative && !dead) cb(6 * (1 + Math.max(0, amp)));
     return;
   }
   if (!(seconds > 0)) return;

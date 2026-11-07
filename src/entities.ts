@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { H, SEA, curBright, dead, dayCount, dayTime, restT, _setRestT } from './config';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
-import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
+import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
 import { biomeAt, citadelCenter, heightAt, outpostCenter, villageNear, locateStructure } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
@@ -17,6 +17,7 @@ import { isSolid, player, keys } from './player';
 import { camDir } from './interaction';
 import { damage } from './survival';
 import { deserializeEntities, serializeEntities, markSaveDirty } from './savedata';
+import { effectRemaining } from './effects';
 import { playNoise, playTone, sndMobAt } from './audio';
 import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM, WITCH, WOLF, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
   WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, difficulty, golemAttackDamage, grazeDelay, hostileSpawnAllowed,
@@ -989,7 +990,9 @@ export function updateMobs(dt: number) {
       if (los) { m.losT = 0; m.seenX = player.pos.x; m.seenZ = player.pos.z; }
       else m.losT += dt;
       const memory = m.type === 'zombie' ? ZOMBIE.memory : 2;
-      const hunting = !spiderPassive && !dead && m.dying === undefined && dist <= range
+      // D201 官方 Invisibility：隐身玩家的索敌距离降到 1.5 格（穿戴装备缩短效果的边界简化为恒 1.5）
+      const stealthed = effectRemaining('invisibility') > 0 && dist > 1.5;
+      const hunting = !stealthed && !spiderPassive && !dead && m.dying === undefined && dist <= range
         && (los || (m.losT < memory && m.seenX !== undefined));
       if (scaredCat) {
         // 苦力怕见猫：直接逃跑（复用 flee 通道；引信复位——官方被猫吓退的苦力怕不会原地爆炸）
@@ -1145,8 +1148,12 @@ export function updateMobs(dt: number) {
               const dx3 = player.pos.x - sx, dy3 = player.pos.y + 0.8 - sy2, dz3 = player.pos.z - sz;
               const dl3 = Math.max(0.001, Math.hypot(dx3, dy3, dz3));
               const sp3 = 14;
-              // D133 官方 Witch：投掷伤害/迟缓/剧毒药水（本项目效果集 → 剧毒 70% / 虚弱 30% 替代迟缓，边界）
-              const wPayload = Math.random() < 0.7 ? IT_SPLASH_POISON : IT_SPLASH_WEAKNESS;
+              // D204 官方 Witch AI：近身（≤3 格）且玩家 HP ≥ 8 → 伤害 60% / 缓慢 40%；
+              // 远程 → 剧毒 50% / 虚弱 30% / 缓慢 20%（官方投掷池的效果集近似）
+              const wNear = dist <= 3 && player.health >= 8;
+              const wPayload = wNear
+                ? (Math.random() < 0.6 ? IT_SPLASH_HARMING : IT_SPLASH_SLOWNESS)
+                : (Math.random() < 0.5 ? IT_SPLASH_POISON : Math.random() < 0.6 ? IT_SPLASH_WEAKNESS : IT_SPLASH_SLOWNESS);
               spawnProj('potionSplash', sx + dx3 / dl3 * 0.5, sy2, sz + dz3 / dl3 * 0.5,
                 dx3 / dl3 * sp3, dy3 / dl3 * sp3 + 3, dz3 / dl3 * sp3, true, wPayload); // D93：携带物品 id（落地统一按表结算）
               sndMobAt('witch', m.pos.x, m.pos.y + 1, m.pos.z, 0.8);

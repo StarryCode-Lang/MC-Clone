@@ -35,6 +35,10 @@ const EFFECT_SPRITES: Record<string, { map: string[]; col: string }> = {
   nausea: { map: ['.XXXX.', 'XX..XX', 'X.XX.X', 'X.XX.X', 'XX..XX', '.XXXX.'], col: '#3a7d44' },      // D196 反胃（螺旋）
   waterBreathing: { map: ['..XXX..', '.XXXXX.', 'XX.X.XX', 'XX...XX', '.XXXXX.', '..XXX..'], col: '#2a5ac8' }, // D197 水肺（气泡）
   nightVision: { map: ['XX..XX.', 'XXXXXX.', 'XXX..XX', 'XXX..XX', 'XXXXXX.', 'XX..XX.'], col: '#1a1a8a' },   // D198 夜视（眼）
+  slowFalling: { map: ['XX...XX', 'XX..XXX', '.XXXXX.', '..XXX..', '..XXX..', '...X...'], col: '#9ac8d8' },  // D199 缓降（羽）
+  jumpBoost: { map: ['...X...', '..XXX..', '.XXXXX.', 'XX.X.XX', '...X...', '..XXX..'], col: '#8ac83a' },    // D200 跳跃（上箭头）
+  invisibility: { map: ['......', '.XXXX.', 'X.XX.X', 'X.XX.X', '.XXXX.', '......'], col: '#b0b0c8' },      // D201 隐身（空相）
+  slowness: { map: ['XXXXXX.', '......X', 'XXXXXX.', '......X', 'XXXXXX.', '......X'], col: '#7a8a9a' },    // D203 缓慢（蜗行）
 };
 const heartFull = makePixIcon(HEART_MAP, { X: '#e83a3a' });
 const heartEmpty = makePixIcon(HEART_MAP, { X: '#3f3f3f' });

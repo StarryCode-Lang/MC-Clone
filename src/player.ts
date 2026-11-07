@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { gameRules, EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayCount, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayCount, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, shieldBlocking, starveT, stepAcc, swimAcc } from './config';
 import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, isBed, isFarmland } from './blocks';
-import { effectAmp, effectRemaining } from './effects';
+import { effectAmp, effectRemaining, jumpBoostMultiplier, slownessFactor } from './effects';
 import { updateStats } from './stats';
 import { SPAWN } from './worldgen';
 import { getBlock } from './world';
@@ -175,7 +175,9 @@ export function physicsStep(dt: number) {
   // 蛛网（Day33）：身体任一格处于蛛网 → 强减速（官方：web slows to ~5% 且免摔落伤害）
   const inWeb = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 0.5), Math.floor(player.pos.z)) === COBWEB
     || getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 1.5), Math.floor(player.pos.z)) === COBWEB;
-  const speed = ((sneaking || shieldBlocking) ? 1.3 : player.inWater ? 3.1 : (sprinting ? SPRINT : WALK)) * (inWeb ? 0.05 : 1) * useFactor;
+  // D203 官方 Slowness：移速 ×(1 − 15%/级)（IV −60% 下限 0.4）
+  const slowK = effectRemaining('slowness') > 0 ? slownessFactor(effectAmp('slowness')) : 1;
+  const speed = ((sneaking || shieldBlocking) ? 1.3 : player.inWater ? 3.1 : (sprinting ? SPRINT : WALK)) * (inWeb ? 0.05 : 1) * useFactor * slowK;
   const accel = player.inWater ? 8 : underB === ICE ? 2.2 : (player.onGround ? 22 : 5.5); // 冰面极滑
   player.vel.x += (wx * speed - player.vel.x) * Math.min(1, accel * dt);
   player.vel.z += (wz * speed - player.vel.z) * Math.min(1, accel * dt);
@@ -186,8 +188,14 @@ export function physicsStep(dt: number) {
     if (keys.Space) player.vel.y += (4.6 - player.vel.y) * Math.min(1, 9 * dt);
   } else {
     player.vel.y -= GRAVITY * dt;
+    // D199 官方 Slow Falling：下落终端速度大幅降低（官方近似 -3 格/秒），摔落伤害在 damage 处归零
     if (player.vel.y < -70) player.vel.y = -70;
-    if (keys.Space && player.onGround) { player.vel.y = JUMP_V; player.onGround = false; if (!creative) drainFood(0.04); }
+    if (effectRemaining('slowFalling') > 0 && player.vel.y < -3) player.vel.y = -3;
+    if (keys.Space && player.onGround) {
+      // D200 官方 Jump Boost：跳高 1.25 → 1.83（I），v ∝ √h → ×(1 + 21%/级)
+      player.vel.y = JUMP_V * (effectRemaining('jumpBoost') > 0 ? jumpBoostMultiplier(effectAmp('jumpBoost')) : 1);
+      player.onGround = false; if (!creative) drainFood(0.04);
+    }
   }
 
   const pvx = player.vel.x, pvz = player.vel.z;
@@ -252,7 +260,7 @@ export function physicsStep(dt: number) {
     }
     if (player.inWater || flying) _setFallDist(0);
     const landedInWeb = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z)) === COBWEB;
-    if (player.onGround && fallDist > 3.5 && !landedInWeb) {
+    if (player.onGround && fallDist > 3.5 && !landedInWeb && effectRemaining('slowFalling') <= 0) { // D199 官方：缓降摔落伤害归零
       // 官方彩蛋（wiki Bed）：落在床上摔落伤害减半（落点判定与耕地踩踏同式：脚下方块 y-0.1）
       const landB = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z));
       const base = Math.floor(fallDist - 3);

@@ -22,4 +22,12 @@ export function absorptionFor(amp: number) { return 4 * (1 + Math.max(0, amp)); 
 /** 饥饿效果每秒折算的饥饿点数（官方 exhaustion 0.005/tick，4 点折 1 点饥饿）。 */
 export function hungerDrainPerSecond(amp: number) { return 0.005 * (1 + Math.max(0, amp)) * 20 / 4; }
 /** 虚弱惩罚（官方 Weakness 近战伤害 −4/级；interaction 近战结算调用）。 */
+/** D203 官方 Slowness：移速每级 -15%（I -15% … IV -60%，下限 x0.4）。 */
+export function slownessFactor(amp: number): number {
+  return Math.max(0.4, 1 - 0.15 * (Math.trunc(amp) + 1));
+}
+/** D200 官方 Jump Boost：跳高 1.25 -> 1.83（I），v 正比根号 h -> 每级 +21%。 */
+export function jumpBoostMultiplier(amp: number): number {
+  return 1 + 0.21 * (Math.trunc(amp) + 1);
+}
 export function weaknessMeleePenalty(amp: number) { return 4 * (1 + Math.max(0, amp)); }

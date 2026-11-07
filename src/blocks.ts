@@ -209,6 +209,17 @@ export const IT_POTION_WATER_BREATHING = 381, IT_POTION_WATER_BREATHING_EXT = 38
 export const IT_POTION_NIGHT_VISION = 383, IT_POTION_NIGHT_VISION_EXT = 384;
 export const IT_SPLASH_WATER_BREATHING = 385, IT_SPLASH_WATER_BREATHING_EXT = 386;
 export const IT_SPLASH_NIGHT_VISION = 387, IT_SPLASH_NIGHT_VISION_EXT = 388;
+// —— R7-B（D199–204）：药水扩展 II（缓降/跳跃/隐身/伤害/缓慢；官方腐化链 + 修饰）——
+export const IT_POTION_SLOW_FALLING = 389, IT_POTION_SLOW_FALLING_EXT = 390;
+export const IT_POTION_LEAPING = 391, IT_POTION_LEAPING_EXT = 392, IT_POTION_LEAPING_II = 393;
+export const IT_POTION_INVIS = 394, IT_POTION_INVIS_EXT = 395;
+export const IT_POTION_HARMING = 396, IT_POTION_HARMING_II = 397;
+export const IT_POTION_SLOWNESS = 398, IT_POTION_SLOWNESS_EXT = 399, IT_POTION_SLOWNESS_IV = 400;
+export const IT_SPLASH_SLOW_FALLING = 401, IT_SPLASH_SLOW_FALLING_EXT = 402;
+export const IT_SPLASH_LEAPING = 403, IT_SPLASH_LEAPING_EXT = 404, IT_SPLASH_LEAPING_II = 405;
+export const IT_SPLASH_INVIS = 406, IT_SPLASH_INVIS_EXT = 407;
+export const IT_SPLASH_HARMING = 408, IT_SPLASH_HARMING_II = 409;
+export const IT_SPLASH_SLOWNESS = 410, IT_SPLASH_SLOWNESS_EXT = 411, IT_SPLASH_SLOWNESS_IV = 412;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -569,6 +580,54 @@ export const ITEMS: Record<number, ItemDefinition> = {
     effects: [{ id: 'nightVision', chance: 1, seconds: 180, amp: 0 }] },
   [IT_SPLASH_NIGHT_VISION_EXT]: { name: '喷溅型长效夜视药水', en: 'Splash Potion of Night Vision +', kind: 'splashNightVisionExt', col: 0x1a1a6a, noMine: true, maxStack: 1,
     effects: [{ id: 'nightVision', chance: 1, seconds: 480, amp: 0 }] },
+  [IT_POTION_SLOW_FALLING]: { name: '缓降药水', en: 'Potion of Slow Falling', kind: 'potionSlowFalling', col: 0x9ac8d8, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'slowFalling', chance: 1, seconds: 90, amp: 0 }] },   // D199 官方 1:30
+  [IT_POTION_SLOW_FALLING_EXT]: { name: '长效缓降药水', en: 'Potion of Slow Falling +', kind: 'potionSlowFallingExt', col: 0x9ac8d8, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'slowFalling', chance: 1, seconds: 240, amp: 0 }] },  // D199 官方 + 4:00
+  [IT_POTION_LEAPING]: { name: '跳跃药水', en: 'Potion of Leaping', kind: 'potionLeaping', col: 0x8ac83a, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'jumpBoost', chance: 1, seconds: 180, amp: 0 }] },    // D200 官方 3:00
+  [IT_POTION_LEAPING_EXT]: { name: '长效跳跃药水', en: 'Potion of Leaping +', kind: 'potionLeapingExt', col: 0x8ac83a, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'jumpBoost', chance: 1, seconds: 480, amp: 0 }] },    // D200 官方 + 8:00
+  [IT_POTION_LEAPING_II]: { name: '强力跳跃药水', en: 'Potion of Leaping II', kind: 'potionLeapingII', col: 0x8ac83a, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'jumpBoost', chance: 1, seconds: 90, amp: 1 }] },     // D200 官方 II 1:30
+  [IT_POTION_INVIS]: { name: '隐身药水', en: 'Potion of Invisibility', kind: 'potionInvis', col: 0xb0b0c8, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'invisibility', chance: 1, seconds: 180, amp: 0 }] }, // D201 官方 3:00
+  [IT_POTION_INVIS_EXT]: { name: '长效隐身药水', en: 'Potion of Invisibility +', kind: 'potionInvisExt', col: 0xb0b0c8, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'invisibility', chance: 1, seconds: 480, amp: 0 }] }, // D201 官方 + 8:00
+  [IT_POTION_HARMING]: { name: '伤害药水', en: 'Potion of Harming', kind: 'potionHarming', col: 0x8a2a2a, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'instantDamage', chance: 1, seconds: 0, amp: 0 }] },  // D202 官方瞬时 6 HP
+  [IT_POTION_HARMING_II]: { name: '强力伤害药水', en: 'Potion of Harming II', kind: 'potionHarmingII', col: 0x8a2a2a, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'instantDamage', chance: 1, seconds: 0, amp: 1 }] },  // D202 官方瞬时 12 HP
+  [IT_POTION_SLOWNESS]: { name: '缓慢药水', en: 'Potion of Slowness', kind: 'potionSlowness', col: 0x7a8a9a, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'slowness', chance: 1, seconds: 90, amp: 0 }] },      // D203 官方 1:30
+  [IT_POTION_SLOWNESS_EXT]: { name: '长效缓慢药水', en: 'Potion of Slowness +', kind: 'potionSlownessExt', col: 0x7a8a9a, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'slowness', chance: 1, seconds: 240, amp: 0 }] },     // D203 官方 + 4:00
+  [IT_POTION_SLOWNESS_IV]: { name: '缓慢药水 IV', en: 'Potion of Slowness IV', kind: 'potionSlownessIV', col: 0x7a8a9a, noMine: true, maxStack: 1, food: 0, sat: 0,
+    effects: [{ id: 'slowness', chance: 1, seconds: 20, amp: 3 }] },      // D203 官方 IV 0:20（-60%）
+  [IT_SPLASH_SLOW_FALLING]: { name: '喷溅型缓降药水', en: 'Splash Potion of Slow Falling', kind: 'splashSlowFalling', col: 0x9ac8d8, noMine: true, maxStack: 1,
+    effects: [{ id: 'slowFalling', chance: 1, seconds: 90, amp: 0 }] },
+  [IT_SPLASH_SLOW_FALLING_EXT]: { name: '喷溅型长效缓降药水', en: 'Splash Potion of Slow Falling +', kind: 'splashSlowFallingExt', col: 0x9ac8d8, noMine: true, maxStack: 1,
+    effects: [{ id: 'slowFalling', chance: 1, seconds: 240, amp: 0 }] },
+  [IT_SPLASH_LEAPING]: { name: '喷溅型跳跃药水', en: 'Splash Potion of Leaping', kind: 'splashLeaping', col: 0x8ac83a, noMine: true, maxStack: 1,
+    effects: [{ id: 'jumpBoost', chance: 1, seconds: 180, amp: 0 }] },
+  [IT_SPLASH_LEAPING_EXT]: { name: '喷溅型长效跳跃药水', en: 'Splash Potion of Leaping +', kind: 'splashLeapingExt', col: 0x8ac83a, noMine: true, maxStack: 1,
+    effects: [{ id: 'jumpBoost', chance: 1, seconds: 480, amp: 0 }] },
+  [IT_SPLASH_LEAPING_II]: { name: '喷溅型强力跳跃药水', en: 'Splash Potion of Leaping II', kind: 'splashLeapingII', col: 0x8ac83a, noMine: true, maxStack: 1,
+    effects: [{ id: 'jumpBoost', chance: 1, seconds: 90, amp: 1 }] },
+  [IT_SPLASH_INVIS]: { name: '喷溅型隐身药水', en: 'Splash Potion of Invisibility', kind: 'splashInvis', col: 0xb0b0c8, noMine: true, maxStack: 1,
+    effects: [{ id: 'invisibility', chance: 1, seconds: 180, amp: 0 }] },
+  [IT_SPLASH_INVIS_EXT]: { name: '喷溅型长效隐身药水', en: 'Splash Potion of Invisibility +', kind: 'splashInvisExt', col: 0xb0b0c8, noMine: true, maxStack: 1,
+    effects: [{ id: 'invisibility', chance: 1, seconds: 480, amp: 0 }] },
+  [IT_SPLASH_HARMING]: { name: '喷溅型伤害药水', en: 'Splash Potion of Harming', kind: 'splashHarming', col: 0x8a2a2a, noMine: true, maxStack: 1,
+    effects: [{ id: 'instantDamage', chance: 1, seconds: 0, amp: 0 }] },
+  [IT_SPLASH_HARMING_II]: { name: '喷溅型强力伤害药水', en: 'Splash Potion of Harming II', kind: 'splashHarmingII', col: 0x8a2a2a, noMine: true, maxStack: 1,
+    effects: [{ id: 'instantDamage', chance: 1, seconds: 0, amp: 1 }] },
+  [IT_SPLASH_SLOWNESS]: { name: '喷溅型缓慢药水', en: 'Splash Potion of Slowness', kind: 'splashSlowness', col: 0x7a8a9a, noMine: true, maxStack: 1,
+    effects: [{ id: 'slowness', chance: 1, seconds: 90, amp: 0 }] },
+  [IT_SPLASH_SLOWNESS_EXT]: { name: '喷溅型长效缓慢药水', en: 'Splash Potion of Slowness +', kind: 'splashSlownessExt', col: 0x7a8a9a, noMine: true, maxStack: 1,
+    effects: [{ id: 'slowness', chance: 1, seconds: 240, amp: 0 }] },
+  [IT_SPLASH_SLOWNESS_IV]: { name: '喷溅型缓慢药水 IV', en: 'Splash Potion of Slowness IV', kind: 'splashSlownessIV', col: 0x7a8a9a, noMine: true, maxStack: 1,
+    effects: [{ id: 'slowness', chance: 1, seconds: 20, amp: 3 }] },
   [IT_RABBIT_RAW]: { name: '生兔肉', en: 'Raw Rabbit', kind: 'rabbitRaw', col: 0xd8a898, noMine: true, food: 3, sat: 1.8 },
   [IT_RABBIT_COOKED]: { name: '熟兔肉', en: 'Cooked Rabbit', kind: 'rabbitCooked', col: 0xb87848, noMine: true, food: 5, sat: 6 },
   [IT_PHANTOM_MEMBRANE]: { name: '幻翼膜', en: 'Phantom Membrane', kind: 'phantomMembrane', col: 0xb8c8d8, noMine: true },

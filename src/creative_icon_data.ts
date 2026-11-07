@@ -629,6 +629,17 @@ ITEM_MAPS.splashWaterBreathing = ITEM_MAPS.bucket;
 ITEM_MAPS.splashWaterBreathingExt = ITEM_MAPS.bucket;
 ITEM_MAPS.splashNightVision = ITEM_MAPS.bucket;
 ITEM_MAPS.splashNightVisionExt = ITEM_MAPS.bucket;
+// R7-B（D199-204）：缓降/跳跃/隐身/伤害/缓慢 药水复用桶形
+ITEM_MAPS.potionSlowFalling = ITEM_MAPS.bucket; ITEM_MAPS.potionSlowFallingExt = ITEM_MAPS.bucket;
+ITEM_MAPS.potionLeaping = ITEM_MAPS.bucket; ITEM_MAPS.potionLeapingExt = ITEM_MAPS.bucket; ITEM_MAPS.potionLeapingII = ITEM_MAPS.bucket;
+ITEM_MAPS.potionInvis = ITEM_MAPS.bucket; ITEM_MAPS.potionInvisExt = ITEM_MAPS.bucket;
+ITEM_MAPS.potionHarming = ITEM_MAPS.bucket; ITEM_MAPS.potionHarmingII = ITEM_MAPS.bucket;
+ITEM_MAPS.potionSlowness = ITEM_MAPS.bucket; ITEM_MAPS.potionSlownessExt = ITEM_MAPS.bucket; ITEM_MAPS.potionSlownessIV = ITEM_MAPS.bucket;
+ITEM_MAPS.splashSlowFalling = ITEM_MAPS.bucket; ITEM_MAPS.splashSlowFallingExt = ITEM_MAPS.bucket;
+ITEM_MAPS.splashLeaping = ITEM_MAPS.bucket; ITEM_MAPS.splashLeapingExt = ITEM_MAPS.bucket; ITEM_MAPS.splashLeapingII = ITEM_MAPS.bucket;
+ITEM_MAPS.splashInvis = ITEM_MAPS.bucket; ITEM_MAPS.splashInvisExt = ITEM_MAPS.bucket;
+ITEM_MAPS.splashHarming = ITEM_MAPS.bucket; ITEM_MAPS.splashHarmingII = ITEM_MAPS.bucket;
+ITEM_MAPS.splashSlowness = ITEM_MAPS.bucket; ITEM_MAPS.splashSlownessExt = ITEM_MAPS.bucket; ITEM_MAPS.splashSlownessIV = ITEM_MAPS.bucket;
 ITEM_MAPS.compass = [
   '............',
   '...XXXXXX...',
@@ -867,7 +878,12 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   fishPuffer: { X: '#e8c04a', x: '#f8e090', K: '#a8842a' },            // 河豚
   fishTropical: { X: '#5ac8c8', x: '#8ae8e8', K: '#2a8888' },          // 热带鱼
   potionWaterBreathing: { X: '#2a5ac8', x: '#5a8ae8', W: '#e8e8f8' },  // 水肺
-  potionNightVision: { X: '#1a1a6a', x: '#3a3a9a', W: '#c8c8f8' },     // 夜视
+  potionNightVision: { X: '#1a1a6a', x: '#3a3a9a', W: '#c8c8f8' },     // R7-A 夜视
+  potionSlowFalling: { X: '#9ac8d8', x: '#c8e8f4', W: '#e8f8ff' },     // R7-B 缓降
+  potionLeaping: { X: '#8ac83a', x: '#b8e87a', W: '#e0ffc0' },         // 跳跃
+  potionInvis: { X: '#b0b0c8', x: '#d8d8e8', W: '#f0f0f8' },           // 隐身
+  potionHarming: { X: '#8a2a2a', x: '#c05050', W: '#e88080' },         // 伤害
+  potionSlowness: { X: '#7a8a9a', x: '#a8b8c8', W: '#d0e0e8' },        // 缓慢
   clock: { X: '#f2c53d', x: '#7cafc6', W: '#f8f4e8', K: '#303038' },   // R6-D 时钟（金环/昼面/时针）
   feather: { X: '#f0f0f0', x: '#ffffff', G: '#8a8a8a' },
   shears: { X: '#d8d8d8', H: '#d84848' },

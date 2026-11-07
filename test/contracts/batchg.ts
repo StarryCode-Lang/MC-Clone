@@ -49,6 +49,7 @@ globalThis.document = { getElementById: () => fakeEl(), createElement: () => fak
 const STUB_SOURCE: Record<string, string> = {
   world: 'const cells = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport const chunks = new Map();\nexport const chunkEdits = new Map();\nexport function ckey() { return ""; }\nexport function getChunk() { return null; }',
   player: 'export function isSolid() { return true; }\nexport const keys = {};\nexport const respawnPos = null;\nexport function setRespawnPos() {}\n' +
+    'export function drainFood() {}\n' +
     'export const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x: 0, y: 0, z: 0, set(){} } };',
   fx: 'export const dropped = [];\nexport function spawnDrop(x, y, z, type) { dropped.push(type); }\n' +
     'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnProj() {}',

@@ -27,6 +27,9 @@ import { achvShieldBlock } from './achievements';
 import { spawnOrbs } from './orbs';
 import { DIFF_HARD, DIFF_PEACEFUL, difficulty } from './mobrules';
 
+// R7-B D202：Instant Damage 经钩子走正常伤害链（护甲减伤 / 死亡结算），避免 effects→survival 循环导入
+(globalThis as Record<string, unknown>).__instantDamageApply = (n: number) => damage(n, 'causeMagic');
+
 
 let bubbleT = 1; // D145 水下呼出气泡计时
 
