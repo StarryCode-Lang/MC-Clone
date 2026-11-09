@@ -722,6 +722,7 @@ ITEM_MAPS.lingeringSpeed = ITEM_MAPS.bucket; ITEM_MAPS.lingeringStrength = ITEM_
 ITEM_MAPS.lingeringPoison = ITEM_MAPS.bucket; ITEM_MAPS.lingeringWeakness = ITEM_MAPS.bucket;
 ITEM_MAPS.honeyBottle = ITEM_MAPS.bucket;
 ITEM_MAPS.slimeball = ITEM_MAPS.dye; // R12-A 粘液球（球形近似染料形 + 绿配色）
+ITEM_MAPS.armorStand = ITEM_MAPS.gem; // R14-A 盔甲架（宝石形近似 + 木色）
 ITEM_MAPS.saddle = ITEM_MAPS.leather;
 ITEM_MAPS.firework = [
   '............',
@@ -947,6 +948,7 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   lingeringPoison: { X: '#5aa838', x: '#8cc860' }, lingeringWeakness: { X: '#484d56', x: '#7a828c' },
   honeyBottle: { X: '#e8a13a', x: '#f0c060' },
   slimeball: { X: '#5fae52', x: '#8cc878' },
+  armorStand: { X: '#b8a888', x: '#d8c8a8' },
   firework: { X: '#d8d8e8', x: '#f4f4fa', R: '#c05a5a', G: '#5a8a4a', B: '#5a6ac0', o: '#a0a0b0' },
   firework2: { X: '#e8e0a0', x: '#f8f4c8', R: '#c05a5a', G: '#5a8a4a', B: '#5a6ac0', o: '#a0a0b0' },
   firework3: { X: '#f0d870', x: '#fcecb0', R: '#c05a5a', G: '#5a8a4a', B: '#5a6ac0', o: '#a0a0b0' },

@@ -45,6 +45,7 @@ const SUMMONABLE: ReadonlySet<string> = new Set([
   'slime', // R12-A D343 史莱姆
   'horse', 'donkey', // R13-A D375 马/驴
   'vindicator', 'polarbear', // R13-B/C 卫道士/北极熊
+  'armorstand', 'wanderer', // R14 盔甲架/流浪商人
 ]);
 /** /effect 可用的效果 id（清除走 /effect clear）。 */
 const EFFECT_IDS: ReadonlySet<string> = new Set(['poison', 'regeneration', 'absorption', 'hunger', 'speed', 'strength', 'weakness', 'badOmen', 'heroVillage', 'nausea', 'waterBreathing', 'nightVision', 'slowFalling', 'jumpBoost', 'invisibility', 'slowness', 'instantDamage']);

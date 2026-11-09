@@ -8,7 +8,7 @@ import { spawnDrop } from './fx';
 import { KEY_ALIAS, keys, player } from './player';
 import { selIdx, selectSlot, slots, updateHeld, updateHotbar } from './inventory';
 import { closeInventory, invOpen, openInventory, setCreative, showToast } from './creative';
-import { achvOpen, closeAchvPanel, toggleAchvPanel } from './menus';
+import { achvOpen, closeAchvPanel, toggleAchvPanel, statsOpen, closeStatsPanel, toggleStatsPanel } from './menus';
 import { openCmdBar } from './commands';
 import { mapOpen, toggleMap, addMapMarker, removeMapMarker, mapMarkers } from './map';
 import { _setPlaceTimer, camDir, fireHeldBow } from './interaction';
@@ -186,6 +186,12 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (code === 'KeyL' && locked) { e.preventDefault(); toggleAchvPanel(); return; }
+  // 统计页（R14-C）：J 键开关（与成就页同型）
+  if (statsOpen) {
+    if (code === 'KeyE' || code === 'Escape') closeStatsPanel();
+    return;
+  }
+  if (code === 'KeyJ' && locked) { e.preventDefault(); toggleStatsPanel(); return; }
   if (!locked) return; // 主菜单 / 暂停界面打开时不接受游戏按键
   if (dead) return;
   if (code === 'F5') { e.preventDefault(); _setCamMode((camMode + 1) % 3); showToast(T('view' + camMode)); return; }

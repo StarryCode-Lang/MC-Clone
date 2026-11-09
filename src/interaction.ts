@@ -27,7 +27,7 @@ import { getHomePos } from './commands';
 import { currentHeroDiscount } from './raid';
 import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
 import { spawnArrow, spawnProj, burst, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
-import { player, keys } from './player';
+import { player, keys, isSolid } from './player';
 import { selIdx, slots, selectSlot, swing, swingT, updateHeld, updateHotbar, addItem } from './inventory';
 import { frameItem, frameSupportGone, frameSupportOk, isFrame, popFrame, rotateFrame, setFrameItem } from './frames';
 import { showToast } from './creative';
@@ -838,11 +838,20 @@ export function updateInteraction(dt: number) {
         // 右键按钮：按下（石质 1s / 木质 1.5s 自动弹起，官方时长）
         if (pressButton(target.x, target.y, target.z)) { playNoise(0.08, 'bandpass', 1200, 0.04); placeTimer = 0.25; }
       }
-      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && mobT.type === 'villager') {
-        // 右键村民：打开交易面板（Day13；职业与交易表由出生锚点推导，读档不变）
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && (mobT.type === 'villager' || mobT.type === 'wanderer')) {
+        // 右键村民/流浪商人：打开交易面板（Day13；R14-B 流浪商人走独立交易池）
         setTradeDiscount(currentHeroDiscount()); // D178/D181 村庄英雄交易折扣（袭击胜利效果）
-        openTrading(villagerTradeSeed(mobT));
+        openTrading(villagerTradeSeed(mobT), mobT.type === 'wanderer');
         placeTimer = 0.45;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && it?.kind === 'armorStand' && target && isSolid(target.b)) {
+        // R14-A 盔甲架：右键实心方块顶面放置为静态实体
+        spawnMobAt(target.x, target.z, 'armorstand');
+        const asm = mobs[mobs.length - 1];
+        asm.pos.y = target.y + 1.02;
+        asm.group.position.set(asm.pos.x, asm.pos.y, asm.pos.z);
+        if (!creative) { consumeSlot(held!); updateHotbar(); updateHeld(); }
+        placeTimer = 0.3;
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isChest(target.b)) { openChest(target.x, target.y, target.z, target.b); placeTimer = 0.35; } // 右键箱子：开容器 + 开盖动画
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isFurnace(target.b)) { openFurnace(target.x, target.y, target.z); placeTimer = 0.35; } // 右键熔炉：开冶炼界面

@@ -1313,7 +1313,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 144 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 145 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1849,11 +1849,16 @@ export function createAutotest(): (() => Promise<void>) | null {
         dismountMob();
         const disOk = !h.ridden;
         killMob(h);
+        const as2 = spawnMobAt(bx + 20, bz, 'armorstand'); // R14-A 盔甲架（静态、10 HP）
+        const wn = spawnMobAt(bx + 22, bz, 'wanderer', { x: bx + 22, z: bz }); // R14-B 流浪商人（12 HP、交易种子固定）
+        wn.tradeSeed = 12345;
+        const aswnOk = !as2.hostile && as2.health === 10 && !wn.hostile && wn.health === 12 && wn.tradeSeed === 12345;
+        killMob(as2); killMob(wn);
         const vd = spawnMobAt(bx + 16, bz, 'vindicator'); // R13-B 卫道士（24 HP 敌对）
         const pb = spawnMobAt(bx + 18, bz, 'polarbear'); // R13-C 北极熊（18 HP 被动）
         const vpbOk = vd.hostile && vd.health === 24 && !pb.hostile && pb.health === 18;
         killMob(vd); killMob(pb);
-        log('mobs-horse', okSpawn && ridingOk && disOk && vpbOk, `spawn=${okSpawn} mount=${mounted} dismount=${disOk} vd/pb=${vpbOk}`);
+        log('mobs-horse', okSpawn && ridingOk && disOk && vpbOk && aswnOk, `spawn=${okSpawn} mount=${mounted} dismount=${disOk} vd/pb=${vpbOk} as/wn=${aswnOk}`);
       }
       killMob(hk); killMob(st); killMob(dw);
       log('mobs-variants', okSpawn && tinted && gdOk && fbOk, `husk=${hk.health} stray=${st.health} drowned=${dw.health} guardian=${gd.health} fox/bee=${fbOk} hostile=${okSpawn && gdOk}`);

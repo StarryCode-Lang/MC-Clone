@@ -10,7 +10,7 @@ import {
   IT_CHICKEN_RAW, IT_COAL, IT_FLESH, IT_GLASS_BOTTLE, IT_PORK_RAW, IT_REDSTONE, STONE_BRICKS, COBBLE,
   WOOL_BLACK, WOOL_BROWN, WOOL_GRAY, WOOL_WHITE, maxStackFor, nameOf,
 } from './blocks';
-import { T, dayCount } from './config';
+import { T, dayCount, lang } from './config';
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { _setMouseL, _setMouseR, releaseGameInput } from './input';
 import { keys } from './player';
@@ -23,7 +23,7 @@ import type { ItemStack } from './types';
 
 // —— 解耦：规则域符号显式导入（面板本地引用）+ 全量 re-export ——
 import { tradePrice, setTradeDiscount, tradeRng, professionOf, pickTrades, countItem, canTrade, executeTrade,
-  levelForXp, xpToNextLevel, enchantedBookPrice, TRADE_LEVELS, MAX_TRADE_LEVEL, PROFESSIONS, PROFESSION_NAMES,
+  levelForXp, xpToNextLevel, enchantedBookPrice, TRADE_LEVELS, MAX_TRADE_LEVEL, PROFESSIONS, PROFESSION_NAMES, pickWanderTrades,
   NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MASTER_TRADES, TIERED_TRADES, PRICE_MULTIPLIER,
   type Trade, type TradeStack, type Profession, type Inv, type TradeResult } from './trading_rules';
 export * from './trading_rules';
@@ -38,6 +38,7 @@ export let tradingOpen = false;
 let curSeed = 0;
 let curProfession: Profession = 'farmer';
 let curTrades: Trade[] = [];
+let curWander = false; // R14-B 当前面板是否为流浪商人
 let curLevel = 0;
 /** 会话内剩余次数（key = seed:tradeIndex）。官方每日补货，这里按世界日补满、不落档。 */
 const usesLeft = new Map<string, number>();
@@ -204,11 +205,11 @@ function draw() {
   if (titleEl) titleEl.textContent = T('tradeTitle');
   if (hintEl) hintEl.textContent = T('tradeHint');
   if (infoEl) {
-    const profName = PROFESSION_NAMES[curProfession];
+    const profName = curWander ? (lang === 'en' ? 'Wandering Trader' : '流浪商人') : PROFESSION_NAMES[curProfession]; // R14-B
     const em = countItem(slots, IT_EMERALD);
     const xp = villagerXpOf(curSeed);
-    const nextTxt = curLevel >= TRADE_LEVELS.length - 1 ? '' : ` · 升级还需 ${xpToNextLevel(xp)} XP`;
-    infoEl.textContent = `${T('tradeVillager')}：${profName} · ${TRADE_LEVELS[curLevel].zh}（${xp} XP）${nextTxt} · 绿宝石 ${em}`;
+    const nextTxt = curWander || curLevel >= TRADE_LEVELS.length - 1 ? '' : ` · 升级还需 ${xpToNextLevel(xp)} XP`;
+    infoEl.textContent = `${T('tradeVillager')}：${profName}${curWander ? '' : ` · ${TRADE_LEVELS[curLevel].zh}（${xp} XP）${nextTxt}`} · 绿宝石 ${em}`;
   }
 }
 
@@ -247,13 +248,14 @@ function doTrade(i: number) {
 }
 
 /** 右键村民打开交易面板。seed 由实体按出生锚点推导（见 entities.villagerTradeSeed）。 */
-export function openTrading(seed: number) {
+export function openTrading(seed: number, wander = false) {
   if (tradingOpen || !panel) return;
   syncRestock();
   curSeed = seed | 0;
   curProfession = professionOf(curSeed);
   curLevel = levelForXp(villagerXpOf(curSeed));
-  curTrades = pickTrades(curSeed);
+  curTrades = wander ? pickWanderTrades(curSeed) : pickTrades(curSeed); // R14-B 流浪商人走独立交易池
+  curWander = wander;
   tradingOpen = true;
   panel.classList.add('open');
   releaseGameInput(false);

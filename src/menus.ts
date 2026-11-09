@@ -15,6 +15,7 @@ import { IS_TOUCH_DEVICE } from './device';
 import { DIFF_EASY, DIFF_HARD, DIFF_NORMAL, DIFF_PEACEFUL, DIFF_LABELS, difficulty, setDifficulty } from './mobrules';
 import { showToast } from './creative';
 import { ACHIEVEMENTS, unlocked } from './achievements';
+import { stats } from './stats';
 
 
 /* ============================================================
@@ -341,3 +342,39 @@ export function closeAchvPanel(): void {
   lockPointer();
 }
 export function toggleAchvPanel(): void { if (achvOpen) closeAchvPanel(); else openAchvPanel(); }
+
+/* ============================================================
+   统计页（R14-C D419）：只读面板，J 键开关（E / Esc 关闭）
+============================================================ */
+let statsEl: HTMLElement | null = null;
+export let statsOpen = false;
+const STATS_ZH: Record<string, string> = {
+  mined: '挖掘方块', placed: '放置方块', crafted: '合成物品', kills: '击杀生物', deaths: '死亡次数',
+  distance: '移动距离（格）', playTime: '游玩时长（秒）', arrowsShot: '射出箭矢', shieldBlocks: '盾牌格挡', fishCaught: '钓鱼次数',
+};
+function renderStats(): string {
+  const lang2 = lang;
+  const rows = Object.keys(stats).map(k => '<div style="margin:2px 0;"><b>' + (lang2 === 'en' ? k : (STATS_ZH[k] ?? k)) + '</b>：' + Math.round((stats as unknown as Record<string, number>)[k] * 10) / 10 + '</div>').join('');
+  const title = lang2 === 'en' ? 'Statistics' : '统计';
+  return '<div style="font-weight:700;margin-bottom:8px;">' + title + '</div>' + rows +
+    '<div style="margin-top:8px;opacity:0.6;">' + (lang2 === 'en' ? 'E / Esc to close' : 'E / Esc 关闭') + '</div>';
+}
+export function openStatsPanel(): void {
+  if (statsOpen) return;
+  if (!statsEl) {
+    statsEl = document.createElement('div');
+    statsEl.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;max-height:70vh;overflow-y:auto;background:rgba(20,20,28,0.92);border:2px solid #6a6a78;border-radius:8px;padding:14px 18px;color:#e8e8f0;font:13px/1.7 sans-serif;z-index:30;display:none;';
+    document.body.appendChild(statsEl);
+  }
+  statsEl.innerHTML = renderStats();
+  statsEl.style.display = 'block';
+  statsOpen = true;
+  releaseGameInput(false);
+}
+export function closeStatsPanel(): void {
+  if (!statsOpen || !statsEl) return;
+  statsEl.style.display = 'none';
+  statsOpen = false;
+  lockPointer();
+}
+export function toggleStatsPanel(): void { if (statsOpen) closeStatsPanel(); else openStatsPanel(); }

@@ -166,6 +166,8 @@ export const IT_HONEY_BOTTLE = 423;
 export const IT_SLIME_BALL = 424;
 /** R13-F（D395）第二张唱片「cat」（官方 Cat：骷髅箭杀苦力怕掉落二选一近似）。 */
 export const IT_DISC_CAT = 425;
+/** R14-A（D411）盔甲架物品（官方 Armor Stand：右键放置为静态实体；本项目不展示盔甲——边界）。 */
+export const IT_ARMOR_STAND = 426;
 export const IT_SPIDER_EYE = 312, IT_FERMENTED_SPIDER_EYE = 313;
 export const IT_PAINTING = 316; // 画（官方 Painting：8 木棍 + 1 羊毛；贴墙 1×1/2×1/1×2/2×2）
 export const IT_POTION_WEAKNESS = 315; // 虚弱药水（D74 酿造 II：粗制 + 发酵蜘蛛眼；近战伤害 −4，边界见 alignment）
@@ -476,6 +478,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_HONEY_BOTTLE]: { name: '蜂蜜瓶', en: 'Honey Bottle', kind: 'honeyBottle', col: 0xe8a13a, noMine: true, maxStack: 1, food: 6, sat: 0.4 },
   [IT_SLIME_BALL]: { name: '粘液球', en: 'Slimeball', kind: 'slimeball', col: 0x7ac86a, maxStack: 64 },
   [IT_DISC_CAT]: { name: '音乐唱片（cat）', en: 'Music Disc (cat)', kind: 'disc', col: 0xd0a03a, noMine: true, maxStack: 1 },
+  [IT_ARMOR_STAND]: { name: '盔甲架', en: 'Armor Stand', kind: 'armorStand', col: 0xb8a888, maxStack: 16 },
   // 蜘蛛眼：官方 Spider Eye food 2 / sat 3.2，食用 100% 中毒 4s（Effect）
   [IT_SPIDER_EYE]: { name: '蜘蛛眼', en: 'Spider Eye', kind: 'spiderEye', col: 0x7a2828, noMine: true, food: 2, sat: 3.2, effects: [{ id: 'poison', chance: 1, seconds: 4, amp: 0 }] },
   [IT_FERMENTED_SPIDER_EYE]: { name: '发酵蜘蛛眼', en: 'Fermented Spider Eye', kind: 'fermEye', col: 0x5a4a18, noMine: true },

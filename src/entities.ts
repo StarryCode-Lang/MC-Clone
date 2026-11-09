@@ -111,6 +111,7 @@ export interface Mob {
   pollT?: number;               // R10-G 蜜蜂授粉计时
   homeY?: number;               // R10-G 蜜蜂悬飞基准高度
   slimeSize?: number;           // R12-A 史莱姆档位（4 大 / 2 中 / 1 小；官方 16/4/1 → 本项目 16/8/4）
+  despawnT?: number;            // R14-B 流浪商人寿命（秒；300s 后消失——官方『来去匆匆』近似）
   trident?: boolean;            // R12-C D349 溺尸持三叉戟（5% 生成；死亡 8.5%+抢夺掉落；无视觉与投掷 AI——边界）
   detourYaw?: number;           // 绕障方向
   path?: Vec3i[];               // A* 路径（被挡时计算，走到尽头或超时清空）
@@ -162,7 +163,7 @@ let patrolT = 60; // D134 掠夺者巡逻队计时（秒）
  *  掠夺者 24、铁傀儡 100（官方各页信息框）。 */
 const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4,
   wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10, // R7-C 官方 Squid 10 HP
-  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18 }; // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
+  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18, armorstand: 10, wanderer: 12 }; // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -1358,6 +1359,12 @@ export function updateMobs(dt: number) {
           if (dpd > 0.6) m.yaw = Math.atan2(m.pos.x - player.pos.x, m.pos.z - player.pos.z);
         }
       }
+    } else if (m.type === 'armorstand') {
+      m.aiState = 'idle'; m.moving = false; // 盔甲架：完全静态（R14-A）
+    } else if (m.type === 'wanderer') {
+      // 流浪商人（R14-B）：随缘游走 + 300s 寿命到点消失（dying 路径；无掉落、白给 1-3 经验——边界）
+      m.despawnT = (m.despawnT ?? 300) - dt;
+      if (m.despawnT <= 0) killMob(m);
     } else if (m.type === 'bee') {
       // 蜜蜂（R10-G D299）：随机水平游走 + 白天每 4s 授粉一株作物（官方 Bee fertilizes plants 近似）
       m.aiState = 'wander';
@@ -1627,6 +1634,17 @@ export function updateMobs(dt: number) {
         const bm = spawnMobAt(x, z, 'bee');
         bm.pos.y = h + 2.2; bm.homeY = h + 2.2;
         bm.group.position.set(bm.pos.x, bm.pos.y, bm.pos.z);
+      }
+    }
+    // R14-B 官方 Wandering Trader：白天极低概率出现（上限 1；寿命 300s；官方『随机到访+消失』近似）
+    if (gameRules.doMobSpawning && dayTime > 1000 && dayTime < 11000 && Math.random() < 0.015 && mobs.filter(m => m.type === 'wanderer').length < 1) {
+      const a = Math.random() * Math.PI * 2, d = 16 + Math.random() * 10;
+      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+      const h = heightAt(x, z);
+      if (h > SEA + 1 && getBlock(x, h, z) === GRASS) {
+        const wm = spawnMobAt(x, z, 'wanderer', { x, z });
+        wm.despawnT = 300;
+        wm.tradeSeed = ((x * 73856093) ^ (z * 19349663)) >>> 0; // 交易表种子（随出生固定，存档往返一致）
       }
     }
     // R12-A 官方 Slime：slime chunk（种子哈希 10%）地下生成（y<30、上限 3；大小 4/2/1 加权；官方 y<40 近似）

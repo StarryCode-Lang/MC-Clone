@@ -77,7 +77,7 @@ const B = M as unknown as Record<string, number>;
 let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
 
-const { NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MASTER_TRADES, TIERED_TRADES,
+const { NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MASTER_TRADES, TIERED_TRADES, WANDER_TRADES, pickWanderTrades,
   pickTrades, professionOf, canTrade, executeTrade, enchantedBookPrice, tradePrice, PRICE_MULTIPLIER,
   MAX_TRADE_LEVEL, levelForXp, PROFESSIONS } = M;
 
@@ -278,6 +278,17 @@ const { NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MAST
   check(tradePrice(20, -5) === 20, 'negative demand never discounts');
   check(tradePrice(20, 1000) === tradePrice(20, 64), 'demand is clamped at 64');
   check(tradePrice(20, 10) > tradePrice(20, 5), 'higher demand is strictly more expensive');
+}
+
+/* —— 8. R14-B 流浪商人交易池 —— */
+{
+  const a = JSON.stringify(pickWanderTrades(12345));
+  const b = JSON.stringify(pickWanderTrades(12345));
+  const t = pickWanderTrades(12345);
+  check(a === b && t.length === 6 && t.every(x => x.level === 0), 'wanderer trades: deterministic 6 entries, all novice (R14-B)');
+  check(t.some(x => x.kind === 'sell') && t.some(x => x.kind === 'buy'), 'wanderer trades both directions');
+  check(pickWanderTrades(1).length === 6 && JSON.stringify(pickWanderTrades(1)) !== a, 'wanderer trades vary by seed');
+  check(WANDER_TRADES.length === 8, 'wanderer pool has 8 entries');
 }
 
 try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }

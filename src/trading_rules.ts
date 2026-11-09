@@ -33,7 +33,8 @@ import {
   IT_EXP_BOTTLE, IT_PEARL, IT_ROD, IT_SWORD_I, IT_SWORD_D, IT_AXE_I, IT_PICK_I, IT_PICK_D, IT_SHOVEL_I,
   IT_LEATHER, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS,
   IT_SADDLE, IT_STEAK, IT_CHICKEN_COOKED, IT_PORKCHOP, IT_MUSHROOM_STEW, IT_LAPIS, IT_TIPPED_POISON,
-  IT_PICK_S, IT_SHOVEL_S, IT_SWORD_S, SANDSTONE, QUARTZ,
+  IT_PICK_S, IT_SHOVEL_S, IT_SWORD_S, SANDSTONE, QUARTZ, IT_MILK_BUCKET, IT_WATER_BOTTLE,
+  IT_FERMENTED_SPIDER_EYE, IT_ARMOR_STAND,
   WOOL_BLACK, WOOL_BROWN, WOOL_GRAY, WOOL_WHITE, maxStackFor, nameOf,
 } from './blocks';
 import { T, dayCount } from './config';
@@ -402,6 +403,27 @@ export function professionOf(seed: number): Profession {
   return PROFESSIONS[Math.abs(seed | 0) % PROFESSIONS.length];
 }
 
+/** R14-B D403 流浪商人交易池（官方 Wandering Trader general pool 近似；仅注册表已有物品）。 */
+export const WANDER_TRADES: Trade[] = [
+  { give: { type: IT_MELON_SLICE, count: 4 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 8, kind: 'sell', level: 0, xp: 1 },
+  { give: { type: IT_CARROT, count: 8 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 8, kind: 'sell', level: 0, xp: 1 },
+  { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_MILK_BUCKET, count: 1 }, maxUses: 8, kind: 'buy', level: 0, xp: 1 },
+  { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_WATER_BOTTLE, count: 1 }, maxUses: 8, kind: 'buy', level: 0, xp: 1 },
+  { give: { type: IT_EMERALD, count: 2 }, want: { type: IT_FERMENTED_SPIDER_EYE, count: 1 }, maxUses: 8, kind: 'buy', level: 0, xp: 1 },
+  { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_COD, count: 3 }, maxUses: 8, kind: 'buy', level: 0, xp: 1 },
+  { give: { type: IT_EMERALD, count: 3 }, want: { type: IT_MUSHROOM_STEW, count: 1 }, maxUses: 8, kind: 'buy', level: 0, xp: 1 },
+  { give: { type: IT_EMERALD, count: 2 }, want: { type: IT_ARMOR_STAND, count: 1 }, maxUses: 8, kind: 'buy', level: 0, xp: 1 },
+];
+/** 流浪商人交易表：按交易种子确定性抽 6 条（官方『随机 6 条』近似）。 */
+export function pickWanderTrades(seed: number): Trade[] {
+  const rng = tradeRng(seed ^ 0x57AD1);
+  const idx = WANDER_TRADES.map((_, i) => i);
+  for (let i = idx.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = idx[i]; idx[i] = idx[j]; idx[j] = tmp;
+  }
+  return idx.slice(0, 6).map(i => ({ ...WANDER_TRADES[i], give: { ...WANDER_TRADES[i].give }, want: { ...WANDER_TRADES[i].want } }));
+}
 /** 种子 → 该村民的交易列表（确定性；官方按概率抽若干条，本项目取前 N 条并保证买卖各一条）。
  *  返回值 = 新手级（≤ max 条）+ 学徒级（≤ 2 条）；等级不足的条目由面板按 `level` 锁定。 */
 export function pickTrades(seed: number, max = 4): Trade[] {

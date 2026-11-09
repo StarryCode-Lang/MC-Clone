@@ -112,6 +112,7 @@ function mobBox(mm: MobModel, parent: THREE.Group, w: number, h: number, d: numb
  * 复用基础模型 + 材质染色；染色在构建时烧进 base 色，池化复位（resetMobModel copy(base)）不丢。
  * 模型池按变体类型独立（releaseMobModel 以原 type 入池），互不串色。 */
 const VARIANT_MODELS: Readonly<Record<string, { base: string; tint: number }>> = {
+  wanderer: { base: 'villager', tint: 0x6a8ab8 },  // R14-B 流浪商人：村民形 + 蓝袍染色
   husk: { base: 'zombie', tint: 0xc8a05a },    // 官方 /w/Husk 沙褐色
   stray: { base: 'skeleton', tint: 0x8fb6d9 }, // 官方 /w/Stray 淡蓝
   drowned: { base: 'zombie', tint: 0x3f8a72 }, // 官方 /w/Drowned 青绿
@@ -351,6 +352,12 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, g, 0.24, 0.18, 0.55, 0x40505e, 0, 0.3, 0.78);   // 尾
     mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, -0.56, 0.34, 0.1); // 左翼
     mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, 0.56, 0.34, 0.1);  // 右翼
+  } else if (type === 'armorstand') {
+    // 盔甲架（R14-A D411）：十字横臂立柱 + 底座（官方比例近似；本项目不展示盔甲——边界）
+    mobBox(mm, g, 0.14, 0.1, 0.5, 0xb8a888, 0, 0.05, 0);     // 底座
+    mobBox(mm, g, 0.12, 0.95, 0.12, 0xc8b898, 0, 0.56, 0);   // 立柱
+    mobBox(mm, g, 0.62, 0.1, 0.1, 0xc8b898, 0, 0.92, 0);     // 横臂
+    mobBox(mm, g, 0.2, 0.2, 0.14, 0xc8b898, 0, 1.14, 0);     // 头
   } else if (type === 'vindicator') {
     // 卫道士（R13-B D381）：灰皮肤村民型 + 铁斧（官方绿宝石眼近似为亮点）
     mobBox(mm, g, 0.5, 0.85, 0.36, 0x9aa2ac, 0, 0.95, 0);    // 躯干

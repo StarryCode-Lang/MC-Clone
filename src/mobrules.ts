@@ -28,7 +28,7 @@ import {
   IT_RABBIT_RAW, IT_RABBIT_HIDE, IT_RABBIT_FOOT, IT_PHANTOM_MEMBRANE,
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
   IT_CROSSBOW, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET, IT_INK_SAC,
-  IT_NETHER_WART, IT_BLAZE_POWDER, IT_COPPER_INGOT, IT_HONEY_BOTTLE, IT_SLIME_BALL,
+  IT_NETHER_WART, IT_BLAZE_POWDER, IT_COPPER_INGOT, IT_HONEY_BOTTLE, IT_SLIME_BALL, IT_ARMOR_STAND,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
   WOOL_LIME, WOOL_MAGENTA, WOOL_ORANGE, WOOL_PINK, WOOL_PURPLE, WOOL_RED, WOOL_WHITE, WOOL_YELLOW,
 } from './blocks';
@@ -350,6 +350,7 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
     case 'vindicator':                                             // R13-B 官方 Vindicator：铁斧 8.5%+10%/级
       if (random() < 0.085 + 0.1 * lvl) add(IT_AXE_I, 1, 1, false);
       break;
+    case 'armorstand': add(IT_ARMOR_STAND, 1, 1, false); break;   // R14-A 破坏掉本体
     case 'horse': add(IT_LEATHER, 0, 2); break;                    // R13-A 官方 Horse：0-2 皮革
     case 'donkey': add(IT_LEATHER, 0, 2); break;                   // R13-A 官方 Donkey：0-2 皮革
     case 'guardian':                                               // R10-B 官方 Guardian：海晶碎片/晶体 → 铜锭 0-2 + 红石粉 0-1（边界近似）
