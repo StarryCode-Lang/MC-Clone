@@ -6,7 +6,7 @@ import { isPlant } from './blocks';
  */
 import * as THREE from 'three';
 import { EYE, PH, PW, curBright, reducedMotion } from './config';
-import { CANDLE, TORCH, TNT, IT_DISC, IT_TRIDENT, IT_ARROW, IT_FIREWORK_2, IT_FIREWORK_3, ITEMS, isBlockItem, isItem, isTorch } from './blocks';
+import { CANDLE, TORCH, TNT, IT_DISC, IT_DISC_CAT, IT_TRIDENT, IT_ARROW, IT_FIREWORK_2, IT_FIREWORK_3, ITEMS, isBlockItem, isItem, isTorch } from './blocks';
 import { tileAvg } from './atlas';
 import { chunks, ckey, getBlock } from './world';
 import { matOpaque, uLightsUniform } from './mesher';
@@ -583,7 +583,7 @@ export function updateArrows(dt: number) {
               const disc = m.type === 'creeper' && a.hostile === true;
               killMob(m);
               if (disc) {
-                spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_DISC);
+                spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, Math.random() < 0.5 ? IT_DISC : IT_DISC_CAT); // R13-F 两张唱片随机（官方 13/Cat）
                 if (m.charged) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.3, m.pos.z + 0.5, IT_DISC); // D127：充能苦力怕双唱片（官方掉头颅的替代）
               }
             }

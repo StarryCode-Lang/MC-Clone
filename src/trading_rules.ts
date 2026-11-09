@@ -29,6 +29,11 @@ import {
   IT_DYE_MAGENTA, IT_DYE_ORANGE, IT_DYE_PINK, IT_DYE_PURPLE, IT_DYE_RED, IT_DYE_YELLOW, IT_EMERALD, IT_ENCH_BOOK,
   IT_GOLDEN_CARROT, IT_EXPLORER_MAP, IT_MELON_SLICE, IT_PAPER, IT_POTATO, IT_PUMPKIN_PIE, IT_RABBIT_RAW, IT_SHEARS, IT_WHEAT, MELON, PUMPKIN, STONE, IT_COMPASS, IT_CLOCK,
   IT_CHICKEN_RAW, IT_COAL, IT_FLESH, IT_GLASS_BOTTLE, IT_PORK_RAW, IT_REDSTONE, STONE_BRICKS, COBBLE,
+  IT_COD, IT_COD_COOKED, IT_SALMON, IT_SALMON_COOKED, IT_ARROW, IT_FLINT, IT_BOW, IT_CROSSBOW, IT_STRING, IT_BEEF_RAW, IT_IRON_INGOT,
+  IT_EXP_BOTTLE, IT_PEARL, IT_ROD, IT_SWORD_I, IT_SWORD_D, IT_AXE_I, IT_PICK_I, IT_PICK_D, IT_SHOVEL_I,
+  IT_LEATHER, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS,
+  IT_SADDLE, IT_STEAK, IT_CHICKEN_COOKED, IT_PORKCHOP, IT_MUSHROOM_STEW, IT_LAPIS, IT_TIPPED_POISON,
+  IT_PICK_S, IT_SHOVEL_S, IT_SWORD_S, SANDSTONE, QUARTZ,
   WOOL_BLACK, WOOL_BROWN, WOOL_GRAY, WOOL_WHITE, maxStackFor, nameOf,
 } from './blocks';
 import { T, dayCount } from './config';
@@ -90,11 +95,12 @@ export function xpToNextLevel(xp: number): number {
   return Math.max(0, TRADE_LEVELS[lv + 1].xp - xp);
 }
 
-export const PROFESSIONS = ['farmer', 'librarian', 'shepherd', 'cartographer', 'butcher', 'cleric', 'mason'] as const;
+export const PROFESSIONS = ['farmer', 'librarian', 'shepherd', 'cartographer', 'butcher', 'cleric', 'mason', 'fisherman', 'leatherworker', 'fletcher', 'toolsmith', 'weaponsmith'] as const; // R13-D/E 十二职业
 export type Profession = typeof PROFESSIONS[number];
 export const PROFESSION_NAMES: Record<Profession, string> = {
   farmer: '农民', librarian: '图书管理员', shepherd: '牧羊人', cartographer: '制图师',
   butcher: '屠夫', cleric: '牧师', mason: '石匠',
+  fisherman: '渔夫', leatherworker: '皮匠', fletcher: '制箭师', toolsmith: '工具匠', weaponsmith: '武器匠',
 };
 
 /** 附魔书价格（官方 Librarian：普通附魔 2+3L … 6+13L，价格上限 64；L 钳到 1..5）。
@@ -135,6 +141,27 @@ export const NOVICE_TRADES: Record<Profession, Trade[]> = {
     { give: { type: IT_EMERALD, count: 9 }, give2: { type: IT_PAPER, count: 4 },
       want: { type: IT_EXPLORER_MAP, count: 1 }, maxUses: 12, kind: 'buy', level: 0, xp: 5 },
   ],
+  // —— R13-D 新职业新手级（官方 wiki 行近似；仅注册表已有物品）——
+  fisherman: [
+    { give: { type: IT_COD, count: 6 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_COD_COOKED, count: 6 }, maxUses: 16, kind: 'buy', level: 0, xp: 1 },
+  ],
+  leatherworker: [
+    { give: { type: IT_LEATHER, count: 6 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: IT_EMERALD, count: 3 }, want: { type: IT_LEATHER_CHESTPLATE, count: 1 }, maxUses: 12, kind: 'buy', level: 0, xp: 1 },
+  ],
+  fletcher: [
+    { give: { type: IT_STRING, count: 4 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_ARROW, count: 12 }, maxUses: 12, kind: 'buy', level: 0, xp: 1 },
+  ],
+  toolsmith: [
+    { give: { type: IT_COAL, count: 15 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_SHOVEL_S, count: 1 }, maxUses: 12, kind: 'buy', level: 0, xp: 1 },
+  ],
+  weaponsmith: [
+    { give: { type: IT_COAL, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_SWORD_S, count: 1 }, maxUses: 12, kind: 'buy', level: 0, xp: 1 },
+  ],
   // —— D137 村民职业补全（官方 Novice 行；本项目物品集近似）——
   butcher: [
     { give: { type: IT_PORK_RAW, count: 14 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 0, xp: 2 },
@@ -159,6 +186,7 @@ export const NOVICE_TRADES: Record<Profession, Trade[]> = {
  * 官方该级的「4 任意色地毯」因无地毯方块未收录。 */
 export const APPRENTICE_TRADES: Record<Profession, Trade[]> = {
   cartographer: [],
+  fisherman: [], leatherworker: [], fletcher: [], toolsmith: [], weaponsmith: [], // R13-D 学徒级为空（官方表未收录——边界）
   // D159 官方 Apprentice 行近似（本项目物品集）：屠夫=兔肉/煤、牧师=金锭→绿宝石、石匠=石头系
   butcher: [
     { give: { type: IT_RABBIT_RAW, count: 4 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 12, kind: 'sell', level: 1, xp: 10 },
@@ -170,6 +198,14 @@ export const APPRENTICE_TRADES: Record<Profession, Trade[]> = {
   mason: [
     { give: { type: STONE, count: 20 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 12, kind: 'sell', level: 1, xp: 10 },
   ],
+  shepherd: [
+    { give: { type: IT_BONE_MEAL, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
+    { give: { type: IT_DYE_GRAY, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
+    { give: { type: IT_DYE_BLACK, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
+    { give: { type: IT_DYE_LIGHT_BLUE, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
+    { give: { type: IT_DYE_LIME, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: WOOL_WHITE, count: 1 }, maxUses: 16, kind: 'buy', level: 1, xp: 5 },
+  ],
   farmer: [
     { give: { type: PUMPKIN, count: 6 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 12, kind: 'sell', level: 1, xp: 10 },
     { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_PUMPKIN_PIE, count: 4 }, maxUses: 12, kind: 'buy', level: 1, xp: 5 },
@@ -180,14 +216,7 @@ export const APPRENTICE_TRADES: Record<Profession, Trade[]> = {
     { give: { type: IT_EMERALD, count: 5 }, give2: { type: IT_BOOK, count: 1 },
       want: { type: IT_ENCH_BOOK, count: 1 }, maxUses: 12, kind: 'buy', level: 1, xp: 5 },
   ],
-  shepherd: [
-    { give: { type: IT_BONE_MEAL, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
-    { give: { type: IT_DYE_GRAY, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
-    { give: { type: IT_DYE_BLACK, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
-    { give: { type: IT_DYE_LIGHT_BLUE, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
-    { give: { type: IT_DYE_LIME, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 1, xp: 10 },
-    { give: { type: IT_EMERALD, count: 1 }, want: { type: WOOL_WHITE, count: 1 }, maxUses: 16, kind: 'buy', level: 1, xp: 5 },
-  ],
+  // R13-D 修复：此处原有重复的 shepherd 键（学徒级染料表误入，覆盖了上面的新手羊毛表）——已删除
 };
 
 /** 老手级（Journeyman，村民 XP ≥ 70）—— wiki Farmer / Librarian / Shepherd 的 Journeyman 行。
@@ -195,7 +224,34 @@ export const APPRENTICE_TRADES: Record<Profession, Trade[]> = {
  *  未收录：曲奇（农民）、墨囊（图书管理员）—— 本项目没有对应物品。 */
 export const JOURNEYMAN_TRADES: Record<Profession, Trade[]> = {
   cartographer: [],
-  butcher: [], cleric: [], mason: [],
+  butcher: [
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_CHICKEN_COOKED, count: 4 }, maxUses: 12, kind: 'buy', level: 2, xp: 10 },
+  ],
+  cleric: [
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_LAPIS, count: 2 }, maxUses: 12, kind: 'buy', level: 2, xp: 10 },
+  ],
+  mason: [
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: STONE_BRICKS, count: 6 }, maxUses: 12, kind: 'buy', level: 2, xp: 10 },
+  ],
+  fisherman: [
+    { give: { type: IT_SALMON, count: 6 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 2, xp: 20 },
+    { give: { type: IT_EMERALD, count: 3 }, want: { type: IT_ROD, count: 1 }, maxUses: 12, kind: 'buy', level: 2, xp: 10 },
+  ],
+  leatherworker: [
+    { give: { type: IT_EMERALD, count: 2 }, want: { type: IT_LEATHER_LEGGINGS, count: 1 }, maxUses: 12, kind: 'buy', level: 2, xp: 10 },
+  ],
+  fletcher: [
+    { give: { type: IT_FLINT, count: 8 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 2, xp: 20 },
+    { give: { type: IT_EMERALD, count: 2 }, want: { type: IT_BOW, count: 1 }, maxUses: 12, kind: 'buy', level: 2, xp: 10 },
+  ],
+  toolsmith: [
+    { give: { type: IT_IRON_INGOT, count: 4 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 2, xp: 20 },
+    { give: { type: IT_EMERALD, count: 4 }, want: { type: IT_PICK_I, count: 1 }, maxUses: 12, kind: 'buy', level: 2, xp: 10 },
+  ],
+  weaponsmith: [
+    { give: { type: IT_IRON_INGOT, count: 4 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 2, xp: 20 },
+    { give: { type: IT_EMERALD, count: 3 }, want: { type: IT_SWORD_I, count: 1 }, maxUses: 12, kind: 'buy', level: 2, xp: 10 },
+  ],
   farmer: [
     { give: { type: MELON, count: 4 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 12, kind: 'sell', level: 2, xp: 20 },
   ],
@@ -217,7 +273,32 @@ export const JOURNEYMAN_TRADES: Record<Profession, Trade[]> = {
 /** 专家级（Expert，村民 XP ≥ 150）。未收录：迷之炖菜（农民）、书与笔/指南针/时钟（图书管理员）、旗帜（牧羊人）。 */
 export const EXPERT_TRADES: Record<Profession, Trade[]> = {
   cartographer: [],
-  butcher: [], cleric: [], mason: [],
+  butcher: [
+    { give: { type: IT_BEEF_RAW, count: 10 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 3, xp: 30 },
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_PORKCHOP, count: 4 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
+  ],
+  cleric: [
+    { give: { type: IT_EMERALD, count: 3 }, want: { type: IT_PEARL, count: 1 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
+  ],
+  mason: [
+    { give: { type: SANDSTONE, count: 12 }, want: { type: IT_EMERALD, count: 1 }, maxUses: 16, kind: 'sell', level: 3, xp: 30 },
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: QUARTZ, count: 2 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
+  ],
+  fisherman: [
+    { give: { type: IT_EMERALD, count: 2 }, want: { type: IT_SALMON_COOKED, count: 4 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
+  ],
+  leatherworker: [
+    { give: { type: IT_EMERALD, count: 2 }, want: { type: IT_LEATHER_BOOTS, count: 2 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
+  ],
+  fletcher: [
+    { give: { type: IT_EMERALD, count: 2 }, want: { type: IT_TIPPED_POISON, count: 4 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
+  ],
+  toolsmith: [
+    { give: { type: IT_EMERALD, count: 5 }, want: { type: IT_AXE_I, count: 1 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
+  ],
+  weaponsmith: [
+    { give: { type: IT_EMERALD, count: 5 }, want: { type: IT_AXE_I, count: 1 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
+  ],
   farmer: [
     { give: { type: IT_EMERALD, count: 1 }, want: { type: IT_CAKE, count: 1 }, maxUses: 12, kind: 'buy', level: 3, xp: 15 },
   ],
@@ -242,7 +323,28 @@ export const EXPERT_TRADES: Record<Profession, Trade[]> = {
  *  用普通蜡烛替代）、画（牧羊人，无画物品 → 该职业大师级为空，见 alignment 边界）。 */
 export const MASTER_TRADES: Record<Profession, Trade[]> = {
   cartographer: [],
-  butcher: [], cleric: [], mason: [],
+  butcher: [
+    { give: { type: IT_EMERALD, count: 2 }, want: { type: IT_MUSHROOM_STEW, count: 2 }, maxUses: 12, kind: 'buy', level: 4, xp: 30 },
+  ],
+  cleric: [
+    { give: { type: IT_EMERALD, count: 2 }, want: { type: IT_EXP_BOTTLE, count: 2 }, maxUses: 12, kind: 'buy', level: 4, xp: 30 },
+  ],
+  mason: [
+    { give: { type: IT_EMERALD, count: 1 }, want: { type: QUARTZ, count: 4 }, maxUses: 12, kind: 'buy', level: 4, xp: 30 },
+  ],
+  fisherman: [
+    { give: { type: IT_EMERALD, count: 2 }, want: { type: IT_EXP_BOTTLE, count: 1 }, maxUses: 12, kind: 'buy', level: 4, xp: 30 },
+  ],
+  leatherworker: [
+    { give: { type: IT_EMERALD, count: 6 }, want: { type: IT_SADDLE, count: 1 }, maxUses: 12, kind: 'buy', level: 4, xp: 30 },
+  ],
+  fletcher: [],
+  toolsmith: [
+    { give: { type: IT_EMERALD, count: 12 }, want: { type: IT_PICK_D, count: 1 }, maxUses: 12, kind: 'buy', level: 4, xp: 30 },
+  ],
+  weaponsmith: [
+    { give: { type: IT_EMERALD, count: 10 }, want: { type: IT_SWORD_D, count: 1 }, maxUses: 12, kind: 'buy', level: 4, xp: 30 },
+  ],
   farmer: [
     { give: { type: IT_EMERALD, count: 3 }, want: { type: IT_GOLDEN_CARROT, count: 3 }, maxUses: 12, kind: 'buy', level: 4, xp: 30 },
     { give: { type: IT_EMERALD, count: 4 }, want: { type: IT_MELON_SLICE, count: 3 }, maxUses: 12, kind: 'buy', level: 4, xp: 30 },
@@ -256,8 +358,13 @@ export const MASTER_TRADES: Record<Profession, Trade[]> = {
 /** 全部等级的交易表（按等级索引，供 pickTrades 与契约测试遍历）。 */
 export const TIERED_TRADES: Record<Profession, Trade[][]> = {
   cartographer: [NOVICE_TRADES.cartographer, [], [], [], []],
-  butcher: [NOVICE_TRADES.butcher, [], [], [], []],
-  cleric: [NOVICE_TRADES.cleric, [], [], [], []],
+  butcher: [NOVICE_TRADES.butcher, APPRENTICE_TRADES.butcher, JOURNEYMAN_TRADES.butcher, EXPERT_TRADES.butcher, MASTER_TRADES.butcher],
+  cleric: [NOVICE_TRADES.cleric, APPRENTICE_TRADES.cleric, JOURNEYMAN_TRADES.cleric, EXPERT_TRADES.cleric, MASTER_TRADES.cleric],
+  fisherman: [NOVICE_TRADES.fisherman, [], JOURNEYMAN_TRADES.fisherman, EXPERT_TRADES.fisherman, MASTER_TRADES.fisherman],
+  leatherworker: [NOVICE_TRADES.leatherworker, [], JOURNEYMAN_TRADES.leatherworker, EXPERT_TRADES.leatherworker, MASTER_TRADES.leatherworker],
+  fletcher: [NOVICE_TRADES.fletcher, [], JOURNEYMAN_TRADES.fletcher, EXPERT_TRADES.fletcher, MASTER_TRADES.fletcher],
+  toolsmith: [NOVICE_TRADES.toolsmith, [], JOURNEYMAN_TRADES.toolsmith, EXPERT_TRADES.toolsmith, MASTER_TRADES.toolsmith],
+  weaponsmith: [NOVICE_TRADES.weaponsmith, [], JOURNEYMAN_TRADES.weaponsmith, EXPERT_TRADES.weaponsmith, MASTER_TRADES.weaponsmith],
   mason: [NOVICE_TRADES.mason, [], [], [], []],
   farmer: [NOVICE_TRADES.farmer, APPRENTICE_TRADES.farmer, JOURNEYMAN_TRADES.farmer, EXPERT_TRADES.farmer, MASTER_TRADES.farmer],
   librarian: [NOVICE_TRADES.librarian, APPRENTICE_TRADES.librarian, JOURNEYMAN_TRADES.librarian, EXPERT_TRADES.librarian, MASTER_TRADES.librarian],

@@ -1,4 +1,4 @@
-import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE } from './blocks';
+import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, IT_DISC_CAT, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
 import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvHoney, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
@@ -820,13 +820,13 @@ export function updateInteraction(dt: number) {
         updateHotbar(); updateHeld();
         placeTimer = 0.5;
       }
-      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && mobT.type === 'pig' && !mobT.saddled && feedStack?.type === IT_SADDLE) {
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && (mobT.type === 'pig' || mobT.type === 'horse' || mobT.type === 'donkey') && !mobT.saddled && feedStack?.type === IT_SADDLE) {
         mobT.saddled = true; // 鞍猪（D38）：官方鞍无合成（地牢战利品），本项目皮革合成替代（边界）
         if (!creative) { consumeSlot(feedStack); updateHotbar(); updateHeld(); }
         showToast(T('mobSaddled'));
         placeTimer = 0.4;
       }
-      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && !getRiding() && ((mobT.type === 'pig' && mobT.saddled) || mobT.type === 'boat')) {
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && !getRiding() && (((mobT.type === 'pig' || mobT.type === 'horse' || mobT.type === 'donkey') && mobT.saddled) || mobT.type === 'boat')) {
         mountMob(mobT); // 骑乘（D38/D39）：鞍猪 / 船
         placeTimer = 0.5;
       }
@@ -878,7 +878,7 @@ export function updateInteraction(dt: number) {
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === JUKEBOX) {
         // 唱片机（Day25）：空+持唱片 → 放入循环播放；播放中 → 弹出唱片
         const heldS = slots[selIdx];
-        const action = toggleJukebox(!!heldS && heldS.type === IT_DISC);
+        const action = toggleJukebox(!!heldS && (heldS.type === IT_DISC || heldS.type === IT_DISC_CAT), heldS?.type ?? 0); // R13-F 唱片 id 传入旋律
         if (action === 'play' && heldS) {
           if (!creative) { consumeSlot(heldS); updateHotbar(); updateHeld(); }
           playNoise(0.08, 'bandpass', 900, 0.06);

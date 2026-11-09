@@ -23,7 +23,7 @@ import {
   IT_DYE_BLACK, IT_DYE_BLUE, IT_DYE_BROWN, IT_DYE_CYAN, IT_DYE_GRAY, IT_DYE_GREEN, IT_DYE_LIGHT_BLUE,
   IT_DYE_LIGHT_GRAY, IT_DYE_LIME, IT_DYE_MAGENTA, IT_DYE_ORANGE, IT_DYE_PINK, IT_DYE_PURPLE, IT_DYE_RED,
   IT_DYE_YELLOW, IT_FEATHER, IT_FLESH, IT_FERMENTED_SPIDER_EYE, IT_GLOWSTONE_DUST, IT_GUNPOWDER,
-  IT_IRON_INGOT, IT_LEATHER, IT_MUTTON_COOKED, IT_MUTTON_RAW, IT_PORK_RAW, IT_POTATO,
+  IT_AXE_I, IT_IRON_INGOT, IT_LEATHER, IT_MUTTON_COOKED, IT_MUTTON_RAW, IT_PORK_RAW, IT_POTATO,
   IT_REDSTONE, IT_SEEDS, IT_SPIDER_EYE, IT_STEAK, IT_PORKCHOP, IT_STRING, IT_WHEAT,
   IT_RABBIT_RAW, IT_RABBIT_HIDE, IT_RABBIT_FOOT, IT_PHANTOM_MEMBRANE,
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
@@ -170,6 +170,7 @@ const MELEE_DAMAGE: Record<string, readonly [number, number, number]> = {
   stray: [2, 2, 3],       // R9-F 官方 Stray：近战与骷髅同表（本体以射箭为主）
   guardian: [3, 4, 6],    // R10-B 官方 Guardian：激光/近战 4/6/9 的项目口径近似（Official /w/Guardian）
   slime: [2, 3, 4],       // R12-A 官方 Slime 大体近战（中体减半、小体 0——entities 分档钳制）
+  vindicator: [5, 8, 12], // R13-B 官方 Vindicator 8/13/19.5 ×0.6 项目口径
   skeleton: [2, 2, 3],
   witch: [2.5, 3, 4.5], // 官方女巫近战与僵尸同表（/w/Witch 信息框）
   wolf: [3, 4, 6],      // 野生狼对玩家（/w/Wolf：简单 3 / 普通 4 / 困难 6；驯服狼固定 4 点见 entities）
@@ -346,6 +347,11 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
     case 'fox': break;                                             // R10-F 官方 Fox：无常规掉落（叼物未实现——边界）
     case 'bee': add(IT_HONEY_BOTTLE, 0, 1); break;                 // R10-G 蜂蜜瓶 0-1（官方来自蜂巢——边界近似）
     case 'slime': add(IT_SLIME_BALL, 0, 2); break;                 // R12-A 官方 Slime：0-2 粘液球（分档分裂另行生成小体）
+    case 'vindicator':                                             // R13-B 官方 Vindicator：铁斧 8.5%+10%/级
+      if (random() < 0.085 + 0.1 * lvl) add(IT_AXE_I, 1, 1, false);
+      break;
+    case 'horse': add(IT_LEATHER, 0, 2); break;                    // R13-A 官方 Horse：0-2 皮革
+    case 'donkey': add(IT_LEATHER, 0, 2); break;                   // R13-A 官方 Donkey：0-2 皮革
     case 'guardian':                                               // R10-B 官方 Guardian：海晶碎片/晶体 → 铜锭 0-2 + 红石粉 0-1（边界近似）
       add(IT_COPPER_INGOT, 0, 2);
       add(IT_REDSTONE, 0, 1);
@@ -616,6 +622,8 @@ export function raidWaveComposition(level: number, wave: number): string[] {
   const out: string[] = [];
   for (let i = 0; i < n; i++) out.push('pillager');
   if (lv >= RAID.witchFromLevel && w >= 2) out.push('witch');
+  if (w >= 3) out.push('vindicator');           // R13-B 官方：第 3 波起有卫道士
+  if (w >= 4) out.push('vindicator');           // 第 4 波起两名
   return out;
 }
 /** 袭击总波数 = 1 + 不祥之兆等级（官方波次随等级/难度增长，这里取线性近似）。 */

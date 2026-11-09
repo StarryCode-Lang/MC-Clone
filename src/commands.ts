@@ -43,6 +43,8 @@ const SUMMONABLE: ReadonlySet<string> = new Set([
   'wolf', 'irongolem', 'spider', 'phantom', 'cat', 'pillager', 'husk', 'stray', 'drowned', // R9-F D267 变体
   'guardian', 'fox', 'bee', // R10 D287-299 守卫者/狐狸/蜜蜂
   'slime', // R12-A D343 史莱姆
+  'horse', 'donkey', // R13-A D375 马/驴
+  'vindicator', 'polarbear', // R13-B/C 卫道士/北极熊
 ]);
 /** /effect 可用的效果 id（清除走 /effect clear）。 */
 const EFFECT_IDS: ReadonlySet<string> = new Set(['poison', 'regeneration', 'absorption', 'hunger', 'speed', 'strength', 'weakness', 'badOmen', 'heroVillage', 'nausea', 'waterBreathing', 'nightVision', 'slowFalling', 'jumpBoost', 'invisibility', 'slowness', 'instantDamage']);

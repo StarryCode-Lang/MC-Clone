@@ -740,6 +740,7 @@ ITEM_MAPS.firework = [
 ITEM_MAPS.redstone = ITEM_MAPS.glowDust;
 ITEM_MAPS.gunpowder = ITEM_MAPS.glowDust;
 ITEM_MAPS.disc = ITEM_MAPS.gem;
+ITEM_MAPS.discCat = ITEM_MAPS.gem; // R13-F 同形（kind 同 disc，配色共用）
 ITEM_MAPS.stew = ITEM_MAPS.bucket;
 ITEM_MAPS.cake = ITEM_MAPS.bread;
 ITEM_MAPS.pumpkinPie = ITEM_MAPS.bread;

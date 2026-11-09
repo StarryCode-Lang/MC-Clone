@@ -18,9 +18,14 @@ export function notePitch(step: number): number {
 export const stepFromHit = (fy: number): number => Math.max(0, Math.min(24, Math.round(fy * 24)));
 
 export interface Note { t: number; f: number; d: number }
-/** 唱片旋律：内置 16 音短句（C 大调琶音上行 + 回落），t = 起始秒。 */
-export function melodyForDisc(): Note[] {
+/** 唱片旋律：内置 16 音短句，t = 起始秒。disc = 唱片物品 id（IT_DISC=13 风格 / IT_DISC_CAT=cat 风格）。
+ *  R13-F D395：两张唱片不同旋律（cat = A 小调下行琶音对拍；官方 melody 风格近似）。 */
+export function melodyForDisc(disc = 0): Note[] {
   const C = 261.63;
+  if (disc === 425) {
+    const seq = [12, 8, 5, 0, 12, 8, 5, 0, 10, 7, 3, 0, 10, 7, 3, 0];
+    return seq.map((semi, i) => ({ t: i * 0.3, f: C * Math.pow(2, semi / 12), d: 0.26 }));
+  }
   const scale = [0, 2, 4, 5, 7, 9, 11, 12, 12, 11, 9, 7, 5, 4, 2, 0];
   return scale.map((semi, i) => ({ t: i * 0.32, f: C * Math.pow(2, semi / 12), d: 0.28 }));
 }
@@ -46,11 +51,11 @@ export function playNoteBlock(hitFy: number, belowType?: number): void {
 }
 
 /** 放入/弹出唱片机（x,y,z 仅用于将来按坐标记录播放状态；当前全局单播放器）。 */
-export function toggleJukebox(holdingDisc: boolean): 'play' | 'eject' | 'none' {
+export function toggleJukebox(holdingDisc: boolean, disc = 0): 'play' | 'eject' | 'none' {
   const r = jukeboxToggle(jukeboxPlaying ? 1 : 0, holdingDisc);
   if (r.action === 'play') {
     jukeboxPlaying = true;
-    const melody = melodyForDisc();
+    const melody = melodyForDisc(disc);
     for (const n of melody) setTimeout(() => playTone(n.f, n.d, 'square', 0.16), n.t * 1000);
     // 播放周期 = 旋律长度；结束后回到空态（可再次放入）
     if (melodyTimer) clearTimeout(melodyTimer);

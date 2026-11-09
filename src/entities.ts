@@ -7,7 +7,7 @@ import { H, SEA, SEED, curBright, dead, dayCount, dayTime, restT, _setRestT } fr
 import { hash2 } from './noise';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
-import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SAND } from './blocks';
+import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SNOW, SAND } from './blocks';
 import { biomeAt, citadelCenter, dungeonNear, heightAt, monumentCenter, outpostCenter, villageNear, witchHutCenter, locateStructure } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
@@ -162,7 +162,7 @@ let patrolT = 60; // D134 掠夺者巡逻队计时（秒）
  *  掠夺者 24、铁傀儡 100（官方各页信息框）。 */
 const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4,
   wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10, // R7-C 官方 Squid 10 HP
-  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16 }; // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
+  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18 }; // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -227,7 +227,7 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
     // 敌对生物（D68–73 扩）：蜘蛛/幻翼/掠夺者夜间敌对；野生狼以敌对态（愤怒）生成，驯服后转友好
     hostile: type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch'
       || type === 'spider' || type === 'phantom' || type === 'pillager' || type === 'wolf'
-      || type === 'husk' || type === 'stray' || type === 'drowned' || type === 'guardian' || type === 'slime', // 变体/守卫者/史莱姆敌对
+      || type === 'husk' || type === 'stray' || type === 'drowned' || type === 'guardian' || type === 'slime' || type === 'vindicator', // 敌对（R13-B 卫道士）
     group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
@@ -585,7 +585,7 @@ export function trySpawnGolem(x: number, y: number, z: number): boolean {
 }
 /* —— 铁傀儡索敌：16 格内敌对生物（官方 Iron Golem 攻击列表近似；0.5s 节流，复用 losTick 槽——
  *  铁傀儡永远不进敌对分支，该槽空闲）—— */
-const GOLEM_PREY: ReadonlySet<string> = new Set(['zombie', 'skeleton', 'creeper', 'spider', 'witch', 'pillager', 'phantom', 'husk', 'stray', 'drowned']); // R9-F 变体入猎物表
+const GOLEM_PREY: ReadonlySet<string> = new Set(['zombie', 'skeleton', 'creeper', 'spider', 'witch', 'pillager', 'phantom', 'husk', 'stray', 'drowned', 'vindicator']); // R9-F 变体 + R13-B 卫道士入猎物表
 function golemScan(m: Mob, dt: number): Mob | null {
   m.losTick = (m.losTick ?? 0) - dt;
   if (m.losTick > 0) return m.aggro ?? null;
@@ -681,7 +681,7 @@ export function getRiding(): Mob | null {
 /** 上载具：鞍猪或船。 */
 export function mountMob(m: Mob): boolean {
   if (m.dying !== undefined || m.ridden) return false;
-  if (m.type === 'pig' ? !m.saddled : m.type !== 'boat') return false;
+  if ((m.type === 'pig' || m.type === 'horse' || m.type === 'donkey') ? !m.saddled : m.type !== 'boat') return false; // R13-A 马鞍骑（免驯化——边界）
   if (getRiding()) return false;
   riding = m;
   m.ridden = true;
@@ -799,12 +799,12 @@ export function updateMobs(dt: number) {
         wz2 = (f2 * -cosY + st2 * -sinY) / raw * len2;
       }
       const inW2 = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.2), Math.floor(m.pos.z)) === WATER;
-      const sp2 = m.type === 'boat' ? (inW2 ? 6 : 1.5) : 1.8; // 船：水上 6 / 陆上 1.5；猪 1.8
+      const sp2 = m.type === 'boat' ? (inW2 ? 6 : 1.5) : m.type === 'horse' ? 3.6 : m.type === 'donkey' ? 2.6 : 1.8; // 船 6/1.5；猪 1.8；马 3.6；驴 2.6（R13-A 官方马速≈猪的 2 倍近似）
       m.vel.x += (wx2 * sp2 - m.vel.x) * Math.min(1, 10 * dt);
       m.vel.z += (wz2 * sp2 - m.vel.z) * Math.min(1, 10 * dt);
       if (keys.Space) {
         const grounded2 = isSolid(getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y - 0.2), Math.floor(m.pos.z)));
-        if (m.type === 'boat' ? inW2 : grounded2) m.vel.y = m.type === 'boat' ? 3 : 7;
+        if (m.type === 'boat' ? inW2 : grounded2) m.vel.y = m.type === 'boat' ? 3 : m.type === 'horse' ? 9.5 : m.type === 'donkey' ? 8 : 7; // R13-A 马跳更高（官方 1.2-5.5 格近似）
       }
       m.moving = len2 > 0;
       if (keys.ShiftLeft || keys.ShiftRight || touchMove.sneak) dismountMob(); // 潜行下马
@@ -1027,7 +1027,7 @@ export function updateMobs(dt: number) {
         && spiderNeutralLight(raw >> 4, raw & 15, dayTime);
       // 苦力怕逃离驯服猫（官方 Cat："Creepers run away from cats"，6 格内直接逃）
       const scaredCat = m.type === 'creeper' ? nearestTamedCat(m.pos.x, m.pos.z, CAT.scareDist) : null;
-      const range = m.type === 'zombie' || m.type === 'husk' || m.type === 'drowned' || m.type === 'slime' || m.type === 'guardian' ? ZOMBIE.follow : SKELETON.follow; // 近战系索敌随僵尸
+      const range = m.type === 'zombie' || m.type === 'husk' || m.type === 'drowned' || m.type === 'slime' || m.type === 'guardian' || m.type === 'vindicator' ? ZOMBIE.follow : SKELETON.follow; // 近战系索敌随僵尸
       // 视线采样（35 格 ≈ 117 次查表）按 0.1s 节流：8 只敌对生物从每帧 900+ 次
       // 降到每秒约 80 次，视觉上仍跟得上转身与掩体变化。
       m.losTick = (m.losTick ?? 0) - dt;
@@ -1053,7 +1053,7 @@ export function updateMobs(dt: number) {
       } else if (hunting) {
         const tx = los ? player.pos.x : m.seenX!, tz = los ? player.pos.z : m.seenZ!;
         const tdx = tx - m.pos.x, tdz = tz - m.pos.z;
-        if (m.type === 'zombie' || m.type === 'husk' || m.type === 'drowned' || m.type === 'slime' || m.type === 'guardian') { // 变体/史莱姆/守卫者（激光近战）复用近战 AI
+        if (m.type === 'zombie' || m.type === 'husk' || m.type === 'drowned' || m.type === 'slime' || m.type === 'guardian' || m.type === 'vindicator') { // 近战系复用 AI
           m.aiState = 'chase';
           m.moving = true;
           if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz); // 面向目标（绕行中保持绕行朝向）
@@ -1589,11 +1589,35 @@ export function updateMobs(dt: number) {
     }
     // R10-F/G 狐狸与蜜蜂：狐狸夜行平原（上限 2，官方 Fox 为中立野兽——本项目被动近似）；
     // 蜜蜂白天草地（上限 3，官方 Bee 平原花田）。
+    // R13-C 官方 Polar Bear：雪原白天生成（上限 2；护崽激怒未实现——边界，被动近似）
+    if (gameRules.doMobSpawning && dayTime > 1000 && dayTime < 11000 && Math.random() < 0.12 && mobs.filter(m => m.type === 'polarbear').length < 2) {
+      const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 14;
+      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+      const h = heightAt(x, z);
+      if (h > SEA + 1 && getBlock(x, h, z) === SNOW && biomeAt(x, z) === 'snow') spawnMobAt(x, z, 'polarbear');
+    }
     if (gameRules.doMobSpawning && (dayTime <= 1000 || dayTime >= 11500) && Math.random() < 0.12 && mobs.filter(m => m.type === 'fox').length < 2) {
       const a = Math.random() * Math.PI * 2, d = 16 + Math.random() * 14;
       const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
       const h = heightAt(x, z);
       if (h > SEA + 1 && getBlock(x, h, z) === GRASS && biomeAt(x, z) !== 'snow') spawnMobAt(x, z, 'fox');
+    }
+    // R13-A 官方 Horse/Donkey：平原白天小群生成（马 5% 1-2 匹 / 驴 3% 单只，各上限 4；官方 horse spawn chunk 群近似）
+    if (gameRules.doMobSpawning && dayTime > 1000 && dayTime < 11000 && biomeAt(Math.floor(player.pos.x), Math.floor(player.pos.z)) === 'plains') {
+      if (Math.random() < 0.05 && mobs.filter(m => m.type === 'horse').length < 4) {
+        const a = Math.random() * Math.PI * 2, d = 20 + Math.random() * 14;
+        const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+        const h = heightAt(x, z);
+        if (h > SEA + 1 && getBlock(x, h, z) === GRASS) {
+          spawnMobAt(x, z, 'horse');
+          if (Math.random() < 0.5) spawnMobAt(x + 2, z + 1, 'horse');
+        }
+      } else if (Math.random() < 0.03 && mobs.filter(m => m.type === 'donkey').length < 4) {
+        const a = Math.random() * Math.PI * 2, d = 20 + Math.random() * 14;
+        const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+        const h = heightAt(x, z);
+        if (h > SEA + 1 && getBlock(x, h, z) === GRASS) spawnMobAt(x, z, 'donkey');
+      }
     }
     if (gameRules.doMobSpawning && dayTime > 1000 && dayTime < 11000 && Math.random() < 0.2 && mobs.filter(m => m.type === 'bee').length < 3) {
       const a = Math.random() * Math.PI * 2, d = 12 + Math.random() * 14;

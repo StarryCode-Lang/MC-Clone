@@ -351,6 +351,48 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, g, 0.24, 0.18, 0.55, 0x40505e, 0, 0.3, 0.78);   // 尾
     mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, -0.56, 0.34, 0.1); // 左翼
     mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, 0.56, 0.34, 0.1);  // 右翼
+  } else if (type === 'vindicator') {
+    // 卫道士（R13-B D381）：灰皮肤村民型 + 铁斧（官方绿宝石眼近似为亮点）
+    mobBox(mm, g, 0.5, 0.85, 0.36, 0x9aa2ac, 0, 0.95, 0);    // 躯干
+    mobBox(mm, g, 0.34, 0.34, 0.3, 0x8a929c, 0, 1.6, -0.05); // 头
+    mobBox(mm, g, 0.1, 0.06, 0.02, 0x2a3a2a, -0.08, 1.66, -0.21); // 左眼（暗绿）
+    mobBox(mm, g, 0.1, 0.06, 0.02, 0x2a3a2a, 0.08, 1.66, -0.21);
+    mobBox(mm, g, 0.08, 0.5, 0.08, 0xb0b8c0, 0.34, 1.05, -0.18);  // 持斧臂
+    mobBox(mm, g, 0.1, 0.34, 0.14, 0xd8dde2, 0.4, 1.28, -0.24);   // 铁斧
+    for (const [lx, lz] of [[-0.12, -0.1], [0.12, -0.1], [-0.12, 0.1], [0.12, 0.1]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.55, lz);
+      mobBox(mm, piv, 0.14, 0.56, 0.14, 0x7e8792, 0, -0.28, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'polarbear') {
+    // 北极熊（R13-C D385）：白色四足大兽 + 黑鼻（官方比例近似）
+    mobBox(mm, g, 0.85, 0.75, 1.6, 0xeef0f2, 0, 1.0, 0.05);  // 躯干
+    mobBox(mm, g, 0.5, 0.45, 0.55, 0xf4f6f8, 0, 1.28, -1.0); // 头
+    mobBox(mm, g, 0.12, 0.1, 0.08, 0x1a1a1a, 0, 1.2, -1.3);  // 黑鼻
+    mobBox(mm, g, 0.26, 0.55, 0.24, 0xe6e8ea, 0, 0.7, 0.86); // 臀
+    for (const [lx, lz] of [[-0.28, -0.55], [0.28, -0.55], [-0.28, 0.6], [0.28, 0.6]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.66, lz);
+      mobBox(mm, piv, 0.2, 0.68, 0.2, 0xd8dcd8, 0, -0.34, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'horse' || type === 'donkey') {
+    // 马/驴（R13-A D375）：四足大模型；马棕鬃黑、驴灰长耳（官方比例近似）
+    const horse = type === 'horse';
+    const bodyC = horse ? 0xa8743a : 0x8a8a84, maneC = horse ? 0x4a3520 : 0x5a5a56, headC = horse ? 0x9a6834 : 0x7e7e78;
+    mobBox(mm, g, 0.72, 0.72, 1.45, bodyC, 0, 1.05, 0.02);   // 躯干
+    mobBox(mm, g, 0.42, 0.52, 0.62, headC, 0, 1.45, -0.95);  // 头颈
+    mobBox(mm, g, 0.3, 0.42, 0.14, maneC, 0, 1.62, -0.62);   // 鬃/颈背
+    if (horse) mobBox(mm, g, 0.34, 0.3, 0.18, maneC, 0, 1.62, -0.4);
+    else { mobBox(mm, g, 0.08, 0.34, 0.06, headC, -0.14, 1.86, -0.95); mobBox(mm, g, 0.08, 0.34, 0.06, headC, 0.14, 1.86, -0.95); } // 驴长耳
+    mobBox(mm, g, 0.24, 0.5, 0.22, bodyC, 0, 0.62, 0.78);    // 臀尾根
+    for (const [lx, lz] of [[-0.24, -0.5], [0.24, -0.5], [-0.24, 0.52], [0.24, 0.52]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.72, lz);
+      mobBox(mm, piv, 0.18, 0.74, 0.18, horse ? 0x8a5e2e : 0x6e6e68, 0, -0.37, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
   } else if (type === 'slime') {
     // 史莱姆（R12-A D343）：半透绿立方 + 内芯 + 眼嘴（体型由生成时 group.scale 分档：大1/中0.55/小0.32）
     const body = mobBox(mm, g, 0.9, 0.9, 0.9, 0x5fae52, 0, 0.45, 0);

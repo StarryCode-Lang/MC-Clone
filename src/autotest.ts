@@ -14,7 +14,7 @@ import { fireworkFlight, fxPoolStats, particlePoolStats, projectileCount, spawnA
 import { SPAWN, drainFood, isSolid, keys, physicsStep, player } from './player';
 import { addItem, addItems, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
 import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
-import { applyTameCat, applyTameWolf, creeperLightningCharge, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs } from './entities';
+import { applyTameCat, applyTameWolf, creeperLightningCharge, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs, mountMob, dismountMob} from './entities';
 import { breakPainting, paintings, paintingStats, pickPainting, tryPlacePainting, updatePaintings } from './painting';
 import { frameItem, frameRotation, rotateFrame, setFrameItem } from './frames';
 import { ITEM_FRAME } from './blocks';
@@ -1838,6 +1838,22 @@ export function createAutotest(): (() => Promise<void>) | null {
         updateMobs(1.1);
         for (const tiny of mobs.filter(m => m.type === 'slime')) killMob(tiny);
         log('mobs-slime', slOk && splitOk, `hostile16=${slOk} split=${mid.length}x8`);
+      }
+      // 34e. 马（R13-A）：被动 16 HP、装鞍可骑、下马
+      {
+        const h = spawnMobAt(bx + 14, bz, 'horse');
+        const okSpawn = !h.hostile && h.health === 16 && !h.saddled;
+        h.saddled = true;
+        const mounted = mountMob(h);
+        const ridingOk = mounted && (globalThis as { __mcRiding?: () => unknown }).__mcRiding?.() === h;
+        dismountMob();
+        const disOk = !h.ridden;
+        killMob(h);
+        const vd = spawnMobAt(bx + 16, bz, 'vindicator'); // R13-B 卫道士（24 HP 敌对）
+        const pb = spawnMobAt(bx + 18, bz, 'polarbear'); // R13-C 北极熊（18 HP 被动）
+        const vpbOk = vd.hostile && vd.health === 24 && !pb.hostile && pb.health === 18;
+        killMob(vd); killMob(pb);
+        log('mobs-horse', okSpawn && ridingOk && disOk && vpbOk, `spawn=${okSpawn} mount=${mounted} dismount=${disOk} vd/pb=${vpbOk}`);
       }
       killMob(hk); killMob(st); killMob(dw);
       log('mobs-variants', okSpawn && tinted && gdOk && fbOk, `husk=${hk.health} stray=${st.health} drowned=${dw.health} guardian=${gd.health} fox/bee=${fbOk} hostile=${okSpawn && gdOk}`);
