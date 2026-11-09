@@ -1,6 +1,6 @@
 {
   "seed": "1337",
-  "worldgenVersion": 12,
+  "worldgenVersion": 14,
   "spawn": {
     "x": 48.5,
     "z": 8.5,
@@ -30,27 +30,27 @@
     {
       "name": "spawn",
       "cols": 5329,
-      "hash": "e0b29ed0"
+      "hash": "8c978d30"
     },
     {
       "name": "crystal",
       "cols": 5329,
-      "hash": "264922c0"
+      "hash": "d6f15bbc"
     },
     {
       "name": "citadel",
       "cols": 5329,
-      "hash": "8cf88aa0"
+      "hash": "13455d28"
     },
     {
       "name": "ziggurat",
       "cols": 5329,
-      "hash": "3f81bc34"
+      "hash": "37c1234c"
     },
     {
       "name": "continent",
       "cols": 5329,
-      "hash": "bd3db188"
+      "hash": "f8e0b8ec"
     }
   ]
 }

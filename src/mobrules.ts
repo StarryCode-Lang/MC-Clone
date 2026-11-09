@@ -28,7 +28,7 @@ import {
   IT_RABBIT_RAW, IT_RABBIT_HIDE, IT_RABBIT_FOOT, IT_PHANTOM_MEMBRANE,
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
   IT_CROSSBOW, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET, IT_INK_SAC,
-  IT_NETHER_WART, IT_BLAZE_POWDER,
+  IT_NETHER_WART, IT_BLAZE_POWDER, IT_COPPER_INGOT,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
   WOOL_LIME, WOOL_MAGENTA, WOOL_ORANGE, WOOL_PINK, WOOL_PURPLE, WOOL_RED, WOOL_WHITE, WOOL_YELLOW,
 } from './blocks';
@@ -165,6 +165,9 @@ function clampDifficulty(v: number): number {
  *  僵尸 /w/Zombie 信息框；骷髅 /w/Skeleton（本项目骷髅只射箭不近战，数值备查）。 */
 const MELEE_DAMAGE: Record<string, readonly [number, number, number]> = {
   zombie: [2.5, 3, 4.5],
+  husk: [2.5, 3, 4.5],    // R9-F 官方 Husk：近战与僵尸同表（/w/Husk 信息框）
+  drowned: [2.5, 3, 4.5], // R9-F 官方 Drowned：近战与僵尸同表（/w/Drowned 信息框）
+  stray: [2, 2, 3],       // R9-F 官方 Stray：近战与骷髅同表（本体以射箭为主）
   skeleton: [2, 2, 3],
   witch: [2.5, 3, 4.5], // 官方女巫近战与僵尸同表（/w/Witch 信息框）
   wolf: [3, 4, 6],      // 野生狼对玩家（/w/Wolf：简单 3 / 普通 4 / 困难 6；驯服狼固定 4 点见 entities）
@@ -332,6 +335,15 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
     case 'skeleton':
       add(IT_BONE, 0, 2);                                          // 官方 0–2 骨头
       add(IT_ARROW, 0, 2);                                         // 官方 0–2 箭
+      break;
+    case 'husk': add(IT_FLESH, 0, 2); break;                       // R9-F 官方 Husk：0–2 腐肉（同僵尸）
+    case 'stray':                                                  // R9-F 官方 Stray：箭/骨各 0–2（同骷髅）
+      add(IT_BONE, 0, 2);
+      add(IT_ARROW, 0, 2);
+      break;
+    case 'drowned':                                                // R9-F 官方 Drowned：0–2 腐肉 + 11%（+2%/级）铜锭
+      add(IT_FLESH, 0, 2);
+      if (random() < 0.11 + 0.02 * lvl) add(IT_COPPER_INGOT, 1, 1, false);
       break;
     case 'spider':                                                 // 官方 0–2 线（抢夺每级 +1）+ 1/3 概率 1 蜘蛛眼（抢夺每级 +1 上限）
       add(IT_STRING, 0, 2);

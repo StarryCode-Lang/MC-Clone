@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _setFantasyWorld } from './config';
-import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
+import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
@@ -417,6 +417,58 @@ function stampDungeon(data: Uint8Array, cx: number, cz: number, s: StructureCent
     set(wx, y0 + 1 + ((hash2(wx, wz, SEED ^ 0xd4) * 3) | 0), wz, COBWEB, true);
   }
 }
+/* —— 废弃矿井（R9-B，官方 Mineshaft）：地下两条正交走廊，木支撑拱 + 蛛网 + 火把 + 尽头宝箱 —— */
+export function mineshaftCenter(rx: number, rz: number): StructureCenter | null {
+  const r = hash2(rx * 17 + 3, rz * 17 + 5, SEED ^ 0x6d1e);
+  if (r > 0.45) return null;
+  const x = rx * 96 + 12 + ((r * 4211) | 0) % 72;
+  const z = rz * 96 + 12 + ((hash2(x, rz, SEED ^ 0x6d20) * 4409) | 0) % 72;
+  const y = 14 + ((hash2(x, z, SEED ^ 0x6d1f) * 10) | 0); // 地下 14–23 层（石层内，与红石矿同带）
+  return { x, z, y };
+}
+function stampMineshaft(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const y0 = s.y;
+  for (let d = -22; d <= 22; d++) {
+    // 两条正交走廊（半长 22 × 宽 3 × 高 3），底板木板
+    for (let w = -1; w <= 1; w++) {
+      for (let dy = 0; dy <= 2; dy++) {
+        set(s.x + d, y0 + dy, s.z + w, AIR, false);
+        set(s.x + w, y0 + dy, s.z + d, AIR, false);
+      }
+      set(s.x + d, y0 - 1, s.z + w, PLANKS, false);
+      set(s.x + w, y0 - 1, s.z + d, PLANKS, false);
+    }
+    // 每 6 格一对原木支撑柱 + 顶部横梁；每 12 格一根火把
+    if (d % 6 === 0) {
+      for (const w of [-1, 1]) {
+        set(s.x + d, y0, s.z + w, LOG, false);
+        set(s.x + d, y0 + 1, s.z + w, LOG, false);
+        set(s.x + w, y0, s.z + d, LOG, false);
+        set(s.x + w, y0 + 1, s.z + d, LOG, false);
+      }
+      for (let w = -1; w <= 1; w++) {
+        set(s.x + d, y0 + 2, s.z + w, PLANKS, false);
+        set(s.x + w, y0 + 2, s.z + d, PLANKS, false);
+      }
+      if (d % 12 === 0) {
+        set(s.x + d, y0 + 2, s.z, TORCH, false); // 顶梁中央嵌火把（覆盖梁木）
+        set(s.x, y0 + 2, s.z + d, TORCH, false);
+      }
+    }
+  }
+  // 蛛网点缀（官方 Mineshaft 风味：支撑角落与随机墙面）
+  for (const [dx, dz] of [[-21, -1], [21, 1], [-1, -21], [1, 21], [-21, 21], [21, -21]] as const) {
+    set(s.x + dx, y0, s.z + dz, COBWEB, true);
+    set(s.x + dz, y0, s.z + dx, COBWEB, true);
+  }
+  // 走廊尽头宝箱 ×4 + 中心蜡烛（都在已镂空的走廊内）
+  set(s.x - 20, y0, s.z, CHEST, true);
+  set(s.x + 20, y0, s.z, CHEST, true);
+  set(s.x, y0, s.z - 20, CHEST, true);
+  set(s.x, y0, s.z + 20, CHEST, true);
+  set(s.x, y0, s.z, CANDLE, true);
+}
 /* —— 金字塔（宏伟古代建筑，内藏隐藏宝室）—— */
 export function pyramidCenter(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
@@ -727,13 +779,14 @@ export function dungeonNear(x: number, z: number): StructureCenter | null {
   }
   return best;
 }
-export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon', fromX: number, fromZ: number, radius: number): [number, number] | null {
+export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon' | 'mineshaft', fromX: number, fromZ: number, radius: number): [number, number] | null {
   if (FANTASY_WORLD) return null; // 自然结构限定（奇观世界无村庄/雪屋/前哨站/沉船）
-  const cell = kind === 'wreck' ? 96 : kind === 'dungeon' ? 64 : 128;
+  const cell = kind === 'wreck' || kind === 'mineshaft' ? 96 : kind === 'dungeon' ? 64 : 128;
   const centerOf = kind === 'village' ? (r1: number, r2: number) => villageCenter(r1, r2)
     : kind === 'igloo' ? (r1: number, r2: number) => iglooCenter(r1, r2)
     : kind === 'outpost' ? (r1: number, r2: number) => outpostCenter(r1, r2)
     : kind === 'dungeon' ? (r1: number, r2: number) => dungeonCenter(r1, r2)
+    : kind === 'mineshaft' ? (r1: number, r2: number) => mineshaftCenter(r1, r2)
     : (r1: number, r2: number) => wreckCenter(r1, r2);
   let best: [number, number] | null = null;
   let bestD = Infinity;
@@ -756,6 +809,7 @@ const STRUCTURES: StructDesc[] = [
   { name: 'ruins',     cell: 72,  ext: 24,  margin: [-26, 42, -26, 42],      center: ruinCenter,      stamp: stampRuins },
   { name: 'sky',       cell: 160, ext: 48,  margin: [-48, 64, -48, 64],      center: skyCenter,       stamp: stampSky },
   { name: 'dungeon',   cell: 64,  ext: 22,  margin: [-24, 40, -24, 40],      center: dungeonCenter,   stamp: stampDungeon },
+  { name: 'mineshaft', cell: 96,  ext: 26,  margin: [-28, 42, -28, 42],      center: mineshaftCenter, stamp: stampMineshaft },
   { name: 'pyramid',   cell: 144, ext: 46,  margin: [-46, 62, -46, 62],      center: pyramidCenter,   stamp: stampPyramid },
   { name: 'desertTemple', cell: 128, ext: 14, margin: [-16, 30, -16, 30],    center: desertTempleCenter, stamp: stampDesertTemple },
   { name: 'jungleTemple', cell: 128, ext: 8,  margin: [-10, 26, -10, 26],    center: jungleTempleCenter, stamp: stampJungleTemple },
@@ -1275,6 +1329,8 @@ export function genChunkData(cx: number, cz: number): Uint8Array {
           else if (y < 20 && hash2(x + y * 37, z + y * 89, SEED ^ 0x60d7) < 0.0035) t = GOLD_ORE;                    // 金矿：深层（y<20）稀有
           else if (y < 52 && hash2(x + y * 73, z + y * 29, SEED ^ 0xc0de) < 0.011) t = COPPER_ORE;                   // 铜矿：中浅层（y<52）常见
           else if (h >= 96 && y > h - 40 && hash2(x + y * 19, z + y * 53, SEED ^ 0x3e3d) < 0.002) t = EMERALD_ORE;   // 绿宝石：高山（地表 h≥96）单块极稀有
+          // R9-A 红石矿石：官方 y<16 的深层矿（每区块 8 个矿脉的折算密度），追加在链尾 → 既有矿石逐格输出不变
+          else if (y < 16 && hash2(x + y * 43, z + y * 71, SEED ^ 0x7ed5) < 0.012) t = REDSTONE_ORE;
         }
       }
       else if (y < h) t = beach ? SAND : DIRT;

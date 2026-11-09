@@ -115,6 +115,6 @@ ok(M.ITEMS[M.IT_INK_SAC]?.name === '墨囊', '墨囊已注册');
 /* 4. 注册表口径 */
 ok(M.ENCHANTS.length === 25, `附魔 25 条（got ${M.ENCHANTS.length}）`);
 ok(M.ENCHANTS.reduce((a, x) => a + x.weight, 0) === 109, '权重池 109（108 + 引雷 1）');
-ok(M.RECIPES.length === 141, `配方 141 条（got ${M.RECIPES.length}）`);
+ok(M.RECIPES.length === 144, `配方 144 条（got ${M.RECIPES.length}）`);
 
 console.log('batch7c PASS ' + n + ' items');

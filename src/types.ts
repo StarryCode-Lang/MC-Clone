@@ -120,6 +120,8 @@ export interface SaveData {
   brews?: Record<string, SerializedBrew>;
   /** 展示框内容物（ver 3 可选；键 'x,y,z' → 物品 ID。旧档缺省 = 全空）。 */
   frames?: Record<string, number>;
+  /** 展示框内物品旋转档（可选；键 'x,y,z' → 0..7。旧档缺省 = 全部 0 档）。 */
+  frameRot?: Record<string, number>;
   /** 画（ver 3 可选；[[x,y,z,f,w,h,motif], ...]，f=墙面朝向 0..3。旧档缺省 = 无画）。 */
   paintings?: number[][];
   /** 空拴绳桩（ver 3 可选；[[x,y,z], ...]。「拴着生物」的桩已在实体快照长度 13 中）。 */
@@ -140,6 +142,8 @@ export interface SaveData {
   stats?: Record<string, number>;
   /** 村民交易经验（ver 3 可选；[[交易种子, 经验], ...]，等级由经验反解。旧档缺省 = 全零）。 */
   tradeXp?: Array<[number, number]>;
+  /** R9-G 交易状态（可选；当日剩余次数 + 需求浮动 + 补货日。旧档缺省 = 满次数 + 零需求）。 */
+  tradeState?: { day: number; uses: Array<[string, number]>; demand: Array<[string, number]> };
   /** R8-A D224 已合成配方产物 id 列表（ver 3 可选；配方书 ✓ 角标。旧档缺省 = 全空）。 */
   crafted?: number[];
   entities?: SerializedEntity[];

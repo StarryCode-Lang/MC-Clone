@@ -108,7 +108,23 @@ function mobBox(mm: MobModel, parent: THREE.Group, w: number, h: number, d: numb
  * 每次生成都 new Group + 6~9 个 Mesh 会让 three 的 RenderObject 挂在 LightsNode 上累积
  * （dispose 只释放 GPU 资源，JS 对象仍可达），玩家来回探索时堆会单调增长。
  * 同类型的模型结构完全一致，因此按类型池化：回收只 scene.remove + 复位变换，不销毁。 */
+/* —— 变体生物模型（R9-F D267）：官方 Husk/Stray/Drowned 是僵尸/骷髅的水土变体 ——
+ * 复用基础模型 + 材质染色；染色在构建时烧进 base 色，池化复位（resetMobModel copy(base)）不丢。
+ * 模型池按变体类型独立（releaseMobModel 以原 type 入池），互不串色。 */
+const VARIANT_MODELS: Readonly<Record<string, { base: string; tint: number }>> = {
+  husk: { base: 'zombie', tint: 0xc8a05a },    // 官方 /w/Husk 沙褐色
+  stray: { base: 'skeleton', tint: 0x8fb6d9 }, // 官方 /w/Stray 淡蓝
+  drowned: { base: 'zombie', tint: 0x3f8a72 }, // 官方 /w/Drowned 青绿
+};
+
 function buildMobModel(type: string): MobModel {
+  const variant = VARIANT_MODELS[type];
+  if (variant) {
+    const mm = buildMobModel(variant.base);
+    const tint = new THREE.Color(variant.tint);
+    for (const pm of mm.mats) { pm.base.multiply(tint); pm.mat.color.copy(pm.base); }
+    return mm;
+  }
   const mm: MobModel = { group: new THREE.Group(), mats: [], legs: [] };
   const g = mm.group;
   if (type === 'pig') {

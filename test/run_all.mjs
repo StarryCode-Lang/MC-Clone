@@ -44,6 +44,7 @@ const steps = [
   ['R7-D 地牢补全契约（D211-216）', 'node', ['test/contracts/batch7d.ts']],
   ['R8-A UI与成就契约（D223-228）', 'node', ['test/contracts/batch8a.ts']],
   ['R8-B 命令深化契约（D229-234）', 'node', ['test/contracts/batch8b.ts']],
+  ['R9-B/F 世界与变体生物契约（D253-268）', 'node', ['test/contracts/batch9.ts']],
   ['物品转移与合成事务', 'node', ['tools/stack_ops_test.mjs']],
   ['存档事务与并发修订', 'node', ['tools/save_transaction_test.mjs']],
   ['存档编解码与校验', 'node', ['tools/save_roundtrip_test.mjs']],

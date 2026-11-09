@@ -40,6 +40,8 @@ declare global {
     __effectsRestorer?: (value: unknown) => void;
     __frameSerializer?: FrameSerializer;
     __frameRestorer?: (value: unknown) => void;
+    __frameRotSerializer?: () => Record<string, number>;
+    __frameRotRestorer?: (value: unknown) => void;
     __paintingSerializer?: PaintingSerializer;
     __paintingRestorer?: (value: unknown) => void;
     __leashSerializer?: LeashKnotSerializer;
@@ -54,6 +56,8 @@ declare global {
     __statsRestorer?: (value: unknown) => void;
     __tradeXpSerializer?: () => Array<[number, number]> | undefined;
     __tradeXpRestorer?: (value: unknown) => void;
+    __tradeStateSerializer?: () => { day: number; uses: Array<[string, number]>; demand: Array<[string, number]> } | undefined;
+    __tradeStateRestorer?: (value: unknown) => void;
     __achvSerializer?: AchvSerializer;
     __achvRestorer?: (value: unknown) => void;
     __containerCursorSerializers?: ContainerCursorSerializer[];
@@ -80,6 +84,8 @@ declare global {
   var __effectsRestorer: ((value: unknown) => void) | undefined;
   var __frameSerializer: FrameSerializer | undefined;
   var __frameRestorer: ((value: unknown) => void) | undefined;
+  var __frameRotSerializer: (() => Record<string, number>) | undefined;
+  var __frameRotRestorer: ((value: unknown) => void) | undefined;
   var __paintingSerializer: PaintingSerializer | undefined;
   var __paintingRestorer: ((value: unknown) => void) | undefined;
   var __leashSerializer: LeashKnotSerializer | undefined;
@@ -94,6 +100,8 @@ declare global {
   var __statsRestorer: ((value: unknown) => void) | undefined;
   var __tradeXpSerializer: (() => Array<[number, number]> | undefined) | undefined;
   var __tradeXpRestorer: ((value: unknown) => void) | undefined;
+  var __tradeStateSerializer: (() => { day: number; uses: Array<[string, number]>; demand: Array<[string, number]> } | undefined) | undefined;
+  var __tradeStateRestorer: ((value: unknown) => void) | undefined;
   var __achvSerializer: AchvSerializer | undefined;
   var __achvRestorer: ((value: unknown) => void) | undefined;
   var __containerCursorSerializers: ContainerCursorSerializer[] | undefined;

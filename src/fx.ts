@@ -19,7 +19,7 @@ import { spawnOrbs } from './orbs'; // D113 经验瓶落地（与 entities 同�
 import { camDir } from './interaction';
 import { playNoise, playTone, sndHurt, sndMobAt } from './audio';
 import { damage } from './survival';
-import { achvChanneling, achvLoyaltyReturn, achvTippedHit } from './achievements';
+import { achvChanneling, achvLoyaltyReturn, achvSniper, achvTippedHit } from './achievements';
 import { wCur } from './weather';
 
 
@@ -542,6 +542,9 @@ export function updateArrows(dt: number) {
               }
             }
             if (m.health <= 0 && m.dying === undefined) {
+              // R9-H D273 官方 Sniper Duel：玩家箭 50 格外击杀骷髅
+              if (!a.hostile && m.type === 'skeleton'
+                && Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z) >= 50) achvSniper();
               // 官方：被骷髅箭击杀的苦力怕掉落音乐唱片
               const disc = m.type === 'creeper' && a.hostile === true;
               killMob(m);

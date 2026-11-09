@@ -21,7 +21,7 @@ import {
   FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, isLitFurnace, furnaceLitOf, furnaceUnlitOf,
   BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ,
   isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir,
-  ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE,
+  ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE, REDSTONE_ORE,
   ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY,
   SUGAR_CANE, BEETROOT_S0, BEETROOT_S1, BEETROOT_S2, BEETROOT_S3, MELON,
   MELON_STEM0, MELON_STEM1, MELON_STEM2, MELON_STEM3,
@@ -60,7 +60,7 @@ export {
   FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, isLitFurnace, furnaceLitOf, furnaceUnlitOf,
   BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ,
   isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir,
-  ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE,
+  ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE, REDSTONE_ORE,
   ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY,
   SUGAR_CANE, BEETROOT_S0, BEETROOT_S1, BEETROOT_S2, BEETROOT_S3, MELON,
   MELON_STEM0, MELON_STEM1, MELON_STEM2, MELON_STEM3,
@@ -222,6 +222,8 @@ export const IT_SPLASH_HARMING = 408, IT_SPLASH_HARMING_II = 409;
 export const IT_SPLASH_SLOWNESS = 410, IT_SPLASH_SLOWNESS_EXT = 411, IT_SPLASH_SLOWNESS_IV = 412;
 // —— R7-C（D205/206）：墨囊（官方 Ink Sac；鱿鱼 1-3 掉落，合成 → 黑染料）——
 export const IT_INK_SAC = 413;
+// —— R9-F（D267）：缓慢药水箭（官方 Stray 射缓速箭；TIPPED_OF_SPLASH 补齐缓慢三档）——
+export const IT_TIPPED_SLOWNESS = 414, IT_TIPPED_SLOWNESS_EXT = 415, IT_TIPPED_SLOWNESS_IV = 416;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
 export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
 export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
@@ -668,6 +670,7 @@ export const TIPPED_OF_SPLASH: ReadonlyArray<readonly [number, number]> = [
   [IT_SPLASH_POISON_EXT, IT_TIPPED_POISON_EXT], [IT_SPLASH_POISON_II, IT_TIPPED_POISON_II], [IT_SPLASH_WEAKNESS_EXT, IT_TIPPED_WEAKNESS_EXT],
   [IT_SPLASH_SPEED_EXT, IT_TIPPED_SPEED_EXT], [IT_SPLASH_STRENGTH_EXT, IT_TIPPED_STRENGTH_EXT], [IT_SPLASH_REGEN_EXT, IT_TIPPED_REGEN_EXT],
   [IT_SPLASH_HEAL_II, IT_TIPPED_HEAL_II], [IT_SPLASH_SPEED_II, IT_TIPPED_SPEED_II], [IT_SPLASH_STRENGTH_II, IT_TIPPED_STRENGTH_II], [IT_SPLASH_REGEN_II, IT_TIPPED_REGEN_II],
+  [IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS], [IT_SPLASH_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_EXT], [IT_SPLASH_SLOWNESS_IV, IT_TIPPED_SLOWNESS_IV], // R9-F D267 官方 Stray 缓速箭
 ];
 for (const [splash, tipped] of TIPPED_OF_SPLASH) {
   const p = ITEMS[splash];
@@ -775,6 +778,8 @@ export const BLOCKS: Record<number, BlockDefinition> = {
   [GRINDSTONE]:    { name: '砂轮', en: 'Grindstone', tiles: [80, 80, 79, 10, 80, 80], drop: GRINDSTONE, hard: 2 },
   // 青金石矿石（官方：硬度 3、需石镐、掉 4-9 青金石）与青金石块（存储块）
   [LAPIS_ORE]:     { name: '青金石矿石', en: 'Lapis Lazuli Ore', tiles: [81, 81, 81, 81, 81, 81], drop: LAPIS_ORE, hard: 3 },
+  // R9-A 红石矿石：官方硬度 3、铁镐（tier 2）及以上、掉 4–5 红石粉（时运放大）、挖掘 1–5 经验
+  [REDSTONE_ORE]:  { name: '红石矿石', en: 'Redstone Ore', tiles: [105, 105, 105, 105, 105, 105], drop: REDSTONE_ORE, hard: 3 },
   [LAPIS_BLOCK]:   { name: '青金石块', en: 'Block of Lapis', tiles: [82, 82, 82, 82, 82, 82], drop: LAPIS_BLOCK, hard: 3 },
   // 工作台（官方：硬度 2.5、斧加速、掉自身；顶面合成网格 + 侧面工具图案）
   [CRAFTING_TABLE]:{ name: '工作台', en: 'Crafting Table', tiles: [84, 84, 83, 10, 85, 84], drop: CRAFTING_TABLE, hard: 2.5 },
@@ -863,7 +868,7 @@ for (let s = 0; s <= 7; s++) {
 }
 // Day8 西瓜（实心方块；甘蔗/甜菜根/茎为十字植物，不入 OPAQUE）
 export const OPAQUE = new Array(256).fill(0);
-for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, CHEST_PX, CHEST_NX, CHEST_NZ, FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, CRAFTING_TABLE,
+for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, CHEST_PX, CHEST_NX, CHEST_NZ, FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, REDSTONE_ORE, CRAFTING_TABLE,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE, WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7,
   MELON, RS_LAMP, RS_LAMP_LIT, NOTE_BLOCK, JUKEBOX, TNT, BREWING_STAND]) OPAQUE[id] = 1; // 音符盒/唱片机 + TNT/酿造台（批 F）
@@ -890,7 +895,7 @@ export const DYE_MIXES: Record<string, number> = {
   'red,white': IT_DYE_PINK, 'green,white': IT_DYE_LIME, 'blue,red': IT_DYE_PURPLE,
   'purple,pink': IT_DYE_MAGENTA, 'black,white': IT_DYE_GRAY, 'gray,white': IT_DYE_LIGHT_GRAY,
 };
-const BLOCK_EN: Record<number, string> = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt', [STONE]: 'Stone', [LOG]: 'Oak Log', [LEAVES]: 'Oak Leaves', [WATER]: 'Water', [SAND]: 'Sand', [BEDROCK]: 'Bedrock', [PLANKS]: 'Oak Planks', [COBBLE]: 'Cobblestone', [GLASS]: 'Glass', [BRICKS]: 'Bricks', [GLOWSTONE]: 'Glowstone', [GRAVEL]: 'Gravel', [STONE_BRICKS]: 'Stone Bricks', [SANDSTONE]: 'Sandstone', [COAL_ORE]: 'Coal Ore', [IRON_ORE]: 'Iron Ore', [DIAMOND_ORE]: 'Diamond Ore', [TALL_GRASS]: 'Tall Grass', [DANDELION]: 'Dandelion', [POPPY]: 'Poppy', [CANDLE]: 'Candle', [SNOW]: 'Snow Block', [SNOW_LAYER]: 'Snow', [TNT]: 'TNT', [COBWEB]: 'Cobweb', [BREWING_STAND]: 'Brewing Stand', [DOOR_WOOD]: 'Oak Door', [DOOR_WOOD_OPEN]: 'Oak Door', [DOOR_IRON]: 'Iron Door', [DOOR_IRON_OPEN]: 'Iron Door', [GRASS_SWAMP]: 'Swamp Grass', [GRASS_JUNGLE]: 'Jungle Grass', [ICE]: 'Ice', [WHEAT]: 'Wheat', [CHEST]: 'Chest', [MOSS_COBBLE]: 'Mossy Cobblestone', [IRON_BLOCK]: 'Block of Iron', [GOLD_BLOCK]: 'Block of Gold', [DIAMOND_BLOCK]: 'Block of Diamond', [QUARTZ]: 'Quartz Block', [OBSIDIAN]: 'Obsidian', [BOOKSHELF]: 'Bookshelf', [WOOL_WHITE]: 'White Wool', [WOOL_RED]: 'Red Wool', [WOOL_BLUE]: 'Blue Wool', [PUMPKIN]: 'Pumpkin', [TORCH]: 'Torch', [TORCH_PX]: 'Torch', [TORCH_NX]: 'Torch', [TORCH_PZ]: 'Torch', [TORCH_NZ]: 'Torch', [BED]: 'Bed', [FURNACE]: 'Furnace', [LAVA]: 'Lava', [GOLD_ORE]: 'Gold Ore', [COPPER_ORE]: 'Copper Ore', [EMERALD_ORE]: 'Emerald Ore', [COPPER_BLOCK]: 'Block of Copper', [EMERALD_BLOCK]: 'Block of Emerald', [ENCHANTING_TABLE]: 'Enchanting Table', [ANVIL]: 'Anvil', [GRINDSTONE]: 'Grindstone', [LAPIS_ORE]: 'Lapis Lazuli Ore', [LAPIS_BLOCK]: 'Block of Lapis', [CRAFTING_TABLE]: 'Crafting Table',
+export const BLOCK_EN: Record<number, string> = { [GRASS]: 'Grass Block', [DIRT]: 'Dirt', [STONE]: 'Stone', [LOG]: 'Oak Log', [LEAVES]: 'Oak Leaves', [WATER]: 'Water', [SAND]: 'Sand', [BEDROCK]: 'Bedrock', [PLANKS]: 'Oak Planks', [COBBLE]: 'Cobblestone', [GLASS]: 'Glass', [BRICKS]: 'Bricks', [GLOWSTONE]: 'Glowstone', [GRAVEL]: 'Gravel', [STONE_BRICKS]: 'Stone Bricks', [SANDSTONE]: 'Sandstone', [COAL_ORE]: 'Coal Ore', [IRON_ORE]: 'Iron Ore', [DIAMOND_ORE]: 'Diamond Ore', [TALL_GRASS]: 'Tall Grass', [DANDELION]: 'Dandelion', [POPPY]: 'Poppy', [CANDLE]: 'Candle', [SNOW]: 'Snow Block', [SNOW_LAYER]: 'Snow', [TNT]: 'TNT', [COBWEB]: 'Cobweb', [BREWING_STAND]: 'Brewing Stand', [DOOR_WOOD]: 'Oak Door', [DOOR_WOOD_OPEN]: 'Oak Door', [DOOR_IRON]: 'Iron Door', [DOOR_IRON_OPEN]: 'Iron Door', [GRASS_SWAMP]: 'Swamp Grass', [GRASS_JUNGLE]: 'Jungle Grass', [ICE]: 'Ice', [WHEAT]: 'Wheat', [CHEST]: 'Chest', [MOSS_COBBLE]: 'Mossy Cobblestone', [IRON_BLOCK]: 'Block of Iron', [GOLD_BLOCK]: 'Block of Gold', [DIAMOND_BLOCK]: 'Block of Diamond', [QUARTZ]: 'Quartz Block', [OBSIDIAN]: 'Obsidian', [BOOKSHELF]: 'Bookshelf', [WOOL_WHITE]: 'White Wool', [WOOL_RED]: 'Red Wool', [WOOL_BLUE]: 'Blue Wool', [PUMPKIN]: 'Pumpkin', [TORCH]: 'Torch', [TORCH_PX]: 'Torch', [TORCH_NX]: 'Torch', [TORCH_PZ]: 'Torch', [TORCH_NZ]: 'Torch', [BED]: 'Bed', [FURNACE]: 'Furnace', [LAVA]: 'Lava', [GOLD_ORE]: 'Gold Ore', [COPPER_ORE]: 'Copper Ore', [EMERALD_ORE]: 'Emerald Ore', [COPPER_BLOCK]: 'Block of Copper', [EMERALD_BLOCK]: 'Block of Emerald', [ENCHANTING_TABLE]: 'Enchanting Table', [ANVIL]: 'Anvil', [GRINDSTONE]: 'Grindstone', [LAPIS_ORE]: 'Lapis Lazuli Ore', [LAPIS_BLOCK]: 'Block of Lapis', [CRAFTING_TABLE]: 'Crafting Table',
   [ALLIUM]: 'Allium', [CORNFLOWER]: 'Cornflower', [AZURE_BLUET]: 'Azure Bluet', [OXEYE_DAISY]: 'Oxeye Daisy',
   [SUGAR_CANE]: 'Sugar Cane', [MELON]: 'Melon', [BEETROOT_S0]: 'Beetroots', [BEETROOT_S1]: 'Beetroots', [BEETROOT_S2]: 'Beetroots', [BEETROOT_S3]: 'Beetroots',
   [MELON_STEM0]: 'Melon Stem', [MELON_STEM1]: 'Melon Stem', [MELON_STEM2]: 'Melon Stem', [MELON_STEM3]: 'Melon Stem',

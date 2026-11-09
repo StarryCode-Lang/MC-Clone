@@ -382,6 +382,17 @@ else console.log('PASS full save snapshot (JSON-stable, ver 2)');
   else console.log('PASS paintings / leashKnots / rest bounds enforced');
   if (!validateSaveData(validCursorSave)) fail('legacy save without paintings rejected');
   else console.log('PASS legacy save without paintings accepted (empty)');
+  // R9-D 展示框旋转档（可选字段）：键 'x,y,z' → 0..7
+  if (!validateSaveData({ ...validCursorSave, frameRot: { '1,64,2': 0, '-5,70,7': 7 } })) fail('frameRot field rejected');
+  else console.log('PASS frameRot accepted');
+  const badRot = [
+    { ...validCursorSave, frameRot: { '1,64,2': 8 } },      // 超出 0..7
+    { ...validCursorSave, frameRot: { '1,64,2': 1.5 } },    // 非整数
+    { ...validCursorSave, frameRot: { 'x,64,2': 1 } },      // 键不是坐标
+    { ...validCursorSave, frameRot: [1, 2, 3] },            // 不是对象
+  ];
+  if (badRot.some(validateSaveData)) fail('bad frameRot accepted');
+  else console.log('PASS frameRot bounds enforced');
 }
 
 // ---- 7c. 装备槽（ver 2 可选：4 格，越界或坏槽位须拒绝）----
@@ -489,6 +500,18 @@ else console.log('PASS full save snapshot (JSON-stable, ver 2)');
   const highSave = { ...validCursorSave, ver: 3, inv: enc.concat(new Array(9 - enc.length).fill(0)) };
   if (!okHigh || !validateSaveData(highSave)) fail('item ids > 255 in slots');
   else console.log('PASS slot ids above 255 (dyes/potions/brewing items survive schema)');
+
+  // R9-G D269 交易状态：uses/demand/day 校验（合法放行、键形/数值越界拒绝）
+  const goodTrade = { ...validCursorSave, ver: 3, tradeState: { day: 12, uses: [['4:1', 3], ['-9:0', 0]], demand: [['4:1', 5]] } };
+  if (!validateSaveData(goodTrade)) fail('valid tradeState rejected');
+  const badTrade = [
+    { ...goodTrade, tradeState: { ...goodTrade.tradeState, day: -1 } },                       // 负补货日
+    { ...goodTrade, tradeState: { ...goodTrade.tradeState, uses: [['bad-key', 3]] } },        // 键形坏
+    { ...goodTrade, tradeState: { ...goodTrade.tradeState, demand: [['4:1', 65]] } },         // 需求 > 64
+    { ...goodTrade, tradeState: { ...goodTrade.tradeState, uses: [['4:1', -1]] } },           // 负次数
+  ];
+  if (badTrade.some(validateSaveData)) fail('malformed tradeState accepted');
+  else console.log('PASS tradeState schema (valid accepted, malformed rejected)');
 }
 
 if (!ok) process.exit(1);

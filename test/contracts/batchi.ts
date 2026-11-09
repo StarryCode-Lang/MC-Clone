@@ -50,7 +50,7 @@ writeFileSync(bundlePath, gen.output[0].code);
 const M = await import(pathToFileURL(bundlePath).href);
 let checks = 0;
 const check = (ok: boolean, msg: string) => { checks++; assert.ok(ok, msg); };
-check(M.achv.ACHIEVEMENTS.length === 30, '30 achievements (R7-D dungeonFound + R8-A fisherman/brewer)');
+check(M.achv.ACHIEVEMENTS.length === 34, '34 achievements (R9-H D273: moarTools/bakeBread/theLie/sniperDuel)');
 const ids = M.achv.ACHIEVEMENTS.map((a: { id: string }) => a.id);
 for (const id of ['tntIgnited', 'potionDrinker', 'pigRider', 'boatRider', 'ironDoorOpened']) check(ids.includes(id), `registry has ${id}`);
 M.achv.resetAchievements();

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { H, SEA, curBright, dead, dayCount, dayTime, restT, _setRestT } from './config';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
-import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, ITEMS, AIR, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER } from './blocks';
+import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SAND } from './blocks';
 import { biomeAt, citadelCenter, dungeonNear, heightAt, outpostCenter, villageNear, locateStructure } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
@@ -17,7 +17,7 @@ import { isSolid, player, keys } from './player';
 import { camDir } from './interaction';
 import { damage } from './survival';
 import { deserializeEntities, serializeEntities, markSaveDirty } from './savedata';
-import { effectRemaining } from './effects';
+import { addEffect, effectRemaining } from './effects';
 import { playNoise, playTone, sndMobAt, sndSquid } from './audio';
 import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM, WITCH, WOLF, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
   WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, difficulty, golemAttackDamage, grazeDelay, hostileSpawnAllowed,
@@ -105,6 +105,7 @@ export interface Mob {
   meltAcc?: number;             // 雪傀儡：雨天消融累计
   fireAcc?: number;             // 燃烧伤害累计（每 0.5s 1 点）
   detourT?: number;             // 侧向绕障剩余时间（秒）；>0 时不按目标朝向行走
+  doorT?: number;               // R9-I D275 困难难度破门进度（秒；官方 Zombie 破门 3s）
   detourYaw?: number;           // 绕障方向
   path?: Vec3i[];               // A* 路径（被挡时计算，走到尽头或超时清空）
   pathI?: number;               // 当前路径点索引
@@ -154,7 +155,8 @@ let patrolT = 60; // D134 掠夺者巡逻队计时（秒）
  *  D68–73 新增：狼 野生 8（驯服 20，见 applyTameWolf）、猫 10、蜘蛛 16、幻翼 20、
  *  掠夺者 24、铁傀儡 100（官方各页信息框）。 */
 const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4,
-  wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10 }; // R7-C 官方 Squid 10 HP
+  wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10, // R7-C 官方 Squid 10 HP
+  husk: 12, stray: 8, drowned: 12 }; // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -218,7 +220,8 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
   const m: Mob = { type, pos: new THREE.Vector3(x + 0.5, h + 1.02, z + 0.5), vel: new THREE.Vector3(), yaw: Math.random() * Math.PI * 2, timer: 1, moving: false, flee: 0, hurtT: 0, health: baseHealth(type), phase: 0, legs: model.legs, mats: model.mats, home: home || null, kbT: 0, kbx: 0, kbz: 0,
     // 敌对生物（D68–73 扩）：蜘蛛/幻翼/掠夺者夜间敌对；野生狼以敌对态（愤怒）生成，驯服后转友好
     hostile: type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch'
-      || type === 'spider' || type === 'phantom' || type === 'pillager' || type === 'wolf',
+      || type === 'spider' || type === 'phantom' || type === 'pillager' || type === 'wolf'
+      || type === 'husk' || type === 'stray' || type === 'drowned', // R9-F D267 变体敌对
     group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
@@ -576,7 +579,7 @@ export function trySpawnGolem(x: number, y: number, z: number): boolean {
 }
 /* —— 铁傀儡索敌：16 格内敌对生物（官方 Iron Golem 攻击列表近似；0.5s 节流，复用 losTick 槽——
  *  铁傀儡永远不进敌对分支，该槽空闲）—— */
-const GOLEM_PREY: ReadonlySet<string> = new Set(['zombie', 'skeleton', 'creeper', 'spider', 'witch', 'pillager', 'phantom']);
+const GOLEM_PREY: ReadonlySet<string> = new Set(['zombie', 'skeleton', 'creeper', 'spider', 'witch', 'pillager', 'phantom', 'husk', 'stray', 'drowned']); // R9-F 变体入猎物表
 function golemScan(m: Mob, dt: number): Mob | null {
   m.losTick = (m.losTick ?? 0) - dt;
   if (m.losTick > 0) return m.aggro ?? null;
@@ -742,12 +745,12 @@ export function updateMobs(dt: number) {
         // Day9：羊掉对应色羊毛（官方 "Color of dropped wool corresponds to color of sheep"）。
         const held = slots[selIdx];
         const looting = held && ITEMS[held.type]?.kind === 'sword' ? enchListLevel(held.ench, ENCH_LOOTING) : 0;
-        if (!m.baby) for (const drop of mobDrops(m.type, Math.random, m.burned === true, m.sheared === true, looting, m.color ?? 0)) {
+        if (!m.baby && gameRules.doMobLoot) for (const drop of mobDrops(m.type, Math.random, m.burned === true, m.sheared === true, looting, m.color ?? 0)) { // R9-E D265：/gamerule doMobLoot 门禁（经验保留——边界）
           for (let k = 0; k < drop.count; k++) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, drop.type);
           if (m.type === 'pillager' && m.captain) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, IT_EMERALD); // D147 队长掉 1 颗绿宝石（官方灾厄旗帜替代）
         }
         // D173/D174 官方装备掉落：戴盔的僵尸/骷髅按 8.5% + 抢夺每级 +1% 掉落头盔（幼崽不掉，官方）
-        if (m.helmetTier && !m.baby && Math.random() < 0.085 + 0.01 * looting) {
+        if (m.helmetTier && !m.baby && gameRules.doMobLoot && Math.random() < 0.085 + 0.01 * looting) {
           const hi = HELMET_ITEM_OF_TIER[m.helmetTier] ?? 0;
           if (hi) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, hi);
         }
@@ -951,8 +954,10 @@ export function updateMobs(dt: number) {
       // 官方日光燃烧名单：僵尸/骷髅/女巫/幻翼；蜘蛛/狼/掠夺者不烧（/w/Spider、/w/Wolf、/w/Pillager）。
       const daylight = dayTime > 1000 && dayTime < 11500;
       // D168 官方 Baby Zombie：幼年僵尸不会在日光下燃烧；D173/D174：戴盔的僵尸/骷髅不烧（官方）
-      const burnsInSun = ((m.type === 'zombie' && !m.baby) || m.type === 'skeleton') && !m.helmetTier
+      const burnsInSun = ((m.type === 'zombie' && !m.baby) || m.type === 'skeleton' || m.type === 'stray'
+        || m.type === 'husk') && !m.helmetTier
         || m.type === 'witch' || m.type === 'phantom';
+      // R9-F D267：尸壳/流浪者随基础类型燃烧（官方）；溺尸不燃烧（官方 /w/Drowned，边界近似）
       const raw = getLightRaw(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.5), Math.floor(m.pos.z));
       const burning = burnsInSun && daylight && (raw >> 4) >= 15; // R6-A D163：燃烧态供 AI 找荫共用
       if (burning) {
@@ -969,7 +974,7 @@ export function updateMobs(dt: number) {
         }
         // D163 日光找荫（官方 Zombie/Skeleton seek shade）：燃烧中每 1.2s 扫描 8 格内
         // 天空光 < 15 的最近格（天空 nibble < 15 即有遮蔽）；小僵尸不烧、女巫/幻翼不找荫。
-        if (m.type === 'zombie' || m.type === 'skeleton') {
+        if (m.type === 'zombie' || m.type === 'skeleton' || m.type === 'stray' || m.type === 'husk') {
           m.shadeT = (m.shadeT ?? 0) - dt;
           if (m.shadeT <= 0) {
             m.shadeT = SHADE_SCAN_INTERVAL;
@@ -1000,7 +1005,7 @@ export function updateMobs(dt: number) {
         && spiderNeutralLight(raw >> 4, raw & 15, dayTime);
       // 苦力怕逃离驯服猫（官方 Cat："Creepers run away from cats"，6 格内直接逃）
       const scaredCat = m.type === 'creeper' ? nearestTamedCat(m.pos.x, m.pos.z, CAT.scareDist) : null;
-      const range = m.type === 'zombie' ? ZOMBIE.follow : SKELETON.follow;
+      const range = m.type === 'zombie' || m.type === 'husk' || m.type === 'drowned' ? ZOMBIE.follow : SKELETON.follow; // R9-F 变体近战随僵尸索敌
       // 视线采样（35 格 ≈ 117 次查表）按 0.1s 节流：8 只敌对生物从每帧 900+ 次
       // 降到每秒约 80 次，视觉上仍跟得上转身与掩体变化。
       m.losTick = (m.losTick ?? 0) - dt;
@@ -1026,7 +1031,7 @@ export function updateMobs(dt: number) {
       } else if (hunting) {
         const tx = los ? player.pos.x : m.seenX!, tz = los ? player.pos.z : m.seenZ!;
         const tdx = tx - m.pos.x, tdz = tz - m.pos.z;
-        if (m.type === 'zombie') {
+        if (m.type === 'zombie' || m.type === 'husk' || m.type === 'drowned') { // R9-F D267：尸壳/溺尸复用僵尸近战 AI
           m.aiState = 'chase';
           m.moving = true;
           if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz); // 面向目标（绕行中保持绕行朝向）
@@ -1034,13 +1039,28 @@ export function updateMobs(dt: number) {
           if (burning && m.shadeX !== undefined && dist > ZOMBIE.reach + 0.5 && !m.detourT) {
             m.yaw = Math.atan2(-(m.shadeX - m.pos.x), -(m.shadeZ! - m.pos.z));
           }
+          // R9-I D275 官方 Zombie：困难难度会击破挡路的木门（约 3s；掉落门本体）
+          if (difficulty === 3) {
+            const bfx = Math.floor(m.pos.x - Math.sin(m.yaw) * 1.1), bfz = Math.floor(m.pos.z - Math.cos(m.yaw) * 1.1);
+            const bfy = Math.floor(m.pos.y);
+            if (getBlock(bfx, bfy, bfz) === DOOR_WOOD || getBlock(bfx, bfy + 1, bfz) === DOOR_WOOD) {
+              m.doorT = (m.doorT ?? 0) + dt;
+              if (m.doorT >= 3) {
+                m.doorT = 0;
+                setBlock(bfx, bfy, bfz, AIR);
+                spawnDrop(bfx + 0.5, bfy + 0.4, bfz + 0.5, DOOR_WOOD);
+              }
+            } else m.doorT = 0;
+          }
           m.atkCd = Math.max(0, (m.atkCd || 0) - dt);
           // 近战：必须贴身在命中距离内、有视线、且高度差 < 2 格
           if (meleeHitAllowed(dist, player.pos.y - m.pos.y, los) && m.atkCd <= 0) {
             m.atkCd = ZOMBIE.cooldown;
             m.aiState = 'attack';
             // Day10：近战伤害按官方难度取值（/w/Zombie：简单 2.5 / 普通 3 / 困难 4.5；和平无僵尸）
-            damage(mobMeleeDamage('zombie', difficulty), 'causeZombie');
+            // R9-F：尸壳/溺尸与僵尸同表（mobrules MELEE_DAMAGE）
+            damage(mobMeleeDamage(m.type === 'zombie' ? 'zombie' : m.type, difficulty), 'causeZombie');
+            if (m.type === 'husk' && difficulty >= 1) addEffect('hunger', [0, 7, 13, 21][Math.min(3, difficulty)], 0); // R9-F 官方 Husk：命中附加饥饿（7/13/21s 按档）
             const dl = Math.max(0.001, Math.hypot(dxp, dzp));
             player.vel.x += dxp / dl * 4; player.vel.z += dzp / dl * 4; player.vel.y = Math.max(player.vel.y, 3);
             sndMobAt('zombie', m.pos.x, m.pos.y + 1, m.pos.z, 0.9);
@@ -1217,8 +1237,10 @@ export function updateMobs(dt: number) {
               // Day10：箭伤按官方难度区间滚动（/w/Skeleton：简单 2–4 / 普通 3.5–5（项目口径）/ 困难 4–8）
               // 掠夺者弩箭固定 4–5（官方 Pillager 普通难度近似）
               const arrowDmg = pillager ? PILLAGER.arrowMin + Math.random() * (PILLAGER.arrowMax - PILLAGER.arrowMin) : arrowDamage(difficulty);
+              // R9-F D267 官方 Stray：射缓速箭（命中按 ITEMS[payload].effects 走既有药水箭通路）
+              const strayPayload = m.type === 'stray' ? (difficulty >= 3 ? IT_TIPPED_SLOWNESS_IV : difficulty === 2 ? IT_TIPPED_SLOWNESS_EXT : IT_TIPPED_SLOWNESS) : undefined;
               spawnArrow(sx + dx3 / dl * 0.7, sy, sz + dz3 / dl * 0.7,
-                dx3 / dl * sp + spread * sp, dy3 / dl * sp + dl * SKELETON.lead, dz3 / dl * sp - spread * sp, arrowDmg, true);
+                dx3 / dl * sp + spread * sp, dy3 / dl * sp + dl * SKELETON.lead, dz3 / dl * sp - spread * sp, arrowDmg, true, strayPayload ? { payload: strayPayload } : undefined);
               playTone(500, 0.1, 'square', 0.07, 200);
             }
           } else {
@@ -1511,6 +1533,16 @@ export function updateMobs(dt: number) {
         sq.group.position.set(sq.pos.x, sq.pos.y, sq.pos.z);
       }
     }
+    // R9-F D267 官方 Drowned：水下生成（含白昼——水下无日光直射；上限 4； hostileSpawnAllowed 门禁）
+    if (gameRules.doMobSpawning && hostileSpawnAllowed() && Math.random() < 0.3 && mobs.filter(m => m.type === 'drowned').length < 4) {
+      const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 18;
+      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+      if (getBlock(x, SEA, z) === WATER && getBlock(x, SEA - 1, z) === WATER && getBlock(x, SEA - 2, z) === WATER) {
+        const dm = spawnMobAt(x, z, 'drowned');
+        dm.pos.y = SEA - 0.6; // 水面下悬浮；上浮/寻岸复用既有游泳逻辑
+        dm.group.position.set(dm.pos.x, dm.pos.y, dm.pos.z);
+      }
+    }
     const animalCount = mobs.filter(m => m.type !== 'villager' && !m.hostile).length;
     if (animalCount < 8 && gameRules.doMobSpawning) {
       const a = Math.random() * Math.PI * 2, d = 22 + Math.random() * 16;
@@ -1567,10 +1599,15 @@ export function updateMobs(dt: number) {
           const r = Math.random();
           const kind = r < 0.32 ? 'zombie' : r < 0.55 ? 'skeleton' : r < 0.70 ? 'creeper' : r < 0.83 ? 'witch'
             : r < 0.93 ? 'spider' : 'wolf';
+          // R9-F D267 官方变体替代：沙面列上僵尸 80% → 尸壳（官方沙漠刷怪表替代——本项目无沙漠群系，
+          // 用「脚下是沙子」近似）；雪原骷髅 → 流浪者（官方雪系生物表替代）。
+          let spawnKind = kind;
+          if (kind === 'zombie' && getBlock(x, h, z) === SAND && Math.random() < 0.8) spawnKind = 'husk';
+          else if (kind === 'skeleton' && biomeAt(x, z) === 'snow') spawnKind = 'stray';
           // D168 官方 Baby Zombie：僵尸生成 5% 概率为幼年（更快、不烧日光、不长大）
-          const nm = spawnMobAt(x, z, kind, undefined, kind === 'zombie' && Math.random() < BABY_ZOMBIE.chance);
+          const nm = spawnMobAt(x, z, spawnKind, undefined, spawnKind === 'zombie' && Math.random() < BABY_ZOMBIE.chance);
           // D173/D174 官方装备生成（区域难度）：僵尸/骷髅概率戴盔（日光不烧、死亡小概率掉落）
-          if (kind === 'zombie' || kind === 'skeleton') {
+          if (spawnKind === 'zombie' || spawnKind === 'husk' || spawnKind === 'skeleton' || spawnKind === 'stray') {
             const reg = regionalDifficulty(dayCount, dayCount % 8, Math.max(0, SEA - player.pos.y), difficulty);
             const tier = rollHelmetTier(reg, Math.random);
             if (tier > 0) applyHelmet(nm, tier);

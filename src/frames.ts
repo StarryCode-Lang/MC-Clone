@@ -19,6 +19,8 @@ import { AIR } from './blocks';
 
 /** 框内容物（键 'x,y,z' → 物品 ID；0/缺失 = 空）。 */
 export const frameContents = new Map<string, number>();
+/** 框内物品旋转档（0..7，每档 45°；官方 Item Frame 8 档，空框不记录）。 */
+export const frameRot = new Map<string, number>();
 const keyOf = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
 /** 是否为展示框方块。 */
@@ -33,6 +35,18 @@ export function frameSupportOk(x: number, y: number, z: number): boolean {
 
 /** 读某框展示的物品（0 = 空）。 */
 export const frameItem = (x: number, y: number, z: number): number => frameContents.get(keyOf(x, y, z)) ?? 0;
+/** 读某框的旋转档（0..7；空框恒为 0）。 */
+export const frameRotation = (x: number, y: number, z: number): number => frameRot.get(keyOf(x, y, z)) ?? 0;
+
+/** 旋转框内物品 45°（官方右键空手旋转）。返回是否发生变化（空框不旋转）。 */
+export function rotateFrame(x: number, y: number, z: number): boolean {
+  const k = keyOf(x, y, z);
+  if (!frameContents.has(k)) return false;
+  frameRot.set(k, ((frameRot.get(k) ?? 0) + 1) % 8);
+  refreshFrameSprite(x, y, z);
+  markSaveDirty();
+  return true;
+}
 
 /** 放入/更换展示物品（0 = 取出）。返回是否发生变化。 */
 export function setFrameItem(x: number, y: number, z: number, type: number): boolean {
@@ -43,6 +57,7 @@ export function setFrameItem(x: number, y: number, z: number, type: number): boo
   } else {
     if (!frameContents.has(k)) return false;
     frameContents.delete(k);
+    frameRot.delete(k);
   }
   refreshFrameSprite(x, y, z);
   markSaveDirty();
@@ -54,6 +69,7 @@ export function popFrame(x: number, y: number, z: number): number {
   const k = keyOf(x, y, z);
   const item = frameContents.get(k) ?? 0;
   frameContents.delete(k);
+  frameRot.delete(k);
   removeFrameSprite(k);
   return item;
 }
@@ -84,17 +100,25 @@ function removeFrameSprite(k: string) {
 export function refreshFrameSprite(x: number, y: number, z: number): void {
   const k = keyOf(x, y, z);
   const type = frameContents.get(k) ?? 0;
+  const rot = frameRot.get(k) ?? 0;
   const existing = sprites.get(k);
   if (!type) { removeFrameSprite(k); return; }
-  if (existing && (existing as unknown as { frameType?: number }).frameType === type) return;
+  if (existing && (existing as unknown as { frameType?: number }).frameType === type) {
+    // 同物品：只更新旋转（避免重建 Mesh）；旋转档未变则直接返回
+    if ((existing as unknown as { frameRotV?: number }).frameRotV === rot) return;
+    existing.rotation.z = rot * Math.PI / 4;
+    (existing as unknown as { frameRotV?: number }).frameRotV = rot;
+    return;
+  }
   if (existing) { removeFrameSprite(k); }
   const m = meshPool.pop() ?? new THREE.Mesh(new THREE.BufferGeometry(), undefined as never);
   m.geometry = itemSpriteGeometry(type)!;
   m.material = itemSpriteMaterial(type)!;
   m.scale.setScalar(0.5);
   m.position.set(x + 0.5, y + 0.5, z + 0.5);
-  m.rotation.set(0, 0, 0);
+  m.rotation.set(0, 0, rot * Math.PI / 4); // 官方 8 档旋转（绕墙面法线，本项目 sprite 平面内旋转）
   (m as unknown as { frameType?: number }).frameType = type;
+  (m as unknown as { frameRotV?: number }).frameRotV = rot;
   scene.add(m);
   sprites.set(k, m);
 }
@@ -121,6 +145,7 @@ export function updateFrames(dt: number): void {
 export function resetFramesRuntime(): void {
   for (const k of [...sprites.keys()]) removeFrameSprite(k);
   frameContents.clear();
+  frameRot.clear();
 }
 
 /* —— 存档钩子（save.ts 全局钩子模式，与箱子/熔炉同型）—— */
@@ -137,3 +162,17 @@ export function restoreFrames(obj: unknown): void {
   }
 }
 (globalThis as Record<string, unknown>).__frameRestorer = restoreFrames;
+/* —— 旋转档存档钩子（R9-D）：与内容物分开存，旧档无此字段 → 全部按 0 档（兼容）—— */
+(globalThis as Record<string, unknown>).__frameRotSerializer = () => {
+  const out: Record<string, number> = {};
+  for (const [k, v] of frameRot) if (v) out[k] = v;
+  return out;
+};
+export function restoreFrameRot(obj: unknown): void {
+  frameRot.clear();
+  if (!obj || typeof obj !== 'object') return;
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 7) frameRot.set(k, v);
+  }
+}
+(globalThis as Record<string, unknown>).__frameRotRestorer = restoreFrameRot;

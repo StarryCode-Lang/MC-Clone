@@ -15,7 +15,7 @@
  * 本模块只做纯数值 + 玩家经验状态 + HUD；不参与世界生成，也不写存档结构（由 save.ts 负责）。
  * 不 import DOM/world 模块（armor.ts 为纯模块可直接引用；inventory.ts 经注册钩子接入，见上）。
  */
-import { COAL_ORE, DIAMOND_ORE, EMERALD_ORE, GOLD_ORE, IRON_ORE, COPPER_ORE, LAPIS_ORE, SAND, COBBLE,
+import { COAL_ORE, DIAMOND_ORE, EMERALD_ORE, GOLD_ORE, IRON_ORE, COPPER_ORE, LAPIS_ORE, REDSTONE_ORE, SAND, COBBLE,
   IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER, IT_PORK_RAW, IT_BEEF_RAW, IT_COD,
   IT_MUTTON_RAW, IT_CHICKEN_RAW, IT_POTATO, durabilityFor } from './blocks';
 import { ENCH_MENDING, enchLevelOf } from './enchants';
@@ -73,6 +73,7 @@ export function blockXp(id: number, random: () => number = Math.random): number 
   if (id === COAL_ORE) return Math.floor(random() * 3);
   if (id === DIAMOND_ORE || id === EMERALD_ORE) return 3 + Math.floor(random() * 5);
   if (id === LAPIS_ORE) return 2 + Math.floor(random() * 4);
+  if (id === REDSTONE_ORE) return 1 + Math.floor(random() * 5); // 官方 Experience：红石矿石 1–5
   return 0;
 }
 export const MOB_XP_HOSTILE = 5;

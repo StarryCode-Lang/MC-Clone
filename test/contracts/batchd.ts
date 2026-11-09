@@ -56,7 +56,7 @@ const STUB_SOURCE: Record<string, string> = {
   render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0 } };',
   world: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }',
-  player: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport const keys = {};\n' +
+  player: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport function setRespawnPos() {}\nexport const keys = {};\n' +
     'export const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x:0, y:0, z:0, set(){} }, health: 20, hunger: 20, saturation: 5 };',
   fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {}\nexport function sndSquid() {}',
@@ -155,7 +155,7 @@ check(M.cmd.completeCommand('/nope x') === null, 'no candidates -> null');
 /* ============ 2. 食物深度（Day22）============ */
 const R = M.recipes;
 const find = (out: number) => R.filter((r: { out: number }) => r.out === out);
-check(R.length === 141, `recipe total 141（与 crafting_grid 权威口径同步；R7-C 墨囊→黑染料 +1） (got ${R.length})`);
+check(R.length === 144, `recipe total 144（与 crafting_grid 权威口径同步；R9-F 缓慢药水箭 ×3） (got ${R.length})`);
 {
   const pie = find(M.blocks.IT_PUMPKIN_PIE);
   check(pie.length === 1 && pie[0]!.kind === 'shapeless', 'pumpkin pie: single shapeless recipe');

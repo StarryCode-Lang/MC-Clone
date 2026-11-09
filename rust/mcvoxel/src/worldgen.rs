@@ -84,11 +84,13 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
         let (gold_ore, copper_ore, emerald_ore) = (id(38), id(39), id(40)); // 块 ID 49/50/51（kernel IDS_REAL 追加段）
         let (tall_grass, dandelion, poppy, snow, grass_swamp, grass_jungle, ice) =
             (id(20), id(21), id(22), id(24), id(25), id(26), id(27));
-        // Day8 世界生成新块（GEN_IDS 内核索引 42-48，见 blocktables.ts GEN_IDS.push）
+        // Day8 世界生成新块（GEN_IDS 内核索引 42-47，见 blocktables.ts GEN_IDS.push）
         let sugar_cane = id(42); // SUGAR_CANE(184)
         let pumpkin = id(43);    // PUMPKIN(40)
         let (allium, cornflower, azure_bluet, oxeye_daisy) = (id(44), id(45), id(46), id(47)); // 240-243
-        let melon = id(48);      // MELON(189)
+        // R9-A：MELON 补登记为索引 56（旧代码 id(48) 实际是 SNOW_LAYER(246)，WASM 丛林西瓜会变雪片）
+        let melon = id(56);      // MELON(189)
+        let redstone_ore = id(57); // REDSTONE_ORE(102)
         let sd = seed();
         let sea = sea() as i32;
 
@@ -121,6 +123,8 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
                         else if y < 20 && hash2(x + y * 37, z + y * 89, sd ^ 0x60d7) < 0.0035 { t = gold_ore; }
                         else if y < 52 && hash2(x + y * 73, z + y * 29, sd ^ 0xc0de) < 0.011 { t = copper_ore; }
                         else if h >= 96 && y > h - 40 && hash2(x + y * 19, z + y * 53, sd ^ 0x3e3d) < 0.002 { t = emerald_ore; }
+                        // R9-A 红石矿石：与 worldgen.ts 链尾分支同盐同阈值（y<16）
+                        else if y < 16 && hash2(x + y * 43, z + y * 71, sd ^ 0x7ed5) < 0.012 { t = redstone_ore; }
                     }
                 }
                 else if y < h { t = if beach { sand } else { dirt }; }

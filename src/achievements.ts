@@ -7,7 +7,8 @@
  */
 import { markSaveDirty } from './savedata';
 import {
-  CRAFTING_TABLE, FURNACE, IT_DIAMOND, IT_IRON_INGOT, IT_LEATHER, IT_PICK_S, LOG,
+  CRAFTING_TABLE, FURNACE, IT_AXE_I, IT_BREAD, IT_CAKE, IT_DIAMOND, IT_IRON_INGOT, IT_LEATHER,
+  IT_PICK_I, IT_PICK_S, IT_SHOVEL_I, LOG,
 } from './blocks';
 
 export interface AchvDef { id: string; zh: string; en: string }
@@ -47,6 +48,11 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'dungeonFound', zh: '地下探险家', en: 'Dungeon Explorer' }, // D216 发现地牢（R7-D）
   { id: 'fisherman', zh: '渔夫', en: 'Fisherman' }, // R8-A D225 累计钓鱼 10 次
   { id: 'brewer', zh: '酿造师', en: 'Brewer' }, // R8-A D225 首次酿造成功
+  // —— R9-H（D273）成就扩展 V（官方老版成就）——
+  { id: 'moarTools', zh: '更好的工具', en: 'MOAR Tools' }, // 合成铁镐/斧/锹之一
+  { id: 'bakeBread', zh: '烤面包', en: 'Bake Bread' },      // 用小麦合成面包
+  { id: 'theLie', zh: '谎言', en: 'The Lie' },              // 烤蛋糕
+  { id: 'sniperDuel', zh: '狙击手对决', en: 'Sniper Duel' }, // 50 格外一箭击杀骷髅
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -78,7 +84,13 @@ export function achvCraft(type: number): void {
   if (type === CRAFTING_TABLE) unlock('benchmarking');
   else if (type === IT_PICK_S) unlock('timeToMine');
   else if (type === FURNACE) unlock('hotTopic');
+  // R9-H D273 官方成就三连：铁工具三件套 / 烤面包 / 谎言（蛋糕）
+  else if (type === IT_PICK_I || type === IT_AXE_I || type === IT_SHOVEL_I) unlock('moarTools');
+  else if (type === IT_BREAD) unlock('bakeBread');
+  else if (type === IT_CAKE) unlock('theLie');
 }
+/** R9-H D273 狙击手对决：50 格外一箭击杀骷髅（fx 箭命中致死处调用）。 */
+export function achvSniper(): void { unlock('sniperDuel'); }
 /** 击杀生物（entities.killMob 调用）。 */
 export function achvKill(type: string): void {
   if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch') unlock('monsterHunter');

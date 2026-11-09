@@ -22,10 +22,10 @@ mkdirSync(tmpDir, { recursive: true });
 
 const entryPath = path.join(tmpDir, 'world3_contracts_entry.ts');
 writeFileSync(entryPath, `
-import { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, locateStructure, biomeAt, heightAt, SPAWN } from '../../src/worldgen';
+import { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, locateStructure, biomeAt, heightAt, SPAWN } from '../../src/worldgen';
 import { SEA, WORLDGEN_VERSION } from '../../src/config';
-import { SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER } from '../../src/blocks';
-export { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, locateStructure, biomeAt, heightAt, SPAWN, WORLDGEN_VERSION, SEA, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER };
+import { SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH } from '../../src/blocks';
+export { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, locateStructure, biomeAt, heightAt, SPAWN, WORLDGEN_VERSION, SEA, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH };
 `);
 
 const BANNER = `
@@ -69,7 +69,7 @@ function check(ok: boolean, message: string) { checks++; assert.ok(ok, message);
 setWorldGenContext(1337, false);
 
 // 1. 版本
-check(WORLDGEN_VERSION === 12, 'WORLDGEN_VERSION at 12 (v12: dungeon cobweb enrichment; v11: farm diversification)');
+check(WORLDGEN_VERSION === 14, 'WORLDGEN_VERSION at 14 (v14: mineshaft; v13: redstone ore)');
 
 // 2. 选址确定性（同输入两遍一致）
 const det = (f: (rx: number, rz: number) => unknown): boolean => {
@@ -170,6 +170,49 @@ function countAround(s: { x: number; z: number; h: number }, ids: number[]): num
     'locateStructure igloo returns the nearest hit (agrees with direct scan)');
   const none = locateStructure('village', p.x, p.z, 0);
   check(none === null || Math.hypot(none[0] - p.x, none[1] - p.z) <= 128, 'radius 0 only finds same-cell village');
+  // R9-B：mineshaft 可定位且确定性
+  const msA = locateStructure('mineshaft', p.x, p.z, 16);
+  const msB = locateStructure('mineshaft', p.x, p.z, 16);
+  check(JSON.stringify(msA) === JSON.stringify(msB), 'locateStructure mineshaft deterministic');
+}
+
+// 6. R9-B 废弃矿井：选址确定性 + 地下深度门控 + 走廊结构方块统计
+{
+  const ms = (M as { mineshaftCenter: (rx: number, rz: number) => { x: number; z: number; y: number } | null }).mineshaftCenter;
+  check(det(ms), 'mineshaftCenter deterministic');
+  let hit: { x: number; z: number; y: number } | null = null;
+  for (let rx = -24; rx <= 24 && !hit; rx++) for (let rz = -24; rz <= 24; rz++) {
+    const c = ms(rx, rz);
+    if (c && c.y >= 14 && c.y <= 23) { hit = c; break; }
+  }
+  check(hit !== null, 'seed 1337 has a mineshaft within ±24 regions');
+  if (hit) {
+    const cache = new Map<string, Uint8Array>();
+    const chunkOf = (cx: number, cz: number): Uint8Array => {
+      const k = cx + ',' + cz;
+      let d = cache.get(k);
+      if (!d) { d = genChunkData(cx, cz); cache.set(k, d); }
+      return d;
+    };
+    let plankN = 0, logN = 0, torchN = 0, chestN = 0, airN = 0;
+    for (let d = -22; d <= 22; d++) for (let w = -1; w <= 1; w++) for (let dy = -1; dy <= 2; dy++) {
+      for (const [wx, wz] of [[hit.x + d, hit.z + w], [hit.x + w, hit.z + d]] as const) {
+        const wy = hit.y + dy;
+        if (wy < 0 || wy >= 512) continue;
+        const b = chunkOf(wx >> 4, wz >> 4)[(wx & 15) + (wz & 15) * 16 + wy * 256];
+        if (b === PLANKS) plankN++;
+        else if (b === LOG) logN++;
+        else if (b === CHEST) chestN++;
+        else if (b === 0 && dy >= 0) airN++;
+      }
+    }
+    const torchB = chunkOf((hit.x - 12) >> 4, hit.z >> 4)[((hit.x - 12) & 15) + (hit.z & 15) * 16 + (hit.y + 2) * 256];
+    check(plankN >= 250, `mineshaft plank floor+beams (planks=${plankN})`);
+    check(logN >= 30, `mineshaft support logs (log=${logN})`);
+    check(airN >= 400, `mineshaft carved corridors (air=${airN})`);
+    check(chestN >= 4, `mineshaft end chests (chest=${chestN})`);
+    check(torchB === M.TORCH, 'mineshaft torch on ceiling beam');
+  }
 }
 
 console.log(`WORLD3 CONTRACTS PASS: ${checks} checks`);

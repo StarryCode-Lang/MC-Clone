@@ -333,6 +333,23 @@ check(X.blockXp(B.EMERALD_ORE, () => 0) === 3 && X.blockXp(B.EMERALD_ORE, () => 
 check(X.blockXp(B.IRON_ORE) === 0 && X.blockXp(B.GOLD_ORE) === 0 && X.blockXp(B.COPPER_ORE) === 0,
   'iron/gold/copper ore give xp when smelted, not mined');
 check(X.blockXp(B.STONE) === 0 && X.blockXp(B.COBBLE) === 0, 'plain blocks give no xp');
+// —— R9-A 红石矿石：铁镐门槛 / 4–5 粉 / 时运放大 / 精准采集掉本体 / 1–5 经验 / 只在 y<16 生成 ——
+check(!canHarvest(B.REDSTONE_ORE, tool(B.IT_PICK_S)) && canHarvest(B.REDSTONE_ORE, tool(B.IT_PICK_I)), 'redstone ore needs an iron pickaxe');
+check(blockLoot(B.REDSTONE_ORE, tool(B.IT_PICK_I), () => 0)[0].count === 4, 'redstone ore drops 4 at low roll');
+check(blockLoot(B.REDSTONE_ORE, tool(B.IT_PICK_I), () => 0.999)[0].count === 5, 'redstone ore drops 5 at high roll');
+check(blockLoot(B.REDSTONE_ORE, tool(B.IT_PICK_I), () => 0.999, [E.ENCH_FORTUNE, 3])[0].count === 8, 'fortune III: 4-8 redstone (official additive bonus)');
+check(blockLoot(B.REDSTONE_ORE, tool(B.IT_PICK_I), () => 0, [E.ENCH_FORTUNE, 1])[0].count === 4, 'fortune I low roll still 4');
+check(blockLoot(B.REDSTONE_ORE, tool(B.IT_PICK_I), () => 0, [E.ENCH_SILK_TOUCH, 1])[0].type === B.REDSTONE_ORE, 'silk touch keeps redstone ore');
+check(X.blockXp(B.REDSTONE_ORE, () => 0) === 1 && X.blockXp(B.REDSTONE_ORE, () => 0.999) === 5, 'redstone ore gives 1-5 xp');
+{
+  const chunk = genChunkData(Math.floor(SPAWN.x / 16), Math.floor(SPAWN.z / 16));
+  let deep = 0, above = 0;
+  for (let y = 0; y < 512; y++) for (let i = 0; i < 256; i++) {
+    if (chunk[y * 256 + i] !== B.REDSTONE_ORE) continue;
+    if (y < 16) deep++; else above++;
+  }
+  check(deep > 0 && above === 0, `redstone ore only generates below y=16 (deep ${deep}, above ${above})`);
+}
 // 击杀经验：敌对 5、被动 1–3、幼崽 0
 check(X.mobXp('zombie') === 5 && X.mobXp('skeleton') === 5, 'hostile mobs give 5 xp');
 check(X.mobXp('cow', false, () => 0) === 1 && X.mobXp('cow', false, () => 0.999) === 3, 'passive mobs give 1-3 xp');
@@ -424,7 +441,12 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
 // —— D62 酿造：官方酿造树、时长与燃料（D74 起剧毒材料改回官方蜘蛛眼，新增虚弱链）——
 {
   check(BR.BREW_SECONDS === 20 && BR.BREW_FUEL_USES === 20, 'brewing takes 20s and 1 blaze powder fuels 20 brews');
-  check(BR.BREW_RECIPES.length === 33, `33 brewing recipes (7 base + 16 splash + 10 modifiers; got ${BR.BREW_RECIPES.length})`);
+  // 配方表按结构拆分校验（R7-A/R7-B 扩药水后总数增长到 67：16 基础 + 32 喷溅 + 19 修饰）
+  const brewBase = BR.BREW_RECIPES.filter(r => r.ing !== B.IT_GUNPOWDER && r.ing !== B.IT_REDSTONE && r.ing !== B.IT_GLOWSTONE_DUST).length;
+  const brewSplash = BR.BREW_RECIPES.filter(r => r.ing === B.IT_GUNPOWDER).length;
+  const brewMods = BR.BREW_RECIPES.length - brewBase - brewSplash;
+  check(BR.BREW_RECIPES.length === 67 && brewBase === 16 && brewSplash === 32 && brewSplash === BR.SPLASH_OF.size && brewMods === 19,
+    `67 brewing recipes (16 base + 32 splash + 19 modifiers; got ${BR.BREW_RECIPES.length}/${brewBase}/${brewSplash}/${brewMods})`);
   // D103 官方喷溅链路：任意（含修饰后的）药水 + 火药 → 对应喷溅；修饰只在饮用型阶段进行
   check(BR.brewResultOf(B.IT_POTION_SPEED, B.IT_GUNPOWDER) === B.IT_SPLASH_SPEED, 'speed + gunpowder -> splash speed');
   check(BR.brewResultOf(B.IT_POTION_HEAL, B.IT_GUNPOWDER) === B.IT_SPLASH_HEAL, 'heal + gunpowder -> splash heal');
@@ -437,7 +459,7 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
   check(BR.brewResultOf(B.IT_SPLASH_POISON, B.IT_REDSTONE) === null, 'splash cannot be modified by redstone (official: modify drinkable first)');
   check(BR.brewResultOf(B.IT_SPLASH_POISON, B.IT_GLOWSTONE_DUST) === null, 'splash cannot be enhanced directly (official)');
   check(BR.brewResultOf(B.IT_SPLASH_SPEED, B.IT_GUNPOWDER) === null, 'splash cannot be re-splashed');
-  check(BR.SPLASH_OF.size === 16, 'every potion variant has a splash counterpart');
+  check(BR.SPLASH_OF.size === 32, `every potion variant has a splash counterpart (got ${BR.SPLASH_OF.size})`);
   // 喷溅效果表与饮用型逐项一致（官方：Splash and drinkable forms have the same duration）
   const splashDef = (id: number) => B.ITEMS[id]?.effects?.[0];
   check(splashDef(B.IT_SPLASH_SPEED)?.id === 'speed' && splashDef(B.IT_SPLASH_SPEED)?.seconds === 180, 'splash speed 180s (same as drinkable)');
@@ -609,7 +631,7 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
     check(!!B.ITEMS[id], `third-round item registered: ${id}`);
   }
   // 成就注册表扩展（+5 = 20 项）
-  check(ACH.ACHIEVEMENTS.length === 30, `30 achievements registered（R7-D dungeonFound + R8-A fisherman/brewer） (got ${ACH.ACHIEVEMENTS.length})`);
+  check(ACH.ACHIEVEMENTS.length === 34, `34 achievements registered（R9-H D273 moarTools/bakeBread/theLie/sniperDuel） (got ${ACH.ACHIEVEMENTS.length})`);
   // 统计新键
   ST.bumpStat('arrowsShot', 3); ST.bumpStat('shieldBlocks', 2); ST.bumpStat('fishCaught', 1);
   check(ST.stats.arrowsShot === 3 && ST.stats.shieldBlocks === 2 && ST.stats.fishCaught === 1, 'third-round stat keys count');
@@ -624,7 +646,7 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
     && FISH.fishingTier(0, () => 0.5) === 'fish', 'loot tiers 5% treasure / 10% junk at luck 0');
   check(FISH.fishingTier(3, () => 0.11) === 'treasure' && FISH.fishingTier(3, () => 0.12) === 'junk'
     && FISH.fishingTier(3, () => 0.5) === 'fish', 'luck of the sea III: 11.3% treasure / 4.15% junk');
-  check(FISH.fishingItem('fish') === B.IT_COD && FISH.FISHING_TREASURE.includes(B.IT_ENCH_BOOK)
+  check(FISH.fishingItem('fish', () => 0) === B.IT_COD && FISH.FISHING_TREASURE.includes(B.IT_ENCH_BOOK)
     && FISH.FISHING_JUNK.includes(B.IT_LEATHER), 'fishing pools: cod / enchanted book / leather');
   // 狼：野生 8 HP、驯服 40 HP，野生伤害 3/4/6（官方 Wolf）
   check(M.WOLF.tameHp === 40 && M.mobMeleeDamage('wolf', 1) === 3 && M.mobMeleeDamage('wolf', 2) === 4
@@ -747,8 +769,8 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
   check(E.enchantDef(E.ENCH_UNBREAKING)!.kinds.includes('trident')
     && E.enchantDef(E.ENCH_MENDING)!.kinds.includes('trident'), 'unbreaking/mending apply to trident');
   // 药水箭：16 对、效果与颜色复制对应喷溅药水、id 唯一、kind tippedArrow
-  check(B.TIPPED_OF_SPLASH.length === 16, '16 tipped arrow variants (one per splash potion)');
-  check(new Set(B.TIPPED_OF_SPLASH.map(x => x[1])).size === 16, 'tipped arrow ids are unique');
+  check(B.TIPPED_OF_SPLASH.length === 19, '19 tipped arrow variants (one per splash potion; R9-F +3 slowness)');
+  check(new Set(B.TIPPED_OF_SPLASH.map(x => x[1])).size === 19, 'tipped arrow ids are unique');
   for (const [splash, tipped] of B.TIPPED_OF_SPLASH) {
     const s = B.ITEMS[splash], t = B.ITEMS[tipped];
     check(!!s && !!t && t.kind === 'tippedArrow' && t.col === s.col

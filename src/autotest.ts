@@ -16,6 +16,8 @@ import { addItem, addItems, selIdx, slots, selectSlot, totalItems, updateHeld, u
 import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
 import { applyTameCat, applyTameWolf, creeperLightningCharge, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs } from './entities';
 import { breakPainting, paintings, paintingStats, pickPainting, tryPlacePainting, updatePaintings } from './painting';
+import { frameItem, frameRotation, rotateFrame, setFrameItem } from './frames';
+import { ITEM_FRAME } from './blocks';
 import { breakBlock, crossbowChargeForTest, crossbowLoadedForTest, sleepForTest, tryPickBlock, tryPlace, updateInteraction } from './interaction';
 import { ENCH_LOYALTY, ENCH_MULTISHOT, ENCH_QUICK_CHARGE } from './enchants';
 import { closeEnchanting, enchantChoose, enchantPut, enchantState, openEnchanting } from './enchanting';
@@ -1311,7 +1313,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 141 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 144 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1783,6 +1785,40 @@ export function createAutotest(): (() => Promise<void>) | null {
       for (let dy = -1; dy <= 3; dy++) for (let dz = -1; dz <= 3; dz++) setBlock(bx, y + dy, bz + dz, AIR);
       log('painting', sizeOk && meshOk && pickOk && gone && dropped && survived && kept && popped,
         `placed=${placed} size=${p?.w}x${p?.h} f=${p?.f} mesh=${meshOk} pick=${pickOk} gone=${gone} drop=${dropped} grace=${survived} kept=${kept} popped=${popped}`);
+    }
+    // 34b. 展示框旋转（R9-D）：8 档回绕、序列化、空框不旋转、取出清零
+    {
+      const bx = Math.floor(player.pos.x) + 12, bz = Math.floor(player.pos.z) + 12;
+      const y = heightAt(bx, bz) + 1;
+      setBlock(bx, y, bz, STONE);
+      setBlock(bx, y + 1, bz, ITEM_FRAME);
+      const k = bx + ',' + (y + 1) + ',' + bz;
+      const emptyRot = rotateFrame(bx, y + 1, bz) === false; // 空框不旋转
+      setFrameItem(bx, y + 1, bz, IT_APPLE);
+      const inserted = frameItem(bx, y + 1, bz) === IT_APPLE;
+      rotateFrame(bx, y + 1, bz); rotateFrame(bx, y + 1, bz); rotateFrame(bx, y + 1, bz);
+      const rot3 = frameRotation(bx, y + 1, bz) === 3;
+      const ser = (globalThis as unknown as { __frameRotSerializer?: () => Record<string, number> }).__frameRotSerializer?.() ?? {};
+      const serOk = ser[k] === 3;
+      for (let i = 0; i < 5; i++) rotateFrame(bx, y + 1, bz); // 3 + 5 = 8 → 回绕 0
+      const wrapped = frameRotation(bx, y + 1, bz) === 0;
+      setFrameItem(bx, y + 1, bz, 0);
+      const cleared = frameRotation(bx, y + 1, bz) === 0 && frameItem(bx, y + 1, bz) === 0;
+      setBlock(bx, y + 1, bz, AIR); setBlock(bx, y, bz, AIR);
+      log('frame-rotate', emptyRot && inserted && rot3 && serOk && wrapped && cleared,
+        `rot3=${rot3} ser=${serOk} wrap=${wrapped} clear=${cleared}`);
+    }
+    // 34c. 变体生物（R9-F）：husk/stray/drowned 生成、敌对、血量、模型染色、立即清理
+    {
+      const bx = Math.floor(player.pos.x) + 14, bz = Math.floor(player.pos.z) + 14;
+      const hk = spawnMobAt(bx, bz, 'husk');
+      const st = spawnMobAt(bx + 2, bz, 'stray');
+      const dw = spawnMobAt(bx + 4, bz, 'drowned');
+      const okSpawn = hk.hostile && st.hostile && dw.hostile
+        && hk.health === 12 && st.health === 8 && dw.health === 12;
+      const tinted = hk.mats.length > 0 && st.mats.length > 0 && dw.mats.length > 0;
+      killMob(hk); killMob(st); killMob(dw);
+      log('mobs-variants', okSpawn && tinted, `husk=${hk.health} stray=${st.health} drowned=${dw.health} hostile=${okSpawn}`);
     }
     // 35. 铁傀儡：铁锭修复 +25 HP（官方 Iron Golem），满血不消耗；受损档位压暗
     {

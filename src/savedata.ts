@@ -303,6 +303,11 @@ export function validateSaveData(d: unknown): d is SaveData {
     if (!k.every(Number.isInteger)) return true;
     return k[0] < -32768 || k[0] > 32767 || k[2] < -32768 || k[2] > 32767 || k[1] < 1 || k[1] > 511;
   }))) return false;
+  // 展示框旋转档（可选）：键 'x,y,z' → 0..7（官方 8 档）
+  if (x.frameRot !== undefined && (typeof x.frameRot !== 'object' || x.frameRot === null || Array.isArray(x.frameRot)
+    || Object.keys(x.frameRot as object).length > 256
+    || Object.entries(x.frameRot as Record<string, unknown>).some(([k, v]) =>
+      !/^-?\d+,-?\d+,-?\d+$/.test(k) || !Number.isInteger(v) || (v as number) < 0 || (v as number) > 7))) return false;
   // 失眠计时（ver 3 可选）：距上次睡眠的秒数
   if (x.rest !== undefined && (!Number.isFinite(x.rest) || (x.rest as number) < 0 || (x.rest as number) > 1e7)) return false;
   // 流体流动层级（可选：[[x,y,z,level], ...]；坐标须在 16 位打包范围内，层级 1..7）
@@ -345,6 +350,18 @@ export function validateSaveData(d: unknown): d is SaveData {
   // R8-A D224 已合成配方列表（ver 3 可选；≤500 项、0..999 整数）
   if (x.crafted !== undefined && (!Array.isArray(x.crafted) || x.crafted.length > 500
     || !x.crafted.every(v => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 999))) return false;
+  // R9-G D269 交易状态（可选；day ≥0 整数、uses/demand 行 = ['seed:index', 0..64] 且 ≤512 行）
+  if (x.tradeState !== undefined) {
+    const ts = x.tradeState as { day?: unknown; uses?: unknown; demand?: unknown } | undefined;
+    if (!ts || typeof ts !== 'object' || !Number.isInteger(ts.day) || (ts.day as number) < 0
+      || (ts.day as number) > 1e7) return false;
+    for (const key of ['uses', 'demand'] as const) {
+      const rows = ts[key];
+      if (!Array.isArray(rows) || rows.length > 512
+        || !rows.every(r => Array.isArray(r) && r.length === 2 && typeof r[0] === 'string'
+          && /^-?\d+:\d+$/.test(r[0]) && Number.isInteger(r[1]) && (r[1] as number) >= 0 && (r[1] as number) <= 64)) return false;
+    }
+  }
   if (x.sel !== undefined && (!Number.isInteger(x.sel) || (x.sel as number) < 0 || (x.sel as number) > 8)) return false;
   // 难度（可选）：0..3 整数，旧档缺省 = 普通
   if (x.difficulty !== undefined && (!Number.isInteger(x.difficulty) || (x.difficulty as number) < 0 || (x.difficulty as number) > 3)) return false;

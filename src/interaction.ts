@@ -25,7 +25,7 @@ import { crack, crackMat, crackTexs, outline, raycast } from './targeting';
 import { spawnArrow, spawnProj, burst, spawnDrop, spawnEatParticles, spawnParticles, throwProj } from './fx';
 import { player, keys } from './player';
 import { selIdx, slots, selectSlot, swing, swingT, updateHeld, updateHotbar, addItem } from './inventory';
-import { frameItem, frameSupportGone, frameSupportOk, isFrame, popFrame, setFrameItem } from './frames';
+import { frameItem, frameSupportGone, frameSupportOk, isFrame, popFrame, rotateFrame, setFrameItem } from './frames';
 import { showToast } from './creative';
 import { heldItem } from './menus';
 import { applySheepDye, killMob, pickMob, repairGolem, shearDropType, shearMob, feedMob, villagerTradeSeed,

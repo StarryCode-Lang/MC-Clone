@@ -21,6 +21,8 @@ const pickLevels = new Map<number, number>([
   ...[B.IRON_ORE, B.COPPER_ORE, B.IRON_BLOCK, B.COPPER_BLOCK].map(id => [id, 2] as [number, number]),
   // 青金石矿石：官方 needs_stone_tool（石镐及以上）
   [B.LAPIS_ORE, 2],
+  // 红石矿石（R9-A）：官方 needs_iron_tool（铁镐及以上，与金/钻石矿同档）
+  [B.REDSTONE_ORE, 3],
   ...[B.GOLD_ORE, B.DIAMOND_ORE, B.EMERALD_ORE, B.GOLD_BLOCK,
     B.DIAMOND_BLOCK, B.EMERALD_BLOCK].map(id => [id, 3] as [number, number]),
   [B.OBSIDIAN, 4],
@@ -66,6 +68,7 @@ const SILK_DROPS: ReadonlyMap<number, number> = (() => {
     [B.COAL_ORE, B.COAL_ORE], [B.IRON_ORE, B.IRON_ORE], [B.GOLD_ORE, B.GOLD_ORE],
     [B.COPPER_ORE, B.COPPER_ORE], [B.DIAMOND_ORE, B.DIAMOND_ORE], [B.EMERALD_ORE, B.EMERALD_ORE],
     [B.LAPIS_ORE, B.LAPIS_ORE],
+    [B.REDSTONE_ORE, B.REDSTONE_ORE],
     [B.GLASS, B.GLASS], [B.ICE, B.ICE], [B.LEAVES, B.LEAVES], [B.BOOKSHELF, B.BOOKSHELF],
     [B.GLOWSTONE, B.GLOWSTONE], [B.GRAVEL, B.GRAVEL], [B.SNOW, B.SNOW], [B.TALL_GRASS, B.TALL_GRASS],
     [B.MELON, B.MELON], // 官方：西瓜精准采集掉方块本身（无精准时掉 3-7 片）
@@ -149,6 +152,9 @@ export function blockLoot(id: number, tool: MiningTool | null = null, random: ()
     case B.GOLD_ORE: return one(B.IT_RAW_GOLD);                    // 官方：粗金不受时运影响
     case B.COPPER_ORE: return one(B.IT_RAW_COPPER, (2 + Math.floor(random() * 4)) * oreDropsMultiplier(fortune, random));
     case B.LAPIS_ORE: return one(B.IT_LAPIS, (4 + Math.floor(random() * 6)) * oreDropsMultiplier(fortune, random)); // 官方 4-9 × ore_drops
+    // 红石矿石（R9-A）：官方 4–5 个红石粉；时运为**加算**（I 4–6 / II 4–7 / III 4–8，wiki Redstone_Ore），
+    // 不是 ore_drops 乘数（精准采集走 SILK_DROPS 掉本体）
+    case B.REDSTONE_ORE: return one(B.IT_REDSTONE, 4 + Math.floor(random() * 2) + (fortune > 0 ? Math.floor(random() * (fortune + 1)) : 0));
     case B.DIAMOND_ORE: return one(B.IT_DIAMOND, oreDropsMultiplier(fortune, random));
     case B.EMERALD_ORE: return one(B.IT_EMERALD, oreDropsMultiplier(fortune, random));
     case B.SNOW: return one(B.IT_SNOWBALL, 4);

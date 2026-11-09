@@ -52,7 +52,8 @@ const STUB_SOURCE: Record<string, string> = {
     'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}\n' +
     'export function swapSelectedWith() {} export function returnStackToHotbar() { return false; }\nexport function addItem() { return true; }',
   creative: 'export function showToast() {} export function iconFor() { return null; } export function makePixIcon() { return {}; }',
-  player: 'export const keys = {};\nexport const player = { pos: { x: 8.5, y: 64, z: 8.5 }, vel: { x: 0, y: 0, z: 0 }, health: 20, hunger: 20, yaw: 0 };\nexport function drainFood() {}',
+  player: 'export const keys = {};\nexport const player = { pos: { x: 8.5, y: 64, z: 8.5 }, vel: { x: 0, y: 0, z: 0 }, health: 20, hunger: 20, yaw: 0 };\nexport function drainFood() {}\n' +
+    'export function setRespawnPos() {}',
   input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
     'export function lockPointer() {} export function releaseGameInput() {}\n' +
     'export const overlayEl = { style: {} };',
@@ -66,7 +67,7 @@ const STUB_SOURCE: Record<string, string> = {
   survival: 'export function difficultySurvivalTick() {}\nexport function damage() {}',
   fx: 'export function burst() {} export function emitSmoke() {} export function spawnDrop() {} export function spawnParticles() {} export function spawnOrbs() {}',
   armor: 'export function armorPoints() { return 0; }\n' +
-    'export const ARMOR_SLOT_COUNT = 4;\nexport const armorSlots = [null, null, null, null];\nexport function unequipArmor() {}',
+    'export const ARMOR_SLOT_COUNT = 4;\nexport const armorSlots = [null, null, null, null];\nexport function unequipArmor() {}\nexport function setArmorSlots() {}',
 };
 const stubs = {
   name: 'batch8a-stubs',
@@ -138,7 +139,7 @@ ok(typeof M.craftedSer === 'function' && typeof M.craftedRes === 'function', 'cr
 ok(M.MOON_NAMES.length === 8 && M.MOON_NAMES[0] === '满月' && M.MOON_NAMES[4] === '新月', '官方 8 相月名（满月→新月）');
 
 /* 4. 成就 30（D225） */
-ok(M.ACHIEVEMENTS.length === 30, `成就 30 条（got ${M.ACHIEVEMENTS.length}）`);
+ok(M.ACHIEVEMENTS.length === 34, `成就 34 条（got ${M.ACHIEVEMENTS.length}）`);
 ok(M.ACHIEVEMENTS.some(a => a.id === 'fisherman') && M.ACHIEVEMENTS.some(a => a.id === 'brewer'), '渔夫/酿造师在列');
 
 /* 5. /title 命令（D228） */

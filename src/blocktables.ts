@@ -55,6 +55,10 @@ export const ENCHANTING_TABLE = 255;
  * 旧附魔台 102 与铁砧/砂轮/青金石统一迁移到 u8 空间顶段（区块数据为 u8，合法），
  * 旧档的 edits 由 savedata.migrateSaveData 重映射（存档 ver 3）。 */
 export const ANVIL = 253, GRINDSTONE = 254, LAPIS_ORE = 251, LAPIS_BLOCK = 252;
+/** 红石矿石（R9-A）：铁镐及以上，掉 4–5 红石粉（时运按 ore_drops 放大），挖掘给 1–5 经验。
+ *  ID 取 207 —— 方块与物品共用数值空间，102-183 已被 IT_ 工具/材料占用，
+ *  只有 184-255 段与物品不冲突（该段仅 207 空闲）。 */
+export const REDSTONE_ORE = 207;
 /* ---- 工作台（239；仅玩家放置，gen 表不含）----
  * 官方 Crafting Table：硬度 2.5、斧加速、掉自身；右键打开 3×3 形状合成网格（Day4）。 */
 export const CRAFTING_TABLE = 239;
@@ -294,7 +298,11 @@ export const GEN_IDS: number[] = Array.from({ length: 37 }, (_, i) => i);
  * 既有索引 0-41 不得变动（kernel.ts / mesher.rs / delta_test.mjs 的 ID 顺序契约）。 */
 GEN_IDS.push(TORCH, GOLD_ORE, COPPER_ORE, EMERALD_ORE, LAPIS_ORE,
   SUGAR_CANE, PUMPKIN, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY, SNOW_LAYER,
-  TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN);
+  TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN,
+  /* 索引 56/57（R9-A）：MELON 此前漏登记 —— worldgen.rs 用 id(48) 取西瓜，而 48 实际是
+   * SNOW_LAYER(246)，WASM 路径的丛林西瓜被生成成雪片（JS/WASM 世界生成不一致，本次修复）。
+   * 只在尾部追加，既有 0-55 索引不变。 */
+  MELON, REDSTONE_ORE);
 
 /* ---- 不透明集合（wasm flags bit0）----
  * = blocks.ts 的 OPAQUE 列表（注意含 WOOL_WHITE/WOOL_BLUE/PUMPKIN，与内核 OPAQUE_SET 一致） */
@@ -310,6 +318,7 @@ export const OPAQUE_IDS = [
   ENCHANTING_TABLE, // 附魔台
   ANVIL, GRINDSTONE, // 附魔闭环（铁砧/砂轮）
   LAPIS_ORE, LAPIS_BLOCK, // 青金石
+  REDSTONE_ORE, // 红石矿石（R9-A，整格实心）
   CRAFTING_TABLE, // 工作台（Day4）
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
   WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY, // 羊毛 13 色

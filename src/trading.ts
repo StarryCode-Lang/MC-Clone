@@ -95,6 +95,39 @@ export function restoreTradeXp(arr: unknown): void {
 globalThis.__tradeXpSerializer = serializeTradeXp;
 globalThis.__tradeXpRestorer = restoreTradeXp;
 
+/* —— R9-G D269 交易状态落档：uses（当日剩余次数）+ demand（需求浮动）+ 补货日 ——
+ * 官方：需求跨存档持久；补货每日 2 次——同日重进也应保留已用次数。
+ * 键形 'seed:index'（与 usesKey 一致），旧档无该字段 → 全部按满次数 + 零需求。 */
+export interface TradeStateSave { day: number; uses: Array<[string, number]>; demand: Array<[string, number]>; }
+export function serializeTradeState(): TradeStateSave | undefined {
+  if (usesLeft.size === 0 && demandMap.size === 0 && restockDay < 0) return undefined;
+  const uses: Array<[string, number]> = [];
+  for (const [k, v] of usesLeft) if (uses.length < 512) uses.push([k, v]);
+  const demand: Array<[string, number]> = [];
+  for (const [k, v] of demandMap) if (v > 0 && demand.length < 512) demand.push([k, Math.min(64, v)]);
+  return { day: restockDay, uses, demand };
+}
+export function restoreTradeState(obj: unknown): void {
+  usesLeft.clear();
+  demandMap.clear();
+  if (!obj || typeof obj !== 'object') { restockDay = -1; return; }
+  const x = obj as { day?: unknown; uses?: unknown; demand?: unknown };
+  restockDay = Number.isFinite(x.day) && (x.day as number) >= 0 ? Math.floor(x.day as number) : -1;
+  const rowOk = (row: unknown): row is [string, number] => Array.isArray(row) && row.length === 2
+    && typeof row[0] === 'string' && /^-?\d+:\d+$/.test(row[0])
+    && Number.isInteger(row[1]) && (row[1] as number) >= 0 && (row[1] as number) <= 64;
+  for (const row of (Array.isArray(x.uses) ? x.uses : [])) {
+    if (!rowOk(row) || usesLeft.size >= 512) break;
+    usesLeft.set(row[0], row[1]);
+  }
+  for (const row of (Array.isArray(x.demand) ? x.demand : [])) {
+    if (!rowOk(row) || demandMap.size >= 512) break;
+    demandMap.set(row[0], row[1]);
+  }
+}
+globalThis.__tradeStateSerializer = serializeTradeState;
+globalThis.__tradeStateRestorer = restoreTradeState;
+
 function usesKey(i: number): string { return curSeed + ':' + i; }
 function getUses(i: number): number {
   const k = usesKey(i);

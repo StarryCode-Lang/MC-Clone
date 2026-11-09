@@ -114,6 +114,12 @@ function buildSave(): SaveData {
     const ser = globalThis.__frameSerializer;
     if (ser) frames = ser();
   } catch (e) { /* 忽略 */ }
+  let frameRot: Record<string, number> = {};
+  try {
+    // 展示框旋转档（frames.ts 提供，同型全局钩子；R9-D）
+    const ser = globalThis.__frameRotSerializer;
+    if (ser) frameRot = ser();
+  } catch (e) { /* 忽略 */ }
   let paintings: SaveData['paintings'];
   try {
     // 画（painting.ts 提供，同型全局钩子；空表返回 undefined → 落档省略字段）
@@ -153,12 +159,16 @@ function buildSave(): SaveData {
     if (ser) statBlock = ser();
   } catch (e) { /* 忽略 */ }
   let tradeXp: SaveData['tradeXp'];
+  let tradeState: SaveData['tradeState'];
   try {
     // 村民交易经验（trading.ts 全局钩子；空表返回 undefined → 落档省略字段）
     const cser = (globalThis as Record<string, unknown>).__craftedSerializer as (() => number[] | undefined) | undefined; // R8-A D224（无记录时省略字段）
     if (cser) crafted = cser() as number[] | undefined;
     const ser = globalThis.__tradeXpSerializer;
     if (ser) tradeXp = ser();
+    // R9-G D269 交易状态（uses/demand/补货日；trading.ts 全局钩子，空会话省略字段）
+    const tser = globalThis.__tradeStateSerializer;
+    if (tser) tradeState = tser();
   } catch (e) { /* 忽略 */ }
   let achv: string[] = [];
   try {
@@ -215,6 +225,7 @@ function buildSave(): SaveData {
     furnaces,
     brews,
     frames,
+    frameRot,
     paintings,
     leashKnots,
     rest: restT,
@@ -226,6 +237,7 @@ function buildSave(): SaveData {
     crafted,
     stats: statBlock,
     tradeXp,
+    tradeState,
     achv,
     entities,
     fluid: serializeFluidFlow(),
@@ -407,6 +419,8 @@ export function applySaveData(d: unknown) {
   try { globalThis.__brewRestorer?.(save.brews); } catch (e) { /* 忽略 */ }
   // 展示框内容物（frames.ts 注册的恢复钩子；旧档无此字段 → 全空）
   try { globalThis.__frameRestorer?.(save.frames); } catch (e) { /* 忽略 */ }
+  // 展示框旋转档（R9-D；旧档无此字段 → 全部 0 档）
+  try { globalThis.__frameRotRestorer?.(save.frameRot); } catch (e) { /* 忽略 */ }
   // 画（painting.ts 注册的恢复钩子；旧档无此字段 → 无画）
   try { globalThis.__paintingRestorer?.(save.paintings); } catch (e) { /* 忽略 */ }
   // 空拴绳桩（entities.ts 注册的恢复钩子；被拴生物的桩由实体快照长度 13 恢复）
@@ -428,6 +442,8 @@ export function applySaveData(d: unknown) {
   try { globalThis.__statsRestorer?.(save.stats); } catch (e) { /* 忽略 */ }
   // 村民交易经验（旧档缺省 = 全零 → 全部村民回到新手级）
   try { globalThis.__tradeXpRestorer?.(save.tradeXp); } catch (e) { /* 忽略 */ }
+  // R9-G 交易状态（uses/demand/补货日；旧档缺省 = 满次数 + 零需求）
+  try { globalThis.__tradeStateRestorer?.(save.tradeState); } catch (e) { /* 忽略 */ }
   // 实体快照（entities.ts 注册的恢复钩子；ver1 旧档无此字段 → 不恢复，按世界规则重新生成）
   try { globalThis.__mobRestorer?.(save.entities); } catch (e) { /* 忽略 */ }
   // 流体流动层级（旧档/无字段 → 空表，重载后此前的流动格按源处理）

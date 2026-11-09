@@ -7,8 +7,12 @@
  */
 import { T, SEED, _setDayTime, creative, _setCreative, dead, dayTime, dayCount } from './config';
 import { player } from './player';
-import { ITEMS, isItem, nameOf } from './blocks';
-import { addItem, selIdx, slots } from './inventory';
+import { ITEMS, BLOCKS, BLOCK_EN, isItem, nameOf } from './blocks';
+import { getBlock, setBlock } from './world';
+import { spawnDrop } from './fx';
+import { addItem, selIdx, slots, updateHotbar } from './inventory';
+import { setRespawnPos } from './player';
+import { setArmorSlots, armorSlots } from './armor';
 import { addXp } from './experience';
 import { damage } from './survival';
 import { showToast } from './creative';
@@ -31,11 +35,12 @@ export function getHomePos(): { x: number; y: number; z: number } | null { retur
 const COMMANDS: readonly string[] = [
   'help', 'stats', 'feed', 'day', 'night', 'gamerule', 'time', 'gamemode', 'tp', 'weather', 'xp', 'give',
   'kill', 'heal', 'enchant', 'seed', 'difficulty', 'summon', 'effect', 'sethome', 'home', 'locate', 'title', 'say',
+  'setblock', 'fill', 'clone', 'clear', 'spawnpoint',
 ];
 /** 可召唤的生物（含第三轮新增；坐标可选，缺省玩家位置）。 */
 const SUMMONABLE: ReadonlySet<string> = new Set([
   'zombie', 'skeleton', 'creeper', 'witch', 'cow', 'pig', 'sheep', 'chicken', 'villager', 'rabbit',
-  'wolf', 'irongolem', 'spider', 'phantom', 'cat', 'pillager',
+  'wolf', 'irongolem', 'spider', 'phantom', 'cat', 'pillager', 'husk', 'stray', 'drowned', // R9-F D267 变体
 ]);
 /** /effect 可用的效果 id（清除走 /effect clear）。 */
 const EFFECT_IDS: ReadonlySet<string> = new Set(['poison', 'regeneration', 'absorption', 'hunger', 'speed', 'strength', 'weakness', 'badOmen', 'heroVillage', 'nausea', 'waterBreathing', 'nightVision', 'slowFalling', 'jumpBoost', 'invisibility', 'slowness', 'instantDamage']);
@@ -81,6 +86,32 @@ function num(s: string | undefined): number | null {
   return Number(s);
 }
 
+/** 方块名匹配（中文名精确 → 英文名忽略大小写 → 数字 id）。返回方块 ID 或 -1。
+ *  R9-C：/setblock /fill /clone 的 <block> 参数。 */
+export function findBlockIdByName(name: string): number {
+  const q = name.trim();
+  if (!q) return -1;
+  if (q === '空气' || q.toLowerCase() === 'air') return 0; // 空气没有 BLOCKS 条目，单独放行
+  if (/^\d+$/.test(q)) { const id = +q; return id === 0 ? 0 : (id > 0 && id < 256 && BLOCKS[id] ? id : -1); }
+  for (const [id, def] of Object.entries(BLOCKS)) if (def.name === q) return +id;
+  const lower = q.toLowerCase();
+  for (const [id, def] of Object.entries(BLOCKS)) if ((def.en ?? BLOCK_EN[+id] ?? '').toLowerCase() === lower) return +id;
+  return -1;
+}
+/** 方块 ID → 展示名（空气无注册项，单独显示）。 */
+const blockLabel = (id: number): string => id === 0 ? '空气' : nameOf(id);
+
+/** 坐标 token：绝对数字 / `~` / `~5` / `~-3`（相对当前分量）。 */
+function relCoord(tok: string | undefined, cur: number): number | null {
+  if (tok === undefined) return null;
+  if (tok === '~') return cur;
+  if (tok.startsWith('~')) { const d = num(tok.slice(1)); return d === null ? null : cur + d; }
+  return num(tok);
+}
+
+/** /fill /clone 的官方体积上限（32768 格）。 */
+const BUILD_LIMIT = 32768;
+
 /** 执行命令。副作用直接落（时间/模式/位置/天气/经验/生命/给物）。 */
 export function executeCommand(line: string): CmdResult {
   const p = parseCommand(line);
@@ -106,8 +137,8 @@ export function executeCommand(line: string): CmdResult {
       return { ok: true, msg: `randomTickSpeed = ${v}` };
     }
     const val = (args[1] ?? '').toLowerCase();
-    if ((key !== 'keepInventory' && key !== 'doDaylightCycle' && key !== 'doMobSpawning') || (val !== 'true' && val !== 'false')) return { ok: false, msg: T('cmdHelp') };
-    gameRules[key as 'keepInventory' | 'doDaylightCycle' | 'doMobSpawning'] = val === 'true';
+    if ((key !== 'keepInventory' && key !== 'doDaylightCycle' && key !== 'doMobSpawning' && key !== 'doMobLoot') || (val !== 'true' && val !== 'false')) return { ok: false, msg: T('cmdHelp') };
+    gameRules[key as 'keepInventory' | 'doDaylightCycle' | 'doMobSpawning' | 'doMobLoot'] = val === 'true';
     markSaveDirty(); // D103：规则随存档持久化
     return { ok: true, msg: key + ' = ' + val };
   }
@@ -170,8 +201,105 @@ export function executeCommand(line: string): CmdResult {
     while (left > 0) { if (!addItem(id)) break; left--; }
     return { ok: left < Math.floor(n), msg: left < Math.floor(n) ? `${nameOf(id)} ×${Math.floor(n) - left}` : T('cmdUnknown').replace('{0}', args[0] ?? '') };
   }
-  if (cmd === 'kill' && resolveSelector(args[0]) === 'entities') {
-    // D142 官方 /kill @e：清除全部生物（含被动；掉落与经验按常规结算）；R8-B D229 经选择器入口
+  // —— R9-C 建造类命令：/setblock /fill /clone（官方语义；单人本地无权限体系）——
+  if (cmd === 'setblock') {
+    const x = relCoord(args[0], player.pos.x), y = relCoord(args[1], player.pos.y), z = relCoord(args[2], player.pos.z);
+    const id = findBlockIdByName(args[3] ?? '');
+    const mode = (args[4] ?? 'replace').toLowerCase();
+    if (x === null || y === null || z === null || id < 0 || (mode !== 'replace' && mode !== 'keep' && mode !== 'destroy')) {
+      return { ok: false, msg: '/setblock <x> <y> <z> <block> [replace|keep|destroy]' };
+    }
+    const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+    if (by < 1 || by >= 512) return { ok: false, msg: 'setblock: y 超出 1-511' };
+    const old = getBlock(bx, by, bz);
+    if (mode === 'keep' && old !== 0) return { ok: false, msg: `setblock: ${bx} ${by} ${bz} 已有方块（keep）` };
+    if (mode === 'destroy' && old !== 0 && old !== id) spawnDrop(bx + 0.5, by + 0.5, bz + 0.5, old);
+    setBlock(bx, by, bz, id);
+    markSaveDirty();
+    return { ok: true, msg: `setblock ${bx} ${by} ${bz} → ${blockLabel(id)}` };
+  }
+  if (cmd === 'fill') {
+    const x1 = relCoord(args[0], player.pos.x), y1 = relCoord(args[1], player.pos.y), z1 = relCoord(args[2], player.pos.z);
+    const x2 = relCoord(args[3], player.pos.x), y2 = relCoord(args[4], player.pos.y), z2 = relCoord(args[5], player.pos.z);
+    const id = findBlockIdByName(args[6] ?? '');
+    const mode = (args[7] ?? 'replace').toLowerCase();
+    const modes = ['replace', 'destroy', 'keep', 'hollow', 'outline'];
+    if (x1 === null || y1 === null || z1 === null || x2 === null || y2 === null || z2 === null || id < 0 || !modes.includes(mode)) {
+      return { ok: false, msg: '/fill <x1> <y1> <z1> <x2> <y2> <z2> <block> [replace|destroy|keep|hollow|outline]' };
+    }
+    const ax = Math.min(Math.floor(x1), Math.floor(x2)), bx = Math.max(Math.floor(x1), Math.floor(x2));
+    const ay = Math.min(Math.floor(y1), Math.floor(y2)), by = Math.max(Math.floor(y1), Math.floor(y2));
+    const az = Math.min(Math.floor(z1), Math.floor(z2)), bz = Math.max(Math.floor(z1), Math.floor(z2));
+    if (ay < 1 || by >= 512) return { ok: false, msg: 'fill: y 超出 1-511' };
+    const vol = (bx - ax + 1) * (by - ay + 1) * (bz - az + 1);
+    if (vol > BUILD_LIMIT) return { ok: false, msg: `fill: 体积 ${vol} 超过上限 ${BUILD_LIMIT}` };
+    let changed = 0;
+    for (let y = ay; y <= by; y++) for (let z = az; z <= bz; z++) for (let x = ax; x <= bx; x++) {
+      const edge = x === ax || x === bx || y === ay || y === by || z === az || z === bz;
+      const old = getBlock(x, y, z);
+      if (mode === 'hollow') {
+        // 官方 hollow：外壳填目标方块、内部清空
+        if (edge) { if (old !== id) { setBlock(x, y, z, id); changed++; } }
+        else if (old !== 0) { setBlock(x, y, z, 0); changed++; }
+        continue;
+      }
+      if (mode === 'outline' && !edge) continue;       // 官方 outline：只填外壳、内部不动
+      if (mode === 'keep' && old !== 0) continue;      // 官方 keep：只填空气
+      if (mode === 'destroy' && old !== 0 && old !== id) spawnDrop(x + 0.5, y + 0.5, z + 0.5, old);
+      if (old !== id) { setBlock(x, y, z, id); changed++; }
+    }
+    markSaveDirty();
+    return { ok: true, msg: `fill ${vol} 格（改动 ${changed}）` };
+  }
+  if (cmd === 'clone') {
+    const src = [0, 1, 2, 3, 4, 5].map(i => relCoord(args[i], i % 3 === 0 ? player.pos.x : i % 3 === 1 ? player.pos.y : player.pos.z));
+    const dst = [0, 1, 2].map(i => relCoord(args[6 + i], i === 0 ? player.pos.x : i === 1 ? player.pos.y : player.pos.z));
+    const mode = (args[9] ?? 'replace').toLowerCase();
+    if (src.some(v => v === null) || dst.some(v => v === null) || (mode !== 'replace' && mode !== 'masked')) {
+      return { ok: false, msg: '/clone <x1> <y1> <z1> <x2> <y2> <z2> <dx> <dy> <dz> [replace|masked]' };
+    }
+    const ax = Math.min(Math.floor(src[0]!), Math.floor(src[3]!)), bx = Math.max(Math.floor(src[0]!), Math.floor(src[3]!));
+    const ay = Math.min(Math.floor(src[1]!), Math.floor(src[4]!)), by = Math.max(Math.floor(src[1]!), Math.floor(src[4]!));
+    const az = Math.min(Math.floor(src[2]!), Math.floor(src[5]!)), bz = Math.max(Math.floor(src[2]!), Math.floor(src[5]!));
+    if (ay < 1 || by >= 512) return { ok: false, msg: 'clone: 源区域 y 超出 1-511' };
+    const vol = (bx - ax + 1) * (by - ay + 1) * (bz - az + 1);
+    if (vol > BUILD_LIMIT) return { ok: false, msg: `clone: 体积 ${vol} 超过上限 ${BUILD_LIMIT}` };
+    const dx = Math.floor(dst[0]!) - ax, dy = Math.floor(dst[1]!) - ay, dz = Math.floor(dst[2]!) - az;
+    // 先快照再写，允许源与目标重叠（官方行为）
+    const snap = new Uint8Array(vol);
+    let n = 0;
+    for (let y = ay; y <= by; y++) for (let z = az; z <= bz; z++) for (let x = ax; x <= bx; x++) snap[n++] = getBlock(x, y, z);
+    let changed = 0;
+    n = 0;
+    for (let y = ay; y <= by; y++) for (let z = az; z <= bz; z++) for (let x = ax; x <= bx; x++) {
+      const t = snap[n++];
+      const tx = x + dx, ty = y + dy, tz = z + dz;
+      if (ty < 1 || ty >= 512) continue;
+      if (mode === 'masked' && getBlock(tx, ty, tz) !== 0) continue;
+      if (getBlock(tx, ty, tz) !== t) { setBlock(tx, ty, tz, t); changed++; }
+    }
+    markSaveDirty();
+    return { ok: true, msg: `clone ${vol} 格 → ${dx >= 0 ? '+' : ''}${dx} ${dy >= 0 ? '+' : ''}${dy} ${dz >= 0 ? '+' : ''}${dz}（改动 ${changed}）` };
+  }
+  // —— R9-E 命令 III：/clear（清空背包+盔甲；官方 <item> 过滤参数不实现——边界）与 /spawnpoint（相对坐标）——
+  if (cmd === 'clear') {
+    let n = 0;
+    for (let i = 0; i < slots.length; i++) { const s = slots[i]; if (s) { n += s.count; slots[i] = null; } }
+    for (let i = 0; i < 4; i++) { const s = armorSlots[i]; if (s) { n += s.count; armorSlots[i] = null; } }
+    setArmorSlots(armorSlots); // 触发盔甲栏 UI/属性刷新（数组就地清空后重挂）
+    updateHotbar();
+    markSaveDirty();
+    return { ok: true, msg: n ? `/clear → 清除 ${n} 件物品` : '/clear：背包已空' };
+  }
+  if (cmd === 'spawnpoint') {
+    const x = relCoord(args[0], player.pos.x), y = relCoord(args[1], player.pos.y), z = relCoord(args[2], player.pos.z);
+    const px = Math.floor(x ?? player.pos.x) + 0.5, py = Math.floor(y ?? player.pos.y), pz = Math.floor(z ?? player.pos.z) + 0.5;
+    if (py < 1 || py >= 512) return { ok: false, msg: 'spawnpoint: y 超出 1-511' };
+    setRespawnPos({ x: px, y: py, z: pz });
+    markSaveDirty();
+    return { ok: true, msg: T('respawnSet') };
+  }
+  if (cmd === 'kill' && resolveSelector(args[0]) === 'entities') {    // D142 官方 /kill @e：清除全部生物（含被动；掉落与经验按常规结算）；R8-B D229 经选择器入口
     let n = 0;
     for (const m of mobs) if (m.dying === undefined) { killMob(m); n++; }
     return { ok: true, msg: 'kill @e → ' + n };
@@ -264,7 +392,7 @@ export function executeCommand(line: string): CmdResult {
   }
   if (cmd === 'locate') {
     const kind = (args[0] ?? '').toLowerCase();
-    if (kind !== 'village' && kind !== 'igloo' && kind !== 'outpost' && kind !== 'wreck' && kind !== 'dungeon') return { ok: false, msg: T('cmdLocate') }; // R7-D D215
+    if (kind !== 'village' && kind !== 'igloo' && kind !== 'outpost' && kind !== 'wreck' && kind !== 'dungeon' && kind !== 'mineshaft') return { ok: false, msg: T('cmdLocate') }; // R7-D D215 / R9-B 矿井
     const r = num(args[1]) ?? 8;
     if (r < 1 || r > 64) return { ok: false, msg: T('cmdLocate') };
     const hit = locateStructure(kind, Math.floor(player.pos.x), Math.floor(player.pos.z), r);
@@ -284,8 +412,8 @@ function setGamemode(v: boolean) {
 const GAMEMODE_ARGS = ['survival', 'creative'];
 const WEATHER_ARGS = ['clear', 'rain'];
 const DIFFICULTY_ARGS = ['peaceful', 'easy', 'normal', 'hard'];
-const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon']; // R7-D D215 地牢可定位
-const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle', 'randomTickSpeed']; // R8-B D234 作物随机刻倍率
+const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon', 'mineshaft']; // R7-D D215 地牢 / R9-B 废弃矿井可定位
+const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle', 'doMobSpawning', 'doMobLoot', 'randomTickSpeed']; // R8-B D234 数值型 + R9-E D265 掉落开关
 const BOOL_ARGS = ['true', 'false'];
 
 function argCandidates(cmd: string, argIndex: number): readonly string[] {
@@ -299,6 +427,9 @@ function argCandidates(cmd: string, argIndex: number): readonly string[] {
     case 'time': return argIndex === 0 ? ['set'] : [];
     case 'gamerule': return argIndex === 0 ? GAMERULE_KEYS : argIndex === 1 ? BOOL_ARGS : [];
     case 'give': return argIndex === 0 ? Object.values(ITEMS).map(d => d.name) : [];
+    case 'setblock': return argIndex === 3 ? Object.values(BLOCKS).map(d => d.name) : argIndex === 4 ? ['replace', 'keep', 'destroy'] : [];
+    case 'fill': return argIndex === 6 ? Object.values(BLOCKS).map(d => d.name) : argIndex === 7 ? ['replace', 'destroy', 'keep', 'hollow', 'outline'] : [];
+    case 'clone': return argIndex === 9 ? ['replace', 'masked'] : [];
     default: return [];
   }
 }
