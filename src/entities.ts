@@ -3,10 +3,11 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { H, SEA, curBright, dead, dayCount, dayTime, restT, _setRestT } from './config';
+import { H, SEA, SEED, curBright, dead, dayCount, dayTime, restT, _setRestT } from './config';
+import { hash2 } from './noise';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
-import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SAND } from './blocks';
+import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SAND } from './blocks';
 import { biomeAt, citadelCenter, dungeonNear, heightAt, monumentCenter, outpostCenter, villageNear, witchHutCenter, locateStructure } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
@@ -109,6 +110,8 @@ export interface Mob {
   doorT?: number;               // R9-I D275 困难难度破门进度（秒；官方 Zombie 破门 3s）
   pollT?: number;               // R10-G 蜜蜂授粉计时
   homeY?: number;               // R10-G 蜜蜂悬飞基准高度
+  slimeSize?: number;           // R12-A 史莱姆档位（4 大 / 2 中 / 1 小；官方 16/4/1 → 本项目 16/8/4）
+  trident?: boolean;            // R12-C D349 溺尸持三叉戟（5% 生成；死亡 8.5%+抢夺掉落；无视觉与投掷 AI——边界）
   detourYaw?: number;           // 绕障方向
   path?: Vec3i[];               // A* 路径（被挡时计算，走到尽头或超时清空）
   pathI?: number;               // 当前路径点索引
@@ -159,7 +162,7 @@ let patrolT = 60; // D134 掠夺者巡逻队计时（秒）
  *  掠夺者 24、铁傀儡 100（官方各页信息框）。 */
 const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4,
   wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10, // R7-C 官方 Squid 10 HP
-  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10 }; // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
+  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16 }; // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -224,7 +227,7 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
     // 敌对生物（D68–73 扩）：蜘蛛/幻翼/掠夺者夜间敌对；野生狼以敌对态（愤怒）生成，驯服后转友好
     hostile: type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch'
       || type === 'spider' || type === 'phantom' || type === 'pillager' || type === 'wolf'
-      || type === 'husk' || type === 'stray' || type === 'drowned' || type === 'guardian', // R9-F D267 变体敌对 + R10-B 守卫者
+      || type === 'husk' || type === 'stray' || type === 'drowned' || type === 'guardian' || type === 'slime', // 变体/守卫者/史莱姆敌对
     group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
@@ -752,7 +755,23 @@ export function updateMobs(dt: number) {
           for (let k = 0; k < drop.count; k++) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, drop.type);
           if (m.type === 'pillager' && m.captain) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, IT_EMERALD); // D147 队长掉 1 颗绿宝石（官方灾厄旗帜替代）
         }
+        // R12-A 官方 Slime：死亡分裂（大→2 中→小；小不再分；分裂体不继承掉落——官方只结算直接击杀档）
+        if (m.type === 'slime') {
+          const sz = m.slimeSize ?? 4;
+          if (sz > 1) for (let k = 0; k < 2; k++) {
+            const sm = spawnMobAt(Math.floor(m.pos.x) + k - 0.5, Math.floor(m.pos.z), 'slime');
+            sm.slimeSize = sz / 2;
+            sm.health = sz === 4 ? 8 : 4;
+            sm.pos.y = m.pos.y + 0.1;
+            sm.group.position.set(sm.pos.x, sm.pos.y, sm.pos.z);
+            sm.group.scale.setScalar(sz === 4 ? 0.55 : 0.32);
+          }
+        }
         // D173/D174 官方装备掉落：戴盔的僵尸/骷髅按 8.5% + 抢夺每级 +1% 掉落头盔（幼崽不掉，官方）
+        // R12-C 官方 Drowned：持三叉戟者死亡 8.5% + 抢夺每级 +1% 掉落三叉戟（近似官方 Trident drop）
+        if (m.type === 'drowned' && m.trident && gameRules.doMobLoot && Math.random() < 0.085 + 0.01 * looting) {
+          spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, IT_TRIDENT);
+        }
         if (m.helmetTier && !m.baby && gameRules.doMobLoot && Math.random() < 0.085 + 0.01 * looting) {
           const hi = HELMET_ITEM_OF_TIER[m.helmetTier] ?? 0;
           if (hi) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, hi);
@@ -1008,7 +1027,7 @@ export function updateMobs(dt: number) {
         && spiderNeutralLight(raw >> 4, raw & 15, dayTime);
       // 苦力怕逃离驯服猫（官方 Cat："Creepers run away from cats"，6 格内直接逃）
       const scaredCat = m.type === 'creeper' ? nearestTamedCat(m.pos.x, m.pos.z, CAT.scareDist) : null;
-      const range = m.type === 'zombie' || m.type === 'husk' || m.type === 'drowned' ? ZOMBIE.follow : SKELETON.follow; // R9-F 变体近战随僵尸索敌
+      const range = m.type === 'zombie' || m.type === 'husk' || m.type === 'drowned' || m.type === 'slime' || m.type === 'guardian' ? ZOMBIE.follow : SKELETON.follow; // 近战系索敌随僵尸
       // 视线采样（35 格 ≈ 117 次查表）按 0.1s 节流：8 只敌对生物从每帧 900+ 次
       // 降到每秒约 80 次，视觉上仍跟得上转身与掩体变化。
       m.losTick = (m.losTick ?? 0) - dt;
@@ -1034,7 +1053,7 @@ export function updateMobs(dt: number) {
       } else if (hunting) {
         const tx = los ? player.pos.x : m.seenX!, tz = los ? player.pos.z : m.seenZ!;
         const tdx = tx - m.pos.x, tdz = tz - m.pos.z;
-        if (m.type === 'zombie' || m.type === 'husk' || m.type === 'drowned') { // R9-F D267：尸壳/溺尸复用僵尸近战 AI
+        if (m.type === 'zombie' || m.type === 'husk' || m.type === 'drowned' || m.type === 'slime' || m.type === 'guardian') { // 变体/史莱姆/守卫者（激光近战）复用近战 AI
           m.aiState = 'chase';
           m.moving = true;
           if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz); // 面向目标（绕行中保持绕行朝向）
@@ -1062,7 +1081,7 @@ export function updateMobs(dt: number) {
             m.aiState = 'attack';
             // Day10：近战伤害按官方难度取值（/w/Zombie：简单 2.5 / 普通 3 / 困难 4.5；和平无僵尸）
             // R9-F：尸壳/溺尸与僵尸同表（mobrules MELEE_DAMAGE）
-            damage(mobMeleeDamage(m.type === 'zombie' ? 'zombie' : m.type, difficulty), 'causeZombie');
+            damage(mobMeleeDamage(m.type === 'zombie' ? 'zombie' : m.type, difficulty) * ((m.slimeSize ?? 4) >= 4 ? 1 : (m.slimeSize ?? 4) === 2 ? 0.5 : 0), 'causeZombie'); // R12-A 史莱姆按档缩放（小体 0 伤）
             if (m.type === 'husk' && difficulty >= 1) addEffect('hunger', [0, 7, 13, 21][Math.min(3, difficulty)], 0); // R9-F 官方 Husk：命中附加饥饿（7/13/21s 按档）
             // R10-E D293 官方 Thorns：被近战命中时护甲荆棘反伤（15%×(级+1) 概率反弹 1–4 点；取四件最高级）
             {
@@ -1074,7 +1093,7 @@ export function updateMobs(dt: number) {
             }
             const dl = Math.max(0.001, Math.hypot(dxp, dzp));
             player.vel.x += dxp / dl * 4; player.vel.z += dzp / dl * 4; player.vel.y = Math.max(player.vel.y, 3);
-            sndMobAt('zombie', m.pos.x, m.pos.y + 1, m.pos.z, 0.9);
+            sndMobAt(m.type === 'slime' ? 'slime' : m.type === 'guardian' ? 'guardian' : 'zombie', m.pos.x, m.pos.y + 1, m.pos.z, 0.9); // R12 音色按类型（守卫者=激光下扫）
           }
         } else if (m.type === 'wolf') {
           // 愤怒狼（D68）：僵尸式追击近战（伤害走 mobMeleeDamage('wolf') 难度表）
@@ -1563,6 +1582,7 @@ export function updateMobs(dt: number) {
       const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
       if (getBlock(x, SEA, z) === WATER && getBlock(x, SEA - 1, z) === WATER && getBlock(x, SEA - 2, z) === WATER) {
         const dm = spawnMobAt(x, z, 'drowned');
+        if (Math.random() < 0.05) dm.trident = true; // R12-C 官方 Drowned：3.7%（Java 河流）持三叉戟近似 5%
         dm.pos.y = SEA - 0.6; // 水面下悬浮；上浮/寻岸复用既有游泳逻辑
         dm.group.position.set(dm.pos.x, dm.pos.y, dm.pos.z);
       }
@@ -1583,6 +1603,22 @@ export function updateMobs(dt: number) {
         const bm = spawnMobAt(x, z, 'bee');
         bm.pos.y = h + 2.2; bm.homeY = h + 2.2;
         bm.group.position.set(bm.pos.x, bm.pos.y, bm.pos.z);
+      }
+    }
+    // R12-A 官方 Slime：slime chunk（种子哈希 10%）地下生成（y<30、上限 3；大小 4/2/1 加权；官方 y<40 近似）
+    if (gameRules.doMobSpawning && hostileSpawnAllowed() && Math.random() < 0.3 && mobs.filter(m => m.type === 'slime').length < 3) {
+      const x = Math.floor(player.pos.x) + ((Math.random() * 40) | 0) - 20;
+      const z = Math.floor(player.pos.z) + ((Math.random() * 40) | 0) - 20;
+      if (hash2(x >> 4, z >> 4, SEED ^ 0x511e) < 0.10) {
+        const y = 6 + ((Math.random() * 22) | 0);
+        if (getBlock(x, y, z) === 0 && getBlock(x, y + 1, z) === 0 && getBlock(x, y - 1, z) !== 0) {
+          const sm = spawnMobAt(x, z, 'slime');
+          sm.slimeSize = Math.random() < 0.2 ? 4 : Math.random() < 0.5 ? 2 : 1;
+          sm.health = sm.slimeSize === 4 ? 16 : sm.slimeSize === 2 ? 8 : 4;
+          sm.pos.y = y + 0.02;
+          sm.group.position.set(sm.pos.x, sm.pos.y, sm.pos.z);
+          sm.group.scale.setScalar(sm.slimeSize === 4 ? 1 : sm.slimeSize === 2 ? 0.55 : 0.32);
+        }
       }
     }
     // R10-C 女巫小屋栖息：玩家在小屋 32 格内时补充生成女巫（上限 2；官方 Witch Hut 内伊999 生成近似）

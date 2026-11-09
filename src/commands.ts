@@ -42,6 +42,7 @@ const SUMMONABLE: ReadonlySet<string> = new Set([
   'zombie', 'skeleton', 'creeper', 'witch', 'cow', 'pig', 'sheep', 'chicken', 'villager', 'rabbit',
   'wolf', 'irongolem', 'spider', 'phantom', 'cat', 'pillager', 'husk', 'stray', 'drowned', // R9-F D267 变体
   'guardian', 'fox', 'bee', // R10 D287-299 守卫者/狐狸/蜜蜂
+  'slime', // R12-A D343 史莱姆
 ]);
 /** /effect 可用的效果 id（清除走 /effect clear）。 */
 const EFFECT_IDS: ReadonlySet<string> = new Set(['poison', 'regeneration', 'absorption', 'hunger', 'speed', 'strength', 'weakness', 'badOmen', 'heroVillage', 'nausea', 'waterBreathing', 'nightVision', 'slowFalling', 'jumpBoost', 'invisibility', 'slowness', 'instantDamage']);
@@ -393,7 +394,7 @@ export function executeCommand(line: string): CmdResult {
   }
   if (cmd === 'locate') {
     const kind = (args[0] ?? '').toLowerCase();
-    if (kind !== 'village' && kind !== 'igloo' && kind !== 'outpost' && kind !== 'wreck' && kind !== 'dungeon' && kind !== 'mineshaft' && kind !== 'monument' && kind !== 'stronghold') return { ok: false, msg: T('cmdLocate') }; // R7-D D215 / R9-B 矿井
+    if (kind !== 'village' && kind !== 'igloo' && kind !== 'outpost' && kind !== 'wreck' && kind !== 'dungeon' && kind !== 'mineshaft' && kind !== 'monument' && kind !== 'stronghold' && kind !== 'ruinedPortal') return { ok: false, msg: T('cmdLocate') }; // R7-D D215 / R9-B 矿井
     const r = num(args[1]) ?? 8;
     if (r < 1 || r > 64) return { ok: false, msg: T('cmdLocate') };
     const hit = locateStructure(kind, Math.floor(player.pos.x), Math.floor(player.pos.z), r);
@@ -413,7 +414,7 @@ function setGamemode(v: boolean) {
 const GAMEMODE_ARGS = ['survival', 'creative'];
 const WEATHER_ARGS = ['clear', 'rain'];
 const DIFFICULTY_ARGS = ['peaceful', 'easy', 'normal', 'hard'];
-const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon', 'mineshaft', 'monument', 'stronghold']; // R7-D D215 / R9-B 矿井 / R10-A 海底神殿
+const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon', 'mineshaft', 'monument', 'stronghold', 'ruinedPortal']; // R7-D D215 / R9-B 矿井 / R10-A 海底神殿
 const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle', 'doMobSpawning', 'doMobLoot', 'randomTickSpeed']; // R8-B D234 数值型 + R9-E D265 掉落开关
 const BOOL_ARGS = ['true', 'false'];
 

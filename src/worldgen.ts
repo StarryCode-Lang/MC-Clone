@@ -589,6 +589,37 @@ function stampMonument(data: Uint8Array, cx: number, cz: number, s: StructureCen
   set(s.x - 3, y0 + 3, s.z + 3, GLOWSTONE, false);
   set(s.x + 3, y0 + 3, s.z - 3, GLOWSTONE, false);
 }
+/* —— 废弃传送门（R12-B，官方 Ruined Portal）：风化的黑曜石残框 + 金块 + 蛛网 + 宝箱 ——
+ * 本项目无下界维度——传送门只作遗迹装饰（边界），完整框架也不激活。 */
+export function ruinedPortalCenter(rx: number, rz: number): StructureCenter | null {
+  const r = hash2(rx * 31 + 9, rz * 31 + 5, SEED ^ 0x70a1);
+  if (r > 0.45) return null;
+  const x = rx * 128 + 12 + ((r * 5527) | 0) % 104;
+  const z = rz * 128 + 12 + ((hash2(x, rz, SEED ^ 0x70a3) * 5527) | 0) % 104;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h };
+}
+function stampRuinedPortal(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const y0 = s.h;
+  // 残缺 4×5 黑曜石框（垂直面于 x 轴向）：按哈希保留 55-75% 的框格
+  for (let dx = -2; dx <= 2; dx++) {
+    for (let dy = 0; dy <= 4; dy++) {
+      const frame = Math.abs(dx) === 2 || dy === 0 || dy === 4;
+      if (!frame) continue;
+      const keep = hash2(s.x + dx, s.z + dy, SEED ^ 0x70a5) < (dy === 0 ? 0.85 : 0.6); // 底梁更完整
+      set(s.x + dx, y0 + dy + 1, s.z, keep ? OBSIDIAN : AIR, false);
+    }
+  }
+  // 金块基座装饰 + 蜡烛 + 宝箱 + 蛛网
+  set(s.x - 2, y0, s.z - 1, GOLD_BLOCK, false);
+  set(s.x + 2, y0, s.z - 1, GOLD_BLOCK, false);
+  set(s.x, y0 + 1, s.z, CANDLE, true);
+  set(s.x + 1, y0 + 1, s.z + 1, CHEST, true); // 放在地表上方一格（onlyAir 才能落位）
+  set(s.x - 1, y0 + 1, s.z - 1, COBWEB, true);
+  set(s.x + 2, y0 + 1, s.z + 2, COBWEB, true);
+}
 /* —— 金字塔（宏伟古代建筑，内藏隐藏宝室）—— */
 export function pyramidCenter(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
@@ -899,7 +930,7 @@ export function dungeonNear(x: number, z: number): StructureCenter | null {
   }
   return best;
 }
-export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon' | 'mineshaft' | 'monument' | 'stronghold', fromX: number, fromZ: number, radius: number): [number, number] | null {
+export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon' | 'mineshaft' | 'monument' | 'stronghold' | 'ruinedPortal', fromX: number, fromZ: number, radius: number): [number, number] | null {
   if (FANTASY_WORLD) return null; // 自然结构限定（奇观世界无村庄/雪屋/前哨站/沉船）
   const cell = kind === 'wreck' || kind === 'mineshaft' ? 96 : kind === 'monument' ? 160 : kind === 'dungeon' ? 64 : 128;
   const centerOf = kind === 'village' ? (r1: number, r2: number) => villageCenter(r1, r2)
@@ -909,6 +940,7 @@ export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' 
     : kind === 'mineshaft' ? (r1: number, r2: number) => mineshaftCenter(r1, r2)
     : kind === 'monument' ? (r1: number, r2: number) => monumentCenter(r1, r2)
     : kind === 'stronghold' ? (r1: number, r2: number) => strongholdCenter(r1, r2)
+    : kind === 'ruinedPortal' ? (r1: number, r2: number) => ruinedPortalCenter(r1, r2)
     : (r1: number, r2: number) => wreckCenter(r1, r2);
   let best: [number, number] | null = null;
   let bestD = Infinity;
@@ -935,6 +967,7 @@ const STRUCTURES: StructDesc[] = [
   { name: 'monument',  cell: 160, ext: 26,  margin: [-28, 42, -28, 42],      center: monumentCenter,  stamp: stampMonument },
   { name: 'witchHut',  cell: 128, ext: 8,   margin: [-10, 26, -10, 26],      center: witchHutCenter,  stamp: stampWitchHut },
   { name: 'stronghold', cell: 128, ext: 24,  margin: [-26, 42, -26, 42],     center: strongholdCenter, stamp: stampStronghold },
+  { name: 'ruinedPortal', cell: 128, ext: 8, margin: [-10, 26, -10, 26],   center: ruinedPortalCenter, stamp: stampRuinedPortal },
   { name: 'pyramid',   cell: 144, ext: 46,  margin: [-46, 62, -46, 62],      center: pyramidCenter,   stamp: stampPyramid },
   { name: 'desertTemple', cell: 128, ext: 14, margin: [-16, 30, -16, 30],    center: desertTempleCenter, stamp: stampDesertTemple },
   { name: 'jungleTemple', cell: 128, ext: 8,  margin: [-10, 26, -10, 26],    center: jungleTempleCenter, stamp: stampJungleTemple },

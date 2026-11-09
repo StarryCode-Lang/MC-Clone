@@ -109,7 +109,7 @@ const { B, F, C, tileCell, tileUV, ATLAS_COLS, ATLAS_ROWS, GEN_IDS, WORLDGEN_VER
 let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
 
-check(WORLDGEN_VERSION === 17, 'WORLDGEN_VERSION at 17 (v17: stronghold structure)');
+check(WORLDGEN_VERSION === 18, 'WORLDGEN_VERSION at 18 (v18: ruined portal structure)');
 
 /* ============================================================
    1. waterHeightAt：层 → 高度（wiki Water #Height）

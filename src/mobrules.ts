@@ -28,7 +28,7 @@ import {
   IT_RABBIT_RAW, IT_RABBIT_HIDE, IT_RABBIT_FOOT, IT_PHANTOM_MEMBRANE,
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
   IT_CROSSBOW, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET, IT_INK_SAC,
-  IT_NETHER_WART, IT_BLAZE_POWDER, IT_COPPER_INGOT, IT_HONEY_BOTTLE,
+  IT_NETHER_WART, IT_BLAZE_POWDER, IT_COPPER_INGOT, IT_HONEY_BOTTLE, IT_SLIME_BALL,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
   WOOL_LIME, WOOL_MAGENTA, WOOL_ORANGE, WOOL_PINK, WOOL_PURPLE, WOOL_RED, WOOL_WHITE, WOOL_YELLOW,
 } from './blocks';
@@ -169,6 +169,7 @@ const MELEE_DAMAGE: Record<string, readonly [number, number, number]> = {
   drowned: [2.5, 3, 4.5], // R9-F 官方 Drowned：近战与僵尸同表（/w/Drowned 信息框）
   stray: [2, 2, 3],       // R9-F 官方 Stray：近战与骷髅同表（本体以射箭为主）
   guardian: [3, 4, 6],    // R10-B 官方 Guardian：激光/近战 4/6/9 的项目口径近似（Official /w/Guardian）
+  slime: [2, 3, 4],       // R12-A 官方 Slime 大体近战（中体减半、小体 0——entities 分档钳制）
   skeleton: [2, 2, 3],
   witch: [2.5, 3, 4.5], // 官方女巫近战与僵尸同表（/w/Witch 信息框）
   wolf: [3, 4, 6],      // 野生狼对玩家（/w/Wolf：简单 3 / 普通 4 / 困难 6；驯服狼固定 4 点见 entities）
@@ -344,6 +345,7 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
       break;
     case 'fox': break;                                             // R10-F 官方 Fox：无常规掉落（叼物未实现——边界）
     case 'bee': add(IT_HONEY_BOTTLE, 0, 1); break;                 // R10-G 蜂蜜瓶 0-1（官方来自蜂巢——边界近似）
+    case 'slime': add(IT_SLIME_BALL, 0, 2); break;                 // R12-A 官方 Slime：0-2 粘液球（分档分裂另行生成小体）
     case 'guardian':                                               // R10-B 官方 Guardian：海晶碎片/晶体 → 铜锭 0-2 + 红石粉 0-1（边界近似）
       add(IT_COPPER_INGOT, 0, 2);
       add(IT_REDSTONE, 0, 1);

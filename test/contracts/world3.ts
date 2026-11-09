@@ -22,10 +22,10 @@ mkdirSync(tmpDir, { recursive: true });
 
 const entryPath = path.join(tmpDir, 'world3_contracts_entry.ts');
 writeFileSync(entryPath, `
-import { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, monumentCenter, witchHutCenter, strongholdCenter, locateStructure, biomeAt, heightAt, SPAWN } from '../../src/worldgen';
+import { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, monumentCenter, witchHutCenter, strongholdCenter, ruinedPortalCenter, locateStructure, biomeAt, heightAt, SPAWN } from '../../src/worldgen';
 import { SEA, WORLDGEN_VERSION } from '../../src/config';
-import { SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND, BOOKSHELF, IRON_BLOCK, STONE_BRICKS } from '../../src/blocks';
-export { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, monumentCenter, witchHutCenter, strongholdCenter, locateStructure, biomeAt, heightAt, SPAWN, WORLDGEN_VERSION, SEA, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND, BOOKSHELF, IRON_BLOCK, STONE_BRICKS };
+import { SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND, BOOKSHELF, IRON_BLOCK, STONE_BRICKS, OBSIDIAN } from '../../src/blocks';
+export { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, monumentCenter, witchHutCenter, strongholdCenter, ruinedPortalCenter, locateStructure, biomeAt, heightAt, SPAWN, WORLDGEN_VERSION, SEA, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND, BOOKSHELF, IRON_BLOCK, STONE_BRICKS, OBSIDIAN };
 `);
 
 const BANNER = `
@@ -50,7 +50,7 @@ writeFileSync(bundlePath, gen.output[0].code);
 
 const M = await import(pathToFileURL(bundlePath).href);
 const { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, locateStructure,
-  biomeAt, heightAt, SEA, SPAWN, WORLDGEN_VERSION, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND, BOOKSHELF, IRON_BLOCK, STONE_BRICKS } = M as {
+  biomeAt, heightAt, SEA, SPAWN, WORLDGEN_VERSION, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND, BOOKSHELF, IRON_BLOCK, STONE_BRICKS, OBSIDIAN } = M as {
   genChunkData: typeof import('../../src/worldgen')['genChunkData'];
   setWorldGenContext: typeof import('../../src/worldgen')['setWorldGenContext'];
   iglooCenter: (rx: number, rz: number) => { x: number; z: number; h: number } | null;
@@ -61,7 +61,7 @@ const { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCente
   heightAt: (x: number, z: number) => number;
   SEA: typeof import('../../src/config')['SEA']; WORLDGEN_VERSION: number;
   SNOW: number; ICE: number; COBBLE: number; LOG: number; PLANKS: number; CHEST: number; WOOL_RED: number; CANDLE: number;
-  QUARTZ: number; GOLD_BLOCK: number; GLOWSTONE: number; BREWING_STAND: number; BOOKSHELF: number; IRON_BLOCK: number; STONE_BRICKS: number;
+  QUARTZ: number; GOLD_BLOCK: number; GLOWSTONE: number; BREWING_STAND: number; BOOKSHELF: number; IRON_BLOCK: number; STONE_BRICKS: number; OBSIDIAN: number;
 };
 
 let checks = 0;
@@ -70,7 +70,7 @@ function check(ok: boolean, message: string) { checks++; assert.ok(ok, message);
 setWorldGenContext(1337, false);
 
 // 1. 版本
-check(WORLDGEN_VERSION === 17, 'WORLDGEN_VERSION at 17 (v17: stronghold; v16: witch hut)');
+check(WORLDGEN_VERSION === 18, 'WORLDGEN_VERSION at 18 (v18: ruined portal; v17: stronghold)');
 
 // 2. 选址确定性（同输入两遍一致）
 const det = (f: (rx: number, rz: number) => unknown): boolean => {
@@ -299,6 +299,30 @@ function countAround(s: { x: number; z: number; h: number }, ids: number[]): num
     // 图书馆在东臂：书架墙立柱
     const libB = chunkOf((hit.x + 14) >> 4, hit.z >> 4)[((hit.x + 14) & 15) + (hit.z & 15) * 16 + hit.y * 256];
     check(libB === BOOKSHELF, 'stronghold east library wall of bookshelves');
+  }
+}
+
+// 10. R12-B 废弃传送门：确定性 + 残缺黑曜石框 + 金块/宝箱/蛛网
+{
+  const rp = (M as { ruinedPortalCenter: (rx: number, rz: number) => { x: number; z: number; h: number } | null }).ruinedPortalCenter;
+  check(det(rp), 'ruinedPortalCenter deterministic');
+  let hit: { x: number; z: number; h: number } | null = null;
+  for (let rx = -48; rx <= 48 && !hit; rx++) for (let rz = -48; rz <= 48; rz++) {
+    const c = rp(rx, rz);
+    if (c && c.h > M.SEA) { hit = c; break; }
+  }
+  check(hit !== null, 'seed 1337 has a ruined portal on land within ±48 regions');
+  if (hit) {
+    const obs = countAround(hit, [OBSIDIAN]);
+    const gold = countAround(hit, [GOLD_BLOCK]);
+    const chest = countAround(hit, [CHEST]);
+    check(obs >= 5, `ruined portal obsidian frame remnant (obsidian=${obs})`);
+    check(gold >= 2, `ruined portal gold blocks (gold=${gold})`);
+    check(chest >= 1, `ruined portal chest (chest=${chest})`);
+    // locate 白名单扩展
+    const loc = locateStructure('ruinedPortal', SPAWN.x, SPAWN.z, 16);
+    check(JSON.stringify(loc) === JSON.stringify(locateStructure('ruinedPortal', SPAWN.x, SPAWN.z, 16)),
+      'locateStructure ruinedPortal deterministic');
   }
 }
 

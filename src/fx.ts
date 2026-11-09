@@ -20,6 +20,8 @@ import { camDir } from './interaction';
 import { playNoise, playTone, sndHurt, sndMobAt } from './audio';
 import { damage } from './survival';
 import { achvChanneling, achvLoyaltyReturn, achvSniper, achvTippedHit } from './achievements';
+/** R12-D 穿刺适用名单（官方 Aquatic：鱿鱼/守卫者/溺尸；本项目水生名单近似）。 */
+const AQUATIC_MOBS = new Set(['squid', 'guardian', 'drowned']);
 import { wCur } from './weather';
 
 
@@ -279,6 +281,7 @@ interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg
   /** D89：本次射击已命中的生物集合（穿透与多重射击共享；官方：同一支穿透箭不能打同一生物两次，
    *  同一次多重射击对同一生物也只结算一次伤害 —— Java 伤害免疫）。 */
   hits?: Set<unknown>;
+  impaling?: number;            // R12-D 三叉戟穿刺等级（命中水生 +2.5×级）
   cloudT?: number;              // R10-D 滞留云剩余秒数（undefined = 未落地）
   cloudTick?: number;           // R10-D 云效果重申计时
   /** D93：喷溅药水携带的物品 id（落地效果按 ITEMS[payload].effects 结算）；烟花无关。
@@ -367,7 +370,7 @@ export function fireworkFlight(payload?: number): number {
 }
 /* 投掷物：雪球=击退、鸡蛋=1/8 孵小鸡、末影珍珠=落点传送、喷溅=按 payload 落效果、烟花=垂直升空爆裂、
  * 三叉戟（D104）=8 伤害投掷，loyalty >0 时命中后自动飞回玩家（官方 Loyalty）。 */
-export function throwProj(kind: ProjectileKind, payload?: number, loyalty?: number, channeling?: number) {
+export function throwProj(kind: ProjectileKind, payload?: number, loyalty?: number, channeling?: number, impaling?: number) {
   const d = camDir();
   const m = acquireProjMesh(projMeshPool, PROJ_GEO, PROJ_MATS[kind]);
   m.position.set(player.pos.x + d.x * 0.7, player.pos.y + EYE - 0.05, player.pos.z + d.z * 0.7);
@@ -379,7 +382,7 @@ export function throwProj(kind: ProjectileKind, payload?: number, loyalty?: numb
       dmg: 0, life: fireworkFlight(payload), kind, payload, trailT: 0 });
   } else if (kind === 'trident') {
     // 官方 Trident：投掷初速略快于满蓄力弓（本项目 22）；伤害固定 8（近战同值）
-    arrows.push({ mesh: m, vx: d.x * 22, vy: d.y * 22 + 2.5, vz: d.z * 22, dmg: 8, life: 5, kind, loyalty, channeling });
+    arrows.push({ mesh: m, vx: d.x * 22, vy: d.y * 22 + 2.5, vz: d.z * 22, dmg: 8, life: 5, kind, loyalty, channeling, impaling }); // R12-D 穿刺随弹
   } else {
     arrows.push({ mesh: m, vx: d.x * 16, vy: d.y * 16 + 2.5, vz: d.z * 16, dmg: 0, life: 8, kind, payload });
   }
@@ -593,6 +596,10 @@ export function updateArrows(dt: number) {
                 achvChanneling(); // D210 成就
                 if (m.health <= 0 && m.dying === undefined) killMob(m);
               }
+            }
+            if (kind === 'trident' && (a.impaling ?? 0) > 0 && AQUATIC_MOBS.has(m.type)) {
+              m.health -= 2.5 * (a.impaling ?? 0); // R12-D 官方 Impaling：水生 +2.5×级（投掷同生效）
+              if (m.health <= 0 && m.dying === undefined) killMob(m);
             }
             if (kind === 'trident' && !(a.loyalty ?? 0)) {
               spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_TRIDENT); // 无忠诚：命中后掉落

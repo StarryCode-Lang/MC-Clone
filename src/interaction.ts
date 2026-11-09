@@ -1,7 +1,11 @@
 import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
-import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
+import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvHoney, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
+/** R12-D 目标生物分类（官方 Smite/Bane/Impaling 适用名单；Drowned 双属：亡灵+水生，官方一致）。 */
+const UNDEAD_MOBS = new Set(['zombie', 'husk', 'skeleton', 'stray', 'drowned', 'phantom']);
+const ARTHRO_MOBS = new Set(['spider', 'bee']);
+const AQUATIC_MOBS = new Set(['squid', 'guardian', 'drowned']);
 import { stats } from './stats';
 import { getRiding, mountMob, spawnMobAt, mobs } from './entities';
 import { clearEffects, effectAmp, effectRemaining, removeEffect, weaknessMeleePenalty } from './effects';
@@ -44,7 +48,7 @@ import { markSaveDirty } from './savedata';
 import { addMapMarker } from './map';
 import { locateStructure } from './worldgen';
 import { weather } from './weather';
-import { ENCH_CHANNELING, ENCH_EFFICIENCY, ENCH_FIRE_ASPECT, ENCH_FLAME, ENCH_KNOCKBACK, ENCH_LOYALTY, ENCH_LUCK_OF_SEA, ENCH_LURE, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_POWER, ENCH_PUNCH, ENCH_QUICK_CHARGE, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_UNBREAKING, crossbowArrowDamage, crossbowChargeTime, enchLevelOf, enchListLevel, efficiencyMultiplier, fireAspectSeconds, FLAME_SECONDS, knockbackBonus, MULTISHOT_ARROWS, MULTISHOT_SPREAD_DEG, powerMultiplier, punchBonus, sharpnessBonus, unbreakingSave } from './enchants';
+import { ENCH_BANE, ENCH_CHANNELING, ENCH_EFFICIENCY, ENCH_FIRE_ASPECT, ENCH_FLAME, ENCH_IMPALING, ENCH_KNOCKBACK, ENCH_LOYALTY, ENCH_LUCK_OF_SEA, ENCH_LURE, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_POWER, ENCH_PUNCH, ENCH_QUICK_CHARGE, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_SMITE, ENCH_UNBREAKING, crossbowArrowDamage, crossbowChargeTime, enchLevelOf, enchListLevel, efficiencyMultiplier, fireAspectSeconds, FLAME_SECONDS, knockbackBonus, MULTISHOT_ARROWS, MULTISHOT_SPREAD_DEG, powerMultiplier, punchBonus, sharpnessBonus, unbreakingSave } from './enchants';
 import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPaintingPlace, sndPlace } from './audio';
 import { fishingItem, fishingTier, fishingWaitSeconds } from './fishing';
 import { getLightRaw } from './lighting';
@@ -278,7 +282,7 @@ export function tryPlace(hit: PlaceHit | null) {
     }
     if (it.kind === 'trident') {
       // 官方 Trident：投出离手（离手物带忠诚等级）；回手/落点掉落见 fx 的 trident 结算
-      throwProj('trident', undefined, enchLevelOf(s, ENCH_LOYALTY), enchLevelOf(s, ENCH_CHANNELING));
+      throwProj('trident', undefined, enchLevelOf(s, ENCH_LOYALTY), enchLevelOf(s, ENCH_CHANNELING), enchLevelOf(s, ENCH_IMPALING)); // R12-D 穿刺随弹
       consumeSlot(s);
       updateHotbar(); updateHeld(); swing();
       playTone(520, 0.12, 'sawtooth', 0.08, 120);
@@ -496,11 +500,16 @@ export function updateInteraction(dt: number) {
     const charge = chargeProgress(stats.cooldown - attackCd, stats.cooldown);
     _setAttackCd(stats.cooldown);
     swing();
-    const base = Math.max(stats.damage, it?.kind === 'axe' ? 2.5 : 0, it?.kind === 'shovel' ? 1.5 : 0)
+    let base = Math.max(stats.damage, it?.kind === 'axe' ? 2.5 : 0, it?.kind === 'shovel' ? 1.5 : 0)
       + sharpnessBonus(enchLevelOf(slots[selIdx], ENCH_SHARPNESS)) // 锋利：+0.5×等级+0.5
       + (effectRemaining('strength') > 0 ? 3 * (1 + effectAmp('strength')) : 0) // 力量药水（D34）：+3/级（官方 +3 HP）
       - (effectRemaining('weakness') > 0 ? weaknessMeleePenalty(effectAmp('weakness')) : 0); // 虚弱药水（D73）：官方 Weakness −4/级
-    const dealt = creative ? 10 : Math.max(0.2, Math.round(base * chargeScale(charge) * 10) / 10);
+    // R12-D（D351-353）官方目标伤害附魔：亡灵/节肢 +2.5×级（锋利互斥在注册表拦截）；穿刺对水生（三叉戟专属，其余武器上恒 0）
+    let bonus = 0;
+    if (UNDEAD_MOBS.has(mobT.type)) bonus += 2.5 * enchLevelOf(slots[selIdx], ENCH_SMITE);
+    if (ARTHRO_MOBS.has(mobT.type)) bonus += 2.5 * enchLevelOf(slots[selIdx], ENCH_BANE);
+    if (AQUATIC_MOBS.has(mobT.type)) bonus += 2.5 * enchLevelOf(slots[selIdx], ENCH_IMPALING);
+    const dealt = creative ? 10 : Math.max(0.2, Math.round((base + bonus) * chargeScale(charge) * 10) / 10);
     mobT.health -= dealt;
     if (dealt >= 18) achvOverkill(); // R10-I D303 官方 Overkill：单击 ≥9 颗心
     setOwnerTarget(mobT); // 主人攻击的目标 → 已驯服狼跟随攻击（官方 Wolf；D68）
@@ -667,6 +676,7 @@ export function updateInteraction(dt: number) {
       if (foodIt.kind === 'honeyBottle') {
         // R10-G 官方 Honey Bottle：清除中毒（仅 poison；其余效果保留——官方语义）
         removeEffect('poison');
+        achvHoney(); // R12-G D359 官方 Sticky Situation
         addItem(IT_GLASS_BOTTLE);
         updateHotbar();
       }

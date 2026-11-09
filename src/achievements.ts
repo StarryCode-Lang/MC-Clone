@@ -55,6 +55,7 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'sniperDuel', zh: '狙击手对决', en: 'Sniper Duel' }, // 50 格外一箭击杀骷髅
   { id: 'librarian', zh: '图书管理员', en: 'Librarian' },   // R10-I 合成书架（官方老版 Librarian）
   { id: 'overkill', zh: '致命一击', en: 'Overkill' },       // R10-I 单击 ≥9 颗心（18 点，官方 Overkill）
+  { id: 'stickySituation', zh: '黏黏糊糊', en: 'Sticky Situation' }, // R12-G D359 饮用蜂蜜瓶（官方 Bedrock 成就）
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -96,6 +97,8 @@ export function achvCraft(type: number): void {
 export function achvSniper(): void { unlock('sniperDuel'); }
 /** R10-I D303 致命一击：单击 ≥18 点（官方 Overkill：9 颗心）。 */
 export function achvOverkill(): void { unlock('overkill'); }
+/** R12-G D359 官方 Sticky Situation：饮用蜂蜜瓶。 */
+export function achvHoney(): void { unlock('stickySituation'); }
 /** 击杀生物（entities.killMob 调用）。 */
 export function achvKill(type: string): void {
   if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch') unlock('monsterHunter');

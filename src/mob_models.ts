@@ -351,6 +351,14 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, g, 0.24, 0.18, 0.55, 0x40505e, 0, 0.3, 0.78);   // 尾
     mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, -0.56, 0.34, 0.1); // 左翼
     mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, 0.56, 0.34, 0.1);  // 右翼
+  } else if (type === 'slime') {
+    // 史莱姆（R12-A D343）：半透绿立方 + 内芯 + 眼嘴（体型由生成时 group.scale 分档：大1/中0.55/小0.32）
+    const body = mobBox(mm, g, 0.9, 0.9, 0.9, 0x5fae52, 0, 0.45, 0);
+    (body.material as THREE.MeshBasicMaterial).transparent = true; (body.material as THREE.MeshBasicMaterial).opacity = 0.72;
+    mobBox(mm, g, 0.5, 0.5, 0.5, 0x4a8a40, 0, 0.32, 0);       // 内芯
+    mobBox(mm, g, 0.12, 0.1, 0.04, 0x1c2a18, -0.16, 0.55, -0.46); // 左眼
+    mobBox(mm, g, 0.12, 0.1, 0.04, 0x1c2a18, 0.16, 0.55, -0.46);  // 右眼
+    mobBox(mm, g, 0.16, 0.06, 0.04, 0x1c2a18, 0, 0.36, -0.46);    // 嘴
   } else if (type === 'fox') {
     // 狐狸（R10-F D297）：橙躯 + 白尾尖 + 立耳（官方比例近似）
     mobBox(mm, g, 0.5, 0.45, 0.9, 0xd07830, 0, 0.5, 0.02);   // 躯干

@@ -11,7 +11,7 @@
  * 本模块只维护状态与纯函数，不直接碰 DOM / Three.js，便于契约测试直接调用。
  */
 import { ITEMS } from './blocks';
-import { ENCH_UNBREAKING, ENCH_RESPIRATION, enchLevelOf, epfFor, unbreakingSave, type DamageKind } from './enchants';
+import { ENCH_BINDING, ENCH_UNBREAKING, ENCH_RESPIRATION, enchLevelOf, epfFor, unbreakingSave, type DamageKind } from './enchants';
 import type { ItemStack } from './types';
 
 export const ARMOR_SLOT_COUNT = 4;
@@ -107,6 +107,7 @@ export function equipArmor(slot: number, stack: ItemStack): ItemStack | null {
 export function unequipArmor(slot: number): ItemStack | null {
   if (slot < 0 || slot >= ARMOR_SLOT_COUNT) return null;
   const s = armorSlots[slot];
+  if (s && enchLevelOf(s, ENCH_BINDING) > 0) return null; // R12-E 官方 Curse of Binding：穿上后不可脱下（死亡才解除——死亡清装备走 setArmorSlots/直接置空）
   armorSlots[slot] = null;
   return s;
 }

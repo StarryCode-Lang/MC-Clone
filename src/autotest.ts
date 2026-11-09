@@ -1824,6 +1824,21 @@ export function createAutotest(): (() => Promise<void>) | null {
       const bm2 = spawnMobAt(bx + 10, bz, 'bee'); // R10-G D299 蜜蜂（被动、10 HP）
       const fbOk = !fx2.hostile && fx2.health === 10 && !bm2.hostile && bm2.health === 10;
       killMob(fx2); killMob(bm2);
+      // 34d. 史莱姆（R12-A）：大体 16 HP → 死亡分裂 2 中体（8 HP）→ 清场
+      {
+        const sl = spawnMobAt(bx + 12, bz, 'slime');
+        sl.slimeSize = 4;
+        sl.health = 16;
+        const slOk = sl.hostile && sl.health === 16;
+        killMob(sl);
+        updateMobs(1.1); // 走完死亡动画 → 掉落/分裂段
+        const mid = mobs.filter(m => m.type === 'slime' && (m.slimeSize ?? 4) === 2);
+        const splitOk = mid.length === 2 && mid.every(m => m.health === 8);
+        for (const mm2 of mid) killMob(mm2);
+        updateMobs(1.1);
+        for (const tiny of mobs.filter(m => m.type === 'slime')) killMob(tiny);
+        log('mobs-slime', slOk && splitOk, `hostile16=${slOk} split=${mid.length}x8`);
+      }
       killMob(hk); killMob(st); killMob(dw);
       log('mobs-variants', okSpawn && tinted && gdOk && fbOk, `husk=${hk.health} stray=${st.health} drowned=${dw.health} guardian=${gd.health} fox/bee=${fbOk} hostile=${okSpawn && gdOk}`);
     }

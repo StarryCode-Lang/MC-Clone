@@ -41,7 +41,7 @@ import * as B from '../../src/blocks';
 import { blockLoot, canHarvest, fortuneProbe, silkProbe } from '../../src/mining';
 import {
   ANVIL_BOOK_COST_MULTIPLIER, ANVIL_COST_MULTIPLIER, ENCH_EFFICIENCY, ENCH_EXCLUSIVE_GROUPS,
-  ENCH_FORTUNE, ENCH_LOOTING, ENCH_MENDING, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_SILK_TOUCH, ENCHANTS, ENCH_SHARPNESS, ENCH_UNBREAKING,
+  ENCH_BINDING, ENCH_BANE, ENCH_FORTUNE, ENCH_IMPALING, ENCH_LOOTING, ENCH_MENDING, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_SILK_TOUCH, ENCH_SMITE, ENCH_VANISHING, ENCHANTS, ENCH_SHARPNESS, ENCH_UNBREAKING,
   TREASURE_ENCHANTS, anvilEnchantedBookPlan, anvilMergeEnchants, anvilBookEnchantCost, enchantsConflict,
   enchantLevelForCost, enchantabilityOf, applicableEnchants, isEnchantable, materializeEnchantedBook,
   minModifiedEnchantLevel, rollOffers,
@@ -53,7 +53,7 @@ import { _setCreative } from '../../src/config';
 export {
   B, blockLoot, canHarvest, fortuneProbe, silkProbe,
   ANVIL_BOOK_COST_MULTIPLIER, ANVIL_COST_MULTIPLIER, ENCH_EFFICIENCY, ENCH_EXCLUSIVE_GROUPS,
-  ENCH_FORTUNE, ENCH_LOOTING, ENCH_MENDING, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_SILK_TOUCH, ENCHANTS, ENCH_SHARPNESS, ENCH_UNBREAKING,
+  ENCH_BINDING, ENCH_BANE, ENCH_FORTUNE, ENCH_IMPALING, ENCH_LOOTING, ENCH_MENDING, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_SILK_TOUCH, ENCH_SMITE, ENCH_VANISHING, ENCHANTS, ENCH_SHARPNESS, ENCH_UNBREAKING,
   TREASURE_ENCHANTS, anvilEnchantedBookPlan, anvilMergeEnchants, anvilBookEnchantCost, enchantsConflict,
   enchantLevelForCost, enchantabilityOf, applicableEnchants, isEnchantable, materializeEnchantedBook,
   minModifiedEnchantLevel, rollOffers,
@@ -86,7 +86,7 @@ const M = await import(pathToFileURL(bundlePath).href);
 const {
   B, blockLoot, canHarvest, fortuneProbe, silkProbe,
   ANVIL_BOOK_COST_MULTIPLIER, ANVIL_COST_MULTIPLIER, ENCH_EFFICIENCY, ENCH_EXCLUSIVE_GROUPS,
-  ENCH_FORTUNE, ENCH_LOOTING, ENCH_MENDING, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_SILK_TOUCH, ENCHANTS, ENCH_SHARPNESS, ENCH_UNBREAKING,
+  ENCH_BINDING, ENCH_BANE, ENCH_FORTUNE, ENCH_IMPALING, ENCH_LOOTING, ENCH_MENDING, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_SILK_TOUCH, ENCH_SMITE, ENCH_VANISHING, ENCHANTS, ENCH_SHARPNESS, ENCH_UNBREAKING,
   TREASURE_ENCHANTS, anvilEnchantedBookPlan, anvilMergeEnchants, anvilBookEnchantCost, enchantsConflict,
   enchantLevelForCost, enchantabilityOf, applicableEnchants, isEnchantable, materializeEnchantedBook,
   minModifiedEnchantLevel, rollOffers,
@@ -163,16 +163,17 @@ check(kinds(ENCH_LOOTING).join() === 'sword', 'looting applies to swords only');
 for (const k of ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'helmet', 'chestplate', 'leggings', 'boots']) {
   check(kinds(ENCH_MENDING).includes(k), `mending applies to durable kind ${k}`);
 }
-check(ENCHANTS.reduce((a, d) => a + d.weight, 0) === 110,
-  'weight pool sums to 110（109 + 1 R10-E thorns，官方 Thorns weight 1）');
-check(TREASURE_ENCHANTS.has(ENCH_MENDING) && TREASURE_ENCHANTS.size === 1,
-  'mending is the only treasure enchantment (not receivable from the table)');
+check(ENCHANTS.reduce((a, d) => a + d.weight, 0) === 116,
+  'weight pool sums to 116（110 + R12 smite1/bane1/impaling2/binding1/vanishing1）');
+check(TREASURE_ENCHANTS.has(ENCH_MENDING) && TREASURE_ENCHANTS.size === 3 && TREASURE_ENCHANTS.has(ENCH_BINDING) && TREASURE_ENCHANTS.has(ENCH_VANISHING),
+  'treasure enchants: mending + binding/vanishing curses (R12-E, not receivable from the table)');
 check(enchantsConflict(ENCH_FORTUNE, ENCH_SILK_TOUCH) && !enchantsConflict(ENCH_FORTUNE, ENCH_LOOTING)
   && !enchantsConflict(ENCH_FORTUNE, ENCH_FORTUNE), 'exclusive group: fortune <-> silk touch only');
-check(ENCH_EXCLUSIVE_GROUPS.length === 3 && ENCH_EXCLUSIVE_GROUPS[0].includes(ENCH_FORTUNE)
+check(ENCH_EXCLUSIVE_GROUPS.length === 4 && ENCH_EXCLUSIVE_GROUPS[0].includes(ENCH_FORTUNE)
   && ENCH_EXCLUSIVE_GROUPS[0].includes(ENCH_SILK_TOUCH)
   && ENCH_EXCLUSIVE_GROUPS[1].length === 4
-  && ENCH_EXCLUSIVE_GROUPS[2].includes(ENCH_MULTISHOT) && ENCH_EXCLUSIVE_GROUPS[2].includes(ENCH_PIERCING),
+  && ENCH_EXCLUSIVE_GROUPS[2].includes(ENCH_MULTISHOT) && ENCH_EXCLUSIVE_GROUPS[2].includes(ENCH_PIERCING)
+  && ENCH_EXCLUSIVE_GROUPS[3].includes(ENCH_SHARPNESS) && ENCH_EXCLUSIVE_GROUPS[3].includes(ENCH_SMITE) && ENCH_EXCLUSIVE_GROUPS[3].includes(ENCH_BANE),
   'exclusive groups: fortune/silk + protection family + multishot/piercing (D89)');
 
 /* —— 花费区间端点（Receivable enchantments 表；注入整数成本覆盖两端）—— */

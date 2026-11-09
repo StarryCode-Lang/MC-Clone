@@ -189,6 +189,10 @@ function scheduleCrickets() {
 export function sndHurt(v?: number) { playTone(180, 0.14, 'square', 0.11 * (v === undefined ? 1 : v), 90); playNoise(0.08, 'lowpass', 500, 0.06); }
 export function sndMob(type: string, v?: number) {
   const vol = 0.08 * (v === undefined ? 1 : v);
+  // —— R12 音色 III（sndMob 内新增类型分支；不新增导出 → 契约桩零成本）——
+  if (type === 'slime') { playTone(140, 0.18, 'sawtooth', vol, 90); playTone(110, 0.14, 'sawtooth', vol * 0.6, 70); } // 官方 Slime bounce：低频闷响
+  else if (type === 'bee') { playTone(240, 0.16, 'square', vol * 0.5); setTimeout(() => playTone(260, 0.16, 'square', vol * 0.5), 90); } // 官方 Bee buzz：快速颤音近似
+  else if (type === 'guardian') { playTone(880, 0.3, 'sawtooth', vol * 0.8, 120); } // 官方 Guardian laser：高频下扫
   if (type === 'pig') playTone(300, 0.12, 'sawtooth', vol, 210);
   else if (type === 'sheep') { playTone(360, 0.2, 'sawtooth', vol * 0.9, 305); playTone(352, 0.18, 'sawtooth', vol * 0.5, 300); }
   else if (type === 'cow') playTone(150, 0.34, 'sawtooth', vol, 105);

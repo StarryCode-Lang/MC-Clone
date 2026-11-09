@@ -47,6 +47,11 @@ export const ENCH_QUICK_CHARGE = 20, ENCH_MULTISHOT = 21, ENCH_PIERCING = 22;
 export const ENCH_LOYALTY = 23;
 export const ENCH_CHANNELING = 24; // R7-C D209 官方 Channeling（引雷）：雷暴中三叉戟命中触发闪电
 export const ENCH_THORNS = 25; // R10-E D293 官方 Thorns（荆棘）：护甲反伤
+export const ENCH_SMITE = 26;     // R12-D D351 官方 Smite（亡灵杀手）：对亡灵 +2.5×级
+export const ENCH_BANE = 27;      // R12-D D352 官方 Bane of Arthropods（节肢杀手）：对节肢 +2.5×级
+export const ENCH_IMPALING = 28;  // R12-D D353 官方 Impaling（穿刺）：三叉戟对水生 +2.5×级
+export const ENCH_BINDING = 29;   // R12-E D355 官方 Curse of Binding（绑定诅咒）：穿上不可脱下（宝物级）
+export const ENCH_VANISHING = 30; // R12-E D356 官方 Curse of Vanishing（消失诅咒）：死亡时物品销毁（宝物级）
 
 export interface EnchantDef {
   id: number;
@@ -99,6 +104,13 @@ export const ENCHANTS: readonly EnchantDef[] = [
   { id: ENCH_CHANNELING, key: 'channeling', zh: '引雷', en: 'Channeling', max: 1, weight: 1, kinds: ['trident'] }, // R7-C D209
   // —— R10-E D293 荆棘（官方 /w/Thorns：max III / weight 1 / 四护甲位；反伤 15%×(级+1) 概率反弹 1–4 点）——
   { id: ENCH_THORNS, key: 'thorns', zh: '荆棘', en: 'Thorns', max: 3, weight: 1, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
+  // —— R12-D（D351-353）目标伤害附魔三连（官方 /w/Smite、/w/Bane_of_Arthropods、/w/Impaling）——
+  { id: ENCH_SMITE, key: 'smite', zh: '亡灵杀手', en: 'Smite', max: 5, weight: 1, kinds: ['sword', 'axe'] },
+  { id: ENCH_BANE, key: 'baneOfArthropods', zh: '节肢杀手', en: 'Bane of Arthropods', max: 5, weight: 1, kinds: ['sword', 'axe'] },
+  { id: ENCH_IMPALING, key: 'impaling', zh: '穿刺', en: 'Impaling', max: 5, weight: 2, kinds: ['trident'] },
+  // —— R12-E（D355-356）诅咒（宝物级，仅铁砧附魔书途径）——
+  { id: ENCH_BINDING, key: 'bindingCurse', zh: '绑定诅咒', en: 'Curse of Binding', max: 1, weight: 1, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
+  { id: ENCH_VANISHING, key: 'vanishingCurse', zh: '消失诅咒', en: 'Curse of Vanishing', max: 1, weight: 1, kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'bow', 'rod', 'crossbow', 'shield', 'trident', 'helmet', 'chestplate', 'leggings', 'boots'] },
 ];
 export const enchantDef = (id: number): EnchantDef | undefined => ENCHANTS.find(e => e.id === id);
 
@@ -106,7 +118,7 @@ export const enchantDef = (id: number): EnchantDef | undefined => ENCHANTS.find(
  *  Receivable enchantments 表中），只能经铁砧应用附魔书、战利品等途径获得。经验修补在此列。
  *  本项目暂无战利品箱子 / 村民交易来源，经验修补的唯一入口 = 创造物品库取附魔书 → 铁砧应用
  *  （见交付报告「集成遗留项」）。rollOffers 抽取池会跳过本集合中的附魔。 */
-export const TREASURE_ENCHANTS: ReadonlySet<number> = new Set<number>([ENCH_MENDING]);
+export const TREASURE_ENCHANTS: ReadonlySet<number> = new Set<number>([ENCH_MENDING, ENCH_BINDING, ENCH_VANISHING]); // R12-E 诅咒入宝物级（官方）
 
 /** 官方互斥组（minecraft.wiki/w/Enchantment 的 Incompatibilities）：同组附魔不能共存于同一物品。
  *  - 时运 ↔ 精准采集（官方；命令强加同持时精准优先，本注册表在抽取/合并两条写入路径都拦截）。
@@ -118,6 +130,8 @@ export const ENCH_EXCLUSIVE_GROUPS: ReadonlyArray<readonly number[]> = [
   [ENCH_PROTECTION, ENCH_PROTECTION_F, ENCH_PROTECTION_B, ENCH_PROTECTION_P],
   // D89：多重射击 ↔ 穿透（官方 Multishot 词条："Multishot and Piercing are mutually exclusive"）
   [ENCH_MULTISHOT, ENCH_PIERCING],
+  // R12-D 官方：锋利 ↔ 亡灵杀手 ↔ 节肢杀手 三选一（组只在尾部追加，既有索引不变）
+  [ENCH_SHARPNESS, ENCH_SMITE, ENCH_BANE],
 ];
 /** 两条附魔是否互斥（同一物品上不能共存）。 */
 export function enchantsConflict(a: number, b: number): boolean {
@@ -171,6 +185,11 @@ export const lapisCost = (slot: number): number => Math.max(1, Math.min(3, slot 
 const COST_RANGES: Record<number, ReadonlyArray<readonly [level: number, min: number, max: number]>> = {
   [ENCH_CHANNELING]: [[1, 26, 36]], // R7-C 官方区间近似
   [ENCH_THORNS]: [[1, 10, 60], [2, 30, 80], [3, 50, 100]], // R10-E 官方 /w/Thorns I 10-60 / II 30-80 / III 50-100
+  [ENCH_SMITE]: [[1, 5, 15], [2, 13, 23], [3, 21, 31], [4, 29, 39], [5, 37, 47]],   // R12-D 官方区间
+  [ENCH_BANE]: [[1, 5, 15], [2, 13, 23], [3, 21, 31], [4, 29, 39], [5, 37, 47]],    // 官方区间与亡灵杀手同带
+  [ENCH_IMPALING]: [[1, 1, 16], [2, 11, 26], [3, 21, 36], [4, 31, 46], [5, 41, 56]], // 官方区间近似
+  [ENCH_BINDING]: [[1, 25, 50]],   // R12-E 官方区间近似
+  [ENCH_VANISHING]: [[1, 25, 50]], // 官方区间近似
   [ENCH_SHARPNESS]: [[1, 1, 11], [2, 12, 22], [3, 23, 33], [4, 34, 44], [5, 45, 65]],
   [ENCH_EFFICIENCY]: [[1, 1, 10], [2, 11, 20], [3, 21, 30], [4, 31, 40], [5, 41, 91]],
   [ENCH_PROTECTION]: [[1, 5, 12], [2, 13, 20], [3, 21, 28], [4, 29, 37]],

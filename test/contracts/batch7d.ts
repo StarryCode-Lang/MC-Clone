@@ -1,7 +1,7 @@
 /* 契约测试：R7-D 地牢补全（D211–216）—— node 直跑：node test/contracts/batch7d.ts
  *
  * 覆盖（2026-11 对拍；地牢 = 既有自然世界地下遗迹的补全）：
- *   1. WORLDGEN_VERSION === 17（红石矿石改变结构输出）
+ *   1. WORLDGEN_VERSION === 18（红石矿石改变结构输出）
  *   2. dungeonCenter 确定性：同 cell 同入参 → 同坐标（种子 1337 下 x/z 在 cell 内、地表门禁）
  *   3. dungeonNear：3×3 cell 扫描返回与 dungeonCenter 一致的结果（null 安全）
  *   4. locateStructure('dungeon')：与最近 dungeonCenter 一致；/locate 白名单含 dungeon
@@ -65,7 +65,7 @@ const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FA
 M.setWorldGenContext(1337, false);
 
 /* 1. 版本 */
-ok(M.WORLDGEN_VERSION === 17, 'WORLDGEN_VERSION at 17（要塞结构）');
+ok(M.WORLDGEN_VERSION === 18, 'WORLDGEN_VERSION at 18（废弃传送门结构）');
 
 /* 2. dungeonCenter 确定性 */
 {
@@ -102,7 +102,7 @@ ok(M.WORLDGEN_VERSION === 17, 'WORLDGEN_VERSION at 17（要塞结构）');
 }
 
 /* 4. 成就注册 */
-ok(M.ACHIEVEMENTS.length === 36, `成就 36 条（got ${M.ACHIEVEMENTS.length}）`);
+ok(M.ACHIEVEMENTS.length === 37, `成就 37 条（got ${M.ACHIEVEMENTS.length}）`);
 ok(M.ACHIEVEMENTS.some(a => a.id === 'dungeonFound'), 'dungeonFound 成就在列');
 
 console.log('batch7d PASS ' + n + ' items');

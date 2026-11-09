@@ -20,7 +20,7 @@ import { playNoise, playTone, sndHurt } from './audio';
 import { markSaveDirty } from './savedata';
 import { absorbDamage, effectAmp, effectRemaining, effectSummary, activeEffects } from './effects';
 import { armorApplies, armorPoints, armorSlots, damageAfterArmor, enchantProtectionMultiplier, wearArmor } from './armor';
-import { ENCH_UNBREAKING, enchLevelOf, unbreakingSave } from './enchants';
+import { ENCH_UNBREAKING, ENCH_VANISHING, enchLevelOf, unbreakingSave } from './enchants';
 import { levelFromXp, resetXp, xpDeathDrop, xpTotal } from './experience';
 import { bumpStat } from './stats';
 import { achvShieldBlock } from './achievements';
@@ -108,12 +108,15 @@ function die(cause: string) {
   resetXp();
   // 官方 keepInventory 默认 false = 死亡掉落全部物品（本项目默认 true 保持既有零回归；/gamerule 切换）
   if (!gameRules.keepInventory) {
+    // R12-E 官方 Curse of Vanishing：死亡时该物品直接销毁（不掉落；keepInventory 下不触发——物品未被移出）
     for (let i = 0; i < 9; i++) {
       const st = slots[i];
+      if (st && enchLevelOf(st, ENCH_VANISHING) > 0) { slots[i] = null; continue; } // 消失：不掉落
       if (st) { for (let k = 0; k < st.count; k++) spawnDrop(player.pos.x, player.pos.y + 0.8, player.pos.z, st.type); slots[i] = null; }
     }
     for (let si = 0; si < armorSlots.length; si++) {
       const as = armorSlots[si];
+      if (as && enchLevelOf(as, ENCH_VANISHING) > 0) { armorSlots[si] = null; continue; }
       if (as) { spawnDrop(player.pos.x, player.pos.y + 0.8, player.pos.z, as.type); armorSlots[si] = null; }
     }
     updateHotbar();

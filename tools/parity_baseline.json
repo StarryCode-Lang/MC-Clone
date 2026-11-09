@@ -1,6 +1,6 @@
 {
   "seed": "1337",
-  "worldgenVersion": 17,
+  "worldgenVersion": 18,
   "spawn": {
     "x": 48.5,
     "z": 8.5,
@@ -35,7 +35,7 @@
     {
       "name": "crystal",
       "cols": 5329,
-      "hash": "1d6a5150"
+      "hash": "3b73aa5c"
     },
     {
       "name": "citadel",
