@@ -22,10 +22,10 @@ mkdirSync(tmpDir, { recursive: true });
 
 const entryPath = path.join(tmpDir, 'world3_contracts_entry.ts');
 writeFileSync(entryPath, `
-import { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, monumentCenter, witchHutCenter, locateStructure, biomeAt, heightAt, SPAWN } from '../../src/worldgen';
+import { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, monumentCenter, witchHutCenter, strongholdCenter, locateStructure, biomeAt, heightAt, SPAWN } from '../../src/worldgen';
 import { SEA, WORLDGEN_VERSION } from '../../src/config';
-import { SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND } from '../../src/blocks';
-export { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, monumentCenter, witchHutCenter, locateStructure, biomeAt, heightAt, SPAWN, WORLDGEN_VERSION, SEA, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND };
+import { SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND, BOOKSHELF, IRON_BLOCK, STONE_BRICKS } from '../../src/blocks';
+export { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, monumentCenter, witchHutCenter, strongholdCenter, locateStructure, biomeAt, heightAt, SPAWN, WORLDGEN_VERSION, SEA, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND, BOOKSHELF, IRON_BLOCK, STONE_BRICKS };
 `);
 
 const BANNER = `
@@ -50,7 +50,7 @@ writeFileSync(bundlePath, gen.output[0].code);
 
 const M = await import(pathToFileURL(bundlePath).href);
 const { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, locateStructure,
-  biomeAt, heightAt, SEA, SPAWN, WORLDGEN_VERSION, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND } = M as {
+  biomeAt, heightAt, SEA, SPAWN, WORLDGEN_VERSION, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND, BOOKSHELF, IRON_BLOCK, STONE_BRICKS } = M as {
   genChunkData: typeof import('../../src/worldgen')['genChunkData'];
   setWorldGenContext: typeof import('../../src/worldgen')['setWorldGenContext'];
   iglooCenter: (rx: number, rz: number) => { x: number; z: number; h: number } | null;
@@ -61,7 +61,7 @@ const { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCente
   heightAt: (x: number, z: number) => number;
   SEA: typeof import('../../src/config')['SEA']; WORLDGEN_VERSION: number;
   SNOW: number; ICE: number; COBBLE: number; LOG: number; PLANKS: number; CHEST: number; WOOL_RED: number; CANDLE: number;
-  QUARTZ: number; GOLD_BLOCK: number; GLOWSTONE: number; BREWING_STAND: number;
+  QUARTZ: number; GOLD_BLOCK: number; GLOWSTONE: number; BREWING_STAND: number; BOOKSHELF: number; IRON_BLOCK: number; STONE_BRICKS: number;
 };
 
 let checks = 0;
@@ -70,7 +70,7 @@ function check(ok: boolean, message: string) { checks++; assert.ok(ok, message);
 setWorldGenContext(1337, false);
 
 // 1. 版本
-check(WORLDGEN_VERSION === 16, 'WORLDGEN_VERSION at 16 (v16: witch hut; v15: ocean monument)');
+check(WORLDGEN_VERSION === 17, 'WORLDGEN_VERSION at 17 (v17: stronghold; v16: witch hut)');
 
 // 2. 选址确定性（同输入两遍一致）
 const det = (f: (rx: number, rz: number) => unknown): boolean => {
@@ -259,6 +259,46 @@ function countAround(s: { x: number; z: number; h: number }, ids: number[]): num
     // 酿造台在 countAround 的 dy 0..13 范围内
     const stand = countAround(hit, [BREWING_STAND]);
     check(stand >= 1 || chest >= 1, 'witch hut has brewing stand or chest');
+  }
+}
+
+// 9. R11-A 要塞：确定性 + 地下深度 + 石砖回廊/图书馆书架/宝箱
+{
+  const st = (M as { strongholdCenter: (rx: number, rz: number) => { x: number; z: number; y: number } | null }).strongholdCenter;
+  check(det(st), 'strongholdCenter deterministic');
+  let hit: { x: number; z: number; y: number } | null = null;
+  for (let rx = -48; rx <= 48 && !hit; rx++) for (let rz = -48; rz <= 48; rz++) {
+    const c = st(rx, rz);
+    if (c && c.y >= 16 && c.y <= 29) { hit = c; break; }
+  }
+  check(hit !== null, 'seed 1337 has a stronghold within ±48 regions (y 16-29)');
+  if (hit) {
+    const cache = new Map<string, Uint8Array>();
+    const chunkOf = (cx: number, cz: number): Uint8Array => {
+      const k = cx + ',' + cz;
+      let d = cache.get(k);
+      if (!d) { d = genChunkData(cx, cz); cache.set(k, d); }
+      return d;
+    };
+    let brickN = 0, shelfN = 0, chestN = 0, airN = 0;
+    for (let d = -20; d <= 20; d++) for (let w = -2; w <= 2; w++) for (let dy = -1; dy <= 3; dy++) {
+      for (const [wx, wz] of [[hit.x + d, hit.z + w], [hit.x + w, hit.z + d]] as const) {
+        const wy = hit.y + dy;
+        if (wy < 0 || wy >= 512) continue;
+        const b = chunkOf(wx >> 4, wz >> 4)[(wx & 15) + (wz & 15) * 16 + wy * 256];
+        if (b === STONE_BRICKS) brickN++;
+        else if (b === BOOKSHELF) shelfN++;
+        else if (b === CHEST) chestN++;
+        else if (b === 0 && dy >= 0 && dy <= 2) airN++;
+      }
+    }
+    check(brickN >= 400, `stronghold stone-brick shell (bricks=${brickN})`);
+    check(shelfN >= 8, `stronghold library shelves (shelves=${shelfN})`);
+    check(chestN >= 4, `stronghold chests (chest=${chestN})`);
+    check(airN >= 350, `stronghold carved corridors (air=${airN})`);
+    // 图书馆在东臂：书架墙立柱
+    const libB = chunkOf((hit.x + 14) >> 4, hit.z >> 4)[((hit.x + 14) & 15) + (hit.z & 15) * 16 + hit.y * 256];
+    check(libB === BOOKSHELF, 'stronghold east library wall of bookshelves');
   }
 }
 

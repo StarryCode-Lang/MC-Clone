@@ -31,7 +31,7 @@ export const CHUNK = 16, H = 512, SEA = 34;        // chunk size, world height (
 // 旧版本生成的区块不含青金石，必须递增以避免新旧生成器混淆。
 // v6（2026-10-26）：方块 ID 重编号（青金石矿 105→251、附魔台 102→255 等，让位给物品 ID
 // 空间）——v5 缓存里以 105 存储的青金石在 v6 语义下无效，必须整体失效重建。
-export const WORLDGEN_VERSION = 16; // R10-A/C：海底神殿 + 女巫小屋结构（v14 废弃矿井）
+export const WORLDGEN_VERSION = 17; // R11-A：要塞结构（v16 海底神殿+女巫小屋）
 /** 游戏规则（/gamerule；会话内状态，不随存档持久化——边界）。
  *  keepInventory 默认 true = 本项目既有行为（死亡不掉物品）；false = 官方默认语义（死亡掉落）。 */
 export const gameRules = { keepInventory: true, doDaylightCycle: true, doMobSpawning: true, doMobLoot: true }; // D140 生物生成开关 + R9-E D265 掉落开关（官方 doMobLoot，只门禁物品掉落、经验保留——边界） // v8：D42 沙漠神殿结构接入（自然世界）——地形输出改变，v7 缓存/存档整体失效重建
@@ -141,7 +141,7 @@ const I18N = {
     brewFuel: '燃料剩余', brewIdle: '无有效配方',
     brewHintEn: 'Brewing: ingredient on top, blaze powder as fuel, 3 bottles below', cmdHint: '输入 / 命令（/help 查看）', cmdUnknown: '未知命令：{0}', cmdDone: '{0}',
     cmdHelp: '/time set <0-24000> · /give <物品> <数量> · /tp <x> <y> <z> · /gamemode <survival|creative> · /weather <clear|rain> · /xp <点数> · /kill · /heal · /seed · /summon <生物> [x z] · /effect <效果|clear> [秒] [等级] · /sethome · /home · /locate <village|igloo|outpost|wreck> [radius] · /difficulty <peaceful|easy|normal|hard> · /setblock <x> <y> <z> <方块> [replace|keep|destroy] · /fill <x1> <y1> <z1> <x2> <y2> <z2> <方块> [模式] · /clone <x1> <y1> <z1> <x2> <y2> <z2> <dx> <dy> <dz> [replace|masked]',
-    cmdSummon: '可召唤：{0}', cmdEffect: '效果：{0}', cmdHome: '未设置家点（/sethome）', cmdLocate: '结构：village / igloo / outpost / wreck / dungeon / mineshaft / monument [区域半径 1-64]', cmdLocateNone: '半径内未找到 {0}',
+    cmdSummon: '可召唤：{0}', cmdEffect: '效果：{0}', cmdHome: '未设置家点（/sethome）', cmdLocate: '结构：village / igloo / outpost / wreck / dungeon / mineshaft / monument / stronghold [区域半径 1-64]', cmdLocateNone: '半径内未找到 {0}',
     craftTitle: '合 成', craftHint: '消耗背包材料点击合成 · 点击护甲槽脱下装备 · E / Esc 关闭', craftMake: '合成了 {0}', craftNo: '材料不足',
     craftMissing: '缺 {0}', craftMax: '可合成 ×{0}',
     armorTitle: '装 备', armorEquip: '已装备 {0}', armorUnequip: '已脱下 {0}',
@@ -221,7 +221,7 @@ const I18N = {
     brewFuel: 'Fuel left', brewIdle: 'No valid recipe',
     brewHintEn: 'Brewing: ingredient on top, blaze powder as fuel, 3 bottles below', cmdHint: 'Type / for commands (/help)', cmdUnknown: 'Unknown command: {0}', cmdDone: '{0}',
     cmdHelp: '/time set <0-24000> · /give <item> <n> · /tp <x> <y> <z> · /gamemode <survival|creative> · /weather <clear|rain> · /xp <points> · /kill · /heal · /seed · /summon <mob> [x z] · /effect <effect|clear> [sec] [amp] · /sethome · /home · /locate <village|igloo|outpost|wreck> [radius] · /difficulty <peaceful|easy|normal|hard> · /setblock <x> <y> <z> <block> [replace|keep|destroy] · /fill <x1> <y1> <z1> <x2> <y2> <z2> <block> [mode] · /clone <x1> <y1> <z1> <x2> <y2> <z2> <dx> <dy> <dz> [replace|masked]',
-    cmdSummon: 'Summonable: {0}', cmdEffect: 'Effects: {0}', cmdHome: 'No home set (/sethome)', cmdLocate: 'Structures: village / igloo / outpost / wreck / dungeon / mineshaft / monument [region radius 1-64]', cmdLocateNone: 'No {0} within radius',
+    cmdSummon: 'Summonable: {0}', cmdEffect: 'Effects: {0}', cmdHome: 'No home set (/sethome)', cmdLocate: 'Structures: village / igloo / outpost / wreck / dungeon / mineshaft / monument / stronghold [region radius 1-64]', cmdLocateNone: 'No {0} within radius',
     craftTitle: 'Crafting', craftHint: 'Click a recipe to craft from your items · click an armor slot to take it off · E / Esc to close', craftMake: 'Crafted {0}', craftNo: 'Missing materials',
     craftMissing: 'Need {0}', craftMax: 'Can craft ×{0}',
     armorTitle: 'Armor', armorEquip: 'Equipped {0}', armorUnequip: 'Removed {0}',

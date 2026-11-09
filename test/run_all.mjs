@@ -1,7 +1,9 @@
 // 全量测试编排：node test/run_all.mjs（npm run test:all）
 // 顺序：Node 侧快测（wasm 差分 / 表漂移 / 结构奇偶 / 缓存编解码）→ 无头浏览器 autotest。
-// 任一步失败即停止并透传其退出码。
-import { spawnSync } from 'node:child_process';
+// R11-B 提速：独立契约文件全部并行（fastcheck 同款编排，≈串行 1/4 时长）；
+//   首两个重步骤（远景列 / gameplay 主契约）与其余 node 工具测试并行组 A，浏览器类保持串行收尾。
+// 并行组任一失败 → 收集全部结果后统一报错（不再「首个失败即停」，方便一次看全）。
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +12,8 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const parityOutDir = path.join(root, 'node_modules', '.tmp');
 fs.mkdirSync(parityOutDir, { recursive: true });
 
-const steps = [
+/* —— 串行前置：无（全部可并行）—— */
+const parallelSteps = [
   ['远景多层结构与表面合并', 'node', ['test/far_columns_test.mjs']],
   ['采集、材质坐标、自然世界规则', 'node', ['test/run_contracts.mjs']],
   ['铁砧/砂轮契约（Day1）', 'node', ['test/contracts/anvil_grindstone.ts']],
@@ -38,9 +41,9 @@ const steps = [
   ['R6-A 生物行为契约（D163-168）', 'node', ['test/contracts/batch6a.ts']],
   ['R6-B 战斗与装备契约（D169-174）', 'node', ['test/contracts/batch6b.ts']],
   ['R6-C 袭击系统契约（D175-180）', 'node', ['test/contracts/batch6c.ts']],
-  ['R7-A 钓鱼与药水契约（D193-198）', 'node', ['test/contracts/batch7a.ts']],
-  ['R7-B 药水扩展II契约（D199-204）', 'node', ['test/contracts/batch7b.ts']],
-  ['R7-C 鱿鱼与引雷契约（D205-210）', 'node', ['test/contracts/batch7c.ts']],
+  ['R7-A/B/C/D 批次契约', 'node', ['test/contracts/batch7a.ts']],
+  ['R7-B 药水扩展契约', 'node', ['test/contracts/batch7b.ts']],
+  ['R7-C 海洋契约', 'node', ['test/contracts/batch7c.ts']],
   ['R7-D 地牢补全契约（D211-216）', 'node', ['test/contracts/batch7d.ts']],
   ['R8-A UI与成就契约（D223-228）', 'node', ['test/contracts/batch8a.ts']],
   ['R8-B 命令深化契约（D229-234）', 'node', ['test/contracts/batch8b.ts']],
@@ -56,14 +59,48 @@ const steps = [
   ['罗盘方向公式', 'node', ['test/compass_check.js']],
   ['结构生成奇偶校验 (vs baseline)', 'node', ['tools/structure_parity_check.mjs',
     path.join(parityOutDir, 'parity_last.json'), '--baseline', 'tools/parity_baseline.json']],
-  ['无头浏览器 autotest (72 项)', 'node', ['test/run_autotest.mjs']],
+];
+/* —— 浏览器类必须串行收尾（GPU 互抢会假失败）—— */
+const serialSteps = [
+  ['无头浏览器 autotest (80 项)', 'node', ['test/run_autotest.mjs']],
   ['手机/平板触控审计', 'node', ['test/touch_audit.mjs']],
 ];
 
+/* —— 并行组：全量并发（本机多核；rolldown 打包为 CPU 密集，进程级并行收益最大）—— */
 let failed = 0;
-for (const [label, cmd, args] of steps) {
+const failures = [];
+const node = process.execPath;
+const jobs = parallelSteps.map(([label, cmd, args]) => new Promise((resolve) => {
+  const child = spawn(cmd === 'node' ? node : cmd, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], shell: false });
+  let out = '';
+  child.stdout.on('data', d => { out += d; });
+  child.stderr.on('data', d => { out += d; });
+  child.on('exit', code => {
+    const ok = code === 0;
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${label}`);
+    if (!ok) { failed = code || 1; failures.push([label, out]); }
+    resolve();
+  });
+  child.on('error', (e) => {
+    console.log(`FAIL ${label} (spawn error)`);
+    failed = 1; failures.push([label, String(e)]);
+    resolve();
+  });
+}));
+const t0 = Date.now();
+await Promise.all(jobs);
+if (failures.length) {
+  for (const [label, out] of failures) {
+    console.error(`\n===== ${label} 失败详情（末 12 行）=====`);
+    console.error(out.split('\n').slice(-12).join('\n'));
+  }
+}
+if (failed === 0) console.log(`\n[run_all] 并行组全绿（${parallelSteps.length} 项 / ${((Date.now() - t0) / 1000).toFixed(1)}s）`);
+
+/* —— 串行收尾：浏览器审计（任一失败即停）—— */
+for (const [label, cmd, args] of serialSteps) {
   console.log(`\n===== ${label} =====`);
-  const r = spawnSync(cmd, args, { cwd: root, stdio: 'inherit', shell: false });
+  const r = spawnSync(cmd === 'node' ? node : cmd, args, { cwd: root, stdio: 'inherit', shell: false });
   if (r.error) { console.error(`[${label}] 启动失败: ${r.error.message}`); failed = 1; break; }
   if (r.status !== 0) { console.error(`[${label}] FAILED (exit ${r.status})`); failed = r.status || 1; break; }
 }

@@ -503,6 +503,51 @@ function stampWitchHut(data: Uint8Array, cx: number, cz: number, s: StructureCen
   set(s.x + 1, y0, s.z + 1, CHEST, true);
   set(s.x, y0 + 1, s.z, CANDLE, true);
 }
+/* —— 要塞（R11-A，官方 Stronghold）：地下石砖十字回廊 + 图书馆书架 + 牢房 + 宝箱 ——
+ * 官方要塞通往末地（本项目无末地维度）——记为「地下迷宫遗迹」边界，/locate stronghold 可定位。 */
+export function strongholdCenter(rx: number, rz: number): StructureCenter | null {
+  const r = hash2(rx * 29 + 7, rz * 29 + 3, SEED ^ 0x57e7);
+  if (r > 0.42) return null;
+  const x = rx * 128 + 12 + ((r * 5171) | 0) % 104;
+  const z = rz * 128 + 12 + ((hash2(x, rz, SEED ^ 0x57e9) * 5171) | 0) % 104;
+  const y = 16 + ((hash2(x, z, SEED ^ 0x57eb) * 14) | 0); // 地下 16–29 层
+  return { x, z, y };
+}
+function stampStronghold(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const y0 = s.y;
+  const stoneBrick = (x: number, y: number, z: number) => set(x, y, z, STONE_BRICKS, false);
+  for (let d = -20; d <= 20; d++) {
+    for (let w = -1; w <= 1; w++) {
+      for (let dy = 0; dy <= 2; dy++) {
+        set(s.x + d, y0 + dy, s.z + w, AIR, false);
+        set(s.x + w, y0 + dy, s.z + d, AIR, false);
+      }
+      // 石砖包边（走廊外壳）
+      stoneBrick(s.x + d, y0 - 1, s.z + w); stoneBrick(s.x + w, y0 - 1, s.z + d);
+      stoneBrick(s.x + d, y0 + 3, s.z + w); stoneBrick(s.x + w, y0 + 3, s.z + d);
+    }
+    stoneBrick(s.x + d, y0, s.z - 2); stoneBrick(s.x + d, y0 + 1, s.z - 2); stoneBrick(s.x + d, y0 + 2, s.z - 2);
+    stoneBrick(s.x + d, y0, s.z + 2); stoneBrick(s.x + d, y0 + 1, s.z + 2); stoneBrick(s.x + d, y0 + 2, s.z + 2);
+    stoneBrick(s.x - 2, y0, s.z + d); stoneBrick(s.x - 2, y0 + 1, s.z + d); stoneBrick(s.x - 2, y0 + 2, s.z + d);
+    stoneBrick(s.x + 2, y0, s.z + d); stoneBrick(s.x + 2, y0 + 1, s.z + d); stoneBrick(s.x + 2, y0 + 2, s.z + d);
+  }
+  // 图书馆（东臂 +14）：书架墙 + 荧石灯
+  for (let dy = 0; dy <= 2; dy++) for (let dz2 = -2; dz2 <= 2; dz2++) {
+    set(s.x + 14, y0 + dy, s.z + dz2, dy === 2 ? AIR : BOOKSHELF, false);
+    set(s.x + 15, y0 + dy, s.z + dz2, STONE_BRICKS, false);
+  }
+  set(s.x + 14, y0 + 2, s.z, GLOWSTONE, false);
+  // 牢房（西臂 -14）：铁栏杆位（用铁块近似——边界）+ 蜡烛
+  set(s.x - 14, y0, s.z, IRON_BLOCK, false);
+  set(s.x - 14, y0 + 2, s.z, CANDLE, true);
+  // 交点宝箱 + 中心荧石
+  set(s.x, y0, s.z, GLOWSTONE, false);
+  set(s.x + 6, y0, s.z, CHEST, true);
+  set(s.x - 6, y0, s.z, CHEST, true);
+  set(s.x, y0, s.z + 6, CHEST, true);
+  set(s.x, y0, s.z - 6, CHEST, true);
+}
 /* —— 海底神殿（R10-A，官方 Ocean Monument）：深海三层金字塔，石英墙 + 石砖纹 + 荧石海晶灯 + 金块圣物 —— */
 export function monumentCenter(rx: number, rz: number): StructureCenter | null {
   const r = hash2(rx * 19 + 11, rz * 19 + 13, SEED ^ 0x0cea);
@@ -854,7 +899,7 @@ export function dungeonNear(x: number, z: number): StructureCenter | null {
   }
   return best;
 }
-export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon' | 'mineshaft' | 'monument', fromX: number, fromZ: number, radius: number): [number, number] | null {
+export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon' | 'mineshaft' | 'monument' | 'stronghold', fromX: number, fromZ: number, radius: number): [number, number] | null {
   if (FANTASY_WORLD) return null; // 自然结构限定（奇观世界无村庄/雪屋/前哨站/沉船）
   const cell = kind === 'wreck' || kind === 'mineshaft' ? 96 : kind === 'monument' ? 160 : kind === 'dungeon' ? 64 : 128;
   const centerOf = kind === 'village' ? (r1: number, r2: number) => villageCenter(r1, r2)
@@ -863,6 +908,7 @@ export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' 
     : kind === 'dungeon' ? (r1: number, r2: number) => dungeonCenter(r1, r2)
     : kind === 'mineshaft' ? (r1: number, r2: number) => mineshaftCenter(r1, r2)
     : kind === 'monument' ? (r1: number, r2: number) => monumentCenter(r1, r2)
+    : kind === 'stronghold' ? (r1: number, r2: number) => strongholdCenter(r1, r2)
     : (r1: number, r2: number) => wreckCenter(r1, r2);
   let best: [number, number] | null = null;
   let bestD = Infinity;
@@ -888,6 +934,7 @@ const STRUCTURES: StructDesc[] = [
   { name: 'mineshaft', cell: 96,  ext: 26,  margin: [-28, 42, -28, 42],      center: mineshaftCenter, stamp: stampMineshaft },
   { name: 'monument',  cell: 160, ext: 26,  margin: [-28, 42, -28, 42],      center: monumentCenter,  stamp: stampMonument },
   { name: 'witchHut',  cell: 128, ext: 8,   margin: [-10, 26, -10, 26],      center: witchHutCenter,  stamp: stampWitchHut },
+  { name: 'stronghold', cell: 128, ext: 24,  margin: [-26, 42, -26, 42],     center: strongholdCenter, stamp: stampStronghold },
   { name: 'pyramid',   cell: 144, ext: 46,  margin: [-46, 62, -46, 62],      center: pyramidCenter,   stamp: stampPyramid },
   { name: 'desertTemple', cell: 128, ext: 14, margin: [-16, 30, -16, 30],    center: desertTempleCenter, stamp: stampDesertTemple },
   { name: 'jungleTemple', cell: 128, ext: 8,  margin: [-10, 26, -10, 26],    center: jungleTempleCenter, stamp: stampJungleTemple },
