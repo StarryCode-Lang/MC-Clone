@@ -351,6 +351,46 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, g, 0.24, 0.18, 0.55, 0x40505e, 0, 0.3, 0.78);   // 尾
     mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, -0.56, 0.34, 0.1); // 左翼
     mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, 0.56, 0.34, 0.1);  // 右翼
+  } else if (type === 'fox') {
+    // 狐狸（R10-F D297）：橙躯 + 白尾尖 + 立耳（官方比例近似）
+    mobBox(mm, g, 0.5, 0.45, 0.9, 0xd07830, 0, 0.5, 0.02);   // 躯干
+    mobBox(mm, g, 0.32, 0.3, 0.32, 0xd88438, 0, 0.66, -0.58); // 头
+    mobBox(mm, g, 0.08, 0.14, 0.06, 0xb86424, -0.1, 0.84, -0.56); // 左耳
+    mobBox(mm, g, 0.08, 0.14, 0.06, 0xb86424, 0.1, 0.84, -0.56);  // 右耳
+    mobBox(mm, g, 0.1, 0.08, 0.06, 0x2a2a2a, -0.08, 0.66, -0.75); // 左眼
+    mobBox(mm, g, 0.1, 0.08, 0.06, 0x2a2a2a, 0.08, 0.66, -0.75);  // 右眼
+    mobBox(mm, g, 0.22, 0.22, 0.55, 0xd07830, 0, 0.62, 0.62);   // 尾
+    mobBox(mm, g, 0.2, 0.18, 0.14, 0xf0f0ec, 0, 0.66, 0.92);    // 尾尖（白）
+    for (const [lx, lz] of [[-0.16, -0.3], [0.16, -0.3], [-0.16, 0.3], [0.16, 0.3]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.3, lz);
+      mobBox(mm, piv, 0.12, 0.3, 0.12, 0x8a4a18, 0, -0.15, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'bee') {
+    // 蜜蜂（R10-G D299）：黄黑条纹悬飞体 + 半透翅（官方比例近似）
+    mobBox(mm, g, 0.55, 0.45, 0.65, 0xe8b83a, 0, 0.55, 0);    // 体
+    mobBox(mm, g, 0.57, 0.12, 0.12, 0x3a3226, 0, 0.58, -0.18); // 纹1
+    mobBox(mm, g, 0.57, 0.12, 0.12, 0x3a3226, 0, 0.58, 0.08);  // 纹2
+    mobBox(mm, g, 0.1, 0.1, 0.05, 0x2a2a2a, -0.12, 0.62, -0.34); // 眼
+    mobBox(mm, g, 0.1, 0.1, 0.05, 0x2a2a2a, 0.12, 0.62, -0.34);
+    const wingL = mobBox(mm, g, 0.34, 0.03, 0.2, 0xd8e8f0, -0.4, 0.82, -0.05);
+    const wingR = mobBox(mm, g, 0.34, 0.03, 0.2, 0xd8e8f0, 0.4, 0.82, -0.05);
+    (wingL.material as THREE.MeshBasicMaterial).transparent = true; (wingL.material as THREE.MeshBasicMaterial).opacity = 0.65;
+    (wingR.material as THREE.MeshBasicMaterial).transparent = true; (wingR.material as THREE.MeshBasicMaterial).opacity = 0.65;
+  } else if (type === 'guardian') {
+    // 守卫者（R10-B D287）：青绿独眼方块体 + 尾鳍（官方比例近似；激光用 near-attack 通道复用）
+    mobBox(mm, g, 0.85, 0.75, 0.85, 0x5a8d7a, 0, 0.6, 0);    // 主体
+    mobBox(mm, g, 0.55, 0.4, 0.3, 0x4d7d6b, 0, 0.55, -0.55); // 头部前伸
+    mobBox(mm, g, 0.16, 0.16, 0.06, 0xe8a13a, 0, 0.62, -0.72); // 中央独眼（橙）
+    mobBox(mm, g, 0.5, 0.5, 0.18, 0x4d7d6b, 0, 0.6, 0.55);   // 尾鳍根
+    mobBox(mm, g, 0.7, 0.6, 0.08, 0x43705f, 0, 0.6, 0.72);   // 尾鳍
+    for (const [lx, lz] of [[-0.28, -0.28], [0.28, -0.28], [-0.28, 0.28], [0.28, 0.28]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.3, lz);
+      mobBox(mm, piv, 0.12, 0.3, 0.12, 0x4d7d6b, 0, -0.15, 0); // 短鳍足
+      g.add(piv); mm.legs.push(piv);
+    }
   } else if (type === 'squid') {
     // 鱿鱼（R7-C D205）：蓝灰头足体 + 触手 4 组盒近似（官方比例）
     mobBox(mm, g, 0.7, 0.7, 0.7, 0x4a6a8a, 0, 0.55, 0);   // 头/体

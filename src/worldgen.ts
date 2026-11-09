@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _setFantasyWorld } from './config';
-import { AIR, BEDROCK, BOOKSHELF, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
+import { AIR, BEDROCK, BOOKSHELF, BREWING_STAND, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
@@ -469,6 +469,81 @@ function stampMineshaft(data: Uint8Array, cx: number, cz: number, s: StructureCe
   set(s.x, y0, s.z + 20, CHEST, true);
   set(s.x, y0, s.z, CANDLE, true);
 }
+/* —— 女巫小屋（R10-C，官方 Witch Hut）：沼泽高架木板小屋 + 酿造台 + 宝箱；女巫定点栖息 —— */
+export function witchHutCenter(rx: number, rz: number): StructureCenter | null {
+  const r = hash2(rx * 23 + 5, rz * 23 + 9, SEED ^ 0x11ce);
+  if (r > 0.4) return null;
+  const x = rx * 128 + 12 + ((r * 5211) | 0) % 104;
+  const z = rz * 128 + 12 + ((hash2(x, rz, SEED ^ 0x11cf) * 5211) | 0) % 104;
+  if (biomeAt(x, z) !== 'swamp') return null; // 官方：只在沼泽
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h };
+}
+function stampWitchHut(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const y0 = s.h + 1; // 架高 1 格（官方沼泽小屋立于木桩上）
+  // 四角木桩入地
+  for (const [px, pz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]] as const) {
+    for (let dy = -2; dy <= 0; dy++) set(s.x + px, y0 + dy, s.z + pz, LOG, false);
+  }
+  // 5×5 屋体：地板/屋顶木板、四壁带门洞与窗洞、内部酿造台 + 宝箱 + 蜡烛
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+    set(s.x + dx, y0 - 1, s.z + dz, PLANKS, false); // 地板
+    set(s.x + dx, y0 + 2, s.z + dz, PLANKS, false); // 屋顶
+    for (let dy = 0; dy <= 1; dy++) {
+      const wall = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+      if (!wall) { set(s.x + dx, y0 + dy, s.z + dz, AIR, false); continue; }
+      const doorGap = dz === -2 && dx === 0 && dy === 0;                       // 南墙门洞（下）
+      const window = (Math.abs(dx) === 2 && dz === 0 && dy === 0) || (Math.abs(dz) === 2 && dx === 0 && dy === 1); // 窗洞
+      set(s.x + dx, y0 + dy, s.z + dz, doorGap || window ? AIR : PLANKS, false);
+    }
+  }
+  set(s.x - 1, y0, s.z - 1, BREWING_STAND, true);
+  set(s.x + 1, y0, s.z + 1, CHEST, true);
+  set(s.x, y0 + 1, s.z, CANDLE, true);
+}
+/* —— 海底神殿（R10-A，官方 Ocean Monument）：深海三层金字塔，石英墙 + 石砖纹 + 荧石海晶灯 + 金块圣物 —— */
+export function monumentCenter(rx: number, rz: number): StructureCenter | null {
+  const r = hash2(rx * 19 + 11, rz * 19 + 13, SEED ^ 0x0cea);
+  if (r > 0.45) return null;
+  const x = rx * 160 + 24 + ((r * 6319) | 0) % 112;
+  const z = rz * 160 + 24 + ((hash2(x, rz, SEED ^ 0x0ceb) * 6319) | 0) % 112;
+  const h = heightAt(x, z);
+  if (h > SEA - 6) return null; // 只在深海（海床至少低于海面 6 格）
+  if (Math.abs(heightAt(x + 12, z) - h) > 4 || Math.abs(heightAt(x - 12, z) - h) > 4) return null;
+  return { x, z, h };
+}
+function stampMonument(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const y0 = s.h;
+  // 三层收分台基：21×21 → 13×13 → 7×7（每层高 4），墙石英/石砖相间、内部镂空
+  const tier = (half: number, dy: number, mat: number) => {
+    for (let dx = -half; dx <= half; dx++) for (let dz = -half; dz <= half; dz++) {
+      for (let dy2 = 0; dy2 <= 3; dy2++) {
+        const edge = Math.abs(dx) === half || Math.abs(dz) === half;
+        const t = edge ? ((dx + dz + dy2) % 5 === 0 ? STONE_BRICKS : mat) : AIR;
+        set(s.x + dx, y0 + dy + dy2, s.z + dz, t, false);
+      }
+      set(s.x + dx, y0 + dy - 1, s.z + dz, STONE, false); // 每层底板
+    }
+  };
+  tier(10, 0, QUARTZ);
+  tier(6, 4, QUARTZ);
+  tier(3, 8, QUARTZ);
+  // 四角立柱 + 顶层荧光海晶灯（近似海晶灯：荧石）
+  for (const [px, pz] of [[-10, -10], [10, -10], [-10, 10], [10, 10]] as const) {
+    for (let dy = 0; dy <= 7; dy++) set(s.x + px, y0 + dy, s.z + pz, STONE_BRICKS, false);
+    set(s.x + px, y0 + 8, s.z + pz, GLOWSTONE, false);
+  }
+  // 内部圣物室（一层中心）：金块祭坛 + 双宝箱 + 荧石照明
+  set(s.x, y0, s.z, GOLD_BLOCK, false);
+  set(s.x - 3, y0, s.z - 3, CHEST, true);
+  set(s.x + 3, y0, s.z + 3, CHEST, true);
+  set(s.x, y0 + 3, s.z, GLOWSTONE, false);
+  set(s.x - 3, y0 + 3, s.z + 3, GLOWSTONE, false);
+  set(s.x + 3, y0 + 3, s.z - 3, GLOWSTONE, false);
+}
 /* —— 金字塔（宏伟古代建筑，内藏隐藏宝室）—— */
 export function pyramidCenter(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
@@ -779,14 +854,15 @@ export function dungeonNear(x: number, z: number): StructureCenter | null {
   }
   return best;
 }
-export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon' | 'mineshaft', fromX: number, fromZ: number, radius: number): [number, number] | null {
+export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon' | 'mineshaft' | 'monument', fromX: number, fromZ: number, radius: number): [number, number] | null {
   if (FANTASY_WORLD) return null; // 自然结构限定（奇观世界无村庄/雪屋/前哨站/沉船）
-  const cell = kind === 'wreck' || kind === 'mineshaft' ? 96 : kind === 'dungeon' ? 64 : 128;
+  const cell = kind === 'wreck' || kind === 'mineshaft' ? 96 : kind === 'monument' ? 160 : kind === 'dungeon' ? 64 : 128;
   const centerOf = kind === 'village' ? (r1: number, r2: number) => villageCenter(r1, r2)
     : kind === 'igloo' ? (r1: number, r2: number) => iglooCenter(r1, r2)
     : kind === 'outpost' ? (r1: number, r2: number) => outpostCenter(r1, r2)
     : kind === 'dungeon' ? (r1: number, r2: number) => dungeonCenter(r1, r2)
     : kind === 'mineshaft' ? (r1: number, r2: number) => mineshaftCenter(r1, r2)
+    : kind === 'monument' ? (r1: number, r2: number) => monumentCenter(r1, r2)
     : (r1: number, r2: number) => wreckCenter(r1, r2);
   let best: [number, number] | null = null;
   let bestD = Infinity;
@@ -810,6 +886,8 @@ const STRUCTURES: StructDesc[] = [
   { name: 'sky',       cell: 160, ext: 48,  margin: [-48, 64, -48, 64],      center: skyCenter,       stamp: stampSky },
   { name: 'dungeon',   cell: 64,  ext: 22,  margin: [-24, 40, -24, 40],      center: dungeonCenter,   stamp: stampDungeon },
   { name: 'mineshaft', cell: 96,  ext: 26,  margin: [-28, 42, -28, 42],      center: mineshaftCenter, stamp: stampMineshaft },
+  { name: 'monument',  cell: 160, ext: 26,  margin: [-28, 42, -28, 42],      center: monumentCenter,  stamp: stampMonument },
+  { name: 'witchHut',  cell: 128, ext: 8,   margin: [-10, 26, -10, 26],      center: witchHutCenter,  stamp: stampWitchHut },
   { name: 'pyramid',   cell: 144, ext: 46,  margin: [-46, 62, -46, 62],      center: pyramidCenter,   stamp: stampPyramid },
   { name: 'desertTemple', cell: 128, ext: 14, margin: [-16, 30, -16, 30],    center: desertTempleCenter, stamp: stampDesertTemple },
   { name: 'jungleTemple', cell: 128, ext: 8,  margin: [-10, 26, -10, 26],    center: jungleTempleCenter, stamp: stampJungleTemple },

@@ -1,10 +1,10 @@
 import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
-import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvMilkDrunk, achvTnt } from './achievements';
+import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
 import { stats } from './stats';
 import { getRiding, mountMob, spawnMobAt, mobs } from './entities';
-import { clearEffects, effectAmp, effectRemaining, weaknessMeleePenalty } from './effects';
+import { clearEffects, effectAmp, effectRemaining, removeEffect, weaknessMeleePenalty } from './effects';
 import { playNoteBlock, toggleJukebox } from './notes';
 import { blockLoot, canHarvest, miningSeconds } from './mining';
 /* 我的世界 — 网页版
@@ -260,12 +260,13 @@ export function tryPlace(hit: PlaceHit | null) {
         }
       }
     }
-    // —— 投掷物：雪球 / 鸡蛋 / 末影珍珠 / 喷溅药水（D93 起 9 种，kind 前缀 splash*）/ 烟花火箭 / 三叉戟（D104）/ 经验瓶（D113）——
-    if (it.kind === 'snowball' || it.kind === 'egg' || it.kind === 'pearl' || it.kind === 'potionSplash' || it.kind.startsWith('splash') || it.kind === 'firework' || it.kind === 'expBottle') {
-      // 喷溅携带物品 id（落地按表结算）；烟花竖直升空；其余按各自 kind 投出
+    // —— 投掷物：雪球 / 鸡蛋 / 末影珍珠 / 喷溅药水（D93 起 9 种，kind 前缀 splash*）/ 滞留药水（R10-D）/ 烟花火箭 / 三叉戟（D104）/ 经验瓶（D113）——
+    if (it.kind === 'snowball' || it.kind === 'egg' || it.kind === 'pearl' || it.kind === 'potionSplash' || it.kind.startsWith('splash') || it.kind.startsWith('lingering') || it.kind === 'firework' || it.kind === 'expBottle') {
+      // 喷溅携带物品 id（落地按表结算）；滞留落地成云；烟花竖直升空；其余按各自 kind 投出
       //（修复：旧版把雪球/鸡蛋/珍珠兜底映射成 firework —— D93 重构引入的回归）
       throwProj(
         it.kind === 'potionSplash' || it.kind.startsWith('splash') ? 'potionSplash'
+          : it.kind.startsWith('lingering') ? 'lingering'
           : it.kind === 'firework' ? 'firework'
           : it.kind === 'expBottle' ? 'expBottle'
           : it.kind === 'snowball' ? 'snowball'
@@ -499,7 +500,9 @@ export function updateInteraction(dt: number) {
       + sharpnessBonus(enchLevelOf(slots[selIdx], ENCH_SHARPNESS)) // 锋利：+0.5×等级+0.5
       + (effectRemaining('strength') > 0 ? 3 * (1 + effectAmp('strength')) : 0) // 力量药水（D34）：+3/级（官方 +3 HP）
       - (effectRemaining('weakness') > 0 ? weaknessMeleePenalty(effectAmp('weakness')) : 0); // 虚弱药水（D73）：官方 Weakness −4/级
-    mobT.health -= creative ? 10 : Math.max(0.2, Math.round(base * chargeScale(charge) * 10) / 10);
+    const dealt = creative ? 10 : Math.max(0.2, Math.round(base * chargeScale(charge) * 10) / 10);
+    mobT.health -= dealt;
+    if (dealt >= 18) achvOverkill(); // R10-I D303 官方 Overkill：单击 ≥9 颗心
     setOwnerTarget(mobT); // 主人攻击的目标 → 已驯服狼跟随攻击（官方 Wolf；D68）
     const fireSec = creative ? 0 : fireAspectSeconds(enchLevelOf(slots[selIdx], ENCH_FIRE_ASPECT)); // 火附加：点燃 4s×等级
     if (fireSec > 0) mobT.fireT = Math.max(mobT.fireT ?? 0, fireSec);
@@ -661,7 +664,13 @@ export function updateInteraction(dt: number) {
         addItem(IT_BUCKET);
         updateHotbar();
       }
-      if (foodIt.kind !== 'bottle' && foodIt.kind !== 'milkBucket') { addItem(IT_GLASS_BOTTLE); updateHotbar(); } // 官方：饮用后返还玻璃瓶（水瓶/药水）
+      if (foodIt.kind === 'honeyBottle') {
+        // R10-G 官方 Honey Bottle：清除中毒（仅 poison；其余效果保留——官方语义）
+        removeEffect('poison');
+        addItem(IT_GLASS_BOTTLE);
+        updateHotbar();
+      }
+      if (foodIt.kind !== 'bottle' && foodIt.kind !== 'milkBucket' && foodIt.kind !== 'honeyBottle') { addItem(IT_GLASS_BOTTLE); updateHotbar(); } // 官方：饮用后返还玻璃瓶（水瓶/药水）
       consumeSlot(held!);
       playNoise(0.09, 'lowpass', 700, 0.09);
       swing(); updateHotbar(); updateHeld();

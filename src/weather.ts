@@ -3,8 +3,10 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { EYE, FANTASY_WORLD, RD, T, reducedMotion } from './config';
+import { EYE, FANTASY_WORLD, RD, SEA, T, reducedMotion } from './config';
 import { biomeAt } from './worldgen';
+import { getBlock, setBlock } from './world';
+import { AIR, ICE, SNOW_LAYER, SOLID, WATER } from './blocks';
 import { player } from './player';
 import { camera, scene } from './render';
 import { showToast } from './creative';
@@ -60,6 +62,30 @@ export function updateWeather(dt: number) {
   const tg = weatherTarget(wEff);
   const k = Math.min(1, dt * 0.5);
   for (const key of WEATHER_KEYS) wCur[key] += (tg[key] - wCur[key]) * k;
+  updateSnowIce(dt, wEff === 'snow');
+}
+
+/* —— R10-H D301 雪/冰物理（官方 random tick 冻结/积雪的采样近似）——
+ * 雪天（雪原群系）：每 0.5s 采样玩家 24 格内 3 列 —— 水面结冰（上邻空气）、
+ * 实心顶面积雪层；非雪天：冰融化 / 雪层消融（官方 melted by light 的粗化）。 —— */
+let snowIceAcc = 0;
+function updateSnowIce(dt: number, snowing: boolean) {
+  snowIceAcc += dt;
+  if (snowIceAcc < 0.5) return;
+  snowIceAcc = 0;
+  const px = Math.floor(player.pos.x), pz = Math.floor(player.pos.z);
+  for (let i = 0; i < 3; i++) {
+    const x = px + ((Math.random() * 49) | 0) - 24, z = pz + ((Math.random() * 49) | 0) - 24;
+    // 表面高度：自 SEA+8 向下找第一个非空气（地表近似；地下不处理）
+    let y = SEA + 8;
+    while (y > 1 && getBlock(x, y, z) === AIR) y--;
+    const t = getBlock(x, y, z);
+    if (snowing) {
+      if (t === WATER && getBlock(x, y + 1, z) === AIR) setBlock(x, y, z, ICE);           // 水面结冰
+      else if (SOLID[t] && t !== ICE && getBlock(x, y + 1, z) === AIR && Math.random() < 0.4) setBlock(x, y + 1, z, SNOW_LAYER); // 积雪
+    } else if (t === ICE && Math.random() < 0.25) setBlock(x, y, z, WATER);                 // 冰融化
+    else if (t === AIR && getBlock(x, y - 1, z) !== AIR && biomeAt(x, z) !== 'snow' && Math.random() < 0.2) setBlock(x, y, z, AIR); // 雪层消融（占位清点）
+  }
 }
 // 降水粒子：雨 = 竖线段，雪 = 点状雪花（绕相机循环下落）
 const RN = 700;        // 雨线全量（减弱动效时按 drawRange 只更新/绘制前 RN_RM 条）

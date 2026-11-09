@@ -160,6 +160,8 @@ export const IT_POTION_AWKWARD = 307, IT_POTION_POISON = 308;
 // 蜘蛛眼（蜘蛛掉落 + 官方剧毒酿造材料，替代 D62 的腐肉边界）/ 发酵蜘蛛眼（酿造修饰，替代配方见 crafting）。
 // 画（Painting）：贴墙平面实体（painting.ts），不占方块 ID，物品只用于放置。
 export const IT_SHIELD = 309, IT_LEAD = 310, IT_MILK_BUCKET = 311;
+/** R10-G D299 蜂蜜瓶（官方 Honey Bottle：饮用 6 饥饿 + 清除中毒；本项目唯一来源 = 蜜蜂掉落——边界：官方来自蜂巢）。 */
+export const IT_HONEY_BOTTLE = 423;
 export const IT_SPIDER_EYE = 312, IT_FERMENTED_SPIDER_EYE = 313;
 export const IT_PAINTING = 316; // 画（官方 Painting：8 木棍 + 1 羊毛；贴墙 1×1/2×1/1×2/2×2）
 export const IT_POTION_WEAKNESS = 315; // 虚弱药水（D74 酿造 II：粗制 + 发酵蜘蛛眼；近战伤害 −4，边界见 alignment）
@@ -467,6 +469,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_SHIELD]: { name: '盾牌', en: 'Shield', kind: 'shield', col: 0x6a4a2a, noMine: true, maxStack: 1, durability: 336 },
   [IT_LEAD]: { name: '拴绳', en: 'Lead', kind: 'lead', col: 0xd8d8e8, noMine: true, maxStack: 1 },
   [IT_MILK_BUCKET]: { name: '奶桶', en: 'Milk Bucket', kind: 'milkBucket', col: 0xf4f4f0, noMine: true, maxStack: 1 },
+  [IT_HONEY_BOTTLE]: { name: '蜂蜜瓶', en: 'Honey Bottle', kind: 'honeyBottle', col: 0xe8a13a, noMine: true, maxStack: 1, food: 6, sat: 0.4 },
   // 蜘蛛眼：官方 Spider Eye food 2 / sat 3.2，食用 100% 中毒 4s（Effect）
   [IT_SPIDER_EYE]: { name: '蜘蛛眼', en: 'Spider Eye', kind: 'spiderEye', col: 0x7a2828, noMine: true, food: 2, sat: 3.2, effects: [{ id: 'poison', chance: 1, seconds: 4, amp: 0 }] },
   [IT_FERMENTED_SPIDER_EYE]: { name: '发酵蜘蛛眼', en: 'Fermented Spider Eye', kind: 'fermEye', col: 0x5a4a18, noMine: true },
@@ -684,6 +687,26 @@ for (const [splash, tipped] of TIPPED_OF_SPLASH) {
 }
 /** 药水箭 id 集合（弓弹药判定用）。 */
 export const TIPPED_IDS: ReadonlySet<number> = new Set(TIPPED_OF_SPLASH.map(x => x[1]));
+// —— R10-D（D289-292）：滞留药水（官方 Lingering Potion；本项目无龙息——边界：不可酿造，
+// 仅创造库/命令获得；落地成云 8s，每 1s 对半径 2.5 内实体重申效果，见 fx.ts）——
+export const IT_LINGER_HEAL = 417, IT_LINGER_REGEN = 418, IT_LINGER_SPEED = 419,
+  IT_LINGER_STRENGTH = 420, IT_LINGER_POISON = 421, IT_LINGER_WEAKNESS = 422;
+/** 滞留 ↔ 喷溅对应表（效果集与颜色逐一继承；autotest/契约共用）。 */
+export const LINGER_OF_SPLASH: ReadonlyArray<readonly [number, number, string]> = [
+  [IT_SPLASH_HEAL, IT_LINGER_HEAL, 'lingeringHeal'], [IT_SPLASH_REGEN, IT_LINGER_REGEN, 'lingeringRegen'],
+  [IT_SPLASH_SPEED, IT_LINGER_SPEED, 'lingeringSpeed'], [IT_SPLASH_STRENGTH, IT_LINGER_STRENGTH, 'lingeringStrength'],
+  [IT_SPLASH_POISON, IT_LINGER_POISON, 'lingeringPoison'], [IT_SPLASH_WEAKNESS, IT_LINGER_WEAKNESS, 'lingeringWeakness'],
+];
+for (const [splash, linger, lk] of LINGER_OF_SPLASH) {
+  const sp = ITEMS[splash];
+  if (!sp) throw new Error('lingering missing splash base: ' + splash);
+  ITEMS[linger] = {
+    name: sp.name.replace('喷溅型', '滞留型'),
+    en: (sp.en ?? 'Potion').replace('Splash Potion of ', 'Lingering Potion of '),
+    kind: lk, col: sp.col, noMine: true, maxStack: 1,
+    effects: (sp.effects ?? []).map(e => ({ ...e })),
+  };
+}
 // tiles order: [+x, -x, +y(top), -y(bottom), +z, -z]
 export const BLOCKS: Record<number, BlockDefinition> = {
   [GRASS]:   { name: '草方块',   tiles: [1, 1, 0, 2, 1, 1], drop: DIRT,   hard: 0.6 },

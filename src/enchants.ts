@@ -46,6 +46,7 @@ export const ENCH_QUICK_CHARGE = 20, ENCH_MULTISHOT = 21, ENCH_PIERCING = 22;
  * 投出后自动飞回主人手中，等级越高回飞越快（本项目回飞速度 12 + 2×等级）。 */
 export const ENCH_LOYALTY = 23;
 export const ENCH_CHANNELING = 24; // R7-C D209 官方 Channeling（引雷）：雷暴中三叉戟命中触发闪电
+export const ENCH_THORNS = 25; // R10-E D293 官方 Thorns（荆棘）：护甲反伤
 
 export interface EnchantDef {
   id: number;
@@ -96,6 +97,8 @@ export const ENCHANTS: readonly EnchantDef[] = [
   // —— 第四轮 D104 三叉戟附魔（官方 /w/Loyalty：max V / weight 2 / 主物品三叉戟）——
   { id: ENCH_LOYALTY, key: 'loyalty', zh: '忠诚', en: 'Loyalty', max: 5, weight: 2, kinds: ['trident'] },
   { id: ENCH_CHANNELING, key: 'channeling', zh: '引雷', en: 'Channeling', max: 1, weight: 1, kinds: ['trident'] }, // R7-C D209
+  // —— R10-E D293 荆棘（官方 /w/Thorns：max III / weight 1 / 四护甲位；反伤 15%×(级+1) 概率反弹 1–4 点）——
+  { id: ENCH_THORNS, key: 'thorns', zh: '荆棘', en: 'Thorns', max: 3, weight: 1, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
 ];
 export const enchantDef = (id: number): EnchantDef | undefined => ENCHANTS.find(e => e.id === id);
 
@@ -167,6 +170,7 @@ export const lapisCost = (slot: number): number => Math.max(1, Math.min(3, slot 
  * （minModifiedEnchantLevel）与注册表完整性使用。 */
 const COST_RANGES: Record<number, ReadonlyArray<readonly [level: number, min: number, max: number]>> = {
   [ENCH_CHANNELING]: [[1, 26, 36]], // R7-C 官方区间近似
+  [ENCH_THORNS]: [[1, 10, 60], [2, 30, 80], [3, 50, 100]], // R10-E 官方 /w/Thorns I 10-60 / II 30-80 / III 50-100
   [ENCH_SHARPNESS]: [[1, 1, 11], [2, 12, 22], [3, 23, 33], [4, 34, 44], [5, 45, 65]],
   [ENCH_EFFICIENCY]: [[1, 1, 10], [2, 11, 20], [3, 21, 30], [4, 31, 40], [5, 41, 91]],
   [ENCH_PROTECTION]: [[1, 5, 12], [2, 13, 20], [3, 21, 28], [4, 29, 37]],

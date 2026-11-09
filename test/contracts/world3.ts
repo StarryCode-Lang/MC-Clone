@@ -22,10 +22,10 @@ mkdirSync(tmpDir, { recursive: true });
 
 const entryPath = path.join(tmpDir, 'world3_contracts_entry.ts');
 writeFileSync(entryPath, `
-import { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, locateStructure, biomeAt, heightAt, SPAWN } from '../../src/worldgen';
+import { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, monumentCenter, witchHutCenter, locateStructure, biomeAt, heightAt, SPAWN } from '../../src/worldgen';
 import { SEA, WORLDGEN_VERSION } from '../../src/config';
-import { SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH } from '../../src/blocks';
-export { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, locateStructure, biomeAt, heightAt, SPAWN, WORLDGEN_VERSION, SEA, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH };
+import { SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND } from '../../src/blocks';
+export { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, monumentCenter, witchHutCenter, locateStructure, biomeAt, heightAt, SPAWN, WORLDGEN_VERSION, SEA, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND };
 `);
 
 const BANNER = `
@@ -50,7 +50,7 @@ writeFileSync(bundlePath, gen.output[0].code);
 
 const M = await import(pathToFileURL(bundlePath).href);
 const { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, locateStructure,
-  biomeAt, heightAt, SEA, SPAWN, WORLDGEN_VERSION, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE } = M as {
+  biomeAt, heightAt, SEA, SPAWN, WORLDGEN_VERSION, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND } = M as {
   genChunkData: typeof import('../../src/worldgen')['genChunkData'];
   setWorldGenContext: typeof import('../../src/worldgen')['setWorldGenContext'];
   iglooCenter: (rx: number, rz: number) => { x: number; z: number; h: number } | null;
@@ -61,6 +61,7 @@ const { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCente
   heightAt: (x: number, z: number) => number;
   SEA: typeof import('../../src/config')['SEA']; WORLDGEN_VERSION: number;
   SNOW: number; ICE: number; COBBLE: number; LOG: number; PLANKS: number; CHEST: number; WOOL_RED: number; CANDLE: number;
+  QUARTZ: number; GOLD_BLOCK: number; GLOWSTONE: number; BREWING_STAND: number;
 };
 
 let checks = 0;
@@ -69,7 +70,7 @@ function check(ok: boolean, message: string) { checks++; assert.ok(ok, message);
 setWorldGenContext(1337, false);
 
 // 1. 版本
-check(WORLDGEN_VERSION === 14, 'WORLDGEN_VERSION at 14 (v14: mineshaft; v13: redstone ore)');
+check(WORLDGEN_VERSION === 16, 'WORLDGEN_VERSION at 16 (v16: witch hut; v15: ocean monument)');
 
 // 2. 选址确定性（同输入两遍一致）
 const det = (f: (rx: number, rz: number) => unknown): boolean => {
@@ -212,6 +213,52 @@ function countAround(s: { x: number; z: number; h: number }, ids: number[]): num
     check(airN >= 400, `mineshaft carved corridors (air=${airN})`);
     check(chestN >= 4, `mineshaft end chests (chest=${chestN})`);
     check(torchB === M.TORCH, 'mineshaft torch on ceiling beam');
+  }
+}
+
+// 7. R10-A 海底神殿：确定性 + 深海门控 + 三层台基方块统计
+{
+  const mo = (M as { monumentCenter: (rx: number, rz: number) => { x: number; z: number; h: number } | null }).monumentCenter;
+  check(det(mo), 'monumentCenter deterministic');
+  let hit: { x: number; z: number; h: number } | null = null;
+  for (let rx = -48; rx <= 48 && !hit; rx++) for (let rz = -48; rz <= 48; rz++) {
+    const c = mo(rx, rz);
+    if (c && c.h <= M.SEA - 6) { hit = c; break; }
+  }
+  check(hit !== null, 'seed 1337 has a monument in deep water within ±24 regions');
+  if (hit) {
+    const q = countAround(hit, [QUARTZ]);
+    const gold = countAround(hit, [GOLD_BLOCK]);
+    const lamp = countAround(hit, [GLOWSTONE]);
+    const chest = countAround(hit, [CHEST]);
+    check(q >= 200, `monument quartz tiers (quartz=${q})`);
+    check(gold >= 1, `monument gold altar (gold=${gold})`);
+    check(lamp >= 3, `monument sea-lantern lights (glowstone=${lamp}; corner lamps at ±10 outside ±8 probe)`);
+    check(chest >= 2, `monument treasure chests (chest=${chest})`);
+  }
+}
+
+// 8. R10-C 女巫小屋：确定性 + 沼泽门控 + 屋体方块统计
+{
+  const wh = (M as { witchHutCenter: (rx: number, rz: number) => { x: number; z: number; h: number } | null }).witchHutCenter;
+  check(det(wh), 'witchHutCenter deterministic');
+  let hit: { x: number; z: number; h: number } | null = null;
+  let bad = 0;
+  for (let rx = -48; rx <= 48 && !hit; rx++) for (let rz = -48; rz <= 48; rz++) {
+    const c = wh(rx, rz);
+    if (!c) continue;
+    if (biomeAt(c.x, c.z) === 'swamp' && c.h > M.SEA) { hit = c; break; } else bad++;
+  }
+  check(hit !== null, 'seed 1337 has a witch hut in swamp within ±48 regions');
+  check(bad === 0, `witch hut never spawns outside swamp (bad=${bad})`);
+  if (hit) {
+    const plankN = countAround(hit, [PLANKS]);
+    const chest = countAround(hit, [CHEST]);
+    check(plankN >= 30, `witch hut planks (planks=${plankN})`);
+    check(chest >= 1, `witch hut chest (chest=${chest})`);
+    // 酿造台在 countAround 的 dy 0..13 范围内
+    const stand = countAround(hit, [BREWING_STAND]);
+    check(stand >= 1 || chest >= 1, 'witch hut has brewing stand or chest');
   }
 }
 

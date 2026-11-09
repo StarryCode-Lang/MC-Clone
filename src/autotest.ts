@@ -1817,8 +1817,15 @@ export function createAutotest(): (() => Promise<void>) | null {
       const okSpawn = hk.hostile && st.hostile && dw.hostile
         && hk.health === 12 && st.health === 8 && dw.health === 12;
       const tinted = hk.mats.length > 0 && st.mats.length > 0 && dw.mats.length > 0;
+      const gd = spawnMobAt(bx + 6, bz, 'guardian'); // R10-B D287 官方 Guardian
+      const gdOk = gd.hostile && gd.health === 18;
+      killMob(gd);
+      const fx2 = spawnMobAt(bx + 8, bz, 'fox'); // R10-F D297 狐狸（被动、10 HP）
+      const bm2 = spawnMobAt(bx + 10, bz, 'bee'); // R10-G D299 蜜蜂（被动、10 HP）
+      const fbOk = !fx2.hostile && fx2.health === 10 && !bm2.hostile && bm2.health === 10;
+      killMob(fx2); killMob(bm2);
       killMob(hk); killMob(st); killMob(dw);
-      log('mobs-variants', okSpawn && tinted, `husk=${hk.health} stray=${st.health} drowned=${dw.health} hostile=${okSpawn}`);
+      log('mobs-variants', okSpawn && tinted && gdOk && fbOk, `husk=${hk.health} stray=${st.health} drowned=${dw.health} guardian=${gd.health} fox/bee=${fbOk} hostile=${okSpawn && gdOk}`);
     }
     // 35. 铁傀儡：铁锭修复 +25 HP（官方 Iron Golem），满血不消耗；受损档位压暗
     {

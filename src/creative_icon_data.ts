@@ -716,6 +716,11 @@ ITEM_MAPS.splashSpeedExt = ITEM_MAPS.bucket; ITEM_MAPS.splashStrengthExt = ITEM_
 ITEM_MAPS.splashRegenExt = ITEM_MAPS.bucket; ITEM_MAPS.splashHealII = ITEM_MAPS.bucket;
 ITEM_MAPS.splashSpeedII = ITEM_MAPS.bucket; ITEM_MAPS.splashStrengthII = ITEM_MAPS.bucket;
 ITEM_MAPS.splashRegenII = ITEM_MAPS.bucket;
+// R10-D 滞留药水（逐品 kind，瓶形复用、配色随喷溅）/ R10-G 蜂蜜瓶
+ITEM_MAPS.lingeringHeal = ITEM_MAPS.bucket; ITEM_MAPS.lingeringRegen = ITEM_MAPS.bucket;
+ITEM_MAPS.lingeringSpeed = ITEM_MAPS.bucket; ITEM_MAPS.lingeringStrength = ITEM_MAPS.bucket;
+ITEM_MAPS.lingeringPoison = ITEM_MAPS.bucket; ITEM_MAPS.lingeringWeakness = ITEM_MAPS.bucket;
+ITEM_MAPS.honeyBottle = ITEM_MAPS.bucket;
 ITEM_MAPS.saddle = ITEM_MAPS.leather;
 ITEM_MAPS.firework = [
   '............',
@@ -814,7 +819,8 @@ ITEM_MAPS.melonSlice = [
   '............',
   '............',
   '............',
-];
+];
+
 // 闪烁西瓜片复用西瓜片轮廓（金黄配色，D114）
 ITEM_MAPS.glisterMelon = ITEM_MAPS.melonSlice;
 // D135 兔子链：皮/脚/生熟兔肉复用既有轮廓
@@ -933,6 +939,11 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   splashRegenExt: { X: '#cd5cab', x: '#e8a0d8' }, splashHealII: { X: '#f82423', x: '#ff8080' },
   splashSpeedII: { X: '#6a9cb8', x: '#94bcd0' }, splashStrengthII: { X: '#7a1c1c', x: '#a85050' },
   splashRegenII: { X: '#b84a98', x: '#d890c0' },
+  /* R10-D 滞留配色（同喷溅；滞留毒偏亮绿以示云状） */
+  lingeringHeal: { X: '#f82423', x: '#ff8080' }, lingeringRegen: { X: '#cd5cab', x: '#e8a0d8' },
+  lingeringSpeed: { X: '#7cafc6', x: '#a8d0e0' }, lingeringStrength: { X: '#932423', x: '#c06060' },
+  lingeringPoison: { X: '#5aa838', x: '#8cc860' }, lingeringWeakness: { X: '#484d56', x: '#7a828c' },
+  honeyBottle: { X: '#e8a13a', x: '#f0c060' },
   firework: { X: '#d8d8e8', x: '#f4f4fa', R: '#c05a5a', G: '#5a8a4a', B: '#5a6ac0', o: '#a0a0b0' },
   firework2: { X: '#e8e0a0', x: '#f8f4c8', R: '#c05a5a', G: '#5a8a4a', B: '#5a6ac0', o: '#a0a0b0' },
   firework3: { X: '#f0d870', x: '#fcecb0', R: '#c05a5a', G: '#5a8a4a', B: '#5a6ac0', o: '#a0a0b0' },

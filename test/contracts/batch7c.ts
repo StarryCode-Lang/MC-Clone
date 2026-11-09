@@ -4,7 +4,7 @@
  *   1. 鱿鱼：体型 0.8×0.8、生命 10（entities 域常量经 mobrules 断言体型）、掉落墨囊 1–3（端点探针）
  *   2. 墨囊：注册为物品（可堆叠材料）；配方 墨囊 → 黑染料 ×1（项目边界近似，官方墨囊即黑染料来源）
  *   3. 引雷（官方 Channeling）：max 1、weight 1、三叉戟专属、花费区间 [26,36]；与忠诚可共存
- *   4. 附魔注册表：25 条、权重池 109
+ *   4. 附魔注册表：26 条、权重池 110
  *
  * 运行方式说明（自打包）：mobrules/enchants/crafting 只依赖 blocks/config 链。
  */
@@ -113,8 +113,8 @@ ok(M.ITEMS[M.IT_INK_SAC]?.name === '墨囊', '墨囊已注册');
 }
 
 /* 4. 注册表口径 */
-ok(M.ENCHANTS.length === 25, `附魔 25 条（got ${M.ENCHANTS.length}）`);
-ok(M.ENCHANTS.reduce((a, x) => a + x.weight, 0) === 109, '权重池 109（108 + 引雷 1）');
+ok(M.ENCHANTS.length === 26, `附魔 25 条（got ${M.ENCHANTS.length}）`);
+ok(M.ENCHANTS.reduce((a, x) => a + x.weight, 0) === 110, '权重池 110（109 + 荆棘 1，R10-E）');
 ok(M.RECIPES.length === 144, `配方 144 条（got ${M.RECIPES.length}）`);
 
 console.log('batch7c PASS ' + n + ' items');

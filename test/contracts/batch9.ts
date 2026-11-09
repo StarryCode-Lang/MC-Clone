@@ -21,10 +21,14 @@ mkdirSync(tmpDir, { recursive: true });
 const entryPath = path.join(tmpDir, 'batch9_entry.ts');
 writeFileSync(entryPath, `
 import { mobDrops, mobMeleeDamage } from '../../src/mobrules';
+import { ENCHANTS, enchantDef, ENCH_THORNS, enchantLevelForCost } from '../../src/enchants';
+export { ENCHANTS, enchantDef, ENCH_THORNS, enchantLevelForCost };
 import { ITEMS, TIPPED_IDS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV,
-  IT_FLESH, IT_BONE, IT_ARROW, IT_COPPER_INGOT } from '../../src/blocks';
+  IT_FLESH, IT_BONE, IT_ARROW, IT_COPPER_INGOT, IT_REDSTONE, LINGER_OF_SPLASH,
+  IT_LINGER_HEAL, IT_LINGER_SPEED, IT_LINGER_POISON, IT_SPLASH_HEAL, IT_SPLASH_POISON, IT_HONEY_BOTTLE } from '../../src/blocks';
 export { mobDrops, mobMeleeDamage, ITEMS, TIPPED_IDS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV,
-  IT_FLESH, IT_BONE, IT_ARROW, IT_COPPER_INGOT };
+  IT_FLESH, IT_BONE, IT_ARROW, IT_COPPER_INGOT, IT_REDSTONE, LINGER_OF_SPLASH,
+  IT_LINGER_HEAL, IT_LINGER_SPEED, IT_LINGER_POISON, IT_SPLASH_HEAL, IT_SPLASH_POISON, IT_HONEY_BOTTLE };
 `);
 
 const BANNER = `
@@ -49,13 +53,21 @@ writeFileSync(bundlePath, gen.output[0].code);
 
 const M = await import(pathToFileURL(bundlePath).href);
 const { mobDrops, mobMeleeDamage, ITEMS, TIPPED_IDS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT,
-  IT_TIPPED_SLOWNESS_IV, IT_FLESH, IT_BONE, IT_ARROW, IT_COPPER_INGOT } = M as {
+  IT_TIPPED_SLOWNESS_IV, IT_FLESH, IT_BONE, IT_ARROW, IT_COPPER_INGOT, IT_REDSTONE,
+  LINGER_OF_SPLASH, IT_LINGER_HEAL, IT_LINGER_SPEED, IT_LINGER_POISON, IT_SPLASH_HEAL, IT_SPLASH_POISON, IT_HONEY_BOTTLE,
+  ENCHANTS, enchantDef, ENCH_THORNS, enchantLevelForCost } = M as {
   mobDrops: (type: string, random?: () => number, burned?: boolean, sheared?: boolean, looting?: number, color?: number) => Array<{ type: number; count: number }>;
   mobMeleeDamage: (type: string, diff?: number) => number;
   ITEMS: Record<number, { name: string; kind: string; effects?: Array<{ id: string; seconds: number; amp: number }> }>;
   TIPPED_IDS: Set<number>;
   IT_TIPPED_SLOWNESS: number; IT_TIPPED_SLOWNESS_EXT: number; IT_TIPPED_SLOWNESS_IV: number;
-  IT_FLESH: number; IT_BONE: number; IT_ARROW: number; IT_COPPER_INGOT: number;
+  IT_FLESH: number; IT_BONE: number; IT_ARROW: number; IT_COPPER_INGOT: number; IT_REDSTONE: number;
+  LINGER_OF_SPLASH: ReadonlyArray<readonly [number, number]>;
+  IT_LINGER_HEAL: number; IT_LINGER_SPEED: number; IT_LINGER_POISON: number; IT_SPLASH_HEAL: number; IT_SPLASH_POISON: number; IT_HONEY_BOTTLE: number;
+  ENCHANTS: Array<{ id: number; max: number; weight: number; kinds: string[] }>;
+  enchantDef: (id: number) => { id: number; key: string; max: number } | undefined;
+  ENCH_THORNS: number;
+  enchantLevelForCost: (id: number, cost: number) => number;
 };
 
 let checks = 0;
@@ -79,6 +91,9 @@ check(total(mobDrops('drowned', () => 0.5), IT_COPPER_INGOT) === 0, 'drowned no 
 }
 
 // 2. 近战伤害表
+check(mobMeleeDamage('guardian', 2) >= 4 && mobMeleeDamage('guardian', 3) === 6, 'guardian melee by difficulty (R10-B approx 3/4/6)');
+check(total(mobDrops('guardian', () => 0.999), IT_COPPER_INGOT) === 2, 'guardian drops 0-2 copper (prismarine shard substitute)');
+check(total(mobDrops('guardian', () => 0.999), IT_REDSTONE) === 1 && total(mobDrops('guardian', () => 0), IT_REDSTONE) === 0, 'guardian drops 0-1 redstone (crystal substitute)');
 check(mobMeleeDamage('husk') === mobMeleeDamage('zombie'), 'husk melee equals zombie');
 check(mobMeleeDamage('drowned') === mobMeleeDamage('zombie'), 'drowned melee equals zombie');
 check(mobMeleeDamage('stray') === mobMeleeDamage('skeleton'), 'stray melee equals skeleton');
@@ -96,5 +111,36 @@ check(ITEMS[IT_TIPPED_SLOWNESS_EXT]!.effects![0].seconds > ITEMS[IT_TIPPED_SLOWN
 check(ITEMS[IT_TIPPED_SLOWNESS_EXT] !== undefined && ITEMS[IT_TIPPED_SLOWNESS_IV] !== undefined,
   'tipped slowness ext/iv items exist');
 check(ITEMS[IT_TIPPED_SLOWNESS]?.name?.includes('缓慢') === true, 'tipped slowness item named 缓慢*箭');
+
+// 4b. R10-F/G 狐狸与蜜蜂：狐狸无掉落；蜜蜂 0-1 蜂蜜瓶；蜂蜜瓶物品（food 6 / kind honeyBottle）
+check(mobDrops('fox').length === 0, 'fox has no drops (official: none without held item)');
+check(total(mobDrops('bee', () => 0.999), IT_HONEY_BOTTLE) === 1 && total(mobDrops('bee', () => 0), IT_HONEY_BOTTLE) === 0,
+  'bee drops 0-1 honey bottle (boundary: official from beehive)');
+check(ITEMS[IT_HONEY_BOTTLE]?.kind === 'honeyBottle' && ITEMS[IT_HONEY_BOTTLE]?.food === 6,
+  'honey bottle: kind honeyBottle, food 6 (official Honey Bottle)');
+
+// 5. R10-D 滞留药水：六对映射、kind lingering、效果继承、不可酿造（无配方）
+{
+  check(LINGER_OF_SPLASH.length === 6, 'lingering: 6 splash pairs');
+  for (const [splash, linger] of LINGER_OF_SPLASH) {
+    const sp = ITEMS[splash], li = ITEMS[linger];
+    check(!!sp && !!li && typeof li.kind === 'string' && li.kind.startsWith('lingering'), `lingering ${linger} registered with lingering* kind`);
+    check(li && sp && JSON.stringify(li.effects) === JSON.stringify(sp.effects) && li.col === sp.col,
+      `lingering ${linger} inherits effects and color from splash`);
+  }
+  check(ITEMS[IT_LINGER_HEAL]?.name?.includes('滞留') === true, 'lingering heal named 滞留型治疗药水');
+  check(ITEMS[IT_LINGER_SPEED] !== undefined && ITEMS[IT_LINGER_POISON] !== undefined, 'lingering speed/poison exist');
+}
+
+// 6. R10-E 荆棘：注册表、上限、护甲位、费用区间、不与保护互斥（官方 Thorns 无互斥）
+{
+  const t = enchantDef(ENCH_THORNS);
+  check(!!t && t!.max === 3 && t!.kinds.length === 4, 'thorns: max III on 4 armor slots');
+  check(ENCHANTS.some(e => e.id === ENCH_THORNS && e.weight === 1), 'thorns weight 1 (official)');
+  check(enchantLevelForCost(ENCH_THORNS, 9) === 0 && enchantLevelForCost(ENCH_THORNS, 10) === 1
+    && enchantLevelForCost(ENCH_THORNS, 30) >= 2 && enchantLevelForCost(ENCH_THORNS, 50) === 3,
+    'thorns cost bands I 10-60 / II 30-80 / III 50-100');
+  check(ITEMS[IT_LINGER_HEAL] !== undefined, 'sanity: lingering items still present');
+}
 
 console.log(`BATCH9 CONTRACTS PASS: ${checks} checks`);

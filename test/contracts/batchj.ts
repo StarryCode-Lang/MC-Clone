@@ -68,7 +68,7 @@ function blockAtGen(x: number, y: number, z: number): number {
 }
 
 /* ============ 1. 版本（D48）============ */
-check(M.wg.WORLDGEN_VERSION === 14, 'WORLDGEN_VERSION at 14 (v14: mineshaft structure)');
+check(M.wg.WORLDGEN_VERSION === 16, 'WORLDGEN_VERSION at 16 (v16: witch hut structure)');
 
 /* ============ 2. 丛林神庙门控 ============ */
 M.wg.setWorldGenContext(1337, false); // 自然世界

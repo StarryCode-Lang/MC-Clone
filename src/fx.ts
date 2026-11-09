@@ -272,13 +272,15 @@ export function updateDrops(dt: number, now: number) {
 
 /* —— 箭矢/投掷物实体：抛物线飞行；箭造成伤害，雪球/鸡蛋/珍珠带专属效果 ——
  * 几何与材质共享，Mesh 池化（箭与投掷物形状不同，各自一套池）。 */
-type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash' | 'firework' | 'trident' | 'expBottle';
+type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash' | 'lingering' | 'firework' | 'trident' | 'expBottle';
 interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg: number; life: number; hostile?: boolean; kind?: ProjectileKind; kb?: number; fire?: number;
   /** D89 穿透：剩余可额外穿过的实体数（官方 Piercing：等级 + 1 个实体，命中一个扣 1）。 */
   pierce?: number;
   /** D89：本次射击已命中的生物集合（穿透与多重射击共享；官方：同一支穿透箭不能打同一生物两次，
    *  同一次多重射击对同一生物也只结算一次伤害 —— Java 伤害免疫）。 */
   hits?: Set<unknown>;
+  cloudT?: number;              // R10-D 滞留云剩余秒数（undefined = 未落地）
+  cloudTick?: number;           // R10-D 云效果重申计时
   /** D93：喷溅药水携带的物品 id（落地效果按 ITEMS[payload].effects 结算）；烟花无关。
    *  D106：药水箭复用同字段 —— 命中生物按 ITEMS[payload].effects 结算（剧毒落 poisonT，其余视觉爆散）。 */
   payload?: number;
@@ -300,6 +302,7 @@ const PROJ_MATS: Record<ProjectileKind, THREE.MeshBasicMaterial> = {
   egg: new THREE.MeshBasicMaterial({ color: 0xe8dcc8 }),
   pearl: new THREE.MeshBasicMaterial({ color: 0x2a8a7a }),
   potionSplash: new THREE.MeshBasicMaterial({ color: 0x4e9331 }),
+  lingering: new THREE.MeshBasicMaterial({ color: 0x58a86a, transparent: true, opacity: 0.92 }), // R10-D 滞留
   firework: new THREE.MeshBasicMaterial({ color: 0xe8e8f0 }),
   trident: new THREE.MeshBasicMaterial({ color: 0x3e7c56 }),
   expBottle: new THREE.MeshBasicMaterial({ color: 0x8fd44f }),
@@ -394,6 +397,31 @@ export function updateArrows(dt: number) {
     const a = arrows[i];
     const kind = a.kind || 'arrow';
     a.life -= dt;
+    if (kind === 'lingering' && a.cloudT !== undefined) {
+      // 滞留云（R10-D D289）：8s 内每 1s 对半径 2.5 内实体重申效果（官方 Lingering Potion 云近似）
+      a.cloudT -= dt;
+      a.cloudTick = (a.cloudTick ?? 1) - dt;
+      const cp = a.mesh.position;
+      if (a.cloudTick <= 0) {
+        a.cloudTick = 1;
+        const defs = a.payload !== undefined ? (ITEMS[a.payload]?.effects ?? []) : [];
+        for (const e of defs) {
+          if (e.id === 'poison') {
+            for (const o of mobs) {
+              if (o.dying !== undefined) continue;
+              const d2 = (o.pos.x - cp.x) ** 2 + (o.pos.y + 0.6 - cp.y) ** 2 + (o.pos.z - cp.z) ** 2;
+              if (d2 < 6.25) o.poisonT = Math.max(o.poisonT ?? 0, Math.min(12, e.seconds));
+            }
+          } else {
+            const d2p = (player.pos.x - cp.x) ** 2 + (player.pos.y + 0.9 - cp.y) ** 2 + (player.pos.z - cp.z) ** 2;
+            if (d2p < 6.25) addEffect(e.id, e.seconds, e.amp ?? 0);
+          }
+        }
+        burst(cp.x, cp.y + 0.25, cp.z, a.payload !== undefined ? (ITEMS[a.payload]?.col ?? 0x4e9331) : 0x4e9331);
+      }
+      if (a.cloudT <= 0) { releaseProjMesh(a.mesh); arrows.splice(i, 1); }
+      continue; // 云不参与物理与命中
+    }
     if (kind === 'firework') {
       // 烟花火箭（D93）：无重力推进上升 + 尾迹；life 尽 → 多色爆裂
       const fp = a.mesh.position;
@@ -486,6 +514,8 @@ export function updateArrows(dt: number) {
           }
         }
         playNoise(0.16, 'lowpass', 500, 0.14);
+      } else if (kind === 'lingering') {
+        a.cloudT = 8; a.cloudTick = 0.5; a.vx = 0; a.vy = 0; a.vz = 0; a.life = 99; // 落地成云（R10-D）
       } else if (kind === 'trident') {
         burst(p.x, p.y, p.z, 0x3e7c56);
         if ((a.loyalty ?? 0) > 0) {
@@ -495,6 +525,7 @@ export function updateArrows(dt: number) {
         }
       }
       if (kind === 'trident' && a.returning) continue; // 忠诚撞墙不消耗三叉戟
+      if (kind === 'lingering' && a.cloudT !== undefined) continue; // 滞留撞墙成云，不消耗
       if (kind === 'arrow' && !a.hostile && Math.random() < 1 / 3) {
         spawnDrop(p.x, p.y + 0.2, p.z, a.payload ?? IT_ARROW); // D125 官方箭矢可回收 1/3；D153 药水箭回收保真
       }
@@ -570,6 +601,9 @@ export function updateArrows(dt: number) {
           }
           // 官方 Piercing：命中后箭继续飞行，直到穿透余量用尽才被消耗
           if (a.pierce !== undefined && a.pierce > 0) { a.pierce--; continue; }
+        } else if (kind === 'lingering') {
+          a.cloudT = 8; a.cloudTick = 0.5; a.vx = 0; a.vy = 0; a.vz = 0; a.life = 99; // 命中生物成云（R10-D）
+          hit = false; break;
         } else if (kind === 'potionSplash' && a.hostile) {
           // 女巫喷溅（D36/D133）：命中玩家按 ITEMS[payload].effects 结算（剧毒/虚弱；官方投伤害/迟缓/剧毒，效果集替代）
           const dxp2 = player.pos.x - p.x, dyp2 = player.pos.y + 0.9 - p.y, dzp2 = player.pos.z - p.z;

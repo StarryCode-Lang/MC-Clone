@@ -7,7 +7,7 @@ import { H, SEA, curBright, dead, dayCount, dayTime, restT, _setRestT } from './
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
 import { DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SAND } from './blocks';
-import { biomeAt, citadelCenter, dungeonNear, heightAt, outpostCenter, villageNear, locateStructure } from './worldgen';
+import { biomeAt, citadelCenter, dungeonNear, heightAt, monumentCenter, outpostCenter, villageNear, witchHutCenter, locateStructure } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { getLightRaw } from './lighting';
 import { camera, scene } from './render';
@@ -40,7 +40,8 @@ import { achvBreed, achvDungeonFound, achvKill, achvGolemBuilt, achvPhantomKille
 import { explodeAt } from './explosion';
 import { bumpStat } from './stats';
 import { achvRide } from './achievements';
-import { ENCH_LOOTING, enchListLevel } from './enchants';
+import { armorSlots } from './armor';
+import { ENCH_LOOTING, ENCH_THORNS, enchListLevel } from './enchants';
 import { selIdx, slots } from './inventory';
 import { findPath } from './pathfind';
 import type { Vec3i } from './pathfind';
@@ -106,6 +107,8 @@ export interface Mob {
   fireAcc?: number;             // 燃烧伤害累计（每 0.5s 1 点）
   detourT?: number;             // 侧向绕障剩余时间（秒）；>0 时不按目标朝向行走
   doorT?: number;               // R9-I D275 困难难度破门进度（秒；官方 Zombie 破门 3s）
+  pollT?: number;               // R10-G 蜜蜂授粉计时
+  homeY?: number;               // R10-G 蜜蜂悬飞基准高度
   detourYaw?: number;           // 绕障方向
   path?: Vec3i[];               // A* 路径（被挡时计算，走到尽头或超时清空）
   pathI?: number;               // 当前路径点索引
@@ -156,7 +159,7 @@ let patrolT = 60; // D134 掠夺者巡逻队计时（秒）
  *  掠夺者 24、铁傀儡 100（官方各页信息框）。 */
 const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4,
   wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10, // R7-C 官方 Squid 10 HP
-  husk: 12, stray: 8, drowned: 12 }; // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）
+  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10 }; // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -221,7 +224,7 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
     // 敌对生物（D68–73 扩）：蜘蛛/幻翼/掠夺者夜间敌对；野生狼以敌对态（愤怒）生成，驯服后转友好
     hostile: type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch'
       || type === 'spider' || type === 'phantom' || type === 'pillager' || type === 'wolf'
-      || type === 'husk' || type === 'stray' || type === 'drowned', // R9-F D267 变体敌对
+      || type === 'husk' || type === 'stray' || type === 'drowned' || type === 'guardian', // R9-F D267 变体敌对 + R10-B 守卫者
     group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
@@ -1061,6 +1064,14 @@ export function updateMobs(dt: number) {
             // R9-F：尸壳/溺尸与僵尸同表（mobrules MELEE_DAMAGE）
             damage(mobMeleeDamage(m.type === 'zombie' ? 'zombie' : m.type, difficulty), 'causeZombie');
             if (m.type === 'husk' && difficulty >= 1) addEffect('hunger', [0, 7, 13, 21][Math.min(3, difficulty)], 0); // R9-F 官方 Husk：命中附加饥饿（7/13/21s 按档）
+            // R10-E D293 官方 Thorns：被近战命中时护甲荆棘反伤（15%×(级+1) 概率反弹 1–4 点；取四件最高级）
+            {
+              const thorns = armorSlots.reduce((a, sl) => Math.max(a, sl ? enchListLevel(sl.ench, ENCH_THORNS) : 0), 0);
+              if (thorns > 0 && Math.random() < 0.15 * (thorns + 1)) {
+                m.health -= 1 + Math.floor(Math.random() * 4);
+                if (m.health <= 0 && m.dying === undefined) killMob(m);
+              }
+            }
             const dl = Math.max(0.001, Math.hypot(dxp, dzp));
             player.vel.x += dxp / dl * 4; player.vel.z += dzp / dl * 4; player.vel.y = Math.max(player.vel.y, 3);
             sndMobAt('zombie', m.pos.x, m.pos.y + 1, m.pos.z, 0.9);
@@ -1328,6 +1339,15 @@ export function updateMobs(dt: number) {
           if (dpd > 0.6) m.yaw = Math.atan2(m.pos.x - player.pos.x, m.pos.z - player.pos.z);
         }
       }
+    } else if (m.type === 'bee') {
+      // 蜜蜂（R10-G D299）：随机水平游走 + 白天每 4s 授粉一株作物（官方 Bee fertilizes plants 近似）
+      m.aiState = 'wander';
+      m.timer = (m.timer ?? 0) - dt;
+      if (m.timer <= 0) { m.timer = 1 + Math.random() * 1.5; m.yaw = Math.random() * Math.PI * 2; m.moving = Math.random() < 0.7; }
+      m.pollT = (m.pollT ?? 2) - dt;
+      if (dayTime > 0 && dayTime < 12000 && m.pollT <= 0) { m.pollT = 4; (globalThis as { __pollinateOneCrop?: () => boolean }).__pollinateOneCrop?.(); }
+    } else if (m.type === 'fox' && dayTime > 1000 && dayTime < 11500) {
+      m.aiState = 'idle'; m.moving = false; // 官方 Fox：白天蜷睡（本项目站立不动近似）
     } else if (m.flee > 0) { m.flee -= dt; m.moving = true; m.aiState = 'flee'; }
     else if (m.timer <= 0) {
       m.aiState = Math.random() < 0.45 ? 'idle' : 'wander';
@@ -1340,6 +1360,10 @@ export function updateMobs(dt: number) {
     if (m.type === 'phantom') {
       // 幻翼（D72）：飞行——垂直速度由俯冲/盘旋 AI 直接写入 vel.y，不受重力/浮力影响。
       // 蛛网不困任何生物（mob 物理只判 isSolid，COBWEB 非实心），蜘蛛免疫蛛网因此天然成立。
+    } else if (m.type === 'bee') {
+      // 蜜蜂（R10-G）：悬飞——围绕生成高度 ±0.5 正弦浮动，不受重力影响
+      if (m.homeY === undefined) m.homeY = m.pos.y;
+      m.vel.y = (m.homeY + 0.6 + Math.sin((dayTime % 4000) * 0.02 + m.pos.x * 3.1) * 0.5 - m.pos.y) * 2.2;
     } else if (m.type === 'boat') {
       // 船（D39）：水面浮力（官方 Boat 漂浮）；离水正常重力
       const inW3 = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.1), Math.floor(m.pos.z)) === WATER;
@@ -1541,6 +1565,56 @@ export function updateMobs(dt: number) {
         const dm = spawnMobAt(x, z, 'drowned');
         dm.pos.y = SEA - 0.6; // 水面下悬浮；上浮/寻岸复用既有游泳逻辑
         dm.group.position.set(dm.pos.x, dm.pos.y, dm.pos.z);
+      }
+    }
+    // R10-F/G 狐狸与蜜蜂：狐狸夜行平原（上限 2，官方 Fox 为中立野兽——本项目被动近似）；
+    // 蜜蜂白天草地（上限 3，官方 Bee 平原花田）。
+    if (gameRules.doMobSpawning && (dayTime <= 1000 || dayTime >= 11500) && Math.random() < 0.12 && mobs.filter(m => m.type === 'fox').length < 2) {
+      const a = Math.random() * Math.PI * 2, d = 16 + Math.random() * 14;
+      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+      const h = heightAt(x, z);
+      if (h > SEA + 1 && getBlock(x, h, z) === GRASS && biomeAt(x, z) !== 'snow') spawnMobAt(x, z, 'fox');
+    }
+    if (gameRules.doMobSpawning && dayTime > 1000 && dayTime < 11000 && Math.random() < 0.2 && mobs.filter(m => m.type === 'bee').length < 3) {
+      const a = Math.random() * Math.PI * 2, d = 12 + Math.random() * 14;
+      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+      const h = heightAt(x, z);
+      if (h > SEA + 1 && getBlock(x, h, z) === GRASS) {
+        const bm = spawnMobAt(x, z, 'bee');
+        bm.pos.y = h + 2.2; bm.homeY = h + 2.2;
+        bm.group.position.set(bm.pos.x, bm.pos.y, bm.pos.z);
+      }
+    }
+    // R10-C 女巫小屋栖息：玩家在小屋 32 格内时补充生成女巫（上限 2；官方 Witch Hut 内伊999 生成近似）
+    if (gameRules.doMobSpawning && hostileSpawnAllowed() && Math.random() < 0.25 && mobs.filter(m => m.type === 'witch').length < 2) {
+      const r0wx = Math.floor(player.pos.x / 128), r0wz = Math.floor(player.pos.z / 128);
+      let wc: { x: number; z: number; [k: string]: number } | null = null;
+      for (let dz = -1; dz <= 1 && !wc; dz++) for (let dx = -1; dx <= 1 && !wc; dx++) {
+        const c = witchHutCenter(r0wx + dx, r0wz + dz);
+        if (c && Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < 32) wc = c;
+      }
+      if (wc) {
+        const wx2 = wc.x + ((Math.random() * 5) | 0) - 2, wz2 = wc.z + ((Math.random() * 5) | 0) - 2;
+        const wh2 = heightAt(wx2, wz2);
+        if (wh2 > SEA + 1 && !isSolid(getBlock(wx2, wh2 + 1, wz2))) spawnMobAt(wx2, wz2, 'witch');
+      }
+    }
+    // R10-B 官方 Guardian：海底神殿守卫——玩家在神殿 48 格内时在神殿区水域生成（上限 3）
+    if (gameRules.doMobSpawning && hostileSpawnAllowed() && mobs.filter(m => m.type === 'guardian').length < 3 && Math.random() < 0.35) {
+      const r0mx = Math.floor(player.pos.x / 160), r0mz = Math.floor(player.pos.z / 160);
+      let mc: { x: number; z: number; [k: string]: number } | null = null;
+      for (let dz = -1; dz <= 1 && !mc; dz++) for (let dx = -1; dx <= 1 && !mc; dx++) {
+        const c = monumentCenter(r0mx + dx, r0mz + dz);
+        if (c && Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < 48) mc = c;
+      }
+      if (mc) {
+        const gx = mc.x + ((Math.random() * 17) | 0) - 8, gz = mc.z + ((Math.random() * 17) | 0) - 8;
+        const gy = SEA - 2 - ((Math.random() * 4) | 0);
+        if (getBlock(gx, gy, gz) === WATER && getBlock(gx, gy + 1, gz) === WATER) {
+          const gm = spawnMobAt(gx, gz, 'guardian');
+          gm.pos.y = gy + 0.5;
+          gm.group.position.set(gm.pos.x, gm.pos.y, gm.pos.z);
+        }
       }
     }
     const animalCount = mobs.filter(m => m.type !== 'villager' && !m.hostile).length;

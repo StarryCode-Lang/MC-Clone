@@ -7,7 +7,7 @@
  */
 import { markSaveDirty } from './savedata';
 import {
-  CRAFTING_TABLE, FURNACE, IT_AXE_I, IT_BREAD, IT_CAKE, IT_DIAMOND, IT_IRON_INGOT, IT_LEATHER,
+  BOOKSHELF, CRAFTING_TABLE, FURNACE, IT_AXE_I, IT_BREAD, IT_CAKE, IT_DIAMOND, IT_IRON_INGOT, IT_LEATHER,
   IT_PICK_I, IT_PICK_S, IT_SHOVEL_I, LOG,
 } from './blocks';
 
@@ -53,6 +53,8 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'bakeBread', zh: '烤面包', en: 'Bake Bread' },      // 用小麦合成面包
   { id: 'theLie', zh: '谎言', en: 'The Lie' },              // 烤蛋糕
   { id: 'sniperDuel', zh: '狙击手对决', en: 'Sniper Duel' }, // 50 格外一箭击杀骷髅
+  { id: 'librarian', zh: '图书管理员', en: 'Librarian' },   // R10-I 合成书架（官方老版 Librarian）
+  { id: 'overkill', zh: '致命一击', en: 'Overkill' },       // R10-I 单击 ≥9 颗心（18 点，官方 Overkill）
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -88,9 +90,12 @@ export function achvCraft(type: number): void {
   else if (type === IT_PICK_I || type === IT_AXE_I || type === IT_SHOVEL_I) unlock('moarTools');
   else if (type === IT_BREAD) unlock('bakeBread');
   else if (type === IT_CAKE) unlock('theLie');
+  else if (type === BOOKSHELF) unlock('librarian'); // R10-I D303 官方 Librarian：合成书架
 }
 /** R9-H D273 狙击手对决：50 格外一箭击杀骷髅（fx 箭命中致死处调用）。 */
 export function achvSniper(): void { unlock('sniperDuel'); }
+/** R10-I D303 致命一击：单击 ≥18 点（官方 Overkill：9 颗心）。 */
+export function achvOverkill(): void { unlock('overkill'); }
 /** 击杀生物（entities.killMob 调用）。 */
 export function achvKill(type: string): void {
   if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch') unlock('monsterHunter');

@@ -280,6 +280,17 @@ export function forceCropGrowth(): number {
   }
   return grown;
 }
+(globalThis as Record<string, unknown>).__pollinateOneCrop = pollinateOneCrop;
+/** R10-G D299 蜜蜂授粉：随机催熟一株已跟踪作物（force 路径，骨粉同族）；无作物返回 false。 */
+export function pollinateOneCrop(): boolean {
+  if (cropDirty) { cropArr = Array.from(crops); cropDirty = false; }
+  if (cropArr.length === 0) return false;
+  const k = cropArr[(Math.random() * cropArr.length) | 0];
+  const [x, y, z] = unpack(k);
+  const before = getBlock(x, y, z);
+  tickCrop(x, y, z, true);
+  return getBlock(x, y, z) !== before;
+}
 /** 骨粉催熟（interaction.ts 调用）：随机推进 2-5 个阶段，到 7 为止（官方：bone meal +2..5）。
  *  甜菜根的阶段钳制由 cropOfStage 分族完成（对 3 阶段甜菜根再喂骨粉停在成熟 ID）。 */
 export function bonemealAdvance(stage: number): number {
