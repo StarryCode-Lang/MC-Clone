@@ -5,28 +5,28 @@
       "x": 183.2,
       "y": 345,
       "z": 542.5,
-      "fps": 71.8248464433257,
+      "fps": 73.70885004200457,
       "p50Ms": 11.100000000000364,
-      "p95Ms": 33.30000000000018,
-      "p99Ms": 44.399999999999636,
+      "p95Ms": 22.300000000000182,
+      "p99Ms": 33.399999999999636,
       "longFrames": 0,
-      "worstMs": 44.5,
+      "worstMs": 33.399999999999636,
       "coreMissing": 0,
-      "chunks": 917,
+      "chunks": 930,
       "proxy": {
-        "total": 2602,
+        "total": 2600,
         "near": 0,
         "overlaps": 0,
         "overlapsNear": 0
       },
-      "calls": 163,
-      "triangles": 255789,
-      "geometries": 134,
+      "calls": 164,
+      "triangles": 259363,
+      "geometries": 135,
       "textures": 4,
-      "objects": 425,
+      "objects": 431,
       "memory": {
-        "usedJSHeapSize": 277690492,
-        "totalJSHeapSize": 330285516,
+        "usedJSHeapSize": 295811234,
+        "totalJSHeapSize": 342036850,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -44,14 +44,14 @@
           "light": 0
         },
         "maps": {
-          "meshVer": 58,
+          "meshVer": 64,
           "inflightGen": 0,
           "meshQueued": 0,
           "cver": [
-            89,
-            126,
-            113,
-            106
+            111,
+            106,
+            122,
+            111
           ],
           "requests": [
             0,
@@ -67,30 +67,30 @@
           ]
         },
         "stats": {
-          "gen": 756,
-          "mesh": 71,
-          "dropped": 8,
-          "stale": 8,
-          "transferBytes": 74386432,
-          "transferBuffers": 732,
+          "gen": 760,
+          "mesh": 77,
+          "dropped": 2,
+          "stale": 2,
+          "transferBytes": 76981248,
+          "transferBuffers": 768,
           "dispatches": {
-            "gen": 764,
-            "mesh": 71,
-            "light": 14
+            "gen": 762,
+            "mesh": 77,
+            "light": 13
           }
         },
         "terrainMeshes": {
           "pooled": 0,
           "reuses": 0,
-          "creates": 407
+          "creates": 413
         }
       },
       "cache": {
-        "stored": 605,
-        "pending": 27,
-        "bytesEst": 1341552,
+        "stored": 625,
+        "pending": 24,
+        "bytesEst": 1379140,
         "evictions": 0,
-        "lastAccessTracked": 774,
+        "lastAccessTracked": 772,
         "maxEntries": 20000
       },
       "meshPool": {
@@ -110,28 +110,28 @@
       "x": -183.2,
       "y": 345,
       "z": 542.5,
-      "fps": 75.71229328551503,
+      "fps": 76.08155146693187,
       "p50Ms": 11.100000000000364,
-      "p95Ms": 22.299999999999272,
-      "p99Ms": 33.399999999999636,
+      "p95Ms": 22.200000000000728,
+      "p99Ms": 33.20000000000073,
       "longFrames": 0,
-      "worstMs": 33.400000000001455,
+      "worstMs": 33.399999999999636,
       "coreMissing": 0,
-      "chunks": 2180,
+      "chunks": 2089,
       "proxy": {
-        "total": 3653,
+        "total": 3651,
         "near": 0,
         "overlaps": 0,
         "overlapsNear": 0
       },
-      "calls": 225,
-      "triangles": 334459,
-      "geometries": 214,
+      "calls": 226,
+      "triangles": 338051,
+      "geometries": 215,
       "textures": 4,
-      "objects": 620,
+      "objects": 628,
       "memory": {
-        "usedJSHeapSize": 373453658,
-        "totalJSHeapSize": 442695086,
+        "usedJSHeapSize": 365390600,
+        "totalJSHeapSize": 425406344,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
@@ -140,18 +140,18 @@
         "workerInflight": [
           0,
           0,
-          1,
+          0,
           0
         ],
         "queues": {
           "gen": 0,
-          "mesh": 9,
+          "mesh": 7,
           "light": 0
         },
         "maps": {
-          "meshVer": 113,
-          "inflightGen": 1,
-          "meshQueued": 9,
+          "meshVer": 121,
+          "inflightGen": 0,
+          "meshQueued": 7,
           "cver": [
             160,
             160,
@@ -161,41 +161,41 @@
           "requests": [
             0,
             0,
-            1,
+            0,
             0
           ],
           "pending": [
             0,
             0,
-            1,
+            0,
             0
           ]
         },
         "stats": {
-          "gen": 1868,
-          "mesh": 137,
-          "dropped": 8,
-          "stale": 8,
-          "transferBytes": 134222336,
-          "transferBuffers": 1409,
+          "gen": 1772,
+          "mesh": 143,
+          "dropped": 4,
+          "stale": 4,
+          "transferBytes": 137074688,
+          "transferBuffers": 1454,
           "dispatches": {
-            "gen": 1877,
-            "mesh": 137,
-            "light": 25
+            "gen": 1776,
+            "mesh": 143,
+            "light": 22
           }
         },
         "terrainMeshes": {
           "pooled": 0,
           "reuses": 28,
-          "creates": 602
+          "creates": 610
         }
       },
       "cache": {
-        "stored": 1903,
-        "pending": 29,
-        "bytesEst": 3704752,
+        "stored": 1849,
+        "pending": 23,
+        "bytesEst": 3615365,
         "evictions": 0,
-        "lastAccessTracked": 2042,
+        "lastAccessTracked": 1963,
         "maxEntries": 20000
       },
       "meshPool": {
@@ -215,48 +215,48 @@
       "x": -372.2,
       "y": 440.7,
       "z": 710.7,
-      "fps": 79.84828825208302,
-      "p50Ms": 11.100000000000364,
+      "fps": 81.63265306074007,
+      "p50Ms": 11.100000000002183,
       "p95Ms": 22.200000000000728,
       "p99Ms": 22.30000000000109,
       "longFrames": 0,
-      "worstMs": 33.20000000000073,
+      "worstMs": 33.29999999999927,
       "coreMissing": 0,
-      "chunks": 2933,
+      "chunks": 3188,
       "proxy": {
-        "total": 3294,
+        "total": 3277,
         "near": 0,
         "overlaps": 0,
         "overlapsNear": 0
       },
-      "calls": 129,
-      "triangles": 134599,
-      "geometries": 212,
+      "calls": 119,
+      "triangles": 176271,
+      "geometries": 207,
       "textures": 4,
-      "objects": 770,
+      "objects": 707,
       "memory": {
-        "usedJSHeapSize": 330155291,
-        "totalJSHeapSize": 403180335,
+        "usedJSHeapSize": 373846730,
+        "totalJSHeapSize": 448556094,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
       "stream": {
         "workers": 4,
         "workerInflight": [
-          2,
-          3,
-          3,
-          2
+          1,
+          1,
+          1,
+          1
         ],
         "queues": {
           "gen": 0,
-          "mesh": 19,
+          "mesh": 18,
           "light": 0
         },
         "maps": {
-          "meshVer": 162,
-          "inflightGen": 10,
-          "meshQueued": 19,
+          "meshVer": 171,
+          "inflightGen": 4,
+          "meshQueued": 18,
           "cver": [
             160,
             160,
@@ -264,50 +264,50 @@
             160
           ],
           "requests": [
-            2,
-            3,
-            3,
-            2
+            1,
+            1,
+            1,
+            1
           ],
           "pending": [
-            2,
-            3,
-            3,
-            2
+            1,
+            1,
+            1,
+            1
           ]
         },
         "stats": {
-          "gen": 2618,
-          "mesh": 186,
-          "dropped": 8,
-          "stale": 8,
-          "transferBytes": 179749376,
-          "transferBuffers": 2041,
+          "gen": 2860,
+          "mesh": 194,
+          "dropped": 4,
+          "stale": 4,
+          "transferBytes": 180592896,
+          "transferBuffers": 2046,
           "dispatches": {
-            "gen": 2636,
-            "mesh": 186,
-            "light": 25
+            "gen": 2868,
+            "mesh": 194,
+            "light": 23
           }
         },
         "terrainMeshes": {
-          "pooled": 8,
-          "reuses": 81,
-          "creates": 760
+          "pooled": 98,
+          "reuses": 67,
+          "creates": 787
         }
       },
       "cache": {
-        "stored": 2862,
-        "pending": 23,
-        "bytesEst": 5344649,
+        "stored": 3108,
+        "pending": 30,
+        "bytesEst": 5749781,
         "evictions": 0,
-        "lastAccessTracked": 2944,
+        "lastAccessTracked": 3189,
         "maxEntries": 20000
       },
       "meshPool": {
         "acq": 2916,
-        "hit": 28,
-        "rel": 32,
-        "drop": 4
+        "hit": 0,
+        "rel": 36,
+        "drop": 378
       },
       "meshFallback": {
         "wasmFail": 0,
@@ -320,48 +320,48 @@
       "x": -372.2,
       "y": 233.2,
       "z": 710.7,
-      "fps": 69.87771400008333,
-      "p50Ms": 11.100000000002183,
-      "p95Ms": 22.30000000000291,
-      "p99Ms": 33.30000000000291,
+      "fps": 72.02463739288504,
+      "p50Ms": 11.19999999999709,
+      "p95Ms": 22.299999999999272,
+      "p99Ms": 33.29999999999927,
       "longFrames": 0,
-      "worstMs": 44.400000000001455,
+      "worstMs": 33.400000000001455,
       "coreMissing": 0,
-      "chunks": 4046,
+      "chunks": 4276,
       "proxy": {
-        "total": 3240,
+        "total": 3218,
         "near": 0,
         "overlaps": 0,
         "overlapsNear": 0
       },
-      "calls": 304,
-      "triangles": 844739,
-      "geometries": 306,
+      "calls": 313,
+      "triangles": 879961,
+      "geometries": 316,
       "textures": 4,
-      "objects": 637,
+      "objects": 649,
       "memory": {
-        "usedJSHeapSize": 483345742,
-        "totalJSHeapSize": 522559398,
+        "usedJSHeapSize": 463676776,
+        "totalJSHeapSize": 531125876,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
       "stream": {
         "workers": 4,
         "workerInflight": [
-          2,
-          0,
-          0,
-          2
+          1,
+          1,
+          1,
+          1
         ],
         "queues": {
           "gen": 0,
-          "mesh": 19,
+          "mesh": 18,
           "light": 0
         },
         "maps": {
-          "meshVer": 162,
+          "meshVer": 171,
           "inflightGen": 4,
-          "meshQueued": 19,
+          "meshQueued": 18,
           "cver": [
             160,
             160,
@@ -369,50 +369,50 @@
             160
           ],
           "requests": [
-            2,
-            0,
-            0,
-            2
+            1,
+            1,
+            1,
+            1
           ],
           "pending": [
-            2,
-            0,
-            0,
-            2
+            1,
+            1,
+            1,
+            1
           ]
         },
         "stats": {
-          "gen": 3731,
-          "mesh": 186,
-          "dropped": 8,
-          "stale": 8,
-          "transferBytes": 179749376,
-          "transferBuffers": 2041,
+          "gen": 3948,
+          "mesh": 194,
+          "dropped": 4,
+          "stale": 4,
+          "transferBytes": 180592896,
+          "transferBuffers": 2046,
           "dispatches": {
-            "gen": 3743,
-            "mesh": 186,
-            "light": 25
+            "gen": 3956,
+            "mesh": 194,
+            "light": 23
           }
         },
         "terrainMeshes": {
-          "pooled": 141,
-          "reuses": 96,
-          "creates": 760
+          "pooled": 156,
+          "reuses": 80,
+          "creates": 787
         }
       },
       "cache": {
-        "stored": 3957,
+        "stored": 4194,
         "pending": 28,
-        "bytesEst": 7153848,
+        "bytesEst": 7619861,
         "evictions": 0,
-        "lastAccessTracked": 4055,
+        "lastAccessTracked": 4277,
         "maxEntries": 20000
       },
       "meshPool": {
         "acq": 2916,
-        "hit": 28,
-        "rel": 67,
-        "drop": 533
+        "hit": 0,
+        "rel": 39,
+        "drop": 567
       },
       "meshFallback": {
         "wasmFail": 0,
@@ -425,48 +425,48 @@
       "x": 69.2,
       "y": 152.3,
       "z": 736.5,
-      "fps": 59.96701813984435,
+      "fps": 64.47098805508702,
       "p50Ms": 11.200000000000728,
-      "p95Ms": 33.30000000000291,
-      "p99Ms": 44.400000000001455,
+      "p95Ms": 33.29999999999927,
+      "p99Ms": 33.400000000001455,
       "longFrames": 0,
-      "worstMs": 44.5,
+      "worstMs": 33.400000000001455,
       "coreMissing": 0,
-      "chunks": 4674,
+      "chunks": 5067,
       "proxy": {
-        "total": 2425,
+        "total": 2423,
         "near": 0,
         "overlaps": 0,
         "overlapsNear": 0
       },
-      "calls": 288,
-      "triangles": 807385,
-      "geometries": 300,
+      "calls": 292,
+      "triangles": 812783,
+      "geometries": 308,
       "textures": 4,
-      "objects": 840,
+      "objects": 848,
       "memory": {
-        "usedJSHeapSize": 400143564,
-        "totalJSHeapSize": 457296056,
+        "usedJSHeapSize": 464024442,
+        "totalJSHeapSize": 548156798,
         "jsHeapSizeLimit": 4395630592
       },
       "wasmBytes": 38010880,
       "stream": {
         "workers": 4,
         "workerInflight": [
-          0,
-          0,
-          0,
-          0
+          4,
+          3,
+          4,
+          4
         ],
         "queues": {
           "gen": 0,
-          "mesh": 25,
+          "mesh": 28,
           "light": 0
         },
         "maps": {
-          "meshVer": 205,
-          "inflightGen": 0,
-          "meshQueued": 25,
+          "meshVer": 211,
+          "inflightGen": 15,
+          "meshQueued": 28,
           "cver": [
             160,
             160,
@@ -474,50 +474,50 @@
             160
           ],
           "requests": [
-            0,
-            0,
-            0,
-            0
+            4,
+            3,
+            4,
+            4
           ],
           "pending": [
-            0,
-            0,
-            0,
-            0
+            4,
+            3,
+            4,
+            4
           ]
         },
         "stats": {
-          "gen": 4359,
-          "mesh": 229,
-          "dropped": 8,
-          "stale": 8,
-          "transferBytes": 220329984,
-          "transferBuffers": 2604,
+          "gen": 4763,
+          "mesh": 234,
+          "dropped": 4,
+          "stale": 4,
+          "transferBytes": 219086592,
+          "transferBuffers": 2584,
           "dispatches": {
-            "gen": 4367,
-            "mesh": 229,
-            "light": 25
+            "gen": 4782,
+            "mesh": 234,
+            "light": 23
           }
         },
         "terrainMeshes": {
-          "pooled": 1,
+          "pooled": 0,
           "reuses": 267,
-          "creates": 823
+          "creates": 830
         }
       },
       "cache": {
-        "stored": 4606,
-        "pending": 11,
-        "bytesEst": 8467226,
+        "stored": 5043,
+        "pending": 28,
+        "bytesEst": 9264531,
         "evictions": 0,
-        "lastAccessTracked": 4686,
+        "lastAccessTracked": 5113,
         "maxEntries": 20000
       },
       "meshPool": {
         "acq": 3888,
-        "hit": 61,
-        "rel": 67,
-        "drop": 533
+        "hit": 33,
+        "rel": 39,
+        "drop": 567
       },
       "meshFallback": {
         "wasmFail": 0,
@@ -527,7 +527,7 @@
     }
   ],
   "errors": [],
-  "commitSha": "d9174ce4280546f352463f501566526327cca6ef",
+  "commitSha": "2983f4d22ab3ad740bdf089791b8d255efdce310",
   "worktreeDirty": true,
   "wasmSha": "bddc8408fd6f2d58f5f7b4a9e590060c66fc71c177ede8cb1930c3128cbb0e2f"
 }
