@@ -21,7 +21,7 @@
         "expected": 7922,
         "actual": 7922
       },
-      "covered": 500,
+      "covered": 515,
       "faces": 24653,
       "coreMissing": 0,
       "backend": "webgl2",
@@ -35,10 +35,10 @@
         "frames": 120,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 2534,
+        "transitioned": 2542,
         "gapSamples": []
       },
-      "commitSha": "c446ec9ce295d0962b9e5b2a91be288cd6f4ccf1",
+      "commitSha": "d9174ce4280546f352463f501566526327cca6ef",
       "worktreeDirty": true,
       "wasmSha": "bddc8408fd6f2d58f5f7b4a9e590060c66fc71c177ede8cb1930c3128cbb0e2f"
     },
@@ -64,7 +64,7 @@
         "skipped": true,
         "backend": "js"
       },
-      "covered": 500,
+      "covered": 515,
       "faces": 0,
       "coreMissing": 0,
       "backend": "webgl2",
@@ -78,10 +78,10 @@
         "frames": 120,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 2211,
+        "transitioned": 2220,
         "gapSamples": []
       },
-      "commitSha": "c446ec9ce295d0962b9e5b2a91be288cd6f4ccf1",
+      "commitSha": "d9174ce4280546f352463f501566526327cca6ef",
       "worktreeDirty": true,
       "wasmSha": "bddc8408fd6f2d58f5f7b4a9e590060c66fc71c177ede8cb1930c3128cbb0e2f"
     },
@@ -106,7 +106,7 @@
         "expected": 7922,
         "actual": 7922
       },
-      "covered": 500,
+      "covered": 515,
       "faces": 24653,
       "coreMissing": 0,
       "backend": "webgl2",
@@ -120,10 +120,10 @@
         "frames": 120,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 2536,
+        "transitioned": 2545,
         "gapSamples": []
       },
-      "commitSha": "c446ec9ce295d0962b9e5b2a91be288cd6f4ccf1",
+      "commitSha": "d9174ce4280546f352463f501566526327cca6ef",
       "worktreeDirty": true,
       "wasmSha": "bddc8408fd6f2d58f5f7b4a9e590060c66fc71c177ede8cb1930c3128cbb0e2f"
     },
@@ -148,11 +148,11 @@
         "expected": 7922,
         "actual": 7922
       },
-      "covered": 500,
+      "covered": 515,
       "faces": 24653,
       "coreMissing": 0,
       "backend": "webgpu",
-      "chunks": 137,
+      "chunks": 132,
       "fallback": {
         "wasmFail": 0,
         "jsFallback": 0,
@@ -162,10 +162,10 @@
         "frames": 120,
         "forcedHidden": 0,
         "handoffGaps": 0,
-        "transitioned": 2530,
+        "transitioned": 2524,
         "gapSamples": []
       },
-      "commitSha": "c446ec9ce295d0962b9e5b2a91be288cd6f4ccf1",
+      "commitSha": "d9174ce4280546f352463f501566526327cca6ef",
       "worktreeDirty": true,
       "wasmSha": "bddc8408fd6f2d58f5f7b4a9e590060c66fc71c177ede8cb1930c3128cbb0e2f"
     }
