@@ -9,6 +9,9 @@ export interface Chunk {
   cz: number;
   /** 方块数据 16*16*H；被远景内存管理释放后为 null（编辑记录保留在 chunkEdits） */
   data: Uint8Array | null;
+  /** 扩展方块旁表（D463）：cellIdx → 方块 ID（仅 >255 的方块；u8 数据区这些格为 AIR）。
+   *  不进区块网格（专用池化渲染，同画/箱盖模式）；重建时由 chunkEdits 回放恢复。 */
+  ext?: Map<number, number> | null;
   /** 光照解 256*(maxY+2)；未补光 / 被释放时为 null */
   light: Uint8Array | null;
   /** 主线程网格（THREE.Mesh）与 worker 网格结果；只暴露区块生命周期实际需要的最小接口。 */

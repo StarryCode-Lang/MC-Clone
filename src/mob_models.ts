@@ -280,6 +280,12 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, head, 0.4, 0.4, 0.4, 0xd88a2a, 0, 0.2, 0);
     g.add(head);
     mm.head = head;
+  } else if (type === 'minecart') {
+    // 矿车（D472）：车斗 + 两对轮（近似官方 Minecart）
+    mobBox(mm, g, 0.9, 0.4, 0.62, 0x9a9aa2, 0, 0.36, 0);
+    mobBox(mm, g, 0.7, 0.08, 0.42, 0x6a6a72, 0, 0.6, 0);
+    mobBox(mm, g, 0.12, 0.24, 0.1, 0x3d3d42, -0.3, 0.12, 0.3);
+    mobBox(mm, g, 0.12, 0.24, 0.1, 0x3d3d42, 0.3, 0.12, 0.3);
   } else if (type === 'boat') {
     // 船（D39）：敞口船体（三段盒近似）
     mobBox(mm, g, 1.25, 0.32, 0.65, 0x8a5a2a, 0, 0.16, 0);

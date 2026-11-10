@@ -29,6 +29,7 @@ const entryPath = path.join(tmpDir, 'redstone_contracts_entry.ts');
 writeFileSync(entryPath, `
 export * from '../../src/redstone_rules';
 export * from '../../src/tripwire_rules';
+export * from '../../src/rail_rules';
 export { BLOCKS, REDSTONE_BLOCK, IT_REPEATER, IT_COMPARATOR, IT_REDSTONE } from '../../src/blocks';
 `);
 
@@ -492,6 +493,43 @@ check(R.NEIGHBORS.length === 6, '6-neighbour propagation');
   // 钩激活 = 电源（rsSourcePower 15）
   check(bt.rsSourcePower(bt.tripwireHookId(0, true)) === 15, 'active hook is a 15 source');
   check(bt.rsSourcePower(bt.tripwireHookId(0, false)) === 0, 'idle hook is not a source');
+}
+
+
+/* —— 红石 IV（D466）：铁轨（官方 /w/Rail 等，2026-11-11 实抓）——
+ * 1. ID 段 329-342（扩展方块，物品带 300-328 不重叠）；2. 形状推导（直线/弯轨）；
+ * 3. 重排保通断；4. 矿车出口方向（直线直行、弯轨转弯）。 */
+{
+  const TW = bt as unknown as Record<string, any>;
+  check(bt.RAIL_X === 329 && bt.RAIL_Z === 330 && bt.RAIL_NX === 331 && bt.RAIL_SW === 334
+    && bt.PRAIL_X_OFF === 335 && bt.PRAIL_Z_ON === 338 && bt.DRAIL_X_OFF === 339 && bt.DRAIL_Z_ON === 342,
+    'rail ids 329-342 (above item band 300-328)');
+  check(TW.isRailFamily(bt.RAIL_X) && TW.isRailFamily(bt.DRAIL_Z_ON) && !TW.isRailFamily(bt.OBSERVER_ON), 'isRailFamily range');
+  check(TW.isPrail(bt.PRAIL_X_ON) && !TW.isPrail(bt.RAIL_X) && TW.isDrail(bt.DRAIL_X_OFF) && !TW.isDrail(bt.PRAIL_X_ON), 'family predicates');
+  check(TW.prailOn(bt.PRAIL_X_ON) && !TW.prailOn(bt.PRAIL_X_OFF) && TW.drailOn(bt.DRAIL_Z_ON) && !TW.drailOn(bt.DRAIL_Z_OFF), 'on-state predicates');
+  check(bt.rsSourcePower(bt.DRAIL_X_ON) === 15 && bt.rsSourcePower(bt.DRAIL_X_OFF) === 0, 'detector rail on = source 15');
+  check(bt.railAxisOf(bt.RAIL_X) === 0 && bt.railAxisOf(bt.RAIL_Z) === 1 && bt.railAxisOf(bt.RAIL_NX) === -1, 'rail axis helper');
+
+  // 形状推导：两垂直连接 → 弯轨；两相反 → 直线；无/单连接 → 直线
+  const L = (e: boolean, w: boolean, s: boolean, n: boolean) => ({ e, w, s, n });
+  check(R.railShapeOf(L(true, false, false, false), bt.RAIL_X) === bt.RAIL_X, 'single east → straight x');
+  check(R.railShapeOf(L(true, true, false, false), bt.RAIL_X) === bt.RAIL_X, 'east+west → straight x');
+  check(R.railShapeOf(L(false, false, true, true), bt.RAIL_X) === bt.RAIL_Z, 'north+south → straight z');
+  check(R.railShapeOf(L(true, false, false, true), bt.RAIL_X) === bt.RAIL_NX, 'north+east → curve NE');
+  check(R.railShapeOf(L(false, true, false, true), bt.RAIL_X) === bt.RAIL_NW, 'north+west → curve NW');
+  check(R.railShapeOf(L(true, false, true, false), bt.RAIL_X) === bt.RAIL_SX, 'south+east → curve SE');
+  check(R.railShapeOf(L(false, true, true, false), bt.RAIL_X) === bt.RAIL_SW, 'south+west → curve SW');
+  // 重排：保族保通断
+  check(R.railRetarget(bt.RAIL_X, L(false, false, true, true)) === bt.RAIL_Z, 'rail retarget straight z');
+  check(R.railRetarget(bt.PRAIL_X_ON, L(false, false, true, true)) === bt.PRAIL_Z_ON, 'powered retarget keeps ON + axis');
+  check(R.railRetarget(bt.DRAIL_Z_OFF, L(true, false, false, false)) === bt.DRAIL_X_OFF, 'detector retarget keeps OFF + axis');
+  check(R.railRetarget(bt.RAIL_NX, L(true, true, false, false)) === bt.RAIL_X, 'curve → straight when connections change');
+  // 出口方向：直线直行、弯轨转向
+  check(R.railExitDir(bt.RAIL_X, [1, 0])[0] === 1, 'straight x: entering eastward exits eastward');
+  check(R.railExitDir(bt.RAIL_Z, [1, 0]) === null || R.railExitDir(bt.RAIL_Z, [1, 0])[0] === 0, 'straight z does not accept eastward entry');
+  check(R.railExitDir(bt.RAIL_NX, [0, 1])[0] === 1, 'curve NE: entering from south → exits east');
+  check(R.railExitDir(bt.RAIL_NX, [-1, 0])[1] === -1, 'curve NE: entering from east → exits north');
+  check(R.railExitDir(bt.RAIL_X, [0, 1]) === null, 'straight x: perpendicular entry invalid');
 }
 
 try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }

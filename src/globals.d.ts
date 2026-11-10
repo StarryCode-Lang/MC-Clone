@@ -76,6 +76,7 @@ declare global {
     __mcMeshFallback?: { wasmFail: number; jsFallback: number; warned: boolean };
     __mcRedstone?: { updates: number; changes: number; passes: number; overflow: number; oscillations: number };
     __mcTripwire?: { scans: number; activations: number; pulses: number };
+    __mcRails?: { cells: number; reshapes: number; detectorTicks: number };
     __MCC_TOUCH__?: TouchDebugSurface;
   }
 
@@ -127,6 +128,7 @@ declare global {
   var __mcMeshFallback: { wasmFail: number; jsFallback: number; warned: boolean } | undefined;
   var __mcRedstone: { updates: number; changes: number; passes: number; overflow: number; oscillations: number } | undefined;
   var __mcTripwire: { scans: number; activations: number; pulses: number } | undefined;
+  var __mcRails: { cells: number; reshapes: number; detectorTicks: number } | undefined;
   var __PARITY_RESULT: unknown;
 }
 

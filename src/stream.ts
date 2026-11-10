@@ -9,7 +9,7 @@ import { FANTASY_WORLD } from './config';
  * - genDone 泵的补光+网格上限自适应：按泵调用间隔的帧时长 EMA 在 [1,6] 间缩放（60fps ≈ 基准值）
  * - 传输全部走 transferable（零拷贝移交）
  */
-import { chunks, ckey, chunkEdits, getChunk } from './world';
+import { applyChunkEdits, chunks, ckey, chunkEdits, getChunk } from './world';
 import { terrainMeshPoolStats } from './mesh_pool';
 import type { Chunk } from './chunktypes';
 import { buildChunkMesh, markFarDirty, NEAR_R, applyMeshResult } from './mesher';
@@ -314,10 +314,9 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
       maxY: m.maxY, tops: new Int16Array(m.tops), topType: new Uint8Array(m.topType),
       bots: new Int16Array(m.bots), botType: new Uint8Array(m.botType),
       lodFar: false, dataFreed: false, meshVer: 0, emitters: [] };
-    // 玩家编辑回放（数据释放重建同路径）
-    const em = chunkEdits.get(key);
-    if (em) for (const [i, t] of em) chunkData[i] = t;
-    if (em) computeTops(c);
+    // 玩家编辑回放（数据释放重建同路径；ext 感知——>255 方块进旁表，D463）
+    applyChunkEdits(c);
+    computeTops(c);
     chunks.set(key, c);
     // gen 的 transferable 已移交主线程，worker 缓存并没有这份数据。
     // 首次 mesh/light 必须通过 payload 重新发送，因此不要标记 _cver。

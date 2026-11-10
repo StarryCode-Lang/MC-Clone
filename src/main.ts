@@ -36,6 +36,7 @@ import { updateRedstone } from './redstone';
 import { updateTripwire } from './tripwire';
 import { updateHoppers } from './hopper';
 import { updateObservers } from './observer';
+import { updateRails } from './rails';
 import { updateFrames } from './frames';
 import { updatePaintings } from './painting';
 import { updateLightning } from './lightning';
@@ -213,6 +214,7 @@ function animate() {
     updateTripwire(dt); // 绊线激活轮询 + 钩脉冲到期（D440；暂停时停止）
     updateHoppers(dt);  // 漏斗 0.4s 传输节拍（D448；暂停时停止）
     updateObservers(dt); // 观察者 0.1s 扫描 + 脉冲到期（D453；暂停时停止）
+    updateRails(dt);     // 轨道渲染对账 + 探测铁轨矿车检测（D466；0.5s 节拍）
     updateFrames(dt);   // 展示框 sprite 与区块加载状态对账（0.5s 一次）
     updatePaintings(dt); // 画（Painting）：支撑校验 + 远离时隐藏（0.5s 一次）
     updateLightning(dt); // 雷暴闪电（Day18）：暴雨中随机落雷 + 命中伤害

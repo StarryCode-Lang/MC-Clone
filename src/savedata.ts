@@ -284,7 +284,7 @@ export function validateSaveData(d: unknown): d is SaveData {
     if (!/^-?\d+,-?\d+$/.test(key) || !Array.isArray(value) || value.length % 2 !== 0) return true;
     for (let i = 0; i < value.length; i += 2) {
       if (!Number.isInteger(value[i]) || (value[i] as number) < 0 || (value[i] as number) >= 16 * 16 * 512
-        || !Number.isInteger(value[i + 1]) || (value[i + 1] as number) < 0 || (value[i + 1] as number) > 255) return true;
+        || !Number.isInteger(value[i + 1]) || (value[i + 1] as number) < 0 || (value[i + 1] as number) > 65535) return true; // >255 = 扩展方块（D463 铁轨等旁表方块，u16 段）
     }
     return false;
   }))) return false;

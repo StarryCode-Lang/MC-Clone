@@ -12,6 +12,7 @@ import { markSaveDirty } from './savedata'; // 存档脏标记（零依赖模块
 import { notifyFluid } from './fluid'; // 简化流体调度（仅玩家 setBlock 路径触发；世界生成/存档回放不走此处）
 import { notifyCrops, registerChunkCrops } from './crops'; // 耕地湿度/作物生长登记（同流体模式：世界生成与回放走扫描登记）
 import { notifyRedstone } from './redstone'; // 红石网络重算登记（同流体模式）
+import { notifyRails } from './rails'; // 轨道形状重排（红石 IV；扩展方块）
 import type { Chunk } from './chunktypes';
 
 
@@ -76,11 +77,21 @@ export function getChunk(cx: number, cz: number): Chunk {
   if ((isNewChunk || wasFreed) && typeof markFarDirty === 'function') markFarDirty(cx, cz);
   return c;
 }
-function applyChunkEdits(c: Chunk): void {
+/** 编辑回放（ext 感知）：>255 的方块进旁表、u8 数据区写 AIR。流送/缓存重建路径共用。 */
+export function applyChunkEdits(c: Chunk): void {
   const em = chunkEdits.get(ckey(c.cx, c.cz));
   if (!em) return;
   const data = requireChunkData(c);
-  for (const [i, t] of em) data[i] = t;
+  for (const [i, t] of em) {
+    if (t > 255) {
+      if (!c.ext) c.ext = new Map<number, number>();
+      c.ext.set(i, t);
+      data[i] = 0;
+    } else {
+      if (c.ext) c.ext.delete(i);
+      data[i] = t;
+    }
+  }
 }
 /** 已加载区块的每列最高方块表；未加载返回 null（不触发按需生成）。
  *  降水遮挡等只读查询用这个入口，避免为远处列提前生成区块。 */
@@ -91,7 +102,11 @@ export function columnTops(cx: number, cz: number): Int16Array | null {
 export function getBlock(x: number, y: number, z: number): number {
   if (y < 0) return BEDROCK;
   if (y >= H) return AIR;
-  return requireChunkData(getChunk(x >> 4, z >> 4))[((x & 15)) + ((z & 15)) * 16 + y * 256];
+  const c = getChunk(x >> 4, z >> 4);
+  const i = ((x & 15)) + ((z & 15)) * 16 + y * 256;
+  const ex = c.ext;
+  if (ex) { const e = ex.get(i); if (e !== undefined) return e; } // 扩展方块（>255，D463）
+  return requireChunkData(c)[i];
 }
 export function setBlock(x: number, y: number, z: number, t: number): void {
   if (y < 1 || y >= H) return;
@@ -100,9 +115,18 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
   const c = getChunk(cx, cz);
   const i = ((x & 15)) + ((z & 15)) * 16 + y * 256;
   const data = requireChunkData(c);
-  const old = data[i];
+  const oldExt = c.ext ? c.ext.get(i) : undefined;
+  const old = oldExt !== undefined ? oldExt : data[i];
   if (old === t) return;
-  data[i] = t;
+  if (t > 255) {
+    // 扩展方块（>255）：旁表记录；u8 数据区写 AIR（不进区块网格/光照/wasm，边界见日志）
+    if (!c.ext) c.ext = new Map<number, number>();
+    c.ext.set(i, t);
+    data[i] = 0;
+  } else {
+    if (c.ext) c.ext.delete(i);
+    data[i] = t;
+  }
   c.farColumns = undefined;
   // 记录玩家编辑：区块数据被远景内存管理释放后，重建时会回放这些修改
   let em = chunkEdits.get(k);
@@ -181,6 +205,7 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
     if (lx === 0) markChunkDirty(cx - 1, cz, false); if (lx === 15) markChunkDirty(cx + 1, cz, false);
     if (lz === 0) markChunkDirty(cx, cz - 1, false); if (lz === 15) markChunkDirty(cx, cz + 1, false);
   }
+  notifyRails(x, y, z, old, t); // 轨道形状重排（D466：自身与四邻按新连接重排；早退防级联）
   // 简化流体调度：玩家改动波及液体时入队（帧末 updateFluid 按预算处理，仍走本函数的脏网格批处理）
   notifyFluid(x, y, z, old, t);
   // 耕地/作物登记（湿度变化与生长阶段推进都走 setBlock，tick 集合持续有效）

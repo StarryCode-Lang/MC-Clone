@@ -794,6 +794,27 @@ export const tileAvg: number[] = []; // average color per tile for particles
   });
   observerTile(167, false);
   observerTile(168, true);
+  /* —— D466 铁轨（169 直轨 / 170 弯轨 / 171-172 充能关/开 / 173 探测）——
+     深灰底 + 双金属轨条（充能铁轨轨条金黄、探测铁轨带红色感应点）；弯曲轨条沿对角。 */
+  const railTileBase = (i: number, kind: 'rail' | 'prail' | 'drail', on: boolean, curve: boolean) => paintTile(i, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    // 轨条位置：直轨 = 两条横线（y=3-4 与 y=11-12）；弯轨 = 对角曲线
+    let rail = false;
+    if (!curve) rail = (y >= 3 && y <= 4) || (y >= 11 && y <= 12);
+    else {
+      const d1 = Math.abs(x - y), d2 = Math.abs(x - (15 - y));
+      rail = (y >= 3 && y <= 4) || (y >= 11 && y <= 12) || d1 <= 3 || d2 <= 3;
+    }
+    if (!rail) return [0, 0, 0, 0];
+    if (kind === 'prail') return cl2(on ? [246, 196, 82] : [172, 142, 60], n); // 金轨条
+    if (kind === 'drail') return (x >= 7 && x <= 8 && y >= 7 && y <= 8) ? cl2(on ? [226, 60, 48] : [110, 30, 26], n) : cl2([148, 150, 156], n);
+    return cl2([150, 152, 158], n);
+  });
+  railTileBase(169, 'rail', false, false);
+  railTileBase(170, 'rail', false, true);
+  railTileBase(171, 'prail', false, false);
+  railTileBase(172, 'prail', true, false);
+  railTileBase(173, 'drail', false, false);
   paintTile(166, (x, y, R) => {
     // D448 漏斗：铁质顶面 + 中央漏口（六面对称；官方顶面为格栅、侧面带漏斗形，边界见日志）
     const n = (R() - 0.5) * 12;

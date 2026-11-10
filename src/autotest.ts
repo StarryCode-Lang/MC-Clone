@@ -14,7 +14,7 @@ import { fireworkFlight, fxPoolStats, particlePoolStats, projectileCount, spawnA
 import { SPAWN, drainFood, isSolid, keys, physicsStep, player } from './player';
 import { addItem, addItems, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
 import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
-import { applyTameCat, applyTameWolf, creeperLightningCharge, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs, mountMob, dismountMob} from './entities';
+import { applyTameCat, applyTameWolf, creeperLightningCharge, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs, mountMob, dismountMob, getRiding, disposeMob } from './entities';
 import { breakPainting, paintings, paintingStats, pickPainting, tryPlacePainting, updatePaintings } from './painting';
 import { frameItem, frameRotation, rotateFrame, setFrameItem } from './frames';
 import { ITEM_FRAME } from './blocks';
@@ -43,12 +43,14 @@ import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, 
 import { addXp, levelFromXp, setXpTotal, updateXpUI, xpForLevel as xpForLevelCheck, xpTotal } from './experience';
 import { clearOrbsForTest, orbStats, spawnOrbs, updateOrbs } from './orbs';
 import { closeInventory, creativeFilterState, openInventory } from './creative';
-import { BUTTON_STONE, BUTTON_STONE_ON, IT_EMERALD, LEVER, RS_LAMP, RS_LAMP_LIT, RS_TORCH, RS_TORCH_OFF, RS_WIRE, REDSTONE_BLOCK, repeaterId, repeaterOn, repeaterCycleDelay, comparatorId, comparatorOn, comparatorToggleMode, tripwireHookId, tripwireHookOn, tripwireId, tripwireActive, isTripwireHook, DISPENSER, DROPPER, HOPPER, OBSERVER, OBSERVER_ON, isObserver } from './blocks';
+import { BUTTON_STONE, BUTTON_STONE_ON, IT_EMERALD, LEVER, RS_LAMP, RS_LAMP_LIT, RS_TORCH, RS_TORCH_OFF, RS_WIRE, REDSTONE_BLOCK, repeaterId, repeaterOn, repeaterCycleDelay, comparatorId, comparatorOn, comparatorToggleMode, tripwireHookId, tripwireHookOn, tripwireId, tripwireActive, isTripwireHook, DISPENSER, DROPPER, HOPPER, OBSERVER, OBSERVER_ON, isObserver, RAIL_X, RAIL_Z, RAIL_NX, RAIL_SX, PRAIL_X_OFF, PRAIL_X_ON, DRAIL_X_OFF, DRAIL_X_ON, isRailFamily } from './blocks';
 import { pressButton, redstoneStats, resetRedstoneRuntime, toggleLever, updateRedstone } from './redstone';
 import { resetTripwireRuntime, tripwireBroken, tripwireAxisForTest, updateTripwire, notifyTripwire } from './tripwire';
 import { registerDispenser, insertIntoDispenser, dispenserSlotsForTest, dispenserFaceForTest, notifyDispenserPower, deleteDispenserRecord } from './dispenser';
 import { registerHopper, notifyHopperPower, deleteHopperRecord, hopperSlotsForTest, updateHoppers } from './hopper';
 import { registerObserver, updateObservers } from './observer';
+import { minecartStep } from './rails';
+import { resetRailsRuntime, updateRails } from './rails';
 import { closeTrading, countItem, resetTrading, resetVillagerXp, setVillagerXp, tradingExecute, tradingOpenForTest, tradingRestockCheck, tradingState } from './trading';
 import { brewOpenForTest, brewStateSnapshot, closeBrewing, getBrew, resetBrews, updateBrews } from './brew';
 import { findShoreYaw } from './entities';
@@ -1317,7 +1319,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 153 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 157 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1670,6 +1672,78 @@ export function createAutotest(): (() => Promise<void>) | null {
       resetRedstoneRuntime();
       log('observer', baselineOk && pulseOk && endOk && pulse2Ok && end2Ok && pulse3Ok,
         `base=${baselineOk} pulse=${pulseOk} end=${endOk} pulse2=${pulse2Ok} end2=${end2Ok} pulse3=${pulse3Ok}`);
+    }
+    // 45h. 红石 IV（D466）：铁轨 —— 扩展方块放置 / 形状重排 / 弯轨
+    {
+      const bx = Math.floor(player.pos.x) - 13, bz = Math.floor(player.pos.z);
+      const gy = heightAt(bx, bz), y = gy + 1;
+      resetRailsRuntime();
+      // 三连直线：先放两端 → 直线；放中间 → 三段全部 x 轴
+      setBlock(bx, y, bz, RAIL_X);
+      setBlock(bx + 2, y, bz, RAIL_X);
+      const endShapeOk = getBlock(bx, y, bz) === RAIL_X && getBlock(bx + 2, y, bz) === RAIL_X;
+      setBlock(bx + 1, y, bz, RAIL_X);
+      updateRails(1); // 对账渲染（不校验 Mesh，只跑通路径）
+      const straightOk = getBlock(bx, y, bz) === RAIL_X && getBlock(bx + 1, y, bz) === RAIL_X && getBlock(bx + 2, y, bz) === RAIL_X;
+      // 弯轨：角格 = 北(+x 直轨残段)+东(新格) 两垂直连接 → 北东弯轨（RAIL_NX）
+      setBlock(bx + 2, y, bz, AIR);
+      setBlock(bx + 1, y, bz, AIR);
+      setBlock(bx + 1, y, bz + 1, RAIL_X);   // 东格
+      setBlock(bx, y, bz + 1, RAIL_X);       // 角格：北连 (bx,bz) 直轨 + 东连新格 → 北东弯轨
+      const curveOk = getBlock(bx, y, bz + 1) === RAIL_NX;
+      // 破坏东侧 → 角格只剩北连接 → 回退 z 直线
+      setBlock(bx + 1, y, bz + 1, AIR);
+      const reOk = getBlock(bx, y, bz + 1) === RAIL_Z;
+      // 充能/探测铁轨轴向：东邻 → x 轴
+      setBlock(bx + 3, y, bz, PRAIL_X_OFF);
+      setBlock(bx + 4, y, bz, PRAIL_X_OFF);
+      const prailOk = getBlock(bx + 3, y, bz) === PRAIL_X_OFF && getBlock(bx + 4, y, bz) === PRAIL_X_OFF;
+      for (const [dx, dz] of [[0, 0], [1, 0], [0, 1], [1, 1], [3, 0], [4, 0]] as Array<[number, number]>) setBlock(bx + dx, y, bz + dz, AIR);
+      resetRailsRuntime();
+      log('rail', endShapeOk && straightOk && curveOk && reOk && prailOk,
+        `end=${endShapeOk} straight=${straightOk} curve=${curveOk} re=${reOk} prail=${prailOk}`);
+    }
+    // 45i. 红石 IV（D472）：矿车 —— 直调轨道物理（绕开 updateMobs 生命周期；集成行为候选见日志）
+    {
+      const bx = Math.floor(player.pos.x) + 20, bz = Math.floor(player.pos.z) + 40;
+      const gy = heightAt(bx, bz), y = gy + 1;
+      resetRailsRuntime();
+      for (let i = 0; i < 5; i++) setBlock(bx + i, y, bz, RAIL_X);
+      setBlock(bx + 1, y, bz, PRAIL_X_ON);
+      setBlock(bx + 3, y, bz, DRAIL_X_OFF);
+      setBlock(bx + 3, y, bz + 1, RS_LAMP);
+      const cart = spawnMobAt(bx, bz, 'minecart');
+      cart.pos.set(bx + 0.5, y, bz + 0.5);
+      cart.cartSpd = 2; cart.cartDir = [1, 0];
+      const step = (n: number) => { for (let i = 0; i < n; i++) minecartStep(cart, 1 / 60); };
+      step(30); // 0.5s：越过充能段加速东行
+      const moveOk = cart.pos.x > bx + 1.5;
+      const railYOk = Math.abs(cart.pos.y - y) < 0.01;
+      const spdOk = (cart.cartSpd ?? 0) > 2.5; // 充能铁轨加速生效
+      // 置于探测铁轨上 → tickDetectors（经 updateRails）→ 通电 → 灯亮
+      cart.pos.set(bx + 3.5, y, bz + 0.5);
+      cart.cartDir = [1, 0];
+      for (let i = 0; i < 60; i++) updateRails(1 / 60); // 1s：探测器逐帧检查 + 对账节拍
+      const drailWasOn = getBlock(bx + 3, y, bz) === DRAIL_X_ON;
+      for (let i = 0; i < 20; i++) updateRedstone(1 / 60); // 红石网络重算：探测器电源 → 灯亮
+      const lampWasLit = getBlock(bx + 3, y, bz + 1) === RS_LAMP_LIT;
+      // 移开矿车 → 探测器复位
+      cart.pos.set(bx + 4.5, y, bz + 0.5);
+      for (let i = 0; i < 60; i++) updateRails(1 / 60);
+      for (let i = 0; i < 60; i++) updateRedstone(1 / 60); // 复位 + 灯熄灭 0.2s 延迟
+      const drailResetOk = getBlock(bx + 3, y, bz) === DRAIL_X_OFF && getBlock(bx + 3, y, bz + 1) === RS_LAMP;
+      // 骑乘与下车
+      const mountOk = mountMob(cart) && getRiding() === cart;
+      dismountMob();
+      const dismountOk = getRiding() === null;
+      disposeMob(cart);
+      const idx0 = mobs.indexOf(cart);
+      if (idx0 >= 0) mobs.splice(idx0, 1);
+      for (let i = 0; i < 5; i++) setBlock(bx + i, y, bz, AIR);
+      setBlock(bx + 3, y, bz + 1, AIR);
+      resetRailsRuntime();
+      log('minecart', moveOk && railYOk && spdOk && drailWasOn && lampWasLit && drailResetOk && mountOk && dismountOk,
+        `move=${moveOk} railY=${railYOk} spd=${spdOk} dOn=${drailWasOn} lamp=${lampWasLit} dReset=${drailResetOk} mount=${mountOk} dismount=${dismountOk}`);
     }
     // 44. 难度分级（Day10）：切换生效、和平禁止敌对生成、困难僵尸伤害 4.5。
     {

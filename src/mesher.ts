@@ -11,7 +11,7 @@ import { waterHeightAt, waterCornerHeight, reconstructFlowLevels } from './fluid
 import { hash2 } from './noise';
 import { tileUV } from './atlas';
 import { quadTileOrigins } from './tileuv';
-import { chunkEdits, chunks, ckey, dirtyMeshes, flushDirtyMeshes, getBlock, getChunk } from './world';
+import { applyChunkEdits, chunkEdits, chunks, ckey, dirtyMeshes, flushDirtyMeshes, getBlock, getChunk } from './world';
 import { getLightRaw, relightRegion } from './lighting';
 import { scene } from './render';
 import { BED_TOP_HEIGHT, opaqueCullNeighbor, player } from './player';
@@ -746,8 +746,8 @@ export function updateChunks(budgetMs: number, maxN: number) {
             maxY: 0, tops: null, topType: null, bots: null, botType: null,
             lodFar: Math.max(Math.abs(cx - Math.floor(player.pos.x / 16)), Math.abs(cz - Math.floor(player.pos.z / 16))) > NEAR_R,
             dataFreed: false, meshVer: 0, emitters: [] };
-          const em = chunkEdits.get(key0);
-          if (em) for (const [i2, t2] of em) cachedData[i2] = t2;
+          // 编辑回放（ext 感知——>255 方块进旁表，D463；与 stream gen 路径同语义）
+          applyChunkEdits(c2);
           computeTops(c2);
           chunks.set(key0, c2);
           const pcx2 = Math.floor(player.pos.x / 16), pcz2 = Math.floor(player.pos.z / 16);

@@ -100,6 +100,8 @@ export interface Mob {
   poisonT?: number;             // 中毒剩余秒数（喷溅药水；D35，不致死）
   charged?: boolean;            // 苦力怕：被闪电充能（爆炸伤害 ×2 + 蓝环粒子；D109）
   captain?: boolean;            // 掠夺者：巡逻队队长（D147，掉绿宝石 1-3，官方灾厄旗帜替代）
+  cartDir?: [number, number];   // 矿车（D472）：轨道运动方向
+  cartSpd?: number;             // 矿车：当前速度（格/s）
   giftedDay?: number;           // 猫：最近送礼的游戏日（D156 每天一份）
   drinkT?: number;              // 女巫：饮药冷却剩余秒数（低血自疗；D111）
   saddled?: boolean;            // 猪：已装鞍（可骑乘；D38）
@@ -682,7 +684,7 @@ export function getRiding(): Mob | null {
 /** 上载具：鞍猪或船。 */
 export function mountMob(m: Mob): boolean {
   if (m.dying !== undefined || m.ridden) return false;
-  if ((m.type === 'pig' || m.type === 'horse' || m.type === 'donkey') ? !m.saddled : m.type !== 'boat') return false; // R13-A 马鞍骑（免驯化——边界）
+  if ((m.type === 'pig' || m.type === 'horse' || m.type === 'donkey') ? !m.saddled : (m.type !== 'boat' && m.type !== 'minecart')) return false; // R13-A 马鞍骑（免驯化——边界）；矿车可直接骑
   if (getRiding()) return false;
   riding = m;
   m.ridden = true;
@@ -1359,6 +1361,10 @@ export function updateMobs(dt: number) {
           if (dpd > 0.6) m.yaw = Math.atan2(m.pos.x - player.pos.x, m.pos.z - player.pos.z);
         }
       }
+    } else if (m.type === 'minecart') {
+      // 矿车（D472）：轨道吸附运动（直接操纵 pos；经 globalThis 钩子调用避免 entities→rails 渲染链进入契约桩）
+      (globalThis as { __mcMinecartStep?: (m: unknown, dt: number) => void }).__mcMinecartStep?.(m, dt);
+      m.aiState = 'idle'; m.moving = false;
     } else if (m.type === 'armorstand') {
       m.aiState = 'idle'; m.moving = false; // 盔甲架：完全静态（R14-A）
     } else if (m.type === 'wanderer') {

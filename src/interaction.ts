@@ -23,7 +23,7 @@ import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, IT_FIREWORK_ROCKET, CRAFTING_TA
   isRepeater, repeaterId, repeaterFacing, repeaterCycleDelay, repeaterDelay, REDSTONE_BLOCK,
   isComparator, comparatorId, comparatorFacing, comparatorToggleMode, comparatorSubtract,
   isTripwire, isTripwireHook, tripwireHookId, tripwireId,
-  DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, isObserver } from './blocks';
+  DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, isObserver, isRailFamily, IT_MINECART } from './blocks';
 import { getBlock, setBlock } from './world';
 import { pressButton, toggleLever } from './redstone';
 import { notifyTripwire, tripwireBroken, tripwireHookSupportGone } from './tripwire';
@@ -889,7 +889,7 @@ export function updateInteraction(dt: number) {
         showToast(T('mobSaddled'));
         placeTimer = 0.4;
       }
-      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && !getRiding() && (((mobT.type === 'pig' || mobT.type === 'horse' || mobT.type === 'donkey') && mobT.saddled) || mobT.type === 'boat')) {
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && !getRiding() && (((mobT.type === 'pig' || mobT.type === 'horse' || mobT.type === 'donkey') && mobT.saddled) || mobT.type === 'boat' || mobT.type === 'minecart')) {
         mountMob(mobT); // 骑乘（D38/D39）：鞍猪 / 船
         placeTimer = 0.5;
       }
@@ -928,6 +928,15 @@ export function updateInteraction(dt: number) {
         // D433 中继器放置：输出端朝玩家视线方向（官方 facing = 输出→输入，与玩家朝向相反）
         const d = camDir();
         setBlock(target.x, target.y + 1, target.z, repeaterId(repeaterFacing(d.x, d.z), 1, false));
+        if (!creative) { consumeSlot(held!); updateHotbar(); updateHeld(); }
+        sndPlace();
+        placeTimer = 0.3;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && it?.kind === 'minecart' && target && isRailFamily(target.b)) {
+        // 矿车（D472）：对铁轨右键放置为实体（官方：矿车放在轨道上）
+        const cart = spawnMobAt(target.x, target.z, 'minecart');
+        cart.pos.set(target.x + 0.5, target.y, target.z + 0.5);
+        cart.yaw = 0;
         if (!creative) { consumeSlot(held!); updateHotbar(); updateHeld(); }
         sndPlace();
         placeTimer = 0.3;

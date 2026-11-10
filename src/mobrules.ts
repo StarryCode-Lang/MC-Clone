@@ -27,7 +27,7 @@ import {
   IT_REDSTONE, IT_SEEDS, IT_SPIDER_EYE, IT_STEAK, IT_PORKCHOP, IT_STRING, IT_WHEAT,
   IT_RABBIT_RAW, IT_RABBIT_HIDE, IT_RABBIT_FOOT, IT_PHANTOM_MEMBRANE,
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
-  IT_CROSSBOW, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET, IT_INK_SAC,
+  IT_CROSSBOW, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET, IT_INK_SAC, IT_MINECART,
   IT_NETHER_WART, IT_BLAZE_POWDER, IT_COPPER_INGOT, IT_HONEY_BOTTLE, IT_SLIME_BALL, IT_ARMOR_STAND,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
   WOOL_LIME, WOOL_MAGENTA, WOOL_ORANGE, WOOL_PINK, WOOL_PURPLE, WOOL_RED, WOOL_WHITE, WOOL_YELLOW,
@@ -335,6 +335,7 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
       break;
     case 'snowgolem': add(IT_SNOWBALL, 0, 2); break;               // 官方 0–2 雪球
     case 'boat': add(PLANKS, 5, 5, false); break;                  // 船被破坏掉 5 木板（官方）
+    case 'minecart': add(IT_MINECART, 1, 1, false); break;         // 矿车掉自身（官方）
     case 'skeleton':
       add(IT_BONE, 0, 2);                                          // 官方 0–2 骨头
       add(IT_ARROW, 0, 2);                                         // 官方 0–2 箭

@@ -1,0 +1,201 @@
+/* 我的世界 — 网页版
+ * 红石 IV（D466）铁轨运行时：扩展方块（>255）的专用池化渲染 + 形状重排 + 探测铁轨矿车检测。
+ * 轨道不进区块网格/光照/wasm（Chunk.ext 旁表；u8 数据区为 AIR）——同画/箱盖的独立小网格模式。
+ * 纯规则（形状推导 / 重排 / 矿车出口方向）在 rail_rules.ts（契约可测）。
+ * 对账式渲染：每 0.5s 遍历已加载区块的 ext 表（稀疏，仅玩家轨道）同步 Mesh 池。
+ */
+import * as THREE from 'three';
+import {
+  AIR, RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW,
+  PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
+  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON,
+  isRailFamily, isDrail, drailOn,
+} from './blocks';
+import { getBlock, setBlock, chunks } from './world';
+import { scene } from './render';
+import { railLinksAt, railRetarget } from './rail_rules';
+import { atlasTex, tileAvg } from './atlas';
+import { tileUV } from './tileuv';
+import { markSaveDirty } from './savedata';
+import { mobs } from './entities';
+import { railExitDir } from './rail_rules';
+
+export const railStats = { cells: 0, reshapes: 0, detectorTicks: 0 };
+globalThis.__mcRails = railStats;
+
+/* —— 放置/破坏后的形状重排（自身 + 四邻；setBlock 早退防级联死循环）—— */
+export function notifyRails(x: number, y: number, z: number, oldT: number, t: number): void {
+  if (!isRailFamily(oldT) && !isRailFamily(t)) return;
+  for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    const cx = x + dx, cz = z + dz;
+    const cur = getBlock(cx, y, cz);
+    if (!isRailFamily(cur)) continue;
+    const want = railRetarget(cur, railLinksAt(getBlock, cx, y, cz));
+    if (want !== cur) {
+      setBlock(cx, y, cz, want); // setBlock 早退（同 ID）→ 级联收敛
+      railStats.reshapes++;
+    }
+  }
+}
+
+/* —— 专用渲染：每类轨道一个共享 quad geometry（y=1/16 平面），实例 Mesh 池化 —— */
+const RAIL_IDS = [RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON, DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON] as const;
+/** 各形状的旋转（绕 y，弧度）：x 直轨 0 / z 直轨 90° / 弯轨对角（贴图 170 为北东向曲线）。 */
+function railRotation(t: number): number {
+  switch (t) {
+    case RAIL_X: case PRAIL_X_OFF: case PRAIL_X_ON: case DRAIL_X_OFF: case DRAIL_X_ON: return 0;
+    case RAIL_Z: case PRAIL_Z_OFF: case PRAIL_Z_ON: case DRAIL_Z_OFF: case DRAIL_Z_ON: return Math.PI / 2;
+    case RAIL_NX: return 0;         // 北(-z)-东(+x)：贴图基准
+    case RAIL_NW: return Math.PI / 2;
+    case RAIL_SX: return Math.PI;   // 南-东
+    case RAIL_SW: return -Math.PI / 2;
+    default: return 0;
+  }
+}
+function railTile(t: number): number {
+  if (isDrail(t)) return 173;
+  if (t === PRAIL_X_OFF || t === PRAIL_Z_OFF) return 171;
+  if (t === PRAIL_X_ON || t === PRAIL_Z_ON) return 172;
+  return t === RAIL_X || t === RAIL_Z ? 169 : 170;
+}
+const railGeos = new Map<number, THREE.BufferGeometry>();
+function railGeo(t: number): THREE.BufferGeometry {
+  let g = railGeos.get(t);
+  if (g) return g;
+  const tile = railTile(t);
+  const [u0, v0, u1, v1] = tileUV(tile);
+  g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+    -0.5, 0.0625, -0.5, 0.5, 0.0625, -0.5, 0.5, 0.0625, 0.5, -0.5, 0.0625, 0.5,
+  ]), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([u0, v0, u1, v0, u1, v1, u0, v1]), 2));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  railGeos.set(t, g);
+  return g;
+}
+const railMat = new THREE.MeshBasicMaterial({ map: atlasTex, alphaTest: 0.5, side: THREE.DoubleSide });
+const railMeshes = new Map<string, THREE.Mesh>();
+const railPool: THREE.Mesh[] = [];
+const RAIL_LIFE = 0.5;
+let railT = 0;
+
+/** 每 0.5s 对账：遍历已加载区块 ext（稀疏）同步 Mesh 池；顺带处理探测铁轨矿车检测。 */
+export function updateRails(dt: number): void {
+  railT -= dt;
+  if (railT > 0) { tickDetectors(); return; }
+  railT = RAIL_LIFE;
+  const want = new Set<string>();
+  for (const c of chunks.values()) {
+    const ex = c.ext;
+    if (!ex) continue;
+    for (const [i, t] of ex) {
+      if (!isRailFamily(t)) continue;
+      const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
+      const wx = c.cx * 16 + lx, wz = c.cz * 16 + lz;
+      const k = wx + ',' + y + ',' + wz;
+      want.add(k);
+      let m = railMeshes.get(k);
+      if (!m) {
+        m = railPool.pop() ?? new THREE.Mesh(undefined, railMat);
+        m.geometry = railGeo(t);
+        m.rotation.set(0, railRotation(t), 0);
+        m.position.set(wx + 0.5, y, wz + 0.5);
+        scene.add(m);
+        railMeshes.set(k, m);
+      } else if (m.geometry !== railGeo(t) || Math.abs(m.rotation.y - railRotation(t)) > 1e-6) {
+        m.geometry = railGeo(t);
+        m.rotation.y = railRotation(t);
+      }
+    }
+  }
+  for (const [k, m] of railMeshes) {
+    if (want.has(k)) continue;
+    scene.remove(m);
+    railPool.push(m);
+    railMeshes.delete(k);
+  }
+  railStats.cells = railMeshes.size;
+}
+
+/* —— 探测铁轨：矿车脚部格重合 → 通电（官方：矿车经过 → 信号 15；离开 → 熄灭）—— */
+const drailActive = new Set<string>();
+function tickDetectors(): void {
+  for (const k of drailActive) {
+    const [x, y, z] = k.split(',').map(Number);
+    const cur = getBlock(x, y, z);
+    if (!isDrail(cur)) { drailActive.delete(k); continue; }
+    if (!cartInCell(x, y, z) && drailOn(cur)) { setBlock(x, y, z, cur - 1); markSaveDirty(); railStats.detectorTicks++; }
+  }
+  for (const m of mobs) {
+    if (m.dying !== undefined || m.type !== 'minecart') continue;
+    const x = Math.floor(m.pos.x), y = Math.floor(m.pos.y), z = Math.floor(m.pos.z); // pos.y 即格底也算（同 cartInCell 修正）
+    const k = x + ',' + y + ',' + z;
+    const cur = getBlock(x, y, z);
+    if (isDrail(cur) && !drailOn(cur)) { setBlock(x, y, z, cur + 1); drailActive.add(k); markSaveDirty(); }
+    else if (isDrail(cur) && drailOn(cur) && !drailActive.has(k)) drailActive.add(k);
+  }
+}
+function cartInCell(x: number, y: number, z: number): boolean {
+  for (const m of mobs) {
+    if (m.dying !== undefined || m.type !== 'minecart') continue;
+    if (Math.floor(m.pos.x) === x && Math.floor(m.pos.y) === y && Math.floor(m.pos.z) === z) return true; // pos.y 即格底也算（同绊线/压力板修正）
+  }
+  return false;
+}
+/** 供矿车物理读取：本格是否有通电充能铁轨（加速）。 */
+export function prailPoweredAt(x: number, y: number, z: number): boolean {
+  const t = getBlock(x, y, z);
+  return t === PRAIL_X_ON || t === PRAIL_Z_ON;
+}
+
+/* —— 矿车轨道物理（D472；entities 的 minecart 分支调用）——
+ * 沿轨道中心线移动：进入方向由记忆/速度推导，railExitDir 决定出口；
+ * 充能铁轨（供电）加速至 8 格/s，否则摩擦衰减；离轨（支撑被破坏）→ 停车。 */
+export interface CartLike {
+  pos: { x: number; y: number; z: number };
+  vel: { x: number; y: number; z: number };
+  yaw: number;
+  cartDir?: [number, number];
+  cartSpd?: number;
+}
+export function minecartStep(m: CartLike, dt: number): void {
+  const cx = Math.floor(m.pos.x), cy = Math.floor(m.pos.y + 0.01), cz = Math.floor(m.pos.z);
+  const t = getBlock(cx, cy, cz);
+  if (!isRailFamily(t)) { m.cartSpd = 0; m.cartDir = undefined; return; }
+  let dir = m.cartDir;
+  if (!dir) {
+    dir = Math.abs(m.vel.x) >= Math.abs(m.vel.z)
+      ? [m.vel.x >= 0 ? 1 : -1, 0]
+      : [0, m.vel.z >= 0 ? 1 : -1];
+  }
+  const exit = railExitDir(t, dir);
+  if (!exit) { m.cartSpd = 0; m.cartDir = undefined; return; }
+  let s = m.cartSpd ?? 0;
+  if (prailPoweredAt(cx, cy, cz) || prailPoweredAt(cx + exit[0], cy, cz + exit[1])) s = Math.min(8, s + 6 * dt);
+  else s = Math.max(0, s - 1.2 * dt);
+  if (s < 0.05) { m.cartSpd = 0; m.cartDir = undefined; return; }
+  m.cartSpd = s;
+  m.cartDir = exit;
+  const tx = cx + exit[0] + 0.5, tz = cz + exit[1] + 0.5;
+  const dl = Math.hypot(tx - m.pos.x, tz - m.pos.z);
+  const step = s * dt;
+  if (dl <= step) { m.pos.x = tx; m.pos.z = tz; } // 到达格心，下一拍过格
+  else {
+    m.pos.x += (tx - m.pos.x) / dl * step;
+    m.pos.z += (tz - m.pos.z) / dl * step;
+  }
+  m.pos.y = cy;
+  m.yaw = Math.atan2(-exit[0], -exit[1]);
+  m.vel.x = 0; m.vel.z = 0; m.vel.y = 0;
+}
+/** 清空渲染池（测试隔离；不影响世界数据）。 */
+/** entities 的矿车分支经此钩子调用（避免 entities→rails→render 直连 import 打断契约桩）。 */
+(globalThis as { __mcMinecartStep?: unknown }).__mcMinecartStep = minecartStep;
+export function resetRailsRuntime(): void {
+  for (const [, m] of railMeshes) { scene.remove(m); railPool.push(m); }
+  railMeshes.clear();
+  drailActive.clear();
+  railT = 0;
+}
+// tileAvg 仅供粒子取色（轨道不产粒子）；保留引用防未用告警
+void tileAvg; void AIR; void DRAIL_X_OFF; void DRAIL_Z_OFF;

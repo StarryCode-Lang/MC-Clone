@@ -210,6 +210,27 @@ export const DISPENSER = 179, DROPPER = 180, HOPPER = 181;
  * 配方 6 圆石 + 2 红石粉 + 下界石英。朝向走运行时侧表（存档 observers），182 关 / 183 开（开态 = 电源 15）。 */
 export const OBSERVER = 182, OBSERVER_ON = 183;
 export const isObserver = (t: number): boolean => t === OBSERVER || t === OBSERVER_ON;
+/* ---- 红石 IV（D466）：铁轨 ----
+ * u8 号段 0-255 已满 → 铁轨走**扩展方块段 329-342**（Chunk.ext 旁表 + 专用池化渲染，
+ * 不进区块网格/光照/wasm，边界见 docs）。官方（/w/Rail 等）：
+ *   铁轨 6 铁 + 木棍 → 16；充能铁轨 6 金 + 木棍 + 红石粉 → 6（供能加速）；
+ *   探测铁轨 6 铁 + 石质压力板 + 红石粉 → 6（矿车经过 → 信号 15）。
+ * 形状：直线 x/z + 弯轨 4（北东/北西/南东/南西；只支持平轨，斜坡轨道未实现，边界）。 */
+export const RAIL_X = 329, RAIL_Z = 330, RAIL_NX = 331, RAIL_NW = 332, RAIL_SX = 333, RAIL_SW = 334;
+export const PRAIL_X_OFF = 335, PRAIL_X_ON = 336, PRAIL_Z_OFF = 337, PRAIL_Z_ON = 338;
+export const DRAIL_X_OFF = 339, DRAIL_X_ON = 340, DRAIL_Z_OFF = 341, DRAIL_Z_ON = 342;
+/** 任意轨道（铁轨/充能铁轨/探测铁轨，含通断与形状）。 */
+export const isRailFamily = (t: number): boolean => t >= 329 && t <= 342;
+export const isRail = (t: number): boolean => t >= RAIL_X && t <= RAIL_SW;
+export const isPrail = (t: number): boolean => t >= PRAIL_X_OFF && t <= PRAIL_Z_ON;
+export const isDrail = (t: number): boolean => t >= DRAIL_X_OFF && t <= DRAIL_Z_ON;
+export const prailOn = (t: number): boolean => t === PRAIL_X_ON || t === PRAIL_Z_ON;
+export const drailOn = (t: number): boolean => t === DRAIL_X_ON || t === DRAIL_Z_ON;
+/** 轨道轴向（0 = x 轴 / 1 = z 轴；弯轨无轴向，返回 -1）。 */
+export const railAxisOf = (t: number): number =>
+  isRail(t) ? (t === RAIL_X ? 0 : t === RAIL_Z ? 1 : -1)
+    : isPrail(t) ? (t === PRAIL_X_OFF || t === PRAIL_X_ON ? 0 : 1)
+      : isDrail(t) ? (t === DRAIL_X_OFF || t === DRAIL_X_ON ? 0 : 1) : -1;
 export const isDispenser = (t: number): boolean => t === DISPENSER;
 export const isDropper = (t: number): boolean => t === DROPPER;
 /** 漏斗（D448）：5 格 + 朝向侧表；上方容器/掉落物 → 自身 → 朝向容器输出；供能锁定。 */
@@ -235,11 +256,11 @@ export const platePressed = (t: number): number => t === PLATE_WOOD_ON ? PLATE_W
 export const isRedstoneDetail = (t: number): boolean =>
   isRedstoneWire(t) || isRedstoneTorch(t) || isLever(t) || isButton(t) || isRepeater(t) || isComparator(t);
 /** 任意红石元件（含灯与铁门）：红石网络重算的遍历范围。 */
-export const isRedstonePart = (t: number): boolean => isRedstoneDetail(t) || isRedstoneLamp(t) || isIronDoor(t) || t === REDSTONE_BLOCK || isTripwireHook(t) || isObserver(t);
+export const isRedstonePart = (t: number): boolean => isRedstoneDetail(t) || isRedstoneLamp(t) || isIronDoor(t) || t === REDSTONE_BLOCK || isTripwireHook(t) || isObserver(t) || isDrail(t);
 /** 元件自身的强充能等级（0 = 不是电源）。红石火把 15、拉杆开 15、按钮按下 15、红石块 15、
  *  激活态绊线钩 15（官方：钩与依附方块强充能，本项目无强/弱充能区分，边界见日志）。 */
 export const rsSourcePower = (t: number): number =>
-  t === RS_TORCH || t === LEVER_ON || t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON || t === REDSTONE_BLOCK || tripwireHookOn(t) || t === OBSERVER_ON ? 15 : 0;
+  t === RS_TORCH || t === LEVER_ON || t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON || t === REDSTONE_BLOCK || tripwireHookOn(t) || t === OBSERVER_ON || drailOn(t) ? 15 : 0;
 /** 拉杆：关 → 开 / 开 → 关。 */
 export const leverToggled = (t: number): number => (t === LEVER ? LEVER_ON : LEVER);
 /** 按钮 → 按下态（非按钮返回自身）。 */
