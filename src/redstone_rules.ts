@@ -26,6 +26,7 @@ import {
   RS_TORCH, RS_TORCH_OFF, BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
   isRedstonePart, isRedstoneWire, isRedstoneTorch, isButton, isRedstoneLamp, isLever, isIronDoor, doorIronPowered,
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
+  isRepeater, repeaterDir, repeaterDelay, repeaterOn, repeaterId, REPEATER_DIRS,
 } from './blocks';
 
 /** 红石线最大强度（官方 15）。 */
@@ -98,6 +99,14 @@ export function computeWirePower(get: RsGet, cells: readonly RsCell[]): Map<numb
   if (!wire.size) return power;
   const queue: Array<{ k: number; level: number }> = [];
   for (const c of cells) {
+    if (isRepeater(c.t)) {
+      // 中继器：只向正面（输出端）的线注满强度（官方单向二极管）
+      if (!repeaterOn(c.t)) continue;
+      const [fx, fy, fz] = repeaterFront(c.t, c.x, c.y, c.z);
+      const fk = rsKey(fx, fy, fz);
+      if (fk >= 0 && wire.has(fk)) queue.push({ k: fk, level: WIRE_MAX });
+      continue;
+    }
     if (rsSourcePower(c.t) <= 0) continue;
     for (const [dx, dy, dz] of NEIGHBORS) {
       const nk = rsKey(c.x + dx, c.y + dy, c.z + dz);
@@ -124,7 +133,37 @@ export const NEIGHBORS: ReadonlyArray<readonly [number, number, number]> = [
   [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
 ];
 
-/** 方块是否被充能：任一 6 邻是电源（火把亮/拉杆开/按钮按下）或带电红石线。
+/** 中继器背面（输入端）坐标。 */
+export function repeaterBack(t: number, x: number, y: number, z: number): [number, number, number] {
+  const [dx, dz] = REPEATER_DIRS[repeaterDir(t)];
+  return [x - dx, y, z - dz];
+}
+/** 中继器正面（输出端）坐标。 */
+export function repeaterFront(t: number, x: number, y: number, z: number): [number, number, number] {
+  const [dx, dz] = REPEATER_DIRS[repeaterDir(t)];
+  return [x + dx, y, z + dz];
+}
+/** 本格是否被「正面朝向它的通电中继器」供电（官方：中继器只向正前方输出）。 */
+export function poweredByRepeater(get: RsGet, x: number, y: number, z: number): boolean {
+  for (const [dx, dy, dz] of NEIGHBORS) {
+    const nt = get(x + dx, y + dy, z + dz);
+    if (!isRepeater(nt) || !repeaterOn(nt)) continue;
+    const [fx, fz] = REPEATER_DIRS[repeaterDir(nt)];
+    if (fx === -dx && fz === -dz) return true; // 中继器的正面正对本格
+  }
+  return false;
+}
+/** 中继器的输入：只取背面一格（电源 / 带电红石线 / 正对本格的通电中继器）。 */
+export function repeaterInputPowered(get: RsGet, power: ReadonlyMap<number, number>,
+  x: number, y: number, z: number, t: number): boolean {
+  const [bx, by, bz] = repeaterBack(t, x, y, z);
+  if (rsSourcePower(get(bx, by, bz)) > 0) return true;
+  const bk = rsKey(bx, by, bz);
+  if (bk >= 0 && (power.get(bk) || 0) > 0) return true;
+  return poweredByRepeater(get, bx, by, bz);
+}
+
+/** 方块是否被充能：任一 6 邻是电源（火把亮/拉杆开/按钮按下/红石块）或带电红石线。
  *  exclude 用于排除自身（红石火把不能给自己的依附方块充能，否则会自锁熄灭）。 */
 export function blockPowered(get: RsGet, power: ReadonlyMap<number, number>,
   x: number, y: number, z: number, exclude: readonly [number, number, number] | null = null): boolean {
@@ -136,7 +175,7 @@ export function blockPowered(get: RsGet, power: ReadonlyMap<number, number>,
     const nk = rsKey(nx, ny, nz);
     if (nk >= 0 && (power.get(nk) || 0) > 0) return true;
   }
-  return false;
+  return poweredByRepeater(get, x, y, z);
 }
 
 /** 元件目标状态（火把反相 / 灯点亮）；返回与当前不同的状态变更列表。 */
@@ -152,6 +191,10 @@ export function resolveStates(get: RsGet, cells: readonly RsCell[], power: Reado
     } else if (isRedstoneLamp(c.t)) {
       const lit = blockPowered(get, power, c.x, c.y, c.z, null);
       const want = lampOf(c.t, lit);
+      if (want !== c.t) out.push({ x: c.x, y: c.y, z: c.z, from: c.t, to: want });
+    } else if (isRepeater(c.t)) {
+      // 中继器：背面有输入 → 通电（输出 15）；实际落盘由 redstone.ts 按延迟档排队
+      const want = repeaterId(repeaterDir(c.t), repeaterDelay(c.t), repeaterInputPowered(get, power, c.x, c.y, c.z, c.t));
       if (want !== c.t) out.push({ x: c.x, y: c.y, z: c.z, from: c.t, to: want });
     } else if (isIronDoor(c.t)) {
       // 铁门（D32）：供电 → 开，失电 → 关（官方 iron door 只能由红石/部件开启）

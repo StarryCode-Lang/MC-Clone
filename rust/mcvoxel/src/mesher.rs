@@ -551,9 +551,18 @@ fn chest_front_dir(t: u8) -> (i32, i32) {
     if t == 88 { (1, 0) } else if t == 89 { (-1, 0) } else if t == 90 { (0, -1) } else { (0, 1) }
 }
 
-// 图块 103 的图集单元格 UV（kernel.ts uv 表同式：cx=t%8、cy=t/8，行 = ROWS−1−cy；
-// 103 → 格 (7,12) → [7,3,8,4]。契约测试断言 tileUV(103) 换算与此一致）
-const CHEST_FRONT_LEFT_UV: (f32, f32, f32, f32) = (7.0, 3.0, 8.0, 4.0);
+// 图块 103 的图集单元格 UV（kernel.ts uv 表同式：cx=t%8、cy=t/8，行 = ROWS−1−cy）。
+// D433 图集由 16 行扩到 20 行后必须按 ATLAS_ROWS 计算（此前写死 [7,3,8,4] 会指到别的图块）。
+const ATLAS_COLS: i32 = 8;
+const ATLAS_ROWS: i32 = 20;
+const CHEST_FRONT_LEFT_TILE: i32 = 103;
+#[inline]
+fn chest_front_left_uv() -> (f32, f32, f32, f32) {
+    let cx = CHEST_FRONT_LEFT_TILE % ATLAS_COLS;
+    let cy = CHEST_FRONT_LEFT_TILE / ATLAS_COLS;
+    let row = ATLAS_ROWS - 1 - cy;
+    (cx as f32, row as f32, (cx + 1) as f32, (row + 1) as f32)
+}
 
 // 箱子盒体：六面 + 标准剔除（culls_neighbor），逐顶点 AO/平滑光与立方体面同型
 unsafe fn chest_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32, t: u8) {
@@ -576,7 +585,7 @@ unsafe fn chest_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32
         let bn = [wx + n[0], y + n[1], wz + n[2]];
         // 正面且左半 → 无锁扣图块 103 的单元格 UV；其余用 UVT 自带（正面=31）
         let is_front = n[0] == fx && n[2] == fz;
-        let (u0, v0, u1, v1) = if is_front && left_half { CHEST_FRONT_LEFT_UV } else { uv_rect(t, f) };
+        let (u0, v0, u1, v1) = if is_front && left_half { chest_front_left_uv() } else { uv_rect(t, f) };
         let vi = m.v;
         let mut aol = [3i32; 4];
         for k in 0..4usize {
@@ -784,7 +793,7 @@ fn culls_neighbor(nb: u8) -> bool { is_opaque(nb) && !is_bed_id(nb) }
  * BUTTON_STONE_ON=231（与 is_bed_id 同风格按值硬判，避免改动 flags ABI）。
  * 与 mesher.ts 的 isRedstoneDetail 分支逐面一致：5 面盒（±x / ±z / 顶），不含底面。 */
 #[inline]
-fn is_rs_detail(t: u8) -> bool { t == 221 || t == 246 || t == 206 || (247..=250).contains(&t) || (226..=231).contains(&t) }
+fn is_rs_detail(t: u8) -> bool { t == 221 || t == 246 || t == 206 || (247..=250).contains(&t) || (226..=231).contains(&t) || (103..=134).contains(&t) }
 
 #[inline]
 fn is_rs_torch(t: u8) -> bool { t == 222 || t == 223 }
@@ -810,6 +819,11 @@ unsafe fn rs_detail_mesh(m: &mut MeshOut, x: i32, y: i32, z: i32, t: u8, sl: f32
         // 酿造台（批 F）：底座 + 中心立杆
         candle_box(m, x, y, z, 0.3125, 0.6875, 0.0, 0.125, 0.3125, 0.6875, uv, 0.9, sl, bl);
         candle_box(m, x, y, z, 0.4375, 0.5625, 0.125, 0.625, 0.4375, 0.5625, uv, 1.0, sl, bl);
+        return;
+    }
+    if (103..=134).contains(&t) {
+        // 红石中继器（D433）：1/8 高整格薄台（官方 0.125）
+        candle_box(m, x, y, z, 0.0, 1.0, 0.0, 0.125, 0.0, 1.0, uv, 1.0, sl, bl);
         return;
     }
     if t == 221 {

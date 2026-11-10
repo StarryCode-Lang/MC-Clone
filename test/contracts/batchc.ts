@@ -27,6 +27,7 @@ writeFileSync(entryPath, `
 import * as FR from '../../src/frames';
 import * as AC from '../../src/achievements';
 import * as LI from '../../src/lightning';
+import * as B from '../../src/blocks';
 import { __setCell, __resetCells } from './world';
 import { dropped } from './fx';
 import { hits } from './survival';
@@ -36,6 +37,7 @@ import { player as stubPlayer } from './player';
 export const frames = FR;
 export const achv = AC;
 export const lightning = LI;
+export const blocks = B;
 export const worldStub = { __setCell, __resetCells };
 export const fxStub = { dropped };
 export const survStub = { hits };
@@ -143,13 +145,13 @@ FR.setFrameItem(10, 5, 5, 284);
 check(FR.popFrame(10, 5, 5) === 284, 'popFrame returns displayed item');
 check(FR.popFrame(10, 5, 5) === 0, 'popFrame second time: 0');
 // 序列化 roundtrip
-FR.setFrameItem(11, 6, 7, 282);
+FR.setFrameItem(11, 6, 7, M.blocks.IT_REDSTONE);
 const snap = (globalThis as Record<string, unknown>).__frameSerializer as () => Record<string, number>;
 const saved = snap();
-check(saved['11,6,7'] === 282, 'frame serializer emits key -> item');
+check(saved['11,6,7'] === M.blocks.IT_REDSTONE, 'frame serializer emits key -> item');
 FR.resetFramesRuntime();
 (FR as unknown as { restoreFrames: (o: unknown) => void }).restoreFrames(saved);
-check(FR.frameItem(11, 6, 7) === 282, 'restoreFrames roundtrip');
+check(FR.frameItem(11, 6, 7) === M.blocks.IT_REDSTONE, 'restoreFrames roundtrip');
 
 /* ============ 2. 成就（Day17）============ */
 AC.resetAchievements();
@@ -162,7 +164,7 @@ check(AC.unlocked.has('gettingWood') && toast[0] === 'gettingWood', 'picking up 
 AC.achvPickup(4);
 check(toast.length === 1, 'idempotent: repeat pickup does not re-fire');
 AC.achvCraft(239); // CRAFTING_TABLE
-AC.achvCraft(104); // IT_PICK_S（石镐）
+AC.achvCraft(M.blocks.IT_PICK_S); // 石镐
 AC.achvCraft(47);  // FURNACE
 check(AC.unlocked.has('benchmarking') && AC.unlocked.has('timeToMine') && AC.unlocked.has('hotTopic'),
   'crafting table / stone pick / furnace unlock their achievements');

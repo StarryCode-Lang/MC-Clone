@@ -38,7 +38,7 @@ fs.writeFileSync(bundlePath, out.output[0].code);
 try {
   await import(pathToFileURL(bundlePath).href);
 } finally {
-  fs.rmSync(bundlePath, { force: true });
+  try { fs.rmSync(bundlePath, { force: true }); } catch { /* 回收站 shim 批量阈值 fail-closed，不影响结论 */ }
 }
 const results = globalThis.__PARITY_RESULT;
 if (!results) { console.error('parity entry did not produce results'); process.exit(1); }

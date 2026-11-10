@@ -29,7 +29,7 @@ writeFileSync(entryPath, `
 import { explodeAt, setTntIgniter } from '../../src/explosion';
 import { igniteTnt, updateTnt, primedCount, resetTntRuntime, TNT_FUSE, TNT_MAX_DAMAGE, TNT_POWER } from '../../src/tnt';
 import { doorIronPowered, isDoor, isIronDoor, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, TNT, COBWEB, BREWING_STAND, STONE, WATER, BEDROCK } from '../../src/blocks';
-import { ITEMS, IT_POTION_HEAL, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH, IT_SPLASH_POISON, IT_WATER_BOTTLE, IT_GLASS_BOTTLE } from '../../src/blocks';
+import { ITEMS, IT_STRING, IT_POTION_HEAL, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH, IT_SPLASH_POISON, IT_WATER_BOTTLE, IT_GLASS_BOTTLE } from '../../src/blocks';
 import { blockLoot } from '../../src/mining';
 import { addEffect } from '../../src/effects';
 import { __setCell, __resetCells } from './world';
@@ -40,7 +40,7 @@ import { player } from './player';
 export const ex = { explodeAt, setTntIgniter };
 export const tnt = { igniteTnt, updateTnt, primedCount, resetTntRuntime, TNT_FUSE, TNT_MAX_DAMAGE, TNT_POWER };
 export const bl = { doorIronPowered, isDoor, isIronDoor, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, TNT, COBWEB, BREWING_STAND, STONE, WATER, BEDROCK,
-  ITEMS, IT_POTION_HEAL, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH, IT_SPLASH_POISON, IT_WATER_BOTTLE, IT_GLASS_BOTTLE };
+  ITEMS, IT_STRING, IT_POTION_HEAL, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH, IT_SPLASH_POISON, IT_WATER_BOTTLE, IT_GLASS_BOTTLE };
 export const miningLoot = blockLoot;
 export const eff = { addEffect };
 export const worldStub = { __setCell, __resetCells };
@@ -191,7 +191,7 @@ check(M.bl.isIronDoor(M.bl.DOOR_IRON) && !M.bl.isIronDoor(M.bl.DOOR_WOOD), 'isIr
 /* ============ 4. 蛛网掉落（D33）============ */
 const lootBare = M.miningLoot(M.bl.COBWEB, null);
 const lootShears = M.miningLoot(M.bl.COBWEB, { kind: 'shears' } as never);
-check(lootBare.length === 1 && lootBare[0]!.type === 156, 'cobweb bare hand drops string (IT_STRING=156)');
+check(lootBare.length === 1 && lootBare[0]!.type === M.bl.IT_STRING, 'cobweb bare hand drops string');
 check(lootShears.length === 1 && lootShears[0]!.type === M.bl.COBWEB, 'cobweb with shears drops itself');
 
 /* ============ 5. 药水（D34-35）============ */

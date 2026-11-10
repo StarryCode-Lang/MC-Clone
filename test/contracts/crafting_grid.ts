@@ -137,6 +137,7 @@ const find = (out: number, n = 1) => {
 /* —— 1. 配方表完整性：60 条旧产物一个不少（旧列表配方 → 新表达的硬验收）—— */
 const EXPECTED: Array<[number, number]> = [
   [B.IT_ARMOR_STAND, 1], // R14-A 盔甲架配方
+  [B.REDSTONE_BLOCK, 1], [B.IT_REDSTONE, 9], [B.IT_REPEATER, 1], // D433 红石 II
   [B.IT_STICK, 4], [B.IT_BREAD, 1], [B.IT_ARROW, 4], [B.BOOKSHELF, 1], [B.GLOWSTONE, 1],
   [B.IT_PICK_D, 1], [B.IT_PICK_G, 1], [B.IT_SWORD_D, 1], [B.IT_SWORD_G, 1], [B.IT_AXE_D, 1], [B.IT_SHOVEL_D, 1],
   [B.PLANKS, 4], [B.TORCH, 4], [B.IT_SWORD_W, 1], [B.IT_PICK_W, 1], [B.IT_SWORD_S, 1], [B.IT_PICK_S, 1],
@@ -230,7 +231,7 @@ const EXPECTED: Array<[number, number]> = [
     'tipped arrow: arrow + splash potion -> 8 (Bedrock recipe)');
   check(RECIPES.filter(r => B.TIPPED_IDS.has(r.out) && r.n === 8).length === 19, '19 tipped arrow recipes (one per splash; R9-F +3 slowness)');
 }
-check(RECIPES.length === 145, `recipe count preserved: 145（141 + R9-F 缓慢箭 ×3 + R14-A 盔甲架） (got ${RECIPES.length})`);
+check(RECIPES.length === 148, `recipe count preserved: 148（145 + D433 红石 II ×3） (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -404,7 +405,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 145, 'recipe book lists every recipe (unlock simplified to all-visible; 141 + R9-F D267 缓慢药水箭 ×3)');
+  check(book.count === RECIPES.length && book.count === 148, 'recipe book lists every recipe (unlock simplified to all-visible; 141 + R9-F D267 缓慢药水箭 ×3)');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');

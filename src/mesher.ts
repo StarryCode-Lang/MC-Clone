@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { FANTASY_WORLD, H, RD, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
-import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, RS_WIRE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks,
+import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, RS_WIRE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks, isRepeater,
   isRedstoneTorch, isRedstoneDetail, isRedstoneWire, isRedstonePart, isLever, LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON, isFlatDecor, SNOW_LAYER,
   isDoor, DOOR_WOOD, DOOR_IRON, BREWING_STAND } from './blocks';
 import { waterHeightAt, waterCornerHeight, reconstructFlowLevels } from './fluid';
@@ -474,6 +474,9 @@ function buildChunkMeshJS(c: Chunk) {
       } else if (t === BREWING_STAND) {
         rsBox(0.3125, 0.6875, 0, 0.125, 0.3125, 0.6875, 0.9); // 底座
         rsBox(0.4375, 0.5625, 0.125, 0.625, 0.4375, 0.5625, 1.0); // 立杆
+      } else if (isRepeater(t)) {
+        // 红石中继器（D433）：1/8 高整格薄台（官方 0.125），顶面贴图带朝向箭头
+        rsBox(0, 1, 0, 0.125, 0, 1, 1.0);
       } else if (isRedstoneWire(t)) {
         rsBox(0, 1, 0, 0.0625, 0, 1, 1.0);
       } else if (isLever(t)) {

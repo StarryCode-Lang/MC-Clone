@@ -21,7 +21,7 @@ const out = await built.generate({ format: 'esm', banner });
 const bundlePath = path.join(here, `.worldgen_wasm_parity.${process.pid}.mjs`);
 fs.writeFileSync(bundlePath, out.output[0].code);
 try { await import(pathToFileURL(bundlePath).href); }
-finally { fs.rmSync(bundlePath, { force: true }); }
+finally { try { fs.rmSync(bundlePath, { force: true }); } catch { /* 回收站 shim 批量阈值 fail-closed，不影响结论 */ } }
 const result = globalThis.__WORLDGEN_WASM_PARITY;
 if (!result) throw new Error('worldgen parity result missing');
 console.log(`WORLDGEN WASM PARITY PASS: ${result.seeds} seeds, ${result.chunks} chunks, ${result.bytes} bytes`);

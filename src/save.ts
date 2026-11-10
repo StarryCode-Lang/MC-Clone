@@ -6,7 +6,10 @@ import { SEED_STORAGE_KEY, WORLDGEN_VERSION } from './config';
  *          + 流体流动层级 + 状态效果 + 世界种子（保证区块再生一致）
  * 写入策略：每 30s 定时保存 + pagehide / visibilitychange(hidden) 兜底；
  *          setBlock 等高频事件只置脏标记（savedata.markSaveDirty），绝不每帧序列化。
- * 版本：ver 3（2026-10-26）—— 方块 ID 重编号（附魔台 102→255、铁砧 253、砂轮 254、
+ * 版本：ver 4（D433）—— 物品 ID 段迁移：100-183 的 84 个 IT_* 常量整体后移到 500-583，
+ *       把 102-183 让给红石 II 等新方块；旧档的物品栏/装备/光标/溢出/箱子/熔炉/酿造台/
+ *       展示框/弩弹药由 migrateSaveData 重映射（偏移 +400）。
+ *       ver 3（2026-10-26）—— 方块 ID 重编号（附魔台 102→255、铁砧 253、砂轮 254、
  *       青金石 251/252，让位给物品 ID 空间）：旧档 edits 由 migrateSaveData 重映射；
  *       新增 heldOverflow（多格界面崩溃时 cursorStack 之外的暂存物品，读档掉在脚下）。
  *       ver 2（2026-09）—— 新增 furnaces / entities 字段；
@@ -33,7 +36,7 @@ import { setXpTotal, xpTotal } from './experience';
 import { difficulty as currentDifficulty, setDifficulty, DIFF_PEACEFUL } from './mobrules';
 import { clearHostileMobs } from './entities';
 
-const SAVE_VER = 3;
+const SAVE_VER = 4;
 const SLOT_NAME = FANTASY_WORLD ? 'default' : 'natural-v1';
 const SLOT_KEYS: Record<WorldSlot, string> = { fantasy: 'default', natural: 'natural-v1' };
 const AUTOSAVE_MS = 30000;

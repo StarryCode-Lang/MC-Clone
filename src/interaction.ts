@@ -19,7 +19,8 @@ import * as THREE from 'three';
 import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, _setRestT, _setShieldBlocking, _setShieldBlockT, attackCd, creative, dayTime, lastCreativeBreak, shieldBlockT , dayCount } from './config';
 import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, IT_FIREWORK_ROCKET, CRAFTING_TABLE, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BONE, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_IRON_INGOT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, cropMaxStageOf, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT,
   RS_TORCH, RS_LAMP, LEVER, BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
-  isRedstoneDetail, isRedstoneTorch, isLever, isButton, isRedstoneLamp } from './blocks';
+  isRedstoneDetail, isRedstoneTorch, isLever, isButton, isRedstoneLamp,
+  isRepeater, repeaterId, repeaterFacing, repeaterCycleDelay, repeaterDelay, REDSTONE_BLOCK } from './blocks';
 import { getBlock, setBlock } from './world';
 import { pressButton, toggleLever } from './redstone';
 import { openTrading, setTradeDiscount } from './trading';
@@ -834,6 +835,14 @@ export function updateInteraction(dt: number) {
         // 右键拉杆：切换开关（官方：输出 15，右键切换；红石网络在帧内重算）
         if (toggleLever(target.x, target.y, target.z)) { playNoise(0.08, 'bandpass', 900, 0.05); placeTimer = 0.25; }
       }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isRepeater(target.b)) {
+        // 右键中继器：延迟档 1→2→3→4→1（官方每次使用 +1 红石刻 = 0.1s）
+        const nt = repeaterCycleDelay(target.b);
+        setBlock(target.x, target.y, target.z, nt);
+        showToast(`中继器延迟 ${repeaterDelay(nt)} 红石刻（${(repeaterDelay(nt) * 0.1).toFixed(1)}s）`);
+        playTone(640 + repeaterDelay(nt) * 120, 0.06, 'square', 0.05, 60);
+        placeTimer = 0.2;
+      }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isButton(target.b)) {
         // 右键按钮：按下（石质 1s / 木质 1.5s 自动弹起，官方时长）
         if (pressButton(target.x, target.y, target.z)) { playNoise(0.08, 'bandpass', 1200, 0.04); placeTimer = 0.25; }
@@ -843,6 +852,15 @@ export function updateInteraction(dt: number) {
         setTradeDiscount(currentHeroDiscount()); // D178/D181 村庄英雄交易折扣（袭击胜利效果）
         openTrading(villagerTradeSeed(mobT), mobT.type === 'wanderer');
         placeTimer = 0.45;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && it?.kind === 'repeater' && target && isSolid(target.b)
+        && getBlock(target.x, target.y + 1, target.z) === AIR) {
+        // D433 中继器放置：输出端朝玩家视线方向（官方 facing = 输出→输入，与玩家朝向相反）
+        const d = camDir();
+        setBlock(target.x, target.y + 1, target.z, repeaterId(repeaterFacing(d.x, d.z), 1, false));
+        if (!creative) { consumeSlot(held!); updateHotbar(); updateHeld(); }
+        sndPlace();
+        placeTimer = 0.3;
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && it?.kind === 'armorStand' && target && isSolid(target.b)) {
         // R14-A 盔甲架：右键实心方块顶面放置为静态实体

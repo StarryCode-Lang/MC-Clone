@@ -98,7 +98,8 @@ export interface PlayerSave {
 }
 
 export interface SaveData {
-  ver: 1 | 2 | 3;
+  /** ver 4（D433）：物品 ID 段迁到 500-583；旧档在读入时由 savedata.migrateSaveData 重映射。 */
+  ver: 1 | 2 | 3 | 4;
   seed: number;
   worldStyle?: string;
   savedAt?: number;

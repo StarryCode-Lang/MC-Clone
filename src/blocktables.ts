@@ -117,6 +117,38 @@ export const doorIronPowered = (t: number, powered: boolean): number =>
 export const RS_LAMP = 224, RS_LAMP_LIT = 225, LEVER = 226, BUTTON_WOOD = 227, BUTTON_STONE = 228;
 export const LEVER_ON = 229, BUTTON_WOOD_ON = 230, BUTTON_STONE_ON = 231;
 
+/* ---- 红石 II（D433）：红石块 + 红石中继器 ----
+ * 物品 ID 段迁到 500-583 后，方块号段腾出 102-183；本批用 102-134。
+ * 红石块（官方 Block of Redstone）：硬度 5、任意等级镐采集、持续向 6 邻元件输出 15（自身不发光）。
+ * 红石中继器（官方 Redstone Repeater）：1-4 红石刻延迟（0.1/0.2/0.3/0.4s，右键循环）、
+ *   只从背面取电、正面输出满强度 15、单向（二极管）、侧面输入无效。
+ * 状态编码进方块 ID（与拉杆/按钮/门同型，随 chunkEdits 自动持久化）：
+ *   103 + dir*8 + (delay-1)*2 + (on?1:0)，dir: 0=+x 1=-x 2=+z 3=-z（dir = 输出方向）。 */
+export const REDSTONE_BLOCK = 102;
+export const REPEATER_BASE = 103, REPEATER_END = 134;
+export const isRepeater = (t: number): boolean => t >= REPEATER_BASE && t <= REPEATER_END;
+/** 中继器输出方向（0=+x 1=-x 2=+z 3=-z）。 */
+export const repeaterDir = (t: number): number => (t - REPEATER_BASE) >> 3;
+/** 中继器延迟档（1..4 红石刻 = 0.1..0.4s）。 */
+export const repeaterDelay = (t: number): number => (((t - REPEATER_BASE) >> 1) & 3) + 1;
+/** 中继器是否处于通电（输出）态。 */
+export const repeaterOn = (t: number): boolean => isRepeater(t) && ((t - REPEATER_BASE) & 1) === 1;
+/** 组装中继器 ID。 */
+export const repeaterId = (dir: number, delay: number, on: boolean): number =>
+  REPEATER_BASE + (dir << 3) + (((delay - 1) & 3) << 1) + (on ? 1 : 0);
+/** 右键循环延迟 1→2→3→4→1（官方每次使用 +1 红石刻，到 4 后回到 1）。 */
+export const repeaterCycleDelay = (t: number): number =>
+  isRepeater(t) ? repeaterId(repeaterDir(t), (repeaterDelay(t) % 4) + 1, repeaterOn(t)) : t;
+/** 中继器单档延迟秒数（1 红石刻 = 2 游戏刻 = 0.1s）。 */
+export const REPEATER_SECONDS_PER_TICK = 0.1;
+/** 中继器输出方向向量。 */
+export const REPEATER_DIRS: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+/** 放置朝向：官方「箭头（输出）指向玩家视线方向」（facing 状态记录输出→输入，与玩家朝向相反）。 */
+export function repeaterFacing(dx: number, dz: number): number {
+  if (Math.abs(dx) >= Math.abs(dz)) return dx > 0 ? 0 : 1;
+  return dz > 0 ? 2 : 3;
+}
+
 /** 红石线。 */
 export const isRedstoneWire = (t: number): boolean => t === RS_WIRE;
 /** 红石火把（亮/灭）。 */
@@ -132,12 +164,12 @@ export const isRedstoneLamp = (t: number): boolean => t === RS_LAMP || t === RS_
 export const isPlate = (t: number): boolean => t === PLATE_WOOD || t === PLATE_STONE || t === PLATE_WOOD_ON || t === PLATE_STONE_ON;
 export const platePressed = (t: number): number => t === PLATE_WOOD_ON ? PLATE_WOOD : t === PLATE_STONE_ON ? PLATE_STONE : t === PLATE_WOOD ? PLATE_WOOD_ON : t === PLATE_STONE ? PLATE_STONE_ON : t;
 export const isRedstoneDetail = (t: number): boolean =>
-  isRedstoneWire(t) || isRedstoneTorch(t) || isLever(t) || isButton(t);
+  isRedstoneWire(t) || isRedstoneTorch(t) || isLever(t) || isButton(t) || isRepeater(t);
 /** 任意红石元件（含灯与铁门）：红石网络重算的遍历范围。 */
-export const isRedstonePart = (t: number): boolean => isRedstoneDetail(t) || isRedstoneLamp(t) || isIronDoor(t);
+export const isRedstonePart = (t: number): boolean => isRedstoneDetail(t) || isRedstoneLamp(t) || isIronDoor(t) || t === REDSTONE_BLOCK;
 /** 元件自身的强充能等级（0 = 不是电源）。红石火把 15、拉杆开 15、按钮按下 15（官方强度）。 */
 export const rsSourcePower = (t: number): number =>
-  t === RS_TORCH || t === LEVER_ON || t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON ? 15 : 0;
+  t === RS_TORCH || t === LEVER_ON || t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON || t === REDSTONE_BLOCK ? 15 : 0;
 /** 拉杆：关 → 开 / 开 → 关。 */
 export const leverToggled = (t: number): number => (t === LEVER ? LEVER_ON : LEVER);
 /** 按钮 → 按下态（非按钮返回自身）。 */
@@ -326,6 +358,7 @@ export const OPAQUE_IDS = [
   NOTE_BLOCK, JUKEBOX, // 音符盒/唱片机（实心）
   ...Array.from({ length: 8 }, (_, i) => FARMLAND + i), // 耕地湿度 0-7（整格实心简化）
   MELON, // 西瓜（Day8 实心方块；甘蔗/甜菜根/茎是十字植物不在此列）
+  REDSTONE_BLOCK, // 红石块（D433 整格实心；中继器为非整格薄台）
   TNT, // TNT（Day31 实心爆炸物）
   BREWING_STAND, // 酿造台（Day34 实心方块；几何走 detail 薄件）
 ];

@@ -43,7 +43,7 @@ import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, 
 import { addXp, levelFromXp, setXpTotal, updateXpUI, xpForLevel as xpForLevelCheck, xpTotal } from './experience';
 import { clearOrbsForTest, orbStats, spawnOrbs, updateOrbs } from './orbs';
 import { closeInventory, creativeFilterState, openInventory } from './creative';
-import { BUTTON_STONE, BUTTON_STONE_ON, IT_EMERALD, LEVER, RS_LAMP, RS_LAMP_LIT, RS_TORCH, RS_TORCH_OFF, RS_WIRE } from './blocks';
+import { BUTTON_STONE, BUTTON_STONE_ON, IT_EMERALD, LEVER, RS_LAMP, RS_LAMP_LIT, RS_TORCH, RS_TORCH_OFF, RS_WIRE, REDSTONE_BLOCK, repeaterId, repeaterOn, repeaterCycleDelay } from './blocks';
 import { pressButton, redstoneStats, resetRedstoneRuntime, toggleLever, updateRedstone } from './redstone';
 import { closeTrading, countItem, resetTrading, resetVillagerXp, setVillagerXp, tradingExecute, tradingOpenForTest, tradingRestockCheck, tradingState } from './trading';
 import { brewOpenForTest, brewStateSnapshot, closeBrewing, getBrew, resetBrews, updateBrews } from './brew';
@@ -1313,7 +1313,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 145 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 148 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1404,6 +1404,45 @@ export function createAutotest(): (() => Promise<void>) | null {
       const stalkIntact = getBlock(px + 2, py + 1, pz) === SUGAR_CANE && getBlock(px + 2, py + 2, pz) === SUGAR_CANE;
       resetCrops();
       log('crops2', beetMax && melonOk && cane3 && stalkIntact, `beet=${beet} melon=${melonOk} cane3=${cane3}`);
+    }
+    // 45b. 红石 II（D433）：红石块供能 + 中继器延迟/单向
+    {
+      const bx = Math.floor(player.pos.x) - 13, bz = Math.floor(player.pos.z) - 9;
+      const gy = heightAt(bx, bz), y = gy + 1;
+      resetRedstoneRuntime();
+      const step = (n = 4) => { for (let i = 0; i < n; i++) updateRedstone(1 / 60); };
+      // ① 红石块 → 线 → 灯：直接点亮
+      setBlock(bx, y, bz, REDSTONE_BLOCK);
+      setBlock(bx + 1, y, bz, RS_WIRE);
+      setBlock(bx + 2, y, bz, RS_LAMP);
+      step(6);
+      const blockOk = getBlock(bx + 2, y, bz) === RS_LAMP_LIT && (getLightRaw(bx + 2, y, bz) & 15) >= 14;
+      for (const dx of [0, 1, 2]) setBlock(bx + dx, y, bz, AIR);
+      // ② 拉杆 → 中继器（4 档延迟 0.4s，输出 +x）→ 线 → 灯：延迟期间灯不亮，到期后点亮
+      setBlock(bx, y, bz, LEVER);
+      setBlock(bx + 1, y, bz, repeaterId(0, 4, false));
+      setBlock(bx + 2, y, bz, RS_WIRE);
+      setBlock(bx + 3, y, bz, RS_LAMP);
+      step(4);
+      const beforeOk = getBlock(bx + 3, y, bz) === RS_LAMP && !repeaterOn(getBlock(bx + 1, y, bz));
+      toggleLever(bx, y, bz);
+      step(6); // ≈0.1s：延迟未到
+      const delayOk = getBlock(bx + 3, y, bz) === RS_LAMP && !repeaterOn(getBlock(bx + 1, y, bz));
+      step(24); // 累计 ≈0.5s > 0.4s
+      const onOk = repeaterOn(getBlock(bx + 1, y, bz)) && getBlock(bx + 3, y, bz) === RS_LAMP_LIT;
+      // ③ 二极管：通电中继器只点亮正面，背面灯保持熄灭
+      setBlock(bx + 1, y, bz, repeaterId(0, 1, true));
+      setBlock(bx, y, bz, RS_LAMP);
+      step(8);
+      const diodeOk = getBlock(bx, y, bz) === RS_LAMP && getBlock(bx + 3, y, bz) === RS_LAMP_LIT;
+      // ④ 延迟档循环 1→2→3→4→1
+      const t1 = repeaterId(0, 1, false);
+      const t2 = repeaterCycleDelay(t1), t3 = repeaterCycleDelay(t2), t4 = repeaterCycleDelay(t3), t5 = repeaterCycleDelay(t4);
+      const cycleOk = t2 === repeaterId(0, 2, false) && t3 === repeaterId(0, 3, false) && t4 === repeaterId(0, 4, false) && t5 === t1;
+      for (const dx of [0, 1, 2, 3]) setBlock(bx + dx, y, bz, AIR);
+      resetRedstoneRuntime();
+      log('redstone2', blockOk && beforeOk && delayOk && onOk && diodeOk && cycleOk,
+        `block=${blockOk} before=${beforeOk} delay=${delayOk} on=${onOk} diode=${diodeOk} cycle=${cycleOk}`);
     }
     // 44. 难度分级（Day10）：切换生效、和平禁止敌对生成、困难僵尸伤害 4.5。
     {

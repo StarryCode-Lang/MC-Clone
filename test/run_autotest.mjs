@@ -105,7 +105,7 @@ try {
     'creative-fly-place', 'daynight-clock', 'lighting', 'lighting-delta', 'mobs',
     'terrain', 'torch', 'underground', 'dig-down', 'spawn-underground', 'deep-dig',
     'roundtrip', 'furnace-smelt', 'fluid-flow', 'mob-save', 'mob-los', 'shear', 'effects', 'fx-pool', 'large-chest', 'mesh-pool',
-    'armor', 'breed', 'equipment-replace-100',
+    'armor', 'breed', 'equipment-replace-100', 'redstone2',
   ]);
   const seenTests = new Set();
   let failN = 0, passN = 0, done = false;

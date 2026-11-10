@@ -59,7 +59,7 @@ const malformedSave = [
   { ...validCursorSave, chests: { '1,2,3': [[12, 65]] } },
   { ...validCursorSave, furnaces: { '1,2,3': [0, 0, 0, -1, 0, 1] } },
   { ...validCursorSave, entities: [['pig', 0, 0, 0, 0, Infinity]] },
-  { ...validCursorSave, ver: 4 }, // ver 3 自 2026-10-26 起合法（方块 ID 重编号），ver 4 仍拒绝
+  { ...validCursorSave, ver: 5 }, // ver 4 自 D433 起合法（物品 ID 段迁移），ver 5 仍拒绝
   { ...validCursorSave, seed: -1 },
   { ...validCursorSave, seed: 0x100000000 },
   { ...validCursorSave, player: { ...validCursorSave.player, x: NaN } },
@@ -85,11 +85,40 @@ else console.log('PASS heldOverflow valid (enchanted anvil item + empty slot)');
 {
   const legacy = { ...validCursorSave, ver: 2, edits: { '3,4': [40, 102, 41, 3, 42, 106] } };
   const migrated = migrateSaveData(legacy);
-  const ok = migrated.ver === 3
+  const ok = migrated.ver === 4
     && JSON.stringify(migrated.edits['3,4']) === JSON.stringify([40, 255, 41, 3, 42, 252])
-    && migrateSaveData({ ...legacy, ver: 3 }).edits['3,4'][1] === 102; // ver 3 不再重映射
+    && migrateSaveData({ ...legacy, ver: 3 }).edits['3,4'][1] === 102; // ver 3 不再重映射方块
   if (!ok) fail('block id remap migration');
-  else console.log('PASS block id remap migration (102→255, 106→252, ver 3 untouched)');
+  else console.log('PASS block id remap migration (102→255, 106→252, ver 3 blocks untouched)');
+}
+
+// ---- 3b-3. ver 4：物品 ID 段迁移（100-183 → 500-583，D433）----
+{
+  const legacy = {
+    ...validCursorSave, ver: 3,
+    inv: [[142, 3, 100], [12, 5], 0],                       // 钻石（旧 142）+ 石头（方块物品，不动）
+    armor: [[168, 1, 55], 0, 0, 0],                          // 皮革头盔（旧 168）
+    cursorStack: [183, 1],                                   // 附魔书（旧 183）
+    chests: { '1,2,3': [[156, 4], 0] },                      // 线（旧 156）
+    furnaces: { '1,2,3': [[118, 8], [149, 3], 0, 0.5, 2, 10] },
+    brews: { '1,2,3': [[291, 1], 0, 0, 305, [306, 2], 7, 3] },
+    frames: { '1,2,3': 182 },                                // 青金石（旧 182）
+    crossbow: [2, 157],                                      // 箭（旧 157）
+  };
+  const m = migrateSaveData(legacy);
+  const ok = m.ver === 4
+    && JSON.stringify(m.inv[0]) === JSON.stringify([542, 3, 100])   // 142 + 400
+    && JSON.stringify(m.inv[1]) === JSON.stringify([12, 5])        // 方块物品不变
+    && JSON.stringify(m.armor[0]) === JSON.stringify([568, 1, 55])
+    && JSON.stringify(m.cursorStack) === JSON.stringify([583, 1])
+    && JSON.stringify(m.chests['1,2,3'][0]) === JSON.stringify([556, 4])
+    && JSON.stringify(m.furnaces['1,2,3'].slice(0, 2)) === JSON.stringify([[518, 8], [549, 3]])
+    && JSON.stringify(m.brews['1,2,3'].slice(0, 2)) === JSON.stringify([[291, 1], 0])
+    && m.frames['1,2,3'] === 582
+    && JSON.stringify(m.crossbow) === JSON.stringify([2, 557])
+    && migrateSaveData({ ...legacy, ver: 4 }).inv[0][0] === 142;    // ver 4 不再重映射
+  if (!ok) fail('item id remap migration (ver 4)');
+  else console.log('PASS item id remap migration (100-183 → 500-583, slots/chests/furnaces/brews/frames/crossbow)');
 }
 
 // ---- 3d. 流体流动层级字段（ver 2 可选；坐标/层级越界须拒绝）----

@@ -35,6 +35,8 @@ import {
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
   isRedstoneWire, isRedstoneTorch, isLever, isButton, isRedstoneLamp, isRedstoneDetail, isRedstonePart,
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
+  REDSTONE_BLOCK, REPEATER_BASE, REPEATER_END, isRepeater, repeaterDir, repeaterDelay, repeaterOn,
+  repeaterId, repeaterCycleDelay, REPEATER_SECONDS_PER_TICK, REPEATER_DIRS, repeaterFacing,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
   WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_BEETROOT, CROP_MELON_STEM, CROP_PUMPKIN_STEM, CROP_MAX_STAGE,
@@ -74,6 +76,8 @@ export {
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
   isRedstoneWire, isRedstoneTorch, isLever, isButton, isRedstoneLamp, isRedstoneDetail, isRedstonePart,
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
+  REDSTONE_BLOCK, REPEATER_BASE, REPEATER_END, isRepeater, repeaterDir, repeaterDelay, repeaterOn,
+  repeaterId, repeaterCycleDelay, REPEATER_SECONDS_PER_TICK, REPEATER_DIRS, repeaterFacing,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
   WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_BEETROOT, CROP_MELON_STEM, CROP_PUMPKIN_STEM, CROP_MAX_STAGE,
@@ -96,36 +100,36 @@ export function furnaceFacing(dx: number, dz: number): number {
 // —— 新增方块（只能追加在末尾，不得改动既有 ID）——
 // —— 新增方块（只能追加在末尾，不得改动既有 ID；金矿/铜矿/绿宝石矿 + 铜/绿宝石存储块）——
 // 注：钻石矿石(19)/金块(32)/钻石块(33) 早已存在，不在此重复定义
-export const IT_FLESH = 134, IT_BONE = 135; // 僵尸掉落（腐肉）/ 骷髅掉落（骨头）
+export const IT_FLESH = 534, IT_BONE = 535; // 僵尸掉落（腐肉）/ 骷髅掉落（骨头）
 // —— 物品（非方块）——
-export const IT_SWORD_W = 100, IT_SWORD_S = 101, IT_SWORD_D = 102;
-export const IT_PICK_W = 103, IT_PICK_S = 104, IT_PICK_D = 105;
-export const IT_HELMET = 106, IT_APPLE = 107;
-export const IT_SEEDS = 108, IT_SWORD_G = 109, IT_PICK_G = 110;
-export const IT_SWORD_I = 111, IT_PICK_I = 112, IT_AXE_I = 113, IT_AXE_D = 114, IT_SHOVEL_I = 115, IT_SHOVEL_D = 116;
-export const IT_BOW = 117;
+export const IT_SWORD_W = 500, IT_SWORD_S = 501, IT_SWORD_D = 502;
+export const IT_PICK_W = 503, IT_PICK_S = 504, IT_PICK_D = 505;
+export const IT_HELMET = 506, IT_APPLE = 507;
+export const IT_SEEDS = 508, IT_SWORD_G = 509, IT_PICK_G = 510;
+export const IT_SWORD_I = 511, IT_PICK_I = 512, IT_AXE_I = 513, IT_AXE_D = 514, IT_SHOVEL_I = 515, IT_SHOVEL_D = 516;
+export const IT_BOW = 517;
 // —— 扩展物品（按官方 Wiki 分类：食物 / 投掷物 / 材料 / 工具 / 盔甲）——
-export const IT_COAL = 118, IT_BREAD = 119, IT_PORKCHOP = 120, IT_STEAK = 121, IT_GAPPLE = 122;
-export const IT_CARROT = 123, IT_COD = 124, IT_SNOWBALL = 125, IT_EGG = 126, IT_PEARL = 127;
-export const IT_FEATHER = 128, IT_SHEARS = 129, IT_ROD = 130, IT_BUCKET = 131, IT_BUCKET_W = 132, IT_CHESTPLATE = 133;
+export const IT_COAL = 518, IT_BREAD = 519, IT_PORKCHOP = 520, IT_STEAK = 521, IT_GAPPLE = 522;
+export const IT_CARROT = 523, IT_COD = 524, IT_SNOWBALL = 525, IT_EGG = 526, IT_PEARL = 527;
+export const IT_FEATHER = 528, IT_SHEARS = 529, IT_ROD = 530, IT_BUCKET = 531, IT_BUCKET_W = 532, IT_CHESTPLATE = 533;
 // —— 熔炉配套物品（铁锭 / 生肉 / 熟鱼 / 木棍；只能追加在末尾）——
-export const IT_IRON_INGOT = 136, IT_PORK_RAW = 137, IT_BEEF_RAW = 138, IT_COD_COOKED = 139, IT_STICK = 140;
+export const IT_IRON_INGOT = 536, IT_PORK_RAW = 537, IT_BEEF_RAW = 538, IT_COD_COOKED = 539, IT_STICK = 540;
 // —— 矿物材料 / 新工具（只能追加在末尾）——
-export const IT_GOLD_INGOT = 141, IT_DIAMOND = 142, IT_COPPER_INGOT = 143, IT_EMERALD = 144;
-export const IT_SHOVEL_W = 145, IT_SHOVEL_S = 146, IT_SHOVEL_G = 147, IT_AXE_G = 148;
-export const IT_RAW_IRON = 149, IT_RAW_GOLD = 150, IT_RAW_COPPER = 151;
-export const IT_WHEAT = 152, IT_FLINT = 153, IT_GLOWSTONE_DUST = 154, IT_BOOK = 155;
-export const IT_STRING = 156, IT_ARROW = 157;
+export const IT_GOLD_INGOT = 541, IT_DIAMOND = 542, IT_COPPER_INGOT = 543, IT_EMERALD = 544;
+export const IT_SHOVEL_W = 545, IT_SHOVEL_S = 546, IT_SHOVEL_G = 547, IT_AXE_G = 548;
+export const IT_RAW_IRON = 549, IT_RAW_GOLD = 550, IT_RAW_COPPER = 551;
+export const IT_WHEAT = 552, IT_FLINT = 553, IT_GLOWSTONE_DUST = 554, IT_BOOK = 555;
+export const IT_STRING = 556, IT_ARROW = 557;
 // —— 农业物品（木锄 / 骨粉 / 马铃薯系列；只能追加在末尾）——
-export const IT_HOE_W = 158, IT_BONE_MEAL = 159;
-export const IT_POTATO = 160, IT_BAKED_POTATO = 161, IT_POISONOUS_POTATO = 162;
+export const IT_HOE_W = 558, IT_BONE_MEAL = 559;
+export const IT_POTATO = 560, IT_BAKED_POTATO = 561, IT_POISONOUS_POTATO = 562;
 // —— 生物掉落物品（皮革 / 羊肉 / 鸡肉；只能追加在末尾）——
-export const IT_LEATHER = 163, IT_MUTTON_RAW = 164, IT_MUTTON_COOKED = 165;
-export const IT_CHICKEN_RAW = 166, IT_CHICKEN_COOKED = 167;
+export const IT_LEATHER = 563, IT_MUTTON_RAW = 564, IT_MUTTON_COOKED = 565;
+export const IT_CHICKEN_RAW = 566, IT_CHICKEN_COOKED = 567;
 // —— 附魔材料（青金石；只能追加在末尾）——
-export const IT_LAPIS = 182;
+export const IT_LAPIS = 582;
 // —— 附魔书（铁砧应用；Day3；只能追加在末尾）——
-export const IT_ENCH_BOOK = 183;
+export const IT_ENCH_BOOK = 583;
 // —— Day8 新作物链物品（只能追加在末尾）——
 // 任务原计划 IT_SUGAR=256..IT_PUMPKIN_SEEDS=262，但 260-262 已被 Day9 染料占用
 // （IT_DYE_RED/ORANGE/YELLOW=260/261/262，同一 ITEMS 注册表会静默覆盖）；256-259 虽空闲，
@@ -233,17 +237,19 @@ export const IT_INK_SAC = 413;
 // —— R9-F（D267）：缓慢药水箭（官方 Stray 射缓速箭；TIPPED_OF_SPLASH 补齐缓慢三档）——
 export const IT_TIPPED_SLOWNESS = 414, IT_TIPPED_SLOWNESS_EXT = 415, IT_TIPPED_SLOWNESS_IV = 416;
 // —— 护甲（皮革 / 铁 / 金 / 钻石；铁头盔 106 与铁胸甲 133 早已存在，此处补齐其余；只能追加在末尾）——
-export const IT_LEATHER_HELMET = 168, IT_LEATHER_CHESTPLATE = 169, IT_LEATHER_LEGGINGS = 170, IT_LEATHER_BOOTS = 171;
-export const IT_IRON_LEGGINGS = 172, IT_IRON_BOOTS = 173;
-export const IT_GOLD_HELMET = 174, IT_GOLD_CHESTPLATE = 175, IT_GOLD_LEGGINGS = 176, IT_GOLD_BOOTS = 177;
-export const IT_DIAMOND_HELMET = 178, IT_DIAMOND_CHESTPLATE = 179, IT_DIAMOND_LEGGINGS = 180, IT_DIAMOND_BOOTS = 181;
-export const isItem = (id: number): boolean => id >= 100;
+export const IT_LEATHER_HELMET = 568, IT_LEATHER_CHESTPLATE = 569, IT_LEATHER_LEGGINGS = 570, IT_LEATHER_BOOTS = 571;
+export const IT_IRON_LEGGINGS = 572, IT_IRON_BOOTS = 573;
+export const IT_GOLD_HELMET = 574, IT_GOLD_CHESTPLATE = 575, IT_GOLD_LEGGINGS = 576, IT_GOLD_BOOTS = 577;
+export const IT_DIAMOND_HELMET = 578, IT_DIAMOND_CHESTPLATE = 579, IT_DIAMOND_LEGGINGS = 580, IT_DIAMOND_BOOTS = 581;
+/** D433 红石中继器物品（官方 Redstone Repeater：石头×3 + 红石火把 + 红石粉；破坏掉自身）。 */
+export const IT_REPEATER = 584;
+/** 物品判据：注册表成员判定（旧实现是 `id >= 100` 的数值粗判，D433 物品段迁到 500-583 后
+ *  100-183 让位给方块，粗判会把方块误判成物品，故改为查 ITEMS）。 */
+export const isItem = (id: number): boolean => ITEMS[id] !== undefined;
 /** 红石非整格装饰件（线/火把/拉杆/按钮）：走十字面渲染（官方为平面/小件，本项目以交叉面近似，边界见日志）。 */
 export const isFlatDecor = (t: number): boolean => (t >= RS_WIRE && t <= BUTTON_STONE) || isPlate(t);
-/** 库存槽语义判别：同一个数字既可能指向物品（ITEMS，100-181 与 256+）也可能指向方块
- *  （BLOCKS，251-255 新号段）。isItem 只按数值范围粗判；需要区分「方块物品」时用这里：
- *  两者同时存在的历史遗留号段（100/101 = BED_NX/BED_NZ 与木/石剑同号）按物品解释，
- *  与旧行为一致——床的朝向变体本来就不会进入物品栏（pick block 已归一化）。 */
+/** 库存槽语义判别：同一个数字既可能指向物品（ITEMS）也可能指向方块（BLOCKS）。
+ *  D433 起两个注册表的号段完全分离（方块 0-255、物品 256+），本判据只是「BLOCKS 有而 ITEMS 无」的保险。 */
 export const isBlockItem = (id: number): boolean => BLOCKS[id] !== undefined && ITEMS[id] === undefined;
 /** 锄头可翻耕的方块：泥土 / 草方块（官方：dirt、grass block、dirt path 等；沼泽/丛林草方块沿用本项目变体）。 */
 export const canTill = (t: number): boolean => t === DIRT || t === GRASS || t === GRASS_SWAMP || t === GRASS_JUNGLE;
@@ -443,6 +449,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_DYE_LIGHT_GRAY]: { name: '淡灰色染料', en: 'Light Gray Dye', kind: 'dyeLightGray', col: 0x8e8e88, noMine: true },
   [IT_DYE_BLUE]: { name: '蓝色染料', en: 'Blue Dye', kind: 'dyeBlue', col: 0x2a52c0, noMine: true },
   [IT_REDSTONE]: { name: '红石粉', en: 'Redstone Dust', kind: 'redstone', col: 0xd02020, noMine: true },
+  [IT_REPEATER]: { name: '红石中继器', en: 'Redstone Repeater', kind: 'repeater', col: 0x9a9a9a, noMine: true },
   [IT_GUNPOWDER]: { name: '火药', en: 'Gunpowder', kind: 'gunpowder', col: 0x8a8a8a, noMine: true },
   [IT_DISC]: { name: '音乐唱片', en: 'Music Disc', kind: 'disc', col: 0x2a2a30, noMine: true, maxStack: 1 },
   [IT_MUSHROOM_STEW]: { name: '蘑菇煲', en: 'Mushroom Stew', kind: 'stew', col: 0xc8a06a, noMine: true, food: 6, sat: 7.2, maxStack: 1 },
@@ -859,6 +866,23 @@ export const BLOCKS: Record<number, BlockDefinition> = {
   // 西瓜：实心方块（顶/侧两贴图，底面复用侧贴图）；破坏掉 3-7 西瓜片（mining.ts blockLoot 分支）。
   [MELON]:        { name: '西瓜', en: 'Melon', tiles: [109, 109, 110, 109, 109, 109], drop: 0, hard: 1 },
 };
+/* —— 红石 II（D433）：红石块 + 红石中继器 ——
+ * 红石块：官方硬度 5、任意等级镐、掉自身；作为电源向 6 邻元件输出 15（rsSourcePower）。
+ * 中继器：32 个状态 ID（4 输出方向 × 4 档延迟 × 通/断），贴图按方向分 4 组（111-114 未通电 /
+ * 115-118 通电）。非整格薄板由 mesher 特判（FLAG_DETAIL），与 Rust 内核 rs_detail_mesh 同型。 */
+BLOCKS[REDSTONE_BLOCK] = { name: '红石块', en: 'Block of Redstone', tiles: [128, 128, 128, 128, 128, 128], drop: REDSTONE_BLOCK, hard: 5 };
+const REPEATER_TILES: ReadonlyArray<readonly [number, number]> = [[129, 133], [130, 134], [131, 135], [132, 136]];
+for (let dir = 0; dir < 4; dir++) {
+  for (let d = 1; d <= 4; d++) {
+    for (const on of [false, true]) {
+      const tile = REPEATER_TILES[dir][on ? 1 : 0];
+      BLOCKS[repeaterId(dir, d, on)] = {
+        name: on ? '红石中继器（通电）' : '红石中继器', en: 'Redstone Repeater',
+        tiles: [tile, tile, tile, tile, tile, tile], drop: IT_REPEATER, hard: 0,
+      };
+    }
+  }
+}
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。
 for (let m = 0; m <= 7; m++) {
@@ -903,7 +927,7 @@ export const OPAQUE = new Array(256).fill(0);
 for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, CHEST_PX, CHEST_NX, CHEST_NZ, FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, REDSTONE_ORE, CRAFTING_TABLE,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE, WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7,
-  MELON, RS_LAMP, RS_LAMP_LIT, NOTE_BLOCK, JUKEBOX, TNT, BREWING_STAND]) OPAQUE[id] = 1; // 音符盒/唱片机 + TNT/酿造台（批 F）
+  MELON, RS_LAMP, RS_LAMP_LIT, NOTE_BLOCK, JUKEBOX, TNT, BREWING_STAND, REDSTONE_BLOCK]) OPAQUE[id] = 1; // 音符盒/唱片机 + TNT/酿造台（批 F）
 export const SOLID = OPAQUE.slice();
 SOLID[LAVA] = 0; // 熔岩是流体，可以进入并受伤
 SOLID[GLASS] = 1; // 玻璃透明但可碰撞

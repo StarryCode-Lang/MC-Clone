@@ -1,9 +1,12 @@
 /* 图集 UV 映射（纯函数，worker 安全——atlas.ts 依赖 DOM canvas，worker 不可导入）
- * 图集为 8 列 × 16 行、每格 128px（1024×2048），共 128 个图块槽位；贴图 64px 居中，四周 32px 边距。 */
+ * 图集为 8 列 × 20 行、每格 128px（1024×2560），共 160 个图块槽位；贴图 64px 居中，四周 32px 边距。
+ * D433 由 16 行扩到 20 行：原 128 槽已全部占用（红石 II 的红石块/中继器需要 9 个新槽）。
+ * 改动此常量必须同步 atlas.ts 画布高度、mesher_materials 的 .div(vec2(COLS,ROWS))、far_lod 行翻转、
+ * src/wasm/kernel.ts 的单元格 UV 表与 test/render_audit.mjs 的反解公式。 */
 
 export const TILE_PAD = 0.0006;
 export const ATLAS_COLS = 8;
-export const ATLAS_ROWS = 16;
+export const ATLAS_ROWS = 20;
 export const ATLAS_W = ATLAS_COLS * 128;
 export const ATLAS_H = ATLAS_ROWS * 128;
 

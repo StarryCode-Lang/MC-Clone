@@ -28,6 +28,7 @@ mkdirSync(tmpDir, { recursive: true });
 const entryPath = path.join(tmpDir, 'redstone_contracts_entry.ts');
 writeFileSync(entryPath, `
 export * from '../../src/redstone_rules';
+export { BLOCKS, REDSTONE_BLOCK, IT_REPEATER } from '../../src/blocks';
 `);
 
 const BANNER = `
@@ -207,6 +208,68 @@ check(R.WIRE_MAX === 15, 'wire max strength is 15');
 check(R.BUTTON_SECONDS_WOOD === 1.5 && R.BUTTON_SECONDS_STONE === 1.0, 'button durations 1.5s wood / 1.0s stone');
 check(R.NET_LIMIT >= 1024, 'network recompute limit is bounded but generous');
 check(R.NEIGHBORS.length === 6, '6-neighbour propagation');
+
+
+/* —— 8. 红石 II（D433）：红石块 + 中继器 —— */
+{
+  // 编码：4 方向 × 4 延迟 × 通/断 = 32 个 ID，解码可逆
+  for (let dir = 0; dir < 4; dir++) for (let d = 1; d <= 4; d++) for (const on of [false, true]) {
+    const t = bt.repeaterId(dir, d, on);
+    check(bt.isRepeater(t) && bt.repeaterDir(t) === dir && bt.repeaterDelay(t) === d && bt.repeaterOn(t) === on,
+      `repeater encode/decode dir=${dir} delay=${d} on=${on}`);
+  }
+  // 延迟循环 1→2→3→4→1（官方每次使用 +1 红石刻）
+  let t = bt.repeaterId(0, 1, false);
+  const seq: number[] = [];
+  for (let i = 0; i < 4; i++) { t = bt.repeaterCycleDelay(t); seq.push(bt.repeaterDelay(t)); }
+  check(JSON.stringify(seq) === JSON.stringify([2, 3, 4, 1]), 'repeater delay cycles 1→2→3→4→1');
+  check(bt.REPEATER_SECONDS_PER_TICK === 0.1, '1 redstone tick = 0.1s (2 game ticks)');
+  // 放置朝向：输出端朝玩家视线方向（官方 facing = 输出→输入，与玩家朝向相反）
+  check(bt.repeaterFacing(1, 0) === 0 && bt.repeaterFacing(-1, 0) === 1, 'facing +x/-x');
+  check(bt.repeaterFacing(0, 1) === 2 && bt.repeaterFacing(0, -1) === 3, 'facing +z/-z');
+
+  // 输入只取背面：拉杆在背面 → 通电；拉杆在侧面 → 不通电
+  const w = makeWorld();
+  const rep = bt.repeaterId(0, 1, false); // 输出 +x，输入 -x
+  w.set(10, 64, 10, rep);
+  w.set(9, 64, 10, ID.LEVER_ON);
+  let cells = R.collectNetwork(w.get, 10, 64, 10);
+  let power = R.computeWirePower(w.get, cells);
+  check(R.repeaterInputPowered(w.get, power, 10, 64, 10, rep), 'lever on the BACK face powers the repeater');
+  check(R.resolveStates(w.get, cells, power).some(c => c.to === bt.repeaterId(0, 1, true)), 'repeater targets ON');
+
+  w.set(9, 64, 10, ID.AIR);
+  w.set(10, 64, 9, ID.LEVER_ON); // 侧面
+  cells = R.collectNetwork(w.get, 10, 64, 10);
+  power = R.computeWirePower(w.get, cells);
+  check(!R.repeaterInputPowered(w.get, power, 10, 64, 10, rep), 'side input is ignored (official: back only)');
+
+  // 输出只从正面注能：正面的线 15，背面的线不通电
+  const w2 = makeWorld();
+  const repOn = bt.repeaterId(0, 1, true);
+  w2.set(10, 64, 10, repOn);
+  w2.set(11, 64, 10, ID.WIRE);
+  w2.set(12, 64, 10, ID.WIRE);
+  w2.set(9, 64, 10, ID.WIRE);
+  const c2 = R.collectNetwork(w2.get, 10, 64, 10);
+  const p2 = R.computeWirePower(w2.get, c2);
+  check((p2.get(R.rsKey(11, 64, 10)) || 0) === 15, 'wire in FRONT gets full 15');
+  check((p2.get(R.rsKey(12, 64, 10)) || 0) === 14, 'wire decays 15→14 one cell further');
+  check((p2.get(R.rsKey(9, 64, 10)) || 0) === 0, 'wire BEHIND stays unpowered (diode)');
+
+  // 红石块：6 邻电源（官方持续输出 15）
+  const w3 = makeWorld();
+  w3.set(4, 64, 4, bt.REDSTONE_BLOCK);
+  w3.set(5, 64, 4, ID.WIRE);
+  const c3 = R.collectNetwork(w3.get, 5, 64, 4);
+  const p3 = R.computeWirePower(w3.get, c3);
+  check((p3.get(R.rsKey(5, 64, 4)) || 0) === 15, 'redstone block powers adjacent wire at 15');
+  check(R.blockPowered(w3.get, p3, 4, 65, 4), 'redstone block powers adjacent components');
+  const B = R as unknown as { BLOCKS: Record<number, { hard: number; drop: number }>; IT_REPEATER: number; REDSTONE_BLOCK: number };
+  check(B.BLOCKS[B.REDSTONE_BLOCK].hard === 5, 'redstone block hardness 5 (official)');
+  check(B.BLOCKS[bt.repeaterId(0, 1, false)].drop === B.IT_REPEATER, 'repeater drops itself');
+  check(B.BLOCKS[bt.repeaterId(0, 4, true)].hard === 0, 'repeater hardness 0 (instant break, official)');
+}
 
 try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

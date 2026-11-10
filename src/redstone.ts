@@ -7,6 +7,7 @@ import {
   BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
   isRedstonePart, isLever, isButton, RS_LAMP_LIT, RS_LAMP, RS_TORCH, RS_TORCH_OFF, TNT, NOTE_BLOCK, DOOR_IRON_OPEN, rsSourcePower,
   leverToggled, buttonPressed, buttonReleased,
+  isRepeater, repeaterDir, repeaterDelay, repeaterId, REPEATER_SECONDS_PER_TICK,
 } from './blocks';
 import { getBlock, setBlock } from './world';
 import { igniteTnt } from './tnt';
@@ -17,7 +18,7 @@ import { mobs } from './entities';
 import { isPlate, platePressed } from './blocks';
 import {
   NEIGHBORS, NET_LIMIT, MAX_PASSES, CLOCK_GUARD_SECONDS, BUTTON_SECONDS_WOOD, BUTTON_SECONDS_STONE,
-  rsKey, rsUnkey, collectNetwork, computeWirePower, resolveStates,
+  rsKey, rsUnkey, collectNetwork, computeWirePower, resolveStates, repeaterInputPowered,
 } from './redstone_rules';
 
 const pending = new Set<number>();
@@ -52,6 +53,9 @@ let rsClock = 0;
 const torchOffTimes = new Map<number, number[]>();
 /** 灯熄灭延迟队列（官方 Redstone Lamp：点亮瞬时、熄灭 4 tick = 0.2s 延迟）→ 到期时刻。 */
 const lampOffQueue = new Map<number, number>();
+/** 中继器延迟队列（官方 1-4 红石刻 = 0.1-0.4s）：键 → 到期时刻。到期时**重新采样输入**再落状态
+ *  （官方语义：延迟结束时刻的输入决定输出，中途翻转不会提前生效）。 */
+const repeaterQueue = new Map<number, number>();
 /** 诊断计数（autotest / 长测可读）。 */
 export const redstoneStats = { updates: 0, changes: 0, passes: 0, overflow: 0, oscillations: 0, burnouts: 0 };
 globalThis.__mcRedstone = redstoneStats;
@@ -95,10 +99,18 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
         else if (buttonTimers.has(c.k)) buttonTimers.delete(c.k);
       }
       if (!changes.length) break;
+      let applied = 0;
       for (const ch of changes) {
         // 灯熄灭延迟（D97：官方 Redstone Lamp 点亮瞬时、熄灭 4 tick 延迟）→ 排队到期再落
         if (ch.from === RS_LAMP_LIT && ch.to === RS_LAMP) { lampOffQueue.set(rsKey(ch.x, ch.y, ch.z), rsClock + 0.2); continue; }
+        // 中继器延迟（D433）：按延迟档排队，到期时重新采样输入（见 updateRedstone）
+        if (isRepeater(ch.from) && isRepeater(ch.to)) {
+          const rk = rsKey(ch.x, ch.y, ch.z);
+          if (!repeaterQueue.has(rk)) repeaterQueue.set(rk, rsClock + repeaterDelay(ch.to) * REPEATER_SECONDS_PER_TICK);
+          continue;
+        }
         setBlock(ch.x, ch.y, ch.z, ch.to);
+        applied++;
         redstoneStats.changes++;
         // 火把烧毁（D97：官方 Redstone Torch —— 60 game ticks（3s）内熄灭 8 次即烧毁消失）
         if (ch.from === RS_TORCH && ch.to === RS_TORCH_OFF) {
@@ -115,6 +127,7 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
         }
       }
       for (const ch of changes) { if (ch.to === DOOR_IRON_OPEN) achvIronDoor(); }
+      if (!applied) break; // 本轮只有延迟中的变更 → 网络已稳定，不再空转
       changed = true;
       unstable = pass === MAX_PASSES - 1; // 最后一轮仍在变 → 视为振荡（火把钟）
       // TNT 红石点火（D31）+ 音符盒触发（D46，供电沿发声；音高由 Y 位置近似官方调音）
@@ -149,6 +162,20 @@ export function updateRedstone(dt: number): void {
       lampOffQueue.delete(k);
       const [x, y, z] = rsUnkey(k);
       if (getBlock(x, y, z) === RS_LAMP_LIT) { setBlock(x, y, z, RS_LAMP); redstoneStats.changes++; pending.add(k); }
+    }
+  }
+  // 中继器延迟到期：重新采样背面输入再落状态（官方：延迟结束时刻的输入决定输出）
+  if (repeaterQueue.size) {
+    for (const [k, due] of repeaterQueue) {
+      if (rsClock < due) continue;
+      repeaterQueue.delete(k);
+      const [x, y, z] = rsUnkey(k);
+      const t = getBlock(x, y, z);
+      if (!isRepeater(t)) continue;
+      const cells = collectNetwork(getBlock, x, y, z);
+      const power = computeWirePower(getBlock, cells);
+      const want = repeaterId(repeaterDir(t), repeaterDelay(t), repeaterInputPowered(getBlock, power, x, y, z, t));
+      if (want !== t) { setBlock(x, y, z, want); redstoneStats.changes++; pending.add(k); }
     }
   }
   // 按钮计时
@@ -204,6 +231,7 @@ export function resetRedstoneRuntime(): void {
   buttonTimers.clear();
   torchOffTimes.clear();
   lampOffQueue.clear();
+  repeaterQueue.clear();
   applying = false;
   clockGuard = 0;
 }

@@ -27,7 +27,7 @@ const entryPath = path.join(tmpDir, 'batchd_entry.ts');
 writeFileSync(entryPath, `
 import { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates } from '../../src/commands';
 import { RECIPES } from '../../src/crafting';
-import { ITEMS, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_GOLD_NUGGET, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects } from '../../src/blocks';
+import { ITEMS, IT_DIAMOND, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_GOLD_NUGGET, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects } from '../../src/blocks';
 import { dayTime } from '../../src/config';
 import { added } from './render';
 import { given } from './inventory';
@@ -35,7 +35,7 @@ import { hits } from './survival';
 import { __setWeather, weather } from './weather';
 export const cmd = { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates };
 export const recipes = RECIPES;
-export const blocks = { ITEMS, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_GOLD_NUGGET, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects };
+export const blocks = { ITEMS, IT_DIAMOND, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_GOLD_NUGGET, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects };
 export const cfg = { dayTime: () => dayTime };
 export const stubs = { added, given, hits, __setWeather, weather: () => weather };
 `);
@@ -118,9 +118,9 @@ check(P('/TP 1 2 3')!.cmd === 'tp', 'command lowercased');
 check(P('hello') === null && P('/') === null && P('  ') === null, 'non-commands rejected');
 const F = M.cmd.findItemIdByName;
 check(F('钻石') === M.blocks.IT_GOLDEN_CARROT - M.blocks.IT_GOLDEN_CARROT + F('钻石'), 'name lookup deterministic');
-check(F('钻石') === 142, 'zh name 钻石 -> IT_DIAMOND (142)');
-check(F('diamond') === 142, 'en name (lowercase) -> 142');
-check(F('142') === 142, 'numeric id passthrough');
+check(F('钻石') === M.blocks.IT_DIAMOND, 'zh name 钻石 -> IT_DIAMOND');
+check(F('diamond') === M.blocks.IT_DIAMOND, 'en name (lowercase) -> IT_DIAMOND');
+check(F(String(M.blocks.IT_DIAMOND)) === M.blocks.IT_DIAMOND, 'numeric id passthrough');
 check(F('99999') === 0 && F('不存在的物品') === 0 && F('') === 0, 'misses -> 0');
 const X = M.cmd.executeCommand;
 check(X('/help').ok, '/help ok');
@@ -134,7 +134,7 @@ check(X('/weather clear').ok && M.stubs.weather() === 'clear', '/weather clear')
 check(X('/xp 55').ok, '/xp 55');
 check(X('/xp -1').ok === false, '/xp negative rejected');
 M.stubs.given.length = 0;
-check(X('/give 钻石 3').ok && JSON.stringify(M.stubs.given) === JSON.stringify([142, 142, 142]), '/give 钻石 3 -> 3 diamonds');
+check(X('/give 钻石 3').ok && JSON.stringify(M.stubs.given) === JSON.stringify([M.blocks.IT_DIAMOND, M.blocks.IT_DIAMOND, M.blocks.IT_DIAMOND]), '/give 钻石 3 -> 3 diamonds');
 check(X('/give 钻石 0').ok === false, '/give count 0 rejected');
 M.stubs.hits.length = 0;
 check(X('/kill').ok && M.stubs.hits.length === 1 && M.stubs.hits[0]![1] === 'causeCommand', '/kill deals lethal damage');
@@ -155,7 +155,7 @@ check(M.cmd.completeCommand('/nope x') === null, 'no candidates -> null');
 /* ============ 2. 食物深度（Day22）============ */
 const R = M.recipes;
 const find = (out: number) => R.filter((r: { out: number }) => r.out === out);
-check(R.length === 145, `recipe total 144（与 crafting_grid 权威口径同步；R9-F 缓慢药水箭 ×3） (got ${R.length})`);
+check(R.length === 148, `recipe total 148（与 crafting_grid 权威口径同步；D433 红石 II ×3） (got ${R.length})`);
 {
   const pie = find(M.blocks.IT_PUMPKIN_PIE);
   check(pie.length === 1 && pie[0]!.kind === 'shapeless', 'pumpkin pie: single shapeless recipe');

@@ -210,7 +210,7 @@ export function clearSaveDirty() { saveDirty = false; }
 export function validateSaveData(d: unknown): d is SaveData {
   if (!d || typeof d !== 'object') return false;
   const x = d as Record<string, unknown>;
-  if (x.ver !== 1 && x.ver !== 2 && x.ver !== 3) return false;
+  if (x.ver !== 1 && x.ver !== 2 && x.ver !== 3 && x.ver !== 4) return false;
   if (!Number.isInteger(x.seed) || (x.seed as number) < 0 || (x.seed as number) > 0xffffffff) return false;
   const p = x.player;
   if (!p || typeof p !== 'object') return false;
@@ -382,14 +382,80 @@ export function validateSaveData(d: unknown): d is SaveData {
  * 103-106 在 ver ≤ 2 的世界里不可能由生成或玩家产生（当时方块 ID 止于 102），
  * 重映射是无害的；物品栏/箱子/熔炉槽位携带的都是物品 ID（100-181 语义未变），不迁移。 */
 const BLOCK_ID_REMAP: Record<number, number> = { 102: 255, 103: 253, 104: 254, 105: 251, 106: 252 };
-export function migrateSaveData(d: SaveData): SaveData {
-  if (d.ver >= 3 || !d.edits) return d;
-  const edits: Record<string, number[]> = {};
-  for (const k in d.edits) {
-    const arr = d.edits[k];
-    const out: number[] = [];
-    for (let i = 0; i + 1 < arr.length; i += 2) out.push(arr[i], BLOCK_ID_REMAP[arr[i + 1]] ?? arr[i + 1]);
-    edits[k] = out;
+
+/* —— 物品 ID 段迁移（ver ≤ 3 → ver 4，D433）——
+ * 方块与物品共用 0-255 的 u8 空间：物品注册表的 84 个历史常量占满 100-183，导致方块号段
+ * 只剩 0-99 与 184-255（红石块/中继器/比较器/绊线等红石 II 方块无处可放）。
+ * 本批把这 84 个物品整体后移到 **500-583**（偏移 +400，相对顺序不变），把 102-183 让给方块。
+ * 旧档中携带物品 ID 的位置全部需要重映射：物品栏/装备槽/光标堆/界面溢出、箱子、熔炉、
+ * 酿造台、展示框内容物、弩的已装填弹药。方块侧（edits）不动 —— 100/101 仍是床的朝向变体。 */
+const ITEM_ID_SHIFT = 400;
+const ITEM_ID_MIN = 100;
+const ITEM_ID_MAX = 183;
+/** 旧物品 ID（100-183）→ 新 ID（500-583）；其它值原样返回。导出供测试与存档工具复用。 */
+export function remapLegacyItemId(id: number): number {
+  return id >= ITEM_ID_MIN && id <= ITEM_ID_MAX ? id + ITEM_ID_SHIFT : id;
+}
+function remapSlot(s: unknown): unknown {
+  if (!Array.isArray(s) || s.length < 2 || typeof s[0] !== 'number') return s;
+  const out = s.slice() as unknown[];
+  out[0] = remapLegacyItemId(out[0] as number);
+  return out;
+}
+function remapSlotList(list: unknown): unknown {
+  return Array.isArray(list) ? list.map(remapSlot) : list;
+}
+function migrateItemIds(d: SaveData): SaveData {
+  const out = { ...d } as SaveData & Record<string, unknown>;
+  if (d.inv) out.inv = remapSlotList(d.inv) as SaveData['inv'];
+  if (d.armor) out.armor = remapSlotList(d.armor) as SaveData['armor'];
+  if (d.cursorStack) out.cursorStack = remapSlot(d.cursorStack) as SaveData['cursorStack'];
+  if (d.heldOverflow) out.heldOverflow = remapSlotList(d.heldOverflow) as SaveData['heldOverflow'];
+  if (d.chests) {
+    const chests: Record<string, unknown> = {};
+    for (const k in d.chests) chests[k] = remapSlotList(d.chests[k]);
+    out.chests = chests as SaveData['chests'];
   }
-  return { ...d, ver: 3, edits };
+  if (d.furnaces) {
+    const furnaces: Record<string, unknown> = {};
+    for (const k in d.furnaces) {
+      const f = (d.furnaces[k] as unknown[]).slice();
+      for (let i = 0; i < 3; i++) f[i] = remapSlot(f[i]);
+      furnaces[k] = f;
+    }
+    out.furnaces = furnaces as SaveData['furnaces'];
+  }
+  if (d.brews) {
+    const brews: Record<string, unknown> = {};
+    for (const k in d.brews) {
+      const b = (d.brews[k] as unknown[]).slice();
+      for (let i = 0; i < 5; i++) b[i] = remapSlot(b[i]);
+      brews[k] = b;
+    }
+    out.brews = brews as SaveData['brews'];
+  }
+  if (d.frames) {
+    const frames: Record<string, number> = {};
+    for (const k in d.frames) frames[k] = remapLegacyItemId(d.frames[k]);
+    out.frames = frames;
+  }
+  if (d.crossbow) out.crossbow = [d.crossbow[0], remapLegacyItemId(d.crossbow[1])] as SaveData['crossbow'];
+  out.ver = 4;
+  return out as SaveData;
+}
+
+export function migrateSaveData(d: SaveData): SaveData {
+  let out = d;
+  if (out.ver < 3 && out.edits) {
+    const edits: Record<string, number[]> = {};
+    for (const k in out.edits) {
+      const arr = out.edits[k];
+      const next: number[] = [];
+      for (let i = 0; i + 1 < arr.length; i += 2) next.push(arr[i], BLOCK_ID_REMAP[arr[i + 1]] ?? arr[i + 1]);
+      edits[k] = next;
+    }
+    out = { ...out, ver: 3, edits };
+  }
+  if (out.ver < 4) out = migrateItemIds(out);
+  return out;
 }

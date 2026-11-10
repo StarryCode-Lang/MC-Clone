@@ -5,16 +5,18 @@
 import * as THREE from 'three';
 const TEXTURE_SEED = 1337;
 import { hash2, mulberry32, vnoise } from './noise';
+import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
 
 
 /* ============================================================
    TEXTURE ATLAS (procedural, 16px tiles, 8x8 grid)
 ============================================================ */
 export const atlasCanvas = document.createElement('canvas');
-// 8 列 × 16 行，每格 128px（64px 高清贴图 + 32px 边距防 mipmap 串色）；图块 0-118，
+// 8 列 × 20 行，每格 128px（64px 高清贴图 + 32px 边距防 mipmap 串色）；图块 0-118，
 // 47/62/63 为耕地贴图，64-67 胡萝卜 4 个外观阶段、68-71 马铃薯 4 个外观阶段，
 // 104-118 为 Day8 新作物（甘蔗/甜菜根/西瓜/茎）。
-export const atlasCanvasW = 1024, atlasCanvasH = 2048;
+// D433 扩到 20 行（160 槽）：128 红石块 / 129-132 中继器（未通电，4 方向）/ 133-136 中继器（通电）。
+export const atlasCanvasW = ATLAS_COLS * 128, atlasCanvasH = ATLAS_ROWS * 128;
 atlasCanvas.width = atlasCanvasW; atlasCanvas.height = atlasCanvasH;
 export const tileAvg: number[] = []; // average color per tile for particles
 {
@@ -691,6 +693,33 @@ export const tileAvg: number[] = []; // average color per tile for particles
     if (inner) return cl2([112, 82, 46], n);
     return [0, 0, 0, 0];
   });
+  /* —— D433 红石 II（图集扩到 8×20 = 160 槽）：128 红石块 / 129-132 中继器未通电（4 方向）/
+     133-136 中继器通电。中继器贴图以「输入侧 → 输出侧」的箭头表示朝向（u 沿输出方向）。 */
+  paintTile(128, (x, y, R) => {
+    // 红石块：深红压实的红石颗粒 + 四周暗边（官方 Block of Redstone）
+    const edge = x === 0 || y === 0 || x === 15 || y === 15;
+    const n = (R() - 0.5) * 26;
+    if (edge) return cl2([104, 12, 12], n);
+    const grain = ((x * 7 + y * 13) % 5 === 0) ? 18 : 0;
+    return cl2([176 + grain, 24 + grain * 0.4, 24 + grain * 0.4], n);
+  });
+  const repeaterTile = (i: number, dir: number, lit: boolean) => paintTile(i, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const edge = x === 0 || y === 0 || x === 15 || y === 15;
+    if (edge) return cl2([84, 84, 88], n);
+    // 沿输出方向的坐标 u（0=输入端，15=输出端）与横向偏移 v（-7..7）
+    const u = dir === 0 ? x : dir === 1 ? 15 - x : dir === 2 ? y : 15 - y;
+    const v = dir === 0 || dir === 1 ? y - 7 : x - 7;
+    const av = Math.abs(v);
+    // 箭头（输出端三角）
+    if (u >= 10 && av <= (14 - u) + 1) return cl2(lit ? [226, 70, 52] : [150, 148, 146], n);
+    // 中央二极管条（2px 宽）
+    if (av <= 1 && u >= 2 && u <= 12) return cl2(lit ? [208, 52, 40] : [116, 114, 112], n);
+    // 两侧火把位（官方 1-4 档由小火把数量表示；本项目只用两枚固定位，延迟档靠右键提示）
+    if (u === 5 && av >= 4 && av <= 5) return cl2(lit ? [246, 118, 72] : [92, 74, 62], n);
+    return cl2([132, 130, 128], n);
+  });
+  for (let d = 0; d < 4; d++) { repeaterTile(129 + d, d, false); repeaterTile(133 + d, d, true); }
   /* —— Day8 新作物贴图 104-118（图集 8×16=128 槽的 104-118，仍余 119-127）——
      104 甘蔗（带节青绿蔗茎）/ 105-108 甜菜根 4 age / 109 西瓜侧面 / 110 西瓜顶面 /
      111-114 西瓜茎 4 外观阶段（age 0-1/2-3/4-6/7）/ 115-118 南瓜茎 4 外观阶段。 */
