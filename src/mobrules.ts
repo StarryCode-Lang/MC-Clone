@@ -28,6 +28,7 @@ import {
   IT_RABBIT_RAW, IT_RABBIT_HIDE, IT_RABBIT_FOOT, IT_PHANTOM_MEMBRANE,
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
   IT_CROSSBOW, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET, IT_INK_SAC, IT_MINECART, IT_TOTEM, IT_EMERALD, IT_SWORD_I,
+  IT_COD, IT_SALMON, IT_PUFFERFISH, IT_TROPICAL_FISH,
   IT_NETHER_WART, IT_BLAZE_POWDER, IT_COPPER_INGOT, IT_HONEY_BOTTLE, IT_SLIME_BALL, IT_ARMOR_STAND,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
   WOOL_LIME, WOOL_MAGENTA, WOOL_ORANGE, WOOL_PINK, WOOL_PURPLE, WOOL_RED, WOOL_WHITE, WOOL_YELLOW,
@@ -77,6 +78,7 @@ export const MOB_BODY: Record<string, { w: number; h: number }> = {
   pillager: { w: 0.6, h: 1.95 },
   irongolem: { w: 1.4, h: 2.7 }, // 官方 Iron Golem 1.4×2.7
   squid: { w: 0.8, h: 0.8 },     // R7-C 官方 Squid 0.8×0.8
+  cod: { w: 0.5, h: 0.4 }, salmon: { w: 0.55, h: 0.4 }, pufferfish: { w: 0.7, h: 0.7 }, tropicalfish: { w: 0.45, h: 0.35 }, // D509 官方鱼类 hitbox
 };
 
 export function mobBody(type: string) {
@@ -338,6 +340,10 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
     case 'boat': add(PLANKS, 5, 5, false); break;                  // 船被破坏掉 5 木板（官方）
     case 'evoker': add(IT_EMERALD, 0, 1, false); add(IT_TOTEM, 1, 1, false); break; // D493 官方 Evoker：绿宝石 0-1 + 不死图腾必掉
     case 'vex': add(IT_SWORD_I, 1, 1, false); break;               // D497 官方 Vex：玩家击杀掉铁剑（本项目不区分来源，边界）
+    case 'cod': add(IT_COD, 1, 1, false); break;                   // D509 官方 Cod：1 鳕鱼（无受伤掉落边界）
+    case 'salmon': add(IT_SALMON, 1, 1, false); break;             // D509 官方 Salmon：1 鲑鱼
+    case 'pufferfish': add(IT_PUFFERFISH, 1, 1, false); break;     // D509 官方 Pufferfish：1 河豚
+    case 'tropicalfish': add(IT_TROPICAL_FISH, 1, 1, false); break; // D509 官方 Tropical Fish：1（颜色不变异，边界）
     case 'minecart': add(IT_MINECART, 1, 1, false); break;         // 矿车掉自身（官方）
     case 'skeleton':
       add(IT_BONE, 0, 2);                                          // 官方 0–2 骨头

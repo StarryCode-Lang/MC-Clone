@@ -57,6 +57,7 @@ export const DIFF_LABELS = MR.DIFF_LABELS;
 export const ZOMBIE = MR.ZOMBIE;
 export const SKELETON = MR.SKELETON;
 export const raidWaveComposition = MR.raidWaveComposition;
+export const mobDrops = MR.mobDrops;
 const resetPlayer = (health: number, hunger: number, saturation: number) => {
   player.health = health; player.hunger = hunger; player.saturation = saturation;
 };
@@ -317,6 +318,17 @@ check(getDifficulty() === DIFF_NORMAL, 'difficulty restored to Normal at end of 
     check(!rc(1, 2).includes('evoker'), 'raid wave lv1 has no evoker');
     check(rc(3, 2).filter(x => x === 'evoker').length === 1, 'one evoker per wave');
   } else check(false, 'raidWaveComposition not exported');
+  // D509 鱼类掉落表：鳕鱼/鲑鱼/河豚/热带鱼各掉自身
+  {
+    const md = M.mobDrops as ((type: string, random: () => number) => Array<{ type: number; count: number }>) | undefined;
+    if (md) {
+      const rnd = () => 0.5;
+      check(md('cod', rnd).some(d => d.type === 524), 'cod drops cod');
+      check(md('salmon', rnd).some(d => d.type === 377), 'salmon drops salmon');
+      check(md('pufferfish', rnd).some(d => d.type === 379), 'pufferfish drops pufferfish');
+      check(md('tropicalfish', rnd).some(d => d.type === 380), 'tropical fish drops tropical fish');
+    } else check(false, 'mobDrops not exported');
+  }
 }
 
 try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }

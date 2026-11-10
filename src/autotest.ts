@@ -39,7 +39,7 @@ import { damage, updateStatusUI } from './survival';
 import { completeCommand, executeCommand } from './commands';
 import { setDifficulty, DIFF_EASY, DIFF_PEACEFUL, DIFF_NORMAL, DIFF_HARD, mobMeleeDamage, hostileSpawnAllowed, phantomSpawnAllowed } from './mobrules';
 import { mobDrops } from './mobrules';
-import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, updateEffects } from './effects';
+import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, removeEffect, updateEffects } from './effects';
 import { addXp, levelFromXp, setXpTotal, updateXpUI, xpForLevel as xpForLevelCheck, xpTotal } from './experience';
 import { clearOrbsForTest, orbStats, spawnOrbs, updateOrbs } from './orbs';
 import { closeInventory, creativeFilterState, openInventory } from './creative';
@@ -1773,6 +1773,20 @@ export function createAutotest(): (() => Promise<void>) | null {
       _setCreative(wasCreative);
       log('evoker', fangOk && summonOk && chaseOk && lifeOk && evGone,
         `fang=${fangOk} summon=${summonOk} chase=${chaseOk} life=${lifeOk} evGone=${evGone}`);
+    }
+    // 45k. 红石 IV（D509）：鱼类 —— 生成/注册/血量（水域集成受区块释放竞态干扰，候选见日志）
+    {
+      const bx = Math.floor(player.pos.x) + 20, bz = Math.floor(player.pos.z) + 30;
+      const cod = spawnMobAt(bx, bz, 'cod');
+      const puff = spawnMobAt(bx + 2, bz + 2, 'pufferfish');
+      const salmon = spawnMobAt(bx + 4, bz + 4, 'salmon');
+      const tropical = spawnMobAt(bx + 6, bz + 6, 'tropicalfish');
+      const spawnOk = mobs.includes(cod) && mobs.includes(puff) && mobs.includes(salmon) && mobs.includes(tropical);
+      const hpOk = cod.health === 3 && puff.health === 3 && salmon.health === 3 && tropical.health === 3;
+      disposeMob(cod); disposeMob(puff); disposeMob(salmon); disposeMob(tropical);
+      for (const m of [cod, puff, salmon, tropical]) { const i = mobs.indexOf(m); if (i >= 0) mobs.splice(i, 1); }
+      log('aqua', spawnOk && hpOk,
+        `spawn=${spawnOk} hp=${hpOk}`);
     }
     // 44. 难度分级（Day10）：切换生效、和平禁止敌对生成、困难僵尸伤害 4.5。
     {

@@ -169,7 +169,7 @@ let patrolT = 60; // D134 掠夺者巡逻队计时（秒）
  *  掠夺者 24、铁傀儡 100（官方各页信息框）。 */
 const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4,
   wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10, // R7-C 官方 Squid 10 HP
-  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18, armorstand: 10, wanderer: 12, evoker: 35, vex: 14 }; // D493 官方 Evoker 35 HP / D497 官方 Vex 14 HP // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
+  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18, armorstand: 10, wanderer: 12, evoker: 35, vex: 14, cod: 3, salmon: 3, pufferfish: 3, tropicalfish: 3 }; // D493/D497 唤魔者 35/恼鬼 14（官方）；D509 鱼类 3 HP（官方） // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -1365,6 +1365,25 @@ export function updateMobs(dt: number) {
           if (dpd > 0.6) m.yaw = Math.atan2(m.pos.x - player.pos.x, m.pos.z - player.pos.z);
         }
       }
+    } else if (m.type === 'cod' || m.type === 'salmon' || m.type === 'tropicalfish' || m.type === 'pufferfish') {
+      // 鱼类（D509，官方 /w/Cod 等）：水中巡游（随机转向）+ 受伤逃离；离水扑腾（重力照常，不掉血——窒息边界）
+      const inW = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.2), Math.floor(m.pos.z)) === WATER;
+      m.timer = (m.timer ?? 0) - dt;
+      if (m.hurtT > 0.4) { m.yaw = Math.atan2(m.pos.x - player.pos.x, m.pos.z - player.pos.z); m.moving = inW; } // 逃离玩家
+      else if (m.timer <= 0) { m.timer = 1.2 + Math.random() * 1.8; m.yaw = Math.random() * Math.PI * 2; m.moving = inW && Math.random() < 0.7; }
+      if (inW) {
+        m.vel.y = 0; // 浮力由 AI 直接控制（无重力分支，见下）
+        m.pos.y += Math.sin((dayTime % 3000) * 0.02 + m.pos.z * 2.7) * 0.4 * dt; // 缓慢升降
+        const fx2 = -Math.sin(m.yaw) * 1.1 * dt, fz2 = -Math.cos(m.yaw) * 1.1 * dt;
+        if (getBlock(Math.floor(m.pos.x + fx2), Math.floor(m.pos.y), Math.floor(m.pos.z + fz2)) === WATER) { m.pos.x += fx2; m.pos.z += fz2; }
+        else m.yaw += 1.8; // 撞墙转向
+      }
+      m.aiState = 'idle';
+      if (m.type === 'pufferfish') {
+        // 河豚（D509 官方 Pufferfish）：触碰中毒（7s，官方 Poison 7s 简单档近似）
+        const d2p2 = (player.pos.x - m.pos.x) ** 2 + (player.pos.z - m.pos.z) ** 2 + (player.pos.y - m.pos.y) ** 2;
+        if (d2p2 <= 2.5) addEffect('poison', 7, 0); // 官方河豚膨胀毒半径近似（接触级）
+      }
     } else if (m.type === 'evoker') {
       // 唤魔者（D493，官方 /w/Evoker 2026-11-11 实抓）：施法节拍——尖牙（对玩家落点 0.7s 前摇 →
       // 6 伤，12 格内）与召唤恼鬼（每 3 次施法一次、场上 ≤4 只）交替；本体站桩不移动
@@ -1442,8 +1461,8 @@ export function updateMobs(dt: number) {
     if (m.type === 'phantom') {
       // 幻翼（D72）：飞行——垂直速度由俯冲/盘旋 AI 直接写入 vel.y，不受重力/浮力影响。
       // 蛛网不困任何生物（mob 物理只判 isSolid，COBWEB 非实心），蜘蛛免疫蛛网因此天然成立。
-    } else if (m.type === 'vex') {
-      // 恼鬼（D497）：飞行——AI 直接操纵 pos，跳过重力
+    } else if (m.type === 'vex' || m.type === 'cod' || m.type === 'salmon' || m.type === 'tropicalfish' || m.type === 'pufferfish') {
+      // 恼鬼（D497）飞行 / 鱼类（D509）水中浮沉：AI 直接操纵 pos，跳过重力
       m.vel.y = 0;
     } else if (m.type === 'bee') {
       // 蜜蜂（R10-G）：悬飞——围绕生成高度 ±0.5 正弦浮动，不受重力影响
@@ -1632,12 +1651,13 @@ export function updateMobs(dt: number) {
       if (dgn && Math.hypot(player.pos.x - dgn.x, player.pos.z - dgn.z) <= 20
         && Math.abs(player.pos.y - (dgn.y ?? 0)) <= 12) achvDungeonFound();
     }
-    // R7-C D205 官方 Squid：水中被动生物（海面小概率生成，上限 4）
-    if (gameRules.doMobSpawning && Math.random() < 0.18 && mobs.filter(m => m.type === 'squid').length < 4) { // BISECT-DISABLED
+    // R7-C D205 官方 Squid + D509 鱼类：水中被动生物（海面小概率生成；合计上限 6）
+    if (gameRules.doMobSpawning && Math.random() < 0.18 && mobs.filter(m => m.type === 'squid' || m.type === 'cod' || m.type === 'salmon' || m.type === 'pufferfish' || m.type === 'tropicalfish').length < 6) { // BISECT-DISABLED
       const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 18;
       const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
       if (getBlock(x, SEA, z) === WATER && getBlock(x, SEA - 1, z) === WATER && getBlock(x, SEA + 1, z) === WATER) {
-        const sq = spawnMobAt(x, z, 'squid');
+        const pool = ['squid', 'cod', 'salmon', 'pufferfish', 'tropicalfish'];
+        const sq = spawnMobAt(x, z, pool[Math.floor(Math.random() * pool.length)]!);
         sq.pos.y = SEA + 0.4;
         sq.group.position.set(sq.pos.x, sq.pos.y, sq.pos.z);
       }

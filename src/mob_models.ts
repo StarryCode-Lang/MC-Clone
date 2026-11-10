@@ -280,6 +280,17 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, head, 0.4, 0.4, 0.4, 0xd88a2a, 0, 0.2, 0);
     g.add(head);
     mm.head = head;
+  } else if (type === 'cod' || type === 'salmon' || type === 'tropicalfish') {
+    // 鱼类（D509）：扁身 + 尾鳍（鳕鱼灰绿 / 鲑鱼银红 / 热带鱼黄蓝）
+    const col = type === 'cod' ? 0x8aa8c8 : type === 'salmon' ? 0xc05050 : 0xe8d05a;
+    mobBox(mm, g, 0.24, 0.24, 0.5, col, 0, 0.28, 0);
+    mobBox(mm, g, 0.06, 0.18, 0.14, col, 0, 0.3, 0.3);
+    mobBox(mm, g, 0.05, 0.12, 0.1, col, 0, 0.4, -0.1);
+  } else if (type === 'pufferfish') {
+    // 河豚（D509）：鼓圆身 + 短刺
+    mobBox(mm, g, 0.55, 0.55, 0.55, 0xd0b060, 0, 0.4, 0);
+    mobBox(mm, g, 0.62, 0.06, 0.06, 0xa08840, 0, 0.68, 0);
+    mobBox(mm, g, 0.06, 0.62, 0.06, 0xa08840, 0, 0.4, 0);
   } else if (type === 'evoker') {
     // 唤魔者（D493）：灰袍法师（卫道士同构换色）+ 金色臂章
     mobBox(mm, g, 0.52, 0.9, 0.4, 0x6a6a72, 0, 1.0, 0);
