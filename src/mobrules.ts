@@ -438,6 +438,22 @@ export function canPair(a: { type: string; loveT: number }, b: { type: string; l
  *   0=white 1=orange 2=magenta 3=light_blue 4=yellow 5=lime 6=pink 7=gray
  *   8=light_gray 9=cyan 10=purple 11=blue 12=brown 13=green 14=red 15=black
  */
+/* —— D517 狼毛色变体（官方 9 变体 /w/Wolf#Variants：pale/woods/snowy/ashen/black/chestnut/rusty/spotted/snowy；
+ * 本项目以模型着色近似——生成均匀随机、随实体快照 color 槽持久化（复用羊的 length-10 槽）。 */
+export const WOLF_VARIANTS: ReadonlyArray<readonly [number, number, number]> = [
+  [0xb4, 0xb4, 0xb4], // pale 淡灰（默认）
+  [0x5a, 0x46, 0x32], // woods 深棕
+  [0xe8, 0xe8, 0xec], // snowy 雪白
+  [0x52, 0x52, 0x5a], // ashen 暗灰
+  [0x2e, 0x2e, 0x33], // black 黑
+  [0x8a, 0x5a, 0x3a], // chestnut 栗
+  [0xc0, 0x7a, 0x4a], // rusty 锈橙
+  [0x9a, 0x8a, 0x6a], // spotted 斑驳（单色近似）
+  [0xd8, 0xdc, 0xe4], // snowy 浅蓝白（官方另一雪地变体）
+];
+export function wolfSpawnColor(random: () => number = Math.random): number {
+  return Math.floor(random() * WOLF_VARIANTS.length) % WOLF_VARIANTS.length;
+}
 export const SHEEP_COLORS: readonly string[] = [
   'white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray',
   'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black',

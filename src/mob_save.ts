@@ -7,7 +7,7 @@ import { deserializeEntities, serializeEntities } from './savedata';
 import { player } from './player';
 import { BABY_GROW_SECONDS, BABY_SCALE, sheepColorIndex } from './mobrules';
 import { mobs, spawnMobAt, disposeMob, leashKnots, knotKeyOf, type Mob } from './entities';
-import { applyShearedLook, applyHelmet } from './mob_models';
+import { applyShearedLook, applyHelmet, applyWolfVariant } from './mob_models';
 
 /* —— 实体存档快照（save.ts 经全局钩子调用，避免循环导入）：类型/位置/朝向/血量，上限 64 只取最近 ——
  * Day9：羊颜色持久化。形状规则「长度 10 = 基础(6) + home(2) + flags(1) + color(1)」：
@@ -24,7 +24,7 @@ import { applyShearedLook, applyHelmet } from './mob_models';
 export function serializeMobs() {
   const snap = serializeEntities(mobs, player.pos, 64);
   const needsExt = mobs.some(m => m.dying === undefined
-    && (m.tame || m.sitting || m.leashed || m.leashKnot || m.helmetTier || (m.type === 'sheep' && (m.color ?? 0) !== 0)));
+    && (m.tame || m.sitting || m.leashed || m.leashKnot || m.helmetTier || ((m.type === 'sheep' || m.type === 'wolf') && (m.color ?? 0) !== 0)));
   if (snap.length === 0 || !needsExt) return snap;
   const ref = player.pos;
   const ordered = mobs.filter(m => m.dying === undefined)
@@ -35,7 +35,7 @@ export function serializeMobs() {
   const rows: Array<Array<string | number>> = snap.map((e, i) => {
     const m = ordered[i]?.m;
     if (!m || m.dying !== undefined) return [...e];
-    const color = m.type === 'sheep' ? sheepColorIndex(m.color ?? 0) : 0;
+    const color = m.type === 'sheep' ? sheepColorIndex(m.color ?? 0) : m.type === 'wolf' ? (m.color ?? 0) : 0; // 狼：变体序号直接存（D517）
     // flags bit5-6 = 头盔档位 0..3（D173/D174；extBits 含头盔位 → 自动升级为长度 10 快照）
     const flags = (m.sheared ? 1 : 0) | (m.baby ? 2 : 0) | (m.tame ? 4 : 0) | (m.sitting ? 8 : 0) | (m.leashed ? 16 : 0) | ((m.helmetTier ?? 0) << 5);
     const extBits = flags & ~3; // bit2+（tame/sitting/leashed）才升级形状——sheared/baby 保持旧档形状
@@ -103,6 +103,10 @@ export function restoreMobs(arr: unknown) {
       // 缺省色 = 白：旧档 6/7/8/9 无 color 字段（也覆盖 spawnMobAt 的随机生成色），长度 10 才带色
       m.color = e.color !== undefined ? e.color : 0;
       applyShearedLook(m);
+    }
+    if (m.type === 'wolf') {
+      m.color = e.color !== undefined ? e.color : 0;
+      applyWolfVariant(m); // D517 狼毛色恢复
     }
     // D68–73 新状态恢复：驯服（敌对清除 + 项圈）/ 坐下 / 拴绳（桩登记回 leashKnots Map）
     if ((e as { tame?: boolean }).tame) {

@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { scene } from './render';
-import { CAT_VARIANTS, catVariantIndex, HELMET_COLOR_OF_TIER, HELMET_ITEM_OF_TIER, sheepColorIndex } from './mobrules';
+import { CAT_VARIANTS, catVariantIndex, HELMET_COLOR_OF_TIER, HELMET_ITEM_OF_TIER, sheepColorIndex, WOLF_VARIANTS } from './mobrules';
 import type { Mob } from './entities';
 
 /* 生物盒子的面明暗：顶面最亮、侧面略暗、底面最暗。
@@ -551,6 +551,16 @@ function buildMobModel(type: string): MobModel {
    本项目简化：剪毛后 60–120 秒自行长回（不要求吃草），且 sheared 状态不写入存档。
    Day9：羊毛外观按 m.color 着色（白色 = 既有常量，视觉零回归）；sheared 是贴身羊皮色，与 color 无关。
    剪过毛的羊染色 → 长回的羊毛就是新色（官方 dyed→sheared→regrow 保留新色）。 */
+/** 狼毛色变体（D517）：按 color 序号着色狼的躯干/头/耳材质（跳过红色项圈）。 */
+export function applyWolfVariant(m: { type: string; color?: number; mats: Array<{ mat: THREE.MeshBasicMaterial; base: THREE.Color }>; collar?: THREE.Mesh }): void {
+  if (m.type !== 'wolf') return;
+  const v = WOLF_VARIANTS[(m.color ?? 0) % WOLF_VARIANTS.length]!;
+  for (const pm of m.mats) {
+    if (pm.base.getHexString() === 'b02e26') continue; // 红色项圈不变
+    pm.base.setRGB(v[0]! / 255, v[1]! / 255, v[2]! / 255);
+    pm.mat.color.copy(pm.base);
+  }
+}
 export function applyShearedLook(m: Mob) {
   if (!m.woolMesh || !m.woolMat) return;
   const s = m.sheared ? SHEARED_SCALE : WOOL_SCALE;
