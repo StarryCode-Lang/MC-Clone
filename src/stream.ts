@@ -10,6 +10,7 @@ import { FANTASY_WORLD } from './config';
  * - 传输全部走 transferable（零拷贝移交）
  */
 import { applyChunkEdits, chunks, ckey, chunkEdits, getChunk } from './world';
+import { stampWorldgenExt } from './extworldgen';
 import { terrainMeshPoolStats } from './mesh_pool';
 import type { Chunk } from './chunktypes';
 import { buildChunkMesh, markFarDirty, NEAR_R, applyMeshResult } from './mesher';
@@ -315,6 +316,7 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
       bots: new Int16Array(m.bots), botType: new Uint8Array(m.botType),
       lodFar: false, dataFreed: false, meshVer: 0, emitters: [] };
     // 玩家编辑回放（数据释放重建同路径；ext 感知——>255 方块进旁表，D463）
+    stampWorldgenExt(c); // R18：晶洞等扩展结构
     applyChunkEdits(c);
     computeTops(c);
     chunks.set(key, c);

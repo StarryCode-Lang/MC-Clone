@@ -13,6 +13,7 @@ import { notifyFluid } from './fluid'; // 简化流体调度（仅玩家 setBloc
 import { notifyCrops, registerChunkCrops } from './crops'; // 耕地湿度/作物生长登记（同流体模式：世界生成与回放走扫描登记）
 import { notifyRedstone } from './redstone'; // 红石网络重算登记（同流体模式）
 import { notifyRails } from './rails'; // 轨道形状重排（红石 IV；扩展方块）
+import { stampWorldgenExt } from './extworldgen'; // R18 扩展方块世界生成（紫水晶晶洞）
 import type { Chunk } from './chunktypes';
 
 
@@ -61,6 +62,7 @@ export function getChunk(cx: number, cz: number): Chunk {
     const data = snap ? snap.slice() : genChunkData(cx, cz); // 优先快照（可能含上一次释放前的编辑），否则噪声重生成
     c = { cx, cz, data, light: null, mesh: null, wmesh: null, maxY: 0, tops: null, topType: null, bots: null, botType: null, lodFar: false, dataFreed: false };
     chunks.set(k, c);
+    stampWorldgenExt(c); // R18：晶洞等扩展结构（确定性重放，两路径同语义）
     applyChunkEdits(c); // 编辑记录幂等回放（同步路径与异步 cacheGet 路径同语义）
     computeTops(c);
     registerChunkCrops(c.cx, c.cz, data); // 农业登记（世界生成/回放不走 setBlock）
@@ -68,6 +70,7 @@ export function getChunk(cx: number, cz: number): Chunk {
     // 数据曾被释放（远景内存管理）：优先快照，否则重新生成；再回放玩家编辑
     const snap = recentChunkData.get(snapKey(cx, cz));
     c.data = snap ? snap.slice() : genChunkData(cx, cz);
+    stampWorldgenExt(c);
     applyChunkEdits(c);
     computeTops(c);
     registerChunkCrops(c.cx, c.cz, c.data); // 重新登记（卸载期间被 tick 清除）

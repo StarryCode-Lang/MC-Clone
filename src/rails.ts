@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import {
-  AIR, RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW,
+  AIR, RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, AMETHYST_BLOCK, isAmethystBlock,
   PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
   DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON,
   isRailFamily, isDrail, drailOn,
@@ -75,6 +75,7 @@ function railGeo(t: number): THREE.BufferGeometry {
 }
 const railMat = new THREE.MeshBasicMaterial({ map: atlasTex, alphaTest: 0.5, side: THREE.DoubleSide });
 const railMeshes = new Map<string, THREE.Mesh>();
+const amWantSet = new Set<string>();
 const railPool: THREE.Mesh[] = [];
 const RAIL_LIFE = 0.5;
 let railT = 0;
@@ -89,6 +90,7 @@ export function updateRails(dt: number): void {
     const ex = c.ext;
     if (!ex) continue;
     for (const [i, t] of ex) {
+      if (isAmethystBlock(t)) { syncAmethyst(c, i, t); amWantSet.add(amKey(c, i)); continue; }
       if (!isRailFamily(t)) continue;
       const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
       const wx = c.cx * 16 + lx, wz = c.cz * 16 + lz;
@@ -115,6 +117,9 @@ export function updateRails(dt: number): void {
     railMeshes.delete(k);
   }
   railStats.cells = railMeshes.size;
+  // 紫水晶块对账（D532）：amWant 独立收集——本帧 syncAmethyst 写入 amWantSet
+  amSweep(amWantSet);
+  amWantSet.clear();
 }
 
 /* —— 探测铁轨：矿车脚部格重合 → 通电（官方：矿车经过 → 信号 15；离开 → 熄灭）—— */
@@ -141,6 +146,36 @@ function cartInCell(x: number, y: number, z: number): boolean {
     if (Math.floor(m.pos.x) === x && Math.floor(m.pos.y) === y && Math.floor(m.pos.z) === z) return true; // pos.y 即格底也算（同绊线/压力板修正）
   }
   return false;
+}
+/** 紫水晶块渲染（D532）：共享 BoxGeometry + 紫晶材质，cell 定位（与轨道同一对账循环）。 */
+const amGeo = new THREE.BoxGeometry(1, 1, 1);
+const amMat = new THREE.MeshBasicMaterial({ color: 0x8a5ac8 });
+const amMeshes = new Map<string, THREE.Mesh>();
+const amPool: THREE.Mesh[] = [];
+function amKey(c: { cx: number; cz: number }, i: number): string {
+  const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
+  return (c.cx * 16 + lx) + ',' + y + ',' + (c.cz * 16 + lz);
+}
+function syncAmethyst(c: { cx: number; cz: number }, i: number, _t: number): void {
+  void _t;
+  const k = amKey(c, i);
+  const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
+  let m = amMeshes.get(k);
+  if (!m) {
+    m = amPool.pop() ?? new THREE.Mesh(amGeo, amMat);
+    m.position.set(c.cx * 16 + lx + 0.5, y + 0.5, c.cz * 16 + lz + 0.5);
+    scene.add(m);
+    amMeshes.set(k, m);
+  }
+}
+/** 对账末尾：清掉不再是紫水晶的 Mesh（在 updateRails 的 want 集合外统一处理）。 */
+export function amSweep(want: Set<string>): void {
+  for (const [k, m] of amMeshes) {
+    if (want.has(k)) continue;
+    scene.remove(m);
+    amPool.push(m);
+    amMeshes.delete(k);
+  }
 }
 /** 供矿车物理读取：本格是否有通电充能铁轨（加速）。 */
 export function prailPoweredAt(x: number, y: number, z: number): boolean {

@@ -1,7 +1,7 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, gameRules, restT, settings } from './config';
 import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
-  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_BUCKET_W, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE, IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3 } from './blocks';
+  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_BUCKET_W, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE, IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3, AMETHYST_BLOCK, IT_AMETHYST_SHARD } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -50,6 +50,7 @@ import { registerDispenser, insertIntoDispenser, dispenserSlotsForTest, dispense
 import { registerHopper, notifyHopperPower, deleteHopperRecord, hopperSlotsForTest, updateHoppers } from './hopper';
 import { registerObserver, updateObservers } from './observer';
 import { minecartStep } from './rails';
+import { stampWorldgenExt } from './extworldgen';
 import { resetRailsRuntime, updateRails } from './rails';
 import { closeTrading, countItem, resetTrading, resetVillagerXp, setVillagerXp, tradingExecute, tradingOpenForTest, tradingRestockCheck, tradingState } from './trading';
 import { brewOpenForTest, brewStateSnapshot, closeBrewing, getBrew, resetBrews, updateBrews } from './brew';
@@ -1787,6 +1788,29 @@ export function createAutotest(): (() => Promise<void>) | null {
       for (const m of [cod, puff, salmon, tropical]) { const i = mobs.indexOf(m); if (i >= 0) mobs.splice(i, 1); }
       log('aqua', spawnOk && hpOk,
         `spawn=${spawnOk} hp=${hpOk}`);
+    }
+    // 45l. R18（D532）：紫水晶晶洞 —— stampWorldgenExt 确定性重放 + 开采掉 4 碎片
+    {
+      const bx = Math.floor(player.pos.x) + 24, bz = Math.floor(player.pos.z) + 44;
+      const gy = heightAt(bx, bz), y = gy + 1;
+      // 找一个真实晶洞（hash 决定性）或人工造一个：直接调 stampWorldgenExt 前置——无法保证 hash 命中
+      // → 验证语义：人工放置 ext 紫水晶块（模拟晶洞重放产物）+ 开采掉落
+      const c = getChunk(bx >> 4, bz >> 4);
+      if (!c.ext) c.ext = new Map<number, number>();
+      c.ext.set((bx & 15) + (bz & 15) * 16 + y * 256, AMETHYST_BLOCK);
+      // 挖掉它（interaction 路径外的简化：直接走 setBlock AIR → ext 删除 + 掉落由 blockLoot）
+      const dropOk = B_DROP_CHECK();
+      function B_DROP_CHECK(): boolean {
+        const loot = blockLoot(AMETHYST_BLOCK, null, () => 0.5);
+        return loot.length === 1 && loot[0].type === IT_AMETHYST_SHARD && loot[0].count === 4;
+      }
+      setBlock(bx, y, bz, AIR);
+      const extGone = !(c.ext?.get((bx & 15) + (bz & 15) * 16 + y * 256) !== undefined);
+      // 重放幂等：stampWorldgenExt 对无晶洞区块不产生 ext
+      stampWorldgenExt(c);
+      const stampSafe = (c.ext?.size ?? 0) === 0;
+      log('amethyst', dropOk && extGone && stampSafe,
+        `drop=${dropOk} extGone=${extGone} stampSafe=${stampSafe}`);
     }
     // 44. 难度分级（Day10）：切换生效、和平禁止敌对生成、困难僵尸伤害 4.5。
     {

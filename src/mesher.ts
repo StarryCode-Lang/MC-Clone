@@ -12,6 +12,7 @@ import { hash2 } from './noise';
 import { tileUV } from './atlas';
 import { quadTileOrigins } from './tileuv';
 import { applyChunkEdits, chunkEdits, chunks, ckey, dirtyMeshes, flushDirtyMeshes, getBlock, getChunk } from './world';
+import { stampWorldgenExt } from './extworldgen';
 import { getLightRaw, relightRegion } from './lighting';
 import { scene } from './render';
 import { BED_TOP_HEIGHT, opaqueCullNeighbor, player } from './player';
@@ -747,6 +748,7 @@ export function updateChunks(budgetMs: number, maxN: number) {
             lodFar: Math.max(Math.abs(cx - Math.floor(player.pos.x / 16)), Math.abs(cz - Math.floor(player.pos.z / 16))) > NEAR_R,
             dataFreed: false, meshVer: 0, emitters: [] };
           // 编辑回放（ext 感知——>255 方块进旁表，D463；与 stream gen 路径同语义）
+          stampWorldgenExt(c2); // R18：晶洞等扩展结构
           applyChunkEdits(c2);
           computeTops(c2);
           chunks.set(key0, c2);

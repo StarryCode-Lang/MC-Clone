@@ -155,6 +155,7 @@ export function blockLoot(id: number, tool: MiningTool | null = null, random: ()
     // 红石矿石（R9-A）：官方 4–5 个红石粉；时运为**加算**（I 4–6 / II 4–7 / III 4–8，wiki Redstone_Ore），
     // 不是 ore_drops 乘数（精准采集走 SILK_DROPS 掉本体）
     case B.REDSTONE_ORE: return one(B.IT_REDSTONE, 4 + Math.floor(random() * 2) + (fortune > 0 ? Math.floor(random() * (fortune + 1)) : 0));
+    case B.AMETHYST_BLOCK: return one(B.IT_AMETHYST_SHARD, 4); // D532 官方：紫水晶块掉 4 碎片
     case B.DIAMOND_ORE: return one(B.IT_DIAMOND, oreDropsMultiplier(fortune, random));
     case B.EMERALD_ORE: return one(B.IT_EMERALD, oreDropsMultiplier(fortune, random));
     case B.SNOW: return one(B.IT_SNOWBALL, 4);

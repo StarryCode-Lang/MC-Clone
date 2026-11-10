@@ -810,6 +810,13 @@ export const tileAvg: number[] = []; // average color per tile for particles
     if (kind === 'drail') return (x >= 7 && x <= 8 && y >= 7 && y <= 8) ? cl2(on ? [226, 60, 48] : [110, 30, 26], n) : cl2([148, 150, 156], n);
     return cl2([150, 152, 158], n);
   });
+  /* —— D532 紫水晶块（174）：紫底 + 层状晶面 —— */
+  paintTile(174, (x, y, R) => {
+    const n = (R() - 0.5) * 18;
+    const band = y % 5 === 0 ? 16 : 0;
+    const fac = hash2(x, y, 4411) < 0.25 ? 14 : 0;
+    return cl2([138 + band + fac, 90 + band * 0.5, 200 + fac], n);
+  });
   railTileBase(169, 'rail', false, false);
   railTileBase(170, 'rail', false, true);
   railTileBase(171, 'prail', false, false);

@@ -219,6 +219,9 @@ export const isObserver = (t: number): boolean => t === OBSERVER || t === OBSERV
 export const RAIL_X = 329, RAIL_Z = 330, RAIL_NX = 331, RAIL_NW = 332, RAIL_SX = 333, RAIL_SW = 334;
 export const PRAIL_X_OFF = 335, PRAIL_X_ON = 336, PRAIL_Z_OFF = 337, PRAIL_Z_ON = 338;
 export const DRAIL_X_OFF = 339, DRAIL_X_ON = 340, DRAIL_Z_OFF = 341, DRAIL_Z_ON = 342;
+/* ---- R18（D532）：紫水晶（ext 段 343+）---- */
+export const AMETHYST_BLOCK = 343;
+export const isAmethystBlock = (t: number): boolean => t === AMETHYST_BLOCK;
 /** 任意轨道（铁轨/充能铁轨/探测铁轨，含通断与形状）。 */
 export const isRailFamily = (t: number): boolean => t >= 329 && t <= 342;
 export const isRail = (t: number): boolean => t >= RAIL_X && t <= RAIL_SW;
