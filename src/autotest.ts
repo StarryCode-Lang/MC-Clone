@@ -1745,6 +1745,35 @@ export function createAutotest(): (() => Promise<void>) | null {
       log('minecart', moveOk && railYOk && spdOk && drailWasOn && lampWasLit && drailResetOk && mountOk && dismountOk,
         `move=${moveOk} railY=${railYOk} spd=${spdOk} dOn=${drailWasOn} lamp=${lampWasLit} dReset=${drailResetOk} mount=${mountOk} dismount=${dismountOk}`);
     }
+    // 45j. 红石 IV（D493/497）：唤魔者与恼鬼 —— 尖牙伤害 / 召唤恼鬼 / 恼鬼追击与寿命 / 图腾掉落
+    {
+      const bx = Math.floor(player.pos.x) + 8, bz = Math.floor(player.pos.z);
+      const wasCreative = creative;
+      _setCreative(false); // 尖牙伤害需要生存口径
+      const hp0 = player.health;
+      const ev = spawnMobAt(bx, bz, 'evoker');
+      ev.pos.set(bx + 0.5, heightAt(bx, bz) + 1.02, bz + 0.5);
+      // 直调 updateMobs（真实循环受暂停门影响）：大步长 dt=0.1，等第一次施法（3.5s 节拍 + 0.7s 前摇）
+      for (let i = 0; i < 45; i++) { updateMobs(0.1); await waitFrames(1); }
+      const fangOk = player.health < hp0;
+      for (let i = 0; i < 45; i++) { updateMobs(0.1); await waitFrames(1); }
+      const vexes = mobs.filter(o => o.type === 'vex' && o.dying === undefined);
+      const summonOk = vexes.length >= 1;
+      const chaseOk = vexes.some(v => Math.hypot(v.pos.x - player.pos.x, v.pos.z - player.pos.z) < 6); // 恼鬼已逼近
+      // 寿命：缩短到 0.2s → 自毁
+      for (const v of vexes) v.despawnT = 0.2;
+      for (let i = 0; i < 5; i++) { updateMobs(0.1); await waitFrames(1); }
+      const lifeOk = !mobs.some(o => o.type === 'vex' && o.dying === undefined);
+      // 图腾掉落：击杀唤魔者 → 掉落物含不死图腾
+      killMob(ev);
+      // 掉落物断言走 mobrules 契约；此处验证实体已移除（死亡动画 0.9s + 余量）
+      for (let i = 0; i < 12; i++) { updateMobs(0.1); await waitFrames(1); }
+      const evGone = !mobs.includes(ev); // 袭击系统可能另生成唤魔者——只断言本实体被移除
+      for (let i = mobs.length - 1; i >= 0; i--) if (mobs[i].type === 'vex' || mobs[i].type === 'evoker') { scene.remove(mobs[i].group); mobs.splice(i, 1); } // 清理本测试与袭击系统的唤魔者/恼鬼
+      _setCreative(wasCreative);
+      log('evoker', fangOk && summonOk && chaseOk && lifeOk && evGone,
+        `fang=${fangOk} summon=${summonOk} chase=${chaseOk} life=${lifeOk} evGone=${evGone}`);
+    }
     // 44. 难度分级（Day10）：切换生效、和平禁止敌对生成、困难僵尸伤害 4.5。
     {
       setDifficulty(DIFF_EASY);

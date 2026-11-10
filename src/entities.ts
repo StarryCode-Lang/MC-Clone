@@ -102,6 +102,10 @@ export interface Mob {
   captain?: boolean;            // 掠夺者：巡逻队队长（D147，掉绿宝石 1-3，官方灾厄旗帜替代）
   cartDir?: [number, number];   // 矿车（D472）：轨道运动方向
   cartSpd?: number;             // 矿车：当前速度（格/s）
+  castT?: number;               // 唤魔者（D493）：施法节拍倒计时
+  castNext?: 'fangs' | 'vex';   // 唤魔者：下一次施法类型
+  fangT?: number;               // 唤魔者：尖牙前摇剩余秒
+  fangX?: number; fangZ?: number; // 尖牙落点
   giftedDay?: number;           // 猫：最近送礼的游戏日（D156 每天一份）
   drinkT?: number;              // 女巫：饮药冷却剩余秒数（低血自疗；D111）
   saddled?: boolean;            // 猪：已装鞍（可骑乘；D38）
@@ -165,7 +169,7 @@ let patrolT = 60; // D134 掠夺者巡逻队计时（秒）
  *  掠夺者 24、铁傀儡 100（官方各页信息框）。 */
 const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4,
   wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10, // R7-C 官方 Squid 10 HP
-  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18, armorstand: 10, wanderer: 12 }; // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
+  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18, armorstand: 10, wanderer: 12, evoker: 35, vex: 14 }; // D493 官方 Evoker 35 HP / D497 官方 Vex 14 HP // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -230,7 +234,7 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
     // 敌对生物（D68–73 扩）：蜘蛛/幻翼/掠夺者夜间敌对；野生狼以敌对态（愤怒）生成，驯服后转友好
     hostile: type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch'
       || type === 'spider' || type === 'phantom' || type === 'pillager' || type === 'wolf'
-      || type === 'husk' || type === 'stray' || type === 'drowned' || type === 'guardian' || type === 'slime' || type === 'vindicator', // 敌对（R13-B 卫道士）
+      || type === 'husk' || type === 'stray' || type === 'drowned' || type === 'guardian' || type === 'slime' || type === 'vindicator', // 敌对（R13-B 卫道士；D493/497 唤魔者/恼鬼走专属 AI 分支，hostile=false 免被通用敌对索敌接管——边界：和平清场不扫它们）
     group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
@@ -588,7 +592,7 @@ export function trySpawnGolem(x: number, y: number, z: number): boolean {
 }
 /* —— 铁傀儡索敌：16 格内敌对生物（官方 Iron Golem 攻击列表近似；0.5s 节流，复用 losTick 槽——
  *  铁傀儡永远不进敌对分支，该槽空闲）—— */
-const GOLEM_PREY: ReadonlySet<string> = new Set(['zombie', 'skeleton', 'creeper', 'spider', 'witch', 'pillager', 'phantom', 'husk', 'stray', 'drowned', 'vindicator']); // R9-F 变体 + R13-B 卫道士入猎物表
+const GOLEM_PREY: ReadonlySet<string> = new Set(['zombie', 'skeleton', 'creeper', 'spider', 'witch', 'pillager', 'phantom', 'husk', 'stray', 'drowned', 'vindicator', 'evoker', 'vex']); // R9-F 变体 + R13-B 卫道士入猎物表
 function golemScan(m: Mob, dt: number): Mob | null {
   m.losTick = (m.losTick ?? 0) - dt;
   if (m.losTick > 0) return m.aggro ?? null;
@@ -1361,6 +1365,52 @@ export function updateMobs(dt: number) {
           if (dpd > 0.6) m.yaw = Math.atan2(m.pos.x - player.pos.x, m.pos.z - player.pos.z);
         }
       }
+    } else if (m.type === 'evoker') {
+      // 唤魔者（D493，官方 /w/Evoker 2026-11-11 实抓）：施法节拍——尖牙（对玩家落点 0.7s 前摇 →
+      // 6 伤，12 格内）与召唤恼鬼（每 3 次施法一次、场上 ≤4 只）交替；本体站桩不移动
+      m.aiState = 'idle'; m.moving = false;
+      const dx = player.pos.x - m.pos.x, dz = player.pos.z - m.pos.z;
+      m.yaw = Math.atan2(-dx, -dz);
+      m.castT = (m.castT ?? 3.5) - dt;
+      if ((m.fangT ?? 0) > 0) {
+        m.fangT = (m.fangT ?? 0) - dt;
+        if ((m.fangT ?? 0) <= 0) {
+          const fx = m.fangX ?? 0, fz = m.fangZ ?? 0;
+          burst(fx, m.pos.y + 0.4, fz, 0xd8d8e8); // 尖牙破土视觉（池化粒子）
+          if (Math.hypot(player.pos.x - fx, player.pos.z - fz) <= 2.5
+            && Math.abs(player.pos.y - m.pos.y) <= 3) damage(6, 'causeEvoker');
+        }
+      } else if ((m.castT ?? 0) <= 0) {
+        const aliveVex = mobs.reduce((a, o) => a + (o.type === 'vex' && o.dying === undefined ? 1 : 0), 0);
+        if ((m.castNext ?? 'fangs') === 'vex' && aliveVex <= 2) {
+          for (let k = 0; k < 2; k++) {
+            const v = spawnMobAt(Math.floor(m.pos.x + (Math.random() - 0.5) * 4), Math.floor(m.pos.z + (Math.random() - 0.5) * 4), 'vex');
+            v.pos.set(m.pos.x + (Math.random() - 0.5) * 4, m.pos.y + 1.5, m.pos.z + (Math.random() - 0.5) * 4);
+          }
+          burst(m.pos.x, m.pos.y + 1.6, m.pos.z, 0x8a8ab0);
+          m.castNext = 'fangs';
+        } else {
+          // 尖牙：前摇 0.7s（官方 fangs cast 30 ticks 近似），落点 = 玩家当前位置
+          m.fangT = 0.7; m.fangX = player.pos.x; m.fangZ = player.pos.z;
+          burst(player.pos.x, player.pos.y + 0.1, player.pos.z, 0xd8d8e8);
+          m.castNext = (m.castNext ?? 'fangs') === 'fangs' ? 'vex' : 'fangs';
+        }
+        m.castT = 3.5;
+      }
+    } else if (m.type === 'vex') {
+      // 恼鬼（D497，官方 /w/Vex）：穿墙飞行——AI 直接操纵 pos（无碰撞）；寿命 60s 自毁；铁剑近战
+      m.despawnT = (m.despawnT ?? 60) - dt;
+      if (m.despawnT <= 0) { killMob(m); }
+      else {
+        m.aiState = 'chase'; m.moving = false;
+        const dx = player.pos.x - m.pos.x, dy = (player.pos.y + 0.9) - m.pos.y, dz = player.pos.z - m.pos.z;
+        const dl = Math.max(0.001, Math.hypot(dx, dy, dz));
+        if (dl > 1.1) { const sp = 3.4; m.pos.x += dx / dl * sp * dt; m.pos.y += dy / dl * sp * dt; m.pos.z += dz / dl * sp * dt; }
+        m.yaw = Math.atan2(-dx, -dz);
+        m.vel.x = 0; m.vel.y = 0; m.vel.z = 0;
+        m.atkCd = Math.max(0, (m.atkCd ?? 0) - dt);
+        if (dl <= 1.5 && (m.atkCd ?? 0) <= 0) { damage(mobMeleeDamage('vex', difficulty), 'causeVex'); m.atkCd = 1; }
+      }
     } else if (m.type === 'minecart') {
       // 矿车（D472）：轨道吸附运动（直接操纵 pos；经 globalThis 钩子调用避免 entities→rails 渲染链进入契约桩）
       (globalThis as { __mcMinecartStep?: (m: unknown, dt: number) => void }).__mcMinecartStep?.(m, dt);
@@ -1392,6 +1442,9 @@ export function updateMobs(dt: number) {
     if (m.type === 'phantom') {
       // 幻翼（D72）：飞行——垂直速度由俯冲/盘旋 AI 直接写入 vel.y，不受重力/浮力影响。
       // 蛛网不困任何生物（mob 物理只判 isSolid，COBWEB 非实心），蜘蛛免疫蛛网因此天然成立。
+    } else if (m.type === 'vex') {
+      // 恼鬼（D497）：飞行——AI 直接操纵 pos，跳过重力
+      m.vel.y = 0;
     } else if (m.type === 'bee') {
       // 蜜蜂（R10-G）：悬飞——围绕生成高度 ±0.5 正弦浮动，不受重力影响
       if (m.homeY === undefined) m.homeY = m.pos.y;

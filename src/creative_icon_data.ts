@@ -126,6 +126,20 @@ export const ITEM_MAPS: Record<string, PixelMap> = {
     '............',
     '............',
   ],
+  totem: [
+    '............',
+    '.....XX.....',
+    '....XxxX....',
+    '...XxXxXx...',
+    '...XxoXoX...',
+    '...XxXXXx...',
+    '....XxxX....',
+    '.....XX.....',
+    '....HxxH....',
+    '............',
+    '............',
+    '............',
+  ],
   minecart: [
     '............',
     '.XXXXXXXXXX.',
@@ -900,6 +914,7 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   /* —— 扩展物品配色（键须覆盖对应 ITEM_MAPS 用到的所有字母）—— */
   comparator: { X: '#8f8f8f', x: '#b0b0b0', o: '#d02020' },
   minecart: { X: '#8f8f8f', x: '#b8b8b8', o: '#3d3d42' },
+  totem: { X: '#f2c53d', x: '#ffe98a', o: '#3e7c56', H: '#5a3a1a' },
   coal: { X: '#2e2e33', x: '#4c4c54' },
   bread: { X: '#c88a3a', x: '#e8b86a', H: '#f0e2b4', o: '#8a5a24' },
   meat: { X: '#a04828', x: '#c87a4a', H: '#e8d0b0', o: '#6a2a14' },

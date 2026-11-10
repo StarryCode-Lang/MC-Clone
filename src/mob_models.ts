@@ -280,6 +280,20 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, head, 0.4, 0.4, 0.4, 0xd88a2a, 0, 0.2, 0);
     g.add(head);
     mm.head = head;
+  } else if (type === 'evoker') {
+    // 唤魔者（D493）：灰袍法师（卫道士同构换色）+ 金色臂章
+    mobBox(mm, g, 0.52, 0.9, 0.4, 0x6a6a72, 0, 1.0, 0);
+    const head = new THREE.Group();
+    head.position.set(0, 1.62, 0);
+    mobBox(mm, head, 0.38, 0.36, 0.38, 0xa8a8b0, 0, 0.18, 0);
+    g.add(head);
+    mm.head = head;
+    mobBox(mm, g, 0.54, 0.1, 0.42, 0xc8a84a, 0, 1.42, 0);
+  } else if (type === 'vex') {
+    // 恼鬼（D497）：小型灰身 + 双翼
+    mobBox(mm, g, 0.36, 0.42, 0.3, 0x9a9ab2, 0, 0.5, 0);
+    mobBox(mm, g, 0.42, 0.08, 0.14, 0xd8d8e8, -0.3, 0.66, 0);
+    mobBox(mm, g, 0.42, 0.08, 0.14, 0xd8d8e8, 0.3, 0.66, 0);
   } else if (type === 'minecart') {
     // 矿车（D472）：车斗 + 两对轮（近似官方 Minecart）
     mobBox(mm, g, 0.9, 0.4, 0.62, 0x9a9aa2, 0, 0.36, 0);

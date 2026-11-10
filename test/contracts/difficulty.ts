@@ -56,11 +56,12 @@ export const DIFF_HARD = MR.DIFF_HARD;
 export const DIFF_LABELS = MR.DIFF_LABELS;
 export const ZOMBIE = MR.ZOMBIE;
 export const SKELETON = MR.SKELETON;
+export const raidWaveComposition = MR.raidWaveComposition;
 const resetPlayer = (health: number, hunger: number, saturation: number) => {
   player.health = health; player.hunger = hunger; player.saturation = saturation;
 };
 export { difficultySurvivalTick, HUNGER_FLOOR, player, drainFood, spawnMobAt, killMob, clearHostileMobs,
-  mobs, _setCreative, _setDead, resetPlayer };
+  mobs, _setCreative, _setDead, resetPlayer, raidWaveComposition };
 `);
 
 /* —— DOM / 浏览器全局 shim（config.ts 顶层需要；survival 顶层像素图标需要 2D context 桩）—— */
@@ -304,6 +305,19 @@ check(typeof difficultySurvivalTick === 'function' && typeof clearHostileMobs ==
   && typeof arrowDamage === 'function' && typeof hostileSpawnAllowed === 'function',
   'exported surface ready for TEST:difficulty wiring');
 check(getDifficulty() === DIFF_NORMAL, 'difficulty restored to Normal at end of suite');
+
+/* —— R17（D493/D497）：唤魔者/恼鬼 —— 伤害表与袭击波次组成 */
+{
+  check(mobMeleeDamage('vex', 1) === 2.5 && mobMeleeDamage('vex', 2) === 5 && mobMeleeDamage('vex', 3) === 7.5,
+    'vex melee 2.5/5/7.5 (official /w/Vex)');
+  check(mobMeleeDamage('evoker', 2) === 0, 'evoker has no melee entry (cast-only)');
+  const rc = M.raidWaveComposition as ((lv: number, w: number) => string[]) | undefined;
+  if (rc) {
+    check(rc(3, 2).includes('evoker'), 'raid wave lv3 w2 includes evoker');
+    check(!rc(1, 2).includes('evoker'), 'raid wave lv1 has no evoker');
+    check(rc(3, 2).filter(x => x === 'evoker').length === 1, 'one evoker per wave');
+  } else check(false, 'raidWaveComposition not exported');
+}
 
 try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, difficulty: getDifficulty(), status: 'PASS' }));

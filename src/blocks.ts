@@ -261,6 +261,8 @@ export const IT_REPEATER = 584;
 export const IT_COMPARATOR = 585;
 /** D472 矿车物品（官方 Minecart：铁锭×5 U 形 → 1；对铁轨右键放置为实体）。 */
 export const IT_MINECART = 586;
+/** D493 不死图腾（官方 Totem of Undying：唤魔者必掉；副手持有效果见 R19）。 */
+export const IT_TOTEM = 587;
 /** 物品判据：注册表成员判定（旧实现是 `id >= 100` 的数值粗判，D433 物品段迁到 500-583 后
  *  100-183 让位给方块，粗判会把方块误判成物品，故改为查 ITEMS）。 */
 export const isItem = (id: number): boolean => ITEMS[id] !== undefined;
@@ -473,6 +475,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_REPEATER]: { name: '红石中继器', en: 'Redstone Repeater', kind: 'repeater', col: 0x9a9a9a, noMine: true },
   [IT_COMPARATOR]: { name: '红石比较器', en: 'Redstone Comparator', kind: 'comparator', col: 0x9a9a9a, noMine: true },
   [IT_MINECART]: { name: '矿车', en: 'Minecart', kind: 'minecart', col: 0x9a9a9a, noMine: true, maxStack: 1 },
+  [IT_TOTEM]: { name: '不死图腾', en: 'Totem of Undying', kind: 'totem', col: 0xf2c53d, noMine: true, maxStack: 1 },
   [IT_GUNPOWDER]: { name: '火药', en: 'Gunpowder', kind: 'gunpowder', col: 0x8a8a8a, noMine: true },
   [IT_DISC]: { name: '音乐唱片', en: 'Music Disc', kind: 'disc', col: 0x2a2a30, noMine: true, maxStack: 1 },
   [IT_MUSHROOM_STEW]: { name: '蘑菇煲', en: 'Mushroom Stew', kind: 'stew', col: 0xc8a06a, noMine: true, food: 6, sat: 7.2, maxStack: 1 },
