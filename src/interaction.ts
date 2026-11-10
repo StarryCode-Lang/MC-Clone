@@ -18,11 +18,18 @@ import { blockLoot, canHarvest, miningSeconds } from './mining';
 import * as THREE from 'three';
 import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, _setRestT, _setShieldBlocking, _setShieldBlockT, attackCd, creative, dayTime, lastCreativeBreak, shieldBlockT , dayCount } from './config';
 import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, IT_FIREWORK_ROCKET, CRAFTING_TABLE, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BONE, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_IRON_INGOT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, cropMaxStageOf, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT,
-  RS_TORCH, RS_LAMP, LEVER, BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
+  RS_TORCH, RS_LAMP, LEVER, BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON, RS_WIRE,
   isRedstoneDetail, isRedstoneTorch, isLever, isButton, isRedstoneLamp,
-  isRepeater, repeaterId, repeaterFacing, repeaterCycleDelay, repeaterDelay, REDSTONE_BLOCK } from './blocks';
+  isRepeater, repeaterId, repeaterFacing, repeaterCycleDelay, repeaterDelay, REDSTONE_BLOCK,
+  isComparator, comparatorId, comparatorFacing, comparatorToggleMode, comparatorSubtract,
+  isTripwire, isTripwireHook, tripwireHookId, tripwireId,
+  DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, isObserver } from './blocks';
 import { getBlock, setBlock } from './world';
 import { pressButton, toggleLever } from './redstone';
+import { notifyTripwire, tripwireBroken, tripwireHookSupportGone } from './tripwire';
+import { registerDispenser, insertIntoDispenser, deleteDispenserRecord, dropDispenserContents } from './dispenser';
+import { registerHopper, insertIntoHopper, deleteHopperRecord, dropHopperContents } from './hopper';
+import { registerObserver, breakObserver } from './observer';
 import { openTrading, setTradeDiscount } from './trading';
 import { getHomePos } from './commands';
 import { currentHeroDiscount } from './raid';
@@ -109,6 +116,9 @@ export function breakBlock(hit: BreakHit) {
   const B = BLOCKS[hit.b];
   if (!B || (!creative && !Number.isFinite(B.hard))) return;
   breakLeashKnot(hit.x, hit.y, hit.z); // 拴绳桩（D69）：拴桩方块被破坏 → 断绳掉落（官方 Lead）
+  // —— 绊线（D440）：无剪刀破坏 → 两端钩 0.5s 脉冲；剪刀剪线 → 无脉冲（官方 Tripwire Hook）——
+  if (isTripwire(hit.b)) tripwireBroken(hit.x, hit.y, hit.z, heldItem()?.kind === 'shears');
+  if (isTripwireHook(hit.b)) notifyTripwire(hit.x, hit.y, hit.z); // 钩被破坏：邻接绊线重扫链接
   // —— 双格床（C02）：破坏任一半都连带另一半，整体只掉一个床 ——
   if (isBed(hit.b)) {
     const f = bedFacingOf(hit.b), head = bedIsHead(hit.b);
@@ -138,6 +148,9 @@ export function breakBlock(hit: BreakHit) {
       deleteBrewRecord(hit.x, hit.y, hit.z);
       if (brewingOpen) closeBrewing(true);
     }
+    if (isDispenser(hit.b) || isDropper(hit.b)) deleteDispenserRecord(hit.x, hit.y, hit.z); // 发射器/投掷器：只清记录（创造无掉落）
+    if (isHopper(hit.b)) deleteHopperRecord(hit.x, hit.y, hit.z); // 漏斗：只清记录（创造无掉落）
+    if (isObserver(hit.b)) breakObserver(hit.x, hit.y, hit.z); // 观察者：清记录（D453）
     if (hit.b === ENCHANTING_TABLE && enchantingOpen) closeEnchanting(); // 附魔台被破坏：关界面并交还物品
     if (hit.b === ANVIL && anvilOpen) closeAnvil(); // 铁砧被破坏：关界面并交还物品
     if (hit.b === GRINDSTONE && grindstoneOpen) closeGrindstone(); // 砂轮被破坏：关界面并交还物品
@@ -161,7 +174,19 @@ export function breakBlock(hit: BreakHit) {
   if (hit.b === BREWING_STAND) {
     // 酿造台 = 容器：瓶位/材料/燃料散落（方块本体走 B.drop 通用路径）
     dropBrewContents(hit.x, hit.y, hit.z);
-    if (brewingOpen) closeBrewing(true);
+    if (brewingOpen) closeBrewing(true); // 正在查看的酿造台被破坏：关界面
+  }
+  if (isDispenser(hit.b) || isDropper(hit.b)) {
+    // 发射器/投掷器 = 容器：9 格内容物散落（D444；方块本体走 B.drop 通用路径）
+    for (const d of dropDispenserContents(hit.x, hit.y, hit.z)) {
+      for (let i = 0; i < d.count; i++) spawnDrop(hit.x + 0.5, hit.y + 0.4, hit.z + 0.5, d.type, 0, 0, 0.6);
+    }
+  }
+  if (isHopper(hit.b)) {
+    // 漏斗 = 容器：5 格内容物散落（D448；方块本体走 B.drop 通用路径）
+    for (const d of dropHopperContents(hit.x, hit.y, hit.z)) {
+      for (let i = 0; i < d.count; i++) spawnDrop(hit.x + 0.5, hit.y + 0.4, hit.z + 0.5, d.type, 0, 0, 0.6);
+    }
   }
   if (hit.b === ENCHANTING_TABLE && enchantingOpen) closeEnchanting(); // 附魔台被破坏：关界面并交还物品
   if (hit.b === ANVIL && anvilOpen) closeAnvil(); // 铁砧被破坏：关界面并交还物品
@@ -192,6 +217,7 @@ export function breakBlock(hit: BreakHit) {
   // 展示框失去支撑：6 邻检查（官方：附着方块被移除时掉落）
   for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
     frameSupportGone(hit.x + dx, hit.y + dy, hit.z + dz);
+    tripwireHookSupportGone(hit.x + dx, hit.y + dy, hit.z + dz); // 绊线钩失去依附方块（D440）
   }
   // 工具耐久损耗（生存模式；创造模式无损耗）
   damageTool();  bumpStat('mined'); // 统计（D41）
@@ -357,9 +383,42 @@ export function tryPlace(hit: PlaceHit | null) {
       const w = scanWater();
       if (w && !rodCast) {
         const lure = enchLevelOf(it as unknown as ItemStack, ENCH_LURE);
-        rodCast = { t: fishingWaitSeconds(lure) }; // 官方 5–30s，饵钓每级 −5s
+        rodCast = { t: fishingWaitSeconds(lure) }; // 官方 5–30s，饵钓每级 −5s，下限 0.25s
         playNoise(0.1, 'lowpass', 500, 0.12);
       }
+    }
+    // —— 红石粉（D440）：顶面放红石线（官方 Redstone Dust 需下方支撑方块）——
+    if (it.kind === 'redstone') {
+      if (hit && hit.fy === 1 && SOLID[hit.b] && py < H && (getBlock(px, py, pz) === AIR || isPlant(getBlock(px, py, pz)))) {
+        setBlock(px, py, pz, RS_WIRE);
+        if (!creative) { consumeSlot(s); updateHotbar(); updateHeld(); }
+        sndPlace();
+        placeTimer = 0.2;
+      }
+      return;
+    }
+    // —— 绊线钩（D440）：只能挂在实心方块侧面（官方 Hook 依附方块侧面；朝向 = 背离支撑面）——
+    if (it.kind === 'tripwireHook') {
+      if (hit && hit.fy === 0 && SOLID[hit.b] && py < H && getBlock(px, py, pz) === AIR) {
+        const dir = hit.fx === 1 ? 0 : hit.fx === -1 ? 1 : hit.fz === 1 ? 2 : 3;
+        setBlock(px, py, pz, tripwireHookId(dir, false));
+        notifyTripwire(px, py, pz); // 可能补全既有绊线的链接
+        if (!creative) { consumeSlot(s); updateHotbar(); updateHeld(); }
+        sndPlace();
+        placeTimer = 0.2;
+      }
+      return;
+    }
+    // —— 线（D440）：顶面放绊线（官方 String 放进两钩之间的空隙；链接与激活由 tripwire.ts 扫描）——
+    if (it.kind === 'string') {
+      if (hit && hit.fy === 1 && SOLID[hit.b] && py < H && (getBlock(px, py, pz) === AIR || isPlant(getBlock(px, py, pz)))) {
+        setBlock(px, py, pz, tripwireId(0, false));
+        notifyTripwire(px, py, pz);
+        if (!creative) { consumeSlot(s); updateHotbar(); updateHeld(); }
+        sndPlace();
+        placeTimer = 0.2;
+      }
+      return;
     }
     return; // 武器 / 工具不可放置
   }
@@ -394,6 +453,9 @@ export function tryPlace(hit: PlaceHit | null) {
   bumpStat('placed'); // 统计（D41）：到达放置段（后续特判失败会已消耗）
   if (tid === FURNACE) { const d = camDir(); tid = furnaceFacing(d.x, d.z); } // 熔炉正面朝玩家（官方：炉口面向放置者）
   if (tid === CHEST) { const d = camDir(); tid = chestFacingId(d.x, d.z); } // 箱子锁扣朝玩家（官方：正面朝向放置者）
+  if (tid === DISPENSER || tid === DROPPER) { const d = camDir(); registerDispenser(px, py, pz, tid, d.x, d.z); } // 发射器/投掷器朝向侧表（D444，正面朝玩家）
+  if (tid === HOPPER) { const d = camDir(); registerHopper(px, py, pz, hit.fy, d.x, d.z); } // 漏斗朝向侧表（D448：顶面=朝下，侧面=视线主轴）
+  if (tid === OBSERVER) { const d = camDir(); registerObserver(px, py, pz, d.x, d.z); } // 观察者朝向侧表（D453：观察面朝玩家，输出面在后）
   // —— 双格床（C02）：床脚放在点击处，床头沿视线方向延伸一格（官方：枕头远离玩家）——
   if (tid === BED) {
     const d = camDir();
@@ -843,6 +905,14 @@ export function updateInteraction(dt: number) {
         playTone(640 + repeaterDelay(nt) * 120, 0.06, 'square', 0.05, 60);
         placeTimer = 0.2;
       }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isComparator(target.b)) {
+        // 右键比较器（D434）：比较 ⇄ 减法模式（官方：切换正面火把朝向）
+        const nt = comparatorToggleMode(target.b);
+        setBlock(target.x, target.y, target.z, nt);
+        showToast(comparatorSubtract(nt) ? '比较器：减法模式' : '比较器：比较模式');
+        playTone(comparatorSubtract(nt) ? 520 : 760, 0.06, 'square', 0.05, 60);
+        placeTimer = 0.2;
+      }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isButton(target.b)) {
         // 右键按钮：按下（石质 1s / 木质 1.5s 自动弹起，官方时长）
         if (pressButton(target.x, target.y, target.z)) { playNoise(0.08, 'bandpass', 1200, 0.04); placeTimer = 0.25; }
@@ -862,6 +932,15 @@ export function updateInteraction(dt: number) {
         sndPlace();
         placeTimer = 0.3;
       }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && it?.kind === 'comparator' && target && isSolid(target.b)
+        && getBlock(target.x, target.y + 1, target.z) === AIR) {
+        // D434 比较器放置：输出端朝玩家视线方向（官方 facing 与玩家朝向相反），默认比较模式
+        const d = camDir();
+        setBlock(target.x, target.y + 1, target.z, comparatorId(comparatorFacing(d.x, d.z), 0, false));
+        if (!creative) { consumeSlot(held!); updateHotbar(); updateHeld(); }
+        sndPlace();
+        placeTimer = 0.3;
+      }
       else if (!keys.ShiftLeft && !keys.ShiftRight && it?.kind === 'armorStand' && target && isSolid(target.b)) {
         // R14-A 盔甲架：右键实心方块顶面放置为静态实体
         spawnMobAt(target.x, target.z, 'armorstand');
@@ -870,6 +949,31 @@ export function updateInteraction(dt: number) {
         asm.group.position.set(asm.pos.x, asm.pos.y, asm.pos.z);
         if (!creative) { consumeSlot(held!); updateHotbar(); updateHeld(); }
         placeTimer = 0.3;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && (isDispenser(target.b) || isDropper(target.b))) {
+        // 发射器/投掷器（D444）：手持非方块物品 → 插入（官方无玩家界面、物品经漏斗进入；
+        // 本项目在漏斗落地前的可用性妥协，日志边界）。空手无操作。
+        const h = held;
+        if (h && isItem(h.type) && !isBlockItem(h.type)) {
+          if (insertIntoDispenser(target.x, target.y, target.z, h.type, h.count)) {
+            if (!creative) { slots[selIdx] = null; updateHotbar(); updateHeld(); }
+            showToast(`已装入 ${nameOf(h.type)}`);
+            sndPlace();
+          } else showToast('发射器已满（9 格）');
+          placeTimer = 0.3;
+        }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isHopper(target.b)) {
+        // 漏斗（D448）：手持非方块物品 → 插入（官方有 5 格界面；本项目妥协同发射器，边界见日志）
+        const h = held;
+        if (h && isItem(h.type) && !isBlockItem(h.type)) {
+          if (insertIntoHopper(target.x, target.y, target.z, h.type, h.count)) {
+            if (!creative) { slots[selIdx] = null; updateHotbar(); updateHeld(); }
+            showToast(`已装入 ${nameOf(h.type)}`);
+            sndPlace();
+          } else showToast('漏斗已满（5 格）');
+          placeTimer = 0.3;
+        }
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isChest(target.b)) { openChest(target.x, target.y, target.z, target.b); placeTimer = 0.35; } // 右键箱子：开容器 + 开盖动画
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isFurnace(target.b)) { openFurnace(target.x, target.y, target.z); placeTimer = 0.35; } // 右键熔炉：开冶炼界面

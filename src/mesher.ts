@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { FANTASY_WORLD, H, RD, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
 import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, RS_WIRE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks, isRepeater,
   isRedstoneTorch, isRedstoneDetail, isRedstoneWire, isRedstonePart, isLever, LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON, isFlatDecor, SNOW_LAYER,
-  isDoor, DOOR_WOOD, DOOR_IRON, BREWING_STAND } from './blocks';
+  isDoor, DOOR_WOOD, DOOR_IRON, BREWING_STAND, isComparator } from './blocks';
 import { waterHeightAt, waterCornerHeight, reconstructFlowLevels } from './fluid';
 import { hash2 } from './noise';
 import { tileUV } from './atlas';
@@ -345,9 +345,10 @@ function buildChunkMeshJS(c: Chunk) {
       const [u0, v0, u1, v1] = tileUV(B.tiles[0]);
       const lv = getL(wx, y, wz);
       const sl = LC_T[lv >> 4], bl = LC_T[lv & 15];
-      if (t === RS_WIRE) {
+      if (isRedstoneWire(t)) {
         // —— D129 红石线连接视觉（官方 Redstone Dust）：轴对齐细带 + 中心块；四向邻接为红石元件时
-        // 延伸到块边缘，孤立段保持中心块。高度 1/16（官方薄片近似），双面索引。 ——
+        // 延伸到块边缘，孤立段保持中心块。高度 1/16（官方薄片近似），双面索引。
+        // D437：方块 ID 编码强度（151-166）→ 每级独立贴图（暗红→亮红），无需运行时 tint。 ——
         const con = (dx: number, dz: number) => isRedstonePart(getB(wx + dx, y, wz + dz));
         const emit = (ax: number, az: number, bx: number, bz: number) => {
           const vi = pos.length / 3;
@@ -476,6 +477,9 @@ function buildChunkMeshJS(c: Chunk) {
         rsBox(0.4375, 0.5625, 0.125, 0.625, 0.4375, 0.5625, 1.0); // 立杆
       } else if (isRepeater(t)) {
         // 红石中继器（D433）：1/8 高整格薄台（官方 0.125），顶面贴图带朝向箭头
+        rsBox(0, 1, 0, 0.125, 0, 1, 1.0);
+      } else if (isComparator(t)) {
+        // 红石比较器（D434）：与中继器同型的 1/8 高整格薄台（官方 0.125）
         rsBox(0, 1, 0, 0.125, 0, 1, 1.0);
       } else if (isRedstoneWire(t)) {
         rsBox(0, 1, 0, 0.0625, 0, 1, 1.0);

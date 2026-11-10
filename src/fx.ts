@@ -797,3 +797,17 @@ export function spawnBubbles() {
       0, 0.8 + Math.random() * 0.9, 0, 1.4, 0xcfe6ff);
   }
 }
+/** 漏斗吸取（D448）：移除并返回某格内的掉落物（与 updateDrops 的回收路径同型）。 */
+export function consumeDropsInCell(x: number, y: number, z: number): Array<{ type: number; count: number }> {
+  const out: Array<{ type: number; count: number }> = [];
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i]!;
+    const p = d.mesh.position;
+    if (Math.floor(p.x) === x && Math.floor(p.y) === y && Math.floor(p.z) === z) {
+      out.push({ type: d.type, count: d.count ?? 1 });
+      releaseDropMesh(d.mesh);
+      drops.splice(i, 1);
+    }
+  }
+  return out;
+}

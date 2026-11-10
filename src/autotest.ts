@@ -1,7 +1,7 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, gameRules, restT, settings } from './config';
 import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
-  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE, IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3 } from './blocks';
+  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_BUCKET_W, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE, IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3 } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -43,8 +43,12 @@ import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, 
 import { addXp, levelFromXp, setXpTotal, updateXpUI, xpForLevel as xpForLevelCheck, xpTotal } from './experience';
 import { clearOrbsForTest, orbStats, spawnOrbs, updateOrbs } from './orbs';
 import { closeInventory, creativeFilterState, openInventory } from './creative';
-import { BUTTON_STONE, BUTTON_STONE_ON, IT_EMERALD, LEVER, RS_LAMP, RS_LAMP_LIT, RS_TORCH, RS_TORCH_OFF, RS_WIRE, REDSTONE_BLOCK, repeaterId, repeaterOn, repeaterCycleDelay } from './blocks';
+import { BUTTON_STONE, BUTTON_STONE_ON, IT_EMERALD, LEVER, RS_LAMP, RS_LAMP_LIT, RS_TORCH, RS_TORCH_OFF, RS_WIRE, REDSTONE_BLOCK, repeaterId, repeaterOn, repeaterCycleDelay, comparatorId, comparatorOn, comparatorToggleMode, tripwireHookId, tripwireHookOn, tripwireId, tripwireActive, isTripwireHook, DISPENSER, DROPPER, HOPPER, OBSERVER, OBSERVER_ON, isObserver } from './blocks';
 import { pressButton, redstoneStats, resetRedstoneRuntime, toggleLever, updateRedstone } from './redstone';
+import { resetTripwireRuntime, tripwireBroken, tripwireAxisForTest, updateTripwire, notifyTripwire } from './tripwire';
+import { registerDispenser, insertIntoDispenser, dispenserSlotsForTest, dispenserFaceForTest, notifyDispenserPower, deleteDispenserRecord } from './dispenser';
+import { registerHopper, notifyHopperPower, deleteHopperRecord, hopperSlotsForTest, updateHoppers } from './hopper';
+import { registerObserver, updateObservers } from './observer';
 import { closeTrading, countItem, resetTrading, resetVillagerXp, setVillagerXp, tradingExecute, tradingOpenForTest, tradingRestockCheck, tradingState } from './trading';
 import { brewOpenForTest, brewStateSnapshot, closeBrewing, getBrew, resetBrews, updateBrews } from './brew';
 import { findShoreYaw } from './entities';
@@ -1313,7 +1317,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 148 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 153 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1443,6 +1447,229 @@ export function createAutotest(): (() => Promise<void>) | null {
       resetRedstoneRuntime();
       log('redstone2', blockOk && beforeOk && delayOk && onOk && diodeOk && cycleOk,
         `block=${blockOk} before=${beforeOk} delay=${delayOk} on=${onOk} diode=${diodeOk} cycle=${cycleOk}`);
+    }
+    // 45c. 红石 III（D434）：比较器 —— 比较直通 / 减法归零 / 容器容量信号
+    {
+      const bx = Math.floor(player.pos.x) - 13, bz = Math.floor(player.pos.z) - 6;
+      const gy = heightAt(bx, bz), y = gy + 1;
+      resetRedstoneRuntime();
+      const step = (n = 4) => { for (let i = 0; i < n; i++) updateRedstone(1 / 60); };
+      // ① 拉杆 → 线 → 比较器（比较模式）→ 线 → 灯：rear 直通点亮（0.1s 延迟后）
+      setBlock(bx, y, bz, LEVER);
+      setBlock(bx + 1, y, bz, RS_WIRE);
+      setBlock(bx + 2, y, bz, comparatorId(0, 0, false));
+      setBlock(bx + 3, y, bz, RS_WIRE);
+      setBlock(bx + 4, y, bz, RS_LAMP);
+      toggleLever(bx, y, bz);
+      step(30);
+      const passOk = comparatorOn(getBlock(bx + 2, y, bz)) && getBlock(bx + 4, y, bz) === RS_LAMP_LIT;
+      // ② 侧面红石块（15）：比较模式 side==rear 仍直通；切减法 → 15−15=0 → 灯灭
+      setBlock(bx + 2, y, bz + 1, RS_WIRE);
+      setBlock(bx + 2, y, bz + 2, REDSTONE_BLOCK);
+      step(30);
+      const cmpOk = comparatorOn(getBlock(bx + 2, y, bz)) && getBlock(bx + 4, y, bz) === RS_LAMP_LIT;
+      setBlock(bx + 2, y, bz, comparatorToggleMode(getBlock(bx + 2, y, bz)));
+      step(30);
+      const subOk = !comparatorOn(getBlock(bx + 2, y, bz)) && getBlock(bx + 4, y, bz) === RS_LAMP;
+      // ③ 容器容量：拆除拉杆与侧路，背面换箱子（1 组绿宝石 → 信号 1）→ 灯亮；清空 → 灯灭
+      toggleLever(bx, y, bz);
+      step(30);
+      for (const [dx, dz] of [[0, 0], [1, 0], [2, 1], [2, 2]] as Array<[number, number]>) setBlock(bx + dx, y, bz + dz, AIR);
+      setBlock(bx + 1, y, bz, CHEST);
+      chestContents.set(`${bx + 1},${y},${bz}`, Object.assign(Array(27).fill(null), { 0: { type: IT_EMERALD, count: 64 } }));
+      step(30); // 0.5s > 0.25s 容器轮询 + 0.1s 延迟
+      const chestOk = comparatorOn(getBlock(bx + 2, y, bz)) && getBlock(bx + 4, y, bz) === RS_LAMP_LIT;
+      chestContents.set(`${bx + 1},${y},${bz}`, Array(27).fill(null));
+      step(45); // 0.75s：0.25s 容器轮询 + 0.1s 比较器延迟 + 0.2s 灯熄灭延迟 + 余量
+      const chestOffOk = !comparatorOn(getBlock(bx + 2, y, bz)) && getBlock(bx + 4, y, bz) === RS_LAMP;
+      for (const dx of [0, 1, 2, 3, 4]) setBlock(bx + dx, y, bz, AIR);
+      chestContents.delete(`${bx + 1},${y},${bz}`);
+      resetRedstoneRuntime();
+      log('redstone3', passOk && cmpOk && subOk && chestOk && chestOffOk,
+        `pass=${passOk} cmp=${cmpOk} sub=${subOk} chest=${chestOk} chestOff=${chestOffOk}`);
+    }
+    // 45d. 红石 III（D440）：绊线电路 —— 链接 / 实体触发 / 灯亮 / 离开熄灭 / 无剪刀脉冲 / 剪刀剪线
+    {
+      const bx = Math.floor(player.pos.x) - 13, bz = Math.floor(player.pos.z) - 3;
+      const gy = heightAt(bx, bz), y = gy + 1;
+      resetRedstoneRuntime();
+      resetTripwireRuntime();
+      const step = (n = 4) => { for (let i = 0; i < n; i++) { updateRedstone(1 / 60); updateTripwire(1 / 60); } };
+      const px0 = player.pos.x, py0 = player.pos.y, pz0 = player.pos.z; // 测后还原
+      // 电路：墙(石) 钩(+x) 绊线×3 钩(-x) 墙(石)；钩侧面 → 线 → 灯
+      setBlock(bx - 1, y, bz, STONE);
+      setBlock(bx + 5, y, bz, STONE);
+      setBlock(bx, y, bz, tripwireHookId(0, false));
+      setBlock(bx + 4, y, bz, tripwireHookId(1, false));
+      for (let i = 1; i <= 3; i++) setBlock(bx + i, y, bz, tripwireId(0, false));
+      setBlock(bx, y, bz + 1, RS_WIRE);
+      setBlock(bx, y, bz + 2, RS_LAMP);
+      notifyTripwire(bx + 2, y, bz);
+      step(8);
+      const linkOk = tripwireAxisForTest(bx + 2, y, bz) === 0
+        && !tripwireHookOn(getBlock(bx, y, bz)) && getBlock(bx, y, bz + 2) === RS_LAMP;
+      // 玩家走进绊线格 → 钩激活（电源 15）→ 灯亮
+      player.pos.set(bx + 2.5, y + 0.02, bz + 0.5); player.vel.set(0, 0, 0);
+      step(10);
+      const trigOk = tripwireHookOn(getBlock(bx, y, bz)) && tripwireHookOn(getBlock(bx + 4, y, bz))
+        && getBlock(bx, y, bz + 2) === RS_LAMP_LIT && tripwireActive(getBlock(bx + 2, y, bz));
+      // 玩家离开 → 熄灭
+      player.pos.set(bx + 2.5, y + 3.02, bz + 6.5); player.vel.set(0, 0, 0);
+      step(30); // 0.5s：钩切换瞬时 + 灯熄灭 0.2s 延迟
+      const offOk = !tripwireHookOn(getBlock(bx, y, bz)) && getBlock(bx, y, bz + 2) === RS_LAMP;
+      // 无剪刀破坏绊线 → 两端钩脉冲 0.5s（激活）→ 到期熄灭、钩保留
+      setBlock(bx + 2, y, bz, AIR);
+      tripwireBroken(bx + 2, y, bz, false);
+      step(6);
+      const pulseOk = tripwireHookOn(getBlock(bx, y, bz)) && tripwireHookOn(getBlock(bx + 4, y, bz))
+        && getBlock(bx, y, bz + 2) === RS_LAMP_LIT;
+      step(48); // 0.8s > 0.5s 脉冲 + 0.2s 灯熄灭延迟
+      const pulseEndOk = !tripwireHookOn(getBlock(bx, y, bz)) && getBlock(bx, y, bz + 2) === RS_LAMP
+        && isTripwireHook(getBlock(bx, y, bz)); // 钩保留（官方：只有绊线掉落）
+      // 剪刀剪线：重建电路 → 剪刀破坏 → 无脉冲
+      for (let i = 1; i <= 3; i++) setBlock(bx + i, y, bz, tripwireId(0, false));
+      notifyTripwire(bx + 2, y, bz);
+      step(8);
+      setBlock(bx + 2, y, bz, AIR); // 剪刀路径由 breakBlock 处理；此处直调运行时语义
+      tripwireBroken(bx + 2, y, bz, true);
+      step(6);
+      const shearOk = !tripwireHookOn(getBlock(bx, y, bz)) && getBlock(bx, y, bz + 2) === RS_LAMP;
+      for (let dx = -1; dx <= 5; dx++) for (const dz of [0, 1, 2]) setBlock(bx + dx, y, bz + dz, AIR);
+      player.pos.set(px0, py0, pz0); player.vel.set(0, 0, 0);
+      resetRedstoneRuntime();
+      resetTripwireRuntime();
+      log('tripwire', linkOk && trigOk && offOk && pulseOk && pulseEndOk && shearOk,
+        `link=${linkOk} trig=${trigOk} off=${offOk} pulse=${pulseOk} pulseEnd=${pulseEndOk} shear=${shearOk}`);
+    }
+    // 45e. 红石 III（D444）：发射器/投掷器 —— 插入 / 上升沿发射箭 / 边沿不重复 / 水桶放水 / 弹射
+    {
+      const bx = Math.floor(player.pos.x) - 13, bz = Math.floor(player.pos.z) - 9;
+      const gy = heightAt(bx, bz), y = gy + 1;
+      resetRedstoneRuntime();
+      const step = (n = 4) => { for (let i = 0; i < n; i++) updateRedstone(1 / 60); };
+      // ① 发射器（面 +x）← 线 ← 拉杆：装入 3 支箭，上升沿 → 射出 1 支（3→2）
+      setBlock(bx, y, bz, LEVER);
+      setBlock(bx + 1, y, bz, RS_WIRE);
+      setBlock(bx + 2, y, bz, DISPENSER);
+      registerDispenser(bx + 2, y, bz, DISPENSER, -1, 0); // 视线 -x → 面 +x（正面朝放置者）
+      step(6);
+      const faceOk = dispenserFaceForTest(bx + 2, y, bz) === 0;
+      insertIntoDispenser(bx + 2, y, bz, IT_ARROW, 3);
+      const insOk = dispenserSlotsForTest(bx + 2, y, bz)[0]?.type === IT_ARROW;
+      toggleLever(bx, y, bz);
+      step(10);
+      const fireOk = (dispenserSlotsForTest(bx + 2, y, bz)[0]?.count ?? 0) === 2;
+      // ② 下降沿不触发；再次上升沿再发射（2→1）
+      toggleLever(bx, y, bz);
+      step(10);
+      const noFireOff = (dispenserSlotsForTest(bx + 2, y, bz)[0]?.count ?? 0) === 2;
+      toggleLever(bx, y, bz);
+      step(10);
+      const refireOk = (dispenserSlotsForTest(bx + 2, y, bz)[0]?.count ?? 0) === 1;
+      // ③ 水桶：前方空气 → 放水、桶变空桶
+      toggleLever(bx, y, bz); // 关
+      step(6);
+      deleteDispenserRecord(bx + 2, y, bz);
+      setBlock(bx + 2, y, bz, AIR);
+      setBlock(bx + 2, y, bz, DISPENSER);
+      registerDispenser(bx + 2, y, bz, DISPENSER, -1, 0);
+      step(4);
+      insertIntoDispenser(bx + 2, y, bz, IT_BUCKET_W, 1);
+      toggleLever(bx, y, bz); // 开 → 上升沿
+      step(10);
+      const waterOk = getBlock(bx + 3, y, bz) === WATER && dispenserSlotsForTest(bx + 2, y, bz)[0]?.type === IT_BUCKET;
+      // ④ 投掷器：装入 1 绿宝石 → 供能边沿 → 弹射（9 格清空）
+      setBlock(bx + 5, y, bz, DROPPER);
+      registerDispenser(bx + 5, y, bz, DROPPER, 1, 0); // 面 -x → 前方 bx+4
+      insertIntoDispenser(bx + 5, y, bz, IT_EMERALD, 1);
+      notifyDispenserPower(bx + 5, y, bz, DROPPER, true);
+      step(6);
+      const dropOk = !dispenserSlotsForTest(bx + 5, y, bz)[0];
+      for (const dx of [0, 1, 2, 3, 4, 5]) setBlock(bx + dx, y, bz, AIR);
+      deleteDispenserRecord(bx + 2, y, bz);
+      deleteDispenserRecord(bx + 5, y, bz);
+      resetRedstoneRuntime();
+      log('dispenser', faceOk && insOk && fireOk && noFireOff && refireOk && waterOk && dropOk,
+        `face=${faceOk} ins=${insOk} fire=${fireOk} noOff=${noFireOff} refire=${refireOk} water=${waterOk} drop=${dropOk}`);
+    }
+    // 45f. 红石 III（D448）：漏斗 —— 箱子→漏斗→箱子链 / 供能锁定 / 掉落物吸取
+    //（真实游戏循环也跑 updateHoppers 节拍 → 断言只看终态，不看中间计数）
+    {
+      const bx = Math.floor(player.pos.x) - 13, bz = Math.floor(player.pos.z) - 9;
+      const gy = heightAt(bx, bz), y = gy + 2;
+      resetRedstoneRuntime();
+      const step = (n = 4) => { for (let i = 0; i < n; i++) updateHoppers(1 / 60); };
+      // 链：箱子(上) → 漏斗(朝下) → 箱子(下)
+      setBlock(bx, y + 1, bz, CHEST);
+      setBlock(bx, y, bz, HOPPER);
+      registerHopper(bx, y, bz, 1, 0, 0); // 顶面放置 → 朝下
+      setBlock(bx, y - 1, bz, CHEST);
+      chestContents.set(`${bx},${y - 1},${bz}`, Array(27).fill(null)); // 玩家放置语义：预建空格（避免 getChest 战利品表）
+      chestContents.set(`${bx},${y + 1},${bz}`, Object.assign(Array(27).fill(null), { 0: { type: IT_EMERALD, count: 2 } }));
+      step(120); // ≥2s：2 件绿宝石经漏斗全部落入下箱
+      const chainOk = (chestContents.get(`${bx},${y - 1},${bz}`)?.[0]?.count ?? 0) === 2
+        && (chestContents.get(`${bx},${y + 1},${bz}`)?.[0]?.count ?? 0) === 0
+        && !hopperSlotsForTest(bx, y, bz)[0];
+      // 锁定：供能 → 不传输
+      chestContents.set(`${bx},${y + 1},${bz}`, Object.assign(Array(27).fill(null), { 0: { type: IT_EMERALD, count: 1 } }));
+      notifyHopperPower(bx, y, bz, true);
+      step(120);
+      const lockOk = (chestContents.get(`${bx},${y + 1},${bz}`)?.[0]?.count ?? 0) === 1;
+      // 解锁 → 继续传输（下箱累计 3）
+      notifyHopperPower(bx, y, bz, false);
+      step(120);
+      const unlockOk = (chestContents.get(`${bx},${y + 1},${bz}`)?.[0]?.count ?? 0) === 0
+        && (chestContents.get(`${bx},${y - 1},${bz}`)?.[0]?.count ?? 0) === 3;
+      // 掉落物吸取：煤掉在漏斗格 → 最终进下箱
+      spawnDrop(bx + 0.5, y + 1.5, bz + 0.5, IT_COAL, 0, 0, 999); // hold 999 防玩家磁吸干扰
+      step(120);
+      const dropOk = (chestContents.get(`${bx},${y - 1},${bz}`) ?? []).some(s => s?.type === IT_COAL)
+        || hopperSlotsForTest(bx, y, bz).some(s => s?.type === IT_COAL);
+      setBlock(bx, y + 1, bz, AIR);
+      setBlock(bx, y, bz, AIR);
+      setBlock(bx, y - 1, bz, AIR);
+      chestContents.delete(`${bx},${y + 1},${bz}`);
+      chestContents.delete(`${bx},${y - 1},${bz}`);
+      deleteHopperRecord(bx, y, bz);
+      resetRedstoneRuntime();
+      log('hopper', chainOk && lockOk && unlockOk && dropOk,
+        `chain=${chainOk} lock=${lockOk} unlock=${unlockOk} drop=${dropOk}`);
+    }
+    // 45g. 红石 III（D453）：观察者 —— 背面方块更新 → 0.1s 脉冲 → 线 → 灯；脉冲到期自动熄灭
+    {
+      const bx = Math.floor(player.pos.x) - 13, bz = Math.floor(player.pos.z) - 6;
+      const gy = heightAt(bx, bz), y = gy + 1;
+      resetRedstoneRuntime();
+      const step = (n = 4) => { for (let i = 0; i < n; i++) { updateRedstone(1 / 60); updateObservers(1 / 60); } };
+      // 观察者（输出 +x）← 被观察格(bx-1) ；输出 → 线 → 灯
+      setBlock(bx - 1, y, bz, STONE);
+      setBlock(bx, y, bz, OBSERVER);
+      registerObserver(bx, y, bz, 1, 0); // 输出面 +x（观察面朝玩家 -x）
+      setBlock(bx + 1, y, bz, RS_WIRE);
+      setBlock(bx + 2, y, bz, RS_LAMP);
+      step(10); // 首扫建基线：无脉冲
+      const baselineOk = getBlock(bx, y, bz) === OBSERVER && getBlock(bx + 2, y, bz) === RS_LAMP;
+      // 更新被观察方块 → 脉冲（开态电源 15）→ 灯亮；0.1s 后自动熄灭 → 灯 0.2s 延迟后灭
+      setBlock(bx - 1, y, bz, DIRT);
+      step(12); // 0.2s：下一次扫描检出变化 → 脉冲（电源 15）→ 灯亮
+      const pulseOk = getBlock(bx, y, bz) === OBSERVER_ON && getBlock(bx + 2, y, bz) === RS_LAMP_LIT;
+      step(30); // 0.5s：脉冲结束 + 灯熄灭延迟
+      const endOk = getBlock(bx, y, bz) === OBSERVER && getBlock(bx + 2, y, bz) === RS_LAMP;
+      // 破坏被观察方块 → 再次脉冲
+      setBlock(bx - 1, y, bz, AIR);
+      step(12);
+      const pulse2Ok = getBlock(bx, y, bz) === OBSERVER_ON;
+      step(30);
+      const end2Ok = getBlock(bx, y, bz) === OBSERVER;
+      // 状态变化也触发（同格 ID 变化：泥土→石头已在首次覆盖；此处验证 REDSTONE_BLOCK 摆放）
+      setBlock(bx - 1, y, bz, REDSTONE_BLOCK);
+      step(12);
+      const pulse3Ok = getBlock(bx, y, bz) === OBSERVER_ON;
+      step(30);
+      for (const dx of [-1, 0, 1, 2]) setBlock(bx + dx, y, bz, AIR);
+      resetRedstoneRuntime();
+      log('observer', baselineOk && pulseOk && endOk && pulse2Ok && end2Ok && pulse3Ok,
+        `base=${baselineOk} pulse=${pulseOk} end=${endOk} pulse2=${pulse2Ok} end2=${end2Ok} pulse3=${pulse3Ok}`);
     }
     // 44. 难度分级（Day10）：切换生效、和平禁止敌对生成、困难僵尸伤害 4.5。
     {

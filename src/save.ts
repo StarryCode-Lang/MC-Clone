@@ -111,6 +111,24 @@ function buildSave(): SaveData {
     const ser = globalThis.__brewSerializer;
     if (ser) brews = ser();
   } catch (e) { /* 忽略 */ }
+  let dispensers: Record<string, unknown> = {};
+  try {
+    // 发射器/投掷器（dispenser.ts 提供，同型全局钩子；D444）
+    const ser = globalThis.__dispenserSerializer;
+    if (ser) dispensers = ser();
+  } catch (e) { /* 忽略 */ }
+  let hoppers: Record<string, unknown> = {};
+  try {
+    // 漏斗（hopper.ts 提供，同型全局钩子；D448）
+    const ser = globalThis.__hopperSerializer;
+    if (ser) hoppers = ser();
+  } catch (e) { /* 忽略 */ }
+  let observers: number[][] | undefined;
+  try {
+    // 观察者朝向（observer.ts 提供，同型全局钩子；D453）
+    const ser = globalThis.__observerSerializer;
+    if (ser) observers = ser();
+  } catch (e) { /* 忽略 */ }
   let frames: Record<string, number> = {};
   try {
     // 展示框内容物（frames.ts 提供，同型全局钩子；Day16）
@@ -227,6 +245,9 @@ function buildSave(): SaveData {
     chests,
     furnaces,
     brews,
+    dispensers: dispensers as SaveData['dispensers'],
+    hoppers: hoppers as SaveData['hoppers'],
+    observers,
     frames,
     frameRot,
     paintings,
@@ -420,6 +441,12 @@ export function applySaveData(d: unknown) {
   try { globalThis.__furnaceRestorer?.(save.furnaces); } catch (e) { /* 忽略 */ }
   // 酿造台状态（brew.ts 注册的恢复钩子；旧档无此字段 → 全部为空）
   try { globalThis.__brewRestorer?.(save.brews); } catch (e) { /* 忽略 */ }
+  // 发射器/投掷器（dispenser.ts 注册的恢复钩子；旧档无此字段 → 全部为空）
+  try { globalThis.__dispenserRestorer?.(save.dispensers); } catch (e) { /* 忽略 */ }
+  // 漏斗（hopper.ts 注册的恢复钩子；旧档无此字段 → 全部为空）
+  try { globalThis.__hopperRestorer?.(save.hoppers); } catch (e) { /* 忽略 */ }
+  // 观察者朝向（observer.ts 注册的恢复钩子；旧档无此字段 → 无）
+  try { globalThis.__observerRestorer?.(save.observers); } catch (e) { /* 忽略 */ }
   // 展示框内容物（frames.ts 注册的恢复钩子；旧档无此字段 → 全空）
   try { globalThis.__frameRestorer?.(save.frames); } catch (e) { /* 忽略 */ }
   // 展示框旋转档（R9-D；旧档无此字段 → 全部 0 档）

@@ -6,7 +6,7 @@
 
 export const TILE_PAD = 0.0006;
 export const ATLAS_COLS = 8;
-export const ATLAS_ROWS = 20;
+export const ATLAS_ROWS = 22; // D434-453 红石 III：160 槽（8×20）用满 → 176 槽（8×22）；tileuv 单点定义
 export const ATLAS_W = ATLAS_COLS * 128;
 export const ATLAS_H = ATLAS_ROWS * 128;
 

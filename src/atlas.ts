@@ -643,13 +643,27 @@ export const tileAvg: number[] = []; // average color per tile for particles
   paintTile(103, chestBase);
   /* 119-126 红石系（Day11）：线（地面平面）/ 火把亮灭 / 灯亮灭 / 拉杆 / 木石按钮。 */
   paintTile(119, (x, y, R) => {
-    // 红石线：十字走线 + 暗红导电颗粒
+    // 红石线：十字走线 + 暗红导电颗粒（旧槽，D437 后仅作为遗留贴图保留）
     const cross = x >= 6 && x <= 9 || y >= 6 && y <= 9;
     const n = (R() - 0.5) * 16;
     if (!cross) return [0, 0, 0, 0];
     const dot = hash2(x, y, 811) < 0.3 ? 18 : 0;
     return [cl(150 + dot, n), cl(24, n * 0.5), cl(24, n * 0.5), 255];
   });
+  /* —— D437 红石线 16 档强度贴图（145-160）：官方 power block state（暗红 → 亮红渐变，
+     /w/Redstone_Dust 2026-11-11 实抓：仅给定性描述，数值取 Java 常用近似 0x4B0B0B → 0xD8070E 线性插值）。
+     旧槽 119 由 BLOCKS[RS_WIRE_LEGACY] 复用（tile 145）。 */
+  for (let lv = 0; lv <= 15; lv++) {
+    paintTile(145 + lv, (x: number, y: number, R: () => number) => {
+      const cross = x >= 6 && x <= 9 || y >= 6 && y <= 9;
+      const n = (R() - 0.5) * 16;
+      if (!cross) return [0, 0, 0, 0];
+      const dot = hash2(x, y, 811) < 0.3 ? 18 : 0;
+      const p = lv / 15;
+      const r = 74 + (216 - 74) * p, g = 11 + (7 - 11) * p, b = 11 + (14 - 11) * p;
+      return [cl(Math.round(r) + dot + Math.round(30 * p), n), cl(Math.round(g) + Math.round(6 * p), n * 0.5), cl(Math.round(b), n * 0.5), 255];
+    });
+  }
   const rsTorchTile = (i: number, lit: boolean) => paintTile(i, (x, y, R) => {
     if (x < 7 || x > 8 || y < 6) return [0, 0, 0, 0];
     if (y <= 7) return lit ? [255, 96, 96] : [96, 32, 32]; // 火头：亮红/暗红
@@ -720,6 +734,76 @@ export const tileAvg: number[] = []; // average color per tile for particles
     return cl2([132, 130, 128], n);
   });
   for (let d = 0; d < 4; d++) { repeaterTile(129 + d, d, false); repeaterTile(133 + d, d, true); }
+  /* —— D434 红石 III：137-140 比较器未通电（4 方向）/ 141-144 通电。
+     顶面 = 石台 + 背面双火把 + 正面单火把（官方 Redstone Comparator 俯视布局）；
+     通电态正面火把亮红。减法模式不在贴图上区分（边界见日志）。 */
+  const comparatorTile = (i: number, dir: number, lit: boolean) => paintTile(i, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const edge = x === 0 || y === 0 || x === 15 || y === 15;
+    if (edge) return cl2([84, 84, 88], n);
+    // 沿输出方向的坐标 u（0=输入端，15=输出端）与横向偏移 v（-7..7）
+    const u = dir === 0 ? x : dir === 1 ? 15 - x : dir === 2 ? y : 15 - y;
+    const v = dir === 0 || dir === 1 ? y - 7 : x - 7;
+    const av = Math.abs(v);
+    // 正面单火把（u≈12）与背面双火把（u≈3，横向 ±4）：官方布局
+    if (u >= 11 && u <= 13 && av <= 1) return cl2(lit ? [246, 118, 72] : [92, 74, 62], n);
+    if (u === 3 && av >= 4 && av <= 5) return cl2([92, 74, 62], n);
+    // 正面朝向的短箭头刻度
+    if (u >= 7 && u <= 9 && av <= 1) return cl2(lit ? [208, 52, 40] : [116, 114, 112], n);
+    return cl2([132, 130, 128], n);
+  });
+  for (let d = 0; d < 4; d++) { comparatorTile(137 + d, d, false); comparatorTile(141 + d, d, true); }
+  /* —— D440 绊线（161 钩未激活 / 162 钩激活 / 163 绊线细线）——
+     钩 = 木底板 + 金属扣环（激活态扣环亮银）；绊线 = 水平细线（官方 3/32 高的细 hitbox 近似）。 */
+  const tripwireHookTile = (i: number, on: boolean) => paintTile(i, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    if (x < 2 || x > 13) return [0, 0, 0, 0];
+    // 水平板条（木色）+ 中央扣环
+    if (y >= 6 && y <= 9) return cl2([110, 82, 48], n);
+    if (x >= 6 && x <= 9 && y >= 3 && y <= 12) return cl2(on ? [216, 216, 224] : [130, 130, 136], n);
+    if (x >= 7 && x <= 8 && y >= 5 && y <= 6) return cl2(on ? [246, 118, 72] : [92, 74, 62], n);
+    return [0, 0, 0, 0];
+  });
+  tripwireHookTile(161, false);
+  tripwireHookTile(162, true);
+  paintTile(163, (x, y, R) => {
+    // 绊线：水平细线（官方 String 连线；中间细、两端到边）
+    const n = (R() - 0.5) * 8;
+    const line = y >= 7 && y <= 8;
+    if (!line) return [0, 0, 0, 0];
+    return [cl(226, n), cl(222, n * 0.5), cl(208, n * 0.5), 255];
+  });
+  /* —— D444 发射器（164）/ 投掷器（165）：圆石底 + 中央洞口（六面对称，朝向不走贴图）—— */
+  const dispenserTile = (i: number, big: boolean) => paintTile(i, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const cobble = hash2(x, y, 77) < 0.5 ? 6 : 0;
+    const hole = x >= (big ? 5 : 6) && x <= (big ? 10 : 9) && y >= (big ? 5 : 6) && y <= (big ? 10 : 9);
+    if (hole) return cl2([26, 26, 30], n);
+    return cl2([118 + cobble, 118 + cobble, 120 + cobble], n);
+  });
+  dispenserTile(164, true);
+  dispenserTile(165, false);
+  const observerTile = (i: number, on: boolean) => paintTile(i, (x, y, R) => {
+    // D453 观察者：石质壳体 + 中央「眼」孔（开态亮红；朝向不走贴图，边界见日志）
+    const n = (R() - 0.5) * 12;
+    const shell = x === 0 || y === 0 || x === 15 || y === 15 || x === 1 || y === 1 || x === 14 || y === 14;
+    if (shell) return cl2([100, 100, 104], n);
+    const eye = x >= 5 && x <= 10 && y >= 5 && y <= 10;
+    if (eye) return cl2(on ? [216, 40, 32] : [30, 30, 34], n);
+    return cl2([126, 126, 130], n);
+  });
+  observerTile(167, false);
+  observerTile(168, true);
+  paintTile(166, (x, y, R) => {
+    // D448 漏斗：铁质顶面 + 中央漏口（六面对称；官方顶面为格栅、侧面带漏斗形，边界见日志）
+    const n = (R() - 0.5) * 12;
+    const edge = x === 0 || y === 0 || x === 15 || y === 15;
+    if (edge) return cl2([92, 94, 98], n);
+    const hole = x >= 4 && x <= 11 && y >= 4 && y <= 11;
+    if (hole) return cl2([22, 22, 26], n);
+    const grate = (x % 4 === 0 || y % 4 === 0) ? 10 : 0;
+    return cl2([150 + grate, 152 + grate, 158 + grate], n);
+  });
   /* —— Day8 新作物贴图 104-118（图集 8×16=128 槽的 104-118，仍余 119-127）——
      104 甘蔗（带节青绿蔗茎）/ 105-108 甜菜根 4 age / 109 西瓜侧面 / 110 西瓜顶面 /
      111-114 西瓜茎 4 外观阶段（age 0-1/2-3/4-6/7）/ 115-118 南瓜茎 4 外观阶段。 */

@@ -68,6 +68,8 @@ export type SerializedSlot =
 export type SerializedFurnace = [SerializedSlot, SerializedSlot, SerializedSlot, number, number, number, number?];
 /** 酿造台快照：[瓶0, 瓶1, 瓶2, 材料, 燃料, 剩余燃料次数, 进度秒]。 */
 export type SerializedBrew = [SerializedSlot, SerializedSlot, SerializedSlot, SerializedSlot, SerializedSlot, number, number];
+/** 发射器/投掷器快照（D444）：[朝向 0-5（+x/-x/+y/-y/+z/-z）, 9 个内容槽]。 */
+export type SerializedDispenser = [number, SerializedSlot, SerializedSlot, SerializedSlot, SerializedSlot, SerializedSlot, SerializedSlot, SerializedSlot, SerializedSlot, SerializedSlot];
 /** 状态效果快照：[id, amplifier, 剩余秒]。吸收点数不单独存——重载按等级恢复满额（官方存 AbsorptionAmount，此处简化）。 */
 export type SerializedEffect = [id: string, amp: number, seconds: number];
 /** 实体快照。长度语义：6 = 基础；7 = 基础 + flags；8 = 基础 + 村民 home；9 = 基础 + home + flags；
@@ -119,6 +121,12 @@ export interface SaveData {
   furnaces?: Record<string, SerializedFurnace>;
   /** 酿造台状态（ver 3 可选；键 'x,y,z' → 快照。旧档缺省 = 无记录）。 */
   brews?: Record<string, SerializedBrew>;
+  /** 发射器/投掷器（D444 可选；键 'x,y,z' → [朝向, 9 槽]。旧档缺省 = 无记录）。 */
+  dispensers?: Record<string, SerializedDispenser>;
+  /** 漏斗（D448 可选；键 'x,y,z' → [朝向, 5 槽]；复用发射器元组形状）。旧档缺省 = 无记录。 */
+  hoppers?: Record<string, SerializedDispenser>;
+  /** 观察者朝向（D453 可选；[[x,y,z,face], ...]，face 0-5 = 输出方向）。旧档缺省 = 无。 */
+  observers?: number[][];
   /** 展示框内容物（ver 3 可选；键 'x,y,z' → 物品 ID。旧档缺省 = 全空）。 */
   frames?: Record<string, number>;
   /** 展示框内物品旋转档（可选；键 'x,y,z' → 0..7。旧档缺省 = 全部 0 档）。 */

@@ -554,7 +554,7 @@ fn chest_front_dir(t: u8) -> (i32, i32) {
 // 图块 103 的图集单元格 UV（kernel.ts uv 表同式：cx=t%8、cy=t/8，行 = ROWS−1−cy）。
 // D433 图集由 16 行扩到 20 行后必须按 ATLAS_ROWS 计算（此前写死 [7,3,8,4] 会指到别的图块）。
 const ATLAS_COLS: i32 = 8;
-const ATLAS_ROWS: i32 = 20;
+const ATLAS_ROWS: i32 = 22; // D453 图集 8×20 → 8×22（与 src/tileuv.ts 同步）
 const CHEST_FRONT_LEFT_TILE: i32 = 103;
 #[inline]
 fn chest_front_left_uv() -> (f32, f32, f32, f32) {
@@ -793,7 +793,7 @@ fn culls_neighbor(nb: u8) -> bool { is_opaque(nb) && !is_bed_id(nb) }
  * BUTTON_STONE_ON=231（与 is_bed_id 同风格按值硬判，避免改动 flags ABI）。
  * 与 mesher.ts 的 isRedstoneDetail 分支逐面一致：5 面盒（±x / ±z / 顶），不含底面。 */
 #[inline]
-fn is_rs_detail(t: u8) -> bool { t == 221 || t == 246 || t == 206 || (247..=250).contains(&t) || (226..=231).contains(&t) || (103..=134).contains(&t) }
+fn is_rs_detail(t: u8) -> bool { t == 221 || t == 246 || t == 206 || (247..=250).contains(&t) || (226..=231).contains(&t) || (103..=134).contains(&t) || (135..=150).contains(&t) || (151..=166).contains(&t) }
 
 #[inline]
 fn is_rs_torch(t: u8) -> bool { t == 222 || t == 223 }
@@ -826,8 +826,13 @@ unsafe fn rs_detail_mesh(m: &mut MeshOut, x: i32, y: i32, z: i32, t: u8, sl: f32
         candle_box(m, x, y, z, 0.0, 1.0, 0.0, 0.125, 0.0, 1.0, uv, 1.0, sl, bl);
         return;
     }
-    if t == 221 {
-        // 红石线：整格 footprint × 1/16 薄板
+    if (135..=150).contains(&t) {
+        // 红石比较器（D434）：与中继器同型的 1/8 高整格薄台（官方 0.125）
+        candle_box(m, x, y, z, 0.0, 1.0, 0.0, 0.125, 0.0, 1.0, uv, 1.0, sl, bl);
+        return;
+    }
+    if t == 221 || (151..=166).contains(&t) {
+        // 红石线（D437 起强度编码进 ID 151-166，221 为旧档兼容）：整格 footprint × 1/16 薄板
         candle_box(m, x, y, z, 0.0, 1.0, 0.0, 0.0625, 0.0, 1.0, uv, 1.0, sl, bl);
     } else if t == 226 || t == 229 {
         // 拉杆：底座 + 摇杆（关 = 左倾、开 = 右倾）

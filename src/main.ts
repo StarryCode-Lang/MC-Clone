@@ -33,6 +33,9 @@ import { updateChestLid } from './chest_lid';
 import { updateFluid } from './fluid';
 import { updateCrops } from './crops';
 import { updateRedstone } from './redstone';
+import { updateTripwire } from './tripwire';
+import { updateHoppers } from './hopper';
+import { updateObservers } from './observer';
 import { updateFrames } from './frames';
 import { updatePaintings } from './painting';
 import { updateLightning } from './lightning';
@@ -207,6 +210,9 @@ function animate() {
     updateFluid(dt);    // 简化流体 tick（有界队列；仅玩家改动触发，世界生成不受影响）
     updateCrops(dt);    // 耕地湿度 / 作物生长 tick（登记制有界批处理；暂停时停止）
     updateRedstone(dt); // 红石网络重算 + 按钮计时（有界预算；暂停时停止）
+    updateTripwire(dt); // 绊线激活轮询 + 钩脉冲到期（D440；暂停时停止）
+    updateHoppers(dt);  // 漏斗 0.4s 传输节拍（D448；暂停时停止）
+    updateObservers(dt); // 观察者 0.1s 扫描 + 脉冲到期（D453；暂停时停止）
     updateFrames(dt);   // 展示框 sprite 与区块加载状态对账（0.5s 一次）
     updatePaintings(dt); // 画（Painting）：支撑校验 + 远离时隐藏（0.5s 一次）
     updateLightning(dt); // 雷暴闪电（Day18）：暴雨中随机落雷 + 命中伤害

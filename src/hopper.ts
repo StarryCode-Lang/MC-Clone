@@ -1,0 +1,254 @@
+/* 我的世界 — 网页版
+ * 红石 III（D448）漏斗运行时：上方容器/掉落物 → 自身 5 格 → 朝向容器输出；供能锁定。
+ * 官方依据（minecraft.wiki，/w/Hopper 2026-11-11 经 r.jina.ai 实抓）：
+ *   - 每 8 游戏刻（0.4s）传输 1 件；红石供能时锁定不传输；
+ *   - 吸取：上方容器或自身/上方格的掉落物实体；输出：朝向容器（含下方）；
+ *   - 配方：铁锭×5 + 箱子（官方放置默认朝下，潜行放置朝点击面）。
+ * 简化（与原版的已知差异，详见 docs/minecraft-alignment.md）：
+ *   - 放置朝向：顶面放置 = 朝下，侧面放置 = 视线水平主轴（近似官方潜行放置语义）；
+ *   - 容器支持：箱子（大箱两半）、熔炉（可熔炼→输入 / 其余→燃料 / 只拉输出）、
+ *     发射器/投掷器、漏斗链；酿造台/展示框不接入（边界）；
+ *   - 无玩家界面（右键插入手持物品堆，取出靠破坏散落；官方漏斗有 5 格界面，边界）；
+ *   - 传输数量 = 每次操作 1 件（官方同）；掉落物吸取为整格判定（官方为漏斗上方区域近似）。
+ */
+import {
+  HOPPER, isChest, isDispenser, isDropper, isFurnace, isHopper,
+} from './blocks';
+import { serializeHoppers, deserializeHoppers, markSaveDirty, type HopperLike } from './savedata';
+import { getBlock } from './world';
+import { chestContents, getChest } from './chest';
+import { furnaceState, isSmeltable } from './furnace';
+import { dispenserState } from './dispenser';
+import { consumeDropsInCell, spawnDrop } from './fx';
+
+export interface HopperState extends HopperLike { cool: number; locked: boolean }
+export const hopperState = new Map<string, HopperState>();
+const hkeyOf = (x: number, y: number, z: number) => x + ',' + y + ',' + z;
+const DIRS6: ReadonlyArray<readonly [number, number, number]> =
+  [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+const FACE_DOWN = 3; // DIRS6[3] = -y
+type Item = { type: number; count: number };
+
+/** 放置登记：顶面放置 = 朝下；侧面放置 = 视线水平主轴（官方潜行放置语义近似）。 */
+export function registerHopper(x: number, y: number, z: number, hitFy: number, lookX: number, lookZ: number): void {
+  const face = hitFy === 1 ? FACE_DOWN
+    : Math.abs(lookX) >= Math.abs(lookZ) ? (lookX > 0 ? 0 : 1) : (lookZ > 0 ? 4 : 5);
+  hopperState.set(hkeyOf(x, y, z), { face, slots: Array(5).fill(null), cool: 0, locked: false });
+  markSaveDirty();
+}
+export function ensureHopper(x: number, y: number, z: number): HopperState {
+  const k = hkeyOf(x, y, z);
+  let st = hopperState.get(k);
+  if (!st) {
+    st = { face: FACE_DOWN, slots: Array(5).fill(null), cool: 0, locked: false };
+    hopperState.set(k, st);
+  }
+  return st;
+}
+export function deleteHopperRecord(x: number, y: number, z: number): void {
+  if (hopperState.delete(hkeyOf(x, y, z))) markSaveDirty();
+}
+/** 破坏散落（breakBlock 调用）。 */
+export function dropHopperContents(x: number, y: number, z: number): Array<Item> {
+  const st = hopperState.get(hkeyOf(x, y, z));
+  if (!st) return [];
+  const drops: Array<Item> = [];
+  for (const s of st.slots) if (s) drops.push({ type: s.type, count: s.count });
+  deleteHopperRecord(x, y, z);
+  return drops;
+}
+/** 右键插入手持物品堆（可用性妥协，边界见日志）。 */
+export function insertIntoHopper(x: number, y: number, z: number, type: number, count: number): boolean {
+  const st = ensureHopper(x, y, z);
+  for (const s of st.slots) {
+    if (s && s.type === type && s.count + count <= 64) { s.count += count; markSaveDirty(); return true; }
+  }
+  for (let i = 0; i < 5; i++) {
+    if (!st.slots[i]) { st.slots[i] = { type, count }; markSaveDirty(); return true; }
+  }
+  return false;
+}
+/** 红石供能状态（redstone.ts 网络邻接回调）：供能 → 锁定（官方供能不传输）。 */
+export function notifyHopperPower(x: number, y: number, z: number, powered: boolean): void {
+  ensureHopper(x, y, z).locked = powered;
+}
+
+/* —— 自身槽位插入（先查容量再落格，避免先拉后满导致的丢物）—— */
+function hasRoom(st: HopperState, type: number): boolean {
+  for (const s of st.slots) {
+    if (!s || (s.type === type && s.count < 64)) return true;
+  }
+  return false;
+}
+function insertItem(st: HopperState, item: Item): boolean {
+  for (const s of st.slots) {
+    if (s && s.type === item.type && s.count + item.count <= 64) { s.count += item.count; markSaveDirty(); return true; }
+  }
+  for (let i = 0; i < st.slots.length; i++) {
+    if (!st.slots[i]) { st.slots[i] = { ...item }; markSaveDirty(); return true; }
+  }
+  return false;
+}
+
+/* —— 拉取源（上方容器；只读探查 + 确认自身后取出）—— */
+function peekPull(above: number, key: string): Item | null {
+  if (isChest(above)) {
+    const arr = chestContents.get(key);
+    if (arr) for (const s of arr) if (s) return { type: s.type, count: 1 };
+    return null;
+  }
+  if (isFurnace(above)) {
+    const st = furnaceState.get(key);
+    if (st?.o) return { type: st.o.type, count: 1 }; // 官方漏斗只拉熔炉输出格
+    return null;
+  }
+  const arr = slotsOf(key, above);
+  if (arr) for (const s of arr) if (s) return { type: s.type, count: 1 };
+  return null;
+}
+function takePull(above: number, key: string, type: number): boolean {
+  if (isChest(above)) {
+    const [cx, cy, cz] = key.split(',').map(Number);
+    const arr = getChest(cx, cy, cz);
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i]!;
+      if (s && s.type === type) { s.count--; if (s.count <= 0) arr[i] = null; markSaveDirty(); return true; }
+    }
+    return false;
+  }
+  if (isFurnace(above)) {
+    const st = furnaceState.get(key);
+    if (st?.o && st.o.type === type) { st.o.count--; if (st.o.count <= 0) st.o = null; markSaveDirty(); return true; }
+    return false;
+  }
+  const arr = slotsOf(key, above);
+  if (arr) for (let i = 0; i < arr.length; i++) {
+    const s = arr[i];
+    if (s && s.type === type) { s.count--; if (s.count <= 0) arr[i] = null; markSaveDirty(); return true; }
+  }
+  return false;
+}
+/** 发射器/投掷器/漏斗的槽位表（按方块类型路由）。 */
+function slotsOf(key: string, t: number): Array<Item | null> | null {
+  if (isHopper(t)) return hopperState.get(key)?.slots ?? null;
+  if (isDispenser(t) || isDropper(t)) return dispenserState.get(key)?.slots ?? null;
+  return null;
+}
+
+/* —— 推送目标（朝向容器；写入 1 件）—— */
+function halfPartner(cx: number, cy: number, cz: number): Array<[number, number, number]> {
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    if (isChest(getBlock(cx + dx, cy, cz + dz))) return [[cx + dx, cy, cz + dz]];
+  }
+  return [];
+}
+function pushItem(fx: number, fy: number, fz: number, t: number, item: Item): boolean {
+  const key = fx + ',' + fy + ',' + fz;
+  if (isChest(t)) {
+    for (const [ax, ay, az] of [[fx, fy, fz], ...halfPartner(fx, fy, fz)]) {
+      // getChest 惰性初始化（玩家放置的箱子为空 27 格；世界生成宝箱首次访问按战利品表填充）
+      const arr = getChest(ax, ay, az);
+      let left = item.count;
+      for (let i = 0; i < arr.length && left > 0; i++) {
+        const cur = arr[i];
+        if (cur && cur.type === item.type && cur.count + left <= 64) { cur.count += left; left = 0; }
+        else if (!cur) { arr[i] = { type: item.type, count: left }; left = 0; }
+      }
+      if (left === 0) { markSaveDirty(); return true; }
+    }
+    return false;
+  }
+  if (isFurnace(t)) {
+    const st = furnaceState.get(key);
+    if (!st) return false;
+    if (isSmeltable(item.type)) {
+      if (!st.i) { st.i = { ...item }; markSaveDirty(); return true; }
+      if (st.i.type === item.type && st.i.count + item.count <= 64) { st.i.count += item.count; markSaveDirty(); return true; }
+      return false;
+    }
+    if (!st.f) { st.f = { ...item }; markSaveDirty(); return true; }
+    if (st.f.type === item.type && st.f.count + item.count <= 64) { st.f.count += item.count; markSaveDirty(); return true; }
+    return false;
+  }
+  const arr = slotsOf(key, t);
+  if (!arr) return false;
+  for (const cur of arr) {
+    if (cur && cur.type === item.type && cur.count + item.count <= 64) { cur.count += item.count; markSaveDirty(); return true; }
+  }
+  for (let i = 0; i < arr.length; i++) {
+    if (!arr[i]) { arr[i] = { ...item }; markSaveDirty(); return true; }
+  }
+  return false;
+}
+
+/** 每 0.4s 推进：拉取 + 推送（各 1 件；锁定时跳过）。 */
+export function updateHoppers(dt: number): void {
+  if (!hopperState.size) return;
+  for (const [k, st] of hopperState) {
+    const [hx, hy, hz] = k.split(',').map(Number);
+    if (getBlock(hx, hy, hz) !== HOPPER) { hopperState.delete(k); continue; }
+    st.cool -= dt;
+    if (st.cool > 0) continue;
+    st.cool = 0.4;
+    if (st.locked) continue;
+    // 拉取：上方容器（先查容量再取，不丢物）→ 掉落物吸取
+    const above = getBlock(hx, hy + 1, hz);
+    const peek = peekPull(above, hx + ',' + (hy + 1) + ',' + hz);
+    if (peek && hasRoom(st, peek.type) && takePull(above, hx + ',' + (hy + 1) + ',' + hz, peek.type)) {
+      insertItem(st, peek);
+      continue;
+    }
+    // 掉落物吸取：自身格与上方格（官方为漏斗上方区域近似）
+    const pulled = consumeDropsInCell(hx, hy, hz).concat(consumeDropsInCell(hx, hy + 1, hz));
+    let dropHandled = false;
+    for (const d of pulled) {
+      if (!dropHandled && insertItem(st, d)) dropHandled = true;
+      else spawnDropBack(d, hx, hy, hz); // 放不进：留成掉落物（简化的溢出语义）
+    }
+    if (dropHandled) continue;
+    // 推送：朝向容器
+    const idx = st.slots.findIndex(s => s);
+    if (idx < 0) continue;
+    const item = { type: st.slots[idx]!.type, count: 1 };
+    const [fx, fy, fz] = [hx + DIRS6[st.face][0], hy + DIRS6[st.face][1], hz + DIRS6[st.face][2]];
+    if (pushItem(fx, fy, fz, getBlock(fx, fy, fz), item)) {
+      const s = st.slots[idx]!;
+      s.count--;
+      if (s.count <= 0) st.slots[idx] = null;
+      markSaveDirty();
+    }
+  }
+}
+/** 溢出掉落物放回原格（吸取失败时；简单上抛一次自然落回）。 */
+function spawnDropBack(d: Item, x: number, y: number, z: number): void {
+  for (let i = 0; i < d.count; i++) spawnDrop(x + 0.5, y + 0.6, z + 0.5, d.type, 0, 0, 0.6);
+}
+/** 存档钩子注册。 */
+globalThis.__hopperSerializer = () => serializeHoppers(hopperState);
+function restoreHoppers(obj: unknown): void {
+  const m = deserializeHoppers(obj);
+  hopperState.clear();
+  for (const [k, h] of m) hopperState.set(k, { ...h, cool: 0, locked: false });
+}
+globalThis.__hopperRestorer = restoreHoppers;
+/** 供 autotest 读取内容槽。 */
+export function hopperSlotsForTest(x: number, y: number, z: number): Array<{ type: number; count: number } | null> {
+  return hopperState.get(hkeyOf(x, y, z))?.slots ?? [];
+}
+/** 供 autotest 调试：上方方块 / peekPull 结果 / 容量。 */
+export function hopperDebugForTest(x: number, y: number, z: number): { above: number; peek: { type: number; count: number } | null; room: boolean } {
+  const above = getBlock(x, y + 1, z);
+  const peek = peekPull(above, x + ',' + (y + 1) + ',' + z);
+  return { above, peek, room: hasRoom(ensureHopper(x, y, z), peek?.type ?? 0) };
+}
+/** 供 autotest 调试：直接探测一次推送（不改变漏斗状态；返回推送目标格与结果）。 */
+export function hopperPushProbeForTest(x: number, y: number, z: number): { face: number; fx: number; fy: number; fz: number; target: number; pushed: boolean } {
+  const st = ensureHopper(x, y, z);
+  const idx = st.slots.findIndex(s => s);
+  if (idx < 0) return { face: st.face, fx: 0, fy: 0, fz: 0, target: -1, pushed: false };
+  const item = { type: st.slots[idx]!.type, count: 1 };
+  const [fx, fy, fz] = [x + DIRS6[st.face][0], y + DIRS6[st.face][1], z + DIRS6[st.face][2]];
+  const target = getBlock(fx, fy, fz);
+  const pushed = pushItem(fx, fy, fz, target, item);
+  return { face: st.face, fx, fy, fz, target, pushed };
+}

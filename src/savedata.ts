@@ -2,7 +2,7 @@
  * 存档数据编解码（纯函数、零依赖，可被 node 单测直接加载）
  * chunkEdits: Map("cx,cz" → Map(格索引→方块ID)) ⇄ 紧凑 JSON（扁平 [i0,t0,i1,t1,...] 省键名）
  */
-import type { EntityLike, EntitySave, BrewSave, FurnaceSave, ItemStack, SaveData, SerializedBrew, SerializedEffect, SerializedEntity, SerializedFurnace, SerializedSlot } from './types';
+import type { EntityLike, EntitySave, BrewSave, FurnaceSave, ItemStack, SaveData, SerializedBrew, SerializedDispenser, SerializedEffect, SerializedEntity, SerializedFurnace, SerializedSlot } from './types';
 
 /* —— 玩家编辑记录（写档）—— */
 export function serializeEdits(edits: Map<string, Map<number, number>>): Record<string, number[]> {
@@ -139,6 +139,51 @@ export function deserializeBrews(obj: unknown): Map<string, BrewSave> {
 }
 /* —— 状态效果 ⇄ 紧凑数组（[[id, amplifier, 剩余秒], ...]；吸收点数不单独存，重载按等级恢复满额）—— */
 export interface EffectLike { id: string; t: number; amp: number }
+
+/* —— 发射器/投掷器 ⇄ [朝向, 9 槽]（D444；朝向 0-5 = +x/-x/+y/-y/+z/-z）—— */
+export interface DispenserLike { face: number; slots: Array<ItemStack | null> }
+export function serializeDispensers(map: Map<string, DispenserLike>): Record<string, SerializedDispenser> {
+  const out: Record<string, SerializedDispenser> = {};
+  for (const [k, st] of map) {
+    out[k] = [st.face, ...Array.from({ length: 9 }, (_, i) => serializeSlot(st.slots[i] ?? null))] as SerializedDispenser;
+  }
+  return out;
+}
+export function deserializeDispensers(obj: unknown): Map<string, DispenserLike> {
+  const map = new Map<string, DispenserLike>();
+  if (!obj || typeof obj !== 'object') return map;
+  const source = obj as Record<string, unknown>;
+  for (const k in source) {
+    const a = source[k];
+    if (!Array.isArray(a) || a.length !== 10) continue;
+    const face = Number(a[0]);
+    if (!Number.isInteger(face) || face < 0 || face > 5) continue;
+    map.set(k, { face, slots: Array.from({ length: 9 }, (_, i) => deserializeSlot(a[i + 1])) });
+  }
+  return map;
+}
+/* —— 漏斗 ⇄ [朝向, 5 槽]（D448；复用 SerializedDispenser 元组形状）—— */
+export interface HopperLike { face: number; slots: Array<ItemStack | null> }
+export function serializeHoppers(map: Map<string, HopperLike>): Record<string, SerializedDispenser> {
+  const out: Record<string, SerializedDispenser> = {};
+  for (const [k, st] of map) {
+    out[k] = [st.face, ...Array.from({ length: 5 }, (_, i) => serializeSlot(st.slots[i] ?? null))] as SerializedDispenser;
+  }
+  return out;
+}
+export function deserializeHoppers(obj: unknown): Map<string, HopperLike> {
+  const map = new Map<string, HopperLike>();
+  if (!obj || typeof obj !== 'object') return map;
+  const source = obj as Record<string, unknown>;
+  for (const k in source) {
+    const a = source[k];
+    if (!Array.isArray(a) || a.length !== 6) continue;
+    const face = Number(a[0]);
+    if (!Number.isInteger(face) || face < 0 || face > 5) continue;
+    map.set(k, { face, slots: Array.from({ length: 5 }, (_, i) => deserializeSlot(a[i + 1])) });
+  }
+  return map;
+}
 export function serializeEffects(list: EffectLike[]): SerializedEffect[] {
   const out: SerializedEffect[] = [];
   for (const e of list) {
@@ -268,6 +313,33 @@ export function validateSaveData(d: unknown): d is SaveData {
       const b = value as unknown[];
       if (![0, 1, 2, 3, 4].every(i => b[i] === 0 || validSlot(b[i]))) return false;
       if (!Number.isFinite(b[5]) || !Number.isFinite(b[6]) || (b[5] as number) < 0 || (b[6] as number) < 0) return false;
+    }
+  }
+
+  if (x.dispensers !== undefined) {
+    const disp = recordOf(x.dispensers);
+    if (!disp) return false;
+    for (const [key, value] of Object.entries(disp)) {
+      if (!coordKey(key) || !Array.isArray(value) || value.length !== 10) return false;
+      const d = value as unknown[];
+      if (!Number.isInteger(d[0]) || (d[0] as number) < 0 || (d[0] as number) > 5) return false;
+      if (!d.slice(1).every(v => v === 0 || validSlot(v))) return false;
+    }
+  }
+  if (x.observers !== undefined) {
+    if (!Array.isArray(x.observers) || x.observers.length > 4096
+      || !x.observers.every(o => Array.isArray(o) && o.length === 4
+        && Number.isInteger(o[0]) && Number.isInteger(o[1]) && Number.isInteger(o[2]) && Number.isInteger(o[3])
+        && (o[3] as number) >= 0 && (o[3] as number) <= 5)) return false;
+  }
+  if (x.hoppers !== undefined) {
+    const hop = recordOf(x.hoppers);
+    if (!hop) return false;
+    for (const [key, value] of Object.entries(hop)) {
+      if (!coordKey(key) || !Array.isArray(value) || value.length !== 6) return false;
+      const h = value as unknown[];
+      if (!Number.isInteger(h[0]) || (h[0] as number) < 0 || (h[0] as number) > 5) return false;
+      if (!h.slice(1).every(v => v === 0 || validSlot(v))) return false;
     }
   }
 
@@ -433,6 +505,24 @@ function migrateItemIds(d: SaveData): SaveData {
       brews[k] = b;
     }
     out.brews = brews as SaveData['brews'];
+  }
+  if (d.dispensers) {
+    const disp: Record<string, unknown> = {};
+    for (const k in d.dispensers) {
+      const dd = (d.dispensers[k] as unknown[]).slice();
+      for (let i = 1; i < 10; i++) dd[i] = remapSlot(dd[i]);
+      disp[k] = dd;
+    }
+    out.dispensers = disp as SaveData['dispensers'];
+  }
+  if (d.hoppers) {
+    const hop: Record<string, unknown> = {};
+    for (const k in d.hoppers) {
+      const hh = (d.hoppers[k] as unknown[]).slice();
+      for (let i = 1; i < 6; i++) hh[i] = remapSlot(hh[i]);
+      hop[k] = hh;
+    }
+    out.hoppers = hop as SaveData['hoppers'];
   }
   if (d.frames) {
     const frames: Record<string, number> = {};

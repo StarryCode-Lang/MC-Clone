@@ -8,6 +8,9 @@ import {
   isRedstonePart, isLever, isButton, RS_LAMP_LIT, RS_LAMP, RS_TORCH, RS_TORCH_OFF, TNT, NOTE_BLOCK, DOOR_IRON_OPEN, rsSourcePower,
   leverToggled, buttonPressed, buttonReleased,
   isRepeater, repeaterDir, repeaterDelay, repeaterId, REPEATER_SECONDS_PER_TICK,
+  isComparator, comparatorDir, comparatorSubtract, comparatorId,
+  isChest, isFurnace, BREWING_STAND, maxStackFor, isFrame,
+  isDispenser, isDropper,
 } from './blocks';
 import { getBlock, setBlock } from './world';
 import { igniteTnt } from './tnt';
@@ -18,15 +21,23 @@ import { mobs } from './entities';
 import { isPlate, platePressed } from './blocks';
 import {
   NEIGHBORS, NET_LIMIT, MAX_PASSES, CLOCK_GUARD_SECONDS, BUTTON_SECONDS_WOOD, BUTTON_SECONDS_STONE,
-  rsKey, rsUnkey, collectNetwork, computeWirePower, resolveStates, repeaterInputPowered,
+  rsKey, rsUnkey, collectNetwork, computeWirePower, computeAnalog, resolveStates, repeaterInputPowered,
+  comparatorBack, blockPowered,
 } from './redstone_rules';
+import { chestContents, chestPartner } from './chest';
+import { frameContents } from './frames';
+import { furnaceState } from './furnace';
+import { brewState } from './brew';
+import { notifyDispenserPower } from './dispenser';
+import { notifyHopperPower } from './hopper';
 
 const pending = new Set<number>();
 /** 已登记的压力板（放置/重算时发现 → 实体检测集合）。 */
 const plateCells = new Set<number>();
-/** 板上有实体（玩家或任意生物脚部格重合）→ 官方：生物与玩家均可触发。 */
+/** 板上有实体（玩家或任意生物脚部格重合）→ 官方：生物与玩家均可触发。
+ *  脚部所在格：pos.y 即格底也算占用（压力板非固体，实体走格子底面通过）。 */
 function plateHasEntity(x: number, y: number, z: number): boolean {
-  const on = (px: number, py: number, pz: number) => Math.floor(px) === x && Math.floor(py - 0.001) === y && Math.floor(pz) === z;
+  const on = (px: number, py: number, pz: number) => Math.floor(px) === x && Math.floor(py) === y && Math.floor(pz) === z;
   if (on(player.pos.x, player.pos.y, player.pos.z)) return true;
   for (const m of mobs) if (m.dying === undefined && on(m.pos.x, m.pos.y, m.pos.z)) return true;
   return false;
@@ -56,6 +67,12 @@ const lampOffQueue = new Map<number, number>();
 /** 中继器延迟队列（官方 1-4 红石刻 = 0.1-0.4s）：键 → 到期时刻。到期时**重新采样输入**再落状态
  *  （官方语义：延迟结束时刻的输入决定输出，中途翻转不会提前生效）。 */
 const repeaterQueue = new Map<number, number>();
+/** 比较器延迟队列（D434，官方 1 红石刻 = 0.1s）：键 → 到期时刻。到期时重新采样输出强度再落状态。 */
+const comparatorQueue = new Map<number, number>();
+/** 背面读容器的比较器（D434 运行时发现 → 0.25s 轮询重采样）。官方在容器变更事件时更新，
+ *  本项目容器变更点分散（箱子/熔炉/酿造台 20+ 处），统一轮询近似，边界见日志。 */
+const containerComparators = new Set<number>();
+let containerPollT = 0;
 /** 诊断计数（autotest / 长测可读）。 */
 export const redstoneStats = { updates: 0, changes: 0, passes: 0, overflow: 0, oscillations: 0, burnouts: 0 };
 globalThis.__mcRedstone = redstoneStats;
@@ -78,6 +95,50 @@ export function notifyRedstone(x: number, y: number, z: number, old: number, t: 
   }
 }
 
+/** 比较器容量信号（D434，官方 /w/Redstone_Comparator：signal = floor(1 + 占用率 × 14)，空容器 0；
+ *  非可读方块 → -1）。占用率按每槽 count / maxStackFor 折算（官方「不可堆叠物品按满格 64 计」
+ *  与本项目 maxStackFor=1 等价）；大箱两半合并读。 */
+function containerFillAt(x: number, y: number, z: number): number {
+  const ckey = (px: number, py: number, pz: number) => px + ',' + py + ',' + pz;
+  const b = getBlock(x, y, z);
+  if (isChest(b)) {
+    const self = chestContents.get(ckey(x, y, z));
+    const partner = chestPartner(x, y, z, b);
+    let sum = 0, slots = 27;
+    if (self) for (const s of self) if (s) sum += s.count / maxStackFor(s.type);
+    if (partner) {
+      slots = 54;
+      const parr = chestContents.get(ckey(partner[0], partner[1], partner[2]));
+      if (parr) for (const s of parr) if (s) sum += s.count / maxStackFor(s.type);
+    }
+    if (!self && !partner) return 0;
+    return sum <= 0 ? 0 : Math.floor(1 + (sum / slots) * 14);
+  }
+  if (isFurnace(b)) {
+    const st = furnaceState.get(ckey(x, y, z));
+    if (!st) return 0;
+    const sum = (st.i ? st.i.count / maxStackFor(st.i.type) : 0)
+      + (st.f ? st.f.count / maxStackFor(st.f.type) : 0)
+      + (st.o ? st.o.count / maxStackFor(st.o.type) : 0);
+    return sum <= 0 ? 0 : Math.floor(1 + (sum / 3) * 14);
+  }
+  if (isFrame(b)) {
+    // 展示框（D457）：空 0、有物品 1（官方按旋转档 1-8 分级，本项目容量不随旋转，边界）
+    const it = frameContents.get(ckey(x, y, z));
+    return it ? 1 : 0;
+  }
+  if (b === BREWING_STAND) {
+    const st = brewState.get(ckey(x, y, z));
+    if (!st) return 0;
+    let sum = 0;
+    for (const bt of st.b) if (bt) sum += 1; // 瓶位上限 1，占用即满
+    if (st.i) sum += st.i.count / maxStackFor(st.i.type);
+    if (st.f) sum += st.f.count / maxStackFor(st.f.type);
+    return sum <= 0 ? 0 : Math.floor(1 + (sum / 5) * 14);
+  }
+  return -1;
+}
+
 /** 重算单个网络（最多 MAX_PASSES 轮，直到火把/灯状态稳定）。返回是否发生变化。 */
 function recomputeAt(sx: number, sy: number, sz: number): boolean {
   if (applying) return false;
@@ -90,8 +151,14 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
       unstable = false;
       const cells = collectNetwork(getBlock, sx, sy, sz);
       if (!cells.length) break;
-      const power = computeWirePower(getBlock, cells);
-      const changes = resolveStates(getBlock, cells, power);
+      const { power, compOut } = computeAnalog(getBlock, cells, containerFillAt);
+      // 背面是可读容器的比较器 → 登记轮询（容器内容变化无方块更新事件）
+      for (const c of cells) {
+        if (!isComparator(c.t)) continue;
+        const [bx, by, bz] = comparatorBack(c.t, c.x, c.y, c.z);
+        if (containerFillAt(bx, by, bz) >= 0) containerComparators.add(c.k);
+      }
+      const changes = resolveStates(getBlock, cells, power, compOut);
       // 按下中的按钮登记计时（含读档后恢复的按下态：无计时则补满）
       for (const c of cells) {
         if (c.t === BUTTON_WOOD_ON) { if (!buttonTimers.has(c.k)) buttonTimers.set(c.k, BUTTON_SECONDS_WOOD); }
@@ -107,6 +174,12 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
         if (isRepeater(ch.from) && isRepeater(ch.to)) {
           const rk = rsKey(ch.x, ch.y, ch.z);
           if (!repeaterQueue.has(rk)) repeaterQueue.set(rk, rsClock + repeaterDelay(ch.to) * REPEATER_SECONDS_PER_TICK);
+          continue;
+        }
+        // 比较器输出态切换（D434）：官方 1 红石刻（0.1s）延迟，到期重新采样
+        if (isComparator(ch.from) && isComparator(ch.to)) {
+          const rk = rsKey(ch.x, ch.y, ch.z);
+          if (!comparatorQueue.has(rk)) comparatorQueue.set(rk, rsClock + REPEATER_SECONDS_PER_TICK);
           continue;
         }
         setBlock(ch.x, ch.y, ch.z, ch.to);
@@ -132,11 +205,23 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
       unstable = pass === MAX_PASSES - 1; // 最后一轮仍在变 → 视为振荡（火把钟）
       // TNT 红石点火（D31）+ 音符盒触发（D46，供电沿发声；音高由 Y 位置近似官方调音）
       for (const c of cells) {
-        if (rsSourcePower(c.t) > 0 || c.t === RS_LAMP_LIT || (power.get(c.k) || 0) > 0) {
+        if (rsSourcePower(c.t) > 0 || c.t === RS_LAMP_LIT || (power.get(c.k) || 0) > 0 || (compOut.get(c.k) || 0) > 0) {
           for (const [dx, dy, dz] of NEIGHBORS) {
             const nb = getBlock(c.x + dx, c.y + dy, c.z + dz);
             if (nb === TNT) igniteTnt(c.x + dx, c.y + dy, c.z + dz);
             else if (nb === NOTE_BLOCK) playNoteBlock(((c.y + dy) % 25) / 25, getBlock(c.x + dx, c.y + dy - 1, c.z + dz)); // D124：乐器音色按下方方块
+          }
+        }
+      }
+      // 发射器/投掷器边沿检测（D444）：网络邻接的发射器按供能态边沿触发（上升沿 → 发射一次）
+      for (const c of cells) {
+        for (const [dx, dy, dz] of NEIGHBORS) {
+          const nx = c.x + dx, ny = c.y + dy, nz = c.z + dz;
+          const nb = getBlock(nx, ny, nz);
+          if (isDispenser(nb) || isDropper(nb)) {
+            notifyDispenserPower(nx, ny, nz, nb, blockPowered(getBlock, power, nx, ny, nz, null, compOut));
+          } else if (nb === 181) {
+            notifyHopperPower(nx, ny, nz, blockPowered(getBlock, power, nx, ny, nz, null, compOut)); // 漏斗供能锁定（D448）
           }
         }
       }
@@ -155,6 +240,19 @@ const MAX_UPDATES_PER_FRAME = 8;
 export function updateRedstone(dt: number): void {
   rsClock += dt;
   updatePlates(dt);
+  // 容器读数比较器轮询（D434）：0.25s 重新入队，走统一网络重算；不再读容器则注销
+  containerPollT -= dt;
+  if (containerPollT <= 0 && containerComparators.size) {
+    containerPollT = 0.25;
+    for (const k of containerComparators) {
+      const [x, y, z] = rsUnkey(k);
+      const t = getBlock(x, y, z);
+      if (!isComparator(t)) { containerComparators.delete(k); continue; }
+      const [bx, by, bz] = comparatorBack(t, x, y, z);
+      if (containerFillAt(bx, by, bz) < 0) { containerComparators.delete(k); pending.add(k); continue; }
+      pending.add(k);
+    }
+  }
   // 灯熄灭延迟到期（D97）：落方块并触发邻接重算
   if (lampOffQueue.size) {
     for (const [k, due] of lampOffQueue) {
@@ -173,8 +271,22 @@ export function updateRedstone(dt: number): void {
       const t = getBlock(x, y, z);
       if (!isRepeater(t)) continue;
       const cells = collectNetwork(getBlock, x, y, z);
-      const power = computeWirePower(getBlock, cells);
-      const want = repeaterId(repeaterDir(t), repeaterDelay(t), repeaterInputPowered(getBlock, power, x, y, z, t));
+      const { power, compOut } = computeAnalog(getBlock, cells, containerFillAt);
+      const want = repeaterId(repeaterDir(t), repeaterDelay(t), repeaterInputPowered(getBlock, power, x, y, z, t, compOut));
+      if (want !== t) { setBlock(x, y, z, want); redstoneStats.changes++; pending.add(k); }
+    }
+  }
+  // 比较器延迟到期（D434）：重新采样输出强度再落状态（官方 1 红石刻）
+  if (comparatorQueue.size) {
+    for (const [k, due] of comparatorQueue) {
+      if (rsClock < due) continue;
+      comparatorQueue.delete(k);
+      const [x, y, z] = rsUnkey(k);
+      const t = getBlock(x, y, z);
+      if (!isComparator(t)) continue;
+      const cells = collectNetwork(getBlock, x, y, z);
+      const { compOut } = computeAnalog(getBlock, cells, containerFillAt);
+      const want = comparatorId(comparatorDir(t), comparatorSubtract(t), (compOut.get(k) || 0) > 0);
       if (want !== t) { setBlock(x, y, z, want); redstoneStats.changes++; pending.add(k); }
     }
   }
@@ -232,6 +344,9 @@ export function resetRedstoneRuntime(): void {
   torchOffTimes.clear();
   lampOffQueue.clear();
   repeaterQueue.clear();
+  comparatorQueue.clear();
+  containerComparators.clear();
+  containerPollT = 0;
   applying = false;
   clockGuard = 0;
 }

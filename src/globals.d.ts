@@ -34,6 +34,12 @@ declare global {
     __furnaceRestorer?: (value: unknown) => void;
     __brewSerializer?: BrewSerializer;
     __brewRestorer?: (value: unknown) => void;
+    __dispenserSerializer?: () => Record<string, unknown>;
+    __dispenserRestorer?: (value: unknown) => void;
+    __hopperSerializer?: () => Record<string, unknown>;
+    __hopperRestorer?: (value: unknown) => void;
+    __observerSerializer?: () => number[][] | undefined;
+    __observerRestorer?: (value: unknown) => void;
     __mobSerializer?: MobSerializer;
     __mobRestorer?: (value: unknown) => void;
     __effectsSerializer?: EffectsSerializer;
@@ -69,6 +75,7 @@ declare global {
     __mcMeshPool?: { acq: number; hit: number; rel: number; drop: number };
     __mcMeshFallback?: { wasmFail: number; jsFallback: number; warned: boolean };
     __mcRedstone?: { updates: number; changes: number; passes: number; overflow: number; oscillations: number };
+    __mcTripwire?: { scans: number; activations: number; pulses: number };
     __MCC_TOUCH__?: TouchDebugSurface;
   }
 
@@ -78,6 +85,12 @@ declare global {
   var __furnaceRestorer: ((value: unknown) => void) | undefined;
   var __brewSerializer: BrewSerializer | undefined;
   var __brewRestorer: ((value: unknown) => void) | undefined;
+  var __dispenserSerializer: (() => Record<string, unknown>) | undefined;
+  var __dispenserRestorer: ((value: unknown) => void) | undefined;
+  var __hopperSerializer: (() => Record<string, unknown>) | undefined;
+  var __hopperRestorer: ((value: unknown) => void) | undefined;
+  var __observerSerializer: (() => number[][] | undefined) | undefined;
+  var __observerRestorer: ((value: unknown) => void) | undefined;
   var __mobSerializer: MobSerializer | undefined;
   var __mobRestorer: ((value: unknown) => void) | undefined;
   var __effectsSerializer: EffectsSerializer | undefined;
@@ -113,6 +126,7 @@ declare global {
   var __mcMeshPool: { acq: number; hit: number; rel: number; drop: number } | undefined;
   var __mcMeshFallback: { wasmFail: number; jsFallback: number; warned: boolean } | undefined;
   var __mcRedstone: { updates: number; changes: number; passes: number; overflow: number; oscillations: number } | undefined;
+  var __mcTripwire: { scans: number; activations: number; pulses: number } | undefined;
   var __PARITY_RESULT: unknown;
 }
 

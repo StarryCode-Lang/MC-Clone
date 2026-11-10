@@ -28,7 +28,8 @@ mkdirSync(tmpDir, { recursive: true });
 const entryPath = path.join(tmpDir, 'redstone_contracts_entry.ts');
 writeFileSync(entryPath, `
 export * from '../../src/redstone_rules';
-export { BLOCKS, REDSTONE_BLOCK, IT_REPEATER } from '../../src/blocks';
+export * from '../../src/tripwire_rules';
+export { BLOCKS, REDSTONE_BLOCK, IT_REPEATER, IT_COMPARATOR, IT_REDSTONE } from '../../src/blocks';
 `);
 
 const BANNER = `
@@ -50,7 +51,7 @@ const R = await import(pathToFileURL(bundlePath).href) as typeof import('../../s
 /* —— 方块 ID（与 src/blocktables.ts 对齐；直接读权威表，避免硬拷贝漂移）—— */
 const bt = await import('../../src/blocktables.ts') as Record<string, number>;
 const ID = {
-  AIR: 0, STONE: 3, WIRE: 221, TORCH: 222, TORCH_OFF: 223, LAMP: 224, LAMP_LIT: 225,
+  AIR: 0, STONE: 3, WIRE: 151, TORCH: 222, TORCH_OFF: 223, LAMP: 224, LAMP_LIT: 225,
   LEVER: 226, LEVER_ON: 229, BUTTON_W: 227, BUTTON_W_ON: 230,
 };
 if (bt) {
@@ -265,10 +266,232 @@ check(R.NEIGHBORS.length === 6, '6-neighbour propagation');
   const p3 = R.computeWirePower(w3.get, c3);
   check((p3.get(R.rsKey(5, 64, 4)) || 0) === 15, 'redstone block powers adjacent wire at 15');
   check(R.blockPowered(w3.get, p3, 4, 65, 4), 'redstone block powers adjacent components');
-  const B = R as unknown as { BLOCKS: Record<number, { hard: number; drop: number }>; IT_REPEATER: number; REDSTONE_BLOCK: number };
+  const B = R as unknown as { BLOCKS: Record<number, { hard: number; drop: number }>; IT_REPEATER: number; REDSTONE_BLOCK: number; IT_COMPARATOR: number };
   check(B.BLOCKS[B.REDSTONE_BLOCK].hard === 5, 'redstone block hardness 5 (official)');
   check(B.BLOCKS[bt.repeaterId(0, 1, false)].drop === B.IT_REPEATER, 'repeater drops itself');
   check(B.BLOCKS[bt.repeaterId(0, 4, true)].hard === 0, 'repeater hardness 0 (instant break, official)');
+}
+
+/* —— 红石 III（D434）：比较器（官方 /w/Redstone_Comparator，2026-11-10 经 r.jina.ai 实抓）——
+ * 1. 编码：16 状态（4 方向 × 比较/减法 × 通断）+ 右键模式切换
+ * 2. 比较模式：rear 输出，side > rear → 0；减法模式：max(rear − max(左右), 0)
+ * 3. 正面注能 = 模拟强度（非恒 15）
+ * 4. 容器容量：floor(1 + 占用率 × 14)，空容器 0，-1 不可读
+ * 5. 正面供能元件（灯）+ 中继器锁定（侧面朝向的有输出比较器 → 保持当前输出） */
+{
+  // 编码往返（16 组）+ 模式切换
+  for (let dir = 0; dir < 4; dir++) {
+    for (const sub of [0, 1]) {
+      for (const on of [false, true]) {
+        const t = bt.comparatorId(dir, sub, on);
+        check(bt.isComparator(t) && bt.comparatorDir(t) === dir && bt.comparatorSubtract(t) === sub && bt.comparatorOn(t) === on,
+          `comparator encoding roundtrip dir=${dir} sub=${sub} on=${on}`);
+        check(bt.comparatorToggleMode(bt.comparatorToggleMode(t)) === t, 'mode toggle is an involution');
+      }
+    }
+  }
+  check(!bt.isComparator(bt.repeaterId(0, 1, false)) && !bt.isComparator(151) && !bt.isComparator(134), 'comparator range excludes neighbors');
+  check(bt.comparatorId(1, 0, false) === bt.comparatorId(1, 0, false), 'deterministic id');
+  check(bt.comparatorFacing(2, 1) === 0 && bt.comparatorFacing(-1, 3) === 2 && bt.comparatorFacing(1, 4) === 2 && bt.comparatorFacing(4, -1) === 0, 'placement facing mirrors repeaterFacing');
+
+  // 比较模式：rear 15 直通；正面线获得模拟强度 15 → 14
+  const wA = makeWorld();
+  wA.set(8, 64, 10, ID.LEVER_ON);
+  wA.set(9, 64, 10, ID.WIRE);
+  wA.set(10, 64, 10, bt.comparatorId(0, 0, false)); // dir 0 = +x 输出
+  wA.set(11, 64, 10, ID.WIRE);
+  wA.set(12, 64, 10, ID.WIRE);
+  const aA = R.computeAnalog(wA.get, R.collectNetwork(wA.get, 10, 64, 10));
+  check((aA.compOut.get(R.rsKey(10, 64, 10)) || 0) === 15, 'compare mode passes rear 15 through');
+  check((aA.power.get(R.rsKey(11, 64, 10)) || 0) === 15, 'front wire gets analog strength 15');
+  check((aA.power.get(R.rsKey(12, 64, 10)) || 0) === 14, 'front wire decays 15→14');
+  const stA = R.resolveStates(wA.get, R.collectNetwork(wA.get, 10, 64, 10), aA.power, aA.compOut);
+  check(stA.some(c => c.to === bt.comparatorId(0, 0, true)), 'comparator targets ON state');
+
+  // side > rear → 0（比较模式）；side ≤ rear → rear
+  const wB = makeWorld();
+  wB.set(6, 64, 10, ID.LEVER_ON); // rear 链：15→14→13
+  wB.set(7, 64, 10, ID.WIRE);
+  wB.set(8, 64, 10, ID.WIRE);
+  wB.set(9, 64, 10, ID.WIRE);
+  wB.set(10, 64, 10, bt.comparatorId(0, 0, false)); // rear = 13
+  wB.set(10, 64, 11, ID.WIRE); // side wire
+  wB.set(10, 64, 12, bt.REDSTONE_BLOCK); // side = 15 > rear
+  const aB = R.computeAnalog(wB.get, R.collectNetwork(wB.get, 10, 64, 10));
+  check((aB.compOut.get(R.rsKey(10, 64, 10)) || 0) === 0, 'compare mode: side 15 > rear 13 → output 0');
+
+  // 减法模式：max(rear − max(左右), 0)
+  const wC = makeWorld();
+  wC.set(6, 64, 10, ID.LEVER_ON);
+  wC.set(7, 64, 10, ID.WIRE);
+  wC.set(8, 64, 10, ID.WIRE);
+  wC.set(9, 64, 10, ID.WIRE);
+  wC.set(10, 64, 10, bt.comparatorId(0, 1, false)); // rear = 13，减法
+  wC.set(11, 64, 10, ID.WIRE); // 正面线（接收模拟强度）
+  wC.set(10, 64, 11, ID.WIRE);
+  wC.set(10, 64, 12, bt.REDSTONE_BLOCK); // side = 15 → 13-15 < 0 → 0
+  const aC = R.computeAnalog(wC.get, R.collectNetwork(wC.get, 10, 64, 10));
+  check((aC.compOut.get(R.rsKey(10, 64, 10)) || 0) === 0, 'subtract mode: rear 13 − side 15 → 0');
+  wC.set(10, 64, 11, ID.WIRE);
+  wC.set(10, 64, 12, ID.WIRE);
+  wC.set(10, 64, 13, bt.REDSTONE_BLOCK); // side 线 14（块 13 → 线 12 = 15 → 线 11 = 14）
+  const aC2 = R.computeAnalog(wC.get, R.collectNetwork(wC.get, 10, 64, 10));
+  check((aC2.compOut.get(R.rsKey(10, 64, 10)) || 0) === 0, 'subtract mode: rear 13 − side 14 → 0');
+  wC.set(10, 64, 12, ID.WIRE);
+  wC.set(10, 64, 13, ID.WIRE);
+  wC.set(10, 64, 14, ID.WIRE);
+  wC.set(10, 64, 15, ID.WIRE);
+  wC.set(10, 64, 16, ID.WIRE);
+  wC.set(10, 64, 17, ID.WIRE);
+  wC.set(10, 64, 18, ID.WIRE);
+  wC.set(10, 64, 19, ID.WIRE);
+  wC.set(10, 64, 20, bt.REDSTONE_BLOCK); // side = 15-(19-11) = 7 → 13-7 = 6
+  const aC3 = R.computeAnalog(wC.get, R.collectNetwork(wC.get, 10, 64, 10));
+  check((aC3.compOut.get(R.rsKey(10, 64, 10)) || 0) === 6, 'subtract mode: rear 13 − side 7 → 6');
+  check((aC3.power.get(R.rsKey(11, 64, 10)) || 0) === 6, 'front wire gets subtracted level 6');
+
+  // 容器容量：fill 回调注入（官方 floor(1 + 占用率 × 14)）
+  const wD = makeWorld();
+  wD.set(10, 64, 10, bt.comparatorId(0, 0, false));
+  wD.set(11, 64, 10, ID.WIRE);
+  const fillStub = (x: number, y: number, z: number): number => (x === 9 && y === 64 && z === 10 ? 7 : -1);
+  const aD = R.computeAnalog(wD.get, R.collectNetwork(wD.get, 10, 64, 10), fillStub);
+  check((aD.compOut.get(R.rsKey(10, 64, 10)) || 0) === 7, 'container fill 7 → rear 7 → output 7');
+  check((aD.power.get(R.rsKey(11, 64, 10)) || 0) === 7, 'container strength reaches front wire');
+  const fillEmpty = (x: number, y: number, z: number): number => (x === 9 && y === 64 && z === 10 ? 0 : -1);
+  const aD2 = R.computeAnalog(wD.get, R.collectNetwork(wD.get, 10, 64, 10), fillEmpty);
+  check((aD2.compOut.get(R.rsKey(10, 64, 10)) || 0) === 0, 'empty container → 0');
+  const aD3 = R.computeAnalog(wD.get, R.collectNetwork(wD.get, 10, 64, 10), () => -1);
+  check((aD3.compOut.get(R.rsKey(10, 64, 10)) || 0) === 0, 'unreadable block (-1) → no input → 0');
+
+  // 正面供能：有输出比较器点亮正面相邻的灯（官方强充能前方）
+  const wE = makeWorld();
+  wE.set(8, 64, 10, ID.LEVER_ON);
+  wE.set(9, 64, 10, ID.WIRE);
+  wE.set(10, 64, 10, bt.comparatorId(0, 0, false));
+  wE.set(11, 64, 10, ID.LAMP);
+  const cellsE = R.collectNetwork(wE.get, 10, 64, 10);
+  const aE = R.computeAnalog(wE.get, cellsE);
+  const stE = R.resolveStates(wE.get, cellsE, aE.power, aE.compOut);
+  check(stE.some(c => c.to === ID.LAMP_LIT), 'comparator output lights the lamp in front');
+
+  // 中继器锁定：侧面朝向的有输出比较器 → 保持当前输出（官方 Repeater locking）
+  const wF = makeWorld();
+  wF.set(12, 64, 10, bt.repeaterId(0, 1, false)); // 中继器输出 +x，关闭态
+  wF.set(12, 64, 9, bt.comparatorId(2, 0, false)); // 比较器 dir 2=+z，正面朝中继器侧面
+  wF.set(12, 64, 8, ID.LEVER_ON); // 比较器背面输入 → 输出 15 → 锁定生效
+  const cellsF = R.collectNetwork(wF.get, 12, 64, 9);
+  const aF = R.computeAnalog(wF.get, cellsF);
+  check(R.repeaterLockedBy(wF.get, aF.compOut, 12, 64, 10), 'side comparator with output locks the repeater');
+  check(R.repeaterInputPowered(wF.get, aF.power, 12, 64, 10, bt.repeaterId(0, 1, false), aF.compOut) === false,
+    'locked repeater stays OFF (ignores inputs)');
+  const repOnF = bt.repeaterId(0, 1, true);
+  check(R.repeaterInputPowered(wF.get, aF.power, 12, 64, 10, repOnF, aF.compOut) === true,
+    'locked repeater stays ON (ignores inputs)');
+  check(R.repeaterLockedBy(wF.get, new Map(), 12, 64, 10) === false, 'comparator with no output does not lock');
+  check(R.repeaterLockedBy(wF.get, aF.compOut, 12, 64, 11) === false, 'comparator not facing the repeater does not lock');
+
+  // 注册表：掉自身 + 硬度 0
+  const BC = R as unknown as { BLOCKS: Record<number, { hard: number; drop: number }>; IT_COMPARATOR: number; IT_REDSTONE: number };
+  check(BC.BLOCKS[bt.comparatorId(0, 0, false)].drop === BC.IT_COMPARATOR, 'comparator drops itself');
+  check(BC.BLOCKS[bt.comparatorId(3, 1, true)].hard === 0, 'comparator hardness 0 (instant break, official)');
+}
+
+/* —— 红石 III（D437）：红石线强度编码（官方 power 是 block state 0-15，/w/Redstone_Dust）——
+ * 1. ID 段 151-166 + 旧 221 兼容；2. resolveStates 把线重定位到强度 ID（0=暗红 … 15=亮红）；
+ * 3. 线衰减链逐格降档（15→14→…→1），第 16 格 0；4. 注册表掉红石粉。 */
+{
+  const BC = R as unknown as { BLOCKS: Record<number, { hard: number; drop: number }>; IT_REDSTONE: number };
+  check(bt.RS_WIRE === 151 && bt.RS_WIRE_END === 166 && bt.RS_WIRE_LEGACY === 221, 'wire level ids 151-166 + legacy 221');
+  check(bt.isRedstoneWire(bt.RS_WIRE) && bt.isRedstoneWire(bt.RS_WIRE_END) && bt.isRedstoneWire(221)
+    && !bt.isRedstoneWire(150) && !bt.isRedstoneWire(167), 'isRedstoneWire covers 151-166 + 221 only');
+  check(bt.wireOfLevel(221, 7) === 158 && bt.wireOfLevel(155, 7) === 158 && bt.wireOfLevel(151, 0) === 151
+    && bt.wireOfLevel(151, 99) === 166 && bt.wireOfLevel(151, -3) === 151, 'wireOfLevel normalizes legacy and clamps 0-15');
+
+  // 供电链：拉杆 → 3 格线 → 逐格降档落 ID（15/14/13）
+  const wG = makeWorld();
+  wG.set(4, 64, 4, ID.LEVER_ON);
+  wG.set(5, 64, 4, ID.WIRE);
+  wG.set(6, 64, 4, ID.WIRE);
+  wG.set(7, 64, 4, ID.WIRE);
+  const cellsG = R.collectNetwork(wG.get, 5, 64, 4);
+  const aG = R.computeAnalog(wG.get, cellsG);
+  const chG = R.resolveStates(wG.get, cellsG, aG.power, aG.compOut);
+  const wireTo = (z: number) => chG.find(c => c.x === z && c.y === 64 && c.z === 4)?.to;
+  check(wireTo(5) === 166, 'wire at level 15 retargets id 166');
+  check(wireTo(6) === 165, 'wire decay 15→14 retargets id 165');
+  check(wireTo(7) === 164, 'wire decay 15→13 retargets id 164');
+  // 全 16 档渐变端点：满链第 16 格不供电（官方「强度 0 不传递」）
+  const wH = makeWorld();
+  wH.set(0, 64, 0, ID.LEVER_ON);
+  for (let i = 1; i <= 17; i++) wH.set(i, 64, 0, ID.WIRE);
+  const cellsH = R.collectNetwork(wH.get, 1, 64, 0);
+  const aH = R.computeAnalog(wH.get, cellsH);
+  const chH = R.resolveStates(wH.get, cellsH, aH.power, aH.compOut);
+  const lvlTo = (x: number) => chH.find(c => c.x === x)?.to;
+  check(lvlTo(1) === 166 && lvlTo(15) === 152 && lvlTo(16) === undefined, 'full chain levels 15..1 across ids (level 0 keeps id 151, no diff)');
+  check((aH.power.get(R.rsKey(17, 64, 0)) || 0) === 0, 'wire beyond 15 cells unpowered');
+  check(BC.BLOCKS[bt.RS_WIRE].drop === BC.IT_REDSTONE, 'wire drops redstone dust');
+}
+
+/* —— 红石 III（D440）：绊线钩 + 绊线（官方 /w/Tripwire_Hook，2026-11-11 实抓）——
+ * 1. 编码：钩 167-174（4 朝向 × 通断）、绊线 175-178（轴向 × 激活）
+ * 2. 链接扫描：面对面钩 ≤40 格、钩必须面向绊线、中间其他方块断开
+ * 3. 钩为电源（激活态 15）；4. 注册表：钩掉自身（328）、绊线掉线（556） */
+{
+  const BC = R as unknown as { BLOCKS: Record<number, { hard: number; drop: number }> };
+  const TW = bt as unknown as Record<string, any>;
+  for (let dir = 0; dir < 4; dir++) {
+    for (const on of [false, true]) {
+      const id = TW.tripwireHookId(dir, on);
+      check(TW.isTripwireHook(id) && TW.tripwireHookDir(id) === dir && TW.tripwireHookOn(id) === on,
+        `hook encoding roundtrip dir=${dir} on=${on}`);
+    }
+  }
+  check(bt.TRIPWIRE_HOOK_BASE === 167 && bt.TRIPWIRE_HOOK_END === 174, 'hook ids 167-174');
+  check(bt.TRIPWIRE_BASE === 175 && bt.TRIPWIRE_END === 178, 'tripwire ids 175-178');
+  check(bt.tripwireId(0, false) === 175 && bt.tripwireId(1, true) === 178, 'tripwire encoding');
+  check((BC.BLOCKS[bt.TRIPWIRE_HOOK_BASE] as { drop: number }).drop === 328, 'hook drops itself');
+  check((BC.BLOCKS[bt.TRIPWIRE_BASE] as { drop: number }).drop === 556, 'tripwire drops string');
+  check((BC.BLOCKS[bt.TRIPWIRE_HOOK_BASE] as { hard: number }).hard === 0, 'hook instant break');
+
+  // 链接扫描：两端面对面钩 → axis；单钩 / 背向钩 / 中断方块 → 未链接
+  const wT2 = makeWorld();
+  wT2.set(3, 64, 5, bt.tripwireHookId(0, false)); // 钩 +x，面向绊线
+  wT2.set(8, 64, 5, bt.tripwireHookId(1, false)); // 钩 -x，面向绊线
+  for (let x = 4; x <= 7; x++) wT2.set(x, 64, 5, bt.tripwireId(0, false));
+  const scanT2 = R.tripwireLinkScan(wT2.get, 5, 64, 5);
+  check(scanT2.axis === 0 && scanT2.hooks.length === 2 && scanT2.hooks[0]![0] === 8 && scanT2.hooks[1]![0] === 3, 'linked: both facing hooks on x axis');
+  const wT3 = makeWorld();
+  wT3.set(3, 64, 5, bt.tripwireHookId(0, false));
+  check(R.tripwireLinkScan(wT3.get, 5, 64, 5).axis === -1, 'single hook → unlinked');
+  const wT4 = makeWorld();
+  wT4.set(3, 64, 5, bt.tripwireHookId(1, false)); // 背对绊线
+  wT4.set(8, 64, 5, bt.tripwireHookId(1, false));
+  for (let x = 4; x <= 7; x++) wT4.set(x, 64, 5, bt.tripwireId(0, false));
+  check(R.tripwireLinkScan(wT4.get, 5, 64, 5).axis === -1, 'hooks facing away → unlinked');
+  const wT5 = makeWorld();
+  wT5.set(3, 64, 5, bt.tripwireHookId(0, false));
+  wT5.set(8, 64, 5, bt.tripwireHookId(1, false));
+  for (let x = 4; x <= 7; x++) wT5.set(x, 64, 5, bt.tripwireId(0, false));
+  wT5.set(6, 64, 5, 3); // STONE 挡住
+  check(R.tripwireLinkScan(wT5.get, 5, 64, 5).axis === -1, 'solid block in line → unlinked');
+  // z 轴链接
+  const wT6 = makeWorld();
+  wT6.set(9, 64, 2, bt.tripwireHookId(2, false)); // +z 朝向
+  wT6.set(9, 64, 7, bt.tripwireHookId(3, false)); // -z 朝向
+  for (let z = 3; z <= 6; z++) wT6.set(9, 64, z, bt.tripwireId(1, false));
+  const scanT6 = R.tripwireLinkScan(wT6.get, 9, 64, 4);
+  check(scanT6.axis === 1 && scanT6.hooks[0]![2] === 7 && scanT6.hooks[1]![2] === 2, 'linked on z axis');
+  // 距离上限 40：41 格外的钩不链接
+  const wT7 = makeWorld();
+  wT7.set(0, 64, 5, bt.tripwireHookId(0, false));
+  wT7.set(42, 64, 5, bt.tripwireHookId(1, false));
+  for (let x = 1; x <= 41; x++) wT7.set(x, 64, 5, bt.tripwireId(0, false));
+  check(R.tripwireLinkScan(wT7.get, 20, 64, 5).axis === -1, 'hooks 42 apart exceed the 40 limit');
+  // 钩激活 = 电源（rsSourcePower 15）
+  check(bt.rsSourcePower(bt.tripwireHookId(0, true)) === 15, 'active hook is a 15 source');
+  check(bt.rsSourcePower(bt.tripwireHookId(0, false)) === 0, 'idle hook is not a source');
 }
 
 try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }

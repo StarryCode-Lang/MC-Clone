@@ -126,6 +126,20 @@ export const ITEM_MAPS: Record<string, PixelMap> = {
     '............',
     '............',
   ],
+  comparator: [
+    '............',
+    '..XXXXXXXX..',
+    '..XxxxxxxX..',
+    '..Xxo..oxX..',
+    '..Xxo..oxX..',
+    '..XxxxxxxX..',
+    '..XxxxxxxX..',
+    '..XxxoxxxX..',
+    '..XxxoxxxX..',
+    '..XXXXXXXX..',
+    '............',
+    '............',
+  ],
   tripwireHook: [
     '............',
     '..XXXXXXXX..',
@@ -870,6 +884,7 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   seeds: { X: '#5a9e2a', x: '#8fd44f', o: '#3d7a1c', G: '#4a3620', H: '#5a3a1a', L: '#8fd44f', S: '#e8e2d0' },
   painting: { X: '#b08040', x: '#d8a860', o: '#6a4a20', S: '#8ec5e8', G: '#4d7a3f', Y: '#f2d24a' },
   /* —— 扩展物品配色（键须覆盖对应 ITEM_MAPS 用到的所有字母）—— */
+  comparator: { X: '#8f8f8f', x: '#b0b0b0', o: '#d02020' },
   coal: { X: '#2e2e33', x: '#4c4c54' },
   bread: { X: '#c88a3a', x: '#e8b86a', H: '#f0e2b4', o: '#8a5a24' },
   meat: { X: '#a04828', x: '#c87a4a', H: '#e8d0b0', o: '#6a2a14' },

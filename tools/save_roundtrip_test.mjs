@@ -5,7 +5,7 @@ const { serializeEdits, deserializeEdits, serializeSlots, deserializeSlots,
   serializeFurnaces, deserializeFurnaces, serializeBrews, deserializeBrews,
   serializeEntities, deserializeEntities,
   serializeEffects, deserializeEffects,
-  validateSaveData, migrateSaveData } = await import('../src/savedata.ts');
+  validateSaveData, migrateSaveData, serializeDispensers, deserializeDispensers, serializeHoppers, deserializeHoppers } = await import('../src/savedata.ts');
 const { createSaveBackup, parseSaveBackup } = await import('../src/save_backup.ts');
 
 let ok = true;
@@ -102,6 +102,8 @@ else console.log('PASS heldOverflow valid (enchanted anvil item + empty slot)');
     chests: { '1,2,3': [[156, 4], 0] },                      // 线（旧 156）
     furnaces: { '1,2,3': [[118, 8], [149, 3], 0, 0.5, 2, 10] },
     brews: { '1,2,3': [[291, 1], 0, 0, 305, [306, 2], 7, 3] },
+    dispensers: { '1,2,3': [2, [142, 1], 0, 0, 0, 0, 0, 0, 0, 0] },  // 发射器：钻石 142 → 542
+    hoppers: { '1,2,3': [3, 0, [157, 2], 0, 0, 0] },                 // 漏斗：箭 157 → 557
     frames: { '1,2,3': 182 },                                // 青金石（旧 182）
     crossbow: [2, 157],                                      // 箭（旧 157）
   };
@@ -114,11 +116,13 @@ else console.log('PASS heldOverflow valid (enchanted anvil item + empty slot)');
     && JSON.stringify(m.chests['1,2,3'][0]) === JSON.stringify([556, 4])
     && JSON.stringify(m.furnaces['1,2,3'].slice(0, 2)) === JSON.stringify([[518, 8], [549, 3]])
     && JSON.stringify(m.brews['1,2,3'].slice(0, 2)) === JSON.stringify([[291, 1], 0])
+    && m.dispensers['1,2,3'][1] !== 0 && JSON.stringify(m.dispensers['1,2,3'][1]) === JSON.stringify([542, 1])
+    && JSON.stringify(m.hoppers['1,2,3'][2]) === JSON.stringify([557, 2])
     && m.frames['1,2,3'] === 582
     && JSON.stringify(m.crossbow) === JSON.stringify([2, 557])
     && migrateSaveData({ ...legacy, ver: 4 }).inv[0][0] === 142;    // ver 4 不再重映射
   if (!ok) fail('item id remap migration (ver 4)');
-  else console.log('PASS item id remap migration (100-183 → 500-583, slots/chests/furnaces/brews/frames/crossbow)');
+  else console.log('PASS item id remap migration (100-183 → 500-583, slots/chests/furnaces/brews/dispensers/hoppers/frames/crossbow)');
 }
 
 // ---- 3d. 流体流动层级字段（ver 2 可选；坐标/层级越界须拒绝）----
@@ -520,6 +524,42 @@ else console.log('PASS full save snapshot (JSON-stable, ver 2)');
   ];
   if (badBrews.some(validateSaveData)) fail('malformed brews accepted');
   else console.log('PASS brews schema (valid accepted, malformed rejected)');
+
+  // D444/D448/D453 发射器/漏斗/观察者：序列化往返 + schema 正反用例
+  {
+    const dmap = new Map([['5,6,7', { face: 2, slots: Array.from({ length: 9 }, (_, i) => (i === 0 ? { type: 557, count: 12 } : null)) }]]);
+    const draw = serializeDispensers(dmap);
+    const dback = deserializeDispensers(JSON.parse(JSON.stringify(draw)));
+    const dOk = dback.get('5,6,7')?.face === 2 && dback.get('5,6,7')?.slots[0]?.type === 557 && dback.get('5,6,7')?.slots[0]?.count === 12;
+    const dSave = { ...validCursorSave, ver: 3, dispensers: draw };
+    if (!dSave.ver || !validateSaveData(dSave)) fail('dispensers field rejected by schema');
+    const badDisp = [
+      { ...dSave, dispensers: { '5,6,7': [2, 0, 0, 0, 0, 0, 0, 0, 0] } },                    // 长度 9
+      { ...dSave, dispensers: { '5,6,7': [6, 0, 0, 0, 0, 0, 0, 0, 0, 0] } },                 // face 越界
+      { ...dSave, dispensers: { 'bad': [2, 0, 0, 0, 0, 0, 0, 0, 0, 0] } },                   // 坏坐标
+    ];
+    if (badDisp.some(validateSaveData)) fail('malformed dispensers accepted');
+    const hmap = new Map([['-3,64,12', { face: 3, slots: Array.from({ length: 5 }, (_, i) => (i === 1 ? { type: 518, count: 3 } : null)) }]]);
+    const hraw = serializeHoppers(hmap);
+    const hback = deserializeHoppers(JSON.parse(JSON.stringify(hraw)));
+    const hOk = hback.get('-3,64,12')?.face === 3 && hback.get('-3,64,12')?.slots[1]?.type === 518;
+    const hSave = { ...validCursorSave, ver: 3, hoppers: hraw };
+    if (!validateSaveData(hSave)) fail('hoppers field rejected by schema');
+    const badHops = [
+      { ...hSave, hoppers: { '-3,64,12': [3, 0, 0, 0, 0] } },                                // 长度 5
+      { ...hSave, hoppers: { '-3,64,12': [9, 0, 0, 0, 0, 0] } },                             // face 越界
+    ];
+    if (badHops.some(validateSaveData)) fail('malformed hoppers accepted');
+    const obs = { ...validCursorSave, ver: 3, observers: [[1, 2, 3, 4], [-5, 64, 7, 0]] };
+    if (!validateSaveData(obs)) fail('observers field rejected by schema');
+    const badObs = [
+      { ...obs, observers: [[1, 2, 3]] },          // 长度 3
+      { ...obs, observers: [[1, 2, 3, 9]] },       // face 越界
+    ];
+    if (badObs.some(validateSaveData)) fail('malformed observers accepted');
+    if (!(dOk && hOk)) fail('dispenser/hopper roundtrip');
+    else console.log('PASS dispenser/hopper/observer roundtrip + schema (R15)');
+  }
 
   // >255 的物品 ID 必须能通过槽位校验（P0：旧实现写死 255 → 含药水/染料的整档被判损坏）
   const highIds = [274, 282, 291, 294, 305, 306, 308];

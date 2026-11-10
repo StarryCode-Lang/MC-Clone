@@ -94,7 +94,11 @@ export const WOOL_PINK = 216, WOOL_BROWN = 217, WOOL_BLACK = 218, WOOL_GRAY = 21
  * 线/火把/拉杆/按钮为非整格（线=薄板、火把=站立小棍、拉杆/按钮=地面小件），
  * 由 mesher.ts 与 rust/mcvoxel/src/mesher.rs 的特判路径输出（flags bit7 = FLAG_DETAIL），
  * 只有灯进 OPAQUE。红石粉物品 IT_REDSTONE 暂为创造库来源（无红石矿石，边界见日志）。 */
-export const RS_WIRE = 221, RS_TORCH = 222, RS_TORCH_OFF = 223;
+/* ---- 红石 III（D437）：红石线按信号强度编码（官方 power 是 block state 0-15）----
+ * 151-166 = 16 个强度等级（0=暗红 → 15=亮红）；旧 221 保留为合法方块（旧档读档后首次
+ * 重算自动升级到 151+lvl）。 */
+export const RS_WIRE = 151, RS_WIRE_END = 166, RS_WIRE_LEGACY = 221;
+export const RS_TORCH = 222, RS_TORCH_OFF = 223;
 export const PLATE_WOOD = 232, PLATE_STONE = 233, PLATE_WOOD_ON = 234, PLATE_STONE_ON = 235;
 /* ---- Day16 展示框 / Day25 音符盒·唱片机 ----
  * ITEM_FRAME=238（贴墙展示物品，方块实体语义由运行时侧表承载）；
@@ -149,8 +153,73 @@ export function repeaterFacing(dx: number, dz: number): number {
   return dz > 0 ? 2 : 3;
 }
 
+/* ---- 红石 III（D434）：红石比较器 ----
+ * 16 个状态 ID（4 输出方向 × 比较/减法 × 通/断）：135 + dir*4 + subtract*2 + (on?1:0)。
+ * 官方（/w/Redstone_Comparator）：比较模式 输出 = rear（任一侧 > rear → 0）；
+ * 减法模式 输出 = max(rear − max(左, 右), 0)；背面无输入 → 0。
+ * 背面可读容器容量（信号 = floor(1 + 占用率 × 14)，空容器 0）；右键切换比较/减法。 */
+export const COMPARATOR_BASE = 135, COMPARATOR_END = 150;
+export const isComparator = (t: number): boolean => t >= COMPARATOR_BASE && t <= COMPARATOR_END;
+/** 比较器输出方向（0=+x 1=-x 2=+z 3=-z，同中继器）。 */
+export const comparatorDir = (t: number): number => (t - COMPARATOR_BASE) >> 2;
+/** 比较器是否为减法模式（官方 front torch 朝上）。 */
+export const comparatorSubtract = (t: number): number => ((t - COMPARATOR_BASE) >> 1) & 1;
+/** 比较器是否处于输出态（输出 > 0）。 */
+export const comparatorOn = (t: number): boolean => isComparator(t) && ((t - COMPARATOR_BASE) & 1) === 1;
+/** 组装比较器 ID。 */
+export const comparatorId = (dir: number, subtract: number, on: boolean): number =>
+  COMPARATOR_BASE + ((dir & 3) << 2) + ((subtract & 1) << 1) + (on ? 1 : 0);
+/** 右键切换 比较 ⇄ 减法（官方：切换正面火把朝向）。 */
+export const comparatorToggleMode = (t: number): number =>
+  isComparator(t) ? comparatorId(comparatorDir(t), comparatorSubtract(t) ^ 1, comparatorOn(t)) : t;
+/** 放置朝向：与中继器同型（输出指向玩家视线方向）。 */
+export function comparatorFacing(dx: number, dz: number): number {
+  if (Math.abs(dx) >= Math.abs(dz)) return dx > 0 ? 0 : 1;
+  return dz > 0 ? 2 : 3;
+}
+
+/* ---- 红石 III（D440）：绊线钩 + 绊线 ----
+ * 官方（/w/Tripwire_Hook 2026-11-11 实抓）：钩挂墙面（本项目只支持侧面挂载）、钩面对面、
+ * 中间 1-40 格水平绊线；实体命中盒穿过绊线 → 钩输出 15（满强度、非分级）；
+ * 无剪刀破坏绊线 → 钩发 0.5s 脉冲；剪刀剪线 → 无脉冲；钩配方 铁锭+木棍+木板 → 2（既有）。
+ * 钩 167-174 = 4 朝向 × 通/断；绊线 175-178 = 轴向（x/z）× 激活。
+ * 钩/绊线只走 FLAG_CROSS 十字面渲染（JS 与 Rust 一致，不进 FLAG_DETAIL）。 */
+export const TRIPWIRE_HOOK_BASE = 167, TRIPWIRE_HOOK_END = 174;
+export const TRIPWIRE_BASE = 175, TRIPWIRE_END = 178;
+export const isTripwireHook = (t: number): boolean => t >= TRIPWIRE_HOOK_BASE && t <= TRIPWIRE_HOOK_END;
+export const isTripwire = (t: number): boolean => t >= TRIPWIRE_BASE && t <= TRIPWIRE_END;
+/** 钩的朝向（0=+x 1=-x 2=+z 3=-z，指向绊线方向，与支撑方块相反）。 */
+export const tripwireHookDir = (t: number): number => (t - TRIPWIRE_HOOK_BASE) >> 1;
+export const tripwireHookOn = (t: number): boolean => isTripwireHook(t) && ((t - TRIPWIRE_HOOK_BASE) & 1) === 1;
+export const tripwireHookId = (dir: number, on: boolean): number =>
+  TRIPWIRE_HOOK_BASE + ((dir & 3) << 1) + (on ? 1 : 0);
+/** 绊线的轴向（0=x 轴 1=z 轴）与激活态。 */
+export const tripwireAxis = (t: number): number => (t - TRIPWIRE_BASE) >> 1;
+export const tripwireActive = (t: number): boolean => isTripwire(t) && ((t - TRIPWIRE_BASE) & 1) === 1;
+export const tripwireId = (axis: number, active: boolean): number =>
+  TRIPWIRE_BASE + ((axis & 1) << 1) + (active ? 1 : 0);
+
+/* ---- 红石 III（D444）：发射器/投掷器 ----
+ * 官方 /w/Dispenser：7 圆石 + 弓 + 红石粉（箭/喷溅药水/水桶/TNT 点燃等行为）；
+ * /w/Dropper：7 圆石 + 红石粉（只弹射物品）。红石上升沿触发（本项目 blockPowered 边沿检测）。
+ * 朝向不进方块 ID（号段仅剩 179-183 五个空号）：单一 ID + 运行时侧表（存档 dispensers），
+ * 贴图六面对称（正面无独立朝向贴图，边界）。 */
+export const DISPENSER = 179, DROPPER = 180, HOPPER = 181;
+/* ---- 红石 III（D453）：观察者 ----
+ * 官方 /w/Observer：检测背面方块的更新（放置/破坏/状态变化），正面输出 2 游戏刻（0.1s）脉冲；
+ * 配方 6 圆石 + 2 红石粉 + 下界石英。朝向走运行时侧表（存档 observers），182 关 / 183 开（开态 = 电源 15）。 */
+export const OBSERVER = 182, OBSERVER_ON = 183;
+export const isObserver = (t: number): boolean => t === OBSERVER || t === OBSERVER_ON;
+export const isDispenser = (t: number): boolean => t === DISPENSER;
+export const isDropper = (t: number): boolean => t === DROPPER;
+/** 漏斗（D448）：5 格 + 朝向侧表；上方容器/掉落物 → 自身 → 朝向容器输出；供能锁定。 */
+export const isHopper = (t: number): boolean => t === HOPPER;
+
 /** 红石线。 */
-export const isRedstoneWire = (t: number): boolean => t === RS_WIRE;
+export const isRedstoneWire = (t: number): boolean => (t >= RS_WIRE && t <= RS_WIRE_END) || t === RS_WIRE_LEGACY;
+/** 红石线 → 指定强度的方块 ID（旧 221 一并归一化到 151 段）。 */
+export const wireOfLevel = (t: number, level: number): number =>
+  RS_WIRE + Math.max(0, Math.min(15, level | 0));
 /** 红石火把（亮/灭）。 */
 export const isRedstoneTorch = (t: number): boolean => t === RS_TORCH || t === RS_TORCH_OFF;
 /** 拉杆（关/开）。 */
@@ -164,12 +233,13 @@ export const isRedstoneLamp = (t: number): boolean => t === RS_LAMP || t === RS_
 export const isPlate = (t: number): boolean => t === PLATE_WOOD || t === PLATE_STONE || t === PLATE_WOOD_ON || t === PLATE_STONE_ON;
 export const platePressed = (t: number): number => t === PLATE_WOOD_ON ? PLATE_WOOD : t === PLATE_STONE_ON ? PLATE_STONE : t === PLATE_WOOD ? PLATE_WOOD_ON : t === PLATE_STONE ? PLATE_STONE_ON : t;
 export const isRedstoneDetail = (t: number): boolean =>
-  isRedstoneWire(t) || isRedstoneTorch(t) || isLever(t) || isButton(t) || isRepeater(t);
+  isRedstoneWire(t) || isRedstoneTorch(t) || isLever(t) || isButton(t) || isRepeater(t) || isComparator(t);
 /** 任意红石元件（含灯与铁门）：红石网络重算的遍历范围。 */
-export const isRedstonePart = (t: number): boolean => isRedstoneDetail(t) || isRedstoneLamp(t) || isIronDoor(t) || t === REDSTONE_BLOCK;
-/** 元件自身的强充能等级（0 = 不是电源）。红石火把 15、拉杆开 15、按钮按下 15（官方强度）。 */
+export const isRedstonePart = (t: number): boolean => isRedstoneDetail(t) || isRedstoneLamp(t) || isIronDoor(t) || t === REDSTONE_BLOCK || isTripwireHook(t) || isObserver(t);
+/** 元件自身的强充能等级（0 = 不是电源）。红石火把 15、拉杆开 15、按钮按下 15、红石块 15、
+ *  激活态绊线钩 15（官方：钩与依附方块强充能，本项目无强/弱充能区分，边界见日志）。 */
 export const rsSourcePower = (t: number): number =>
-  t === RS_TORCH || t === LEVER_ON || t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON || t === REDSTONE_BLOCK ? 15 : 0;
+  t === RS_TORCH || t === LEVER_ON || t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON || t === REDSTONE_BLOCK || tripwireHookOn(t) || t === OBSERVER_ON ? 15 : 0;
 /** 拉杆：关 → 开 / 开 → 关。 */
 export const leverToggled = (t: number): number => (t === LEVER ? LEVER_ON : LEVER);
 /** 按钮 → 按下态（非按钮返回自身）。 */
@@ -361,6 +431,9 @@ export const OPAQUE_IDS = [
   REDSTONE_BLOCK, // 红石块（D433 整格实心；中继器为非整格薄台）
   TNT, // TNT（Day31 实心爆炸物）
   BREWING_STAND, // 酿造台（Day34 实心方块；几何走 detail 薄件）
+  DISPENSER, DROPPER, // 发射器/投掷器（D444 实心；朝向走运行时侧表，贴图对称化，边界见日志）
+  HOPPER, // 漏斗（D448 实心整格简化；官方为顶面实心底带漏口，边界见日志）
+  OBSERVER, OBSERVER_ON, // 观察者（D453 实心整格；朝向侧表）
 ];
 export const OPAQUE_SET = new Set(OPAQUE_IDS);
 
@@ -391,7 +464,8 @@ export function buildFlags(): Uint32Array {
   for (let t = 0; t < 256; t++) {
     let f = 0;
     if (OPAQUE_SET.has(t)) f |= FLAG_OPAQUE;
-    if (t >= TALL_GRASS && t <= POPPY || t === SUGAR_CANE || isCrop(t) || (t >= RS_WIRE && t <= BUTTON_STONE) || t === ITEM_FRAME || t === COBWEB) f |= FLAG_CROSS;
+    if (t >= TALL_GRASS && t <= POPPY || t === SUGAR_CANE || isCrop(t) || (t >= RS_WIRE && t <= RS_WIRE_END) || t === RS_WIRE_LEGACY || (t >= RS_TORCH && t <= BUTTON_STONE) || t === ITEM_FRAME || t === COBWEB
+      || isTripwireHook(t) || isTripwire(t)) f |= FLAG_CROSS;
     if (t >= TORCH && t <= TORCH_NZ) f |= FLAG_TORCH;
     if (t === GLOWSTONE) f |= FLAG_LIGHT;
     if (t === WATER) f |= FLAG_WATER;

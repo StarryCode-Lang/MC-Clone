@@ -28,7 +28,10 @@ import {
   MELON_STEM4, MELON_STEM5, MELON_STEM6, MELON_STEM7,
   PUMPKIN_STEM0, PUMPKIN_STEM1, PUMPKIN_STEM2, PUMPKIN_STEM3,
   PUMPKIN_STEM4, PUMPKIN_STEM5, PUMPKIN_STEM6, PUMPKIN_STEM7,
-  RS_WIRE, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE,
+  RS_WIRE, RS_WIRE_END, RS_WIRE_LEGACY, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE, wireOfLevel,
+  TRIPWIRE_HOOK_BASE, TRIPWIRE_HOOK_END, TRIPWIRE_BASE, TRIPWIRE_END, isTripwireHook, isTripwire,
+  tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
+  DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   PLATE_WOOD, PLATE_STONE, PLATE_WOOD_ON, PLATE_STONE_ON, isPlate, platePressed,
   ITEM_FRAME, NOTE_BLOCK, JUKEBOX, SNOW_LAYER,
   TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, isDoor, isIronDoor, doorIronPowered,
@@ -37,6 +40,8 @@ import {
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
   REDSTONE_BLOCK, REPEATER_BASE, REPEATER_END, isRepeater, repeaterDir, repeaterDelay, repeaterOn,
   repeaterId, repeaterCycleDelay, REPEATER_SECONDS_PER_TICK, REPEATER_DIRS, repeaterFacing,
+  COMPARATOR_BASE, COMPARATOR_END, isComparator, comparatorDir, comparatorSubtract, comparatorOn,
+  comparatorId, comparatorToggleMode, comparatorFacing,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
   WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_BEETROOT, CROP_MELON_STEM, CROP_PUMPKIN_STEM, CROP_MAX_STAGE,
@@ -70,7 +75,10 @@ export {
   PUMPKIN_STEM0, PUMPKIN_STEM1, PUMPKIN_STEM2, PUMPKIN_STEM3,
   PLATE_WOOD, PLATE_STONE, PLATE_WOOD_ON, PLATE_STONE_ON, isPlate, platePressed,
   PUMPKIN_STEM4, PUMPKIN_STEM5, PUMPKIN_STEM6, PUMPKIN_STEM7,
-  RS_WIRE, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE,
+  RS_WIRE, RS_WIRE_END, RS_WIRE_LEGACY, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE, wireOfLevel,
+  TRIPWIRE_HOOK_BASE, TRIPWIRE_HOOK_END, TRIPWIRE_BASE, TRIPWIRE_END, isTripwireHook, isTripwire,
+  tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
+  DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   ITEM_FRAME, NOTE_BLOCK, JUKEBOX, SNOW_LAYER,
   TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, isDoor, isIronDoor, doorIronPowered,
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
@@ -78,6 +86,8 @@ export {
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
   REDSTONE_BLOCK, REPEATER_BASE, REPEATER_END, isRepeater, repeaterDir, repeaterDelay, repeaterOn,
   repeaterId, repeaterCycleDelay, REPEATER_SECONDS_PER_TICK, REPEATER_DIRS, repeaterFacing,
+  COMPARATOR_BASE, COMPARATOR_END, isComparator, comparatorDir, comparatorSubtract, comparatorOn,
+  comparatorId, comparatorToggleMode, comparatorFacing,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE,
   WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   CROP_WHEAT, CROP_CARROT, CROP_POTATO, CROP_BEETROOT, CROP_MELON_STEM, CROP_PUMPKIN_STEM, CROP_MAX_STAGE,
@@ -243,11 +253,16 @@ export const IT_GOLD_HELMET = 574, IT_GOLD_CHESTPLATE = 575, IT_GOLD_LEGGINGS = 
 export const IT_DIAMOND_HELMET = 578, IT_DIAMOND_CHESTPLATE = 579, IT_DIAMOND_LEGGINGS = 580, IT_DIAMOND_BOOTS = 581;
 /** D433 红石中继器物品（官方 Redstone Repeater：石头×3 + 红石火把 + 红石粉；破坏掉自身）。 */
 export const IT_REPEATER = 584;
+/** D434 红石比较器物品（官方 Redstone Comparator：红石火把×3 + 下界石英 + 石头×3；破坏掉自身）。 */
+export const IT_COMPARATOR = 585;
 /** 物品判据：注册表成员判定（旧实现是 `id >= 100` 的数值粗判，D433 物品段迁到 500-583 后
  *  100-183 让位给方块，粗判会把方块误判成物品，故改为查 ITEMS）。 */
 export const isItem = (id: number): boolean => ITEMS[id] !== undefined;
-/** 红石非整格装饰件（线/火把/拉杆/按钮）：走十字面渲染（官方为平面/小件，本项目以交叉面近似，边界见日志）。 */
-export const isFlatDecor = (t: number): boolean => (t >= RS_WIRE && t <= BUTTON_STONE) || isPlate(t);
+/** 展示框（本地纯定义；frames.ts 的运行时语义另有同型实现，避免渲染依赖进入 blocks 链）。 */
+export const isFrame = (t: number): boolean => t === ITEM_FRAME;
+/** 红石非整格装饰件（线/火把/拉杆/按钮/绊线钩/绊线）：走十字面渲染（官方为平面/小件，本项目以交叉面近似，边界见日志）。 */
+export const isFlatDecor = (t: number): boolean =>
+  (t >= RS_WIRE && t <= RS_WIRE_END) || t === RS_WIRE_LEGACY || (t >= RS_TORCH && t <= BUTTON_STONE) || isTripwireHook(t) || isTripwire(t) || isPlate(t);
 /** 库存槽语义判别：同一个数字既可能指向物品（ITEMS）也可能指向方块（BLOCKS）。
  *  D433 起两个注册表的号段完全分离（方块 0-255、物品 256+），本判据只是「BLOCKS 有而 ITEMS 无」的保险。 */
 export const isBlockItem = (id: number): boolean => BLOCKS[id] !== undefined && ITEMS[id] === undefined;
@@ -450,6 +465,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_DYE_BLUE]: { name: '蓝色染料', en: 'Blue Dye', kind: 'dyeBlue', col: 0x2a52c0, noMine: true },
   [IT_REDSTONE]: { name: '红石粉', en: 'Redstone Dust', kind: 'redstone', col: 0xd02020, noMine: true },
   [IT_REPEATER]: { name: '红石中继器', en: 'Redstone Repeater', kind: 'repeater', col: 0x9a9a9a, noMine: true },
+  [IT_COMPARATOR]: { name: '红石比较器', en: 'Redstone Comparator', kind: 'comparator', col: 0x9a9a9a, noMine: true },
   [IT_GUNPOWDER]: { name: '火药', en: 'Gunpowder', kind: 'gunpowder', col: 0x8a8a8a, noMine: true },
   [IT_DISC]: { name: '音乐唱片', en: 'Music Disc', kind: 'disc', col: 0x2a2a30, noMine: true, maxStack: 1 },
   [IT_MUSHROOM_STEW]: { name: '蘑菇煲', en: 'Mushroom Stew', kind: 'stew', col: 0xc8a06a, noMine: true, food: 6, sat: 7.2, maxStack: 1 },
@@ -823,7 +839,8 @@ export const BLOCKS: Record<number, BlockDefinition> = {
   // 工作台（官方：硬度 2.5、斧加速、掉自身；顶面合成网格 + 侧面工具图案）
   [CRAFTING_TABLE]:{ name: '工作台', en: 'Crafting Table', tiles: [84, 84, 83, 10, 85, 84], drop: CRAFTING_TABLE, hard: 2.5 },
   // —— 红石 I（Day11）：灯实心；线=地面薄板、火把=站立小棍、拉杆/按钮=地面小件（mesher 特判）——
-  [RS_WIRE]:      { name: '红石线', en: 'Redstone Wire', tiles: [119, 119, 119, 119, 119, 119], drop: IT_REDSTONE, hard: 0 },
+  // —— 红石线按信号强度 16 级编码（D437，官方 power 是 block state）：tile 145+lv 暗红→亮红 ——
+  //    （状态条目在字面量后用循环补齐，旧 221 保留合法、读档首次重算自动升级到 151+lv）
   [RS_TORCH]:     { name: '红石火把', en: 'Redstone Torch', tiles: [120, 120, 120, 120, 120, 120], drop: RS_TORCH, hard: 0 },
   [RS_TORCH_OFF]: { name: '红石火把', en: 'Redstone Torch', tiles: [121, 121, 121, 121, 121, 121], drop: RS_TORCH, hard: 0 },
   [RS_LAMP]:      { name: '红石灯', en: 'Redstone Lamp', tiles: [122, 122, 122, 122, 122, 122], drop: RS_LAMP, hard: 0.3 },
@@ -883,6 +900,76 @@ for (let dir = 0; dir < 4; dir++) {
     }
   }
 }
+/* —— 红石 III（D434）：红石比较器，16 个状态（4 方向 × 比较/减法 × 通/断）——
+ * 贴图按方向分 4 组（137-140 未通电 / 141-144 通电），减法模式不在贴图上区分（官方以正面
+ * 火把朝向区分；本项目以右键提示 + 契约测试表达，边界见日志）。 */
+const COMPARATOR_TILES: ReadonlyArray<readonly [number, number]> = [[137, 141], [138, 142], [139, 143], [140, 144]];
+for (let dir = 0; dir < 4; dir++) {
+  for (const sub of [0, 1]) {
+    for (const on of [false, true]) {
+      const tile = COMPARATOR_TILES[dir][on ? 1 : 0];
+      BLOCKS[comparatorId(dir, sub, on)] = {
+        name: on ? '红石比较器（输出中）' : '红石比较器', en: 'Redstone Comparator',
+        tiles: [tile, tile, tile, tile, tile, tile], drop: IT_COMPARATOR, hard: 0,
+      };
+    }
+  }
+}
+/* —— 红石 III（D437）：红石线 16 个强度等级（151-166，官方 power block state）——
+ * tile 145+lv 由暗红渐变到亮红；旧 221 保留合法（读档首次重算自动升级到 151+lv）。 */
+for (let lv = 0; lv <= 15; lv++) {
+  BLOCKS[RS_WIRE + lv] = {
+    name: '红石线', en: 'Redstone Wire',
+    tiles: [145 + lv, 145 + lv, 145 + lv, 145 + lv, 145 + lv, 145 + lv], drop: IT_REDSTONE, hard: 0,
+  };
+}
+BLOCKS[RS_WIRE_LEGACY] = {
+  name: '红石线', en: 'Redstone Wire',
+  tiles: [145, 145, 145, 145, 145, 145], drop: IT_REDSTONE, hard: 0,
+};
+/* —— 红石 III（D440）：绊线钩（167-174，4 朝向 × 通断，贴图 161-162）+ 绊线（175-178，轴向 × 激活，贴图 163）——
+ * 钩掉自身、绊线掉线；只走 FLAG_CROSS 十字面渲染（JS 与 Rust 一致）。 */
+for (let dir = 0; dir < 4; dir++) {
+  for (const on of [false, true]) {
+    const tile = on ? 162 : 161;
+    BLOCKS[tripwireHookId(dir, on)] = {
+      name: on ? '绊线钩（激活）' : '绊线钩', en: 'Tripwire Hook',
+      tiles: [tile, tile, tile, tile, tile, tile], drop: IT_TRIPWIRE_HOOK, hard: 0,
+    };
+  }
+}
+for (let axis = 0; axis < 2; axis++) {
+  for (const act of [false, true]) {
+    BLOCKS[tripwireId(axis, act)] = {
+      name: '绊线', en: 'Tripwire',
+      tiles: [163, 163, 163, 163, 163, 163], drop: IT_STRING, hard: 0,
+    };
+  }
+}
+/* —— 红石 III（D444）：发射器/投掷器（179/180，实心；朝向走运行时侧表，贴图对称化边界见日志）——
+ * 发射器 7 圆石 + 弓 + 红石粉 / 投掷器 7 圆石 + 红石粉；红石上升沿触发；内容物 9 格随存档。 */
+BLOCKS[DISPENSER] = {
+  name: '发射器', en: 'Dispenser',
+  tiles: [164, 164, 164, 164, 164, 164], drop: DISPENSER, hard: 3.5,
+};
+BLOCKS[DROPPER] = {
+  name: '投掷器', en: 'Dropper',
+  tiles: [165, 165, 165, 165, 165, 165], drop: DROPPER, hard: 3.5,
+};
+/* —— 红石 III（D448）：漏斗（181，实心整格简化；朝向侧表；贴图 166 铁质漏口）—— */
+BLOCKS[HOPPER] = {
+  name: '漏斗', en: 'Hopper',
+  tiles: [166, 166, 166, 166, 166, 166], drop: HOPPER, hard: 3,
+};
+/* —— 红石 III（D453）：观察者（182 关 / 183 开；朝向侧表；贴图 167/168）—— */
+BLOCKS[OBSERVER] = {
+  name: '观察者', en: 'Observer',
+  tiles: [167, 167, 167, 167, 167, 167], drop: OBSERVER, hard: 3,
+};
+BLOCKS[OBSERVER_ON] = {
+  name: '观察者（脉冲）', en: 'Observer',
+  tiles: [168, 168, 168, 168, 168, 168], drop: OBSERVER, hard: 3,
+};
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。
 for (let m = 0; m <= 7; m++) {
@@ -927,7 +1014,8 @@ export const OPAQUE = new Array(256).fill(0);
 for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE, BRICKS, GLOWSTONE, GRAVEL, STONE_BRICKS, SANDSTONE, COAL_ORE, IRON_ORE, DIAMOND_ORE, SNOW, GRASS_SWAMP, GRASS_JUNGLE, ICE, CHEST, MOSS_COBBLE, IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, QUARTZ, OBSIDIAN, BOOKSHELF, WOOL_WHITE, WOOL_RED, WOOL_BLUE, PUMPKIN, BED, FURNACE, FURNACE_PX, FURNACE_NX, FURNACE_NZ, LAVA, GOLD_ORE, COPPER_ORE, EMERALD_ORE, COPPER_BLOCK, EMERALD_BLOCK, CHEST_PX, CHEST_NX, CHEST_NZ, FURNACE_LIT, FURNACE_LIT_PX, FURNACE_LIT_NX, FURNACE_LIT_NZ, BED_HEAD, BED_HEAD_PX, BED_HEAD_NX, BED_HEAD_NZ, BED_PX, BED_NX, BED_NZ, ENCHANTING_TABLE, ANVIL, GRINDSTONE, LAPIS_ORE, LAPIS_BLOCK, REDSTONE_ORE, CRAFTING_TABLE,
   WOOL_ORANGE, WOOL_YELLOW, WOOL_LIME, WOOL_GREEN, WOOL_CYAN, WOOL_LIGHT_BLUE, WOOL_PURPLE, WOOL_MAGENTA, WOOL_PINK, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, WOOL_LIGHT_GRAY,
   FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7,
-  MELON, RS_LAMP, RS_LAMP_LIT, NOTE_BLOCK, JUKEBOX, TNT, BREWING_STAND, REDSTONE_BLOCK]) OPAQUE[id] = 1; // 音符盒/唱片机 + TNT/酿造台（批 F）
+  MELON, RS_LAMP, RS_LAMP_LIT, NOTE_BLOCK, JUKEBOX, TNT, BREWING_STAND, REDSTONE_BLOCK,
+  DISPENSER, DROPPER, HOPPER, OBSERVER, OBSERVER_ON]) OPAQUE[id] = 1; // 音符盒/唱片机 + TNT/酿造台（批 F）+ 发射器/投掷器/漏斗/观察者（R15）
 export const SOLID = OPAQUE.slice();
 SOLID[LAVA] = 0; // 熔岩是流体，可以进入并受伤
 SOLID[GLASS] = 1; // 玻璃透明但可碰撞
