@@ -1320,7 +1320,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 157 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 161 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }

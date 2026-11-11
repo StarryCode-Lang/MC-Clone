@@ -211,25 +211,30 @@ export const DISPENSER = 179, DROPPER = 180, HOPPER = 181;
 export const OBSERVER = 182, OBSERVER_ON = 183;
 export const isObserver = (t: number): boolean => t === OBSERVER || t === OBSERVER_ON;
 /* ---- 红石 IV（D466）：铁轨 ----
- * u8 号段 0-255 已满 → 铁轨走**扩展方块段 329-342**（Chunk.ext 旁表 + 专用池化渲染，
+ * u8 号段 0-255 已满 → 铁轨走**扩展方块段 590-603**（Chunk.ext 旁表 + 专用池化渲染，
  * 不进区块网格/光照/wasm，边界见 docs）。官方（/w/Rail 等）：
  *   铁轨 6 铁 + 木棍 → 16；充能铁轨 6 金 + 木棍 + 红石粉 → 6（供能加速）；
  *   探测铁轨 6 铁 + 石质压力板 + 红石粉 → 6（矿车经过 → 信号 15）。
  * 形状：直线 x/z + 弯轨 4（北东/北西/南东/南西；只支持平轨，斜坡轨道未实现，边界）。 */
-export const RAIL_X = 329, RAIL_Z = 330, RAIL_NX = 331, RAIL_NW = 332, RAIL_SX = 333, RAIL_SW = 334;
-export const PRAIL_X_OFF = 335, PRAIL_X_ON = 336, PRAIL_Z_OFF = 337, PRAIL_Z_ON = 338;
-export const DRAIL_X_OFF = 339, DRAIL_X_ON = 340, DRAIL_Z_OFF = 341, DRAIL_Z_ON = 342;
+export const RAIL_X = 590, RAIL_Z = 591, RAIL_NX = 592, RAIL_NW = 593, RAIL_SX = 594, RAIL_SW = 595;
+export const PRAIL_X_OFF = 596, PRAIL_X_ON = 597, PRAIL_Z_OFF = 598, PRAIL_Z_ON = 599;
+export const DRAIL_X_OFF = 600, DRAIL_X_ON = 601, DRAIL_Z_OFF = 602, DRAIL_Z_ON = 603;
 /* ---- R18（D532）：紫水晶（ext 段 343+）---- */
-export const AMETHYST_BLOCK = 343;
+export const AMETHYST_BLOCK = 604;
 export const isAmethystBlock = (t: number): boolean => t === AMETHYST_BLOCK;
 /* ---- R18（D537）：樱花树（ext 段 344-345；樱花树林群系为 JS 后处理带，见 extworldgen）---- */
-export const CHERRY_LOG = 344, CHERRY_LEAVES = 345;
+export const CHERRY_LOG = 605, CHERRY_LEAVES = 606;
+/* ---- R19（D571）：交易缺物/建筑补块（ext 段）---- */
+export const GLASS_PANE = 607, IRON_BARS = 608, LANTERN = 609;
+export const isPane = (t: number): boolean => t === GLASS_PANE;
+export const isBars = (t: number): boolean => t === IRON_BARS;
+export const isLantern = (t: number): boolean => t === LANTERN;
 export const isCherryLog = (t: number): boolean => t === CHERRY_LOG;
 export const isCherryLeaves = (t: number): boolean => t === CHERRY_LEAVES;
 /** 扩展实心方块（>255 且有碰撞/支撑语义——u8 数据区为 AIR，isSolid 旁查此表）。 */
-export const EXT_SOLID: ReadonlySet<number> = new Set([AMETHYST_BLOCK, CHERRY_LOG]);
+export const EXT_SOLID: ReadonlySet<number> = new Set([AMETHYST_BLOCK, CHERRY_LOG, LANTERN]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
 /** 任意轨道（铁轨/充能铁轨/探测铁轨，含通断与形状）。 */
-export const isRailFamily = (t: number): boolean => t >= 329 && t <= 342;
+export const isRailFamily = (t: number): boolean => t >= 590 && t <= 603;
 export const isRail = (t: number): boolean => t >= RAIL_X && t <= RAIL_SW;
 export const isPrail = (t: number): boolean => t >= PRAIL_X_OFF && t <= PRAIL_Z_ON;
 export const isDrail = (t: number): boolean => t >= DRAIL_X_OFF && t <= DRAIL_Z_ON;

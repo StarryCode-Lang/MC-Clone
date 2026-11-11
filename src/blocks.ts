@@ -33,7 +33,7 @@ import {
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
-  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID,
+  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern,
   PLATE_WOOD, PLATE_STONE, PLATE_WOOD_ON, PLATE_STONE_ON, isPlate, platePressed,
   ITEM_FRAME, NOTE_BLOCK, JUKEBOX, SNOW_LAYER,
   TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, isDoor, isIronDoor, doorIronPowered,
@@ -82,7 +82,7 @@ export {
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
-  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID,
+  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern,
   ITEM_FRAME, NOTE_BLOCK, JUKEBOX, SNOW_LAYER,
   TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, isDoor, isIronDoor, doorIronPowered,
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
@@ -265,6 +265,8 @@ export const IT_MINECART = 586;
 export const IT_TOTEM = 587;
 /** D532 紫水晶碎片（官方 Amethyst Shard：紫水晶块掉 4——mining 分支；本项目 drop 直落碎片，边界）。 */
 export const IT_AMETHYST_SHARD = 588;
+/** D571 曲奇（官方 Cookie：小麦×2 + 可可豆×2 → 8；食物 2/0.4——可可豆暂缺以小麦替代，边界）。 */
+export const IT_COOKIE = 589;
 /** 物品判据：注册表成员判定（旧实现是 `id >= 100` 的数值粗判，D433 物品段迁到 500-583 后
  *  100-183 让位给方块，粗判会把方块误判成物品，故改为查 ITEMS）。 */
 export const isItem = (id: number): boolean => ITEMS[id] !== undefined;
@@ -479,6 +481,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_MINECART]: { name: '矿车', en: 'Minecart', kind: 'minecart', col: 0x9a9a9a, noMine: true, maxStack: 1 },
   [IT_TOTEM]: { name: '不死图腾', en: 'Totem of Undying', kind: 'totem', col: 0xf2c53d, noMine: true, maxStack: 1 },
   [IT_AMETHYST_SHARD]: { name: '紫水晶碎片', en: 'Amethyst Shard', kind: 'gem', col: 0x8a5ac8, noMine: true },
+  [IT_COOKIE]: { name: '曲奇', en: 'Cookie', kind: 'cookie', col: 0xa8783a, noMine: true, food: 2, sat: 0.4 },
   [IT_GUNPOWDER]: { name: '火药', en: 'Gunpowder', kind: 'gunpowder', col: 0x8a8a8a, noMine: true },
   [IT_DISC]: { name: '音乐唱片', en: 'Music Disc', kind: 'disc', col: 0x2a2a30, noMine: true, maxStack: 1 },
   [IT_MUSHROOM_STEW]: { name: '蘑菇煲', en: 'Mushroom Stew', kind: 'stew', col: 0xc8a06a, noMine: true, food: 6, sat: 7.2, maxStack: 1 },
@@ -987,13 +990,13 @@ BLOCKS[OBSERVER_ON] = {
  * 贴图：169 直轨 / 170 弯轨 / 171-172 充能铁轨关/开 / 173 探测铁轨（视觉按通断不细分，边界）。 */
 const RAIL_TILES = [169, 170, 170, 170, 170, 170]; // RAIL_X 直轨，其余形状弯轨贴图（渲染端按形状旋转）
 for (let i = 0; i < 6; i++) {
-  BLOCKS[329 + i] = {
+  BLOCKS[590 + i] = {
     name: '铁轨', en: 'Rail',
-    tiles: [RAIL_TILES[i]!, RAIL_TILES[i]!, RAIL_TILES[i]!, RAIL_TILES[i]!, RAIL_TILES[i]!, RAIL_TILES[i]!], drop: 329 + i, hard: 0.7,
+    tiles: [RAIL_TILES[i]!, RAIL_TILES[i]!, RAIL_TILES[i]!, RAIL_TILES[i]!, RAIL_TILES[i]!, RAIL_TILES[i]!], drop: 590 + i, hard: 0.7,
   };
 }
 for (let i = 0; i < 4; i++) {
-  const t = 335 + i;
+  const t = 335 + 261 + i;
   const tile = i % 2 === 0 ? 171 : 172; // x 轴关/开 = 171/172，z 轴同贴图（渲染端旋转，边界）
   BLOCKS[t] = {
     name: '充能铁轨', en: 'Powered Rail',
@@ -1001,9 +1004,9 @@ for (let i = 0; i < 4; i++) {
   };
 }
 for (let i = 0; i < 4; i++) {
-  BLOCKS[339 + i] = {
+  BLOCKS[339 + 261 + i] = {
     name: '探测铁轨', en: 'Detector Rail',
-    tiles: [173, 173, 173, 173, 173, 173], drop: 339 + i, hard: 0.7,
+    tiles: [173, 173, 173, 173, 173, 173], drop: 339 + 261 + i, hard: 0.7,
   };
 }
 /* —— R18（D532）：紫水晶块（343，ext 旁表；tile 174 紫晶纹理；掉 4 碎片——mining 分支）—— */
@@ -1019,6 +1022,19 @@ BLOCKS[CHERRY_LOG] = {
 BLOCKS[CHERRY_LEAVES] = {
   name: '樱花树叶', en: 'Cherry Leaves',
   tiles: [176, 176, 176, 176, 176, 176], drop: 0, hard: 0.2,
+};
+/* —— R19（D571）：玻璃板 346 / 铁栏杆 347 / 灯笼 348（ext 旁表；薄片/小件渲染）—— */
+BLOCKS[GLASS_PANE] = {
+  name: '玻璃板', en: 'Glass Pane',
+  tiles: [11, 11, 11, 11, 11, 11], drop: GLASS_PANE, hard: 0.3,
+};
+BLOCKS[IRON_BARS] = {
+  name: '铁栏杆', en: 'Iron Bars',
+  tiles: [93, 93, 93, 93, 93, 93], drop: IRON_BARS, hard: 5,
+};
+BLOCKS[LANTERN] = {
+  name: '灯笼', en: 'Lantern',
+  tiles: [177, 177, 177, 177, 177, 177], drop: LANTERN, hard: 3.5,
 };
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。

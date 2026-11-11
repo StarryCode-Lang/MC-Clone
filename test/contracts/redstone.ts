@@ -501,9 +501,9 @@ check(R.NEIGHBORS.length === 6, '6-neighbour propagation');
  * 3. 重排保通断；4. 矿车出口方向（直线直行、弯轨转弯）。 */
 {
   const TW = bt as unknown as Record<string, any>;
-  check(bt.RAIL_X === 329 && bt.RAIL_Z === 330 && bt.RAIL_NX === 331 && bt.RAIL_SW === 334
-    && bt.PRAIL_X_OFF === 335 && bt.PRAIL_Z_ON === 338 && bt.DRAIL_X_OFF === 339 && bt.DRAIL_Z_ON === 342,
-    'rail ids 329-342 (above item band 300-328)');
+  check(bt.RAIL_X === 590 && bt.RAIL_Z === 591 && bt.RAIL_NX === 592 && bt.RAIL_SW === 595
+    && bt.PRAIL_X_OFF === 596 && bt.PRAIL_Z_ON === 599 && bt.DRAIL_X_OFF === 600 && bt.DRAIL_Z_ON === 603,
+    'rail ids 590-603 (above item band 300-328)');
   check(TW.isRailFamily(bt.RAIL_X) && TW.isRailFamily(bt.DRAIL_Z_ON) && !TW.isRailFamily(bt.OBSERVER_ON), 'isRailFamily range');
   check(TW.isPrail(bt.PRAIL_X_ON) && !TW.isPrail(bt.RAIL_X) && TW.isDrail(bt.DRAIL_X_OFF) && !TW.isDrail(bt.PRAIL_X_ON), 'family predicates');
   check(TW.prailOn(bt.PRAIL_X_ON) && !TW.prailOn(bt.PRAIL_X_OFF) && TW.drailOn(bt.DRAIL_Z_ON) && !TW.drailOn(bt.DRAIL_Z_OFF), 'on-state predicates');
