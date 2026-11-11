@@ -222,6 +222,12 @@ export const DRAIL_X_OFF = 339, DRAIL_X_ON = 340, DRAIL_Z_OFF = 341, DRAIL_Z_ON 
 /* ---- R18（D532）：紫水晶（ext 段 343+）---- */
 export const AMETHYST_BLOCK = 343;
 export const isAmethystBlock = (t: number): boolean => t === AMETHYST_BLOCK;
+/* ---- R18（D537）：樱花树（ext 段 344-345；樱花树林群系为 JS 后处理带，见 extworldgen）---- */
+export const CHERRY_LOG = 344, CHERRY_LEAVES = 345;
+export const isCherryLog = (t: number): boolean => t === CHERRY_LOG;
+export const isCherryLeaves = (t: number): boolean => t === CHERRY_LEAVES;
+/** 扩展实心方块（>255 且有碰撞/支撑语义——u8 数据区为 AIR，isSolid 旁查此表）。 */
+export const EXT_SOLID: ReadonlySet<number> = new Set([AMETHYST_BLOCK, CHERRY_LOG]);
 /** 任意轨道（铁轨/充能铁轨/探测铁轨，含通断与形状）。 */
 export const isRailFamily = (t: number): boolean => t >= 329 && t <= 342;
 export const isRail = (t: number): boolean => t >= RAIL_X && t <= RAIL_SW;

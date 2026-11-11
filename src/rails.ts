@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import {
-  AIR, RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, AMETHYST_BLOCK, isAmethystBlock,
+  AIR, RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, AMETHYST_BLOCK, CHERRY_LOG, CHERRY_LEAVES, isAmethystBlock, isCherryLog, isCherryLeaves,
   PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
   DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON,
   isRailFamily, isDrail, drailOn,
@@ -91,6 +91,7 @@ export function updateRails(dt: number): void {
     if (!ex) continue;
     for (const [i, t] of ex) {
       if (isAmethystBlock(t)) { syncAmethyst(c, i, t); amWantSet.add(amKey(c, i)); continue; }
+      if (isCherryLog(t) || isCherryLeaves(t)) { syncCherry(c, i, t); amWantSet.add(amKey(c, i)); continue; }
       if (!isRailFamily(t)) continue;
       const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
       const wx = c.cx * 16 + lx, wz = c.cz * 16 + lz;
@@ -117,7 +118,12 @@ export function updateRails(dt: number): void {
     railMeshes.delete(k);
   }
   railStats.cells = railMeshes.size;
-  // 紫水晶块对账（D532）：amWant 独立收集——本帧 syncAmethyst 写入 amWantSet
+  // 紫水晶块（D532）+ 樱花树（D537）：本帧 ext 收集 amWantSet → 统一 sweep → 清空
+  for (const [k, m] of cherryMeshes) {
+    if (amWantSet.has(k)) continue;
+    scene.remove(m);
+    cherryMeshes.delete(k);
+  }
   amSweep(amWantSet);
   amWantSet.clear();
 }
@@ -166,6 +172,26 @@ function syncAmethyst(c: { cx: number; cz: number }, i: number, _t: number): voi
     m.position.set(c.cx * 16 + lx + 0.5, y + 0.5, c.cz * 16 + lz + 0.5);
     scene.add(m);
     amMeshes.set(k, m);
+  }
+}
+/** 樱花原木/树叶渲染（D537）：树干竖盒、树叶粉盒（材质分色）。 */
+const cherryLogMat = new THREE.MeshBasicMaterial({ color: 0x9a6a78 });
+const cherryLeafMat = new THREE.MeshBasicMaterial({ color: 0xf4b8d0 });
+const cherryMeshes = new Map<string, THREE.Mesh>();
+function syncCherry(c: { cx: number; cz: number }, i: number, t: number): void {
+  const k = amKey(c, i);
+  const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
+  let m = cherryMeshes.get(k);
+  const mat = isCherryLog(t) ? cherryLogMat : cherryLeafMat;
+  if (!m) {
+    const geo = isCherryLog(t) ? new THREE.BoxGeometry(0.6, 1, 0.6) : new THREE.BoxGeometry(1, 1, 1);
+    m = new THREE.Mesh(geo, mat);
+    m.position.set(c.cx * 16 + lx + 0.5, y + (isCherryLog(t) ? 0.5 : 0.5), c.cz * 16 + lz + 0.5);
+    scene.add(m);
+    cherryMeshes.set(k, m);
+  } else if (m.material !== mat) {
+    m.material = mat;
+    m.position.set(c.cx * 16 + lx + 0.5, y + 0.5, c.cz * 16 + lz + 0.5);
   }
 }
 /** 对账末尾：清掉不再是紫水晶的 Mesh（在 updateRails 的 want 集合外统一处理）。 */

@@ -33,7 +33,7 @@ import {
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
-  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock,
+  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID,
   PLATE_WOOD, PLATE_STONE, PLATE_WOOD_ON, PLATE_STONE_ON, isPlate, platePressed,
   ITEM_FRAME, NOTE_BLOCK, JUKEBOX, SNOW_LAYER,
   TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, isDoor, isIronDoor, doorIronPowered,
@@ -82,7 +82,7 @@ export {
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
-  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock,
+  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID,
   ITEM_FRAME, NOTE_BLOCK, JUKEBOX, SNOW_LAYER,
   TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, isDoor, isIronDoor, doorIronPowered,
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
@@ -1010,7 +1010,16 @@ for (let i = 0; i < 4; i++) {
 BLOCKS[AMETHYST_BLOCK] = {
   name: '紫水晶块', en: 'Block of Amethyst',
   tiles: [174, 174, 174, 174, 174, 174], drop: IT_AMETHYST_SHARD, hard: 1.5,
-}
+};
+/* —— R18（D537）：樱花原木/树叶（344/345，ext 旁表；tile 175 樱木 / 176 粉叶）—— */
+BLOCKS[CHERRY_LOG] = {
+  name: '樱花原木', en: 'Cherry Log',
+  tiles: [175, 175, 175, 175, 175, 175], drop: CHERRY_LOG, hard: 2,
+};
+BLOCKS[CHERRY_LEAVES] = {
+  name: '樱花树叶', en: 'Cherry Leaves',
+  tiles: [176, 176, 176, 176, 176, 176], drop: 0, hard: 0.2,
+};
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。
 for (let m = 0; m <= 7; m++) {

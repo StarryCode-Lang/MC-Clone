@@ -11,7 +11,7 @@
  * 简化：紫水晶簇/芽未实现（只做块）；开裂/未开裂母岩未实现；外层以黑曜石近似玄武岩。
  */
 import {
-  AIR, AMETHYST_BLOCK, OBSIDIAN, QUARTZ, STONE, WATER,
+  AIR, AMETHYST_BLOCK, CHERRY_LEAVES, CHERRY_LOG, OBSIDIAN, QUARTZ, STONE, WATER,
 } from './blocks';
 import { heightAt } from './worldgen';
 import { hash2 } from './noise';
@@ -25,19 +25,29 @@ const GEODE_Y_MIN = 8, GEODE_Y_MAX = 24;
 
 /** 该 128×128 区域是否有晶洞（确定性；与 xxxCenter 族同风格）。 */
 export function geodeCenter(rx: number, rz: number): { x: number; y: number; z: number; r: number } | null {
-  const r0 = hash2(rx * 31 + 17, rz * 31 + 23, SEED_SALT());
+  const r0 = hash2(rx * 31 + 17, rz * 31 + 23, GEODE_SALT);
   if (r0 > 0.3) return null; // ≈30% 的 128 格区域（结合半径占用 ≈ 官方 1/33 chunk 量级近似）
   const x = rx * 128 + 20 + ((r0 * 5527) | 0) % 88;
-  const z = rz * 128 + 20 + ((hash2(x, rz, SEED_SALT() ^ 0x11) * 5527) | 0) % 88;
+  const z = rz * 128 + 20 + ((hash2(x, rz, GEODE_SALT ^ 0x11) * 5527) | 0) % 88;
   const h = heightAt(x, z);
   if (h <= 30) return null; // 只在陆地地下（避免与海/湖体相交）
-  const y = GEODE_Y_MIN + ((hash2(x, z, SEED_SALT() ^ 0x22) * (GEODE_Y_MAX - GEODE_Y_MIN)) | 0);
-  const r = GEODE_R_MIN + (hash2(x, z, SEED_SALT() ^ 0x33) % (GEODE_R_MAX - GEODE_R_MIN));
+  const y = GEODE_Y_MIN + ((hash2(x, z, GEODE_SALT ^ 0x22) * (GEODE_Y_MAX - GEODE_Y_MIN)) | 0);
+  const r = GEODE_R_MIN + (hash2(x, z, GEODE_SALT ^ 0x33) % (GEODE_R_MAX - GEODE_R_MIN));
   return { x, y, z, r };
 }
-function SEED_SALT(): number {
-  // worldgen 的 SEED 未导出（循环导入）；晶洞定位退化为固定盐 + 坐标散列（与种子无关，边界：换种子晶洞位置不变）
-  return GEODE_SALT;
+
+
+/** 樱花树林带（D537）：独立 96 格单元格噪声带（与 biomeAt 解耦——wasm parity 不受影响）。 */
+export function cherryZone(x: number, z: number): boolean {
+  const cx = Math.floor(x / 96), cz = Math.floor(z / 96);
+  return hash2(cx * 13 + 3, cz * 13 + 7, GEODE_SALT ^ 0xc401) < 0.2;
+}
+/** 樱花树列判定：树带内 + 稀疏哈希（与 treeAt 解耦，JS 侧专有——wasm 不生成樱花）。 */
+function cherryTreeAt(x: number, z: number): boolean {
+  if (!cherryZone(x, z)) return false;
+  const h = heightAt(x, z);
+  if (h <= 30 + 2 || h > 90) return false;
+  return hash2(x, z, GEODE_SALT ^ 0xc402) < 0.014;
 }
 
 /** 在区块创建后重放本区块覆盖的晶洞（幂等；ext 旁表写入）。 */
@@ -51,6 +61,53 @@ export function stampWorldgenExt(c: Chunk): void {
       stampGeode(c, g);
     }
   }
+  // 樱花树（D537）：列扫描（树冠跨块 → ±3 列裕量；树干占 1 列）
+  stampCherryTrees(c);
+}
+
+/** 樱花树重放：树干 4-5 格 CHERRY_LOG + 冠层 CHERRY_LEAVES（球状 3 层）。 */
+function stampCherryTrees(c: Chunk): void {
+  if (!c.data) return;
+  for (let x = c.cx * 16 - 3; x < c.cx * 16 + 19; x++) {
+    for (let z = c.cz * 16 - 3; z < c.cz * 16 + 19; z++) {
+      if (!cherryTreeAt(x, z)) continue;
+      const h = heightAt(x, z);
+      const trunk = 4 + (hash2(x, z, GEODE_SALT ^ 0xc403) % 2);
+      // 树干（只落位在原为草/泥/空气的列——覆盖既有植被可以接受，简化）
+      for (let dy = 1; dy <= trunk; dy++) setExt(c, x, h + dy, z, CHERRY_LOG);
+      // 冠层：3 层球状粉叶
+      for (let dy = 0; dy <= 2; dy++) {
+        const ly = h + trunk + dy - 1;
+        const rad = dy === 1 ? 3 : 2;
+        for (let dx = -rad; dx <= rad; dx++) {
+          for (let dz = -rad; dz <= rad; dz++) {
+            if (dx * dx + dz * dz > rad * rad + 1) continue;
+            if (dx === 0 && dz === 0 && dy < 2) continue; // 树干穿冠
+            setExtLeaf(c, x + dx, ly, z + dz);
+          }
+        }
+      }
+    }
+  }
+}
+function setExt(c: Chunk, x: number, y: number, z: number, t: number): void {
+  if ((x >> 4) !== c.cx || (z >> 4) !== c.cz || y < 1 || y >= 256) return;
+  const i = (x & 15) + (z & 15) * 16 + y * 256;
+  if (!c.data) return;
+  if (!c.ext) c.ext = new Map<number, number>();
+  c.ext.set(i, t);
+  c.data[i] = AIR;
+}
+function setExtLeaf(c: Chunk, x: number, y: number, z: number): void {
+  if ((x >> 4) !== c.cx || (z >> 4) !== c.cz || y < 1 || y >= 256) return;
+  const i = (x & 15) + (z & 15) * 16 + y * 256;
+  if (!c.data) return;
+  const cur = c.data[i];
+  if (cur !== AIR) return; // 树叶只落空格
+  if (!c.ext) c.ext = new Map<number, number>();
+  if (c.ext.has(i)) return;
+  c.ext.set(i, CHERRY_LEAVES);
+  c.data[i] = AIR;
 }
 function stampGeode(c: Chunk, g: { x: number; y: number; z: number; r: number }): void {
   const r = Math.ceil(g.r);

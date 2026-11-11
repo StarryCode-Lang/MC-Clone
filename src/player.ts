@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { gameRules, EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayCount, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayCount, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, shieldBlocking, starveT, stepAcc, swimAcc } from './config';
-import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, isBed, isFarmland } from './blocks';
+import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, isBed, isFarmland , EXT_SOLID } from './blocks';
 import { effectAmp, effectRemaining, jumpBoostMultiplier, slownessFactor } from './effects';
 import { updateStats } from './stats';
 import { SPAWN } from './worldgen';
@@ -42,7 +42,7 @@ export const KEY_ALIAS: Record<string, string> = { ArrowUp: 'KeyW', ArrowDown: '
 let lavaT = 0; // 熔岩灼烧计时（与 drownT 同类的模块内累计器）
 player.pos.set(SPAWN.x, SPAWN.y + 0.02, SPAWN.z);
 
-export function isSolid(b: number) { return SOLID[b] === 1; }
+export function isSolid(b: number) { return b > 255 ? EXT_SOLID.has(b) : SOLID[b] === 1; } // ext 旁表方块（D463）
 
 /* —— 床几何共享表（纯函数、零 DOM；契约测试 node 直跑，网格路径与碰撞共用）——
  * 官方 Bed：碰撞箱 9/16 格高（0.5625）。WASM 内核侧由 rust 按 ID 硬判

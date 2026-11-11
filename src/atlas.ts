@@ -810,6 +810,18 @@ export const tileAvg: number[] = []; // average color per tile for particles
     if (kind === 'drail') return (x >= 7 && x <= 8 && y >= 7 && y <= 8) ? cl2(on ? [226, 60, 48] : [110, 30, 26], n) : cl2([148, 150, 156], n);
     return cl2([150, 152, 158], n);
   });
+  /* —— D537 樱花原木（175 樱粉树皮）/ 樱叶（176 粉叶团）—— */
+  paintTile(175, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const band = (y % 6 < 2) ? 14 : 0;
+    const pink = x % 5 === 0 ? 22 : 0;
+    return cl2([128 + band + pink, 74 + band * 0.4, 88 + pink * 0.4], n);
+  });
+  paintTile(176, (x, y, R) => {
+    const n = (R() - 0.5) * 20;
+    const bloom = hash2(x, y, 9011) < 0.3 ? 22 : 0;
+    return cl2([244 + bloom * 0.3, 184 + bloom, 208 + bloom * 0.4], n);
+  });
   /* —— D532 紫水晶块（174）：紫底 + 层状晶面 —— */
   paintTile(174, (x, y, R) => {
     const n = (R() - 0.5) * 18;
