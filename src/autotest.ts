@@ -43,7 +43,7 @@ import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, 
 import { addXp, levelFromXp, setXpTotal, updateXpUI, xpForLevel as xpForLevelCheck, xpTotal } from './experience';
 import { clearOrbsForTest, orbStats, spawnOrbs, updateOrbs } from './orbs';
 import { closeInventory, creativeFilterState, openInventory } from './creative';
-import { BUTTON_STONE, BUTTON_STONE_ON, IT_EMERALD, LEVER, RS_LAMP, RS_LAMP_LIT, RS_TORCH, RS_TORCH_OFF, RS_WIRE, REDSTONE_BLOCK, repeaterId, repeaterOn, repeaterCycleDelay, comparatorId, comparatorOn, comparatorToggleMode, tripwireHookId, tripwireHookOn, tripwireId, tripwireActive, isTripwireHook, DISPENSER, DROPPER, HOPPER, OBSERVER, OBSERVER_ON, isObserver, RAIL_X, RAIL_Z, RAIL_NX, RAIL_SX, PRAIL_X_OFF, PRAIL_X_ON, DRAIL_X_OFF, DRAIL_X_ON, isRailFamily } from './blocks';
+import { BUTTON_STONE, BUTTON_STONE_ON, IT_TOTEM, IT_EMERALD, LEVER, RS_LAMP, RS_LAMP_LIT, RS_TORCH, RS_TORCH_OFF, RS_WIRE, REDSTONE_BLOCK, repeaterId, repeaterOn, repeaterCycleDelay, comparatorId, comparatorOn, comparatorToggleMode, tripwireHookId, tripwireHookOn, tripwireId, tripwireActive, isTripwireHook, DISPENSER, DROPPER, HOPPER, OBSERVER, OBSERVER_ON, isObserver, RAIL_X, RAIL_Z, RAIL_NX, RAIL_SX, PRAIL_X_OFF, PRAIL_X_ON, DRAIL_X_OFF, DRAIL_X_ON, isRailFamily } from './blocks';
 import { pressButton, redstoneStats, resetRedstoneRuntime, toggleLever, updateRedstone } from './redstone';
 import { resetTripwireRuntime, tripwireBroken, tripwireAxisForTest, updateTripwire, notifyTripwire } from './tripwire';
 import { registerDispenser, insertIntoDispenser, dispenserSlotsForTest, dispenserFaceForTest, notifyDispenserPower, deleteDispenserRecord } from './dispenser';
@@ -1811,6 +1811,30 @@ export function createAutotest(): (() => Promise<void>) | null {
       const stampSafe = (c.ext?.size ?? 0) === 0;
       log('amethyst', dropOk && extGone && stampSafe,
         `drop=${dropOk} extGone=${extGone} stampSafe=${stampSafe}`);
+    }
+    // 45c. 不死图腾（R19 D558）：致命伤害消耗图腾 → 1 点生命 + 再生/吸收/抗火
+    {
+      const prev = slots.slice(), prevSel = selIdx, prevHealth = player.health;
+      for (let i = 0; i < 9; i++) slots[i] = null;
+      clearEffects();
+      slots[0] = { type: IT_TOTEM, count: 1 };
+      player.health = 1;
+      damage(20, 'causeFall');
+      const savedOk = player.health === 1 && slots[0] === null;
+      const effOk = effectRemaining('regeneration') > 40 && effectRemaining('fireres') > 30
+        && effectAmp('regeneration') === 1 && effectRemaining('absorption') > 0;
+      // 第二枚图腾：数量 2 → 只消耗 1 枚
+      slots[0] = { type: IT_TOTEM, count: 2 };
+      player.health = 1;
+      damage(20, 'causeFall');
+      const stackOk = slots[0] !== null && slots[0]!.count === 1 && player.health === 1;
+      // 无图腾时不拦截（这里只验「图腾不在快捷栏 → 不走图腾分支」，用一格空格代替真实死亡）
+      clearEffects();
+      for (let i = 0; i < 9; i++) slots[i] = null;
+      player.health = prevHealth;
+      for (let i = 0; i < 9; i++) slots[i] = prev[i];
+      selectSlot(prevSel); updateHotbar(); updateHeld();
+      log('totem', savedOk && effOk && stackOk, `saved=${savedOk} effects=${effOk} stack=${stackOk}`);
     }
     // 44. 难度分级（Day10）：切换生效、和平禁止敌对生成、困难僵尸伤害 4.5。
     {

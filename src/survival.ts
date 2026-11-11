@@ -4,7 +4,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { EYE, SEED, T, _setDead, _setFallDist, _setHurtT, creative, dayCount, dayTime, dead, flying, lang, shieldBlockT, shieldBlocking } from './config';
-import { nameOf } from './blocks';
+import { IT_TOTEM, nameOf } from './blocks';
 import { biomeAt } from './worldgen';
 import { chunks } from './world';
 import { weather } from './weather';
@@ -18,7 +18,7 @@ import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { target } from './interaction';
 import { playNoise, playTone, sndHurt } from './audio';
 import { markSaveDirty } from './savedata';
-import { absorbDamage, effectAmp, effectRemaining, effectSummary, activeEffects } from './effects';
+import { absorbDamage, addEffect, effectAmp, effectRemaining, effectSummary, activeEffects } from './effects';
 import { armorApplies, armorPoints, armorSlots, damageAfterArmor, enchantProtectionMultiplier, wearArmor } from './armor';
 import { ENCH_UNBREAKING, ENCH_VANISHING, enchLevelOf, unbreakingSave } from './enchants';
 import { levelFromXp, resetXp, xpDeathDrop, xpTotal } from './experience';
@@ -92,7 +92,42 @@ export function damage(n: number, cause: string) {
     setTimeout(() => { hf.style.opacity = '0'; }, 130);
   }
   sndHurt();
-  if (player.health <= 0) die(cause);
+  if (player.health <= 0) {
+    // R19（D558）不死图腾：致命伤害时优先消耗图腾，只有没有图腾才真正死亡
+    if (!tryTotem()) die(cause);
+  }
+}
+
+/** 不死图腾（官方 Totem of Undying）：致命伤害时消耗 1 枚 → 生命恢复到 1 点（半颗心），
+ *  并获得 再生 II 45s / 伤害吸收 II 5s / 抗火 40s；粒子 + 音效。
+ *  官方要求手持（主手或副手）；本项目无副手槽，放宽为「快捷栏任意格持有」（边界见 alignment）。
+ *  返回是否触发。 */
+function tryTotem(): boolean {
+  let idx = -1;
+  for (let i = 0; i < 9; i++) {
+    const st = slots[i];
+    if (st && st.type === IT_TOTEM) { idx = i; break; }
+  }
+  if (idx < 0) return false;
+  const st = slots[idx]!;
+  if (st.count > 1) st.count--;
+  else slots[idx] = null;
+  player.health = 1;
+  addEffect('regeneration', 45, 1);
+  addEffect('absorption', 5, 1);
+  addEffect('fireres', 40, 0);
+  for (let i = 0; i < 3; i++) {
+    burst(player.pos.x + (Math.random() - 0.5) * 0.8, player.pos.y + 0.6 + Math.random() * 0.8,
+      player.pos.z + (Math.random() - 0.5) * 0.8, 0xf2c53d);
+    burst(player.pos.x + (Math.random() - 0.5) * 0.8, player.pos.y + 0.4 + Math.random() * 0.8,
+      player.pos.z + (Math.random() - 0.5) * 0.8, 0x3fd8a0);
+  }
+  playTone(880, 0.35, 'triangle', 0.12, 240);
+  playTone(1320, 0.3, 'triangle', 0.09, 200);
+  updateHotbar();
+  markSaveDirty();
+  showToast(T('totemSaved'));
+  return true;
 }
 /* 护甲碎掉后要刷新第三人称外观与 HUD（避免 survival → inventory 的顶层循环依赖，
    由 main.ts 在装配阶段注入实现）。 */
