@@ -23,6 +23,7 @@ import { achvChanneling, achvLoyaltyReturn, achvSniper, achvTippedHit } from './
 /** R12-D 穿刺适用名单（官方 Aquatic：鱿鱼/守卫者/溺尸；本项目水生名单近似）。 */
 const AQUATIC_MOBS = new Set(['squid', 'guardian', 'drowned']);
 import { wCur } from './weather';
+import { hitTargetBlock } from './redstone_ext'; // D613 目标方块命中脉冲
 
 
 /* ============================================================
@@ -474,16 +475,23 @@ export function updateArrows(dt: number) {
     // thin wall between two render frames.
     const travel = Math.hypot(nx - p.x, ny - p.y, nz - p.z);
     let blockHit = false;
+    let hitBx = 0, hitBy = 0, hitBz = 0;
     const steps = Math.max(1, Math.ceil(travel / 0.35));
     for (let si = 1; si <= steps; si++) {
       const f = si / steps;
-      if (isSolid(getBlock(Math.floor(p.x + (nx - p.x) * f), Math.floor(p.y + (ny - p.y) * f), Math.floor(p.z + (nz - p.z) * f)))) {
+      const bx = Math.floor(p.x + (nx - p.x) * f), by = Math.floor(p.y + (ny - p.y) * f), bz = Math.floor(p.z + (nz - p.z) * f);
+      if (isSolid(getBlock(bx, by, bz))) {
         p.set(p.x + (nx - p.x) * f, p.y + (ny - p.y) * f, p.z + (nz - p.z) * f);
         blockHit = true;
+        hitBx = bx; hitBy = by; hitBz = bz;
         break;
       }
     }
     if (blockHit) {
+      // 目标方块（D613）：弹射物命中 → 1-15 强度脉冲 1s（官方 Target）
+      if (kind === 'arrow' || kind === 'trident' || kind === 'pearl' || kind === 'snowball' || kind === 'egg') {
+        hitTargetBlock(hitBx, hitBy, hitBz, p.x - (hitBx + 0.5), p.y - (hitBy + 0.5), p.z - (hitBz + 0.5));
+      }
       if (kind === 'pearl') { // 末影珍珠：落点传送
         safeTeleport(p.x - a.vx * 0.02, p.y + 0.2, p.z - a.vz * 0.02);
         player.vel.set(0, 0, 0);

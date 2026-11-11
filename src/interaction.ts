@@ -23,9 +23,11 @@ import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, IT_FIREWORK_ROCKET, CRAFTING_TA
   isRepeater, repeaterId, repeaterFacing, repeaterCycleDelay, repeaterDelay, REDSTONE_BLOCK,
   isComparator, comparatorId, comparatorFacing, comparatorToggleMode, comparatorSubtract,
   isTripwire, isTripwireHook, tripwireHookId, tripwireId,
-  DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, isObserver, isRailFamily, IT_MINECART } from './blocks';
+  DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, isObserver, isRailFamily, IT_MINECART,
+  isPiston, pistonId, pistonFacingOf, isStickyPiston, isDaylightSensor, sensorInverted } from './blocks';
 import { getBlock, setBlock } from './world';
 import { pressButton, toggleLever } from './redstone';
+import { toggleDaylightSensor } from './redstone_ext';
 import { notifyTripwire, tripwireBroken, tripwireHookSupportGone } from './tripwire';
 import { registerDispenser, insertIntoDispenser, deleteDispenserRecord, dropDispenserContents } from './dispenser';
 import { registerHopper, insertIntoHopper, deleteHopperRecord, dropHopperContents } from './hopper';
@@ -426,7 +428,7 @@ export function tryPlace(hit: PlaceHit | null) {
   const cur = getBlock(px, py, pz);
   if (cur !== AIR && cur !== WATER && cur !== LAVA && !isPlant(cur)) return;
   const p = player.pos;
-  if (SOLID[s.type] && px < p.x + PW && px + 1 > p.x - PW && py < p.y + PH && py + 1 > p.y && pz < p.z + PW && pz + 1 > p.z - PW) return;
+  if (isSolid(s.type) && px < p.x + PW && px + 1 > p.x - PW && py < p.y + PH && py + 1 > p.y && pz < p.z + PW && pz + 1 > p.z - PW) return;
   let tid = s.type;
   if ((isTorch(tid) || tid === CANDLE || isPlant(tid)) && !SOLID[hit.b]) return;
   if ((tid === CANDLE || isPlant(tid)) && hit.fy !== 1) return;
@@ -456,6 +458,8 @@ export function tryPlace(hit: PlaceHit | null) {
   if (tid === DISPENSER || tid === DROPPER) { const d = camDir(); registerDispenser(px, py, pz, tid, d.x, d.z); } // 发射器/投掷器朝向侧表（D444，正面朝玩家）
   if (tid === HOPPER) { const d = camDir(); registerHopper(px, py, pz, hit.fy, d.x, d.z); } // 漏斗朝向侧表（D448：顶面=朝下，侧面=视线主轴）
   if (tid === OBSERVER) { const d = camDir(); registerObserver(px, py, pz, d.x, d.z); } // 观察者朝向侧表（D453：观察面朝玩家，输出面在后）
+  // —— 活塞（D613）：头部朝玩家视线方向（官方：活塞面向放置时的视线）——
+  if (isPiston(tid)) { const d = camDir(); tid = pistonId(pistonFacingOf(d.x, d.y, d.z), false, isStickyPiston(tid)); }
   // —— 双格床（C02）：床脚放在点击处，床头沿视线方向延伸一格（官方：枕头远离玩家）——
   if (tid === BED) {
     const d = camDir();
@@ -912,6 +916,14 @@ export function updateInteraction(dt: number) {
         showToast(comparatorSubtract(nt) ? '比较器：减法模式' : '比较器：比较模式');
         playTone(comparatorSubtract(nt) ? 520 : 760, 0.06, 'square', 0.05, 60);
         placeTimer = 0.2;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isDaylightSensor(target.b)) {
+        // 右键阳光探测器（D613）：普通 ⇄ 反相（官方 use 键切换，切换即时重算一次信号）
+        if (toggleDaylightSensor(target.x, target.y, target.z)) {
+          showToast(!sensorInverted(target.b) ? '阳光探测器：反相模式' : '阳光探测器：普通模式');
+          playTone(600, 0.05, 'square', 0.05, 50);
+          placeTimer = 0.2;
+        }
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isButton(target.b)) {
         // 右键按钮：按下（石质 1s / 木质 1.5s 自动弹起，官方时长）

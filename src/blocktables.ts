@@ -226,13 +226,85 @@ export const isAmethystBlock = (t: number): boolean => t === AMETHYST_BLOCK;
 export const CHERRY_LOG = 605, CHERRY_LEAVES = 606;
 /* ---- R19（D571）：交易缺物/建筑补块（ext 段）---- */
 export const GLASS_PANE = 607, IRON_BARS = 608, LANTERN = 609;
+/* ---- R20（D588）：锻造台 + 末地传送门框架（ext 段）---- */
+export const SMITHING_TABLE = 610, END_PORTAL_FRAME = 611;
+export const isSmithingTable = (t: number): boolean => t === SMITHING_TABLE;
+export const isEndPortalFrame = (t: number): boolean => t === END_PORTAL_FRAME;
 export const isPane = (t: number): boolean => t === GLASS_PANE;
 export const isBars = (t: number): boolean => t === IRON_BARS;
 export const isLantern = (t: number): boolean => t === LANTERN;
+/* ---- 红石 V（D613）：阳光探测器 / 目标方块 / 活塞（ext 段 610-649）----
+ * 官方依据（2026-11-12 实抓）：
+ *   /w/Daylight_Detector —— 输出只取「内部天空光照」：普通模式 15 级满光照 → 15、无光 → 0；
+ *     反相模式 = 15 − 内部天空光照（晴天午夜 11，因夜间天空光照为 4）；方块光完全不影响；
+ *     右键切换反相；每 20 游戏刻（1s）刷新一次；不充能毗邻方块，只激活毗邻线/中继器/比较器。
+ *   /w/Target —— 弹射物命中 → 信号 1-15（越靠中心越强），箭/三叉戟持续 20 刻（1s）；
+ *     硬度 0.5、任意工具可挖、锄最快。
+ *   /w/Piston —— 最多推 12 格；任一格不可推则整个活塞不伸出；粘性活塞收回时拉回 1 格；
+ *     伸出/收回各 2 游戏刻；方块实体（箱子/熔炉/漏斗/酿造台/发射器等）与黑曜石/基岩/
+ *     已伸出的活塞/活塞头不可推。
+ * 号段：610/611 探测器（普通 关/开）、612/613 探测器（反相 关/开）、614/615 目标方块（关/开）、
+ *   620-631 活塞（6 朝向 × 关/开）、632-643 粘性活塞、644-649 活塞头（6 朝向）。
+ * 开关态落在方块 ID 上（同拉杆/火把的既有约定）→ 随 chunkEdits 自动持久化；
+ *   模拟强度（0-15）不落 ID，由运行时表按时间/命中点重算（见 redstone_ext_rules.ts）。 */
+export const DAYLIGHT_SENSOR = 610, DAYLIGHT_SENSOR_ON = 611;
+export const DAYLIGHT_SENSOR_INV = 612, DAYLIGHT_SENSOR_INV_ON = 613;
+export const TARGET_BLOCK = 614, TARGET_BLOCK_ON = 615;
+export const PISTON_BASE = 620, STICKY_PISTON_BASE = 632, PISTON_HEAD_BASE = 644;
+/** 活塞朝向编码：0=+x 1=-x 2=+y 3=-y 4=+z 5=-z（与 PISTON_DIRS 一致）。 */
+export const PISTON_DIRS: ReadonlyArray<readonly [number, number, number]> = [
+  [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
+];
+export const isDaylightSensor = (t: number): boolean =>
+  t === DAYLIGHT_SENSOR || t === DAYLIGHT_SENSOR_ON || t === DAYLIGHT_SENSOR_INV || t === DAYLIGHT_SENSOR_INV_ON;
+/** 探测器是否反相模式。 */
+export const sensorInverted = (t: number): boolean => t === DAYLIGHT_SENSOR_INV || t === DAYLIGHT_SENSOR_INV_ON;
+/** 探测器当前是否有输出（ID 开关态）。 */
+export const sensorLit = (t: number): boolean => t === DAYLIGHT_SENSOR_ON || t === DAYLIGHT_SENSOR_INV_ON;
+/** 探测器开关态 → 同模式的另一个 ID。 */
+export const sensorOf = (t: number, lit: boolean): number =>
+  t === DAYLIGHT_SENSOR ? (lit ? DAYLIGHT_SENSOR_ON : DAYLIGHT_SENSOR)
+    : t === DAYLIGHT_SENSOR_ON ? (lit ? DAYLIGHT_SENSOR_ON : DAYLIGHT_SENSOR)
+      : t === DAYLIGHT_SENSOR_INV ? (lit ? DAYLIGHT_SENSOR_INV_ON : DAYLIGHT_SENSOR_INV)
+        : (lit ? DAYLIGHT_SENSOR_INV_ON : DAYLIGHT_SENSOR_INV);
+/** 探测器 → 反相/普通切换（保持开关态）。 */
+export const sensorToggleInverted = (t: number): number =>
+  t === DAYLIGHT_SENSOR ? DAYLIGHT_SENSOR_INV : t === DAYLIGHT_SENSOR_ON ? DAYLIGHT_SENSOR_INV_ON
+    : t === DAYLIGHT_SENSOR_INV ? DAYLIGHT_SENSOR : DAYLIGHT_SENSOR_ON;
+export const isTargetBlock = (t: number): boolean => t === TARGET_BLOCK || t === TARGET_BLOCK_ON;
+export const isPiston = (t: number): boolean => (t >= PISTON_BASE && t <= PISTON_BASE + 11) || (t >= STICKY_PISTON_BASE && t <= STICKY_PISTON_BASE + 11);
+export const isStickyPiston = (t: number): boolean => t >= STICKY_PISTON_BASE && t <= STICKY_PISTON_BASE + 11;
+/** 活塞朝向（0-5）。 */
+export const pistonDir = (t: number): number => (isStickyPiston(t) ? (t - STICKY_PISTON_BASE) : (t - PISTON_BASE)) >> 1;
+/** 活塞是否伸出。 */
+export const pistonExtended = (t: number): boolean => isPiston(t) && (((t - (isStickyPiston(t) ? STICKY_PISTON_BASE : PISTON_BASE)) & 1) === 1);
+export const pistonId = (dir: number, extended: boolean, sticky: boolean): number =>
+  (sticky ? STICKY_PISTON_BASE : PISTON_BASE) + ((dir & 7) << 1) + (extended ? 1 : 0);
+export const isPistonHead = (t: number): boolean => t >= PISTON_HEAD_BASE && t <= PISTON_HEAD_BASE + 5;
+export const pistonHeadDir = (t: number): number => t - PISTON_HEAD_BASE;
+export const pistonHeadId = (dir: number): number => PISTON_HEAD_BASE + (dir & 7);
+/** 视线方向 → 活塞朝向（取主轴；官方：活塞头朝玩家看的方向）。 */
+export const pistonFacingOf = (dx: number, dy: number, dz: number): number => {
+  const ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
+  if (ay >= ax && ay >= az) return dy >= 0 ? 2 : 3;
+  if (ax >= az) return dx >= 0 ? 0 : 1;
+  return dz >= 0 ? 4 : 5;
+};
+
 export const isCherryLog = (t: number): boolean => t === CHERRY_LOG;
 export const isCherryLeaves = (t: number): boolean => t === CHERRY_LEAVES;
 /** 扩展实心方块（>255 且有碰撞/支撑语义——u8 数据区为 AIR，isSolid 旁查此表）。 */
-export const EXT_SOLID: ReadonlySet<number> = new Set([AMETHYST_BLOCK, CHERRY_LOG, LANTERN]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
+export const EXT_SOLID: ReadonlySet<number> = new Set([
+  AMETHYST_BLOCK, CHERRY_LOG, LANTERN,
+  // 红石 V（D613）：活塞本体/活塞头/探测器/目标方块均为实心（探测器官方 3/8 高，
+  // 本项目无 ext 部分高度碰撞，按整格近似——边界见 docs）
+  DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON,
+  TARGET_BLOCK, TARGET_BLOCK_ON,
+  ...Array.from({ length: 12 }, (_, i) => PISTON_BASE + i),
+  ...Array.from({ length: 12 }, (_, i) => STICKY_PISTON_BASE + i),
+  ...Array.from({ length: 6 }, (_, i) => PISTON_HEAD_BASE + i),
+
+  SMITHING_TABLE, END_PORTAL_FRAME]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
 /** 任意轨道（铁轨/充能铁轨/探测铁轨，含通断与形状）。 */
 export const isRailFamily = (t: number): boolean => t >= 590 && t <= 603;
 export const isRail = (t: number): boolean => t >= RAIL_X && t <= RAIL_SW;
@@ -270,11 +342,14 @@ export const platePressed = (t: number): number => t === PLATE_WOOD_ON ? PLATE_W
 export const isRedstoneDetail = (t: number): boolean =>
   isRedstoneWire(t) || isRedstoneTorch(t) || isLever(t) || isButton(t) || isRepeater(t) || isComparator(t);
 /** 任意红石元件（含灯与铁门）：红石网络重算的遍历范围。 */
-export const isRedstonePart = (t: number): boolean => isRedstoneDetail(t) || isRedstoneLamp(t) || isIronDoor(t) || t === REDSTONE_BLOCK || isTripwireHook(t) || isObserver(t) || isDrail(t);
+export const isRedstonePart = (t: number): boolean => isRedstoneDetail(t) || isRedstoneLamp(t) || isIronDoor(t) || t === REDSTONE_BLOCK || isTripwireHook(t) || isObserver(t) || isDrail(t)
+  || isDaylightSensor(t) || isTargetBlock(t) || isPiston(t);
 /** 元件自身的强充能等级（0 = 不是电源）。红石火把 15、拉杆开 15、按钮按下 15、红石块 15、
- *  激活态绊线钩 15（官方：钩与依附方块强充能，本项目无强/弱充能区分，边界见日志）。 */
+ *  激活态绊线钩 15（官方：钩与依附方块强充能，本项目无强/弱充能区分，边界见日志）。
+ *  红石 V（D613）：有输出的阳光探测器 15、被命中的目标方块 15（模拟强度由运行时表另给）。 */
 export const rsSourcePower = (t: number): number =>
-  t === RS_TORCH || t === LEVER_ON || t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON || t === REDSTONE_BLOCK || tripwireHookOn(t) || t === OBSERVER_ON || drailOn(t) ? 15 : 0;
+  t === RS_TORCH || t === LEVER_ON || t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON || t === REDSTONE_BLOCK || tripwireHookOn(t) || t === OBSERVER_ON || drailOn(t)
+    || t === DAYLIGHT_SENSOR_ON || t === DAYLIGHT_SENSOR_INV_ON || t === TARGET_BLOCK_ON ? 15 : 0;
 /** 拉杆：关 → 开 / 开 → 关。 */
 export const leverToggled = (t: number): number => (t === LEVER ? LEVER_ON : LEVER);
 /** 按钮 → 按下态（非按钮返回自身）。 */

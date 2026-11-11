@@ -52,6 +52,8 @@ import { registerObserver, updateObservers } from './observer';
 import { minecartStep } from './rails';
 import { stampWorldgenExt } from './extworldgen';
 import { resetRailsRuntime, updateRails } from './rails';
+import { analogLevelAt, hitTargetBlock, resetRedstoneExtRuntime, toggleDaylightSensor, updateRedstoneExt } from './redstone_ext';
+import { DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON, pistonId, pistonExtended, isPistonHead } from './blocks';
 import { closeTrading, countItem, resetTrading, resetVillagerXp, setVillagerXp, tradingExecute, tradingOpenForTest, tradingRestockCheck, tradingState } from './trading';
 import { brewOpenForTest, brewStateSnapshot, closeBrewing, getBrew, resetBrews, updateBrews } from './brew';
 import { findShoreYaw } from './entities';
@@ -1320,7 +1322,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 162 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 167 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1745,6 +1747,71 @@ export function createAutotest(): (() => Promise<void>) | null {
       resetRailsRuntime();
       log('minecart', moveOk && railYOk && spdOk && drailWasOn && lampWasLit && drailResetOk && mountOk && dismountOk,
         `move=${moveOk} railY=${railYOk} spd=${spdOk} dOn=${drailWasOn} lamp=${lampWasLit} dReset=${drailResetOk} mount=${mountOk} dismount=${dismountOk}`);
+    }
+    // 45h2. 红石 V（D613）：阳光探测器 / 目标方块 / 活塞
+    {
+      const bx = Math.floor(player.pos.x) - 28, bz = Math.floor(player.pos.z) + 52;
+      const gy = heightAt(bx, bz), y = gy + 1;
+      const day0 = dayTime;
+      resetRedstoneExtRuntime();
+      resetRedstoneRuntime();
+      const stepExt = (n: number) => { for (let i = 0; i < n; i++) updateRedstoneExt(1 / 60); };
+      const stepRs = (n: number) => { for (let i = 0; i < n; i++) { updateRedstone(1 / 60); updateRedstoneExt(1 / 60); } };
+      // —— 阳光探测器：正午 15 级输出 → 灯亮；午夜熄灭 ——
+      setBlock(bx, y, bz, DAYLIGHT_SENSOR);
+      setBlock(bx + 1, y, bz, RS_LAMP);
+      _setDayTime(6000);
+      stepExt(20); stepRs(25);
+      const dayOn = getBlock(bx, y, bz) === DAYLIGHT_SENSOR_ON;
+      const dayLevel = analogLevelAt(bx, y, bz, getBlock(bx, y, bz));
+      const lampDay = getBlock(bx + 1, y, bz) === RS_LAMP_LIT;
+      _setDayTime(18000);
+      stepExt(20); stepRs(30);
+      const nightOff = getBlock(bx, y, bz) === DAYLIGHT_SENSOR;
+      const lampNight = getBlock(bx + 1, y, bz) === RS_LAMP;
+      // —— 反相模式（右键切换）：夜间 11 级输出 → 灯亮 ——
+      toggleDaylightSensor(bx, y, bz);
+      stepExt(20); stepRs(25);
+      const invOn = getBlock(bx, y, bz) === DAYLIGHT_SENSOR_INV_ON;
+      const invLevel = analogLevelAt(bx, y, bz, getBlock(bx, y, bz));
+      const lampInv = getBlock(bx + 1, y, bz) === RS_LAMP_LIT;
+      // —— 目标方块：命中 → 15 级附近脉冲 1s → 复位 ——
+      setBlock(bx + 2, y, bz, TARGET_BLOCK);
+      const hitOk = hitTargetBlock(bx + 2, y, bz, 0.05, 0, 0);
+      const tOn = getBlock(bx + 2, y, bz) === TARGET_BLOCK_ON;
+      const tLevel = analogLevelAt(bx + 2, y, bz, getBlock(bx + 2, y, bz));
+      stepExt(80);
+      const tReset = getBlock(bx + 2, y, bz) === TARGET_BLOCK;
+      // —— 活塞：供电伸出（推 1 格）→ 断电收回（不拉回）——
+      const px = bx, py = y, pz = bz + 3;
+      setBlock(px, py, pz, pistonId(0, false, false));
+      setBlock(px + 1, py, pz, STONE);
+      setBlock(px - 1, py, pz, REDSTONE_BLOCK);
+      stepRs(25);
+      const pushOk = getBlock(px + 2, py, pz) === STONE;
+      const headOk = isPistonHead(getBlock(px + 1, py, pz));
+      const extOk = pistonExtended(getBlock(px, py, pz));
+      setBlock(px - 1, py, pz, AIR);
+      stepRs(25);
+      const retractOk = getBlock(px + 1, py, pz) === AIR && !pistonExtended(getBlock(px, py, pz)) && getBlock(px + 2, py, pz) === STONE;
+      // —— 粘性活塞：收回时拉回 1 格 ——
+      const sz = bz + 6;
+      setBlock(px, py, sz, pistonId(0, false, true));
+      setBlock(px + 1, py, sz, STONE);
+      setBlock(px - 1, py, sz, REDSTONE_BLOCK);
+      stepRs(25);
+      const sPushOk = getBlock(px + 2, py, sz) === STONE;
+      setBlock(px - 1, py, sz, AIR);
+      stepRs(25);
+      const sPullOk = getBlock(px + 1, py, sz) === STONE && getBlock(px + 2, py, sz) === AIR;
+      // 清理
+      for (const [dx, dz] of [[0, 0], [1, 0], [2, 0], [-1, 0], [0, 3], [1, 3], [2, 3], [-1, 3], [0, 6], [1, 6], [2, 6], [-1, 6]] as Array<[number, number]>) setBlock(bx + dx, y, bz + dz, AIR);
+      _setDayTime(day0);
+      resetRedstoneExtRuntime();
+      resetRedstoneRuntime();
+      log('redstoneext', dayOn && dayLevel === 15 && lampDay && nightOff && lampNight && invOn && invLevel === 11 && lampInv
+        && hitOk && tOn && tLevel >= 14 && tReset && pushOk && headOk && extOk && retractOk && sPushOk && sPullOk,
+        `day=${dayOn}/${dayLevel}/${lampDay} night=${nightOff}/${lampNight} inv=${invOn}/${invLevel}/${lampInv} target=${hitOk}/${tOn}/${tLevel}/${tReset} piston=${pushOk}/${headOk}/${extOk}/${retractOk} sticky=${sPushOk}/${sPullOk}`);
     }
     // 45j. 红石 IV（D493/497）：唤魔者与恼鬼 —— 尖牙伤害 / 召唤恼鬼 / 恼鬼追击与寿命 / 图腾掉落
     {

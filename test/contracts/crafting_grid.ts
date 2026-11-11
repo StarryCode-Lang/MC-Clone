@@ -145,7 +145,9 @@ const EXPECTED: Array<[number, number]> = [
   [B.RAIL_X, 16], [B.PRAIL_X_OFF, 6], [B.DRAIL_X_OFF, 6], // D466 铁轨三件套
   [B.IT_MINECART, 1], // D472 矿车
   [B.GLASS_PANE, 16], [B.IRON_BARS, 16], [B.LANTERN, 1], [B.IT_COOKIE, 4], // D571 建筑补块
-  [B.IT_ENDER_EYE, 1], // D583 末影之眼
+  [B.IT_ENDER_EYE, 1],
+  [B.SMITHING_TABLE, 1], // D588 锻造台 // D583 末影之眼
+  [B.DAYLIGHT_SENSOR, 1], [B.TARGET_BLOCK, 1], [B.PISTON_BASE, 1], [B.STICKY_PISTON_BASE, 1], // D613 红石 V
   [B.IT_STICK, 4], [B.IT_BREAD, 1], [B.IT_ARROW, 4], [B.BOOKSHELF, 1], [B.GLOWSTONE, 1],
   [B.IT_PICK_D, 1], [B.IT_PICK_G, 1], [B.IT_SWORD_D, 1], [B.IT_SWORD_G, 1], [B.IT_AXE_D, 1], [B.IT_SHOVEL_D, 1],
   [B.PLANKS, 4], [B.TORCH, 4], [B.IT_SWORD_W, 1], [B.IT_PICK_W, 1], [B.IT_SWORD_S, 1], [B.IT_PICK_S, 1],
@@ -239,7 +241,7 @@ const EXPECTED: Array<[number, number]> = [
     'tipped arrow: arrow + splash potion -> 8 (Bedrock recipe)');
   check(RECIPES.filter(r => B.TIPPED_IDS.has(r.out) && r.n === 8).length === 19, '19 tipped arrow recipes (one per splash; R9-F +3 slowness)');
 }
-check(RECIPES.length === 162, `recipe count preserved: 162（145 + D433 ×3 + D434 比较器 + D444 ×2 + D448 漏斗） (got ${RECIPES.length})`);
+check(RECIPES.length === 167, `recipe count preserved: 167（145 + D433 ×3 + D434 比较器 + D444 ×2 + D448 漏斗 + D613 ×4） (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -413,7 +415,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 162, 'recipe book lists every recipe (unlock simplified to all-visible; 141 + R9-F D267 缓慢药水箭 ×3)');
+  check(book.count === RECIPES.length && book.count === 167, 'recipe book lists every recipe (unlock simplified to all-visible; 141 + R9-F D267 缓慢药水箭 ×3)');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');

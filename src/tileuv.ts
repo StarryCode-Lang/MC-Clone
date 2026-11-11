@@ -6,7 +6,7 @@
 
 export const TILE_PAD = 0.0006;
 export const ATLAS_COLS = 8;
-export const ATLAS_ROWS = 23; // D537 樱叶 tile 176 越界 → 184 槽（8×23） // D434-453 红石 III：160 槽（8×20）用满 → 176 槽（8×22）；tileuv 单点定义
+export const ATLAS_ROWS = 24; // D613 红石 V：177 灯笼补绘 + 178-184 探测器/目标方块/活塞 → 192 槽（8×24） // D537 樱叶 tile 176 越界 → 184 槽（8×23） // D434-453 红石 III：160 槽（8×20）用满 → 176 槽（8×22）；tileuv 单点定义
 export const ATLAS_W = ATLAS_COLS * 128;
 export const ATLAS_H = ATLAS_ROWS * 128;
 

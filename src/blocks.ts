@@ -33,7 +33,10 @@ import {
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
-  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern,
+  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame,
+  DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
+  PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
+  isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
   PLATE_WOOD, PLATE_STONE, PLATE_WOOD_ON, PLATE_STONE_ON, isPlate, platePressed,
   ITEM_FRAME, NOTE_BLOCK, JUKEBOX, SNOW_LAYER,
   TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, isDoor, isIronDoor, doorIronPowered,
@@ -82,7 +85,10 @@ export {
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
-  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern,
+  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame,
+  DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
+  PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
+  isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
   ITEM_FRAME, NOTE_BLOCK, JUKEBOX, SNOW_LAYER,
   TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, isDoor, isIronDoor, doorIronPowered,
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
@@ -267,8 +273,11 @@ export const IT_TOTEM = 587;
 export const IT_AMETHYST_SHARD = 588;
 /** D571 曲奇（官方 Cookie：小麦×2 + 可可豆×2 → 8；食物 2/0.4——可可豆暂缺以小麦替代，边界）。 */
 export const IT_COOKIE = 589;
-/** D583 末影之眼（官方 Eye of Ender：末影珍珠 + 烈焰粉 → 可投掷定位要塞传送门）。 */
-export const IT_ENDER_EYE = 590;
+/** D583 末影之眼（官方 Eye of Ender：末影珍珠 + 烈焰粉 → 可投掷定位要塞传送门）。
+ *  **D613 P0 修正**：原值 590 与扩展方块段 `RAIL_X = 590` 撞号（物品与方块共用数字空间，
+ *  `nameOf` 优先取 ITEMS → 铁轨在背包里显示成「末影之眼」，破坏铁轨也掉出末影之眼）。
+ *  改到 500 段之后的第一个空号 427；ext 方块段 590+ 保持不动（改方块段会破坏已存在的存档区块编辑）。 */
+export const IT_ENDER_EYE = 427;
 /** 物品判据：注册表成员判定（旧实现是 `id >= 100` 的数值粗判，D433 物品段迁到 500-583 后
  *  100-183 让位给方块，粗判会把方块误判成物品，故改为查 ITEMS）。 */
 export const isItem = (id: number): boolean => ITEMS[id] !== undefined;
@@ -1039,6 +1048,22 @@ BLOCKS[LANTERN] = {
   name: '灯笼', en: 'Lantern',
   tiles: [177, 177, 177, 177, 177, 177], drop: LANTERN, hard: 3.5,
 };
+/* —— 红石 V（D613）：阳光探测器 / 目标方块 / 活塞（ext 旁表；tile 178-184）——
+ * 探测器官方硬度 0.2（斧最快）、目标方块 0.5（锄最快）、活塞 1.5（镐）。
+ * 活塞/粘性活塞的 6 朝向 × 开关态各自注册（tiles 供背包图标与粒子取色）。 */
+BLOCKS[DAYLIGHT_SENSOR] = { name: '阳光探测器', en: 'Daylight Detector', tiles: [178, 179, 179, 179, 179, 179], drop: DAYLIGHT_SENSOR, hard: 0.2 };
+BLOCKS[DAYLIGHT_SENSOR_ON] = { name: '阳光探测器', en: 'Daylight Detector', tiles: [178, 179, 179, 179, 179, 179], drop: DAYLIGHT_SENSOR, hard: 0.2 };
+BLOCKS[DAYLIGHT_SENSOR_INV] = { name: '阳光探测器（反相）', en: 'Daylight Detector (Inverted)', tiles: [178, 179, 179, 179, 179, 179], drop: DAYLIGHT_SENSOR, hard: 0.2 };
+BLOCKS[DAYLIGHT_SENSOR_INV_ON] = { name: '阳光探测器（反相）', en: 'Daylight Detector (Inverted)', tiles: [178, 179, 179, 179, 179, 179], drop: DAYLIGHT_SENSOR, hard: 0.2 };
+BLOCKS[TARGET_BLOCK] = { name: '目标方块', en: 'Target', tiles: [181, 181, 180, 180, 180, 180], drop: TARGET_BLOCK, hard: 0.5 };
+BLOCKS[TARGET_BLOCK_ON] = { name: '目标方块', en: 'Target', tiles: [181, 181, 180, 180, 180, 180], drop: TARGET_BLOCK, hard: 0.5 };
+for (let d = 0; d < 6; d++) {
+  BLOCKS[pistonId(d, false, false)] = { name: '活塞', en: 'Piston', tiles: [186, 186, 185, 185, 185, 185], drop: PISTON_BASE, hard: 1.5 };
+  BLOCKS[pistonId(d, true, false)] = { name: '活塞', en: 'Piston', tiles: [186, 186, 185, 185, 185, 185], drop: PISTON_BASE, hard: 1.5 };
+  BLOCKS[pistonId(d, false, true)] = { name: '粘性活塞', en: 'Sticky Piston', tiles: [186, 186, 185, 185, 185, 185], drop: STICKY_PISTON_BASE, hard: 1.5 };
+  BLOCKS[pistonId(d, true, true)] = { name: '粘性活塞', en: 'Sticky Piston', tiles: [186, 186, 185, 185, 185, 185], drop: STICKY_PISTON_BASE, hard: 1.5 };
+  BLOCKS[pistonHeadId(d)] = { name: '活塞头', en: 'Piston Head', tiles: [184, 184, 184, 184, 184, 184], drop: 0, hard: 1.5 };
+}
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。
 for (let m = 0; m <= 7; m++) {

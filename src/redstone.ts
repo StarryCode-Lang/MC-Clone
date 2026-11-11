@@ -11,8 +11,10 @@ import {
   isComparator, comparatorDir, comparatorSubtract, comparatorId,
   isChest, isFurnace, BREWING_STAND, maxStackFor, isFrame,
   isDispenser, isDropper,
+  isPiston, pistonDir, PISTON_DIRS,
 } from './blocks';
 import { getBlock, setBlock } from './world';
+import type { RsCell } from './redstone_rules';
 import { igniteTnt } from './tnt';
 import { playNoteBlock } from './notes';
 import { achvIronDoor } from './achievements';
@@ -139,19 +141,33 @@ function containerFillAt(x: number, y: number, z: number): number {
   return -1;
 }
 
+/** 红石 V（D613）运行时钩子：模拟电源强度（探测器/目标方块）与活塞供能通知。
+ *  经 globalThis 注入（redstone_ext.ts 注册），避免把渲染链拉进契约桩。 */
+type AnalogHook = (x: number, y: number, z: number, t: number) => number;
+type PistonHook = (x: number, y: number, z: number, powered: boolean) => void;
+const g = globalThis as { __mcAnalogLevel?: AnalogHook; __mcNotifyPistonPower?: PistonHook };
+const analogSource = (c: RsCell): number => (g.__mcAnalogLevel ? g.__mcAnalogLevel(c.x, c.y, c.z, c.t) : 0);
+
 /** 重算单个网络（最多 MAX_PASSES 轮，直到火把/灯状态稳定）。返回是否发生变化。 */
 function recomputeAt(sx: number, sy: number, sz: number): boolean {
   if (applying) return false;
   applying = true;
   let changed = false;
   let unstable = false;
+  /** 最后一轮的网元快照：消费者（发射器/漏斗/活塞）在循环外统一通知——
+   *  否则「只有供能变化、没有任何方块状态变更」的网络（如红石块直接给活塞供电）
+   *  会在 `if (!changes.length) break` 处提前退出，消费者永远收不到通知。 */
+  let lastCells: readonly RsCell[] = [];
+  let lastPower: ReadonlyMap<number, number> = new Map();
+  let lastCompOut: ReadonlyMap<number, number> = new Map();
   try {
     for (let pass = 0; pass < MAX_PASSES; pass++) {
       redstoneStats.passes++;
       unstable = false;
       const cells = collectNetwork(getBlock, sx, sy, sz);
       if (!cells.length) break;
-      const { power, compOut } = computeAnalog(getBlock, cells, containerFillAt);
+      const { power, compOut } = computeAnalog(getBlock, cells, containerFillAt, analogSource);
+      lastCells = cells; lastPower = power; lastCompOut = compOut;
       // 背面是可读容器的比较器 → 登记轮询（容器内容变化无方块更新事件）
       for (const c of cells) {
         if (!isComparator(c.t)) continue;
@@ -213,18 +229,25 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
           }
         }
       }
-      // 发射器/投掷器边沿检测（D444）：网络邻接的发射器按供能态边沿触发（上升沿 → 发射一次）
-      for (const c of cells) {
-        for (const [dx, dy, dz] of NEIGHBORS) {
-          const nx = c.x + dx, ny = c.y + dy, nz = c.z + dz;
-          const nb = getBlock(nx, ny, nz);
-          if (isDispenser(nb) || isDropper(nb)) {
-            notifyDispenserPower(nx, ny, nz, nb, blockPowered(getBlock, power, nx, ny, nz, null, compOut));
-          } else if (nb === 181) {
-            notifyHopperPower(nx, ny, nz, blockPowered(getBlock, power, nx, ny, nz, null, compOut)); // 漏斗供能锁定（D448）
-          }
-        }
+    }
+    // 消费者通知（D444/D448/D613）：放在状态机循环之外——只有供能变化、没有任何方块状态变更的
+    // 网络（红石块直接给活塞/发射器供电）不会进入上面的 changes 分支，循环内通知会漏掉。
+    // 三者都是边沿/电平语义（notifyDispenserPower 内部做上升沿判定），重复调用安全。
+    const consider = (nx: number, ny: number, nz: number) => {
+      const nb = getBlock(nx, ny, nz);
+      if (isDispenser(nb) || isDropper(nb)) {
+        notifyDispenserPower(nx, ny, nz, nb, blockPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut));
+      } else if (nb === 181) {
+        notifyHopperPower(nx, ny, nz, blockPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut)); // 漏斗供能锁定（D448）
+      } else if (isPiston(nb)) {
+        // 活塞（D613）：除头部方向外任意面可充能（官方）；供能变化 → 运行时排队伸缩
+        const [hdx, hdy, hdz] = PISTON_DIRS[pistonDir(nb)] ?? PISTON_DIRS[0];
+        g.__mcNotifyPistonPower?.(nx, ny, nz, blockPowered(getBlock, lastPower, nx, ny, nz, [nx + hdx, ny + hdy, nz + hdz], lastCompOut));
       }
+    };
+    for (const c of lastCells) {
+      consider(c.x, c.y, c.z); // 断电后网络里可能只剩消费者自身（红石块被挖掉）
+      for (const [dx, dy, dz] of NEIGHBORS) consider(c.x + dx, c.y + dy, c.z + dz);
     }
   } finally {
     applying = false;
@@ -271,7 +294,7 @@ export function updateRedstone(dt: number): void {
       const t = getBlock(x, y, z);
       if (!isRepeater(t)) continue;
       const cells = collectNetwork(getBlock, x, y, z);
-      const { power, compOut } = computeAnalog(getBlock, cells, containerFillAt);
+      const { power, compOut } = computeAnalog(getBlock, cells, containerFillAt, analogSource);
       const want = repeaterId(repeaterDir(t), repeaterDelay(t), repeaterInputPowered(getBlock, power, x, y, z, t, compOut));
       if (want !== t) { setBlock(x, y, z, want); redstoneStats.changes++; pending.add(k); }
     }
@@ -285,7 +308,7 @@ export function updateRedstone(dt: number): void {
       const t = getBlock(x, y, z);
       if (!isComparator(t)) continue;
       const cells = collectNetwork(getBlock, x, y, z);
-      const { compOut } = computeAnalog(getBlock, cells, containerFillAt);
+      const { compOut } = computeAnalog(getBlock, cells, containerFillAt, analogSource);
       const want = comparatorId(comparatorDir(t), comparatorSubtract(t), (compOut.get(k) || 0) > 0);
       if (want !== t) { setBlock(x, y, z, want); redstoneStats.changes++; pending.add(k); }
     }

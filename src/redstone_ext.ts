@@ -1,0 +1,399 @@
+/* 我的世界 — 网页版
+ * 红石 V（D613）运行时：扩展方块段的阳光探测器 / 目标方块 / 活塞的渲染与状态机。
+ * 纯规则（信号曲线 / 命中强度 / 推动规划）在 redstone_ext_rules.ts（零 world 依赖，契约可测）。
+ *
+ * 为什么走 ext 旁表：u8 方块号段 0-255 在 R15 已用满，活塞 6 朝向 × 开关态 + 活塞头 6 朝向
+ * 至少需要 36 个 ID（D463 起 >255 的方块统一走 Chunk.ext 旁表 + 专用池化渲染）。
+ * 渲染与画/箱盖同型：独立小网格（不进区块贪心网格/光照/wasm），共享图集与地形光照曲线
+ * （matFurniture + shade/skyl/blockl 顶点属性），因此昼夜与火把亮度与地形一致。
+ *
+ * 模拟强度（0-15）不落在方块 ID 上：由本模块的运行时表按「世界时间 + 天气」或「命中点」重算，
+ * 供 redstone.ts 的线 BFS 取种子（官方 Daylight Detector/Target 都是模拟电源）。
+ */
+import * as THREE from 'three';
+import {
+  AIR, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
+  isTargetBlock, TARGET_BLOCK, TARGET_BLOCK_ON, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId,
+  isPistonHead, pistonHeadDir, pistonHeadId, PISTON_DIRS,
+  isPane, isBars, isLantern, isAmethystBlock, isCherryLog, isCherryLeaves, isRailFamily,
+} from './blocks';
+import { getBlock, setBlock, chunks } from './world';
+import { scene } from './render';
+import { atlasTex } from './atlas';
+import { tileUV } from './tileuv';
+import { matFurniture } from './mesher_materials';
+import { getLightRaw } from './lighting';
+import { LC_T } from './blocks';
+import { dayTime, H } from './config';
+import { weather } from './weather';
+import { markSaveDirty } from './savedata';
+import {
+  daylightLevel, daylightInvertedLevel, targetLevelFromHit, pistonPlan, stickyPullTarget,
+} from './redstone_ext_rules';
+
+export const redstoneExtStats = { sensors: 0, targets: 0, pistons: 0, extends: 0, retracts: 0, blocked: 0, pulses: 0 };
+(globalThis as { __mcRedstoneExt?: unknown }).__mcRedstoneExt = redstoneExtStats;
+
+/** 目标方块命中脉冲时长（官方：箭/三叉戟 20 刻 = 1s）。 */
+const TARGET_PULSE_SECONDS = 1.0;
+/** 活塞伸缩延迟（官方 2 游戏刻 = 0.1s）。 */
+const PISTON_DELAY_SECONDS = 0.1;
+/** 对账节拍（0.25s）：ext 表稀疏，代价与已放置的扩展方块数同阶。 */
+const SWEEP_SECONDS = 0.25;
+
+/* ============================================================
+   几何：6 面盒（顺序 = 顶 / 底 / +x / -x / +z / -z，与 BLOCKS.tiles 一致）
+============================================================ */
+type FaceTiles = readonly [number, number, number, number, number, number];
+const FACE_SHADE = [1.0, 0.5, 0.62, 0.62, 0.8, 0.8] as const;
+/** 每个面法线对应的 4 个角（局部 -0.5..0.5，y 以格底为 0）。 */
+const FACE_CORNERS: ReadonlyArray<ReadonlyArray<readonly [number, number, number]>> = [
+  [[-0.5, 1, -0.5], [-0.5, 1, 0.5], [0.5, 1, 0.5], [0.5, 1, -0.5]],       // 顶
+  [[-0.5, 0, -0.5], [0.5, 0, -0.5], [0.5, 0, 0.5], [-0.5, 0, 0.5]],       // 底
+  [[0.5, 0, 0.5], [0.5, 0, -0.5], [0.5, 1, -0.5], [0.5, 1, 0.5]],         // +x
+  [[-0.5, 0, -0.5], [-0.5, 0, 0.5], [-0.5, 1, 0.5], [-0.5, 1, -0.5]],     // -x
+  [[-0.5, 0, 0.5], [0.5, 0, 0.5], [0.5, 1, 0.5], [-0.5, 1, 0.5]],         // +z
+  [[0.5, 0, -0.5], [-0.5, 0, -0.5], [-0.5, 1, -0.5], [0.5, 1, -0.5]],     // -z
+];
+
+interface BoxOpts {
+  /** 局部 y 范围（默认整格 0..1）。 */
+  y0?: number; y1?: number;
+  /** 局部 x/z 范围（默认 -0.5..0.5）。 */
+  x0?: number; x1?: number; z0?: number; z1?: number;
+  sky?: number; blk?: number;
+}
+
+/** 生成一个带图集 UV / 面明暗 / 光照属性的盒体几何（家具材质所需顶点属性）。 */
+function boxGeo(tiles: FaceTiles, o: BoxOpts = {}): THREE.BufferGeometry {
+  const x0 = o.x0 ?? -0.5, x1 = o.x1 ?? 0.5, y0 = o.y0 ?? 0, y1 = o.y1 ?? 1, z0 = o.z0 ?? -0.5, z1 = o.z1 ?? 0.5;
+  const sky = o.sky ?? 1, blk = o.blk ?? 0;
+  const pos: number[] = [], uv: number[] = [], shade: number[] = [], skyl: number[] = [], blockl: number[] = [], ind: number[] = [];
+  for (let f = 0; f < 6; f++) {
+    const [u0, v0, u1, v1] = tileUV(tiles[f]);
+    const vi = pos.length / 3;
+    for (const c of FACE_CORNERS[f]) {
+      pos.push(c[0] < 0 ? x0 : x1, c[1] < 0.5 ? y0 : y1, c[2] < 0 ? z0 : z1);
+      skyl.push(sky); blockl.push(blk);
+      shade.push(FACE_SHADE[f]);
+    }
+    uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+    ind.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('shade', new THREE.Float32BufferAttribute(shade, 1));
+  g.setAttribute('skyl', new THREE.Float32BufferAttribute(skyl, 1));
+  g.setAttribute('blockl', new THREE.Float32BufferAttribute(blockl, 1));
+  g.setIndex(ind);
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** 活塞某朝向的 6 面贴图：正面（朝向 dir）用活塞面/粘液面，其余用侧/顶贴图。 */
+function pistonTiles(dir: number, sticky: boolean): FaceTiles {
+  const face = sticky ? 183 : 182;
+  const t: [number, number, number, number, number, number] = [186, 186, 185, 185, 185, 185];
+  const faceIdx = dir === 0 ? 2 : dir === 1 ? 3 : dir === 2 ? 0 : dir === 3 ? 1 : dir === 4 ? 4 : 5;
+  t[faceIdx] = face;
+  return t;
+}
+
+/* ============================================================
+   渲染池
+============================================================ */
+const meshes = new Map<string, THREE.Mesh>();
+/** 网格对应的方块 ID（用于判断是否需要重建几何：活塞伸缩/探测器开关会换 ID）。 */
+const meshTypes = new Map<string, number>();
+const pool: THREE.Mesh[] = [];
+const cellKey = (x: number, y: number, z: number) => x + ',' + y + ',' + z;
+
+/** 该方块 ID 对应的几何（不属于本模块的方块返回 null）。 */
+function blockGeoFor(t: number): THREE.BufferGeometry | null {
+  if (isDaylightSensor(t)) return boxGeo([178, 179, 179, 179, 179, 179], { y0: 0, y1: 0.375 });
+  if (isTargetBlock(t)) return boxGeo([181, 181, 180, 180, 180, 180]);
+  if (isPiston(t)) return boxGeo(pistonTiles(pistonDir(t), isStickyPiston(t)));
+  if (isPistonHead(t)) {
+    const d = pistonHeadDir(t);
+    const near = d === 0 ? { x0: -0.5, x1: -0.25 } : d === 1 ? { x0: 0.25, x1: 0.5 }
+      : d === 2 ? { y0: 0, y1: 0.25 } : d === 3 ? { y0: 0.75, y1: 1 }
+        : d === 4 ? { z0: -0.5, z1: -0.25 } : { z0: 0.25, z1: 0.5 };
+    return boxGeo([184, 184, 184, 184, 184, 184], near);
+  }
+  return null;
+}
+
+function acquire(key: string, geo: THREE.BufferGeometry, x: number, y: number, z: number): THREE.Mesh {
+  const m = pool.pop() ?? new THREE.Mesh(geo, matFurniture);
+  m.geometry = geo;
+  m.position.set(x + 0.5, y, z + 0.5);
+  m.renderOrder = 2;
+  m.frustumCulled = false;
+  scene.add(m);
+  meshes.set(key, m);
+  return m;
+}
+
+/** 按当前光照刷新一个网格的 skyl/blockl（0.8^(15-l) 曲线，与地形一致）。 */
+function applyLight(geo: THREE.BufferGeometry, x: number, y: number, z: number): void {
+  const raw = getLightRaw(x, y, z);
+  const sky = LC_T[raw >> 4], blk = LC_T[raw & 15];
+  const sa = geo.getAttribute('skyl') as THREE.BufferAttribute;
+  const ba = geo.getAttribute('blockl') as THREE.BufferAttribute;
+  let dirty = false;
+  for (let i = 0; i < sa.count; i++) {
+    if (sa.getX(i) !== sky) { sa.setX(i, sky); dirty = true; }
+    if (ba.getX(i) !== blk) { ba.setX(i, blk); dirty = true; }
+  }
+  if (dirty) { sa.needsUpdate = true; ba.needsUpdate = true; }
+}
+
+function releaseAll(): void {
+  for (const [, m] of meshes) { scene.remove(m); m.geometry.dispose(); pool.push(m); }
+  meshes.clear();
+  meshTypes.clear();
+}
+
+/* ============================================================
+   状态表
+============================================================ */
+/** 阳光探测器当前模拟强度（0-15），键 = 世界坐标。 */
+const sensorLevels = new Map<string, number>();
+/** 目标方块命中强度与到期时刻。 */
+const targetPulses = new Map<string, { level: number; due: number }>();
+/** 活塞待执行动作（延迟 0.1s，官方 2 游戏刻）。 */
+const pistonQueue = new Map<string, { powered: boolean; due: number }>();
+/** 时钟（秒）。 */
+let clock = 0;
+let sweepT = 0;
+
+/* ============================================================
+   对外：模拟强度 / 命中 / 供能
+============================================================ */
+/** 供 redstone.ts 的线 BFS 取种子：该格作为电源时的模拟强度（0 = 非模拟电源）。 */
+export function analogLevelAt(x: number, y: number, z: number, t: number): number {
+  const k = cellKey(x, y, z);
+  if (isDaylightSensor(t)) return sensorLevels.get(k) ?? 0;
+  if (t === TARGET_BLOCK_ON) return targetPulses.get(k)?.level ?? 15;
+  return 0;
+}
+
+/** 弹射物命中目标方块（lx/ly/lz = 命中点相对方块中心的偏移，各轴 -0.5..0.5）。
+ *  官方：箭/三叉戟持续 20 刻（1s），强度按命中点距中心的距离 1-15。
+ *  命中点落在方块表面 → 法线轴偏移恒为 ±0.5，先按最大轴归一化掉，再取面内距离。 */
+export function hitTargetBlock(x: number, y: number, z: number, lx: number, ly: number, lz: number): boolean {
+  const t = getBlock(x, y, z);
+  if (!isTargetBlock(t)) return false;
+  const ax = Math.abs(lx), ay = Math.abs(ly), az = Math.abs(lz);
+  let fx = lx, fy = ly, fz = lz;
+  if (ax >= ay && ax >= az) fx = 0; else if (ay >= az) fy = 0; else fz = 0;
+  const level = targetLevelFromHit(fx, fy, fz);
+  const k = cellKey(x, y, z);
+  targetPulses.set(k, { level, due: clock + TARGET_PULSE_SECONDS });
+  if (t !== TARGET_BLOCK_ON) setBlock(x, y, z, TARGET_BLOCK_ON);
+  redstoneExtStats.pulses++;
+  return true;
+}
+
+/** redstone.ts 在每次网络重算后调用：活塞按供能态排队伸缩（延迟 0.1s）。 */
+export function notifyPistonPower(x: number, y: number, z: number, powered: boolean): void {
+  const t = getBlock(x, y, z);
+  if (!isPiston(t)) return;
+  if (pistonExtended(t) === powered) return;
+  pistonQueue.set(cellKey(x, y, z), { powered, due: clock + PISTON_DELAY_SECONDS });
+}
+
+/** 右键阳光探测器：普通 ⇄ 反相（官方「use 键切换」）。 */
+export function toggleDaylightSensor(x: number, y: number, z: number): boolean {
+  const t = getBlock(x, y, z);
+  if (!isDaylightSensor(t)) return false;
+  setBlock(x, y, z, sensorToggleInverted(t));
+  refreshSensor(x, y, z); // 立刻按新模式重算（官方：切换时即时更新一次信号）
+  return true;
+}
+
+/* ============================================================
+   状态机：探测器 / 目标脉冲 / 活塞
+============================================================ */
+function updateSensors(): void {
+  const rain = weather === 'rain' || weather === 'snow';
+  for (const c of chunks.values()) {
+    const ex = c.ext;
+    if (!ex) continue;
+    for (const [i, t] of ex) {
+      if (!isDaylightSensor(t)) continue;
+      const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
+      const wx = c.cx * 16 + lx, wz = c.cz * 16 + lz;
+      const k = cellKey(wx, y, wz);
+      const level = sensorInverted(t) ? daylightInvertedLevel(dayTime, rain) : daylightLevel(dayTime, rain);
+      sensorLevels.set(k, level);
+      const want = sensorOf(t, level > 0);
+      if (want !== t) setBlock(wx, y, wz, want); // setBlock → notifyRedstone → 网络重算
+    }
+  }
+  redstoneExtStats.sensors = sensorLevels.size;
+}
+
+/** 单个探测器立刻重算（右键切反相后不等 0.25s 节拍）。 */
+function refreshSensor(x: number, y: number, z: number): void {
+  const t = getBlock(x, y, z);
+  if (!isDaylightSensor(t)) return;
+  const rain = weather === 'rain' || weather === 'snow';
+  const level = sensorInverted(t) ? daylightInvertedLevel(dayTime, rain) : daylightLevel(dayTime, rain);
+  sensorLevels.set(cellKey(x, y, z), level);
+  const want = sensorOf(t, level > 0);
+  if (want !== t) setBlock(x, y, z, want);
+}
+
+function updateTargets(): void {
+  for (const [k, p] of targetPulses) {
+    if (clock < p.due) continue;
+    targetPulses.delete(k);
+    const [x, y, z] = k.split(',').map(Number);
+    if (getBlock(x, y, z) === TARGET_BLOCK_ON) setBlock(x, y, z, TARGET_BLOCK);
+  }
+  redstoneExtStats.targets = targetPulses.size;
+}
+
+/** 活塞伸出：先规划（任一格不可推则整体不伸出），再从远端向近端搬方块，最后放头。 */
+function extendPiston(x: number, y: number, z: number, t: number): void {
+  const dir = pistonDir(t);
+  const plan = pistonPlan(getBlock, x, y, z, dir, H);
+  if (!plan.ok) { redstoneExtStats.blocked++; return; }
+  for (let i = plan.chain.length - 1; i >= 0; i--) {
+    const mv = plan.chain[i];
+    setBlock(mv.to[0], mv.to[1], mv.to[2], mv.t);
+  }
+  // 近端那一格（原第一格）清空 → 放活塞头
+  const [hx, hy, hz] = plan.head;
+  setBlock(hx, hy, hz, pistonHeadId(dir));
+  setBlock(x, y, z, pistonId(dir, true, isStickyPiston(t)));
+  redstoneExtStats.extends++;
+  markSaveDirty();
+}
+
+/** 活塞收回：去头；粘性活塞把前方一格拉回。 */
+function retractPiston(x: number, y: number, z: number, t: number): void {
+  const dir = pistonDir(t);
+  const [dx, dy, dz] = PISTON_DIRS[dir] ?? PISTON_DIRS[0];
+  const hx = x + dx, hy = y + dy, hz = z + dz;
+  if (isPistonHead(getBlock(hx, hy, hz))) {
+    if (isStickyPiston(t)) {
+      const pull = stickyPullTarget(getBlock, x, y, z, dir);
+      if (pull) {
+        setBlock(pull.from[0], pull.from[1], pull.from[2], AIR);
+        setBlock(hx, hy, hz, pull.t);
+        setBlock(x, y, z, pistonId(dir, false, true));
+        redstoneExtStats.retracts++;
+        markSaveDirty();
+        return;
+      }
+    }
+    setBlock(hx, hy, hz, AIR);
+  }
+  setBlock(x, y, z, pistonId(dir, false, isStickyPiston(t)));
+  redstoneExtStats.retracts++;
+  markSaveDirty();
+}
+
+function updatePistons(): void {
+  if (!pistonQueue.size) return;
+  for (const [k, job] of pistonQueue) {
+    if (clock < job.due) continue;
+    pistonQueue.delete(k);
+    const [x, y, z] = k.split(',').map(Number);
+    const t = getBlock(x, y, z);
+    if (!isPiston(t)) continue;
+    if (job.powered && !pistonExtended(t)) extendPiston(x, y, z, t);
+    else if (!job.powered && pistonExtended(t)) retractPiston(x, y, z, t);
+  }
+}
+
+/* ============================================================
+   渲染对账
+============================================================ */
+function syncSweep(): void {
+  const want = new Set<string>();
+  const repairs: Array<[number, number, number, number]> = [];
+  let pistons = 0;
+  for (const c of chunks.values()) {
+    const ex = c.ext;
+    if (!ex) continue;
+    for (const [i, t] of ex) {
+      if (isAmethystBlock(t) || isCherryLog(t) || isCherryLeaves(t) || isRailFamily(t) || isPane(t) || isBars(t) || isLantern(t)) continue;
+      const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
+      const wx = c.cx * 16 + lx, wz = c.cz * 16 + lz;
+      const k = cellKey(wx, y, wz);
+      if (isPiston(t)) {
+        pistons++;
+        // 自愈：活塞头被挖掉/被替换 → 活塞回到未伸出态（否则永远卡在伸出）
+        if (pistonExtended(t)) {
+          const [dx, dy, dz] = PISTON_DIRS[pistonDir(t)] ?? PISTON_DIRS[0];
+          if (!isPistonHead(getBlock(wx + dx, y + dy, wz + dz))) repairs.push([wx, y, wz, t]);
+        }
+      }
+      const cur = meshes.get(k);
+      if (cur && meshTypes.get(k) === t) { applyLight(cur.geometry, wx, y, wz); want.add(k); continue; }
+      const geo = blockGeoFor(t);
+      if (!geo) continue;
+      want.add(k);
+      if (cur) {
+        // 同格方块状态变了（活塞伸缩 / 探测器开关 / 目标命中）：换几何、保留网格实例
+        cur.geometry.dispose();
+        cur.geometry = geo;
+        meshTypes.set(k, t);
+        applyLight(geo, wx, y, wz);
+        continue;
+      }
+      applyLight(geo, wx, y, wz);
+      acquire(k, geo, wx, y, wz);
+      meshTypes.set(k, t);
+    }
+  }
+  for (const [k, m] of meshes) {
+    if (want.has(k)) continue;
+    scene.remove(m);
+    m.geometry.dispose();
+    pool.push(m);
+    meshes.delete(k);
+    meshTypes.delete(k);
+  }
+  redstoneExtStats.pistons = pistons;
+  // 自愈落盘放在遍历之后（避免在 ext Map 迭代中增删条目）
+  for (const [x, y, z, t] of repairs) setBlock(x, y, z, pistonId(pistonDir(t), false, isStickyPiston(t)));
+}
+
+/** 每帧推进（暂停时不调用）：计时 → 状态机 → 0.25s 渲染对账。 */
+export function updateRedstoneExt(dt: number): void {
+  clock += dt;
+  updateTargets();
+  updatePistons();
+  sweepT -= dt;
+  if (sweepT > 0) return;
+  sweepT = SWEEP_SECONDS;
+  updateSensors();
+  syncSweep();
+}
+
+/** 测试隔离：清空渲染池与运行时表（不影响世界数据）。 */
+export function resetRedstoneExtRuntime(): void {
+  releaseAll();
+  sensorLevels.clear();
+  targetPulses.clear();
+  pistonQueue.clear();
+  clock = 0;
+  sweepT = 0;
+}
+
+/** 诊断：当前渲染网格数与状态表规模。 */
+export function redstoneExtState() {
+  return { meshes: meshes.size, sensors: sensorLevels.size, targets: targetPulses.size, queued: pistonQueue.size };
+}
+
+/* 供 redstone.ts 经 globalThis 钩子调用（避免 redstone → redstone_ext → render 的直连 import
+ * 把渲染链拉进契约桩；同 chest/showToast、minecart 的既有约定）。 */
+(globalThis as { __mcAnalogLevel?: unknown }).__mcAnalogLevel = analogLevelAt;
+(globalThis as { __mcNotifyPistonPower?: unknown }).__mcNotifyPistonPower = notifyPistonPower;
+
+void sensorLit;

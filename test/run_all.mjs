@@ -27,6 +27,7 @@ const parallelSteps = [
   ['水位与箱子契约（Day7）', 'node', ['test/contracts/water_chest.ts']],
   ['染料与羊契约（Day9）', 'node', ['test/contracts/dye_sheep.ts']],
   ['红石契约（Day11）', 'node', ['test/contracts/redstone.ts']],
+  ['红石 V 契约（D613：探测器/目标方块/活塞）', 'node', ['test/contracts/redstone_ext.ts']],
   ['村民交易契约（Day13）', 'node', ['test/contracts/trading.ts']],
   ['战斗保护附魔契约（Day15+24）', 'node', ['test/contracts/enchant_combat.ts']],
   ['苦力怕契约（Day14）', 'node', ['test/contracts/creeper.ts']],

@@ -93,11 +93,16 @@ export function collectNetwork(get: RsGet, sx: number, sy: number, sz: number, l
   return out;
 }
 
+/** 模拟电源回调（红石 V，D613）：给定元件格返回 0-15 的模拟强度，0 = 非模拟电源。
+ *  由运行时注入（阳光探测器 / 目标方块），纯规则层零 world 依赖。 */
+export type AnalogSource = (c: RsCell) => number;
+
 /** 红石线强度 BFS：电源 15 → 相邻线 15，之后每格 −1，最低 1（官方衰减规则）。
  *  seeds 用于比较器输出注入（D434）：比较器正面朝向的线以其计算强度为种子（官方「输出端
- *  的线获得比较器的模拟强度」）。 */
+ *  的线获得比较器的模拟强度」）。
+ *  analog（D613）：模拟电源（探测器/目标方块）以自身强度作为种子，而非恒 15。 */
 export function computeWirePower(get: RsGet, cells: readonly RsCell[],
-  seeds?: ReadonlyArray<{ k: number; level: number }>): Map<number, number> {
+  seeds?: ReadonlyArray<{ k: number; level: number }>, analog?: AnalogSource): Map<number, number> {
   const wire = new Set<number>();
   for (const c of cells) if (isRedstoneWire(c.t)) wire.add(c.k);
   const power = new Map<number, number>();
@@ -112,10 +117,12 @@ export function computeWirePower(get: RsGet, cells: readonly RsCell[],
       if (fk >= 0 && wire.has(fk)) queue.push({ k: fk, level: WIRE_MAX });
       continue;
     }
-    if (rsSourcePower(c.t) <= 0) continue;
+    const src = rsSourcePower(c.t);
+    if (src <= 0) continue;
+    const level = analog ? Math.max(1, Math.min(WIRE_MAX, analog(c) || src)) : WIRE_MAX;
     for (const [dx, dy, dz] of NEIGHBORS) {
       const nk = rsKey(c.x + dx, c.y + dy, c.z + dz);
-      if (nk >= 0 && wire.has(nk)) queue.push({ k: nk, level: WIRE_MAX });
+      if (nk >= 0 && wire.has(nk)) queue.push({ k: nk, level });
     }
   }
   if (seeds) for (const s of seeds) if (wire.has(s.k)) queue.push(s);
@@ -233,8 +240,8 @@ export function computeComparatorOutputs(get: RsGet, power: ReadonlyMap<number, 
 }
 export interface AnalogResult { power: Map<number, number>; compOut: Map<number, number> }
 /** 模拟强度全量计算：线 BFS + 比较器迭代注入（最多 MAX_PASSES 轮至收敛）。 */
-export function computeAnalog(get: RsGet, cells: readonly RsCell[], fill?: ComparatorFill | null): AnalogResult {
-  let power = computeWirePower(get, cells);
+export function computeAnalog(get: RsGet, cells: readonly RsCell[], fill?: ComparatorFill | null, analog?: AnalogSource): AnalogResult {
+  let power = computeWirePower(get, cells, undefined, analog);
   const compCells = cells.filter(c => isComparator(c.t));
   const compOut = new Map<number, number>();
   if (!compCells.length) return { power, compOut };
@@ -252,7 +259,7 @@ export function computeAnalog(get: RsGet, cells: readonly RsCell[], fill?: Compa
     if (same) for (const [k, v] of next) if (compOut.get(k) !== v) { same = false; break; }
     compOut.clear();
     for (const [k, v] of next) compOut.set(k, v);
-    if (seeds.length) power = computeWirePower(get, cells, seeds);
+    if (seeds.length) power = computeWirePower(get, cells, seeds, analog);
     if (same) break;
   }
   return { power, compOut };

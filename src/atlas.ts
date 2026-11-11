@@ -822,6 +822,22 @@ export const tileAvg: number[] = []; // average color per tile for particles
     const bloom = hash2(x, y, 9011) < 0.3 ? 22 : 0;
     return cl2([244 + bloom * 0.3, 184 + bloom, 208 + bloom * 0.4], n);
   });
+  /* —— R20（D588）锻造台（178 灰铁面 + 哈默图标）/ 末地传送门框架（179 石绿框 + 中心绿眼）—— */
+  paintTile(178, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const edge = x === 0 || y === 0 || x === 15 || y === 15;
+    if (edge) return cl2([64, 64, 68], n);
+    const dark = y < 4 ? 18 : 0; // 顶部暗带（锻造面）
+    return cl2([100 + dark, 100 + dark, 106 + dark], n);
+  });
+  paintTile(179, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const frame = x < 2 || x > 13 || y < 2 || y > 13;
+    if (frame) return cl2([92, 116, 92], n); // 石绿框
+    const eye = x >= 5 && x <= 10 && y >= 5 && y <= 10;
+    if (eye) return cl2([28, 80, 52], n); // 绿眼
+    return cl2([116, 140, 116], n);
+  });
   /* —— D532 紫水晶块（174）：紫底 + 层状晶面 —— */
   paintTile(174, (x, y, R) => {
     const n = (R() - 0.5) * 18;
@@ -900,6 +916,82 @@ export const tileAvg: number[] = []; // average color per tile for particles
   });
   for (let s = 0; s < 4; s++) stemTile(111 + s, s, [70, 130, 52], [172, 150, 60]);  // 西瓜茎
   for (let s = 0; s < 4; s++) stemTile(115 + s, s, [84, 124, 54], [180, 144, 66]);  // 南瓜茎
+
+  /* —— 红石 V（D613）：177 灯笼补绘 / 178-184 探测器·目标方块·活塞 ——
+   * 177 灯笼在 R19 注册了贴图槽位却从未绘制（渲染为全透明），本批补齐（视觉缺陷修复）。 */
+  paintTile(177, (x, y, R) => {
+    // 灯笼：深铁框 + 暖黄灯芯（官方 Lantern 为铁笼内火光）
+    const n = (R() - 0.5) * 12;
+    const frame = x <= 1 || x >= 14 || y <= 1 || y >= 14 || (x === 7 || x === 8) && y > 2 && y < 13;
+    if (frame) return cl2([54, 50, 46], n);
+    const glow = y < 4 ? 0.72 : 1;                       // 顶部略暗（铁盖阴影）
+    return cl2([236 * glow, 196 * glow, 96 * glow], n * 0.6);
+  });
+  paintTile(178, (x, y, R) => {
+    // 阳光探测器顶面：蓝黑太阳能板 + 分格亮线（官方 Daylight Detector 顶面为蓝色电池板）
+    const n = (R() - 0.5) * 10;
+    if (x === 0 || y === 0 || x === 15 || y === 15) return cl2([44, 52, 74], n);
+    if (x % 5 === 0 || y % 5 === 0) return cl2([96, 130, 190], n * 0.5);
+    return cl2([32, 62, 128], n);
+  });
+  paintTile(179, (x, y, R) => {
+    // 探测器侧面：深石底座 + 顶缘一道电池板蓝边
+    const n = (R() - 0.5) * 14;
+    if (y <= 2) return cl2([38, 66, 132], n * 0.6);
+    if (y === 3) return cl2([86, 118, 172], n * 0.6);
+    return cl2([92, 90, 86], n);
+  });
+  const targetRing = (x: number, y: number, n: number): number[] => {
+    // 目标方块：同心环（官方 Target 为干草底 + 红白靶环）
+    const d = Math.hypot(x - 7.5, y - 7.5);
+    if (d > 6.6) return cl2([176, 148, 92], n);          // 干草外框
+    const band = Math.floor(d / 1.45) % 2;
+    return cl2(band ? [206, 74, 58] : [232, 226, 210], n);
+  };
+  paintTile(180, (x, y, R) => targetRing(x, y, (R() - 0.5) * 10));
+  paintTile(181, (x, y, R) => targetRing(x, y, (R() - 0.5) * 10));
+  paintTile(182, (x, y, R) => {
+    // 活塞正面：木板外框 + 深色推杆座（官方 Piston 正面中央为圆孔与推杆）
+    const n = (R() - 0.5) * 12;
+    const d = Math.hypot(x - 7.5, y - 7.5);
+    if (d < 2.2) return cl2([88, 78, 62], n * 0.5);
+    if (d < 4.2) return cl2([128, 112, 88], n * 0.6);
+    if (x <= 1 || y <= 1 || x >= 14 || y >= 14) return cl2([150, 132, 104], n * 0.6);
+    return cl2([176, 154, 120], n);
+  });
+  paintTile(183, (x, y, R) => {
+    // 粘性活塞正面：木框中央一块半透明感史莱姆（官方 Sticky Piston 为粘液面）
+    const n = (R() - 0.5) * 12;
+    const d = Math.hypot(x - 7.5, y - 7.5);
+    if (x <= 1 || y <= 1 || x >= 14 || y >= 14) return cl2([150, 132, 104], n * 0.6);
+    if (d < 5.6) {
+      const blob = hash2(x >> 1, y >> 1, 233) < 0.5 ? [118, 196, 96] : [146, 214, 118];
+      return cl2(blob, n * 0.7);
+    }
+    return cl2([168, 148, 116], n);
+  });
+  paintTile(184, (x, y, R) => {
+    // 活塞头：浅木推板 + 四边压深（官方 Piston Head 为木质推板）
+    const n = (R() - 0.5) * 10;
+    if (x <= 1 || y <= 1 || x >= 14 || y >= 14) return cl2([150, 132, 104], n * 0.6);
+    if (x === 2 || y === 2) return cl2([196, 176, 142], n * 0.5);
+    return cl2([180, 160, 126], n);
+  });
+  paintTile(185, (x, y, R) => {
+    // 活塞侧面：竖木纹 + 底部石座（官方活塞侧面上木下石）
+    const n = (R() - 0.5) * 10;
+    if (y >= 13) return cl2([122, 118, 112], n * 0.8);
+    const grain = (x * 5 + (y >> 2)) % 7 === 0;
+    return cl2(grain ? [162, 142, 110] : [176, 154, 120], n);
+  });
+  paintTile(186, (x, y, R) => {
+    // 活塞顶/底面：木板 + 四角铆钉
+    const n = (R() - 0.5) * 10;
+    const corner = (x <= 2 || x >= 13) && (y <= 2 || y >= 13);
+    if (corner) return cl2([128, 112, 88], n * 0.6);
+    const seam = y === 7 || y === 8;
+    return cl2(seam ? [156, 136, 106] : [176, 154, 120], n);
+  });
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风
