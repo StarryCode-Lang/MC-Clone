@@ -28,7 +28,7 @@ import {
   IT_RABBIT_RAW, IT_RABBIT_HIDE, IT_RABBIT_FOOT, IT_PHANTOM_MEMBRANE,
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
   IT_CROSSBOW, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET, IT_INK_SAC, IT_MINECART, IT_TOTEM, IT_EMERALD, IT_SWORD_I,
-  IT_COD, IT_SALMON, IT_PUFFERFISH, IT_TROPICAL_FISH,
+  IT_COD, IT_SALMON, IT_PUFFERFISH, IT_TROPICAL_FISH, IT_PEARL,
   IT_NETHER_WART, IT_BLAZE_POWDER, IT_COPPER_INGOT, IT_HONEY_BOTTLE, IT_SLIME_BALL, IT_ARMOR_STAND,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
   WOOL_LIME, WOOL_MAGENTA, WOOL_ORANGE, WOOL_PINK, WOOL_PURPLE, WOOL_RED, WOOL_WHITE, WOOL_YELLOW,
@@ -174,6 +174,7 @@ const MELEE_DAMAGE: Record<string, readonly [number, number, number]> = {
   slime: [2, 3, 4],       // R12-A 官方 Slime 大体近战（中体减半、小体 0——entities 分档钳制）
   vindicator: [5, 8, 12], // R13-B 官方 Vindicator 8/13/19.5 ×0.6 项目口径
   vex: [2.5, 5, 7.5],     // D497 官方 Vex：铁剑 2.5/5/7.5（/w/Vex 信息框）
+  enderman: [4, 7, 10.5], // D583 官方 Enderman：攻击 4.5/7/10.5（/w/Enderman 信息框）
   skeleton: [2, 2, 3],
   witch: [2.5, 3, 4.5], // 官方女巫近战与僵尸同表（/w/Witch 信息框）
   wolf: [3, 4, 6],      // 野生狼对玩家（/w/Wolf：简单 3 / 普通 4 / 困难 6；驯服狼固定 4 点见 entities）
@@ -339,6 +340,7 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
     case 'snowgolem': add(IT_SNOWBALL, 0, 2); break;               // 官方 0–2 雪球
     case 'boat': add(PLANKS, 5, 5, false); break;                  // 船被破坏掉 5 木板（官方）
     case 'evoker': add(IT_EMERALD, 0, 1, false); add(IT_TOTEM, 1, 1, false); break; // D493 官方 Evoker：绿宝石 0-1 + 不死图腾必掉
+    case 'enderman': add(IT_PEARL, 0, 1, false); break; // D583 官方 Enderman：0-1 末影珍珠
     case 'vex': add(IT_SWORD_I, 1, 1, false); break;               // D497 官方 Vex：玩家击杀掉铁剑（本项目不区分来源，边界）
     case 'cod': add(IT_COD, 1, 1, false); break;                   // D509 官方 Cod：1 鳕鱼（无受伤掉落边界）
     case 'salmon': add(IT_SALMON, 1, 1, false); break;             // D509 官方 Salmon：1 鲑鱼

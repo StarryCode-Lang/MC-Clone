@@ -300,6 +300,17 @@ function buildMobModel(type: string): MobModel {
     g.add(head);
     mm.head = head;
     mobBox(mm, g, 0.54, 0.1, 0.42, 0xc8a84a, 0, 1.42, 0);
+  } else if (type === 'enderman') {
+    // 末影人（D583）：瘦高黑体 + 紫眼（官方 2.9 格高近似 2.7）
+    mobBox(mm, g, 0.4, 1.4, 0.4, 0x1a1a24, 0, 1.5, 0);
+    const head = new THREE.Group();
+    head.position.set(0, 2.3, 0);
+    mobBox(mm, head, 0.44, 0.36, 0.44, 0x1a1a24, 0, 0.18, 0);
+    mobBox(mm, head, 0.34, 0.06, 0.02, 0xc84ad8, 0, 0.2, 0.23); // 紫眼条
+    g.add(head);
+    mm.head = head;
+    mobBox(mm, g, 0.12, 1.3, 0.12, 0x1a1a24, -0.22, 0.65, 0);
+    mobBox(mm, g, 0.12, 1.3, 0.12, 0x1a1a24, 0.22, 0.65, 0);
   } else if (type === 'vex') {
     // 恼鬼（D497）：小型灰身 + 双翼
     mobBox(mm, g, 0.36, 0.42, 0.3, 0x9a9ab2, 0, 0.5, 0);

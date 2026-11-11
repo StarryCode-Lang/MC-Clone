@@ -267,6 +267,8 @@ export const IT_TOTEM = 587;
 export const IT_AMETHYST_SHARD = 588;
 /** D571 曲奇（官方 Cookie：小麦×2 + 可可豆×2 → 8；食物 2/0.4——可可豆暂缺以小麦替代，边界）。 */
 export const IT_COOKIE = 589;
+/** D583 末影之眼（官方 Eye of Ender：末影珍珠 + 烈焰粉 → 可投掷定位要塞传送门）。 */
+export const IT_ENDER_EYE = 590;
 /** 物品判据：注册表成员判定（旧实现是 `id >= 100` 的数值粗判，D433 物品段迁到 500-583 后
  *  100-183 让位给方块，粗判会把方块误判成物品，故改为查 ITEMS）。 */
 export const isItem = (id: number): boolean => ITEMS[id] !== undefined;
@@ -482,6 +484,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_TOTEM]: { name: '不死图腾', en: 'Totem of Undying', kind: 'totem', col: 0xf2c53d, noMine: true, maxStack: 1 },
   [IT_AMETHYST_SHARD]: { name: '紫水晶碎片', en: 'Amethyst Shard', kind: 'gem', col: 0x8a5ac8, noMine: true },
   [IT_COOKIE]: { name: '曲奇', en: 'Cookie', kind: 'cookie', col: 0xa8783a, noMine: true, food: 2, sat: 0.4 },
+  [IT_ENDER_EYE]: { name: '末影之眼', en: 'Eye of Ender', kind: 'enderEye', col: 0x3a8a6a, noMine: true, maxStack: 16 },
   [IT_GUNPOWDER]: { name: '火药', en: 'Gunpowder', kind: 'gunpowder', col: 0x8a8a8a, noMine: true },
   [IT_DISC]: { name: '音乐唱片', en: 'Music Disc', kind: 'disc', col: 0x2a2a30, noMine: true, maxStack: 1 },
   [IT_MUSHROOM_STEW]: { name: '蘑菇煲', en: 'Mushroom Stew', kind: 'stew', col: 0xc8a06a, noMine: true, food: 6, sat: 7.2, maxStack: 1 },
