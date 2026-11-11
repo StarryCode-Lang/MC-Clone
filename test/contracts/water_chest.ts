@@ -467,10 +467,10 @@ function parityScene(name: string, r: Region, yTop: number) {
 {
   const [cx, cy] = tileCell(103);
   check(cx === 7 && cy === 12, 'tile 103 cell = (7,12)');
-  check(ATLAS_COLS === 8 && ATLAS_ROWS === 22, 'atlas 8x22 (rust chest_front_left_uv 按 ATLAS_ROWS 计算)');
+  check(ATLAS_COLS === 8 && ATLAS_ROWS === 23, 'atlas 8x23 (rust chest_front_left_uv 按 ATLAS_ROWS 计算)');
   const [u0, v0, u1, v1] = tileUV(103);
   // 20 行：cy=12 → 行 20-1-12 = 7 → v ∈ [7/20, 8/20] = [0.35, 0.40]
-  check(u0 > 0.9 && u1 <= 1 && v0 > 0.40 && v1 < 0.46, 'tileUV(103) lands in atlas cell (7,12) in UV space (8x22)');
+  check(u0 > 0.9 && u1 <= 1 && v0 > 0.43 && v1 < 0.48, 'tileUV(103) lands in atlas cell (7,12) in UV space (8x23)');
 }
 
 /* ============================================================
