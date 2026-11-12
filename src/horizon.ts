@@ -2,10 +2,10 @@
 import * as THREE from 'three';
 import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
 import { H, RD, SEA, SEED } from './config';
-import { BLOCKS, BRICKS, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LAPIS_BLOCK, MOSS_COBBLE, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
+import { BLOCKS, BRICKS, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LAPIS_BLOCK, MOSS_COBBLE, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
 import { hash2, mulberry32 } from './noise';
 import { tileUV } from './atlas';
-import { aqueductCenter, aqueductLayout, babelCenter, babelLayout, biomeAt, cathedralCenter, cathedralLayout, circleCenter, citadelCenter, colossusCenter, colosseumCenter, colosseumLayout, continentCenter, crystalCenter, gardensCenter, gardensLayout, gizaCenter, gizaLayout, heightAt, heliosCenter, heliosLayout, obeliskCenter, obeliskLayout, obeliskSpec, pantheonCenter, pantheonLayout, parthenonCenter, parthenonLayout, pyramidCenter, ringCenter, ruinCenter, skycastleCenter, skycastleLayout, skyCenter, villageCenter, wallCenter, wallLayout, windmillCenter, windmillLayout, windmillSpec, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
+import { airshipCenter, airshipLayout, aqueductCenter, aqueductLayout, babelCenter, babelLayout, biomeAt, bridgeCenter, bridgeLayout, cathedralCenter, cathedralLayout, circleCenter, citadelCenter, colossusCenter, colosseumCenter, colosseumLayout, continentCenter, crystalCenter, factoryCenter, factoryLayout, gardensCenter, gardensLayout, gizaCenter, gizaLayout, heightAt, heliosCenter, heliosLayout, lighthouseCenter, lighthouseLayout, obeliskCenter, obeliskLayout, obeliskSpec, pantheonCenter, pantheonLayout, parthenonCenter, parthenonLayout, pyramidCenter, ringCenter, ruinCenter, skycastleCenter, skycastleLayout, skyCenter, villageCenter, wallCenter, wallLayout, windmillCenter, windmillLayout, windmillSpec, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
 import { scene } from './render';
 import { SPAWN, player } from './player';
 import { matHorizon, matWaterDirect } from './mesher_materials';
@@ -309,6 +309,45 @@ const HZ_STRUCTS: HorizonStructure[] = [
         if (d <= 5) best = Math.max(best, gh + sp.hgt);
       }
       return best > 0 ? [best, STONE_BRICKS] : null;
+    } },
+  // R24 近代工业巨构
+  { g: 320, fn: lighthouseCenter, stamp: (c, wx, wz) => {
+      const L = lighthouseLayout(c.x, c.z, c.h);
+      const d = Math.hypot(wx - c.x, wz - c.z);
+      if (d <= L.rBase) return [c.h + L.hgt * (1 - Math.max(0, d - L.rTop) / Math.max(1, L.rBase - L.rTop)), (d > L.rTop) ? COBBLE : GLOWSTONE];
+      if (d <= L.rBase + 3) return [c.h + 5, STONE_BRICKS];
+      return null;
+    } },
+  { g: 448, fn: factoryCenter, stamp: (c, wx, wz) => {
+      const L = factoryLayout(c.x, c.z);
+      const adx = Math.abs(wx - c.x), adz = Math.abs(wz - c.z);
+      const hw = L.w >> 1, hd = L.d >> 1;
+      let top = -1, mat = BRICKS;
+      if (adx <= hw && adz <= hd) top = c.h + L.wallH + 8; // 锯齿顶近似高
+      for (let k = 0; k < 5; k++) { // 烟囱阵
+        const sx = c.x - hw + 8 + k * 18, sz = c.z + hd + 6;
+        if (Math.abs(wx - sx) <= 5 && Math.abs(wz - sz) <= 5) { top = Math.max(top, c.h + L.stackH); mat = IRON_BLOCK; }
+      }
+      return top > 0 ? [top, mat] : null;
+    } },
+  { g: 448, fn: bridgeCenter, stamp: (c, wx, wz) => {
+      const L = bridgeLayout(c.x, c.z, c.h);
+      const half = L.span / 2;
+      const rel = wx - c.x;
+      if (Math.abs(rel) > half || Math.abs(wz - c.z) > 5) return null;
+      const t = Math.abs(rel) / half;
+      if (Math.abs(wz - c.z) <= 6 && Math.abs(Math.abs(rel) - half * 0.3) < 6) return [L.deckY + L.towerH, IRON_BLOCK]; // 主塔
+      return [L.deckY, Math.abs(wz - c.z) >= 4 ? IRON_BLOCK : QUARTZ]; // 桥面横带
+    } },
+  { g: 448, fn: airshipCenter, stamp: (c, wx, wz) => {
+      const L = airshipLayout(c.x, c.z, c.h);
+      const dz = wz - (c.z + 24 + L.hangarW / 2);
+      const adz = Math.abs(dz);
+      const arch = Math.sqrt(Math.max(0, 1 - (adz / (L.hangarW / 2)) ** 2)) * (L.hangarH - 4);
+      if (Math.abs(wx - c.x) <= L.hangarL / 2 && adz <= L.hangarW / 2) return [c.h + arch, adz > L.hangarW / 2 - 3 ? IRON_BLOCK : QUARTZ]; // 拱棚
+      const d = Math.hypot(wx - c.x, wz - c.z);
+      if (d <= 10) return [c.h + L.mastH, IRON_BLOCK]; // 锚塔
+      return null;
     } },
 ];
 // 悬浮巨构：按地平线采样单元重放真实轮廓。每个单元独立让位给真实网格，

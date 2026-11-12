@@ -996,6 +996,10 @@ const STRUCTURES: StructDesc[] = [
   { name: 'greatwall', cell: 448, ext: 250, margin: [-252, 268, -252, 268],  center: wallCenter,      stamp: stampGreatWall },
   { name: 'skycastle', cell: 352, ext: 52,  margin: [-54, 70, -54, 70],      center: skycastleCenter, stamp: stampSkyCastle },
   { name: 'windmills', cell: 288, ext: 66,  margin: [-68, 84, -68, 84],      center: windmillCenter,  stamp: stampWindmills },
+  { name: 'lighthouse', cell: 320, ext: 36, margin: [-38, 54, -38, 54],     center: lighthouseCenter, stamp: stampLighthouse },
+  { name: 'factory',   cell: 448, ext: 62,  margin: [-64, 80, -64, 80],     center: factoryCenter,   stamp: stampFactory },
+  { name: 'bridge',    cell: 448, ext: 200, margin: [-202, 218, -202, 218], center: bridgeCenter,    stamp: stampBridge },
+  { name: 'airship',   cell: 448, ext: 70,  margin: [-72, 88, -72, 88],     center: airshipCenter,   stamp: stampAirship },
 ];
 function stampStructures(data: Uint8Array, cx: number, cz: number): void {
   const bx0 = cx * 16, bz0 = cz * 16;
@@ -2354,6 +2358,244 @@ function stampWindmills(data: Uint8Array, cx: number, cz: number, s: StructureCe
   }
 }
 
+/* ==== R24（D703-732）奇观·近代工业巨构 ==== */
+
+/* —— 巨型灯塔：220 高条纹锥塔 + 顶灯室 + 四向光柱 —— */
+export interface LighthouseLayout { hgt: number; rBase: number; rTop: number }
+export function lighthouseLayout(x: number, z: number, gh: number): LighthouseLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 107 + s, z * 109 - s, SEED ^ 0x2e36) * m) | 0);
+  return { hgt: 200 + j(1, 40), rBase: 13 + j(2, 3), rTop: 7 + j(3, 2) };
+}
+export function lighthouseCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 113 + 51, rz * 113 + 52, SEED ^ 0xe237);
+  if (r > 0.045) return null;
+  const x = rx * 320 + 90 + ((r * 5381) | 0) % 140;
+  const z = rz * 320 + 90 + ((r * 4561) | 0) % 140;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampLighthouse(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = lighthouseLayout(s.x, s.z, s.h);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const gh = heightAt(s.x, s.z);
+  const bx0 = Math.max(s.x - L.rBase - 4, x0), bx1 = Math.min(s.x + L.rBase + 4, x1);
+  const bz0 = Math.max(s.z - L.rBase - 4, z0), bz1 = Math.min(s.z + L.rBase + 4, z1);
+  if (bx0 > bx1 || bz0 > bz1 || gh <= SEA) return;
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    const d = Math.hypot(x - s.x, z - s.z);
+    // 收分圆塔：条纹带（12 层白 / 12 层黑）
+    for (let y = gh + 1; y <= capY(gh + L.hgt); y++) {
+      const t = (y - gh) / L.hgt;
+      const rr = L.rBase * (1 - t) + L.rTop * t;
+      if (d <= rr) set(x, y, z, ((y - gh) % 24) < 12 ? QUARTZ : COBBLE, false);
+    }
+    if (d <= L.rBase + 3) for (let y = gh + 1; y <= gh + 5; y++) set(x, y, z, STONE_BRICKS, false); // 岩座基台
+  }
+  const topY = gh + L.hgt;
+  // 灯室：玻璃环 + GLOWSTONE 芯 + 砖顶
+  for (let dx = -5; dx <= 5; dx++) for (let dz = -5; dz <= 5; dz++) {
+    if (dx * dx + dz * dz > 30) continue;
+    set(s.x + dx, capY(topY + 1), s.z + dz, IRON_BLOCK, false);
+    for (let dy = 2; dy <= 6; dy++) {
+      const edge = Math.max(Math.abs(dx), Math.abs(dz)) >= 4;
+      set(s.x + dx, capY(topY + dy), s.z + dz, edge ? GLASS : GLOWSTONE, false);
+    }
+    set(s.x + dx, capY(topY + 7), s.z + dz, BRICKS, false);
+  }
+  // 四向光柱（水平伸出 30 格、截面 3×3）
+  for (let dir = 0; dir < 4; dir++) {
+    const [ux, uz] = dir === 0 ? [1, 0] : dir === 1 ? [-1, 0] : dir === 2 ? [0, 1] : [0, -1];
+    for (let t2 = 6; t2 <= 30; t2++) {
+      const px = s.x + ux * t2, pz = s.z + uz * t2;
+      if (px < x0 || px > x1 || pz < z0 || pz > z1) continue;
+      for (let w = -1; w <= 1; w++) set(px + (ux === 0 ? w : 0), capY(topY + 4), pz + (uz === 0 ? w : 0), t2 % 3 === 0 ? IRON_BLOCK : GLOWSTONE, false);
+    }
+  }
+  set(s.x, capY(gh + 1), s.z, CHEST, false);
+}
+
+/* —— 工业巨厂：90×60 锯齿顶厂房 + 五烟囱阵 + 钢架带 —— */
+export interface FactoryLayout { w: number; d: number; wallH: number; stackH: number }
+export function factoryLayout(x: number, z: number): FactoryLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 127 + s, z * 131 - s, SEED ^ 0x3f47) * m) | 0);
+  return { w: 90 + j(1, 10), d: 58 + j(2, 8), wallH: 28 + j(3, 6), stackH: 84 + j(4, 20) };
+}
+export function factoryCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 127 + 53, rz * 127 + 54, SEED ^ 0xf348);
+  if (r > 0.045) return null;
+  const x = rx * 448 + 130 + ((r * 5557) | 0) % 180;
+  const z = rz * 448 + 130 + ((r * 4787) | 0) % 180;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampFactory(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = factoryLayout(s.x, s.z);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const hw = L.w >> 1, hd = L.d >> 1;
+  const bx0 = Math.max(s.x - hw - 10, x0), bx1 = Math.min(s.x + hw + 10, x1);
+  const bz0 = Math.max(s.z - hd - 10, z0), bz1 = Math.min(s.z + hd + 10, z1);
+  if (bx0 > bx1 || bz0 > bz1) return;
+  const gh = heightAt(s.x, s.z);
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    const dx = x - s.x, dz = z - s.z, adx = Math.abs(dx), adz = Math.abs(dz);
+    const ghc = heightAt(x, z);
+    if (adx <= hw && adz <= hd) { // 厂房：砖墙 + 钢立柱 + 锯齿顶
+      const isWall = adx >= hw - 1 || adz >= hd - 1;
+      if (isWall) {
+        for (let y = ghc + 1; y <= capY(gh + L.wallH); y++) {
+          const steel = (adx % 14 < 2) || (adz % 14 < 2);
+          set(x, y, z, steel ? IRON_BLOCK : ((y % 10 === 0) ? IRON_BLOCK : BRICKS), false);
+          if (y > gh + L.wallH - 8 && y < gh + L.wallH - 2 && !steel) set(x, y, z, GLASS, false); // 高窗带
+        }
+      } else {
+        const sawTooth = Math.floor(((dx + hw) % 18) / 3);
+        const roofY = gh + L.wallH + sawTooth * 2;
+        for (let y = roofY; y <= capY(roofY + 2); y++) set(x, y, z, IRON_BLOCK, false);
+        set(x, capY(gh + L.wallH - 1), z, (dx + dz) % 7 === 0 ? GLOWSTONE : STONE_BRICKS, false); // 厂内顶灯
+      }
+    }
+    for (let k = 0; k < 5; k++) { // 五烟囱阵（-z…+z 侧后方一字排开）
+      const sx = s.x - hw + 8 + k * 18, sz = s.z + hd + 6;
+      const sdx = Math.abs(x - sx), sdz = Math.abs(z - sz);
+      if (sdx <= 5 && sdz <= 5) {
+        const gh2 = heightAt(sx, sz);
+        for (let y = gh2 + 1; y <= capY(gh2 + L.stackH); y++) {
+          const rr = 5 - Math.floor((y - gh2) / L.stackH * 2);
+          if (Math.hypot(x - sx, z - sz) <= rr) set(x, y, z, (y % 16 === 0) ? IRON_BLOCK : BRICKS, false);
+        }
+        set(sx, capY(gh2 + L.stackH + 1), sz, GLOWSTONE, false);
+      }
+    }
+  }
+  set(s.x, capY(gh + 1), s.z, CHEST, false);
+}
+
+/* —— 悬索大桥：400 跨、双主塔 90 高、抛物主缆 + 吊杆 + 恒定桥面 —— */
+export interface BridgeLayout { span: number; towerH: number; deckY: number }
+export function bridgeLayout(x: number, z: number, gh: number): BridgeLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 137 + s, z * 139 - s, SEED ^ 0x4f58) * m) | 0);
+  return { span: 380 + j(1, 60), towerH: 84 + j(2, 12), deckY: gh + 34 + j(3, 8) };
+}
+export function bridgeCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 131 + 55, rz * 131 + 56, SEED ^ 0x05a9);
+  if (r > 0.05) return null;
+  const x = rx * 448 + 140 + ((r * 5711) | 0) % 160;
+  const z = rz * 448 + 140 + ((r * 4903) | 0) % 160;
+  const h = heightAt(x, z);
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) }; // 允许跨海/跨谷（中心可在水边）
+}
+function stampBridge(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = bridgeLayout(s.x, s.z, s.h);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const half = L.span / 2;
+  const bx0 = Math.max(s.x - half, x0), bx1 = Math.min(s.x + half, x1);
+  if (bx0 > bx1) return;
+  const bz0 = Math.max(s.z - 10, z0), bz1 = Math.min(s.z + 10, z1);
+  const towerTop = L.deckY + L.towerH;
+  for (let x = bx0; x <= bx1; x++) {
+    const rel = x - s.x;
+    const t = Math.abs(rel) / half; // 0 中心 → 1 端
+    const nearTower = Math.abs(Math.abs(rel) - half * 0.3) < 6;
+    for (let z = bz0; z <= bz1; z++) {
+      const adz = Math.abs(z - s.z);
+      if (adz > 5) continue;
+      const gh = heightAt(x, z);
+      if (nearTower && adz <= 6) { // 主塔（双柱 + 塔顶横梁带）
+        for (let y = gh + 1; y <= capY(towerTop); y++) {
+          const pier = (adz >= 4) || (y % 22 > 18 && y > L.deckY);
+          if (pier || y <= gh + 6) set(x, y, z, (y % 14 === 0) ? QUARTZ : IRON_BLOCK, false);
+        }
+        set(x, capY(towerTop + 1), z, IRON_BLOCK, false);
+      }
+      if (adz <= 5) { // 桥面（恒定 deckY）+ 栏杆柱
+        set(x, capY(L.deckY), z, adz >= 4 ? IRON_BLOCK : ((x + z) % 2 === 0 ? STONE_BRICKS : QUARTZ), false);
+        if (adz === 5 && x % 5 === 0) set(x, capY(L.deckY + 1), z, IRON_BLOCK, false);
+        if (nearTower && adz <= 2) for (let y = gh + 1; y < L.deckY; y++) set(x, y, z, (y % 12 === 0) ? QUARTZ : STONE_BRICKS, false); // 塔位桥墩
+      }
+      if (adz === 4) { // 主缆（抛物线）+ 每 6 格吊杆
+        const cableY = towerTop - (towerTop - L.deckY - 2) * (t * t) * 0.92;
+        set(x, capY(Math.round(cableY)), z, IRON_BLOCK, false);
+        if (x % 6 === 0 && Math.abs(rel) < half * 0.94)
+          for (let y = Math.round(cableY) + 1; y < L.deckY; y++) set(x, capY(y), z, IRON_BLOCK, false);
+      }
+    }
+  }
+  for (const ex of [s.x - half + 8, s.x + half - 8]) { // 两岸锚碇块
+    const ghE = heightAt(ex, s.z);
+    for (let dx = -5; dx <= 5; dx++) for (let dz = -6; dz <= 6; dz++)
+      for (let y = ghE + 1; y <= capY(L.deckY); y++) set(ex + dx, y, s.z + dz, STONE_BRICKS, false);
+  }
+}
+
+/* —— 飞艇坞：铁骨架锚塔 180 高 + 110 格气囊拱棚 —— */
+export interface AirshipLayout { mastH: number; hangarL: number; hangarW: number; hangarH: number }
+export function airshipLayout(x: number, z: number, gh: number): AirshipLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 149 + s, z * 151 - s, SEED ^ 0x16ba) * m) | 0);
+  return { mastH: 170 + j(1, 30), hangarL: 110 + j(2, 20), hangarW: 34, hangarH: 36 + j(3, 6) };
+}
+export function airshipCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 139 + 57, rz * 139 + 58, SEED ^ 0x16cb);
+  if (r > 0.045) return null;
+  const x = rx * 448 + 140 + ((r * 5449) | 0) % 160;
+  const z = rz * 448 + 140 + ((r * 4967) | 0) % 160;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampAirship(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = airshipLayout(s.x, s.z, s.h);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const gh = heightAt(s.x, s.z);
+  const bx0 = Math.max(s.x - 14, x0), bx1 = Math.min(s.x + 14, x1);
+  const bz0 = Math.max(s.z - 14, z0), bz1 = Math.min(s.z + 14, z1);
+  if (bx0 > bx1 || bz0 > bz1) return;
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    const d = Math.hypot(x - s.x, z - s.z);
+    for (let y = gh + 1; y <= capY(gh + L.mastH); y++) { // 锚塔：环带腿 + 平台环 + 中芯灯柱
+      const t = (y - gh) / L.mastH;
+      const rr = 10 * (1 - t) + 3 * t;
+      const leg = Math.abs(d - rr) < 1.6;
+      const plat = (y - gh) % 40 < 3;
+      if (leg || (plat && d <= rr + 3)) set(x, y, z, plat ? QUARTZ : IRON_BLOCK, false);
+      if (d <= 2 && y % 12 === 0) set(x, y, z, GLOWSTONE, false);
+    }
+  }
+  set(s.x, capY(gh + L.mastH + 1), s.z, GLOWSTONE, false);
+  // 气囊拱棚：沿 x 轴 110 长、34 宽、36 高（拱顶肋 + 端墙开门洞）
+  const hz0 = Math.max(s.z + 24, z0), hz1 = Math.min(s.z + 24 + L.hangarW, z1);
+  const hcx = s.z + 24 + L.hangarW / 2;
+  for (let x = Math.max(s.x - L.hangarL / 2, x0); x <= Math.min(s.x + L.hangarL / 2, x1); x++) {
+    for (let z = hz0; z <= hz1; z++) {
+      const dz = z - hcx;
+      const ghc = heightAt(x, z);
+      const isEnd = Math.abs(x - s.x) >= L.hangarL / 2 - 2;
+      const rib = (x % 14 === 0) || isEnd;
+      for (let dy = 1; dy <= L.hangarH; dy++) {
+        const arch = Math.sqrt(Math.max(0, 1 - (dz / (L.hangarW / 2)) ** 2)) * (L.hangarH - 4);
+        const near = Math.abs(dy - arch) < 2.2;
+        if (rib && (near || dy === 1)) set(x, capY(ghc + dy), z, dy === 1 ? STONE_BRICKS : IRON_BLOCK, false);
+        else if (isEnd && (near || dy <= 10)) set(x, capY(ghc + dy), z, (dy <= 10 && Math.abs(dz) <= 6 && x === s.x - L.hangarL / 2 + 1) ? AIR : QUARTZ, false);
+        else if (dy === 1) set(x, capY(ghc + dy), z, STONE_BRICKS, false);
+      }
+    }
+  }
+  set(s.x, capY(gh + 1), s.z + 40, CHEST, false);
+}
+
 export function genChunkData(cx: number, cz: number): Uint8Array {
   const W = getW();
   const data = new Uint8Array(CHUNK * CHUNK * H);
@@ -2517,6 +2759,7 @@ export function wonderSpawnAnchor(px = 8.5, pz = 8.5): { x: number; y: number; z
   scan(352, 172, gizaCenter); scan(448, 64, babelCenter); scan(384, 72, gardensCenter); scan(288, 92, obeliskCenter);
   scan(384, 70, parthenonCenter); scan(448, 74, pantheonCenter); scan(448, 88, colosseumCenter); scan(320, 158, aqueductCenter); scan(512, 26, heliosCenter);
   scan(400, 62, cathedralCenter); scan(448, 250, wallCenter); scan(352, 52, skycastleCenter); scan(288, 66, windmillCenter);
+  scan(320, 36, lighthouseCenter); scan(448, 62, factoryCenter); scan(448, 200, bridgeCenter); scan(448, 70, airshipCenter);
   if (!Number.isFinite(best.d2)) return null;
   const off = Math.min(best.ext + 24, 160); // 巨型结构（神庙/巨陆/水晶群）也最多站到 160 格外，保证在地标近旁
   // 东西南北四个候选站位：取第一个不在水里的（地表高于海面 +1）

@@ -1,6 +1,6 @@
 {
   "seed": "1337",
-  "worldgenVersion": 21,
+  "worldgenVersion": 22,
   "spawn": {
     "x": 48.5,
     "z": 8.5,
@@ -40,7 +40,7 @@
     {
       "name": "citadel",
       "cols": 5329,
-      "hash": "a9b6fbc0"
+      "hash": "bc19b8c0"
     },
     {
       "name": "ziggurat",

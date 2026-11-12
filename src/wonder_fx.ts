@@ -6,8 +6,9 @@ import { hash2 } from './noise';
 import { player } from './player';
 import { scene } from './render';
 import {
-  aqueductCenter, babelCenter, cathedralCenter, citadelCenter, colossusCenter, colosseumCenter,
-  continentCenter, crystalCenter, gardensCenter, gizaCenter, heliosCenter,
+  airshipCenter, aqueductCenter, babelCenter, bridgeCenter, cathedralCenter, citadelCenter,
+  colossusCenter, colosseumCenter, continentCenter, crystalCenter, factoryCenter,
+  gardensCenter, gizaCenter, heliosCenter, lighthouseCenter,
   obeliskCenter, pantheonCenter, parthenonCenter, ringCenter, skycastleCenter, wallCenter,
   windmillCenter, wonderCenter, zigguratCenter,
 } from './worldgen';
@@ -63,6 +64,11 @@ const defs: WonderDefinition[] = [
   { kind: 'greatwall', cell: 448, center: wallCenter, radius: 250, lift: 16, span: 40, color: 0xd8cfc0 },
   { kind: 'skycastle', cell: 352, center: skycastleCenter, radius: 44, lift: 100, span: 120, color: 0xa8c8ff },
   { kind: 'windmills', cell: 288, center: windmillCenter, radius: 62, lift: 40, span: 90, color: 0xe8d0a0 },
+  // R24 近代工业巨构
+  { kind: 'lighthouse', cell: 320, center: lighthouseCenter, radius: 17, lift: 110, span: 120, color: 0xfff2b0 },
+  { kind: 'factory', cell: 448, center: factoryCenter, radius: 60, lift: 44, span: 100, color: 0xffb090 },
+  { kind: 'bridge', cell: 448, center: bridgeCenter, radius: 200, lift: 50, span: 60, color: 0xc0d0e0 },
+  { kind: 'airship', cell: 448, center: airshipCenter, radius: 66, lift: 90, span: 110, color: 0xd0e8ff },
 ];
 let anchorX = Infinity;
 let anchorZ = Infinity;
