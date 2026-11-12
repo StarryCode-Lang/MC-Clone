@@ -2,10 +2,10 @@
 import * as THREE from 'three';
 import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
 import { H, RD, SEA, SEED } from './config';
-import { BLOCKS, BRICKS, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LAPIS_BLOCK, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
+import { BLOCKS, BRICKS, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LAPIS_BLOCK, MOSS_COBBLE, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
 import { hash2, mulberry32 } from './noise';
 import { tileUV } from './atlas';
-import { aqueductCenter, aqueductLayout, babelCenter, babelLayout, biomeAt, circleCenter, citadelCenter, colossusCenter, colosseumCenter, colosseumLayout, continentCenter, crystalCenter, gardensCenter, gardensLayout, gizaCenter, gizaLayout, heightAt, heliosCenter, heliosLayout, obeliskCenter, obeliskLayout, obeliskSpec, pantheonCenter, pantheonLayout, parthenonCenter, parthenonLayout, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
+import { aqueductCenter, aqueductLayout, babelCenter, babelLayout, biomeAt, cathedralCenter, cathedralLayout, circleCenter, citadelCenter, colossusCenter, colosseumCenter, colosseumLayout, continentCenter, crystalCenter, gardensCenter, gardensLayout, gizaCenter, gizaLayout, heightAt, heliosCenter, heliosLayout, obeliskCenter, obeliskLayout, obeliskSpec, pantheonCenter, pantheonLayout, parthenonCenter, parthenonLayout, pyramidCenter, ringCenter, ruinCenter, skycastleCenter, skycastleLayout, skyCenter, villageCenter, wallCenter, wallLayout, windmillCenter, windmillLayout, windmillSpec, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
 import { scene } from './render';
 import { SPAWN, player } from './player';
 import { matHorizon, matWaterDirect } from './mesher_materials';
@@ -273,10 +273,62 @@ const HZ_STRUCTS: HorizonStructure[] = [
       if (adx <= 14 && adz <= 10) return [c.h + L.total, COPPER_BLOCK]; // 巨像主体（臂炬远景并入）
       return null;
     } },
+  // R23 中世纪巨构
+  { g: 400, fn: cathedralCenter, stamp: (c, wx, wz) => {
+      const L = cathedralLayout(c.x, c.z);
+      const dx = wx - c.x, dz = wz - c.z, adx = Math.abs(dx), adz = Math.abs(dz);
+      const hw = L.naveW >> 1, hd = L.naveD >> 1;
+      let top = -1;
+      if (adx <= hw + 3 && adz <= hd + 3) top = c.h + L.wallH + hw * 0.9 - adx * 0.9; // 两坡屋顶
+      for (const tx of [-(hw + 10), hw + 10]) { // 双塔尖
+        if (Math.abs(wx - (c.x + tx)) <= 8 && Math.abs(wz - (c.z - hd - 8)) <= 8)
+          top = Math.max(top, c.h + L.towerH + (L.spireH * (1 - Math.max(Math.abs(wx - (c.x + tx)), Math.abs(wz - (c.z - hd - 8))) / 6 / 6)));
+      }
+      if (adx <= 6 && adz <= 6) top = Math.max(top, c.h + L.wallH + 6 + L.mastH * (1 - Math.max(adx, adz) / 6)); // 主尖塔
+      return top > 0 ? [top, STONE_BRICKS] : null;
+    } },
+  { g: 448, fn: wallCenter, stamp: (c, wx, wz) => {
+      const L = wallLayout(c.x, c.z);
+      const half = L.len / 2;
+      if (Math.abs(wx - c.x) > half) return null;
+      const t = (wx - c.x) / half;
+      const wzLine = c.z + Math.round(Math.sin(t * Math.PI * 1.7) * 40 * Math.cos(t * Math.PI * 0.5 + 0.2)); // 与 stamp 同式
+      const dz = Math.abs(wz - wzLine);
+      const rel = wx - c.x;
+      const isTower = Math.abs(rel % L.towerGap) <= 7 || Math.abs(rel % L.towerGap) > L.towerGap - 8;
+      if (isTower) return dz <= 7 ? [c.h + 27, PLANKS] : null;
+      return dz <= 4 ? [c.h + L.wallH + 1, dz <= 1 ? STONE_BRICKS : MOSS_COBBLE] : null;
+    } },
+  { g: 288, fn: windmillCenter, stamp: (c, wx, wz) => {
+      const L = windmillLayout(c.x, c.z);
+      let best = -1;
+      for (let k = 0; k < L.count; k++) {
+        const sp = windmillSpec(c.x, c.z, k);
+        const d = Math.max(Math.abs(wx - sp.x), Math.abs(wz - sp.z));
+        const gh = heightAt(sp.x, sp.z);
+        if (d <= 5) best = Math.max(best, gh + sp.hgt);
+      }
+      return best > 0 ? [best, STONE_BRICKS] : null;
+    } },
 ];
 // 悬浮巨构：按地平线采样单元重放真实轮廓。每个单元独立让位给真实网格，
 // 避免以结构中心区块为开关造成整座巨构同时消失，也禁止巨大包围盒冒充圆形结构。
 const HZ_FLOAT: HorizonFloatingStructure[] = [
+  { g: 352, ext: 54, fn: skycastleCenter, sample: (c, wx, wz, step) => { // R23 浮空城堡：浮盘 + 主堡 + 四角塔
+      const L = skycastleLayout(c.x, c.z, c.h);
+      const dx = wx - c.x, dz = wz - c.z;
+      const d = Math.hypot(dx, dz);
+      if (d > L.R + step * 0.5) return [];
+      const segs: HorizonSegment[] = [];
+      if (d <= L.R + step * 0.4) segs.push([L.floatY - Math.max(1, (L.R - d) * 0.55), L.floatY + 8, STONE_BRICKS, GRASS]); // 浮盘+倒锥
+      const adx = Math.abs(dx), adz = Math.abs(dz);
+      if (adx <= 10 + step * 0.3 && adz <= 10 + step * 0.3) segs.push([L.floatY + 8, L.floatY + 8 + L.keepH, STONE_BRICKS, STONE_BRICKS]); // 主堡
+      for (const [cx2, cz2] of [[-L.R + 8, -L.R + 8], [L.R - 8, -L.R + 8], [-L.R + 8, L.R - 8], [L.R - 8, L.R - 8]]) {
+        if (Math.abs(wx - (c.x + cx2)) <= 5 + step * 0.3 && Math.abs(wz - (c.z + cz2)) <= 5 + step * 0.3)
+          segs.push([L.floatY + 8, L.floatY + 63, STONE_BRICKS, STONE_BRICKS]); // 角塔
+      }
+      return segs;
+    } },
   { g: 160, ext: 48, fn: skyCenter, sample: (c, wx, wz, step) => {
       const dx = wx - c.x, dz = wz - c.z;
       if (Math.abs(dx) > 32 + step / 2 || Math.abs(dz) > 32 + step / 2

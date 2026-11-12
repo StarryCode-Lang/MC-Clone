@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _setFantasyWorld } from './config';
-import { AIR, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_BLOCK, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
+import { AIR, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_BLOCK, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_BLUE, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
@@ -992,6 +992,10 @@ const STRUCTURES: StructDesc[] = [
   { name: 'colosseum', cell: 448, ext: 88,  margin: [-90, 106, -90, 106],    center: colosseumCenter, stamp: stampColosseum },
   { name: 'aqueduct',  cell: 320, ext: 158, margin: [-160, 176, -160, 176],  center: aqueductCenter,  stamp: stampAqueduct },
   { name: 'helios',    cell: 512, ext: 26,  margin: [-28, 44, -28, 44],      center: heliosCenter,    stamp: stampHelios },
+  { name: 'cathedral', cell: 400, ext: 62,  margin: [-64, 80, -64, 80],      center: cathedralCenter, stamp: stampCathedral },
+  { name: 'greatwall', cell: 448, ext: 250, margin: [-252, 268, -252, 268],  center: wallCenter,      stamp: stampGreatWall },
+  { name: 'skycastle', cell: 352, ext: 52,  margin: [-54, 70, -54, 70],      center: skycastleCenter, stamp: stampSkyCastle },
+  { name: 'windmills', cell: 288, ext: 66,  margin: [-68, 84, -68, 84],      center: windmillCenter,  stamp: stampWindmills },
 ];
 function stampStructures(data: Uint8Array, cx: number, cz: number): void {
   const bx0 = cx * 16, bz0 = cz * 16;
@@ -2072,6 +2076,284 @@ function stampHelios(data: Uint8Array, cx: number, cz: number, s: StructureCente
   set(s.x, capY(headY + L.headH + 1), s.z, GLOWSTONE, false);
 }
 
+/* ==== R23（D673-702）奇观·中世纪巨构 ==== */
+
+/* —— 哥特大教堂：双塔尖 240+、中殿两坡顶、飞扶壁、彩窗带 —— */
+export interface CathedralLayout { naveW: number; naveD: number; wallH: number; towerH: number; spireH: number; mastH: number }
+export function cathedralLayout(x: number, z: number): CathedralLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 67 + s, z * 71 - s, SEED ^ 0xeaf1) * m) | 0);
+  return { naveW: 30 + j(1, 6), naveD: 62 + j(2, 10), wallH: 34 + j(3, 6), towerH: 110 + j(4, 24), spireH: 50 + j(5, 14), mastH: 150 + j(6, 30) };
+}
+export function cathedralCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 97 + 43, rz * 97 + 44, SEED ^ 0xaf02);
+  if (r > 0.04) return null;
+  const x = rx * 400 + 110 + ((r * 5419) | 0) % 180;
+  const z = rz * 400 + 110 + ((r * 4547) | 0) % 180;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampCathedral(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = cathedralLayout(s.x, s.z);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const hw = (L.naveW >> 1), hd = (L.naveD >> 1);
+  const bx0 = Math.max(s.x - hw - 24, x0), bx1 = Math.min(s.x + hw + 24, x1);
+  const bz0 = Math.max(s.z - hd - 14, z0), bz1 = Math.min(s.z + hd + 14, z1);
+  if (bx0 > bx1 || bz0 > bz1) return;
+  const gh = heightAt(s.x, s.z);
+  const glassRow = (y: number): number | null => y % 8 === 3 ? WOOL_BLUE : y % 8 === 5 ? GLASS : null; // 彩窗带
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    const dx = x - s.x, dz = z - s.z, adx = Math.abs(dx), adz = Math.abs(dz);
+    const ghc = heightAt(x, z);
+    // 中殿墙（两侧 + 端面，厚 2，含彩窗带）
+    if (adx <= hw + 1 && adz <= hd + 1) {
+      const isWall = adx >= hw - 1 || adz >= hd - 1;
+      if (isWall) {
+        for (let y = ghc + 1; y <= capY(gh + L.wallH); y++) {
+          const g = glassRow(y);
+          set(x, y, z, g !== null && adx < hw && adz < hd ? g : (y % 11 === 0 ? MOSS_COBBLE : STONE_BRICKS), false);
+        }
+        // 飞扶壁：两侧外斜拱 + 支柱（中段高度外撑）
+        if (adx === hw + 1 || adx === hw + 2) {
+          const arc = Math.sin(Math.min(1, adz / hd) * Math.PI);
+          for (let out = 3; out <= 10; out++) {
+            const ay = gh + L.wallH - 4 - (out - 3) * arc * 0.5; // 向外渐降
+            set(x + Math.sign(dx) * (out - adx), capY(Math.floor(ay)), z, STONE_BRICKS, false);
+          }
+        }
+      }
+      // 两坡屋顶：屋脊沿 z 轴
+      if (adx <= hw + 3 && adz <= hd + 3) {
+        const ridge = gh + L.wallH + hw * 0.9; // 坡度 ~42°
+        const roofY = Math.floor(ridge - adx * 0.9);
+        if (roofY > gh + L.wallH && adx <= hw + 3) {
+          const isRidge = adx <= 1;
+          set(x, capY(roofY), z, isRidge ? QUARTZ : STONE_BRICKS, false);
+          if (adx === hw + 3) set(x, capY(roofY - 2), z, STONE_BRICKS, false); // 檐口
+        }
+      }
+    }
+    // 双塔（前立面 +z 端）：16×16 塔身 + 收分尖顶
+    for (const tx of [-(hw + 10), hw + 10]) {
+      const tdx = Math.abs(x - (s.x + tx)), tdz = Math.abs(z - (s.z - hd - 8));
+      if (tdx <= 8 && tdz <= 8) {
+        for (let y = ghc + 1; y <= capY(gh + L.towerH); y++) {
+          const g = y > gh + L.towerH - 12 ? glassRow(y) : null; // 塔顶段彩窗
+          set(x, y, z, g !== null ? g : (y % 11 === 0 ? MOSS_COBBLE : STONE_BRICKS), false);
+        }
+        for (let y = gh + L.towerH + 1; y <= capY(gh + L.towerH + L.spireH); y++) { // 尖顶收分锥
+          const t = (gh + L.towerH + L.spireH - y) / L.spireH;
+          const w = Math.max(0, Math.round(t * 6));
+          if (tdx <= w && tdz <= w) set(x, y, z, (y === capY(gh + L.towerH + L.spireH)) ? GOLD_BLOCK : STONE_BRICKS, false);
+        }
+      }
+    }
+    // 中央十字主尖塔
+    const mdx = Math.abs(dx), mdz = Math.abs(dz);
+    if (mdx <= 6 && mdz <= 6) {
+      for (let y = gh + L.wallH + 6; y <= capY(gh + L.wallH + 6 + L.mastH); y++) {
+        const t = 1 - (y - gh - L.wallH - 6) / L.mastH;
+        const w = Math.max(0, Math.round(t * 6));
+        if (mdx <= w && mdz <= w) set(x, y, z, y === capY(gh + L.wallH + 6 + L.mastH) ? GOLD_BLOCK : STONE_BRICKS, false);
+      }
+    }
+  }
+  // 主入口大门（+z 端拱门）+ 内部宝箱
+  const ghDoor = heightAt(s.x, s.z - hd);
+  for (let dx = -3; dx <= 3; dx++) for (let dy = 1; dy <= 10; dy++)
+    set(s.x + dx, capY(ghDoor + dy), s.z - hd, AIR, false);
+  set(s.x, capY(ghDoor + 1), s.z - hd + 6, CHEST, false);
+}
+
+/* —— 长城：500 格蜿蜒巨墙 + 烽火台阵列 —— */
+export interface WallLayout { len: number; wallH: number; towerGap: number }
+export function wallLayout(x: number, z: number): WallLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 73 + s, z * 79 - s, SEED ^ 0xfb03) * m) | 0);
+  return { len: 460 + j(1, 80), wallH: 13 + j(2, 4), towerGap: 60 };
+}
+export function wallCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 101 + 45, rz * 101 + 46, SEED ^ 0xb013);
+  if (r > 0.06) return null;
+  const x = rx * 448 + 130 + ((r * 5639) | 0) % 180;
+  const z = rz * 448 + 130 + ((r * 4637) | 0) % 180;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampGreatWall(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = wallLayout(s.x, s.z);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const half = L.len / 2;
+  const wx0 = Math.max(s.x - half, x0), wx1 = Math.min(s.x + half, x1);
+  if (wx0 > wx1) return;
+  const wallY = (wx: number): number => { // 墙体中心线 z：正弦蜿蜒
+    const t = (wx - s.x) / half;
+    return s.z + Math.round(Math.sin(t * Math.PI * 1.7) * 40 * Math.cos(t * Math.PI * 0.5 + 0.2));
+  };
+  for (let x = wx0; x <= wx1; x++) {
+    const wz = wallY(x);
+    const rel = x - s.x;
+    const isTower = Math.abs(rel % L.towerGap) <= 7 || Math.abs(rel % L.towerGap) > L.towerGap - 8;
+    for (let z = z0; z <= z1; z++) {
+      const dz = Math.abs(z - wz);
+      if (dz > (isTower ? 7 : 4)) continue;
+      const gh = heightAt(x, z);
+      if (isTower) { // 烽火台：14×14×24 + 顶楼灯
+        for (let y = gh + 1; y <= capY(gh + 24); y++) {
+          if (dz === 7 || y % 9 === 0 || (dz <= 1 && y >= gh + 20)) set(x, y, z, STONE_BRICKS, false);
+        }
+        for (let y = gh + 25; y <= capY(gh + 27); y++) if (dz <= 6) set(x, y, z, y === capY(gh + 27) ? GLOWSTONE : PLANKS, false);
+      } else { // 墙体：宽 8 高 14 + 步道 + 垛口
+        for (let y = gh + 1; y <= capY(heightAt(x, wz) + L.wallH); y++) set(x, y, z, y % 9 === 0 ? MOSS_COBBLE : STONE_BRICKS, false);
+        const topY = heightAt(x, wz) + L.wallH;
+        set(x, capY(topY + 1), z, dz <= 1 ? STONE_BRICKS : (dz === 4 ? ((x % 6 < 3) ? STONE_BRICKS : AIR) : AIR), false); // 步道 + 垛口
+      }
+    }
+  }
+}
+
+/* —— 浮空城堡：浮岛要塞 + 垂落石桥（悬浮巨构，走 HZ_FLOAT 剪影）—— */
+export interface SkyCastleLayout { R: number; floatY: number; keepH: number }
+export function skycastleLayout(x: number, z: number, gh: number): SkyCastleLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 83 + s, z * 89 - s, SEED ^ 0x0c14) * m) | 0);
+  return { R: 40 + j(1, 8), floatY: gh + 92 + j(2, 50), keepH: 46 + j(3, 10) };
+}
+export function skycastleCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 103 + 47, rz * 103 + 48, SEED ^ 0xc104);
+  if (r > 0.05) return null;
+  const x = rx * 352 + 100 + ((r * 5323) | 0) % 150;
+  const z = rz * 352 + 100 + ((r * 4721) | 0) % 150;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampSkyCastle(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = skycastleLayout(s.x, s.z, s.h);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const bx0 = Math.max(s.x - L.R - 8, x0), bx1 = Math.min(s.x + L.R + 8, x1);
+  const bz0 = Math.max(s.z - L.R - 8, z0), bz1 = Math.min(s.z + L.R + 8, z1);
+  if (bx0 > bx1 || bz0 > bz1) return;
+  // 浮岛：石盘 + 草面 + 倒锥底
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    const d = Math.hypot(x - s.x, z - s.z);
+    if (d <= L.R) {
+      for (let dy = 1; dy <= 7; dy++) set(x, capY(L.floatY + dy), z, dy === 7 ? GRASS : STONE_BRICKS, false);
+      const cone = Math.max(1, (L.R - d) * 0.55);
+      for (let dy = 1; dy <= Math.floor(cone); dy++) set(x, capY(L.floatY - dy), z, dy % 3 === 0 ? STONE : STONE_BRICKS, false);
+    }
+  }
+  const keepTop = L.floatY + 7 + L.keepH;
+  // 中央主堡（20×20×keepH）+ 城垛
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    const adx = Math.abs(x - s.x), adz = Math.abs(z - s.z);
+    if (adx <= 10 && adz <= 10) {
+      for (let dy = 8; dy <= 7 + L.keepH; dy++) {
+        if (adx === 10 || adz === 10 || dy === 8) set(x, capY(L.floatY + dy), z, (dy % 9 === 0) ? MOSS_COBBLE : STONE_BRICKS, false);
+        else if (dy === 7 + L.keepH && (adx === 9 || adz === 9)) set(x, capY(L.floatY + dy), z, (adx + adz + dy) % 4 < 2 ? STONE_BRICKS : AIR, false);
+      }
+    }
+    // 四角塔（10×10×56 + 金顶尖）
+    for (const [cx2, cz2] of [[-L.R + 8, -L.R + 8], [L.R - 8, -L.R + 8], [-L.R + 8, L.R - 8], [L.R - 8, L.R - 8]]) {
+      const tdx = Math.abs(x - (s.x + cx2)), tdz = Math.abs(z - (s.z + cz2));
+      if (tdx <= 5 && tdz <= 5) {
+        for (let dy = 8; dy <= 7 + 56; dy++) {
+          if (tdx === 5 || tdz === 5 || dy === 8) set(x, capY(L.floatY + dy), z, STONE_BRICKS, false);
+        }
+        const spire = L.floatY + 63 + (5 - Math.max(tdx, tdz)) * 3;
+        set(x, capY(spire), z, Math.max(tdx, tdz) <= 1 ? GOLD_BLOCK : STONE_BRICKS, false);
+      }
+    }
+    // 环形幕墙（R-6 圈，高 10 + 城垛）
+    const d = Math.hypot(x - s.x, z - s.z);
+    if (d <= L.R - 5 && d >= L.R - 8) {
+      for (let dy = 8; dy <= 18; dy++) set(x, capY(L.floatY + dy), z, dy === 18 ? ((x + z) % 4 < 2 ? STONE_BRICKS : AIR) : STONE_BRICKS, false);
+    }
+  }
+  set(s.x, capY(L.floatY + 9), s.z, CHEST, false);
+  // 垂落石桥：从浮岛 -z 缘到地面（4 宽悬空石桥，坡度直落）
+  for (let dz2 = 0; dz2 <= 130; dz2++) {
+    const pz = s.z - L.R - dz2;
+    const px = s.x;
+    if (px < x0 || px > x1 || pz < z0 || pz > z1) continue;
+    const y = Math.round(L.floatY * (1 - dz2 / 130) + heightAt(px, pz) * (dz2 / 130));
+    for (let dx = -2; dx <= 2; dx++) {
+      if (px + dx < x0 || px + dx > x1) continue;
+      set(px + dx, capY(y), pz, (dx === -2 || dx === 2) && dz2 % 3 === 0 ? LOG : STONE_BRICKS, false); // 边梁 + 桥面
+      if ((px + dx) % 4 === 0) set(px + dx, capY(y + 1), pz, AIR, false);
+    }
+    if (dz2 % 9 === 0) for (let dy = 1; dy <= Math.min(9, y - heightAt(px, pz)); dy++) set(px, capY(y - dy), pz, (dy % 3 === 0) ? STONE : STONE_BRICKS, false); // 桥墩
+  }
+}
+
+/* —— 巨型风车群：5-8 座锥塔 + 十字巨翼 —— */
+export interface WindmillLayout { count: number; spread: number }
+export function windmillLayout(x: number, z: number): WindmillLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 91 + s, z * 97 - s, SEED ^ 0x1d25) * m) | 0);
+  return { count: 5 + j(1, 4), spread: 60 + j(2, 40) };
+}
+export function windmillSpec(x: number, z: number, k: number): { x: number; z: number; hgt: number; blade: number } {
+  const L = windmillLayout(x, z);
+  const ang = k / L.count * Math.PI * 2;
+  const j = (s: number, m: number): number => ((hash2(x * 29 + k * 11 + s, z * 31 - s, SEED ^ 0x1d26) * m) | 0);
+  return { x: x + Math.round(Math.cos(ang) * L.spread) + j(3, 10) - 5, z: z + Math.round(Math.sin(ang) * L.spread) + j(4, 10) - 5, hgt: 62 + j(5, 22), blade: 20 + j(6, 8) };
+}
+export function windmillCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 107 + 49, rz * 107 + 50, SEED ^ 0xd126);
+  if (r > 0.06) return null;
+  const x = rx * 288 + 90 + ((r * 5147) | 0) % 110;
+  const z = rz * 288 + 90 + ((r * 4327) | 0) % 110;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampWindmills(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = windmillLayout(s.x, s.z);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  for (let k = 0; k < L.count; k++) {
+    const sp = windmillSpec(s.x, s.z, k);
+    const gh = heightAt(sp.x, sp.z);
+    const bx0 = Math.max(sp.x - 6, x0), bx1 = Math.min(sp.x + 6, x1);
+    const bz0 = Math.max(sp.z - 6, z0), bz1 = Math.min(sp.z + 6, z1);
+    if (bx0 > bx1 || bz0 > bz1) continue;
+    for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+      const dx = x - sp.x, dz = z - sp.z;
+      const d = Math.max(Math.abs(dx), Math.abs(dz));
+      if (d <= 5) { // 锥塔：底 10 收分到 4
+        for (let y = gh + 1; y <= capY(gh + sp.hgt); y++) {
+          const t = 1 - (y - gh) / sp.hgt;
+          const w = Math.max(2, Math.round(2 + t * 3));
+          if (d <= w) set(x, y, z, y % 10 === 0 ? QUARTZ : STONE_BRICKS, false);
+        }
+        // 十字巨翼（+x 方向迎风）：4 叶板（长 blade、宽 3）
+        const hubY = gh + sp.hgt - 4;
+        for (let blade = 0; blade < 4; blade++) {
+          const a = blade * Math.PI / 2;
+          for (let r2 = 4; r2 < sp.blade; r2++) {
+            const px = sp.x + 6 + Math.round(Math.cos(a) * r2 * 0.4);
+            const py = Math.round(hubY + Math.sin(a) * r2);
+            const pz = sp.z + Math.round(Math.cos(a) * r2 * 0.0);
+            if (px < x0 || px > x1 || pz < z0 || pz > z1) continue;
+            for (let w2 = -1; w2 <= 1; w2++) set(px, capY(py + w2), pz, r2 % 4 === 0 ? LOG : PLANKS, false);
+          }
+        }
+        set(sp.x + 6, capY(hubY), sp.z, GLOWSTONE, false); // 轴心灯
+      }
+    }
+  }
+}
+
 export function genChunkData(cx: number, cz: number): Uint8Array {
   const W = getW();
   const data = new Uint8Array(CHUNK * CHUNK * H);
@@ -2234,6 +2516,7 @@ export function wonderSpawnAnchor(px = 8.5, pz = 8.5): { x: number; y: number; z
   scan(192, 182, wonderCenter); scan(288, 216, zigguratCenter); scan(448, 400, continentCenter); scan(512, 216, crystalCenter);
   scan(352, 172, gizaCenter); scan(448, 64, babelCenter); scan(384, 72, gardensCenter); scan(288, 92, obeliskCenter);
   scan(384, 70, parthenonCenter); scan(448, 74, pantheonCenter); scan(448, 88, colosseumCenter); scan(320, 158, aqueductCenter); scan(512, 26, heliosCenter);
+  scan(400, 62, cathedralCenter); scan(448, 250, wallCenter); scan(352, 52, skycastleCenter); scan(288, 66, windmillCenter);
   if (!Number.isFinite(best.d2)) return null;
   const off = Math.min(best.ext + 24, 160); // 巨型结构（神庙/巨陆/水晶群）也最多站到 160 格外，保证在地标近旁
   // 东西南北四个候选站位：取第一个不在水里的（地表高于海面 +1）

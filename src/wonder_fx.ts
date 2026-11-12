@@ -6,9 +6,10 @@ import { hash2 } from './noise';
 import { player } from './player';
 import { scene } from './render';
 import {
-  aqueductCenter, babelCenter, citadelCenter, colossusCenter, colosseumCenter,
+  aqueductCenter, babelCenter, cathedralCenter, citadelCenter, colossusCenter, colosseumCenter,
   continentCenter, crystalCenter, gardensCenter, gizaCenter, heliosCenter,
-  obeliskCenter, pantheonCenter, parthenonCenter, ringCenter, wonderCenter, zigguratCenter,
+  obeliskCenter, pantheonCenter, parthenonCenter, ringCenter, skycastleCenter, wallCenter,
+  windmillCenter, wonderCenter, zigguratCenter,
 } from './worldgen';
 
 const MAX_MOTES = 144;
@@ -57,6 +58,11 @@ const defs: WonderDefinition[] = [
   { kind: 'colosseum', cell: 448, center: colosseumCenter, radius: 84, lift: 26, span: 100, color: 0xe8d5a3 },
   { kind: 'aqueduct', cell: 320, center: aqueductCenter, radius: 150, lift: 20, span: 60, color: 0xcfe0ff },
   { kind: 'helios', cell: 512, center: heliosCenter, radius: 24, lift: 46, span: 130, color: 0x9fe0c0 },
+  // R23 中世纪巨构
+  { kind: 'cathedral', cell: 400, center: cathedralCenter, radius: 58, lift: 60, span: 260, color: 0xcfd8ff },
+  { kind: 'greatwall', cell: 448, center: wallCenter, radius: 250, lift: 16, span: 40, color: 0xd8cfc0 },
+  { kind: 'skycastle', cell: 352, center: skycastleCenter, radius: 44, lift: 100, span: 120, color: 0xa8c8ff },
+  { kind: 'windmills', cell: 288, center: windmillCenter, radius: 62, lift: 40, span: 90, color: 0xe8d0a0 },
 ];
 let anchorX = Infinity;
 let anchorZ = Infinity;

@@ -65,7 +65,7 @@ const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FA
 M.setWorldGenContext(1337, false);
 
 /* 1. 版本 */
-ok(M.WORLDGEN_VERSION === 20, 'WORLDGEN_VERSION at 20（古典时代巨构）');
+ok(M.WORLDGEN_VERSION === 21, 'WORLDGEN_VERSION at 21（中世纪巨构）');
 
 /* 2. dungeonCenter 确定性 */
 {
