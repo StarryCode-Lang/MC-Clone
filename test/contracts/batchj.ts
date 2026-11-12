@@ -68,7 +68,7 @@ function blockAtGen(x: number, y: number, z: number): number {
 }
 
 /* ============ 1. 版本（D48）============ */
-check(M.wg.WORLDGEN_VERSION === 19, 'WORLDGEN_VERSION at 19 (R21: ancient wonders)');
+check(M.wg.WORLDGEN_VERSION === 20, 'WORLDGEN_VERSION at 20 (R22: classical wonders)');
 
 /* ============ 2. 丛林神庙门控 ============ */
 M.wg.setWorldGenContext(1337, false); // 自然世界

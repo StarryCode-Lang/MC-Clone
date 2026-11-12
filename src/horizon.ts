@@ -2,10 +2,10 @@
 import * as THREE from 'three';
 import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
 import { H, RD, SEA, SEED } from './config';
-import { BLOCKS, COBBLE, DIAMOND_BLOCK, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LAPIS_BLOCK, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
+import { BLOCKS, BRICKS, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LAPIS_BLOCK, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
 import { hash2, mulberry32 } from './noise';
 import { tileUV } from './atlas';
-import { babelCenter, babelLayout, biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, gizaCenter, gizaLayout, gardensCenter, gardensLayout, heightAt, obeliskCenter, obeliskLayout, obeliskSpec, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
+import { aqueductCenter, aqueductLayout, babelCenter, babelLayout, biomeAt, circleCenter, citadelCenter, colossusCenter, colosseumCenter, colosseumLayout, continentCenter, crystalCenter, gardensCenter, gardensLayout, gizaCenter, gizaLayout, heightAt, heliosCenter, heliosLayout, obeliskCenter, obeliskLayout, obeliskSpec, pantheonCenter, pantheonLayout, parthenonCenter, parthenonLayout, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
 import { scene } from './render';
 import { SPAWN, player } from './player';
 import { matHorizon, matWaterDirect } from './mesher_materials';
@@ -232,6 +232,46 @@ const HZ_STRUCTS: HorizonStructure[] = [
       }
       if (Math.abs(wx - (c.x + 74)) <= 2.5 && dz <= 2.5 && best < c.h + L.shrineH) best = c.h + L.shrineH; // 尽头圣碑
       return best > 0 ? [best, mat] : null;
+    } },
+  // R22 古典时代巨构
+  { g: 384, fn: parthenonCenter, stamp: (c, wx, wz) => {
+      const L = parthenonLayout(c.x, c.z);
+      const adx = Math.abs(wx - c.x), adz = Math.abs(wz - c.z);
+      if (adx > L.hw || adz > L.hd) return null;
+      const top = c.h + 7 + L.colH + 3 + (adx > L.hw - 10 ? Math.max(0, L.pedH * (1 - adx / (L.hw + 1))) : 0);
+      return [top, adx > L.hw - 10 ? QUARTZ : STONE_BRICKS]; // 端部山花略亮
+    } },
+  { g: 448, fn: pantheonCenter, stamp: (c, wx, wz) => {
+      const L = pantheonLayout(c.x, c.z);
+      const dx = wx - c.x, dz = wz - c.z, d = Math.hypot(dx, dz);
+      if (d <= L.domeR) { // 穹顶半球剪影
+        const dy = Math.sqrt(Math.max(0, L.domeR * L.domeR - d * d));
+        return [c.h + L.wallH + dy, dy > L.domeR - 10 ? BRICKS : QUARTZ];
+      }
+      if (d <= L.wallR) return [c.h + L.wallH, QUARTZ];
+      if (dx < -L.wallR && dx >= -L.wallR - 26 && Math.abs(dz) <= L.wallR - 4) // 门廊 + 端山花
+        return [c.h + L.portH + 4 + (dx >= -L.wallR - 8 ? (1 - Math.abs(dz) / (L.wallR - 4)) * 14 : 0), STONE_BRICKS];
+      return null;
+    } },
+  { g: 448, fn: colosseumCenter, stamp: (c, wx, wz) => {
+      const L = colosseumLayout(c.x, c.z);
+      const norm = Math.hypot((wx - c.x) / L.a, (wz - c.z) / L.b);
+      if (norm > 1.06 || norm <= 0.45) return null; // 场地内部与外部不剪影（凹陷/地形）
+      const top = norm > 0.92 ? c.h + L.hgt : c.h + 4 + Math.floor((norm - 0.45) / 0.47 * 14) * 3 + 1;
+      return [top, norm > 0.92 ? SANDSTONE : STONE_BRICKS];
+    } },
+  { g: 320, fn: aqueductCenter, stamp: (c, wx, wz) => {
+      const L = aqueductLayout(c.x, c.z, c.h);
+      const half = L.len / 2;
+      if (Math.abs(wx - c.x) > half || Math.abs(wz - c.z) > 5) return null;
+      return [L.topY, QUARTZ]; // 恒定水槽顶剪影（连续桥带）
+    } },
+  { g: 512, fn: heliosCenter, stamp: (c, wx, wz) => {
+      const L = heliosLayout(c.x, c.z, c.h);
+      const adx = Math.abs(wx - c.x), adz = Math.abs(wz - c.z);
+      if (adx <= 20 && adz <= 20) return [c.h + 4, QUARTZ]; // 大理石基座
+      if (adx <= 14 && adz <= 10) return [c.h + L.total, COPPER_BLOCK]; // 巨像主体（臂炬远景并入）
+      return null;
     } },
 ];
 // 悬浮巨构：按地平线采样单元重放真实轮廓。每个单元独立让位给真实网格，

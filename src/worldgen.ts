@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _setFantasyWorld } from './config';
-import { AIR, BEDROCK, BOOKSHELF, BREWING_STAND, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_BLOCK, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
+import { AIR, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_BLOCK, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
@@ -987,6 +987,11 @@ const STRUCTURES: StructDesc[] = [
   { name: 'babel',     cell: 448, ext: 64,  margin: [-66, 82, -66, 82],      center: babelCenter,     stamp: stampBabel },
   { name: 'gardens',   cell: 384, ext: 72,  margin: [-74, 90, -74, 90],      center: gardensCenter,   stamp: stampGardens },
   { name: 'obelisk',   cell: 288, ext: 92,  margin: [-94, 110, -94, 110],    center: obeliskCenter,   stamp: stampObelisk },
+  { name: 'parthenon', cell: 384, ext: 70,  margin: [-72, 88, -72, 88],      center: parthenonCenter, stamp: stampParthenon },
+  { name: 'pantheon',  cell: 448, ext: 74,  margin: [-76, 92, -76, 92],      center: pantheonCenter,  stamp: stampPantheon },
+  { name: 'colosseum', cell: 448, ext: 88,  margin: [-90, 106, -90, 106],    center: colosseumCenter, stamp: stampColosseum },
+  { name: 'aqueduct',  cell: 320, ext: 158, margin: [-160, 176, -160, 176],  center: aqueductCenter,  stamp: stampAqueduct },
+  { name: 'helios',    cell: 512, ext: 26,  margin: [-28, 44, -28, 44],      center: heliosCenter,    stamp: stampHelios },
 ];
 function stampStructures(data: Uint8Array, cx: number, cz: number): void {
   const bx0 = cx * 16, bz0 = cz * 16;
@@ -1762,6 +1767,311 @@ function stampObelisk(data: Uint8Array, cx: number, cz: number, s: StructureCent
   set(shx, capY(ghS + L.shrineH + 1), s.z, GLOWSTONE, false);
 }
 
+/* ==== R22（D643-672）奇观·古典时代巨构 ====
+ * 布局函数导出共享（剪影=真实轮廓逐列投影）。 —— */
+
+/* —— 帕特农巨神庙：3 层基座 + 8×17 多立克柱廊 + 内殿 + 两端山花，占地 130×70、总高 ~52 —— */
+export interface ParthenonLayout { hw: number; hd: number; colH: number; pedH: number }
+export function parthenonLayout(x: number, z: number): ParthenonLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 37 + s, z * 41 - s, SEED ^ 0x97a1) * m) | 0);
+  return { hw: 64 + j(1, 4), hd: 34 + j(2, 3), colH: 22 + j(3, 3), pedH: 16 + j(4, 5) };
+}
+export function parthenonCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 71 + 33, rz * 71 + 34, SEED ^ 0x5e6f);
+  if (r > 0.045) return null;
+  const x = rx * 384 + 110 + ((r * 4861) | 0) % 160;
+  const z = rz * 384 + 110 + ((r * 3517) | 0) % 160;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampParthenon(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = parthenonLayout(s.x, s.z);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const bx0 = Math.max(s.x - L.hw - 4, x0), bx1 = Math.min(s.x + L.hw + 4, x1);
+  const bz0 = Math.max(s.z - L.hd - 4, z0), bz1 = Math.min(s.z + L.hd + 4, z1);
+  if (bx0 > bx1 || bz0 > bz1) return;
+  const gh = heightAt(s.x, s.z);
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    const dx = x - s.x, dz = z - s.z;
+    const adx = Math.abs(dx), adz = Math.abs(dz);
+    // 3 层基座（每层 2 高，逐层收 2）
+    for (let step = 0; step < 3; step++) {
+      const rx = L.hw - step * 2, rz = L.hd - step * 2;
+      if (adx <= rx && adz <= rz) {
+        const y0 = gh + 1 + step * 2;
+        for (let y = y0; y < y0 + 2; y++) set(x, y, z, step === 2 ? QUARTZ : (adx > rx - 2 || adz > rz - 2 ? STONE_BRICKS : QUARTZ), false);
+      }
+    }
+    const base = gh + 7; // 台面起算
+    const edge = adx > L.hw - 6 || adz > L.hd - 6; // 柱廊带（外圈 6 格）
+    const isCol = edge && ((adx % 8) <= 2 && (adz % 8) <= 2); // 柱位（8 格间距、3 格柱径）
+    if (edge && isCol) {
+      for (let y = base; y <= capY(base + L.colH); y++) set(x, y, z, QUARTZ, false);
+      set(x, capY(base + L.colH + 1), z, STONE_BRICKS, false); // 方形柱头板
+      set(x, capY(base + L.colH + 2), z, STONE_BRICKS, false);
+    } else if (!edge) {
+      // 内殿墙（矩形环：半宽/半深 = 柱廊内侧收 16）
+      const iw = (L.hw - 16) >> 1, id = (L.hd - 16) >> 1;
+      if (adx <= iw && adz <= id && (adx === iw || adz === id))
+        for (let y = base; y <= capY(base + L.colH - 2); y++) set(x, y, z, STONE_BRICKS, false);
+    }
+    // 檐部环梁（全域 3 层）+ 两端山花三角楣（+x/-x 端向中心收分）
+    if (adx <= L.hw && adz <= L.hd) {
+      const ent = base + L.colH + 3;
+      for (let y = base + L.colH + 1; y <= capY(ent); y++) set(x, y, z, QUARTZ, false);
+      if (adx > L.hw - 10) {
+        for (let y = ent + 1; y <= capY(ent + Math.max(0, L.pedH * (1 - adx / (L.hw + 1)))); y++) set(x, y, z, QUARTZ, false);
+      }
+    }
+  }
+  // 内殿雕像（雅典娜巨像：躯干 + 盾）与中央宝箱
+  const ghc = heightAt(s.x, s.z);
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) for (let dy = 1; dy <= 12; dy++)
+    set(s.x + dx, capY(ghc + 7 + dy), s.z + dz, GOLD_BLOCK, false);
+  set(s.x, capY(ghc + 8), s.z + 4, CHEST, false);
+}
+
+/* —— 万神殿：矩形门廊 + 圆形主殿 + 半球穹顶（顶眼 oculus 开口），高 ~84 —— */
+export interface PantheonLayout { portH: number; wallR: number; wallH: number; domeR: number }
+export function pantheonLayout(x: number, z: number): PantheonLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 43 + s, z * 47 - s, SEED ^ 0xa7b2) * m) | 0);
+  return { portH: 26 + j(1, 4), wallR: 40 + j(2, 3), wallH: 42 + j(3, 4), domeR: 36 + j(4, 3) };
+}
+export function pantheonCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 73 + 35, rz * 73 + 36, SEED ^ 0x6f70);
+  if (r > 0.04) return null;
+  const x = rx * 448 + 120 + ((r * 5927) | 0) % 200;
+  const z = rz * 448 + 120 + ((r * 4129) | 0) % 200;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampPantheon(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = pantheonLayout(s.x, s.z);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const bx0 = Math.max(s.x - L.wallR - 30, x0), bx1 = Math.min(s.x + L.wallR + 6, x1);
+  const bz0 = Math.max(s.z - L.wallR - 6, z0), bz1 = Math.min(s.z + L.wallR + 6, z1);
+  if (bx0 > bx1 || bz0 > bz1) return;
+  const gh = heightAt(s.x, s.z);
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    const dx = x - s.x, dz = z - s.z, d = Math.hypot(dx, dz);
+    // 圆形主殿：外墙厚 6（R..R-6），门廊在 -x 端（dx < -wallR）
+    if (d <= L.wallR && d > L.wallR - 6) {
+      const door = (dz >= -5 && dz <= 5 && dx < -L.wallR + 8 && dx > -L.wallR - 1);
+      for (let y = gh + 1; y <= capY(gh + L.wallH); y++) { if (!door) set(x, y, z, QUARTZ, false); }
+    } else if (d <= L.wallR) {
+      // 主殿地面（大理石拼花：环带交替）
+      set(x, gh, z, ((d | 0) % 6 < 3) ? QUARTZ : STONE_BRICKS, false);
+    }
+    // 门廊：-x 方向柱排 + 檐部 + 端山花
+    if (dx < -L.wallR && dx >= -L.wallR - 26 && Math.abs(dz) <= L.wallR - 4) {
+      const col = (Math.abs(dz) % 9) <= 2 && dx >= -L.wallR - 3; // 外缘 4 列柱带 + 纵向 9 格间距
+      const ghc = heightAt(x, z);
+      if (col) for (let y = ghc + 1; y <= capY(ghc + L.portH); y++) set(x, y, z, QUARTZ, false);
+      else if (dx === -L.wallR - 1 || dx === -L.wallR - 13) for (let y = ghc + 1; y <= capY(ghc + L.portH); y++) set(x, y, z, AIR, false); // 廊间净空
+      for (let y = ghc + L.portH + 1; y <= capY(ghc + L.portH + 4); y++) set(x, y, z, STONE_BRICKS, false); // 檐部
+      if (dx >= -L.wallR - 8) { // 端山花
+        const t = 1 - (Math.abs(dz) / (L.wallR - 4));
+        for (let y = ghc + L.portH + 5; y <= capY(ghc + L.portH + 5 + t * 14); y++) set(x, y, z, QUARTZ, false);
+      }
+    }
+    // 穹顶：球壳从墙顶起（壳厚 3，顶眼 oculus r=6 开口，内壳半径向下放大到 domeR）
+    const topY = gh + L.wallH;
+    if (d <= L.domeR) {
+      for (let dy = 0; dy <= L.domeR; dy++) {
+        const rr = Math.sqrt(Math.max(0, L.domeR * L.domeR - dy * dy)); // 内壳半径逐层收
+        const dd = Math.hypot(dx, dz);
+        if (dd <= rr && dd > rr - 3.2 && dy > 6) set(x, capY(topY + dy), z, dy > L.domeR - 8 ? BRICKS : QUARTZ, false);
+        else if (dd <= rr && dy <= 6) set(x, capY(topY + dy), z, BRICKS, false); // 穹顶根环（实心厚）
+      }
+    }
+  }
+  const ghc = heightAt(s.x, s.z);
+  set(s.x, capY(ghc + 1), s.z, CANDLE, false); set(s.x + 3, capY(ghc + 1), s.z + 3, CHEST, false);
+}
+
+/* —— 罗马大竞技场：椭圆环廊（160×130、四层拱券）+ 阶梯座位 + 沙地场地 + 地下通道 —— */
+export interface ColosseumLayout { a: number; b: number; hgt: number; floorA: number; floorB: number }
+export function colosseumLayout(x: number, z: number): ColosseumLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 51 + s, z * 53 - s, SEED ^ 0xb7c3) * m) | 0);
+  return { a: 80 + j(1, 6), b: 64 + j(2, 5), hgt: 48 + j(3, 6), floorA: 50, floorB: 36 };
+}
+export function colosseumCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 79 + 37, rz * 79 + 38, SEED ^ 0x7081);
+  if (r > 0.04) return null;
+  const x = rx * 448 + 110 + ((r * 5987) | 0) % 220;
+  const z = rz * 448 + 110 + ((r * 4231) | 0) % 220;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampColosseum(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = colosseumLayout(s.x, s.z);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const bx0 = Math.max(s.x - L.a - 4, x0), bx1 = Math.min(s.x + L.a + 4, x1);
+  const bz0 = Math.max(s.z - L.b - 4, z0), bz1 = Math.min(s.z + L.b + 4, z1);
+  if (bx0 > bx1 || bz0 > bz1) return;
+  const gh = heightAt(s.x, s.z);
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    const dx = (x - s.x) / L.a, dz = (z - s.z) / L.b;
+    const norm = Math.hypot(dx, dz); // 椭圆归一化半径
+    if (norm > 1.06) continue;
+    if (norm > 0.92) { // 外环廊（厚 ~12%）：四层拱券 + 层间环梁
+      for (let y = gh + 1; y <= capY(gh + L.hgt); y++) {
+        const band = (y - gh) % 13;
+        const archZone = band >= 3 && band <= 9; // 层内拱洞带
+        // 拱洞位置：按角度参数化（跨区块确定）
+        const ang = Math.atan2(z - s.z, x - s.x);
+        const hole = archZone && Math.abs(((ang / Math.PI + 1) * 42) % 3) < 1.15; // 周向 1/3 为洞
+        if (!hole) set(x, y, z, y > gh + L.hgt - 2 ? QUARTZ : SANDSTONE, false);
+      }
+    } else if (norm > 0.45) { // 阶梯座位环（向场地逐层下降）
+      const tier = Math.floor((norm - 0.45) / 0.47 * 14); // 14 排
+      const ty = gh + 4 + tier * 3;
+      for (let y = gh + 1; y <= capY(ty); y++) set(x, y, z, (y === ty) ? QUARTZ : STONE_BRICKS, false);
+    } else { // 沙地场地 + 地下通道（十字沟）
+      set(x, gh, z, SAND, false);
+      if (Math.abs(x - s.x) <= 2 || Math.abs(z - s.z) <= 2) {
+        for (let dy = 1; dy <= 6; dy++) set(x, gh + dy, z, dy === 6 ? QUARTZ : AIR, false); // 顶盖通道
+      }
+    }
+  }
+}
+
+/* —— 引水渠：320 格跨、三层拱桥 + 顶部输水槽（恒定水面）—— */
+export interface AqueductLayout { len: number; topY: number; pierGap: number }
+export function aqueductLayout(x: number, z: number, gh: number): AqueductLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 57 + s, z * 59 - s, SEED ^ 0xc8d4) * m) | 0);
+  return { len: 300 + j(1, 60), topY: gh + 38 + j(2, 8), pierGap: 24 };
+}
+export function aqueductCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 83 + 39, rz * 83 + 40, SEED ^ 0x8192);
+  if (r > 0.05) return null;
+  const x = rx * 320 + 90 + ((r * 5077) | 0) % 140;
+  const z = rz * 320 + 90 + ((r * 4327) | 0) % 140;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampAqueduct(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = aqueductLayout(s.x, s.z, s.h);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const half = L.len / 2;
+  const bx0 = Math.max(s.x - half, x0), bx1 = Math.min(s.x + half, x1);
+  if (bx0 > bx1) return;
+  const bz0 = Math.max(s.z - 8, z0), bz1 = Math.min(s.z + 8, z1);
+  for (let x = bx0; x <= bx1; x++) {
+    const rel = x - s.x;
+    const pierPos = Math.abs(rel % L.pierGap) < 5 || Math.abs(rel % L.pierGap) > L.pierGap - 5; // 每 24 一墩（10 宽）
+    for (let z = bz0; z <= bz1; z++) {
+      const dz = z - s.z, adz = Math.abs(dz);
+      if (adz > 5) continue;
+      const gh = heightAt(x, z);
+      // 桥墩（地面 → 顶）
+      if (pierPos && adz <= 4) {
+        for (let y = gh + 1; y <= capY(L.topY); y++) set(x, y, z, (y % 12 === 0) ? QUARTZ : STONE_BRICKS, false);
+      }
+      // 底层大拱（墩间、高 20）：拱腹曲线
+      if (!pierPos && adz <= 3) {
+        const spanT = Math.abs(rel % L.pierGap - L.pierGap / 2) / (L.pierGap / 2 - 5); // 0 中心 → 1 墩边
+        const archTop = L.topY - 18;
+        const soffit = archTop - 20 * Math.sqrt(Math.max(0, 1 - spanT * spanT)); // 半圆拱腹
+        for (let y = Math.max(gh + 1, Math.floor(soffit)); y <= capY(archTop); y++) set(x, y, z, STONE_BRICKS, false);
+      }
+      // 上部：中拱带 + 水槽（跨墩连续）
+      for (let y = L.topY - 12; y <= capY(L.topY - 7); y++) {
+        const spanT = Math.abs(rel % 16 - 8) / 8;
+        const mid = Math.abs(rel % 16 - 8) > 5.5; // 小墩
+        const archTop = L.topY - 7;
+        const soffit = archTop - 8 * Math.sqrt(Math.max(0, 1 - spanT * spanT));
+        if (y >= soffit || mid) set(x, y, z, STONE_BRICKS, false);
+      }
+      // 顶水槽：壁 2 + 水面
+      if (adz <= 3) {
+        for (let y = L.topY - 6; y <= capY(L.topY - 1); y++) {
+          if (adz === 3 || y === L.topY - 6) set(x, y, z, QUARTZ, false);
+          else set(x, y, z, WATER, false);
+        }
+      }
+    }
+  }
+}
+
+/* —— 赫利俄斯青铜巨像：胯下可通行、举火炬，总高 ~90 —— */
+export interface HeliosLayout { baseW: number; legH: number; bodyH: number; headH: number; total: number }
+export function heliosLayout(x: number, z: number, gh: number): HeliosLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 61 + s, z * 63 - s, SEED ^ 0xd9e5) * m) | 0);
+  const legH = 30 + j(1, 6), bodyH = 24 + j(2, 4), headH = 10 + j(3, 3);
+  return { baseW: 20, legH, bodyH, headH, total: 4 + legH + bodyH + headH + 4 };
+}
+export function heliosCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 89 + 41, rz * 89 + 42, SEED ^ 0x92a3);
+  if (r > 0.035) return null;
+  const x = rx * 512 + 140 + ((r * 6131) | 0) % 230;
+  const z = rz * 512 + 140 + ((r * 4519) | 0) % 230;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampHelios(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = heliosLayout(s.x, s.z, s.h);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const gh = heightAt(s.x, s.z);
+  const bx0 = Math.max(s.x - L.baseW, x0), bx1 = Math.min(s.x + L.baseW, x1);
+  const bz0 = Math.max(s.z - L.baseW, z0), bz1 = Math.min(s.z + L.baseW, z1);
+  // 基座平台：白大理石 3 层
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    for (let dy = 1; dy <= 4; dy++) set(x, gh + dy, z, QUARTZ, false);
+  }
+  const bY = gh + 5;
+  // 双腿（8×8、间距 14、胯下可通行）+ 胯梁
+  for (const [lx, lz] of [[-7, 0], [7, 0]]) {
+    for (let dx = lx - 4; dx <= lx + 4; dx++) for (let dz = lz - 4; dz <= lz + 4; dz++)
+      for (let dy = 0; dy < L.legH; dy++) set(s.x + dx, capY(bY + dy), s.z + dz, (dy % 8 === 7) ? IRON_BLOCK : COPPER_BLOCK, false);
+  }
+  const hipY = bY + L.legH;
+  for (let dx = -11; dx <= 11; dx++) for (let dz = -5; dz <= 5; dz++)
+    for (let dy = 0; dy < 4; dy++) set(s.x + dx, capY(hipY + dy), s.z + dz, COPPER_BLOCK, false);
+  // 躯干（14×10×bodyH）+ 胸甲纹（铁带）
+  const bodyY = hipY + 4;
+  for (let dx = -7; dx <= 7; dx++) for (let dz = -5; dz <= 5; dz++)
+    for (let dy = 0; dy < L.bodyH; dy++) set(s.x + dx, capY(bodyY + dy), s.z + dz, (dy % 7 === 6) ? IRON_BLOCK : COPPER_BLOCK, false);
+  // 右臂（+x 侧）上举火炬：臂柱斜向上 + GLOWSTONE 火炬
+  const armY = bodyY + L.bodyH - 4;
+  for (let dy = 0; dy < 10; dy++) for (let dx = 8; dx <= 11; dx++) {
+    set(s.x + dx + (dy >> 2), capY(armY + dy), s.z - 1, COPPER_BLOCK, false);
+    set(s.x + dx + (dy >> 2), capY(armY + dy), s.z, COPPER_BLOCK, false);
+  }
+  const torchY = armY + 10;
+  for (let dy = 0; dy < 4; dy++) for (let dx = 12; dx <= 14; dx++) for (let dz = -1; dz <= 1; dz++)
+    set(s.x + dx, capY(torchY + dy), s.z + dz, dy === 3 ? GLOWSTONE : IRON_BLOCK, false);
+  // 左臂垂持长矛
+  for (let dy = 0; dy < 14; dy++) for (let dx = 8; dx <= 10; dx++)
+    set(s.x - dx, capY(bodyY + L.bodyH - 16 + dy), s.z, dy === 13 ? IRON_BLOCK : COPPER_BLOCK, false);
+  // 头部 + 冠刺
+  const headY = bodyY + L.bodyH;
+  for (let dx = -5; dx <= 5; dx++) for (let dz = -5; dz <= 5; dz++)
+    for (let dy = 0; dy < L.headH; dy++) set(s.x + dx, capY(headY + dy), s.z + dz, COPPER_BLOCK, false);
+  for (let dx = -4; dx <= 4; dx += 2) set(s.x + dx, capY(headY + L.headH), s.z, GOLD_BLOCK, false);
+  set(s.x, capY(headY + L.headH + 1), s.z, GLOWSTONE, false);
+}
+
 export function genChunkData(cx: number, cz: number): Uint8Array {
   const W = getW();
   const data = new Uint8Array(CHUNK * CHUNK * H);
@@ -1923,6 +2233,7 @@ export function wonderSpawnAnchor(px = 8.5, pz = 8.5): { x: number; y: number; z
   scan(320, 120, citadelCenter); scan(320, 36, colossusCenter); scan(400, 126, ringCenter);
   scan(192, 182, wonderCenter); scan(288, 216, zigguratCenter); scan(448, 400, continentCenter); scan(512, 216, crystalCenter);
   scan(352, 172, gizaCenter); scan(448, 64, babelCenter); scan(384, 72, gardensCenter); scan(288, 92, obeliskCenter);
+  scan(384, 70, parthenonCenter); scan(448, 74, pantheonCenter); scan(448, 88, colosseumCenter); scan(320, 158, aqueductCenter); scan(512, 26, heliosCenter);
   if (!Number.isFinite(best.d2)) return null;
   const off = Math.min(best.ext + 24, 160); // 巨型结构（神庙/巨陆/水晶群）也最多站到 160 格外，保证在地标近旁
   // 东西南北四个候选站位：取第一个不在水里的（地表高于海面 +1）
