@@ -12,3 +12,5 @@ rust/mcvoxel/target/
 .cache/
 tmp/
 .workbuddy-ai/
+
+test/artifacts/
