@@ -1,6 +1,6 @@
 {
   "seed": "1337",
-  "worldgenVersion": 22,
+  "worldgenVersion": 23,
   "spawn": {
     "x": 48.5,
     "z": 8.5,

@@ -109,7 +109,7 @@ const { B, F, C, tileCell, tileUV, ATLAS_COLS, ATLAS_ROWS, GEN_IDS, WORLDGEN_VER
 let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
 
-check(WORLDGEN_VERSION === 22, 'WORLDGEN_VERSION at 22 (R24: industrial wonders)');
+check(WORLDGEN_VERSION === 23, 'WORLDGEN_VERSION at 23 (R25: future wonders)');
 
 /* ============================================================
    1. waterHeightAt：层 → 高度（wiki Water #Height）

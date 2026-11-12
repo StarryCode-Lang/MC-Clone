@@ -7,9 +7,9 @@ import { player } from './player';
 import { scene } from './render';
 import {
   airshipCenter, aqueductCenter, babelCenter, bridgeCenter, cathedralCenter, citadelCenter,
-  colossusCenter, colosseumCenter, continentCenter, crystalCenter, factoryCenter,
-  gardensCenter, gizaCenter, heliosCenter, lighthouseCenter,
-  obeliskCenter, pantheonCenter, parthenonCenter, ringCenter, skycastleCenter, wallCenter,
+  colossusCenter, colosseumCenter, continentCenter, crystalCenter, elevatorCenter, factoryCenter,
+  gardensCenter, gizaCenter, heliosCenter, invertedCenter, lighthouseCenter, megatowerCenter,
+  obeliskCenter, orbitalCenter, pantheonCenter, parthenonCenter, ringCenter, skycastleCenter, wallCenter,
   windmillCenter, wonderCenter, zigguratCenter,
 } from './worldgen';
 
@@ -69,6 +69,11 @@ const defs: WonderDefinition[] = [
   { kind: 'factory', cell: 448, center: factoryCenter, radius: 60, lift: 44, span: 100, color: 0xffb090 },
   { kind: 'bridge', cell: 448, center: bridgeCenter, radius: 200, lift: 50, span: 60, color: 0xc0d0e0 },
   { kind: 'airship', cell: 448, center: airshipCenter, radius: 66, lift: 90, span: 110, color: 0xd0e8ff },
+  // R25 现代未来巨构
+  { kind: 'megatower', cell: 448, center: megatowerCenter, radius: 44, lift: 160, span: 320, color: 0xbfe8ff },
+  { kind: 'elevator', cell: 448, center: elevatorCenter, radius: 60, lift: 220, span: 260, color: 0xe0f0ff },
+  { kind: 'orbital', cell: 512, center: orbitalCenter, radius: 180, lift: 0, span: 30, color: 0xa0c8ff },
+  { kind: 'inverted', cell: 512, center: invertedCenter, radius: 54, lift: -40, span: 180, color: 0xc0a8ff },
 ];
 let anchorX = Infinity;
 let anchorZ = Infinity;

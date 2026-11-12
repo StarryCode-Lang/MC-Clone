@@ -1000,6 +1000,10 @@ const STRUCTURES: StructDesc[] = [
   { name: 'factory',   cell: 448, ext: 62,  margin: [-64, 80, -64, 80],     center: factoryCenter,   stamp: stampFactory },
   { name: 'bridge',    cell: 448, ext: 200, margin: [-202, 218, -202, 218], center: bridgeCenter,    stamp: stampBridge },
   { name: 'airship',   cell: 448, ext: 70,  margin: [-72, 88, -72, 88],     center: airshipCenter,   stamp: stampAirship },
+  { name: 'megatower', cell: 448, ext: 62,  margin: [-64, 80, -64, 80],     center: megatowerCenter, stamp: stampMegaTower },
+  { name: 'elevator',  cell: 448, ext: 70,  margin: [-72, 88, -72, 88],     center: elevatorCenter,  stamp: stampElevator },
+  { name: 'orbital',   cell: 512, ext: 200, margin: [-202, 218, -202, 218], center: orbitalCenter,   stamp: stampOrbital },
+  { name: 'inverted',  cell: 512, ext: 62,  margin: [-64, 80, -64, 80],     center: invertedCenter,  stamp: stampInverted },
 ];
 function stampStructures(data: Uint8Array, cx: number, cz: number): void {
   const bx0 = cx * 16, bz0 = cz * 16;
@@ -2596,6 +2600,220 @@ function stampAirship(data: Uint8Array, cx: number, cz: number, s: StructureCent
   set(s.x, capY(gh + 1), s.z + 40, CHEST, false);
 }
 
+/* ==== R25（D733-762）奇观·现代未来巨构 ==== */
+
+/* —— 超级摩天楼群：中央主塔顶格 480 + 四卫星塔 + 裙楼 —— */
+export interface MegaTowerLayout { mainH: number; mainR: number; satH: number }
+export function megatowerLayout(x: number, z: number, gh: number): MegaTowerLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 157 + s, z * 163 - s, SEED ^ 0x27dc) * m) | 0);
+  return { mainH: Math.min(H - 32 - gh, 440 + j(1, 30)), mainR: 16 + j(2, 4), satH: 220 + j(3, 90) };
+}
+export function megatowerCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 167 + 59, rz * 167 + 60, SEED ^ 0x38ed);
+  if (r > 0.04) return null;
+  const x = rx * 448 + 140 + ((r * 5849) | 0) % 160;
+  const z = rz * 448 + 140 + ((r * 5051) | 0) % 160;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampMegaTower(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = megatowerLayout(s.x, s.z, s.h);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const bx0 = Math.max(s.x - 60, x0), bx1 = Math.min(s.x + 60, x1);
+  const bz0 = Math.max(s.z - 60, z0), bz1 = Math.min(s.z + 60, z1);
+  if (bx0 > bx1 || bz0 > bz1) return;
+  const gh = heightAt(s.x, s.z);
+  const tower = (tx: number, tz: number, tr: number, th: number): void => {
+    for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+      const d = Math.hypot(x - tx, z - tz);
+      if (d > tr) continue;
+      const ghc = Math.min(heightAt(x, z), gh);
+      for (let y = ghc + 1; y <= capY(gh + th); y++) {
+        const t = (y - gh) / th;
+        const rr = tr * (1 - t * 0.35); // 微收分
+        if (d <= rr) {
+          const band = (y - gh) % 6;
+          set(x, y, z, band === 0 ? QUARTZ : (d > rr - 2.2 ? GLASS : (band === 5 ? QUARTZ : AIR)), false); // 玻璃幕墙+分层梁
+        }
+      }
+      set(tx, capY(gh + th + 1), tz, GLOWSTONE, false);
+    }
+  };
+  tower(s.x, s.z, L.mainR, L.mainH); // 主塔
+  for (const [ox, oz] of [[-34, -20], [36, -14], [-28, 32], [30, 34]]) tower(s.x + ox, s.z + oz, 10, L.satH); // 卫星塔
+  // 裙楼（ podium 40×30×12 环玻璃）
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    const adx = Math.abs(x - s.x), adz = Math.abs(z - s.z);
+    if (adx <= 40 && adz <= 30 && Math.hypot(x - s.x, z - s.z) > L.mainR + 2) {
+      const ghc = Math.min(heightAt(x, z), gh);
+      for (let y = ghc + 1; y <= capY(gh + 12); y++) {
+        const edge = adx > 38 || adz > 28;
+        set(x, y, z, edge && y % 6 === 0 ? IRON_BLOCK : (edge ? GLASS : STONE_BRICKS), false);
+      }
+    }
+  }
+}
+
+/* —— 太空电梯锚塔：地面锚座到 H-4 + 顶部 360° 配重浮环 —— */
+export interface ElevatorLayout { topY: number; ringR: number; ringY: number }
+export function elevatorLayout(x: number, z: number, gh: number): ElevatorLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 173 + s, z * 179 - s, SEED ^ 0x49ee) * m) | 0);
+  return { topY: Math.min(H - 4, gh + 460 + j(1, 40)), ringR: 54 + j(2, 10), ringY: Math.min(H - 14, gh + 440 + j(1, 40)) };
+}
+export function elevatorCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 173 + 61, rz * 173 + 62, SEED ^ 0x5aef);
+  if (r > 0.035) return null;
+  const x = rx * 448 + 150 + ((r * 5927) | 0) % 140;
+  const z = rz * 448 + 150 + ((r * 5147) | 0) % 140;
+  const h = heightAt(x, z);
+  if (h <= SEA) return null;
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampElevator(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = elevatorLayout(s.x, s.z, s.h);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const bx0 = Math.max(s.x - L.ringR - 6, x0), bx1 = Math.min(s.x + L.ringR + 6, x1);
+  const bz0 = Math.max(s.z - L.ringR - 6, z0), bz1 = Math.min(s.z + L.ringR + 6, z1);
+  if (bx0 > bx1 || bz0 > bz1) return;
+  const gh = heightAt(s.x, s.z);
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    const dx = x - s.x, dz = z - s.z, d = Math.hypot(dx, dz);
+    // 锚座（24×24 基座 + 引桥平台）
+    if (Math.max(Math.abs(dx), Math.abs(dz)) <= 12) {
+      const ghc = Math.min(heightAt(x, z), gh);
+      for (let y = ghc + 1; y <= capY(gh + 16); y++) set(x, y, z, y % 5 === 0 ? IRON_BLOCK : QUARTZ, false);
+    }
+    // 主缆（芯柱 4×4，贯穿至顶）
+    if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
+      for (let y = gh + 17; y <= capY(L.topY); y++) set(x, y, z, y % 18 === 0 ? GLOWSTONE : IRON_BLOCK, false);
+    }
+    // 环形配重（顶部水平巨环，管厚 7）+ 4 辐条
+    const ringDy = Math.abs(d - L.ringR);
+    if (ringDy < 3.5) {
+      for (let y = capY(L.ringY - 3); y <= capY(L.ringY + 3); y++) set(x, y, z, (y === capY(L.ringY)) ? GLOWSTONE : IRON_BLOCK, false);
+    }
+    if ((Math.abs(dz) <= 1 || Math.abs(dx) <= 1) && d < L.ringR - 5) {
+      for (let y = capY(L.ringY - 1); y <= capY(L.ringY + 1); y++) set(x, y, z, IRON_BLOCK, false);
+    }
+  }
+  set(s.x, capY(gh + 17), s.z, CHEST, false);
+}
+
+/* —— 轨道巨环：浮空倾斜巨环（半径 180、管厚 8、整体沿 x 倾斜）—— */
+export interface OrbitalLayout { y0: number; R: number; tilt: number; tube: number }
+export function orbitalLayout(x: number, z: number, gh: number): OrbitalLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 181 + s, z * 191 - s, SEED ^ 0x6bfa) * m) | 0);
+  return { y0: 250 + j(1, 70), R: 170 + j(2, 24), tilt: 0.22, tube: 8 };
+}
+export function orbitalCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 191 + 63, rz * 191 + 64, SEED ^ 0x7cfa);
+  if (r > 0.045) return null;
+  const x = rx * 512 + 180 + ((r * 6089) | 0) % 150;
+  const z = rz * 512 + 180 + ((r * 5281) | 0) % 150;
+  const h = heightAt(x, z);
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampOrbital(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = orbitalLayout(s.x, s.z, s.h);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const bx0 = Math.max(s.x - L.R - 8, x0), bx1 = Math.min(s.x + L.R + 8, x1);
+  const bz0 = Math.max(s.z - L.R - 8, z0), bz1 = Math.min(s.z + L.R + 8, z1);
+  if (bx0 > bx1 || bz0 > bz1) return;
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    const dx = x - s.x, dz = z - s.z;
+    const d = Math.hypot(dx, dz);
+    const ringDy = Math.abs(d - L.R);
+    if (ringDy < L.tube / 2 + 1) { // 环管（整体倾斜：环心高度随 dx 线性变化）
+      const ringY = L.y0 + dx * L.tilt;
+      for (let y = capY(Math.round(ringY - L.tube / 2)); y <= capY(Math.round(ringY + L.tube / 2)); y++) {
+        // 管截面：距环心线 ≤ tube/2
+        const tubeD = Math.hypot(d - L.R, y - ringY);
+        if (tubeD <= L.tube / 2) set(x, y, z, (d | 0) % 11 === 0 ? QUARTZ : IRON_BLOCK, false);
+      }
+      // 对接舱（6 个等角度：沿径向伸出的玻璃舱体）
+      const ang = Math.atan2(dz, dx);
+      const seg = Math.round((ang / (Math.PI * 2) + 0.5) * 6);
+      const segAng = (seg / 6 - 0.5) * Math.PI * 2;
+      if (Math.abs(ang - segAng) < 0.02 && ringDy < 1.5) {
+        const cy = Math.round(L.y0 + dx * L.tilt);
+        const ux = dx / Math.max(1, d), uz = dz / Math.max(1, d);
+        for (let w1 = 0; w1 <= 12; w1++) for (let w2 = -5; w2 <= 5; w2++) for (let dy = -6; dy <= 6; dy++) {
+          set(x + Math.round(ux * w1) + Math.round(uz * w2), capY(cy + dy), z + Math.round(uz * w1) - Math.round(ux * w2), dy === 6 ? QUARTZ : GLASS, false);
+        }
+      }
+    }
+  }
+}
+
+/* —— 倒悬深渊城：高岩盘下垂 4 座倒锥巨塔（悬垂巨构）—— */
+export interface InvertedLayout { y0: number; R: number; depths: number[] }
+export function invertedLayout(x: number, z: number, gh: number): InvertedLayout {
+  const j = (s: number, m: number): number => ((hash2(x * 193 + s, z * 197 - s, SEED ^ 0x8dab) * m) | 0);
+  const depths = [150 + j(1, 40), 120 + j(2, 34), 170 + j(3, 30), 100 + j(4, 40)];
+  return { y0: Math.min(H - 60, 300 + j(5, 60)), R: 52 + j(6, 8), depths };
+}
+export function invertedCenter(rx: number, rz: number): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
+  const r = hash2(rx * 197 + 65, rz * 197 + 66, SEED ^ 0x9dbc);
+  if (r > 0.04) return null;
+  const x = rx * 512 + 180 + ((r * 6151) | 0) % 150;
+  const z = rz * 512 + 180 + ((r * 5407) | 0) % 150;
+  const h = heightAt(x, z);
+  return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
+}
+function stampInverted(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const L = invertedLayout(s.x, s.z, s.h);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  const bx0 = Math.max(s.x - L.R - 4, x0), bx1 = Math.min(s.x + L.R + 4, x1);
+  const bz0 = Math.max(s.z - L.R - 4, z0), bz1 = Math.min(s.z + L.R + 4, z1);
+  if (bx0 > bx1 || bz0 > bz1) return;
+  for (let x = bx0; x <= bx1; x++) for (let z = bz0; z <= bz1; z++) {
+    const dx = x - s.x, dz = z - s.z;
+    const d = Math.hypot(dx, dz);
+    // 顶岩盘（草面）+ 上方信标柱
+    if (d <= L.R) {
+      for (let dy = 1; dy <= 6; dy++) set(x, capY(L.y0 + dy), z, dy === 6 ? GRASS : STONE_BRICKS, false);
+      const cone = Math.max(1, (L.R - d) * 0.4);
+      for (let dy = 1; dy <= Math.floor(cone); dy++) set(x, capY(L.y0 - dy), z, STONE, false); // 盘底
+    }
+    // 4 座倒悬锥塔（盘缘内圈、向下收分）
+    for (let k = 0; k < 4; k++) {
+      const ang = k * Math.PI / 2 + Math.PI / 4;
+      const tx = s.x + Math.round(Math.cos(ang) * L.R * 0.5), tz = s.z + Math.round(Math.sin(ang) * L.R * 0.5);
+      const tdx = x - tx, tdz = z - tz;
+      const td = Math.hypot(tdx, tdz);
+      if (td > 15) continue;
+      const depth = L.depths[k];
+      for (let dy = 1; dy <= depth; dy++) {
+        const rr = 15 * (1 - dy / depth);
+        if (rr < 0.6) break;
+        if (td <= rr) set(x, capY(L.y0 - dy), z, (dy % 9 === 0) ? QUARTZ : (td > rr - 2 ? GLASS : OBSIDIAN), false);
+      }
+      set(tx, capY(L.y0 - depth - 1), tz, GLOWSTONE, false); // 塔尖倒灯
+    }
+    // 中央倒立主塔（200 深收分锥）——整座城的核心悬垂体
+    if (d <= 12) {
+      for (let dy = 1; dy <= 200; dy++) {
+        const rr = 12 * (1 - dy / 200);
+        if (rr < 0.6) break;
+        if (d <= rr) set(x, capY(L.y0 - dy), z, (dy % 16 === 0) ? GLOWSTONE : OBSIDIAN, false);
+      }
+    }
+  }
+}
+
 export function genChunkData(cx: number, cz: number): Uint8Array {
   const W = getW();
   const data = new Uint8Array(CHUNK * CHUNK * H);
@@ -2760,6 +2978,7 @@ export function wonderSpawnAnchor(px = 8.5, pz = 8.5): { x: number; y: number; z
   scan(384, 70, parthenonCenter); scan(448, 74, pantheonCenter); scan(448, 88, colosseumCenter); scan(320, 158, aqueductCenter); scan(512, 26, heliosCenter);
   scan(400, 62, cathedralCenter); scan(448, 250, wallCenter); scan(352, 52, skycastleCenter); scan(288, 66, windmillCenter);
   scan(320, 36, lighthouseCenter); scan(448, 62, factoryCenter); scan(448, 200, bridgeCenter); scan(448, 70, airshipCenter);
+  scan(448, 62, megatowerCenter); scan(448, 70, elevatorCenter); scan(512, 200, orbitalCenter); scan(512, 62, invertedCenter);
   if (!Number.isFinite(best.d2)) return null;
   const off = Math.min(best.ext + 24, 160); // 巨型结构（神庙/巨陆/水晶群）也最多站到 160 格外，保证在地标近旁
   // 东西南北四个候选站位：取第一个不在水里的（地表高于海面 +1）

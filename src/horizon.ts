@@ -2,10 +2,10 @@
 import * as THREE from 'three';
 import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
 import { H, RD, SEA, SEED } from './config';
-import { BLOCKS, BRICKS, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LAPIS_BLOCK, MOSS_COBBLE, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
+import { BLOCKS, BRICKS, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, GLASS, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LAPIS_BLOCK, MOSS_COBBLE, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
 import { hash2, mulberry32 } from './noise';
 import { tileUV } from './atlas';
-import { airshipCenter, airshipLayout, aqueductCenter, aqueductLayout, babelCenter, babelLayout, biomeAt, bridgeCenter, bridgeLayout, cathedralCenter, cathedralLayout, circleCenter, citadelCenter, colossusCenter, colosseumCenter, colosseumLayout, continentCenter, crystalCenter, factoryCenter, factoryLayout, gardensCenter, gardensLayout, gizaCenter, gizaLayout, heightAt, heliosCenter, heliosLayout, lighthouseCenter, lighthouseLayout, obeliskCenter, obeliskLayout, obeliskSpec, pantheonCenter, pantheonLayout, parthenonCenter, parthenonLayout, pyramidCenter, ringCenter, ruinCenter, skycastleCenter, skycastleLayout, skyCenter, villageCenter, wallCenter, wallLayout, windmillCenter, windmillLayout, windmillSpec, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
+import { airshipCenter, airshipLayout, aqueductCenter, aqueductLayout, babelCenter, babelLayout, biomeAt, bridgeCenter, bridgeLayout, cathedralCenter, cathedralLayout, circleCenter, citadelCenter, colossusCenter, colosseumCenter, colosseumLayout, continentCenter, crystalCenter, elevatorCenter, elevatorLayout, factoryCenter, factoryLayout, gardensCenter, gardensLayout, gizaCenter, gizaLayout, heightAt, heliosCenter, heliosLayout, invertedCenter, invertedLayout, lighthouseCenter, lighthouseLayout, megatowerCenter, megatowerLayout, obeliskCenter, obeliskLayout, obeliskSpec, orbitalCenter, orbitalLayout, pantheonCenter, pantheonLayout, parthenonCenter, parthenonLayout, pyramidCenter, ringCenter, ruinCenter, skycastleCenter, skycastleLayout, skyCenter, villageCenter, wallCenter, wallLayout, windmillCenter, windmillLayout, windmillSpec, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
 import { scene } from './render';
 import { SPAWN, player } from './player';
 import { matHorizon, matWaterDirect } from './mesher_materials';
@@ -349,10 +349,53 @@ const HZ_STRUCTS: HorizonStructure[] = [
       if (d <= 10) return [c.h + L.mastH, IRON_BLOCK]; // 锚塔
       return null;
     } },
+  // R25 现代未来巨构
+  { g: 448, fn: megatowerCenter, stamp: (c, wx, wz) => {
+      const L = megatowerLayout(c.x, c.z, c.h);
+      const d = Math.hypot(wx - c.x, wz - c.z);
+      if (d <= L.mainR) return [c.h + L.mainH, QUARTZ]; // 主塔顶格
+      for (const [ox, oz] of [[-34, -20], [36, -14], [-28, 32], [30, 34]]) {
+        if (Math.hypot(wx - (c.x + ox), wz - (c.z + oz)) <= 10) return [c.h + L.satH, GLASS];
+      }
+      if (Math.abs(wx - c.x) <= 40 && Math.abs(wz - c.z) <= 30 && d > L.mainR + 2) return [c.h + 12, IRON_BLOCK]; // 裙楼
+      return null;
+    } },
+  { g: 448, fn: elevatorCenter, stamp: (c, wx, wz) => {
+      const L = elevatorLayout(c.x, c.z, c.h);
+      const d = Math.hypot(wx - c.x, wz - c.z);
+      if (Math.max(Math.abs(wx - c.x), Math.abs(wz - c.z)) <= 12) return [c.h + 16, QUARTZ]; // 锚座
+      if (d <= L.ringR && (Math.abs(wz - c.z) <= 1 || Math.abs(wx - c.x) <= 1)) return [L.ringY, IRON_BLOCK]; // 辐条带（缆链剪影并入环高）
+      if (Math.abs(d - L.ringR) < 3.5) return [L.ringY + 3, GLOWSTONE]; // 配重环
+      return null;
+    } },
 ];
 // 悬浮巨构：按地平线采样单元重放真实轮廓。每个单元独立让位给真实网格，
 // 避免以结构中心区块为开关造成整座巨构同时消失，也禁止巨大包围盒冒充圆形结构。
 const HZ_FLOAT: HorizonFloatingStructure[] = [
+  { g: 512, ext: 202, fn: orbitalCenter, sample: (c, wx, wz, step) => { // R25 轨道巨环（倾斜浮空巨环）
+      const L = orbitalLayout(c.x, c.z, c.h);
+      const dx = wx - c.x, dz = wz - c.z;
+      const d = Math.hypot(dx, dz);
+      if (Math.abs(d - L.R) > L.tube / 2 + step * 0.5) return [];
+      const ringY = L.y0 + dx * L.tilt;
+      return [[ringY - L.tube / 2 - step * 0.2, ringY + L.tube / 2 + step * 0.2, IRON_BLOCK, QUARTZ]];
+    } },
+  { g: 512, ext: 64, fn: invertedCenter, sample: (c, wx, wz, step) => { // R25 倒悬深渊城（浮岩盘 + 倒锥塔群）
+      const L = invertedLayout(c.x, c.z, c.h);
+      const dx = wx - c.x, dz = wz - c.z;
+      const d = Math.hypot(dx, dz);
+      if (d > L.R + step * 0.5) return [];
+      const segs: HorizonSegment[] = [];
+      if (d <= L.R + step * 0.4) segs.push([L.y0 - Math.max(1, (L.R - d) * 0.4), L.y0 + 7, STONE, GRASS]); // 岩盘
+      if (d <= 12 + step * 0.3) segs.push([L.y0 - 200, L.y0 - 6, OBSIDIAN, OBSIDIAN]); // 中央倒塔
+      for (let k = 0; k < 4; k++) { // 四塔剪影（径向 15 格窗口）
+        const ang = k * Math.PI / 2 + Math.PI / 4;
+        const tx = c.x + Math.round(Math.cos(ang) * L.R * 0.5), tz = c.z + Math.round(Math.sin(ang) * L.R * 0.5);
+        if (Math.abs(wx - tx) <= 15 + step * 0.3 && Math.abs(wz - tz) <= 15 + step * 0.3)
+          segs.push([L.y0 - L.depths[k], L.y0 - 6, OBSIDIAN, GLASS]);
+      }
+      return segs;
+    } },
   { g: 352, ext: 54, fn: skycastleCenter, sample: (c, wx, wz, step) => { // R23 浮空城堡：浮盘 + 主堡 + 四角塔
       const L = skycastleLayout(c.x, c.z, c.h);
       const dx = wx - c.x, dz = wz - c.z;
