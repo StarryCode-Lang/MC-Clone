@@ -70,7 +70,7 @@ function check(ok: boolean, message: string) { checks++; assert.ok(ok, message);
 setWorldGenContext(1337, false);
 
 // 1. 版本
-check(WORLDGEN_VERSION === 18, 'WORLDGEN_VERSION at 18 (v18: ruined portal; v17: stronghold)');
+check(WORLDGEN_VERSION === 19, 'WORLDGEN_VERSION at 19 (R21: ancient wonders)');
 
 // 2. 选址确定性（同输入两遍一致）
 const det = (f: (rx: number, rz: number) => unknown): boolean => {

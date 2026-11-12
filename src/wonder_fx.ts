@@ -6,8 +6,8 @@ import { hash2 } from './noise';
 import { player } from './player';
 import { scene } from './render';
 import {
-  citadelCenter, colossusCenter, continentCenter, crystalCenter,
-  ringCenter, wonderCenter, zigguratCenter,
+  babelCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter,
+  gardensCenter, gizaCenter, obeliskCenter, ringCenter, wonderCenter, zigguratCenter,
 } from './worldgen';
 
 const MAX_MOTES = 144;
@@ -45,6 +45,11 @@ const defs: WonderDefinition[] = [
   { kind: 'ziggurat', cell: 288, center: zigguratCenter, radius: 205, lift: 8, span: 105, color: 0xffc65a },
   { kind: 'continent', cell: 448, center: continentCenter, radius: 230, lift: -24, span: 120, color: 0x8ef2c2 },
   { kind: 'crystal', cell: 512, center: crystalCenter, radius: 205, lift: 8, span: 210, color: 0x8ce8ff },
+  // R21 远古时代巨构
+  { kind: 'giza', cell: 352, center: gizaCenter, radius: 120, lift: 40, span: 130, color: 0xffd36b },
+  { kind: 'babel', cell: 448, center: babelCenter, radius: 60, lift: 120, span: 300, color: 0x9db8ff },
+  { kind: 'gardens', cell: 384, center: gardensCenter, radius: 66, lift: 30, span: 110, color: 0x8ef2a2 },
+  { kind: 'obelisk', cell: 288, center: obeliskCenter, radius: 90, lift: 50, span: 160, color: 0xffe9a0 },
 ];
 let anchorX = Infinity;
 let anchorZ = Infinity;

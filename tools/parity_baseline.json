@@ -1,6 +1,6 @@
 {
   "seed": "1337",
-  "worldgenVersion": 18,
+  "worldgenVersion": 19,
   "spawn": {
     "x": 48.5,
     "z": 8.5,
@@ -45,7 +45,7 @@
     {
       "name": "ziggurat",
       "cols": 5329,
-      "hash": "b04283fc"
+      "hash": "ed8c6100"
     },
     {
       "name": "continent",

@@ -2,10 +2,10 @@
 import * as THREE from 'three';
 import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
 import { H, RD, SEA, SEED } from './config';
-import { BLOCKS, COBBLE, DIAMOND_BLOCK, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
+import { BLOCKS, COBBLE, DIAMOND_BLOCK, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LAPIS_BLOCK, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
 import { hash2, mulberry32 } from './noise';
 import { tileUV } from './atlas';
-import { biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
+import { babelCenter, babelLayout, biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, gizaCenter, gizaLayout, gardensCenter, gardensLayout, heightAt, obeliskCenter, obeliskLayout, obeliskSpec, pyramidCenter, ringCenter, ruinCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
 import { scene } from './render';
 import { SPAWN, player } from './player';
 import { matHorizon, matWaterDirect } from './mesher_materials';
@@ -179,6 +179,60 @@ const HZ_STRUCTS: HorizonStructure[] = [
       return best > 0 ? [best, mat] : null;
     } },
   { g: 192, fn: wonderCenter, stamp: wonderStamp }, // 地面奇观（悬浮奇观见 HZ_FLOAT）
+  // R21 远古时代巨构（布局函数与 worldgen stamp 共享，剪影即真实轮廓的逐列投影）
+  { g: 352, fn: gizaCenter, stamp: (c, wx, wz) => {
+      const L = gizaLayout(c.x, c.z);
+      let top = -1, mat = SANDSTONE;
+      const pyr = (px: number, pz: number, ph: number): void => {
+        const d = Math.max(Math.abs(wx - px), Math.abs(wz - pz));
+        const t = ph - 2 * d;
+        if (t > top) { top = t; }
+      };
+      pyr(L.mx, L.mz, L.hMain);
+      pyr(L.sx, L.sz, L.hSecond);
+      pyr(L.tx, L.tz, L.hThird);
+      const dsx = Math.abs(wx - (L.spx + 15)), dsz = Math.abs(wz - L.spz); // 狮身人面像头部块（低矮）
+      if (dsx <= 4 && dsz <= 4 && c.h + L.sph + 14 > top) top = c.h + L.sph + 14;
+      if (top > 0) return [c.h + Math.max(1, top), top > L.hMain - 6 ? GOLD_BLOCK : SANDSTONE];
+      return null;
+    } },
+  { g: 448, fn: babelCenter, stamp: (c, wx, wz) => {
+      const L = babelLayout(c.x, c.z, c.h);
+      const m = Math.max(Math.abs(wx - c.x), Math.abs(wz - c.z));
+      let top = -1, mat = STONE_BRICKS;
+      if (m <= L.hw0) { // 阶梯平台（与 stamp 同公式）
+        const solids = Math.min(L.layers, Math.floor((L.hw0 - m) / L.step) + 1);
+        top = c.h + 1 + solids * L.lh - 1;
+      }
+      const d = Math.hypot(wx - c.x, wz - c.z);
+      if (d < L.coreR) { top = L.coreTop; mat = LAPIS_BLOCK; } // 塔芯直插云顶
+      return top > 0 ? [top, mat] : null;
+    } },
+  { g: 384, fn: gardensCenter, stamp: (c, wx, wz) => {
+      const L = gardensLayout(c.x, c.z, c.h);
+      const nx = Math.abs(wx - c.x) / (L.rx0 + 2), nz = Math.abs(wz - c.z) / (L.rz0 + 2);
+      const norm = Math.max(nx, nz);
+      if (norm >= 1) return null;
+      const top = c.h + 1 + Math.ceil((1 - norm) * L.layers * L.th) + 7; // 台体收分 + 柱廊高
+      return [top, norm > 0.92 ? QUARTZ : STONE_BRICKS];
+    } },
+  { g: 288, fn: obeliskCenter, stamp: (c, wx, wz) => {
+      const L = obeliskLayout(c.x, c.z);
+      let best = -1, mat = QUARTZ;
+      for (let k = 0; k < L.pairs; k++) { // 七对方尖碑（锥顶收分略过，远景柱状即可）
+        for (const side of [-12, 12]) {
+          const sp = obeliskSpec(c.x, c.z + side, k);
+          if (Math.abs(wx - sp.x) <= 1.5 && Math.abs(wz - sp.z) <= 1.5)
+            best = Math.max(best, c.h + sp.hgt);
+        }
+      }
+      const dz = Math.abs(wz - c.z);
+      for (const px of [c.x + L.pyl, c.x - L.pyl]) { // 双端塔门
+        if (Math.abs(wx - px) <= 4 && dz <= 18 && best < c.h + L.pylH) { best = c.h + L.pylH; mat = LAPIS_BLOCK; }
+      }
+      if (Math.abs(wx - (c.x + 74)) <= 2.5 && dz <= 2.5 && best < c.h + L.shrineH) best = c.h + L.shrineH; // 尽头圣碑
+      return best > 0 ? [best, mat] : null;
+    } },
 ];
 // 悬浮巨构：按地平线采样单元重放真实轮廓。每个单元独立让位给真实网格，
 // 避免以结构中心区块为开关造成整座巨构同时消失，也禁止巨大包围盒冒充圆形结构。
