@@ -1064,6 +1064,12 @@ for (let d = 0; d < 6; d++) {
   BLOCKS[pistonId(d, true, true)] = { name: '粘性活塞', en: 'Sticky Piston', tiles: [186, 186, 185, 185, 185, 185], drop: STICKY_PISTON_BASE, hard: 1.5 };
   BLOCKS[pistonHeadId(d)] = { name: '活塞头', en: 'Piston Head', tiles: [184, 184, 184, 184, 184, 184], drop: 0, hard: 1.5 };
 }
+/* —— D583-612 并发批次补全（D613）：锻造台 610 / 末地传送门框架 611 ——
+ * 该批只加了 blocktables 的 ID 与配方，缺 BLOCKS 注册条目 → nameOf 返回 '?'、合成界面与创造库
+ * 取 tiles 时崩页。此处补齐：锻造台 = 铁砧面 + 木身（复用 36 铁块顶 / 185 木侧），
+ * 末地传送门框架 = 石砖底（15，官方为绿玉质，缺贴图槽，边界见 docs），破坏不掉落。 */
+BLOCKS[SMITHING_TABLE] = { name: '锻造台', en: 'Smithing Table', tiles: [36, 36, 185, 185, 185, 185], drop: SMITHING_TABLE, hard: 2.5 };
+BLOCKS[END_PORTAL_FRAME] = { name: '末地传送门框架', en: 'End Portal Frame', tiles: [15, 15, 15, 15, 15, 15], drop: 0, hard: 3 };
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。
 for (let m = 0; m <= 7; m++) {

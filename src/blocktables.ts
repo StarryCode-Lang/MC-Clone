@@ -233,7 +233,7 @@ export const isEndPortalFrame = (t: number): boolean => t === END_PORTAL_FRAME;
 export const isPane = (t: number): boolean => t === GLASS_PANE;
 export const isBars = (t: number): boolean => t === IRON_BARS;
 export const isLantern = (t: number): boolean => t === LANTERN;
-/* ---- 红石 V（D613）：阳光探测器 / 目标方块 / 活塞（ext 段 610-649）----
+/* ---- 红石 V（D613）：阳光探测器 / 目标方块 / 活塞（ext 段 660-699）----
  * 官方依据（2026-11-12 实抓）：
  *   /w/Daylight_Detector —— 输出只取「内部天空光照」：普通模式 15 级满光照 → 15、无光 → 0；
  *     反相模式 = 15 − 内部天空光照（晴天午夜 11，因夜间天空光照为 4）；方块光完全不影响；
@@ -243,14 +243,16 @@ export const isLantern = (t: number): boolean => t === LANTERN;
  *   /w/Piston —— 最多推 12 格；任一格不可推则整个活塞不伸出；粘性活塞收回时拉回 1 格；
  *     伸出/收回各 2 游戏刻；方块实体（箱子/熔炉/漏斗/酿造台/发射器等）与黑曜石/基岩/
  *     已伸出的活塞/活塞头不可推。
- * 号段：610/611 探测器（普通 关/开）、612/613 探测器（反相 关/开）、614/615 目标方块（关/开）、
- *   620-631 活塞（6 朝向 × 关/开）、632-643 粘性活塞、644-649 活塞头（6 朝向）。
+ * 号段（D613 定稿）：660/661 探测器（普通 关/开）、662/663 探测器（反相 关/开）、664/665 目标方块（关/开）、
+ *   670-681 活塞（6 朝向 × 关/开）、682-693 粘性活塞、694-699 活塞头（6 朝向）。
  * 开关态落在方块 ID 上（同拉杆/火把的既有约定）→ 随 chunkEdits 自动持久化；
  *   模拟强度（0-15）不落 ID，由运行时表按时间/命中点重算（见 redstone_ext_rules.ts）。 */
-export const DAYLIGHT_SENSOR = 610, DAYLIGHT_SENSOR_ON = 611;
-export const DAYLIGHT_SENSOR_INV = 612, DAYLIGHT_SENSOR_INV_ON = 613;
-export const TARGET_BLOCK = 614, TARGET_BLOCK_ON = 615;
-export const PISTON_BASE = 620, STICKY_PISTON_BASE = 632, PISTON_HEAD_BASE = 644;
+/* 号段避让：610/611 已被锻造台与末地传送门框架占用（并发批次），红石 V 整段改用 660-699，
+ * 中间 616-659 留空给后续 ext 方块。改号段必须同步本段注释与 docs 的号段说明。 */
+export const DAYLIGHT_SENSOR = 660, DAYLIGHT_SENSOR_ON = 661;
+export const DAYLIGHT_SENSOR_INV = 662, DAYLIGHT_SENSOR_INV_ON = 663;
+export const TARGET_BLOCK = 664, TARGET_BLOCK_ON = 665;
+export const PISTON_BASE = 670, STICKY_PISTON_BASE = 682, PISTON_HEAD_BASE = 694;
 /** 活塞朝向编码：0=+x 1=-x 2=+y 3=-y 4=+z 5=-z（与 PISTON_DIRS 一致）。 */
 export const PISTON_DIRS: ReadonlyArray<readonly [number, number, number]> = [
   [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],

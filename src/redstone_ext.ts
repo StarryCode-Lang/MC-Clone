@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import {
   AIR, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, TARGET_BLOCK, TARGET_BLOCK_ON, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId,
-  isPistonHead, pistonHeadDir, pistonHeadId, PISTON_DIRS,
+  isPistonHead, pistonHeadDir, pistonHeadId, PISTON_DIRS, isSmithingTable, isEndPortalFrame, BLOCKS,
   isPane, isBars, isLantern, isAmethystBlock, isCherryLog, isCherryLeaves, isRailFamily,
 } from './blocks';
 import { getBlock, setBlock, chunks } from './world';
@@ -114,6 +114,12 @@ function blockGeoFor(t: number): THREE.BufferGeometry | null {
   if (isDaylightSensor(t)) return boxGeo([178, 179, 179, 179, 179, 179], { y0: 0, y1: 0.375 });
   if (isTargetBlock(t)) return boxGeo([181, 181, 180, 180, 180, 180]);
   if (isPiston(t)) return boxGeo(pistonTiles(pistonDir(t), isStickyPiston(t)));
+  // 并发批次（D583-612）的 ext 方块：锻造台 / 末地传送门框架——直接按 BLOCKS 的 tiles 出盒体，
+  // 否则它们只存在于旁表里、没有任何网格（不可见的可碰撞方块）。
+  if (isSmithingTable(t) || isEndPortalFrame(t)) {
+    const B = BLOCKS[t];
+    return B && B.tiles ? boxGeo(B.tiles as unknown as FaceTiles) : null;
+  }
   if (isPistonHead(t)) {
     const d = pistonHeadDir(t);
     const near = d === 0 ? { x0: -0.5, x1: -0.25 } : d === 1 ? { x0: 0.25, x1: 0.5 }

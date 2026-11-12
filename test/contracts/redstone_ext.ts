@@ -27,7 +27,7 @@ export {
   isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId,
   isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf, EXT_SOLID,
-  isRedstonePart, rsSourcePower,
+  isRedstonePart, rsSourcePower, SMITHING_TABLE, END_PORTAL_FRAME,
 } from '../../src/blocks';
 `);
 
@@ -199,6 +199,9 @@ const blockIds = Object.keys(R.BLOCKS).map(Number);
 const collide = itemIds.filter(id => blockIds.includes(id));
 check(collide.length === 0, `物品/方块 ID 撞号：${collide.map(id => `${id}=${R.ITEMS[id].name}/${R.BLOCKS[id].name}`).join(', ')}`);
 check(R.RAIL_X >= 590 && R.PISTON_HEAD_BASE > R.RAIL_X, 'ext 方块段在物品段之上');
+// 并发批次（锻造台 610 / 末地传送门框架 611）与本批号段不得重叠：红石 V 整段在 660-699
+check(R.DAYLIGHT_SENSOR > R.END_PORTAL_FRAME && R.PISTON_HEAD_BASE >= R.DAYLIGHT_SENSOR, '红石 V 号段不与并发批次重叠');
+check(R.SMITHING_TABLE === 610 && R.END_PORTAL_FRAME === 611, '并发批次占用 610/611（号段避让基准）');
 check(!R.ITEMS[R.RAIL_X], '铁轨不被当成物品（D613 P0 回归）');
 
 console.log(`REDSTONE_EXT: ${checks} checks PASS`);
