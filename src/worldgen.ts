@@ -1005,6 +1005,46 @@ const STRUCTURES: StructDesc[] = [
   { name: 'orbital',   cell: 512, ext: 200, margin: [-202, 218, -202, 218], center: orbitalCenter,   stamp: stampOrbital },
   { name: 'inverted',  cell: 512, ext: 62,  margin: [-64, 80, -64, 80],     center: invertedCenter,  stamp: stampInverted },
 ];
+/* —— R26 体量参照装置：巨型造物脚下的人类尺度小屋 + 灯柱（巨物恐惧的尺度锚点）—— */
+const SCALE_CUE_KINDS = new Set([
+  'citadel', 'colossus', 'wonder', 'ziggurat', 'continent', 'crystal',
+  'giza', 'babel', 'gardens', 'obelisk', 'parthenon', 'pantheon', 'colosseum', 'aqueduct', 'helios',
+  'cathedral', 'greatwall', 'skycastle', 'windmills', 'lighthouse', 'factory', 'bridge', 'airship',
+  'megatower', 'elevator', 'orbital', 'inverted',
+]);
+function stampScaleCue(data: Uint8Array, cx: number, cz: number, s: StructureCenter, ext: number): void {
+  const set = makeSet(data, cx, cz);
+  const capY = (y: number): number => Math.min(H - 2, y);
+  // 参照小屋位置：结构中心朝出生点方向偏移（站在屋前仰望巨构）
+  const dxs = SPAWN.x - s.x, dzs = SPAWN.z - s.z;
+  const dl = Math.max(1, Math.hypot(dxs, dzs));
+  const off = Math.min(ext, 60) + 14;
+  const hx = Math.round(s.x + (dxs / dl) * off), hz = Math.round(s.z + (dzs / dl) * off);
+  const gh = heightAt(hx, hz);
+  if (gh <= SEA + 1) return;
+  const x0 = cx * 16, x1 = cx * 16 + 15, z0 = cz * 16, z1 = cz * 16 + 15;
+  if (hx + 2 < x0 || hx - 2 > x1 || hz + 2 < z0 || hz - 2 > z1) return;
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { // 5×5 小屋（人类尺度）
+    const px = hx + dx, pz = hz + dz;
+    if (px < x0 || px > x1 || pz < z0 || pz > z1) continue;
+    const corner = Math.abs(dx) === 2 && Math.abs(dz) === 2;
+    for (let dy = 1; dy <= 3; dy++) {
+      if (dy === 1) set(px, gh + dy, pz, PLANKS, false); // 地板
+      else if (dx === 0 && dz === 2 && dy <= 2) set(px, gh + dy, pz, AIR, false); // 门口
+      else if (corner || Math.abs(dx) === 2 || Math.abs(dz) === 2) set(px, gh + dy, pz, corner ? LOG : PLANKS, false);
+      else set(px, gh + dy, pz, AIR, false);
+    }
+    set(px, capY(gh + 4), pz, Math.abs(dx) === 1 && Math.abs(dz) === 1 ? GLOWSTONE : PLANKS, false); // 屋顶（角窗灯）
+    set(px, gh, pz, STONE_BRICKS, false);
+  }
+  for (const [dx, dz] of [[-5, 0], [5, 0]]) { // 门前灯柱
+    const px = hx + dx, pz = hz + dz;
+    if (px < x0 || px > x1 || pz < z0 || pz > z1) continue;
+    const gh2 = heightAt(px, pz);
+    for (let dy = 1; dy <= 6; dy++) set(px, capY(gh2 + dy), pz, QUARTZ, false);
+    set(px, capY(gh2 + 7), pz, GLOWSTONE, false);
+  }
+}
 function stampStructures(data: Uint8Array, cx: number, cz: number): void {
   const bx0 = cx * 16, bz0 = cz * 16;
   for (const d of STRUCTURES) {
@@ -1018,6 +1058,7 @@ function stampStructures(data: Uint8Array, cx: number, cz: number): void {
       // 越界余量：结构最大投影半径超出本区块则跳过（与旧 stamp 内首行检查逐位等价）
       if (s.x < bx0 + d.margin[0] || s.x > bx0 + d.margin[1] || s.z < bz0 + d.margin[2] || s.z > bz0 + d.margin[3]) continue;
       d.stamp(data, cx, cz, s);
+      if (SCALE_CUE_KINDS.has(d.name)) stampScaleCue(data, cx, cz, s, d.ext); // R26 体量参照装置
     }
   }
 }
@@ -2124,22 +2165,20 @@ function stampCathedral(data: Uint8Array, cx: number, cz: number, s: StructureCe
           const g = glassRow(y);
           set(x, y, z, g !== null && adx < hw && adz < hd ? g : (y % 11 === 0 ? MOSS_COBBLE : STONE_BRICKS), false);
         }
-        // 飞扶壁：两侧外斜拱 + 支柱（中段高度外撑）
-        if (adx === hw + 1 || adx === hw + 2) {
-          const arc = Math.sin(Math.min(1, adz / hd) * Math.PI);
-          for (let out = 3; out <= 10; out++) {
-            const ay = gh + L.wallH - 4 - (out - 3) * arc * 0.5; // 向外渐降
-            set(x + Math.sign(dx) * (out - adx), capY(Math.floor(ay)), z, STONE_BRICKS, false);
-          }
-        }
+      }
+      // 飞扶壁：外斜拱（自墙上部向外渐降）+ 外侧独立支柱
+      if (adx > hw && adx <= hw + 10 && adz <= hd) {
+        const ay = gh + L.wallH - 2 - (adx - hw) * 1.3;
+        if (ay > ghc + 5) set(x, capY(Math.floor(ay)), z, STONE_BRICKS, false);
+        if (adx === hw + 10 && (adz % 12) <= 1)
+          for (let y = ghc + 1; y <= capY(gh + L.wallH - 12); y++) set(x, y, z, MOSS_COBBLE, false);
       }
       // 两坡屋顶：屋脊沿 z 轴
       if (adx <= hw + 3 && adz <= hd + 3) {
         const ridge = gh + L.wallH + hw * 0.9; // 坡度 ~42°
         const roofY = Math.floor(ridge - adx * 0.9);
-        if (roofY > gh + L.wallH && adx <= hw + 3) {
-          const isRidge = adx <= 1;
-          set(x, capY(roofY), z, isRidge ? QUARTZ : STONE_BRICKS, false);
+        if (roofY > gh + L.wallH) {
+          set(x, capY(roofY), z, adx <= 1 ? QUARTZ : STONE_BRICKS, false);
           if (adx === hw + 3) set(x, capY(roofY - 2), z, STONE_BRICKS, false); // 檐口
         }
       }

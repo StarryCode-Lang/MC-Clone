@@ -128,7 +128,7 @@ check(blockXp(B.LAPIS_ORE, () => 0.5) === 4, 'lapis ore XP mid roll 4');
 check(blockXp(B.STONE) === 0, 'plain stone gives no XP');
 
 /* —— 4. 世界生成：确定性 + 矿脉存在 + y 区间 —— */
-check(WORLDGEN_VERSION === 23, 'WORLDGEN_VERSION at 23 (R25: future wonders)');
+check(WORLDGEN_VERSION === 24, 'WORLDGEN_VERSION at 24 (R26: scale cues)');
 setWorldGenContext(1337, false);
 const H = 512, SEA = 34;
 let total = 0, minY = Infinity, maxY = -Infinity;

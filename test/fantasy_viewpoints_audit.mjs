@@ -91,6 +91,22 @@ try {
     ['p4', -372.2, 233.2, 710.7, -0.65],
     ['p5', 69.2, 152.3, 736.5, 0.15],
   ];
+  // R26：动态扫描六类时代巨构场址，各加一个「巨构远眺」视点（角落 17×17 格扫描必中）
+  const dynPoints = await evaluate(`(async()=>{
+    const wg=await import('/src/worldgen.ts');
+    const found=[];
+    const scan=(cell,ext,fn,label)=>{
+      for(let rz=-8;rz<=8;rz++)for(let rx=-8;rx<=8;rx++){
+        const c=fn(rx,rz);
+        if(c){found.push([label,c.x+ext*0.9+20,c.h+140,c.z+ext*0.9+20,Math.atan2(-((c.x)-(c.x+ext*0.9+20)),-((c.z)-(c.z+ext*0.9+20)))]);return;}
+      }
+    };
+    scan(352,172,wg.gizaCenter,'giza');scan(448,64,wg.babelCenter,'babel');scan(384,70,wg.parthenonCenter,'parthenon');
+    scan(448,88,wg.colosseumCenter,'colosseum');scan(400,62,wg.cathedralCenter,'cathedral');scan(448,62,wg.megatowerCenter,'megatower');
+    return found;
+  })()`).catch(() => []);
+  for (const p of (dynPoints || [])) points.push(p);
+  console.log('[audit] dynamic wonder viewpoints:', (dynPoints || []).map(p => p[0]).join(',') || '(none)');
   for (const [label, x, y, z, yaw] of points) {
     await evaluate(`(async()=>{
       const {player}=await import('/src/player.ts');

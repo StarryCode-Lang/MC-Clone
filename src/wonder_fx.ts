@@ -1,7 +1,7 @@
 /* 奇观世界的单批次环境粒子：所有地标共享一个 Points draw call。
  * 粒子只在已知程序化巨构附近出现，用稀疏的符文微光强化轮廓与纵深。 */
 import * as THREE from 'three';
-import { FANTASY_WORLD, reducedMotion } from './config';
+import { AC, FANTASY_WORLD, muted, reducedMotion } from './config';
 import { hash2 } from './noise';
 import { player } from './player';
 import { scene } from './render';
@@ -136,4 +136,49 @@ export function updateWonderFx(now: number) {
   }
   geometry.attributes.position.needsUpdate = bases.length > 0;
   material.opacity = still ? 0.5 : 0.66 + Math.sin(now * 1.3) * 0.06;
+  updateWonderDrone();
+}
+
+/* —— R26 巨物音景：靠近巨型地标时的低频嗡鸣（双振荡器拍频 + 距离驱动音量）——
+ * 走全局 AudioContext（initAudio 之后可用）；M 静音与 reducedMotion 直接归零。 */
+let droneGain: GainNode | null = null;
+let droneOscA: OscillatorNode | null = null;
+let droneOscB: OscillatorNode | null = null;
+let droneDist2 = Infinity;
+function ensureDrone(): void {
+  if (droneGain || !AC) return;
+  try {
+    droneGain = AC.createGain();
+    droneGain.gain.value = 0;
+    droneGain.connect(AC.destination);
+    const mk = (freq: number): OscillatorNode => {
+      const o = AC!.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = freq;
+      o.connect(droneGain!);
+      o.start();
+      return o;
+    };
+    droneOscA = mk(43.2); // 双振荡器 1.3Hz 拍频 → 缓慢起伏的「巨物心跳」
+    droneOscB = mk(44.5);
+  } catch { /* AudioContext 不可用时静默降级 */ }
+}
+function updateWonderDrone(): void {
+  if (!AC) return;
+  ensureDrone();
+  if (!droneGain || !droneOscA || !droneOscB) return;
+  // 取最近候选距离（rebuildMotes 的 bases 是粒子位置，直接用粒子最近距离近似）
+  let best2 = Infinity;
+  for (const p of bases) {
+    const d2 = (p.x - player.pos.x) ** 2 + (p.z - player.pos.z) ** 2;
+    if (d2 < best2) best2 = d2;
+  }
+  droneDist2 = best2;
+  const near = Math.sqrt(best2);
+  const t = Math.max(0, Math.min(1, 1 - near / 300)); // 300 格内线性渐强
+  const target = muted ? 0 : t * t * 0.24;
+  droneGain.gain.setTargetAtTime(target, AC.currentTime, 0.6);
+  const wobble = 1 + Math.sin(performance.now() * 0.00021) * 0.04;
+  droneOscA.frequency.setTargetAtTime(43.2 * wobble, AC.currentTime, 1.2);
+  droneOscB.frequency.setTargetAtTime(44.5 * wobble, AC.currentTime, 1.2);
 }
