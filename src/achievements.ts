@@ -64,6 +64,7 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'wonderFuture', zh: '未来回响', en: 'Echoes of Tomorrow' },
   { id: 'freeTheEnd', zh: '解放末地', en: 'Free the End' }, // R32 末影龙
   { id: 'theBeginning', zh: '开端', en: 'The Beginning' }, // R34 凋灵
+  { id: 'beaconator', zh: '信标师', en: 'The Beaconator' }, // R35 信标
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -119,6 +120,7 @@ const WONDER_ERA: Record<string, string> = {
 export function achvWonder(kind: string): void { const id = WONDER_ERA[kind]; if (id) unlock(id); }
 export function achvDragonKilled(): void { unlock('freeTheEnd'); } // R32 末影龙击杀
 export function achvWitherKilled(): void { unlock('theBeginning'); } // R34 凋灵击杀
+export function achvBeaconator(): void { unlock('beaconator'); } // R35 信标师
 /** 击杀生物（entities.killMob 调用）。 */
 export function achvKill(type: string): void {
   if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch') unlock('monsterHunter');

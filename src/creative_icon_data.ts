@@ -1,6 +1,7 @@
 /* 创造模式图标的静态像素数据。无 DOM/Three.js/游戏状态依赖。
  * R34：凋灵三键从 wonder_r34_wither 动态展开（ICON 对象是纯数据无依赖——保持本文件静态性由挂接脚本展开，见下）。 */
 import { WITHER_TALISMAN_ICON, NETHER_STAR_ICON, SKULL_WITHER_ICON } from './wonder_r34_wither';
+import { BEACON_ICON } from './wonder_r35_beacon';
 export type PixelMap = string[];
 export const ITEM_MAPS: Record<string, PixelMap> = {
   sword: [
@@ -1161,3 +1162,5 @@ Object.assign(ITEM_TONES, {
   netherStar: NETHER_STAR_ICON.palette,
   witherSkull: SKULL_WITHER_ICON.palette,
 });
+Object.assign(ITEM_MAPS, { beacon: BEACON_ICON.pixels });
+Object.assign(ITEM_TONES, { beacon: BEACON_ICON.palette });

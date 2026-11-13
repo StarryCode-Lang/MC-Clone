@@ -1,9 +1,13 @@
 import { GLOWSTONE, IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, IT_DISC_CAT, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
-import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvHoney, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
+import { achvBeaconator, achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvHoney, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
 import { wonderCompassTarget } from './wonder_r28_compass';
 import { altarCenter, altarBeaconPos } from './wonder_r32_altar';
+import { BEACON_BLOCK } from './blocks';
+
+// R35 信标登记表（放置/破坏增删；beaconBuffAt 消费——避免 ±33 全网格扫描）
+export const beaconPlaced: Array<{ x: number; y: number; z: number }> = [];
 import type { StructureCenter } from './worldgen';
 
 /** R32：坐标是否在某末地祭坛的信标柱上（扫 ±1 区域网格；center 极稀有扫描便宜）。 */
@@ -145,6 +149,8 @@ export function breakBlock(hit: BreakHit) {
     const [dx, dz] = BED_DIR[f];
     const ox = head ? hit.x - dx : hit.x + dx, oz = head ? hit.z - dz : hit.z + dz;
     setBlock(hit.x, hit.y, hit.z, AIR);
+    { const bi = beaconPlaced.findIndex(b => b.x === Math.floor(hit.x) && b.y === Math.floor(hit.y) && b.z === Math.floor(hit.z)); if (bi >= 0) beaconPlaced.splice(bi, 1); } // R35：破坏信标移除登记
+    if (isBed(getBlock(ox, hit.y, oz))) setBlock(ox, hit.y, oz, AIR);
     if (isBed(getBlock(ox, hit.y, oz))) setBlock(ox, hit.y, oz, AIR);
     if (!creative) { spawnDrop(hit.x + 0.5, hit.y + 0.3, hit.z + 0.5, BED); damageTool(); }
     spawnParticles(hit.x, hit.y, hit.z, B.tiles[0]);
@@ -503,6 +509,7 @@ export function tryPlace(hit: PlaceHit | null) {
     return;
   }
   setBlock(px, py, pz, tid);
+  if (tid === BEACON_BLOCK) { const bk = beaconPlaced.findIndex(b => b.x === px && b.y === py && b.z === pz); if (bk < 0) beaconPlaced.push({ x: px, y: py, z: pz }); achvBeaconator(); } // R35：信标登记+成就
   // 铁傀儡构造检测（官方 Iron Golem：铁块 4 块 T 型 + 顶部南瓜，放最后一块时生成；D70）
   if (tid === PUMPKIN || tid === IRON_BLOCK) trySpawnGolem(px, py, pz);
   // 玩家放置的箱子：登记空容器（与世界生成宝箱区分，防止被误填战利品）；

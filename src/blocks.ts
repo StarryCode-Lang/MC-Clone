@@ -33,7 +33,7 @@ import {
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
-  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, ANCIENT_DEBRIS_BLOCK,
+  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, BEACON_BLOCK, ANCIENT_DEBRIS_BLOCK,
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -85,7 +85,7 @@ export {
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
-  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, ANCIENT_DEBRIS_BLOCK, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation,
+  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, ANCIENT_DEBRIS_BLOCK, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, BEACON_BLOCK,
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -1099,6 +1099,7 @@ BLOCKS[STATION_COMPOSTER]   = { name: '堆肥桶', en: 'Composter',         tile
 BLOCKS[STATION_LOOM]        = { name: '织布机', en: 'Loom',              tiles: [9, 9, 36, 36, 9, 9],    drop: STATION_LOOM,        hard: 2.5 };
 BLOCKS[STATION_CARTOGRAPHY] = { name: '制图台', en: 'Cartography Table', tiles: [9, 9, 185, 185, 9, 9],  drop: STATION_CARTOGRAPHY, hard: 2.5 };
 BLOCKS[STATION_SMOKER]      = { name: '烟熏炉', en: 'Smoker',            tiles: [10, 10, 91, 91, 10, 10], drop: STATION_SMOKER,     hard: 2.5 };
+BLOCKS[BEACON_BLOCK] = { name: '信标', en: 'Beacon', tiles: [13, 13, 13, 13, 13, 13], drop: BEACON_BLOCK, hard: 3 }; // R35：荧石面发光观感近似（方块光照 EMISSION 表 637 超界——边界）
 BLOCKS[END_PORTAL_FRAME] = { name: '末地传送门框架', en: 'End Portal Frame', tiles: [15, 15, 15, 15, 15, 15], drop: 0, hard: 3 };
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。

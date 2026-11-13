@@ -19,6 +19,10 @@ import { _setSwingT, handItemModel, heldGroup, heldItemModel, selectSlot, swingT
 import { drawHUDCompass, drawMap, mapOpen, markExplored } from './map';
 import { updateSteve } from './steve';
 import { updateMobs } from './entities';
+import { beaconBuffAt, BEACON_EFFECTS } from './wonder_r35_beacon';
+import { beaconPlaced } from './interaction';
+import { addEffect } from './effects';
+let beaconTickAcc = 0;
 import { updateRaid } from './raid';
 import { setAudioListener } from './audio';
 import { locked } from './input';
@@ -205,6 +209,15 @@ function animate() {
   updateSteve(dt, { heldGroup, heldItemModel, handItemModel });
   if (simulationActive) {
     updateMobs(dt);
+    beaconTickAcc += dt;
+    if (beaconTickAcc >= 1) {
+      beaconTickAcc = 0;
+      const buff = beaconBuffAt({ x: player.pos.x, y: player.pos.y, z: player.pos.z }, beaconPlaced, getBlock);
+      if (buff) {
+        const eff = BEACON_EFFECTS[buff.level];
+        if (eff) addEffect(eff.id, eff.seconds, eff.amp);
+      }
+    }
     updateRaid(dt); // 袭击系统（R6-C D175-180）：触发/波次/胜利/失败判定
     updateFurnaces(dt); // 熔炉实时冶炼（暂停时停止）
     updateBrews(dt);    // 酿造台实时酿造（D62；暂停时停止）
