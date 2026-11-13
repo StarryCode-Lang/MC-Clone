@@ -6,6 +6,7 @@ import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _s
 import { AIR, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_BLOCK, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_BLUE, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 import { stampGizaCrypt, stampBabelChambers } from './wonder_r27_a';
 import { stampColosseumHypogeum, stampCathedralCrypt, stampPantheonSanctum } from './wonder_r27_b';
+import { mansionCenter, stampMansion } from './wonder_r31_mansion';
 import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
@@ -1007,7 +1008,8 @@ const STRUCTURES: StructDesc[] = [
   { name: 'elevator',  cell: 448, ext: 70,  margin: [-72, 88, -72, 88],     center: elevatorCenter,  stamp: stampElevator },
   { name: 'orbital',   cell: 512, ext: 200, margin: [-202, 218, -202, 218], center: orbitalCenter,   stamp: stampOrbital },
   { name: 'inverted',  cell: 512, ext: 62,  margin: [-64, 80, -64, 80],     center: invertedCenter,  stamp: stampInverted },
-];
+  { name: 'mansion',   cell: 384, ext: 44,  margin: [-46, 62, -46, 62],     center: mansionCenter,   stamp: stampMansion }, // R31 自然世界限定
+]
 /* —— R26 体量参照装置：巨型造物脚下的人类尺度小屋 + 灯柱（巨物恐惧的尺度锚点）—— */
 const SCALE_CUE_KINDS = new Set([
   'citadel', 'colossus', 'wonder', 'ziggurat', 'continent', 'crystal',
@@ -3026,6 +3028,7 @@ export function wonderSpawnAnchor(px = 8.5, pz = 8.5): { x: number; y: number; z
   scan(400, 62, cathedralCenter); scan(448, 250, wallCenter); scan(352, 52, skycastleCenter); scan(288, 66, windmillCenter);
   scan(320, 36, lighthouseCenter); scan(448, 62, factoryCenter); scan(448, 200, bridgeCenter); scan(448, 70, airshipCenter);
   scan(448, 62, megatowerCenter); scan(448, 70, elevatorCenter); scan(512, 200, orbitalCenter); scan(512, 62, invertedCenter);
+  scan(384, 44, mansionCenter);
   if (!Number.isFinite(best.d2)) return null;
   const off = Math.min(best.ext + 24, 160); // 巨型结构（神庙/巨陆/水晶群）也最多站到 160 格外，保证在地标近旁
   // 东西南北四个候选站位：取第一个不在水里的（地表高于海面 +1）

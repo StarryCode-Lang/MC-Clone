@@ -47,7 +47,7 @@ import('node:fs').then(async fsm => {
 function run(M: any): void {
   let checks = 0;
   const check = (ok: boolean, msg: string): void => { checks++; assert.ok(ok, msg); };
-  check(M.WORLDGEN_VERSION === 25, 'WORLDGEN_VERSION at 25 (R27: interiors)');
+  check(M.WORLDGEN_VERSION === 27, 'WORLDGEN_VERSION at 27 (R31: mansion)');
 
   M.setWorldGenContext(1337, true); // 奇观世界
   const { genChunkData, gizaCenter, babelCenter, colosseumCenter, cathedralCenter, pantheonCenter } = M;

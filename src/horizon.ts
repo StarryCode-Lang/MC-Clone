@@ -5,6 +5,7 @@ import { H, RD, SEA, SEED } from './config';
 import { BLOCKS, BRICKS, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, GLASS, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LAPIS_BLOCK, MOSS_COBBLE, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
 import { hash2, mulberry32 } from './noise';
 import { tileUV } from './atlas';
+import { mansionCenter as mansionCenterDirect, mansionSilTop } from './wonder_r31_mansion';
 import { airshipCenter, airshipLayout, aqueductCenter, aqueductLayout, babelCenter, babelLayout, biomeAt, bridgeCenter, bridgeLayout, cathedralCenter, cathedralLayout, circleCenter, citadelCenter, colossusCenter, colosseumCenter, colosseumLayout, continentCenter, crystalCenter, elevatorCenter, elevatorLayout, factoryCenter, factoryLayout, gardensCenter, gardensLayout, gizaCenter, gizaLayout, heightAt, heliosCenter, heliosLayout, invertedCenter, invertedLayout, lighthouseCenter, lighthouseLayout, megatowerCenter, megatowerLayout, obeliskCenter, obeliskLayout, obeliskSpec, orbitalCenter, orbitalLayout, pantheonCenter, pantheonLayout, parthenonCenter, parthenonLayout, pyramidCenter, ringCenter, ruinCenter, skycastleCenter, skycastleLayout, skyCenter, villageCenter, wallCenter, wallLayout, windmillCenter, windmillLayout, windmillSpec, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
 import { scene } from './render';
 import { SPAWN, player } from './player';
@@ -349,6 +350,7 @@ const HZ_STRUCTS: HorizonStructure[] = [
       if (d <= 10) return [c.h + L.mastH, IRON_BLOCK]; // 锚塔
       return null;
     } },
+  { g: 384, fn: mansionCenterDirect, stamp: mansionSilTop as (c: SilhouetteCenter, wx: number, wz: number) => HorizonStamp }, // R31 自然世界府邸剪影
   // R25 现代未来巨构
   { g: 448, fn: megatowerCenter, stamp: (c, wx, wz) => {
       const L = megatowerLayout(c.x, c.z, c.h);
