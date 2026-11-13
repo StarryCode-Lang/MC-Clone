@@ -169,7 +169,8 @@ check(TREASURE_ENCHANTS.has(ENCH_MENDING) && TREASURE_ENCHANTS.size === 3 && TRE
   'treasure enchants: mending + binding/vanishing curses (R12-E, not receivable from the table)');
 check(enchantsConflict(ENCH_FORTUNE, ENCH_SILK_TOUCH) && !enchantsConflict(ENCH_FORTUNE, ENCH_LOOTING)
   && !enchantsConflict(ENCH_FORTUNE, ENCH_FORTUNE), 'exclusive group: fortune <-> silk touch only');
-check(ENCH_EXCLUSIVE_GROUPS.length === 4 && ENCH_EXCLUSIVE_GROUPS[0].includes(ENCH_FORTUNE)
+check(ENCH_EXCLUSIVE_GROUPS.length === 5 && // R36 +激流组
+  ENCH_EXCLUSIVE_GROUPS[4].includes(ENCH_RIPTIDE) && ENCH_EXCLUSIVE_GROUPS[0].includes(ENCH_FORTUNE)
   && ENCH_EXCLUSIVE_GROUPS[0].includes(ENCH_SILK_TOUCH)
   && ENCH_EXCLUSIVE_GROUPS[1].length === 4
   && ENCH_EXCLUSIVE_GROUPS[2].includes(ENCH_MULTISHOT) && ENCH_EXCLUSIVE_GROUPS[2].includes(ENCH_PIERCING)
