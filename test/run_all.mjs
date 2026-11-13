@@ -21,6 +21,7 @@ const parallelSteps = [
   ['R27 巨构内部活化契约', 'node', ['test/contracts/r27_interior.ts']],
   ['R28 奇观探索契约', 'node', ['test/contracts/r28_explore.ts']],
   ['R29 下界合金契约', 'node', ['test/contracts/r29_alloy.ts']],
+  ['R30 村民工作站契约', 'node', ['test/contracts/r30_station.ts']],
   ['附魔深测契约（Day3）', 'node', ['test/contracts/enchant_deep.ts']],
   ['合成网格契约（Day4）', 'node', ['test/contracts/crafting_grid.ts']],
   ['经验球契约（Day5）', 'node', ['test/contracts/orbs.ts']],

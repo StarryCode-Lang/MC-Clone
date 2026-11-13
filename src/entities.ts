@@ -10,6 +10,12 @@ import { weather, wCur } from './weather';
 import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SNOW, SAND , IT_PEARL } from './blocks';
 import { biomeAt, citadelCenter, dungeonNear, heightAt, monumentCenter, outpostCenter, villageNear, witchHutCenter, locateStructure } from './worldgen';
 import { getBlock, setBlock } from './world';
+import { claimWorkstation } from './wonder_r30_station';
+
+// R30 工作站认领状态（模块级；stationClaims 存工作站坐标 key，claimedVillagers 存已认领村民）
+const stationClaims = new Set<string>();
+const claimedVillagers = new Set<unknown>();
+let mobFrameN = 0;
 import { getLightRaw } from './lighting';
 import { camera, scene } from './render';
 import { burst, emitSmoke, spawnArrow, spawnDrop, spawnProj } from './fx';
@@ -734,6 +740,7 @@ function nearestGold(x: number, y: number, z: number) {
   return found;
 }
 export function updateMobs(dt: number) {
+  mobFrameN++;
   mobClock += dt;
   _setRestT(restT + dt); // 幻翼失眠计时（官方 timeSinceRest）：只在模拟运行时累加，睡觉清零
   updateOrbs(dt); // 经验球：运动 / 磁性 / 收集（与生物同门驱动 —— main.ts 的 simulationActive 门内）
@@ -1505,6 +1512,17 @@ export function updateMobs(dt: number) {
       if (m.type === 'villager' && m.home && m.flee <= 0) {
         const dh = Math.hypot(m.pos.x - m.home.x, m.pos.z - m.home.z);
         if (dh > 14 && !m.detourT) m.yaw = Math.atan2(-(m.home.x - m.pos.x), -(m.home.z - m.pos.z));
+      }
+      // R30 工作站认领：1s 节流扫描 ±6×±3×±6 未占工作站（挂接 wonder_r30_station 纯函数；
+      // stationClaims 存工作站坐标 key（占用判定），claimedVillagers 存村民 key（幂等））
+      if (m.type === 'villager' && (mobFrameN % 20) === 0 && !claimedVillagers.has(m)) {
+        const claim = claimWorkstation(
+          { x: Math.floor(m.pos.x), y: Math.floor(m.pos.y), z: Math.floor(m.pos.z) },
+          stationClaims, getBlock);
+        if (claim) {
+          stationClaims.add(`${claim.pos.x},${claim.pos.y},${claim.pos.z}`);
+          claimedVillagers.add(m);
+        }
       }
       // 金块吸引：朝金块走
       if (m.magnet && m.flee <= 0) {

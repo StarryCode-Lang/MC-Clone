@@ -42,6 +42,7 @@ import { slots, updateHeld, updateHotbar } from './inventory';
 import { _setMouseL, _setMouseR, releaseGameInput } from './input';
 import { keys } from './player';
 import { markSaveDirty } from './savedata';
+import { EXTRA_TRADES } from './wonder_r30_station';
 import { iconFor, showToast } from './creative';
 import { playNoise } from './audio';
 import { rollOffers } from './enchants';
@@ -457,7 +458,9 @@ export function pickTrades(seed: number, max = 4): Trade[] {
   const jm = shuffle(JOURNEYMAN_TRADES[prof]).slice(0, 2);
   const ex = shuffle(EXPERT_TRADES[prof]).slice(0, 2);
   const ms = shuffle(MASTER_TRADES[prof]).slice(0, 2);
-  return [...picked, ...appr, ...jm, ...ex, ...ms].map(t => {
+  // R30：补位交易（曲奇/墨囊/指南针收购/兔子皮等先前边界条目；自带 level）
+  const extra = (EXTRA_TRADES[prof] ?? []).map(t => ({ ...t, give: { ...t.give }, want: { ...t.want } }));
+  return [...picked, ...appr, ...jm, ...ex, ...ms, ...extra].map(t => {
     const copy: Trade = { ...t, give: { ...t.give }, want: { ...t.want } };
     if (t.give2) copy.give2 = { ...t.give2 };
     if (prof === 'librarian' && t.want.type === IT_ENCH_BOOK) {

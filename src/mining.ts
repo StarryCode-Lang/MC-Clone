@@ -27,6 +27,7 @@ const pickLevels = new Map<number, number>([
     B.DIAMOND_BLOCK, B.EMERALD_BLOCK].map(id => [id, 3] as [number, number]),
   [B.OBSIDIAN, 4],
   [B.ANCIENT_DEBRIS_BLOCK, 4], // R29：远古残骸官方 needs_diamond_tool（钻石镐及以上）
+  ...[B.STATION_COMPOSTER, B.STATION_LOOM, B.STATION_CARTOGRAPHY, B.STATION_SMOKER].map(id => [id, 1] as [number, number]), // R30：工作站任意镐可采
   // 铁砧 / 砂轮：任意等级镐可采集（官方 Anvil / Grindstone：Pickaxe required）
   [B.ANVIL, 1], [B.GRINDSTONE, 1], [B.LAPIS_BLOCK, 2],
 ]);
