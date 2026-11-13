@@ -40,7 +40,7 @@ const bundlePath = path.join(tmpDir, `r27_interior_bundle.${process.pid}.mjs`);
 import('node:fs').then(async fsm => {
   fsm.writeFileSync(bundlePath, out.output[0].code);
   const M = await import(pathToFileURL(bundlePath).href);
-  fsm.rmSync(bundlePath, { force: true });
+  try { fsm.rmSync(bundlePath, { force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
   run(M);
 });
 

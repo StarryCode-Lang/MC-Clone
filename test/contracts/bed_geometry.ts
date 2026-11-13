@@ -114,6 +114,13 @@ for (let t = 0; t < 256; t++) {
   else check(h === 0, `id ${t}: non-solid maps to 0`);
 }
 
+// R40：ext 旁表方块（>255）的顶面高度走 EXT_SOLID（此前 blockTopHeight 只查 u8 SOLID，
+// 玩家会直接穿过粘液块/蜂蜜块等所有 ext 实心方块）。
+check(blockTopHeight(B.SLIME_BLOCK) === 1, 'ext 840 slime block top height 1');
+check(blockTopHeight(B.HONEY_BLOCK) === 1, 'ext 841 honey block top height 1');
+check(blockTopHeight(B.SMITHING_TABLE) === 1, 'ext 610 smithing table top height 1');
+check(blockTopHeight(9999) === 0, 'unknown ext id top height 0 (non-solid)');
+
 /* —— 3. 摔落减半系数（官方 wiki Bed）—— */
 check(BED_FALL_DAMAGE_FACTOR === 0.5, 'BED_FALL_DAMAGE_FACTOR = 0.5 (fall damage halved on beds)');
 

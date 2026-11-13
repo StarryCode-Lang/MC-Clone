@@ -20,7 +20,9 @@ let mod;
 try {
   mod = await import(pathToFileURL(output).href);
 } finally {
-  await rm(output, { force: true });
+  // 临时 bundle 清理属尽力而为：safe-delete shim 有每轮 50 项的批量阈值，
+  // 达阈值时 rm 会 fail-closed 而让整组测试假失败（临时文件留着无副作用）。
+  await rm(output, { force: true }).catch(() => {});
 }
 const { craftStacksAtomic, stackTotal, transferStack } = mod;
 

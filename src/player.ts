@@ -52,6 +52,9 @@ export const BED_TOP_HEIGHT = 0.5625;
 export const BED_FALL_DAMAGE_FACTOR = 0.5;
 /** 方块顶面高度（碰撞用）：非实心 0、床 9/16、其余实心 1。 */
 export function blockTopHeight(b: number): number {
+  // ext 旁表方块（>255）不在 u8 SOLID 表里，走 EXT_SOLID 判定；否则顶面高度为 0
+  // 会让玩家直接穿过粘液块/蜂蜜块/锻造台等所有 ext 实心方块（R40 落地测试捕获）。
+  if (b > 255) return EXT_SOLID.has(b) ? 1 : 0;
   if (SOLID[b] !== 1) return 0;
   return isBed(b) ? BED_TOP_HEIGHT : 1;
 }
@@ -178,7 +181,15 @@ export function physicsStep(dt: number) {
   // D203 官方 Slowness：移速 ×(1 − 15%/级)（IV −60% 下限 0.4）
   const slowK = effectRemaining('slowness') > 0 ? slownessFactor(effectAmp('slowness')) : 1;
   const dsMul = depthStriderLevel(); // R36 深海探索者：水下减速保留乘数（0 级 = 现状 3.1）
-  const speed = ((sneaking || shieldBlocking) ? 1.3 : player.inWater ? 3.1 * dsMul : (sprinting ? SPRINT : WALK)) * (inWeb ? 0.05 : 1) * useFactor * slowK;
+  // R40 粘液/蜂蜜块顶部减速（官方 Slime 1.359 m/s ≈ -70%、Honey 2.508 m/s ≈ -60%）。
+  // 规则走 globalThis 钩子：契约的 STUB_SOURCE 是硬拷贝，给 player.ts 新增 import 会打断所有桩。
+  const SR = (globalThis as Record<string, unknown>).__mcStickyRules as {
+    stickyWalkFactor: (t: number) => number; stickyJumpFactor: (t: number) => number;
+    stickyFallFactor: (t: number) => number; slimeBounceVelocity: (v: number, sneak: boolean) => number;
+    SLIME_BLOCK: number; HONEY_BLOCK: number; HONEY_SLIDE_MAX_FALL: number;
+  } | undefined;
+  const groundFactor = SR ? SR.stickyWalkFactor(underB) : 1;
+  const speed = ((sneaking || shieldBlocking) ? 1.3 : player.inWater ? 3.1 * dsMul : (sprinting ? SPRINT : WALK)) * (inWeb ? 0.05 : 1) * useFactor * slowK * groundFactor;
   const accel = player.inWater ? 8 : underB === ICE ? 2.2 : (player.onGround ? 22 : 5.5); // 冰面极滑
   player.vel.x += (wx * speed - player.vel.x) * Math.min(1, accel * dt);
   player.vel.z += (wz * speed - player.vel.z) * Math.min(1, accel * dt);
@@ -194,7 +205,9 @@ export function physicsStep(dt: number) {
     if (effectRemaining('slowFalling') > 0 && player.vel.y < -3) player.vel.y = -3;
     if (keys.Space && player.onGround) {
       // D200 官方 Jump Boost：跳高 1.25 → 1.83（I），v ∝ √h → ×(1 + 21%/级)
-      player.vel.y = JUMP_V * (effectRemaining('jumpBoost') > 0 ? jumpBoostMultiplier(effectAmp('jumpBoost')) : 1);
+      // R40 蜂蜜块跳跃抑制（官方：1¼ 格 → 3/16 格，v ∝ √h → ×0.387）
+      player.vel.y = JUMP_V * (effectRemaining('jumpBoost') > 0 ? jumpBoostMultiplier(effectAmp('jumpBoost')) : 1)
+        * (SR ? SR.stickyJumpFactor(underB) : 1);
       player.onGround = false; if (!creative) drainFood(0.04);
     }
   }
@@ -257,15 +270,32 @@ export function physicsStep(dt: number) {
     if (!player.onGround && player.vel.y < 0 && !player.inWater) {
       if (holdFeather && player.vel.y < -9) player.vel.y = -9; // 手持羽毛：缓降（滑翔伞式）
       if (getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 0.5), Math.floor(player.pos.z)) === COBWEB) { player.vel.y = Math.max(player.vel.y, -0.4); _setFallDist(0); } // 蛛网缓降（官方 web 限速）
-      _setFallDist(fallDist - player.vel.y * dt * (holdFeather ? 0.5 : 1)); // 羽毛再减半摔落累积
+      // R40 蜂蜜块侧面：贴着侧面下滑时限速（官方「slide down at a slow speed and do not take fall damage」）
+      let honeySlide = false;
+      if (SR && player.vel.y < -SR.HONEY_SLIDE_MAX_FALL) {
+        const bx = Math.floor(player.pos.x), by = Math.floor(player.pos.y + 0.9), bz = Math.floor(player.pos.z);
+        honeySlide = getBlock(bx + 1, by, bz) === SR.HONEY_BLOCK || getBlock(bx - 1, by, bz) === SR.HONEY_BLOCK
+          || getBlock(bx, by, bz + 1) === SR.HONEY_BLOCK || getBlock(bx, by, bz - 1) === SR.HONEY_BLOCK;
+        if (honeySlide) player.vel.y = -SR.HONEY_SLIDE_MAX_FALL;
+      }
+      if (honeySlide) _setFallDist(0); // 贴侧面下滑全程不计坠落距离 → 落地不结算摔伤
+      else _setFallDist(fallDist - player.vel.y * dt * (holdFeather ? 0.5 : 1)); // 羽毛再减半摔落累积
     }
     if (player.inWater || flying) _setFallDist(0);
     const landedInWeb = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z)) === COBWEB;
-    if (player.onGround && fallDist > 3.5 && !landedInWeb && effectRemaining('slowFalling') <= 0) { // D199 官方：缓降摔落伤害归零
+    // R40 落地交互（官方 /w/Slime_Block 完全免摔伤并按落下速度反弹、潜行不反弹仍免伤；
+    //   /w/Honey_Block 摔落伤害 -80%；两者经 globalThis 钩子取纯规则，避免打断契约桩）。
+    const landB = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z));
+    const srFall = SR ? SR.stickyFallFactor(landB) : 1;
+    if (player.onGround && fallDist > 3.5 && !landedInWeb && effectRemaining('slowFalling') <= 0 && srFall > 0) { // D199 官方：缓降摔落伤害归零
       // 官方彩蛋（wiki Bed）：落在床上摔落伤害减半（落点判定与耕地踩踏同式：脚下方块 y-0.1）
-      const landB = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z));
       const base = Math.floor(fallDist - 3);
-      damage(isBed(landB) ? base * BED_FALL_DAMAGE_FACTOR : base, 'causeFall'); _setFallDist(0);
+      damage((isBed(landB) ? base * BED_FALL_DAMAGE_FACTOR : base) * srFall, 'causeFall');
+    }
+    // 粘液块反弹：只在「刚落地」那一帧生效，弹起后立刻清坠落距离（否则会重复结算伤害）。
+    if (SR && player.onGround && !wasGround && landB === SR.SLIME_BLOCK && !creative) {
+      const bounce = SR.slimeBounceVelocity(Math.max(0, -fallV), sneaking || keys.ControlLeft || keys.ControlRight || touchMove.sneak);
+      if (bounce > 0) { player.vel.y = bounce; player.onGround = false; }
     }
     if (player.onGround) _setFallDist(0);
     if (player.headInWater) {

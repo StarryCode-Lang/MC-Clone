@@ -260,6 +260,22 @@ export const DAYLIGHT_SENSOR = 660, DAYLIGHT_SENSOR_ON = 661;
 export const DAYLIGHT_SENSOR_INV = 662, DAYLIGHT_SENSOR_INV_ON = 663;
 export const TARGET_BLOCK = 664, TARGET_BLOCK_ON = 665;
 export const PISTON_BASE = 670, STICKY_PISTON_BASE = 682, PISTON_HEAD_BASE = 694;
+/* R40（2026-11-14）粘液块/蜂蜜块：ext 段 840/841。
+ * 号段核对：590-612 / 629-632 / 637 / 660-699 / 700-831 均已被方块或物品占用，
+ * 832-860 全空（rg 全量 blocktables/blocks/wonder_r39_fam_*.ts 确认），取 840 起并留 8 格间隔。
+ * 依据 https://minecraft.wiki/w/Slime_Block 与 /w/Honey_Block ：
+ *   两者均为整格可推方块、硬度 0、瞬时破坏；被活塞移动时会带动相邻方块（12 格上限），
+ *   但 slime 与 honey **永不互相粘连**；釉陶瓦被忽略。碰撞箱官方 honey 为 14×15 px，
+ *   本项目 ext 旁表无部分高度通道 → 按整格近似（边界见 docs/minecraft-alignment.md）。 */
+export const SLIME_BLOCK = 840, HONEY_BLOCK = 841;
+export const isSlimeBlock = (t: number): boolean => t === SLIME_BLOCK;
+export const isHoneyBlock = (t: number): boolean => t === HONEY_BLOCK;
+/** 会带动相邻方块的「粘性结构块」（不含粘液/蜂蜜互粘）。 */
+export const isStickyStructureBlock = (t: number): boolean => t === SLIME_BLOCK || t === HONEY_BLOCK;
+/** R39 带釉陶瓦 717-732（官方：相邻粘性块移动时被忽略）。
+ * 与 wonder_r39_fam_terracotta.ts 的 GLAZED_BASE 同源；契约断言两处一致，避免号段漂移。 */
+export const GLAZED_TERRACOTTA_BASE = 717, GLAZED_TERRACOTTA_END = 732;
+export const isGlazedTerracotta = (t: number): boolean => t >= GLAZED_TERRACOTTA_BASE && t <= GLAZED_TERRACOTTA_END;
 /** 活塞朝向编码：0=+x 1=-x 2=+y 3=-y 4=+z 5=-z（与 PISTON_DIRS 一致）。 */
 export const PISTON_DIRS: ReadonlyArray<readonly [number, number, number]> = [
   [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
@@ -314,6 +330,7 @@ export const EXT_SOLID: ReadonlySet<number> = new Set([
   ...Array.from({ length: 6 }, (_, i) => PISTON_HEAD_BASE + i),
 
   SMITHING_TABLE, END_PORTAL_FRAME, ANCIENT_DEBRIS_BLOCK,
+  SLIME_BLOCK, HONEY_BLOCK, // R40：两者为实心整格（官方 honey 14×15px 碰撞箱按整格近似）
   STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, BEACON_BLOCK,
   ...FAMILY_SOLID_IDS]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
 /** 任意轨道（铁轨/充能铁轨/探测铁轨，含通断与形状）。 */

@@ -42,6 +42,7 @@ import { updateHoppers } from './hopper';
 import { updateObservers } from './observer';
 import { updateRails } from './rails';
 import { updateRedstoneExt } from './redstone_ext';
+import './sticky_rules'; // R40：注册 globalThis.__mcStickyRules（player.ts 走钩子，不新增 import 打断契约桩）
 import { updateFrames } from './frames';
 import { updatePaintings } from './painting';
 import { updateLightning } from './lightning';

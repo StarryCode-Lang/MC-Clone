@@ -85,7 +85,7 @@ let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
 
 /* —— 1. 注册表 —— */
-check(E.ENCHANTS.length === 31, 'ENCHANTS registry: 26 + R12 smite/bane/impaling/binding/vanishing entries');
+check(E.ENCHANTS.length === 37, 'ENCHANTS registry: 26 + R12 ×5 + R36 ×3 + R39 ×3');
 const def = (id: number) => E.enchantDef(id)!;
 check(def(E.ENCH_FIRE_ASPECT).max === 2 && def(E.ENCH_FIRE_ASPECT).key === 'fireAspect'
   && JSON.stringify(def(E.ENCH_FIRE_ASPECT).kinds) === JSON.stringify(['sword'])

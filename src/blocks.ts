@@ -34,6 +34,7 @@ import {
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
   DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, BEACON_BLOCK, ANCIENT_DEBRIS_BLOCK,
+  SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -86,6 +87,7 @@ export {
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
   DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, ANCIENT_DEBRIS_BLOCK, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, BEACON_BLOCK,
+  SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -1105,6 +1107,11 @@ BLOCKS[BEACON_BLOCK] = { name: '信标', en: 'Beacon', tiles: [13, 13, 13, 13, 1
 for (const e of FAMILY_BLOCKS) BLOCKS[e.id] = e.def;
 for (const e of FAMILY_ITEMS) ITEMS[e.id] = e.def;
 BLOCKS[END_PORTAL_FRAME] = { name: '末地传送门框架', en: 'End Portal Frame', tiles: [15, 15, 15, 15, 15, 15], drop: 0, hard: 3 };
+// R40 粘液块 / 蜂蜜块（ext 840/841）：官方硬度 0、瞬时破坏、掉落自身。
+// 图集槽 320/321；两方块都是整格贴图（官方 honey 为 14×15px 碰撞箱，按整格近似）。
+// 缺 BLOCKS 条目会让合成界面/创造库取 tiles 时崩页——新增 ext 方块的必需挂接点。
+BLOCKS[SLIME_BLOCK] = { name: '粘液块', en: 'Slime Block', tiles: [320, 320, 320, 320, 320, 320], drop: SLIME_BLOCK, hard: 0 };
+BLOCKS[HONEY_BLOCK] = { name: '蜂蜜块', en: 'Honey Block', tiles: [321, 321, 321, 321, 321, 321], drop: HONEY_BLOCK, hard: 0 };
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。
 for (let m = 0; m <= 7; m++) {

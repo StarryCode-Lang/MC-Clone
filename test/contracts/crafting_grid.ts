@@ -149,6 +149,7 @@ const EXPECTED: Array<[number, number]> = [
   [786, 1], // R39 雪块
   [807, 4], [810, 4], [813, 4], // R39 木板 ×3
   [822, 1], [654, 1], [658, 1], [659, 1], // R39 物品族 ×4（白染料/烟花星/漏斗矿车/TNT 矿车）
+  [840, 1], [B.IT_SLIME_BALL, 9], [841, 1], // R40 粘液块/粘液球×9/蜂蜜块 ×3
   [B.IT_ARMOR_STAND, 1], // R14-A 盔甲架配方
   [B.REDSTONE_BLOCK, 1], [B.IT_REDSTONE, 9], [B.IT_REPEATER, 1], // D433 红石 II
   [B.IT_COMPARATOR, 1], // D434 红石 III
@@ -254,7 +255,21 @@ const EXPECTED: Array<[number, number]> = [
     'tipped arrow: arrow + splash potion -> 8 (Bedrock recipe)');
   check(RECIPES.filter(r => B.TIPPED_IDS.has(r.out) && r.n === 8).length === 19, '19 tipped arrow recipes (one per splash; R9-F +3 slowness)');
 }
-check(RECIPES.length === 227, `recipe count preserved: 227（223 + R39 物品族 ×4） (got ${RECIPES.length})`);
+// R40 粘液块 / 蜂蜜块（官方 /w/Slime_Block、/w/Honey_Block 的 Crafting 表）
+{
+  const sb = RECIPES.filter(r => r.out === 840);
+  check(sb.length === 1 && sb[0]!.kind === 'shaped' && sb[0]!.pattern?.join('|') === 'SSS|SSS|SSS'
+    && sb[0]!.key?.S === B.IT_SLIME_BALL && sb[0]!.n === 1, '9 粘液球 → 1 粘液块（3×3）');
+  const ball = RECIPES.filter(r => r.out === B.IT_SLIME_BALL && r.n === 9);
+  check(ball.length === 1 && ball[0]!.kind === 'shapeless' && ball[0]!.ingredients?.length === 1
+    && ball[0]!.ingredients?.[0] === 840, '1 粘液块 → 9 粘液球（官方反向拆解）');
+  const hb = RECIPES.filter(r => r.out === 841);
+  check(hb.length === 1 && hb[0]!.kind === 'shaped' && hb[0]!.pattern?.join('|') === 'HH|HH'
+    && hb[0]!.key?.H === B.IT_HONEY_BOTTLE, '4 蜂蜜瓶 → 1 蜂蜜块（2×2，官方 2×2 网格即可）');
+  check(RECIPES.every(r => !(r.out === B.IT_HONEY_BOTTLE && r.n === 4)),
+    '蜂蜜块反向拆解未收录（蜂蜜瓶 maxStack=1 会溢出，边界见 docs）');
+}
+check(RECIPES.length === 230, `recipe count preserved: 230（227 + R40 粘液块/蜂蜜块 ×3） (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -428,7 +443,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 227, 'recipe book lists every recipe (unlock simplified to all-visible; 223 + R39 物品族 ×4)');
+  check(book.count === RECIPES.length && book.count === 230, 'recipe book lists every recipe (unlock simplified to all-visible; 227 + R40 ×3)');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');

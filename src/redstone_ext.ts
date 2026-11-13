@@ -16,6 +16,7 @@ import {
   isTargetBlock, TARGET_BLOCK, TARGET_BLOCK_ON, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId,
   isPistonHead, pistonHeadDir, pistonHeadId, PISTON_DIRS, isSmithingTable, isEndPortalFrame, BLOCKS,
   isPane, isBars, isLantern, isAmethystBlock, isCherryLog, isCherryLeaves, isRailFamily,
+  SLIME_BLOCK, HONEY_BLOCK, isStickyStructureBlock,
 } from './blocks';
 import { getBlock, setBlock, chunks } from './world';
 import { scene } from './render';
@@ -29,7 +30,9 @@ import { weather } from './weather';
 import { markSaveDirty } from './savedata';
 import {
   daylightLevel, daylightInvertedLevel, targetLevelFromHit, pistonPlan, stickyPullTarget,
+  pistonReplaceable, pistonImmovable,
 } from './redstone_ext_rules';
+import { stickyGroupPlan } from './sticky_rules';
 
 export const redstoneExtStats = { sensors: 0, targets: 0, pistons: 0, extends: 0, retracts: 0, blocked: 0, pulses: 0 };
 (globalThis as { __mcRedstoneExt?: unknown }).__mcRedstoneExt = redstoneExtStats;
@@ -117,6 +120,12 @@ function blockGeoFor(t: number): THREE.BufferGeometry | null {
   // 并发批次（D583-612）的 ext 方块：锻造台 / 末地传送门框架——直接按 BLOCKS 的 tiles 出盒体，
   // 否则它们只存在于旁表里、没有任何网格（不可见的可碰撞方块）。
   if (isSmithingTable(t) || isEndPortalFrame(t)) {
+    const B = BLOCKS[t];
+    return B && B.tiles ? boxGeo(B.tiles as unknown as FaceTiles) : null;
+  }
+  // R40 粘液块 / 蜂蜜块：ext 旁表方块，必须在此出盒体，否则是「不可见的可碰撞方块」。
+  // 官方 honey 碰撞箱 14×15 px、slime 半透明——本项目按整格不透明近似（边界见 alignment）。
+  if (t === SLIME_BLOCK || t === HONEY_BLOCK) {
     const B = BLOCKS[t];
     return B && B.tiles ? boxGeo(B.tiles as unknown as FaceTiles) : null;
   }
@@ -262,9 +271,25 @@ function updateTargets(): void {
   redstoneExtStats.targets = targetPulses.size;
 }
 
-/** 活塞伸出：先规划（任一格不可推则整体不伸出），再从远端向近端搬方块，最后放头。 */
+/** 活塞伸出：先规划（任一格不可推则整体不伸出），再从远端向近端搬方块，最后放头。
+ *  R40：直线链含粘液/蜂蜜块时改用「粘性组」规划（官方：整组 2×2×2 可由单活塞推动，
+ *  slime↔honey 不粘连、带釉陶瓦忽略、12 格上限、不可移动方块阻挡则整体拒绝）。 */
 function extendPiston(x: number, y: number, z: number, t: number): void {
   const dir = pistonDir(t);
+  const [dx, dy, dz] = PISTON_DIRS[dir] ?? PISTON_DIRS[0];
+  const hx = x + dx, hy = y + dy, hz = z + dz;
+  if (isStickyStructureBlock(getBlock(hx, hy, hz))) {
+    const gp = stickyGroupPlan(getBlock, pistonReplaceable, pistonImmovable, x, y, z, dir, H);
+    if (!gp.ok) { redstoneExtStats.blocked++; return; }
+    // 先清空组内所有源格，再写目标格（3D 组内可能互为源/目标，直接逐格搬会互相覆盖）。
+    for (const mv of gp.moves) setBlock(mv.from[0], mv.from[1], mv.from[2], AIR);
+    for (const mv of gp.moves) setBlock(mv.to[0], mv.to[1], mv.to[2], mv.t);
+    setBlock(hx, hy, hz, pistonHeadId(dir));
+    setBlock(x, y, z, pistonId(dir, true, isStickyPiston(t)));
+    redstoneExtStats.extends++;
+    markSaveDirty();
+    return;
+  }
   const plan = pistonPlan(getBlock, x, y, z, dir, H);
   if (!plan.ok) { redstoneExtStats.blocked++; return; }
   for (let i = plan.chain.length - 1; i >= 0; i--) {
@@ -272,7 +297,6 @@ function extendPiston(x: number, y: number, z: number, t: number): void {
     setBlock(mv.to[0], mv.to[1], mv.to[2], mv.t);
   }
   // 近端那一格（原第一格）清空 → 放活塞头
-  const [hx, hy, hz] = plan.head;
   setBlock(hx, hy, hz, pistonHeadId(dir));
   setBlock(x, y, z, pistonId(dir, true, isStickyPiston(t)));
   redstoneExtStats.extends++;

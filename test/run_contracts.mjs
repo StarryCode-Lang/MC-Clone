@@ -15,5 +15,6 @@ await built.close();
 try {
   await import(pathToFileURL(output).href);
 } finally {
-  await rm(output, { force: true });
+  // 临时 bundle 清理属尽力而为：safe-delete shim 达批量阈值会 fail-closed，不能让整组假失败。
+  await rm(output, { force: true }).catch(() => {});
 }

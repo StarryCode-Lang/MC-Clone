@@ -37,6 +37,7 @@ const parallelSteps = [
   ['R39e 物品族契约', 'node', ['test/contracts/r39e_items.ts']],
   ['R39f 生物族契约', 'node', ['test/contracts/r39f_creatures.ts']],
   ['R39 manifest 总验收', 'node', ['test/contracts/r39_manifest.ts']],
+  ['R40 粘液块/蜂蜜块契约', 'node', ['test/contracts/r40_sticky.ts']],
   ['附魔深测契约（Day3）', 'node', ['test/contracts/enchant_deep.ts']],
   ['合成网格契约（Day4）', 'node', ['test/contracts/crafting_grid.ts']],
   ['经验球契约（Day5）', 'node', ['test/contracts/orbs.ts']],
@@ -87,11 +88,18 @@ const serialSteps = [
   ['手机/平板触控审计', 'node', ['test/touch_audit.mjs']],
 ];
 
-/* —— 并行组：全量并发（本机多核；rolldown 打包为 CPU 密集，进程级并行收益最大）—— */
+/* —— 并行组：有界并发 worker pool ——
+ * 无界 spawn（约 66 个进程同时 rolldown 打包）会打满 Windows 页面文件：
+ *   rolldown-worker 报 "os error 1455 页面文件太小"、V8 OOM、safe-delete 守卫 spawnSync UNKNOWN，
+ *   表现为大批契约「假失败」而串行单跑全绿。限到 6 路后既保留并行提速，又不再抢资源。
+ * 可用 MCC_TEST_JOBS 覆盖并发度。 */
+const CONCURRENCY = Math.max(1, Math.min(parallelSteps.length,
+  Number.parseInt(process.env.MCC_TEST_JOBS || '', 10) || 6));
 let failed = 0;
 const failures = [];
 const node = process.execPath;
-const jobs = parallelSteps.map(([label, cmd, args]) => new Promise((resolve) => {
+let cursor = 0;
+const runOne = ([label, cmd, args]) => new Promise((resolve) => {
   const child = spawn(cmd === 'node' ? node : cmd, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], shell: false });
   let out = '';
   child.stdout.on('data', d => { out += d; });
@@ -107,9 +115,15 @@ const jobs = parallelSteps.map(([label, cmd, args]) => new Promise((resolve) => 
     failed = 1; failures.push([label, String(e)]);
     resolve();
   });
-}));
+});
 const t0 = Date.now();
-await Promise.all(jobs);
+console.log(`[run_all] 并行组 ${parallelSteps.length} 项 / 并发度 ${CONCURRENCY}`);
+await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
+  while (cursor < parallelSteps.length) {
+    const i = cursor++;
+    await runOne(parallelSteps[i]);
+  }
+}));
 if (failures.length) {
   for (const [label, out] of failures) {
     console.error(`\n===== ${label} 失败详情（末 12 行）=====`);

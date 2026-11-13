@@ -1,5 +1,5 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
-import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, gameRules, restT, settings } from './config';
+import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFallDist, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, gameRules, restT, settings } from './config';
 import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
   IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_BUCKET_W, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE, IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3, AMETHYST_BLOCK, IT_AMETHYST_SHARD } from './blocks';
 import { computeTops, heightAt } from './worldgen';
@@ -53,7 +53,7 @@ import { minecartStep } from './rails';
 import { stampWorldgenExt } from './extworldgen';
 import { resetRailsRuntime, updateRails } from './rails';
 import { analogLevelAt, hitTargetBlock, resetRedstoneExtRuntime, toggleDaylightSensor, updateRedstoneExt } from './redstone_ext';
-import { DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON, pistonId, pistonExtended, isPistonHead } from './blocks';
+import { DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON, pistonId, pistonExtended, isPistonHead, SLIME_BLOCK, HONEY_BLOCK } from './blocks';
 import { closeTrading, countItem, resetTrading, resetVillagerXp, setVillagerXp, tradingExecute, tradingOpenForTest, tradingRestockCheck, tradingState } from './trading';
 import { brewOpenForTest, brewStateSnapshot, closeBrewing, getBrew, resetBrews, updateBrews } from './brew';
 import { findShoreYaw } from './entities';
@@ -1322,7 +1322,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 227 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 230 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1402,7 +1402,9 @@ export function createAutotest(): (() => Promise<void>) | null {
       setBlock(px + 1, py + 1, pz, MELON_STEM0);
       setBlock(px + 2, py + 1, pz, SUGAR_CANE);
       setBlock(px + 2, py + 2, pz, SUGAR_CANE); // 2 高甘蔗
-      for (let i = 0; i < 10; i++) forceCropGrowth();
+      // 官方 StemBlock 每次随机刻随机挑一个水平邻格尝试结瓜；本例四邻仅 2 格可放果实，
+      // 单次命中率 1/2。瓜茎需 7 次生长到成熟，故给足 32 次推进使漏检概率 < 1e-7。
+      for (let i = 0; i < 32; i++) forceCropGrowth();
       const beet = getBlock(px, py + 1, pz);
       const beetMax = beet === BEETROOT_S3; // 甜菜根封顶 stage 3（官方 4 age）
       let melonOk = false;
@@ -1812,6 +1814,74 @@ export function createAutotest(): (() => Promise<void>) | null {
       log('redstoneext', dayOn && dayLevel === 15 && lampDay && nightOff && lampNight && invOn && invLevel === 11 && lampInv
         && hitOk && tOn && tLevel >= 14 && tReset && pushOk && headOk && extOk && retractOk && sPushOk && sPullOk,
         `day=${dayOn}/${dayLevel}/${lampDay} night=${nightOff}/${lampNight} inv=${invOn}/${invLevel}/${lampInv} target=${hitOk}/${tOn}/${tLevel}/${tReset} piston=${pushOk}/${headOk}/${extOk}/${retractOk} sticky=${sPushOk}/${sPullOk}`);
+    }
+    // 45h3. R40 粘液块/蜂蜜块：整组活塞推动、slime↔honey 不粘连、落地免伤/反弹、顶部减速。
+    // 官方 /w/Slime_Block：2×2×2 立方体可由单活塞推动，前提是「周围没有其他可移动方块相邻」
+    //   —— 放在地面上会连带尝试推动地形而触发 12 格上限，因此本用例把实验平台架空（清空邻域）。
+    {
+      const bx = Math.floor(player.pos.x) - 40, bz = Math.floor(player.pos.z) + 56;
+      const y = Math.min(H - 6, heightAt(bx, bz) + 12);
+      const stepRs = (n: number) => { for (let i = 0; i < n; i++) { updateRedstone(1 / 60); updateRedstoneExt(1 / 60); } };
+      resetRedstoneExtRuntime(); resetRedstoneRuntime();
+      const clearArea = (zz: number) => {
+        for (let dx = -2; dx <= 5; dx++) for (let dy = -1; dy <= 3; dy++) setBlock(bx + dx, y + dy, zz, AIR);
+      };
+      clearArea(bz); clearArea(bz + 4);
+      // 2×2 粘液块组（+x 推动）：活塞在 bx，2×2 在 bx+1..bx+2 / y..y+1
+      setBlock(bx, y, bz, pistonId(0, false, false));
+      for (let dx = 1; dx <= 2; dx++) for (let dy = 0; dy <= 1; dy++) setBlock(bx + dx, y + dy, bz, SLIME_BLOCK);
+      setBlock(bx - 1, y, bz, REDSTONE_BLOCK);
+      stepRs(25);
+      const groupOk = getBlock(bx + 2, y, bz) === SLIME_BLOCK && getBlock(bx + 3, y, bz) === SLIME_BLOCK
+        && getBlock(bx + 2, y + 1, bz) === SLIME_BLOCK && getBlock(bx + 3, y + 1, bz) === SLIME_BLOCK
+        && getBlock(bx + 4, y, bz) === AIR; // 整组只平移 1 格
+      const headOk2 = isPistonHead(getBlock(bx + 1, y, bz));
+      setBlock(bx - 1, y, bz, AIR); stepRs(25);
+      // 不粘连：slime 在 bx+1，honey 在它 +y 邻；只推 slime
+      const cz = bz + 4;
+      setBlock(bx, y, cz, pistonId(0, false, false));
+      setBlock(bx + 1, y, cz, SLIME_BLOCK);
+      setBlock(bx + 1, y + 1, cz, HONEY_BLOCK);
+      setBlock(bx - 1, y, cz, REDSTONE_BLOCK);
+      stepRs(25);
+      const noStick = getBlock(bx + 2, y, cz) === SLIME_BLOCK && getBlock(bx + 1, y + 1, cz) === HONEY_BLOCK;
+      setBlock(bx - 1, y, cz, AIR); stepRs(25);
+      // 落地交互：粘液块免伤 + 反弹；蜂蜜块 -80% 摔伤。
+      const prevHealth = player.health, prevCreative = creative, px0 = player.pos.x, py0 = player.pos.y, pz0 = player.pos.z;
+      _setCreative(false);
+      const fz = bz + 8, fy = Math.min(H - 6, heightAt(bx, fz) + 8);
+      for (let dy = -1; dy <= 5; dy++) setBlock(bx, fy + dy, fz, dy === 0 ? SLIME_BLOCK : AIR);
+      player.pos.set(bx + 0.5, fy + 1.05, fz + 0.5); player.vel.set(0, -20, 0); player.onGround = false;
+      player.health = 20; _setFallDist(12);
+      for (let i = 0; i < 8 && player.vel.y <= 0; i++) physicsStep(1 / 60);
+      const slimeVy = player.vel.y;
+      const slimeSafe = player.health === 20 && player.vel.y > 0; // 免伤 + 反弹起跳
+      _setFallDist(0);
+      // 蜂蜜块：同样坠落 → 只掉 floor(12-3)*0.2 = 1 点（半颗心粒度）
+      setBlock(bx, fy, fz, HONEY_BLOCK);
+      player.pos.set(bx + 0.5, fy + 1.05, fz + 0.5); player.vel.set(0, -20, 0); player.onGround = false;
+      player.health = 20; _setFallDist(12);
+      for (let i = 0; i < 8 && !player.onGround; i++) physicsStep(1 / 60);
+      const honeyHp = player.health;
+      // 官方 -80%：base = floor(12-3) = 9 → 9 × 0.2 = 1.8 伤害（本项目 damage 不做半心取整）
+      const honeyMitigated = player.health >= 18 && player.health < 20 && player.vel.y <= 0;
+      _setFallDist(0);
+      // 顶部减速 & 跳跃抑制（纯规则钩子）
+      const hook = (globalThis as Record<string, unknown>).__mcStickyRules as {
+        stickyWalkFactor: (t: number) => number; stickyJumpFactor: (t: number) => number;
+      } | undefined;
+      const walkOk = !!hook && hook.stickyWalkFactor(SLIME_BLOCK) === 0.315 && hook.stickyWalkFactor(HONEY_BLOCK) === 0.4;
+      const jumpOk = !!hook && hook.stickyJumpFactor(HONEY_BLOCK) === 0.387 && hook.stickyJumpFactor(SLIME_BLOCK) === 1;
+      // 清理
+      _setCreative(prevCreative); player.health = prevHealth; player.vel.set(0, 0, 0); player.onGround = false;
+      player.pos.set(px0, py0, pz0);
+      for (let dx = -2; dx <= 5; dx++) for (let dy = -1; dy <= 3; dy++) {
+        for (const zz of [bz, cz]) setBlock(bx + dx, y + dy, zz, AIR);
+      }
+      for (let dy = -1; dy <= 5; dy++) setBlock(bx, fy + dy, fz, AIR);
+      resetRedstoneExtRuntime(); resetRedstoneRuntime();
+      log('sticky', groupOk && headOk2 && noStick && slimeSafe && honeyMitigated && walkOk && jumpOk,
+        `group=${groupOk}/${headOk2} noStick=${noStick} slime=${slimeSafe}(vy=${slimeVy.toFixed(1)}) honey=${honeyMitigated}(-${(20 - honeyHp).toFixed(1)}hp) walk=${walkOk} jump=${jumpOk}`);
     }
     // 45j. 红石 IV（D493/497）：唤魔者与恼鬼 —— 尖牙伤害 / 召唤恼鬼 / 恼鬼追击与寿命 / 图腾掉落
     {

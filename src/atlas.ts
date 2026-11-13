@@ -1002,6 +1002,26 @@ export const tileAvg: number[] = []; // average color per tile for particles
     const speck = (x * 5 + y * 11) % 13 === 0;
     return cl2(speck ? [98, 74, 58] : [110, 82, 64], n);
   });
+  // —— R40 粘液块 / 蜂蜜块（ext 840/841；图集槽 320/321，8×44 = 352 槽内无需扩容）——
+  // 官方 Slime Block：半透明绿色胶状，四边略深、内部有气泡高光；本项目为不透明像素近似。
+  paintTile(320, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14;
+    if (edge) return cl2([68, 132, 56], n * 0.7);
+    const bubble = ((x - 5) ** 2 + (y - 5) ** 2 < 6) || ((x - 11) ** 2 + (y - 10) ** 2 < 4);
+    if (bubble) return cl2([168, 224, 132], n * 0.5);
+    const vein = (x * 3 + y * 5) % 17 === 0;
+    return cl2(vein ? [96, 176, 74] : [112, 196, 88], n);
+  });
+  // 官方 Honey Block：琥珀橙，顶部有浅色蜜面、侧面竖向流淌纹。
+  paintTile(321, (x, y, R) => {
+    const n = (R() - 0.5) * 9;
+    if (x <= 1 || x >= 14) return cl2([176, 112, 32], n * 0.7);
+    if (y <= 1) return cl2([236, 184, 76], n * 0.6);
+    if (y >= 14) return cl2([168, 104, 28], n * 0.7);
+    const drip = (x % 5 === 2) && y > 3;
+    return cl2(drip ? [224, 156, 52] : [206, 138, 42], n);
+  });
   // —— R39 族批量纹理（180 条目族；paint 返回 [r,g,b] 自动加噪/或 [r,g,b,a] 完整/或 hex 字符串）——
   const famHex = (h: string): Pixel => {
     const n = parseInt(h.slice(1), 16);

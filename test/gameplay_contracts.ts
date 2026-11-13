@@ -631,7 +631,7 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
     check(!!B.ITEMS[id], `third-round item registered: ${id}`);
   }
   // 成就注册表扩展（+5 = 20 项）
-  check(ACH.ACHIEVEMENTS.length === 37, `36 achievements registered（R9-H 四连 + R10-I librarian/overkill） (got ${ACH.ACHIEVEMENTS.length})`);
+  check(ACH.ACHIEVEMENTS.length === 66, `66 achievements registered（R9-H … R39 追加后口径） (got ${ACH.ACHIEVEMENTS.length})`);
   // 统计新键
   ST.bumpStat('arrowsShot', 3); ST.bumpStat('shieldBlocks', 2); ST.bumpStat('fishCaught', 1);
   check(ST.stats.arrowsShot === 3 && ST.stats.shieldBlocks === 2 && ST.stats.fishCaught === 1, 'third-round stat keys count');

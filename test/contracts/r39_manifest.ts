@@ -42,7 +42,8 @@ const bundlePath = path.join(tmpDir, `r39_manifest_bundle.${process.pid}.mjs`);
 import('node:fs').then(async fsm => {
   fsm.writeFileSync(bundlePath, out.output[0].code);
   const M = await import(pathToFileURL(bundlePath).href);
-  fsm.rmSync(bundlePath, { force: true });
+  // 临时 bundle 清理尽力而为：safe-delete shim 达批量阈值会 fail-closed，不能让契约假失败。
+  try { fsm.rmSync(bundlePath, { force: true }); } catch { /* 残留临时文件无副作用 */ }
   run(M);
 });
 
