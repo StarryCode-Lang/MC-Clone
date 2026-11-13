@@ -6,8 +6,8 @@ export interface FamilyItem { id: number; def: { name: string; en: string; kind:
 export interface FamilyTileJob { tile: number; paint: (x: number, y: number, R: () => number) => [number, number, number] | [number, number, number, number] | string }
 export interface FamilyRecipe { pattern: string[]; key: Record<string, number>; out: number; n?: number }
 
-import { TERRACOTTA_FAMILY_BLOCKS, TERRACOTTA_TILE_JOBS, TERRACOTTA_FAMILY_RECIPES, TERRACOTTA_FAMILY_SOLID } from './wonder_r39_fam_terracotta';
-import { GLASS_CARPET_FAMILY_BLOCKS, GLASS_CARPET_FAMILY_SOLID, GLASS_CARPET_TILE_JOBS, GLASS_CARPET_FAMILY_RECIPES } from './wonder_r39_fam_glass_carpet';
+import { TERRACOTTA_FAMILY_BLOCKS, TERRACOTTA_TILE_JOBS, TERRACOTTA_FAMILY_RECIPES, TERRACOTTA_FAMILY_SOLID } from './wonder_r39_fam_terracotta.ts';
+import { GLASS_CARPET_FAMILY_BLOCKS, GLASS_CARPET_FAMILY_SOLID, GLASS_CARPET_TILE_JOBS, GLASS_CARPET_FAMILY_RECIPES } from './wonder_r39_fam_glass_carpet.ts';
 
 export const FAMILY_BLOCKS: FamilyBlock[] = [];
 export const FAMILY_ITEMS: FamilyItem[] = [];

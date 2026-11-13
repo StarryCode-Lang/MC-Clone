@@ -284,7 +284,7 @@ export const IT_SWORD_N = 620, IT_PICK_N = 621, IT_AXE_N = 622, IT_SHOVEL_N = 62
 export const IT_HELMET_N = 625, IT_CHESTPLATE_N = 626, IT_LEGGINGS_N = 627, IT_BOOTS_N = 628;
 export const IT_DRAGON_EGG = 633; // R32 末影龙战利品（ext 段 629-632 工作站后空闲）
 export const IT_WITHER_TALISMAN = 634, IT_NETHER_STAR = 635, IT_SKULL_WITHER = 636; // R34 凋灵（契约确认无冲突）
-import { FAMILY_BLOCKS, FAMILY_ITEMS } from './wonder_r39_families'; // R39 族批量（循环注册见 BLOCKS 段尾）
+import { FAMILY_BLOCKS, FAMILY_ITEMS } from './wonder_r39_families.ts'; // R39 族批量（.ts 扩展名：Node 直连要求）
 /** 物品判据：注册表成员判定（旧实现是 `id >= 100` 的数值粗判，D433 物品段迁到 500-583 后
  *  100-183 让位给方块，粗判会把方块误判成物品，故改为查 ITEMS）。 */
 export const isItem = (id: number): boolean => ITEMS[id] !== undefined;

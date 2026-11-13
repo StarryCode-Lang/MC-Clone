@@ -1,4 +1,4 @@
-import { FAMILY_SOLID_IDS } from './wonder_r39_families';
+import { FAMILY_SOLID_IDS } from './wonder_r39_families.ts'; // 带 .ts：table_drift 的 Node 直连（strip-types）要求可解析扩展名
 
 /* 方块注册表 —— 单一权威数据源（wasm 内核表 / 光照表 / 块 ID）
  * 设计约束：纯 TS、零依赖、零 DOM —— Node 24 类型剥离可直接 import（tools/table_drift_check.mjs）。
