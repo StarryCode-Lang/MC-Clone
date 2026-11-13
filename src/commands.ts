@@ -19,6 +19,7 @@ import { showToast } from './creative';
 import { markSaveDirty } from './savedata';
 import { wonderCompassTarget } from './wonder_r28_compass';
 import { buriedLocate } from './wonder_r33_buried';
+import { surveyText, surveyWorld, SURVEY_KINDS } from './wonder_r37_survey';
 import { gameRules } from './config';
 import { statsText } from './stats';
 import { _setWeather } from './weather';
@@ -36,7 +37,7 @@ export function getHomePos(): { x: number; y: number; z: number } | null { retur
 /** 全部命令名（Tab 补全与 /help 的唯一来源）。 */
 const COMMANDS: readonly string[] = [
   'help', 'stats', 'feed', 'day', 'night', 'gamerule', 'time', 'gamemode', 'tp', 'weather', 'xp', 'give',
-  'kill', 'heal', 'enchant', 'seed', 'difficulty', 'summon', 'effect', 'sethome', 'home', 'locate', 'title', 'say',
+  'kill', 'heal', 'enchant', 'seed', 'wonders', 'difficulty', 'summon', 'effect', 'sethome', 'home', 'locate', 'title', 'say',
   'setblock', 'fill', 'clone', 'clear', 'spawnpoint',
 ];
 /** 可召唤的生物（含第三轮新增；坐标可选，缺省玩家位置）。 */
@@ -343,7 +344,17 @@ export function executeCommand(line: string): CmdResult {
     return { ok: true, msg: def.zh + ' ' + lv };
   }
   // —— 命令 II（D87）——
-  if (cmd === 'seed') return { ok: true, msg: `seed = ${SEED}` };
+  if (cmd === 'seed') return { ok: true, msg: `seed = ${SEED}
+` + surveyText(Math.floor(player.pos.x), Math.floor(player.pos.z)) }; // R37 世界普查
+  if (cmd === 'wonders') {
+    // R37 /wonders：全地标图鉴（发现 + 未发现清单）
+    const px = Math.floor(player.pos.x), pz = Math.floor(player.pos.z);
+    const found = surveyWorld(px, pz).map(e => e.kind);
+    const unfound = SURVEY_KINDS.filter(k => !found.includes(k));
+    let msg = surveyText(px, pz);
+    if (unfound.length) msg += `\n未发现：${unfound.join('、')}`;
+    return { ok: true, msg };
+  }
   if (cmd === 'difficulty') {
     const d = (args[0] ?? '').toLowerCase();
     const map: Record<string, number> = { peaceful: 0, easy: 1, normal: 2, hard: 3 };
