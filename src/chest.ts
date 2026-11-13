@@ -1,5 +1,7 @@
 import { IT_STRING } from './blocks';
 import { biomeAt } from './worldgen';
+import { FANTASY_WORLD } from './config';
+import { wonderLoot } from './wonder_r28_loot';
 /* 我的世界 — 网页版
  * 箱子容器：27 格内容物 + 点击取放 / Shift 快速移动 / 世界生成箱子战利品填充
  * 内容物按方块坐标存储（Map "x,y,z" → 27 格数组），由存档系统持久化。
@@ -122,6 +124,8 @@ function genLoot(arr: Array<Stack | null>, bx = 0, bz = 0) {
   const bio = biomeAt(bx, bz);
   if (bio === 'snow') put(IT_SNOWBALL, 2 + (Math.random() * 3 | 0));
   else if (bio === 'jungle') put(IT_MELON_SLICE, 2 + (Math.random() * 3 | 0));
+  // R28-A 奇观宝藏表：宝箱落在时代巨构场址内时加料专属战利品（hash 确定性）
+  if (FANTASY_WORLD) wonderLoot(arr, bx, bz);
 }
 /* —— 破坏箱子：内容物全部散落（spawnDrop 一次一个），删除记录（不合并标记一并清除）—— */
 export function dropChestContents(x: number, y: number, z: number) {

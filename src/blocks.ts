@@ -278,6 +278,7 @@ export const IT_COOKIE = 589;
  *  `nameOf` 优先取 ITEMS → 铁轨在背包里显示成「末影之眼」，破坏铁轨也掉出末影之眼）。
  *  改到 500 段之后的第一个空号 427；ext 方块段 590+ 保持不动（改方块段会破坏已存在的存档区块编辑）。 */
 export const IT_ENDER_EYE = 427;
+export const IT_WONDER_COMPASS = 596; // R28：奇观罗盘（28 类地标近距导航；icon/配方见 wonder_r28_compass.ts）
 /** 物品判据：注册表成员判定（旧实现是 `id >= 100` 的数值粗判，D433 物品段迁到 500-583 后
  *  100-183 让位给方块，粗判会把方块误判成物品，故改为查 ITEMS）。 */
 export const isItem = (id: number): boolean => ITEMS[id] !== undefined;
@@ -494,6 +495,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_AMETHYST_SHARD]: { name: '紫水晶碎片', en: 'Amethyst Shard', kind: 'gem', col: 0x8a5ac8, noMine: true },
   [IT_COOKIE]: { name: '曲奇', en: 'Cookie', kind: 'cookie', col: 0xa8783a, noMine: true, food: 2, sat: 0.4 },
   [IT_ENDER_EYE]: { name: '末影之眼', en: 'Eye of Ender', kind: 'enderEye', col: 0x3a8a6a, noMine: true, maxStack: 16 },
+  [IT_WONDER_COMPASS]: { name: '奇观罗盘', en: 'Wonder Compass', kind: 'wonderCompass', col: 0xd9a5ff, noMine: true, maxStack: 1 }, // R28
   [IT_GUNPOWDER]: { name: '火药', en: 'Gunpowder', kind: 'gunpowder', col: 0x8a8a8a, noMine: true },
   [IT_DISC]: { name: '音乐唱片', en: 'Music Disc', kind: 'disc', col: 0x2a2a30, noMine: true, maxStack: 1 },
   [IT_MUSHROOM_STEW]: { name: '蘑菇煲', en: 'Mushroom Stew', kind: 'stew', col: 0xc8a06a, noMine: true, food: 6, sat: 7.2, maxStack: 1 },

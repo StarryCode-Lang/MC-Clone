@@ -2,6 +2,7 @@
  * 粒子只在已知程序化巨构附近出现，用稀疏的符文微光强化轮廓与纵深。 */
 import * as THREE from 'three';
 import { AC, FANTASY_WORLD, muted, reducedMotion } from './config';
+import { achvWonder } from './achievements';
 import { hash2 } from './noise';
 import { player } from './player';
 import { scene } from './render';
@@ -77,6 +78,7 @@ const defs: WonderDefinition[] = [
 ];
 let anchorX = Infinity;
 let anchorZ = Infinity;
+let closestWonder: { kind: string; d2: number } | null = null; // R28 邻近成就用
 
 function rebuildMotes() {
   anchorX = player.pos.x;
@@ -96,6 +98,7 @@ function rebuildMotes() {
     }
   }
   candidates.sort((a, b) => a.d2 - b.d2);
+  closestWonder = candidates[0] ? { kind: candidates[0].kind, d2: candidates[0].d2 } : null;
   bases.length = 0;
   const anchors = candidates.slice(0, 6);
   const perAnchor = Math.max(12, Math.min(32, Math.floor(MAX_MOTES / Math.max(1, anchors.length))));
@@ -126,6 +129,8 @@ function rebuildMotes() {
 export function updateWonderFx(now: number) {
   if (!FANTASY_WORLD) return;
   if ((player.pos.x - anchorX) ** 2 + (player.pos.z - anchorZ) ** 2 > 96 * 96) rebuildMotes();
+  // R28 邻近成就：最近地标 < 96 格触发时代探索成就（rebuildMotes 已按 d2 排序）
+  if (closestWonder && closestWonder.d2 <= 96 * 96) achvWonder(closestWonder.kind);
   const still = reducedMotion();
   for (let i = 0; i < bases.length; i++) {
     const p = bases[i];

@@ -56,6 +56,12 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'librarian', zh: '图书管理员', en: 'Librarian' },   // R10-I 合成书架（官方老版 Librarian）
   { id: 'overkill', zh: '致命一击', en: 'Overkill' },       // R10-I 单击 ≥9 颗心（18 点，官方 Overkill）
   { id: 'stickySituation', zh: '黏黏糊糊', en: 'Sticky Situation' }, // R12-G D359 饮用蜂蜜瓶（官方 Bedrock 成就）
+  // R28 时代地标探索五成就（wonder_fx 邻近触发 achvWonder）
+  { id: 'wonderAncient', zh: '远古之旅', en: 'Ancient Expedition' },
+  { id: 'wonderClassical', zh: '古典巡礼', en: 'Classical Tour' },
+  { id: 'wonderMedieval', zh: '中世纪编年', en: 'Medieval Chronicle' },
+  { id: 'wonderIndustrial', zh: '蒸汽时代', en: 'Age of Steam' },
+  { id: 'wonderFuture', zh: '未来回响', en: 'Echoes of Tomorrow' },
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -99,6 +105,16 @@ export function achvSniper(): void { unlock('sniperDuel'); }
 export function achvOverkill(): void { unlock('overkill'); }
 /** R12-G D359 官方 Sticky Situation：饮用蜂蜜瓶。 */
 export function achvHoney(): void { unlock('stickySituation'); }
+
+/** R28 时代地标邻近解锁：kind → 时代映射（wonder_fx 调用；不在映射内的 kind 不触发）。 */
+const WONDER_ERA: Record<string, string> = {
+  giza: 'wonderAncient', babel: 'wonderAncient', gardens: 'wonderAncient', obelisk: 'wonderAncient', wonder: 'wonderAncient', ziggurat: 'wonderAncient',
+  parthenon: 'wonderClassical', pantheon: 'wonderClassical', colosseum: 'wonderClassical', aqueduct: 'wonderClassical', helios: 'wonderClassical', colossus: 'wonderClassical',
+  cathedral: 'wonderMedieval', greatwall: 'wonderMedieval', skycastle: 'wonderMedieval', windmills: 'wonderMedieval', citadel: 'wonderMedieval',
+  lighthouse: 'wonderIndustrial', factory: 'wonderIndustrial', bridge: 'wonderIndustrial', airship: 'wonderIndustrial',
+  megatower: 'wonderFuture', elevator: 'wonderFuture', orbital: 'wonderFuture', inverted: 'wonderFuture', ring: 'wonderFuture',
+};
+export function achvWonder(kind: string): void { const id = WONDER_ERA[kind]; if (id) unlock(id); }
 /** 击杀生物（entities.killMob 调用）。 */
 export function achvKill(type: string): void {
   if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch') unlock('monsterHunter');

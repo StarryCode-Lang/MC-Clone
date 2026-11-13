@@ -2,6 +2,7 @@ import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, 
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
 import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvHoney, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
+import { wonderCompassTarget } from './wonder_r28_compass';
 /** R12-D 目标生物分类（官方 Smite/Bane/Impaling 适用名单；Drowned 双属：亡灵+水生，官方一致）。 */
 const UNDEAD_MOBS = new Set(['zombie', 'husk', 'skeleton', 'stray', 'drowned', 'phantom']);
 const ARTHRO_MOBS = new Set(['spider', 'bee']);
@@ -335,6 +336,16 @@ export function tryPlace(hit: PlaceHit | null) {
       const hh = Math.floor(tt / 1000 + 6) % 24, mm = Math.floor((tt % 1000) / 1000 * 60);
       const moonNames = ['满月', '亏凸月', '下弦月', '残月', '新月', '娥眉月', '上弦月', '盈凸月'];
       showToast(`时间 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}（第 ${dayCount} 日 · ${moonNames[dayCount % 8]}）`);
+      placeTimer = 0.4;
+    }
+    if (it.kind === 'wonderCompass') {
+      // R28 奇观罗盘：右键报告最近奇观地标的方向与距离（纯逻辑在 wonder_r28_compass.ts）
+      const t = wonderCompassTarget(Math.floor(player.pos.x), Math.floor(player.pos.z));
+      if (t) {
+        const dirs = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
+        const dir = dirs[Math.round(t.ang / (Math.PI / 4)) & 7];
+        showToast(`最近奇观：${dir} ${t.dist} 格（${t.kind}）`);
+      } else showToast('附近没有奇观地标');
       placeTimer = 0.4;
     }
     if (it.kind === 'explorerMap') {

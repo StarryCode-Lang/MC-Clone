@@ -17,6 +17,7 @@ import { addXp } from './experience';
 import { damage } from './survival';
 import { showToast } from './creative';
 import { markSaveDirty } from './savedata';
+import { wonderCompassTarget } from './wonder_r28_compass';
 import { gameRules } from './config';
 import { statsText } from './stats';
 import { _setWeather } from './weather';
@@ -397,6 +398,12 @@ export function executeCommand(line: string): CmdResult {
   }
   if (cmd === 'locate') {
     const kind = (args[0] ?? '').toLowerCase();
+    // R28：奇观世界 /locate wonder —— 报告最近奇观地标（28 类，走 wonderCompassTarget 扫描）
+    if (kind === 'wonder') {
+      const t = wonderCompassTarget(Math.floor(player.pos.x), Math.floor(player.pos.z));
+      if (!t) return { ok: true, msg: T('cmdLocateNone').replace('{0}', kind) };
+      return { ok: true, msg: `${t.kind} @ ${t.x} ${t.z}（${t.dist} 格）` };
+    }
     if (kind !== 'village' && kind !== 'igloo' && kind !== 'outpost' && kind !== 'wreck' && kind !== 'dungeon' && kind !== 'mineshaft' && kind !== 'monument' && kind !== 'stronghold' && kind !== 'ruinedPortal') return { ok: false, msg: T('cmdLocate') }; // R7-D D215 / R9-B 矿井
     const r = num(args[1]) ?? 8;
     if (r < 1 || r > 64) return { ok: false, msg: T('cmdLocate') };
@@ -417,7 +424,7 @@ function setGamemode(v: boolean) {
 const GAMEMODE_ARGS = ['survival', 'creative'];
 const WEATHER_ARGS = ['clear', 'rain'];
 const DIFFICULTY_ARGS = ['peaceful', 'easy', 'normal', 'hard'];
-const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon', 'mineshaft', 'monument', 'stronghold', 'ruinedPortal']; // R7-D D215 / R9-B 矿井 / R10-A 海底神殿
+const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon', 'mineshaft', 'monument', 'stronghold', 'ruinedPortal', 'wonder']; // R7-D D215 / R9-B 矿井 / R10-A 海底神殿
 const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle', 'doMobSpawning', 'doMobLoot', 'randomTickSpeed']; // R8-B D234 数值型 + R9-E D265 掉落开关
 const BOOL_ARGS = ['true', 'false'];
 

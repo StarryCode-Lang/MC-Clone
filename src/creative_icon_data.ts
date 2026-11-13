@@ -154,6 +154,24 @@ export const ITEM_MAPS: Record<string, PixelMap> = {
     '............',
     '............',
   ],
+  wonderCompass: [
+    '................',
+    '....XXXXXXXX....',
+    '...XXXxNNxXXX...',
+    '..XXxxxNNxxxXX..',
+    '.XXxxxNNNNxxxXX.',
+    '.XXxxxNNNNxxxXX.',
+    '.XxxxxNNNNxxxxX.',
+    '.XxxxxxooxxxxxX.',
+    '.XxxxxxooxxxxxX.',
+    '.XxxxxxxxxxxxxX.',
+    '.XXxxxxxxxxxxXX.',
+    '.XXxxxxxxxxxxXX.',
+    '..XXxxxxxxxxXX..',
+    '...XXXxxxxXXX...',
+    '....XXXXXXXX....',
+    '................',
+  ], // R28 奇观罗盘（来自 wonder_r28_compass.ts，主线程贴入）
   totem: [
     '............',
     '.....XX.....',
@@ -944,6 +962,7 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   minecart: { X: '#8f8f8f', x: '#b8b8b8', o: '#3d3d42' },
   cookie: { X: '#a8783a', x: '#c8a06a', d: '#6a4820', o: '#4a3010' },
   enderEye: { X: '#3a8a6a', e: '#c8e8d0', E: '#1a5a3a', o: '#e8b83a' },
+  wonderCompass: { X: '#5a2a8a', x: '#a86ad0', N: '#f0c840', o: '#ffffff' }, // R28
   totem: { X: '#f2c53d', x: '#ffe98a', o: '#3e7c56', H: '#5a3a1a' },
   coal: { X: '#2e2e33', x: '#4c4c54' },
   bread: { X: '#c88a3a', x: '#e8b86a', H: '#f0e2b4', o: '#8a5a24' },
