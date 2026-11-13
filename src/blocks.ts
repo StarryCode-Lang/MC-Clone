@@ -284,6 +284,7 @@ export const IT_SWORD_N = 620, IT_PICK_N = 621, IT_AXE_N = 622, IT_SHOVEL_N = 62
 export const IT_HELMET_N = 625, IT_CHESTPLATE_N = 626, IT_LEGGINGS_N = 627, IT_BOOTS_N = 628;
 export const IT_DRAGON_EGG = 633; // R32 末影龙战利品（ext 段 629-632 工作站后空闲）
 export const IT_WITHER_TALISMAN = 634, IT_NETHER_STAR = 635, IT_SKULL_WITHER = 636; // R34 凋灵（契约确认无冲突）
+import { FAMILY_BLOCKS, FAMILY_ITEMS } from './wonder_r39_families'; // R39 族批量（循环注册见 BLOCKS 段尾）
 /** 物品判据：注册表成员判定（旧实现是 `id >= 100` 的数值粗判，D433 物品段迁到 500-583 后
  *  100-183 让位给方块，粗判会把方块误判成物品，故改为查 ITEMS）。 */
 export const isItem = (id: number): boolean => ITEMS[id] !== undefined;
@@ -1100,6 +1101,9 @@ BLOCKS[STATION_LOOM]        = { name: '织布机', en: 'Loom',              tile
 BLOCKS[STATION_CARTOGRAPHY] = { name: '制图台', en: 'Cartography Table', tiles: [9, 9, 185, 185, 9, 9],  drop: STATION_CARTOGRAPHY, hard: 2.5 };
 BLOCKS[STATION_SMOKER]      = { name: '烟熏炉', en: 'Smoker',            tiles: [10, 10, 91, 91, 10, 10], drop: STATION_SMOKER,     hard: 2.5 };
 BLOCKS[BEACON_BLOCK] = { name: '信标', en: 'Beacon', tiles: [13, 13, 13, 13, 13, 13], drop: BEACON_BLOCK, hard: 3 }; // R35：荧石面发光观感近似（方块光照 EMISSION 表 637 超界——边界）
+// —— R39 族批量注册（180 条目族；def 自包含，drop 走 BLOCKS[].drop 默认掉落链）——
+for (const e of FAMILY_BLOCKS) BLOCKS[e.id] = e.def;
+for (const e of FAMILY_ITEMS) ITEMS[e.id] = e.def;
 BLOCKS[END_PORTAL_FRAME] = { name: '末地传送门框架', en: 'End Portal Frame', tiles: [15, 15, 15, 15, 15, 15], drop: 0, hard: 3 };
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。

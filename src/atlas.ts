@@ -6,6 +6,7 @@ import * as THREE from 'three';
 const TEXTURE_SEED = 1337;
 import { hash2, mulberry32, vnoise } from './noise';
 import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
+import { FAMILY_TILE_JOBS } from './wonder_r39_families';
 
 
 /* ============================================================
@@ -1001,6 +1002,20 @@ export const tileAvg: number[] = []; // average color per tile for particles
     const speck = (x * 5 + y * 11) % 13 === 0;
     return cl2(speck ? [98, 74, 58] : [110, 82, 64], n);
   });
+  // —— R39 族批量纹理（180 条目族；paint 返回 [r,g,b] 自动加噪/或 [r,g,b,a] 完整/或 hex 字符串）——
+  const famHex = (h: string): Pixel => {
+    const n = parseInt(h.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
+  };
+  for (const j of FAMILY_TILE_JOBS) {
+    paintTile(j.tile, (x, y, R) => {
+      const v = j.paint(x, y, R);
+      if (typeof v === 'string') return famHex(v);
+      if (v.length === 4) return v;
+      return cl2(v, (R() - 0.5) * 12);
+    });
+  }
+
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风

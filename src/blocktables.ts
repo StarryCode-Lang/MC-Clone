@@ -1,3 +1,5 @@
+import { FAMILY_SOLID_IDS } from './wonder_r39_families';
+
 /* 方块注册表 —— 单一权威数据源（wasm 内核表 / 光照表 / 块 ID）
  * 设计约束：纯 TS、零依赖、零 DOM —— Node 24 类型剥离可直接 import（tools/table_drift_check.mjs）。
  *
@@ -312,7 +314,8 @@ export const EXT_SOLID: ReadonlySet<number> = new Set([
   ...Array.from({ length: 6 }, (_, i) => PISTON_HEAD_BASE + i),
 
   SMITHING_TABLE, END_PORTAL_FRAME, ANCIENT_DEBRIS_BLOCK,
-  STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, BEACON_BLOCK]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
+  STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, BEACON_BLOCK,
+  ...FAMILY_SOLID_IDS]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
 /** 任意轨道（铁轨/充能铁轨/探测铁轨，含通断与形状）。 */
 export const isRailFamily = (t: number): boolean => t >= 590 && t <= 603;
 export const isRail = (t: number): boolean => t >= RAIL_X && t <= RAIL_SW;
