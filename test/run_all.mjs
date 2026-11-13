@@ -18,6 +18,7 @@ const parallelSteps = [
   ['采集、材质坐标、自然世界规则', 'node', ['test/run_contracts.mjs']],
   ['铁砧/砂轮契约（Day1）', 'node', ['test/contracts/anvil_grindstone.ts']],
   ['青金石契约（Day2）', 'node', ['test/contracts/lapis.ts']],
+  ['R27 巨构内部活化契约', 'node', ['test/contracts/r27_interior.ts']],
   ['附魔深测契约（Day3）', 'node', ['test/contracts/enchant_deep.ts']],
   ['合成网格契约（Day4）', 'node', ['test/contracts/crafting_grid.ts']],
   ['经验球契约（Day5）', 'node', ['test/contracts/orbs.ts']],

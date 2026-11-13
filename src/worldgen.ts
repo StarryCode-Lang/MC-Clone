@@ -4,6 +4,8 @@
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _setFantasyWorld } from './config';
 import { AIR, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_BLOCK, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_BLUE, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
+import { stampGizaCrypt, stampBabelChambers } from './wonder_r27_a';
+import { stampColosseumHypogeum, stampCathedralCrypt, stampPantheonSanctum } from './wonder_r27_b';
 import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
@@ -26,7 +28,7 @@ type Biome = 'snow' | 'swamp' | 'jungle' | 'plains';
 interface SpawnPoint { x: number; y: number; z: number; ix: number; iz: number; }
 export interface StructureCenter { x: number; z: number; [field: string]: number; }
 export interface VillageCenter extends StructureCenter { n: number; }
-type BlockSetter = (wx: number, wy: number, wz: number, t: number, onlyAir: boolean) => void;
+export type BlockSetter = (wx: number, wy: number, wz: number, t: number, onlyAir: boolean) => void;
 
 /* —— 青金石矿石生成表（GEN_IDS 索引 41）——
  * 2026-10-26 起由 blocktables.ts 收编（GEN_IDS.push(..., LAPIS_ORE)）；这里的 includes
@@ -101,6 +103,7 @@ function computeSpawn(): SpawnPoint {
   return { x: 8.5, z: 8.5, y: h + 1, ix: 8, iz: 8 };
 }
 export let SPAWN: SpawnPoint = computeSpawn();
+export function worldSeed(): number { return SEED; } // R27：外部结构模块取运行时种子（setWorldGenContext 后有效）
 export function setWorldGenContext(seed: number, fantasy: boolean) {
   SEED = (seed >>> 0);
   _setFantasyWorld(!!fantasy);
@@ -319,7 +322,7 @@ export function dungeonCenter(rx: number, rz: number): StructureCenter | null {
   if (heightAt(x, z) <= SEA + 3) return null;
   return { x, z, y: 10 + ((r * 991) | 0) % 7 };
 }
-function makeSet(data: Uint8Array, cx: number, cz: number): BlockSetter {
+export function makeSet(data: Uint8Array, cx: number, cz: number): BlockSetter {
   return (wx, wy, wz, t, onlyAir) => {
     if (((wx >> 4) !== cx) || ((wz >> 4) !== cz) || wy < 0 || wy >= H) return;
     const i = bidx(wx & 15, wy, wz & 15);
@@ -1596,6 +1599,7 @@ function stampGiza(data: Uint8Array, cx: number, cz: number, s: StructureCenter)
       set(x, gh, z, SANDSTONE, false);
     }
   }
+  stampGizaCrypt(set, cx, cz, s); // R27-A 地下墓室群
 }
 
 /* —— 巴别塔：8 层阶梯平台 + 螺旋坡道 + 收分塔芯直插云顶（总高可达 H-12）—— */
@@ -1666,6 +1670,7 @@ function stampBabel(data: Uint8Array, cx: number, cz: number, s: StructureCenter
   set(s.x, capY(L.coreTop + 1), s.z, GLOWSTONE, false);
   set(s.x - 1, L.base + 1, s.z + L.hw0 - 2, CANDLE, false);
   set(s.x + 1, L.base + 1, s.z + L.hw0 - 2, CHEST, false);
+  stampBabelChambers(set, cx, cz, s); // R27-A 层间宝室
 }
 
 /* —— 空中花园：五层梯台悬园（120×88 逐层收分）+ 柱廊 + 水渠瀑布 + 中央取水塔 —— */
@@ -1948,6 +1953,7 @@ function stampPantheon(data: Uint8Array, cx: number, cz: number, s: StructureCen
   }
   const ghc = heightAt(s.x, s.z);
   set(s.x, capY(ghc + 1), s.z, CANDLE, false); set(s.x + 3, capY(ghc + 1), s.z + 3, CHEST, false);
+  stampPantheonSanctum(set, cx, cz, s); // R27-B 地下圣所（含竖井，覆盖大厅中央蜡烛位）
 }
 
 /* —— 罗马大竞技场：椭圆环廊（160×130、四层拱券）+ 阶梯座位 + 沙地场地 + 地下通道 —— */
@@ -1999,6 +2005,7 @@ function stampColosseum(data: Uint8Array, cx: number, cz: number, s: StructureCe
       }
     }
   }
+  stampColosseumHypogeum(set, cx, cz, s); // R27-B 地下斗兽通道网
 }
 
 /* —— 引水渠：320 格跨、三层拱桥 + 顶部输水槽（恒定水面）—— */
@@ -2213,6 +2220,7 @@ function stampCathedral(data: Uint8Array, cx: number, cz: number, s: StructureCe
   for (let dx = -3; dx <= 3; dx++) for (let dy = 1; dy <= 10; dy++)
     set(s.x + dx, capY(ghDoor + dy), s.z - hd, AIR, false);
   set(s.x, capY(ghDoor + 1), s.z - hd + 6, CHEST, false);
+  stampCathedralCrypt(set, cx, cz, s); // R27-B 地下墓穴
 }
 
 /* —— 长城：500 格蜿蜒巨墙 + 烽火台阵列 —— */
