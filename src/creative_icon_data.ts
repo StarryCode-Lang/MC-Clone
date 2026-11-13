@@ -1,4 +1,6 @@
-/* 创造模式图标的静态像素数据。无 DOM/Three.js/游戏状态依赖。 */
+/* 创造模式图标的静态像素数据。无 DOM/Three.js/游戏状态依赖。
+ * R34：凋灵三键从 wonder_r34_wither 动态展开（ICON 对象是纯数据无依赖——保持本文件静态性由挂接脚本展开，见下）。 */
+import { WITHER_TALISMAN_ICON, NETHER_STAR_ICON, SKULL_WITHER_ICON } from './wonder_r34_wither';
 export type PixelMap = string[];
 export const ITEM_MAPS: Record<string, PixelMap> = {
   sword: [
@@ -1147,3 +1149,15 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   alloyIngot: { X: '#4a3f3a', x: '#6f6158', o: '#2c2521', G: '#c9a13d' },
   netherite: { X: '#4a3f3a', x: '#6f6158', o: '#2c2521', G: '#4a3620', H: '#5a3a1a', L: '#5a9e2a', S: '#e8e2d0' },
 };
+
+// R34 凋灵三键（数据源 wonder_r34_wither；Object.assign 保持本文件其余静态）
+Object.assign(ITEM_MAPS, {
+  witherTalisman: WITHER_TALISMAN_ICON.pixels,
+  netherStar: NETHER_STAR_ICON.pixels,
+  witherSkull: SKULL_WITHER_ICON.pixels,
+});
+Object.assign(ITEM_TONES, {
+  witherTalisman: WITHER_TALISMAN_ICON.palette,
+  netherStar: NETHER_STAR_ICON.palette,
+  witherSkull: SKULL_WITHER_ICON.palette,
+});

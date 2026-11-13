@@ -283,6 +283,7 @@ export const IT_ANCIENT_DEBRIS = 617, IT_NETHERITE_SCRAP = 618, IT_NETHERITE_ING
 export const IT_SWORD_N = 620, IT_PICK_N = 621, IT_AXE_N = 622, IT_SHOVEL_N = 623, IT_HOE_N = 624;
 export const IT_HELMET_N = 625, IT_CHESTPLATE_N = 626, IT_LEGGINGS_N = 627, IT_BOOTS_N = 628;
 export const IT_DRAGON_EGG = 633; // R32 末影龙战利品（ext 段 629-632 工作站后空闲）
+export const IT_WITHER_TALISMAN = 634, IT_NETHER_STAR = 635, IT_SKULL_WITHER = 636; // R34 凋灵（契约确认无冲突）
 /** 物品判据：注册表成员判定（旧实现是 `id >= 100` 的数值粗判，D433 物品段迁到 500-583 后
  *  100-183 让位给方块，粗判会把方块误判成物品，故改为查 ITEMS）。 */
 export const isItem = (id: number): boolean => ITEMS[id] !== undefined;
@@ -514,6 +515,9 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_LEGGINGS_N]: { name: '下界合金护腿', en: 'Netherite Leggings', armor: 6, tough: 3, kind: 'leggings', col: 0x4a3f3a, noMine: true, maxStack: 1, durability: 555 },
   [IT_BOOTS_N]: { name: '下界合金靴子', en: 'Netherite Boots', armor: 3, tough: 3, kind: 'boots', col: 0x4a3f3a, noMine: true, maxStack: 1, durability: 481 },
   [IT_DRAGON_EGG]: { name: '龙蛋', en: 'Dragon Egg', kind: 'dragonEgg', col: 0x1a0a2a, noMine: true, maxStack: 1 }, // R32
+  [IT_WITHER_TALISMAN]: { name: '凋灵召唤符', en: 'Wither Talisman', kind: 'witherTalisman', col: 0x2a2a30, noMine: true, maxStack: 1 }, // R34
+  [IT_NETHER_STAR]: { name: '下界之星', en: 'Nether Star', kind: 'netherStar', col: 0xf0ead0, noMine: true, maxStack: 1 }, // R34
+  [IT_SKULL_WITHER]: { name: '凋灵骷髅头', en: 'Wither Skeleton Skull', kind: 'witherSkull', col: 0x2a2a2e, noMine: true, maxStack: 64 }, // R34
   [IT_GUNPOWDER]: { name: '火药', en: 'Gunpowder', kind: 'gunpowder', col: 0x8a8a8a, noMine: true },
   [IT_DISC]: { name: '音乐唱片', en: 'Music Disc', kind: 'disc', col: 0x2a2a30, noMine: true, maxStack: 1 },
   [IT_MUSHROOM_STEW]: { name: '蘑菇煲', en: 'Mushroom Stew', kind: 'stew', col: 0xc8a06a, noMine: true, food: 6, sat: 7.2, maxStack: 1 },

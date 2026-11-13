@@ -109,6 +109,13 @@ export function updateEffects(dt: number) {
         // 官方：中毒不会致死，最低留 1 点血
         if (player.health > 1) player.health = Math.max(1, player.health - 1);
       }
+    } else if (e.id === 'wither') {
+      // R34 凋灵 II 近似：每秒扣 0.5+0.5×amp 血、最低留 1（官方凋灵可致死——走保守不死边界）
+      tickT.wither = (tickT.wither ?? 0) - dt;
+      if (tickT.wither <= 0) {
+        tickT.wither = 1;
+        if (player.health > 1) player.health = Math.max(1, player.health - (0.5 * e.amp + 0.5));
+      }
     } else if (e.id === 'regeneration') {
       tickT.regeneration = (tickT.regeneration ?? 0) - dt;
       if (tickT.regeneration <= 0) {

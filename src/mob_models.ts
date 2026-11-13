@@ -572,6 +572,21 @@ function buildMobModel(type: string): MobModel {
     eyeR.position.set(0.7, 3.3, 6.0); g.add(eyeR);
     mm.head = g;
   }
+  if (type === 'wither') {
+    // R34 凋灵（Boss）：三头+躯干+肋骨竖条+尾椎（灰黑配色，白色自发光眼）
+    const BODY = 0x252528, RIB = 0x8a8a92, EYE = 0xe8e8ff;
+    mobBox(mm, g, 1.6, 1.6, 1.6, BODY, 0, 3.6, 0);      // 中央头
+    mobBox(mm, g, 0.8, 0.8, 0.8, BODY, -1.2, 3.3, -0.2); // 左肩头
+    mobBox(mm, g, 0.8, 0.8, 0.8, BODY, 1.2, 3.3, -0.2);  // 右肩头
+    mobBox(mm, g, 1.2, 2.2, 1.2, BODY, 0, 1.8, 0);       // 躯干
+    mobBox(mm, g, 0.3, 2.0, 0.2, RIB, -0.5, 1.8, 0.3);   // 肋 1
+    mobBox(mm, g, 0.3, 1.7, 0.2, RIB, 0, 1.8, 0.3);      // 肋 2
+    mobBox(mm, g, 0.3, 1.5, 0.2, RIB, 0.5, 1.8, 0.3);    // 肋 3
+    mobBox(mm, g, 0.8, 0.8, 1.6, BODY, 0, 0.9, -0.5);    // 尾椎
+    const eyeC = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.15, 0.1), new THREE.MeshBasicMaterial({ color: EYE }));
+    eyeC.position.set(0, 3.9, 0.85); g.add(eyeC);
+    mm.head = g;
+  }
   return mm;
 }
 /* —— 剪羊毛 —— 官方：剪刀剪未剪毛的羊得 1–3 羊毛，羊变无毛；吃草或用发射器恢复。

@@ -82,6 +82,7 @@ export const MOB_XP_HOSTILE = 5;
 export function mobXp(type: string, baby = false, random: () => number = Math.random): number {
   if (baby) return 0;
   if (type === 'dragon') return 500; // R32 末影龙（官方 12000 XP → 项目近似 500，与 Boss 体量对齐）
+  if (type === 'wither') return 50; // R34 凋灵（官方 12000 XP → 项目近似 50）
   if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch'
     || type === 'spider' || type === 'phantom' || type === 'pillager') return MOB_XP_HOSTILE; // D155 官方：全部敌对生物 5 XP
   if (type === 'villager') return 0;

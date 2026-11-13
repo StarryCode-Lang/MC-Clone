@@ -1035,6 +1035,17 @@ export function updateInteraction(dt: number) {
         showToast('末影龙已降临！');
         playTone(80, 1.2, 'sawtooth', 0.3, 40);
         placeTimer = 1.0;
+      }
+      else if (it && it.kind === 'witherTalisman' && !target) {
+        // R34 凋灵召唤符：准星非方块时右键 → 玩家前方 3 格、y+2 召唤
+        const sx = Math.floor(player.pos.x - Math.sin(player.yaw) * 3), sz = Math.floor(player.pos.z - Math.cos(player.yaw) * 3);
+        const m = spawnMobAt(sx, sz, 'wither');
+        m.pos.y = player.pos.y + 2;
+        m.home = { x: sx, z: sz };
+        if (!creative) { slots[selIdx] = null; updateHotbar(); updateHeld(); }
+        showToast('凋灵已苏醒！');
+        playTone(80, 1.2, 'sawtooth', 0.3, 40);
+        placeTimer = 1.0;
       }      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ENCHANTING_TABLE) { openEnchanting(target.x, target.y, target.z); placeTimer = 0.35; } // 右键附魔台：开附魔界面
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ANVIL) { openAnvil(target.x, target.y, target.z); placeTimer = 0.35; } // 右键铁砧：开铁砧界面（合并附魔 / 修复耐久）
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === GRINDSTONE) { openGrindstone(target.x, target.y, target.z); placeTimer = 0.35; } // 右键砂轮：开砂轮界面（祛魔返经验）
