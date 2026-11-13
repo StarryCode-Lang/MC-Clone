@@ -1156,9 +1156,24 @@ Object.assign(ITEM_MAPS, {
   witherTalisman: WITHER_TALISMAN_ICON.pixels,
   netherStar: NETHER_STAR_ICON.pixels,
   witherSkull: SKULL_WITHER_ICON.pixels,
+  dragonEgg: [
+    '............',
+    '............',
+    '.....XX.....',
+    '....XXxX....',
+    '...XXxxXX...',
+    '..XXxxxxXX..',
+    '..XxxooxxX..',
+    '..XxxooxxX..',
+    '..XXxxxxXX..',
+    '...XXxxXX...',
+    '....XXXX....',
+    '............',
+  ], // R32 龙蛋
 });
 Object.assign(ITEM_TONES, {
   witherTalisman: WITHER_TALISMAN_ICON.palette,
+  dragonEgg: { X: '#1a0a2a', x: '#2a1a3a', o: '#4a2a5a' }, // R32
   netherStar: NETHER_STAR_ICON.palette,
   witherSkull: SKULL_WITHER_ICON.palette,
 });
