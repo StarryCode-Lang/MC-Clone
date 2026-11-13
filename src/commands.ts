@@ -18,6 +18,7 @@ import { damage } from './survival';
 import { showToast } from './creative';
 import { markSaveDirty } from './savedata';
 import { wonderCompassTarget } from './wonder_r28_compass';
+import { buriedLocate } from './wonder_r33_buried';
 import { gameRules } from './config';
 import { statsText } from './stats';
 import { _setWeather } from './weather';
@@ -398,6 +399,14 @@ export function executeCommand(line: string): CmdResult {
   }
   if (cmd === 'locate') {
     const kind = (args[0] ?? '').toLowerCase();
+    // R33：埋藏宝藏定位（extworldgen 海滩场址，独立于 locateStructure）
+    if (kind === 'buriedTreasure') {
+      const r2 = num(args[1]) ?? 8;
+      if (r2 < 1 || r2 > 64) return { ok: false, msg: T('cmdLocate') };
+      const hit = buriedLocate(Math.floor(player.pos.x), Math.floor(player.pos.z), r2 * 12);
+      if (!hit) return { ok: true, msg: T('cmdLocateNone').replace('{0}', kind) };
+      return { ok: true, msg: `buriedTreasure @ ${hit[0]} ${hit[1]}（${Math.round(Math.hypot(hit[0] - player.pos.x, hit[1] - player.pos.z))} 格）` };
+    }
     // R28：奇观世界 /locate wonder —— 报告最近奇观地标（28 类，走 wonderCompassTarget 扫描）
     if (kind === 'wonder') {
       const t = wonderCompassTarget(Math.floor(player.pos.x), Math.floor(player.pos.z));
@@ -424,7 +433,7 @@ function setGamemode(v: boolean) {
 const GAMEMODE_ARGS = ['survival', 'creative'];
 const WEATHER_ARGS = ['clear', 'rain'];
 const DIFFICULTY_ARGS = ['peaceful', 'easy', 'normal', 'hard'];
-const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon', 'mineshaft', 'monument', 'stronghold', 'ruinedPortal', 'wonder']; // R7-D D215 / R9-B 矿井 / R10-A 海底神殿
+const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon', 'mineshaft', 'monument', 'stronghold', 'ruinedPortal', 'wonder', 'buriedTreasure']; // R7-D D215 / R9-B 矿井 / R10-A 海底神殿
 const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle', 'doMobSpawning', 'doMobLoot', 'randomTickSpeed']; // R8-B D234 数值型 + R9-E D265 掉落开关
 const BOOL_ARGS = ['true', 'false'];
 

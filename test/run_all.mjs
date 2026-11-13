@@ -25,6 +25,7 @@ const parallelSteps = [
   ['R31 绿林府邸契约', 'node', ['test/contracts/r31_mansion.ts']],
   ['R32 末地祭坛契约', 'node', ['test/contracts/r32_altar.ts']],
   ['R32 末影龙契约', 'node', ['test/contracts/r32_dragon.ts']],
+  ['R33 埋藏宝藏契约', 'node', ['test/contracts/r33_buried.ts']],
   ['附魔深测契约（Day3）', 'node', ['test/contracts/enchant_deep.ts']],
   ['合成网格契约（Day4）', 'node', ['test/contracts/crafting_grid.ts']],
   ['经验球契约（Day5）', 'node', ['test/contracts/orbs.ts']],

@@ -40,7 +40,7 @@ const t0All = Date.now();
     jobs.push({ label, cmd: process.execPath, args: ['node_modules/typescript/bin/tsc', '--incremental', '--tsBuildInfoFile', `node_modules/.tmp/tsc-${c || 'main'}.tsbuildinfo`, ...(c ? ['-p', `tsconfig.${c}.json`] : ['--noEmit'])] });
   }
   // 契约（自打包 node 直跑）
-  for (const c of ['anvil_grindstone', 'lapis', 'enchant_deep', 'crafting_grid', 'orbs', 'bed_geometry', 'water_chest', 'dye_sheep', 'crops2', 'difficulty', 'redstone', 'trading', 'world3', 'r27_interior', 'r28_explore', 'r29_alloy', 'r30_station', 'r31_mansion', 'r32_altar', 'r32_dragon']) {
+  for (const c of ['anvil_grindstone', 'lapis', 'enchant_deep', 'crafting_grid', 'orbs', 'bed_geometry', 'water_chest', 'dye_sheep', 'crops2', 'difficulty', 'redstone', 'trading', 'world3', 'r27_interior', 'r28_explore', 'r29_alloy', 'r30_station', 'r31_mansion', 'r32_altar', 'r32_dragon', 'r33_buried']) {
     jobs.push({ label: '契约:' + c, cmd: process.execPath, args: [`test/contracts/${c}.ts`] });
   }
   // run_all 的 node 侧步骤（照搬 run_all.mjs 顺序；浏览器类不在本组）

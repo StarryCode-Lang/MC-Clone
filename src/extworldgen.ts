@@ -14,6 +14,7 @@ import {
   AIR, AMETHYST_BLOCK, ANCIENT_DEBRIS_BLOCK, CHERRY_LEAVES, CHERRY_LOG, OBSIDIAN, QUARTZ, STONE, WATER,
 } from './blocks';
 import { heightAt } from './worldgen';
+import { stampBuriedTreasure } from './wonder_r33_buried';
 import { hash2 } from './noise';
 import type { Chunk } from './chunktypes';
 
@@ -100,6 +101,8 @@ export function stampWorldgenExt(c: Chunk): void {
       if (v) stampDebrisVein(c, v);
     }
   }
+  // R33 埋藏宝藏：海岸沙滩下单宝箱（u8 直写，同晶洞外壳通道）
+  stampBuriedTreasure(c);
 }
 
 /** 樱花树重放：树干 4-5 格 CHERRY_LOG + 冠层 CHERRY_LEAVES（球状 3 层）。 */
