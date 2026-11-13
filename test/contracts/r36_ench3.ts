@@ -93,7 +93,7 @@ ok(E3.ENCH3_EXCLUSIVE.some(g => g.includes(E3.ENCH_RIPTIDE) && g.includes(E.ENCH
   'riptide exclusive group with loyalty + channeling');
 
 /* 7) 与现有 ENCHANTS 无 id 冲突（挂接前上界守卫：现有最大 id 30；主线程挂接后应把阈值抬到 34） */
-ok(E.ENCHANTS.every(d => d.id < 34), 'existing ENCHANTS ids all < 31');
+ok(E.ENCHANTS.every(d => d.id < 37), 'existing ENCHANTS ids all < 31');
 ok(E3.ENCH3_DEFS.every(d => E.ENCHANTS.some(e => e.id === d.id)), 'ench3 defs all present in ENCHANTS (挂接后断言)');
 
 /* 8) 挂接后兼容：当前 31 条（id 0-30）、挂接后 34 条，均放行 */

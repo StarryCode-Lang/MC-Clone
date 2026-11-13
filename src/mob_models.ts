@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { scene } from './render';
+import { creatureModel } from './wonder_r39_fam_creatures';
 import { CAT_VARIANTS, catVariantIndex, HELMET_COLOR_OF_TIER, HELMET_ITEM_OF_TIER, sheepColorIndex, WOLF_VARIANTS } from './mobrules';
 import type { Mob } from './entities';
 
@@ -586,6 +587,23 @@ function buildMobModel(type: string): MobModel {
     const eyeC = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.15, 0.1), new THREE.MeshBasicMaterial({ color: EYE }));
     eyeC.position.set(0, 3.9, 0.85); g.add(eyeC);
     mm.head = g;
+  } else {
+    // R39-F：12 新生物统一走 creatureModel 参数化构建（盒序 = 身体件在前、腿盒垫底）
+    const spec = creatureModel(type);
+    if (spec) {
+      const legTypes = new Set(['polar_bear', 'sea_turtle', 'skeleton_horse', 'llama', 'hoglin', 'wither_skeleton', 'strider', 'zombified_piglin']);
+      const legCount = legTypes.has(type) ? (type === 'wither_skeleton' || type === 'zombified_piglin' ? 2 : 4) : 0;
+      const bodyN = Math.max(0, spec.boxes.length - legCount);
+      spec.boxes.forEach((b, i) => {
+        if (i < bodyN) { mobBox(mm, g, b.w, b.h, b.d, b.color, b.x, b.y, b.z); return; }
+        const piv = new THREE.Group(); piv.position.set(b.x, b.y + b.h / 2, b.z);
+        g.add(piv);
+        mobBox(mm, piv, b.w, b.h, b.d, b.color, 0, -b.h / 2, 0);
+        mm.legs.push(piv);
+      });
+      for (const e of spec.eyes) mobBox(mm, g, 0.14, 0.14, 0.08, e.color, e.x, e.y, e.z);
+      mm.head = g;
+    }
   }
   return mm;
 }

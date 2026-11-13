@@ -83,6 +83,9 @@ export function mobXp(type: string, baby = false, random: () => number = Math.ra
   if (baby) return 0;
   if (type === 'dragon') return 500; // R32 末影龙（官方 12000 XP → 项目近似 500，与 Boss 体量对齐）
   if (type === 'wither') return 50; // R34 凋灵（官方 12000 XP → 项目近似 50）
+  if (type === 'blaze') return 10;    // R39-F 官方 Blaze 10 XP
+  if (type === 'magma_cube') return 4; // R39-F 官方大岩浆怪 4
+  if (type === 'bat' || type === 'skeleton_horse') return 0; // R39-F 官方不掉
   if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch'
     || type === 'spider' || type === 'phantom' || type === 'pillager') return MOB_XP_HOSTILE; // D155 官方：全部敌对生物 5 XP
   if (type === 'villager') return 0;

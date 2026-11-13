@@ -65,6 +65,28 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'freeTheEnd', zh: '解放末地', en: 'Free the End' }, // R32 末影龙
   { id: 'theBeginning', zh: '开端', en: 'The Beginning' }, // R34 凋灵
   { id: 'beaconator', zh: '信标师', en: 'The Beaconator' }, // R35 信标
+  // —— R39-F 官方成就补齐 19 条（触发点见 wonder_r39_fam_creatures 注释；3 条代表性已接线）——
+  { id: 'stoneAge', zh: '石器时代', en: 'Stone Age' },             // 首次挖到圆石
+  { id: 'gettingAnUpgrade', zh: '升级啦', en: 'Getting an Upgrade' }, // 合成石镐
+  { id: 'suitUp', zh: '整装待发', en: 'Suit Up' },                 // 穿任意盔甲
+  { id: 'coverMeWithDiamonds', zh: '钻石护体', en: 'Cover Me with Diamonds' }, // 穿钻石甲
+  { id: 'ironBelly', zh: '钢铁肚皮', en: 'Iron Belly' },           // 熔铁
+  { id: 'fishyBusiness', zh: '腥味生意', en: 'Fishy Business' },   // 钓鱼
+  { id: 'delicious', zh: '美味', en: 'Delicious' },                // 吃食物
+  { id: 'balancedDiet', zh: '均衡饮食', en: 'A Balanced Diet' },   // 吃 5 种食物
+  { id: 'onARail', zh: '在轨道上', en: 'On A Rail' },              // 坐矿车
+  { id: 'bakeBread', zh: '烤面包', en: 'Bake Bread' },             // 合成面包
+  { id: 'theLie', zh: '谎言', en: 'The Lie' },                     // 合成蛋糕
+  { id: 'aSeedyPlace', zh: '播种', en: 'A Seedy Place' },          // 种植作物
+  { id: 'sweetDreams', zh: '甜梦', en: 'Sweet Dreams' },           // 床入睡
+  { id: 'cutestPredator', zh: '最萌捕手', en: 'The Cutest Predator' }, // 驯服猫
+  { id: 'glowAndBehold', zh: '发光致知', en: 'Glow and Behold' },  // 发光鱿鱼击杀近似
+  { id: 'sneak100', zh: '潜行 100', en: 'Sneak 100' },             // 潜行累计 10 分钟
+  { id: 'disenchanted', zh: '祛魔', en: 'Disenchanted' },          // 砂轮祛魔
+  { id: 'shearBrilliance', zh: '剪羊毛', en: 'Shear Brilliance' }, // 剪羊毛
+  { id: 'takeAim', zh: '瞄准', en: 'Take Aim' },                   // 弩命中
+  { id: 'iceBucketChallenge', zh: '冰桶挑战', en: 'Ice Bucket Challenge' }, // R39-F：获得浮冰
+  { id: 'weNeedToGoDeeper', zh: '我们得再深一点', en: 'We Need to Go Deeper' }, // R39-F：挖到深板岩
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -121,6 +143,10 @@ export function achvWonder(kind: string): void { const id = WONDER_ERA[kind]; if
 export function achvDragonKilled(): void { unlock('freeTheEnd'); } // R32 末影龙击杀
 export function achvWitherKilled(): void { unlock('theBeginning'); } // R34 凋灵击杀
 export function achvBeaconator(): void { unlock('beaconator'); } // R35 信标师
+export function achvStoneAge(): void { unlock("stoneAge"); }            // R39-F：achvPickup 挖石触发
+export function achvSuitUp(): void { unlock("suitUp"); }                // R39-F：armor 装备触发
+export function achvCoverDiamonds(): void { unlock("coverMeWithDiamonds"); } // R39-F：钻石甲装备触发
+export function achvDelicious(): void { unlock("delicious"); }          // R39-F：吃食物触发
 /** 击杀生物（entities.killMob 调用）。 */
 export function achvKill(type: string): void {
   if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch') unlock('monsterHunter');

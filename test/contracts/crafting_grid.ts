@@ -148,6 +148,7 @@ const EXPECTED: Array<[number, number]> = [
   [768, 4], [769, 4], [770, 4], // R39 磨制石 ×3
   [786, 1], // R39 雪块
   [807, 4], [810, 4], [813, 4], // R39 木板 ×3
+  [822, 1], [654, 1], [658, 1], [659, 1], // R39 物品族 ×4（白染料/烟花星/漏斗矿车/TNT 矿车）
   [B.IT_ARMOR_STAND, 1], // R14-A 盔甲架配方
   [B.REDSTONE_BLOCK, 1], [B.IT_REDSTONE, 9], [B.IT_REPEATER, 1], // D433 红石 II
   [B.IT_COMPARATOR, 1], // D434 红石 III
@@ -253,7 +254,7 @@ const EXPECTED: Array<[number, number]> = [
     'tipped arrow: arrow + splash potion -> 8 (Bedrock recipe)');
   check(RECIPES.filter(r => B.TIPPED_IDS.has(r.out) && r.n === 8).length === 19, '19 tipped arrow recipes (one per splash; R9-F +3 slowness)');
 }
-check(RECIPES.length === 223, `recipe count preserved: 223（216 + R39 方块族 ×7） (got ${RECIPES.length})`);
+check(RECIPES.length === 227, `recipe count preserved: 227（223 + R39 物品族 ×4） (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -427,7 +428,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 223, 'recipe book lists every recipe (unlock simplified to all-visible; 216 + R39 方块族 ×7)');
+  check(book.count === RECIPES.length && book.count === 227, 'recipe book lists every recipe (unlock simplified to all-visible; 223 + R39 物品族 ×4)');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');

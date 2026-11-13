@@ -7,7 +7,7 @@ import { H, SEA, SEED, curBright, dead, dayCount, dayTime, restT, _setRestT } fr
 import { hash2 } from './noise';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
-import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SNOW, SAND , IT_PEARL, IT_DRAGON_EGG, IT_NETHER_STAR } from './blocks';
+import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SNOW, SAND , IT_PEARL, IT_DRAGON_EGG, IT_NETHER_STAR, IT_COD, IT_INK_SAC, IT_BONE, IT_COAL, IT_BLAZE_POWDER, IT_GOLD_NUGGET, IT_FLESH, IT_STRING } from './blocks';
 import { biomeAt, citadelCenter, dungeonNear, heightAt, monumentCenter, outpostCenter, villageNear, witchHutCenter, locateStructure } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { claimWorkstation } from './wonder_r30_station';
@@ -179,7 +179,9 @@ let patrolT = 60; // D134 掠夺者巡逻队计时（秒）
  *  掠夺者 24、铁傀儡 100（官方各页信息框）。 */
 const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4,
   wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10, // R7-C 官方 Squid 10 HP
-  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18, armorstand: 10, wanderer: 12, evoker: 35, vex: 14, cod: 3, salmon: 3, pufferfish: 3, tropicalfish: 3, dragon: 200, wither: 300 }; // R32 末影龙 HP 200（官方） // D493/D497 唤魔者 35/恼鬼 14（官方）；D509 鱼类 3 HP（官方） // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
+  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18, armorstand: 10, wanderer: 12, evoker: 35, vex: 14, cod: 3, salmon: 3, pufferfish: 3, tropicalfish: 3, dragon: 200, wither: 300,
+  polar_bear: 30, sea_turtle: 30, glow_squid: 10, magma_cube: 16, bat: 6, skeleton_horse: 15,
+  wither_skeleton: 20, blaze: 20, strider: 20, llama: 20, hoglin: 40, zombified_piglin: 20 }; // R39-F 生物族（wonder_r39_fam_creatures.CREATURE_MOB_HEALTH） // R32 末影龙 HP 200（官方） // D493/D497 唤魔者 35/恼鬼 14（官方）；D509 鱼类 3 HP（官方） // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -245,7 +247,8 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
     hostile: type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch'
       || type === 'spider' || type === 'phantom' || type === 'pillager' || type === 'wolf'
       || type === 'husk' || type === 'stray' || type === 'drowned' || type === 'guardian' || type === 'slime' || type === 'vindicator'
-      || type === 'dragon' || type === 'wither', // R32/R34 Boss（AI 走专属分支——hostile=true 使生存模式昼夜可索敌）
+      || type === 'dragon' || type === 'wither'
+      || type === 'magma_cube' || type === 'wither_skeleton' || type === 'blaze' || type === 'hoglin', // R32/R34 Boss + R39-F 敌对（AI 走专属/通用分支）
     group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
@@ -781,6 +784,7 @@ export function updateMobs(dt: number) {
           if (m.type === 'pillager' && m.captain) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, IT_EMERALD); // D147 队长掉 1 颗绿宝石（官方灾厄旗帜替代）
           if (m.type === 'dragon') spawnDrop(m.pos.x + 0.5, m.pos.y + 1, m.pos.z + 0.5, IT_DRAGON_EGG); // R32：龙蛋必掉
           if (m.type === 'wither') spawnDrop(m.pos.x + 0.5, m.pos.y + 1, m.pos.z + 0.5, IT_NETHER_STAR); // R34：下界之星必掉
+          // R39-F 生物族掉落（drops 表 wonder_r39_fam_creatures.CREATURES；近似口径见模块注释）
         }
         // R12-A 官方 Slime：死亡分裂（大→2 中→小；小不再分；分裂体不继承掉落——官方只结算直接击杀档）
           if (m.type === 'dragon') spawnDrop(m.pos.x, m.pos.y + 1, m.pos.z, 633, 0, 0, 0.6); // R32：龙蛋必掉

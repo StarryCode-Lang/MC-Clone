@@ -53,6 +53,7 @@ export const ENCH_IMPALING = 28;  // R12-D D353 官方 Impaling（穿刺）：�
 export const ENCH_BINDING = 29;   // R12-E D355 官方 Curse of Binding（绑定诅咒）：穿上不可脱下（宝物级）
 export const ENCH_VANISHING = 30; // R12-E D356 官方 Curse of Vanishing（消失诅咒）：死亡时物品销毁（宝物级）
 export const ENCH_SWEEPING = 31, ENCH_DEPTH_STRIDER = 32, ENCH_RIPTIDE = 33; // R36（D1003-1032）附魔 III
+export const ENCH_FROST_WALKER = 34, ENCH_SWIFT_SNEAK = 35, ENCH_SOUL_SPEED = 36; // R39-F 附魔 III 续（官方 Frost Walker/Swift Sneak/Soul Speed）
 
 export interface EnchantDef {
   id: number;
@@ -116,6 +117,10 @@ export const ENCHANTS: readonly EnchantDef[] = [
   { id: ENCH_SWEEPING, key: 'sweepingEdge', zh: '横扫边缘', en: 'Sweeping Edge', max: 3, weight: 2, kinds: ['sword'] },
   { id: ENCH_DEPTH_STRIDER, key: 'depthStrider', zh: '深海探索者', en: 'Depth Strider', max: 3, weight: 2, kinds: ['boots'] },
   { id: ENCH_RIPTIDE, key: 'riptide', zh: '激流', en: 'Riptide', max: 3, weight: 2, kinds: ['trident'] },
+  // —— R39-F 附魔 III 续（官方 /w/Frost_Walker、/w/Swift_Sneak、/w/Soul_Speed）——
+  { id: ENCH_FROST_WALKER, key: 'frostWalker', zh: '冰霜行者', en: 'Frost Walker', max: 2, weight: 1, kinds: ['boots'] },
+  { id: ENCH_SWIFT_SNEAK, key: 'swiftSneak', zh: '疾行', en: 'Swift Sneak', max: 3, weight: 1, kinds: ['leggings'] },
+  { id: ENCH_SOUL_SPEED, key: 'soulSpeed', zh: '灵魂疾行', en: 'Soul Speed', max: 3, weight: 1, kinds: ['boots'] },
 ];
 export const enchantDef = (id: number): EnchantDef | undefined => ENCHANTS.find(e => e.id === id);
 
@@ -228,6 +233,9 @@ const COST_RANGES: Record<number, ReadonlyArray<readonly [level: number, min: nu
   [ENCH_SWEEPING]: [[1, 5, 20], [2, 14, 29], [3, 23, 38]],
   [ENCH_DEPTH_STRIDER]: [[1, 10, 25], [2, 20, 35], [3, 30, 45]],
   [ENCH_RIPTIDE]: [[1, 17, 50], [2, 24, 50], [3, 31, 50]],
+  [ENCH_FROST_WALKER]: [[1, 4, 29], [2, 13, 38]],
+  [ENCH_SWIFT_SNEAK]: [[1, 9, 54], [2, 18, 54], [3, 27, 54]],
+  [ENCH_SOUL_SPEED]: [[1, 9, 54], [2, 18, 54], [3, 27, 54]],
 };
 /** 花费 → 该附魔的等级（0 = 本次不提供）。 */
 export function enchantLevelForCost(id: number, cost: number): number {

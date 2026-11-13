@@ -9,6 +9,8 @@ export interface FamilyRecipe { pattern: string[]; key: Record<string, number>; 
 import { TERRACOTTA_FAMILY_BLOCKS, TERRACOTTA_TILE_JOBS, TERRACOTTA_FAMILY_RECIPES, TERRACOTTA_FAMILY_SOLID } from './wonder_r39_fam_terracotta.ts';
 import { GLASS_CARPET_FAMILY_BLOCKS, GLASS_CARPET_FAMILY_SOLID, GLASS_CARPET_TILE_JOBS, GLASS_CARPET_FAMILY_RECIPES } from './wonder_r39_fam_glass_carpet.ts';
 import { STONE_FAMILY_BLOCKS, STONE_FAMILY_SOLID, STONE_TILE_JOBS, STONE_FAMILY_RECIPES } from './wonder_r39_fam_stone.ts';
+import { DYE_FAMILY_ITEMS, MISC_FAMILY_ITEMS, ITEMS_FAMILY_RECIPES } from './wonder_r39_fam_items.ts';
+import { QUARTZ_FAMILY_BLOCKS, QUARTZ_FAMILY_SOLID, QUARTZ_TILE_JOBS } from './wonder_r39_fam_quartz.ts';
 import { WORLD_FAMILY_BLOCKS, WORLD_TILE_JOBS, WORLD_FAMILY_RECIPES, WORLD_FAMILY_SOLID } from './wonder_r39_fam_world.ts';
 
 export const FAMILY_BLOCKS: FamilyBlock[] = [];
@@ -35,3 +37,10 @@ FAMILY_BLOCKS.push(...WORLD_FAMILY_BLOCKS);
 FAMILY_TILE_JOBS.push(...WORLD_TILE_JOBS);
 FAMILY_RECIPES.push(...WORLD_FAMILY_RECIPES);
 FAMILY_SOLID_IDS.push(...WORLD_FAMILY_SOLID);
+// —— 批 3 物品族聚合（白染料 1 + 杂物 12 = 13）——
+FAMILY_ITEMS.push(...DYE_FAMILY_ITEMS, ...MISC_FAMILY_ITEMS);
+FAMILY_RECIPES.push(...ITEMS_FAMILY_RECIPES);
+// —— 批 5 石英/生物补聚合（quartz 9 → 累计 131）——
+FAMILY_BLOCKS.push(...QUARTZ_FAMILY_BLOCKS);
+FAMILY_SOLID_IDS.push(...QUARTZ_FAMILY_SOLID);
+FAMILY_TILE_JOBS.push(...QUARTZ_TILE_JOBS);

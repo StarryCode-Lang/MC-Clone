@@ -1179,3 +1179,80 @@ Object.assign(ITEM_TONES, {
 });
 Object.assign(ITEM_MAPS, { beacon: BEACON_ICON.pixels });
 Object.assign(ITEM_TONES, { beacon: BEACON_ICON.palette });
+
+
+// —— R39 item icon generator（180 条目族物品 icon 程序化展开；纯数据无 DOM）——
+// 形状模板（12×12，字符 → 色；'.' 透明）。粉堆 / 方块物 / 瓶 / 罩甲 / 星 / 陶片 / 矿车。
+function r39Powder(c: string): string[] {
+  const P = new Array(12).fill('............');
+  const dot = (x: number, y: number) => { P[y] = P[y].slice(0, x) + c + P[y].slice(x + 1); };
+  for (let y = 6; y <= 10; y++) for (let x = 3; x <= 8; x++) if ((x * 7 + y * 5) % 9 < 6) dot(x, y);
+  dot(5, 5); dot(7, 5); dot(4, 4); dot(6, 4);
+  return P;
+}
+function r39BlockIcon(c: string, d: string): string[] {
+  const P = new Array(12).fill('............');
+  for (let y = 2; y <= 9; y++) for (let x = 2; x <= 9; x++) P[y] = P[y].slice(0, x) + ((x === 2 || x === 9 || y === 2 || y === 9) ? d : c) + P[y].slice(x + 1);
+  for (let i = 0; i < 6; i++) { const x = 3 + ((i * 5) % 6), y = 4 + ((i * 3) % 5); P[y] = P[y].slice(0, x) + d + P[y].slice(x + 1); } // 海绵孔点
+  return P;
+}
+function r39Bottle(c: string): string[] {
+  const P = new Array(12).fill('............');
+  for (let y = 3; y <= 5; y++) P[y] = P[y].slice(0, 5) + 'XX' + P[y].slice(7);
+  for (let y = 6; y <= 10; y++) P[y] = P[y].slice(0, 3) + 'XXXXXX' + P[y].slice(9);
+  for (let y = 8; y <= 9; y++) P[y] = P[y].slice(0, 4) + c.repeat(4) + P[y].slice(8);
+  return P;
+}
+function r39HorseArmor(c: string): string[] {
+  const P = new Array(12).fill('............');
+  for (let y = 1; y <= 10; y++) { const w = y <= 4 ? 3 : y <= 7 ? 4 : 3; const x0 = y <= 4 ? 4 : 3; P[y] = P[y].slice(0, x0) + c.repeat(w) + P[y].slice(x0 + w); }
+  return P;
+}
+function r39Star(c: string): string[] {
+  const P = new Array(12).fill('............');
+  const arms: Array<[number, number]> = [[6, 2], [6, 3], [6, 4], [6, 7], [6, 8], [6, 9], [2, 6], [3, 6], [4, 6], [7, 6], [8, 6], [9, 6], [6, 5], [6, 6], [5, 5], [7, 5], [5, 6], [7, 6], [4, 4], [8, 4], [4, 7], [8, 7]];
+  for (const [x, y] of arms) P[y] = P[y].slice(0, x) + c + P[y].slice(x + 1);
+  return P;
+}
+function r39Sherd(c: string): string[] {
+  const P = new Array(12).fill('............');
+  for (let y = 3; y <= 9; y++) for (let x = 3; x <= 9; x++) if (Math.hypot(x - 6, y - 6) <= 3.6) P[y] = P[y].slice(0, x) + c + P[y].slice(x + 1);
+  for (let x = 4; x <= 8; x++) P[6] = P[6].slice(0, x) + 'o' + P[6].slice(x + 1);
+  return P;
+}
+function r39Minecart(c: string, load: string): string[] {
+  const P = new Array(12).fill('............');
+  for (let y = 5; y <= 8; y++) for (let x = 2; x <= 9; x++) if (y === 5 || x === 2 || x === 9) P[y] = P[y].slice(0, x) + c + P[y].slice(x + 1);
+  for (let x = 4; x <= 7; x++) P[4] = P[4].slice(0, x) + load + P[4].slice(x + 1);
+  P[9] = P[9].slice(0, 3) + 'o..o' + P[9].slice(7); // 轮
+  P[10] = P[10].slice(0, 3) + 'o..o' + P[10].slice(7);
+  return P;
+}
+const R39_ITEM_ICONS: Array<{ kind: string; col: string; alt?: string; shape: string; load?: string }> = [
+  { kind: 'dyeWhite', col: '#E9ECEC', shape: 'powder' },
+  { kind: 'sponge', col: '#C3C34D', alt: '#8A8A32', shape: 'block' },
+  { kind: 'spongeWet', col: '#7A9A3E', alt: '#4E6B2A', shape: 'block' },
+  { kind: 'dragonBreath', col: '#E0A0F0', shape: 'bottle' },
+  { kind: 'horseArmor', col: '#A8A8A8', shape: 'armor' },
+  { kind: 'horseArmorDiamond', col: '#4AEDD9', shape: 'armor' },
+  { kind: 'fireworkStar', col: '#E8E8E8', shape: 'star' },
+  { kind: 'potterySherd', col: '#9A6B4A', alt: '#D8C8A8', shape: 'sherd' },
+  { kind: 'minecartVariant', col: '#8F8F8F', load: '#8A2A2A', shape: 'cart' },
+];
+const R39_SHAPE_BUILDERS: Record<string, (c: string, d?: string) => string[]> = {
+  powder: (c) => r39Powder(c),
+  block: (c, d) => r39BlockIcon(c, d ?? c),
+  bottle: (c) => r39Bottle(c),
+  armor: (c) => r39HorseArmor(c),
+  star: (c) => r39Star(c),
+  sherd: (c) => r39Sherd(c),
+  cart: (c, l) => r39Minecart(c, l ?? '#8A2A2A'),
+};
+for (const e of R39_ITEM_ICONS) {
+  const px = (R39_SHAPE_BUILDERS[e.shape] ?? R39_SHAPE_BUILDERS.powder)(e.col, e.alt);
+  Object.assign(ITEM_MAPS, { [e.kind]: px });
+  Object.assign(ITEM_TONES, { [e.kind]: { X: e.col, x: e.alt ?? '#777777', o: '#333333' } });
+}
+// 双 kind 特例（钻石马铠与铁马铠 kind 分离；陶片三片同 kind 同 icon；矿车两变体同 kind）
+Object.assign(ITEM_MAPS, { horseArmorDiamond2: ITEM_MAPS.horseArmorDiamond });
+Object.assign(ITEM_TONES, { horseArmorDiamond2: ITEM_TONES.horseArmorDiamond });

@@ -29,7 +29,7 @@ import {
   IT_GLASS_BOTTLE, IT_SNOWBALL, IT_SUGAR, PLANKS,
   IT_CROSSBOW, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET, IT_INK_SAC, IT_MINECART, IT_TOTEM, IT_EMERALD, IT_SWORD_I,
   IT_COD, IT_SALMON, IT_PUFFERFISH, IT_TROPICAL_FISH, IT_PEARL,
-  IT_NETHER_WART, IT_BLAZE_POWDER, IT_COPPER_INGOT, IT_HONEY_BOTTLE, IT_SLIME_BALL, IT_ARMOR_STAND,
+  IT_NETHER_WART, IT_BLAZE_POWDER, IT_COPPER_INGOT, IT_HONEY_BOTTLE, IT_SLIME_BALL, IT_ARMOR_STAND, IT_COAL, IT_GOLD_NUGGET,
   WOOL_BLACK, WOOL_BLUE, WOOL_BROWN, WOOL_CYAN, WOOL_GRAY, WOOL_GREEN, WOOL_LIGHT_BLUE, WOOL_LIGHT_GRAY,
   WOOL_LIME, WOOL_MAGENTA, WOOL_ORANGE, WOOL_PINK, WOOL_PURPLE, WOOL_RED, WOOL_WHITE, WOOL_YELLOW,
 } from './blocks';
@@ -77,6 +77,11 @@ export const MOB_BODY: Record<string, { w: number; h: number }> = {
   phantom: { w: 0.9, h: 0.5 },  // 官方 Phantom 0.9×0.5
   dragon: { w: 7, h: 4 },       // R32 末影龙（Boss 大 hitbox）
   wither: { w: 2.5, h: 3.5 },   // R34 凋灵（Boss）
+  polar_bear: { w: 1.4, h: 1.4 }, sea_turtle: { w: 1.2, h: 0.4 }, glow_squid: { w: 0.8, h: 0.8 },
+  magma_cube: { w: 2.4, h: 2.4 }, bat: { w: 0.5, h: 0.9 }, skeleton_horse: { w: 1.2, h: 1.35 },
+  wither_skeleton: { w: 0.7, h: 2.4 }, blaze: { w: 0.5, h: 1.8 }, strider: { w: 0.9, h: 1.7 },
+  llama: { w: 0.9, h: 1.87 }, hoglin: { w: 1.396, h: 1.4 }, zombified_piglin: { w: 0.6, h: 1.95 },
+  dolphin: { w: 0.9, h: 0.6 }, mooshroom: { w: 0.9, h: 1.4 }, // R39 批 5 补 2
   pillager: { w: 0.6, h: 1.95 },
   irongolem: { w: 1.4, h: 2.7 }, // 官方 Iron Golem 1.4×2.7
   squid: { w: 0.8, h: 0.8 },     // R7-C 官方 Squid 0.8×0.8
@@ -184,6 +189,8 @@ const MELEE_DAMAGE: Record<string, readonly [number, number, number]> = {
   phantom: [2, 2, 3],   // 官方 Phantom 俯冲擦过伤害（/w/Phantom 信息框）
   dragon: [5, 10, 15],  // R32 末影龙冲撞（官方 Ender Dragon：简单5/普通10/困难15）
   wither: [7, 12, 17],  // R34 凋灵（官方凋灵头颅 5/8/12 → 冲撞近似分档）
+  polar_bear: [4, 6, 9], magma_cube: [2.4, 3, 4.5], wither_skeleton: [5, 8, 12],
+  blaze: [4, 6, 9], hoglin: [3, 5, 8], zombified_piglin: [5, 8, 12], // R39-F 生物族（wonder_r39_fam_creatures.CREATURE_MELEE）
 };
 /** 生物近战伤害按难度取值（未知类型 0；和平档无敌对生物，钳到简单档兜底）。
  *  不传 diff = 当前难度（既有调用零回归：默认档普通，zombie 仍为 3）。 */
@@ -382,6 +389,17 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
       if (random() < 1 / 3) add(IT_SPIDER_EYE, 1, 1);
       break;
     case 'phantom': add(IT_PHANTOM_MEMBRANE, 0, 1); break;         // D143 官方 Phantom：膜 0–1
+    // —— R39-F 生物族掉落（wonder_r39_fam_creatures.CREATURES drops；近似口径见模块）——
+    case 'polar_bear': add(IT_COD, 0, 2); break;                       // 官方生鳕鱼 0-2
+    case 'glow_squid': add(IT_INK_SAC, 1, 3); break;                   // 官方发光墨囊 1-3 → 墨囊近似
+    case 'magma_cube': if (random() < 0.25) add(IT_BLAZE_POWDER, 0, 1, false); break; // 岩浆膏未实现近似（大档）
+    case 'skeleton_horse': add(IT_BONE, 0, 2); break;                  // 官方骨头 0-2
+    case 'wither_skeleton': add(IT_COAL, 0, 1); add(IT_BONE, 0, 2); break; // 官方煤 0-1 + 骨 0-2
+    case 'blaze': add(IT_BLAZE_POWDER, 0, 1); break;                   // 官方烈焰粉 0-1
+    case 'strider': add(IT_STRING, 2, 5); break;                       // 官方线 2-5
+    case 'hoglin': add(burned ? IT_PORKCHOP : IT_PORK_RAW, 2, 4); break; // 官方生猪排 2-4（烧死转熟）
+    case 'zombified_piglin': add(IT_GOLD_NUGGET, 0, 1); add(IT_FLESH, 0, 1); break; // 官方金粒 + 腐肉各 0-1
+    // sea_turtle / bat / llama：无掉落（官方口径/项目近似）
     case 'pillager':                                               // 官方 Pillager 0–2 箭（近似掉落）
       add(IT_ARROW, 0, 2);
       // D169 官方 Pillager 掉落表：弩 8.5%、抢夺每级 +10%（近似官方 +10.9%/级）
