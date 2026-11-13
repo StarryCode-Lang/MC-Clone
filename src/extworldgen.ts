@@ -11,7 +11,7 @@
  * 简化：紫水晶簇/芽未实现（只做块）；开裂/未开裂母岩未实现；外层以黑曜石近似玄武岩。
  */
 import {
-  AIR, AMETHYST_BLOCK, CHERRY_LEAVES, CHERRY_LOG, OBSIDIAN, QUARTZ, STONE, WATER,
+  AIR, AMETHYST_BLOCK, ANCIENT_DEBRIS_BLOCK, CHERRY_LEAVES, CHERRY_LOG, OBSIDIAN, QUARTZ, STONE, WATER,
 } from './blocks';
 import { heightAt } from './worldgen';
 import { hash2 } from './noise';
@@ -50,6 +50,36 @@ function cherryTreeAt(x: number, z: number): boolean {
   return hash2(x, z, GEODE_SALT ^ 0xc402) < 0.014;
 }
 
+/* —— R29 残骸矿脉（官方 Ancient Debris：深层罕见，y 8-16、96 格区域 1 条 3-5 块）—— */
+const DEBRIS_SALT = 0x5dee;
+function debrisVein(rx: number, rz: number): { x: number; y: number; z: number; n: number } | null {
+  const r0 = hash2(rx * 43 + 11, rz * 43 + 29, DEBRIS_SALT);
+  if (r0 > 0.5) return null; // 96 格区域 50% 门控（含 3-5 块 → ≈官方深层稀有度近似）
+  const x = rx * 96 + 12 + ((r0 * 6719) | 0) % 72;
+  const z = rz * 96 + 12 + ((hash2(x, rz, DEBRIS_SALT ^ 0x15) * 6719) | 0) % 72;
+  const y = 8 + ((hash2(x, z, DEBRIS_SALT ^ 0x25) * 9) | 0); // y 8-16
+  const n = 3 + ((hash2(x, z, DEBRIS_SALT ^ 0x35) * 3) | 0); // 3-5 块
+  return { x, y, z, n };
+}
+function stampDebrisVein(c: Chunk, v: { x: number; y: number; z: number; n: number }): void {
+  for (let k = 0; k < v.n; k++) {
+    // 矿脉蛇形游走（与 parity 走法同风格：哈希轴+方向）
+    const ax = (hash2(k * 7 + v.x, k * 13 + v.z, DEBRIS_SALT ^ 0x45) * 3) | 0;
+    const dir = hash2(k * 17 + v.z, k * 19 + v.x, DEBRIS_SALT ^ 0x55) < 0.5 ? -1 : 1;
+    if (k > 0) {
+      if (ax === 0) v.x += dir; else if (ax === 1) v.y += dir; else v.z += dir;
+    }
+    if (v.y < 2 || v.y >= 255) continue;
+    const lx = v.x & 15, lz = v.z & 15;
+    if ((v.x >> 4) !== c.cx || (v.z >> 4) !== c.cz) continue;
+    const i = lx + lz * 16 + v.y * 256;
+    if (!c.data || c.data[i] !== STONE) continue;
+    c.data[i] = AIR;
+    if (!c.ext) c.ext = new Map<number, number>();
+    c.ext.set(i, ANCIENT_DEBRIS_BLOCK);
+  }
+}
+
 /** 在区块创建后重放本区块覆盖的晶洞（幂等；ext 旁表写入）。 */
 export function stampWorldgenExt(c: Chunk): void {
   const cx = c.cx, cz = c.cz;
@@ -63,6 +93,13 @@ export function stampWorldgenExt(c: Chunk): void {
   }
   // 樱花树（D537）：列扫描（树冠跨块 → ±3 列裕量；树干占 1 列）
   stampCherryTrees(c);
+  // R29 残骸矿脉：96 格区域分组（6 区块/组），±1 邻域（矿脉蛇形 ≤5 块，间隔足够）
+  for (let rx = Math.floor((cx * 16) / 96) - 1; rx <= Math.floor((cx * 16) / 96) + 1; rx++) {
+    for (let rz = Math.floor((cz * 16) / 96) - 1; rz <= Math.floor((cz * 16) / 96) + 1; rz++) {
+      const v = debrisVein(rx, rz);
+      if (v) stampDebrisVein(c, v);
+    }
+  }
 }
 
 /** 樱花树重放：树干 4-5 格 CHERRY_LOG + 冠层 CHERRY_LEAVES（球状 3 层）。 */

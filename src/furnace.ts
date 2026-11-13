@@ -32,6 +32,7 @@ const SMELTS = new Map<number, number>([
   [IRON_ORE, IT_IRON_INGOT],    // 铁矿石 → 铁锭
   [GOLD_ORE, IT_GOLD_INGOT],    // 金矿石 → 金锭
   [COPPER_ORE, IT_COPPER_INGOT],// 铜矿石 → 铜锭
+  [617, 618], // R29：远古残骸 → 下界合金碎片（官方炉方；物品段 616+，勿用常量防循环导入）
   [SAND, GLASS],              // 沙 → 玻璃
   [COBBLE, STONE],            // 圆石 → 石头
   [IT_PORK_RAW, IT_PORKCHOP], // 生猪排 → 熟猪排

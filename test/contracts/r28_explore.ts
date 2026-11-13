@@ -10,7 +10,7 @@
  *   3. 宝藏表确定性：同一坐标两次 wonderLoot 填充序列完全一致（type+count 快照对比）
  *   4. 加料克制：模拟 genLoot 主池已占 8 格再调 wonderLoot，非空格 ≤ 27 且主池不被破坏
  *   5. 罗盘目标：3 个采样点（场址旁/场址间/远处）dist ≈ hypot（±1）且 kind 为合法地标名
- *   6. 物品定义：IT_WONDER_COMPASS === 596；ITEM_DEF.kind === 'wonderCompass'；
+ *   6. 物品定义：IT_WONDER_COMPASS === 616；ITEM_DEF.kind === 'wonderCompass'；
  *      配方 out === 595 且 ingredients 长度 2；成就 5 条且 id/zh/en 非空
  *   7. icon 数据：16 行 × 每行 16 字符，每个字符都在 PALETTE 中有定义
  *
@@ -144,12 +144,12 @@ function run(M: any): void {
   }
 
   /* —— 6. 物品定义：id / kind / 配方 / 成就 —— */
-  check(wc.IT_WONDER_COMPASS === 596, 'IT_WONDER_COMPASS === 596');
+  check(wc.IT_WONDER_COMPASS === 616, 'IT_WONDER_COMPASS === 616');
   check(wc.WONDER_COMPASS_ITEM_DEF != null && wc.WONDER_COMPASS_ITEM_DEF.kind === 'wonderCompass',
     "WONDER_COMPASS_ITEM_DEF.kind === 'wonderCompass'");
-  check(wc.WONDER_COMPASS_RECIPE != null && wc.WONDER_COMPASS_RECIPE.out === 596 &&
+  check(wc.WONDER_COMPASS_RECIPE != null && wc.WONDER_COMPASS_RECIPE.out === 616 &&
       Array.isArray(wc.WONDER_COMPASS_RECIPE.ingredients) && wc.WONDER_COMPASS_RECIPE.ingredients.length === 2,
-    'WONDER_COMPASS_RECIPE.out === 596 且 ingredients 长度 2');
+    'WONDER_COMPASS_RECIPE.out === 616 且 ingredients 长度 2');
   check(Array.isArray(wc.WONDER_ACHIEVEMENTS) && wc.WONDER_ACHIEVEMENTS.length === 5,
     `WONDER_ACHIEVEMENTS 共 5 条（实际 ${wc.WONDER_ACHIEVEMENTS?.length}）`);
   for (const a of wc.WONDER_ACHIEVEMENTS) {

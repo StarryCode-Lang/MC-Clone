@@ -26,6 +26,7 @@ const pickLevels = new Map<number, number>([
   ...[B.GOLD_ORE, B.DIAMOND_ORE, B.EMERALD_ORE, B.GOLD_BLOCK,
     B.DIAMOND_BLOCK, B.EMERALD_BLOCK].map(id => [id, 3] as [number, number]),
   [B.OBSIDIAN, 4],
+  [B.ANCIENT_DEBRIS_BLOCK, 4], // R29：远古残骸官方 needs_diamond_tool（钻石镐及以上）
   // 铁砧 / 砂轮：任意等级镐可采集（官方 Anvil / Grindstone：Pickaxe required）
   [B.ANVIL, 1], [B.GRINDSTONE, 1], [B.LAPIS_BLOCK, 2],
 ]);
@@ -156,6 +157,7 @@ export function blockLoot(id: number, tool: MiningTool | null = null, random: ()
     // 不是 ore_drops 乘数（精准采集走 SILK_DROPS 掉本体）
     case B.REDSTONE_ORE: return one(B.IT_REDSTONE, 4 + Math.floor(random() * 2) + (fortune > 0 ? Math.floor(random() * (fortune + 1)) : 0));
     case B.AMETHYST_BLOCK: return one(B.IT_AMETHYST_SHARD, 4); // D532 官方：紫水晶块掉 4 碎片
+    case B.ANCIENT_DEBRIS_BLOCK: return one(B.IT_ANCIENT_DEBRIS); // R29：官方掉自身（不受时运影响）
     case B.DIAMOND_ORE: return one(B.IT_DIAMOND, oreDropsMultiplier(fortune, random));
     case B.EMERALD_ORE: return one(B.IT_EMERALD, oreDropsMultiplier(fortune, random));
     case B.SNOW: return one(B.IT_SNOWBALL, 4);

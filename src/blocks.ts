@@ -33,7 +33,7 @@ import {
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
-  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame,
+  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, ANCIENT_DEBRIS_BLOCK,
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -85,7 +85,7 @@ export {
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
-  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame,
+  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, ANCIENT_DEBRIS_BLOCK,
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -278,7 +278,10 @@ export const IT_COOKIE = 589;
  *  `nameOf` 优先取 ITEMS → 铁轨在背包里显示成「末影之眼」，破坏铁轨也掉出末影之眼）。
  *  改到 500 段之后的第一个空号 427；ext 方块段 590+ 保持不动（改方块段会破坏已存在的存档区块编辑）。 */
 export const IT_ENDER_EYE = 427;
-export const IT_WONDER_COMPASS = 596; // R28：奇观罗盘（28 类地标近距导航；icon/配方见 wonder_r28_compass.ts）
+export const IT_WONDER_COMPASS = 616; // R28：奇观罗盘（原 596 撞 PRAIL_X_OFF，R29-D 迁段；icon/配方见 wonder_r28_compass.ts）
+export const IT_ANCIENT_DEBRIS = 617, IT_NETHERITE_SCRAP = 618, IT_NETHERITE_INGOT = 619; // R29 下界合金链（原 597-599 撞 PRAIL 段，迁 617-628）
+export const IT_SWORD_N = 620, IT_PICK_N = 621, IT_AXE_N = 622, IT_SHOVEL_N = 623, IT_HOE_N = 624;
+export const IT_HELMET_N = 625, IT_CHESTPLATE_N = 626, IT_LEGGINGS_N = 627, IT_BOOTS_N = 628;
 /** 物品判据：注册表成员判定（旧实现是 `id >= 100` 的数值粗判，D433 物品段迁到 500-583 后
  *  100-183 让位给方块，粗判会把方块误判成物品，故改为查 ITEMS）。 */
 export const isItem = (id: number): boolean => ITEMS[id] !== undefined;
@@ -496,6 +499,19 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_COOKIE]: { name: '曲奇', en: 'Cookie', kind: 'cookie', col: 0xa8783a, noMine: true, food: 2, sat: 0.4 },
   [IT_ENDER_EYE]: { name: '末影之眼', en: 'Eye of Ender', kind: 'enderEye', col: 0x3a8a6a, noMine: true, maxStack: 16 },
   [IT_WONDER_COMPASS]: { name: '奇观罗盘', en: 'Wonder Compass', kind: 'wonderCompass', col: 0xd9a5ff, noMine: true, maxStack: 1 }, // R28
+  // —— R29 下界合金链（官方 minecraft.wiki/w/Netherite；数据源 wonder_r29_alloy.ts）——
+  [IT_ANCIENT_DEBRIS]: { name: '远古残骸', en: 'Ancient Debris', kind: 'alloyDebris', col: 0x6a5244, noMine: true, maxStack: 64 },
+  [IT_NETHERITE_SCRAP]: { name: '下界合金碎片', en: 'Netherite Scrap', kind: 'alloyScrap', col: 0x8a6a52, noMine: true },
+  [IT_NETHERITE_INGOT]: { name: '下界合金锭', en: 'Netherite Ingot', kind: 'alloyIngot', col: 0x4a3f3a, noMine: true },
+  [IT_SWORD_N]: { name: '下界合金剑', en: 'Netherite Sword', dmg: 6.5, atkSpeed: 1.6, kind: 'sword', col: 0x4a3f3a, noMine: true, maxStack: 1, durability: 2031 },
+  [IT_PICK_N]: { name: '下界合金镐', en: 'Netherite Pickaxe', speed: 9, tier: 4, kind: 'pick', col: 0x4a3f3a, maxStack: 1, durability: 2031 },
+  [IT_AXE_N]: { name: '下界合金斧', en: 'Netherite Axe', speed: 9, dmg: 3.5, atkSpeed: 1.0, kind: 'axe', col: 0x4a3f3a, maxStack: 1, durability: 2031 },
+  [IT_SHOVEL_N]: { name: '下界合金锹', en: 'Netherite Shovel', speed: 9, dmg: 2.5, kind: 'shovel', col: 0x4a3f3a, maxStack: 1, durability: 2031 },
+  [IT_HOE_N]: { name: '下界合金锄', en: 'Netherite Hoe', speed: 9, tier: 4, kind: 'hoe', col: 0x4a3f3a, noMine: true, maxStack: 1, durability: 2031 },
+  [IT_HELMET_N]: { name: '下界合金头盔', en: 'Netherite Helmet', armor: 3, tough: 3, kind: 'helmet', col: 0x4a3f3a, noMine: true, maxStack: 1, durability: 407 },
+  [IT_CHESTPLATE_N]: { name: '下界合金胸甲', en: 'Netherite Chestplate', armor: 8, tough: 3, kind: 'chestplate', col: 0x4a3f3a, noMine: true, maxStack: 1, durability: 592 },
+  [IT_LEGGINGS_N]: { name: '下界合金护腿', en: 'Netherite Leggings', armor: 6, tough: 3, kind: 'leggings', col: 0x4a3f3a, noMine: true, maxStack: 1, durability: 555 },
+  [IT_BOOTS_N]: { name: '下界合金靴子', en: 'Netherite Boots', armor: 3, tough: 3, kind: 'boots', col: 0x4a3f3a, noMine: true, maxStack: 1, durability: 481 },
   [IT_GUNPOWDER]: { name: '火药', en: 'Gunpowder', kind: 'gunpowder', col: 0x8a8a8a, noMine: true },
   [IT_DISC]: { name: '音乐唱片', en: 'Music Disc', kind: 'disc', col: 0x2a2a30, noMine: true, maxStack: 1 },
   [IT_MUSHROOM_STEW]: { name: '蘑菇煲', en: 'Mushroom Stew', kind: 'stew', col: 0xc8a06a, noMine: true, food: 6, sat: 7.2, maxStack: 1 },
@@ -1071,6 +1087,7 @@ for (let d = 0; d < 6; d++) {
  * 取 tiles 时崩页。此处补齐：锻造台 = 铁砧面 + 木身（复用 36 铁块顶 / 185 木侧），
  * 末地传送门框架 = 石砖底（15，官方为绿玉质，缺贴图槽，边界见 docs），破坏不掉落。 */
 BLOCKS[SMITHING_TABLE] = { name: '锻造台', en: 'Smithing Table', tiles: [36, 36, 185, 185, 185, 185], drop: SMITHING_TABLE, hard: 2.5 };
+BLOCKS[ANCIENT_DEBRIS_BLOCK] = { name: '远古残骸矿石', en: 'Ancient Debris', tiles: [187, 187, 187, 187, 187, 187], drop: 617, hard: 3 }; // R29：drop IT_ANCIENT_DEBRIS（需钻石镐，mining pickLevels）
 BLOCKS[END_PORTAL_FRAME] = { name: '末地传送门框架', en: 'End Portal Frame', tiles: [15, 15, 15, 15, 15, 15], drop: 0, hard: 3 };
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。

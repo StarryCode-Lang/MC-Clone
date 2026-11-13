@@ -992,6 +992,15 @@ export const tileAvg: number[] = []; // average color per tile for particles
     const seam = y === 7 || y === 8;
     return cl2(seam ? [156, 136, 106] : [176, 154, 120], n);
   });
+  paintTile(187, (x, y, R) => {
+    // R29 远古残骸矿石面：深棕基底 + 螺旋状黑褐色纹路（官方 Ancient Debris 面近似）
+    const n = (R() - 0.5) * 12;
+    const spiral = Math.abs(Math.round(Math.sqrt((x - 7.5) ** 2 + (y - 7.5) ** 2)) % 5 - 2) < 1
+      && ((x * 7 + y * 3) % 11) < 5;
+    if (spiral) return cl2([64, 48, 40], n * 0.5);
+    const speck = (x * 5 + y * 11) % 13 === 0;
+    return cl2(speck ? [98, 74, 58] : [110, 82, 64], n);
+  });
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风

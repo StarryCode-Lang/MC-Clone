@@ -19,7 +19,7 @@ import {
   factoryCenter, bridgeCenter, airshipCenter, megatowerCenter, elevatorCenter, orbitalCenter, invertedCenter,
 } from './worldgen';
 
-export const IT_WONDER_COMPASS = 596;
+export const IT_WONDER_COMPASS = 616;
 
 /* 主线程贴进 blocks.ts ITEMS 表的条目（格式同 [IT_ENDER_EYE] 行） */
 export const WONDER_COMPASS_ITEM_DEF = {

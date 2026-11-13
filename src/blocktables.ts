@@ -228,6 +228,7 @@ export const CHERRY_LOG = 605, CHERRY_LEAVES = 606;
 export const GLASS_PANE = 607, IRON_BARS = 608, LANTERN = 609;
 /* ---- R20（D588）：锻造台 + 末地传送门框架（ext 段）---- */
 export const SMITHING_TABLE = 610, END_PORTAL_FRAME = 611;
+export const ANCIENT_DEBRIS_BLOCK = 612; // R29：远古残骸矿石（ext 段；掉落 IT_ANCIENT_DEBRIS）
 export const isSmithingTable = (t: number): boolean => t === SMITHING_TABLE;
 export const isEndPortalFrame = (t: number): boolean => t === END_PORTAL_FRAME;
 export const isPane = (t: number): boolean => t === GLASS_PANE;
@@ -306,7 +307,7 @@ export const EXT_SOLID: ReadonlySet<number> = new Set([
   ...Array.from({ length: 12 }, (_, i) => STICKY_PISTON_BASE + i),
   ...Array.from({ length: 6 }, (_, i) => PISTON_HEAD_BASE + i),
 
-  SMITHING_TABLE, END_PORTAL_FRAME]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
+  SMITHING_TABLE, END_PORTAL_FRAME, ANCIENT_DEBRIS_BLOCK]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
 /** 任意轨道（铁轨/充能铁轨/探测铁轨，含通断与形状）。 */
 export const isRailFamily = (t: number): boolean => t >= 590 && t <= 603;
 export const isRail = (t: number): boolean => t >= RAIL_X && t <= RAIL_SW;

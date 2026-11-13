@@ -72,6 +72,7 @@ function itemTone(it: ItemDefinition): Record<string, string> {
     if (it.col === 0xa06a3a) return ITEM_TONES.leather;
     if (it.col === 0x4aedd9) return ITEM_TONES.diamond;
     if (it.col === 0xf2c53d) return ITEM_TONES.gold;
+    if (it.col === 0x4a3f3a) return ITEM_TONES.netherite; // R29：下界合金
     return ITEM_TONES.iron;
   }
   if (it.kind === 'tippedArrow') {
@@ -87,6 +88,7 @@ function itemTone(it: ItemDefinition): Record<string, string> {
   if (c === 0x8f8f8f) return ITEM_TONES.stone;
   if (c === 0x4aedd9) return ITEM_TONES.diamond;
   if (c === 0xf2c53d) return ITEM_TONES.gold;
+  if (c === 0x4a3f3a) return ITEM_TONES.netherite; // R29：下界合金
   return ITEM_TONES.iron;
 }
 function makeItemIcon(id: number) {
