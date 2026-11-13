@@ -6,6 +6,7 @@ import { BLOCKS, BRICKS, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, GLASS, GLOWSTONE, 
 import { hash2, mulberry32 } from './noise';
 import { tileUV } from './atlas';
 import { mansionCenter as mansionCenterDirect, mansionSilTop } from './wonder_r31_mansion';
+import { altarCenter as altarCenterDirect, altarSilTop } from './wonder_r32_altar';
 import { airshipCenter, airshipLayout, aqueductCenter, aqueductLayout, babelCenter, babelLayout, biomeAt, bridgeCenter, bridgeLayout, cathedralCenter, cathedralLayout, circleCenter, citadelCenter, colossusCenter, colosseumCenter, colosseumLayout, continentCenter, crystalCenter, elevatorCenter, elevatorLayout, factoryCenter, factoryLayout, gardensCenter, gardensLayout, gizaCenter, gizaLayout, heightAt, heliosCenter, heliosLayout, invertedCenter, invertedLayout, lighthouseCenter, lighthouseLayout, megatowerCenter, megatowerLayout, obeliskCenter, obeliskLayout, obeliskSpec, orbitalCenter, orbitalLayout, pantheonCenter, pantheonLayout, parthenonCenter, parthenonLayout, pyramidCenter, ringCenter, ruinCenter, skycastleCenter, skycastleLayout, skyCenter, villageCenter, wallCenter, wallLayout, windmillCenter, windmillLayout, windmillSpec, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
 import { scene } from './render';
 import { SPAWN, player } from './player';
@@ -351,6 +352,7 @@ const HZ_STRUCTS: HorizonStructure[] = [
       return null;
     } },
   { g: 384, fn: mansionCenterDirect, stamp: mansionSilTop as (c: SilhouetteCenter, wx: number, wz: number) => HorizonStamp }, // R31 自然世界府邸剪影
+  { g: 384, fn: altarCenterDirect, stamp: altarSilTop as (c: SilhouetteCenter, wx: number, wz: number) => HorizonStamp }, // R32 末地祭坛剪影（两世界通用）
   // R25 现代未来巨构
   { g: 448, fn: megatowerCenter, stamp: (c, wx, wz) => {
       const L = megatowerLayout(c.x, c.z, c.h);

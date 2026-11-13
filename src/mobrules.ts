@@ -75,6 +75,7 @@ export const MOB_BODY: Record<string, { w: number; h: number }> = {
   cat: { w: 0.45, h: 0.7 },     // 官方 Cat 0.6×0.7（本项目模型略窄，取 0.45 防卡缝）
   spider: { w: 1.4, h: 0.9 },   // 官方 Spider 1.4×0.9
   phantom: { w: 0.9, h: 0.5 },  // 官方 Phantom 0.9×0.5
+  dragon: { w: 7, h: 4 },       // R32 末影龙（Boss 大 hitbox）
   pillager: { w: 0.6, h: 1.95 },
   irongolem: { w: 1.4, h: 2.7 }, // 官方 Iron Golem 1.4×2.7
   squid: { w: 0.8, h: 0.8 },     // R7-C 官方 Squid 0.8×0.8
@@ -180,6 +181,7 @@ const MELEE_DAMAGE: Record<string, readonly [number, number, number]> = {
   wolf: [3, 4, 6],      // 野生狼对玩家（/w/Wolf：简单 3 / 普通 4 / 困难 6；驯服狼固定 4 点见 entities）
   spider: [2, 2, 3],    // 官方 Spider：简单 2 / 普通 2 / 困难 3（/w/Spider 信息框）
   phantom: [2, 2, 3],   // 官方 Phantom 俯冲擦过伤害（/w/Phantom 信息框）
+  dragon: [5, 10, 15],  // R32 末影龙冲撞（官方 Ender Dragon：简单5/普通10/困难15）
 };
 /** 生物近战伤害按难度取值（未知类型 0；和平档无敌对生物，钳到简单档兜底）。
  *  不传 diff = 当前难度（既有调用零回归：默认档普通，zombie 仍为 3）。 */

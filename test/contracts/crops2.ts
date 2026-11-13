@@ -168,7 +168,7 @@ const grid = (...cells: Array<{ type: number; count: number } | null>) => {
 /* ============================================================
    1. ID / 作物族编码
 ============================================================ */
-check(WORLDGEN_VERSION === 27, 'WORLDGEN_VERSION at 27 (R27: interior活化)');
+check(WORLDGEN_VERSION === 28, 'WORLDGEN_VERSION at 28 (R27: interior活化)');
 check(BT.SUGAR_CANE === 184 && BT.BEETROOT_S0 === 185 && BT.BEETROOT_S3 === 188, 'sugar cane 184, beetroot stages 185-188');
 check(BT.MELON === 189, 'melon block 189');
 check(BT.MELON_STEM0 === 190 && BT.MELON_STEM7 === 197, 'melon stems 190-197');

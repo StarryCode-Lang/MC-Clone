@@ -1,8 +1,25 @@
-import { IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, IT_DISC_CAT, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE } from './blocks';
+import { GLOWSTONE, IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, IT_DISC_CAT, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
 import { achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvHoney, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
 import { wonderCompassTarget } from './wonder_r28_compass';
+import { altarCenter, altarBeaconPos } from './wonder_r32_altar';
+import type { StructureCenter } from './worldgen';
+
+/** R32：坐标是否在某末地祭坛的信标柱上（扫 ±1 区域网格；center 极稀有扫描便宜）。 */
+function altarBeaconAt(x: number, y: number, z: number): boolean {
+  return altarAt(x, y, z) !== null;
+}
+function altarAt(x: number, y: number, z: number): StructureCenter | null {
+  const rx0 = Math.floor(x / 384) - 1, rz0 = Math.floor(z / 384) - 1;
+  for (let rz = rz0; rz <= rz0 + 2; rz++) for (let rx = rx0; rx <= rx0 + 2; rx++) {
+    const c = altarCenter(rx, rz);
+    if (!c) continue;
+    const b = altarBeaconPos(c);
+    if (b.x === x && b.y === y && b.z === z) return c;
+  }
+  return null;
+}
 /** R12-D 目标生物分类（官方 Smite/Bane/Impaling 适用名单；Drowned 双属：亡灵+水生，官方一致）。 */
 const UNDEAD_MOBS = new Set(['zombie', 'husk', 'skeleton', 'stray', 'drowned', 'phantom']);
 const ARTHRO_MOBS = new Set(['spider', 'bee']);
@@ -1009,7 +1026,16 @@ export function updateInteraction(dt: number) {
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isChest(target.b)) { openChest(target.x, target.y, target.z, target.b); placeTimer = 0.35; } // 右键箱子：开容器 + 开盖动画
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isFurnace(target.b)) { openFurnace(target.x, target.y, target.z); placeTimer = 0.35; } // 右键熔炉：开冶炼界面
-      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ENCHANTING_TABLE) { openEnchanting(target.x, target.y, target.z); placeTimer = 0.35; } // 右键附魔台：开附魔界面
+      else if (it && it.kind === 'enderEye' && target && target.b === GLOWSTONE && altarBeaconAt(target.x, target.y, target.z)) {
+        // R32 末地祭坛激活：手持末影之眼右键信标柱顶 → 龙降临（官方 12 框架充能简化为一次性激活——边界）
+        const alt = altarAt(target.x, target.y, target.z)!;
+        const m = spawnMobAt(alt.x, alt.z, 'dragon', { x: alt.x, z: alt.z });
+        m.pos.y = alt.h + 20;
+        m.home = { x: alt.x, z: alt.z };
+        showToast('末影龙已降临！');
+        playTone(80, 1.2, 'sawtooth', 0.3, 40);
+        placeTimer = 1.0;
+      }      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ENCHANTING_TABLE) { openEnchanting(target.x, target.y, target.z); placeTimer = 0.35; } // 右键附魔台：开附魔界面
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ANVIL) { openAnvil(target.x, target.y, target.z); placeTimer = 0.35; } // 右键铁砧：开铁砧界面（合并附魔 / 修复耐久）
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === GRINDSTONE) { openGrindstone(target.x, target.y, target.z); placeTimer = 0.35; } // 右键砂轮：开砂轮界面（祛魔返经验）
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === CRAFTING_TABLE) { openCraftTable(target.x, target.y, target.z); placeTimer = 0.35; } // 右键工作台：开 3×3 形状合成（Day4）

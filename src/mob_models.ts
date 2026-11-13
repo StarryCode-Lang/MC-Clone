@@ -556,6 +556,22 @@ function buildMobModel(type: string): MobModel {
     g.add(head);
     mm.head = head;
   }
+  if (type === 'dragon') {
+    // R32 末影龙（Boss）：黑紫盒体组合（身/头/双翼/尾三节/洋红自发光双眼）
+    const BODY = 0x1a1420, WING = 0x2a2036, EYE = 0xd06ad0;
+    mobBox(mm, g, 4, 2.5, 7, BODY, 0, 2.2, 0);            // 躯干
+    mobBox(mm, g, 2.5, 2.5, 3, BODY, 0, 3.0, 4.6);        // 头颈
+    mobBox(mm, g, 6, 0.3, 3.5, WING, -4.5, 3.4, 0);       // 左翼
+    mobBox(mm, g, 6, 0.3, 3.5, WING, 4.5, 3.4, 0);        // 右翼
+    mobBox(mm, g, 1.2, 1.2, 2.5, BODY, 0, 2.0, -4.6);     // 尾 1
+    mobBox(mm, g, 1.0, 1.0, 2.4, BODY, 0, 1.8, -7.0);     // 尾 2
+    mobBox(mm, g, 0.8, 0.8, 2.2, BODY, 0, 1.6, -9.3);     // 尾 3
+    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshBasicMaterial({ color: EYE }));
+    eyeL.position.set(-0.7, 3.3, 6.0); g.add(eyeL);
+    const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshBasicMaterial({ color: EYE }));
+    eyeR.position.set(0.7, 3.3, 6.0); g.add(eyeR);
+    mm.head = g;
+  }
   return mm;
 }
 /* —— 剪羊毛 —— 官方：剪刀剪未剪毛的羊得 1–3 羊毛，羊变无毛；吃草或用发射器恢复。

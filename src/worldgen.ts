@@ -7,6 +7,7 @@ import { AIR, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE
 import { stampGizaCrypt, stampBabelChambers } from './wonder_r27_a';
 import { stampColosseumHypogeum, stampCathedralCrypt, stampPantheonSanctum } from './wonder_r27_b';
 import { mansionCenter, stampMansion } from './wonder_r31_mansion';
+import { altarCenter, stampAltar } from './wonder_r32_altar';
 import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
@@ -1009,6 +1010,7 @@ const STRUCTURES: StructDesc[] = [
   { name: 'orbital',   cell: 512, ext: 200, margin: [-202, 218, -202, 218], center: orbitalCenter,   stamp: stampOrbital },
   { name: 'inverted',  cell: 512, ext: 62,  margin: [-64, 80, -64, 80],     center: invertedCenter,  stamp: stampInverted },
   { name: 'mansion',   cell: 384, ext: 44,  margin: [-46, 62, -46, 62],     center: mansionCenter,   stamp: stampMansion }, // R31 自然世界限定
+  { name: 'altar',     cell: 384, ext: 14,  margin: [-16, 32, -16, 32],     center: altarCenter,     stamp: stampAltar }, // R32 两世界通用（极稀有 0.008）
 ]
 /* —— R26 体量参照装置：巨型造物脚下的人类尺度小屋 + 灯柱（巨物恐惧的尺度锚点）—— */
 const SCALE_CUE_KINDS = new Set([
@@ -3029,6 +3031,7 @@ export function wonderSpawnAnchor(px = 8.5, pz = 8.5): { x: number; y: number; z
   scan(320, 36, lighthouseCenter); scan(448, 62, factoryCenter); scan(448, 200, bridgeCenter); scan(448, 70, airshipCenter);
   scan(448, 62, megatowerCenter); scan(448, 70, elevatorCenter); scan(512, 200, orbitalCenter); scan(512, 62, invertedCenter);
   scan(384, 44, mansionCenter);
+  scan(384, 14, altarCenter);
   if (!Number.isFinite(best.d2)) return null;
   const off = Math.min(best.ext + 24, 160); // 巨型结构（神庙/巨陆/水晶群）也最多站到 160 格外，保证在地标近旁
   // 东西南北四个候选站位：取第一个不在水里的（地表高于海面 +1）

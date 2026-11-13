@@ -7,10 +7,11 @@ import { H, SEA, SEED, curBright, dead, dayCount, dayTime, restT, _setRestT } fr
 import { hash2 } from './noise';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
-import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SNOW, SAND , IT_PEARL } from './blocks';
+import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SNOW, SAND , IT_PEARL, IT_DRAGON_EGG } from './blocks';
 import { biomeAt, citadelCenter, dungeonNear, heightAt, monumentCenter, outpostCenter, villageNear, witchHutCenter, locateStructure } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { claimWorkstation } from './wonder_r30_station';
+import { DRAGON_STATS, dragonNextPhase, dragonSteer } from './wonder_r32_dragon';
 
 // R30 工作站认领状态（模块级；stationClaims 存工作站坐标 key，claimedVillagers 存已认领村民）
 const stationClaims = new Set<string>();
@@ -43,7 +44,7 @@ export function mobModelStats() {
 // —— 解耦 re-export：既有导入路径（'./entities'）保持不变 ——
 export { sheepWoolHex, applyShearedLook, serializeMobs, restoreMobs };
 import { blockLoot } from './mining';
-import { achvBreed, achvDungeonFound, achvKill, achvGolemBuilt, achvPhantomKilled, achvTameWolf } from './achievements';
+import { achvBreed, achvDungeonFound, achvKill, achvGolemBuilt, achvPhantomKilled, achvTameWolf, achvDragonKilled } from './achievements';
 import { explodeAt } from './explosion';
 import { bumpStat } from './stats';
 import { achvRide } from './achievements';
@@ -146,6 +147,7 @@ export interface Mob {
   angryT?: number;              // 蜘蛛：被激怒后的剩余敌对秒数（白天中立，被打后 15s 内继续敌对）
   aggro?: Mob;                  // 驯服狼/铁傀儡：当前攻击目标（目标死亡即清除）
   diving?: boolean;             // 幻翼：俯冲中（true = 直线俯冲；false = 高空盘旋）
+  dragonPhase?: 'orbit' | 'charge' | 'rest'; // R32 末影龙阶段
   diveT?: number;               // 幻翼：当前状态剩余秒数（俯冲时长 / 距下次俯冲）
   diveVX?: number;              // 幻翼：俯冲速度矢量（锁定俯冲瞬间的玩家方位）
   diveVY?: number;
@@ -175,7 +177,7 @@ let patrolT = 60; // D134 掠夺者巡逻队计时（秒）
  *  掠夺者 24、铁傀儡 100（官方各页信息框）。 */
 const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, zombie: 12, skeleton: 8, creeper: 20, witch: 26, snowgolem: 4, boat: 4,
   wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10, // R7-C 官方 Squid 10 HP
-  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18, armorstand: 10, wanderer: 12, evoker: 35, vex: 14, cod: 3, salmon: 3, pufferfish: 3, tropicalfish: 3 }; // D493/D497 唤魔者 35/恼鬼 14（官方）；D509 鱼类 3 HP（官方） // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
+  husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18, armorstand: 10, wanderer: 12, evoker: 35, vex: 14, cod: 3, salmon: 3, pufferfish: 3, tropicalfish: 3, dragon: 200 }; // R32 末影龙 HP 200（官方） // D493/D497 唤魔者 35/恼鬼 14（官方）；D509 鱼类 3 HP（官方） // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -240,7 +242,8 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
     // 敌对生物（D68–73 扩）：蜘蛛/幻翼/掠夺者夜间敌对；野生狼以敌对态（愤怒）生成，驯服后转友好
     hostile: type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch'
       || type === 'spider' || type === 'phantom' || type === 'pillager' || type === 'wolf'
-      || type === 'husk' || type === 'stray' || type === 'drowned' || type === 'guardian' || type === 'slime' || type === 'vindicator', // 敌对（R13-B 卫道士；D493/497 唤魔者/恼鬼走专属 AI 分支，hostile=false 免被通用敌对索敌接管——边界：和平清场不扫它们）
+      || type === 'husk' || type === 'stray' || type === 'drowned' || type === 'guardian' || type === 'slime' || type === 'vindicator'
+      || type === 'dragon', // R32 末影龙（Boss；AI 走专属分支——hostile=true 使生存模式昼夜可索敌）
     group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
@@ -649,6 +652,7 @@ export function killMob(m: Mob) {
   m.deathDir = Math.random() < 0.5 ? 1 : -1;
   achvKill(m.type); // 成就（Day17）：Monster Hunter（敌对击杀）
   if (m.type === 'phantom') achvPhantomKilled(); // 成就（D72）：击杀幻翼
+          if (m.type === 'dragon') achvDragonKilled(); // R32：解放末地
   if (m.leashed) breakLeash(m, true); // 官方 Lead：被拴生物死亡掉落拴绳
   bumpStat('kills'); // 统计（D41）
   playTone(320, 0.22, 'square', 0.1, 90);
@@ -772,8 +776,10 @@ export function updateMobs(dt: number) {
         if (!m.baby && gameRules.doMobLoot) for (const drop of mobDrops(m.type, Math.random, m.burned === true, m.sheared === true, looting, m.color ?? 0)) { // R9-E D265：/gamerule doMobLoot 门禁（经验保留——边界）
           for (let k = 0; k < drop.count; k++) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, drop.type);
           if (m.type === 'pillager' && m.captain) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, IT_EMERALD); // D147 队长掉 1 颗绿宝石（官方灾厄旗帜替代）
+          if (m.type === 'dragon') spawnDrop(m.pos.x + 0.5, m.pos.y + 1, m.pos.z + 0.5, IT_DRAGON_EGG); // R32：龙蛋必掉
         }
         // R12-A 官方 Slime：死亡分裂（大→2 中→小；小不再分；分裂体不继承掉落——官方只结算直接击杀档）
+          if (m.type === 'dragon') spawnDrop(m.pos.x, m.pos.y + 1, m.pos.z, 633, 0, 0, 0.6); // R32：龙蛋必掉
         if (m.type === 'slime') {
           const sz = m.slimeSize ?? 4;
           if (sz > 1) for (let k = 0; k < 2; k++) {
@@ -1196,6 +1202,32 @@ export function updateMobs(dt: number) {
               m.diveVZ = dz3 / dl3 * PHANTOM.diveSpeed;
               sndMobAt('phantom', m.pos.x, m.pos.y + 0.5, m.pos.z, 0.7);
             }
+          }
+        } else if (m.type === 'dragon' && m.home) {
+          // R32 末影龙：绕祭坛（home=祭坛中心）盘旋 + 周期冲撞玩家；阶段状态机注入 wonder_r32_dragon
+          m.diveT = (m.diveT ?? 0) + dt;
+          m.phase += dt * 0.5; // 盘旋角推进
+          const phase = dragonNextPhase(m.dragonPhase ?? 'orbit', m.diveT, m.health, Math.random());
+          if (phase !== m.dragonPhase) { m.dragonPhase = phase; m.diveT = 0; }
+          const tgt = dragonSteer({ x: m.pos.x, y: m.pos.y, z: m.pos.z }, { x: m.home.x, y: m.pos.y, z: m.home.z }, phase, m.diveT, m.phase + mobFrameN * 0.016);
+          const dx0 = tgt.x - m.pos.x, dy0 = tgt.y - m.pos.y, dz0 = tgt.z - m.pos.z;
+          const dl0 = Math.max(0.001, Math.hypot(dx0, dz0));
+          m.yaw = Math.atan2(-dx0, -dz0);
+          const step = Math.min(dl0, DRAGON_STATS.speed * dt);
+          if (!mobBlockedAt(m, m.pos.x + dx0 / dl0 * step, m.pos.z)) m.pos.x += dx0 / dl0 * step;
+          if (!mobBlockedAt(m, m.pos.x, m.pos.z + dz0 / dl0 * step)) m.pos.z += dz0 / dl0 * step;
+          m.vel.y = Math.max(-4, Math.min(4, (tgt.y - m.pos.y) * 1.5));
+          m.moving = true;
+          // 冲撞：任一相位下贴脸玩家即结算（伤害走 mobMeleeDamage 难度分档）
+          const pd = Math.hypot(player.pos.x - m.pos.x, player.pos.y + 0.9 - m.pos.y, player.pos.z - m.pos.z);
+          if (pd < 3.2 && (m.atkCd ?? 0) <= 0) {
+            m.atkCd = 2.0;
+            damage(mobMeleeDamage('dragon', difficulty), 'causeDragon');
+            const dl = Math.max(0.001, Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z));
+            player.vel.x += (player.pos.x - m.pos.x) / dl * 5;
+            player.vel.z += (player.pos.z - m.pos.z) / dl * 5;
+            player.vel.y = Math.max(player.vel.y, 3.5);
+            sndMobAt('phantom', m.pos.x, m.pos.y + 1, m.pos.z, 1.2); // 龙用幻翼音色放大近似
           }
         } else if (m.type === 'creeper') {
           // 苦力怕：≤3 格停步点燃（1.5s 引信，嘶嘶声 + 闪烁），>7 格复位继续追；引信走完自爆
