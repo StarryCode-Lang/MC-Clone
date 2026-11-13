@@ -163,8 +163,8 @@ check(kinds(ENCH_LOOTING).join() === 'sword', 'looting applies to swords only');
 for (const k of ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'helmet', 'chestplate', 'leggings', 'boots']) {
   check(kinds(ENCH_MENDING).includes(k), `mending applies to durable kind ${k}`);
 }
-check(ENCHANTS.reduce((a, d) => a + d.weight, 0) === 116,
-  'weight pool sums to 116（110 + R12 smite1/bane1/impaling2/binding1/vanishing1）');
+check(ENCHANTS.reduce((a, d) => a + d.weight, 0) === 122,
+  'weight pool sums to 122（116 + R36 sweeping2/depth2/riptide2）');
 check(TREASURE_ENCHANTS.has(ENCH_MENDING) && TREASURE_ENCHANTS.size === 3 && TREASURE_ENCHANTS.has(ENCH_BINDING) && TREASURE_ENCHANTS.has(ENCH_VANISHING),
   'treasure enchants: mending + binding/vanishing curses (R12-E, not receivable from the table)');
 check(enchantsConflict(ENCH_FORTUNE, ENCH_SILK_TOUCH) && !enchantsConflict(ENCH_FORTUNE, ENCH_LOOTING)

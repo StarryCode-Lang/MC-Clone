@@ -11,7 +11,7 @@ import { SPAWN } from './worldgen';
 import { getBlock } from './world';
 import { showToast } from './creative';
 import { heldItem } from './menus';
-import { respirationLevel } from './armor';
+import { depthStriderLevel, respirationLevel } from './armor';
 import { respirationFactor } from './enchants';
 import { sprintLatch } from './input';
 import { touchMove } from './touch_state';
@@ -177,7 +177,8 @@ export function physicsStep(dt: number) {
     || getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 1.5), Math.floor(player.pos.z)) === COBWEB;
   // D203 官方 Slowness：移速 ×(1 − 15%/级)（IV −60% 下限 0.4）
   const slowK = effectRemaining('slowness') > 0 ? slownessFactor(effectAmp('slowness')) : 1;
-  const speed = ((sneaking || shieldBlocking) ? 1.3 : player.inWater ? 3.1 : (sprinting ? SPRINT : WALK)) * (inWeb ? 0.05 : 1) * useFactor * slowK;
+  const dsMul = depthStriderLevel(); // R36 深海探索者：水下减速保留乘数（0 级 = 现状 3.1）
+  const speed = ((sneaking || shieldBlocking) ? 1.3 : player.inWater ? 3.1 * dsMul : (sprinting ? SPRINT : WALK)) * (inWeb ? 0.05 : 1) * useFactor * slowK;
   const accel = player.inWater ? 8 : underB === ICE ? 2.2 : (player.onGround ? 22 : 5.5); // 冰面极滑
   player.vel.x += (wx * speed - player.vel.x) * Math.min(1, accel * dt);
   player.vel.z += (wz * speed - player.vel.z) * Math.min(1, accel * dt);

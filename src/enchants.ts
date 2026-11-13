@@ -52,6 +52,7 @@ export const ENCH_BANE = 27;      // R12-D D352 官方 Bane of Arthropods（节�
 export const ENCH_IMPALING = 28;  // R12-D D353 官方 Impaling（穿刺）：三叉戟对水生 +2.5×级
 export const ENCH_BINDING = 29;   // R12-E D355 官方 Curse of Binding（绑定诅咒）：穿上不可脱下（宝物级）
 export const ENCH_VANISHING = 30; // R12-E D356 官方 Curse of Vanishing（消失诅咒）：死亡时物品销毁（宝物级）
+export const ENCH_SWEEPING = 31, ENCH_DEPTH_STRIDER = 32, ENCH_RIPTIDE = 33; // R36（D1003-1032）附魔 III
 
 export interface EnchantDef {
   id: number;
@@ -111,6 +112,10 @@ export const ENCHANTS: readonly EnchantDef[] = [
   // —— R12-E（D355-356）诅咒（宝物级，仅铁砧附魔书途径）——
   { id: ENCH_BINDING, key: 'bindingCurse', zh: '绑定诅咒', en: 'Curse of Binding', max: 1, weight: 1, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
   { id: ENCH_VANISHING, key: 'vanishingCurse', zh: '消失诅咒', en: 'Curse of Vanishing', max: 1, weight: 1, kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'bow', 'rod', 'crossbow', 'shield', 'trident', 'helmet', 'chestplate', 'leggings', 'boots'] },
+  // —— R36（D1003-1032）附魔 III（官方 /w/Sweeping_Edge、/w/Depth_Strider、/w/Riptide）——
+  { id: ENCH_SWEEPING, key: 'sweepingEdge', zh: '横扫边缘', en: 'Sweeping Edge', max: 3, weight: 2, kinds: ['sword'] },
+  { id: ENCH_DEPTH_STRIDER, key: 'depthStrider', zh: '深海探索者', en: 'Depth Strider', max: 3, weight: 2, kinds: ['boots'] },
+  { id: ENCH_RIPTIDE, key: 'riptide', zh: '激流', en: 'Riptide', max: 3, weight: 2, kinds: ['trident'] },
 ];
 export const enchantDef = (id: number): EnchantDef | undefined => ENCHANTS.find(e => e.id === id);
 
@@ -132,6 +137,8 @@ export const ENCH_EXCLUSIVE_GROUPS: ReadonlyArray<readonly number[]> = [
   [ENCH_MULTISHOT, ENCH_PIERCING],
   // R12-D 官方：锋利 ↔ 亡灵杀手 ↔ 节肢杀手 三选一（组只在尾部追加，既有索引不变）
   [ENCH_SHARPNESS, ENCH_SMITE, ENCH_BANE],
+  // R36 官方：激流 ↔ 忠诚 ↔ 引雷（/w/Riptide exclusive_set）
+  [ENCH_RIPTIDE, ENCH_LOYALTY, ENCH_CHANNELING],
 ];
 /** 两条附魔是否互斥（同一物品上不能共存）。 */
 export function enchantsConflict(a: number, b: number): boolean {
@@ -218,6 +225,9 @@ const COST_RANGES: Record<number, ReadonlyArray<readonly [level: number, min: nu
   [ENCH_QUICK_CHARGE]: [[1, 12, 50], [2, 32, 50], [3, 52, 60]],
   [ENCH_MULTISHOT]: [[1, 20, 50]],
   [ENCH_PIERCING]: [[1, 1, 50], [2, 11, 50], [3, 21, 50], [4, 31, 50]],
+  [ENCH_SWEEPING]: [[1, 5, 20], [2, 14, 29], [3, 23, 38]],
+  [ENCH_DEPTH_STRIDER]: [[1, 10, 25], [2, 20, 35], [3, 30, 45]],
+  [ENCH_RIPTIDE]: [[1, 17, 50], [2, 24, 50], [3, 31, 50]],
 };
 /** 花费 → 该附魔的等级（0 = 本次不提供）。 */
 export function enchantLevelForCost(id: number, cost: number): number {

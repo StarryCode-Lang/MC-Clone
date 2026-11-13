@@ -2,6 +2,8 @@ import { GLOWSTONE, IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCK
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
 import { achvBeaconator, achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvHoney, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
+import { sweepingDamageRatio, riptideLaunch } from './wonder_r36_ench3';
+import { ENCH_SWEEPING, ENCH_RIPTIDE } from './enchants';
 import { wonderCompassTarget } from './wonder_r28_compass';
 import { altarCenter, altarBeaconPos } from './wonder_r32_altar';
 import { BEACON_BLOCK } from './blocks';
@@ -334,11 +336,18 @@ export function tryPlace(hit: PlaceHit | null) {
       updateHotbar(); updateHeld(); swing();
     }
     if (it.kind === 'trident') {
-      // 官方 Trident：投出离手（离手物带忠诚等级）；回手/落点掉落见 fx 的 trident 结算
-      throwProj('trident', undefined, enchLevelOf(s, ENCH_LOYALTY), enchLevelOf(s, ENCH_CHANNELING), enchLevelOf(s, ENCH_IMPALING)); // R12-D 穿刺随弹
-      consumeSlot(s);
+      const rtLvl = enchLevelOf(s, ENCH_RIPTIDE);
+      if (rtLvl > 0 && (player.inWater || weather === 'rain')) {
+        // R36 激流（官方 /w/Riptide）：雨天/水中右键发射玩家本体，三叉戟不离手
+        const d = camDir(), L = riptideLaunch(rtLvl);
+        player.vel.set(d.x * L, d.y * L + 2, d.z * L);
+        damageTool(); swing(); playTone(620, 0.18, 'sawtooth', 0.1, 200);
+      } else {
+        throwProj('trident', undefined, enchLevelOf(s, ENCH_LOYALTY), enchLevelOf(s, ENCH_CHANNELING), enchLevelOf(s, ENCH_IMPALING)); // R12-D 穿刺随弹
+        consumeSlot(s);
+        playTone(520, 0.12, 'sawtooth', 0.08, 120);
+      }
       updateHotbar(); updateHeld(); swing();
-      playTone(520, 0.12, 'sawtooth', 0.08, 120);
     }
     if (it.kind === 'compass') {
       // D182 官方 Compass（本项目近似）：右键报告家点/重生点的方向与距离（官方指向世界出生点）
@@ -641,7 +650,9 @@ export function updateInteraction(dt: number) {
         if (o === mobT || o.dying !== undefined) continue;
         const dx2 = o.pos.x - mobT.pos.x, dz2 = o.pos.z - mobT.pos.z;
         if (dx2 * dx2 + dz2 * dz2 < 1.21 && Math.abs(o.pos.y - mobT.pos.y) < 1.5) {
-          o.health -= 1; o.hurtT = 0.3; o.flee = 2.5; o.moving = true;
+          const sweepLvl = enchLevelOf(slots[selIdx], ENCH_SWEEPING);
+          o.health -= sweepLvl > 0 ? Math.max(1, Math.round(dealt * sweepingDamageRatio(sweepLvl))) : 1; // R36 横扫边缘：溅射 = 主击伤害 × 比值（官方 /w/Sweeping_Edge）
+          o.hurtT = 0.3; o.flee = 2.5; o.moving = true;
           const dl2 = Math.max(0.001, Math.hypot(dx2, dz2));
           o.kbx = dx2 / dl2 * 4; o.kbz = dz2 / dl2 * 4; o.kbT = 0.3;
           if (o.health <= 0 && o.dying === undefined) killMob(o);

@@ -11,7 +11,7 @@
  * 本模块只维护状态与纯函数，不直接碰 DOM / Three.js，便于契约测试直接调用。
  */
 import { ITEMS } from './blocks';
-import { ENCH_BINDING, ENCH_UNBREAKING, ENCH_RESPIRATION, enchLevelOf, epfFor, unbreakingSave, type DamageKind } from './enchants';
+import { ENCH_BINDING, ENCH_UNBREAKING, ENCH_RESPIRATION, ENCH_DEPTH_STRIDER, enchLevelOf, epfFor, unbreakingSave, type DamageKind } from './enchants';
 import type { ItemStack } from './types';
 
 export const ARMOR_SLOT_COUNT = 4;
@@ -75,6 +75,7 @@ export function enchantProtectionMultiplier(cause = 'generic'): number {
 }
 /** 头盔上的水下呼吸等级（Respiration；0 = 无）。 */
 export const respirationLevel = (): number => enchLevelOf(armorSlots[0], ENCH_RESPIRATION);
+export const depthStriderLevel = (): number => enchLevelOf(armorSlots[3], ENCH_DEPTH_STRIDER); // R36 深海探索者（靴子 = armorSlots[3]）
 /** 每件护甲应扣的耐久（官方：每 4 点伤害 1 点，向下取整，最低 1）。 */
 export function armorDurabilityCost(damage: number): number {
   return Math.max(1, Math.floor(damage / 4));
