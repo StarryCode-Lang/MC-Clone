@@ -68,6 +68,7 @@ import { showToast } from './creative';
 import { heldItem } from './menus';
 import { applySheepDye, killMob, pickMob, repairGolem, shearDropType, shearMob, feedMob, villagerTradeSeed,
   applyTameCat, applyTameWolf, breakLeashKnot, leashMob, setOwnerTarget, tieLeash, togglePetSit, trySpawnGolem, hasUnfixedLeash, unleashMob } from './entities';
+import { applyCollarColor, collarHexOf } from './mob_models';
 import { armorSlotOf, equipArmor } from './armor';
 import { mouseL, mouseR, pickQueued, _consumePick } from './input';
 import { chestContents, chestOpen, clearChestNoMerge, closeChest, dropChestContents, markChestNoMerge, openChest } from './chest';
@@ -888,6 +889,16 @@ export function updateInteraction(dt: number) {
           playNoise(0.07, 'lowpass', 800, 0.06);
           updateHotbar(); updateHeld(); placeTimer = 0.4;
         }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT?.type === 'wolf' && mobT.tame && feedStack && sheepColorOfDye(feedStack.type) >= 0) {
+        // R41 狼项圈染色（官方 Wolf：任意染料右键驯服狼 → 项圈变色，可反复换色；默认红）
+        applyCollarColor(mobT, collarHexOf(feedStack.type));
+        consumeSlot(feedStack);
+        spawnParticles(mobT.pos.x + 0.5, mobT.pos.y + 0.9, mobT.pos.z + 0.5, 41);
+        playNoise(0.07, 'bandpass', 1200, 0.06);
+        updateHotbar(); updateHeld();
+        markSaveDirty();
+        placeTimer = 0.4;
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && mobT?.type === 'cat' && !mobT.tame && feedStack?.type === IT_COD) {
         // 驯服猫（官方 Cat：手持鳕鱼 1/3 概率；D72）

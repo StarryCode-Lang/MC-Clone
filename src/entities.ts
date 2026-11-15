@@ -143,6 +143,7 @@ export interface Mob {
   tame?: boolean;               // 狼/猫：已驯服（跟随主人、可坐下）
   sitting?: boolean;            // 狼/猫：坐下（原地不动；坐箱子上的猫阻止开盖）
   collar?: THREE.Mesh;          // 狼：红色项圈小盒（驯服时显示；模型池复位为隐藏）
+  collarColor?: number;         // R41 狼项圈染色（undefined = 默认红；官方染料右键换色）
   leashed?: boolean;            // 拴绳：被拴住（拴在玩家手上或拴绳桩上）
   leashKnot?: { x: number; y: number; z: number }; // 拴绳桩坐标（undefined = 拴在玩家手上）
   angryT?: number;              // 蜘蛛：被激怒后的剩余敌对秒数（白天中立，被打后 15s 内继续敌对）
@@ -843,7 +844,13 @@ export function updateMobs(dt: number) {
       continue;
     }
     const d2p = (m.pos.x - player.pos.x) ** 2 + (m.pos.z - player.pos.z) ** 2;
-      if (d2p > 80 * 80 && !m.ridden && m.type !== 'boat') { disposeMob(m); mobs.splice(i, 1); continue; }
+      // R41 官方 despawn（/w/Mob 语义）：>128 格立即消失；32–128 格按随机概率消失（官方
+      // random despawn 600-800 ticks ≈ 13s 期望）；驯服/骑乘/拴绳/村民等持久实体豁免。
+      // 此前 80 格直接销毁（比官方更激进且无随机段）。BOSS 与结构实体豁免。
+      if (!m.ridden && !m.tame && !m.leashed && m.type !== 'villager' && m.type !== 'dragon' && m.type !== 'wither' && m.type !== 'armor_stand' && m.type !== 'boat') {
+        if (d2p > 128 * 128) { disposeMob(m); mobs.splice(i, 1); continue; }
+        if (d2p > 32 * 32 && Math.random() < dt / 13) { disposeMob(m); mobs.splice(i, 1); continue; }
+      }
     m.timer -= dt;
     m.hurtT = Math.max(0, m.hurtT - dt);
     // 繁殖计时：求爱期 / 冷却 / 幼崽成长（官方 20 分钟，喂食可加速 10%）

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { scene } from './render';
 import { creatureModel } from './wonder_r39_fam_creatures';
 import { CAT_VARIANTS, catVariantIndex, HELMET_COLOR_OF_TIER, HELMET_ITEM_OF_TIER, sheepColorIndex, WOLF_VARIANTS } from './mobrules';
+import { ITEMS } from './blocks';
 import type { Mob } from './entities';
 
 /* 生物盒子的面明暗：顶面最亮、侧面略暗、底面最暗。
@@ -66,7 +67,14 @@ function resetMobModel(model: MobModel) {
   for (const pm of model.mats) { pm.mat.opacity = 1; pm.mat.color.copy(pm.base); }
   if (model.woolMesh) model.woolMesh.scale.set(WOOL_SCALE[0], WOOL_SCALE[1], WOOL_SCALE[2]);
   if (model.woolMat) model.woolMat.base.setHex(WOOL_BODY_COLOR);
-  if (model.collar) model.collar.visible = false; // 狼项圈：默认隐藏（驯服时由 applyTameWolf 打开）
+  if (model.collar) {
+    model.collar.visible = false; // 狼项圈：默认隐藏（驯服时由 applyTameWolf 打开）
+    // R41：项圈颜色复位为默认红（染色改的是 base，copy(base) 复位会残留染色色）
+    const collarMat = model.collar.material as THREE.MeshBasicMaterial;
+    collarMat.color.setHex(WOLF_COLLAR_DEFAULT);
+    const pm = model.mats.find(p => p.mat === collarMat);
+    if (pm) pm.base.setHex(WOLF_COLLAR_DEFAULT);
+  }
   if (model.helmetMesh) model.helmetMesh.visible = false; // D173/D174 头盔：默认隐藏（生成时按概率打开）
 }
 export function acquireMobModel(type: string): MobModel {
@@ -611,15 +619,34 @@ function buildMobModel(type: string): MobModel {
    本项目简化：剪毛后 60–120 秒自行长回（不要求吃草），且 sheared 状态不写入存档。
    Day9：羊毛外观按 m.color 着色（白色 = 既有常量，视觉零回归）；sheared 是贴身羊皮色，与 color 无关。
    剪过毛的羊染色 → 长回的羊毛就是新色（官方 dyed→sheared→regrow 保留新色）。 */
+/** R41 狼项圈默认色（官方 Collar 默认红）。 */
+export const WOLF_COLLAR_DEFAULT = 0xb02e26;
+/** R41 染料物品 → 项圈色（取染料物品的程序化色；骨粉=白、墨囊=黑由 sheepColorOfDye 谓词放行）。 */
+export function collarHexOf(dyeType: number): number {
+  return ITEMS[dyeType]?.col ?? WOLF_COLLAR_DEFAULT;
+}
 /** 狼毛色变体（D517）：按 color 序号着色狼的躯干/头/耳材质（跳过红色项圈）。 */
-export function applyWolfVariant(m: { type: string; color?: number; mats: Array<{ mat: THREE.MeshBasicMaterial; base: THREE.Color }>; collar?: THREE.Mesh }): void {
+export function applyWolfVariant(m: { type: string; color?: number; mats: Array<{ mat: THREE.MeshBasicMaterial; base: THREE.Color }>; collar?: THREE.Mesh; collarColor?: number }): void {
   if (m.type !== 'wolf') return;
   const v = WOLF_VARIANTS[(m.color ?? 0) % WOLF_VARIANTS.length]!;
+  const collarMat = m.collar?.material as THREE.MeshBasicMaterial | undefined;
   for (const pm of m.mats) {
-    if (pm.base.getHexString() === 'b02e26') continue; // 红色项圈不变
+    if (pm.mat === collarMat) continue; // R41：项圈按材质引用跳过（此前按颜色判据，项圈染色后会误染成毛色）
     pm.base.setRGB(v[0]! / 255, v[1]! / 255, v[2]! / 255);
     pm.mat.color.copy(pm.base);
   }
+  // R41：项圈恢复为当前染色（无染色 = 默认红）
+  if (collarMat) { const hex = m.collarColor ?? WOLF_COLLAR_DEFAULT; collarMat.color.setHex(hex); const pm = m.mats.find(p => p.mat === collarMat); if (pm) pm.base.setHex(hex); }
+}
+/** R41 狼项圈染色（官方 /w/Wolf：染料右键驯服狼 → 项圈变色，可反复换色）。
+ *  项圈材质在 mats 注册表里（mobBox 统一注册），改 base 色 → 池化复位 copy(base) 跟随。 */
+export function applyCollarColor(m: { type: string; collar?: THREE.Mesh; mats: Array<{ mat: THREE.MeshBasicMaterial; base: THREE.Color }>; collarColor?: number }, hex: number): void {
+  if (m.type !== 'wolf' || !m.collar) return;
+  m.collarColor = hex;
+  const collarMat = m.collar.material as THREE.MeshBasicMaterial;
+  collarMat.color.setHex(hex);
+  const pm = m.mats.find(p => p.mat === collarMat);
+  if (pm) pm.base.setHex(hex);
 }
 export function applyShearedLook(m: Mob) {
   if (!m.woolMesh || !m.woolMat) return;

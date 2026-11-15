@@ -1,6 +1,6 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFallDist, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, gameRules, restT, settings } from './config';
-import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
+import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_DYE_BLUE, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
   IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_BUCKET_W, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE, IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3, AMETHYST_BLOCK, IT_AMETHYST_SHARD } from './blocks';
 import { computeTops, heightAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
@@ -14,6 +14,7 @@ import { fireworkFlight, fxPoolStats, particlePoolStats, projectileCount, spawnA
 import { SPAWN, drainFood, isSolid, keys, physicsStep, player } from './player';
 import { addItem, addItems, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
 import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
+import { applyCollarColor, collarHexOf } from './mob_models';
 import { applyTameCat, applyTameWolf, creeperLightningCharge, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs, mountMob, dismountMob, getRiding, disposeMob } from './entities';
 import { breakPainting, paintings, paintingStats, pickPainting, tryPlacePainting, updatePaintings } from './painting';
 import { frameItem, frameRotation, rotateFrame, setFrameItem } from './frames';
@@ -2459,6 +2460,19 @@ export function createAutotest(): (() => Promise<void>) | null {
       const catBlock = chestBlockedAbove(cx, gy + 1, cz);
       togglePetSit(cat); // 起身
       const catFree = !chestBlockedAbove(cx, gy + 1, cz);
+      // R41 狼项圈染色：染料 → 项圈变色（base+mat 同步）→ 序列化行尾部携带 → restoreMobs 恢复
+      const dyeHex = collarHexOf(IT_DYE_BLUE);
+      applyCollarColor(wolf, dyeHex);
+      const collarMat = wolf.collar!.material as unknown as { color: { getHexString(): string } };
+      const dyeOk = wolf.collarColor === dyeHex && collarMat.color.getHexString() === dyeHex.toString(16);
+      const snapC = serializeMobs();
+      const rowC = snapC.find(r => Array.isArray(r) && r[0] === 'wolf') as unknown[] | undefined;
+      const rowOk = !!rowC && (rowC[rowC.length - 1] as number) === dyeHex;
+      restoreMobs(snapC);
+      const wolf2 = mobs.find(m => m.type === 'wolf' && m.collarColor === dyeHex);
+      const wolf2Mat = wolf2?.collar?.material as unknown as { color: { getHexString(): string } } | undefined;
+      const restoreOk = !!wolf2 && !!wolf2Mat && wolf2Mat.color.getHexString() === dyeHex.toString(16);
+      log('wolfcollar', dyeOk && rowOk && restoreOk, `dye=${dyeOk}(${collarMat.color.getHexString()}) row=${rowOk} restore=${restoreOk}`);
       while (mobs.length > before) mobs.pop();
       log('mobs3', wildOk && tameOk && sitOk && standOk && leashOk && unleashOk && catOk && spiderOk && golemOk && catBlock && catFree,
         `wild=${wildOk} tame=${tameOk} sit=${sitOk}/${standOk} leash=${leashOk}/${unleashOk} cat=${catOk} spider=${spiderOk} golem=${golemOk} chest=${catBlock}/${catFree}`);

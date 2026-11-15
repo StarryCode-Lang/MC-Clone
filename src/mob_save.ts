@@ -7,7 +7,7 @@ import { deserializeEntities, serializeEntities } from './savedata';
 import { player } from './player';
 import { BABY_GROW_SECONDS, BABY_SCALE, sheepColorIndex } from './mobrules';
 import { mobs, spawnMobAt, disposeMob, leashKnots, knotKeyOf, type Mob } from './entities';
-import { applyShearedLook, applyHelmet, applyWolfVariant } from './mob_models';
+import { applyCollarColor, applyShearedLook, applyHelmet, applyWolfVariant } from './mob_models';
 
 /* —— 实体存档快照（save.ts 经全局钩子调用，避免循环导入）：类型/位置/朝向/血量，上限 64 只取最近 ——
  * Day9：羊颜色持久化。形状规则「长度 10 = 基础(6) + home(2) + flags(1) + color(1)」：
@@ -24,7 +24,8 @@ import { applyShearedLook, applyHelmet, applyWolfVariant } from './mob_models';
 export function serializeMobs() {
   const snap = serializeEntities(mobs, player.pos, 64);
   const needsExt = mobs.some(m => m.dying === undefined
-    && (m.tame || m.sitting || m.leashed || m.leashKnot || m.helmetTier || ((m.type === 'sheep' || m.type === 'wolf') && (m.color ?? 0) !== 0)));
+    && (m.tame || m.sitting || m.leashed || m.leashKnot || m.helmetTier || m.collarColor !== undefined
+      || ((m.type === 'sheep' || m.type === 'wolf') && (m.color ?? 0) !== 0)));
   if (snap.length === 0 || !needsExt) return snap;
   const ref = player.pos;
   const ordered = mobs.filter(m => m.dying === undefined)
@@ -37,7 +38,9 @@ export function serializeMobs() {
     if (!m || m.dying !== undefined) return [...e];
     const color = m.type === 'sheep' ? sheepColorIndex(m.color ?? 0) : m.type === 'wolf' ? (m.color ?? 0) : 0; // 狼：变体序号直接存（D517）
     // flags bit5-6 = 头盔档位 0..3（D173/D174；extBits 含头盔位 → 自动升级为长度 10 快照）
-    const flags = (m.sheared ? 1 : 0) | (m.baby ? 2 : 0) | (m.tame ? 4 : 0) | (m.sitting ? 8 : 0) | (m.leashed ? 16 : 0) | ((m.helmetTier ?? 0) << 5);
+    // flags bit7 = 项圈已染色（R41；尾部追加 collarColor hex——长度 11/14）
+    const flags = (m.sheared ? 1 : 0) | (m.baby ? 2 : 0) | (m.tame ? 4 : 0) | (m.sitting ? 8 : 0) | (m.leashed ? 16 : 0)
+      | ((m.helmetTier ?? 0) << 5) | (m.collarColor !== undefined ? 128 : 0);
     const extBits = flags & ~3; // bit2+（tame/sitting/leashed）才升级形状——sheared/baby 保持旧档形状
     const head = [
       m.type,
@@ -47,7 +50,9 @@ export function serializeMobs() {
       m.home ? r2(m.home.z) : 0,
       flags, color,
     ];
-    if (m.leashKnot) return [...head, Math.round(m.leashKnot.x), Math.round(m.leashKnot.y), Math.round(m.leashKnot.z)]; // 长度 13
+    if (m.leashKnot) head.push(Math.round(m.leashKnot.x), Math.round(m.leashKnot.y), Math.round(m.leashKnot.z)); // 拴绳桩（长度 13）
+    if (m.collarColor !== undefined) head.push(m.collarColor); // 项圈染色（R41：长度 11/14）
+    if (head.length > 10) return head;
     if (extBits || (m.type === 'sheep' && color !== 0)) return head; // 长度 10
     return [...e]; // 无新状态：旧形状 6/7/8/9 原样透传（savedata 的舍入口径）
   });
@@ -61,16 +66,16 @@ export function restoreMobs(arr: unknown) {
   // Day9：长度 10（+color）由 entities 自行解析，其余形状原样交回 savedata（旧档 6/7/8/9 语义不动）。
   // flags 位与 savedata.deserializeEntities 一致：bit0 = sheared、bit1 = baby；
   // D68–73 扩位：bit2 = tame、bit3 = sitting、bit4 = leashed。长度 13 追加拴绳桩坐标（3 个整数）。
+  // R41：bit7 = 项圈已染色，尾部追加 collarColor（长度 11/14——拴绳桩与项圈色可共存为 14）。
   const raw = Array.isArray(arr) ? arr as unknown[] : [];
   const legacy: unknown[] = [];
   const colored: Array<{ type: string; x: number; y: number; z: number; yaw: number; health: number;
     home?: { x: number; z: number }; sheared: boolean; baby: boolean; tame: boolean; sitting: boolean;
-    leashed: boolean; knot?: { x: number; y: number; z: number }; color: number; helmet?: number }> = [];
+    leashed: boolean; knot?: { x: number; y: number; z: number }; color: number; helmet?: number; collar?: number }> = [];
   for (const e of raw) {
-    if (!Array.isArray(e) || (e.length !== 10 && e.length !== 13)) { legacy.push(e); continue; }
+    if (!Array.isArray(e) || e.length < 10 || e.length > 14) { legacy.push(e); continue; }
     const [type, x, y, z, yaw, health, hx, hz, flags, color] = e as unknown[];
-    const tail = e.length === 13 ? [e[10], e[11], e[12]] as unknown[] : [];
-    const nums = [x, y, z, yaw, health, hx, hz, flags, color, ...tail].map(Number);
+    const nums = [x, y, z, yaw, health, hx, hz, flags, color].map(Number);
     if (typeof type !== 'string' || type.length === 0 || !nums.every(Number.isFinite)) continue; // 与 savedata 容错一致
     const f = Math.trunc(nums[7]);
     colored.push({
@@ -79,7 +84,8 @@ export function restoreMobs(arr: unknown) {
       sheared: (f & 1) !== 0, baby: (f & 2) !== 0,
       tame: (f & 4) !== 0, sitting: (f & 8) !== 0, leashed: (f & 16) !== 0,
       helmet: (f >> 5) & 3,
-      knot: e.length === 13 ? { x: Math.round(nums[9]), y: Math.round(nums[10]), z: Math.round(nums[11]) } : undefined,
+      knot: e.length >= 13 ? { x: Math.round(Number(e[10])), y: Math.round(Number(e[11])), z: Math.round(Number(e[12])) } : undefined,
+      collar: (f & 128) !== 0 && e.length >= 11 ? Number(e[e.length - 1]) : undefined,
       color: sheepColorIndex(nums[8]),
     });
   }
@@ -107,6 +113,7 @@ export function restoreMobs(arr: unknown) {
     if (m.type === 'wolf') {
       m.color = e.color !== undefined ? e.color : 0;
       applyWolfVariant(m); // D517 狼毛色恢复
+      if ((e as { collar?: number }).collar !== undefined) applyCollarColor(m, (e as unknown as { collar: number }).collar); // R41 项圈染色恢复
     }
     // D68–73 新状态恢复：驯服（敌对清除 + 项圈）/ 坐下 / 拴绳（桩登记回 leashKnots Map）
     if ((e as { tame?: boolean }).tame) {
