@@ -5,7 +5,7 @@
  */
 import {
   BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
-  isRedstonePart, isLever, isButton, RS_LAMP_LIT, RS_LAMP, RS_TORCH, RS_TORCH_OFF, TNT, NOTE_BLOCK, DOOR_IRON_OPEN, rsSourcePower,
+  isRedstonePart, isLever, isButton, RS_LAMP_LIT, RS_LAMP, RS_TORCH, RS_TORCH_OFF, TNT, NOTE_BLOCK, DOOR_IRON_OPEN, rsSourcePower, OPAQUE,
   leverToggled, buttonPressed, buttonReleased,
   isRepeater, repeaterDir, repeaterDelay, repeaterId, REPEATER_SECONDS_PER_TICK,
   isComparator, comparatorDir, comparatorSubtract, comparatorId,
@@ -36,24 +36,37 @@ import { notifyHopperPower } from './hopper';
 const pending = new Set<number>();
 /** 已登记的压力板（放置/重算时发现 → 实体检测集合）。 */
 const plateCells = new Set<number>();
-/** 板上有实体（玩家或任意生物脚部格重合）→ 官方：生物与玩家均可触发。
- *  脚部所在格：pos.y 即格底也算占用（压力板非固体，实体走格子底面通过）。 */
-function plateHasEntity(x: number, y: number, z: number): boolean {
-  const on = (px: number, py: number, pz: number) => Math.floor(px) === x && Math.floor(py) === y && Math.floor(pz) === z;
-  if (on(player.pos.x, player.pos.y, player.pos.z)) return true;
-  for (const m of mobs) if (m.dying === undefined && on(m.pos.x, m.pos.y, m.pos.z)) return true;
-  return false;
+/** R41 踩踏检测修复：plateCells 此前从未被填充（全项目无 .add），updatePlates 是死代码——
+ *  压力板踩踏从不切换 ON/OFF，也没有供电语义（不在 rsSourcePower/isRedstonePart）。
+ *  改为「实体所站格 → 查压力板」的反向检测（O(实体数)，免全表扫描）：
+ *  板 OFF 且有实体 → 切 ON；板 ON 且无实体 → 切 OFF；切换经 setBlock → notifyRedstone 入网络。 */
+function plateTouch(px: number, py: number, pz: number): void {
+  const x = Math.floor(px), y = Math.floor(py), z = Math.floor(pz);
+  const t = getBlock(x, y, z);
+  if (!isPlate(t) || rsSourcePower(t) > 0) return; // OFF 板 + 有实体 → 按下
+  setBlock(x, y, z, platePressed(t));
+  const k = rsKey(x, y, z);
+  if (k >= 0) { plateCells.add(k); pending.add(k); }
+  redstoneStats.changes++;
 }
 function updatePlates(dt: number): void {
-  if (!plateCells.size) return;
-  for (const k of plateCells) {
-    const [x, y, z] = rsUnkey(k);
-    const t = getBlock(x, y, z);
-    if (!isPlate(t)) { plateCells.delete(k); continue; }
-    const pressed = plateHasEntity(x, y, z);
-    const next = platePressed(t);
-    const isOn = next !== t;
-    if (pressed !== isOn) { setBlock(x, y, z, next); pending.add(k); redstoneStats.changes++; }
+  // 已按下的板：实体离开 → 弹起（pending 入邻接网络重算）
+  if (plateCells.size) {
+    for (const k of [...plateCells]) {
+      const [x, y, z] = rsUnkey(k);
+      if (!isPlate(getBlock(x, y, z))) { plateCells.delete(k); continue; }
+      const occupied = (a: number, b: number, c: number) => Math.floor(a) === x && Math.floor(b) === y && Math.floor(c) === z;
+      let held = occupied(player.pos.x, player.pos.y + 0.1, player.pos.z) || occupied(player.pos.x, player.pos.y + 1.1, player.pos.z);
+      if (!held) for (const m of mobs) { if (m.dying === undefined && occupied(m.pos.x, m.pos.y, m.pos.z)) { held = true; break; } }
+      if (!held) { setBlock(x, y, z, platePressed(getBlock(x, y, z))); plateCells.delete(k); pending.add(k); redstoneStats.changes++; }
+    }
+  }
+  // 玩家脚部与躯干两格 + 生物脚部：踩到 OFF 板 → 按下
+  plateTouch(player.pos.x, player.pos.y + 0.1, player.pos.z);
+  plateTouch(player.pos.x, player.pos.y + 1.1, player.pos.z);
+  for (const m of mobs) {
+    if (m.dying !== undefined) continue;
+    plateTouch(m.pos.x, m.pos.y, m.pos.z);
   }
 }
 let applying = false;
@@ -94,6 +107,18 @@ export function notifyRedstone(x: number, y: number, z: number, old: number, t: 
   for (const [dx, dy, dz] of NEIGHBORS) {
     const nk = rsKey(x + dx, y + dy, z + dz);
     if (nk >= 0 && isRedstonePart(getBlock(x + dx, y + dy, z + dz))) pending.add(nk);
+  }
+  // R41：电源态翻转（压力板/拉杆/按钮 ON⇄OFF、红石块放/挖）→ 强充能块另一侧的元件也要重算
+  //（隔块桥接的灭向传播：线隔着石头看不到板熄灭，否则亮后永不熄灭）
+  if (rsSourcePower(old) !== rsSourcePower(t)) {
+    for (const [dx, dy, dz] of NEIGHBORS) {
+      const bt2 = getBlock(x + dx, y + dy, z + dz);
+      if (bt2 <= 0 || bt2 > 255 || OPAQUE[bt2] !== 1) continue;
+      for (const [ex, ey, ez] of NEIGHBORS) {
+        const k2 = rsKey(x + dx + ex, y + dy + ey, z + dz + ez);
+        if (k2 >= 0 && isRedstonePart(getBlock(x + dx + ex, y + dy + ey, z + dz + ez))) pending.add(k2);
+      }
+    }
   }
 }
 
@@ -160,21 +185,22 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
   let lastCells: readonly RsCell[] = [];
   let lastPower: ReadonlyMap<number, number> = new Map();
   let lastCompOut: ReadonlyMap<number, number> = new Map();
+  let lastStrong: ReadonlySet<number> = new Set();
   try {
     for (let pass = 0; pass < MAX_PASSES; pass++) {
       redstoneStats.passes++;
       unstable = false;
       const cells = collectNetwork(getBlock, sx, sy, sz);
       if (!cells.length) break;
-      const { power, compOut } = computeAnalog(getBlock, cells, containerFillAt, analogSource);
-      lastCells = cells; lastPower = power; lastCompOut = compOut;
+      const { power, compOut, strong } = computeAnalog(getBlock, cells, containerFillAt, analogSource);
+      lastCells = cells; lastPower = power; lastCompOut = compOut; lastStrong = strong;
       // 背面是可读容器的比较器 → 登记轮询（容器内容变化无方块更新事件）
       for (const c of cells) {
         if (!isComparator(c.t)) continue;
         const [bx, by, bz] = comparatorBack(c.t, c.x, c.y, c.z);
         if (containerFillAt(bx, by, bz) >= 0) containerComparators.add(c.k);
       }
-      const changes = resolveStates(getBlock, cells, power, compOut);
+      const changes = resolveStates(getBlock, cells, power, compOut, strong);
       // 按下中的按钮登记计时（含读档后恢复的按下态：无计时则补满）
       for (const c of cells) {
         if (c.t === BUTTON_WOOD_ON) { if (!buttonTimers.has(c.k)) buttonTimers.set(c.k, BUTTON_SECONDS_WOOD); }
@@ -236,13 +262,13 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
     const consider = (nx: number, ny: number, nz: number) => {
       const nb = getBlock(nx, ny, nz);
       if (isDispenser(nb) || isDropper(nb)) {
-        notifyDispenserPower(nx, ny, nz, nb, blockPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut));
+        notifyDispenserPower(nx, ny, nz, nb, blockPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut, lastStrong));
       } else if (nb === 181) {
-        notifyHopperPower(nx, ny, nz, blockPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut)); // 漏斗供能锁定（D448）
+        notifyHopperPower(nx, ny, nz, blockPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut, lastStrong)); // 漏斗供能锁定（D448）
       } else if (isPiston(nb)) {
         // 活塞（D613）：除头部方向外任意面可充能（官方）；供能变化 → 运行时排队伸缩
         const [hdx, hdy, hdz] = PISTON_DIRS[pistonDir(nb)] ?? PISTON_DIRS[0];
-        g.__mcNotifyPistonPower?.(nx, ny, nz, blockPowered(getBlock, lastPower, nx, ny, nz, [nx + hdx, ny + hdy, nz + hdz], lastCompOut));
+        g.__mcNotifyPistonPower?.(nx, ny, nz, blockPowered(getBlock, lastPower, nx, ny, nz, [nx + hdx, ny + hdy, nz + hdz], lastCompOut, lastStrong));
       }
     };
     for (const c of lastCells) {

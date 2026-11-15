@@ -532,5 +532,59 @@ check(R.NEIGHBORS.length === 6, '6-neighbour propagation');
   check(R.railExitDir(bt.RAIL_X, [0, 1]) === null, 'straight x: perpendicular entry invalid');
 }
 
+/* —— R41（D1167-1174）：强充能块 + 压力板供电语义（官方 strong power）—— */
+{
+  // 压力板修复：电源表 + 网络遍历（此前踩踏切换与供电整体缺失——plateCells 从未填充的死代码）
+  check(bt.rsSourcePower(bt.PLATE_STONE_ON) === 15 && bt.rsSourcePower(bt.PLATE_WOOD_ON) === 15,
+    'R41 压力板按下 = 电源 15');
+  check(bt.rsSourcePower(bt.PLATE_STONE) === 0 && bt.rsSourcePower(bt.PLATE_WOOD) === 0,
+    '压力板未按下非电源');
+  check(bt.isRedstonePart(bt.PLATE_STONE) && bt.isRedstonePart(bt.PLATE_STONE_ON),
+    '压力板进入网络遍历范围（isRedstonePart）');
+
+  // 强充能块集合：红石块 6 邻不透明 / 压力板下方 / 拉杆按钮 6 邻近似（无朝向编码，边界）
+  const w = makeWorld();
+  w.set(0, 64, 0, bt.REDSTONE_BLOCK);
+  w.set(1, 64, 0, ID.STONE);
+  w.set(2, 64, 0, ID.WIRE);
+  w.set(0, 63, 0, ID.STONE);
+  const cells = R.collectNetwork(w.get, 0, 64, 0);
+  check(cells.length === 2, 'R41 强充能传播：红石块 + 墙后线同属一网络（隔块成网）');
+  const strong = R.stronglyPoweredBlocks(w.get, cells);
+  check(strong.has(R.rsKey(1, 64, 0)) && strong.has(R.rsKey(0, 63, 0)) && !strong.has(R.rsKey(0, 65, 0)),
+    '红石块强充能全部 6 邻不透明方块（世界只放了东西两侧与下方，空气邻不入集）');
+  check(!strong.has(R.rsKey(2, 64, 0)), '线自身不在强充能集');
+  const power = R.computeWirePower(w.get, cells, undefined, undefined, strong);
+  check((power.get(R.rsKey(2, 64, 0)) || 0) === 15, '红石块→石头→线：线 = 15（强充能通道不衰减）');
+
+  // 压力板下方块强充能 + 下方块的邻线（官方 Pressure Plate：powers the block below）
+  const w2 = makeWorld();
+  w2.set(0, 64, 0, bt.PLATE_STONE_ON);
+  w2.set(0, 63, 0, ID.STONE);
+  w2.set(1, 63, 0, ID.WIRE);
+  const cells2 = R.collectNetwork(w2.get, 0, 64, 0);
+  check(cells2.length === 2, 'R41：压力板 + 下方块另一侧的线同属一网络');
+  const strong2 = R.stronglyPoweredBlocks(w2.get, cells2);
+  check(strong2.has(R.rsKey(0, 63, 0)), '压力板强充能下方方块（官方）');
+  const power2 = R.computeWirePower(w2.get, cells2, undefined, undefined, strong2);
+  check((power2.get(R.rsKey(1, 63, 0)) || 0) === 15, '压力板→下方块→邻线 = 15');
+
+  // blockPowered 消费强充能块（活塞/发射器隔块供能的消费侧）
+  const w3 = makeWorld();
+  w3.set(0, 64, 0, bt.REDSTONE_BLOCK);
+  w3.set(1, 64, 0, ID.STONE);
+  const cells3 = R.collectNetwork(w3.get, 0, 64, 0);
+  const strong3 = R.stronglyPoweredBlocks(w3.get, cells3);
+  const power3 = R.computeWirePower(w3.get, cells3, undefined, undefined, strong3);
+  check(R.blockPowered(w3.get, power3, 2, 64, 0, null, undefined, strong3),
+    'blockPowered：相邻强充能块 → 供能（隔块传电消费侧）');
+  check(!R.blockPowered(w3.get, new Map(), 2, 64, 0, null, undefined, null),
+    '无强充能集时不供能（参数向后兼容）');
+
+  // 部分碰撞：阳光探测器 ext 顶面 3/8（玩家通道，渲染盒同高）
+  check((bt.EXT_TOP_HEIGHTS as unknown as Map<number, number>).get(bt.DAYLIGHT_SENSOR) === 0.375,
+    'R41 探测器 ext 顶面高度表 = 3/8');
+}
+
 try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

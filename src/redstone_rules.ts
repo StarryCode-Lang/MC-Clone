@@ -28,6 +28,7 @@ import {
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
   isRepeater, repeaterDir, repeaterDelay, repeaterOn, repeaterId, REPEATER_DIRS,
   isComparator, comparatorDir, comparatorSubtract, comparatorId,
+  isPlate, REDSTONE_BLOCK, OPAQUE,
   wireOfLevel,
 } from './blocks';
 
@@ -89,6 +90,26 @@ export function collectNetwork(get: RsGet, sx: number, sy: number, sz: number, l
         if (isRedstonePart(get(bx, by, bz))) stack.push([bx, by, bz]);
       }
     }
+    // R41 官方强充能桥接（/w/Redstone_Block 等）：强充能块（电源邻接的不透明方块）是网络枢纽——
+    // 电源 → 块 → 块另一侧元件、元件 → 块 → 块另一侧电源 双向桥接（缺任一方向，线被独立网络
+    // 重算时看不到另一侧的强充能而熄灭）。火把为弱充能（官方），不作桥接源。
+    if (t !== RS_TORCH) {
+      for (const [dx, dy, dz] of NEIGHBORS) {
+        const bx = x + dx, by = y + dy, bz = z + dz;
+        const bt2 = get(bx, by, bz);
+        if (bt2 <= 0 || bt2 > 255 || OPAQUE[bt2] !== 1) continue;
+        // 块的 6 邻有电源 → 强充能块 → 桥接其全部邻接元件
+        let bridged = false;
+        for (const [ex, ey, ez] of NEIGHBORS) {
+          if (rsSourcePower(get(bx + ex, by + ey, bz + ez)) > 0) { bridged = true; break; }
+        }
+        if (!bridged) continue;
+        for (const [ex, ey, ez] of NEIGHBORS) {
+          const ex2 = bx + ex, ey2 = by + ey, ez2 = bz + ez;
+          if (isRedstonePart(get(ex2, ey2, ez2))) stack.push([ex2, ey2, ez2]);
+        }
+      }
+    }
   }
   return out;
 }
@@ -102,7 +123,8 @@ export type AnalogSource = (c: RsCell) => number;
  *  的线获得比较器的模拟强度」）。
  *  analog（D613）：模拟电源（探测器/目标方块）以自身强度作为种子，而非恒 15。 */
 export function computeWirePower(get: RsGet, cells: readonly RsCell[],
-  seeds?: ReadonlyArray<{ k: number; level: number }>, analog?: AnalogSource): Map<number, number> {
+  seeds?: ReadonlyArray<{ k: number; level: number }>, analog?: AnalogSource,
+  strong?: ReadonlySet<number>): Map<number, number> {
   const wire = new Set<number>();
   for (const c of cells) if (isRedstoneWire(c.t)) wire.add(c.k);
   const power = new Map<number, number>();
@@ -115,6 +137,14 @@ export function computeWirePower(get: RsGet, cells: readonly RsCell[],
       const [fx, fy, fz] = repeaterFront(c.t, c.x, c.y, c.z);
       const fk = rsKey(fx, fy, fz);
       if (fk >= 0 && wire.has(fk)) queue.push({ k: fk, level: WIRE_MAX });
+      // R41 官方强充能：中继器正面指向的不透明方块 → 该块的 6 邻线注满 15
+      const bt = get(fx, fy, fz);
+      if (bt > 0 && bt <= 255 && OPAQUE[bt] === 1) {
+        for (const [dx, dy, dz] of NEIGHBORS) {
+          const nk = rsKey(fx + dx, fy + dy, fz + dz);
+          if (nk >= 0 && nk !== fk && wire.has(nk)) queue.push({ k: nk, level: WIRE_MAX });
+        }
+      }
       continue;
     }
     const src = rsSourcePower(c.t);
@@ -126,6 +156,16 @@ export function computeWirePower(get: RsGet, cells: readonly RsCell[],
     }
   }
   if (seeds) for (const s of seeds) if (wire.has(s.k)) queue.push(s);
+  // R41 强充能块：其 6 邻的线注满 15（官方 strong power 不衰减传播）
+  if (strong) {
+    for (const k of strong) {
+      const [x, y, z] = rsUnkey(k);
+      for (const [dx, dy, dz] of NEIGHBORS) {
+        const nk = rsKey(x + dx, y + dy, z + dz);
+        if (nk >= 0 && wire.has(nk)) queue.push({ k: nk, level: WIRE_MAX });
+      }
+    }
+  }
   // 线性扫描队列（网络规模小，避免排序开销）
   for (let i = 0; i < queue.length; i++) {
     const { k, level } = queue[i];
@@ -238,13 +278,43 @@ export function computeComparatorOutputs(get: RsGet, power: ReadonlyMap<number, 
   }
   return next;
 }
-export interface AnalogResult { power: Map<number, number>; compOut: Map<number, number> }
+export interface AnalogResult { power: Map<number, number>; compOut: Map<number, number>; strong: Set<number> }
+/** R41 强充能块集合（官方 strong power）：电源供能的 u8 不透明方块——
+ *  其 6 邻的线全部注满 15（隔块传电），且 blockPowered 的消费者（活塞/发射器/漏斗/门）
+ *  把「相邻强充能块」视为被供能。
+ *  精确：压力板 ON → 下方块、红石块 → 6 邻、中继器/比较器正面（有朝向编码）；
+ *  近似（边界）：拉杆/按钮无朝向编码 → 6 邻不透明块全部强充能（官方只附着一块）；
+ *  火把为弱充能（官方）→ 不在此表（现况已等价：火把直接供能邻线、附着块不传线）；
+ *  观察者/绊线钩无朝向编码 → 跳过（边界）；ext 方块不被强充能（官方活塞可，留后续）。 */
+export function stronglyPoweredBlocks(get: RsGet, cells: readonly RsCell[]): Set<number> {
+  const strong = new Set<number>();
+  const opaqueAt = (x: number, y: number, z: number): boolean => {
+    const t = get(x, y, z);
+    return t > 0 && t <= 255 && OPAQUE[t] === 1;
+  };
+  const addNeighbors = (x: number, y: number, z: number, only?: 'below') => {
+    if (only === 'below') { if (opaqueAt(x, y - 1, z)) strong.add(rsKey(x, y - 1, z)); return; }
+    for (const [dx, dy, dz] of NEIGHBORS) {
+      if (opaqueAt(x + dx, y + dy, z + dz)) strong.add(rsKey(x + dx, y + dy, z + dz));
+    }
+  };
+  for (const c of cells) {
+    // 压力板（官方 Pressure Plate：激活时强充能下方方块）
+    if (isPlate(c.t) && rsSourcePower(c.t) > 0) addNeighbors(c.x, c.y, c.z, 'below');
+    // 红石块（官方 Block of Redstone：强充能全部 6 邻方块）
+    else if (c.t === REDSTONE_BLOCK) addNeighbors(c.x, c.y, c.z);
+    // 拉杆/按钮（官方 Lever/Button：强充能附着方块；本项目无朝向编码 → 6 邻近似）
+    else if (rsSourcePower(c.t) > 0 && (isLever(c.t) || isButton(c.t))) addNeighbors(c.x, c.y, c.z);
+  }
+  return strong;
+}
 /** 模拟强度全量计算：线 BFS + 比较器迭代注入（最多 MAX_PASSES 轮至收敛）。 */
 export function computeAnalog(get: RsGet, cells: readonly RsCell[], fill?: ComparatorFill | null, analog?: AnalogSource): AnalogResult {
-  let power = computeWirePower(get, cells, undefined, analog);
+  const strong = stronglyPoweredBlocks(get, cells);
+  let power = computeWirePower(get, cells, undefined, analog, strong);
   const compCells = cells.filter(c => isComparator(c.t));
   const compOut = new Map<number, number>();
-  if (!compCells.length) return { power, compOut };
+  if (!compCells.length) return { power, compOut, strong };
   for (let round = 0; round < MAX_PASSES; round++) {
     const next = computeComparatorOutputs(get, power, compCells, fill, compOut);
     const seeds: Array<{ k: number; level: number }> = [];
@@ -252,6 +322,17 @@ export function computeAnalog(get: RsGet, cells: readonly RsCell[], fill?: Compa
       const out = next.get(c.k) || 0;
       if (out <= 0) continue;
       const [fx, fy, fz] = comparatorFront(c.t, c.x, c.y, c.z);
+      // R41 官方强充能：比较器正面指向的不透明方块 → 其 6 邻线注满 15
+      const bt = get(fx, fy, fz);
+      if (bt > 0 && bt <= 255 && OPAQUE[bt] === 1) {
+        const bk = rsKey(fx, fy, fz);
+        if (bk >= 0) strong.add(bk);
+        for (const [dx, dy, dz] of NEIGHBORS) {
+          const nk = rsKey(fx + dx, fy + dy, fz + dz);
+          if (nk >= 0 && isRedstoneWire(get(fx + dx, fy + dy, fz + dz))) seeds.push({ k: nk, level: WIRE_MAX });
+        }
+        continue;
+      }
       const fk = rsKey(fx, fy, fz);
       if (fk >= 0 && isRedstoneWire(get(fx, fy, fz))) seeds.push({ k: fk, level: out });
     }
@@ -259,10 +340,10 @@ export function computeAnalog(get: RsGet, cells: readonly RsCell[], fill?: Compa
     if (same) for (const [k, v] of next) if (compOut.get(k) !== v) { same = false; break; }
     compOut.clear();
     for (const [k, v] of next) compOut.set(k, v);
-    if (seeds.length) power = computeWirePower(get, cells, seeds, analog);
+    if (seeds.length) power = computeWirePower(get, cells, seeds, analog, strong);
     if (same) break;
   }
-  return { power, compOut };
+  return { power, compOut, strong };
 }
 /** 本格是否被「正面朝向它的有输出比较器」供电（官方：比较器正面强充能前方）。 */
 export function poweredByComparator(get: RsGet, compOut: ReadonlyMap<number, number>,
@@ -311,7 +392,8 @@ export function repeaterInputPowered(get: RsGet, power: ReadonlyMap<number, numb
  *  exclude 用于排除自身（红石火把不能给自己的依附方块充能，否则会自锁熄灭）。 */
 export function blockPowered(get: RsGet, power: ReadonlyMap<number, number>,
   x: number, y: number, z: number, exclude: readonly [number, number, number] | null = null,
-  compOut: ReadonlyMap<number, number> = EMPTY_COMP_OUT): boolean {
+  compOut: ReadonlyMap<number, number> = EMPTY_COMP_OUT,
+  strong: ReadonlySet<number> | null = null): boolean {
   for (const [dx, dy, dz] of NEIGHBORS) {
     const nx = x + dx, ny = y + dy, nz = z + dz;
     if (exclude && nx === exclude[0] && ny === exclude[1] && nz === exclude[2]) continue;
@@ -319,6 +401,8 @@ export function blockPowered(get: RsGet, power: ReadonlyMap<number, number>,
     if (rsSourcePower(nt) > 0) return true;
     const nk = rsKey(nx, ny, nz);
     if (nk >= 0 && (power.get(nk) || 0) > 0) return true;
+    // R41 官方强充能：相邻不透明方块被强充能 → 本格被供能（隔块传电的消费侧）
+    if (strong && nk >= 0 && strong.has(nk)) return true;
   }
   return poweredByRepeater(get, x, y, z) || poweredByComparator(get, compOut, x, y, z);
 }
@@ -326,17 +410,18 @@ export function blockPowered(get: RsGet, power: ReadonlyMap<number, number>,
 /** 元件目标状态（火把反相 / 灯点亮 / 比较器输出态）；返回与当前不同的状态变更列表。
  *  compOut（D434）：computeAnalog 产出的比较器输出表，用于比较器落态与被其供能的元件。 */
 export function resolveStates(get: RsGet, cells: readonly RsCell[], power: ReadonlyMap<number, number>,
-  compOut: ReadonlyMap<number, number> = EMPTY_COMP_OUT):
+  compOut: ReadonlyMap<number, number> = EMPTY_COMP_OUT,
+  strong: ReadonlySet<number> | null = null):
   Array<{ x: number; y: number; z: number; from: number; to: number }> {
   const out: Array<{ x: number; y: number; z: number; from: number; to: number }> = [];
   for (const c of cells) {
     if (isRedstoneTorch(c.t)) {
       // 依附方块 = 下方方块（本项目只支持站立式）；被充能 → 熄灭
-      const supportPowered = blockPowered(get, power, c.x, c.y - 1, c.z, [c.x, c.y, c.z], compOut);
+      const supportPowered = blockPowered(get, power, c.x, c.y - 1, c.z, [c.x, c.y, c.z], compOut, strong);
       const want = supportPowered ? RS_TORCH_OFF : RS_TORCH;
       if (want !== c.t) out.push({ x: c.x, y: c.y, z: c.z, from: c.t, to: want });
     } else if (isRedstoneLamp(c.t)) {
-      const lit = blockPowered(get, power, c.x, c.y, c.z, null, compOut);
+      const lit = blockPowered(get, power, c.x, c.y, c.z, null, compOut, strong);
       const want = lampOf(c.t, lit);
       if (want !== c.t) out.push({ x: c.x, y: c.y, z: c.z, from: c.t, to: want });
     } else if (isRepeater(c.t)) {
@@ -355,7 +440,7 @@ export function resolveStates(get: RsGet, cells: readonly RsCell[], power: Reado
       if (want !== c.t) out.push({ x: c.x, y: c.y, z: c.z, from: c.t, to: want });
     } else if (isIronDoor(c.t)) {
       // 铁门（D32）：供电 → 开，失电 → 关（官方 iron door 只能由红石/部件开启）
-      const want = doorIronPowered(c.t, blockPowered(get, power, c.x, c.y, c.z, null, compOut));
+      const want = doorIronPowered(c.t, blockPowered(get, power, c.x, c.y, c.z, null, compOut, strong));
       if (want !== c.t) out.push({ x: c.x, y: c.y, z: c.z, from: c.t, to: want });
     }
   }

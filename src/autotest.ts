@@ -43,7 +43,7 @@ import { absorptionPoints, addEffect, clearEffects, effectAmp, effectRemaining, 
 import { addXp, levelFromXp, setXpTotal, updateXpUI, xpForLevel as xpForLevelCheck, xpTotal } from './experience';
 import { clearOrbsForTest, orbStats, spawnOrbs, updateOrbs } from './orbs';
 import { closeInventory, creativeFilterState, openInventory } from './creative';
-import { BUTTON_STONE, BUTTON_STONE_ON, IT_TOTEM, IT_EMERALD, LEVER, RS_LAMP, RS_LAMP_LIT, RS_TORCH, RS_TORCH_OFF, RS_WIRE, REDSTONE_BLOCK, repeaterId, repeaterOn, repeaterCycleDelay, comparatorId, comparatorOn, comparatorToggleMode, tripwireHookId, tripwireHookOn, tripwireId, tripwireActive, isTripwireHook, DISPENSER, DROPPER, HOPPER, OBSERVER, OBSERVER_ON, isObserver, RAIL_X, RAIL_Z, RAIL_NX, RAIL_SX, PRAIL_X_OFF, PRAIL_X_ON, DRAIL_X_OFF, DRAIL_X_ON, isRailFamily } from './blocks';
+import { BUTTON_STONE, BUTTON_STONE_ON, IT_TOTEM, IT_EMERALD, LEVER, RS_LAMP, RS_LAMP_LIT, RS_TORCH, RS_TORCH_OFF, RS_WIRE, REDSTONE_BLOCK, repeaterId, repeaterOn, repeaterCycleDelay, comparatorId, comparatorOn, comparatorToggleMode, tripwireHookId, tripwireHookOn, tripwireId, tripwireActive, isTripwireHook, DISPENSER, DROPPER, HOPPER, OBSERVER, OBSERVER_ON, isObserver, RAIL_X, RAIL_Z, RAIL_NX, RAIL_SX, PRAIL_X_OFF, PRAIL_X_ON, DRAIL_X_OFF, DRAIL_X_ON, isRailFamily, PLATE_STONE, RS_WIRE_END, rsSourcePower } from './blocks';
 import { pressButton, redstoneStats, resetRedstoneRuntime, toggleLever, updateRedstone } from './redstone';
 import { resetTripwireRuntime, tripwireBroken, tripwireAxisForTest, updateTripwire, notifyTripwire } from './tripwire';
 import { registerDispenser, insertIntoDispenser, dispenserSlotsForTest, dispenserFaceForTest, notifyDispenserPower, deleteDispenserRecord } from './dispenser';
@@ -1988,6 +1988,44 @@ export function createAutotest(): (() => Promise<void>) | null {
       resetRedstoneExtRuntime(); resetRedstoneRuntime();
       log('pistonpush', aExt && slimeOk && headOk5 && bOk && retractOk5,
         `aExt=${aExt} slime=${slimeOk} head=${headOk5} bMove=${bOk} retract=${retractOk5}`);
+    }
+    // 45h6. R41 压力板供电修复（踩踏切换此前是死代码）+ 强充能隔块传电 + 探测器 3/8 部分碰撞。
+    {
+      const bx = Math.floor(player.pos.x) - 40, bz = Math.floor(player.pos.z) + 74;
+      const y = Math.min(H - 6, heightAt(bx, bz) + 4);
+      const stepRs = (n: number) => { for (let i = 0; i < n; i++) { updateRedstone(1 / 60); updateRedstoneExt(1 / 60); } };
+      resetRedstoneExtRuntime(); resetRedstoneRuntime();
+      const clearArea = () => {
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -2; dy <= 2; dy++) for (let dz = -1; dz <= 1; dz++) setBlock(bx + dx, y + dy, bz + dz, AIR);
+      };
+      clearArea();
+      // 布局：石头(y) 上放压力板(y+1)；石头底面贴一条线(y-1)——板强充能下方块，隔块传电亮线
+      setBlock(bx, y, bz, STONE);
+      setBlock(bx, y + 1, bz, PLATE_STONE);
+      setBlock(bx, y - 1, bz, RS_WIRE);
+      const px0 = player.pos.x, py0 = player.pos.y, pz0 = player.pos.z;
+      // —— 玩家踩上板 → 板 ON → 线亮 15（官方 strong power 隔块不衰减）——
+      player.pos.set(bx + 0.5, y + 1.5, bz + 0.5); player.vel.set(0, 0, 0); player.onGround = false;
+      for (let i = 0; i < 30 && player.pos.y > y + 1.01; i++) physicsStep(1 / 60); // 落到板面
+      stepRs(15);
+      const plateOn = getBlock(bx, y + 1, bz) !== PLATE_STONE && rsSourcePower(getBlock(bx, y + 1, bz)) > 0;
+      const wireLit = getBlock(bx, y - 1, bz) === RS_WIRE_END;
+      // —— 玩家离开 → 板 OFF → 线灭 ——
+      player.pos.set(px0, py0, pz0); player.vel.set(0, 0, 0); player.onGround = false;
+      stepRs(20);
+      const plateOff = getBlock(bx, y + 1, bz) === PLATE_STONE;
+      const wireDark = getBlock(bx, y - 1, bz) === RS_WIRE;
+      clearArea();
+      // —— 探测器 3/8 部分碰撞：玩家落到 ext 顶面高度（渲染盒同高）——
+      setBlock(bx, y, bz, DAYLIGHT_SENSOR);
+      player.pos.set(bx + 0.5, y + 2.5, bz + 0.5); player.vel.set(0, 0, 0); player.onGround = false;
+      for (let i = 0; i < 40; i++) physicsStep(1 / 60);
+      const topOk = player.onGround && Math.abs(player.pos.y - (y + 0.375)) < 1e-6;
+      clearArea();
+      player.pos.set(px0, py0, pz0); player.vel.set(0, 0, 0); player.onGround = false;
+      resetRedstoneExtRuntime(); resetRedstoneRuntime();
+      log('platepower', plateOn && wireLit && plateOff && wireDark && topOk,
+        `on=${plateOn} lit=${wireLit} off=${plateOff} dark=${wireDark} top3of8=${topOk} `);
     }
     // 45j. 红石 IV（D493/497）：唤魔者与恼鬼 —— 尖牙伤害 / 召唤恼鬼 / 恼鬼追击与寿命 / 图腾掉落
     {

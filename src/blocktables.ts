@@ -333,6 +333,13 @@ export const EXT_SOLID: ReadonlySet<number> = new Set([
   SLIME_BLOCK, HONEY_BLOCK, // R40：两者为实心整格（官方 honey 14×15px 碰撞箱按整格近似）
   STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, BEACON_BLOCK,
   ...FAMILY_SOLID_IDS]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
+
+/** R41 ext 方块部分顶面高度（玩家碰撞通道）：探测器官方 3/8 = 0.375（渲染盒 y1=0.375 同高，
+ *  此前整格近似——alignment 边界翻掉）。移动实体（entities isSolid）仍整格，边界保留。 */
+export const EXT_TOP_HEIGHTS: ReadonlyMap<number, number> = new Map([
+  [DAYLIGHT_SENSOR, 0.375], [DAYLIGHT_SENSOR_ON, 0.375],
+  [DAYLIGHT_SENSOR_INV, 0.375], [DAYLIGHT_SENSOR_INV_ON, 0.375],
+]);
 /** 任意轨道（铁轨/充能铁轨/探测铁轨，含通断与形状）。 */
 export const isRailFamily = (t: number): boolean => t >= 590 && t <= 603;
 export const isRail = (t: number): boolean => t >= RAIL_X && t <= RAIL_SW;
@@ -371,12 +378,14 @@ export const isRedstoneDetail = (t: number): boolean =>
   isRedstoneWire(t) || isRedstoneTorch(t) || isLever(t) || isButton(t) || isRepeater(t) || isComparator(t);
 /** 任意红石元件（含灯与铁门）：红石网络重算的遍历范围。 */
 export const isRedstonePart = (t: number): boolean => isRedstoneDetail(t) || isRedstoneLamp(t) || isIronDoor(t) || t === REDSTONE_BLOCK || isTripwireHook(t) || isObserver(t) || isDrail(t)
-  || isDaylightSensor(t) || isTargetBlock(t) || isPiston(t);
+  || isDaylightSensor(t) || isTargetBlock(t) || isPiston(t) || isPlate(t);
 /** 元件自身的强充能等级（0 = 不是电源）。红石火把 15、拉杆开 15、按钮按下 15、红石块 15、
+ *  激活态压力板 15（R41 修复：压力板此前不在电源表也不在网络遍历范围，踩踏切换与供电整体缺失）、
  *  激活态绊线钩 15（官方：钩与依附方块强充能，本项目无强/弱充能区分，边界见日志）。
  *  红石 V（D613）：有输出的阳光探测器 15、被命中的目标方块 15（模拟强度由运行时表另给）。 */
 export const rsSourcePower = (t: number): number =>
   t === RS_TORCH || t === LEVER_ON || t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON || t === REDSTONE_BLOCK || tripwireHookOn(t) || t === OBSERVER_ON || drailOn(t)
+    || t === PLATE_WOOD_ON || t === PLATE_STONE_ON
     || t === DAYLIGHT_SENSOR_ON || t === DAYLIGHT_SENSOR_INV_ON || t === TARGET_BLOCK_ON ? 15 : 0;
 /** 拉杆：关 → 开 / 开 → 关。 */
 export const leverToggled = (t: number): number => (t === LEVER ? LEVER_ON : LEVER);

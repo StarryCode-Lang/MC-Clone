@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { gameRules, EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayCount, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayCount, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, shieldBlocking, starveT, stepAcc, swimAcc } from './config';
-import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, isBed, isFarmland , EXT_SOLID } from './blocks';
+import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, isBed, isFarmland , EXT_SOLID, EXT_TOP_HEIGHTS } from './blocks';
 import { effectAmp, effectRemaining, jumpBoostMultiplier, slownessFactor } from './effects';
 import { updateStats } from './stats';
 import { SPAWN } from './worldgen';
@@ -54,7 +54,12 @@ export const BED_FALL_DAMAGE_FACTOR = 0.5;
 export function blockTopHeight(b: number): number {
   // ext 旁表方块（>255）不在 u8 SOLID 表里，走 EXT_SOLID 判定；否则顶面高度为 0
   // 会让玩家直接穿过粘液块/蜂蜜块/锻造台等所有 ext 实心方块（R40 落地测试捕获）。
-  if (b > 255) return EXT_SOLID.has(b) ? 1 : 0;
+  if (b > 255) {
+    // R41 部分顶面高度：阳光探测器官方 3/8（渲染盒同高）；其余 ext 实心整格
+    const partial = EXT_TOP_HEIGHTS.get(b);
+    if (partial !== undefined) return partial;
+    return EXT_SOLID.has(b) ? 1 : 0;
+  }
   if (SOLID[b] !== 1) return 0;
   return isBed(b) ? BED_TOP_HEIGHT : 1;
 }
