@@ -53,7 +53,7 @@ import { minecartStep } from './rails';
 import { stampWorldgenExt } from './extworldgen';
 import { resetRailsRuntime, updateRails } from './rails';
 import { analogLevelAt, hitTargetBlock, redstoneExtState, resetRedstoneExtRuntime, toggleDaylightSensor, updateRedstoneExt } from './redstone_ext';
-import { DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON, pistonId, pistonExtended, isPistonHead, SLIME_BLOCK, HONEY_BLOCK } from './blocks';
+import { DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON, pistonId, pistonExtended, isPistonHead, isPiston, pistonDir, isStickyPiston, SLIME_BLOCK, HONEY_BLOCK, IT_GLASS_BOTTLE, IT_HONEY_BOTTLE } from './blocks';
 import { closeTrading, countItem, resetTrading, resetVillagerXp, setVillagerXp, tradingExecute, tradingOpenForTest, tradingRestockCheck, tradingState } from './trading';
 import { brewOpenForTest, brewStateSnapshot, closeBrewing, getBrew, resetBrews, updateBrews } from './brew';
 import { findShoreYaw } from './entities';
@@ -1322,9 +1322,35 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 230 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 231 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
+    }
+    // 40b. R41 容器返还：蜂蜜块反向拆解（官方 1 块 + 4 瓶 → 4 蜂蜜瓶，玻璃瓶消耗即返还）。
+    {
+      const prev = slots.slice(), prevSel = selIdx;
+      for (let i = 0; i < 9; i++) slots[i] = null;
+      const bx = Math.floor(player.pos.x) + 2, by = Math.floor(player.pos.y), bz = Math.floor(player.pos.z) + 2;
+      craftTableOpen(bx, by, bz);
+      const book0 = recipeBookState();
+      craftTableUiPut(4, HONEY_BLOCK, 1); // 中心蜂蜜块 + 四角玻璃瓶（shapeless 任意布局均可）
+      craftTableUiPut(1, IT_GLASS_BOTTLE, 1);
+      craftTableUiPut(3, IT_GLASS_BOTTLE, 1);
+      craftTableUiPut(5, IT_GLASS_BOTTLE, 1);
+      craftTableUiPut(7, IT_GLASS_BOTTLE, 1);
+      const st0 = craftTableState();
+      craftTableUiTakeResult();
+      const st1 = craftTableState();
+      const honey = slots.filter(s => s?.type === IT_HONEY_BOTTLE).reduce((a, s) => a + (s?.count ?? 0), 0);
+      const bottles = slots.filter(s => s?.type === IT_GLASS_BOTTLE).reduce((a, s) => a + (s?.count ?? 0), 0);
+      craftTableUiClear();
+      craftTableClose();
+      for (let i = 0; i < 9; i++) slots[i] = prev[i];
+      selectSlot(prevSel); updateHotbar(); updateHeld();
+      // 网格 4 瓶被消耗 → 返还 4 瓶进背包；产物 4 蜂蜜瓶（maxStack=1 → 4 个独立槽）
+      const okContainers = book0.count === 231 && !!st0.result && st0.result.type === IT_HONEY_BOTTLE && st0.result.count === 4
+        && !st1.result && honey === 4 && bottles === 4;
+      log('craftcontainers', okContainers, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} honey=${honey} bottles=${bottles}`);
     }
     // 41. 附魔书（Day3）：书在附魔台附魔 → 变附魔书；铁砧应用附魔书把附魔转移给工具。
     {
@@ -1929,6 +1955,39 @@ export function createAutotest(): (() => Promise<void>) | null {
       resetRedstoneExtRuntime(); resetRedstoneRuntime();
       log('pistonanim', animStarted && dataOk && animSettled && launchOk && carryOk,
         `anim=${animStarted}/${animSettled} data=${dataOk} launch=${launchOk}(vx=${launchVx.toFixed(1)}) carry=${carryOk}`);
+    }
+    // 45h5. R41 活塞推动语义：未伸出活塞可被推（官方 Piston：已伸出活塞与活塞头不可推），
+    // 被推活塞保持朝向/粘性/未伸出态，新位置供能重评估 —— 飞行器的核心前提（observer 时钟闭环为边界）。
+    {
+      const bx = Math.floor(player.pos.x) - 40, bz = Math.floor(player.pos.z) + 68;
+      const y = Math.min(H - 6, heightAt(bx, bz) + 12);
+      const stepRs = (n: number) => { for (let i = 0; i < n; i++) { updateRedstone(1 / 60); updateRedstoneExt(1 / 60); } };
+      resetRedstoneExtRuntime(); resetRedstoneRuntime();
+      const clearArea = () => {
+        for (let dx = -2; dx <= 6; dx++) for (let dy = -1; dy <= 3; dy++) setBlock(bx + dx, y + dy, bz, AIR);
+      };
+      clearArea();
+      // 粘性活塞 A（bx）→ slime（bx+1）→ 未伸出非粘性活塞 B（bx+2）：A 供电伸出推整链
+      setBlock(bx, y, bz, pistonId(0, false, true));
+      setBlock(bx + 1, y, bz, SLIME_BLOCK);
+      setBlock(bx + 2, y, bz, pistonId(0, false, false));
+      setBlock(bx - 1, y, bz, REDSTONE_BLOCK);
+      stepRs(25);
+      const aExt = pistonExtended(getBlock(bx, y, bz));
+      const slimeOk = getBlock(bx + 2, y, bz) === SLIME_BLOCK;
+      const headOk5 = isPistonHead(getBlock(bx + 1, y, bz));
+      const bAt = getBlock(bx + 3, y, bz);
+      const bOk = isPiston(bAt) && !pistonExtended(bAt) && pistonDir(bAt) === 0 && !isStickyPiston(bAt)
+        && getBlock(bx + 2, y, bz) === SLIME_BLOCK; // B 位移 1 格、状态完整保持
+      setBlock(bx - 1, y, bz, AIR);
+      stepRs(25);
+      // A 收回：粘性拉回 slime（bx+2 → bx+1 头格）；B 留在 bx+3（拉回只拉头前一格）
+      const retractOk5 = getBlock(bx + 1, y, bz) === SLIME_BLOCK && getBlock(bx + 3, y, bz) === bAt
+        && !pistonExtended(getBlock(bx, y, bz));
+      clearArea();
+      resetRedstoneExtRuntime(); resetRedstoneRuntime();
+      log('pistonpush', aExt && slimeOk && headOk5 && bOk && retractOk5,
+        `aExt=${aExt} slime=${slimeOk} head=${headOk5} bMove=${bOk} retract=${retractOk5}`);
     }
     // 45j. 红石 IV（D493/497）：唤魔者与恼鬼 —— 尖牙伤害 / 召唤恼鬼 / 恼鬼追击与寿命 / 图腾掉落
     {

@@ -150,6 +150,7 @@ const EXPECTED: Array<[number, number]> = [
   [807, 4], [810, 4], [813, 4], // R39 木板 ×3
   [822, 1], [654, 1], [658, 1], [659, 1], // R39 物品族 ×4（白染料/烟花星/漏斗矿车/TNT 矿车）
   [840, 1], [B.IT_SLIME_BALL, 9], [841, 1], // R40 粘液块/粘液球×9/蜂蜜块 ×3
+  [B.IT_HONEY_BOTTLE, 4], // R41 蜂蜜块反向拆解（容器返还）
   [B.IT_ARMOR_STAND, 1], // R14-A 盔甲架配方
   [B.REDSTONE_BLOCK, 1], [B.IT_REDSTONE, 9], [B.IT_REPEATER, 1], // D433 红石 II
   [B.IT_COMPARATOR, 1], // D434 红石 III
@@ -266,10 +267,20 @@ const EXPECTED: Array<[number, number]> = [
   const hb = RECIPES.filter(r => r.out === 841);
   check(hb.length === 1 && hb[0]!.kind === 'shaped' && hb[0]!.pattern?.join('|') === 'HH|HH'
     && hb[0]!.key?.H === B.IT_HONEY_BOTTLE, '4 蜂蜜瓶 → 1 蜂蜜块（2×2，官方 2×2 网格即可）');
-  check(RECIPES.every(r => !(r.out === B.IT_HONEY_BOTTLE && r.n === 4)),
-    '蜂蜜块反向拆解未收录（蜂蜜瓶 maxStack=1 会溢出，边界见 docs）');
+  // R41 翻转：容器返还通道落地，反向拆解已收录（官方 1 块 + 4 瓶 → 4 蜂蜜瓶，玻璃瓶消耗即返还）
+  const rev = RECIPES.filter(r => r.out === B.IT_HONEY_BOTTLE && r.n === 4);
+  check(rev.length === 1 && rev[0]!.kind === 'shapeless'
+    && rev[0]!.ingredients?.length === 5
+    && rev[0]!.ingredients?.filter(t => t === B.IT_GLASS_BOTTLE).length === 4
+    && rev[0]!.ingredients?.includes(841)
+    && rev[0]!.containers?.length === 1 && rev[0]!.containers?.[0][0] === B.IT_GLASS_BOTTLE && rev[0]!.containers?.[0][1] === 4,
+    '蜂蜜块反向拆解：1 块 + 4 玻璃瓶 → 4 蜂蜜瓶，容器返还 4 玻璃瓶');
+  const cake = RECIPES.filter(r => r.out === B.IT_CAKE);
+  check(cake.length === 1 && cake[0]!.containers?.length === 1
+    && cake[0]!.containers?.[0][0] === B.IT_BUCKET && cake[0]!.containers?.[0][1] === 3,
+    '蛋糕配方容器返还 3 空桶（官方语义，R41 通道）');
 }
-check(RECIPES.length === 230, `recipe count preserved: 230（227 + R40 粘液块/蜂蜜块 ×3） (got ${RECIPES.length})`);
+check(RECIPES.length === 231, `recipe count preserved: 231（227 + R40 ×3 + R41 蜂蜜反向拆解） (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -443,7 +454,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 230, 'recipe book lists every recipe (unlock simplified to all-visible; 227 + R40 ×3)');
+  check(book.count === RECIPES.length && book.count === 231, 'recipe book lists every recipe (unlock simplified to all-visible; 227 + R40 ×3 + R41 ×1)');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');

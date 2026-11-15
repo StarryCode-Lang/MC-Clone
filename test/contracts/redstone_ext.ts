@@ -89,7 +89,9 @@ check(R.pistonImmovable(B.BLOCKS ? 8 : 8) === true, 'bedrock immovable');       
 check(R.pistonImmovable(3) === false, 'stone movable');
 check(R.pistonReplaceable(0) === true, 'air replaceable');
 check(R.pistonReplaceable(3) === false, 'stone not replaceable');
-check(R.pistonImmovable(B.PISTON_BASE) === true, 'piston immovable');
+check(R.pistonImmovable(B.PISTON_BASE) === false, '未伸出活塞可推（R41 官方语义修正）');
+check(R.pistonImmovable(B.pistonId(0, true, false)) === true, '已伸出活塞不可推（官方）');
+check(R.pistonImmovable(B.pistonId(0, true, true)) === true, '已伸出粘性活塞不可推（官方）');
 check(R.pistonImmovable(B.PISTON_HEAD_BASE) === true, 'piston head immovable');
 check(R.PISTON_PUSH_LIMIT === 12, 'push limit = 12（官方 12）');
 

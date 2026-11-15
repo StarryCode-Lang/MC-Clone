@@ -16,7 +16,7 @@
 import {
   AIR, WATER, LAVA, BEDROCK, OBSIDIAN, CHEST, BREWING_STAND, ENCHANTING_TABLE, ANVIL, GRINDSTONE,
   NOTE_BLOCK, JUKEBOX, ITEM_FRAME, TALL_GRASS, DANDELION, POPPY, CANDLE, SUGAR_CANE, SNOW_LAYER,
-  isChest, isFurnace, isHopper, isDispenser, isDropper, isPiston, isPistonHead, isBed, isDoor,
+  isChest, isFurnace, isHopper, isDispenser, isDropper, isPiston, isPistonHead, pistonExtended, isBed, isDoor,
   isCrop, isRedstoneWire, isTripwire, isTripwireHook, isPlate,
   PISTON_DIRS,
 } from './blocktables';
@@ -96,7 +96,9 @@ export function pistonReplaceable(t: number): boolean {
 /** 不可被活塞推动的方块（官方列表的本项目子集：无世界边界/刷怪笼等未实现项）。 */
 export function pistonImmovable(t: number): boolean {
   if (t === BEDROCK || t === OBSIDIAN) return true;
-  if (isPiston(t) || isPistonHead(t)) return true;              // 已伸出的活塞与活塞头
+  // R41 修正（官方 /w/Piston：未伸出的活塞可被推动，已伸出的活塞与活塞头不可推）——
+  // 此前无条件拦截所有活塞，注释与代码不符；被推活塞保持朝向/粘性/伸缩态（ID 原样搬移）。
+  if (isPistonHead(t) || (isPiston(t) && pistonExtended(t))) return true;
   if (isChest(t) || t === CHEST) return true;                   // 方块实体：容器
   if (isFurnace(t) || t === BREWING_STAND || isHopper(t) || isDispenser(t) || isDropper(t)) return true;
   if (t === ENCHANTING_TABLE || t === ANVIL || t === GRINDSTONE || t === NOTE_BLOCK || t === JUKEBOX) return true;

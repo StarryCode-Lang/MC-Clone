@@ -19,7 +19,7 @@
 import { T } from './config';
 import { STATION_RECIPES } from './wonder_r30_station';
 import { FAMILY_RECIPES } from './wonder_r39_families';
-import { BED, CHEST, COBBLE, REDSTONE_BLOCK, RS_TORCH, IT_REPEATER, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, ENCHANTING_TABLE, CRAFTING_TABLE, FURNACE, IT_LAPIS, LAPIS_BLOCK, OBSIDIAN, GOLD_BLOCK, IRON_BLOCK, TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_IRON, SAND, GLASS, IT_LEAD, IT_WONDER_COMPASS, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE, IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D, IT_LEATHER, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DYE_BLUE, DYE_OF_FLOWER, DYE_MIXES, durabilityFor, SUGAR_CANE, MELON, IT_SUGAR, IT_PAPER, IT_MELON_SLICE, PUMPKIN, IT_EGG, IT_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_GOLDEN_CARROT, IT_GUNPOWDER, IT_GLASS_BOTTLE, IT_WATER_BOTTLE, IT_POTION_HEAL, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH, IT_SPLASH_POISON, IT_FLESH, IT_SADDLE, IT_SHIELD, IT_MILK_BUCKET, IT_GAPPLE, IT_APPLE, IT_PAINTING, IT_CROSSBOW, IT_TRIPWIRE_HOOK, IT_FIREWORK_ROCKET, IT_TRIDENT, IT_FLINT_AND_STEEL, IT_ENCH_GOLDEN_APPLE, IT_GOLD_NUGGET, IT_GLISTERING_MELON, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_HIDE, IT_COMPASS, IT_CLOCK, IT_REDSTONE, IT_INK_SAC, IT_DYE_BLACK, TIPPED_OF_SPLASH, IT_ARMOR_STAND, IT_COMPARATOR, QUARTZ, DISPENSER, DROPPER, HOPPER, OBSERVER, RAIL_X, PRAIL_X_OFF, DRAIL_X_OFF, PLATE_STONE, IT_MINECART, GLASS_PANE, IRON_BARS, LANTERN, IT_COOKIE, IT_ENDER_EYE, IT_PEARL, IT_BLAZE_POWDER, IT_WITHER_TALISMAN, IT_NETHER_STAR, IT_SKULL_WITHER, BEACON_BLOCK, SLIME_BLOCK, HONEY_BLOCK, IT_HONEY_BOTTLE, IT_ANCIENT_DEBRIS, IT_NETHERITE_SCRAP, IT_NETHERITE_INGOT, IT_SWORD_N, IT_PICK_N, IT_AXE_N, IT_SHOVEL_N, IT_HOE_N, IT_HELMET_N, IT_CHESTPLATE_N, IT_LEGGINGS_N, IT_BOOTS_N, IT_HOE_W, IT_DIAMOND_BOOTS, DAYLIGHT_SENSOR, TARGET_BLOCK, PISTON_BASE, STICKY_PISTON_BASE, IT_SLIME_BALL, SMITHING_TABLE } from './blocks';
+import { BED, CHEST, COBBLE, REDSTONE_BLOCK, RS_TORCH, IT_REPEATER, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, ENCHANTING_TABLE, CRAFTING_TABLE, FURNACE, IT_LAPIS, LAPIS_BLOCK, OBSIDIAN, GOLD_BLOCK, IRON_BLOCK, TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_IRON, SAND, GLASS, IT_LEAD, IT_WONDER_COMPASS, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE, IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D, IT_LEATHER, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DYE_BLUE, DYE_OF_FLOWER, DYE_MIXES, durabilityFor, SUGAR_CANE, MELON, IT_SUGAR, IT_PAPER, IT_MELON_SLICE, PUMPKIN, IT_EGG, IT_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_GOLDEN_CARROT, IT_GUNPOWDER, IT_GLASS_BOTTLE, IT_WATER_BOTTLE, IT_POTION_HEAL, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH, IT_SPLASH_POISON, IT_FLESH, IT_SADDLE, IT_SHIELD, IT_MILK_BUCKET, IT_BUCKET, IT_GAPPLE, IT_APPLE, IT_PAINTING, IT_CROSSBOW, IT_TRIPWIRE_HOOK, IT_FIREWORK_ROCKET, IT_TRIDENT, IT_FLINT_AND_STEEL, IT_ENCH_GOLDEN_APPLE, IT_GOLD_NUGGET, IT_GLISTERING_MELON, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_HIDE, IT_COMPASS, IT_CLOCK, IT_REDSTONE, IT_INK_SAC, IT_DYE_BLACK, TIPPED_OF_SPLASH, IT_ARMOR_STAND, IT_COMPARATOR, QUARTZ, DISPENSER, DROPPER, HOPPER, OBSERVER, RAIL_X, PRAIL_X_OFF, DRAIL_X_OFF, PLATE_STONE, IT_MINECART, GLASS_PANE, IRON_BARS, LANTERN, IT_COOKIE, IT_ENDER_EYE, IT_PEARL, IT_BLAZE_POWDER, IT_WITHER_TALISMAN, IT_NETHER_STAR, IT_SKULL_WITHER, BEACON_BLOCK, SLIME_BLOCK, HONEY_BLOCK, IT_HONEY_BOTTLE, IT_ANCIENT_DEBRIS, IT_NETHERITE_SCRAP, IT_NETHERITE_INGOT, IT_SWORD_N, IT_PICK_N, IT_AXE_N, IT_SHOVEL_N, IT_HOE_N, IT_HELMET_N, IT_CHESTPLATE_N, IT_LEGGINGS_N, IT_BOOTS_N, IT_HOE_W, IT_DIAMOND_BOOTS, DAYLIGHT_SENSOR, TARGET_BLOCK, PISTON_BASE, STICKY_PISTON_BASE, IT_SLIME_BALL, SMITHING_TABLE } from './blocks';
 import { DYE_OF_COLOR, SHEEP_COLORS, WOOL_OF_COLOR } from './mobrules';
 import { achvCraft } from './achievements';
 import { bumpStat } from './stats';
@@ -57,6 +57,9 @@ export interface Recipe {
   key?: Record<string, number>;
   /** shapeless：材料类型多重集合（已排序，顺序无关）。 */
   ingredients?: number[];
+  /** R41 容器返还（官方 Cake → 3 空桶 / Honey Block → 4 玻璃瓶语义）：
+   *  每次合成后按清单返还「空容器」到背包（形状不变，材料消耗照常）。 */
+  containers?: ReadonlyArray<RecipeCost>;
 }
 
 /** shaped 配方构造：由图案推导 cost / result，保证三种表达永不脱节。 */
@@ -76,14 +79,15 @@ function shaped(pattern: string[], key: Record<string, number>, out: number, n =
     cost: [...cost.entries()].sort((a, b) => a[0] - b[0]),
   };
 }
-/** shapeless 配方构造：ingredients 为多重集合（顺序无关），产出 n 个 out。 */
-function shapeless(ingredients: number[], out: number, n: number): Recipe {
+/** shapeless 配方构造：ingredients 为多重集合（顺序无关），产出 n 个 out；containers 为容器返还清单。 */
+function shapeless(ingredients: number[], out: number, n: number, containers?: ReadonlyArray<RecipeCost>): Recipe {
   const cost = new Map<number, number>();
   for (const t of ingredients) cost.set(t, (cost.get(t) ?? 0) + 1);
   return {
     kind: 'shapeless', ingredients: [...ingredients].sort((a, b) => a - b), out, n,
     result: { type: out, count: n },
     cost: [...cost.entries()].sort((a, b) => a[0] - b[0]),
+    containers,
   };
 }
 
@@ -112,7 +116,7 @@ export const RECIPES: Recipe[] = [
   shaped(['WWW'], { W: IT_WHEAT }, IT_BREAD),                                            // 面包：小麦一横排
   // —— 食物深度（Day22；D74 起奶桶上线：蛋糕改回官方配方 牛奶×3；金胡萝卜官方金粒 → 金锭，边界保留）——
   shapeless([PUMPKIN, IT_SUGAR, IT_EGG], IT_PUMPKIN_PIE, 1),                             // 南瓜派：南瓜+糖+蛋
-  shapeless([IT_WHEAT, IT_WHEAT, IT_WHEAT, IT_SUGAR, IT_MILK_BUCKET, IT_MILK_BUCKET, IT_MILK_BUCKET], IT_CAKE, 1), // 蛋糕（官方小麦×3+糖+牛奶×3；官方返还空桶，本项目合成无容器返还，边界）
+  shapeless([IT_WHEAT, IT_WHEAT, IT_WHEAT, IT_SUGAR, IT_MILK_BUCKET, IT_MILK_BUCKET, IT_MILK_BUCKET], IT_CAKE, 1, [[IT_BUCKET, 3]]), // 蛋糕（官方小麦×3+糖+牛奶×3，返还 3 空桶——R41 容器返还通道）
   // 金胡萝卜（D115 官方化：金粒×8 环绕胡萝卜）/ 金粒链 / 闪烁西瓜片（官方 Glistering Melon）
   shaped(['GGG', 'GCG', 'GGG'], { G: IT_GOLD_NUGGET, C: IT_CARROT }, IT_GOLDEN_CARROT, 1),
   shapeless([IT_GOLD_INGOT], IT_GOLD_NUGGET, 9),       // 金锭 → 9 金粒（官方）
@@ -225,11 +229,11 @@ export const RECIPES: Recipe[] = [
   shapeless([PISTON_BASE, IT_SLIME_BALL], STICKY_PISTON_BASE, 1),                          // 粘性活塞（官方无序）
   // R40 粘液块 / 蜂蜜块（官方 /w/Slime_Block、/w/Honey_Block 的 Crafting 表）：
   //   9 粘液球 → 1 粘液块（3×3）、1 粘液块 → 9 粘液球、4 蜂蜜瓶 → 1 蜂蜜块（2×2，2×2 网格即可）。
-  //   官方另有「1 蜂蜜块 + 4 玻璃瓶 → 4 蜂蜜瓶」需 3×3 且空瓶留在网格；本项目蜂蜜瓶 maxStack=1、
-  //   合成无容器返还通道，故不收录反向拆解（边界见 docs/minecraft-alignment.md）。
+  //   官方另有「1 蜂蜜块 + 4 玻璃瓶 → 4 蜂蜜瓶」——R41 容器返还通道落地后收录（玻璃瓶消耗即返还，maxStack=1 逐格放置）。
   shaped(['SSS', 'SSS', 'SSS'], { S: IT_SLIME_BALL }, SLIME_BLOCK, 1),
   shapeless([SLIME_BLOCK], IT_SLIME_BALL, 9),
   shaped(['HH', 'HH'], { H: IT_HONEY_BOTTLE }, HONEY_BLOCK, 1),
+  shapeless([HONEY_BLOCK, IT_GLASS_BOTTLE, IT_GLASS_BOTTLE, IT_GLASS_BOTTLE, IT_GLASS_BOTTLE], IT_HONEY_BOTTLE, 4, [[IT_GLASS_BOTTLE, 4]]), // 蜂蜜块反向拆解（R41：官方 1 块 + 4 瓶 → 4 蜂蜜瓶，玻璃瓶消耗即返还）
   shaped(['P', 'S', 'S'], { P: PLANKS, S: IT_STICK }, IT_SHOVEL_W),                      // 木锹
   shaped(['C', 'S', 'S'], { C: COBBLE, S: IT_STICK }, IT_SHOVEL_S),                      // 石锹
   shaped(['G', 'S', 'S'], { G: IT_GOLD_INGOT, S: IT_STICK }, IT_SHOVEL_G),               // 金锹
@@ -543,16 +547,33 @@ function takeResult(shift = false) {
   let times = 1;
   if (shift) {
     const byRoom = Math.floor(capacityFor(slots, m.out.type) / n);
-    times = Math.min(countCraftable(grid3, SHIFT_CRAFT_LIMIT), byRoom);
+    // R41 容器返还：Shift 连续合成的次数还受「返还容器放得下」截断
+    let byContainers = Infinity;
+    if (m.recipe.containers) {
+      for (const [ct, cc] of m.recipe.containers) byContainers = Math.min(byContainers, Math.floor(capacityFor(slots, ct) / cc));
+    }
+    times = Math.min(countCraftable(grid3, SHIFT_CRAFT_LIMIT), byRoom, byContainers);
     if (times <= 0) { showToast(T('craftNo')); return; }
   } else {
     if (capacityFor(slots, m.out.type) < n) { showToast(T('craftNo')); return; } // 背包放不下：结果留在格里
+    if (m.recipe.containers) {
+      for (const [ct, cc] of m.recipe.containers) {
+        if (capacityFor(slots, ct) < cc) { showToast(T('craftNo')); return; } // 容器放不下：整体不合成
+      }
+    }
   }
+  for (let k = 0; k < times; k++) consumeGridOnce(grid3); // R41 改序：先消耗（腾出产物与容器的共用空间）
   for (let k = 0; k < times; k++) {
     // 逐次放产物：工具/护甲（maxStack 1）每次 1 件进空格（耐久对象保留）；可堆叠自动合并/分堆
     if (!invGrid.returnStackToHotbar(freshOutput(m.out.type, n))) return; // 容量已预检，防御性兜底
   }
-  for (let k = 0; k < times; k++) consumeGridOnce(grid3); // 每格消耗 1 件（消耗正确性由 consumeGridOnce 保证）
+  // R41 容器返还（官方 /w/Cake 3 空桶、/w/Honey_Block 反向拆解 4 玻璃瓶）；
+  // addStackAtomic 按 maxStack 自动分堆（奶桶 maxStack=1 → 逐格独立放置）。
+  if (m.recipe.containers) {
+    for (const [ct, cc] of m.recipe.containers) {
+      if (!invGrid.returnStackToHotbar({ type: ct, count: cc * times })) return; // 预检已保证
+    }
+  }
   achvCraft(m.out.type); // 成就（Day17）：工作台/石镐/熔炉
   bumpStat('crafted', times); // 统计（D41）
   showToast(T('craftMake').replace('{0}', nameOf(m.out.type)) + (times > 1 ? ' ×' + times : ''));
