@@ -32,7 +32,12 @@ import {
   daylightLevel, daylightInvertedLevel, targetLevelFromHit, pistonPlan, stickyPullTarget,
   pistonReplaceable, pistonImmovable,
 } from './redstone_ext_rules';
-import { stickyGroupPlan } from './sticky_rules';
+import { stickyGroupPlan, pistonEntityEffect } from './sticky_rules';
+import {
+  beginAnim, animCellPosition, animCellKeys, animDone, headAnimCell,
+  type PistonAnimCell, type PistonAnimJob,
+} from './piston_anim';
+import { player } from './player';
 
 export const redstoneExtStats = { sensors: 0, targets: 0, pistons: 0, extends: 0, retracts: 0, blocked: 0, pulses: 0 };
 (globalThis as { __mcRedstoneExt?: unknown }).__mcRedstoneExt = redstoneExtStats;
@@ -139,6 +144,11 @@ function blockGeoFor(t: number): THREE.BufferGeometry | null {
   return null;
 }
 
+/** 动画临时网格的几何：ext 专用几何优先，普通方块按 BLOCKS tiles 出盒体。 */
+function geoForAnim(t: number): THREE.BufferGeometry | null {
+  return blockGeoFor(t) ?? (BLOCKS[t]?.tiles ? boxGeo(BLOCKS[t].tiles as unknown as FaceTiles) : null);
+}
+
 function acquire(key: string, geo: THREE.BufferGeometry, x: number, y: number, z: number): THREE.Mesh {
   const m = pool.pop() ?? new THREE.Mesh(geo, matFurniture);
   m.geometry = geo;
@@ -179,6 +189,9 @@ const sensorLevels = new Map<string, number>();
 const targetPulses = new Map<string, { level: number; due: number }>();
 /** 活塞待执行动作（延迟 0.1s，官方 2 游戏刻）。 */
 const pistonQueue = new Map<string, { powered: boolean; due: number }>();
+/** R41 活塞移动动画（渲染层）：数据已瞬时写入，动画期间由临时网格按线性插值接管视觉。 */
+interface AnimTrack { job: PistonAnimJob; keys: string[]; items: Array<{ i: number; mesh: THREE.Mesh }> }
+const animJobs: AnimTrack[] = [];
 /** 时钟（秒）。 */
 let clock = 0;
 let sweepT = 0;
@@ -271,9 +284,83 @@ function updateTargets(): void {
   redstoneExtStats.targets = targetPulses.size;
 }
 
+/** 摘除一组格子键上的正式网格（动画接管期间不显示旧位置/旧状态）。 */
+function releaseMeshesAt(keys: Iterable<string>): void {
+  for (const k of keys) {
+    const m = meshes.get(k);
+    if (!m) continue;
+    scene.remove(m);
+    m.geometry.dispose();
+    pool.push(m);
+    meshes.delete(k);
+    meshTypes.delete(k);
+  }
+}
+
+/** 立即完结一个动画（网格归还池，格子交还正式对账）。 */
+function finishAnim(idx: number): void {
+  const track = animJobs[idx];
+  for (const it of track.items) { scene.remove(it.mesh); it.mesh.geometry.dispose(); pool.push(it.mesh); }
+  animJobs.splice(idx, 1);
+}
+
+/** R41：登记活塞移动动画并摘除动画格的正式网格。
+ *  与既有动画格子重叠时立即完结旧动画（其格子交还正式对账，避免双重接管）。 */
+function startPistonAnim(cells: PistonAnimCell[]): void {
+  const job = beginAnim(cells, clock);
+  if (!job) return;
+  const keys = animCellKeys(job);
+  for (let i = animJobs.length - 1; i >= 0; i--) {
+    if (animJobs[i].keys.some(k => keys.includes(k))) finishAnim(i);
+  }
+  releaseMeshesAt(keys);
+  const items: AnimTrack['items'] = [];
+  for (let i = 0; i < job.cells.length; i++) {
+    const geo = geoForAnim(job.cells[i].t);
+    if (!geo) continue;
+    const m = pool.pop() ?? new THREE.Mesh(geo, matFurniture);
+    m.geometry = geo;
+    const [fx, fy, fz] = animCellPosition(job, clock, i);
+    m.position.set(fx + 0.5, fy, fz + 0.5);
+    m.renderOrder = 2;
+    m.frustumCulled = false;
+    scene.add(m);
+    applyLight(geo, job.cells[i].from[0], job.cells[i].from[1], job.cells[i].from[2]);
+    items.push({ i, mesh: m });
+  }
+  animJobs.push({ job, keys, items });
+}
+
+/** 每帧推进动画网格；返回「本帧有动画自然完结」——完结后下一帧立刻做渲染对账补上正式网格。 */
+function updateAnims(): boolean {
+  let finished = false;
+  for (let i = animJobs.length - 1; i >= 0; i--) {
+    const track = animJobs[i];
+    if (animDone(track.job, clock)) { finishAnim(i); finished = true; continue; }
+    for (const it of track.items) {
+      const [fx, fy, fz] = animCellPosition(track.job, clock, it.i);
+      it.mesh.position.set(fx + 0.5, fy, fz + 0.5);
+    }
+  }
+  return finished;
+}
+
+/** R41：活塞移动对玩家的效果（官方：粘液块推入实体格 → 沿方向弹射 20 格/秒；
+ *  站在被移块顶部 → 随块平移；纯规则在 sticky_rules.pistonEntityEffect）。 */
+function applyEntityEffect(
+  moves: ReadonlyArray<{ from: readonly [number, number, number]; to: readonly [number, number, number]; t: number }>,
+  dir: number,
+): void {
+  const bx = Math.floor(player.pos.x), by = Math.floor(player.pos.y + 0.4), bz = Math.floor(player.pos.z);
+  const eff = pistonEntityEffect(moves, dir, [[bx, by, bz], [bx, by + 1, bz]], [bx, Math.floor(player.pos.y - 0.1), bz]);
+  if (eff.launch) { player.vel.x += eff.dx; player.vel.y += eff.dy; player.vel.z += eff.dz; }
+  else if (eff.carry) { player.pos.x += eff.dx; player.pos.y += eff.dy; player.pos.z += eff.dz; }
+}
+
 /** 活塞伸出：先规划（任一格不可推则整体不伸出），再从远端向近端搬方块，最后放头。
  *  R40：直线链含粘液/蜂蜜块时改用「粘性组」规划（官方：整组 2×2×2 可由单活塞推动，
- *  slime↔honey 不粘连、带釉陶瓦忽略、12 格上限、不可移动方块阻挡则整体拒绝）。 */
+ *  slime↔honey 不粘连、带釉陶瓦忽略、12 格上限、不可移动方块阻挡则整体拒绝）。
+ *  R41：数据瞬时写入不变，视觉由移动动画接管（u8 方块的区块网格不受 ext 动画层管辖）。 */
 function extendPiston(x: number, y: number, z: number, t: number): void {
   const dir = pistonDir(t);
   const [dx, dy, dz] = PISTON_DIRS[dir] ?? PISTON_DIRS[0];
@@ -288,6 +375,8 @@ function extendPiston(x: number, y: number, z: number, t: number): void {
     setBlock(x, y, z, pistonId(dir, true, isStickyPiston(t)));
     redstoneExtStats.extends++;
     markSaveDirty();
+    startPistonAnim([...gp.moves, headAnimCell([x, y, z], dir, pistonHeadId(dir), false)]);
+    applyEntityEffect(gp.moves, dir);
     return;
   }
   const plan = pistonPlan(getBlock, x, y, z, dir, H);
@@ -301,13 +390,17 @@ function extendPiston(x: number, y: number, z: number, t: number): void {
   setBlock(x, y, z, pistonId(dir, true, isStickyPiston(t)));
   redstoneExtStats.extends++;
   markSaveDirty();
+  startPistonAnim([...plan.chain, headAnimCell([x, y, z], dir, pistonHeadId(dir), false)]);
+  applyEntityEffect(plan.chain, dir);
 }
 
-/** 活塞收回：去头；粘性活塞把前方一格拉回。 */
+/** 活塞收回：去头；粘性活塞把前方一格拉回。
+ *  R41：头缩回体格的动画 + 粘性拉回方块随头缩回；收回为「拉」语义，不弹射（官方一致）。 */
 function retractPiston(x: number, y: number, z: number, t: number): void {
   const dir = pistonDir(t);
   const [dx, dy, dz] = PISTON_DIRS[dir] ?? PISTON_DIRS[0];
   const hx = x + dx, hy = y + dy, hz = z + dz;
+  const cells: PistonAnimCell[] = [headAnimCell([x, y, z], dir, pistonHeadId(dir), true)];
   if (isPistonHead(getBlock(hx, hy, hz))) {
     if (isStickyPiston(t)) {
       const pull = stickyPullTarget(getBlock, x, y, z, dir);
@@ -317,6 +410,10 @@ function retractPiston(x: number, y: number, z: number, t: number): void {
         setBlock(x, y, z, pistonId(dir, false, true));
         redstoneExtStats.retracts++;
         markSaveDirty();
+        // 拉回方块随头缩回一格（到原头格）；顶部实体随块移动（carry，无弹射）
+        cells.push({ from: pull.from, to: [hx, hy, hz], t: pull.t });
+        startPistonAnim(cells);
+        applyEntityEffect([{ from: pull.from, to: [hx, hy, hz], t: pull.t }], dir);
         return;
       }
     }
@@ -325,6 +422,7 @@ function retractPiston(x: number, y: number, z: number, t: number): void {
   setBlock(x, y, z, pistonId(dir, false, isStickyPiston(t)));
   redstoneExtStats.retracts++;
   markSaveDirty();
+  startPistonAnim(cells);
 }
 
 function updatePistons(): void {
@@ -347,6 +445,9 @@ function syncSweep(): void {
   const want = new Set<string>();
   const repairs: Array<[number, number, number, number]> = [];
   let pistons = 0;
+  // R41：动画接管期的格子跳过对账（动画完结帧会把 sweepT 归零立即补上正式网格）
+  const animLock = new Set<string>();
+  for (const track of animJobs) for (const k of track.keys) animLock.add(k);
   for (const c of chunks.values()) {
     const ex = c.ext;
     if (!ex) continue;
@@ -355,6 +456,7 @@ function syncSweep(): void {
       const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
       const wx = c.cx * 16 + lx, wz = c.cz * 16 + lz;
       const k = cellKey(wx, y, wz);
+      if (animLock.has(k)) continue;
       if (isPiston(t)) {
         pistons++;
         // 自愈：活塞头被挖掉/被替换 → 活塞回到未伸出态（否则永远卡在伸出）
@@ -394,13 +496,14 @@ function syncSweep(): void {
   for (const [x, y, z, t] of repairs) setBlock(x, y, z, pistonId(pistonDir(t), false, isStickyPiston(t)));
 }
 
-/** 每帧推进（暂停时不调用）：计时 → 状态机 → 0.25s 渲染对账。 */
+/** 每帧推进（暂停时不调用）：动画 → 计时 → 状态机 → 0.25s 渲染对账（动画完结帧立即对账）。 */
 export function updateRedstoneExt(dt: number): void {
   clock += dt;
+  const animsSettled = updateAnims();
   updateTargets();
   updatePistons();
   sweepT -= dt;
-  if (sweepT > 0) return;
+  if (sweepT > 0 && !animsSettled) return;
   sweepT = SWEEP_SECONDS;
   updateSensors();
   syncSweep();
@@ -409,6 +512,7 @@ export function updateRedstoneExt(dt: number): void {
 /** 测试隔离：清空渲染池与运行时表（不影响世界数据）。 */
 export function resetRedstoneExtRuntime(): void {
   releaseAll();
+  while (animJobs.length) finishAnim(animJobs.length - 1);
   sensorLevels.clear();
   targetPulses.clear();
   pistonQueue.clear();
@@ -418,7 +522,7 @@ export function resetRedstoneExtRuntime(): void {
 
 /** 诊断：当前渲染网格数与状态表规模。 */
 export function redstoneExtState() {
-  return { meshes: meshes.size, sensors: sensorLevels.size, targets: targetPulses.size, queued: pistonQueue.size };
+  return { meshes: meshes.size, sensors: sensorLevels.size, targets: targetPulses.size, queued: pistonQueue.size, anims: animJobs.length };
 }
 
 /* 供 redstone.ts 经 globalThis 钩子调用（避免 redstone → redstone_ext → render 的直连 import

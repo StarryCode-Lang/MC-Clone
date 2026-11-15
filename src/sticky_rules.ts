@@ -194,6 +194,49 @@ export function slimeBounceVelocity(incident: number, sneaking: boolean): number
 /** 蜂蜜块侧面滑落：下行速度上限（官方「慢速下滑、不受摔伤」；本项目取 2 格/秒近似）。 */
 export const HONEY_SLIDE_MAX_FALL = 2;
 
+/* ============================================================
+   R41（2026-11-15）活塞移动对实体的效果
+   官方 /w/Slime_Block：活塞推动粘液块时，被推入实体所在格 → 实体沿推动方向弹射
+   初速 20 格/秒；粘液/蜂蜜块移动时，站在其顶部的实体随块移动（不弹射）。
+   收回（粘性拉回）对顶部实体同样随块移动，不弹射（官方收回为「拉」语义）。
+============================================================ */
+/** 官方弹射初速 20 格/秒（本项目 GRAVITY=32，弹射 ≈ 6.25 格抬升）。 */
+export const SLIME_LAUNCH_SPEED = 20;
+
+export interface PistonEntityEffect {
+  /** 弹射（速度增量，格/秒）——优先于随块移动。 */
+  launch: boolean;
+  /** 顶部随块移动（位置增量 = 方块位移向量）。 */
+  carry: boolean;
+  dx: number; dy: number; dz: number;
+}
+
+const NO_EFFECT: PistonEntityEffect = { launch: false, carry: false, dx: 0, dy: 0, dz: 0 };
+
+/** 活塞移动对玩家的效果（纯函数，redstone_ext 运行时与 node 契约共用）。
+ *  - launch：任一 slime 方块的「目标格」落入玩家身体占据格 → 沿推动方向 +20 格/秒。
+ *  - carry：否则玩家脚下方块恰是某次移动的「源格」→ 玩家位置随块平移 1 格。
+ *  身体格由调用方给（脚部 + 头部两格），脚下方块 y-0.1 由调用方取整。 */
+export function pistonEntityEffect(
+  moves: ReadonlyArray<StickyMove>, dir: number,
+  bodyCells: ReadonlyArray<Cell>, standCell: Cell | null,
+): PistonEntityEffect {
+  const [dx, dy, dz] = PISTON_DIRS[dir & 7] ?? PISTON_DIRS[0];
+  const eq = (a: Cell, b: Cell) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+  for (const mv of moves) {
+    if (mv.t !== SLIME_BLOCK) continue;
+    for (const b of bodyCells) {
+      if (eq(mv.to, b)) return { launch: true, carry: false, dx: dx * SLIME_LAUNCH_SPEED, dy: dy * SLIME_LAUNCH_SPEED, dz: dz * SLIME_LAUNCH_SPEED };
+    }
+  }
+  if (standCell) {
+    for (const mv of moves) {
+      if (eq(mv.from, standCell)) return { launch: false, carry: true, dx: mv.to[0] - mv.from[0], dy: mv.to[1] - mv.from[1], dz: mv.to[2] - mv.from[2] };
+    }
+  }
+  return NO_EFFECT;
+}
+
 /* player.ts 经 globalThis 钩子消费本模块（避免 player → sticky_rules 的新增 import
  * 打断 test/contracts 的 STUB_SOURCE 硬拷贝桩；同 chest / minecart / piston 的既有约定）。 */
 export interface StickyRulesHook {

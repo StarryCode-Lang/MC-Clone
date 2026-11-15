@@ -38,6 +38,7 @@ const parallelSteps = [
   ['R39f 生物族契约', 'node', ['test/contracts/r39f_creatures.ts']],
   ['R39 manifest 总验收', 'node', ['test/contracts/r39_manifest.ts']],
   ['R40 粘液块/蜂蜜块契约', 'node', ['test/contracts/r40_sticky.ts']],
+  ['R41 活塞动画/实体推挤契约', 'node', ['test/contracts/r41_piston_anim.ts']],
   ['附魔深测契约（Day3）', 'node', ['test/contracts/enchant_deep.ts']],
   ['合成网格契约（Day4）', 'node', ['test/contracts/crafting_grid.ts']],
   ['经验球契约（Day5）', 'node', ['test/contracts/orbs.ts']],

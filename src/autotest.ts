@@ -52,7 +52,7 @@ import { registerObserver, updateObservers } from './observer';
 import { minecartStep } from './rails';
 import { stampWorldgenExt } from './extworldgen';
 import { resetRailsRuntime, updateRails } from './rails';
-import { analogLevelAt, hitTargetBlock, resetRedstoneExtRuntime, toggleDaylightSensor, updateRedstoneExt } from './redstone_ext';
+import { analogLevelAt, hitTargetBlock, redstoneExtState, resetRedstoneExtRuntime, toggleDaylightSensor, updateRedstoneExt } from './redstone_ext';
 import { DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON, pistonId, pistonExtended, isPistonHead, SLIME_BLOCK, HONEY_BLOCK } from './blocks';
 import { closeTrading, countItem, resetTrading, resetVillagerXp, setVillagerXp, tradingExecute, tradingOpenForTest, tradingRestockCheck, tradingState } from './trading';
 import { brewOpenForTest, brewStateSnapshot, closeBrewing, getBrew, resetBrews, updateBrews } from './brew';
@@ -1882,6 +1882,53 @@ export function createAutotest(): (() => Promise<void>) | null {
       resetRedstoneExtRuntime(); resetRedstoneRuntime();
       log('sticky', groupOk && headOk2 && noStick && slimeSafe && honeyMitigated && walkOk && jumpOk,
         `group=${groupOk}/${headOk2} noStick=${noStick} slime=${slimeSafe}(vy=${slimeVy.toFixed(1)}) honey=${honeyMitigated}(-${(20 - honeyHp).toFixed(1)}hp) walk=${walkOk} jump=${jumpOk}`);
+    }
+    // 45h4. R41 活塞移动动画 + 实体推挤：动画登记/完结、slime 推入弹射 20 格/秒、honey 顶部随块。
+    {
+      const bx = Math.floor(player.pos.x) - 40, bz = Math.floor(player.pos.z) + 62;
+      const y = Math.min(H - 6, heightAt(bx, bz) + 12);
+      const stepRs = (n: number) => { for (let i = 0; i < n; i++) { updateRedstone(1 / 60); updateRedstoneExt(1 / 60); } };
+      resetRedstoneExtRuntime(); resetRedstoneRuntime();
+      const clearArea = () => {
+        for (let dx = -2; dx <= 5; dx++) for (let dy = -1; dy <= 3; dy++) setBlock(bx + dx, y + dy, bz, AIR);
+      };
+      const px0 = player.pos.x, py0 = player.pos.y, pz0 = player.pos.z;
+      // —— 动画生命周期：伸出后 anims=1，0.1s 动画时长后归零（数据路径与 R40 一致）——
+      clearArea();
+      setBlock(bx, y, bz, pistonId(0, false, false));
+      setBlock(bx + 1, y, bz, SLIME_BLOCK);
+      setBlock(bx - 1, y, bz, REDSTONE_BLOCK);
+      stepRs(8); // 0.133s：0.1s 队列延迟已过、动画进行中（0.1s 动画未到）
+      const animStarted = redstoneExtState().anims > 0;
+      const dataOk = getBlock(bx + 2, y, bz) === SLIME_BLOCK; // 数据瞬时写入（动画不改变逻辑）
+      stepRs(20); // 总 0.46s > 0.1s 队列 + 0.1s 动画
+      const animSettled = redstoneExtState().anims === 0;
+      setBlock(bx - 1, y, bz, AIR); stepRs(30);
+      // —— 弹射：slime 被推入玩家身体格 → vel.x ≈ +20（官方 20 格/秒）——
+      clearArea();
+      setBlock(bx, y, bz, pistonId(0, false, false));
+      setBlock(bx + 1, y, bz, SLIME_BLOCK);
+      setBlock(bx - 1, y, bz, REDSTONE_BLOCK);
+      player.pos.set(bx + 2.5, y + 0.5, bz + 0.5); player.vel.set(0, 0, 0); player.onGround = false;
+      stepRs(25);
+      const launchVx = player.vel.x;
+      const launchOk = player.vel.x > 15 && player.vel.x < 25 && player.vel.y === 0 && player.vel.z === 0;
+      setBlock(bx - 1, y, bz, AIR); stepRs(30);
+      // —— 随块：玩家站在 honey 顶部 → 位置随块 +1 格（不获得速度）——
+      clearArea();
+      setBlock(bx, y, bz, pistonId(0, false, false));
+      setBlock(bx + 1, y, bz, HONEY_BLOCK);
+      setBlock(bx - 1, y, bz, REDSTONE_BLOCK);
+      player.pos.set(bx + 1.5, y + 1.02, bz + 0.5); player.vel.set(0, 0, 0);
+      const preX = player.pos.x;
+      stepRs(25);
+      const carryOk = Math.abs(player.pos.x - preX - 1) < 1e-6 && Math.abs(player.vel.x) < 1e-6;
+      // 清理
+      player.pos.set(px0, py0, pz0); player.vel.set(0, 0, 0); player.onGround = false;
+      clearArea();
+      resetRedstoneExtRuntime(); resetRedstoneRuntime();
+      log('pistonanim', animStarted && dataOk && animSettled && launchOk && carryOk,
+        `anim=${animStarted}/${animSettled} data=${dataOk} launch=${launchOk}(vx=${launchVx.toFixed(1)}) carry=${carryOk}`);
     }
     // 45j. 红石 IV（D493/497）：唤魔者与恼鬼 —— 尖牙伤害 / 召唤恼鬼 / 恼鬼追击与寿命 / 图腾掉落
     {
