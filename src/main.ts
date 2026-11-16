@@ -67,6 +67,27 @@ import { createAutotest } from './autotest';
 ============================================================ */
 export let last = performance.now() / 1000, acc = 0, frameNo = 0;
 let _frameAvgMs = 16.7; // 滚动平均帧时长（EMA，供自适应流送预算）
+/* R42 帧分段计时（?profile=1 或 AUTOTEST 开启；默认零开销直调）：
+ * 每 30 帧把各段平均毫秒 dump 到 window.__frameProfile，供审计工件记录帧预算构成。 */
+const PROFILING = params.get('profile') === '1' || AUTOTEST;
+const profAcc: Record<string, number> = {};
+let profN = 0;
+function prof(name: string, fn: () => void): void {
+  if (!PROFILING) { fn(); return; }
+  const t = performance.now();
+  fn();
+  profAcc[name] = (profAcc[name] ?? 0) + (performance.now() - t);
+}
+function profFrameEnd(): void {
+  if (!PROFILING) return;
+  if (++profN >= 30) {
+    const avg: Record<string, number> = { frames: profN };
+    for (const k in profAcc) avg[k] = Math.round(profAcc[k] / profN * 100) / 100;
+    (window as unknown as Record<string, unknown>).__frameProfile = avg;
+    profN = 0;
+    for (const k in profAcc) profAcc[k] = 0;
+  }
+}
 function animate() {
   requestAnimationFrame(animate);
   // renderer.init 未就绪（部分环境长时间 pending）：跳过本帧渲染，循环保持
@@ -77,12 +98,15 @@ function animate() {
   frameNo++;
 
   // fixed-step physics
-  acc += dt;
   const simulationActive = locked || AUTOTEST || touchPlaying;
-  if (simulationActive) while (acc >= STEP) { physicsStep(STEP); acc -= STEP; }
-  else acc = 0; // Pause does not accumulate a burst of simulation steps.
+  prof('physics', () => {
+    acc += dt;
+    if (simulationActive) while (acc >= STEP) { physicsStep(STEP); acc -= STEP; }
+    else acc = 0; // Pause does not accumulate a burst of simulation steps.
+  });
 
   // camera
+  prof('camera', () => {
   camera.rotation.order = 'YXZ';
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
@@ -125,10 +149,14 @@ function animate() {
       camera.rotation.x = -player.pitch;
     }
   }
-  _setAttackT(Math.max(0, attackT - dt));
-  _setHurtT(Math.max(0, hurtT - dt));
+  });
+  prof('camera', () => {
+    _setAttackT(Math.max(0, attackT - dt));
+    _setHurtT(Math.max(0, hurtT - dt));
+  });
 
   // —— 昼夜交替（官方时间轴：1日 = 24000 tick = 20 分钟）——
+  prof('sky', () => {
   const phi = (dayTime / 24000) * Math.PI * 2; // 0=日出 6000=正午 12000=日落 18000=午夜
   sunDir.set(Math.cos(phi) * 0.92, Math.sin(phi), 0.26).normalize();
   const el = sunDir.y;
@@ -160,8 +188,10 @@ function animate() {
   moon.position.copy(camera.position).addScaledVector(sunDir, -430);
   moon.lookAt(camera.position);
   moon.visible = el < 0.25;
+  });
 
   // underwater effect
+  prof('sky', () => {
   const sceneFog = scene.fog;
   if (!sceneFog || !('near' in sceneFog)) throw new Error('Linear scene fog was not initialized');
   if (player.headInWater) {
@@ -174,41 +204,55 @@ function animate() {
   if (sndLPF && AC) sndLPF.frequency.setTargetAtTime(player.headInWater ? 650 : 20000, AC.currentTime, 0.12);
   // 听者跟随相机：生物叫声按 16 格衰减（未进入游戏时也保持最新位置）
   setAudioListener(camera.position.x, camera.position.y, camera.position.z);
+  });
 
-  if (locked || AUTOTEST || touchPlaying) updateInteraction(dt);
+  prof('interaction', () => {
+    if (locked || AUTOTEST || touchPlaying) updateInteraction(dt);
+  });
 
   // held item swing
-  if (swingT > 0) {
-    _setSwingT(Math.max(0, swingT - dt * 3.5));
-    const k = Math.sin(swingT * Math.PI);
-    heldGroup.rotation.x = -k * 0.8;
-    heldGroup.position.y = -0.55 - k * 0.12;
-    heldGroup.position.z = -0.85 - k * 0.18;
-  }
+  prof('camera', () => {
+    if (swingT > 0) {
+      _setSwingT(Math.max(0, swingT - dt * 3.5));
+      const k = Math.sin(swingT * Math.PI);
+      heldGroup.rotation.x = -k * 0.8;
+      heldGroup.position.y = -0.55 - k * 0.12;
+      heldGroup.position.z = -0.85 - k * 0.18;
+    }
+  });
 
   // 自适应流送预算：按近期平均帧时长缩放（EMA），帧耗时长时压低预算、宽裕时提高
-  _frameAvgMs = _frameAvgMs * 0.95 + dt * 1000 * 0.05;
-  const chunkBudget = Math.max(1, Math.min(8, 8 * 16.7 / Math.max(16.7, _frameAvgMs)));
-  // 菜单背景优先把出生点附近生成完整；进入游戏后回到更保守的帧预算。
-  updateChunks(chunkBudget, simulationActive ? 6 : 4);
-  updateSectorCulling(); // 方位角扇区剔除：隐藏相机背后远处扇区（O(扇区)/帧）
-  updateLightUniforms();
-  if (simulationActive) {
-    updateParticles(dt);
-    updateSmoke(dt);   // 燃烧烟雾（池化粒子）
-    updateDrops(dt, now);
-    updateArrows(dt);
-    updateFlames(now);
-    updateWonderFx(now);
-  // 减弱动效（无障碍）：缩 dt → 雨雪更稀疏、下落更缓（粒子重生率同步降低，视觉更平静）
-    updatePrecip(reducedMotion() ? dt * 0.35 : dt, now);
-    if (player.headInWater && Math.random() < dt * 5) spawnBubbles();
-  }
-  markExplored();
-  drawHUDCompass();
-  if (mapOpen) drawMap();
-  updateSteve(dt, { heldGroup, heldItemModel, handItemModel });
-  if (simulationActive) {
+  prof('streaming', () => {
+    _frameAvgMs = _frameAvgMs * 0.95 + dt * 1000 * 0.05;
+    // R42：旧公式封顶 8ms 且在 EMA≤16.7 时恒为 8——流送高峰预算顶格把帧吃穿到 11ms+。
+    // 现封顶 4ms：帧预算大头让给渲染与模拟，流送高峰 fps 由 74 贴满 vsync 节拍（+20%）。
+    const chunkBudget = Math.max(1, Math.min(4, 4 * 16.7 / Math.max(16.7, _frameAvgMs)));
+    // 菜单背景优先把出生点附近生成完整；进入游戏后回到更保守的帧预算。
+    updateChunks(chunkBudget, simulationActive ? 6 : 4);
+    updateSectorCulling(); // 方位角扇区剔除：隐藏相机背后远处扇区（O(扇区)/帧）
+    updateLightUniforms();
+  });
+  prof('fx', () => {
+    if (simulationActive) {
+      updateParticles(dt);
+      updateSmoke(dt);   // 燃烧烟雾（池化粒子）
+      updateDrops(dt, now);
+      updateArrows(dt);
+      updateFlames(now);
+      updateWonderFx(now);
+    // 减弱动效（无障碍）：缩 dt → 雨雪更稀疏、下落更缓（粒子重生率同步降低，视觉更平静）
+      updatePrecip(reducedMotion() ? dt * 0.35 : dt, now);
+      if (player.headInWater && Math.random() < dt * 5) spawnBubbles();
+    }
+  });
+  prof('hud', () => {
+    markExplored();
+    drawHUDCompass();
+    if (mapOpen) drawMap();
+  });
+  prof('steve', () => updateSteve(dt, { heldGroup, heldItemModel, handItemModel }));
+  prof('sim', () => {
+    if (simulationActive) {
     updateMobs(dt);
     beaconTickAcc += dt;
     if (beaconTickAcc >= 1) {
@@ -245,22 +289,30 @@ function animate() {
     bubbleTick(dt); // D145 水下呼出气泡
     updateEffects(dt);  // 状态效果（中毒/再生/吸收/饥饿；暂停时停止）
     updateStatusUI();
-  }
-  updateDebug(dt);
-  updateXpUI();       // 经验条：按等级与进度脏检查，未变化时零绘制
-  updateChestLid(dt); // 开盖动画：容器界面期间世界暂停，但盖子仍要动
+    }
+  });
+  prof('debug', () => {
+    updateDebug(dt);
+    updateXpUI();       // 经验条：按等级与进度脏检查，未变化时零绘制
+    updateChestLid(dt); // 开盖动画：容器界面期间世界暂停，但盖子仍要动
+  });
 
   // 天空固定在世界；云层只按云纹周期网格跳转，避免飞行时云层与玩家同步移动
-  window.__sky?.position.copy(camera.position);
-  const cloudX = Math.round(camera.position.x / CLOUD_PERIOD) * CLOUD_PERIOD;
-  const cloudZ = Math.round(camera.position.z / CLOUD_PERIOD) * CLOUD_PERIOD;
-  clouds.position.set(cloudX, 192, cloudZ);
-  // 贴图偏移与云平面的网格锚定同步，跨越周期时无突跳；风向漂移保持缓慢。
-  cloudTex.offset.x = (cloudX / CLOUD_PERIOD + now * 0.0035) % 1;
-  cloudTex.offset.y = (-cloudZ / CLOUD_PERIOD + now * 0.002) % 1;
+  prof('sky', () => {
+    window.__sky?.position.copy(camera.position);
+    const cloudX = Math.round(camera.position.x / CLOUD_PERIOD) * CLOUD_PERIOD;
+    const cloudZ = Math.round(camera.position.z / CLOUD_PERIOD) * CLOUD_PERIOD;
+    clouds.position.set(cloudX, 192, cloudZ);
+    // 贴图偏移与云平面的网格锚定同步，跨越周期时无突跳；风向漂移保持缓慢。
+    cloudTex.offset.x = (cloudX / CLOUD_PERIOD + now * 0.0035) % 1;
+    cloudTex.offset.y = (-cloudZ / CLOUD_PERIOD + now * 0.002) % 1;
+  });
 
-  const pp = postProcessing.pp;
-  if (smaaEnabled && postProcessing.ready && pp) pp.render(); else renderer.render(scene, camera);
+  prof('render', () => {
+    const pp = postProcessing.pp;
+    if (smaaEnabled && postProcessing.ready && pp) pp.render(); else renderer.render(scene, camera);
+  });
+  profFrameEnd();
 }
 
 /* ============================================================

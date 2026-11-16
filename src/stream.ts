@@ -238,23 +238,32 @@ export function requestMesh(c: Chunk, id: number) {
   return true;
 }
 
-// 全量补光派发 worker：成功返回 true（结果经 light 消息回传，之后接续网格派发）
-function requestLight(c: Chunk, w: StreamWorker): boolean {
+// 全量补光派发 worker：'ok' = 已派发；'missing' = 邻域缺失（延后等 worker gen 填充）；
+// 'noworker' = 无可用 worker（调用方决定是否同步回退）。
+// R42：邻域物化（getChunk 同步生成）是主线程重活——此前每次调用可能同步生成最多 9 个缺失区块
+// （单块 2-5ms），流送高峰形成帧尖峰。现限：缺失 > materializeBudget 块 → 'missing' 延后重试。
+function requestLight(c: Chunk, w: StreamWorker | null, materializeBudget = 1): 'ok' | 'missing' | 'noworker' {
   // 与 relightRegion 的 gatherRegion 语义一致：缺失的邻域区块先在主线程物化（getChunk 兜底生成）
+  let missing = 0;
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    if (!chunks.get(ckey(c.cx + dx, c.cz + dz))?.data) missing++;
+  }
+  if (missing > materializeBudget) return 'missing';
+  if (!w) return 'noworker';
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) getChunk(c.cx + dx, c.cz + dz);
   const p = buildPayload(c, w);
-  if (!p) return false;
+  if (!p) return 'missing';
   try {
     dispatch(w, { type: 'light', id: 0, cx: c.cx, cz: c.cz, vers: p.vers, my: p.my, data: p.data, light: p.light }, p.transfer);
   } catch {
-    return false;
+    return 'noworker';
   }
   stream.lightPending.set(ckey(c.cx, c.cz), { w, t: Date.now(), vers: p.vers.slice() });
   for (let k = 0; k < p.vers.length; k++) {
     const version = p.vers[k];
     if (version !== undefined) w._cver.set(ckey(c.cx + (k % 3) - 1, c.cz + ((k / 3) | 0) - 1), version);
   }
-  return true;
+  return 'ok';
 }
 
 // —— 自适应泵预算：按泵调用间隔的帧时长 EMA（≈帧时间）在 [1,6] 间缩放 ——
@@ -266,10 +275,15 @@ function adaptiveLitMax(litMax: number): number {
 }
 
 // gen 完成队列泵：补光（worker 优先 / 同步回退）→ 网格派发，每帧 ≤ 自适应上限（基准 litMax，1..6）
-export function pumpGenDone(pcx: number, pcz: number, litMax: number) {
+// R42 性能：同步回退（relightRegion 全量光照 BFS）与 requestLight 的 3×3 邻域物化（getChunk
+// 同步生成）都是主线程重活，且此前不受帧预算控制——fresh 流送高峰单帧可烧 10ms+。
+// 现以 budgetMs 硬预算约束：超预算一律延后（key 保留回队列，下帧重试），宁慢不卡帧。
+export function pumpGenDone(pcx: number, pcz: number, litMax: number, budgetMs: number = 4) {
   const nowT = performance.now();
   if (_pumpLastT >= 0) _pumpEma = _pumpEma * 0.9 + Math.min(100, nowT - _pumpLastT) * 0.1; // 间隔夹紧：暂停/休眠不冲击 EMA
   _pumpLastT = nowT;
+  const t0 = nowT;
+  const overBudget = () => performance.now() - t0 >= budgetMs;
   const cap = adaptiveLitMax(litMax);
   const done = stream.genDone;
   const items = done.slice(); done.length = 0;
@@ -288,11 +302,22 @@ export function pumpGenDone(pcx: number, pcz: number, litMax: number) {
         if (Date.now() - pend.t > 1500 || !stream.workers.includes(pend.w)) {
           stream.lightPending.delete(key);
           for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) pend.w._cver.delete(ckey(c.cx + dx, c.cz + dz));
+          if (overBudget()) { done.push(key); continue; } // R42：同步回退重（全量 BFS）——超预算延后到宽裕帧
           relightRegion(c.cx, c.cz); // 主线程同步回退
         } else { done.push(key); lit++; continue; } // 光照在途：下帧再试（占预算防消息风暴）
       } else {
-        const w = idleWorker();
-        if (w && requestLight(c, w)) { done.push(key); lit++; continue; }
+        const lr = requestLight(c, idleWorker());
+        if (lr === 'ok') { done.push(key); lit++; continue; }
+        if (lr === 'missing') {
+          // R42：邻域缺失 → 把缺失的邻域排进 gen 队列（worker 填充后本 key 下帧重试），
+          // 消除「干等永不存在的邻域」死锁；requestGen 幂等（inflight/已存在检查）。
+          for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+            const nx = c.cx + dx, nz = c.cz + dz;
+            if (!chunks.get(ckey(nx, nz))?.data) requestGen(nx, nz);
+          }
+          done.push(key); continue;
+        }
+        if (overBudget()) { done.push(key); continue; } // 'noworker'：同步回退受预算
         relightRegion(c.cx, c.cz); // 无 worker：同步回退（原路径）
       }
     }

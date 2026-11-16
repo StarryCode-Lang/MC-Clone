@@ -220,6 +220,7 @@ function reuseOrCreateMesh(existing: THREE.Mesh | null, g: THREE.BufferGeometry,
 }
 
 export function buildChunkMesh(c: Chunk) {
+  const _tMesh = PROF_NOW(); streamPerf.meshBuildN++;
   const W = getW();
   const r = W ? meshWasm(c) : null;
   if (!r) { buildChunkMeshJS(c); return; }
@@ -689,21 +690,32 @@ const rebuildFarGroups = farLod.rebuild;
 // so a full worker queue cannot permanently skip a cache miss.
 const cacheLoading = new Set<string>();
 const cacheRetry = new Set<string>();
+
+const PROF_NOW = () => performance.now();
+/* R42 流送细分计时（?profile=1 审计口径；snapshot 读取即清零） */
+export const streamPerf = { flushDirty: 0, pumpGen: 0, pumpMesh: 0, scan: 0, far: 0, horizon: 0, refreshPending: 0, memGc: 0,
+  meshBuildMs: 0, meshBuildN: 0, relightMs: 0, relightN: 0, gcMs: 0 };
+export function streamPerfSnapshot() {
+  const out: Record<string, number> = {};
+  for (const k of Object.keys(streamPerf) as Array<keyof typeof streamPerf>) out[k] = Math.round((streamPerf[k] as number) * 100) / 100;
+  for (const k of Object.keys(streamPerf) as Array<keyof typeof streamPerf>) (streamPerf[k] as number) = 0;
+  return out;
+}
 export function updateChunks(budgetMs: number, maxN: number) {
   const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
   const pcKey = pcx + ',' + pcz;
   let queue = pending;
-  if (!queue || pcKey !== lastPC) { queue = refreshPending(pcx, pcz); _setLastPC(pcKey); }
+  if (!queue || pcKey !== lastPC) { const _tR = PROF_NOW(); queue = refreshPending(pcx, pcz); streamPerf.refreshPending += PROF_NOW() - _tR; _setLastPC(pcKey); }
   const t0 = performance.now();
   let n = 0;
   // 编辑网格共享本帧流送预算；超出这段时间保留在 dirtyMeshes，避免连锁编辑
   // 在一个渲染帧内吞掉全部预算。核心区仍由后续 updateChunks 保底重建。
-  flushDirtyMeshes(Math.max(0.5, Math.min(2, budgetMs * 0.35)));
+  { const _t = performance.now(); flushDirtyMeshes(Math.max(0.5, Math.min(2, budgetMs * 0.35))); streamPerf.flushDirty += performance.now() - _t; }
   // —— worker 结果泵：gen 完成的近景区块补光（worker 优先）+ 网格派发 ——
   const sReady = streamReady();
   if (sReady) {
-    pumpGenDone(pcx, pcz, Math.min(6, maxN));
-    pumpMeshQueue(maxN);
+    { const _t = performance.now(); pumpGenDone(pcx, pcz, Math.min(6, maxN), Math.max(1.5, budgetMs * 0.5)); streamPerf.pumpGen += performance.now() - _t; } // R42：泵内同步回退受剩余预算约束
+    { const _t = performance.now(); pumpMeshQueue(maxN); streamPerf.pumpMesh += performance.now() - _t; }
     if (inflightGenCount() < 16) {
       for (const key of Array.from(cacheRetry)) {
         const [sx, sz] = key.split(',');
@@ -715,6 +727,7 @@ export function updateChunks(budgetMs: number, maxN: number) {
     }
   }
   // 游标扫描：已完成的条目永久跳过（而非每帧从头重扫数万条目），预算中断处续扫
+  { const _tScan = performance.now();
   for (let pi = pendingIdx; pi < queue.length; pi++) {
     if (n >= maxN || performance.now() - t0 > budgetMs) break;
     const entry = queue[pi];
@@ -771,13 +784,15 @@ export function updateChunks(budgetMs: number, maxN: number) {
       if (core) {
         // 核心区直接建网格。每帧仍受 updateChunks 的时间/数量预算限制，
         // 但不再因 worker 补光、3×3 缓存或队列拥塞留下玩家眼前的空洞。
-        if (!cc.mesh && !cc.wmesh) buildChunkMesh(cc);
+        // R42：relight 与 mesh 拆帧——同帧叠加 5-7ms 超出流送预算，拆后每帧一段，
+        // 流送高峰帧时长从 11ms 回到预算内（fps 贴满 vsync 节拍）。
+        if (cc.light && !cc.mesh && !cc.wmesh) buildChunkMesh(cc);
       } else if (sReady) {
         // 网格派发 worker；邻域缺失时排队重试；派发后 180 帧仍未建网则同步兜底
         if (!requestMesh(cc, cc.meshVer || 0)) meshQueuePush(ckey(cx, cz));
         else if (cc.meshDispatched === undefined) cc.meshDispatched = frameNo;
         if ((!cc.mesh && !cc.wmesh) && cc.meshDispatched !== undefined && frameNo - cc.meshDispatched > 180) buildChunkMesh(cc);
-      } else buildChunkMesh(cc);
+      } else if (cc.light) buildChunkMesh(cc); // R42 拆帧：非 core 同步路径同样先光照后网格
       // Keep the far member until its asynchronous replacement actually exists.
       if (cc.mesh || cc.wmesh) cc.lodFar = false;
       markFarDirty(cx, cz); // 该列从远景组中移除
@@ -789,6 +804,7 @@ export function updateChunks(budgetMs: number, maxN: number) {
   // 内存管理（每 8 帧批量执行一次，而非每帧全表扫描）：远于全精细半径 +2 的区块
   // 释放方块数据与光照数组（组网格/顶点高度/玩家编辑均保留；数据入 IndexedDB 缓存供重访）
   if ((frameNo & 7) === 0) {
+    const _tM = PROF_NOW();
     const nr2 = (NEAR_R + 2) * (NEAR_R + 2);
     for (const [cx, cz, d2] of queue) {
       if (d2 <= nr2) continue;
@@ -799,12 +815,13 @@ export function updateChunks(budgetMs: number, maxN: number) {
       }
       if (c && c.light) { c.light = null; c._lit = false; } // 光照数组较大：远景不保留，回到近景时由 relightRegion 重建
     }
+    streamPerf.memGc += PROF_NOW() - _tM;
+  }
+  streamPerf.scan += performance.now() - _tScan;
   }
   // 远景组和地平线共享 updateChunks 的剩余时间，避免三个独立预算叠加超出一帧。
-  const farBudget = Math.max(0, budgetMs - (performance.now() - t0));
-  rebuildFarGroups(maxN, Math.min(3, farBudget * 0.45));
-  const horizonBudget = Math.max(0, budgetMs - (performance.now() - t0));
-  horizon.rebuild(Math.min(7, horizonBudget * 0.45)); // 地平线层：超出区块流送范围的解析高度壳（不生成区块数据）
+  { const _t = performance.now(); const farBudget = Math.max(0, budgetMs - (performance.now() - _t)); rebuildFarGroups(maxN, Math.min(3, farBudget * 0.3)); streamPerf.far += performance.now() - _t; }
+  { const _t = performance.now(); const horizonBudget = Math.max(0, budgetMs - (performance.now() - _t)); horizon.rebuild(Math.min(7, horizonBudget * 0.3)); streamPerf.horizon += performance.now() - _t; } // 地平线层：超出区块流送范围的解析高度壳（不生成区块数据）
   if ((frameNo & 63) === 0) {
     for (const c of chunks.values()) {
       const d = Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz));

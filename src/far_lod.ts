@@ -201,7 +201,10 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
   deps.markHorizonDirtyForRegion(g.gx * FAR_GROUP, g.gx * FAR_GROUP + FAR_GROUP - 1,
     g.gz * FAR_GROUP, g.gz * FAR_GROUP + FAR_GROUP - 1);
 }
+const farProbeState = { traverse: 0, sort: 0, build: 0 };
+(window as unknown as Record<string, unknown>).__farProbe = farProbeState;
 function rebuild(maxN: number, budgetMs: number) {
+  const _tA = performance.now();
   for (const key of building.keys()) if (!groups.has(key)) building.delete(key);
   const dirty: Array<[number, string, FarGroup]> = [];
   for (const [k, g] of groups) {
@@ -228,9 +231,12 @@ function rebuild(maxN: number, budgetMs: number) {
     if (g.tier !== -1 && g.tier !== tier) g.dirty = true;
     if (g.dirty || building.has(k)) dirty.push([d, k, g]);
   }
+  const _tSort0 = performance.now();
   dirty.sort((a, b) => a[0] - b[0]);
+  const _w = (window as unknown as Record<string, unknown>).__farProbe as { traverse: number; sort: number } | undefined;
+  if (_w) { _w.traverse += _tSort0 - _tA; _w.sort += performance.now() - _tSort0; }
   const t0 = performance.now();
-  if (budgetMs <= 0) return;
+  if (budgetMs <= 0) { farProbeState.traverse += 0; return; }
   for (let i = 0; i < Math.min(maxN, dirty.length); i++) {
     const [, key, group] = dirty[i];
     let job = building.get(key);

@@ -98,7 +98,7 @@ try {
   ];
   for (const [label, structure, pitch, yaw] of scenes) {
     const query = new URLSearchParams({
-      world: 'fantasy', demo: '1', fresh: '1', rd: '18', time: '6000',
+      world: 'fantasy', demo: '1', fresh: '1', rd: '18', time: '6000', profile: '1',
       struct: structure, pitch: String(pitch), yaw: String(yaw), gl2: '1', smaa: '0', pool: '0',
     });
     await send('Page.navigate', { url: `http://localhost:${port}/?${query}` });
@@ -121,6 +121,7 @@ try {
         if(!c||(!c.mesh&&!c.wmesh))coreMissing++;
       }
       for(const c of chunks.values())if(c.mesh||c.wmesh)meshed++;
+      const __sp0 = (await import('/src/mesher.ts')).streamPerfSnapshot(); // 窗口清零
       const frame=await new Promise(resolve=>{
         let count=0;const start=performance.now();let worst=0,last=start;const samples=[];
         const tick=now=>{const dt=now-last;samples.push(dt);worst=Math.max(worst,dt);last=now;count++;
@@ -130,8 +131,13 @@ try {
       renderer.render(scene,(await import('/src/render.ts')).camera);
       const mem=performance.memory ? {usedJSHeapSize:performance.memory.usedJSHeapSize,totalJSHeapSize:performance.memory.totalJSHeapSize,jsHeapSizeLimit:performance.memory.jsHeapSizeLimit} : null;
       const w=getW();
+      const __sp1 = (await import('/src/mesher.ts')).streamPerfSnapshot();
+      // __sp1 即窗口增量（snapshot 读取即清零）
       return { ...frame, chunks:chunks.size, meshed, coreMissing,
         calls:renderer.info.render.drawCalls, triangles:renderer.info.render.triangles,
+        frameProfile:(window.__frameProfile ?? null),
+        streamPerf:__sp1,
+        farProbe:JSON.stringify(window.__farProbe ?? null),
         geometries:renderer.info.memory.geometries, textures:renderer.info.memory.textures,
         objects:scene.children.length, memory:mem,
         wasmBytes:w?.data?.buffer?.byteLength || 0,
