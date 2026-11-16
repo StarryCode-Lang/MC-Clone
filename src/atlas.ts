@@ -1022,6 +1022,35 @@ export const tileAvg: number[] = []; // average color per tile for particles
     const drip = (x % 5 === 2) && y > 3;
     return cl2(drip ? [224, 156, 52] : [206, 138, 42], n);
   });
+
+  // —— R46-D1225：中继器延迟档贴图（tiles 322-345，24 张 = 4 方向 × delay 2-4 × 通/断）——
+  // 官方 Redstone Repeater：第二火把（可动火把）沿 u 轴随延迟档位从输入端向输出端移动（1 档 u≈5 标准位、
+  // 2 档 u≈7、3 档 u≈9、4 档 u≈11），顶边 4 刻度点亮到当前档。delay 1 沿用既有 129-136（标准位）。
+  const repeaterDelayTile = (i: number, dir: number, delay: number, lit: boolean) => paintTile(i, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const edge = x === 0 || y === 0 || x === 15 || y === 15;
+    if (edge) return cl2([84, 84, 88], n);
+    const u = dir === 0 ? x : dir === 1 ? 15 - x : dir === 2 ? y : 15 - y;
+    const v = dir === 0 || dir === 1 ? y - 7 : x - 7;
+    const av = Math.abs(v);
+    // 可动火把（位置随 delay：2→7、3→9、4→11）
+    const torchU = 5 + delay * 2;
+    if (u === torchU && av >= 4 && av <= 5) return cl2(lit ? [246, 118, 72] : [92, 74, 62], n);
+    // 固定输入端火把（u=5 已被可动火把占用时省略——delay 2 起固定火把与刻度并存）
+    if (u === 5 && av >= 4 && av <= 5) return cl2(lit ? [246, 118, 72] : [92, 74, 62], n);
+    // 顶边刻度（4 刻度，点亮到 delay：y=1..2、u = 3/6/9/12）
+    if (y <= 2 && av <= 1) { const tick = Math.round((u - 3) / 3); if (tick >= 0 && tick < delay) return cl2(lit ? [226, 70, 52] : [150, 148, 146], n); }
+    // 中央二极管条
+    if (av <= 1 && u >= 2 && u <= 12) return cl2(lit ? [208, 52, 40] : [116, 114, 112], n);
+    // 箭头（输出端三角）
+    if (u >= 10 && av <= (14 - u) + 1 && u !== torchU) return cl2(lit ? [226, 70, 52] : [150, 148, 146], n);
+    return cl2([132, 130, 128], n);
+  });
+  let repDelayTile = 322;
+  for (let dir = 0; dir < 4; dir++) for (let delay = 2; delay <= 4; delay++) {
+    repeaterDelayTile(repDelayTile++, dir, delay, false);
+    repeaterDelayTile(repDelayTile++, dir, delay, true);
+  }
   // —— R39 族批量纹理（180 条目族；paint 返回 [r,g,b] 自动加噪/或 [r,g,b,a] 完整/或 hex 字符串）——
   const famHex = (h: string): Pixel => {
     const n = parseInt(h.slice(1), 16);

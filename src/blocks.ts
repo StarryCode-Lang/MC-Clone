@@ -944,10 +944,19 @@ export const BLOCKS: Record<number, BlockDefinition> = {
  * 115-118 通电）。非整格薄板由 mesher 特判（FLAG_DETAIL），与 Rust 内核 rs_detail_mesh 同型。 */
 BLOCKS[REDSTONE_BLOCK] = { name: '红石块', en: 'Block of Redstone', tiles: [128, 128, 128, 128, 128, 128], drop: REDSTONE_BLOCK, hard: 5 };
 const REPEATER_TILES: ReadonlyArray<readonly [number, number]> = [[129, 133], [130, 134], [131, 135], [132, 136]];
+// R46-D1225：延迟档贴图（tiles 322-345 = [dir][delay 2-4][on]——delay 1 沿用既有标准位贴图）
+const REPEATER_DELAY_TILES: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
+  [[322, 323], [324, 325], [326, 327]], // dir 0：[delay2{off,on}, delay3{off,on}, delay4{off,on}]
+  [[328, 329], [330, 331], [332, 333]], // dir 1
+  [[334, 335], [336, 337], [338, 339]], // dir 2
+  [[340, 341], [342, 343], [344, 345]], // dir 3
+];
 for (let dir = 0; dir < 4; dir++) {
   for (let d = 1; d <= 4; d++) {
     for (const on of [false, true]) {
-      const tile = REPEATER_TILES[dir][on ? 1 : 0];
+      // R46-D1225：delay ≥2 用延迟档贴图（可动火把位置随档移动 + 顶边刻度）；delay 1 沿用标准位
+      const tile = d >= 2 ? REPEATER_DELAY_TILES[dir][d - 2][on ? 1 : 0]
+        : REPEATER_TILES[dir][on ? 1 : 0];
       BLOCKS[repeaterId(dir, d, on)] = {
         name: on ? '红石中继器（通电）' : '红石中继器', en: 'Redstone Repeater',
         tiles: [tile, tile, tile, tile, tile, tile], drop: IT_REPEATER, hard: 0,
