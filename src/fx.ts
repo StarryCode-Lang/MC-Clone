@@ -489,7 +489,8 @@ export function updateArrows(dt: number) {
     }
     if (blockHit) {
       // 目标方块（D613）：弹射物命中 → 1-15 强度脉冲 1s（官方 Target）
-      if (kind === 'arrow' || kind === 'trident' || kind === 'pearl' || kind === 'snowball' || kind === 'egg') {
+      // R47：目标方块弹射物种类全表（官方 Target 被任意弹射物触发——含烟花/经验瓶/喷溅/滞留药水）
+      if (kind === 'arrow' || kind === 'trident' || kind === 'pearl' || kind === 'snowball' || kind === 'egg' || kind === 'firework' || kind === 'expBottle' || kind === 'potionSplash' || kind === 'lingering') {
         hitTargetBlock(hitBx, hitBy, hitBz, p.x - (hitBx + 0.5), p.y - (hitBy + 0.5), p.z - (hitBz + 0.5));
       }
       if (kind === 'pearl') { // 末影珍珠：落点传送

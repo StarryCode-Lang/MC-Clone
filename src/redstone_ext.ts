@@ -268,7 +268,9 @@ function refreshSensor(x: number, y: number, z: number): void {
   const t = getBlock(x, y, z);
   if (!isDaylightSensor(t)) return;
   const rain = weather === 'rain' || weather === 'snow';
-  const level = sensorInverted(t) ? daylightInvertedLevel(dayTime, rain) : daylightLevel(dayTime, rain);
+  // R47：天空光传播——level 按探测器所在格天空光比例缩放（refreshSensor 立即重算路径）
+  const skyR = (getLightRaw(x, y, z) >> 4) / 15;
+  const level = Math.round((sensorInverted(t) ? daylightInvertedLevel(dayTime, rain) : daylightLevel(dayTime, rain)) * skyR);
   sensorLevels.set(cellKey(x, y, z), level);
   const want = sensorOf(t, level > 0);
   if (want !== t) setBlock(x, y, z, want);
