@@ -32,6 +32,43 @@ import {
   wireOfLevel,
 } from './blocks';
 
+/** R47 QC（准连接性，官方 quasi-connectivity）：线在元件侧下一层（面邻 y-1）且线的指向包含
+ *  「元件正下格」时，元件被该线弱供能（官方：线激活它指向的方块上方的元件）。
+ *  线指向 = 4 水平邻中「线 / 可连接元件」方向；无任何连接 → 4 向全开（官方孤立线全指向）。
+ *  QC 只作用于元件接收侧（不传线）——红线语义：QC 供能的活塞不会反过来激活该线。 */
+const WIRE_CONNECTABLE = (t: number): boolean => isRedstonePart(t) || t === RS_TORCH;
+export function wireDirections(get: RsGet, x: number, y: number, z: number): Set<number> {
+  const dirs = new Set<number>();
+  let any = false;
+  // NEIGHBORS 的水平位 = 索引 0(+x) 1(-x) 4(+z) 5(-z)
+  for (const i of [0, 1, 4, 5]) {
+    const [dx, , dz] = NEIGHBORS[i];
+    const nt = get(x + dx, y, z + dz);
+    if (isRedstoneWire(nt) || WIRE_CONNECTABLE(nt)) { dirs.add(i); any = true; }
+  }
+  if (!any) for (const i of [0, 1, 4, 5]) dirs.add(i);
+  return dirs;
+}
+export function qcPoweredByWire(get: RsGet, power: ReadonlyMap<number, number>, x: number, y: number, z: number): boolean {
+  // 元件 P 的 4 个水平侧下格：线且带强度 → 检查线指向是否覆盖 P 正下格方向
+  for (const i of [0, 1, 4, 5]) {
+    const [dx, , dz] = NEIGHBORS[i];
+    const lx = x + dx, lz = z + dz;
+    const lt = get(lx, y - 1, lz);
+    if (!isRedstoneWire(lt)) continue;
+    const lk = rsKey(lx, y - 1, lz);
+    if (lk < 0 || (power.get(lk) || 0) <= 0) continue;
+    // 线指向 P 正下格的方向 = 从线格看向 P 正下格
+    const dirs = wireDirections(get, lx, y - 1, lz);
+    // 方向归一：NEIGHBORS 中找到 (P.x-1 的格) 与线格的差
+    for (const j of [0, 1, 4, 5]) {
+      const [jdx, , jdz] = NEIGHBORS[j];
+      if (lx + jdx === x && lz + jdz === z && dirs.has(j)) return true;
+    }
+  }
+  return false;
+}
+
 /** 红石线最大强度（官方 15）。 */
 export const WIRE_MAX = 15;
 /** 单个红石网络的重算上限（防止病态电路拖垮一帧）。 */
@@ -404,6 +441,7 @@ export function blockPowered(get: RsGet, power: ReadonlyMap<number, number>,
     // R41 官方强充能：相邻不透明方块被强充能 → 本格被供能（隔块传电的消费侧）
     if (strong && nk >= 0 && strong.has(nk)) return true;
   }
+  if (qcPoweredByWire(get, power, x, y, z)) return true; // R47 QC：斜下指向线弱供能
   return poweredByRepeater(get, x, y, z) || poweredByComparator(get, compOut, x, y, z);
 }
 

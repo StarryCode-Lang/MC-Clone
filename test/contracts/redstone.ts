@@ -581,6 +581,25 @@ check(R.NEIGHBORS.length === 6, '6-neighbour propagation');
   check(!R.blockPowered(w3.get, new Map(), 2, 64, 0, null, undefined, null),
     '无强充能集时不供能（参数向后兼容）');
 
+  // —— R47 QC（准连接性）：斜下指向线弱供能元件 ——
+  {
+    const w4 = makeWorld();
+    // 线 (0,63,0) 带强度、其指向端 (1,63,0) 是石头、石头上方 (1,64,0) 是活塞位——QC 供能
+    w4.set(0, 63, 0, bt.RS_WIRE);
+    w4.set(1, 63, 0, ID.STONE);
+    const cells4 = R.collectNetwork(w4.get, 0, 63, 0);
+    check(cells4.length === 1, 'QC 网络仅线自身');
+    const power4 = R.computeWirePower(w4.get, cells4);
+    check((power4.get(R.rsKey(0, 63, 0)) || 0) === 0, '孤立线无电源强度 0（QC 不给线充能）');
+    check(R.qcPoweredByWire(w4.get, new Map([[R.rsKey(0, 63, 0), 15]]), 1, 64, 0),
+      'QC：线 (0,63) 指向 (1,63) 石头 → 石头上方 (1,64) 被弱供能');
+    check(!R.qcPoweredByWire(w4.get, new Map(), 1, 64, 0), 'QC：无电源线不供能');
+    // 方向过滤：线在 (0,63,0) 但指向集不含 (0,63,1) 方向（该向是线自身连接）——放置 (0,63,1) 石头后
+    // 指向仍含（石头是可连接元件）→ 直下格 (0,64,1) QC 成立
+    w4.set(0, 63, 1, ID.STONE);
+    check(R.qcPoweredByWire(w4.get, new Map([[R.rsKey(0, 63, 0), 15]]), 0, 64, 1),
+      'QC：线正上方 (0,64,1) 属于「线指向可连接元件 (0,63,1)」的端点上方 → 成立');
+  }
   // 部分碰撞：阳光探测器 ext 顶面 3/8（玩家通道，渲染盒同高）
   check((bt.EXT_TOP_HEIGHTS as unknown as Map<number, number>).get(bt.DAYLIGHT_SENSOR) === 0.375,
     'R41 探测器 ext 顶面高度表 = 3/8');
