@@ -15,7 +15,7 @@ import { SPAWN, drainFood, isSolid, keys, physicsStep, player } from './player';
 import { addItem, addItems, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
 import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
 import { applyCollarColor, collarHexOf } from './mob_models';
-import { applyTameCat, applyTameWolf, creeperLightningCharge, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs, mountMob, dismountMob, getRiding, disposeMob } from './entities';
+import { NETHER_SPAWN_TABLE, applyTameCat, applyTameWolf, creeperLightningCharge, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, netherSpawnPick, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs, mountMob, dismountMob, getRiding, disposeMob } from './entities';
 import { breakPainting, paintings, paintingStats, pickPainting, tryPlacePainting, updatePaintings } from './painting';
 import { frameItem, frameRotation, rotateFrame, setFrameItem } from './frames';
 import { ITEM_FRAME } from './blocks';
@@ -2768,6 +2768,26 @@ export function createAutotest(): (() => Promise<void>) | null {
       _setCreative(false);
       log('mobs4', chargedOk && witchOk && giftOk && orbsOk && fwOk,
         `charged=${chargedOk} witch=${witchOk}(${w.health} ai=${w.aiState} los=${w.losCache} seen=${w.seenX !== undefined}) gift=${giftOk} orbs=${orbStats().count} fw=${fwOk}`);
+    }
+    // 40. R48 nether 生成表冒烟（函数级，不依赖 NETHER_WORLD 开关——autotest 环境恒为 natural 世界）：
+    // 权重表和为 1 + pick 输出不越界且四种全覆盖 + spawnMobAt 实际产出四种下界生物（R39-F 注册：模型/血量/敌对位）。
+    {
+      const four = ['blaze', 'hoglin', 'zombified_piglin', 'strider'];
+      const wSum = Math.abs(NETHER_SPAWN_TABLE.reduce((s, e) => s + e[1], 0) - 1) < 1e-9;
+      const seen = new Set<string>();
+      let inBounds = true;
+      for (let i = 0; i < 512; i++) {
+        const p = netherSpawnPick((i * 0.61803398875) % 1); // 黄金比例低差异确定性采样（无 Math.random）
+        if (!four.includes(p)) inBounds = false;
+        seen.add(p);
+      }
+      const made = four.map(t => spawnMobAt(Math.floor(player.pos.x) + 6, Math.floor(player.pos.z) + 6, t));
+      const hpOf: Record<string, number> = { blaze: 20, hoglin: 40, zombified_piglin: 20, strider: 20 }; // R39-F 官方血量
+      const hpOk = made.every((m, i) => m.type === four[i] && m.health === hpOf[four[i]!]);
+      const hostileOk = made.every(m => m.hostile === (m.type === 'blaze' || m.type === 'hoglin'));
+      for (const m of made) { const mi = mobs.indexOf(m); if (mi >= 0) { scene.remove(m.group); mobs.splice(mi, 1); } }
+      log('nether', wSum && inBounds && seen.size === 4 && hpOk && hostileOk,
+        `wSum=${wSum} cov=${seen.size}/4 bounds=${inBounds} hp=${hpOk} hostile=${hostileOk}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

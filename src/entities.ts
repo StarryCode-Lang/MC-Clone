@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { H, SEA, SEED, curBright, dead, dayCount, dayTime, restT, _setRestT } from './config';
+import { H, SEA, SEED, NETHER_WORLD, curBright, dead, dayCount, dayTime, restT, _setRestT } from './config';
 import { hash2 } from './noise';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
@@ -174,6 +174,7 @@ export interface Mob {
 }
 export const mobs: Mob[] = [];
 let mobSpawnT = 2;
+let netherSpawnAttempt = 0; // R48-D1274 下界生成尝试序号（hash2 确定性决策的熵源，无 Math.random）
 let breedTick = 0;
 let patrolT = 60; // D134 掠夺者巡逻队计时（秒）
 /** 各类生物的成年生命值（幼崽为其一半，官方幼崽血量减半）。
@@ -213,6 +214,14 @@ export function findShoreYaw(x: number, y: number, z: number): number | undefine
   }
   return best;
 }
+/* —— R48-D1274 nether 无水语义：下界维度（biomeAt==='nether'）没有水——
+ * 生物侧水中判定直接 false（熔岩海按岩浆语义处理，不参与水交互），
+ * 游泳寻岸 / 浮力 / 入水灭火 / 船只漂浮等分支在 nether 整体跳过。
+ * 开关走 NETHER_WORLD（biomeAt 仅在 NETHER_WORLD 时返回 'nether'；逐帧逐生物调 biomeAt 太贵）。 */
+function mobWaterAt(x: number, y: number, z: number): boolean {
+  if (NETHER_WORLD) return false;
+  return getBlock(Math.floor(x), Math.floor(y), Math.floor(z)) === WATER;
+}
 /* —— 视线判定：沿线段按 0.3 格步长采样，遇到实心方块即遮挡 ——
    官方：僵尸不能穿墙造成伤害，骷髅需要清晰视线才射箭。 */
 export function hasLOS(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
@@ -240,6 +249,20 @@ function mobBlockedAt(m: Mob, nx: number, nz: number) {
     if (y1 !== y0 && isSolid(getBlock(bx, y1, bz))) return true;
   }
   return false;
+}
+/* —— R48-D1274 下界生成表（官方 Nether 生成权重近似，和为 1）：
+ * blaze 0.30 / hoglin 0.25 / zombified_piglin 0.30 / strider 0.15。
+ * 世界过滤：本表是这四种的唯一自然来源，仅在 NETHER_WORLD 分支被消费——
+ * natural/fantasy 的被动与夜间敌对池均不含这四种（非下界世界不生成）。
+ * netherSpawnPick 为纯函数（r ∈ [0,1) → 类型），生成决策用 hash2 确定性驱动（禁 Math.random），
+ * autotest 冒烟函数级复用。 */
+export const NETHER_SPAWN_TABLE: ReadonlyArray<readonly [string, number]> = [
+  ['blaze', 0.3], ['hoglin', 0.25], ['zombified_piglin', 0.3], ['strider', 0.15],
+];
+export function netherSpawnPick(r: number): string {
+  let acc = 0;
+  for (const [type, w] of NETHER_SPAWN_TABLE) { acc += w; if (r < acc) return type; }
+  return NETHER_SPAWN_TABLE[NETHER_SPAWN_TABLE.length - 1]![0];
 }
 export function spawnMobAt(x: number, z: number, type: string, home?: { x: number; z: number }, baby = false): Mob {
   const h = heightAt(x, z);
@@ -835,7 +858,7 @@ export function updateMobs(dt: number) {
         wx2 = (f2 * -sinY + st2 * cosY) / raw * len2;
         wz2 = (f2 * -cosY + st2 * -sinY) / raw * len2;
       }
-      const inW2 = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.2), Math.floor(m.pos.z)) === WATER;
+      const inW2 = mobWaterAt(m.pos.x, m.pos.y + 0.2, m.pos.z); // R48 nether 无水语义
       const sp2 = m.type === 'boat' ? (inW2 ? 6 : 1.5) : m.type === 'horse' ? 3.6 : m.type === 'donkey' ? 2.6 : 1.8; // 船 6/1.5；猪 1.8；马 3.6；驴 2.6（R13-A 官方马速≈猪的 2 倍近似）
       m.vel.x += (wx2 * sp2 - m.vel.x) * Math.min(1, 10 * dt);
       m.vel.z += (wz2 * sp2 - m.vel.z) * Math.min(1, 10 * dt);
@@ -1455,7 +1478,7 @@ export function updateMobs(dt: number) {
       }
     } else if (m.type === 'cod' || m.type === 'salmon' || m.type === 'tropicalfish' || m.type === 'pufferfish') {
       // 鱼类（D509，官方 /w/Cod 等）：水中巡游（随机转向）+ 受伤逃离；离水扑腾（重力照常，不掉血——窒息边界）
-      const inW = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.2), Math.floor(m.pos.z)) === WATER;
+      const inW = mobWaterAt(m.pos.x, m.pos.y + 0.2, m.pos.z); // R48 nether 无水语义
       m.timer = (m.timer ?? 0) - dt;
       if (m.hurtT > 0.4) { m.yaw = Math.atan2(m.pos.x - player.pos.x, m.pos.z - player.pos.z); m.moving = inW; } // 逃离玩家
       else if (m.timer <= 0) { m.timer = 1.2 + Math.random() * 1.8; m.yaw = Math.random() * Math.PI * 2; m.moving = inW && Math.random() < 0.7; }
@@ -1545,7 +1568,7 @@ export function updateMobs(dt: number) {
     }
     let grounded = false;
     // 水中判定（脚部格）：被动生物上浮、敌对生物下沉（官方近似：动物漂浮，僵尸/骷髅在水底行走）
-    const inWaterMob = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.1), Math.floor(m.pos.z)) === WATER;
+    const inWaterMob = mobWaterAt(m.pos.x, m.pos.y + 0.1, m.pos.z); // R48 nether 无水语义：下界恒 false
     if (m.type === 'phantom') {
       // 幻翼（D72）：飞行——垂直速度由俯冲/盘旋 AI 直接写入 vel.y，不受重力/浮力影响。
       // 蛛网不困任何生物（mob 物理只判 isSolid，COBWEB 非实心），蜘蛛免疫蛛网因此天然成立。
@@ -1558,7 +1581,7 @@ export function updateMobs(dt: number) {
       m.vel.y = (m.homeY + 0.6 + Math.sin((dayTime % 4000) * 0.02 + m.pos.x * 3.1) * 0.5 - m.pos.y) * 2.2;
     } else if (m.type === 'boat') {
       // 船（D39）：水面浮力（官方 Boat 漂浮）；离水正常重力
-      const inW3 = getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.1), Math.floor(m.pos.z)) === WATER;
+      const inW3 = mobWaterAt(m.pos.x, m.pos.y + 0.1, m.pos.z); // R48 nether 无水语义
       if (inW3) { m.vel.y += (1.4 - m.vel.y) * Math.min(1, 6 * dt); m.vel.x *= 0.995; m.vel.z *= 0.995; }
       else m.vel.y -= 24 * dt;
     } else if (inWaterMob) {
@@ -1874,7 +1897,7 @@ export function updateMobs(dt: number) {
       }
     }
     const animalCount = mobs.filter(m => m.type !== 'villager' && !m.hostile).length;
-    if (animalCount < 8 && gameRules.doMobSpawning) {
+    if (animalCount < 8 && gameRules.doMobSpawning && !NETHER_WORLD) { // R48 世界过滤：下界不用主世界被动兽表
       const a = Math.random() * Math.PI * 2, d = 22 + Math.random() * 16;
       const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
       const h = heightAt(x, z);
@@ -1886,6 +1909,21 @@ export function updateMobs(dt: number) {
         const bio2 = biomeAt(x, z);
         const type = r < 0.25 ? 'pig' : r < 0.5 ? 'sheep' : r < 0.72 ? 'cow' : r < 0.9 || bio2 === 'swamp' ? 'chicken' : 'rabbit';
         spawnMobAt(x, z, type);
+      }
+    }
+    // —— R48-D1274 下界生成表（官方 Nether 生成近似）：blaze 30% / hoglin 25% / 僵尸猪灵 30% / 炽足兽 15% ——
+    // 每个生成节奏 tick（mobSpawnT，2.2s）做一次确定性尝试：角度/距离/类型全部 hash2 驱动（禁 Math.random）；
+    // 敌对两种（blaze/hoglin）受和平难度门禁，每类上限防刷爆；生成后走既有 despawn（>128 格）与难度清场。
+    if (NETHER_WORLD && gameRules.doMobSpawning && !dead) {
+      const k = netherSpawnAttempt++;
+      const ang = hash2(k, 0x1e81, SEED ^ 0x6e65) * Math.PI * 2;
+      const dist = 20 + hash2(k, 0x1e82, SEED ^ 0x6e65) * 20;
+      const pick = netherSpawnPick(hash2(k, 0x1e83, SEED ^ 0x6e65));
+      const hostile = pick === 'blaze' || pick === 'hoglin';
+      if ((!hostile || hostileSpawnAllowed()) && mobs.filter(m => m.type === pick).length < (pick === 'strider' ? 3 : 4)) {
+        const x = Math.floor(player.pos.x + Math.cos(ang) * dist), z = Math.floor(player.pos.z + Math.sin(ang) * dist);
+        const h = heightAt(x, z);
+        if (h > 2 && h < H - 3 && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) spawnMobAt(x, z, pick);
       }
     }
     // —— D134 掠夺者巡逻队（官方 Pillager Patrol 近似）：全天可生成，每 90-150s 一队 2-3 只，距玩家 24-36 格 ——
@@ -1916,7 +1954,7 @@ export function updateMobs(dt: number) {
     // —— 敌对生物生成：夜晚（或黑暗处）+ 距玩家 20-40 格 + 上限 8 只 + 难度门禁（Day10：和平不生成，官方 /w/Spawn）——
     const daylight = dayTime > 1000 && dayTime < 11500;
     const hostileCount = mobs.filter(m => m.hostile).length;
-    if (!dead && !daylight && hostileSpawnAllowed() && hostileCount < 8 && gameRules.doMobSpawning) {
+    if (!dead && !daylight && hostileSpawnAllowed() && hostileCount < 8 && gameRules.doMobSpawning && !NETHER_WORLD) { // R48 世界过滤：下界夜间不用主世界敌对表
       const a = Math.random() * Math.PI * 2, d = 20 + Math.random() * 20;
       const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
       const h = heightAt(x, z);

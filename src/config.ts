@@ -19,7 +19,9 @@ declare global {
 export const params = new URLSearchParams(location.search);
 export let FANTASY_WORLD = params.get('world') === 'fantasy' || params.has('struct');
 export function _setFantasyWorld(value: boolean) { FANTASY_WORLD = value; }
-export const SEED_STORAGE_KEY = FANTASY_WORLD ? 'mc_seed' : 'mc_seed_natural';
+// R48-D1273 维度基建：下界为第三世界类型（world=nether）——独立 seed 存储与存档槽
+export let NETHER_WORLD = params.get('world') === 'nether';
+export const SEED_STORAGE_KEY = NETHER_WORLD ? 'mc_seed_nether' : FANTASY_WORLD ? 'mc_seed' : 'mc_seed_natural';
 const requestedSeed = Number.parseInt(params.get('seed') || '', 10);
 const storedSeed = (() => { try { return Number.parseInt(localStorage.getItem(SEED_STORAGE_KEY) || '', 10); } catch { return NaN; } })();
 export const SEED = (Number.isFinite(requestedSeed) ? requestedSeed : Number.isFinite(storedSeed) ? storedSeed : 1337) >>> 0;

@@ -178,7 +178,7 @@ export function drawMap() {
   drawCompassRose(g, 448, 64, 42, true);
   g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, 492, 512, 20);
   g.fillStyle = '#fff'; g.font = '12px monospace'; g.textAlign = 'left';
-  const bioName = { plains: T('bPlains'), snow: T('bSnow'), swamp: T('bSwamp'), jungle: T('bJungle') }[biomeAt(Math.floor(player.pos.x), Math.floor(player.pos.z))];
+  const bioName = { plains: T('bPlains'), snow: T('bSnow'), swamp: T('bSwamp'), jungle: T('bJungle'), nether: '下界' }[biomeAt(Math.floor(player.pos.x), Math.floor(player.pos.z))];
   g.fillText(`X ${player.pos.x.toFixed(0)}   Z ${player.pos.z.toFixed(0)}   ${T('biomeL')}: ${bioName}   ${T('weatherL')}: ${T('w' + weather[0].toUpperCase() + weather.slice(1))}`, 8, 506);
 }
 export function toggleMap() {

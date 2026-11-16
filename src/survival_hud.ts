@@ -183,7 +183,7 @@ export function updateDebug(dt: number) {
     const look = target ? nameOf(target.b) : '—';
     const tH = Math.floor((dayTime / 1000 + 6) % 24);
     const tM = Math.floor((dayTime % 1000) / 1000 * 60);
-    const bioName = { plains: T('bPlains'), snow: T('bSnow'), swamp: T('bSwamp'), jungle: T('bJungle') }[biomeAt(Math.floor(p.x), Math.floor(p.z))];
+    const bioName = { plains: T('bPlains'), snow: T('bSnow'), swamp: T('bSwamp'), jungle: T('bJungle'), nether: '下界' }[biomeAt(Math.floor(p.x), Math.floor(p.z))];
     const facing = ['北 N', '西 W', '南 S', '东 E'][((Math.round(player.yaw / (Math.PI / 2)) % 4) + 4) % 4];
     if (!debugEl) return;
     debugEl.textContent =

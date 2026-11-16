@@ -2,7 +2,7 @@
  * 世界生成：地形 / 群系 / 全部遗迹与奇观结构
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _setFantasyWorld } from './config';
+import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, NETHER_WORLD, _setFantasyWorld } from './config';
 import { AIR, AMETHYST_BLOCK, CHERRY_LEAVES, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_BLOCK, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_BLUE, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 import { stampGizaCrypt, stampBabelChambers } from './wonder_r27_a';
 import { stampColosseumHypogeum, stampCathedralCrypt, stampPantheonSanctum } from './wonder_r27_b';
@@ -29,7 +29,7 @@ let WORLD_CONTEXT: WorldContext = {
 };
 export function getWorldGenContext(): Readonly<WorldContext> { return WORLD_CONTEXT; }
 
-type Biome = 'snow' | 'swamp' | 'jungle' | 'plains';
+type Biome = 'snow' | 'swamp' | 'jungle' | 'plains' | 'nether';
 interface SpawnPoint { x: number; y: number; z: number; ix: number; iz: number; }
 export interface StructureCenter { x: number; z: number; [field: string]: number; }
 export interface VillageCenter extends StructureCenter { n: number; }
@@ -47,6 +47,7 @@ if (!GEN_IDS.includes(LAPIS_ORE)) GEN_IDS.push(LAPIS_ORE);
 export function biomeAt(x: number, z: number): Biome {
   const W = getW();
   if (W) { const b = W.biomeAt(x | 0, z | 0); return b === 1 ? 'snow' : b === 2 ? 'swamp' : b === 3 ? 'jungle' : 'plains'; }
+  if (NETHER_WORLD) return 'nether';
   const t = fbm(x * 0.0011 + 3000, z * 0.0011, 2, SEED ^ 0x1eaf);
   const m = fbm(x * 0.0014 - 3000, z * 0.0014, 2, SEED ^ 0x30a5);
   if (t < -0.26) return 'snow';
@@ -57,6 +58,17 @@ export function biomeAt(x: number, z: number): Biome {
 export function heightAt(x: number, z: number): number {
   const W = getW();
   if (W) return W.heightAt(x | 0, z | 0);
+  // R48-D1273 下界地形：地狱岩高地（低频大起伏 + 熔岩海平线 SEA-2 之下为岩浆海语义）
+  // 体素高度图架构的合理近似——无洞窟层（边界记录 alignment）。NETHERRACK 地表 + 顶基岩。
+  if (NETHER_WORLD) {
+    const e = fbm(x * 0.006 + 8888, z * 0.006 - 8888, 3, SEED ^ 0x1e77);
+    const d = fbm(x * 0.03 + 4242, z * 0.03, 2, SEED ^ 0x1e78);
+    let h = 30 + Math.sign(e) * Math.pow(Math.abs(e), 1.3) * 10 + d * 2;
+    const spike = fbm(x * 0.014 + 1717, z * 0.014, 2, SEED ^ 0x1e79);
+    if (spike > 0.4) h += (spike - 0.4) * 90; // 地狱岩尖塔群
+    return Math.floor(Math.max(12, Math.min(200, h)));
+  }
+
   const e = fbm(x * 0.004, z * 0.004, 4, SEED);
   const d = fbm(x * 0.022 + 999, z * 0.022, 2, SEED ^ 0x9e37);
   let h = 36 + Math.sign(e) * Math.pow(Math.abs(e), 1.2) * 13 + d * 2.5;

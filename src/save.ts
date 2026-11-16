@@ -1,4 +1,4 @@
-import { SEED_STORAGE_KEY, WORLDGEN_VERSION } from './config';
+import { SEED_STORAGE_KEY, WORLDGEN_VERSION, NETHER_WORLD } from './config';
 /* 我的世界 — 网页版
  * 存档系统：IndexedDB（库名 mc-saves，store slots，键 = 存档名，默认 "default"）
  * 持久化：玩家状态（位置/朝向/血量/饥饿/氧气/物品栏/创造标记/重生点）+ 昼夜时间 + 天气
@@ -37,13 +37,13 @@ import { difficulty as currentDifficulty, setDifficulty, DIFF_PEACEFUL } from '.
 import { clearHostileMobs } from './entities';
 
 const SAVE_VER = 4;
-const SLOT_NAME = FANTASY_WORLD ? 'default' : 'natural-v1';
-const SLOT_KEYS: Record<WorldSlot, string> = { fantasy: 'default', natural: 'natural-v1' };
+const SLOT_NAME = NETHER_WORLD ? 'nether-v1' : FANTASY_WORLD ? 'default' : 'natural-v1';
+const SLOT_KEYS: Record<WorldSlot, string> = { fantasy: 'default', natural: 'natural-v1', nether: 'nether-v1' };
 const AUTOSAVE_MS = 30000;
 
 function compatibleWorldStyle(d: Pick<SaveData, 'worldStyle'> | null | undefined) {
   if (!d || d.worldStyle === undefined) return true; // ver 1 legacy saves
-  const expected = FANTASY_WORLD ? `fantasy-v${WORLDGEN_VERSION}` : 'natural-v1';
+  const expected = NETHER_WORLD ? `nether-v${WORLDGEN_VERSION}` : FANTASY_WORLD ? `fantasy-v${WORLDGEN_VERSION}` : 'natural-v1';
   return d.worldStyle === expected || (FANTASY_WORLD && d.worldStyle === 'fantasy');
 }
 
@@ -225,7 +225,7 @@ function buildSave(): SaveData {
   return {
     ver: SAVE_VER,
     seed: SEED,
-    worldStyle: FANTASY_WORLD ? `fantasy-v${WORLDGEN_VERSION}` : 'natural-v1',
+    worldStyle: NETHER_WORLD ? `nether-v${WORLDGEN_VERSION}` : FANTASY_WORLD ? `fantasy-v${WORLDGEN_VERSION}` : 'natural-v1',
     savedAt: Date.now(),
     player: {
       x: player.pos.x, y: player.pos.y, z: player.pos.z,

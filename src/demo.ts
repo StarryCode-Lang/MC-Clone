@@ -1,7 +1,7 @@
 /* 视觉验证 demo / 场景定位入口（?demo=1）。
  * 只负责根据 URL 参数布置玩家和演示场景；主循环与存档启动保持在 main.ts。
  */
-import { H, params, _setCamMode, _setCreative, _setFlying } from './config';
+import { H, NETHER_WORLD, params, _setCamMode, _setCreative, _setFlying } from './config';
 import { AIR, CANDLE, GLOWSTONE, GRASS, DIRT, LEAVES, LOG, SAND, STONE, TORCH, TORCH_PX } from './blocks';
 import {
   biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter,
@@ -65,6 +65,15 @@ export function runDemo(): void {
   }
   const w0 = params.get('weather');
   if (w0) { const tg = weatherTarget(w0); if (tg) { _setWeather(w0); _setWeatherT(9999); Object.assign(wCur, tg); } }
+  // R48-D1274 nether 探查视角：?world=nether&demo=1 → 定点落在下界地表 (50, heightAt(50,50)+3, 50)。
+  // 下界无 struct 地标可寻（worldgen 不导出 netherSpawnCenter），demo 内用 heightAt 自算落点；
+  // 创造 + 飞行便于环视熔岩海与地狱岩尖塔群（nether 探查视角）。
+  if (NETHER_WORLD) {
+    _setCreative(true); _setFlying(true);
+    player.pos.set(50.5, heightAt(50, 50) + 3, 50.5);
+    player.vel.set(0, 0, 0);
+    player.pitch = -0.08; player.yaw = Math.PI * 0.25;
+  }
   const st = params.get('struct');
   if (st === 'mountain') {
     let best: [number, number] | null = null, bestH = 0, bestNat: [number, number] | null = null, bestNatH = 0;

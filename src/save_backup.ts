@@ -2,7 +2,7 @@ import { validateSaveData } from './savedata.ts';
 import type { SaveData } from './types';
 
 export const SAVE_BACKUP_FORMAT = 'mcc-world-backup-v1' as const;
-export type WorldSlot = 'fantasy' | 'natural';
+export type WorldSlot = 'fantasy' | 'natural' | 'nether';
 
 export interface BackupWorld {
   slot: WorldSlot;
@@ -19,7 +19,7 @@ function styleMatchesSlot(data: SaveData, slot: WorldSlot) {
   if (data.worldStyle === undefined) return true;
   return slot === 'fantasy'
     ? data.worldStyle === 'fantasy' || data.worldStyle.startsWith('fantasy-v')
-    : data.worldStyle === 'natural-v1';
+    : data.worldStyle === 'natural-v1' || (slot === 'nether' && data.worldStyle?.startsWith('nether-v'));
 }
 
 export function createSaveBackup(worlds: BackupWorld[]): SaveBackup {
