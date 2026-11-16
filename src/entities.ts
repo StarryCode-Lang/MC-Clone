@@ -156,6 +156,7 @@ export interface Mob {
   diveVY?: number;
   diveVZ?: number;
   crackStage?: number;          // 铁傀儡：当前受损档位（0..3；undefined = 未计算）
+  cracks?: unknown[];           // R46 铁傀儡裂纹层（mob_models 注入的 Group[3]，按档位显隐）
   /* —— R6-A（D163–168）—— */
   shadeX?: number;              // D163 找荫：当前遮荫目标点 x（undefined = 无目标）
   shadeZ?: number;              // D163 找荫：当前遮荫目标点 z
@@ -639,6 +640,9 @@ export function applyGolemCracks(m: Mob): void {
   m.crackStage = stage;
   const tint = [1, 0.9, 0.8, 0.68][stage];
   for (const pm of m.mats) pm.mat.color.copy(pm.base).multiplyScalar(tint);
+  // R46-D1231：真裂纹层显隐（stage 0 全隐 / 1-3 逐层叠加；压暗 tint 保留——裂纹+压暗双重表现）
+  const cracks = m.cracks as Array<{ visible: boolean }> | undefined;
+  if (cracks) for (let i = 0; i < cracks.length; i++) cracks[i].visible = i < stage;
 }
 
 /** 铁锭修复铁傀儡（官方 Iron Golem：每个铁锭 +25 HP；已满血不消耗）。 */

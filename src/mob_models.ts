@@ -55,6 +55,7 @@ interface MobModel {
   collar?: THREE.Mesh; // 狼：红色项圈（驯服状态显示，池化复位为隐藏）
   helmetMesh?: THREE.Mesh; // D173/D174 僵尸/骷髅：头盔盒（默认隐藏，applyHelmet 按档位显示）
   helmetMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color }; // 头盔盒材质条目（按档位染色）
+  cracks?: THREE.Group[]; // R46 铁傀儡裂纹层（3 层：血量 75/50/25% 档位显隐；材质独立不进 mats 防止压暗污染）
 }
 const mobModelPool = new Map<string, MobModel[]>();
 const MOB_POOL_MAX = 8; // 每类型最多缓存 8 个（一个视野里的同类型上限）
@@ -76,6 +77,7 @@ function resetMobModel(model: MobModel) {
     if (pm) pm.base.setHex(WOLF_COLLAR_DEFAULT);
   }
   if (model.helmetMesh) model.helmetMesh.visible = false; // D173/D174 头盔：默认隐藏（生成时按概率打开）
+  if (model.cracks) for (const c of model.cracks) c.visible = false; // R46 裂纹层复位
 }
 export function acquireMobModel(type: string): MobModel {
   const pool = mobModelPool.get(type);
@@ -552,6 +554,31 @@ function buildMobModel(type: string): MobModel {
       piv.position.set(lx, 0.9, 0);
       mobBox(mm, piv, 0.32, 0.9, 0.32, 0x9e9e9a, 0, -0.45, 0);
       g.add(piv); mm.legs.push(piv);
+    }
+    // R46-D1231：真裂纹层（官方 crackiness 4 档 → 3 层裂纹盒；材质独立不进 mats，压暗不污染裂纹色）
+    {
+      const mkCrack = (w: number, h: number, d: number, x: number, y: number, z: number, parent: THREE.Group) => {
+        const geo = new THREE.BoxGeometry(w, h, d);
+        const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x4a4a48 }));
+        mesh.position.set(x, y, z);
+        parent.add(mesh);
+        return mesh;
+      };
+      const l1 = new THREE.Group(); // stage≥1：躯干正面横裂 + 头顶细缝
+      mkCrack(0.62, 0.045, 0.02, 0.08, 1.55, 0.26, l1);
+      mkCrack(0.05, 0.30, 0.02, -0.14, 2.12, 0.26, l1);
+      const l2 = new THREE.Group(); // stage≥2：侧面竖裂 + 左臂根部
+      mkCrack(0.02, 0.40, 0.05, -0.45, 1.35, 0.0, l2);
+      mkCrack(0.30, 0.045, 0.02, 0.18, 1.18, 0.26, l2);
+      mkCrack(0.02, 0.22, 0.02, 0.16, 2.05, 0.26, l2);
+      const l3 = new THREE.Group(); // stage≥3：碎裂网（躯干背/右/腿根）
+      mkCrack(0.02, 0.36, 0.05, 0.45, 1.30, 0.0, l3);
+      mkCrack(0.02, 0.30, 0.05, 0.0, 1.42, 0.26, l3);
+      mkCrack(0.36, 0.045, 0.02, -0.05, 0.95, 0.26, l3);
+      mkCrack(0.02, 0.26, 0.02, -0.3, 2.16, 0.26, l3);
+      for (const layer of [l1, l2, l3]) layer.visible = false;
+      mm.cracks = [l1, l2, l3];
+      g.add(l1); g.add(l2); g.add(l3);
     }
   } else { // villager 村民
     mobBox(mm, g, 0.5, 0.85, 0.34, 0x7a5b3a, 0, 0.85, 0);
