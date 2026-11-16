@@ -17,7 +17,7 @@ import {
 const MAX_MOTES = 144;
 const positions = new Float32Array(MAX_MOTES * 3);
 const colors = new Float32Array(MAX_MOTES * 3);
-const bases: Array<{ x: number; y: number; z: number; phase: number; drift: number }> = [];
+const bases: Array<{ x: number; y: number; z: number; phase: number; drift: number; isShard?: boolean; baseColor?: THREE.Color }> = [];
 for (let i = 0; i < MAX_MOTES; i++) positions[i * 3 + 1] = -9999;
 const geometry = new THREE.BufferGeometry();
 geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -39,29 +39,31 @@ motes.visible = FANTASY_WORLD;
 scene.add(motes);
 
 type WonderCenter = { x: number; z: number; y?: number; topY?: number; h?: number; sd?: number; R?: number };
-type WonderDefinition = { kind: string; cell: number; center: (rx: number, rz: number) => WonderCenter | null; radius: number; lift: number; span: number; color: number };
+type WonderDefinition = { kind: string; cell: number; center: (rx: number, rz: number) => WonderCenter | null; radius: number; lift: number; span: number; color: number;
+  /** R43 碎块环（与 worldgen stampWonder 的 floatShards 参数同步；[dy, radius, count]）+ 碎块 mote 亮色—— */
+  shards?: Array<[number, number, number]>; shardColor?: number; }
 
 const defs: WonderDefinition[] = [
-  { kind: 'citadel', cell: 320, center: citadelCenter, radius: 108, lift: 24, span: 300, color: 0xffd36b },
-  { kind: 'colossus', cell: 320, center: colossusCenter, radius: 30, lift: 10, span: 145, color: 0x79d9ff },
-  { kind: 'ring', cell: 400, center: ringCenter, radius: 116, lift: -18, span: 42, color: 0xc6ecff },
+  { kind: 'citadel', cell: 320, center: citadelCenter, radius: 108, lift: 24, span: 300, color: 0xffd36b , shards: [[120, 40, 10], [210, 55, 10], [300, 44, 10]], shardColor: 0xfff2b0 },
+  { kind: 'colossus', cell: 320, center: colossusCenter, radius: 30, lift: 10, span: 145, color: 0x79d9ff , shards: [[20, 26, 10], [34, 40, 12], [46, 30, 8]], shardColor: 0x79d9ff },
+  { kind: 'ring', cell: 400, center: ringCenter, radius: 116, lift: -18, span: 42, color: 0xc6ecff , shards: [[40, 62, 14], [-30, 55, 12]], shardColor: 0xc6ecff },
   { kind: 'wonder', cell: 192, center: wonderCenter, radius: 100, lift: 12, span: 220, color: 0xd9a5ff },
-  { kind: 'ziggurat', cell: 288, center: zigguratCenter, radius: 205, lift: 8, span: 105, color: 0xffc65a },
-  { kind: 'continent', cell: 448, center: continentCenter, radius: 230, lift: -24, span: 120, color: 0x8ef2c2 },
-  { kind: 'crystal', cell: 512, center: crystalCenter, radius: 205, lift: 8, span: 210, color: 0x8ce8ff },
+  { kind: 'ziggurat', cell: 288, center: zigguratCenter, radius: 205, lift: 8, span: 105, color: 0xffc65a , shards: [[60, 90, 14], [130, 60, 10]], shardColor: 0xffe9a0 },
+  { kind: 'continent', cell: 448, center: continentCenter, radius: 230, lift: -24, span: 120, color: 0x8ef2c2 , shards: [[70, 138, 16], [140, 103, 12]], shardColor: 0x8ef2c2 },
+  { kind: 'crystal', cell: 512, center: crystalCenter, radius: 205, lift: 8, span: 210, color: 0x8ce8ff , shards: [[150, 130, 16], [240, 90, 12]], shardColor: 0x8ce8ff },
   // R21 远古时代巨构
-  { kind: 'giza', cell: 352, center: gizaCenter, radius: 120, lift: 40, span: 130, color: 0xffd36b },
-  { kind: 'babel', cell: 448, center: babelCenter, radius: 60, lift: 120, span: 300, color: 0x9db8ff },
-  { kind: 'gardens', cell: 384, center: gardensCenter, radius: 66, lift: 30, span: 110, color: 0x8ef2a2 },
-  { kind: 'obelisk', cell: 288, center: obeliskCenter, radius: 90, lift: 50, span: 160, color: 0xffe9a0 },
+  { kind: 'giza', cell: 352, center: gizaCenter, radius: 120, lift: 40, span: 130, color: 0xffd36b , shards: [[90, 70, 12]], shardColor: 0xffd36b },
+  { kind: 'babel', cell: 448, center: babelCenter, radius: 60, lift: 120, span: 300, color: 0x9db8ff , shards: [[50, 46, 12], [110, 30, 10]], shardColor: 0x9db8ff },
+  { kind: 'gardens', cell: 384, center: gardensCenter, radius: 66, lift: 30, span: 110, color: 0x8ef2a2 , shards: [[40, 60, 12]], shardColor: 0x8ef2a2 },
+  { kind: 'obelisk', cell: 288, center: obeliskCenter, radius: 90, lift: 50, span: 160, color: 0xffe9a0 , shards: [[150, 40, 10], [210, 26, 8]], shardColor: 0xffe9a0 },
   // R22 古典时代巨构
-  { kind: 'parthenon', cell: 384, center: parthenonCenter, radius: 68, lift: 26, span: 90, color: 0xfdf6e3 },
-  { kind: 'pantheon', cell: 448, center: pantheonCenter, radius: 46, lift: 44, span: 120, color: 0xffe0b0 },
-  { kind: 'colosseum', cell: 448, center: colosseumCenter, radius: 84, lift: 26, span: 100, color: 0xe8d5a3 },
+  { kind: 'parthenon', cell: 384, center: parthenonCenter, radius: 68, lift: 26, span: 90, color: 0xfdf6e3 , shards: [[60, 46, 10]], shardColor: 0xfdf6e3 },
+  { kind: 'pantheon', cell: 448, center: pantheonCenter, radius: 46, lift: 44, span: 120, color: 0xffe0b0 , shards: [[50, 40, 10]], shardColor: 0xffe0b0 },
+  { kind: 'colosseum', cell: 448, center: colosseumCenter, radius: 84, lift: 26, span: 100, color: 0xe8d5a3 , shards: [[40, 42, 12]], shardColor: 0xe8d5a3 },
   { kind: 'aqueduct', cell: 320, center: aqueductCenter, radius: 150, lift: 20, span: 60, color: 0xcfe0ff },
-  { kind: 'helios', cell: 512, center: heliosCenter, radius: 24, lift: 46, span: 130, color: 0x9fe0c0 },
+  { kind: 'helios', cell: 512, center: heliosCenter, radius: 24, lift: 46, span: 130, color: 0x9fe0c0 , shards: [[40, 40, 10]], shardColor: 0xfff2b0 },
   // R23 中世纪巨构
-  { kind: 'cathedral', cell: 400, center: cathedralCenter, radius: 58, lift: 60, span: 260, color: 0xcfd8ff },
+  { kind: 'cathedral', cell: 400, center: cathedralCenter, radius: 58, lift: 60, span: 260, color: 0xcfd8ff , shards: [[110, 50, 12]], shardColor: 0xcfd8ff },
   { kind: 'greatwall', cell: 448, center: wallCenter, radius: 250, lift: 16, span: 40, color: 0xd8cfc0 },
   { kind: 'skycastle', cell: 352, center: skycastleCenter, radius: 44, lift: 100, span: 120, color: 0xa8c8ff },
   { kind: 'windmills', cell: 288, center: windmillCenter, radius: 62, lift: 40, span: 90, color: 0xe8d0a0 },
@@ -122,6 +124,30 @@ function rebuildMotes() {
       colors[cursor * 3 + 2] = color.b;
     }
   }
+  // R46-D1213：碎块环 mote（悬浮碎块的精灵光点，随环呼吸浮动闪烁）——与 stamp floatShards 同参数语言
+  for (const a of anchors) {
+    if (!a.shards || !a.shardColor || cursor >= MAX_MOTES) continue;
+    const sc = new THREE.Color(a.shardColor);
+    const baseY = a.y ?? a.topY ?? a.h ?? 40;
+    for (const [dy, rr, n] of a.shards) {
+      for (let i = 0; i < n && cursor < MAX_MOTES; i++) {
+        const seed = hash2(a.x * 3 + i * 7, a.z * 5 - i * 11, 0x5a15);
+        const angle = (i / n) * Math.PI * 2 + seed * 0.4;
+        const radius = rr * (0.85 + ((seed * 31) % 100) / 100 * 0.3);
+        const x = a.x + Math.cos(angle) * radius;
+        const z = a.z + Math.sin(angle) * radius;
+        const y = baseY + a.lift + dy + Math.sin(angle * 3) * 2;
+        bases.push({ x, y, z, phase: angle * 2.1, drift: 0.5 + seed * 0.6, isShard: true, baseColor: sc });
+        positions[cursor * 3] = x;
+        positions[cursor * 3 + 1] = y;
+        positions[cursor * 3 + 2] = z;
+        colors[cursor * 3] = sc.r;
+        colors[cursor * 3 + 1] = sc.g;
+        colors[cursor * 3 + 2] = sc.b;
+        cursor++;
+      }
+    }
+  }
   geometry.setDrawRange(0, cursor);
   geometry.attributes.color.needsUpdate = true;
 }
@@ -140,6 +166,20 @@ export function updateWonderFx(now: number) {
     positions[i * 3 + 2] = p.z + (still ? 0 : Math.cos(now * p.drift + p.phase) * 0.7);
   }
   geometry.attributes.position.needsUpdate = bases.length > 0;
+  // R46-D1213：碎块 mote 的呼吸闪烁（sin 脉动写 color，wobble 振幅加倍营造悬浮失重感）
+  let colorDirty = false;
+  for (let i = 0; i < bases.length; i++) {
+    const p = bases[i];
+    if (!p.isShard || !p.baseColor) continue;
+    const pulse = still ? 0.8 : 0.62 + 0.38 * Math.sin(now * 2.6 + p.phase * 3);
+    colors[i * 3] = p.baseColor.r * pulse;
+    colors[i * 3 + 1] = p.baseColor.g * pulse;
+    colors[i * 3 + 2] = p.baseColor.b * pulse;
+    colorDirty = true;
+    const amp = still ? 0 : 1.4;
+    positions[i * 3 + 1] = p.y + Math.sin(now * p.drift * 1.6 + p.phase) * amp;
+  }
+  geometry.attributes.color.needsUpdate = colorDirty;
   material.opacity = still ? 0.5 : 0.66 + Math.sin(now * 1.3) * 0.06;
   updateWonderDrone();
 }
