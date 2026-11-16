@@ -12,6 +12,7 @@
     "test": "node test/run_autotest.mjs",
     "test:touch": "node test/touch_audit.mjs",
     "test:ux": "node test/ux_walkthrough.mjs",
+    "merge:save": "node tools/merge_wonder_save.mjs",
     "test:all": "node test/run_all.mjs",
     "typecheck:data": "tsc -p tsconfig.data.json",
     "typecheck:worldgen": "tsc -p tsconfig.worldgen.json",
