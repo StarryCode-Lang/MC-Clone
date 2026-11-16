@@ -2,7 +2,7 @@
   "name": "minecraft-clone",
   "private": true,
   "type": "module",
-  "version": "9.3.0",
+  "version": "9.4.0",
   "scripts": {
     "dev": "vite --port 8765 --strictPort",
     "build": "vite build",
