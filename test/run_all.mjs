@@ -83,10 +83,10 @@ const parallelSteps = [
   ['结构生成奇偶校验 (vs baseline)', 'node', ['tools/structure_parity_check.mjs',
     path.join(parityOutDir, 'parity_last.json'), '--baseline', 'tools/parity_baseline.json']],
 ];
-/* —— 浏览器类必须串行收尾（GPU 互抢会假失败）—— */
+/* —— 浏览器类必须串行收尾（GPU 互抢会假失败）——
+ * R43 精简：触屏审计移至 npm run test:touch（独立按需跑，平时不重复消耗 ~10s）—— */
 const serialSteps = [
-  ['无头浏览器 autotest (81 项)', 'node', ['test/run_autotest.mjs']],
-  ['手机/平板触控审计', 'node', ['test/touch_audit.mjs']],
+  ['无头浏览器 autotest (101 项)', 'node', ['test/run_autotest.mjs']],
 ];
 
 /* —— 并行组：有界并发 worker pool ——

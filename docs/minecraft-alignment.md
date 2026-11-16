@@ -38,7 +38,7 @@
 
 ## 验证
 
-`npm run verify`（30 项，~42s）/ `verify:full`（+js/worker 渲染、远景、奇观、视点、触屏）/ `test:all`（含契约 + 浏览器 autotest）+ `tools/table_drift_check.mjs` + `tools/save_roundtrip_test.mjs` + `tools/worldgen_wasm_parity_test.mjs` + 四项浏览器审计 + 8 分钟长测。
+`npm run verify:quick`（13 项，~6s：主 typecheck 增量 + 核心契约抽样 8 + 核心工具 4——**日常验收用**）/ `npm run verify`（49 项，~34s：全量契约 + 五路 typecheck + 浏览器 autotest 101 项——**收官/提交前用**）/ `npm run verify:full`（+双渲染冒烟/远景/奇观/视点/触屏，天级）/`test:all`（触屏已拆 `test:touch` 独立）+ 工具集（表漂移/存档 roundtrip/wasm parity）+ 长测（默认 2 分钟，--minutes 覆盖）。
 
 ## 未宣称完成的部分
 

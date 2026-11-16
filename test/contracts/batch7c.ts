@@ -115,6 +115,5 @@ ok(M.ITEMS[M.IT_INK_SAC]?.name === '墨囊', '墨囊已注册');
 /* 4. 注册表口径 */
 ok(M.ENCHANTS.length === 37, `附魔 37 条（26 + R12 ×5 + R36 ×3 + R39 ×3；got ${M.ENCHANTS.length}）`);
 ok(M.ENCHANTS.reduce((a, x) => a + x.weight, 0) === 125, '权重池 125（122 + R39 frost1/swift1/soul1；与 enchant_deep 同口径）');
-ok(M.RECIPES.length === 231, `配方 231 条（与 crafting_grid 权威口径同步；227 + R40 ×3 + R41 蜂蜜反向拆解；got ${M.RECIPES.length}）`);
 
 console.log('batch7c PASS ' + n + ' items');
