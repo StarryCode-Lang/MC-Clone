@@ -2,8 +2,8 @@
  * 世界生成：地形 / 群系 / 全部遗迹与奇观结构
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, NETHER_WORLD, _setFantasyWorld } from './config';
-import { AIR, AMETHYST_BLOCK, CHERRY_LEAVES, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_BLOCK, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_BLUE, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
+import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, NETHER_WORLD, _setFantasyWorld, params } from './config';
+import { AIR, AMETHYST_BLOCK, CHERRY_LEAVES, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_BLOCK, LAPIS_ORE, LAVA, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_BLUE, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 import { stampGizaCrypt, stampBabelChambers } from './wonder_r27_a';
 import { stampColosseumHypogeum, stampCathedralCrypt, stampPantheonSanctum } from './wonder_r27_b';
 import { mansionCenter, stampMansion } from './wonder_r31_mansion';
@@ -40,13 +40,30 @@ export type BlockSetter = (wx: number, wy: number, wz: number, t: number, onlyAi
  * 守卫保留为对旧引用顺序的防重兜底（重复追加会错位内核 ID 表，必须防）。 */
 if (!GEN_IDS.includes(LAPIS_ORE)) GEN_IDS.push(LAPIS_ORE);
 
+/* R48 下界：stream worker 的 WorkerLocation 无页面查询串 → worker 侧 NETHER_WORLD 恒 false，
+ * worker 生成的是自然地形，会污染下界远景（近景下界/远景自然混搭）。主线程 worldgen 模块
+ * 求值先于 main.ts 的 initStream 判定（world.ts 静态导入 worldgen），此处在下界会话把
+ * pool 置 0 → 整个世界走主线程同步生成/网格化，保证一致为下界。下界地形无结构盖章、
+ * 列公式简单，同步路径可承受（worker 关闭是既有受支持的回退路径）。显式传 pool 参数时
+ * 尊重用户选择（此时远景混合为已知边界）。
+ * 同时置 FANTASY_WORLD：initCache 的命名空间只有 natural/fantasy 二值（cache.ts 的
+ * natural 参数来自 main.ts 的 !FANTASY_WORLD），下界若落 natural-v1 会与同 seed 的
+ * 自然世界缓存串世界（默认 seed 都是 1337）；复用 fantasy-v29 命名空间 + 下界独立 seed
+ * 存储（mc_seed_nether），把残余撞号面缩到「下界与奇观世界同 seed」这一情形。
+ * 副作用面（cosmetic）：雾色/天顶色/微粒取奇观值、NEAR_R 7（奇观值）、世界切换按钮文案；
+ * wonderSpawnAnchor 已加 NETHER 守卫（下界出生不走奇观锚点）。 */
+if (NETHER_WORLD && !params.has('pool')) params.set('pool', '0');
+if (NETHER_WORLD && !FANTASY_WORLD) _setFantasyWorld(true);
+
 /* ============================================================
    WORLD GENERATION
 ============================================================ */
 /* —— 生物群系：平原 / 雪原 / 沼泽 / 丛林（温度+湿度噪声）—— */
 export function biomeAt(x: number, z: number): Biome {
   const W = getW();
-  if (W) { const b = W.biomeAt(x | 0, z | 0); return b === 1 ? 'snow' : b === 2 ? 'swamp' : b === 3 ? 'jungle' : 'plains'; }
+  // 下界不走 wasm 内核群系（rust 无下界语义；worker 侧 NETHER_WORLD 恒 false 不受影响），
+  // 主线程下界必须落到 JS 分支返回 'nether'（mobWaterAt / 生物生成 / 地图群系名都依赖它）。
+  if (W && !NETHER_WORLD) { const b = W.biomeAt(x | 0, z | 0); return b === 1 ? 'snow' : b === 2 ? 'swamp' : b === 3 ? 'jungle' : 'plains'; }
   if (NETHER_WORLD) return 'nether';
   const t = fbm(x * 0.0011 + 3000, z * 0.0011, 2, SEED ^ 0x1eaf);
   const m = fbm(x * 0.0014 - 3000, z * 0.0014, 2, SEED ^ 0x30a5);
@@ -57,7 +74,9 @@ export function biomeAt(x: number, z: number): Biome {
 }
 export function heightAt(x: number, z: number): number {
   const W = getW();
-  if (W) return W.heightAt(x | 0, z | 0);
+  // 下界不走 wasm 内核高度（rust 无下界语义；worker 侧 NETHER_WORLD 恒 false 不受影响）。
+  // 主线程（核心区同步生成 / 物理 fallback / 出生点 / 结构锚点）必须取下界高度。
+  if (W && !NETHER_WORLD) return W.heightAt(x | 0, z | 0);
   // R48-D1273 下界地形：地狱岩高地（低频大起伏 + 熔岩海平线 SEA-2 之下为岩浆海语义）
   // 体素高度图架构的合理近似——无洞窟层（边界记录 alignment）。NETHERRACK 地表 + 顶基岩。
   if (NETHER_WORLD) {
@@ -3050,11 +3069,41 @@ function stampInverted(data: Uint8Array, cx: number, cz: number, s: StructureCen
   }
 }
 
+/* —— R48-D1273 下界落格（genChunkData 的 NETHER_WORLD 分支）——
+ * u8 数据区承载：区块网格（wasm/JS 双路径）/ 光照 BFS / 碰撞 SOLID 表都只认 u8（0-255 号段已满），
+ * NETHERRACK(ext 842) 是注册表/物品身份（创造库放置 → Chunk.ext 旁表 + 池化渲染），
+ * 地形落格用 STONE 承载网格语义（不透明、可支撑，与下界岩等价；边界见 docs/minecraft-alignment.md）。
+ * 布局：y ≤ heightAt → 下界岩承载块；h < y ≤ SEA-2 → 岩浆海（LAVA 15 级自发光）；
+ * 顶部 4 层基岩顶盖（H-4..H-1，官方下界顶基岩近似——天空光被顶盖阻断，下界以岩浆海与
+ * 地表辉光岩照明）；地表随机辉光岩点缀（MAGMA_BLOCK 语义近似：发光 + 嵌在地表；
+ * 禁 Math.random，用 hash2 确定性撒点）。 */
+function genNetherTerrain(data: Uint8Array, cx: number, cz: number): void {
+  for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
+    const x = cx * 16 + lx, z = cz * 16 + lz;
+    const h = heightAt(x, z);
+    for (let y = 0; y < H; y++) {
+      let t = AIR;
+      if (y >= H - 4) t = BEDROCK;
+      else if (y <= h) t = STONE; // NETHERRACK(ext 842) 的 u8 承载块（见函数头注释）
+      else if (y <= SEA - 2) t = LAVA;
+      if (t) data[bidx(lx, y, lz)] = t;
+    }
+    // MAGMA 点缀：地表辉光岩（下界主要照明来源之一；5% 列密度）
+    if (h + 1 < H - 4 && hash2(x, z, SEED ^ 0x1e80) < 0.05) data[bidx(lx, h, lz)] = GLOWSTONE;
+  }
+}
+
 export function genChunkData(cx: number, cz: number): Uint8Array {
   const W = getW();
   const data = new Uint8Array(CHUNK * CHUNK * H);
-  if (W) {
+  if (W && !NETHER_WORLD) {
     data.set(W.genTerrain(cx, cz));
+  } else if (NETHER_WORLD) {
+    // R48 下界：wasm 内核无下界语义（rust height_at/gen_terrain 是自然世界公式）→ JS 落格。
+    // worker 侧 NETHER_WORLD 恒 false（WorkerLocation 无页面查询串）不受影响；
+    // 主线程核心区同步生成走本分支。下界不盖村庄/遗迹/出生圣地（overworld 结构语义）。
+    genNetherTerrain(data, cx, cz);
+    return data;
   } else {
   // 高度缓存：预计算 18x18（含 ±1 边缘）列高，坡度判断不再重复采样噪声（性能 ×5）
   const hg = new Int16Array(18 * 18);
@@ -3194,7 +3243,7 @@ export function genChunkData(cx: number, cz: number): Uint8Array {
  * 出生在其边缘外 min(ext+24, 160) 格的地表上、面朝地标 —— 只影响没有存档的新世界；
  * 扫描不到（理论上不会）返回 null，保持默认出生。 */
 export function wonderSpawnAnchor(px = 8.5, pz = 8.5): { x: number; y: number; z: number; yaw: number } | null {
-  if (!FANTASY_WORLD) return null;
+  if (!FANTASY_WORLD || NETHER_WORLD) return null; // R48：下界缓存命名空间借 FANTASY 标志位（见模块头），出生锚点仍按非奇观语义走
   let best = { x: 0, z: 0, d2: Infinity, ext: 0 }; // 哨兵 d2 = Infinity：避免闭包赋值导致的 TS 收窄问题
   const scan = (cell: number, ext: number, fn: (rx: number, rz: number) => StructureCenter | null) => {
     const r0x = Math.floor((px - 2 * cell) / cell), r1x = Math.floor((px + 2 * cell) / cell);

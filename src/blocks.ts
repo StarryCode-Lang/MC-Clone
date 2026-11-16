@@ -2,7 +2,7 @@
  * 方块与物品注册表（ID / 名称 / 硬度 / 光照参数）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { lang } from './config';
+import { lang, NETHER_WORLD } from './config';
 import {
   GRASS, DIRT, STONE, LOG, LEAVES, WATER, SAND, BEDROCK,
   PLANKS, COBBLE, GLASS, BRICKS, GLOWSTONE, GRAVEL,
@@ -35,6 +35,7 @@ import {
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
   DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, EXT_TOP_HEIGHTS, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, BEACON_BLOCK, ANCIENT_DEBRIS_BLOCK,
   SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
+  NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE, isNetherrack, isPortalFrame, isPortalGate,
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -88,6 +89,7 @@ export {
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
   DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, EXT_TOP_HEIGHTS, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, ANCIENT_DEBRIS_BLOCK, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, BEACON_BLOCK,
   SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
+  NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE, isNetherrack, isPortalFrame, isPortalGate,
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -1121,6 +1123,22 @@ BLOCKS[END_PORTAL_FRAME] = { name: '末地传送门框架', en: 'End Portal Fram
 // 缺 BLOCKS 条目会让合成界面/创造库取 tiles 时崩页——新增 ext 方块的必需挂接点。
 BLOCKS[SLIME_BLOCK] = { name: '粘液块', en: 'Slime Block', tiles: [320, 320, 320, 320, 320, 320], drop: SLIME_BLOCK, hard: 0 };
 BLOCKS[HONEY_BLOCK] = { name: '蜂蜜块', en: 'Honey Block', tiles: [321, 321, 321, 321, 321, 321], drop: HONEY_BLOCK, hard: 0 };
+// R48 下界维度（ext 842-844）：图集槽 346-348（8×44=352 槽内）。
+// 下界岩官方硬度 0.4（任意镐加速）；传送门框架/门体为简化单格传送门语义（见 blocktables 号段注释）。
+// 缺 BLOCKS 条目会让合成界面/创造库取 tiles 时崩页——新增 ext 方块的必需挂接点。
+BLOCKS[NETHERRACK] = { name: '下界岩', en: 'Netherrack', tiles: [346, 346, 346, 346, 346, 346], drop: NETHERRACK, hard: 0.4 };
+BLOCKS[OBSIDIAN_PORTAL_FRAME] = { name: '下界传送门框架', en: 'Nether Portal Frame', tiles: [347, 347, 347, 347, 347, 347], drop: OBSIDIAN_PORTAL_FRAME, hard: 3 };
+BLOCKS[PORTAL_GATE] = { name: '下界传送门', en: 'Nether Portal', tiles: [348, 348, 348, 348, 348, 348], drop: PORTAL_GATE, hard: 0.5 };
+// R48 下界承载块换装：u8 号段已满，下界地形以 STONE(3) 承载网格/光照/碰撞语义
+// （worldgen.genNetherTerrain 落格 STONE）。下界会话把承载块的外观/名称/掉落换装为下界岩，
+// 使地表视觉与采集语义一致（挖出下界岩物品、放回 ext 842 同外观）。内核 UV 表在 loadKernel
+// 时从 BLOCKS 取 tiles——本覆盖在 blocks.ts 模块作用域求值，先于 main.ts 的 initWasm。
+// 非下界会话零影响（自然世界 autotest / 契约 / drift 全按原生 STONE 断言）。
+// 边界：换装后下界会话内放置/选取的「石头」即下界岩外观；承载块(ext 语义的 842 反之)——
+// 红石传导沿用 u8 路径（OPAQUE 表不变），ext 842 不参与红石传导（ext 既有边界）。
+if (NETHER_WORLD) {
+  BLOCKS[STONE] = { name: '下界岩', en: 'Netherrack', tiles: [346, 346, 346, 346, 346, 346], drop: NETHERRACK, hard: 0.4 };
+}
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。
 for (let m = 0; m <= 7; m++) {

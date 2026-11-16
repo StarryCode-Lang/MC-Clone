@@ -272,6 +272,19 @@ export const isSlimeBlock = (t: number): boolean => t === SLIME_BLOCK;
 export const isHoneyBlock = (t: number): boolean => t === HONEY_BLOCK;
 /** 会带动相邻方块的「粘性结构块」（不含粘液/蜂蜜互粘）。 */
 export const isStickyStructureBlock = (t: number): boolean => t === SLIME_BLOCK || t === HONEY_BLOCK;
+/* R48（2026-11-17）下界维度：ext 段 842-844。
+ * 号段核对：832-860 全空（R40 已 rg 全量确认），840/841 粘液/蜂蜜之后取 842 起。
+ *   NETHERRACK(842)：下界地形方块。u8 号段 0-255 已满且下界岩必须可网格化/光照/碰撞——
+ *   三者都只认 u8 数据区，故 genChunkData 落格用 u8 承载块（STONE）承载网格语义，
+ *   ext 842 是注册表/物品身份（创造库放置 → 旁表 + 池化渲染），边界见 docs/minecraft-alignment.md。
+ * OBSIDIAN_PORTAL_FRAME(843)：下界传送门框架（黑曜石 + 紫镶边贴图）；打火石右键框架顶部
+ *   → 门洞生成单格 PORTAL_GATE（简化：单格传送门，边界见 alignment）。
+ * PORTAL_GATE(844)：紫色门体（非实心——玩家站入 1.5s 触发维度切换，
+ *   不进 EXT_SOLID 走「可穿过」语义）。 */
+export const NETHERRACK = 842, OBSIDIAN_PORTAL_FRAME = 843, PORTAL_GATE = 844;
+export const isNetherrack = (t: number): boolean => t === NETHERRACK;
+export const isPortalFrame = (t: number): boolean => t === OBSIDIAN_PORTAL_FRAME;
+export const isPortalGate = (t: number): boolean => t === PORTAL_GATE;
 /** R39 带釉陶瓦 717-732（官方：相邻粘性块移动时被忽略）。
  * 与 wonder_r39_fam_terracotta.ts 的 GLAZED_BASE 同源；契约断言两处一致，避免号段漂移。 */
 export const GLAZED_TERRACOTTA_BASE = 717, GLAZED_TERRACOTTA_END = 732;
@@ -331,6 +344,7 @@ export const EXT_SOLID: ReadonlySet<number> = new Set([
 
   SMITHING_TABLE, END_PORTAL_FRAME, ANCIENT_DEBRIS_BLOCK,
   SLIME_BLOCK, HONEY_BLOCK, // R40：两者为实心整格（官方 honey 14×15px 碰撞箱按整格近似）
+  NETHERRACK, OBSIDIAN_PORTAL_FRAME, // R48：实心整格（PORTAL_GATE 非实心——玩家站入触发维度切换）
   STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, BEACON_BLOCK,
   ...FAMILY_SOLID_IDS]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
 

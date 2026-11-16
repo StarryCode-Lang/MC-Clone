@@ -7,6 +7,7 @@ const TEXTURE_SEED = 1337;
 import { hash2, mulberry32, vnoise } from './noise';
 import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
 import { FAMILY_TILE_JOBS } from './wonder_r39_families';
+import { NETHER_WORLD } from './config';
 
 
 /* ============================================================
@@ -1051,6 +1052,35 @@ export const tileAvg: number[] = []; // average color per tile for particles
     repeaterDelayTile(repDelayTile++, dir, delay, false);
     repeaterDelayTile(repDelayTile++, dir, delay, true);
   }
+  // —— R48-D1273 下界维度贴图（tiles 346-348，8×44=352 槽内）——
+  // 346 下界岩：红褐色粗噪点（官方 Netherrack #7A3B3B 基色 + 大颗粒噪声 + 暗斑簇）。
+  paintTile(346, (x, y, R) => {
+    const n = (R() - 0.5) * 36;
+    const m = ((x >> 2) + (y >> 2)) % 3 === 0 ? 0.86 : 1;
+    const speck = (x * 5 + y * 9) % 13 < 2 ? 0.8 : 1;
+    return cl2([122, 59, 59], n * m * speck);
+  });
+  // 347 下界传送门框架：黑曜石黑底（微噪）+ 四边紫色镶边（官方传送门紫纹近似）。
+  paintTile(347, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const edge = x === 0 || y === 0 || x === 15 || y === 15;
+    if (edge) return cl2([126, 62, 176], n);
+    if ((x === 1 || x === 14 || y === 1 || y === 14) && (x + y) % 3 !== 0) return cl2([94, 44, 138], n);
+    return cl2([24, 20, 32], n + (((x >> 1) + (y >> 1)) % 2 === 0 ? 6 : 0));
+  });
+  // 348 下界传送门（门体）：紫色旋涡（同心弧纹明暗呼吸），alpha 190 半透明近似
+  // （池化渲染端 alpha 支持未证实，按不透明渲染也可接受——与樱花叶同边界）。
+  paintTile(348, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const dx = x - 7.5, dy = y - 7.5;
+    const r = Math.sqrt(dx * dx + dy * dy);
+    const swirl = Math.sin(r * 2.1 - Math.atan2(dy, dx) * 2 + 1.2);
+    const m = (0.82 + 0.18 * swirl) * (r < 3.2 ? 1.18 : 1);
+    return [cl(96 * m, n), cl(38 * m, n), cl(168 * m, n), 190];
+  });
+  // R48 下界承载块换装（blocks.ts 对 BLOCKS[STONE] 的下界覆盖配套）：
+  // 下界会话挖掘承载块（STONE=3）的粒子取色跟随下界岩贴图。
+  if (NETHER_WORLD) tileAvg[3] = tileAvg[346];
   // —— R39 族批量纹理（180 条目族；paint 返回 [r,g,b] 自动加噪/或 [r,g,b,a] 完整/或 hex 字符串）——
   const famHex = (h: string): Pixel => {
     const n = parseInt(h.slice(1), 16);

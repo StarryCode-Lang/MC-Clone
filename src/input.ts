@@ -8,10 +8,10 @@ import { spawnDrop } from './fx';
 import { KEY_ALIAS, keys, player } from './player';
 import { selIdx, selectSlot, slots, updateHeld, updateHotbar } from './inventory';
 import { closeInventory, invOpen, openInventory, setCreative, showToast } from './creative';
-import { achvOpen, closeAchvPanel, toggleAchvPanel, statsOpen, closeStatsPanel, toggleStatsPanel } from './menus';
+import { achvOpen, closeAchvPanel, toggleAchvPanel, statsOpen, closeStatsPanel, toggleStatsPanel, heldItem } from './menus';
 import { openCmdBar } from './commands';
 import { mapOpen, toggleMap, addMapMarker, removeMapMarker, mapMarkers } from './map';
-import { _setPlaceTimer, camDir, fireHeldBow } from './interaction';
+import { _setPlaceTimer, camDir, fireHeldBow, target } from './interaction';
 import { chestOpen, closeChest } from './chest';
 import { closeEnchanting, enchantingOpen } from './enchanting';
 import { closeTrading, tradingOpen } from './trading';
@@ -23,6 +23,8 @@ import { initAudio } from './audio';
 import { debugEl } from './survival';
 import { IS_TOUCH_DEVICE } from './device';
 import { markSaveDirty } from './savedata';
+import { OBSIDIAN_PORTAL_FRAME } from './blocks';
+import { ignitePortal } from './redstone_ext';
 
 
 /* ============================================================
@@ -105,8 +107,19 @@ document.addEventListener('mousedown', e => {
   if (!locked) return;
   if (e.button === 0) { mouseL = true; }
   else if (e.button === 1) { e.preventDefault(); pickQueued = true; } // 官方创造键位：中键选取方块（阻止中键自动滚动）
-  if (e.button === 2) { mouseR = true; _setPlaceTimer(0); }
+  if (e.button === 2) { mouseR = true; _setPlaceTimer(0); tryIgnitePortal(); }
 });
+
+/* —— R48 下界传送门点火（打火石右键框架顶部 → 单格门体，简化见 redstone_ext.ignitePortal）——
+ * 接线在 input 层：interaction 的 use 流程对非方块物品不落格，这里独立判定，
+ * 不改 interaction/main。target 为上一帧准星命中（与 interaction 同源）；点火不消耗耐久（创造向简化）。 */
+function tryIgnitePortal(): void {
+  const it = heldItem();
+  if (!it || it.kind !== 'flintSteel') return;
+  const tg = target;
+  if (!tg || tg.b !== OBSIDIAN_PORTAL_FRAME) return;
+  if (ignitePortal(tg.x, tg.y, tg.z)) showToast('传送门已激活');
+}
 document.addEventListener('mouseup', e => {
   if (e.button === 0) mouseL = false;
   if (e.button === 2) { mouseR = false; if (typeof fireHeldBow === 'function') fireHeldBow(); }

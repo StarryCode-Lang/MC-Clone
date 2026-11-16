@@ -17,6 +17,7 @@ import {
   isPistonHead, pistonHeadDir, pistonHeadId, PISTON_DIRS, isSmithingTable, isEndPortalFrame, BLOCKS,
   isPane, isBars, isLantern, isAmethystBlock, isCherryLog, isCherryLeaves, isRailFamily,
   SLIME_BLOCK, HONEY_BLOCK, isStickyStructureBlock,
+  NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE,
 } from './blocks';
 import { getBlock, setBlock, chunks } from './world';
 import { scene } from './render';
@@ -25,7 +26,7 @@ import { tileUV } from './tileuv';
 import { matFurniture } from './mesher_materials';
 import { getLightRaw } from './lighting';
 import { LC_T } from './blocks';
-import { dayTime, H } from './config';
+import { dayTime, H, NETHER_WORLD } from './config';
 import { weather } from './weather';
 import { markSaveDirty } from './savedata';
 import {
@@ -39,7 +40,7 @@ import {
 } from './piston_anim';
 import { player } from './player';
 
-export const redstoneExtStats = { sensors: 0, targets: 0, pistons: 0, extends: 0, retracts: 0, blocked: 0, pulses: 0 };
+export const redstoneExtStats = { sensors: 0, targets: 0, pistons: 0, extends: 0, retracts: 0, blocked: 0, pulses: 0, portals: 0 };
 (globalThis as { __mcRedstoneExt?: unknown }).__mcRedstoneExt = redstoneExtStats;
 
 /** 目标方块命中脉冲时长（官方：箭/三叉戟 20 刻 = 1s）。 */
@@ -131,6 +132,12 @@ function blockGeoFor(t: number): THREE.BufferGeometry | null {
   // R40 粘液块 / 蜂蜜块：ext 旁表方块，必须在此出盒体，否则是「不可见的可碰撞方块」。
   // 官方 honey 碰撞箱 14×15 px、slime 半透明——本项目按整格不透明近似（边界见 alignment）。
   if (t === SLIME_BLOCK || t === HONEY_BLOCK) {
+    const B = BLOCKS[t];
+    return B && B.tiles ? boxGeo(B.tiles as unknown as FaceTiles) : null;
+  }
+  // R48 下界维度：下界岩 / 传送门框架 / 门体——ext 旁表方块，同 R40 模式出盒体
+  //（门体半透明按不透明近似，与粘液块同边界）。
+  if (t === NETHERRACK || t === OBSIDIAN_PORTAL_FRAME || t === PORTAL_GATE) {
     const B = BLOCKS[t];
     return B && B.tiles ? boxGeo(B.tiles as unknown as FaceTiles) : null;
   }
@@ -239,6 +246,44 @@ export function toggleDaylightSensor(x: number, y: number, z: number): boolean {
   setBlock(x, y, z, sensorToggleInverted(t));
   refreshSensor(x, y, z); // 立刻按新模式重算（官方：切换时即时更新一次信号）
   return true;
+}
+
+/* ============================================================
+   R48 下界传送门：打火石点火 + 站入切换维度
+============================================================ */
+/** 打火石右键下界传送门框架顶部：门洞（框架上方一格）生成单格 PORTAL_GATE。
+ *  简化边界：无 4×5 门框校验、无门体朝向（单格门体）——见 docs/minecraft-alignment.md。
+ *  返回是否点火成功（供 input 层提示；框架格不对/门洞被占 → false）。 */
+export function ignitePortal(x: number, y: number, z: number): boolean {
+  if (getBlock(x, y, z) !== OBSIDIAN_PORTAL_FRAME) return false;
+  if (y + 1 >= H || getBlock(x, y + 1, z) !== AIR) return false;
+  setBlock(x, y + 1, z, PORTAL_GATE);
+  redstoneExtStats.portals++;
+  markSaveDirty();
+  return true;
+}
+
+/** 站入门体触发维度切换的时长（秒）。 */
+const PORTAL_STAND_SECONDS = 1.5;
+let portalStandT = 0;
+/** 维度切换：fantasy ⇄ nether（location.href 整页跳转；种子走各自维度槽，
+ *  其余 URL 参数保留——seed/struct 等显式参数随行）。 */
+function switchDimension(): void {
+  const u = new URL(location.href);
+  u.searchParams.set('world', NETHER_WORLD ? 'fantasy' : 'nether');
+  location.href = u.toString();
+}
+/** 玩家站入门体格累计计时；离开即清零（官方 Portal 站入延迟的简化近似）。 */
+function updatePortalStanding(dt: number): void {
+  const inGate = getBlock(
+    Math.floor(player.pos.x), Math.floor(player.pos.y + 0.4), Math.floor(player.pos.z),
+  ) === PORTAL_GATE;
+  if (!inGate) { portalStandT = 0; return; }
+  portalStandT += dt;
+  if (portalStandT >= PORTAL_STAND_SECONDS) {
+    portalStandT = 0;
+    switchDimension();
+  }
 }
 
 /* ============================================================
@@ -504,6 +549,7 @@ export function updateRedstoneExt(dt: number): void {
   const animsSettled = updateAnims();
   updateTargets();
   updatePistons();
+  updatePortalStanding(dt); // R48：站入门体计时（必须在 sweep 早退之前——逐帧累计）
   sweepT -= dt;
   if (sweepT > 0 && !animsSettled) return;
   sweepT = SWEEP_SECONDS;
@@ -520,6 +566,7 @@ export function resetRedstoneExtRuntime(): void {
   pistonQueue.clear();
   clock = 0;
   sweepT = 0;
+  portalStandT = 0;
 }
 
 /** 诊断：当前渲染网格数与状态表规模。 */
