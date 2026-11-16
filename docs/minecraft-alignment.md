@@ -24,6 +24,7 @@
 | 红石 VI | **强充能块**（压力板→下方 / 红石块→6 邻 / 拉杆按钮 6 邻近似 / 中继器比较器正面；隔块传线 15 不衰减）、**压力板供电修复**（踩踏切换此前是死代码）、**探测器 3/8 部分碰撞**（玩家通道） | R41 |
 | 生物行为 | **狼项圈染色**（染料右键驯服狼，存档持久化）、**官方 despawn**（>128 立即 / 32-128 随机，tame/villager/boss 豁免）、骷髅走位（D164）/猫 6 变体（D166）/僵尸破门（D275）/掠夺者掉弩（D169）/区域难度（D172） | D164-D174 / R41 |
 | 渲染性能 | **流送帧预算纪律**（chunkBudget 封顶 4ms / relight·mesh 拆帧 / far·horizon 预算收紧 / 泵同步回退预算化 / 邻域物化限频）、**帧分段审计**（?profile=1 + fantasy 工件 frameProfile/streamPerf） | R42 |
+| 奇观美学 | **五风格体系**（圣辉/赤陶/晶簇/黑曜/铜绿：调色板+母题）、**wonder_style 原语库**（檐口/柱廊/尖顶/灯带/悬浮碎块/水晶簇/马赛克带/窗列/扶壁/旗列/冰棱/拱列）、**17+2 巨构装饰层**（citadel/ring/crystal/ziggurat/continent/giza/babel/gardens/obelisk/parthenon/pantheon/colosseum/aqueduct/helios/cathedral/colossus/wonder/circle/wizard）、**晶柱主题统一**（crystal 五材质混选→钻石+紫水晶+冰晶）、WG v29 | R43 |
 
 | 天 | 交付 | 版本 |
 | --- | --- | --- |

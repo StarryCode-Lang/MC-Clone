@@ -347,8 +347,9 @@ await refreshSaveMenu();
     for (const s of takePendingCursorDrops()) for (let i = 0; i < s.count; i++) spawnDrop(player.pos.x, player.pos.y + 0.5, player.pos.z, s.type, 0, 0, 0.5);
     updateHotbar(); updateHeld();
     selectSlot(pendingSavedSelection);
-  } else if (FANTASY_WORLD) {
+  } else if (FANTASY_WORLD && !params.get('struct')) {
     // 奇观世界新档：出生在最近的奇观地标旁、面朝它（第一眼就是奇观而不是普通地形）。
+    // R43：struct 参数（demo 定点传送）优先——wonderSpawnAnchor 会覆盖 demo 的位置设置。
     // 动态 import：worldgen 只在此分支加载，不进主包（生成常规走 worker/wasm）。
     const { wonderSpawnAnchor } = await import('./worldgen');
     const a = wonderSpawnAnchor();

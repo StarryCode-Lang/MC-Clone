@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, _setFantasyWorld } from './config';
-import { AIR, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_BLOCK, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_BLUE, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
+import { AIR, AMETHYST_BLOCK, CHERRY_LEAVES, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_BLOCK, LAPIS_ORE, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_BLUE, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 import { stampGizaCrypt, stampBabelChambers } from './wonder_r27_a';
 import { stampColosseumHypogeum, stampCathedralCrypt, stampPantheonSanctum } from './wonder_r27_b';
 import { mansionCenter, stampMansion } from './wonder_r31_mansion';
@@ -12,6 +12,9 @@ import { GEN_IDS } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
 import type { TopSummary, WorldContext } from './types';
+import { GLAZED_BASE } from './wonder_r39_fam_terracotta';
+import type { StyleCtx } from './wonder_style';
+import { STYLES, lampBand, bannerRun, cornice, pinnacles, windowCol, buttress, colonnade, floatShards, corniceRound, mosaicBandRound, spire, crystalSpikes, icicles, archRow, mosaicBand } from './wonder_style';
 
 // The worker receives its world context after this module is evaluated. Keep
 // the generation helpers mutable so seed/structure decisions use the same
@@ -684,6 +687,13 @@ function stampCircle(data: Uint8Array, cx: number, cz: number, s: StructureCente
   set(s.x, s.h + 1, s.z, STONE_BRICKS, false);
   set(s.x, s.h + 2, s.z, CANDLE, true);
   set(s.x + 2, s.h + 1, s.z + 2, CHEST, true); // 祭坛旁宝箱
+  {
+    // R43 晶簇点缀：祭坛周地面水晶簇
+    const PS = STYLES.prismatic;
+    const cctx: StyleCtx = { set, capY: (y) => Math.min(H - 2, y), rng: () => hash2(s.x * 57 + 1, s.z * 59 - 1, SEED ^ 0xa08) };
+    crystalSpikes(cctx, s.x + 8, s.h + 1, s.z + 8, 3, 5, AMETHYST_BLOCK, GLOWSTONE, cctx.rng);
+    crystalSpikes(cctx, s.x - 8, s.h + 1, s.z - 8, 3, 5, AMETHYST_BLOCK, GLOWSTONE, cctx.rng);
+  }
 }
 /* —— 巫师塔（14 格高塔 + 顶层玻璃房间 + 荧石信标 + 螺旋台阶）—— */
 export function wizardCenter(rx: number, rz: number): StructureCenter | null {
@@ -723,6 +733,12 @@ function stampWizard(data: Uint8Array, cx: number, cz: number, s: StructureCente
   for (let k = 1; k <= steps; k++) {
     const a = k * 0.85;
     set(s.x + 1 + Math.round(Math.cos(a) * 3.6), s.h + k, s.z + 1 + Math.round(Math.sin(a) * 3.6), STONE_BRICKS, false);
+  }
+  {
+    // R43 圣辉装饰：塔顶悬浮辉石碎屑环
+    const HS = STYLES.hallowed;
+    const wctx: StyleCtx = { set, capY: (y) => Math.min(H - 2, y), rng: () => hash2(s.x * 61 + 5, s.z * 67 + 3, SEED ^ 0xa09) };
+    floatShards(wctx, s.x, s.h + th + 8, s.z, 14, 8, QUARTZ, HS.lamp, wctx.rng);
   }
 }
 /* —— 沙漠神殿（D42；官方 Desert Pyramid 简化：砂岩半埋殿体 + 宝箱 + 下方 TNT 陷阱；
@@ -1120,6 +1136,17 @@ function stampZiggurat(data: Uint8Array, cx: number, cz: number, s: StructureCen
   }
   set(s.x, s.h + TIERS * TH + 2, s.z, CANDLE, false);
   set(s.x + 4, s.h + TIERS * TH + 2, s.z + 4, CHEST, false);
+  {
+    // R43 赤陶装饰：顶部平台檐口 + 马赛克圆带 + 柱廊 + 空域悬浮焰晶双环
+    const TS = STYLES.terracotta;
+    const zc: StyleCtx = { set, capY: (y) => Math.min(H - 2, y), rng: () => hash2(s.x * 5 + 3, s.z * 7 - 9, SEED ^ 0xa0a) };
+    const zTop = s.h + TIERS * TH;
+    corniceRound(zc, s.x, zTop, s.z, 44, TS.trim, TS.secondary);
+    mosaicBandRound(zc, s.x, zTop - 1, s.z, 46, TS);
+    colonnade(zc, s.x, s.z, zTop + 1, 5, 38, 8, TS);
+    floatShards(zc, s.x, zTop + 60, s.z, 90, 14, GLAZED_BASE + 4, GLOWSTONE, zc.rng);
+    floatShards(zc, s.x, zTop + 130, s.z, 60, 10, GLAZED_BASE + 1, GLOWSTONE, zc.rng);
+  }
 }
 /* —— 超大型宏伟建筑 —— */
 // 巨型城堡：96x96 城墙 + 四角塔楼 + 石英宫殿 + 王座塔（数万方块）
@@ -1190,6 +1217,24 @@ function stampCitadel(data: Uint8Array, cx: number, cz: number, s: StructureCent
   set(s.x, h + 1, s.z + 21, CANDLE, false);
   set(s.x - 3, h + 1, s.z - 20, CHEST, false);
   for (const [ox, oz] of [[-60, -60], [60, -60], [-60, 60], [60, 60], [0, -70], [-70, 0], [70, 0]]) stampHouse(set, s.x + ox, heightAt(s.x + ox, s.z + oz), s.z + oz);
+  // —— R43 圣辉装饰层：垛口强化 / 灯带 / 旗列 / 角楼檐口与尖顶群 / 塔身亮窗与扶壁 / 内城柱廊 / 空域悬浮碎块环 ——
+  const HS = STYLES.hallowed;
+  const stCtx: StyleCtx = { set, capY: top, rng: () => hash2(s.x, s.z, SEED ^ 0x7c1) };
+  for (let t = -W; t <= W; t += 3) {
+    for (const [dx, dz] of [[t, -W], [t, W], [-W, t], [W, t]]) {
+      set(s.x + dx, top(19), s.z + dz, HS.trim, false);
+      set(s.x + dx, top(20), s.z + dz, HS.main, false);
+    }
+  }
+  lampBand(stCtx, s.x, 17, s.z, W, HS.lamp, HS.secondary, 10);
+  bannerRun(stCtx, s.x, s.z, 18, W, HS.trim, WOOL_RED, 14);
+  for (const [tx, tz] of [[-W, -W], [W, -W], [-W, W], [W, W]]) cornice(stCtx, s.x + tx, 70, s.z + tz, 6, HS.trim, HS.secondary);
+  pinnacles(stCtx, s.x, s.z, 71, W, 7, 2, HS, stCtx.rng);
+  windowCol(stCtx, s.x, s.z, 60, 330, 10, HS.lamp, 9);
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) buttress(stCtx, s.x + dx * 10, s.z + dz * 10, 60, 110, [dx, dz], HS.main, HS.trim);
+  cornice(stCtx, s.x, 342, s.z, 11, HS.trim, HS.secondary);
+  colonnade(stCtx, s.x, s.z, 30, 6, 24, 6, HS);
+  for (const [ry, rr] of [[120, 40], [210, 55], [300, 44]] as const) floatShards(stCtx, s.x, h + ry, s.z, rr, 10, HS.main, HS.lamp, stCtx.rng);
   set(s.x - 2, h + 1, s.z - 2, CHEST, true);
 }
 // 远古巨像：40 格高的抽象石巨人
@@ -1230,6 +1275,16 @@ function stampColossus(data: Uint8Array, cx: number, cz: number, s: StructureCen
   }
   set(X - 1, Y + 1, Z - 2, CHEST, false);          // 足下宝箱（供品）
   set(X + 1, Y + 1, Z - 2, CANDLE, false);
+  {
+    // R43 黑曜魔像装饰：环绕巨像的三环悬浮黑曜碎块（魔核灯火）+ 地面水晶簇
+    const OS = STYLES.obsidian;
+    const oc: StyleCtx = { set, capY: (y) => Math.min(H - 2, y), rng: () => hash2(X * 9 + 1, Z * 11 - 3, SEED ^ 0xa0b) };
+    floatShards(oc, X, Y + 20, Z, 26, 10, OS.main, OS.lamp, oc.rng);
+    floatShards(oc, X, Y + 34, Z, 40, 12, OBSIDIAN, GLOWSTONE, oc.rng);
+    floatShards(oc, X, Y + 46, Z, 30, 8, IRON_BLOCK, GLOWSTONE, oc.rng);
+    crystalSpikes(oc, X - 14, Y + 1, Z - 14, 4, 7, OBSIDIAN, GLOWSTONE, oc.rng);
+    crystalSpikes(oc, X + 14, Y + 1, Z + 14, 4, 7, OBSIDIAN, GLOWSTONE, oc.rng);
+  }
 }
 // 天空巨环：悬浮石英巨环 + 四根垂柱
 export function ringCenter(rx: number, rz: number): StructureCenter | null {
@@ -1264,6 +1319,23 @@ function stampRing(data: Uint8Array, cx: number, cz: number, s: StructureCenter)
     if (d2 > 11800 || d2 < 10600) continue;
     const len = 2 + ((hash2(s.x + dx, s.z + dz, SEED ^ 0x1c) * 5) | 0);
     for (let dy = 1; dy <= len; dy++) set(s.x + dx, s.y - dy, s.z + dz, hash2(dx, dz, 91) < 0.12 ? GLOWSTONE : QUARTZ, false);
+  }
+  // —— R43 晶簇装饰层：环面马赛克圆带 / 环顶灯环 / 环心悬浮晶块双环 / 桥墩尖顶 ——
+  {
+    const PS = STYLES.prismatic;
+    const rctx: StyleCtx = { set, capY: (y) => Math.min(H - 2, y), rng: () => hash2(s.x * 11, s.z * 17, SEED ^ 0xc7d1) };
+    mosaicBandRound(rctx, s.x, s.y - 1, s.z, 104, PS);
+    mosaicBandRound(rctx, s.x, s.y + 1, s.z, 104, PS);
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 18) {
+      const lx = Math.round(s.x + Math.cos(a) * 107), lz = Math.round(s.z + Math.sin(a) * 107);
+      set(lx, s.y, lz, GLOWSTONE, false);
+    }
+    floatShards(rctx, s.x, s.y + 40, s.z, 62, 14, DIAMOND_BLOCK, GLOWSTONE, rctx.rng);
+    floatShards(rctx, s.x, s.y - 30, s.z, 55, 12, AMETHYST_BLOCK, GLOWSTONE, rctx.rng);
+    for (const [dx, dz] of [[102, 0], [-102, 0], [0, 102], [0, -102]]) {
+      const gy = heightAt(s.x + dx, s.z + dz);
+      spire(rctx, s.x + dx, s.z + dz, gy + 5, 10, 3, QUARTZ, AMETHYST_BLOCK, GLOWSTONE);
+    }
   }
 }
 // 出生圣地：庄重的石砖祭坛平台（世界出生点即在此）
@@ -1442,6 +1514,15 @@ function stampContinent(data: Uint8Array, cx: number, cz: number, s: StructureCe
     const gy = heightAt(s.x + dx, s.z + dz);
     for (let dy = gy + 1; dy < topY; dy++) set(s.x + dx, dy, s.z + dz, WATER, false);
   }
+  {
+    // R43 顶部装饰：平台马赛克圆带 + 边缘尖顶群 + 高空悬浮晶块双环
+    const PS = STYLES.prismatic;
+    const cc2: StyleCtx = { set, capY: (y) => Math.min(H - 2, y), rng: () => hash2(s.x * 13 + 5, s.z * 3 - 7, SEED ^ 0xa0c) };
+    mosaicBandRound(cc2, s.x, topY - 1, s.z, R - 2, PS);
+    pinnacles(cc2, s.x, s.z, topY, R - 10, 6, 2, PS, cc2.rng);
+    floatShards(cc2, s.x, topY + 70, s.z, R * 0.6, 16, DIAMOND_BLOCK, GLOWSTONE, cc2.rng);
+    floatShards(cc2, s.x, topY + 140, s.z, R * 0.45, 12, AMETHYST_BLOCK, GLOWSTONE, cc2.rng);
+  }
 }
 /* —— 水晶群阵：400×400 范围内 24-40 根巨型棱柱水晶（黑曜石/钻石/石英/铁随机）—— */
 export function crystalCenter(rx: number, rz: number): StructureCenter | null {
@@ -1456,7 +1537,9 @@ export function crystalCenter(rx: number, rz: number): StructureCenter | null {
 function stampCrystalField(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const R = mulberry32(s.sd);
-  const MATS = [OBSIDIAN, DIAMOND_BLOCK, QUARTZ, IRON_BLOCK, STONE_BRICKS];
+  // R43 晶簇主题统一：此前五种材质随机混选（黑曜石柱与钻石柱混杂，审美割裂）——
+  // 现统一为钻石主体 + 紫水晶次级 + 冰晶辅体（RNG 消费流不变，仅材质值替换）。
+  const MATS = [DIAMOND_BLOCK, AMETHYST_BLOCK, ICE, QUARTZ, AMETHYST_BLOCK];
   const N = 24 + ((R() * 16) | 0);
   for (let k = 0; k < N; k++) {
     const ex = s.x + ((R() * 400) | 0) - 200, ez = s.z + ((R() * 400) | 0) - 200;
@@ -1479,7 +1562,14 @@ function stampCrystalField(data: Uint8Array, cx: number, cz: number, s: Structur
       }
     }
     set(ex, gh + ph + 1, ez, GLOWSTONE, false); // 晶尖发光
+    // R43 晶簇装饰：柱顶放射状水晶簇（独立 hash rng，不扰动主 RNG 流）
+    const spCtx: StyleCtx = { set, capY: (y) => Math.min(H - 2, y), rng: () => hash2(ex * 7 + k, ez * 13 - k, SEED ^ 0xc7a) };
+    crystalSpikes(spCtx, ex, gh + ph, ez, 5, 9, AMETHYST_BLOCK, GLOWSTONE, spCtx.rng);
   }
+  // 场地空域：环绕晶柱群的悬浮晶块双环（壮观层次）
+  const faCtx: StyleCtx = { set, capY: (y) => Math.min(H - 2, y), rng: () => hash2(s.x * 3 + 7, s.z * 5 - 11, SEED ^ 0xc7b) };
+  floatShards(faCtx, s.x, s.h + 150, s.z, 130, 16, DIAMOND_BLOCK, GLOWSTONE, faCtx.rng);
+  floatShards(faCtx, s.x, s.h + 240, s.z, 90, 12, AMETHYST_BLOCK, GLOWSTONE, faCtx.rng);
 }
 const bidx = (x: number, y: number, z: number): number => x + z * 16 + y * 256;
 
@@ -1604,6 +1694,14 @@ function stampGiza(data: Uint8Array, cx: number, cz: number, s: StructureCenter)
     }
   }
   stampGizaCrypt(set, cx, cz, s); // R27-A 地下墓室群
+  {
+    // R43 赤陶装饰：沙地水晶簇群 + 陵上空域悬浮焰晶
+    const TS = STYLES.terracotta;
+    const gc: StyleCtx = { set, capY: (y) => Math.min(H - 2, y), rng: () => hash2(s.x * 7 + 9, s.z * 9 + 1, SEED ^ 0xa0d) };
+    crystalSpikes(gc, s.x + 20, heightAt(s.x + 20, s.z + 20) + 1, s.z + 20, 5, 8, SANDSTONE, GLOWSTONE, gc.rng);
+    crystalSpikes(gc, s.x - 24, heightAt(s.x - 24, s.z - 24) + 1, s.z - 24, 5, 8, SANDSTONE, GLOWSTONE, gc.rng);
+    floatShards(gc, s.x, s.h + 90, s.z, 70, 12, GLAZED_BASE + 4, GLOWSTONE, gc.rng);
+  }
 }
 
 /* —— 巴别塔：8 层阶梯平台 + 螺旋坡道 + 收分塔芯直插云顶（总高可达 H-12）—— */
@@ -1675,6 +1773,14 @@ function stampBabel(data: Uint8Array, cx: number, cz: number, s: StructureCenter
   set(s.x - 1, L.base + 1, s.z + L.hw0 - 2, CANDLE, false);
   set(s.x + 1, L.base + 1, s.z + L.hw0 - 2, CHEST, false);
   stampBabelChambers(set, cx, cz, s); // R27-A 层间宝室
+  {
+    // R43 通天塔装饰：核心顶檐口 + 空域悬浮焰晶双环（对角错落）
+    const BS = STYLES.obsidian;
+    const bc: StyleCtx = { set, capY, rng: () => hash2(s.x * 15 + 2, s.z * 13 - 5, SEED ^ 0xa0e) };
+    cornice(bc, s.x, L.coreTop, s.z, 10, BS.trim, BS.secondary);
+    floatShards(bc, s.x, L.coreTop + 50, s.z, 46, 12, OBSIDIAN, GLOWSTONE, bc.rng);
+    floatShards(bc, s.x, L.coreTop + 110, s.z, 30, 10, GLAZED_BASE + 4, GLOWSTONE, bc.rng);
+  }
 }
 
 /* —— 空中花园：五层梯台悬园（120×88 逐层收分）+ 柱廊 + 水渠瀑布 + 中央取水塔 —— */
@@ -1753,6 +1859,15 @@ function stampGardens(data: Uint8Array, cx: number, cz: number, s: StructureCent
       set(px, heightAt(px, pz), pz, WATER, false);
     }
   }
+  {
+    // R43 铜绿装饰：顶部平台马赛克带 + 樱花冠尖顶群 + 空域樱花碎瓣悬浮
+    const VS = STYLES.verdigris;
+    const gctx: StyleCtx = { set, capY: (y) => Math.min(H - 2, y), rng: () => hash2(s.x * 17 + 3, s.z * 19 + 7, SEED ^ 0xa0f) };
+    const gTop = L.base + L.layers * L.th;
+    mosaicBandRound(gctx, s.x, gTop, s.z, 40, VS);
+    pinnacles(gctx, s.x, s.z, gTop + 1, 34, 4, 1, VS, gctx.rng);
+    floatShards(gctx, s.x, gTop + 40, s.z, 60, 12, CHERRY_LEAVES, GLOWSTONE, gctx.rng);
+  }
 }
 
 /* —— 方尖碑阵：砂岩神道 + 七对方尖碑 + 双端塔门 + 尽头圣碑 —— */
@@ -1827,6 +1942,14 @@ function stampObelisk(data: Uint8Array, cx: number, cz: number, s: StructureCent
       set(shx + dx, y, s.z + dz, rem < 7 ? GOLD_BLOCK : LAPIS_BLOCK, false);
   }
   set(shx, capY(ghS + L.shrineH + 1), s.z, GLOWSTONE, false);
+  {
+    // R43 黑曜装饰：碑身亮窗列 + 空域悬浮魔核双环
+    const OS = STYLES.obsidian;
+    const octx: StyleCtx = { set, capY, rng: () => hash2(s.x * 21 + 1, s.z * 23 - 9, SEED ^ 0xa01) };
+    windowCol(octx, s.x, s.z, s.h + 30, s.h + 120, 6, OS.lamp, 9);
+    floatShards(octx, s.x, s.h + 150, s.z, 40, 10, OBSIDIAN, GLOWSTONE, octx.rng);
+    floatShards(octx, s.x, s.h + 210, s.z, 26, 8, IRON_BLOCK, GLOWSTONE, octx.rng);
+  }
 }
 
 /* ==== R22（D643-672）奇观·古典时代巨构 ====
@@ -1895,6 +2018,14 @@ function stampParthenon(data: Uint8Array, cx: number, cz: number, s: StructureCe
   for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) for (let dy = 1; dy <= 12; dy++)
     set(s.x + dx, capY(ghc + 7 + dy), s.z + dz, GOLD_BLOCK, false);
   set(s.x, capY(ghc + 8), s.z + 4, CHEST, false);
+  {
+    // R43 圣辉装饰：山花檐口 + 柱廊灯带 + 空域悬浮
+    const HS = STYLES.hallowed;
+    const pctx: StyleCtx = { set, capY, rng: () => hash2(s.x * 25 + 3, s.z * 27 - 1, SEED ^ 0xa02) };
+    cornice(pctx, s.x, ghc + 20, s.z, 26, HS.trim, HS.secondary);
+    lampBand(pctx, s.x, ghc + 19, s.z, 26, HS.lamp, HS.main, 8);
+    floatShards(pctx, s.x, ghc + 60, s.z, 46, 10, QUARTZ, HS.lamp, pctx.rng);
+  }
 }
 
 /* —— 万神殿：矩形门廊 + 圆形主殿 + 半球穹顶（顶眼 oculus 开口），高 ~84 —— */
@@ -1958,6 +2089,13 @@ function stampPantheon(data: Uint8Array, cx: number, cz: number, s: StructureCen
   const ghc = heightAt(s.x, s.z);
   set(s.x, capY(ghc + 1), s.z, CANDLE, false); set(s.x + 3, capY(ghc + 1), s.z + 3, CHEST, false);
   stampPantheonSanctum(set, cx, cz, s); // R27-B 地下圣所（含竖井，覆盖大厅中央蜡烛位）
+  {
+    // R43 圣辉装饰：穹顶鎏金冠 + 空域悬浮
+    const HS = STYLES.hallowed;
+    const qctx: StyleCtx = { set, capY, rng: () => hash2(s.x * 29 + 7, s.z * 31 + 3, SEED ^ 0xa03) };
+    corniceRound(qctx, s.x, ghc + L.wallH, s.z, 16, HS.trim, HS.secondary);
+    floatShards(qctx, s.x, ghc + L.wallH + 50, s.z, 40, 10, QUARTZ, HS.lamp, qctx.rng);
+  }
 }
 
 /* —— 罗马大竞技场：椭圆环廊（160×130、四层拱券）+ 阶梯座位 + 沙地场地 + 地下通道 —— */
@@ -2010,6 +2148,16 @@ function stampColosseum(data: Uint8Array, cx: number, cz: number, s: StructureCe
     }
   }
   stampColosseumHypogeum(set, cx, cz, s); // R27-B 地下斗兽通道网
+  {
+    // R43 铜绿装饰：竞技场顶部周期灯环 + 空域悬浮
+    const VS = STYLES.verdigris;
+    const lctx: StyleCtx = { set, capY, rng: () => hash2(s.x * 33 + 9, s.z * 37 - 3, SEED ^ 0xa04) };
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 20) {
+      const lx = Math.round(s.x + Math.cos(a) * 58), lz = Math.round(s.z + Math.sin(a) * 58);
+      set(lx, capY(s.h + L.hgt + 1), lz, VS.lamp, false);
+    }
+    floatShards(lctx, s.x, s.h + L.hgt + 40, s.z, 42, 12, COPPER_BLOCK, VS.lamp, lctx.rng);
+  }
 }
 
 /* —— 引水渠：320 格跨、三层拱桥 + 顶部输水槽（恒定水面）—— */
@@ -2071,6 +2219,12 @@ function stampAqueduct(data: Uint8Array, cx: number, cz: number, s: StructureCen
         }
       }
     }
+  }
+  {
+    // R43 铜绿装饰：水道沿线空域悬浮（水声灯影）
+    const VS = STYLES.verdigris;
+    const actx: StyleCtx = { set, capY, rng: () => hash2(s.x * 39 + 5, s.z * 41 + 9, SEED ^ 0xa05) };
+    floatShards(actx, s.x, s.h + 60, s.z, L.len * 0.45, 16, COPPER_BLOCK, VS.lamp, actx.rng);
   }
 }
 
@@ -2134,6 +2288,18 @@ function stampHelios(data: Uint8Array, cx: number, cz: number, s: StructureCente
     for (let dy = 0; dy < L.headH; dy++) set(s.x + dx, capY(headY + dy), s.z + dz, COPPER_BLOCK, false);
   for (let dx = -4; dx <= 4; dx += 2) set(s.x + dx, capY(headY + L.headH), s.z, GOLD_BLOCK, false);
   set(s.x, capY(headY + L.headH + 1), s.z, GLOWSTONE, false);
+  {
+    // R43 圣辉装饰：赫利俄斯冠冕放射金刺 + 空域悬浮
+    const HS = STYLES.hallowed;
+    const hctx: StyleCtx = { set, capY, rng: () => hash2(s.x * 43 + 7, s.z * 47 + 1, SEED ^ 0xa06) };
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) {
+      const rx = Math.round(Math.cos(a) * 7), rz = Math.round(Math.sin(a) * 7);
+      const hy = capY(headY + L.headH + 2 + (Math.sin(a) > 0 ? 0 : 2));
+      set(s.x + rx, hy, s.z + rz, GOLD_BLOCK, false);
+      set(s.x + rx + (rx > 0 ? 1 : -1), hy, s.z + rz + (rz > 0 ? 1 : -1), GOLD_BLOCK, false);
+    }
+    floatShards(hctx, s.x, headY + L.headH + 40, s.z, 40, 10, GOLD_BLOCK, GLOWSTONE, hctx.rng);
+  }
 }
 
 /* ==== R23（D673-702）奇观·中世纪巨构 ==== */
@@ -2225,6 +2391,13 @@ function stampCathedral(data: Uint8Array, cx: number, cz: number, s: StructureCe
     set(s.x + dx, capY(ghDoor + dy), s.z - hd, AIR, false);
   set(s.x, capY(ghDoor + 1), s.z - hd + 6, CHEST, false);
   stampCathedralCrypt(set, cx, cz, s); // R27-B 地下墓穴
+  {
+    // R43 圣辉装饰：塔尖顶群 + 空域悬浮
+    const HS = STYLES.hallowed;
+    const dctx: StyleCtx = { set, capY, rng: () => hash2(s.x * 51 + 3, s.z * 53 - 7, SEED ^ 0xa07) };
+    pinnacles(dctx, s.x, s.z, s.h + 60, 24, 8, 2, HS, dctx.rng);
+    floatShards(dctx, s.x, s.h + 110, s.z, 50, 12, QUARTZ, HS.lamp, dctx.rng);
+  }
 }
 
 /* —— 长城：500 格蜿蜒巨墙 + 烽火台阵列 —— */
