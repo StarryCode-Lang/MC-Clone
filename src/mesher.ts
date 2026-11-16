@@ -820,8 +820,8 @@ export function updateChunks(budgetMs: number, maxN: number) {
   streamPerf.scan += performance.now() - _tScan;
   }
   // 远景组和地平线共享 updateChunks 的剩余时间，避免三个独立预算叠加超出一帧。
-  { const _t = performance.now(); const farBudget = Math.max(0, budgetMs - (performance.now() - _t)); rebuildFarGroups(maxN, Math.min(3, farBudget * 0.3)); streamPerf.far += performance.now() - _t; }
-  { const _t = performance.now(); const horizonBudget = Math.max(0, budgetMs - (performance.now() - _t)); horizon.rebuild(Math.min(7, horizonBudget * 0.3)); streamPerf.horizon += performance.now() - _t; } // 地平线层：超出区块流送范围的解析高度壳（不生成区块数据）
+  { const _t = performance.now(); const farBudget = Math.max(0, budgetMs - (performance.now() - _t)); rebuildFarGroups(maxN, Math.min(3, farBudget * 0.22)); streamPerf.far += performance.now() - _t; }
+  { const _t = performance.now(); const horizonBudget = Math.max(0, budgetMs - (performance.now() - _t)); horizon.rebuild(Math.min(7, horizonBudget * 0.22)); streamPerf.horizon += performance.now() - _t; } // 地平线层：超出区块流送范围的解析高度壳（不生成区块数据）
   if ((frameNo & 63) === 0) {
     for (const c of chunks.values()) {
       const d = Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz));

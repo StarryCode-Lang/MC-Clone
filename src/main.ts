@@ -6,7 +6,7 @@ import { FANTASY_WORLD } from './config';
 import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, dayTime, dead, flying, hurtT, params, reducedMotion, SEED, settings, sndLPF, walkPhase } from './config';
 import { columnTops, getBlock } from './world';
 import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
-import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, clouds, moon, postProcessing, renderer, scene, smaaEnabled, smooth01, stars, sun, sunDir, uSkyHor, uSkyTop } from './render';
+import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, smaaEnabled, smooth01, stars, sun, sunDir, uGlowAmt, uSkyHor, uSkyTop, uSunDir } from './render';
 import { initWasm } from './wasm/wasm';
 import { initStream } from './stream';
 import { initCache } from './cache';
@@ -185,6 +185,9 @@ function animate() {
   sun.lookAt(camera.position);
   sun.visible = el > -0.25;
   sun.material.color.setRGB(1, 0.95 - 0.35 * duskF, 0.85 - 0.55 * duskF);
+  // R42 画质：天空散射辉光同步（uSunDir 每帧、uGlowAmt 按 duskF）
+  uSunDir.value.copy(sunDir).normalize();
+  uGlowAmt.value = el > -0.1 ? 0.35 + 0.55 * duskF : 0;
   moon.position.copy(camera.position).addScaledVector(sunDir, -430);
   moon.lookAt(camera.position);
   moon.visible = el < 0.25;
@@ -306,6 +309,10 @@ function animate() {
     // 贴图偏移与云平面的网格锚定同步，跨越周期时无突跳；风向漂移保持缓慢。
     cloudTex.offset.x = (cloudX / CLOUD_PERIOD + now * 0.0035) % 1;
     cloudTex.offset.y = (-cloudZ / CLOUD_PERIOD + now * 0.002) % 1;
+    // R42 画质：第二层高薄云反向缓漂（clouds2 尺寸 1.6×，锚定减幅制造视差层次）
+    clouds2.position.set(cloudX * 0.4, 240, cloudZ * 0.4);
+    cloudTex2.offset.x = (cloudX / CLOUD_PERIOD + now * -0.002) % 1;
+    cloudTex2.offset.y = (-cloudZ / CLOUD_PERIOD + now * 0.0014) % 1;
   });
 
   prof('render', () => {

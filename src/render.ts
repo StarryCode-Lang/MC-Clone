@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three/webgpu';
-import { float, max, mix, positionLocal, pow, uniform } from 'three/tsl';
+import { dot, float, max, mix, normalize, positionLocal, pow, uniform, vec3 } from 'three/tsl';
 import { FANTASY_WORLD, RD, SEED, applySettings, effRes, settings, _registerRenderer } from './config';
 import { fbm } from './noise';
 import { atlasTex } from './atlas';
@@ -90,6 +90,13 @@ ensureSmaa();
 // 用 vec3 uniform 直传线性数值，与旧版顶点色路径的数值语义完全一致（不做颜色空间转换）
 export const uSkyTop = uniform(new THREE.Vector3(NIGHT_TOP.r, NIGHT_TOP.g, NIGHT_TOP.b));
 export const uSkyHor = uniform(new THREE.Vector3(NIGHT_HOR.r, NIGHT_HOR.g, NIGHT_HOR.b));
+// R42 画质：太阳方向散射辉光（uSunDir 每帧同步）——天空在太阳周围局部增亮（白天淡金、日落橙红），
+// 纯 shader 项零新增 draw call。辉光强度 uGlowAmt 由主循环按 duskF 驱动。
+export const uSunDir = uniform(new THREE.Vector3(0, 1, 0));
+export const uGlowAmt = uniform(0);
+{
+  // 占位：辉光项在 skyMat.colorNode 构建处并入（下方 sky 材质段）。
+}
 export let skyGeo: THREE.SphereGeometry;
 export let skyWeights: Float32Array;
 {
@@ -102,7 +109,12 @@ export let skyWeights: Float32Array;
   const skyMat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
   // 渐变权重：w = pow(saturate(y/500), 0.75)，与原 CPU 顶点色公式一致
   const wY = pow(max(float(positionLocal.y).div(500), 0), 0.75);
-  skyMat.colorNode = mix(uSkyHor, uSkyTop, wY);
+  // R42 散射辉光：d = max(dot(方向, 太阳方向), 0)，glow = pow(d, 24) × 0.55 × uGlowAmt
+  // （高幂次窄瓣贴着太阳；BackSide 球面上 positionLocal 即外向方向，无需取反）
+  const d = max(dot(normalize(positionLocal), uSunDir), 0);
+  const glow = pow(d, 24).mul(0.55).mul(uGlowAmt);
+  const glowColor = vec3(1.0, 0.86, 0.62); // 暖金（日落时主循环已把天空调暖，辉光取中间色）
+  skyMat.colorNode = mix(uSkyHor, uSkyTop, wY).add(glowColor.mul(glow));
   const sky = new THREE.Mesh(skyGeo, skyMat);
   sky.renderOrder = -10; sky.frustumCulled = false;
   scene.add(sky);
@@ -130,6 +142,12 @@ export const stars = (() => {
 // 方形太阳与月亮（绕世界旋转，与官方一致：6000=正午 18000=午夜）
 export const sun = new THREE.Mesh(new THREE.PlaneGeometry(34, 34), new THREE.MeshBasicMaterial({ color: 0xfff6c9, fog: false }));
 sun.renderOrder = -9; scene.add(sun);
+// R42 画质：太阳光晕（additive 大面片，日落时主循环加强）——+1 draw call，无后处理成本
+export const sunGlow = new THREE.Mesh(
+  new THREE.PlaneGeometry(150, 150),
+  new THREE.MeshBasicMaterial({ color: 0xffdf9e, fog: false, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }),
+);
+sunGlow.renderOrder = -9; scene.add(sunGlow);
 export const moon = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ color: 0xdde6ff, fog: false, transparent: true, opacity: 0.95 }));
 moon.renderOrder = -9; scene.add(moon);
 export const sunDir = new THREE.Vector3(0, 1, 0); // 每帧按 dayTime 计算
@@ -162,3 +180,12 @@ export const clouds = new THREE.Mesh(new THREE.PlaneGeometry(CLOUD_SPAN, CLOUD_S
 clouds.rotation.x = -Math.PI / 2;
 clouds.renderOrder = 2;
 scene.add(clouds);
+// R42 画质：第二层高薄云（更低透明度、更高高度、反向缓漂）——+1 draw call，视差层次感
+export const cloudTex2 = cloudTex.clone(); // R42：独立 offset（与云 1 漂移解耦）
+cloudTex2.repeat.set(6, 6); // 尺度差异制造第二层云的形态区别
+cloudTex2.needsUpdate = true;
+export const cloudMat2 = new THREE.MeshBasicMaterial({ map: cloudTex2, transparent: true, opacity: 0.22, depthWrite: false, fog: false, side: THREE.DoubleSide });
+export const clouds2 = new THREE.Mesh(new THREE.PlaneGeometry(CLOUD_SPAN * 1.6, CLOUD_SPAN * 1.6), cloudMat2);
+clouds2.rotation.x = -Math.PI / 2;
+clouds2.renderOrder = 2;
+scene.add(clouds2);
