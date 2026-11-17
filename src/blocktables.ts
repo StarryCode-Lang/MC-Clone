@@ -285,6 +285,18 @@ export const NETHERRACK = 842, OBSIDIAN_PORTAL_FRAME = 843, PORTAL_GATE = 844;
 export const isNetherrack = (t: number): boolean => t === NETHERRACK;
 export const isPortalFrame = (t: number): boolean => t === OBSIDIAN_PORTAL_FRAME;
 export const isPortalGate = (t: number): boolean => t === PORTAL_GATE;
+/* R52（2026-11-17）末地维度：ext 段 845-847。
+ * 号段核对：842-844 下界三块之后顺延（832-860 全空段见 R40/R48 注释）。
+ *   END_STONE(845)：末地石。u8 号段 0-255 已满——genChunkData 落格用 STONE 承载网格/光照/碰撞
+ *   （末地会话把承载块换装为末地石外观/掉落，同 NETHERRACK 842 模式），ext 845 是注册表/物品身份。
+ * END_PORTAL_TILE(846)：末地传送门门体（非实心——玩家站入 1.5s 切 ?world=end，
+ *   不进 EXT_SOLID 走「可穿过」语义；末影之眼右键 END_PORTAL_FRAME(611) 激活，见 redstone_ext/input）。
+ * CHORUS_PLANT(847)：紫颂植物（植物形态，非实心；genChunkData 用 TALL_GRASS 承载 + 末地会话换装，
+ *   挖掘掉紫颂果 IT_CHORUS_FRUIT）。 */
+export const END_STONE = 845, END_PORTAL_TILE = 846, CHORUS_PLANT = 847;
+export const isEndStone = (t: number): boolean => t === END_STONE;
+export const isEndPortalTile = (t: number): boolean => t === END_PORTAL_TILE;
+export const isChorusPlant = (t: number): boolean => t === CHORUS_PLANT;
 /** R39 带釉陶瓦 717-732（官方：相邻粘性块移动时被忽略）。
  * 与 wonder_r39_fam_terracotta.ts 的 GLAZED_BASE 同源；契约断言两处一致，避免号段漂移。 */
 export const GLAZED_TERRACOTTA_BASE = 717, GLAZED_TERRACOTTA_END = 732;
@@ -345,6 +357,7 @@ export const EXT_SOLID: ReadonlySet<number> = new Set([
   SMITHING_TABLE, END_PORTAL_FRAME, ANCIENT_DEBRIS_BLOCK,
   SLIME_BLOCK, HONEY_BLOCK, // R40：两者为实心整格（官方 honey 14×15px 碰撞箱按整格近似）
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, // R48：实心整格（PORTAL_GATE 非实心——玩家站入触发维度切换）
+  END_STONE, // R52：实心整格（END_PORTAL_TILE/CHORUS_PLANT 非实心——站入切换 / 植物可穿过）
   STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, BEACON_BLOCK,
   ...FAMILY_SOLID_IDS]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
 

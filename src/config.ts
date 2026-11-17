@@ -21,7 +21,9 @@ export let FANTASY_WORLD = params.get('world') === 'fantasy' || params.has('stru
 export function _setFantasyWorld(value: boolean) { FANTASY_WORLD = value; }
 // R48-D1273 维度基建：下界为第三世界类型（world=nether）——独立 seed 存储与存档槽
 export let NETHER_WORLD = params.get('world') === 'nether';
-export const SEED_STORAGE_KEY = NETHER_WORLD ? 'mc_seed_nether' : FANTASY_WORLD ? 'mc_seed' : 'mc_seed_natural';
+// R52-D1432 维度基建：末地为第四世界类型（world=end）——独立 seed 存储与存档槽
+export let END_WORLD = params.get('world') === 'end';
+export const SEED_STORAGE_KEY = END_WORLD ? 'mc_seed_end' : NETHER_WORLD ? 'mc_seed_nether' : FANTASY_WORLD ? 'mc_seed' : 'mc_seed_natural';
 const requestedSeed = Number.parseInt(params.get('seed') || '', 10);
 const storedSeed = (() => { try { return Number.parseInt(localStorage.getItem(SEED_STORAGE_KEY) || '', 10); } catch { return NaN; } })();
 export const SEED = (Number.isFinite(requestedSeed) ? requestedSeed : Number.isFinite(storedSeed) ? storedSeed : 1337) >>> 0;

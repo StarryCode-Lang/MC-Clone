@@ -24,8 +24,8 @@ import { initAudio } from './audio';
 import { debugEl } from './survival';
 import { IS_TOUCH_DEVICE } from './device';
 import { markSaveDirty } from './savedata';
-import { OBSIDIAN_PORTAL_FRAME } from './blocks';
-import { ignitePortal } from './redstone_ext';
+import { OBSIDIAN_PORTAL_FRAME, END_PORTAL_FRAME } from './blocks';
+import { ignitePortal, activateEndPortal } from './redstone_ext';
 
 
 /* ============================================================
@@ -108,7 +108,7 @@ document.addEventListener('mousedown', e => {
   if (!locked) return;
   if (e.button === 0) { mouseL = true; }
   else if (e.button === 1) { e.preventDefault(); pickQueued = true; } // 官方创造键位：中键选取方块（阻止中键自动滚动）
-  if (e.button === 2) { mouseR = true; _setPlaceTimer(0); tryIgnitePortal(); }
+  if (e.button === 2) { mouseR = true; _setPlaceTimer(0); tryIgnitePortal(); tryActivateEndPortal(); }
 });
 
 /* —— R48 下界传送门点火（打火石右键框架顶部 → 单格门体，简化见 redstone_ext.ignitePortal）——
@@ -120,6 +120,17 @@ function tryIgnitePortal(): void {
   const tg = target;
   if (!tg || tg.b !== OBSIDIAN_PORTAL_FRAME) return;
   if (ignitePortal(tg.x, tg.y, tg.z)) showToast('传送门已激活');
+}
+
+/* —— R52 末地传送门激活（末影之眼右键框架 → 框架簇填充 + 单格 END_PORTAL_TILE）——
+ * 与打火石点火同型接线（interaction 的 use 流程对 enderEye 只处理祭坛荧石，这里独立判定）。
+ * 激活语义见 redstone_ext.activateEndPortal（简化：任一框架右键即整座门填充）。 */
+function tryActivateEndPortal(): void {
+  const it = heldItem();
+  if (!it || it.kind !== 'enderEye') return;
+  const tg = target;
+  if (!tg || tg.b !== END_PORTAL_FRAME) return;
+  if (activateEndPortal(tg.x, tg.y, tg.z)) showToast('末地传送门已激活');
 }
 document.addEventListener('mouseup', e => {
   if (e.button === 0) mouseL = false;

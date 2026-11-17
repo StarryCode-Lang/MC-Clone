@@ -18,6 +18,7 @@ import {
   isPane, isBars, isLantern, isAmethystBlock, isCherryLog, isCherryLeaves, isRailFamily,
   SLIME_BLOCK, HONEY_BLOCK, isStickyStructureBlock,
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE,
+  END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndPortalTile, isChorusPlant, isEndStone, END_PORTAL_FRAME,
 } from './blocks';
 import { getBlock, setBlock, chunks } from './world';
 import { scene } from './render';
@@ -26,7 +27,7 @@ import { tileUV } from './tileuv';
 import { matFurniture } from './mesher_materials';
 import { getLightRaw } from './lighting';
 import { LC_T } from './blocks';
-import { dayTime, H, NETHER_WORLD } from './config';
+import { dayTime, H, NETHER_WORLD, END_WORLD } from './config';
 import { weather } from './weather';
 import { markSaveDirty } from './savedata';
 import {
@@ -39,6 +40,7 @@ import {
   type PistonAnimCell, type PistonAnimJob,
 } from './piston_anim';
 import { player } from './player';
+import { heightAt } from './worldgen'; // R52：END 出口门体放置取世界中心地表高（worldgen 不反向依赖本模块，无环）
 
 export const redstoneExtStats = { sensors: 0, targets: 0, pistons: 0, extends: 0, retracts: 0, blocked: 0, pulses: 0, portals: 0 };
 (globalThis as { __mcRedstoneExt?: unknown }).__mcRedstoneExt = redstoneExtStats;
@@ -109,6 +111,33 @@ function pistonTiles(dir: number, sticky: boolean): FaceTiles {
   return t;
 }
 
+/** 十字面植物几何（R52 紫颂植物 ext 847）：两片对角交叉面片，正反面各复制一份索引
+ *  （matFurniture 是 FrontSide 单面材质，复制反向索引实现双面）。uv 取方块贴图首槽，
+ *  与 u8 植物的十字面渲染同语义。 */
+function crossGeo(tile: number): THREE.BufferGeometry {
+  const [u0, v0, u1, v1] = tileUV(tile);
+  const pos: number[] = [], uv: number[] = [], shade: number[] = [], skyl: number[] = [], blockl: number[] = [], ind: number[] = [];
+  const quads: ReadonlyArray<ReadonlyArray<readonly [number, number, number]>> = [
+    [[-0.5, 0, -0.5], [0.5, 0, 0.5], [0.5, 1, 0.5], [-0.5, 1, -0.5]], // 对角面 1
+    [[-0.5, 0, 0.5], [0.5, 0, -0.5], [0.5, 1, -0.5], [-0.5, 1, 0.5]], // 对角面 2
+  ];
+  for (const q of quads) {
+    const vi = pos.length / 3;
+    for (const c of q) { pos.push(c[0], c[1], c[2]); shade.push(0.85); skyl.push(1); blockl.push(0); }
+    uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+    ind.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3, vi, vi + 2, vi + 1, vi, vi + 3, vi + 2); // 双面
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('shade', new THREE.Float32BufferAttribute(shade, 1));
+  g.setAttribute('skyl', new THREE.Float32BufferAttribute(skyl, 1));
+  g.setAttribute('blockl', new THREE.Float32BufferAttribute(blockl, 1));
+  g.setIndex(ind);
+  g.computeBoundingSphere();
+  return g;
+}
+
 /* ============================================================
    渲染池
 ============================================================ */
@@ -137,9 +166,16 @@ function blockGeoFor(t: number): THREE.BufferGeometry | null {
   }
   // R48 下界维度：下界岩 / 传送门框架 / 门体——ext 旁表方块，同 R40 模式出盒体
   //（门体半透明按不透明近似，与粘液块同边界）。
-  if (t === NETHERRACK || t === OBSIDIAN_PORTAL_FRAME || t === PORTAL_GATE) {
+  // R52 末地维度：末地石（实心整格）/ 末地传送门门体（非实心整格，星空贴图按不透明近似）。
+  if (t === NETHERRACK || t === OBSIDIAN_PORTAL_FRAME || t === PORTAL_GATE
+    || isEndStone(t) || isEndPortalTile(t)) {
     const B = BLOCKS[t];
     return B && B.tiles ? boxGeo(B.tiles as unknown as FaceTiles) : null;
+  }
+  // R52 紫颂植物（ext 847）：十字面植物几何（参考 u8 植物跨面渲染）。
+  if (isChorusPlant(t)) {
+    const B = BLOCKS[t];
+    return B && B.tiles ? crossGeo(B.tiles[0]) : null;
   }
   if (isPistonHead(t)) {
     const d = pistonHeadDir(t);
@@ -263,27 +299,65 @@ export function ignitePortal(x: number, y: number, z: number): boolean {
   return true;
 }
 
+/** 末地传送门激活：末影之眼右键 END_PORTAL_FRAME（input.ts mousedown 接线）。
+ *  简化边界（同 nether ignitePortal 的单格门体口径）：无 12 框架布局校验、无「逐框架填充」状态——
+ *  右键任一框架即视为整座门填充完毕，在框架簇质心格生成单格 END_PORTAL_TILE（质心被占则取
+ *  右键框架上方一格）；扫描半径 3 取同层框架算质心（官方门体 3×3 内口的近似）。
+ *  返回是否激活成功（供 input 层提示；门体格被占 → false）。 */
+export function activateEndPortal(x: number, y: number, z: number): boolean {
+  if (getBlock(x, y, z) !== END_PORTAL_FRAME) return false;
+  let cx = 0, cz = 0, n = 0;
+  for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+    if (getBlock(x + dx, y, z + dz) === END_PORTAL_FRAME) { cx += x + dx; cz += z + dz; n++; }
+  }
+  if (n > 0) { cx = Math.round(cx / n); cz = Math.round(cz / n); } else { cx = x; cz = z; }
+  const py = getBlock(cx, y, cz) === AIR ? y : y + 1; // 质心被框架/方块占（单框架情形）→ 门体落框架上方
+  if (py >= H || getBlock(cx, py, cz) !== AIR) return false;
+  setBlock(cx, py, cz, END_PORTAL_TILE);
+  redstoneExtStats.portals++;
+  markSaveDirty();
+  return true;
+}
+
 /** 站入门体触发维度切换的时长（秒）。 */
 const PORTAL_STAND_SECONDS = 1.5;
 let portalStandT = 0;
-/** 维度切换：fantasy ⇄ nether（location.href 整页跳转；种子走各自维度槽，
+/** 维度切换：fantasy ⇄ nether ⇄ end（location.href 整页跳转；种子走各自维度槽，
  *  其余 URL 参数保留——seed/struct 等显式参数随行）。 */
-function switchDimension(): void {
+function switchDimension(target: string): void {
   const u = new URL(location.href);
-  u.searchParams.set('world', NETHER_WORLD ? 'fantasy' : 'nether');
+  u.searchParams.set('world', target);
   location.href = u.toString();
 }
-/** 玩家站入门体格累计计时；离开即清零（官方 Portal 站入延迟的简化近似）。 */
+/** 玩家站入门体格累计计时；离开即清零（官方 Portal 站入延迟的简化近似）。
+ *  R48 下界门体（PORTAL_GATE）：fantasy/natural → nether；nether/END 会话 → fantasy
+ *  （R52 末地出口复用 ext 844，竖在世界中心）。
+ *  R52 末地门体（END_PORTAL_TILE）：fantasy/natural → end（nether/END 会话不检查——目的地自身）。 */
 function updatePortalStanding(dt: number): void {
-  const inGate = getBlock(
-    Math.floor(player.pos.x), Math.floor(player.pos.y + 0.4), Math.floor(player.pos.z),
-  ) === PORTAL_GATE;
-  if (!inGate) { portalStandT = 0; return; }
+  const bx = Math.floor(player.pos.x), by = Math.floor(player.pos.y + 0.4), bz = Math.floor(player.pos.z);
+  const cell = getBlock(bx, by, bz);
+  const inGate = cell === PORTAL_GATE;
+  const inEndTile = !NETHER_WORLD && !END_WORLD && isEndPortalTile(cell);
+  if (!inGate && !inEndTile) { portalStandT = 0; return; }
   portalStandT += dt;
   if (portalStandT >= PORTAL_STAND_SECONDS) {
     portalStandT = 0;
-    switchDimension();
+    switchDimension(inGate ? ((NETHER_WORLD || END_WORLD) ? 'fantasy' : 'nether') : 'end');
   }
+}
+
+/* ============================================================
+   R52 末地出口：END 世界中心竖一 PORTAL_GATE（复用 ext 844），站入回 fantasy
+============================================================ */
+/** u8 数据区无法承载 ext 方块（worldgen 落格限制），出口门体由本模块在 END 会话内放置一次：
+ *  世界中心 (0, heightAt(0,0)+1, 0)。惰性触发（clock > 0.5s 等出生区块就绪），成功/已占即置位。 */
+let endExitDone = false;
+function ensureEndExitGate(): void {
+  const h = heightAt(0, 0);
+  if (h <= 0 || h + 1 >= H) { endExitDone = true; return; } // 理论不可达（中心恒在岛内）——防呆
+  if (getBlock(0, h + 1, 0) !== AIR) { endExitDone = true; return; } // 已放置/被玩家占用：不再重试
+  setBlock(0, h + 1, 0, PORTAL_GATE);
+  endExitDone = true;
 }
 
 /* ============================================================
@@ -546,6 +620,7 @@ function syncSweep(): void {
 /** 每帧推进（暂停时不调用）：动画 → 计时 → 状态机 → 0.25s 渲染对账（动画完结帧立即对账）。 */
 export function updateRedstoneExt(dt: number): void {
   clock += dt;
+  if (END_WORLD && !endExitDone && clock > 0.5) ensureEndExitGate(); // R52：END 中心出口门体（一次性）
   const animsSettled = updateAnims();
   updateTargets();
   updatePistons();
@@ -567,6 +642,7 @@ export function resetRedstoneExtRuntime(): void {
   clock = 0;
   sweepT = 0;
   portalStandT = 0;
+  endExitDone = false;
 }
 
 /** 诊断：当前渲染网格数与状态表规模。 */

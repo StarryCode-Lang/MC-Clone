@@ -40,6 +40,7 @@ const parallelSteps = [
   ['R40 粘液块/蜂蜜块契约', 'node', ['test/contracts/r40_sticky.ts']],
   ['R41 活塞动画/实体推挤契约', 'node', ['test/contracts/r41_piston_anim.ts']],
   ['R48 下界维度契约（地形/号段/传送门）', 'node', ['test/contracts/nether.ts']],
+  ['R52 末地维度契约（虚空岛/号段/紫颂果）', 'node', ['test/contracts/end.ts']],
   ['R51 锻造台契约（升级映射/耐久附魔继承/残骸直炼）', 'node', ['test/contracts/smithing.ts']],
   ['附魔深测契约（Day3）', 'node', ['test/contracts/enchant_deep.ts']],
   ['合成网格契约（Day4）', 'node', ['test/contracts/crafting_grid.ts']],

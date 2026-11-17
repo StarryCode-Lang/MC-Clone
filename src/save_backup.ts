@@ -2,7 +2,7 @@ import { validateSaveData } from './savedata.ts';
 import type { SaveData } from './types';
 
 export const SAVE_BACKUP_FORMAT = 'mcc-world-backup-v1' as const;
-export type WorldSlot = 'fantasy' | 'natural' | 'nether';
+export type WorldSlot = 'fantasy' | 'natural' | 'nether' | 'end';
 
 export interface BackupWorld {
   slot: WorldSlot;
@@ -19,7 +19,9 @@ function styleMatchesSlot(data: SaveData, slot: WorldSlot) {
   if (data.worldStyle === undefined) return true;
   return slot === 'fantasy'
     ? data.worldStyle === 'fantasy' || data.worldStyle.startsWith('fantasy-v')
-    : data.worldStyle === 'natural-v1' || (slot === 'nether' && data.worldStyle?.startsWith('nether-v'));
+    : data.worldStyle === 'natural-v1'
+      || (slot === 'nether' && data.worldStyle?.startsWith('nether-v'))
+      || (slot === 'end' && data.worldStyle?.startsWith('end-v')); // R52：末地存档槽（导出流程当前只覆盖 fantasy/natural，同 nether 边界）
 }
 
 export function createSaveBackup(worlds: BackupWorld[]): SaveBackup {

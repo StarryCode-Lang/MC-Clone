@@ -2,7 +2,7 @@
  * 方块与物品注册表（ID / 名称 / 硬度 / 光照参数）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { lang, NETHER_WORLD } from './config';
+import { lang, NETHER_WORLD, END_WORLD } from './config';
 import {
   GRASS, DIRT, STONE, LOG, LEAVES, WATER, SAND, BEDROCK,
   PLANKS, COBBLE, GLASS, BRICKS, GLOWSTONE, GRAVEL,
@@ -36,6 +36,7 @@ import {
   DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, EXT_TOP_HEIGHTS, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, BEACON_BLOCK, ANCIENT_DEBRIS_BLOCK,
   SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE, isNetherrack, isPortalFrame, isPortalGate,
+  END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndStone, isEndPortalTile, isChorusPlant,
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -90,6 +91,7 @@ export {
   DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, EXT_TOP_HEIGHTS, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, ANCIENT_DEBRIS_BLOCK, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, BEACON_BLOCK,
   SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE, isNetherrack, isPortalFrame, isPortalGate,
+  END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndStone, isEndPortalTile, isChorusPlant,
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -282,6 +284,9 @@ export const IT_COOKIE = 589;
  *  `nameOf` 优先取 ITEMS → 铁轨在背包里显示成「末影之眼」，破坏铁轨也掉出末影之眼）。
  *  改到 500 段之后的第一个空号 427；ext 方块段 590+ 保持不动（改方块段会破坏已存在的存档区块编辑）。 */
 export const IT_ENDER_EYE = 427;
+/** R52 紫颂果（官方 Chorus Fruit：末地紫颂植物掉落，食物 4/2.4——teleport 语义简化为纯食物，边界）。
+ *  号段核对：427（IT_ENDER_EYE）之后首个空号；BLOCKS/ITEMS 全库 rg 确认 428 无占用。 */
+export const IT_CHORUS_FRUIT = 428;
 export const IT_WONDER_COMPASS = 616; // R28：奇观罗盘（原 596 撞 PRAIL_X_OFF，R29-D 迁段；icon/配方见 wonder_r28_compass.ts）
 export const IT_ANCIENT_DEBRIS = 617, IT_NETHERITE_SCRAP = 618, IT_NETHERITE_INGOT = 619; // R29 下界合金链（原 597-599 撞 PRAIL 段，迁 617-628）
 export const IT_SWORD_N = 620, IT_PICK_N = 621, IT_AXE_N = 622, IT_SHOVEL_N = 623, IT_HOE_N = 624;
@@ -505,6 +510,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_AMETHYST_SHARD]: { name: '紫水晶碎片', en: 'Amethyst Shard', kind: 'gem', col: 0x8a5ac8, noMine: true },
   [IT_COOKIE]: { name: '曲奇', en: 'Cookie', kind: 'cookie', col: 0xa8783a, noMine: true, food: 2, sat: 0.4 },
   [IT_ENDER_EYE]: { name: '末影之眼', en: 'Eye of Ender', kind: 'enderEye', col: 0x3a8a6a, noMine: true, maxStack: 16 },
+  [IT_CHORUS_FRUIT]: { name: '紫颂果', en: 'Chorus Fruit', kind: 'chorusFruit', col: 0xc9a3b8, noMine: true, food: 4, sat: 2.4 }, // R52：食用路径走 interaction 通用食物流（food 字段判据）
   [IT_WONDER_COMPASS]: { name: '奇观罗盘', en: 'Wonder Compass', kind: 'wonderCompass', col: 0xd9a5ff, noMine: true, maxStack: 1 }, // R28
   // —— R29 下界合金链（官方 minecraft.wiki/w/Netherite；数据源 wonder_r29_alloy.ts）——
   [IT_ANCIENT_DEBRIS]: { name: '远古残骸', en: 'Ancient Debris', kind: 'alloyDebris', col: 0x6a5244, noMine: true, maxStack: 64 },
@@ -1129,6 +1135,12 @@ BLOCKS[HONEY_BLOCK] = { name: '蜂蜜块', en: 'Honey Block', tiles: [321, 321, 
 BLOCKS[NETHERRACK] = { name: '下界岩', en: 'Netherrack', tiles: [346, 346, 346, 346, 346, 346], drop: NETHERRACK, hard: 0.4 };
 BLOCKS[OBSIDIAN_PORTAL_FRAME] = { name: '下界传送门框架', en: 'Nether Portal Frame', tiles: [347, 347, 347, 347, 347, 347], drop: OBSIDIAN_PORTAL_FRAME, hard: 3 };
 BLOCKS[PORTAL_GATE] = { name: '下界传送门', en: 'Nether Portal', tiles: [348, 348, 348, 348, 348, 348], drop: PORTAL_GATE, hard: 0.5 };
+// R52 末地维度（ext 845-847）：图集槽 349-351（8×44=352 槽内，349-351 为最后三槽）。
+// 末地石官方硬度 3（镐加速）；门体/植物非实心（站入切换 / 可穿过，见 blocktables 号段注释）。
+// 缺 BLOCKS 条目会让合成界面/创造库取 tiles 时崩页——新增 ext 方块的必需挂接点。
+BLOCKS[END_STONE] = { name: '末地石', en: 'End Stone', tiles: [349, 349, 349, 349, 349, 349], drop: END_STONE, hard: 3 };
+BLOCKS[END_PORTAL_TILE] = { name: '末地传送门', en: 'End Portal', tiles: [350, 350, 350, 350, 350, 350], drop: 0, hard: Infinity };
+BLOCKS[CHORUS_PLANT] = { name: '紫颂植物', en: 'Chorus Plant', tiles: [351, 351, 351, 351, 351, 351], drop: IT_CHORUS_FRUIT, hard: 0.4 };
 // R48 下界承载块换装：u8 号段已满，下界地形以 STONE(3) 承载网格/光照/碰撞语义
 // （worldgen.genNetherTerrain 落格 STONE）。下界会话把承载块的外观/名称/掉落换装为下界岩，
 // 使地表视觉与采集语义一致（挖出下界岩物品、放回 ext 842 同外观）。内核 UV 表在 loadKernel
@@ -1138,6 +1150,14 @@ BLOCKS[PORTAL_GATE] = { name: '下界传送门', en: 'Nether Portal', tiles: [34
 // 红石传导沿用 u8 路径（OPAQUE 表不变），ext 842 不参与红石传导（ext 既有边界）。
 if (NETHER_WORLD) {
   BLOCKS[STONE] = { name: '下界岩', en: 'Netherrack', tiles: [346, 346, 346, 346, 346, 346], drop: NETHERRACK, hard: 0.4 };
+}
+// R52 末地承载块换装：genChunkData END 分支以 STONE 承载末地石网格语义（worldgen.genEndTerrain）、
+// 以 TALL_GRASS 承载紫颂植物十字面植物语义（isPlant cross 路径 + 非碰撞）。末地会话把两个承载块的
+// 外观/名称/掉落换装为末地石 / 紫颂植物（挖出末地石物品 ext 845、紫颂果 IT_CHORUS_FRUIT）。
+// 非末地会话零影响（自然/奇观/下界 autotest / 契约 / drift 全按原生表断言）。
+if (END_WORLD) {
+  BLOCKS[STONE] = { name: '末地石', en: 'End Stone', tiles: [349, 349, 349, 349, 349, 349], drop: END_STONE, hard: 3 };
+  BLOCKS[TALL_GRASS] = { name: '紫颂植物', en: 'Chorus Plant', tiles: [351, 351, 351, 351, 351, 351], drop: IT_CHORUS_FRUIT, hard: 0.05 };
 }
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。

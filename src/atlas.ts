@@ -5,9 +5,10 @@
 import * as THREE from 'three';
 const TEXTURE_SEED = 1337;
 import { hash2, mulberry32, vnoise } from './noise';
+import { TALL_GRASS } from './blocktables'; // R52：末地承载块粒子取色（TALL_GRASS 承载紫颂植物）
 import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
 import { FAMILY_TILE_JOBS } from './wonder_r39_families';
-import { NETHER_WORLD } from './config';
+import { NETHER_WORLD, END_WORLD } from './config';
 
 
 /* ============================================================
@@ -1078,9 +1079,35 @@ export const tileAvg: number[] = []; // average color per tile for particles
     const m = (0.82 + 0.18 * swirl) * (r < 3.2 ? 1.18 : 1);
     return [cl(96 * m, n), cl(38 * m, n), cl(168 * m, n), 190];
   });
+  // —— R52-D1432 末地维度贴图（tiles 349-351，8×44=352 槽内最后三槽）——
+  // 349 末地石：淡黄绿色粗粉底（官方 End Stone #DBDE9C 基色 + 颗粒噪声 + 浅色斑块）。
+  paintTile(349, (x, y, R) => {
+    const n = (R() - 0.5) * 22;
+    const m = ((x >> 2) + (y >> 2)) % 4 === 0 ? 1.06 : ((x >> 3) + (y >> 3)) % 3 === 0 ? 0.92 : 1;
+    const speck = (x * 7 + y * 5) % 11 < 2 ? 0.9 : 1;
+    return cl2([219, 222, 156], n * m * speck);
+  });
+  // 350 末地传送门（门体）：深黑星空（官方星点门体近似：近黑底 + 稀疏亮点），不透明渲染。
+  paintTile(350, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    const star = hash2(x, y, TEXTURE_SEED ^ 0x3e0d) < 0.06;
+    const glimmer = ((x + y) % 7 === 0 && (x * y) % 5 === 0) ? 26 : 0;
+    if (star) return cl2([190, 210, 235], 0);
+    return cl2([9, 7, 14], n + glimmer);
+  });
+  // 351 紫颂植物：灰紫茎干（官方 Chorus Plant #9070A8 近似：竖向纤维 + 节点明暗）。
+  paintTile(351, (x, y, R) => {
+    const n = (R() - 0.5) * 16;
+    const fiber = (x + (y >> 1)) % 4 === 0 ? 0.86 : 1;
+    const node = y % 6 === 0 ? 1.12 : 1;
+    return cl2([148, 116, 172], n * fiber * node);
+  });
   // R48 下界承载块换装（blocks.ts 对 BLOCKS[STONE] 的下界覆盖配套）：
   // 下界会话挖掘承载块（STONE=3）的粒子取色跟随下界岩贴图。
   if (NETHER_WORLD) tileAvg[3] = tileAvg[346];
+  // R52 末地承载块换装（blocks.ts 对 BLOCKS[STONE]/BLOCKS[TALL_GRASS] 的末地覆盖配套）：
+  // 末地会话挖掘承载块（STONE=3 / TALL_GRASS=17）的粒子取色跟随末地石 / 紫颂植物贴图。
+  if (END_WORLD) { tileAvg[3] = tileAvg[349]; tileAvg[TALL_GRASS] = tileAvg[351]; }
   // —— R39 族批量纹理（180 条目族；paint 返回 [r,g,b] 自动加噪/或 [r,g,b,a] 完整/或 hex 字符串）——
   const famHex = (h: string): Pixel => {
     const n = parseInt(h.slice(1), 16);

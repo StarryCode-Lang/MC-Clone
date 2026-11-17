@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { H, SEA, SEED, NETHER_WORLD, curBright, dead, dayCount, dayTime, restT, _setRestT } from './config';
+import { H, SEA, SEED, NETHER_WORLD, END_WORLD, curBright, dead, dayCount, dayTime, restT, _setRestT } from './config';
 import { hash2 } from './noise';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
@@ -184,7 +184,7 @@ const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, 
   wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10, // R7-C 官方 Squid 10 HP
   husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18, armorstand: 10, wanderer: 12, evoker: 35, vex: 14, cod: 3, salmon: 3, pufferfish: 3, tropicalfish: 3, dragon: 200, wither: 300,
   polar_bear: 30, sea_turtle: 30, glow_squid: 10, magma_cube: 16, bat: 6, skeleton_horse: 15,
-  wither_skeleton: 20, blaze: 20, strider: 20, llama: 20, hoglin: 40, zombified_piglin: 20 }; // R39-F 生物族（wonder_r39_fam_creatures.CREATURE_MOB_HEALTH） // R32 末影龙 HP 200（官方） // D493/D497 唤魔者 35/恼鬼 14（官方）；D509 鱼类 3 HP（官方） // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径）
+  wither_skeleton: 20, blaze: 20, strider: 20, llama: 20, hoglin: 40, zombified_piglin: 20, enderman: 40 }; // R39-F 生物族（wonder_r39_fam_creatures.CREATURE_MOB_HEALTH） // R32 末影龙 HP 200（官方） // D493/D497 唤魔者 35/恼鬼 14（官方）；D509 鱼类 3 HP（官方） // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径） // R52 末影人 40（官方 /w/Enderman 信息框）
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -264,6 +264,17 @@ export function netherSpawnPick(r: number): string {
   for (const [type, w] of NETHER_SPAWN_TABLE) { acc += w; if (r < acc) return type; }
   return NETHER_SPAWN_TABLE[NETHER_SPAWN_TABLE.length - 1]![0];
 }
+/* —— R52-D1432 末地生成表：末地唯一自然生物 = 末影人（官方 /w/The_End 生成语义）——
+ * 「权重提高」口径：主世界夜间敌对池不含末影人（权重 0，且 NETHER/END 会话整体跳过主世界表），
+ * 末地专属池权重 1.0；群体生成 2-3 只/次（官方 End 末影人成群近似）。
+ * endSpawnPick 为纯函数（r ∈ [0,1) → 类型），生成决策 hash2 确定性驱动（禁 Math.random）。 */
+export const END_SPAWN_TABLE: ReadonlyArray<readonly [string, number]> = [['enderman', 1]];
+export function endSpawnPick(r: number): string {
+  let acc = 0;
+  for (const [type, w] of END_SPAWN_TABLE) { acc += w; if (r < acc) return type; }
+  return END_SPAWN_TABLE[END_SPAWN_TABLE.length - 1]![0];
+}
+let endSpawnAttempt = 0; // R52 末地生成尝试序号（hash2 确定性决策的熵源）
 export function spawnMobAt(x: number, z: number, type: string, home?: { x: number; z: number }, baby = false): Mob {
   const h = heightAt(x, z);
   const model = acquireMobModel(type);
@@ -273,7 +284,8 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
       || type === 'spider' || type === 'phantom' || type === 'pillager' || type === 'wolf'
       || type === 'husk' || type === 'stray' || type === 'drowned' || type === 'guardian' || type === 'slime' || type === 'vindicator'
       || type === 'dragon' || type === 'wither'
-      || type === 'magma_cube' || type === 'wither_skeleton' || type === 'blaze' || type === 'hoglin', // R32/R34 Boss + R39-F 敌对（AI 走专属/通用分支）
+      || type === 'magma_cube' || type === 'wither_skeleton' || type === 'blaze' || type === 'hoglin'
+      || type === 'enderman', // R52：末影人走敌对 AI（官方为「注视触发」中立——简化为主动敌对，边界）
     group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
@@ -1924,6 +1936,27 @@ export function updateMobs(dt: number) {
         const x = Math.floor(player.pos.x + Math.cos(ang) * dist), z = Math.floor(player.pos.z + Math.sin(ang) * dist);
         const h = heightAt(x, z);
         if (h > 2 && h < H - 3 && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) spawnMobAt(x, z, pick);
+      }
+    }
+    // —— R52-D1432 末地生成：末影人权重 1.0 + 群体 2-3 只/次（角度/距离/落点/群体数全 hash2 确定性）——
+    // 落点限定岛面（heightAt > 2 = 非虚空）；总量上限 10（官方 End 末影人高密度语义的防刷爆口径）。
+    if (END_WORLD && gameRules.doMobSpawning && !dead && hostileSpawnAllowed()) {
+      const k = endSpawnAttempt++;
+      const ang = hash2(k, 0xe3e1, SEED ^ 0x6e65) * Math.PI * 2;
+      const dist = 20 + hash2(k, 0xe3e2, SEED ^ 0x6e65) * 20;
+      const pick = endSpawnPick(hash2(k, 0xe3e3, SEED ^ 0x6e65));
+      if (mobs.filter(m => m.type === pick).length < 10) {
+        const x = Math.floor(player.pos.x + Math.cos(ang) * dist), z = Math.floor(player.pos.z + Math.sin(ang) * dist);
+        const h = heightAt(x, z);
+        if (h > 2 && h < H - 3 && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) {
+          const n2 = 2 + ((hash2(k, 0xe3e4, SEED ^ 0x6e65) * 2) | 0); // 群体 2-3 只
+          for (let i = 0; i < n2; i++) {
+            const sx = x + ((hash2(k * 8 + i, 0xe3e5, SEED ^ 0x6e65) * 5) | 0) - 2;
+            const sz = z + ((hash2(k * 8 + i, 0xe3e6, SEED ^ 0x6e65) * 5) | 0) - 2;
+            const sh = heightAt(sx, sz);
+            if (sh > 2 && sh < H - 3 && !isSolid(getBlock(sx, sh + 1, sz)) && !isSolid(getBlock(sx, sh + 2, sz))) spawnMobAt(sx, sz, pick);
+          }
+        }
       }
     }
     // —— D134 掠夺者巡逻队（官方 Pillager Patrol 近似）：全天可生成，每 90-150s 一队 2-3 只，距玩家 24-36 格 ——

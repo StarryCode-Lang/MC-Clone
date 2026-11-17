@@ -1323,7 +1323,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 231 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 232 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1349,7 +1349,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
       // 网格 4 瓶被消耗 → 返还 4 瓶进背包；产物 4 蜂蜜瓶（maxStack=1 → 4 个独立槽）
-      const okContainers = book0.count === 231 && !!st0.result && st0.result.type === IT_HONEY_BOTTLE && st0.result.count === 4
+      const okContainers = book0.count === 232 && !!st0.result && st0.result.type === IT_HONEY_BOTTLE && st0.result.count === 4
         && !st1.result && honey === 4 && bottles === 4;
       log('craftcontainers', okContainers, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} honey=${honey} bottles=${bottles}`);
     }
