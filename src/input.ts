@@ -17,6 +17,7 @@ import { closeEnchanting, enchantingOpen } from './enchanting';
 import { closeTrading, tradingOpen } from './trading';
 import { anvilOpen, closeAnvil } from './anvil';
 import { closeGrindstone, grindstoneOpen } from './grindstone';
+import { closeSmithing, smithingOpen } from './smithing';
 import { closeCrafting, isCraftOpen, openCrafting } from './crafting';
 import { markGameStarted } from './save';
 import { initAudio } from './audio';
@@ -87,7 +88,7 @@ document.addEventListener('pointerlockchange', () => {
     enterGameInput();
   } else {
     releaseGameInput(false);
-    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || globalThis.__furnaceOpen || globalThis.__brewOpen || enchantingOpen || anvilOpen || grindstoneOpen || dead || mapOpen) ? 'none' : 'flex';
+    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || globalThis.__furnaceOpen || globalThis.__brewOpen || enchantingOpen || anvilOpen || grindstoneOpen || smithingOpen || dead || mapOpen) ? 'none' : 'flex';
     if (!invOpen) {
       const bp = document.getElementById('btnPlay');
       if (bp) {
@@ -153,6 +154,11 @@ document.addEventListener('keydown', e => {
   // 砂轮界面打开时：E / Esc 关闭
   if (grindstoneOpen) {
     if (code === 'KeyE' || code === 'Escape') closeGrindstone();
+    return;
+  }
+  // 锻造台界面打开时：E / Esc 关闭
+  if (smithingOpen) {
+    if (code === 'KeyE' || code === 'Escape') closeSmithing();
     return;
   }
   // 箱子界面打开时：E / Esc 关闭

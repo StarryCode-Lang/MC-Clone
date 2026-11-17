@@ -145,23 +145,23 @@
   .enchantRow .eName { font-weight:600; }
   .enchantRow .eCost { color:#8fe0ff; font-size:13px; white-space:nowrap; }
 
-  /* 铁砧：两件输入 + 结果 + 等级花费；砂轮：两件输入 + 结果 + 返还经验 */
-  #anvilPanel, #grindstonePanel { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  /* 铁砧：两件输入 + 结果 + 等级花费；砂轮：两件输入 + 结果 + 返还经验；锻造台：三件输入 + 结果 */
+  #anvilPanel, #grindstonePanel, #smithingPanel { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
     display:none; flex-direction:column; align-items:center; gap:10px; padding:16px 20px;
     background:rgba(16,18,26,0.93); border:2px solid #565a6e; border-radius:8px;
     pointer-events:auto; z-index:21; max-height:86vh; overflow:auto; }
-  #anvilPanel.open, #grindstonePanel.open { display:flex; }
-  #anvilPanel .invTitle, #grindstonePanel .invTitle { color:#fff; font-size:15px; font-weight:700; letter-spacing:3px; }
-  #anvilPanel .invHint, #grindstonePanel .invHint { color:#9a9aa8; font-size:12px; }
-  #anvilTop, #grindstoneTop { display:flex; align-items:center; gap:12px; }
+  #anvilPanel.open, #grindstonePanel.open, #smithingPanel.open { display:flex; }
+  #anvilPanel .invTitle, #grindstonePanel .invTitle, #smithingPanel .invTitle { color:#fff; font-size:15px; font-weight:700; letter-spacing:3px; }
+  #anvilPanel .invHint, #grindstonePanel .invHint, #smithingPanel .invHint { color:#9a9aa8; font-size:12px; }
+  #anvilTop, #grindstoneTop, #smithingTop { display:flex; align-items:center; gap:12px; }
   .workSlot { width:54px; height:54px; background:rgba(0,0,0,0.45); border:2px solid #5a5a5a;
     position:relative; cursor:pointer; }
   .workSlot:hover { border-color:#fff; }
   .workSlot canvas { width:50px; height:50px; image-rendering:pixelated; }
   .workArrow { color:#8fe0ff; font-size:22px; font-weight:700; padding:0 4px; }
-  #anvilInfo, #grindstoneInfo { color:#cfcfd8; font-size:13px; line-height:1.6; min-width:200px; text-align:center; }
-  #anvilInfo b, #grindstoneInfo b { color:#8fe0ff; }
-  #anvilInfo .bad, #grindstoneInfo .bad { color:#ff8f8f; }
+  #anvilInfo, #grindstoneInfo, #smithingInfo { color:#cfcfd8; font-size:13px; line-height:1.6; min-width:200px; text-align:center; }
+  #anvilInfo b, #grindstoneInfo b, #smithingInfo b { color:#8fe0ff; }
+  #anvilInfo .bad, #grindstoneInfo .bad, #smithingInfo .bad { color:#ff8f8f; }
   #anvilPreview, #grindstonePreview { display:flex; flex-direction:column; align-items:center; gap:2px;
     color:#9a9aa8; font-size:12px; }
   /* 3×3 形状合成（Day4）：配方书 + 3×3 网格 + 结果格 */
@@ -314,6 +314,18 @@
     </div>
     <div id="grindstoneInfo"></div>
     <div class="invHint" id="grindstoneHintEl">放入已附魔物品祛魔返还经验 · 两件同类可修理 · E / Esc 关闭</div>
+  </div>
+  <div id="smithingPanel">
+    <div class="invTitle" id="smithingTitleEl">锻 造 台</div>
+    <div id="smithingTop">
+      <div class="workSlot" id="smithingSlotT" role="button" tabindex="0"></div>
+      <div class="workSlot" id="smithingSlotB" role="button" tabindex="0"></div>
+      <div class="workSlot" id="smithingSlotM" role="button" tabindex="0"></div>
+      <div class="workArrow" id="smithingArrowEl">→</div>
+      <div class="workSlot" id="smithingSlotOut" role="button" tabindex="0"></div>
+    </div>
+    <div id="smithingInfo"></div>
+    <div class="invHint" id="smithingHintEl">放入钻石装备 + 下界合金锭 → 升级 · E / Esc 关闭</div>
   </div>
   <div id="tradePanel">
     <div class="invTitle" id="tradeTitleEl">交 易</div>
