@@ -75,6 +75,10 @@ export const BOTTLE_ITEMS: ReadonlySet<number> = new Set([
 
 export interface BrewRecipe { from: number; ing: number; to: number }
 
+/* R63 复核（抗火 Fire Resistance）：效果 id 'fireres' 已存在——survival 伤害链岩浆免疫
+ * （D107 附魔金苹果 /w/Golden_Apple「抗火 5:00」经 rollFoodEffects 授予 + 不死图腾 40s）。
+ * 官方另有抗火酿造药水（粗制 + 烈焰粉），但物品注册（ID/ITEMS 表/饮用效果映射）在 blocks.ts、
+ * 伤害消费在 survival.ts——本批白名单外，保持边界：抗火由附魔金苹果/图腾承载，酿造树不新增物品。 */
 /** 基础效果药水 → 可用的修饰产物（官方 Potion「Modifiers」）。
  *  D89 药水源码：红石粉 = 延长时长（×8⁄3）、荧石粉 = 增强等级（+1 且时长减半），两者**互斥**
  *  （官方原文：The modifications of enhancement and extension are mutually exclusive）。

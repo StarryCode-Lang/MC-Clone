@@ -231,6 +231,28 @@ export const PHANTOM = { hoverGap: 9, orbitRadius: 6, diveSpeed: 13, diveSeconds
   insomniaSeconds: 3600 } as const; // 官方：连续 3 游戏日（3×24000 tick = 3600s）未睡才开始生成
 export const PILLAGER = { follow: 16, cooldown: 3, arrowMin: 4, arrowMax: 5 } as const; // 弩箭 4–5、3s 冷却
 export const IRONGOLEM = { follow: 16, damage: 15, cooldown: 1.2, kb: 14, repair: 25 } as const; // 近战 7.5–21.5 + 强击退；铁锭修复 +25 HP
+/* —— R63 史莱姆跳跃步态（官方 /w/Slime：「Slimes continuously move and hop」——无滑行步态，
+ *    靠周期性起跳移动，追击时朝目标方向跳；大体跳得更高更快、间隔更短）——
+ *    本项目三档近似（R12-A 档位 4 大 / 2 中 / 1 小）：
+ *    跳间隔 1.1–2.1 / 1.4–2.4 / 1.7–2.7 s（大体更密），起跳垂直速度 6.4 / 5.2 / 4.2
+ *    （大体 ≈ 1 格高，与通用撞墙跳 vel.y=6.4 同口径），空中推进速度 1.8 / 1.4 / 1.0 格/秒。
+ *    消费端：entities movement 的 slime 分支（落地静置、到点起跳 + 空中推进）。 */
+export const SLIME = {
+  hopMin: [1.1, 1.4, 1.7],   // 按档 [大4, 中2, 小1] 跳间隔下界（秒）
+  hopMax: [2.1, 2.4, 2.7],   // 按档跳间隔上界（秒）
+  hopV: [6.4, 5.2, 4.2],     // 按档起跳垂直速度（格/秒）
+  hopSpeed: [1.8, 1.4, 1.0], // 按档空中水平推进速度（格/秒）
+} as const;
+/** 史莱姆档位 → 表序号（4→0 大 / 2→1 中 / 1→2 小；未设按大体，非法值钳到近端）。 */
+export function slimeHopIndex(size: number | undefined): 0 | 1 | 2 {
+  const s = Math.trunc(size ?? 4);
+  return s >= 4 ? 0 : s === 2 ? 1 : 2;
+}
+/** 距下次起跳的间隔（秒）：按档在 [hopMin, hopMax] 均匀滚动；注入 random 可测端点。 */
+export function slimeHopDelay(size: number | undefined, random: () => number = Math.random): number {
+  const i = slimeHopIndex(size);
+  return SLIME.hopMin[i] + random() * (SLIME.hopMax[i] - SLIME.hopMin[i]);
+}
 /* —— 铁傀儡伤害区间（官方 /w/Iron_Golem 信息框）：简单 4.75–11.75、普通 7.5–21.5、
  *    困难 11.25–32.25。和平档不生成，占位同普通。 —— */
 export const GOLEM_DAMAGE: ReadonlyArray<readonly [number, number]> = [
@@ -603,7 +625,9 @@ export function shadeSeek(samples: ReadonlyArray<readonly [number, number, numbe
 }
 
 /* —— D164 骷髅走位（官方 Skeleton strafe：射击期间垂直于视线方向横移）——
- * 换向间隔随机 1.5–3s；方向角 = 朝向目标的 yaw ± 90°。 */
+ * 换向间隔随机 1.5–3s；方向角 = 朝向目标的 yaw ± 90°。
+ * R63 复核：D164 已实现——entities 射击分支写 m.strafeYaw（movement 的横移通道，
+ * 模型朝向保持对准玩家），1.5–3s 随机换向；本批仅确认，无需重做。 */
 export const SKELETON_STRAFE_FLIP_MIN = 1.5, SKELETON_STRAFE_FLIP_MAX = 3.0;
 export function strafeFlipSeconds(random: () => number = Math.random): number {
   return SKELETON_STRAFE_FLIP_MIN + random() * (SKELETON_STRAFE_FLIP_MAX - SKELETON_STRAFE_FLIP_MIN);

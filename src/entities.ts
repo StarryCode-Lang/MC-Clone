@@ -34,6 +34,7 @@ import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM,
   isBreedFood, meleeHitAllowed, mobDrops, mobMeleeDamage, onDifficultyChanged, phantomSpawnAllowed, sheepColorIndex, sheepColorOfDye, wolfSpawnColor,
   shadeSeek, SHADE_SCAN_DISTANCES, SHADE_SCAN_INTERVAL, SHADE_SCAN_RADIUS, sheepSpawnColor, shearWool, spiderNeutralLight,
   strafeFlipSeconds, strafeYaw, BABY_ZOMBIE, CAT_VARIANTS, catVariantIndex, knockbackResist,
+  SLIME, slimeHopDelay, slimeHopIndex,
   regionalDifficulty, rollHelmetTier, HELMET_ITEM_OF_TIER, HELMET_COLOR_OF_TIER,
   PANIC_SECONDS, PANIC_TYPES, panicYaw, eatGrassDelay, eggDelay, BABY_FOLLOW_RANGE, BABY_FOLLOW_STOP, LOVE_SEEK_RANGE } from './mobrules';
 import { mobBody as mobBodyBase } from './mobrules';
@@ -131,6 +132,7 @@ export interface Mob {
   pollT?: number;               // R10-G 蜜蜂授粉计时
   homeY?: number;               // R10-G 蜜蜂悬飞基准高度
   slimeSize?: number;           // R12-A 史莱姆档位（4 大 / 2 中 / 1 小；官方 16/4/1 → 本项目 16/8/4）
+  hopT?: number;                // R63 史莱姆跳跃步态：距下次起跳秒数（mobrules.SLIME / slimeHopDelay）
   despawnT?: number;            // R14-B 流浪商人寿命（秒；300s 后消失——官方『来去匆匆』近似）
   trident?: boolean;            // R12-C D349 溺尸持三叉戟（5% 生成；死亡 8.5%+抢夺掉落；无视觉与投掷 AI——边界）
   detourYaw?: number;           // 绕障方向
@@ -1295,6 +1297,7 @@ export function updateMobs(dt: number) {
           }
         } else if (m.type === 'phantom') {
           // 幻翼（D72）：飞行 AI——高空盘旋 → 周期性朝玩家俯冲 → 擦过伤害 → 拉起循环。
+          // R63 复核：D72 俯冲循环已实现（盘旋→俯冲→擦过→拉起，PHANTOM 纯数值口径），本批仅确认。
           // 位移由状态机直接驱动（不走地面移动/寻路），垂直速度写入 vel.y（重力分支对幻翼跳过）。
           m.moving = false;
           m.atkCd = Math.max(0, (m.atkCd || 0) - dt);
@@ -1435,6 +1438,8 @@ export function updateMobs(dt: number) {
         } else if (m.type === 'witch') {
           // 女巫（D36）：8 格内有视线 → 停步投喷溅剧毒（3s 冷却）；更远则接近
           // D111 官方 Witch 战斗饮药：HP < 15 每 8s 喝一瓶治疗（+8 HP，近似官方 Instant Health）
+          // R63 复核：投掷药水已实现——D204 官方投掷池（近身伤害/缓慢、远程剧毒/虚弱/缓慢，随机负面
+          // 喷溅经 spawnProj('potionSplash') 落地统一结算），本批仅确认，无需重做。
           m.drinkT = (m.drinkT ?? 0) - dt;
           if (m.health < 15 && m.drinkT <= 0) {
             m.drinkT = 8;
@@ -1801,9 +1806,22 @@ export function updateMobs(dt: number) {
     }
     m.pos.y = ny;
     if (m.moving) {
-      const sp = (m.type === 'villager' ? 1.0 : m.flee > 0 ? 3.4 : m.hostile ? 1.45 : 1.25)
+      // R63 官方 Slime 跳跃步态（/w/Slime：无滑行，周期起跳 + 空中推进；数值口径见 mobrules.SLIME）：
+      // 落地静置至 hopT 到点 → 按档起跳（垂直速度写入 vel.y），空中由下方 sp 通道按档推进。
+      // 边界：闲置（moving=false）不跳——官方无目标时也随机跳，这里仅在追击/游走时跳。
+      if (m.type === 'slime') {
+        m.hopT = (m.hopT ?? 0) - dt;
+        if (grounded && m.hopT <= 0) {
+          m.vel.y = SLIME.hopV[slimeHopIndex(m.slimeSize)];
+          m.hopT = slimeHopDelay(m.slimeSize);
+          sndMobAt('slime', m.pos.x, m.pos.y + 0.5, m.pos.z, 0.15);
+        }
+      }
+      const sp = (m.type === 'slime' ? SLIME.hopSpeed[slimeHopIndex(m.slimeSize)] // R63 跳跃步态：空中按档推进
+        : m.type === 'villager' ? 1.0 : m.flee > 0 ? 3.4 : m.hostile ? 1.45 : 1.25)
         * (m.baby && m.type === 'zombie' ? BABY_ZOMBIE.speed : 1) // D168 官方 Baby Zombie：移速明显更快
-        * (inWaterMob ? 0.55 : 1);
+        * (inWaterMob ? 0.55 : 1)
+        * (m.type === 'slime' && grounded ? 0 : 1); // 落地静置（位移只发生在空中）
       // 村民恋家：离村太远就往回走
       if (m.type === 'villager' && m.home && m.flee <= 0) {
         const dh = Math.hypot(m.pos.x - m.home.x, m.pos.z - m.home.z);

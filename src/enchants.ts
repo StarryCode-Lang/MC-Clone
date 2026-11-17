@@ -121,6 +121,8 @@ export const ENCHANTS: readonly EnchantDef[] = [
   { id: ENCH_FROST_WALKER, key: 'frostWalker', zh: '冰霜行者', en: 'Frost Walker', max: 2, weight: 1, kinds: ['boots'] },
   { id: ENCH_SWIFT_SNEAK, key: 'swiftSneak', zh: '疾行', en: 'Swift Sneak', max: 3, weight: 1, kinds: ['leggings'] },
   { id: ENCH_SOUL_SPEED, key: 'soulSpeed', zh: '灵魂疾行', en: 'Soul Speed', max: 3, weight: 1, kinds: ['boots'] },
+  // R63 复核：灵魂疾行/疾行注册已实现（R39-F，max III/weight 1/靴子·护腿 + COST_RANGES 三档费用）。
+  // 消费端（灵魂沙上方移速 / 潜行移速）在 player 移动链——白名单外，保持注册边界不动。
 ];
 export const enchantDef = (id: number): EnchantDef | undefined => ENCHANTS.find(e => e.id === id);
 
