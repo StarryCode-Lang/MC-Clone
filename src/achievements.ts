@@ -8,7 +8,7 @@
 import { markSaveDirty } from './savedata';
 import {
   BOOKSHELF, CRAFTING_TABLE, FURNACE, IT_AXE_I, IT_BREAD, IT_CAKE, IT_DIAMOND, IT_IRON_INGOT, IT_LEATHER,
-  IT_PICK_I, IT_PICK_S, IT_SHOVEL_I, LOG,
+  IT_NETHERITE_INGOT, IT_PICK_I, IT_PICK_S, IT_SHOVEL_I, LOG,
 } from './blocks';
 
 export interface AchvDef { id: string; zh: string; en: string }
@@ -87,6 +87,12 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'takeAim', zh: '瞄准', en: 'Take Aim' },                   // 弩命中
   { id: 'iceBucketChallenge', zh: '冰桶挑战', en: 'Ice Bucket Challenge' }, // R39-F：获得浮冰
   { id: 'weNeedToGoDeeper', zh: '我们得再深一点', en: 'We Need to Go Deeper' }, // R39-F：挖到深板岩
+  // —— R62 成就扩展 VI（维度/合金/信标/蜂蜜；触发函数见文件尾部 R62 段与接线点注释）——
+  { id: 'netherVisitor', zh: '下界来客', en: 'Nether Bound' },   // 首次进入 nether 维度
+  { id: 'endWalker', zh: '末地行者', en: 'The End Walker' },     // 首次进入 end 维度
+  { id: 'alloyAge', zh: '合金时代', en: 'Netherite Age' },       // 获得下界合金锭
+  { id: 'beaconMaster', zh: '信标大师', en: 'Beacon Master' },   // 激活信标
+  { id: 'beeFriend', zh: '蜜蜂朋友', en: 'Bee Friend' },         // 首次采集蜂蜜
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -112,6 +118,7 @@ export function achvPickup(type: number): void {
   else if (type === IT_IRON_INGOT) unlock('acquireHardware');
   else if (type === IT_DIAMOND) unlock('diamonds');
   else if (type === IT_LEATHER) unlock('cowTipper');
+  else if (type === IT_NETHERITE_INGOT) unlock('alloyAge'); // R62 合金时代：获得下界合金锭（拾取/给予/锻造产出均走 inventory.addItem → achvPickup）
 }
 /** 合成产物（crafting 结算调用）。 */
 export function achvCraft(type: number): void {
@@ -123,6 +130,7 @@ export function achvCraft(type: number): void {
   else if (type === IT_BREAD) unlock('bakeBread');
   else if (type === IT_CAKE) unlock('theLie');
   else if (type === BOOKSHELF) unlock('librarian'); // R10-I D303 官方 Librarian：合成书架
+  else if (type === IT_NETHERITE_INGOT) unlock('alloyAge'); // R62：合成/锻造产出入账（crafting achvCraft 调用）
 }
 /** R9-H D273 狙击手对决：50 格外一箭击杀骷髅（fx 箭命中致死处调用）。 */
 export function achvSniper(): void { unlock('sniperDuel'); }
@@ -192,6 +200,21 @@ export function achvDungeonFound(): void { unlock('dungeonFound'); }
 export function achvFisherman(): void { unlock('fisherman'); }
 /** 酿造师（首次酿造成功；brew 结算）。 */
 export function achvBrewer(): void { unlock('brewer'); }
+
+// —— R62 成就扩展 VI 触发函数（对应接线模块不在本次白名单：只定义 + 注明接线点，后续接线调用）——
+/** R62 下界来客：首次进入 nether 维度。
+ *  接线点：main.ts 启动分支（config.NETHER_WORLD = true 时调用一次）或下界传送门跨世界
+ *  传送结算处（interaction.ts 门块；main.ts/interaction.ts/config.ts 均不在 R62 白名单）。 */
+export function achvNetherEnter(): void { unlock('netherVisitor'); }
+/** R62 末地行者：首次进入 end 维度。
+ *  接线点：同 achvNetherEnter（config.END_WORLD 启动分支 / 末地传送门传送结算处）。 */
+export function achvEndEnter(): void { unlock('endWalker'); }
+/** R62 信标大师：激活信标。
+ *  接线点：interaction.ts:545（BEACON_BLOCK 放置/激活登记处，与 achvBeaconator 并列调用）。 */
+export function achvBeaconMaster(): void { unlock('beaconMaster'); }
+/** R62 蜜蜂朋友：首次采集蜂蜜（满巢玻璃瓶采集）。
+ *  接线点：interaction.ts:1026（蜂蜜采集结算处，与 achvHoney 并列调用）。 */
+export function achvBeeFriend(): void { unlock('beeFriend'); }
 
 /** 测试钩子：清空解锁状态。 */
 export function resetAchievements(): void { unlocked.clear(); }

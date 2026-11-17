@@ -13,7 +13,7 @@ import { spawnDrop } from './fx';
 import { addItem, selIdx, slots, updateHotbar } from './inventory';
 import { setRespawnPos } from './player';
 import { setArmorSlots, armorSlots } from './armor';
-import { addXp } from './experience';
+import { addXp, setXpTotal, xpForLevel } from './experience';
 import { damage } from './survival';
 import { showToast } from './creative';
 import { markSaveDirty } from './savedata';
@@ -28,6 +28,7 @@ import { setDifficulty } from './mobrules';
 import { ENCHANTS, enchantDef, enchantsConflict } from './enchants';
 import { killMob, mobs, spawnMobAt } from './entities';
 import { locateStructure } from './worldgen';
+import { RECIPES } from './crafting'; // R62：/recipe give 的配方目录（crafting 不反向依赖 commands；input→commands→crafting→input 的环内双方均延迟使用绑定，安全）
 
 /* —— 命令 II（D87）状态与白名单 —— */
 /** /sethome 的家点（D103 起随存档持久化，重载后仍可用）。 */
@@ -38,7 +39,7 @@ export function getHomePos(): { x: number; y: number; z: number } | null { retur
 const COMMANDS: readonly string[] = [
   'help', 'stats', 'feed', 'day', 'night', 'gamerule', 'time', 'gamemode', 'tp', 'weather', 'xp', 'give',
   'kill', 'heal', 'enchant', 'seed', 'wonders', 'difficulty', 'summon', 'effect', 'sethome', 'home', 'locate', 'title', 'say',
-  'setblock', 'fill', 'clone', 'clear', 'spawnpoint',
+  'setblock', 'fill', 'clone', 'clear', 'spawnpoint', 'recipe', // R62 /recipe give
 ];
 /** 可召唤的生物（含第三轮新增；坐标可选，缺省玩家位置）。 */
 const SUMMONABLE: ReadonlySet<string> = new Set([
@@ -109,8 +110,8 @@ export function findBlockIdByName(name: string): number {
 /** 方块 ID → 展示名（空气无注册项，单独显示）。 */
 const blockLabel = (id: number): string => id === 0 ? '空气' : nameOf(id);
 
-/** 坐标 token：绝对数字 / `~` / `~5` / `~-3`（相对当前分量）。 */
-function relCoord(tok: string | undefined, cur: number): number | null {
+/** 坐标 token：绝对数字 / `~` / `~5` / `~-3`（相对当前分量）。R62 导出供契约直测（/tp /setblock /fill /clone /spawnpoint 共用）。 */
+export function relCoord(tok: string | undefined, cur: number): number | null {
   if (tok === undefined) return null;
   if (tok === '~') return cur;
   if (tok.startsWith('~')) { const d = num(tok.slice(1)); return d === null ? null : cur + d; }
@@ -143,6 +144,16 @@ export function executeCommand(line: string): CmdResult {
       if (v < 0 || v > 4096) return { ok: false, msg: T('cmdHelp') };
       (globalThis as Record<string, unknown>).__randomTickSpeed = v;
       return { ok: true, msg: `randomTickSpeed = ${v}` };
+    }
+    // R62 官方 doFireTick：火焰蔓延开关。config.gameRules 不含该键（config.ts/save.ts 均在 R62
+    // 白名单外），先以 __doFireTick 全局门面落地（同 __randomTickSpeed 先例，默认未设置 = 开）；
+    // 火焰 tick 系统接入处与 save.ts rules 序列化接线时改读/接管该值。
+    if (key === 'doFireTick') {
+      const val = (args[1] ?? '').toLowerCase();
+      if (val !== 'true' && val !== 'false') return { ok: false, msg: T('cmdHelp') };
+      (globalThis as Record<string, unknown>).__doFireTick = val === 'true';
+      markSaveDirty();
+      return { ok: true, msg: `doFireTick = ${val}` };
     }
     const val = (args[1] ?? '').toLowerCase();
     if ((key !== 'keepInventory' && key !== 'doDaylightCycle' && key !== 'doMobSpawning' && key !== 'doMobLoot') || (val !== 'true' && val !== 'false')) return { ok: false, msg: T('cmdHelp') };
@@ -177,13 +188,8 @@ export function executeCommand(line: string): CmdResult {
   }
   if (cmd === 'tp') {
     // R8-B D230 官方相对坐标：~ / ~5 / ~-3（相对当前分量），绝对值混用合法
-    const rel = (tok: string | undefined, cur: number): number | null => {
-      if (tok === undefined) return null;
-      if (tok === '~') return cur;
-      if (tok.startsWith('~')) { const d = num(tok.slice(1)); return d === null ? null : cur + d; }
-      return num(tok);
-    };
-    const x = rel(args[0], player.pos.x), y = rel(args[1], player.pos.y), z = rel(args[2], player.pos.z);
+    // （R62：收敛到共享 relCoord——与 /setblock /fill /clone 同一实现，语义不变）
+    const x = relCoord(args[0], player.pos.x), y = relCoord(args[1], player.pos.y), z = relCoord(args[2], player.pos.z);
     if (x === null || y === null || z === null || y < -64 || y > 512) return { ok: false, msg: T('cmdHelp') };
     player.pos.set(Math.floor(x) + 0.5, y, Math.floor(z) + 0.5);
     player.vel.set(0, 0, 0);
@@ -196,6 +202,21 @@ export function executeCommand(line: string): CmdResult {
     return { ok: true, msg: `weather = ${w}` };
   }
   if (cmd === 'xp') {
+    // R62 官方子命令化：/xp add <amount> / /xp set <level>（等级 L ⇔ 累计经验 xpForLevel(L)）；
+    // 原有 /xp <amount> 纯加法保留兼容
+    const sub = (args[0] ?? '').toLowerCase();
+    if (sub === 'add') {
+      const v = num(args[1]);
+      if (v === null || v <= 0 || v > 100000) return { ok: false, msg: '/xp add <amount>' };
+      const got = addXp(Math.floor(v)); // 实际入账（修补附魔会分摊，返回真实增量）
+      return { ok: true, msg: `xp +${got}` };
+    }
+    if (sub === 'set') {
+      const lv = num(args[1]);
+      if (lv === null || lv < 0 || lv > 10000) return { ok: false, msg: '/xp set <level>' };
+      setXpTotal(xpForLevel(Math.floor(lv)));
+      return { ok: true, msg: `xp level = ${Math.floor(lv)}` };
+    }
     const v = num(args[0]);
     if (v === null || v <= 0 || v > 100000) return { ok: false, msg: T('cmdHelp') };
     addXp(Math.floor(v));
@@ -208,6 +229,29 @@ export function executeCommand(line: string): CmdResult {
     let left = Math.floor(n);
     while (left > 0) { if (!addItem(id)) break; left--; }
     return { ok: left < Math.floor(n), msg: left < Math.floor(n) ? `${nameOf(id)} ×${Math.floor(n) - left}` : T('cmdUnknown').replace('{0}', args[0] ?? '') };
+  }
+  if (cmd === 'recipe') {
+    // R62 官方 /recipe give <all|配方名>：解锁配方书（配方全亮）。crafted 私有集经 crafting 的
+    // __craftedSerializer/__craftedRestorer 全局钩子读写（不入 crafted 模块内部；存档走既有钩子）。
+    if ((args[0] ?? '').toLowerCase() !== 'give') return { ok: false, msg: '/recipe give <all|配方名>' };
+    const g = globalThis as Record<string, unknown>;
+    const ser = g.__craftedSerializer as (() => unknown) | undefined;
+    const restore = g.__craftedRestorer as ((v: unknown) => void) | undefined;
+    if (typeof ser !== 'function' || typeof restore !== 'function') return { ok: false, msg: 'recipe: 配方系统未就绪' };
+    const cur = new Set<number>(Array.isArray(ser()) ? (ser() as unknown[]).filter((x): x is number => typeof x === 'number') : []);
+    const target = args.slice(1).join(' ').trim(); // 多词英文名（官方引号语义的简化：余参全拼）
+    if (target.toLowerCase() === 'all') {
+      for (const r of RECIPES) cur.add(r.out);
+      restore([...cur]);
+      markSaveDirty();
+      return { ok: true, msg: `recipe give all → 配方书已全亮（${cur.size} 项）` };
+    }
+    const id = findItemIdByName(target);
+    if (!id) return { ok: false, msg: `recipe: 未知配方 ${target || '(空)'}` };
+    cur.add(id);
+    restore([...cur]);
+    markSaveDirty();
+    return { ok: true, msg: `recipe give ${nameOf(id)} → 已解锁` };
   }
   // —— R9-C 建造类命令：/setblock /fill /clone（官方语义；单人本地无权限体系）——
   if (cmd === 'setblock') {
@@ -307,10 +351,15 @@ export function executeCommand(line: string): CmdResult {
     markSaveDirty();
     return { ok: true, msg: T('respawnSet') };
   }
-  if (cmd === 'kill' && resolveSelector(args[0]) === 'entities') {    // D142 官方 /kill @e：清除全部生物（含被动；掉落与经验按常规结算）；R8-B D229 经选择器入口
+  if (cmd === 'kill' && (args[0] ?? '').startsWith('@e')) {    // D142 官方 /kill @e：清除全部生物（含被动；掉落与经验按常规结算）；R8-B D229 经选择器入口
+    // R62 官方扩展 @e[type=<mob>]：按类型清除（简化：type 匹配 + 全清/按类清；已在死亡动画中的跳过）
+    const sel = args[0]!;
+    const selm = /^@e(?:\[type=([^\]]*)\])?$/.exec(sel);
+    if (!selm || selm[1] === '') return { ok: false, msg: '/kill [@e|@e[type=<mob>]]' };
+    const killType = selm[1];
     let n = 0;
-    for (const m of mobs) if (m.dying === undefined) { killMob(m); n++; }
-    return { ok: true, msg: 'kill @e → ' + n };
+    for (const m of mobs) if (m.dying === undefined && (killType === undefined || m.type === killType)) { killMob(m); n++; }
+    return { ok: true, msg: `kill ${sel} → ${n}` };
   }
   if (cmd === 'kill') {
     if (!dead) damage(1000, 'causeCommand');
@@ -376,7 +425,13 @@ export function executeCommand(line: string): CmdResult {
     // R8-B D229 官方 /effect <targets> <effect>：单人近似 —— 首参可为选择器（= 自己）
     if (resolveSelector(args[0]) !== null) { args = args.slice(1); }
     const id = (args[0] ?? '').toLowerCase();
-    if (id === 'clear') { clearEffects(); return { ok: true, msg: 'effect clear' }; }
+    if (id === 'clear') {
+      // R62：/effect clear [目标]——可选目标选择器参数（官方 /effect 只作用玩家，单人只认
+      // @s/@p/@a；@e 与非选择器参数拒绝）。/effect @s clear 形式由上方选择器剥离天然支持。
+      if (args[1] !== undefined && resolveSelector(args[1]) !== 'self') return { ok: false, msg: T('cmdEffect').replace('{0}', [...EFFECT_IDS, 'clear'].join(' / ')) };
+      clearEffects();
+      return { ok: true, msg: 'effect clear' };
+    }
     const sec = num(args[1]) ?? 30;
     const amp = num(args[2]) ?? 0;
     if (!EFFECT_IDS.has(id) || sec < 1 || sec > 6000 || amp < 0 || amp > 4) return { ok: false, msg: T('cmdEffect').replace('{0}', [...EFFECT_IDS, 'clear'].join(' / ')) };
@@ -445,17 +500,22 @@ const GAMEMODE_ARGS = ['survival', 'creative'];
 const WEATHER_ARGS = ['clear', 'rain'];
 const DIFFICULTY_ARGS = ['peaceful', 'easy', 'normal', 'hard'];
 const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon', 'mineshaft', 'monument', 'stronghold', 'ruinedPortal', 'wonder', 'buriedTreasure']; // R7-D D215 / R9-B 矿井 / R10-A 海底神殿
-const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle', 'doMobSpawning', 'doMobLoot', 'randomTickSpeed']; // R8-B D234 数值型 + R9-E D265 掉落开关
+const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle', 'doMobSpawning', 'doMobLoot', 'randomTickSpeed', 'doFireTick']; // R8-B D234 数值型 + R9-E D265 掉落开关 + R62 火蔓延开关
 const BOOL_ARGS = ['true', 'false'];
 
-function argCandidates(cmd: string, argIndex: number): readonly string[] {
+/** R62：配方书补全名（RECIPES 产物去重，模块加载期算一次）。 */
+const RECIPE_NAMES: readonly string[] = [...new Set(RECIPES.map(r => nameOf(r.out)))];
+
+function argCandidates(cmd: string, argIndex: number, tokens: readonly string[] = []): readonly string[] {
   switch (cmd) {
     case 'gamemode': return argIndex === 0 ? GAMEMODE_ARGS : [];
     case 'weather': return argIndex === 0 ? WEATHER_ARGS : [];
     case 'difficulty': return argIndex === 0 ? DIFFICULTY_ARGS : [];
     case 'locate': return argIndex === 0 ? LOCATE_ARGS : [];
     case 'summon': return argIndex === 0 ? [...SUMMONABLE] : [];
-    case 'effect': return argIndex === 0 ? [...EFFECT_IDS, 'clear'] : [];
+    case 'effect': return argIndex === 0 ? [...EFFECT_IDS, 'clear'] : argIndex === 1 && tokens[1] === 'clear' ? ['@s'] : []; // R62 /effect clear [目标]
+    case 'xp': return argIndex === 0 ? ['add', 'set'] : []; // R62 子命令化
+    case 'recipe': return argIndex === 0 ? ['give'] : argIndex === 1 ? ['all', ...RECIPE_NAMES] : []; // R62
     case 'time': return argIndex === 0 ? ['set'] : [];
     case 'gamerule': return argIndex === 0 ? GAMERULE_KEYS : argIndex === 1 ? BOOL_ARGS : [];
     case 'give': return argIndex === 0 ? Object.values(ITEMS).map(d => d.name) : [];
@@ -474,7 +534,7 @@ export function commandCandidates(line: string): string[] {
   const tokens = before ? before.split(/\s+/) : [];
   const pool = tokens.length === 0
     ? COMMANDS
-    : argCandidates(tokens[0]!.toLowerCase(), tokens.length - 1);
+    : argCandidates(tokens[0]!.toLowerCase(), tokens.length - 1, tokens);
   const lower = cur.toLowerCase();
   return pool.filter(c => c.toLowerCase().startsWith(lower));
 }
