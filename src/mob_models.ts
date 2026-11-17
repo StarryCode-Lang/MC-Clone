@@ -622,6 +622,16 @@ function buildMobModel(type: string): MobModel {
     const eyeC = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.15, 0.1), new THREE.MeshBasicMaterial({ color: EYE }));
     eyeC.position.set(0, 3.9, 0.85); g.add(eyeC);
     mm.head = g;
+  } else if (type === 'shulker') {
+    // R53 潜影贝（官方 /w/Shulker 1×1 壳体近似）：淡紫底座 + 淡紫壳 + 淡黄头部。
+    // 壳体张合/瞬移未实现（边界）；碰撞体 {1,1} 在 entities 的 MOB_BODY_OVERRIDE 旁表。
+    mobBox(mm, g, 0.86, 0.4, 0.86, 0x9a7ba0, 0, 0.2, 0);  // 底座
+    mobBox(mm, g, 1.0, 0.68, 1.0, 0xa876b8, 0, 0.72, 0);  // 壳
+    const head = new THREE.Group();
+    head.position.set(0, 0.66, 0);
+    mobBox(mm, head, 0.36, 0.36, 0.36, 0xdcc48a, 0, 0.16, 0); // 探出头
+    g.add(head);
+    mm.head = head;
   } else {
     // R39-F：12 新生物统一走 creatureModel 参数化构建（盒序 = 身体件在前、腿盒垫底）
     const spec = creatureModel(type);

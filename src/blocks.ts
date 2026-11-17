@@ -37,6 +37,7 @@ import {
   SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE, isNetherrack, isPortalFrame, isPortalGate,
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndStone, isEndPortalTile, isChorusPlant,
+  END_CRYSTAL, PURPUR, isEndCrystal, isPurpur, // R53 末地城（水晶/紫珀）
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -92,6 +93,7 @@ export {
   SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE, isNetherrack, isPortalFrame, isPortalGate,
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndStone, isEndPortalTile, isChorusPlant,
+  END_CRYSTAL, PURPUR, isEndCrystal, isPurpur, // R53 末地城（水晶/紫珀）
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -287,6 +289,11 @@ export const IT_ENDER_EYE = 427;
 /** R52 紫颂果（官方 Chorus Fruit：末地紫颂植物掉落，食物 4/2.4——teleport 语义简化为纯食物，边界）。
  *  号段核对：427（IT_ENDER_EYE）之后首个空号；BLOCKS/ITEMS 全库 rg 确认 428 无占用。 */
 export const IT_CHORUS_FRUIT = 428;
+/** R53 鞘翅（官方 Elytra：胸槽装备、滑翔——本项目简化口径见 fx.ts 滑翔分支）。
+ *  号段核对：428（IT_CHORUS_FRUIT）之后首个空号；BLOCKS/ITEMS 全库 rg 确认 429 无占用。
+ *  kind 'chestplate' + armor 0 → armorSlotOf 命中胸槽（armor.ts 既有装备 UI 直接可用，
+ *  官方护甲值 0 一致）；获取途径 = 末地城潜影贝掉落（crafting.ts/creative.ts 白名单外，无配方/创造页——边界）。 */
+export const IT_ELYTRA = 429;
 export const IT_WONDER_COMPASS = 616; // R28：奇观罗盘（原 596 撞 PRAIL_X_OFF，R29-D 迁段；icon/配方见 wonder_r28_compass.ts）
 export const IT_ANCIENT_DEBRIS = 617, IT_NETHERITE_SCRAP = 618, IT_NETHERITE_INGOT = 619; // R29 下界合金链（原 597-599 撞 PRAIL 段，迁 617-628）
 export const IT_SWORD_N = 620, IT_PICK_N = 621, IT_AXE_N = 622, IT_SHOVEL_N = 623, IT_HOE_N = 624;
@@ -511,6 +518,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_COOKIE]: { name: '曲奇', en: 'Cookie', kind: 'cookie', col: 0xa8783a, noMine: true, food: 2, sat: 0.4 },
   [IT_ENDER_EYE]: { name: '末影之眼', en: 'Eye of Ender', kind: 'enderEye', col: 0x3a8a6a, noMine: true, maxStack: 16 },
   [IT_CHORUS_FRUIT]: { name: '紫颂果', en: 'Chorus Fruit', kind: 'chorusFruit', col: 0xc9a3b8, noMine: true, food: 4, sat: 2.4 }, // R52：食用路径走 interaction 通用食物流（food 字段判据）
+  [IT_ELYTRA]: { name: '鞘翅', en: 'Elytra', armor: 0, kind: 'chestplate', col: 0xd8d8e8, noMine: true, maxStack: 1, durability: 432 }, // R53：胸槽装备（armor 0 = 官方无护甲值）+ 滑翔语义见 fx.ts
   [IT_WONDER_COMPASS]: { name: '奇观罗盘', en: 'Wonder Compass', kind: 'wonderCompass', col: 0xd9a5ff, noMine: true, maxStack: 1 }, // R28
   // —— R29 下界合金链（官方 minecraft.wiki/w/Netherite；数据源 wonder_r29_alloy.ts）——
   [IT_ANCIENT_DEBRIS]: { name: '远古残骸', en: 'Ancient Debris', kind: 'alloyDebris', col: 0x6a5244, noMine: true, maxStack: 64 },
@@ -1141,6 +1149,15 @@ BLOCKS[PORTAL_GATE] = { name: '下界传送门', en: 'Nether Portal', tiles: [34
 BLOCKS[END_STONE] = { name: '末地石', en: 'End Stone', tiles: [349, 349, 349, 349, 349, 349], drop: END_STONE, hard: 3 };
 BLOCKS[END_PORTAL_TILE] = { name: '末地传送门', en: 'End Portal', tiles: [350, 350, 350, 350, 350, 350], drop: 0, hard: Infinity };
 BLOCKS[CHORUS_PLANT] = { name: '紫颂植物', en: 'Chorus Plant', tiles: [351, 351, 351, 351, 351, 351], drop: IT_CHORUS_FRUIT, hard: 0.4 };
+// R53 末地城（ext 848-849）：图集 8×44=352 槽已被 R52 用尽（任务书里的 tile 350/351 实为
+// END_PORTAL_TILE/CHORUS_PLANT 占用）——按任务授权走「不扩图集」近似方案（二选一记录，
+// tileuv.ts ATLAS_ROWS 保持 44，tileuv/mesher.rs/wasm/契约容量断言零改动）：
+//   END_CRYSTAL 复用紫水晶块 tile 174（紫晶纹理视觉同型）；世界内为黑曜石柱顶运行时放置的
+//   ext 方块（entities），弹射物命中碎裂（fx.ts），drop 0（官方水晶无掉落）。
+//   PURPUR 复用紫色羊毛 tile 92（紫珀色的项目近似）；末地城塔楼 genChunkData 用 SANDSTONE
+//   承载 + END 会话换装（下方 if (END_WORLD) 块），ext 849 为放置身份。
+BLOCKS[END_CRYSTAL] = { name: '末影水晶', en: 'End Crystal', tiles: [174, 174, 174, 174, 174, 174], drop: 0, hard: 0 };
+BLOCKS[PURPUR] = { name: '紫珀块', en: 'Purpur Block', tiles: [92, 92, 92, 92, 92, 92], drop: PURPUR, hard: 1.5 };
 // R48 下界承载块换装：u8 号段已满，下界地形以 STONE(3) 承载网格/光照/碰撞语义
 // （worldgen.genNetherTerrain 落格 STONE）。下界会话把承载块的外观/名称/掉落换装为下界岩，
 // 使地表视觉与采集语义一致（挖出下界岩物品、放回 ext 842 同外观）。内核 UV 表在 loadKernel
@@ -1154,10 +1171,15 @@ if (NETHER_WORLD) {
 // R52 末地承载块换装：genChunkData END 分支以 STONE 承载末地石网格语义（worldgen.genEndTerrain）、
 // 以 TALL_GRASS 承载紫颂植物十字面植物语义（isPlant cross 路径 + 非碰撞）。末地会话把两个承载块的
 // 外观/名称/掉落换装为末地石 / 紫颂植物（挖出末地石物品 ext 845、紫颂果 IT_CHORUS_FRUIT）。
+// R53 追加两组承载换装（末地城，同模式）：SANDSTONE 承载紫珀塔楼（换装紫珀外观/掉落 ext 849）、
+// GLOWSTONE 承载末地烛（换装灯笼 tile 177 外观/掉落 LANTERN——EMISSION 表按 u8 GLOWSTONE id
+// 计值不变，末地城烛保有光源语义；LANTERN 替代方案落地口径：不新增 ext 850）。
 // 非末地会话零影响（自然/奇观/下界 autotest / 契约 / drift 全按原生表断言）。
 if (END_WORLD) {
   BLOCKS[STONE] = { name: '末地石', en: 'End Stone', tiles: [349, 349, 349, 349, 349, 349], drop: END_STONE, hard: 3 };
   BLOCKS[TALL_GRASS] = { name: '紫颂植物', en: 'Chorus Plant', tiles: [351, 351, 351, 351, 351, 351], drop: IT_CHORUS_FRUIT, hard: 0.05 };
+  BLOCKS[SANDSTONE] = { name: '紫珀块', en: 'Purpur Block', tiles: [92, 92, 92, 92, 92, 92], drop: PURPUR, hard: 1.5 };
+  BLOCKS[GLOWSTONE] = { name: '末地烛', en: 'End Candle', tiles: [177, 177, 177, 177, 177, 177], drop: LANTERN, hard: 0.5 };
 }
 // —— 农业方块（贴图：47 耕地侧 / 62 干顶 / 63 湿顶 / 2 底；小麦各阶段共用贴图 30）——
 // 耕地湿度 0-7 由 ID 编码（FARMLAND..FARM LAND_M7）；官方：破坏掉泥土（即使精准采集），干枯/踩踏退化为泥土。

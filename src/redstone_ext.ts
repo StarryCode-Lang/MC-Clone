@@ -19,6 +19,7 @@ import {
   SLIME_BLOCK, HONEY_BLOCK, isStickyStructureBlock,
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE,
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndPortalTile, isChorusPlant, isEndStone, END_PORTAL_FRAME,
+  isEndCrystal, isPurpur,
 } from './blocks';
 import { getBlock, setBlock, chunks } from './world';
 import { scene } from './render';
@@ -167,8 +168,10 @@ function blockGeoFor(t: number): THREE.BufferGeometry | null {
   // R48 下界维度：下界岩 / 传送门框架 / 门体——ext 旁表方块，同 R40 模式出盒体
   //（门体半透明按不透明近似，与粘液块同边界）。
   // R52 末地维度：末地石（实心整格）/ 末地传送门门体（非实心整格，星空贴图按不透明近似）。
+  // R53 末地城：末影水晶（柱顶运行时放置，弹射物碎裂）/ 紫珀块（末地城建筑块掉落物放置身份）
+  // —— 同「ext 旁表方块必须在此出盒体」模式，否则是不可见的可碰撞方块。
   if (t === NETHERRACK || t === OBSIDIAN_PORTAL_FRAME || t === PORTAL_GATE
-    || isEndStone(t) || isEndPortalTile(t)) {
+    || isEndStone(t) || isEndPortalTile(t) || isEndCrystal(t) || isPurpur(t)) {
     const B = BLOCKS[t];
     return B && B.tiles ? boxGeo(B.tiles as unknown as FaceTiles) : null;
   }

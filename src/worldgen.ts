@@ -3115,20 +3115,77 @@ function genNetherTerrain(data: Uint8Array, cx: number, cz: number): void {
   }
 }
 
+/* —— R53-D 末地结构布局（纯函数：genEndTerrain 逐列消费 + entities 消费生成点/龙回血）——
+ * 官方依据：/w/End_Spike 出口门周围 10 根黑曜石柱（本项目 6 根、半径 40、3×3 截面、高 12-21）、
+ * /w/End_city 岛缘紫珀塔楼（本项目 2 座、半径 72-106、5×5 实心塔 + 9×9 紫珀基座 + 顶缘 4 烛）。
+ * 布局全部 hash2 直推（无 RNG 流、禁 Math.random），纯函数逐列判定 → 跨区块无缝（altar 同模式）。
+ * 水晶（ext 848）不能进 u8 数据区——柱顶由 entities 在会话内运行时 setBlock（ensureEndExitGate 同模式）。 */
+export interface EndPillar { x: number; z: number; topY: number }
+export function endObsidianPillars(): EndPillar[] {
+  const out: EndPillar[] = [];
+  for (let k = 0; k < 6; k++) {
+    const ang = (k / 6) * Math.PI * 2;
+    const px = Math.floor(Math.cos(ang) * 40), pz = Math.floor(Math.sin(ang) * 40);
+    const topY = 76 + ((hash2(px * 7 + k, pz * 13 - k, SEED ^ 0x53e1) * 10) | 0); // 柱顶 76..85（官方柱高不一近似）
+    out.push({ x: px, z: pz, topY });
+  }
+  return out;
+}
+export interface EndCitySite { x: number; z: number; groundY: number; towerTop: number }
+export function endCitySites(): EndCitySite[] {
+  const out: EndCitySite[] = [];
+  for (let k = 0; k < 2; k++) {
+    const ang = hash2(k * 3 + 1, k * 7 + 3, SEED ^ 0x53e2) * Math.PI * 2;
+    const r = 88 + ((hash2(k * 5 + 2, k * 11 + 5, SEED ^ 0x53e3) * 4) | 0) * 6; // 88..106（岛缘带）
+    let x = Math.floor(Math.cos(ang) * r), z = Math.floor(Math.sin(ang) * r);
+    let g = heightAt(x, z);
+    if (g <= 2) { // 边缘溶蚀落空：沿同角度回退岛内重取（确定性，仍 hash2 驱动）
+      const r2 = Math.max(72, r - 14);
+      x = Math.floor(Math.cos(ang) * r2); z = Math.floor(Math.sin(ang) * r2);
+      g = heightAt(x, z);
+    }
+    const towerTop = Math.min(H - 4, g + 9 + ((hash2(x, z, SEED ^ 0x53e4) * 5) | 0)); // 塔身高 9..13
+    out.push({ x, z, groundY: g, towerTop });
+  }
+  return out;
+}
+
 /* —— R52-D1432 末地落格（genChunkData 的 END_WORLD 分支）——
  * u8 数据区承载：END_STONE(ext 845) 是注册表/物品身份（同 NETHERRACK 842 模式），地形落格用
  * STONE 承载网格语义（不透明、可支撑），末地会话把承载块换装为末地石外观/掉落（见 blocks.ts）。
  * 布局：heightAt > 0 的列 y=0..h 实心（末地石承载），其余全 AIR（虚空，无顶底基岩——
  * 官方末地浮岛语义）；岛面 5% 列随机紫颂植物（TALL_GRASS 承载十字植物语义 + 末地会话换装，
  * 禁 Math.random，hash2 确定性撒点）；末地出口门体（PORTAL_GATE ext 844）不能进 u8 数据区，
- * 由 redstone_ext.ensureEndExitGate 在会话内惰性放置于世界中心。 */
+ * 由 redstone_ext.ensureEndExitGate 在会话内惰性放置于世界中心。
+ * R53 追加 stamp（同逐列口径）：黑曜石柱（OBSIDIAN u8）+ 末地城（SANDSTONE 承载紫珀 /
+ * GLOWSTONE 承载末地烛——END 会话换装见 blocks.ts；水晶为 ext 848 运行时放置，不进数据区）。 */
 function genEndTerrain(data: Uint8Array, cx: number, cz: number): void {
+  const pillars = endObsidianPillars();
+  const cities = endCitySites();
   for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
     const x = cx * 16 + lx, z = cz * 16 + lz;
     const h = heightAt(x, z);
     if (h <= 0) continue; // 虚空列：整列 AIR（含 y=0——无底基岩）
     for (let y = 0; y <= h; y++) data[bidx(lx, y, lz)] = STONE; // END_STONE(ext 845) 的 u8 承载块
-    if (h + 1 < H && hash2(x, z, SEED ^ 0xe40c) < 0.05) data[bidx(lx, h + 1, lz)] = TALL_GRASS; // 紫颂植物承载
+    // R53 黑曜石柱：3×3 截面从岛面到柱顶全 OBSIDIAN（柱底嵌入岛面；水晶由 entities 运行时放置柱顶）
+    for (const p of pillars) {
+      if (Math.abs(x - p.x) <= 1 && Math.abs(z - p.z) <= 1) {
+        for (let y = h; y <= p.topY && y < H; y++) data[bidx(lx, y, lz)] = OBSIDIAN;
+        break;
+      }
+    }
+    // R53 末地城：9×9 紫珀基座（groundY 单层置换岛面）+ 5×5 实心塔（groundY..towerTop）+ 顶缘 4 烛
+    for (const s of cities) {
+      const ddx = x - s.x, ddz = z - s.z;
+      if (Math.abs(ddx) <= 4 && Math.abs(ddz) <= 4) {
+        data[bidx(lx, s.groundY, lz)] = SANDSTONE; // 紫珀承载（END 会话换装紫珀）
+        if (Math.abs(ddx) <= 2 && Math.abs(ddz) <= 2) {
+          for (let y = s.groundY + 1; y <= s.towerTop && y < H; y++) data[bidx(lx, y, lz)] = SANDSTONE;
+          if (Math.abs(ddx) === 2 && Math.abs(ddz) === 2 && s.towerTop + 1 < H) data[bidx(lx, s.towerTop + 1, lz)] = GLOWSTONE; // 末地烛承载（换装灯笼贴图，光照保留）
+        }
+      }
+    }
+    if (h + 1 < H && data[bidx(lx, h + 1, lz)] === AIR && hash2(x, z, SEED ^ 0xe40c) < 0.05) data[bidx(lx, h + 1, lz)] = TALL_GRASS; // 紫颂植物承载（柱/城占位列不再撒）
   }
 }
 

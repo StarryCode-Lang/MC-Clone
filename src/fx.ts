@@ -5,16 +5,17 @@ import { isPlant } from './blocks';
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { EYE, PH, PW, curBright, reducedMotion } from './config';
-import { CANDLE, TORCH, TNT, IT_DISC, IT_DISC_CAT, IT_TRIDENT, IT_ARROW, IT_FIREWORK_2, IT_FIREWORK_3, ITEMS, isBlockItem, isItem, isTorch } from './blocks';
+import { EYE, PH, PW, curBright, reducedMotion, creative, flying, END_WORLD, _setFallDist } from './config';
+import { AIR, CANDLE, TORCH, TNT, IT_DISC, IT_DISC_CAT, IT_TRIDENT, IT_ARROW, IT_FIREWORK_2, IT_FIREWORK_3, IT_ELYTRA, END_CRYSTAL, ITEMS, isBlockItem, isItem, isTorch } from './blocks';
 import { tileAvg } from './atlas';
-import { chunks, ckey, getBlock } from './world';
+import { chunks, ckey, getBlock, setBlock } from './world';
 import { matOpaque, uLightsUniform } from './mesher';
 import { camera, scene } from './render';
 import { isSolid, player } from './player';
 import { addItem, blockGeo } from './inventory';
 import { killMob, mobs, spawnMobAt } from './entities';
-import { addEffect } from './effects';
+import { addEffect, effectRemaining } from './effects';
+import { armorSlots } from './armor';
 import { spawnOrbs } from './orbs'; // D113 经验瓶落地（与 entities 同模式：entities→orbs→fx 循环已存在，运行期调用安全）
 import { camDir } from './interaction';
 import { playNoise, playTone, sndHurt, sndMobAt } from './audio';
@@ -275,7 +276,7 @@ export function updateDrops(dt: number, now: number) {
 
 /* —— 箭矢/投掷物实体：抛物线飞行；箭造成伤害，雪球/鸡蛋/珍珠带专属效果 ——
  * 几何与材质共享，Mesh 池化（箭与投掷物形状不同，各自一套池）。 */
-type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash' | 'lingering' | 'firework' | 'trident' | 'expBottle';
+type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash' | 'lingering' | 'firework' | 'trident' | 'expBottle' | 'shulkerBullet';
 interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg: number; life: number; hostile?: boolean; kind?: ProjectileKind; kb?: number; fire?: number;
   /** D89 穿透：剩余可额外穿过的实体数（官方 Piercing：等级 + 1 个实体，命中一个扣 1）。 */
   pierce?: number;
@@ -310,6 +311,7 @@ const PROJ_MATS: Record<ProjectileKind, THREE.MeshBasicMaterial> = {
   firework: new THREE.MeshBasicMaterial({ color: 0xe8e8f0 }),
   trident: new THREE.MeshBasicMaterial({ color: 0x3e7c56 }),
   expBottle: new THREE.MeshBasicMaterial({ color: 0x8fd44f }),
+  shulkerBullet: new THREE.MeshBasicMaterial({ color: 0xc070e8 }), // R53 潜影贝追踪弹（官方紫弹近似）
 };
 const arrowMeshPool: THREE.Mesh[] = [];
 const projMeshPool: THREE.Mesh[] = [];
@@ -397,6 +399,26 @@ export function spawnTridentForTest(x: number, y: number, z: number, vx: number,
   arrows.push({ mesh: m, vx, vy, vz, dmg: 8, life: 5, kind: 'trident', loyalty });
 }
 export function updateArrows(dt: number) {
+  // —— R53 玩家运动语义（鞘翅滑翔 / 潜影贝漂浮）：main.ts 不在本批白名单，
+  // 借 updateArrows 的每模拟帧节拍挂接；速度写入由 player.ts 下一帧物理积分消费。——
+  // 漂浮（官方 Levitation I ≈ 0.9 格/秒上浮，取 1.5 项目口径）：弹命中 addEffect('levitation')，
+  // effects.updateEffects 的通用到期路径负责 10s 计时结束。
+  if (effectRemaining('levitation') > 0 && !creative) {
+    player.vel.y += (1.5 - player.vel.y) * Math.min(1, 5 * dt);
+  }
+  // 滑翔：胸槽装备 IT_ELYTRA（armor.ts 既有装备 UI，kind 'chestplate' + armor 0）+ 空中下落
+  // + 非创造飞行 + 非水中 → 终端缓降 + 视线俯冲前推（官方 Elytra glide 近似：俯角越大水平
+  // 加速越大）；滑翔全程不计摔落距离。input.ts 无每帧节拍（事件驱动），滑翔语义落在本文件。
+  if (armorSlots[1]?.type === IT_ELYTRA && !flying && !player.onGround && !player.inWater && player.vel.y < -0.5) {
+    player.vel.y = Math.max(player.vel.y, -1.4); // 官方滑翔终端垂速近似
+    const d = camDir();
+    const dive = Math.max(0, -d.y);
+    if (Math.hypot(player.vel.x, player.vel.z) < 16) {
+      player.vel.x += d.x * (2 + dive * 16) * dt;
+      player.vel.z += d.z * (2 + dive * 16) * dt;
+    }
+    _setFallDist(0); // 滑翔触地不结算摔落伤害（官方 glide touchdown）
+  }
   for (let i = arrows.length - 1; i >= 0; i--) {
     const a = arrows[i];
     const kind = a.kind || 'arrow';
@@ -453,6 +475,15 @@ export function updateArrows(dt: number) {
         playTone(90, 0.28, 'sawtooth', 0.09, 60);
         releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
       }
+    } else if (kind === 'shulkerBullet') {
+      // R53 潜影贝追踪弹：无重力 + 每帧向玩家转向（限转向速率，官方 homing 近似）
+      const bp = a.mesh.position;
+      const dx2 = player.pos.x - bp.x, dy2 = player.pos.y + 0.9 - bp.y, dz2 = player.pos.z - bp.z;
+      const dl2 = Math.max(0.001, Math.hypot(dx2, dy2, dz2));
+      const k2 = Math.min(1, 3.5 * dt), sp2 = 7;
+      a.vx += (dx2 / dl2 * sp2 - a.vx) * k2;
+      a.vy += (dy2 / dl2 * sp2 - a.vy) * k2;
+      a.vz += (dz2 / dl2 * sp2 - a.vz) * k2;
     } else if (!a.returning) {
       // 忠诚回飞中不受重力（官方 Loyalty 归位航向）；正常投掷/箭矢保持抛物线
       a.vy -= 20 * dt;
@@ -490,8 +521,15 @@ export function updateArrows(dt: number) {
     if (blockHit) {
       // 目标方块（D613）：弹射物命中 → 1-15 强度脉冲 1s（官方 Target）
       // R47：目标方块弹射物种类全表（官方 Target 被任意弹射物触发——含烟花/经验瓶/喷溅/滞留药水）
-      if (kind === 'arrow' || kind === 'trident' || kind === 'pearl' || kind === 'snowball' || kind === 'egg' || kind === 'firework' || kind === 'expBottle' || kind === 'potionSplash' || kind === 'lingering') {
+      if (kind === 'arrow' || kind === 'trident' || kind === 'pearl' || kind === 'snowball' || kind === 'egg' || kind === 'firework' || kind === 'expBottle' || kind === 'potionSplash' || kind === 'lingering' || kind === 'shulkerBullet') {
         hitTargetBlock(hitBx, hitBy, hitBz, p.x - (hitBx + 0.5), p.y - (hitBy + 0.5), p.z - (hitBz + 0.5));
+      }
+      // R53 末影水晶：弹射物命中 → 碎裂 + 紫晶粒子（官方 End Crystal 被投射物摧毁；
+      // END 会话门控——水晶只存在于末地岛柱顶）。碎裂后龙回血随之停止（entities 每帧重查柱顶）。
+      if (END_WORLD && getBlock(hitBx, hitBy, hitBz) === END_CRYSTAL) {
+        setBlock(hitBx, hitBy, hitBz, AIR);
+        burst(p.x, p.y, p.z, 0xd8a0ff);
+        playTone(720, 0.22, 'square', 0.12, 240);
       }
       if (kind === 'pearl') { // 末影珍珠：落点传送
         safeTeleport(p.x - a.vx * 0.02, p.y + 0.2, p.z - a.vz * 0.02);
@@ -528,6 +566,8 @@ export function updateArrows(dt: number) {
         playNoise(0.16, 'lowpass', 500, 0.14);
       } else if (kind === 'lingering') {
         a.cloudT = 8; a.cloudTick = 0.5; a.vx = 0; a.vy = 0; a.vz = 0; a.life = 99; // 落地成云（R10-D）
+      } else if (kind === 'shulkerBullet') {
+        burst(p.x, p.y, p.z, 0xc070e8); // R53 追踪弹撞方块：紫弹散裂（无方块效果——官方落地即散）
       } else if (kind === 'trident') {
         burst(p.x, p.y, p.z, 0x3e7c56);
         if ((a.loyalty ?? 0) > 0) {
@@ -553,6 +593,7 @@ export function updateArrows(dt: number) {
       const dxp = player.pos.x - p.x, dyp = player.pos.y + 0.9 - p.y, dzp = player.pos.z - p.z;
       if (dxp * dxp + dyp * dyp + dzp * dzp < 0.7) {
         damage(Math.round(a.dmg), 'causeArrow');
+        if (kind === 'shulkerBullet') addEffect('levitation', 10, 0); // R53 官方 Shulker Bullet：命中漂浮 10s（Levitation I）
         const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));
         player.vel.x += a.vx / dl * 3; player.vel.z += a.vz / dl * 3;
         releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
@@ -651,6 +692,8 @@ export function updateArrows(dt: number) {
           }
           burst(p.x, p.y, p.z, a.payload !== undefined ? (ITEMS[a.payload]?.col ?? 0x4e9331) : 0x4e9331);
           sndHurt(0.4);
+        } else if (kind === 'shulkerBullet') {
+          continue; // R53 追踪弹穿过生物（官方仅追踪目标实体；玩家命中判定在下方 hostile 分支）
         } else { // 投掷物：仅击退（雪球重击退，珍珠附带传送）
           const kb = kind === 'snowball' ? 5 : 3;
           const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));

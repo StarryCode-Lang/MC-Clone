@@ -7,11 +7,11 @@ import { H, SEA, SEED, NETHER_WORLD, END_WORLD, curBright, dead, dayCount, dayTi
 import { hash2 } from './noise';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
-import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SNOW, SAND , IT_PEARL, IT_DRAGON_EGG, IT_NETHER_STAR, IT_COD, IT_INK_SAC, IT_BONE, IT_COAL, IT_BLAZE_POWDER, IT_GOLD_NUGGET, IT_FLESH, IT_STRING } from './blocks';
-import { biomeAt, citadelCenter, dungeonNear, heightAt, monumentCenter, outpostCenter, villageNear, witchHutCenter, locateStructure } from './worldgen';
+import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SNOW, SAND , IT_PEARL, IT_DRAGON_EGG, IT_NETHER_STAR, IT_COD, IT_INK_SAC, IT_BONE, IT_COAL, IT_BLAZE_POWDER, IT_GOLD_NUGGET, IT_FLESH, IT_STRING, IT_ELYTRA, END_CRYSTAL } from './blocks';
+import { biomeAt, citadelCenter, dungeonNear, heightAt, monumentCenter, outpostCenter, villageNear, witchHutCenter, locateStructure, endCitySites, endObsidianPillars } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { claimWorkstation } from './wonder_r30_station';
-import { DRAGON_STATS, dragonNextPhase, dragonSteer } from './wonder_r32_dragon';
+import { DRAGON_STATS, DRAGON_REGEN_DIST, dragonNextPhase, dragonRegen, dragonSteer } from './wonder_r32_dragon';
 import { WITHER_STATS, witherNextPhase, witherSteer } from './wonder_r34_wither';
 
 // R30 工作站认领状态（模块级；stationClaims 存工作站坐标 key，claimedVillagers 存已认领村民）
@@ -30,10 +30,15 @@ import { addEffect, effectRemaining } from './effects';
 import { playNoise, playTone, sndMobAt, sndSquid } from './audio';
 import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM, WITCH, WOLF, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
   WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, difficulty, golemAttackDamage, grazeDelay, hostileSpawnAllowed,
-  isBreedFood, meleeHitAllowed, mobBody, mobDrops, mobMeleeDamage, onDifficultyChanged, phantomSpawnAllowed, sheepColorIndex, sheepColorOfDye, wolfSpawnColor,
+  isBreedFood, meleeHitAllowed, mobDrops, mobMeleeDamage, onDifficultyChanged, phantomSpawnAllowed, sheepColorIndex, sheepColorOfDye, wolfSpawnColor,
   shadeSeek, SHADE_SCAN_DISTANCES, SHADE_SCAN_INTERVAL, SHADE_SCAN_RADIUS, sheepSpawnColor, shearWool, spiderNeutralLight,
   strafeFlipSeconds, strafeYaw, BABY_ZOMBIE, CAT_VARIANTS, catVariantIndex, knockbackResist,
   regionalDifficulty, rollHelmetTier, HELMET_ITEM_OF_TIER, HELMET_COLOR_OF_TIER } from './mobrules';
+import { mobBody as mobBodyBase } from './mobrules';
+/** R53 潜影贝碰撞体旁表（mobrules.MOB_BODY 无条目——默认 0.6×1.2 与官方 1×1 壳体不符；
+ *  mobrules 不在本批白名单，entities 侧包一层旁查，调用方语义不变）。 */
+const MOB_BODY_OVERRIDE: Record<string, { w: number; h: number }> = { shulker: { w: 1, h: 1 } };
+function mobBody(type: string) { return MOB_BODY_OVERRIDE[type] ?? mobBodyBase(type); }
 import { acquireMobModel, releaseMobModel, applyShearedLook, applyCatVariant, applyHelmet, applyWolfVariant, modelPoolStats, sheepWoolHex } from './mob_models';
 import { serializeMobs, restoreMobs } from './mob_save';
 
@@ -184,7 +189,7 @@ const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, 
   wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10, // R7-C 官方 Squid 10 HP
   husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18, armorstand: 10, wanderer: 12, evoker: 35, vex: 14, cod: 3, salmon: 3, pufferfish: 3, tropicalfish: 3, dragon: 200, wither: 300,
   polar_bear: 30, sea_turtle: 30, glow_squid: 10, magma_cube: 16, bat: 6, skeleton_horse: 15,
-  wither_skeleton: 20, blaze: 20, strider: 20, llama: 20, hoglin: 40, zombified_piglin: 20, enderman: 40 }; // R39-F 生物族（wonder_r39_fam_creatures.CREATURE_MOB_HEALTH） // R32 末影龙 HP 200（官方） // D493/D497 唤魔者 35/恼鬼 14（官方）；D509 鱼类 3 HP（官方） // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径） // R52 末影人 40（官方 /w/Enderman 信息框）
+  wither_skeleton: 20, blaze: 20, strider: 20, llama: 20, hoglin: 40, zombified_piglin: 20, enderman: 40, shulker: 30 }; // R39-F 生物族（wonder_r39_fam_creatures.CREATURE_MOB_HEALTH） // R32 末影龙 HP 200（官方） // D493/D497 唤魔者 35/恼鬼 14（官方）；D509 鱼类 3 HP（官方） // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径） // R52 末影人 40（官方 /w/Enderman 信息框） // R53 潜影贝 30（官方 /w/Shulker 信息框）
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -275,6 +280,9 @@ export function endSpawnPick(r: number): string {
   return END_SPAWN_TABLE[END_SPAWN_TABLE.length - 1]![0];
 }
 let endSpawnAttempt = 0; // R52 末地生成尝试序号（hash2 确定性决策的熵源）
+let citySpawnAttempt = 0; // R53 末地城潜影贝生成尝试序号（同上，hash2 熵源）
+let endCrystalsPlaced = false; // R53 柱顶水晶运行时放置一次性标记（被打碎不重生——官方水晶一次性）
+let endDragonSpawned = false; // R53 END 会话龙降临一次性标记（每会话一次；官方进入末地即有龙）
 export function spawnMobAt(x: number, z: number, type: string, home?: { x: number; z: number }, baby = false): Mob {
   const h = heightAt(x, z);
   const model = acquireMobModel(type);
@@ -285,7 +293,7 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
       || type === 'husk' || type === 'stray' || type === 'drowned' || type === 'guardian' || type === 'slime' || type === 'vindicator'
       || type === 'dragon' || type === 'wither'
       || type === 'magma_cube' || type === 'wither_skeleton' || type === 'blaze' || type === 'hoglin'
-      || type === 'enderman', // R52：末影人走敌对 AI（官方为「注视触发」中立——简化为主动敌对，边界）
+      || type === 'enderman' || type === 'shulker', // R52：末影人走敌对 AI（官方为「注视触发」中立——简化为主动敌对，边界） // R53：潜影贝敌对（官方 lying-in-wait 主动射击玩家近似）
     group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
@@ -828,6 +836,9 @@ export function updateMobs(dt: number) {
         }
         // R12-A 官方 Slime：死亡分裂（大→2 中→小；小不再分；分裂体不继承掉落——官方只结算直接击杀档）
           if (m.type === 'dragon') spawnDrop(m.pos.x, m.pos.y + 1, m.pos.z, 633, 0, 0, 0.6); // R32：龙蛋必掉
+        // R53 官方 Shulker：50% 掉壳（壳→潜影盒配方在 crafting.ts，白名单外）——鞘翅材料链简化为
+        // 潜影贝直接掉落 IT_ELYTRA（官方鞘翅出自末地城飞船，此处收拢为末地城战利品，边界记录）。
+        if (m.type === 'shulker' && Math.random() < 0.5 && gameRules.doMobLoot) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.4, m.pos.z + 0.5, IT_ELYTRA);
         if (m.type === 'slime') {
           const sz = m.slimeSize ?? 4;
           if (sz > 1) for (let k = 0; k < 2; k++) {
@@ -1261,6 +1272,17 @@ export function updateMobs(dt: number) {
           // R32 末影龙：绕祭坛（home=祭坛中心）盘旋 + 周期冲撞玩家；阶段状态机注入 wonder_r32_dragon
           m.diveT = (m.diveT ?? 0) + dt;
           m.phase += dt * 0.5; // 盘旋角推进
+          // R53 末影水晶回血：任一存活水晶（柱顶 ext 848）距龙 <64 → 每秒 +2 HP（官方 Crystal heals；
+          // 水晶全碎 → crystalNear=false → 停止）。END 门控：水晶只在末地岛柱顶存在——非末地世界
+          // 跳过整段（R32 祭坛召唤的龙回血恒关，且避免 getBlock 对原点远处列的按需生成）。
+          if (END_WORLD) {
+            let crystalNear = false;
+            for (const pl of endObsidianPillars()) {
+              if (getBlock(pl.x, pl.topY + 1, pl.z) !== END_CRYSTAL) continue;
+              if (Math.hypot(pl.x + 0.5 - m.pos.x, pl.topY + 1.5 - m.pos.y, pl.z + 0.5 - m.pos.z) < DRAGON_REGEN_DIST) { crystalNear = true; break; }
+            }
+            m.health = dragonRegen(m.health, crystalNear, dt);
+          }
           const phase = dragonNextPhase(m.dragonPhase ?? 'orbit', m.diveT, m.health, Math.random());
           if (phase !== m.dragonPhase) { m.dragonPhase = phase; m.diveT = 0; }
           const tgt = dragonSteer({ x: m.pos.x, y: m.pos.y, z: m.pos.z }, { x: m.home.x, y: m.pos.y, z: m.home.z }, phase, m.diveT, m.phase + mobFrameN * 0.016);
@@ -1366,8 +1388,24 @@ export function updateMobs(dt: number) {
             m.moving = true;
             if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz);
           }
+        } else if (m.type === 'shulker') {
+          // R53 潜影贝（官方 /w/Shulker）：固着不动（官方 attached 壳体）+ 16 格视线内周期弹幕。
+          // 弹幕 = shulkerBullet 追踪弹（fx.ts 生成/归航；命中玩家 → 伤害 4 + 漂浮 10s，官方 Levitation）。
+          m.aiState = 'attack';
+          m.moving = false;
+          m.yaw = Math.atan2(-dxp, -dzp);
+          m.atkCd = Math.max(0, (m.atkCd || 0) - dt);
+          if (dist <= 16 && los && m.atkCd <= 0) {
+            m.atkCd = 3.2;
+            const sx = m.pos.x, sy2 = m.pos.y + 0.8, sz = m.pos.z;
+            const dx3 = player.pos.x - sx, dy3 = player.pos.y + 0.8 - sy2, dz3 = player.pos.z - sz;
+            const dl3 = Math.max(0.001, Math.hypot(dx3, dy3, dz3));
+            spawnProj('shulkerBullet', sx + dx3 / dl3 * 0.6, sy2, sz + dz3 / dl3 * 0.6,
+              dx3 / dl3 * 7, dy3 / dl3 * 7, dz3 / dl3 * 7, true, undefined, 4);
+            sndMobAt('phantom', sx, sy2, sz, 0.5); // 弹幕发射音（幻翼音色近似）
+          }
         } else {
-          // 骷髅：有视线且进入 15 格才停下开火；>16 靠近；<9 后退
+          // 骷髅：有视线且进入 15 格才停下开火
           // 掠夺者（D73）复用同一套弩箭 AI（官方 Pillager：3s 冷却、需视线；箭伤 4–5）
           const pillager = m.type === 'pillager';
           m.shootT = (m.shootT ?? 1.2 + Math.random()) - dt;
@@ -1411,6 +1449,9 @@ export function updateMobs(dt: number) {
             else if (!m.detourT) m.yaw = Math.atan2(-tdx, -tdz);
           }
         }
+      } else if (m.type === 'shulker') {
+        m.aiState = 'idle';
+        m.moving = false; // R53 潜影贝：脱战同样固着不动（官方 attached）
       } else if (m.timer <= 0) {
         m.aiState = Math.random() < 0.45 ? 'idle' : 'wander';
         if (m.aiState === 'idle') { m.moving = false; m.timer = 1.5 + Math.random() * 2.5; }
@@ -1957,6 +1998,35 @@ export function updateMobs(dt: number) {
             if (sh > 2 && sh < H - 3 && !isSolid(getBlock(sx, sh + 1, sz)) && !isSolid(getBlock(sx, sh + 2, sz))) spawnMobAt(sx, sz, pick);
           }
         }
+      }
+    }
+    // —— R53 末地会话初始化：黑曜石柱顶水晶（ext 848）运行时放置 + 龙降临 ——
+    // 官方 /w/The_End：进入末地即有末影龙 + 柱顶水晶供其回血。u8 数据区无法承载 ext——
+    // 水晶由本模块对柱顶惰性 setBlock（Chunk.ext 旁表；chunkEdits 随存档持久，ensureEndExitGate 同模式）。
+    // 水晶被打碎不重生（endCrystalsPlaced 一次性标记，官方水晶一次性）；龙每会话降临一次
+    //（末地存档槽无祭坛结构——R32 祭坛仪式在自然/奇观世界，末地的龙入口在此收敛，边界记录）。
+    if (END_WORLD && !dead && mobClock > 1 && !endCrystalsPlaced) {
+      endCrystalsPlaced = true;
+      for (const pl of endObsidianPillars()) {
+        if (pl.topY + 1 < H && getBlock(pl.x, pl.topY + 1, pl.z) === AIR) setBlock(pl.x, pl.topY + 1, pl.z, END_CRYSTAL);
+      }
+    }
+    if (END_WORLD && !dead && mobClock > 2 && hostileSpawnAllowed() && !endDragonSpawned) {
+      endDragonSpawned = true;
+      const dm = spawnMobAt(0, 0, 'dragon', { x: 0, z: 0 });
+      dm.pos.y = heightAt(0, 0) + 20;
+      dm.group.position.set(dm.pos.x, dm.pos.y, dm.pos.z);
+    }
+    // —— R53 末地城守卫：玩家距任一城址 ≤48 格 → 塔顶补 1 只潜影贝（总量上限 4；hash2 确定性落点）——
+    if (END_WORLD && gameRules.doMobSpawning && !dead && hostileSpawnAllowed()
+      && mobs.filter(m => m.type === 'shulker').length < 4) {
+      const kc = citySpawnAttempt++;
+      const sites = endCitySites();
+      const s = sites[(hash2(kc, 0x53c1, SEED ^ 0x6e65) * sites.length) | 0] ?? sites[0];
+      if (s && s.towerTop + 1 < H && Math.hypot(player.pos.x - s.x, player.pos.z - s.z) <= 48) {
+        const sm = spawnMobAt(s.x, s.z, 'shulker');
+        sm.pos.y = s.towerTop + 1.02; // 塔顶固着（heightAt 只知地形，城内塔顶用布局值覆盖）
+        sm.group.position.set(sm.pos.x, sm.pos.y, sm.pos.z);
       }
     }
     // —— D134 掠夺者巡逻队（官方 Pillager Patrol 近似）：全天可生成，每 90-150s 一队 2-3 只，距玩家 24-36 格 ——

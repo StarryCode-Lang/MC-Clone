@@ -91,5 +91,16 @@ export function ritualProgress(dt: number, charged: number): { charged: number; 
   return { charged: Math.min(1, Math.max(0, c)), done: c >= 1 };
 }
 
+/* —— R53 末影水晶回血（官方 /w/Ender_Dragon "Crystal heals the dragon"：黑曜石柱顶的
+ *  末影水晶存活时龙持续回血；水晶全碎 → 停止）——
+ *  纯函数：crystalNear 由调用方（entities.ts dragon 分支）枚举 worldgen.endObsidianPillars()
+ *  柱顶 ext 848 水晶 + 距离 < DRAGON_REGEN_DIST 判定；每秒 +2 HP、封顶满血。 —— */
+export const DRAGON_REGEN_RATE = 2;
+export const DRAGON_REGEN_DIST = 64;
+export function dragonRegen(hp: number, crystalNear: boolean, dt: number): number {
+  if (!crystalNear) return hp;
+  return Math.min(DRAGON_STATS.hp, hp + DRAGON_REGEN_RATE * dt);
+}
+
 /* —— 成就：官方 /w/Free_the_End「解放末地」（击杀末影龙）。主线程在 killMob 挂接 unlock。 —— */
 export const DRAGON_ACHIEVEMENT = { id: 'freeTheEnd', zh: '解放末地', en: 'Free the End' } as const;

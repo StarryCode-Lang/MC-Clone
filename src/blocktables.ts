@@ -297,6 +297,17 @@ export const END_STONE = 845, END_PORTAL_TILE = 846, CHORUS_PLANT = 847;
 export const isEndStone = (t: number): boolean => t === END_STONE;
 export const isEndPortalTile = (t: number): boolean => t === END_PORTAL_TILE;
 export const isChorusPlant = (t: number): boolean => t === CHORUS_PLANT;
+/* R53（2026-11-17）末地城：ext 段 848-849。
+ * 号段核对：845-847 末地三块之后顺延（832-860 空段，850+ 仍空闲）。
+ *   END_CRYSTAL(848)：末影水晶（官方 /w/End_Crystal 柱顶结构）。u8 数据区无法承载 ext——
+ *   黑曜石柱在 genChunkData 落 OBSIDIAN，水晶本体由 entities 在 END 会话内对柱顶运行时
+ *   setBlock（ext 848 → Chunk.ext 旁表），弹射物命中碎裂（fx.ts）。图集 8×44=352 槽已被
+ *   R52 用尽（349-351），按任务授权不扩图集：水晶复用紫水晶块 tile 174（紫晶纹理视觉同型）。
+ *   PURPUR(849)：紫珀块。末地城塔楼 genChunkData 用 SANDSTONE 承载 + END 会话换装
+ *   （外观 tile 92 紫羊毛近似紫珀色 / 掉落 ext 849）；ext 849 是注册表/物品身份（放置身份）。 */
+export const END_CRYSTAL = 848, PURPUR = 849;
+export const isEndCrystal = (t: number): boolean => t === END_CRYSTAL;
+export const isPurpur = (t: number): boolean => t === PURPUR;
 /** R39 带釉陶瓦 717-732（官方：相邻粘性块移动时被忽略）。
  * 与 wonder_r39_fam_terracotta.ts 的 GLAZED_BASE 同源；契约断言两处一致，避免号段漂移。 */
 export const GLAZED_TERRACOTTA_BASE = 717, GLAZED_TERRACOTTA_END = 732;
@@ -358,6 +369,7 @@ export const EXT_SOLID: ReadonlySet<number> = new Set([
   SLIME_BLOCK, HONEY_BLOCK, // R40：两者为实心整格（官方 honey 14×15px 碰撞箱按整格近似）
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, // R48：实心整格（PORTAL_GATE 非实心——玩家站入触发维度切换）
   END_STONE, // R52：实心整格（END_PORTAL_TILE/CHORUS_PLANT 非实心——站入切换 / 植物可穿过）
+  END_CRYSTAL, PURPUR, // R53：水晶实心（弹射物可命中碎裂，fx.ts）/ 紫珀实心整格（塔楼建筑块）
   STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, BEACON_BLOCK,
   ...FAMILY_SOLID_IDS]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
 
