@@ -40,6 +40,7 @@ const COMMANDS: readonly string[] = [
   'help', 'stats', 'feed', 'day', 'night', 'gamerule', 'time', 'gamemode', 'tp', 'weather', 'xp', 'give',
   'kill', 'heal', 'enchant', 'seed', 'wonders', 'difficulty', 'summon', 'effect', 'sethome', 'home', 'locate', 'title', 'say',
   'setblock', 'fill', 'clone', 'clear', 'spawnpoint', 'recipe', // R62 /recipe give
+  'playsound', // R65 /playsound <sound> [volume]
 ];
 /** 可召唤的生物（含第三轮新增；坐标可选，缺省玩家位置）。 */
 const SUMMONABLE: ReadonlySet<string> = new Set([
@@ -412,12 +413,24 @@ export function executeCommand(line: string): CmdResult {
     return { ok: true, msg: 'difficulty = ' + d };
   }
   if (cmd === 'summon') {
+    // R65 官方 /summon <type> [x y z]：坐标可选——3 参沿用旧 x z 口径（缺 y 落地生成），
+    // 4 参 x y z 三维齐全（官方在精确坐标生成，落地生成后覆写高度；spawnMobAt 只认 x/z 列）。
+    // 相对坐标 ~ / ~N / 绝对值混用走共享 relCoord（与 /tp 同实现）。
+    const bad = T('cmdSummon').replace('{0}', [...SUMMONABLE].join(' / '));
     const type = (args[0] ?? '').toLowerCase();
-    if (!SUMMONABLE.has(type)) return { ok: false, msg: T('cmdSummon').replace('{0}', [...SUMMONABLE].join(' / ')) };
-    const x = num(args[1]), z = num(args[2]);
-    if (args.length >= 3 && (x === null || z === null)) return { ok: false, msg: T('cmdSummon').replace('{0}', [...SUMMONABLE].join(' / ')) };
-    const sx = x !== null ? x : Math.floor(player.pos.x);
-    const sz = z !== null ? z : Math.floor(player.pos.z);
+    if (!SUMMONABLE.has(type)) return { ok: false, msg: bad };
+    if (args.length > 4) return { ok: false, msg: bad };
+    const x = relCoord(args[1], player.pos.x), z = relCoord(args[2], player.pos.z);
+    if (args.length === 4) {
+      const y = relCoord(args[2], player.pos.y), z3 = relCoord(args[3], player.pos.z);
+      if (x === null || y === null || z3 === null || y < 1 || y > 511) return { ok: false, msg: bad };
+      const m = spawnMobAt(Math.floor(x), Math.floor(z3), type);
+      m.pos.y = y;
+      return { ok: true, msg: `summon ${type} @ ${Math.floor(x)} ${y} ${Math.floor(z3)}` };
+    }
+    if (args.length >= 3 && (x === null || z === null)) return { ok: false, msg: bad };
+    const sx = x !== null ? Math.floor(x) : Math.floor(player.pos.x);
+    const sz = z !== null ? Math.floor(z) : Math.floor(player.pos.z);
     spawnMobAt(sx, sz, type);
     return { ok: true, msg: `summon ${type} @ ${sx} ${sz}` };
   }
@@ -457,11 +470,44 @@ export function executeCommand(line: string): CmdResult {
     return { ok: true, msg: '<You> ' + text };
   }
   if (cmd === 'title') {
-    // R8-A D228 /title：屏幕中央大标题（2.6s 渐隐），文本为全部参数拼接
+    // R65 官方 /title <player> <title> [subtitle]：首参为选择器（@s/@p/@a 单人都指自己）时进入
+    // 玩家模式——args[1] 为标题、余参拼接为副标题（标题+副标题分显示）；官方子命令形态
+    // /title @s title|subtitle <text> 也认。非选择器首参保持 D228 旧口径（全参拼接为标题，
+    // batch8a 契约依赖）；位置形态下若副标题恰为字面 title/subtitle 需改用子命令形态消歧。
+    const sel = resolveSelector(args[0]);
+    if (sel !== null) {
+      const sub = (args[1] ?? '').toLowerCase();
+      if (sub === 'title' || sub === 'subtitle') {
+        const text = args.slice(2).join(' ').trim();
+        if (!text) return { ok: false, msg: `/title <player> ${sub} <text>` };
+        if (sub === 'title') showTitleOverlay(text);
+        else showTitleOverlay('', text);
+        return { ok: true, msg: text };
+      }
+      const title = args[1] ?? '';
+      const subtitle = args.slice(2).join(' ').trim();
+      if (!title) return { ok: false, msg: '/title <player> <title> [subtitle]' };
+      showTitleOverlay(title, subtitle || undefined);
+      return { ok: true, msg: subtitle ? `${title} | ${subtitle}` : title };
+    }
     const text = args.join(' ').trim();
     if (!text) return { ok: false, msg: '/title <text>' };
     showTitleOverlay(text);
     return { ok: true, msg: text };
+  }
+  if (cmd === 'playsound') {
+    // R65 官方 /playsound <sound> [volume]：播放注册音效（audio 的 PLAYSOUND_REGISTRY 经
+    // __playsoundRegistry 全局钩子暴露——同 __craftedSerializer 先例；钩子缺失（老契约
+    // audio 桩）时优雅降级为「音效系统未就绪」）。volume 为音量乘数，钳 0-10。
+    const reg = (globalThis as Record<string, unknown>).__playsoundRegistry as Record<string, (v: number) => void> | undefined;
+    const names = (globalThis as Record<string, unknown>).__playsoundNames as (() => string[]) | undefined;
+    const name = (args[0] ?? '').toLowerCase();
+    const fn = reg?.[name];
+    if (typeof fn !== 'function') return { ok: false, msg: '/playsound <' + (typeof names === 'function' ? names().join('|') : 'sound') + '> [volume]' };
+    const vol = num(args[1]) ?? 1;
+    if (vol < 0 || vol > 10) return { ok: false, msg: '/playsound <sound> [volume 0-10]' };
+    fn(vol);
+    return { ok: true, msg: `playsound ${name} ×${vol}` };
   }
   if (cmd === 'locate') {
     const kind = (args[0] ?? '').toLowerCase();
@@ -503,6 +549,12 @@ const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon', 'minesha
 const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle', 'doMobSpawning', 'doMobLoot', 'randomTickSpeed', 'doFireTick']; // R8-B D234 数值型 + R9-E D265 掉落开关 + R62 火蔓延开关
 const BOOL_ARGS = ['true', 'false'];
 
+/** R65 /playsound 候选（audio 注册表经 __playsoundNames 全局钩子；钩子缺失时为空表）。 */
+function playsoundNamePool(): readonly string[] {
+  const f = (globalThis as Record<string, unknown>).__playsoundNames;
+  return typeof f === 'function' ? (f as () => string[])() : [];
+}
+
 /** R62：配方书补全名（RECIPES 产物去重，模块加载期算一次）。 */
 const RECIPE_NAMES: readonly string[] = [...new Set(RECIPES.map(r => nameOf(r.out)))];
 
@@ -513,6 +565,8 @@ function argCandidates(cmd: string, argIndex: number, tokens: readonly string[] 
     case 'difficulty': return argIndex === 0 ? DIFFICULTY_ARGS : [];
     case 'locate': return argIndex === 0 ? LOCATE_ARGS : [];
     case 'summon': return argIndex === 0 ? [...SUMMONABLE] : [];
+    case 'title': return argIndex === 0 ? ['@s'] : []; // R65 /title <player> 首参选择器
+    case 'playsound': return argIndex === 0 ? playsoundNamePool() : []; // R65 音效名补全
     case 'effect': return argIndex === 0 ? [...EFFECT_IDS, 'clear'] : argIndex === 1 && tokens[1] === 'clear' ? ['@s'] : []; // R62 /effect clear [目标]
     case 'xp': return argIndex === 0 ? ['add', 'set'] : []; // R62 子命令化
     case 'recipe': return argIndex === 0 ? ['give'] : argIndex === 1 ? ['all', ...RECIPE_NAMES] : []; // R62
@@ -584,20 +638,38 @@ export function resolveSelector(token: string | undefined): 'self' | 'entities' 
   return null;
 }
 
-/* —— R8-A D228 /title 大标题：屏幕中央渐隐文字（自包含 overlay，与 cmdBar 同型）—— */
+/* —— R8-A D228 /title 大标题：屏幕中央渐隐文字（自包含 overlay，与 cmdBar 同型）——
+ * R65 副标题分显示：第二行居中小字（官方 subtitle 语义），无副标题时隐藏、渐隐同拍。 */
 let titleEl: HTMLDivElement | null = null;
+let subtitleEl: HTMLDivElement | null = null;
 let titleT = 0;
-function showTitleOverlay(text: string): void {
+function showTitleOverlay(text: string, subtitle?: string): void {
   if (!titleEl) {
     titleEl = document.createElement('div');
     titleEl.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:55;pointer-events:none;' +
       'font:bold 28px sans-serif;color:#fff;text-shadow:2px 2px 0 #202020;opacity:0;transition:opacity .4s;';
     document.body.appendChild(titleEl);
   }
+  if (!subtitleEl) {
+    subtitleEl = document.createElement('div');
+    subtitleEl.style.cssText = 'position:fixed;left:50%;top:25%;transform:translateX(-50%);z-index:55;pointer-events:none;' +
+      'font:bold 16px sans-serif;color:#e8e8e8;text-shadow:1px 1px 0 #202020;opacity:0;transition:opacity .4s;';
+    document.body.appendChild(subtitleEl);
+  }
   titleEl.textContent = text;
   titleEl.style.opacity = '1';
+  subtitleEl.textContent = subtitle ?? '';
+  subtitleEl.style.opacity = subtitle ? '1' : '0';
   if (titleT) clearTimeout(titleT);
-  titleT = setTimeout(() => { if (titleEl) titleEl.style.opacity = '0'; titleT = 0; }, 2600) as unknown as number;
+  titleT = setTimeout(() => {
+    if (titleEl) titleEl.style.opacity = '0';
+    if (subtitleEl) subtitleEl.style.opacity = '0';
+    titleT = 0;
+  }, 2600) as unknown as number;
+}
+/** 测试钩子：最近一次标题/副标题文本（契约断言分显示；无 DOM 时返回空串）。 */
+export function titleOverlayState(): { title: string; subtitle: string } {
+  return { title: titleEl?.textContent ?? '', subtitle: subtitleEl?.textContent ?? '' };
 }
 
 export function openCmdBar(): void {

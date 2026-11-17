@@ -29,6 +29,31 @@ export function spatialGain(x: number, y: number, z: number): number {
   if (!listenerSet) return 1;
   return attenuationGain(Math.hypot(x - listenerX, y - listenerY, z - listenerZ));
 }
+/* —— R65 PannerNode 简版空间化：一次性音效可选经 PannerNode 接入主总线——
+ * 距离衰减沿用线性模型（linear distanceModel / maxDistance = SND_RANGE，与 attenuationGain 同口径），
+ * 声像由 WebAudio 按 PannerNode 与 listener 的相对方位自动摆位（equalpower，无需 HRTF）。
+ * listener 位置每帧由 main 的 setAudioListener 写入本模块，这里同步进 AudioContext.listener。
+ * 无音频设备（fake AC 缺 createPanner）或异常时回退直连 master——行为退化为既有距离增益。 */
+function spatialDest(context: AudioContext, master: AudioNode, at: readonly number[]): AudioNode {
+  try {
+    const p = context.createPanner();
+    p.panningModel = 'equalpower';
+    p.distanceModel = 'linear';
+    p.refDistance = 1;
+    p.maxDistance = SND_RANGE;
+    p.rolloffFactor = 1;
+    const px = p as unknown as { positionX?: AudioParam; setPosition?: (x: number, y: number, z: number) => void };
+    if (px.positionX) { px.positionX.value = at[0]; (p as unknown as { positionY: AudioParam }).positionY.value = at[1]; (p as unknown as { positionZ: AudioParam }).positionZ.value = at[2]; }
+    else px.setPosition?.(at[0], at[1], at[2]);
+    const L = context.listener as AudioListener & { positionX?: AudioParam; setPosition?: (x: number, y: number, z: number) => void } | undefined;
+    if (L && listenerSet) {
+      if (L.positionX) { L.positionX.value = listenerX; L.positionY.value = listenerY; L.positionZ.value = listenerZ; }
+      else L.setPosition?.(listenerX, listenerY, listenerZ);
+    }
+    p.connect(master);
+    return p;
+  } catch { return master; }
+}
 /* 一次性音效并发预算：同时最多 MAX_VOICES 个，超出直接丢弃（雨声等持续音不计入） */
 const voices: number[] = [];
 function audioClock() { return AC ? AC.currentTime : performance.now() / 1000; }
@@ -76,7 +101,7 @@ function getNoiseBuf() {
   }
   return _noiseBuf;
 }
-export function playNoise(dur: number, type: BiquadFilterType = 'lowpass', freq = 800, vol = 0.1, q = 0, slideTo?: number) {
+export function playNoise(dur: number, type: BiquadFilterType = 'lowpass', freq = 800, vol = 0.1, q = 0, slideTo?: number, at?: readonly number[]) {
   const context = AC, master = sndMaster;
   if (!context || !master || muted) return;
   if (!reserveVoice(dur)) return;
@@ -90,11 +115,11 @@ export function playNoise(dur: number, type: BiquadFilterType = 'lowpass', freq 
     const g = context.createGain();
     g.gain.setValueAtTime(vol, context.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, context.currentTime + dur);
-    src.connect(f); f.connect(g); g.connect(master);
+    src.connect(f); f.connect(g); g.connect(at ? spatialDest(context, master, at) : master);
     src.start(); src.stop(context.currentTime + dur + 0.05);
   } catch (e) { /* 忽略音频错误 */ }
 }
-export function playTone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.1, slideTo?: number) {
+export function playTone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.1, slideTo?: number, at?: readonly number[]) {
   const context = AC, master = sndMaster;
   if (!context || !master || muted) return;
   if (!reserveVoice(dur)) return;
@@ -105,7 +130,7 @@ export function playTone(freq: number, dur: number, type: OscillatorType = 'sine
     const g = context.createGain();
     g.gain.setValueAtTime(vol, context.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, context.currentTime + dur);
-    o.connect(g); g.connect(master);
+    o.connect(g); g.connect(at ? spatialDest(context, master, at) : master);
     o.start(); o.stop(context.currentTime + dur + 0.05);
   } catch (e) { /* 忽略音频错误 */ }
 }
@@ -117,38 +142,64 @@ export function sndStep(mat: number) {
   else playNoise(0.1, 'lowpass', 650, v); // 草 / 泥土 / 树叶
 }
 export function sndDig(mat: number) { playNoise(0.07, 'bandpass', (mat === STONE || mat === COBBLE) ? 1100 : 700, 0.06, 1.5); }
-export function sndBreak(mat: number) {
-  playNoise(0.18, 'lowpass', (mat === STONE || mat === COBBLE || mat === BRICKS) ? 950 : 600, 0.16);
-  playTone((mat === STONE || mat === COBBLE) ? 320 : 200, 0.12, 'triangle', 0.08, 90);
+export function sndBreak(mat: number, v = 1) {
+  playNoise(0.18, 'lowpass', (mat === STONE || mat === COBBLE || mat === BRICKS) ? 950 : 600, 0.16 * v);
+  playTone((mat === STONE || mat === COBBLE) ? 320 : 200, 0.12, 'triangle', 0.08 * v, 90);
 }
 export function sndPlace() { playNoise(0.09, 'lowpass', 600, 0.13); playTone(150, 0.07, 'triangle', 0.06, 100); }
 export function sndSplash(v?: number) { playNoise(0.32, 'bandpass', 520, 0.22 * (v === undefined ? 1 : v), 0.8, 1500); }
 export function sndLand(v: number) { playNoise(0.12, 'lowpass', 320, Math.min(0.25, v / 55)); }
-/** D238 袭击号角（官方 Raid horn 近似：锯齿波下行三连音）。 */
-export function sndHorn(): void {
-  playTone(196, 0.35, 'sawtooth', 0.14, 80);
-  playTone(165, 0.35, 'sawtooth', 0.14, 60);
-  playTone(131, 0.5, 'sawtooth', 0.16, 40);
+/** D238 袭击号角（官方 Raid horn 近似：锯齿波下行三连音）。R65 起音量乘数可选（/playsound 复用）。 */
+export function sndHorn(v = 1): void {
+  playTone(196, 0.35, 'sawtooth', 0.14 * v, 80);
+  playTone(165, 0.35, 'sawtooth', 0.14 * v, 60);
+  playTone(131, 0.5, 'sawtooth', 0.16 * v, 40);
 }
 /** D240 鱿鱼音色（官方 Squid：水泡喷出 = 短促带通噪声上扫）。 */
-export function sndSquid(): void {
-  playNoise(0.15, 'bandpass', 900, 0.08, 1.4, 2000);
+export function sndSquid(v = 1): void {
+  playNoise(0.15, 'bandpass', 900, 0.08 * v, 1.4, 2000);
 }
-export function sndClick() { playTone(880, 0.05, 'square', 0.045); }
+export function sndClick(v = 1) { playTone(880, 0.05, 'square', 0.045 * v); }
 /* —— 画（官方 entity.painting.break / entity.painting.place，对应 Painting_break1..3 / Painting_place1..4）——
  * 破坏：木质画框崩裂（短促带通噪声 + 下滑音）；放置：画布绷上墙面的轻拍（低频推拉）。 */
-export function sndPaintingBreak() {
-  playNoise(0.16, 'bandpass', 950, 0.11, 1.3, 380);
-  playTone(240, 0.14, 'triangle', 0.07, 110);
+export function sndPaintingBreak(v = 1) {
+  playNoise(0.16, 'bandpass', 950, 0.11 * v, 1.3, 380);
+  playTone(240, 0.14, 'triangle', 0.07 * v, 110);
 }
-export function sndPaintingPlace() {
-  playNoise(0.1, 'lowpass', 700, 0.1);
-  playTone(180, 0.09, 'triangle', 0.055, 260);
+export function sndPaintingPlace(v = 1) {
+  playNoise(0.1, 'lowpass', 700, 0.1 * v);
+  playTone(180, 0.09, 'triangle', 0.055 * v, 260);
 }
-export function sndChest(open: boolean) {
+export function sndChest(open: boolean, v = 1, at?: readonly number[]) {
   // 官方 chest.open/close 是木质闩锁声：带通噪声 + 低频滑音近似（开盖下滑、关盖上滑）
-  playNoise(0.16, 'bandpass', open ? 400 : 300, 0.09, 1.4, open ? 240 : 360);
-  playTone(open ? 190 : 150, 0.16, 'triangle', 0.05, open ? 140 : 200);
+  playNoise(0.16, 'bandpass', open ? 400 : 300, 0.09 * v, 1.4, open ? 240 : 360, at);
+  playTone(open ? 190 : 150, 0.16, 'triangle', 0.05 * v, open ? 140 : 200, at);
+}
+/** R65 木质门开合（官方 block.wooden_door.open/close 近似：比箱子更低沉的闩锁滑音）。
+ *  接线点：门的开关逻辑在 blocks/redstone_rules 分支处理（本轮白名单外，未接线）——
+ *  交互开门处调用 sndDoor(true/false) 即可。 */
+export function sndDoor(open: boolean, v = 1, at?: readonly number[]) {
+  playNoise(0.14, 'bandpass', open ? 340 : 260, 0.08 * v, 1.3, open ? 210 : 300, at);
+  playTone(open ? 150 : 120, 0.12, 'triangle', 0.045 * v, open ? 110 : 160, at);
+}
+/** R65 作物收获（官方 item.sweet_berries.pick_from_bush / block.crop.break 近似：短促上扬 pop + 植被窸窣）。
+ *  接线点：src/interaction.ts 收获作物分支（白名单外，本轮未接线）——收获成功处调用 sndHarvest()。 */
+export function sndHarvest(v = 1) {
+  playNoise(0.12, 'bandpass', 1400, 0.08 * v, 1.2, 700);
+  playTone(520, 0.09, 'sine', 0.05 * v, 640);
+}
+/** R65 箱子开关 3D 空间化（PannerNode 简版）：16 格外静默（spatialGain 口径），
+ *  16 格内经 PannerNode 摆位播放（距离衰减由 PannerNode linear 模型接管，与既有增益口径一致）。
+ *  接线点：src/chest.ts L349/L366 的 sndChest(true/false)（白名单外，本轮未接线）——
+ *  换成 sndChestAt(open, 箱子坐标) 即得 3D 声像。 */
+export function sndChestAt(open: boolean, x: number, y: number, z: number, v = 1): void {
+  if (spatialGain(x, y, z) <= 0.002) return;
+  sndChest(open, v, [x, y, z]);
+}
+/** R65 门开关 3D 空间化（同 sndChestAt 口径；接线点见 sndDoor）。 */
+export function sndDoorAt(open: boolean, x: number, y: number, z: number, v = 1): void {
+  if (spatialGain(x, y, z) <= 0.002) return;
+  sndDoor(open, v, [x, y, z]);
 }
 function startAmbient(context: AudioContext, master: GainNode) {
   // 持续的风声（低通噪声 + 慢速调制）
@@ -214,6 +265,38 @@ export function sndMobAt(type: string, x: number, y: number, z: number, v = 1) {
   if (g <= 0.002) return;
   sndMob(type, v * g);
 }
+
+/* —— R65 /playsound 音效注册表（命令深化 II）——
+ * name → 音量乘数播放函数（v = /playsound <sound> [volume] 的乘数，1 = 原始音量）。
+ * 全部走既有 playNoise/playTone/snd* 合成器，零新素材；entries 与官方 sound event 名
+ * 对齐（step/dig/place/splash/…），未知名字 /playsound 侧拒绝。
+ * 经 __playsoundRegistry / __playsoundNames 全局钩子暴露给 commands.ts（同
+ * __craftedSerializer 先例：老契约的 audio 桩没有这张表，钩子缺失时 /playsound 优雅降级）。 */
+export const PLAYSOUND_REGISTRY: Record<string, (v: number) => void> = {
+  step: (v) => playNoise(0.09, 'lowpass', 650, 0.07 * v),
+  dig: (v) => playNoise(0.07, 'bandpass', 700, 0.06 * v, 1.5),
+  break: (v) => sndBreak(0, v),
+  place: (v) => { playNoise(0.09, 'lowpass', 600, 0.13 * v); playTone(150, 0.07, 'triangle', 0.06 * v, 100); },
+  splash: (v) => sndSplash(v),
+  land: (v) => playNoise(0.12, 'lowpass', 320, Math.min(0.25, 0.35 * v)),
+  hurt: (v) => sndHurt(v),
+  horn: (v) => sndHorn(v),
+  squid: (v) => sndSquid(v),
+  click: (v) => sndClick(v),
+  chestOpen: (v) => sndChest(true, v),
+  chestClose: (v) => sndChest(false, v),
+  doorOpen: (v) => sndDoor(true, v),
+  doorClose: (v) => sndDoor(false, v),
+  paintingBreak: (v) => sndPaintingBreak(v),
+  paintingPlace: (v) => sndPaintingPlace(v),
+  harvest: (v) => sndHarvest(v),
+  furnaceCrackle: (v) => sndFurnaceCrackle(v),
+  thunder: (v) => playNoise(0.55, 'lowpass', 240, 0.5 * v, 0.9, 50),
+  caveAmbient: (v) => { playNoise(3.4, 'lowpass', 240, 0.05 * v, 0.7, 90); playTone(150, 2.8, 'sine', 0.06 * v, 85); },
+};
+export function playsoundNames(): string[] { return Object.keys(PLAYSOUND_REGISTRY); }
+(globalThis as Record<string, unknown>).__playsoundRegistry = PLAYSOUND_REGISTRY;
+(globalThis as Record<string, unknown>).__playsoundNames = playsoundNames;
 
 /* —— 熔炉噼啪声（官方 block.furnace.fire_crackle：燃烧中随机播放、16 格衰减）——
  * 连续带通噪声承载「炉火」底噪，随机短促爆点承载「噼啪」；与雨声一样惰性创建，

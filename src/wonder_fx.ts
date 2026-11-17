@@ -67,6 +67,54 @@ export function wonderDroneVoice(kind: string | null | undefined): [number, numb
   const v = kind ? WONDER_DRONE_VOICES[kind] : undefined;
   return v ? [v[0], v[1]] : [WONDER_DRONE_DEFAULT[0], WONDER_DRONE_DEFAULT[1]];
 }
+
+/* —— R66 每巨构环境音变奏 II：节拍脉冲节奏 ——
+ * R60 只做了双振荡器频率（拍频 = 「心跳」快慢），本轮给每 kind 加周期性脉冲节奏：
+ * { bpm, pattern } —— pattern 是每拍音量权重循环（1 = 整拍最强、0 = 休止），
+ * updateWonderDrone 按全局时间推进拍号，鼓点式衰减包络调制 drone 增益，
+ * 同一座巨构的嗡鸣因此带可辨识的呼吸节奏，不同巨构节奏模式互不相同。
+ * 全 10 个 R60 音色 kind 一一入表（未入表的 kind 与无地标走默认缓拍）。 */
+export interface WonderDroneRhythm { bpm: number; pattern: readonly number[] }
+export const WONDER_DRONE_RHYTHMS: Record<string, WonderDroneRhythm> = {
+  citadel:   { bpm: 24, pattern: [1, 0, 0.55, 0] },            // 号角：慢双鼓点
+  crystal:   { bpm: 108, pattern: [1, 0.35, 0.6, 0.35] },      // 晶振：碎拍闪烁
+  factory:   { bpm: 60, pattern: [1, 0.2, 1, 0.2] },           // 炉火：规整活塞脉冲
+  inverted:  { bpm: 12, pattern: [1, 0.25] },                  // 倒悬塔：极缓潮汐
+  wonder:    { bpm: 30, pattern: [1, 0.5, 0.75, 0.5] },        // 圣咏：咏叹起伏
+  colossus:  { bpm: 26, pattern: [1, 0.3, 0, 0.6, 0, 0.3] },   // 巨像：心跳三连
+  orbital:   { bpm: 84, pattern: [0.6, 1, 0.6, 0.3] },         // 天环：共振摆动
+  megatower: { bpm: 48, pattern: [1, 0.4, 0.7, 0.4, 0.85, 0.4] }, // 风鸣：层楼错拍
+  ziggurat:  { bpm: 20, pattern: [1, 0, 0.4] },                // 神庙：石门缓叩
+  continent: { bpm: 15, pattern: [1, 0.45, 0.7] },             // 浮空大陆：漂移呼吸
+};
+/** 默认节奏（未知 kind / 无地标：39bpm 双拍缓动，对应 R26 1.3Hz 拍频量级） */
+export const WONDER_DRONE_RHYTHM_DEFAULT: WonderDroneRhythm = { bpm: 39, pattern: [1, 0.3] };
+/** 查巨构节奏（未知 kind → 默认节奏；返回表内对象，调用方不得改写） */
+export function wonderDroneRhythm(kind: string | null | undefined): WonderDroneRhythm {
+  const r = kind ? WONDER_DRONE_RHYTHMS[kind] : undefined;
+  return r ?? WONDER_DRONE_RHYTHM_DEFAULT;
+}
+/** 单拍时长（秒）= 60 / bpm（契约 / 调试用）。 */
+export function wonderDroneBeatSec(kind: string | null | undefined): number {
+  return 60 / wonderDroneRhythm(kind).bpm;
+}
+/** 完整节奏周期（秒）= 拍长 × pattern 长度；pulse(t) 以此为周期循环（契约断言用）。 */
+export function wonderDroneCycleSec(kind: string | null | undefined): number {
+  const r = wonderDroneRhythm(kind);
+  return (60 / r.bpm) * r.pattern.length;
+}
+/** 节拍脉冲包络（纯函数）：tSec 时刻的音量权重 0..1 —— 拍头取 pattern[i]、拍内线性衰减到 0
+ *  （鼓点质感）；负时间钳为 0。updateWonderDrone 以 (floor + pulse×range) 调制 drone 增益。 */
+export function wonderDronePulse(kind: string | null | undefined, tSec: number): number {
+  const r = wonderDroneRhythm(kind);
+  if (!(tSec > 0)) return 0;
+  const beatLen = 60 / r.bpm;
+  const beat = tSec / beatLen;
+  const i = Math.floor(beat) % r.pattern.length;
+  const frac = beat - Math.floor(beat);
+  const w = r.pattern[i] ?? 0;
+  return w * (1 - frac);
+}
 /** 全部巨构 kind（契约 / 调试用） */
 export function wonderKinds(): string[] { return defs.map(d => d.kind); }
 /** 巨构定义快照（粒子色 / 碎块环；契约断言用） */
@@ -318,7 +366,10 @@ function updateWonderDrone(): void {
   droneDist2 = best2;
   const near = Math.sqrt(best2);
   const t = Math.max(0, Math.min(1, 1 - near / 300)); // 300 格内线性渐强
-  const target = muted ? 0 : t * t * 0.24;
+  // R66 节拍脉冲调制：gain = 距离包络 × (底线 0.45 + 脉冲 0.55)——拍头鼓起、拍尾回落，
+  // pattern 中的休止拍落到底线而非静音（巨物心跳是起伏，不是断续）
+  const pulse = wonderDronePulse(bestKind, performance.now() / 1000);
+  const target = muted ? 0 : t * t * 0.24 * (0.45 + 0.55 * pulse);
   droneGain.gain.setTargetAtTime(target, AC.currentTime, 0.6);
   const wobble = 1 + Math.sin(performance.now() * 0.00021) * 0.04;
   // R60 音色按最近巨构 kind 切换（未知 kind → 默认 43.2/44.5）

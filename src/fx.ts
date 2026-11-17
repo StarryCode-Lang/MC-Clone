@@ -5,6 +5,8 @@ import { isPlant } from './blocks';
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
+import { PointsNodeMaterial } from 'three/webgpu'; // R65 粒子生命周期：PointsNodeMaterial.sizeNode 才支持逐粒子大小（WebGPU/WebGL2 双后端）
+import { attribute } from 'three/tsl';
 import { EYE, PH, PW, curBright, reducedMotion, creative, flying, END_WORLD, _setFallDist } from './config';
 import { AIR, CANDLE, TORCH, TNT, IT_DISC, IT_DISC_CAT, IT_TRIDENT, IT_ARROW, IT_FIREWORK_2, IT_FIREWORK_3, IT_ELYTRA, END_CRYSTAL, ITEMS, isBlockItem, isItem, isTorch } from './blocks';
 import { tileAvg } from './atlas';
@@ -41,24 +43,39 @@ interface ParticlePool {
   readonly col: Float32Array;
   readonly vel: Float32Array;
   readonly life: Float32Array;
+  readonly maxLife: Float32Array; // R65 发射时寿命快照（life 比例 = life/maxLife 驱动渐变）
+  readonly base: Float32Array;    // R65 发射时颜色快照（每帧按衰减系数回写 col）
+  readonly scale: Float32Array;   // R65 逐粒子大小（geometry 'aScale' 属性，sizeNode 读取）
   readonly gravity: number;
   cursor: number;
   live: number;
 }
 const PARTICLE_FAR = -4096; // 死亡粒子停放到远平面外（与燃烧烟雾同一约定）
+/* —— R65 粒子生命周期渐变（life 比例 r = life/maxLife 驱动）——
+ * 大小：scale = SIZE_FLOOR + (1-SIZE_FLOOR)·r（出生满大，随寿命线性缩到地板）；
+ * 颜色：col = base × (FADE_FLOOR + (1-FADE_FLOOR)·r)（临终变暗，与缩小叠加成消散感）。
+ * 逐粒子大小走 PointsNodeMaterial.sizeNode = attribute('aScale')（WebGPU 点元语只有 1px，
+ * three 在 NodeMaterial 内做四边形展开——sizeNode 语义是「替换」material.size，
+ * 所以 aScale 直接以与 material.size 相同的单位写入）。 */
+export const PARTICLE_SIZE_FLOOR = 0.35;
+export const PARTICLE_FADE_FLOOR = 0.3;
 function makeParticlePool(n: number, size: number, gravity: number, opacity = 1): ParticlePool {
   const pos = new Float32Array(n * 3);
   const col = new Float32Array(n * 3);
+  const scale = new Float32Array(n); // 0 = 未发射/已死（停放在远平面外，不可见）
   for (let i = 0; i < n; i++) pos[i * 3 + 1] = PARTICLE_FAR;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+  geo.setAttribute('aScale', new THREE.BufferAttribute(scale, 1));
+  const mat = new PointsNodeMaterial({
     size, vertexColors: true, transparent: opacity < 1, opacity, depthWrite: opacity >= 1,
-  }));
+  });
+  mat.sizeNode = attribute('aScale');
+  const pts = new THREE.Points(geo, mat);
   pts.frustumCulled = false; // 粒子散布全场且动态回收，包围球无意义
   scene.add(pts);
-  return { n, geo, pos, col, vel: new Float32Array(n * 3), life: new Float32Array(n), gravity, cursor: 0, live: 0 };
+  return { n, geo, pos, col, vel: new Float32Array(n * 3), life: new Float32Array(n), maxLife: new Float32Array(n), base: new Float32Array(n * 3), scale, gravity, cursor: 0, live: 0 };
 }
 const burstPool = makeParticlePool(240, 0.14, 18);
 const eatPool = makeParticlePool(32, 0.08, 18);
@@ -77,26 +94,38 @@ function emitParticle(
   pool.vel[j] = vx; pool.vel[j + 1] = vy; pool.vel[j + 2] = vz;
   _pc.setHex(colorHex).multiplyScalar(Math.max(0.3, curBright));
   pool.col[j] = _pc.r; pool.col[j + 1] = _pc.g; pool.col[j + 2] = _pc.b;
+  pool.base[j] = _pc.r; pool.base[j + 1] = _pc.g; pool.base[j + 2] = _pc.b;
   pool.life[i] = life;
+  pool.maxLife[i] = life;
+  pool.scale[i] = 1; // 出生满大，之后由 updatePool 按 life 比例渐变
   (pool.geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
 }
 function updatePool(pool: ParticlePool, dt: number) {
   if (pool.live <= 0) return;
-  const { pos, vel, life, n } = pool;
+  const { pos, vel, life, maxLife, scale, base, col, n } = pool;
   let live = 0;
+  let faded = false;
   for (let i = 0; i < n; i++) {
     if (life[i] <= 0) continue;
     life[i] -= dt;
     const j = i * 3;
-    if (life[i] <= 0) { pos[j + 1] = PARTICLE_FAR; continue; }
+    if (life[i] <= 0) { pos[j + 1] = PARTICLE_FAR; scale[i] = 0; continue; }
     vel[j + 1] -= pool.gravity * dt;
     pos[j] += vel[j] * dt;
     pos[j + 1] += vel[j + 1] * dt;
     pos[j + 2] += vel[j + 2] * dt;
+    // R65 生命周期渐变：r = 剩余寿命比例（1 → 0），大小收缩 + 颜色变暗
+    const r = maxLife[i] > 0 ? life[i] / maxLife[i] : 0;
+    scale[i] = PARTICLE_SIZE_FLOOR + (1 - PARTICLE_SIZE_FLOOR) * r;
+    const f = PARTICLE_FADE_FLOOR + (1 - PARTICLE_FADE_FLOOR) * r;
+    col[j] = base[j] * f; col[j + 1] = base[j + 1] * f; col[j + 2] = base[j + 2] * f;
+    faded = true;
     live++;
   }
   pool.live = live;
   (pool.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+  if (faded) (pool.geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+  (pool.geo.attributes.aScale as THREE.BufferAttribute).needsUpdate = true;
 }
 export function spawnParticles(bx: number, by: number, bz: number, tile: number) { burst(bx, by, bz, tileAvg[tile] ?? 0x888888); }
 /** 进食粒子：嘴部附近少量食物碎屑（官方 Food：食物粒子从玩家嘴部生成） */
@@ -165,6 +194,18 @@ export function particlePoolStats() {
     burst: burstPool.live, eat: eatPool.live, bubble: bubblePool.live, flame: flameFxPool.live,
     burstCap: burstPool.n, eatCap: eatPool.n, bubbleCap: bubblePool.n, flameCap: flameFxPool.n,
     allocated: 4,
+  };
+}
+/** R65 粒子生命周期只读视图（测试钩子）：契约断言 scale/颜色随 life 比例渐变。
+ *  返回内部数组引用（只读约定，调用方不得改写）。 */
+export function particleLifeProbe(name: 'burst' | 'eat' | 'bubble' | 'flame') {
+  const pool = name === 'burst' ? burstPool : name === 'eat' ? eatPool : name === 'bubble' ? bubblePool : flameFxPool;
+  return {
+    n: pool.n, live: pool.live,
+    life: pool.life, maxLife: pool.maxLife,
+    scale: pool.scale, base: pool.base, col: pool.col,
+    hasScaleAttr: !!pool.geo.attributes.aScale,
+    sizeFloor: PARTICLE_SIZE_FLOOR, fadeFloor: PARTICLE_FADE_FLOOR,
   };
 }
 
