@@ -14,12 +14,13 @@ import * as THREE from 'three';
 import {
   AIR, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, TARGET_BLOCK, TARGET_BLOCK_ON, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId,
-  isPistonHead, pistonHeadDir, pistonHeadId, PISTON_DIRS, isSmithingTable, isEndPortalFrame, BLOCKS,
+  isPistonHead, pistonHeadDir, pistonHeadId, PISTON_DIRS, isSmithingTable, isEndPortalFrame, BLOCKS, SOLID,
   isPane, isBars, isLantern, isAmethystBlock, isCherryLog, isCherryLeaves, isRailFamily,
   SLIME_BLOCK, HONEY_BLOCK, isStickyStructureBlock,
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE,
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndPortalTile, isChorusPlant, isEndStone, END_PORTAL_FRAME,
   isEndCrystal, isPurpur,
+  BEEHIVE, isBeehive, isBanner, isStainedPane, GLASS_PANE, // R54 蜂巢 / R55 旗帜·染色玻璃板
 } from './blocks';
 import { getBlock, setBlock, chunks } from './world';
 import { scene } from './render';
@@ -148,8 +149,83 @@ const meshTypes = new Map<string, number>();
 const pool: THREE.Mesh[] = [];
 const cellKey = (x: number, y: number, z: number) => x + ',' + y + ',' + z;
 
-/** 该方块 ID 对应的几何（不属于本模块的方块返回 null）。 */
-function blockGeoFor(t: number): THREE.BufferGeometry | null {
+/** 合并两段 boxGeo 几何（属性布局一致：position/uv/shade/skyl/blockl + 索引偏移拼接）。 */
+function mergeGeos(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const name of ['position', 'uv', 'shade', 'skyl', 'blockl']) {
+    const aa = a.getAttribute(name) as THREE.BufferAttribute, ba = b.getAttribute(name) as THREE.BufferAttribute;
+    const arr = new Float32Array(aa.array.length + ba.array.length);
+    arr.set(aa.array as Float32Array, 0); arr.set(ba.array as Float32Array, aa.array.length);
+    g.setAttribute(name, new THREE.BufferAttribute(arr, aa.itemSize));
+  }
+  const ia = a.getIndex()!, ib = b.getIndex()!;
+  const ind = new Uint16Array(ia.count + ib.count);
+  for (let i = 0; i < ia.count; i++) ind[i] = ia.getX(i);
+  const off = (a.getAttribute('position') as THREE.BufferAttribute).count;
+  for (let i = 0; i < ib.count; i++) ind[ia.count + i] = ib.getX(i) + off;
+  g.setIndex(new THREE.BufferAttribute(ind, 1));
+  g.computeBoundingSphere();
+  a.dispose(); b.dispose();
+  return g;
+}
+
+/** 四邻实心判定（旗帜挂靠墙 / 玻璃板摊开轴向共用）：u8 实心 + 蜂巢 + 各类玻璃板。 */
+function paneAnchor(t: number): boolean {
+  return SOLID[t] === 1 || isBeehive(t) || isStainedPane(t) || t === GLASS_PANE;
+}
+/** 旗帜几何（R55）：木杆（原木 tile 4，1/16 见方全高）+ 布幔薄板（羊毛色 tile，上半段，
+ *  从杆摊开半格、薄向贴靠墙面）。dir = 0/1/2/3 → 墙在 +x/-x/+z/-z（四邻无状态判定，
+ *  朝向不进方块 ID——号段不足，读档即重建，见 blocktables 号段注释）。 */
+const BANNER_GEOS = new Map<string, THREE.BufferGeometry>();
+function bannerGeo(t: number, x?: number, y?: number, z?: number): THREE.BufferGeometry | null {
+  const B = BLOCKS[t];
+  if (!B?.tiles) return null;
+  let dir = 1;
+  if (x !== undefined && y !== undefined && z !== undefined) {
+    if (paneAnchor(getBlock(x + 1, y, z))) dir = 0;
+    else if (paneAnchor(getBlock(x - 1, y, z))) dir = 1;
+    else if (paneAnchor(getBlock(x, y, z + 1))) dir = 2;
+    else if (paneAnchor(getBlock(x, y, z - 1))) dir = 3;
+  }
+  const key = t + ':' + dir;
+  let g = BANNER_GEOS.get(key);
+  if (g) return g;
+  const cloth = B.tiles[0] as number;
+  const pole = boxGeo([4, 4, 4, 4, 4, 4], { x0: -0.03125, x1: 0.03125, z0: -0.03125, z1: 0.03125, y0: 0, y1: 1 });
+  const clothOpts =
+    dir === 0 ? { x0: 0, x1: 0.5, z0: -0.5, z1: -0.4375 }   // 墙在 +x → 布向 +x 摊开、z 向薄贴
+      : dir === 1 ? { x0: -0.5, x1: 0, z0: -0.5, z1: -0.4375 }
+        : dir === 2 ? { x0: -0.5, x1: -0.4375, z0: 0, z1: 0.5 }
+          : { x0: -0.5, x1: -0.4375, z0: -0.5, z1: 0 };
+  const clothGeo = boxGeo([cloth, cloth, cloth, cloth, cloth, cloth], { ...clothOpts, y0: 0.5, y1: 1 });
+  g = mergeGeos(pole, clothGeo);
+  BANNER_GEOS.set(key, g);
+  return g;
+}
+/** 染色玻璃板几何（R55）：全高薄板（厚 1/16，GLASS_PANE 607 同族薄片渲染）。轴向：
+ *  x 邻接实心/同类板 → x 轴摊开；其次 z 轴；都无 → 默认 x 轴（孤板）。 */
+const PANE_GEOS = new Map<string, THREE.BufferGeometry>();
+function stainedPaneGeo(t: number, x?: number, y?: number, z?: number): THREE.BufferGeometry | null {
+  const B = BLOCKS[t];
+  if (!B?.tiles) return null;
+  let axis = 'x';
+  if (x !== undefined && y !== undefined && z !== undefined) {
+    if (paneAnchor(getBlock(x + 1, y, z)) || paneAnchor(getBlock(x - 1, y, z))) axis = 'x';
+    else if (paneAnchor(getBlock(x, y, z + 1)) || paneAnchor(getBlock(x, y, z - 1))) axis = 'z';
+  }
+  const key = t + ':' + axis;
+  let g = PANE_GEOS.get(key);
+  if (g) return g;
+  const tiles = B.tiles as unknown as FaceTiles;
+  g = axis === 'x'
+    ? boxGeo(tiles, { z0: -0.03125, z1: 0.03125 })
+    : boxGeo(tiles, { x0: -0.03125, x1: 0.03125 });
+  PANE_GEOS.set(key, g);
+  return g;
+}
+
+/** R55 旗帜/玻璃板：挂靠轴向按四邻无状态判定所需的世界坐标（未传时用默认朝向）。 */
+function blockGeoFor(t: number, x?: number, y?: number, z?: number): THREE.BufferGeometry | null {
   if (isDaylightSensor(t)) return boxGeo([178, 179, 179, 179, 179, 179], { y0: 0, y1: 0.375 });
   if (isTargetBlock(t)) return boxGeo([181, 181, 180, 180, 180, 180]);
   if (isPiston(t)) return boxGeo(pistonTiles(pistonDir(t), isStickyPiston(t)));
@@ -171,7 +247,7 @@ function blockGeoFor(t: number): THREE.BufferGeometry | null {
   // R53 末地城：末影水晶（柱顶运行时放置，弹射物碎裂）/ 紫珀块（末地城建筑块掉落物放置身份）
   // —— 同「ext 旁表方块必须在此出盒体」模式，否则是不可见的可碰撞方块。
   if (t === NETHERRACK || t === OBSIDIAN_PORTAL_FRAME || t === PORTAL_GATE
-    || isEndStone(t) || isEndPortalTile(t) || isEndCrystal(t) || isPurpur(t)) {
+    || isEndStone(t) || isEndPortalTile(t) || isEndCrystal(t) || isPurpur(t) || isBeehive(t)) {
     const B = BLOCKS[t];
     return B && B.tiles ? boxGeo(B.tiles as unknown as FaceTiles) : null;
   }
@@ -180,6 +256,12 @@ function blockGeoFor(t: number): THREE.BufferGeometry | null {
     const B = BLOCKS[t];
     return B && B.tiles ? crossGeo(B.tiles[0]) : null;
   }
+  // R55 旗帜（ext 852/856/857）：杆 + 布两段盒体；挂靠方向按四邻实心墙无状态判定
+  //（朝向不进方块 ID——号段不足，读档重建无状态，见 blocktables 号段注释）。
+  if (isBanner(t)) return bannerGeo(t, x, y, z);
+  // R55 染色玻璃板（ext 850/853-855）：全高薄板（GLASS_PANE 607 同族薄片渲染），
+  // 轴向按 x/z 邻接无状态判定（连接实心/同类板 → 沿该轴摊开，否则默认 x 轴）。
+  if (isStainedPane(t)) return stainedPaneGeo(t, x, y, z);
   if (isPistonHead(t)) {
     const d = pistonHeadDir(t);
     const near = d === 0 ? { x0: -0.5, x1: -0.25 } : d === 1 ? { x0: 0.25, x1: 0.5 }
@@ -591,7 +673,7 @@ function syncSweep(): void {
       }
       const cur = meshes.get(k);
       if (cur && meshTypes.get(k) === t) { applyLight(cur.geometry, wx, y, wz); want.add(k); continue; }
-      const geo = blockGeoFor(t);
+      const geo = blockGeoFor(t, wx, y, wz);
       if (!geo) continue;
       want.add(k);
       if (cur) {

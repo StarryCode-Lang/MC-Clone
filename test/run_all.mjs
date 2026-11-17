@@ -42,6 +42,7 @@ const parallelSteps = [
   ['R48 下界维度契约（地形/号段/传送门）', 'node', ['test/contracts/nether.ts']],
   ['R52 末地维度契约（虚空岛/号段/紫颂果）', 'node', ['test/contracts/end.ts']],
   ['R53 末地城契约（水晶/紫珀塔/鞘翅/龙回血）', 'node', ['test/contracts/end_city.ts']],
+  ['R54+R55 农业自动化/装饰契约（蜂巢/授粉/断蒂/旗帜/玻璃板）', 'node', ['test/contracts/r54_r55.ts']],
   ['R51 锻造台契约（升级映射/耐久附魔继承/残骸直炼）', 'node', ['test/contracts/smithing.ts']],
   ['附魔深测契约（Day3）', 'node', ['test/contracts/enchant_deep.ts']],
   ['合成网格契约（Day4）', 'node', ['test/contracts/crafting_grid.ts']],

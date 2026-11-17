@@ -7,9 +7,10 @@ import { H, SEA, SEED, NETHER_WORLD, END_WORLD, curBright, dead, dayCount, dayTi
 import { hash2 } from './noise';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
-import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SNOW, SAND , IT_PEARL, IT_DRAGON_EGG, IT_NETHER_STAR, IT_COD, IT_INK_SAC, IT_BONE, IT_COAL, IT_BLAZE_POWDER, IT_GOLD_NUGGET, IT_FLESH, IT_STRING, IT_ELYTRA, END_CRYSTAL } from './blocks';
+import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SNOW, SAND , IT_PEARL, IT_DRAGON_EGG, IT_NETHER_STAR, IT_COD, IT_INK_SAC, IT_BONE, IT_COAL, IT_BLAZE_POWDER, IT_GOLD_NUGGET, IT_FLESH, IT_STRING, IT_ELYTRA, END_CRYSTAL,
+  BEEHIVE, isBeehive, LOG, DANDELION, POPPY, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks'; // R54 蜂巢/采花
 import { biomeAt, citadelCenter, dungeonNear, heightAt, monumentCenter, outpostCenter, villageNear, witchHutCenter, locateStructure, endCitySites, endObsidianPillars } from './worldgen';
-import { getBlock, setBlock } from './world';
+import { chunks, getBlock, setBlock } from './world';
 import { claimWorkstation } from './wonder_r30_station';
 import { DRAGON_STATS, DRAGON_REGEN_DIST, dragonNextPhase, dragonRegen, dragonSteer } from './wonder_r32_dragon';
 import { WITHER_STATS, witherNextPhase, witherSteer } from './wonder_r34_wither';
@@ -176,6 +177,13 @@ export interface Mob {
   helmetTier?: number;          // D173/D174 官方装备生成：头盔档位 0..3（0=无 1=铁 2=金 3=钻石；快照 flags bit5-6）
   helmetMesh?: THREE.Mesh;      // 头盔盒（模型池共享，applyHelmet 按档位显示/染色）
   helmetMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color }; // 头盔盒材质条目
+  /* —— R54/R55 —— */
+  pose?: number;                // 盔甲架姿势 0/1/2（张臂/垂臂/敬礼；applyArmorStandPose 切换）
+  beeState?: 'wander' | 'toFlower' | 'drink' | 'toHive'; // 蜜蜂采蜜状态机（R54）
+  beeTarget?: { x: number; y: number; z: number };       // 采花/回巢目标格
+  beeNectar?: boolean;          // 已携蜜（采花完成 → 回巢前 true）
+  beeScanT?: number;            // 花丛/蜂巢扫描节流（秒）
+  beeNestT?: number;            // 自然筑巢尝试节流（秒）
 }
 export const mobs: Mob[] = [];
 let mobSpawnT = 2;
@@ -314,6 +322,7 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
   model.group.position.set(m.pos.x, m.pos.y, m.pos.z);
   model.group.rotation.y = m.yaw;
   model.group.scale.setScalar(baby ? BABY_SCALE : 1);
+  if (type === 'armorstand') applyArmorStandPose(m); // R55：池化模型可能带着上一只的姿势——重置回张臂默认
   scene.add(model.group);
   mobs.push(m);
   return m;
@@ -1605,12 +1614,62 @@ export function updateMobs(dt: number) {
       m.despawnT = (m.despawnT ?? 300) - dt;
       if (m.despawnT <= 0) killMob(m);
     } else if (m.type === 'bee') {
-      // 蜜蜂（R10-G D299）：随机水平游走 + 白天每 4s 授粉一株作物（官方 Bee fertilizes plants 近似）
+      // 蜜蜂（R10-G D299 基础游走 + R54 全链深化）：采花 → 回巢 → 蜜_level 递增的状态机；
+      // 白天授粉：经过作物 30% 概率推进一阶段（官方 Bee fertilizes plants，坐标化接口
+      // pollinateCropAt 经 globalThis 钩子调用——避免 entities→crops→fx→entities 打包环）。
       m.aiState = 'wander';
-      m.timer = (m.timer ?? 0) - dt;
-      if (m.timer <= 0) { m.timer = 1 + Math.random() * 1.5; m.yaw = Math.random() * Math.PI * 2; m.moving = Math.random() < 0.7; }
+      m.beeScanT = (m.beeScanT ?? 0) - dt;
+      m.beeNestT = (m.beeNestT ?? 8) - dt;
+      const beeDay = dayTime > 0 && dayTime < 12000;
       m.pollT = (m.pollT ?? 2) - dt;
-      if (dayTime > 0 && dayTime < 12000 && m.pollT <= 0) { m.pollT = 4; (globalThis as { __pollinateOneCrop?: () => boolean }).__pollinateOneCrop?.(); }
+      if (beeDay && m.pollT <= 0) {
+        m.pollT = 4;
+        // 授粉：脚下/身位格是作物 → 30% 推进（官方概率口径）；无作物 → 全局随机一株（R10-G 回退）
+        const bx = Math.floor(m.pos.x), bz = Math.floor(m.pos.z), by = Math.floor(m.pos.y);
+        const hook = (globalThis as { __mcPollinateCropAt?: (x: number, y: number, z: number) => boolean }).__mcPollinateCropAt;
+        const pollHere = (y: number): boolean => !!hook?.(bx, y, bz) && Math.random() < 0.3;
+        if (!(pollHere(by) || pollHere(by - 1) || pollHere(by + 1))) {
+          (globalThis as { __pollinateOneCrop?: () => boolean }).__pollinateOneCrop?.();
+        }
+      }
+      if (m.beeNestT <= 0) { m.beeNestT = 8; tryNaturalHive(m); } // 24 格无巢 → 就近树干侧惰性筑巢（R53 setBlock 模式）
+      const state = m.beeState ?? 'wander';
+      if (state === 'wander') {
+        m.timer = (m.timer ?? 0) - dt;
+        if (m.timer <= 0) { m.timer = 1 + Math.random() * 1.5; m.yaw = Math.random() * Math.PI * 2; m.moving = Math.random() < 0.7; }
+        if (m.beeScanT <= 0) {
+          m.beeScanT = 2;
+          if (!m.beeNectar) {
+            const flower = findFlowerNear(m.pos.x, m.pos.y, m.pos.z);
+            if (flower) { m.beeState = 'toFlower'; m.beeTarget = flower; m.moving = true; m.homeY = flower.y - 0.4; } // 悬飞基准随目标（保证垂向可达）
+          } else {
+            const hive = nearestHive(m.pos.x, m.pos.y, m.pos.z, 24);
+            if (hive) { m.beeState = 'toHive'; m.beeTarget = hive; m.moving = true; m.homeY = hive.y - 0.4; }
+          }
+        }
+      } else if (state === 'toFlower' && m.beeTarget) {
+        // 朝花飞：目标不再是花（被采/破坏）→ 回游走；近身（水平 <0.8）→ 悬停采蜜 1.2s
+        if (!isFlower(getBlock(m.beeTarget.x, m.beeTarget.y, m.beeTarget.z))) { m.beeState = 'wander'; m.beeTarget = undefined; }
+        else {
+          const dx = m.beeTarget.x + 0.5 - m.pos.x, dz = m.beeTarget.z + 0.5 - m.pos.z;
+          if (Math.hypot(dx, dz) < 0.8) { m.beeState = 'drink'; m.timer = 1.2; m.moving = false; }
+          else { m.yaw = Math.atan2(-dx, -dz); m.moving = true; }
+        }
+      } else if (state === 'drink') {
+        m.timer = (m.timer ?? 0) - dt;
+        m.moving = false;
+        if (m.timer <= 0) { m.beeNectar = true; m.beeState = 'wander'; m.beeScanT = 0; } // 携蜜 → 扫描回巢
+      } else if (state === 'toHive' && m.beeTarget) {
+        // 回巢：巢被破坏 → 重新携蜜游走；到巢（水平 <1.4、垂距 <3）→ 蜜_level +1（上限 5）并清携蜜
+        if (!isBeehive(getBlock(m.beeTarget.x, m.beeTarget.y, m.beeTarget.z))) { m.beeState = 'wander'; m.beeTarget = undefined; }
+        else {
+          const dx = m.beeTarget.x + 0.5 - m.pos.x, dz = m.beeTarget.z + 0.5 - m.pos.z, dy = m.beeTarget.y - m.pos.y;
+          if (Math.hypot(dx, dz) < 1.4 && Math.abs(dy) < 3) {
+            hiveAddHoney(m.beeTarget.x, m.beeTarget.y, m.beeTarget.z);
+            m.beeNectar = false; m.beeState = 'wander'; m.beeTarget = undefined; m.beeScanT = 1;
+          } else { m.yaw = Math.atan2(-dx, -dz); m.moving = true; }
+        }
+      } else { m.beeState = 'wander'; m.beeTarget = undefined; }
     } else if (m.type === 'fox' && dayTime > 1000 && dayTime < 11500) {
       m.aiState = 'idle'; m.moving = false; // 官方 Fox：白天蜷睡（本项目站立不动近似）
     } else if (m.flee > 0) { m.flee -= dt; m.moving = true; m.aiState = 'flee'; }
@@ -2183,4 +2242,126 @@ export function villagerTradeSeed(m: { tradeSeed?: number; home?: { x: number; z
   const hx = m.home ? m.home.x : Math.round(m.pos.x);
   const hz = m.home ? m.home.z : Math.round(m.pos.z);
   return ((hx * 73856093) ^ (hz * 19349663)) >>> 0;
+}
+
+/* ============================================================
+   R54 蜂巢蜜_level（运行时侧表）+ 蜜蜂采花/筑巢辅助
+============================================================ */
+/* 官方 /w/Beehive：honey_level 0-5，满 5 可用玻璃瓶采集（interaction.ts）。
+ * 蜜位不落方块 ID（号段仅剩 858-860 三格，装不下 6 个蜜位），也不落存档
+ * （save.ts 不在本批白名单）——读档后蜜位归零、蜜蜂重新采蜜（边界注明）。 */
+const HIVE_HONEY_MAX = 5;
+const hiveHoney = new Map<string, number>();
+const hiveKey = (x: number, y: number, z: number): string => x + ',' + y + ',' + z;
+/** 蜂巢当前蜜_level（0-5）。 */
+export function hiveHoneyLevel(x: number, y: number, z: number): number {
+  return Math.min(HIVE_HONEY_MAX, hiveHoney.get(hiveKey(x, y, z)) ?? 0);
+}
+/** 蜜蜂回巢 +1 蜜位（上限 5；官方每次回巢 honey_level +1）。 */
+export function hiveAddHoney(x: number, y: number, z: number, n = 1): void {
+  const k = hiveKey(x, y, z);
+  hiveHoney.set(k, Math.min(HIVE_HONEY_MAX, (hiveHoney.get(k) ?? 0) + n));
+}
+/** 玻璃瓶采集：蜜_level = 5 → 清零并返回 true（蜜蜂重新采蜜，官方一致）；未满 → false。 */
+export function harvestHiveHoney(x: number, y: number, z: number): boolean {
+  const k = hiveKey(x, y, z);
+  if ((hiveHoney.get(k) ?? 0) < HIVE_HONEY_MAX) return false;
+  hiveHoney.delete(k);
+  return true;
+}
+/** 最近的蜂巢格（扫描已加载区块的 ext 旁表，与 rails/redstone_ext 同模式；稀疏表代价可忽略）。 */
+function nearestHive(x: number, y: number, z: number, maxR: number): { x: number; y: number; z: number } | undefined {
+  let best: { x: number; y: number; z: number } | undefined;
+  let bd = maxR * maxR;
+  for (const c of chunks.values()) {
+    const ex = c.ext;
+    if (!ex) continue;
+    for (const [i, t] of ex) {
+      if (!isBeehive(t)) continue;
+      const wy = (i / 256) | 0, rest = i - wy * 256, wz0 = (rest / 16) | 0, wx0 = rest - wz0 * 16;
+      const wx = c.cx * 16 + wx0, wz = c.cz * 16 + wz0;
+      const d = (wx - x) * (wx - x) + (wy - y) * (wy - y) + (wz - z) * (wz - z);
+      if (d < bd) { bd = d; best = { x: wx, y: wy, z: wz }; }
+    }
+  }
+  return best;
+}
+/** 蜜蜂采花目标（官方 Beeflower：蒲公英/虞美人/染料花；扫描半径 6、垂向 -2..+2，确定性顺序）。 */
+const FLOWER_IDS: ReadonlySet<number> = new Set([DANDELION, POPPY, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY]);
+const isFlower = (t: number): boolean => FLOWER_IDS.has(t);
+function findFlowerNear(x: number, y: number, z: number): { x: number; y: number; z: number } | undefined {
+  const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+  for (let dy = -2; dy <= 2; dy++) for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
+    if (isFlower(getBlock(bx + dx, by + dy, bz + dz))) return { x: bx + dx, y: by + dy, z: bz + dz };
+  }
+  return undefined;
+}
+/** 自然筑巢（官方 Beehive 生成于树的近似；世界生成文件不在白名单——运行时 setBlock，
+ *  参照 R53 末影水晶惰性放置模式）：24 格内无巢且附近 6 格有原木 → 原木侧邻空气格落巢。
+ *  确定性扫描（无 Math.random），8s 一次节流；下界/末地无树无蜂巢生态，跳过。 */
+function tryNaturalHive(m: Mob): void {
+  if (NETHER_WORLD || END_WORLD) return;
+  const bx = Math.floor(m.pos.x), by = Math.floor(m.pos.y), bz = Math.floor(m.pos.z);
+  if (nearestHive(bx, by, bz, 24)) return;
+  for (let dy = -2; dy <= 2; dy++) for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
+    if (getBlock(bx + dx, by + dy, bz + dz) !== LOG) continue;
+    for (const [nx, nz] of [[bx + dx + 1, bz + dz], [bx + dx - 1, bz + dz], [bx + dx, bz + dz + 1], [bx + dx, bz + dz - 1]] as const) {
+      if (getBlock(nx, by + dy, nz) === AIR && by + dy > 0) {
+        setBlock(nx, by + dy, nz, BEEHIVE);
+        return;
+      }
+    }
+  }
+}
+
+/* ============================================================
+   R55 盔甲架姿势（张臂 0 / 垂臂 1 / 敬礼 2）
+============================================================ */
+/* mob_models.ts 不在本批白名单——在 entities 侧对池化模型组懒挂双臂 pivot：
+ * 姿势 0 沿用原横臂盒（mob_models armorstand 第 3 盒，宽 0.62 识别）；姿势 1/2 隐藏横臂、
+ * 显示双臂 pivot 并按角度切换。pivot 随模型组进池，spawnMobAt 重置回默认（张臂）。 */
+const standArmMat = new THREE.MeshBasicMaterial({ color: 0xc8b898 }); // 同 mob_models 盔甲架木色
+interface StandParts { bar: THREE.Mesh; armL: THREE.Group; armR: THREE.Group }
+const standParts = new WeakMap<THREE.Object3D, StandParts>();
+function armorStandParts(m: Mob): StandParts | undefined {
+  const cached = standParts.get(m.group);
+  if (cached) return cached;
+  let bar: THREE.Mesh | undefined;
+  for (const ch of m.group.children) {
+    const mesh = ch as THREE.Mesh;
+    const prm = (mesh.geometry as THREE.BoxGeometry | undefined)?.parameters as { width?: number } | undefined;
+    if (prm?.width !== undefined && Math.abs(prm.width - 0.62) < 0.01) { bar = mesh; break; }
+  }
+  if (!bar) return undefined;
+  const mkArm = (side: number): THREE.Group => {
+    const piv = new THREE.Group();
+    piv.position.set(side * 0.26, 0.92, 0); // 肩位：横臂两端内侧
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.1), standArmMat);
+    arm.position.y = -0.25; // 臂盒垂在 pivot 下方（rotation.z = 0 即垂臂姿态）
+    piv.add(arm);
+    m.group.add(piv);
+    return piv;
+  };
+  const parts: StandParts = { bar, armL: mkArm(-1), armR: mkArm(1) };
+  standParts.set(m.group, parts);
+  return parts;
+}
+/** 右键盔甲架循环姿势（interaction.ts 调用）：臂角度切换——垂臂双臂贴身、敬礼右臂上举至头侧。 */
+export function applyArmorStandPose(m: Mob): void {
+  const parts = armorStandParts(m);
+  if (!parts) return;
+  const pose = ((m.pose ?? 0) % 3 + 3) % 3;
+  parts.bar.visible = pose === 0;      // 张臂：原横臂盒
+  parts.armL.visible = pose !== 0;
+  parts.armR.visible = pose !== 0;
+  if (pose === 1) {                    // 垂臂：双臂贴身下垂（微外张）
+    parts.armL.rotation.z = 0.12;
+    parts.armR.rotation.z = -0.12;
+  } else if (pose === 2) {             // 敬礼：右臂上举至头部侧，左臂垂下
+    parts.armL.rotation.z = 0.12;
+    parts.armR.rotation.z = -2.6;
+  } else {                             // 张臂：双臂复位（隐藏态角度归零，避免池化残留）
+    parts.armL.rotation.z = 0;
+    parts.armR.rotation.z = 0;
+  }
 }

@@ -1,4 +1,4 @@
-import { GLOWSTONE, IT_ARROW, IT_GLASS_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, IT_DISC_CAT, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE } from './blocks';
+import { GLOWSTONE, IT_ARROW, IT_GLASS_BOTTLE, IT_HONEY_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, IT_DISC_CAT, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE, isBeehive, isBanner } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
 import { achvBeaconator, achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvHoney, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
@@ -31,7 +31,7 @@ const UNDEAD_MOBS = new Set(['zombie', 'husk', 'skeleton', 'stray', 'drowned', '
 const ARTHRO_MOBS = new Set(['spider', 'bee']);
 const AQUATIC_MOBS = new Set(['squid', 'guardian', 'drowned']);
 import { stats } from './stats';
-import { getRiding, mountMob, spawnMobAt, mobs } from './entities';
+import { applyArmorStandPose, getRiding, harvestHiveHoney, hiveHoneyLevel, mountMob, spawnMobAt, mobs } from './entities';
 import { clearEffects, effectAmp, effectRemaining, removeEffect, weaknessMeleePenalty } from './effects';
 import { playNoteBlock, toggleJukebox } from './notes';
 import { blockLoot, canHarvest, miningSeconds } from './mining';
@@ -301,8 +301,23 @@ export function tryPlace(hit: PlaceHit | null) {
       }
     }
     // —— 骨粉：右键作物随机推进 2-5 阶段（官方：bone meal +2..5，对小麦/胡萝卜/马铃薯一致）——
-    if (it.kind === 'boneMeal' && hit && isCrop(hit.b) && cropStageOf(hit.b) < cropMaxStageOf(cropKindOf(hit.b))) { // 甜菜根成熟于 3（Day8）；骨粉对甘蔗无效（官方 Java）
-      setBlock(hit.x, hit.y, hit.z, cropOfStage(cropKindOf(hit.b), bonemealAdvance(cropStageOf(hit.b))));
+    // R54 农业批量 QoL：官方 BoneMealItem 生长扩散近似——对 3×3 范围随机 1-2 株其他未成熟
+    // 作物各催熟一次（甜菜根封顶 3；骨粉对甘蔗无效官方 Java）。目标已成熟时仅扩散仍消耗（官方一致）。
+    if (it.kind === 'boneMeal' && hit && isCrop(hit.b)) {
+      const bKind = cropKindOf(hit.b), bStage = cropStageOf(hit.b);
+      if (bStage < cropMaxStageOf(bKind)) setBlock(hit.x, hit.y, hit.z, cropOfStage(bKind, bonemealAdvance(bStage)));
+      const spreadable: Array<[number, number, number]> = [];
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        if (dx === 0 && dz === 0) continue;
+        const t = getBlock(hit.x + dx, hit.y, hit.z + dz);
+        if (isCrop(t) && cropStageOf(t) < cropMaxStageOf(cropKindOf(t))) spreadable.push([hit.x + dx, hit.y, hit.z + dz]);
+      }
+      const spreadN = Math.min(spreadable.length, 1 + (Math.random() < 0.5 ? 1 : 0)); // 随机 1-2 株
+      for (let i = 0; i < spreadN; i++) {
+        const [nx, ny, nz] = spreadable.splice((Math.random() * spreadable.length) | 0, 1)[0];
+        const t = getBlock(nx, ny, nz);
+        setBlock(nx, ny, nz, cropOfStage(cropKindOf(t), bonemealAdvance(cropStageOf(t))));
+      }
       consumeSlot(s);
       spawnParticles(hit.x, hit.y, hit.z, 0); // 绿色碎屑（草方块色调）
       playNoise(0.07, 'bandpass', 1400, 0.08);
@@ -481,6 +496,10 @@ export function tryPlace(hit: PlaceHit | null) {
   if (tid === ITEM_FRAME && !frameSupportOk(px, py, pz)) return;
   // —— 展示框与画互斥（官方：画不能与展示框相交）——
   if (tid === ITEM_FRAME && paintingOccupies(px, py, pz)) return;
+  // —— 旗帜（R55）：只能挂在实心方块的侧面（官方 Banner 墙面挂载；单格旗简化——参照画的
+  //   贴墙模式，杆+布渲染由 redstone_ext 按四邻实心墙无状态判定挂靠方向）——
+  //   边界：不做依附方块破坏检测（原版墙面旗帜依附方块被挖会掉落）。
+  if (isBanner(tid) && !(hit.fy === 0 && SOLID[hit.b])) return;
   // —— 雪片（Day26）：只能放在实心方块顶面（官方 Snow layer 需支撑；不叠层，边界见 alignment）——
   if (tid === SNOW_LAYER && (hit.fy !== 1 || !SOLID[hit.b])) return;
   // —— 红石元件（Day11）：线/火把/拉杆/按钮只能放在方块顶面（官方：需要下方支撑方块）——
@@ -930,6 +949,15 @@ export function updateInteraction(dt: number) {
         togglePetSit(mobT);
         placeTimer = 0.35;
       }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT?.type === 'armorstand') {
+        // R55 盔甲架姿势：右键循环 张臂(0)/垂臂(1)/敬礼(2)——臂角度切换（applyArmorStandPose）
+        mobT.pose = ((mobT.pose ?? 0) + 1) % 3;
+        applyArmorStandPose(mobT);
+        showToast(mobT.pose === 1 ? '盔甲架：垂臂姿势' : mobT.pose === 2 ? '盔甲架：敬礼姿势' : '盔甲架：张臂姿势');
+        playNoise(0.06, 'bandpass', 800, 0.05);
+        markSaveDirty();
+        placeTimer = 0.3;
+      }
       else if (!keys.ShiftLeft && !keys.ShiftRight && !mobT && it?.kind === 'lead' && target && SOLID[target.b] && hasUnfixedLeash()) {
         // 拴绳桩（D69）：把手上全部拴住的生物拴到该实心方块坐标
         if (tieLeash(target.x, target.y, target.z) > 0) { playNoise(0.06, 'bandpass', 1000, 0.05); placeTimer = 0.35; }
@@ -982,6 +1010,20 @@ export function updateInteraction(dt: number) {
           playTone(600, 0.05, 'square', 0.05, 50);
           placeTimer = 0.2;
         }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isBeehive(target.b) && it?.kind === 'bottle') {
+        // R54 蜂巢采蜜（官方 /w/Beehive）：手持玻璃瓶右键——蜜_level=5 产出蜂蜜瓶并清零
+        //（蜜蜂重新采蜜）；未满提示进度。创造模式直取（与挤奶同口径）。
+        const lv = hiveHoneyLevel(target.x, target.y, target.z);
+        if (lv >= 5 && harvestHiveHoney(target.x, target.y, target.z)) {
+          if (creative) addItem(IT_HONEY_BOTTLE);
+          else { const heldS = slots[selIdx]; if (heldS) heldS.type = IT_HONEY_BOTTLE; } // 瓶 → 蜂蜜瓶（官方瓶转满瓶）
+          playNoise(0.1, 'bandpass', 900, 0.08);
+          spawnParticles(target.x, target.y + 1, target.z, 41); // 蜜色碎屑（白羊毛图块近似）
+          achvHoney(); // R12-G D359 官方 Sticky Situation（首次获得/采集蜂蜜）
+          updateHotbar(); updateHeld();
+        } else showToast(`蜂蜜 ${lv}/5（蜜蜂采花酿蜜中）`);
+        placeTimer = 0.3;
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isButton(target.b)) {
         // 右键按钮：按下（石质 1s / 木质 1.5s 自动弹起，官方时长）

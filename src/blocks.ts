@@ -38,6 +38,8 @@ import {
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE, isNetherrack, isPortalFrame, isPortalGate,
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndStone, isEndPortalTile, isChorusPlant,
   END_CRYSTAL, PURPUR, isEndCrystal, isPurpur, // R53 末地城（水晶/紫珀）
+  RED_STAINED_PANE, BEEHIVE, BANNER_RED, BLUE_STAINED_PANE, YELLOW_STAINED_PANE, GREEN_STAINED_PANE,
+  BANNER_BLUE, BANNER_WHITE, isBeehive, isBanner, isStainedPane, // R54+R55 农业自动化/建筑装饰
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -94,6 +96,8 @@ export {
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE, isNetherrack, isPortalFrame, isPortalGate,
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndStone, isEndPortalTile, isChorusPlant,
   END_CRYSTAL, PURPUR, isEndCrystal, isPurpur, // R53 末地城（水晶/紫珀）
+  RED_STAINED_PANE, BEEHIVE, BANNER_RED, BLUE_STAINED_PANE, YELLOW_STAINED_PANE, GREEN_STAINED_PANE,
+  BANNER_BLUE, BANNER_WHITE, isBeehive, isBanner, isStainedPane, // R54+R55 农业自动化/建筑装饰
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -1158,6 +1162,22 @@ BLOCKS[CHORUS_PLANT] = { name: '紫颂植物', en: 'Chorus Plant', tiles: [351, 
 //   承载 + END 会话换装（下方 if (END_WORLD) 块），ext 849 为放置身份。
 BLOCKS[END_CRYSTAL] = { name: '末影水晶', en: 'End Crystal', tiles: [174, 174, 174, 174, 174, 174], drop: 0, hard: 0 };
 BLOCKS[PURPUR] = { name: '紫珀块', en: 'Purpur Block', tiles: [92, 92, 92, 92, 92, 92], drop: PURPUR, hard: 1.5 };
+// R54 蜂巢（ext 851）：图集 8×44=352 槽已满——复用木板 tile 10 换装（同 R53 授权方案二选一）。
+// 蜜_level 0-5 为运行时侧表（entities.ts hiveHoney，号段不足不按 ID 编码——读档归零边界）。
+BLOCKS[BEEHIVE] = { name: '蜂巢', en: 'Beehive', tiles: [10, 10, 10, 10, 10, 10], drop: BEEHIVE, hard: 0.6 };
+// R55 旗帜（ext 852/856/857）：复用羊毛 tile 42 红 / 43 蓝 / 41 白（换装模式）；杆+布薄板渲染
+// 在 redstone_ext.blockGeoFor（ext 旁表出盒模式）。墙面挂载约束见 interaction.tryPlace；
+// 官方配方 木棍×2+羊毛×6 不落地（crafting.ts 不在本批白名单）——创造库直取（任务授权边界）。
+BLOCKS[BANNER_RED] = { name: '红旗', en: 'Red Banner', tiles: [42, 42, 42, 42, 42, 42], drop: BANNER_RED, hard: 1 };
+BLOCKS[BANNER_BLUE] = { name: '蓝旗', en: 'Blue Banner', tiles: [43, 43, 43, 43, 43, 43], drop: BANNER_BLUE, hard: 1 };
+BLOCKS[BANNER_WHITE] = { name: '白旗', en: 'White Banner', tiles: [41, 41, 41, 41, 41, 41], drop: BANNER_WHITE, hard: 1 };
+// R55 染色玻璃板 4 主色（ext 850/853-855）：官方 16 色，ext 号段不足按任务授权做 4 主色。
+// tile 复用 R39b 染色玻璃段（红 235 / 蓝 232 / 黄 225 / 绿 234）；薄板渲染在 redstone_ext.blockGeoFor
+//（GLASS_PANE 607 同族——薄片不碰撞、u8 数据区为 AIR 天然透光）。
+BLOCKS[RED_STAINED_PANE] = { name: '红色染色玻璃板', en: 'Red Stained Glass Pane', tiles: [235, 235, 235, 235, 235, 235], drop: RED_STAINED_PANE, hard: 0.3 };
+BLOCKS[BLUE_STAINED_PANE] = { name: '蓝色染色玻璃板', en: 'Blue Stained Glass Pane', tiles: [232, 232, 232, 232, 232, 232], drop: BLUE_STAINED_PANE, hard: 0.3 };
+BLOCKS[YELLOW_STAINED_PANE] = { name: '黄色染色玻璃板', en: 'Yellow Stained Glass Pane', tiles: [225, 225, 225, 225, 225, 225], drop: YELLOW_STAINED_PANE, hard: 0.3 };
+BLOCKS[GREEN_STAINED_PANE] = { name: '绿色染色玻璃板', en: 'Green Stained Glass Pane', tiles: [234, 234, 234, 234, 234, 234], drop: GREEN_STAINED_PANE, hard: 0.3 };
 // R48 下界承载块换装：u8 号段已满，下界地形以 STONE(3) 承载网格/光照/碰撞语义
 // （worldgen.genNetherTerrain 落格 STONE）。下界会话把承载块的外观/名称/掉落换装为下界岩，
 // 使地表视觉与采集语义一致（挖出下界岩物品、放回 ext 842 同外观）。内核 UV 表在 loadKernel

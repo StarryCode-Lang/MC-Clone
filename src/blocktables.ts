@@ -308,6 +308,25 @@ export const isChorusPlant = (t: number): boolean => t === CHORUS_PLANT;
 export const END_CRYSTAL = 848, PURPUR = 849;
 export const isEndCrystal = (t: number): boolean => t === END_CRYSTAL;
 export const isPurpur = (t: number): boolean => t === PURPUR;
+/* R54+R55（2026-11-17）农业自动化 II + 建筑装饰 II：ext 段 850-857。
+ * 号段核对：850-860 空闲（R40/R48/R52/R53 注释「832-860 全空段」顺延；850 未被 R53 潜影壳
+ * 材料链占用——潜影贝 50% 掉 IT_ELYTRA 直落，全量 grep 850 无方块/物品条目）。
+ *   BEEHIVE(851)：蜂巢（实心整格进 EXT_SOLID）。图集 8×44=352 槽已被 R52 用尽——复用木板
+ *   tile 10（换装模式，同 R53 END_CRYSTAL/PURPUR 授权）。
+ *   BANNER_RED(852)/BLUE(856)/WHITE(857)：旗帜三色（红/蓝/白，官方 /w/Banner 墙面挂载）。
+ *   非实心薄片（不碰撞、透光）；朝向不进方块 ID（号段不足，11 格需留 858-860 给后续）——
+ *   渲染时按四邻实心墙判定挂靠方向（无状态、读档即重建， dispensers 侧表替代方案省略）。
+ *   RED/BLUE/YELLOW/GREEN_STAINED_PANE(850/853/854/855)：染色玻璃板 4 主色（官方 16 色，
+ *   ext 号段 11 格不足 → 按任务授权做红/蓝/黄/绿 4 主色）。非实心薄片（同 GLASS_PANE 607
+ *   「薄片不碰撞」边界）；tile 复用 R39b 染色玻璃 221-236 段（红 235/蓝 232/黄 225/绿 234）。
+ *   858-860 留空。 */
+export const RED_STAINED_PANE = 850, BEEHIVE = 851, BANNER_RED = 852;
+export const BLUE_STAINED_PANE = 853, YELLOW_STAINED_PANE = 854, GREEN_STAINED_PANE = 855;
+export const BANNER_BLUE = 856, BANNER_WHITE = 857;
+export const isBeehive = (t: number): boolean => t === BEEHIVE;
+export const isBanner = (t: number): boolean => t === BANNER_RED || t === BANNER_BLUE || t === BANNER_WHITE;
+export const isStainedPane = (t: number): boolean =>
+  t === RED_STAINED_PANE || t === BLUE_STAINED_PANE || t === YELLOW_STAINED_PANE || t === GREEN_STAINED_PANE;
 /** R39 带釉陶瓦 717-732（官方：相邻粘性块移动时被忽略）。
  * 与 wonder_r39_fam_terracotta.ts 的 GLAZED_BASE 同源；契约断言两处一致，避免号段漂移。 */
 export const GLAZED_TERRACOTTA_BASE = 717, GLAZED_TERRACOTTA_END = 732;
@@ -370,6 +389,7 @@ export const EXT_SOLID: ReadonlySet<number> = new Set([
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, // R48：实心整格（PORTAL_GATE 非实心——玩家站入触发维度切换）
   END_STONE, // R52：实心整格（END_PORTAL_TILE/CHORUS_PLANT 非实心——站入切换 / 植物可穿过）
   END_CRYSTAL, PURPUR, // R53：水晶实心（弹射物可命中碎裂，fx.ts）/ 紫珀实心整格（塔楼建筑块）
+  BEEHIVE, // R54：蜂巢实心整格（旗帜/玻璃板为薄片不碰撞——同 GLASS_PANE 607 边界）
   STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, BEACON_BLOCK,
   ...FAMILY_SOLID_IDS]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
 

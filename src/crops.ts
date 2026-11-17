@@ -43,7 +43,10 @@
  *   - 耕地按整格实心方块处理（原版 15/16 高、不可生成生物）。
  *   - 甘蔗不实现「邻水消失/支撑被挖后枯死」的 block-update 判定（只在被破坏时掉落）。
  *   - 未实现：活塞破坏耕地、雪落顶面、末影人传送踩踏、生物踩踏（仅玩家坠落）、
- *     兔子啃食、蜜蜂授粉、时运附魔加成。
+ *     兔子啃食、时运附魔加成。
+ *   - 蜜蜂授粉（R10-G 全局随机株 → R54 坐标化 30% 推进一阶段，见 pollinateCropAt）与
+ *     西瓜/南瓜茎果自动断蒂（结果 30s 后掉果实本体、茎保留再结——官方无此机制，
+ *     任务授权 QoL 近似）在本文件落地。
  */
 import { AIR, DIRT, GRASS, GRASS_JUNGLE, GRASS_SWAMP, MELON, PUMPKIN, SUGAR_CANE, SOLID,
   cropDrops, cropKindOf, cropMaxStageOf, cropOfStage, cropStageOf, CROP_BEETROOT, CROP_MELON_STEM, CROP_PUMPKIN_STEM, CROP_MAX_STAGE,
@@ -191,7 +194,44 @@ function tryGrowFruit(kind: number, x: number, y: number, z: number): void {
   const below = getBlock(tx, y - 1, tz);
   if (below !== DIRT && below !== GRASS && below !== GRASS_SWAMP && below !== GRASS_JUNGLE && !isFarmland(below)) return;
   setBlock(tx, y, tz, fruit);
+  scheduleFruitBreak(tx, y, tz, fruit); // R54 QoL：结果 30s 后自动断蒂掉落（茎保留再结）
 }
+/* —— R54 农业 QoL：茎果自动断蒂（西瓜/南瓜成熟后自动掉落，茎保留再结——AFK 农场闭环）——
+ * 官方 StemBlock 无此机制（瓜需玩家/活塞采集）；任务授权的 QoL 近似：结果后 30s 自动
+ * 断蒂掉落果实本体（西瓜掉 MELON 方块、南瓜掉 PUMPKIN 方块——比手工挖的 3-7 片更省事，
+ * 边界注明）。创造模式不掉落（与 notifyCrops 甘蔗整串掉落同口径）。 */
+const FRUIT_BREAK_SECONDS = 30;
+const fruitBreaks = new Map<string, { t: number; fruit: number; x: number; y: number; z: number }>();
+function scheduleFruitBreak(x: number, y: number, z: number, fruit: number): void {
+  fruitBreaks.set(`${x},${y},${z}`, { t: FRUIT_BREAK_SECONDS, fruit, x, y, z });
+}
+/** 到点断蒂：果实仍在原位 → 破坏 + 掉果实本体；已被破坏/替换 → 定时器作废。 */
+function popFruit(x: number, y: number, z: number, fruit: number): void {
+  if (getBlock(x, y, z) !== fruit) return;
+  setBlock(x, y, z, AIR);
+  if (!creative) spawnDrop(x + 0.5, y + 0.3, z + 0.5, fruit);
+}
+function processFruitBreaks(dt: number): void {
+  if (fruitBreaks.size === 0) return;
+  for (const [k, fb] of fruitBreaks) {
+    fb.t -= dt;
+    if (fb.t <= 0) { popFruit(fb.x, fb.y, fb.z, fb.fruit); fruitBreaks.delete(k); }
+  }
+}
+/** 测试钩子：当前待断蒂果实数。 */
+export function pendingFruitBreaks(): number { return fruitBreaks.size; }
+/** 测试钩子：立即结算全部待断蒂果实（跳过 30s 计时），返回实际掉落格数。 */
+export function forceFruitBreaks(): number {
+  let n = 0;
+  for (const fb of fruitBreaks.values()) {
+    const before = getBlock(fb.x, fb.y, fb.z);
+    popFruit(fb.x, fb.y, fb.z, fb.fruit);
+    if (getBlock(fb.x, fb.y, fb.z) !== before) n++;
+  }
+  fruitBreaks.clear();
+  return n;
+}
+
 /** 一次随机刻命中后的处理（生长概率已由 growthChance 决定）。 */
 function tickCrop(x: number, y: number, z: number, force = false): void {
   const t = getBlock(x, y, z);
@@ -262,9 +302,10 @@ export function updateCrops(dt: number): void {
   if (cropAcc > GAME_TICK) cropAcc = 0; // 超出补算上限的积压直接丢弃
   farmAcc += dt;
   if (farmAcc >= MOISTURE_TICK) { farmAcc -= MOISTURE_TICK; sweepFarmland(); }
+  processFruitBreaks(dt); // R54：茎果 30s 自动断蒂计时（无果实登记时空转）
 }
 /* —— 测试钩子：清空登记（autotest 隔离用）—— */
-export function resetCrops(): void { crops.clear(); farms.clear(); cropArr = []; cropDirty = true; cropCursor = 0; cropAcc = 0; farmAcc = 0; }
+export function resetCrops(): void { crops.clear(); farms.clear(); cropArr = []; cropDirty = true; cropCursor = 0; cropAcc = 0; farmAcc = 0; fruitBreaks.clear(); }
 /* —— 诊断：当前登记数量 —— */
 export function cropTrackCount(): number { return crops.size; }
 export function farmTrackCount(): number { return farms.size; }
@@ -291,6 +332,18 @@ export function pollinateOneCrop(): boolean {
   tickCrop(x, y, z, true);
   return getBlock(x, y, z) !== before;
 }
+/** R54 官方 Bee fertilizes plants 的坐标化接口：该格是未成熟作物 → 推进且仅推进 1 个生长阶段
+ *  （official：每次授粉 age +1；force 路径跳过随机刻概率，仍受支撑/光照/封顶约束）。
+ *  非作物 / 已成熟 → false（30% 概率判定在 entities.ts 蜜蜂 AI 侧）。 */
+export function pollinateCropAt(x: number, y: number, z: number): boolean {
+  const t = getBlock(x, y, z);
+  if (!isCrop(t)) return false;
+  if (cropStageOf(t) >= cropMaxStageOf(cropKindOf(t))) return false;
+  const before = t;
+  tickCrop(x, y, z, true);
+  return getBlock(x, y, z) !== before;
+}
+(globalThis as Record<string, unknown>).__mcPollinateCropAt = pollinateCropAt;
 /** 骨粉催熟（interaction.ts 调用）：随机推进 2-5 个阶段，到 7 为止（官方：bone meal +2..5）。
  *  甜菜根的阶段钳制由 cropOfStage 分族完成（对 3 阶段甜菜根再喂骨粉停在成熟 ID）。 */
 export function bonemealAdvance(stage: number): number {
