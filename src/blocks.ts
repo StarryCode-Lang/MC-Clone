@@ -40,6 +40,9 @@ import {
   END_CRYSTAL, PURPUR, isEndCrystal, isPurpur, // R53 末地城（水晶/紫珀）
   RED_STAINED_PANE, BEEHIVE, BANNER_RED, BLUE_STAINED_PANE, YELLOW_STAINED_PANE, GREEN_STAINED_PANE,
   BANNER_BLUE, BANNER_WHITE, isBeehive, isBanner, isStainedPane, // R54+R55 农业自动化/建筑装饰
+  STAIRS_STONE_BRICKS, SLAB_STONE_BRICKS, WALL_STONE_BRICKS, STAIRS_SANDSTONE, SLAB_SANDSTONE, WALL_SANDSTONE,
+  STAIRS_BRICKS, SLAB_BRICKS, WALL_BRICKS, STAIRS_QUARTZ, SLAB_QUARTZ, WALL_QUARTZ, // R59 楼梯/台阶/墙
+  isStairBlock, isSlabBlock, isWallBlock, isDecoShape, DECO_SHAPE_IDS, // R59 三形判别
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -102,6 +105,9 @@ export {
   END_CRYSTAL, PURPUR, isEndCrystal, isPurpur, // R53 末地城（水晶/紫珀）
   RED_STAINED_PANE, BEEHIVE, BANNER_RED, BLUE_STAINED_PANE, YELLOW_STAINED_PANE, GREEN_STAINED_PANE,
   BANNER_BLUE, BANNER_WHITE, isBeehive, isBanner, isStainedPane, // R54+R55 农业自动化/建筑装饰
+  STAIRS_STONE_BRICKS, SLAB_STONE_BRICKS, WALL_STONE_BRICKS, STAIRS_SANDSTONE, SLAB_SANDSTONE, WALL_SANDSTONE,
+  STAIRS_BRICKS, SLAB_BRICKS, WALL_BRICKS, STAIRS_QUARTZ, SLAB_QUARTZ, WALL_QUARTZ, // R59 楼梯/台阶/墙
+  isStairBlock, isSlabBlock, isWallBlock, isDecoShape, DECO_SHAPE_IDS, // R59 三形判别
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -1197,6 +1203,29 @@ for (let face = 1; face <= 5; face++) {
     BLOCKS[attachVariantId(BUTTON_WOOD_WALL_BASE, face, on)] = { name: '木制按钮', en: 'Wooden Button', tiles: [125, 125, 125, 125, 125, 125], drop: BUTTON_WOOD, hard: 0.5 };
     BLOCKS[attachVariantId(BUTTON_STONE_WALL_BASE, face, on)] = { name: '石制按钮', en: 'Stone Button', tiles: [126, 126, 126, 126, 126, 126], drop: BUTTON_STONE, hard: 0.5 };
   }
+}
+// R59 建筑装饰 III（ext 888-899）：楼梯/台阶/墙 4 材质 × 3 形。图集 8×44=352 槽已被 R52
+// 用尽——tile 复用既有槽（换装模式，R53/R54/R55 先例）：石砖 16 / 砖 13 / 石英 38（母块
+// 全 faces 单 tile）；砂岩 [17,17,59,60,17,17]（同母块 SANDSTONE 面序 [+x,-x,顶,底,+z,-z]）。
+// 三形几何（三阶楼梯/半格台阶/凸柱墙）与楼梯朝向侧表在 redstone_ext.blockGeoFor（ext 出盒
+// 模式）；12 块实心进 EXT_SOLID、台阶部分顶面 0.5 进 EXT_TOP_HEIGHTS（blocktables）。
+// 硬度对齐母块（官方 Stairs/Slab/Wall 继承材质 hardness）：石砖 1.5 / 砂岩 0.8 / 砖 2.0 / 石英 0.8。
+const DECO_SHAPE_TILES: ReadonlyArray<readonly [number, string, string, readonly number[], number]> = [
+  [STAIRS_STONE_BRICKS, '石砖楼梯', 'Stone Brick Stairs', [16, 16, 16, 16, 16, 16], 1.5],
+  [SLAB_STONE_BRICKS, '石砖台阶', 'Stone Brick Slab', [16, 16, 16, 16, 16, 16], 1.5],
+  [WALL_STONE_BRICKS, '石砖墙', 'Stone Brick Wall', [16, 16, 16, 16, 16, 16], 1.5],
+  [STAIRS_SANDSTONE, '砂岩楼梯', 'Sandstone Stairs', [17, 17, 59, 60, 17, 17], 0.8],
+  [SLAB_SANDSTONE, '砂岩台阶', 'Sandstone Slab', [17, 17, 59, 60, 17, 17], 0.8],
+  [WALL_SANDSTONE, '砂岩墙', 'Sandstone Wall', [17, 17, 59, 60, 17, 17], 0.8],
+  [STAIRS_BRICKS, '砖楼梯', 'Brick Stairs', [13, 13, 13, 13, 13, 13], 2.0],
+  [SLAB_BRICKS, '砖台阶', 'Brick Slab', [13, 13, 13, 13, 13, 13], 2.0],
+  [WALL_BRICKS, '砖墙', 'Brick Wall', [13, 13, 13, 13, 13, 13], 2.0],
+  [STAIRS_QUARTZ, '石英楼梯', 'Quartz Stairs', [38, 38, 38, 38, 38, 38], 0.8],
+  [SLAB_QUARTZ, '石英台阶', 'Quartz Slab', [38, 38, 38, 38, 38, 38], 0.8],
+  [WALL_QUARTZ, '石英墙', 'Quartz Wall', [38, 38, 38, 38, 38, 38], 0.8],
+];
+for (const [id, name, en, tiles, hard] of DECO_SHAPE_TILES) {
+  BLOCKS[id] = { name, en, tiles: [...tiles], drop: id, hard };
 }
 // R48 下界承载块换装：u8 号段已满，下界地形以 STONE(3) 承载网格/光照/碰撞语义
 // （worldgen.genNetherTerrain 落格 STONE）。下界会话把承载块的外观/名称/掉落换装为下界岩，

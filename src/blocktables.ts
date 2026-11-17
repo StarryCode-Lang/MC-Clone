@@ -366,6 +366,47 @@ export const isBeehive = (t: number): boolean => t === BEEHIVE;
 export const isBanner = (t: number): boolean => t === BANNER_RED || t === BANNER_BLUE || t === BANNER_WHITE;
 export const isStainedPane = (t: number): boolean =>
   t === RED_STAINED_PANE || t === BLUE_STAINED_PANE || t === YELLOW_STAINED_PANE || t === GREEN_STAINED_PANE;
+/* R59（2026-11-18）建筑装饰 III：楼梯/台阶/墙 —— ext 段 888-899（4 材质 × 3 形 = 12 块）。
+ * 号段核对：888-899 空闲（R57 注释「888-899 留空」顺延取用；858-887 拉杆/按钮附着变体之后），
+ * 全量 grep src 无 888-899 条目；900+ 留给后续。
+ * 官方依据 /w/Stairs、/w/Slab、/w/Wall 石族子集：石砖 / 砂岩 / 砖 / 石英四材质
+ * （本项目 ext 号段 12 格恰好覆盖 4×3，不做更多材质）。
+ * 图集 8×44=352 槽已被 R52 用尽——全部 tile 复用既有槽（换装模式，R53/R54/R55 先例）：
+ *   石砖 16 / 砖 13 / 石英 38（母块全 faces 单 tile）；砂岩 [17,17,59,60,17,17]（同母块面序）。
+ * 形状：
+ *   楼梯（888/891/894/897）：三阶盒体（底 1/3 全底面 / 中 2/3 后半 / 顶全高后 1/3）。
+ *     朝向不进方块 ID（号段恰满，无 4 向 × 4 材质余量）——放置时按玩家视线登记运行时
+ *     朝向侧表（redstone_ext.registerStairFacing，同发射器/漏斗/观察者 D444/D448/D453 先例）；
+ *     读档回退默认朝向 0=+x（边界：朝向不入档，同旗帜读档重建语义）。
+ *   台阶（889/892/895/898）：半格薄板（渲染盒 y0=0..0.5；上半板变体需半位数据通道，
+ *     号段不足不做——底板口径）。
+ *   墙（890/893/896/899）：整底面基座 + 四角 1/4 见方凸柱（轮廓凸起简化）。
+ * 碰撞：12 块全部实心进 EXT_SOLID；台阶部分顶面 0.5 走 EXT_TOP_HEIGHTS（玩家 blockTopHeight
+ *   通道，床 9/16 同型）；楼梯/墙整格（楼梯阶梯形碰撞需多盒碰撞通道——blockTopHeight 单值
+ *   表达不了分面高度，整格近似，同探测器 R41 先例；移动实体 entities isSolid 亦整格）。
+ * 渲染：redstone_ext.blockGeoFor 出盒（ext 旁表渲染既有模式，R48/R53/R55 先例）。 */
+export const STAIRS_STONE_BRICKS = 888, SLAB_STONE_BRICKS = 889, WALL_STONE_BRICKS = 890;
+export const STAIRS_SANDSTONE = 891, SLAB_SANDSTONE = 892, WALL_SANDSTONE = 893;
+export const STAIRS_BRICKS = 894, SLAB_BRICKS = 895, WALL_BRICKS = 896;
+export const STAIRS_QUARTZ = 897, SLAB_QUARTZ = 898, WALL_QUARTZ = 899;
+/** R59 楼梯四族（888/891/894/897）。 */
+export const isStairBlock = (t: number): boolean =>
+  t === STAIRS_STONE_BRICKS || t === STAIRS_SANDSTONE || t === STAIRS_BRICKS || t === STAIRS_QUARTZ;
+/** R59 台阶四族（889/892/895/898）——半格顶面（EXT_TOP_HEIGHTS 0.5）。 */
+export const isSlabBlock = (t: number): boolean =>
+  t === SLAB_STONE_BRICKS || t === SLAB_SANDSTONE || t === SLAB_BRICKS || t === SLAB_QUARTZ;
+/** R59 墙四族（890/893/896/899）——整格实心。 */
+export const isWallBlock = (t: number): boolean =>
+  t === WALL_STONE_BRICKS || t === WALL_SANDSTONE || t === WALL_BRICKS || t === WALL_QUARTZ;
+/** R59 楼梯/台阶/墙三形任一（blockGeoFor 分派 + EXT_SOLID 收录共用）。 */
+export const isDecoShape = (t: number): boolean => isStairBlock(t) || isSlabBlock(t) || isWallBlock(t);
+/** R59 全部 12 块（EXT_SOLID 展开 + 契约遍历共用）。 */
+export const DECO_SHAPE_IDS: readonly number[] = [
+  STAIRS_STONE_BRICKS, SLAB_STONE_BRICKS, WALL_STONE_BRICKS,
+  STAIRS_SANDSTONE, SLAB_SANDSTONE, WALL_SANDSTONE,
+  STAIRS_BRICKS, SLAB_BRICKS, WALL_BRICKS,
+  STAIRS_QUARTZ, SLAB_QUARTZ, WALL_QUARTZ,
+];
 /** R39 带釉陶瓦 717-732（官方：相邻粘性块移动时被忽略）。
  * 与 wonder_r39_fam_terracotta.ts 的 GLAZED_BASE 同源；契约断言两处一致，避免号段漂移。 */
 export const GLAZED_TERRACOTTA_BASE = 717, GLAZED_TERRACOTTA_END = 732;
@@ -430,13 +471,16 @@ export const EXT_SOLID: ReadonlySet<number> = new Set([
   END_CRYSTAL, PURPUR, // R53：水晶实心（弹射物可命中碎裂，fx.ts）/ 紫珀实心整格（塔楼建筑块）
   BEEHIVE, // R54：蜂巢实心整格（旗帜/玻璃板为薄片不碰撞——同 GLASS_PANE 607 边界）
   STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, BEACON_BLOCK,
+  ...DECO_SHAPE_IDS, // R59：楼梯/台阶/墙 12 块实心（台阶部分顶面 0.5 → EXT_TOP_HEIGHTS；楼梯/墙整格）
   ...FAMILY_SOLID_IDS]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
 
 /** R41 ext 方块部分顶面高度（玩家碰撞通道）：探测器官方 3/8 = 0.375（渲染盒 y1=0.375 同高，
- *  此前整格近似——alignment 边界翻掉）。移动实体（entities isSolid）仍整格，边界保留。 */
+ *  此前整格近似——alignment 边界翻掉）。移动实体（entities isSolid）仍整格，边界保留。
+ *  R59：台阶半格 0.5（官方 Slab 碰撞箱半格；渲染盒 y1=0.5 同高）。 */
 export const EXT_TOP_HEIGHTS: ReadonlyMap<number, number> = new Map([
   [DAYLIGHT_SENSOR, 0.375], [DAYLIGHT_SENSOR_ON, 0.375],
   [DAYLIGHT_SENSOR_INV, 0.375], [DAYLIGHT_SENSOR_INV_ON, 0.375],
+  [SLAB_STONE_BRICKS, 0.5], [SLAB_SANDSTONE, 0.5], [SLAB_BRICKS, 0.5], [SLAB_QUARTZ, 0.5], // R59 台阶半格
 ]);
 /** 任意轨道（铁轨/充能铁轨/探测铁轨，含通断与形状）。 */
 export const isRailFamily = (t: number): boolean => t >= 590 && t <= 603;

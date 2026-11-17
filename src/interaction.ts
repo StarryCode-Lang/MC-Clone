@@ -1,4 +1,4 @@
-import { GLOWSTONE, IT_ARROW, IT_GLASS_BOTTLE, IT_HONEY_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, IT_DISC_CAT, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE, isBeehive, isBanner } from './blocks';
+import { GLOWSTONE, IT_ARROW, IT_GLASS_BOTTLE, IT_HONEY_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, IT_DISC_CAT, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE, isBeehive, isBanner, isStairBlock } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
 import { achvBeaconator, achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvHoney, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
@@ -51,7 +51,7 @@ import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, IT_FIREWORK_ROCKET, CRAFTING_TA
   isPiston, pistonId, pistonFacingOf, isStickyPiston, isDaylightSensor, sensorInverted } from './blocks';
 import { getBlock, setBlock } from './world';
 import { pressButton, toggleLever } from './redstone';
-import { toggleDaylightSensor } from './redstone_ext';
+import { toggleDaylightSensor, registerStairFacing } from './redstone_ext';
 import { notifyTripwire, tripwireBroken, tripwireHookSupportGone } from './tripwire';
 import { registerDispenser, insertIntoDispenser, deleteDispenserRecord, dropDispenserContents } from './dispenser';
 import { registerHopper, insertIntoHopper, deleteHopperRecord, dropHopperContents } from './hopper';
@@ -539,6 +539,9 @@ export function tryPlace(hit: PlaceHit | null) {
     return;
   }
   setBlock(px, py, pz, tid);
+  // —— 楼梯（R59）：朝向 = 视线主轴 = 上升方向（官方 Stairs：高位背离放置者）——
+  //   运行时朝向侧表（redstone_ext.registerStairFacing；setBlock 后登记，渲染对账在 0.25s 节拍之后）
+  if (isStairBlock(tid)) { const d = camDir(); registerStairFacing(px, py, pz, d.x, d.z); }
   if (tid === BEACON_BLOCK) { const bk = beaconPlaced.findIndex(b => b.x === px && b.y === py && b.z === pz); if (bk < 0) beaconPlaced.push({ x: px, y: py, z: pz }); achvBeaconator(); } // R35：信标登记+成就
   // 铁傀儡构造检测（官方 Iron Golem：铁块 4 块 T 型 + 顶部南瓜，放最后一块时生成；D70）
   if (tid === PUMPKIN || tid === IRON_BLOCK) trySpawnGolem(px, py, pz);

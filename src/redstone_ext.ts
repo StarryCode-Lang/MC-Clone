@@ -22,6 +22,7 @@ import {
   isEndCrystal, isPurpur,
   BEEHIVE, isBeehive, isBanner, isStainedPane, GLASS_PANE, // R54 蜂巢 / R55 旗帜·染色玻璃板
   isAttachVariant, attachFaceOf, attachVariantOn, isLever, isButton, // R57 拉杆/按钮附着变体（ext 858-887）
+  isStairBlock, isSlabBlock, isWallBlock, isDecoShape, // R59 楼梯/台阶/墙（ext 888-899）
 } from './blocks';
 import { getBlock, setBlock, chunks } from './world';
 import { scene } from './render';
@@ -263,8 +264,87 @@ function attachVariantGeo(t: number): THREE.BufferGeometry | null {
   return g;
 }
 
+/* R59 建筑装饰 III（ext 888-899）：楼梯/台阶/墙几何（ext 旁表出盒模式）。
+ * 楼梯：三阶盒体（底 1/3 全底面 / 中 2/3 后半 / 顶全高后 1/3），朝向 = 上升方向（0=+x 1=-x
+ *   2=+z 3=-z），放置时按玩家视线登记（registerStairFacing 运行时侧表，同发射器 D444 先例；
+ *   读档回退默认朝向 0=+x——朝向不入档，同旗帜读档重建语义）。
+ * 台阶：半格薄板（y0=0 y1=0.5，同 EXT_TOP_HEIGHTS 0.5 碰撞顶面）；上半板变体号段不足不做。
+ * 墙：整底面基座（y0..0.75）+ 四角 1/4 见方凸柱到顶（轮廓凸起简化）。
+ * 碰撞：12 块实心 EXT_SOLID；台阶部分顶面 0.5 走 EXT_TOP_HEIGHTS（玩家 blockTopHeight 通道）；
+ *   楼梯/墙整格（阶梯形碰撞需多盒碰撞通道——blockTopHeight 单值表达不了分面高度，整格近似，
+ *   同探测器 R41 先例）。
+ * 面序换算：BLOCKS.tiles 是 mesher FACES 序 [+x,-x,顶,底,+z,-z]（mesher.ts FACES 定义），
+ *   本文件 boxGeo 的 FACE_CORNERS 是 [顶,底,+x,-x,+z,-z]——砂岩族非均匀 tiles 需按序换算，
+ *   其余三族全 faces 单 tile 换算为恒等。（既有 ext 出盒代码直传 BLOCKS.tiles——非均匀 tiles
+ *   的面序口径差异此处只记录不回改。）
+ * 几何缓存：楼梯按 (id, dir) 键缓存（朝向侧表变化 → 新键），台阶/墙按 id 缓存——同
+ *   BANNER_GEOS/PANE_GEOS/ATTACH_VARIANT_GEOS 池化模式。 */
+const DECO_SHAPE_GEOS = new Map<string, THREE.BufferGeometry>();
+/** 楼梯朝向侧表（0=+x 1=-x 2=+z 3=-z = 上升方向，放置时登记；读档回退 0=+x）。 */
+const STAIR_FACING = new Map<string, number>();
+/** 放置楼梯时登记朝向：视线主轴 = 上升方向（官方 Stairs：高位背离放置者，半砖面朝玩家）。
+ *  供 interaction.tryPlace 在 setBlock 后调用（同 registerDispenser/registerObserver 接线模式）。 */
+export function registerStairFacing(x: number, y: number, z: number, dx: number, dz: number): void {
+  const dir = Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? 0 : 1) : (dz > 0 ? 2 : 3);
+  STAIR_FACING.set(x + ',' + y + ',' + z, dir);
+}
+/** 读取楼梯朝向（未登记 / 未传坐标 → 默认 0=+x）。 */
+function stairFacingOf(x?: number, y?: number, z?: number): number {
+  if (x === undefined || y === undefined || z === undefined) return 0;
+  return STAIR_FACING.get(x + ',' + y + ',' + z) ?? 0;
+}
+/** 上升轴局部区间 [a0,a1]（0=放置面起点 → 0.5=高侧）→ 盒体参数（横轴全宽）。 */
+function stairAxis(dir: number, a0: number, a1: number): BoxOpts {
+  if (dir === 0) return { x0: a0, x1: a1 };
+  if (dir === 1) return { x0: -a1, x1: -a0 };
+  if (dir === 2) return { z0: a0, z1: a1 };
+  return { z0: -a1, z1: -a0 };
+}
+/** BLOCKS.tiles（mesher FACES 序 [+x,-x,顶,底,+z,-z]）→ boxGeo FaceTiles（[顶,底,+x,-x,+z,-z]）。 */
+function tilesBoxOrder(B: { tiles?: number[] }): FaceTiles {
+  const t = B.tiles as unknown as number[];
+  return [t[2], t[3], t[0], t[1], t[4], t[5]];
+}
+function decoShapeGeo(t: number, x?: number, y?: number, z?: number): THREE.BufferGeometry | null {
+  const B = BLOCKS[t];
+  if (!B?.tiles) return null;
+  const tiles = tilesBoxOrder(B);
+  if (isStairBlock(t)) {
+    const dir = stairFacingOf(x, y, z);
+    const key = t + ':' + dir;
+    const cached = DECO_SHAPE_GEOS.get(key);
+    if (cached) return cached;
+    const bottom = boxGeo(tiles, { ...stairAxis(dir, -0.5, 0.5), y0: 0, y1: 1 / 3 });   // 底阶：全底面
+    const middle = boxGeo(tiles, { ...stairAxis(dir, 0, 0.5), y0: 1 / 3, y1: 2 / 3 });  // 中阶：后半
+    const top = boxGeo(tiles, { ...stairAxis(dir, 1 / 6, 0.5), y0: 2 / 3, y1: 1 });     // 顶阶：后 1/3
+    const g = mergeGeos(mergeGeos(bottom, middle), top);
+    DECO_SHAPE_GEOS.set(key, g);
+    return g;
+  }
+  if (isSlabBlock(t)) {
+    const key = t + ':s';
+    let g = DECO_SHAPE_GEOS.get(key);
+    if (!g) { g = boxGeo(tiles, { y0: 0, y1: 0.5 }); DECO_SHAPE_GEOS.set(key, g); }
+    return g;
+  }
+  if (isWallBlock(t)) {
+    const key = t + ':w';
+    let g = DECO_SHAPE_GEOS.get(key);
+    if (!g) {
+      g = boxGeo(tiles, { y0: 0, y1: 0.75 }); // 基座：整底面
+      const q = 0.125; // 凸柱半宽（截面 1/4 见方，中心 ±0.25 四角）
+      for (const [px, pz] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]] as const) {
+        g = mergeGeos(g, boxGeo(tiles, { x0: px - q, x1: px + q, z0: pz - q, z1: pz + q, y0: 0, y1: 1 }));
+      }
+      DECO_SHAPE_GEOS.set(key, g);
+    }
+    return g;
+  }
+  return null;
+}
+
 /** R55 旗帜/玻璃板：挂靠轴向按四邻无状态判定所需的世界坐标（未传时用默认朝向）。 */
-function blockGeoFor(t: number, x?: number, y?: number, z?: number): THREE.BufferGeometry | null {
+export function blockGeoFor(t: number, x?: number, y?: number, z?: number): THREE.BufferGeometry | null {
   if (isDaylightSensor(t)) return boxGeo([178, 179, 179, 179, 179, 179], { y0: 0, y1: 0.375 });
   if (isTargetBlock(t)) return boxGeo([181, 181, 180, 180, 180, 180]);
   if (isPiston(t)) return boxGeo(pistonTiles(pistonDir(t), isStickyPiston(t)));
@@ -301,6 +381,9 @@ function blockGeoFor(t: number, x?: number, y?: number, z?: number): THREE.Buffe
   // R57 拉杆/按钮附着变体（ext 858-887）：底板 + 摇杆/按钮薄盒按编码面组装（面方向在方块 ID
   // 内，无需邻接判定）。非实心薄片（不进 EXT_SOLID，同基础件「地面小件不碰撞」语义）。
   if (isAttachVariant(t)) return attachVariantGeo(t);
+  // R59 楼梯/台阶/墙（ext 888-899）：三阶楼梯（朝向侧表）/ 半格台阶 / 基座+四凸柱墙——
+  // 多盒 mergeGeos 组合（ext 旁表出盒模式）。
+  if (isDecoShape(t)) return decoShapeGeo(t, x, y, z);
   // R55 染色玻璃板（ext 850/853-855）：全高薄板（GLASS_PANE 607 同族薄片渲染），
   // 轴向按 x/z 邻接无状态判定（连接实心/同类板 → 沿该轴摊开，否则默认 x 轴）。
   if (isStainedPane(t)) return stainedPaneGeo(t, x, y, z);
@@ -766,6 +849,7 @@ export function resetRedstoneExtRuntime(): void {
   sensorLevels.clear();
   targetPulses.clear();
   pistonQueue.clear();
+  STAIR_FACING.clear(); // R59：楼梯朝向侧表（测试隔离）
   clock = 0;
   sweepT = 0;
   portalStandT = 0;
