@@ -72,7 +72,7 @@ const STUB_SOURCE: Record<string, string> = {
     'export function drainFood() {}\n' +
     '(globalThis).__dyeStubPlayer = player;\n' +
     'export const keys = {};\nexport function isSolid() { return false; }\nexport { player };',
-  world: 'export function getBlock() { return 0; }\nexport function setBlock() {}',
+  world: 'export function getBlock() { return 0; }\nexport const chunks = new Map();\nexport function setBlock() {}',
   fx: 'export function burst() {} export function emitSmoke() {}\n' +
     'export function spawnArrow() {} export function spawnDrop() {} export function spawnProj() {}',
   audio: 'export function playTone() {} export function sndMobAt() {}\nexport function sndSquid() {} export function sndClick() {} export function playNoise() {}\nexport function setRainAmbient() {}',
