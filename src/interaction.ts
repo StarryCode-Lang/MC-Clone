@@ -69,6 +69,7 @@ import { heldItem } from './menus';
 import { applySheepDye, killMob, pickMob, repairGolem, shearDropType, shearMob, feedMob, villagerTradeSeed,
   applyTameCat, applyTameWolf, breakLeashKnot, leashMob, setOwnerTarget, tieLeash, togglePetSit, trySpawnGolem, hasUnfixedLeash, unleashMob } from './entities';
 import { applyCollarColor, collarHexOf } from './mob_models';
+import { isSmithingBlock, openSmithing } from './smithing';
 import { armorSlotOf, equipArmor } from './armor';
 import { mouseL, mouseR, pickQueued, _consumePick } from './input';
 import { chestContents, chestOpen, clearChestNoMerge, closeChest, dropChestContents, markChestNoMerge, openChest } from './chest';
@@ -1077,6 +1078,7 @@ export function updateInteraction(dt: number) {
         placeTimer = 1.0;
       }      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ENCHANTING_TABLE) { openEnchanting(target.x, target.y, target.z); placeTimer = 0.35; } // 右键附魔台：开附魔界面
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ANVIL) { openAnvil(target.x, target.y, target.z); placeTimer = 0.35; } // 右键铁砧：开铁砧界面（合并附魔 / 修复耐久）
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isSmithingBlock(target.b)) { openSmithing(target.x, target.y, target.z); placeTimer = 0.35; } // R51 右键锻造台：三槽升级链（钻石装备 + 下界合金锭）
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === GRINDSTONE) { openGrindstone(target.x, target.y, target.z); placeTimer = 0.35; } // 右键砂轮：开砂轮界面（祛魔返经验）
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === CRAFTING_TABLE) { openCraftTable(target.x, target.y, target.z); placeTimer = 0.35; } // 右键工作台：开 3×3 形状合成（Day4）
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isBed(target.b)) { // 右键床：入睡/设重生点（重生点取床头）
