@@ -102,7 +102,7 @@ ok(M.WORLDGEN_VERSION === 29, 'WORLDGEN_VERSION at 28（巨构内部活化）');
 }
 
 /* 4. 成就注册 */
-ok(M.ACHIEVEMENTS.length === 66, `成就 66 条（R27-R39 追加后口径；got ${M.ACHIEVEMENTS.length}）`);
+ok(M.ACHIEVEMENTS.length === 71, `成就 71 条（R27-R39 追加后口径；got ${M.ACHIEVEMENTS.length}）`);
 ok(M.ACHIEVEMENTS.some(a => a.id === 'dungeonFound'), 'dungeonFound 成就在列');
 
 console.log('batch7d PASS ' + n + ' items');
