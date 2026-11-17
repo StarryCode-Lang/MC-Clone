@@ -123,6 +123,45 @@ export const doorIronPowered = (t: number, powered: boolean): number =>
 export const RS_LAMP = 224, RS_LAMP_LIT = 225, LEVER = 226, BUTTON_WOOD = 227, BUTTON_STONE = 228;
 export const LEVER_ON = 229, BUTTON_WOOD_ON = 230, BUTTON_STONE_ON = 231;
 
+/* ---- R57（2026-11-18）拉杆/按钮附着方向编码（ext 段 858-887）----
+ * 官方（/w/Lever、/w/Button）：可附着于方块顶面/侧面/底面，激活时强充能**依附方块**。
+ * u8 号段已满 → 附着变体走 ext 段：858-887（R54/R55 号段注释的 858-860 空段顺延取用，
+ * 888-899 留空）。编码：familyBase + (face-1)*2 + on（on 占 bit0，族基址均为偶数 → ^1 即
+ * 翻转开关态）；face（从元件格指向支撑方块的方向）：1=顶面悬挂（支撑在上方）2=+x 3=-x 4=+z 5=-z。
+ * 地面附着（支撑在下方）沿用既有 u8 基础 ID（226-231）——历史存档/autotest 直放路径零迁移，
+ * 基础 ID 语义自 R57 起明确为「地面附着」。附着面判定/重编码钩子在 redstone.ts notifyRedstone
+ * （setBlock 后处理，参照 R48 ignitePortal 的白名单外接线模式），几何在 redstone_ext.blockGeoFor
+ * （ext 旁表出盒模式），强充能按附着面精确（redstone_rules.stronglyPoweredBlocks）。 */
+export const LEVER_WALL_BASE = 858, BUTTON_WOOD_WALL_BASE = 868, BUTTON_STONE_WALL_BASE = 878;
+/** 附着变体段内族谓词（墙面/天花板；地面附着 = 基础 ID，不在此列）。 */
+export const isLeverWall = (t: number): boolean => t >= LEVER_WALL_BASE && t < LEVER_WALL_BASE + 10;
+export const isButtonWoodWall = (t: number): boolean => t >= BUTTON_WOOD_WALL_BASE && t < BUTTON_WOOD_WALL_BASE + 10;
+export const isButtonStoneWall = (t: number): boolean => t >= BUTTON_STONE_WALL_BASE && t < BUTTON_STONE_WALL_BASE + 10;
+export const isButtonWall = (t: number): boolean => isButtonWoodWall(t) || isButtonStoneWall(t);
+/** 任一族附着变体。 */
+export const isAttachVariant = (t: number): boolean => isLeverWall(t) || isButtonWall(t);
+/** (族基址, face 1-5, on) → 附着变体 ID。 */
+export const attachVariantId = (base: number, face: number, on: boolean): number =>
+  base + ((face - 1) << 1) + (on ? 1 : 0);
+/** 变体附着面（1=顶面悬挂 2=+x 3=-x 4=+z 5=-z；非变体返回 0）。 */
+export const attachFaceOf = (t: number): number => {
+  if (isLeverWall(t)) return ((t - LEVER_WALL_BASE) >> 1) + 1;
+  if (isButtonWoodWall(t)) return ((t - BUTTON_WOOD_WALL_BASE) >> 1) + 1;
+  if (isButtonStoneWall(t)) return ((t - BUTTON_STONE_WALL_BASE) >> 1) + 1;
+  return 0;
+};
+/** 变体开关态（on 占 bit0；仅对附着变体合法——基础 BUTTON_WOOD(227) 为奇数，勿混用）。 */
+export const attachVariantOn = (t: number): boolean => (t & 1) === 1;
+/** 方向向量 → 附着面（1=+y 2=+x 3=-x 4=+z 5=-z；-y 地面 = 0，走基础 ID）。 */
+export const attachFaceForDir = (dx: number, dy: number, dz: number): number =>
+  dy === 1 ? 1 : dx === 1 ? 2 : dx === -1 ? 3 : dz === 1 ? 4 : dz === -1 ? 5 : 0;
+/** 木质/石质按钮（弹起/按下，含附着变体）——按钮计时与弹起路径按族取时长。 */
+export const isButtonWood = (t: number): boolean => t === BUTTON_WOOD || t === BUTTON_WOOD_ON || isButtonWoodWall(t);
+export const isButtonStone = (t: number): boolean => t === BUTTON_STONE || t === BUTTON_STONE_ON || isButtonStoneWall(t);
+/** 按下中的木/石按钮（含附着变体）。 */
+export const isButtonWoodOn = (t: number): boolean => t === BUTTON_WOOD_ON || (isButtonWoodWall(t) && attachVariantOn(t));
+export const isButtonStoneOn = (t: number): boolean => t === BUTTON_STONE_ON || (isButtonStoneWall(t) && attachVariantOn(t));
+
 /* ---- 红石 II（D433）：红石块 + 红石中继器 ----
  * 物品 ID 段迁到 500-583 后，方块号段腾出 102-183；本批用 102-134。
  * 红石块（官方 Block of Redstone）：硬度 5、任意等级镐采集、持续向 6 邻元件输出 15（自身不发光）。
@@ -423,11 +462,11 @@ export const wireOfLevel = (t: number, level: number): number =>
   RS_WIRE + Math.max(0, Math.min(15, level | 0));
 /** 红石火把（亮/灭）。 */
 export const isRedstoneTorch = (t: number): boolean => t === RS_TORCH || t === RS_TORCH_OFF;
-/** 拉杆（关/开）。 */
-export const isLever = (t: number): boolean => t === LEVER || t === LEVER_ON;
-/** 按钮（木质/石质 × 弹起/按下）。 */
+/** 拉杆（关/开；R57 起含墙面/天花板附着变体 ext 858-867，地面 = 基础 ID）。 */
+export const isLever = (t: number): boolean => t === LEVER || t === LEVER_ON || isLeverWall(t);
+/** 按钮（木质/石质 × 弹起/按下；R57 起含附着变体 ext 868-887）。 */
 export const isButton = (t: number): boolean =>
-  t === BUTTON_WOOD || t === BUTTON_WOOD_ON || t === BUTTON_STONE || t === BUTTON_STONE_ON;
+  t === BUTTON_WOOD || t === BUTTON_WOOD_ON || t === BUTTON_STONE || t === BUTTON_STONE_ON || isButtonWall(t);
 /** 红石灯（灭/亮）。 */
 export const isRedstoneLamp = (t: number): boolean => t === RS_LAMP || t === RS_LAMP_LIT;
 /** 非整格红石元件（线/火把/拉杆/按钮）：走 mesher 特判，不参与贪心合并。 */
@@ -441,19 +480,21 @@ export const isRedstonePart = (t: number): boolean => isRedstoneDetail(t) || isR
 /** 元件自身的强充能等级（0 = 不是电源）。红石火把 15、拉杆开 15、按钮按下 15、红石块 15、
  *  激活态压力板 15（R41 修复：压力板此前不在电源表也不在网络遍历范围，踩踏切换与供电整体缺失）、
  *  激活态绊线钩 15（官方：钩与依附方块强充能，本项目无强/弱充能区分，边界见日志）。
- *  红石 V（D613）：有输出的阳光探测器 15、被命中的目标方块 15（模拟强度由运行时表另给）。 */
+ *  红石 V（D613）：有输出的阳光探测器 15、被命中的目标方块 15（模拟强度由运行时表另给）。
+ *  R57：拉杆/按钮的墙面/天花板附着变体开态同样为电源 15（基础 ID 开态沿用既有条目）。 */
 export const rsSourcePower = (t: number): number =>
   t === RS_TORCH || t === LEVER_ON || t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON || t === REDSTONE_BLOCK || tripwireHookOn(t) || t === OBSERVER_ON || drailOn(t)
     || t === PLATE_WOOD_ON || t === PLATE_STONE_ON
-    || t === DAYLIGHT_SENSOR_ON || t === DAYLIGHT_SENSOR_INV_ON || t === TARGET_BLOCK_ON ? 15 : 0;
-/** 拉杆：关 → 开 / 开 → 关。 */
-export const leverToggled = (t: number): number => (t === LEVER ? LEVER_ON : LEVER);
-/** 按钮 → 按下态（非按钮返回自身）。 */
+    || t === DAYLIGHT_SENSOR_ON || t === DAYLIGHT_SENSOR_INV_ON || t === TARGET_BLOCK_ON
+    || ((isLeverWall(t) || isButtonWall(t)) && attachVariantOn(t)) ? 15 : 0;
+/** 拉杆：关 → 开 / 开 → 关（附着变体 on 占 bit0，同族内翻转）。 */
+export const leverToggled = (t: number): number => (isLeverWall(t) ? t ^ 1 : t === LEVER ? LEVER_ON : LEVER);
+/** 按钮 → 按下态（附着变体同族内翻转；非按钮返回自身）。 */
 export const buttonPressed = (t: number): number =>
-  t === BUTTON_WOOD ? BUTTON_WOOD_ON : t === BUTTON_STONE ? BUTTON_STONE_ON : t;
-/** 按钮 → 弹起态（非按钮返回自身）。 */
+  isButtonWall(t) ? t ^ 1 : t === BUTTON_WOOD ? BUTTON_WOOD_ON : t === BUTTON_STONE ? BUTTON_STONE_ON : t;
+/** 按钮 → 弹起态（附着变体同族内翻转；非按钮返回自身）。 */
 export const buttonReleased = (t: number): number =>
-  t === BUTTON_WOOD_ON ? BUTTON_WOOD : t === BUTTON_STONE_ON ? BUTTON_STONE : t;
+  isButtonWall(t) ? t ^ 1 : t === BUTTON_WOOD_ON ? BUTTON_WOOD : t === BUTTON_STONE_ON ? BUTTON_STONE : t;
 /** 灯 → 亮/灭（非灯返回自身）。 */
 export const lampOf = (t: number, lit: boolean): number =>
   isRedstoneLamp(t) ? (lit ? RS_LAMP_LIT : RS_LAMP) : t;

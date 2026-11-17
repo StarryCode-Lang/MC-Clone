@@ -21,6 +21,7 @@ import {
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndPortalTile, isChorusPlant, isEndStone, END_PORTAL_FRAME,
   isEndCrystal, isPurpur,
   BEEHIVE, isBeehive, isBanner, isStainedPane, GLASS_PANE, // R54 蜂巢 / R55 旗帜·染色玻璃板
+  isAttachVariant, attachFaceOf, attachVariantOn, isLever, isButton, // R57 拉杆/按钮附着变体（ext 858-887）
 } from './blocks';
 import { getBlock, setBlock, chunks } from './world';
 import { scene } from './render';
@@ -224,6 +225,44 @@ function stainedPaneGeo(t: number, x?: number, y?: number, z?: number): THREE.Bu
   return g;
 }
 
+/** R57 拉杆/按钮附着变体（ext 858-887）几何：基础 ID（地面附着）走 mesher 特判（u8 数据区），
+ *  墙面/天花板变体在此出盒（ext 旁表渲染模式）。附着面编码在方块 ID 内（attachFaceOf），
+ *  无需邻接判定（与旗帜/玻璃板的「读档重建无状态」不同——变体朝向随 chunkEdits 持久化）。
+ *  坐标约定：w 轴 = 支撑面法线（w=0 贴附支撑面，向格内增长），u 轴 = 侧墙竖轴 / 顶底面 x 轴，
+ *  v 轴 = 面内另一轴。尺寸对齐 mesher 基础件：底板 0.375×0.125×0.375、摇杆截面 1/8 长 5/16、
+ *  按钮 0.25 见方（按下 1/16 薄）。视觉边界：摇杆为直立贴墙/伸出近似，非官方斜杆——
+ *  boxGeo 只出轴对齐盒，斜杆需专用几何，留后续。 */
+const ATTACH_VARIANT_GEOS = new Map<number, THREE.BufferGeometry>();
+function attachBox(face: number, u0: number, u1: number, v0: number, v1: number, w0: number, w1: number): BoxOpts {
+  if (face === 1) return { y0: 1 - w1, y1: 1 - w0, x0: u0, x1: u1, z0: v0, z1: v1 }; // 顶面悬挂（支撑在 y+1）
+  if (face === 2) return { x0: 1 - w1, x1: 1 - w0, y0: u0, y1: u1, z0: v0, z1: v1 }; // 支撑在 +x
+  if (face === 3) return { x0: w0, x1: w1, y0: u0, y1: u1, z0: v0, z1: v1 };         // 支撑在 -x
+  if (face === 4) return { z0: 1 - w1, z1: 1 - w0, x0: u0, x1: u1, y0: v0, y1: v1 }; // 支撑在 +z
+  return { z0: w0, z1: w1, x0: u0, x1: u1, y0: v0, y1: v1 };                          // 支撑在 -z
+}
+function attachVariantGeo(t: number): THREE.BufferGeometry | null {
+  const cached = ATTACH_VARIANT_GEOS.get(t);
+  if (cached) return cached;
+  const B = BLOCKS[t];
+  if (!B?.tiles) return null;
+  const face = attachFaceOf(t);
+  if (face < 1) return null;
+  const on = attachVariantOn(t);
+  const tiles = B.tiles as unknown as FaceTiles;
+  let g: THREE.BufferGeometry;
+  if (isLever(t)) {
+    const plate = boxGeo(tiles, attachBox(face, 0.3125, 0.6875, 0.3125, 0.6875, 0, 0.125));
+    // 摇杆：关 = 贴墙沿 u 轴（-u 侧，同 mesher 基础件左倾）；开 = 伸出垂直于支撑面（+u 侧）
+    const stick = boxGeo(tiles, attachBox(face, on ? 0.5625 : 0.3125, on ? 0.6875 : 0.4375, 0.4375, 0.5625, 0.125, 0.4375));
+    g = mergeGeos(plate, stick);
+  } else {
+    if (!isButton(t)) return null;
+    g = boxGeo(tiles, attachBox(face, 0.375, 0.625, 0.375, 0.625, 0, on ? 0.0625 : 0.125)); // 按钮按下变薄
+  }
+  ATTACH_VARIANT_GEOS.set(t, g);
+  return g;
+}
+
 /** R55 旗帜/玻璃板：挂靠轴向按四邻无状态判定所需的世界坐标（未传时用默认朝向）。 */
 function blockGeoFor(t: number, x?: number, y?: number, z?: number): THREE.BufferGeometry | null {
   if (isDaylightSensor(t)) return boxGeo([178, 179, 179, 179, 179, 179], { y0: 0, y1: 0.375 });
@@ -259,6 +298,9 @@ function blockGeoFor(t: number, x?: number, y?: number, z?: number): THREE.Buffe
   // R55 旗帜（ext 852/856/857）：杆 + 布两段盒体；挂靠方向按四邻实心墙无状态判定
   //（朝向不进方块 ID——号段不足，读档重建无状态，见 blocktables 号段注释）。
   if (isBanner(t)) return bannerGeo(t, x, y, z);
+  // R57 拉杆/按钮附着变体（ext 858-887）：底板 + 摇杆/按钮薄盒按编码面组装（面方向在方块 ID
+  // 内，无需邻接判定）。非实心薄片（不进 EXT_SOLID，同基础件「地面小件不碰撞」语义）。
+  if (isAttachVariant(t)) return attachVariantGeo(t);
   // R55 染色玻璃板（ext 850/853-855）：全高薄板（GLASS_PANE 607 同族薄片渲染），
   // 轴向按 x/z 邻接无状态判定（连接实心/同类板 → 沿该轴摊开，否则默认 x 轴）。
   if (isStainedPane(t)) return stainedPaneGeo(t, x, y, z);

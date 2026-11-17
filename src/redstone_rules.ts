@@ -17,8 +17,10 @@
  * 强度只在运行时 Map 里（重载后由网络重算恢复，与流体层级持久化的取舍不同，见日志边界）。
  *
  * 简化（文档化，与原版的已知差异）：
- *   - 线不做逐格朝向/形状（不区分十字、拐角、端点），统一渲染为顶面薄板；
- *   - 只支持「放在方块顶面」的元件，不支持贴墙拉杆/按钮/火把（官方可挂侧面）；
+ *   - 线不做逐格朝向/形状（不区分十字、拐角、端点），统一渲染为顶面薄板——R57 评估过连接形状
+ *     贴图变体：需图集新槽而 8×44=352 槽已被 R52 用尽，按任务预案跳过（见 atlas.ts R57 注释）；
+ *   - R57 起拉杆/按钮支持附着方向编码：地面附着 = 既有 u8 基础 ID，墙面/天花板 = ext 858-887
+ *     变体（setBlock 后处理钩子重编码，见 redstone.ts）；火把仍只支持站立式（官方可挂侧面）；
  *   - 不做原版的「弱充能/强充能」区分与方块间接充能（红石块、中继器、比较器均未实现）；
  *   - 网络重算范围 = 与被改动格连通的元件集合（上限 NET_LIMIT），不做跨区延迟调度。
  */
@@ -30,6 +32,8 @@ import {
   isComparator, comparatorDir, comparatorSubtract, comparatorId,
   isPlate, REDSTONE_BLOCK, OPAQUE,
   wireOfLevel,
+  SOLID, EXT_SOLID, // R57：支撑判定（u8 SOLID + ext 实心旁表方块）
+  isAttachVariant, attachFaceOf, // R57 附着方向编码（ext 858-887）
 } from './blocks';
 
 /** R47 QC（准连接性，官方 quasi-connectivity）：线在元件侧下一层（面邻 y-1）且线的指向包含
@@ -320,7 +324,9 @@ export interface AnalogResult { power: Map<number, number>; compOut: Map<number,
  *  其 6 邻的线全部注满 15（隔块传电），且 blockPowered 的消费者（活塞/发射器/漏斗/门）
  *  把「相邻强充能块」视为被供能。
  *  精确：压力板 ON → 下方块、红石块 → 6 邻、中继器/比较器正面（有朝向编码）；
- *  近似（边界）：拉杆/按钮无朝向编码 → 6 邻不透明块全部强充能（官方只附着一块）；
+ *  R57：拉杆/按钮强充能精确到**依附方块**（官方 powers the attached block）——基础 ID 语义 =
+ *  地面附着 → 只强充能下方方块（原 6 邻近似的精确化）；墙面/天花板 ext 变体（858-887）按
+ *  编码内的附着面指向支撑方块。
  *  火把为弱充能（官方）→ 不在此表（现况已等价：火把直接供能邻线、附着块不传线）；
  *  观察者/绊线钩无朝向编码 → 跳过（边界）；ext 方块不被强充能（官方活塞可，留后续）。 */
 export function stronglyPoweredBlocks(get: RsGet, cells: readonly RsCell[]): Set<number> {
@@ -340,10 +346,39 @@ export function stronglyPoweredBlocks(get: RsGet, cells: readonly RsCell[]): Set
     if (isPlate(c.t) && rsSourcePower(c.t) > 0) addNeighbors(c.x, c.y, c.z, 'below');
     // 红石块（官方 Block of Redstone：强充能全部 6 邻方块）
     else if (c.t === REDSTONE_BLOCK) addNeighbors(c.x, c.y, c.z);
-    // 拉杆/按钮（官方 Lever/Button：强充能附着方块；本项目无朝向编码 → 6 邻近似）
-    else if (rsSourcePower(c.t) > 0 && (isLever(c.t) || isButton(c.t))) addNeighbors(c.x, c.y, c.z);
+    // 拉杆/按钮（官方 Lever/Button：强充能**依附方块**）——R57 附着方向编码后精确化：
+    // ext 附着变体按编码面指向支撑方块；基础 ID = 地面附着语义 → 只强充能下方方块
+    //（原「无朝向编码 → 6 邻近似」随 R57 编码落地翻掉）。
+    else if (rsSourcePower(c.t) > 0 && (isLever(c.t) || isButton(c.t))) {
+      if (isAttachVariant(c.t)) {
+        const face = attachFaceOf(c.t);
+        const [dx, dy, dz] = face === 1 ? [0, 1, 0] : face === 2 ? [1, 0, 0]
+          : face === 3 ? [-1, 0, 0] : face === 4 ? [0, 0, 1] : [0, 0, -1];
+        if (opaqueAt(c.x + dx, c.y + dy, c.z + dz)) strong.add(rsKey(c.x + dx, c.y + dy, c.z + dz));
+      } else {
+        addNeighbors(c.x, c.y, c.z, 'below');
+      }
+    }
   }
   return strong;
+}
+
+/** R57 附着面放置判定（纯函数，redstone.ts 的 setBlock 后处理钩子调用）：基础拉杆/按钮落到
+ *  (x,y,z) 时按 6 邻支撑探测附着面。返回 0 = 保持基础 ID（地面附着 / 无支撑悬浮），1-5 =
+ *  ext 附着变体面（1=顶面悬挂 2=+x 3=-x 4=+z 5=-z）。
+ *  优先级：下方实心（地面，最常见路径）> 四侧墙（+x/-x/+z/-z）> 上方实心（悬挂）。
+ *  support 缺省 = u8 SOLID 表 + EXT_SOLID（ext 实心旁表方块同作支撑，与玩家碰撞语义一致）。 */
+export function attachFaceForPlacement(get: RsGet, x: number, y: number, z: number,
+  support?: (t: number) => boolean): number {
+  const solid: (t: number) => boolean = support
+    ?? ((t: number) => (t > 0 && t <= 255 && SOLID[t] === 1) || EXT_SOLID.has(t));
+  if (solid(get(x, y - 1, z))) return 0;
+  if (solid(get(x + 1, y, z))) return 2;
+  if (solid(get(x - 1, y, z))) return 3;
+  if (solid(get(x, y, z + 1))) return 4;
+  if (solid(get(x, y, z - 1))) return 5;
+  if (solid(get(x, y + 1, z))) return 1;
+  return 0;
 }
 /** 模拟强度全量计算：线 BFS + 比较器迭代注入（最多 MAX_PASSES 轮至收敛）。 */
 export function computeAnalog(get: RsGet, cells: readonly RsCell[], fill?: ComparatorFill | null, analog?: AnalogSource): AnalogResult {

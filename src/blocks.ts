@@ -47,6 +47,10 @@ import {
   ITEM_FRAME, NOTE_BLOCK, JUKEBOX, SNOW_LAYER,
   TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, isDoor, isIronDoor, doorIronPowered,
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
+  LEVER_WALL_BASE, BUTTON_WOOD_WALL_BASE, BUTTON_STONE_WALL_BASE, // R57 拉杆/按钮附着方向编码（ext 858-887）
+  isLeverWall, isButtonWall, isButtonWoodWall, isButtonStoneWall, isAttachVariant,
+  attachVariantId, attachFaceOf, attachVariantOn, attachFaceForDir,
+  isButtonWood, isButtonStone, isButtonWoodOn, isButtonStoneOn,
   isRedstoneWire, isRedstoneTorch, isLever, isButton, isRedstoneLamp, isRedstoneDetail, isRedstonePart,
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
   REDSTONE_BLOCK, REPEATER_BASE, REPEATER_END, isRepeater, repeaterDir, repeaterDelay, repeaterOn,
@@ -104,6 +108,10 @@ export {
   ITEM_FRAME, NOTE_BLOCK, JUKEBOX, SNOW_LAYER,
   TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, isDoor, isIronDoor, doorIronPowered,
   LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON,
+  LEVER_WALL_BASE, BUTTON_WOOD_WALL_BASE, BUTTON_STONE_WALL_BASE, // R57 拉杆/按钮附着方向编码（ext 858-887）
+  isLeverWall, isButtonWall, isButtonWoodWall, isButtonStoneWall, isAttachVariant,
+  attachVariantId, attachFaceOf, attachVariantOn, attachFaceForDir,
+  isButtonWood, isButtonStone, isButtonWoodOn, isButtonStoneOn,
   isRedstoneWire, isRedstoneTorch, isLever, isButton, isRedstoneLamp, isRedstoneDetail, isRedstonePart,
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
   REDSTONE_BLOCK, REPEATER_BASE, REPEATER_END, isRepeater, repeaterDir, repeaterDelay, repeaterOn,
@@ -1178,6 +1186,18 @@ BLOCKS[RED_STAINED_PANE] = { name: '红色染色玻璃板', en: 'Red Stained Gla
 BLOCKS[BLUE_STAINED_PANE] = { name: '蓝色染色玻璃板', en: 'Blue Stained Glass Pane', tiles: [232, 232, 232, 232, 232, 232], drop: BLUE_STAINED_PANE, hard: 0.3 };
 BLOCKS[YELLOW_STAINED_PANE] = { name: '黄色染色玻璃板', en: 'Yellow Stained Glass Pane', tiles: [225, 225, 225, 225, 225, 225], drop: YELLOW_STAINED_PANE, hard: 0.3 };
 BLOCKS[GREEN_STAINED_PANE] = { name: '绿色染色玻璃板', en: 'Green Stained Glass Pane', tiles: [234, 234, 234, 234, 234, 234], drop: GREEN_STAINED_PANE, hard: 0.3 };
+// R57 拉杆/按钮附着方向变体（ext 858-887，30 条）：墙面/天花板附着。图集 8×44=352 槽已被
+// R52 用尽——复用基础件贴图（拉杆 124 / 木按钮 125 / 石按钮 126），零新槽；几何在
+// redstone_ext.blockGeoFor 按附着面组装（ext 旁表出盒模式）。掉落统一为基础件（放置路径
+// setBlock 后处理钩子统一重编码附着面，见 redstone.ts notifyRedstone）；非实心薄片
+//（不进 EXT_SOLID，同基础件「地面小件不碰撞」语义）。
+for (let face = 1; face <= 5; face++) {
+  for (const on of [false, true]) {
+    BLOCKS[attachVariantId(LEVER_WALL_BASE, face, on)] = { name: '拉杆', en: 'Lever', tiles: [124, 124, 124, 124, 124, 124], drop: LEVER, hard: 0.5 };
+    BLOCKS[attachVariantId(BUTTON_WOOD_WALL_BASE, face, on)] = { name: '木制按钮', en: 'Wooden Button', tiles: [125, 125, 125, 125, 125, 125], drop: BUTTON_WOOD, hard: 0.5 };
+    BLOCKS[attachVariantId(BUTTON_STONE_WALL_BASE, face, on)] = { name: '石制按钮', en: 'Stone Button', tiles: [126, 126, 126, 126, 126, 126], drop: BUTTON_STONE, hard: 0.5 };
+  }
+}
 // R48 下界承载块换装：u8 号段已满，下界地形以 STONE(3) 承载网格/光照/碰撞语义
 // （worldgen.genNetherTerrain 落格 STONE）。下界会话把承载块的外观/名称/掉落换装为下界岩，
 // 使地表视觉与采集语义一致（挖出下界岩物品、放回 ext 842 同外观）。内核 UV 表在 loadKernel

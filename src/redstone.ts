@@ -4,9 +4,13 @@
  * 供 node 直跑的契约测试使用）；本文件只做世界读写、按钮计时与振荡节流。
  */
 import {
-  BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,
+  LEVER, BUTTON_WOOD, BUTTON_STONE,
   isRedstonePart, isLever, isButton, RS_LAMP_LIT, RS_LAMP, RS_TORCH, RS_TORCH_OFF, TNT, NOTE_BLOCK, DOOR_IRON_OPEN, rsSourcePower, OPAQUE,
   leverToggled, buttonPressed, buttonReleased,
+  // R57 附着方向编码（ext 858-887）：基础 ID 重编码 / 依附弹出 / 按钮计时与弹起按变体族判定
+  LEVER_WALL_BASE, BUTTON_WOOD_WALL_BASE, BUTTON_STONE_WALL_BASE,
+  isAttachVariant, attachVariantId, attachFaceOf, attachFaceForDir,
+  isButtonWood, isButtonWoodOn, isButtonStoneOn,
   isRepeater, repeaterDir, repeaterDelay, repeaterId, REPEATER_SECONDS_PER_TICK,
   isComparator, comparatorDir, comparatorSubtract, comparatorId,
   isChest, isFurnace, BREWING_STAND, maxStackFor, isFrame,
@@ -24,7 +28,7 @@ import { isPlate, platePressed } from './blocks';
 import {
   NEIGHBORS, NET_LIMIT, MAX_PASSES, CLOCK_GUARD_SECONDS, BUTTON_SECONDS_WOOD, BUTTON_SECONDS_STONE,
   rsKey, rsUnkey, collectNetwork, computeWirePower, computeAnalog, resolveStates, repeaterInputPowered,
-  comparatorBack, blockPowered,
+  comparatorBack, blockPowered, attachFaceForPlacement,
 } from './redstone_rules';
 import { chestContents, chestPartner } from './chest';
 import { frameContents } from './frames';
@@ -92,8 +96,49 @@ let containerPollT = 0;
 export const redstoneStats = { updates: 0, changes: 0, passes: 0, overflow: 0, oscillations: 0, burnouts: 0 };
 globalThis.__mcRedstone = redstoneStats;
 
+/* ============================================================
+   R57 拉杆/按钮附着方向编码（setBlock 后处理钩子）
+============================================================ */
+/** BUD 方块更新检测边界（R57 评估记录，按任务预案跳过）：notifyRedstone 对**任意**方块更新
+ *  事件已登记 6 邻全部红石元件（下方主分支），观察者（BUD 等价物，observer.ts 朝向侧表 +
+ *  OBSERVER_ON 输出）作为红石元件天然被覆盖——「特定位置注册 BUD 感知」的监听表在现有
+ *  消费者（活塞/发射器/漏斗/观察者均已走邻接更新路径）之外无注册方，新增 BUD_POWER 注册表
+ *  会是死代码。留待出现「非邻接/非红石元件的更新消费者」时再落地。 */
+/** ① 基础拉杆/按钮落格 → attachFaceForPlacement 探测附着面：非地面（face 0）→ 重编码为
+ *  ext 附着变体（墙面/天花板）。参照 R48 ignitePortal 的白名单外接线模式——interaction 的
+ *  放置闸门（红石元件仅顶面 hit.fy===1）不在 R57 文件白名单内，钩子对任何 setBlock 路径
+ *  生效（命令/后续交互层解锁墙面放置时无需再改本模块）。地面附着保持基础 ID（零迁移），
+ *  无支撑悬浮同样保持（边界：依附弹出只按变体面判定，悬浮基础件不弹）。 */
+let reencoding = false;
+function reencodeAttachment(x: number, y: number, z: number, t: number): void {
+  if (reencoding) return;
+  if (t !== LEVER && t !== BUTTON_WOOD && t !== BUTTON_STONE) return;
+  const face = attachFaceForPlacement(getBlock, x, y, z);
+  if (face === 0) return;
+  const base = t === LEVER ? LEVER_WALL_BASE : t === BUTTON_WOOD ? BUTTON_WOOD_WALL_BASE : BUTTON_STONE_WALL_BASE;
+  reencoding = true;
+  setBlock(x, y, z, attachVariantId(base, face, false));
+  reencoding = false;
+}
+/** ② 支撑被挖 → 附着在该格上的墙面/天花板变体连带消失。world.setBlock 的 u8 依附级联只查
+ *  「上方 isRedstoneDetail」（ext 变体数据区为 AIR 读不到，且变体挂在侧面/底面）——这里按
+ *  变体编码面反查补齐。地面附着的旧路径（基础 ID）由 world.setBlock 既有级联覆盖，不重复。 */
+function popDetachedVariants(x: number, y: number, z: number): void {
+  for (const [dx, dy, dz] of NEIGHBORS) {
+    const face = attachFaceForDir(-dx, -dy, -dz);
+    if (face === 0) continue; // -y 地面方向无变体（基础 ID 走 world.setBlock 级联）
+    const nx = x + dx, ny = y + dy, nz = z + dz;
+    const nt = getBlock(nx, ny, nz);
+    if (!isAttachVariant(nt) || attachFaceOf(nt) !== face) continue;
+    if (!isLever(nt) && !isButton(nt)) continue;
+    setBlock(nx, ny, nz, 0); // → 递归 notifyRedstone → 邻接网络重算
+  }
+}
+
 /** 世界改动钩子（world.setBlock 调用）：只登记红石相关格的网络重算。 */
 export function notifyRedstone(x: number, y: number, z: number, old: number, t: number): void {
+  reencodeAttachment(x, y, z, t); // R57 ①：基础拉杆/按钮按支撑面重编码（先于登记，变体格自登记）
+  if (t === 0) popDetachedVariants(x, y, z); // R57 ②：支撑破坏 → 附着变体连带消失
   if (!isRedstonePart(old) && !isRedstonePart(t)) {
     // 普通方块也可能改变邻近元件的依附/供电（例如挖掉线下面的方块）——登记 6 邻
     for (const [dx, dy, dz] of NEIGHBORS) {
@@ -193,7 +238,7 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
       const cells = collectNetwork(getBlock, sx, sy, sz);
       if (!cells.length) break;
       const { power, compOut, strong } = computeAnalog(getBlock, cells, containerFillAt, analogSource);
-      lastCells = cells; lastPower = power; lastCompOut = compOut; lastStrong = strong;
+      lastCells = cells; lastPower = power; lastCompOut = compOut; lastStrong = strong;
       // 背面是可读容器的比较器 → 登记轮询（容器内容变化无方块更新事件）
       for (const c of cells) {
         if (!isComparator(c.t)) continue;
@@ -201,10 +246,10 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
         if (containerFillAt(bx, by, bz) >= 0) containerComparators.add(c.k);
       }
       const changes = resolveStates(getBlock, cells, power, compOut, strong);
-      // 按下中的按钮登记计时（含读档后恢复的按下态：无计时则补满）
+      // 按下中的按钮登记计时（含读档后恢复的按下态：无计时则补满；R57 起含附着变体）
       for (const c of cells) {
-        if (c.t === BUTTON_WOOD_ON) { if (!buttonTimers.has(c.k)) buttonTimers.set(c.k, BUTTON_SECONDS_WOOD); }
-        else if (c.t === BUTTON_STONE_ON) { if (!buttonTimers.has(c.k)) buttonTimers.set(c.k, BUTTON_SECONDS_STONE); }
+        if (isButtonWoodOn(c.t)) { if (!buttonTimers.has(c.k)) buttonTimers.set(c.k, BUTTON_SECONDS_WOOD); }
+        else if (isButtonStoneOn(c.t)) { if (!buttonTimers.has(c.k)) buttonTimers.set(c.k, BUTTON_SECONDS_STONE); }
         else if (buttonTimers.has(c.k)) buttonTimers.delete(c.k);
       }
       if (!changes.length) break;
@@ -347,7 +392,7 @@ export function updateRedstone(dt: number): void {
       buttonTimers.delete(k);
       const [x, y, z] = rsUnkey(k);
       const t = getBlock(x, y, z);
-      if (t === BUTTON_WOOD_ON || t === BUTTON_STONE_ON) setBlock(x, y, z, buttonReleased(t));
+      if (isButton(t)) setBlock(x, y, z, buttonReleased(t)); // R57：附着变体同族翻转
     }
   }
   if (clockGuard > 0) { clockGuard = Math.max(0, clockGuard - dt); return; } // 振荡节流（红石刻）
@@ -382,7 +427,7 @@ export function pressButton(x: number, y: number, z: number): boolean {
   const next = buttonPressed(t);
   if (next === t) return false;
   setBlock(x, y, z, next);
-  buttonTimers.set(rsKey(x, y, z), t === BUTTON_WOOD ? BUTTON_SECONDS_WOOD : BUTTON_SECONDS_STONE);
+  buttonTimers.set(rsKey(x, y, z), isButtonWood(t) ? BUTTON_SECONDS_WOOD : BUTTON_SECONDS_STONE); // R57：附着变体按族计时
   pending.add(rsKey(x, y, z));
   return true;
 }

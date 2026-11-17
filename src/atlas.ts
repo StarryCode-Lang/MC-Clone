@@ -1102,6 +1102,11 @@ export const tileAvg: number[] = []; // average color per tile for particles
     const node = y % 6 === 0 ? 1.12 : 1;
     return cl2([148, 116, 172], n * fiber * node);
   });
+  // R57 拉杆/按钮附着方向变体（ext 858-887）：图集 8×44=352 槽已被 R52 用尽（349-351 为
+  // 最后三槽）——三处同步的 atlas 侧按换装先例（R53 水晶/紫珀、R54 蜂巢、R55 旗帜）复用
+  // 基础件贴图（拉杆 124 / 木按钮 125 / 石按钮 126），零新槽；附着几何由 redstone_ext
+  // .blockGeoFor 按面组装，贴图槽位不变。红石线连接形状贴图（十字/直线/转角变体）同理
+  // 无空闲槽，按任务预案跳过（见 redstone_rules.ts 简化边界注释）。
   // R48 下界承载块换装（blocks.ts 对 BLOCKS[STONE] 的下界覆盖配套）：
   // 下界会话挖掘承载块（STONE=3）的粒子取色跟随下界岩贴图。
   if (NETHER_WORLD) tileAvg[3] = tileAvg[346];
