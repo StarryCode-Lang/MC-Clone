@@ -46,6 +46,7 @@ const parallelSteps = [
   ['R58 繁殖深化/动物 AI 契约（冷却/汇合/幼崽跟随/羊吃草/鸡下蛋/panic）', 'node', ['test/contracts/batch_r58.ts']],
   ['R59 建筑装饰 III 契约（楼梯/台阶/墙 号段/tiles 复用/EXT_SOLID/blockGeoFor 多盒/朝向侧表）', 'node', ['test/contracts/r59_deco.ts']],
   ['R60 环境氛围契约（巨构音色/粒子色/雷声延迟/室内雨声）', 'node', ['test/contracts/r60_ambient.ts']],
+  ['R61 建筑装饰 IV 契约（染色陶瓦三形/玻璃板扩展 号段/tiles 复用/EXT_SOLID/blockGeoFor/挑战光柱）', 'node', ['test/contracts/r61_deco2.ts']],
   ['R51 锻造台契约（升级映射/耐久附魔继承/残骸直炼）', 'node', ['test/contracts/smithing.ts']],
   ['附魔深测契约（Day3）', 'node', ['test/contracts/enchant_deep.ts']],
   ['合成网格契约（Day4）', 'node', ['test/contracts/crafting_grid.ts']],

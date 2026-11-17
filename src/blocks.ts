@@ -42,7 +42,11 @@ import {
   BANNER_BLUE, BANNER_WHITE, isBeehive, isBanner, isStainedPane, // R54+R55 农业自动化/建筑装饰
   STAIRS_STONE_BRICKS, SLAB_STONE_BRICKS, WALL_STONE_BRICKS, STAIRS_SANDSTONE, SLAB_SANDSTONE, WALL_SANDSTONE,
   STAIRS_BRICKS, SLAB_BRICKS, WALL_BRICKS, STAIRS_QUARTZ, SLAB_QUARTZ, WALL_QUARTZ, // R59 楼梯/台阶/墙
-  isStairBlock, isSlabBlock, isWallBlock, isDecoShape, DECO_SHAPE_IDS, // R59 三形判别
+  STAIRS_WHITE_TERRACOTTA, SLAB_WHITE_TERRACOTTA, WALL_WHITE_TERRACOTTA, STAIRS_ORANGE_TERRACOTTA, SLAB_ORANGE_TERRACOTTA, WALL_ORANGE_TERRACOTTA,
+  STAIRS_RED_TERRACOTTA, SLAB_RED_TERRACOTTA, WALL_RED_TERRACOTTA, STAIRS_BLACK_TERRACOTTA, SLAB_BLACK_TERRACOTTA, WALL_BLACK_TERRACOTTA,
+  STAIRS_CYAN_TERRACOTTA, SLAB_CYAN_TERRACOTTA, WALL_CYAN_TERRACOTTA, // R61 染色陶瓦楼梯/台阶/墙 ×5 主色
+  MAGENTA_STAINED_PANE, LIME_STAINED_PANE, PINK_STAINED_PANE, GRAY_STAINED_PANE, LIGHT_GRAY_STAINED_PANE, BROWN_STAINED_PANE, // R61 染色玻璃板扩展
+  isStairBlock, isSlabBlock, isWallBlock, isDecoShape, DECO_SHAPE_IDS, // R59/R61 三形判别
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -107,7 +111,11 @@ export {
   BANNER_BLUE, BANNER_WHITE, isBeehive, isBanner, isStainedPane, // R54+R55 农业自动化/建筑装饰
   STAIRS_STONE_BRICKS, SLAB_STONE_BRICKS, WALL_STONE_BRICKS, STAIRS_SANDSTONE, SLAB_SANDSTONE, WALL_SANDSTONE,
   STAIRS_BRICKS, SLAB_BRICKS, WALL_BRICKS, STAIRS_QUARTZ, SLAB_QUARTZ, WALL_QUARTZ, // R59 楼梯/台阶/墙
-  isStairBlock, isSlabBlock, isWallBlock, isDecoShape, DECO_SHAPE_IDS, // R59 三形判别
+  STAIRS_WHITE_TERRACOTTA, SLAB_WHITE_TERRACOTTA, WALL_WHITE_TERRACOTTA, STAIRS_ORANGE_TERRACOTTA, SLAB_ORANGE_TERRACOTTA, WALL_ORANGE_TERRACOTTA,
+  STAIRS_RED_TERRACOTTA, SLAB_RED_TERRACOTTA, WALL_RED_TERRACOTTA, STAIRS_BLACK_TERRACOTTA, SLAB_BLACK_TERRACOTTA, WALL_BLACK_TERRACOTTA,
+  STAIRS_CYAN_TERRACOTTA, SLAB_CYAN_TERRACOTTA, WALL_CYAN_TERRACOTTA, // R61 染色陶瓦楼梯/台阶/墙 ×5 主色
+  MAGENTA_STAINED_PANE, LIME_STAINED_PANE, PINK_STAINED_PANE, GRAY_STAINED_PANE, LIGHT_GRAY_STAINED_PANE, BROWN_STAINED_PANE, // R61 染色玻璃板扩展
+  isStairBlock, isSlabBlock, isWallBlock, isDecoShape, DECO_SHAPE_IDS, // R59/R61 三形判别
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -1227,6 +1235,40 @@ const DECO_SHAPE_TILES: ReadonlyArray<readonly [number, string, string, readonly
 for (const [id, name, en, tiles, hard] of DECO_SHAPE_TILES) {
   BLOCKS[id] = { name, en, tiles: [...tiles], drop: id, hard };
 }
+// R61 建筑装饰 IV（ext 900-920）：染色陶瓦楼梯/台阶/墙 ×5 主色 + 染色玻璃板新 6 色。
+// 图集 8×44=352 槽已被 R52 用尽——tile 全复用（换装模式，R53/R54/R55/R59 先例）：
+//   陶瓦系走 R39 染色陶瓦段 189-204（白 189 / 橙 190 / 青 198 / 红 203 / 黑 204，全 faces 单 tile），
+//   玻璃板走 R39b 染色玻璃段 221-236（品红 223 / 黄绿 226 / 粉 227 / 灰 228 / 淡灰 229 / 棕 233）。
+// 三形几何沿用 R59 blockGeoFor 出盒模式（isDecoShape 谓词扩展，零新增几何代码）；玻璃板
+// 非实心薄片不碰撞（isStainedPane 谓词扩展，同 R55 四主色板边界）。硬度对齐母块
+//（染色陶瓦 1.25 / 玻璃板 0.3，同 R55 玻璃板）。
+const sixTile61 = (t: number): number[] => [t, t, t, t, t, t];
+const DYE_TERRACOTTA_SHAPE_TILES: ReadonlyArray<readonly [number, string, string, readonly number[], number]> = [
+  [STAIRS_WHITE_TERRACOTTA, '白色染色陶瓦楼梯', 'White Terracotta Stairs', sixTile61(189), 1.25],
+  [SLAB_WHITE_TERRACOTTA, '白色染色陶瓦台阶', 'White Terracotta Slab', sixTile61(189), 1.25],
+  [WALL_WHITE_TERRACOTTA, '白色染色陶瓦墙', 'White Terracotta Wall', sixTile61(189), 1.25],
+  [STAIRS_ORANGE_TERRACOTTA, '橙色染色陶瓦楼梯', 'Orange Terracotta Stairs', sixTile61(190), 1.25],
+  [SLAB_ORANGE_TERRACOTTA, '橙色染色陶瓦台阶', 'Orange Terracotta Slab', sixTile61(190), 1.25],
+  [WALL_ORANGE_TERRACOTTA, '橙色染色陶瓦墙', 'Orange Terracotta Wall', sixTile61(190), 1.25],
+  [STAIRS_RED_TERRACOTTA, '红色染色陶瓦楼梯', 'Red Terracotta Stairs', sixTile61(203), 1.25],
+  [SLAB_RED_TERRACOTTA, '红色染色陶瓦台阶', 'Red Terracotta Slab', sixTile61(203), 1.25],
+  [WALL_RED_TERRACOTTA, '红色染色陶瓦墙', 'Red Terracotta Wall', sixTile61(203), 1.25],
+  [STAIRS_BLACK_TERRACOTTA, '黑色染色陶瓦楼梯', 'Black Terracotta Stairs', sixTile61(204), 1.25],
+  [SLAB_BLACK_TERRACOTTA, '黑色染色陶瓦台阶', 'Black Terracotta Slab', sixTile61(204), 1.25],
+  [WALL_BLACK_TERRACOTTA, '黑色染色陶瓦墙', 'Black Terracotta Wall', sixTile61(204), 1.25],
+  [STAIRS_CYAN_TERRACOTTA, '青色染色陶瓦楼梯', 'Cyan Terracotta Stairs', sixTile61(198), 1.25],
+  [SLAB_CYAN_TERRACOTTA, '青色染色陶瓦台阶', 'Cyan Terracotta Slab', sixTile61(198), 1.25],
+  [WALL_CYAN_TERRACOTTA, '青色染色陶瓦墙', 'Cyan Terracotta Wall', sixTile61(198), 1.25],
+];
+for (const [id, name, en, tiles, hard] of DYE_TERRACOTTA_SHAPE_TILES) {
+  BLOCKS[id] = { name, en, tiles: [...tiles], drop: id, hard };
+}
+BLOCKS[MAGENTA_STAINED_PANE] = { name: '品红色染色玻璃板', en: 'Magenta Stained Glass Pane', tiles: sixTile61(223), drop: MAGENTA_STAINED_PANE, hard: 0.3 };
+BLOCKS[LIME_STAINED_PANE] = { name: '黄绿色染色玻璃板', en: 'Lime Stained Glass Pane', tiles: sixTile61(226), drop: LIME_STAINED_PANE, hard: 0.3 };
+BLOCKS[PINK_STAINED_PANE] = { name: '粉红色染色玻璃板', en: 'Pink Stained Glass Pane', tiles: sixTile61(227), drop: PINK_STAINED_PANE, hard: 0.3 };
+BLOCKS[GRAY_STAINED_PANE] = { name: '灰色染色玻璃板', en: 'Gray Stained Glass Pane', tiles: sixTile61(228), drop: GRAY_STAINED_PANE, hard: 0.3 };
+BLOCKS[LIGHT_GRAY_STAINED_PANE] = { name: '淡灰色染色玻璃板', en: 'Light Gray Stained Glass Pane', tiles: sixTile61(229), drop: LIGHT_GRAY_STAINED_PANE, hard: 0.3 };
+BLOCKS[BROWN_STAINED_PANE] = { name: '棕色染色玻璃板', en: 'Brown Stained Glass Pane', tiles: sixTile61(233), drop: BROWN_STAINED_PANE, hard: 0.3 };
 // R48 下界承载块换装：u8 号段已满，下界地形以 STONE(3) 承载网格/光照/碰撞语义
 // （worldgen.genNetherTerrain 落格 STONE）。下界会话把承载块的外观/名称/掉落换装为下界岩，
 // 使地表视觉与采集语义一致（挖出下界岩物品、放回 ext 842 同外观）。内核 UV 表在 loadKernel

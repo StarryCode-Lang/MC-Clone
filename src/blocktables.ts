@@ -365,7 +365,9 @@ export const BANNER_BLUE = 856, BANNER_WHITE = 857;
 export const isBeehive = (t: number): boolean => t === BEEHIVE;
 export const isBanner = (t: number): boolean => t === BANNER_RED || t === BANNER_BLUE || t === BANNER_WHITE;
 export const isStainedPane = (t: number): boolean =>
-  t === RED_STAINED_PANE || t === BLUE_STAINED_PANE || t === YELLOW_STAINED_PANE || t === GREEN_STAINED_PANE;
+  t === RED_STAINED_PANE || t === BLUE_STAINED_PANE || t === YELLOW_STAINED_PANE || t === GREEN_STAINED_PANE
+  || t === MAGENTA_STAINED_PANE || t === LIME_STAINED_PANE || t === PINK_STAINED_PANE
+  || t === GRAY_STAINED_PANE || t === LIGHT_GRAY_STAINED_PANE || t === BROWN_STAINED_PANE; // R61 扩 6 新色
 /* R59（2026-11-18）建筑装饰 III：楼梯/台阶/墙 —— ext 段 888-899（4 材质 × 3 形 = 12 块）。
  * 号段核对：888-899 空闲（R57 注释「888-899 留空」顺延取用；858-887 拉杆/按钮附着变体之后），
  * 全量 grep src 无 888-899 条目；900+ 留给后续。
@@ -389,23 +391,59 @@ export const STAIRS_STONE_BRICKS = 888, SLAB_STONE_BRICKS = 889, WALL_STONE_BRIC
 export const STAIRS_SANDSTONE = 891, SLAB_SANDSTONE = 892, WALL_SANDSTONE = 893;
 export const STAIRS_BRICKS = 894, SLAB_BRICKS = 895, WALL_BRICKS = 896;
 export const STAIRS_QUARTZ = 897, SLAB_QUARTZ = 898, WALL_QUARTZ = 899;
-/** R59 楼梯四族（888/891/894/897）。 */
+/** R59 楼梯四族（888/891/894/897）+ R61 染色陶瓦楼梯五色（900/903/906/909/912）。 */
 export const isStairBlock = (t: number): boolean =>
-  t === STAIRS_STONE_BRICKS || t === STAIRS_SANDSTONE || t === STAIRS_BRICKS || t === STAIRS_QUARTZ;
-/** R59 台阶四族（889/892/895/898）——半格顶面（EXT_TOP_HEIGHTS 0.5）。 */
+  t === STAIRS_STONE_BRICKS || t === STAIRS_SANDSTONE || t === STAIRS_BRICKS || t === STAIRS_QUARTZ
+  || STAIRS_TERRACOTTA_IDS.includes(t);
+/** R59 台阶四族（889/892/895/898）+ R61 染色陶瓦台阶五色（901/904/907/910/913）——半格顶面（EXT_TOP_HEIGHTS 0.5）。 */
 export const isSlabBlock = (t: number): boolean =>
-  t === SLAB_STONE_BRICKS || t === SLAB_SANDSTONE || t === SLAB_BRICKS || t === SLAB_QUARTZ;
-/** R59 墙四族（890/893/896/899）——整格实心。 */
+  t === SLAB_STONE_BRICKS || t === SLAB_SANDSTONE || t === SLAB_BRICKS || t === SLAB_QUARTZ
+  || SLAB_TERRACOTTA_IDS.includes(t);
+/** R59 墙四族（890/893/896/899）+ R61 染色陶瓦墙五色（902/905/908/911/914）——整格实心。 */
 export const isWallBlock = (t: number): boolean =>
-  t === WALL_STONE_BRICKS || t === WALL_SANDSTONE || t === WALL_BRICKS || t === WALL_QUARTZ;
+  t === WALL_STONE_BRICKS || t === WALL_SANDSTONE || t === WALL_BRICKS || t === WALL_QUARTZ
+  || WALL_TERRACOTTA_IDS.includes(t);
 /** R59 楼梯/台阶/墙三形任一（blockGeoFor 分派 + EXT_SOLID 收录共用）。 */
 export const isDecoShape = (t: number): boolean => isStairBlock(t) || isSlabBlock(t) || isWallBlock(t);
-/** R59 全部 12 块（EXT_SOLID 展开 + 契约遍历共用）。 */
+/* R61（2026-11-18）建筑装饰 IV：染色陶瓦楼梯/台阶/墙 ×5 主色 + 染色玻璃板扩展 ×6 新色
+ * —— ext 段 900-920（15 + 6 = 21 块）。
+ * 号段核对：900-950 空闲（R59 注释「900+ 留给后续」；全量 grep src 无 900-920 方块/物品条目
+ * —— atlas/audio/fx 等处的 900+ 字面量均为纹理噪声种子/音频频率，非方块 ID）。
+ * 图集 8×44=352 槽已被 R52 用尽——全部 tile 复用既有槽（换装模式，R53/R54/R55/R59 先例）：
+ *   染色陶瓦三形 ×5 主色（白/橙/红/黑/青）：tile 复用 R39 染色陶瓦段 189-204（白 189 /
+ *     橙 190 / 青 198 / 红 203 / 黑 204，母块全 faces 单 tile）；硬度对齐母块 1.25。
+ *   染色玻璃板新 6 色（品红/黄绿/粉/灰/淡灰/棕）：tile 复用 R39b 染色玻璃段 221-236
+ *     （品红 223 / 黄绿 226 / 粉 227 / 灰 228 / 淡灰 229 / 棕 233）；非实心薄片不碰撞
+ *     （同 R55 四主色板 / GLASS_PANE 607「薄片不碰撞」边界），hard 0.3。
+ * 形状与渲染：三阶楼梯（朝向侧表）/ 半格台阶（EXT_TOP_HEIGHTS 0.5）/ 凸柱墙——全部沿用
+ *   R59 的 redstone_ext.blockGeoFor 出盒模式（isDecoShape 谓词扩展，几何代码零新增）；
+ *   玻璃板走 R55 stainedPaneGeo（isStainedPane 谓词扩展，全高薄板 + 轴向邻接判定）。 */
+export const STAIRS_WHITE_TERRACOTTA = 900, SLAB_WHITE_TERRACOTTA = 901, WALL_WHITE_TERRACOTTA = 902;
+export const STAIRS_ORANGE_TERRACOTTA = 903, SLAB_ORANGE_TERRACOTTA = 904, WALL_ORANGE_TERRACOTTA = 905;
+export const STAIRS_RED_TERRACOTTA = 906, SLAB_RED_TERRACOTTA = 907, WALL_RED_TERRACOTTA = 908;
+export const STAIRS_BLACK_TERRACOTTA = 909, SLAB_BLACK_TERRACOTTA = 910, WALL_BLACK_TERRACOTTA = 911;
+export const STAIRS_CYAN_TERRACOTTA = 912, SLAB_CYAN_TERRACOTTA = 913, WALL_CYAN_TERRACOTTA = 914;
+export const MAGENTA_STAINED_PANE = 915, LIME_STAINED_PANE = 916, PINK_STAINED_PANE = 917;
+export const GRAY_STAINED_PANE = 918, LIGHT_GRAY_STAINED_PANE = 919, BROWN_STAINED_PANE = 920;
+/** R61 染色陶瓦楼梯五色（900/903/906/909/912）。 */
+export const STAIRS_TERRACOTTA_IDS: readonly number[] = [
+  STAIRS_WHITE_TERRACOTTA, STAIRS_ORANGE_TERRACOTTA, STAIRS_RED_TERRACOTTA, STAIRS_BLACK_TERRACOTTA, STAIRS_CYAN_TERRACOTTA,
+];
+/** R61 染色陶瓦台阶五色（901/904/907/910/913）——半格顶面（EXT_TOP_HEIGHTS 0.5）。 */
+export const SLAB_TERRACOTTA_IDS: readonly number[] = [
+  SLAB_WHITE_TERRACOTTA, SLAB_ORANGE_TERRACOTTA, SLAB_RED_TERRACOTTA, SLAB_BLACK_TERRACOTTA, SLAB_CYAN_TERRACOTTA,
+];
+/** R61 染色陶瓦墙五色（902/905/908/911/914）。 */
+export const WALL_TERRACOTTA_IDS: readonly number[] = [
+  WALL_WHITE_TERRACOTTA, WALL_ORANGE_TERRACOTTA, WALL_RED_TERRACOTTA, WALL_BLACK_TERRACOTTA, WALL_CYAN_TERRACOTTA,
+];
+/** R59 全部 12 块 + R61 染色陶瓦三形 15 块（EXT_SOLID 展开 + 契约遍历共用）。 */
 export const DECO_SHAPE_IDS: readonly number[] = [
   STAIRS_STONE_BRICKS, SLAB_STONE_BRICKS, WALL_STONE_BRICKS,
   STAIRS_SANDSTONE, SLAB_SANDSTONE, WALL_SANDSTONE,
   STAIRS_BRICKS, SLAB_BRICKS, WALL_BRICKS,
   STAIRS_QUARTZ, SLAB_QUARTZ, WALL_QUARTZ,
+  ...STAIRS_TERRACOTTA_IDS, ...SLAB_TERRACOTTA_IDS, ...WALL_TERRACOTTA_IDS,
 ];
 /** R39 带釉陶瓦 717-732（官方：相邻粘性块移动时被忽略）。
  * 与 wonder_r39_fam_terracotta.ts 的 GLAZED_BASE 同源；契约断言两处一致，避免号段漂移。 */
@@ -481,6 +519,7 @@ export const EXT_TOP_HEIGHTS: ReadonlyMap<number, number> = new Map([
   [DAYLIGHT_SENSOR, 0.375], [DAYLIGHT_SENSOR_ON, 0.375],
   [DAYLIGHT_SENSOR_INV, 0.375], [DAYLIGHT_SENSOR_INV_ON, 0.375],
   [SLAB_STONE_BRICKS, 0.5], [SLAB_SANDSTONE, 0.5], [SLAB_BRICKS, 0.5], [SLAB_QUARTZ, 0.5], // R59 台阶半格
+  ...SLAB_TERRACOTTA_IDS.map(t => [t, 0.5] as const), // R61 染色陶瓦台阶半格（901/904/907/910/913）
 ]);
 /** 任意轨道（铁轨/充能铁轨/探测铁轨，含通断与形状）。 */
 export const isRailFamily = (t: number): boolean => t >= 590 && t <= 603;

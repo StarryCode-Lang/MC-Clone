@@ -110,6 +110,39 @@ const defs: WonderDefinition[] = [
   { kind: 'orbital', cell: 512, center: orbitalCenter, radius: 180, lift: 0, span: 30, color: 0xa0c8ff , shards: [[12, 150, 14]], shardColor: 0xbcdcff },
   { kind: 'inverted', cell: 512, center: invertedCenter, radius: 54, lift: -40, span: 180, color: 0xc0a8ff , shards: [[60, 36, 10], [-80, 30, 8]], shardColor: 0xd4c0ff },
 ];
+/* —— R61 environment challenge：挑战光柱（地标中心垂直光柱粒子束）——
+ * 每座入表巨构一根半透明 additive 光柱（THREE.CylinderGeometry 开口圆台，上端无盖），
+ * 颜色取该巨构 defs.color（与粒子色同源），高度按 5 档挑战梯度（32/48/64/80/96）。
+ * 光柱在 updateWonderFx 每帧自旋 + 呼吸闪烁（additive 半透明，reducedMotion 静止定亮）；
+ * 候选与 mote 锚点同源（rebuildMotes 的 candidates，取最近 ≤6 根），无二次扫格。
+ * 10 座先做（余 18 座按后续批次扩展）：入表 kind → 高度档序号（0-4）。 */
+export const CHALLENGE_PILLAR_HEIGHTS: readonly number[] = [32, 48, 64, 80, 96];
+const CHALLENGE_PILLAR_TIERS: Record<string, number> = {
+  citadel: 4, colossus: 1, wonder: 2, crystal: 3, ziggurat: 1,
+  giza: 2, babel: 4, lighthouse: 0, megatower: 3, inverted: 0,
+};
+/** 挑战光柱定义快照（契约/调试用）：kind / 高度 / 颜色（= defs.color 粒子色同源）。 */
+export function challengePillarDef(kind: string): { kind: string; h: number; color: number } | undefined {
+  const tier = CHALLENGE_PILLAR_TIERS[kind];
+  const d = tier === undefined ? undefined : defs.find(x => x.kind === kind);
+  return d ? { kind, h: CHALLENGE_PILLAR_HEIGHTS[tier], color: d.color } : undefined;
+}
+/** 全部入表巨构 kind（契约/调试用）。 */
+export function challengePillarKinds(): string[] { return Object.keys(CHALLENGE_PILLAR_TIERS); }
+
+interface PillarBeam { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; x: number; z: number; y0: number; h: number; phase: number; spin: number }
+const pillars: PillarBeam[] = [];
+const PILLAR_GEO_CACHE = new Map<number, THREE.CylinderGeometry>();
+/** 光柱几何（按高度档缓存共享；开口圆台 12 段，底部略宽的粒子束轮廓）。 */
+function pillarGeo(h: number): THREE.CylinderGeometry {
+  let g = PILLAR_GEO_CACHE.get(h);
+  if (!g) { g = new THREE.CylinderGeometry(0.55, 0.7, h, 12, 1, true); PILLAR_GEO_CACHE.set(h, g); }
+  return g;
+}
+/** 挑战光柱运行时快照（契约/调试用）：活跃光柱的位置/高度/自旋角/透明度。 */
+export function challengePillarState(): Array<{ x: number; z: number; h: number; rotY: number; opacity: number }> {
+  return pillars.map(p => ({ x: p.x, z: p.z, h: p.h, rotY: p.mesh.rotation.y, opacity: p.mat.opacity }));
+}
 let anchorX = Infinity;
 let anchorZ = Infinity;
 let closestWonder: { kind: string; d2: number } | null = null; // R28 邻近成就用
@@ -180,6 +213,32 @@ function rebuildMotes() {
       }
     }
   }
+  // R61：挑战光柱重建（入表 kind 的候选取最近 ≤6 根——与 mote 锚点 slice(0,6) 同上限；
+  // 光柱颜色与 defs.color 粒子色同源，高度按 5 档挑战梯度，锚点基高口径同 mote baseY）。
+  for (const p of pillars) { scene.remove(p.mesh); p.mat.dispose(); }
+  pillars.length = 0;
+  for (const a of candidates) {
+    if (pillars.length >= 6) break;
+    const tier = CHALLENGE_PILLAR_TIERS[a.kind];
+    if (tier === undefined) continue;
+    const h = CHALLENGE_PILLAR_HEIGHTS[tier];
+    const mat = new THREE.MeshBasicMaterial({
+      color: a.color, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending,
+      depthWrite: false, fog: true, side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(pillarGeo(h), mat);
+    const y0 = a.y ?? a.topY ?? a.h ?? 40;
+    mesh.position.set(a.x, y0 + h / 2, a.z);
+    mesh.renderOrder = 3;
+    mesh.frustumCulled = false;
+    mesh.visible = FANTASY_WORLD;
+    scene.add(mesh);
+    pillars.push({
+      mesh, mat, x: a.x, z: a.z, y0, h,
+      phase: hash2(a.x | 0, a.z | 0, 0x61a1) * Math.PI * 2,
+      spin: 0.5 + hash2(a.x | 0, a.z | 0, 0x2b7d) * 0.5,
+    });
+  }
   geometry.setDrawRange(0, cursor);
   geometry.attributes.color.needsUpdate = true;
 }
@@ -213,6 +272,11 @@ export function updateWonderFx(now: number) {
   }
   geometry.attributes.color.needsUpdate = colorDirty;
   material.opacity = still ? 0.5 : 0.66 + Math.sin(now * 1.3) * 0.06;
+  // R61：挑战光柱自旋 + 呼吸闪烁（additive 半透明；reducedMotion 静止定亮）
+  for (const p of pillars) {
+    p.mesh.rotation.y = still ? 0 : now * p.spin;
+    p.mat.opacity = still ? 0.26 : 0.22 + 0.14 * Math.sin(now * 2.2 + p.phase);
+  }
   updateWonderDrone();
 }
 
