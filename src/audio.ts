@@ -249,10 +249,15 @@ export function sndFurnaceCrackle(level: number) {
 
 /* —— 雨声环境音 ——
  * 官方 weather.rain 音量 0.2、16 格内可听；头顶有方块时改用更轻更闷的 weather.rain.above（0.1）。
- * 首次需要时创建循环噪声，之后只改增益与低通频率（无稳态分配）。 */
+ * 首次需要时创建循环噪声，之后只改增益与低通频率（无稳态分配）。
+ * R60：室内（columnTopAt 覆盖，调用方传 muffled=true）雨声 gain 降 60%（官方雨在室内变闷）——
+ * 增益衰减收进本函数，调用方只传原始降雨强度与遮挡标志。 */
 let rainSrc: AudioBufferSourceNode | null = null;
 let rainGainNode: GainNode | null = null;
 let rainLPF: BiquadFilterNode | null = null;
+/** 室内雨声增益系数：sheltered（头顶有遮挡）×0.4（降 60%），露天 ×1 */
+export const INDOOR_RAIN_GAIN = 0.4;
+export function rainIndoorGain(sheltered: boolean): number { return sheltered ? INDOOR_RAIN_GAIN : 1; }
 export function setRainAmbient(level: number, muffled: boolean) {
   const context = AC, master = sndMaster;
   if (!context || !master) return;
@@ -269,9 +274,37 @@ export function setRainAmbient(level: number, muffled: boolean) {
     } catch (e) { return; }
   }
   if (!rainGainNode || !rainLPF) return;
-  const target = Math.min(0.2, Math.max(0, level) * 0.16);
+  const target = Math.min(0.2, Math.max(0, level) * 0.16 * rainIndoorGain(muffled));
   rainGainNode.gain.setTargetAtTime(target, context.currentTime, 0.25);
   rainLPF.frequency.setTargetAtTime(muffled ? 700 : 3200, context.currentTime, 0.2);
+}
+
+/* —— R60 雷声距离延迟 ——
+ * 闪电（光速）即时可见，雷声按声速传播：delay = dist / 340 秒——先见光、后闻声。
+ * lightning.ts 的即时雷鸣承担贴身落雷（官方 16 格衰减距离内），本模块的回声层只补远场：
+ * 落雷 16 格外开始出现随距离延迟到达的隆隆回声，96 格外不可闻。 */
+export const SOUND_SPEED = 340; // 声速（格/秒）
+export const THUNDER_ECHO_NEAR = 16; // 即时雷鸣覆盖半径（格）
+export const THUNDER_ECHO_FAR = 96;  // 回声可闻上限（格）
+/** 雷声传播延迟（秒）= dist / 340；负距离钳为 0 */
+export function thunderDelay(dist: number): number {
+  return Math.max(0, dist) / SOUND_SPEED;
+}
+/** 远场回声增益系数：≤NEAR 为 0（即时雷鸣已覆盖），NEAR→NEAR+32 线性升至峰值 1，→FAR 线性归 0 */
+export function thunderEchoGain(dist: number): number {
+  const d = Math.max(0, dist) - THUNDER_ECHO_NEAR;
+  if (d <= 0) return 0;
+  if (d >= THUNDER_ECHO_FAR - THUNDER_ECHO_NEAR) return 0;
+  return Math.min(1, d / 32) * (1 - d / (THUNDER_ECHO_FAR - THUNDER_ECHO_NEAR));
+}
+/** 远场雷声回声：按 thunderDelay(dist) 延迟播放低频隆隆（音量随 thunderEchoGain 衰减）。
+ *  无音频设备 / 回声不可闻时直接不排定时器。 */
+export function scheduleThunder(dist: number): void {
+  const g = thunderEchoGain(dist);
+  if (g <= 0.002) return;
+  const vol = 0.5 * g;
+  const ms = Math.round(thunderDelay(dist) * 1000);
+  setTimeout(() => playNoise(0.55, 'lowpass', 240, vol, 0.9, 50), ms);
 }
 
 /* —— 洞穴氛围音（官方 ambient.cave 近似）——

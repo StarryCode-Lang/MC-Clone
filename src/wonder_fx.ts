@@ -17,7 +17,7 @@ import {
 const MAX_MOTES = 144;
 const positions = new Float32Array(MAX_MOTES * 3);
 const colors = new Float32Array(MAX_MOTES * 3);
-const bases: Array<{ x: number; y: number; z: number; phase: number; drift: number; isShard?: boolean; baseColor?: THREE.Color }> = [];
+const bases: Array<{ x: number; y: number; z: number; phase: number; drift: number; kind: string; isShard?: boolean; baseColor?: THREE.Color }> = [];
 for (let i = 0; i < MAX_MOTES; i++) positions[i * 3 + 1] = -9999;
 const geometry = new THREE.BufferGeometry();
 geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -40,14 +40,46 @@ scene.add(motes);
 
 type WonderCenter = { x: number; z: number; y?: number; topY?: number; h?: number; sd?: number; R?: number };
 type WonderDefinition = { kind: string; cell: number; center: (rx: number, rz: number) => WonderCenter | null; radius: number; lift: number; span: number; color: number;
-  /** R43 碎块环（与 worldgen stampWonder 的 floatShards 参数同步；[dy, radius, count]）+ 碎块 mote 亮色—— */
+  /** R43 碎块环（与 worldgen stampWonder 的 floatShards 参数同步；[dy, radius, count]）+ 碎块 mote 亮色。
+   *  R60 起：worldgen 没有 floatShards 的巨构（wonder/aqueduct/megatower 等 13 个）也配碎块 mote 环——
+   *  纯光点装饰环，不依赖 worldgen 方块，只为「每座巨构一种粒子色」。 */
   shards?: Array<[number, number, number]>; shardColor?: number; }
+
+/* —— R60 巨构专属音色映射：kind → 双振荡器频率 [A, B]（拍频 = B - A 决定「心跳」快慢）——
+ * citadel 低沉号角 / crystal 清脆晶振 / factory 工业炉火低吼 / inverted 倒悬塔虚空回响；
+ * 未入表的 kind 走默认（原 R26 双振荡器 1.3Hz 拍频）。 */
+export const WONDER_DRONE_VOICES: Record<string, [number, number]> = {
+  citadel: [43, 44],        // 低沉号角（1Hz 拍频巨物心跳）
+  crystal: [880, 884],      // 清脆晶振（4Hz 拍频高频颤鸣）
+  factory: [30, 33],        // 工业炉火低吼（3Hz 拍频）
+  inverted: [55, 55.5],     // 虚空回响（0.5Hz 拍频，倒悬塔）
+  wonder: [65.4, 66],       // 主奇观圣咏（C2 基频）
+  colossus: [32.7, 34],     // 巨像心跳（1.3Hz 拍频、更低沉）
+  orbital: [110, 110.9],    // 天环嗡鸣（近高频持续共振）
+  megatower: [82.4, 83.2],  // 摩天塔风鸣（E2）
+  ziggurat: [49, 49.6],     // 神庙低吟（G1）
+  continent: [41.2, 41.8],  // 浮空大陆低鸣（E1）
+};
+/** 默认音色（R26 原始 43.2/44.5，1.3Hz 拍频）——未知 kind 与无地标时使用 */
+export const WONDER_DRONE_DEFAULT: [number, number] = [43.2, 44.5];
+/** 查巨构音色（返回副本，调用方可安全改写）；未知 kind → 默认音色 */
+export function wonderDroneVoice(kind: string | null | undefined): [number, number] {
+  const v = kind ? WONDER_DRONE_VOICES[kind] : undefined;
+  return v ? [v[0], v[1]] : [WONDER_DRONE_DEFAULT[0], WONDER_DRONE_DEFAULT[1]];
+}
+/** 全部巨构 kind（契约 / 调试用） */
+export function wonderKinds(): string[] { return defs.map(d => d.kind); }
+/** 巨构定义快照（粒子色 / 碎块环；契约断言用） */
+export function wonderDef(kind: string): { kind: string; color: number; shardColor?: number; shards?: ReadonlyArray<[number, number, number]> } | undefined {
+  const d = defs.find(x => x.kind === kind);
+  return d ? { kind: d.kind, color: d.color, shardColor: d.shardColor, shards: d.shards } : undefined;
+}
 
 const defs: WonderDefinition[] = [
   { kind: 'citadel', cell: 320, center: citadelCenter, radius: 108, lift: 24, span: 300, color: 0xffd36b , shards: [[120, 40, 10], [210, 55, 10], [300, 44, 10]], shardColor: 0xfff2b0 },
   { kind: 'colossus', cell: 320, center: colossusCenter, radius: 30, lift: 10, span: 145, color: 0x79d9ff , shards: [[20, 26, 10], [34, 40, 12], [46, 30, 8]], shardColor: 0x79d9ff },
   { kind: 'ring', cell: 400, center: ringCenter, radius: 116, lift: -18, span: 42, color: 0xc6ecff , shards: [[40, 62, 14], [-30, 55, 12]], shardColor: 0xc6ecff },
-  { kind: 'wonder', cell: 192, center: wonderCenter, radius: 100, lift: 12, span: 220, color: 0xd9a5ff },
+  { kind: 'wonder', cell: 192, center: wonderCenter, radius: 100, lift: 12, span: 220, color: 0xd9a5ff , shards: [[80, 52, 10], [150, 38, 8]], shardColor: 0xe7c2ff },
   { kind: 'ziggurat', cell: 288, center: zigguratCenter, radius: 205, lift: 8, span: 105, color: 0xffc65a , shards: [[60, 90, 14], [130, 60, 10]], shardColor: 0xffe9a0 },
   { kind: 'continent', cell: 448, center: continentCenter, radius: 230, lift: -24, span: 120, color: 0x8ef2c2 , shards: [[70, 138, 16], [140, 103, 12]], shardColor: 0x8ef2c2 },
   { kind: 'crystal', cell: 512, center: crystalCenter, radius: 205, lift: 8, span: 210, color: 0x8ce8ff , shards: [[150, 130, 16], [240, 90, 12]], shardColor: 0x8ce8ff },
@@ -60,23 +92,23 @@ const defs: WonderDefinition[] = [
   { kind: 'parthenon', cell: 384, center: parthenonCenter, radius: 68, lift: 26, span: 90, color: 0xfdf6e3 , shards: [[60, 46, 10]], shardColor: 0xfdf6e3 },
   { kind: 'pantheon', cell: 448, center: pantheonCenter, radius: 46, lift: 44, span: 120, color: 0xffe0b0 , shards: [[50, 40, 10]], shardColor: 0xffe0b0 },
   { kind: 'colosseum', cell: 448, center: colosseumCenter, radius: 84, lift: 26, span: 100, color: 0xe8d5a3 , shards: [[40, 42, 12]], shardColor: 0xe8d5a3 },
-  { kind: 'aqueduct', cell: 320, center: aqueductCenter, radius: 150, lift: 20, span: 60, color: 0xcfe0ff },
+  { kind: 'aqueduct', cell: 320, center: aqueductCenter, radius: 150, lift: 20, span: 60, color: 0xcfe0ff , shards: [[30, 108, 12]], shardColor: 0xe2ecff },
   { kind: 'helios', cell: 512, center: heliosCenter, radius: 24, lift: 46, span: 130, color: 0x9fe0c0 , shards: [[40, 40, 10]], shardColor: 0xfff2b0 },
   // R23 中世纪巨构
   { kind: 'cathedral', cell: 400, center: cathedralCenter, radius: 58, lift: 60, span: 260, color: 0xcfd8ff , shards: [[110, 50, 12]], shardColor: 0xcfd8ff },
-  { kind: 'greatwall', cell: 448, center: wallCenter, radius: 250, lift: 16, span: 40, color: 0xd8cfc0 },
-  { kind: 'skycastle', cell: 352, center: skycastleCenter, radius: 44, lift: 100, span: 120, color: 0xa8c8ff },
-  { kind: 'windmills', cell: 288, center: windmillCenter, radius: 62, lift: 40, span: 90, color: 0xe8d0a0 },
+  { kind: 'greatwall', cell: 448, center: wallCenter, radius: 250, lift: 16, span: 40, color: 0xd8cfc0 , shards: [[18, 170, 14]], shardColor: 0xeae2d2 },
+  { kind: 'skycastle', cell: 352, center: skycastleCenter, radius: 44, lift: 100, span: 120, color: 0xa8c8ff , shards: [[55, 28, 8], [105, 20, 8]], shardColor: 0xc2dcff },
+  { kind: 'windmills', cell: 288, center: windmillCenter, radius: 62, lift: 40, span: 90, color: 0xe8d0a0 , shards: [[45, 42, 10]], shardColor: 0xf2dfb4 },
   // R24 近代工业巨构
-  { kind: 'lighthouse', cell: 320, center: lighthouseCenter, radius: 17, lift: 110, span: 120, color: 0xfff2b0 },
-  { kind: 'factory', cell: 448, center: factoryCenter, radius: 60, lift: 44, span: 100, color: 0xffb090 },
-  { kind: 'bridge', cell: 448, center: bridgeCenter, radius: 200, lift: 50, span: 60, color: 0xc0d0e0 },
-  { kind: 'airship', cell: 448, center: airshipCenter, radius: 66, lift: 90, span: 110, color: 0xd0e8ff },
+  { kind: 'lighthouse', cell: 320, center: lighthouseCenter, radius: 17, lift: 110, span: 120, color: 0xfff2b0 , shards: [[55, 11, 8], [95, 8, 8]], shardColor: 0xfff8cc },
+  { kind: 'factory', cell: 448, center: factoryCenter, radius: 60, lift: 44, span: 100, color: 0xffb090 , shards: [[48, 42, 10]], shardColor: 0xffc4a8 },
+  { kind: 'bridge', cell: 448, center: bridgeCenter, radius: 200, lift: 50, span: 60, color: 0xc0d0e0 , shards: [[28, 140, 12]], shardColor: 0xd4e2ee },
+  { kind: 'airship', cell: 448, center: airshipCenter, radius: 66, lift: 90, span: 110, color: 0xd0e8ff , shards: [[52, 46, 10]], shardColor: 0xdff1ff },
   // R25 现代未来巨构
-  { kind: 'megatower', cell: 448, center: megatowerCenter, radius: 44, lift: 160, span: 320, color: 0xbfe8ff },
-  { kind: 'elevator', cell: 448, center: elevatorCenter, radius: 60, lift: 220, span: 260, color: 0xe0f0ff },
-  { kind: 'orbital', cell: 512, center: orbitalCenter, radius: 180, lift: 0, span: 30, color: 0xa0c8ff },
-  { kind: 'inverted', cell: 512, center: invertedCenter, radius: 54, lift: -40, span: 180, color: 0xc0a8ff },
+  { kind: 'megatower', cell: 448, center: megatowerCenter, radius: 44, lift: 160, span: 320, color: 0xbfe8ff , shards: [[110, 28, 8], [210, 22, 8]], shardColor: 0xd6f0ff },
+  { kind: 'elevator', cell: 448, center: elevatorCenter, radius: 60, lift: 220, span: 260, color: 0xe0f0ff , shards: [[85, 40, 8], [170, 30, 8]], shardColor: 0xeff7ff },
+  { kind: 'orbital', cell: 512, center: orbitalCenter, radius: 180, lift: 0, span: 30, color: 0xa0c8ff , shards: [[12, 150, 14]], shardColor: 0xbcdcff },
+  { kind: 'inverted', cell: 512, center: invertedCenter, radius: 54, lift: -40, span: 180, color: 0xc0a8ff , shards: [[60, 36, 10], [-80, 30, 8]], shardColor: 0xd4c0ff },
 ];
 let anchorX = Infinity;
 let anchorZ = Infinity;
@@ -115,7 +147,7 @@ function rebuildMotes() {
       const y = baseY + a.lift + hash2(a.x + i * 19, a.z + i * 23, 0x9e37) * a.span;
       const x = a.x + Math.cos(angle) * radius;
       const z = a.z + Math.sin(angle) * radius;
-      bases.push({ x, y, z, phase: angle, drift: 0.3 + seed * 0.7 });
+      bases.push({ x, y, z, phase: angle, drift: 0.3 + seed * 0.7, kind: a.kind });
       positions[cursor * 3] = x;
       positions[cursor * 3 + 1] = y;
       positions[cursor * 3 + 2] = z;
@@ -137,7 +169,7 @@ function rebuildMotes() {
         const x = a.x + Math.cos(angle) * radius;
         const z = a.z + Math.sin(angle) * radius;
         const y = baseY + a.lift + dy + Math.sin(angle * 3) * 2;
-        bases.push({ x, y, z, phase: angle * 2.1, drift: 0.5 + seed * 0.6, isShard: true, baseColor: sc });
+        bases.push({ x, y, z, phase: angle * 2.1, drift: 0.5 + seed * 0.6, kind: a.kind, isShard: true, baseColor: sc });
         positions[cursor * 3] = x;
         positions[cursor * 3 + 1] = y;
         positions[cursor * 3 + 2] = z;
@@ -212,11 +244,12 @@ function updateWonderDrone(): void {
   if (!AC) return;
   ensureDrone();
   if (!droneGain || !droneOscA || !droneOscB) return;
-  // 取最近候选距离（rebuildMotes 的 bases 是粒子位置，直接用粒子最近距离近似）
+  // 取最近候选距离与 kind（rebuildMotes 的 bases 是粒子位置，直接用粒子最近距离近似）
   let best2 = Infinity;
+  let bestKind: string | undefined;
   for (const p of bases) {
     const d2 = (p.x - player.pos.x) ** 2 + (p.z - player.pos.z) ** 2;
-    if (d2 < best2) best2 = d2;
+    if (d2 < best2) { best2 = d2; bestKind = p.kind; }
   }
   droneDist2 = best2;
   const near = Math.sqrt(best2);
@@ -224,6 +257,8 @@ function updateWonderDrone(): void {
   const target = muted ? 0 : t * t * 0.24;
   droneGain.gain.setTargetAtTime(target, AC.currentTime, 0.6);
   const wobble = 1 + Math.sin(performance.now() * 0.00021) * 0.04;
-  droneOscA.frequency.setTargetAtTime(43.2 * wobble, AC.currentTime, 1.2);
-  droneOscB.frequency.setTargetAtTime(44.5 * wobble, AC.currentTime, 1.2);
+  // R60 音色按最近巨构 kind 切换（未知 kind → 默认 43.2/44.5）
+  const [fa, fb] = wonderDroneVoice(bestKind);
+  droneOscA.frequency.setTargetAtTime(fa * wobble, AC.currentTime, 1.2);
+  droneOscB.frequency.setTargetAtTime(fb * wobble, AC.currentTime, 1.2);
 }

@@ -18,7 +18,7 @@ import { addEffect, effectRemaining } from './effects';
 import { armorSlots } from './armor';
 import { spawnOrbs } from './orbs'; // D113 经验瓶落地（与 entities 同模式：entities→orbs→fx 循环已存在，运行期调用安全）
 import { camDir } from './interaction';
-import { playNoise, playTone, sndHurt, sndMobAt } from './audio';
+import { playNoise, playTone, sndHurt, sndMobAt, scheduleThunder } from './audio';
 import { damage } from './survival';
 import { achvChanneling, achvLoyaltyReturn, achvSniper, achvTippedHit } from './achievements';
 /** R12-D 穿刺适用名单（官方 Aquatic：鱿鱼/守卫者/溺尸；本项目水生名单近似）。 */
@@ -116,7 +116,26 @@ export function burst(x: number, y: number, z: number, colorHex: number) {
       0.55 + Math.random() * 0.25, colorHex);
   }
 }
+/* —— R60 雷声距离延迟：把 __lightningStrikeAt（lightning.ts 注册）包装一层，
+ *  每次落雷按落点到玩家的水平距离排一记远场回声（delay = dist/340 秒，audio.scheduleThunder）。
+ *  惰性安装：lightning.ts 在模块求值时才写入全局钩子，fx 的加载顺序不保证在其后，
+ *  所以挂在每帧 updateParticles 首次调用时安装（幂等，包装器带 __thunderEcho 标记防重复）。 —— */
+let thunderHookInstalled = false;
+function installThunderEchoHook(): void {
+  if (thunderHookInstalled) return;
+  const g = globalThis as Record<string, unknown>;
+  const strike = g.__lightningStrikeAt as ((x: number, z: number) => void) | undefined;
+  if (typeof strike !== 'function' || (strike as unknown as Record<string, unknown>).__thunderEcho) return;
+  const wrapped = (x: number, z: number) => {
+    strike(x, z);
+    scheduleThunder(Math.hypot(x + 0.5 - player.pos.x, z + 0.5 - player.pos.z));
+  };
+  (wrapped as unknown as Record<string, unknown>).__thunderEcho = true;
+  g.__lightningStrikeAt = wrapped;
+  thunderHookInstalled = true;
+}
 export function updateParticles(dt: number) {
+  installThunderEchoHook();
   updatePool(burstPool, dt);
   updatePool(eatPool, dt);
   updatePool(bubblePool, dt);

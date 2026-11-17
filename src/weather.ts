@@ -185,7 +185,7 @@ export function updatePrecip(dt: number, now: number) {
   const sheltered = eyeTop >= 0 && eyeTop + 1 > cam.y - 0.2;
   precipStats.sheltered = sheltered;
   precipStats.visible = 0; precipStats.hidden = 0;
-  setRainAmbient(wCur.rain * (sheltered ? 0.45 : 1), sheltered);
+  setRainAmbient(wCur.rain, sheltered); // R60：室内增益衰减（×0.4）收进 setRainAmbient（audio.ts）
   if (rainLines.visible) {
     const arr = rainGeo.attributes.position.array;
     for (let i = 0; i < rainN; i++) {

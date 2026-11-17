@@ -44,6 +44,7 @@ const parallelSteps = [
   ['R53 末地城契约（水晶/紫珀塔/鞘翅/龙回血）', 'node', ['test/contracts/end_city.ts']],
   ['R54+R55 农业自动化/装饰契约（蜂巢/授粉/断蒂/旗帜/玻璃板）', 'node', ['test/contracts/r54_r55.ts']],
   ['R58 繁殖深化/动物 AI 契约（冷却/汇合/幼崽跟随/羊吃草/鸡下蛋/panic）', 'node', ['test/contracts/batch_r58.ts']],
+  ['R60 环境氛围契约（巨构音色/粒子色/雷声延迟/室内雨声）', 'node', ['test/contracts/r60_ambient.ts']],
   ['R51 锻造台契约（升级映射/耐久附魔继承/残骸直炼）', 'node', ['test/contracts/smithing.ts']],
   ['附魔深测契约（Day3）', 'node', ['test/contracts/enchant_deep.ts']],
   ['合成网格契约（Day4）', 'node', ['test/contracts/crafting_grid.ts']],
