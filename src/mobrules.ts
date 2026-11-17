@@ -456,6 +456,39 @@ export function canPair(a: { type: string; loveT: number }, b: { type: string; l
   return a.type === b.type && a.loveT > 0 && b.loveT > 0 && dist <= 8;
 }
 
+/* ---------------- 繁殖深化与动物 AI 深化（R58） ----------------
+ * 官方口径（minecraft.wiki/w/Breeding、/w/Sheep、/w/Chicken、/w/Cow、/w/Pig，2026-11）：
+ * - PanicGoal：被动动物（牛/羊/猪/鸡）受伤后随机方向快逃约 3 秒（路径目标为周边随机点，
+ *   不是固定背向攻击者）。
+ * - SheepEatGrass：所有羊随机低头吃脚下的草方块（草方块变泥土）；剪过毛的羊吃草恢复羊毛；
+ *   吃草不掉羊毛。间隔 60–120s 一次。
+ * - Chicken：每 6000–12000 tick（300–600 秒）下一枚蛋。
+ * - FollowParentGoal：幼崽跟随 8 格内的父母（贴身后停下）；parent 为运行时引用，不落档。
+ * - LoveMode 汇合：双方都在求爱期时互相靠近（进入 8 格由 canPair/tryBreed 配对）。 */
+
+/** panic 快逃时长（秒，官方 PanicGoal 约 3s）。 */
+export const PANIC_SECONDS = 3;
+/** panic 适用的被动动物（官方 Cow/Sheep/Pig/Chicken 的 PanicGoal；其余生物保持既有逃离语义）。 */
+export const PANIC_TYPES: readonly string[] = ['cow', 'sheep', 'pig', 'chicken'];
+/** panic 方向（纯函数，契约注入 r 测端点）：r ∈ [0,1) → yaw（与实体 yaw 同约定）。 */
+export function panicYaw(r: number): number {
+  return (((r % 1) + 1) % 1) * Math.PI * 2;
+}
+/** 官方 SheepEatGrass 判定间隔区间（秒）：60–120s 一次。 */
+export const EAT_GRASS_MIN = 60, EAT_GRASS_MAX = 120;
+export function eatGrassDelay(random: () => number = Math.random) {
+  return EAT_GRASS_MIN + random() * (EAT_GRASS_MAX - EAT_GRASS_MIN);
+}
+/** 官方 Chicken 下蛋间隔区间（秒）：6000–12000 tick = 300–600s。 */
+export const EGG_DELAY_MIN = 300, EGG_DELAY_MAX = 600;
+export function eggDelay(random: () => number = Math.random) {
+  return EGG_DELAY_MIN + random() * (EGG_DELAY_MAX - EGG_DELAY_MIN);
+}
+/** 幼崽跟随父母（官方 FollowParentGoal）：8 格内跟随、贴身 2.2 格内停下。 */
+export const BABY_FOLLOW_RANGE = 8, BABY_FOLLOW_STOP = 2.2;
+/** 求爱汇合扫描半径（双方求爱时互相靠近；进入 8 格由 canPair 配对）。 */
+export const LOVE_SEEK_RANGE = 16;
+
 /* ---------------- 羊的 16 色（Day9） ----------------
  * 颜色序号 0..15 = 官方 Java 存档的 Color byte / 染料顺序（minecraft.wiki/w/Sheep 的 ID 表），
  * entities（状态/染色/渲染/快照）、crafting（调和与染羊毛配方）与契约测试共用本表，不得改动：

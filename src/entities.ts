@@ -34,7 +34,8 @@ import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM,
   isBreedFood, meleeHitAllowed, mobDrops, mobMeleeDamage, onDifficultyChanged, phantomSpawnAllowed, sheepColorIndex, sheepColorOfDye, wolfSpawnColor,
   shadeSeek, SHADE_SCAN_DISTANCES, SHADE_SCAN_INTERVAL, SHADE_SCAN_RADIUS, sheepSpawnColor, shearWool, spiderNeutralLight,
   strafeFlipSeconds, strafeYaw, BABY_ZOMBIE, CAT_VARIANTS, catVariantIndex, knockbackResist,
-  regionalDifficulty, rollHelmetTier, HELMET_ITEM_OF_TIER, HELMET_COLOR_OF_TIER } from './mobrules';
+  regionalDifficulty, rollHelmetTier, HELMET_ITEM_OF_TIER, HELMET_COLOR_OF_TIER,
+  PANIC_SECONDS, PANIC_TYPES, panicYaw, eatGrassDelay, eggDelay, BABY_FOLLOW_RANGE, BABY_FOLLOW_STOP, LOVE_SEEK_RANGE } from './mobrules';
 import { mobBody as mobBodyBase } from './mobrules';
 /** R53 潜影贝碰撞体旁表（mobrules.MOB_BODY 无条目——默认 0.6×1.2 与官方 1×1 壳体不符；
  *  mobrules 不在本批白名单，entities 侧包一层旁查，调用方语义不变）。 */
@@ -92,7 +93,6 @@ export interface Mob {
   deathDir?: number;
   magT?: number;
   magnet?: { x: number; z: number } | null;
-  eggT?: number;
   sndT?: number;
   burnAcc?: number;
   smokeT?: number;
@@ -142,6 +142,13 @@ export interface Mob {
   breedCd?: number;             // 繁殖冷却剩余秒数（官方 5 分钟）
   baby?: boolean;               // 幼崽（体型 0.5 倍、不掉落、不会繁殖）
   growT?: number;               // 幼崽成年倒计时（秒，官方 20 分钟）
+  parent?: Mob;                 // 幼崽：父母运行时引用（不落档；8 格内跟随，R58 FollowParentGoal）
+  eggTimer?: number;            // 母鸡：下次下蛋倒计时（官方 Chicken 6000–12000 tick = 300–600s，R58）
+  eggN?: number;                // 母鸡：下蛋间隔滚动计数（hash2 熵源，禁 Math.random）
+  eatT?: number;                // 羊：距下次吃草判定的秒数（官方 SheepEatGrass 60–120s，R58）
+  eatN?: number;                // 羊：吃草间隔滚动计数（hash2 熵源）
+  eatAnimT?: number;            // 羊：低头吃草动画剩余秒数（视觉；空闲回正）
+  panicDir?: number;            // panic 快逃方向角（受伤时 hash2 掷一次并保持；flee 归零清除，R58）
   fuseT?: number;               // 苦力怕：引信剩余秒数（undefined = 未点燃）
   swimYaw?: number;             // 水中：朝最近岸边的方向（D62；undefined = 8 格内没有岸）
   swimT?: number;               // 下次重新寻找岸边的冷却（秒）
@@ -397,6 +404,7 @@ function tryBreed() {
       a.breedCd = BREED_COOLDOWN; b.breedCd = BREED_COOLDOWN;
       const mx = (a.pos.x + b.pos.x) / 2, mz = (a.pos.z + b.pos.z) / 2;
       const baby = spawnMobAt(Math.floor(mx), Math.floor(mz), a.type, undefined, true);
+      baby.parent = a; // R58 幼崽跟随父母（运行时引用，不落档；官方 FollowParentGoal）
       baby.pos.set(mx, a.pos.y, mz);
       baby.group.position.copy(baby.pos);
       if (a.type === 'sheep') {
@@ -806,6 +814,33 @@ function nearestGold(x: number, y: number, z: number) {
   goldScans.set(key, { t: mobClock, found });
   return found;
 }
+/* —— R58 确定性实体随机（禁 Math.random）：按事件计数 + 实体格坐标 hash2 滚动 r ∈ [0,1) ——
+ * 与 R48/R52/R53 生成决策同一口径（坐标 + 序号确定性）。salt 区分用途（吃草/下蛋/panic）。 */
+function mobRoll(m: Mob, n: number, salt: number): number {
+  return hash2(n | 0, ((Math.floor(m.pos.x * 8) * 131) ^ (Math.floor(m.pos.z * 8) * 1313)) | 0, SEED ^ salt);
+}
+/** R58 官方 FollowParentGoal 近似：父母存活且水平距离在 (BABY_FOLLOW_STOP, BABY_FOLLOW_RANGE)
+ *  内时返回跟随 yaw，否则 undefined（贴身/超距/父母消失 → 回常规游走）。 */
+function babyFollowYaw(m: Mob): number | undefined {
+  const p = m.parent;
+  if (!p || p.dying !== undefined || !mobs.includes(p)) return undefined;
+  const dx = p.pos.x - m.pos.x, dz = p.pos.z - m.pos.z;
+  const dp = Math.hypot(dx, dz);
+  if (dp >= BABY_FOLLOW_RANGE || dp <= BABY_FOLLOW_STOP) return undefined;
+  return Math.atan2(-dx, -dz);
+}
+/** R58 官方 LoveMode 汇合近似：LOVE_SEEK_RANGE 内最近的同类求爱个体（双方 loveT > 0、成年），
+ *  无则 undefined（配对本身由 tryBreed 在 8 格内完成）。 */
+function nearestLovePartner(m: Mob): Mob | undefined {
+  if ((m.loveT ?? 0) <= 0 || m.baby || m.dying !== undefined) return undefined;
+  let best: Mob | undefined, bd = Infinity;
+  for (const o of mobs) {
+    if (o === m || o.dying !== undefined || o.baby || o.type !== m.type || (o.loveT ?? 0) <= 0) continue;
+    const d = Math.hypot(o.pos.x - m.pos.x, o.pos.z - m.pos.z);
+    if (d < bd) { bd = d; best = o; }
+  }
+  return bd <= LOVE_SEEK_RANGE ? best : undefined;
+}
 export function updateMobs(dt: number) {
   mobFrameN++;
   mobClock += dt;
@@ -919,9 +954,11 @@ export function updateMobs(dt: number) {
       m.growT = (m.growT ?? BABY_GROW_SECONDS) - dt;
       if (m.growT <= 0) {
         m.baby = false; m.growT = undefined;
+        m.parent = undefined; // R58 成年后不再跟随父母
         m.group.scale.setScalar(1);
         m.health = baseHealth(m.type);
       }
+      if (m.parent && (m.parent.dying !== undefined || !mobs.includes(m.parent))) m.parent = undefined; // R58 父母死亡/离场 → 清引用
     }
     // 金块磁石：附近动物被吸引。扫描是 25×3×25 = 1875 次查表，按 8 格单元格
     // 缓存结果（同一格的生物共享一次扫描，2 秒过期），避免每只怪各自全扫。
@@ -944,19 +981,54 @@ export function updateMobs(dt: number) {
           setBlock(bx, by, bz, DIRT); // 官方：吃草后草方块变泥土
           m.sheared = false;
           m.grazeT = undefined;
+          m.eatAnimT = 1.2; // 低头吃草动画（视觉）
           applyShearedLook(m);
           burst(m.pos.x, m.pos.y + 0.4, m.pos.z, 0x6ab04a);
         }
       }
     }
-    // 母鸡下蛋（2-4 分钟一枚，掉落物可投掷）
+    // R58 官方 SheepEatGrass（全体羊，不只剪过毛的）：60–120s 随机低头吃一次脚下的草方块
+    // —— 草方块变泥土；剪过毛的羊吃草恢复羊毛（长回当前 color，见 applyShearedLook）；
+    // 吃草不掉羊毛（官方）。间隔滚动走 hash2 确定性序列（计数 + 坐标，禁 Math.random）。
+    if (m.type === 'sheep' && m.dying === undefined) {
+      if (m.eatT === undefined) { m.eatN = (m.eatN ?? 0) + 1; m.eatT = eatGrassDelay(() => mobRoll(m, m.eatN!, 0x67a5)); }
+      m.eatT -= dt;
+      if (m.eatT <= 0) {
+        m.eatN = (m.eatN ?? 0) + 1;
+        m.eatT = eatGrassDelay(() => mobRoll(m, m.eatN!, 0x67a5));
+        const bx = Math.floor(m.pos.x), bz = Math.floor(m.pos.z), by = Math.floor(m.pos.y - 0.5);
+        const under = getBlock(bx, by, bz);
+        if (under === GRASS || under === GRASS_SWAMP || under === GRASS_JUNGLE) {
+          setBlock(bx, by, bz, DIRT); // 官方：吃草后草方块变泥土
+          m.eatAnimT = 1.2; // 低头吃草动画（视觉）
+          if (m.sheared) { m.sheared = false; m.grazeT = undefined; applyShearedLook(m); } // 官方：吃草长回羊毛
+          burst(m.pos.x, m.pos.y + 0.4, m.pos.z, 0x6ab04a);
+        }
+      }
+    }
+    // 母鸡下蛋（官方 Chicken：6000–12000 tick = 300–600s 一枚，R58 对齐官方口径；
+    // 间隔滚动走 hash2 确定性序列 —— 计数 + 坐标，禁 Math.random；掉落物可投掷）
     if (m.type === 'chicken' && m.dying === undefined) {
-      m.eggT = (m.eggT ?? 60 + Math.random() * 120) - dt;
-      if (m.eggT <= 0) {
-        m.eggT = 120 + Math.random() * 120;
+      if (m.eggTimer === undefined) { m.eggN = (m.eggN ?? 0) + 1; m.eggTimer = eggDelay(() => mobRoll(m, m.eggN!, 0x39e9)); }
+      m.eggTimer -= dt;
+      if (m.eggTimer <= 0) {
+        m.eggN = (m.eggN ?? 0) + 1;
+        m.eggTimer = eggDelay(() => mobRoll(m, m.eggN!, 0x39e9));
         spawnDrop(m.pos.x + 0.5, m.pos.y + 0.3, m.pos.z + 0.5, IT_EGG);
         playTone(900, 0.07, 'square', 0.05);
       }
+    }
+    // R58 官方 PanicGoal：牛/羊/猪/鸡受伤 → 3s 随机方向快逃（复用 flee 通道；方向在受伤瞬间
+    // hash2 掷一次并保持到本次逃逸结束 —— 覆盖 interaction/fx 落下的「背向攻击者」朝向，
+    // 官方 panic 路径目标是周边随机点；flee 归零后清除，下次受伤重掷）。
+    if ((m.flee ?? 0) > 0 && m.hurtT > 0.2 && m.dying === undefined && PANIC_TYPES.includes(m.type)) {
+      if (m.panicDir === undefined) m.panicDir = panicYaw(mobRoll(m, i, 0x70e2));
+      m.flee = Math.max(m.flee!, PANIC_SECONDS);
+      if (!m.detourT) m.yaw = m.panicDir;
+      m.moving = true;
+      m.aiState = 'flee';
+    } else if (!(m.flee > 0) && m.panicDir !== undefined) {
+      m.panicDir = undefined;
     }
     // 附近随机叫声
     m.sndT = (m.sndT ?? 4 + Math.random() * 8) - dt;
@@ -1673,6 +1745,18 @@ export function updateMobs(dt: number) {
     } else if (m.type === 'fox' && dayTime > 1000 && dayTime < 11500) {
       m.aiState = 'idle'; m.moving = false; // 官方 Fox：白天蜷睡（本项目站立不动近似）
     } else if (m.flee > 0) { m.flee -= dt; m.moving = true; m.aiState = 'flee'; }
+    else if (m.baby && m.parent !== undefined && babyFollowYaw(m) !== undefined) {
+      // R58 官方 FollowParentGoal：幼崽在 8 格内跟随父母（贴身 2.2 格内停下、超距/父母消失回常规游走）
+      m.aiState = 'chase'; m.moving = true;
+      if (!m.detourT) m.yaw = babyFollowYaw(m)!;
+    }
+    else if ((m.loveT ?? 0) > 0 && nearestLovePartner(m) !== undefined) {
+      // R58 官方 LoveMode 汇合：求爱期走向 16 格内最近的同类求爱个体（进入 8 格由 tryBreed 配对）；
+      // 无同伴时落回常规游走（不冻结）
+      const partner = nearestLovePartner(m)!;
+      m.aiState = 'chase'; m.moving = true;
+      if (!m.detourT) m.yaw = Math.atan2(-(partner.pos.x - m.pos.x), -(partner.pos.z - m.pos.z));
+    }
     else if (m.timer <= 0) {
       m.aiState = Math.random() < 0.45 ? 'idle' : 'wander';
       if (m.aiState === 'idle') { m.moving = false; m.timer = 1.5 + Math.random() * 2.5; }
@@ -1806,6 +1890,11 @@ export function updateMobs(dt: number) {
       m.phase += dt * sp * 4.5;
     }
     if (m.type === 'villager' && m.head) m.head.rotation.x = Math.sin(m.phase * 0.5) * 0.08;
+    if (m.type === 'sheep' && m.head) { // R58 低头吃草动画（SheepEatGrass 视觉；每帧覆写，空闲回正）
+      const eatT = m.eatAnimT ?? 0;
+      m.head.rotation.x = eatT > 0 ? 0.65 * Math.min(1, eatT * 3) : 0;
+      if (eatT > 0) m.eatAnimT = eatT - dt;
+    }
     // 拴绳（D69）：>8 格拉向锚点、>12 格断绳（先于渲染位置提交，位移直接生效）
     updateLeash(m, dt);
     // 击退位移（衰减）
