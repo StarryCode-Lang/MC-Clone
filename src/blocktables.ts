@@ -391,18 +391,21 @@ export const STAIRS_STONE_BRICKS = 888, SLAB_STONE_BRICKS = 889, WALL_STONE_BRIC
 export const STAIRS_SANDSTONE = 891, SLAB_SANDSTONE = 892, WALL_SANDSTONE = 893;
 export const STAIRS_BRICKS = 894, SLAB_BRICKS = 895, WALL_BRICKS = 896;
 export const STAIRS_QUARTZ = 897, SLAB_QUARTZ = 898, WALL_QUARTZ = 899;
-/** R59 楼梯四族（888/891/894/897）+ R61 染色陶瓦楼梯五色（900/903/906/909/912）。 */
+/** R59 楼梯四族（888/891/894/897）+ R61 染色陶瓦楼梯五色（900/903/906/909/912）+ R73 石材楼梯三族（930/933/936）。 */
 export const isStairBlock = (t: number): boolean =>
   t === STAIRS_STONE_BRICKS || t === STAIRS_SANDSTONE || t === STAIRS_BRICKS || t === STAIRS_QUARTZ
-  || STAIRS_TERRACOTTA_IDS.includes(t);
-/** R59 台阶四族（889/892/895/898）+ R61 染色陶瓦台阶五色（901/904/907/910/913）——半格顶面（EXT_TOP_HEIGHTS 0.5）。 */
+  || STAIRS_TERRACOTTA_IDS.includes(t)
+  || t === STAIRS_ANDESITE || t === STAIRS_DIORITE || t === STAIRS_GRANITE;
+/** R59 台阶四族（889/892/895/898）+ R61 染色陶瓦台阶五色（901/904/907/910/913）+ R73 石材台阶三族（931/934/937）——半格顶面（EXT_TOP_HEIGHTS 0.5）。 */
 export const isSlabBlock = (t: number): boolean =>
   t === SLAB_STONE_BRICKS || t === SLAB_SANDSTONE || t === SLAB_BRICKS || t === SLAB_QUARTZ
-  || SLAB_TERRACOTTA_IDS.includes(t);
-/** R59 墙四族（890/893/896/899）+ R61 染色陶瓦墙五色（902/905/908/911/914）——整格实心。 */
+  || SLAB_TERRACOTTA_IDS.includes(t)
+  || t === SLAB_ANDESITE || t === SLAB_DIORITE || t === SLAB_GRANITE;
+/** R59 墙四族（890/893/896/899）+ R61 染色陶瓦墙五色（902/905/908/911/914）+ R73 石材墙三族（932/935/938）——整格实心。 */
 export const isWallBlock = (t: number): boolean =>
   t === WALL_STONE_BRICKS || t === WALL_SANDSTONE || t === WALL_BRICKS || t === WALL_QUARTZ
-  || WALL_TERRACOTTA_IDS.includes(t);
+  || WALL_TERRACOTTA_IDS.includes(t)
+  || t === WALL_ANDESITE || t === WALL_DIORITE || t === WALL_GRANITE;
 /** R59 楼梯/台阶/墙三形任一（blockGeoFor 分派 + EXT_SOLID 收录共用）。 */
 export const isDecoShape = (t: number): boolean => isStairBlock(t) || isSlabBlock(t) || isWallBlock(t);
 /* R61（2026-11-18）建筑装饰 IV：染色陶瓦楼梯/台阶/墙 ×5 主色 + 染色玻璃板扩展 ×6 新色
@@ -437,13 +440,36 @@ export const SLAB_TERRACOTTA_IDS: readonly number[] = [
 export const WALL_TERRACOTTA_IDS: readonly number[] = [
   WALL_WHITE_TERRACOTTA, WALL_ORANGE_TERRACOTTA, WALL_RED_TERRACOTTA, WALL_BLACK_TERRACOTTA, WALL_CYAN_TERRACOTTA,
 ];
-/** R59 全部 12 块 + R61 染色陶瓦三形 15 块（EXT_SOLID 展开 + 契约遍历共用）。 */
+/* R73（2026-11-18）建筑装饰 VI：安山岩/闪长岩/花岗岩楼梯/台阶/墙 ×3 石材—— ext 段 930-938（9 块）。
+ * 号段核对：930-950 空闲（R61/R67 注释顺延；全量 grep src 无 930-938 方块/物品条目
+ * —— atlas/audio 的 949 字面量为纹理噪声种子，非方块 ID）。
+ * 图集 8×44=352 槽已被 R52 用尽——全部 tile 复用既有槽（换装模式，R59/R61/R67 先例；
+ * 本项目无安山岩/闪长岩/花岗岩裸石 tile，按任务授权取近缘石材槽）：
+ *   安山岩三形（930-932）：tile 复用石砖 16（灰石质近似）；
+ *   闪长岩三形（933-935）：tile 复用石英 38（白色石质近似）；
+ *   花岗岩三形（936-938）：tile 复用砖 13（红石质近似）。
+ * 硬度对齐官方母石（/w/Andesite /w/Diorite /w/Granite 均 1.5，Stairs/Slab/Wall 继承材质硬度）。
+ * 形状与渲染：三阶楼梯（朝向侧表）/ 半格台阶（EXT_TOP_HEIGHTS 0.5）/ 凸柱墙——全部沿用
+ *   R59 的 redstone_ext.blockGeoFor 出盒模式（isDecoShape 谓词扩展，几何代码零新增）。
+ * 碰撞：9 块实心进 EXT_SOLID（经 DECO_SHAPE_IDS 展开）；台阶部分顶面 0.5 走 EXT_TOP_HEIGHTS。 */
+export const STAIRS_ANDESITE = 930, SLAB_ANDESITE = 931, WALL_ANDESITE = 932;
+export const STAIRS_DIORITE = 933, SLAB_DIORITE = 934, WALL_DIORITE = 935;
+export const STAIRS_GRANITE = 936, SLAB_GRANITE = 937, WALL_GRANITE = 938;
+/** R73 安山岩楼梯（930）/ 台阶（931）/ 墙（932）。 */
+export const ANDESITE_SHAPE_IDS: readonly number[] = [STAIRS_ANDESITE, SLAB_ANDESITE, WALL_ANDESITE];
+/** R73 闪长岩楼梯（933）/ 台阶（934）/ 墙（935）。 */
+export const DIORITE_SHAPE_IDS: readonly number[] = [STAIRS_DIORITE, SLAB_DIORITE, WALL_DIORITE];
+/** R73 花岗岩楼梯（936）/ 台阶（937）/ 墙（938）。 */
+export const GRANITE_SHAPE_IDS: readonly number[] = [STAIRS_GRANITE, SLAB_GRANITE, WALL_GRANITE];
+
+/** R59 全部 12 块 + R61 染色陶瓦三形 15 块 + R73 石材三形 9 块（EXT_SOLID 展开 + 契约遍历共用）。 */
 export const DECO_SHAPE_IDS: readonly number[] = [
   STAIRS_STONE_BRICKS, SLAB_STONE_BRICKS, WALL_STONE_BRICKS,
   STAIRS_SANDSTONE, SLAB_SANDSTONE, WALL_SANDSTONE,
   STAIRS_BRICKS, SLAB_BRICKS, WALL_BRICKS,
   STAIRS_QUARTZ, SLAB_QUARTZ, WALL_QUARTZ,
   ...STAIRS_TERRACOTTA_IDS, ...SLAB_TERRACOTTA_IDS, ...WALL_TERRACOTTA_IDS,
+  ...ANDESITE_SHAPE_IDS, ...DIORITE_SHAPE_IDS, ...GRANITE_SHAPE_IDS,
 ];
 /* R67+R68（2026-11-18）农业 III + 装饰 V：甜浆果丛 / 黑石家族 / 平滑·切制石族 / 仙人掌
  * —— ext 段 921-929（农业 1 + 装饰 7 + 仙人掌 1）。
@@ -475,6 +501,7 @@ export const R67_CUBE_IDS: readonly number[] = [
 ];
 /** R67 整格立方判别（redstone_ext 出盒分派用）。 */
 export const isR67Cube = (t: number): boolean => R67_CUBE_IDS.includes(t);
+
 /** R39 带釉陶瓦 717-732（官方：相邻粘性块移动时被忽略）。
  * 与 wonder_r39_fam_terracotta.ts 的 GLAZED_BASE 同源；契约断言两处一致，避免号段漂移。 */
 export const GLAZED_TERRACOTTA_BASE = 717, GLAZED_TERRACOTTA_END = 732;
@@ -551,6 +578,7 @@ export const EXT_TOP_HEIGHTS: ReadonlyMap<number, number> = new Map([
   [DAYLIGHT_SENSOR_INV, 0.375], [DAYLIGHT_SENSOR_INV_ON, 0.375],
   [SLAB_STONE_BRICKS, 0.5], [SLAB_SANDSTONE, 0.5], [SLAB_BRICKS, 0.5], [SLAB_QUARTZ, 0.5], // R59 台阶半格
   ...SLAB_TERRACOTTA_IDS.map(t => [t, 0.5] as const), // R61 染色陶瓦台阶半格（901/904/907/910/913）
+  [SLAB_ANDESITE, 0.5], [SLAB_DIORITE, 0.5], [SLAB_GRANITE, 0.5], // R73 石材台阶半格（931/934/937）
 ]);
 /** 任意轨道（铁轨/充能铁轨/探测铁轨，含通断与形状）。 */
 export const isRailFamily = (t: number): boolean => t >= 590 && t <= 603;
@@ -615,9 +643,13 @@ export const lampOf = (t: number, lit: boolean): number =>
 
 /** 熔炉燃烧态（任意朝向）。 */
 export const isLitFurnace = (t: number): boolean => t >= FURNACE_LIT && t <= FURNACE_LIT_NZ;
+/** 烟熏炉（R74 生效接线：块 632 已注册为装饰工作站——此前右键无 UI 不生效；
+ * 纳入 isFurnace 后 interaction 右键 openFurnace / 破坏清容器记录自动接管，
+ * 熔炼走 furnace.ts 同一状态机（2× 食物熔炼速度，烟熏炉无点亮变体方块——lit 外观跳过）。 */
+export const isSmoker = (t: number): boolean => t === STATION_SMOKER;
 /** 熔炉（任意朝向、任意燃烧态；正面朝向由方块 ID 编码）。 */
 export const isFurnace = (t: number): boolean =>
-  t === FURNACE || (t >= FURNACE_PX && t <= FURNACE_NZ) || isLitFurnace(t);
+  t === FURNACE || (t >= FURNACE_PX && t <= FURNACE_NZ) || isLitFurnace(t) || isSmoker(t);
 /** 熔炉 → 点燃态（保持朝向）。 */
 export const furnaceLitOf = (t: number): number => {
   if (t === FURNACE) return FURNACE_LIT;

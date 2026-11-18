@@ -7,7 +7,7 @@ import { IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER } from './blocks';
  * 燃烧中炉口发光并发出 13 级方块光（切换方块 ID，见 syncFurnaceLit）；产出格只取不放。
  */
 import { T } from './config';
-import { BOOKSHELF, CHEST, COBBLE, IT_SALMON, IT_SALMON_COOKED, COPPER_ORE, CRAFTING_TABLE, GLASS, GOLD_ORE, IRON_ORE, furnaceFrontDir, IT_BEEF_RAW, IT_BOW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_CROSSBOW, IT_GOLD_INGOT, IT_HOE_W, IT_IRON_INGOT, IT_PICK_W, IT_PORK_RAW, IT_PORKCHOP, IT_RABBIT_COOKED, IT_RABBIT_RAW, IT_ROD, IT_SHOVEL_W, IT_SWORD_W, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE, IT_POTATO, IT_BAKED_POTATO, IT_MUTTON_RAW, IT_MUTTON_COOKED, IT_CHICKEN_RAW, IT_CHICKEN_COOKED, furnaceLitOf, furnaceUnlitOf, isFurnace, isLitFurnace } from './blocks';
+import { BOOKSHELF, CHEST, COBBLE, IT_SALMON, IT_SALMON_COOKED, COPPER_ORE, CRAFTING_TABLE, GLASS, GOLD_ORE, IRON_ORE, furnaceFrontDir, IT_BEEF_RAW, IT_BOW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_CROSSBOW, IT_GOLD_INGOT, IT_HOE_W, IT_IRON_INGOT, IT_PICK_W, IT_PORK_RAW, IT_PORKCHOP, IT_RABBIT_COOKED, IT_RABBIT_RAW, IT_ROD, IT_SHOVEL_W, IT_SWORD_W, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE, IT_POTATO, IT_BAKED_POTATO, IT_MUTTON_RAW, IT_MUTTON_COOKED, IT_CHICKEN_RAW, IT_CHICKEN_COOKED, furnaceLitOf, furnaceUnlitOf, isFurnace, isLitFurnace, isSmoker } from './blocks';
 import { chunks, ckey, getBlock, setBlock } from './world';
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { iconFor } from './creative';
@@ -39,7 +39,6 @@ const SMELTS = new Map<number, number>([
   [IT_RABBIT_RAW, IT_RABBIT_COOKED], // D135：生兔肉 → 熟兔肉（官方）
   [IT_BEEF_RAW, IT_STEAK],    // 生牛肉 → 牛排
   [IT_COD, IT_COD_COOKED],    // 鳕鱼 → 烤鳕鱼
-  [IT_SALMON, IT_SALMON_COOKED], // D193 生鲑鱼 → 熟鲑鱼（官方炉方）
   [IT_SALMON, IT_SALMON_COOKED], // D193 生鲑鱼 → 熟鲑鱼（官方炉方）
   [IT_POTATO, IT_BAKED_POTATO], // 马铃薯 → 烤马铃薯（官方炉方）
   [IT_MUTTON_RAW, IT_MUTTON_COOKED],   // 生羊肉 → 熟羊肉
@@ -105,6 +104,7 @@ function syncFurnaceLit(key: string, st: FurnaceSave) {
   if (!chunks.has(ckey(x >> 4, z >> 4))) return;
   const cur = getBlock(x, y, z);
   if (!isFurnace(cur)) return;
+  if (isSmoker(cur)) return; // R74 烟熏炉：无点亮变体（ext 632 单 ID），不切方块 ID 保持身份
   const wantLit = st.burn > 0;
   if (wantLit === isLitFurnace(cur)) return;
   setBlock(x, y, z, wantLit ? furnaceLitOf(cur) : furnaceUnlitOf(cur));
@@ -115,6 +115,10 @@ export function updateFurnaces(dt: number) {
   let changed = false;
   for (const [key, st] of furnaceState) {
     if (!st.i && !st.f && st.burn <= 0 && st.prog <= 0) continue; // 空炉快速跳过
+    const parts = key.split(',');
+    const bx = parts.length === 3 ? +parts[0] : NaN, by = parts.length === 3 ? +parts[1] : NaN, bz = parts.length === 3 ? +parts[2] : NaN;
+    // R74：烟熏炉熔炼进度 ×2（官方 Smoker 100 ticks vs 熔炉 200 ticks；SMELTS 全表共用不限定食物——边界记录）
+    const rate = Number.isFinite(bx) && Number.isFinite(by) && Number.isFinite(bz) && isSmoker(getBlock(bx, by, bz)) ? 2 : 1;
     const out = st.i ? SMELTS.get(st.i.type) : undefined;
     const canSmelt = out !== undefined && (!st.o || (st.o.type === out && st.o.count < 64));
     if (st.burn > 0) st.burn = Math.max(0, st.burn - dt);
@@ -129,7 +133,7 @@ export function updateFurnaces(dt: number) {
       } else st.prog = 0;
     }
     if (st.burn > 0 && canSmelt && st.i && out !== undefined) {
-      st.prog += dt;
+      st.prog += dt * rate;
       if (st.prog >= SMELT_SECONDS) { // 一件出炉
         st.prog = 0;
         const inputType = st.i.type; // 先取输入类型：下面可能把输入格清空

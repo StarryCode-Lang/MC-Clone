@@ -33,7 +33,7 @@ import {
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
-  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, EXT_TOP_HEIGHTS, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, BEACON_BLOCK, ANCIENT_DEBRIS_BLOCK,
+  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, EXT_TOP_HEIGHTS, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, isSmoker, BEACON_BLOCK, ANCIENT_DEBRIS_BLOCK,
   SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE, isNetherrack, isPortalFrame, isPortalGate,
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndStone, isEndPortalTile, isChorusPlant,
@@ -45,6 +45,7 @@ import {
   STAIRS_WHITE_TERRACOTTA, SLAB_WHITE_TERRACOTTA, WALL_WHITE_TERRACOTTA, STAIRS_ORANGE_TERRACOTTA, SLAB_ORANGE_TERRACOTTA, WALL_ORANGE_TERRACOTTA,
   STAIRS_RED_TERRACOTTA, SLAB_RED_TERRACOTTA, WALL_RED_TERRACOTTA, STAIRS_BLACK_TERRACOTTA, SLAB_BLACK_TERRACOTTA, WALL_BLACK_TERRACOTTA,
   STAIRS_CYAN_TERRACOTTA, SLAB_CYAN_TERRACOTTA, WALL_CYAN_TERRACOTTA, // R61 染色陶瓦楼梯/台阶/墙 ×5 主色
+  STAIRS_ANDESITE, SLAB_ANDESITE, WALL_ANDESITE, STAIRS_DIORITE, SLAB_DIORITE, WALL_DIORITE, STAIRS_GRANITE, SLAB_GRANITE, WALL_GRANITE, // R73 石材楼梯/台阶/墙 ×3（安山岩/闪长岩/花岗岩）
   MAGENTA_STAINED_PANE, LIME_STAINED_PANE, PINK_STAINED_PANE, GRAY_STAINED_PANE, LIGHT_GRAY_STAINED_PANE, BROWN_STAINED_PANE, // R61 染色玻璃板扩展
   isStairBlock, isSlabBlock, isWallBlock, isDecoShape, DECO_SHAPE_IDS, // R59/R61 三形判别
   SWEET_BERRY_BUSH, isSweetBerryBush, CACTUS, isCactus, // R67 农业 III：甜浆果丛 / 仙人掌
@@ -105,7 +106,7 @@ export {
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
-  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, EXT_TOP_HEIGHTS, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, ANCIENT_DEBRIS_BLOCK, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, BEACON_BLOCK,
+  DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, EXT_TOP_HEIGHTS, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, ANCIENT_DEBRIS_BLOCK, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, isSmoker, BEACON_BLOCK,
   SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE, isNetherrack, isPortalFrame, isPortalGate,
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndStone, isEndPortalTile, isChorusPlant,
@@ -117,6 +118,7 @@ export {
   STAIRS_WHITE_TERRACOTTA, SLAB_WHITE_TERRACOTTA, WALL_WHITE_TERRACOTTA, STAIRS_ORANGE_TERRACOTTA, SLAB_ORANGE_TERRACOTTA, WALL_ORANGE_TERRACOTTA,
   STAIRS_RED_TERRACOTTA, SLAB_RED_TERRACOTTA, WALL_RED_TERRACOTTA, STAIRS_BLACK_TERRACOTTA, SLAB_BLACK_TERRACOTTA, WALL_BLACK_TERRACOTTA,
   STAIRS_CYAN_TERRACOTTA, SLAB_CYAN_TERRACOTTA, WALL_CYAN_TERRACOTTA, // R61 染色陶瓦楼梯/台阶/墙 ×5 主色
+  STAIRS_ANDESITE, SLAB_ANDESITE, WALL_ANDESITE, STAIRS_DIORITE, SLAB_DIORITE, WALL_DIORITE, STAIRS_GRANITE, SLAB_GRANITE, WALL_GRANITE, // R73 石材楼梯/台阶/墙 ×3（安山岩/闪长岩/花岗岩）
   MAGENTA_STAINED_PANE, LIME_STAINED_PANE, PINK_STAINED_PANE, GRAY_STAINED_PANE, LIGHT_GRAY_STAINED_PANE, BROWN_STAINED_PANE, // R61 染色玻璃板扩展
   isStairBlock, isSlabBlock, isWallBlock, isDecoShape, DECO_SHAPE_IDS, // R59/R61 三形判别
   SWEET_BERRY_BUSH, isSweetBerryBush, CACTUS, isCactus, // R67 农业 III：甜浆果丛 / 仙人掌
@@ -1300,6 +1302,26 @@ BLOCKS[CUT_RED_SANDSTONE] = { name: '切制红砂岩', en: 'Cut Red Sandstone', 
 // 仙人掌（R67 新注册，此前 orbs.ts 仅记录边界）：整格实心；官方硬度 0.4、任意工具瞬间采集、
 // 掉自身。tile 复用绿色羊毛 89；随机刻生长 + 顶段自动断蒂掉绿染料（同瓜果断蒂 QoL，crops.ts）。
 BLOCKS[CACTUS] = { name: '仙人掌', en: 'Cactus', tiles: [89, 89, 89, 89, 89, 89], drop: CACTUS, hard: 0.4 };
+// R73 建筑装饰 VI（ext 930-938）：安山岩/闪长岩/花岗岩楼梯/台阶/墙 ×3 石材。tile 全复用
+//（图集 352 槽满，换装模式 R59/R61/R67 先例；项目无三种裸石 tile——按任务授权取近缘石材槽：
+// 安山岩 → 石砖 16 / 闪长岩 → 石英 38 / 花岗岩 → 砖 13，全 faces 单 tile）。三形几何沿用
+// R59 blockGeoFor 出盒模式（isDecoShape 谓词扩展，零新增几何代码）；9 块实心进 EXT_SOLID
+//（DECO_SHAPE_IDS 展开）、台阶半格顶面 0.5 进 EXT_TOP_HEIGHTS（blocktables R73 段）。
+// 硬度对齐官方母石（Andesite/Diorite/Granite 均 1.5，三形继承材质硬度）。
+const STONE_FAMILY_SHAPE_TILES: ReadonlyArray<readonly [number, string, string, readonly number[], number]> = [
+  [STAIRS_ANDESITE, '安山岩楼梯', 'Andesite Stairs', sixTile61(16), 1.5],
+  [SLAB_ANDESITE, '安山岩台阶', 'Andesite Slab', sixTile61(16), 1.5],
+  [WALL_ANDESITE, '安山岩墙', 'Andesite Wall', sixTile61(16), 1.5],
+  [STAIRS_DIORITE, '闪长岩楼梯', 'Diorite Stairs', sixTile61(38), 1.5],
+  [SLAB_DIORITE, '闪长岩台阶', 'Diorite Slab', sixTile61(38), 1.5],
+  [WALL_DIORITE, '闪长岩墙', 'Diorite Wall', sixTile61(38), 1.5],
+  [STAIRS_GRANITE, '花岗岩楼梯', 'Granite Stairs', sixTile61(13), 1.5],
+  [SLAB_GRANITE, '花岗岩台阶', 'Granite Slab', sixTile61(13), 1.5],
+  [WALL_GRANITE, '花岗岩墙', 'Granite Wall', sixTile61(13), 1.5],
+];
+for (const [id, name, en, tiles, hard] of STONE_FAMILY_SHAPE_TILES) {
+  BLOCKS[id] = { name, en, tiles: [...tiles], drop: id, hard };
+}
 // R48 下界承载块换装：u8 号段已满，下界地形以 STONE(3) 承载网格/光照/碰撞语义
 // （worldgen.genNetherTerrain 落格 STONE）。下界会话把承载块的外观/名称/掉落换装为下界岩，
 // 使地表视觉与采集语义一致（挖出下界岩物品、放回 ext 842 同外观）。内核 UV 表在 loadKernel
