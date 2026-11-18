@@ -39,7 +39,8 @@ import {
 /** R47 QC（准连接性，官方 quasi-connectivity）：线在元件侧下一层（面邻 y-1）且线的指向包含
  *  「元件正下格」时，元件被该线弱供能（官方：线激活它指向的方块上方的元件）。
  *  线指向 = 4 水平邻中「线 / 可连接元件」方向；无任何连接 → 4 向全开（官方孤立线全指向）。
- *  QC 只作用于元件接收侧（不传线）——红线语义：QC 供能的活塞不会反过来激活该线。 */
+ *  QC 只作用于元件接收侧（不传线）——红线语义：QC 供能的活塞不会反过来激活该线。
+ *  R75+R76 契约确认：r75_r76.ts 经 blockPowered 行为级锁定（指向覆盖正下格 → 供能、不指向 / 同层常规路径 → 不走 QC）。 */
 const WIRE_CONNECTABLE = (t: number): boolean => isRedstonePart(t) || t === RS_TORCH;
 export function wireDirections(get: RsGet, x: number, y: number, z: number): Set<number> {
   const dirs = new Set<number>();

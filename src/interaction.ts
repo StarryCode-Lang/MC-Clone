@@ -90,7 +90,7 @@ import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPaintingPl
 import { fishingItem, fishingTier, fishingWaitSeconds } from './fishing';
 import { getLightRaw } from './lighting';
 import { bonemealAdvance, bonemealBerryBush, dropCropAbove, harvestSweetBerries } from './crops'; // R67：甜浆果丛骨粉/采集接线
-import { attackStats, chargeProgress, chargeScale, isBreedFood, sheepColorOfDye } from './mobrules';
+import { attackStats, chargeProgress, chargeScale, isBreedFood, sheepColorOfDye, zombieReinforceRoll, zombieReinforceSpot } from './mobrules';
 import { addEffect } from './effects';
 import { breakPainting, paintingOccupies, pickPainting, tryPlacePainting } from './painting';
 import { addXp, blockXp } from './experience';
@@ -685,11 +685,13 @@ export function updateInteraction(dt: number) {
     mobT.vel.y = Math.max(mobT.vel.y, 4.2);
     mobT.yaw = Math.atan2(-ddx, -ddz); // 背向玩家逃跑
     sndHurt(0.55); sndMobAt(mobT.type, mobT.pos.x, mobT.pos.y + 1, mobT.pos.z);
-    // 僵尸援军（官方 Zombie reinforcement 简化：受伤 20% 召唤 1 只，上限 14 只）
-    if (mobT.type === 'zombie' && Math.random() < 0.2 && mobs.length < 14) {
-      const rx = Math.floor(player.pos.x) + ((Math.random() * 10) | 0) - 5;
-      const rz = Math.floor(player.pos.z) + ((Math.random() * 10) | 0) - 5;
-      if (getBlock(rx, Math.floor(player.pos.y), rz) === 0) spawnMobAt(rx, rz, 'zombie');
+    // 僵尸增援（R77 官方 Zombie reinforcement 简化口径：受玩家伤害的僵尸 30% 召唤 1 只，
+    // 生成在受击僵尸周边 ±7（官方在僵尸附近搜索有效位近似；此前 20% 以玩家为中心的雏形升级）。
+    // 触发概率与落点推导提取为 mobrules 纯函数（zombieReinforceRoll/zombieReinforceSpot，契约直测）。
+    // mobs<14 项目防刷爆上限维持（官方无上限，边界记录）。
+    if (mobT.type === 'zombie' && mobs.length < 14 && zombieReinforceRoll()) {
+      const spot = zombieReinforceSpot(mobT.pos.x, mobT.pos.z);
+      if (getBlock(spot.x, Math.floor(mobT.pos.y), spot.z) === 0) spawnMobAt(spot.x, spot.z, 'zombie');
     }
     if (mobT.health <= 0 && mobT.dying === undefined) killMob(mobT);
     // 横扫（官方 Sweep Attack）：满蓄力（charge ≥ 0.9）命中时对目标水平 1.1 格内的其他生物

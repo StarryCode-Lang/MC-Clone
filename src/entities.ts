@@ -37,7 +37,7 @@ import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM,
   SLIME, slimeHopDelay, slimeHopIndex,
   regionalDifficulty, rollHelmetTier, HELMET_ITEM_OF_TIER, HELMET_COLOR_OF_TIER,
   PANIC_SECONDS, PANIC_TYPES, panicYaw, eatGrassDelay, eggDelay, BABY_FOLLOW_RANGE, BABY_FOLLOW_STOP, LOVE_SEEK_RANGE,
-  PATROL_SQUAD_SIZE, patrolWaypoints, type PatrolWaypoint, foxAsleep, FOX_CARRY_CHANCE, foxCarryPick } from './mobrules';
+  PATROL_SQUAD_SIZE, patrolWaypoints, type PatrolWaypoint, foxAsleep, FOX_CARRY_CHANCE, foxCarryPick, GHAST } from './mobrules';
 import { mobBody as mobBodyBase } from './mobrules';
 /** R53 潜影贝碰撞体旁表（mobrules.MOB_BODY 无条目——默认 0.6×1.2 与官方 1×1 壳体不符；
  *  mobrules 不在本批白名单，entities 侧包一层旁查，调用方语义不变）。 */
@@ -213,7 +213,7 @@ const MOB_HEALTH: Record<string, number> = { villager: 12, cow: 10, chicken: 4, 
   wolf: 8, cat: 10, spider: 16, phantom: 20, pillager: 24, irongolem: 100, rabbit: 3, squid: 10, // R7-C 官方 Squid 10 HP
   husk: 12, stray: 8, drowned: 12, guardian: 18, fox: 10, bee: 10, slime: 16, horse: 16, donkey: 14, vindicator: 24, polarbear: 18, armorstand: 10, wanderer: 12, evoker: 35, vex: 14, cod: 3, salmon: 3, pufferfish: 3, tropicalfish: 3, dragon: 200, wither: 300,
   polar_bear: 30, sea_turtle: 30, glow_squid: 10, magma_cube: 16, bat: 6, skeleton_horse: 15,
-  wither_skeleton: 20, blaze: 20, strider: 20, llama: 20, hoglin: 40, zombified_piglin: 20, enderman: 40, shulker: 30 }; // R39-F 生物族（wonder_r39_fam_creatures.CREATURE_MOB_HEALTH） // R32 末影龙 HP 200（官方） // D493/D497 唤魔者 35/恼鬼 14（官方）；D509 鱼类 3 HP（官方） // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径） // R52 末影人 40（官方 /w/Enderman 信息框） // R53 潜影贝 30（官方 /w/Shulker 信息框）
+  wither_skeleton: 20, blaze: 20, strider: 20, llama: 20, hoglin: 40, zombified_piglin: 20, enderman: 40, shulker: 30, ghast: 10 }; // R39-F 生物族（wonder_r39_fam_creatures.CREATURE_MOB_HEALTH） // R32 末影龙 HP 200（官方） // D493/D497 唤魔者 35/恼鬼 14（官方）；D509 鱼类 3 HP（官方） // R14 盔甲架（官方 20×0.5）/流浪商人（20×0.6） // R13-A 马/驴（官方 15-30 区间 → 项目口径） // R9-F D267 变体与基础同血（项目口径：僵尸 12 / 骷髅 8；官方均为 20——边界）；R10-B Guardian 18（官方 30×0.6 项目口径） // R52 末影人 40（官方 /w/Enderman 信息框） // R53 潜影贝 30（官方 /w/Shulker 信息框） // R77 恶魂 10（官方 /w/Ghast 信息框）
 function baseHealth(type: string) { return MOB_HEALTH[type] ?? 8; }
 const MOB_RED = new THREE.Color(1, 0.2, 0.2);      // 受伤/死亡染色（模块级复用，避免每帧每只新建）
 const MOB_RED_DEATH = new THREE.Color(1, 0.25, 0.25);
@@ -280,13 +280,14 @@ function mobBlockedAt(m: Mob, nx: number, nz: number) {
   return false;
 }
 /* —— R48-D1274 下界生成表（官方 Nether 生成权重近似，和为 1）：
- * blaze 0.30 / hoglin 0.25 / zombified_piglin 0.30 / strider 0.15。
- * 世界过滤：本表是这四种的唯一自然来源，仅在 NETHER_WORLD 分支被消费——
- * natural/fantasy 的被动与夜间敌对池均不含这四种（非下界世界不生成）。
+ * blaze 0.24 / hoglin 0.21 / zombified_piglin 0.25 / strider 0.12 / ghast 0.18。
+ * R77 扩：恶魂（官方 /w/The_Nether 生成含 ghast——原四类权重按比例压缩腾出 0.18）。
+ * 世界过滤：本表是这五种的唯一自然来源，仅在 NETHER_WORLD 分支被消费——
+ * natural/fantasy 的被动与夜间敌对池均不含这五种（非下界世界不生成）。
  * netherSpawnPick 为纯函数（r ∈ [0,1) → 类型），生成决策用 hash2 确定性驱动（禁 Math.random），
  * autotest 冒烟函数级复用。 */
 export const NETHER_SPAWN_TABLE: ReadonlyArray<readonly [string, number]> = [
-  ['blaze', 0.3], ['hoglin', 0.25], ['zombified_piglin', 0.3], ['strider', 0.15],
+  ['blaze', 0.24], ['hoglin', 0.21], ['zombified_piglin', 0.25], ['strider', 0.12], ['ghast', 0.18],
 ];
 export function netherSpawnPick(r: number): string {
   let acc = 0;
@@ -317,7 +318,7 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
       || type === 'husk' || type === 'stray' || type === 'drowned' || type === 'guardian' || type === 'slime' || type === 'vindicator'
       || type === 'dragon' || type === 'wither'
       || type === 'magma_cube' || type === 'wither_skeleton' || type === 'blaze' || type === 'hoglin'
-      || type === 'enderman' || type === 'shulker', // R52：末影人走敌对 AI（官方为「注视触发」中立——简化为主动敌对，边界） // R53：潜影贝敌对（官方 lying-in-wait 主动射击玩家近似）
+      || type === 'enderman' || type === 'shulker' || type === 'ghast', // R52：末影人走敌对 AI（官方为「注视触发」中立——简化为主动敌对，边界） // R53：潜影贝敌对（官方 lying-in-wait 主动射击玩家近似） // R77：恶魂敌对（官方 /w/Ghast 主动攻击）
     group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, carryMesh: model.carryMesh, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
@@ -1232,7 +1233,9 @@ export function updateMobs(dt: number) {
         && spiderNeutralLight(raw >> 4, raw & 15, dayTime);
       // 苦力怕逃离驯服猫（官方 Cat："Creepers run away from cats"，6 格内直接逃）
       const scaredCat = m.type === 'creeper' ? nearestTamedCat(m.pos.x, m.pos.z, CAT.scareDist) : null;
-      const range = m.type === 'zombie' || m.type === 'husk' || m.type === 'drowned' || m.type === 'slime' || m.type === 'guardian' || m.type === 'vindicator' ? ZOMBIE.follow : SKELETON.follow; // 近战系索敌随僵尸
+      const range = m.type === 'zombie' || m.type === 'husk' || m.type === 'drowned' || m.type === 'slime' || m.type === 'guardian' || m.type === 'vindicator' ? ZOMBIE.follow
+        : m.type === 'ghast' ? GHAST.follow // R77 恶魂：官方 Follow range 64
+        : SKELETON.follow; // 近战系索敌随僵尸
       // 视线采样（35 格 ≈ 117 次查表）按 0.1s 节流：8 只敌对生物从每帧 900+ 次
       // 降到每秒约 80 次，视觉上仍跟得上转身与掩体变化。
       m.losTick = (m.losTick ?? 0) - dt;
@@ -1523,6 +1526,33 @@ export function updateMobs(dt: number) {
               dx3 / dl3 * 7, dy3 / dl3 * 7, dz3 / dl3 * 7, true, undefined, 4);
             sndMobAt('phantom', sx, sy2, sz, 0.5); // 弹幕发射音（幻翼音色近似）
           }
+        } else if (m.type === 'ghast') {
+          // 恶魂（R77，官方 /w/Ghast）：下界飞行——悬停玩家上方 hoverGap 缓动 + 保持远距缓慢漂移，
+          // 视线内周期射火球（hostile 弹通路：抛物线近似官方直线弹——lead 抬高补偿同骷髅，边界见契约）。
+          // 位移不走地面移动通道：水平 AI 直推（mobBlockedAt 挡墙即停），垂直写 vel.y（重力分支跳过）。
+          m.aiState = 'chase';
+          m.moving = true;
+          const gdl = Math.max(0.001, dist);
+          const drift = dist < 12 ? -GHAST.driftSpeed : dist > 26 ? GHAST.driftSpeed : 0; // 近了漂离、远了靠近（官方漂浮节奏近似）
+          m.yaw = Math.atan2(-dxp, -dzp);
+          if (drift !== 0) {
+            const gsx = dxp / gdl * drift * dt, gsz = dzp / gdl * drift * dt;
+            if (!mobBlockedAt(m, m.pos.x + gsx, m.pos.z)) m.pos.x += gsx;
+            if (!mobBlockedAt(m, m.pos.x, m.pos.z + gsz)) m.pos.z += gsz;
+          }
+          m.vel.y = Math.max(-2, Math.min(2, (player.pos.y + GHAST.hoverGap - m.pos.y) * 0.8));
+          m.atkCd = Math.max(0, (m.atkCd ?? 0) - dt);
+          m.shootT = (m.shootT ?? GHAST.cooldown) - dt;
+          if (los && dist <= GHAST.shootRange && m.shootT <= 0) {
+            m.shootT = GHAST.cooldown;
+            const gy = m.pos.y + 1.6;
+            const dy3 = player.pos.y + 0.9 - gy;
+            const dl3 = Math.max(0.001, Math.hypot(dxp, dy3, dzp));
+            // 出膛点自体前偏 2.2 格（4 格大体身位外）；伤害 = GHAST.fireballDmg（官方弹 6）
+            spawnProj('snowball', m.pos.x + dxp / dl3 * 2.2, gy, m.pos.z + dzp / dl3 * 2.2,
+              dxp / dl3 * 30, dy3 / dl3 * 30 + dl3 * SKELETON.lead, dzp / dl3 * 30, true, undefined, GHAST.fireballDmg);
+            sndMobAt('ghast', m.pos.x, gy, m.pos.z, 0.9); // 音色未入图（audio 不在白名单）→ sndMob 未知类型静默
+          }
         } else {
           // 骷髅：有视线且进入 15 格才停下开火
           // 掠夺者（D73）复用同一套弩箭 AI（官方 Pillager：3s 冷却、需视线；箭伤 4–5）
@@ -1586,6 +1616,11 @@ export function updateMobs(dt: number) {
         if (m.aiState === 'idle') { m.moving = false; m.timer = 1.5 + Math.random() * 2.5; }
         else { m.moving = true; m.yaw = Math.random() * Math.PI * 2; m.timer = 1 + Math.random() * 2.5; }
       }
+    } else if (m.type === 'ghast') {
+      // 恶魂非索敌（R77）：原地悬停缓动（水平静止——官方无目标时缓慢漂移取静止近似，边界）
+      m.aiState = 'idle';
+      m.moving = false;
+      m.vel.y = Math.max(-2, Math.min(2, (player.pos.y + GHAST.hoverGap - m.pos.y) * 0.8));
     } else if (m.type === 'irongolem') {
       // 铁傀儡（D70）：巡逻 + 主动攻击 16 格内敌对生物；近战 7.5–21.5 + 强击退（官方 Iron Golem）
       applyGolemCracks(m);
@@ -1819,6 +1854,8 @@ export function updateMobs(dt: number) {
     } else if (m.type === 'vex' || m.type === 'cod' || m.type === 'salmon' || m.type === 'tropicalfish' || m.type === 'pufferfish') {
       // 恼鬼（D497）飞行 / 鱼类（D509）水中浮沉：AI 直接操纵 pos，跳过重力
       m.vel.y = 0;
+    } else if (m.type === 'ghast') {
+      // 恶魂（R77）：飞行——vel.y 由 AI 段写入（悬停缓动），重力/浮力跳过（幻翼同款）
     } else if (m.type === 'bee') {
       // 蜜蜂（R10-G）：悬飞——围绕生成高度 ±0.5 正弦浮动，不受重力影响
       if (m.homeY === undefined) m.homeY = m.pos.y;
@@ -1925,6 +1962,8 @@ export function updateMobs(dt: number) {
         }
         if (m.path) { m.detourT = undefined; m.detourYaw = undefined; }
         // 蜘蛛爬墙（官方 Spider：贴墙攀爬——追击中撞墙且头顶有空间时匀速上爬，不做跳/绕）
+        // R77 侦察确认（D71 既有实现，本批不改动）：分轴推进全被挡（stepped=false）+ 追击态 + 头顶
+        // 1.2 格非实心 → vel.y = 3 匀速上爬；契约 r77_r78 行为级断言此通道。
         else if (m.type === 'spider' && m.aiState === 'chase'
           && !isSolid(getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 1.2), Math.floor(m.pos.z)))) m.vel.y = 3;
         // 撞墙：脚下有支撑且头顶有空间就跳一格（下一帧水平推进即可跨过）
@@ -2181,11 +2220,14 @@ export function updateMobs(dt: number) {
       const ang = hash2(k, 0x1e81, SEED ^ 0x6e65) * Math.PI * 2;
       const dist = 20 + hash2(k, 0x1e82, SEED ^ 0x6e65) * 20;
       const pick = netherSpawnPick(hash2(k, 0x1e83, SEED ^ 0x6e65));
-      const hostile = pick === 'blaze' || pick === 'hoglin';
-      if ((!hostile || hostileSpawnAllowed()) && mobs.filter(m => m.type === pick).length < (pick === 'strider' ? 3 : 4)) {
+      const hostile = pick === 'blaze' || pick === 'hoglin' || pick === 'ghast'; // R77 恶魂敌对（和平不生成）
+      if ((!hostile || hostileSpawnAllowed()) && mobs.filter(m => m.type === pick).length < (pick === 'strider' ? 3 : pick === 'ghast' ? 2 : 4)) {
         const x = Math.floor(player.pos.x + Math.cos(ang) * dist), z = Math.floor(player.pos.z + Math.sin(ang) * dist);
         const h = heightAt(x, z);
-        if (h > 2 && h < H - 3 && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) spawnMobAt(x, z, pick);
+        if (h > 2 && h < H - 3 && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) {
+          const gm = spawnMobAt(x, z, pick);
+          if (pick === 'ghast') { gm.pos.y = h + 10; gm.group.position.set(gm.pos.x, gm.pos.y, gm.pos.z); } // R77 恶魂空中生成（4×4 大体不落地）
+        }
       }
     }
     // —— R52-D1432 末地生成：末影人权重 1.0 + 群体 2-3 只/次（角度/距离/落点/群体数全 hash2 确定性）——

@@ -80,6 +80,8 @@ export const ENCHANTS: readonly EnchantDef[] = [
   // 抢夺：剑（官方 primary: Sword）；上限 III、权重 2。
   { id: ENCH_LOOTING, key: 'looting', zh: '抢夺', en: 'Looting', max: 3, weight: 2, kinds: ['sword'] },
   // 经验修补：一切有耐久的物品（官方 "any item with durability"）；上限 I、权重 2。
+  // R75 复核：消费端已实现（Day3）——experience.addXp 入账前每 1 点经验修 2 点耐久，
+  // 快捷栏数据经 registerMendingSource 晚绑定（anvil.ts 注册 live 快捷栏）；r75_r76.ts 契约行为级锁定。
   { id: ENCH_MENDING, key: 'mending', zh: '经验修补', en: 'Mending', max: 1, weight: 2,
     kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'rod', 'crossbow', 'shield', 'trident', 'helmet', 'chestplate', 'leggings', 'boots'] },
   // —— Day15+24 战斗附魔 ——
@@ -111,6 +113,8 @@ export const ENCHANTS: readonly EnchantDef[] = [
   { id: ENCH_BANE, key: 'baneOfArthropods', zh: '节肢杀手', en: 'Bane of Arthropods', max: 5, weight: 1, kinds: ['sword', 'axe'] },
   { id: ENCH_IMPALING, key: 'impaling', zh: '穿刺', en: 'Impaling', max: 5, weight: 2, kinds: ['trident'] },
   // —— R12-E（D355-356）诅咒（宝物级，仅铁砧附魔书途径）——
+  // R75 复核：诅咒消费端均已实现——绑定诅咒 armor.takeArmorItem 返回 null（穿上不可脱下，
+  // 死亡才解除）；消失诅咒 survival 死亡掉落链清格不掉落（快捷栏 + 盔甲两路）。r75_r76.ts 契约锁定注册。
   { id: ENCH_BINDING, key: 'bindingCurse', zh: '绑定诅咒', en: 'Curse of Binding', max: 1, weight: 1, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
   { id: ENCH_VANISHING, key: 'vanishingCurse', zh: '消失诅咒', en: 'Curse of Vanishing', max: 1, weight: 1, kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'bow', 'rod', 'crossbow', 'shield', 'trident', 'helmet', 'chestplate', 'leggings', 'boots'] },
   // —— R36（D1003-1032）附魔 III（官方 /w/Sweeping_Edge、/w/Depth_Strider、/w/Riptide）——
@@ -123,6 +127,10 @@ export const ENCHANTS: readonly EnchantDef[] = [
   { id: ENCH_SOUL_SPEED, key: 'soulSpeed', zh: '灵魂疾行', en: 'Soul Speed', max: 3, weight: 1, kinds: ['boots'] },
   // R63 复核：灵魂疾行/疾行注册已实现（R39-F，max III/weight 1/靴子·护腿 + COST_RANGES 三档费用）。
   // 消费端（灵魂沙上方移速 / 潜行移速）在 player 移动链——白名单外，保持注册边界不动。
+  // R75 复核：冰霜行者注册已实现（R39-F，max II/weight 1/靴子 + COST_RANGES 两档费用）。
+  // 效果触发（踩水格铺设 Frosted Ice）同样在 player 移动链——白名单外，接线点：
+  // player.ts 移动后处理（脚下含水格 + 靴子带 ENCH_FROST_WALKER → 置冰变体、级别越高半径越大），
+  // 本模块只保证注册数据（kinds/COST_RANGES/TREASURE 语义均不涉及冰霜行者——官方为可附魔台非宝物）。
 ];
 export const enchantDef = (id: number): EnchantDef | undefined => ENCHANTS.find(e => e.id === id);
 

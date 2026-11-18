@@ -83,6 +83,7 @@ export const MOB_BODY: Record<string, { w: number; h: number }> = {
   llama: { w: 0.9, h: 1.87 }, hoglin: { w: 1.396, h: 1.4 }, zombified_piglin: { w: 0.6, h: 1.95 },
   dolphin: { w: 0.9, h: 0.6 }, mooshroom: { w: 0.9, h: 1.4 }, // R39 批 5 补 2
   pillager: { w: 0.6, h: 1.95 },
+  ghast: { w: 4, h: 4 },         // R77 官方 Ghast 4×4（大 hitbox 飞行体，同 dragon 大体先例）
   irongolem: { w: 1.4, h: 2.7 }, // 官方 Iron Golem 1.4×2.7
   squid: { w: 0.8, h: 0.8 },     // R7-C 官方 Squid 0.8×0.8
   cod: { w: 0.5, h: 0.4 }, salmon: { w: 0.55, h: 0.4 }, pufferfish: { w: 0.7, h: 0.7 }, tropicalfish: { w: 0.45, h: 0.35 }, // D509 官方鱼类 hitbox
@@ -231,6 +232,24 @@ export const PHANTOM = { hoverGap: 9, orbitRadius: 6, diveSpeed: 13, diveSeconds
   insomniaSeconds: 3600 } as const; // 官方：连续 3 游戏日（3×24000 tick = 3600s）未睡才开始生成
 export const PILLAGER = { follow: 16, cooldown: 3, arrowMin: 4, arrowMax: 5 } as const; // 弩箭 4–5、3s 冷却
 export const IRONGOLEM = { follow: 16, damage: 15, cooldown: 1.2, kb: 14, repair: 25 } as const; // 近战 7.5–21.5 + 强击退；铁锭修复 +25 HP
+/* —— R77 恶魂（官方 /w/Ghast 实抓口径近似）：下界飞行敌对——HP 10、索敌 64 格（官方 Follow range
+ *    64）、火球射程 60（官方攻击检测 64 取项目 LOS 采样口径）、射击间隔 3.5s（官方 ~2s 取项目
+ *    防刷爆口径）、火球伤害 6（官方 Fireball 弹 6 直接命中；爆炸溅射不实现——边界）。
+ *    悬停高度玩家上方 8 格、漂移速度 1.2 格/秒（官方缓慢漂浮近似）。弹射物复用 hostile
+ *    投掷物通路（抛物线近似官方直线——fx 通路不新增弹型，边界见契约）。 */
+export const GHAST = { follow: 64, shootRange: 60, cooldown: 3.5, fireballDmg: 6, hoverGap: 8, driftSpeed: 1.2 } as const;
+/* —— R77 僵尸增援（官方 /w/Zombie#Reinforcements 简化口径）：被玩家伤害的僵尸 30% 概率
+ *    召唤 1 只增援（官方按难度与区域难度滚动，项目取单值口径）；增援生成在受击僵尸
+ *    周边带内。触发点在 interaction 近战结算（同官方「受玩家攻击的僵尸」触发面）。 */
+export const ZOMBIE_REINFORCE_CHANCE = 0.3;
+/** 增援是否触发（注入 random 可测；不传 = Math.random）。 */
+export function zombieReinforceRoll(random: () => number = Math.random): boolean {
+  return random() < ZOMBIE_REINFORCE_CHANCE;
+}
+/** 增援生成落点：受击僵尸周边 ±7 格随机整数格（官方在僵尸周边搜索有效位近似）。 */
+export function zombieReinforceSpot(cx: number, cz: number, random: () => number = Math.random): { x: number; z: number } {
+  return { x: Math.floor(cx) + ((random() * 15) | 0) - 7, z: Math.floor(cz) + ((random() * 15) | 0) - 7 };
+}
 /* —— R63 史莱姆跳跃步态（官方 /w/Slime：「Slimes continuously move and hop」——无滑行步态，
  *    靠周期性起跳移动，追击时朝目标方向跳；大体跳得更高更快、间隔更短）——
  *    本项目三档近似（R12-A 档位 4 大 / 2 中 / 1 小）：
@@ -421,6 +440,7 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
     case 'strider': add(IT_STRING, 2, 5); break;                       // 官方线 2-5
     case 'hoglin': add(burned ? IT_PORKCHOP : IT_PORK_RAW, 2, 4); break; // 官方生猪排 2-4（烧死转熟）
     case 'zombified_piglin': add(IT_GOLD_NUGGET, 0, 1); add(IT_FLESH, 0, 1); break; // 官方金粒 + 腐肉各 0-1
+    case 'ghast': add(IT_GUNPOWDER, 0, 2); break; // R77 官方 Ghast：火药 0–2（恶魂泪未实现——边界）
     // sea_turtle / bat / llama：无掉落（官方口径/项目近似）
     case 'pillager':                                               // 官方 Pillager 0–2 箭（近似掉落）
       add(IT_ARROW, 0, 2);

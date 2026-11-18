@@ -391,21 +391,24 @@ export const STAIRS_STONE_BRICKS = 888, SLAB_STONE_BRICKS = 889, WALL_STONE_BRIC
 export const STAIRS_SANDSTONE = 891, SLAB_SANDSTONE = 892, WALL_SANDSTONE = 893;
 export const STAIRS_BRICKS = 894, SLAB_BRICKS = 895, WALL_BRICKS = 896;
 export const STAIRS_QUARTZ = 897, SLAB_QUARTZ = 898, WALL_QUARTZ = 899;
-/** R59 楼梯四族（888/891/894/897）+ R61 染色陶瓦楼梯五色（900/903/906/909/912）+ R73 石材楼梯三族（930/933/936）。 */
+/** R59 楼梯四族（888/891/894/897）+ R61 染色陶瓦楼梯五色（900/903/906/909/912）+ R73 石材楼梯三族（930/933/936）+ R77 瓷砖（939）/ 海晶石（942）。 */
 export const isStairBlock = (t: number): boolean =>
   t === STAIRS_STONE_BRICKS || t === STAIRS_SANDSTONE || t === STAIRS_BRICKS || t === STAIRS_QUARTZ
   || STAIRS_TERRACOTTA_IDS.includes(t)
-  || t === STAIRS_ANDESITE || t === STAIRS_DIORITE || t === STAIRS_GRANITE;
-/** R59 台阶四族（889/892/895/898）+ R61 染色陶瓦台阶五色（901/904/907/910/913）+ R73 石材台阶三族（931/934/937）——半格顶面（EXT_TOP_HEIGHTS 0.5）。 */
+  || t === STAIRS_ANDESITE || t === STAIRS_DIORITE || t === STAIRS_GRANITE
+  || t === STAIRS_TILE || t === STAIRS_PRISMARINE;
+/** R59 台阶四族（889/892/895/898）+ R61 染色陶瓦台阶五色（901/904/907/910/913）+ R73 石材台阶三族（931/934/937）+ R77 瓷砖（940）/ 海晶石（943）——半格顶面（EXT_TOP_HEIGHTS 0.5）。 */
 export const isSlabBlock = (t: number): boolean =>
   t === SLAB_STONE_BRICKS || t === SLAB_SANDSTONE || t === SLAB_BRICKS || t === SLAB_QUARTZ
   || SLAB_TERRACOTTA_IDS.includes(t)
-  || t === SLAB_ANDESITE || t === SLAB_DIORITE || t === SLAB_GRANITE;
-/** R59 墙四族（890/893/896/899）+ R61 染色陶瓦墙五色（902/905/908/911/914）+ R73 石材墙三族（932/935/938）——整格实心。 */
+  || t === SLAB_ANDESITE || t === SLAB_DIORITE || t === SLAB_GRANITE
+  || t === SLAB_TILE || t === SLAB_PRISMARINE;
+/** R59 墙四族（890/893/896/899）+ R61 染色陶瓦墙五色（902/905/908/911/914）+ R73 石材墙三族（932/935/938）+ R77 瓷砖（941）/ 海晶石（944）——整格实心。 */
 export const isWallBlock = (t: number): boolean =>
   t === WALL_STONE_BRICKS || t === WALL_SANDSTONE || t === WALL_BRICKS || t === WALL_QUARTZ
   || WALL_TERRACOTTA_IDS.includes(t)
-  || t === WALL_ANDESITE || t === WALL_DIORITE || t === WALL_GRANITE;
+  || t === WALL_ANDESITE || t === WALL_DIORITE || t === WALL_GRANITE
+  || t === WALL_TILE || t === WALL_PRISMARINE;
 /** R59 楼梯/台阶/墙三形任一（blockGeoFor 分派 + EXT_SOLID 收录共用）。 */
 export const isDecoShape = (t: number): boolean => isStairBlock(t) || isSlabBlock(t) || isWallBlock(t);
 /* R61（2026-11-18）建筑装饰 IV：染色陶瓦楼梯/台阶/墙 ×5 主色 + 染色玻璃板扩展 ×6 新色
@@ -461,8 +464,29 @@ export const ANDESITE_SHAPE_IDS: readonly number[] = [STAIRS_ANDESITE, SLAB_ANDE
 export const DIORITE_SHAPE_IDS: readonly number[] = [STAIRS_DIORITE, SLAB_DIORITE, WALL_DIORITE];
 /** R73 花岗岩楼梯（936）/ 台阶（937）/ 墙（938）。 */
 export const GRANITE_SHAPE_IDS: readonly number[] = [STAIRS_GRANITE, SLAB_GRANITE, WALL_GRANITE];
+/* R77（2026-11-18）建筑装饰 VII：瓷砖/海晶石楼梯/台阶/墙 ×2 材质 + 末地石砖—— ext 段 939-945（6 + 1 = 7 块）。
+ * 号段核对：939-950 空闲（R73 注释「930-950 空闲」顺延取用；全量 grep src 无 939-945 方块/物品条目）。
+ * 图集 8×44=352 槽已被 R52 用尽——全部 tile 复用既有槽（换装模式，R59/R61/R67/R73 先例）：
+ *   瓷砖三形（939-941）：tile 复用石英 38（白瓷砖语义——全 faces 单 tile）；
+ *   海晶石三形（942-944）：tile 复用砂岩面序 [17,17,59,60,17,17]（顶/底带纹理的砂岩族同款）；
+ *   末地石砖（945）：tile 复用末地石 349（整格实心装饰，仅装饰无三形——号段经济口径）。
+ * 硬度对齐官方母块（/w/Quartz 0.8 / /w/Prismarine 1.5 / /w/End_Stone_Bricks 3；三形继承材质硬度）。
+ * 形状与渲染：三形沿用 R59 的 redstone_ext.blockGeoFor 出盒模式（isDecoShape 谓词扩展，几何代码
+ *   零新增）；末地石砖整格实心走 blockGeoFor 整格盒体分支（isEndStoneBrick 谓词，R52 末地石同款）。
+ * 碰撞：6 块三形实心进 EXT_SOLID（经 DECO_SHAPE_IDS 展开）+ 台阶部分顶面 0.5 走 EXT_TOP_HEIGHTS；
+ *   末地石砖单独进 EXT_SOLID（R67_CUBE 同款整格实心口径）。 */
+export const STAIRS_TILE = 939, SLAB_TILE = 940, WALL_TILE = 941;
+export const STAIRS_PRISMARINE = 942, SLAB_PRISMARINE = 943, WALL_PRISMARINE = 944;
+export const END_STONE_BRICKS = 945;
+/** R77 瓷砖楼梯（939）/ 台阶（940）/ 墙（941）。 */
+export const TILE_SHAPE_IDS: readonly number[] = [STAIRS_TILE, SLAB_TILE, WALL_TILE];
+/** R77 海晶石楼梯（942）/ 台阶（943）/ 墙（944）。 */
+export const PRISMARINE_SHAPE_IDS: readonly number[] = [STAIRS_PRISMARINE, SLAB_PRISMARINE, WALL_PRISMARINE];
+/** R77 末地石砖整格装饰判别（redstone_ext 出盒分派 + EXT_SOLID + 契约遍历共用）。 */
+export const isEndStoneBrick = (t: number): boolean => t === END_STONE_BRICKS;
 
-/** R59 全部 12 块 + R61 染色陶瓦三形 15 块 + R73 石材三形 9 块（EXT_SOLID 展开 + 契约遍历共用）。 */
+/** R59 全部 12 块 + R61 染色陶瓦三形 15 块 + R73 石材三形 9 块 + R77 瓷砖/海晶石三形 6 块
+ *  （EXT_SOLID 展开 + 契约遍历共用）。 */
 export const DECO_SHAPE_IDS: readonly number[] = [
   STAIRS_STONE_BRICKS, SLAB_STONE_BRICKS, WALL_STONE_BRICKS,
   STAIRS_SANDSTONE, SLAB_SANDSTONE, WALL_SANDSTONE,
@@ -470,6 +494,7 @@ export const DECO_SHAPE_IDS: readonly number[] = [
   STAIRS_QUARTZ, SLAB_QUARTZ, WALL_QUARTZ,
   ...STAIRS_TERRACOTTA_IDS, ...SLAB_TERRACOTTA_IDS, ...WALL_TERRACOTTA_IDS,
   ...ANDESITE_SHAPE_IDS, ...DIORITE_SHAPE_IDS, ...GRANITE_SHAPE_IDS,
+  ...TILE_SHAPE_IDS, ...PRISMARINE_SHAPE_IDS,
 ];
 /* R67+R68（2026-11-18）农业 III + 装饰 V：甜浆果丛 / 黑石家族 / 平滑·切制石族 / 仙人掌
  * —— ext 段 921-929（农业 1 + 装饰 7 + 仙人掌 1）。

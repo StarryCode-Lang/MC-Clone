@@ -628,6 +628,8 @@ function refreshSensor(x: number, y: number, z: number): void {
   if (!isDaylightSensor(t)) return;
   const rain = weather === 'rain' || weather === 'snow';
   // R47：天空光传播——level 按探测器所在格天空光比例缩放（refreshSensor 立即重算路径）
+  // R75+R76 契约确认：r75_r76.ts 经 analogLevelAt 行为级锁定缩放（官方曲线 × skyR，round 取整；
+  // 0.25s 节拍路径 updateRedstoneExt 内同式，见 tickSweep）。
   const skyR = (getLightRaw(x, y, z) >> 4) / 15;
   const level = Math.round((sensorInverted(t) ? daylightInvertedLevel(dayTime, rain) : daylightLevel(dayTime, rain)) * skyR);
   sensorLevels.set(cellKey(x, y, z), level);

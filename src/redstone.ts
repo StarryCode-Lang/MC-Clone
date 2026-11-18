@@ -169,7 +169,9 @@ export function notifyRedstone(x: number, y: number, z: number, old: number, t: 
 
 /** 比较器容量信号（D434，官方 /w/Redstone_Comparator：signal = floor(1 + 占用率 × 14)，空容器 0；
  *  非可读方块 → -1）。占用率按每槽 count / maxStackFor 折算（官方「不可堆叠物品按满格 64 计」
- *  与本项目 maxStackFor=1 等价）；大箱两半合并读。 */
+ *  与本项目 maxStackFor=1 等价）；大箱两半合并读。
+ *  R75+R76 契约确认：公式行为级锁定于 r75_r76.ts——经 __mcComparatorLevel 断言箱容量 27/27→15、
+ *  14/27→8（floor(1 + 占用率 × 14)）、空→0，走真实 containerFillAt → computeAnalog → 落表全链。 */
 function containerFillAt(x: number, y: number, z: number): number {
   const ckey = (px: number, py: number, pz: number) => px + ',' + py + ',' + pz;
   const b = getBlock(x, y, z);
