@@ -111,7 +111,12 @@ export {
   ENCHANTS, enchantDef, TREASURE_ENCHANTS, enchantLevelForCost, enchLevelOf, setEnchant, applicableEnchants,
   IT_PICK_I, IT_LEATHER_BOOTS,
 };
-`, {}, /^$/);
+`, {
+  // blocks.ts 依赖 config 的三个导出（lang 名称表 / 维度会话开关）——最小桩（bundle D 同款 lang）
+  config: `export let lang = 'zh';
+export const NETHER_WORLD = false;
+export const END_WORLD = false;`,
+}, /^(\.\.\/\.\.\/)?\.?\/?(config)$/);
 {
   const a = A as unknown as {
     ENCH_MENDING: number; ENCH_BINDING: number; ENCH_VANISHING: number; ENCH_FROST_WALKER: number;
@@ -192,6 +197,7 @@ export { addXp, registerMendingSource, armorSlots, durabilityFor, IT_PICK_I, IT_
 `, {
   config: `export const AC = null;
 export const FANTASY_WORLD = true;
+export let lang = 'zh';
 export let muted = false;
 export function reducedMotion() { return false; }
 export let dayTime = 800;
@@ -199,7 +205,7 @@ export const H = 512;
 export const NETHER_WORLD = false;
 export const END_WORLD = false;
 export function T(k) { return k; }
-export const creative = { enabled: false };
+export let creative = false; // 真实 config 为布尔（addXp 创造早退判定）——桩必须同型
 export let dead = false;`,
   savedata: 'export function markSaveDirty() {}',
 }, /^(\.\.\/\.\.\/)?\.?\/?(config|savedata)$/);
@@ -307,8 +313,8 @@ export { blockPowered, wireDirections, qcPoweredByWire, rsKey, RS_LAMP, RS_WIRE,
   const t1 = c.daylightLevel(9000), t2 = c.daylightLevel(13000), t3 = c.daylightLevel(23000);
   check(t1 > t2 && t1 <= 15 && t2 >= 0 && t3 >= 0 && t3 <= 15 && t3 < 15,
     '过渡段（黄昏/黎明）输出在 0-15 内且黄昏递减（两端各 5965 刻线性过渡建模）');
-  check(approx(c.daylightFactor(5000), 1) && approx(c.daylightFactor(18000), 4 / 15),
-    'daylightFactor = 内部天空光照 / 15（正午 1、午夜 4/15）');
+  check(approx(c.daylightFactor(5000), 1) && approx(c.daylightFactor(18000), 0),
+    'daylightFactor = skyLevelAt / 15（正午 1、午夜 0——夜间天空光 4 由反相公式单独折算，D613 语义）');
 }
 
 /* ==================== Bundle D：R47 天空光缩放 + 比较器容器容量读数（运行时全链） ==================== */
@@ -437,6 +443,7 @@ export const camera = { position: { x: 0, y: 0, z: 0 } };`,
   check(d.analogLevelAt(5, 64, 5, d.getBlock(5, 64, 5)) === 11,
     '反相 + 午夜 + 满天空光 = 11 = 15 − 4（官方夜间天空光照）');
   d.setSkyRaw(0x70);
+  d.updateRedstoneExt(0.3); // 0.25s 节拍重算（updateSensors 缩放路径——table 驱动的 analogLevelAt 不实时重算）
   check(d.analogLevelAt(5, 64, 5, d.getBlock(5, 64, 5)) === 5,
     `反相 + 缩放组合：round(11 × 7/15) = 5（got ${d.analogLevelAt(5, 64, 5, d.getBlock(5, 64, 5))}）`);
   d.resetRedstoneExtRuntime();

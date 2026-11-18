@@ -5,7 +5,7 @@
  */
 import { SEED, SEA, T, creative, dayCount, dayTime, dead, flying, lang } from './config';
 import { nameOf } from './blocks';
-import { biomeAt } from './worldgen';
+import { biomeAt, netherBiomeNameAt } from './worldgen';
 import { chunks } from './world';
 import { weather } from './weather';
 import { player } from './player';
@@ -183,7 +183,10 @@ export function updateDebug(dt: number) {
     const look = target ? nameOf(target.b) : '—';
     const tH = Math.floor((dayTime / 1000 + 6) % 24);
     const tM = Math.floor((dayTime % 1000) / 1000 * 60);
-    const bioName = { plains: T('bPlains'), snow: T('bSnow'), swamp: T('bSwamp'), jungle: T('bJungle'), nether: '下界', end: '末地' }[biomeAt(Math.floor(p.x), Math.floor(p.z))];
+    // R78 下界群系名细分（map.ts 同口径；自然世界 bioName 表零破坏）
+    const bioName = biomeAt(Math.floor(p.x), Math.floor(p.z)) === 'nether'
+      ? netherBiomeNameAt(Math.floor(p.x), Math.floor(p.z))
+      : { plains: T('bPlains'), snow: T('bSnow'), swamp: T('bSwamp'), jungle: T('bJungle'), nether: '下界', end: '末地' }[biomeAt(Math.floor(p.x), Math.floor(p.z))];
     const facing = ['北 N', '西 W', '南 S', '东 E'][((Math.round(player.yaw / (Math.PI / 2)) % 4) + 4) % 4];
     if (!debugEl) return;
     debugEl.textContent =

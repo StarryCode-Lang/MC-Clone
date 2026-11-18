@@ -527,6 +527,29 @@ export const R67_CUBE_IDS: readonly number[] = [
 /** R67 整格立方判别（redstone_ext 出盒分派用）。 */
 export const isR67Cube = (t: number): boolean => R67_CUBE_IDS.includes(t);
 
+/* R78（2026-11-19）下界群系 II：灵魂沙 / 绯红菌岩 / 诡异菌岩 —— ext 段 946-948（3 块整格）。
+ * 号段核对：946-950 空闲（R77 注释「939-950 空闲」顺延取 946-948；全量 grep src/test 无 946-948
+ * 方块/物品条目）。图集 8×44=352 槽已被 R52 用尽——全部 tile 复用既有槽（换装模式，
+ * R48/R53/R59/R61/R67 先例；侦察 blocks.ts 定槽）：
+ *   灵魂沙(946)：tile 复用泥土棕 2（DIRT——灵魂沙深棕近缘；项目无灵魂沙贴图槽，边界记录）。
+ *   绯红菌岩(947)：tile 复用红色羊毛 42（WOOL_RED——R55 旗帜红同槽；绯红菌盖红色近缘）。
+ *   诡异菌岩(948)：tile 复用青色羊毛 90（WOOL_CYAN——诡异青色近缘）。
+ * 硬度对齐官方（/w/Soul_Sand 0.5；菌岩同下界岩 0.4 项目口径）。
+ * 玄武岩三角洲地表复用既有 BASALT(923)（R67 已注册：EXT_SOLID/blockGeoFor/创造库全通），
+ * 不加新 ID（号段经济口径）。实心：3 块整格立方进 EXT_SOLID（NETHER2_SOLID_IDS 展开，
+ * R67_CUBE_IDS 同款口径）；渲染走 redstone_ext.blockGeoFor 出盒（isNether2Cube 分派，R40 模式）。
+ * 地表落格：extworldgen.stampNetherSurface 逐格 ext 登记（ext 旁表通道，u8 数据区零 schema 变化）。 */
+export const SOUL_SAND = 946, CRIMSON_NYLIUM = 947, WARPED_NYLIUM = 948;
+/** R78 下界群系地表整格实心 3 块（EXT_SOLID 展开 + blockGeoFor 分派 + 契约遍历共用）。 */
+export const NETHER2_SOLID_IDS: readonly number[] = [SOUL_SAND, CRIMSON_NYLIUM, WARPED_NYLIUM];
+/** R78 下界群系整格立方判别（redstone_ext 出盒分派用）。 */
+export const isNether2Cube = (t: number): boolean => NETHER2_SOLID_IDS.includes(t);
+/** R78 灵魂沙减速（官方 /w/Soul_Sand 速度表近似：水平速度 ×0.4，任务书口径）。
+ *  纯函数端点（契约测）；player.physicsStep 速度链乘入（与蛛网/粘液块同取脚下方块），
+ *  entities 生物移动不接（边界记录）。 */
+export const SOUL_SAND_SPEED_FACTOR = 0.4;
+export const soulSandSpeedFactor = (under: number): number => under === SOUL_SAND ? SOUL_SAND_SPEED_FACTOR : 1;
+
 /** R39 带釉陶瓦 717-732（官方：相邻粘性块移动时被忽略）。
  * 与 wonder_r39_fam_terracotta.ts 的 GLAZED_BASE 同源；契约断言两处一致，避免号段漂移。 */
 export const GLAZED_TERRACOTTA_BASE = 717, GLAZED_TERRACOTTA_END = 732;
@@ -593,6 +616,8 @@ export const EXT_SOLID: ReadonlySet<number> = new Set([
   STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, BEACON_BLOCK,
   ...DECO_SHAPE_IDS, // R59：楼梯/台阶/墙 12 块实心（台阶部分顶面 0.5 → EXT_TOP_HEIGHTS；楼梯/墙整格）
   ...R67_CUBE_IDS, // R67：黑石家族/平滑·切制石族/仙人掌 8 块整格实心（甜浆果丛为植物不收录）
+  END_STONE_BRICKS, // R77：末地石砖整格实心（三形族之外的独立装饰方块——R67_CUBE 同款整格实心口径）
+  ...NETHER2_SOLID_IDS, // R78：下界群系地表 3 块整格实心（灵魂沙/绯红菌岩/诡异菌岩；玄武岩三角洲走既有 BASALT 923）
   ...FAMILY_SOLID_IDS]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
 
 /** R41 ext 方块部分顶面高度（玩家碰撞通道）：探测器官方 3/8 = 0.375（渲染盒 y1=0.375 同高，
@@ -604,6 +629,7 @@ export const EXT_TOP_HEIGHTS: ReadonlyMap<number, number> = new Map([
   [SLAB_STONE_BRICKS, 0.5], [SLAB_SANDSTONE, 0.5], [SLAB_BRICKS, 0.5], [SLAB_QUARTZ, 0.5], // R59 台阶半格
   ...SLAB_TERRACOTTA_IDS.map(t => [t, 0.5] as const), // R61 染色陶瓦台阶半格（901/904/907/910/913）
   [SLAB_ANDESITE, 0.5], [SLAB_DIORITE, 0.5], [SLAB_GRANITE, 0.5], // R73 石材台阶半格（931/934/937）
+  [SLAB_TILE, 0.5], [SLAB_PRISMARINE, 0.5], // R77 瓷砖/海晶石台阶半格（940/943，同 R59/R73 口径）
 ]);
 /** 任意轨道（铁轨/充能铁轨/探测铁轨，含通断与形状）。 */
 export const isRailFamily = (t: number): boolean => t >= 590 && t <= 603;

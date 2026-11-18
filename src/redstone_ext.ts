@@ -24,7 +24,7 @@ import {
   isAttachVariant, attachFaceOf, attachVariantOn, isLever, isButton, // R57 拉杆/按钮附着变体（ext 858-887）
   isComparator, comparatorDir, REPEATER_DIRS, // R71 比较器输出强度刻度（朝向轴/族判定）
   isStairBlock, isSlabBlock, isWallBlock, isDecoShape, // R59 楼梯/台阶/墙（ext 888-899）
-  isSweetBerryBush, isR67Cube, // R67 甜浆果丛（十字面）/ 黑石家族·平滑·切制石族·仙人掌（整格）
+  isSweetBerryBush, isR67Cube, isEndStoneBrick, isNether2Cube, // R78 下界群系地表整格 // R77 末地石砖（整格）/ R67 甜浆果丛（十字面）/ 黑石家族·平滑·切制石族·仙人掌（整格）
 } from './blocks';
 import { berryStageOf } from './crops'; // R67：浆果丛阶段侧表（渲染高度随阶段缩放；crops 无反向依赖，无环）
 import { getBlock, setBlock, chunks } from './world';
@@ -410,12 +410,18 @@ export function blockGeoFor(t: number, x?: number, y?: number, z?: number): THRE
   if (isSweetBerryBush(t)) return berryBushGeo(t, x, y, z);
   // R67 整格实心 ext（黑石家族 922-924 / 平滑·切制石族 925-928 / 仙人掌 929）：BLOCKS.tiles
   // 出整格盒体（R40 粘液块/蜂巢同款模式，否则是不可见的可碰撞方块）。
-  if (isR67Cube(t)) {
+  if (isR67Cube(t) || isEndStoneBrick(t)) { // R77 末地石砖（945）整格盒体同款（R40 粘液块模式）
     const B = BLOCKS[t];
     return B && B.tiles ? boxGeo(B.tiles as unknown as FaceTiles) : null;
   }
   // R55 染色玻璃板（ext 850/853-855）：全高薄板（GLASS_PANE 607 同族薄片渲染），
   // 轴向按 x/z 邻接无状态判定（连接实心/同类板 → 沿该轴摊开，否则默认 x 轴）。
+  // R78 下界群系地表（灵魂沙 946 / 绯红菌岩 947 / 诡异菌岩 948）：BLOCKS.tiles 出整格盒体
+  //（R67/R77 整格同款模式，否则是不可见的可碰撞方块；玄武岩三角洲地表走既有 BASALT 923 的 isR67Cube 分支）。
+  if (isNether2Cube(t)) {
+    const B = BLOCKS[t];
+    return B && B.tiles ? boxGeo(B.tiles as unknown as FaceTiles) : null;
+  }
   if (isStainedPane(t)) return stainedPaneGeo(t, x, y, z);
   if (isPistonHead(t)) {
     const d = pistonHeadDir(t);
@@ -613,7 +619,10 @@ function updateSensors(): void {
       const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
       const wx = c.cx * 16 + lx, wz = c.cz * 16 + lz;
       const k = cellKey(wx, y, wz);
-      const level = sensorInverted(t) ? daylightInvertedLevel(dayTime, rain) : daylightLevel(dayTime, rain);
+      // R47：天空光传播与 refreshSensor 同式（屋顶下自动变暗）——0.25s 节拍路径此前漏乘
+      // 天空光比例（只有右键立即路径生效），R75+R76 契约按官方语义两路径行为级锁定。
+      const skyR = (getLightRaw(wx, y, wz) >> 4) / 15;
+      const level = Math.round((sensorInverted(t) ? daylightInvertedLevel(dayTime, rain) : daylightLevel(dayTime, rain)) * skyR);
       sensorLevels.set(k, level);
       const want = sensorOf(t, level > 0);
       if (want !== t) setBlock(wx, y, wz, want); // setBlock → notifyRedstone → 网络重算

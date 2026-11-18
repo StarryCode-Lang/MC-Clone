@@ -80,6 +80,32 @@ export function biomeAt(x: number, z: number): Biome {
   if (m > 0.24 && t >= -0.26 && t <= 0.2) return 'swamp';
   return 'plains';
 }
+
+/* —— R78 下界群系（4+1）：绯红森林 / 诡异森林 / 灵魂沙谷 / 玄武岩三角洲 + 默认下界荒地 ——
+ * hash2 网格 cell 门控（96 格 cell，extworldgen.cherryZone 同风格；禁 Math.random；与 wasm
+ * 内核群系完全解耦——只在 NETHER 分支消费，自然世界 parity 不受影响）。
+ * 面积配比（官方 /w/The_Nether 各群系规模近似，项目自设口径）：荒地 52% 为基底，
+ * 绯红森林 12% / 诡异森林 12% / 灵魂沙谷 14% / 玄武岩三角洲 10%。
+ * 边界：方形 cell 斑块（有机 blob 边界留后续轮次）；绯红/诡异巨型菌植被减配跳过
+ *（号段与图集经济口径，alignment 记录）。biomeAt 在下界会话仍返回 'nether' 常量
+ *（mobWaterAt / 消费方依赖不破坏），细分只经本函数出口。 */
+export type NetherBiome = 'nether_wasteland' | 'crimson_forest' | 'warped_forest' | 'soul_sand_valley' | 'basalt_deltas';
+const NETHER_BIOME_CELL = 96;
+export function netherBiomeAt(x: number, z: number): NetherBiome {
+  const r = hash2(Math.floor(x / NETHER_BIOME_CELL) * 13 + 3, Math.floor(z / NETHER_BIOME_CELL) * 13 + 7, SEED ^ 0x1e85);
+  if (r < 0.12) return 'crimson_forest';
+  if (r < 0.24) return 'warped_forest';
+  if (r < 0.38) return 'soul_sand_valley';
+  if (r < 0.48) return 'basalt_deltas';
+  return 'nether_wasteland';
+}
+/** 下界群系显示名（地图/HUD 消费；自然世界群系名走 map/hud 既有 bioName 表不变）。 */
+const NETHER_BIOME_NAMES: Record<NetherBiome, string> = {
+  crimson_forest: '绯红森林', warped_forest: '诡异森林', soul_sand_valley: '灵魂沙谷',
+  basalt_deltas: '玄武岩三角洲', nether_wasteland: '下界荒地',
+};
+export function netherBiomeNameAt(x: number, z: number): string { return NETHER_BIOME_NAMES[netherBiomeAt(x, z)]; }
+
 export function heightAt(x: number, z: number): number {
   const W = getW();
   // 下界不走 wasm 内核高度（rust 无下界语义；worker 侧 NETHER_WORLD 恒 false 不受影响）。

@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { SEA, T, _setFallDist, dead, lang } from './config';
-import { biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
+import { biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter, netherBiomeNameAt } from './worldgen';
 import { weather } from './weather';
 import { SPAWN, keys, player } from './player';
 import { invOpen, showToast } from './creative';
@@ -178,7 +178,10 @@ export function drawMap() {
   drawCompassRose(g, 448, 64, 42, true);
   g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, 492, 512, 20);
   g.fillStyle = '#fff'; g.font = '12px monospace'; g.textAlign = 'left';
-  const bioName = { plains: T('bPlains'), snow: T('bSnow'), swamp: T('bSwamp'), jungle: T('bJungle'), nether: '下界', end: '末地' }[biomeAt(Math.floor(player.pos.x), Math.floor(player.pos.z))];
+  // R78 下界群系名：nether 会话按 netherBiomeNameAt 细分（绯红森林/诡异森林/灵魂沙谷/玄武岩三角洲/下界荒地），
+  // 自然世界群系名走既有 bioName 表零破坏。
+  const _bioX = Math.floor(player.pos.x), _bioZ = Math.floor(player.pos.z), _bio = biomeAt(_bioX, _bioZ);
+  const bioName = _bio === 'nether' ? netherBiomeNameAt(_bioX, _bioZ) : { plains: T('bPlains'), snow: T('bSnow'), swamp: T('bSwamp'), jungle: T('bJungle'), nether: '下界', end: '末地' }[_bio];
   g.fillText(`X ${player.pos.x.toFixed(0)}   Z ${player.pos.z.toFixed(0)}   ${T('biomeL')}: ${bioName}   ${T('weatherL')}: ${T('w' + weather[0].toUpperCase() + weather.slice(1))}`, 8, 506);
 }
 export function toggleMap() {

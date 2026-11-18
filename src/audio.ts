@@ -296,6 +296,22 @@ function scheduleCrickets() {
   }, 620);
 }
 export function sndHurt(v?: number) { playTone(180, 0.14, 'square', 0.11 * (v === undefined ? 1 : v), 90); playNoise(0.08, 'lowpass', 500, 0.06); }
+/* —— R78 恶魂哭嚎（官方 entity.ghast.hoot 近似：低频颤音）——
+ * 双振荡器失谐拍频（130/135.5 Hz ≈ 5.5Hz 颤动）+ 下滑音（哀嚎下探），R60 巨构音色/R69 狐狸
+ * chirp 同款双 playTone 风格；参数常量表（零随机，禁 Math.random 口径），ghastVoice 纯函数
+ * 契约端点。R77 先例：entities 已有 sndMobAt('ghast') 调用点（当时音色未入图静默）。
+ * 无音频设备时 playTone 内部 catch 静默降级（同 sndMob 既有防护）。 */
+export interface GhastVoice {
+  /** 双振荡器基频（拍频 = freqB − freqA ≈ 5.5Hz 颤音感）。 */
+  freqA: number; freqB: number;
+  /** 持续时长（秒）/ 下滑目标频率（Hz，哀嚎下探）。 */
+  dur: number; slideA: number; slideB: number;
+  /** 音量乘数（恶魂体量大，比一般生物叫声明显）。 */
+  volMul: number;
+}
+export const GHAST_VOICE: GhastVoice = { freqA: 130, freqB: 135.5, dur: 1.1, slideA: 72, slideB: 75, volMul: 1.3 };
+/** 恶魂音色参数（纯函数，契约测端点）。 */
+export function ghastVoice(): GhastVoice { return GHAST_VOICE; }
 export function sndMob(type: string, v?: number, at?: readonly number[]) {
   const vol = 0.08 * (v === undefined ? 1 : v);
   // —— R12 音色 III（sndMob 内新增类型分支；不新增导出 → 契约桩零成本）——
@@ -318,6 +334,12 @@ export function sndMob(type: string, v?: number, at?: readonly number[]) {
   else if (type === 'witch') playTone(310, 0.2, 'sawtooth', vol * 0.7, 240, at); // 女巫咯咯
   // —— R70 狐狸叫（官方 Fox 高音急促「kek-kek」近似：上扬 + 回落双 chirp；sndMobAt 位置化后自动 3D）——
   else if (type === 'fox') { playTone(760, 0.12, 'triangle', vol * 0.7, 900, at); setTimeout(() => playTone(980, 0.1, 'triangle', vol * 0.55, 700, at), 110); }
+  // —— R78 恶魂哭嚎（低频颤音：双振荡器失谐拍频 + 下滑哀嚎，ghastVoice 常量参数表）——
+  else if (type === 'ghast') {
+    const gv = ghastVoice();
+    playTone(gv.freqA, gv.dur, 'sine', vol * gv.volMul, gv.slideA, at);
+    playTone(gv.freqB, gv.dur * 0.82, 'sine', vol * gv.volMul * 0.7, gv.slideB, at);
+  }
 }
 /** 位置化的生物叫声：16 格外静默（spatialGain 口径）；16 格内经 PannerNode 3D 空间化
  *  （R69 升级：原为纯距离增益——摆位与距离衰减由 spatialDest 的 panner 接管，sndChestAt 同口径）。 */

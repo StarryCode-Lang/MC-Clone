@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { gameRules, EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayCount, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayCount, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, shieldBlocking, starveT, stepAcc, swimAcc } from './config';
-import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, isBed, isFarmland , EXT_SOLID, EXT_TOP_HEIGHTS } from './blocks';
+import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, isBed, isFarmland , EXT_SOLID, EXT_TOP_HEIGHTS, soulSandSpeedFactor } from './blocks'; // R78 灵魂沙减速（追加既有已导出符号，零新 import 链）
 import { effectAmp, effectRemaining, jumpBoostMultiplier, slownessFactor } from './effects';
 import { updateStats } from './stats';
 import { SPAWN } from './worldgen';
@@ -194,7 +194,7 @@ export function physicsStep(dt: number) {
     SLIME_BLOCK: number; HONEY_BLOCK: number; HONEY_SLIDE_MAX_FALL: number;
   } | undefined;
   const groundFactor = SR ? SR.stickyWalkFactor(underB) : 1;
-  const speed = ((sneaking || shieldBlocking) ? 1.3 : player.inWater ? 3.1 * dsMul : (sprinting ? SPRINT : WALK)) * (inWeb ? 0.05 : 1) * useFactor * slowK * groundFactor;
+  const speed = ((sneaking || shieldBlocking) ? 1.3 : player.inWater ? 3.1 * dsMul : (sprinting ? SPRINT : WALK)) * (inWeb ? 0.05 : 1) * useFactor * slowK * groundFactor * soulSandSpeedFactor(underB); // R78 灵魂沙减速 ×0.4
   const accel = player.inWater ? 8 : underB === ICE ? 2.2 : (player.onGround ? 22 : 5.5); // 冰面极滑
   player.vel.x += (wx * speed - player.vel.x) * Math.min(1, accel * dt);
   player.vel.z += (wz * speed - player.vel.z) * Math.min(1, accel * dt);

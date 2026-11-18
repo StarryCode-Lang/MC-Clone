@@ -36,6 +36,7 @@ import {
   DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, EXT_TOP_HEIGHTS, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, isSmoker, BEACON_BLOCK, ANCIENT_DEBRIS_BLOCK,
   SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE, isNetherrack, isPortalFrame, isPortalGate,
+  SOUL_SAND, CRIMSON_NYLIUM, WARPED_NYLIUM, isNether2Cube, soulSandSpeedFactor, // R78 下界群系地表（灵魂沙/绯红菌岩/诡异菌岩 整格）+ 灵魂沙减速端点
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndStone, isEndPortalTile, isChorusPlant,
   END_CRYSTAL, PURPUR, isEndCrystal, isPurpur, // R53 末地城（水晶/紫珀）
   RED_STAINED_PANE, BEEHIVE, BANNER_RED, BLUE_STAINED_PANE, YELLOW_STAINED_PANE, GREEN_STAINED_PANE,
@@ -46,6 +47,7 @@ import {
   STAIRS_RED_TERRACOTTA, SLAB_RED_TERRACOTTA, WALL_RED_TERRACOTTA, STAIRS_BLACK_TERRACOTTA, SLAB_BLACK_TERRACOTTA, WALL_BLACK_TERRACOTTA,
   STAIRS_CYAN_TERRACOTTA, SLAB_CYAN_TERRACOTTA, WALL_CYAN_TERRACOTTA, // R61 染色陶瓦楼梯/台阶/墙 ×5 主色
   STAIRS_ANDESITE, SLAB_ANDESITE, WALL_ANDESITE, STAIRS_DIORITE, SLAB_DIORITE, WALL_DIORITE, STAIRS_GRANITE, SLAB_GRANITE, WALL_GRANITE, // R73 石材楼梯/台阶/墙 ×3（安山岩/闪长岩/花岗岩）
+  STAIRS_TILE, SLAB_TILE, WALL_TILE, STAIRS_PRISMARINE, SLAB_PRISMARINE, WALL_PRISMARINE, END_STONE_BRICKS, isEndStoneBrick, // R77 瓷砖（石英砖语义）/海晶石三形 + 末地石砖（整格判别）
   MAGENTA_STAINED_PANE, LIME_STAINED_PANE, PINK_STAINED_PANE, GRAY_STAINED_PANE, LIGHT_GRAY_STAINED_PANE, BROWN_STAINED_PANE, // R61 染色玻璃板扩展
   isStairBlock, isSlabBlock, isWallBlock, isDecoShape, DECO_SHAPE_IDS, // R59/R61 三形判别
   SWEET_BERRY_BUSH, isSweetBerryBush, CACTUS, isCactus, // R67 农业 III：甜浆果丛 / 仙人掌
@@ -109,6 +111,7 @@ export {
   DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf, AMETHYST_BLOCK, isAmethystBlock, CHERRY_LOG, CHERRY_LEAVES, isCherryLog, isCherryLeaves, EXT_SOLID, EXT_TOP_HEIGHTS, GLASS_PANE, IRON_BARS, LANTERN, isPane, isBars, isLantern, SMITHING_TABLE, END_PORTAL_FRAME, isSmithingTable, isEndPortalFrame, ANCIENT_DEBRIS_BLOCK, STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, isStation, isSmoker, BEACON_BLOCK,
   SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
   NETHERRACK, OBSIDIAN_PORTAL_FRAME, PORTAL_GATE, isNetherrack, isPortalFrame, isPortalGate,
+  SOUL_SAND, CRIMSON_NYLIUM, WARPED_NYLIUM, isNether2Cube, soulSandSpeedFactor, // R78 下界群系地表（灵魂沙/绯红菌岩/诡异菌岩 整格）+ 灵魂沙减速端点
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndStone, isEndPortalTile, isChorusPlant,
   END_CRYSTAL, PURPUR, isEndCrystal, isPurpur, // R53 末地城（水晶/紫珀）
   RED_STAINED_PANE, BEEHIVE, BANNER_RED, BLUE_STAINED_PANE, YELLOW_STAINED_PANE, GREEN_STAINED_PANE,
@@ -119,6 +122,7 @@ export {
   STAIRS_RED_TERRACOTTA, SLAB_RED_TERRACOTTA, WALL_RED_TERRACOTTA, STAIRS_BLACK_TERRACOTTA, SLAB_BLACK_TERRACOTTA, WALL_BLACK_TERRACOTTA,
   STAIRS_CYAN_TERRACOTTA, SLAB_CYAN_TERRACOTTA, WALL_CYAN_TERRACOTTA, // R61 染色陶瓦楼梯/台阶/墙 ×5 主色
   STAIRS_ANDESITE, SLAB_ANDESITE, WALL_ANDESITE, STAIRS_DIORITE, SLAB_DIORITE, WALL_DIORITE, STAIRS_GRANITE, SLAB_GRANITE, WALL_GRANITE, // R73 石材楼梯/台阶/墙 ×3（安山岩/闪长岩/花岗岩）
+  STAIRS_TILE, SLAB_TILE, WALL_TILE, STAIRS_PRISMARINE, SLAB_PRISMARINE, WALL_PRISMARINE, END_STONE_BRICKS, isEndStoneBrick, // R77 瓷砖（石英砖语义）/海晶石三形 + 末地石砖（整格判别）
   MAGENTA_STAINED_PANE, LIME_STAINED_PANE, PINK_STAINED_PANE, GRAY_STAINED_PANE, LIGHT_GRAY_STAINED_PANE, BROWN_STAINED_PANE, // R61 染色玻璃板扩展
   isStairBlock, isSlabBlock, isWallBlock, isDecoShape, DECO_SHAPE_IDS, // R59/R61 三形判别
   SWEET_BERRY_BUSH, isSweetBerryBush, CACTUS, isCactus, // R67 农业 III：甜浆果丛 / 仙人掌
@@ -1185,6 +1189,14 @@ BLOCKS[HONEY_BLOCK] = { name: '蜂蜜块', en: 'Honey Block', tiles: [321, 321, 
 BLOCKS[NETHERRACK] = { name: '下界岩', en: 'Netherrack', tiles: [346, 346, 346, 346, 346, 346], drop: NETHERRACK, hard: 0.4 };
 BLOCKS[OBSIDIAN_PORTAL_FRAME] = { name: '下界传送门框架', en: 'Nether Portal Frame', tiles: [347, 347, 347, 347, 347, 347], drop: OBSIDIAN_PORTAL_FRAME, hard: 3 };
 BLOCKS[PORTAL_GATE] = { name: '下界传送门', en: 'Nether Portal', tiles: [348, 348, 348, 348, 348, 348], drop: PORTAL_GATE, hard: 0.5 };
+// R78 下界群系地表（ext 946-948）：灵魂沙 / 绯红菌岩 / 诡异菌岩。图集 8×44=352 槽已被 R52 用尽——
+// tile 复用既有槽（换装模式，R48/R53/R59/R67 先例）：灵魂沙 → 泥土棕 2（深棕近缘）/ 绯红菌岩 →
+// 红色羊毛 42 / 诡异菌岩 → 青色羊毛 90（森林地表群系着色，近缘色相，边界见 blocktables 号段注释）。
+// 硬度对齐官方（/w/Soul_Sand 0.5；菌岩同下界岩 0.4 项目口径）。玄武岩三角洲地表走既有 BASALT(923)
+// 注册，不加新 ID。缺 BLOCKS 条目会让合成界面/创造库取 tiles 时崩页——新增 ext 方块的必需挂接点。
+BLOCKS[SOUL_SAND] = { name: '灵魂沙', en: 'Soul Sand', tiles: [2, 2, 2, 2, 2, 2], drop: SOUL_SAND, hard: 0.5 };
+BLOCKS[CRIMSON_NYLIUM] = { name: '绯红菌岩', en: 'Crimson Nylium', tiles: [42, 42, 42, 42, 42, 42], drop: CRIMSON_NYLIUM, hard: 0.4 };
+BLOCKS[WARPED_NYLIUM] = { name: '诡异菌岩', en: 'Warped Nylium', tiles: [90, 90, 90, 90, 90, 90], drop: WARPED_NYLIUM, hard: 0.4 };
 // R52 末地维度（ext 845-847）：图集槽 349-351（8×44=352 槽内，349-351 为最后三槽）。
 // 末地石官方硬度 3（镐加速）；门体/植物非实心（站入切换 / 可穿过，见 blocktables 号段注释）。
 // 缺 BLOCKS 条目会让合成界面/创造库取 tiles 时崩页——新增 ext 方块的必需挂接点。
@@ -1322,6 +1334,27 @@ const STONE_FAMILY_SHAPE_TILES: ReadonlyArray<readonly [number, string, string, 
 for (const [id, name, en, tiles, hard] of STONE_FAMILY_SHAPE_TILES) {
   BLOCKS[id] = { name, en, tiles: [...tiles], drop: id, hard };
 }
+// R77 建筑装饰 VII（ext 939-945）：瓷砖（石英砖语义）/海晶石楼梯/台阶/墙 ×2 材质 + 末地石砖整格。
+// tile 全复用（图集 352 槽满，换装模式 R59/R61/R67/R73 先例）：瓷砖三形复用石英 38（白瓷砖语义，
+// 全 faces 单 tile）；海晶石三形复用砂岩面序 [17,17,59,60,17,17]（顶/底带纹理的砂岩族同款）；
+// 末地石砖复用末地石 349。三形几何沿用 R59 blockGeoFor 出盒模式（isDecoShape 谓词扩展，零新增
+// 几何代码）；6 块三形实心进 EXT_SOLID（DECO_SHAPE_IDS 展开）、台阶半格顶面 0.5 进 EXT_TOP_HEIGHTS
+//（blocktables R77 段）；末地石砖整格实心单独进 EXT_SOLID + blockGeoFor 整格盒体分支
+//（isEndStoneBrick，R67_CUBE 同款）。硬度对齐官方母块（/w/Quartz 0.8 / /w/Prismarine 1.5 /
+// /w/End_Stone_Bricks 3；三形继承材质硬度）。
+const R77_SHAPE_TILES: ReadonlyArray<readonly [number, string, string, readonly number[], number]> = [
+  [STAIRS_TILE, '石英砖楼梯', 'Quartz Bricks Stairs', sixTile61(38), 0.8],
+  [SLAB_TILE, '石英砖台阶', 'Quartz Bricks Slab', sixTile61(38), 0.8],
+  [WALL_TILE, '石英砖墙', 'Quartz Bricks Wall', sixTile61(38), 0.8],
+  [STAIRS_PRISMARINE, '海晶石楼梯', 'Prismarine Stairs', [17, 17, 59, 60, 17, 17], 1.5],
+  [SLAB_PRISMARINE, '海晶石台阶', 'Prismarine Slab', [17, 17, 59, 60, 17, 17], 1.5],
+  [WALL_PRISMARINE, '海晶石墙', 'Prismarine Wall', [17, 17, 59, 60, 17, 17], 1.5],
+];
+for (const [id, name, en, tiles, hard] of R77_SHAPE_TILES) {
+  BLOCKS[id] = { name, en, tiles: [...tiles], drop: id, hard };
+}
+// 末地石砖（945）：整格实心装饰（官方 End Stone Bricks）；tile 复用末地石 349，硬度 3（官方）。
+BLOCKS[END_STONE_BRICKS] = { name: '末地石砖', en: 'End Stone Bricks', tiles: [349, 349, 349, 349, 349, 349], drop: END_STONE_BRICKS, hard: 3 };
 // R48 下界承载块换装：u8 号段已满，下界地形以 STONE(3) 承载网格/光照/碰撞语义
 // （worldgen.genNetherTerrain 落格 STONE）。下界会话把承载块的外观/名称/掉落换装为下界岩，
 // 使地表视觉与采集语义一致（挖出下界岩物品、放回 ext 842 同外观）。内核 UV 表在 loadKernel

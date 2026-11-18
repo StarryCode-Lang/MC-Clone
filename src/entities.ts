@@ -9,7 +9,7 @@ import { gameRules } from './config';
 import { weather, wCur } from './weather';
 import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SNOW, SAND , IT_PEARL, IT_DRAGON_EGG, IT_NETHER_STAR, IT_COD, IT_INK_SAC, IT_BONE, IT_COAL, IT_BLAZE_POWDER, IT_GOLD_NUGGET, IT_FLESH, IT_STRING, IT_ELYTRA, END_CRYSTAL,
   BEEHIVE, isBeehive, LOG, DANDELION, POPPY, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks'; // R54 蜂巢/采花
-import { biomeAt, citadelCenter, dungeonNear, heightAt, monumentCenter, outpostCenter, villageNear, witchHutCenter, locateStructure, endCitySites, endObsidianPillars } from './worldgen';
+import { biomeAt, citadelCenter, dungeonNear, heightAt, monumentCenter, outpostCenter, villageNear, witchHutCenter, locateStructure, endCitySites, endObsidianPillars, netherBiomeAt, type NetherBiome } from './worldgen';
 import { chunks, getBlock, setBlock } from './world';
 import { claimWorkstation } from './wonder_r30_station';
 import { DRAGON_STATS, DRAGON_REGEN_DIST, dragonNextPhase, dragonRegen, dragonSteer } from './wonder_r32_dragon';
@@ -284,8 +284,9 @@ function mobBlockedAt(m: Mob, nx: number, nz: number) {
  * R77 扩：恶魂（官方 /w/The_Nether 生成含 ghast——原四类权重按比例压缩腾出 0.18）。
  * 世界过滤：本表是这五种的唯一自然来源，仅在 NETHER_WORLD 分支被消费——
  * natural/fantasy 的被动与夜间敌对池均不含这五种（非下界世界不生成）。
- * netherSpawnPick 为纯函数（r ∈ [0,1) → 类型），生成决策用 hash2 确定性驱动（禁 Math.random），
- * autotest 冒烟函数级复用。 */
+ * netherSpawnPick 为纯函数（r ∈ [0,1) → 类型），hash2 确定性驱动（禁 Math.random），
+ * autotest 冒烟函数级复用。R78 群系分流落地：生成决策改为按落点群系走 NETHER_BIOME_SPAWN_TABLES
+ * 归一抽取（见下），本表保留为全域权重参考与 legacy 端点。 */
 export const NETHER_SPAWN_TABLE: ReadonlyArray<readonly [string, number]> = [
   ['blaze', 0.24], ['hoglin', 0.21], ['zombified_piglin', 0.25], ['strider', 0.12], ['ghast', 0.18],
 ];
@@ -293,6 +294,28 @@ export function netherSpawnPick(r: number): string {
   let acc = 0;
   for (const [type, w] of NETHER_SPAWN_TABLE) { acc += w; if (r < acc) return type; }
   return NETHER_SPAWN_TABLE[NETHER_SPAWN_TABLE.length - 1]![0];
+}
+/* —— R78 下界群系生成分流（官方 /w/The_Nether 各群系生成语义近似，项目自设口径——参考先例）：
+ *   绯红森林 → hoglin（官方 hoglin 主生成群系）；诡异森林 → zombified_piglin（官方主群系）；
+ *   灵魂沙谷 → ghast；玄武岩三角洲 → blaze；荒地 → blaze/zombified_piglin/ghast
+ *   （按 R48 全域表三项权重 0.24/0.25/0.18 归一为 0.36/0.37/0.27，和为 1）。
+ * strider 不分流（岩浆海语义不变）：NETHER_STRIDER_WEIGHT 12% 全域直取——原表 strider 权重平移，
+ * 生成决策先掷 roll < 0.12 → strider，其余 (roll−0.12)/0.88 进群系表（hash2 均匀 → 概率不变）。
+ * 各群系生物集互不相同（契约断言「每群系唯一生物集」）；netherBiomeSpawnPick 为纯函数
+ *（群系 + r ∈ [0,1) → 类型），生成决策 hash2 确定性驱动（禁 Math.random），契约端点。 */
+export const NETHER_STRIDER_WEIGHT = 0.12;
+export const NETHER_BIOME_SPAWN_TABLES: Record<NetherBiome, ReadonlyArray<readonly [string, number]>> = {
+  crimson_forest: [['hoglin', 1]],
+  warped_forest: [['zombified_piglin', 1]],
+  soul_sand_valley: [['ghast', 1]],
+  basalt_deltas: [['blaze', 1]],
+  nether_wasteland: [['blaze', 0.36], ['zombified_piglin', 0.37], ['ghast', 0.27]],
+};
+export function netherBiomeSpawnPick(biome: NetherBiome, r: number): string {
+  const table = NETHER_BIOME_SPAWN_TABLES[biome] ?? NETHER_BIOME_SPAWN_TABLES.nether_wasteland;
+  let acc = 0;
+  for (const [type, w] of table) { acc += w; if (r < acc) return type; }
+  return table[table.length - 1]![0];
 }
 /* —— R52-D1432 末地生成表：末地唯一自然生物 = 末影人（官方 /w/The_End 生成语义）——
  * 「权重提高」口径：主世界夜间敌对池不含末影人（权重 0，且 NETHER/END 会话整体跳过主世界表），
@@ -2219,10 +2242,13 @@ export function updateMobs(dt: number) {
       const k = netherSpawnAttempt++;
       const ang = hash2(k, 0x1e81, SEED ^ 0x6e65) * Math.PI * 2;
       const dist = 20 + hash2(k, 0x1e82, SEED ^ 0x6e65) * 20;
-      const pick = netherSpawnPick(hash2(k, 0x1e83, SEED ^ 0x6e65));
+      const x = Math.floor(player.pos.x + Math.cos(ang) * dist), z = Math.floor(player.pos.z + Math.sin(ang) * dist);
+      // R78 群系分流：先按落点群系取表，roll < 0.12 直取 strider（岩浆海语义不变），其余归一抽取
+      const roll = hash2(k, 0x1e83, SEED ^ 0x6e65);
+      const pick = roll < NETHER_STRIDER_WEIGHT ? 'strider'
+        : netherBiomeSpawnPick(netherBiomeAt(x, z), (roll - NETHER_STRIDER_WEIGHT) / (1 - NETHER_STRIDER_WEIGHT));
       const hostile = pick === 'blaze' || pick === 'hoglin' || pick === 'ghast'; // R77 恶魂敌对（和平不生成）
       if ((!hostile || hostileSpawnAllowed()) && mobs.filter(m => m.type === pick).length < (pick === 'strider' ? 3 : pick === 'ghast' ? 2 : 4)) {
-        const x = Math.floor(player.pos.x + Math.cos(ang) * dist), z = Math.floor(player.pos.z + Math.sin(ang) * dist);
         const h = heightAt(x, z);
         if (h > 2 && h < H - 3 && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) {
           const gm = spawnMobAt(x, z, pick);

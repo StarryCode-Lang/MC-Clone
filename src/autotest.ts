@@ -1,8 +1,8 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFallDist, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, gameRules, restT, settings } from './config';
 import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_DYE_BLUE, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
-  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_BUCKET_W, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE, IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3, AMETHYST_BLOCK, IT_AMETHYST_SHARD } from './blocks';
-import { computeTops, heightAt } from './worldgen';
+  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_BUCKET_W, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE, IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3, AMETHYST_BLOCK, IT_AMETHYST_SHARD, SOUL_SAND, soulSandSpeedFactor } from './blocks'; // R78 下界群系冒烟（灵魂沙减速端点）
+import { computeTops, heightAt, netherBiomeAt, netherBiomeNameAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
 import { raycast } from './targeting';
@@ -15,7 +15,7 @@ import { SPAWN, drainFood, isSolid, keys, physicsStep, player } from './player';
 import { addItem, addItems, selIdx, slots, selectSlot, totalItems, updateHeld, updateHotbar } from './inventory';
 import { armorPoints, armorReduction, armorSlots, equipArmor, setArmorSlots, unequipArmor } from './armor';
 import { applyCollarColor, collarHexOf } from './mob_models';
-import { NETHER_SPAWN_TABLE, applyTameCat, applyTameWolf, creeperLightningCharge, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, netherSpawnPick, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs, mountMob, dismountMob, getRiding, disposeMob } from './entities';
+import { NETHER_SPAWN_TABLE, NETHER_BIOME_SPAWN_TABLES, NETHER_STRIDER_WEIGHT, applyTameCat, applyTameWolf, creeperLightningCharge, hasLOS, feedMob, killMob, leashMob, mobModelStats, mobs, netherBiomeSpawnPick, netherSpawnPick, repairGolem, restoreMobs, serializeMobs, shearMob, spawnMobAt, togglePetSit, trySpawnGolem, unleashMob, updateMobs, mountMob, dismountMob, getRiding, disposeMob } from './entities';
 import { breakPainting, paintings, paintingStats, pickPainting, tryPlacePainting, updatePaintings } from './painting';
 import { frameItem, frameRotation, rotateFrame, setFrameItem } from './frames';
 import { ITEM_FRAME } from './blocks';
@@ -31,7 +31,7 @@ import { chestLidState, updateChestLid } from './chest_lid';
 import { deserializeFluidFlow, resetFluid, serializeFluidFlow, updateFluid } from './fluid';
 import { cropTrackCount, forceCropGrowth, resetCrops } from './crops';
 import { _setMouseR, locked, overlayEl } from './input';
-import { MAX_VOICES, activeVoiceCount, attenuationGain, reserveVoice, resetVoices, setAudioListener, spatialGain } from './audio';
+import { MAX_VOICES, activeVoiceCount, attenuationGain, ghastVoice, reserveVoice, resetVoices, setAudioListener, spatialGain } from './audio';
 import { _setWeather, columnTopAt, precipBlocked, precipStats, updatePrecip, wCur, weather } from './weather';
 import type { Chunk } from './chunktypes';
 import { runStreamFaultProbe } from './stream';
@@ -1323,7 +1323,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 232 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 237 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1349,7 +1349,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
       // 网格 4 瓶被消耗 → 返还 4 瓶进背包；产物 4 蜂蜜瓶（maxStack=1 → 4 个独立槽）
-      const okContainers = book0.count === 232 && !!st0.result && st0.result.type === IT_HONEY_BOTTLE && st0.result.count === 4
+      const okContainers = book0.count === 237 && !!st0.result && st0.result.type === IT_HONEY_BOTTLE && st0.result.count === 4
         && !st1.result && honey === 4 && bottles === 4;
       log('craftcontainers', okContainers, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} honey=${honey} bottles=${bottles}`);
     }
@@ -1833,12 +1833,19 @@ export function createAutotest(): (() => Promise<void>) | null {
       setBlock(px - 1, py, sz, AIR);
       stepRs(25);
       const sPullOk = getBlock(px + 1, py, sz) === STONE && getBlock(px + 2, py, sz) === AIR;
+      // R75/R76 天空光缩放语义（r75_r76 契约 Bundle D 行为级锁定）：level = round(base × skyR)，
+      // skyR = 探测器格天空光 / 15。期望值按实测 getLightRaw 动态推导（落点邻近遮挡不硬编码满天空光），
+      // 两路径（0.25s 节拍 / 右键立即）同式——正午基 15、午夜反相基 11（= 15 − 4 夜间天空光，D613）。
+      // skyR 必须在清理方块之前采样（灯/活塞占据会参与天空光传播，清理后读数漂移）。
+      const skyR = (getLightRaw(bx, y, bz) >> 4) / 15;
+      const dayLevelExp = Math.round(15 * skyR);
+      const invLevelExp = Math.round(11 * skyR);
       // 清理
       for (const [dx, dz] of [[0, 0], [1, 0], [2, 0], [-1, 0], [0, 3], [1, 3], [2, 3], [-1, 3], [0, 6], [1, 6], [2, 6], [-1, 6]] as Array<[number, number]>) setBlock(bx + dx, y, bz + dz, AIR);
       _setDayTime(day0);
       resetRedstoneExtRuntime();
       resetRedstoneRuntime();
-      log('redstoneext', dayOn && dayLevel === 15 && lampDay && nightOff && lampNight && invOn && invLevel === 11 && lampInv
+      log('redstoneext', dayOn && dayLevel === dayLevelExp && lampDay && nightOff && lampNight && invOn && invLevel === invLevelExp && lampInv
         && hitOk && tOn && tLevel >= 14 && tReset && pushOk && headOk && extOk && retractOk && sPushOk && sPullOk,
         `day=${dayOn}/${dayLevel}/${lampDay} night=${nightOff}/${lampNight} inv=${invOn}/${invLevel}/${lampInv} target=${hitOk}/${tOn}/${tLevel}/${tReset} piston=${pushOk}/${headOk}/${extOk}/${retractOk} sticky=${sPushOk}/${sPullOk}`);
     }
@@ -2770,24 +2777,58 @@ export function createAutotest(): (() => Promise<void>) | null {
         `charged=${chargedOk} witch=${witchOk}(${w.health} ai=${w.aiState} los=${w.losCache} seen=${w.seenX !== undefined}) gift=${giftOk} orbs=${orbStats().count} fw=${fwOk}`);
     }
     // 40. R48 nether 生成表冒烟（函数级，不依赖 NETHER_WORLD 开关——autotest 环境恒为 natural 世界）：
-    // 权重表和为 1 + pick 输出不越界且四种全覆盖 + spawnMobAt 实际产出四种下界生物（R39-F 注册：模型/血量/敌对位）。
+    // 权重表和为 1 + pick 输出不越界且五种全覆盖 + spawnMobAt 实际产出五种下界生物
+    //（R39-F 注册：模型/血量/敌对位；R77 恶魂入表 0.18，四种→五种）。
     {
-      const four = ['blaze', 'hoglin', 'zombified_piglin', 'strider'];
+      const five = ['blaze', 'hoglin', 'zombified_piglin', 'strider', 'ghast']; // R77 恶魂入表
       const wSum = Math.abs(NETHER_SPAWN_TABLE.reduce((s, e) => s + e[1], 0) - 1) < 1e-9;
       const seen = new Set<string>();
       let inBounds = true;
       for (let i = 0; i < 512; i++) {
         const p = netherSpawnPick((i * 0.61803398875) % 1); // 黄金比例低差异确定性采样（无 Math.random）
-        if (!four.includes(p)) inBounds = false;
+        if (!five.includes(p)) inBounds = false;
         seen.add(p);
       }
-      const made = four.map(t => spawnMobAt(Math.floor(player.pos.x) + 6, Math.floor(player.pos.z) + 6, t));
-      const hpOf: Record<string, number> = { blaze: 20, hoglin: 40, zombified_piglin: 20, strider: 20 }; // R39-F 官方血量
-      const hpOk = made.every((m, i) => m.type === four[i] && m.health === hpOf[four[i]!]);
-      const hostileOk = made.every(m => m.hostile === (m.type === 'blaze' || m.type === 'hoglin'));
+      const made = five.map(t => spawnMobAt(Math.floor(player.pos.x) + 6, Math.floor(player.pos.z) + 6, t));
+      const hpOf: Record<string, number> = { blaze: 20, hoglin: 40, zombified_piglin: 20, strider: 20, ghast: 10 }; // R39-F 官方血量 // R77 恶魂 10
+      const hpOk = made.every((m, i) => m.type === five[i] && m.health === hpOf[five[i]!]);
+      const hostileOk = made.every(m => m.hostile === (m.type === 'blaze' || m.type === 'hoglin' || m.type === 'ghast')); // R77 恶魂敌对
       for (const m of made) { const mi = mobs.indexOf(m); if (mi >= 0) { scene.remove(m.group); mobs.splice(mi, 1); } }
-      log('nether', wSum && inBounds && seen.size === 4 && hpOk && hostileOk,
-        `wSum=${wSum} cov=${seen.size}/4 bounds=${inBounds} hp=${hpOk} hostile=${hostileOk}`);
+      log('nether', wSum && inBounds && seen.size === 5 && hpOk && hostileOk,
+        `wSum=${wSum} cov=${seen.size}/5 bounds=${inBounds} hp=${hpOk} hostile=${hostileOk}`);
+    }
+    // 41. R78 下界群系冒烟（函数级，不依赖 NETHER_WORLD 开关——autotest 环境恒为 natural 世界）：
+    // netherBiomeAt 确定性 + 5 群系名覆盖 + 生成表群系分流（权重归一/每群系唯一生物集）
+    // + 灵魂沙减速端点 + 恶魂音色常量表。地表落格（stampNetherSurface）为 NETHER_WORLD 会话
+    // 路径，由 test/contracts/nether2.ts 契约覆盖（autotest 不切世界）。
+    {
+      const names = new Set<string>();
+      let detOk = true;
+      for (let i = 0; i < 512; i++) {
+        const x = Math.floor((i * 0.61803398875) % 1 * 8192 - 4096);
+        const z = Math.floor((i * 0.75487766624) % 1 * 8192 - 4096);
+        const b = netherBiomeAt(x, z);
+        if (netherBiomeAt(x, z) !== b) detOk = false;
+        names.add(netherBiomeNameAt(x, z));
+      }
+      const bioOk = names.size === 5;
+      const tables = Object.values(NETHER_BIOME_SPAWN_TABLES) as ReadonlyArray<ReadonlyArray<readonly [string, number]>>;
+      const wSum = tables.every(t => Math.abs(t.reduce((s, e) => s + e[1], 0) - 1) < 1e-9);
+      const setKeys = new Set(tables.map(t => JSON.stringify(t.map(e => e[0]).sort())));
+      const gateOk = setKeys.size === tables.length && NETHER_STRIDER_WEIGHT === 0.12;
+      let pickOk = true;
+      for (const [bio, t] of Object.entries(NETHER_BIOME_SPAWN_TABLES)) {
+        const set = new Set(t.map(e => e[0]));
+        for (let i = 0; i < 64; i++) {
+          const r = (i * 0.61803398875) % 1; // 黄金比例低差异确定性采样（无 Math.random）
+          if (!set.has(netherBiomeSpawnPick(bio as Parameters<typeof netherBiomeSpawnPick>[0], r))) pickOk = false;
+        }
+      }
+      const gv = ghastVoice();
+      const ghastOk = gv.freqB - gv.freqA > 0 && gv.freqB - gv.freqA < 12 && gv.dur > 0 && gv.volMul > 0; // 失谐拍频颤音参数表
+      const soulOk = soulSandSpeedFactor(SOUL_SAND) === 0.4 && soulSandSpeedFactor(3) === 1; // R78 减速端点
+      log('nether2', detOk && bioOk && wSum && gateOk && pickOk && ghastOk && soulOk,
+        `det=${detOk} names=${names.size}/5 wSum=${wSum} gate=${gateOk} pick=${pickOk} ghast=${ghastOk} soul=${soulOk}`);
     }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';

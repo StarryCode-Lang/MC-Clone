@@ -211,6 +211,8 @@ const EXPECTED: Array<[number, number]> = [
   // —— R7-C（D206）：墨囊 → 黑染料 ——
   [B.IT_DYE_BLACK, 1],
   ...B.TIPPED_OF_SPLASH.map(x => [x[1], 8] as [number, number]),
+  // —— R77 建筑装饰 VII（石英砖 831 + 瓷砖三形 939-941 + 末地石砖 945；海晶石无配方创造直取）——
+  [831, 4], [939, 4], [940, 6], [941, 6], [945, 4],
 ];
 // 拴绳配方（官方 1.21.90+：线×5）
 {
@@ -281,7 +283,7 @@ const EXPECTED: Array<[number, number]> = [
     && cake[0]!.containers?.[0][0] === B.IT_BUCKET && cake[0]!.containers?.[0][1] === 3,
     '蛋糕配方容器返还 3 空桶（官方语义，R41 通道）');
 }
-check(RECIPES.length === 232, `recipe count preserved: 232（227 + R40 ×3 + R41 蜂蜜反向拆解 + R51 残骸直炼） (got ${RECIPES.length})`);
+check(RECIPES.length === 237, `recipe count preserved: 237（232 + R77 石英砖/瓷砖三形 ×4 + 末地石砖） (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -455,7 +457,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 232, 'recipe book lists every recipe (unlock simplified to all-visible; 227 + R40 ×3 + R41 ×1 + R51 ×1)');
+  check(book.count === RECIPES.length && book.count === 237, 'recipe book lists every recipe (unlock simplified to all-visible; 227 + R40 ×3 + R41 ×1 + R51 ×1 + R77 ×5)');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');

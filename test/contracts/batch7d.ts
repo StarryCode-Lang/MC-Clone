@@ -65,7 +65,7 @@ const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FA
 M.setWorldGenContext(1337, false);
 
 /* 1. 版本 */
-ok(M.WORLDGEN_VERSION === 29, 'WORLDGEN_VERSION at 28（巨构内部活化）');
+ok(M.WORLDGEN_VERSION === 30, 'WORLDGEN_VERSION at 30（R78 下界群系）');
 
 /* 2. dungeonCenter 确定性 */
 {

@@ -10,10 +10,12 @@
  *     地下浅层 y 8-24（无深板岩层，边界）；1/24 区块率近似（官方 1/33 chunk）。
  * 简化：紫水晶簇/芽未实现（只做块）；开裂/未开裂母岩未实现；外层以黑曜石近似玄武岩。
  */
+import { NETHER_WORLD, SEA } from './config';
 import {
-  AIR, AMETHYST_BLOCK, ANCIENT_DEBRIS_BLOCK, CHERRY_LEAVES, CHERRY_LOG, OBSIDIAN, QUARTZ, STONE, WATER,
+  AIR, AMETHYST_BLOCK, ANCIENT_DEBRIS_BLOCK, BASALT, CHERRY_LEAVES, CHERRY_LOG, CRIMSON_NYLIUM, OBSIDIAN, QUARTZ,
+  SOUL_SAND, STONE, WARPED_NYLIUM, WATER,
 } from './blocks';
-import { heightAt } from './worldgen';
+import { heightAt, netherBiomeAt } from './worldgen';
 import { stampBuriedTreasure } from './wonder_r33_buried';
 import { hash2 } from './noise';
 import type { Chunk } from './chunktypes';
@@ -81,8 +83,38 @@ function stampDebrisVein(c: Chunk, v: { x: number; y: number; z: number; n: numb
   }
 }
 
+/* —— R78 下界群系地表：灵魂沙谷/绯红森林/诡异森林/玄武岩三角洲地表逐格 ext 登记 ——
+ * u8 数据区承载不变（genNetherTerrain 落格 STONE 承载块 + 5% GLOWSTONE 点缀）；本 pass 在区块
+ * 创建后把暴露地表（h > SEA-2——岩浆海床不换装，熔岩海语义保留，边界记录）的承载块置换为群系
+ * 地表 ext：灵魂沙谷 → SOUL_SAND(946) / 绯红森林 → CRIMSON_NYLIUM(947) / 诡异森林 →
+ * WARPED_NYLIUM(948) / 玄武岩三角洲 → BASALT(923，R67 已注册全通——不加新 ID)。
+ * 荒地与辉光岩点缀列不换装（保持下界岩承载外观）。非下界会话零影响（parity 只扫自然世界；
+ * worker 侧 NETHER_WORLD 恒 false 不受影响）。幂等：重放时表面格已是 AIR（ext 置换写 AIR）→
+ * STONE 守卫天然跳过。渲染走 redstone_ext 对账器（BASALT 923 既有路径，isNether2Cube 946-948
+ * 同款）；巨型菌植被减配跳过（号段/图集经济口径）。 */
+function stampNetherSurface(c: Chunk): void {
+  if (!NETHER_WORLD || !c.data) return;
+  for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
+    const x = c.cx * 16 + lx, z = c.cz * 16 + lz;
+    const h = heightAt(x, z);
+    if (h <= SEA - 2) continue; // 岩浆海床保持下界岩承载（熔岩海语义不变）
+    const i = lx + lz * 16 + h * 256;
+    if (c.data[i] !== STONE) continue; // 辉光岩点缀列 / 非承载格跳过
+    const bio = netherBiomeAt(x, z);
+    const t = bio === 'soul_sand_valley' ? SOUL_SAND
+      : bio === 'crimson_forest' ? CRIMSON_NYLIUM
+        : bio === 'warped_forest' ? WARPED_NYLIUM
+          : bio === 'basalt_deltas' ? BASALT : 0;
+    if (!t) continue; // 荒地保持承载块（下界岩外观）
+    if (!c.ext) c.ext = new Map<number, number>();
+    c.ext.set(i, t);
+    c.data[i] = AIR; // ext 旁表标准通道（D463）：>255 方块 u8 区写 AIR（下方承载块仍实心可支撑）
+  }
+}
+
 /** 在区块创建后重放本区块覆盖的晶洞（幂等；ext 旁表写入）。 */
 export function stampWorldgenExt(c: Chunk): void {
+  stampNetherSurface(c); // R78：下界群系地表（先于晶洞/樱花/残骸——STONE 守卫互斥，后写方不会覆盖已置换格）
   const cx = c.cx, cz = c.cz;
   // 检查 3×3 邻域的 128 格区域（晶洞半径 ≤ 4.5，128 格区域间隔足够）
   for (let rx = (cx >> 3) - 1; rx <= (cx >> 3) + 1; rx++) {
