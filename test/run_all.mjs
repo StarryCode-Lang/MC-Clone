@@ -50,6 +50,7 @@ const parallelSteps = [
   ['R62 命令深化/成就扩展契约（配方解锁/效果清除/xp 子命令/按类清除/doFireTick/相对坐标）', 'node', ['test/contracts/r62_cmds.ts']],
   ['R63+R64 生物 III/药水附魔确认契约（史莱姆跳跃步态/女巫投药·骷髅走位·幻翼俯冲确认/强效长效链/fireres 边界/Soul Speed·Swift Sneak）', 'node', ['test/contracts/r63_r64.ts']],
   ['R65+R66 命令深化 II/性能监控/音效扩展/粒子增强契约（summon 三维坐标/title 副标题/playsound/分段热点/节拍脉冲/粒子生命周期）', 'node', ['test/contracts/r65_r66.ts']],
+  ['R67+R68 农业 III/装饰 V 契约（甜浆果丛生长·采集·骨粉/仙人掌自动收获断蒂/黑石家族·平滑·切制石族 号段/tiles 复用/EXT_SOLID/blockGeoFor）', 'node', ['test/contracts/r67_r68.ts']],
   ['R69+R70 生物 IV/音效空间化契约（掠夺者巡逻队沿路点行走/狐狸睡觉·叼物/sndMobAt PannerNode 3D/巡逻号角/存档不落档）', 'node', ['test/contracts/r69_r70.ts']],
   ['R51 锻造台契约（升级映射/耐久附魔继承/残骸直炼）', 'node', ['test/contracts/smithing.ts']],
   ['附魔深测契约（Day3）', 'node', ['test/contracts/enchant_deep.ts']],

@@ -42,6 +42,7 @@ import { blockLoot, canHarvest, miningSeconds } from './mining';
 import * as THREE from 'three';
 import { EYE, H, PH, PW, REACH, T, _setAttackCd, _setDayTime, _setLastCreativeBreak, _setRestT, _setShieldBlocking, _setShieldBlockT, attackCd, creative, dayTime, lastCreativeBreak, shieldBlockT , dayCount } from './config';
 import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, IT_FIREWORK_ROCKET, CRAFTING_TABLE, EAT_SECONDS, ENCHANTING_TABLE, FARMLAND, FURNACE, furnaceFacing, isFurnace, GRAVEL, GRINDSTONE, ITEMS, IT_BONE, IT_BUCKET, IT_BUCKET_W, IT_COD, IT_CARROT, IT_IRON_INGOT, IT_POTATO, IT_SEEDS, SAND, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, WATER, WOOL_WHITE, applyFood, rollFoodEffects, canTill, isFarmland, isBlockItem, isItem, isPlant, isTorch, durabilityFor, isCrop, cropStageOf, cropKindOf, cropOfStage, cropMaxStageOf, CROP_CARROT, CROP_POTATO, CROP_MAX_STAGE, isChest, chestFacingId, isBed, bedIsHead, bedFacingOf, bedOf, BED_DIR, bedFacingFromDir, nameOf, DIRT,
+  isSweetBerryBush, SWEET_BERRY_BUSH, IT_SWEET_BERRIES, // R67 农业 III：甜浆果丛种植/采集
   RS_TORCH, RS_LAMP, LEVER, BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON, RS_WIRE,
   isRedstoneDetail, isRedstoneTorch, isLever, isButton, isRedstoneLamp,
   isRepeater, repeaterId, repeaterFacing, repeaterCycleDelay, repeaterDelay, REDSTONE_BLOCK,
@@ -88,7 +89,7 @@ import { ENCH_BANE, ENCH_CHANNELING, ENCH_EFFICIENCY, ENCH_FIRE_ASPECT, ENCH_FLA
 import { playNoise, playTone, sndBreak, sndDig, sndHurt, sndMobAt, sndPaintingPlace, sndPlace } from './audio';
 import { fishingItem, fishingTier, fishingWaitSeconds } from './fishing';
 import { getLightRaw } from './lighting';
-import { bonemealAdvance, dropCropAbove } from './crops';
+import { bonemealAdvance, bonemealBerryBush, dropCropAbove, harvestSweetBerries } from './crops'; // R67：甜浆果丛骨粉/采集接线
 import { attackStats, chargeProgress, chargeScale, isBreedFood, sheepColorOfDye } from './mobrules';
 import { addEffect } from './effects';
 import { breakPainting, paintingOccupies, pickPainting, tryPlacePainting } from './painting';
@@ -300,6 +301,16 @@ export function tryPlace(hit: PlaceHit | null) {
         swing(); updateHotbar(); updateHeld();
       }
     }
+    // —— 骨粉：甜浆果丛推进 1 个生长阶段（官方 /w/Sweet_Berry_Bush：bone meal advances one
+    //    stage；未成熟推进返回 true 消耗，已成熟/非丛 → 落到下方 u8 作物分支/无操作）——
+    if (it.kind === 'boneMeal' && hit && isSweetBerryBush(hit.b)) {
+      if (bonemealBerryBush(hit.x, hit.y, hit.z)) {
+        spawnParticles(hit.x, hit.y, hit.z, 0); // 绿色碎屑（草方块色调）
+        playNoise(0.07, 'bandpass', 1400, 0.08);
+      }
+      consumeSlot(s);
+      updateHotbar(); updateHeld();
+    }
     // —— 骨粉：右键作物随机推进 2-5 阶段（官方：bone meal +2..5，对小麦/胡萝卜/马铃薯一致）——
     // R54 农业批量 QoL：官方 BoneMealItem 生长扩散近似——对 3×3 范围随机 1-2 株其他未成熟
     // 作物各催熟一次（甜菜根封顶 3；骨粉对甘蔗无效官方 Java）。目标已成熟时仅扩散仍消耗（官方一致）。
@@ -322,6 +333,18 @@ export function tryPlace(hit: PlaceHit | null) {
       spawnParticles(hit.x, hit.y, hit.z, 0); // 绿色碎屑（草方块色调）
       playNoise(0.07, 'bandpass', 1400, 0.08);
       updateHotbar(); updateHeld();
+    }
+    // —— 甜浆果（R67 官方 Sweet Berries）：只能种在耕地顶面（任务口径；官方为泥土/耕地族子集）
+    //    ——落 SWEET_BERRY_BUSH ext 921 阶段 0 幼株。走 s.type 特判（ext 方块无 plantCrop u8 族
+    //    编码）；浆果兼食物——按住右键会同时累计进食（与胡萝卜/马铃薯「食种两用」同口径）。
+    if (s.type === IT_SWEET_BERRIES && hit?.fy === 1) {
+      const below = getBlock(hit.x, hit.y, hit.z);
+      if (isFarmland(below) && getBlock(hit.x, hit.y + 1, hit.z) === AIR) {
+        setBlock(hit.x, hit.y + 1, hit.z, SWEET_BERRY_BUSH);
+        consumeSlot(s);
+        playNoise(0.08, 'lowpass', 800, 0.08);
+        updateHotbar(); updateHeld();
+      }
     }
     // —— 种子 / 胡萝卜 / 马铃薯：只能种在耕地上（官方：种植需光照 ≥ 8，生长需 ≥ 9）——
     if (it.plant && it.plantCrop !== undefined && hit?.fy === 1) {
@@ -502,6 +525,8 @@ export function tryPlace(hit: PlaceHit | null) {
   if (isBanner(tid) && !(hit.fy === 0 && SOLID[hit.b])) return;
   // —— 雪片（Day26）：只能放在实心方块顶面（官方 Snow layer 需支撑；不叠层，边界见 alignment）——
   if (tid === SNOW_LAYER && (hit.fy !== 1 || !SOLID[hit.b])) return;
+  // —— 甜浆果丛（R67）：只能放在耕地顶面（pick-block 直取路径同种植分支约束）——
+  if (isSweetBerryBush(tid) && !(hit.fy === 1 && isFarmland(hit.b))) return;
   // —— 红石元件（Day11）：线/火把/拉杆/按钮只能放在方块顶面（官方：需要下方支撑方块）——
   if (isRedstoneDetail(tid)) {
     if (hit.fy !== 1 || !SOLID[hit.b]) return;
@@ -1013,6 +1038,13 @@ export function updateInteraction(dt: number) {
           playTone(600, 0.05, 'square', 0.05, 50);
           placeTimer = 0.2;
         }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isSweetBerryBush(target.b)) {
+        // R67 甜浆果丛采集（官方 /w/Sweet_Berry_Bush：use 收获成熟丛）：掉 1-3 甜浆果并回到
+        // 阶段 2（crops.harvestSweetBerries 内含掉落与创造模式口径）；未成熟无操作不提示。
+        const got = harvestSweetBerries(target.x, target.y, target.z);
+        if (got > 0) { playNoise(0.08, 'bandpass', 1000, 0.06); updateHotbar(); }
+        placeTimer = 0.3;
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isBeehive(target.b) && it?.kind === 'bottle') {
         // R54 蜂巢采蜜（官方 /w/Beehive）：手持玻璃瓶右键——蜜_level=5 产出蜂蜜瓶并清零

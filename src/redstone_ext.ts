@@ -23,7 +23,9 @@ import {
   BEEHIVE, isBeehive, isBanner, isStainedPane, GLASS_PANE, // R54 蜂巢 / R55 旗帜·染色玻璃板
   isAttachVariant, attachFaceOf, attachVariantOn, isLever, isButton, // R57 拉杆/按钮附着变体（ext 858-887）
   isStairBlock, isSlabBlock, isWallBlock, isDecoShape, // R59 楼梯/台阶/墙（ext 888-899）
+  isSweetBerryBush, isR67Cube, // R67 甜浆果丛（十字面）/ 黑石家族·平滑·切制石族·仙人掌（整格）
 } from './blocks';
+import { berryStageOf } from './crops'; // R67：浆果丛阶段侧表（渲染高度随阶段缩放；crops 无反向依赖，无环）
 import { getBlock, setBlock, chunks } from './world';
 import { scene } from './render';
 import { atlasTex } from './atlas';
@@ -117,13 +119,14 @@ function pistonTiles(dir: number, sticky: boolean): FaceTiles {
 
 /** 十字面植物几何（R52 紫颂植物 ext 847）：两片对角交叉面片，正反面各复制一份索引
  *  （matFurniture 是 FrontSide 单面材质，复制反向索引实现双面）。uv 取方块贴图首槽，
- *  与 u8 植物的十字面渲染同语义。 */
-function crossGeo(tile: number): THREE.BufferGeometry {
+ *  与 u8 植物的十字面渲染同语义。y1 = 植物顶高（R67 甜浆果丛按生长阶段缩放 0.3-1.0，
+ *  默认 1 = 全高，紫颂植物不变）。 */
+function crossGeo(tile: number, y1 = 1): THREE.BufferGeometry {
   const [u0, v0, u1, v1] = tileUV(tile);
   const pos: number[] = [], uv: number[] = [], shade: number[] = [], skyl: number[] = [], blockl: number[] = [], ind: number[] = [];
   const quads: ReadonlyArray<ReadonlyArray<readonly [number, number, number]>> = [
-    [[-0.5, 0, -0.5], [0.5, 0, 0.5], [0.5, 1, 0.5], [-0.5, 1, -0.5]], // 对角面 1
-    [[-0.5, 0, 0.5], [0.5, 0, -0.5], [0.5, 1, -0.5], [-0.5, 1, 0.5]], // 对角面 2
+    [[-0.5, 0, -0.5], [0.5, 0, 0.5], [0.5, y1, 0.5], [-0.5, y1, -0.5]], // 对角面 1
+    [[-0.5, 0, 0.5], [0.5, 0, -0.5], [0.5, y1, -0.5], [-0.5, y1, 0.5]], // 对角面 2
   ];
   for (const q of quads) {
     const vi = pos.length / 3;
@@ -343,6 +346,22 @@ function decoShapeGeo(t: number, x?: number, y?: number, z?: number): THREE.Buff
   return null;
 }
 
+/** R67 甜浆果丛（ext 921）几何：十字面植物（crossGeo 同族），高度随生长阶段缩放
+ *  （0 幼株 0.3 / 1 0.5 / 2 0.75 / 3 成熟 1.0；阶段侧表 crops.berryStages，读档归零边界）。
+ *  按 (tile, 阶段) 缓存——同 BANNER_GEOS/PANE_GEOS 池化模式。 */
+const BERRY_BUSH_GEOS = new Map<string, THREE.BufferGeometry>();
+const BERRY_BUSH_HEIGHTS: readonly number[] = [0.3, 0.5, 0.75, 1.0];
+function berryBushGeo(t: number, x?: number, y?: number, z?: number): THREE.BufferGeometry | null {
+  const B = BLOCKS[t];
+  if (!B?.tiles) return null;
+  const tile = B.tiles[0] as number;
+  const stage = x !== undefined && y !== undefined && z !== undefined ? Math.min(3, Math.max(0, berryStageOf(x, y, z))) : 0;
+  const key = tile + ':' + stage;
+  let g = BERRY_BUSH_GEOS.get(key);
+  if (!g) { g = crossGeo(tile, BERRY_BUSH_HEIGHTS[stage]!); BERRY_BUSH_GEOS.set(key, g); }
+  return g;
+}
+
 /** R55 旗帜/玻璃板：挂靠轴向按四邻无状态判定所需的世界坐标（未传时用默认朝向）。 */
 export function blockGeoFor(t: number, x?: number, y?: number, z?: number): THREE.BufferGeometry | null {
   if (isDaylightSensor(t)) return boxGeo([178, 179, 179, 179, 179, 179], { y0: 0, y1: 0.375 });
@@ -384,6 +403,15 @@ export function blockGeoFor(t: number, x?: number, y?: number, z?: number): THRE
   // R59 楼梯/台阶/墙（ext 888-899）：三阶楼梯（朝向侧表）/ 半格台阶 / 基座+四凸柱墙——
   // 多盒 mergeGeos 组合（ext 旁表出盒模式）。
   if (isDecoShape(t)) return decoShapeGeo(t, x, y, z);
+  // R67 甜浆果丛（ext 921）：十字面植物（紫颂植物 crossGeo 同族），高度随生长阶段缩放
+  //（阶段侧表 crops.berryStageOf，读档归零——同蜂巢蜜_level 边界）。
+  if (isSweetBerryBush(t)) return berryBushGeo(t, x, y, z);
+  // R67 整格实心 ext（黑石家族 922-924 / 平滑·切制石族 925-928 / 仙人掌 929）：BLOCKS.tiles
+  // 出整格盒体（R40 粘液块/蜂巢同款模式，否则是不可见的可碰撞方块）。
+  if (isR67Cube(t)) {
+    const B = BLOCKS[t];
+    return B && B.tiles ? boxGeo(B.tiles as unknown as FaceTiles) : null;
+  }
   // R55 染色玻璃板（ext 850/853-855）：全高薄板（GLASS_PANE 607 同族薄片渲染），
   // 轴向按 x/z 邻接无状态判定（连接实心/同类板 → 沿该轴摊开，否则默认 x 轴）。
   if (isStainedPane(t)) return stainedPaneGeo(t, x, y, z);

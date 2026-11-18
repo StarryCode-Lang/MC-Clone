@@ -445,6 +445,36 @@ export const DECO_SHAPE_IDS: readonly number[] = [
   STAIRS_QUARTZ, SLAB_QUARTZ, WALL_QUARTZ,
   ...STAIRS_TERRACOTTA_IDS, ...SLAB_TERRACOTTA_IDS, ...WALL_TERRACOTTA_IDS,
 ];
+/* R67+R68（2026-11-18）农业 III + 装饰 V：甜浆果丛 / 黑石家族 / 平滑·切制石族 / 仙人掌
+ * —— ext 段 921-929（农业 1 + 装饰 7 + 仙人掌 1）。
+ * 号段核对：921-950 空闲（R61 注释「900-950 空闲」顺延；全量 grep src 无 921-929 方块/物品条目）。
+ * 图集 8×44=352 槽已被 R52 用尽——全部 tile 复用既有槽（换装模式，R53/R54/R55/R59/R61 先例）：
+ *   甜浆果丛(921)：tile 复用虞美人 23（官方 sweet_berry_bush 十字面植物，本批无甜浆果贴图槽）。
+ *   黑石家族：磨制黑石(922)/黑石砖(924) 复用黑曜石 tile 39（深黑石质近似）、玄武岩(923) 复用石头 tile 3。
+ *   平滑石(925)/平滑砂岩(926)/切制砂岩(927)/切制红砂岩(928)：复用石头 3 / 砂岩面序 [17,17,59,60,17,17]
+ *     （红砂岩无槽——切制红砂岩按砂岩外观近似，边界记录）。
+ *   仙人掌(929)：tile 复用绿色羊毛 89（官方仙人掌绿色；此前仙人掌仅 orbs.ts 记录为边界，
+ *     本批补注册——ext 旁表身份 + crops 随机刻生长 + 顶段自动断蒂掉绿染料）。
+ * 硬度对齐官方（/w/Polished_Blackstone /w/Basalt /w/Smooth_Stone /w/Cut_Sandstone /w/Cactus）：
+ *   磨制黑石 2 / 玄武岩 1.25 / 黑石砖 1.5 / 平滑石 2 / 平滑砂岩 2 / 切制砂岩 0.8 / 切制红砂岩 0.8 / 仙人掌 0.4。
+ * 实心：8 块整格立方进 EXT_SOLID（R67_CUBE_IDS 展开）；甜浆果丛为十字面植物非实心（不碰撞可穿过）。
+ * 渲染：8 块整格走 redstone_ext.blockGeoFor 出盒（BLOCKS.tiles 单盒，R40 模式）；甜浆果丛走
+ *   crossGeo 十字面（R52 紫颂植物同族，高度随生长阶段缩放，阶段侧表在 crops.berryStages）。 */
+export const SWEET_BERRY_BUSH = 921;
+export const POLISHED_BLACKSTONE = 922, BASALT = 923, BLACKSTONE_BRICKS = 924;
+export const SMOOTH_STONE = 925, SMOOTH_SANDSTONE = 926;
+export const CUT_SANDSTONE = 927, CUT_RED_SANDSTONE = 928;
+export const CACTUS = 929;
+export const isSweetBerryBush = (t: number): boolean => t === SWEET_BERRY_BUSH;
+export const isCactus = (t: number): boolean => t === CACTUS;
+/** R67 整格实心 ext 方块 8 块（EXT_SOLID 展开 + blockGeoFor 分派 + 契约遍历共用）。 */
+export const R67_CUBE_IDS: readonly number[] = [
+  POLISHED_BLACKSTONE, BASALT, BLACKSTONE_BRICKS,
+  SMOOTH_STONE, SMOOTH_SANDSTONE, CUT_SANDSTONE, CUT_RED_SANDSTONE,
+  CACTUS,
+];
+/** R67 整格立方判别（redstone_ext 出盒分派用）。 */
+export const isR67Cube = (t: number): boolean => R67_CUBE_IDS.includes(t);
 /** R39 带釉陶瓦 717-732（官方：相邻粘性块移动时被忽略）。
  * 与 wonder_r39_fam_terracotta.ts 的 GLAZED_BASE 同源；契约断言两处一致，避免号段漂移。 */
 export const GLAZED_TERRACOTTA_BASE = 717, GLAZED_TERRACOTTA_END = 732;
@@ -510,6 +540,7 @@ export const EXT_SOLID: ReadonlySet<number> = new Set([
   BEEHIVE, // R54：蜂巢实心整格（旗帜/玻璃板为薄片不碰撞——同 GLASS_PANE 607 边界）
   STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER, BEACON_BLOCK,
   ...DECO_SHAPE_IDS, // R59：楼梯/台阶/墙 12 块实心（台阶部分顶面 0.5 → EXT_TOP_HEIGHTS；楼梯/墙整格）
+  ...R67_CUBE_IDS, // R67：黑石家族/平滑·切制石族/仙人掌 8 块整格实心（甜浆果丛为植物不收录）
   ...FAMILY_SOLID_IDS]); // 玻璃板/铁栏杆为薄片不碰撞（边界）
 
 /** R41 ext 方块部分顶面高度（玩家碰撞通道）：探测器官方 3/8 = 0.375（渲染盒 y1=0.375 同高，

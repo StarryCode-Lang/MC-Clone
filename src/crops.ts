@@ -47,10 +47,15 @@
  *   - 蜜蜂授粉（R10-G 全局随机株 → R54 坐标化 30% 推进一阶段，见 pollinateCropAt）与
  *     西瓜/南瓜茎果自动断蒂（结果 30s 后掉果实本体、茎保留再结——官方无此机制，
  *     任务授权 QoL 近似）在本文件落地。
+ *   - R67 农业 III：甜浆果丛（ext 921，4 生长阶段走运行时侧表 berryStages + 右键采集掉
+ *     1-3 甜浆果回阶段 2 + 骨粉 +1 阶段）与仙人掌自动收获（ext 929，随机刻生长走甘蔗
+ *     1/16 等价 + 柱高 ≥ 2 顶段 30s 自动断蒂掉绿染料 IT_DYE_GREEN，底段永不自毁）；
+ *     ext 作物登记由 notifyCrops（放置路径）+ sweepExtCrops（读档/重载周期兜底）双入口。
  */
-import { AIR, DIRT, GRASS, GRASS_JUNGLE, GRASS_SWAMP, MELON, PUMPKIN, SUGAR_CANE, SOLID,
+import { AIR, DIRT, GRASS, GRASS_JUNGLE, GRASS_SWAMP, MELON, PUMPKIN, SAND, SUGAR_CANE, SOLID,
   cropDrops, cropKindOf, cropMaxStageOf, cropOfStage, cropStageOf, CROP_BEETROOT, CROP_MELON_STEM, CROP_PUMPKIN_STEM, CROP_MAX_STAGE,
-  farmlandOf, growthChance, growthPoints, hydratedByWater, isCrop, isFarmland, moistureOf } from './blocks';
+  farmlandOf, growthChance, growthPoints, hydratedByWater, isCrop, isFarmland, moistureOf,
+  SWEET_BERRY_BUSH, CACTUS, IT_SWEET_BERRIES, IT_DYE_GREEN } from './blocks';
 import { creative } from './config';
 import { chunks, ckey, getBlock, setBlock } from './world';
 import { spawnDrop } from './fx';
@@ -94,12 +99,17 @@ const unpack = (k: number): [number, number, number] => {
    登记（world.setBlock 钩子 + 区块数据就绪扫描）
 ============================================================ */
 export function notifyCrops(x: number, y: number, z: number, oldT: number, newT: number): void {
-  void oldT;
   const k = pack(x, y, z);
-  if (isCrop(newT) || newT === SUGAR_CANE) { if (crops.size < MAX_TRACKED) { crops.add(k); cropDirty = true; } }
+  // R67：ext 作物（甜浆果丛 921 / 仙人掌 929）与 u8 作物/甘蔗同入随机刻登记集合
+  if (isCrop(newT) || newT === SUGAR_CANE || newT === SWEET_BERRY_BUSH || newT === CACTUS) {
+    if (crops.size < MAX_TRACKED) { crops.add(k); cropDirty = true; }
+  }
   else if (crops.delete(k)) cropDirty = true;
   if (isFarmland(newT)) { if (farms.size < MAX_TRACKED) farms.add(k); }
   else farms.delete(k);
+  // R67：丛被移除 → 阶段侧表清理；仙人掌被移除 → 该格自动断蒂登记作废
+  if (oldT === SWEET_BERRY_BUSH && newT !== SWEET_BERRY_BUSH) berryStages.delete(k);
+  if (oldT === CACTUS && newT !== CACTUS) cactusBreaks.delete(`${x},${y},${z}`);
   // 甘蔗整串掉落（官方 Sugar Cane：破坏任一格，整串随依附物递归逐格各掉 1 甘蔗）。
   // blockLoot(SUGAR_CANE) 不掉（避免玩家直接挖的那格双份）：每格甘蔗的掉落统一走本钩子，
   // 包括玩家直接破坏格（world.setBlock → 依附物递归自上而下逐格 setBlock(AIR) → 每格触发一次）。
@@ -232,10 +242,117 @@ export function forceFruitBreaks(): number {
   return n;
 }
 
+/* —— R67 农业 III：甜浆果丛（官方 /w/Sweet_Berry_Bush，ext 921）——
+ * 4 个生长阶段（0 幼株 → 3 成熟），阶段侧表 berryStages（键 = 打包坐标；ext 单 ID 无法承载
+ * 4 阶段编码，与蜂巢蜜_level hiveHoney 同款运行时侧表——读档归零边界，丛回幼株重新生长，
+ * 重登记由 sweepExtCrops 周期扫描兜底）。随机刻生长走作物族同款生长概率（耕地湿度点数），
+ * 无光照门槛（官方浆果丛生长不受 light 9 约束——/w/Sweet_Berry_Bush 无光照条件）。
+ * 右键采集：成熟丛掉 1-3 甜浆果并回到阶段 2（官方 harvest → age 2；本批口径 1-3）；
+ * 骨粉推进 1 阶段（官方 bone meal advances one stage）。 */
+const berryStages = new Map<number, number>();
+/** 测试钩子/渲染查询：该格甜浆果丛当前阶段（0-3；未登记默认 0 幼株）。 */
+export function berryStageOf(x: number, y: number, z: number): number { return berryStages.get(pack(x, y, z)) ?? 0; }
+function tickBerryBush(x: number, y: number, z: number, force: boolean): void {
+  const k = pack(x, y, z);
+  const stage = berryStages.get(k) ?? 0;
+  if (stage >= 3) return;
+  if (!isFarmland(getBlock(x, y - 1, z))) return; // 只在耕地上生长（任务口径；官方为泥土/耕地族子集）
+  if (!force && Math.random() >= growthChance(growthPoints(getBlock, x, y, z))) return;
+  berryStages.set(k, stage + 1);
+}
+/** 骨粉（官方 bone meal：推进 1 个生长阶段）：未成熟 → 阶段 +1 返回 true；已成熟/非丛 → false。 */
+export function bonemealBerryBush(x: number, y: number, z: number): boolean {
+  if (getBlock(x, y, z) !== SWEET_BERRY_BUSH) return false;
+  const k = pack(x, y, z);
+  const stage = berryStages.get(k) ?? 0;
+  if (stage >= 3) return false;
+  berryStages.set(k, stage + 1);
+  return true;
+}
+/** 右键采集（官方 harvest：成熟丛掉浆果并回到 age 2）：未成熟 → 0 无掉落。
+ *  random 可注入（契约确定性对拍）；创造模式不掉落（与 popFruit 同口径）。 */
+export function harvestSweetBerries(x: number, y: number, z: number, random: () => number = Math.random): number {
+  if (getBlock(x, y, z) !== SWEET_BERRY_BUSH) return 0;
+  const k = pack(x, y, z);
+  if ((berryStages.get(k) ?? 0) < 3) return 0;
+  const n = 1 + Math.floor(random() * 3); // 1-3
+  berryStages.set(k, 2);
+  if (!creative) for (let i = 0; i < n; i++) spawnDrop(x + 0.5, y + 0.3, z + 0.5, IT_SWEET_BERRIES);
+  return n;
+}
+
+/* —— R67 仙人掌自动收获（ext 929，同瓜果断蒂 QoL 口径）——
+ * 官方 Cactus（/w/Cactus）：随机刻生长 1 格、柱高上限 3、底段须坐在沙子上。本项目此前无
+ * 仙人掌方块（orbs.ts 记录为边界），本批以 ext 929 注册：生长走甘蔗同款「每随机刻 1/16
+ * 概率等价」；顶段（柱高 ≥ 2）登记自动断蒂——30s 后破坏该段并掉 1 仙人掌绿染色 IT_DYE_GREEN
+ * （官方仙人掌 → 绿染料的产物直落，AFK 农场闭环——任务授权 QoL，同西瓜/南瓜断蒂边界；
+ * 柱高 ≥ 2 才登记，底段永不自毁，农场可持续）。创造模式不掉落（与 popFruit 同口径）。 */
+function tickCactus(x: number, y: number, z: number, force: boolean): void {
+  if (getBlock(x, y + 1, z) !== AIR) return; // 只处理顶端仙人掌
+  let bottom = y;
+  while (bottom > 0 && getBlock(x, bottom - 1, z) === CACTUS) bottom--;
+  const height = y - bottom + 1;
+  if (height >= 2 && !cactusBreaks.has(`${x},${y},${z}`)) scheduleCactusBreak(x, y, z); // 柱高 ≥ 2：顶段自动收获登记（去重防计时重置）
+  if (height >= 3) return;                          // 自然生长上限 3（官方）
+  if (getBlock(x, bottom - 1, z) !== SAND) return;  // 官方：底段须坐在沙子上
+  if (!force && Math.random() >= 1 / 16) return;    // 甘蔗同款 1/16 等价（不逐格存 age）
+  setBlock(x, y + 1, z, CACTUS);
+  scheduleCactusBreak(x, y + 1, z); // 新顶段（柱高 ≥ 2）立即登记自动断蒂——不必等下一次随机刻命中
+}
+const CACTUS_BREAK_SECONDS = 30; // 同 FRUIT_BREAK_SECONDS（断蒂 QoL 统一口径）
+const cactusBreaks = new Map<string, { t: number; x: number; y: number; z: number }>();
+function scheduleCactusBreak(x: number, y: number, z: number): void {
+  cactusBreaks.set(`${x},${y},${z}`, { t: CACTUS_BREAK_SECONDS, x, y, z });
+}
+/** 到点断蒂：顶段仍在原位 → 破坏 + 掉仙人掌绿染色；已被破坏/替换 → 定时器作废。 */
+function popCactus(x: number, y: number, z: number): void {
+  if (getBlock(x, y, z) !== CACTUS) return;
+  setBlock(x, y, z, AIR);
+  if (!creative) spawnDrop(x + 0.5, y + 0.3, z + 0.5, IT_DYE_GREEN);
+}
+function processCactusBreaks(dt: number): void {
+  if (cactusBreaks.size === 0) return;
+  for (const [k, cb] of cactusBreaks) {
+    cb.t -= dt;
+    if (cb.t <= 0) { popCactus(cb.x, cb.y, cb.z); cactusBreaks.delete(k); }
+  }
+}
+/** 测试钩子：当前待自动断蒂仙人掌顶段数。 */
+export function pendingCactusBreaks(): number { return cactusBreaks.size; }
+/** 测试钩子：立即结算全部待断蒂仙人掌顶段（跳过 30s 计时），返回实际掉落格数。 */
+export function forceCactusBreaks(): number {
+  let n = 0;
+  for (const cb of cactusBreaks.values()) {
+    const before = getBlock(cb.x, cb.y, cb.z);
+    popCactus(cb.x, cb.y, cb.z);
+    if (getBlock(cb.x, cb.y, cb.z) !== before) n++;
+  }
+  cactusBreaks.clear();
+  return n;
+}
+/** R67：ext 旁表中的仙人掌/甜浆果丛重新登记——读档编辑回放（applyChunkEdits）与缓存重建
+ *  直接写旁表、不经过 notifyCrops，卸载重载后若不扫描，ext 作物将永久停止随机刻。
+ *  与耕地巡检同拍（MOISTURE_TICK 3s）执行；ext 旁表稀疏，代价与已放置的 ext 作物数同阶。 */
+function sweepExtCrops(): void {
+  for (const c of chunks.values()) {
+    const ex = c.ext;
+    if (!ex || ex.size === 0) continue;
+    for (const [i, t] of ex) {
+      if (t !== CACTUS && t !== SWEET_BERRY_BUSH) continue;
+      if (crops.size >= MAX_TRACKED) return;
+      const y = (i / 256) | 0, rem = i - y * 256;
+      const k = pack(c.cx * 16 + (rem % 16), y, c.cz * 16 + ((rem / 16) | 0));
+      if (!crops.has(k)) { crops.add(k); cropDirty = true; }
+    }
+  }
+}
+
 /** 一次随机刻命中后的处理（生长概率已由 growthChance 决定）。 */
 function tickCrop(x: number, y: number, z: number, force = false): void {
   const t = getBlock(x, y, z);
   if (t === SUGAR_CANE) { tickSugarcane(x, y, z, force); return; }
+  if (t === SWEET_BERRY_BUSH) { tickBerryBush(x, y, z, force); return; } // R67：甜浆果丛（阶段侧表推进）
+  if (t === CACTUS) { tickCactus(x, y, z, force); return; }              // R67：仙人掌（生长 + 顶段自动收获登记）
   if (!isCrop(t)) { crops.delete(pack(x, y, z)); return; }
   const below = getBlock(x, y - 1, z);
   if (!isFarmland(below)) { uprootCrop(x, y, z, t); return; } // 支撑消失：断裂掉落（成熟作物同样适用）
@@ -301,11 +418,12 @@ export function updateCrops(dt: number): void {
   }
   if (cropAcc > GAME_TICK) cropAcc = 0; // 超出补算上限的积压直接丢弃
   farmAcc += dt;
-  if (farmAcc >= MOISTURE_TICK) { farmAcc -= MOISTURE_TICK; sweepFarmland(); }
+  if (farmAcc >= MOISTURE_TICK) { farmAcc -= MOISTURE_TICK; sweepFarmland(); sweepExtCrops(); } // R67：ext 作物重登记
   processFruitBreaks(dt); // R54：茎果 30s 自动断蒂计时（无果实登记时空转）
+  processCactusBreaks(dt); // R67：仙人掌顶段 30s 自动断蒂计时（无登记时空转）
 }
 /* —— 测试钩子：清空登记（autotest 隔离用）—— */
-export function resetCrops(): void { crops.clear(); farms.clear(); cropArr = []; cropDirty = true; cropCursor = 0; cropAcc = 0; farmAcc = 0; fruitBreaks.clear(); }
+export function resetCrops(): void { crops.clear(); farms.clear(); cropArr = []; cropDirty = true; cropCursor = 0; cropAcc = 0; farmAcc = 0; fruitBreaks.clear(); berryStages.clear(); cactusBreaks.clear(); }
 /* —— 诊断：当前登记数量 —— */
 export function cropTrackCount(): number { return crops.size; }
 export function farmTrackCount(): number { return farms.size; }

@@ -47,6 +47,9 @@ import {
   STAIRS_CYAN_TERRACOTTA, SLAB_CYAN_TERRACOTTA, WALL_CYAN_TERRACOTTA, // R61 染色陶瓦楼梯/台阶/墙 ×5 主色
   MAGENTA_STAINED_PANE, LIME_STAINED_PANE, PINK_STAINED_PANE, GRAY_STAINED_PANE, LIGHT_GRAY_STAINED_PANE, BROWN_STAINED_PANE, // R61 染色玻璃板扩展
   isStairBlock, isSlabBlock, isWallBlock, isDecoShape, DECO_SHAPE_IDS, // R59/R61 三形判别
+  SWEET_BERRY_BUSH, isSweetBerryBush, CACTUS, isCactus, // R67 农业 III：甜浆果丛 / 仙人掌
+  POLISHED_BLACKSTONE, BASALT, BLACKSTONE_BRICKS, SMOOTH_STONE, SMOOTH_SANDSTONE, CUT_SANDSTONE, CUT_RED_SANDSTONE, // R67 装饰 V：黑石家族 + 平滑·切制石族
+  R67_CUBE_IDS, isR67Cube, // R67 整格实心 ext 集合与判别
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -116,6 +119,9 @@ export {
   STAIRS_CYAN_TERRACOTTA, SLAB_CYAN_TERRACOTTA, WALL_CYAN_TERRACOTTA, // R61 染色陶瓦楼梯/台阶/墙 ×5 主色
   MAGENTA_STAINED_PANE, LIME_STAINED_PANE, PINK_STAINED_PANE, GRAY_STAINED_PANE, LIGHT_GRAY_STAINED_PANE, BROWN_STAINED_PANE, // R61 染色玻璃板扩展
   isStairBlock, isSlabBlock, isWallBlock, isDecoShape, DECO_SHAPE_IDS, // R59/R61 三形判别
+  SWEET_BERRY_BUSH, isSweetBerryBush, CACTUS, isCactus, // R67 农业 III：甜浆果丛 / 仙人掌
+  POLISHED_BLACKSTONE, BASALT, BLACKSTONE_BRICKS, SMOOTH_STONE, SMOOTH_SANDSTONE, CUT_SANDSTONE, CUT_RED_SANDSTONE, // R67 装饰 V：黑石家族 + 平滑·切制石族
+  R67_CUBE_IDS, isR67Cube, // R67 整格实心 ext 集合与判别
   DAYLIGHT_SENSOR, DAYLIGHT_SENSOR_ON, DAYLIGHT_SENSOR_INV, DAYLIGHT_SENSOR_INV_ON, TARGET_BLOCK, TARGET_BLOCK_ON,
   PISTON_BASE, STICKY_PISTON_BASE, PISTON_HEAD_BASE, PISTON_DIRS, isDaylightSensor, sensorInverted, sensorLit, sensorOf, sensorToggleInverted,
   isTargetBlock, isPiston, isStickyPiston, pistonDir, pistonExtended, pistonId, isPistonHead, pistonHeadDir, pistonHeadId, pistonFacingOf,
@@ -320,6 +326,10 @@ export const IT_CHORUS_FRUIT = 428;
  *  kind 'chestplate' + armor 0 → armorSlotOf 命中胸槽（armor.ts 既有装备 UI 直接可用，
  *  官方护甲值 0 一致）；获取途径 = 末地城潜影贝掉落（crafting.ts/creative.ts 白名单外，无配方/创造页——边界）。 */
 export const IT_ELYTRA = 429;
+/** R67 甜浆果（官方 Sweet Berries：食物 2/0.4 + 可种植甜浆果丛，/w/Sweet_Berries）。
+ *  号段核对：429（IT_ELYTRA）之后首个空号；BLOCKS/ITEMS 全库 rg 确认 430 无占用
+ *  （500+ 为工具/护甲段、590-603 为铁轨方块段——物品与方块共用数字空间，nameOf 优先 ITEMS）。 */
+export const IT_SWEET_BERRIES = 430;
 export const IT_WONDER_COMPASS = 616; // R28：奇观罗盘（原 596 撞 PRAIL_X_OFF，R29-D 迁段；icon/配方见 wonder_r28_compass.ts）
 export const IT_ANCIENT_DEBRIS = 617, IT_NETHERITE_SCRAP = 618, IT_NETHERITE_INGOT = 619; // R29 下界合金链（原 597-599 撞 PRAIL 段，迁 617-628）
 export const IT_SWORD_N = 620, IT_PICK_N = 621, IT_AXE_N = 622, IT_SHOVEL_N = 623, IT_HOE_N = 624;
@@ -778,6 +788,10 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_MELON_SLICE]: { name: '西瓜片', en: 'Melon Slice', food: 2, sat: 1.2, kind: 'melonSlice', col: 0xe8582a, noMine: true },
   [IT_MELON_SEEDS]: { name: '西瓜种子', en: 'Melon Seeds', plant: true, plantCrop: CROP_MELON_STEM, kind: 'melonSeeds', col: 0x4a8f2a, noMine: true },
   [IT_PUMPKIN_SEEDS]: { name: '南瓜种子', en: 'Pumpkin Seeds', plant: true, plantCrop: CROP_PUMPKIN_STEM, kind: 'pumpkinSeeds', col: 0xc07830, noMine: true },
+  // R67 甜浆果（官方 Food table：2/0.4；可种植——种植分支在 interaction 按 s.type 特判落
+  // SWEET_BERRY_BUSH ext 方块，不走 plantCrop 通道（ext 921 无 u8 作物族编码）。
+  // kind 复用 beetroot 轮廓（creative_icon_data 不在本批白名单——既有像素图标近似，边界记录）。
+  [IT_SWEET_BERRIES]: { name: '甜浆果', en: 'Sweet Berries', food: 2, sat: 0.4, kind: 'beetroot', col: 0xb04050, noMine: true },
   // —— 护甲（官方 Armor 词条的护甲点数 / 耐久表；钻石护甲另有韧性 2/件，全套 8）——
   [IT_LEATHER_HELMET]: { name: '皮革帽子', en: 'Leather Cap', armor: 1, kind: 'helmet', col: 0xa06a3a, noMine: true, maxStack: 1, durability: 55 },
   [IT_LEATHER_CHESTPLATE]: { name: '皮革外套', en: 'Leather Tunic', armor: 3, kind: 'chestplate', col: 0xa06a3a, noMine: true, maxStack: 1, durability: 80 },
@@ -1269,6 +1283,23 @@ BLOCKS[PINK_STAINED_PANE] = { name: '粉红色染色玻璃板', en: 'Pink Staine
 BLOCKS[GRAY_STAINED_PANE] = { name: '灰色染色玻璃板', en: 'Gray Stained Glass Pane', tiles: sixTile61(228), drop: GRAY_STAINED_PANE, hard: 0.3 };
 BLOCKS[LIGHT_GRAY_STAINED_PANE] = { name: '淡灰色染色玻璃板', en: 'Light Gray Stained Glass Pane', tiles: sixTile61(229), drop: LIGHT_GRAY_STAINED_PANE, hard: 0.3 };
 BLOCKS[BROWN_STAINED_PANE] = { name: '棕色染色玻璃板', en: 'Brown Stained Glass Pane', tiles: sixTile61(233), drop: BROWN_STAINED_PANE, hard: 0.3 };
+// R67+R68 农业 III + 装饰 V（ext 921-929）：tile 全复用（号段/tile 复用细节见 blocktables R67 段注释）。
+// 甜浆果丛：十字面植物（非实心，可穿过；生长 4 阶段由 crops.berryStages 侧表驱动，右键采集
+// 掉 1-3 甜浆果回阶段 2——interaction 接线）；破坏掉 1 甜浆果（官方：无精准采集破坏丛掉浆果）。
+BLOCKS[SWEET_BERRY_BUSH] = { name: '甜浆果丛', en: 'Sweet Berry Bush', tiles: [23, 23, 23, 23, 23, 23], drop: IT_SWEET_BERRIES, hard: 0 };
+// 黑石家族三件套 + 平滑/切制石族：整格实心进 EXT_SOLID（R67_CUBE_IDS）；tile 复用黑曜石 39 /
+// 石头 3 / 砂岩面序 [17,17,59,60,17,17]；硬度对齐官方各自词条（磨制黑石 2 / 玄武岩 1.25 /
+// 黑石砖 1.5 / 平滑石 2 / 平滑砂岩 2 / 切制砂岩 0.8 / 切制红砂岩 0.8）。
+BLOCKS[POLISHED_BLACKSTONE] = { name: '磨制黑石', en: 'Polished Blackstone', tiles: sixTile61(39), drop: POLISHED_BLACKSTONE, hard: 2 };
+BLOCKS[BASALT] = { name: '玄武岩', en: 'Basalt', tiles: sixTile61(3), drop: BASALT, hard: 1.25 };
+BLOCKS[BLACKSTONE_BRICKS] = { name: '黑石砖', en: 'Blackstone Bricks', tiles: sixTile61(39), drop: BLACKSTONE_BRICKS, hard: 1.5 };
+BLOCKS[SMOOTH_STONE] = { name: '平滑石', en: 'Smooth Stone', tiles: sixTile61(3), drop: SMOOTH_STONE, hard: 2 };
+BLOCKS[SMOOTH_SANDSTONE] = { name: '平滑砂岩', en: 'Smooth Sandstone', tiles: [17, 17, 59, 60, 17, 17], drop: SMOOTH_SANDSTONE, hard: 2 };
+BLOCKS[CUT_SANDSTONE] = { name: '切制砂岩', en: 'Cut Sandstone', tiles: [17, 17, 59, 60, 17, 17], drop: CUT_SANDSTONE, hard: 0.8 };
+BLOCKS[CUT_RED_SANDSTONE] = { name: '切制红砂岩', en: 'Cut Red Sandstone', tiles: [17, 17, 59, 60, 17, 17], drop: CUT_RED_SANDSTONE, hard: 0.8 };
+// 仙人掌（R67 新注册，此前 orbs.ts 仅记录边界）：整格实心；官方硬度 0.4、任意工具瞬间采集、
+// 掉自身。tile 复用绿色羊毛 89；随机刻生长 + 顶段自动断蒂掉绿染料（同瓜果断蒂 QoL，crops.ts）。
+BLOCKS[CACTUS] = { name: '仙人掌', en: 'Cactus', tiles: [89, 89, 89, 89, 89, 89], drop: CACTUS, hard: 0.4 };
 // R48 下界承载块换装：u8 号段已满，下界地形以 STONE(3) 承载网格/光照/碰撞语义
 // （worldgen.genNetherTerrain 落格 STONE）。下界会话把承载块的外观/名称/掉落换装为下界岩，
 // 使地表视觉与采集语义一致（挖出下界岩物品、放回 ext 842 同外观）。内核 UV 表在 loadKernel
