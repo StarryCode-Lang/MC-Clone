@@ -67,7 +67,7 @@ const STUB_SOURCE: Record<string, string> = {
   lighting: 'export function getLightRaw() { return 0; }',
   fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\n' +
-    'export function sndMobAt() {}\nexport function sndSquid() {}\nexport function sndClick() {}\nexport function sndLand() {}\n' +
+    'export function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}\nexport function sndClick() {}\nexport function sndLand() {}\n' +
     'export function sndSplash() {}\nexport function sndStep() {}',
   input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\n' +
     'export function releaseGameInput() {}\nexport const sprintLatch = false;',

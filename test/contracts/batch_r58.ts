@@ -77,7 +77,7 @@ const STUB_SOURCE: Record<string, string> = {
     'export function spawnArrow() {} export function spawnProj() {}\n' +
     '(globalThis).__r58drops = [];\n' +
     'export function spawnDrop(x, y, z, t) { (globalThis).__r58drops.push({ x, y, z, t }); }',
-  audio: 'export function playTone() {} export function sndMobAt() {}\nexport function sndSquid() {} export function sndClick() {} export function playNoise() {}\nexport function setRainAmbient() {}',
+  audio: 'export function playTone() {} export function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {} export function sndClick() {} export function playNoise() {}\nexport function setRainAmbient() {}',
   weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
   lighting: 'export function getLightRaw() { return 0; }',
   interaction: 'export function camDir() { return { x: 0, y: 0, z: -1 }; }',

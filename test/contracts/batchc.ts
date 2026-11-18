@@ -75,7 +75,7 @@ const STUB_SOURCE: Record<string, string> = {
     'export function showToast() {}\nexport function makePixIcon() { return { width: 16, height: 14 }; }',
   render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 64, z: 0 } };',
-  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndMobAt() {}\nexport function sndSquid() {}',
+  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}',
   survival: 'export const hits = [];\nexport function damage(n, cause) { hits.push([n, cause]); }',
   weather: 'export let weather = "sunny";\nexport const wCur = { rain: 0, snow: 0 };\n' +
     'export function __setWeather(v) { weather = v; }\nexport function columnTopAt() { return 64; }\n' +

@@ -28,7 +28,7 @@ globalThis.document = { getElementById: () => fakeEl(), createElement: () => fak
 const STUB_SOURCE: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\nexport const camera = { position: { x: 0, y: 1.62, z: 0 } };',
   world: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }',
-  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {}',
+  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}',
 };
 const leafStubs = {
   name: 'batchi-leaf-stubs',

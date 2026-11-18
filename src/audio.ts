@@ -238,32 +238,51 @@ function scheduleCrickets() {
   }, 620);
 }
 export function sndHurt(v?: number) { playTone(180, 0.14, 'square', 0.11 * (v === undefined ? 1 : v), 90); playNoise(0.08, 'lowpass', 500, 0.06); }
-export function sndMob(type: string, v?: number) {
+export function sndMob(type: string, v?: number, at?: readonly number[]) {
   const vol = 0.08 * (v === undefined ? 1 : v);
   // —— R12 音色 III（sndMob 内新增类型分支；不新增导出 → 契约桩零成本）——
-  if (type === 'slime') { playTone(140, 0.18, 'sawtooth', vol, 90); playTone(110, 0.14, 'sawtooth', vol * 0.6, 70); } // 官方 Slime bounce：低频闷响
-  else if (type === 'bee') { playTone(240, 0.16, 'square', vol * 0.5); setTimeout(() => playTone(260, 0.16, 'square', vol * 0.5), 90); } // 官方 Bee buzz：快速颤音近似
-  else if (type === 'guardian') { playTone(880, 0.3, 'sawtooth', vol * 0.8, 120); } // 官方 Guardian laser：高频下扫
-  if (type === 'pig') playTone(300, 0.12, 'sawtooth', vol, 210);
-  else if (type === 'sheep') { playTone(360, 0.2, 'sawtooth', vol * 0.9, 305); playTone(352, 0.18, 'sawtooth', vol * 0.5, 300); }
-  else if (type === 'cow') playTone(150, 0.34, 'sawtooth', vol, 105);
-  else if (type === 'chicken') { playTone(640, 0.07, 'square', vol * 0.7); setTimeout(() => playTone(560, 0.08, 'square', vol * 0.6), 110); }
-  else if (type === 'villager') playTone(210, 0.24, 'triangle', vol, 158);
-  else if (type === 'creeper') playNoise(vol * 2.4, 'highpass', 2800, 0.5, 1.2, 900); // 点燃嘶嘶（官方 hiss：白噪声拉高）
+  if (type === 'slime') { playTone(140, 0.18, 'sawtooth', vol, 90, at); playTone(110, 0.14, 'sawtooth', vol * 0.6, 70, at); } // 官方 Slime bounce：低频闷响
+  else if (type === 'bee') { playTone(240, 0.16, 'square', vol * 0.5, undefined, at); setTimeout(() => playTone(260, 0.16, 'square', vol * 0.5, undefined, at), 90); } // 官方 Bee buzz：快速颤音近似
+  else if (type === 'guardian') { playTone(880, 0.3, 'sawtooth', vol * 0.8, 120, at); } // 官方 Guardian laser：高频下扫
+  if (type === 'pig') playTone(300, 0.12, 'sawtooth', vol, 210, at);
+  else if (type === 'sheep') { playTone(360, 0.2, 'sawtooth', vol * 0.9, 305, at); playTone(352, 0.18, 'sawtooth', vol * 0.5, 300, at); }
+  else if (type === 'cow') playTone(150, 0.34, 'sawtooth', vol, 105, at);
+  else if (type === 'chicken') { playTone(640, 0.07, 'square', vol * 0.7, undefined, at); setTimeout(() => playTone(560, 0.08, 'square', vol * 0.6, undefined, at), 110); }
+  else if (type === 'villager') playTone(210, 0.24, 'triangle', vol, 158, at);
+  else if (type === 'creeper') playNoise(vol * 2.4, 'highpass', 2800, 0.5, 1.2, 900, at); // 点燃嘶嘶（官方 hiss：白噪声拉高）
   // —— D96 第三轮新生物音色（官方 Sound 事件近似；触发点已在 entities 的攻击/受击/驯服处）——
-  else if (type === 'wolf') { playTone(430, 0.16, 'sawtooth', vol * 0.9, 320); setTimeout(() => playTone(380, 0.22, 'sawtooth', vol * 0.7, 280), 130); } // 狼吠（短促双音下探）
-  else if (type === 'cat') { playTone(760, 0.18, 'triangle', vol * 0.8, 640); setTimeout(() => playTone(820, 0.14, 'triangle', vol * 0.6, 700), 150); } // 猫叫（高频上扬）
-  else if (type === 'spider') playNoise(vol * 2.2, 'highpass', 3400, 0.4, 0.9, 1200); // 蜘蛛嘶嘶（比苦力怕尖细）
-  else if (type === 'phantom') { playTone(520, 0.3, 'sawtooth', vol, 380); setTimeout(() => playTone(660, 0.26, 'sawtooth', vol * 0.8, 470), 180); } // 幻翼尖啸（上扬双音）
-  else if (type === 'irongolem') { playTone(110, 0.26, 'square', vol, 78); setTimeout(() => playTone(88, 0.3, 'square', vol * 0.8, 62), 160); } // 铁傀儡低鸣（金属重音下探）
-  else if (type === 'pillager') { playTone(240, 0.14, 'square', vol * 0.8, 180); setTimeout(() => playTone(200, 0.18, 'square', vol * 0.7, 150), 120); } // 掠夺者咕哝
-  else if (type === 'witch') playTone(310, 0.2, 'sawtooth', vol * 0.7, 240); // 女巫咯咯
+  else if (type === 'wolf') { playTone(430, 0.16, 'sawtooth', vol * 0.9, 320, at); setTimeout(() => playTone(380, 0.22, 'sawtooth', vol * 0.7, 280, at), 130); } // 狼吠（短促双音下探）
+  else if (type === 'cat') { playTone(760, 0.18, 'triangle', vol * 0.8, 640, at); setTimeout(() => playTone(820, 0.14, 'triangle', vol * 0.6, 700, at), 150); } // 猫叫（高频上扬）
+  else if (type === 'spider') playNoise(vol * 2.2, 'highpass', 3400, 0.4, 0.9, 1200, at); // 蜘蛛嘶嘶（比苦力怕尖细）
+  else if (type === 'phantom') { playTone(520, 0.3, 'sawtooth', vol, 380, at); setTimeout(() => playTone(660, 0.26, 'sawtooth', vol * 0.8, 470, at), 180); } // 幻翼尖啸（上扬双音）
+  else if (type === 'irongolem') { playTone(110, 0.26, 'square', vol, 78, at); setTimeout(() => playTone(88, 0.3, 'square', vol * 0.8, 62, at), 160); } // 铁傀儡低鸣（金属重音下探）
+  else if (type === 'pillager') { playTone(240, 0.14, 'square', vol * 0.8, 180, at); setTimeout(() => playTone(200, 0.18, 'square', vol * 0.7, 150, at), 120); } // 掠夺者咕哝
+  else if (type === 'witch') playTone(310, 0.2, 'sawtooth', vol * 0.7, 240, at); // 女巫咯咯
+  // —— R70 狐狸叫（官方 Fox 高音急促「kek-kek」近似：上扬 + 回落双 chirp；sndMobAt 位置化后自动 3D）——
+  else if (type === 'fox') { playTone(760, 0.12, 'triangle', vol * 0.7, 900, at); setTimeout(() => playTone(980, 0.1, 'triangle', vol * 0.55, 700, at), 110); }
 }
-/** 位置化的生物叫声：按到听者的距离衰减，超出 16 格直接不发声 */
+/** 位置化的生物叫声：16 格外静默（spatialGain 口径）；16 格内经 PannerNode 3D 空间化
+ *  （R69 升级：原为纯距离增益——摆位与距离衰减由 spatialDest 的 panner 接管，sndChestAt 同口径）。 */
 export function sndMobAt(type: string, x: number, y: number, z: number, v = 1) {
-  const g = spatialGain(x, y, z);
+  if (spatialGain(x, y, z) <= 0.002) return;
+  sndMob(type, v, [x, y, z]);
+}
+/* —— R69 掠夺者巡逻队号角（巡逻队生成时吹响；官方 Pillager Patrol 低鸣号角近似，比袭击号角 sndHorn 低沉）——
+ * 巡逻队生成于 24-36 格外，超出箱子/门那套 16 格口径 → 本号角用 48 格线性衰减独立门禁：
+ * 近场（<16）仍走 PannerNode 摆位；中场（16-48）全局直连按距离衰减（panner maxDistance=16 会截断远场）。 */
+export const PATROL_HORN_RANGE = 48;
+/** 号角距离增益（纯函数，契约测端点）：0 格 = 1，48 格及以上 = 0（线性）。 */
+export function patrolHornGain(dist: number): number {
+  if (dist >= PATROL_HORN_RANGE) return 0;
+  return Math.max(0, 1 - Math.max(0, dist) / PATROL_HORN_RANGE);
+}
+export function sndPatrolHorn(x: number, y: number, z: number, v = 1): void {
+  const d = listenerSet ? Math.hypot(x - listenerX, y - listenerY, z - listenerZ) : 0;
+  const g = patrolHornGain(d) * (v === undefined ? 1 : v);
   if (g <= 0.002) return;
-  sndMob(type, v * g);
+  const at = d < SND_RANGE ? [x, y, z] as const : undefined;
+  playTone(131, 0.4, 'sawtooth', 0.12 * g, 98, at);
+  playTone(110, 0.55, 'sawtooth', 0.14 * g, 78, at);
 }
 
 /* —— R65 /playsound 音效注册表（命令深化 II）——

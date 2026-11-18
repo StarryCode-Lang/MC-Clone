@@ -55,6 +55,7 @@ interface MobModel {
   collar?: THREE.Mesh; // 狼：红色项圈（驯服状态显示，池化复位为隐藏）
   helmetMesh?: THREE.Mesh; // D173/D174 僵尸/骷髅：头盔盒（默认隐藏，applyHelmet 按档位显示）
   helmetMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color }; // 头盔盒材质条目（按档位染色）
+  carryMesh?: THREE.Mesh; // R70 狐狸：嘴部叼物盒（默认隐藏，applyFoxCarry 开关；仅 fox 模型带）
   cracks?: THREE.Group[]; // R46 铁傀儡裂纹层（3 层：血量 75/50/25% 档位显隐；材质独立不进 mats 防止压暗污染）
 }
 const mobModelPool = new Map<string, MobModel[]>();
@@ -77,6 +78,7 @@ function resetMobModel(model: MobModel) {
     if (pm) pm.base.setHex(WOLF_COLLAR_DEFAULT);
   }
   if (model.helmetMesh) model.helmetMesh.visible = false; // D173/D174 头盔：默认隐藏（生成时按概率打开）
+  if (model.carryMesh) model.carryMesh.visible = false; // R70 狐狸叼物盒：复位隐藏（applyFoxCarry 打开）
   if (model.cracks) for (const c of model.cracks) c.visible = false; // R46 裂纹层复位
 }
 export function acquireMobModel(type: string): MobModel {
@@ -471,6 +473,9 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, g, 0.1, 0.08, 0.06, 0x2a2a2a, 0.08, 0.66, -0.75);  // 右眼
     mobBox(mm, g, 0.22, 0.22, 0.55, 0xd07830, 0, 0.62, 0.62);   // 尾
     mobBox(mm, g, 0.2, 0.18, 0.14, 0xf0f0ec, 0, 0.66, 0.92);    // 尾尖（白）
+    const carry = mobBox(mm, g, 0.14, 0.12, 0.18, 0xd8b048, 0, 0.58, -0.8); // R70 嘴部叼物盒（默认隐藏）
+    carry.visible = false;
+    mm.carryMesh = carry;
     for (const [lx, lz] of [[-0.16, -0.3], [0.16, -0.3], [-0.16, 0.3], [0.16, 0.3]]) {
       const piv = new THREE.Group();
       piv.position.set(lx, 0.3, lz);
@@ -718,4 +723,11 @@ export function applyHelmet(m: Mob, tier: number) {
   const mat = (m as unknown as { helmetMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color } }).helmetMat;
   if (m.helmetMesh) m.helmetMesh.visible = true;
   if (mat) { const hex = HELMET_COLOR_OF_TIER[tier] ?? 0xd8d8d8; mat.base.setHex(hex); mat.mat.color.setHex(hex); }
+}
+/* —— R70 狐狸叼物（官方 /w/Fox held item 近似）：嘴部小盒开关。itemId 仅作语义记录，
+ * 视觉为通用小盒（不按物品着色/形变——边界）；池化模型复位隐藏（resetMobModel）。 —— */
+export function applyFoxCarry(m: { type: string; carryMesh?: THREE.Mesh; carryItem?: number }, itemId: number): void {
+  if (m.type !== 'fox') return;
+  m.carryItem = itemId > 0 ? itemId : undefined;
+  if (m.carryMesh) m.carryMesh.visible = itemId > 0;
 }

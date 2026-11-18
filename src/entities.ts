@@ -28,7 +28,7 @@ import { camDir } from './interaction';
 import { damage } from './survival';
 import { deserializeEntities, serializeEntities, markSaveDirty } from './savedata';
 import { addEffect, effectRemaining } from './effects';
-import { playNoise, playTone, sndMobAt, sndSquid } from './audio';
+import { playNoise, playTone, sndMobAt, sndPatrolHorn, sndSquid } from './audio';
 import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM, WITCH, WOLF, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
   WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, difficulty, golemAttackDamage, grazeDelay, hostileSpawnAllowed,
   isBreedFood, meleeHitAllowed, mobDrops, mobMeleeDamage, onDifficultyChanged, phantomSpawnAllowed, sheepColorIndex, sheepColorOfDye, wolfSpawnColor,
@@ -36,13 +36,14 @@ import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM,
   strafeFlipSeconds, strafeYaw, BABY_ZOMBIE, CAT_VARIANTS, catVariantIndex, knockbackResist,
   SLIME, slimeHopDelay, slimeHopIndex,
   regionalDifficulty, rollHelmetTier, HELMET_ITEM_OF_TIER, HELMET_COLOR_OF_TIER,
-  PANIC_SECONDS, PANIC_TYPES, panicYaw, eatGrassDelay, eggDelay, BABY_FOLLOW_RANGE, BABY_FOLLOW_STOP, LOVE_SEEK_RANGE } from './mobrules';
+  PANIC_SECONDS, PANIC_TYPES, panicYaw, eatGrassDelay, eggDelay, BABY_FOLLOW_RANGE, BABY_FOLLOW_STOP, LOVE_SEEK_RANGE,
+  PATROL_SQUAD_SIZE, patrolWaypoints, type PatrolWaypoint, foxAsleep, FOX_CARRY_CHANCE, foxCarryPick } from './mobrules';
 import { mobBody as mobBodyBase } from './mobrules';
 /** R53 潜影贝碰撞体旁表（mobrules.MOB_BODY 无条目——默认 0.6×1.2 与官方 1×1 壳体不符；
  *  mobrules 不在本批白名单，entities 侧包一层旁查，调用方语义不变）。 */
 const MOB_BODY_OVERRIDE: Record<string, { w: number; h: number }> = { shulker: { w: 1, h: 1 } };
 function mobBody(type: string) { return MOB_BODY_OVERRIDE[type] ?? mobBodyBase(type); }
-import { acquireMobModel, releaseMobModel, applyShearedLook, applyCatVariant, applyHelmet, applyWolfVariant, modelPoolStats, sheepWoolHex } from './mob_models';
+import { acquireMobModel, releaseMobModel, applyShearedLook, applyCatVariant, applyHelmet, applyWolfVariant, applyFoxCarry, modelPoolStats, sheepWoolHex } from './mob_models';
 import { serializeMobs, restoreMobs } from './mob_save';
 
 /** 模型池状态（测试钩子）：已缓存模型数 / 场景中模型对象数。 */
@@ -193,12 +194,18 @@ export interface Mob {
   beeNectar?: boolean;          // 已携蜜（采花完成 → 回巢前 true）
   beeScanT?: number;            // 花丛/蜂巢扫描节流（秒）
   beeNestT?: number;            // 自然筑巢尝试节流（秒）
+  /* —— R69/R70 —— */
+  patrolPath?: PatrolWaypoint[]; // 掠夺者巡逻队：固定环线巡逻路线（运行时状态不落档；全队共享同一数组，R69）
+  patrolI?: number;              // 巡逻路线当前路点序号（到点推进，环线循环）
+  carryItem?: number;            // 狐狸：叼着的物品 id（undefined = 未叼；运行时状态不落档，R70）
+  carryMesh?: THREE.Mesh;        // 狐狸：嘴部叼物盒（模型池共享 mesh，applyFoxCarry 开关可见性）
 }
 export const mobs: Mob[] = [];
 let mobSpawnT = 2;
 let netherSpawnAttempt = 0; // R48-D1274 下界生成尝试序号（hash2 确定性决策的熵源，无 Math.random）
 let breedTick = 0;
 let patrolT = 60; // D134 掠夺者巡逻队计时（秒）
+let patrolAttempt = 0; // R69 巡逻队生成序号（hash2 熵源，禁 Math.random）
 /** 各类生物的成年生命值（幼崽为其一半，官方幼崽血量减半）。
  *  D68–73 新增：狼 野生 8（驯服 20，见 applyTameWolf）、猫 10、蜘蛛 16、幻翼 20、
  *  掠夺者 24、铁傀儡 100（官方各页信息框）。 */
@@ -311,7 +318,7 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
       || type === 'dragon' || type === 'wither'
       || type === 'magma_cube' || type === 'wither_skeleton' || type === 'blaze' || type === 'hoglin'
       || type === 'enderman' || type === 'shulker', // R52：末影人走敌对 AI（官方为「注视触发」中立——简化为主动敌对，边界） // R53：潜影贝敌对（官方 lying-in-wait 主动射击玩家近似）
-    group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, aiState: 'idle', losT: 99 };
+    group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, carryMesh: model.carryMesh, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
     m.color = sheepSpawnColor(Math.random); // 官方生成概率表（白 81.836% … 粉 0.164%）
     applyShearedLook(m);                    // 模型池默认白 → 立即按随机色着色
@@ -322,6 +329,9 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
   }
   if (type === 'cat') applyCatVariant(m); // D166 花色由 home 确定性推导（与羊着色同型，读档一致）
   if (type === 'villager') m.tradeSeed = villagerTradeSeed(m); // Day13：职业/交易表种子（home 推导，读档不变）
+  if (type === 'fox' && hash2(x, z, SEED ^ 0xf0c1) < FOX_CARRY_CHANCE) { // R70 官方 Fox：小概率叼物生成（生成位置 hash 确定性；运行时状态不落档）
+    applyFoxCarry(m, foxCarryPick(hash2(x, z, SEED ^ 0xf0c2)));
+  }
   if (baby) {
     m.baby = true;
     m.health = Math.max(1, Math.round(m.health / 2));
@@ -820,6 +830,29 @@ function nearestGold(x: number, y: number, z: number) {
  * 与 R48/R52/R53 生成决策同一口径（坐标 + 序号确定性）。salt 区分用途（吃草/下蛋/panic）。 */
 function mobRoll(m: Mob, n: number, salt: number): number {
   return hash2(n | 0, ((Math.floor(m.pos.x * 8) * 131) ^ (Math.floor(m.pos.z * 8) * 1313)) | 0, SEED ^ salt);
+}
+/* —— R69 掠夺者巡逻队生成（官方 /w/Pillager#Patrol 近似）：一队 5 只、全员共享同一条固定环线路线
+ * （patrolWaypoints 纯函数 + hash2 确定性决策，禁 Math.random），起点路点按序错开成松散队列；
+ * 队长 30%（D147 沿用），生成时吹号角（sndPatrolHorn，48 格内可闻）。
+ * 独立导出：updateMobs 的巡逻计时块以 hash2 决定的中心点调用，契约测试直测（不依赖地形随机）。
+ * 成员是普通掠夺者（索敌照常战斗、128 格 despawn 照常），只是未索敌时沿路线行走。 —— */
+export function spawnPatrolSquad(cx: number, cz: number, k: number): number {
+  const route = patrolWaypoints(cx, cz, k, (salt) => hash2(k, salt, SEED ^ 0x69a7));
+  let spawned = 0;
+  for (let s = 0; s < PATROL_SQUAD_SIZE; s++) {
+    const x = cx + (Math.floor(hash2(k, 0x6940 + s, SEED ^ 0x69a7) * 5) - 2);
+    const z = cz + (Math.floor(hash2(k, 0x6945 + s, SEED ^ 0x69a7) * 5) - 2);
+    const h = heightAt(x, z);
+    if (h > SEA + 1 && !isSolid(getBlock(x, h + 1, z))) {
+      const p = spawnMobAt(x, z, 'pillager');
+      p.patrolPath = route;
+      p.patrolI = s % route.length;
+      if (s === 0 && hash2(k, 0x6950, SEED ^ 0x69a7) < 0.3) p.captain = true; // D147 队长（30%）
+      spawned++;
+    }
+  }
+  if (spawned > 0) sndPatrolHorn(cx + 0.5, heightAt(cx, cz) + 1.5, cz + 0.5);
+  return spawned;
 }
 /** R58 官方 FollowParentGoal 近似：父母存活且水平距离在 (BABY_FOLLOW_STOP, BABY_FOLLOW_RANGE)
  *  内时返回跟随 yaw，否则 undefined（贴身/超距/父母消失 → 回常规游走）。 */
@@ -1538,6 +1571,16 @@ export function updateMobs(dt: number) {
       } else if (m.type === 'shulker') {
         m.aiState = 'idle';
         m.moving = false; // R53 潜影贝：脱战同样固着不动（官方 attached）
+      } else if (m.type === 'pillager' && m.patrolPath && m.patrolPath.length > 1) {
+        // R69 掠夺者巡逻队（官方 Patrol）：未索敌时沿固定环线路线行走（路点依次推进，走完环回起点）。
+        // alignment 边界维持——只是巡逻行走、不袭击村庄（与袭击系统的 raider 通道无关）；
+        // 索敌（玩家进入 follow 范围）时落回上方 hunting 分支照常战斗。
+        m.aiState = 'wander';
+        m.moving = true;
+        const wp = m.patrolPath[m.patrolI ?? 0]!;
+        const wdx = wp.x + 0.5 - m.pos.x, wdz = wp.z + 0.5 - m.pos.z;
+        if (Math.hypot(wdx, wdz) < 1.2) m.patrolI = ((m.patrolI ?? 0) + 1) % m.patrolPath.length; // 到点 → 下一个
+        if (!m.detourT) m.yaw = Math.atan2(-wdx, -wdz);
       } else if (m.timer <= 0) {
         m.aiState = Math.random() < 0.45 ? 'idle' : 'wander';
         if (m.aiState === 'idle') { m.moving = false; m.timer = 1.5 + Math.random() * 2.5; }
@@ -1747,8 +1790,8 @@ export function updateMobs(dt: number) {
           } else { m.yaw = Math.atan2(-dx, -dz); m.moving = true; }
         }
       } else { m.beeState = 'wander'; m.beeTarget = undefined; }
-    } else if (m.type === 'fox' && dayTime > 1000 && dayTime < 11500) {
-      m.aiState = 'idle'; m.moving = false; // 官方 Fox：白天蜷睡（本项目站立不动近似）
+    } else if (m.type === 'fox' && foxAsleep(dayTime)) {
+      m.aiState = 'idle'; m.moving = false; // 官方 Fox：白天蜷睡（站立不动近似；R70 foxAsleep 谓词提取，夜晚照常游走）
     } else if (m.flee > 0) { m.flee -= dt; m.moving = true; m.aiState = 'flee'; }
     else if (m.baby && m.parent !== undefined && babyFollowYaw(m) !== undefined) {
       // R58 官方 FollowParentGoal：幼崽在 8 格内跟随父母（贴身 2.2 格内停下、超距/父母消失回常规游走）
@@ -2195,22 +2238,15 @@ export function updateMobs(dt: number) {
         sm.group.position.set(sm.pos.x, sm.pos.y, sm.pos.z);
       }
     }
-    // —— D134 掠夺者巡逻队（官方 Pillager Patrol 近似）：全天可生成，每 90-150s 一队 2-3 只，距玩家 24-36 格 ——
+    // —— D134/R69 掠夺者巡逻队（官方 Pillager Patrol 近似）：全天可生成，每 90-150s 一队 5 只，
+    //    距玩家 24-36 格，沿固定环线路线行走（R69 升级：D134 原为 2-3 只散布游走）——
     patrolT -= dt;
     if (patrolT <= 0) {
-      patrolT = 90 + Math.random() * 60;
+      patrolT = 90 + hash2(patrolAttempt, 0x6900, SEED ^ 0x69a7) * 60;
       if (gameRules.doMobSpawning && hostileSpawnAllowed() && mobs.filter(m => m.hostile).length < 6 && !dead) {
-        const n2 = 2 + (Math.random() * 2 | 0);
-        const a2 = Math.random() * Math.PI * 2, d2 = 24 + Math.random() * 12;
-        const cx2 = Math.floor(player.pos.x + Math.cos(a2) * d2), cz2 = Math.floor(player.pos.z + Math.sin(a2) * d2);
-        for (let k = 0; k < n2; k++) {
-          const x2 = cx2 + ((Math.random() * 5) | 0) - 2, z2 = cz2 + ((Math.random() * 5) | 0) - 2;
-          const h2 = heightAt(x2, z2);
-          if (h2 > SEA + 1 && !isSolid(getBlock(x2, h2 + 1, z2))) {
-            const p = spawnMobAt(x2, z2, 'pillager');
-            if (k === 0 && Math.random() < 0.3) p.captain = true; // D147：30% 概率队长
-          }
-        }
+        const k = patrolAttempt++;
+        const a2 = hash2(k, 0x6901, SEED ^ 0x69a7) * Math.PI * 2, d2 = 24 + hash2(k, 0x6902, SEED ^ 0x69a7) * 12;
+        spawnPatrolSquad(Math.floor(player.pos.x + Math.cos(a2) * d2), Math.floor(player.pos.z + Math.sin(a2) * d2), k);
         // D152 官方 Pillager Outpost：前哨站 128 格内周期补充驻守掠夺者（上限 4，30% 每轮；与 D73 夜间生成互补，白天随巡逻计时）
         const op = locateStructure('outpost', Math.floor(player.pos.x), Math.floor(player.pos.z), 1);
         if (op && Math.random() < 0.3 && mobs.filter(m => m.type === 'pillager').length < 4) {

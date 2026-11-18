@@ -751,3 +751,38 @@ export function heroDiscount(level: number): number {
 export function romanLevel(level: number): string {
   return ['I', 'II', 'III', 'IV', 'V'][Math.max(0, Math.min(4, Math.trunc(level) - 1))];
 }
+
+/* ---------------- R69+R70：掠夺者巡逻队路线 + 狐狸昼夜/叼物 ---------------- */
+
+/* —— R69 掠夺者巡逻队（官方 /w/Pillager#Patrol）：5 只成队、沿固定环线路线行走（不袭击村庄——
+ *    alignment 边界维持，与袭击系统的 raider 通道无关）。路线为纯函数生成：角度均分 +
+ *    相位/半径抖动（hash 注入可测端点），不查地形——行走由实体重力/绕障兜底；
+ *    消费端 entities.spawnPatrolSquad（全队共享同一路线、按序错开起点路点）。 —— */
+export const PATROL_SQUAD_SIZE = 5;     // 每队 5 只（官方 patrol squad 2–5 只取上限口径）
+export const PATROL_ROUTE_POINTS = 6;   // 环线路点数
+export interface PatrolWaypoint { x: number; z: number }
+/** 巡逻环线路线（纯函数）：围绕队中心的 6 个路点，路点为整数格坐标。 */
+export function patrolWaypoints(cx: number, cz: number, salt: number,
+  hash: (n: number) => number): PatrolWaypoint[] {
+  const pts: PatrolWaypoint[] = [];
+  for (let i = 0; i < PATROL_ROUTE_POINTS; i++) {
+    const ang = i / PATROL_ROUTE_POINTS * Math.PI * 2 + hash(0x69c1 + i) * 0.6;
+    const r = 6 + hash(0x69d1 + i) * 4; // 6–10 格半径抖动
+    pts.push({ x: cx + Math.round(Math.cos(ang) * r), z: cz + Math.round(Math.sin(ang) * r) });
+  }
+  return pts;
+}
+
+/* —— R70 狐狸昼夜/叼物（官方 /w/Fox）：白天蜷睡（1000–11500 与 spiderNeutralLight 的白天段
+ *    同一口径）、夜晚活动；生成小概率叼着小物件（官方 Fox held item 近似 10%——项目近似口径，
+ *    池取本项目已有物品）。两者均为运行时状态：睡觉由 dayTime 每帧推导、叼物不落档
+ *    （读档后不重推——叼物丢失，边界注释见 mob_save）。 —— */
+export function foxAsleep(dayT: number): boolean {
+  return dayT > 1000 && dayT < 11500;
+}
+export const FOX_CARRY_CHANCE = 0.1;
+export const FOX_CARRY_POOL: readonly number[] = [IT_EMERALD, IT_RABBIT_FOOT, IT_FEATHER, IT_LEATHER];
+/** 叼物池取值（纯函数，契约注入 r 测端点）：r ∈ [0,1) 均匀取池内物品。 */
+export function foxCarryPick(r: number): number {
+  return FOX_CARRY_POOL[Math.max(0, Math.min(FOX_CARRY_POOL.length - 1, Math.floor(r * FOX_CARRY_POOL.length)))];
+}

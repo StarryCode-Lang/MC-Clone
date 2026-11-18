@@ -75,7 +75,7 @@ const STUB_SOURCE: Record<string, string> = {
   player: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport function setRespawnPos() {}\nexport const keys = {};\n' +
     'export const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x:0, y:0, z:0, set(){} }, health: 20, hunger: 20, saturation: 5 };',
   fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
-  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {}\nexport function sndSquid() {}',
+  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}',
   survival: 'export const hits = [];\nexport function damage(n, cause) { hits.push([n, cause]); }',
   weather: 'export let weather = "clear";\nexport const wCur = { rain: 0, snow: 0 };\n' +
     'export function __setWeather(v) { weather = v; }\nexport function _setWeather(v) { weather = v; }\nexport function _setWeatherT(v) {}\n' +

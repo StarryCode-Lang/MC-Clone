@@ -100,7 +100,7 @@ const STUB_SOURCE: Record<string, string> = {
     'export function burst(x, y, z, col) { bursts.push([x, y, z, col]); }\nexport function emitSmoke() {}\n' +
     'export function spawnArrow() {}\nexport function spawnDrop() {}\n' +
     'export function spawnProj(kind, x, y, z, vx, vy, vz, hostile, payload, tier) { proj.push({ kind, payload, hostile }); }',
-  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {}\nexport function sndSquid() {}',
+  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}',
   survival: 'export const hits = [];\nexport function damage(n, cause) { hits.push([n, cause]); }',
   weather: 'export let weather = "clear";\nexport const wCur = { rain: 0, snow: 0 };\n' +
     'export function __setWeather(v) { weather = v; }\nexport function _setWeather(v) { weather = v; }\nexport function _setWeatherT(v) {}\n' +
