@@ -2,7 +2,7 @@
  * 音效（WebAudio 程序化合成，零素材文件）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { AC, _noiseBuf, _setAC, _setSndLPF, _setSndMaster, _set_noiseBuf, muted, settings, sndMaster } from './config';
+import { AC, _noiseBuf, _setAC, _setSndLPF, _setSndMaster, _set_noiseBuf, muted, settings, sndMaster, NETHER_WORLD, END_WORLD } from './config';
 import { BEDROCK, BRICKS, COBBLE, GRAVEL, LOG, PLANKS, SAND, STONE } from './blocks';
 import { sunDir } from './render';
 
@@ -201,7 +201,65 @@ export function sndDoorAt(open: boolean, x: number, y: number, z: number, v = 1)
   if (spatialGain(x, y, z) <= 0.002) return;
   sndDoor(open, v, [x, y, z]);
 }
+/* —— R71 维度环境音（官方 ambient.nether 低频轰鸣 / ambient.end 虚空回响近似）——
+ * 按会话维度切换环境音层：维度切换是 location.href 整页跳转，AudioContext 随页面销毁重建，
+ * 会话内维度恒定 → startAmbient 启动时按 NETHER_WORLD/END_WORLD 分支即「切换」语义。
+ * nether 低频轰鸣：双低频振荡器拍频（55/56.7Hz ≈ 1.7Hz 心跳感）+ 深低通噪声垫底，慢 LFO 起伏；
+ * end 虚空回响：空灵纯五度双振荡器（392/588.6Hz）+ 深低频垫底，极慢 LFO 漂移营造空洞感。
+ * 两维度都不启动鸟鸣/蟋蟀（scheduleBirds/scheduleCrickets 是主世界专属）。参数为常量表
+ * （零随机，禁 Math.random 口径），dimensionAmbientVoice 纯函数供契约断言端点。 */
+export type DimensionAmbientKind = 'overworld' | 'nether' | 'end';
+/** 当前会话的环境音维度（config 的 NETHER_WORLD/END_WORLD 互斥编码）。 */
+export function dimensionAmbientKind(): DimensionAmbientKind {
+  return NETHER_WORLD ? 'nether' : END_WORLD ? 'end' : 'overworld';
+}
+export interface DimensionAmbientVoice {
+  /** 双振荡器频率（拍频 = B − A，nether 心跳感 / end 五度和声）。 */
+  freqA: number; freqB: number;
+  /** 振荡器层总增益 / 噪声垫底增益 / 噪声低通截止（Hz）/ LFO 调制频率（Hz）。 */
+  oscGain: number; noiseGain: number; noiseLPF: number; lfoHz: number;
+}
+export const DIMENSION_AMBIENT_VOICES: Record<'nether' | 'end', DimensionAmbientVoice> = {
+  nether: { freqA: 55, freqB: 56.7, oscGain: 0.05, noiseGain: 0.02, noiseLPF: 140, lfoHz: 0.07 },
+  end: { freqA: 392, freqB: 588.6, oscGain: 0.018, noiseGain: 0.012, noiseLPF: 220, lfoHz: 0.045 },
+};
+/** 维度环境音层参数（纯函数，契约测；overworld 不走持续层——主世界是风声 + 鸟/蟋蟀）。 */
+export function dimensionAmbientVoice(kind: 'nether' | 'end'): DimensionAmbientVoice {
+  return DIMENSION_AMBIENT_VOICES[kind];
+}
+/** 启动维度持续环境音层：双振荡器（LFO 调制增益起伏）+ 深低通噪声垫底。
+ *  无音频设备（无头测试）时 fake AC 节点缺失抛错 → catch 静默降级（同 initAudio 边界）。 */
+function startDimensionAmbient(context: AudioContext, master: GainNode, kind: 'nether' | 'end'): void {
+  try {
+    const v = dimensionAmbientVoice(kind);
+    const g = context.createGain();
+    g.gain.value = v.oscGain;
+    g.connect(master);
+    const lfo = context.createOscillator();
+    lfo.frequency.value = v.lfoHz;
+    const lfoG = context.createGain();
+    lfoG.gain.value = v.oscGain * 0.5;
+    lfo.connect(lfoG); lfoG.connect(g.gain);
+    lfo.start();
+    for (const f of [v.freqA, v.freqB]) {
+      const o = context.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f;
+      o.connect(g);
+      o.start();
+    }
+    const src = context.createBufferSource();
+    src.buffer = getNoiseBuf(); src.loop = true;
+    const nf = context.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = v.noiseLPF;
+    const ng = context.createGain(); ng.gain.value = v.noiseGain;
+    src.connect(nf); nf.connect(ng); ng.connect(master);
+    src.start();
+  } catch { /* AudioContext 不可用时静默降级 */ }
+}
 function startAmbient(context: AudioContext, master: GainNode) {
+  // R71 维度环境音：nether/end 会话切换到对应持续层（主世界保持风声 + 鸟/蟋蟀）
+  const kind = dimensionAmbientKind();
+  if (kind !== 'overworld') { startDimensionAmbient(context, master, kind); return; }
   // 持续的风声（低通噪声 + 慢速调制）
   const wind = context.createBufferSource();
   wind.buffer = getNoiseBuf(); wind.loop = true;
@@ -283,6 +341,30 @@ export function sndPatrolHorn(x: number, y: number, z: number, v = 1): void {
   const at = d < SND_RANGE ? [x, y, z] as const : undefined;
   playTone(131, 0.4, 'sawtooth', 0.12 * g, 98, at);
   playTone(110, 0.55, 'sawtooth', 0.14 * g, 78, at);
+}
+
+/* —— R71 爆炸距离衰减音（官方 Explosion 音量随距离衰减）——
+ * 衰减口径：爆炸声比一般音效传得远（官方无固定常数），本项目按 32 格线性衰减
+ *（SND_RANGE 两倍，介于一般音效 16 格与雷声回声 96 格之间）；近场（<16 格）仍走
+ * PannerNode 摆位（sndPatrolHorn 同口径：panner maxDistance=16 会截断远场，
+ * 中远场全局直连按距离增益衰减）。
+ * 接线点：src/explosion.ts explodeAt 末尾的 playNoise/playTone 两行（白名单外，本轮未接线，
+ * 同 R65 sndDoor/sndChestAt 先例）——换成 sndExplosionAt(cx + 0.5, cy + 0.5, cz + 0.5) 即得。 */
+export const EXPLOSION_RANGE = 32;
+/** 爆炸距离增益（纯函数，契约测端点）：0 格 = 1，EXPLOSION_RANGE 格及以上 = 0（线性）。 */
+export function explosionGain(dist: number): number {
+  if (dist >= EXPLOSION_RANGE) return 0;
+  return Math.max(0, 1 - Math.max(0, dist) / EXPLOSION_RANGE);
+}
+/** 位置化爆炸音：距离衰减（explosionGain）× 音量乘数 + 近场 PannerNode 摆位（spatialDest）。
+ *  合成与既有爆炸音（explosion.ts 直接 playNoise/playTone）同参数，只乘距离增益。 */
+export function sndExplosionAt(x: number, y: number, z: number, v = 1): void {
+  const d = listenerSet ? Math.hypot(x - listenerX, y - listenerY, z - listenerZ) : 0;
+  const g = explosionGain(d) * (v === undefined ? 1 : v);
+  if (g <= 0.002) return;
+  const at = d < SND_RANGE ? [x, y, z] as const : undefined;
+  playNoise(0.5, 'lowpass', 380, 0.55 * g, 0.8, 60, at);
+  playTone(90, 0.6, 'square', 0.5 * g, 40);
 }
 
 /* —— R65 /playsound 音效注册表（命令深化 II）——

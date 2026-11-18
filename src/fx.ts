@@ -8,8 +8,9 @@ import * as THREE from 'three';
 import { PointsNodeMaterial } from 'three/webgpu'; // R65 粒子生命周期：PointsNodeMaterial.sizeNode 才支持逐粒子大小（WebGPU/WebGL2 双后端）
 import { attribute } from 'three/tsl';
 import { EYE, PH, PW, curBright, reducedMotion, creative, flying, END_WORLD, _setFallDist } from './config';
-import { AIR, CANDLE, TORCH, TNT, IT_DISC, IT_DISC_CAT, IT_TRIDENT, IT_ARROW, IT_FIREWORK_2, IT_FIREWORK_3, IT_ELYTRA, END_CRYSTAL, ITEMS, isBlockItem, isItem, isTorch } from './blocks';
+import { AIR, CANDLE, TORCH, TNT, IT_DISC, IT_DISC_CAT, IT_TRIDENT, IT_ARROW, IT_FIREWORK_2, IT_FIREWORK_3, IT_ELYTRA, END_CRYSTAL, ITEMS, isBlockItem, isItem, isTorch, PORTAL_GATE, END_PORTAL_TILE } from './blocks';
 import { tileAvg } from './atlas';
+import { hash2 } from './noise'; // R71 传送门粒子确定性相位（禁 Math.random 口径）
 import { chunks, ckey, getBlock, setBlock } from './world';
 import { matOpaque, uLightsUniform } from './mesher';
 import { camera, scene } from './render';
@@ -46,6 +47,7 @@ interface ParticlePool {
   readonly maxLife: Float32Array; // R65 发射时寿命快照（life 比例 = life/maxLife 驱动渐变）
   readonly base: Float32Array;    // R65 发射时颜色快照（每帧按衰减系数回写 col）
   readonly scale: Float32Array;   // R65 逐粒子大小（geometry 'aScale' 属性，sizeNode 读取）
+  readonly gravMul: Float32Array; // R71 逐粒子重力乘数（1 = 池默认，<0 = 浮力上升）
   readonly gravity: number;
   cursor: number;
   live: number;
@@ -75,7 +77,7 @@ function makeParticlePool(n: number, size: number, gravity: number, opacity = 1)
   const pts = new THREE.Points(geo, mat);
   pts.frustumCulled = false; // 粒子散布全场且动态回收，包围球无意义
   scene.add(pts);
-  return { n, geo, pos, col, vel: new Float32Array(n * 3), life: new Float32Array(n), maxLife: new Float32Array(n), base: new Float32Array(n * 3), scale, gravity, cursor: 0, live: 0 };
+  return { n, geo, pos, col, vel: new Float32Array(n * 3), life: new Float32Array(n), maxLife: new Float32Array(n), base: new Float32Array(n * 3), scale, gravMul: new Float32Array(n), gravity, cursor: 0, live: 0 };
 }
 const burstPool = makeParticlePool(240, 0.14, 18);
 const eatPool = makeParticlePool(32, 0.08, 18);
@@ -85,6 +87,8 @@ const _pc = new THREE.Color();
 function emitParticle(
   pool: ParticlePool, x: number, y: number, z: number,
   vx: number, vy: number, vz: number, life: number, colorHex: number,
+  /** R71 重力乘数：1 = 池默认重力，0 = 失重漂浮，<0 = 浮力（持续上升）。 */
+  gravityMul = 1,
 ) {
   const i = pool.cursor;
   pool.cursor = (i + 1) % pool.n;
@@ -97,6 +101,7 @@ function emitParticle(
   pool.base[j] = _pc.r; pool.base[j + 1] = _pc.g; pool.base[j + 2] = _pc.b;
   pool.life[i] = life;
   pool.maxLife[i] = life;
+  pool.gravMul[i] = gravityMul;
   pool.scale[i] = 1; // 出生满大，之后由 updatePool 按 life 比例渐变
   (pool.geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
 }
@@ -110,7 +115,7 @@ function updatePool(pool: ParticlePool, dt: number) {
     life[i] -= dt;
     const j = i * 3;
     if (life[i] <= 0) { pos[j + 1] = PARTICLE_FAR; scale[i] = 0; continue; }
-    vel[j + 1] -= pool.gravity * dt;
+    vel[j + 1] -= pool.gravity * pool.gravMul[i] * dt; // R71：逐粒子重力乘数（<0 = 浮力上升）
     pos[j] += vel[j] * dt;
     pos[j + 1] += vel[j + 1] * dt;
     pos[j + 2] += vel[j + 2] * dt;
@@ -127,7 +132,7 @@ function updatePool(pool: ParticlePool, dt: number) {
   if (faded) (pool.geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
   (pool.geo.attributes.aScale as THREE.BufferAttribute).needsUpdate = true;
 }
-export function spawnParticles(bx: number, by: number, bz: number, tile: number) { burst(bx, by, bz, tileAvg[tile] ?? 0x888888); }
+export function spawnParticles(bx: number, by: number, bz: number, tile: number, gravity = 1) { burst(bx, by, bz, tileAvg[tile] ?? 0x888888, gravity); }
 /** 进食粒子：嘴部附近少量食物碎屑（官方 Food：食物粒子从玩家嘴部生成） */
 export function spawnEatParticles(x: number, y: number, z: number, colorHex: number) {
   for (let i = 0; i < 4; i++) {
@@ -137,12 +142,14 @@ export function spawnEatParticles(x: number, y: number, z: number, colorHex: num
       0.3 + Math.random() * 0.2, colorHex);
   }
 }
-export function burst(x: number, y: number, z: number, colorHex: number) {
+/** 爆破粒子 burst：gravity = 逐粒子重力乘数（1 = 池默认 18 下坠——爆炸碎片抛物线；<0 = 浮力）。
+ *  R71 起 spawnParticles/burst 均带此参数（默认 1，既有调用零改动）。 */
+export function burst(x: number, y: number, z: number, colorHex: number, gravity = 1) {
   for (let i = 0; i < 14; i++) {
     emitParticle(burstPool,
       x + 0.15 + Math.random() * 0.7, y + 0.15 + Math.random() * 0.7, z + 0.15 + Math.random() * 0.7,
       (Math.random() - 0.5) * 3.5, Math.random() * 4 + 1, (Math.random() - 0.5) * 3.5,
-      0.55 + Math.random() * 0.25, colorHex);
+      0.55 + Math.random() * 0.25, colorHex, gravity);
   }
 }
 /* —— R60 雷声距离延迟：把 __lightningStrikeAt（lightning.ts 注册）包装一层，
@@ -169,6 +176,37 @@ export function updateParticles(dt: number) {
   updatePool(eatPool, dt);
   updatePool(bubblePool, dt);
   updatePool(flameFxPool, dt);
+  updatePortalPuffs(dt);
+}
+
+/* —— R71 传送门粒子（官方 Portal：紫色微粒在门体格内持续上浮）——
+ * 浮力粒子（burstPool gravity 18 × 乘数 -0.25 → 净 -4.5 持续上升），相位/散布用 hash2
+ * 确定性（禁 Math.random 口径）。玩家所在格为门体时由 updateParticles 节拍自动发射；
+ * spawnPortalParticles 同时导出供 autotest / 契约直调。 —— */
+export const PORTAL_PUFF_INTERVAL = 0.18;
+/** 传送门粒子重力乘数（burstPool 18 × -0.25 = 净浮力 4.5 格/秒²，轻快上飘）。 */
+export const PORTAL_BURST_GRAVITY = -0.25;
+export const PORTAL_PUFF_COLOR = 0xb070d8; // 官方传送门粒子紫色近似
+let portalPuffT = 0;
+export function spawnPortalParticles(x: number, y: number, z: number, n = 2): void {
+  for (let i = 0; i < n; i++) {
+    const s = hash2((x + i * 7) | 0, (z - i * 13) | 0, 0x7a1e);
+    const s2 = hash2((y * 31 + i * 3) | 0, (x - i * 5) | 0, 0x3d77);
+    const s3 = hash2((z + i * 11) | 0, (y + i * 17) | 0, 0x91c3);
+    emitParticle(burstPool,
+      x + 0.5 + (s - 0.5) * 0.7, y + 0.15 + s2 * 0.65, z + 0.5 + (s3 - 0.5) * 0.7,
+      (s - 0.5) * 0.4, 0.3 + s2 * 0.5, (s3 - 0.5) * 0.4,
+      0.7 + s * 0.5, PORTAL_PUFF_COLOR, PORTAL_BURST_GRAVITY);
+  }
+}
+function updatePortalPuffs(dt: number): void {
+  portalPuffT -= dt;
+  if (portalPuffT > 0) return;
+  portalPuffT = PORTAL_PUFF_INTERVAL;
+  const bx = Math.floor(player.pos.x), bz = Math.floor(player.pos.z);
+  const by = Math.floor(player.pos.y + 0.4);
+  const cell = getBlock(bx, by, bz);
+  if (cell === PORTAL_GATE || cell === END_PORTAL_TILE) spawnPortalParticles(bx, by, bz, 2);
 }
 /** 熔炉火苗：官方燃烧中的熔炉有 smoke 与 flame 粒子（light 13）。
  *  从炉口正前方冒出、缓慢上升、短寿命，池化零分配。 */
@@ -204,6 +242,8 @@ export function particleLifeProbe(name: 'burst' | 'eat' | 'bubble' | 'flame') {
     n: pool.n, live: pool.live,
     life: pool.life, maxLife: pool.maxLife,
     scale: pool.scale, base: pool.base, col: pool.col,
+    vel: pool.vel, gravMul: pool.gravMul, // R71：速度与重力乘数视图（重力积分契约用）
+    cursor: pool.cursor, poolGravity: pool.gravity,
     hasScaleAttr: !!pool.geo.attributes.aScale,
     sizeFloor: PARTICLE_SIZE_FLOOR, fadeFloor: PARTICLE_FADE_FLOOR,
   };

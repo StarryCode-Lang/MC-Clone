@@ -22,6 +22,7 @@ import {
   isEndCrystal, isPurpur,
   BEEHIVE, isBeehive, isBanner, isStainedPane, GLASS_PANE, // R54 蜂巢 / R55 旗帜·染色玻璃板
   isAttachVariant, attachFaceOf, attachVariantOn, isLever, isButton, // R57 拉杆/按钮附着变体（ext 858-887）
+  isComparator, comparatorDir, REPEATER_DIRS, // R71 比较器输出强度刻度（朝向轴/族判定）
   isStairBlock, isSlabBlock, isWallBlock, isDecoShape, // R59 楼梯/台阶/墙（ext 888-899）
   isSweetBerryBush, isR67Cube, // R67 甜浆果丛（十字面）/ 黑石家族·平滑·切制石族·仙人掌（整格）
 } from './blocks';
@@ -40,6 +41,7 @@ import {
   daylightLevel, daylightInvertedLevel, targetLevelFromHit, pistonPlan, stickyPullTarget,
   pistonReplaceable, pistonImmovable,
 } from './redstone_ext_rules';
+import { comparatorOutputColor } from './redstone_rules'; // R71 刻度色（纯规则层零 world 依赖，无环）
 import { stickyGroupPlan, pistonEntityEffect } from './sticky_rules';
 import {
   beginAnim, animCellPosition, animCellKeys, animDone, headAnimCell,
@@ -798,6 +800,74 @@ function updatePistons(): void {
 }
 
 /* ============================================================
+   R71 比较器输出强度刻度（运行时色调调制渲染）
+============================================================ */
+/** 比较器输出强度侧表（redstone.ts 每次网络重算后经 __mcComparatorLevel 写入；键 = cellKey）。
+ *  官方比较器输出端贴图随 1-15 强度变化——贴图变体需 15 强度 × 4 朝向 × 2 通断 = 120 tile，
+ *  图集 352 槽已满（redstone_rules.comparatorOutputColor 注释同因）→ 改为运行时色调调制：
+ *  输出端上方悬浮一条刻度指示薄条（独立小网格，不与 mesher 薄台贴图重叠、免 z-fighting），
+ *  材质 color 按 comparatorOutputColor 红绿渐变调制，不需要新贴图。强度 0 / 格子不再是比较器
+ *  → syncSweep 对账移除。MeshBasicMaterial 不受场景光照——输出端是「信号指示灯」语义，
+ *  暗处可见与官方红石灯亮度一致，刻意为之。 */
+const comparatorLevels = new Map<string, number>();
+const comparatorTicks = new Map<string, THREE.Mesh>();
+/** 每强度一个共享材质（0-15 共 16 个缓存，color = comparatorOutputColor(level)）。 */
+const TICK_MATS = new Map<number, THREE.MeshBasicMaterial>();
+function tickMaterial(level: number): THREE.MeshBasicMaterial {
+  let m = TICK_MATS.get(level);
+  if (!m) { m = new THREE.MeshBasicMaterial({ color: comparatorOutputColor(level) }); TICK_MATS.set(level, m); }
+  return m;
+}
+/** 刻度条几何（按朝向轴两份共享缓存：长 0.6 沿朝向 × 宽 0.14 × 厚 0.02，悬于薄台顶面上方；
+ *  共享几何不 dispose——与 BANNER_GEOS 等 geometry 缓存同约定）。 */
+const TICK_GEOS = new Map<string, THREE.BufferGeometry>();
+function tickGeo(alongZ: boolean): THREE.BufferGeometry {
+  const key = alongZ ? 'z' : 'x';
+  let g = TICK_GEOS.get(key);
+  if (!g) {
+    g = new THREE.BoxGeometry(alongZ ? 0.14 : 0.6, 0.02, alongZ ? 0.6 : 0.14);
+    TICK_GEOS.set(key, g);
+  }
+  return g;
+}
+/** 刻度条渲染对账（syncSweep 0.25s 节拍调用）：侧表驱动——有强度建/换（几何随朝向轴、
+ *  材质随强度），格子不再是比较器或强度归零则移除。 */
+function tickSweep(): void {
+  for (const [k, lv] of comparatorLevels) {
+    const [x, y, z] = k.split(',').map(Number);
+    const t = getBlock(x, y, z);
+    if (!isComparator(t) || lv <= 0) { comparatorLevels.delete(k); continue; }
+    const [fdx, fdz] = REPEATER_DIRS[comparatorDir(t)] ?? REPEATER_DIRS[0]!;
+    const alongZ = fdx === 0;
+    let m = comparatorTicks.get(k);
+    if (!m) {
+      m = new THREE.Mesh(tickGeo(alongZ), tickMaterial(lv));
+      m.renderOrder = 2;
+      m.frustumCulled = false;
+      scene.add(m);
+      comparatorTicks.set(k, m);
+    }
+    m.geometry = tickGeo(alongZ);
+    m.material = tickMaterial(lv);
+    m.position.set(x + 0.5 + fdx * 0.3, y + 0.138, z + 0.5 + fdz * 0.3);
+  }
+  for (const [k, m] of comparatorTicks) {
+    if (comparatorLevels.has(k)) continue;
+    scene.remove(m);
+    comparatorTicks.delete(k);
+  }
+}
+/** 契约/诊断：比较器输出强度侧表快照（redstone.ts __mcComparatorLevel 写入的运行时态）。 */
+export function comparatorLevelState(): Array<{ x: number; y: number; z: number; level: number }> {
+  const out: Array<{ x: number; y: number; z: number; level: number }> = [];
+  for (const [k, lv] of comparatorLevels) {
+    const [x, y, z] = k.split(',').map(Number);
+    out.push({ x, y, z, level: lv });
+  }
+  return out;
+}
+
+/* ============================================================
    渲染对账
 ============================================================ */
 function syncSweep(): void {
@@ -853,6 +923,7 @@ function syncSweep(): void {
   redstoneExtStats.pistons = pistons;
   // 自愈落盘放在遍历之后（避免在 ext Map 迭代中增删条目）
   for (const [x, y, z, t] of repairs) setBlock(x, y, z, pistonId(pistonDir(t), false, isStickyPiston(t)));
+  tickSweep(); // R71 比较器输出强度刻度对账（侧表驱动，与 ext 网格同节拍）
 }
 
 /** 每帧推进（暂停时不调用）：动画 → 计时 → 状态机 → 0.25s 渲染对账（动画完结帧立即对账）。 */
@@ -874,6 +945,9 @@ export function updateRedstoneExt(dt: number): void {
 export function resetRedstoneExtRuntime(): void {
   releaseAll();
   while (animJobs.length) finishAnim(animJobs.length - 1);
+  for (const [, m] of comparatorTicks) scene.remove(m);
+  comparatorTicks.clear();
+  comparatorLevels.clear();
   sensorLevels.clear();
   targetPulses.clear();
   pistonQueue.clear();
@@ -886,12 +960,19 @@ export function resetRedstoneExtRuntime(): void {
 
 /** 诊断：当前渲染网格数与状态表规模。 */
 export function redstoneExtState() {
-  return { meshes: meshes.size, sensors: sensorLevels.size, targets: targetPulses.size, queued: pistonQueue.size, anims: animJobs.length };
+  return { meshes: meshes.size, sensors: sensorLevels.size, targets: targetPulses.size, queued: pistonQueue.size, anims: animJobs.length, comparatorLevels: comparatorLevels.size };
 }
 
 /* 供 redstone.ts 经 globalThis 钩子调用（避免 redstone → redstone_ext → render 的直连 import
  * 把渲染链拉进契约桩；同 chest/showToast、minecart 的既有约定）。 */
 (globalThis as { __mcAnalogLevel?: unknown }).__mcAnalogLevel = analogLevelAt;
 (globalThis as { __mcNotifyPistonPower?: unknown }).__mcNotifyPistonPower = notifyPistonPower;
+// R71 比较器输出强度侧表写入钩子：redstone.ts 每次网络重算后对网络内比较器调用
+//（强度 1-15 不进方块 ID；level<=0 = 输出熄灭 → 从侧表移除，刻度条随 syncSweep 对账消失）。
+(globalThis as { __mcComparatorLevel?: unknown }).__mcComparatorLevel = (x: number, y: number, z: number, level: number) => {
+  const k = cellKey(x, y, z);
+  if (level > 0) comparatorLevels.set(k, Math.max(1, Math.min(15, Math.round(level))));
+  else comparatorLevels.delete(k);
+};
 
 void sensorLit;

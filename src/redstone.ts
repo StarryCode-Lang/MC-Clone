@@ -215,7 +215,9 @@ function containerFillAt(x: number, y: number, z: number): number {
  *  经 globalThis 注入（redstone_ext.ts 注册），避免把渲染链拉进契约桩。 */
 type AnalogHook = (x: number, y: number, z: number, t: number) => number;
 type PistonHook = (x: number, y: number, z: number, powered: boolean) => void;
-const g = globalThis as { __mcAnalogLevel?: AnalogHook; __mcNotifyPistonPower?: PistonHook };
+/** R71 比较器输出强度侧表写入钩子（redstone_ext 注册）：x/y/z + 0-15 输出强度。 */
+type ComparatorLevelHook = (x: number, y: number, z: number, level: number) => void;
+const g = globalThis as { __mcAnalogLevel?: AnalogHook; __mcNotifyPistonPower?: PistonHook; __mcComparatorLevel?: ComparatorLevelHook };
 const analogSource = (c: RsCell): number => (g.__mcAnalogLevel ? g.__mcAnalogLevel(c.x, c.y, c.z, c.t) : 0);
 
 /** 重算单个网络（最多 MAX_PASSES 轮，直到火把/灯状态稳定）。返回是否发生变化。 */
@@ -316,6 +318,13 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
         g.__mcNotifyPistonPower?.(nx, ny, nz, blockPowered(getBlock, lastPower, nx, ny, nz, [nx + hdx, ny + hdy, nz + hdz], lastCompOut, lastStrong));
       }
     };
+    // R71 比较器输出强度刻度（渲染侧表）：输出强度 1-15 不进方块 ID（号段不足，ID 只编码
+    // 通/断），重算后把网络内每个比较器的最新 compOut 写给 redstone_ext（globalThis 钩子，
+    // 同 __mcNotifyPistonPower 模式）——渲染层按 comparatorOutputColor 调制输出端刻度色。
+    for (const c of lastCells) {
+      if (!isComparator(c.t)) continue;
+      g.__mcComparatorLevel?.(c.x, c.y, c.z, lastCompOut.get(c.k) || 0);
+    }
     for (const c of lastCells) {
       consider(c.x, c.y, c.z); // 断电后网络里可能只剩消费者自身（红石块被挖掉）
       for (const [dx, dy, dz] of NEIGHBORS) consider(c.x + dx, c.y + dy, c.z + dz);

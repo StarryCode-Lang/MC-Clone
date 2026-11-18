@@ -52,6 +52,7 @@ const parallelSteps = [
   ['R65+R66 命令深化 II/性能监控/音效扩展/粒子增强契约（summon 三维坐标/title 副标题/playsound/分段热点/节拍脉冲/粒子生命周期）', 'node', ['test/contracts/r65_r66.ts']],
   ['R67+R68 农业 III/装饰 V 契约（甜浆果丛生长·采集·骨粉/仙人掌自动收获断蒂/黑石家族·平滑·切制石族 号段/tiles 复用/EXT_SOLID/blockGeoFor）', 'node', ['test/contracts/r67_r68.ts']],
   ['R69+R70 生物 IV/音效空间化契约（掠夺者巡逻队沿路点行走/狐狸睡觉·叼物/sndMobAt PannerNode 3D/巡逻号角/存档不落档）', 'node', ['test/contracts/r69_r70.ts']],
+  ['R71+R72 红石 VIII/音效 III/粒子 III 契约（比较器输出强度刻度运行时色调调制/红石线形状贴图边界/维度环境音/爆炸距离衰减/粒子重力浮力/传送门粒子）', 'node', ['test/contracts/r71_r72.ts']],
   ['R51 锻造台契约（升级映射/耐久附魔继承/残骸直炼）', 'node', ['test/contracts/smithing.ts']],
   ['附魔深测契约（Day3）', 'node', ['test/contracts/enchant_deep.ts']],
   ['合成网格契约（Day4）', 'node', ['test/contracts/crafting_grid.ts']],

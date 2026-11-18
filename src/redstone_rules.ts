@@ -162,7 +162,11 @@ export type AnalogSource = (c: RsCell) => number;
 /** 红石线强度 BFS：电源 15 → 相邻线 15，之后每格 −1，最低 1（官方衰减规则）。
  *  seeds 用于比较器输出注入（D434）：比较器正面朝向的线以其计算强度为种子（官方「输出端
  *  的线获得比较器的模拟强度」）。
- *  analog（D613）：模拟电源（探测器/目标方块）以自身强度作为种子，而非恒 15。 */
+ *  analog（D613）：模拟电源（探测器/目标方块）以自身强度作为种子，而非恒 15。
+ *  简化边界（R71 红石线连接形状贴图）：官方线的十字/直线/转角形状随邻接组合变化——
+ *  变体贴图需按邻接出多套 tile，图集 352 槽已被用尽（atlas.ts R57 段「红石线连接形状
+ *  贴图同理无空闲槽」），按任务预案跳过：渲染保持单贴图 + mesher 薄台形状，连接语义由
+ *  wireDirections / 本函数的强度 BFS 表达（贴图不区分直线/转角）。 */
 export function computeWirePower(get: RsGet, cells: readonly RsCell[],
   seeds?: ReadonlyArray<{ k: number; level: number }>, analog?: AnalogSource,
   strong?: ReadonlySet<number>): Map<number, number> {
@@ -309,6 +313,30 @@ export function comparatorOutputOf(get: RsGet, power: ReadonlyMap<number, number
   if (comparatorSubtract(t)) return Math.max(rear - side, 0);
   return side > rear ? 0 : rear;
 }
+/* —— R71 比较器输出强度刻度（运行时色调调制）——
+ * 官方比较器输出端随 1-15 强度有贴图亮度变化；落地成贴图变体需 15 强度 × 4 朝向 × 2 通断
+ * = 120 tile，图集 352 槽已满（atlas.ts R57 段同因）→ 改为渲染层按本函数调制材质 color
+ *（红→绿渐变，红石信号语义），不需要新贴图。纯规则层零 three 依赖：返回 hex，渲染侧
+ *（redstone_ext 刻度条材质）转 Color 消费；契约直测端点。 */
+
+/** HSL → hex（h 单位度，s/l 0-1）；redstone_rules 不引 three，内联换算。 */
+function hslHex(h: number, s: number, l: number): number {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = ((h % 360) + 360) % 360 / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  const [r, g, b] = hp < 1 ? [c, x, 0] : hp < 2 ? [x, c, 0] : hp < 3 ? [0, c, x] : hp < 4 ? [0, x, c] : hp < 5 ? [x, 0, c] : [c, 0, x];
+  const m = l - c / 2;
+  const to = (v: number) => Math.round(Math.max(0, Math.min(1, v + m)) * 255);
+  return (to(r) << 16) | (to(g) << 8) | to(b);
+}
+/** 比较器输出强度 → 输出端刻度色：0 = 熄灭暗红（贴图 off 态同族）；1-15 hue 0°（红）
+ *  线性升到 120°（绿），亮度随强度提升（低强度暗、满强度亮绿）——「红→绿渐变」口径。 */
+export function comparatorOutputColor(level: number): number {
+  const l = Math.max(0, Math.min(15, Math.round(level)));
+  if (l <= 0) return 0x3a0a0a;
+  return hslHex((l / 15) * 120, 0.85, 0.3 + 0.25 * (l / 15));
+}
+
 /** 一轮比较器输出计算（prev 作为比较器→比较器读数的前值）。 */
 export function computeComparatorOutputs(get: RsGet, power: ReadonlyMap<number, number>,
   compCells: readonly RsCell[], fill?: ComparatorFill | null,
