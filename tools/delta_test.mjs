@@ -1,4 +1,5 @@
 // delta_light 差分测试（node 直连 wasm，真实异常栈）
+// 用法：node tools/delta_test.mjs [--full|--steps=N] [seed] —— 默认 1000 步，--full 为 3000 步深度档，位置参数为随机种子
 import fs from 'node:fs';
 
 const SEED = 1337, SEA = 34;
@@ -89,12 +90,55 @@ ex.relight(0, 0, HMAX);
 const center = chunksData[4];
 const bidx = (x, y, z) => x + z * 16 + y * 256;
 
-let seedN = Number(process.argv[2]) || 987654321;
+/* —— 运行深度分层（对齐 npm run verify / verify:quick / verify:full 的分档口径）——
+ * 每步 = 一次「delta 增量解 == 全量 relight 解」的逐字节比对；步数 = 编辑序列的前缀长度。
+ * 默认 1000 步 ≈ 9s（原 3000 步 ≈ 26.4s，是 npm run verify 关键路径上的最长项）。
+ *   截断只砍掉尾部编辑，不改变任何已执行步骤的判定（见下方「前缀不变式」），
+ *   故默认档与 --full 覆盖的是同一条不变量的同一条编辑前缀，只是深度不同。
+ * --full：恢复 3000 步原始深度（发布/提交前门禁）。--steps=N：显式指定深度（调试/复现）。 */
+const STEPS_DEFAULT = 1000;
+const STEPS_FULL = 3000;
+
+/* 参数解析：先滤掉命名 flag（以 -- 开头），剩余的第一个 token 作为随机种子
+ * —— 保持原 argv[2] 的位置参数语义，向后兼容：
+ *   node tools/delta_test.mjs              → 默认 1000 步，种子 987654321
+ *   node tools/delta_test.mjs --full       → 3000 步（深度档）
+ *   node tools/delta_test.mjs --steps=50   → 50 步（显式深度，优先于 --full）
+ *   node tools/delta_test.mjs 12345        → 种子 12345（位置参数）
+ *   node tools/delta_test.mjs --full 12345 → 3000 步 + 种子 12345 */
+const argv = process.argv.slice(2);
+let fullFlag = false, stepsArg = null, seedArg = null;
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a === '--full') { fullFlag = true; continue; }
+  if (a.startsWith('--steps=')) { stepsArg = a.slice('--steps='.length); continue; }
+  if (a === '--steps') { stepsArg = argv[++i]; continue; }
+  if (!a.startsWith('--') && seedArg === null) seedArg = a;
+}
+let steps, mode;
+if (stepsArg !== null) {
+  steps = Number(stepsArg);
+  if (!Number.isInteger(steps) || steps < 1) { console.error(`[delta] --steps 需要正整数，收到 "${stepsArg}"`); process.exit(1); }
+  mode = `steps=${steps}`;
+} else if (fullFlag) { steps = STEPS_FULL; mode = 'full'; }
+else { steps = STEPS_DEFAULT; mode = 'default'; }
+
+let seedN = Number(seedArg) || 987654321;
+const seedInit = seedN;
 const R = () => (seedN = (seedN * 1664525 + 1013904223) | 0, ((seedN >>> 8) & 0xffffff) / 0x1000000);
 const choices = [0, 3, 13, 23, 41, 6, 1]; // AIR STONE GLOWSTONE CANDLE TORCH WATER GRASS
+console.log(`[delta] mode=${mode} steps=${steps} seed=${seedInit}`);
+
+/* 前缀不变式（步数截断安全，深度切换不改变已跑步的语义）：
+ *   1) LCG 每轮固定抽 4 次（lx / lz / 高度偏移 / 方块类型）；`t === oldT` 的 continue 发生在
+ *      4 次抽样之后，故第 N 步的抽样与总步数无关；
+ *   2) 高度 top 由 rdata 决定，而 rdata 只被前序编辑改写 ⇒ 第 N 步的编辑位置/方块与总步数无关；
+ *   3) 每步末尾的 relight 整体重算 rsky/rblk（lighting.rs:218 起 fill(0) 后全量重算），
+ *      故第 N 步 delta_light 的输入（当前全量解）也是前序编辑的纯函数。
+ *   ⇒ 把步数从 3000 降到 N，第 1..N 步的编辑与判定与 3000 步完全一致，只是尾部编辑不再执行。 */
 
 let mismatches = 0, edits = 0;
-for (let step = 0; step < 3000; step++) {
+for (let step = 0; step < steps; step++) {
   const lx = (R() * 16) | 0, lz = (R() * 16) | 0;
   // 高度：从 rdata 列顶附近取（地表 ±6）
   let top = 0;
@@ -178,5 +222,5 @@ for (let step = 0; step < 3000; step++) {
     if (mismatches >= 1) break;
   }
 }
-console.log(`edits=${edits} mismatches=${mismatches} → ${mismatches === 0 ? 'PARITY OK' : 'FAILED'}`);
+console.log(`steps=${steps} edits=${edits} mismatches=${mismatches} mode=${mode} → ${mismatches === 0 ? 'PARITY OK' : 'FAILED'}`);
 process.exit(mismatches === 0 ? 0 : 1);

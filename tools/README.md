@@ -1,0 +1,50 @@
+# tools/ —— 构建、校验与诊断工具
+
+本目录是**手工按需运行**的脚本集合（不是 npm 脚本入口）。自动化闸门走
+`npm run verify`（编排器在 `test/verify.mjs`）；这里放的是构建步骤和排障探针。
+
+## 构建
+
+| 脚本 | 用途 | 用法 |
+| --- | --- | --- |
+| `build_wasm.mjs` | 编译 Rust WASM 内核并拷到 `src/wasm/mcvoxel.wasm`（vite 经 `?url` 引入）。改 `rust/mcvoxel/src/` 后必须重跑 | `node tools/build_wasm.mjs`（需 `rustup target add wasm32-unknown-unknown`） |
+| `local_server.mjs` | 静态服务 `dist/`，供生产版试玩 | `npm run local`（= `node tools/local_server.mjs --open --port 8765`） |
+
+## 校验（这些已接入 `npm run verify`，此处仅列语义）
+| 脚本 | 校验什么 |
+| --- | --- |
+| `table_drift_check.mjs` | `src/blocktables.ts` 权威表与 `src/blocks.ts` 的漂移 |
+| `cache_codec_test.mjs` | 区块调色板+RLE 编解码往返 |
+| `save_roundtrip_test.mjs` | 存档序列化 → 反序列化 → Map 往返 |
+| `save_transaction_test.mjs` | 存档写事务的并发修订与指纹 |
+| `stack_ops_test.mjs` | 物品转移与合成事务 |
+| `worldgen_wasm_parity_test.mjs` | 多种子下 JS / WASM / Worker 世界生成一致性 |
+| `structure_parity_check.mjs` | 结构生成指纹与 `parity_baseline.json` 逐区比对（`parity_entry_impl.ts` 是其打包入口） |
+| `delta_test.mjs` | `delta_light` 增量光照 vs 全量 `relight` 差分模糊测试。**分档**：默认 1000 步（~8s），`--full` 3000 步（~26s），`--steps=N` 自定义；位置参数是随机种子 | `node tools/delta_test.mjs [--full] [--steps=N] [seed]` |
+| `render_recovery_test.mjs` | 渲染初始化失败时的降级恢复 |
+
+## 诊断探针（排障用，不参与任何闸门）
+
+| 脚本 | 用途 | 用法 |
+| --- | --- | --- |
+| `bench_node.mjs` | 真实时钟基准：JS 实现 vs wasm 内核 | `node tools/bench_node.mjs` |
+| `mesh_stats.mjs` | 5 个结构区域 9 区块样本的顶点/四边形数与耗时、���照 BFS 队列峰值 | `node tools/mesh_stats.mjs` |
+| `prod_memory_probe.mjs` | 生产构建下的 JS 堆/帧率平台值探针 | `node tools/prod_memory_probe.mjs` |
+| `heap_structure_probe.mjs` | 轻量堆增长诊断（直接统计内部结构与渲染资源，避免整堆快照开销） | `node tools/heap_structure_probe.mjs` |
+| `heap_growth_probe.mjs` | 堆增长取证，产出两个 `.heapsnapshot` | `node tools/heap_growth_probe.mjs` |
+| `heap_snapshot_diff.mjs` | 两个堆快照按构造器聚合对比 | `node tools/heap_snapshot_diff.mjs <a.heapsnapshot> <b.heapsnapshot> [topN]` |
+| `heap_retainers.mjs` | 堆快照 retainer 分析（谁直接持有目标类型对象） | `node tools/heap_retainers.mjs <snap.heapsnapshot> <构造器名> [topN]` |
+| `heap_introspect_probe.mjs` | 深度内省：定位 three.js WebGPU 后端内部 Map 与 stream 账本的持有结构 | `node tools/heap_introspect_probe.mjs --port 8797 --minutes 3` |
+
+## 存档工具
+
+| 脚本 | 用途 | 用法 |
+| --- | --- | --- |
+| `merge_wonder_save.mjs` | 融合存档构建器：奇观世界存档 + 本地全部存档合并 | `npm run merge:save` |
+
+## 已移除
+
+- `fastcheck.mjs`（旧的「快速检查通道」）：已被 `node test/verify.mjs --contracts-only`
+  取代。后者有界并发（默认 6，`MCC_TEST_JOBS` 可调）、按目录发现契约、失败日志按标签分文件落盘；
+  旧脚本是无界 spawn，在 Windows 上会打满页面文件导致大批契约假失败。
+  只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading`。

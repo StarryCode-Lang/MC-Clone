@@ -56,13 +56,17 @@ function discoverContracts() {
 
 const quick = process.argv.includes('--quick'); // --quick：日常快验（编辑器已做类型检查，跳过全量 typecheck/浏览器）
 const contractsOnly = process.argv.includes('--contracts-only'); // --contracts-only：只跑契约（纯 node，无浏览器）——CI 用
+const isFull = process.argv.includes('--full'); // --full：深层档（delta 模糊测试 3000 步 + 浏览器审计全开）
+// 位置参数 = 只跑指定契约（如 `node test/verify.mjs --contracts-only batch6c trading`），
+// 取代了旧的 tools/fastcheck.mjs（那份是无界 spawn，有 Windows 页面文件耗尽问题）。
+const onlyContracts = process.argv.slice(2).filter(a => !a.startsWith('--'));
 const t0All = Date.now();
 
 /* —— 1. 并行组 A：typecheck + 契约 + node 步骤（全部无浏览器）—— */
 {
   const quickJobs = [
     { label: 'typecheck', cmd: process.execPath, args: ['node_modules/typescript/bin/tsc', '--incremental', '--tsBuildInfoFile', 'node_modules/.tmp/tsc-main.tsbuildinfo', '--noEmit'] },
-    ...['redstone', 'r41_piston_anim', 'crafting_grid', 'r40_sticky', 'water_chest', 'crops2', 'enchant_combat', 'r39_manifest'].map(c => ({ label: '契约:' + c, cmd: process.execPath, args: [`test/contracts/${c}.ts`] })),
+    ...['redstone', 'r41_piston_anim', 'crafting_grid', 'r40_sticky', 'water_chest', 'crops2', 'enchant_combat', 'r39_families'].map(c => ({ label: '契约:' + c, cmd: process.execPath, args: [`test/contracts/${c}.ts`] })),
     { label: '表漂移', cmd: process.execPath, args: ['tools/table_drift_check.mjs'] },
     { label: '结构奇偶', cmd: process.execPath, args: ['tools/structure_parity_check.mjs', 'node_modules/.tmp/parity_verify.json', '--baseline', 'tools/parity_baseline.json'] },
     { label: '物品转移', cmd: process.execPath, args: ['tools/stack_ops_test.mjs'] },
@@ -87,6 +91,15 @@ const t0All = Date.now();
       console.error(`[verify] FATAL: ${e.message}`);
       process.exit(1);
     }
+    if (onlyContracts.length) {
+      const want = new Set(onlyContracts);
+      const unknown = [...want].filter(n => !contractNames.includes(n));
+      if (unknown.length) {
+        console.error(`[verify] FATAL: 未知契约名 ${unknown.join(', ')}`);
+        process.exit(1);
+      }
+      contractNames = contractNames.filter(n => want.has(n));
+    }
     for (const c of contractNames) {
       jobs.push({ label: '契约:' + c, cmd: process.execPath, args: [`test/contracts/${c}.ts`] });
     }
@@ -102,10 +115,12 @@ const t0All = Date.now();
     jobs.push({ label: '存档编解码', cmd: process.execPath, args: ['tools/save_roundtrip_test.mjs'] });
     jobs.push({ label: '生成一致性', cmd: process.execPath, args: ['tools/worldgen_wasm_parity_test.mjs'] });
     jobs.push({ label: '渲染恢复', cmd: process.execPath, args: ['tools/render_recovery_test.mjs'] });
-    jobs.push({ label: 'delta差分', cmd: process.execPath, args: ['tools/delta_test.mjs'] });
+    // delta 差分模糊测试：默认 1000 步（~8s），--full 深层 3000 步（~26s，原有深度）。
+    // 两档跑的是同一条确定性编辑序列的前缀（tools/delta_test.mjs 注释内有前缀性证明）。
+    jobs.push({ label: 'delta差分', cmd: process.execPath, args: ['tools/delta_test.mjs', ...(isFull ? ['--full'] : [])] });
     jobs.push({ label: '表漂移', cmd: process.execPath, args: ['tools/table_drift_check.mjs'] });
     jobs.push({ label: '缓存编解码', cmd: process.execPath, args: ['tools/cache_codec_test.mjs'] });
-    jobs.push({ label: '罗盘', cmd: process.execPath, args: ['test/compass_check.js'] });
+    jobs.push({ label: '罗盘', cmd: process.execPath, args: ['test/compass_check.mjs'] });
     jobs.push({ label: '结构奇偶', cmd: process.execPath, args: ['tools/structure_parity_check.mjs', 'node_modules/.tmp/parity_verify.json', '--baseline', 'tools/parity_baseline.json'] });
     }
   }

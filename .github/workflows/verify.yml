@@ -30,7 +30,7 @@ jobs:
       - run: node tools/stack_ops_test.mjs
       - run: node tools/worldgen_wasm_parity_test.mjs
       - run: node tools/render_recovery_test.mjs
-      - run: node tools/delta_test.mjs
+      - run: node tools/delta_test.mjs --full
       - run: mkdir -p node_modules/.tmp
       - run: node tools/structure_parity_check.mjs node_modules/.tmp/parity-ci.json --baseline tools/parity_baseline.json
       # 全部 75 个契约（纯 node，无浏览器/GPU 依赖）。此前 CI 不跑契约，
@@ -51,5 +51,5 @@ jobs:
       - run: npm ci
       - run: node tools/build_wasm.mjs
       - run: git diff --exit-code -- src/wasm/mcvoxel.wasm
-      - run: node tools/delta_test.mjs
+      - run: node tools/delta_test.mjs --full
       - run: npm run typecheck

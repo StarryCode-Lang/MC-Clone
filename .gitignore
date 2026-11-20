@@ -14,3 +14,6 @@ tmp/
 .workbuddy-ai/
 
 test/artifacts/
+
+# 存档备份产物（tools/merge_wonder_save.mjs 在仓库根生成；属个人存档数据，不入库）
+wonder-merged-backup.json

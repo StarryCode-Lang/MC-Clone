@@ -30,7 +30,7 @@ import {
 import type { Trade } from './trading_rules';
 
 /* 本地镜像常量：主线程将在 blocktables.ts 定义同名常量（ext 段 629-632）；
- * 值必须与 blocktables.ts 保持一致（契约做可选一致性断言，见 test/contracts/r30_station.ts 第 6 组）。 */
+ * 值必须与 blocktables.ts 保持一致（契约做可选一致性断言，见 test/contracts/r27_r37_families.ts 的 R30 组）。 */
 const STATION_COMPOSTER = 629;   // 堆肥桶（farmer 农夫）
 const STATION_LOOM = 630;        // 织布机（shepherd 牧羊人）
 const STATION_CARTOGRAPHY = 631; // 制图台（cartographer 制图师）

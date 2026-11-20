@@ -64,12 +64,14 @@ npm run local
 
 ## 验证
 
-- **npm run verify**（每波，~80s）：typecheck×5（增量）+ 全部 75 个契约 + 12 个 node 侧步骤（并发上限 6，避免 Windows 页面文件耗尽导致假失败）+ 浏览器 autotest 全量（103 项），共 93 项。契约清单按 `test/contracts/*.ts` 目录扫描得出，新增契约文件不会被漏跑。渲染冒烟移入 --full。
-- **npm run verify:full**（提交前，~160s）：verify + 双渲染冒烟 + 远景/奇观/视点审计 + 触屏审计。
+- **npm run verify**（每波，~60s）：typecheck×5（增量）+ 全部 58 个契约 + 12 个 node 侧步骤（并发上限 6，避免 Windows 页面文件耗尽导致假失败）+ 浏览器 autotest 全量（103 项），共 76 项。契约清单按 `test/contracts/*.ts` 目录扫描得出，新增契约文件不会被漏跑。渲染冒烟移入 --full。
+- **npm run verify:full**（提交前，~95s）：verify + delta 模糊测试深层档（3000 步）+ 双渲染冒烟 + 远景/奇观/视点审计 + 触屏审计。
 - **npm run verify:quick**：只跑 1 路增量 typecheck + 8 个核心契约抽样 + 4 个 node 工具检查（跳过 delta 差分与全量契约）。
-- **npm run test:contracts**：只跑全部 75 个契约（纯 node、无浏览器依赖，~14s）；CI 的 static job 用这条。
+- **npm run test:contracts**：只跑全部 58 个契约（纯 node、无浏览器依赖）；CI 的 static job 用这条。只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading`。
 - **npm run test:all**：兼容每日自动化的全量编排。
 - npm run test:long：**2 分钟**重复探索长测（原 20 分钟；改流送/生成时跑，--minutes 可覆盖）。
+
+> 浏览器 autotest 默认跑**生产构建**（先 `vite build` 再用静态服务跑 `dist/`，省掉 dev server 的逐模块 TS 转换，测的也就是玩家拿到的产物）；`node test/run_autotest.mjs --dev` 可强制走 vite dev server，构建失败会自动回退。每条用例打印耗时（`TEST:名字:PASS[123ms …]`），末尾汇总一行 `TIMING: total=… top: …` —— 时间花在哪一条用例上一目了然。delta 光照差分模糊测试分档：默认 1000 步、收官档 `verify:full` 走 3000 步（两档是同一条确定性编辑序列的前缀，深层档不额外丢覆盖）。
 
 > 测试体系已整体精简到原耗时的约十分之一：typecheck 走 tsc 增量缓存、渲染冒烟并入 verify:full、场景审计的固定等待与 fps 采样帧数削减、长测默认 2 分钟。
 > 渲染冒烟覆盖 wasm/js/worker/auto 四个后端，触屏审计用真实 Pointer Events 跑手机竖屏/横屏与平板横屏三种设备尺寸。四个浏览器审计分别检查普通世界的多后端完整性、远景结构表面交接、城堡/水晶群/天空巨环的帧率与绘制量，以及五个高空奇观视点的核心区块连续性。`test:long` 默认跑 2 分钟重复探索路线，对比两圈的活动区块、缓存、JS 堆和 GPU 资源是否进入稳定平台。

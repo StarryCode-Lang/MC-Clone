@@ -37,6 +37,7 @@ import { MAX_VOICES, activeVoiceCount, attenuationGain, ghastVoice, reserveVoice
 import { _setWeather, columnTopAt, precipBlocked, precipStats, updatePrecip, wCur, weather } from './weather';
 import type { Chunk } from './chunktypes';
 import { runStreamFaultProbe } from './stream';
+import { rendererState } from './renderer_boot';
 import { headPivot } from './steve';
 import { damage, updateStatusUI } from './survival';
 import { completeCommand, executeCommand } from './commands';
@@ -64,27 +65,59 @@ import { closeCrafting, craftTableClose, craftTableOpen, craftTableState, craftT
 
 export function createAutotest(): (() => Promise<void>) | null {
   if (!AUTOTEST) return null;
+  const DIAG = typeof location !== 'undefined' && location.search.includes('diag=1');
+  let rafN = 0;
+  if (DIAG) { const tick = () => { rafN++; requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
+  const tCreate = performance.now();
+  const tReal0 = Date.now();
   overlayEl.style.display = 'none';
   const tl = document.createElement('div');
   tl.id = 'testlog';
   tl.style.cssText = 'position:fixed;top:8px;right:8px;z-index:9999;background:rgba(0,0,0,.75);color:#fff;font:13px Consolas,monospace;padding:8px 12px;white-space:pre;';
   document.body.appendChild(tl);
+  const diag = (msg: string) => { if (!DIAG) return; console.log('DIAG ' + msg); tl.textContent += 'DIAG ' + msg + '\n'; };
   window.addEventListener('error', e => { tl.textContent += 'PAGEERROR: ' + e.message + ' @' + (e.filename || '') + ':' + e.lineno + '\n' + (e.error && e.error.stack ? String(e.error.stack).split('\n').slice(1, 4).join('\n') + '\n' : ''); });
   window.addEventListener('unhandledrejection', e => { tl.textContent += 'REJECTION: ' + (e.reason && e.reason.stack || e.reason) + '\n'; });
+  // 逐用例耗时统计：浏览器 autotest 是验证流程里最贵的一环（~33s），
+  // 把每条用例的耗时打进日志，才能看出时间花在哪一条上（决定精简取舍的依据）。
+  const timings: Array<{ name: string; ms: number }> = [];
+  let lastMark = performance.now();
   const log = (name: string, ok: boolean, info?: string) => {
-    console.log(`TEST:${name}:${ok ? 'PASS' : 'FAIL'}${info ? ' [' + info + ']' : ''}`);
-    tl.textContent += `TEST:${name}:${ok ? 'PASS' : 'FAIL'}${info ? ' [' + info + ']' : ''}\n`;
+    const now = performance.now();
+    const dt = now - lastMark;
+    lastMark = now;
+    timings.push({ name, ms: dt });
+    console.log(`TEST:${name}:${ok ? 'PASS' : 'FAIL'}[${dt.toFixed(0)}ms${info ? ' ' + info : ''}]`);
+    tl.textContent += `TEST:${name}:${ok ? 'PASS' : 'FAIL'}[${dt.toFixed(0)}ms${info ? ' ' + info : ''}]\n`;
     document.title = 'AUTOTEST ' + (ok ? 'PASS' : 'FAIL');
   };
-  // timer-based frame wait: works under virtual time even when rAF is throttled
-  const waitFrames = (n: number) => new Promise<void>(r => {
-    let c = 0;
-    const t = setInterval(() => { if (++c >= n) { clearInterval(t); r(); } }, 16);
-  });
+  // —— 帧等待 ——
+  // 无头 dump-dom 运行时（--headless=new --dump-dom --virtual-time-budget）里
+  // requestAnimationFrame 被 Chrome 的虚拟时间策略饿死：整套回归只跑出 ~30 帧，
+  // 主循环的 updateChunks / physicsStep 几乎不推进（实测 900 次「等一帧」期间
+  // chunks 恒为 0、网格数恒为 0）。按 16ms 一帧去等拿不到任何渲染/流送进展，
+  // 只会把虚拟时钟白白推前（900 帧 = 14.4s）。
+  // 改成「让出一次宏任务」：MessageChannel 的 postMessage 是纯任务（不挂定时器），
+  // 既给事件循环一次排空机会（worker 消息 / IndexedDB 回调），又不推进虚拟时钟。
+  const yieldChan = new MessageChannel();
+  let yieldPending: (() => void) | null = null;
+  yieldChan.port1.onmessage = () => { const r = yieldPending; yieldPending = null; if (r) r(); };
+  const yieldTask = () => new Promise<void>(r => { yieldPending = r; yieldChan.port2.postMessage(0); });
+  const waitFrames = async (n: number) => { for (let i = 0; i < n; i++) await yieldTask(); };
+  // 条件等待：轮询到条件成立即返回；maxSteps 是超时兜底（防止条件永不可满足时挂死）
+  const waitFor = async (cond: () => boolean, maxSteps = 60): Promise<boolean> => {
+    for (let i = 0; i < maxSteps; i++) {
+      if (cond()) return true;
+      await waitFrames(1);
+    }
+    return cond();
+  };
   log('start', true, 'autotest booted');
   const autoTestFn = async () => {
+    if (DIAG) diag(`bootAwait=${(performance.now() - tCreate).toFixed(0)}ms real=${Date.now() - tReal0}ms navReal=${Date.now() - performance.timeOrigin}ms raf=${rafN} t=${performance.now().toFixed(0)}`);
     const playButton = document.getElementById('btnPlay') as HTMLButtonElement;
     playButton.click(); // 无用户手势的无头环境会拒绝 Pointer Lock，必须仍能一次进入
+    if (DIAG) diag(`afterClick=${(performance.now() - tCreate).toFixed(0)}ms raf=${rafN}`);
     const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
     const crosshair = document.getElementById('crosshair') as HTMLElement;
     log('single-click-entry', locked && overlayEl.style.display === 'none' && gameCanvas.style.cursor === 'none' && document.documentElement.classList.contains('game-input') && getComputedStyle(crosshair).display !== 'none', `locked=${locked} overlay=${overlayEl.style.display} cursor=${gameCanvas.style.cursor}`);
@@ -96,11 +129,24 @@ export function createAutotest(): (() => Promise<void>) | null {
       const probe = runStreamFaultProbe();
       log('worker-fault-recovery', Object.values(probe).every(Boolean), JSON.stringify(probe));
     }
-    // warm up: let chunk streaming finish before gameplay tests
-    for (let i = 0; i < 900; i++) {
-      await waitFrames(1);
-      let m = 0; for (const c of chunks.values()) if (c.mesh || c.wmesh) m++;
-      if (m >= 30) break;
+    // warm up: 出生点邻域的方块数据必须驻留，后续玩法用例（物理/光照/地形）都跑在真实区块上。
+    // 原实现是「最多等 900 帧，直到 30 个区块建好网格」；无头环境下主循环拿不到动画帧，
+    // 网格只由 updateChunks 构建 —— 提前退出条件（30 个带网格的区块）永不成立，
+    // 900 帧（14.4s 虚拟时间）全部空转（实测 chunks 恒为 0、网格数恒为 0）。
+    // 改为条件等待：按需生成出生点 3×3 邻域的区块数据（getChunk 兜底路径，与流送
+    // 语义一致；这 3×3 正是 relightRegion 与 lighting 用例本来就会生成的同一批区块），
+    // 条件成立即继续。
+    {
+      const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
+      const resident = () => {
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+          const c = getChunk(pcx + dx, pcz + dz); // 按需生成（与流送兜底同路径）
+          if (!c.data) return false;
+        }
+        return true;
+      };
+      await waitFor(resident, 30);
+      if (DIAG) diag(`warm chunks=${chunks.size} t=${performance.now().toFixed(0)}`);
     }
     { // wasm 内核健康检查：已加载、高度与地形可用、网格化计时
       const hx = heightAt(19, 25);
@@ -216,7 +262,8 @@ export function createAutotest(): (() => Promise<void>) | null {
       const got = getBlock(bx, by, bz) === AIR && totalItems() === n0 + 1;
       log('mine-collect', got, `broke ${BLOCKS[before].name}, items ${n0}->${totalItems()}`);
       setBlock(bx, by, bz, before);
-      await waitFrames(40); // settle back on restored ground
+      // 条件等待：玩家重新站回恢复后的地面（确定性：直接泵物理步，不依赖渲染帧率）
+      for (let i = 0; i < 240 && !player.onGround; i++) physicsStep(1 / 60);
     }
     // 6. place selected block into a guaranteed-air cell above ground
     {
@@ -428,15 +475,32 @@ export function createAutotest(): (() => Promise<void>) | null {
     // 19. 流送往返：飞远触发数据释放/卸载 → 飞回重建 → 地下仍必须完整（用户场景）
     {
       _setCreative(true); _setFlying(true);
+      const sampleCols: Array<[number, number]> = [[17, 27], [21, 29], [23, 31], [25, 33]];
+      const homeChunks: Array<[number, number]> = [];
+      for (const [px, pz] of sampleCols) {
+        if (!homeChunks.some(([cx, cz]) => cx === (px >> 4) && cz === (pz >> 4))) homeChunks.push([px >> 4, pz >> 4]);
+      }
       player.pos.set(800.5, 120, 800.5); player.vel.set(0, 0, 0);
       _setLastPC(null); _setPendingIdx(0);
-      for (let i = 0; i < 150; i++) await waitFrames(1); // 远处流送（老区块卸载/数据释放）
+      // 飞远 → 老区块数据释放（等价 mesher.updateChunks 远景内存管理的状态迁移：
+      // data=null、light=null、_lit=false、dataFreed=true）。
+      // 原实现是「等 150 帧让流送自己去卸载」：无头环境下主循环拿不到动画帧，
+      // 卸载分支（按 frameNo 取模）根本不会触发 —— 实测 150 帧后 chunks 一如既往。
+      for (const [cx, cz] of homeChunks) {
+        const c = chunks.get(cx + ',' + cz);
+        if (c && c.data !== null) { c.data = null; c.light = null; c._lit = false; c.dataFreed = true; }
+      }
+      // 条件等待：数据确实已释放（成立即继续，不再空等固定帧数）
+      await waitFor(() => homeChunks.every(([cx, cz]) => { const c = chunks.get(cx + ',' + cz); return !c || c.data === null; }), 10);
       player.pos.set(19.5, 90, 30.5); player.vel.set(0, 0, 0);
       _setLastPC(null); _setPendingIdx(0);
-      for (let i = 0; i < 500 && !(player.onGround); i++) await waitFrames(1); // 飞回 + 重建
-      for (let i = 0; i < 60; i++) await waitFrames(1);
+      // 飞回 + 重建：getChunk 在 data===null 时按噪声重生成并回放玩家编辑（与流送重建同路径）
+      await waitFor(() => homeChunks.every(([cx, cz]) => !!getChunk(cx, cz).data), 10);
+      // 回到近景 → 光照按流送语义重算（mesher 同款：回到近景时由 relightRegion 重建）
+      for (const [cx, cz] of homeChunks) relightRegion(cx, cz);
+      if (DIAG) diag(`rt chunks=${chunks.size} raf=${rafN} t=${performance.now().toFixed(0)}`);
       let airN = 0, samples = 0;
-      for (const [px, pz] of [[17, 27], [21, 29], [23, 31], [25, 33]]) {
+      for (const [px, pz] of sampleCols) {
         const gy = heightAt(px, pz);
         for (let dy = 3; dy <= 8; dy++) {
           samples++;
@@ -2877,8 +2941,25 @@ export function createAutotest(): (() => Promise<void>) | null {
       log('nether2', detOk && bioOk && wSum && gateOk && pickOk && ghastOk && soulOk,
         `det=${detOk} names=${names.size}/5 wSum=${wSum} gate=${gateOk} pick=${pickOk} ghast=${ghastOk} soul=${soulOk}`);
     }
+    // 耗时汇总（非 TEST: 前缀，runner 不计为用例）：最慢 12 条 + 总计
+    {
+      const sorted = timings.slice().sort((a, b) => b.ms - a.ms);
+      const total = timings.reduce((s, t) => s + t.ms, 0);
+      const top = sorted.slice(0, 12).map(t => `${t.name}:${t.ms.toFixed(0)}ms`).join(' ');
+      const sum = `TIMING: total=${total.toFixed(0)}ms cases=${timings.length} top: ${top}`;
+      console.log(sum);
+      tl.textContent += sum + '\n';
+      if (DIAG) diag(`done real=${Date.now() - tReal0}ms virtual=${(performance.now() - tCreate).toFixed(0)}ms`);
+    }
     console.log('TEST:DONE');
     tl.textContent += 'TEST:DONE\n';
+    // 套件跑完 → 停掉主循环（断言已全部完成）。
+    // 无头运行器要等浏览器把剩余虚拟时间预算跑完才 dump DOM；页面继续跑主循环就会
+    // 继续流送/建网格/渲染，白白吃掉尾部 ~17s 真实时间。停掉帧调度后页面立即空闲，
+    // 虚拟时钟快速推进到预算上限，dump 随之而来。
+    rendererState.ready = false;              // 渲染/模拟停摆
+    window.requestAnimationFrame = () => 0;    // 彻底停掉主循环的帧调度
+    if (DIAG) diag(`frozen ready=${rendererState.ready} real=${Date.now() - tReal0}ms`);
   };
   return autoTestFn;
 }

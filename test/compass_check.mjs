@@ -37,3 +37,5 @@ check('面朝北·出生点在南(身后) → 针指下', 0, 100, 0, { x: 0, y: 
 check('面朝南·出生点在东(左侧) → 针指左', 100, 0, Math.PI, { x: -22, y: 0 });
 check('面朝南·出生点在南(正前) → 针指上', 0, 100, Math.PI, { x: 0, y: -22 });
 console.log(ok ? 'ALL PASS' : 'SOME FAILED');
+// 失败必须以非零码退出——否则这一项在 verify / run_all 里恒为绿（假绿测试）。
+process.exit(ok ? 0 : 1);

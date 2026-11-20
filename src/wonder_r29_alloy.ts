@@ -38,7 +38,7 @@ import {
 import type { ItemDefinition } from './blocks';
 
 /* 主线程将在 blocks.ts 定义以下常量；本文件用本地镜像常量避免循环依赖，
- * 值必须与 blocks.ts 保持一致（契约里有一致性断言，见 test/contracts/r29_alloy.ts 第 6 组）。 */
+ * 值必须与 blocks.ts 保持一致（契约里有一致性断言，见 test/contracts/r27_r37_families.ts 的 R29 组）。 */
 const IT_ANCIENT_DEBRIS = 617;
 const IT_NETHERITE_SCRAP = 618;
 const IT_NETHERITE_INGOT = 619;

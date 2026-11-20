@@ -1,7 +1,7 @@
 # Minecraft 风格与交互修正记录
 
 检查日期：2026-11-19（R41-R78 收尾补全，累计 870+ 天，v12.1.0）。**实测口径**：配方 **237**、附魔 **37**、成就 **69**、图集 **8×44 = 352 槽**、
-`WORLDGEN_VERSION 30`、浏览器 autotest **103 项**（fantasy 三视点 fps 74.8→86.4-87.3 @90Hz vsync 上限、p95 帧时长 22.3→11.3ms -49%、worst 111→22-44ms、长帧清零）、方块/物品注册表规模以 `test/contracts/r39_manifest.ts` 与 `src/blocks.ts` 为准
+`WORLDGEN_VERSION 30`、浏览器 autotest **103 项**（fantasy 三视点 fps 74.8→86.4-87.3 @90Hz vsync 上限、p95 帧时长 22.3→11.3ms -49%、worst 111→22-44ms、长帧清零）、方块/物品注册表规模以 `test/contracts/r39_families.ts` 与 `src/blocks.ts` 为准
 （R27-R39 条目族批量扩表后，本行旧的「311 方块状态 / ~260 物品 / 配方 167」已滞后，不再逐条手工计数）。
 涵盖红石 I-V（线/火把/灯/拉杆/按钮/压力板/比较器/中继器/绊线/发射器/投掷器/漏斗/观察者/铁轨三件套/矿车/活塞/探测器/阳光探测器/目标方块）、建筑/装饰（床/箱子/熔炉/酿造台/附魔台/铁砧/砂轮/锻造台/画/展示框/音符盒/唱片机/玻璃板/铁栏杆/灯笼/门/TNT/蛛网）、生物（24 种：僵尸系列/骷髅系列/苦力怕/女巫/雪傀儡/铁傀儡/狼/猫/蜘蛛/幻翼/掠夺者/卫道士/唤魔者/恼鬼/末影人/北极熊/狐狸/蜜蜂/守卫者/史莱姆/马/驴/鱿鱼/四鱼）、物品/装备/附魔/交易/命令/钓鱼/农业/流体/天气/经验/画/世界生成（村庄+矿脉+洞穴+12 种结构）/统计/成就/樱花树林/紫水晶晶洞/末影之眼。
 所有 ext 方块（>255）走 Chunk.ext 旁表 + 专用池化渲染 + JS 确定性后处理世界生成。本项目没有下载或替换为官方完整资源包。
@@ -59,7 +59,7 @@
 
 ## 验证
 
-`npm run verify:quick`（13 项，~13s：主 typecheck 增量 + 核心契约抽样 8 + 核心工具 4——**日常验收用**）/ `npm run verify`（93 项，~80s：全部 75 个契约（清单扫自 `test/contracts/*.ts`）+ 五路 typecheck + 12 个 node 侧步骤（并发上限 6）+ 浏览器 autotest 103 项——**收官/提交前用**）/ `npm run verify:full`（+双渲染冒烟/远景/奇观/视点/触屏，天级）/`test:all`（触屏已拆 `test:touch` 独立）+ 工具集（表漂移/存档 roundtrip/wasm parity）+ 长测（默认 2 分钟，--minutes 覆盖）。
+`npm run verify:quick`（13 项，~15s：主 typecheck 增量 + 核心契约抽样 8 + 核心工具 4——**日常验收用**）/ `npm run test:contracts`（58 项，~13s：全部契约，纯 node 无浏览器依赖，CI static job 用这条）/ `npm run verify`（76 项，~61s：全部 58 个契约（清单扫自 `test/contracts/*.ts`）+ 五路 typecheck + 12 个 node 侧步骤（并发上限 6）+ 浏览器 autotest 103 项（跑生产构建 dist/）——**收官/提交前用**）/ `npm run verify:full`（+delta 模糊测试深层档 3000 步 + 双渲染冒烟/远景/奇观/视点/触屏，天级）/`test:all`（触屏已拆 `test:touch` 独立）+ 工具集（表漂移/存档 roundtrip/wasm parity）+ 长测（默认 2 分钟，--minutes 覆盖）。
 
 ## 未宣称完成的部分
 

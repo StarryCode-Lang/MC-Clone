@@ -45,4 +45,22 @@
 
 ## 测试分层
 
-`test/gameplay_contracts.ts` 覆盖纯规则，`test/run_autotest.mjs` 覆盖真实浏览器交互，`test/far_columns_test.mjs` 覆盖远景列区间编码，`test/render_audit.mjs` 覆盖多渲染后端和面完整性，`test/far_structure_audit.mjs` 覆盖远景结构表面交接，`test/fantasy_audit.mjs` 覆盖固定奇观场景的画面连续性与性能。`tools/` 中的检查负责 WASM 差分、缓存往返、方块表漂移和世界生成指纹。
+验证分档，档位越深耗时越长：日常改代码用最浅档，收官/提交前用最深档。
+
+| 档位 | 命令 | 内容 |
+| --- | --- | --- |
+| 契约 | `npm run test:contracts` | `test/contracts/*.ts` 全部契约（纯 node、无浏览器依赖）。清单按目录扫描，新增契约自动纳入。只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading` |
+| 快验 | `npm run verify:quick` | 1 路增量 typecheck + 8 个核心契约抽样 + 4 个 node 工具检查（跳过 delta 差分与全量契约） |
+| 全量 | `npm run verify` | typecheck×5 + 全部契约 + 12 个 node 侧步骤（有界并发 6）+ 浏览器 autotest 全量 |
+| 收官 | `npm run verify:full` | 全量 + delta 模糊测试深层档 + 双渲染冒烟 + 远景/奇观/视点/触屏审计 |
+
+分层内容：`test/gameplay_contracts.ts` 覆盖纯规则，`test/run_autotest.mjs` 覆盖真实浏览器交互（103 例，逐例耗时打在 `TIMING:` 汇总行里），`test/far_columns_test.mjs` 覆盖远景列区间编码，`test/render_audit.mjs` 覆盖多渲染后端和面完整性，`test/far_structure_audit.mjs` 覆盖远景结构表面交接，`test/fantasy_audit.mjs` 覆盖固定奇观场景的画面连续性与性能。`tools/` 中的检查负责 WASM 差分、缓存往返、方块表漂移和世界生成指纹（清单见 `tools/README.md`）。
+
+### 时间预算与并发
+
+- **有界并发**：契约与 node 侧步骤共用一个 worker pool，默认并发 6（`MCC_TEST_JOBS` 可覆盖）。无界 spawn 会同时拉起约 90 个 rolldown 打包进程，在 Windows 上打满页面文件，表现为大批契约「假失败」而串行单跑全绿。
+- **深层档按需**：delta 光照差分模糊测试默认 1000 步、深层档 3000 步。两档跑的是同一条确定性编辑序列的前缀（见 `tools/delta_test.mjs` 注释中的前缀性证明），因此深层档不丢任何差分覆盖，只是加长。
+- **浏览器类串行**：GPU 互抢会导致假失败，浏览器审计一律串行收尾；node 侧任务全部并行。
+- **浏览器 autotest 跑生产构建**：`test/run_autotest.mjs` 默认先 `vite build` 再用 `tools/local_server.mjs` 静态服务 `dist/`——省掉 dev server 的逐模块 TS 转换（实测约 6s），且测的就是玩家拿到的产物；`--dev` 可强制走 vite dev server，构建失败自动回退。
+- **契约清单按目录扫描**：`verify.mjs` 与 `run_all.mjs` 都从 `test/contracts/*.ts` 现场生成清单，新增契约文件不会被静默漏跑。
+
