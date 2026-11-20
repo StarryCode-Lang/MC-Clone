@@ -219,7 +219,10 @@ check(BT.isSlabBlock(BT.SLAB_ANDESITE) && BT.isSlabBlock(BT.SLAB_DIORITE) && BT.
 check(BT.isWallBlock(BT.WALL_ANDESITE) && BT.isWallBlock(BT.WALL_DIORITE) && BT.isWallBlock(BT.WALL_GRANITE),
   'isWallBlock 纳入石材墙 932/935/938');
 check(BT.DECO_SHAPE_IDS.includes(BT.STAIRS_ANDESITE) && BT.DECO_SHAPE_IDS.includes(BT.WALL_GRANITE)
-  && BT.DECO_SHAPE_IDS.length === 36, 'DECO_SHAPE_IDS 展开 R73 9 块（12+15+9=36）');
+  && BT.ANDESITE_SHAPE_IDS.every(id => BT.DECO_SHAPE_IDS.includes(id))
+  && BT.DIORITE_SHAPE_IDS.every(id => BT.DECO_SHAPE_IDS.includes(id))
+  && BT.GRANITE_SHAPE_IDS.every(id => BT.DECO_SHAPE_IDS.includes(id)),
+  'DECO_SHAPE_IDS 收录 R73 石材三形 9 块（930-938）——只断言本轮贡献，总数随后续轮次增长（总数不变量在 r77_deco）');
 for (const id of [BT.SLAB_ANDESITE, BT.SLAB_DIORITE, BT.SLAB_GRANITE]) {
   check(BT.EXT_TOP_HEIGHTS.get(id) === 0.5, `ext ${id} 台阶半格顶面 0.5 进 EXT_TOP_HEIGHTS`);
 }

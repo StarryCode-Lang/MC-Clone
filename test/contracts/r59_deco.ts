@@ -15,8 +15,11 @@
  *      resetRedstoneExtRuntime 清侧表 → 回退默认朝向 0=+x（读档回退语义）。
  *
  * 运行方式说明（同 r54_r55.ts 自打包模式）：redstone_ext.ts 的重依赖（world/render/atlas/
- * mesher_materials/lighting/weather/savedata/player/worldgen）以桩模块替换；blocks/
- * blocktables/config/redstone_ext_rules/sticky_rules/piston_anim/tileuv/three 全走真实代码。
+ * mesher_materials/lighting/weather/savedata/player/worldgen）与应用入口 main 以桩模块替换，
+ * 且桩对「所有导入方」生效（不只 /src/redstone_ext）——否则 redstone_ext→crops→fx→mesher
+ * 会把真实 atlas.ts 拉进图集（模块作用域建 canvas，导入即抛）；blocks/blocktables/
+ * redstone_ext_rules/sticky_rules/piston_anim/tileuv/three 全走真实代码。
+ * 假 DOM/BANNER 需覆盖整包图的模块作用域 DOM 触碰（详见 BANNER 注释）。
  */
 
 import assert from 'node:assert/strict';
@@ -41,42 +44,274 @@ const BANNER = `
 globalThis.location = new URL('http://localhost/?seed=1337');
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
+globalThis.innerWidth = 1280; globalThis.innerHeight = 720;
+globalThis.devicePixelRatio = 1;
+globalThis.addEventListener = () => {};
+globalThis.removeEventListener = () => {};
+globalThis.getComputedStyle = () => ({ display: 'block', getPropertyValue: () => '' });
+// 契约只走纯逻辑路径，但整包图里仍有模块作用域的 DOM 触碰（menus.ts 的
+// document.querySelector(...).closest(...)、brew/furnace 的 document.body.appendChild、
+// main/input 的 window.addEventListener…）→ 假 DOM 需覆盖这些形状，否则导入即抛。
+// 2D 上下文用 Proxy 兜底：任何未实现的绘制方法一律空转（契约不校验像素）。
+const fakeCtx2d = () => {
+  const known = {
+    createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+    getImageData: (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+    createRadialGradient: () => ({ addColorStop() {} }),
+    createLinearGradient: () => ({ addColorStop() {} }),
+    createConicGradient: () => ({ addColorStop() {} }),
+    measureText: () => ({ width: 0 }),
+  };
+  const store = Object.create(null);
+  return new Proxy(store, {
+    get(t, p) {
+      if (p in t) return t[p];
+      if (p in known) return known[p];
+      if (typeof p === 'symbol') return undefined;
+      return () => {};
+    },
+    set(t, p, v) { t[p] = v; return true; },
+  });
+};
+const fakeEl = () => {
+  const el = { appendChild() {}, removeChild() {}, insertBefore() {}, append() {}, remove() {},
+    addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    style: {}, dataset: {}, setAttribute() {}, getAttribute: () => null,
+    getContext: (kind) => (kind === '2d' ? fakeCtx2d() : null),
+    width: 0, height: 0, value: '', checked: false, textContent: '', innerHTML: '', title: '',
+    selectedIndex: 0, children: [], childNodes: [], nextSibling: null, parentNode: null,
+    options: [{ textContent: '', value: '' }, { textContent: '', value: '' }],
+    getBoundingClientRect: () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }),
+    closest: () => fakeEl(), querySelector: () => fakeEl(), querySelectorAll: () => [],
+    focus() {}, blur() {}, click() {} };
+  el.parentNode = el; // 元素自引用：parentNode.insertBefore(...) 链可空转
+  return el;
+};
+globalThis.document = {
+  getElementById: () => fakeEl(), createElement: () => fakeEl(),
+  querySelector: () => fakeEl(), querySelectorAll: () => [],
+  body: fakeEl(), documentElement: fakeEl(), pointerLockElement: null,
+  title: '', visibilityState: 'visible',
+  addEventListener() {}, removeEventListener() {}, dispatchEvent() {}, exitPointerLock() {},
+};
 `;
 
-/* —— 桩：redstone_ext.ts 的渲染/世界重依赖（契约只走 blockGeoFor 纯几何路径，不触模拟/渲染）—— */
+/* —— 桩：redstone_ext.ts 的渲染/世界重依赖（契约只走 blockGeoFor 纯几何路径，不触模拟/渲染）——
+ * 桩对「所有导入方」生效（不再只限 /src/redstone_ext）：redstone_ext → crops → fx → mesher →
+ * stream 这条链会把真实 atlas.ts 拉进图集，而 atlas.ts 在模块作用域 createElement('canvas') +
+ * getContext('2d')，契约的假 document 给不出 2d 上下文 → 导入即抛
+ * "2D canvas context unavailable for atlas"。故下列 9 个浏览器/世界重依赖一律换桩。
+ * 每个桩都按「图内真实消费者」补齐导出（缺一个就是 rolldown MISSING_EXPORT）：
+ *   world            ← crops/redstone_ext/fx/mesher/stream/far_lod（getChunk/chunkEdits/applyChunkEdits/dirtyMeshes/flushDirtyMeshes）
+ *   render           ← redstone_ext/wonder_fx/fx/mesher/entities/orbs/audio/far_lod（scene/camera/sunDir…）
+ *   atlas            ← redstone_ext(atlasTex)/mesher(tileUV)/fx(tileAvg)/inventory(atlasCanvas,tileUV)
+ *   mesher_materials ← redstone_ext(matFurniture)/mesher(matOpaque,matTerrain,matWater,matWaterDirect)+转出 uLightsUniform/uDayUniform/uTimeUniform
+ *   lighting         ← crops/mesher/stream/redstone_ext（getLightRaw/relightRegion）
+ *   weather          ← redstone_ext(weather)/crops(wCur)/fx(wCur)
+ *   savedata         ← redstone_ext/achievements/entities（markSaveDirty 及存档序列化族）
+ *   player           ← redstone_ext/wonder_fx/fx(isSolid)/mesher(BED_TOP_HEIGHT,opaqueCullNeighbor)
+ *   worldgen         ← redstone_ext(heightAt)/mesher+stream(computeTops)/wasm worker(genChunkData,setWorldGenContext)
+ */
+/* 图内消费者从 worldgen 导入的地标/布局族（本契约不测世界生成，一律返回 null）。 */
+const WORLDGEN_NULL_FNS = [
+  'airshipCenter', 'airshipLayout', 'aqueductCenter', 'aqueductLayout', 'babelCenter', 'babelLayout',
+  'bridgeCenter', 'bridgeLayout', 'cathedralCenter', 'cathedralLayout', 'circleCenter', 'citadelCenter',
+  'colosseumCenter', 'colosseumLayout', 'colossusCenter', 'continentCenter', 'crystalCenter', 'desertTempleCenter',
+  'dungeonCenter', 'dungeonNear', 'elevatorCenter', 'elevatorLayout', 'factoryCenter', 'factoryLayout',
+  'gardensCenter', 'gardensLayout', 'gizaCenter', 'gizaLayout', 'heliosCenter', 'heliosLayout',
+  'iglooCenter', 'invertedCenter', 'invertedLayout', 'jungleTempleCenter', 'lighthouseCenter',
+  'lighthouseLayout', 'locateStructure', 'makeSet', 'megatowerCenter', 'megatowerLayout',
+  'mineshaftCenter', 'monumentCenter', 'obeliskCenter', 'obeliskLayout', 'obeliskSpec', 'orbitalCenter',
+  'orbitalLayout', 'outpostCenter', 'pantheonCenter', 'pantheonLayout', 'parthenonCenter',
+  'parthenonLayout', 'pyramidCenter', 'ringCenter', 'ruinCenter', 'ruinedPortalCenter', 'skyCenter',
+  'skycastleCenter', 'skycastleLayout', 'strongholdCenter', 'villageCenter', 'villageNear',
+  'wallCenter', 'wallLayout', 'windmillCenter', 'windmillLayout', 'windmillSpec', 'witchHutCenter',
+  'wizardCenter', 'wonderCenter', 'wreckCenter', 'zigguratCenter',
+];
 const STUB_SOURCE: Record<string, string> = {
   world: `
 const store = new Map();
 export const chunks = new Map();
+export const chunkEdits = new Map();
+export const dirtyMeshes = new Map();
 export const ckey = (cx, cz) => cx + ',' + cz;
 export function getBlock(x, y, z) {
   if (y < 0 || y >= 512) return 0;
   return store.get(x + ',' + y + ',' + z) ?? 0;
 }
 export function setBlock(x, y, z, t) { store.set(x + ',' + y + ',' + z, t); }
+export function getChunk() { return null; }
+export function applyChunkEdits() {}
+export function flushDirtyMeshes() {}
+export function columnTops() { return new Map(); }
 `,
-  render: 'export const scene = { add() {}, remove() {} };',
-  atlas: 'export const atlasTex = {};',
-  mesher_materials: 'export const matFurniture = {};',
-  lighting: 'export function getLightRaw() { return 0xf0; }',
-  weather: 'export let weather = \'clear\';',
-  savedata: 'export function markSaveDirty() {}',
-  player: 'export const player = { pos: { x: 0.5, y: 64, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };',
-  worldgen: 'export function heightAt() { return 64; }',
+  render: `
+export const scene = { add() {}, remove() {}, traverse() {}, fog: null, background: null };
+export const camera = {
+  position: { x: 0, y: 0, z: 0, set() {}, copy() {}, addScaledVector() {} },
+  rotation: { order: 'YXZ', x: 0, y: 0, z: 0 },
+  fov: 75, aspect: 1, near: 0.1, far: 1700,
+  add() {}, updateProjectionMatrix() {}, lookAt() {}, translateX() {}, translateY() {},
+};
+export const renderer = { domElement: {}, setSize() {}, setPixelRatio() {}, render() {} };
+export const canvas = { style: {}, tabIndex: 0, width: 0, height: 0,
+  focus() {}, requestPointerLock() {}, addEventListener() {}, removeEventListener() {}, getContext: () => null };
+export const sunDir = { x: 0, y: 1, z: 0 };
+export function ensureSmaa() {}
+export function setSmaa() {}
+export const smaaEnabled = false;
+export const postProcessing = { pp: null };
+export const CLOUD_PERIOD = 64;
+export const DAY_TOP = 1; export const DAY_HOR = 0.2;
+export const NIGHT_TOP = 0.05; export const NIGHT_HOR = 0.02;
+export const SUNSET_TOP = 0.4; export const SUNSET_HOR = 0.15;
+export const _topC = { r: 0, g: 0, b: 0 };
+export const _horC = { r: 0, g: 0, b: 0 };
+export const _grayC = { r: 0, g: 0, b: 0 };
+export const uSkyTop = { value: null }; export const uSkyHor = { value: null };
+export const uSunDir = { value: null }; export const uGlowAmt = { value: 0 };
+export const skyGeo = null; export const skyWeights = null;
+export const stars = null; export const sun = null; export const sunGlow = null; export const moon = null;
+export const cloudTex = null; export const cloudTex2 = null;
+export const cloudMat = null; export const cloudMat2 = null;
+export const clouds = null; export const clouds2 = null;
+export function smooth01(x) { return x; }
+`,
+  atlas: `
+// atlas.ts 是 DOM 模块（模块作用域建 canvas + getContext('2d')），必须桩掉。
+// tileUV/TILE_PAD 是 atlas.ts 对 ./tileuv 的转出（mesher.ts:12 从 './atlas' 取 tileUV），
+// 这里按 src/tileuv.ts 原样实现同一公式（纯函数，数值与真实实现一致）。
+export const TILE_PAD = 0.0006;
+export const ATLAS_COLS = 8;
+export const ATLAS_ROWS = 44;
+export const ATLAS_W = ATLAS_COLS * 128;
+export const ATLAS_H = ATLAS_ROWS * 128;
+export const tileCell = (t) => [t % ATLAS_COLS, (t / ATLAS_COLS) | 0];
+export function tileUV(t) {
+  const [cx, cy] = tileCell(t);
+  const x0 = cx * 128 + 32, y0 = cy * 128 + 32;
+  return [x0 / ATLAS_W + TILE_PAD, 1 - (y0 + 64) / ATLAS_H + TILE_PAD, (x0 + 64) / ATLAS_W - TILE_PAD, 1 - y0 / ATLAS_H - TILE_PAD];
+}
+export const atlasTex = {};
+export const atlasCanvas = { width: ATLAS_W, height: ATLAS_H, getContext: () => null };
+export const atlasCanvasW = ATLAS_W, atlasCanvasH = ATLAS_H;
+export const tileAvg = [];
+`,
+  mesher_materials: `
+export const uDayUniform = { value: 0 };
+export const uLightsUniform = { value: [] };
+export const uTimeUniform = { value: 0 };
+export const uNightVision = { value: 0 };
+export const matOpaque = {};
+export const matTerrain = {};
+export const matWater = {};
+export const matFarTerrain = {};
+export const matHorizon = {};
+export const matWaterFar = {};
+export const matWaterDirect = {};
+export const matFurniture = {};
+`,
+  lighting: `
+export function getLightRaw() { return 0xf0; }
+export function relightRegion() {}
+export function relightBlockDelta() {}
+`,
+  weather: `
+export let weather = 'clear';
+export const weatherTarget = 'clear';
+export const wCur = { fogN: 0, fogF: 0, cloudO: 0, dim: 1, rain: 0, snow: 0, gray: 0 };
+export function updateWeather() {}
+export function setColumnTopSource() {}
+export function setPrecipViewpointSource() {}
+export const precipStats = { drops: 0 };
+export function precipBlocked() { return false; }
+export function columnTopAt() { return 0; }
+export function updatePrecip() {}
+export function _setWeather() {}
+export function _setWeatherT() {}
+`,
+  savedata: `
+export const saveDirty = false;
+export const saveRevision = 0;
+export function markSaveDirty() {}
+export function clearSaveDirty() {}
+export function serializeEdits() { return []; }
+export function deserializeEdits() {}
+export function serializeSlot() { return null; }
+export function serializeSlots() { return []; }
+export function deserializeSlot() {}
+export function deserializeSlots() {}
+export function serializeEntities() { return []; }
+export function deserializeEntities() {}
+export function serializeEffects() { return []; }
+export function deserializeEffects() {}
+export function serializeFurnaces() { return []; }
+export function deserializeFurnaces() {}
+export function serializeBrews() { return []; }
+export function deserializeBrews() {}
+export function serializeDispensers() { return []; }
+export function deserializeDispensers() {}
+export function serializeHoppers() { return []; }
+export function deserializeHoppers() {}
+export function validateSaveData() { return true; }
+export function migrateSaveData() {}
+export function remapLegacyItemId(t) { return t; }
+export const MAX_ENCH_ENTRIES = 0;
+export function validSlot() { return true; }
+`,
+  player: `
+export const player = { pos: { x: 0.5, y: 64, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };
+export const keys = {};
+export const KEY_ALIAS = {};
+export const respawnPos = { x: 0, y: 64, z: 0 };
+export function setRespawnPos() {}
+export function isSolid() { return false; }
+export const BED_TOP_HEIGHT = 0.5625;
+export const BED_FALL_DAMAGE_FACTOR = 1;
+export function opaqueCullNeighbor() { return false; }
+export function blockTopHeight() { return 1; }
+export function drainFood() {}
+export function physicsStep() {}
+export let targetFov = 70;
+export const SPAWN = { x: 0, y: 64, z: 0 };
+`,
+  worldgen: `
+export function heightAt() { return 64; }
+export function computeTops() {}
+export function genChunkData() { return null; }
+export function setWorldGenContext() {}
+export function worldSeed() { return 1337; }
+export function biomeAt() { return 'plains'; }
+export function netherBiomeAt() { return 'nether_wasteland'; }
+export function netherBiomeNameAt() { return 'Nether Wasteland'; }
+export function endCitySites() { return []; }
+export function endObsidianPillars() { return []; }
+export const SPAWN = { x: 0, y: 64, z: 0 };
+export const StructureCenter = null;
+` + WORLDGEN_NULL_FNS.map(n => `export function ${n}() { return null; }`).join('\n') + '\n',
+  // main.ts 是应用入口（模块作用域 installDefaultDebugSurface() + 顶层 await initWasm/initCache/initSave
+  // + animate 循环），只因 mesher.ts:24 `import { frameNo } from './main'` 被拉进契约图——
+  // 它会让契约在导入期跑整段启动流程（含 DOM/IndexedDB/wasm），与被测逻辑无关，必须桩掉。
+  main: 'export let frameNo = 0;',
 };
 const stubPlugin = {
   name: 'r59-deco-contracts-stubs',
   resolveId(source: string, importer: string | undefined) {
+    // `?url` 是 Vite 专有后缀，裸 rolldown 不认——它把 './x.wasm?url' 当字面文件名去打开，
+    // Windows 报 ERROR_INVALID_NAME（os error 123）。真实打包链里
+    // mesher→stream→`new URL('./wasm/worker.ts', import.meta.url)` 会把 wasm/worker→wasm/kernel
+    // 一并拉进来，于是 src/wasm/kernel.ts 的 `import wasmUrl from './mcvoxel.wasm?url'` 必然炸。
+    // 契约不测 wasm 内核（wasmUrl 只在运行时 fetch），这里替换成占位 URL。
+    if (/\.wasm\?url$/.test(source)) return 'stub:wasm-url';
     if (!importer) return null;
-    const norm = importer.replace(/\\/g, '/');
-    const m = /^\.\/(world|render|atlas|mesher_materials|lighting|weather|savedata|player|worldgen)$/.exec(source);
-    if (m && norm.includes('/src/redstone_ext')) return 'stub:' + m[1];
+    // 9 个浏览器/世界重依赖对所有导入方换桩（见 STUB_SOURCE 注释）+ 应用入口 main。
+    const m = /^\.\/(world|render|atlas|mesher_materials|lighting|weather|savedata|player|worldgen|main)$/.exec(source);
+    if (m) return 'stub:' + m[1];
     return null;
   },
   load(id: string) {
+    if (id === 'stub:wasm-url') return "export default 'mcvoxel.wasm';";
     return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
   },
 };
@@ -90,11 +325,22 @@ const built = await rolldown({
 });
 const gen = await built.generate({ format: 'esm', banner: BANNER });
 await built.close();
-const bundlePath = path.join(tmpDir, 'r59_deco.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
+// 多分片输出：主入口与 worker 入口（stream 的 new URL('./wasm/worker.ts')）共享 worldgen/three，
+// rolldown 会额外切出共享 chunk，入口 chunk 以相对路径 import 它们。
+// 只落盘入口 chunk 会 ERR_MODULE_NOT_FOUND —— 其余分片必须一并写出（按本契约独立目录，避免并行契约互串）。
+const outDir = path.join(tmpDir, 'r59_deco_out');
+mkdirSync(outDir, { recursive: true });
+const entryChunk = gen.output.find(c => c.isEntry) ?? gen.output[0];
+for (const c of gen.output) {
+  if (c === entryChunk) continue;
+  writeFileSync(path.join(outDir, c.fileName), c.code);
+}
+const bundlePath = path.join(outDir, 'r59_deco.mjs');
+writeFileSync(bundlePath, entryChunk.code);
 
 const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
 try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
+try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete：批量阈值可能 fail-closed */ }
 
 const { B, BT, blockGeoFor, registerStairFacing, resetRedstoneExtRuntime } = M;
 

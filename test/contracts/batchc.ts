@@ -157,7 +157,9 @@ check(FR.frameItem(11, 6, 7) === M.blocks.IT_REDSTONE, 'restoreFrames roundtrip'
 AC.resetAchievements();
 const toast: string[] = [];
 AC.setAchvNotifier((a) => toast.push(a.id));
-check(AC.ACHIEVEMENTS.length === 71, '71 achievements registered (R9-H … R39 追加后口径)');
+check(AC.ACHIEVEMENTS.length === 69, '69 achievements registered (R9-H … R39 追加后口径)');
+check(new Set(AC.ACHIEVEMENTS.map(a => a.id)).size === AC.ACHIEVEMENTS.length,
+  'achievement ids unique (no duplicate registry entries — 面板不重复列、分母不为真)');
 check(AC.ACHIEVEMENTS.some(a => a.id === 'gettingWood' && a.en === 'Getting Wood'), 'registry keeps official ids/names');
 AC.achvPickup(4); // LOG=4（blocktables）
 check(AC.unlocked.has('gettingWood') && toast[0] === 'gettingWood', 'picking up log unlocks Getting Wood (notifier fired)');

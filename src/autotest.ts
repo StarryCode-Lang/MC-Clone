@@ -1,7 +1,9 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFallDist, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, gameRules, restT, settings } from './config';
 import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_DYE_BLUE, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
-  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_BUCKET_W, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE, IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3, AMETHYST_BLOCK, IT_AMETHYST_SHARD, SOUL_SAND, soulSandSpeedFactor } from './blocks'; // R78 下界群系冒烟（灵魂沙减速端点）
+  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_BUCKET_W, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE, IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3, AMETHYST_BLOCK, IT_AMETHYST_SHARD, SOUL_SAND, soulSandSpeedFactor,
+  // 附魔书用例 41 的「附魔→目标装备」映射：按 EnchantDef.kinds 选同 kind 物品（见用例内注释）
+  IT_AXE_I, IT_SHOVEL_I, IT_HOE_W, IT_SHEARS, IT_IRON_LEGGINGS, durabilityFor } from './blocks'; // R78 下界群系冒烟（灵魂沙减速端点）
 import { computeTops, heightAt, netherBiomeAt, netherBiomeNameAt } from './worldgen';
 import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
@@ -20,7 +22,7 @@ import { breakPainting, paintings, paintingStats, pickPainting, tryPlacePainting
 import { frameItem, frameRotation, rotateFrame, setFrameItem } from './frames';
 import { ITEM_FRAME } from './blocks';
 import { breakBlock, crossbowChargeForTest, crossbowLoadedForTest, sleepForTest, tryPickBlock, tryPlace, updateInteraction } from './interaction';
-import { ENCH_LOYALTY, ENCH_MULTISHOT, ENCH_QUICK_CHARGE } from './enchants';
+import { ENCHANTS, ENCH_LOYALTY, ENCH_MULTISHOT, ENCH_QUICK_CHARGE, TREASURE_ENCHANTS, enchantDef, enchantLevelForCost } from './enchants';
 import { closeEnchanting, enchantChoose, enchantPut, enchantState, openEnchanting } from './enchanting';
 import { anvilState, anvilUiClose, anvilUiOpen, anvilUiPut, anvilUiTakeResult } from './anvil';
 import { grindstoneState, grindstoneUiClose, grindstoneUiOpen, grindstoneUiPut, grindstoneUiTakeResult } from './grindstone';
@@ -1367,33 +1369,78 @@ export function createAutotest(): (() => Promise<void>) | null {
       closeEnchanting();
       const book = slots.find(s => s?.type === IT_ENCH_BOOK);
       const bookEnch = book?.ench ?? [];
-      // 铁砧应用：按书的附魔选对应装备（Day15+24 扩展：火附加/击退→剑、力量/冲击/火矢→弓、
-      // 保护系→胸甲、摔落缓冲→铁靴、水下呼吸→铁盔；锋利/抢夺→剑、效率/时运/精准/耐久/修补→镐）
-      const applicable = (id0: number): { type: number; dur: number } =>
-        (id0 === 0 || id0 === 6 || id0 === 8 || id0 === 9) ? { type: IT_SWORD_W, dur: 59 }
-        : (id0 === 10 || id0 === 11 || id0 === 12) ? { type: IT_BOW, dur: 384 }
-        : (id0 === 18 || id0 === 19) ? { type: IT_ROD, dur: 64 } // D63 饵钓/海之眷顾 → 钓鱼竿
-        : (id0 === 20 || id0 === 21 || id0 === 22) ? { type: IT_CROSSBOW, dur: 465 } // D89 快速装填/多重/穿透 → 弩
-        : (id0 === 2 || id0 === 13 || id0 === 14 || id0 === 15) ? { type: IT_CHESTPLATE, dur: 240 }
-        : id0 === 16 ? { type: IT_IRON_BOOTS, dur: 195 }
-        : id0 === 17 ? { type: IT_HELMET, dur: 165 }
-        : { type: IT_PICK_W, dur: 59 };
+      // 铁砧应用：按书上的附魔选一件「该附魔能作用于」的装备。
+      // 这里不能用硬编码的 id→物品表：书可承载全表附魔（applicableEnchants 对 kind 'book'
+      // 返回整张 ENCHANTS 表），而铁砧按官方「不可用附魔丢失」只接受与目标 kind 相容的条目
+      // （anvilMergeEnchants → applicableEnchants(target.type)）。旧表的兜底分支一律给木镐，
+      // 于是抽到三叉戟/护甲/剑/靴子专属附魔时铁砧合法拒绝对 → 用例随机失败（实测约 1/3）。
+      // 改为按注册表 EnchantDef.kinds 选同 kind 物品：与铁砧判定同源，永不错配；
+      // 新增附魔 kind 时若漏了 KIND_ITEM 条目，下面的全表扫描会立刻报出来。
+      const KIND_ITEM: Record<string, number> = {
+        sword: IT_SWORD_W, axe: IT_AXE_I, pick: IT_PICK_W, shovel: IT_SHOVEL_I, hoe: IT_HOE_W,
+        shears: IT_SHEARS, bow: IT_BOW, rod: IT_ROD, crossbow: IT_CROSSBOW, shield: IT_SHIELD,
+        trident: IT_TRIDENT, helmet: IT_HELMET, chestplate: IT_CHESTPLATE,
+        leggings: IT_IRON_LEGGINGS, boots: IT_IRON_BOOTS,
+      };
+      const applicable = (id0: number): { type: number; dur: number } | null => {
+        const def = enchantDef(id0);
+        if (!def) return null;
+        for (const kind of def.kinds) {
+          const type = KIND_ITEM[kind];
+          if (type === undefined) continue;
+          const dur = durabilityFor(type);
+          if (dur <= 0) continue;
+          return { type, dur };
+        }
+        return null;
+      };
       let applied = false, dbg = '';
       if (book && bookEnch.length >= 1) {
         const tool = applicable(bookEnch[0]);
+        if (!tool) dbg = 'no-compatible-item';
+        else {
+          anvilUiOpen(Math.floor(player.pos.x) + 2, Math.floor(player.pos.y), Math.floor(player.pos.z));
+          anvilUiPut(0, tool.type, 1, tool.dur);
+          anvilUiPut(1, IT_ENCH_BOOK, 1, undefined, bookEnch.slice());
+          const stA = anvilState();
+          dbg = 'result=' + JSON.stringify(stA.result) + ' cost=' + stA.cost + ' too=' + stA.tooExpensive;
+          if (stA.result) { anvilUiTakeResult(); applied = !!slots.find(s => s && s.type === tool.type && (s.ench?.length ?? 0) >= 1); }
+          anvilUiClose();
+        }
+      }
+      // 41b. 全表确定性扫描：注册表里每一条附魔都必须能落到一件同 kind 的装备上，
+      //      且铁砧必须接受「该装备 + 该附魔书」这一组合（官方：可用附魔转移，不可用者丢弃）。
+      //      守护「附魔表新增 kind 却没补目标装备」这类回归——旧实现正是在这里随机翻车。
+      let sweepBad = '', sweepN = 0;
+      for (const def of ENCHANTS) {
+        sweepN++;
+        const tool = applicable(def.id);
+        if (!tool) { sweepBad = `${def.key}:no-target`; break; }
+        for (let i = 0; i < 9; i++) slots[i] = null;
+        anvilUiClose();
         anvilUiOpen(Math.floor(player.pos.x) + 2, Math.floor(player.pos.y), Math.floor(player.pos.z));
         anvilUiPut(0, tool.type, 1, tool.dur);
-        anvilUiPut(1, IT_ENCH_BOOK, 1, undefined, bookEnch.slice());
-        const stA = anvilState();
-        dbg = 'result=' + JSON.stringify(stA.result) + ' cost=' + stA.cost + ' too=' + stA.tooExpensive;
-        if (stA.result) { anvilUiTakeResult(); applied = !!slots.find(s => s && s.type === tool.type && (s.ench?.length ?? 0) >= 1); }
+        anvilUiPut(1, IT_ENCH_BOOK, 1, undefined, [def.id, 1]);
+        const stS = anvilState();
+        const got = stS.result?.ench ?? [];
+        if (!stS.result || !got.includes(def.id)) { sweepBad = `${def.key}:rejected(cost=${stS.cost})`; anvilUiClose(); break; }
         anvilUiClose();
+      }
+      // 41c. 全表可获得性：注册表里的每条附魔都必须能被附魔台抽到（非宝藏级）——
+      //      COST_RANGES 漏登记会让 enchantLevelForCost 恒返回 0 → rollOffers 永不列它为候选，
+      //      该附魔「注册了却拿不到」（忠诚曾如此，官方 /w/Enchanting/Levels 有行）。
+      let unrollable = '';
+      for (const def of ENCHANTS) {
+        if (TREASURE_ENCHANTS.has(def.id)) continue; // 宝藏级官方不从附魔台出（经验修补/诅咒）
+        let reachable = false;
+        for (let c = 1; c <= 100 && !reachable; c++) reachable = enchantLevelForCost(def.id, c) > 0;
+        if (!reachable) { unrollable = def.key; break; }
       }
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
       setXpTotal(0);
-      const okBook = st0.item?.type === IT_ENCH_BOOK && (st0.item?.ench?.length ?? 0) >= 1 && !!book && applied;
-      log('enchbook', okBook, `bookEnch=[${bookEnch.join(',')}] applied=${applied} ${dbg}`);
+      const okBook = st0.item?.type === IT_ENCH_BOOK && (st0.item?.ench?.length ?? 0) >= 1 && !!book && applied && !sweepBad && !unrollable;
+      log('enchbook', okBook, `bookEnch=[${bookEnch.join(',')}] applied=${applied} ${dbg} sweep=${sweepBad ? sweepN - 1 : sweepN}/${sweepN}${sweepBad ? ' bad=' + sweepBad : ''}${unrollable ? ' unrollable=' + unrollable : ''}`);
     }
     // 42. 经验球（Day5）：官方拆分 100 → [73,17,7,3]、磁性收集入账、池有界。
     {

@@ -233,7 +233,18 @@ for (const id of R77_IDS.slice(0, 6)) check(BT.isDecoShape(id), `ext ${id} isDec
 check(BT.isEndStoneBrick(BT.END_STONE_BRICKS) && !BT.isEndStoneBrick(BT.STAIRS_TILE),
   'isEndStoneBrick 判别（仅 945）');
 check(BT.DECO_SHAPE_IDS.includes(BT.STAIRS_TILE) && BT.DECO_SHAPE_IDS.includes(BT.WALL_PRISMARINE)
-  && BT.DECO_SHAPE_IDS.length === 42, 'DECO_SHAPE_IDS 展开 R77 三形 6 块（12+15+9+6=42）');
+  && BT.TILE_SHAPE_IDS.every(id => BT.DECO_SHAPE_IDS.includes(id))
+  && BT.PRISMARINE_SHAPE_IDS.every(id => BT.DECO_SHAPE_IDS.includes(id)),
+  'DECO_SHAPE_IDS 收录 R77 三形 6 块（939-944）');
+// 全局不变量（后续轮次新增三形族自动跟随，不再像快照数字那样下一轮就失效）：
+// DECO_SHAPE_IDS 与「注册为装饰形状的方块集合」完全一致且无重复。
+{
+  const decoShapeIds = Object.keys(B.BLOCKS).map(Number).filter(id => BT.isDecoShape(id));
+  check(decoShapeIds.length === BT.DECO_SHAPE_IDS.length
+    && decoShapeIds.every(id => BT.DECO_SHAPE_IDS.includes(id))
+    && new Set(BT.DECO_SHAPE_IDS).size === BT.DECO_SHAPE_IDS.length,
+    `DECO_SHAPE_IDS 与 isDecoShape 集合一致且无重复（${BT.DECO_SHAPE_IDS.length} 块）`);
+}
 check(BT.EXT_TOP_HEIGHTS.get(BT.SLAB_TILE) === 0.5 && BT.EXT_TOP_HEIGHTS.get(BT.SLAB_PRISMARINE) === 0.5,
   '台阶 940/943 半格顶面 0.5 进 EXT_TOP_HEIGHTS');
 check(!BT.EXT_TOP_HEIGHTS.has(BT.STAIRS_TILE) && !BT.EXT_TOP_HEIGHTS.has(BT.WALL_PRISMARINE)

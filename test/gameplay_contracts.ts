@@ -631,7 +631,8 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
     check(!!B.ITEMS[id], `third-round item registered: ${id}`);
   }
   // 成就注册表扩展（+5 = 20 项）
-  check(ACH.ACHIEVEMENTS.length === 66, `66 achievements registered（R9-H … R39 追加后口径） (got ${ACH.ACHIEVEMENTS.length})`);
+  check(ACH.ACHIEVEMENTS.length === 69, `69 achievements registered（R9-H … R39 追加后口径） (got ${ACH.ACHIEVEMENTS.length})`);
+  check(new Set(ACH.ACHIEVEMENTS.map(a => a.id)).size === ACH.ACHIEVEMENTS.length, 'achievement ids unique（无重复注册条目）');
   // 统计新键
   ST.bumpStat('arrowsShot', 3); ST.bumpStat('shieldBlocks', 2); ST.bumpStat('fishCaught', 1);
   check(ST.stats.arrowsShot === 3 && ST.stats.shieldBlocks === 2 && ST.stats.fishCaught === 1, 'third-round stat keys count');
@@ -765,7 +766,7 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
   check(!!trident && trident.kind === 'trident' && trident.dmg === 8 && trident.durability === 250
     && trident.atkSpeed === 1.1 && trident.maxStack === 1, 'trident: dmg 8 / durability 250 / atkSpeed 1.1');
   const loy = E.enchantDef(E.ENCH_LOYALTY);
-  check(!!loy && loy.max === 5 && loy.weight === 2 && loy.kinds.join() === 'trident', 'loyalty: max V / weight 2 / trident only');
+  check(!!loy && loy.max === 3 && loy.weight === 2 && loy.kinds.join() === 'trident', 'loyalty: max III / weight 2 / trident only（官方 /w/Loyalty）');
   check(E.enchantDef(E.ENCH_UNBREAKING)!.kinds.includes('trident')
     && E.enchantDef(E.ENCH_MENDING)!.kinds.includes('trident'), 'unbreaking/mending apply to trident');
   // 药水箭：16 对、效果与颜色复制对应喷溅药水、id 唯一、kind tippedArrow

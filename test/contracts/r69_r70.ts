@@ -213,6 +213,13 @@ outer: for (let cxx = 20; cxx <= 96; cxx += 6) for (let czz = 20; czz <= 96; czz
 /* —— 3. 巡逻行走：未索敌沿路点推进、到点环回 —— */
 {
   mobs.length = 0;
+  // 官方 despawn（entities.ts R41 口径：32–128 格按 dt/13 概率随机消失）会清掉队中心 ~96 格处的
+  // 个别成员——那是正确的游戏行为、与巡逻逻辑无关，却让本用例约 1/11 的概率随机翻车
+  // （被清掉的成员保留生成默认值 moving=false / aiState='idle'，断言「全员沿路线行走」随之失败）。
+  // 本段把 Math.random 固定为 0.5（0.5 < dt/13 不成立 → 不触发 despawn），使断言确定；
+  // 手法同 batchc.ts 的落雷确定性注入，段末恢复。
+  const realRandom = Math.random;
+  Math.random = () => 0.5;
   spawnPatrolSquad(cx, cz, 0);
   const squad = mobs.filter(m => m.type === 'pillager');
   const dPlayer = Math.hypot(cx - playerPos.pos.x, cz - playerPos.pos.z);
@@ -237,6 +244,7 @@ outer: for (let cxx = 20; cxx <= 96; cxx += 6) for (let czz = 20; czz <= 96; czz
   p0.pos.set(wp5.x + 0.5, p0.pos.y, wp5.z + 0.5);
   updateMobs(0.05);
   check(p0.patrolI === 0, '到点推进环回（末路点 5 → 0，路线循环）');
+  Math.random = realRandom; // 恢复真随机源（确定性注入只覆盖本段）
 }
 
 /* —— 4. 狐狸：生成叼物（hash 确定性）+ applyFoxCarry 开关 —— */
@@ -334,6 +342,10 @@ export const settings = { vol: 0.8 };
 export const sndMaster = { gain: fakeParam('masterGain'), __tag: 'master', connect() {} };
 export function resetParamCalls() { __paramCalls.length = 0; }
 export function resetOps() { __ops.length = 0; }
+// R71 维度环境音：src/audio.ts 导入 NETHER_WORLD / END_WORLD 决定维度音色（dimensionAmbientKind）。
+// 契约入口 URL 是 ?seed=1337（无 world 参数），真实 config.ts 算出两者皆 false —— 桩按同口径取值。
+export let NETHER_WORLD = false;
+export let END_WORLD = false;
 export { __paramCalls, __ops, __panners };
 `;
 const Au = await bundle('r69_audio', `

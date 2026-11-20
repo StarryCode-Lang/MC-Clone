@@ -50,7 +50,7 @@ writeFileSync(bundlePath, gen.output[0].code);
 const M = await import(pathToFileURL(bundlePath).href);
 let checks = 0;
 const check = (ok: boolean, msg: string) => { checks++; assert.ok(ok, msg); };
-check(M.achv.ACHIEVEMENTS.length === 71, '71 achievements (R9-H … R39 追加后口径)');
+check(M.achv.ACHIEVEMENTS.length === 69, '69 achievements (R9-H … R39 追加后口径)');
 const ids = M.achv.ACHIEVEMENTS.map((a: { id: string }) => a.id);
 for (const id of ['tntIgnited', 'potionDrinker', 'pigRider', 'boatRider', 'ironDoorOpened']) check(ids.includes(id), `registry has ${id}`);
 M.achv.resetAchievements();

@@ -10,6 +10,7 @@
     "local": "node tools/local_server.mjs --open --port 8765",
     "typecheck": "tsc --noEmit",
     "test": "node test/run_autotest.mjs",
+    "test:contracts": "node test/verify.mjs --contracts-only",
     "test:touch": "node test/touch_audit.mjs",
     "test:ux": "node test/ux_walkthrough.mjs",
     "merge:save": "node tools/merge_wonder_save.mjs",

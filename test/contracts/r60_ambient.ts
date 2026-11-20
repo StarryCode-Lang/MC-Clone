@@ -69,6 +69,13 @@ export let muted = false;
 export const settings = { vol: 0.8 };
 export const sndMaster = fakeAC.createGain();
 export const FANTASY_WORLD = true;
+// R71/R52 维度开关：真实 src/config.ts:23,25 为
+//   export let NETHER_WORLD = params.get('world') === 'nether';
+//   export let END_WORLD   = params.get('world') === 'end';
+// 契约入口 URL 是 ?seed=1337（无 world 参数）→ 真实 config 在该 URL 下算出的值同为 false
+// （自然世界），故桩里按同一语义导出 false，保持桩与真实 config 一致。
+export let NETHER_WORLD = false;
+export let END_WORLD = false;
 export function reducedMotion() { return false; }
 export function resetParamCalls() { __paramCalls.length = 0; }
 export { __paramCalls };
@@ -92,6 +99,10 @@ const STUB_SOURCE: Record<string, string> = {
 const stubPlugin = {
   name: 'r60-ambient-contracts-stubs',
   resolveId(source: string, importer: string | undefined) {
+    // `?url` 是 Vite 专有后缀，裸 rolldown 不认（把 './x.wasm?url' 当字面文件名 → Windows os error 123）。
+    // 真实打包链里 mesher→stream→`new URL('./wasm/worker.ts')` 会把 wasm/worker→wasm/kernel 拉进来；
+    // 契约不测 wasm 内核（wasmUrl 只在运行时 fetch），这里替换成占位 URL。
+    if (/\.wasm\?url$/.test(source)) return 'stub:wasm-url';
     if (source.endsWith('r60_stub_config')) return 'stub:config';
     if (!importer) return null;
     const norm = importer.replace(/\\/g, '/');
@@ -100,6 +111,7 @@ const stubPlugin = {
     return null;
   },
   load(id: string) {
+    if (id === 'stub:wasm-url') return "export default 'mcvoxel.wasm';";
     return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
   },
 };
@@ -113,11 +125,22 @@ const built = await rolldown({
 });
 const gen = await built.generate({ format: 'esm', banner: BANNER });
 await built.close();
-const bundlePath = path.join(tmpDir, 'r60_ambient_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
+// 多分片输出：主入口与 worker 入口（stream 的 new URL('./wasm/worker.ts')）共享 worldgen/three，
+// rolldown 会额外切出共享 chunk，入口 chunk 以相对路径 import 它们。
+// 只落盘入口 chunk 会 ERR_MODULE_NOT_FOUND —— 其余分片必须一并写出（按本契约独立目录，避免并行契约互串）。
+const outDir = path.join(tmpDir, 'r60_ambient_out');
+mkdirSync(outDir, { recursive: true });
+const entryChunk = gen.output.find(c => c.isEntry) ?? gen.output[0];
+for (const c of gen.output) {
+  if (c === entryChunk) continue;
+  writeFileSync(path.join(outDir, c.fileName), c.code);
+}
+const bundlePath = path.join(outDir, 'r60_ambient_contracts.mjs');
+writeFileSync(bundlePath, entryChunk.code);
 
 const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
 try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
+try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete：批量阈值可能 fail-closed */ }
 
 const { WF, AU, __paramCalls, resetParamCalls } = M;
 

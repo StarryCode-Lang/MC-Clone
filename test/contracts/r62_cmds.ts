@@ -246,14 +246,21 @@ check(C('/effect spe').includes('speed'), '/effect 首参补全不回归');
 check(C('/gamerule keepInventory t').includes('true'), 'gamerule 值补全不回归');
 check(C('/ga').includes('gamerule') && C('/ga').includes('gamemode'), '命令名前缀补全不回归');
 
-/* ============ 10. 成就扩展 VI（66 → 71）============ */
+/* ============ 10. 成就扩展 VI（66 → 69）============ */
 const A = M.achv.ACHIEVEMENTS as ReadonlyArray<{ id: string; zh: string; en: string }>;
-check(A.length === 71, `成就总数 66 → 71（got ${A.length}）`);
+check(A.length === 69, `成就总数 69（注册 71 条，其中 2 条与 R9-H 重复已并） (got ${A.length})`);
+check(new Set(A.map(a => a.id)).size === A.length, '成就 id 唯一（无重复注册条目）');
 const byId = new Map(A.map(a => [a.id, a]));
 for (const [id, zh] of [['netherVisitor', '下界来客'], ['endWalker', '末地行者'], ['alloyAge', '合金时代'], ['beaconMaster', '信标大师'], ['beeFriend', '蜜蜂朋友']] as const) {
   check(byId.get(id)?.zh === zh, `成就 ${id}（${zh}）已注册`);
 }
-check(new Set(A.map(a => a.id)).size === A.length - 2, '新增 5 id 无撞号（存量 2 个历史重复 id 保持原样）');
+{
+  // R62 新增的 5 条必须各自只出现一次（此前注册表含 2 条与 R9-H 重复的历史条目，
+  // 成就面板会列出同名两行、分母虚高；现已去重，总数 71 → 69）。
+  const R62_IDS = ['netherVisitor', 'endWalker', 'alloyAge', 'beaconMaster', 'beeFriend'];
+  check(new Set(R62_IDS).size === 5 && A.filter(a => R62_IDS.includes(a.id)).length === 5,
+    'R62 新增 5 id 各在册且只出现一次');
+}
 {
   M.achv.resetAchievements();
   const got: string[] = [];

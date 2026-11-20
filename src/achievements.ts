@@ -66,6 +66,8 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'theBeginning', zh: '开端', en: 'The Beginning' }, // R34 凋灵
   { id: 'beaconator', zh: '信标师', en: 'The Beaconator' }, // R35 信标
   // —— R39-F 官方成就补齐 19 条（触发点见 wonder_r39_fam_creatures 注释；3 条代表性已接线）——
+  // 烤面包/谎言 已由上方 R9-H 段注册（官方同一成就），此处不重复登记——
+  // 重复条目会让成就面板列出同名两行、且「已解锁 X/N」分母虚高（DEF_IDS 是 Set，解锁只认一条）。
   { id: 'stoneAge', zh: '石器时代', en: 'Stone Age' },             // 首次挖到圆石
   { id: 'gettingAnUpgrade', zh: '升级啦', en: 'Getting an Upgrade' }, // 合成石镐
   { id: 'suitUp', zh: '整装待发', en: 'Suit Up' },                 // 穿任意盔甲
@@ -75,8 +77,6 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'delicious', zh: '美味', en: 'Delicious' },                // 吃食物
   { id: 'balancedDiet', zh: '均衡饮食', en: 'A Balanced Diet' },   // 吃 5 种食物
   { id: 'onARail', zh: '在轨道上', en: 'On A Rail' },              // 坐矿车
-  { id: 'bakeBread', zh: '烤面包', en: 'Bake Bread' },             // 合成面包
-  { id: 'theLie', zh: '谎言', en: 'The Lie' },                     // 合成蛋糕
   { id: 'aSeedyPlace', zh: '播种', en: 'A Seedy Place' },          // 种植作物
   { id: 'sweetDreams', zh: '甜梦', en: 'Sweet Dreams' },           // 床入睡
   { id: 'cutestPredator', zh: '最萌捕手', en: 'The Cutest Predator' }, // 驯服猫

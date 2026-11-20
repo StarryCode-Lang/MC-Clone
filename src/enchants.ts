@@ -42,7 +42,7 @@ export const ENCH_LURE = 18, ENCH_LUCK_OF_SEA = 19;
  * 快速装填 max III / weight 5；多重射击 max I / weight 2；穿透 max IV / weight 10。
  * 官方 Multishot 与 Piercing 互斥（"Multishot and Piercing are mutually exclusive"）。 */
 export const ENCH_QUICK_CHARGE = 20, ENCH_MULTISHOT = 21, ENCH_PIERCING = 22;
-/* 第四轮 D104 追加（三叉戟；官方依据 minecraft.wiki/w/Loyalty：max V / weight 2 / 主物品三叉戟）：
+/* 第四轮 D104 追加（三叉戟；官方依据 minecraft.wiki/w/Loyalty：max III / weight 2 / 主物品三叉戟）：
  * 投出后自动飞回主人手中，等级越高回飞越快（本项目回飞速度 12 + 2×等级）。 */
 export const ENCH_LOYALTY = 23;
 export const ENCH_CHANNELING = 24; // R7-C D209 官方 Channeling（引雷）：雷暴中三叉戟命中触发闪电
@@ -103,8 +103,8 @@ export const ENCHANTS: readonly EnchantDef[] = [
   { id: ENCH_QUICK_CHARGE, key: 'quickCharge', zh: '快速装填', en: 'Quick Charge', max: 3, weight: 5, kinds: ['crossbow'] },
   { id: ENCH_MULTISHOT, key: 'multishot', zh: '多重射击', en: 'Multishot', max: 1, weight: 2, kinds: ['crossbow'] },
   { id: ENCH_PIERCING, key: 'piercing', zh: '穿透', en: 'Piercing', max: 4, weight: 10, kinds: ['crossbow'] },
-  // —— 第四轮 D104 三叉戟附魔（官方 /w/Loyalty：max V / weight 2 / 主物品三叉戟）——
-  { id: ENCH_LOYALTY, key: 'loyalty', zh: '忠诚', en: 'Loyalty', max: 5, weight: 2, kinds: ['trident'] },
+  // —— 第四轮 D104 三叉戟附魔（官方 /w/Loyalty：max III / weight 2 / 主物品三叉戟）——
+  { id: ENCH_LOYALTY, key: 'loyalty', zh: '忠诚', en: 'Loyalty', max: 3, weight: 2, kinds: ['trident'] },
   { id: ENCH_CHANNELING, key: 'channeling', zh: '引雷', en: 'Channeling', max: 1, weight: 1, kinds: ['trident'] }, // R7-C D209
   // —— R10-E D293 荆棘（官方 /w/Thorns：max III / weight 1 / 四护甲位；反伤 15%×(级+1) 概率反弹 1–4 点）——
   { id: ENCH_THORNS, key: 'thorns', zh: '荆棘', en: 'Thorns', max: 3, weight: 1, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
@@ -206,6 +206,10 @@ export const lapisCost = (slot: number): number => Math.max(1, Math.min(3, slot 
  * （minModifiedEnchantLevel）与注册表完整性使用。 */
 const COST_RANGES: Record<number, ReadonlyArray<readonly [level: number, min: number, max: number]>> = {
   [ENCH_CHANNELING]: [[1, 26, 36]], // R7-C 官方区间近似
+  // 官方 /w/Enchanting/Levels（2026-11 实抓）Loyalty 行：I 12–50 / II 19–50 / III 26–50。
+  // 此前本表漏登记忠诚 → enchantLevelForCost 恒返回 0 → rollOffers 永远不把忠诚列为候选，
+  // 附魔台抽不出忠诚（注册了却拿不到）。R36 复核时按官方表补齐。
+  [ENCH_LOYALTY]: [[1, 12, 50], [2, 19, 50], [3, 26, 50]],
   [ENCH_THORNS]: [[1, 10, 60], [2, 30, 80], [3, 50, 100]], // R10-E 官方 /w/Thorns I 10-60 / II 30-80 / III 50-100
   [ENCH_SMITE]: [[1, 5, 15], [2, 13, 23], [3, 21, 31], [4, 29, 39], [5, 37, 47]],   // R12-D 官方区间
   [ENCH_BANE]: [[1, 5, 15], [2, 13, 23], [3, 21, 31], [4, 29, 39], [5, 37, 47]],    // 官方区间与亡灵杀手同带

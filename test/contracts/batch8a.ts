@@ -139,7 +139,7 @@ ok(typeof M.craftedSer === 'function' && typeof M.craftedRes === 'function', 'cr
 ok(M.MOON_NAMES.length === 8 && M.MOON_NAMES[0] === '满月' && M.MOON_NAMES[4] === '新月', '官方 8 相月名（满月→新月）');
 
 /* 4. 成就 30（D225） */
-ok(M.ACHIEVEMENTS.length === 71, `成就 71 条（R27-R39 追加后口径；got ${M.ACHIEVEMENTS.length}）`);
+ok(M.ACHIEVEMENTS.length === 69, `成就 69 条（R27-R39 追加后口径；got ${M.ACHIEVEMENTS.length}）`);
 ok(M.ACHIEVEMENTS.some(a => a.id === 'fisherman') && M.ACHIEVEMENTS.some(a => a.id === 'brewer'), '渔夫/酿造师在列');
 
 /* 5. /title 命令（D228） */
