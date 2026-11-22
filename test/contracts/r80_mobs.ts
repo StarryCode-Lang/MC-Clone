@@ -30,7 +30,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 const BANNER = `
@@ -127,6 +127,7 @@ const E = await bundle('r80_ent', `
 import * as B from '../../src/blocks';
 import {
   mobs, spawnMobAt, updateMobs, feedMob, killMob, shearMooshroom, applyNameTag, mobBreedState,
+  serializeMobs, restoreMobs,
 } from '../../src/entities';
 import { slots, selIdx } from '../../src/inventory';
 import {
@@ -135,7 +136,7 @@ import {
 } from '../../src/mobrules';
 import { effectRemaining } from '../../src/effects';
 import { setWorldGenContext } from '../../src/worldgen';
-export { B, mobs, spawnMobAt, updateMobs, feedMob, killMob, shearMooshroom, applyNameTag, mobBreedState, slots, selIdx,
+export { B, mobs, spawnMobAt, updateMobs, feedMob, killMob, shearMooshroom, applyNameTag, mobBreedState, serializeMobs, restoreMobs, slots, selIdx,
   BREED_FOOD, BREED_NEEDS_TAME, BREED_HOSTILE_OK, canEnterLove, breedXp, isTemptingItem, temptShouldMove,
   TEMPT_RANGE, TEMPT_STOP_DIST, POLAR_CUB_PROTECT_RANGE, POLAR_AGGRO_RANGE, effectRemaining, setWorldGenContext };
 `, STUB_SOURCE);
@@ -225,7 +226,7 @@ check(R.POLAR_CUB_PROTECT_RANGE === 12 && R.POLAR_AGGRO_RANGE === 16,
 
 /* ===== 4. 行为：繁殖门禁 / 信任 / 诱惑 / 护崽 / 海豚恩惠 / 剪菇 / 命名牌 ===== */
 const {
-  mobs, spawnMobAt, updateMobs, feedMob, killMob, shearMooshroom, applyNameTag,
+  mobs, spawnMobAt, updateMobs, feedMob, killMob, shearMooshroom, applyNameTag, serializeMobs, restoreMobs,
   breedXp, isTemptingItem, temptShouldMove, effectRemaining, setWorldGenContext,
 } = E;
 setWorldGenContext(1337, false);
@@ -322,7 +323,7 @@ const inMobs = (m: unknown): boolean => mobs.includes(m as never);
   check(adult.hostile === false && cub.baby === true && cub.health === 15, '北极熊成年 30 基础下幼崽 15 HP、成年被动');
   updateMobs(0.5);
   check(adult.hostile === true, '幼崽 12 格内 + 玩家 16 格内 → 成年熊激怒（hostile）');
-  P.pos.x = 40; P.pos.z = 40; // 出激怒半径但不超 128 despawn 半径
+  P.pos.x = 24; P.pos.z = 24; // 出 16 格激怒半径，但留在 32 格内：避开官方 32–128 格随机 despawn 抖动
   updateMobs(0.5);
   check(adult.hostile === false && inMobs(adult), '玩家远离 16 格 → 复原被动（个体仍在场）');
   mobs.length = 0;
@@ -373,6 +374,23 @@ const inMobs = (m: unknown): boolean => mobs.includes(m as never);
   check(inMobs(named) && !inMobs(plain), '命名生物免 despawn、未命名生物 >128 格消失');
   mobs.length = 0;
   P.pos.x = 0; P.pos.y = 64; P.pos.z = 0;
+}
+
+/* —— 4i-b. 命名牌名字持久化（R90：flags bit13 + color + 行尾 name；17/20 行）—— */
+{
+  mobs.length = 0;
+  const named = spawnMobAt(0, 0, 'sheep');
+  named.color = 14;
+  applyNameTag(named, '存档名');
+  const snap = serializeMobs() as unknown as Array<Array<string | number>>;
+  const row = snap.find(e => e[0] === 'sheep');
+  check(!!row && row.length === 17 && row[15] === 14 && row[16] === '存档名' && ((row[8] as number) & (1 << 13)) !== 0,
+    `命名行长度 17 + color/name + flags bit13（got len=${row?.length} color=${row?.[15]} name=${row?.[16]}）`);
+  mobs.length = 0;
+  const n = restoreMobs(snap);
+  check(n === 1 && mobs[0]?.name === '存档名' && mobs[0]?.color === 14,
+    '命名牌名字 + 羊色经 serializeMobs/restoreMobs 往返恢复');
+  mobs.length = 0;
 }
 
 /* —— 4j. 新生物注册口径（蝙蝠 6 HP / 发光鱿鱼 10 HP 非敌对 / 哞菇 10 HP）—— */

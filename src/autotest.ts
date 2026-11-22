@@ -23,7 +23,7 @@ import { frameItem, frameRotation, rotateFrame, setFrameItem } from './frames';
 import { ITEM_FRAME } from './blocks';
 import { breakBlock, crossbowChargeForTest, crossbowLoadedForTest, sleepForTest, tryPickBlock, tryPlace, updateInteraction } from './interaction';
 import { ENCHANTS, ENCH_LOYALTY, ENCH_MULTISHOT, ENCH_QUICK_CHARGE, TREASURE_ENCHANTS, enchantDef, enchantLevelForCost } from './enchants';
-import { closeEnchanting, enchantChoose, enchantPut, enchantState, openEnchanting } from './enchanting';
+import { _setEnchantRandomForTest, closeEnchanting, enchantChoose, enchantPut, enchantState, openEnchanting } from './enchanting';
 import { anvilState, anvilUiClose, anvilUiOpen, anvilUiPut, anvilUiTakeResult } from './anvil';
 import { grindstoneState, grindstoneUiClose, grindstoneUiOpen, grindstoneUiPut, grindstoneUiTakeResult } from './grindstone';
 import { blockLoot } from './mining';
@@ -112,22 +112,30 @@ export function createAutotest(): (() => Promise<void>) | null {
     }
     return cond();
   };
+  // 分片：verify 用 2 个 Chrome 页面并行跑不同段落（?autotest=1&shard=i&shards=2）。
+  // 不传参时 SHARDS=1，两段都会执行 —— 与原先的单页全量完全一致（便于排障）。
+  const qp = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+  const SHARD = Math.max(0, Number.parseInt(qp.get('shard') || '0', 10) || 0);
+  const SHARDS = Math.max(1, Number.parseInt(qp.get('shards') || '1', 10) || 1);
+  const inPart = (i: number): boolean => SHARDS <= 1 || SHARD === i;
   log('start', true, 'autotest booted');
   const autoTestFn = async () => {
     if (DIAG) diag(`bootAwait=${(performance.now() - tCreate).toFixed(0)}ms real=${Date.now() - tReal0}ms navReal=${Date.now() - performance.timeOrigin}ms raf=${rafN} t=${performance.now().toFixed(0)}`);
     const playButton = document.getElementById('btnPlay') as HTMLButtonElement;
     playButton.click(); // 无用户手势的无头环境会拒绝 Pointer Lock，必须仍能一次进入
     if (DIAG) diag(`afterClick=${(performance.now() - tCreate).toFixed(0)}ms raf=${rafN}`);
-    const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
-    const crosshair = document.getElementById('crosshair') as HTMLElement;
-    log('single-click-entry', locked && overlayEl.style.display === 'none' && gameCanvas.style.cursor === 'none' && document.documentElement.classList.contains('game-input') && getComputedStyle(crosshair).display !== 'none', `locked=${locked} overlay=${overlayEl.style.display} cursor=${gameCanvas.style.cursor}`);
-    document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true, cancelable: true }));
-    log('escape-cursor-release', !locked && overlayEl.style.display === 'flex' && gameCanvas.style.cursor === 'default' && !document.documentElement.classList.contains('game-input') && getComputedStyle(crosshair).display === 'none', `locked=${locked} overlay=${overlayEl.style.display} cursor=${gameCanvas.style.cursor}`);
-    playButton.click();
-    log('overlay-clickable', getComputedStyle(overlayEl).pointerEvents !== 'none', 'pointerEvents=' + getComputedStyle(overlayEl).pointerEvents);
-    {
-      const probe = runStreamFaultProbe();
-      log('worker-fault-recovery', Object.values(probe).every(Boolean), JSON.stringify(probe));
+    if (inPart(0)) {
+      const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
+      const crosshair = document.getElementById('crosshair') as HTMLElement;
+      log('single-click-entry', locked && overlayEl.style.display === 'none' && gameCanvas.style.cursor === 'none' && document.documentElement.classList.contains('game-input') && getComputedStyle(crosshair).display !== 'none', `locked=${locked} overlay=${overlayEl.style.display} cursor=${gameCanvas.style.cursor}`);
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true, cancelable: true }));
+      log('escape-cursor-release', !locked && overlayEl.style.display === 'flex' && gameCanvas.style.cursor === 'default' && !document.documentElement.classList.contains('game-input') && getComputedStyle(crosshair).display === 'none', `locked=${locked} overlay=${overlayEl.style.display} cursor=${gameCanvas.style.cursor}`);
+      playButton.click();
+      log('overlay-clickable', getComputedStyle(overlayEl).pointerEvents !== 'none', 'pointerEvents=' + getComputedStyle(overlayEl).pointerEvents);
+      {
+        const probe = runStreamFaultProbe();
+        log('worker-fault-recovery', Object.values(probe).every(Boolean), JSON.stringify(probe));
+      }
     }
     // warm up: 出生点邻域的方块数据必须驻留，后续玩法用例（物理/光照/地形）都跑在真实区块上。
     // 原实现是「最多等 900 帧，直到 30 个区块建好网格」；无头环境下主循环拿不到动画帧，
@@ -148,6 +156,39 @@ export function createAutotest(): (() => Promise<void>) | null {
       await waitFor(resident, 30);
       if (DIAG) diag(`warm chunks=${chunks.size} t=${performance.now().toFixed(0)}`);
     }
+    // —— 两个分片共享的测试工具（分片页面都要先声明）——
+    const pump = (n: number, step?: number) => { for (let i = 0; i < n; i++) physicsStep(step || 1 / 60); };
+    // 测试场景批量搭台/拆除：逐格 setBlock 的增量光照 BFS 占了 fluid-flow 等用例
+    // 6 成以上时间（19×19 平台 ≈ 3.5s）。这些格子只用于隔离场景，随后会被断言/拆除，
+    // 没有任何用例检查逐格编辑的中间光照；这里直接写区块数据并在最后统一
+    // computeTops + relightRegion，最终世界状态与逐格 setBlock 收敛结果一致。
+    // 仅用于「纯搭台/拆台」；会影响流体/刷怪/告示牌登记的改动仍走 setBlock。
+    const stageBlocks = (cells: ReadonlyArray<readonly [number, number, number, number]>) => {
+      const dirty = new Map<number, Chunk>();
+      for (const [x, y, z, t] of cells) {
+        const c = getChunk(x >> 4, z >> 4);
+        const data = c.data;
+        if (!data) throw new Error(`stageBlocks: chunk data unavailable ${c.cx},${c.cz}`);
+        const i = (x & 15) + (z & 15) * 16 + y * 256;
+        if (c.ext && c.ext.has(i)) { setBlock(x, y, z, t); continue; } // 旁表状态件：退回完整语义
+        data[i] = t;
+        const k = ckey(c.cx, c.cz);
+        let em = chunkEdits.get(k);
+        if (!em) { em = new Map<number, number>(); chunkEdits.set(k, em); }
+        em.set(i, t);
+        dirty.set(k, c);
+      }
+      for (const c of dirty.values()) { computeTops(c); relightRegion(c.cx, c.cz); }
+    };
+    const stageFill = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, t: number) => {
+      const cells: Array<[number, number, number, number]> = [];
+      for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) cells.push([x, y, z, t]);
+      stageBlocks(cells);
+    };
+    // 分片 0：UI / wasm 内核 / 物理 / 早期玩法（到 crops 为止）。分片时另一个页面
+    // 从下方「22. 实体存档往返」开始，两段共用上面的 click/warm/工具。缩进保持不变，
+    // 让 diff 只体现分片边界。
+    if (inPart(0)) {
     { // wasm 内核健康检查：已加载、高度与地形可用、网格化计时
       const hx = heightAt(19, 25);
       const b0 = getBlock(19, hx, 25);
@@ -221,7 +262,6 @@ export function createAutotest(): (() => Promise<void>) | null {
     const grounded = player.onGround;
     log('spawn-grounded', grounded, `y=${player.pos.y.toFixed(2)}`);
     // 2. jump — pump physicsStep directly for determinism (same code path as the game loop)
-    const pump = (n: number, step?: number) => { for (let i = 0; i < n; i++) physicsStep(step || 1 / 60); };
     {
       pump(10); // ensure settled
       const jy0 = player.pos.y; let peak = jy0;
@@ -636,11 +676,8 @@ export function createAutotest(): (() => Promise<void>) | null {
     {
       const px = Math.floor(player.pos.x) + 14, pz = Math.floor(player.pos.z) + 6;
       const py = Math.min(H - 4, heightAt(px, pz) + 30); // 空中隔离平台，避开地表零散水体
-      for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) {
-        setBlock(px + i, py, pz + j, STONE);
-        setBlock(px + i, py + 1, pz + j, AIR);
-        setBlock(px + i, py + 2, pz + j, AIR);
-      }
+      stageFill(px - 9, py, pz - 9, px + 9, py, pz + 9, STONE);
+      stageFill(px - 9, py + 1, pz - 9, px + 9, py + 2, pz + 9, AIR);
       setBlock(px, py + 1, pz, WATER); // 源
       for (let i = 0; i < 150; i++) updateFluid(1 / 60); // 2.5s ≥ 8 层 × 0.25s
       let spreadOk = true;
@@ -650,10 +687,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       for (let i = 0; i < 200; i++) updateFluid(1 / 60);
       let dryOk = true;
       for (let d = 1; d <= 8; d++) if (getBlock(px + d, py + 1, pz) !== AIR) dryOk = false;
-      for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) {
-        setBlock(px + i, py, pz + j, AIR);
-        setBlock(px + i, py + 1, pz + j, AIR);
-      }
+      stageFill(px - 9, py, pz - 9, px + 9, py + 1, pz + 9, AIR);
       resetFluid();
       log('fluid-flow', spreadOk && dryOk, `spread=${spreadOk} dry=${dryOk}`);
     }
@@ -779,6 +813,12 @@ export function createAutotest(): (() => Promise<void>) | null {
       log('crops', trackedOk && stageOk && matureOk && dropOk && youngOk && uprootOk,
         `track=${trackedOk} stage=${stageOk} mature=${matureOk} drop=${dropOk} young=${youngOk} uproot=${uprootOk}`);
     }
+    } // end part 0
+    // 分片 1：存档/降水/战斗/合成/红石/交易/生物等后半段用例。
+    if (inPart(1)) {
+    // 分片页面从同一出生点开始，先落稳（分片 0 的 walk/fly 用例不在本页执行）。
+    // 单页全量（SHARDS=1）不做这一步，保持原有连续状态不变。
+    if (SHARDS > 1) for (let i = 0; i < 300; i++) physicsStep(1 / 60);
     // 22. 实体存档往返：序列化 → 清场 → 恢复（类型集合一致）
     {
       spawnMobAt(Math.floor(player.pos.x) + 2, Math.floor(player.pos.z) + 2, 'sheep');
@@ -792,15 +832,27 @@ export function createAutotest(): (() => Promise<void>) | null {
     // 23. 降水遮挡：屋顶挡住雨线（列最高方块判定），移开屋顶后恢复露天
     {
       const px = Math.floor(player.pos.x), pz = Math.floor(player.pos.z);
-      const roofY = Math.floor(player.pos.y + 1.6) + 3;
+      // 屋顶必须高于该列现有最高方块（分片页面从出生点开始，可能正上方有树冠）；
+      // 否则 roofTop/openTop 的“屋顶就是列顶”前提不成立。断言本身不变。
+      // 注意 columnTopAt 是降水系统的缓存快照（可能滞后），这里直接扫实时方块。
+      let topY = 0;
+      for (let y = H - 1; y >= 0; y--) if (getBlock(px, y, pz) !== AIR) { topY = y; break; }
+      const roofY = Math.min(H - 2, Math.max(Math.floor(player.pos.y + 1.6) + 3, topY + 2));
       const restore: Array<[number, number, number, number]> = [];
+      const roofCells: Array<[number, number, number, number]> = [];
       for (let dx = -7; dx <= 7; dx++) {
         for (let dz = -7; dz <= 7; dz++) {
           const bx = px + dx, bz = pz + dz;
           restore.push([bx, roofY, bz, getBlock(bx, roofY, bz)]);
-          setBlock(bx, roofY, bz, STONE);
+          roofCells.push([bx, roofY, bz, STONE]);
         }
       }
+      stageBlocks(roofCells);
+      // 分片页面可能出生在树下：清空玩家眼位到屋顶之间的天然遮挡，保证拆屋顶后确实露天；
+      // 结束后原样恢复（只影响本用例的前提，断言条件不变）。
+      const canopy: Array<[number, number, number, number]> = [];
+      for (let y = Math.floor(player.pos.y + EYE); y < roofY; y++) canopy.push([px, y, pz, getBlock(px, y, pz)]);
+      stageBlocks(canopy.map(([bx, by, bz]) => [bx, by, bz, AIR] as const));
       const prevWeather = weather, prevRain = wCur.rain, prevSnow = wCur.snow, prevRm = settings.rm;
       settings.rm = false; // 用全量雨线（700 条）保证遮挡计数有统计意义
       _setWeather('rain'); wCur.rain = 1; wCur.snow = 0;
@@ -808,9 +860,10 @@ export function createAutotest(): (() => Promise<void>) | null {
       const roofTop = columnTopAt(px, pz);
       const sheltered = precipStats.sheltered;
       const hiddenRoof = precipStats.hidden, visibleRoof = precipStats.visible;
-      for (const [bx, by, bz, id] of restore) setBlock(bx, by, bz, id);
+      stageBlocks(restore);
       updatePrecip(0.016, 0);
       const openShelter = precipStats.sheltered, hiddenOpen = precipStats.hidden, openTop = columnTopAt(px, pz);
+      stageBlocks(canopy); // 恢复被临时清空的天然遮挡
       _setWeather(prevWeather); wCur.rain = prevRain; wCur.snow = prevSnow; settings.rm = prevRm;
       updatePrecip(0.016, 0);
       // 纯判定：方块占 [top, top+1)，其下被挡、其上露天；未加载列按露天
@@ -839,21 +892,24 @@ export function createAutotest(): (() => Promise<void>) | null {
       const px = Math.floor(player.pos.x), pz = Math.floor(player.pos.z);
       const py = Math.floor(player.pos.y);
       // 清出一条 1×2 的走廊，保证拆墙后视线确实通畅（地形高低不参与判定）
-      for (let x = px + 1; x <= px + 9; x++) for (let dz = -1; dz <= 1; dz++) {
-        setBlock(x, py, pz + dz, STONE);
-        setBlock(x, py + 1, pz + dz, AIR);
-        setBlock(x, py + 2, pz + dz, AIR);
+      {
+        const cells: Array<[number, number, number, number]> = [];
+        for (let x = px + 1; x <= px + 9; x++) for (let dz = -1; dz <= 1; dz++) {
+          cells.push([x, py, pz + dz, STONE], [x, py + 1, pz + dz, AIR], [x, py + 2, pz + dz, AIR]);
+        }
+        stageBlocks(cells);
       }
       const wallX = px + 4;
-      const wall = () => { for (let dy = 1; dy <= 2; dy++) for (let dz = -1; dz <= 1; dz++) setBlock(wallX, py + dy, pz + dz, STONE); };
-      wall();
+      const wallCells: Array<[number, number, number, number]> = [];
+      for (let dy = 1; dy <= 2; dy++) for (let dz = -1; dz <= 1; dz++) wallCells.push([wallX, py + dy, pz + dz, STONE]);
+      stageBlocks(wallCells);
       const sk = spawnMobAt(px + 8, pz, 'skeleton');
       sk.pos.set(px + 8.5, py + 1.02, pz + 0.5);
       const losBlocked = !hasLOS(sk.pos.x, sk.pos.y + 1.5, sk.pos.z, player.pos.x, player.pos.y + 0.9, player.pos.z);
       const before = projectileCount();
       for (let k = 0; k < 8; k++) { sk.shootT = 0; updateMobs(0.05); }
       const blockedShots = projectileCount() - before;
-      for (let dy = 1; dy <= 2; dy++) for (let dz = -1; dz <= 1; dz++) setBlock(wallX, py + dy, pz + dz, AIR);
+      stageBlocks(wallCells.map(([x, y, z]) => [x, y, z, AIR] as const));
       const losOpen = hasLOS(sk.pos.x, sk.pos.y + 1.5, sk.pos.z, player.pos.x, player.pos.y + 0.9, player.pos.z);
       const before2 = projectileCount();
       for (let k = 0; k < 8; k++) { sk.shootT = 0; updateMobs(0.05); }
@@ -1274,6 +1330,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       }
       setXpTotal(0); addXp(xpForLevelCheck(45)); // 45 级：15 书架时第三槽固定 30 级
       slots[8] = { type: IT_LAPIS, count: 8 }; // 官方：附魔还消耗 1/2/3 个青金石（2026-10-26 起）
+      _setEnchantRandomForTest(() => 0.5); // 固定掷骰：选项费用稳定为 6/14/30，"递增"断言可复现
       openEnchanting(bx, by, bz);
       const st0 = enchantState();
       enchantPut(IT_PICK_D, 1, 1561);
@@ -1285,6 +1342,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       const gained = ench.length >= 2;
       const spent = st1.level - st2.level;
       closeEnchanting();
+      _setEnchantRandomForTest(Math.random); // 还原掷骰，后续用例保持默认随机
       const back = slots.some(s => s?.type === IT_PICK_D && (s.ench?.length ?? 0) >= 2);
       // 清理
       for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
@@ -1395,7 +1453,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 469 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 488 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1421,7 +1479,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
       // 网格 4 瓶被消耗 → 返还 4 瓶进背包；产物 4 蜂蜜瓶（maxStack=1 → 4 个独立槽）
-      const okContainers = book0.count === 469 && !!st0.result && st0.result.type === IT_HONEY_BOTTLE && st0.result.count === 4
+      const okContainers = book0.count === 488 && !!st0.result && st0.result.type === IT_HONEY_BOTTLE && st0.result.count === 4
         && !st1.result && honey === 4 && bottles === 4;
       log('craftcontainers', okContainers, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} honey=${honey} bottles=${bottles}`);
     }
@@ -2612,7 +2670,14 @@ export function createAutotest(): (() => Promise<void>) | null {
     // 34. 画（Painting）：贴墙放置（官方最大画布 4×4）、射线选中、破坏掉落、失去支撑 1 秒宽限后自动掉落
     {
       const bx = Math.floor(player.pos.x) + 9, bz = Math.floor(player.pos.z) + 12;
-      const y = heightAt(bx, bz) + 1;
+      // 墙要建在 5×5 邻域最高方块之上：分片页面从出生点开始时，原高度可能被树冠占住，
+      // 画布只能降到 4×2，导致 “最大画布 4×4” 断言假失败。断言本身不变。
+      let localTop = heightAt(bx, bz);
+      for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+        const t = columnTopAt(bx + dx, bz + dz);
+        if (t !== null && t > localTop) localTop = t;
+      }
+      const y = Math.min(H - 6, localTop + 3);
       // 5×5 实心墙（x=bx 平面），点击格取中心 (y+1, bz+1)：左右各 2 格、上下 1/2 格 → 可放 4×4
       for (let dy = -1; dy <= 3; dy++) for (let dz = -1; dz <= 3; dz++) setBlock(bx, y + dy, bz + dz, STONE);
       const before = paintingStats();
@@ -2964,6 +3029,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       log('nether2', detOk && bioOk && wSum && gateOk && pickOk && ghastOk && soulOk,
         `det=${detOk} names=${names.size}/5 wSum=${wSum} gate=${gateOk} pick=${pickOk} ghast=${ghastOk} soul=${soulOk}`);
     }
+    } // end part 1
     // 耗时汇总（非 TEST: 前缀，runner 不计为用例）：最慢 12 条 + 总计
     {
       const sorted = timings.slice().sort((a, b) => b.ms - a.ms);

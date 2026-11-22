@@ -25,7 +25,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 const BANNER = `
@@ -215,7 +215,7 @@ const src = (f: string) => readFileSync(path.join(root, 'src', f), 'utf8');
 
 /* ==================== 3. 配方（+4，权威计数 417） ==================== */
 {
-  check(C.RECIPES.length === 469, `配方 469 条（第14波 444 + R83 +9；got ${C.RECIPES.length}）`);
+  check(C.RECIPES.length === 488, `配方 488 条（第14波 444 + R83 +9；got ${C.RECIPES.length}）`);
   const has = (out: number) => C.RECIPES.filter((r: { out: number }) => r.out === out);
   for (const out of [B.IT_TURTLE_SHELL, B.IT_WOLF_ARMOR, B.IT_DYE_ORANGE, B.IT_DYE_CYAN]) {
     check(has(out).length >= 1, `配方存在：产物 ${out}`);

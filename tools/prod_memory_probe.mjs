@@ -125,6 +125,7 @@ try {
   const tail = samples.slice(-3);
   const plateau = tail.length ? Math.round(tail.reduce((s, x) => s + x.heapUsed, 0) / tail.length) : 0;
   const out = { url: BASE, minutes, samples, plateau, generatedAt: new Date().toISOString() };
+  await fs.mkdir(path.join(root, 'test/artifacts'), { recursive: true });
   await fs.writeFile(path.join(root, 'test/artifacts/prod-memory.json'), JSON.stringify(out, null, 2));
   console.log(`[prod-probe] PLATEAU ${(plateau / 1048576).toFixed(1)}MB (avg of last ${tail.length} samples) → test/artifacts/prod-memory.json`);
 } finally {

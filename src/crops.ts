@@ -154,15 +154,31 @@ export function notifyCrops(x: number, y: number, z: number, oldT: number, newT:
     }
   }
 }
-/** 区块数据就绪后登记其中全部耕地/作物（世界生成/存档回放不走 setBlock，需扫描登记）。 */
-export function registerChunkCrops(cx: number, cz: number, data: Uint16Array): void { // 第0波：u16 方块数据
-  for (let i = 0; i < data.length; i++) {
-    const t = data[i];
-    const crop = isCrop(t) || t === SUGAR_CANE || isGlowVine(t) || isNetherWartPlant(t), farm = isFarmland(t); // R85：藤蔓在数据区主通道（发光）// R83：下界疣
-    if (!crop && !farm) continue;
+/* 方块 ID → 登记类别位（1=作物/可生长植株，2=耕地）。u16 ID 全域查表，懒构建一次。
+ * 扫描热路径原先每格 5 个谓词（含多次比较），改为一次类型化数组读取。 */
+let CROP_FLAG: Uint8Array | null = null;
+function cropFlags(): Uint8Array {
+  if (CROP_FLAG) return CROP_FLAG;
+  const f = new Uint8Array(65536);
+  for (let id = 0; id < 65536; id++) {
+    if (isCrop(id) || id === SUGAR_CANE || isGlowVine(id) || isNetherWartPlant(id)) f[id] = 1;
+    else if (isFarmland(id)) f[id] = 2;
+  }
+  CROP_FLAG = f;
+  return f;
+}
+/** 区块数据就绪后登记其中全部耕地/作物（世界生成/存档回放不走 setBlock，需扫描登记）。
+ *  maxY 为该区块最高非空气方块（computeTops 已算好）：作物/耕地不可能在其之上，
+ *  只扫到 maxY+1 层即可，把每区块固定 131072 格的全高扫描降到地形实际高度（通常 4-6× 更少）。 */
+export function registerChunkCrops(cx: number, cz: number, data: Uint16Array, maxY?: number): void { // 第0波：u16 方块数据
+  const cells = maxY === undefined ? data.length : Math.min(data.length, (Math.max(0, maxY | 0) + 1) * 256);
+  const flags = cropFlags();
+  for (let i = 0; i < cells; i++) {
+    const f = flags[data[i]];
+    if (!f) continue;
     const y = (i / 256) | 0, rem = i - y * 256;
     const k = pack(cx * 16 + (rem % 16), y, cz * 16 + ((rem / 16) | 0));
-    if (crop) { if (crops.size < MAX_TRACKED) { crops.add(k); cropDirty = true; } }
+    if (f === 1) { if (crops.size < MAX_TRACKED) { crops.add(k); cropDirty = true; } }
     else if (farms.size < MAX_TRACKED) farms.add(k);
   }
 }
@@ -624,7 +640,6 @@ export function updateCrops(dt: number): void {
 export function resetCrops(): void { crops.clear(); farms.clear(); cropArr = []; cropDirty = true; cropCursor = 0; cropAcc = 0; farmAcc = 0; extCropCursor = 0; fruitBreaks.clear(); berryStages.clear(); cactusBreaks.clear(); }
 /* —— 诊断：当前登记数量 —— */
 export function cropTrackCount(): number { return crops.size; }
-export function farmTrackCount(): number { return farms.size; }
 /** 测试钩子：强制让所有登记作物各推进 1 个阶段（跳过随机刻与生长概率，仍受光照/支撑限制）。 */
 export function forceCropGrowth(): number {
   if (cropDirty) { cropArr = Array.from(crops); cropDirty = false; }

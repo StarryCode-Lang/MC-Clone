@@ -96,6 +96,8 @@ import { IT_SPAWN_EGG_CAMEL, IT_SPAWN_EGG_PARROT, IT_SPAWN_EGG_OCELOT,
   IT_CHAINMAIL_HELMET, IT_CHAINMAIL_CHESTPLATE, IT_CHAINMAIL_LEGGINGS, IT_CHAINMAIL_BOOTS,
   IT_SWORD_C, IT_PICK_C, IT_AXE_C, IT_SHOVEL_C, IT_HOE_C,
   IT_COPPER_HELMET, IT_COPPER_CHESTPLATE, IT_COPPER_LEGGINGS, IT_COPPER_BOOTS } from './blocks';
+// 遗留边界补齐：铁链/蜜脾/铁粒/火焰弹/干燥恶魂 + 木板三形 21 块
+import { IT_CHAIN, IT_HONEYCOMB, IT_IRON_NUGGET, IT_FIRE_CHARGE, IT_DRIED_GHAST, WOOD_TRIAD_IDS } from './blocks';
 // 第9波：水陆生物产物链（火把花/瓶子草方块 + 16 物品 + 7 刷怪蛋）
 import {
   TORCHFLOWER, PITCHER_PLANT,
@@ -407,6 +409,8 @@ CREATIVE_ITEMS.push(POWDER_SNOW, SUSPICIOUS_SAND, SUSPICIOUS_GRAVEL,
   IT_BRUSH, IT_MACE, IT_OCEAN_EXPLORER_MAP, IT_WOODLAND_EXPLORER_MAP, IT_HEAVY_CORE, IT_POTTERY_SHERD);
 // 第17波：营火（生存核心；官方归装饰/功能方块）
 CREATIVE_ITEMS.push(CAMPFIRE);
+// 遗留边界补齐：铁链/蜜脾/铁粒/火焰弹/干燥恶魂 + 木板三形 21 块（橡木 + 六族 × 楼梯/台阶/墙）
+CREATIVE_ITEMS.push(IT_CHAIN, IT_HONEYCOMB, IT_IRON_NUGGET, IT_FIRE_CHARGE, IT_DRIED_GHAST, ...WOOD_TRIAD_IDS);
 
 /* —— 创造库分类（C07）——
  * 分类只决定「归到哪个标签页」，物品总表 CREATIVE_ITEMS 仍是唯一权威来源：
@@ -429,6 +433,7 @@ const CATEGORIES: Array<{ id: string; label: string; items: number[] }> = [
       ...Array.from({ length: 6 }, (_, f) => woodLogId(f)), // R82：六木材族原木（云杉/白桦/丛林/金合欢/深色橡木/红树）
       ...Array.from({ length: 6 }, (_, f) => WOOD_BASE + f * 3 + 1), // R82：六族去皮原木
       ...Array.from({ length: 6 }, (_, f) => WOOD_BASE + f * 3 + 2), // R82：六族木板（官方归建筑页）
+      ...WOOD_TRIAD_IDS, // 遗留边界：木板三形 21 块（橡木 + 六族 × 楼梯/台阶/墙；官方建筑页）
       // 第13波：活板门/栅栏/栅栏门（官方建筑页）
       TRAPDOOR_WOOD_BASE, TRAPDOOR_IRON_BASE, TRAPDOOR_COPPER_BASE,
       OAK_FENCE, NETHER_BRICK_FENCE, FENCE_GATE,
@@ -492,6 +497,7 @@ const CATEGORIES: Array<{ id: string; label: string; items: number[] }> = [
       ...Array.from({ length: 13 }, (_, i) => BANNER_EXT_BASE + i), // R82：旗帜补 13 色（16 色全；tile 复用羊毛段）
       ...Array.from({ length: 128 }, (_, i) => BED_EXT_BASE + i), // R82：染色床 16 色（官方归装饰页；u8 红床既有）
       JACK_O_LANTERN, // R82：南瓜灯（官方归装饰·发光块，亮度 15）
+      IT_DRIED_GHAST, // 遗留边界：干燥恶魂（官方装饰/生物方块页近似）
       STATION_COMPOSTER, DRIED_KELP_BLOCK, BAMBOO_BLOCK, SCAFFOLDING, // R85：堆肥桶/干海带块/竹块/脚手架
       SPAWNER, // 第10波：刷怪笼（默认僵尸型；官方功能性方块）
       MUSHROOM_STEM, MUSHROOM_RED_BLOCK, MUSHROOM_BROWN_BLOCK, // R85：巨型蘑菇块（建筑/自然页）
@@ -570,6 +576,7 @@ const CATEGORIES: Array<{ id: string; label: string; items: number[] }> = [
       IT_COAL, IT_IRON_INGOT, IT_GOLD_INGOT, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD,
       IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER, COAL_ORE, IRON_ORE, COPPER_ORE, GOLD_ORE, DIAMOND_ORE, EMERALD_ORE, LAPIS_ORE, REDSTONE_ORE,
       IT_STICK, IT_FEATHER, IT_LEATHER, IT_STRING, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, IT_BONE, IT_BONE_MEAL, IT_LAPIS, IT_ENCH_BOOK, IT_EXP_BOTTLE, IT_GOLD_NUGGET, IT_GLISTERING_MELON, IT_EXPLORER_MAP, IT_RABBIT_HIDE, IT_RABBIT_FOOT, IT_PHANTOM_MEMBRANE, IT_SLIME_BALL,
+      IT_CHAIN, IT_HONEYCOMB, IT_IRON_NUGGET, IT_FIRE_CHARGE, // 遗留边界补齐：铁链/蜜脾/铁粒/火焰弹（官方材料页）
       IT_DYE_RED, IT_DYE_ORANGE, IT_DYE_YELLOW, IT_DYE_LIME, IT_DYE_GREEN, IT_DYE_CYAN, IT_DYE_LIGHT_BLUE,
       IT_DYE_PURPLE, IT_DYE_MAGENTA, IT_DYE_PINK, IT_DYE_BROWN, IT_DYE_BLACK, IT_DYE_GRAY, IT_DYE_LIGHT_GRAY, IT_DYE_BLUE,
       IT_WHEAT, IT_SEEDS, IT_BEETROOT_SEEDS, IT_MELON_SEEDS, IT_PUMPKIN_SEEDS, IT_SUGAR, IT_PAPER, IT_REDSTONE, IT_GUNPOWDER, IT_DISC, IT_DISC_CAT, IT_SNOWBALL, IT_EGG, IT_PEARL,

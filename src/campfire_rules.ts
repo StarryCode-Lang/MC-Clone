@@ -35,8 +35,3 @@ const CAMPFIRE_COOKS: ReadonlyMap<number, number> = new Map<number, number>([
 export function campfireCookedOf(type: number): number | undefined {
   return CAMPFIRE_COOKS.get(type);
 }
-
-/** 是否可放上营火烹饪。 */
-export function canCookOnCampfire(type: number): boolean {
-  return CAMPFIRE_COOKS.has(type);
-}

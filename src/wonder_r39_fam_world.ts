@@ -25,7 +25,7 @@
 
 export const WORLD_BASE = 787;
 export const WORLD_TILE_BASE = 276;
-export const OCEAN_BASE = 787, NETHER_BASE = 795, END_BASE = 803, WOOD_BASE = 806, MUD_MOSS_BASE = 818;
+export const OCEAN_BASE = 787, WOOD_BASE = 806;
 
 /** 与 wonder_r39_families.ts 的 FamilyBlock/FamilyTileJob/FamilyRecipe 结构兼容（零 import，结构化类型）。 */
 export interface WorldFamilyBlock { id: number; def: { name: string; en: string; tiles: number[]; drop: number; hard: number } }

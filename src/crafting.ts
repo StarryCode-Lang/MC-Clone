@@ -23,6 +23,8 @@ import { W9_SHAPED_RECIPES, W9_SHAPELESS_RECIPES } from './wonder_r87_wave9'; //
 import { BED, CHEST, COBBLE, REDSTONE_BLOCK, RS_TORCH, IT_REPEATER, COPPER_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, ENCHANTING_TABLE, CRAFTING_TABLE, FURNACE, IT_LAPIS, LAPIS_BLOCK, OBSIDIAN, GOLD_BLOCK, IRON_BLOCK, TNT, COBWEB, BREWING_STAND, DOOR_WOOD, DOOR_IRON, SAND, GLASS, IT_LEAD, IT_WONDER_COMPASS, IT_AXE_G, IT_AXE_I, IT_BOW, IT_COAL, IT_COPPER_INGOT, IT_DIAMOND, IT_EMERALD, IT_FEATHER, IT_GOLD_INGOT, IT_IRON_INGOT, IT_PICK_I, IT_PICK_S, IT_PICK_W, IT_SHEARS, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, LOG, nameOf, PLANKS, STONE_BRICKS, TORCH, WOOL_WHITE, IT_STICK, IT_WHEAT, IT_BREAD, IT_STRING, IT_ARROW, IT_FLINT, IT_BOOK, IT_GLOWSTONE_DUST, GLOWSTONE, BOOKSHELF, STONE, IT_PICK_D, IT_PICK_G, IT_SWORD_D, IT_SWORD_G, IT_AXE_D, IT_SHOVEL_D, IT_LEATHER, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_LEATHER_HELMET, IT_LEATHER_CHESTPLATE, IT_LEATHER_LEGGINGS, IT_LEATHER_BOOTS, IT_GOLD_HELMET, IT_GOLD_CHESTPLATE, IT_GOLD_LEGGINGS, IT_GOLD_BOOTS, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DYE_BLUE, DYE_OF_FLOWER, DYE_MIXES, durabilityFor, SUGAR_CANE, MELON, IT_SUGAR, IT_PAPER, IT_MELON_SLICE, PUMPKIN, IT_EGG, IT_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_GOLDEN_CARROT, IT_GUNPOWDER, IT_GLASS_BOTTLE, IT_WATER_BOTTLE, IT_POTION_HEAL, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH, IT_SPLASH_POISON, IT_FLESH, IT_SADDLE, IT_SHIELD, IT_MILK_BUCKET, IT_BUCKET, IT_GAPPLE, IT_APPLE, IT_PAINTING, IT_CROSSBOW, IT_TRIPWIRE_HOOK, IT_FIREWORK_ROCKET, IT_TRIDENT, IT_FLINT_AND_STEEL, IT_ENCH_GOLDEN_APPLE, IT_GOLD_NUGGET, IT_GLISTERING_MELON, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_HIDE, IT_COMPASS, IT_CLOCK, IT_REDSTONE, IT_INK_SAC, IT_DYE_BLACK, TIPPED_OF_SPLASH, IT_ARMOR_STAND, IT_COMPARATOR, QUARTZ, DISPENSER, DROPPER, HOPPER, OBSERVER, RAIL_X, PRAIL_X_OFF, DRAIL_X_OFF, PLATE_STONE, IT_MINECART, GLASS_PANE, IRON_BARS, LANTERN, IT_COOKIE, IT_ENDER_EYE, IT_PEARL, IT_BLAZE_POWDER, IT_WITHER_TALISMAN, IT_NETHER_STAR, IT_SKULL_WITHER, BEACON_BLOCK, CONDUIT, SLIME_BLOCK, HONEY_BLOCK, IT_HONEY_BOTTLE, IT_ANCIENT_DEBRIS, IT_NETHERITE_SCRAP, IT_NETHERITE_INGOT, IT_SWORD_N, IT_PICK_N, IT_AXE_N, IT_SHOVEL_N, IT_HOE_N, IT_HELMET_N, IT_CHESTPLATE_N, IT_LEGGINGS_N, IT_BOOTS_N, IT_HOE_W, IT_HOE_S, IT_HOE_I, IT_HOE_G, IT_HOE_D, IT_AXE_W, IT_AXE_S, IT_SPEAR_W, IT_SPEAR_S, IT_SPEAR_I, IT_SPEAR_D, IT_SPEAR_G, IT_SPEAR_C, IT_DIAMOND_BOOTS, DAYLIGHT_SENSOR, TARGET_BLOCK, PISTON_BASE, STICKY_PISTON_BASE, IT_SLIME_BALL, SMITHING_TABLE, END_STONE, STAIRS_TILE, SLAB_TILE, WALL_TILE, END_STONE_BRICKS, TRAPPED_CHEST_BASE, LIGHT_WEIGHTED_PLATE, HEAVY_WEIGHTED_PLATE, HAY_BLOCK, IT_BOWL, IT_BEETROOT, IT_BEETROOT_SOUP, IT_MAGMA_CREAM, IT_NAUTILUS_SHELL, IT_HEART_OF_THE_SEA, CAMPFIRE,
   COBBLED_DEEPSLATE, POLISHED_DEEPSLATE, DEEPSLATE_BRICKS, DEEPSLATE_TILES, RED_SAND, RED_SANDSTONE, CUT_RED_SANDSTONE, COARSE_DIRT, BONE_BLOCK, NETHER_WART_BLOCK, DIRT, GRAVEL, IT_BONE_MEAL, IT_NETHER_WART, GEO_TRIAD_MATERIALS, geoTriadId,
   CONCRETE_POWDER_BASE, CANDLE_DYE_BASE, CARVED_PUMPKIN, JACK_O_LANTERN, extBedOf, woodLogId, WOOD_PLANK_IDS, CANDLE } from './blocks';
+/* —— 遗留边界补齐（2026-11-22）：铁链 / 蜜脾 / 铁粒 / 木板三形 —— */
+import { IT_CHAIN, IT_HONEYCOMB, IT_IRON_NUGGET, OAK_STRIPPED, WOOD_TRIAD_MATERIALS, woodTriadId } from './blocks';
 /* —— R83 下界深化配方材料 —— */
 import {
   NETHER_BRICKS, RED_NETHER_BRICKS, CHISELED_NETHER_BRICKS, NETHER_BRICK_STAIRS, NETHER_BRICK_SLAB,
@@ -50,8 +52,8 @@ import {
 } from './blocks';
 // 第15波：梯子/告示牌/木桶/高炉/切石机/制箭台/紫水晶块/滴水石块
 import {
-  LADDER_BASE, SIGN_STAND, BARREL, BLAST_FURNACE, STONECUTTER, FLETCHING_TABLE,
-  AMETHYST_BLOCK, IT_AMETHYST_SHARD, DRIPSTONE_BLOCK, DRIPSTONE_ITEM, PLATE_WOOD, SMOOTH_STONE,
+  LADDER_BASE, SIGN_STAND, HANGING_SIGN_CEIL, BARREL, BLAST_FURNACE, STONECUTTER, FLETCHING_TABLE,
+  AMETHYST_BLOCK, IT_AMETHYST_SHARD, DRIPSTONE_BLOCK, DRIPSTONE_ITEM, SMOOTH_STONE,
 } from './blocks';
 // 第12波：末地烛 / 紫珀块 / 末影箱（末地深化配方产物）
 import { END_ROD, PURPUR, ENDER_CHEST, IT_POPPED_CHORUS_FRUIT } from './blocks';
@@ -454,13 +456,24 @@ export const RECIPES: Recipe[] = [
   // 混凝土粉末 ×16：4 沙 + 4 砂砾 + 1 染料 → 8 粉末（官方 /w/Concrete_Powder 无序；混凝土 =
   //   粉末遇水固化——interaction 放置 + fluid 水扩散两通道，无配方）。
   ...DYE_OF_COLOR.map((dye) => shapeless([SAND, SAND, SAND, SAND, GRAVEL, GRAVEL, GRAVEL, GRAVEL, dye], CONCRETE_POWDER_BASE + DYE_OF_COLOR.indexOf(dye), 8)),
+  // 蜡烛基础配方（官方 /w/Candle：蜜脾 + 线 竖排 S/H → 1）；下方染色蜡烛 16 条以 CANDLE 为基。
+  shaped(['S', 'H'], { S: IT_STRING, H: IT_HONEYCOMB }, CANDLE, 1),
   // 染色蜡烛 ×16：蜡烛 + 染料 → 对应色（官方 /w/Candle 染色；u8 CANDLE 为未染色本体）。
   ...DYE_OF_COLOR.map((dye) => shapeless([CANDLE, dye], CANDLE_DYE_BASE + DYE_OF_COLOR.indexOf(dye), 1)),
   // 染色床 ×16：任意床 + 染料 → 对应色床（官方 /w/Bed「Any bed + dye」；u8 红床为基底）。
   ...DYE_OF_COLOR.map((dye) => shapeless([BED, dye], extBedOf(0, false, DYE_OF_COLOR.indexOf(dye)), 1)),
   // 六木材族木板 ×6：原木 1 → 4 木板（官方 Log→Planks；与既有橡木同型）。去皮原木 = 斧右键
-  //   剥皮（interaction），无配方；木板三形留后续（段经济口径，见 alignment R82 边界）。
+  //   剥皮（interaction），无配方；木板三形在本批以 1702-1722 第二段落地（橡木 + 六族）。
   ...WOOD_PLANK_IDS.map((planks, f) => shapeless([woodLogId(f)], planks, 4)),
+  // 木板三形配方：楼梯 6→4 / 台阶 3→6（官方形状）。木墙官方不存在，且任意 6 木板配方
+//   都会与木门 shaped(['PP','PP','PP']) / 木活板门 shaped(['PPP','PPP']) 在无标签匹配器下
+//   产生同一输入歧义（crafting.ts:208/270），故木墙仅注册方块（创造库/渲染/碰撞），不伪造配方。
+  ...WOOD_TRIAD_MATERIALS.map((mat, m) => shaped(['Q ', 'QQ', 'QQQ'], { Q: mat }, woodTriadId(m, 0), 4)),
+  ...WOOD_TRIAD_MATERIALS.map((mat, m) => shaped(['QQQ'], { Q: mat }, woodTriadId(m, 1), 6)),
+  // 铁链（官方 /w/Chain：2 铁粒 + 1 铁锭 竖排 → 1）+ 铁粒 ⇄ 铁锭官方双向。
+  shaped(['N', 'I', 'N'], { N: IT_IRON_NUGGET, I: IT_IRON_INGOT }, IT_CHAIN, 1),
+  shapeless([IT_IRON_INGOT], IT_IRON_NUGGET, 9),
+  shaped(['NNN', 'NNN', 'NNN'], { N: IT_IRON_NUGGET }, IT_IRON_INGOT, 1),
   // 南瓜灯：雕刻南瓜 + 火把 → 1（官方 /w/Jack_o%27Lantern 无序；雕刻南瓜 = 剪刀右键南瓜）。
   shapeless([CARVED_PUMPKIN, TORCH], JACK_O_LANTERN, 1),
   // —— R86 第8波「驯服、骑乘与装备扩展」：铜质装备 + 皮革马铠 ——
@@ -493,8 +506,10 @@ export const RECIPES: Recipe[] = [
   //    /w/Stonecutter /w/Fletching_Table /w/Block_of_Amethyst /w/Dripstone_Block）——
   shaped(['S S', 'SSS', 'S S'], { S: IT_STICK }, LADDER_BASE, 3),                              // 梯子：7 木棍 → 3
   shaped(['PPP', 'PPP', ' S '], { P: PLANKS, S: IT_STICK }, SIGN_STAND, 3),                    // 告示牌：6 木板 + 木棍 → 3
-  // 木桶官方 6 木板 + 2 木台阶；项目无木台阶物品（R82 木板三形未做）→ 木压力板近缘替代（边界）。
-  shaped(['PSP', 'P P', 'PSP'], { P: PLANKS, S: PLATE_WOOD }, BARREL, 1),
+  // 悬挂式告示牌（官方 /w/Hanging_Sign：6 去皮原木 + 2 铁链 → 6；项目单一方块，取去皮橡木口径）。
+  shaped(['X X', '###', '###'], { X: IT_CHAIN, '#': OAK_STRIPPED }, HANGING_SIGN_CEIL, 6),
+  // 木桶官方 6 木板 + 2 木台阶（木板三形落地后恢复官方材料；项目无标签，取橡木口径）。
+  shaped(['PSP', 'P P', 'PSP'], { P: PLANKS, S: woodTriadId(0, 1) }, BARREL, 1),
   shaped(['III', 'ISI', 'SFS'], { I: IT_IRON_INGOT, S: SMOOTH_STONE, F: FURNACE }, BLAST_FURNACE, 1), // 5 铁锭 + 2 平滑石 + 熔炉
   shaped([' I ', 'SSS'], { I: IT_IRON_INGOT, S: STONE }, STONECUTTER, 1),                      // 切石机：铁锭 + 3 石头
   shaped(['PP', 'PP', 'FF'], { P: PLANKS, F: IT_FLINT }, FLETCHING_TABLE, 1),                   // 制箭台：4 木板 + 2 燧石
@@ -1154,8 +1169,6 @@ export function recipeBookState() {
     firstRecipe: first ? { kind: first.kind, out: first.out, n: first.n, cost: first.cost.map(([t, q]) => ({ type: t, count: q })) } : null,
   };
 }
-/** 测试钩子：点击配方书某条（自动摆料）。 */
-export function recipeBookFill(recipeIndex: number) { fillRecipe(recipeIndex); }
 
 /** 当前打开的工作台锚点（interaction 接线「工作台被破坏时关界面」可用；未打开为 null）。 */
 export function craftTableAnchor(): { x: number; y: number; z: number } | null {

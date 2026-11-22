@@ -18,10 +18,6 @@ import { ENCH_CHANNELING, ENCH_LOYALTY } from './enchants';
 /* ---- 附魔 ID（写进存档的整数，只能追加；接续 ENCH_VANISHING = 30）---- */
 export const ENCH_SWEEPING = 31, ENCH_DEPTH_STRIDER = 32, ENCH_RIPTIDE = 33;
 
-/** 扩展形状（文档用）：官方 enchantment 定义还带的花费字段。本项目花费集中在 enchants.ts 的
- *  COST_RANGES，注册表条目直接用 EnchantDef（见 ENCH3_DEFS），挂接无需任何转换。 */
-export interface EnchDefX { id: number; key: string; zh: string; en: string; max: number; weight: number; kinds: readonly string[]; cost?: readonly [number, number] }
-
 /** 三条新增附魔的定义（字段结构与 ENCHANTS 条目一致；主线程挂接时逐条贴入 ENCHANTS 尾部）。 */
 export const ENCH3_DEFS: readonly EnchantDef[] = [
   { id: ENCH_SWEEPING, key: 'sweepingEdge', zh: '横扫边缘', en: 'Sweeping Edge', max: 3, weight: 2, kinds: ['sword'] },
@@ -46,6 +42,3 @@ export function depthStriderMul(level: number): number { return 1 - 0.3 * Math.m
 /** 激流：雨天/水中右键发射玩家的位移倍率 = 5 + 4×级（官方 level×9 格发射距离口径的近似；1→9 / 2→13 / 3→17）。
  *  消费端：interaction.ts 三叉戟右键分支命中激流时给 player.vel 沿视角方向 × 本倍率（见挂接清单）。 */
 export function riptideLaunch(level: number): number { return 5 + 4 * Math.max(0, level); }
-
-/** 本轮无专属成就（官方亦无对应成就）；保留挂载位与中英文名，主线程按 null 跳过。 */
-export const ENCH3_ACHIEVEMENT: { id: 'enchant3', zh: '风急浪高', en: 'Surge and Sweep' } | null = null;

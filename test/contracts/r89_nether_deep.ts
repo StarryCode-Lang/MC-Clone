@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 const entryPath = path.join(tmpDir, 'r89_nether_deep_entry.ts');
@@ -382,11 +382,12 @@ check(mobMeleeDamage('piglin', 2) === 8 && mobMeleeDamage('piglin_brute', 2) ===
 check(BARTER_SECONDS === 6, '以物易物回礼 6 秒');
 const barterSum = BARTER_TABLE.reduce((s, e) => s + e.weight, 0);
 check(Math.abs(barterSum - 1) < 1e-9, `以物易物权重归一（${barterSum}）`);
-const allowed = new Set(BARTER_TABLE.map(e => e.type));
+check(BARTER_TABLE.length === 19, `官方全表 19 项（数据包 gameplay/piglin_bartering，总权重 469；got ${BARTER_TABLE.length}）`);
 let barterOk = true;
 for (let i = 0; i < 512; i++) {
   const got = barterLoot(() => i / 512);
-  if (!allowed.has(got.type) || got.count < 1 || got.count > 6) barterOk = false;
+  const entry = BARTER_TABLE.find(e => e.type === got.type);
+  if (!entry || got.count < entry.min || got.count > entry.max) barterOk = false;
 }
 check(barterOk, '以物易物 512 连掷输出在表内且数量合法');
 const firstBarter = barterLoot(() => 0);

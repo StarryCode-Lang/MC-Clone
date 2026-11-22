@@ -24,7 +24,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 const BANNER = `

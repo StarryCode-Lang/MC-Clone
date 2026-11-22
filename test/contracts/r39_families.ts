@@ -31,7 +31,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 /* —— 挂接钩子：模拟主线程 wonder_r39_families.ts 的批 3/批 2 spread（ESM 先于 blocks.ts 求值）。

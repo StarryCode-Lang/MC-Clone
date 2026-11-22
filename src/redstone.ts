@@ -38,7 +38,7 @@ import { chestContents, chestPartner } from './chest';
 import { frameContents, frameRotation } from './frames';
 import { hopperContentsAt } from './hopper';
 import { slotsSignal, frameSignal, JUKEBOX_PLAYING_SIGNAL } from './comparator_readings';
-import { noteLightningRod } from './lightning_rod';
+import { noteLightningRod, onChunkUnload } from './lightning_rod';
 import { furnaceState } from './furnace';
 import { brewState } from './brew';
 import { notifyDispenserPower } from './dispenser';
@@ -127,6 +127,25 @@ const buttonTimers = new Map<number, number>();
 const bellPowered = new Map<number, boolean>();
 /** 铜灯上一次供能态（第14波：官方 Copper Bulb 每个上升沿切换亮/灭）。 */
 const bulbPowered = new Map<number, boolean>();
+/** 铜灯/钟边沿表的区块索引：卸载时按桶清理（O(桶大小)），不做全表扫描（性能守则：卸载热路径禁线性扫）。 */
+const bulbChunkKeys = new Map<number, Set<number>>();
+const bellChunkKeys = new Map<number, Set<number>>();
+const chunkKeyOfCell = (x: number, z: number): number => (((x >> 4) & 0xffff) << 16) | ((z >> 4) & 0xffff);
+function noteEdgeKey(bucket: Map<number, Set<number>>, x: number, z: number, k: number): void {
+  const ck = chunkKeyOfCell(x, z);
+  let s = bucket.get(ck);
+  if (!s) { s = new Set(); bucket.set(ck, s); }
+  s.add(k);
+}
+/** 区块卸载：清铜灯/钟边沿键（避免键永久累积与重载后「首次观察」误判成上升沿）。 */
+function unregisterBulbChunk(cx: number, cz: number): void {
+  const ck = ((cx & 0xffff) << 16) | (cz & 0xffff);
+  const b = bulbChunkKeys.get(ck);
+  if (b) { for (const k of b) bulbPowered.delete(k); bulbChunkKeys.delete(ck); }
+  const e = bellChunkKeys.get(ck);
+  if (e) { for (const k of e) bellPowered.delete(k); bellChunkKeys.delete(ck); }
+}
+onChunkUnload(unregisterBulbChunk);
 /** 红石时钟（秒；官方 60 game ticks = 3s 的烧毁窗口计时基准）。 */
 let rsClock = 0;
 /** 红石火把最近熄灭时刻（官方 Redstone Torch burnout：60 ticks 内熄灭 8 次 → 烧毁消失）。 */
@@ -422,6 +441,7 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
           redstoneStats.changes++;
         }
         bulbPowered.set(bk, powered);
+        noteEdgeKey(bulbChunkKeys, nx, nz, bk);
       } else if (isCrafter(nb)) {
         // 第14波 合成器：上升沿合成一次（crafter.ts 全局钩子，内部做边沿判定）
         const powered = mechanismPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut, lastStrong);
@@ -432,6 +452,7 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
         const powered = blockPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut, lastStrong);
         if (powered && !bellPowered.get(bk)) ringBell(nx, ny, nz);
         bellPowered.set(bk, powered);
+        noteEdgeKey(bellChunkKeys, nx, nz, bk);
       }
     };
     // R71 比较器输出强度刻度（渲染侧表）：输出强度 1-15 不进方块 ID（号段不足，ID 只编码

@@ -5,6 +5,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 
 const root = process.cwd();
+fs.mkdirSync(root + '/test/artifacts', { recursive: true });
 const port = 8794, debug = 9235;
 const vite = spawn('node', [`${root}/node_modules/vite/bin/vite.js`, '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore' });
 await new Promise(r => setTimeout(r, 2500));

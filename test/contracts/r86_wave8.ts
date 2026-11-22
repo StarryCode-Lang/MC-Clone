@@ -28,7 +28,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 const BANNER = `
@@ -211,7 +211,7 @@ const src = (f: string) => readFileSync(path.join(root, 'src', f), 'utf8');
 
 /* ==================== 2. 配方 ==================== */
 {
-  check(C.RECIPES.length === 469, `配方 469 条（第14波 444 + R83 +9，got ${C.RECIPES.length}）`);
+  check(C.RECIPES.length === 488, `配方 488 条（第14波 444 + R83 +9，got ${C.RECIPES.length}）`);
   const has = (out: number) => C.RECIPES.filter((r: { out: number }) => r.out === out);
   for (const id of [B.IT_SWORD_C, B.IT_PICK_C, B.IT_AXE_C, B.IT_SHOVEL_C, B.IT_HOE_C,
     B.IT_COPPER_HELMET, B.IT_COPPER_CHESTPLATE, B.IT_COPPER_LEGGINGS, B.IT_COPPER_BOOTS,
@@ -458,10 +458,10 @@ const src = (f: string) => readFileSync(path.join(root, 'src', f), 'utf8');
   check(models.includes("type === 'camel'") && models.includes("type === 'parrot'") && models.includes("type === 'ocelot'")
     && models.includes("type === 'mule'") && models.includes('applyHorseArmor') && models.includes('applyLlamaCarpet'),
     'mob_models：骡/骆驼/鹦鹉/豹猫模型 + 马铠/地毯外观');
-  check(save.includes('e.length === 15 || e.length === 18') && save.includes('flags2')
+  check(save.includes('e.length === 15 || e.length === 17 || e.length === 18 || e.length === 20') && save.includes('flags2')
     && save.includes('horseStats') && save.includes('applyHorseArmor') && save.includes('applyLlamaCarpet'),
     'mob_save：15/18 扩展行解析（属性/驯化/鞍/地毯/马铠）');
-  check(src('savedata.ts').includes('e.length <= 14') && src('savedata.ts').includes('15, 18'),
+  check(src('savedata.ts').includes('e.length <= 14') && src('savedata.ts').includes('15, 17, 18, 20'),
     'savedata：15/18 长度白名单 + 颜色槽仅 10–14 行');
   for (const id of ['IT_SWORD_C', 'IT_PICK_C', 'IT_AXE_C', 'IT_SHOVEL_C', 'IT_HOE_C',
     'IT_COPPER_HELMET', 'IT_COPPER_CHESTPLATE', 'IT_COPPER_LEGGINGS', 'IT_COPPER_BOOTS',

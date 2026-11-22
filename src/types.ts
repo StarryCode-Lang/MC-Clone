@@ -90,16 +90,18 @@ export type SerializedEffect = [id: string, amp: number, seconds: number];
  *  10 = 9 形状末尾追加 color（0..15，羊 16 色；仅 color ≠ 0 的实体使用，缺省 = 白色）；
  *  11/14 = 老式项圈色尾项（R41）；13 = 拴绳桩（+3 坐标）；15/18 = R86 扩展行
  *  （9 元素基础行 + 6 数字：马生命、马速×100、马跳×1000、马铠物品、flags2、项圈色；带拴绳桩时 18）。
+ *  17/20 = R90 命名行（15 列扩展行 + color + 行尾 name；20 为扩展行 + 拴绳桩 3 + color + name）。
  *  flags2 bit0 = 已装鞍；bit1-3 = 羊驼强度-1；bit4-7 = 地毯色序；bit8 = 有地毯；
  *  bit9-15 = 驯化 temper；bit16-22 = 驯化阈值。
- *  flags bit0 = 羊已剪毛（sheared），bit1 = 幼崽（baby）。旧档只有 6 / 8，7/9/10 是新增且不与旧格式冲突。 */
+ *  flags bit0 = 羊已剪毛（sheared），bit1 = 幼崽（baby），bit13 = 有名字（name）。旧档只有 6 / 8，
+ *  7/9/10 是新增且不与旧格式冲突。 */
 export type SerializedEntity =
   | [type: string, x: number, y: number, z: number, yaw: number, health: number]
   | [type: string, x: number, y: number, z: number, yaw: number, health: number, flags: number]
   | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number]
   | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number, flags: number]
   | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number, flags: number, color: number]
-  | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number, flags: number, color: number, ...tail: number[]];
+  | [type: string, x: number, y: number, z: number, yaw: number, health: number, homeX: number, homeZ: number, flags: number, color: number, ...tail: Array<number | string>];
 /** 流体流动层级快照：[x, y, z, level 1..MAX_SPREAD]。源方块（无流动记录）不入表。 */
 export type SerializedFluidCell = [x: number, y: number, z: number, level: number];
 
@@ -210,18 +212,6 @@ export type WorkerRequest =
   | { type: 'init'; seed: number; sea: number; fantasy: boolean }
   | { type: 'gen'; rid: number; cx: number; cz: number }
   | { type: 'mesh' | 'light'; rid: number; id: number; cx: number; cz: number; vers: number[]; my: number[]; data: (ArrayBuffer | null)[]; light: (ArrayBuffer | null)[]; ytop?: number };
-
-export interface WorkerResult {
-  type: 'ready' | 'initfail' | 'gen' | 'mesh' | 'light' | 'evict';
-  rid?: number;
-  id?: number;
-  cx?: number;
-  cz?: number;
-  fail?: boolean;
-  err?: string;
-}
-
-export type ChunkLifecycle = 'queued' | 'cache-loading' | 'generating' | 'lighting' | 'meshing' | 'ready' | 'released';
 
 /** computeTops 的最小输入，主线程 Chunk 与 worker 生成结果共用。
  *  第0波：方块数据 u16（区块存储扩位），topType/botType 同步 u16（ext 整格块 ID 可 >255）。 */

@@ -636,7 +636,6 @@ export function completeCommand(line: string): string | null {
 
 /* —— 命令条 UI（'/' 打开，Enter 执行，Esc 关闭；↑↓ 历史 R8-A D227）—— */
 let bar: HTMLInputElement | null = null;
-export function cmdBarOpen(): boolean { return !!bar && bar.style.display === 'block'; }
 const cmdHistory: string[] = [];
 let histIdx = -1; // -1 = 输入态（未在翻历史）
 /* —— R8-B D229 官方 Target selectors（单人近似）：@s/@p/@a 都解析为玩家本人（单人游戏语义
@@ -730,6 +729,3 @@ export function closeCmdBar(): void {
   if (bar) bar.style.display = 'none';
   bar?.blur();
 }
-
-/** 测试钩子：销毁命令条 DOM。 */
-export function resetCmdBar(): void { bar?.remove(); bar = null; }

@@ -87,14 +87,6 @@ export function updateChorus(dt: number): void {
   }
   cursor = (cursor + scanned) % n;
 }
-/** 诊断/契约端点：登记数与版本。 */
-export function chorusState() {
-  return { tracked: tracked.size, version, cursor };
-}
-/** 测试隔离：清空登记（不动世界数据）。 */
-export function resetChorusRuntime(): void {
-  tracked.clear(); mirror = []; version++; mirrorVersion = -1; cursor = 0; acc = 0;
-}
 /* redstone_ext.syncSweep 经 globalThis 钩子登记新花（避免 redstone_ext 直接 import 本模块：
  * 那会把 world→mesher→wasm 依赖拉进各轻量契约桩；main.ts 是唯一运行时导入方）。 */
 (globalThis as Record<string, unknown>).__mcNoteChorus = noteChorusFlower;

@@ -95,7 +95,7 @@ export function getChunk(cx: number, cz: number): Chunk {
     registerChunkExtCells(c); // 第0波：旁表增量登记（世界生成盖章直写旁表，不经 setBlock）
     applyChunkEdits(c); // 编辑记录幂等回放（同步路径与异步 cacheGet 路径同语义）
     computeTops(c);
-    registerChunkCrops(c.cx, c.cz, data); // 农业登记（世界生成/回放不走 setBlock）
+    registerChunkCrops(c.cx, c.cz, data, c.maxY); // 农业登记（世界生成/回放不走 setBlock）
   } else if (wasFreed) {
     // 数据曾被释放（远景内存管理）：优先快照，否则重新生成；再回放玩家编辑
     const snap = recentChunkData.get(snapKey(cx, cz));
@@ -104,7 +104,7 @@ export function getChunk(cx: number, cz: number): Chunk {
     registerChunkExtCells(c);
     applyChunkEdits(c);
     computeTops(c);
-    registerChunkCrops(c.cx, c.cz, c.data); // 重新登记（卸载期间被 tick 清除）
+    registerChunkCrops(c.cx, c.cz, c.data, c.maxY); // 重新登记（卸载期间被 tick 清除）
     c.dataFreed = false;
   }
   // 新生成/重建的区块若在远景带，标记其所在组需要重建（markFarDirty 自带近景过滤）
@@ -146,10 +146,29 @@ export function columnTops(cx: number, cz: number): Int16Array | null {
   const c = chunks.get(ckey(cx, cz));
   return c && c.tops ? c.tops : null;
 }
+/* —— getBlock 的同步重建边界 ——
+ * getBlock 是纯读接口，但过去每次未命中都会走 getChunk：数据已被远景内存管理释放的区块
+ * 会被读操作重新生成（噪声 + 结构盖章 + computeTops + 作物扫描，单块数毫秒），远处实体/登记
+ * 表的一次查询即可在渲染帧里触发链式重建。这里保留「从未生成过的坐标按需生成」的既有语义
+ * （自动测试与交互依赖任意坐标可读），只对「曾经存在、数据已释放」且远离玩家的区块返回 AIR：
+ * 玩家回到附近时由 updateChunks 的正常流送路径重建（core 区同步兜底不变）。 */
+let syncGenCx = 0, syncGenCz = 0, syncGenAnchored = false;
+const SYNC_REBUILD_RADIUS = 8; // 区块（128 格）
+/** 流送层每帧以玩家所在区块更新锚点；未设置时保持旧的全量按需生成语义。 */
+export function setSyncGenAnchor(cx: number, cz: number): void {
+  syncGenCx = cx; syncGenCz = cz; syncGenAnchored = true;
+}
 export function getBlock(x: number, y: number, z: number): number {
   if (y < 0) return BEDROCK;
   if (y >= H) return AIR;
-  const c = getChunk(x >> 4, z >> 4);
+  const cx = x >> 4, cz = z >> 4;
+  let c = chunks.get(ckey(cx, cz));
+  if (!c) {
+    c = getChunk(cx, cz); // 从未生成：保持按需生成（物理到达/自动测试同语义）
+  } else if (!c.data) {
+    if (syncGenAnchored && Math.max(Math.abs(cx - syncGenCx), Math.abs(cz - syncGenCz)) > SYNC_REBUILD_RADIUS) return AIR;
+    c = getChunk(cx, cz); // 数据已释放但玩家在附近：同步重建（物理兜底）
+  }
   const i = ((x & 15)) + ((z & 15)) * 16 + y * 256;
   const ex = c.ext;
   if (ex) { const e = ex.get(i); if (e !== undefined) return e; } // 非整格 ext 状态件（旁表，D463）

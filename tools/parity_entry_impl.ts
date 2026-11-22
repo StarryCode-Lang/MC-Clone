@@ -25,10 +25,13 @@ const regions: Region[] = [
   ziggurat ? { name: 'ziggurat', cx0: Math.floor(ziggurat.x / 16) - 16, cz0: Math.floor(ziggurat.z / 16) - 16, n: 32 } : null,
   continent ? { name: 'continent', cx0: Math.floor(continent.x / 16) - 16, cz0: Math.floor(continent.z / 16) - 16, n: 32 } : null,
 ].filter((region): region is Region => region !== null);
+// 分片模式（verify 5 路并行）：只计算指定区域；不带 PARITY_REGION 时全量（单跑语义不变）。
+const ONLY_REGION = String(process.env.PARITY_REGION || '');
+const selectedRegions = ONLY_REGION ? regions.filter((r) => r.name === ONLY_REGION) : regions;
 const results = { seed: process.env.PARITY_SEED || '1337', worldgenVersion: WORLDGEN_VERSION, spawn: SPAWN,
   centers: { crystal: crystal && { x: crystal.x, z: crystal.z }, citadel: citadel && { x: citadel.x, z: citadel.z },
     ziggurat: ziggurat && { x: ziggurat.x, z: ziggurat.z }, continent: continent && { x: continent.x, z: continent.z } }, regions: [] as RegionResult[] };
-for (const reg of regions) {
+for (const reg of selectedRegions) {
   let h = 0x811c9dc5, cols = 0;
   for (let cz = reg.cz0; cz < reg.cz0 + reg.n; cz++) for (let cx = reg.cx0; cx < reg.cx0 + reg.n; cx++) {
     const data = genChunkData(cx, cz);

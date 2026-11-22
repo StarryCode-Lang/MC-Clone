@@ -560,8 +560,10 @@ export const SOUL_SAND = 946, CRIMSON_NYLIUM = 947, WARPED_NYLIUM = 948;
  * 号段核对：949-962 空闲（R78 注释「946-950 空闲」顺延取 950-962（949 留空对齐偶数基址约定）；
  * 全量 grep src/test 无 950-962 方块/物品条目——atlas.ts 的 949 字面量为纹理噪声种子，
  * crops/fluid 的 4294967296 为位运算乘数，均非方块 ID）。
- * 图集 8×44=352 槽已被 R52 用尽——全部 tile 复用既有槽（换装模式，R48/R53/R59/R67/R78 先例）：
- *   陷阱箱子（950-957）：tile 复用箱子正面 31（带锁扣，四面对称——mesher 的双箱左右半贴图
+ * 图集：内容注册修复批（2026-11-22）已把这批从历史复用槽迁入空闲带 [534, 539]
+ * （陷阱箱 536 / 轻质测重板 537 / 重质测重板 538 / 干草块侧 534·顶 535；账本见
+ * test/contracts/atlas_capacity.ts 修复批追列与 alignment）：
+ *   陷阱箱子（950-957）：tile 536 专用（带锁扣，四面对称——mesher 的双箱左右半贴图
  *     特判只走 u8 数据区路径，ext 旁表出盒渲染拿不到世界上下文，边界记录）。
  *     官方 /w/Trapped_Chest：箱子 + 绊线钩 shapeless → 1；「inactive while not being accessed，
  *     but activates when accessed」，激活时 power = 访问玩家数（单人 = 15），并强充能下方
@@ -576,7 +578,7 @@ export const SOUL_SAND = 946, CRIMSON_NYLIUM = 947, WARPED_NYLIUM = 948;
  *     __mcWeightedPlateLevels 侧表 + analogLevelAt 注入线 BFS（探测器/目标方块 D613 通道同款）。
  *   干草块（962）：整格实心储方块；官方 /w/Hay_Block：9 小麦 3×3 → 1、1 → 9 小麦双向、
  *     「Falling onto a hay bale reduces the fall damage by 80%」（摔落伤害 ×0.2）；硬度 0.5。
- *     tile 复用小麦色羊毛 43（WOOL_YELLOW——干草块金黄近缘，项目无干草专属 tile）。
+ *     tile 534 干草块侧 / 535 干草块顶（项目专属程序化纹理，不再复用羊毛槽）。
  * 渲染：陷阱箱/测重板/干草块均走 redstone_ext.blockGeoFor 出盒（R40 粘液块整格同款；
  * 测重板为薄板盒体 y ∈ 0..0.0625，官方 1px 高，非实心不碰撞——同 u8 压力板「地面小件」语义）。 */
 export const TRAPPED_CHEST_BASE = 950;
@@ -714,6 +716,11 @@ export const canPath = (t: number): boolean => PATHABLE_SET.has(t);
  * 三形（同 R73 安山岩三形对无三形裸石的扩展口径，边界见 alignment R81 行）。
  * tile 全复用母块槽（零新槽）；母块本身在本波或此前已注册。 */
 export const GEO_TRIAD_BASE = 1024, GEO_TRIAD_END = 1080;
+/** 木板三形段（7 材质 × 楼梯/台阶/墙 = 21 块）：1702-1722。
+ *  号段核对：1700/1701 为第17波营火；1702-1799 空闲（第15波注释「1702-1899 留给后续」），
+ *  全库 rg 确认 1702-1722 无方块/物品条目。与石材段解耦为第二段，保持 1024-1080 既有
+ *  号段/契约不变；isGeoStair/Slab/Wall 统一走两段算术（O(1)）。 */
+export const WOOD_TRIAD_BASE = 1702, WOOD_TRIAD_END = 1722;
 /** 三形材质序（母块 ID，19 项）——契约遍历与配方表驱动共用。 */
 export const GEO_TRIAD_MATERIALS: readonly number[] = [
   DEEPSLATE, COBBLED_DEEPSLATE, POLISHED_DEEPSLATE, DEEPSLATE_BRICKS, DEEPSLATE_TILES,
@@ -723,14 +730,20 @@ export const GEO_TRIAD_MATERIALS: readonly number[] = [
 ];
 /** (材质序号, 形 0 楼梯/1 台阶/2 墙) → 三形 ID。 */
 export const geoTriadId = (matIdx: number, shape: number): number => GEO_TRIAD_BASE + matIdx * 3 + shape;
-/** R81 三形段任一（1024-1080）。 */
-export const isGeoTriad = (t: number): boolean => t >= GEO_TRIAD_BASE && t <= GEO_TRIAD_END;
-/** R81 三形段内楼梯（段算术 O(1)）。 */
-export const isGeoStair = (t: number): boolean => isGeoTriad(t) && (t - GEO_TRIAD_BASE) % 3 === 0;
-/** R81 三形段内台阶（半格顶面 0.5）。 */
-export const isGeoSlab = (t: number): boolean => isGeoTriad(t) && (t - GEO_TRIAD_BASE) % 3 === 1;
-/** R81 三形段内墙。 */
-export const isGeoWall = (t: number): boolean => isGeoTriad(t) && (t - GEO_TRIAD_BASE) % 3 === 2;
+/** 三形段形序号（0 楼梯 / 1 台阶 / 2 墙；石材段 + 木板段；-1 = 非三形）。 */
+const triadShapeOf = (t: number): number => {
+  if (t >= GEO_TRIAD_BASE && t <= GEO_TRIAD_END) return (t - GEO_TRIAD_BASE) % 3;
+  if (t >= WOOD_TRIAD_BASE && t <= WOOD_TRIAD_END) return (t - WOOD_TRIAD_BASE) % 3;
+  return -1;
+};
+/** 三形段任一（石材 1024-1080 + 木板 1702-1722）。 */
+export const isGeoTriad = (t: number): boolean => triadShapeOf(t) >= 0;
+/** 三形段内楼梯（段算术 O(1)）。 */
+export const isGeoStair = (t: number): boolean => triadShapeOf(t) === 0;
+/** 三形段内台阶（半格顶面 0.5）。 */
+export const isGeoSlab = (t: number): boolean => triadShapeOf(t) === 1;
+/** 三形段内墙。 */
+export const isGeoWall = (t: number): boolean => triadShapeOf(t) === 2;
 /** R81 三形全部 57 块（DECO_SHAPE_IDS 展开 + 契约遍历共用）。 */
 export const GEO_TRIAD_IDS: readonly number[] = (() => {
   const ids: number[] = [];
@@ -768,7 +781,7 @@ export const powderOfConcrete = (t: number): number => isConcrete(t) ? t - CONCR
  *   每族 3 块：原木 0 / 去皮原木 1 / 木板 2（1113-1130 连续段，(t-BASE)%3 算术判形 O(1)）。
  *   另：既有橡木/樱木的去皮原木（1131/1132）——斧头右键剥皮（interaction）全 8 种原木覆盖。
  *   不做树叶/树苗/树生成（无群系树更新，世界生成输出不变——WG 33 仅为珊瑚礁缓存口径）；
- *   木板不做三形（楼梯/台阶/墙留后续，与 R81 三形段解耦——段经济口径）。 */
+ *   木板三形（楼梯/台阶/墙）由本文件尾部 WOOD_TRIAD_MATERIALS 第二段 1702-1722 落地。 */
 export const WOOD_BASE = 1113;
 export const WOOD_FAMILIES: readonly { key: string; zh: string; en: string }[] = [
   { key: 'spruce', zh: '云杉', en: 'Spruce' },
@@ -805,6 +818,19 @@ export const logOfStripped = (t: number): number => {
 export const woodLogId = (fam: number): number => woodId(fam, 0);
 /** 六族木板 ID 序（配方/契约遍历用）。 */
 export const WOOD_PLANK_IDS: readonly number[] = WOOD_FAMILIES.map((_, f) => woodId(f, 2));
+/* —— 木板三形（ext 1702-1722）：橡木 + 六族木板 × 楼梯/台阶/墙 ——
+ * 官方木楼梯/木台阶存在；木墙官方无（同紫珀墙的项目「系列完整性」口径，边界记录）。
+ * id = WOOD_TRIAD_BASE + 材质序号*3 + 形（0 楼梯 / 1 台阶 / 2 墙）；材质序 = 橡木 + 六族。 */
+export const WOOD_TRIAD_MATERIALS: readonly number[] = [PLANKS, ...WOOD_PLANK_IDS];
+/** (材质序号, 形 0 楼梯/1 台阶/2 墙) → 木板三形 ID。 */
+export const woodTriadId = (matIdx: number, shape: number): number => WOOD_TRIAD_BASE + matIdx * 3 + shape;
+/** 木板三形全部 21 块（DECO_SHAPE_IDS 展开 + 契约遍历共用）。 */
+export const WOOD_TRIAD_IDS: readonly number[] = (() => {
+  const ids: number[] = [];
+  for (let m = 0; m < WOOD_TRIAD_MATERIALS.length; m++) for (let s = 0; s < 3; s++) ids.push(woodTriadId(m, s));
+  return ids;
+})();
+DECO_SHAPE_IDS.push(...WOOD_TRIAD_IDS); // 木板三形入装饰形状总表（EXT_SOLID/EXT_TOP_HEIGHTS 展开在其后）
 
 /* —— 染色系补全 —— */
 /* 染色玻璃板补 6 色（官方 16 色剩余：白/橙/青/淡蓝/紫/黑；R55 4 主色 + R61 6 色 + 本批 6 色 = 16 全）。
@@ -1312,8 +1338,8 @@ export const CRAFTER_IDS: readonly number[] = Array.from({ length: 8 }, (_, i) =
  * 官方 Spawner 为单一方块 + NBT 生物类型；本项目沿用既有「状态编码进 ID」口径
  * （熔炉朝向/床色/作物阶段先例）拆成 5 个类型 ID，状态随方块数据持久化，零运行时侧表：
  *   2003 僵尸 / 2004 骷髅 / 2005 蜘蛛 / 2006 洞穴蜘蛛 / 2007 蠹虫。
- * 整格实心（OPAQUE/SOLID），渲染走区块网格主通道（复用铁栏杆 tile 93 的笼状金属面，
- * 不占新图集槽位——第14波已占用 [609, 688]，账本见 alignment）。
+ * 整格实心（OPAQUE/SOLID），渲染走区块网格主通道（专用笼状 tile 539——内容注册修复批
+ * 由铁栏杆 93 复用槽迁出，账本见 atlas_capacity/alignment）。
  * 自然放置：地牢中心（僵尸/骷髅/蜘蛛按位置哈希）、废弃矿井中心（洞穴蜘蛛）、
  * 要塞东臂壁龛（蠹虫），见 extworldgen.stampStructureSpawners。
  * R83 追加 2047 烈焰人刷怪笼（下界要塞核心，官方 Blaze Spawner 项目口径）。 */
@@ -1468,9 +1494,15 @@ export function wireShapeBandOf(t: number): number {
   if (lv <= 0) return 0;
   return 1 + Math.min(3, (lv - 1) >> 2);
 }
+/** 红石线强度 → 形状贴图基址（该亮度档 mask 0 的 tile；BLOCKS 注册与 mesher 共用）。
+ *  这是「ID → 亮度档 → 贴图基址」的唯一实现：blocks.ts 把结果写进 BLOCKS[t].tiles[1]，
+ *  kernel.ts 经 UVT 表传给 wasm，rust/mcvoxel/src/mesher.rs 只加邻接掩码，不再复制档位映射。 */
+export function wireShapeBaseTile(t: number): number {
+  return WIRE_SHAPE_TILE_BASE + wireShapeBandOf(t) * 16;
+}
 /** (线 ID, 邻接掩码) → 图集 tile（形状贴图；越界掩码按 0 处理）。 */
 export function wireShapeTile(t: number, mask: number): number {
-  return WIRE_SHAPE_TILE_BASE + wireShapeBandOf(t) * 16 + (mask & 15);
+  return wireShapeBaseTile(t) + (mask & 15);
 }
 
 /* ============================================================
@@ -1671,7 +1703,7 @@ export const EXT_GRID_IDS: readonly number[] = [
   // 铜灯亮态亮度 15 必须走数据区（旁表不参与 wasm 光照 BFS，同 R85 发光浆果先例）。
   ...COPPER_GRID_IDS,
   ...CRAFTER_IDS,
-  ...SPAWNER_IDS, // 第10波：刷怪笼 5 型整格（数据区主通道；渲染复用铁栏杆 tile 93）
+  ...SPAWNER_IDS, // 第10波：刷怪笼 5 型整格（数据区主通道；专用笼状 tile 539）
   ...NETHER_R83_GRID_IDS, // R83：下界砖族/矿石/灵魂土/哭泣黑曜石/鎏金黑石/重生锚/灵魂灯笼/菌柄/玄武岩/岩浆块/烈焰刷怪笼
   SOUL_FIRE, CRIMSON_FUNGUS, WARPED_FUNGUS, TWISTING_VINES, WEEPING_VINES,
   NETHER_SPROUTS, CRIMSON_ROOTS, WARPED_ROOTS,
@@ -1802,6 +1834,7 @@ export const EXT_TOP_HEIGHTS: ReadonlyMap<number, number> = new Map([
   [SLAB_ANDESITE, 0.5], [SLAB_DIORITE, 0.5], [SLAB_GRANITE, 0.5], // R73 石材台阶半格（931/934/937）
   [SLAB_TILE, 0.5], [SLAB_PRISMARINE, 0.5], // R77 瓷砖/海晶石台阶半格（940/943，同 R59/R73 口径）
   ...GEO_TRIAD_IDS.filter(isGeoSlab).map(t => [t, 0.5] as const), // R81 三形段台阶半格 ×19（(t-1024)%3===1）
+  ...WOOD_TRIAD_IDS.filter(isGeoSlab).map(t => [t, 0.5] as const), // 木板三形台阶半格 ×7（1702 段 %3===1）
   [NETHER_BRICK_SLAB, 0.5], // R83 下界砖台阶半格（EXT_SOLID 收录；渲染同三形台阶口径）
   [DIRT_PATH, DIRT_PATH_TOP], // R81 土径：官方顶面 15/16 = 0.9375（玩家碰撞，渲染整格近似）
   ...Array.from({ length: CAKE_SLICES }, (_, i) => [CAKE_BLOCK_BASE + i, CAKE_TOP_HEIGHT] as const), // R85 蛋糕半格

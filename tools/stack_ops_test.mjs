@@ -12,7 +12,7 @@ globalThis.location = new URL('http://localhost/?seed=1337');
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 globalThis.window = globalThis;
 ` });
-const output = path.resolve('node_modules/.tmp/stack-ops.mjs');
+const output = path.resolve(`node_modules/.tmp/stack-ops.${process.pid}.mjs`);
 await mkdir(path.dirname(output), { recursive: true });
 await writeFile(output, result.output[0].code);
 await built.close();

@@ -513,8 +513,3 @@ export function restorePaintings(obj: unknown): void {
 export function paintingStats() {
   return { count: paintings.length, meshes: meshOf.size, pooled: meshPool.length };
 }
-
-/** 测试钩子：清空运行时（读档前/用例之间）。 */
-export function resetPaintings(): void {
-  for (const p of [...paintings]) { paintings.splice(paintings.indexOf(p), 1); releaseMesh(p); }
-}

@@ -141,14 +141,6 @@ export function unequipArmor(slot: number): ItemStack | null {
 export function setArmorSlots(list: Array<ItemStack | null>): void {
   for (let i = 0; i < ARMOR_SLOT_COUNT; i++) armorSlots[i] = list[i] ?? null;
 }
-/** 测试钩子：当前装备摘要。 */
-export function armorState() {
-  return {
-    slots: armorSlots.map(s => (s ? { type: s.type, dur: s.dur } : null)),
-    points: armorPoints(),
-    toughness: armorToughness(),
-  };
-}
 
 /** 第9波：海龟壳是否戴在头盔槽（官方 Turtle Shell：入水获得 10s 水下呼吸）。 */
 export const turtleShellEquipped = (): boolean => armorSlots[0]?.type === IT_TURTLE_SHELL;

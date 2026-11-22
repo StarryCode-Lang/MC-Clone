@@ -66,5 +66,3 @@ function spawnAround(cx: number, cy: number, cz: number, type: string): boolean 
   }
   return false;
 }
-/** 测试隔离：节拍指针复位（登记表由 resetSpawnerRegistry 清空）。 */
-export function resetSpawnerRuntime(): void { spawnerAcc = 0; spawnerCursor = 0; }

@@ -55,11 +55,6 @@ export function brushOnce(x: number, y: number, z: number, random?: () => number
   return { progress: n / BRUSH_STEPS, done: false, loot: [] };
 }
 
-/** 方块被移除/替换时清理残留进度（非必需的正确性守卫，避免坐标复用串进度）。 */
-export function clearBrushProgress(x: number, y: number, z: number): void {
-  progress.delete(keyOf(x, y, z));
-}
-
 /** 测试钩子：清空全部进度。 */
 export function resetArchaeology(): void { progress.clear(); }
 /** 测试钩子：当前登记数。 */

@@ -79,8 +79,6 @@ export function cagedPillarIndices(seed: number): readonly number[] {
 ============================================================ */
 /** 折跃门到主岛中心的半径（官方岛缘 ~96 格）。 */
 export const END_GATEWAY_RADIUS = 96;
-/** 站入折跃门的切换时长（与末地门体一致）。 */
-export const END_GATEWAY_STAND_SECONDS = 1.5;
 /** 折跃门角度（确定性；与黑曜石柱/末地城错开）。返回弧度。 */
 export function endGatewayAngle(seed: number): number {
   let h = (seed ^ 0x51d3) >>> 0;
@@ -93,8 +91,6 @@ export function endGatewaySite(seed: number): { x: number; z: number } {
   const ang = endGatewayAngle(seed);
   return { x: Math.round(Math.cos(ang) * END_GATEWAY_RADIUS), z: Math.round(Math.sin(ang) * END_GATEWAY_RADIUS) };
 }
-/** 外岛回程门相对落点的偏移（回程门放在落点旁 3 格，避免同格循环触发）。 */
-export const END_GATEWAY_RETURN_OFFSET = 3;
 
 /* ============================================================
    3. 末影之眼投掷
@@ -103,8 +99,6 @@ export const END_GATEWAY_RETURN_OFFSET = 3;
 export const EYE_SPEED = 9, EYE_HOVER_SECONDS = 1.35;
 /** 落地破碎概率（官方 20%）。 */
 export const EYE_BREAK_CHANCE = 0.2;
-/** 目光方向与「玩家→目标」方向单位点积阈值（≈ 10° 锥角）。 */
-export const EYE_SEEK_MAX_DEG = 10;
 
 /* ============================================================
    4. 紫颂花与紫颂植株生长
@@ -171,17 +165,3 @@ export function endermanCarryColor(t: number): number {
     default: return 0x8a8a8a;
   }
 }
-
-/* ============================================================
-   6. 杂项端点（契约直测）
-============================================================ */
-/** 末地烛亮度（官方 /w/End_Rod 14）与末影箱亮度（官方 /w/Ender_Chest 7）。 */
-export const END_ROD_LIGHT = 14, ENDER_CHEST_LIGHT = 7;
-/** 末影箱共享槽位数（27 = 单箱；官方末影箱同尺寸）。 */
-export const ENDER_CHEST_SLOTS = 27;
-/** 末地船战利品：鞘翅必给 1（官方末地船物品展示框内的鞘翅，项目简化为船舱宝箱）。 */
-export const END_SHIP_ELYTRA_COUNT = 1;
-/** 终末之池池面高度兜底（heightAt(0,0) 不可用时）。 */
-export const END_POOL_FALLBACK_Y = 64;
-/** 末地折跃门传送落点相对外岛中心的最大偏移（避免落在岛缘虚空）。 */
-export const END_GATEWAY_DEST_JITTER = 6;

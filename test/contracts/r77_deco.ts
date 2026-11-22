@@ -40,7 +40,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 const BANNER = `
@@ -312,8 +312,8 @@ check(m?.recipe === tileStair[0] && m.out.type === BT.STAIRS_TILE && m.out.count
 // 边界：海晶石三形无配方（无海晶碎片/母块，创造直取——R54 旗帜先例）
 check(RECIPES.filter(r => r.out >= 942 && r.out <= 944).length === 0,
   '海晶石三形（942-944）无配方（官方母块 4 海晶碎片→1，项目无材料链——创造直取边界）');
-check(RECIPES.length === 469,
-  `配方计数 469 与 crafting_grid.ts 权威断言一致（444 + R83 +9）`);
+check(RECIPES.length === 488,
+  `配方计数 488 与 crafting_grid.ts 权威断言一致（444 + R83 +9）`);
 
 /* ===== 6. 创造库收录（源码级断言：creative.ts 顶层 DOM 依赖重，不入 bundle） ===== */
 const creativeSrc = readFileSync(path.join(root, 'src', 'creative.ts'), 'utf8');

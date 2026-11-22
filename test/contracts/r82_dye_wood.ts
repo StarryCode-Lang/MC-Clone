@@ -28,8 +28,9 @@
  *      计数 366 与 crafting_grid.ts 权威断言一致。
  *   9. 挖掘链：混凝土/珊瑚块镐采集（canHarvest 无镐 false）、粉末铲加速、木材族/去皮/南瓜灯斧加速。
  *  10. 世界生成（真实 genChunkData + stampWorldgenExt，seed 1337）：珊瑚礁确定性中心
- *      （96 格 18% 门控、深水海底守卫）、WATER 守卫铺设珊瑚块/株/扇入 ext 旁表、幂等重放
- *      零变化；fluid.hardenConcreteAround（桩 world）固化行为端点。
+ *      （96 格 18% 门控、深水海底守卫）、WATER 守卫铺设——珊瑚块走 EXT_GRID 数据区主通道
+ *      （与玩家放置同 ID 单实现），珊瑚株/扇走 ext 旁表；幂等重放零变化；
+ *      fluid.hardenConcreteAround（桩 world）固化行为端点。
  *  10b. 放置/交互接线（源码级断言——interaction import 链过重不入 bundle，同 creative 口径）：
  *      海绵吸水/粉末固化/珊瑚失活/剪南瓜/斧去皮/染色床放置 + fluid 水扩散两路径固化。
  *  11. 创造库收录（源码级断言）：CREATIVE_ITEMS 总表 + building/deco/nature 分类页含 R82 全部新块。
@@ -45,7 +46,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 const entryPath = path.join(tmpDir, 'r82_dye_wood_entry.ts');
@@ -321,7 +322,7 @@ check(BT.EM[BT.JACK_O_LANTERN] === 15 && BT.EM[BT.CANDLE_DYE_BASE] === 3,
 }
 
 /* ===== 8. 配方 ===== */
-check(RECIPES.length === 469, `配方计数 469 与 crafting_grid.ts 权威断言一致（468 = 第14波 444 + R83 下界深化 +9）`);
+check(RECIPES.length === 488, `配方计数 488 与 crafting_grid.ts 权威断言一致（468 = 第14波 444 + R83 下界深化 +9）`);
 {
   // 混凝土粉末：4 沙 + 4 砂砾 + 染料 → 8（官方 /w/Concrete_Powder shapeless）
   const sand = BT.SAND, gravel = BT.GRAVEL;
@@ -383,23 +384,36 @@ setWorldGenContext(1337, false);
     check(heightAt(reef.x, reef.z) < SEA - 4, '珊瑚礁中心守卫：深水海底（heightAt < SEA-4）');
     const c = { cx: reef.x >> 4, cz: reef.z >> 4, data: genChunkData(reef.x >> 4, reef.z >> 4) } as never as { cx: number; cz: number; data: Uint16Array; ext?: Map<number, number> };
     stampWorldgenExt(c);
-    check(!!c.ext && c.ext.size > 0, `珊瑚礁落格 ext 旁表非空（${c.ext ? c.ext.size : 0} 条）`);
-    let coralCount = 0, badCell = 0;
-    for (const [, t] of c.ext?.entries() ?? []) {
-      if (BT.isCoralAny(t)) coralCount++;
-      else continue;
+    check(!!c.ext && c.ext.size > 0, `珊瑚礁株/扇 ext 旁表非空（${c.ext ? c.ext.size : 0} 条）`);
+    // 珊瑚块 5 型必须是 EXT_GRID 整格成员（自然/玩家放置共用数据区通道）
+    check(Array.from({ length: 5 }, (_, t) => BT.coralId(t, 0)).every(id => BT.EXT_GRID.has(id)),
+      '珊瑚块 5 型 ∈ EXT_GRID（自然生成与玩家放置单几何/存储路径）');
+    let coralBlocks = 0, coralPlants = 0, dualPath = 0, badCell = 0;
+    for (const t of c.data) {
+      if (BT.isCoralBlock(t)) coralBlocks++;
+      else if (BT.isCoralAny(t)) dualPath++; // 数据区只允许整格珊瑚块
     }
-    check(coralCount > 0, `珊瑚礁含珊瑚方块（${coralCount} 条珊瑚 ID）`);
     for (const [i, t] of c.ext?.entries() ?? []) {
       if (!BT.isCoralAny(t)) continue;
+      if (BT.isCoralBlock(t)) dualPath++; // 整格块不得再走旁表（双路径违规）
+      else coralPlants++;
       const y = (i / 256) | 0;
       if (y < 1 || y >= 255 || c.data[i] !== BT.AIR) badCell++;
     }
-    check(badCell === 0, '珊瑚格 data 区全为 AIR（setExt 旁表通道——genChunkData 指纹零漂移）');
-    // 幂等重放
-    const extSnapshot = JSON.stringify([...(c.ext?.entries() ?? [])]);
+    check(coralBlocks > 0, `珊瑚块落数据区主通道（${coralBlocks} 格珊瑚块 ID）`);
+    check(coralPlants > 0, `珊瑚礁含珊瑚株/扇（${coralPlants} 条旁表 ID）`);
+    check(dualPath === 0, '珊瑚通道单一：整格块只在数据区、株/扇只在旁表');
+    check(badCell === 0, '珊瑚株/扇旁表格 data 区为 AIR（非整格件旁表通道）');
+    // 幂等重放：旁表 + 数据区珊瑚格均零变化
+    const snapshot = (): string => {
+      const ext = JSON.stringify([...(c.ext?.entries() ?? [])]);
+      const cells: number[] = [];
+      for (let i = 0; i < c.data.length; i++) if (BT.isCoralAny(c.data[i])) cells.push(i, c.data[i]);
+      return ext + '|' + JSON.stringify(cells);
+    };
+    const snap0 = snapshot();
     stampWorldgenExt(c);
-    check(JSON.stringify([...(c.ext?.entries() ?? [])]) === extSnapshot, '珊瑚礁幂等重放零变化');
+    check(snapshot() === snap0, '珊瑚礁幂等重放零变化（旁表 + 数据区）');
     // 未注册带 ext 的 chunk 无珊瑚旁表（浅水 chunk 守卫）
     const land = { cx: reef.x >> 4, cz: reef.z >> 4, data: genChunkData(reef.x >> 4, reef.z >> 4) } as never as { cx: number; cz: number; data: Uint16Array; ext?: Map<number, number> };
     void land; void rx0; void rz0;

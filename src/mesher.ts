@@ -12,7 +12,7 @@ import { waterHeightAt, waterCornerHeight, reconstructFlowLevels } from './fluid
 import { hash2 } from './noise';
 import { tileUV } from './atlas';
 import { quadTileOrigins } from './tileuv';
-import { applyChunkEdits, chunkEdits, chunks, ckey, ckeyDecode, dirtyMeshes, flushDirtyMeshes, getBlock, getChunk, registerChunkExtCells } from './world';
+import { applyChunkEdits, chunkEdits, chunks, ckey, ckeyDecode, dirtyMeshes, flushDirtyMeshes, getBlock, getChunk, registerChunkExtCells, setSyncGenAnchor } from './world';
 import { stampWorldgenExt } from './extworldgen';
 import { extCellUnregisterChunk } from './ext_registry'; // 第0波：区块卸载 → ext 登记批量注销（渲染对账与批释放由各消费者自愈）
 import { unregisterChunkSpawners } from './spawner_registry'; // 第10波：刷怪笼登记随区块数据释放/卸载注销
@@ -711,6 +711,7 @@ export function streamPerfSnapshot() {
 }
 export function updateChunks(budgetMs: number, maxN: number) {
   const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
+  setSyncGenAnchor(pcx, pcz); // getBlock 远距离读不再同步重建已释放区块（见 world.ts）
   const pcKey = pcx + ',' + pcz;
   let queue = pending;
   if (!queue || pcKey !== lastPC) { const _tR = PROF_NOW(); queue = refreshPending(pcx, pcz); streamPerf.refreshPending += PROF_NOW() - _tR; _setLastPC(pcKey); }
@@ -819,7 +820,7 @@ export function updateChunks(budgetMs: number, maxN: number) {
       const c = chunks.get(ckey(cx, cz));
       if (c && c.data !== null) {
         if (!c.farColumns) c.farColumns = encodeFarColumns(c.data, c.maxY);
-        cachePut(cx, cz, c.data); c.data = null;
+        cachePut(cx, cz, c.data, c.maxY); c.data = null;
         unregisterChunkSpawners(cx, cz); // 第10波：数据释放 → 刷怪笼登记注销（重载时 stamp/edits 重放）
         geologyUnregisterChunk(cx, cz); // 第15波：生长件登记注销（重载时 stamp/edits 重放）
         fireUnregisterChunk(cx, cz); // 第17波：火焰计时注销（重载后由引燃重新登记）

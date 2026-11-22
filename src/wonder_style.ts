@@ -248,20 +248,3 @@ export function icicles(ctx: StyleCtx, x: number, z: number, y: number, r0: numb
     for (let dy = 1; dy <= len; dy++) ctx.set(x + dx, ctx.capY(y - dy), z + dz, dy === len && rng() < 0.3 ? glow : t, false);
   }
 }
-
-/* ============ 通用装饰包：给既有 stamp 一站式风格化（cornice + lamp + pinnacles + shards + mosaic） ============ */
-export function decorateWonder(
-  ctx: StyleCtx, x: number, z: number, baseY: number, half: number,
-  st: WonderStyle, opts: { shards?: [number, number][]; round?: boolean; lampStep?: number } = {},
-): void {
-  if (opts.round) {
-    corniceRound(ctx, x, baseY, z, half, st.trim, st.secondary);
-    mosaicBandRound(ctx, x, baseY + 1, z, half, st);
-  } else {
-    cornice(ctx, x, baseY, z, half, st.trim, st.secondary);
-    mosaicBand(ctx, x, baseY + 1, z, half, st);
-  }
-  lampBand(ctx, x, baseY + 2, z, half, st.lamp, st.main, opts.lampStep ?? 9);
-  pinnacles(ctx, x, z, baseY + 3, half, 5, 2, st, ctx.rng);
-  for (const [dy, rr] of opts.shards ?? []) floatShards(ctx, x, baseY + dy, z, rr, 10, st.main, st.lamp, ctx.rng);
-}

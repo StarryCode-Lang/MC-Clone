@@ -267,8 +267,6 @@ function leatherBootsEquipped(): boolean {
   const b = armorSlots[3];
   return !!b && b.type === IT_LEATHER_BOOTS;
 }
-/** 测试钩子：清空细雪/虚空计时。 */
-export function resetEnvironmentalTimers(): void { powderT = 0; powderHurtT = 0; voidT = 0; biomeAchvT = 0; contactT = 0; }
 /** 难度生存 tick：每帧由 updateStatusUI 驱动（dt 由调用方测量；契约测试直接注入精确 dt）。
  *  和平档：饥饿值立刻回满 20、饱和度抬回 ≥ 5（官方 "always remains at the maximum"）——
  *  既有回复路径（饥饿 20 且饱和度 > 0 → 每 0.5s 回 1 HP）由此获得官方和平档的快速回血，

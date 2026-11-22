@@ -106,15 +106,33 @@ function probe(exe, timeout = 12000) {
 }
 
 let cached = null;
-/** 探测并返回第一个真正可启动的浏览器（结果进程内缓存）。 */
+/** 探测并返回第一个真正可启动的浏览器（结果进程内缓存 + 7 天磁盘缓存）。
+ *  磁盘缓存避免每次 verify 都真跑一次 `--dump-dom about:blank` 探测（实测 ~0.5-1s）。
+ *  缓存只按 cwd 隔离；可执行文件消失/过期会重新探测。 */
 export async function resolveSpawnableBrowser() {
   if (cached) return cached;
+  const cacheFile = path.join(os.tmpdir(), `mc-browser-path-${projectKey()}.json`);
+  try {
+    const c = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+    if (c && c.exe && Date.now() - c.at < 7 * 24 * 60 * 60 * 1000 && exists(c.exe)) {
+      cached = c.exe;
+      return cached;
+    }
+  } catch { /* 无缓存 */ }
   const list = browserCandidates();
   for (const exe of list) {
     if (await probe(exe)) {
       cached = exe;
+      try { fs.writeFileSync(cacheFile, JSON.stringify({ exe, at: Date.now() })); } catch { /* 忽略 */ }
       return exe;
     }
   }
   throw new Error(`没有可启动的浏览器（候选 ${list.length} 个均失败）—— 用 CHROME_PATH 指定后重试`);
+}
+
+function projectKey() {
+  let h = 5381;
+  const s = process.cwd();
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return h.toString(16);
 }

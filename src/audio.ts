@@ -531,10 +531,6 @@ export function scheduleThunder(dist: number): void {
 const CAVE_AMBIENCE_MIN = 25; // 播放间隔下限（秒）
 const CAVE_AMBIENCE_MAX = 60; // 播放间隔上限（秒）
 let caveAmbienceTimer = CAVE_AMBIENCE_MIN + Math.random() * (CAVE_AMBIENCE_MAX - CAVE_AMBIENCE_MIN);
-/** 测试钩子：重置洞穴氛围计时（回到一个全新的随机间隔）。 */
-export function resetCaveAmbience(): void {
-  caveAmbienceTimer = CAVE_AMBIENCE_MIN + Math.random() * (CAVE_AMBIENCE_MAX - CAVE_AMBIENCE_MIN);
-}
 /** 单次洞穴氛围：低通噪声垫底 + 随机音高的低频长音下滑衰减（官方为随机采样组，此处程序化近似；音量刻意压低）。 */
 function playCaveAmbientSound() {
   const base = 90 + Math.random() * 130; // 随机基频 ~90..220Hz

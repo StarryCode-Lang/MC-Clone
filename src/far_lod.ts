@@ -8,7 +8,7 @@ import { scene } from './render';
 import { player } from './player';
 import { matTerrain, matWater } from './mesher_materials';
 import type { Chunk } from './chunktypes';
-import { encodeFarColumns, exposedIntervals, mergeSurfaceRects, type SurfaceRect } from './far_columns';
+import { encodeFarColumns, exposedIntervalsInto, mergeSurfaceRects, type FarColumns, type SurfaceRect } from './far_columns';
 import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
 
 export const FAR_GROUP = 8;
@@ -18,6 +18,7 @@ export interface FarGroup {
   wmesh: THREE.Mesh | null;
   tier: number;
   dirty: boolean;
+  dirtyAt?: number; // 首次标脏时间：已有网格的组去抖重建，避免每个成员到达都整组重算
   hasFar: boolean;
   gx: number;
   gz: number;
@@ -47,9 +48,13 @@ function markFarDirty(cx: number, cz: number) {
   // 纯近景区块无需创建远景组；从远景回到近景时已有组仍必须标脏，
   // 从近景跨到远景时 lodFar=true，会按需创建组。
   if (!g && !c?.lodFar) return;
-  if (!g) { g = { mesh: null, wmesh: null, tier: -1, dirty: true, hasFar: false, gx: cx >> 3, gz: cz >> 3 }; groups.set(k, g); }
+  if (!g) { g = { mesh: null, wmesh: null, tier: -1, dirty: true, dirtyAt: performance.now(), hasFar: false, gx: cx >> 3, gz: cz >> 3 }; groups.set(k, g); }
+  if (!g.dirty) g.dirtyAt = performance.now();
   g.dirty = true;
 }
+/* 已有网格的远景组去抖：区块流送期间每个成员到达都会整组重算（8×8 列 + 共面合并），
+ * 而旧网格在重建完成前始终可见，重复重建只会白烧主线程。首次建组仍然立即执行。 */
+const FAR_REBUILD_DEBOUNCE_MS = 300;
 // 全部高度层参与表面构建；简化仅合并共面面片，不再跳过空间采样点。
 function* buildFarGroup(g: FarGroup): Generator<void> {
   const originX = g.gx * FAR_GROUP * 16, originZ = g.gz * FAR_GROUP * 16;
@@ -77,15 +82,17 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
     if (c?.data && !c.farColumns) c.farColumns = encodeFarColumns(c.data, c.maxY);
     return c?.farColumns;
   }
-  const faces = new Map<string, { t: number; face: number; plane: number; light: number; rects: SurfaceRect[] }>();
+  // 数值键：每个面片原先是字符串拼接（t,face,plane），单组构建数千次分配 + 字符串哈希。
+  const faces = new Map<number, { t: number; face: number; plane: number; light: number; rects: SurfaceRect[] }>();
   function quad(vertices: number[], t: number, face: number, light: number) {
     const axis = face < 2 ? 0 : face < 4 ? 1 : 2;
     const uAxis = axis === 0 ? 2 : 0, vAxis = axis === 1 ? 2 : 1;
-    const us = [0,3,6,9].map(i => vertices[i+uAxis]), vs = [0,3,6,9].map(i => vertices[i+vAxis]);
-    const plane = vertices[axis], key = t + ',' + face + ',' + plane;
+    const u0 = vertices[uAxis], u1 = vertices[3 + uAxis], u2 = vertices[6 + uAxis], u3 = vertices[9 + uAxis];
+    const v0 = vertices[vAxis], v1 = vertices[3 + vAxis], v2 = vertices[6 + vAxis], v3 = vertices[9 + vAxis];
+    const plane = vertices[axis], key = (t * 6 + face) * 512 + plane;
     let bucket = faces.get(key);
     if (!bucket) { bucket = {t,face,plane,light,rects:[]}; faces.set(key,bucket); }
-    bucket.rects.push([Math.min(...us),Math.min(...vs),Math.max(...us),Math.max(...vs)]);
+    bucket.rects.push([Math.min(u0,u1,u2,u3), Math.min(v0,v1,v2,v3), Math.max(u0,u1,u2,u3), Math.max(v0,v1,v2,v3)]);
   }
   const origins: number[] = [], worigins: number[] = [];
   function emit(vertices: number[], t: number, face: number, light: number) {
@@ -94,17 +101,34 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
     const bl = water ? wblockl : blockl, u = water ? wuv : uv, idx = water ? wind : ind;
     const vi = p.length / 3;
     p.push(...vertices);
-    for (let i = 0; i < 4; i++) { sh.push(light); sl.push(1); bl.push(0); }
+    /* 画质：侧壁接触阴影（接近近景网格的逐顶点 AO）。远景组侧壁此前是全高恒定
+     * shade，巨型崖壁/城墙看起来像一块平色板；按顶点高度给 0.82→1.0 的柔和渐变，
+     * 谷底与墙脚有体积感，且不改变贴图/光照语义（仍乘同一 sky/torch 光照项）。 */
+    if (!water && (face === 0 || face === 1 || face === 4 || face === 5)) {
+      const y0 = vertices[1], y1 = vertices[4], y2 = vertices[7], y3 = vertices[10];
+      const yMin = Math.min(y0, y1, y2, y3), yMax = Math.max(y0, y1, y2, y3);
+      const inv = yMax > yMin ? 1 / (yMax - yMin) : 0;
+      sh.push(light * (0.82 + 0.18 * (y0 - yMin) * inv), light * (0.82 + 0.18 * (y1 - yMin) * inv),
+        light * (0.82 + 0.18 * (y2 - yMin) * inv), light * (0.82 + 0.18 * (y3 - yMin) * inv));
+    } else for (let i = 0; i < 4; i++) sh.push(light);
+    for (let i = 0; i < 4; i++) { sl.push(1); bl.push(0); }
     const tile = BLOCKS[t].tiles[face], tx = tile % ATLAS_COLS, ty = (ATLAS_ROWS - 1) - Math.floor(tile / ATLAS_COLS);
     const o = water ? worigins : origins;
     for (let i = 0; i < 4; i++) o.push(tx,ty);
-    const width = Math.hypot(vertices[3]-vertices[0], vertices[4]-vertices[1], vertices[5]-vertices[2]);
-    const height = Math.hypot(vertices[9]-vertices[0], vertices[10]-vertices[1], vertices[11]-vertices[2]);
+    const dwx = vertices[3] - vertices[0], dwy = vertices[4] - vertices[1], dwz = vertices[5] - vertices[2];
+    const dhx = vertices[9] - vertices[0], dhy = vertices[10] - vertices[1], dhz = vertices[11] - vertices[2];
+    const width = Math.sqrt(dwx * dwx + dwy * dwy + dwz * dwz);
+    const height = Math.sqrt(dhx * dhx + dhy * dhy + dhz * dhz);
     u.push(0,0,width,0,width,height,0,height);
     idx.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
   }
   // Every column and every occupied interval contributes. Horizontal point
   // sampling discards thin walls; a single height pair discards lower floors.
+  // 复用四邻查询缓冲：此前每列都新建 array + 4 个对象（单组构建上万次分配）。
+  const NB_DX = [1, -1, 0, 0], NB_DZ = [0, 0, 1, -1];
+  const nbCol: Array<FarColumns | undefined> = [undefined, undefined, undefined, undefined];
+  const nbIdx = [0, 0, 0, 0];
+  const spanScratch: number[] = [];
   for (let lz = 0; lz < FAR_GROUP; lz++) for (let lx = 0; lx < FAR_GROUP; lx++) {
     const cx = g.gx * FAR_GROUP + lx, cz = g.gz * FAR_GROUP + lz;
     const c = chunks.get(ckey(cx, cz));
@@ -116,10 +140,11 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
       const i = x + z * 16, wx = cx * 16 + x, wz = cz * 16 + z;
       const X = wx - originX, Z = wz - originZ;
       const jit = 0.97;
-      const neighbors = [[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dz]) => ({
-        dx, dz, col: columns((wx + dx) >> 4, (wz + dz) >> 4),
-        i: ((wx + dx) & 15) + ((wz + dz) & 15) * 16,
-      }));
+      for (let n = 0; n < 4; n++) {
+        const nx = wx + NB_DX[n], nz = wz + NB_DZ[n];
+        nbCol[n] = columns(nx >> 4, nz >> 4);
+        nbIdx[n] = ((nx & 15) + ((nz & 15) << 4));
+      }
       for (let r = col.offsets[i]; r < col.offsets[i + 1]; r += 4) {
         const lo = col.runs[r], hi = col.runs[r + 1], bt = col.runs[r + 2], t = col.runs[r + 3];
         const topY = t === WATER ? hi - 0.125 : hi;
@@ -127,13 +152,13 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
         const prev = r > col.offsets[i] ? col.runs[r - 3] : -1;
         if (next !== hi) quad([X,topY,Z, X,topY,Z+1, X+1,topY,Z+1, X+1,topY,Z], t, 2, jit);
         if (lo > 0 && prev !== lo) quad([X,lo,Z, X+1,lo,Z, X+1,lo,Z+1, X,lo,Z+1], bt, 3, jit * .5);
-        for (const n of neighbors) {
-          const spans = exposedIntervals(lo, hi, n.col, n.i);
-          for (let j = 0; j < spans.length; j += 2) {
-            const a = spans[j], b = spans[j+1];
-            if (n.dx === 1) quad([X+1,a,Z+1, X+1,a,Z, X+1,b,Z, X+1,b,Z+1],t,0,jit*.6);
-            else if (n.dx === -1) quad([X,a,Z, X,a,Z+1, X,b,Z+1, X,b,Z],t,1,jit*.6);
-            else if (n.dz === 1) quad([X,a,Z+1, X+1,a,Z+1, X+1,b,Z+1, X,b,Z+1],t,4,jit*.8);
+        for (let n = 0; n < 4; n++) {
+          const cnt = exposedIntervalsInto(lo, hi, nbCol[n], nbIdx[n], spanScratch);
+          for (let j = 0; j < cnt; j += 2) {
+            const a = spanScratch[j], b = spanScratch[j+1];
+            if (NB_DX[n] === 1) quad([X+1,a,Z+1, X+1,a,Z, X+1,b,Z, X+1,b,Z+1],t,0,jit*.6);
+            else if (NB_DX[n] === -1) quad([X,a,Z, X,a,Z+1, X,b,Z+1, X,b,Z],t,1,jit*.6);
+            else if (NB_DZ[n] === 1) quad([X,a,Z+1, X+1,a,Z+1, X+1,b,Z+1, X,b,Z+1],t,4,jit*.8);
             else quad([X+1,a,Z, X,a,Z, X,b,Z, X+1,b,Z],t,5,jit*.8);
           }
         }
@@ -152,9 +177,10 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
     }
     yield;
   }
-  // Membership or edits changed while yielding. Keep the previous visible
-  // group and build the new snapshot; never publish mixed near/far coverage.
-  if (g.dirty) return;
+  // 构建期间成员变动：直接发布本次快照，不再整轮丢弃。构建是按成员逐个 yield 的，
+  // 新成员若在本次快照之外仍保留自己的近景网格（下方只释放 coveredChunks 内的网格），
+  // 由紧随其后的下一次重建补齐——不会出现「旧层已删、新层未就绪」的空档。
+  // dirty 保持为 true，rebuild() 会按去抖窗口再次排队。
   // 复用组内已有 Mesh（只换 geometry）：WebGPURenderer 的 RenderObject 按 Object3D 缓存，
   // 每次新建 Mesh 都会多留一条记录，长时间飞行线性吃内存。
   function mkFar(existing: THREE.Mesh | null, p: number[], sh_: number[], sl_: number[], bl_: number[], u_: number[], i_: number[], mat: THREE.Material, order: number): THREE.Mesh | null {
@@ -205,6 +231,7 @@ const farProbeState = { traverse: 0, sort: 0, build: 0 };
 (window as unknown as Record<string, unknown>).__farProbe = farProbeState;
 function rebuild(maxN: number, budgetMs: number) {
   const _tA = performance.now();
+  const nowT = _tA;
   for (const key of building.keys()) if (!groups.has(key)) building.delete(key);
   const dirty: Array<[number, string, FarGroup]> = [];
   for (const [k, g] of groups) {
@@ -229,7 +256,12 @@ function rebuild(maxN: number, budgetMs: number) {
     if (g.dirty) g.hasFar = farGroupHasMembers(g);
     const tier = g.hasFar ? (d > RD + 4 ? 2 : 1) : 0;
     if (g.tier !== -1 && g.tier !== tier) g.dirty = true;
-    if (g.dirty || building.has(k)) dirty.push([d, k, g]);
+    if (g.dirty || building.has(k)) {
+      // 已建过（tier>0 表示上一次构建已发布）且仍在去抖窗口内：本帧不排入
+      // （旧层继续渲染，无交接空档）。
+      const built = g.tier > 0;
+      if (building.has(k) || !built || nowT - (g.dirtyAt ?? 0) >= FAR_REBUILD_DEBOUNCE_MS) dirty.push([d, k, g]);
+    }
   }
   const _tSort0 = performance.now();
   dirty.sort((a, b) => a[0] - b[0]);

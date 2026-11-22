@@ -10,9 +10,31 @@
  * 登记幂等（Map.set 重复写无副作用）；零依赖（worker 安全，不 import world/render）。
  */
 
-/** 登记容量上限（与 crops MAX_TRACKED 同风格；超出后新登记丢弃——只影响新放置件的
- *  渲染对账与查询，不丢世界数据，chunkEdits/旁表仍是权威）。 */
+/** 登记容量软上限（与 crops MAX_TRACKED 同风格）。达到后按 25% 扩容，而不是静默丢弃
+ *  新登记；扩到硬上限后淘汰最旧条目（登记表是旁表派生索引，权威数据仍在 chunk.ext/编辑
+ *  记录中）。消费者可读返回值/`extRegistryStats` 诊断扩容与淘汰。 */
 export const EXT_REGISTRY_MAX = 32768;
+/** 扩容硬上限：避免极端世界无限增长；到顶后淘汰最旧一格。 */
+export const EXT_REGISTRY_HARD_MAX = EXT_REGISTRY_MAX * 4;
+
+/** 登记结果（可诊断）：ok 恒为 true（总有空间或已淘汰最旧）；size/capacity 供调用方观测，
+ *  policy 标明本次触发的容量策略，evicted 是被淘汰的格键。 */
+export interface ExtCellRegisterResult {
+  ok: boolean;
+  size: number;
+  capacity: number;
+  policy?: 'grow' | 'evict';
+  evicted?: string;
+}
+
+/** 容量诊断计数（autotest / 长测可读；不参与渲染语义）。 */
+export const extRegistryStats = {
+  grows: 0,
+  evictions: 0,
+  peak: 0,
+  capacity: EXT_REGISTRY_MAX,
+};
+let capacity = EXT_REGISTRY_MAX;
 
 /** cellKey → 方块 ID（全部仍走旁表渲染/查询的 ext 方块；整格方块回归数据区后不登记）。 */
 export const extCells = new Map<string, number>();
@@ -22,42 +44,77 @@ export const extCellKey = (x: number, y: number, z: number): string => x + ',' +
 /** 登记表版本号：增删即递增（消费者据此懒重建轮转镜像，模式对齐 crops.ts 的 cropDirty/cropArr）。 */
 export let extCellsVersion = 0;
 
-/** 登记（幂等）。已满时保持原集合不变并返回 false（调用方无需处理）。 */
-export function extCellRegister(x: number, y: number, z: number, t: number): boolean {
-  if (extCells.size >= EXT_REGISTRY_MAX && !extCells.has(extCellKey(x, y, z))) return false;
-  extCells.set(extCellKey(x, y, z), t);
+/** 登记（幂等）。容量满时先扩容；到硬上限后淘汰最旧条目，返回可诊断结果。 */
+export function extCellRegister(x: number, y: number, z: number, t: number): ExtCellRegisterResult {
+  const k = extCellKey(x, y, z);
+  let policy: 'grow' | 'evict' | undefined;
+  let evicted: string | undefined;
+  if (!extCells.has(k) && extCells.size >= capacity) {
+    if (capacity < EXT_REGISTRY_HARD_MAX) {
+      capacity = Math.min(EXT_REGISTRY_HARD_MAX, capacity + (capacity >> 2));
+      extRegistryStats.grows++;
+      extRegistryStats.capacity = capacity;
+      policy = 'grow';
+    } else {
+      const oldest = extCells.keys().next().value;
+      if (oldest !== undefined) {
+        extCells.delete(oldest);
+        mirrorDel(oldest);
+        extRegistryStats.evictions++;
+        policy = 'evict';
+        evicted = oldest;
+      }
+    }
+  }
+  extCells.set(k, t);
+  mirrorAdd(k, t);
   extCellsVersion++;
-  return true;
+  const size = extCells.size;
+  if (size > extRegistryStats.peak) extRegistryStats.peak = size;
+  const out: ExtCellRegisterResult = { ok: true, size, capacity };
+  if (policy) out.policy = policy;
+  if (evicted !== undefined) out.evicted = evicted;
+  return out;
 }
 
 /** 注销（按当前 ID 判空可省——Map.delete 幂等）。 */
 export function extCellUnregister(x: number, y: number, z: number): void {
-  if (extCells.delete(extCellKey(x, y, z))) extCellsVersion++;
+  const k = extCellKey(x, y, z);
+  if (extCells.delete(k)) { extCellsVersion++; mirrorDel(k); }
 }
 
 /** 区块整体卸载时批量注销（按该区块旁表的格索引反解世界坐标）。 */
 export function extCellUnregisterChunk(cx: number, cz: number, ext: Map<number, number> | null | undefined): void {
   if (!ext) return;
+  let removed = false;
   for (const i of ext.keys()) {
     const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
-    extCells.delete(extCellKey(cx * 16 + lx, y, cz * 16 + lz));
+    const k = extCellKey(cx * 16 + lx, y, cz * 16 + lz);
+    if (extCells.delete(k)) { removed = true; mirrorDel(k); }
   }
-  extCellsVersion++;
+  if (removed) extCellsVersion++;
 }
 
-/** 登记表镜像（版本化懒重建；周期对账按预算轮转遍历此数组，模式对齐 crops.ts cropArr/cropCursor）。 */
-let mirrorArr: Array<[string, number]> = [];
-let mirrorVersion = -1;
-export function extCellsArray(): Array<[string, number]> {
-  if (mirrorVersion !== extCellsVersion) {
-    mirrorArr = Array.from(extCells.entries());
-    mirrorVersion = extCellsVersion;
-  }
-  return mirrorArr;
+/** 登记表镜像（增量维护：register/unregister 同步增删，O(1)；周期对账按预算轮转遍历此数组）。
+ *  此前版本化懒重建用 Array.from 全量复制，131072 条时单次 31.5ms，远超 4ms/2ms 帧预算。 */
+const mirrorArr: Array<[string, number]> = [];
+const mirrorIdx = new Map<string, number>();
+function mirrorAdd(k: string, t: number): void {
+  const i = mirrorIdx.get(k);
+  if (i === undefined) { mirrorIdx.set(k, mirrorArr.length); mirrorArr.push([k, t]); }
+  else mirrorArr[i] = [k, t];
 }
+function mirrorDel(k: string): void {
+  const i = mirrorIdx.get(k);
+  if (i === undefined) return;
+  const last = mirrorArr.length - 1;
+  const tail = mirrorArr[last]!;
+  mirrorArr[i] = tail;
+  mirrorIdx.set(tail[0], i);
+  mirrorArr.pop();
+  mirrorIdx.delete(k);
+}
+export function extCellsArray(): Array<[string, number]> { return mirrorArr; }
 
-/** 诊断/测试：登记数。 */
-export function extCellCount(): number { return extCells.size; }
-
-/** 测试隔离：清空登记表（不影响世界数据；与 resetRedstoneExtRuntime 等同约定）。 */
-export function extRegistryReset(): void { extCells.clear(); extCellsVersion++; }
+/** 诊断端点（长测/F3 可直接读，不必 import）。 */
+(globalThis as Record<string, unknown>).__mcExtRegistryStats = extRegistryStats;

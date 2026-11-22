@@ -52,8 +52,6 @@ export function releaseStationAt(x: number, y: number, z: number): void {
   }
   markSaveDirty();
 }
-/** 当前认领数（调试/契约）。 */
-export function stationClaimCount(): number { return stationClaims.size; }
 (globalThis as Record<string, unknown>).__mcReleaseStationAt = releaseStationAt; // explosion/piston 等非玩家拆除路径
 import { getLightRaw } from './lighting';
 import { camera, scene } from './render';
@@ -278,7 +276,7 @@ export interface Mob {
   carpetMesh?: THREE.Mesh;       // R86 羊驼地毯外观盒（羊毛块近似）
   carpetMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color };
   /* —— R80 生物点亮与繁殖接线 —— */
-  name?: string;                 // 命名牌：生物名字（>0 时免 despawn；运行时状态不落档，flags 满位边界）
+  name?: string;                 // 命名牌：生物名字（>0 时免 despawn；随存档持久化——flags bit13 + 行尾 name）
   trust?: boolean;               // 狐狸：信任玩家（玩家喂食繁殖的幼崽；不逃离玩家——运行时状态不落档）
   cubT?: number;                 // 北极熊护崽判定节流（秒；复用 mobT 专用槽，不与 losTick/magT 冲突）
   /* —— R86 第8波「驯服、骑乘与装备扩展」 —— */
@@ -403,6 +401,298 @@ function mobBlockedAt(m: Mob, nx: number, nz: number) {
 /** 自然生成全局实体总量上限（性能守则第5条）：所有 2.2s 自然生成块共享；
  *  刷怪蛋/命令/繁殖/刷怪笼走各自通道，不受此门禁。 */
 export const NATURAL_MOB_CAP = 30;
+
+/* —— 统一自然生成表（R80/R83/R86/W9/第18波）——
+ * 新生物的自然生成一律走本表：行内声明 type / per-type cap / chance / group / 世界 / 时段 /
+ * 群系 / 地面 / 水域 / 村庄 / 遗迹条件；驱动循环统一执行「逐类型上限 + NATURAL_MOB_CAP 总量门」。
+ * R86_SPAWN_RULES / W9_SPAWN_RULES / VILLAGE_SPAWN_RULES 仍在各自模块保持单一事实源，
+ * 这里展开为表行消费；不再为单个生物新开独立 if 生成分支。
+ * 复合体（行商 + 行商羊驼、骷髅马陷阱 + 4 骑士）按一行登记，伙伴生成同样走总量门。
+ * 注：劫掠兽没有自然生成 if 分支，只由 raid.ts 消费 mobrules.raidWaveComposition 的波次表生成，
+ * 不在本表重复登记（避免双源）。 */
+type NaturalSpawnSiteKind = 'surface' | 'dolphin_water' | 'glow_water' | 'axolotl_water' | 'cave'
+  | 'village' | 'village_golem' | 'monument' | 'nether' | 'bastion';
+type NaturalSpawnGround = 'grass' | 'grass_any' | 'sand' | 'snow';
+type NaturalSpawnTag = 'polar_bear' | 'wanderer' | 'skeleton_trap';
+export interface NaturalSpawnRule {
+  type: string;
+  /** 单类型上限（读生成拍开始时的计数快照）。 */
+  cap: number;
+  /** 每 2.2s 生成拍的单次概率。 */
+  chance: number;
+  /** 一次生成的数量（群组）。 */
+  group: number;
+  site: NaturalSpawnSiteKind;
+  /** 缺省 = 不限制世界（与原分支语义一致）；overworld = 排除下界/末地。 */
+  world?: 'overworld' | 'nether';
+  phase?: 'day' | 'night';
+  /** 需 hostileSpawnAllowed()（和平难度不生成敌对生物）。 */
+  hostile?: boolean;
+  /** 需玩家存活（原下界分支的 !dead 门）。 */
+  aliveOnly?: boolean;
+  /** 需雷暴（原始骷髅马陷阱分支口径）。 */
+  weather?: boolean;
+  biome?: string;
+  avoidBiome?: string;
+  ground?: NaturalSpawnGround;
+  /** 4×2 邻域需有水（海龟/青蛙原始口径）。 */
+  nearWater?: boolean;
+  /** h+1 / h+2 需为非实心（0 = 不检查，与各原分支保持一致）。 */
+  air?: 0 | 1 | 2;
+  distMin: number;
+  distMax: number;
+  /** 铁傀儡原分支不受 doMobSpawning 门禁（保留既有语义）。 */
+  ignoreMobSpawning?: boolean;
+  /** 远古守卫者替换（普通守卫者行内的 25% 变体）。 */
+  variant?: { type: string; cap: number; chance: number };
+  /** 下界辅助生成沿用 hash2 确定性通道（同一拍与主表共用 netherSpawnAttempt）。 */
+  hashSalt?: number;
+  /** 生成后状态标记/复合体伙伴。 */
+  tag?: NaturalSpawnTag;
+  /** 复合体随行生物（行商羊驼）：数量与类型在表行声明，伙伴逐只走全局总量门。 */
+  companion?: { type: string; count: number };
+}
+interface NaturalSpawnSite { x: number; z: number; y?: number; type?: string; home?: { x: number; z: number } }
+interface NaturalSpawnTickContext {
+  home: { x: number; z: number } | null;
+  homeVillage: ReturnType<typeof villageNear>;
+  spawnCount: (type: string) => number;
+}
+
+const R86_SPAWN_ROWS: NaturalSpawnRule[] = R86_SPAWN_RULES.map(rule => ({
+  type: rule.type, cap: rule.cap, chance: rule.chance, group: rule.group, site: 'surface',
+  phase: rule.dayOnly ? 'day' : undefined, biome: rule.biome,
+  ground: rule.ground === 'sand' ? 'sand' : 'grass_any', air: 1, distMin: 18, distMax: 32,
+}));
+const W9_SPAWN_ROWS: NaturalSpawnRule[] = W9_SPAWN_RULES.map(rule => ({
+  type: rule.type, cap: rule.cap, chance: rule.chance, group: rule.group, site: 'surface', world: 'overworld',
+  phase: rule.dayOnly ? 'day' : undefined, biome: rule.biome,
+  ground: rule.ground === 'sand' ? 'sand' : rule.ground === 'snow' ? 'snow' : 'grass_any',
+  nearWater: rule.nearWater, air: 1, distMin: 18, distMax: 32,
+}));
+const VILLAGE_SPAWN_ROWS: NaturalSpawnRule[] = VILLAGE_SPAWN_RULES.map(rule => ({
+  type: rule.type, cap: rule.cap, chance: rule.chance, group: 1, site: 'village',
+  phase: rule.nightOnly ? 'night' : undefined, hostile: true, air: 2, distMin: 4, distMax: 14,
+}));
+export const NATURAL_SPAWN_RULES: readonly NaturalSpawnRule[] = [
+  /* 第18波 村庄敌对（VILLAGE_SPAWN_RULES：僵尸村民）与铁傀儡 */
+  ...VILLAGE_SPAWN_ROWS,
+  { type: 'irongolem', cap: 2, chance: GOLEM_SPAWN_CHANCE, group: 1, site: 'village_golem', air: 2, distMin: 4, distMax: 4, ignoreMobSpawning: true },
+  /* R80 生物点亮（官方口径）：海豚深水面 4 格水深 / 发光鱿鱼 SEA-6 以下暗水 / 北极熊雪原白天 +
+   * 40% 幼崽 / 蝙蝠地下黑暗洞穴 / 哞菇草面极低概率 / 狐狸夜间平原（非雪原）。 */
+  { type: 'dolphin', cap: 2, chance: 0.10, group: 1, site: 'dolphin_water', world: 'overworld', distMin: 18, distMax: 36 }, // 旧分支：spawnMobAt(x, z, 'dolphin')
+  { type: 'glow_squid', cap: 2, chance: 0.12, group: 1, site: 'glow_water', world: 'overworld', distMin: 18, distMax: 36 }, // 旧分支：spawnMobAt(x, z, 'glow_squid')
+  { type: 'polar_bear', cap: 3, chance: 0.12, group: 1, site: 'surface', phase: 'day', biome: 'snow', ground: 'snow', distMin: 18, distMax: 32, tag: 'polar_bear' },
+  { type: 'bat', cap: 2, chance: 0.25, group: 1, site: 'cave', world: 'overworld', distMin: 6, distMax: 16 }, // 旧分支：spawnMobAt(x, z, 'bat')
+  { type: 'mooshroom', cap: 2, chance: 0.03, group: 1, site: 'surface', world: 'overworld', phase: 'day', ground: 'grass', air: 2, distMin: 22, distMax: 38 }, // 旧分支：spawnMobAt(x, z, 'mooshroom')
+  { type: 'fox', cap: 2, chance: 0.12, group: 1, site: 'surface', phase: 'night', ground: 'grass', avoidBiome: 'snow', distMin: 16, distMax: 30 },
+  /* R86 骑乘扩展（R86_SPAWN_RULES）：羊驼/骆驼/鹦鹉/豹猫（平原/沙地/丛林，白天口径随源表） */
+  ...R86_SPAWN_ROWS,
+  /* 第9波 水陆生物（W9_SPAWN_RULES）：山羊雪原/熊猫丛林/青蛙沼泽水边/犰狳沙地/海龟沙滩 +
+   * 美西螈深水特例（AXOLOTL_SPAWN_CAP，4 格以上水柱）。 */
+  ...W9_SPAWN_ROWS,
+  { type: 'axolotl', cap: AXOLOTL_SPAWN_CAP, chance: 0.08, group: 1, site: 'axolotl_water', world: 'overworld', distMin: 18, distMax: 36 },
+  /* R14-B/第18波 流浪商人 + 行商羊驼复合体（行商羊驼只随商人成组生成） */
+  { type: 'wanderer', cap: 1, chance: 0.015, group: 1, site: 'surface', phase: 'day', ground: 'grass', distMin: 16, distMax: 26,
+    tag: 'wanderer', companion: { type: 'llama', count: TRADER_LLAMA_COUNT } },
+  /* 第10波 海底神殿：普通守卫者，25% 替换为远古守卫者（各自独立上限） */
+  { type: 'guardian', cap: 3, chance: 0.35, group: 1, site: 'monument', hostile: true, distMin: 0, distMax: 0,
+    variant: { type: 'elder_guardian', cap: 3, chance: 0.25 } },
+  /* 第10波 下界辅助生成：凋灵骷髅 / 堡垒遗迹猪灵蛮兵（hash2 确定性） */
+  { type: 'wither_skeleton', cap: 2, chance: 0.08, group: 1, site: 'nether', world: 'nether', hostile: true, aliveOnly: true, hashSalt: 0x1e84, distMin: 20, distMax: 40 },
+  { type: 'piglin_brute', cap: 2, chance: 0.18, group: 1, site: 'bastion', world: 'nether', hostile: true, aliveOnly: true, hashSalt: 0x83b5, distMin: 0, distMax: 0 },
+  /* 第10波 骷髅马陷阱：雷暴低概率生成陷阱马（触发后 4 骑士复合体走同一总量门） */
+  { type: 'skeleton_horse', cap: 1, chance: SKELETON_TRAP.spawnChance, group: 1, site: 'surface', hostile: true, weather: true,
+    distMin: SKELETON_TRAP.spawnMin, distMax: SKELETON_TRAP.spawnMax, air: 2, tag: 'skeleton_trap' },
+];
+
+/** 下界辅助行沿用 hash2 确定性随机流；其余行走 Math.random（与原分支一致）。 */
+function naturalSpawnRand(rule: NaturalSpawnRule): () => number {
+  if (rule.hashSalt === undefined) return Math.random;
+  const attempt = netherSpawnAttempt;
+  let n = 0;
+  return () => hash2(attempt, rule.hashSalt! + n++, SEED ^ 0x6e65);
+}
+
+function resolveNaturalSpawnSite(rule: NaturalSpawnRule, ctx: NaturalSpawnTickContext, rand: () => number): NaturalSpawnSite | null {
+  if (rule.site === 'surface') {
+    const a = rand() * Math.PI * 2, d = rule.distMin + rand() * (rule.distMax - rule.distMin);
+    const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+    const h = heightAt(x, z);
+    if (h <= SEA + 1) return null;
+    if (rule.biome && biomeAt(x, z) !== rule.biome) return null;
+    if (rule.avoidBiome && biomeAt(x, z) === rule.avoidBiome) return null;
+    const top = getBlock(x, h, z);
+    if (rule.ground === 'grass' && top !== GRASS) return null;
+    if (rule.ground === 'grass_any' && top !== GRASS && top !== GRASS_SWAMP && top !== GRASS_JUNGLE) return null;
+    if (rule.ground === 'sand' && top !== SAND) return null;
+    if (rule.ground === 'snow' && top !== SNOW) return null;
+    if (rule.air && isSolid(getBlock(x, h + 1, z))) return null;
+    if (rule.air === 2 && isSolid(getBlock(x, h + 2, z))) return null;
+    if (rule.nearWater) {
+      let water = false;
+      for (const [dxw, dzw] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 1], [-2, -1], [1, 2], [-1, -2]]) {
+        if (getBlock(x + dxw, h - 1, z + dzw) === WATER) { water = true; break; }
+      }
+      if (!water) return null;
+    }
+    return { x, z, home: rule.tag === 'wanderer' ? { x, z } : undefined };
+  }
+  if (rule.site === 'dolphin_water' || rule.site === 'glow_water' || rule.site === 'axolotl_water') {
+    const a = rand() * Math.PI * 2, d = rule.distMin + rand() * (rule.distMax - rule.distMin);
+    const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+    if (rule.site === 'dolphin_water') {
+      if (getBlock(x, SEA, z) === WATER && getBlock(x, SEA - 1, z) === WATER
+        && getBlock(x, SEA - 3, z) === WATER && getBlock(x, SEA - 4, z) === WATER) {
+        return { x, z, y: SEA - 0.8 };
+      }
+      return null;
+    }
+    if (rule.site === 'glow_water') {
+      if (getBlock(x, SEA - 6, z) === WATER && getBlock(x, SEA - 7, z) === WATER
+        && getBlock(x, SEA - 8, z) === WATER && (getLightRaw(x, SEA - 6, z) & 15) < 4) {
+        return { x, z, y: SEA - 6.4 };
+      }
+      return null;
+    }
+    if (getBlock(x, SEA, z) === WATER && getBlock(x, SEA - 2, z) === WATER
+      && getBlock(x, SEA - 3, z) === WATER && getBlock(x, SEA - 4, z) === WATER) {
+      return { x, z, y: SEA - 2.2 };
+    }
+    return null;
+  }
+  if (rule.site === 'cave') {
+    if (player.pos.y >= SEA - 6) return null;
+    const a = rand() * Math.PI * 2, d = rule.distMin + rand() * (rule.distMax - rule.distMin);
+    const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+    const y = Math.max(2, Math.floor(player.pos.y) + ((rand() * 9) | 0) - 4);
+    const rawB = getLightRaw(x, y, z);
+    if ((rawB & 15) < 4 && (rawB >> 4) < 8 && getBlock(x, y, z) === 0 && getBlock(x, y + 1, z) === 0
+      && isSolid(getBlock(x, y - 1, z))) {
+      return { x, z, y: y + 0.05 };
+    }
+    return null;
+  }
+  if (rule.site === 'village') {
+    if (!ctx.home) return null;
+    const za = rand() * Math.PI * 2, zd = rule.distMin + rand() * (rule.distMax - rule.distMin);
+    const zx = ctx.home.x + Math.round(Math.cos(za) * zd), zz = ctx.home.z + Math.round(Math.sin(za) * zd);
+    const zh = heightAt(zx, zz);
+    if (zh <= SEA + 1 || isSolid(getBlock(zx, zh + 1, zz)) || isSolid(getBlock(zx, zh + 2, zz))) return null;
+    return { x: zx, z: zz, home: ctx.home };
+  }
+  if (rule.site === 'village_golem') {
+    if (!ctx.home || !ctx.homeVillage) return null;
+    const villagePop = countVillagePopulation(mobs, villageKeyOf(ctx.home));
+    if (!golemSpawnAllowed(villagePop, ctx.spawnCount('irongolem') > 0)) return null;
+    const gx = ctx.home.x + ((rand() * 9) | 0) - 4, gz = ctx.home.z + ((rand() * 9) | 0) - 4;
+    const gh = heightAt(gx, gz);
+    if (gh <= SEA + 1 || isSolid(getBlock(gx, gh + 1, gz)) || isSolid(getBlock(gx, gh + 2, gz))) return null;
+    return { x: gx, z: gz };
+  }
+  if (rule.site === 'monument') {
+    const r0mx = Math.floor(player.pos.x / 160), r0mz = Math.floor(player.pos.z / 160);
+    let mc: { x: number; z: number } | null = null;
+    for (let dz = -1; dz <= 1 && !mc; dz++) for (let dx = -1; dx <= 1 && !mc; dx++) {
+      const c = monumentCenter(r0mx + dx, r0mz + dz);
+      if (c && Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < 48) mc = c;
+    }
+    if (!mc) return null;
+    const gx = mc.x + ((rand() * 17) | 0) - 8, gz = mc.z + ((rand() * 17) | 0) - 8;
+    const gy = SEA - 2 - ((rand() * 4) | 0);
+    if (getBlock(gx, gy, gz) !== WATER || getBlock(gx, gy + 1, gz) !== WATER) return null;
+    const elder = rule.variant !== undefined && ctx.spawnCount(rule.variant.type) < rule.variant.cap && rand() < rule.variant.chance;
+    return { x: gx, z: gz, y: gy + (elder ? 1 : 0.5), type: elder ? rule.variant!.type : rule.type };
+  }
+  if (rule.site === 'nether') {
+    const a = rand() * Math.PI * 2, d = rule.distMin + rand() * (rule.distMax - rule.distMin);
+    const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+    const h = heightAt(x, z);
+    if (h > 2 && h < H - 3 && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) return { x, z };
+    return null;
+  }
+  if (rule.site === 'bastion') {
+    const bx = Math.floor(player.pos.x / 192), bz = Math.floor(player.pos.z / 192);
+    outer: for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const s = bastionCenter(bx + dx, bz + dz);
+      if (!s || Math.hypot(player.pos.x - s.x, player.pos.z - s.z) > 48) continue;
+      const sx = s.x + ((rand() * 9) | 0) - 4, sz = s.z + ((rand() * 9) | 0) - 4;
+      const sh = heightAt(sx, sz);
+      if (!(sh > 2 && sh < H - 3) || isSolid(getBlock(sx, sh + 1, sz)) || isSolid(getBlock(sx, sh + 2, sz))) continue outer;
+      return { x: sx, z: sz, home: { x: s.x, z: s.z } };
+    }
+    return null;
+  }
+  return null;
+}
+
+function applyNaturalSpawnTag(rule: NaturalSpawnRule, m: Mob, site: NaturalSpawnSite, rand: () => number): void {
+  switch (rule.tag) {
+    case 'polar_bear':
+      if (rand() < 0.4 && mobs.length < NATURAL_MOB_CAP) spawnMobAt(site.x + 1, site.z + 1, 'polar_bear', undefined, true);
+      break;
+    case 'wanderer': {
+      m.despawnT = TRADER_DESPAWN_SECONDS;
+      m.tradeSeed = ((site.x * 73856093) ^ (site.z * 19349663)) >>> 0;
+      const comp = rule.companion;
+      if (comp) {
+        for (let k = 0; k < comp.count; k++) {
+          if (mobs.length >= NATURAL_MOB_CAP) break;
+          const la = (k / comp.count) * Math.PI * 2 + Math.random() * 0.4;
+          const lx = Math.floor(site.x + Math.cos(la) * 2), lz = Math.floor(site.z + Math.sin(la) * 2);
+          const lh = heightAt(lx, lz);
+          if (lh <= SEA + 1 || isSolid(getBlock(lx, lh + 1, lz)) || isSolid(getBlock(lx, lh + 2, lz))) continue;
+          const lm = spawnMobAt(lx, lz, comp.type);
+          lm.traderLlama = true;
+          lm.ownerTrader = m;
+          lm.carpet = WOOL_OF_COLOR[11];
+          applyLlamaCarpet(lm, lm.carpet);
+        }
+      }
+      break;
+    }
+    case 'skeleton_trap':
+      m.trap = true;
+      m.hostile = false;
+      m.name = '骷髅马陷阱';
+      break;
+  }
+}
+
+/** 统一生成表驱动：每 2.2s 一拍，逐行判门 → per-type 上限 → 概率 → 站点解析 → 生成。
+ *  总量门读 NATURAL_MOB_CAP（不再出现硬编码 30）；复合体伙伴生成同样逐只检查。 */
+function runNaturalSpawnTable(ctx: NaturalSpawnTickContext): void {
+  const isDay = dayTime > 1000 && dayTime < 11000;
+  const isNight = dayTime <= 1000 || dayTime >= 11500;
+  for (const rule of NATURAL_SPAWN_RULES) {
+    if (mobs.length >= NATURAL_MOB_CAP) break;
+    if (rule.world === 'overworld' && (NETHER_WORLD || END_WORLD)) continue;
+    if (rule.world === 'nether' && !NETHER_WORLD) continue;
+    if (!rule.ignoreMobSpawning && !gameRules.doMobSpawning) continue;
+    if (rule.aliveOnly && dead) continue;
+    if (rule.hostile && !hostileSpawnAllowed()) continue;
+    if (rule.phase === 'day' && !isDay) continue;
+    if (rule.phase === 'night' && !isNight) continue;
+    if (rule.weather && !((weather === 'rain' || weather === 'thunder') && wCur.rain > 0.6)) continue;
+    if (ctx.spawnCount(rule.type) >= rule.cap) continue;
+    const rand = naturalSpawnRand(rule);
+    if (rand() >= rule.chance) continue;
+    const site = resolveNaturalSpawnSite(rule, ctx, rand);
+    if (!site) continue;
+    const type = site.type ?? rule.type;
+    for (let k = 0; k < rule.group; k++) {
+      if (mobs.length >= NATURAL_MOB_CAP) break;
+      if (ctx.spawnCount(rule.type) + k >= rule.cap) break;
+      const m = spawnMobAt(site.x + k * 2, site.z, type, site.home);
+      if (site.y !== undefined) {
+        m.pos.y = site.y;
+        m.group.position.set(m.pos.x, m.pos.y, m.pos.z);
+      }
+      applyNaturalSpawnTag(rule, m, site, rand);
+    }
+  }
+}
+
 /* —— R48-D1274 下界生成表（官方 Nether 生成权重近似，和为 1）：
  * blaze 0.24 / hoglin 0.21 / zombified_piglin 0.25 / strider 0.12 / ghast 0.18。
  * R77 扩：恶魂（官方 /w/The_Nether 生成含 ghast——原四类权重按比例压缩腾出 0.18）。
@@ -467,10 +757,6 @@ let endPoolY = 0;                // 池面高度（构建时定值）
 let endRespawnCrystals = 0;      // 已放置的复活水晶数 0..4
 let endGatewayBuilt = false;     // 折跃门已生成
 let endChorusSeeded = false;     // 紫颂花初始株已撒点（会话一次性）
-/** 诊断/契约端点：末地龙战运行时状态快照。 */
-export function endBattleState() {
-  return { alive: endDragonAlive, defeated: endDragonDefeated, poolBuilt: endPoolBuilt, poolY: endPoolY, crystals: endRespawnCrystals, gatewayBuilt: endGatewayBuilt };
-}
 export function spawnMobAt(x: number, z: number, type: string, home?: { x: number; z: number }, baby = false): Mob {
   const h = heightAt(x, z);
   const model = acquireMobModel(type);
@@ -582,7 +868,7 @@ export function shearDropType(m: Mob): number {
   return m && m.type === 'sheep' ? WOOL_OF_COLOR[sheepColorIndex(m.color ?? 0)] : 0;
 }
 /** R80 命名牌（官方 Name Tag）：给生物命名（>0 时免 despawn，见 updateMobs despawn 豁免）。
- *  名字收敛为非空 ≤32 字符（官方 1.11+ Anvil 上限 44 → 项目口径 32）；运行时状态不落档。 */
+ *  名字收敛为非空 ≤32 字符（官方 1.11+ Anvil 上限 44 → 项目口径 32）；随存档持久化。 */
 export function applyNameTag(m: Mob | null | undefined, rawName: string): string | null {
   if (!m || m.dying !== undefined) return null;
   const name = rawName.trim().slice(0, 32);
@@ -1014,10 +1300,6 @@ function breakLeash(m: Mob, drop: boolean): void {
   if (!m.leashed) return;
   untieLeash(m);
   if (drop) spawnDrop(m.pos.x + 0.5, m.pos.y + 0.5, m.pos.z + 0.5, IT_LEAD);
-}
-/** 拴桩坐标上是否有结（测试钩子 / 调试）。 */
-export function leashKnotAt(x: number, y: number, z: number): boolean {
-  return leashKnots.has(knotKeyOf(x, y, z));
 }
 /** 拴桩方块被破坏：拴在桩上的全部生物断绳掉落（interaction.breakBlock 调用）。 */
 export function breakLeashKnot(x: number, y: number, z: number): void {
@@ -1570,7 +1852,8 @@ export function updateMobs(dt: number) {
      * （skeleton_horseman 复合体；一半戴铁盔——官方附魔弓/铁盔口径的近似）。 */
     if (m.trap && m.dying === undefined) {
       const td = Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z);
-      if (!dead && skeletonTrapTriggers(td)) {
+      // 复合体总量门：陷阱马移除后需一次容纳 4 名骑士，避免绕过 NATURAL_MOB_CAP（否则保留陷阱马待下次触发）。
+      if (!dead && skeletonTrapTriggers(td) && mobs.length - 1 + SKELETON_TRAP.horsemen <= NATURAL_MOB_CAP) {
         const lx = Math.floor(m.pos.x), lz = Math.floor(m.pos.z);
         const strike = (globalThis as Record<string, unknown>).__lightningStrikeAt as ((x: number, z: number) => void) | undefined;
         strike?.(lx, lz);
@@ -3184,31 +3467,9 @@ export function updateMobs(dt: number) {
         }
       }
     }
-    // 第18波 村庄敌对生成表（僵尸村民；声明式固定规则数，不新增逐规则 filter）
-    if (home && gameRules.doMobSpawning && hostileSpawnAllowed() && mobs.length < NATURAL_MOB_CAP) {
-      const nightNow = dayTime <= 1000 || dayTime >= 11500;
-      for (const rule of VILLAGE_SPAWN_RULES) {
-        if (rule.nightOnly && !nightNow) continue;
-        if (spawnCount(rule.type) >= rule.cap) continue;
-        if (Math.random() >= rule.chance) continue;
-        const za = Math.random() * Math.PI * 2, zd = 4 + Math.random() * 10;
-        const zx = home.x + Math.round(Math.cos(za) * zd), zz = home.z + Math.round(Math.sin(za) * zd);
-        const zh = heightAt(zx, zz);
-        if (zh <= SEA + 1 || isSolid(getBlock(zx, zh + 1, zz)) || isSolid(getBlock(zx, zh + 2, zz))) continue;
-        spawnMobAt(zx, zz, rule.type, home);
-      }
-    }
-    // 第18波 村庄人口与铁傀儡自然生成（官方 Java：≥5 名村民参与 → 召唤铁傀儡；16 格内无傀儡）：
-    // 概率按 10s 检查一次折算到 2.2s 拍（GOLEM_SPAWN_CHANCE），上限 2 防刷爆。
-    if (home && homeVillage && mobs.length < NATURAL_MOB_CAP) {
-      const villagePop = countVillagePopulation(mobs, villageKeyOf(home));
-      if (golemSpawnAllowed(villagePop, spawnCount('irongolem') > 0) && spawnCount('irongolem') < 2
-        && Math.random() < GOLEM_SPAWN_CHANCE) {
-      const gx = home.x + ((Math.random() * 9) | 0) - 4, gz = home.z + ((Math.random() * 9) | 0) - 4;
-      const gh = heightAt(gx, gz);
-      if (gh > SEA + 1 && !isSolid(getBlock(gx, gh + 1, gz)) && !isSolid(getBlock(gx, gh + 2, gz))) spawnMobAt(gx, gz, 'irongolem');
-      }
-    }
+    // 第18波 村庄敌对（僵尸村民）与铁傀儡：统一由 NATURAL_SPAWN_RULES 表驱动
+    // （VILLAGE_SPAWN_RULES 展开为表行；铁傀儡人口/无傀儡门在 village_golem 站点内判定）。
+    runNaturalSpawnTable({ home, homeVillage, spawnCount });
     // 村庄猫补充：有村无猫时低概率补 1 只（上限 2，防刷爆）
     if (home && spawnCount('cat') < 2 && mobs.length < NATURAL_MOB_CAP && Math.random() < 0.12) {
       const a = Math.random() * Math.PI * 2, d2 = 3 + Math.random() * 8;
@@ -3233,30 +3494,6 @@ export function updateMobs(dt: number) {
         sq.group.position.set(sq.pos.x, sq.pos.y, sq.pos.z);
       }
     }
-    // R80 海豚（官方 /w/Dolphin：ocean 深水面生成）：4 格以上水深开阔水列、海面下 1 格悬浮，
-    // 上限 2；海豚的恩惠见 updateMobs dolphin 块。
-    if (gameRules.doMobSpawning && !NETHER_WORLD && !END_WORLD && mobs.length < NATURAL_MOB_CAP && Math.random() < 0.1 && spawnCount('dolphin') < 2) {
-      const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 18;
-      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
-      if (getBlock(x, SEA, z) === WATER && getBlock(x, SEA - 1, z) === WATER
-        && getBlock(x, SEA - 3, z) === WATER && getBlock(x, SEA - 4, z) === WATER) {
-        const dm = spawnMobAt(x, z, 'dolphin');
-        dm.pos.y = SEA - 0.8;
-        dm.group.position.set(dm.pos.x, dm.pos.y, dm.pos.z);
-      }
-    }
-    // R80 发光鱿鱼（官方 /w/Glow_Squid：y<30 暗水生成——项目口径：SEA-6 以下深暗水柱）：
-    // 深度 ≥7 格的水柱 + 方块光 <4 时小概率生成，上限 2；窒息/喷墨/荧光复用 squid 通路。
-    if (gameRules.doMobSpawning && !NETHER_WORLD && !END_WORLD && mobs.length < NATURAL_MOB_CAP && Math.random() < 0.12 && spawnCount('glow_squid') < 2) {
-      const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 18;
-      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
-      if (getBlock(x, SEA - 6, z) === WATER && getBlock(x, SEA - 7, z) === WATER
-        && getBlock(x, SEA - 8, z) === WATER && (getLightRaw(x, SEA - 6, z) & 15) < 4) {
-        const gs = spawnMobAt(x, z, 'glow_squid');
-        gs.pos.y = SEA - 6.4;
-        gs.group.position.set(gs.pos.x, gs.pos.y, gs.pos.z);
-      }
-    }
     // R9-F D267 官方 Drowned：水下生成（含白昼——水下无日光直射；上限 4； hostileSpawnAllowed 门禁）
     if (gameRules.doMobSpawning && hostileSpawnAllowed() && mobs.length < NATURAL_MOB_CAP && Math.random() < 0.3 && spawnCount('drowned') < 4) {
       const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 18;
@@ -3267,53 +3504,6 @@ export function updateMobs(dt: number) {
         dm.pos.y = SEA - 0.6; // 水面下悬浮；上浮/寻岸复用既有游泳逻辑
         dm.group.position.set(dm.pos.x, dm.pos.y, dm.pos.z);
       }
-    }
-    // R10-F/G 狐狸与蜜蜂：狐狸夜行平原（上限 2，官方 Fox 为中立野兽——本项目被动近似）；
-    // 蜜蜂白天草地（上限 3，官方 Bee 平原花田）。
-    // R13-C 官方 Polar Bear：雪原白天生成。R80 口径统一：'polarbear' → 'polar_bear'（与
-    // MOB_BODY/MELEE_DAMAGE/mobDrops/R39 CREATURES 同键，30 HP 官方口径），并带护崽生成——
-    // 40% 概率附带 1 只幼崽（官方 adults may spawn with cubs；护崽激怒见 updateMobs polar_bear 块）。
-    if (gameRules.doMobSpawning && mobs.length < NATURAL_MOB_CAP && dayTime > 1000 && dayTime < 11000 && Math.random() < 0.12 && spawnCount('polar_bear') < 3) {
-      const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 14;
-      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
-      const h = heightAt(x, z);
-      if (h > SEA + 1 && getBlock(x, h, z) === SNOW && biomeAt(x, z) === 'snow') {
-        spawnMobAt(x, z, 'polar_bear');
-        if (Math.random() < 0.4) spawnMobAt(x + 1, z + 1, 'polar_bear', undefined, true);
-      }
-    }
-    // R80 蝙蝠（官方 /w/Bat "spawn in dark caves below y=63"项目口径）：玩家在地下（y < SEA-6）
-    // 且落点为黑暗空气洞（脚下一格实心、方块光 <4）时小概率生成，上限 2；和平难度照常生成
-    //（官方蝙蝠为被动生物，和平不清场——不入 hostile 表）。
-    if (gameRules.doMobSpawning && !NETHER_WORLD && !END_WORLD && mobs.length < NATURAL_MOB_CAP && player.pos.y < SEA - 6
-      && Math.random() < 0.25 && spawnCount('bat') < 2) {
-      const a = Math.random() * Math.PI * 2, d = 6 + Math.random() * 10;
-      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
-      const y = Math.max(2, Math.floor(player.pos.y) + ((Math.random() * 9) | 0) - 4);
-      const rawB = getLightRaw(x, y, z);
-      if ((rawB & 15) < 4 && (rawB >> 4) < 8 && getBlock(x, y, z) === 0 && getBlock(x, y + 1, z) === 0
-        && isSolid(getBlock(x, y - 1, z))) {
-        const bm2 = spawnMobAt(x, z, 'bat');
-        bm2.pos.y = y + 0.05;
-        bm2.group.position.set(bm2.pos.x, bm2.pos.y, bm2.pos.z);
-      }
-    }
-    // R80 哞菇（官方 /w/Mooshroom 仅菌丝岛生成——本项目无蘑菇群系，自设口径：极低概率落草面，
-    // 上限 2；繁殖/挤奶/剪菇见 BREED_FOOD.mooshroom 与 interaction 剪刀分支）。
-    if (gameRules.doMobSpawning && !NETHER_WORLD && !END_WORLD && mobs.length < NATURAL_MOB_CAP && dayTime > 1000 && dayTime < 11000
-      && Math.random() < 0.03 && spawnCount('mooshroom') < 2) {
-      const a = Math.random() * Math.PI * 2, d = 22 + Math.random() * 16;
-      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
-      const h = heightAt(x, z);
-      if (h > SEA + 1 && getBlock(x, h, z) === GRASS && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) {
-        spawnMobAt(x, z, 'mooshroom');
-      }
-    }
-    if (gameRules.doMobSpawning && mobs.length < NATURAL_MOB_CAP && (dayTime <= 1000 || dayTime >= 11500) && Math.random() < 0.12 && spawnCount('fox') < 2) {
-      const a = Math.random() * Math.PI * 2, d = 16 + Math.random() * 14;
-      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
-      const h = heightAt(x, z);
-      if (h > SEA + 1 && getBlock(x, h, z) === GRASS && biomeAt(x, z) !== 'snow') spawnMobAt(x, z, 'fox');
     }
     // R13-A 官方 Horse/Donkey：平原白天小群生成（马 5% 1-2 匹 / 驴 3% 单只，各上限 4；官方 horse spawn chunk 群近似）
     const horseBio = overworldBiomeAt(Math.floor(player.pos.x), Math.floor(player.pos.z));
@@ -3334,71 +3524,6 @@ export function updateMobs(dt: number) {
         if (h > SEA + 1 && getBlock(x, h, z) === GRASS) spawnMobAt(x, z, 'donkey');
       }
     }
-    /* R86 声明式生成表（mobrules.R86_SPAWN_RULES）：羊驼/骆驼/鹦鹉/豹猫。规则数固定 4，
-     * 每 2.2s 一拍；逐 type 上限 + 全局生物总量上限 30（与既有生成块同一防刷爆口径）。 */
-    if (gameRules.doMobSpawning && mobs.length < 30) {
-      const bioR86 = biomeAt(Math.floor(player.pos.x), Math.floor(player.pos.z));
-      const dayR86 = dayTime > 1000 && dayTime < 11000;
-      for (const rule of R86_SPAWN_RULES) {
-        if (rule.biome && bioR86 !== rule.biome) continue;
-        if (rule.dayOnly && !dayR86) continue;
-        if (spawnCount(rule.type) >= rule.cap) continue;
-        if (Math.random() >= rule.chance) continue;
-        const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 14;
-        const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
-        const h = heightAt(x, z);
-        if (h <= SEA + 1) continue;
-        const top = getBlock(x, h, z);
-        const groundOk = rule.ground === 'sand' ? top === SAND : (top === GRASS || top === GRASS_SWAMP || top === GRASS_JUNGLE);
-        if (!groundOk || isSolid(getBlock(x, h + 1, z))) continue;
-        for (let k = 0; k < rule.group; k++) {
-          if (spawnCount(rule.type) + k >= rule.cap) break;
-          spawnMobAt(x + k * 2, z, rule.type);
-        }
-      }
-    }
-    /* —— 第9波声明式生成表（W9_SPAWN_RULES）：山羊/熊猫/青蛙/犰狳/海龟。
-     * 每 2.2s 一拍、逐 type 上限 + 全局 mobs.length < 30；生成判定只读单遍计数快照。 —— */
-    if (gameRules.doMobSpawning && mobs.length < 30 && !NETHER_WORLD && !END_WORLD) {
-      const bioW9 = biomeAt(Math.floor(player.pos.x), Math.floor(player.pos.z));
-      const dayW9 = dayTime > 1000 && dayTime < 11000;
-      for (const rule of W9_SPAWN_RULES) {
-        if (rule.biome && bioW9 !== rule.biome) continue;
-        if (rule.dayOnly && !dayW9) continue;
-        if (spawnCount(rule.type) >= rule.cap) continue;
-        if (Math.random() >= rule.chance) continue;
-        const a2 = Math.random() * Math.PI * 2, d2 = 18 + Math.random() * 14;
-        const x = Math.floor(player.pos.x + Math.cos(a2) * d2), z = Math.floor(player.pos.z + Math.sin(a2) * d2);
-        const h = heightAt(x, z);
-        if (h <= SEA + 1) continue;
-        const top = getBlock(x, h, z);
-        const groundOk = rule.ground === 'sand' ? top === SAND
-          : rule.ground === 'snow' ? top === SNOW
-          : (top === GRASS || top === GRASS_SWAMP || top === GRASS_JUNGLE);
-        if (!groundOk || isSolid(getBlock(x, h + 1, z))) continue;
-        if (rule.nearWater) {
-          let water = false;
-          for (const [dxw, dzw] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 1], [-2, -1], [1, 2], [-1, -2]]) {
-            if (getBlock(x + dxw, h - 1, z + dzw) === WATER) { water = true; break; }
-          }
-          if (!water) continue;
-        }
-        for (let k = 0; k < rule.group; k++) {
-          if (spawnCount(rule.type) + k >= rule.cap) break;
-          spawnMobAt(x + k * 2, z, rule.type);
-        }
-      }
-    }
-    // 第9波：美西螈深水生成（官方繁茂洞穴水体的项目近似——4 格以上水柱；cap 2）
-    if (gameRules.doMobSpawning && !NETHER_WORLD && !END_WORLD && mobs.length < NATURAL_MOB_CAP && Math.random() < 0.08 && spawnCount('axolotl') < AXOLOTL_SPAWN_CAP) {
-      const a3 = Math.random() * Math.PI * 2, d3 = 18 + Math.random() * 18;
-      const x = Math.floor(player.pos.x + Math.cos(a3) * d3), z = Math.floor(player.pos.z + Math.sin(a3) * d3);
-      if (getBlock(x, SEA, z) === WATER && getBlock(x, SEA - 2, z) === WATER && getBlock(x, SEA - 3, z) === WATER && getBlock(x, SEA - 4, z) === WATER) {
-        const am = spawnMobAt(x, z, 'axolotl');
-        am.pos.y = SEA - 2.2;
-        am.group.position.set(am.pos.x, am.pos.y, am.pos.z);
-      }
-    }
     if (gameRules.doMobSpawning && mobs.length < NATURAL_MOB_CAP && dayTime > 1000 && dayTime < 11000 && Math.random() < 0.2 && spawnCount('bee') < 3) {
       const a = Math.random() * Math.PI * 2, d = 12 + Math.random() * 14;
       const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
@@ -3407,29 +3532,6 @@ export function updateMobs(dt: number) {
         const bm = spawnMobAt(x, z, 'bee');
         bm.pos.y = h + 2.2; bm.homeY = h + 2.2;
         bm.group.position.set(bm.pos.x, bm.pos.y, bm.pos.z);
-      }
-    }
-    // R14-B 官方 Wandering Trader：白天极低概率出现（上限 1；寿命 300s；官方『随机到访+消失』近似）
-    if (gameRules.doMobSpawning && dayTime > 1000 && dayTime < 11000 && Math.random() < 0.015 && spawnCount('wanderer') < 1) {
-      const a = Math.random() * Math.PI * 2, d = 16 + Math.random() * 10;
-      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
-      const h = heightAt(x, z);
-      if (h > SEA + 1 && getBlock(x, h, z) === GRASS) {
-        const wm = spawnMobAt(x, z, 'wanderer', { x, z });
-        wm.despawnT = TRADER_DESPAWN_SECONDS; // 第18波：官方 40 分钟（48000 tick）
-        wm.tradeSeed = ((x * 73856093) ^ (z * 19349663)) >>> 0; // 交易表种子（随出生固定，存档往返一致）
-        // 第18波 行商羊驼：2 只蓝地毯羊驼（官方随流浪商人生成；运行时跟随，不落档）
-        for (let k = 0; k < TRADER_LLAMA_COUNT; k++) {
-          const la = (k / TRADER_LLAMA_COUNT) * Math.PI * 2 + Math.random() * 0.4;
-          const lx = Math.floor(x + Math.cos(la) * 2), lz = Math.floor(z + Math.sin(la) * 2);
-          const lh = heightAt(lx, lz);
-          if (lh <= SEA + 1 || isSolid(getBlock(lx, lh + 1, lz)) || isSolid(getBlock(lx, lh + 2, lz))) continue;
-          const lm = spawnMobAt(lx, lz, 'llama');
-          lm.traderLlama = true;
-          lm.ownerTrader = wm;
-          lm.carpet = WOOL_OF_COLOR[11]; // 蓝色（官方行商羊驼蓝地毯）
-          applyLlamaCarpet(lm, lm.carpet);
-        }
       }
     }
     // R12-A 官方 Slime：slime chunk（种子哈希 10%）地下生成（y<30、上限 3；大小 4/2/1 加权；官方 y<40 近似）
@@ -3460,26 +3562,6 @@ export function updateMobs(dt: number) {
         const wx2 = wc.x + ((Math.random() * 5) | 0) - 2, wz2 = wc.z + ((Math.random() * 5) | 0) - 2;
         const wh2 = heightAt(wx2, wz2);
         if (wh2 > SEA + 1 && !isSolid(getBlock(wx2, wh2 + 1, wz2))) spawnMobAt(wx2, wz2, 'witch');
-      }
-    }
-    // R10-B 官方 Guardian：海底神殿守卫——玩家在神殿 48 格内时在神殿区水域生成（上限 3）
-    if (gameRules.doMobSpawning && hostileSpawnAllowed() && mobs.length < NATURAL_MOB_CAP && spawnCount('guardian') < 3 && Math.random() < 0.35) {
-      const r0mx = Math.floor(player.pos.x / 160), r0mz = Math.floor(player.pos.z / 160);
-      let mc: { x: number; z: number; [k: string]: number } | null = null;
-      for (let dz = -1; dz <= 1 && !mc; dz++) for (let dx = -1; dx <= 1 && !mc; dx++) {
-        const c = monumentCenter(r0mx + dx, r0mz + dz);
-        if (c && Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < 48) mc = c;
-      }
-      if (mc) {
-        const gx = mc.x + ((Math.random() * 17) | 0) - 8, gz = mc.z + ((Math.random() * 17) | 0) - 8;
-        const gy = SEA - 2 - ((Math.random() * 4) | 0);
-        if (getBlock(gx, gy, gz) === WATER && getBlock(gx, gy + 1, gz) === WATER) {
-          // 第10波：远古守卫者（官方每座神殿 3 只）——25% 概率替换普通守卫者，独立上限 3
-          const elder = spawnCount('elder_guardian') < 3 && Math.random() < 0.25;
-          const gm = spawnMobAt(gx, gz, elder ? 'elder_guardian' : 'guardian');
-          gm.pos.y = gy + (elder ? 1 : 0.5);
-          gm.group.position.set(gm.pos.x, gm.pos.y, gm.pos.z);
-        }
       }
     }
     const animalCount = spawnAnimal;
@@ -3519,32 +3601,8 @@ export function updateMobs(dt: number) {
           if (pick === 'magma_cube') { gm.pos.y = h + 1.02; gm.group.position.set(gm.pos.x, gm.pos.y, gm.pos.z); } // R83 下界岩浆怪（大体 2.4 格）
         }
       }
-      // R83 堡垒遗迹驻守：玩家 48 格内时补生猪灵蛮兵（上限 2；堡垒中心函数与 ext 盖章同源）
-      if (hostileSpawnAllowed() && spawnCount('piglin_brute') < 2 && hash2(k, 0x83b5, SEED ^ 0x6e65) < 0.18) {
-        const bx = Math.floor(player.pos.x / 192), bz = Math.floor(player.pos.z / 192);
-        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-          const s = bastionCenter(bx + dx, bz + dz);
-          if (!s || Math.hypot(player.pos.x - s.x, player.pos.z - s.z) > 48) continue;
-          const sx = s.x + ((hash2(k, 0x83b6 + dx, SEED ^ 0x6e65) * 9) | 0) - 4;
-          const sz = s.z + ((hash2(k, 0x83b7 + dz, SEED ^ 0x6e65) * 9) | 0) - 4;
-          const sh = heightAt(sx, sz);
-          if (sh > 2 && sh < H - 3 && !isSolid(getBlock(sx, sh + 1, sz)) && !isSolid(getBlock(sx, sh + 2, sz))) {
-            const bm = spawnMobAt(sx, sz, 'piglin_brute');
-            bm.home = { x: s.x, z: s.z };
-          }
-          break;
-        }
-      }
-      // 第10波：凋灵骷髅（官方仅下界要塞；本项目无要塞结构 → 下界荒地 8% 独立确定性补生，上限 2）
-      if (hostileSpawnAllowed() && spawnCount('wither_skeleton') < 2 && hash2(k, 0x1e84, SEED ^ 0x6e65) < 0.08) {
-        const wa = hash2(k, 0x1e85, SEED ^ 0x6e65) * Math.PI * 2;
-        const wd = 20 + hash2(k, 0x1e86, SEED ^ 0x6e65) * 20;
-        const wx = Math.floor(player.pos.x + Math.cos(wa) * wd), wz = Math.floor(player.pos.z + Math.sin(wa) * wd);
-        const wh = heightAt(wx, wz);
-        if (wh > 2 && wh < H - 3 && !isSolid(getBlock(wx, wh + 1, wz)) && !isSolid(getBlock(wx, wh + 2, wz))) {
-          spawnMobAt(wx, wz, 'wither_skeleton');
-        }
-      }
+      // R83 堡垒猪灵蛮兵 / 第10波 凋灵骷髅：统一由 NATURAL_SPAWN_RULES 的 bastion/nether 行生成
+      //（同一拍共用 netherSpawnAttempt 的 hash2 确定性通道，逐类型 cap 与全局总量门在表内执行）。
     }
     // —— R52-D1432 末地生成：末影人权重 1.0 + 群体 2-3 只/次（角度/距离/落点/群体数全 hash2 确定性）——
     // 落点限定岛面（heightAt > 2 = 非虚空）；总量上限 10（官方 End 末影人高密度语义的防刷爆口径）。
@@ -3678,21 +3736,8 @@ export function updateMobs(dt: number) {
         }
       }
     }
-    /* —— 第10波 骷髅马陷阱生成（官方 /w/Skeleton_Horse#Skeleton_trap）：雷暴中低概率在玩家
-     * 18-32 格处生成陷阱马；玩家 10 格内触发闪电 + 4 骷髅骑士（updateMobs 陷阱块）。
-     * 只用生成拍计数快照 spawnCount（不新增逐规则 mobs.filter）。 —— */
-    if (gameRules.doMobSpawning && hostileSpawnAllowed() && mobs.length < NATURAL_MOB_CAP && (weather === 'rain' || weather === 'thunder') && wCur.rain > 0.6
-      && spawnCount('skeleton_horse') < 1 && Math.random() < SKELETON_TRAP.spawnChance) {
-      const a = Math.random() * Math.PI * 2, d = SKELETON_TRAP.spawnMin + Math.random() * (SKELETON_TRAP.spawnMax - SKELETON_TRAP.spawnMin);
-      const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
-      const h = heightAt(x, z);
-      if (h > SEA + 1 && !isSolid(getBlock(x, h + 1, z)) && !isSolid(getBlock(x, h + 2, z))) {
-        const hm = spawnMobAt(x, z, 'skeleton_horse');
-        hm.trap = true;
-        hm.hostile = false;
-        hm.name = '骷髅马陷阱'; // 命名免 despawn（官方陷阱马在雷暴后仍留存直至触发）
-      }
-    }
+    // 第10波 骷髅马陷阱生成：统一由 NATURAL_SPAWN_RULES 的 skeleton_horse 行（weather + tag）
+    // 生成；触发后的 4 骑士复合体在 updateMobs 陷阱块走同一 NATURAL_MOB_CAP 总量门。
     // —— 幻翼（官方 Phantom）：连续 3 游戏日（3×24000 tick = 3600s）未睡 + 夜晚 →
     //    玩家上方 20–32 格生成，上限 4 只；睡眠清零计时（config.restT，随存档 rest 持久化）。 ——
     if (!dead && phantomSpawnAllowed(restT, dayTime, hostileSpawnAllowed())) {

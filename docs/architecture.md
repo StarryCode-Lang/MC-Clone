@@ -49,18 +49,21 @@
 
 | 档位 | 命令 | 内容 |
 | --- | --- | --- |
-| 契约 | `npm run test:contracts` | `test/contracts/*.ts` 全部契约（纯 node、无浏览器依赖）。清单按目录扫描，新增契约自动纳入。只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading` |
-| 快验 | `npm run verify:quick` | 1 路增量 typecheck + 8 个核心契约抽样 + 4 个 node 工具检查（跳过 delta 差分与全量契约） |
-| 全量 | `npm run verify` | typecheck×5 + 全部契约 + 12 个 node 侧步骤（有界并发 6）+ 浏览器 autotest 全量 |
-| 收官 | `npm run verify:full` | 全量 + delta 模糊测试深层档 + 双渲染冒烟 + 远景/奇观/视点/触屏审计 |
+| 契约 | `npm run test:contracts` | 79 个契约按 `test/contracts_manifest.mjs` 分 5 组进程内复用（纯 node、无浏览器依赖；组间并行、组内顺序 + `globalThis` 快照/恢复隔离）。verify 启动时清单与 `test/contracts/*.ts` 目录对账，漏登/多登直接 FATAL；`meta_contract_manifest` 再断言一次。只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading` |
+| 快验 | `npm run verify:quick` | 1 路增量 typecheck + 8 个核心契约抽样 + 3 个 node 工具检查 + 结构奇偶 5 区域分片（14 项，约 5s；跳过 delta 差分与全量契约） |
+| 全量 | `npm run verify` | 主 typecheck（子配置严格项已并入，5→1）+ 79 个契约/5 组 + 11 个 node 侧步骤（有界并发 6）+ 结构奇偶 5 区域分片 + 浏览器 autotest 104 项（2 个 Chrome 分片并行，父进程并集校验）；共 19 个作业 / 98 项，约 28s |
+| 收官 | `npm run verify:full` | 全量 + delta 模糊测试深层档（3000 步）+ 双渲染冒烟 + 远景/奇观/视点/触屏审计（GPU 敏感项串行收尾；本轮未重跑计时） |
 
-分层内容：`test/gameplay_contracts.ts` 覆盖纯规则，`test/run_autotest.mjs` 覆盖真实浏览器交互（103 例，逐例耗时打在 `TIMING:` 汇总行里），`test/far_columns_test.mjs` 覆盖远景列区间编码，`test/render_audit.mjs` 覆盖多渲染后端和面完整性，`test/far_structure_audit.mjs` 覆盖远景结构表面交接，`test/fantasy_audit.mjs` 覆盖固定奇观场景的画面连续性与性能。`tools/` 中的检查负责 WASM 差分、缓存往返、方块表漂移和世界生成指纹（清单见 `tools/README.md`）。
+分层内容：`test/gameplay_contracts.ts` 覆盖纯规则，`test/run_autotest.mjs` 覆盖真实浏览器交互（104 例，2 分片；逐例耗时打在 `TIMING:` 汇总行里），`test/far_columns_test.mjs` 覆盖远景列区间编码，`test/render_audit.mjs` 覆盖多渲染后端和面完整性，`test/far_structure_audit.mjs` 覆盖远景结构表面交接，`test/fantasy_audit.mjs` 覆盖固定奇观场景的画面连续性与性能。契约分组与用例清单分别由 `test/contracts_manifest.mjs`、`test/autotest_manifest.mjs` 维护；`test/contracts_group_runner.mjs` + `test/contracts_preload.mjs` 负责组内复用与全局隔离，`test/contracts_bundle_cache.mjs` 缓存 rolldown bundle。`test:all` 保留逐契约进程 + 单页 autotest 的兼容编排；默认闸门走 `verify`。`tools/` 中的检查负责 WASM 差分、缓存往返、方块表漂移和世界生成指纹（清单见 `tools/README.md`）。
 
 ### 时间预算与并发
 
 - **有界并发**：契约与 node 侧步骤共用一个 worker pool，默认并发 6（`MCC_TEST_JOBS` 可覆盖）。无界 spawn 会同时拉起约 90 个 rolldown 打包进程，在 Windows 上打满页面文件，表现为大批契约「假失败」而串行单跑全绿。
 - **深层档按需**：delta 光照差分模糊测试默认 1000 步、深层档 3000 步。两档跑的是同一条确定性编辑序列的前缀（见 `tools/delta_test.mjs` 注释中的前缀性证明），因此深层档不丢任何差分覆盖，只是加长。
-- **浏览器类串行**：GPU 互抢会导致假失败，浏览器审计一律串行收尾；node 侧任务全部并行。
-- **浏览器 autotest 跑生产构建**：`test/run_autotest.mjs` 默认先 `vite build` 再用 `tools/local_server.mjs` 静态服务 `dist/`——省掉 dev server 的逐模块 TS 转换（实测约 6s），且测的就是玩家拿到的产物；`--dev` 可强制走 vite dev server，构建失败自动回退。
-- **契约清单按目录扫描**：`verify.mjs` 与 `run_all.mjs` 都从 `test/contracts/*.ts` 现场生成清单，新增契约文件不会被静默漏跑。
+- **浏览器并行与串行**：`verify` 主池把 autotest 104 项分 2 个 Chrome 页面并行执行，与 node 组同时跑；GPU 敏感的深层审计（双渲染冒烟/远景/奇观/视点/触屏）在 `verify:full` 串行收尾，避免互抢导致假失败。
+- **浏览器 autotest 跑生产构建**：`test/run_autotest.mjs` 默认先 `vite build` 再用 `tools/local_server.mjs` 静态服务 `dist/`——省掉 dev server 的逐模块 TS 转换（实测约 6s），且测的就是玩家拿到的产物；`--dev` 可强制走 vite dev server，构建失败自动回退。分片参数 `--shard/--shards` 只改变页面分工，父进程按 `autotest_manifest` 的 `ALL_TESTS` 校验并集；单跑不带分片仍是单页全量。
+- **契约清单以 manifest 为事实源**：`test/contracts_manifest.mjs` 维护 79 个契约的 5 组划分；`verify.mjs` 启动时与 `test/contracts/*.ts` 目录对账，漏登/多登直接 FATAL，`meta_contract_manifest` 再断言一次。`run_all.mjs` 仍按目录扫描（兼容旧每日自动化）。
+- **契约分组与隔离**：分组按实测耗时 LPT 贪心（5 组负载约 2.9s），组内顺序 import，跨契约的 `globalThis` 污染由 `contracts_group_runner` 快照/恢复隔离；rolldown bundle 按源码/契约/版本缓存，任一变化即失效，断言照常执行。
+- **typecheck 去重**：data/worldgen/worker/wasm 子配置只额外开启 `noImplicitAny`/`noImplicitReturns`，这两项已并入主 tsconfig 且主配置 include 覆盖全部 `src+tools`；verify 只跑主配置，单独排障仍可用 `npm run typecheck:*`。
+- **失败短路**：任一作业失败即 kill 自己 spawn 的进程树，未启动作业记为 FAIL，输出项数固定；失败日志按作业标签落在 `node_modules/.tmp/verify-fail-*.log`。
 

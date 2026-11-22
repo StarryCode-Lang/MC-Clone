@@ -32,12 +32,15 @@ const RUN_SCRATCH = new Int32Array(CHUNK_CELLS * 2);
 /* 调色板反查（方块 ID → palette 下标）：u16 ID 全域键空间，模块级复用。 */
 const PALETTE_IDX = new Int32Array(65536).fill(-1);
 
-/** 调色板 + RLE 压缩。返回（可能原样的）Uint8Array，无损。 */
-export function encodeChunk(src: Uint16Array): Uint8Array {
+/** 调色板 + RLE 压缩。返回（可能原样的）Uint8Array，无损。
+ *  maxYHint 为区块最高非空气方块的 y（computeTops 已有）：调用方传入时省掉一次
+ *  自顶向下的全列扫描（远景释放路径每区块都要编码一次）。 */
+export function encodeChunk(src: Uint16Array, maxYHintIn?: number): Uint8Array {
   if (src.length !== CHUNK_CELLS) return rawBytes(src); // 非标准尺寸：原样字节
-  // maxYHint：跳过数组扫描的近似 —— 从高到低找第一个非零
+  // maxYHint：缺省时从高到低找第一个非零（仅作提示字段，不影响解码）
   let maxYHint = CHUNK_Y;
-  outer: for (let y = CHUNK_Y - 1; y >= 0; y--) {
+  if (maxYHintIn !== undefined && Number.isFinite(maxYHintIn)) maxYHint = Math.min(CHUNK_Y, Math.max(1, (maxYHintIn | 0) + 1));
+  else outer: for (let y = CHUNK_Y - 1; y >= 0; y--) {
     const base = y * 256;
     for (let i = 0; i < 256; i++) {
       if (src[base + i] !== 0) { maxYHint = y + 1; break outer; }

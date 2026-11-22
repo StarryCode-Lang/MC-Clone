@@ -428,12 +428,20 @@ export function validateSaveData(d: unknown): d is SaveData {
     // 长度 10 = 9 形状 + color（羊 16 色，0..15；Day9）；长度 13 = 再追加拴绳桩坐标
     //（knotX/knotY/knotZ，D68–73：驯服/坐下/拴绳 flags bit2-4 + leashKnot）。
     // R41/R86：11/14 = 项圈色尾项（旧形状）；15/18 = R86 扩展行（+6 数字尾部，18 带拴绳桩）。
-    const ENTITY_LENGTHS = [6, 7, 8, 9, 10, 11, 13, 14, 15, 18];
+    // R90：17/20 = 命名行（15 列扩展行 + color + 行尾 name；20 为扩展行 + 拴绳桩 3 + color + name）。
+    const ENTITY_LENGTHS = [6, 7, 8, 9, 10, 11, 13, 14, 15, 17, 18, 20];
     if (!Array.isArray(e) || !ENTITY_LENGTHS.includes(e.length)
       || typeof e[0] !== 'string' || e[0].length === 0) return true;
-    // 含 color 槽的行（10/11/13/14）第 10 元素 = 羊/狼色 0..15；15/18 的第 10 元素是马生命属性，
-    // 不再是颜色槽（R86 扩展行以 9 元素基础 + 6 数字尾部构成）。
+    // 含 color 槽的行（10/11/13/14）第 10 元素 = 羊/狼色 0..15；15/17/18/20 的第 10 元素是马生命属性，
+    // 不再是颜色槽（R86 扩展行以 9 元素基础 + 6 数字尾部构成；命名行末尾另有独立 color 槽）。
     if (e.length >= 10 && e.length <= 14 && (!Number.isInteger(e[9]) || (e[9] as number) < 0 || (e[9] as number) > 15)) return true;
+    if (e.length === 17 || e.length === 20) {
+      const nm = e[e.length - 1];
+      const col = e[e.length - 2];
+      if (typeof nm !== 'string' || nm.length === 0 || nm.length > 32) return true;
+      if (!Number.isInteger(col) || (col as number) < 0 || (col as number) > 15) return true;
+      return !e.slice(1, e.length - 2).every(v => Number.isFinite(v));
+    }
     return !e.slice(1).every(v => Number.isFinite(v));
   }))) return false;
   // 画（ver 3 可选）：[[x,y,z,f,w,h,motif], ...]；f 0..3、w/h 为官方 9 种画布尺寸之一、motif 0..9

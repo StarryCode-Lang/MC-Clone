@@ -21,6 +21,8 @@ interface CampfireEntry { x: number; y: number; z: number; slots: Array<Campfire
 const fires = new Map<string, CampfireEntry>();
 const keyOf = (x: number, y: number, z: number): string => x + ',' + y + ',' + z;
 let acc = 0;
+/** 预算轮转游标：固定扫表头会让 >32 条的营火永远不推进烹饪。 */
+let tickCursor = 0;
 
 function ensureEntry(x: number, y: number, z: number): CampfireEntry | null {
   const k = keyOf(x, y, z);
@@ -87,7 +89,7 @@ export function dropCampfireContents(x: number, y: number, z: number): void {
   const e = fires.get(k);
   if (!e) return;
   for (const s of e.slots) if (s) spawnDrop(x + 0.5, y + 0.8, z + 0.5, s.type, 0, 0, 0.4);
-  fires.delete(k);
+  unregisterCampfire(x, y, z);
   markSaveDirty();
 }
 
@@ -97,9 +99,13 @@ export function updateCampfires(dt: number): void {
   if (acc < 0.5) return;
   const step = acc;
   acc = 0;
-  let budget = CAMPFIRE_TICK_BUDGET;
-  for (const [k, e] of fires) {
-    if (budget-- <= 0) break;
+  // 快照 + 游标轮转：每拍最多 CAMPFIRE_TICK_BUDGET 条，避免表尾营火长期得不到烹饪推进。
+  const list = Array.from(fires.entries());
+  const n = list.length;
+  const scanned = Math.min(n, CAMPFIRE_TICK_BUDGET);
+  for (let i = 0; i < scanned; i++) {
+    const [k, e] = list[(tickCursor + i) % n]!;
+    if (fires.get(k) !== e) continue; // 本拍已注销
     // 区块未加载/数据已释放：暂停烹饪（官方营火只在加载区块运行时推进），
     // 且避免 getBlock 触发的同步重生成（流送热路径守则）。
     const chunk = chunks.get(ckey(e.x >> 4, e.z >> 4));
@@ -126,6 +132,7 @@ export function updateCampfires(dt: number): void {
     }
     if (!e.slots.some(Boolean)) fires.delete(k);
   }
+  tickCursor = n ? (tickCursor + scanned) % n : 0;
 }
 
 /** 存档：'x,y,z' → [type, 已烹饪秒数, ...]（空槽省略；空营火不写字段）。 */
@@ -143,6 +150,7 @@ export function serializeCampfires(): Record<string, number[]> {
 export function restoreCampfires(obj: unknown): void {
   fires.clear();
   acc = 0;
+  tickCursor = 0;
   if (!obj || typeof obj !== 'object') return;
   const src = obj as Record<string, unknown>;
   for (const k in src) {
@@ -170,7 +178,7 @@ export function campfireStateAt(x: number, y: number, z: number): Array<{ type: 
   return e ? e.slots.map(s => s ? { ...s } : null) : null;
 }
 /** 测试隔离：清空登记与计时。 */
-export function resetCampfires(): void { fires.clear(); acc = 0; }
+export function resetCampfires(): void { fires.clear(); acc = 0; tickCursor = 0; }
 
 (globalThis as Record<string, unknown>).__campfireSerializer = serializeCampfires;
 (globalThis as Record<string, unknown>).__campfireRestorer = restoreCampfires;

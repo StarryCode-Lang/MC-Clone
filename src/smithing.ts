@@ -281,9 +281,5 @@ export function smithingUiClear() { if (smithingOpen) { clearSlotToHotbar(0); cl
 /** 测试钩子：打开 / 关闭锻造台界面（未来 interaction 接线等价右键）。 */
 export function smithingUiOpen(x?: number, y?: number, z?: number) { openSmithing(x, y, z); }
 export function smithingUiClose() { closeSmithing(); }
-/** 锻造台方块判定（供 interaction 接线；与 anvil.isAnvilBlock 同构）。 */
+/** 锻造台方块判定（供 interaction 接线）。 */
 export const isSmithingBlock = (id: number): boolean => id === SMITHING_TABLE;
-/** 当前打开的锻造台锚点（interaction 接线预留；未打开为 null）。 */
-export function smithingAnchor(): { x: number; y: number; z: number } | null {
-  return pos;
-}

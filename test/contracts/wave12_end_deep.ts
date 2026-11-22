@@ -26,7 +26,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 const BANNER = `
@@ -199,7 +199,7 @@ export { B, RECIPES, matchRecipe };
 `, [craftStubPlugin]);
 {
   const B2 = CB.B, RECIPES = CB.RECIPES, matchRecipe = CB.matchRecipe;
-  check(RECIPES.length === 469, `配方总数 469（第14波 444 + R83 +9 + 第15波 +8 + 第12波 +3；got ${RECIPES.length}）`);
+  check(RECIPES.length === 488, `配方总数 488（第14波 444 + R83 +9 + 第15波 +8 + 第12波 +3；got ${RECIPES.length}）`);
   const rod = RECIPES.find((r: any) => r.out === B2.END_ROD && r.n === 4);
   const purpur = RECIPES.find((r: any) => r.out === B2.PURPUR && r.n === 4);
   const ender = RECIPES.find((r: any) => r.out === B2.ENDER_CHEST && r.n === 1);

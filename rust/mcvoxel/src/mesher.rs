@@ -801,11 +801,27 @@ fn is_rs_detail(t: u16) -> bool { t == 221 || t == 246 || t == 206 || (247..=250
 #[inline]
 fn is_rs_torch(t: u16) -> bool { t == 222 || t == 223 }
 
-/* 第14波：红石线连接形状贴图（与 src/blocktables.ts wireShapeMask/wireShapeTile 同式）。
- * 连接只看相邻红石线（元件端按端点处理）；掩码 bit0=+x 1=-x 2=+z 3=-z。
- * tile = 609 + 亮度档×16 + 掩码（亮度档 0 = level 0，1-4 = level 1-4/5-8/9-12/13-15）。 */
+/* 第14波：红石线连接形状贴图（基址来自 JS 共享注册表，消除 JS/Rust 双实现漂移）。
+ * JS 侧唯一实现是 src/blocktables.ts wireShapeBaseTile(t)（亮度档 0-4 × 16 + 基址）；
+ * src/blocks.ts 把基址写进 BLOCKS[t].tiles[1]，src/wasm/kernel.ts 按六面 tile 建 UVT 表
+ * 传入 wasm。此处从 UVT 的 face 1（-x；红石线 Detail 几何不消费该面）反解基 tile，
+ * 只加邻接掩码低 4 位——不再复制 ID→亮度档映射/旧 221 特判。
+ * 掩码 bit0=+x 1=-x 2=+z 3=-z；tile = 基址 + 掩码。 */
+const WIRE_SHAPE_TILE_BASE: u16 = 609;
+const WIRE_SHAPE_TILE_END: u16 = WIRE_SHAPE_TILE_BASE + 5 * 16 - 1;
+
 #[inline]
-fn is_wire_id(t: u16) -> bool { t == 221 || (151..=166).contains(&t) }
+unsafe fn wire_shape_base(t: u16) -> Option<u16> {
+    let b = (t as usize) * 6 * 4 + 4; // face 1（-x）：[cx, ATLAS_ROWS-1-cy, cx+1, ATLAS_ROWS-cy]
+    let cx = UVT[b] as i32;
+    let cy = ATLAS_ROWS - 1 - UVT[b + 1] as i32;
+    if cx < 0 || cy < 0 { return None; }
+    let tile = (cy * ATLAS_COLS + cx) as u16;
+    if (WIRE_SHAPE_TILE_BASE..=WIRE_SHAPE_TILE_END).contains(&tile) { Some(tile) } else { None }
+}
+
+#[inline]
+fn is_wire_id(t: u16) -> bool { unsafe { wire_shape_base(t).is_some() } }
 
 unsafe fn wire_shape_mask(ctx: &Ctx, wx: i32, y: i32, wz: i32) -> u8 {
     let mut m = 0u8;
@@ -818,9 +834,7 @@ unsafe fn wire_shape_mask(ctx: &Ctx, wx: i32, y: i32, wz: i32) -> u8 {
 
 #[inline]
 fn wire_shape_tile(t: u16, mask: u8) -> u16 {
-    let lv: i32 = if t == 221 { 0 } else { (t.saturating_sub(151)).min(15) as i32 };
-    let band: i32 = if lv <= 0 { 0 } else { 1 + ((lv - 1) >> 2).min(3) };
-    609 + (band * 16) as u16 + (mask & 15) as u16
+    unsafe { wire_shape_base(t).unwrap_or(WIRE_SHAPE_TILE_BASE) + (mask & 15) as u16 }
 }
 
 #[inline]
@@ -835,7 +849,7 @@ fn tile_uv(tile: u16) -> (f32, f32, f32, f32) {
 }
 
 unsafe fn rs_detail_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32, t: u16, sl: f32, bl: f32) {
-    let uv = if t == 221 || (151..=166).contains(&t) {
+    let uv = if is_wire_id(t) {
         tile_uv(wire_shape_tile(t, wire_shape_mask(ctx, wx, y, wz)))
     } else {
         uv_rect(t, 0)
@@ -871,8 +885,8 @@ unsafe fn rs_detail_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx:
         candle_box(m, x, y, z, 0.0, 1.0, 0.0, 0.125, 0.0, 1.0, uv, 1.0, sl, bl);
         return;
     }
-    if t == 221 || (151..=166).contains(&t) {
-        // 红石线（D437 起强度编码进 ID 151-166，221 为旧档兼容）：整格 footprint × 1/16 薄板
+    if is_wire_id(t) {
+        // 红石线（强度编码 151-166；221 旧档经 UVT 基址同样识别）：整格 footprint × 1/16 薄板
         candle_box(m, x, y, z, 0.0, 1.0, 0.0, 0.0625, 0.0, 1.0, uv, 1.0, sl, bl);
     } else if t == 226 || t == 229 {
         // 拉杆：底座 + 摇杆（关 = 左倾、开 = 右倾）

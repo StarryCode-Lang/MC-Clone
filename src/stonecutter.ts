@@ -69,8 +69,6 @@ document.body.appendChild(panel);
 let open = false;
 let material = 0;
 let anchor: { x: number; y: number; z: number } | null = null;
-export function stonecutterOpen(): boolean { return open; }
-export function stonecutterMaterial(): number { return material; }
 
 function currentHeld(): number {
   const s = slots[selIdx];
@@ -151,11 +149,3 @@ document.addEventListener('keydown', (e) => {
   if (!open) return;
   if (e.key === 'Escape' || e.code === 'KeyE') { e.preventDefault(); closeStonecutter(); }
 });
-/** 测试钩子。 */
-export function stonecutterState(): { open: boolean; material: number; anchor: { x: number; y: number; z: number } | null } {
-  return { open, material, anchor };
-}
-export function resetStonecutter(): void {
-  open = false; anchor = null; material = 0; panel.style.display = 'none';
-  (globalThis as Record<string, unknown>).__stonecutterOpen = false;
-}

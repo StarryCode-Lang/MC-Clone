@@ -42,6 +42,10 @@ import {
   IT_KELP, IT_BAMBOO, // 第9波掉落：海龟海草近似 / 熊猫竹子
   IT_QUARTZ, IT_MAGMA_CREAM, IT_AXE_G, OBSIDIAN, CRYING_OBSIDIAN, // R83 猪灵以物易物/蛮兵掉落
 } from './blocks';
+// 官方以物易物全表补全（2026-11 数据包 19 项 / 总权重 469）
+import { IT_ENCH_BOOK, IT_IRON_BOOTS, IT_SPLASH_FIRE_RES, IT_WATER_BOTTLE,
+  IT_IRON_NUGGET, IT_FIRE_CHARGE, IT_DRIED_GHAST, IT_NETHER_BRICK,
+  SOUL_SAND, GRAVEL, BLACKSTONE } from './blocks';
 import { W9_MOB_BODY, W9_MELEE, W9_BREED_FOOD } from './wonder_r87_wave9.ts'; // 第9波水陆生物数据
 export { W9_SPAWN_RULES } from './wonder_r87_wave9.ts'; // 第9波声明式生成表（entities 消费；契约直测）
 import type { ItemDefinition } from './blocks';
@@ -579,23 +583,36 @@ export function mobDrops(type: string, random: () => number = Math.random, burne
 }
 
 /* ---------------- R83 猪灵以物易物 ----------------
- * 官方 /w/Bartering：给猪灵金锭，6 秒后抛回战利品。权重/数量为官方表的项目子集
- *（项目无附魔书随机池/末影珍珠等全部条目，取 11 项高辨识度条目，权重和为 1）。
+ * 官方 /w/Bartering + 数据包 gameplay/piglin_bartering 全表（2026-11 实抓 mcmeta）：19 项、
+ * 总权重 469。此前文档「22 项」为误记——官方 JSON 只有 19 个 entry；本表逐条落地：
+ *   附魔书（灵魂疾行，项目用通用附魔书）/ 铁靴子（灵魂疾行，项目无随机附魔载荷）/
+ *   抗火药水 / 喷溅抗火药水 / 水瓶 / 干燥恶魂 / 铁粒 / 末影珍珠 / 线 / 下界石英 /
+ *   黑曜石 / 哭泣黑曜石 / 火焰弹 / 皮革 / 灵魂沙 / 下界砖 / 箭（Java 光谱箭，项目按
+ *   Bedrock 口径用普通箭）/ 砂砾 / 黑石。
+ * 权重按 /469 归一化（barterLoot 契约断言和为 1）；数量区间逐项对齐官方。
  * barterLoot 纯函数（random 注入）供 entities 回礼与契约直测。 */
 export const BARTER_SECONDS = 6;
 export interface BarterEntry { type: number; min: number; max: number; weight: number }
 export const BARTER_TABLE: readonly BarterEntry[] = [
-  { type: IT_NETHER_WART, min: 1, max: 3, weight: 0.25 },
-  { type: IT_QUARTZ, min: 1, max: 3, weight: 0.15 },
-  { type: IT_GOLD_NUGGET, min: 2, max: 6, weight: 0.12 },
-  { type: IT_GLOWSTONE_DUST, min: 2, max: 4, weight: 0.10 },
-  { type: IT_BLAZE_POWDER, min: 1, max: 2, weight: 0.08 },
-  { type: IT_MAGMA_CREAM, min: 1, max: 2, weight: 0.06 },
-  { type: OBSIDIAN, min: 1, max: 1, weight: 0.06 },
-  { type: IT_LEATHER, min: 2, max: 4, weight: 0.06 },
-  { type: IT_POTION_FIRE_RES, min: 1, max: 1, weight: 0.04 },
-  { type: CRYING_OBSIDIAN, min: 1, max: 2, weight: 0.04 },
-  { type: IT_STRING, min: 3, max: 6, weight: 0.04 },
+  { type: IT_ENCH_BOOK, min: 1, max: 1, weight: 5 / 469 },
+  { type: IT_IRON_BOOTS, min: 1, max: 1, weight: 8 / 469 },
+  { type: IT_POTION_FIRE_RES, min: 1, max: 1, weight: 8 / 469 },
+  { type: IT_SPLASH_FIRE_RES, min: 1, max: 1, weight: 8 / 469 },
+  { type: IT_WATER_BOTTLE, min: 1, max: 1, weight: 10 / 469 },
+  { type: IT_IRON_NUGGET, min: 10, max: 36, weight: 10 / 469 },
+  { type: IT_PEARL, min: 2, max: 4, weight: 10 / 469 },
+  { type: IT_DRIED_GHAST, min: 1, max: 1, weight: 10 / 469 },
+  { type: IT_STRING, min: 3, max: 9, weight: 20 / 469 },
+  { type: IT_QUARTZ, min: 5, max: 12, weight: 20 / 469 },
+  { type: OBSIDIAN, min: 1, max: 1, weight: 40 / 469 },
+  { type: CRYING_OBSIDIAN, min: 1, max: 3, weight: 40 / 469 },
+  { type: IT_FIRE_CHARGE, min: 1, max: 1, weight: 40 / 469 },
+  { type: IT_LEATHER, min: 2, max: 4, weight: 40 / 469 },
+  { type: SOUL_SAND, min: 2, max: 8, weight: 40 / 469 },
+  { type: IT_NETHER_BRICK, min: 2, max: 8, weight: 40 / 469 },
+  { type: IT_ARROW, min: 6, max: 12, weight: 40 / 469 },
+  { type: GRAVEL, min: 8, max: 16, weight: 40 / 469 },
+  { type: BLACKSTONE, min: 8, max: 16, weight: 40 / 469 },
 ];
 /** 掷一次以物易物结果（返回物品与数量；random 注入可测端点）。 */
 export function barterLoot(random: () => number = Math.random): { type: number; count: number } {
@@ -840,9 +857,6 @@ export function llamaStrengthRoll(r: number): number {
 export function llamaChestSlots(strength: number): number {
   return Math.max(1, Math.min(5, Math.trunc(strength))) * 3;
 }
-/** 羊驼商队（官方 /w/Llama：被拴住的羊驼带领 10 格内最多 9 只未拴羊驼）。 */
-export const LLAMA_CARAVAN_RANGE = 10;
-export const LLAMA_CARAVAN_MAX = 9;
 /** 骆驼疾冲（官方每 2.75s 一次、最长 12 格前 + 1 格上）。 */
 export const CAMEL_DASH = { cooldown: 2.75, distance: 12, up: 1 } as const;
 /** 鹦鹉驯化概率（官方 /w/Parrot：每次喂种子 1/10）。 */
@@ -1203,7 +1217,6 @@ export function foxCarryPick(r: number): number {
  * 变体序号与 mob_models.applyVillagerVariant 的配色表一一对应：
  *   0 平原 / 1 针叶林 / 2 雪原 / 3 热带草原 / 4 草甸 / 5 丛林。
  * 皮肤由出生点群系确定性推导（overworldBiomeAt），不落新存档字段（读档按当前位置重推）。 */
-export const VILLAGER_BIOME_VARIANTS = ['plains', 'taiga', 'snowy', 'savanna', 'meadow', 'jungle'] as const;
 export function villagerVariantOfBiome(b: string): number {
   if (b === 'snow') return 2;
   if (b === 'taiga') return 1;

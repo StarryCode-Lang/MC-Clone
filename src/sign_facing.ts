@@ -15,7 +15,3 @@ export function standingSignFacingOf(x: number, y: number, z: number): number {
 export function clearStandingSignFacing(x: number, y: number, z: number): void {
   facing.delete(KEY(x, y, z));
 }
-/** 测试隔离。 */
-export function resetStandingSignFacing(): void { facing.clear(); }
-/** 测试/契约：已登记朝向数量。 */
-export function standingSignFacingCount(): number { return facing.size; }

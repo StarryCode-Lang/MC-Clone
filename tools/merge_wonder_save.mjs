@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 
 const root = process.cwd();
+fs.mkdirSync(root + '/test/artifacts', { recursive: true }); // 审计产物目录不入库，首次运行/清理后需自建
 const port = 8796, debug = 9237;
 const vite = spawn('node', [`${root}/node_modules/vite/bin/vite.js`, '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore' });
 await new Promise(r => setTimeout(r, 2500));

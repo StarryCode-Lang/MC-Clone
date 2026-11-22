@@ -120,9 +120,6 @@ export function resetSignEditor(): void {
   if (editor) { editor.remove(); editor = null; }
   if (hintEl) { hintEl.remove(); hintEl = null; }
 }
-export function signEditorState(): { open: boolean; text: string; target: { x: number; y: number; z: number } | null } {
-  return { open: !!editor && editor.style.display === 'block', text: editor?.value ?? '', target: editTarget };
-}
 export function signCount(): number { return signs.size; }
 export function resetSigns(): void { signs.clear(); resetSignEditor(); }
 

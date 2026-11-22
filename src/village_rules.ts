@@ -83,10 +83,6 @@ export function cureSeconds(random: () => number = Math.random): number {
   const r = Math.max(0, Math.min(0.999999, random()));
   return CURE_SECONDS_MIN + Math.floor(r * (CURE_SECONDS_MAX - CURE_SECONDS_MIN + 1));
 }
-/** 虚弱效果判定（僵尸村民必须带 Weakness；本项目以 weakT > 0 表示）。 */
-export function canCureZombieVillager(weakT: number): boolean { return weakT > 0; }
-/** 治愈后村民职业恢复（官方：治愈后恢复原职业；无原职业时按环境重新认领工作站）。 */
-export function curedProfession(prof?: string | null): string | null { return prof ?? null; }
 
 /* ---------------- 流浪商人 ---------------- */
 /** 消失时间：官方 Java 48000 tick = 40 分钟 = 2400 秒。 */
@@ -98,22 +94,16 @@ export function traderShouldTurnInvisible(dayT: number): boolean {
   const t = ((dayT % 24000) + 24000) % 24000;
   return t < 1000 || t > 11500;
 }
-/** 白天是否应饮牛奶解除隐身。 */
-export function traderShouldDrinkMilk(dayT: number): boolean { return !traderShouldTurnInvisible(dayT); }
 /** 隐身/解除隐身的检查节拍（秒；低频，不新增每帧逻辑）。 */
 export const TRADER_VISIBILITY_TICK = 5;
 
 /* ---------------- 村庄人口与铁傀儡 ---------------- */
 /** 铁傀儡自然生成的最低村庄人口（官方 Java：≥5 名村民参与 gossip / ≥3 名 panic）。 */
 export const GOLEM_MIN_POPULATION = 5;
-/** 生成检测半径（官方 ±16 格盒；本项目用水平半径近似）。 */
-export const GOLEM_DETECT_RADIUS = 16;
 /** 16 格内已有傀儡时不再生成（官方「未检测到傀儡」）。 */
 export function golemSpawnAllowed(population: number, golemNear: boolean): boolean {
   return population >= GOLEM_MIN_POPULATION && !golemNear;
 }
-/** 生成尝试间隔（秒）：官方检查 10s 一次 → 项目每 10s 一拍。 */
-export const GOLEM_CHECK_SECONDS = 10;
 /** 每次检查的生成概率（项目口径；官方无公开常数，取 1/700 每 tick 的量级近似）。 */
 export const GOLEM_SPAWN_CHANCE = 0.03;
 

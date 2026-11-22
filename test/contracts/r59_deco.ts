@@ -29,7 +29,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 const entryPath = path.join(tmpDir, 'r59_deco_entry.ts');
@@ -148,6 +148,7 @@ export function registerChunkExtCells() {} // 第0波：增量登记钩子（桩
 export const ckeyDecode = () => [0, 0]; // 第0波：数值区块键反解（桩）
 export function flushDirtyMeshes() {}
 export function columnTops() { return new Map(); }
+export function setSyncGenAnchor() {} // getBlock 同步重建边界锚点（桩为 no-op）
 `,
   render: `
 export const scene = { add() {}, remove() {}, traverse() {}, fog: null, background: null };

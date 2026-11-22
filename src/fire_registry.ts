@@ -32,6 +32,8 @@ let acc = 0;
 let burnAcc = 0;
 let playerBurnT = 0;
 let playerBurnDmg = 1;
+/** 预算轮转游标：固定从表头扫 64 条会让 >64 条的后半段永远轮不到（火焰永不过期）。 */
+let fireCursor = 0;
 
 /** 在 (x,y,z) 引燃：目标格必须空气、下方为实心方块。返回是否成功。 */
 export function igniteAt(x: number, y: number, z: number, ttl = FIRE_TTL): boolean {
@@ -58,9 +60,13 @@ export function updateFires(dt: number): void {
   if (acc < 0.5) return;
   const step = acc;
   acc = 0;
-  let budget = FIRE_TICK_BUDGET;
-  for (const [k, f] of fires) {
-    if (budget-- <= 0) break;
+  // 快照 + 游标轮转：每拍最多 FIRE_TICK_BUDGET 条，且不会让表尾的火焰永远得不到计时。
+  const list = Array.from(fires.entries());
+  const n = list.length;
+  const scanned = Math.min(n, FIRE_TICK_BUDGET);
+  for (let i = 0; i < scanned; i++) {
+    const [k, f] = list[(fireCursor + i) % n]!;
+    if (fires.get(k) !== f) continue; // 本拍已被删除
     // 区块未加载/数据已释放：暂停计时（官方火焰只在加载区块推进）；直接 getBlock 会
     // 触发 getChunk 同步重生成（genChunkData + 作物扫描），一个拍次可击穿 4ms 流送预算。
     const c = chunks.get(ckey(f.x >> 4, f.z >> 4));
@@ -74,6 +80,7 @@ export function updateFires(dt: number): void {
       fires.delete(k);
     }
   }
+  fireCursor = n ? (fireCursor + scanned) % n : 0;
   /* 玩家着火 / 余燃（官方 /w/Fire）：站入火焰方块、灵魂火或点燃营火 → fireT 重置为 8s；
    * 离开后继续按 1s 节拍掉血，入水立刻熄灭。灵魂火 2 点/次，普通火/营火 1 点/次。
    * 无敌帧 0.5s < 1s 节拍，不会出现伤害被窗口吞掉的情况。 */
@@ -102,4 +109,4 @@ export function updateFires(dt: number): void {
 export function fireCount(): number { return fires.size; }
 /** 测试钩子：玩家余燃状态（剩余秒数 / 单次伤害）。 */
 export function playerBurnState(): { seconds: number; damage: number } { return { seconds: playerBurnT, damage: playerBurnDmg }; }
-export function resetFires(): void { fires.clear(); acc = 0; burnAcc = 0; playerBurnT = 0; playerBurnDmg = 1; }
+export function resetFires(): void { fires.clear(); acc = 0; burnAcc = 0; playerBurnT = 0; playerBurnDmg = 1; fireCursor = 0; }

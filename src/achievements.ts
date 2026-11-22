@@ -159,10 +159,6 @@ export function achvWonder(kind: string): void { const id = WONDER_ERA[kind]; if
 export function achvDragonKilled(): void { unlock('freeTheEnd'); } // R32 末影龙击杀
 export function achvWitherKilled(): void { unlock('theBeginning'); } // R34 凋灵击杀
 export function achvBeaconator(): void { unlock('beaconator'); } // R35 信标师
-export function achvStoneAge(): void { unlock("stoneAge"); }            // R39-F：achvPickup 挖石触发
-export function achvSuitUp(): void { unlock("suitUp"); }                // R39-F：armor 装备触发
-export function achvCoverDiamonds(): void { unlock("coverMeWithDiamonds"); } // R39-F：钻石甲装备触发
-export function achvDelicious(): void { unlock("delicious"); }          // R39-F：吃食物触发
 /** 击杀生物（entities.killMob 调用）。 */
 export function achvKill(type: string): void {
   if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch') unlock('monsterHunter');

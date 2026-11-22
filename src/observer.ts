@@ -77,8 +77,3 @@ function restoreObservers(obj: unknown): void {
   }
 }
 globalThis.__observerRestorer = restoreObservers;
-/** 供 autotest 读取状态。 */
-export function observerDebugForTest(x: number, y: number, z: number): { face: number; pulse: boolean } {
-  const st = observerState.get(okeyOf(x, y, z));
-  return { face: st?.face ?? -1, pulse: st !== undefined && st.pulseT > 0 };
-}

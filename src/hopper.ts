@@ -239,20 +239,3 @@ globalThis.__hopperRestorer = restoreHoppers;
 export function hopperSlotsForTest(x: number, y: number, z: number): Array<{ type: number; count: number } | null> {
   return hopperState.get(hkeyOf(x, y, z))?.slots ?? [];
 }
-/** 供 autotest 调试：上方方块 / peekPull 结果 / 容量。 */
-export function hopperDebugForTest(x: number, y: number, z: number): { above: number; peek: { type: number; count: number } | null; room: boolean } {
-  const above = getBlock(x, y + 1, z);
-  const peek = peekPull(above, x + ',' + (y + 1) + ',' + z);
-  return { above, peek, room: hasRoom(ensureHopper(x, y, z), peek?.type ?? 0) };
-}
-/** 供 autotest 调试：直接探测一次推送（不改变漏斗状态；返回推送目标格与结果）。 */
-export function hopperPushProbeForTest(x: number, y: number, z: number): { face: number; fx: number; fy: number; fz: number; target: number; pushed: boolean } {
-  const st = ensureHopper(x, y, z);
-  const idx = st.slots.findIndex(s => s);
-  if (idx < 0) return { face: st.face, fx: 0, fy: 0, fz: 0, target: -1, pushed: false };
-  const item = { type: st.slots[idx]!.type, count: 1 };
-  const [fx, fy, fz] = [x + DIRS6[st.face][0], y + DIRS6[st.face][1], z + DIRS6[st.face][2]];
-  const target = getBlock(fx, fy, fz);
-  const pushed = pushItem(fx, fy, fz, target, item);
-  return { face: st.face, fx, fy, fz, target, pushed };
-}

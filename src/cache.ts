@@ -213,12 +213,13 @@ function estimateCount(): Promise<number> {
 
 export function cacheKey(cx: number, cz: number) { return worldNamespace + seedV + ':' + cx + ':' + cz; }
 
-/** 入队一条压缩写入；~500ms 或 32 条时合批落盘（后写覆盖先写）。 */
-export function cachePut(cx: number, cz: number, data: Uint16Array) {
+/** 入队一条压缩写入；~500ms 或 32 条时合批落盘（后写覆盖先写）。
+ *  maxY 可选：由区块摘要直接给出最高方块高度，免去编码器的全列扫描。 */
+export function cachePut(cx: number, cz: number, data: Uint16Array, maxY?: number) {
   if (!db) return;
   const key = cacheKey(cx, cz);
   lastAccess.set(key, Date.now()); // 写也算访问（刚编辑的区块最不该被淘汰）
-  const packed = encodeChunk(data);
+  const packed = encodeChunk(data, maxY);
   pending.set(key, packed);
   if (pending.size >= FLUSH_BATCH) flushPending();
   else scheduleFlush();

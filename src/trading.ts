@@ -314,7 +314,6 @@ export function tradingState() {
 export function tradingOpenForTest(seed: number) { closeTrading(); openTrading(seed); }
 /** 测试：执行第 i 条交易（等价点击）。 */
 export function tradingExecute(i: number) { doTrade(i); }
-export const tradingClose = closeTrading;
 /** 测试：清空会话内的次数与需求记录及补货日（隔离用例；村民经验不在此清理）。 */
 export function resetTrading(): void { usesLeft.clear(); demandMap.clear(); restockDay = -1; }
 /** 测试：当日补货检查（等价于 draw 内的 syncRestock）。 */

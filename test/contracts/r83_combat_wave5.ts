@@ -34,7 +34,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 /* —— Bundle A：纯数据模块（无桩）—— */
@@ -371,7 +371,7 @@ const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
 {
   const B = BC.B;
   const RECIPES = BC.RECIPES as Array<{ out: number }>;
-  check(RECIPES.length === 469, `recipe count 469 (第14波 444 + R83 +9，got ${RECIPES.length})`);
+  check(RECIPES.length === 488, `recipe count 488 (第14波 444 + R83 +9，got ${RECIPES.length})`);
   const outs = new Set(RECIPES.map((r) => r.out));
   // 6 条矛工作台配方（合金矛走锻造台升级，不在 RECIPES）
   for (const t of [B.IT_SPEAR_W, B.IT_SPEAR_S, B.IT_SPEAR_C, B.IT_SPEAR_I, B.IT_SPEAR_D, B.IT_SPEAR_G]) {

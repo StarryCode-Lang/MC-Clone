@@ -37,11 +37,6 @@ export const QUARTZ_TILE_JOBS: FamilyTileJob[] = [
   { tile: 319, paint: (x, y, R) => { const b = hex('#E5E2D8'); const k = (x % 4 === 0 || y % 4 === 0) ? 0.92 : 1; return shade(b, k + noise(R) / 200); } },
 ];
 
-/* 生物补 2（海豚 / 哞菇）：数据形态与 wonder_r39_fam_creatures.CREATURES 同构，主线程追加。 */
-export const EXTRA_CREATURES = [
-  { type: 'dolphin', zh: '海豚', en: 'Dolphin', hp: 10, hostile: false, hitW: 0.9, hitH: 0.6, dmg: null as [number, number, number] | null, drops: null as null, xp: 0, bodyColor: 0x5A7A8A, accentColor: 0xE0E8EC, model: 'fish' as const },
-  { type: 'mooshroom', zh: '哞菇', en: 'Mooshroom', hp: 10, hostile: false, hitW: 0.9, hitH: 1.4, dmg: null as [number, number, number] | null, drops: [{ item: 536, min: 1, max: 3, chance: 1 }], xp: 0, bodyColor: 0xA30E0E, accentColor: 0xE8E0D8, model: 'quadruped' as const },
-];
 export const EXTRA_CREATURE_MODEL = (type: string): { boxes: Array<{ w: number; h: number; d: number; color: number; x: number; y: number; z: number }>; eyes: Array<{ x: number; y: number; z: number; color: number }> } | null => {
   if (type === 'dolphin') return {
     boxes: [

@@ -171,13 +171,17 @@ function stampDeepslateLayer(c: Chunk): void {
 }
 
 /* —— R82（第4波）珊瑚礁（官方 /w/Coral_Reef：暖水海洋海底的珊瑚群落）——
- * JS 确定性后处理（走 setExt 旁表通道，与樱花树 D537 同款——genChunkData 数据区不变，
- * wasm parity 指纹零漂移；WORLDGEN_VERSION 33 为缓存命名空间整体失效口径，见 config.ts）。
+ * JS 确定性后处理。内容注册纪律（同 ID 单几何路径）：珊瑚「块」5 型是 EXT_GRID 整格成员，
+ * 自然生成与玩家放置统一落 u16 数据区主通道（网格/光照/AO 原生生效）；只有珊瑚株/扇
+ * （非整格十字/半高件）走 setExt 旁表 + blockGeoFor 出盒。此前自然珊瑚块写旁表、玩家
+ * 放置写数据区的双路径已合并——同一 ID 不再有两条几何/存储通道。
+ * genChunkData 数据区不变，wasm parity 指纹零漂移；方块位置与可见输出不变（仅存储通道
+ * 迁移，旧缓存/存档中的旁表珊瑚块仍按同 ID 渲染），故 WORLDGEN_VERSION 保持 38。
  * 群落结构：96 格单元格 18% 门控出礁心；礁 = 圆形 blob（半径 7-12）内海底珊瑚块单层铺设
  * （hash 门控 ≈30%）+ 块顶珊瑚株/扇（≈30%/15%），型别按 hash 挑 5 型。
  * 生成条件：heightAt < SEA-4 的深水海底（官方珊瑚礁生于水下；浅滩/陆地不生成）。
- * 幂等：只替换 WATER 格且经 setExt 写旁表（重放同 hash 同结果）；玩家建筑覆盖后重放会
- * 重写同值（stampWorldgenExt 只在区块创建时调用一次，无热路径回归）。 */
+ * 幂等：只替换 WATER 格（重放同 hash 同结果）；玩家建筑覆盖后重放会重写同值
+ * （stampWorldgenExt 只在区块创建时调用一次，无热路径回归）。 */
 const REEF_SALT = 0xc04a1;
 export function coralReefCenter(rx: number, rz: number): { x: number; z: number; r: number } | null {
   const r0 = hash2(rx * 29 + 5, rz * 29 + 11, REEF_SALT);
@@ -210,7 +214,12 @@ function stampCoralReefs(c: Chunk): void {
           const pick = hash2(wx, wz, REEF_SALT ^ 0x37);
           if (pick >= 0.3) continue;
           const type = (hash2(wx, wz, REEF_SALT ^ 0x47) * 5) | 0;
-          setExt(c, wx, h + 1, wz, coralId(type, 0)); // 珊瑚块（活）
+          // 珊瑚块（活）：EXT_GRID 整格成员 → 数据区主通道（与玩家放置单实现）
+          const block = coralId(type, 0);
+          if (isExtGridBlock(block)) {
+            c.data[iWater] = block;
+            c.ext?.delete(iWater);
+          } else setExt(c, wx, h + 1, wz, block); // 注册纪律兜底（非整格 ID 才走旁表）
           // 块顶珊瑚株/扇（同样要求水体；hash 分流）
           const above = pick < 0.3 ? hash2(wx, wz, REEF_SALT ^ 0x57) : 1;
           if (above < 0.3) setExt(c, wx, h + 2, wz, coralId(type, 1)); // 珊瑚株（活）
@@ -636,7 +645,7 @@ export function stampWorldgenExt(c: Chunk): void {
   stampStructureSpawners(c); // 第10波：地牢/废弃矿井/要塞刷怪笼（u16 数据区直写，先于樱花——结构已有方块守卫）
   stampNetherVegetation(c); // R83：巨型菌/菌类/灵魂火/玄武岩柱（结构之后，空气守卫避免穿模）
   stampNetherTransition(c); // R83：群系边界过渡装饰（地表 h 之上）
-  stampCoralReefs(c); // R82：珊瑚礁（WATER 守卫 + setExt 旁表通道——不与石质层互斥，先于樱花写旁表）
+  stampCoralReefs(c); // R82：珊瑚礁（WATER 守卫；珊瑚块走 EXT_GRID 数据区、株/扇走 setExt 旁表）
   const cx = c.cx, cz = c.cz;
   // 检查 3×3 邻域的 128 格区域（晶洞半径 ≤ 4.5，128 格区域间隔足够）
   for (let rx = (cx >> 3) - 1; rx <= (cx >> 3) + 1; rx++) {

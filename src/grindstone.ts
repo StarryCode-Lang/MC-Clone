@@ -13,7 +13,7 @@
  * 结果格是派生值，点击后直接进快捷栏（放不下掉在脚下）。
  * 纯规则计算在 src/enchants.ts（grindstonePlan），本模块只做界面接线。
  */
-import { GRINDSTONE, durabilityFor, nameOf } from './blocks';
+import { durabilityFor, nameOf } from './blocks';
 import { creative, T } from './config';
 import { drawDurability, selIdx, slots, updateHeld, updateHotbar } from './inventory';
 import { _setMouseL, _setMouseR, releaseGameInput } from './input';
@@ -226,12 +226,8 @@ export function grindstoneUiPut(slot: 0 | 1, type: number, count = 1, dur?: numb
   updateHotbar(); updateHeld(); markSaveDirty();
   draw();
 }
-/** 测试钩子：取回输入格里的物品（等价点击输入格）。 */
-export function grindstoneUiTake(slot: 0 | 1) { takeBack(slot); draw(); }
 /** 测试钩子：点击结果格（祛魔返经验、结果进快捷栏）。 */
 export function grindstoneUiTakeResult() { takeResult(); }
 /** 测试钩子：打开 / 关闭砂轮界面。 */
 export function grindstoneUiOpen(x: number, y: number, z: number) { openGrindstone(x, y, z); }
 export function grindstoneUiClose() { closeGrindstone(); }
-/** 砂轮方块判定（供 interaction 接线）。 */
-export const isGrindstoneBlock = (id: number): boolean => id === GRINDSTONE;

@@ -12,7 +12,7 @@ import {
   ARAIL_X_OFF, ARAIL_X_ON, ARAIL_Z_OFF, ARAIL_Z_ON,
   isRailFamily, isDrail, drailOn, isArail, arailOn,
 } from './blocks';
-import { getBlock, setBlock } from './world';
+import { chunks, ckey, getBlock, setBlock } from './world';
 import { extCellsArray } from './ext_registry'; // 第0波：登记制对账（此前 0.5s 全扫 chunks.values()）
 import { scene } from './render';
 import { railLinksAt, railRetarget } from './rail_rules';
@@ -28,6 +28,8 @@ globalThis.__mcRails = railStats;
 /* —— 放置/破坏后的形状重排（自身 + 四邻；setBlock 早退防级联死循环）—— */
 export function notifyRails(x: number, y: number, z: number, oldT: number, t: number): void {
   if (!isRailFamily(oldT) && !isRailFamily(t)) return;
+  // 自身格被替换/破坏：立即从渲染登记注销（不等登记表轮转窗口，避免残留网格）
+  if (isRailFamily(oldT) && !isRailFamily(t)) dropRailCell(x, y, z);
   for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
     const cx = x + dx, cz = z + dz;
     const cur = getBlock(cx, y, cz);
@@ -37,11 +39,15 @@ export function notifyRails(x: number, y: number, z: number, oldT: number, t: nu
       setBlock(cx, y, cz, want); // setBlock 早退（同 ID）→ 级联收敛
       railStats.reshapes++;
     }
+    const finalT = getBlock(cx, y, cz);
+    if (isRailFamily(finalT)) noteRailCell(cx, y, cz, finalT); else dropRailCell(cx, y, cz);
   }
 }
 
-/* —— 专用渲染：每类轨道一个共享 quad geometry（y=1/16 平面），实例 Mesh 池化 —— */
-const RAIL_IDS = [RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON, DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON, ARAIL_X_OFF, ARAIL_X_ON, ARAIL_Z_OFF, ARAIL_Z_ON] as const;
+/* —— 专用渲染：按区块合批 ——
+ * 此前逐格一个 Mesh：大型轨道网络（激活铁轨长段常见 >64 格）draw call 随格数线性增长。
+ * 现把 16×16 区块内的轨道 quad 合并进一份几何（贴图/旋转烘焙进顶点），每区块 1 个 Mesh；
+ * 与 redstone_ext 的 deco 合批守则一致。0.5s 对账只扫描登记窗口，脏区块按预算重建。 */
 /** 各形状的旋转（绕 y，弧度）：x 直轨 0 / z 直轨 90° / 弯轨对角（贴图 170 为北东向曲线）。 */
 function railRotation(t: number): number {
   switch (t) {
@@ -61,38 +67,125 @@ function railTile(t: number): number {
   if (t === PRAIL_X_ON || t === PRAIL_Z_ON) return 172;
   return t === RAIL_X || t === RAIL_Z ? 169 : 170;
 }
-const railGeos = new Map<number, THREE.BufferGeometry>();
-function railGeo(t: number): THREE.BufferGeometry {
-  let g = railGeos.get(t);
-  if (g) return g;
-  const tile = railTile(t);
-  const [u0, v0, u1, v1] = tileUV(tile);
-  g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
-    -0.5, 0.0625, -0.5, 0.5, 0.0625, -0.5, 0.5, 0.0625, 0.5, -0.5, 0.0625, 0.5,
-  ]), 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([u0, v0, u1, v0, u1, v1, u0, v1]), 2));
-  g.setIndex([0, 1, 2, 0, 2, 3]);
-  railGeos.set(t, g);
-  return g;
-}
+interface RailCell { x: number; y: number; z: number; t: number }
+interface RailBatch { mesh: THREE.Mesh | null; cells: Map<string, RailCell>; dirty: boolean }
+const railCells = new Map<string, RailCell>();
+const railBatches = new Map<string, RailBatch>();
 const railMat = new THREE.MeshBasicMaterial({ map: atlasTex, alphaTest: 0.5, side: THREE.DoubleSide });
-const railMeshes = new Map<string, THREE.Mesh>();
 const amWantSet = new Set<string>();
-const railPool: THREE.Mesh[] = [];
 const RAIL_LIFE = 0.5;
-/** 单拍登记遍历预算（登记上限 32768；超出时轮转覆盖，清理只针对本拍扫描到的格）。 */
+/** 单拍登记遍历预算（登记上限 32768；超出时轮转覆盖）。 */
 const RAIL_SWEEP_BUDGET = 4096;
+/** 单拍脏区块重建预算：世界生成首次发现大量轨道时摊到多个 0.5s 拍，避免一次性建几何尖峰。 */
+const RAIL_BATCH_REBUILD_BUDGET = 128;
+const RAIL_CORNERS = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] as const;
 let railCursor = 0;
 let railT = 0;
+const railCellKey = (x: number, y: number, z: number): string => x + ',' + y + ',' + z;
+const railBatchKey = (x: number, z: number): string => (x >> 4) + ',' + (z >> 4);
 
-/** 每 0.5s 对账：按预算轮转遍历 ext 增量登记表（此前全扫 chunks.values() × 全部 ext）同步 Mesh 池；
+/** 登记/更新一格轨道（幂等）；区块批次标脏，下一次对账重建。 */
+function noteRailCell(x: number, y: number, z: number, t: number): void {
+  const k = railCellKey(x, y, z);
+  const prev = railCells.get(k);
+  if (prev && prev.t === t) return;
+  const ck = railBatchKey(x, z);
+  let batch = railBatches.get(ck);
+  if (!batch) { batch = { mesh: null, cells: new Map(), dirty: true }; railBatches.set(ck, batch); }
+  const cell: RailCell = { x, y, z, t };
+  railCells.set(k, cell);
+  batch.cells.set(k, cell);
+  batch.dirty = true;
+}
+
+/** 注销一格轨道（破坏/替换）。空批次由 syncRailBatches 释放。 */
+function dropRailCell(x: number, y: number, z: number): void {
+  const k = railCellKey(x, y, z);
+  const cell = railCells.get(k);
+  if (!cell) return;
+  railCells.delete(k);
+  const batch = railBatches.get(railBatchKey(cell.x, cell.z));
+  if (!batch) return;
+  batch.cells.delete(k);
+  batch.dirty = true;
+}
+
+function disposeRailBatch(batch: RailBatch): void {
+  if (!batch.mesh) return;
+  scene.remove(batch.mesh);
+  batch.mesh.geometry.dispose();
+  batch.mesh = null;
+}
+
+/** 重建成一个区块的合并几何：每个轨道格 4 顶点 / 2 三角形，避免逐格 Mesh。 */
+function rebuildRailBatch(batch: RailBatch): void {
+  const count = batch.cells.size;
+  const pos = new Float32Array(count * 12);
+  const uv = new Float32Array(count * 8);
+  const idx = new Uint32Array(count * 6);
+  let p = 0, u = 0, n = 0, vi = 0;
+  for (const c of batch.cells.values()) {
+    const [u0, v0, u1, v1] = tileUV(railTile(c.t));
+    const rot = railRotation(c.t);
+    const cos = Math.cos(rot), sin = Math.sin(rot);
+    const ox = c.x + 0.5, oy = c.y + 0.0625, oz = c.z + 0.5;
+    for (const [lx, lz] of RAIL_CORNERS) {
+      pos[p++] = ox + lx * cos + lz * sin;
+      pos[p++] = oy;
+      pos[p++] = oz - lx * sin + lz * cos;
+    }
+    uv[u++] = u0; uv[u++] = v0; uv[u++] = u1; uv[u++] = v0;
+    uv[u++] = u1; uv[u++] = v1; uv[u++] = u0; uv[u++] = v1;
+    idx[n++] = vi; idx[n++] = vi + 1; idx[n++] = vi + 2;
+    idx[n++] = vi; idx[n++] = vi + 2; idx[n++] = vi + 3;
+    vi += 4;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeBoundingSphere();
+  if (batch.mesh) {
+    batch.mesh.geometry.dispose();
+    batch.mesh.geometry = geo;
+  } else {
+    batch.mesh = new THREE.Mesh(geo, railMat);
+    scene.add(batch.mesh);
+  }
+  batch.dirty = false;
+}
+
+/** 区块批次对账：卸载/数据释放的区块整批释放；脏批次按预算重建。 */
+function syncRailBatches(): void {
+  let rebuilt = 0;
+  for (const [ck, batch] of railBatches) {
+    if (batch.cells.size === 0) { // 已无轨道：释放几何与批次
+      disposeRailBatch(batch);
+      railBatches.delete(ck);
+      continue;
+    }
+    const comma = ck.indexOf(',');
+    const cx = Number(ck.slice(0, comma)), cz = Number(ck.slice(comma + 1));
+    const chunk = chunks.get(ckey(cx, cz));
+    if (!chunk || !chunk.data) { // 卸载/数据释放：整批释放（重载后由登记窗口重新发现）
+      disposeRailBatch(batch);
+      for (const k of batch.cells.keys()) railCells.delete(k);
+      batch.cells.clear();
+      railBatches.delete(ck);
+      continue;
+    }
+    if (!batch.dirty || rebuilt >= RAIL_BATCH_REBUILD_BUDGET) continue;
+    rebuildRailBatch(batch);
+    rebuilt++;
+  }
+}
+
+/** 每 0.5s 对账：按预算轮转遍历 ext 增量登记表，发现/更新轨道格并按区块合批；
  *  顺带处理探测铁轨矿车检测。 */
 export function updateRails(dt: number): void {
   railT -= dt;
   if (railT > 0) { tickDetectors(); return; }
   railT = RAIL_LIFE;
-  const want = new Set<string>();
   const seen = new Set<string>();
   const registry = extCellsArray();
   const n = registry.length;
@@ -114,30 +207,11 @@ export function updateRails(dt: number): void {
     }
     if (!isRailFamily(t)) continue;
     const [wx, y, wz] = cellKey.split(',').map(Number);
-    const k = cellKey;
-    want.add(k);
-    let m = railMeshes.get(k);
-    if (!m) {
-      m = railPool.pop() ?? new THREE.Mesh(undefined, railMat);
-      m.geometry = railGeo(t);
-      m.rotation.set(0, railRotation(t), 0);
-      m.position.set(wx + 0.5, y, wz + 0.5);
-      scene.add(m);
-      railMeshes.set(k, m);
-    } else if (m.geometry !== railGeo(t) || Math.abs(m.rotation.y - railRotation(t)) > 1e-6) {
-      m.geometry = railGeo(t);
-      m.rotation.y = railRotation(t);
-    }
+    noteRailCell(wx, y, wz, t);
   }
   railCursor = n ? (railCursor + scanned) % n : 0;
-  // 清理只针对本拍扫描过的格：窗口外的网格保持现状，避免 >预算登记时每拍摘除/重建
-  for (const [k, m] of railMeshes) {
-    if (want.has(k) || !seen.has(k)) continue;
-    scene.remove(m);
-    railPool.push(m);
-    railMeshes.delete(k);
-  }
-  railStats.cells = railMeshes.size;
+  syncRailBatches();
+  railStats.cells = railCells.size;
   // 紫水晶块（D532）+ 樱花树（D537）：本帧扫描窗口收集 amWantSet → 统一 sweep → 清空
   for (const [k, m] of cherryMeshes) {
     if (amWantSet.has(k) || !seen.has(k)) continue;
@@ -271,13 +345,15 @@ export function minecartStep(m: CartLike, dt: number): void {
   m.yaw = Math.atan2(-exit[0], -exit[1]);
   m.vel.x = 0; m.vel.z = 0; m.vel.y = 0;
 }
-/** 清空渲染池（测试隔离；不影响世界数据）。 */
+/** 清空渲染批次（测试隔离；不影响世界数据）。 */
 /** entities 的矿车分支经此钩子调用（避免 entities→rails→render 直连 import 打断契约桩）。 */
 (globalThis as { __mcMinecartStep?: unknown }).__mcMinecartStep = minecartStep;
 export function resetRailsRuntime(): void {
-  for (const [, m] of railMeshes) { scene.remove(m); railPool.push(m); }
-  railMeshes.clear();
+  for (const [, batch] of railBatches) disposeRailBatch(batch);
+  railBatches.clear();
+  railCells.clear();
   drailActive.clear();
+  railStats.cells = 0;
   railT = 0;
   railCursor = 0;
 }

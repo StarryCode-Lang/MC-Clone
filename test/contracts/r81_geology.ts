@@ -38,7 +38,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 const entryPath = path.join(tmpDir, 'r81_geology_entry.ts');
@@ -294,7 +294,7 @@ check(B.EMISSION[BT.DEEPSLATE] === 0 && BT.EM[BT.TUFF] === 0, '深板岩/凝灰�
 }
 
 /* ===== 7. 配方（官方口径，matchRecipe 行为级） ===== */
-check(RECIPES.length === 469, `配方计数 469 与 crafting_grid.ts 权威断言一致（444 + R83 +9）`);
+check(RECIPES.length === 488, `配方计数 488 与 crafting_grid.ts 权威断言一致（444 + R83 +9）`);
 const grid = (): Array<{ type: number; count: number } | null> => new Array(9).fill(null);
 const put = (g: Array<{ type: number; count: number } | null>, idx: number, type: number) => { g[idx] = { type, count: 1 }; };
 {

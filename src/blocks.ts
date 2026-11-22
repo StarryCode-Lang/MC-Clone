@@ -28,7 +28,7 @@ import {
   MELON_STEM4, MELON_STEM5, MELON_STEM6, MELON_STEM7,
   PUMPKIN_STEM0, PUMPKIN_STEM1, PUMPKIN_STEM2, PUMPKIN_STEM3,
   PUMPKIN_STEM4, PUMPKIN_STEM5, PUMPKIN_STEM6, PUMPKIN_STEM7,
-  RS_WIRE, RS_WIRE_END, RS_WIRE_LEGACY, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE, wireOfLevel,
+  RS_WIRE, RS_WIRE_END, RS_WIRE_LEGACY, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE, wireOfLevel, wireShapeBaseTile,
   TRIPWIRE_HOOK_BASE, TRIPWIRE_HOOK_END, TRIPWIRE_BASE, TRIPWIRE_END, isTripwireHook, isTripwire,
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
@@ -56,7 +56,8 @@ import {
   geoTriadId, isGeoTriad, isGeoStair, isGeoSlab, isGeoWall, // R81 地质方块批量：本体 33（963-995）+ 三形段 57（1024-1080）
   CONCRETE_POWDER_BASE, CONCRETE_BASE, isConcretePowder, isConcrete, concreteOfPowder, powderOfConcrete, // R82 混凝土/粉末（遇水固化）
   WOOD_BASE, WOOD_FAMILIES, woodId, OAK_STRIPPED, CHERRY_STRIPPED, isWoodAny, isWoodLog, isWoodStripped,
-  isWoodPlanks, strippedOf, logOfStripped, woodLogId, WOOD_PLANK_IDS, // R82 六木材族 + 去皮原木
+  isWoodPlanks, strippedOf, logOfStripped, woodLogId, WOOD_PLANK_IDS,
+  WOOD_TRIAD_MATERIALS, WOOD_TRIAD_IDS, woodTriadId, // 木板三形（1702-1722）
   WHITE_STAINED_PANE, ORANGE_STAINED_PANE, CYAN_STAINED_PANE, LIGHT_BLUE_STAINED_PANE, PURPLE_STAINED_PANE, BLACK_STAINED_PANE, // R82 玻璃板补 6 色
   CANDLE_DYE_BASE, CANDLE_DYE_END, isDyedCandle, candleColorOf, // R82 染色蜡烛 ×16
   BANNER_EXT_BASE, BANNER_EXT_END, BANNER_EXT_COLORS, bannerExtColorOf, // R82 旗帜补 13 色
@@ -157,7 +158,7 @@ export {
   PUMPKIN_STEM0, PUMPKIN_STEM1, PUMPKIN_STEM2, PUMPKIN_STEM3,
   PLATE_WOOD, PLATE_STONE, PLATE_WOOD_ON, PLATE_STONE_ON, isPlate, platePressed,
   PUMPKIN_STEM4, PUMPKIN_STEM5, PUMPKIN_STEM6, PUMPKIN_STEM7,
-  RS_WIRE, RS_WIRE_END, RS_WIRE_LEGACY, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE, wireOfLevel,
+  RS_WIRE, RS_WIRE_END, RS_WIRE_LEGACY, RS_TORCH, RS_TORCH_OFF, RS_LAMP, RS_LAMP_LIT, LEVER, BUTTON_WOOD, BUTTON_STONE, wireOfLevel, wireShapeBaseTile,
   TRIPWIRE_HOOK_BASE, TRIPWIRE_HOOK_END, TRIPWIRE_BASE, TRIPWIRE_END, isTripwireHook, isTripwire,
   tripwireHookDir, tripwireHookOn, tripwireHookId, tripwireAxis, tripwireActive, tripwireId,
   DISPENSER, DROPPER, HOPPER, isDispenser, isDropper, isHopper, OBSERVER, OBSERVER_ON, isObserver,
@@ -185,7 +186,8 @@ export {
   geoTriadId, isGeoTriad, isGeoStair, isGeoSlab, isGeoWall, // R81 地质方块批量：本体 33（963-995）+ 三形段 57（1024-1080）
   CONCRETE_POWDER_BASE, CONCRETE_BASE, isConcretePowder, isConcrete, concreteOfPowder, powderOfConcrete, // R82 混凝土/粉末（遇水固化）
   WOOD_BASE, WOOD_FAMILIES, woodId, OAK_STRIPPED, CHERRY_STRIPPED, isWoodAny, isWoodLog, isWoodStripped,
-  isWoodPlanks, strippedOf, logOfStripped, woodLogId, WOOD_PLANK_IDS, // R82 六木材族 + 去皮原木
+  isWoodPlanks, strippedOf, logOfStripped, woodLogId, WOOD_PLANK_IDS,
+  WOOD_TRIAD_MATERIALS, WOOD_TRIAD_IDS, woodTriadId, // 木板三形（1702-1722）
   WHITE_STAINED_PANE, ORANGE_STAINED_PANE, CYAN_STAINED_PANE, LIGHT_BLUE_STAINED_PANE, PURPLE_STAINED_PANE, BLACK_STAINED_PANE, // R82 玻璃板补 6 色
   CANDLE_DYE_BASE, CANDLE_DYE_END, isDyedCandle, candleColorOf, // R82 染色蜡烛 ×16
   BANNER_EXT_BASE, BANNER_EXT_END, BANNER_EXT_COLORS, bannerExtColorOf, // R82 旗帜补 13 色
@@ -483,6 +485,11 @@ export const IT_POPPED_CHORUS_FRUIT = 1810;
 /** 第18波 不祥旗帜（官方 Ominous Banner：袭击队长掉落、不可合成、堆叠 16）。
  *  号段核对：1810 之后的高位空闲段；BLOCKS/ITEMS 全库 rg 确认 1811 无占用。 */
 export const IT_OMINOUS_BANNER = 1811;
+/* —— 遗留边界补齐（2026-11-22）：铁链 / 蜜脾 / 铁粒 / 火焰弹 / 干燥恶魂 ——
+ * 号段 1840-1844：1812-1899 空闲段（1810/1811 已占；全库 rg 确认 1840-1844 无方块/物品条目）。
+ * 铁链供悬挂式告示牌配方；蜜脾供蜡烛基础配方；铁粒/火焰弹/干燥恶魂为官方以物易物表条目。 */
+export const IT_CHAIN = 1840, IT_HONEYCOMB = 1841, IT_IRON_NUGGET = 1842;
+export const IT_FIRE_CHARGE = 1843, IT_DRIED_GHAST = 1844;
 /** R67 甜浆果（官方 Sweet Berries：食物 2/0.4 + 可种植甜浆果丛，/w/Sweet_Berries）。
  *  号段核对：429（IT_ELYTRA）之后首个空号；BLOCKS/ITEMS 全库 rg 确认 430 无占用
  *  （500+ 为工具/护甲段、590-603 为铁轨方块段——物品与方块共用数字空间，nameOf 优先 ITEMS）。 */
@@ -492,7 +499,7 @@ export const IT_SWEET_BERRIES = 430;
 export const IT_BOWL = 431;
 /* —— R80 生物点亮与繁殖接线：命名牌 / 绯红·诡异菌（下界繁殖食材）/ 刷怪蛋 —— */
 /** R80 命名牌（官方 Name Tag：右键生物命名；命名后免 despawn——本项目无铁砧改名，右键直接
- *  弹命名输入条。名字为运行时状态不落档（flags 已满位），读档丢失，边界见 alignment）。 */
+ *  弹命名输入条。名字随存档持久化（flags bit13 + 行尾 name 槽，见 mob_save/types/savedata）。 */
 export const IT_NAME_TAG = 432;
 /** R80 绯红菌 / 诡异菌（官方 Crimson/Warped Fungus）：疣猪兽/炽足兽的繁殖食材。
  *  本项目无菌类方块与自然获取（R78 只登记了菌岩地表），创造库直取（同 BANNER 先例边界）。 */
@@ -921,6 +928,12 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_GLOWSTONE_DUST]: { name: '荧石粉', en: 'Glowstone Dust', kind: 'glowDust', col: 0xe8c45c },
   [IT_BOOK]: { name: '书', en: 'Book', kind: 'book', col: 0x95633b },
   [IT_STRING]: { name: '线', en: 'String', kind: 'string', col: 0xe1ded4 },
+  // —— 遗留边界补齐物品（IT 1840-1844）——
+  [IT_CHAIN]: { name: '铁链', en: 'Iron Chain', kind: 'chain', col: 0x9a9aa2, noMine: true },
+  [IT_HONEYCOMB]: { name: '蜜脾', en: 'Honeycomb', kind: 'honeycomb', col: 0xe8a13a, noMine: true },
+  [IT_IRON_NUGGET]: { name: '铁粒', en: 'Iron Nugget', kind: 'ironNugget', col: 0xd8d8d8, noMine: true },
+  [IT_FIRE_CHARGE]: { name: '火焰弹', en: 'Fire Charge', kind: 'fireCharge', col: 0xd86a20, noMine: true },
+  [IT_DRIED_GHAST]: { name: '干燥恶魂', en: 'Dried Ghast', kind: 'driedGhast', col: 0xd8c8b8, noMine: true },
   [IT_ARROW]: { name: '箭', en: 'Arrow', kind: 'arrow', col: 0xc7c7c7 },
   // 锄 dmg/攻速（官方 /w/Hoe：伤害 木1/石2/铁3/金1/钻4/合金4；攻速 1/2/3/1/4/4）
   [IT_HOE_W]: { name: '木锄', en: 'Wooden Hoe', dmg: 1, atkSpeed: 1, kind: 'hoe', col: 0x9a6b39, noMine: true, maxStack: 1, durability: 59 },
@@ -1664,16 +1677,21 @@ for (let dir = 0; dir < 4; dir++) {
   }
 }
 /* —— 红石 III（D437）：红石线 16 个强度等级（151-166，官方 power block state）——
- * tile 145+lv 由暗红渐变到亮红；旧 221 保留合法（读档首次重算自动升级到 151+lv）。 */
+ * tile 145+lv 由暗红渐变到亮红（物品图标/兜底）；face 1（-x，Detail 几何不使用）存
+ * wireShapeBaseTile(t) —— 即「亮度档 × 16 + 609」形状贴图基址。kernel.ts 把六面 tile
+ * 写成 UVT 传入 wasm，Rust mesher 由该共享表读取基址 + 邻接掩码，不再复制档位映射。
+ * 旧 221 保留合法（读档首次重算自动升级到 151+lv）。 */
 for (let lv = 0; lv <= 15; lv++) {
-  BLOCKS[RS_WIRE + lv] = {
+  const id = RS_WIRE + lv;
+  const icon = 145 + lv;
+  BLOCKS[id] = {
     name: '红石线', en: 'Redstone Wire',
-    tiles: [145 + lv, 145 + lv, 145 + lv, 145 + lv, 145 + lv, 145 + lv], drop: IT_REDSTONE, hard: 0,
+    tiles: [icon, wireShapeBaseTile(id), icon, icon, icon, icon], drop: IT_REDSTONE, hard: 0,
   };
 }
 BLOCKS[RS_WIRE_LEGACY] = {
   name: '红石线', en: 'Redstone Wire',
-  tiles: [145, 145, 145, 145, 145, 145], drop: IT_REDSTONE, hard: 0,
+  tiles: [145, wireShapeBaseTile(RS_WIRE_LEGACY), 145, 145, 145, 145], drop: IT_REDSTONE, hard: 0,
 };
 /* —— 红石 III（D440）：绊线钩（167-174，4 朝向 × 通断，贴图 161-162）+ 绊线（175-178，轴向 × 激活，贴图 163）——
  * 钩掉自身、绊线掉线；只走 FLAG_CROSS 十字面渲染（JS 与 Rust 一致）。 */
@@ -1833,25 +1851,30 @@ BLOCKS[PORTAL_GATE] = { name: '下界传送门', en: 'Nether Portal', tiles: [34
 BLOCKS[SOUL_SAND] = { name: '灵魂沙', en: 'Soul Sand', tiles: [2, 2, 2, 2, 2, 2], drop: SOUL_SAND, hard: 0.5 };
 BLOCKS[CRIMSON_NYLIUM] = { name: '绯红菌岩', en: 'Crimson Nylium', tiles: [42, 42, 42, 42, 42, 42], drop: CRIMSON_NYLIUM, hard: 0.4 };
 BLOCKS[WARPED_NYLIUM] = { name: '诡异菌岩', en: 'Warped Nylium', tiles: [90, 90, 90, 90, 90, 90], drop: WARPED_NYLIUM, hard: 0.4 };
-// R79 快赢补丁（ext 950-962）：陷阱箱子 / 测重压力板 / 干草块。图集 8×44=352 槽已被 R52 用尽——
-// 全部 tile 复用既有槽（换装模式，R48/R53/R59/R67/R78 先例）：陷阱箱正面复用箱子带锁扣 tile 31
-// （mesher 双箱左右半贴图特判只走 u8 数据区路径，ext 出盒渲染拿不到世界上下文——四面对称 31，
-// 边界记录）；测重板复用金锭 50 / 铁锭 49 的金属色 tile；干草块复用黄色羊毛 43（金黄近缘）。
+/* —— 内容注册修复批（2026-11-22）：历史复用槽迁出 ——
+ * 陷阱箱/测重板/干草块/刷怪笼此前复用他族槽（31 箱子 / 49·50 熔炉 / 43 蓝羊毛 / 93 铁栏杆），
+ * 现占用第0波扩容后的空闲带 [534,596) 低段 [534,539] 6 张（账本见 atlas_capacity 修复批追列）：
+ *   534 干草块侧 / 535 干草块顶 / 536 陷阱箱 / 537 轻质测重板 / 538 重质测重板 / 539 刷怪笼 */
+const TILE_HAY_SIDE = 534, TILE_HAY_TOP = 535, TILE_TRAPPED_CHEST = 536;
+const TILE_LIGHT_PLATE = 537, TILE_HEAVY_PLATE = 538, TILE_SPAWNER = 539;
+// R79 快赢补丁（ext 950-962）：陷阱箱子 / 测重压力板 / 干草块。图集新槽见上方修复批
+// （干草块顶/底用 535，侧 534；陷阱箱四面对称 536——mesher 双箱左右半贴图特判只走 u8
+// 数据区路径，ext 出盒渲染拿不到世界上下文；测重板 537/538 金属色）。
 // 硬度对齐官方（/w/Trapped_Chest 2.5 同箱子 / 测重板 0.5 / 干草块 0.5）。
 // 缺 BLOCKS 条目会让合成界面/创造库取 tiles 时崩页——新增 ext 方块的必需挂接点。
 // 陷阱箱 4 朝向（+z/+x/-x/-z，同 CHEST 29/88/89/90 朝向序）× 开/关两态，on 占 bit0（R57 拉杆同款编码）；
 // 8 个 ID 统一掉落 off 态本体（基址 950）。
 for (let i = 0; i < 8; i++) {
-  BLOCKS[TRAPPED_CHEST_BASE + i] = { name: '陷阱箱子', en: 'Trapped Chest', tiles: [31, 31, 31, 31, 31, 31], drop: TRAPPED_CHEST_BASE, hard: 2.5 };
+  BLOCKS[TRAPPED_CHEST_BASE + i] = { name: '陷阱箱子', en: 'Trapped Chest', tiles: [TILE_TRAPPED_CHEST, TILE_TRAPPED_CHEST, TILE_TRAPPED_CHEST, TILE_TRAPPED_CHEST, TILE_TRAPPED_CHEST, TILE_TRAPPED_CHEST], drop: TRAPPED_CHEST_BASE, hard: 2.5 };
 }
 // 测重压力板：官方 1 金锭 → 轻质（信号 = 实体数，上限 15）、2 铁锭 → 重质（信号 = ceil(实体数/10)）；
 // ON 态掉落回 off 态本体（同 u8 PLATE_*_ON → PLATE_* 先例）。薄板非实心不碰撞（同 u8 压力板）。
-BLOCKS[LIGHT_WEIGHTED_PLATE] = { name: '轻质测重压力板', en: 'Light Weighted Pressure Plate', tiles: [50, 50, 50, 50, 50, 50], drop: LIGHT_WEIGHTED_PLATE, hard: 0.5 };
-BLOCKS[LIGHT_WEIGHTED_PLATE_ON] = { name: '轻质测重压力板', en: 'Light Weighted Pressure Plate', tiles: [50, 50, 50, 50, 50, 50], drop: LIGHT_WEIGHTED_PLATE, hard: 0.5 };
-BLOCKS[HEAVY_WEIGHTED_PLATE] = { name: '重质测重压力板', en: 'Heavy Weighted Pressure Plate', tiles: [49, 49, 49, 49, 49, 49], drop: HEAVY_WEIGHTED_PLATE, hard: 0.5 };
-BLOCKS[HEAVY_WEIGHTED_PLATE_ON] = { name: '重质测重压力板', en: 'Heavy Weighted Pressure Plate', tiles: [49, 49, 49, 49, 49, 49], drop: HEAVY_WEIGHTED_PLATE, hard: 0.5 };
+BLOCKS[LIGHT_WEIGHTED_PLATE] = { name: '轻质测重压力板', en: 'Light Weighted Pressure Plate', tiles: [TILE_LIGHT_PLATE, TILE_LIGHT_PLATE, TILE_LIGHT_PLATE, TILE_LIGHT_PLATE, TILE_LIGHT_PLATE, TILE_LIGHT_PLATE], drop: LIGHT_WEIGHTED_PLATE, hard: 0.5 };
+BLOCKS[LIGHT_WEIGHTED_PLATE_ON] = { name: '轻质测重压力板', en: 'Light Weighted Pressure Plate', tiles: [TILE_LIGHT_PLATE, TILE_LIGHT_PLATE, TILE_LIGHT_PLATE, TILE_LIGHT_PLATE, TILE_LIGHT_PLATE, TILE_LIGHT_PLATE], drop: LIGHT_WEIGHTED_PLATE, hard: 0.5 };
+BLOCKS[HEAVY_WEIGHTED_PLATE] = { name: '重质测重压力板', en: 'Heavy Weighted Pressure Plate', tiles: [TILE_HEAVY_PLATE, TILE_HEAVY_PLATE, TILE_HEAVY_PLATE, TILE_HEAVY_PLATE, TILE_HEAVY_PLATE, TILE_HEAVY_PLATE], drop: HEAVY_WEIGHTED_PLATE, hard: 0.5 };
+BLOCKS[HEAVY_WEIGHTED_PLATE_ON] = { name: '重质测重压力板', en: 'Heavy Weighted Pressure Plate', tiles: [TILE_HEAVY_PLATE, TILE_HEAVY_PLATE, TILE_HEAVY_PLATE, TILE_HEAVY_PLATE, TILE_HEAVY_PLATE, TILE_HEAVY_PLATE], drop: HEAVY_WEIGHTED_PLATE, hard: 0.5 };
 // 干草块（962）：官方 9 小麦 ⇄ 1 双向配方（crafting.ts）；摔落伤害 ×0.2（player.ts 落地结算）。
-BLOCKS[HAY_BLOCK] = { name: '干草块', en: 'Hay Block', tiles: [43, 43, 43, 43, 43, 43], drop: HAY_BLOCK, hard: 0.5 };
+BLOCKS[HAY_BLOCK] = { name: '干草块', en: 'Hay Block', tiles: [TILE_HAY_SIDE, TILE_HAY_SIDE, TILE_HAY_TOP, TILE_HAY_TOP, TILE_HAY_SIDE, TILE_HAY_SIDE], drop: HAY_BLOCK, hard: 0.5 };
 // —— 第6波：潮涌核心（ext 1330）—— 新画 tile 488（图集账本 [488,704) 首槽，见 atlas.ts 第6波段与
 // test/contracts/atlas_capacity.ts 追列）。整格 EXT_GRID 主通道（网格/光照/AO 原生生效）+ EMISSION 15；
 // 官方硬度 3、掉落自身、激活规则见 conduit_rules.ts（框架/水体/范围纯函数）。缺 BLOCKS 条目会让
@@ -2084,6 +2107,22 @@ for (let f = 0; f < WOOD_FAMILIES.length; f++) {
   BLOCKS[woodId(f, 1)] = { name: `去皮${zh}原木`, en: `Stripped ${en} Log`, tiles: [b + 3, b + 3, b + 1, b + 1, b + 3, b + 3], drop: woodId(f, 1), hard: 2 };
   BLOCKS[woodId(f, 2)] = { name: `${zh}木板`, en: `${en} Planks`, tiles: sixR81(b + 2), drop: woodId(f, 2), hard: 2 };
 }
+// 木板三形（ext 1702-1722）：橡木 + 六族 × 楼梯/台阶/墙。tile 全复用各木板槽（橡木 10 /
+// 六族 424/428/432/436/440/444——R82 WOOD_PAL 段），零新图集槽；硬度继承木板 2。
+const WOOD_TRIAD_DEF: ReadonlyArray<readonly [number, string, string, readonly number[]]> = [
+  [PLANKS, '橡木', 'Oak', [10, 10, 10, 10, 10, 10]],
+  ...WOOD_FAMILIES.map((f, i) => {
+    const t = 422 + i * 4 + 2;
+    return [woodId(i, 2), f.zh, f.en, [t, t, t, t, t, t]] as const;
+  }),
+];
+for (let m = 0; m < WOOD_TRIAD_MATERIALS.length; m++) {
+  const [mat, zh, en, tiles] = WOOD_TRIAD_DEF[m]!;
+  if (mat !== WOOD_TRIAD_MATERIALS[m]) throw new Error('wood triad table misaligned: ' + mat);
+  BLOCKS[woodTriadId(m, 0)] = { name: `${zh}楼梯`, en: `${en} Stairs`, tiles: [...tiles], drop: woodTriadId(m, 0), hard: 2 };
+  BLOCKS[woodTriadId(m, 1)] = { name: `${zh}台阶`, en: `${en} Slab`, tiles: [...tiles], drop: woodTriadId(m, 1), hard: 2 };
+  BLOCKS[woodTriadId(m, 2)] = { name: `${zh}墙`, en: `${en} Wall`, tiles: [...tiles], drop: woodTriadId(m, 2), hard: 2 };
+}
 BLOCKS[OAK_STRIPPED] = { name: '去皮橡木原木', en: 'Stripped Oak Log', tiles: [446, 446, 5, 5, 446, 446], drop: OAK_STRIPPED, hard: 2 };
 BLOCKS[CHERRY_STRIPPED] = { name: '去皮樱桃原木', en: 'Stripped Cherry Log', tiles: [447, 447, 175, 175, 447, 447], drop: CHERRY_STRIPPED, hard: 2 }; // 顶/底复用樱木原木 tile 175（R18 单 tile 面序）
 // 染色玻璃板补 6 色（1133-1138）：官方 16 色剩余（白/橙/青/淡蓝/紫/黑），tile 复用 221-236 玻璃段
@@ -2289,12 +2328,13 @@ for (const [id, name, en, tiles, hard] of R77_SHAPE_TILES) {
 }
 // 末地石砖（945）：整格实心装饰（官方 End Stone Bricks）；tile 复用末地石 349，硬度 3（官方）。
 BLOCKS[END_STONE_BRICKS] = { name: '末地石砖', en: 'End Stone Bricks', tiles: [349, 349, 349, 349, 349, 349], drop: END_STONE_BRICKS, hard: 3 };
-/* —— 第10波 刷怪笼（u8 2003-2007）：整格实心 + 铁栏杆 tile 93 笼状面（零新图集槽位）。
+/* —— 第10波 刷怪笼（u8 2003-2007）：整格实心 + 专用笼状贴图 tile 539（内容注册修复批由
+ * 铁栏杆复用槽 93 迁出，见 atlas_capacity 修复批追列）。
  * 官方 Spawner 仅精准采集掉落本体（无精准不掉落 → drop 0 + mining.SILK_DROPS 自映射）；
  * 硬度 5、任意镐可采（mining.pickLevels level 1）。 */
 for (const id of SPAWNER_IDS) BLOCKS[id] = {
   name: '刷怪笼', en: 'Monster Spawner',
-  tiles: [93, 93, 93, 93, 93, 93], drop: 0, hard: 5,
+  tiles: [TILE_SPAWNER, TILE_SPAWNER, TILE_SPAWNER, TILE_SPAWNER, TILE_SPAWNER, TILE_SPAWNER], drop: 0, hard: 5,
 };
 /* —— R83 下界深化（ext 2008-2047）：图集仅新占槽 703（灵魂火，灵魂火把/灵魂火共用）；
  * 其余 tile 全复用既有槽位（换装模式，见 blocktables R83 段号段注释与 alignment 账本）。 —— */
@@ -2473,9 +2513,22 @@ SOLID[LAVA] = 0; // 熔岩是流体，可以进入并受伤
 SOLID[GLASS] = 1; // 玻璃透明但可碰撞
 SOLID[POWDER_SNOW] = 0; // 第16波：细雪非实心（实体下陷；EXT_SOLID 亦未收录）
 SOLID[FIRE_BLOCK] = 0; // 第16波：火焰非实心（十字面可穿过）
-export const isPlant = (t: number): boolean => t === TALL_GRASS || t === DANDELION || t === POPPY || t === ALLIUM || t === CORNFLOWER || t === AZURE_BLUET || t === OXEYE_DAISY || t === SUGAR_CANE || isCrop(t)
-  || isMushroomPlant(t) || isKelp(t) || isCocoa(t) || isBamboo(t) || isGlowVine(t) || isW9Plant(t) || isR83Plant(t)
-  || isEndRod(t) || isChorusFlower(t) || isFireBlock(t); // R85：ext 植物（十字面/柱状/挂藤） // 第9波：火把花/瓶子草（十字面） // R83 下界十字植物 // 第12波：末地烛（十字面发光件）/ 紫颂花 // 第16波：火焰（十字面）
+/* 十字/柱状植物集合（内容注册纪律：谓词单点表）。
+ * 旧实现是每次调用展开的 if 链（isPlant 被 mesher/inventory/world 热路径逐格调用）；
+ * 现于模块初始化时按同一谓词扫描 u16 ID 全域一次，运行期 O(1) Set 查询。
+ * 新植物只允许改这张表的构建谓词，不得在调用点另开分支。 */
+export const PLANT_SET: ReadonlySet<number> = (() => {
+  const set = new Set<number>();
+  for (let t = 0; t < KERNEL_ID_COUNT; t++) {
+    if (t === TALL_GRASS || t === DANDELION || t === POPPY || t === ALLIUM || t === CORNFLOWER || t === AZURE_BLUET || t === OXEYE_DAISY || t === SUGAR_CANE || isCrop(t)
+      || isMushroomPlant(t) || isKelp(t) || isCocoa(t) || isBamboo(t) || isGlowVine(t) || isW9Plant(t) || isR83Plant(t)
+      || isEndRod(t) || isChorusFlower(t) || isFireBlock(t)) set.add(t);
+  }
+  return set;
+})();
+// R85：ext 植物（十字面/柱状/挂藤） // 第9波：火把花/瓶子草（十字面） // R83 下界十字植物
+// 第12波：末地烛（十字面发光件）/ 紫颂花 // 第16波：火焰（十字面）
+export const isPlant = (t: number): boolean => PLANT_SET.has(t);
 /** R85：依附型 ext 植物（支撑破坏时级联移除；world.setBlock AIR 分支调用 attachedPlantSupportOk）。
  *  R83：下界植物同通道（名字保留历史导出名，契约与 world 消费方零改动）。 */
 export const isWave7AttachedPlant = (t: number): boolean =>

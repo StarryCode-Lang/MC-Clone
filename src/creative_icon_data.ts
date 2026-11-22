@@ -793,6 +793,51 @@ ITEM_MAPS.expBottle = ITEM_MAPS.bucket;
 // —— 第四轮批次 C（D114-118）——
 ITEM_MAPS.goldNugget = ITEM_MAPS.ingot;      // 金粒复用锭轮廓（小锭金色，ITEM_TONES 配色）
 ITEM_MAPS.explorerMap = ITEM_MAPS.book;      // 探险家地图复用书轮廓（羊皮黄配色）
+// 遗留边界补齐图标：铁链（双环）/ 蜜脾（六边形）/ 铁粒（锭轮廓）/ 火焰弹（煤球轮廓）/ 干燥恶魂
+ITEM_MAPS.chain = [
+  '....XX......',
+  '...X..X.....',
+  '...X..X.....',
+  '....XX......',
+  '...XX.......',
+  '..X..X......',
+  '..X..X......',
+  '...XX.......',
+  '....XX......',
+  '...X..X.....',
+  '...X..X.....',
+  '....XX......',
+];
+ITEM_MAPS.honeycomb = [
+  '...XXXX.....',
+  '..XxxxxX....',
+  '.XxxXXxxX...',
+  '.XxX..XxX...',
+  '.XxX..XxX...',
+  '.XxxXXxxX...',
+  '..XxxxxX....',
+  '...XXXX.....',
+  '............',
+  '............',
+  '............',
+  '............',
+];
+ITEM_MAPS.ironNugget = ITEM_MAPS.ingot;
+ITEM_MAPS.fireCharge = ITEM_MAPS.coal;
+ITEM_MAPS.driedGhast = [
+  '..XXXXXXXX..',
+  '.XxxxxxxxxX.',
+  '.XxoxxxxoxX.',
+  '.XxxxxxxxxX.',
+  '.XxxxxxxxxX.',
+  '..XXXXXXXX..',
+  '...X.X.X.X..',
+  '...X.X.X.X..',
+  '...X.X.X.X..',
+  '............',
+  '............',
+  '............',
+];
 // R6-D（D182/183）：指南针（铁环 + 红针）/ 时钟（金环 + 表盘）
 // R7-A（D193-198）：四鱼复用鱼形轮廓，配色区分；药水复用桶形（与既有药水一致）
 ITEM_MAPS.fishSalmon = ITEM_MAPS.fish;
@@ -1279,6 +1324,12 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   enderEye: { X: '#3a8a6a', e: '#c8e8d0', E: '#1a5a3a', o: '#e8b83a' },
   poppedChorus: { X: '#b48ad0', x: '#e0c0f0', o: '#7a52a0' }, // 第12波：爆裂紫颂果
   chorusFruit: { X: '#c9a3b8', x: '#e8c8d8', o: '#8a6a7a', L: '#6a8a4a' }, // 第12波：紫颂果
+  // 遗留边界补齐：铁链 / 蜜脾 / 铁粒 / 火焰弹 / 干燥恶魂
+  chain: { X: '#9a9aa2', x: '#c4c4cc' },
+  honeycomb: { X: '#e8a13a', x: '#f4c060', o: '#a86a20' },
+  ironNugget: { X: '#d8d8d8', x: '#f4f4f4', o: '#9a9a9a' },
+  fireCharge: { X: '#d86a20', x: '#f0a040' },
+  driedGhast: { X: '#d8c8b8', x: '#f0e8dc', o: '#5a4a3a' },
   wonderCompass: { X: '#5a2a8a', x: '#a86ad0', N: '#f0c840', o: '#ffffff' }, // R28
   // 第16波：刷子 / 重锤 / 探险家地图 / 重核
   brush: { X: '#c8a060', x: '#e8d0a0', H: '#8a5a2a' },

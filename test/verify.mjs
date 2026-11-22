@@ -1,18 +1,40 @@
 // 分层快速验证编排：node test/verify.mjs（npm run verify）
-// 目标：把波级验证压缩到 ~1 分钟（原全套 ≈ 250s 的 1/5 以内），断言一个不减。
-//   verify:quick = 主 typecheck（增量）+ 核心契约抽样 8 + 核心工具 4 —— 日常 ~10s（R43 精简：
-//                  此前 quick 注释声称跳过 typecheck 但实现未跳，五路 tsc 全跑 ~15s 是组 A 最长路径）
-//   verify       = typecheck×5（并行）+ 全部契约（清单扫自 test/contracts/*.ts）+ 全部 node 步骤（并行）+ 浏览器 autotest
-//   verify:full  = verify + js/worker 渲染后端 + far/fantasy/viewpoints 审计 + 触屏审计（天级/提交前）
-// 浏览器类必须串行（GPU 互抢会假失败）；node 类并行但**有界并发**（照搬 run_all.mjs 口径）。
+// 目标：把波级验证压到最小墙钟时间，断言一个不减。
+//   verify:quick = 主 typecheck（增量）+ 核心契约抽样 8 + 核心工具 4 —— 日常几秒
+//   verify       = 主 typecheck（子 tsconfig 的额外严格项已并入主配置）+ 全部契约
+//                  （按 test/contracts_manifest.mjs 分 5 组进程内多路复用）+ 全部 node 步骤
+//                  （并行）+ 浏览器 autotest（与 node 组并行）
+//   verify:full  = verify + 深层 delta（3000 步）+ js/worker 渲染后端 + far/fantasy/viewpoints 审计
+//                  + 触屏审计（天级/提交前）
+//
+// 提速手段（保持每个契约的全部断言与语义）：
+//   1. 契约分组合并：79 个契约 → 5 个进程，消除每文件 node 启动 + rolldown 原生模块加载；
+//      组内 globalThis 现场由 contracts_group_runner 快照/恢复隔离。
+//   2. rolldown 打包内容缓存：src/契约未变时复用上次 bundle（test/contracts_bundle_cache.mjs）；
+//      源码/契约/rolldown 版本任一变化即失效，断言照常执行。
+//   3. 浏览器 autotest 与 node 组并行（互不依赖）；104 条用例分 2 个 Chrome 页面
+//      并行执行（test/autotest_manifest.mjs），父进程校验用例并集 = 全量，不漏跑。
+//   4. 结构奇偶按区域 5 路并行分片（tools/structure_parity_check.mjs --region）；
+//      世界生成指纹按 src 内容缓存，指纹未变时复用（基线比对仍每次执行）。
+//   5. 统一有界并发 + 单项超时 + 首次失败短路（kill 自己 spawn 的进程树）。
+//   6. meta 契约 meta_contract_manifest 断言「契约清单完整」；verify 启动时也与目录对账，
+//      清单漏登/多登直接 FATAL，杜绝静默漏跑。
+//   7. typecheck 去重：data/worldgen/worker/wasm 子配置只多开 noImplicitAny/noImplicitReturns，
+//      这两项已并入主 tsconfig，且主配置 include 覆盖全部 src+tools —— 不再重复跑 4 个严格子集。
+//   8. 浏览器分片 ABOVE_NORMAL、tsc ABOVE_NORMAL、其余 node 作业默认优先级。
+//      曾用 Chrome HIGH + node BELOW_NORMAL，node 被饿 3-5 倍，反而拖长总墙钟。
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { ALL_CONTRACTS, CONTRACT_GROUPS } from './contracts_manifest.mjs';
+import { ALL_TESTS, AUTOTEST_SHARDS } from './autotest_manifest.mjs';
+import { computeParityStamp } from '../tools/parity_stamp.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const TSC = process.execPath; // node.exe
-const node = (args) => [TSC, args];
+const tmpDir = path.join(root, 'node_modules', '.tmp');
+fs.mkdirSync(tmpDir, { recursive: true });
 
 let failed = 0;
 const results = [];
@@ -21,155 +43,440 @@ function record(label, ms, ok, note = '') {
   if (!ok) failed++;
   console.log(`${ok ? 'PASS' : 'FAIL'} ${label} (${(ms / 1000).toFixed(1)}s)${note ? ' ' + note : ''}`);
 }
-function runOnce(label, cmd, args, opts = {}) {
-  const t0 = Date.now();
-  const r = spawnSync(cmd, args, { cwd: root, stdio: opts.quiet ? 'ignore' : ['ignore', 'pipe', 'pipe'], shell: false, encoding: 'utf8', timeout: opts.timeout ?? 300000 });
-  const ok = r.status === 0;
-  if (!ok && r.stdout) { try { fs.writeFileSync(path.join(root, 'node_modules/.tmp/verify-fail.log'), r.stdout + (r.stderr || '')); } catch {} }
-  record(label, Date.now() - t0, ok, ok ? '' : (r.stderr || r.stdout || '').split('\n').slice(0, 6).join(' | '));
-  return ok;
-}
-
-// 失败摘要：取末尾若干行（每行截断），塞进 record() 的 note
 function tailLines(s, n = 3, w = 200) {
-  return s.split('\n').map((x) => x.trim()).filter(Boolean).slice(-n).map((x) => (x.length > w ? x.slice(0, w) + '...' : x)).join(' | ');
+  return s.split('\n').map((x) => x.trim()).filter(Boolean).slice(-n)
+    .map((x) => (x.length > w ? x.slice(0, w) + '...' : x)).join(' | ');
 }
+function safeName(label) { return label.replace(/[^\w.-]+/g, '_'); }
 
-/* 契约清单：扫自 test/contracts/*.ts，而不是硬编码列表。
- * 硬编码清单会静默漏跑新契约（README 声称「全部契约」实则只跑其中一部分）。
- * 读不到目录或目录里没有 .ts 一律直接报错退出，绝不静默跑 0 个契约。 */
+/* 契约清单：manifest 是唯一事实来源；启动时与 test/contracts/*.ts 目录对账。
+ * 不一致直接 FATAL —— 宁可停止也不静默少跑/多跑。 */
 function discoverContracts() {
   const dir = path.join(root, 'test', 'contracts');
   let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch (e) {
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) {
     throw new Error(`契约目录不可读：${dir}（${e.message}）`);
   }
-  const names = entries
-    .filter((d) => d.isFile() && d.name.endsWith('.ts'))
-    .map((d) => path.basename(d.name, '.ts'))
-    .sort(); // 纯字典序（码位序），与机器 locale 无关，输出顺序稳定
+  const names = entries.filter((d) => d.isFile() && d.name.endsWith('.ts'))
+    .map((d) => path.basename(d.name, '.ts')).sort();
   if (!names.length) throw new Error(`契约目录为空：${dir}（未找到任何 *.ts 契约文件）`);
   return names;
 }
 
-const quick = process.argv.includes('--quick'); // --quick：日常快验（编辑器已做类型检查，跳过全量 typecheck/浏览器）
-const contractsOnly = process.argv.includes('--contracts-only'); // --contracts-only：只跑契约（纯 node，无浏览器）——CI 用
-const isFull = process.argv.includes('--full'); // --full：深层档（delta 模糊测试 3000 步 + 浏览器审计全开）
-// 位置参数 = 只跑指定契约（如 `node test/verify.mjs --contracts-only batch6c trading`），
-// 取代了旧的 tools/fastcheck.mjs（那份是无界 spawn，有 Windows 页面文件耗尽问题）。
+const quick = process.argv.includes('--quick');
+const contractsOnly = process.argv.includes('--contracts-only');
+const isFull = process.argv.includes('--full');
 const onlyContracts = process.argv.slice(2).filter(a => !a.startsWith('--'));
 const t0All = Date.now();
 
-/* —— 1. 并行组 A：typecheck + 契约 + node 步骤（全部无浏览器）—— */
-{
-  const quickJobs = [
-    { label: 'typecheck', cmd: process.execPath, args: ['node_modules/typescript/bin/tsc', '--incremental', '--tsBuildInfoFile', 'node_modules/.tmp/tsc-main.tsbuildinfo', '--noEmit'] },
-    ...['redstone', 'r41_piston_anim', 'crafting_grid', 'r40_sticky', 'water_chest', 'crops2', 'enchant_combat', 'r39_families'].map(c => ({ label: '契约:' + c, cmd: process.execPath, args: [`test/contracts/${c}.ts`] })),
-    { label: '表漂移', cmd: process.execPath, args: ['tools/table_drift_check.mjs'] },
-    { label: '结构奇偶', cmd: process.execPath, args: ['tools/structure_parity_check.mjs', 'node_modules/.tmp/parity_verify.json', '--baseline', 'tools/parity_baseline.json'] },
-    { label: '物品转移', cmd: process.execPath, args: ['tools/stack_ops_test.mjs'] },
-    { label: '生成一致性', cmd: process.execPath, args: ['tools/worldgen_wasm_parity_test.mjs'] },
-  ];
-  const tscConfigs = ['', 'data', 'worldgen', 'worker', 'wasm'];
-  const jobs = [];
-  if (quick) {
-    jobs.push(...quickJobs);
-  } else {
-    if (!contractsOnly) {
-      for (const c of tscConfigs) {
-        const label = 'typecheck' + (c ? ':' + c : '');
-        jobs.push({ label, cmd: process.execPath, args: ['node_modules/typescript/bin/tsc', '--incremental', '--tsBuildInfoFile', `node_modules/.tmp/tsc-${c || 'main'}.tsbuildinfo`, ...(c ? ['-p', `tsconfig.${c}.json`] : ['--noEmit'])] });
-      }
-    }
-    // 契约（自打包 node 直跑）——清单扫自 test/contracts/*.ts，新增契约自动纳入
-    let contractNames;
-    try {
-      contractNames = discoverContracts();
-    } catch (e) {
-      console.error(`[verify] FATAL: ${e.message}`);
-      process.exit(1);
-    }
-    if (onlyContracts.length) {
-      const want = new Set(onlyContracts);
-      const unknown = [...want].filter(n => !contractNames.includes(n));
-      if (unknown.length) {
-        console.error(`[verify] FATAL: 未知契约名 ${unknown.join(', ')}`);
-        process.exit(1);
-      }
-      contractNames = contractNames.filter(n => want.has(n));
-    }
-    for (const c of contractNames) {
-      jobs.push({ label: '契约:' + c, cmd: process.execPath, args: [`test/contracts/${c}.ts`] });
-    }
-    // 契约专属模式：只跑契约（CI 的 static job 用——纯 node、无浏览器、无 GPU 依赖）
-    if (contractsOnly) {
-      // 到此为止：不排 typecheck / node 侧步骤
-    } else {
-    // run_all 的 node 侧步骤（照搬 run_all.mjs 顺序；浏览器类不在本组）
-    jobs.push({ label: '远景列', cmd: process.execPath, args: ['test/far_columns_test.mjs'] });
-    jobs.push({ label: 'gameplay主契约', cmd: process.execPath, args: ['test/run_contracts.mjs'] });
-    jobs.push({ label: '物品转移', cmd: process.execPath, args: ['tools/stack_ops_test.mjs'] });
-    jobs.push({ label: '存档事务', cmd: process.execPath, args: ['tools/save_transaction_test.mjs'] });
-    jobs.push({ label: '存档编解码', cmd: process.execPath, args: ['tools/save_roundtrip_test.mjs'] });
-    jobs.push({ label: '生成一致性', cmd: process.execPath, args: ['tools/worldgen_wasm_parity_test.mjs'] });
-    jobs.push({ label: '渲染恢复', cmd: process.execPath, args: ['tools/render_recovery_test.mjs'] });
-    // delta 差分模糊测试：默认 1000 步（~8s），--full 深层 3000 步（~26s，原有深度）。
-    // 两档跑的是同一条确定性编辑序列的前缀（tools/delta_test.mjs 注释内有前缀性证明）。
-    jobs.push({ label: 'delta差分', cmd: process.execPath, args: ['tools/delta_test.mjs', ...(isFull ? ['--full'] : [])] });
-    jobs.push({ label: '表漂移', cmd: process.execPath, args: ['tools/table_drift_check.mjs'] });
-    jobs.push({ label: '缓存编解码', cmd: process.execPath, args: ['tools/cache_codec_test.mjs'] });
-    jobs.push({ label: '罗盘', cmd: process.execPath, args: ['test/compass_check.mjs'] });
-    jobs.push({ label: '结构奇偶', cmd: process.execPath, args: ['tools/structure_parity_check.mjs', 'node_modules/.tmp/parity_verify.json', '--baseline', 'tools/parity_baseline.json'] });
-    }
-  }
-
-  /* 有界并发 worker pool（口径照搬 run_all.mjs）：
-   * 无界 spawn（约 92 个进程同时 rolldown 打包）会打满 Windows 页面文件：
-   *   rolldown-worker 报 "os error 1455 页面文件太小"、V8 OOM，safe-delete 守卫 spawnSync UNKNOWN，
-   *   表现为大批契约「假失败」而串行单跑全绿。限到 6 路后既保留并行提速，又不再抢资源。
-   * 可用 MCC_TEST_JOBS 覆盖并发度（缺省 6，钳制到 [1, 作业数]）。 */
-  const envJobs = Number.parseInt(process.env.MCC_TEST_JOBS || '', 10);
-  const concurrency = Math.max(1, Math.min(jobs.length, Number.isFinite(envJobs) && envJobs > 0 ? envJobs : 6));
-
-  console.log(`[verify] 并行组 A：${jobs.length} 项（typecheck/契约/node 步骤${quick ? '，quick 抽样' : ''}${contractsOnly ? '，仅契约模式' : ''}）｜并发度 ${concurrency}`);
-  const t0 = Date.now();
-  let cursor = 0;
-  // 单个作业：捕获 stdout/stderr；失败时按标签落盘日志（并行下分文件写，避免互相覆盖）
-  const runJob = (j) => new Promise((resolve) => {
-    const t0Job = Date.now();
-    const child = spawn(j.cmd, j.args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], shell: false });
-    let out = '';
-    const cap = (d) => { if (out.length < 65536) out += d.toString(); };
-    child.stdout.on('data', cap);
-    child.stderr.on('data', cap);
-    const settle = (ok, note) => { record(j.label, Date.now() - t0Job, ok, note); resolve(); };
-    child.on('exit', (code) => {
-      if (code === 0) return settle(true, '');
-      try { fs.writeFileSync(path.join(root, 'node_modules/.tmp', `verify-fail-${j.label.replace(/[^\w.-]+/g, '_')}.log`), out); } catch {}
-      settle(false, tailLines(out));
-    });
-    child.on('error', (e) => settle(false, `spawn error: ${e.message}`));
-  });
-  await Promise.all(Array.from({ length: concurrency }, async () => {
-    while (cursor < jobs.length) {
-      const i = cursor++;
-      await runJob(jobs[i]);
-    }
-  }));
-  console.log(`[verify] 组 A 完成（${((Date.now() - t0) / 1000).toFixed(1)}s）`);
+let diskContracts;
+try { diskContracts = discoverContracts(); } catch (e) {
+  console.error(`[verify] FATAL: ${e.message}`);
+  process.exit(1);
 }
 
-/* —— 2. 串行浏览器组（GPU 独占；quick / contracts-only 跳过）—— */
-if (!quick && !contractsOnly) runOnce('浏览器 autotest（全量测试）', process.execPath, ['test/run_autotest.mjs'], { timeout: 300000 });
-if (process.argv.includes('--full')) {
-  runOnce('渲染冒烟（wasm+auto 后端，全断言）', process.execPath, ['test/render_audit.mjs', '--backends=wasm,auto'], { timeout: 300000 });
-  runOnce('渲染冒烟（js+worker 后端）', process.execPath, ['test/render_audit.mjs', '--backends=js,worker'], { timeout: 300000 });
-  runOnce('远景结构审计', process.execPath, ['test/far_structure_audit.mjs'], { timeout: 300000 });
-  runOnce('奇观审计', process.execPath, ['test/fantasy_audit.mjs'], { timeout: 300000 });
-  runOnce('奇观视角审计', process.execPath, ['test/fantasy_viewpoints_audit.mjs'], { timeout: 300000 });
-  runOnce('触屏审计', process.execPath, ['test/touch_audit.mjs'], { timeout: 300000 });
+if (onlyContracts.length) {
+  const unknown = onlyContracts.filter(n => !diskContracts.includes(n));
+  if (unknown.length) {
+    console.error(`[verify] FATAL: 未知契约名 ${unknown.join(', ')}`);
+    process.exit(1);
+  }
+} else {
+  const missing = diskContracts.filter(n => !ALL_CONTRACTS.includes(n));
+  const extra = ALL_CONTRACTS.filter(n => !diskContracts.includes(n));
+  const dup = ALL_CONTRACTS.length !== new Set(ALL_CONTRACTS).size;
+  if (missing.length || extra.length || dup) {
+    console.error('[verify] FATAL: 契约清单与目录不一致 —— 更新 test/contracts_manifest.mjs 后重试');
+    if (missing.length) console.error('  漏登: ' + missing.join(', '));
+    if (extra.length) console.error('  多登/缺失文件: ' + extra.join(', '));
+    if (dup) console.error('  清单存在重复项');
+    process.exit(1);
+  }
+}
+
+// 清理 7 天未访问的 bundle 缓存（只做一次，避免 5 个组进程竞争）。
+try {
+  const cacheDir = path.join(tmpDir, 'contract-bundle-cache');
+  const now = Date.now();
+  for (const name of fs.readdirSync(cacheDir)) {
+    const p = path.join(cacheDir, name);
+    try { if (now - fs.statSync(p).mtimeMs > 7 * 24 * 60 * 60 * 1000) fs.rmSync(p, { force: true }); } catch { /* 忽略 */ }
+  }
+} catch { /* 缓存目录不存在或清理失败不影响验证 */ }
+// 清理 7 天未访问的结构奇偶指纹缓存（按 src 内容指纹分文件）。
+try {
+  const pcDir = path.join(tmpDir, 'parity-cache');
+  const now = Date.now();
+  for (const name of fs.readdirSync(pcDir)) {
+    const p = path.join(pcDir, name);
+    try { if (now - fs.statSync(p).mtimeMs > 7 * 24 * 60 * 60 * 1000) fs.rmSync(p, { force: true }); } catch { /* 忽略 */ }
+  }
+} catch { /* 忽略 */ }
+// 清理 1 天前遗留的契约临时目录（node_modules/.tmp-contracts.<pid>）。
+// 并发 verify 的目录 mtime 是新的，不会被误删。
+try {
+  const nm = path.join(root, 'node_modules');
+  const now = Date.now();
+  for (const name of fs.readdirSync(nm)) {
+    if (!/^\.tmp-contracts\.\d+$/.test(name)) continue;
+    const p = path.join(nm, name);
+    try { if (now - fs.statSync(p).mtimeMs > 24 * 60 * 60 * 1000) fs.rmSync(p, { recursive: true, force: true }); } catch { /* 忽略 */ }
+  }
+} catch { /* 忽略 */ }
+
+/* ---- 作业定义 ---- */
+/* 类型检查：主 tsconfig 已含 data/worldgen/worker/wasm 四个子配置额外开启的
+ * noImplicitAny / noImplicitReturns，且 include 覆盖全部 src+tools —— 子配置只是
+ * 同一批文件的严格子集，逐个再跑一遍不增加任何断言，只多烧 4 个 tsc 进程。
+ * 保留 package.json 的 typecheck:* 脚本供单独排障，verify 只跑主配置。 */
+// 增量 buildinfo 不能两个 verify 进程同时写：启动时复制一份共享缓存到本进程专属
+// 文件，tsc 读/写自己的副本；成功后原子回写共享缓存，后续运行仍能命中增量。
+// 并发双跑时两个进程各自基于同一份旧缓存重算，互不覆盖。
+const sharedTsBuildInfo = path.join(tmpDir, 'tsc-main.tsbuildinfo');
+const runTsBuildInfo = path.join(tmpDir, `tsc-main.${process.pid}.tsbuildinfo`);
+try { fs.copyFileSync(sharedTsBuildInfo, runTsBuildInfo); } catch { /* 无缓存 → 冷跑 */ }
+const tscJobs = [{
+  label: 'typecheck',
+  cmd: process.execPath,
+  args: ['node_modules/typescript/bin/tsc', '--incremental', '--tsBuildInfoFile', runTsBuildInfo, '--noEmit'],
+  timeout: 180000,
+  promote: [runTsBuildInfo, sharedTsBuildInfo],
+  // tsc 只烧 2-5s CPU，但在 6 路并发 + 后台负载下会被拖到 15-20s（大量等待）。
+  // 提到 ABOVE_NORMAL 让它尽早完成退出，把核让给浏览器；不再用 HIGH（会反噬其他作业）。
+  priority: os.constants.priority.PRIORITY_ABOVE_NORMAL,
+}];
+
+const nodeToolJobs = [
+  { label: '远景列', args: ['test/far_columns_test.mjs'] },
+  { label: 'gameplay主契约', args: ['test/run_contracts.mjs'] },
+  { label: '物品转移', args: ['tools/stack_ops_test.mjs'] },
+  { label: '存档事务', args: ['tools/save_transaction_test.mjs'] },
+  { label: '存档编解码', args: ['tools/save_roundtrip_test.mjs'] },
+  { label: '生成一致性', args: ['tools/worldgen_wasm_parity_test.mjs'] },
+  { label: '渲染恢复', args: ['tools/render_recovery_test.mjs'] },
+  { label: 'delta差分', args: ['tools/delta_test.mjs', ...(isFull ? ['--full'] : [])] },
+  { label: '表漂移', args: ['tools/table_drift_check.mjs'] },
+  { label: '缓存编解码', args: ['tools/cache_codec_test.mjs'] },
+  { label: '罗盘', args: ['test/compass_check.mjs'] },
+].map((j) => ({ label: j.label, cmd: process.execPath, args: j.args, timeout: 180000 }));
+
+const quickToolJobs = ['表漂移', '物品转移', '生成一致性'].map((label) => {
+  const found = nodeToolJobs.find((j) => j.label === label);
+  return { ...found };
+});
+const quickContractNames = ['redstone', 'r41_piston_anim', 'crafting_grid', 'r40_sticky', 'water_chest', 'crops2', 'enchant_combat', 'r39_families'];
+
+/* 结构奇偶：按基线区域 5 路并行分片；整体记 1 项。 */
+function makeParityJob() {
+  return {
+    label: '结构奇偶',
+    timeout: 180000,
+    async run(ctx) {
+      const baselinePath = path.join(root, 'tools', 'parity_baseline.json');
+      let regions;
+      try { regions = JSON.parse(fs.readFileSync(baselinePath, 'utf8')).regions.map((r) => r.name); }
+      catch (e) { return { ok: false, note: `baseline 不可读: ${e.message}` }; }
+      if (!regions.length) return { ok: false, note: 'baseline 无区域' };
+      // 5 个分片共用一次 src 指纹：缓存命中时直接复用上次生成结果（基线比对仍执行）。
+      const parityStamp = process.env.PARITY_STAMP || computeParityStamp(root);
+      const runs = regions.map((region) => new Promise((resolve) => {
+        const child = spawn(process.execPath, [
+          'tools/structure_parity_check.mjs', path.join(tmpDir, `parity_verify_${process.pid}_${region}.json`),
+          '--baseline', 'tools/parity_baseline.json', '--region', region,
+        ], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], shell: false, env: { ...process.env, PARITY_STAMP: parityStamp } });
+        ctx.register(child);
+        let out = '';
+        child.stdout.on('data', (d) => { out += d.toString(); });
+        child.stderr.on('data', (d) => { out += d.toString(); });
+        const timer = setTimeout(() => { ctx.killTree(child); }, 120000);
+        child.on('exit', (code) => {
+          clearTimeout(timer);
+          ctx.unregister(child);
+          resolve({ region, ok: code === 0, out });
+        });
+        child.on('error', (e) => {
+          clearTimeout(timer);
+          ctx.unregister(child);
+          resolve({ region, ok: false, out: `spawn error: ${e.message}` });
+        });
+      }));
+      const rs = await Promise.all(runs);
+      const bad = rs.filter((r) => !r.ok);
+      return {
+        ok: bad.length === 0,
+        note: bad.length ? bad.map((r) => `${r.region}: ${tailLines(r.out, 1, 160)}`).join(' ; ') : `${regions.length} 区域分片`,
+      };
+    },
+  };
+}
+
+/* 浏览器 autotest 与 node 组并行；自身先构建 dist 再起静态服务。
+ * 104 条用例分成 AUTOTEST_SHARDS 个 Chrome 页面并行执行（每页独立世界/端口/临时目录）；
+ * 父进程按 autotest_manifest 的 ALL_TESTS 校验并集，确保没有任何用例被漏跑。 */
+function makeBrowserJob() {
+  return {
+    label: '浏览器 autotest（全量测试）',
+    browser: true,
+    timeout: 300000,
+    async run() {
+      const shards = AUTOTEST_SHARDS;
+      // 分片实测提速（与 node 组并行时）：
+      // - AUTOTEST_NO_VT=1：页内等待早已改为 MessageChannel 让出宏任务（不依赖虚拟时钟），
+      //   关掉 --virtual-time-budget 后两分片墙钟 9.8s → 9.1s（虚拟时间与真实计时混用会拖慢调度）。
+      // - --no-sandbox：无头 Chrome 每次冷启动要拉起数十个子进程，沙箱初始化占可观测份额；
+      //   页面是本仓库本地 dist/ 产物（不存在跨源不可信内容），仅测试进程生效。两者合计 9.8s → 8.0s。
+      // 环境变量可覆盖（例如排障时 AUTOTEST_NO_VT=0）。
+      const browserEnv = {
+        AUTOTEST_NO_VT: process.env.AUTOTEST_NO_VT ?? '1',
+        AUTOTEST_CHROME_FLAGS: [process.env.AUTOTEST_CHROME_FLAGS, '--no-sandbox'].filter(Boolean).join(' '),
+      };
+      const runs = Array.from({ length: shards }, (_, i) => spawnCollected({
+        label: `浏览器分片${i + 1}`,
+        cmd: process.execPath,
+        args: ['test/run_autotest.mjs', '--shard', String(i), '--shards', String(shards)],
+        timeout: 300000,
+        browser: true,
+        env: browserEnv,
+      }).then((r) => ({ i, r })));
+      const results = await Promise.all(runs);
+      const seen = new Set();
+      let ok = true;
+      const notes = [];
+      for (const { i, r } of results) {
+        const failed = r.code !== 0 || r.timedOut;
+        if (failed) { ok = false; notes.push(`shard${i + 1} exit=${r.code}${r.timedOut ? ' timeout' : ''}`); }
+        // run_autotest 输出协议：TESTS_SEEN:name1,name2,...（页面 TEST: 行被 runner 加了 pass/FAIL 前缀）
+        const seenLine = /^TESTS_SEEN:(.*)$/m.exec(r.out);
+        if (seenLine) for (const n of seenLine[1].split(',').filter(Boolean)) seen.add(n);
+        else { ok = false; notes.push(`shard${i + 1} no TESTS_SEEN`); }
+        if (!/TEST:DONE/.test(r.out)) { ok = false; notes.push(`shard${i + 1} no TEST:DONE`); }
+        if (failed) {
+          try { fs.writeFileSync(path.join(tmpDir, `verify-fail-browser-shard-${i + 1}.${process.pid}.log`), r.out); } catch { /* 忽略 */ }
+        }
+      }
+      const missing = ALL_TESTS.filter((n) => !seen.has(n));
+      if (missing.length) {
+        ok = false;
+        notes.push(`缺少用例 ${missing.length}: ${missing.join(',')}`);
+        for (const { i, r } of results) {
+          try { fs.writeFileSync(path.join(tmpDir, `verify-fail-browser-shard-${i + 1}.${process.pid}.log`), r.out); } catch { /* 忽略 */ }
+        }
+      }
+      return { ok, note: notes.length ? notes.join(' | ') : `${shards} 分片 / ${seen.size} 用例` };
+    },
+  };
+}
+
+/* 契约组作业：node --import preload group_runner names... */
+function contractGroupJob(names, idx) {
+  return {
+    kind: 'contractGroup',
+    label: `契约组${idx + 1}`,
+    names,
+    timeout: 180000,
+    cmd: process.execPath,
+    args: [
+      '--import', pathToFileURL(path.join(root, 'test', 'contracts_preload.mjs')).href,
+      path.join(root, 'test', 'contracts_group_runner.mjs'),
+      ...names,
+    ],
+  };
+}
+
+let groups;
+if (onlyContracts.length) {
+  const want = new Set(onlyContracts);
+  groups = CONTRACT_GROUPS.map((g) => g.filter((n) => want.has(n))).filter((g) => g.length);
+  if (!groups.length) groups = [[...onlyContracts].sort()];
+} else {
+  groups = CONTRACT_GROUPS;
+}
+const contractJobs = groups.map((g, i) => contractGroupJob(g, i));
+
+let jobs, preJobs;
+if (quick) {
+  preJobs = [];
+  jobs = [
+    tscJobs[0],
+    ...(quickContractNames.length ? [contractGroupJob(quickContractNames, 0)] : []),
+    ...quickToolJobs,
+    makeParityJob(),
+  ];
+} else if (contractsOnly) {
+  preJobs = [];
+  jobs = [...contractJobs];
+} else {
+  // 浏览器优先起跑：先让它完成构建 + Chrome 冷启动，再启动 node 组，减少启动期争抢。
+  preJobs = [makeBrowserJob()];
+  jobs = [...tscJobs, ...contractJobs, makeParityJob(), ...nodeToolJobs];
+}
+
+/* ---- 有界并发 + 失败短路 ---- */
+// 默认 6：与 Chrome autotest 并行时实测优于 4（4 组 A/B：6 → 18.0/20.1/21.1s，
+// 4 → 22.7/21.1/18.2s）；MCC_TEST_JOBS 可覆盖。
+const envJobs = Number.parseInt(process.env.MCC_TEST_JOBS || '', 10);
+const concurrency = Math.max(1, Math.min(jobs.length, Number.isFinite(envJobs) && envJobs > 0 ? envJobs : 6));
+
+let aborted = false;
+const running = new Set();
+function killTree(child) {
+  try {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    else child.kill('SIGKILL');
+  } catch { try { child.kill(); } catch { /* 忽略 */ } }
+}
+function abortAll() {
+  aborted = true;
+  for (const child of [...running]) killTree(child);
+}
+function spawnCollected(job) {
+  return new Promise((resolve) => {
+    const child = spawn(job.cmd, job.args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], shell: false, env: job.env ? { ...process.env, ...job.env } : undefined });
+    running.add(child);
+    // 优先级：Chrome 与 node 作业默认保持默认（曾用 Chrome HIGH + node BELOW_NORMAL，
+    // 渲染/GPU/raster 线程继承高优先级后把契约/tsc 饿慢 3-5 倍）。仅短作业（tsc）按
+    // job.priority 提到 ABOVE_NORMAL，尽早退出让核。
+    if (job.priority) { try { os.setPriority(child.pid, job.priority); } catch { /* 忽略 */ } }
+    let out = '';
+    const cap = (d) => { out += d.toString(); if (out.length > 262144) out = out.slice(-262144); };
+    child.stdout.on('data', cap);
+    child.stderr.on('data', cap);
+    let done = false;
+    const settle = (code, timedOut) => {
+      if (done) return;
+      done = true;
+      running.delete(child);
+      resolve({ code, out, timedOut: !!timedOut });
+    };
+    const timer = setTimeout(() => { killTree(child); settle(-1, true); }, job.timeout ?? 180000);
+    child.on('exit', (code) => { clearTimeout(timer); settle(code ?? 1, false); });
+    child.on('error', (e) => { clearTimeout(timer); settle(-1, false); out += `\nspawn error: ${e.message}`; });
+  });
+}
+async function runSpawnJob(job) {
+  const t0 = Date.now();
+  const r = await spawnCollected(job);
+  const ok = r.code === 0 && !r.timedOut;
+  if (job.promote) {
+    const [from, to] = job.promote;
+    if (ok) {
+      try {
+        const tmp = to + '.' + process.pid + '.tmp';
+        fs.copyFileSync(from, tmp);
+        fs.renameSync(tmp, to); // 原子替换共享增量缓存
+      } catch { /* 忽略 */ }
+    }
+    try { fs.rmSync(from, { force: true }); } catch { /* 忽略 */ }
+  }
+  if (!ok) {
+    try { fs.writeFileSync(path.join(tmpDir, `verify-fail-${safeName(job.label)}.log`), r.out); } catch { /* 忽略 */ }
+    if (!aborted) abortAll();
+    record(job.label, Date.now() - t0, false, r.timedOut ? 'timeout' : tailLines(r.out));
+  } else {
+    record(job.label, Date.now() - t0, true);
+  }
+  return ok;
+}
+async function runContractGroup(job) {
+  const t0 = Date.now();
+  const r = await spawnCollected(job);
+  const done = new Map();
+  for (const line of r.out.split(/\r?\n/)) {
+    const m = /^CONTRACT_DONE (\S+) (\d+) (PASS|FAIL)$/.exec(line.trim());
+    if (m) done.set(m[1], { ms: Number(m[2]), ok: m[3] === 'PASS' });
+    const o = /^CONTRACT_OUT (\S+) (.*)$/.exec(line);
+    if (o) console.log(`  [${o[1]}] ${o[2]}`);
+  }
+  let allOk = r.code === 0 && !r.timedOut;
+  for (const name of job.names) {
+    const d = done.get(name);
+    if (!d) {
+      record(`契约:${name}`, Date.now() - t0, false, aborted ? 'aborted after earlier failure' : tailLines(r.out || 'no output', 2));
+      allOk = false;
+    } else {
+      record(`契约:${name}`, d.ms, d.ok, d.ok ? '' : tailLines(r.out, 3));
+      if (!d.ok) allOk = false;
+    }
+  }
+  if (!allOk) {
+    try { fs.writeFileSync(path.join(tmpDir, `verify-fail-${safeName(job.label)}.log`), r.out); } catch { /* 忽略 */ }
+    if (!aborted) abortAll();
+    record(job.label, Date.now() - t0, false, r.timedOut ? 'timeout' : `exit ${r.code}`);
+  } else {
+    record(job.label, Date.now() - t0, true);
+  }
+  return allOk;
+}
+async function runFunctionJob(job) {
+  const t0 = Date.now();
+  const local = new Set();
+  const ctx = {
+    register(child) { local.add(child); running.add(child); },
+    unregister(child) { local.delete(child); running.delete(child); },
+    killTree,
+  };
+  let res;
+  try { res = await job.run(ctx); } catch (e) { res = { ok: false, note: String(e && e.message || e) }; }
+  for (const child of local) { running.delete(child); killTree(child); }
+  if (aborted) { record(job.label, Date.now() - t0, false, 'aborted after earlier failure'); return false; }
+  if (!res.ok) abortAll();
+  record(job.label, Date.now() - t0, res.ok, res.note || '');
+  return res.ok;
+}
+
+async function runJob(job) {
+  if (aborted) { record(job.label, 0, false, 'aborted after earlier failure'); return false; }
+  if (job.kind === 'contractGroup') return runContractGroup(job);
+  if (job.run) return runFunctionJob(job);
+  return runSpawnJob(job);
+}
+
+console.log(`[verify] 作业 ${jobs.length + preJobs.length} 项｜并发度 ${concurrency}${quick ? '｜quick 抽样' : ''}${contractsOnly ? '｜仅契约模式' : ''}`);
+const t0Pool = Date.now();
+const prePromises = preJobs.map((job) => runJob(job));
+if (preJobs.length) {
+  // 浏览器与 node 组同时起跑：NO_VT 后 Chrome 页启动只剩 ~1.5s，node 池才是长尾
+  // （契约组 + delta + tsc）；再给浏览器独跑 0.8s 只会把 node 池整体推迟同样的时间。
+  // 实测 head=0 优于 head=800（12.2-12.5s vs 12.5-15.7s）。可用 MCC_BROWSER_HEADSTART 覆盖（毫秒）。
+  const headStart = Number.parseInt(process.env.MCC_BROWSER_HEADSTART || '', 10);
+  await new Promise((r) => setTimeout(r, Number.isFinite(headStart) && headStart >= 0 ? headStart : 0));
+}
+let cursor = 0;
+let started = 0;
+await Promise.all(Array.from({ length: concurrency }, async () => {
+  while (!aborted && cursor < jobs.length) {
+    const job = jobs[cursor++];
+    started++;
+    await runJob(job);
+  }
+}));
+await Promise.all(prePromises);
+// 短路后未启动的作业也记录为 FAIL（明确它没跑），让 N 项固定。
+for (let i = started; i < jobs.length; i++) {
+  const job = jobs[i];
+  if (job.kind === 'contractGroup') {
+    for (const name of job.names) record(`契约:${name}`, 0, false, 'aborted after earlier failure');
+    record(job.label, 0, false, 'aborted after earlier failure');
+  } else {
+    record(job.label, 0, false, 'aborted after earlier failure');
+  }
+}
+console.log(`[verify] 主池完成（${((Date.now() - t0Pool) / 1000).toFixed(1)}s）`);
+
+/* —— 深层档：浏览器类串行收尾（GPU 互抢会假失败；quick/contracts-only 跳过）—— */
+if (isFull && !quick && !contractsOnly) {
+  const fullSteps = [
+    ['渲染冒烟（wasm+auto 后端，全断言）', ['test/render_audit.mjs', '--backends=wasm,auto']],
+    ['渲染冒烟（js+worker 后端）', ['test/render_audit.mjs', '--backends=js,worker']],
+    ['远景结构审计', ['test/far_structure_audit.mjs']],
+    ['奇观审计', ['test/fantasy_audit.mjs']],
+    ['奇观视角审计', ['test/fantasy_viewpoints_audit.mjs']],
+    ['触屏审计', ['test/touch_audit.mjs']],
+  ];
+  for (const [label, args] of fullSteps) {
+    if (failed) break; // 短路：主池已失败则不再消耗深层审计
+    await runSpawnJob({ label, cmd: process.execPath, args, timeout: 300000 });
+  }
 }
 
 const total = ((Date.now() - t0All) / 1000).toFixed(1);

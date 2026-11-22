@@ -28,7 +28,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
@@ -274,6 +274,13 @@ const EXPECTED: Array<[number, number]> = [
   [B.IT_BRUSH, 1], [B.IT_MACE, 1], [B.IT_OCEAN_EXPLORER_MAP, 1], [B.IT_WOODLAND_EXPLORER_MAP, 1],
   // 第17波：营火（3 木棍 + 3 原木 + 1 煤）
   [B.CAMPFIRE, 1],
+  // 遗留边界补齐：木板楼梯/台阶 14 条 / 悬挂式告示牌 / 蜡烛 / 铁链 / 铁粒 ⇄ 铁锭
+  // （木墙无官方配方，且任意 6 木板配方与门/活板门输入歧义——只注册方块，见 crafting.ts）
+  ...B.WOOD_TRIAD_MATERIALS.flatMap((mat, m) => [
+    [B.woodTriadId(m, 0), 4], [B.woodTriadId(m, 1), 6],
+  ] as Array<[number, number]>),
+  [B.HANGING_SIGN_CEIL, 6], [B.CANDLE, 1], [B.IT_CHAIN, 1],
+  [B.IT_IRON_NUGGET, 9], [B.IT_IRON_INGOT, 1],
 ];
 // 拴绳配方（官方 1.21.90+：线×5）
 {
@@ -344,7 +351,7 @@ const EXPECTED: Array<[number, number]> = [
     && cake[0]!.containers?.[0][0] === B.IT_BUCKET && cake[0]!.containers?.[0][1] === 3,
     '蛋糕配方容器返还 3 空桶（官方语义，R41 通道）');
 }
-check(RECIPES.length === 469, `recipe count preserved: 469（444 + R83 下界深化 +9：下界砖 / 红砖 / 錾制 / 楼梯 / 台阶 / 灵魂火把 / 灵魂灯笼 / 重生锚 / 磨制玄武岩） (got ${RECIPES.length})`);
+check(RECIPES.length === 488, `recipe count preserved: 488（444 + R83 下界深化 +9：下界砖 / 红砖 / 錾制 / 楼梯 / 台阶 / 灵魂火把 / 灵魂灯笼 / 重生锚 / 磨制玄武岩） (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -523,7 +530,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 469, 'recipe book lists every recipe (unlock simplified to all-visible; 469 = 444 + R83 +9 + 第15波 +8）');
+  check(book.count === RECIPES.length && book.count === 488, 'recipe book lists every recipe (unlock simplified to all-visible; 488 = 444 + R83 +9 + 第15波 +8）');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');

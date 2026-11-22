@@ -357,7 +357,7 @@ function decoShapeGeo(t: number, x?: number, y?: number, z?: number): THREE.Buff
   if (t === NETHER_BRICK_STAIRS || t === NETHER_BRICK_SLAB) return netherBrickShapeGeo(t); // R83 下界砖三形件
   if (isPortalGate(t) || isEndPortalTile(t)) return cubeGeo(t); // R83/R52：门体（合批后必须给几何）
   // R82/R85/第9波静态件合批几何（按 type 缓存共享）：
-  // 珊瑚块（世界生成走 ext 旁表，单区块可达成百格）/ 陷阱箱 / 末地折跃门 / 珊瑚株·扇 /
+  // 珊瑚块（EXT_GRID 数据区主通道；旧存档/历史旁表的同 ID 仍走此 cube 兜底）/ 陷阱箱 / 末地折跃门 / 珊瑚株·扇 /
   // 染色蜡烛·床 / 十字面植物 / 可可果 / 蛋糕 / 堆肥桶 / 脚手架 / 测重板 / 紫颂植物·花。
   if (isR82Cube(t) || isTrappedChest(t) || isEndGateway(t)) return cubeGeo(t);
   if (isCoralPlant(t) || isCoralFan(t)) return coralGeo(t);
@@ -368,7 +368,7 @@ function decoShapeGeo(t: number, x?: number, y?: number, z?: number): THREE.Buff
   if (isCakeBlock(t)) return cakeGeo(t);
   if (isComposter(t)) return composterGeo(t);
   if (isScaffolding(t)) return scaffoldGeo(t);
-  if (isWeightedPlate(t)) return weightedPlateGeo();
+  if (isWeightedPlate(t)) return weightedPlateGeo(t);
   if (isChorusPlant(t) || isChorusFlower(t)) return chorusGeo(t);
   const tiles = tilesBoxOrder(B);
   if (isStairBlock(t)) {
@@ -864,7 +864,7 @@ function cubeGeo(t: number): THREE.BufferGeometry | null {
   if (g) return g;
   const B = BLOCKS[t];
   if (!B?.tiles) return null;
-  g = boxGeo(B.tiles as unknown as FaceTiles);
+  g = boxGeo(tilesBoxOrder(B));
   CUBE_GEOS.set(t, g);
   return g;
 }
@@ -939,8 +939,9 @@ function pistonHeadGeo(t: number): THREE.BufferGeometry {
     return boxGeo([184, 184, 184, 184, 184, 184], near);
   });
 }
-function weightedPlateGeo(): THREE.BufferGeometry {
-  return cachedGeo('wplate', () => boxGeo([50, 50, 50, 50, 50, 50], { y0: 0, y1: 0.0625 }));
+function weightedPlateGeo(t: number): THREE.BufferGeometry {
+  const tile = BLOCKS[t]?.tiles?.[0] ?? 538;
+  return cachedGeo('wplate:' + tile, () => boxGeo([tile, tile, tile, tile, tile, tile], { y0: 0, y1: 0.0625 }));
 }
 /** R52/第12波 紫颂植物/花：crossGeo 按 tile 缓存（此前每次 blockGeoFor 新建几何）。 */
 function chorusGeo(t: number): THREE.BufferGeometry | null {
@@ -1008,7 +1009,7 @@ export function blockGeoFor(t: number, x?: number, y?: number, z?: number): THRE
   if (isScaffolding(t)) return scaffoldGeo(t);
   // R55 染色玻璃板（ext 850/853-855）：全高薄板（GLASS_PANE 607 同族薄片渲染），
   // 轴向按 x/z 邻接无状态判定（连接实心/同类板 → 沿该轴摊开，否则默认 x 轴）。
-  if (isWeightedPlate(t)) return weightedPlateGeo();
+  if (isWeightedPlate(t)) return weightedPlateGeo(t);
   if (isStainedPane(t)) return stainedPaneGeo(t, x, y, z);
   if (isPistonHead(t)) return pistonHeadGeo(t);
   return null;
@@ -1023,13 +1024,65 @@ function geoForAnim(t: number): THREE.BufferGeometry | null {
   const B = BLOCKS[t];
   if (!B?.tiles) return null;
   let fb = ANIM_FALLBACK_GEOS.get(t);
-  if (!fb) { fb = boxGeo(B.tiles as unknown as FaceTiles); ANIM_FALLBACK_GEOS.set(t, fb); }
+  if (!fb) { fb = boxGeo(tilesBoxOrder(B)); ANIM_FALLBACK_GEOS.set(t, fb); }
   return fb;
+}
+
+/* —— 逐网格光照实例 ——
+ * 几何缓存（STATIC_GEOS/DECO_SHAPE_GEOS/CUBE_GEOS…）按 type 共享，绝不能被逐格写
+ * skyl/blockl：同 type 多格各用各的光照，写共享几何会让「最后写入者」覆盖全部格，且每拍
+ * 反复上传同一缓冲。这里把 position/uv/shade/index 继续与缓存基几何共享同一 BufferAttribute
+ *（零顶点复制），skyl/blockl 逐 Mesh 独立；网格池化复用时按顶点数复用光照数组，状态切换
+ * 只重绑基属性引用，不新建/不 dispose 任何共享几何。 */
+interface MeshLitGeo { geo: THREE.BufferGeometry; sky: Float32Array; blk: Float32Array }
+interface MeshLitUserData { litGeo?: MeshLitGeo }
+/** 逐网格光照几何按顶点数池化：网格切换基几何（cube/cross 顶点数不同）时回收旧lit、复用同尺寸，
+ *  避免每次切换 new BufferGeometry/数组造成 GL 缓冲泄漏与每拍分配。 */
+const LIT_POOL = new Map<number, MeshLitGeo[]>();
+function takeLit(count: number): MeshLitGeo {
+  const p = LIT_POOL.get(count);
+  const hit = p?.pop();
+  if (hit) return hit;
+  const sky = new Float32Array(count), blk = new Float32Array(count);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('skyl', new THREE.BufferAttribute(sky, 1));
+  geo.setAttribute('blockl', new THREE.BufferAttribute(blk, 1));
+  return { geo, sky, blk };
+}
+function giveLit(lit: MeshLitGeo): void {
+  const n = lit.sky.length;
+  let p = LIT_POOL.get(n);
+  if (!p) { p = []; LIT_POOL.set(n, p); }
+  p.push(lit);
+}
+/** 给网格绑定基几何的静态属性 + 写入该格光照，返回网格专属的渲染几何。 */
+function bindMeshGeometry(m: THREE.Mesh, base: THREE.BufferGeometry, x: number, y: number, z: number): THREE.BufferGeometry {
+  const pos = base.getAttribute('position') as THREE.BufferAttribute;
+  const count = pos.count;
+  let lit = (m.userData as MeshLitUserData).litGeo;
+  if (!lit || lit.sky.length !== count) {
+    if (lit) giveLit(lit);
+    lit = takeLit(count);
+    (m.userData as MeshLitUserData).litGeo = lit;
+  }
+  const geo = lit.geo;
+  geo.setAttribute('position', pos);
+  geo.setAttribute('uv', base.getAttribute('uv') as THREE.BufferAttribute);
+  geo.setAttribute('shade', base.getAttribute('shade') as THREE.BufferAttribute);
+  geo.setIndex(base.getIndex());
+  if (base.boundingSphere) geo.boundingSphere = base.boundingSphere;
+  else geo.computeBoundingSphere();
+  const raw = getLightRaw(x, y, z);
+  lit.sky.fill(LC_T[raw >> 4]);
+  lit.blk.fill(LC_T[raw & 15]);
+  (geo.getAttribute('skyl') as THREE.BufferAttribute).needsUpdate = true;
+  (geo.getAttribute('blockl') as THREE.BufferAttribute).needsUpdate = true;
+  return geo;
 }
 
 function acquire(key: string, geo: THREE.BufferGeometry, x: number, y: number, z: number): THREE.Mesh {
   const m = pool.pop() ?? new THREE.Mesh(geo, matFurniture);
-  m.geometry = geo;
+  m.geometry = bindMeshGeometry(m, geo, x, y, z); // 共享基几何只读；光照属性逐网格
   m.position.set(x + 0.5, y, z + 0.5);
   m.renderOrder = 2;
   m.frustumCulled = true; // 第0波：真实包围球视锥剔除（此前 false = 全量提交，ext 网格越多提交越多）
@@ -1114,8 +1167,14 @@ function decoBatchSet(x: number, y: number, z: number, t: number): void {
   const k = extCellKey(x, y, z);
   const prev = b.cells.get(k);
   if (prev) {
-    // 同格同 type：几何不变；光照变化交给 decoLightCheck（有巡检预算）
-    if (prev.t !== t) { prev.t = t; b.dirty = true; }
+    // 同格同 type：几何不变。只有 type 或烘焙光照真的变了才置脏——syncSweep 每 0.25s
+    // 会对窗口内静态件调用本函数，无条件置脏会让静态批持续整批重建。
+    const light = getLightRaw(x, y, z);
+    if (prev.t !== t || prev.light !== light) {
+      prev.t = t;
+      prev.light = light;
+      b.dirty = true;
+    }
     return;
   }
   b.cells.set(k, { x, y, z, t, light: getLightRaw(x, y, z) });
@@ -1204,7 +1263,8 @@ export function decoBatchState(): { batches: number; cells: number } {
   return { batches: DECO_BATCHES.size, cells };
 }
 
-/** 按当前光照刷新一个网格的 skyl/blockl（0.8^(15-l) 曲线，与地形一致）。 */
+/** 按当前光照刷新一个网格的 skyl/blockl（0.8^(15-l) 曲线，与地形一致）。
+ *  只能传 bindMeshGeometry 生成的逐网格几何（或批几何）——共享缓存几何绝不写光照。 */
 function applyLight(geo: THREE.BufferGeometry, x: number, y: number, z: number): void {
   const raw = getLightRaw(x, y, z);
   const sky = LC_T[raw >> 4], blk = LC_T[raw & 15];
@@ -1589,14 +1649,14 @@ function startPistonAnim(cells: PistonAnimCell[]): void {
   for (let i = 0; i < job.cells.length; i++) {
     const geo = geoForAnim(job.cells[i].t);
     if (!geo) continue;
-    const m = pool.pop() ?? new THREE.Mesh(geo, matFurniture);
-    m.geometry = geo;
     const [fx, fy, fz] = animCellPosition(job, clock, i);
+    const m = pool.pop() ?? new THREE.Mesh(geo, matFurniture);
+    // 动画网格同样不得写共享缓存几何的光照：逐网格实例化 skyl/blockl（起格光照）。
+    m.geometry = bindMeshGeometry(m, geo, job.cells[i].from[0], job.cells[i].from[1], job.cells[i].from[2]);
     m.position.set(fx + 0.5, fy, fz + 0.5);
     m.renderOrder = 2;
     m.frustumCulled = false;
     scene.add(m);
-    applyLight(geo, job.cells[i].from[0], job.cells[i].from[1], job.cells[i].from[2]);
     items.push({ i, mesh: m });
   }
   animJobs.push({ job, keys, items });
@@ -1835,23 +1895,24 @@ function syncSweep(): void {
     want.add(k);
     if (cur) {
       // 同格方块状态变了（活塞伸缩 / 探测器开关 / 目标命中）：换几何、保留网格实例。
-      // 几何来自模块缓存并与其它格共享，不 dispose（dispose 会让其它格在用几何失效）。
-      cur.geometry = geo;
+      // 基几何来自模块缓存并与其它格共享，不 dispose；每网格光照实例重新绑定（不复制顶点）。
+      cur.geometry = bindMeshGeometry(cur, geo, wx, y, wz);
       meshTypes.set(k, t);
-      applyLight(geo, wx, y, wz);
       continue;
     }
-    applyLight(geo, wx, y, wz);
-    acquire(k, geo, wx, y, wz);
+    acquire(k, geo, wx, y, wz); // 内部绑定逐网格光照属性
     meshTypes.set(k, t);
   }
   sweepCursor = n ? (sweepCursor + scanned) % n : 0;
   // 批外清理：只摘除本拍扫描且不再需要的网格（登记已注销/已换非 mesh 路径）。
   // 窗口外的网格留到其登记被扫描到的那一拍再处理——避免 >预算登记时每拍摘除/重建抖动。
+  // 例外：登记表里已没有该格（被挖掉/替换为 u8/区块卸载）时不依赖扫描窗口立即摘除，
+  // 否则它永远不会再进入 seen，网格泄漏——存活判定与登记表保持一致。
   for (const [k, m] of meshes) {
-    if (want.has(k) || !seen.has(k)) continue;
+    if (want.has(k) || animLock.has(k)) continue;
+    if (!seen.has(k) && extCells.has(k)) continue;
     scene.remove(m);
-    pool.push(m); // 几何为缓存共享，不 dispose（见上）
+    pool.push(m); // 几何为缓存共享/逐网格实例均不 dispose（见 bindMeshGeometry）
     meshes.delete(k);
     meshTypes.delete(k);
   }

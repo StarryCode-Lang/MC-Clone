@@ -175,9 +175,6 @@ export function updateRaid(dt: number): void {
   raiderVsVillager(dt);
 }
 
-/** 测试钩子：强制结束当前袭击（autotest 用）。 */
-export function endRaidForTest(): void { raid = null; }
-
 // entities.killMob（巡逻队长死亡）→ 不祥之兆（全局钩子，避免循环导入）
 (globalThis as Record<string, unknown>).__raidOnCaptainKilled = addBadOmen;
 // entities 村民避敌（D186）：袭击进行中且村民在村庄半径内 → 逃散警觉半径 12 格

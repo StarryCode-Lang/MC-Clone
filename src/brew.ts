@@ -14,7 +14,7 @@
  * 状态按方块坐标存储（Map "x,y,z" → { b[3], i, f, uses, prog }），随存档 brews 字段持久化；
  * 界面关闭后继续酿造（与熔炉同语义）。面板 DOM 动态创建，复用 chest.ts 的格子工具。
  */
-import { IT_BLAZE_POWDER, nameOf } from './blocks';
+import { IT_BLAZE_POWDER } from './blocks';
 import {
   BOTTLE_ITEMS, BREW_FUEL_USES, BREW_RECIPES, BREW_SECONDS, brewActiveSlots, brewResultOf, isBrewIngredient,
 } from './brew_rules';
@@ -391,4 +391,3 @@ export function brewStateSnapshot(x: number, y: number, z: number) {
 }
 /** 测试：清空所有酿造台状态（隔离用例）。 */
 export function resetBrews(): void { brewState.clear(); }
-export function brewNameOf(type: number): string { return nameOf(type); }

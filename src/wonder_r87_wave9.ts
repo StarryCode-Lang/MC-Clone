@@ -159,7 +159,6 @@ export const W9_BREED_FOOD: Record<string, readonly number[]> = {
 /** 熊猫变体（官方概率）：normal 163/256、aggressive/lazy/worried/playful 各 1/16、
  *  weak 25/256、brown 1/64。 */
 export const PANDA_VARIANTS = ['normal', 'aggressive', 'lazy', 'worried', 'playful', 'weak', 'brown'] as const;
-export type PandaVariant = typeof PANDA_VARIANTS[number];
 export function pandaVariantRoll(r: number): number {
   let u = Math.max(0, Math.min(0.9999999, r)) * 256;
   if (u < 163) return 0; u -= 163;               // normal
@@ -170,14 +169,9 @@ export function pandaVariantRoll(r: number): number {
   if (u < 25) return 5; u -= 25;                 // weak
   return 6;                                      // brown (1/64 ≈ 4/256)
 }
-/** 变体序号 → 中文名（HUD/提示用）。 */
-export const PANDA_VARIANT_ZH: Readonly<Record<string, string>> = {
-  normal: '普通', aggressive: '好斗', lazy: '慵懒', worried: '胆小', playful: '顽皮', weak: '虚弱', brown: '棕色',
-};
 
 /** 美西螈 5 变体（官方：白化 50%、棕色/金色/青色各约 1/6、蓝色 1/1200 突变）。 */
 export const AXOLOTL_VARIANTS = ['leucistic', 'wild', 'gold', 'cyan', 'blue'] as const;
-export type AxolotlVariant = typeof AXOLOTL_VARIANTS[number];
 const BLUE_CHANCE = 1 / 1200;
 export function axolotlVariantRoll(r: number): number {
   const u = Math.max(0, Math.min(0.9999999, r));
@@ -194,7 +188,6 @@ export function axolotlBreedVariant(a: number, b: number, r: number): number {
 
 /** 青蛙 3 变体：tadpole 成熟时按所在群系决定（官方与亲本无关）。 */
 export const FROG_VARIANTS = ['temperate', 'warm', 'cold'] as const;
-export type FrogVariant = typeof FROG_VARIANTS[number];
 export function frogVariantOfBiome(biome: string): number {
   if (biome === 'snow') return 2; // cold
   if (biome === 'swamp' || biome === 'jungle') return 1; // warm
@@ -277,8 +270,6 @@ export const WOLF_ARMOR_MAX_DURABILITY = 64;
 export function wolfArmorRepair(dur: number, amount = 8): number {
   return Math.min(WOLF_ARMOR_MAX_DURABILITY, Math.max(0, dur) + amount);
 }
-/** 海龟幼崽成年掉落 1 鳞甲（官方：baby grows into adult → 1 scute）。 */
-export const TURTLE_SCUTE_ON_GROW = 1;
 
 /* ============================================================
    六、声明式生成表（entities 消费；每类上限 + 全局上限 30）
@@ -308,27 +299,3 @@ export const W9_SPAWN_RULES: readonly W9SpawnRule[] = [
 ];
 /** 美西螈深水生成（cap 2）与蝌蚪/嗅探兽无自然生成（繁殖/创造来源）。 */
 export const AXOLOTL_SPAWN_CAP = 2;
-
-/* ============================================================
-   七、测试端点：变体色表（models 消费）
-   ============================================================ */
-/** 熊猫变体颜色：0 白身黑肢、1 好斗、2 慵懒、3 胆小、4 顽皮、5 虚弱、6 棕色。 */
-export const PANDA_BODY_COLORS: ReadonlyArray<{ body: number; limb: number }> = [
-  { body: 0xe8e8e8, limb: 0x2a2a2e }, { body: 0xe8e8e8, limb: 0x2a2a2e },
-  { body: 0xe8e8e8, limb: 0x2a2a2e }, { body: 0xe8e8e8, limb: 0x2a2a2e },
-  { body: 0xe8e8e8, limb: 0x2a2a2e }, { body: 0xd8d8d8, limb: 0x2a2a2e },
-  { body: 0x9a6b4a, limb: 0x4a3220 },
-];
-/** 美西螈变体颜色（体色 / 鳃色）。 */
-export const AXOLOTL_COLORS: ReadonlyArray<{ body: number; gill: number }> = [
-  { body: 0xf0a0b8, gill: 0xe86a96 }, // leucistic
-  { body: 0x7a5a3a, gill: 0xc87a50 }, // wild
-  { body: 0xe8c040, gill: 0xf0e070 }, // gold
-  { body: 0x5ac8c8, gill: 0x8ae8e8 }, // cyan
-  { body: 0x4a6ae8, gill: 0x8a9af8 }, // blue
-];
-/** 青蛙变体颜色（体色）。 */
-export const FROG_COLORS: readonly number[] = [0xe08a3a, 0x6a8a4a, 0x4a9a5a];
-
-/** 契约/引导共用：本波自然生成类型集合。 */
-export const W9_SPAWN_TYPES: ReadonlySet<string> = new Set(W9_SPAWN_RULES.map(r => r.type));

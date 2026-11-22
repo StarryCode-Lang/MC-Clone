@@ -40,6 +40,8 @@ export const beaconPlaced: Array<{ x: number; y: number; z: number }> = [];
 // 第6波 潮涌核心登记表（同信标模式：放置时登记、破坏时移除；conduitBuffAt 消费。
 // 过期条目由 conduit_rules 的 scan 自检跳过——与信标注册语义一致）
 export const conduitPlaced: Array<{ x: number; y: number; z: number }> = [];
+// 潮涌核心登记表不随区块卸载删除：数据释放后重载即恢复生效（conduit_rules 的 scan 与
+// main.ts 的 loaded 过滤保证未加载/已拆核心不产生效果）；破坏时由 breakBlock 注销。
 import type { StructureCenter } from './worldgen';
 
 /** R32：坐标是否在某末地祭坛的信标柱上（扫 ±1 区域网格；center 极稀有扫描便宜）。 */
@@ -114,6 +116,7 @@ import { lecternPutBook, lecternTakeBook, lecternNextPage, lecternRemoved } from
 import { registerCrafter, insertIntoCrafter, takeCrafterContents, dropCrafterContents, deleteCrafterRecord } from './crafter';
 import { IT_BOOK } from './blocks'; // 第14波：讲台放书/取书
 import { getBlock, setBlock } from './world';
+// （区块卸载注销钩子本文件不再使用：潮涌核心登记表按 loaded 过滤语义保留）
 import { pressButton, toggleLever, notifyRedstone } from './redstone';
 import { toggleDaylightSensor, registerStairFacing } from './redstone_ext';
 import { notifyTripwire, tripwireBroken, tripwireHookSupportGone } from './tripwire';
@@ -261,7 +264,6 @@ export function breakBlock(hit: BreakHit) {
     const [dx, dz] = BED_DIR[f];
     const ox = head ? hit.x - dx : hit.x + dx, oz = head ? hit.z - dz : hit.z + dz;
     setBlock(hit.x, hit.y, hit.z, AIR);
-    { const bi = beaconPlaced.findIndex(b => b.x === Math.floor(hit.x) && b.y === Math.floor(hit.y) && b.z === Math.floor(hit.z)); if (bi >= 0) beaconPlaced.splice(bi, 1); } // R35：破坏信标移除登记
     if (isBed(getBlock(ox, hit.y, oz))) setBlock(ox, hit.y, oz, AIR);
     if (isBed(getBlock(ox, hit.y, oz))) setBlock(ox, hit.y, oz, AIR);
     // R82：染色床掉对应色（床脚可放置 ID）；u8 红床保持 BED
@@ -278,6 +280,8 @@ export function breakBlock(hit: BreakHit) {
   (globalThis as Record<string, unknown>).__mcBreakFortune = 0;
   // 第6波潮涌核心：破坏时注销登记（过期条目本就会被 conduit_rules.scan 跳过，这里保持表干净）
   if (hit.b === CONDUIT) { const ci = conduitPlaced.findIndex(b => b.x === hit.x && b.y === hit.y && b.z === hit.z); if (ci >= 0) conduitPlaced.splice(ci, 1); }
+  // R35 信标：任何破坏路径都注销登记（此前只在床分支里移除，普通破坏会留下残桩）
+  if (hit.b === BEACON_BLOCK) { const bi = beaconPlaced.findIndex(b => b.x === hit.x && b.y === hit.y && b.z === hit.z); if (bi >= 0) beaconPlaced.splice(bi, 1); }
   if (creative) { // 创造模式无掉落
     if (isChest(hit.b) || isBarrel(hit.b)) { // 箱子/木桶仍需清掉容器记录（避免孤儿数据；潜行不合并标记一并清）
       chestContents.delete(hit.x + ',' + hit.y + ',' + hit.z);
@@ -1176,8 +1180,6 @@ function openNameInput(m: Mob): void {
   nameBar.value = m.name ?? '';
   setTimeout(() => nameBar?.focus(), 0);
 }
-/** 测试钩子：销毁命名输入条 DOM（autotest/契约隔离）。 */
-export function resetNameBar(): void { nameBar?.remove(); nameBar = null; nameTarget = null; }
 /* —— R80 命名生物头衔标签：准星指向已命名生物时显示其名（轻量 DOM 覆盖层，无效果时隐藏）—— */
 let mobNameEl: HTMLDivElement | null = null;
 function updateMobNameplate(m: Mob | null): void {

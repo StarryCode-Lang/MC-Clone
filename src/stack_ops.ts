@@ -1,8 +1,6 @@
 import type { ItemStack } from './types';
 import { maxStackFor, durabilityFor } from './blocks';
 
-export const STACK_LIMIT = 64;
-
 export function stackTotal(slots: ReadonlyArray<ItemStack | null>): number {
   return slots.reduce((sum, stack) => sum + (stack?.count ?? 0), 0);
 }

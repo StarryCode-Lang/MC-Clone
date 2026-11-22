@@ -38,7 +38,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 const BANNER = `
@@ -247,12 +247,13 @@ check(B.BLOCKS[BT.LIGHT_WEIGHTED_PLATE].name === '轻质测重压力板'
   '测重板注册（官方硬度 0.5）');
 check(B.BLOCKS[BT.HAY_BLOCK].name === '干草块' && B.BLOCKS[BT.HAY_BLOCK].en === 'Hay Block' && B.BLOCKS[BT.HAY_BLOCK].hard === 0.5,
   '干草块注册（官方硬度 0.5）');
-check(B.BLOCKS[950].tiles.every(t => t === 31) && B.BLOCKS[BT.HAY_BLOCK].tiles.every(t => t === 43),
-  'tile 复用 ≤ 351（陷阱箱 31 箱子正面 / 干草块 43 黄羊毛——零新槽零扩容）');
-/* 图集守卫：所有新块 tiles 全部 ≤ 351 */
+check(B.BLOCKS[950].tiles.every(t => t === 536) && B.BLOCKS[BT.HAY_BLOCK].tiles[0] === 534
+  && B.BLOCKS[BT.HAY_BLOCK].tiles[2] === 535 && B.BLOCKS[BT.HAY_BLOCK].tiles[3] === 535,
+  'tile 迁入 [534,539]（陷阱箱 536 / 干草块侧 534·顶 535——内容注册修复批，零历史槽复用）');
+/* 图集守卫：修复批新块 tiles 全部落在账本段 [534, 539] */
 for (const id of segIds(B.BLOCKS, 950, 962)) {
   const tiles = B.BLOCKS[id].tiles as number[];
-  check(tiles.every(t => t >= 0 && t <= 351), `ext ${id} tiles ≤ 351（图集 8×44=352 槽守卫）`);
+  check(tiles.every(t => t >= 534 && t <= 539), `ext ${id} tiles ∈ [534,539]（修复批图集账本段）`);
 }
 
 /* ===== 1b. 碗 + 蜂蜜瓶官方口径 ===== */
@@ -349,7 +350,7 @@ check(E.enchantsConflict(E.ENCH_INFINITY, E.ENCH_MENDING) && !E.enchantsConflict
   '无限 ↔ 经验修补互斥（官方 Incompatibilities: Mending）');
 
 /* ===== 4. 配方（官方口径，2026-11-21 实抓） ===== */
-check(RECIPES.length === 469, `配方计数 469 与 crafting_grid.ts 权威断言一致（444 + R83 +9）`);
+check(RECIPES.length === 488, `配方计数 488 与 crafting_grid.ts 权威断言一致（444 + R83 +9）`);
 /* 碗：3 木板 V 形 → 4（官方 /w/Bowl；shaped 可水平镜像） */
 const bowlR = RECIPES.find(r => r.out === B.IT_BOWL);
 check(bowlR && bowlR.n === 4 && bowlR.pattern?.join('|') === 'P P| P ', '碗配方 3 木板 V 形 → 4（官方）');
@@ -462,8 +463,8 @@ check(mainSrc.includes('if (NETHER_WORLD) achvNetherEnter()') && mainSrc.include
 const extSrc = src('redstone_ext.ts');
 check(extSrc.includes("target === 'nether') achvNetherEnter()") && extSrc.includes("target === 'end') achvEndEnter()"),
   '维度成就接线：switchDimension 跨世界传送结算处');
-check(extSrc.includes('isWeightedPlate(t)) return weightedPlateGeo') && extSrc.includes('isHayBlock(t) || isTrappedChest(t)')
-  && extSrc.includes("cachedGeo('wplate', () => boxGeo"),
-  'redstone_ext.blockGeoFor 出盒渲染（干草块/陷阱箱整格 + 测重板薄板，几何按 type 缓存）');
+check(extSrc.includes('isWeightedPlate(t)) return weightedPlateGeo(t)') && extSrc.includes('isHayBlock(t) || isTrappedChest(t)')
+  && extSrc.includes("cachedGeo('wplate:' + tile, () => boxGeo([tile, tile"),
+  'redstone_ext.blockGeoFor 出盒渲染（干草块/陷阱箱整格 + 测重板按 BLOCKS tiles 薄板，单实现按 tile 缓存）');
 
 console.log(JSON.stringify({ checks, recipes: RECIPES.length, status: 'PASS' }));

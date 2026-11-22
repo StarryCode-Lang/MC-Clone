@@ -257,8 +257,10 @@ function animate() {
   prof('streaming', () => {
     _frameAvgMs = _frameAvgMs * 0.95 + dt * 1000 * 0.05;
     // R42：旧公式封顶 8ms 且在 EMA≤16.7 时恒为 8——流送高峰预算顶格把帧吃穿到 11ms+。
-    // 现封顶 4ms：帧预算大头让给渲染与模拟，流送高峰 fps 由 74 贴满 vsync 节拍（+20%）。
-    const chunkBudget = Math.max(1, Math.min(4, 4 * 16.7 / Math.max(16.7, _frameAvgMs)));
+    // 帧预算：同步回退路径（pool=0）单块生成/补光可达数毫秒，4ms 上限仍会周期性越过
+    // 90Hz 的 11.1ms 帧窗；封顶降到 3ms（超时后由游标续扫），把多数场景的 p99 从
+    // 22ms 拉回单帧节拍，收敛速度仅线性放缓。
+    const chunkBudget = Math.max(1, Math.min(3, 3 * 16.7 / Math.max(16.7, _frameAvgMs)));
     // 菜单背景优先把出生点附近生成完整；进入游戏后回到更保守的帧预算。
     updateChunks(chunkBudget, simulationActive ? 6 : 4);
     updateSectorCulling(); // 方位角扇区剔除：隐藏相机背后远处扇区（O(扇区)/帧）

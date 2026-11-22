@@ -2005,6 +2005,52 @@ export const tileAvg: number[] = []; // average color per tile for particles
     });
   }
 
+  /* —— 内容注册修复批（2026-11-22）：历史复用槽迁出，tiles 534-539 ——
+   * 账本 [534, 539]（第0波扩容后的空闲带 [534,596) 低段；见 atlas_capacity 修复批追列）：
+   *   534 干草块侧 / 535 干草块顶 / 536 陷阱箱 / 537 轻质测重板 / 538 重质测重板 / 539 刷怪笼。
+   * 此前分别复用蓝羊毛 43 / 箱子 31 / 熔炉 49·50 / 铁栏杆 93——同槽多语义的注册违规已消除。
+   * 置于 R39 族批量纹理之后：不改变既有 tile 的 RNG 序列（图集像素零漂移）。 */
+  paintTile(534, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const strand = hash2(x >> 1, y, 5341) < 0.16 ? 9 : 0;
+    const bind = y === 3 || y === 12 ? -26 : 0; // 两道捆绳阴影
+    return cl2([210, 178, 74], n + strand + bind);
+  });
+  paintTile(535, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const dx = x - 7.5, dy = y - 7.5;
+    const ring = Math.sin(Math.sqrt(dx * dx + dy * dy) * 2.4) > 0 ? 9 : -9;
+    const cut = x === 0 || y === 0 || x === 15 || y === 15 ? -18 : 0;
+    return cl2([214, 184, 82], n + ring + cut);
+  });
+  paintTile(536, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    if (x === 0 || y === 0 || x === 15 || y === 15) return cl2([58, 36, 20], n);
+    if (y < 3 || y > 12) return cl2([104, 68, 36], n); // 上下木框
+    const latch = x >= 6 && x <= 9 && y >= 5 && y <= 10;
+    if (latch) return cl2(x === 7 || x === 8 ? [176, 56, 48] : [78, 48, 30], n + 6); // 红色锁扣（陷阱箱）
+    return cl2([128, 88, 48], n + (hash2(x >> 1, y >> 1, 5361) < 0.2 ? 7 : 0));
+  });
+  paintTile(537, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const edge = x < 1 || y < 1 || x > 14 || y > 14 ? -26 : 0;
+    const bevel = x === 1 || y === 1 ? 16 : 0;
+    return cl2([214, 178, 64], n + edge + bevel + (hash2(x, y, 5371) < 0.08 ? 10 : 0));
+  });
+  paintTile(538, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const edge = x < 1 || y < 1 || x > 14 || y > 14 ? -30 : 0;
+    const bevel = x === 1 || y === 1 ? 18 : 0;
+    return cl2([176, 178, 184], n + edge + bevel + (hash2(x, y, 5381) < 0.07 ? 8 : 0));
+  });
+  paintTile(539, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const bar = x % 4 === 1 || y % 4 === 1;
+    if (bar) return cl2([62, 66, 78], n + 10); // 笼状铁栏
+    const glow = hash2(x >> 1, y >> 1, 5391) < 0.14 ? 14 : 0;
+    return cl2([24, 26, 34], n + glow); // 深色笼内空腔
+  });
+
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风

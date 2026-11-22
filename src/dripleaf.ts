@@ -104,8 +104,3 @@ export function resetDripleafRuntime(): void {
   tiltHeld.clear();
   resetLeft.clear();
 }
-
-/** 诊断：当前累计/复位的格数。 */
-export function dripleafState(): { tilting: number; resetting: number } {
-  return { tilting: tiltHeld.size, resetting: resetLeft.size };
-}

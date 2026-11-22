@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 /* —— 通用 banner：DOM/location 桩 + createElement 记录（runBench 输出断言用）——
@@ -531,7 +531,9 @@ export const bench = { profileHot, recordHot, hotTopN, resetHotProfile, runBench
   const a = B2.hotTopN('seg').find(e => e.name === 'a')!;
   check(a.calls === 2 && approx(a.ms, 15, 1e-6), 'recordHot 聚合 calls/ms');
   B2.recordHot('seg', 'b', 100);
-  B2.recordHot('seg', 'c', 1);
+  // c 用 10ms 而不是 1ms：boom 是真实计时（异常路径通常亚毫秒），1ms 的注入值
+  // 在慢机器/GC 抖动时会被 boom 挤到第四名，造成偶发假失败；断言本身不变。
+  B2.recordHot('seg', 'c', 10);
   const top = B2.hotTopN('seg');
   // 前三名是手工注入的确定值；f/boom 是亚毫秒真实测量，相对顺序不断言（段内共 5 条）
   check(top[0].name === 'b' && top[1].name === 'a' && top[2].name === 'c' && top.length === 5, 'hotTopN 按累计 ms 降序');

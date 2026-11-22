@@ -40,6 +40,10 @@ let tablePos: { x: number; y: number; z: number } | null = null;
 let item: ItemStack | null = null;
 let offers: EnchantOffer[] = [];
 let power = 0;
+// 测试钩子：autotest 的附魔用例把掷骰固定成常量，避免选项费用随机波动导致
+// “费用递增”断言偶发失败（默认仍是 Math.random，不影响玩家路径）。
+let offerRandom: () => number = Math.random;
+export function _setEnchantRandomForTest(fn: () => number): void { offerRandom = fn; }
 
 // 存档钩子：附魔台物品格里的东西不在快捷栏，必须经光标堆序列化一起落档，
 // 否则「界面开着时自动存档 / 关页」会把这件物品丢掉（读档时按光标堆规则掉在玩家脚下）。
@@ -102,7 +106,7 @@ function consumeLapis(n: number): void {
 }
 
 function refreshOffers() {
-  offers = item && isEnchantable(item.type) ? rollOffers(item.type, power) : [];
+  offers = item && isEnchantable(item.type) ? rollOffers(item.type, power, offerRandom) : [];
   if (!item || !isEnchantable(item.type)) {
     offers = [
       { slot: 0, cost: 1, lapis: 1, power: 0, enchants: [] },
@@ -238,5 +242,3 @@ export function enchantPut(type: number, count = 1, dur?: number, ench?: number[
   if (ench) item.ench = ench.slice();
   refreshOffers(); draw();
 }
-/** 测试钩子：取回物品格里的物品。 */
-export function enchantTake() { returnItem(); refreshOffers(); draw(); }

@@ -67,11 +67,6 @@ export function addGossip(seed: number, type: GossipType, n = 1): number {
   markSaveDirty();
   return row[i];
 }
-/** 直接设置单类值（读档/测试用；0..max 钳制）。 */
-export function setGossip(seed: number, type: GossipType, value: number): void {
-  const i = TYPE_INDEX.get(type);
-  if (i !== undefined) { rowOf(seed)[i] = clampValue(type, value); markSaveDirty(); }
-}
 /** 单类当前值。 */
 export function gossipValue(seed: number, type: GossipType): number {
   const i = TYPE_INDEX.get(type);

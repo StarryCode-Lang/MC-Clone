@@ -38,14 +38,22 @@ export function encodeFarColumns(data: Uint16Array, maxY: number): FarColumns { 
 /** Subtract all adjacent occupied intervals, including overhangs and caves. */
 export function exposedIntervals(lo: number, hi: number, columns: FarColumns | undefined, index: number): number[] {
   const out: number[] = [];
+  const n = exposedIntervalsInto(lo, hi, columns, index, out);
+  out.length = n;
+  return out;
+}
+/** 无分配版本（远景组构建热路径）：把 [lo,hi] 对写入调用方复用的 out，返回元素个数。
+ *  每列每方向的 span 数极少（通常 0-4），复用 scratch 可避免每次组构建上万次数组分配。 */
+export function exposedIntervalsInto(lo: number, hi: number, columns: FarColumns | undefined, index: number, out: number[]): number {
+  let n = 0;
   if (columns) for (let p = columns.offsets[index]; p < columns.offsets[index + 1]; p += 4) {
     const a = columns.runs[p], b = columns.runs[p + 1];
     if (b <= lo) continue;
     if (a >= hi) break;
-    if (a > lo) out.push(lo, a);
+    if (a > lo) { out[n++] = lo; out[n++] = a; }
     lo = Math.max(lo, b);
     if (lo >= hi) break;
   }
-  if (lo < hi) out.push(lo, hi);
-  return out;
+  if (lo < hi) { out[n++] = lo; out[n++] = hi; }
+  return n;
 }

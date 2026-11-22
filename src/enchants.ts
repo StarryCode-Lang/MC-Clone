@@ -418,10 +418,6 @@ export function rollOffers(type: number, bookshelves: number, random: () => numb
 
 /** 物品 kind（用于判断附魔是否适用）。与 blocks.ItemDefinition.kind 同一套字符串。 */
 export const kindOfItem = (type: number): string => ITEMS[type]?.kind ?? '';
-export const kindsOf = (type: number): string[] => {
-  const k = kindOfItem(type);
-  return k ? [k] : [];
-};
 /** 该物品可用的附魔集合（按 kind 过滤）。
  *  官方：书（普通书 / 附魔书）可承载附魔台的全部附魔（Java 1.21+ 的 #minecraft:enchantable/book
  *  覆盖所有附魔），因此 kind 为 book/enchBook 时返回全表 —— 书是铁砧转移经验修补等宝藏附魔的载体。 */

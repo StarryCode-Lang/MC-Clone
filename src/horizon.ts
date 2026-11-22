@@ -22,7 +22,7 @@ interface HorizonFloatingStructure { g: number; ext: number; fn: (rx: number, rz
 interface CrystalSilhouette { x: number; z: number; mat: number; ph: number; rad: number; base: number; }
 type WonderElement = { t: 'col' | 'tower' | 'dome' | 'wall' | 'mono'; x: number; z: number; mat: number; y0?: number; hh?: number; r2?: number; len?: number; };
 interface WonderSilhouette { floaty: boolean; baseY: number; P: number; els: WonderElement[]; }
-interface HorizonGroup { mesh: THREE.Mesh | null; wmesh: THREE.Mesh | null; hx: number; hz: number; dirty?: boolean; proxyChunks?: Set<string>; focusCx?: number; focusCz?: number; }
+interface HorizonGroup { mesh: THREE.Mesh | null; wmesh: THREE.Mesh | null; hx: number; hz: number; dirty?: boolean; dirtyAt?: number; proxyChunks?: Set<string>; focusCx?: number; focusCz?: number; }
 
 export interface HorizonDeps {
   nearRadius: () => number;
@@ -662,6 +662,11 @@ function rebuildHorizonTiles(budgetMs = 7) {
     wantSet = new Set(wantKeys);
   }
   const todo: Array<[number, number, number, HorizonGroup | null]> = []; // [距离, hx, hz, 已建瓦片或 null]
+  const nowH = performance.now();
+  /* 已有瓦片的脏标记去抖：近景网格每建成一块都会标脏其 16×16 区块瓦片，流送高峰
+   * 同一瓦片会被反复整块重建（解析高度 + 结构剪影采样）。旧瓦片在重建前始终可见，
+   * 延迟 250ms 合并多次标脏即可，新瓦片仍然立即构建。 */
+  const HZ_DIRTY_DEBOUNCE_MS = 250;
   for (let i = 0; i < wantKeys.length; i++) {
     const k = wantKeys[i], hx = wantHx[i], hz = wantHz[i];
     const d = Math.hypot(hx * HZ_CELL + HZ_CELL / 2 - pcx, hz * HZ_CELL + HZ_CELL / 2 - pcz);
@@ -671,9 +676,13 @@ function rebuildHorizonTiles(budgetMs = 7) {
       const minCx = hx * HZ_CELL, minCz = hz * HZ_CELL;
       const maxCx = minCx + HZ_CELL - 1, maxCz = minCz + HZ_CELL - 1;
       if (maxCx >= pcxI - coreRadius && minCx <= pcxI + coreRadius
-        && maxCz >= pczI - coreRadius && minCz <= pczI + coreRadius) ex.dirty = true;
+        && maxCz >= pczI - coreRadius && minCz <= pczI + coreRadius) {
+        if (!ex.dirty) ex.dirtyAt = nowH;
+        ex.dirty = true;
+      }
     }
-    if (!ex || ex.dirty) todo.push([d, hx, hz, ex || null]);
+    if (!ex) { todo.push([d, hx, hz, null]); continue; }
+    if (ex.dirty && nowH - (ex.dirtyAt ?? 0) >= HZ_DIRTY_DEBOUNCE_MS) todo.push([d, hx, hz, ex]);
   }
   if (wantChanged && wantSet) {
     for (const [k, t] of hzGroups) { // 移出范围的瓦片释放
@@ -692,7 +701,7 @@ function rebuildHorizonTiles(budgetMs = 7) {
     if (performance.now() - t0 > budgetMs) break;
     const t = ex || { hx, hz, mesh: null, wmesh: null };
     buildHorizonTile(t);
-    t.dirty = false;
+    t.dirty = false; t.dirtyAt = undefined;
     hzGroups.set(hx + ',' + hz, t);
     if (ex) nDirty++; else nNew++;
   }
@@ -702,15 +711,16 @@ function rebuildHorizonTiles(budgetMs = 7) {
 
   function markDirtyForChunk(cx: number, cz: number) {
     const t = hzGroups.get((cx >> 4) + ',' + (cz >> 4));
-    if (t) t.dirty = true;
+    if (t && !t.dirty) { t.dirty = true; t.dirtyAt = performance.now(); }
   }
 
   function markDirtyForRegion(minCx: number, maxCx: number, minCz: number, maxCz: number) {
     const hx0 = Math.floor(minCx / HZ_CELL), hx1 = Math.floor(maxCx / HZ_CELL);
     const hz0 = Math.floor(minCz / HZ_CELL), hz1 = Math.floor(maxCz / HZ_CELL);
+    const nowM = performance.now();
     for (let hz = hz0; hz <= hz1; hz++) for (let hx = hx0; hx <= hx1; hx++) {
       const t = hzGroups.get(hx + ',' + hz);
-      if (t) t.dirty = true;
+      if (t && !t.dirty) { t.dirty = true; t.dirtyAt = nowM; }
     }
   }
 

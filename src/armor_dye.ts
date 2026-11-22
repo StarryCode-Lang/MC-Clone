@@ -80,12 +80,3 @@ export function blendLeatherColor(base: number | null, dyes: readonly number[]):
   const n = parts.length;
   return ((Math.round(r / n) << 16) | (Math.round(g / n) << 8) | Math.round(b / n)) & 0xffffff;
 }
-/** 染色结果（供 UI/契约展示）：base=null 表示未染色。 */
-export function dyeLeather(base: number | null, dyeItems: readonly number[]): number {
-  const colors = dyeItems.map(dyeColorOf).filter(c => c >= 0);
-  return blendLeatherColor(base, colors);
-}
-/** 一个物品栏堆的 tint（未染色返回 undefined）。 */
-export function tintOf(stack: { type: number; tint?: number } | null | undefined): number | undefined {
-  return stack && isLeatherArmor(stack.type) ? stack.tint : undefined;
-}

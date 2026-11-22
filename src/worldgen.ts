@@ -33,7 +33,6 @@ let WORLD_CONTEXT: WorldContext = {
   sea: SEA,
   height: H,
 };
-export function getWorldGenContext(): Readonly<WorldContext> { return WORLD_CONTEXT; }
 
 type Biome = 'snow' | 'swamp' | 'jungle' | 'plains' | 'nether' | 'end';
 interface SpawnPoint { x: number; y: number; z: number; ix: number; iz: number; }
@@ -291,18 +290,23 @@ export function computeTops(c: TopSummary) {
   const botType = c.botType;
   if (!tops || !topType || !bots || !botType) throw new Error('computeTops summary allocation failed');
   let remaining = 256;
+  // 32 位视图一次跳过两格：高空几乎全空气，逐格读取的循环开销占主导。
+  // 仅当数据起始按 4 字节对齐时可建视图（Uint16Array 的 byteOffset 可能是 2）。
+  const words = (data.byteOffset & 3) === 0 && (data.length & 1) === 0 ? new Uint32Array(data.buffer, data.byteOffset, data.length >>> 1) : null;
   for (let y = H - 1; y >= 0 && remaining > 0; y--) {
-    const base = y * 256;
-    for (let i = 0; i < 256; i++) {
-      if (tops[i] !== 0 || topType[i] !== 0) continue;
-      const t = data[base + i];
-      if (t) {
-        tops[i] = y; topType[i] = t; remaining--; if (y > c.maxY) c.maxY = y;
+    const base = y * 256, wbase = base >>> 1;
+    for (let i = 0; i < 256; i += 2) {
+      if (words && !words[wbase + (i >>> 1)]) continue; // 两格皆空气：跳过
+      for (let j = i; j <= i + 1; j++) {
+        const t = data[base + j];
+        if (!t) continue;
+        if (tops[j] !== 0 || topType[j] !== 0) continue;
+        tops[j] = y; topType[j] = t; remaining--; if (y > c.maxY) c.maxY = y;
         let yb = y - 1;
-        while (yb > 0 && data[yb * 256 + i] !== 0) yb--;
-        if (yb <= 0 || data[yb * 256 + i] === 0) {
-          bots[i] = yb <= 0 ? 0 : yb + 1;
-          if (bots[i] > 0) botType[i] = data[bots[i] * 256 + i] || t;
+        while (yb > 0 && data[yb * 256 + j] !== 0) yb--;
+        if (yb <= 0 || data[yb * 256 + j] === 0) {
+          bots[j] = yb <= 0 ? 0 : yb + 1;
+          if (bots[j] > 0) botType[j] = data[bots[j] * 256 + j] || t;
         }
       }
     }
@@ -864,12 +868,22 @@ export function pyramidCenter(rx: number, rz: number): StructureCenter | null {
 }
 function stampPyramid(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
-  for (let dx = -29; dx <= 29; dx++) for (let dz = -29; dz <= 29; dz++) for (let dy = 1; dy <= 30; dy++) set(s.x + dx, s.h + dy, s.z + dz, AIR, false);
+  // 逐区块裁剪（输出不变）：清场 59×59×30 与逐层 29 层若全量遍历，每个候选区块都要
+  // 数万次 no-op set；裁到本区块范围后巨型结构不再与区块数相乘。
+  const x0 = cx * 16, x1 = x0 + 15, z0 = cz * 16, z1 = z0 + 15;
+  {
+    const xa = Math.max(x0, s.x - 29), xb = Math.min(x1, s.x + 29);
+    const za = Math.max(z0, s.z - 29), zb = Math.min(z1, s.z + 29);
+    for (let wx = xa; wx <= xb; wx++) for (let wz = za; wz <= zb; wz++) for (let dy = 1; dy <= 30; dy++) set(wx, s.h + dy, wz, AIR, false);
+  }
   for (let li = 0; li < 29; li++) {
     const r2 = 29 - li, y = s.h + li + 1, t = (li % 3 === 2) ? STONE_BRICKS : SANDSTONE;
-    for (let dx = -r2; dx <= r2; dx++) for (let dz = -r2; dz <= r2; dz++) {
+    const xa = Math.max(x0, s.x - r2), xb = Math.min(x1, s.x + r2);
+    const za = Math.max(z0, s.z - r2), zb = Math.min(z1, s.z + r2);
+    for (let wx = xa; wx <= xb; wx++) for (let wz = za; wz <= zb; wz++) {
+      const dx = wx - s.x, dz = wz - s.z;
       if (Math.abs(dx) === r2 && Math.abs(dz) === r2) continue;
-      set(s.x + dx, y, s.z + dz, t, false);
+      set(wx, y, wz, t, false);
     }
   }
   // 隐藏宝室（地基下方）
@@ -1624,49 +1638,89 @@ function stampCitadel(data: Uint16Array, cx: number, cz: number, s: StructureCen
   const h = s.h;
   const top = (dy: number): number => Math.min(H - 2, h + dy);
   const W = 96; // 城墙半径（192×192 宏伟巨构）
-  for (let dx = -W; dx <= W; dx++) for (let dz = -W; dz <= W; dz++) for (let dy = 1; dy <= 14; dy++) set(s.x + dx, top(dy), s.z + dz, AIR, false);
+  /* 逐区块裁剪：makeSet 对越界坐标是 no-op，但巨构的每个候选区块都全量遍历
+   * （±96 清场即 193×193×14 ≈ 52 万次调用，乘以数百个区块）是主线程流送的最大单点开销。
+   * 先在循环外裁到本区块范围，写入集合与逐位输出不变。 */
+  const x0 = cx * 16, x1 = x0 + 15, z0 = cz * 16, z1 = z0 + 15;
+  {
+    const wx0 = Math.max(x0, s.x - W), wx1 = Math.min(x1, s.x + W);
+    const wz0 = Math.max(z0, s.z - W), wz1 = Math.min(z1, s.z + W);
+    for (let wx = wx0; wx <= wx1; wx++) for (let wz = wz0; wz <= wz1; wz++) for (let dy = 1; dy <= 14; dy++) set(wx, top(dy), wz, AIR, false);
+  }
   for (let t = -W; t <= W; t++) for (const [dx, dz] of [[t, -W], [t, W], [-W, t], [W, t]]) {
-    for (let dy = 1; dy <= 18; dy++) set(s.x + dx, top(dy), s.z + dz, STONE_BRICKS, false);
-    if (((t + W) & 1) === 0) set(s.x + dx, top(19), s.z + dz, STONE_BRICKS, false);
+    const wx = s.x + dx, wz = s.z + dz;
+    if (wx < x0 || wx > x1 || wz < z0 || wz > z1) continue;
+    for (let dy = 1; dy <= 18; dy++) set(wx, top(dy), wz, STONE_BRICKS, false);
+    if (((t + W) & 1) === 0) set(wx, top(19), wz, STONE_BRICKS, false);
   }
   // 城墙红旗（每 12 格一面，内侧垂挂）
+  const flag = (wx: number, wz: number) => {
+    if (wx < x0 || wx > x1 || wz < z0 || wz > z1) return;
+    for (let dy = 15; dy <= 17; dy++) set(wx, top(dy), wz, WOOL_RED, false);
+  };
   for (let t = -W + 6; t <= W - 6; t += 12) {
-    for (let dy = 15; dy <= 17; dy++) {
-      set(s.x + t, top(dy), s.z + W - 1, WOOL_RED, false);
-      set(s.x + t, top(dy), s.z - W + 1, WOOL_RED, false);
-      set(s.x + W - 1, top(dy), s.z + t, WOOL_RED, false);
-      set(s.x - W + 1, top(dy), s.z + t, WOOL_RED, false);
-    }
+    flag(s.x + t, s.z + W - 1);
+    flag(s.x + t, s.z - W + 1);
+    flag(s.x + W - 1, s.z + t);
+    flag(s.x - W + 1, s.z + t);
   }
   for (const [tx, tz] of [[-W, -W], [W, -W], [-W, W], [W, W], [-W, W - 18], [W, W - 18]]) {
-    for (let dx = -6; dx <= 6; dx++) for (let dz = -6; dz <= 6; dz++) {
-      const edge = Math.abs(dx) === 6 || Math.abs(dz) === 6;
-      for (let dy = 1; dy <= 70; dy++) if (edge || dy === 70) set(s.x + tx + dx, top(dy), s.z + tz + dz, edge ? STONE_BRICKS : PLANKS, false);
+    const txc = s.x + tx, tzc = s.z + tz;
+    if (txc + 6 < x0 || txc - 6 > x1 || tzc + 6 < z0 || tzc - 6 > z1) continue;
+    for (let dx = -6; dx <= 6; dx++) {
+      const wx = txc + dx;
+      if (wx < x0 || wx > x1) continue;
+      for (let dz = -6; dz <= 6; dz++) {
+        const wz = tzc + dz;
+        if (wz < z0 || wz > z1) continue;
+        const edge = Math.abs(dx) === 6 || Math.abs(dz) === 6;
+        for (let dy = 1; dy <= 70; dy++) if (edge || dy === 70) set(wx, top(dy), wz, edge ? STONE_BRICKS : PLANKS, false);
+      }
     }
-    set(s.x + tx, top(71), s.z + tz, GLOWSTONE, false);
+    if (txc >= x0 && txc <= x1 && tzc >= z0 && tzc <= z1) set(txc, top(71), tzc, GLOWSTONE, false);
   }
-  for (let dy = 1; dy <= 8; dy++) for (let dx = -3; dx <= 3; dx++) set(s.x + dx, top(dy), s.z + W, AIR, false);
-  set(s.x, top(9), s.z + W, GOLD_BLOCK, false); // 城门鎏金拱心石
+  {
+    const gz = s.z + W;
+    if (gz >= z0 && gz <= z1) {
+      const gx0 = Math.max(x0, s.x - 3), gx1 = Math.min(x1, s.x + 3);
+      for (let dy = 1; dy <= 8; dy++) for (let wx = gx0; wx <= gx1; wx++) set(wx, top(dy), gz, AIR, false);
+      if (s.x >= x0 && s.x <= x1) set(s.x, top(9), gz, GOLD_BLOCK, false); // 城门鎏金拱心石
+    }
+  }
+  const road = (wx: number, wz: number) => { if (wx >= x0 && wx <= x1 && wz >= z0 && wz <= z1) set(wx, h, wz, COBBLE, false); };
   for (let t = -W; t <= W; t++) for (let w2 = -1; w2 <= 1; w2++) {
-    set(s.x + t, h, s.z + w2, COBBLE, false);
-    set(s.x + w2, h, s.z + t, COBBLE, false);
+    road(s.x + t, s.z + w2);
+    road(s.x + w2, s.z + t);
   }
-  for (let dx = -26; dx <= 26; dx++) for (let dz = -26; dz <= 26; dz++) {
-    if (Math.abs(dx) !== 26 && Math.abs(dz) !== 26) continue;
-    for (let dy = 1; dy <= 40; dy++) set(s.x + dx, top(dy), s.z + dz, QUARTZ, false);
-  }
-  for (let dx = -26; dx <= 26; dx += 5) for (let dz = -26; dz <= 26; dz += 5) {
-    if (Math.abs(dx) === 26 || Math.abs(dz) === 26) set(s.x + dx, top(41), s.z + dz, GLOWSTONE, false);
+  {
+    const wx0 = Math.max(x0, s.x - 26), wx1 = Math.min(x1, s.x + 26);
+    const wz0 = Math.max(z0, s.z - 26), wz1 = Math.min(z1, s.z + 26);
+    for (let wx = wx0; wx <= wx1; wx++) for (let wz = wz0; wz <= wz1; wz++) {
+      if (Math.abs(wx - s.x) !== 26 && Math.abs(wz - s.z) !== 26) continue;
+      for (let dy = 1; dy <= 40; dy++) set(wx, top(dy), wz, QUARTZ, false);
+    }
+    for (let dx = -26; dx <= 26; dx += 5) for (let dz = -26; dz <= 26; dz += 5) {
+      if (Math.abs(dx) !== 26 && Math.abs(dz) !== 26) continue;
+      const wx = s.x + dx, wz = s.z + dz;
+      if (wx >= x0 && wx <= x1 && wz >= z0 && wz <= z1) set(wx, top(41), wz, GLOWSTONE, false);
+    }
   }
   // 王座塔：300 格高，直插云端（每 50 层一道鎏金环带）
-  for (let dy = 1; dy <= 300; dy++) for (let dx = -10; dx <= 10; dx++) for (let dz = -10; dz <= 10; dz++) {
-    if (Math.abs(dx) === 10 || Math.abs(dz) === 10) set(s.x + dx, top(41 + dy), s.z + dz, dy % 50 === 0 ? GOLD_BLOCK : dy % 4 === 0 ? STONE_BRICKS : QUARTZ, false);
+  {
+    const wx0 = Math.max(x0, s.x - 10), wx1 = Math.min(x1, s.x + 10);
+    const wz0 = Math.max(z0, s.z - 10), wz1 = Math.min(z1, s.z + 10);
+    for (let wx = wx0; wx <= wx1; wx++) for (let wz = wz0; wz <= wz1; wz++) {
+      if (Math.abs(wx - s.x) !== 10 && Math.abs(wz - s.z) !== 10) continue;
+      for (let dy = 1; dy <= 300; dy++) set(wx, top(41 + dy), wz, dy % 50 === 0 ? GOLD_BLOCK : dy % 4 === 0 ? STONE_BRICKS : QUARTZ, false);
+    }
+    for (let wx = wx0; wx <= wx1; wx++) for (let wz = wz0; wz <= wz1; wz++) set(wx, top(342), wz, GLOWSTONE, false);
   }
-  for (let dx = -10; dx <= 10; dx++) for (let dz = -10; dz <= 10; dz++) set(s.x + dx, top(342), s.z + dz, GLOWSTONE, false);
   // 塔顶四角石英尖塔（荧石收顶）
   for (const [dx, dz] of [[-10, -10], [10, -10], [-10, 10], [10, 10]]) {
-    for (let dy = 1; dy <= 12; dy++) set(s.x + dx, top(343 + dy), s.z + dz, QUARTZ, false);
-    set(s.x + dx, top(356), s.z + dz, GLOWSTONE, false);
+    const wx = s.x + dx, wz = s.z + dz;
+    if (wx < x0 || wx > x1 || wz < z0 || wz > z1) continue;
+    for (let dy = 1; dy <= 12; dy++) set(wx, top(343 + dy), wz, QUARTZ, false);
+    set(wx, top(356), wz, GLOWSTONE, false);
   }
   // 王座厅内部：蜡烛 + 宝座 + 宝箱
   set(s.x, h + 1, s.z + 20, CANDLE, false);
@@ -1833,15 +1887,24 @@ function stampWonder(data: Uint16Array, cx: number, cz: number, s: StructureCent
   const MATS = [QUARTZ, STONE_BRICKS, IRON_BLOCK, SANDSTONE, OBSIDIAN, DIAMOND_BLOCK, GOLD_BLOCK, ICE];
   const P = pick(MATS), S2 = pick(MATS), A = GLOWSTONE;
   const capY = (y: number): number => Math.min(H - 2, y);
+  /* 逐区块裁剪（输出不变）：奇观候选区块由 192 格格距 + 200 格外扩决定（数百个区块），
+   * 每个候选区块若都重放 200+ 格占地 / 400+ 格高度的全部体素循环，主线程会被单个奇观拖垮。
+   * 所有几何原语先按本区块 x/z 范围收窄循环，写入集合与逐位输出完全一致。 */
+  const x0 = cx * 16, x1 = x0 + 15, z0 = cz * 16, z1 = z0 + 15;
   const disc = (x: number, y: number, z: number, r2: number, t: number): void => {
-    for (let dx = -r2; dx <= r2; dx++) for (let dz = -r2; dz <= r2; dz++) {
+    const dx0 = Math.max(-r2, x0 - x), dx1 = Math.min(r2, x1 - x);
+    const dz0 = Math.max(-r2, z0 - z), dz1 = Math.min(r2, z1 - z);
+    for (let dx = dx0; dx <= dx1; dx++) for (let dz = dz0; dz <= dz1; dz++) {
       if (dx * dx + dz * dz <= r2 * r2 + 1) set(x + dx, y, z + dz, t, false);
     }
   };
   const tower = (x: number, z: number, y0: number, hh: number, r2: number, t: number): void => {
+    const bx0 = x0 - x, bx1 = x1 - x, bz0 = z0 - z, bz1 = z1 - z;
     for (let dy = 0; dy < hh; dy++) {
       const rr = Math.max(1, Math.round(r2 * (1 - dy / hh)));
-      for (let dx = -rr; dx <= rr; dx++) for (let dz = -rr; dz <= rr; dz++) {
+      const dx0 = Math.max(-rr, bx0), dx1 = Math.min(rr, bx1);
+      const dz0 = Math.max(-rr, bz0), dz1 = Math.min(rr, bz1);
+      for (let dx = dx0; dx <= dx1; dx++) for (let dz = dz0; dz <= dz1; dz++) {
         if (dx * dx + dz * dz > rr * rr + 1) continue;
         set(x + dx, capY(y0 + dy), z + dz, dy % 7 === 0 ? S2 : t, false);
       }
@@ -1850,14 +1913,18 @@ function stampWonder(data: Uint16Array, cx: number, cz: number, s: StructureCent
     set(x, capY(y0 + hh + 1), z, A, false);
   };
   const ringAt = (x: number, y: number, z: number, r2: number, t: number): void => {
-    for (let dx = -r2; dx <= r2; dx++) for (let dz = -r2; dz <= r2; dz++) {
+    const dx0 = Math.max(-r2, x0 - x), dx1 = Math.min(r2, x1 - x);
+    const dz0 = Math.max(-r2, z0 - z), dz1 = Math.min(r2, z1 - z);
+    for (let dx = dx0; dx <= dx1; dx++) for (let dz = dz0; dz <= dz1; dz++) {
       const d2 = dx * dx + dz * dz;
       if (d2 > r2 * r2 || d2 < (r2 - 1.6) * (r2 - 1.6)) continue;
       set(x + dx, capY(y), z + dz, hash2(dx, dz, 5) < 0.06 ? A : t, false);
     }
   };
   const dome = (x: number, y: number, z: number, r2: number, t: number): void => {
-    for (let dx = -r2; dx <= r2; dx++) for (let dy = 0; dy <= r2; dy++) for (let dz = -r2; dz <= r2; dz++) {
+    const dx0 = Math.max(-r2, x0 - x), dx1 = Math.min(r2, x1 - x);
+    const dz0 = Math.max(-r2, z0 - z), dz1 = Math.min(r2, z1 - z);
+    for (let dx = dx0; dx <= dx1; dx++) for (let dy = 0; dy <= r2; dy++) for (let dz = dz0; dz <= dz1; dz++) {
       const d2 = dx * dx + dy * dy + dz * dz;
       if (d2 > r2 * r2 || d2 < (r2 - 1.7) * (r2 - 1.7)) continue;
       set(x + dx, y + dy, z + dz, t, false);
@@ -1867,6 +1934,7 @@ function stampWonder(data: Uint16Array, cx: number, cz: number, s: StructureCent
   const wallRun = (x: number, z: number, y0: number, len: number, t: number): void => {
     for (let t2 = 0; t2 < len; t2++) {
       const wx = x + t2 - (len >> 1), wz = z + Math.round(Math.sin(t2 * 0.35) * 6);
+      if (wx + 1 < x0 || wx - 1 > x1 || wz + 1 < z0 || wz - 1 > z1) continue;
       const wh = 5 + (((Math.sin(t2 * 0.5) + 1) * 3) | 0);
       for (let w1 = -1; w1 <= 1; w1++) for (let w2 = -1; w2 <= 1; w2++) {
         for (let dy = 1; dy <= wh; dy++) set(wx + w1, capY(y0 + dy), wz + w2, dy === wh ? A : t, false);
@@ -1878,6 +1946,7 @@ function stampWonder(data: Uint16Array, cx: number, cz: number, s: StructureCent
       const px = x + ((k % 3) - 1) * 7 + ((R() * 3) | 0) - 1;
       const pz = z + (((k / 3) | 0) - 1) * 7 + ((R() * 3) | 0) - 1;
       const ph = 10 + ((R() * 14) | 0);
+      if (px + 1 < x0 || px > x1 || pz + 1 < z0 || pz > z1) continue;
       for (let dy = 1; dy <= ph; dy++) { set(px, capY(y0 + dy), pz, S2, false); set(px + 1, capY(y0 + dy), pz + 1, S2, false); }
       set(px, capY(y0 + ph + 1), pz, A, false);
     }
@@ -1887,18 +1956,28 @@ function stampWonder(data: Uint16Array, cx: number, cz: number, s: StructureCent
   const baseY = floaty ? Math.min(H - 60, 280 + ((R() * 170) | 0)) : s.h + 1;
   if (floaty) {
     disc(s.x, baseY, s.z, 48, P);
-    for (let dy = 1; dy <= 14; dy++) { // 底部倒锥
-      const rr = 48 - dy * 3.4;
-      for (let dx = -48; dx <= 48; dx++) for (let dz = -48; dz <= 48; dz++) if (dx * dx + dz * dz <= rr * rr) set(s.x + dx, baseY - dy, s.z + dz, S2, false);
+    {
+      const dxa = Math.max(-48, x0 - s.x), dxb = Math.min(48, x1 - s.x);
+      const dza = Math.max(-48, z0 - s.z), dzb = Math.min(48, z1 - s.z);
+      for (let dy = 1; dy <= 14; dy++) { // 底部倒锥
+        const rr = 48 - dy * 3.4;
+        for (let dx = dxa; dx <= dxb; dx++) for (let dz = dza; dz <= dzb; dz++) if (dx * dx + dz * dz <= rr * rr) set(s.x + dx, baseY - dy, s.z + dz, S2, false);
+      }
     }
     for (const [dx, dz] of [[-34, 0], [34, 0], [0, -34], [0, 34]]) { // 四座分段落地桥墩
-      const gh = heightAt(s.x + dx, s.z + dz);
-      for (let dy = gh + 1; dy < baseY; dy++) for (let px = -2; px <= 2; px++) for (let pz = -2; pz <= 2; pz++) {
+      const bxc = s.x + dx, bzc = s.z + dz;
+      if (bxc + 4 < x0 || bxc - 4 > x1 || bzc + 4 < z0 || bzc - 4 > z1) continue; // 桥墩不在本区块
+      const gh = heightAt(bxc, bzc);
+      const pxa = Math.max(-2, x0 - bxc), pxb = Math.min(2, x1 - bxc);
+      const pza = Math.max(-2, z0 - bzc), pzb = Math.min(2, z1 - bzc);
+      const qa = Math.max(-4, x0 - bxc), qb = Math.min(4, x1 - bxc);
+      const ra = Math.max(-4, z0 - bzc), rb = Math.min(4, z1 - bzc);
+      for (let dy = gh + 1; dy < baseY; dy++) for (let px = pxa; px <= pxb; px++) for (let pz = pza; pz <= pzb; pz++) {
         if (Math.abs(px) !== 2 && Math.abs(pz) !== 2) continue;
-        set(s.x + dx + px, dy, s.z + dz + pz, (dy - gh) % 42 === 0 ? A : P, false);
+        set(bxc + px, dy, bzc + pz, (dy - gh) % 42 === 0 ? A : P, false);
       }
-      for (let px = -4; px <= 4; px++) for (let pz = -4; pz <= 4; pz++) for (let by = 1; by <= 3; by++)
-        if (Math.max(Math.abs(px), Math.abs(pz)) <= 5 - by) set(s.x + dx + px, gh + by, s.z + dz + pz, S2, false);
+      for (let px = qa; px <= qb; px++) for (let pz = ra; pz <= rb; pz++) for (let by = 1; by <= 3; by++)
+        if (Math.max(Math.abs(px), Math.abs(pz)) <= 5 - by) set(bxc + px, gh + by, bzc + pz, S2, false);
     }
   } else {
     disc(s.x, s.h, s.z, 48, S2);
@@ -3623,10 +3702,6 @@ export function endGatewayDestination(siteX: number, siteZ: number): { x: number
   const s = nearestOuterIsland(tx, tz, 3);
   if (s) return { x: s.x, z: s.z };
   return { x: Math.round(Math.cos(ang) * 8), z: Math.round(Math.sin(ang) * 8) };
-}
-/** 折跃门回程落点（主岛中心旁 8 格；避开中心终末之池）。 */
-export function endGatewayReturnPoint(): { x: number; z: number } {
-  return { x: 8, z: 8 };
 }
 /* 第12波：跨模块钩子（entities/redstone_ext/chest 经 globalThis 取，避免把外岛/船站点的
  * worldgen 依赖塞进全部契约的 worldgen 桩；本模块在游戏内先于三者求值）。

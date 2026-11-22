@@ -1,7 +1,7 @@
 /* 契约测试：第10波「敌对生物生成与刷怪系统」—— node 直跑：node test/contracts/r88_hostile_spawners.ts
  *
  * 覆盖：
- *   1. 刷怪笼方块注册（ext 2003-2007）：BLOCKS 名称/tile 93/无精准不掉落、EXT_GRID/EXT_SOLID/
+ *   1. 刷怪笼方块注册（ext 2003-2007）：BLOCKS 名称/tile 539/无精准不掉落、EXT_GRID/EXT_SOLID/
  *      OPAQUE_SET 收录、spawnerMobOf/isSpawnerBlock/spawnerIdOfMob 双向映射、dungeonSpawnerId 分档。
  *   2. 采掘：任意镐可采、空手不可采；无精准 blockLoot 为空、精准 silkProbe 掉本体。
  *   3. 刷怪笼登记表：register/notifySpawnerBlock/notifySpawnerEdit/unregisterChunkSpawners 语义。
@@ -24,7 +24,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 const BANNER = `
@@ -75,7 +75,7 @@ for (const [id, mob] of [[BT.SPAWNER, 'zombie'], [BT.SPAWNER_SKELETON, 'skeleton
   check(BT.spawnerIdOfMob(mob) === id, `spawnerIdOfMob(${mob}) = ${id}`);
   check(BT.isSpawnerBlock(id), `isSpawnerBlock(${id})`);
   check(B.BLOCKS[id]?.name === '刷怪笼' && B.BLOCKS[id]?.en === 'Monster Spawner', `BLOCKS[${id}] 名称/英文名`);
-  check(B.BLOCKS[id]?.tiles.every((t: number) => t === 93), `BLOCKS[${id}] tile 复用铁栏杆 93（零新图集槽位）`);
+  check(B.BLOCKS[id]?.tiles.every((t: number) => t === 539), `BLOCKS[${id}] tile 539 专用笼状面（内容注册修复批由铁栏杆 93 迁出）`);
   check(B.BLOCKS[id]?.drop === 0 && B.BLOCKS[id]?.hard === 5, `BLOCKS[${id}] 无精准不掉落（drop 0）/ 硬度 5`);
   check(BT.EXT_GRID.has(id) && BT.EXT_SOLID.has(id) && BT.OPAQUE_SET.has(id), `EXT_GRID/EXT_SOLID/OPAQUE ${id}`);
 }

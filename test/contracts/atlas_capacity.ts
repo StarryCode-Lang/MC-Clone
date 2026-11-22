@@ -24,7 +24,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp');
+const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
 const BANNER = `
@@ -150,11 +150,15 @@ check(BT.KERNEL_ID_COUNT === 2048 && BT.FLAGS.length === BT.KERNEL_ID_COUNT,
  * **R83（下界深化）占用 [703, 703]（1 张灵魂火 tile，灵魂火把/灵魂火共用）**——基线抬到 704，
  * 图集 704 槽用满（后续波次必须先扩 ATLAS_ROWS/账本，不得复用他族槽位）。
  * **第12波（末地深化）占用 [597, 599]（3 张：末地烛 597 / 末影箱 598 / 紫颂花 599；
- * 在历史上并未落格的 [510, 600) 空闲带内高位取号，避开并发行；不复用他族槽位、不动 ATLAS_ROWS）。** */
+ * 在历史上并未落格的 [510, 600) 空闲带内高位取号，避开并发行；不复用他族槽位、不动 ATLAS_ROWS）。**
+ * **内容注册修复批占用 [534, 539]（6 张：干草块侧 534 / 干草块顶 535 / 陷阱箱 536 /
+ * 轻质测重板 537 / 重质测重板 538 / 刷怪笼 539；[534, 596) 空闲带低段——把此前复用
+ * 蓝羊毛 43/箱子 31/熔炉 49·50/铁栏杆 93 的同槽多语义迁出）。** */
 const LEDGER_FIRST_FREE = 704; // R83 追列后基线：新内容首个可用槽位（波次只增不减；704 = 容量满）
 /** 波次占用段账本（R81 首批：地质方块 38 张 352-389；R82：染色装饰与木族 98 张 390-487；
  *  第6波：潮涌核心 1 张 488；R85：农业/食物 19 张 489-507；第9波：火把花/瓶子草 2 张 508-509；
- *  第13波：红石基础件 9 张 600-608；第14波：红石线形状 64 + 铜族 8 + 讲台/垂滴叶/合成器 6）。 */
+ *  第13波：红石基础件 9 张 600-608；第14波：红石线形状 64 + 铜族 8 + 讲台/垂滴叶/合成器 6；
+ *  内容注册修复批：干草块/陷阱箱/测重板/刷怪笼 6 张 534-539）。 */
 const R81_TILE_BAND: readonly [number, number] = [352, 389];
 const R82_TILE_BAND: readonly [number, number] = [390, 487];
 const W6_TILE_BAND: readonly [number, number] = [488, 488];
@@ -172,6 +176,8 @@ const W15_TILE_BAND: readonly [number, number] = [510, 528];
 const W16_TILE_BAND: readonly [number, number] = [529, 532];
 /** 第17波：营火 533（[533, 596) 空闲带低段；熄灭态复用木板 10）。 */
 const W17_TILE_BAND: readonly [number, number] = [533, 533];
+/** 内容注册修复批：干草块侧/顶 534-535、陷阱箱 536、轻/重测重板 537-538、刷怪笼 539。 */
+const FIX_TILE_BAND: readonly [number, number] = [534, 539];
 /** 第14波红石线形状段（由 mesher 动态选取，不经 BLOCKS.tiles 引用——单独登记）。 */
 const W14_WIRE_BAND: readonly [number, number] = [609, 688];
 {
@@ -209,6 +215,7 @@ const maxUsed = Math.max(...used);
     && !(t >= W15_TILE_BAND[0] && t <= W15_TILE_BAND[1])
     && !(t >= W16_TILE_BAND[0] && t <= W16_TILE_BAND[1])
     && !(t >= W17_TILE_BAND[0] && t <= W17_TILE_BAND[1])
+    && !(t >= FIX_TILE_BAND[0] && t <= FIX_TILE_BAND[1])
     && !(t >= R83_TILE_BAND[0] && t <= R83_TILE_BAND[1]));
   check(leak.length === 0, `已登记段外无越账本占用（[510, 600) 空闲；R83 后 704 槽满，got ${JSON.stringify(leak)}）`);
   const w6Missing: number[] = [];
@@ -218,7 +225,7 @@ const maxUsed = Math.max(...used);
   for (let t = W7_TILE_BAND[0]; t <= W7_TILE_BAND[1]; t++) if (!used.has(t)) w7Missing.push(t);
   check(w7Missing.length === 0 && used.has(W7_TILE_BAND[0]) && used.has(W7_TILE_BAND[1]),
     `R85 农业/食物 tile 账本段 [489, 507] 连续 19 张全部占用（缺 ${JSON.stringify(w7Missing)}）`);
-  for (const [band, label] of [[W9_TILE_BAND, '第9波火把花/瓶子草'], [W13_TILE_BAND, '第13波红石基础件'], [W14_TILE_BAND, '第14波红石线形状/铜族/讲台/垂滴叶/合成器'], [W12_TILE_BAND, '第12波末地烛/末影箱/紫颂花'], [W15_TILE_BAND, '第15波交互方块/紫水晶/滴水石'], [W16_TILE_BAND, '第16波细雪/可疑沙砾/火焰'], [W17_TILE_BAND, '第17波营火'], [R83_TILE_BAND, 'R83 灵魂火']] as const) {
+  for (const [band, label] of [[W9_TILE_BAND, '第9波火把花/瓶子草'], [W13_TILE_BAND, '第13波红石基础件'], [W14_TILE_BAND, '第14波红石线形状/铜族/讲台/垂滴叶/合成器'], [W12_TILE_BAND, '第12波末地烛/末影箱/紫颂花'], [W15_TILE_BAND, '第15波交互方块/紫水晶/滴水石'], [W16_TILE_BAND, '第16波细雪/可疑沙砾/火焰'], [W17_TILE_BAND, '第17波营火'], [FIX_TILE_BAND, '内容注册修复批干草块/陷阱箱/测重板/刷怪笼'], [R83_TILE_BAND, 'R83 灵魂火']] as const) {
     const missing: number[] = [];
     for (let t = band[0]; t <= band[1]; t++) if (!used.has(t)) missing.push(t);
     check(missing.length === 0 && used.has(band[0]) && used.has(band[1]),

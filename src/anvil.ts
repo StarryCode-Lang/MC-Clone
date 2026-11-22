@@ -20,7 +20,7 @@
  * 纯规则计算在 src/enchants.ts（anvilPlan / anvilMaterialPlan / anvilRenamePlan /
  * priorWorkCost / priorWorkNext），本模块只做界面接线。
  */
-import { ANVIL, durabilityFor, IT_ENCH_BOOK, nameOf } from './blocks';
+import { durabilityFor, IT_ENCH_BOOK, nameOf } from './blocks';
 import { creative, T } from './config';
 import { drawDurability, selIdx, slots, updateHeld, updateHotbar } from './inventory';
 import { _setMouseL, _setMouseR, releaseGameInput } from './input';
@@ -355,14 +355,8 @@ export function anvilUiPut(slot: 0 | 1, type: number, count = 1, dur?: number, e
   updateHotbar(); updateHeld(); markSaveDirty();
   draw();
 }
-/** 测试钩子：取回输入格里的物品（等价点击输入格）。 */
-export function anvilUiTake(slot: 0 | 1) { takeBack(slot); draw(); }
-/** 第5波测试钩子：设置改名输入条文本（等价手动输入后重算方案）。 */
-export function anvilUiSetName(text: string) { if (nameInput) nameInput.value = text; draw(); }
 /** 测试钩子：点击结果格（扣等级、消耗输入、结果进快捷栏）。 */
 export function anvilUiTakeResult() { takeResult(); }
 /** 测试钩子：打开 / 关闭铁砧界面。 */
 export function anvilUiOpen(x: number, y: number, z: number) { openAnvil(x, y, z); }
 export function anvilUiClose() { closeAnvil(); }
-/** 铁砧方块判定（供 interaction 接线；与 enchanting.isEnchantingTable 同构）。 */
-export const isAnvilBlock = (id: number): boolean => id === ANVIL;
