@@ -12,6 +12,8 @@ rust/mcvoxel/target/
 .cache/
 tmp/
 .workbuddy-ai/
+# WorkBuddy 本地项目记忆/会话数据（不入库）
+.workbuddy/
 
 test/artifacts/
 
