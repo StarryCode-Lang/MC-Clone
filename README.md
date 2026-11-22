@@ -2,7 +2,7 @@
 
 MCC 是一个可直接在浏览器中运行的程序化体素世界。项目包含自然世界和奇观世界、创造与生存玩法、昼夜天气、村庄与大型奇观、合成与熔炼、农业与流体、经验等级与护甲、生物 AI 与繁殖、方块交互、存档以及键鼠和触屏控制。
 
-当前版本 **v12.3.0**（R92 全边界收口：R91 第五节扩展项全部实现 + 6 项 wiki 语义补齐）。实测口径：配方 **488**、契约 **90**（5 组进程内复用）、浏览器 autotest **104 项**（2 分片）、图集 **16×45 = 720 槽**、`WORLDGEN_VERSION` 39、世界普查 **52 类**；`npm run verify` **109 项（本机 42.5s；高负载 132.5s 亦 PASS）**、`test:contracts` **95 项 / 24.9s**、`verify:quick` **14 项**、`verify:full` **115 项 / 196.7s**。
+当前版本 **v12.3.0**（R92 全边界收口：R91 第五节扩展项全部实现 + 6 项 wiki 语义补齐）。实测口径：配方 **488**、契约 **91**（5 组进程内复用）、浏览器 autotest **104 项**（2 分片）、图集 **16×45 = 720 槽**、`WORLDGEN_VERSION` 39、世界普查 **52 类**；`npm run verify` **110 项（本机 42.5s；高负载 132.5s 亦 PASS）**、`test:contracts` **96 项 / 22.2s**、`verify:quick` **14 项**、`verify:full` **116 项 / 198.1s**。
 
 R90 收口（2026-11-22）：内容注册纪律修复（珊瑚块单路径、6 张历史复用槽迁出 [534,539]、isPlant 表化、红石线形状 JS/Rust 单源）；遗留边界补齐（铁链/蜜脾/铁粒/火焰弹/干燥恶魂、木板三形 21 块、蜡烛/悬挂式告示牌/铁粒⇄铁锭/木桶官方材料配方，配方 +19 → 488；命名牌名字落档 17/20 行；猪灵以物易物补全官方 19 项）；结构与性能（getBlock 远距离不再同步重建已释放区块、世界生成巨构逐区块裁剪、自然生成统一表、ext 登记扩容/淘汰、避雷针/铁轨/远景/地平线批处理与去抖、火焰/营火预算轮转、远景侧壁接触阴影）；测试瘦身（79 契约合并 5 组、autotest 104 项 2 分片、typecheck 去重，verify 84→98 项但墙钟 61s→27.7s）。
 
@@ -52,7 +52,7 @@ npm run local
 - `W A S D` 移动；按住 `Shift` 向前冲刺。
 - 空格跳跃；创造模式双击空格切换飞行，空格上升，`Shift + 空格` 快速上升，`Ctrl` 下降。
 - 鼠标左键破坏或攻击，右键放置或使用，**中键选取方块**（创造模式把准星处方块放进手持格，含朝向/状态变体归一；生存模式切换到快捷栏中已有的那一格），滚轮或数字键切换快捷栏。
-- `E` 打开物品栏，`Q` 丢弃，`V` 切换生存与创造，`F5` 切换视角，`M` 切换声音。
+- `E` 打开物品栏，`Q` 丢弃，`V` 切换生存与创造（HUD 右上角「生存 · V / 创造 · V」按钮也可点，触屏有独立模式按钮），`F5` 切换视角，`M` 切换声音。
 - `/` 打开命令条（`/help` 查看：/time /gamemode /tp /weather /xp /give /kill /heal）。
 - “开始游戏”和“继续游戏”都会一次进入当前世界；浏览器不允许锁定鼠标时仍可游玩，再次点击画面会继续尝试锁定。
 - 奇观世界新档（无存档时）会出生在最近的奇观地标旁并面朝它，而不是普通地形。
@@ -72,16 +72,16 @@ npm run local
 
 ## 验证
 
-- **npm run verify**（每波，**109 项（本机 42.5s；高负载 132.5s 亦 PASS）**）：主 typecheck（增量）+ 90 个契约（`test/contracts_manifest.mjs` 分 5 组进程内复用，组内 globalThis 快照/恢复隔离）+ 11 个 node 侧步骤 + 结构奇偶 5 区域分片（并发上限 6，避免 Windows 页面文件耗尽导致假失败）+ 浏览器 autotest 全量（104 项，2 个 Chrome 分片并行，父进程按 `test/autotest_manifest.mjs` 校验用例并集）。契约清单与 `test/contracts/*.ts` 目录对账，漏登/多登直接 FATAL。**两个 verify 可并行**（临时 bundle 按 pid 隔离）。渲染冒烟移入 --full。
-- **npm run verify:full**（提交前）：verify + delta 模糊测试深层档（3000 步）+ 双渲染冒烟 + 远景/奇观/视点审计 + 触屏审计；**115 项 / 196.7s**（wasm+auto 与 js+worker 双后端、11 视点、触屏全绿）。
+- **npm run verify**（每波，**110 项（本机 42.5s；高负载 132.5s 亦 PASS）**）：主 typecheck（增量）+ 91 个契约（`test/contracts_manifest.mjs` 分 5 组进程内复用，组内 globalThis 快照/恢复隔离）+ 11 个 node 侧步骤 + 结构奇偶 5 区域分片（并发上限 6，避免 Windows 页面文件耗尽导致假失败）+ 浏览器 autotest 全量（104 项，2 个 Chrome 分片并行，父进程按 `test/autotest_manifest.mjs` 校验用例并集）。契约清单与 `test/contracts/*.ts` 目录对账，漏登/多登直接 FATAL。**两个 verify 可并行**（临时 bundle 按 pid 隔离）。渲染冒烟移入 --full。
+- **npm run verify:full**（提交前）：verify + delta 模糊测试深层档（3000 步）+ 双渲染冒烟 + 远景/奇观/视点审计 + 触屏审计；**116 项 / 198.1s**（wasm+auto 与 js+worker 双后端、11 视点、触屏全绿）。
 - **npm run verify:quick**（**14 项 / 6.7s**）：1 路增量 typecheck + 8 个核心契约抽样 + 3 个 node 工具检查 + 结构奇偶 5 区域分片（跳过 delta 差分与全量契约）。
-- **npm run test:contracts**（**95 项 / 24.9s**）：90 个契约按 5 组进程内复用（纯 node、无浏览器依赖）；CI 的 static job 用这条。只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading`。
+- **npm run test:contracts**（**96 项 / 22.2s**）：91 个契约按 5 组进程内复用（纯 node、无浏览器依赖）；CI 的 static job 用这条。只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading`。
 - **npm run test:all**：兼容每日自动化的全量编排（逐契约进程 + 单页 autotest；默认快路径用 verify）。
 - npm run test:long：**2 分钟**重复探索长测（原 20 分钟；改流送/生成时跑，--minutes 可覆盖）。
 
 > 浏览器 autotest 默认跑**生产构建**（先 `vite build` 再用静态服务跑 `dist/`，省掉 dev server 的逐模块 TS 转换，测的也就是玩家拿到的产物）；`node test/run_autotest.mjs --dev` 可强制走 vite dev server，构建失败会自动回退。`verify` 用 `--shard/--shards` 把 104 项分到 2 个 Chrome 页面并行执行，父进程按 `test/autotest_manifest.mjs` 校验并集，不漏跑；单跑不带分片参数时仍是单页全量。每条用例打印耗时（`TEST:名字:PASS[123ms …]`），末尾汇总一行 `TIMING: total=… top: …` —— 时间花在哪一条用例上一目了然。delta 光照差分模糊测试分档：默认 1000 步、收官档 `verify:full` 走 3000 步（两档是同一条确定性编辑序列的前缀，深层档不额外丢覆盖）。
 
-> 测试体系本轮再次瘦身：契约 90 个文件合并为 5 个进程（组内 `globalThis` 快照/恢复隔离）、typecheck 5→1（子配置的严格项已并入主 tsconfig）、autotest 104 项分 2 个 Chrome 页面并行、rolldown bundle 与 parity 指纹缓存、结构奇偶按区域 5 路分片；R92 收口后 verify 109 项（本机 42.5s；高负载 132.5s 亦 PASS）（新增 6 个守护契约，断言不减）。渲染冒烟仍在 verify:full，长测默认 2 分钟。
+> 测试体系本轮再次瘦身：契约 91 个文件合并为 5 个进程（组内 `globalThis` 快照/恢复隔离）、typecheck 5→1（子配置的严格项已并入主 tsconfig）、autotest 104 项分 2 个 Chrome 页面并行、rolldown bundle 与 parity 指纹缓存、结构奇偶按区域 5 路分片；R92 收口后 verify 110 项（本机 42.5s；高负载 132.5s 亦 PASS）（新增 7 个守护契约，断言不减）。渲染冒烟仍在 verify:full，长测默认 2 分钟。
 > 渲染冒烟覆盖 wasm/js/worker/auto 四个后端，触屏审计用真实 Pointer Events 跑手机竖屏/横屏与平板横屏三种设备尺寸。四个浏览器审计分别检查普通世界的多后端完整性、远景结构表面交接、城堡/水晶群/天空巨环的帧率与绘制量，以及五个高空奇观视点的核心区块连续性。`test:long` 默认跑 2 分钟重复探索路线，对比两圈的活动区块、缓存、JS 堆和 GPU 资源是否进入稳定平台。
 
 结构生成版本写入 `src/config.ts` 的 `WORLDGEN_VERSION`，奇观缓存按版本隔离；升级生成算法时应同步更新 `tools/parity_baseline.json`，不能用覆盖旧数据的方式消除差异。

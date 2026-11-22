@@ -11,6 +11,7 @@ import { fireHeldBow, _setPlaceTimer } from './interaction';
 import { initAudio } from './audio';
 import { closeCrafting, isCraftOpen, openCrafting } from './crafting';
 import { closeInventory, invOpen, openInventory, showToast } from './creative';
+import { toggleGameMode, modeLabel } from './mode_button'; // R92：生存/创造快捷按钮
 import { chestOpen, closeChest } from './chest';
 import { closeTrading, tradingOpen } from './trading';
 import { closeFurnace, furnaceOpen } from './furnace';
@@ -49,6 +50,7 @@ if (IS_TOUCH) {
     #tBtnSprint { left:max(42px, calc(env(safe-area-inset-left) + 42px)); bottom:max(246px, calc(env(safe-area-inset-bottom) + 228px)); min-width:62px; height:46px; }
     #tBtnInventory { right:max(72px, calc(env(safe-area-inset-right) + 72px)); top:max(14px, env(safe-area-inset-top)); }
     #tBtnPause { right:max(14px, env(safe-area-inset-right)); top:max(14px, env(safe-area-inset-top)); min-width:48px; width:48px; }
+    #tBtnMode { left:max(14px, env(safe-area-inset-left)); top:max(14px, env(safe-area-inset-top)); min-width:76px; height:46px; }
     #touchModalClose { position:fixed; right:max(14px, env(safe-area-inset-right)); top:max(14px, env(safe-area-inset-top));
       z-index:70; display:none; min-height:46px; padding:0 16px; border-radius:8px; border:2px solid #aaa;
       background:rgba(20,24,28,.92); color:white; font:700 14px inherit; touch-action:manipulation; }
@@ -115,6 +117,7 @@ if (IS_TOUCH) {
     <button class="tbtn" id="tBtnSneak" aria-label="${T('tSneak')}">▼ ${T('tSneak')}</button>
     <button class="tbtn" id="tBtnInventory" aria-label="${T('tInventory')}">${T('tInventory')}</button>
     <button class="tbtn" id="tBtnPause" aria-label="${T('tPause')}">Ⅱ</button>
+    <button class="tbtn" id="tBtnMode" aria-label="切换生存 / 创造模式">${modeLabel()}</button>
   `;
   document.getElementById('hud')!.appendChild(ui);
 
@@ -136,6 +139,7 @@ if (IS_TOUCH) {
     button('tBtnJump').textContent = `▲ ${T('tJump')}`;
     button('tBtnSneak').textContent = `▼ ${T('tSneak')}`;
     button('tBtnInventory').textContent = T('tInventory');
+    button('tBtnMode').textContent = modeLabel();
     modalClose.textContent = T('tClose');
     rotateGate.querySelector('strong')!.textContent = T('tRotateTitle');
     rotateGate.querySelector('span')!.textContent = T('tRotateHint');
@@ -330,6 +334,11 @@ if (IS_TOUCH) {
     refreshTouchUI();
   }
   button('tBtnPause').addEventListener('pointerdown', (e) => { pauseTouch(); e.preventDefault(); });
+  // R92：触屏模式切换（点击即切，不进入 hold 逻辑，避免与视角滑动冲突）
+  button('tBtnMode').addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    toggleGameMode();
+  });
 
   const modalObserver = new MutationObserver(() => {
     if (anyModalOpen()) clearActions();
@@ -433,7 +442,7 @@ if (IS_TOUCH) {
       const r = el.getBoundingClientRect();
       return r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
     });
-    const actionRects = ['tBtnPause', 'tBtnInventory', 'tBtnUse', 'tBtnJump'].map(id => {
+    const actionRects = ['tBtnPause', 'tBtnInventory', 'tBtnMode', 'tBtnUse', 'tBtnJump'].map(id => {
       const r = button(id).getBoundingClientRect();
       return `${id}=${Math.round(r.left)},${Math.round(r.right)}`;
     }).join(';');

@@ -176,6 +176,7 @@ const I18N = {
     hNum: '数字键 1–9 / 滚轮', hNumD: '切换快捷栏', hM: 'M', hMD: '音效开关',
     hF5: 'F5', hF5D: '循环三种视角', hMap: 'Tab / G', hMapD: '打开 / 关闭地图', hSurv: '生存模式', hSurvD: '血量 / 饥饿 / 氧气：摔落与溺水会受伤',
     helpTip: '光线系统：阳光洒向地表，深洞与矿道会变暗；放置荧石或蜡烛可以照亮黑暗。蜡烛火光会随风摇曳。',
+    modeSurvival: '生存', modeCreative: '创造',
     toastCreative: '创造模式：按 E 打开物品库 · 双击空格飞行 · 即点即破', toastSurvival: '生存模式：限时挖掘，物品需采集',
     toastFlyOn: '飞行：开（Shift 向前加速 / 空格上升 / Shift+空格快速上升 / Ctrl 下降）', toastFlyOff: '飞行：关', toastFlyLand: '飞行：关（落地）',
     toastShiftSprint: '疾跑模式：按住 Shift 加速', toastShiftSlow: '减速模式：按住 Shift 潜行（防坠落）',
@@ -267,6 +268,7 @@ const I18N = {
     hNum: '1–9 / Scroll', hNumD: 'Hotbar slot', hM: 'M', hMD: 'Toggle sound',
     hF5: 'F5', hF5D: 'Cycle three view modes', hMap: 'Tab / G', hMapD: 'Toggle the map', hSurv: 'Survival', hSurvD: 'Health / hunger / air: falls & drowning hurt',
     helpTip: 'Lighting: sunlight floods the surface; caves and tunnels get dark. Glowstone and candles light up the dark. Candle flames flicker in the wind.',
+    modeSurvival: 'Survival', modeCreative: 'Creative',
     toastCreative: 'Creative: E for inventory · double-Space to fly · instant mining', toastSurvival: 'Survival: timed mining, collect your blocks',
     toastFlyOn: 'Flying: ON (Shift sprint / Space up / Shift+Space boost / Ctrl down)', toastFlyOff: 'Flying: OFF', toastFlyLand: 'Flying: OFF (landed)',
     toastShiftSprint: 'Sprint mode: hold Shift to speed up', toastShiftSlow: 'Slow mode: hold Shift to sneak (edge-safe)',
@@ -335,7 +337,12 @@ export function _setPlayerSprinting(v: boolean) { playerSprinting = v; }
 export function _setAttackT(v: number) { attackT = v; }
 export function _setBobAmp(v: number) { bobAmp = v; }
 export function _setCamMode(v: number) { camMode = v; }
-export function _setCreative(v: boolean) { creative = v; }
+export function _setCreative(v: boolean) {
+  creative = v;
+  // R92：任何路径（V 键 / 按钮 / /gamemode / 读档 / demo）改模式都同步 HUD 与触屏按钮。
+  const sync = (globalThis as Record<string, unknown>).__syncModeButton as (() => void) | undefined;
+  if (sync) sync();
+}
 export function _setCurBright(v: number) { curBright = v; }
 export function _setDayTime(v: number) { dayTime = v; }
 export function _setDayCount(v: number) { dayCount = v; }

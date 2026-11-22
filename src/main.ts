@@ -1,4 +1,5 @@
 import { END_WORLD, FANTASY_WORLD, NETHER_WORLD } from './config';
+import { initModeButton } from './mode_button'; // R92：生存/创造快捷按钮
 /* 我的世界 — 网页版 · 入口
  * 主循环 + 自动化测试 + 演示参数。
  * 由 Vite 从 src/ 的 ES 模块依赖图构建并加载。
@@ -476,6 +477,7 @@ if (params.get('pool') !== '0') await initStream(SEED, SEA);
 runBench();
 // renderer.init 在部分环境（虚拟时间/慢 GPU）下长时间 pending——
 // 非阻塞初始化，就绪前 animate 跳过渲染（requestAnimationFrame 保持循环）
+initModeButton(); // R92：HUD 模式按钮（DOM 已就绪）
 startRenderer();
 animate();
 if (AUTOTEST && autoTestFn) autoTestFn();

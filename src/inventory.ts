@@ -7,6 +7,7 @@ import { _setAttackT, lang } from './config';
 import { BLOCKS, CANDLE, ITEMS, isBlockItem, isItem, isPlant, isTorch, maxStackFor, durabilityFor, nameOf } from './blocks';
 import { itemEnchantLabel } from './enchants';
 import { atlasCanvas, tileUV } from './atlas';
+import { ATLAS_COLS } from './tileuv'; // R92：图集列数单点常量（16 列布局）
 import { FACES, matOpaque } from './mesher';
 import { camera } from './render';
 import { iconFor, itemSpriteMaterial, itemSpriteGeometry } from './creative';
@@ -59,7 +60,7 @@ export function makeIcon(type: number) {
   if (!g) throw new Error('2D canvas context unavailable for item icon');
   g.imageSmoothingEnabled = false;
   const B = BLOCKS[type];
-  const src = (t: number): [number, number] => [(t % 8) * 128 + 32, ((t / 8) | 0) * 128 + 32]; // 128px 单元格中的 64px 贴图
+  const src = (t: number): [number, number] => [(t % ATLAS_COLS) * 128 + 32, ((t / ATLAS_COLS) | 0) * 128 + 32]; // 128px 单元格中的 64px 贴图（R92：随列数推导）
   if (isTorch(type)) { // 火把：竖直棍身 + 顶部焰芯（贴图仅中央 2px，放大关键区域）
     const [sx, sy] = src(46);
     g.drawImage(atlasCanvas, sx + 28, sy + 24, 8, 40, 21, 8, 7, 36); // 2×10 棍身（含炭火顶）

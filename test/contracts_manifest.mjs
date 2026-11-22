@@ -1,6 +1,6 @@
 // 契约运行清单（verify / test:contracts 的唯一事实来源）
 //
-// 为什么需要清单：84 个契约如果各自 spawn 一个 node 进程，每文件 ~0.3s 的
+// 为什么需要清单：91 个契约如果各自 spawn 一个 node 进程，每文件 ~0.3s 的
 // node 启动 + rolldown 原生模块加载会占掉总时长的一半。按依赖/耗时把契约分组，
 // 每组一个进程内顺序多路复用，进程数从 79 降到 5；断言与语义完全不变。
 //
@@ -44,7 +44,7 @@ export const CONTRACT_GROUPS = [
   [
     'atlas_capacity', 'batch7a', 'batch7b', 'batch7c', 'batch8b', 'batchc', 'creeper',
     'crops2', 'end_city', 'lapis', 'r60_ambient', 'r73_r74', 'trading', 'village_economy',
-    'scaffolding', 'wave19_beacon',
+    'scaffolding', 'wave19_beacon', 'wave19_mode_button',
   ],
 ];
 
