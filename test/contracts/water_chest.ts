@@ -466,14 +466,14 @@ function parityScene(name: string, r: Region, yTop: number) {
 /* —— rust 硬编码图块 103 的图集单元格 = tileuv 换算（防图集扩容漂移）—— */
 {
   const [cx, cy] = tileCell(103);
-  check(cx === 7 && cy === 12, 'tile 103 cell = (7,12)');
-  check(ATLAS_COLS === 8 && ATLAS_ROWS === 90, 'atlas 8x88（第0波扩容 44→88；rust chest_front_left_uv 按 ATLAS_ROWS 计算）');
+  check(cx === 103 % ATLAS_COLS && cy === Math.floor(103 / ATLAS_COLS),
+    `tile 103 cell = (${103 % ATLAS_COLS},${Math.floor(103 / ATLAS_COLS)})（随列数推导，R92 16 列布局）`);
+  check(ATLAS_COLS === 16 && ATLAS_ROWS === 45, 'atlas 16x45（R92 WebGPU 8192 限制；rust chest_front_left_uv 按 ATLAS_COLS/ROWS 推导）');
   const [u0, v0, u1, v1] = tileUV(103);
-  // cy=12 → 行 ATLAS_ROWS-1-12（行数扩容时自动跟随，不再写死 20/23 行）
-  const row = ATLAS_ROWS - 1 - 12;
-  // tileUV 在单元格内还留 32px 边距，故按「落在单元格带内」判定（行数变化时自动跟随）
-  check(u0 > 7 / ATLAS_COLS && u1 < 1 && v0 > row / ATLAS_ROWS && v1 < (row + 1) / ATLAS_ROWS,
-    `tileUV(103) lands in atlas cell (7,12) in UV space (${ATLAS_COLS}x${ATLAS_ROWS})`);
+  const row = ATLAS_ROWS - 1 - cy;
+  // tileUV 在单元格内还留 32px 边距，故按「落在单元格带内」判定（行列变化时自动跟随）
+  check(u0 > cx / ATLAS_COLS && u1 < (cx + 1) / ATLAS_COLS && v0 > row / ATLAS_ROWS && v1 < (row + 1) / ATLAS_ROWS,
+    `tileUV(103) lands in atlas cell (${cx},${cy}) in UV space (${ATLAS_COLS}x${ATLAS_ROWS})`);
 }
 
 /* ============================================================

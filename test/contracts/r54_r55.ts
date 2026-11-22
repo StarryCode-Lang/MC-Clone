@@ -141,7 +141,7 @@ for (const id of [850, 851, 852, 853, 854, 855, 856, 857]) {
 }
 
 /* ===== 2. 图集守卫：tiles ≤ 351（复用 tile 换装，不扩图集） ===== */
-check(ATLAS_COLS * ATLAS_ROWS === 720 && ATLAS_ROWS === 90, '图集 8×90=720 槽（第0波扩容 44→88；R54/R55 波次 tile 仍复用 ≤351）');
+check(ATLAS_COLS * ATLAS_ROWS === 720 && ATLAS_ROWS === 45, '图集 16×45=720 槽（第0波扩容 44→88；R54/R55 波次 tile 仍复用 ≤351）');
 const NEW_IDS = [BT.RED_STAINED_PANE, BT.BEEHIVE, BT.BANNER_RED, BT.BLUE_STAINED_PANE, BT.YELLOW_STAINED_PANE, BT.GREEN_STAINED_PANE, BT.BANNER_BLUE, BT.BANNER_WHITE];
 {
   const tileMax = Math.max(...NEW_IDS.flatMap(id => B.BLOCKS[id].tiles));

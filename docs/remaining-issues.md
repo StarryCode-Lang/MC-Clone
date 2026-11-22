@@ -12,7 +12,7 @@
 > - `npm run test:all` → **TEST:ALL PASS**（104 用例逐进程兼容入口）
 > - `node tools/table_drift_check.mjs` → **TABLE DRIFT CHECK: OK**（2048 项 flags/LB/LE/EM 全一致）
 > - `node tools/save_roundtrip_test.mjs` → 全 PASS（含 R92 新行形状）
-> - 配方 **488**、附魔 **42**、成就 **76**、浏览器 autotest **104 项**、契约 **90**、图集 **8×90 = 720 槽**、`WORLDGEN_VERSION 39`、世界普查 **52 类**
+> - 配方 **488**、附魔 **42**、成就 **76**、浏览器 autotest **104 项**、契约 **90**、图集 **16×45 = 720 槽**、`WORLDGEN_VERSION 39`、世界普查 **52 类**
 >
 > 对照来源：minecraft.wiki 的 `/w/Leaves`、`/w/Frosted_Ice`、`/w/Trial_Spawner`、`/w/Vault`、`/w/Trial_Key`、
 > `/w/Monster_Spawner`、`/w/Llama`、`/w/Beacon`、`/w/Enchanting_Table`、`/w/Brewing_Stand`、`/w/Hopper` 等条目，
@@ -38,9 +38,16 @@
 | 信标 | 增益按等级固定、无光束、方块光注释称 637 超界未实现 | 官方 5 选 1（速度/急迫/抗性提升/跳跃提升/力量），等级 3+ 双选、等级 2/4 附赠生命恢复 I/II；右键信标开动态 UI（数据层与 DOM 分离）；additive 圆柱光束按所选效果取色；`EMISSION[637]=15` 经旁表光源通道真实参与光照 |
 | 酿造反馈 | 完成无音/无粒子 | `sndBrewDone`（上扬双音，支持 PannerNode 摆位）+ `spawnBrewParticles`（8 颗紫/品红短寿命粒子、重力参与）在酿造结算点接线；另提供 `sndBeaconActivate` 备用音色 |
 | 漏斗 ↔ 熔炉 | 三条相对位置路径语义不完整 | 上方漏斗→输入槽（只收可熔炼物）、侧面漏斗→燃料槽（只收 `furnace.isFuel`）、下方漏斗→产物格（只抽物品不动经验）；判定表唯一来源仍是 furnace.ts；顺手修 0.4-0.1-0.3 浮点残差吞拍 |
-| 图集容量 | 8×88=704 槽用满，新增内容只能复用他族槽 | `ATLAS_ROWS 88→90`（720 槽），6 处同步点一次改完（tileuv / atlas 画布 / mesher_materials / far_lod / mesher.rs / render_audit 反解）并重建 `src/wasm/mcvoxel.wasm`；新占 [704, 714] 11 张，账本基线抬到 715，余 5 槽 |
+| 图集容量 | 8×88=704 槽用满，新增内容只能复用他族槽 | `ATLAS_ROWS 88→90 / ATLAS_COLS 8→16`（720 槽），6 处同步点一次改完（tileuv / atlas 画布 / mesher_materials / far_lod / mesher.rs / render_audit 反解）并重建 `src/wasm/mcvoxel.wasm`；新占 [704, 714] 11 张，账本基线抬到 715，余 5 槽 |
 
 ## 三、工程收口
+
+> **R92 热修复（WebGPU 黑屏）**：初版把图集扩成 8×90（画布 1024×11520），超过 WebGPU
+> `maxTextureDimension2D = 8192`，`CreateSharedTextureMemoryFromD3D12Resource` 失败 →
+> `WebGPU Device is Lost` → 3D 画面全黑（DOM HUD 仍正常）。改为 **16 列 × 45 行 = 720 槽**
+> （画布 2048×5760，tile 索引 0-719 不变），六处同步点全部按 `ATLAS_COLS/ATLAS_ROWS` 推导；
+> `atlas_capacity` 新增宽高 ≤8192 回归断言，重建 wasm。真实 Chrome 截图确认地形/树木/天空正常渲染。
+
 
 1. **注册表**：本轮 12 个新方块 ID 1000-1011（双表空闲段实测，避开 256-267 的染料物品号段），全部整格 EXT_GRID；新物品 IT_TRIAL_KEY=1845 + 程序化像素图标。方块/物品撞号由 `redstone_ext` 契约守护。
 2. **内核表一致性**：`LEAVES_FAMILY` / `isLeavesBlock` 把「树叶透光衰减 1」从单一 LEAVES 扩到 7 种树叶；`LIGHT_BLOCK_IDS`、`LE`、`blocks.lightBlocks/lightExtra`、`tools/delta_test.mjs` 硬拷贝、`tools/table_drift_check.mjs` 的 2048 项断言同步（TABLE DRIFT CHECK: OK）。
@@ -76,4 +83,4 @@ node tools/build_wasm.mjs                # 改 mesher.rs 后重建 wasm
 
 - 上一检查点：`2b00d6e`（R91 收口 + 忽略本地记忆目录）
 - 本轮实跑：`verify` 109 项（本机 42.5s；高负载 132.5s 亦 PASS）、`verify:full` 115 项 / 196.7s、`test:contracts` 95 项 / 24.9s、`verify:quick` 14 项，全部 PASS。
-- 本轮提交：见 `git log -1`（R92 全边界收口；90 契约 / 109 项 verify / 图集 720 槽 / WG 39）。
+- 本轮提交：见 `git log -1`（R92 全边界收口；90 契约 / 109 项 verify / 图集 16×45 = 720 槽 / WG 39）。

@@ -2,12 +2,12 @@
  * node test/contracts/atlas_capacity.ts
  *
  * 背景与守则（docs/minecraft-alignment.md / 重构审查第 3 条）：
- *   - 第0波把 ATLAS_ROWS 一次扩容到 18 波总容量（8×44=352 → 8×90=720 槽；6 处同步点一次改完：
+ *   - 第0波 8×44=352 → 8×88=704 槽；R92 先扩到 8×90 后因 WebGPU 8192 高度限制改为 16×45=720 槽（6 处同步点一次改完：
  *     tileuv.ts / atlas.ts 画布 / mesher_materials 行除法 / far_lod 行翻转 / mesher.rs ATLAS_ROWS /
  *     render_audit 反解公式——render_audit 与 tileuv 动态取值，其余静态同步）。
  *   - 此后内容波次**只允许占用空闲槽位并在本账本登记**：新 tile 必须落在
  *     [firstFree, 704) 内，不得复用他族槽位、不得再改 ATLAS_ROWS。
- *   - 显存代价：1024×5632 → 1024×11264 ≈ +6MB，可忽略。
+ *   - 显存代价：2048×5760（16×45）≈ 画布 11.8M 像素，可忽略；宽高均 < WebGPU 8192 上限。
  *
  * 覆盖：
  *   1. 容量常量：ATLAS_COLS=8、ATLAS_ROWS=88、ATLAS_H = 88×128（tileuv 单点定义，全库推导）。
@@ -119,9 +119,11 @@ let checks = 0;
 const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
 
 /* ===== 1. 容量常量（第0波基线） ===== */
-check(ATLAS_COLS === 8 && ATLAS_ROWS === 90, '图集 8×90（R92：704 槽用满后 88→90 扩容，720 槽）');
-check(ATLAS_W === 1024 && ATLAS_H === 90 * 128, `画布 1024×${90 * 128}（+6MB 显存，可忽略）`);
-check(ATLAS_COLS * ATLAS_ROWS === 720, '720 槽（=8×90）');
+check(ATLAS_COLS === 16 && ATLAS_ROWS === 45, '图集 16×45（R92：WebGPU 8192 高度限制下的多列布局，720 槽）');
+check(ATLAS_W === 2048 && ATLAS_H === 45 * 128, `画布 2048×${45 * 128}（宽高均 < WebGPU 8192）`);
+check(ATLAS_COLS * ATLAS_ROWS === 720, '720 槽（=16×45）');
+// R92 黑屏回归守卫：WebGPU maxTextureDimension2D = 8192，图集画布宽高都必须在上限内。
+check(ATLAS_W <= 8192 && ATLAS_H <= 8192, `图集画布 ${ATLAS_W}×${ATLAS_H} 在 WebGPU maxTextureDimension2D 8192 内（防 Device Lost 黑屏）`);
 
 /* ===== 2. 注册表 tiles 全域上界 ===== */
 const allTiles: number[] = [];

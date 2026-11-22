@@ -15,7 +15,7 @@ import { NETHER_WORLD, END_WORLD } from './config';
    TEXTURE ATLAS (procedural, 16px tiles, 8x8 grid)
 ============================================================ */
 export const atlasCanvas = document.createElement('canvas');
-// 8 列 × 20 行，每格 128px（64px 高清贴图 + 32px 边距防 mipmap 串色）；图块 0-118，
+// 16 列 × 45 行，每格 128px（R92：宽高均 < WebGPU maxTextureDimension2D 8192）（64px 高清贴图 + 32px 边距防 mipmap 串色）；图块 0-118，
 // 47/62/63 为耕地贴图，64-67 胡萝卜 4 个外观阶段、68-71 马铃薯 4 个外观阶段，
 // 104-118 为 Day8 新作物（甘蔗/甜菜根/西瓜/茎）。
 // D433 扩到 20 行（160 槽）：128 红石块 / 129-132 中继器（未通电，4 方向）/ 133-136 中继器（通电）。
@@ -46,7 +46,7 @@ export const tileAvg: number[] = []; // average color per tile for particles
     }
     tileCtx.putImageData(img, 0, 0);
     // 128px 单元格：16px 原图最近邻放大 4 倍（原版式锐利像素方块），四周 32px 边距延展防 mipmap 串色
-    const cx = (i % 8) * 128, cy = ((i / 8) | 0) * 128;
+    const cx = (i % ATLAS_COLS) * 128, cy = ((i / ATLAS_COLS) | 0) * 128; // R92：列数随 tileuv 单点常量
     atlasCtx.imageSmoothingEnabled = false;
     atlasCtx.drawImage(tileCanvas, 0, 0, 16, 16, cx + 32, cy + 32, 64, 64);
     atlasCtx.drawImage(tileCanvas, 0, 0, 16, 1, cx + 32, cy, 64, 32);

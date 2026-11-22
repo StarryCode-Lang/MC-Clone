@@ -556,8 +556,8 @@ fn chest_front_dir(t: u16) -> (i32, i32) {
 
 // 图块 103 的图集单元格 UV（kernel.ts uv 表同式：cx=t%8、cy=t/8，行 = ROWS−1−cy）。
 // D433 图集由 16 行扩到 20 行后必须按 ATLAS_ROWS 计算（此前写死 [7,3,8,4] 会指到别的图块）。
-const ATLAS_COLS: i32 = 8;
-const ATLAS_ROWS: i32 = 90; // R92：8×88→8×90（720 槽；与 src/tileuv.ts 同步）// 第0波 8×88（704 槽）// R39 8×44 // D613 8×24 // D537 8×23
+const ATLAS_COLS: i32 = 16; // R92：16×45 布局（画布 2048×5760 < WebGPU 8192 上限）
+const ATLAS_ROWS: i32 = 45; // 与 src/tileuv.ts 同步；槽位仍 720 // 第0波 8×88（704 槽）// R39 8×44 // D613 8×24 // D537 8×23
 const CHEST_FRONT_LEFT_TILE: i32 = 103;
 #[inline]
 fn chest_front_left_uv() -> (f32, f32, f32, f32) {

@@ -1,5 +1,5 @@
 /* 图集 UV 映射（纯函数，worker 安全——atlas.ts 依赖 DOM canvas，worker 不可导入）
- * 图集为 8 列 × N 行、每格 128px；贴图 64px 居中，四周 32px 边距。
+ * 图集为 16 列 × 45 行、每格 128px；贴图 64px 居中，四周 32px 边距。
  * 第0波架构重构：44 → 88 行一次扩容到 18 波总容量（8×88 = 704 槽；此前 352 槽已被 R52 用尽，
  * R53 起的内容全靠复用旧槽硬撑）。此后内容波次只允许占用空闲槽位并在槽位账本
  * （test/contracts/atlas_capacity.ts）登记，不得再改本常量。
@@ -8,8 +8,13 @@
  * ATLAS_ROWS、test/render_audit.mjs 的反解公式。 */
 
 export const TILE_PAD = 0.0006;
-export const ATLAS_COLS = 8;
-export const ATLAS_ROWS = 90; // R92：8×88→8×90（720 槽；704 已用满，本轮占 [704, 714]，余 715-719 空闲）。mesher.rs ATLAS_ROWS 同步；六处同步点见 atlas_capacity 契约 // 第0波：8×44→8×88（704 槽，18 波总容量） // R39 180 条目族 8×44 // D613 红石 V 8×24 // D537 8×23 // D434-453 红石 III 8×20→8×22；tileuv 单点定义
+/* R92 修复（WebGPU Device Lost）：原 8×90 画布高 11264/11520 px 超过 WebGPU 的
+ * maxTextureDimension2D = 8192，图集纹理创建失败 → 设备丢失 → 全黑屏（HUD 仍在）。
+ * 改为 16 列 × 45 行：槽位仍 720（tile 索引 0-719 不变），画布 2048×5760，宽高都 < 8192。
+ * 六个同步点（本文件 / atlas.ts 绘制坐标 / mesher_materials 除法 / far_lod 行翻转 /
+ * rust mesher.rs / kernel.ts UVT）全部按 ATLAS_COLS/ATLAS_ROWS 推导，改布局只动这两个常量。 */
+export const ATLAS_COLS = 16;
+export const ATLAS_ROWS = 45; // 16×45 = 720 槽；[704, 714] 为 R92 新占，余 715-719 空闲
 export const ATLAS_W = ATLAS_COLS * 128;
 export const ATLAS_H = ATLAS_ROWS * 128;
 

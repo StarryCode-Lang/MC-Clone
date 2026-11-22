@@ -78,7 +78,7 @@ check(BLOCKS[SLIME_BLOCK]?.name === '粘液块' && BLOCKS[HONEY_BLOCK]?.name ===
   'BLOCKS 条目已注册（缺了会让合成界面/创造库取 tiles 崩页）');
 check(BLOCKS[SLIME_BLOCK].tiles.length === 6 && BLOCKS[HONEY_BLOCK].tiles.length === 6, '六面 tiles');
 const tileMax = Math.max(...BLOCKS[SLIME_BLOCK].tiles, ...BLOCKS[HONEY_BLOCK].tiles);
-check(tileMax === 321 && ATLAS_COLS * ATLAS_ROWS === 720 && ATLAS_ROWS === 90,
+check(tileMax === 321 && ATLAS_COLS * ATLAS_ROWS === 720 && ATLAS_ROWS === 45,
   `图集槽 320/321 在 8×44=352 槽内（tileMax=${tileMax}）`);
 check(EXT_SOLID.has(SLIME_BLOCK) && EXT_SOLID.has(HONEY_BLOCK), 'EXT_SOLID 收录（isSolid 旁查）');
 check(GLAZED_TERRACOTTA_BASE === GLAZED_BASE && GLAZED_TERRACOTTA_END === 732,

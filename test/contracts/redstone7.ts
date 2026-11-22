@@ -115,7 +115,7 @@ for (const fam of FAMILIES) {
     }
   }
 }
-check(ATLAS_COLS * ATLAS_ROWS === 720 && ATLAS_ROWS === 90, '图集 8×90=720 槽（第0波扩容 44→88；R57 波次 tile 仍全部复用 ≤351）');
+check(ATLAS_COLS * ATLAS_ROWS === 720 && ATLAS_ROWS === 45, '图集 16×45=720 槽（第0波扩容 44→88；R57 波次 tile 仍全部复用 ≤351）');
 
 /* ===== 2. 编码数学 ===== */
 for (const fam of FAMILIES) {

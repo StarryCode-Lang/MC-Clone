@@ -242,7 +242,7 @@ check(JSON.stringify(segIds(BLOCKS)) === JSON.stringify([946, 947, 948]),
   `BLOCKS 在 946-948 恰好三个条目（got ${JSON.stringify(segIds(BLOCKS))}）`);
 check(segIds(ITEMS).length === 0, 'ITEMS 在 946-948 无条目（nameOf 优先取 ITEMS 的撞号面为零）');
 const tileMax = Math.max(...BLOCKS[SOUL_SAND].tiles, ...BLOCKS[CRIMSON_NYLIUM].tiles, ...BLOCKS[WARPED_NYLIUM].tiles);
-check(tileMax <= 351 && ATLAS_COLS * ATLAS_ROWS === 720, `tiles ≤ 351（R78 波次 tile 复用 ≤351；图集第0波 8×90=720 槽，tileMax=${tileMax}）`);
+check(tileMax <= 351 && ATLAS_COLS * ATLAS_ROWS === 720, `tiles ≤ 351（R78 波次 tile 复用 ≤351；图集第0波 16×45=720 槽，tileMax=${tileMax}）`);
 
 /* ===== 5. BLOCKS 注册语义 ===== */
 check(BLOCKS[SOUL_SAND]?.name === '灵魂沙' && BLOCKS[SOUL_SAND]?.en === 'Soul Sand', '灵魂沙 name/en');
