@@ -54,7 +54,7 @@
 | 契约 | `npm run test:contracts` | 91 个契约按 `test/contracts_manifest.mjs` 分 5 组进程内复用（纯 node、无浏览器依赖；组间并行、组内顺序 + `globalThis` 快照/恢复隔离）。verify 启动时清单与 `test/contracts/*.ts` 目录对账，漏登/多登直接 FATAL；`meta_contract_manifest` 再断言一次。只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading` |
 | 快验 | `npm run verify:quick` | 1 路增量 typecheck + 8 个核心契约抽样 + 3 个 node 工具检查 + 结构奇偶 5 区域分片（14 项，约 6.7s；跳过 delta 差分与全量契约） |
 | 全量 | `npm run verify` | 主 typecheck（子配置严格项已并入，5→1）+ 91 个契约/5 组 + 11 个 node 侧步骤（有界并发 6）+ 结构奇偶 5 区域分片 + 浏览器 autotest 104 项（2 个 Chrome 分片并行，父进程并集校验）；共 110 项（约 42.5s，负载相关）；两个 verify 可并行（临时 bundle 按 pid 隔离） |
-| 收官 | `npm run verify:full` | 全量 + delta 模糊测试深层档（3000 步）+ 双渲染冒烟 + 远景/奇观/视点/触屏审计（GPU 敏感项串行收尾）；116 项，本机 198.1s |
+| 收官 | `npm run verify:full` | 全量 + delta 模糊测试深层档（3000 步）+ 双渲染冒烟 + 远景/奇观/视点/触屏/模式按钮响应式审计（GPU 敏感项串行收尾）；117 项，本机 201.2s |
 
 分层内容：`test/gameplay_contracts.ts` 覆盖纯规则，`test/run_autotest.mjs` 覆盖真实浏览器交互（104 例，2 分片；逐例耗时打在 `TIMING:` 汇总行里），`test/far_columns_test.mjs` 覆盖远景列区间编码，`test/render_audit.mjs` 覆盖多渲染后端和面完整性，`test/far_structure_audit.mjs` 覆盖远景结构表面交接，`test/fantasy_audit.mjs` 覆盖固定奇观场景的画面连续性与性能。契约分组与用例清单分别由 `test/contracts_manifest.mjs`、`test/autotest_manifest.mjs` 维护；`test/contracts_group_runner.mjs` + `test/contracts_preload.mjs` 负责组内复用与全局隔离，`test/contracts_bundle_cache.mjs` 缓存 rolldown bundle。`test:all` 保留逐契约进程 + 单页 autotest 的兼容编排；默认闸门走 `verify`。`tools/` 中的检查负责 WASM 差分、缓存往返、方块表漂移和世界生成指纹（清单见 `tools/README.md`）。
 

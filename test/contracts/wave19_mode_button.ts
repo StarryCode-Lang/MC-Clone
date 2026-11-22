@@ -3,7 +3,7 @@
  * 覆盖：模式标签、toggle 翻转、按钮文字与配色同步、点击/未锁定 V/输入框聚焦跳过、
  *       指针锁定交给 input.ts、全局 __syncModeButton 钩子、config._setCreative 自动同步。 */
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -16,10 +16,21 @@ const BANNER = `
 globalThis.location = new URL('http://localhost/?seed=1337');
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 globalThis.window = globalThis;
+globalThis.innerWidth = 1280; globalThis.innerHeight = 720;
+globalThis.addEventListener = () => {};
+globalThis.requestAnimationFrame = (fn) => { fn(); return 0; };
 class FakeEl {
   constructor(id) { this.id = id; this.textContent = ''; this.attrs = {}; this.listeners = {};
+    this.style = {}; this.offsetParent = {};
     this._creative = false; this.classList = { toggle: (_c, on) => { this._creative = !!on; },
       add() {}, remove() {}, contains: () => this._creative }; }
+  getBoundingClientRect() {
+    const s = this.style || {}, w = 72, h = 30;
+    const num = (v) => typeof v === 'string' && v.endsWith('px') ? parseFloat(v) : null;
+    const left = num(s.left) ?? (num(s.right) !== null ? globalThis.innerWidth - num(s.right) - w : 0);
+    const top = num(s.top) ?? (num(s.bottom) !== null ? globalThis.innerHeight - num(s.bottom) - h : 0);
+    return { left, top, right: left + w, bottom: top + h, width: w, height: h };
+  }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   setAttribute(k, v) { this.attrs[k] = v; }
   getAttribute(k) { return this.attrs[k]; }
@@ -55,8 +66,8 @@ export function showToast() {}
 
 const entryPath = path.join(tmpDir, 'wave19_mode_button_entry.ts');
 writeFileSync(entryPath, `
-import { initModeButton, toggleGameMode, syncModeButton, modeLabel } from '../../src/mode_button';
-export { initModeButton, toggleGameMode, syncModeButton, modeLabel };
+import { initModeButton, toggleGameMode, syncModeButton, modeLabel, layoutModeButton } from '../../src/mode_button';
+export { initModeButton, toggleGameMode, syncModeButton, modeLabel, layoutModeButton };
 export { creative, setCreativeFlag } from './config';
 `);
 const { rolldown } = await import('rolldown');
@@ -138,5 +149,31 @@ check(M.creative === false, '非 V 键不响应');
 M.setCreativeFlag(false); M.syncModeButton();
 M.initModeButton();
 check(hud.textContent === '生存 · V', '重复 init 不破坏状态（幂等）');
+
+/* ===== 6. 视口自适应布局 ===== */
+delete g.__els.tBtnMode; // 模拟桌面（无触屏按钮），让锚点判定只含 HUD 硬约束
+g.innerWidth = 1280; g.innerHeight = 720;
+M.layoutModeButton();
+check(hud.style.top === '95px' && hud.style.right === '13px', `宽屏默认锚点（指南针下方右侧）: top=${hud.style.top} right=${hud.style.right}`);
+check(g.__mcLayoutDebug.chosen === 0, '宽屏选中第 1 锚点');
+g.innerWidth = 320; g.innerHeight = 240;
+M.layoutModeButton();
+check(hud.style.left === '8px' && hud.style.top === '8px', `极矮窗口退到左上角: left=${hud.style.left} top=${hud.style.top}`);
+check(g.__mcLayoutDebug.chosen === 1, '极矮窗口选中第 2 锚点（避免压住血量条）');
+check(hud.style.fontSize !== '' && hud.style.padding !== '', '字号/内边距随视口缩放');
+g.innerWidth = 1920; g.innerHeight = 1080;
+M.layoutModeButton();
+check(hud.style.top === '98px' && hud.style.fontSize === '14px', '放大窗口后重新排布且字号回升');
+
+/* ===== 7. 源码守卫 ===== */
+{
+  const src = readFileSync(path.join(root, 'src', 'mode_button.ts'), 'utf8');
+  const html = readFileSync(path.join(root, 'index.html'), 'utf8');
+  const touch = readFileSync(path.join(root, 'src', 'touch.ts'), 'utf8');
+  check(/addEventListener\('resize'/.test(src) && /ResizeObserver/.test(src), '监听 resize + HUD 元素 ResizeObserver');
+  check(/clamp\(/.test(html) && /max-width:calc\(100vw/.test(html), 'CSS 用 clamp/视口单位而非固定断点');
+  check(!/@media \(max-width:560px\) \{ #btnMode/.test(html), '不再有把按钮固定到 84px 的错误断点');
+  check(/clamp\(/.test(touch) && /#tBtnMode/.test(touch), '触屏模式按钮同样随视口缩放');
+}
 
 console.log(JSON.stringify({ checks, status: 'PASS' }));

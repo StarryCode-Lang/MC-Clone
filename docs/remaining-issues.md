@@ -8,7 +8,7 @@
 > - `npm run test:contracts` → **VERIFY PASS，96 项 / 22.2s**（91 契约 / 5 组）
 > - `npm run verify` → **VERIFY PASS，110 项（本机 42.5s；高负载 132.5s 亦 PASS）**（主 typecheck + 91 契约 + 11 node 步骤 + parity 5 分片 + 浏览器 autotest 104 项）
 > - `npm run verify:quick` → **VERIFY PASS，14 项**（日常验收）
-> - `npm run verify:full` → **VERIFY PASS，116 项 / 198.1s**（delta 3000 步 + 双渲染冒烟 + 远景/奇观/11 视点/触屏全绿）
+> - `npm run verify:full` → **VERIFY PASS，117 项**（delta 3000 步 + 双渲染冒烟 + 远景/奇观/11 视点/触屏/模式按钮 10 视口全绿）
 > - `npm run test:all` → **TEST:ALL PASS**（104 用例逐进程兼容入口）
 > - `node tools/table_drift_check.mjs` → **TABLE DRIFT CHECK: OK**（2048 项 flags/LB/LE/EM 全一致）
 > - `node tools/save_roundtrip_test.mjs` → 全 PASS（含 R92 新行形状）
@@ -52,7 +52,7 @@
 1. **注册表**：本轮 12 个新方块 ID 1000-1011（双表空闲段实测，避开 256-267 的染料物品号段），全部整格 EXT_GRID；新物品 IT_TRIAL_KEY=1845 + 程序化像素图标。方块/物品撞号由 `redstone_ext` 契约守护。
 2. **内核表一致性**：`LEAVES_FAMILY` / `isLeavesBlock` 把「树叶透光衰减 1」从单一 LEAVES 扩到 7 种树叶；`LIGHT_BLOCK_IDS`、`LE`、`blocks.lightBlocks/lightExtra`、`tools/delta_test.mjs` 硬拷贝、`tools/table_drift_check.mjs` 的 2048 项断言同步（TABLE DRIFT CHECK: OK）。
 3. **存档**：新增 16/18/19/21 行形状，超长纯数字行仍被拒（旧回归守卫保留）；`save_roundtrip_test.mjs` 全 PASS。
-4. **快捷模式按钮**：HUD 右上角常驻「生存 · V / 创造 · V」按钮（鼠标未锁定/暂停/主菜单可点、游玩中按 V），触屏独立 `#tBtnMode`；`config._setCreative` 经 `__syncModeButton` 让 V / 按钮 / `/gamemode` / 读档 / demo 全部同步按钮文字与配色；未锁定时的 V 由 `mode_button.ts` 补齐（输入框聚焦跳过）。
+4. **快捷模式按钮 + 视口自适应**：HUD 常驻「生存 · V / 创造 · V」按钮（鼠标未锁定/暂停/主菜单可点、游玩中按 V），触屏独立 `#tBtnMode`；`config._setCreative` 经 `__syncModeButton` 让 V / 按钮 / `/gamemode` / 读档 / demo 全部同步按钮文字与配色；未锁定时的 V 由 `mode_button.ts` 补齐（输入框聚焦跳过）。按钮不写死像素：`layoutModeButton()` 按视口实测在「指南针/debug 下方右侧 → 左上角 → 快捷栏上方左/右」四个锚点中选第一个不冲突的，字号/内边距/最小宽度随 `min(vw,vh)` 缩放；硬约束是不出视口、不压住指南针/状态条/快捷栏/经验条/触屏按钮（状态条与快捷栏是 bottom 定位，按视口几何直接算，避免 ResizeObserver 只观察尺寸不观察位置的时序问题）；`resize` / `orientationchange` / `ResizeObserver(debug 等)` 触发重排；触屏下 HUD 按钮由 CSS 隐藏、只留 `#tBtnMode`。`test/mode_button_layout_audit.mjs` 在 10 组视口（1920×1080 → 320×240）逐一断言，已纳入 `verify:full`。
 5. **契约**：新增 7 个契约（wave19_beacon 76 / wave19_light 43 / wave19_polish 42 / wave19_ecology 23 / wave19_llama 32 / wave19_trial 30 / wave19_mode_button 17 checks），`test/contracts_manifest.mjs` 91 契约 / 5 组；所有旧契约的过期断言（图集 88/704、WG 38、刷怪笼 6 型、存档白名单、桩导出）逐项同步，无断言削弱。
 6. **浏览器用例**：`TEST:enchant` 改官方书架布局；`TEST:amethyst` 的「无晶洞区块 ext 恒空」断言升级为「连续两次 stampWorldgenExt 旁表快照一致」（生态后处理会写旁表，旧断言已过期）。
 7. **缓存/parity**：`WORLDGEN_VERSION 39` 使 ext 后处理改动对旧缓存失效；`genChunkData` 输出不变，parity 5 区域指纹全 PASS（基线仅改版本字段）。
@@ -83,5 +83,5 @@ node tools/build_wasm.mjs                # 改 mesher.rs 后重建 wasm
 ## 提交
 
 - 上一检查点：`2b00d6e`（R91 收口 + 忽略本地记忆目录）
-- 本轮实跑：`verify` 110 项（本机 42.5s；高负载 132.5s 亦 PASS）、`verify:full` 116 项 / 198.1s、`test:contracts` 96 项 / 22.2s、`verify:quick` 14 项，全部 PASS。
+- 本轮实跑：`verify` 110 项（本机 42.5s；高负载 132.5s 亦 PASS）、`verify:full` 117 项、`test:contracts` 96 项 / 22.2s、`verify:quick` 14 项，全部 PASS。
 - 本轮提交：见 `git log -1`（R92 全边界收口；91 契约 / 109 项 verify / 图集 16×45 = 720 槽 / WG 39）。

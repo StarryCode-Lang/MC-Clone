@@ -50,7 +50,8 @@ if (IS_TOUCH) {
     #tBtnSprint { left:max(42px, calc(env(safe-area-inset-left) + 42px)); bottom:max(246px, calc(env(safe-area-inset-bottom) + 228px)); min-width:62px; height:46px; }
     #tBtnInventory { right:max(72px, calc(env(safe-area-inset-right) + 72px)); top:max(14px, env(safe-area-inset-top)); }
     #tBtnPause { right:max(14px, env(safe-area-inset-right)); top:max(14px, env(safe-area-inset-top)); min-width:48px; width:48px; }
-    #tBtnMode { left:max(14px, env(safe-area-inset-left)); top:max(14px, env(safe-area-inset-top)); min-width:76px; height:46px; }
+    #tBtnMode { left:max(14px, env(safe-area-inset-left)); top:max(14px, env(safe-area-inset-top));
+      min-width:clamp(64px, 9vw, 88px); height:clamp(40px, 6vh, 50px); font-size:clamp(11px, 1.4vw, 13px); }
     #touchModalClose { position:fixed; right:max(14px, env(safe-area-inset-right)); top:max(14px, env(safe-area-inset-top));
       z-index:70; display:none; min-height:46px; padding:0 16px; border-radius:8px; border:2px solid #aaa;
       background:rgba(20,24,28,.92); color:white; font:700 14px inherit; touch-action:manipulation; }

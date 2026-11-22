@@ -472,6 +472,7 @@ if (isFull && !quick && !contractsOnly) {
     ['奇观审计', ['test/fantasy_audit.mjs']],
     ['奇观视角审计', ['test/fantasy_viewpoints_audit.mjs']],
     ['触屏审计', ['test/touch_audit.mjs']],
+    ['模式按钮响应式审计', ['test/mode_button_layout_audit.mjs']],
   ];
   for (const [label, args] of fullSteps) {
     if (failed) break; // 短路：主池已失败则不再消耗深层审计
