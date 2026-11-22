@@ -1113,6 +1113,884 @@ export const tileAvg: number[] = []; // average color per tile for particles
   // R52 末地承载块换装（blocks.ts 对 BLOCKS[STONE]/BLOCKS[TALL_GRASS] 的末地覆盖配套）：
   // 末地会话挖掘承载块（STONE=3 / TALL_GRASS=17）的粒子取色跟随末地石 / 紫颂植物贴图。
   if (END_WORLD) { tileAvg[3] = tileAvg[349]; tileAvg[TALL_GRASS] = tileAvg[351]; }
+  // —— R81 地质方块贴图（tiles 352-389，38 张；第0波扩容账本段 [352,704) 首批占用，
+  // 见 test/contracts/atlas_capacity.ts 账本追列与 docs/minecraft-alignment.md 槽位登记）——
+  // 352 深板岩：深灰横层理（官方 Deepslate #43434E 基色 + 层带明暗）
+  paintTile(352, (x, y, R) => {
+    const band = (y % 8 < 4) ? 1 : 0.88;
+    const n = (R() - 0.5) * 10;
+    return cl2([67 + band * 8, 67 + band * 8, 80 + band * 6], n);
+  });
+  // 353 深板岩圆石：圆石拼贴（tile 11 模式深灰化）
+  paintTile(353, (x, y, R) => {
+    const cell = hash2(x >> 2, y >> 2, 813) * 34 - 17;
+    const edge = (x % 4 === 0 || y % 4 === 0) ? -26 : 0;
+    const n = (R() - 0.5) * 12;
+    return cl2([76, 76, 88], cell + edge + n);
+  });
+  // 354 磨制深板岩：细密纹 + 边框（官方 Polished Deepslate 亮暗四分格）
+  paintTile(354, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (x === 0 || y === 0 || x === 15 || y === 15) return cl2([54, 54, 64], n);
+    const quad = ((x >> 3) + (y >> 3)) % 2 === 0 ? 6 : -4;
+    return cl2([74, 74, 86], quad + n);
+  });
+  // 355 深板岩砖：砖纹（两行错缝）
+  paintTile(355, (x, y, R) => {
+    const row = y >> 2;
+    const seam = (y % 4 === 3) || (x === ((row % 2 === 0) ? 7 : 3) % 16 && y % 4 !== 3) || (x === ((row % 2 === 0) ? 15 : 11) && y % 4 !== 3);
+    const n = (R() - 0.5) * 9;
+    return cl2(seam ? [48, 48, 58] : [82, 82, 94], n);
+  });
+  // 356 深板岩瓦：小方瓦纹（官方 Deepslate Tiles 2×2 细瓦）
+  paintTile(356, (x, y, R) => {
+    const seam = (x % 4 === 0 || y % 4 === 0) ? -30 : ((x % 2) ^ (y % 2)) === 0 ? 5 : 0;
+    const n = (R() - 0.5) * 8;
+    return cl2([80, 80, 92], seam + n);
+  });
+  // 357-364 深板岩矿 ×8：深板岩底 + 母矿色矿斑簇（对齐母矿 tile 色相）
+  {
+    const ORE_TILE_COLORS: ReadonlyArray<readonly [number, number, number]> = [
+      [42, 42, 46],    // 煤
+      [216, 175, 147], // 铁
+      [226, 162, 102], // 铜
+      [252, 238, 75],  // 金
+      [255, 44, 44],   // 红石
+      [38, 92, 208],   // 青金石
+      [98, 237, 228],  // 钻石
+      [23, 217, 191],  // 绿宝石
+    ];
+    for (let i = 0; i < 8; i++) {
+      const oc = ORE_TILE_COLORS[i]!;
+      paintTile(357 + i, (x, y, R) => {
+        const band = (y % 8 < 4) ? 1 : 0.9;
+        const n = (R() - 0.5) * 9;
+        const spot = hash2(x, y, 837 + i * 17) < 0.13;
+        if (spot) return cl2(oc, (R() - 0.5) * 14);
+        return cl2([70, 70, 82], n * band);
+      });
+    }
+  }
+  // 365 凝灰岩：灰褐斑驳层理（官方 Tuff #6D6356 近似）
+  paintTile(365, (x, y, R) => {
+    const n = (R() - 0.5) * 16;
+    const patch = hash2(x >> 1, y >> 1, 853) < 0.2 ? 10 : 0;
+    return cl2([112, 102, 88], n + patch);
+  });
+  // 366 方解石：白灰大理石纹（官方 Calcite #DFDFDC）
+  paintTile(366, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const vein = hash2(x >> 1, y >> 1, 859) < 0.16 ? -22 : 0;
+    return cl2([223, 223, 216], n + vein);
+  });
+  // 367 红沙：红橙微波纹（官方 Red Sand #B4683B 近似，tile 7 模式红化）
+  paintTile(367, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const wave = Math.sin(x * 0.9 + (y >> 2) * 2.1) * 7;
+    let c = [186, 106, 58]; if (R() < 0.08) c = [168, 94, 50];
+    return cl2([c[0] + wave, c[1] + wave, c[2] + wave], n);
+  });
+  // 368/369 红砂岩侧/顶：横条层理 / 平滑顶（tile 17/59 砂岩模式红化）
+  paintTile(368, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const band = (y % 6 < 2) ? -10 : 0;
+    return cl2([188, 106, 58], n + band);
+  });
+  paintTile(369, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const smooth = hash2(x >> 2, y >> 2, 863) < 0.2 ? -8 : 0;
+    return cl2([196, 114, 64], n + smooth);
+  });
+  // 370 平滑红砂岩：更平直（官方 Smooth Red Sandstone）
+  paintTile(370, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    return cl2([200, 118, 66], n);
+  });
+  // 371 砂土：泥土 + 灰石粒更多（官方 Coarse Dirt = dirt with gravel）
+  paintTile(371, (x, y, R) => {
+    const c = (vnoise(x * 0.45, y * 0.45, 12) + 1) / 2;
+    const t = [[134, 96, 67], [121, 86, 60], [146, 105, 74], [110, 78, 54]][Math.min(3, (c * 4) | 0)];
+    if (hash2(x, y, 867) < 0.14) return [150, 148, 146];
+    const n = (R() - 0.5) * 10;
+    return cl2(t, n);
+  });
+  // 372/373 灰化土顶/侧：橙棕腐殖顶（官方 Podzol）+ 侧土面顶部橙边
+  paintTile(372, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const patch = hash2(x >> 1, y >> 1, 871) < 0.18 ? 14 : 0;
+    return cl2([104, 62, 30], n + patch);
+  });
+  paintTile(373, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    if (y < 3 + ((x * 7 + 3) % 2)) return cl2([104, 62, 30], n);
+    let c = [134, 96, 67]; if (R() < 0.1) c = [110, 78, 52];
+    return cl2(c, n);
+  });
+  // 374/375 菌丝体顶/侧：紫灰菌丝顶（官方 Mycelium）+ 侧土面顶部紫灰边
+  paintTile(374, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const speck = hash2(x, y, 877) < 0.12 ? 18 : 0;
+    return cl2([122, 99, 133], n + speck);
+  });
+  paintTile(375, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    if (y < 3 + ((x * 5 + 1) % 2)) return cl2([122, 99, 133], n);
+    let c = [134, 96, 67]; if (R() < 0.1) c = [110, 78, 52];
+    return cl2(c, n);
+  });
+  // 376 缠根泥土：泥土 + 根须线（官方 Rooted Dirt）
+  paintTile(376, (x, y, R) => {
+    const c = (vnoise(x * 0.45, y * 0.45, 12) + 1) / 2;
+    const t = [[134, 96, 67], [121, 86, 60], [146, 105, 74], [110, 78, 54]][Math.min(3, (c * 4) | 0)];
+    const root = ((x * 3 + y * 7) % 11 === 0) || ((x * 7 - y * 5 + 80) % 13 === 0);
+    const n = (R() - 0.5) * 10;
+    if (root) return cl2([92, 64, 42], n * 0.6);
+    return cl2(t, n);
+  });
+  // 377/378 土径顶/侧：压实浅黄顶（官方 Dirt Path）+ 侧土面顶部浅黄边
+  paintTile(377, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const grain = hash2(x >> 1, y >> 1, 881) < 0.15 ? -10 : 0;
+    return cl2([151, 115, 73], n + grain);
+  });
+  paintTile(378, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    if (y < 4) return cl2([151, 115, 73], n);
+    let c = [134, 96, 67]; if (R() < 0.1) c = [110, 78, 52];
+    return cl2(c, n);
+  });
+  // 379 海晶石砖：青绿砖纹（官方 Prismarine Bricks #6B8C72 近似）
+  paintTile(379, (x, y, R) => {
+    const seam = (y % 4 === 3) || (x === ((y >> 2) % 2 === 0 ? 7 : 3));
+    const n = (R() - 0.5) * 12;
+    return cl2(seam ? [78, 104, 88] : [112, 146, 120], n);
+  });
+  // 380 暗海晶石：深青绿暗砖（官方 Dark Prismarine #32594D）
+  paintTile(380, (x, y, R) => {
+    const seam = (y % 4 === 3) || (x === ((y >> 2) % 2 === 0 ? 7 : 3));
+    const n = (R() - 0.5) * 10;
+    return cl2(seam ? [26, 46, 40] : [54, 94, 80], n);
+  });
+  // 381/382 骨块侧/顶：骨白竖纹 / 骨环顶（官方 Bone Block）
+  paintTile(381, (x, y, R) => {
+    const stripe = hash2(x, 0, 883) * 18 - 9;
+    const seam = x % 8 === 7 ? -20 : 0;
+    const n = (R() - 0.5) * 8;
+    return cl2([220, 216, 200], stripe + seam + n);
+  });
+  paintTile(382, (x, y, R) => {
+    const dx = x - 7.5, dy = y - 7.5;
+    const ring = Math.abs(Math.sin(Math.sqrt(dx * dx + dy * dy) * 1.6)) > 0.6 ? -18 : 0;
+    const n = (R() - 0.5) * 8;
+    return cl2([222, 218, 202], ring + n);
+  });
+  // 383-385 蛙明灯三色：赭红/苔绿/珍白（官方 Froglight 内亮外框微暗）
+  const frogTile = (i: number, c: readonly [number, number, number]) => paintTile(i, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    const frame = x === 0 || y === 0 || x === 15 || y === 15 ? 0.9 : 1;
+    const core = ((x - 8) ** 2 + (y - 8) ** 2 < 30) ? 1.08 : 1;
+    return cl2([c[0] * frame * core, c[1] * frame * core, c[2] * frame * core], n);
+  });
+  frogTile(383, [249, 223, 135]);
+  frogTile(384, [194, 233, 140]);
+  frogTile(385, [232, 221, 232]);
+  // 386/387 下界疣块/诡异疣块：暗红/青蓝疣粒（官方 Nether/Warped Wart Block）
+  paintTile(386, (x, y, R) => {
+    const n = (R() - 0.5) * 20;
+    const wart = hash2(x >> 1, y >> 1, 887) < 0.3 ? 22 : 0;
+    return cl2([140, 15, 30], n + wart);
+  });
+  paintTile(387, (x, y, R) => {
+    const n = (R() - 0.5) * 20;
+    const wart = hash2(x >> 1, y >> 1, 889) < 0.3 ? 22 : 0;
+    return cl2([24, 127, 120], n + wart);
+  });
+  // 388 菌光体：橙黄光斑同心（官方 Shroomlight）
+  paintTile(388, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const dx = x - 7.5, dy = y - 7.5;
+    const glow = 1 + 0.16 * Math.cos(Math.sqrt(dx * dx + dy * dy) * 1.4);
+    return cl2([249 * glow, 165 * glow, 92 * glow], n);
+  });
+  // 389 黑石：深黑石质（官方 Blackstone #2B2528 + 碎斑）
+  paintTile(389, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const speck = hash2(x >> 1, y >> 1, 893) < 0.16 ? 12 : 0;
+    return cl2([43, 37, 40], n + speck);
+  });
+
+  /* —— R82（第4波）染色装饰与木族批量贴图（tiles 390-487，98 张；第0波账本段 [352,704)
+   * 第二批占用，见 test/contracts/atlas_capacity.ts 账本追列基线 488）——
+   * 染色玻璃板/旗帜/床零新槽（玻璃板 tile=221+色序、旗帜/床侧复用羊毛段，见 blocks.ts R82 段）。 */
+
+  // 390-405 混凝土 16 色：官方色值（/w/Dyed_items 色表）压暗平滑面 + 细颗粒
+  // 406-421 混凝土粉末 16 色：同色系沙砾感（粗颗粒 + 明暗斑）
+  {
+    const DYE_RGB: ReadonlyArray<readonly [number, number, number]> = [
+      [233, 236, 236], [240, 118, 19], [189, 68, 179], [58, 175, 217], [248, 198, 39], [112, 185, 25],
+      [237, 141, 172], [62, 68, 71], [142, 142, 134], [21, 140, 145], [121, 42, 172], [53, 57, 157],
+      [114, 71, 40], [84, 109, 27], [161, 39, 34], [20, 21, 25],
+    ];
+    for (let i = 0; i < 16; i++) {
+      const c = DYE_RGB[i]!;
+      paintTile(390 + i, (x, y, R) => {
+        const n = (R() - 0.5) * 9;
+        const pit = hash2(x >> 1, y >> 1, 901 + i * 7) < 0.1 ? -14 : 0;
+        return cl2([c[0] * 0.92, c[1] * 0.92, c[2] * 0.92], n + pit); // 混凝土比染料略哑
+      });
+      paintTile(406 + i, (x, y, R) => {
+        const n = (R() - 0.5) * 22;
+        const grain = hash2(x, y, 941 + i * 7) < 0.24 ? (hash2(x, y, 953 + i * 7) < 0.5 ? 18 : -20) : 0;
+        return cl2([c[0] * 0.96, c[1] * 0.96, c[2] * 0.96], n + grain);
+      });
+    }
+  }
+
+  // 422-445 六木材族 ×4（原木侧/原木顶/木板/去皮侧）：竖树皮纹 / 年轮 / 横板缝 / 平滑竖纹
+  // 446 橡木去皮侧 / 447 樱木去皮侧（既有两族补剥皮态）
+  {
+    const WOOD_PAL: ReadonlyArray<{ bark: [number, number, number]; top: [number, number, number]; plank: [number, number, number] }> = [
+      { bark: [58, 38, 24], top: [100, 80, 50], plank: [114, 84, 54] },   // 云杉
+      { bark: [214, 212, 196], top: [192, 180, 140], plank: [192, 175, 122] }, // 白桦（树皮带深色横斑）
+      { bark: [84, 66, 42], top: [150, 120, 90], plank: [160, 115, 80] }, // 丛林
+      { bark: [90, 60, 36], top: [168, 110, 70], plank: [168, 90, 50] },  // 金合欢
+      { bark: [56, 42, 26], top: [110, 86, 54], plank: [66, 43, 20] },    // 深色橡木
+      { bark: [86, 48, 32], top: [150, 90, 60], plank: [118, 54, 48] },   // 红树
+    ];
+    for (let f = 0; f < 6; f++) {
+      const p = WOOD_PAL[f]!;
+      const base = 422 + f * 4;
+      paintTile(base, (x, y, R) => { // 原木侧：竖树皮沟纹
+        const n = (R() - 0.5) * 10;
+        const seam = (x % 5 === 0 && hash2(x, y >> 2, 971 + f * 3) < 0.6) ? -16 : 0;
+        const knot = hash2(x >> 1, y >> 1, 981 + f * 3) < 0.05 ? 10 : 0;
+        return cl2(p.bark, n + seam + knot);
+      });
+      paintTile(base + 1, (x, y, R) => { // 原木顶：年轮
+        const dx = x - 7.5, dy = y - 7.5;
+        const ring = Math.abs(Math.sin(Math.sqrt(dx * dx + dy * dy) * 1.7)) > 0.55 ? -16 : 0;
+        const n = (R() - 0.5) * 8;
+        return cl2(p.top, ring + n);
+      });
+      paintTile(base + 2, (x, y, R) => { // 木板：横板缝错缝
+        const row = y >> 2;
+        const seam = (y % 4 === 3) || (x === ((row % 2 === 0) ? 7 : 3) % 16 && y % 4 !== 3) ? -18 : 0;
+        const n = (R() - 0.5) * 9;
+        return cl2(p.plank, seam + n);
+      });
+      paintTile(base + 3, (x, y, R) => { // 去皮原木侧：平滑竖木纹（比树皮亮）
+        const n = (R() - 0.5) * 8;
+        const grain = (x % 6 === 2 && (y + x) % 7 < 3) ? -9 : 0;
+        const light = 1.12;
+        return cl2([p.plank[0] * light, p.plank[1] * light, p.plank[2] * light], n + grain);
+      });
+    }
+    paintTile(446, (x, y, R) => { // 橡木去皮侧：橡木板色偏亮平滑
+      const n = (R() - 0.5) * 8;
+      const grain = (x % 6 === 2 && (y + x) % 7 < 3) ? -9 : 0;
+      return cl2([146, 116, 72], n + grain);
+    });
+    paintTile(447, (x, y, R) => { // 樱木去皮侧：樱木粉棕平滑（CHERRY_LOG 深红棕 → 去皮浅粉棕）
+      const n = (R() - 0.5) * 8;
+      const grain = (x % 6 === 2 && (y + x) % 7 < 3) ? -9 : 0;
+      return cl2([188, 116, 124], n + grain);
+    });
+  }
+
+  // 448-463 染色蜡烛 16 色：蜡身竖纹 + 蜡泪顶面（u8 CANDLE tile 24 模式按染料色着色）
+  {
+    const DYE_RGB2: ReadonlyArray<readonly [number, number, number]> = [
+      [233, 236, 236], [240, 118, 19], [189, 68, 179], [58, 175, 217], [248, 198, 39], [112, 185, 25],
+      [237, 141, 172], [62, 68, 71], [142, 142, 134], [21, 140, 145], [121, 42, 172], [53, 57, 157],
+      [114, 71, 40], [84, 109, 27], [161, 39, 34], [20, 21, 25],
+    ];
+    for (let i = 0; i < 16; i++) {
+      const c = DYE_RGB2[i]!;
+      paintTile(448 + i, (x, y, R) => {
+        const n = (R() - 0.5) * 8;
+        const drip = y < 3 ? 1.12 : 1; // 蜡泪顶面提亮
+        const wick = x === 8 && y < 2 ? -60 : 0; // 烛芯暗痕
+        return cl2([c[0] * drip, c[1] * drip, c[2] * drip], n + wick);
+      });
+    }
+  }
+
+  // 464-468 珊瑚块 5 型（活）：官方珊瑚色 + 珊瑚虫瘤状凸斑
+  // 469-473 珊瑚株 5 型（活）：枝杈状纹理（十字面/扇共用）
+  // 474-478 失活珊瑚块 5 型：灰化版本（官方失活一律灰色）
+  // 479-483 失活珊瑚株 5 型：灰化枝杈
+  {
+    const CORAL_PAL: ReadonlyArray<readonly [number, number, number]> = [
+      [50, 100, 165], [200, 100, 150], [145, 80, 185], [195, 45, 45], [220, 190, 75],
+    ];
+    for (let i = 0; i < 5; i++) {
+      const c = CORAL_PAL[i]!;
+      paintTile(464 + i, (x, y, R) => { // 活块：瘤状珊瑚虫
+        const n = (R() - 0.5) * 14;
+        const polyp = hash2(x >> 1, y >> 1, 991 + i * 5) < 0.3 ? 22 : 0;
+        return cl2(c, n + polyp);
+      });
+      paintTile(469 + i, (x, y, R) => { // 活株：枝杈（暗背景 + 亮枝）
+        const n = (R() - 0.5) * 10;
+        const branch = (x * 5 + y * 3 + (hash2(x, y, 1001 + i * 5) * 4 | 0)) % 8 < 3;
+        if (branch) return cl2([c[0] * 1.1, c[1] * 1.1, c[2] * 1.1], n);
+        return cl2([c[0] * 0.62, c[1] * 0.62, c[2] * 0.62], n);
+      });
+      const g = 150; // 失活灰
+      paintTile(474 + i, (x, y, R) => {
+        const n = (R() - 0.5) * 14;
+        const polyp = hash2(x >> 1, y >> 1, 1011 + i * 5) < 0.3 ? 16 : 0;
+        return cl2([g, g, g], n + polyp);
+      });
+      paintTile(479 + i, (x, y, R) => {
+        const n = (R() - 0.5) * 10;
+        const branch = (x * 5 + y * 3 + (hash2(x, y, 1021 + i * 5) * 4 | 0)) % 8 < 3;
+        if (branch) return cl2([168, 168, 168], n);
+        return cl2([118, 118, 118], n);
+      });
+    }
+  }
+
+  // 484/485 海绵 / 湿海绵：官方 Sponge 黄多孔 / 湿海绵暗黄棕 + 孔洞
+  paintTile(484, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const hole = hash2(x >> 1, y >> 1, 1031) < 0.18 ? -46 : 0;
+    return cl2([196, 178, 74], n + hole);
+  });
+  paintTile(485, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const hole = hash2(x >> 1, y >> 1, 1037) < 0.18 ? -40 : 0;
+    return cl2([142, 122, 60], n + hole);
+  });
+
+  // 486 雕刻南瓜正面：南瓜橙 + 深色鬼脸雕痕（tile 44 南瓜皮色底）
+  paintTile(486, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const rib = x % 4 === 0 ? -10 : 0;
+    const eye = ((y >= 4 && y <= 6) && ((x >= 3 && x <= 6) || (x >= 9 && x <= 12)))
+      || (y >= 9 && y <= 12 && x >= 4 && x <= 11 && !(y === 9 && (x === 5 || x === 10)) && !(y >= 11 && x >= 6 && x <= 9));
+    if (eye) return cl2([64, 40, 12], n);
+    return cl2([204, 122, 34], n + rib);
+  });
+  // 487 南瓜灯正面：暗南瓜底 + 发光黄脸（官方 Jack o'Lantern 亮度 15 的外观语义）
+  paintTile(487, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const rib = x % 4 === 0 ? -8 : 0;
+    const eye = ((y >= 4 && y <= 6) && ((x >= 3 && x <= 6) || (x >= 9 && x <= 12)))
+      || (y >= 9 && y <= 12 && x >= 4 && x <= 11 && !(y === 9 && (x === 5 || x === 10)) && !(y >= 11 && x >= 6 && x <= 9));
+    if (eye) return cl2([255, 214, 92], n + 10);
+    return cl2([112, 66, 18], n + rib);
+  });
+
+  // —— 第6波 潮涌核心（tile 488；图集账本 [488,704) 首槽，见 atlas_capacity 追列）——
+  // 官方 Conduit：海晶石青绿壳 + 中央海之心橙黄眼。16×16 内做「外框深青 + 四角开口 + 中心眼」，
+  // 四面对称（潮涌核心无朝向语义；激活态由 conduit_rules 运行时判定，贴图不区分开关）。
+  paintTile(488, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const dx = x - 7.5, dy = y - 7.5;
+    const r2 = dx * dx + dy * dy;
+    if (x === 0 || y === 0 || x === 15 || y === 15) return cl2([36, 74, 74], n);
+    const notch = (x >= 6 && x <= 9) || (y >= 6 && y <= 9);
+    if (r2 <= 6.25) return cl2([238, 176, 58], n + 12); // 中心眼（海之心橙黄）
+    if (r2 <= 16) return cl2([84, 140, 132], n + 6);
+    if (notch) return cl2([54, 104, 98], n);
+    return cl2([64, 118, 110], n);
+  });
+
+
+  // —— R85（第7波）农业作物与食物合成链（tiles 489-507，19 张；账本基线 508）——
+  // 489/490 红/棕蘑菇（十字面植物，透明背景）
+  for (const [tile, cap, spot] of [[489, [176, 48, 40], [232, 220, 200]], [490, [138, 96, 64], [210, 190, 150]]] as const) {
+    paintTile(tile, (x, y, R) => {
+      const n = (R() - 0.5) * 16;
+      const inCap = y >= 2 && y <= 7 && x >= 3 && x <= 12 && !(y === 2 && (x < 5 || x > 10));
+      const inStem = x >= 6 && x <= 9 && y >= 8 && y <= 14;
+      if (!inCap && !inStem) return [0, 0, 0, 0];
+      if (inCap && hash2(x, y, 2101 + tile) < 0.18) return [spot[0] + n, spot[1] + n, spot[2] + n, 255];
+      const c = inCap ? cap : [222, 210, 186];
+      return [cl(c[0], n), cl(c[1], n), cl(c[2], n), 255];
+    });
+  }
+  // 491 蘑菇柄（米白竖纹）
+  paintTile(491, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const line = x === 4 || x === 8 || x === 12 ? -12 : 0;
+    return cl2([214, 202, 176], n + line);
+  });
+  // 492/493 红/棕蘑菇块（菌盖色 + 浅色斑点，六面同 tile）
+  paintTile(492, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    return hash2(x >> 1, y >> 1, 2111) < 0.16 ? cl2([232, 220, 200], n) : cl2([176, 48, 40], n);
+  });
+  paintTile(493, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    return hash2(x >> 1, y >> 1, 2117) < 0.16 ? cl2([210, 190, 150], n) : cl2([138, 96, 64], n);
+  });
+  // 494 海带（透明背景 + 波浪绿带）
+  paintTile(494, (x, y, R) => {
+    const off = Math.round(Math.sin(y * 0.8) * 1.5);
+    if (x < 6 + off || x > 9 + off) return [0, 0, 0, 0];
+    const n = (R() - 0.5) * 14;
+    return cl2(y % 5 === 0 ? [42, 90, 34] : [62, 122, 48], n);
+  });
+  // 495-497 可可果 age 0/1/2（小→大，绿黄→橙→棕）
+  const COCOA_COLORS: ReadonlyArray<readonly [number, number, number]> = [[118, 150, 60], [212, 132, 42], [138, 74, 32]];
+  for (let age = 0; age < 3; age++) {
+    const col = COCOA_COLORS[age]!;
+    paintTile(495 + age, (x, y, R) => {
+      const n = (R() - 0.5) * 14;
+      const w = 2 + age;
+      if (y < 3 || y > 13 || x < 8 - w || x > 7 + w) return [0, 0, 0, 8];
+      const ridge = (x + age) % 3 === 0 ? -14 : 0;
+      return cl2(col, n + ridge);
+    });
+  }
+  // 498 竹竿（透明背景 + 节环）/ 499 竹笋
+  paintTile(498, (x, y, R) => {
+    if (x < 6 || x > 9) return [0, 0, 0, 0];
+    const n = (R() - 0.5) * 12;
+    if (y % 6 === 0) return cl2([84, 112, 42], n - 8);
+    return cl2([122, 154, 58], n);
+  });
+  paintTile(499, (x, y, R) => {
+    if (y > 11 || x < 4 || x > 11) return [0, 0, 0, 0];
+    const n = (R() - 0.5) * 12;
+    return cl2(y > 8 ? [92, 118, 44] : [150, 176, 90], n);
+  });
+  // 500/501 脚手架侧/顶（竹架 + 横杆）
+  paintTile(500, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const post = x <= 2 || x >= 13 || y <= 2 || y >= 13;
+    const brace = Math.abs(x - y) <= 1 || Math.abs(x + y - 15) <= 1;
+    return post || brace ? cl2([168, 148, 92], n) : [0, 0, 0, 0];
+  });
+  paintTile(501, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const grid = x % 5 <= 1 || y % 5 <= 1 || x === 15 || y === 15;
+    return grid ? cl2([178, 158, 100], n) : [0, 0, 0, 0];
+  });
+  // 502/503 蛋糕顶/侧（奶油白 + 顶面红点；侧面蛋糕层）
+  paintTile(502, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (hash2(x, y, 2131) < 0.12) return cl2([220, 60, 60], n);
+    return cl2([240, 234, 216], n);
+  });
+  paintTile(503, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (y < 4) return cl2([240, 234, 216], n);
+    if (y === 4 || y === 9) return cl2([208, 178, 138], n);
+    return cl2([232, 206, 168], n);
+  });
+  // 504/505 洞穴藤蔓（有/无发光浆果，透明背景）
+  paintTile(504, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const vine = x >= 7 && x <= 8;
+    const berry = (x - 5) * (x - 5) + (y - 6) * (y - 6) <= 3 || (x - 10) * (x - 10) + (y - 11) * (y - 11) <= 3;
+    if (berry) return cl2([232, 161, 58], n + 12);
+    if (vine) return cl2([86, 120, 52], n);
+    return [0, 0, 0, 0];
+  });
+  paintTile(505, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const vine = (x >= 7 && x <= 8) || (y > 3 && y < 12 && (x === 6 || x === 9));
+    return vine ? cl2([86, 120, 52], n) : [0, 0, 0, 0];
+  });
+  // 506/507 堆肥桶侧/顶（木桶 + 深色堆肥）
+  paintTile(506, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    if (x % 5 === 0) return cl2([96, 68, 38], n);
+    if (y < 2 || y > 13) return cl2([112, 80, 44], n);
+    return cl2([150, 112, 64], n);
+  });
+  paintTile(507, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const rim = x < 2 || x > 13 || y < 2 || y > 13;
+    return rim ? cl2([112, 80, 44], n) : cl2([68, 54, 32], n + (hash2(x, y, 2143) < 0.2 ? -12 : 0));
+  });
+
+  /* —— 第9波（2026-11-21）火把花/瓶子草（tiles 508/509，2 张；账本基线 508 → 510）——
+   * 十字面植物：透明底 + 茎/花冠像素（官方 Torchflower 橙红火把花 / Pitcher Plant 青绿瓶状）。 */
+  paintTile(508, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const stem = x >= 7 && x <= 8 && y >= 6 && y <= 14;
+    const leaf = (y === 11 && (x === 5 || x === 6 || x === 9 || x === 10));
+    const petal = (y >= 2 && y <= 6) && ((x - 7.5) ** 2 + (y - 4) ** 2 < 12);
+    if (stem) return cl2([74, 118, 54], n);
+    if (leaf) return cl2([96, 146, 62], n);
+    if (petal) {
+      const core = (x - 7.5) ** 2 + (y - 4) ** 2 < 2.5;
+      return cl2(core ? [255, 232, 150] : [240, 146, 42], n);
+    }
+    return [0, 0, 0, 0];
+  });
+  paintTile(509, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const stem = x >= 7 && x <= 8 && y >= 12 && y <= 15;
+    const body = (y >= 5 && y <= 12) && Math.abs(x - 7.5) <= (y <= 7 ? 2 : 3);
+    const lip = y === 5 && x >= 5 && x <= 10;
+    if (stem) return cl2([62, 106, 58], n);
+    if (body) return cl2(lip ? [140, 206, 196] : [90, 168, 160], n + (x < 7 ? 8 : -6));
+    if (y === 2 && x >= 6 && x <= 9) return cl2([110, 190, 118], n); // 顶部叶片
+    return [0, 0, 0, 0];
+  });
+
+  /* —— 第15波（2026-11-21）交互方块与生长系（tiles 510-528，19 张；占用 [510,600) 空闲区
+   * 的低段，账本追列 [510, 528]，基线仍为 704）——
+   *   510 梯子 / 511 告示牌 / 512 悬挂牌 / 513-514 木桶侧·顶 / 515-517 高炉前·侧·顶
+   *   518-519 切石机顶·侧 / 520-521 制箭台顶·侧 / 522 紫水晶母岩 / 523-526 芽小·中·大·簇
+   *   527 滴水石块 / 528 石锥。上半台阶复用底台阶 tile。 */
+  paintTile(510, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const rail = x === 2 || x === 3 || x === 12 || x === 13;
+    const rung = (y === 3 || y === 7 || y === 11) && x >= 2 && x <= 13;
+    if (rail || rung) return cl2([156, 112, 60], n);
+    return [0, 0, 0, 0];
+  });
+  paintTile(511, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (x < 2 || x > 13 || y < 2 || y > 13) return cl2([112, 78, 40], n);
+    if (y === 5 || y === 9) return cl2([186, 146, 88], n);
+    return cl2([202, 166, 106], n + (hash2(x, y, 2301) < 0.12 ? -10 : 0));
+  });
+  paintTile(512, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (y < 3) return cl2([92, 92, 96], n); // 吊链横梁
+    if (x < 2 || x > 13 || y < 4 || y > 14) return cl2([118, 82, 44], n);
+    return cl2([164, 126, 76], n + (y === 8 ? -12 : 0));
+  });
+  paintTile(513, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (y === 2 || y === 3 || y === 12 || y === 13) return cl2([108, 108, 112], n); // 铁箍
+    if (x % 4 === 0) return cl2([94, 64, 34], n);
+    return cl2([148, 108, 62], n);
+  });
+  paintTile(514, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    const rim = x < 2 || x > 13 || y < 2 || y > 13;
+    if (rim) return cl2([108, 108, 112], n);
+    if (x % 4 === 0 || y % 4 === 0) return cl2([104, 72, 38], n);
+    return cl2([162, 120, 70], n);
+  });
+  paintTile(515, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (x < 2 || x > 13 || y < 2 || y > 13) return cl2([86, 86, 90], n);
+    if (y >= 9 && y <= 10 && x >= 5 && x <= 10) return cl2([255, 154, 52], n + 16); // 炉口
+    if (x >= 6 && x <= 9 && y >= 3 && y <= 7) return cl2([54, 54, 58], n);
+    return cl2([118, 112, 108], n);
+  });
+  paintTile(516, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (x % 6 === 0 || y % 6 === 0) return cl2([92, 88, 86], n);
+    return cl2([126, 120, 116], n);
+  });
+  paintTile(517, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    const vent = x >= 6 && x <= 9 && y >= 6 && y <= 9;
+    return vent ? cl2([72, 72, 76], n) : cl2([132, 126, 122], n);
+  });
+  paintTile(518, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (x < 2 || x > 13 || y < 2 || y > 13) return cl2([96, 96, 100], n);
+    if (y >= 7 && y <= 8 && x >= 3 && x <= 12) return cl2([174, 174, 178], n + 10); // 锯槽
+    return cl2([138, 136, 132], n);
+  });
+  paintTile(519, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (y >= 2 && y <= 3) return cl2([174, 174, 178], n); // 铁台面
+    if (x % 5 === 0) return cl2([104, 102, 98], n);
+    return cl2([134, 132, 128], n);
+  });
+  paintTile(520, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (x % 4 === 0 || y % 4 === 0) return cl2([118, 84, 44], n);
+    if ((x + y) % 7 === 0) return cl2([198, 198, 202], n); // 燧石箭头
+    return cl2([182, 146, 88], n);
+  });
+  paintTile(521, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (y === 3 || y === 12) return cl2([118, 84, 44], n);
+    if (x >= 7 && x <= 8 && y >= 4 && y <= 11) return cl2([218, 218, 222], n); // 羽毛/箭杆
+    return cl2([174, 138, 84], n);
+  });
+  paintTile(522, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    if (hash2(x, y, 2311) < 0.2) return cl2([196, 146, 236], n + 20);
+    return cl2([132, 86, 178], n);
+  });
+  const AME_TILES: ReadonlyArray<readonly [number, number, number]> = [
+    [166, 116, 204], [184, 136, 222], [202, 158, 236], [228, 196, 248],
+  ];
+  for (let st = 0; st < 4; st++) {
+    const [cr, cg, cb] = AME_TILES[st]!;
+    paintTile(523 + st, (x, y, R) => {
+      const n = (R() - 0.5) * 12;
+      const facet = (x + y + st * 3) % 5 === 0 || (x - y + 8) % 7 === 0;
+      return cl2(facet ? [cl(cr, 18), cl(cg, 18), cl(cb, 18)] : [cr, cg, cb], n);
+    });
+  }
+  paintTile(527, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const streak = x === 4 || x === 5 || x === 11;
+    return cl2(streak ? [154, 130, 104] : [172, 148, 120], n + (hash2(x, y, 2321) < 0.18 ? -12 : 0));
+  });
+  paintTile(528, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const shine = x >= 7 && x <= 9;
+    return cl2(shine ? [196, 172, 142] : [164, 140, 112], n);
+  });
+
+  // —— 第13波 红石基础件（tiles 600-608，9 张；账本基线 609）——
+  // 600/601/602 木·铁·铜活板门：横向板缝 + 金属铆钉/铜绿斑
+  paintTile(600, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    if (x < 1 || x > 14 || y < 1 || y > 14) return cl2([96, 66, 38], n);
+    if (y % 5 === 0) return cl2([112, 78, 44], n - 8);
+    return cl2([150, 110, 64], n);
+  });
+  paintTile(601, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (x < 1 || x > 14 || y < 1 || y > 14) return cl2([112, 112, 116], n);
+    if ((x === 3 || x === 12) && (y === 3 || y === 12)) return cl2([196, 196, 200], n + 20);
+    if (y === 7 || y === 8) return cl2([136, 136, 140], n - 6);
+    return cl2([158, 158, 162], n);
+  });
+  paintTile(602, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    if (x < 1 || x > 14 || y < 1 || y > 14) return cl2([104, 62, 38], n);
+    const patina = hash2(x, y, 2311) < 0.12;
+    if (patina) return cl2([74, 138, 116], n);
+    if (y % 5 === 0) return cl2([148, 88, 52], n - 8);
+    return cl2([196, 116, 70], n);
+  });
+  // 603 橡木栅栏（柱/横杆共用）：竖木纹 + 深色边
+  paintTile(603, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const grain = x % 4 === 1 ? -14 : 0;
+    return cl2(x < 1 || x > 14 ? [92, 64, 36] : [148, 108, 62], n + grain);
+  });
+  // 604 下界砖栅栏：深红砖块 + 暗缝
+  paintTile(604, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const row = y >> 3, off = row % 2 === 0 ? 0 : 4;
+    if (y % 8 === 7 || (x + off) % 8 === 7) return cl2([52, 24, 24], n);
+    return cl2([92, 40, 38], n);
+  });
+  // 605 钟：金色钟体轮廓（几何为多盒，贴图提供金属明暗）
+  paintTile(605, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const dx = x - 7.5, dy = y - 8;
+    const d = Math.sqrt(dx * dx + dy * dy * 0.7);
+    if (d < 3) return cl2([96, 70, 20], n);
+    if (d < 5.5) return cl2([214, 168, 52], n + 8);
+    return cl2([242, 206, 92], n);
+  });
+  // 606/607 避雷针关/开：铜杆竖纹（开态提亮 + 白热顶端）
+  paintTile(606, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    if (x < 6 || x > 9) return cl2([116, 72, 44], n);
+    return cl2(y < 2 ? [226, 146, 82] : [168, 100, 58], n);
+  });
+  paintTile(607, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    if (x < 6 || x > 9) return cl2([150, 94, 54], n);
+    return cl2(y < 3 ? [255, 250, 220] : [242, 176, 90], n + 10);
+  });
+  // 608 激活铁轨：深灰底 + 橙黄双轨 + 中央红 T 形激活条
+  paintTile(608, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    if (x === 3 || x === 12) return cl2([214, 142, 42], n + 8);
+    if (y === 7 || y === 8) return cl2([196, 62, 32], n + 4);
+    return cl2([86, 86, 90], n);
+  });
+
+  /* —— 第14波（2026-11-21）铜族 / 讲台 / 垂滴叶 / 合成器 + 红石线连接形状 ——
+   * 账本 [609, 702]（见 test/contracts/atlas_capacity.ts 第14波追列；基线 609 → 703）：
+   *   609-688 红石线形状 5 亮度档 × 16 邻接掩码（透明底 + 2px 走线，alphaTest 裁掉空像素）
+   *   689-692 铜四阶段实心面 / 693-696 铜格栅 / 697-698 讲台（木面/书页）
+   *   699-700 垂滴叶（叶面/茎）/ 701-702 合成器（顶面网格/侧面） */
+  // 红石线连接形状：mask bit0=+x 1=-x 2=+z 3=-z；band 0 = 无电（level 0），1-4 = 1-4/5-8/9-12/13-15
+  const WIRE_BAND_RGB: ReadonlyArray<readonly [number, number, number]> = [
+    [92, 10, 8], [132, 22, 14], [174, 32, 18], [214, 46, 26], [255, 66, 42],
+  ];
+  for (let band = 0; band < 5; band++) {
+    const [cr, cg, cb] = WIRE_BAND_RGB[band]!;
+    for (let mask = 0; mask < 16; mask++) {
+      paintTile(609 + band * 16 + mask, (x, y, R) => {
+        const n = (R() - 0.5) * 16;
+        const armE = (mask & 1) !== 0 && x >= 8 && y >= 7 && y <= 8;
+        const armW = (mask & 2) !== 0 && x <= 7 && y >= 7 && y <= 8;
+        const armS = (mask & 4) !== 0 && y >= 8 && x >= 7 && x <= 8;
+        const armN = (mask & 8) !== 0 && y <= 7 && x >= 7 && x <= 8;
+        const center = x >= 6 && x <= 9 && y >= 6 && y <= 9;
+        if (!(armE || armW || armS || armN || center)) return [0, 0, 0, 0];
+        const core = center && x >= 7 && x <= 8 && y >= 7 && y <= 8;
+        return cl2([cl(cr, core ? 18 : 0), cl(cg, core ? 10 : 0), cl(cb, core ? 8 : 0)], n);
+      });
+    }
+  }
+  // 铜四阶段实心面（块/切制/楼梯/台阶/墙/灯/门共用换装；板缝 + 边缘暗化 + 高龄铜绿斑）
+  const COPPER_STAGE_RGB: ReadonlyArray<readonly [number, number, number]> = [
+    [196, 116, 70], [206, 148, 112], [128, 168, 140], [94, 158, 122],
+  ];
+  for (let s = 0; s < 4; s++) {
+    const [br, bg, bb] = COPPER_STAGE_RGB[s]!;
+    paintTile(689 + s, (x, y, R) => {
+      const n = (R() - 0.5) * 14;
+      const edge = x < 1 || x > 14 || y < 1 || y > 14;
+      const seam = x === 7 || y === 7;
+      if (s >= 2 && hash2(x, y, 2401 + s) < 0.18) return cl2([72, 138, 112], n); // 铜绿斑
+      return cl2(edge ? [cl(br, -40), cl(bg, -30), cl(bb, -24)] : seam ? [cl(br, -18), cl(bg, -14), cl(bb, -10)] : [br, bg, bb], n);
+    });
+    // 铜格栅：孔洞网格（整格不透明近似——孔用暗色而非透明，避免引入透明通道）
+    paintTile(693 + s, (x, y, R) => {
+      const n = (R() - 0.5) * 12;
+      const hole = (x % 5 === 2 || x % 5 === 3) && (y % 5 === 2 || y % 5 === 3);
+      const edge = x < 1 || x > 14 || y < 1 || y > 14;
+      if (hole) return cl2([34, 28, 24], n);
+      return cl2(edge ? [cl(br, -44), cl(bg, -34), cl(bb, -26)] : [cl(br, -6), cl(bg, -4), cl(bb, -2)], n);
+    });
+  }
+  // 697 讲台木面（底座/柱；书页几何由 redstone_ext 出盒）
+  paintTile(697, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const edge = x < 1 || x > 14 || y < 1 || y > 14;
+    const grain = x % 5 === 1 ? -12 : 0;
+    return cl2(edge ? [86, 58, 32] : [146, 104, 60], n + grain);
+  });
+  // 698 讲台书页：米白纸 + 横向字行
+  paintTile(698, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if (y >= 2 && y <= 13 && (y % 3 === 0) && x >= 3 && x <= 12) return cl2([128, 118, 100], n);
+    return cl2([232, 224, 200], n);
+  });
+  // 699 大型垂滴叶叶面：亮绿 + 主脉/侧脉
+  paintTile(699, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    if (Math.abs(x - 7.5) < 1) return cl2([96, 156, 66], n + 6);
+    if ((x + y) % 6 === 0) return cl2([112, 174, 78], n + 4);
+    return cl2([128, 190, 88], n);
+  });
+  // 700 垂滴叶茎：深绿竖纹
+  paintTile(700, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    if (x < 4 || x > 11) return cl2([58, 96, 44], n);
+    return cl2([86, 136, 62], n + (x % 3 === 0 ? -6 : 4));
+  });
+  // 701 合成器顶面：暗铁底 + 3×3 凹格
+  paintTile(701, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    const grid = x % 5 === 0 || y % 5 === 0;
+    return cl2(grid ? [66, 62, 58] : [118, 112, 104], n);
+  });
+  // 702 合成器侧面：深灰铁身 + 铆钉/输出口
+  paintTile(702, (x, y, R) => {
+    const n = (R() - 0.5) * 8;
+    if ((x === 3 || x === 12) && (y === 3 || y === 12)) return cl2([176, 172, 164], n + 12);
+    if (y >= 7 && y <= 8 && x >= 6 && x <= 9) return cl2([58, 54, 50], n);
+    return cl2([132, 126, 118], n);
+  });
+  // 703 R83 灵魂火（灵魂火把/灵魂火共用）：青蓝火焰 + 暗底（第0波最后一槽，账本基线抬到 704）
+  paintTile(703, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const cx = Math.abs(x - 7.5);
+    const cy = (y - 2) / 12;
+    const half = cy < 0.25 ? 1.2 : cy < 0.6 ? 2.4 : cy < 0.85 ? 3.2 : 2.0;
+    if (y >= 2 && y <= 13 && cx < half) {
+      const core = cx < 1.1;
+      return cl2(core ? [206, 250, 255] : [74, 190, 232], n + (core ? 12 : 4));
+    }
+    return cl2([18, 28, 44], n);
+  });
+
+  /* —— 第12波（2026-11-21）末地深化：末地烛 / 末影箱 / 紫颂花 ——
+   * 账本 [597, 599]（第0波扩容后的空闲槽 [510, 600) 内取号；见 test/contracts/atlas_capacity.ts
+   * 第12波追列；ATLAS_ROWS 不动、不复用他族槽位）：
+   *   597 末地烛：透明底 + 纵向白杆（十字面渲染；alphaTest 裁掉空气像素）
+   *   598 末影箱：黑曜石底 + 紫色眼睛/镶边（整格不透明）
+   *   599 紫颂花：紫红花瓣 + 浅色花心（十字面） */
+  paintTile(597, (x, y, R) => {
+    const n = (R() - 0.5) * 10;
+    const cx = Math.abs(x - 7.5);
+    if (cx > 1.6) return [0, 0, 0, 0]; // 透明底（十字面镂空）
+    const core = cx < 0.7;
+    const tip = y <= 3;
+    return cl2(tip ? (core ? [246, 242, 255] : [214, 206, 240]) : (core ? [238, 234, 246] : [198, 194, 218]), n + (core ? 6 : 0));
+  });
+  paintTile(598, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const edge = x < 1 || x > 14 || y < 1 || y > 14;
+    if (edge) return cl2([26, 22, 36], n);
+    // 中央紫色「眼」：椭圆眼白 + 竖瞳
+    const dx = (x - 7.5) / 4.6, dy = (y - 7.5) / 2.8;
+    if (dx * dx + dy * dy < 1) {
+      if (Math.abs(x - 7.5) < 1.1) return cl2([40, 12, 48], n + 4);
+      return cl2([176, 92, 214], n + 10);
+    }
+    if (hash2(x >> 1, y >> 1, 1201) < 0.16) return cl2([54, 40, 66], n); // 紫黑曜石斑
+    return cl2([34, 30, 44], n);
+  });
+  paintTile(599, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const dx = (x - 7.5) / 6.2, dy = (y - 7.5) / 6.8;
+    if (dx * dx + dy * dy > 1) return [0, 0, 0, 0]; // 透明底
+    const core = Math.abs(x - 7.5) < 2 && Math.abs(y - 7.5) < 2;
+    if (core) return cl2([236, 196, 236], n + 8);
+    return cl2([178, 108, 190], n + (y < 6 ? 6 : 0));
+  });
+
+  /* —— 第16波（2026-11-21）探索/考古/细雪/火焰（tiles 529-532；账本 [529, 532]，
+   * 占用 [529, 596) 空闲带低段，ATLAS_ROWS 不动、不复用他族槽位；见 atlas_capacity 追列）：
+   *   529 细雪：近白冷蓝颗粒（整格不透明）
+   *   530 可疑的沙：沙底 + 深色刷痕漩涡
+   *   531 可疑的沙砾：沙砾灰底 + 深色刷痕
+   *   532 火焰：橙黄火舌（透明底，十字面渲染） */
+  paintTile(529, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const v = vnoise(x * 0.5, y * 0.5, 5291);
+    return cl2(v > 0.25 ? [242, 246, 252] : v < -0.3 ? [214, 224, 238] : [230, 238, 248], n);
+  });
+  paintTile(530, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const swirl = Math.sin((x + y * 0.6) * 0.8 + hash2(x >> 2, y >> 2, 5301) * 3) * 0.5 + 0.5;
+    if (swirl > 0.72 && (x + y) % 3 === 0) return cl2([176, 150, 100], n);
+    return cl2([218, 202, 154], n);
+  });
+  paintTile(531, (x, y, R) => {
+    const n = (R() - 0.5) * 18;
+    const swirl = Math.sin((x - y * 0.7) * 0.75 + hash2(x >> 1, y >> 1, 5311) * 4) * 0.5 + 0.5;
+    if (swirl > 0.7) return cl2([84, 80, 76], n);
+    return cl2([126, 122, 118], n);
+  });
+  paintTile(532, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const cx = Math.abs(x - 7.5);
+    const cy = (y - 2) / 12;
+    const half = cy < 0.2 ? 2.0 : cy < 0.5 ? 3.4 : cy < 0.78 ? 3.0 : 2.2;
+    if (y >= 2 && y <= 13 && cx < half) {
+      const core = cx < 1.3 && y > 4;
+      return cl2(core ? [255, 236, 132] : [244, 140, 36], n + (core ? 10 : 4));
+    }
+    return [0, 0, 0, 0];
+  });
+
+  /* —— 第17波（2026-11-22）营火（tile 533；账本 [533, 533]，占用 [533,596] 空闲带低段，
+   * ATLAS_ROWS 不动、不复用他族槽位；见 atlas_capacity 第17波追列）：
+   *   533 营火：交叉原木 + 橙黄火舌（点燃态；熄灭态复用木板 tile 10）。 */
+  paintTile(533, (x, y, R) => {
+    const n = (R() - 0.5) * 14;
+    const logA = Math.abs((x - 15) - (y - 15) * 0.9) < 1.6;
+    const logB = Math.abs(x - y * 0.9) < 1.6;
+    if (y >= 9 && (logA || logB)) return cl2([126, 82, 42], n);
+    const cx = Math.abs(x - 7.5);
+    const cy = (y - 1) / 9;
+    const half = cy < 0.25 ? 3.2 : cy < 0.6 ? 2.4 : 1.4;
+    if (y >= 3 && y <= 12 && cx < half) {
+      const core = cx < 1.0 && y > 5;
+      return cl2(core ? [255, 226, 110] : [238, 128, 32], n + (core ? 8 : 2));
+    }
+    return cl2([74, 52, 30], n); // 炭底
+  });
+
   // —— R39 族批量纹理（180 条目族；paint 返回 [r,g,b] 自动加噪/或 [r,g,b,a] 完整/或 hex 字符串）——
   const famHex = (h: string): Pixel => {
     const n = parseInt(h.slice(1), 16);

@@ -69,11 +69,11 @@ const STUB_SOURCE: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
   player: 'const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0 } };\n' +
-    'export function drainFood() {}\n' +
+    'export function drainFood() {}\nexport function addExhaustion() {}\n' +
     '(globalThis).__dyeStubPlayer = player;\n' +
     'export const keys = {};\nexport function isSolid() { return false; }\nexport { player };',
   world: 'export function getBlock() { return 0; }\nexport const chunks = new Map();\nexport function setBlock() {}',
-  fx: 'export function burst() {} export function emitSmoke() {}\n' +
+  fx: 'export function spawnParticles() {} export function burst() {} export function emitSmoke() {}\n' +
     'export function spawnArrow() {} export function spawnDrop() {} export function spawnProj() {}',
   audio: 'export function playTone() {} export function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {} export function sndClick() {} export function playNoise() {}\nexport function setRainAmbient() {}',
   weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',

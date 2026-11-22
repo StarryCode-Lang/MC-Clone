@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { SEA, T, _setFallDist, dead, lang } from './config';
-import { biomeAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter, netherBiomeNameAt } from './worldgen';
+import { biomeAt, overworldBiomeAt, overworldBiomeKeyAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter, netherBiomeNameAt } from './worldgen';
 import { weather } from './weather';
 import { SPAWN, keys, player } from './player';
 import { invOpen, showToast } from './creative';
@@ -53,12 +53,18 @@ export function ensureMapBase(force = false) {
       const d2 = Math.min(1, (SEA - h) / 10);
       c = [Math.round(74 - 42 * d2), Math.round(124 - 54 * d2), Math.round(200 - 62 * d2)];
     } else {
-      const bio = biomeAt(wx, wz);
+      // overworldBiomeAt 已含 biomeAt 基群系细分：只用它一次，避免每像素双倍 WASM 群系调用
+      const ob = overworldBiomeAt(wx, wz);
       if (h >= 47) c = [154, 154, 160];
-      else if (bio === 'snow') c = [236, 240, 246];
-      else if (bio === 'swamp') c = [88, 112, 72];
-      else if (bio === 'jungle') c = [80, 142, 54];
+      else if (ob === 'snow' || ob === 'taiga') c = [236, 240, 246];
+      else if (ob === 'swamp') c = [88, 112, 72];
+      else if (ob === 'jungle' || ob === 'bamboo_jungle') c = ob === 'bamboo_jungle' ? [94, 158, 62] : [80, 142, 54];
       else if (h <= SEA + 2) c = [218, 206, 162];
+      else if (ob === 'savanna') c = [156, 170, 76];
+      else if (ob === 'badlands') c = [184, 112, 70];
+      else if (ob === 'desert') c = [226, 208, 152];
+      else if (ob === 'meadow') c = [124, 182, 82];
+      else if (ob === 'cherry_grove') c = [150, 182, 112];
       else c = [108, 166, 70];
     }
     const hx = hgrid[py * 256 + Math.max(0, px - 1)], hz = hgrid[Math.max(0, py - 1) * 256 + px];
@@ -181,7 +187,7 @@ export function drawMap() {
   // R78 下界群系名：nether 会话按 netherBiomeNameAt 细分（绯红森林/诡异森林/灵魂沙谷/玄武岩三角洲/下界荒地），
   // 自然世界群系名走既有 bioName 表零破坏。
   const _bioX = Math.floor(player.pos.x), _bioZ = Math.floor(player.pos.z), _bio = biomeAt(_bioX, _bioZ);
-  const bioName = _bio === 'nether' ? netherBiomeNameAt(_bioX, _bioZ) : { plains: T('bPlains'), snow: T('bSnow'), swamp: T('bSwamp'), jungle: T('bJungle'), nether: '下界', end: '末地' }[_bio];
+  const bioName = _bio === 'nether' ? netherBiomeNameAt(_bioX, _bioZ) : T(overworldBiomeKeyAt(_bioX, _bioZ));
   g.fillText(`X ${player.pos.x.toFixed(0)}   Z ${player.pos.z.toFixed(0)}   ${T('biomeL')}: ${bioName}   ${T('weatherL')}: ${T('w' + weather[0].toUpperCase() + weather.slice(1))}`, 8, 506);
 }
 export function toggleMap() {

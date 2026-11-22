@@ -41,6 +41,16 @@ import {
   IT_SPLASH_INVIS, IT_SPLASH_INVIS_EXT, IT_SPLASH_HARMING, IT_SPLASH_HARMING_II,
   IT_SPLASH_SLOWNESS, IT_SPLASH_SLOWNESS_EXT, IT_SPLASH_SLOWNESS_IV,
   IT_PHANTOM_MEMBRANE, IT_RABBIT_FOOT,
+  // —— 第6波（2026-11-21）：抗火 / 平凡·浓稠 / 幸运 / 1.21 四药 / 龙息滞留 ——
+  IT_MAGMA_CREAM, IT_DRAGON_BREATH, LINGER_OF_SPLASH,
+  IT_POTION_FIRE_RES, IT_POTION_FIRE_RES_EXT, IT_SPLASH_FIRE_RES, IT_SPLASH_FIRE_RES_EXT,
+  IT_POTION_MUNDANE, IT_POTION_THICK, IT_POTION_LUCK, IT_SPLASH_LUCK, IT_BREEZE_ROD,
+  IT_POTION_WIND_CHARGED, IT_POTION_WEAVING, IT_POTION_OOZING, IT_POTION_INFESTATION,
+  IT_SPLASH_WIND_CHARGED, IT_SPLASH_WEAVING, IT_SPLASH_OOZING, IT_SPLASH_INFESTATION,
+  // 第9波：神龟药水（海龟壳 + 粗制 → 缓慢 IV + 抗性提升 III；红石 0:40 / 荧石 II）
+  IT_TURTLE_SHELL, IT_POTION_TURTLE_MASTER, IT_POTION_TURTLE_MASTER_EXT, IT_POTION_TURTLE_MASTER_II,
+  IT_SPLASH_TURTLE_MASTER, IT_SPLASH_TURTLE_MASTER_EXT, IT_SPLASH_TURTLE_MASTER_II,
+  COBWEB, SLIME_BLOCK, STONE,
 } from './blocks';
 
 /** 单次酿造时长（秒）：官方 400 tick = 20 秒。 */
@@ -71,6 +81,15 @@ export const BOTTLE_ITEMS: ReadonlySet<number> = new Set([
   IT_SPLASH_SLOW_FALLING, IT_SPLASH_SLOW_FALLING_EXT, IT_SPLASH_LEAPING, IT_SPLASH_LEAPING_EXT, IT_SPLASH_LEAPING_II,
   IT_SPLASH_INVIS, IT_SPLASH_INVIS_EXT, IT_SPLASH_HARMING, IT_SPLASH_HARMING_II,
   IT_SPLASH_SLOWNESS, IT_SPLASH_SLOWNESS_EXT, IT_SPLASH_SLOWNESS_IV,
+  // 第6波：抗火 / 平凡·浓稠 / 幸运 / 1.21 四药 + 全量滞留（LINGER_OF_SPLASH 表驱动）
+  IT_POTION_FIRE_RES, IT_POTION_FIRE_RES_EXT, IT_SPLASH_FIRE_RES, IT_SPLASH_FIRE_RES_EXT,
+  IT_POTION_MUNDANE, IT_POTION_THICK, IT_POTION_LUCK, IT_SPLASH_LUCK,
+  IT_POTION_WIND_CHARGED, IT_POTION_WEAVING, IT_POTION_OOZING, IT_POTION_INFESTATION,
+  IT_SPLASH_WIND_CHARGED, IT_SPLASH_WEAVING, IT_SPLASH_OOZING, IT_SPLASH_INFESTATION,
+  // 第9波：神龟药水三档饮用/喷溅 + 滞留（LINGER_OF_SPLASH 表驱动已含）
+  IT_POTION_TURTLE_MASTER, IT_POTION_TURTLE_MASTER_EXT, IT_POTION_TURTLE_MASTER_II,
+  IT_SPLASH_TURTLE_MASTER, IT_SPLASH_TURTLE_MASTER_EXT, IT_SPLASH_TURTLE_MASTER_II,
+  ...LINGER_OF_SPLASH.map(x => x[1]),
 ]);
 
 export interface BrewRecipe { from: number; ing: number; to: number }
@@ -99,6 +118,10 @@ export const POTION_MODIFIERS: ReadonlyArray<{ base: number; extended?: number; 
   { base: IT_POTION_INVIS, extended: IT_POTION_INVIS_EXT },
   { base: IT_POTION_HARMING, enhanced: IT_POTION_HARMING_II },
   { base: IT_POTION_SLOWNESS, extended: IT_POTION_SLOWNESS_EXT, enhanced: IT_POTION_SLOWNESS_IV },
+  // 第6波官方 /w/Brewing：抗火可延长（3:00 → 8:00）不可增强；幸运与 1.21 四药无修饰版。
+  { base: IT_POTION_FIRE_RES, extended: IT_POTION_FIRE_RES_EXT },
+  // 第9波官方 /w/Potion_of_the_Turtle_Master：红石 → 0:40；荧石 → 强效（缓慢 VI + 抗性提升 IV）。
+  { base: IT_POTION_TURTLE_MASTER, extended: IT_POTION_TURTLE_MASTER_EXT, enhanced: IT_POTION_TURTLE_MASTER_II },
 ];
 
 /** 修饰产物 → 修饰种类（'extended' 长效 / 'enhanced' 强效）。 */
@@ -155,6 +178,18 @@ export const SPLASH_OF: ReadonlyMap<number, number> = new Map([
   [IT_POTION_SLOWNESS, IT_SPLASH_SLOWNESS],
   [IT_POTION_SLOWNESS_EXT, IT_SPLASH_SLOWNESS_EXT],
   [IT_POTION_SLOWNESS_IV, IT_SPLASH_SLOWNESS_IV],
+  // 第6波（官方「任意药水 + 火药 = 喷溅」）：抗火（含长效）/ 幸运 / 1.21 四药
+  [IT_POTION_FIRE_RES, IT_SPLASH_FIRE_RES],
+  [IT_POTION_FIRE_RES_EXT, IT_SPLASH_FIRE_RES_EXT],
+  [IT_POTION_LUCK, IT_SPLASH_LUCK],
+  [IT_POTION_WIND_CHARGED, IT_SPLASH_WIND_CHARGED],
+  [IT_POTION_WEAVING, IT_SPLASH_WEAVING],
+  [IT_POTION_OOZING, IT_SPLASH_OOZING],
+  [IT_POTION_INFESTATION, IT_SPLASH_INFESTATION],
+  // 第9波：神龟药水三档
+  [IT_POTION_TURTLE_MASTER, IT_SPLASH_TURTLE_MASTER],
+  [IT_POTION_TURTLE_MASTER_EXT, IT_SPLASH_TURTLE_MASTER_EXT],
+  [IT_POTION_TURTLE_MASTER_II, IT_SPLASH_TURTLE_MASTER_II],
 ]);
 
 /** 纯函数：饮用型药水 + 修饰材料 → 修饰后药水（无对应修饰 → null，材料不消耗）。
@@ -167,10 +202,25 @@ export function brewModifierResult(from: number, ing: number): number | null {
   return ing === IT_REDSTONE ? (m.extended ?? null) : (m.enhanced ?? null);
 }
 
+/** 官方 /w/Brewing 基础药水（第6波实抓，2026-11-21）：
+ *  - Mundane（平凡）：水瓶 + 红石粉/糖/兔子脚/闪烁西瓜片/蜘蛛眼/岩浆膏/烈焰粉/旋风棒/石头/蛛网/粘液块
+ *    （官方表另有恶魂之泪——项目无该物品，边界记录）。
+ *  - Thick（浓稠）：水瓶 + 荧石粉。
+ *  - Weakness：水瓶 + 发酵蜘蛛眼（官方唯一不经粗制的效果药水）。
+ *  三者在 Java 均无进一步用途，但保留为完整酿造树身份（可入瓶位、可继续观察）。 */
+export const MUNDANE_MATERIALS: readonly number[] = [
+  IT_REDSTONE, IT_SUGAR, IT_RABBIT_FOOT, IT_GLISTERING_MELON, IT_SPIDER_EYE,
+  IT_MAGMA_CREAM, IT_BLAZE_POWDER, IT_BREEZE_ROD, STONE, COBWEB, SLIME_BLOCK,
+];
+
 /** 酿造配方表（官方酿造树；替代材料见文件头）。
  *  D74 酿造 II：剧毒材料改回官方蜘蛛眼（D62 因缺蜘蛛以腐肉替代）；新增官方 Awkward + 发酵蜘蛛眼 → 虚弱。 */
 export const BREW_RECIPES: readonly BrewRecipe[] = [
   { from: IT_WATER_BOTTLE, ing: IT_NETHER_WART, to: IT_POTION_AWKWARD },
+  // —— 第6波基础药水：平凡 / 浓稠 / 水瓶直接虚弱 ——
+  ...MUNDANE_MATERIALS.map(ing => ({ from: IT_WATER_BOTTLE, ing, to: IT_POTION_MUNDANE }) as BrewRecipe),
+  { from: IT_WATER_BOTTLE, ing: IT_GLOWSTONE_DUST, to: IT_POTION_THICK },
+  { from: IT_WATER_BOTTLE, ing: IT_FERMENTED_SPIDER_EYE, to: IT_POTION_WEAKNESS },
   { from: IT_POTION_AWKWARD, ing: IT_SUGAR, to: IT_POTION_SPEED },
   { from: IT_POTION_AWKWARD, ing: IT_GLISTERING_MELON, to: IT_POTION_HEAL },
   { from: IT_POTION_AWKWARD, ing: IT_GOLDEN_CARROT, to: IT_POTION_REGEN },
@@ -183,6 +233,14 @@ export const BREW_RECIPES: readonly BrewRecipe[] = [
   // —— R7-B（D199/200 基础材料：幻翼膜 → 缓降、兔子脚 → 跳跃）——
   { from: IT_POTION_AWKWARD, ing: IT_PHANTOM_MEMBRANE, to: IT_POTION_SLOW_FALLING },
   { from: IT_POTION_AWKWARD, ing: IT_RABBIT_FOOT, to: IT_POTION_LEAPING },
+  // —— 第6波：抗火（岩浆膏）与 1.21 四药（旋风棒/蛛网/粘液块/石头）——
+  { from: IT_POTION_AWKWARD, ing: IT_MAGMA_CREAM, to: IT_POTION_FIRE_RES },
+  // 第9波：官方 粗制 + 海龟壳 → 神龟药水（/w/Potion_of_the_Turtle_Master）
+  { from: IT_POTION_AWKWARD, ing: IT_TURTLE_SHELL, to: IT_POTION_TURTLE_MASTER },
+  { from: IT_POTION_AWKWARD, ing: IT_BREEZE_ROD, to: IT_POTION_WIND_CHARGED },
+  { from: IT_POTION_AWKWARD, ing: COBWEB, to: IT_POTION_WEAVING },
+  { from: IT_POTION_AWKWARD, ing: SLIME_BLOCK, to: IT_POTION_OOZING },
+  { from: IT_POTION_AWKWARD, ing: STONE, to: IT_POTION_INFESTATION },
   // —— R7-B（D201-203 官方腐化链：发酵蜘蛛眼反转；夜视特例 → 隐身）——
   { from: IT_POTION_NIGHT_VISION, ing: IT_FERMENTED_SPIDER_EYE, to: IT_POTION_INVIS },
   { from: IT_POTION_HEAL, ing: IT_FERMENTED_SPIDER_EYE, to: IT_POTION_HARMING },
@@ -196,6 +254,8 @@ export const BREW_RECIPES: readonly BrewRecipe[] = [
     ...(m.extended !== undefined ? [{ from: m.base, ing: IT_REDSTONE, to: m.extended } as BrewRecipe] : []),
     ...(m.enhanced !== undefined ? [{ from: m.base, ing: IT_GLOWSTONE_DUST, to: m.enhanced } as BrewRecipe] : []),
   ]),
+  // —— 第6波：官方「任意喷溅药水 + 龙息 = 对应滞留药水」全链（39 条，LINGER_OF_SPLASH 表展开）——
+  ...LINGER_OF_SPLASH.map(([splash, linger]) => ({ from: splash, ing: IT_DRAGON_BREATH, to: linger }) as BrewRecipe),
 ];
 
 /** 纯函数：给定瓶内物品与材料，返回产物（无配方 → null）。 */

@@ -7,7 +7,12 @@ import { deserializeEntities, serializeEntities } from './savedata';
 import { player } from './player';
 import { BABY_GROW_SECONDS, BABY_SCALE, sheepColorIndex } from './mobrules';
 import { mobs, spawnMobAt, disposeMob, leashKnots, knotKeyOf, type Mob } from './entities';
-import { applyCollarColor, applyShearedLook, applyHelmet, applyWolfVariant } from './mob_models';
+import { applyCollarColor, applyShearedLook, applyHelmet, applyWolfVariant, applyHorseArmor, applyLlamaCarpet, applyW9Variant, applyWolfArmor } from './mob_models';
+import { woolColorIndexOfBlock, woolBlockOfColorIndex, IT_WOLF_ARMOR } from './blocks';
+import { llamaChestSlots } from './mobrules';
+import { PROFESSIONS } from './village_rules'; // 第18波：职业序号落档（工作站认领后恢复；权威表在 village_rules）
+/** 第9波：变体色写入快照 color 槽的生物（0..15；row 长度 10）。 */
+const W9_COLOR_TYPES: ReadonlySet<string> = new Set(['panda', 'axolotl', 'frog', 'goat']);
 
 /* —— 实体存档快照（save.ts 经全局钩子调用，避免循环导入）：类型/位置/朝向/血量，上限 64 只取最近 ——
  * Day9：羊颜色持久化。形状规则「长度 10 = 基础(6) + home(2) + flags(1) + color(1)」：
@@ -25,7 +30,9 @@ export function serializeMobs() {
   const snap = serializeEntities(mobs, player.pos, 64);
   const needsExt = mobs.some(m => m.dying === undefined
     && (m.tame || m.sitting || m.leashed || m.leashKnot || m.helmetTier || m.collarColor !== undefined
-      || ((m.type === 'sheep' || m.type === 'wolf') && (m.color ?? 0) !== 0)));
+      || m.horseStats || m.strength !== undefined || m.saddled || m.carpet || m.horseArmor || m.wolfArmor
+      || m.prof !== undefined || m.raider
+      || ((m.type === 'sheep' || m.type === 'wolf' || W9_COLOR_TYPES.has(m.type)) && (m.color ?? 0) !== 0)));
   if (snap.length === 0 || !needsExt) return snap;
   const ref = player.pos;
   const ordered = mobs.filter(m => m.dying === undefined)
@@ -36,12 +43,48 @@ export function serializeMobs() {
   const rows: Array<Array<string | number>> = snap.map((e, i) => {
     const m = ordered[i]?.m;
     if (!m || m.dying !== undefined) return [...e];
-    const color = m.type === 'sheep' ? sheepColorIndex(m.color ?? 0) : m.type === 'wolf' ? (m.color ?? 0) : 0; // 狼：变体序号直接存（D517）
+    const color = m.type === 'sheep' ? sheepColorIndex(m.color ?? 0) : (m.type === 'wolf' || W9_COLOR_TYPES.has(m.type)) ? (m.color ?? 0) : 0; // 狼/第9波变体序号直接存
     // flags bit5-6 = 头盔档位 0..3（D173/D174；extBits 含头盔位 → 自动升级为长度 10 快照）
     // flags bit7 = 项圈已染色（R41；尾部追加 collarColor hex——长度 11/14）
+    const profIdx = m.prof ? Math.max(0, PROFESSIONS.indexOf(m.prof as never)) + 1 : 0;
     const flags = (m.sheared ? 1 : 0) | (m.baby ? 2 : 0) | (m.tame ? 4 : 0) | (m.sitting ? 8 : 0) | (m.leashed ? 16 : 0)
-      | ((m.helmetTier ?? 0) << 5) | (m.collarColor !== undefined ? 128 : 0);
+      | ((m.helmetTier ?? 0) << 5) | (m.collarColor !== undefined ? 128 : 0)
+      | (profIdx << 8) | (m.raider ? 1 << 12 : 0); // 第18波：职业序号（8-11）/ 袭击者标记（12）
     const extBits = flags & ~3; // bit2+（tame/sitting/leashed）才升级形状——sheared/baby 保持旧档形状
+    /* R86：马/驴/骡属性 + 羊驼强度 + 鞍/地毯/马铠 → 长度 15（带拴绳桩 18）扩展行。
+     * 形状：[type,x,y,z,yaw,health,homeX,homeZ,flags, hp, speed×100, jump×1000, horseArmor, flags2, collarColor]
+     * flags2：bit0 鞍 / bit1-3 羊驼强度-1 / bit4-7 地毯色序 / bit8 有地毯 / bit9-15 temper / bit16-22 驯化阈值。
+     * 与既有的 10–14 行互不冲突（savedata.validate 白名单已含 15/18）。 */
+    const needsR86 = !!(m.horseStats || m.strength !== undefined || m.saddled || m.carpet || m.horseArmor || m.wolfArmor);
+    if (needsR86) {
+      const st = m.horseStats;
+      const strength = Math.max(1, Math.min(5, Math.trunc(m.strength ?? 1)));
+      const carpetIdx = m.carpet ? Math.max(0, Math.min(15, woolColorIndexOfBlock(m.carpet))) : 0;
+      const flags2 = (m.saddled ? 1 : 0)
+        | ((strength - 1) << 1)
+        | (carpetIdx << 4)
+        | (m.carpet ? 1 << 8 : 0)
+        | (Math.max(0, Math.min(100, Math.trunc(m.temper ?? 0))) << 9)
+        | (Math.max(0, Math.min(99, Math.trunc(m.tameThreshold ?? 0))) << 16)
+        | (m.wolfArmor ? 1 << 30 : 0) // 第9波：狼铠存在位
+        | (Math.max(0, Math.min(127, Math.trunc(m.wolfArmorDur ?? 0))) << 23); // 狼铠耐久 0..64（7 位）
+      const row: Array<string | number> = [
+        m.type,
+        r2(m.pos.x), r2(m.pos.y), r2(m.pos.z),
+        Math.round(m.yaw * 1000) / 1000, Math.max(1, Math.round(m.health)),
+        m.home ? r2(m.home.x) : 0,
+        m.home ? r2(m.home.z) : 0,
+        flags,
+        st ? Math.round(st.hp * 10) / 10 : 0,
+        st ? Math.round(st.speed * 100) : 0,
+        st ? Math.round(st.jump * 1000) : 0,
+        m.horseArmor ?? 0,
+        flags2,
+        m.collarColor ?? 0,
+      ];
+      if (m.leashKnot) row.push(Math.round(m.leashKnot.x), Math.round(m.leashKnot.y), Math.round(m.leashKnot.z)); // 长度 18
+      return row;
+    }
     const head = [
       m.type,
       r2(m.pos.x), r2(m.pos.y), r2(m.pos.z),
@@ -53,10 +96,10 @@ export function serializeMobs() {
     if (m.leashKnot) head.push(Math.round(m.leashKnot.x), Math.round(m.leashKnot.y), Math.round(m.leashKnot.z)); // 拴绳桩（长度 13）
     if (m.collarColor !== undefined) head.push(m.collarColor); // 项圈染色（R41：长度 11/14）
     if (head.length > 10) return head;
-    if (extBits || (m.type === 'sheep' && color !== 0)) return head; // 长度 10
+    if (extBits || ((m.type === 'sheep' || m.type === 'wolf' || W9_COLOR_TYPES.has(m.type)) && color !== 0)) return head; // 长度 10（羊/狼/第9波变体色）
     return [...e]; // 无新状态：旧形状 6/7/8/9 原样透传（savedata 的舍入口径）
   });
-  return rows as unknown as ReturnType<typeof serializeEntities>; // 长度 10/13 形状待集成方扩入 SerializedEntity
+  return rows as unknown as ReturnType<typeof serializeEntities>; // 长度 10–18 形状待集成方扩入 SerializedEntity
 }
 export function restoreMobs(arr: unknown) {
   // Applying a save twice must replace the prior snapshot, not append a second
@@ -68,11 +111,47 @@ export function restoreMobs(arr: unknown) {
   // D68–73 扩位：bit2 = tame、bit3 = sitting、bit4 = leashed。长度 13 追加拴绳桩坐标（3 个整数）。
   // R41：bit7 = 项圈已染色，尾部追加 collarColor（长度 11/14——拴绳桩与项圈色可共存为 14）。
   const raw = Array.isArray(arr) ? arr as unknown[] : [];
-  const legacy: unknown[] = [];
-  const colored: Array<{ type: string; x: number; y: number; z: number; yaw: number; health: number;
+  interface RestoredRow {
+    type: string; x: number; y: number; z: number; yaw: number; health: number;
     home?: { x: number; z: number }; sheared: boolean; baby: boolean; tame: boolean; sitting: boolean;
-    leashed: boolean; knot?: { x: number; y: number; z: number }; color: number; helmet?: number; collar?: number }> = [];
+    leashed: boolean; knot?: { x: number; y: number; z: number }; color: number; helmet?: number; collar?: number;
+    prof?: number; raider?: boolean;
+    horseStats?: { hp: number; speed: number; jump: number }; temper?: number; tameThreshold?: number;
+    horseArmor?: number; strength?: number; saddled?: boolean; carpet?: number;
+    wolfArmor?: boolean; wolfArmorDur?: number;
+  }
+  const legacy: unknown[] = [];
+  const colored: RestoredRow[] = [];
+  const r86: RestoredRow[] = [];
   for (const e of raw) {
+    if (Array.isArray(e) && (e.length === 15 || e.length === 18)) {
+      const type = e[0];
+      const nums = e.slice(1, 15).map(Number); // 9 元素基础 + 6 数字尾部（不含 type）
+      if (typeof type !== 'string' || !type || !nums.every(Number.isFinite)) continue;
+      const f = Math.trunc(nums[7]);
+      const flags2 = Math.trunc(nums[12]);
+      const hp = nums[8], speed = nums[9], jump = nums[10], armor = nums[11];
+      r86.push({
+        type, x: nums[0], y: nums[1], z: nums[2], yaw: nums[3], health: Math.max(1, nums[4]),
+        home: nums[5] !== 0 || nums[6] !== 0 ? { x: nums[5], z: nums[6] } : undefined,
+        sheared: (f & 1) !== 0, baby: (f & 2) !== 0,
+        tame: (f & 4) !== 0, sitting: (f & 8) !== 0, leashed: (f & 16) !== 0,
+        helmet: (f >> 5) & 3,
+        prof: (f >> 8) & 15, raider: (f & (1 << 12)) !== 0, collar: (f & 128) !== 0 ? nums[13] : undefined,
+        color: 0,
+        horseStats: hp > 0 ? { hp, speed: speed / 100, jump: jump / 1000 } : undefined,
+        temper: (flags2 >>> 9) & 0x7f,
+        tameThreshold: (flags2 >>> 16) & 0x7f,
+        horseArmor: armor > 0 ? armor : undefined,
+        wolfArmor: (flags2 & (1 << 30)) !== 0,
+        wolfArmorDur: (flags2 >>> 23) & 0x7f,
+        strength: 1 + ((flags2 >>> 1) & 7),
+        saddled: (flags2 & 1) !== 0,
+        carpet: (flags2 & (1 << 8)) !== 0 ? woolBlockOfColorIndex((flags2 >>> 4) & 15) : undefined,
+        knot: e.length === 18 ? { x: Math.round(Number(e[15])), y: Math.round(Number(e[16])), z: Math.round(Number(e[17])) } : undefined,
+      });
+      continue;
+    }
     if (!Array.isArray(e) || e.length < 10 || e.length > 14) { legacy.push(e); continue; }
     const [type, x, y, z, yaw, health, hx, hz, flags, color] = e as unknown[];
     const nums = [x, y, z, yaw, health, hx, hz, flags, color].map(Number);
@@ -83,23 +162,27 @@ export function restoreMobs(arr: unknown) {
       home: nums[5] !== 0 || nums[6] !== 0 ? { x: nums[5], z: nums[6] } : undefined,
       sheared: (f & 1) !== 0, baby: (f & 2) !== 0,
       tame: (f & 4) !== 0, sitting: (f & 8) !== 0, leashed: (f & 16) !== 0,
-      helmet: (f >> 5) & 3,
+      helmet: (f >> 5) & 3, prof: (f >> 8) & 15, raider: (f & (1 << 12)) !== 0,
       knot: e.length >= 13 ? { x: Math.round(Number(e[10])), y: Math.round(Number(e[11])), z: Math.round(Number(e[12])) } : undefined,
       collar: (f & 128) !== 0 && e.length >= 11 ? Number(e[e.length - 1]) : undefined,
       color: sheepColorIndex(nums[8]),
     });
   }
   const list = deserializeEntities(legacy);
-  // 合并保持原数组相对顺序：长度 10/13 行用本地解析，其余依序取 savedata 解析结果
-  const merged: Array<ReturnType<typeof deserializeEntities>[number] & { color?: number; tame?: boolean; sitting?: boolean; leashed?: boolean; knot?: { x: number; y: number; z: number } }> = [];
-  let li = 0, ci = 0;
+  // 合并保持原数组相对顺序：15/18 扩展行、10–14 本地解析行、6–9 旧形状依次取各自队列。
+  const merged: RestoredRow[] = [];
+  let li = 0, ci = 0, ri = 0;
   for (const e of raw) {
-    if (Array.isArray(e) && (e.length === 10 || e.length === 13)) { if (ci < colored.length) merged.push(colored[ci++]); }
-    else if (li < list.length) merged.push(list[li++]);
+    if (!Array.isArray(e)) { if (li < list.length) merged.push(list[li++] as RestoredRow); continue; }
+    if (e.length === 15 || e.length === 18) { if (ri < r86.length) merged.push(r86[ri++]); }
+    else if (e.length >= 10 && e.length <= 14) { if (ci < colored.length) merged.push(colored[ci++]); }
+    else if (li < list.length) merged.push(list[li++] as RestoredRow);
   }
   for (const e of merged) {
     // 先按类型重建模型，再回填存档坐标/朝向/血量（跳过生成时的地表吸附）；村民随档恢复 home（恋家 AI 依赖）
-    const m = spawnMobAt(Math.floor(e.x), Math.floor(e.z), e.type, e.home);
+    // R80 北极熊口径迁移：旧档 'polarbear'（18 HP 键）→ 'polar_bear'（官方 30 HP 统一键）
+    const spawnType = e.type === 'polarbear' ? 'polar_bear' : e.type;
+    const m = spawnMobAt(Math.floor(e.x), Math.floor(e.z), spawnType, e.home);
     m.pos.set(e.x, e.y, e.z);
     m.group.position.set(m.pos.x, m.pos.y, m.pos.z);
     m.yaw = e.yaw;
@@ -110,6 +193,7 @@ export function restoreMobs(arr: unknown) {
       m.color = e.color !== undefined ? e.color : 0;
       applyShearedLook(m);
     }
+    if (W9_COLOR_TYPES.has(m.type)) { m.color = e.color !== undefined ? e.color : 0; applyW9Variant(m); } // 第9波：熊猫/美西螈/青蛙/山羊变体恢复
     if (m.type === 'wolf') {
       m.color = e.color !== undefined ? e.color : 0;
       applyWolfVariant(m); // D517 狼毛色恢复
@@ -128,7 +212,19 @@ export function restoreMobs(arr: unknown) {
       if (k) { m.leashKnot = k; leashKnots.set(knotKeyOf(k.x, k.y, k.z), k); }
     }
     if (e.baby) { m.baby = true; if (m.type !== 'zombie') m.growT = BABY_GROW_SECONDS; m.group.scale.setScalar(BABY_SCALE); } // D168 幼年僵尸不长大
-    if ((e as unknown as { helmet?: number }).helmet) applyHelmet(m, (e as unknown as { helmet?: number }).helmet!); // D173/D174 头盔恢复
+    if ((e as unknown as { helmet?: number }).helmet) applyHelmet(m, (e as unknown as { helmet?: number }).helmet!);
+    const profIdx = (e as unknown as { prof?: number }).prof;
+    if (profIdx && profIdx >= 1 && profIdx <= PROFESSIONS.length) m.prof = PROFESSIONS[profIdx - 1]; // 第18波：职业恢复
+    if ((e as unknown as { raider?: boolean }).raider) m.raider = true; // 第18波：袭击者标记恢复
+    // R86 坐骑属性 / 驯化进度 / 马铠 / 羊驼强度与地毯（旧档无这些行 → 保留 spawnMobAt 的随机初值）
+    if (e.horseStats) m.horseStats = e.horseStats;
+    if (e.temper !== undefined) m.temper = e.temper;
+    if (e.tameThreshold !== undefined) m.tameThreshold = e.tameThreshold;
+    if (e.horseArmor) { m.horseArmor = e.horseArmor; applyHorseArmor(m, e.horseArmor); }
+    if (e.wolfArmor) { m.wolfArmor = IT_WOLF_ARMOR; m.wolfArmorDur = Math.max(1, e.wolfArmorDur ?? 64); applyWolfArmor(m, true); } // 第9波：狼铠恢复
+    if (m.type === 'llama' && e.strength !== undefined) { m.strength = e.strength; m.chestSlots = llamaChestSlots(e.strength); }
+    if (e.saddled) m.saddled = true;
+    if (m.type === 'llama' && e.carpet) { m.carpet = e.carpet; applyLlamaCarpet(m, e.carpet); }
   }
   return merged.length;
 }

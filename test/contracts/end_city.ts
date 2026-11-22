@@ -30,10 +30,11 @@ mkdirSync(tmpDir, { recursive: true });
 
 const entryPath = path.join(tmpDir, 'end_city_entry.ts');
 writeFileSync(entryPath, `
-export { heightAt, genChunkData, endObsidianPillars, endCitySites } from '../../src/worldgen';
+export { heightAt, genChunkData, endObsidianPillars, endCitySites, endShipSites, endShipChestAt } from '../../src/worldgen';
 export {
   END_CRYSTAL, PURPUR, isEndCrystal, isPurpur,
   BLOCKS, ITEMS, IT_ELYTRA, IT_CHORUS_FRUIT, STONE, TALL_GRASS, SANDSTONE, GLOWSTONE, AIR, OBSIDIAN, LANTERN,
+  CHEST, QUARTZ,
 } from '../../src/blocks';
 export { EXT_SOLID } from '../../src/blocktables';
 export { ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
@@ -61,9 +62,10 @@ try { rmSync(bundlePath, { force: true }); } catch { /* safe-delete 阈值：残
 let checks = 0;
 const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
 const {
-  heightAt, genChunkData, endObsidianPillars, endCitySites,
+  heightAt, genChunkData, endObsidianPillars, endCitySites, endShipSites, endShipChestAt,
   END_CRYSTAL, PURPUR, isEndCrystal, isPurpur,
   BLOCKS, ITEMS, IT_ELYTRA, IT_CHORUS_FRUIT, STONE, TALL_GRASS, SANDSTONE, GLOWSTONE, AIR, OBSIDIAN, LANTERN,
+  CHEST, QUARTZ,
   EXT_SOLID, ATLAS_COLS, ATLAS_ROWS, END_WORLD, H,
   dragonRegen, DRAGON_REGEN_RATE, DRAGON_REGEN_DIST, armorSlotOf,
 } = M;
@@ -85,7 +87,7 @@ check(BLOCKS[END_CRYSTAL].tiles.length === 6 && BLOCKS[PURPUR].tiles.length === 
 // 实为 END_PORTAL_TILE/CHORUS_PLANT 占用 → 按任务授权走近似方案；tileuv/mesher.rs/wasm/既有
 // 契约（nether/end/r40/water_chest 的 ATLAS_ROWS===44 断言）零改动。
 const tileMax = Math.max(...BLOCKS[END_CRYSTAL].tiles, ...BLOCKS[PURPUR].tiles);
-check(ATLAS_ROWS === 44 && ATLAS_COLS * ATLAS_ROWS === 352, '图集不扩容（8×44=352 槽，ATLAS_ROWS 保持 44——近似方案决策）');
+check(ATLAS_ROWS === 88 && ATLAS_COLS * ATLAS_ROWS === 704, '图集容量 8×88=704 槽（第0波扩容 44→88；R53 波次水晶/紫珀 tile 仍复用 ≤351）');
 check(BLOCKS[END_CRYSTAL].tiles[0] === 174 && BLOCKS[PURPUR].tiles[0] === 92, '水晶复用紫水晶 tile 174 / 紫珀复用紫羊毛 tile 92');
 check(tileMax <= 351, `tiles ≤ 351（图集容量守卫，tileMax=${tileMax}）`);
 
@@ -162,17 +164,44 @@ for (const p of p1) {
 }
 check(pillarStampOk, '黑曜石柱 OBSIDIAN 落格（3×3 截面、柱底嵌岛面）');
 check(crystalRuntimeOk, '柱顶上方 AIR（水晶 ext 848 运行时放置，不进 u8 数据区）');
-// 末地城：基座/塔身 SANDSTONE 承载 + 顶缘 GLOWSTONE 承载（END 会话换装紫珀/末地烛）
-let cityStampOk = true, candleStampOk = true;
+// 末地城（第12波深化）：9×9 基座 + 7×7 空心大厅（门/窗/内部宝箱）+ 5×5 空心塔（窗/顶层平台/
+// 4 角末地烛/顶层宝箱）。全部 SANDSTONE 承载（END 会话换装紫珀）+ GLOWSTONE 承载末地烛。
+let cityStampOk = true, candleStampOk = true, cityHollowOk = true, cityChestOk = true;
 for (const s of c1) {
-  if (blk(s.x, s.groundY, s.z) !== SANDSTONE) cityStampOk = false;           // 塔心底
+  if (blk(s.x, s.groundY, s.z) !== SANDSTONE) cityStampOk = false;           // 基座中心（大厅地面）
   if (blk(s.x + 4, s.groundY, s.z + 4) !== SANDSTONE) cityStampOk = false;   // 9×9 基座角
-  if (blk(s.x + 2, s.groundY + 1, s.z) !== SANDSTONE) cityStampOk = false;   // 塔身
-  if (blk(s.x, s.towerTop, s.z) !== SANDSTONE) cityStampOk = false;          // 塔顶
+  if (blk(s.x + 3, s.groundY + 1, s.z + 1) !== SANDSTONE) cityStampOk = false; // 一层外墙环
+  if (blk(s.x + 2, s.groundY + 5, s.z) !== SANDSTONE) cityStampOk = false;   // 二层塔墙（二层自 groundY+5 起）
+  if (blk(s.x, s.towerTop, s.z) !== SANDSTONE) cityStampOk = false;          // 顶层平台
+  if (blk(s.x, s.groundY + 2, s.z) !== AIR) cityHollowOk = false;            // 一层空心（中心上方）
+  if (blk(s.x, s.groundY + 4, s.z) !== SANDSTONE) cityHollowOk = false;      // 一层顶板
+  if (blk(s.x + 1, s.groundY + 6, s.z + 1) !== AIR) cityHollowOk = false;    // 二层空心
+  if (blk(s.x, s.groundY + 1, s.z) !== CHEST) cityChestOk = false;           // 大厅宝箱
+  if (blk(s.x + 1, s.towerTop + 1, s.z + 1) !== CHEST) cityChestOk = false;  // 顶层宝箱
   if (s.towerTop + 1 < H && blk(s.x + 2, s.towerTop + 1, s.z + 2) !== GLOWSTONE) candleStampOk = false; // 顶缘烛
 }
-check(cityStampOk, '紫珀塔楼 SANDSTONE 承载落格（9×9 基座 + 5×5 塔身）');
+check(cityStampOk, '紫珀城 SANDSTONE 承载落格（9×9 基座 + 7×7 大厅墙 + 5×5 塔墙 + 顶层平台）');
+check(cityHollowOk, '末地城空心结构（大厅/塔内 AIR + 一层顶板 SANDSTONE）');
+check(cityChestOk, '末地城双宝箱落格（大厅 CHEST + 顶层 CHEST）');
 check(candleStampOk, '顶缘末地烛 GLOWSTONE 承载落格（光照语义随 u8 保留）');
+// 第12波 末地船：1 艘，悬浮在 1 号城旁 14 格、与塔顶同高；甲板/船帮 SANDSTONE、桅杆 OBSIDIAN、
+// 帆 QUARTZ、首尾 GLOWSTONE、船尾 CHEST（genLoot end-ship 分支给鞘翅）。
+const ships = endShipSites();
+check(ships.length === 1, '末地船 1 艘（1 号末地城旁）');
+check(JSON.stringify(endShipSites()) === JSON.stringify(ships), 'endShipSites 确定性（同种子重放一致）');
+{
+  const s = ships[0]!;
+  const city = c1[0]!;
+  check(Math.hypot(s.x - city.x, s.z - city.z) >= 12, `船与城分离（距 ${Math.round(Math.hypot(s.x - city.x, s.z - city.z))} ≥12）`);
+  check(s.y === Math.min(H - 8, city.towerTop), '船悬浮高度 = 城塔顶（可搭桥抵达）');
+  check(blk(s.x, s.y, s.z) === SANDSTONE, '甲板 SANDSTONE 承载');
+  check(blk(s.x + 2, s.y + 1, s.z) === SANDSTONE, '船帮 SANDSTONE 承载');
+  check(blk(s.x, s.y + 1, s.z) === OBSIDIAN && blk(s.x, s.y + 6, s.z) === OBSIDIAN, '桅杆 OBSIDIAN 落格（y+1..y+6）');
+  check(blk(s.x + 1, s.y + 4, s.z) === QUARTZ && blk(s.x, s.y + 4, s.z) === OBSIDIAN, '船帆 QUARTZ 落格（桅杆两侧，不覆盖桅杆）');
+  check(blk(s.x, s.y + 1, s.z + 6) === GLOWSTONE, '船首末地烛承载落格');
+  check(blk(s.chestX, s.chestY, s.chestZ) === CHEST, '船尾宝箱 CHEST 落格');
+  check(endShipChestAt(s.chestX, s.chestZ) && !endShipChestAt(s.chestX + 20, s.chestZ), 'endShipChestAt 命中船尾宝箱（距离 ≤3）');
+}
 // 虚空区块整块 AIR（结构 stamp 不越界）：x 128..143 > 半径 120
 const voidData = genChunkData(8, 0) as Uint8Array;
 let voidOk = true;

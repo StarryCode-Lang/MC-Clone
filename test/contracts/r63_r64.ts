@@ -93,10 +93,10 @@ const STUB_SOURCE: Record<string, string> = {
     'export function getBlock(x, y, z) { return y <= groundY ? 1 : 0; }\n' +
     'export function setBlock() {}\nexport function ckey() { return ""; }\nexport const chunks = new Map();',
   // player 桩：isSolid 非平凡（非 0 = 实心），供 mob 重力/碰撞判定
-  player: 'export function isSolid(t) { return t !== 0; }\nexport function drainFood() {}\nexport function setRespawnPos() {}\nexport const keys = {};\n' +
+  player: 'export function isSolid(t) { return t !== 0; }\nexport function drainFood() {}\nexport function addExhaustion() {}\nexport function setRespawnPos() {}\nexport const keys = {};\n' +
     'export const player = { pos: { x: 8.5, y: 64, z: 8.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, health: 20, hunger: 20, saturation: 5, air: 10, onGround: true };',
   // fx 桩：录制弹射物/粒子（女巫投药断言数据源）
-  fx: 'export const proj = [];\nexport const bursts = [];\n' +
+  fx: 'export function spawnParticles() {} export const proj = [];\nexport const bursts = [];\n' +
     'export function burst(x, y, z, col) { bursts.push([x, y, z, col]); }\nexport function emitSmoke() {}\n' +
     'export function spawnArrow() {}\nexport function spawnDrop() {}\n' +
     'export function spawnProj(kind, x, y, z, vx, vy, vz, hostile, payload, tier) { proj.push({ kind, payload, hostile }); }',
@@ -438,7 +438,7 @@ const bl = M.bl as Record<string, number | ((it: { effects?: unknown[] }, r?: ()
   check(!!soul && soul.key === 'soulSpeed' && soul.zh === '灵魂疾行' && soul.en === 'Soul Speed', 'ENCH_SOUL_SPEED 注册：灵魂疾行 Soul Speed');
   check(!!soul && soul.max === 3 && soul.weight === 1 && JSON.stringify(soul.kinds) === '["boots"]', '灵魂疾行：max III / weight 1 / 仅靴子');
   const swift = EC.enchantDef(EC.ENCH_SWIFT_SNEAK);
-  check(!!swift && swift.key === 'swiftSneak' && swift.zh === '疾行' && swift.en === 'Swift Sneak', 'ENCH_SWIFT_SNEAK 注册：疾行 Swift Sneak');
+  check(!!swift && swift.key === 'swiftSneak' && swift.zh === '迅捷潜行' && swift.en === 'Swift Sneak', 'ENCH_SWIFT_SNEAK 注册：迅捷潜行（第5波官方译名校准）Swift Sneak');
   check(!!swift && swift.max === 3 && swift.weight === 1 && JSON.stringify(swift.kinds) === '["leggings"]', '疾行：max III / weight 1 / 仅护腿');
   check(EC.enchantLevelForCost(EC.ENCH_SOUL_SPEED, 9) === 1 && EC.enchantLevelForCost(EC.ENCH_SWIFT_SNEAK, 9) === 1, '费用 9 → I（COST_RANGES 三档）');
   check(EC.enchantLevelForCost(EC.ENCH_SOUL_SPEED, 18) === 2 && EC.enchantLevelForCost(EC.ENCH_SOUL_SPEED, 27) === 3, '费用 18 → II / 27 → III');

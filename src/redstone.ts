@@ -13,29 +13,37 @@ import {
   isButtonWood, isButtonWoodOn, isButtonStoneOn,
   isRepeater, repeaterDir, repeaterDelay, repeaterId, REPEATER_SECONDS_PER_TICK,
   isComparator, comparatorDir, comparatorSubtract, comparatorId,
-  isChest, isFurnace, BREWING_STAND, maxStackFor, isFrame,
+  isChest, isFurnace, isHopper, BREWING_STAND, maxStackFor, isFrame, isComposter, composterLevelOf,
   isDispenser, isDropper,
   isPiston, pistonDir, PISTON_DIRS,
+  isBell, JUKEBOX,
+  isRsTorchWall, rsTorchWallFace, RS_TORCH_WALL_DIRS, torchSupportOf, rsTorchLit, // 第13波：红石火把墙面附着 / 烧毁判定
+  isCopperBulb, copperBulbToggled, copperBulbLit, isLectern, isCrafter, // 第14波：铜灯上升沿/比较器读数 / 讲台比较器 / 合成器
 } from './blocks';
+import { lecternSignalAt } from './lectern'; // 第14波：讲台页号读数（轻依赖：world/blocks）
 import { getBlock, setBlock } from './world';
 import type { RsCell } from './redstone_rules';
 import { igniteTnt } from './tnt';
-import { playNoteBlock } from './notes';
+import { playNoteBlock, ringBell, jukeboxIsPlaying } from './notes';
 import { achvIronDoor } from './achievements';
 import { player } from './player';
 import { mobs } from './entities';
-import { isPlate, platePressed } from './blocks';
+import { isPlate, platePressed, isWeightedPlate, isHeavyWeightedPlate, weightedPlatePressed, weightedPlateSignal } from './blocks';
 import {
   NEIGHBORS, NET_LIMIT, MAX_PASSES, CLOCK_GUARD_SECONDS, BUTTON_SECONDS_WOOD, BUTTON_SECONDS_STONE,
   rsKey, rsUnkey, collectNetwork, computeWirePower, computeAnalog, resolveStates, repeaterInputPowered,
-  comparatorBack, blockPowered, attachFaceForPlacement,
+  comparatorBack, blockPowered, mechanismPowered, attachFaceForPlacement,
 } from './redstone_rules';
 import { chestContents, chestPartner } from './chest';
-import { frameContents } from './frames';
+import { frameContents, frameRotation } from './frames';
+import { hopperContentsAt } from './hopper';
+import { slotsSignal, frameSignal, JUKEBOX_PLAYING_SIGNAL } from './comparator_readings';
+import { noteLightningRod } from './lightning_rod';
 import { furnaceState } from './furnace';
 import { brewState } from './brew';
 import { notifyDispenserPower } from './dispenser';
 import { notifyHopperPower } from './hopper';
+import { composterComparatorSignal } from './agri_rules';
 
 const pending = new Set<number>();
 /** 已登记的压力板（放置/重算时发现 → 实体检测集合）。 */
@@ -43,29 +51,67 @@ const plateCells = new Set<number>();
 /** R41 踩踏检测修复：plateCells 此前从未被填充（全项目无 .add），updatePlates 是死代码——
  *  压力板踩踏从不切换 ON/OFF，也没有供电语义（不在 rsSourcePower/isRedstonePart）。
  *  改为「实体所站格 → 查压力板」的反向检测（O(实体数)，免全表扫描）：
- *  板 OFF 且有实体 → 切 ON；板 ON 且无实体 → 切 OFF；切换经 setBlock → notifyRedstone 入网络。 */
+ *  板 OFF 且有实体 → 切 ON；板 ON 且无实体 → 切 OFF；切换经 setBlock → notifyRedstone 入网络。
+ *  R79：测重板（ext 957-960）入同一通道——踩踏切换共用，强度计数走 weightedLevels。 */
 function plateTouch(px: number, py: number, pz: number): void {
   const x = Math.floor(px), y = Math.floor(py), z = Math.floor(pz);
   const t = getBlock(x, y, z);
-  if (!isPlate(t) || rsSourcePower(t) > 0) return; // OFF 板 + 有实体 → 按下
-  setBlock(x, y, z, platePressed(t));
+  if (!isPlate(t) && !isWeightedPlate(t)) return;
+  if (rsSourcePower(t) > 0) return; // OFF 板 + 有实体 → 按下
+  setBlock(x, y, z, isWeightedPlate(t) ? weightedPlatePressed(t) : platePressed(t));
   const k = rsKey(x, y, z);
   if (k >= 0) { plateCells.add(k); pending.add(k); }
   redstoneStats.changes++;
+}
+/** R79 测重板模拟强度侧表（key = rsKey → 0-15；经 __mcWeightedPlateLevels 供
+ *  redstone_ext.analogLevelAt 注入线 BFS 种子——官方 /w/Weighted_Pressure_Plate：
+ *  轻质信号 = 实体数、重质 = ceil(实体数/10)，上限 15）。 */
+const weightedLevels = new Map<number, number>();
+/** R79 测重板上一帧实体计数（变化检测：计数不变不打扰网络）。 */
+const weightedCounts = new Map<number, number>();
+(globalThis as Record<string, unknown>).__mcWeightedPlateLevels = (x: number, y: number, z: number): number => {
+  const k = rsKey(x, y, z);
+  return weightedLevels.get(k) ?? 0;
+};
+/** 测重板格踩踏实体数（玩家脚/躯干两格 + 生物脚部，同 u8 板占用判定口径）。 */
+function weightedCellCount(x: number, y: number, z: number): number {
+  const inCell = (a: number, b: number, c: number) => Math.floor(a) === x && Math.floor(b) === y && Math.floor(c) === z;
+  let n = 0;
+  if (inCell(player.pos.x, player.pos.y + 0.1, player.pos.z) || inCell(player.pos.x, player.pos.y + 1.1, player.pos.z)) n++;
+  for (const m of mobs) if (m.dying === undefined && inCell(m.pos.x, m.pos.y, m.pos.z)) n++;
+  return n;
 }
 function updatePlates(dt: number): void {
   // 已按下的板：实体离开 → 弹起（pending 入邻接网络重算）
   if (plateCells.size) {
     for (const k of [...plateCells]) {
       const [x, y, z] = rsUnkey(k);
-      if (!isPlate(getBlock(x, y, z))) { plateCells.delete(k); continue; }
+      const t = getBlock(x, y, z);
+      if (!isPlate(t) && !isWeightedPlate(t)) { plateCells.delete(k); weightedLevels.delete(k); weightedCounts.delete(k); continue; }
       const occupied = (a: number, b: number, c: number) => Math.floor(a) === x && Math.floor(b) === y && Math.floor(c) === z;
       let held = occupied(player.pos.x, player.pos.y + 0.1, player.pos.z) || occupied(player.pos.x, player.pos.y + 1.1, player.pos.z);
       if (!held) for (const m of mobs) { if (m.dying === undefined && occupied(m.pos.x, m.pos.y, m.pos.z)) { held = true; break; } }
+      if (isWeightedPlate(t)) {
+        // R79 测重板：计数式（官方 10 game tick 刷新周期近似为逐帧差分——计数变化才动网络）
+        const count = weightedCellCount(x, y, z);
+        if (count <= 0) { // 无实体 → OFF（官方信号 0）
+          setBlock(x, y, z, weightedPlatePressed(t));
+          weightedLevels.delete(k); weightedCounts.delete(k);
+          plateCells.delete(k); pending.add(k); redstoneStats.changes++;
+        } else {
+          const level = weightedPlateSignal(count, isHeavyWeightedPlate(t));
+          if (level !== (weightedLevels.get(k) ?? 0)) { // 强度变化 → 重算（模拟强度种子更新）
+            weightedLevels.set(k, level);
+            pending.add(k); redstoneStats.changes++;
+          }
+          weightedCounts.set(k, count);
+        }
+        continue;
+      }
       if (!held) { setBlock(x, y, z, platePressed(getBlock(x, y, z))); plateCells.delete(k); pending.add(k); redstoneStats.changes++; }
     }
   }
-  // 玩家脚部与躯干两格 + 生物脚部：踩到 OFF 板 → 按下
+  // 玩家脚部与躯干两格 + 生物脚部：踩到 OFF 板 → 按下（u8 板与 R79 测重板同通道）
   plateTouch(player.pos.x, player.pos.y + 0.1, player.pos.z);
   plateTouch(player.pos.x, player.pos.y + 1.1, player.pos.z);
   for (const m of mobs) {
@@ -77,6 +123,10 @@ let applying = false;
 let clockGuard = 0;
 /** 按下中的按钮 → 剩余秒数。 */
 const buttonTimers = new Map<number, number>();
+/** 钟的上一次供能态（第13波：rising edge 鸣响，官方 Bell 被红石供能时响一次）。 */
+const bellPowered = new Map<number, boolean>();
+/** 铜灯上一次供能态（第14波：官方 Copper Bulb 每个上升沿切换亮/灭）。 */
+const bulbPowered = new Map<number, boolean>();
 /** 红石时钟（秒；官方 60 game ticks = 3s 的烧毁窗口计时基准）。 */
 let rsClock = 0;
 /** 红石火把最近熄灭时刻（官方 Redstone Torch burnout：60 ticks 内熄灭 8 次 → 烧毁消失）。 */
@@ -133,10 +183,23 @@ function popDetachedVariants(x: number, y: number, z: number): void {
     if (!isLever(nt) && !isButton(nt)) continue;
     setBlock(nx, ny, nz, 0); // → 递归 notifyRedstone → 邻接网络重算
   }
+  // 第13波：墙面红石火把依附在本格侧面 → 支撑破坏连带移除
+  for (let face = 2; face <= 5; face++) {
+    const [dx, dz] = RS_TORCH_WALL_DIRS[face - 2]!;
+    const tx = x + dx, tz = z + dz;
+    const nt = getBlock(tx, y, tz);
+    // 支撑在 (x,y,z) → 火把编码面 = 火把格指向回支撑的方向
+    if (isRsTorchWall(nt) && rsTorchWallFace(nt) === attachFaceForDir(-dx, 0, -dz)) setBlock(tx, y, tz, 0);
+  }
 }
 
 /** 世界改动钩子（world.setBlock 调用）：只登记红石相关格的网络重算。 */
 export function notifyRedstone(x: number, y: number, z: number, old: number, t: number): void {
+  // 第14波：铜灯供能边沿表随方块移除清理（避免同坐标重放继承旧边沿/键长期累积）
+  if (isCopperBulb(old) && !isCopperBulb(t)) bulbPowered.delete(rsKey(x, y, z));
+  // 第13波：避雷针登记（放置/破坏/ON⇄OFF）；静态 ext 批置脏（栅栏邻接/活板门/钟等几何随状态重建）
+  noteLightningRod(x, y, z, t);
+  (globalThis as { __mcMarkDecoBatchDirty?: (x: number, y: number, z: number) => void }).__mcMarkDecoBatchDirty?.(x, y, z);
   reencodeAttachment(x, y, z, t); // R57 ①：基础拉杆/按钮按支撑面重编码（先于登记，变体格自登记）
   if (t === 0) popDetachedVariants(x, y, z); // R57 ②：支撑破坏 → 附着变体连带消失
   if (!isRedstonePart(old) && !isRedstonePart(t)) {
@@ -197,9 +260,16 @@ function containerFillAt(x: number, y: number, z: number): number {
     return sum <= 0 ? 0 : Math.floor(1 + (sum / 3) * 14);
   }
   if (isFrame(b)) {
-    // 展示框（D457）：空 0、有物品 1（官方按旋转档 1-8 分级，本项目容量不随旋转，边界）
-    const it = frameContents.get(ckey(x, y, z));
-    return it ? 1 : 0;
+    // 展示框（D457；第13波补全）：空 0、有物品 = 旋转档 0..7 + 1（官方 1-8 分级）
+    return frameSignal(frameContents.get(ckey(x, y, z)) ?? 0, frameRotation(x, y, z));
+  }
+  if (isHopper(b)) {
+    // 第13波：漏斗 5 格容量读数（官方 /w/Hopper 同容器公式）
+    return slotsSignal(hopperContentsAt(x, y, z), maxStackFor);
+  }
+  if (b === JUKEBOX) {
+    // 第13波：唱片机播放中输出 1（官方 /w/Jukebox；无唱片/已停止 0）
+    return jukeboxIsPlaying() ? JUKEBOX_PLAYING_SIGNAL : 0;
   }
   if (b === BREWING_STAND) {
     const st = brewState.get(ckey(x, y, z));
@@ -210,6 +280,23 @@ function containerFillAt(x: number, y: number, z: number): number {
     if (st.f) sum += st.f.count / maxStackFor(st.f.type);
     return sum <= 0 ? 0 : Math.floor(1 + (sum / 5) * 14);
   }
+  if (isComposter(b)) {
+    // R85 官方 /w/Composter：比较器输出 = 填充层数 0-7（不按容量比例放大）
+    return composterComparatorSignal(composterLevelOf(b));
+  }
+  if (isLectern(b)) {
+    // 第14波 官方 /w/Lectern：比较器输出 = 当前页号（1-15）；无书 0
+    return lecternSignalAt(x, y, z);
+  }
+  if (isCopperBulb(b)) {
+    // 第14波 官方 /w/Copper_Bulb：比较器读取亮/灭 → 15 / 0
+    return copperBulbLit(b) ? 15 : 0;
+  }
+  if (isCrafter(b)) {
+    // 第14波 官方 /w/Crafter：比较器输出 = 9 格容量读数（crafter.ts 全局钩子，避免重依赖进契约桩）
+    const hook = (globalThis as { __mcCrafterFill?: (x: number, y: number, z: number) => number }).__mcCrafterFill;
+    return hook ? hook(x, y, z) : 0;
+  }
   return -1;
 }
 
@@ -217,9 +304,11 @@ function containerFillAt(x: number, y: number, z: number): number {
  *  经 globalThis 注入（redstone_ext.ts 注册），避免把渲染链拉进契约桩。 */
 type AnalogHook = (x: number, y: number, z: number, t: number) => number;
 type PistonHook = (x: number, y: number, z: number, powered: boolean) => void;
+/** 第14波：合成器供能通知（crafter.ts 注册；同活塞钩子模式，避免 redstone → crafting 重依赖）。 */
+type CrafterHook = (x: number, y: number, z: number, t: number, powered: boolean) => void;
 /** R71 比较器输出强度侧表写入钩子（redstone_ext 注册）：x/y/z + 0-15 输出强度。 */
 type ComparatorLevelHook = (x: number, y: number, z: number, level: number) => void;
-const g = globalThis as { __mcAnalogLevel?: AnalogHook; __mcNotifyPistonPower?: PistonHook; __mcComparatorLevel?: ComparatorLevelHook };
+const g = globalThis as { __mcAnalogLevel?: AnalogHook; __mcNotifyPistonPower?: PistonHook; __mcComparatorLevel?: ComparatorLevelHook; __mcNotifyCrafterPower?: CrafterHook };
 const analogSource = (c: RsCell): number => (g.__mcAnalogLevel ? g.__mcAnalogLevel(c.x, c.y, c.z, c.t) : 0);
 
 /** 重算单个网络（最多 MAX_PASSES 轮，直到火把/灯状态稳定）。返回是否发生变化。 */
@@ -277,7 +366,8 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
         applied++;
         redstoneStats.changes++;
         // 火把烧毁（D97：官方 Redstone Torch —— 60 game ticks（3s）内熄灭 8 次即烧毁消失）
-        if (ch.from === RS_TORCH && ch.to === RS_TORCH_OFF) {
+        // 第13波：墙面变体同族判定（rsTorchLit 覆盖站立/墙面）
+        if (rsTorchLit(ch.from) && !rsTorchLit(ch.to)) {
           const k = rsKey(ch.x, ch.y, ch.z);
           const list = (torchOffTimes.get(k) ?? []).filter(t => rsClock - t < 3);
           list.push(rsClock);
@@ -311,13 +401,37 @@ function recomputeAt(sx: number, sy: number, sz: number): boolean {
     const consider = (nx: number, ny: number, nz: number) => {
       const nb = getBlock(nx, ny, nz);
       if (isDispenser(nb) || isDropper(nb)) {
-        notifyDispenserPower(nx, ny, nz, nb, blockPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut, lastStrong));
+        // 第14波：发射器/投掷器同受官方 QC（mechanismPowered = 直接供能 + 头顶 QC）
+        notifyDispenserPower(nx, ny, nz, nb, mechanismPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut, lastStrong));
       } else if (nb === 181) {
         notifyHopperPower(nx, ny, nz, blockPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut, lastStrong)); // 漏斗供能锁定（D448）
       } else if (isPiston(nb)) {
         // 活塞（D613）：除头部方向外任意面可充能（官方）；供能变化 → 运行时排队伸缩
         const [hdx, hdy, hdz] = PISTON_DIRS[pistonDir(nb)] ?? PISTON_DIRS[0];
-        g.__mcNotifyPistonPower?.(nx, ny, nz, blockPowered(getBlock, lastPower, nx, ny, nz, [nx + hdx, ny + hdy, nz + hdz], lastCompOut, lastStrong));
+        // 第14波：活塞 QC 完整语义（官方头顶准连接性 + R47 斜下指向线先例）
+        g.__mcNotifyPistonPower?.(nx, ny, nz, mechanismPowered(getBlock, lastPower, nx, ny, nz, [nx + hdx, ny + hdy, nz + hdz], lastCompOut, lastStrong));
+      } else if (isCopperBulb(nb)) {
+        // 第14波 铜灯：每个供能上升沿切换亮/灭（官方 Copper Bulb，非电平跟随）
+        const bk = rsKey(nx, ny, nz);
+        const powered = blockPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut, lastStrong);
+        // 首次观察（读档/新放置）只记录电平、不补一次切换（否则读档时亮灯会被误关）
+        const prevBulb = bulbPowered.get(bk);
+        if (prevBulb !== undefined && powered && !prevBulb) {
+          setBlock(nx, ny, nz, copperBulbToggled(nb));
+          pending.add(bk);
+          redstoneStats.changes++;
+        }
+        bulbPowered.set(bk, powered);
+      } else if (isCrafter(nb)) {
+        // 第14波 合成器：上升沿合成一次（crafter.ts 全局钩子，内部做边沿判定）
+        const powered = mechanismPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut, lastStrong);
+        g.__mcNotifyCrafterPower?.(nx, ny, nz, nb, powered);
+      } else if (isBell(nb)) {
+        // 第13波：钟——供能上升沿鸣响（官方 Bell：被红石信号激活时响一次）
+        const bk = rsKey(nx, ny, nz);
+        const powered = blockPowered(getBlock, lastPower, nx, ny, nz, null, lastCompOut, lastStrong);
+        if (powered && !bellPowered.get(bk)) ringBell(nx, ny, nz);
+        bellPowered.set(bk, powered);
       }
     };
     // R71 比较器输出强度刻度（渲染侧表）：输出强度 1-15 不进方块 ID（号段不足，ID 只编码
@@ -446,6 +560,10 @@ export function pressButton(x: number, y: number, z: number): boolean {
 export function resetRedstoneRuntime(): void {
   pending.clear();
   buttonTimers.clear();
+  bellPowered.clear(); // 第13波：钟供能边沿
+  bulbPowered.clear(); // 第14波：铜灯供能边沿
+  weightedLevels.clear(); // R79 测重板模拟强度侧表
+  weightedCounts.clear();
   torchOffTimes.clear();
   lampOffQueue.clear();
   repeaterQueue.clear();
@@ -457,3 +575,6 @@ export function resetRedstoneRuntime(): void {
 }
 /** 待处理网络数（诊断）。 */
 export const redstonePending = (): number => pending.size;
+// 第14波：容器内容变化（合成器投料/合成/取回）无方块更新事件 → 由 crafter.ts 经此钩子登记重算
+(globalThis as { __mcNotifyRedstone?: (x: number, y: number, z: number, old: number, t: number) => void }).__mcNotifyRedstone =
+  (x: number, y: number, z: number, old: number, t: number) => notifyRedstone(x, y, z, old, t);

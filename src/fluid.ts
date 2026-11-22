@@ -21,7 +21,7 @@
  * 仍未对齐原版（记录）：下界熔岩 10 tick/8 格、流体队列本身不持久化。
  *   水位递减渲染已于 2026-10-26（Day7）实现：waterHeightAt/waterCornerHeight（本文件末尾纯函数）+ mesher/mesher.rs 按层渲染。
  */
-import { AIR, COBBLE, LAVA, OBSIDIAN, WATER } from './blocks';
+import { AIR, COBBLE, LAVA, OBSIDIAN, WATER, isConcretePowder, concreteOfPowder } from './blocks';
 import { getBlock, setBlock } from './world';
 import type { SerializedFluidCell } from './types';
 
@@ -76,6 +76,14 @@ export function notifyFluid(x: number, y: number, z: number, oldT: number, newT:
   schedule(x, y, z + 1); schedule(x, y, z - 1);
 }
 
+/** 第5波冰霜行者用：该格是否为水源（WATER 且无流动记录——flow 表键 = pack(x,y,z)）。
+ *  官方 Frost Walker 只冻结水源（15w43a 起不含流动水）。 */
+export function isWaterSource(x: number, y: number, z: number): boolean {
+  if (getBlock(x, y, z) !== WATER) return false;
+  if (!inRange(x, y, z)) return true; // 超出模拟范围的格不参与流动记录，按源处理（与重载语义一致）
+  return !flow.has(pack(x, y, z));
+}
+
 
 /* ============================================================
    单格 tick
@@ -86,6 +94,17 @@ function solidifyLava(x: number, y: number, z: number) {
   const src = !flow.has(k);
   flow.delete(k);
   setBlock(x, y, z, src ? OBSIDIAN : COBBLE);
+}
+/** R82 混凝土粉末遇水固化（官方 /w/Concrete：粉末 6 邻任一为水即固化）。
+ *  水扩散落格后检查该格 6 邻的粉末（事件驱动——水只在扩散时触发一次检查，
+ *  零周期扫描；放置侧接线在 interaction.tryPlace）。导出为契约端点（r82 契约
+ *  以桩 world 直测固化行为）。 */
+export function hardenConcreteAround(x: number, y: number, z: number): void {
+  for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
+    const nx = x + dx, ny = y + dy, nz = z + dz;
+    const cur = getBlock(nx, ny, nz);
+    if (isConcretePowder(cur)) setBlock(nx, ny, nz, concreteOfPowder(cur));
+  }
 }
 function tickWater(x: number, y: number, z: number) {
   const k = pack(x, y, z);
@@ -116,6 +135,7 @@ function tickWater(x: number, y: number, z: number) {
   if (below === AIR) {
     flow.set(pack(x, y - 1, z), 1);
     setBlock(x, y - 1, z, WATER);
+    hardenConcreteAround(x, y - 1, z); // R82：水流到粉末旁 → 固化
     return;
   }
   if (below === LAVA) { solidifyLava(x, y - 1, z); return; } // 水压在熔岩上
@@ -126,6 +146,7 @@ function tickWater(x: number, y: number, z: number) {
       if (getBlock(x + dx, y, z + dz) !== AIR) continue;
       flow.set(pack(x + dx, y, z + dz), lvl + 1);
       setBlock(x + dx, y, z + dz, WATER);
+      hardenConcreteAround(x + dx, y, z + dz); // R82：水流到粉末旁 → 固化
     }
   }
 }

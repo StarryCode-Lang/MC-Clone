@@ -55,10 +55,12 @@ globalThis.performance = globalThis.performance || { now: () => 0 };
 
 /* —— 桩：redstone_ext.ts（渲染/世界重依赖）与 furnace.ts（容器/UI/音频重依赖）—— */
 const STUB_SOURCE: Record<string, string> = {
+  dripleaf: 'export function updateDripleaf() {} export function resetDripleafRuntime() {}', // R83：redstone_ext 新依赖（叶片状态机）
   world: `
 const store = new Map();
 export const chunks = new Map();
 export const ckey = (cx, cz) => cx + ',' + cz;
+export const ckeyDecode = () => [0, 0]; // 第0波：数值区块键反解（桩）
 export function getBlock(x, y, z) {
   if (y < 0 || y >= 512) return 0;
   return store.get(x + ',' + y + ',' + z) ?? 0;
@@ -83,6 +85,7 @@ export let muted = false;
 export function reducedMotion() { return false; }
 export let dayTime = 800;
 export const H = 512;
+export const SEA = 34;
 export const NETHER_WORLD = false;
 export const END_WORLD = false;
 export function T(k) { return k; }
@@ -118,7 +121,7 @@ const stubPlugin = {
     if (!importer) return null;
     const norm = importer.replace(/\\/g, '/');
     // redstone_ext（渲染/世界/天气/光照/存档/玩家/世界生成）+ crops（同族重依赖）+ furnace（容器/UI/音频）
-    if (norm.includes('/src/redstone_ext') || norm.includes('/src/crops') || norm.includes('/src/furnace')) {
+    if (norm.includes('/src/redstone_ext') || norm.includes('/src/crops') || norm.includes('/src/furnace') || norm.includes('/src/dripleaf')) {
       const m = /^\.\/(world|render|atlas|mesher_materials|lighting|weather|savedata|player|worldgen|config|inventory|creative|input|audio|fx|chest|stack_ops|experience)$/.exec(source);
       if (m) return 'stub:' + m[1];
     }
@@ -258,6 +261,7 @@ check(F.isSmeltable(B.IT_PORK_RAW) && F.isSmeltable(B.IT_BEEF_RAW) && F.isSmelta
   && F.isSmeltable(B.IT_MUTTON_RAW) && F.isSmeltable(B.IT_COD) && F.isSmeltable(B.IT_SALMON),
   '烧烤链输入全覆盖（生猪排/生牛肉/生鸡肉/生羊肉/鳕鱼/鲑鱼）');
 check(F.isFuel(B.IT_COAL), '煤为燃料（行为级点火用）');
+check(F.isSmeltable(B.IT_CHORUS_FRUIT), '第12波炉方：紫颂果 → 爆裂紫颂果（isSmeltable）');
 
 chunks.set('0,0', 1); // 烟熏炉/熔炉所在区块标记已加载（syncFurnaceLit 前置）
 

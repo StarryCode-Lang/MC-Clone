@@ -18,6 +18,21 @@ export const ITEM_MAPS: Record<string, PixelMap> = {
     '.HHH........',
     '.HH.........',
   ],
+  // 第5波矛（官方 Mounts of Mayhem /w/Spear）：细矛头 + 长杆（X/x = 材质矛头、H = 杆），斜置同剑
+  spear: [
+    '..........Xx',
+    '.........XXx',
+    '........XXX.',
+    '.......XXx..',
+    '......XXx...',
+    '.....XX.....',
+    '....Hx......',
+    '...HH.......',
+    '..HH........',
+    '.HH.........',
+    'HH..........',
+    '............',
+  ],
   pick: [
     '...XXXXXX...',
     '.XXxxxxxXX..',
@@ -470,6 +485,21 @@ export const ITEM_MAPS: Record<string, PixelMap> = {
     '............',
     '............',
   ],
+  // R86 马铠：马背鞍垫轮廓（上缘双扣 + 下摆弧线）——与胸甲图标区分
+  horseArmor: [
+    '............',
+    '..XX....XX..',
+    '..XXX..XXX..',
+    '.XXXXXXXXXX.',
+    '.XXXXXXXXXX.',
+    '.XXxXXXXxXX.',
+    '.XXXXXXXXXX.',
+    '..XXXXXXXX..',
+    '...XXXXXX...',
+    '....XXXX....',
+    '............',
+    '............',
+  ],
   boots: [
     '............',
     '............',
@@ -868,6 +898,21 @@ ITEM_MAPS.splashRegenII = ITEM_MAPS.bucket;
 ITEM_MAPS.lingeringHeal = ITEM_MAPS.bucket; ITEM_MAPS.lingeringRegen = ITEM_MAPS.bucket;
 ITEM_MAPS.lingeringSpeed = ITEM_MAPS.bucket; ITEM_MAPS.lingeringStrength = ITEM_MAPS.bucket;
 ITEM_MAPS.lingeringPoison = ITEM_MAPS.bucket; ITEM_MAPS.lingeringWeakness = ITEM_MAPS.bucket;
+// 第6波药水酿造分支：全部复用瓶形轮廓，靠 ITEM_TONES 配色区分；
+// 滞留扩展段（1500-1532）统一 kind 'lingeringPotion'，itemTone 按 col 动态上色。
+ITEM_MAPS.potionFireRes = ITEM_MAPS.bucket; ITEM_MAPS.potionFireResExt = ITEM_MAPS.bucket;
+ITEM_MAPS.splashFireRes = ITEM_MAPS.bucket; ITEM_MAPS.splashFireResExt = ITEM_MAPS.bucket;
+ITEM_MAPS.potionMundane = ITEM_MAPS.bucket; ITEM_MAPS.potionThick = ITEM_MAPS.bucket;
+ITEM_MAPS.potionLuck = ITEM_MAPS.bucket; ITEM_MAPS.splashLuck = ITEM_MAPS.bucket;
+ITEM_MAPS.potionWindCharged = ITEM_MAPS.bucket; ITEM_MAPS.potionWeaving = ITEM_MAPS.bucket;
+ITEM_MAPS.potionOozing = ITEM_MAPS.bucket; ITEM_MAPS.potionInfestation = ITEM_MAPS.bucket;
+ITEM_MAPS.splashWindCharged = ITEM_MAPS.bucket; ITEM_MAPS.splashWeaving = ITEM_MAPS.bucket;
+ITEM_MAPS.splashOozing = ITEM_MAPS.bucket; ITEM_MAPS.splashInfestation = ITEM_MAPS.bucket;
+ITEM_MAPS.lingeringPotion = ITEM_MAPS.bucket;
+ITEM_MAPS.magmaCream = ITEM_MAPS.dye; // 岩浆膏：染料圆团轮廓 + 橙红配色（同 slimeball 底模，避免前向引用）
+ITEM_MAPS.breezeRod = ITEM_MAPS.stick;      // 旋风棒：木棍轮廓 + 青蓝配色
+ITEM_MAPS.nautilusShell = ITEM_MAPS.gem;    // 鹦鹉螺壳：宝石轮廓 + 贝白配色
+ITEM_MAPS.heartOfTheSea = ITEM_MAPS.gem;    // 海洋之心：宝石轮廓 + 青绿配色
 ITEM_MAPS.honeyBottle = ITEM_MAPS.bucket;
 ITEM_MAPS.slimeball = ITEM_MAPS.dye; // R12-A 粘液球（球形近似染料形 + 绿配色）
 ITEM_MAPS.armorStand = ITEM_MAPS.gem; // R14-A 盔甲架（宝石形近似 + 木色）
@@ -891,9 +936,70 @@ ITEM_MAPS.gunpowder = ITEM_MAPS.glowDust;
 ITEM_MAPS.disc = ITEM_MAPS.gem;
 ITEM_MAPS.discCat = ITEM_MAPS.gem; // R13-F 同形（kind 同 disc，配色共用）
 ITEM_MAPS.stew = ITEM_MAPS.bucket;
+// R79 碗（官方 Bowl）：V 形木碗轮廓（12×12；开口碗体 + 沿口，同官方图标构图）。
+ITEM_MAPS.bowl = [
+  '............',
+  '............',
+  '............',
+  '............',
+  '.X.......X..',
+  '.X.......X..',
+  '..X.....X...',
+  '..Xx...xX...',
+  '...X...X....',
+  '...XXXXX....',
+  '....XXX.....',
+  '............',
+];
 ITEM_MAPS.cake = ITEM_MAPS.bread;
 ITEM_MAPS.pumpkinPie = ITEM_MAPS.bread;
 ITEM_MAPS.gcarrot = ITEM_MAPS.carrot;
+// R80 命名牌：带孔吊牌轮廓（官方 Name Tag 图标构图近似）
+ITEM_MAPS.nameTag = [
+  '............',
+  '....XXX.....',
+  '...XxxxX....',
+  '..XxxxxXX...',
+  '..XxxxxXXX..',
+  '..XxxxxXX...',
+  '..XxxxxX....',
+  '..XxxxxXX...',
+  '..XxxxxXX...',
+  '..XxxxxX....',
+  '...XXXX.....',
+  '............',
+];
+// R80 绯红菌/诡异菌：菌盖 + 菌柄轮廓（两种各配色；r39Powder 同型的静态像素图）
+ITEM_MAPS.fungusCrimson = [
+  '............',
+  '....XXXX....',
+  '..XXxxxxXX..',
+  '..XxxxxxxX..',
+  '...XXXXXX...',
+  '.....XX.....',
+  '.....XX.....',
+  '....XXXX....',
+  '....XxxX....',
+  '............',
+  '............',
+  '............',
+];
+ITEM_MAPS.fungusWarped = ITEM_MAPS.fungusCrimson;
+// R80 刷怪蛋：蛋形底 + 斑点（X=蛋体 col / x=斑点 col2；52 枚共用同形，itemTone spawnEgg 分支配色）
+ITEM_MAPS.spawnEgg = [
+  '............',
+  '.....XX.....',
+  '....XXXX....',
+  '...XXxXXX...',
+  '..XXxxXXXX..',
+  '..XXxXXXXx..',
+  '..XXxXXXxx..',
+  '..XXxxxXXx..',
+  '...XXXXXX...',
+  '....XXXX....',
+  '............',
+  '............',
+];
 // 皮革：不规则的皮片轮廓（牛掉落，无食物属性）
 ITEM_MAPS.leather = [
   '............',
@@ -986,6 +1092,169 @@ ITEM_MAPS.beetrootSeeds = ITEM_MAPS.seeds;
 ITEM_MAPS.melonSeeds = ITEM_MAPS.seeds;
 ITEM_MAPS.pumpkinSeeds = ITEM_MAPS.seeds;
 
+// —— R85（第7波）农业物品图标：蘑菇 / 海带 / 可可豆 / 竹 / 发光浆果 ——
+ITEM_MAPS.mushroomRed = [
+  '............',
+  '....XXXX....',
+  '..XXxxxxXX..',
+  '.XXxXXXXxXX.',
+  '.XXxxxxxxXX.',
+  '..XXxxxxXX..',
+  '....XHHX....',
+  '....XHHX....',
+  '....XHHX....',
+  '...XHHHHX...',
+  '............',
+  '............',
+];
+ITEM_MAPS.mushroomBrown = ITEM_MAPS.mushroomRed;
+ITEM_MAPS.kelp = [
+  '............',
+  '.....XX.....',
+  '....XXxX....',
+  '....XxX.....',
+  '.....XxX....',
+  '....XXxX....',
+  '...XxX......',
+  '....XxX.....',
+  '...XXxX.....',
+  '....Xx......',
+  '....XX......',
+  '............',
+];
+ITEM_MAPS.driedKelp = ITEM_MAPS.kelp;
+ITEM_MAPS.cocoaBeans = ITEM_MAPS.seeds;
+ITEM_MAPS.bamboo = [
+  '............',
+  '....XXXX....',
+  '...XXxxXX...',
+  '....XxxX....',
+  '....XxxX....',
+  '...L.XX.L...',
+  '..LL.Xx.LL..',
+  '...L.Xx.L...',
+  '....XxxX....',
+  '....XxxX....',
+  '....XXXX....',
+  '............',
+];
+ITEM_MAPS.bambooShoot = ITEM_MAPS.seeds;
+ITEM_MAPS.glowBerries = [
+  '............',
+  '......X.....',
+  '.....XXX....',
+  '....X...X...',
+  '...X.XXX.X..',
+  '..X.XxxxX.X.',
+  '..X.XxxxX.X.',
+  '...X.XXX.X..',
+  '....X...X...',
+  '.....XXX....',
+  '......X.....',
+  '............',
+];
+// 第12波：爆裂紫颂果（爆米花状紫果；末地烛/紫珀块材料）
+ITEM_MAPS.poppedChorus = [
+  '............',
+  '....X..X....',
+  '...XXX.XX...',
+  '..XxxxXXX...',
+  '..XxxXXXXX..',
+  '..XXXXXXXx..',
+  '...XXXXxx...',
+  '....XXXX....',
+  '.....XX.....',
+  '............',
+  '............',
+  '............',
+];
+/* —— 第16波：刷子 / 重锤 / 海洋·林地探险家地图 / 重核 —— */
+ITEM_MAPS.brush = [
+  '............',
+  '.......HHH..',
+  '......HHHHH.',
+  '.....HHxxxH.',
+  '....HHxxXXH.',
+  '...HHxxXXH..',
+  '..HHxxXXH...',
+  '.HHxxXXH....',
+  '.HxxXXH.....',
+  '..xXXH......',
+  '..XX........',
+  '............',
+];
+ITEM_MAPS.mace = [
+  '......XXXX..',
+  '.....XXxxX..',
+  '....XXxooX..',
+  '...XXxoX....',
+  '..XXxoX.....',
+  '..HXoX......',
+  '..HHX.......',
+  '..HH........',
+  '.HH.........',
+  'HH..........',
+  '............',
+  '............',
+];
+ITEM_MAPS.oceanExplorerMap = [
+  '............',
+  '.XXXXXXXXXX.',
+  '.XSSSSSSSSX.',
+  '.XSSXSSXSSX.',
+  '.XSSSSSSSSX.',
+  '.XSSXSSXSSX.',
+  '.XSSSSSSSSX.',
+  '.XSSXSSXSSX.',
+  '.XSSSSSSSSX.',
+  '.XSSXSSXSSX.',
+  '.XXXXXXXXXX.',
+  '............',
+];
+ITEM_MAPS.woodlandExplorerMap = [
+  '............',
+  '.XXXXXXXXXX.',
+  '.XSSSSSSSSX.',
+  '.XSSXSSSSSX.',
+  '.XSSSSXSSSX.',
+  '.XSSSSSSXSS.',
+  '.XSSXSSSSSX.',
+  '.XSSSSSXSSX.',
+  '.XSSSSSSSSX.',
+  '.XSSXSSSSSX.',
+  '.XXXXXXXXXX.',
+  '............',
+];
+ITEM_MAPS.heavyCore = [
+  '............',
+  '...XXXXXX...',
+  '..XXxxxxXX..',
+  '.XXxoooooxX.',
+  '.XxoooXoooX.',
+  '.XxoXooXooX.',
+  '.XxoXooXooX.',
+  '.XxoooooXoX.',
+  '.XXxoooooXX.',
+  '..XXxxxxXX..',
+  '...XXXXXX...',
+  '............',
+];
+// 第12波：紫颂果（紫红果实 + 顶部绿叶；创造库/掉落共用）
+ITEM_MAPS.chorusFruit = [
+  '............',
+  '.......L....',
+  '....LL.LL...',
+  '...XLLLX....',
+  '..XXxXXXX...',
+  '.XXxxXXXXX..',
+  '.XXxXXXXXX..',
+  '.XXXXXXXXX..',
+  '..XXXXXXX...',
+  '...XXXXX....',
+  '....XXX.....',
+  '............',
+];
+
 export const ITEM_TONES: Record<string, Record<string, string>> = {
   rawIron: { X: '#bba18c', x: '#e1c6aa' },
   rawGold: { X: '#c99b37', x: '#f7d265' },
@@ -1008,7 +1277,15 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   minecart: { X: '#8f8f8f', x: '#b8b8b8', o: '#3d3d42' },
   cookie: { X: '#a8783a', x: '#c8a06a', d: '#6a4820', o: '#4a3010' },
   enderEye: { X: '#3a8a6a', e: '#c8e8d0', E: '#1a5a3a', o: '#e8b83a' },
+  poppedChorus: { X: '#b48ad0', x: '#e0c0f0', o: '#7a52a0' }, // 第12波：爆裂紫颂果
+  chorusFruit: { X: '#c9a3b8', x: '#e8c8d8', o: '#8a6a7a', L: '#6a8a4a' }, // 第12波：紫颂果
   wonderCompass: { X: '#5a2a8a', x: '#a86ad0', N: '#f0c840', o: '#ffffff' }, // R28
+  // 第16波：刷子 / 重锤 / 探险家地图 / 重核
+  brush: { X: '#c8a060', x: '#e8d0a0', H: '#8a5a2a' },
+  mace: { X: '#6a5a7a', x: '#9a8aa8', o: '#3a3044', H: '#5a3a1a' },
+  oceanExplorerMap: { X: '#e8dcb0', S: '#c8dcf0', x: '#3a7ac8' },
+  woodlandExplorerMap: { X: '#e8dcb0', S: '#d8e8c0', x: '#5a8a3a' },
+  heavyCore: { X: '#4a4652', x: '#6a6474', o: '#2a2630' },
   totem: { X: '#f2c53d', x: '#ffe98a', o: '#3e7c56', H: '#5a3a1a' },
   coal: { X: '#2e2e33', x: '#4c4c54' },
   bread: { X: '#c88a3a', x: '#e8b86a', H: '#f0e2b4', o: '#8a5a24' },
@@ -1100,6 +1377,17 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   lingeringHeal: { X: '#f82423', x: '#ff8080' }, lingeringRegen: { X: '#cd5cab', x: '#e8a0d8' },
   lingeringSpeed: { X: '#7cafc6', x: '#a8d0e0' }, lingeringStrength: { X: '#932423', x: '#c06060' },
   lingeringPoison: { X: '#5aa838', x: '#8cc860' }, lingeringWeakness: { X: '#484d56', x: '#7a828c' },
+  /* 第6波药水酿造分支：抗火 / 平凡·浓稠 / 幸运 / 1.21 四药（喷溅与饮用同色，长效提亮） */
+  potionFireRes: { X: '#f0a020', x: '#ffd060' }, potionFireResExt: { X: '#ffc040', x: '#ffe8a0' },
+  splashFireRes: { X: '#f0a020', x: '#ffd060' }, splashFireResExt: { X: '#ffc040', x: '#ffe8a0' },
+  potionMundane: { X: '#8a6a9a', x: '#b090c0' }, potionThick: { X: '#9a8a5a', x: '#c8b880' },
+  potionLuck: { X: '#3ac14a', x: '#78e880' }, splashLuck: { X: '#3ac14a', x: '#78e880' },
+  potionWindCharged: { X: '#8ac8d8', x: '#c8f0f8' }, potionWeaving: { X: '#c8c8d8', x: '#f0f0f8' },
+  potionOozing: { X: '#5fae52', x: '#8cc878' }, potionInfestation: { X: '#7a7a40', x: '#a8a868' },
+  splashWindCharged: { X: '#8ac8d8', x: '#c8f0f8' }, splashWeaving: { X: '#c8c8d8', x: '#f0f0f8' },
+  splashOozing: { X: '#5fae52', x: '#8cc878' }, splashInfestation: { X: '#7a7a40', x: '#a8a868' },
+  magmaCream: { X: '#c04a10', x: '#f0a020' }, breezeRod: { X: '#6aa8c0', x: '#b8e8f0' },
+  nautilusShell: { X: '#c8b8a8', x: '#f0e8dc' }, heartOfTheSea: { X: '#2a9ac8', x: '#78e0e8' },
   honeyBottle: { X: '#e8a13a', x: '#f0c060' },
   slimeball: { X: '#5fae52', x: '#8cc878' },
   armorStand: { X: '#b8a888', x: '#d8c8a8' },
@@ -1129,9 +1417,13 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   gunpowder: { X: '#7a7a7a', x: '#9a9a9a' },
   disc: { X: '#2a2a30', x: '#60d0d0' },
   stew: { X: '#c8a06a', x: '#8a5a3a', W: '#7a4a2a' },
+  bowl: { X: '#9a6b39', x: '#c49a5f' }, // R79 碗：木板色（同 wood 调）
   cake: { X: '#f0ead8', x: '#e0d0c0' },
   pumpkinPie: { X: '#d8963a', x: '#f0b860' },
   gcarrot: { X: '#f0c040', x: '#ffe080' },
+  nameTag: { X: '#a08a4a', x: '#d8c878' }, // R80 命名牌（吊牌金木色）
+  fungusCrimson: { X: '#8a1a1a', x: '#b03030' }, // R80 绯红菌（菌盖红 / 菌柄亮红）
+  fungusWarped: { X: '#1a5a5a', x: '#2a8a8a' }, // R80 诡异菌（青绿）
   ingotG: { X: '#f2c53d', x: '#ffe98a', o: '#b8912a' },
   ingotC: { X: '#e08040', x: '#f4b084', o: '#a05828' },
   hoe: { X: '#9a6b39', x: '#c49a5f', H: '#5a3a1a' },
@@ -1149,6 +1441,15 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   alloyScrap: { X: '#8a6a52', x: '#a8825f', o: '#5f4638' },
   alloyIngot: { X: '#4a3f3a', x: '#6f6158', o: '#2c2521', G: '#c9a13d' },
   netherite: { X: '#4a3f3a', x: '#6f6158', o: '#2c2521', G: '#4a3620', H: '#5a3a1a', L: '#5a9e2a', S: '#e8e2d0' },
+  // R85 农业物品
+  mushroomRed: { X: '#c03028', x: '#e85850', H: '#e8dcc8' },
+  mushroomBrown: { X: '#9a6b4a', x: '#c49a74', H: '#e8dcc8' },
+  kelp: { X: '#3f6a2a', x: '#6a9a3a' },
+  driedKelp: { X: '#5a7030', x: '#8aa050' },
+  cocoaBeans: { X: '#8a4a20', x: '#b06a38', o: '#5a2e10', G: '#4a3620', H: '#5a3a1a', L: '#8fd44f', S: '#e8e2d0' },
+  bamboo: { X: '#7a9a3a', x: '#a8c85a', L: '#4a8f2a' },
+  bambooShoot: { X: '#9ab05a', x: '#c0d080', o: '#5a7030', G: '#4a3620', H: '#5a3a1a', L: '#8fd44f', S: '#e8e2d0' },
+  glowBerries: { X: '#e8a13a', x: '#ffd060' },
 };
 
 // R34 凋灵三键（数据源 wonder_r34_wither；Object.assign 保持本文件其余静态）
@@ -1256,3 +1557,134 @@ for (const e of R39_ITEM_ICONS) {
 // 双 kind 特例（钻石马铠与铁马铠 kind 分离；陶片三片同 kind 同 icon；矿车两变体同 kind）
 Object.assign(ITEM_MAPS, { horseArmorDiamond2: ITEM_MAPS.horseArmorDiamond });
 Object.assign(ITEM_TONES, { horseArmorDiamond2: ITEM_TONES.horseArmorDiamond });
+
+// —— 第9波（2026-11-21）水陆生物产物图标（12×12 像素图；纯数据无 DOM）——
+const W9_SCUTE: PixelMap = [
+  '............',
+  '...XXXXXX...',
+  '..XxxxxxxX..',
+  '.XxxXXXXxxX.',
+  '.XxXooooXxX.',
+  '.XxXoXXoXxX.',
+  '.XxxXXXXxxX.',
+  '..XxxxxxxX..',
+  '...XXXXXX...',
+  '....XooX....',
+  '.....XX.....',
+  '............',
+];
+const W9_HORN: PixelMap = [
+  '............',
+  '.........XX.',
+  '........XxX.',
+  '.......XxX..',
+  '......XxX...',
+  '.....XxX....',
+  '....XxX.....',
+  '...XxX......',
+  '..XxX.......',
+  '..XX........',
+  '..X.........',
+  '............',
+];
+const W9_TORCHFLOWER: PixelMap = [
+  '............',
+  '....X..X....',
+  '...XxXXxX...',
+  '..XxXXXXxX..',
+  '..XXxxxxXX..',
+  '...XxXXxX...',
+  '....XXXX....',
+  '.....XX.....',
+  '.....XX.....',
+  '....L..L....',
+  '.....LL.....',
+  '.....L......',
+];
+const W9_PITCHER: PixelMap = [
+  '............',
+  '.....XX.....',
+  '....XllX....',
+  '...XlXXlX...',
+  '...XlXXlX...',
+  '...XlXXlX...',
+  '....XllX....',
+  '....XllX....',
+  '.....XX.....',
+  '....L..L....',
+  '.....LL.....',
+  '.....L......',
+];
+const W9_WOLF_ARMOR: PixelMap = [
+  '............',
+  '..XXXXXXXX..',
+  '.XXxxxxxxXX.',
+  '.XXxooooXxX.',
+  '.XXxX..XxXX.',
+  '.XXxX..XxXX.',
+  '.XXxooooXxX.',
+  '.XXxxxxxxXX.',
+  '..XXxxxxXX..',
+  '...XXxxXX...',
+  '....XXXX....',
+  '............',
+];
+Object.assign(ITEM_MAPS, {
+  turtleScute: W9_SCUTE, armadilloScute: W9_SCUTE,
+  goatHorn: W9_HORN,
+  axolotlBucket: ITEM_MAPS.bucket,
+  torchflowerSeeds: ITEM_MAPS.seeds, pitcherPod: ITEM_MAPS.seeds,
+  torchflower: W9_TORCHFLOWER, pitcherPlant: W9_PITCHER,
+  wolfArmor: W9_WOLF_ARMOR,
+});
+const W9_POTION_MAPS = ['potionTurtleMaster', 'potionTurtleMasterExt', 'potionTurtleMasterII',
+  'splashTurtleMaster', 'splashTurtleMasterExt', 'splashTurtleMasterII'];
+for (const k of W9_POTION_MAPS) Object.assign(ITEM_MAPS, { [k]: ITEM_MAPS.bucket });
+Object.assign(ITEM_TONES, {
+  turtleScute: { X: '#5a8f5a', x: '#7ac07a', o: '#2f5a2f' },
+  armadilloScute: { X: '#9a7a5a', x: '#c8a888', o: '#5a4430' },
+  goatHorn: { X: '#c8b898', x: '#e8dcc8', o: '#8a7a60' },
+  axolotlBucket: { X: '#f0a0b8', x: '#ffd0e0', o: '#e86a96', W: '#cfe4ee' },
+  torchflowerSeeds: { X: '#e8a040', x: '#ffd080', o: '#8a5a20' },
+  pitcherPod: { X: '#7aa84a', x: '#a8d878', o: '#4a6a2a' },
+  torchflower: { X: '#f0a020', x: '#ffd860', L: '#4a7a36' },
+  pitcherPlant: { X: '#5aa0a0', x: '#8ad0c8', l: '#7ac878', L: '#3a6a38' },
+  wolfArmor: { X: '#9a8a6a', x: '#c8b898', o: '#5a4a30' },
+  potionTurtleMaster: { X: '#8d82e6', x: '#c0b8f8' },
+  potionTurtleMasterExt: { X: '#8d82e6', x: '#c0b8f8' },
+  potionTurtleMasterII: { X: '#8d85e6', x: '#c8c0f8' },
+  splashTurtleMaster: { X: '#8d82e6', x: '#c0b8f8' },
+  splashTurtleMasterExt: { X: '#8d82e6', x: '#c0b8f8' },
+  splashTurtleMasterII: { X: '#8d85e6', x: '#c8c0f8' },
+});
+
+/* —— R83 下界深化材料图标（复用 gem / ingot 轮廓；仅配色不同）—— */
+Object.assign(ITEM_MAPS, {
+  netherQuartz: ITEM_MAPS.gem,
+  netherBrick: ITEM_MAPS.ingot,
+});
+Object.assign(ITEM_TONES, {
+  netherQuartz: { X: '#e8e4dc', x: '#ffffff', o: '#b8b0a4' },
+  netherBrick: { X: '#6a2a2a', x: '#964848', o: '#3e1414' },
+});
+
+/* —— 第18波 不祥旗帜（12×12：木杆 + 深灰旗面 + 红色灾厄纹样）—— */
+Object.assign(ITEM_MAPS, {
+  ominousBanner: [
+    '............',
+    '..X.........',
+    '..X.........',
+    '..XXXXXXX...',
+    '..XrrrrrX...',
+    '..XrRRRrX...',
+    '..XrRrRrX...',
+    '..XrRRRrX...',
+    '..XrrrrrX...',
+    '..XrrrrrX...',
+    '..X.........',
+    '..X.........',
+  ],
+});
+Object.assign(ITEM_TONES, {
+  ominousBanner: { X: '#5a4a36', r: '#3a3a42', R: '#b04030' },
+});

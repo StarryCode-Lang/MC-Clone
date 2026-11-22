@@ -35,7 +35,7 @@ export const CHUNK = 16, H = 512, SEA = 34;        // chunk size, world height (
 // 旧版本生成的区块不含青金石，必须递增以避免新旧生成器混淆。
 // v6（2026-10-26）：方块 ID 重编号（青金石矿 105→251、附魔台 102→255 等，让位给物品 ID
 // 空间）——v5 缓存里以 105 存储的青金石在 v6 语义下无效，必须整体失效重建。
-export const WORLDGEN_VERSION = 30; // R78：下界群系（netherBiomeAt 4+1 分流 + 群系地表 ext 946-948 + 恶魂音色/灵魂沙减速） // R43：奇观美学装饰层（17 巨构 decorate pass + wonder_style 原语库） // R32-I：末地祭坛接入（两世界通用）+ R31 府邸
+export const WORLDGEN_VERSION = 38; // 第16波 探索结构与群系：自然世界新增废弃营地/海底废墟/古迹废墟/试炼密室 + 村庄群系变体材料 + 子群系植被/细雪装饰（genChunkData 自然分支输出改变；奇观世界分支与 parity 指纹不变，基线版本字段单独更新；natural 缓存命名空间改按版本隔离） // 第15波 交互方块与生长系：紫水晶晶洞改「空心腔 + 母岩 + 芽/簇」（extworldgen 确定性后处理，genChunkData 指纹不变；缓存命名空间整体失效重建） // 第12波 末地深化：外岛 cell 群岛（heightAt END 分支扩展）+ 末地城多层/末地船 stamp（genChunkData END 分支输出改变 → 缓存命名空间整体失效重建；自然/奇观/下界分支与 parity 指纹不变，基线版本字段单独更新） // R83 下界深化：矿石/要塞/堡垒/化石/废弃传送门/巨型菌/玄武岩柱/群系过渡（extworldgen 确定性后处理；genChunkData 下界分支外的 parity 指纹不变，缓存命名空间整体失效重建——预期语义） // 第10波：地牢/废弃矿井/要塞自然刷怪笼（extworldgen 确定性后处理直写 u16 数据区——genChunkData 指纹不变，可观察输出改变 → 缓存命名空间整体失效重建） // R82（第4波）：珊瑚礁（extworldgen 确定性后处理，setExt 旁表通道——genChunkData 数据区不变、parity 指纹零漂移，缓存命名空间整体失效重建——预期语义） // R81：深板岩层/凝灰岩带 + 晶洞真玄武岩·方解石换装（extworldgen 确定性后处理，缓存命名空间整体失效重建——预期语义） // 第0波架构重构：区块存储 u8→u16（数据宽度变化 + 群系地表落格主通道，u8 时代缓存/存档回放整体失效重建） // R78：下界群系（netherBiomeAt 分流 + 群系地表） // R43：奇观美学装饰层 // R32-I：末地祭坛接入 + R31 府邸
 /** 游戏规则（/gamerule；会话内状态，不随存档持久化——边界）。
  *  keepInventory 默认 true = 本项目既有行为（死亡不掉物品）；false = 官方默认语义（死亡掉落）。 */
 export const gameRules = { keepInventory: true, doDaylightCycle: true, doMobSpawning: true, doMobLoot: true }; // D140 生物生成开关 + R9-E D265 掉落开关（官方 doMobLoot，只门禁物品掉落、经验保留——边界） // v8：D42 沙漠神殿结构接入（自然世界）——地形输出改变，v7 缓存/存档整体失效重建
@@ -118,19 +118,28 @@ const I18N = {
     invTitle: '创造模式物品库',
     invHint: '点击物品 → 放入当前选中的快捷栏格子（数字键 / 滚轮切换格子） · 按 E 关闭',
     catAll: '全部', catBuilding: '建筑', catNature: '自然', catDeco: '装饰',
-    catTools: '工具', catCombat: '战斗', catFood: '食物', catMaterials: '材料',
+    catTools: '工具', catCombat: '战斗', catFood: '食物', catMaterials: '材料', catEggs: '刷怪蛋',
     invSearch: '搜索物品…', invEmpty: '没有匹配的物品',
-    causeFall: '摔落', causeDrown: '溺水', causeStarve: '饥饿', causeZombie: '被僵尸袭击', causeArrow: '被骷髅射中', causeLava: '熔岩灼烧',
-    causeFmt: '死因：{0}', chestLoot: '从宝箱中找到了战利品！',
+    causeFall: '摔落', causeDrown: '溺水', causeStarve: '饥饿', causeZombie: '被僵尸袭击', causeArrow: '被骷髅射中', causeLava: '熔岩灼烧', causeFireball: '被恶魂火球击中',
+    causeVoid: '坠入虚空', causeFreeze: '冻僵', causeFire: '火焰灼烧',
+    causeCactus: '被仙人掌刺伤', causeBerry: '被甜浆果丛刺伤', causeMagma: '被岩浆块烫伤', causeSuffocate: '窒息',
+    causeFmt: '死因：{0}', chestLoot: '从宝箱中找到了战利品！', archaeologyFound: '刷出了 {0} ×{1}',
     btnNewWorld: '新世界', sleepBlocked: '附近有怪物，无法入睡', deathDropped: '物品已掉落在死亡地点', mobSaddled: '鞍已装上！右键猪即可骑乘', sleepDay: '现在还睡不着——只能在夜晚入睡', sleepOk: '一觉睡到天亮', respawnSet: '重生点已设置',
-    chestTitle: '箱 子', largeChestTitle: '大 箱 子', chestHint: '点击取放物品 · Shift+点击 快速移动 · E / Esc 关闭',
+    chestTitle: '箱 子', largeChestTitle: '大 箱 子', enderChestTitle: '末 影 箱', chestHint: '点击取放物品 · Shift+点击 快速移动 · E / Esc 关闭',
     furnaceTitle: '熔 炉', furnaceHint: '上方投入矿物/食物 · 下方放入燃料 · E / Esc 关闭',
+    barrelTitle: '木 桶',
+    blastFurnaceTitle: '高 炉', blastFurnaceHint: '只熔矿石/生金属 · 速度 ×2 · 下方放入燃料 · E / Esc 关闭',
+    stonecutterTitle: '切 石 机', stonecutterHint: '点击产物消耗 1 个母块',
+    stonecutterNeedMaterial: '手持可切石材（石砖/砂岩/砖/石英/海晶石/深板岩等）右键打开',
+    fletchingNoUi: '制箭台没有界面（原版同）',
+    signHint: '编辑告示牌（Enter 保存 / Shift+Enter 换行 / Esc 取消）',
     enchantTitle: '附 魔 台', enchantHint: '点击物品格放入 / 取回 · 点击选项消耗经验等级 · E / Esc 关闭',
     enchantNeedLevels: '经验等级不足', enchantNotEnchantable: '该物品不能附魔',
     enchantNeedLapis: '青金石不足（需要 {0} 个）', enchantLapisCost: '青金石 ×{0}',
     anvilTitle: '铁 砧', anvilHint: '放入两件同类物品合并 / 修复 · 消耗经验等级 · E / Esc 关闭',
     anvilNeedLevels: '经验等级不足（需要 {0} 级）', anvilTooExpensive: '过于昂贵！（超过 39 级）',
     anvilCombined: '已合并附魔', anvilRepaired: '已修复', anvilNeedSame: '需要两件同类物品',
+    anvilRenamed: '已改名',
     grindstoneTitle: '砂 轮', grindstoneHint: '放入已附魔物品祛魔返还经验 · 两件同类可修理 · E / Esc 关闭',
     grindstoneDone: '祛魔完成，返还 {0} 点经验', grindstoneNoEnchant: '该物品没有可祛除的附魔',
     craftTableTitle: '工 作 台', craftTableHint: '按官方 3×3 形状摆放材料 · 点击结果格取出 · E / Esc 关闭',
@@ -145,15 +154,17 @@ const I18N = {
     brewFuel: '燃料剩余', brewIdle: '无有效配方',
     brewHintEn: 'Brewing: ingredient on top, blaze powder as fuel, 3 bottles below', cmdHint: '输入 / 命令（/help 查看）', cmdUnknown: '未知命令：{0}', cmdDone: '{0}',
     cmdHelp: '/time set <0-24000> · /give <物品> <数量> · /tp <x> <y> <z> · /gamemode <survival|creative> · /weather <clear|rain> · /xp <点数> · /kill · /heal · /seed · /summon <生物> [x z] · /effect <效果|clear> [秒] [等级] · /sethome · /home · /locate <village|igloo|outpost|wreck> [radius] · /difficulty <peaceful|easy|normal|hard> · /setblock <x> <y> <z> <方块> [replace|keep|destroy] · /fill <x1> <y1> <z1> <x2> <y2> <z2> <方块> [模式] · /clone <x1> <y1> <z1> <x2> <y2> <z2> <dx> <dy> <dz> [replace|masked]',
-    cmdSummon: '可召唤：{0}', cmdEffect: '效果：{0}', cmdHome: '未设置家点（/sethome）', cmdLocate: '结构：village / igloo / outpost / wreck / dungeon / mineshaft / monument / stronghold / ruinedPortal [区域半径 1-64]', cmdLocateNone: '半径内未找到 {0}',
+    cmdSummon: '可召唤：{0}', cmdEffect: '效果：{0}', cmdHome: '未设置家点（/sethome）', cmdLocate: '结构：village / igloo / outpost / wreck / dungeon / mineshaft / monument / stronghold / ruinedPortal / camp / oceanRuin / trailRuins / trialChamber / mansion [区域半径 1-64]', cmdLocateNone: '半径内未找到 {0}',
     craftTitle: '合 成', craftHint: '消耗背包材料点击合成 · 点击护甲槽脱下装备 · E / Esc 关闭', craftMake: '合成了 {0}', craftNo: '材料不足',
     craftMissing: '缺 {0}', craftMax: '可合成 ×{0}',
     armorTitle: '装 备', armorEquip: '已装备 {0}', armorUnequip: '已脱下 {0}', totemSaved: '不死图腾救了你一命',
     armorHelmet: '头', armorChestplate: '胸', armorLeggings: '腿', armorBoots: '脚',
     mobLove: '进入求爱状态', mobLoveWait: '正在求爱中…', mobNoBreed: '这个动物不吃这个',
+    nameTagAsk: '给生物起名（Enter 确认 / Esc 取消）', mobNamed: '已命名：{0}', nameTagNeedTarget: '命名牌要对生物使用',
     mapTitle: '地 图', mapHint: 'Tab 关闭 · 白箭头 = 你 · 红点 = 出生点 · 彩色图标 = 遍布世界的村庄与奇观',
     goSpawn: '回到出生点', toastSpawn: '已回到出生点', toastBorder: '已抵达世界边界',
     bPlains: '平原', bSnow: '雪原', bSwamp: '沼泽', bJungle: '丛林', facingL: '朝向', biomeL: '群系', weatherL: '天气', weatherClear: '晴朗',
+    bMeadow: '草甸', bTaiga: '针叶林', bSavanna: '热带草原', bBadlands: '恶地', bCherryGrove: '樱花树林', bBambooJungle: '竹林', bDesert: '沙漠', bNether: '下界', bEnd: '末地',
     hMove: 'W A S D', hMoveD: '移动', hLook: '鼠标', hLookD: '转动视角',
     hJump: '空格', hJumpD: '跳跃 / 上浮 / 飞行上升', hShore: '游泳贴岸', hShoreD: '自动跃出水面（可跳上岸）',
     hShift: 'Shift', hShiftD: '按住并向前移动时加速；创造飞行时 Shift+空格快速上升', hCtrl: 'Ctrl', hCtrlD: '创造飞行下降',
@@ -171,7 +182,7 @@ const I18N = {
     toastInv: '生存模式没有物品库 —— 按 V 切换创造模式', toastSoundOn: '音效：开', toastSoundOff: '音效：关',
     toastHint: '提示：按 V 切换创造模式（物品库 / 飞行）',
     view0: '第一人称视角', view1: '第三人称视角（背后）', view2: '第三人称视角（正面）',
-    wSunny: '天气转晴', wCloudy: '多云', wFog: '起雾了', wHeavyFog: '大雾弥漫', wOvercast: '天色阴沉', wRain: '下雨了', wSnow: '下雪了',
+    wSunny: '天气转晴', wCloudy: '多云', wFog: '起雾了', wHeavyFog: '大雾弥漫', wOvercast: '天色阴沉', wRain: '下雨了', wThunder: '雷暴来袭', wSnow: '下雪了',
     dbgMode: '模式', dbgTime: '时间', dbgLook: '指向', dbgChunks: '区块', dbgMeshed: '已渲染', dbgCached: '已缓存',
     mSurv: '生存', mCreat: '创造', flyTag: '飞行', tOpen: '开',
     tMine: '攻击', tUse: '使用', tJump: '跳跃', tSneak: '潜行', tSprint: '疾跑',
@@ -198,19 +209,28 @@ const I18N = {
     invTitle: 'Creative Inventory',
     invHint: 'Click an item → goes to the selected hotbar slot (1-9 / scroll to switch) · E to close',
     catAll: 'All', catBuilding: 'Building', catNature: 'Nature', catDeco: 'Decoration',
-    catTools: 'Tools', catCombat: 'Combat', catFood: 'Food', catMaterials: 'Materials',
+    catTools: 'Tools', catCombat: 'Combat', catFood: 'Food', catMaterials: 'Materials', catEggs: 'Spawn Eggs',
     invSearch: 'Search items…', invEmpty: 'No matching items',
-    causeFall: 'fall damage', causeDrown: 'drowning', causeStarve: 'starvation', causeZombie: 'slain by a zombie', causeArrow: 'shot by a skeleton', causeLava: 'burned by lava',
-    causeFmt: 'Cause: {0}', chestLoot: 'Found loot in the chest!',
+    causeFall: 'fall damage', causeDrown: 'drowning', causeStarve: 'starvation', causeZombie: 'slain by a zombie', causeArrow: 'shot by a skeleton', causeLava: 'burned by lava', causeFireball: 'hit by a ghast fireball',
+    causeVoid: 'fell into the void', causeFreeze: 'froze to death', causeFire: 'burned by fire',
+    causeCactus: 'pricked to death by a cactus', causeBerry: 'pricked by a sweet berry bush', causeMagma: 'burned by a magma block', causeSuffocate: 'suffocated',
+    causeFmt: 'Cause: {0}', chestLoot: 'Found loot in the chest!', archaeologyFound: 'Brushed out {0} ×{1}',
     btnNewWorld: 'New World', sleepBlocked: 'You may not rest now; there are monsters nearby', deathDropped: 'Items dropped at death location', mobSaddled: 'Saddle equipped! Right-click the pig to ride', sleepDay: "Can't sleep now — only at night", sleepOk: 'Slept until morning', respawnSet: 'Respawn point set',
-    chestTitle: 'Chest', largeChestTitle: 'Large Chest', chestHint: 'Click to take/place · Shift+click quick move · E / Esc to close',
+    chestTitle: 'Chest', largeChestTitle: 'Large Chest', enderChestTitle: 'Ender Chest', chestHint: 'Click to take/place · Shift+click quick move · E / Esc to close',
     furnaceTitle: 'Furnace', furnaceHint: 'Ores/food on top · fuel below · E / Esc to close',
+    barrelTitle: 'Barrel',
+    blastFurnaceTitle: 'Blast Furnace', blastFurnaceHint: 'Ores/raw metals only · ×2 speed · fuel below · E / Esc to close',
+    stonecutterTitle: 'Stonecutter', stonecutterHint: 'Click an output to spend 1 input block',
+    stonecutterNeedMaterial: 'Hold a cuttable stone block (stone bricks/sandstone/bricks/quartz/prismarine/deepslate…)',
+    fletchingNoUi: 'The fletching table has no GUI (same as vanilla)',
+    signHint: 'Edit sign (Enter save / Shift+Enter newline / Esc cancel)',
     enchantTitle: 'Enchanting Table', enchantHint: 'Click the slot to place/take · click an option to spend levels · E / Esc to close',
     enchantNeedLevels: 'Not enough experience levels', enchantNotEnchantable: 'This item cannot be enchanted',
     enchantNeedLapis: 'Not enough lapis lazuli (need {0})', enchantLapisCost: 'Lapis ×{0}',
     anvilTitle: 'Anvil', anvilHint: 'Place two similar items to merge or repair · costs levels · E / Esc to close',
     anvilNeedLevels: 'Not enough levels (need {0})', anvilTooExpensive: 'Too Expensive! (over 39 levels)',
     anvilCombined: 'Enchants merged', anvilRepaired: 'Repaired', anvilNeedSame: 'Two similar items required',
+    anvilRenamed: 'Renamed',
     grindstoneTitle: 'Grindstone', grindstoneHint: 'Disenchant to reclaim XP · two similar items to repair · E / Esc to close',
     grindstoneDone: 'Disenchanted, refunded {0} XP', grindstoneNoEnchant: 'Nothing to disenchant',
     craftTableTitle: 'Crafting Table', craftTableHint: 'Arrange materials in the official 3×3 shape · click the result · E / Esc to close',
@@ -225,15 +245,17 @@ const I18N = {
     brewFuel: 'Fuel left', brewIdle: 'No valid recipe',
     brewHintEn: 'Brewing: ingredient on top, blaze powder as fuel, 3 bottles below', cmdHint: 'Type / for commands (/help)', cmdUnknown: 'Unknown command: {0}', cmdDone: '{0}',
     cmdHelp: '/time set <0-24000> · /give <item> <n> · /tp <x> <y> <z> · /gamemode <survival|creative> · /weather <clear|rain> · /xp <points> · /kill · /heal · /seed · /summon <mob> [x z] · /effect <effect|clear> [sec] [amp] · /sethome · /home · /locate <village|igloo|outpost|wreck> [radius] · /difficulty <peaceful|easy|normal|hard> · /setblock <x> <y> <z> <block> [replace|keep|destroy] · /fill <x1> <y1> <z1> <x2> <y2> <z2> <block> [mode] · /clone <x1> <y1> <z1> <x2> <y2> <z2> <dx> <dy> <dz> [replace|masked]',
-    cmdSummon: 'Summonable: {0}', cmdEffect: 'Effects: {0}', cmdHome: 'No home set (/sethome)', cmdLocate: 'Structures: village / igloo / outpost / wreck / dungeon / mineshaft / monument / stronghold / ruinedPortal [region radius 1-64]', cmdLocateNone: 'No {0} within radius',
+    cmdSummon: 'Summonable: {0}', cmdEffect: 'Effects: {0}', cmdHome: 'No home set (/sethome)', cmdLocate: 'Structures: village / igloo / outpost / wreck / dungeon / mineshaft / monument / stronghold / ruinedPortal / camp / oceanRuin / trailRuins / trialChamber / mansion [region radius 1-64]', cmdLocateNone: 'No {0} within radius',
     craftTitle: 'Crafting', craftHint: 'Click a recipe to craft from your items · click an armor slot to take it off · E / Esc to close', craftMake: 'Crafted {0}', craftNo: 'Missing materials',
     craftMissing: 'Need {0}', craftMax: 'Can craft ×{0}',
     armorTitle: 'Armor', armorEquip: 'Equipped {0}', armorUnequip: 'Removed {0}', totemSaved: 'The Totem of Undying saved you',
     armorHelmet: 'Head', armorChestplate: 'Body', armorLeggings: 'Legs', armorBoots: 'Feet',
     mobLove: 'In love', mobLoveWait: 'Already in love…', mobNoBreed: "This animal won't eat that",
+    nameTagAsk: 'Name this mob (Enter to confirm / Esc to cancel)', mobNamed: 'Named: {0}', nameTagNeedTarget: 'Use the name tag on a mob',
     mapTitle: 'Map', mapHint: 'Tab close · white arrow = you · red dot = spawn · colored marks = villages & wonders everywhere',
     goSpawn: 'Return to Spawn', toastSpawn: 'Teleported to spawn point', toastBorder: 'World border reached',
     bPlains: 'Plains', bSnow: 'Snowfield', bSwamp: 'Swamp', bJungle: 'Jungle', facingL: 'Facing', biomeL: 'Biome', weatherL: 'Weather', weatherClear: 'Clear',
+    bMeadow: 'Meadow', bTaiga: 'Taiga', bSavanna: 'Savanna', bBadlands: 'Badlands', bCherryGrove: 'Cherry Grove', bBambooJungle: 'Bamboo Jungle', bDesert: 'Desert', bNether: 'Nether', bEnd: 'The End',
     hMove: 'W A S D', hMoveD: 'Move', hLook: 'Mouse', hLookD: 'Look around',
     hJump: 'Space', hJumpD: 'Jump / swim up / fly up', hShore: 'Swim to shore', hShoreD: 'Auto vault onto land',
     hShift: 'Shift', hShiftD: 'Hold while moving forward to sprint; Shift+Space boosts creative ascent', hCtrl: 'Ctrl', hCtrlD: 'Descend in creative flight',
@@ -251,7 +273,7 @@ const I18N = {
     toastInv: 'No inventory in survival — press V for creative', toastSoundOn: 'Sound: ON', toastSoundOff: 'Sound: OFF',
     toastHint: 'Tip: press V to toggle creative mode (inventory / flying)',
     view0: 'First person', view1: 'Third person (behind)', view2: 'Third person (front)',
-    wSunny: 'Clearing up', wCloudy: 'Cloudy', wFog: 'Fog rolling in', wHeavyFog: 'Dense fog', wOvercast: 'Overcast', wRain: 'Raining', wSnow: 'Snowing',
+    wSunny: 'Clearing up', wCloudy: 'Cloudy', wFog: 'Fog rolling in', wHeavyFog: 'Dense fog', wOvercast: 'Overcast', wRain: 'Raining', wThunder: 'Thunderstorm', wSnow: 'Snowing',
     dbgMode: 'Mode', dbgTime: 'Time', dbgLook: 'Looking at', dbgChunks: 'Chunks', dbgMeshed: 'meshed', dbgCached: 'cached',
     mSurv: 'Survival', mCreat: 'Creative', flyTag: 'flying', tOpen: 'Open',
     tMine: 'Attack', tUse: 'Use', tJump: 'Jump', tSneak: 'Sneak', tSprint: 'Sprint',
@@ -280,6 +302,12 @@ export let fallDist = 0, regenT = 0, starveT = 0, drownT = 0, attackT = 0, attac
 export let shieldBlocking = false;
 /** 举盾已持续秒数（官方 0.25s 起手延迟：这段时间内仍会受伤）。interaction 每帧刷新。 */
 export let shieldBlockT = 0;
+/** 第5波官方 Shield 禁用剩余秒数（/w/Shield：被持斧攻击者近战命中 → 盾禁用 5s，100% 触发；
+ *  禁用期举盾无效——interaction 读它跳过 wantBlock，survival 格挡分支自然不生效）。 */
+export let shieldDisabledT = 0;
+/** 玩家本帧疾跑中（第5波官方暴击条件之一：疾跑攻击优先击退不暴击——player 每帧写入，
+ *  interaction 暴击判定读取）。 */
+export let playerSprinting = false;
 export let AC: AudioContext | null = null;
 export let sndMaster: GainNode | null = null;
 export let sndLPF: BiquadFilterNode | null = null;
@@ -302,6 +330,8 @@ export function _set_noiseBuf(v: AudioBuffer | null) { _noiseBuf = v; }
 export function _setAttackCd(v: number) { attackCd = v; }
 export function _setShieldBlocking(v: boolean) { shieldBlocking = v; }
 export function _setShieldBlockT(v: number) { shieldBlockT = v; }
+export function _setShieldDisabledT(v: number) { shieldDisabledT = v; }
+export function _setPlayerSprinting(v: boolean) { playerSprinting = v; }
 export function _setAttackT(v: number) { attackT = v; }
 export function _setBobAmp(v: number) { bobAmp = v; }
 export function _setCamMode(v: number) { camMode = v; }

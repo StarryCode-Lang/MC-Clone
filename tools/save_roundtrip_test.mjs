@@ -12,16 +12,18 @@ let ok = true;
 const fail = (msg) => { ok = false; console.log('FAIL ' + msg); };
 
 // ---- 1. chunkEdits 往返 ----
+// 第0波起内存键为数值 ckey（(cx&0xffff)<<16|(cz&0xffff)），存档 JSON 仍是 "cx,cz" 字符串键。
+const ckeyOf = (cx, cz) => ((cx & 0xffff) << 16) | (cz & 0xffff);
 function makeEdits() {
   const edits = new Map();
-  const add = (ck, pairs) => {
+  const add = (cx, cz, pairs) => {
     const m = new Map();
     for (const [i, t] of pairs) m.set(i, t);
-    edits.set(ck, m);
+    edits.set(ckeyOf(cx, cz), m);
   };
-  add('1,2', [[123, 3], [4567, 0], [78901, 46], [130815, 29]]);
-  add('-3,0', [[0, 1], [131071, 6]]);
-  add('1000,-77', [[65535, 255]]); // 边界：最大索引 / 最大方块 ID
+  add(1, 2, [[123, 3], [4567, 0], [78901, 46], [130815, 29]]);
+  add(-3, 0, [[0, 1], [131071, 6]]);
+  add(1000, -77, [[65535, 255]]); // 边界：最大索引 / 最大方块 ID
   return edits;
 }
 function editsEqual(a, b) {
@@ -378,8 +380,9 @@ else console.log('PASS full save snapshot (JSON-stable, ver 2)');
   const withFlags = { ...validCursorSave, entities: arr };
   if (!validateSaveData(withFlags)) fail('flagged entity snapshot rejected by validateSaveData');
   else console.log('PASS flagged entity snapshot accepted by validateSaveData (6/7/8/9)');
-  if (validateSaveData({ ...validCursorSave, entities: [['pig', 1, 2, 3, 0, 8, 0, 0, 0, 0, 0]] })) fail('over-long entity accepted');
-  else console.log('PASS over-long entity snapshot rejected');
+  // 长度 11 自 R41/R86 起合法（项圈色尾项），16 才是超长形状
+  if (validateSaveData({ ...validCursorSave, entities: [['pig', 1, 2, 3, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]] })) fail('over-long entity accepted');
+  else console.log('PASS over-long entity snapshot rejected (length 16)');
 }
 
 // ---- 7c. 长度 13：驯服/坐下/拴绳 flags（bit2-4）+ 拴绳桩坐标（D68-73）----
@@ -559,6 +562,21 @@ else console.log('PASS full save snapshot (JSON-stable, ver 2)');
     if (badObs.some(validateSaveData)) fail('malformed observers accepted');
     if (!(dOk && hOk)) fail('dispenser/hopper roundtrip');
     else console.log('PASS dispenser/hopper/observer roundtrip + schema (R15)');
+  }
+
+  // 第14波：合成器 [朝向, 9 格库存, 输出缓冲] 形状校验（合法放行、长度/朝向/槽位坏拒绝）
+  {
+    const goodCrafter = [0, [5, 64], 0, 0, 0, 0, 0, 0, 0, 0, [4, 2]];
+    const okSave = { ...validCursorSave, ver: 4, crafters: { '1,2,3': goodCrafter } };
+    const bad = [
+      { ...okSave, crafters: { '1,2,3': goodCrafter.slice(0, 10) } },          // 长度 10
+      { ...okSave, crafters: { '1,2,3': [4, ...goodCrafter.slice(1)] } },       // 朝向越界
+      { ...okSave, crafters: { 'bad-key': goodCrafter } },                      // 键形坏
+      { ...okSave, crafters: { '1,2,3': [0, [5, 64], 0, 0, 0, 0, 0, 0, 0, 0, [5, 65]] } }, // 槽位 count 越界
+    ];
+    if (!validateSaveData(okSave)) fail('valid crafters rejected');
+    else if (bad.some(validateSaveData)) fail('malformed crafters accepted');
+    else console.log('PASS crafters schema (valid accepted, malformed rejected; 第14波)');
   }
 
   // >255 的物品 ID 必须能通过槽位校验（P0：旧实现写死 255 → 含药水/染料的整档被判损坏）

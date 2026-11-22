@@ -19,7 +19,7 @@ export function mergeSurfaceRects(rects: SurfaceRect[]): SurfaceRect[] {
   }
   return out;
 }
-export function encodeFarColumns(data: Uint8Array, maxY: number): FarColumns {
+export function encodeFarColumns(data: Uint16Array, maxY: number): FarColumns { // 第0波：u16 方块数据（bottomType/topType 可为 ext 整格 ID）
   const offsets = new Uint32Array(257), runs: number[] = [];
   for (let i = 0; i < 256; i++) {
     offsets[i] = runs.length;

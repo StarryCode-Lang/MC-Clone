@@ -10,12 +10,12 @@
  *  - claimWorkstation → entities.ts 村民 AI（scan 注入 getBlock；occupied 为 "x,y,z" key 集）
  *
  * 官方依据（minecraft.wiki，2026-11 任务口径）：
- *   /w/Composter /w/Loom /w/Cartography_Table /w/Smoker —— 工作站方块决定村民职业（原版 13 职业，
- *   本项目 12 职业取 4）；村民每天在工作站补货 2 次（trading_rules 已按世界日补满近似）。
+ *   /w/Composter /w/Loom /w/Cartography_Table /w/Smoker —— 工作站方块决定村民职业；
+ *   第18波补齐到 12 个工位（13 职业中皮匠无炼药锅），讲台 8 态归 librarian。
+ *   村民每天在工作站补货 2 次（trading_rules 已按世界日补满近似）。
  *
  * 边界记录：
- *  - 本项目村民职业由 tradeSeed 确定性推导（trading_rules.professionOf，实体无 prof/job 字段）；
- *    工作站仅作为 claim 场景接入，claimWorkstation 是类型无关纯函数（scan 由调用方注入），不读全局状态。
+ *  - 第18波起村民职业由认领的工作站决定（entities 写入 m.prof）；无工作站时仍按 tradeSeed 确定性推导。
  *  - tiles 为现有图集索引近似（任务口径）：堆肥桶 9/15、织布机 9/36、制图台 9/185、烟熏炉 10/91；
  *    图集索引上界 187（ANCIENT_DEBRIS_BLOCK 实测使用）。主线程挂接后可换更贴近的 tile。
  *  - EXTRA_TRADES 只收录 ITEMS 注册表内物品（LANTERN=609 是方块不在 ITEMS，交易面板按 isItem 渲染）；
@@ -27,22 +27,37 @@ import {
   FURNACE, IT_COMPASS, IT_COOKIE, IT_COPPER_INGOT, IT_EMERALD, IT_INK_SAC, IT_PAPER, IT_RABBIT_HIDE,
   IT_STRING, LOG, PLANKS,
 } from './blocks';
+import {
+  BARREL, BLAST_FURNACE, STONECUTTER, FLETCHING_TABLE, LECTERN_BASE, LECTERN_END,
+  GRINDSTONE, SMITHING_TABLE, BREWING_STAND,
+  STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER,
+} from './blocktables';
 import type { Trade } from './trading_rules';
 
-/* 本地镜像常量：主线程将在 blocktables.ts 定义同名常量（ext 段 629-632）；
- * 值必须与 blocktables.ts 保持一致（契约做可选一致性断言，见 test/contracts/r27_r37_families.ts 的 R30 组）。 */
-const STATION_COMPOSTER = 629;   // 堆肥桶（farmer 农夫）
-const STATION_LOOM = 630;        // 织布机（shepherd 牧羊人）
-const STATION_CARTOGRAPHY = 631; // 制图台（cartographer 制图师）
-const STATION_SMOKER = 632;      // 烟熏炉（butcher 屠夫）
+/* —— 第18波：工作站 → 职业全表（官方 13 职业中的 12 个工位；炼药锅未注册 → 皮匠无工作站，边界）——
+ * 官方 /w/Villager#Professions：农民堆肥桶、渔夫木桶、牧羊人织布机、制图师制图台、图书管理员讲台、
+ * 牧师酿造台、盔甲匠高炉、武器匠砂轮、工具匠锻造台、石匠切石机、屠夫烟熏炉、制箭师制箭台。
+ * 讲台有 8 个状态（4 朝向 × 书态），用区间判定；其余为单 ID。 */
+export const WORKSTATIONS: Record<number, string> = {
+  [STATION_COMPOSTER]: 'farmer',
+  [STATION_LOOM]: 'shepherd',
+  [STATION_CARTOGRAPHY]: 'cartographer',
+  [STATION_SMOKER]: 'butcher',
+  [BARREL]: 'fisherman',
+  [BLAST_FURNACE]: 'armorer',
+  [STONECUTTER]: 'mason',
+  [FLETCHING_TABLE]: 'fletcher',
+  [GRINDSTONE]: 'weaponsmith',
+  [SMITHING_TABLE]: 'toolsmith',
+  [BREWING_STAND]: 'cleric',
+};
 
-/** 方块 ID → 职业（官方：工作站决定职业；本项目职业仍由 tradeSeed 推导，本表供 claim 场景用）。 */
-export const WORKSTATIONS = { 629: 'farmer', 630: 'shepherd', 631: 'cartographer', 632: 'butcher' } as Record<number, string>;
-
-/** 工作站方块 ID 集（与 WORKSTATIONS 键一致；契约断言）。 */
-export const STATION_BLOCKS = [629, 630, 631, 632] as const;
-
-const STATION_ID_SET = new Set<number>(STATION_BLOCKS);
+/** 工作站方块 ID 集（讲台的全部 8 个状态展开；契约断言）。 */
+export const STATION_BLOCKS: readonly number[] = [
+  STATION_COMPOSTER, STATION_LOOM, STATION_CARTOGRAPHY, STATION_SMOKER,
+  BARREL, BLAST_FURNACE, STONECUTTER, FLETCHING_TABLE, GRINDSTONE, SMITHING_TABLE, BREWING_STAND,
+  ...Array.from({ length: LECTERN_END - LECTERN_BASE + 1 }, (_, i) => LECTERN_BASE + i),
+];
 
 /** 工作站方块定义（BLOCKS 表条目镜像；tiles 复用现有图集索引，drop 为自身，hard 2.5）。
  *  主线程挂接：blocks.ts 的 BLOCKS[SMITHING_TABLE] 条目之后逐条 `BLOCKS[d.id] = { ...d.def };`。 */
@@ -93,18 +108,20 @@ export function claimWorkstation(
       for (let dx = -R_X; dx <= R_X; dx++) {
         const x = pos.x + dx, y = pos.y + dy, z = pos.z + dz;
         const id = scan(x, y, z);
-        if (!STATION_ID_SET.has(id)) continue;
+        const prof = professionOfStation(id);
+        if (prof === null) continue;
         const k = keyOf(x, y, z);
         if (occupied.has(k)) continue;
-        return { stationId: id, prof: WORKSTATIONS[id], pos: { x, y, z } };
+        return { stationId: id, prof, pos: { x, y, z } };
       }
     }
   }
   return null;
 }
 
-/** 工作站方块 → 职业（非工作站返回 null）。 */
+/** 工作站方块 → 职业（非工作站返回 null；讲台状态区间 → librarian）。 */
 export function professionOfStation(blockId: number): string | null {
+  if (blockId >= LECTERN_BASE && blockId <= LECTERN_END) return 'librarian';
   const prof = WORKSTATIONS[blockId];
   return prof === undefined ? null : prof;
 }

@@ -15,10 +15,10 @@ mkdirSync(tmpDir, { recursive: true });
 const entryPath = path.join(tmpDir, 'batch10_entry.ts');
 writeFileSync(entryPath, `
 import { mobDrops, mobMeleeDamage, raidWaveComposition } from '../../src/mobrules';
-import { ITEMS, IT_SLIME_BALL, IT_LEATHER, IT_ARMOR_STAND } from '../../src/blocks';
+import { ITEMS, IT_SLIME_BALL, IT_LEATHER, IT_ARMOR_STAND, IT_COD } from '../../src/blocks';
 import { ENCHANTS, enchantDef, ENCH_SMITE, ENCH_BANE, ENCH_IMPALING, ENCH_BINDING, ENCH_VANISHING,
   ENCH_SHARPNESS, ENCH_MENDING, TREASURE_ENCHANTS, ENCH_EXCLUSIVE_GROUPS, enchantsConflict, enchantLevelForCost } from '../../src/enchants';
-export { mobDrops, mobMeleeDamage, raidWaveComposition, ITEMS, IT_SLIME_BALL, IT_LEATHER, IT_ARMOR_STAND, ENCHANTS, enchantDef, ENCH_SMITE, ENCH_BANE, ENCH_IMPALING,
+export { mobDrops, mobMeleeDamage, raidWaveComposition, ITEMS, IT_SLIME_BALL, IT_LEATHER, IT_ARMOR_STAND, IT_COD, ENCHANTS, enchantDef, ENCH_SMITE, ENCH_BANE, ENCH_IMPALING,
   ENCH_BINDING, ENCH_VANISHING, ENCH_SHARPNESS, ENCH_MENDING, TREASURE_ENCHANTS, ENCH_EXCLUSIVE_GROUPS, enchantsConflict, enchantLevelForCost };
 `);
 
@@ -43,13 +43,13 @@ const bundlePath = path.join(tmpDir, 'batch10.mjs');
 writeFileSync(bundlePath, gen.output[0].code);
 
 const M = await import(pathToFileURL(bundlePath).href);
-const { mobDrops, mobMeleeDamage, raidWaveComposition, ITEMS, IT_SLIME_BALL, IT_LEATHER, IT_ARMOR_STAND, ENCHANTS, enchantDef, ENCH_SMITE, ENCH_BANE, ENCH_IMPALING,
+const { mobDrops, mobMeleeDamage, raidWaveComposition, ITEMS, IT_SLIME_BALL, IT_LEATHER, IT_ARMOR_STAND, IT_COD, ENCHANTS, enchantDef, ENCH_SMITE, ENCH_BANE, ENCH_IMPALING,
   ENCH_BINDING, ENCH_VANISHING, ENCH_SHARPNESS, ENCH_MENDING, TREASURE_ENCHANTS, ENCH_EXCLUSIVE_GROUPS, enchantsConflict, enchantLevelForCost } = M as {
   mobDrops: (type: string, random?: () => number, burned?: boolean, sheared?: boolean, looting?: number, color?: number) => Array<{ type: number; count: number }>;
   mobMeleeDamage: (type: string, diff?: number) => number;
   raidWaveComposition: (level: number, wave: number) => string[];
   ITEMS: Record<number, { name: string; kind: string }>;
-  IT_SLIME_BALL: number; IT_LEATHER: number; IT_ARMOR_STAND: number;
+  IT_SLIME_BALL: number; IT_LEATHER: number; IT_ARMOR_STAND: number; IT_COD: number;
   ENCHANTS: Array<{ id: number; max: number; weight: number; kinds: string[] }>;
   enchantDef: (id: number) => { id: number; key: string; max: number; kinds: string[] } | undefined;
   ENCH_SMITE: number; ENCH_BANE: number; ENCH_IMPALING: number; ENCH_BINDING: number; ENCH_VANISHING: number;
@@ -72,13 +72,14 @@ check(ITEMS[IT_SLIME_BALL]?.kind === 'slimeball', 'slimeball registered (kind sl
 check(total(mobDrops('horse', () => 0.999), IT_LEATHER) === 2 && total(mobDrops('horse', () => 0), IT_LEATHER) === 0,
   'horse drops 0-2 leather (official)');
 check(mobMeleeDamage('vindicator') >= 5 && mobMeleeDamage('vindicator') <= 12, 'vindicator melee 5-12 by difficulty (R13-B official-scaled)');
-check(mobDrops('polarbear').length === 0, 'polar bear has no drops (official)');
+check(total(mobDrops('polar_bear', () => 0.999), IT_COD) === 2 && total(mobDrops('polar_bear', () => 0), IT_COD) === 0,
+  'polar bear unified key drops 0-2 cod (R80: polarbear -> polar_bear, official)');
 check(total(mobDrops('armorstand'), IT_ARMOR_STAND) === 1, 'armor stand drops itself (R14-A)');
 {
   const w3 = raidWaveComposition(2, 3), w4 = raidWaveComposition(2, 4), w2 = raidWaveComposition(2, 2);
   check(w2.every(k => k !== 'vindicator') && w3.filter(k => k === 'vindicator').length === 1
     && w4.filter(k => k === 'vindicator').length === 2, 'raid waves 3/4 add 1/2 vindicators (R13-B)');
-  check(w3.every(k => k === 'pillager' || k === 'vindicator' || k === 'witch'), 'wave 3 composition valid');
+  check(w3.every(k => k === 'pillager' || k === 'vindicator' || k === 'witch' || k === 'ravager'), 'wave 3 composition valid (incl. ravager)');
 }
 
 // 2. R12-D 目标伤害附魔：注册表 / 互斥 / 费用区间

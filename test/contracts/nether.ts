@@ -93,7 +93,7 @@ check(BLOCKS[NETHERRACK].tiles.length === 6 && BLOCKS[OBSIDIAN_PORTAL_FRAME].til
 
 /* ===== 3. 图集槽位 ===== */
 const tileMax = Math.max(...BLOCKS[NETHERRACK].tiles, ...BLOCKS[OBSIDIAN_PORTAL_FRAME].tiles, ...BLOCKS[PORTAL_GATE].tiles);
-check(tileMax === 348 && ATLAS_COLS * ATLAS_ROWS === 352 && ATLAS_ROWS === 44,
+check(tileMax === 348 && ATLAS_COLS * ATLAS_ROWS === 704 && ATLAS_ROWS === 88,
   `图集槽 346-348 在 8×44=352 槽内（tileMax=${tileMax}）`);
 check(tileMax <= 351, 'tiles ≤ 351（图集容量守卫）');
 

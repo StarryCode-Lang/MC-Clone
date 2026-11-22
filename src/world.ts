@@ -1,9 +1,17 @@
 /* 我的世界 — 网页版
  * 世界存储与访问（区块 / getBlock / setBlock / 编辑持久化 / 按需数据释放）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
+ * 第0波架构重构：
+ *  - 区块数据 u8 → u16（BLOCK 数据区 16 位 ID 全域；整格 ext 方块与 u8 方块同语义落格，
+ *    见 blocktables.EXT_GRID_IDS）；旁表只承载非整格状态件。
+ *  - 区块键 ckey：字符串拼接 → 数值键（cx,cz 低 16 位打包），getBlock 热路径消除
+ *    字符串拼接 + Map<string> 哈希（mesher.getL 内联自证的最大单点开销同因）。
+ *  - ext 旁表写入走 ext_registry 增量登记（周期对账不再全扫 chunks.values()）。
  */
 import { H, SEED } from './config';
-import { AIR, BEDROCK, TORCH, TORCH_NX, TORCH_NZ, TORCH_PX, TORCH_PZ, isFarmland, isPlant, isRedstoneDetail } from './blocks';
+import { AIR, BEDROCK, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, TORCH_NZ, PORTAL_GATE, SOUL_FIRE, isFarmland, isPlant, isRedstoneDetail, isExtGridBlock,
+  isWave7AttachedPlant, attachedPlantSupportOk, isGlowVine, isW15Attached, w15SupportOk, isAnySign, isEndRod } from './blocks';
+import { collectPortalGates, isPortalFrameBlock } from './portal_rules';
 import { computeTops, genChunkData } from './worldgen';
 import { relightRegion, relightBlockDelta } from './lighting';
 import { buildChunkMesh, markFarDirty } from './mesher';
@@ -11,32 +19,53 @@ import { getW } from './wasm/registry';
 import { markSaveDirty } from './savedata'; // 存档脏标记（零依赖模块，避免与 save.ts 循环导入）
 import { notifyFluid } from './fluid'; // 简化流体调度（仅玩家 setBlock 路径触发；世界生成/存档回放不走此处）
 import { notifyCrops, registerChunkCrops } from './crops'; // 耕地湿度/作物生长登记（同流体模式：世界生成与回放走扫描登记）
+import { notifySpawnerBlock, notifySpawnerEdit } from './spawner_registry'; // 第10波：刷怪笼登记（登记制，零扫描）
 import { notifyRedstone } from './redstone'; // 红石网络重算登记（同流体模式）
 import { notifyRails } from './rails'; // 轨道形状重排（红石 IV；扩展方块）
 import { stampWorldgenExt } from './extworldgen'; // R18 扩展方块世界生成（紫水晶晶洞）
+import { extCellRegister, extCellUnregister } from './ext_registry';
+import { notifyGeology } from './geology_registry';
 import type { Chunk } from './chunktypes';
 
 
 /* ============================================================
    WORLD STORAGE + ACCESS
 ============================================================ */
-export const chunks = new Map<string, Chunk>();
-export const ckey = (cx: number, cz: number): string => cx + ',' + cz;
+export const chunks = new Map<number, Chunk>();
+/** 区块键（第0波）：数值键。cx,cz 各取低 16 位打包：(cx & 0xffff) << 16 | (cz & 0xffff)。
+ *  ±32768 区块（±524288 格）内唯一；热路径免字符串拼接与字符串哈希。
+ *  存档边界（savedata serializeEdits/deserializeEdits）经 decodeCkey/打包还原为 "cx,cz"。 */
+export const ckey = (cx: number, cz: number): number => ((cx & 0xffff) << 16) | (cz & 0xffff);
+/** 数值区块键 → [cx, cz]（存档/调试输出等键字符串展示路径的反解）。 */
+export const ckeyDecode = (k: number): [number, number] => {
+  const lo = k & 0xffff;
+  return [k >> 16, lo >= 0x8000 ? lo - 0x10000 : lo];
+};
 export type ChunkEdits = Map<number, number>;
-export const chunkEdits = new Map<string, ChunkEdits>(); // "cx,cz" → Map(索引 → 方块ID)：玩家编辑记录（数据释放后重建时回放）
+export const chunkEdits = new Map<number, ChunkEdits>(); // 数值区块键 → Map(索引 → 方块ID)：玩家编辑记录（数据释放后重建时回放）
+
+/** 区块旁表 → 增量登记表同步（幂等）：stampWorldgenExt / applyChunkEdits 写旁表后调用。 */
+export function registerChunkExtCells(c: Chunk): void {
+  const ex = c.ext;
+  if (!ex) return;
+  for (const [i, t] of ex) {
+    const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
+    extCellRegister(c.cx * 16 + lx, y, c.cz * 16 + lz, t);
+  }
+}
 
 /* —— 同步回退侧缓存（recently-evicted snapshot）——
  * getChunk 是同步的而 IndexedDB 是异步的：区块数据被流送层释放（mesher 内存管理）后，
  * 异步路径走 cacheGet 命中缓存，但同步物理/交互回退只会从噪声重生成。
- * 若玩家曾在该区块编辑过，这里保留带编辑的数据快照（有界 LRU，64 区块约 8MB），
+ * 若玩家曾在该区块编辑过，这里保留带编辑的数据快照（有界 LRU，64 区块约 16MB），
  * getChunk 重建时优先采用快照（再幂等回放 chunkEdits），编辑永不丢失。快照直接复用
- * 当前区块数组；这样连续编辑不会为每次 setBlock 再复制一份 128 KiB，区块卸载后仍由
+ * 当前区块数组；这样连续编辑不会为每次 setBlock 再复制一份 256 KiB，区块卸载后仍由
  * snap.slice() 生成新的可写数组。
  */
 const RECENT_MAX = 64;
-const recentChunkData = new Map<string, Uint8Array>(); // "seed:cx:cz" → Uint8Array 快照
+const recentChunkData = new Map<string, Uint16Array>(); // "seed:cx:cz" → Uint16Array 快照
 const snapKey = (cx: number, cz: number): string => SEED + ':' + cx + ':' + cz;
-function snapshotChunkData(cx: number, cz: number, data: Uint8Array): void {
+function snapshotChunkData(cx: number, cz: number, data: Uint16Array): void {
   const k = snapKey(cx, cz);
   if (recentChunkData.has(k)) recentChunkData.delete(k);
   recentChunkData.set(k, data);
@@ -47,7 +76,7 @@ function snapshotChunkData(cx: number, cz: number, data: Uint8Array): void {
   }
 }
 
-function requireChunkData(c: Chunk): Uint8Array {
+function requireChunkData(c: Chunk): Uint16Array {
   if (!c.data) throw new Error(`chunk data unavailable: ${c.cx},${c.cz}`);
   return c.data;
 }
@@ -63,6 +92,7 @@ export function getChunk(cx: number, cz: number): Chunk {
     c = { cx, cz, data, light: null, mesh: null, wmesh: null, maxY: 0, tops: null, topType: null, bots: null, botType: null, lodFar: false, dataFreed: false };
     chunks.set(k, c);
     stampWorldgenExt(c); // R18：晶洞等扩展结构（确定性重放，两路径同语义）
+    registerChunkExtCells(c); // 第0波：旁表增量登记（世界生成盖章直写旁表，不经 setBlock）
     applyChunkEdits(c); // 编辑记录幂等回放（同步路径与异步 cacheGet 路径同语义）
     computeTops(c);
     registerChunkCrops(c.cx, c.cz, data); // 农业登记（世界生成/回放不走 setBlock）
@@ -71,6 +101,7 @@ export function getChunk(cx: number, cz: number): Chunk {
     const snap = recentChunkData.get(snapKey(cx, cz));
     c.data = snap ? snap.slice() : genChunkData(cx, cz);
     stampWorldgenExt(c);
+    registerChunkExtCells(c);
     applyChunkEdits(c);
     computeTops(c);
     registerChunkCrops(c.cx, c.cz, c.data); // 重新登记（卸载期间被 tick 清除）
@@ -80,18 +111,31 @@ export function getChunk(cx: number, cz: number): Chunk {
   if ((isNewChunk || wasFreed) && typeof markFarDirty === 'function') markFarDirty(cx, cz);
   return c;
 }
-/** 编辑回放（ext 感知）：>255 的方块进旁表、u8 数据区写 AIR。流送/缓存重建路径共用。 */
+/** 编辑回放（ext 感知）：整格 ext 方块（EXT_GRID）落 u16 数据区；非整格状态件进旁表、
+ *  数据区写 AIR。流送/缓存重建路径共用。 */
 export function applyChunkEdits(c: Chunk): void {
   const em = chunkEdits.get(ckey(c.cx, c.cz));
   if (!em) return;
   const data = requireChunkData(c);
   for (const [i, t] of em) {
-    if (t > 255) {
+    const ey = (i / 256) | 0, erest = i - ey * 256, elz = (erest / 16) | 0, elx = erest - elz * 16;
+    notifySpawnerEdit(c.cx * 16 + elx, ey, c.cz * 16 + elz, t); // 第10波：编辑回放登记/注销
+    notifyGeology(c.cx * 16 + elx, ey, c.cz * 16 + elz, AIR, t); // 第15波：生长件读档回放登记
+    if (t > 255 && !isExtGridBlock(t)) {
+      // 非整格 ext 状态件（楼梯/活塞/轨道等）：旁表记录（D463 既有语义收窄后的保留段）
       if (!c.ext) c.ext = new Map<number, number>();
       c.ext.set(i, t);
       data[i] = 0;
+      const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
+      extCellRegister(c.cx * 16 + lx, y, c.cz * 16 + lz, t);
     } else {
-      if (c.ext) c.ext.delete(i);
+      // u8 方块与整格 ext 方块（EXT_GRID）：直接落数据区（第0波主通道）
+      if (c.ext) {
+        if (c.ext.delete(i)) {
+          const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
+          extCellUnregister(c.cx * 16 + lx, y, c.cz * 16 + lz);
+        }
+      }
       data[i] = t;
     }
   }
@@ -108,7 +152,7 @@ export function getBlock(x: number, y: number, z: number): number {
   const c = getChunk(x >> 4, z >> 4);
   const i = ((x & 15)) + ((z & 15)) * 16 + y * 256;
   const ex = c.ext;
-  if (ex) { const e = ex.get(i); if (e !== undefined) return e; } // 扩展方块（>255，D463）
+  if (ex) { const e = ex.get(i); if (e !== undefined) return e; } // 非整格 ext 状态件（旁表，D463）
   return requireChunkData(c)[i];
 }
 export function setBlock(x: number, y: number, z: number, t: number): void {
@@ -121,16 +165,25 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
   const oldExt = c.ext ? c.ext.get(i) : undefined;
   const old = oldExt !== undefined ? oldExt : data[i];
   if (old === t) return;
-  if (t > 255) {
-    // 扩展方块（>255）：旁表记录；u8 数据区写 AIR（不进区块网格/光照/wasm，边界见日志）
+  if (t > 255 && !isExtGridBlock(t)) {
+    // 非整格 ext 状态件：旁表记录；数据区写 AIR（不进区块网格/光照/wasm，边界见日志）
     if (!c.ext) c.ext = new Map<number, number>();
     c.ext.set(i, t);
     data[i] = 0;
+    extCellRegister(x, y, z, t); // 第0波：增量登记（周期对账不再全扫 chunks.values()）
   } else {
-    if (c.ext) c.ext.delete(i);
+    // u8 方块与整格 ext 方块（EXT_GRID）：直接落 u16 数据区（网格/光照/AO 主通道）
+    if (c.ext && c.ext.delete(i) && oldExt !== undefined) extCellUnregister(x, y, z);
     data[i] = t;
   }
   c.farColumns = undefined;
+  notifySpawnerBlock(x, y, z, old, t); // 第10波：刷怪笼登记/注销（登记制，零周期扫描）
+  notifyGeology(x, y, z, old, t); // 第15波：紫水晶母岩/滴水石锥生长登记
+  // 第15波：告示牌被替换/移除时清理文字记录（signs.ts 注册的全局钩子，避免 world ↔ signs 循环导入）
+  if (isAnySign(old) && t !== old) {
+    const onSignRemoved = (globalThis as Record<string, unknown>).__mcSignRemoved as ((x: number, y: number, z: number) => void) | undefined;
+    if (onSignRemoved) onSignRemoved(x, y, z);
+  }
   // 记录玩家编辑：区块数据被远景内存管理释放后，重建时会回放这些修改
   let em = chunkEdits.get(k);
   if (!em) { em = new Map<number, number>(); chunkEdits.set(k, em); }
@@ -176,6 +229,14 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
   }
   // 挖掉方块时，依附物失去支撑一并破坏（植物 / 顶置火把 / 墙式火把 / 红石元件）
   if (t === AIR) {
+    // R83：传送门框架被破坏 → 相邻门体级联熄灭（6 邻找门体后按连通面收集）。
+    if (isPortalFrameBlock(old)) {
+      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
+        const nx = x + dx, ny = y + dy, nz = z + dz;
+        if (getBlock(nx, ny, nz) !== PORTAL_GATE) continue;
+        for (const [gx, gy, gz] of collectPortalGates(getBlock, nx, ny, nz)) setBlock(gx, gy, gz, AIR);
+      }
+    }
     if (y + 1 < H) {
       const above = data[(x & 15) + (z & 15) * 16 + (y + 1) * 256];
       if (isPlant(above) || above === TORCH || isRedstoneDetail(above)) setBlock(x, y + 1, z, AIR);
@@ -184,10 +245,22 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
     if (getBlock(x - 1, y, z) === TORCH_NX) setBlock(x - 1, y, z, AIR);
     if (getBlock(x, y, z + 1) === TORCH_PZ) setBlock(x, y, z + 1, AIR);
     if (getBlock(x, y, z - 1) === TORCH_NZ) setBlock(x, y, z - 1, AIR);
+    // R85：依附型 ext 植物（蘑菇/海带/可可果/竹/洞穴藤蔓）支撑消失 → 级联移除。
+    // ext 方块位于旁表，上面的 u8 data 判定看不到它们，必须经 getBlock 读取；
+    // 只在方块被移除时检查 6 邻（非热路径），每格至多 6 次 Map 查询，与既有火把判定同阶。
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
+      const nx = x + dx, ny = y + dy, nz = z + dz;
+      const nt = getBlock(nx, ny, nz);
+      if (isWave7AttachedPlant(nt) && !attachedPlantSupportOk(getBlock, nx, ny, nz, nt)) setBlock(nx, ny, nz, AIR);
+      // 第15波：梯子/墙面告示牌/悬挂牌/滴水石锥失去依附 → 同通道级联移除
+      if (isW15Attached(nt) && !w15SupportOk(getBlock, nx, ny, nz, nt)) setBlock(nx, ny, nz, AIR);
+    }
   }
   // 纯植物变动不影响光照；耕地湿度变化（同为不透明块）也不影响；其余情况更新 3x3 区域光照
   // 增量路径（wasm + 区块已有光照解）：局部 delta BFS；否则全量重算
-  const lightInert = (isPlant(t) && (old === AIR || isPlant(old))) || (t === AIR && isPlant(old)) || (isFarmland(t) && isFarmland(old));
+  const lightInert = ((isPlant(t) && (old === AIR || isPlant(old))) || (t === AIR && isPlant(old)) || (isFarmland(t) && isFarmland(old)))
+    && !isGlowVine(t) && !isGlowVine(old) && t !== SOUL_FIRE && old !== SOUL_FIRE
+    && !isEndRod(t) && !isEndRod(old); // R85 洞穴藤蔓 14 / R83 灵魂火 10 / 第12波末地烛 14——发光植物例外，必须重算光照
   let changed: Set<Chunk> | null = null;
   if (!lightInert || !c.light) {
     const W = getW();
@@ -217,7 +290,7 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
   notifyRedstone(x, y, z, old, t);
 }
 // —— 脏区块集合：true=强制重建（编辑中心区块，即使尚无网格）；false=仅已建网格时重建 ——
-export const dirtyMeshes = new Map<string, boolean>();
+export const dirtyMeshes = new Map<number, boolean>();
 function markChunkDirty(cx: number, cz: number, force: boolean): void {
   const k = ckey(cx, cz);
   if (force || !dirtyMeshes.has(k)) dirtyMeshes.set(k, force);

@@ -43,7 +43,7 @@ globalThis.document = { getElementById: () => fakeEl(), createElement: () => fak
 
 /* —— UI 桩：player.ts 的渲染/输入/音频/存档依赖置空（被测对象只有纯几何表）—— */
 const STUB_SOURCE: Record<string, string> = {
-  world: 'export function getBlock() { return 0; }',
+  world: 'export function getBlock() { return 0; }\nexport function setBlock() {}',
   creative: 'export function showToast() {} export function iconFor() { return null; }',
   menus: 'export function heldItem() { return null; }',
   input: 'export let sprintLatch = false;',

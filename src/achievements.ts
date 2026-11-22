@@ -93,6 +93,14 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'alloyAge', zh: '合金时代', en: 'Netherite Age' },       // 获得下界合金锭
   { id: 'beaconMaster', zh: '信标大师', en: 'Beacon Master' },   // 激活信标
   { id: 'beeFriend', zh: '蜜蜂朋友', en: 'Bee Friend' },         // 首次采集蜂蜜
+  // —— 第16波 群系探索成就（survival.difficultySurvivalTick 0.5s 拍调用 achvBiome）——
+  { id: 'biomeMeadow', zh: '草甸漫游', en: 'Meadow Wanderer' },
+  { id: 'biomeTaiga', zh: '针叶林行者', en: 'Taiga Walker' },
+  { id: 'biomeSavanna', zh: '热带草原旅人', en: 'Savanna Traveler' },
+  { id: 'biomeBadlands', zh: '恶地探险', en: 'Badlands Explorer' },
+  { id: 'biomeCherryGrove', zh: '樱花树下', en: 'Under the Cherry Blossoms' },
+  { id: 'biomeBambooJungle', zh: '竹林深处', en: 'Bamboo Grove' },
+  { id: 'biomeExplorer', zh: '群系环游', en: 'Biome Circuit' },
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
 
@@ -215,6 +223,19 @@ export function achvBeaconMaster(): void { unlock('beaconMaster'); }
 /** R62 蜜蜂朋友：首次采集蜂蜜（满巢玻璃瓶采集）。
  *  接线点：interaction.ts:1026（蜂蜜采集结算处，与 achvHoney 并列调用）。 */
 export function achvBeeFriend(): void { unlock('beeFriend'); }
+
+/* —— 第16波：群系探索成就（overworldBiomeAt 的 7 个新命名群系；全部 6 条 → 群系环游）—— */
+const BIOME_ACHV: Record<string, string> = {
+  meadow: 'biomeMeadow', taiga: 'biomeTaiga', savanna: 'biomeSavanna',
+  badlands: 'biomeBadlands', cherry_grove: 'biomeCherryGrove', bamboo_jungle: 'biomeBambooJungle',
+};
+const BIOME_ALL = ['biomeMeadow', 'biomeTaiga', 'biomeSavanna', 'biomeBadlands', 'biomeCherryGrove', 'biomeBambooJungle'] as const;
+export function achvBiome(biome: string): void {
+  const id = BIOME_ACHV[biome];
+  if (!id) return;
+  unlock(id);
+  if (BIOME_ALL.every(x => unlocked.has(x))) unlock('biomeExplorer');
+}
 
 /** 测试钩子：清空解锁状态。 */
 export function resetAchievements(): void { unlocked.clear(); }

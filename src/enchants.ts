@@ -17,13 +17,19 @@
  */
 import type { ItemStack } from './types';
 import {
-  COBBLE, durabilityFor, ITEMS, IT_AXE_D, IT_AXE_G, IT_AXE_I, IT_BOW, IT_BOOK, IT_CHESTPLATE, IT_DIAMOND,
+  COBBLE, durabilityFor, ITEMS, IT_AXE_D, IT_AXE_G, IT_AXE_I, IT_AXE_S, IT_AXE_W, IT_BOW, IT_BOOK, IT_CHESTPLATE,
+  IT_DIAMOND, IT_COPPER_INGOT, IT_SPEAR_C, IT_SPEAR_D, IT_SPEAR_G, IT_SPEAR_I, IT_SPEAR_N, IT_SPEAR_S, IT_SPEAR_W,
   IT_DIAMOND_BOOTS, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_LEGGINGS, IT_ENCH_BOOK, IT_GOLD_BOOTS,
-  IT_GOLD_CHESTPLATE, IT_GOLD_HELMET, IT_GOLD_INGOT, IT_GOLD_LEGGINGS, IT_HELMET, IT_HOE_W,
+  IT_GOLD_CHESTPLATE, IT_GOLD_HELMET, IT_GOLD_INGOT, IT_GOLD_LEGGINGS, IT_HELMET, IT_HOE_D, IT_HOE_G, IT_HOE_I,
+  IT_HOE_S, IT_HOE_W,
   IT_IRON_BOOTS, IT_IRON_INGOT, IT_IRON_LEGGINGS, IT_LEATHER, IT_LEATHER_BOOTS, IT_LEATHER_CHESTPLATE,
   IT_LEATHER_HELMET, IT_LEATHER_LEGGINGS, IT_PICK_D, IT_PICK_G, IT_PICK_I, IT_PICK_S, IT_PICK_W,
   IT_ROD, IT_SHEARS, IT_SHIELD, IT_SHOVEL_D, IT_SHOVEL_G, IT_SHOVEL_I, IT_SHOVEL_S, IT_SHOVEL_W,
-  IT_CROSSBOW, IT_SWORD_D, IT_SWORD_G, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, IT_TRIDENT, PLANKS,
+  IT_CROSSBOW, IT_SWORD_D, IT_SWORD_G, IT_SWORD_I, IT_SWORD_S, IT_SWORD_W, IT_TRIDENT, PLANKS, IT_MACE,
+  // R86 第8波：铜质装备 / 锁链盔甲（附魔能力：铜工具 13 / 铜护甲 8 / 锁链 12）
+  IT_SWORD_C, IT_PICK_C, IT_AXE_C, IT_SHOVEL_C, IT_HOE_C,
+  IT_COPPER_HELMET, IT_COPPER_CHESTPLATE, IT_COPPER_LEGGINGS, IT_COPPER_BOOTS,
+  IT_CHAINMAIL_HELMET, IT_CHAINMAIL_CHESTPLATE, IT_CHAINMAIL_LEGGINGS, IT_CHAINMAIL_BOOTS,
 } from './blocks';
 
 /* ---- 附魔 ID（写进存档的整数，只能追加）----
@@ -54,6 +60,11 @@ export const ENCH_BINDING = 29;   // R12-E D355 官方 Curse of Binding（绑定
 export const ENCH_VANISHING = 30; // R12-E D356 官方 Curse of Vanishing（消失诅咒）：死亡时物品销毁（宝物级）
 export const ENCH_SWEEPING = 31, ENCH_DEPTH_STRIDER = 32, ENCH_RIPTIDE = 33; // R36（D1003-1032）附魔 III
 export const ENCH_FROST_WALKER = 34, ENCH_SWIFT_SNEAK = 35, ENCH_SOUL_SPEED = 36; // R39-F 附魔 III 续（官方 Frost Walker/Swift Sneak/Soul Speed）
+export const ENCH_INFINITY = 37, ENCH_AQUA_AFFINITY = 38; // R79 快赢补丁：无限（弓）+ 水下速掘（头盔）
+/* 第16波：重锤专属附魔（官方 /w/Density /w/Breach /w/Wind_Burst，2026-11-21 抓取）：
+ *   Density 致密 max III / weight 5；Breach 破甲 max IV / weight 2；Wind Burst 风爆 max III / weight 1。
+ *   官方法三者互斥（mace exclusive set）；风爆为宝物级——本项目为可玩性按附魔台可抽，边界见 alignment。 */
+export const ENCH_DENSITY = 39, ENCH_BREACH = 40, ENCH_WIND_BURST = 41;
 
 export interface EnchantDef {
   id: number;
@@ -69,24 +80,24 @@ export interface EnchantDef {
 }
 
 export const ENCHANTS: readonly EnchantDef[] = [
-  { id: ENCH_SHARPNESS, key: 'sharpness', zh: '锋利', en: 'Sharpness', max: 5, weight: 10, kinds: ['sword', 'axe'] },
+  { id: ENCH_SHARPNESS, key: 'sharpness', zh: '锋利', en: 'Sharpness', max: 5, weight: 10, kinds: ['sword', 'axe', 'spear'] }, // 第5波：矛可附（官方 /w/Spear）
   { id: ENCH_EFFICIENCY, key: 'efficiency', zh: '效率', en: 'Efficiency', max: 5, weight: 10, kinds: ['pick', 'shovel', 'axe', 'hoe', 'shears'] },
   { id: ENCH_PROTECTION, key: 'protection', zh: '保护', en: 'Protection', max: 4, weight: 10, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
-  { id: ENCH_UNBREAKING, key: 'unbreaking', zh: '耐久', en: 'Unbreaking', max: 3, weight: 5, kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'rod', 'crossbow', 'shield', 'trident', 'helmet', 'chestplate', 'leggings', 'boots'] },
+  { id: ENCH_UNBREAKING, key: 'unbreaking', zh: '耐久', en: 'Unbreaking', max: 3, weight: 5, kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'rod', 'crossbow', 'shield', 'trident', 'spear', 'mace', 'helmet', 'chestplate', 'leggings', 'boots'] }, // 第5波：+矛 // 第16波：+重锤
   // 时运：镐/锹/斧/锄（官方 primary: Pickaxe/Shovel/Axe/Hoe）；上限 III、权重 2。
   { id: ENCH_FORTUNE, key: 'fortune', zh: '时运', en: 'Fortune', max: 3, weight: 2, kinds: ['pick', 'shovel', 'axe', 'hoe'] },
   // 精准采集：同上四种工具（Shears 仅基岩版可经书获得，不纳入）；上限 I、权重 1。
   { id: ENCH_SILK_TOUCH, key: 'silkTouch', zh: '精准采集', en: 'Silk Touch', max: 1, weight: 1, kinds: ['pick', 'shovel', 'axe', 'hoe'] },
   // 抢夺：剑（官方 primary: Sword）；上限 III、权重 2。
-  { id: ENCH_LOOTING, key: 'looting', zh: '抢夺', en: 'Looting', max: 3, weight: 2, kinds: ['sword'] },
+  { id: ENCH_LOOTING, key: 'looting', zh: '抢夺', en: 'Looting', max: 3, weight: 2, kinds: ['sword', 'spear'] }, // 第5波：矛可附
   // 经验修补：一切有耐久的物品（官方 "any item with durability"）；上限 I、权重 2。
   // R75 复核：消费端已实现（Day3）——experience.addXp 入账前每 1 点经验修 2 点耐久，
   // 快捷栏数据经 registerMendingSource 晚绑定（anvil.ts 注册 live 快捷栏）；r75_r76.ts 契约行为级锁定。
   { id: ENCH_MENDING, key: 'mending', zh: '经验修补', en: 'Mending', max: 1, weight: 2,
-    kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'rod', 'crossbow', 'shield', 'trident', 'helmet', 'chestplate', 'leggings', 'boots'] },
+    kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'rod', 'crossbow', 'shield', 'trident', 'spear', 'mace', 'helmet', 'chestplate', 'leggings', 'boots'] }, // 第5波：+矛 // 第16波：+重锤
   // —— Day15+24 战斗附魔 ——
-  { id: ENCH_FIRE_ASPECT, key: 'fireAspect', zh: '火附加', en: 'Fire Aspect', max: 2, weight: 2, kinds: ['sword'] },
-  { id: ENCH_KNOCKBACK, key: 'knockback', zh: '击退', en: 'Knockback', max: 2, weight: 5, kinds: ['sword'] },
+  { id: ENCH_FIRE_ASPECT, key: 'fireAspect', zh: '火附加', en: 'Fire Aspect', max: 2, weight: 2, kinds: ['sword', 'spear'] }, // 第5波：矛可附
+  { id: ENCH_KNOCKBACK, key: 'knockback', zh: '击退', en: 'Knockback', max: 2, weight: 5, kinds: ['sword', 'spear'] }, // 第5波：矛可附
   { id: ENCH_POWER, key: 'power', zh: '力量', en: 'Power', max: 5, weight: 10, kinds: ['bow'] },
   { id: ENCH_PUNCH, key: 'punch', zh: '冲击', en: 'Punch', max: 2, weight: 2, kinds: ['bow'] },
   { id: ENCH_FLAME, key: 'flame', zh: '火矢', en: 'Flame', max: 1, weight: 2, kinds: ['bow'] },
@@ -109,36 +120,56 @@ export const ENCHANTS: readonly EnchantDef[] = [
   // —— R10-E D293 荆棘（官方 /w/Thorns：max III / weight 1 / 四护甲位；反伤 15%×(级+1) 概率反弹 1–4 点）——
   { id: ENCH_THORNS, key: 'thorns', zh: '荆棘', en: 'Thorns', max: 3, weight: 1, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
   // —— R12-D（D351-353）目标伤害附魔三连（官方 /w/Smite、/w/Bane_of_Arthropods、/w/Impaling）——
-  { id: ENCH_SMITE, key: 'smite', zh: '亡灵杀手', en: 'Smite', max: 5, weight: 1, kinds: ['sword', 'axe'] },
-  { id: ENCH_BANE, key: 'baneOfArthropods', zh: '节肢杀手', en: 'Bane of Arthropods', max: 5, weight: 1, kinds: ['sword', 'axe'] },
+  { id: ENCH_SMITE, key: 'smite', zh: '亡灵杀手', en: 'Smite', max: 5, weight: 1, kinds: ['sword', 'axe', 'spear'] }, // 第5波：矛可附
+  { id: ENCH_BANE, key: 'baneOfArthropods', zh: '节肢杀手', en: 'Bane of Arthropods', max: 5, weight: 1, kinds: ['sword', 'axe', 'spear'] }, // 第5波：矛可附
   { id: ENCH_IMPALING, key: 'impaling', zh: '穿刺', en: 'Impaling', max: 5, weight: 2, kinds: ['trident'] },
   // —— R12-E（D355-356）诅咒（宝物级，仅铁砧附魔书途径）——
   // R75 复核：诅咒消费端均已实现——绑定诅咒 armor.takeArmorItem 返回 null（穿上不可脱下，
   // 死亡才解除）；消失诅咒 survival 死亡掉落链清格不掉落（快捷栏 + 盔甲两路）。r75_r76.ts 契约锁定注册。
   { id: ENCH_BINDING, key: 'bindingCurse', zh: '绑定诅咒', en: 'Curse of Binding', max: 1, weight: 1, kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
-  { id: ENCH_VANISHING, key: 'vanishingCurse', zh: '消失诅咒', en: 'Curse of Vanishing', max: 1, weight: 1, kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'bow', 'rod', 'crossbow', 'shield', 'trident', 'helmet', 'chestplate', 'leggings', 'boots'] },
+  { id: ENCH_VANISHING, key: 'vanishingCurse', zh: '消失诅咒', en: 'Curse of Vanishing', max: 1, weight: 1, kinds: ['sword', 'pick', 'axe', 'shovel', 'hoe', 'bow', 'rod', 'crossbow', 'shield', 'trident', 'spear', 'mace', 'helmet', 'chestplate', 'leggings', 'boots'] }, // 第5波：+矛 // 第16波：+重锤
   // —— R36（D1003-1032）附魔 III（官方 /w/Sweeping_Edge、/w/Depth_Strider、/w/Riptide）——
-  { id: ENCH_SWEEPING, key: 'sweepingEdge', zh: '横扫边缘', en: 'Sweeping Edge', max: 3, weight: 2, kinds: ['sword'] },
+  { id: ENCH_SWEEPING, key: 'sweepingEdge', zh: '横扫之刃', en: 'Sweeping Edge', max: 3, weight: 2, kinds: ['sword'] }, // 第5波译名校准：官方简体中文译名「横扫之刃」
   { id: ENCH_DEPTH_STRIDER, key: 'depthStrider', zh: '深海探索者', en: 'Depth Strider', max: 3, weight: 2, kinds: ['boots'] },
   { id: ENCH_RIPTIDE, key: 'riptide', zh: '激流', en: 'Riptide', max: 3, weight: 2, kinds: ['trident'] },
   // —— R39-F 附魔 III 续（官方 /w/Frost_Walker、/w/Swift_Sneak、/w/Soul_Speed）——
   { id: ENCH_FROST_WALKER, key: 'frostWalker', zh: '冰霜行者', en: 'Frost Walker', max: 2, weight: 1, kinds: ['boots'] },
-  { id: ENCH_SWIFT_SNEAK, key: 'swiftSneak', zh: '疾行', en: 'Swift Sneak', max: 3, weight: 1, kinds: ['leggings'] },
+  { id: ENCH_SWIFT_SNEAK, key: 'swiftSneak', zh: '迅捷潜行', en: 'Swift Sneak', max: 3, weight: 1, kinds: ['leggings'] }, // 第5波译名校准：官方简体中文「迅捷潜行」
   { id: ENCH_SOUL_SPEED, key: 'soulSpeed', zh: '灵魂疾行', en: 'Soul Speed', max: 3, weight: 1, kinds: ['boots'] },
-  // R63 复核：灵魂疾行/疾行注册已实现（R39-F，max III/weight 1/靴子·护腿 + COST_RANGES 三档费用）。
-  // 消费端（灵魂沙上方移速 / 潜行移速）在 player 移动链——白名单外，保持注册边界不动。
-  // R75 复核：冰霜行者注册已实现（R39-F，max II/weight 1/靴子 + COST_RANGES 两档费用）。
-  // 效果触发（踩水格铺设 Frosted Ice）同样在 player 移动链——白名单外，接线点：
-  // player.ts 移动后处理（脚下含水格 + 靴子带 ENCH_FROST_WALKER → 置冰变体、级别越高半径越大），
-  // 本模块只保证注册数据（kinds/COST_RANGES/TREASURE 语义均不涉及冰霜行者——官方为可附魔台非宝物）。
+  // R79 快赢补丁（官方 /w/Enchantment 摘要表，2026-11-21 实抓）：
+  //   无限 Infinity：弓、上限 I、权重 1——「Prevents consumption of arrows, but not spectral arrows
+  //   or tipped arrows」（普通箭不消耗，药水箭仍消耗）；与经验修补互斥（Incompatibilities: Mending）。
+  //   消费端 interaction.fireHeldBow（有无限弓时：普通箭不消耗 / 无箭也可射出普通箭）。
+  { id: ENCH_INFINITY, key: 'infinity', zh: '无限', en: 'Infinity', max: 1, weight: 1, kinds: ['bow'] },
+  //   水下速掘 Aqua Affinity：头盔、上限 I、权重 2——「Removes the mining speed reduction that
+  //   occurs when underwater」（水下挖掘不乘 ×5 惩罚）；消费端 interaction 挖掘路径（armor.aquaAffinityLevel）。
+  { id: ENCH_AQUA_AFFINITY, key: 'aquaAffinity', zh: '水下速掘', en: 'Aqua Affinity', max: 1, weight: 2, kinds: ['helmet'] },
+  // —— 第16波 重锤三附魔（官方 /w/Density /w/Breach /w/Wind_Burst）——
+  { id: ENCH_DENSITY, key: 'density', zh: '致密', en: 'Density', max: 3, weight: 5, kinds: ['mace'] },
+  { id: ENCH_BREACH, key: 'breach', zh: '破甲', en: 'Breach', max: 4, weight: 2, kinds: ['mace'] },
+  { id: ENCH_WIND_BURST, key: 'windBurst', zh: '风爆', en: 'Wind Burst', max: 3, weight: 1, kinds: ['mace'] },
+  // R63 复核：灵魂疾行/迅捷潜行注册已实现（R39-F，max III/weight 1/靴子·护腿 + COST_RANGES 三档费用）。
+  // 第5波消费端接线完成：灵魂疾行（player 灵魂沙上方移速 + 靴子磨损）、迅捷潜行（潜行移速）、
+  // 冰霜行者（水面结冰）——纯数值公式见下方 soulSpeedFactor / swiftSneakFactor / frostWalkerRadius。
+  // 宝物级校准：两者均入 TREASURE_ENCHANTS（官方附魔台不可得，见上方注释）。
 ];
 export const enchantDef = (id: number): EnchantDef | undefined => ENCHANTS.find(e => e.id === id);
 
 /** 官方「宝藏级」附魔（Treasure，minecraft.wiki/w/Enchanting）：不能从附魔台抽出（也不出现在
  *  Receivable enchantments 表中），只能经铁砧应用附魔书、战利品等途径获得。经验修补在此列。
  *  本项目暂无战利品箱子 / 村民交易来源，经验修补的唯一入口 = 创造物品库取附魔书 → 铁砧应用
- *  （见交付报告「集成遗留项」）。rollOffers 抽取池会跳过本集合中的附魔。 */
-export const TREASURE_ENCHANTS: ReadonlySet<number> = new Set<number>([ENCH_MENDING, ENCH_BINDING, ENCH_VANISHING]); // R12-E 诅咒入宝物级（官方）
+ *  （见交付报告「集成遗留项」）。rollOffers 抽取池会跳过本集合中的附魔。
+ *  第5波校准：迅捷潜行（/w/Swift_Sneak "Primary items: None"——附魔台不可得，只能古遗迹 loot
+ *  附魔书）、灵魂疾行（/w/Soul_Speed 明确 "Soul Speed is a treasure enchantment"，本项目唯一
+ *  入口同为创造附魔书 → 铁砧；官方猪灵以物易物本项目无此来源，边界见 alignment）。
+ *  冰霜行者非宝物（官方可附魔台，r75 契约锁定）。 */
+export const TREASURE_ENCHANTS: ReadonlySet<number> = new Set<number>([
+  ENCH_MENDING, ENCH_BINDING, ENCH_VANISHING, ENCH_SWIFT_SNEAK, ENCH_SOUL_SPEED,
+]);
+/** 诅咒类附魔（官方 Curses）：砂轮不祛除（/w/Grindstone "removes all enchantments, except
+ *  for curses, from items"），返还经验只按非诅咒附魔计。 */
+export const CURSE_ENCHANTS: ReadonlySet<number> = new Set<number>([ENCH_BINDING, ENCH_VANISHING]);
+export const isCurse = (id: number): boolean => CURSE_ENCHANTS.has(id);
 
 /** 官方互斥组（minecraft.wiki/w/Enchantment 的 Incompatibilities）：同组附魔不能共存于同一物品。
  *  - 时运 ↔ 精准采集（官方；命令强加同持时精准优先，本注册表在抽取/合并两条写入路径都拦截）。
@@ -154,6 +185,10 @@ export const ENCH_EXCLUSIVE_GROUPS: ReadonlyArray<readonly number[]> = [
   [ENCH_SHARPNESS, ENCH_SMITE, ENCH_BANE],
   // R36 官方：激流 ↔ 忠诚 ↔ 引雷（/w/Riptide exclusive_set）
   [ENCH_RIPTIDE, ENCH_LOYALTY, ENCH_CHANNELING],
+  // R79 官方：无限 ↔ 经验修补（/w/Enchantment Infinity 行 Incompatibilities: Mending）
+  [ENCH_INFINITY, ENCH_MENDING],
+  // 第16波 官方 /w/Mace：Density ↔ Breach ↔ Wind Burst 三选一
+  [ENCH_DENSITY, ENCH_BREACH, ENCH_WIND_BURST],
 ];
 /** 两条附魔是否互斥（同一物品上不能共存）。 */
 export function enchantsConflict(a: number, b: number): boolean {
@@ -165,15 +200,23 @@ export function enchantsConflict(a: number, b: number): boolean {
 const ENCHANTABILITY: ReadonlyMap<number, number> = new Map<number, number>([
   // 工具（木 15 / 石 5 / 铁 14 / 金 22 / 钻石 10）
   [IT_SWORD_W, 15], [IT_PICK_W, 15], [IT_SHOVEL_W, 15], [IT_HOE_W, 15],
-  [IT_SWORD_S, 5], [IT_PICK_S, 5], [IT_SHOVEL_S, 5],
-  [IT_SWORD_I, 14], [IT_PICK_I, 14], [IT_AXE_I, 14], [IT_SHOVEL_I, 14],
-  [IT_SWORD_G, 22], [IT_PICK_G, 22], [IT_AXE_G, 22], [IT_SHOVEL_G, 22],
-  [IT_SWORD_D, 10], [IT_PICK_D, 10], [IT_AXE_D, 10], [IT_SHOVEL_D, 10],
+  [IT_AXE_W, 15], // 第5波：木斧（官方附魔能力 15）
+  [IT_SWORD_S, 5], [IT_PICK_S, 5], [IT_SHOVEL_S, 5], [IT_AXE_S, 5], [IT_HOE_S, 5], // 第5波：石斧/石锄 5
+  [IT_SWORD_I, 14], [IT_PICK_I, 14], [IT_AXE_I, 14], [IT_SHOVEL_I, 14], [IT_HOE_I, 14], // 第5波：铁锄 14
+  [IT_SWORD_G, 22], [IT_PICK_G, 22], [IT_AXE_G, 22], [IT_SHOVEL_G, 22], [IT_HOE_G, 22], // 第5波：金锄 22
+  [IT_SWORD_D, 10], [IT_PICK_D, 10], [IT_AXE_D, 10], [IT_SHOVEL_D, 10], [IT_HOE_D, 10], // 第5波：钻石锄 10
+  // R86 铜质装备（官方 Copper Sword/Pickaxe/Axe/Shovel/Hoe Enchantability 13；铜护甲 8）
+  [IT_SWORD_C, 13], [IT_PICK_C, 13], [IT_AXE_C, 13], [IT_SHOVEL_C, 13], [IT_HOE_C, 13],
+  [IT_COPPER_HELMET, 8], [IT_COPPER_CHESTPLATE, 8], [IT_COPPER_LEGGINGS, 8], [IT_COPPER_BOOTS, 8],
+  // 第5波矛（官方 /w/Spear stat 表材质族近似：木 15/石 5/铜 13/铁 14/金 22/钻·合金 10）
+  [IT_SPEAR_W, 15], [IT_SPEAR_S, 5], [IT_SPEAR_C, 13], [IT_SPEAR_I, 14], [IT_SPEAR_G, 22], [IT_SPEAR_D, 10], [IT_SPEAR_N, 10],
   [IT_SHEARS, 14], [IT_BOW, 1],
   // 弩：附魔能力 1（官方 Crossbow 词条 "Enchantability: 1"；D89）
   [IT_CROSSBOW, 1],
   // 三叉戟：附魔能力 10（官方 Trident Enchantability = 10；D104）
   [IT_TRIDENT, 10],
+  // 重锤：附魔能力 15（官方 /w/Mace Enchantability = 15；第16波）
+  [IT_MACE, 15],
   // 钓鱼竿：附魔能力 1（官方与弓同为 1；D63）
   [IT_ROD, 1],
   // 盾牌：附魔能力 1（官方 Shield Enchantability = 1；D95）
@@ -181,6 +224,7 @@ const ENCHANTABILITY: ReadonlyMap<number, number> = new Map<number, number>([
   // 护甲（皮革 15 / 铁 9 / 金 25 / 钻石 10）
   [IT_LEATHER_HELMET, 15], [IT_LEATHER_CHESTPLATE, 15], [IT_LEATHER_LEGGINGS, 15], [IT_LEATHER_BOOTS, 15],
   [IT_HELMET, 9], [IT_CHESTPLATE, 9], [IT_IRON_LEGGINGS, 9], [IT_IRON_BOOTS, 9],
+  [IT_CHAINMAIL_HELMET, 12], [IT_CHAINMAIL_CHESTPLATE, 12], [IT_CHAINMAIL_LEGGINGS, 12], [IT_CHAINMAIL_BOOTS, 12], // R86 官方 Chainmail 12
   [IT_GOLD_HELMET, 25], [IT_GOLD_CHESTPLATE, 25], [IT_GOLD_LEGGINGS, 25], [IT_GOLD_BOOTS, 25],
   [IT_DIAMOND_HELMET, 10], [IT_DIAMOND_CHESTPLATE, 10], [IT_DIAMOND_LEGGINGS, 10], [IT_DIAMOND_BOOTS, 10],
   // 书：附魔能力 1（官方 Enchantability 表 Book = 1；因此一次附魔几乎没有加成区间）
@@ -250,6 +294,13 @@ const COST_RANGES: Record<number, ReadonlyArray<readonly [level: number, min: nu
   [ENCH_FROST_WALKER]: [[1, 4, 29], [2, 13, 38]],
   [ENCH_SWIFT_SNEAK]: [[1, 9, 54], [2, 18, 54], [3, 27, 54]],
   [ENCH_SOUL_SPEED]: [[1, 9, 54], [2, 18, 54], [3, 27, 54]],
+  // R79（官方 /w/Enchanting/Levels 2026-11-21 实抓）：Infinity I 20–50 / Aqua Affinity I 1–41。
+  [ENCH_INFINITY]: [[1, 20, 50]],
+  [ENCH_AQUA_AFFINITY]: [[1, 1, 41]],
+  // 第16波 重锤（官方 /w/Enchanting/Levels 摘要区间近似；风爆为宝物级但项目按可抽处理）
+  [ENCH_DENSITY]: [[1, 5, 25], [2, 15, 40], [3, 25, 60]],
+  [ENCH_BREACH]: [[1, 5, 25], [2, 15, 40], [3, 25, 55], [4, 35, 75]],
+  [ENCH_WIND_BURST]: [[1, 15, 40], [2, 25, 55], [3, 35, 75]],
 };
 /** 花费 → 该附魔的等级（0 = 本次不提供）。 */
 export function enchantLevelForCost(id: number, cost: number): number {
@@ -300,10 +351,13 @@ export function setEnchant(s: ItemStack, id: number, level: number): boolean {
   s.ench = list;
   return true;
 }
-/** 两件物品能否合并成同一堆：类型相同、附魔相同（工具/盔甲 count 恒为 1）。 */
+/** 两件物品能否合并成同一堆：类型相同、附魔相同、自定义名相同（官方 Anvil：
+ *  "renamed items do not stack with unnamed ones"——改名后与无名/异名不再同堆）。 */
 export function sameItem(a: ItemStack | null | undefined, b: ItemStack | null | undefined): boolean {
   if (!a || !b) return a === b;
   if (a.type !== b.type) return false;
+  if ((a.name ?? '') !== (b.name ?? '')) return false;
+  if ((a.tint ?? -1) !== (b.tint ?? -1)) return false; // R86 皮革盔甲：不同染色不同堆（官方同语义）
   const ea = a.ench ?? [], eb = b.ench ?? [];
   if (ea.length !== eb.length) return false;
   for (let i = 0; i < ea.length; i++) if (ea[i] !== eb[i]) return false;
@@ -454,13 +508,15 @@ export function minModifiedEnchantLevel(id: number, level: number): number {
   return 0;
 }
 
-/** 砂轮祛魔返还经验（官方 Grindstone）：Σ各条非诅咒附魔的「最小修正附魔等级」，
- *  随机返还其中的 50%–100%（向上取整）。random 可注入，契约测试用它覆盖两端点。 */
+/** 砂轮祛魔返还经验（官方 Grindstone）：Σ各条**非诅咒**附魔的「最小修正附魔等级」，
+ *  随机返还其中的 50%–100%（向上取整）。random 可注入，契约测试用它覆盖两端点。
+ *  第5波诅咒排除：/w/Grindstone 明确 "the experience is calculated from the non-curse
+ *  enchantments' minimum modified enchantment levels"——诅咒不返还经验。 */
 export function grindstoneXpOf(lists: ReadonlyArray<readonly number[] | undefined>, random: () => number = Math.random): number {
   let total = 0;
   for (const list of lists) {
     const l = list ?? [];
-    for (let i = 0; i + 1 < l.length; i += 2) total += minModifiedEnchantLevel(l[i] ?? 0, l[i + 1] ?? 0);
+    for (let i = 0; i + 1 < l.length; i += 2) if (!isCurse(l[i] ?? 0)) total += minModifiedEnchantLevel(l[i] ?? 0, l[i + 1] ?? 0);
   }
   if (total <= 0) return 0;
   const r = Math.max(0, Math.min(1, random()));
@@ -598,15 +654,28 @@ export function anvilEnchantedBookPlan(
 export const REPAIR_MATERIALS: ReadonlyMap<number, number> = new Map<number, number>([
   // 木质工具 → 木板；石质工具 → 圆石
   [IT_SWORD_W, PLANKS], [IT_PICK_W, PLANKS], [IT_SHOVEL_W, PLANKS], [IT_HOE_W, PLANKS],
+  [IT_AXE_W, PLANKS], [IT_SPEAR_W, PLANKS], // 第5波：木斧/木矛
   [IT_SWORD_S, COBBLE], [IT_PICK_S, COBBLE], [IT_SHOVEL_S, COBBLE],
+  [IT_AXE_S, COBBLE], [IT_HOE_S, COBBLE], [IT_SPEAR_S, COBBLE], // 第5波：石斧/石锄/石矛
   // 铁质 → 铁锭
   [IT_SWORD_I, IT_IRON_INGOT], [IT_PICK_I, IT_IRON_INGOT], [IT_AXE_I, IT_IRON_INGOT], [IT_SHOVEL_I, IT_IRON_INGOT],
+  [IT_HOE_I, IT_IRON_INGOT], [IT_SPEAR_I, IT_IRON_INGOT], // 第5波：铁锄/铁矛
   [IT_HELMET, IT_IRON_INGOT], [IT_CHESTPLATE, IT_IRON_INGOT], [IT_IRON_LEGGINGS, IT_IRON_INGOT], [IT_IRON_BOOTS, IT_IRON_INGOT],
   // 金质 → 金锭
   [IT_SWORD_G, IT_GOLD_INGOT], [IT_PICK_G, IT_GOLD_INGOT], [IT_AXE_G, IT_GOLD_INGOT], [IT_SHOVEL_G, IT_GOLD_INGOT],
+  [IT_HOE_G, IT_GOLD_INGOT], [IT_SPEAR_G, IT_GOLD_INGOT], // 第5波：金锄/金矛
   [IT_GOLD_HELMET, IT_GOLD_INGOT], [IT_GOLD_CHESTPLATE, IT_GOLD_INGOT], [IT_GOLD_LEGGINGS, IT_GOLD_INGOT], [IT_GOLD_BOOTS, IT_GOLD_INGOT],
   // 钻石质 → 钻石
   [IT_SWORD_D, IT_DIAMOND], [IT_PICK_D, IT_DIAMOND], [IT_AXE_D, IT_DIAMOND], [IT_SHOVEL_D, IT_DIAMOND],
+  [IT_HOE_D, IT_DIAMOND], [IT_SPEAR_D, IT_DIAMOND], // 第5波：钻石锄/钻石矛
+  [IT_SPEAR_C, IT_COPPER_INGOT], // 第5波：铜矛 → 铜锭（官方 Copper Spear 修复材料）
+  // R86：铜质工具/护甲 → 铜锭；锁链盔甲 → 铁锭（官方 Repair 表）
+  [IT_SWORD_C, IT_COPPER_INGOT], [IT_PICK_C, IT_COPPER_INGOT], [IT_AXE_C, IT_COPPER_INGOT],
+  [IT_SHOVEL_C, IT_COPPER_INGOT], [IT_HOE_C, IT_COPPER_INGOT],
+  [IT_COPPER_HELMET, IT_COPPER_INGOT], [IT_COPPER_CHESTPLATE, IT_COPPER_INGOT],
+  [IT_COPPER_LEGGINGS, IT_COPPER_INGOT], [IT_COPPER_BOOTS, IT_COPPER_INGOT],
+  [IT_CHAINMAIL_HELMET, IT_IRON_INGOT], [IT_CHAINMAIL_CHESTPLATE, IT_IRON_INGOT],
+  [IT_CHAINMAIL_LEGGINGS, IT_IRON_INGOT], [IT_CHAINMAIL_BOOTS, IT_IRON_INGOT],
   [IT_DIAMOND_HELMET, IT_DIAMOND], [IT_DIAMOND_CHESTPLATE, IT_DIAMOND], [IT_DIAMOND_LEGGINGS, IT_DIAMOND], [IT_DIAMOND_BOOTS, IT_DIAMOND],
   // 皮革甲 → 皮革
   [IT_LEATHER_HELMET, IT_LEATHER], [IT_LEATHER_CHESTPLATE, IT_LEATHER], [IT_LEATHER_LEGGINGS, IT_LEATHER], [IT_LEATHER_BOOTS, IT_LEATHER],
@@ -645,40 +714,72 @@ export function anvilMaterialPlan(
 
 /** 砂轮方案（纯计算；官方 Grindstone：全程免费、不耗等级、重置 prior work penalty）。 */
 export interface GrindstonePlan {
-  /** 结果物品（永远无附魔；count = 1）。 */
-  result: { type: number; count: number; dur?: number };
-  /** 取出结果时返还的经验点（官方公式；无可祛附魔 = 0）。 */
+  /** 结果物品（非诅咒附魔被祛除；count = 1）。 */
+  result: { type: number; count: number; dur?: number; ench?: number[]; name?: string };
+  /** 取出结果时返还的经验点（官方公式，只按非诅咒附魔计；无可祛附魔 = 0）。 */
   xp: number;
 }
 
+/** 砂轮祛魔后结果上保留的附魔数组：剔除全部非诅咒附魔，诅咒（绑定/消失）原样保留（官方
+ *  /w/Grindstone："removes all enchantments, except for curses, from items"）。
+ *  无诅咒时返回 undefined = 结果无附魔。 */
+export function grindstoneStrippedEnch(ench: readonly number[] | undefined): number[] | undefined {
+  const l = ench ?? [];
+  const kept: number[] = [];
+  for (let i = 0; i + 1 < l.length; i += 2) if (isCurse(l[i] ?? 0)) kept.push(l[i] ?? 0, l[i + 1] ?? 1);
+  return kept.length > 0 ? kept : undefined;
+}
+/** 是否存在至少一条非诅咒附魔（砂轮单件祛魔的可执行判定——纯诅咒物品无可祛附魔）。 */
+function hasDisenchantable(ench: readonly number[] | undefined): boolean {
+  const l = ench ?? [];
+  for (let i = 0; i + 1 < l.length; i += 2) if (!isCurse(l[i] ?? 0)) return true;
+  return false;
+}
+
 /** 砂轮方案（官方 Grindstone 词条）：
- *  - b 为同类物品：合并耐久 = min(最大, a + b + ⌊5%×最大⌋)，结果永远无附魔（官方 "Output is a
- *    non-enchanted item"）；任一输入带附魔时按 50%–100%（向上取整）公式返还经验（两件一起计），
- *    两件都无附魔 → 修理不给经验；
- *  - 只放一件：带附魔 → 祛魔副本（耐久不变）并返经验；无附魔 → 官方显示红叉，返回 null。
- *  返回 null = 无可执行操作。诅咒类附魔本项目不存在（无需排除）。 */
+ *  - b 为同类物品：合并耐久 = min(最大, a + b + ⌊5%×最大⌋)，结果祛除全部非诅咒附魔（官方
+ *    "Output is a non-enchanted item"——第5波修正为**诅咒保留**）；非诅咒附魔按 50%–100%
+ *    （向上取整）公式返还经验（两件一起计），两件都无附魔 → 只修理、不给经验（既有口径）；
+ *  - 只放一件：带**非诅咒**附魔 → 祛魔副本（耐久不变、诅咒保留、自定义名保留——官方砂轮
+ *    "does not remove ... an item's custom name"）并返经验；
+ *    无附魔或只有诅咒 → 官方显示红叉，返回 null；
+ *  - 结果重置 prior work penalty（官方 Grindstone "resets the prior work penalty"——结果不带 pw）。 */
 export function grindstonePlan(
   a: ItemStack | null | undefined,
   b: ItemStack | null | undefined,
   random: () => number = Math.random,
 ): GrindstonePlan | null {
   if (!a) return null;
-  const enchA = a.ench ?? [];
   if (b && b.type === a.type) {
     const maxDur = durabilityFor(a.type);
     if (maxDur <= 0) return null; // 无耐久物品（书等）不能在砂轮上合并
     const aDur = Math.max(0, Math.min(maxDur, a.dur ?? maxDur));
     const bDur = Math.max(0, Math.min(maxDur, b.dur ?? maxDur));
     const dur = Math.min(maxDur, aDur + bDur + Math.floor(maxDur * GRINDSTONE_DURABILITY_BONUS));
-    const xp = (enchA.length > 0 || (b.ench !== undefined && b.ench.length > 0))
-      ? grindstoneXpOf([enchA, b.ench], random) : 0;
-    return { result: { type: a.type, count: 1, dur }, xp };
+    const result: { type: number; count: number; dur?: number; ench?: number[]; name?: string } = { type: a.type, count: 1, dur };
+    // 诅咒不可祛除：两件输入的诅咒都保留（同 id 取高）
+    const kept: number[] = [];
+    for (const src of [a.ench, b.ench]) {
+      const l = src ?? [];
+      for (let i = 0; i + 1 < l.length; i += 2) {
+        if (!isCurse(l[i] ?? 0)) continue;
+        const cur = flatLevel(kept, l[i] ?? 0);
+        if ((l[i + 1] ?? 1) > cur) flatSet(kept, l[i] ?? 0, l[i + 1] ?? 1);
+        else if (cur === 0) kept.push(l[i] ?? 0, l[i + 1] ?? 1);
+      }
+    }
+    if (kept.length > 0) result.ench = kept;
+    if (a.name) result.name = a.name;
+    return { result, xp: grindstoneXpOf([a.ench, b.ench], random) };
   }
-  if (enchA.length === 0) return null; // 单件无附魔：官方拒绝（红叉）
+  if (!hasDisenchantable(a.ench)) return null; // 单件无附魔或只有诅咒：官方拒绝（红叉——没有可执行的祛魔）
   const maxDur = durabilityFor(a.type);
-  const result: { type: number; count: number; dur?: number } = { type: a.type, count: 1 };
+  const result: { type: number; count: number; dur?: number; ench?: number[]; name?: string } = { type: a.type, count: 1 };
   if (maxDur > 0) result.dur = Math.max(0, Math.min(maxDur, a.dur ?? maxDur)); // 祛魔保留原耐久
-  return { result, xp: grindstoneXpOf([enchA], random) };
+  const keptCurses = grindstoneStrippedEnch(a.ench); // 诅咒保留（无诅咒 = undefined）
+  if (keptCurses) result.ench = keptCurses;
+  if (a.name) result.name = a.name; // 自定义名保留（官方砂轮不除名）
+  return { result, xp: grindstoneXpOf([a.ench], random) };
 }
 
 /* ============================================================
@@ -755,3 +856,72 @@ export const MULTISHOT_SPREAD_DEG = 10;
 export function piercingEntities(level: number): number {
   return level > 0 ? level + 1 : 1;
 }
+
+/* ============================================================
+   第5波（2026-11-21）铁砧改名 + 累积惩罚 / 近战暴击 / 箭矢暴击 / 移动附魔数值
+   官方依据（2026-11-21 实抓）：/w/Anvil（prior work penalty 1→3→7→15→31 指数；
+   改名 1 级 + 既有惩罚；15w42a 起纯改名不再累积惩罚）、/w/Critical_hit（跳劈 ×1.5，
+   条件：下落中 + 不在地面 + 非攀爬 + 不在水中 + 未疾跑 + 无缓降）、/w/Arrow
+   （crit 箭额外伤害 = 0 到 ⌊伤害÷2⌋+2 的均匀随机）、/w/Frost_Walker（半径 = 等级+2）、
+   /w/Soul_Speed（移速 ×(1.3 + 0.105×等级)，替代灵魂沙减速）、/w/Swift_Sneak（潜行速度
+   每级 +15% 步行速度比例）。
+============================================================ */
+
+/** 累积惩罚（官方 prior work penalty，ItemStack.pw = 已累计惩罚）：
+ *  合并/材料修复/应用附魔书的**花费加成** = max(左.pw, 右.pw)；
+ *  结果物品的新惩罚 = max × 2 + 1（首操 1 → 3 → 7 → 15 → 31…）；
+ *  纯改名不累积（15w42a）；砂轮重置为 0（/w/Grindstone）。 */
+export const priorWorkCost = (a: ItemStack | null | undefined, b?: ItemStack | null | undefined): number =>
+  Math.max(a?.pw ?? 0, b?.pw ?? 0);
+/** 操作完成后的新惩罚值（官方 RepairCost = max × 2 + 1）。 */
+export const priorWorkNext = (a: ItemStack | null | undefined, b?: ItemStack | null | undefined): number =>
+  Math.max(a?.pw ?? 0, b?.pw ?? 0) * 2 + 1;
+
+/** 铁砧纯改名方案（纯计算，不改物品、不扣经验）：任何物品都可改名（官方无耐久要求）；
+ *  花费 = 1 级 + 既有累积惩罚（纯改名**不**累积新惩罚）；newName 空 = 去掉名字（官方允许清名）。
+ *  返回 null = 名字未变化（无可执行操作，官方红叉）。 */
+export function anvilRenamePlan(
+  target: ItemStack | null | undefined,
+  newName: string | undefined,
+): { result: { name?: string }; cost: number } | null {
+  if (!target) return null;
+  const name = (newName ?? '').trim();
+  if (name === (target.name ?? '')) return null; // 名字未变：官方红叉
+  return { result: name ? { name } : {}, cost: ANVIL_RENAME_LEVELS + priorWorkCost(target) };
+}
+
+/** 近战暴击判定（官方 /w/Critical_hit Java 条件全表）：
+ *  下落中（fallDistance > 0）+ 不在地面 + 不在水中 + 未疾跑（疾跑击退攻击优先）+ 无缓降效果。
+ *  （攀爬/骑乘本项目玩家侧无对应状态位，边界见 alignment；伤害倍率恒 ×1.5。） */
+export function isMeleeCrit(st: { fallDist: number; onGround: boolean; inWater: boolean; sprinting: boolean; slowFalling: boolean }): boolean {
+  return st.fallDist > 0 && !st.onGround && !st.inWater && !st.sprinting && !st.slowFalling;
+}
+/** 近战暴击倍率（官方 "deal 50% extra damage"）。 */
+export const MELEE_CRIT_MULTIPLIER = 1.5;
+
+/** 暴击箭矢的额外伤害（官方 /w/Arrow crit 词条：0 到 ⌊伤害÷2⌋+2 的均匀随机，含两端）。
+ *  注入 random 可测端点：random() → 0 = 额外 0、random() ≥ 1-ε = 额外 ⌊伤害÷2⌋+1。 */
+export function critArrowBonus(dmg: number, random: () => number = Math.random): number {
+  const base = Math.max(0, Math.floor(dmg));
+  return Math.floor(Math.max(0, Math.min(0.9999999, random())) * (Math.floor(base / 2) + 2));
+}
+
+/** 冰霜行者结冰半径（官方 /w/Frost_Walker：radius = min(2 + level, 28)——本项目上限 II → 3/4 格）。 */
+export const frostWalkerRadius = (level: number): number => Math.min(28, 2 + Math.max(0, Math.floor(level)));
+/** 灵魂疾行移速倍率（官方 /w/Soul_Speed：walk speed × (1.3 + 0.105 × level)，替代灵魂沙减速 ×0.4）。 */
+export const soulSpeedFactor = (level: number): number => (level > 0 ? 1.3 + 0.105 * level : 1);
+/** 迅捷潜行潜行速度倍率（官方 /w/Swift_Sneak：每级 +15% 步行速度比例——基础潜行 30% × (1 + 0.15×等级)）。 */
+export const swiftSneakFactor = (level: number): number => 1 + 0.15 * Math.max(0, level);
+/** 灵魂疾行靴子磨损概率（官方：踩到一个灵魂沙格 4% 概率 -1 耐久；unbreaking 概率保护）。 */
+export const SOUL_SPEED_WEAR_CHANCE = 0.04;
+
+/* —— 第5波 矛（官方 Mounts of Mayhem /w/Spear）—— */
+/** 矛冲锋伤害乘数（官方 /w/Spear Charge：damage = multiplier × 相对速度，速度阈值 4.6 格/秒）。
+ *  官方表：木/石 0.7、铜 0.82、铁 0.95、钻 1.075、合金 1.2（金未单列——按木/石档 0.7 取）。 */
+const SPEAR_CHARGE_MULT: ReadonlyMap<number, number> = new Map<number, number>([
+  [IT_SPEAR_W, 0.7], [IT_SPEAR_S, 0.7], [IT_SPEAR_G, 0.7], [IT_SPEAR_C, 0.82],
+  [IT_SPEAR_I, 0.95], [IT_SPEAR_D, 1.075], [IT_SPEAR_N, 1.2],
+]);
+export const spearChargeMultiplier = (type: number): number => SPEAR_CHARGE_MULT.get(type) ?? 0.7;
+/** 矛冲锋的速度阈值（官方 "closing distance at ≥4.6 blocks/second"）。 */
+export const SPEAR_CHARGE_SPEED = 4.6;

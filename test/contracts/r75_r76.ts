@@ -140,8 +140,8 @@ export const END_WORLD = false;`,
   /* —— 1b. 注册条目：名称 / 上限 / 权重 / kinds（官方 Enchantment 表口径）—— */
   const mend = a.enchantDef(7);
   check(!!mend && mend.key === 'mending' && mend.zh === '经验修补' && mend.en === 'Mending'
-    && mend.max === 1 && mend.weight === 2 && mend.kinds.length === 15 && mend.kinds.includes('trident') && mend.kinds.includes('boots'),
-    '经验修补注册：max I / weight 2 / 一切有耐久的物品（15 kinds）');
+    && mend.max === 1 && mend.weight === 2 && mend.kinds.length === 17 && mend.kinds.includes('trident') && mend.kinds.includes('boots') && mend.kinds.includes('spear'),
+    '经验修补注册：max I / weight 2 / 一切有耐久的物品（17 kinds，第5波 +矛 + 第16波重锤）');
   const bind = a.enchantDef(29);
   check(!!bind && bind.key === 'bindingCurse' && bind.zh === '绑定诅咒' && bind.en === 'Curse of Binding'
     && bind.max === 1 && bind.weight === 1
@@ -149,8 +149,8 @@ export const END_WORLD = false;`,
     '绑定诅咒注册：max I / weight 1 / 四类盔甲（官方）');
   const van = a.enchantDef(30);
   check(!!van && van.key === 'vanishingCurse' && van.zh === '消失诅咒' && van.en === 'Curse of Vanishing'
-    && van.max === 1 && van.weight === 1 && van.kinds.length === 14 && van.kinds.includes('trident') && van.kinds.includes('helmet'),
-    '消失诅咒注册：max I / weight 1 / 全品类（14 kinds，无剪刀——官方不含 shears）');
+    && van.max === 1 && van.weight === 1 && van.kinds.length === 16 && van.kinds.includes('trident') && van.kinds.includes('helmet'),
+    '消失诅咒注册：max I / weight 1 / 全品类（16 kinds，无剪刀——官方不含 shears；第5波 +矛 + 第16波重锤）');
   const frost = a.enchantDef(34);
   check(!!frost && frost.key === 'frostWalker' && frost.zh === '冰霜行者' && frost.en === 'Frost Walker'
     && frost.max === 2 && frost.weight === 1 && JSON.stringify(frost.kinds) === JSON.stringify(['boots']),
@@ -162,8 +162,8 @@ export const END_WORLD = false;`,
 
   /* —— 1c. 宝物级：官方 Treasure 不能从附魔台抽出（rollOffers 跳过本集合）—— */
   check(a.TREASURE_ENCHANTS.has(7) && a.TREASURE_ENCHANTS.has(29) && a.TREASURE_ENCHANTS.has(30)
-    && a.TREASURE_ENCHANTS.size === 3,
-    'TREASURE_ENCHANTS 恰含 经验修补 + 两诅咒（官方宝物级）');
+    && a.TREASURE_ENCHANTS.has(35) && a.TREASURE_ENCHANTS.has(36) && a.TREASURE_ENCHANTS.size === 5,
+    'TREASURE_ENCHANTS 恰含 经验修补 + 两诅咒 + 迅捷潜行/灵魂疾行（第5波官方校准 /w/Swift_Sneak /w/Soul_Speed 宝藏级）');
   check(!a.TREASURE_ENCHANTS.has(34), '冰霜行者非宝物（官方可附魔台）');
 
   /* —— 1d. COST_RANGES 费用区间行为级（官方 Enchanting/Levels 表近似）—— */
@@ -202,6 +202,7 @@ export let muted = false;
 export function reducedMotion() { return false; }
 export let dayTime = 800;
 export const H = 512;
+export const SEA = 34;
 export const NETHER_WORLD = false;
 export const END_WORLD = false;
 export function T(k) { return k; }
@@ -322,7 +323,10 @@ const D = await bundle('r75_ext_container', `
 import { updateRedstoneExt, resetRedstoneExtRuntime, analogLevelAt, toggleDaylightSensor } from '../../src/redstone_ext';
 import { notifyRedstone, updateRedstone, resetRedstoneRuntime } from '../../src/redstone';
 import { DAYLIGHT_SENSOR, sensorInverted, CHEST, RS_WIRE, comparatorId, IT_APPLE, maxStackFor } from '../../src/blocks';
+import { extCellRegister, extCellUnregister } from '../../src/ext_registry';
 import { setBlock, getBlock } from './world';
+(globalThis as Record<string, unknown>).__extCellRegister = extCellRegister;
+(globalThis as Record<string, unknown>).__extCellUnregister = extCellUnregister;
 import { setSkyRaw } from './lighting';
 import { setDayTime } from './config';
 import { chestContents } from './chest';
@@ -338,6 +342,8 @@ export function levelsArr() { return levels; }
 `, {
   // world 桩：Map 存储 + chunk.ext 侧表（updateSensors 遍历 chunks 的 ext 表取探测器）
   world: `const store = new Map();
+export const ckey = (cx, cz) => cx + ',' + cz;
+export const ckeyDecode = () => [0, 0]; // 第0波：数值区块键反解（桩）
 export const chunks = new Map();
 function chunkOf(cx, cz) {
   const k = cx + ',' + cz;
@@ -348,10 +354,13 @@ function chunkOf(cx, cz) {
 export function getBlock(x, y, z) { return store.get(x + ',' + y + ',' + z) ?? 0; }
 export function setBlock(x, y, z, t) {
   store.set(x + ',' + y + ',' + z, t);
+  const __g = globalThis;
+  if (__g.__extCellUnregister) __g.__extCellUnregister(x, y, z);
   if (t > 255) {
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
     const lx = x - cx * 16, lz = z - cz * 16;
     chunkOf(cx, cz).ext.set(y * 256 + lz * 16 + lx, t);
+    if (__g.__extCellRegister) __g.__extCellRegister(x, y, z, t); // 第0波：updateSensors 读增量登记表
   }
 }`,
   lighting: `let skyRaw = 0xf0;
@@ -364,6 +373,7 @@ export const FANTASY_WORLD = true;
 export let muted = false;
 export function reducedMotion() { return false; }
 export const H = 512;
+export const SEA = 34;
 export const NETHER_WORLD = false;
 export const END_WORLD = false;
 export function T(k) { return k; }
@@ -387,14 +397,14 @@ export const camera = { position: { x: 0, y: 0, z: 0 } };`,
   player: `export const player = { pos: { x: 8.5, y: 64, z: 8.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };`,
   entities: 'export const mobs = [];',
   tnt: 'export function igniteTnt() {}',
-  notes: 'export function playNoteBlock() {}',
-  achievements: 'export function achvIronDoor() {}',
+  notes: 'export function playNoteBlock() {} export function ringBell() {} export function jukeboxIsPlaying() { return false; }',
+  achievements: 'export function achvIronDoor() {} export function achvNetherEnter() {} export function achvEndEnter() {}',
   chest: 'export const chestContents = new Map();\nexport function chestPartner() { return null; }',
-  frames: 'export const frameContents = new Map();',
+  frames: 'export const frameContents = new Map(); export function frameRotation() { return 0; }',
   furnace: 'export const furnaceState = new Map();',
   brew: 'export const brewState = new Map();',
   dispenser: 'export function notifyDispenserPower() {}',
-  hopper: 'export function notifyHopperPower() {}',
+  hopper: 'export function notifyHopperPower() {} export function hopperContentsAt() { return []; }',
 }, /^(\.\.\/\.\.\/)?\.?\/?(world|render|atlas|tileuv|mesher_materials|lighting|weather|savedata|worldgen|crops|player|entities|config|tnt|notes|achievements|chest|frames|furnace|brew|dispenser|hopper)$/);
 {
   const d = D as unknown as {

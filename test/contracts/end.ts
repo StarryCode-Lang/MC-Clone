@@ -28,7 +28,7 @@ mkdirSync(tmpDir, { recursive: true });
 
 const entryPath = path.join(tmpDir, 'end_entry.ts');
 writeFileSync(entryPath, `
-export { biomeAt, heightAt, genChunkData } from '../../src/worldgen';
+export { biomeAt, heightAt, genChunkData, endOuterIslandHeight, endOuterIslandAt, nearestOuterIsland, endGatewayDestination } from '../../src/worldgen';
 export {
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndStone, isEndPortalTile, isChorusPlant,
   END_PORTAL_FRAME, isEndPortalFrame,
@@ -64,6 +64,7 @@ const {
   END_PORTAL_FRAME, isEndPortalFrame,
   BLOCKS, ITEMS, BEDROCK, STONE, TALL_GRASS, AIR, IT_CHORUS_FRUIT,
   EXT_SOLID, ATLAS_COLS, ATLAS_ROWS, END_WORLD, SEA, H,
+  endOuterIslandHeight, endOuterIslandAt, nearestOuterIsland, endGatewayDestination,
 } = M;
 
 /* ===== 1. 维度开关与地形 ===== */
@@ -78,14 +79,39 @@ for (let i = 0; i < 400; i++) {
   const z = Math.floor((i * 0.75487766624) % 1 * 4096 - 2048);
   const d = Math.hypot(x, z);
   const h = heightAt(x, z);
-  if (d >= 120 && h !== 0) voidOk = false; // 半径 120 外 = 虚空
+  if (d >= 120 && d < 200 && h !== 0) voidOk = false; // 120..200 = 主岛与外岛之间的虚空隔离带
   if (d <= 70) {
     if (!Number.isInteger(h) || h <= 2 || h > 200) islandOk = false; // 岛内平台
     minH = Math.min(minH, h); maxH = Math.max(maxH, h);
   }
 }
-check(voidOk, 'heightAt 半径 120 外 = 0（虚空）');
+check(voidOk, 'heightAt 120..200 = 0（主岛虚空隔离带）');
 check(islandOk, `heightAt 半径 70 内平台末地石（采样 [${minH}, ${maxH}]）`);
+// 第12波：外岛 cell 群岛（≥200 格才可能有地形；岛心距原点 ≥260、半径 22..44、高度 26..70）
+{
+  const isl = nearestOuterIsland(520, 0, 6);
+  check(!!isl, '外岛 cell 群落在 (520,0) 附近存在（nearestOuterIsland）');
+  if (isl) {
+    const d0 = Math.hypot(isl.x, isl.z);
+    check(d0 >= 260 && isl.r >= 22 && isl.r <= 44 && isl.top >= 50 && isl.top <= 70,
+      `外岛几何：岛心距 ${Math.round(d0)} ≥260 / 半径 ${isl.r} ∈ [22,44] / 岛面 ${isl.top} ∈ [50,70]`);
+    const hc = endOuterIslandHeight(isl.x, isl.z);
+    check(hc > 2 && hc <= 200, `外岛岛心高度 ${hc} 在 (2,200]（heightAt 同时返回同值：${heightAt(isl.x, isl.z)}）`);
+    check(heightAt(isl.x, isl.z) === hc, '外岛高度经 heightAt 出口与 endOuterIslandHeight 一致');
+    check(JSON.stringify(endOuterIslandAt(isl.cx, isl.cz)) === JSON.stringify(isl), 'endOuterIslandAt 确定性（同 cell 重放一致）');
+    const edge = endOuterIslandHeight(isl.x + isl.r + 8, isl.z);
+    check(edge === 0, `外岛半径外 ${isl.r + 8} 格为虚空（edge=${edge}）`);
+    // 外岛区块落格：岛心列 y=0..h 为末地石承载（STONE），岛心之上为空气/紫颂
+    const od = genChunkData(isl.x >> 4, isl.z >> 4) as Uint16Array;
+    const oi = (isl.x & 15) + (isl.z & 15) * 16;
+    check(od[oi + hc * 256] === STONE && od[oi] === STONE, '外岛区块岛心列全末地石承载（y=0..h）');
+    check(od[oi + Math.min(H - 1, hc + 1) * 256] === AIR || od[oi + Math.min(H - 1, hc + 1) * 256] === TALL_GRASS,
+      '外岛岛心上方仅空气/紫颂植物承载');
+  }
+  const dest = endGatewayDestination(96, 0);
+  const dd = Math.hypot(dest.x, dest.z);
+  check(dd >= 260, `折跃门目的地落在主岛外（距离 ${Math.round(dd)} ≥260，get ${dest.x},${dest.z}）`);
+}
 
 /* ===== 2. ext 号段 845-847 无撞号 ===== */
 check(END_STONE === 845 && END_PORTAL_TILE === 846 && CHORUS_PLANT === 847, 'ext 号段 845/846/847');
@@ -103,7 +129,7 @@ check(BLOCKS[END_STONE].tiles.length === 6 && BLOCKS[END_PORTAL_TILE].tiles.leng
 
 /* ===== 3. 图集槽位 ===== */
 const tileMax = Math.max(...BLOCKS[END_STONE].tiles, ...BLOCKS[END_PORTAL_TILE].tiles, ...BLOCKS[CHORUS_PLANT].tiles);
-check(tileMax === 351 && ATLAS_COLS * ATLAS_ROWS === 352 && ATLAS_ROWS === 44,
+check(tileMax === 351 && ATLAS_COLS * ATLAS_ROWS === 704 && ATLAS_ROWS === 88,
   `图集槽 349-351 在 8×44=352 槽内（tileMax=${tileMax}）`);
 check(tileMax <= 351, 'tiles ≤ 351（图集容量守卫）');
 

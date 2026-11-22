@@ -37,7 +37,7 @@ export function altarCenter(rx: number, rz: number): StructureCenter | null {
  * base+2 起——末地传送门框架环的近似）+ 中央信标柱（3×3 石砖底座 + 1×1 黑曜石柱高 pillarH
  * + 顶荧石 base+2+pillarH）。柱间地面保持全黑曜石（肃穆）。全部 y 过 capY、y<1 跳过；
  * 材质仅白名单（全 u8 ≤255）。 */
-export function stampAltar(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+export function stampAltar(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void { // 第0波：u16 方块数据
   const set: BlockSetter = makeSet(data, cx, cz);
   const L = altarLayout(s.x, s.z, s.h);
   const base = L.base, r = L.r, ph = L.pillarH;

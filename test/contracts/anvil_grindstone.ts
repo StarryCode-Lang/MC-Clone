@@ -98,7 +98,7 @@ const stack = (type: number, dur?: number, ench?: number[], count = 1) =>
 /* ---- 常量表（官方 Anvil mechanics / Repair）---- */
 check(ANVIL_MAX_COST === 39, 'anvil limit is 39 levels: cost 40+ is refused (Too Expensive!)');
 check(ANVIL_REPAIR_LEVELS === 2, 'anvil combine repair costs 2 levels');
-check(ANVIL_RENAME_LEVELS === 1, 'rename costs 1 level (boundary: not implemented, Day3)');
+check(ANVIL_RENAME_LEVELS === 1, 'rename costs 1 level (第5波已接线：anvilRenamePlan + 改名输入条)');
 check(ANVIL_COST_MULTIPLIER.get(ENCH_SHARPNESS) === 1 && ANVIL_COST_MULTIPLIER.get(ENCH_EFFICIENCY) === 1
   && ANVIL_COST_MULTIPLIER.get(ENCH_PROTECTION) === 1 && ANVIL_COST_MULTIPLIER.get(ENCH_UNBREAKING) === 2,
   'anvil cost multipliers: sharpness/efficiency/protection 1, unbreaking 2');

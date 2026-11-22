@@ -6,13 +6,20 @@ import * as THREE from 'three';
 import { FANTASY_WORLD, H, RD, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
 import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, RS_WIRE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks, isRepeater,
   isRedstoneTorch, isRedstoneDetail, isRedstoneWire, isRedstonePart, isLever, LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON, isFlatDecor, SNOW_LAYER,
-  isDoor, DOOR_WOOD, DOOR_IRON, BREWING_STAND, isComparator } from './blocks';
+  isDoor, DOOR_WOOD, DOOR_IRON, BREWING_STAND, isComparator,
+  wireShapeMask, wireShapeTile } from './blocks'; // 第14波：红石线连接形状贴图（四邻掩码 → 图集 tile）
 import { waterHeightAt, waterCornerHeight, reconstructFlowLevels } from './fluid';
 import { hash2 } from './noise';
 import { tileUV } from './atlas';
 import { quadTileOrigins } from './tileuv';
-import { applyChunkEdits, chunkEdits, chunks, ckey, dirtyMeshes, flushDirtyMeshes, getBlock, getChunk } from './world';
+import { applyChunkEdits, chunkEdits, chunks, ckey, ckeyDecode, dirtyMeshes, flushDirtyMeshes, getBlock, getChunk, registerChunkExtCells } from './world';
 import { stampWorldgenExt } from './extworldgen';
+import { extCellUnregisterChunk } from './ext_registry'; // 第0波：区块卸载 → ext 登记批量注销（渲染对账与批释放由各消费者自愈）
+import { unregisterChunkSpawners } from './spawner_registry'; // 第10波：刷怪笼登记随区块数据释放/卸载注销
+import { geologyUnregisterChunk } from './geology_registry'; // 第15波：生长件登记随区块数据释放/卸载注销
+import { fireUnregisterChunk } from './fire_registry'; // 第17波：火焰登记随区块数据释放/卸载注销
+import { campfireUnregisterChunk } from './campfire'; // 第17波：营火登记随区块数据释放/卸载注销
+import { lightningRodUnregisterChunk } from './lightning_rod'; // 第13波：避雷针登记随区块数据释放/卸载注销
 import { getLightRaw, relightRegion } from './lighting';
 import { scene } from './render';
 import { BED_TOP_HEIGHT, opaqueCullNeighbor, player } from './player';
@@ -259,7 +266,7 @@ let waterLvlScratch: Int8Array | null = null;
 function buildChunkMeshJS(c: Chunk) {
   const wx0 = c.cx * 16, wz0 = c.cz * 16;
   // 缓存 3x3 邻域的方块与光照数据（含各自 maxY：稀疏光照数组直取时做同样守卫）
-  const nb: Array<Uint8Array | null> = [], nbL: Array<Uint8Array | null> = [], nbMY: number[] = [];
+  const nb: Array<Uint16Array | null> = [], nbL: Array<Uint8Array | null> = [], nbMY: number[] = [];
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const ch = getChunk(c.cx + dx, c.cz + dz);
     nb.push(ch.data); nbL.push(ch.light); nbMY.push(ch.maxY || 0);
@@ -453,7 +460,8 @@ function buildChunkMeshJS(c: Chunk) {
        * 不做逐格朝向/形状：线不区分拐角与端点（简化，见 redstone.ts 头注释）。 */
       const lv = getL(wx, y, wz);
       const sl3 = LC_T[lv >> 4], bl3 = LC_T[lv & 15];
-      const tile = B.tiles[0];
+      // 第14波：红石线按四邻连接掩码选形状贴图（5 亮度档 × 16 掩码，见 blocktables）
+      const tile = isRedstoneWire(t) ? wireShapeTile(t, wireShapeMask(getB, wx, y, wz)) : B.tiles[0];
       const [ru0, rv0, ru1, rv1] = tileUV(tile);
       const rsBox = (bx0: number, bx1: number, by0: number, by1: number, bz0: number, bz1: number, sh: number) => {
         for (const fi of [0, 1, 4, 5, 2]) {
@@ -688,8 +696,8 @@ export const markFarDirty = farLod.markFarDirty;
 const rebuildFarGroups = farLod.rebuild;
 // Cache reads are asynchronous. Keep their state separate from the main cursor
 // so a full worker queue cannot permanently skip a cache miss.
-const cacheLoading = new Set<string>();
-const cacheRetry = new Set<string>();
+const cacheLoading = new Set<number>();
+const cacheRetry = new Set<number>();
 
 const PROF_NOW = () => performance.now();
 /* R42 流送细分计时（?profile=1 审计口径；snapshot 读取即清零） */
@@ -718,8 +726,7 @@ export function updateChunks(budgetMs: number, maxN: number) {
     { const _t = performance.now(); pumpMeshQueue(maxN); streamPerf.pumpMesh += performance.now() - _t; }
     if (inflightGenCount() < 16) {
       for (const key of Array.from(cacheRetry)) {
-        const [sx, sz] = key.split(',');
-        const cx = Number(sx), cz = Number(sz);
+        const [cx, cz] = ckeyDecode(key);
         if (!Number.isFinite(cx) || !Number.isFinite(cz) || chunks.has(key)) { cacheRetry.delete(key); continue; }
         if (requestGen(cx, cz)) cacheRetry.delete(key);
         if (inflightGenCount() >= 16) break;
@@ -760,8 +767,9 @@ export function updateChunks(budgetMs: number, maxN: number) {
             maxY: 0, tops: null, topType: null, bots: null, botType: null,
             lodFar: Math.max(Math.abs(cx - Math.floor(player.pos.x / 16)), Math.abs(cz - Math.floor(player.pos.z / 16))) > NEAR_R,
             dataFreed: false, meshVer: 0, emitters: [] };
-          // 编辑回放（ext 感知——>255 方块进旁表，D463；与 stream gen 路径同语义）
+          // 编辑回放（ext 感知——非整格状态件进旁表，整格 ext 落数据区；与 stream gen 路径同语义）
           stampWorldgenExt(c2); // R18：晶洞等扩展结构
+          registerChunkExtCells(c2); // 第0波：旁表增量登记
           applyChunkEdits(c2);
           computeTops(c2);
           chunks.set(key0, c2);
@@ -812,6 +820,11 @@ export function updateChunks(budgetMs: number, maxN: number) {
       if (c && c.data !== null) {
         if (!c.farColumns) c.farColumns = encodeFarColumns(c.data, c.maxY);
         cachePut(cx, cz, c.data); c.data = null;
+        unregisterChunkSpawners(cx, cz); // 第10波：数据释放 → 刷怪笼登记注销（重载时 stamp/edits 重放）
+        geologyUnregisterChunk(cx, cz); // 第15波：生长件登记注销（重载时 stamp/edits 重放）
+        fireUnregisterChunk(cx, cz); // 第17波：火焰计时注销（重载后由引燃重新登记）
+        campfireUnregisterChunk(cx, cz); // 第17波：营火烹饪槽注销（重载后由放置/点燃重新登记）
+        lightningRodUnregisterChunk(cx, cz); // 第13波：避雷针登记注销（重载后由 syncSweep 补登记）
       }
       if (c && c.light) { c.light = null; c._lit = false; } // 光照数组较大：远景不保留，回到近景时由 relightRegion 重建
     }
@@ -828,7 +841,11 @@ export function updateChunks(budgetMs: number, maxN: number) {
       if (d > UNLOAD) {
         disposeMeshGeo(c.mesh); c.mesh = null;
         disposeMeshGeo(c.wmesh); c.wmesh = null;
-        if (c.data !== null) c.data = null; // 数据一并释放（编辑已记录，可重建）
+        if (c.data !== null) {
+          c.data = null;
+          unregisterChunkSpawners(c.cx, c.cz); geologyUnregisterChunk(c.cx, c.cz);
+          fireUnregisterChunk(c.cx, c.cz); campfireUnregisterChunk(c.cx, c.cz); lightningRodUnregisterChunk(c.cx, c.cz);
+        } // 数据一并释放（编辑已记录，可重建；第10/13/15/17波登记同步注销）
         if (c.light) { c.light = null; c._lit = false; }
       }
     }
@@ -849,6 +866,12 @@ export function updateChunks(budgetMs: number, maxN: number) {
       const d = Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz));
       const groupKey = (c.cx >> 3) + ',' + (c.cz >> 3);
       if (d > UNLOAD + 8 && c.data === null && !c.mesh && !c.wmesh && !chunkEdits.has(k) && !farGroups.has(groupKey) && !dirtyMeshes.has(k)) {
+        extCellUnregisterChunk(c.cx, c.cz, c.ext); // 第0波：增量登记注销（对账器按登记表自愈，无泄漏）
+        unregisterChunkSpawners(c.cx, c.cz); // 第10波：刷怪笼登记注销
+        geologyUnregisterChunk(c.cx, c.cz); // 第15波：紫水晶母岩/滴水石锥生长登记注销
+        fireUnregisterChunk(c.cx, c.cz); // 第17波：火焰计时注销
+        campfireUnregisterChunk(c.cx, c.cz); // 第17波：营火登记注销
+        lightningRodUnregisterChunk(c.cx, c.cz); // 第13波：避雷针登记注销
         dropChunkState(k);
         chunks.delete(k);
       }

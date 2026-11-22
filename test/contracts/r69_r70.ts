@@ -97,7 +97,7 @@ const STUBS_A: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
   player: 'const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0 } };\n' +
-    'export function drainFood() {}\n' +
+    'export function drainFood() {}\nexport function addExhaustion() {}\n' +
     '(globalThis).__r69StubPlayer = player;\n' +
     'export const keys = {};\nexport function isSolid() { return false; }\nexport { player };',
   world: 'const store = new Map();\n' +
@@ -106,7 +106,7 @@ const STUBS_A: Record<string, string> = {
     'export function setBlock(x, y, z, v) { if (v === 0) store.delete(keyOf(x, y, z)); else store.set(keyOf(x, y, z), v); }\n' +
     '(globalThis).__r69world = { getBlock, setBlock };\n' +
     'export const chunks = new Map();',
-  fx: 'export function burst() {} export function emitSmoke() {}\n' +
+  fx: 'export function spawnParticles() {} export function burst() {} export function emitSmoke() {}\n' +
     'export function spawnArrow() {} export function spawnProj() {}\n' +
     '(globalThis).__r69drops = [];\n' +
     'export function spawnDrop(x, y, z, t) { (globalThis).__r69drops.push({ x, y, z, t }); }',
@@ -279,7 +279,7 @@ outer: for (let cxx = 20; cxx <= 96; cxx += 6) for (let czz = 20; czz <= 96; czz
   check(wm.type === 'wanderer' && wm.health === 12, 'R14-B 流浪商人在册（wanderer / 12 HP）');
   updateMobs(0.1);
   const t = wm.despawnT ?? -1;
-  check(t < 300 && t > 299, `流浪商人 despawnT 缺省 300s 在走（实际 ${t.toFixed(2)}，来去匆匆）`);
+  check(t < 2400 && t > 2399, `流浪商人 despawnT 官方 40 分钟（2400s）在走（实际 ${t.toFixed(2)}，第18波对齐）`);
 }
 
 /* —— 6. 存档兼容：巡逻路线/队长/叼物均为运行时状态不落档 —— */

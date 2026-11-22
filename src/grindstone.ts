@@ -42,8 +42,12 @@ let slotB: ItemStack | null = null; // 右格 = 合并用牺牲件
 // 存档钩子：两个输入格里的东西不在快捷栏，必须经光标堆序列化一起落档。
 // 注意 save.ts 只取第一个非空的钩子结果：两格同时有物品时只有左格入档（边界，见交付报告）。
 const cursorHooks = globalThis.__containerCursorSerializers || (globalThis.__containerCursorSerializers = []);
-cursorHooks.push(() => (slotA ? { type: slotA.type, count: slotA.count, dur: slotA.dur, ench: slotA.ench ? slotA.ench.slice() : undefined } : null));
-cursorHooks.push(() => (slotB ? { type: slotB.type, count: slotB.count, dur: slotB.dur, ench: slotB.ench ? slotB.ench.slice() : undefined } : null));
+cursorHooks.push(() => (slotA
+  ? { type: slotA.type, count: slotA.count, dur: slotA.dur, ench: slotA.ench ? slotA.ench.slice() : undefined, name: slotA.name, pw: slotA.pw }
+  : null));
+cursorHooks.push(() => (slotB
+  ? { type: slotB.type, count: slotB.count, dur: slotB.dur, ench: slotB.ench ? slotB.ench.slice() : undefined, name: slotB.name, pw: slotB.pw }
+  : null));
 
 const cvA = document.createElement('canvas');
 const cvB = document.createElement('canvas');
@@ -53,12 +57,17 @@ slotAEl.appendChild(cvA);
 slotBEl.appendChild(cvB);
 slotOutEl.appendChild(cvOut);
 
-/** 当前方案（纯规则在 enchants.grindstonePlan）：null = 结果格为空。 */
+/** 当前方案（纯规则在 enchants.grindstonePlan）：null = 结果格为空。
+ *  第5波：结果保留诅咒附魔与自定义名（官方砂轮 "removes all enchantments, except for
+ *  curses, from items" + "does not remove ... an item's custom name"），并重置累积惩罚。 */
 function computeUiPlan(): { result: ItemStack; xp: number } | null {
   const p = grindstonePlan(slotA, slotB);
   if (!p) return null;
   const result: ItemStack = { type: p.result.type, count: 1 };
   if (p.result.dur !== undefined) result.dur = p.result.dur;
+  if (p.result.ench) result.ench = p.result.ench.slice(); // 诅咒保留（非诅咒已在 plan 中剔除）
+  if (p.result.name) result.name = p.result.name; // 自定义名保留
+  if (slotA?.tint !== undefined) result.tint = slotA.tint; // R86 染色皮革保留 tint
   return { result, xp: p.xp };
 }
 
@@ -127,7 +136,7 @@ function drawStack(cv: HTMLCanvasElement, s: ItemStack | null) {
   g.clearRect(0, 0, 48, 48);
   if (!s) return;
   g.imageSmoothingEnabled = false;
-  g.drawImage(iconFor(s.type), 0, 0);
+  g.drawImage(iconFor(s.type, s.tint), 0, 0); // R86 染色皮革
   const maxDur = durabilityFor(s.type);
   if (s.dur !== undefined && maxDur > 0 && s.dur < maxDur) drawDurability(g, s.dur / maxDur);
   if (s.count > 1) {
@@ -150,9 +159,10 @@ function draw() {
     const maxDur = durabilityFor(p.result.type);
     const durText = p.result.dur !== undefined && maxDur > 0 ? `<span>耐久 ${p.result.dur}/${maxDur}</span>` : '';
     const xpText = p.xp > 0 ? `<span>返还经验：${p.xp}</span>` : '';
-    preview = `<b>${nameOf(p.result.type)}</b>${durText}${xpText}`;
+    const label = p.result.name ? `<b style="color:#8fe0ff;font-style:italic">${p.result.name}</b>` : `<b>${nameOf(p.result.type)}</b>`;
+    preview = `${label}${durText}${xpText}`;
   } else if (slotA) {
-    // 单件无附魔且无第二件：官方显示红叉（无可执行操作）
+    // 单件无附魔/纯诅咒且无第二件：官方显示红叉（无可执行操作）
     info += ` · ${T('grindstoneNoEnchant')}`;
   }
   infoEl.innerHTML = info;

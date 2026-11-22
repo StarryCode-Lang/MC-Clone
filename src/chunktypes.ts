@@ -7,23 +7,26 @@ export interface Chunk {
   farColumns?: import('./far_columns').FarColumns;
   cx: number;
   cz: number;
-  /** 方块数据 16*16*H；被远景内存管理释放后为 null（编辑记录保留在 chunkEdits） */
-  data: Uint8Array | null;
-  /** 扩展方块旁表（D463）：cellIdx → 方块 ID（仅 >255 的方块；u8 数据区这些格为 AIR）。
-   *  不进区块网格（专用池化渲染，同画/箱盖模式）；重建时由 chunkEdits 回放恢复。 */
+  /** 方块数据 16*16*H（第0波：u16 方块 ID 全域——整格 ext 方块与 u8 方块同语义落格，
+   *  见 blocktables.EXT_GRID_IDS）；被远景内存管理释放后为 null（编辑记录保留在 chunkEdits） */
+  data: Uint16Array | null;
+  /** 扩展方块旁表（D463 → 第0波收窄）：cellIdx → 方块 ID（仅 >255 且非整格的状态件：
+   *  楼梯/台阶/墙三形、活塞/门/陷阱箱、蜂巢、旗帜/玻璃板、轨道、压力板等——整格方块
+   *  已回归数据区网格主通道）。不进区块网格（专用池化渲染，同画/箱盖模式）；
+   *  重建时由 chunkEdits 回放恢复。 */
   ext?: Map<number, number> | null;
   /** 光照解 256*(maxY+2)；未补光 / 被释放时为 null */
   light: Uint8Array | null;
   /** 主线程网格（THREE.Mesh）与 worker 网格结果；只暴露区块生命周期实际需要的最小接口。 */
   mesh: THREE.Mesh | null;
   wmesh: THREE.Mesh | null;
-  /** 列最高方块 y / 顶块类型（远景 LOD 依赖） */
+  /** 列最高方块 y / 顶块类型（远景 LOD 依赖；第0波 u16——顶块可以是 ext 整格 ID） */
   maxY: number;
   tops: Int16Array | null;
-  topType: Uint8Array | null;
+  topType: Uint16Array | null;
   /** 悬浮柱底 / 底块类型（远景巨构侧壁依赖） */
   bots: Int16Array | null;
-  botType: Uint8Array | null;
+  botType: Uint16Array | null;
   /** 远景归类：true = 由合并组网格负责 */
   lodFar: boolean;
   /** 数据曾被释放标记（重建时回放 chunkEdits 并复位） */

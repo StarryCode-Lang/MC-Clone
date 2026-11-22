@@ -64,10 +64,10 @@ npm run local
 
 ## 验证
 
-- **npm run verify**（每波，~60s）：typecheck×5（增量）+ 全部 58 个契约 + 12 个 node 侧步骤（并发上限 6，避免 Windows 页面文件耗尽导致假失败）+ 浏览器 autotest 全量（103 项），共 76 项。契约清单按 `test/contracts/*.ts` 目录扫描得出，新增契约文件不会被漏跑。渲染冒烟移入 --full。
+- **npm run verify**（每波，~60s）：typecheck×5（增量）+ 全部 72 个契约 + 12 个 node 侧步骤（并发上限 6，避免 Windows 页面文件耗尽导致假失败）+ 浏览器 autotest 全量（103 项），共 84 项。契约清单按 `test/contracts/*.ts` 目录扫描得出，新增契约文件不会被漏跑。渲染冒烟移入 --full。
 - **npm run verify:full**（提交前，~95s）：verify + delta 模糊测试深层档（3000 步）+ 双渲染冒烟 + 远景/奇观/视点审计 + 触屏审计。
 - **npm run verify:quick**：只跑 1 路增量 typecheck + 8 个核心契约抽样 + 4 个 node 工具检查（跳过 delta 差分与全量契约）。
-- **npm run test:contracts**：只跑全部 58 个契约（纯 node、无浏览器依赖）；CI 的 static job 用这条。只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading`。
+- **npm run test:contracts**：只跑全部 72 个契约（纯 node、无浏览器依赖）；CI 的 static job 用这条。只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading`。
 - **npm run test:all**：兼容每日自动化的全量编排。
 - npm run test:long：**2 分钟**重复探索长测（原 20 分钟；改流送/生成时跑，--minutes 可覆盖）。
 

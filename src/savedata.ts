@@ -4,74 +4,112 @@
  */
 import type { EntityLike, EntitySave, BrewSave, FurnaceSave, ItemStack, SaveData, SerializedBrew, SerializedDispenser, SerializedEffect, SerializedEntity, SerializedFurnace, SerializedSlot } from './types';
 
-/* —— 玩家编辑记录（写档）—— */
-export function serializeEdits(edits: Map<string, Map<number, number>>): Record<string, number[]> {
+/* —— 玩家编辑记录（写档）——
+ * 第0波：chunkEdits 键为数值区块键（ckey：cx/cz 低 16 位打包）——存档边界还原为
+ * "cx,cz" 字符串（键格式向后兼容，存档无需升版）。 */
+export function serializeEdits(edits: Map<number, Map<number, number>>): Record<string, number[]> {
   const out: Record<string, number[]> = {};
   for (const [k, m] of edits) {
+    const lo = k & 0xffff;
+    const key = (k >> 16) + ',' + (lo >= 0x8000 ? lo - 0x10000 : lo);
     const arr: number[] = [];
     for (const [i, t] of m) { arr.push(i, t); }
-    out[k] = arr;
+    out[key] = arr;
   }
   return out;
 }
 /* —— 玩家编辑记录（读档，返回新 Map）—— */
-export function deserializeEdits(obj: unknown): Map<string, Map<number, number>> {
-  const edits = new Map<string, Map<number, number>>();
+export function deserializeEdits(obj: unknown): Map<number, Map<number, number>> {
+  const edits = new Map<number, Map<number, number>>();
   if (!obj || typeof obj !== 'object') return edits;
   const source = obj as Record<string, unknown>;
   for (const k in source) {
     const arr = source[k];
-    if (!/^-?\d+,-?\d+$/.test(k) || !Array.isArray(arr) || arr.length % 2) continue;
+    const mm = /^(-?\d+),(-?\d+)$/.exec(k);
+    if (!mm || !Array.isArray(arr) || arr.length % 2) continue;
+    const cx = Number(mm[1]), cz = Number(mm[2]);
+    const ckey = ((cx & 0xffff) << 16) | (cz & 0xffff);
     const m = new Map<number, number>();
     for (let i = 0; i + 1 < arr.length; i += 2) {
       const idx = arr[i], type = arr[i + 1];
-      if (Number.isInteger(idx) && idx >= 0 && idx < 16 * 16 * 512 && Number.isInteger(type) && type >= 0 && type <= 255) m.set(idx, type);
+      // 上界 65535 与 validateSaveData 一致（>255 = ext 方块段）。此前 255 上界会把 ext
+      // 编辑静默丢弃（validate 放行、deserialize 截断）——读档丢 ext 方块的既有缺陷一并修复。
+      if (Number.isInteger(idx) && idx >= 0 && idx < 16 * 16 * 512 && Number.isInteger(type) && type >= 0 && type <= 65535) m.set(idx, type);
     }
-    edits.set(k, m);
+    if (m.size) edits.set(ckey, m);
   }
   return edits;
 }
-/* —— 物品格子 ⇄ 紧凑数组（0=空 / [type,count] / [type,count,dur] / [type,count,dur|null,ench]）——
- * 长度 4 只在「有附魔」时出现，因此旧档的 2/3 长度形状不变（向后兼容）。
+/* —— 物品格子 ⇄ 紧凑数组（0=空 / [type,count] / [type,count,dur] / [type,count,dur|null,ench] /
+ *     [type,count,dur|null,ench|null,extras]——extras 仅在「有自定义名或累积惩罚」时出现，
+ *     形状 [name, pw]，第5波官方 Anvil 改名/累积惩罚落档）——
+ * 旧档的 2/3/4 长度形状不变（向后兼容）。
  * 全部容器（物品栏 / 装备槽 / 快捷栏光标 / 箱子 / 熔炉）共用这里的编解码。 */
 export const MAX_ENCH_ENTRIES = 8; // 最多 4 条附魔（扁平数组 8 个数）
+export const MAX_CUSTOM_NAME = 50; // 官方 Anvil：Java 名字上限 50 字符（/w/Anvil）
+export const MAX_PRIOR_WORK = 63;  // 累积惩罚上界（39 级上限下惩罚 ≥ 63 已必然过于昂贵）
+const MAX_TINT = 0xffffff;         // R86 皮革盔甲染色：24 位 RGB
 function validEnch(v: unknown): v is number[] {
   if (!Array.isArray(v) || v.length === 0 || v.length > MAX_ENCH_ENTRIES || v.length % 2 !== 0) return false;
-  for (let i = 0; i < v.length; i += 2) {
+  for (let i = 0; i + 1 < v.length; i += 2) {
     const id = v[i], lv = v[i + 1];
     if (!Number.isInteger(id) || (id as number) < 0 || (id as number) > 63) return false;
     if (!Number.isInteger(lv) || (lv as number) < 1 || (lv as number) > 5) return false;
   }
   return true;
 }
+/** [name, pw]（第5波）或 [name, pw, tint]（R86 皮革染色；tint 省略时保持两值形状）。 */
+function validExtras(v: unknown): v is [string, number] | [string, number, number] {
+  if (!Array.isArray(v) || (v.length !== 2 && v.length !== 3)) return false;
+  if (typeof v[0] !== 'string' || (v[0] as string).length > MAX_CUSTOM_NAME) return false;
+  if (!Number.isInteger(v[1]) || (v[1] as number) < 0 || (v[1] as number) > MAX_PRIOR_WORK) return false;
+  if (v.length === 3 && (!Number.isInteger(v[2]) || (v[2] as number) < 0 || (v[2] as number) > MAX_TINT)) return false;
+  return true;
+}
 export function serializeSlot(s: ItemStack | null): SerializedSlot {
   if (!s) return 0;
+  const tint = s.tint !== undefined ? Math.max(0, Math.min(MAX_TINT, Math.round(s.tint))) : undefined;
+  const extras: [string, number] | [string, number, number] | null =
+    s.name !== undefined || s.pw !== undefined || tint !== undefined
+      ? (tint !== undefined
+        ? [s.name ?? '', Math.max(0, Math.min(MAX_PRIOR_WORK, Math.round(s.pw ?? 0))), tint]
+        : [s.name ?? '', Math.max(0, Math.min(MAX_PRIOR_WORK, Math.round(s.pw ?? 0)))])
+      : null;
   if (s.ench && s.ench.length) {
+    if (extras) return [s.type, s.count, s.dur === undefined ? null : s.dur, s.ench.slice(), extras] as SerializedSlot;
     return [s.type, s.count, s.dur === undefined ? null : s.dur, s.ench.slice()] as SerializedSlot;
   }
+  if (extras) return [s.type, s.count, s.dur === undefined ? null : s.dur, null, extras] as SerializedSlot;
   return s.dur !== undefined ? [s.type, s.count, s.dur] : [s.type, s.count];
 }
 export function serializeSlots(slots: Array<ItemStack | null>): SerializedSlot[] {
   return slots.map(serializeSlot);
 }
-/** 槽位物品 ID 上界。方块 ID 用满 0..255，物品 ID 从 100 起追加到 308（染料/药水/酿造材料等）。
- *  旧实现写死 255，导致 ID>255 的物品（染料 260-274、糖/纸、药水 290-296、下界疣/烈焰粉 305-306）
- *  在**校验阶段**被判为非法 → 整档被拒（读档等于丢档），是 D62 修复的 P0。 */
-const MAX_SLOT_ID = 999;
+/** 槽位物品 ID 上界。方块 ID 用满 0..255；物品 ID 已扩到 1500+（第6/7/8波药水/滞留/农业/装备段）。
+ *  旧实现写死 255（D62 修为 999），R86 第8波 1422-1442 再次越过 → 统一抬到 2047（与 crafted 上界同口径）。
+ *  注意：上界只放宽不收紧，旧档照常读取。 */
+const MAX_SLOT_ID = 2047;
 export function validSlot(e: unknown): e is Exclude<SerializedSlot, 0> {
-  if (!Array.isArray(e) || e.length < 2 || e.length > 4) return false;
+  if (!Array.isArray(e) || e.length < 2 || e.length > 5) return false;
   if (!Number.isInteger(e[0]) || e[0] < 0 || e[0] > MAX_SLOT_ID) return false;
   if (!Number.isInteger(e[1]) || e[1] < 1 || e[1] > 64) return false;
   if (e.length === 2) return true;
   if (e[2] !== null && !(Number.isInteger(e[2]) && (e[2] as number) >= 0)) return false;
   if (e.length === 3) return e[2] !== null;
-  return validEnch(e[3]);
+  if (e.length === 4) return validEnch(e[3]);
+  return (e[3] === null || validEnch(e[3])) && validExtras(e[4]); // 长度 5：ench 可空 + extras
 }
 export function deserializeSlot(e: unknown): ItemStack | null {
   if (!validSlot(e)) return null;
   const out: ItemStack = { type: e[0], count: e[1] };
   if (e.length >= 3 && e[2] !== null) out.dur = e[2] as number;
-  if (e.length === 4) out.ench = (e[3] as number[]).slice();
+  if (e.length >= 4 && e[3] !== null) out.ench = (e[3] as number[]).slice();
+  if (e.length === 5) {
+    const [name, pw, tint] = e[4];
+    if (name) out.name = name; // 空串 = 未改名
+    if (pw > 0) out.pw = pw;
+    if (tint !== undefined) out.tint = tint;
+  }
   return out;
 }
 export function deserializeSlots(arr: unknown, n = 9): Array<ItemStack | null> {
@@ -267,6 +305,9 @@ export function validateSaveData(d: unknown): d is SaveData {
   // 累计经验（ver 2 可选字段）：缺省 = 旧档（0）；存在时必须是 0..1e9 的有限数
   if (player.xp !== undefined
     && (!Number.isFinite(player.xp) || (player.xp as number) < 0 || (player.xp as number) > 1e9)) return false;
+  // 第17波疲劳值（可选字段）：缺省 = 旧档（0）；存在时必须是 0..100 的有限数
+  if (player.exhaustion !== undefined
+    && (!Number.isFinite(player.exhaustion) || (player.exhaustion as number) < 0 || (player.exhaustion as number) > 100)) return false;
 
   const slotsValid = (value: unknown, max: number) => Array.isArray(value) && value.length <= max
     && value.every((e: unknown) => e === 0 || validSlot(e));
@@ -291,6 +332,8 @@ export function validateSaveData(d: unknown): d is SaveData {
 
   const chests = recordOf(x.chests);
   if (x.chests !== undefined && (!chests || Object.entries(chests).some(([key, value]) => {
+    // 第12波：末影箱共享存储挂在保留键 '@ender'（非坐标键）；其余仍按 x,y,z 容器键校验
+    if (key === '@ender') return !Array.isArray(value) || !slotsValid(value, 27);
     if (!coordKey(key) || !Array.isArray(value)) return true;
     // Day7：可选第 28 元素 === 1 = 「潜行放置不合并」标记；剥离后按 27 槽校验（旧档 27 形状不变）
     const slots = value.length === 28 && value[27] === 1 ? value.slice(0, 27) : value;
@@ -304,6 +347,19 @@ export function validateSaveData(d: unknown): d is SaveData {
     return (f[0] !== 0 && !validSlot(f[0])) || (f[1] !== 0 && !validSlot(f[1])) || (f[2] !== 0 && !validSlot(f[2]))
       || !f.slice(3).every(v => Number.isFinite(v) && (v as number) >= 0);
   }))) return false;
+
+  // 第17波营火烹饪槽（可选）：坐标键 + 扁平 [type, t] 对（最多 4 槽）
+  if (x.campfires !== undefined) {
+    const campfires = recordOf(x.campfires);
+    if (!campfires) return false;
+    for (const [key, value] of Object.entries(campfires)) {
+      if (!coordKey(key) || !Array.isArray(value) || value.length % 2 !== 0 || value.length > 8) return false;
+      for (let i = 0; i < value.length; i += 2) {
+        if (!Number.isInteger(value[i]) || (value[i] as number) < 0 || (value[i] as number) > 65535) return false;
+        if (!Number.isFinite(value[i + 1]) || (value[i + 1] as number) < 0) return false;
+      }
+    }
+  }
 
   if (x.brews !== undefined) {
     const brews = recordOf(x.brews);
@@ -326,6 +382,16 @@ export function validateSaveData(d: unknown): d is SaveData {
       if (!d.slice(1).every(v => v === 0 || validSlot(v))) return false;
     }
   }
+  if (x.crafters !== undefined) {
+    const cr = recordOf(x.crafters);
+    if (!cr) return false;
+    for (const [key, value] of Object.entries(cr)) {
+      if (!coordKey(key) || !Array.isArray(value) || value.length !== 11) return false;
+      const c = value as unknown[];
+      if (!Number.isInteger(c[0]) || (c[0] as number) < 0 || (c[0] as number) > 3) return false;
+      if (!c.slice(1).every(v => v === 0 || validSlot(v))) return false;
+    }
+  }
   if (x.observers !== undefined) {
     if (!Array.isArray(x.observers) || x.observers.length > 4096
       || !x.observers.every(o => Array.isArray(o) && o.length === 4
@@ -343,15 +409,31 @@ export function validateSaveData(d: unknown): d is SaveData {
     }
   }
 
+  // 第15波 告示牌：键 'x,y,z' → [朝向 0..3, 行 ≤4 × 每行 ≤15 字符]；旧档缺省 = 无。
+  if (x.signs !== undefined) {
+    const sg = recordOf(x.signs);
+    if (!sg) return false;
+    for (const [key, value] of Object.entries(sg)) {
+      if (!coordKey(key) || !Array.isArray(value) || value.length !== 2) return false;
+      const f = value[0], lines = value[1];
+      if (!Number.isInteger(f) || (f as number) < 0 || (f as number) > 3) return false;
+      if (!Array.isArray(lines) || lines.length > 4) return false;
+      if (!lines.every(s => typeof s === 'string' && s.length <= 15)) return false;
+    }
+  }
+
   if (x.entities !== undefined && (!Array.isArray(x.entities) || x.entities.length > 64 || x.entities.some(e => {
     // 长度 6/7/8/9 都是合法快照（7 = +flags、9 = +home+flags）；旧实现只允许 6/8，
     // 会把「剪过毛的羊」或「幼崽」写出的存档整体判为损坏（P0：整档被拒 → 读档等于丢档）。
     // 长度 10 = 9 形状 + color（羊 16 色，0..15；Day9）；长度 13 = 再追加拴绳桩坐标
     //（knotX/knotY/knotZ，D68–73：驯服/坐下/拴绳 flags bit2-4 + leashKnot）。
-    if (!Array.isArray(e) || (e.length !== 6 && e.length !== 7 && e.length !== 8 && e.length !== 9 && e.length !== 10 && e.length !== 13)
+    // R41/R86：11/14 = 项圈色尾项（旧形状）；15/18 = R86 扩展行（+6 数字尾部，18 带拴绳桩）。
+    const ENTITY_LENGTHS = [6, 7, 8, 9, 10, 11, 13, 14, 15, 18];
+    if (!Array.isArray(e) || !ENTITY_LENGTHS.includes(e.length)
       || typeof e[0] !== 'string' || e[0].length === 0) return true;
-    // 长度 10/13 的第 10 元素 = 羊色槽（0..15 整数；非羊实体恒为 0；其余长度无此约束）
-    if ((e.length === 10 || e.length === 13) && (!Number.isInteger(e[9]) || (e[9] as number) < 0 || (e[9] as number) > 15)) return true;
+    // 含 color 槽的行（10/11/13/14）第 10 元素 = 羊/狼色 0..15；15/18 的第 10 元素是马生命属性，
+    // 不再是颜色槽（R86 扩展行以 9 元素基础 + 6 数字尾部构成）。
+    if (e.length >= 10 && e.length <= 14 && (!Number.isInteger(e[9]) || (e[9] as number) < 0 || (e[9] as number) > 15)) return true;
     return !e.slice(1).every(v => Number.isFinite(v));
   }))) return false;
   // 画（ver 3 可选）：[[x,y,z,f,w,h,motif], ...]；f 0..3、w/h 为官方 9 种画布尺寸之一、motif 0..9
@@ -419,9 +501,12 @@ export function validateSaveData(d: unknown): d is SaveData {
     if (!Array.isArray(c) || c.length !== 2 || !Number.isInteger(c[0]) || (c[0] as number) < 0 || (c[0] as number) > 8
       || !(typeof c[1] === 'number' && Number.isInteger(c[1]) && c[1] >= 1 && c[1] <= 20)) return false;
   }
-  // R8-A D224 已合成配方列表（ver 3 可选；≤500 项、0..999 整数）
+  // R8-A D224 已合成配方列表（ver 3 可选；≤500 项、0..2047 整数——R81/R82 起配方产物含
+  // ext 段方块（三形 1024-1080 / 染色蜡烛·床 1139-1295），上界对齐 ext 号段端点；
+  // 第5波修复：原 999 上界把 ext 段产物挡在解锁集外（/recipe give all 后 crafted 集缺项，
+  // r62 契约 expected≠crafted 暴露））
   if (x.crafted !== undefined && (!Array.isArray(x.crafted) || x.crafted.length > 500
-    || !x.crafted.every(v => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 999))) return false;
+    || !x.crafted.every(v => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 2047))) return false;
   // R9-G D269 交易状态（可选；day ≥0 整数、uses/demand 行 = ['seed:index', 0..64] 且 ≤512 行）
   if (x.tradeState !== undefined) {
     const ts = x.tradeState as { day?: unknown; uses?: unknown; demand?: unknown } | undefined;
@@ -434,6 +519,20 @@ export function validateSaveData(d: unknown): d is SaveData {
           && /^-?\d+:\d+$/.test(r[0]) && Number.isInteger(r[1]) && (r[1] as number) >= 0 && (r[1] as number) <= 64)) return false;
     }
   }
+  // 第18波 袭击状态（可选）：坐标/等级/波次/阶段/倒计时；旧档缺省 = 无袭击
+  if (x.raidState !== undefined) {
+    const r = recordOf(x.raidState);
+    if (!r || ![r.cx, r.cz, r.level, r.wave, r.t].every(v => Number.isFinite(v))
+      || (r.level as number) < 1 || (r.level as number) > 5
+      || (r.wave as number) < 0 || (r.wave as number) > 64
+      || (r.t as number) < 0 || (r.t as number) > 3600
+      || (r.phase !== 'fighting' && r.phase !== 'between')) return false;
+  }
+  // 第18波 村民声望（可选）：≤256 行，每行 [seed, 5 个 0..200 的整数]
+  if (x.gossip !== undefined && (!Array.isArray(x.gossip) || x.gossip.length > 256 || x.gossip.some(e => {
+    if (!Array.isArray(e) || e.length !== 2 || !Array.isArray(e[1]) || e[1].length !== 5) return true;
+    return !Number.isFinite(e[0]) || !(e[1] as unknown[]).every(v => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 200);
+  }))) return false;
   if (x.sel !== undefined && (!Number.isInteger(x.sel) || (x.sel as number) < 0 || (x.sel as number) > 8)) return false;
   // 难度（可选）：0..3 整数，旧档缺省 = 普通
   if (x.difficulty !== undefined && (!Number.isInteger(x.difficulty) || (x.difficulty as number) < 0 || (x.difficulty as number) > 3)) return false;
@@ -523,6 +622,15 @@ function migrateItemIds(d: SaveData): SaveData {
       hop[k] = hh;
     }
     out.hoppers = hop as SaveData['hoppers'];
+  }
+  if (d.crafters) {
+    const cr: Record<string, unknown> = {};
+    for (const k in d.crafters) {
+      const cc = (d.crafters[k] as unknown[]).slice();
+      for (let i = 1; i < 11; i++) cc[i] = remapSlot(cc[i]);
+      cr[k] = cc;
+    }
+    out.crafters = cr as SaveData['crafters'];
   }
   if (d.frames) {
     const frames: Record<string, number> = {};

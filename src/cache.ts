@@ -163,7 +163,9 @@ export function initCache(seed: number, natural = false): Promise<boolean> {
   seedV = seed;
   // 奇观世界按 WORLDGEN_VERSION 隔离远景交接与巨构随机流变更；使用新命名空间，
   // 防止旧缓存把已经修复的截断结构重新带回画面。玩家编辑仍由存档层独立回放。
-  worldNamespace = natural ? 'natural-v1:' : `fantasy-v${WORLDGEN_VERSION}:`;
+  // 第16波：自然世界也按 WORLDGEN_VERSION 隔离——新增自然结构/群系装饰会改变区块输出，
+// 旧缓存（natural-v2）必须整体失效重建；此后自然生成变更只递增版本即可。
+  worldNamespace = natural ? `natural-v${WORLDGEN_VERSION}:` : `fantasy-v${WORLDGEN_VERSION}:`;
   return new Promise((resolve) => {
     if (typeof indexedDB === 'undefined') { resolve(false); return; }
     try {
@@ -212,7 +214,7 @@ function estimateCount(): Promise<number> {
 export function cacheKey(cx: number, cz: number) { return worldNamespace + seedV + ':' + cx + ':' + cz; }
 
 /** 入队一条压缩写入；~500ms 或 32 条时合批落盘（后写覆盖先写）。 */
-export function cachePut(cx: number, cz: number, data: Uint8Array) {
+export function cachePut(cx: number, cz: number, data: Uint16Array) {
   if (!db) return;
   const key = cacheKey(cx, cz);
   lastAccess.set(key, Date.now()); // 写也算访问（刚编辑的区块最不该被淘汰）
@@ -222,7 +224,7 @@ export function cachePut(cx: number, cz: number, data: Uint8Array) {
   else scheduleFlush();
 }
 
-export function cacheGet(cx: number, cz: number): Promise<Uint8Array | null> {
+export function cacheGet(cx: number, cz: number): Promise<Uint16Array | null> {
   return new Promise((resolve) => {
     if (!db) { resolve(null); return; }
     const key = cacheKey(cx, cz);

@@ -118,7 +118,7 @@ ok(eff(M.IT_SPLASH_HARMING)?.amp === 0 && eff(M.IT_SPLASH_HARMING_II)?.amp === 1
   && eff(M.IT_SPLASH_SLOWNESS_IV)?.amp === 3, '喷溅等级与饮用一致');
 
 /* 5. 酿造表总数（与 batch7a 口径一致） */
-ok(M.BREW_RECIPES.length === 67, `酿造 67 条（got ${M.BREW_RECIPES.length}）`);
-ok(M.POTION_MODIFIERS.length === 13, `修饰表 13 项（8 既有 + 5 新；跳跃-缓慢各含延长+增强，got ${M.POTION_MODIFIERS.length}）`);
+ok(M.BREW_RECIPES.length === 141, `酿造 141 条（第6波 132 + 第9波神龟药水 9）（got ${M.BREW_RECIPES.length}）`);
+ok(M.POTION_MODIFIERS.length === 15, `修饰表 15 项（第6波抗火延长 + 第9波神龟药水；got ${M.POTION_MODIFIERS.length}）`);
 
 console.log('batch7b PASS ' + n + ' items');

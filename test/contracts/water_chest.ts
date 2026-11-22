@@ -177,7 +177,8 @@ const { instance } = await WebAssembly.instantiate(wasmBytes, {});
 const ex = instance.exports as unknown as {
   memory: WebAssembly.Memory; offsets(): number; init(...a: number[]): void; mesh_chunk(...a: number[]): number;
 };
-const DSZ = 16 * 16 * 512;
+const DSZ_CELLS = 16 * 16 * 512;
+const DSZ = DSZ_CELLS * 2; // 第0波：DATA 区 u16 字节数（LIGHT 区仍按格 1 字节）
 const off = new Int32Array(ex.memory.buffer, ex.offsets(), 22);
 const [O_DATA, O_LIGHT, , , , , O_GEN, , , , , , , O_WPOS, O_WSHADE, O_WSKYL, O_WBLOCKL, O_WUV, O_WIND, O_COUNTS, , ] = Array.from(off);
 {
@@ -222,8 +223,8 @@ const [O_DATA, O_LIGHT, , , , , O_GEN, , , , , , , O_WPOS, O_WSHADE, O_WSKYL, O_
 }
 
 /* —— 3×3 区块场景 —— */
-type Region = Uint8Array[];
-const makeRegion = (): Region => Array.from({ length: 9 }, () => new Uint8Array(DSZ));
+type Region = Uint16Array[]; // 第0波：u16 方块数据
+const makeRegion = (): Region => Array.from({ length: 9 }, () => new Uint16Array(DSZ_CELLS));
 const rSet = (r: Region, wx: number, wy: number, wz: number, t: number) => {
   const k = ((wx >> 4) + 1) + ((wz >> 4) + 1) * 3;
   r[k][(wx & 15) + (wz & 15) * 16 + wy * 256] = t;
@@ -247,8 +248,8 @@ function centerMaxY(r: Region): number {
 }
 function runWasm(r: Region, yTop: number) {
   const mem = ex.memory.buffer;
-  for (let k = 0; k < 9; k++) new Uint8Array(mem, O_DATA + k * DSZ, DSZ).set(r[k]);
-  new Uint8Array(mem, O_LIGHT, 9 * DSZ).fill(0); // 无光照数组 → 与内核 ll=0 路径一致（get_l = 0xF0）
+  for (let k = 0; k < 9; k++) new Uint16Array(mem, O_DATA + k * DSZ, DSZ_CELLS).set(r[k]);
+  new Uint8Array(mem, O_LIGHT, 9 * DSZ_CELLS).fill(0); // 无光照数组 → 与内核 ll=0 路径一致（get_l = 0xF0）
   const my = [0, 0, 0, 0, 0, 0, 0, 0, 0];
   for (let k = 0; k < 9; k++) my[k] = k === 4 ? yTop - 1 : 32;
   const rc = ex.mesh_chunk(0, 0, yTop, my[0], my[1], my[2], my[3], my[4], my[5], my[6], my[7], my[8], 0, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -466,7 +467,7 @@ function parityScene(name: string, r: Region, yTop: number) {
 {
   const [cx, cy] = tileCell(103);
   check(cx === 7 && cy === 12, 'tile 103 cell = (7,12)');
-  check(ATLAS_COLS === 8 && ATLAS_ROWS === 44, 'atlas 8x44 (rust chest_front_left_uv 按 ATLAS_ROWS 计算)');
+  check(ATLAS_COLS === 8 && ATLAS_ROWS === 88, 'atlas 8x88（第0波扩容 44→88；rust chest_front_left_uv 按 ATLAS_ROWS 计算）');
   const [u0, v0, u1, v1] = tileUV(103);
   // cy=12 → 行 ATLAS_ROWS-1-12（行数扩容时自动跟随，不再写死 20/23 行）
   const row = ATLAS_ROWS - 1 - 12;

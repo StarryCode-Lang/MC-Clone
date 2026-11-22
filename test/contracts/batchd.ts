@@ -56,9 +56,9 @@ const STUB_SOURCE: Record<string, string> = {
   render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0 } };',
   world: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }',
-  player: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport function setRespawnPos() {}\nexport const keys = {};\n' +
+  player: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport function addExhaustion() {}\nexport function setRespawnPos() {}\nexport const keys = {};\n' +
     'export const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x:0, y:0, z:0, set(){} }, health: 20, hunger: 20, saturation: 5 };',
-  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
+  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}\nexport function spawnParticles() {}',
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}',
   survival: 'export const hits = [];\nexport function damage(n, cause) { hits.push([n, cause]); }',
   weather: 'export let weather = "clear";\nexport const wCur = { rain: 0, snow: 0 };\n' +
@@ -191,9 +191,9 @@ const find = (out: number) => R.filter((r: { out: number }) => r.out === out);
   }
 }
 {
-  const { encodeChunk, decodeChunk, CHUNK_BYTES } = await import(pathToFileURL(path.join(root, 'src', 'chunkcodec.ts')).href);
+  const { encodeChunk, decodeChunk, CHUNK_CELLS } = await import(pathToFileURL(path.join(root, 'src', 'chunkcodec.ts')).href); // 第0波：u16 编解码（CHUNK_CELLS = 格数）
   const mk = (seed: number) => {
-    const a = new Uint8Array(CHUNK_BYTES);
+    const a = new Uint16Array(CHUNK_CELLS);
     for (let y = 0; y < 100; y++) for (let i = 0; i < 256; i += 7) a[y * 256 + (i + seed) % 256] = 1 + ((i + seed) % 3);
     return a;
   };
@@ -202,7 +202,7 @@ const find = (out: number) => R.filter((r: { out: number }) => r.out === out);
     const src = mk(k);
     const enc = encodeChunk(src);
     const dec = decodeChunk(enc);
-    if (dec.length !== CHUNK_BYTES) throw new Error('codec length');
+    if (dec.length !== CHUNK_CELLS) throw new Error('codec length');
   }
   const ms = Date.now() - t0;
   check(ms < 3000, `chunk codec roundtrip floor: 100 chunks < 3s (${ms}ms)`);

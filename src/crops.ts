@@ -52,12 +52,19 @@
  *     1/16 等价 + 柱高 ≥ 2 顶段 30s 自动断蒂掉绿染料 IT_DYE_GREEN，底段永不自毁）；
  *     ext 作物登记由 notifyCrops（放置路径）+ sweepExtCrops（读档/重载周期兜底）双入口。
  */
-import { AIR, DIRT, GRASS, GRASS_JUNGLE, GRASS_SWAMP, MELON, PUMPKIN, SAND, SUGAR_CANE, SOLID,
+import { AIR, DIRT, GRASS, GRASS_JUNGLE, GRASS_SWAMP, MELON, PUMPKIN, SAND, SUGAR_CANE, SOLID, WATER,
   cropDrops, cropKindOf, cropMaxStageOf, cropOfStage, cropStageOf, CROP_BEETROOT, CROP_MELON_STEM, CROP_PUMPKIN_STEM, CROP_MAX_STAGE,
-  farmlandOf, growthChance, growthPoints, hydratedByWater, isCrop, isFarmland, moistureOf,
-  SWEET_BERRY_BUSH, CACTUS, IT_SWEET_BERRIES, IT_DYE_GREEN } from './blocks';
+  farmlandOf, growthChance, growthPoints, hydratedByWater, isCrop, isFarmland, isPlant, moistureOf,
+  SWEET_BERRY_BUSH, CACTUS, IT_SWEET_BERRIES, IT_DYE_GREEN,
+  MUSHROOM_RED, MUSHROOM_BROWN, isMushroomPlant, KELP, isKelp, COCOA_BASE, COCOA_END, isCocoa, cocoaAgeOf, cocoaFaceOf, cocoaId,
+  BAMBOO, BAMBOO_SHOOT, isBamboo, isBambooShoot, GLOW_VINE, GLOW_VINE_BERRIES, isGlowVine, glowVineHasBerries, glowVineOf,
+  attachedPlantSupportOk, IT_KELP, IT_COCOA_BEANS, IT_BAMBOO, IT_BAMBOO_SHOOT, IT_GLOW_BERRIES,
+  IT_MUSHROOM_RED, IT_MUSHROOM_BROWN,
+  isNetherWartPlant, netherWartStageOf, netherWartOfStage, NETHER_WART_MAX_STAGE, SOUL_SAND } from './blocks'; // R83 下界疣
+import { cocoaDropCount, glowBerryDropCount, sweetBerryDropCount, giantMushroomLayout, giantMushroomAirCells } from './agri_rules';
 import { creative } from './config';
 import { chunks, ckey, getBlock, setBlock } from './world';
+import { extCellsArray } from './ext_registry'; // 第0波：ext 作物重登记走增量登记表
 import { spawnDrop } from './fx';
 import { playNoise } from './audio';
 import { getLightRaw } from './lighting';
@@ -75,6 +82,9 @@ const MAX_CATCHUP_TICKS = 4;          // 单帧最多补算的游戏刻数（长
 const MOISTURE_TICK = 3.0;            // 耕地湿度/退化巡检周期（秒，简化实现）
 const MOISTURE_BUDGET = 64;           // 每周期最多处理的耕地数
 const MAX_TRACKED = 16384;            // 登记上限（防止巨量农场拖慢模拟）
+/** ext 作物重登记的单周期遍历预算（登记表上限 32768；3s 周期按游标轮转覆盖）。 */
+const EXT_CROP_SWEEP_BUDGET = 4096;
+let extCropCursor = 0;
 const RAIN_ON = 0.3;                  // wCur.rain 超过该值视为下雨
 
 const crops = new Set<number>();  // 作物位置（随机刻驱动）
@@ -98,10 +108,18 @@ const unpack = (k: number): [number, number, number] => {
 /* ============================================================
    登记（world.setBlock 钩子 + 区块数据就绪扫描）
 ============================================================ */
+/** 破坏方块的时运等级（interaction.breakBlock 在 setBlock 前写入；依附植物整串掉落共用）。
+ *  globalThis 钩子是项目既有模式（redstone 的 __mcAnalogLevel 等），避免 crops → interaction 循环导入。 */
+const harvestFortune = (): number => {
+  const v = (globalThis as Record<string, unknown>).__mcBreakFortune;
+  return typeof v === 'number' ? v : 0;
+};
 export function notifyCrops(x: number, y: number, z: number, oldT: number, newT: number): void {
   const k = pack(x, y, z);
-  // R67：ext 作物（甜浆果丛 921 / 仙人掌 929）与 u8 作物/甘蔗同入随机刻登记集合
-  if (isCrop(newT) || newT === SUGAR_CANE || newT === SWEET_BERRY_BUSH || newT === CACTUS) {
+  // R67/R85：ext 作物（甜浆果丛/仙人掌/蘑菇/海带/可可果/竹/洞穴藤蔓）与 u8 作物/甘蔗同入随机刻登记集合
+  if (isCrop(newT) || newT === SUGAR_CANE || newT === SWEET_BERRY_BUSH || newT === CACTUS
+    || isMushroomPlant(newT) || isKelp(newT) || isCocoa(newT) || isBamboo(newT) || isGlowVine(newT)
+    || isNetherWartPlant(newT)) {
     if (crops.size < MAX_TRACKED) { crops.add(k); cropDirty = true; }
   }
   else if (crops.delete(k)) cropDirty = true;
@@ -117,12 +135,30 @@ export function notifyCrops(x: number, y: number, z: number, oldT: number, newT:
   if (oldT === SUGAR_CANE && newT === AIR && !creative) {
     spawnDrop(x + 0.5, y + 0.3, z + 0.5, SUGAR_CANE);
   }
+  // R85：柱状/挂藤/可可果掉落统一走本钩子（blockLoot 返回空，避免玩家直接挖的那格双份）：
+  //  - 海带/竹 → 每格 1 个本体；竹笋 → 1 竹笋；
+  //  - 洞穴藤蔓：有浆果掉 1-2（时运加成），无浆果不掉（官方无剪刀不掉藤）；
+  //  - 可可果：按 age 1/2/3 + 时运（cocoaDropCount）。
+  if (newT === AIR && !creative) {
+    if (oldT === KELP) spawnDrop(x + 0.5, y + 0.3, z + 0.5, IT_KELP);
+    else if (oldT === MUSHROOM_RED) spawnDrop(x + 0.5, y + 0.3, z + 0.5, IT_MUSHROOM_RED);
+    else if (oldT === MUSHROOM_BROWN) spawnDrop(x + 0.5, y + 0.3, z + 0.5, IT_MUSHROOM_BROWN);
+    else if (oldT === BAMBOO) spawnDrop(x + 0.5, y + 0.3, z + 0.5, IT_BAMBOO);
+    else if (oldT === BAMBOO_SHOOT) spawnDrop(x + 0.5, y + 0.3, z + 0.5, IT_BAMBOO_SHOOT);
+    else if (isGlowVine(oldT)) {
+      const n = glowBerryDropCount(glowVineHasBerries(oldT), harvestFortune());
+      for (let i = 0; i < n; i++) spawnDrop(x + 0.5, y + 0.3, z + 0.5, IT_GLOW_BERRIES);
+    } else if (isCocoa(oldT)) {
+      const n = cocoaDropCount(cocoaAgeOf(oldT), harvestFortune());
+      for (let i = 0; i < n; i++) spawnDrop(x + 0.5, y + 0.3, z + 0.5, IT_COCOA_BEANS);
+    }
+  }
 }
 /** 区块数据就绪后登记其中全部耕地/作物（世界生成/存档回放不走 setBlock，需扫描登记）。 */
-export function registerChunkCrops(cx: number, cz: number, data: Uint8Array): void {
+export function registerChunkCrops(cx: number, cz: number, data: Uint16Array): void { // 第0波：u16 方块数据
   for (let i = 0; i < data.length; i++) {
     const t = data[i];
-    const crop = isCrop(t) || t === SUGAR_CANE, farm = isFarmland(t);
+    const crop = isCrop(t) || t === SUGAR_CANE || isGlowVine(t) || isNetherWartPlant(t), farm = isFarmland(t); // R85：藤蔓在数据区主通道（发光）// R83：下界疣
     if (!crop && !farm) continue;
     const y = (i / 256) | 0, rem = i - y * 256;
     const k = pack(cx * 16 + (rem % 16), y, cz * 16 + ((rem / 16) | 0));
@@ -271,11 +307,12 @@ export function bonemealBerryBush(x: number, y: number, z: number): boolean {
 }
 /** 右键采集（官方 harvest：成熟丛掉浆果并回到 age 2）：未成熟 → 0 无掉落。
  *  random 可注入（契约确定性对拍）；创造模式不掉落（与 popFruit 同口径）。 */
-export function harvestSweetBerries(x: number, y: number, z: number, random: () => number = Math.random): number {
+export function harvestSweetBerries(x: number, y: number, z: number, random: () => number = Math.random,
+  fortune = 0): number {
   if (getBlock(x, y, z) !== SWEET_BERRY_BUSH) return 0;
   const k = pack(x, y, z);
   if ((berryStages.get(k) ?? 0) < 3) return 0;
-  const n = 1 + Math.floor(random() * 3); // 1-3
+  const n = sweetBerryDropCount(fortune, random); // 基础 1-3；时运每级最多 +1（R85）
   berryStages.set(k, 2);
   if (!creative) for (let i = 0; i < n; i++) spawnDrop(x + 0.5, y + 0.3, z + 0.5, IT_SWEET_BERRIES);
   return n;
@@ -330,21 +367,176 @@ export function forceCactusBreaks(): number {
   cactusBreaks.clear();
   return n;
 }
-/** R67：ext 旁表中的仙人掌/甜浆果丛重新登记——读档编辑回放（applyChunkEdits）与缓存重建
+/** R67：ext 登记表中的仙人掌/甜浆果丛重新登记——读档编辑回放（applyChunkEdits）与缓存重建
  *  直接写旁表、不经过 notifyCrops，卸载重载后若不扫描，ext 作物将永久停止随机刻。
- *  与耕地巡检同拍（MOISTURE_TICK 3s）执行；ext 旁表稀疏，代价与已放置的 ext 作物数同阶。 */
+ *  第0波：走 ext_registry 增量登记表（此前 3s 周期全扫 chunks.values() × 全部 ext 条目）；
+ *  与耕地巡检同拍（MOISTURE_TICK 3s）执行，登记表稀疏，代价与已放置的 ext 作物数同阶。 */
 function sweepExtCrops(): void {
-  for (const c of chunks.values()) {
-    const ex = c.ext;
-    if (!ex || ex.size === 0) continue;
-    for (const [i, t] of ex) {
-      if (t !== CACTUS && t !== SWEET_BERRY_BUSH) continue;
-      if (crops.size >= MAX_TRACKED) return;
-      const y = (i / 256) | 0, rem = i - y * 256;
-      const k = pack(c.cx * 16 + (rem % 16), y, c.cz * 16 + ((rem / 16) | 0));
-      if (!crops.has(k)) { crops.add(k); cropDirty = true; }
+  const registry = extCellsArray();
+  const n = registry.length;
+  if (!n) return;
+  const scanned = Math.min(n, EXT_CROP_SWEEP_BUDGET);
+  const full = crops.size >= MAX_TRACKED;
+  for (let i = 0; i < scanned; i++) {
+    const [cellKey, t] = registry[(extCropCursor + i) % n]!;
+    if (t !== CACTUS && t !== SWEET_BERRY_BUSH
+      && !isMushroomPlant(t) && !isKelp(t) && !isCocoa(t) && !isBamboo(t) && !isGlowVine(t)) continue;
+    if (full) break; // 登记已满：本周期不再入表（游标仍推进，避免固定段饿死）
+    const [x, y, z] = cellKey.split(',').map(Number);
+    const k = pack(x, y, z);
+    if (!crops.has(k)) { crops.add(k); cropDirty = true; }
+  }
+  extCropCursor = (extCropCursor + scanned) % n;
+}
+
+/* —— R85（第7波）：蘑菇 / 海带 / 可可果 / 竹 / 洞穴藤蔓随机刻 ——
+ * 全部为 ext 旁表方块：阶段编码进 ID（可可果 age、藤蔓有果态、竹笋/竹）或堆叠高度（海带/竹），
+ * setBlock 变化天然触发网格重建（redstone_ext.syncSweep 按 meshTypes 变化换几何）。
+ * 登记集合沿用 crops Set（notifyCrops/sweepExtCrops 双入口），预算与既有作物一致。 */
+/** 同族柱高（含当前格，向下扫描；海带/竹共用）。 */
+function columnHeight(x: number, y: number, z: number, t: number): number {
+  let h = 1, yy = y - 1;
+  while (yy > 0 && getBlock(x, yy, z) === t) { h++; yy--; }
+  return h;
+}
+/** ext 植物失去支撑 → 移除（掉落由 notifyCrops 统一处理）。 */
+function uprootExtPlant(x: number, y: number, z: number): void {
+  setBlock(x, y, z, AIR);
+}
+/* R83 下界疣：只长在灵魂沙上（不受光照限制），每次随机刻 1/10 推进 1 阶段；
+ * 骨粉与成熟收获在 interaction；破坏支撑由 world.setBlock 依附物级联处理。 */
+function tickNetherWart(x: number, y: number, z: number, force: boolean): void {
+  const t = getBlock(x, y, z);
+  const st = netherWartStageOf(t);
+  if (st < 0) return;
+  if (getBlock(x, y - 1, z) !== SOUL_SAND) { setBlock(x, y, z, AIR); return; }
+  if (st >= NETHER_WART_MAX_STAGE) return;
+  if (!force && Math.random() >= 1 / 10) return;
+  setBlock(x, y, z, netherWartOfStage(st + 1));
+}
+/** 蘑菇：光照 < 13 时缓慢向邻近可站立格扩散（官方蘑菇在暗处扩散；本项目 1/25/随机刻）。 */
+function tickMushroom(x: number, y: number, z: number, force: boolean): void {
+  const t = getBlock(x, y, z);
+  if (!isMushroomPlant(t)) return;
+  if (!attachedPlantSupportOk(getBlock, x, y, z, t)) { uprootExtPlant(x, y, z); return; }
+  if (!force && Math.random() >= 1 / 25) return;
+  const lv = getLightRaw(x, y, z);
+  if (Math.max(lv >> 4, lv & 15) >= 13) return; // 光照 ≥13 停止扩散（官方蘑菇需暗处）
+  const dirs: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const [dx, dz] = dirs[Math.floor(Math.random() * 4)] ?? dirs[0]!;
+  const tx = x + dx, tz = z + dz;
+  if (getBlock(tx, y, tz) !== AIR) return;
+  if (!attachedPlantSupportOk(getBlock, tx, y, tz, t)) return;
+  setBlock(tx, y, tz, t);
+}
+/** 海带：顶端上方为水且柱高 < 26 时 1/10 概率向上长一格（官方 Kelp 水中柱状）。 */
+function tickKelp(x: number, y: number, z: number, force: boolean): void {
+  if (getBlock(x, y, z) !== KELP) return;
+  if (!attachedPlantSupportOk(getBlock, x, y, z, KELP)) { uprootExtPlant(x, y, z); return; }
+  if (getBlock(x, y + 1, z) !== WATER) return; // 只处理顶端（上方水/非海带）
+  if (columnHeight(x, y, z, KELP) >= 26) return;
+  if (!force && Math.random() >= 1 / 10) return;
+  setBlock(x, y + 1, z, KELP);
+}
+/** 可可果：age 0→1→2（1/5 概率/随机刻；force 直推）；失去原木支撑 → 移除掉落。 */
+function tickCocoa(x: number, y: number, z: number, force: boolean): void {
+  const t = getBlock(x, y, z);
+  if (!isCocoa(t)) return;
+  if (!attachedPlantSupportOk(getBlock, x, y, z, t)) { uprootExtPlant(x, y, z); return; }
+  const age = cocoaAgeOf(t);
+  if (age >= 2) return;
+  if (!force && Math.random() >= 1 / 5) return;
+  setBlock(x, y, z, cocoaId(age + 1, cocoaFaceOf(t)));
+}
+/** 竹：竹笋 → 1 格竹（随机刻 + 骨粉）；竹顶上方空气且柱高 < 12 → 1/16 概率长高一格。 */
+function tickBamboo(x: number, y: number, z: number, force: boolean): void {
+  const t = getBlock(x, y, z);
+  if (!isBamboo(t)) return;
+  if (!attachedPlantSupportOk(getBlock, x, y, z, t)) { uprootExtPlant(x, y, z); return; }
+  if (isBambooShoot(t)) {
+    if (!force && Math.random() >= 1 / 8) return;
+    if (getBlock(x, y + 1, z) === AIR) setBlock(x, y, z, BAMBOO);
+    return;
+  }
+  if (getBlock(x, y + 1, z) !== AIR) return; // 只处理顶端竹
+  if (columnHeight(x, y, z, BAMBOO) >= 12) return;
+  if (!force && Math.random() >= 1 / 16) return;
+  setBlock(x, y + 1, z, BAMBOO);
+}
+/** 洞穴藤蔓：顶段向下生长（1/12）或未结果时重新结果（1/20）；有果亮度 14。 */
+function tickGlowVine(x: number, y: number, z: number, force: boolean): void {
+  const t = getBlock(x, y, z);
+  if (!isGlowVine(t)) return;
+  if (!attachedPlantSupportOk(getBlock, x, y, z, t)) { uprootExtPlant(x, y, z); return; }
+  const has = glowVineHasBerries(t);
+  if (!has && force) { setBlock(x, y, z, GLOW_VINE_BERRIES); return; }
+  if (getBlock(x, y - 1, z) === AIR && !has) {
+    if (force || Math.random() < 1 / 12) { if (columnHeightDown(x, y, z) < 12) setBlock(x, y - 1, z, GLOW_VINE); return; }
+  }
+  if (!has && (force || Math.random() < 1 / 20)) setBlock(x, y, z, GLOW_VINE_BERRIES);
+}
+function columnHeightDown(x: number, y: number, z: number): number {
+  let h = 1, yy = y + 1;
+  while (yy < 512 && getBlock(x, yy, z) === GLOW_VINE) { h++; yy++; }
+  return h;
+}
+/** 右键采集发光浆果：有果 → 掉 1-2（时运加成）并回到无果态；无果 → 0（不消耗）。 */
+export function harvestGlowBerries(x: number, y: number, z: number, random: () => number = Math.random,
+  fortune = 0): number {
+  const t = getBlock(x, y, z);
+  if (!isGlowVine(t) || !glowVineHasBerries(t)) return 0;
+  const n = glowBerryDropCount(true, fortune, random);
+  setBlock(x, y, z, GLOW_VINE);
+  if (!creative) for (let i = 0; i < n; i++) spawnDrop(x + 0.5, y + 0.3, z + 0.5, IT_GLOW_BERRIES);
+  return n;
+}
+/** 骨粉催熟巨型蘑菇：空间检查（柄 3 + 盖 3×3×2 全为空气/植物）通过则建结构并返回 true。 */
+export function growGiantMushroom(x: number, y: number, z: number): boolean {
+  const t = getBlock(x, y, z);
+  if (!isMushroomPlant(t)) return false;
+  for (const [dx, dy, dz] of giantMushroomAirCells()) {
+    const cur = getBlock(x + dx, y + dy, z + dz);
+    if (cur !== AIR && !isPlant(cur)) return false;
+  }
+  const red = t === MUSHROOM_RED;
+  for (const b of giantMushroomLayout(red)) setBlock(x + b.dx, y + b.dy, z + b.dz, b.type);
+  return true;
+}
+/** 骨粉对竹子/竹笋/洞穴藤蔓/海带/可可果：成功返回 true（交互层统一消耗骨粉）。 */
+export function bonemealWave7Plant(x: number, y: number, z: number): boolean {
+  const t = getBlock(x, y, z);
+  // 海带：官方 /w/Kelp「grows ... from bone meal usage」——顶端上方为水且柱高 < 26 时长一格。
+  if (t === KELP) {
+    if (getBlock(x, y + 1, z) !== WATER || columnHeight(x, y, z, KELP) >= 26) return false;
+    setBlock(x, y + 1, z, KELP);
+    return true;
+  }
+  // 可可果：官方 /w/Cocoa「Bone meal can be used to force the cocoa pod forward by one growth stage」。
+  if (isCocoa(t)) {
+    const age = cocoaAgeOf(t);
+    if (age >= 2 || !attachedPlantSupportOk(getBlock, x, y, z, t)) return false;
+    setBlock(x, y, z, cocoaId(age + 1, cocoaFaceOf(t)));
+    return true;
+  }
+  if (isBambooShoot(t)) {
+    if (getBlock(x, y + 1, z) !== AIR) return false;
+    setBlock(x, y, z, BAMBOO);
+    return true;
+  }
+  if (t === BAMBOO) {
+    let h = columnHeight(x, y, z, BAMBOO);
+    if (getBlock(x, y + 1, z) !== AIR || h >= 12) return false;
+    for (let i = 0; i < 2 + Math.floor(Math.random() * 3) && h < 12; i++, h++) setBlock(x, y + 1 + i, z, BAMBOO);
+    return true;
+  }
+  if (isGlowVine(t)) {
+    if (!glowVineHasBerries(t)) { setBlock(x, y, z, GLOW_VINE_BERRIES); return true; }
+    if (getBlock(x, y - 1, z) === AIR && columnHeightDown(x, y, z) < 12) {
+      setBlock(x, y - 1, z, GLOW_VINE);
+      return true;
     }
   }
+  return false;
 }
 
 /** 一次随机刻命中后的处理（生长概率已由 growthChance 决定）。 */
@@ -353,6 +545,12 @@ function tickCrop(x: number, y: number, z: number, force = false): void {
   if (t === SUGAR_CANE) { tickSugarcane(x, y, z, force); return; }
   if (t === SWEET_BERRY_BUSH) { tickBerryBush(x, y, z, force); return; } // R67：甜浆果丛（阶段侧表推进）
   if (t === CACTUS) { tickCactus(x, y, z, force); return; }              // R67：仙人掌（生长 + 顶段自动收获登记）
+  if (isMushroomPlant(t)) { tickMushroom(x, y, z, force); return; }      // R85
+  if (isKelp(t)) { tickKelp(x, y, z, force); return; }                   // R85
+  if (isCocoa(t)) { tickCocoa(x, y, z, force); return; }                 // R85
+  if (isBamboo(t)) { tickBamboo(x, y, z, force); return; }               // R85
+  if (isGlowVine(t)) { tickGlowVine(x, y, z, force); return; }           // R85
+  if (isNetherWartPlant(t)) { tickNetherWart(x, y, z, force); return; }  // R83
   if (!isCrop(t)) { crops.delete(pack(x, y, z)); return; }
   const below = getBlock(x, y - 1, z);
   if (!isFarmland(below)) { uprootCrop(x, y, z, t); return; } // 支撑消失：断裂掉落（成熟作物同样适用）
@@ -423,7 +621,7 @@ export function updateCrops(dt: number): void {
   processCactusBreaks(dt); // R67：仙人掌顶段 30s 自动断蒂计时（无登记时空转）
 }
 /* —— 测试钩子：清空登记（autotest 隔离用）—— */
-export function resetCrops(): void { crops.clear(); farms.clear(); cropArr = []; cropDirty = true; cropCursor = 0; cropAcc = 0; farmAcc = 0; fruitBreaks.clear(); berryStages.clear(); cactusBreaks.clear(); }
+export function resetCrops(): void { crops.clear(); farms.clear(); cropArr = []; cropDirty = true; cropCursor = 0; cropAcc = 0; farmAcc = 0; extCropCursor = 0; fruitBreaks.clear(); berryStages.clear(); cactusBreaks.clear(); }
 /* —— 诊断：当前登记数量 —— */
 export function cropTrackCount(): number { return crops.size; }
 export function farmTrackCount(): number { return farms.size; }

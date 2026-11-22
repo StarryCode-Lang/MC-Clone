@@ -72,9 +72,9 @@ const STUB_SOURCE: Record<string, string> = {
   render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0 } };',
   world: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }',
-  player: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport function setRespawnPos() {}\nexport const keys = {};\n' +
+  player: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport function addExhaustion() {}\nexport function setRespawnPos() {}\nexport const keys = {};\n' +
     'export const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x:0, y:0, z:0, set(){} }, health: 20, hunger: 20, saturation: 5 };',
-  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
+  fx: 'export function spawnParticles() {} export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}',
   survival: 'export const hits = [];\nexport function damage(n, cause) { hits.push([n, cause]); }',
   weather: 'export let weather = "clear";\nexport const wCur = { rain: 0, snow: 0 };\n' +
@@ -248,7 +248,7 @@ check(C('/ga').includes('gamerule') && C('/ga').includes('gamemode'), '命令名
 
 /* ============ 10. 成就扩展 VI（66 → 69）============ */
 const A = M.achv.ACHIEVEMENTS as ReadonlyArray<{ id: string; zh: string; en: string }>;
-check(A.length === 69, `成就总数 69（注册 71 条，其中 2 条与 R9-H 重复已并） (got ${A.length})`);
+check(A.length === 76, `成就总数 76（注册 71 条，其中 2 条与 R9-H 重复已并） (got ${A.length})`);
 check(new Set(A.map(a => a.id)).size === A.length, '成就 id 唯一（无重复注册条目）');
 const byId = new Map(A.map(a => [a.id, a]));
 for (const [id, zh] of [['netherVisitor', '下界来客'], ['endWalker', '末地行者'], ['alloyAge', '合金时代'], ['beaconMaster', '信标大师'], ['beeFriend', '蜜蜂朋友']] as const) {

@@ -52,7 +52,7 @@ const M = await import(pathToFileURL(bundlePath).href) as {
   dungeonCenter: (rx: number, rz: number) => { x: number; z: number; y: number } | null;
   dungeonNear: (x: number, z: number) => { x: number; z: number; y: number } | null;
   locateStructure: (kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon', x: number, z: number, radius: number) => [number, number] | null;
-  genChunkData: (cx: number, cz: number) => Uint8Array;
+  genChunkData: (cx: number, cz: number) => Uint16Array; // 第0波：u16 方块数据
   setWorldGenContext: (seed: number, fantasy: boolean) => void;
   WORLDGEN_VERSION: number;
   SEED: number;
@@ -65,7 +65,7 @@ const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FA
 M.setWorldGenContext(1337, false);
 
 /* 1. 版本 */
-ok(M.WORLDGEN_VERSION === 30, 'WORLDGEN_VERSION at 30（R78 下界群系）');
+ok(M.WORLDGEN_VERSION === 38, 'WORLDGEN_VERSION at 38（第16波探索结构/群系装饰；前序 34→37 顺延）');
 
 /* 2. dungeonCenter 确定性 */
 {
@@ -102,7 +102,7 @@ ok(M.WORLDGEN_VERSION === 30, 'WORLDGEN_VERSION at 30（R78 下界群系）');
 }
 
 /* 4. 成就注册 */
-ok(M.ACHIEVEMENTS.length === 69, `成就 69 条（R27-R39 追加后口径；got ${M.ACHIEVEMENTS.length}）`);
+ok(M.ACHIEVEMENTS.length === 76, `成就 76 条（R27-R39 追加后口径；got ${M.ACHIEVEMENTS.length}）`);
 ok(M.ACHIEVEMENTS.some(a => a.id === 'dungeonFound'), 'dungeonFound 成就在列');
 
 console.log('batch7d PASS ' + n + ' items');

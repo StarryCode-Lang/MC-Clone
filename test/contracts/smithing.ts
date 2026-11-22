@@ -104,21 +104,23 @@ const {
   RECIPES, matchRecipe, consumeGridOnce,
 } = M;
 const {
-  IT_SWORD_D, IT_PICK_D, IT_AXE_D, IT_SHOVEL_D, IT_HOE_W, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE,
+  IT_SWORD_D, IT_PICK_D, IT_AXE_D, IT_SHOVEL_D, IT_HOE_W, IT_HOE_D, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE,
   IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, IT_SWORD_I,
   IT_SWORD_N, IT_PICK_N, IT_AXE_N, IT_SHOVEL_N, IT_HOE_N, IT_HELMET_N, IT_CHESTPLATE_N, IT_LEGGINGS_N, IT_BOOTS_N,
+  IT_SPEAR_D, IT_SPEAR_N,
   IT_NETHERITE_INGOT, IT_NETHERITE_SCRAP, IT_ANCIENT_DEBRIS, IT_GOLD_INGOT, PLANKS, durabilityFor,
 } = B;
 type Slot = { type: number; count: number; dur?: number; ench?: number[] } | null;
 type Stack = { type: number; count: number; dur?: number; ench?: number[] };
 
 /* ===== 1. 升级映射表 ===== */
-check(Array.isArray(SMITHING_UPGRADES) && SMITHING_UPGRADES.length === 9,
-  `升级映射表 9 条（实际 ${SMITHING_UPGRADES?.length}）`);
+check(Array.isArray(SMITHING_UPGRADES) && SMITHING_UPGRADES.length === 10,
+  `升级映射表 10 条（9 + 第5波钻石矛；实际 ${SMITHING_UPGRADES?.length}）`);
 check(SMITHING_UPGRADES.every((u: any) => u.material === IT_NETHERITE_INGOT), '每条材料恒为下界合金锭');
 const EXPECTED_PAIRS: Array<[number, number]> = [
   [IT_SWORD_D, IT_SWORD_N], [IT_PICK_D, IT_PICK_N], [IT_AXE_D, IT_AXE_N], [IT_SHOVEL_D, IT_SHOVEL_N],
-  [IT_HOE_W, IT_HOE_N], // 边界：无钻石锄，木锄为基底（R29 口径）
+  [IT_HOE_D, IT_HOE_N], // 第5波：钻石锄已补齐 → 基底对齐官方（原木锄边界解除）
+  [IT_SPEAR_D, IT_SPEAR_N], // 第5波官方矛（/w/Spear：Netherite Upgrade 模板 + 钻石矛 + 合金锭）
   [IT_DIAMOND_HELMET, IT_HELMET_N], [IT_DIAMOND_CHESTPLATE, IT_CHESTPLATE_N],
   [IT_DIAMOND_LEGGINGS, IT_LEGGINGS_N], [IT_DIAMOND_BOOTS, IT_BOOTS_N],
 ];
@@ -126,10 +128,10 @@ for (const [base, out] of EXPECTED_PAIRS) {
   check(SMITHING_UPGRADES.some((u: any) => u.base === base && u.out === out),
     `映射含 ${base} → ${out}`);
 }
-check(new Set(SMITHING_UPGRADES.map((u: any) => u.base)).size === 9, '映射 base 互不重复');
-check(new Set(SMITHING_UPGRADES.map((u: any) => u.out)).size === 9, '映射 out 互不重复');
-check(SMITHING_UPGRADES.every((u: any) => u.out >= IT_SWORD_N && u.out <= IT_BOOTS_N),
-  '映射 out 全部落在合金装备号段');
+check(new Set(SMITHING_UPGRADES.map((u: any) => u.base)).size === 10, '映射 base 互不重复');
+check(new Set(SMITHING_UPGRADES.map((u: any) => u.out)).size === 10, '映射 out 互不重复');
+check(SMITHING_UPGRADES.every((u: any) => (u.out >= IT_SWORD_N && u.out <= IT_BOOTS_N) || u.out === IT_SPEAR_N),
+  '映射 out 全部落在合金装备号段（含第5波合金矛 644）');
 
 /* ===== 2. smithingPlan 纯函数 ===== */
 const swordD: Stack = { type: IT_SWORD_D, count: 1, dur: 100, ench: [13, 3] };
@@ -158,8 +160,10 @@ const ingot: Stack = { type: IT_NETHERITE_INGOT, count: 3 };
   const armor = smithingPlan(null, { type: IT_DIAMOND_CHESTPLATE, count: 1, dur: 7, ench: [5, 2] }, ingot)!;
   check(armor.result.type === IT_CHESTPLATE_N && armor.result.dur === 7 && armor.result.ench![0] === 5,
     '护甲路径：钻石胸甲 → 合金胸甲（耐久/附魔继承）');
-  const hoe = smithingPlan(null, { type: IT_HOE_W, count: 1 }, ingot)!;
-  check(hoe.result.type === IT_HOE_N, '锄路径：木锄基底（R29 边界）');
+  const hoe = smithingPlan(null, { type: IT_HOE_D, count: 1 }, ingot)!;
+  check(hoe.result.type === IT_HOE_N, '锄路径：钻石锄基底（第5波官方口径，原木锄边界解除）');
+  const spear = smithingPlan(null, { type: IT_SPEAR_D, count: 1 }, ingot)!;
+  check(spear.result.type === IT_SPEAR_N, '矛路径：钻石矛 → 合金矛（第5波官方 /w/Spear）');
 }
 check(smithingPlan(null, null, ingot) === null, '无装备 → null');
 check(smithingPlan(null, swordD, null) === null, '无材料 → null');

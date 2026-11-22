@@ -59,12 +59,15 @@ const STUB_SOURCE: Record<string, string> = {
 const store = new Map();
 export const chunks = new Map();
 export const ckey = (cx, cz) => cx + ',' + cz;
+export const ckeyDecode = () => [0, 0]; // 第0波：数值区块键反解（桩）
 export function getBlock(x, y, z) {
   if (y < 0 || y >= 512) return 0;
   return store.get(x + ',' + y + ',' + z) ?? 0;
 }
 export function setBlock(x, y, z, t) { store.set(x + ',' + y + ',' + z, t); }
 `,
+  chorus: 'export function noteChorusFlower() {}',
+  end_rules: 'export function endGatewaySite() { return null; }',
   render: 'export const scene = { add() {}, remove() {} };',
   atlas: 'export const atlasTex = {};',
   mesher_materials: 'export const matFurniture = {};',
@@ -75,7 +78,7 @@ export function serializeFurnaces(m) { return JSON.stringify([...m]); }
 export function deserializeFurnaces(s) { return new Map(); }`,
   player: `export const player = { pos: { x: 0.5, y: 64, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };
 export const keys = {};`,
-  worldgen: 'export function heightAt() { return 64; }',
+  worldgen: 'export function heightAt() { return 64; } export function endGatewayDestination() { return null; }',
   config: `
 export const AC = null;
 export const FANTASY_WORLD = true;
@@ -83,6 +86,8 @@ export let muted = false;
 export function reducedMotion() { return false; }
 export let dayTime = 800;
 export const H = 512;
+export const SEA = 34;
+export const SEED = 1337;
 export const NETHER_WORLD = false;
 export const END_WORLD = false;
 export function T(k) { return k; }
@@ -143,7 +148,7 @@ import * as B from '../../src/blocks';
 import * as BT from '../../src/blocktables';
 import { blockGeoFor } from '../../src/redstone_ext';
 export { B, BT, blockGeoFor };
-`, /\/src\/(redstone_ext|crops)(\.ts)?$/);
+`, /\/src\/(redstone_ext|crops|dripleaf)(\.ts)?$/);
 
 /* —— Bundle B：crafting 真实（RECIPES 数据 + matchRecipe 纯函数）—— */
 const C = await bundle('r77_deco_craft', `
@@ -307,8 +312,8 @@ check(m?.recipe === tileStair[0] && m.out.type === BT.STAIRS_TILE && m.out.count
 // 边界：海晶石三形无配方（无海晶碎片/母块，创造直取——R54 旗帜先例）
 check(RECIPES.filter(r => r.out >= 942 && r.out <= 944).length === 0,
   '海晶石三形（942-944）无配方（官方母块 4 海晶碎片→1，项目无材料链——创造直取边界）');
-check(RECIPES.length === 237,
-  `配方计数 237 与 crafting_grid.ts 权威断言一致（232 + R77 ×5，got ${RECIPES.length}）`);
+check(RECIPES.length === 469,
+  `配方计数 469 与 crafting_grid.ts 权威断言一致（444 + R83 +9）`);
 
 /* ===== 6. 创造库收录（源码级断言：creative.ts 顶层 DOM 依赖重，不入 bundle） ===== */
 const creativeSrc = readFileSync(path.join(root, 'src', 'creative.ts'), 'utf8');

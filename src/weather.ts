@@ -16,7 +16,7 @@ import { setRainAmbient } from './audio';
 /* ============================================================
    天气：晴 / 多云 / 雾 / 大雾 / 阴 / 雨 / 雪
 ============================================================ */
-export type WeatherName = 'sunny' | 'cloudy' | 'fog' | 'heavyfog' | 'overcast' | 'rain' | 'snow';
+export type WeatherName = 'sunny' | 'cloudy' | 'fog' | 'heavyfog' | 'overcast' | 'rain' | 'thunder' | 'snow';
 type WeatherState = { fogN: number; fogF: number; cloudO: number; dim: number; rain: number; snow: number; gray: number };
 export let weather: WeatherName = 'sunny', weatherT = 40;
 const clearFogNear = () => RD * 16 * (FANTASY_WORLD ? 1.38 : 1.15);
@@ -41,6 +41,8 @@ function computeWeatherTarget(w: string): WeatherState {
     case 'heavyfog': return { fogN: 2, fogF: 26, cloudO: 0.95, dim: 0.8, rain: 0, snow: 0, gray: 0.75 };
     case 'overcast': return { fogN: RD * 16 * 0.9, fogF: RD * 16 * 1.75, cloudO: 1, dim: 0.72, rain: 0, snow: 0, gray: 0.55 };
     case 'rain': return { fogN: RD * 16 * 0.8, fogF: RD * 16 * 1.5, cloudO: 1, dim: 0.66, rain: 1, snow: 0, gray: 0.55 };
+    // 第16波：雷暴是独立天气态（降雨 + 更暗天光 + 高频落雷；官方 Thunderstorm）。
+    case 'thunder': return { fogN: RD * 16 * 0.72, fogF: RD * 16 * 1.42, cloudO: 1, dim: 0.52, rain: 1, snow: 0, gray: 0.74 };
     case 'snow': return { fogN: RD * 16 * 0.85, fogF: RD * 16 * 1.55, cloudO: 1, dim: 0.82, rain: 0, snow: 1, gray: 0.5 };
     default: return { fogN: clearFogNear(), fogF: clearFogFar(), cloudO: FANTASY_WORLD ? 0.68 : 0.8, dim: 1, rain: 0, snow: 0, gray: 0 }; // 晴天：淡出只发生在地平线层边缘
   }
@@ -49,15 +51,15 @@ export function updateWeather(dt: number) {
   weatherT -= dt;
   if (weatherT <= 0) {
     const r = Math.random();
-    weather = r < 0.42 ? 'sunny' : r < 0.56 ? 'cloudy' : r < 0.78 ? 'overcast' : r < 0.91 ? 'rain' : 'snow'; // 起雾不再单独出现，只保留 ?weather=fog 调试入口
+    weather = r < 0.42 ? 'sunny' : r < 0.56 ? 'cloudy' : r < 0.78 ? 'overcast' : r < 0.88 ? 'rain' : r < 0.94 ? 'thunder' : 'snow'; // 第16波：雷暴独立态；起雾不再单独出现，只保留 ?weather=fog 调试入口
     weatherT = 50 + Math.random() * 110;
     showToast(T('w' + weather[0].toUpperCase() + weather.slice(1)));
   }
   // D242 官方：雪原群系雨→雪（无沙漠群系，仅做雪原门禁）
   let wEff = weather;
-  if (weather === 'rain') {
+  if (weather === 'rain' || weather === 'thunder') {
     const bio = biomeAt(Math.floor(player.pos.x), Math.floor(player.pos.z));
-    if (bio === 'snow') wEff = 'snow';
+    if (bio === 'snow') wEff = 'snow'; // 官方：雪原降水以雪呈现（雷暴亦然）
   }
   const tg = weatherTarget(wEff);
   const k = Math.min(1, dt * 0.5);

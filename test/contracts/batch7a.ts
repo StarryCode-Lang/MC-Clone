@@ -110,7 +110,7 @@ ok(M.ITEMS[M.IT_TROPICAL_FISH].food === 1 && M.ITEMS[M.IT_TROPICAL_FISH].sat ===
 }
 
 /* 5. 酿造表 */
-ok(M.BREW_RECIPES.length === 67, `酿造 67 条（R7-B 扩展：基础 11 + 喷溅 32 + 修饰 19 + 腐化 5，got ${M.BREW_RECIPES.length}）`);
+ok(M.BREW_RECIPES.length === 141, `酿造 141 条（第6波 132 + 第9波神龟药水 9：基础 1 + 修饰 2 + 喷溅 3 + 滞留 3；got ${M.BREW_RECIPES.length}）`);
 ok(M.brewResultOf(M.IT_POTION_AWKWARD, M.IT_PUFFERFISH) === M.IT_POTION_WATER_BREATHING, '粗制 + 河豚 → 水肺');
 ok(M.brewResultOf(M.IT_POTION_WATER_BREATHING, M.IT_REDSTONE) === M.IT_POTION_WATER_BREATHING_EXT, '水肺 + 红石 → 长效');
 ok(M.brewResultOf(M.IT_POTION_WATER_BREATHING, M.IT_GLOWSTONE_DUST) === null, '水肺 + 荧石 → null（官方不可增强）');
@@ -119,7 +119,7 @@ ok(M.brewResultOf(M.IT_POTION_WATER_BREATHING, M.IT_GUNPOWDER) === M.IT_SPLASH_W
 ok(M.brewResultOf(M.IT_SPLASH_WATER_BREATHING, M.IT_REDSTONE) === null, '喷溅 + 修饰 → null（官方修饰只在饮用型）');
 
 /* 6. SPLASH_OF 全覆盖 */
-ok(M.SPLASH_OF.size === 32, `SPLASH_OF 覆盖 32 种饮用型（R7-B 扩展；got ${M.SPLASH_OF.size}）`);
+ok(M.SPLASH_OF.size === 42, `SPLASH_OF 覆盖 42 种饮用型（第9波 +3 神龟药水三档；got ${M.SPLASH_OF.size}）`);
 ok(M.BOTTLE_ITEMS.has(M.IT_SPLASH_WATER_BREATHING_EXT) && M.BOTTLE_ITEMS.has(M.IT_POTION_NIGHT_VISION), '新药水可入瓶位');
 
 console.log('batch7a PASS ' + n + ' items');

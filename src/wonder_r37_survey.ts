@@ -1,6 +1,6 @@
 /* —— R37 世界普查：seed + 附近地标统计（/seed 升级）与 /wonders 全类型最近距离 ——
  *
- * 数据来源：不依赖 worldgen 的 STRUCTURES 私有表，直接 import 全部 47 个 center 函数
+ * 数据来源：不依赖 worldgen 的 STRUCTURES 私有表，直接 import 全部 51 个 center 函数
  * 逐类网格扫描。生成门控（FANTASY_WORLD / 群系 / 概率）内嵌于各 center 函数本体，
  * 本模块只做「格距扫描 + 计数 + 最近距离」，无需读取 FANTASY_WORLD —— 世界切换
  * （setWorldGenContext → config._setFantasyWorld 活绑定）后 center 结果自动跟随。
@@ -10,7 +10,7 @@
  * cell 大表与 worldgen STRUCTURES 逐项一致；villageCenter 格距为
  * FANTASY_WORLD ? 160 : 128，扫描取上限 160（cell 相交法对更大格距是超集，不漏不重）。
  *
- * 性能边界：47 类 × 各自格距范围合计约 4.7k 格，每格 1 次 hash2 门控
+ * 性能边界：51 类 × 各自格距范围合计约 4.7k 格，每格 1 次 hash2 门控
  * （仅门控通过才做 biome/height 细查），单次 surveyWorld 亚毫秒级；
  * 命令触发一次性调用，无逐帧成本。零命中类型不进结果（/wonders 全类型
  * 列表用 SURVEY_KINDS 补齐，未发现显示为无命中）。
@@ -18,7 +18,9 @@
 import {
   villageCenter, ruinCenter, skyCenter, dungeonCenter, mineshaftCenter, witchHutCenter,
   strongholdCenter, monumentCenter, ruinedPortalCenter, pyramidCenter, desertTempleCenter,
-  jungleTempleCenter, iglooCenter, outpostCenter, wreckCenter, circleCenter, wizardCenter,
+  jungleTempleCenter, iglooCenter, outpostCenter, wreckCenter,
+  campCenter, oceanRuinCenter, trailRuinsCenter, trialChamberCenter, // R16 探索结构四类
+  circleCenter, wizardCenter,
   citadelCenter, colossusCenter, ringCenter, wonderCenter, zigguratCenter, continentCenter,
   crystalCenter, gizaCenter, babelCenter, gardensCenter, obeliskCenter, parthenonCenter,
   pantheonCenter, colosseumCenter, aqueductCenter, heliosCenter, cathedralCenter, wallCenter,
@@ -53,6 +55,10 @@ const SURVEY_TABLE: { kind: string; cell: number; center: CenterFn }[] = [
   { kind: 'igloo',        cell: 128, center: iglooCenter },
   { kind: 'outpost',      cell: 128, center: outpostCenter },
   { kind: 'wreck',        cell: 96,  center: wreckCenter },
+  { kind: 'camp',         cell: 112, center: campCenter },        // 第16波：废弃营地
+  { kind: 'oceanRuin',    cell: 112, center: oceanRuinCenter },   // 第16波：海底废墟
+  { kind: 'trailRuins',   cell: 160, center: trailRuinsCenter },  // 第16波：古迹废墟（考古）
+  { kind: 'trialChamber', cell: 192, center: trialChamberCenter },// 第16波：试炼密室（重锤）
   { kind: 'mansion',      cell: 384, center: mansionCenter },   // R31 自然世界限定
   // 自然（FANTASY 门控：奇观世界限定风格）
   { kind: 'ruins',        cell: 72,  center: ruinCenter },
@@ -91,7 +97,7 @@ const SURVEY_TABLE: { kind: string; cell: number; center: CenterFn }[] = [
   { kind: 'inverted',   cell: 512, center: invertedCenter },
 ];
 
-/** 全部普查类型名（47 类；供 /wonders 全列表：零命中类型显示「未发现」）。 */
+/** 全部普查类型名（51 类；供 /wonders 全列表：零命中类型显示「未发现」）。 */
 export const SURVEY_KINDS: readonly string[] = SURVEY_TABLE.map(d => d.kind);
 
 /** 世界普查：以 (px,pz) 为中心 radius 格内逐类扫描 center 函数，命中项按最近距离升序。 */

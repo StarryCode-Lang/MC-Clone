@@ -6,7 +6,7 @@ import wasmUrl from './mcvoxel.wasm?url';
 import { GEN_IDS } from '../blocktables';
 import { ATLAS_COLS, ATLAS_ROWS } from '../tileuv';
 import { BLOCKS, OPAQUE, isPlant, isTorch, isRedstoneTorch, isRedstoneDetail, LC_T, EMISSION, lightBlocks, lightExtra,
-  WATER, GLASS, GLOWSTONE, CANDLE } from '../blocks';
+  WATER, GLASS, GLOWSTONE, CANDLE, KERNEL_ID_COUNT } from '../blocks';
 import type { VoxelKernel } from '../types';
 
 interface KernelExports {
@@ -24,7 +24,7 @@ interface KernelExports {
 }
 interface KernelViews {
   buffer: ArrayBuffer;
-  data: Uint8Array; light: Uint8Array; rdata: Uint8Array; rsky: Uint8Array; rblk: Uint8Array; gen: Uint8Array;
+  data: Uint16Array; light: Uint8Array; rdata: Uint16Array; rsky: Uint8Array; rblk: Uint8Array; gen: Uint16Array;
   oPos: Float32Array; oShade: Float32Array; oSkyl: Float32Array; oBlockl: Float32Array; oUv: Float32Array; oInd: Uint32Array;
   wPos: Float32Array; wShade: Float32Array; wSkyl: Float32Array; wBlockl: Float32Array; wUv: Float32Array; wInd: Uint32Array;
   counts: Int32Array; emit: Uint8Array; emitF32: Float32Array;
@@ -34,9 +34,10 @@ interface KernelViews {
 // 索引 38..40 = GOLD_ORE(49)/COPPER_ORE(50)/EMERALD_ORE(51)、索引 41 = LAPIS_ORE(251)（worldgen.rs 矿石/青金石分支使用）
 const IDS_REAL = GEN_IDS;
 
-const DATA_SZ = 16 * 16 * 512;
+const DATA_CELLS = 16 * 16 * 512;
+const DATA_SZ = DATA_CELLS * 2; // 第0波：u16 方块数据（字节）
 const EMITTER_STRIDE = 20;
-const ABI_VERSION = 2;
+const ABI_VERSION = 3; // 第0波：u16 数据 + 2048 项内核表 + init 追加 table_n
 
 export async function loadKernel(seed: number, sea: number): Promise<VoxelKernel> {
   const res = await fetch(wasmUrl);
@@ -64,12 +65,13 @@ export async function loadKernel(seed: number, sea: number): Promise<VoxelKernel
     const u8 = (o: number, n: number) => new Uint8Array(b, o, n);
     const f32 = (o: number, n: number) => new Float32Array(b, o, n);
     const u32 = (o: number, n: number) => new Uint32Array(b, o, n);
-    views.data = u8(O_DATA, 9 * DATA_SZ);
-    views.light = u8(O_LIGHT, 9 * DATA_SZ);
-    views.rdata = u8(O_RDATA, 48 * 48 * 512);
+    // 第0波：data/gen/rdata 为 u16 视图；light/rsky/rblk 仍 u8（每格 1 字节）
+    views.data = new Uint16Array(b, O_DATA, 9 * DATA_CELLS);
+    views.light = u8(O_LIGHT, 9 * DATA_CELLS);
+    views.rdata = new Uint16Array(b, O_RDATA, 48 * 48 * 512);
     views.rsky = u8(O_RSKY, 48 * 48 * 512);
     views.rblk = u8(O_RBLK, 48 * 48 * 512);
-    views.gen = u8(O_GEN, DATA_SZ);
+    views.gen = new Uint16Array(b, O_GEN, DATA_CELLS);
     views.oPos = f32(O_OPOS, 300000 * 3); views.oShade = f32(O_OSHADE, 300000); views.oSkyl = f32(O_OSKYL, 300000);
     views.oBlockl = f32(O_OBLOCKL, 300000); views.oUv = f32(O_OUV, 300000 * 2); views.oInd = u32(O_OIND, 75000 * 6);
     views.wPos = f32(O_WPOS, 65536 * 3); views.wShade = f32(O_WSHADE, 65536); views.wSkyl = f32(O_WSKYL, 65536);
@@ -105,9 +107,9 @@ export async function loadKernel(seed: number, sea: number): Promise<VoxelKernel
     },
   };
 
-  // —— 方块表构建 + init ——
-  const flags = new Uint32Array(256);
-  for (let t = 0; t < 256; t++) {
+  // —— 方块表构建 + init（第0波：KERNEL_ID_COUNT 条，u16 ID 全域索引）——
+  const flags = new Uint32Array(KERNEL_ID_COUNT);
+  for (let t = 0; t < KERNEL_ID_COUNT; t++) {
     let f = 0;
     if (OPAQUE[t]) f |= 1;
     if (isPlant(t)) f |= 2;
@@ -119,8 +121,8 @@ export async function loadKernel(seed: number, sea: number): Promise<VoxelKernel
     if (isRedstoneDetail(t)) f |= 128; // 非整格红石元件（线/火把/拉杆/按钮）：走 emit_special
     flags[t] = f;
   }
-  const uv = new Float32Array(256 * 6 * 4);
-  for (let t = 0; t < 256; t++) {
+  const uv = new Float32Array(KERNEL_ID_COUNT * 6 * 4);
+  for (let t = 0; t < KERNEL_ID_COUNT; t++) {
     const B = BLOCKS[t];
     if (!B || !B.tiles) continue;
     // 图集"单元格坐标"（贪心合并用）：整数部分 = 贴图格 (cx, ROWS-1-cy)，小数部分 = 块内局部 [0,1]。
@@ -133,27 +135,29 @@ export async function loadKernel(seed: number, sea: number): Promise<VoxelKernel
       uv[b] = cx; uv[b + 1] = ATLAS_ROWS - 1 - cy; uv[b + 2] = cx + 1; uv[b + 3] = ATLAS_ROWS - cy;
     }
   }
-  const lb = new Uint8Array(256), le = new Uint8Array(256), em = new Uint8Array(256);
-  for (let t = 0; t < 256; t++) {
+  const lb = new Uint8Array(KERNEL_ID_COUNT), le = new Uint8Array(KERNEL_ID_COUNT), em = new Uint8Array(KERNEL_ID_COUNT);
+  for (let t = 0; t < KERNEL_ID_COUNT; t++) {
     lb[t] = lightBlocks(t) ? 1 : 0;
     le[t] = lightExtra(t) | 0;
     em[t] = EMISSION[t] | 0;
   }
   const lcf = new Float32Array(LC_T);
-  // 表拷入 wasm 内存 scratch（GEN 区，约 26KB < 128KB；init 后整块清零归 gen_terrain 使用）
+  // 表拷入 wasm 内存 scratch（第0波：约 196KB+8KB > GEN 区 256KB？——GEN 区 = DATA_SZ = 256KB，
+  // 表合计 = 2048*4 + 2048*24*4 + 2048*3 ≈ 212KB < 256KB；init 后整块清零归 gen_terrain 使用）
   const scratchBase: number = K.offs.O_GEN;
   let o = scratchBase;
   new Int32Array(ex.memory.buffer, o, IDS_REAL.length).set(IDS_REAL);
   o += IDS_REAL.length * 4;
-  new Uint32Array(ex.memory.buffer, o, 256).set(flags); o += 256 * 4;
-  new Float32Array(ex.memory.buffer, o, 256 * 6 * 4).set(uv); o += 256 * 6 * 4;
-  new Uint8Array(ex.memory.buffer, o, 256).set(lb); o += 256;
-  new Uint8Array(ex.memory.buffer, o, 256).set(le); o += 256;
-  new Uint8Array(ex.memory.buffer, o, 256).set(em); o += 256;
+  const N = KERNEL_ID_COUNT;
+  new Uint32Array(ex.memory.buffer, o, N).set(flags); o += N * 4;
+  new Float32Array(ex.memory.buffer, o, N * 6 * 4).set(uv); o += N * 6 * 4;
+  new Uint8Array(ex.memory.buffer, o, N).set(lb); o += N;
+  new Uint8Array(ex.memory.buffer, o, N).set(le); o += N;
+  new Uint8Array(ex.memory.buffer, o, N).set(em); o += N;
   new Float32Array(ex.memory.buffer, o, 16).set(lcf); o += 16 * 4;
-  const idsPtr = scratchBase, flagsPtr = idsPtr + IDS_REAL.length * 4, uvPtr = flagsPtr + 256 * 4;
-  const lbPtr = uvPtr + 256 * 6 * 4, lePtr = lbPtr + 256, emPtr = lePtr + 256, lcPtr = emPtr + 256;
-  ex.init(seed | 0, sea | 0, idsPtr, IDS_REAL.length, flagsPtr, uvPtr, lbPtr, lePtr, emPtr, lcPtr);
+  const idsPtr = scratchBase, flagsPtr = idsPtr + IDS_REAL.length * 4, uvPtr = flagsPtr + N * 4;
+  const lbPtr = uvPtr + N * 6 * 4, lePtr = lbPtr + N, emPtr = lePtr + N, lcPtr = emPtr + N;
+  ex.init(seed | 0, sea | 0, idsPtr, IDS_REAL.length, flagsPtr, uvPtr, lbPtr, lePtr, emPtr, lcPtr, N);
   // 清空 GEN 区（首次复制前必须无残留表数据）
   K.gen.fill(0);
   return K;

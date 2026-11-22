@@ -74,7 +74,7 @@ function initKernel(seed: number) {
     treeAt: (x: number, z: number) => ex.tree_at(x | 0, z | 0),
     genTerrain: (cx: number, cz: number) => {
       ex.gen_terrain(cx | 0, cz | 0);
-      return new Uint8Array(ex.memory.buffer, O_GEN, DATA_SIZE);
+      return new Uint16Array(ex.memory.buffer, O_GEN, DATA_SIZE); // 第0波：u16 方块数据视图
     },
   };
   return kernel;

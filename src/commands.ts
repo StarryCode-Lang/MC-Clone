@@ -49,11 +49,19 @@ const SUMMONABLE: ReadonlySet<string> = new Set([
   'guardian', 'fox', 'bee', // R10 D287-299 守卫者/狐狸/蜜蜂
   'slime', // R12-A D343 史莱姆
   'horse', 'donkey', // R13-A D375 马/驴
-  'vindicator', 'polarbear', // R13-B/C 卫道士/北极熊
+  'vindicator', 'polar_bear', // R13-B/C 卫道士/北极熊（R80 口径统一：'polarbear' → 'polar_bear'）
   'armorstand', 'wanderer', // R14 盔甲架/流浪商人
+  'bat', 'mooshroom', 'glow_squid', 'dolphin', // R80 生物点亮与繁殖接线（主世界被动族）
+  // 第10波：六种补全敌对生物 + 骷髅骑士复合体（刷怪笼/陷阱产物的调试入口）
+  'elder_guardian', 'cave_spider', 'silverfish', 'endermite', 'illusioner', 'giant', 'skeleton_horseman',
+  // R83 下界深化
+  'piglin', 'piglin_brute',
 ]);
 /** /effect 可用的效果 id（清除走 /effect clear）。 */
-const EFFECT_IDS: ReadonlySet<string> = new Set(['poison', 'regeneration', 'absorption', 'hunger', 'speed', 'strength', 'weakness', 'badOmen', 'heroVillage', 'nausea', 'waterBreathing', 'nightVision', 'slowFalling', 'jumpBoost', 'invisibility', 'slowness', 'instantDamage']);
+const EFFECT_IDS: ReadonlySet<string> = new Set(['poison', 'regeneration', 'absorption', 'hunger', 'speed', 'strength', 'weakness', 'badOmen', 'heroVillage', 'nausea', 'waterBreathing', 'nightVision', 'slowFalling', 'jumpBoost', 'invisibility', 'slowness', 'instantDamage', 'haste',
+  // 第6波缺失效果补全 + 潮涌/1.21 药水效果（/effect 入口）
+  'fireres', 'blindness', 'darkness', 'saturation', 'healthBoost', 'glowing', 'luck', 'conduitPower', 'windCharged', 'weaving', 'oozing', 'infested',
+  'mining_fatigue']); // 第10波：远古守卫者诅咒效果（/effect 入口）
 
 /* —— 家点存档钩子（save.ts 经全局钩子调用，避免 save→commands 的循环依赖）—— */
 function serializeHome(): [number, number, number] | undefined {
@@ -319,7 +327,7 @@ export function executeCommand(line: string): CmdResult {
     if (vol > BUILD_LIMIT) return { ok: false, msg: `clone: 体积 ${vol} 超过上限 ${BUILD_LIMIT}` };
     const dx = Math.floor(dst[0]!) - ax, dy = Math.floor(dst[1]!) - ay, dz = Math.floor(dst[2]!) - az;
     // 先快照再写，允许源与目标重叠（官方行为）
-    const snap = new Uint8Array(vol);
+    const snap = new Uint16Array(vol); // 第0波：快照携带 u16 方块 ID（整格 ext 块 >255 不截断）
     let n = 0;
     for (let y = ay; y <= by; y++) for (let z = az; z <= bz; z++) for (let x = ax; x <= bx; x++) snap[n++] = getBlock(x, y, z);
     let changed = 0;
@@ -525,7 +533,8 @@ export function executeCommand(line: string): CmdResult {
       if (!t) return { ok: true, msg: T('cmdLocateNone').replace('{0}', kind) };
       return { ok: true, msg: `${t.kind} @ ${t.x} ${t.z}（${t.dist} 格）` };
     }
-    if (kind !== 'village' && kind !== 'igloo' && kind !== 'outpost' && kind !== 'wreck' && kind !== 'dungeon' && kind !== 'mineshaft' && kind !== 'monument' && kind !== 'stronghold' && kind !== 'ruinedPortal') return { ok: false, msg: T('cmdLocate') }; // R7-D D215 / R9-B 矿井
+    if (kind !== 'village' && kind !== 'igloo' && kind !== 'outpost' && kind !== 'wreck' && kind !== 'dungeon' && kind !== 'mineshaft' && kind !== 'monument' && kind !== 'stronghold' && kind !== 'ruinedPortal'
+      && kind !== 'camp' && kind !== 'oceanRuin' && kind !== 'trailRuins' && kind !== 'trialChamber' && kind !== 'mansion') return { ok: false, msg: T('cmdLocate') }; // R7-D D215 / R9-B 矿井 / 第16波
     const r = num(args[1]) ?? 8;
     if (r < 1 || r > 64) return { ok: false, msg: T('cmdLocate') };
     const hit = locateStructure(kind, Math.floor(player.pos.x), Math.floor(player.pos.z), r);
@@ -543,9 +552,10 @@ function setGamemode(v: boolean) {
 
 /* —— Tab 补全（D103）：命令名与参数候选；同一行重复 Tab 循环候选 —— */
 const GAMEMODE_ARGS = ['survival', 'creative'];
-const WEATHER_ARGS = ['clear', 'rain'];
+const WEATHER_ARGS = ['clear', 'rain', 'thunder'];
 const DIFFICULTY_ARGS = ['peaceful', 'easy', 'normal', 'hard'];
-const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon', 'mineshaft', 'monument', 'stronghold', 'ruinedPortal', 'wonder', 'buriedTreasure']; // R7-D D215 / R9-B 矿井 / R10-A 海底神殿
+const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon', 'mineshaft', 'monument', 'stronghold', 'ruinedPortal', 'wonder', 'buriedTreasure',
+  'camp', 'oceanRuin', 'trailRuins', 'trialChamber', 'mansion']; // R7-D D215 / R9-B 矿井 / R10-A 海底神殿 / 第16波探索结构四类
 const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle', 'doMobSpawning', 'doMobLoot', 'randomTickSpeed', 'doFireTick']; // R8-B D234 数值型 + R9-E D265 掉落开关 + R62 火蔓延开关
 const BOOL_ARGS = ['true', 'false'];
 

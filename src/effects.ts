@@ -6,19 +6,21 @@
  * - 再生 Regeneration：每 50 tick（2.5s）回 1 点血；等级每 +1 间隔减半。
  * - 伤害吸收 Absorption：吸收点数 = 4 × 等级，受伤时先扣吸收再扣血，到期归零。
  * - 饥饿 Hunger：每 tick 增加 exhaustion 0.005 × 等级 → 每秒 0.1 点 exhaustion，
- *   4 点 exhaustion 折 1 点饥饿值，因此每秒约 0.025 点饥饿（本项目直接用 drainFood 折算）。
+ *   4 点 exhaustion 折 1 点饥饿值，因此每秒约 0.025 点饥饿（第17波起走 addExhaustion 官方通道）。
  *
  * 边界：没有 HUD 图标与粒子，只在调试行显示；未实现抗性/跳跃提升/速度等其余效果，
  * 也没有牛奶清除与药水来源。效果随存档持久化（[id, amp, 剩余秒]；吸收点数不单独存，重载按等级恢复满额）。
  */
 import { creative, dead } from './config';
-import { drainFood, player } from './player';
+import { addExhaustion, player } from './player';
+import { EXHAUSTION_PER_FOOD } from './exhaustion_rules';
 import { deserializeEffects, markSaveDirty, serializeEffects } from './savedata';
-import { absorptionFor, hungerDrainPerSecond, poisonInterval, regenInterval, weaknessMeleePenalty, slownessFactor, jumpBoostMultiplier } from './effect_rules';
+import { absorptionFor, hungerDrainPerSecond, poisonInterval, regenInterval, weaknessMeleePenalty, slownessFactor, jumpBoostMultiplier, hasteMiningMultiplier, miningFatigueMultiplier, saturationRestore, healthBoostBonus, effectiveHasteAmp, webSpeedFactor, luckFishingBonus, WEAVING_WEB_SPEED_FACTOR } from './effect_rules';
 
 /* 纯数值规则在 effect_rules.ts（node 契约测试可直接加载，不拉 DOM 链）；此处原样重导出，
    既有 `from './effects'` 的调用方（survival / player / autotest / 契约桩）零改动。 */
-export { absorptionFor, hungerDrainPerSecond, poisonInterval, regenInterval, weaknessMeleePenalty, slownessFactor, jumpBoostMultiplier };
+export { absorptionFor, hungerDrainPerSecond, poisonInterval, regenInterval, weaknessMeleePenalty, slownessFactor, jumpBoostMultiplier, hasteMiningMultiplier, miningFatigueMultiplier,
+  saturationRestore, healthBoostBonus, effectiveHasteAmp, webSpeedFactor, luckFishingBonus, WEAVING_WEB_SPEED_FACTOR };
 
 export interface ActiveEffect { id: string; t: number; amp: number }
 
@@ -32,7 +34,16 @@ const tickT: Record<string, number> = {};
 export function addEffect(id: string, seconds: number, amp = 0) {
   // 瞬时效果（官方 Instant Health：I = 4 点，随 amp 每级 +4）不进活动列表
   if (id === 'heal') {
-    if (!creative && !dead) player.health = Math.min(20, player.health + 4 * (1 + Math.max(0, amp)));
+    if (!creative && !dead) player.health = Math.min(maxHealth(), player.health + 4 * (1 + Math.max(0, amp)));
+    return;
+  }
+  // 饱和（第6波官方 Saturation）：瞬时 +1 饥饿 +2 饱和度/级（不进活动列表；饱食上限由 applyFood 同型钳制）
+  if (id === 'saturation') {
+    if (!creative && !dead) {
+      const r = saturationRestore(amp);
+      player.hunger = Math.min(20, player.hunger + r.hunger);
+      player.saturation = Math.min(player.hunger, player.saturation + r.saturation);
+    }
     return;
   }
   // D202 官方 Instant Damage（I = 6 / II = 12）：经 survival 钩子走正常伤害链（护甲/死亡）
@@ -59,6 +70,7 @@ export function addEffect(id: string, seconds: number, amp = 0) {
 export function removeEffect(id: string) {
   const i = activeEffects.findIndex(e => e.id === id);
   if (i >= 0) activeEffects.splice(i, 1);
+  if (id === 'healthBoost') player.health = Math.min(player.health, maxHealth()); // 第6波：生命上限回落
   markSaveDirty();
 }
 
@@ -66,6 +78,15 @@ export function clearEffects() {
   activeEffects.length = 0;
   absorption = 0;
   for (const k in tickT) delete tickT[k];
+  player.health = Math.min(player.health, maxHealth()); // 生命提升被清除后钳制当前生命
+}
+
+/** 第6波生命提升（官方 Health Boost）：最大生命 20 + 4×等级；无该效果时 20。
+ *  消费端：heal/再生/提示心数以外的全部回血点统一用本值钳制（HUD 仍绘制 10 颗心 = 20 点，
+ *  超出部分不额外显示——边界见 alignment 第6波行）。 */
+export function maxHealth(): number {
+  const e = activeEffects.find(x => x.id === 'healthBoost');
+  return 20 + (e ? healthBoostBonus(e.amp) : 0);
 }
 
 export function effectRemaining(id: string) {
@@ -99,6 +120,7 @@ export function updateEffects(dt: number) {
       if (e.id === 'absorption') absorption = 0;
       activeEffects.splice(i, 1);
       delete tickT[e.id];
+      if (e.id === 'healthBoost') player.health = Math.min(player.health, maxHealth()); // 上限回落钳制
       markSaveDirty();
       continue;
     }
@@ -120,10 +142,13 @@ export function updateEffects(dt: number) {
       tickT.regeneration = (tickT.regeneration ?? 0) - dt;
       if (tickT.regeneration <= 0) {
         tickT.regeneration = regenInterval(e.amp);
-        if (player.health < 20) player.health = Math.min(20, player.health + 1);
+        const maxHp = maxHealth();
+        if (player.health < maxHp) player.health = Math.min(maxHp, player.health + 1);
       }
     } else if (e.id === 'hunger') {
-      drainFood(hungerDrainPerSecond(e.amp) * dt);
+      // 第17波：饥饿效果走官方 exhaustion 通道（0.005/tick/级 → 每秒 0.1×等级 exhaustion，
+      // 4 点折 1 点饥饿；hungerDrainPerSecond 的“食物点/秒”口径经 ×4 转 exhaustion）
+      addExhaustion(hungerDrainPerSecond(e.amp) * dt * EXHAUSTION_PER_FOOD);
     }
   }
 }

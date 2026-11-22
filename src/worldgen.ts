@@ -4,11 +4,17 @@
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, NETHER_WORLD, END_WORLD, _setFantasyWorld, params } from './config';
 import { AIR, AMETHYST_BLOCK, CHERRY_LEAVES, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_BLOCK, LAPIS_ORE, LAVA, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_BLUE, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
+// 第16波：新结构材料（废弃营地 / 海底废墟 / 古迹废墟 / 试炼密室）
+import {
+  COARSE_DIRT, FIRE_BLOCK, SUSPICIOUS_SAND, SUSPICIOUS_GRAVEL, PRISMARINE_BRICKS, DARK_PRISMARINE,
+  DEEPSLATE_BRICKS, POLISHED_DEEPSLATE, TUFF, COPPER_GRATE_BASE, copperBulbId, GRAVEL, WOOL_WHITE,
+  CUT_COPPER_BASE, CRAFTING_TABLE,
+} from './blocks';
 import { stampGizaCrypt, stampBabelChambers } from './wonder_r27_a';
 import { stampColosseumHypogeum, stampCathedralCrypt, stampPantheonSanctum } from './wonder_r27_b';
 import { mansionCenter, stampMansion } from './wonder_r31_mansion';
 import { altarCenter, stampAltar } from './wonder_r32_altar';
-import { GEN_IDS } from './blocktables';
+import { GEN_IDS, woodId } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
 import type { TopSummary, WorldContext } from './types';
@@ -32,7 +38,10 @@ export function getWorldGenContext(): Readonly<WorldContext> { return WORLD_CONT
 type Biome = 'snow' | 'swamp' | 'jungle' | 'plains' | 'nether' | 'end';
 interface SpawnPoint { x: number; y: number; z: number; ix: number; iz: number; }
 export interface StructureCenter { x: number; z: number; [field: string]: number; }
-export interface VillageCenter extends StructureCenter { n: number; }
+/** 第16波：村庄群系变体（平原/热带草原/针叶林/雪原/草甸；材料族见 stampVillage）。 */
+export type VillageVariant = 'plains' | 'savanna' | 'taiga' | 'snowy' | 'meadow';
+/** variant = 材料族序号（0 平原 / 1 热带草原 / 2 针叶林 / 3 雪原 / 4 草甸；见 VILLAGE_PALETTES 表序）。 */
+export interface VillageCenter extends StructureCenter { n: number; variant: number; }
 export type BlockSetter = (wx: number, wy: number, wz: number, t: number, onlyAir: boolean) => void;
 
 /* —— 青金石矿石生成表（GEN_IDS 索引 41）——
@@ -81,6 +90,68 @@ export function biomeAt(x: number, z: number): Biome {
   return 'plains';
 }
 
+/* —— 第16波：主世界群系体系扩展（在既有 4 基础群系之上叠加 7 个命名子群系）——
+ * 基础 4 群系（biomeAt，wasm 内核语义）保持不动——地形高度/地表/树密度仍由它决定，
+ * 因此 JS/WASM parity 与既有存档零影响；本层只提供「更细的群系身份」，供：
+ *    - 村庄群系变体（villageCenter 的 variant）
+ *    - 生物生成门控 / 地图与 HUD 群系名
+ *    - 群系探索成就
+ *    - extworldgen 植被装饰（针叶林云杉 / 草原金合欢 / 竹林竹 / 草甸花带）
+ * 判定：64 格 hash cell（同 R78 netherBiomeAt / extworldgen.cherryZone 风格，确定性、禁 Math.random）。
+ * 樱花树林沿用既有 cherryZone（96 格 20% 带；本函数与其同源，见下方 CHERRY_SALT）。 */
+export type OverworldBiome =
+  | 'plains' | 'snow' | 'swamp' | 'jungle'
+  | 'meadow' | 'taiga' | 'savanna' | 'badlands' | 'cherry_grove' | 'bamboo_jungle' | 'desert'
+  | 'nether' | 'end';
+const OVERWORLD_BIOME_CELL = 64;
+/** 樱花树林带（extworldgen 的樱花树盖章与群系判定共用；96 格 cell、20% 带）。 */
+const CHERRY_SALT = 0x7ee0 ^ 0xc401;
+export function cherryZone(x: number, z: number): boolean {
+  const cx = Math.floor(x / 96), cz = Math.floor(z / 96);
+  return hash2(cx * 13 + 3, cz * 13 + 7, CHERRY_SALT) < 0.2;
+}
+export function overworldBiomeAt(x: number, z: number): OverworldBiome {
+  const base = biomeAt(x, z);
+  if (base === 'nether' || base === 'end') return base;
+  const h = hash2(Math.floor(x / OVERWORLD_BIOME_CELL) * 17 + 5, Math.floor(z / OVERWORLD_BIOME_CELL) * 17 + 9, SEED ^ 0xb10e);
+  if (base === 'snow') return h < 0.62 ? 'taiga' : 'snow';
+  if (base === 'jungle') return h < 0.3 ? 'bamboo_jungle' : 'jungle';
+  if (base === 'swamp') return 'swamp';
+  if (cherryZone(x, z)) return 'cherry_grove';
+  if (h < 0.2) return 'meadow';
+  if (h < 0.42) return 'savanna';
+  if (h < 0.52) return 'badlands';
+  if (h < 0.6) return 'desert';
+  return 'plains';
+}
+/** 群系名（中文；地图/HUD 用 T 键走 config 的 b* 表，worker 侧不依赖 UI）。 */
+const OVERWORLD_BIOME_NAMES: Record<OverworldBiome, string> = {
+  plains: '平原', snow: '雪原', swamp: '沼泽', jungle: '丛林', meadow: '草甸', taiga: '针叶林',
+  savanna: '热带草原', badlands: '恶地', cherry_grove: '樱花树林', bamboo_jungle: '竹林', desert: '沙漠',
+  nether: '下界', end: '末地',
+};
+/** 群系名 T 键（map/survival_hud 走 T()，中英双语）。 */
+const OVERWORLD_BIOME_KEYS: Record<OverworldBiome, string> = {
+  plains: 'bPlains', snow: 'bSnow', swamp: 'bSwamp', jungle: 'bJungle', meadow: 'bMeadow', taiga: 'bTaiga',
+  savanna: 'bSavanna', badlands: 'bBadlands', cherry_grove: 'bCherryGrove', bamboo_jungle: 'bBambooJungle', desert: 'bDesert',
+  nether: 'bNether', end: 'bEnd',
+};
+export function overworldBiomeNameAt(x: number, z: number): string { return OVERWORLD_BIOME_NAMES[overworldBiomeAt(x, z)]; }
+export function overworldBiomeKeyAt(x: number, z: number): string { return OVERWORLD_BIOME_KEYS[overworldBiomeAt(x, z)]; }
+/** 村庄变体：只有 5 种可建村庄的群体（其余返回 null）。 */
+export function villageVariantOf(b: OverworldBiome): VillageVariant | null {
+  if (b === 'savanna') return 'savanna';
+  if (b === 'taiga') return 'taiga';
+  if (b === 'snow') return 'snowy';
+  if (b === 'meadow') return 'meadow';
+  if (b === 'plains' || b === 'badlands' || b === 'desert' || b === 'cherry_grove') return 'plains';
+  return null;
+}
+/** 村庄材料族序号（与下方 VILLAGE_PALETTES 表序一致；numeric 便于 StructureCenter 索引签名）。 */
+export const VILLAGE_VARIANT_INDEX: Record<VillageVariant, number> = {
+  plains: 0, savanna: 1, taiga: 2, snowy: 3, meadow: 4,
+};
+
 /* —— R78 下界群系（4+1）：绯红森林 / 诡异森林 / 灵魂沙谷 / 玄武岩三角洲 + 默认下界荒地 ——
  * hash2 网格 cell 门控（96 格 cell，extworldgen.cherryZone 同风格；禁 Math.random；与 wasm
  * 内核群系完全解耦——只在 NETHER 分支消费，自然世界 parity 不受影响）。
@@ -106,6 +177,9 @@ const NETHER_BIOME_NAMES: Record<NetherBiome, string> = {
 };
 export function netherBiomeNameAt(x: number, z: number): string { return NETHER_BIOME_NAMES[netherBiomeAt(x, z)]; }
 
+/* 第12波：外岛 cell 尺寸必须在 heightAt 首次求值（模块级 SPAWN=computeSpawn()）之前初始化，
+ * 否则末地会话的早调用会命中 TDZ（heightAt ≥200 分支读 END_OUTER_CELL）。 */
+const END_OUTER_CELL = 192;
 export function heightAt(x: number, z: number): number {
   const W = getW();
   // 下界不走 wasm 内核高度（rust 无下界语义；worker 侧 NETHER_WORLD 恒 false 不受影响）。
@@ -127,7 +201,9 @@ export function heightAt(x: number, z: number): number {
   // 边界：掉出岛外坠入虚空无死亡平面（void kill 不在白名单文件）——出口 PORTAL_GATE 竖在中心。
   if (END_WORLD) {
     const d = Math.hypot(x, z);
-    if (d >= 120) return 0;
+    // 第12波：主岛 120 内维持 R52 口径；120..200 为虚空隔离带；≥200 走外岛 cell 高度
+    // （endOuterIslandHeight；主岛心距 ≥260 + 半径 ≤44 → 外岛边缘 ≥216，与隔离带不重叠）。
+    if (d >= 120) return d < 200 ? 0 : endOuterIslandHeight(x, z);
     const edge = d <= 70 ? 0 : (d - 70) / 50; // 70..120 → 0..1 渐降边缘
     const n = fbm(x * 0.02 + 5325, z * 0.02 - 5325, 2, SEED ^ 0xe3d5) * 2.2 * (1 - edge);
     const h = 64 - edge * edge * 60 + n;
@@ -175,6 +251,11 @@ export function treeAt(x: number, z: number): number {
 
 /* —— 出生点（worker 安全：worldgen 不再依赖 player 模块）—— */
 function computeSpawn(): SpawnPoint {
+  // 末地固定主岛出生（外岛扫描无意义，且避免出生点落在远处群岛）
+  if (END_WORLD) {
+    const h = heightAt(8, 8);
+    return { x: 8.5, z: 8.5, y: h + 1, ix: 8, iz: 8 };
+  }
   for (let r = 0; r < 200; r += 4) {
     for (let a = 0; a < 12; a++) {
       const x = Math.floor(Math.cos(a / 12 * 6.283) * r) + 8;
@@ -201,8 +282,8 @@ export function computeTops(c: TopSummary) {
   if (!data) throw new Error('computeTops requires chunk data');
   c.maxY = 0;
   if (!c.tops || !c.topType || !c.bots || !c.botType) {
-    c.tops = new Int16Array(256); c.topType = new Uint8Array(256);
-    c.bots = new Int16Array(256); c.botType = new Uint8Array(256);
+    c.tops = new Int16Array(256); c.topType = new Uint16Array(256);
+    c.bots = new Int16Array(256); c.botType = new Uint16Array(256);
   } else { c.tops.fill(0); c.topType.fill(0); c.bots.fill(0); c.botType.fill(0); }
   const tops = c.tops;
   const topType = c.topType;
@@ -235,13 +316,17 @@ export function villageCenter(rx: number, rz: number): VillageCenter | null {
   const spacing = FANTASY_WORLD ? 160 : 128;
   const vx = rx * spacing + 16 + ((r * 9973) | 0) % (spacing - 32);
   const vz = rz * spacing + 16 + ((r * 7919) | 0) % (spacing - 32);
-  if (biomeAt(vx, vz) !== 'plains') return null;
+  // 第16波：奇观世界保持旧的「平原限定」逐位行为（parity 基线）；自然世界按子群系变体。
+  const variant: VillageVariant | null = FANTASY_WORLD
+    ? (biomeAt(vx, vz) === 'plains' ? 'plains' : null)
+    : villageVariantOf(overworldBiomeAt(vx, vz));
+  if (!variant) return null;
   const h0 = heightAt(vx, vz);
   if (h0 <= SEA + 2) return null;
   for (const [dx, dz] of [[9, 0], [-9, 0], [0, 9], [0, -9], [7, 7], [-7, -7], [8, -8], [-8, 8]]) {
     if (Math.abs(heightAt(vx + dx, vz + dz) - h0) > 3) return null;
   }
-  return { x: vx, z: vz, h: h0, n: 6 + ((r * 13131) | 0) % 4 };
+  return { x: vx, z: vz, h: h0, n: 6 + ((r * 13131) | 0) % 4, variant: VILLAGE_VARIANT_INDEX[variant] };
 }
 export function villageNear(x: number, z: number): VillageCenter | null {
   const spacing = FANTASY_WORLD ? 160 : 128;
@@ -265,22 +350,35 @@ export function villageSmithyCenter(v: VillageCenter): { x: number; z: number; h
   }
   return null;
 }
-function stampHouse(set: BlockSetter, bx: number, bh: number, bz: number): void {
+/* —— 第16波：村庄材料族（平原默认 = 旧版逐块行为；变体只换墙/柱/顶/窗材料）—— */
+interface VillagePalette { wall: number; post: number; base: number; roof: number; window: number }
+const VILLAGE_PALETTES: Record<VillageVariant, VillagePalette> = {
+  plains: { wall: PLANKS, post: LOG, base: COBBLE, roof: PLANKS, window: GLASS },
+  meadow: { wall: PLANKS, post: LOG, base: COBBLE, roof: PLANKS, window: GLASS },
+  savanna: { wall: woodId(3, 2), post: woodId(3, 0), base: COBBLE, roof: woodId(3, 2), window: GLASS }, // 金合欢
+  taiga: { wall: woodId(0, 2), post: woodId(0, 0), base: COBBLE, roof: woodId(0, 2), window: GLASS },   // 云杉
+  snowy: { wall: woodId(0, 2), post: woodId(0, 0), base: COBBLE, roof: SNOW, window: ICE },             // 雪原（云杉 + 雪顶/冰窗）
+};
+/** variant 序号 → 材料族（表序 = VILLAGE_VARIANT_INDEX）。 */
+const VILLAGE_PALETTE_LIST: readonly VillagePalette[] = [
+  VILLAGE_PALETTES.plains, VILLAGE_PALETTES.savanna, VILLAGE_PALETTES.taiga, VILLAGE_PALETTES.snowy, VILLAGE_PALETTES.meadow,
+];
+function stampHouse(set: BlockSetter, bx: number, bh: number, bz: number, pal: VillagePalette = VILLAGE_PALETTES.plains): void {
   const w = 2;
   for (let dx = -w; dx <= w; dx++) for (let dz = -w; dz <= w; dz++) {
     for (let dy = 1; dy <= 4; dy++) set(bx + dx, bh + dy, bz + dz, AIR, false); // 清空
-    set(bx + dx, bh, bz + dz, COBBLE, false);                                  // 地板
-    for (let dy = 1; dy <= 2; dy++) set(bx + dx, bh - dy, bz + dz, COBBLE, false); // 地基
+    set(bx + dx, bh, bz + dz, pal.base, false);                                  // 地板
+    for (let dy = 1; dy <= 2; dy++) set(bx + dx, bh - dy, bz + dz, pal.base, false); // 地基
   }
   for (let dy = 1; dy <= 3; dy++) for (let dx = -w; dx <= w; dx++) for (let dz = -w; dz <= w; dz++) {
     if (Math.abs(dx) !== w && Math.abs(dz) !== w) continue;
-    set(bx + dx, bh + dy, bz + dz, PLANKS, false);
+    set(bx + dx, bh + dy, bz + dz, pal.wall, false);
   }
-  for (const [dx, dz] of [[-w, -w], [w, -w], [-w, w], [w, w]]) for (let dy = 1; dy <= 4; dy++) set(bx + dx, bh + dy, bz + dz, LOG, false);
+  for (const [dx, dz] of [[-w, -w], [w, -w], [-w, w], [w, w]]) for (let dy = 1; dy <= 4; dy++) set(bx + dx, bh + dy, bz + dz, pal.post, false);
   set(bx, bh + 1, bz + w, AIR, false); set(bx, bh + 2, bz + w, AIR, false); // 门
-  set(bx - w, bh + 2, bz, GLASS, false); set(bx + w, bh + 2, bz, GLASS, false); set(bx, bh + 2, bz - w, GLASS, false); // 窗
-  for (let dx = -w; dx <= w; dx++) for (let dz = -w; dz <= w; dz++) set(bx + dx, bh + 4, bz + dz, PLANKS, false);
-  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) set(bx + dx, bh + 5, bz + dz, PLANKS, false);
+  set(bx - w, bh + 2, bz, pal.window, false); set(bx + w, bh + 2, bz, pal.window, false); set(bx, bh + 2, bz - w, pal.window, false); // 窗
+  for (let dx = -w; dx <= w; dx++) for (let dz = -w; dz <= w; dz++) set(bx + dx, bh + 4, bz + dz, pal.roof, false);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) set(bx + dx, bh + 5, bz + dz, pal.roof, false);
   set(bx - 1, bh + 1, bz - 1, CANDLE, false); // 室内蜡烛
   set(bx + 1, bh + 1, bz - 1, CHEST, false);  // 宝箱
   set(bx, bh + 1, bz - 1, BOOKSHELF, false);  // 书架
@@ -303,23 +401,23 @@ function stampFarm(set: BlockSetter, bx: number, fh: number, bz: number): void {
  *    室内熔炉 + 战利品宝箱。官方的熔岩坑与铁砧不作：熔岩有静态水流/蔓延风险，铁砧
  *    属交互方块不进世界生成盖章（边界）。宝箱战利品按坐标通用填充（chest.ts
  *    getChest 首次访问走 genLoot），无需按结构类型扩展。 —— */
-function stampSmithy(set: BlockSetter, bx: number, bh: number, bz: number): void {
+function stampSmithy(set: BlockSetter, bx: number, bh: number, bz: number, pal: VillagePalette = VILLAGE_PALETTES.plains): void {
   for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
     for (let dy = 1; dy <= 4; dy++) set(bx + dx, bh + dy, bz + dz, AIR, false); // 清空
-    set(bx + dx, bh, bz + dz, COBBLE, false);                                   // 地板
-    for (let dy = 1; dy <= 2; dy++) set(bx + dx, bh - dy, bz + dz, COBBLE, false); // 地基
+    set(bx + dx, bh, bz + dz, pal.base, false);                                   // 地板
+    for (let dy = 1; dy <= 2; dy++) set(bx + dx, bh - dy, bz + dz, pal.base, false); // 地基
   }
   for (let dy = 1; dy <= 3; dy++) for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
     if (Math.abs(dx) !== 2 && Math.abs(dz) !== 2) continue;
-    set(bx + dx, bh + dy, bz + dz, PLANKS, false);
+    set(bx + dx, bh + dy, bz + dz, pal.wall, false);
   }
-  for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) for (let dy = 1; dy <= 4; dy++) set(bx + dx, bh + dy, bz + dz, LOG, false);
+  for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) for (let dy = 1; dy <= 4; dy++) set(bx + dx, bh + dy, bz + dz, pal.post, false);
   set(bx, bh + 1, bz + 2, AIR, false); set(bx, bh + 2, bz + 2, AIR, false); // 门（南侧）
-  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) set(bx + dx, bh + 4, bz + dz, PLANKS, false); // 平顶
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) set(bx + dx, bh + 4, bz + dz, pal.roof, false); // 平顶
   set(bx - 1, bh + 1, bz - 1, FURNACE, false); // 熔炉
   set(bx + 1, bh + 1, bz - 1, CHEST, false);   // 战利品宝箱
 }
-function stampVillage(data: Uint8Array, cx: number, cz: number, v: VillageCenter): void {
+function stampVillage(data: Uint16Array, cx: number, cz: number, v: VillageCenter): void {
   // 太远则跳过（建筑/农田最大半径约 20）
   if (v.x < cx * 16 - 24 || v.x > cx * 16 + 40 || v.z < cz * 16 - 24 || v.z > cz * 16 + 40) return;
   const set: BlockSetter = (wx, wy, wz, t, onlyAir) => {
@@ -329,17 +427,18 @@ function stampVillage(data: Uint8Array, cx: number, cz: number, v: VillageCenter
     data[i] = t;
   };
   const wh = v.h;
+  const pal = VILLAGE_PALETTE_LIST[v.variant] ?? VILLAGE_PALETTES.plains;
   // 中央水井
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-    set(v.x + dx, wh, v.z + dz, COBBLE, false);
-    set(v.x + dx, wh - 1, v.z + dz, COBBLE, false);
+    set(v.x + dx, wh, v.z + dz, pal.base, false);
+    set(v.x + dx, wh - 1, v.z + dz, pal.base, false);
   }
   set(v.x, wh, v.z, WATER, false); set(v.x, wh - 1, v.z, WATER, false);
   for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    set(v.x + dx, wh + 1, v.z + dz, LOG, true);
-    set(v.x + dx, wh + 2, v.z + dz, LOG, true);
+    set(v.x + dx, wh + 1, v.z + dz, pal.post, true);
+    set(v.x + dx, wh + 2, v.z + dz, pal.post, true);
   }
-  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) set(v.x + dx, wh + 3, v.z + dz, PLANKS, true);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) set(v.x + dx, wh + 3, v.z + dz, pal.roof, true);
   // 村庄路灯（木柱 + 荧石）
   for (const [lx, lz] of [[-6, 0], [6, 0], [0, -6], [0, 6]]) {
     for (let dy = 1; dy <= 3; dy++) set(v.x + lx, wh + dy, v.z + lz, LOG, true);
@@ -352,7 +451,7 @@ function stampVillage(data: Uint8Array, cx: number, cz: number, v: VillageCenter
     const bx = Math.round(v.x + Math.cos(a) * dist), bz = Math.round(v.z + Math.sin(a) * dist);
     const bh = heightAt(bx, bz);
     if (bh <= SEA + 1) continue;
-    stampHouse(set, bx, bh, bz);
+    stampHouse(set, bx, bh, bz, pal);
   }
   // 农田
   const fx = v.x + Math.round(Math.cos(1.1) * 13), fz = v.z + Math.round(Math.sin(1.1) * 13);
@@ -361,21 +460,21 @@ function stampVillage(data: Uint8Array, cx: number, cz: number, v: VillageCenter
   const twx = v.x + Math.round(Math.cos(2.6) * 10), twz = v.z + Math.round(Math.sin(2.6) * 10);
   const twb = heightAt(twx, twz);
   const towerH = 9;
-  for (let dy = 0; dy <= towerH; dy++) for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) set(twx + dx, twb + dy, twz + dz, COBBLE, false);
+  for (let dy = 0; dy <= towerH; dy++) for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) set(twx + dx, twb + dy, twz + dz, pal.base, false);
   for (let k = 1; k <= towerH; k++) {
     const a = k * 0.9;
-    set(twx + Math.round(Math.cos(a) * 2.6), twb + k, twz + Math.round(Math.sin(a) * 2.6), COBBLE, false);
+    set(twx + Math.round(Math.cos(a) * 2.6), twb + k, twz + Math.round(Math.sin(a) * 2.6), pal.base, false);
   }
   for (let dx = -1; dx <= 2; dx++) for (let dz = -1; dz <= 2; dz++) {
-    set(twx + dx, twb + towerH + 1, twz + dz, PLANKS, false);
+    set(twx + dx, twb + towerH + 1, twz + dz, pal.roof, false);
     const edge = dx === -1 || dx === 2 || dz === -1 || dz === 2;
     const corner = (dx === -1 || dx === 2) && (dz === -1 || dz === 2);
-    if (edge) set(twx + dx, twb + towerH + 2, twz + dz, corner ? GLOWSTONE : GLASS, false);
+    if (edge) set(twx + dx, twb + towerH + 2, twz + dz, corner ? GLOWSTONE : pal.window, false);
   }
   // 铁匠铺（官方村庄固定组成；放在房屋/农田/瞭望塔之后盖章——与既有建筑重叠时小屋后到先赢，
   // 且不会被房屋的清场 AIR 打穿）
   const sm = villageSmithyCenter(v);
-  if (sm) stampSmithy(set, sm.x, sm.h, sm.z);
+  if (sm) stampSmithy(set, sm.x, sm.h, sm.z, pal);
 }
 /* —— 文明遗迹：荒废遗迹（老）/ 天空之城（未来，含天梯）/ 地下遗迹 —— */
 export function ruinCenter(rx: number, rz: number): StructureCenter | null {
@@ -406,7 +505,7 @@ export function dungeonCenter(rx: number, rz: number): StructureCenter | null {
   if (heightAt(x, z) <= SEA + 3) return null;
   return { x, z, y: 10 + ((r * 991) | 0) % 7 };
 }
-export function makeSet(data: Uint8Array, cx: number, cz: number): BlockSetter {
+export function makeSet(data: Uint16Array, cx: number, cz: number): BlockSetter {
   return (wx, wy, wz, t, onlyAir) => {
     if (((wx >> 4) !== cx) || ((wz >> 4) !== cz) || wy < 0 || wy >= H) return;
     const i = bidx(wx & 15, wy, wz & 15);
@@ -414,7 +513,7 @@ export function makeSet(data: Uint8Array, cx: number, cz: number): BlockSetter {
     data[i] = t;
   };
 }
-function stampRuins(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampRuins(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   // 断壁残垣 17x17（高度随机 = 风化残破）
   for (let dx = -8; dx <= 8; dx++) for (let dz = -8; dz <= 8; dz++) {
@@ -436,7 +535,7 @@ function stampRuins(data: Uint8Array, cx: number, cz: number, s: StructureCenter
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) set(s.x + dx, s.h + 1, s.z + dz, STONE_BRICKS, false);
   if (hash2(s.x, s.z, SEED ^ 0x74) < 0.6) set(s.x, s.h + 2, s.z, CHEST, false);
 }
-function stampSky(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampSky(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const iy = s.iy;
   // 八角平台：削去方形四角，远看有明确轮廓而不是一张悬空方片。
@@ -480,7 +579,7 @@ function stampSky(data: Uint8Array, cx: number, cz: number, s: StructureCenter):
   for (let dy = s.gy + 1; dy < iy; dy++) set(wfx, dy, wfz, WATER, false);
   set(wfx, s.gy, wfz, GLOWSTONE, false);
 }
-function stampDungeon(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampDungeon(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const y0 = s.y;
   for (let dx = -6; dx <= 6; dx++) for (let dz = -6; dz <= 6; dz++) for (let dy = 0; dy <= 6; dy++) {
@@ -513,7 +612,7 @@ export function mineshaftCenter(rx: number, rz: number): StructureCenter | null 
   const y = 14 + ((hash2(x, z, SEED ^ 0x6d1f) * 10) | 0); // 地下 14–23 层（石层内，与红石矿同带）
   return { x, z, y };
 }
-function stampMineshaft(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampMineshaft(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const y0 = s.y;
   for (let d = -22; d <= 22; d++) {
@@ -567,7 +666,7 @@ export function witchHutCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h };
 }
-function stampWitchHut(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampWitchHut(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const y0 = s.h + 1; // 架高 1 格（官方沼泽小屋立于木桩上）
   // 四角木桩入地
@@ -600,7 +699,7 @@ export function strongholdCenter(rx: number, rz: number): StructureCenter | null
   const y = 16 + ((hash2(x, z, SEED ^ 0x57eb) * 14) | 0); // 地下 16–29 层
   return { x, z, y };
 }
-function stampStronghold(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampStronghold(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const y0 = s.y;
   const stoneBrick = (x: number, y: number, z: number) => set(x, y, z, STONE_BRICKS, false);
@@ -646,7 +745,7 @@ export function monumentCenter(rx: number, rz: number): StructureCenter | null {
   if (Math.abs(heightAt(x + 12, z) - h) > 4 || Math.abs(heightAt(x - 12, z) - h) > 4) return null;
   return { x, z, h };
 }
-function stampMonument(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampMonument(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const y0 = s.h;
   // 三层收分台基：21×21 → 13×13 → 7×7（每层高 4），墙石英/石砖相间、内部镂空
@@ -687,7 +786,7 @@ export function ruinedPortalCenter(rx: number, rz: number): StructureCenter | nu
   if (h <= SEA) return null;
   return { x, z, h };
 }
-function stampRuinedPortal(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampRuinedPortal(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const y0 = s.h;
   // 残缺 4×5 黑曜石框（垂直面于 x 轴向）：按哈希保留 55-75% 的框格
@@ -707,6 +806,50 @@ function stampRuinedPortal(data: Uint8Array, cx: number, cz: number, s: Structur
   set(s.x - 1, y0 + 1, s.z - 1, COBWEB, true);
   set(s.x + 2, y0 + 1, s.z + 2, COBWEB, true);
 }
+/* —— R83 下界要塞 / 堡垒遗迹 / 下界化石布局中心（纯函数；仅 NETHER_WORLD 会话产出）——
+ * 与村庄族同构：cell 格距 + hash2 门控 + 平台地形检查，跨区块无缝（规则只依赖世界坐标）。
+ * 结构主体由 extworldgen 逐格盖章（主世界 parity 零影响）。 */
+export function fortressCenter(rx: number, rz: number): StructureCenter | null {
+  if (!NETHER_WORLD) return null;
+  const r = hash2(rx * 37 + 13, rz * 37 + 19, SEED ^ 0x83f1);
+  if (r > 0.34) return null;
+  const x = rx * 160 + 20 + ((r * 7919) | 0) % 120;
+  const z = rz * 160 + 20 + ((hash2(x, rz, SEED ^ 0x83f2) * 7919) | 0) % 120;
+  const h = heightAt(x, z);
+  if (h <= SEA - 2) return null; // 熔岩海不建（桥面会悬在岩浆上方但柱基不可见——项目口径跳过）
+  for (const [dx, dz] of [[12, 0], [-12, 0], [0, 12], [0, -12]] as const) {
+    if (Math.abs(heightAt(x + dx, z + dz) - h) > 8) return null;
+  }
+  return { x, z, h };
+}
+export function bastionCenter(rx: number, rz: number): StructureCenter | null {
+  if (!NETHER_WORLD) return null;
+  const r = hash2(rx * 41 + 7, rz * 41 + 23, SEED ^ 0x83b1);
+  if (r > 0.30) return null;
+  const x = rx * 192 + 24 + ((r * 8191) | 0) % 144;
+  const z = rz * 192 + 24 + ((hash2(x, rz, SEED ^ 0x83b2) * 8191) | 0) % 144;
+  const h = heightAt(x, z);
+  if (h <= SEA + 2) return null; // 堡垒遗迹建在较平坦的岩台
+  for (const [dx, dz] of [[10, 0], [-10, 0], [0, 10], [0, -10]] as const) {
+    if (Math.abs(heightAt(x + dx, z + dz) - h) > 6) return null;
+  }
+  return { x, z, h };
+}
+/** 下界化石：埋在灵魂沙谷/荒地地下 4-8 格的骨块肋架（官方 Nether Fossil 的项目近似）。 */
+export interface NetherFossilSite extends StructureCenter { rot: number }
+export function netherFossilSite(rx: number, rz: number): NetherFossilSite | null {
+  if (!NETHER_WORLD) return null;
+  const r = hash2(rx * 53 + 29, rz * 53 + 31, SEED ^ 0x83f5);
+  if (r > 0.30) return null;
+  const x = rx * 96 + 12 + ((r * 5527) | 0) % 72;
+  const z = rz * 96 + 12 + ((hash2(x, rz, SEED ^ 0x83f6) * 5527) | 0) % 72;
+  const bio = netherBiomeAt(x, z);
+  if (bio !== 'soul_sand_valley' && bio !== 'nether_wasteland') return null;
+  const h = heightAt(x, z);
+  if (h <= SEA || h < 12) return null;
+  const rot = hash2(x, z, SEED ^ 0x83f7) < 0.5 ? 0 : 1;
+  return { x, z, h, rot };
+}
 /* —— 金字塔（宏伟古代建筑，内藏隐藏宝室）—— */
 export function pyramidCenter(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
@@ -719,7 +862,7 @@ export function pyramidCenter(rx: number, rz: number): StructureCenter | null {
   if (Math.abs(heightAt(x + 29, z) - h) > 6 || Math.abs(heightAt(x - 29, z) - h) > 6) return null;
   return { x, z, h };
 }
-function stampPyramid(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampPyramid(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   for (let dx = -29; dx <= 29; dx++) for (let dz = -29; dz <= 29; dz++) for (let dy = 1; dy <= 30; dy++) set(s.x + dx, s.h + dy, s.z + dz, AIR, false);
   for (let li = 0; li < 29; li++) {
@@ -755,7 +898,7 @@ export function circleCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA + 3) return null;
   return { x, z, h };
 }
-function stampCircle(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampCircle(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   for (let k = 0; k < 16; k++) {
     const a = k / 16 * Math.PI * 2;
@@ -785,7 +928,7 @@ export function wizardCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA + 2) return null;
   return { x, z, h };
 }
-function stampWizard(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampWizard(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const th = 50;
   for (let dy = 1; dy <= th; dy++) for (let dx = 0; dx <= 2; dx++) for (let dz = 0; dz <= 2; dz++) {
@@ -834,7 +977,7 @@ export function desertTempleCenter(rx: number, rz: number): StructureCenter | nu
   if (biomeAt(x, z) !== 'plains') return null;
   return { x, z, h };
 }
-function stampDesertTemple(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampDesertTemple(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   // 清场 + 半埋金字塔殿体（底 21x21，五层收分）
   for (let dx = -10; dx <= 10; dx++) for (let dz = -10; dz <= 10; dz++) for (let dy = 1; dy <= 8; dy++) set(s.x + dx, s.h + dy, s.z + dz, AIR, false);
@@ -871,7 +1014,7 @@ export function jungleTempleCenter(rx: number, rz: number): StructureCenter | nu
   if (biomeAt(x, z) !== 'jungle') return null;
   return { x, z, h };
 }
-function stampJungleTemple(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampJungleTemple(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const stone = (wx: number, wy: number, wz: number): number => hash2(wx * 3 + wy * 7, wz * 5, SEED ^ 0x7e18) < 0.45 ? MOSS_COBBLE : COBBLE; // 苔石风化混铺
   // 清场 + 地板 + 1 层地基（嵌入地表，吸收平整度余差）
@@ -916,7 +1059,7 @@ export function iglooCenter(rx: number, rz: number): StructureCenter | null {
   if (biomeAt(x, z) !== 'snow') return null;
   return { x, z, h };
 }
-function stampIgloo(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampIgloo(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   // 清场
   for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) for (let dy = 1; dy <= 5; dy++) set(s.x + dx, s.h + dy, s.z + dz, AIR, false);
@@ -959,7 +1102,7 @@ export function outpostCenter(rx: number, rz: number): StructureCenter | null {
   if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 220) return null; // 不落在出生点保护区（塔高 12，比巨物低但同样遮挡视线）
   return { x, z, h };
 }
-function stampOutpost(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampOutpost(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   // 清场
   for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) for (let dy = 1; dy <= 12; dy++) set(s.x + dx, s.h + dy, s.z + dz, AIR, false);
@@ -999,7 +1142,7 @@ export function wreckCenter(rx: number, rz: number): StructureCenter | null {
   if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 220) return null;
   return { x, z, h };
 }
-function stampWreck(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampWreck(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const weathered = (wx: number, wy: number, wz: number): boolean => hash2(wx * 7 + wy * 13, wz * 11, SEED ^ 0x3ea8) < 0.42; // 42% 缺失 = 风化残破
   // 龙骨（dy0 中轴 9 格）+ 两侧肋骨（dy1，±2 偏移）+ 艏艉收分
@@ -1013,6 +1156,224 @@ function stampWreck(data: Uint8Array, cx: number, cz: number, s: StructureCenter
   // 断桅（1x3 原木）+ 战利品宝箱（船腹）
   for (let dy = 1; dy <= 3; dy++) if (!weathered(s.x, dy, s.z)) set(s.x, s.h + dy, s.z, LOG, false);
   set(s.x + 1, s.h + 1, s.z, CHEST, false);
+}
+
+/* ============================================================
+   第16波：探索结构四类（废弃营地 / 海底废墟 / 古迹废墟 / 试炼密室）
+   —— 全部自然世界限定（!FANTASY_WORLD）；奇观世界返回 null，parity 指纹零漂移。
+============================================================ */
+
+/* —— 废弃营地（Abandoned Camp）：小片空地 + 两顶羊毛帐篷 + 篝火 + 工作台/熔炉 + 宝箱 ——
+ * 官方无同名结构，本项目按「探险队宿营地」口径新增（任务书条目「废弃营地」）。
+ * 生成于平原/草甸/热带草原/针叶林/恶地/樱花树林/沙漠的平坦陆地；cell 112。 */
+export function campCenter(rx: number, rz: number): StructureCenter | null {
+  if (FANTASY_WORLD) return null;
+  const r = hash2(rx * 157 + 61, rz * 157 + 67, SEED ^ 0xca6b);
+  if (r > 0.5) return null;
+  const x = rx * 112 + 14 + ((r * 5003) | 0) % 84;
+  const z = rz * 112 + 14 + ((hash2(x, rz, SEED ^ 0xca6c) * 5003) | 0) % 84;
+  const h = heightAt(x, z);
+  if (h <= SEA + 2) return null;
+  const bio = overworldBiomeAt(x, z);
+  if (!(bio === 'plains' || bio === 'meadow' || bio === 'savanna' || bio === 'taiga'
+    || bio === 'badlands' || bio === 'cherry_grove' || bio === 'desert')) return null;
+  for (const [dx, dz] of [[5, 0], [-5, 0], [0, 5], [0, -5]] as const) {
+    if (Math.abs(heightAt(x + dx, z + dz) - h) > 3) return null;
+  }
+  return { x, z, h };
+}
+function stampCamp(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const y = s.h;
+  // 营地空地：粗泥土 + 散落沙砾
+  for (let dx = -6; dx <= 6; dx++) for (let dz = -6; dz <= 6; dz++) {
+    if (dx * dx + dz * dz > 40) continue;
+    for (let dy = 1; dy <= 4; dy++) set(s.x + dx, y + dy, s.z + dz, AIR, false);
+    const pad = hash2(s.x + dx * 3, s.z + dz * 5, SEED ^ 0xca6d);
+    set(s.x + dx, y, s.z + dz, pad < 0.2 ? GRAVEL : COARSE_DIRT, false);
+  }
+  // 两顶帐篷（wool 顶 + 原木角柱 + 开口）
+  for (let t = 0; t < 2; t++) {
+    const ox = s.x + (t === 0 ? -3 : 3), oz = s.z + (t === 0 ? -2 : 3);
+    const wool = t === 0 ? WOOL_RED : WOOL_WHITE;
+    for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]] as const) {
+      for (let dy = 1; dy <= 2; dy++) set(ox + dx, y + dy, oz + dz, LOG, false);
+    }
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) set(ox + dx, y + 3, oz + dz, wool, false);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -2; dz <= 2; dz++) if (Math.abs(dx) === 1 || Math.abs(dz) === 2) set(ox + dx, y + 1, oz + dz, wool, false);
+    set(ox, y + 1, oz + 2, AIR, false); // 帐篷开口
+  }
+  // 篝火：原木基座 + 火焰（火焰走数据区主通道，亮度 15）
+  set(s.x, y, s.z, LOG, false);
+  set(s.x + 1, y, s.z, LOG, false);
+  set(s.x, y, s.z + 1, LOG, false);
+  set(s.x, y + 1, s.z, FIRE_BLOCK, false);
+  // 营地设施 + 战利品
+  set(s.x - 1, y + 1, s.z, CRAFTING_TABLE, false);
+  set(s.x + 1, y + 1, s.z + 1, FURNACE, false);
+  set(s.x + 2, y + 1, s.z - 2, CHEST, false);
+  set(s.x - 4, y + 1, s.z + 2, COBWEB, true);
+  set(s.x + 4, y + 1, s.z - 3, COBWEB, true);
+}
+
+/* —— 海底废墟（Ocean Ruins）：水下断墙 + 海晶石砖/暗海晶石 + 可疑的沙 + 宝箱 ——
+ * 官方 /w/Ocean_Ruins：海底砖石废墟群；本项目取单点 17×17 断壁近似，浅海/深海均可（海床低于海面 3-16 格）。 */
+export function oceanRuinCenter(rx: number, rz: number): StructureCenter | null {
+  if (FANTASY_WORLD) return null;
+  const r = hash2(rx * 163 + 71, rz * 163 + 73, SEED ^ 0x0ce4);
+  if (r > 0.62) return null;
+  const x = rx * 112 + 12 + ((r * 5417) | 0) % 88;
+  const z = rz * 112 + 12 + ((hash2(x, rz, SEED ^ 0x0ce5) * 5417) | 0) % 88;
+  const h = heightAt(x, z);
+  if (h > SEA - 3 || h < SEA - 16) return null; // 水下 3-16 格
+  if (Math.abs(heightAt(x + 7, z) - h) > 5 || Math.abs(heightAt(x, z + 7) - h) > 5) return null;
+  return { x, z, h };
+}
+function stampOceanRuin(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const y = s.h;
+  for (let dx = -8; dx <= 8; dx++) for (let dz = -8; dz <= 8; dz++) {
+    const d = Math.hypot(dx, dz);
+    if (d > 8) continue;
+    const edge = d > 6.2;
+    const keep = hash2(s.x + dx * 5, s.z + dz * 7, SEED ^ 0x0ce6) < 0.62;
+    if (edge && keep) {
+      const wallH = 1 + ((hash2(s.x + dx, s.z + dz, SEED ^ 0x0ce7) * 3) | 0);
+      for (let dy = 1; dy <= wallH; dy++) set(s.x + dx, y + dy, s.z + dz, (dx + dz + dy) % 5 === 0 ? DARK_PRISMARINE : PRISMARINE_BRICKS, false);
+    } else if (d < 5 && hash2(s.x + dx, s.z + dz, SEED ^ 0x0ce8) < 0.18) {
+      set(s.x + dx, y, s.z + dz, PRISMARINE_BRICKS, false); // 散落砖石地面
+    }
+  }
+  // 中央断柱 + 可疑的沙（考古入口）+ 宝箱
+  set(s.x, y + 1, s.z, DARK_PRISMARINE, false);
+  set(s.x, y + 2, s.z, DARK_PRISMARINE, false);
+  set(s.x - 2, y, s.z + 1, SUSPICIOUS_SAND, false);
+  set(s.x + 2, y, s.z - 2, SUSPICIOUS_SAND, false);
+  set(s.x + 3, y + 1, s.z + 3, CHEST, false);
+}
+
+/* —— 古迹废墟（Trail Ruins）：半埋的砖石地基 + 地下小室 + 可疑的沙砾（考古主场地）——
+ * 官方 /w/Trail_Ruins：多段埋藏塔基；本项目取 15×15 地基 + 7×7 地下宝室。 */
+export function trailRuinsCenter(rx: number, rz: number): StructureCenter | null {
+  if (FANTASY_WORLD) return null;
+  const r = hash2(rx * 167 + 79, rz * 167 + 83, SEED ^ 0x7a11);
+  if (r > 0.55) return null;
+  const x = rx * 160 + 16 + ((r * 6113) | 0) % 128;
+  const z = rz * 160 + 16 + ((hash2(x, rz, SEED ^ 0x7a12) * 6113) | 0) % 128;
+  const h = heightAt(x, z);
+  if (h <= SEA + 3) return null;
+  const bio = overworldBiomeAt(x, z);
+  if (bio === 'snow' || bio === 'nether' || bio === 'end') return null;
+  for (const [dx, dz] of [[7, 0], [-7, 0], [0, 7], [0, -7]] as const) {
+    if (Math.abs(heightAt(x + dx, z + dz) - h) > 4) return null;
+  }
+  return { x, z, h };
+}
+function stampTrailRuins(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const y = s.h;
+  // 地表：粗泥土/沙砾基底 + 断续矮墙（砖石/圆石），墙内夹可疑沙砾
+  for (let dx = -7; dx <= 7; dx++) for (let dz = -7; dz <= 7; dz++) {
+    if (Math.abs(dx) > 6 && Math.abs(dz) > 6) continue;
+    const r = hash2(s.x + dx * 3, s.z + dz * 5, SEED ^ 0x7a13);
+    if (r < 0.35) set(s.x + dx, y, s.z + dz, COARSE_DIRT, false);
+    else if (r < 0.5) set(s.x + dx, y, s.z + dz, GRAVEL, false);
+    if (r < 0.12) set(s.x + dx, y, s.z + dz, SUSPICIOUS_GRAVEL, false); // 地表考古点
+    const wall = (Math.abs(dx) === 6 || Math.abs(dz) === 6) && hash2(dx * 11 + s.x, dz * 13 + s.z, SEED ^ 0x7a14) < 0.55;
+    if (wall) {
+      const wallH = 1 + ((hash2(s.x + dx, s.z + dz, SEED ^ 0x7a15) * 3) | 0);
+      for (let dy = 1; dy <= wallH; dy++) set(s.x + dx, y + dy, s.z + dz, dy === 1 ? BRICKS : COBBLE, false);
+      if (hash2(s.x + dx * 7, s.z + dz, SEED ^ 0x7a16) < 0.3) set(s.x + dx, y + 1, s.z + dz, SUSPICIOUS_GRAVEL, false);
+    }
+  }
+  // 地下宝室（h-1..h-3 空气，h-4 底板；四壁砖石，两张宝箱 + 可疑沙砾）
+  for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
+    for (let dy = -3; dy <= -1; dy++) set(s.x + dx, y + dy, s.z + dz, AIR, false);
+    set(s.x + dx, y - 4, s.z + dz, BRICKS, false);
+    const edge = Math.abs(dx) === 3 || Math.abs(dz) === 3;
+    if (edge) for (let dy = -3; dy <= -1; dy++) set(s.x + dx, y + dy, s.z + dz, COBBLE, false);
+  }
+  set(s.x - 2, y - 3, s.z - 2, CHEST, false);
+  set(s.x + 2, y - 3, s.z + 2, CHEST, false);
+  set(s.x, y - 3, s.z - 3, SUSPICIOUS_GRAVEL, false);
+  set(s.x - 3, y - 3, s.z + 1, SUSPICIOUS_GRAVEL, false);
+  // 入口竖井（从地表挖到宝室北侧；玩家可跳入）
+  for (let dy = -3; dy <= -1; dy++) set(s.x, y + dy, s.z + 3, AIR, false);
+  set(s.x, y, s.z + 3, AIR, false);
+}
+
+/* —— 试炼密室（Trial Chamber）：地下铜饰大厅 + 刷怪笼壁龛 + 宝库（重核来源）——
+ * 官方 /w/Trial_Chambers：地下多房间结构，铜饰/试炼刷怪笼/宝库战利品。本项目取单大厅 +
+ * 四向壁龛 + 宝库房间；刷怪笼由 extworldgen 把蜡烛标记替换为 SPAWNER（同地牢既有通道）。
+ * 宝库宝箱由 chest.genLoot 经 trialChamberVaultAt 追加「重核」（见 chest.ts）。 */
+export function trialChamberCenter(rx: number, rz: number): StructureCenter | null {
+  if (FANTASY_WORLD) return null;
+  const r = hash2(rx * 173 + 89, rz * 173 + 97, SEED ^ 0x7c1a);
+  if (r > 0.4) return null;
+  const x = rx * 192 + 20 + ((r * 7001) | 0) % 152;
+  const z = rz * 192 + 20 + ((hash2(x, rz, SEED ^ 0x7c1b) * 7001) | 0) % 152;
+  const h = heightAt(x, z);
+  if (h <= SEA + 4) return null;
+  const y = 12 + ((hash2(x, z, SEED ^ 0x7c1c) * 12) | 0); // 地下 12-23 层
+  return { x, z, y, h };
+}
+function stampTrialChamber(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
+  const set = makeSet(data, cx, cz);
+  const y0 = s.y;
+  const bulb = copperBulbId(0, true);
+  // 大厅 31×31（内部 29×29），净高 6；地板/顶板与四壁
+  for (let dx = -15; dx <= 15; dx++) for (let dz = -15; dz <= 15; dz++) {
+    for (let dy = 0; dy <= 5; dy++) set(s.x + dx, y0 + dy, s.z + dz, AIR, false);
+    set(s.x + dx, y0 - 1, s.z + dz, (dx + dz) % 4 === 0 ? TUFF : POLISHED_DEEPSLATE, false);
+    set(s.x + dx, y0 + 6, s.z + dz, DEEPSLATE_BRICKS, false);
+  }
+  for (let dy = 0; dy <= 5; dy++) for (let dx = -16; dx <= 16; dx++) for (let dz = -16; dz <= 16; dz++) {
+    if (Math.abs(dx) !== 16 && Math.abs(dz) !== 16) continue;
+    const door = (Math.abs(dx) <= 1 && Math.abs(dz) === 16) || (Math.abs(dz) <= 1 && Math.abs(dx) === 16);
+    if (door && dy <= 2) continue;
+    set(s.x + dx, y0 + dy, s.z + dz, (dx + dz + dy) % 7 === 0 ? COPPER_GRATE_BASE : DEEPSLATE_BRICKS, false);
+  }
+  // 铜柱 + 铜灯
+  for (let px = -10; px <= 10; px += 5) for (let pz = -10; pz <= 10; pz += 5) {
+    if (px === 0 || pz === 0) continue;
+    for (let dy = 0; dy <= 5; dy++) set(s.x + px, y0 + dy, s.z + pz, dy === 0 || dy === 5 ? COPPER_BLOCK : CUT_COPPER_BASE, false);
+    set(s.x + px, y0 + 4, s.z + pz, bulb, false);
+  }
+  // 四向壁龛（3×3×3）+ 刷怪笼标记蜡烛（extworldgen 替换为刷怪笼）
+  for (const [ax, az] of [[-10, 0], [10, 0], [0, -10], [0, 10]] as const) {
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = 0; dy <= 2; dy++) {
+      set(s.x + ax + dx, y0 + dy, s.z + az + dz, AIR, false);
+    }
+    set(s.x + ax, y0 + 1, s.z + az, CANDLE, false);
+    set(s.x + ax, y0 - 1, s.z + az, COPPER_GRATE_BASE, false);
+  }
+  // 宝库房间（+12 东侧）：5×5，双宝箱 + 铜灯
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+    for (let dy = 0; dy <= 4; dy++) set(s.x + 12 + dx, y0 + dy, s.z + dz, AIR, false);
+    set(s.x + 12 + dx, y0 - 1, s.z + dz, CUT_COPPER_BASE, false);
+    set(s.x + 12 + dx, y0 + 5, s.z + dz, DEEPSLATE_BRICKS, false);
+    const edge = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+    if (edge) for (let dy = 0; dy <= 4; dy++) set(s.x + 12 + dx, y0 + dy, s.z + dz, dy === 2 ? COPPER_GRATE_BASE : DEEPSLATE_BRICKS, false);
+  }
+  for (let zo = -4; zo <= -2; zo++) { // 入口：打穿宝库北墙并与大厅连通
+    set(s.x + 12, y0 + 1, s.z + zo, AIR, false);
+    set(s.x + 12, y0 + 2, s.z + zo, AIR, false);
+  }
+  set(s.x + 13, y0 + 1, s.z, CHEST, false);
+  set(s.x + 11, y0 + 1, s.z, CHEST, false);
+  set(s.x + 12, y0 + 4, s.z, bulb, false);
+  set(s.x + 12, y0 + 1, s.z + 2, CANDLE, false);
+}
+/** 试炼密室宝库判定（chest.genLoot 用：宝箱落在宝库房间 5×5 内时追加重核）。 */
+export function trialChamberVaultAt(x: number, z: number): boolean {
+  const cell = 192;
+  const rx = Math.floor(x / cell), rz = Math.floor(z / cell);
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const s = trialChamberCenter(rx + dx, rz + dz);
+    if (!s) continue;
+    if (Math.abs(x - (s.x + 12)) <= 3 && Math.abs(z - s.z) <= 3) return true;
+  }
+  return false;
 }
 
 /** 结构定位（D87 /locate 命令）：kind → 对应选址函数，在 radius 个区域格内取最近命中。 */
@@ -1030,9 +1391,15 @@ export function dungeonNear(x: number, z: number): StructureCenter | null {
   }
   return best;
 }
-export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon' | 'mineshaft' | 'monument' | 'stronghold' | 'ruinedPortal', fromX: number, fromZ: number, radius: number): [number, number] | null {
+export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon' | 'mineshaft' | 'monument' | 'stronghold' | 'ruinedPortal'
+  | 'camp' | 'oceanRuin' | 'trailRuins' | 'trialChamber' | 'mansion', fromX: number, fromZ: number, radius: number): [number, number] | null {
   if (FANTASY_WORLD) return null; // 自然结构限定（奇观世界无村庄/雪屋/前哨站/沉船）
-  const cell = kind === 'wreck' || kind === 'mineshaft' ? 96 : kind === 'monument' ? 160 : kind === 'dungeon' ? 64 : 128;
+  const cell = kind === 'wreck' || kind === 'mineshaft' ? 96
+    : kind === 'monument' || kind === 'trailRuins' ? 160
+      : kind === 'trialChamber' ? 192
+        : kind === 'mansion' ? 384
+          : kind === 'dungeon' ? 64
+            : kind === 'camp' || kind === 'oceanRuin' ? 112 : 128;
   const centerOf = kind === 'village' ? (r1: number, r2: number) => villageCenter(r1, r2)
     : kind === 'igloo' ? (r1: number, r2: number) => iglooCenter(r1, r2)
     : kind === 'outpost' ? (r1: number, r2: number) => outpostCenter(r1, r2)
@@ -1041,6 +1408,11 @@ export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' 
     : kind === 'monument' ? (r1: number, r2: number) => monumentCenter(r1, r2)
     : kind === 'stronghold' ? (r1: number, r2: number) => strongholdCenter(r1, r2)
     : kind === 'ruinedPortal' ? (r1: number, r2: number) => ruinedPortalCenter(r1, r2)
+    : kind === 'camp' ? (r1: number, r2: number) => campCenter(r1, r2)
+    : kind === 'oceanRuin' ? (r1: number, r2: number) => oceanRuinCenter(r1, r2)
+    : kind === 'trailRuins' ? (r1: number, r2: number) => trailRuinsCenter(r1, r2)
+    : kind === 'trialChamber' ? (r1: number, r2: number) => trialChamberCenter(r1, r2)
+    : kind === 'mansion' ? (r1: number, r2: number) => mansionCenter(r1, r2)
     : (r1: number, r2: number) => wreckCenter(r1, r2);
   let best: [number, number] | null = null;
   let bestD = Infinity;
@@ -1058,7 +1430,7 @@ export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' 
 /* —— 结构族描述表：一处声明格距 / 扫描外扩 / 越界余量 / 中心门控 / 盖章函数，
  *    stampStructures 统一扫描。世界输出与旧版逐 scan() 写法逐位一致（确定性：噪声与哈希不动）。
  *    群系/高度等生成门控内嵌于各 *Center 函数（与旧版一致，保证逐种子确定性）。 —— */
-type StructDesc = { name: string, cell: number, ext: number, margin: [number, number, number, number], center: (rx: number, rz: number) => StructureCenter | null, stamp: (data: Uint8Array, cx: number, cz: number, s: StructureCenter) => void };
+type StructDesc = { name: string, cell: number, ext: number, margin: [number, number, number, number], center: (rx: number, rz: number) => StructureCenter | null, stamp: (data: Uint16Array, cx: number, cz: number, s: StructureCenter) => void };
 const STRUCTURES: StructDesc[] = [
   { name: 'ruins',     cell: 72,  ext: 24,  margin: [-26, 42, -26, 42],      center: ruinCenter,      stamp: stampRuins },
   { name: 'sky',       cell: 160, ext: 48,  margin: [-48, 64, -48, 64],      center: skyCenter,       stamp: stampSky },
@@ -1074,6 +1446,11 @@ const STRUCTURES: StructDesc[] = [
   { name: 'igloo',     cell: 128, ext: 8,  margin: [-10, 26, -10, 26],       center: iglooCenter,     stamp: stampIgloo },
   { name: 'outpost',   cell: 128, ext: 10, margin: [-12, 28, -12, 28],       center: outpostCenter,   stamp: stampOutpost },
   { name: 'wreck',     cell: 96,  ext: 8,  margin: [-10, 24, -10, 24],       center: wreckCenter,     stamp: stampWreck },
+  // 第16波：探索结构四类（自然世界限定；Cell 与 SURVEY_TABLE 一致）
+  { name: 'camp',      cell: 112, ext: 10, margin: [-12, 28, -12, 28],       center: campCenter,      stamp: stampCamp },
+  { name: 'oceanRuin', cell: 112, ext: 12, margin: [-14, 30, -14, 30],       center: oceanRuinCenter, stamp: stampOceanRuin },
+  { name: 'trailRuins', cell: 160, ext: 12, margin: [-14, 30, -14, 30],      center: trailRuinsCenter, stamp: stampTrailRuins },
+  { name: 'trialChamber', cell: 192, ext: 30, margin: [-32, 48, -32, 48],    center: trialChamberCenter, stamp: stampTrialChamber },
   { name: 'circle',    cell: 96,  ext: 30,  margin: [-30, 46, -30, 46],      center: circleCenter,    stamp: stampCircle },
   { name: 'wizard',    cell: 128, ext: 22,  margin: [-24, 40, -24, 40],      center: wizardCenter,    stamp: stampWizard },
   { name: 'citadel',   cell: 320, ext: 120, margin: [-122, 138, -122, 138],  center: citadelCenter,   stamp: stampCitadel },
@@ -1114,7 +1491,7 @@ const SCALE_CUE_KINDS = new Set([
   'cathedral', 'greatwall', 'skycastle', 'windmills', 'lighthouse', 'factory', 'bridge', 'airship',
   'megatower', 'elevator', 'orbital', 'inverted',
 ]);
-function stampScaleCue(data: Uint8Array, cx: number, cz: number, s: StructureCenter, ext: number): void {
+function stampScaleCue(data: Uint16Array, cx: number, cz: number, s: StructureCenter, ext: number): void {
   const set = makeSet(data, cx, cz);
   const capY = (y: number): number => Math.min(H - 2, y);
   // 参照小屋位置：结构中心朝出生点方向偏移（站在屋前仰望巨构）
@@ -1147,7 +1524,7 @@ function stampScaleCue(data: Uint8Array, cx: number, cz: number, s: StructureCen
     set(px, capY(gh2 + 7), pz, GLOWSTONE, false);
   }
 }
-function stampStructures(data: Uint8Array, cx: number, cz: number): void {
+function stampStructures(data: Uint16Array, cx: number, cz: number): void {
   const bx0 = cx * 16, bz0 = cz * 16;
   for (const d of STRUCTURES) {
     const r0x = Math.floor((bx0 - d.ext) / d.cell), r1x = Math.floor((bx0 + 16 + d.ext) / d.cell);
@@ -1175,7 +1552,7 @@ export function zigguratCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA + 2) return null;
   return { x, z, h };
 }
-function stampZiggurat(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampZiggurat(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const R0 = 200, TIERS = 8, TH = 12; // 基座半径 200（400×400），每层高 12
   const x0 = Math.max(s.x - R0, cx * 16), x1 = Math.min(s.x + R0, cx * 16 + 15);
@@ -1242,7 +1619,7 @@ export function citadelCenter(rx: number, rz: number): StructureCenter | null {
   }
   return { x, z, h };
 }
-function stampCitadel(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampCitadel(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const h = s.h;
   const top = (dy: number): number => Math.min(H - 2, h + dy);
@@ -1327,7 +1704,7 @@ export function colossusCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA + 2 || h > 44) return null; // 低地平原（可站立）
   return { x, z, h };
 }
-function stampColossus(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampColossus(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const X = s.x, Y = s.h, Z = s.z;
   const sb = (wx: number, wy: number, wz: number): number => hash2(wx * 3, wz * 5 + wy, SEED ^ 0x41) < 0.18 ? MOSS_COBBLE : STONE_BRICKS;
@@ -1374,7 +1751,7 @@ export function ringCenter(rx: number, rz: number): StructureCenter | null {
   const z = rz * 400 + 80 + ((r * 1213) | 0) % 240;
   return { x, z, y: Math.min(H - 16, 380 + ((r * 991) | 0) % 110) }; // 巨环悬浮 380-490 格高空
 }
-function stampRing(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampRing(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   for (let dx = -110; dx <= 110; dx++) for (let dz = -110; dz <= 110; dz++) {
     const d2 = dx * dx + dz * dz;
@@ -1418,7 +1795,7 @@ function stampRing(data: Uint8Array, cx: number, cz: number, s: StructureCenter)
   }
 }
 // 出生圣地：庄重的石砖祭坛平台（世界出生点即在此）
-function stampSpawnSanctuary(data: Uint8Array, cx: number, cz: number): void {
+function stampSpawnSanctuary(data: Uint16Array, cx: number, cz: number): void {
   if (!FANTASY_WORLD) return;
   const sx = SPAWN.ix, sz = SPAWN.iz;
   if (sx < cx * 16 - 10 || sx > cx * 16 + 26 || sz < cz * 16 - 10 || sz > cz * 16 + 26) return;
@@ -1449,7 +1826,7 @@ export function wonderCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampWonder(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampWonder(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const R = mulberry32(s.sd);
   const pick = (arr: number[]): number => arr[(R() * arr.length) | 0];
@@ -1553,7 +1930,7 @@ export function continentCenter(rx: number, rz: number): StructureCenter | null 
   if (heightAt(x, z) <= SEA) return null;
   return { x, z, topY: Math.min(H - 24, 330 + ((r * 991) | 0) % 100), R: 220 + ((r * 3313) | 0) % 130 };
 }
-function stampContinent(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampContinent(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const R = s.R, topY = s.topY;
   const x0 = Math.max(s.x - R, cx * 16), x1 = Math.min(s.x + R, cx * 16 + 15);
@@ -1613,7 +1990,7 @@ export function crystalCenter(rx: number, rz: number): StructureCenter | null {
   if (heightAt(x, z) <= SEA + 2) return null;
   return { x, z, h: heightAt(x, z), sd: ((r * 1e9) | 0) ^ ((x * 17 + z) | 0) };
 }
-function stampCrystalField(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampCrystalField(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const R = mulberry32(s.sd);
   // R43 晶簇主题统一：此前五种材质随机混选（黑曜石柱与钻石柱混杂，审美割裂）——
@@ -1663,7 +2040,7 @@ const bidx = (x: number, y: number, z: number): number => x + z * 16 + y * 256;
  * 与树木同构。本函数必须与 worldgen.rs gen_terrain 末尾的青金石矿脉段逐式一致（盐 0x1a51..0x1a57）。 */
 const LAPIS_VEIN_ATTEMPTS = 6; // 官方：2（三角批次）+ 4（均匀批次）
 const LAPIS_VEIN_MAX_SIZE = 10; // 官方：0-10（floor(h*11) → 0..10，0 = 本次跳过）
-function stampLapisVeins(data: Uint8Array, cx: number, cz: number): void {
+function stampLapisVeins(data: Uint16Array, cx: number, cz: number): void {
   for (let acz = cz - 1; acz <= cz + 1; acz++) for (let acx = cx - 1; acx <= cx + 1; acx++) {
     for (let k = 0; k < LAPIS_VEIN_ATTEMPTS; k++) {
       const size = Math.floor(hash2(acx * 6 + k, acz * 6 - k, SEED ^ 0x1a51) * (LAPIS_VEIN_MAX_SIZE + 1));
@@ -1713,7 +2090,7 @@ export function gizaCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampGiza(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampGiza(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = gizaLayout(s.x, s.z);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -1801,7 +2178,7 @@ export function babelCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampBabel(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampBabel(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = babelLayout(s.x, s.z, s.h);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -1878,7 +2255,7 @@ export function gardensCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampGardens(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampGardens(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = gardensLayout(s.x, s.z, s.h);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -1970,7 +2347,7 @@ export function obeliskCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampObelisk(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampObelisk(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = obeliskLayout(s.x, s.z);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2050,7 +2427,7 @@ export function parthenonCenter(rx: number, rz: number): StructureCenter | null 
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampParthenon(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampParthenon(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = parthenonLayout(s.x, s.z);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2123,7 +2500,7 @@ export function pantheonCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampPantheon(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampPantheon(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = pantheonLayout(s.x, s.z);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2193,7 +2570,7 @@ export function colosseumCenter(rx: number, rz: number): StructureCenter | null 
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampColosseum(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampColosseum(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = colosseumLayout(s.x, s.z);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2255,7 +2632,7 @@ export function aqueductCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampAqueduct(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampAqueduct(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = aqueductLayout(s.x, s.z, s.h);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2324,7 +2701,7 @@ export function heliosCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampHelios(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampHelios(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = heliosLayout(s.x, s.z, s.h);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2399,7 +2776,7 @@ export function cathedralCenter(rx: number, rz: number): StructureCenter | null 
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampCathedral(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampCathedral(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = cathedralLayout(s.x, s.z);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2495,7 +2872,7 @@ export function wallCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampGreatWall(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampGreatWall(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = wallLayout(s.x, s.z);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2545,7 +2922,7 @@ export function skycastleCenter(rx: number, rz: number): StructureCenter | null 
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampSkyCastle(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampSkyCastle(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = skycastleLayout(s.x, s.z, s.h);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2627,7 +3004,7 @@ export function windmillCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampWindmills(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampWindmills(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = windmillLayout(s.x, s.z);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2683,7 +3060,7 @@ export function lighthouseCenter(rx: number, rz: number): StructureCenter | null
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampLighthouse(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampLighthouse(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = lighthouseLayout(s.x, s.z, s.h);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2741,7 +3118,7 @@ export function factoryCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampFactory(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampFactory(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = factoryLayout(s.x, s.z);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2800,7 +3177,7 @@ export function bridgeCenter(rx: number, rz: number): StructureCenter | null {
   const h = heightAt(x, z);
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) }; // 允许跨海/跨谷（中心可在水边）
 }
-function stampBridge(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampBridge(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = bridgeLayout(s.x, s.z, s.h);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2861,7 +3238,7 @@ export function airshipCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampAirship(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampAirship(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = airshipLayout(s.x, s.z, s.h);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2921,7 +3298,7 @@ export function megatowerCenter(rx: number, rz: number): StructureCenter | null 
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampMegaTower(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampMegaTower(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = megatowerLayout(s.x, s.z, s.h);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -2977,7 +3354,7 @@ export function elevatorCenter(rx: number, rz: number): StructureCenter | null {
   if (h <= SEA) return null;
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampElevator(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampElevator(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = elevatorLayout(s.x, s.z, s.h);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -3024,7 +3401,7 @@ export function orbitalCenter(rx: number, rz: number): StructureCenter | null {
   const h = heightAt(x, z);
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampOrbital(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampOrbital(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = orbitalLayout(s.x, s.z, s.h);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -3074,7 +3451,7 @@ export function invertedCenter(rx: number, rz: number): StructureCenter | null {
   const h = heightAt(x, z);
   return { x, z, h, sd: ((r * 1e9) | 0) ^ ((x * 31 + z) | 0) };
 }
-function stampInverted(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+function stampInverted(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const set = makeSet(data, cx, cz);
   const L = invertedLayout(s.x, s.z, s.h);
   const capY = (y: number): number => Math.min(H - 2, y);
@@ -3125,7 +3502,7 @@ function stampInverted(data: Uint8Array, cx: number, cz: number, s: StructureCen
  * 顶部 4 层基岩顶盖（H-4..H-1，官方下界顶基岩近似——天空光被顶盖阻断，下界以岩浆海与
  * 地表辉光岩照明）；地表随机辉光岩点缀（MAGMA_BLOCK 语义近似：发光 + 嵌在地表；
  * 禁 Math.random，用 hash2 确定性撒点）。 */
-function genNetherTerrain(data: Uint8Array, cx: number, cz: number): void {
+function genNetherTerrain(data: Uint16Array, cx: number, cz: number): void {
   for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
     const x = cx * 16 + lx, z = cz * 16 + lz;
     const h = heightAt(x, z);
@@ -3176,6 +3553,87 @@ export function endCitySites(): EndCitySite[] {
   return out;
 }
 
+/* —— 第12波：末地船（End Ship）——官方每座末地城旁一艘飞艇，船舱宝箱是鞘翅唯一来源。
+ * 本项目在 1 号城（末地城 #0）外侧 14 格处生成一艘悬浮船，船体与塔顶同高（玩家从塔顶搭桥
+ * 即可抵达）；船体用 SANDSTONE 承载紫珀（END 会话换装）、桅杆 OBSIDIAN、船灯 GLOWSTONE
+ * 承载末地烛、船尾 CHEST（战利品经 chest.genLoot 的 end-ship 分支给鞘翅）。
+ * 纯函数、hash2 确定性、禁 Math.random。 */
+export interface EndShipSite { x: number; z: number; y: number; chestX: number; chestY: number; chestZ: number }
+export function endShipSites(): EndShipSite[] {
+  const city = endCitySites()[0];
+  const ang = hash2(city.x * 3 + 7, city.z * 5 - 3, SEED ^ 0x5e11) * Math.PI * 2;
+  const x = city.x + Math.round(Math.cos(ang) * 14), z = city.z + Math.round(Math.sin(ang) * 14);
+  const y = Math.min(H - 8, city.towerTop); // 悬浮高度 = 塔顶（可搭桥）
+  // 船尾宝箱（船体长轴沿 z：船头 +6 / 船尾 -6；宝箱在船尾内侧）
+  return [{ x, z, y, chestX: x, chestY: y + 1, chestZ: z - 4 }];
+}
+/** 末地船宝箱判定（chest.genLoot 的 end-ship 战利品分支；距离 ≤3 视为同船）。 */
+export function endShipChestAt(x: number, z: number): boolean {
+  return endShipSites().some(s => Math.hypot(s.chestX - x, s.chestZ - z) <= 3);
+}
+
+/* —— 第12波：末地外岛（主岛半径 120 外的虚空群岛）——
+ * 与主岛同一 heightAt 纯函数：cell 192 格、55% 概率成岛、半径 22..44、岛心距原点 ≥260
+ * （与主岛 120 边缘留 ≥100 格虚空带）；岛面 50..70、边缘二次缓降。genEndTerrain 逐列消费
+ * （h>0 列填末地石承载 + 5% 紫颂），因此外岛自动获得地形/植被，无需额外 stamp。
+ * 折跃门目的地由 nearestOuterIsland 在门方向 320..900 格射线上选取（确定性）。 */
+export interface EndOuterIsland { cx: number; cz: number; x: number; z: number; r: number; top: number }
+export function endOuterIslandAt(cellX: number, cellZ: number): EndOuterIsland | null {
+  const r0 = hash2(cellX * 97 + 13, cellZ * 89 + 7, SEED ^ 0xe0a1);
+  if (r0 > 0.55) return null;
+  const x = cellX * END_OUTER_CELL + 24 + ((hash2(cellX * 31 + 5, cellZ * 17 + 9, SEED ^ 0xe0a2) * (END_OUTER_CELL - 48)) | 0);
+  const z = cellZ * END_OUTER_CELL + 24 + ((hash2(cellX * 23 + 11, cellZ * 37 + 3, SEED ^ 0xe0a3) * (END_OUTER_CELL - 48)) | 0);
+  if (Math.hypot(x, z) < 260) return null; // 主岛虚空带保护
+  const r = 22 + ((hash2(cellX * 41 + 7, cellZ * 43 + 13, SEED ^ 0xe0a4) * 22) | 0);
+  const top = 50 + ((hash2(cellX * 53 + 17, cellZ * 59 + 19, SEED ^ 0xe0a5) * 20) | 0);
+  return { cx: cellX, cz: cellZ, x, z, r, top };
+}
+export function endOuterIslandHeight(x: number, z: number): number {
+  const gx = Math.floor(x / END_OUTER_CELL), gz = Math.floor(z / END_OUTER_CELL);
+  let best = 0;
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const s = endOuterIslandAt(gx + dx, gz + dz);
+    if (!s) continue;
+    const d = Math.hypot(x - s.x, z - s.z);
+    if (d >= s.r) continue;
+    const edge = d / s.r;
+    const n = fbm(x * 0.03 + 777, z * 0.03 - 777, 2, SEED ^ 0xe0a6) * 2.5 * (1 - edge);
+    const h = s.top - edge * edge * 24 + n;
+    if (h > 2 && h > best) best = h;
+  }
+  return best > 0 ? Math.floor(Math.min(200, best)) : 0;
+}
+/** 距 (tx,tz) 最近的外岛（范围为 ±cells 个 cell）；无岛返回 null。 */
+export function nearestOuterIsland(tx: number, tz: number, cells = 3): EndOuterIsland | null {
+  const gx = Math.floor(tx / END_OUTER_CELL), gz = Math.floor(tz / END_OUTER_CELL);
+  let best: EndOuterIsland | null = null, bd = Infinity;
+  for (let dz = -cells; dz <= cells; dz++) for (let dx = -cells; dx <= cells; dx++) {
+    const s = endOuterIslandAt(gx + dx, gz + dz);
+    if (!s) continue;
+    const d = Math.hypot(s.x - tx, s.z - tz);
+    if (d < bd) { bd = d; best = s; }
+  }
+  return best;
+}
+/** 折跃门目的地：沿门方向 520 格取最近外岛中心，返回落点（岛心；高度由 heightAt 计算）。
+ *  兜底：全方向搜不到（理论不可达，7×7 cell 内至少 20 岛）→ 返回主岛中心旁 8 格。 */
+export function endGatewayDestination(siteX: number, siteZ: number): { x: number; z: number } {
+  const ang = Math.atan2(siteZ, siteX);
+  const tx = Math.round(Math.cos(ang) * 520), tz = Math.round(Math.sin(ang) * 520);
+  const s = nearestOuterIsland(tx, tz, 3);
+  if (s) return { x: s.x, z: s.z };
+  return { x: Math.round(Math.cos(ang) * 8), z: Math.round(Math.sin(ang) * 8) };
+}
+/** 折跃门回程落点（主岛中心旁 8 格；避开中心终末之池）。 */
+export function endGatewayReturnPoint(): { x: number; z: number } {
+  return { x: 8, z: 8 };
+}
+/* 第12波：跨模块钩子（entities/redstone_ext/chest 经 globalThis 取，避免把外岛/船站点的
+ * worldgen 依赖塞进全部契约的 worldgen 桩；本模块在游戏内先于三者求值）。
+ * 契约环境若桩掉 worldgen，钩子缺失 → 调用方走无副作用兜底分支。 */
+(globalThis as Record<string, unknown>).__mcEndGatewayDestination = endGatewayDestination;
+(globalThis as Record<string, unknown>).__mcEndShipChestAt = endShipChestAt;
+
 /* —— R52-D1432 末地落格（genChunkData 的 END_WORLD 分支）——
  * u8 数据区承载：END_STONE(ext 845) 是注册表/物品身份（同 NETHERRACK 842 模式），地形落格用
  * STONE 承载网格语义（不透明、可支撑），末地会话把承载块换装为末地石外观/掉落（见 blocks.ts）。
@@ -3185,9 +3643,10 @@ export function endCitySites(): EndCitySite[] {
  * 由 redstone_ext.ensureEndExitGate 在会话内惰性放置于世界中心。
  * R53 追加 stamp（同逐列口径）：黑曜石柱（OBSIDIAN u8）+ 末地城（SANDSTONE 承载紫珀 /
  * GLOWSTONE 承载末地烛——END 会话换装见 blocks.ts；水晶为 ext 848 运行时放置，不进数据区）。 */
-function genEndTerrain(data: Uint8Array, cx: number, cz: number): void {
+function genEndTerrain(data: Uint16Array, cx: number, cz: number): void {
   const pillars = endObsidianPillars();
   const cities = endCitySites();
+  const ships = endShipSites();
   for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
     const x = cx * 16 + lx, z = cz * 16 + lz;
     const h = heightAt(x, z);
@@ -3200,24 +3659,85 @@ function genEndTerrain(data: Uint8Array, cx: number, cz: number): void {
         break;
       }
     }
-    // R53 末地城：9×9 紫珀基座（groundY 单层置换岛面）+ 5×5 实心塔（groundY..towerTop）+ 顶缘 4 烛
+    // —— 第12波 末地城深化（同逐列 stamp 口径）——
+    // 9×9 紫珀基座 + 7×7 一层大厅（空心，门/窗洞，内部宝箱）+ 5×5 二层塔（空心，窗洞，
+    // 顶层平台 + 4 角末地烛 + 顶层宝箱）。全部 SANDSTONE 承载（END 会话换装紫珀/掉落 ext 849），
+    // GLOWSTONE 承载末地烛（换装灯笼贴图，光照随 u8 保留）。
     for (const s of cities) {
       const ddx = x - s.x, ddz = z - s.z;
-      if (Math.abs(ddx) <= 4 && Math.abs(ddz) <= 4) {
-        data[bidx(lx, s.groundY, lz)] = SANDSTONE; // 紫珀承载（END 会话换装紫珀）
-        if (Math.abs(ddx) <= 2 && Math.abs(ddz) <= 2) {
-          for (let y = s.groundY + 1; y <= s.towerTop && y < H; y++) data[bidx(lx, y, lz)] = SANDSTONE;
-          if (Math.abs(ddx) === 2 && Math.abs(ddz) === 2 && s.towerTop + 1 < H) data[bidx(lx, s.towerTop + 1, lz)] = GLOWSTONE; // 末地烛承载（换装灯笼贴图，光照保留）
+      const adx = Math.abs(ddx), adz = Math.abs(ddz);
+      if (adx <= 4 && adz <= 4) {
+        if (s.groundY < H) data[bidx(lx, s.groundY, lz)] = SANDSTONE; // 基座（紫珀承载）
+        // 一层大厅 7×7：外墙环（max==3）+ 内部 5×5 空心 + 一层顶板（5×5）
+        if (adx <= 3 && adz <= 3) {
+          const ring = Math.max(adx, adz) === 3;
+          if (ring) {
+            const door = adz === 3 && adx === 0;
+            const win = adx === 3 && adz === 1 || adz === 3 && adx === 1;
+            for (let y = s.groundY + 1; y <= s.groundY + 3 && y < H; y++) {
+              const hole = (door && y <= s.groundY + 2) || (win && y === s.groundY + 2);
+              data[bidx(lx, y, lz)] = hole ? AIR : SANDSTONE;
+            }
+          } else {
+            for (let y = s.groundY + 1; y <= s.groundY + 3 && y < H; y++) data[bidx(lx, y, lz)] = AIR; // 内部空腔
+            if (s.groundY + 4 < H) data[bidx(lx, s.groundY + 4, lz)] = SANDSTONE; // 一层顶板
+          }
+        }
+        // 二层塔 5×5：外墙环（max==2）+ 内部 3×3 空心 + 顶层平台 + 4 角烛
+        if (adx <= 2 && adz <= 2) {
+          const ring2 = Math.max(adx, adz) === 2;
+          const top = Math.min(H - 2, s.towerTop);
+          if (ring2) {
+            const win2 = (adx === 2 && adz === 0) || (adz === 2 && adx === 0);
+            for (let y = s.groundY + 5; y < top; y++) {
+              if (y >= H) break;
+              data[bidx(lx, y, lz)] = win2 && y === s.groundY + 7 ? AIR : SANDSTONE;
+            }
+          } else {
+            for (let y = s.groundY + 5; y < top; y++) {
+              if (y >= H) break;
+              data[bidx(lx, y, lz)] = AIR;
+            }
+          }
+          if (top < H) data[bidx(lx, top, lz)] = SANDSTONE; // 顶层平台
+          if (adx === 2 && adz === 2 && top + 1 < H) data[bidx(lx, top + 1, lz)] = GLOWSTONE; // 4 角末地烛承载
+        }
+        // 一层大厅宝箱（塔心地面）/ 顶层宝箱（顶面中心旁 1 格）——CHEST 由 chest.ts 首次打开时填战利品
+        if (ddx === 0 && ddz === 0 && s.groundY + 1 < H) data[bidx(lx, s.groundY + 1, lz)] = CHEST;
+        if (ddx === 1 && ddz === 1 && s.towerTop + 1 < H) data[bidx(lx, s.towerTop + 1, lz)] = CHEST;
+      }
+    }
+    // —— 第12波 末地船：悬浮船体（长轴 z，±6；半宽 ±2）+ 桅杆 + 帆 + 船灯 + 船尾宝箱 ——
+    for (const s of ships) {
+      const dxs = x - s.x, dzs = z - s.z;
+      if (Math.abs(dxs) > 2 || Math.abs(dzs) > 6) continue;
+      const sy = s.y;
+      if (sy >= H) continue;
+      data[bidx(lx, sy, lz)] = SANDSTONE; // 甲板/船底（紫珀承载）
+      const endTaper = Math.abs(dzs) === 6 && Math.abs(dxs) > 0; // 首尾收窄
+      if (endTaper) continue;
+      const rim = Math.abs(dxs) === 2 || Math.abs(dzs) === 6;
+      for (let y = sy + 1; y <= sy + 2 && y < H; y++) {
+        data[bidx(lx, y, lz)] = rim ? SANDSTONE : AIR; // 船帮；内部空腔
+      }
+      if (dxs === 0 && dzs === 0) { // 桅杆 + 帆
+        for (let y = sy + 1; y <= sy + 6 && y < H; y++) data[bidx(lx, y, lz)] = OBSIDIAN;
+        for (let y = sy + 4; y <= sy + 5 && y < H; y++) for (const sx of [-1, 1]) {
+          // 帆面留在桅杆两侧（不覆盖桅杆中心，保持 OBSIDIAN 竖杆结构）
+          const px = lx + sx;
+          if (px >= 0 && px < 16) data[bidx(px, y, lz)] = QUARTZ;
         }
       }
+      if (Math.abs(dzs) === 6 && dxs === 0 && sy + 1 < H) data[bidx(lx, sy + 1, lz)] = GLOWSTONE; // 首尾船灯（末地烛承载）
+      if (dzs === -4 && dxs === 0 && sy + 1 < H) data[bidx(lx, sy + 1, lz)] = CHEST; // 船尾宝箱（与 endShipSites.chestZ 同源）
     }
     if (h + 1 < H && data[bidx(lx, h + 1, lz)] === AIR && hash2(x, z, SEED ^ 0xe40c) < 0.05) data[bidx(lx, h + 1, lz)] = TALL_GRASS; // 紫颂植物承载（柱/城占位列不再撒）
   }
 }
 
-export function genChunkData(cx: number, cz: number): Uint8Array {
+export function genChunkData(cx: number, cz: number): Uint16Array {
   const W = getW();
-  const data = new Uint8Array(CHUNK * CHUNK * H);
+  const data = new Uint16Array(CHUNK * CHUNK * H); // 第0波：u16 方块 ID 全域
   if (W && !NETHER_WORLD && !END_WORLD) {
     data.set(W.genTerrain(cx, cz));
   } else if (NETHER_WORLD) {

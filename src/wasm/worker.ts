@@ -26,24 +26,24 @@ const EMITTER_STRIDE = 20;
 // —— worker 本地区块缓存：key → { data, light, ver }；LRU 上限防内存膨胀 ——
 const CACHE_CAP = 160;
 interface WorkerChunkCache {
-  data: Uint8Array<ArrayBufferLike>;
+  data: Uint16Array<ArrayBufferLike>; // 第0波：u16 方块数据
   light: Uint8Array<ArrayBufferLike> | null;
   ver: number;
 }
-const cache = new Map<string, WorkerChunkCache>(); // "cx,cz" → { data, light, ver }
+const cache = new Map<number, WorkerChunkCache>(); // 数值区块键 → { data, light, ver }
 function cacheGet(cx: number, cz: number): WorkerChunkCache | undefined {
-  const k = cx + ',' + cz;
+  const k = ((cx & 0xffff) << 16) | (cz & 0xffff); // 第0波：数值区块键（evict 回传同键型）
   const e = cache.get(k);
   if (e) { cache.delete(k); cache.set(k, e); } // 触碰即刷新 LRU 顺序
   return e;
 }
 function cachePut(cx: number, cz: number, e: WorkerChunkCache) {
-  const k = cx + ',' + cz;
+  const k = ((cx & 0xffff) << 16) | (cz & 0xffff); // 第0波：数值区块键（evict 回传同键型）
   if (cache.has(k)) cache.delete(k);
   cache.set(k, e);
-  const evicted: string[] = [];
+  const evicted: number[] = [];
   while (cache.size > CACHE_CAP) {
-    const first = cache.keys().next().value as string;
+    const first = cache.keys().next().value as number;
     cache.delete(first);
     evicted.push(first);
   }
@@ -58,7 +58,7 @@ function applyCacheUpdate(cx: number, cz: number, vers: number[], data: (ArrayBu
     const lightBuf = light[k];
     if (dataBuf) {
       cachePut(cx + dx, cz + dz, {
-        data: new Uint8Array(dataBuf),
+        data: new Uint16Array(dataBuf),
         light: lightBuf ? new Uint8Array(lightBuf) : null,
         ver: vers[k],
       });

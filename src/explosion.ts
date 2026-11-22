@@ -12,7 +12,7 @@ import { burst, spawnDrop } from './fx';
 import { player } from './player';
 import { damage } from './survival';
 import { playNoise, playTone } from './audio';
-import { difficulty } from './mobrules';
+import { difficulty, GHAST_FIREBALL } from './mobrules';
 import { blockLoot } from './mining';
 import { killMob, mobs, type Mob } from './entities';
 import { destroyOrbsInRadius } from './orbs';
@@ -36,6 +36,17 @@ let tntIgniter: ((x: number, y: number, z: number, fuse: number) => void) | null
 /** tnt.ts 注册链式引爆入口。 */
 export function setTntIgniter(fn: (x: number, y: number, z: number, fuse: number) => void): void { tntIgniter = fn; }
 
+/* —— 第10波 恶魂火球落地/命中爆炸（fx.ts 经全局钩子调用，避免 fx↔explosion 循环导入）——
+ * 官方 Fireball：威力 1 的爆炸；方块掉落 1/3（同苦力怕口径）；伤害分档 3/5/7。 */
+(globalThis as Record<string, unknown>).__mcFireballExplode = (x: number, y: number, z: number): void => {
+  explodeAt(x, y, z, {
+    power: GHAST_FIREBALL.power,
+    maxDamage: GHAST_FIREBALL.explosionDamage,
+    dropChance: GHAST_FIREBALL.dropChance,
+    falloff: GHAST_FIREBALL.explosionFalloff,
+  });
+};
+
 /** 爆炸结算。块循环 |damage 循环 | 音画特效全部在这里。 */
 export function explodeAt(cx: number, cy: number, cz: number, spec: ExplosionSpec): void {
   const R = spec.power;
@@ -57,6 +68,7 @@ export function explodeAt(cx: number, cy: number, cz: number, spec: ExplosionSpe
       }
     }
     setBlock(bx, by, bz, AIR);
+    ((globalThis as Record<string, unknown>).__mcReleaseStationAt as ((x: number, y: number, z: number) => void) | undefined)?.(bx, by, bz);
   }
   const falloffDamage = (px: number, py: number, pz: number): number =>
     Math.max(0, maxDamage * (1 - Math.hypot(px - cx, py - cy, pz - cz) / falloff));

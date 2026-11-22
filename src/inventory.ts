@@ -52,7 +52,7 @@ const tooltipEl = document.getElementById('tooltip') as HTMLElement;
 if (!hotbarEl || !tooltipEl) throw new Error('Missing inventory UI elements');
 type SlotElement = { el: HTMLDivElement; cv: HTMLCanvasElement; cnt: HTMLSpanElement };
 const slotEls: SlotElement[] = [];
-const iconCache = new Map<number, HTMLCanvasElement>();
+const iconCache = new Map<string, HTMLCanvasElement>(); // R86：键 = 类型（染色皮革再拼 tint）
 export function makeIcon(type: number) {
   const c = document.createElement('canvas'); c.width = 48; c.height = 48;
   const g = c.getContext('2d');
@@ -127,10 +127,11 @@ export function updateHotbar() {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, 48, 48);
     if (s) {
-      let icon = iconCache.get(s.type);
+      const key = s.tint !== undefined ? `${s.type}:${s.tint & 0xffffff}` : String(s.type);
+      let icon = iconCache.get(key);
       if (!icon) {
-        icon = iconFor(s.type);
-        iconCache.set(s.type, icon);
+        icon = iconFor(s.type, s.tint);
+        iconCache.set(key, icon);
       }
       g.imageSmoothingEnabled = false;
       g.drawImage(icon, 0, 0);
@@ -144,15 +145,17 @@ export function updateHotbar() {
     e.el.classList.toggle('sel', i === selIdx);
   }
 }
-/** 选中物品的提示文字：受损的工具有官方 F3+H 风格的 剩余/最大 耐久。 */
+/** 选中物品的提示文字：受损的工具有官方 F3+H 风格的 剩余/最大 耐久。
+ *  第5波：铁砧改名的自定义名优先显示（官方 tooltip 显示斜体青色自定义名）。 */
 export function stackLabel(s: ItemStack | null): string {
   if (!s) return '';
   // 附魔后缀（官方 tooltip 把附魔列在物品名下方；这里拼在同一行，保持气泡单行）
   const ench = itemEnchantLabel(s, lang === 'en');
   const suffix = ench ? ` · ${ench}` : '';
+  const label = s.name || nameOf(s.type);
   const maxDur = durabilityFor(s.type);
-  if (maxDur > 0 && s.dur !== undefined && s.dur < maxDur) return `${nameOf(s.type)} ${s.dur}/${maxDur}${suffix}`;
-  return nameOf(s.type) + suffix;
+  if (maxDur > 0 && s.dur !== undefined && s.dur < maxDur) return `${label} ${s.dur}/${maxDur}${suffix}`;
+  return label + suffix;
 }
 export let selectSlot = (i: number) => {
   if (i === selIdx) return;
@@ -209,7 +212,7 @@ export let handItemModel: THREE.Object3D | null = null;
 export function refreshArmorVisuals() {
   for (let i = 0; i < ARMOR_SLOT_COUNT; i++) {
     const s = armorSlots[i];
-    setArmorVisual(i, s ? (ITEMS[s.type]?.col ?? 0xffffff) : null);
+    setArmorVisual(i, s ? (s.tint ?? ITEMS[s.type]?.col ?? 0xffffff) : null); // R86 染色皮革按 tint 显示
   }
 }
 /* 手持模型只建一次，之后只换 geometry / material。
@@ -241,7 +244,7 @@ export function updateHeld() {
   }
   if ((isItem(s.type) && !isBlockItem(s.type)) || isTorch(s.type) || isPlant(s.type) || s.type === CANDLE) {
     // 手持物品/火把 = 物品栏同款像素贴图，竖直握持（微微内倾，官方持握姿势）
-    const geo = itemSpriteGeometry(s.type)!, mat = itemSpriteMaterial(s.type)!;
+    const geo = itemSpriteGeometry(s.type)!, mat = itemSpriteMaterial(s.type, s.tint)!; // R86 染色皮革手持
     heldSprite.geometry = geo; heldSprite.material = mat;
     heldSprite.position.set(0, 0, 0); heldSprite.scale.setScalar(1);
     heldSprite.rotation.set(-0.12, -0.55, -0.1);

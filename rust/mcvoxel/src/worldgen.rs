@@ -74,7 +74,7 @@ pub extern "C" fn tree_at(x: i32, z: i32) -> i32 {
 pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
     let h_total = H as i32;
     unsafe {
-        let data = core::slice::from_raw_parts_mut(mem_u8(OFF_GEN), DATA_SZ);
+        let data = core::slice::from_raw_parts_mut(mem_u8(OFF_GEN) as *mut u16, DATA_CELLS);
         data.fill(0); // GEN 复用：必须清零——地形只写非空格，不清零会把上一区块的方块泄漏进本区块空气格
         // 方块 ID（init 传入顺序，见 mesher.rs 顶部注释）
         let (air, grass, dirt, stone, log, leaves, water, sand, bedrock) =
@@ -140,7 +140,7 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
                     else { t = if slope >= 5 { stone } else if slope >= 3 { dirt } else { grass }; }
                 }
                 else if y <= sea { t = if bio == SNOW_B && y == sea { ice } else { water }; }
-                if t != 0 { data[bidx(lx, y, lz)] = t as u8; }
+                if t != 0 { data[bidx(lx, y, lz)] = t as u16; }
             }
             // 植被（矮草/蒲公英/玫瑰 + Day8 染料花；与 worldgen.ts 植被段逐式一致）
             let surface = data[bidx(lx, h, lz)] as i32;
@@ -148,7 +148,7 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
                 let dense = if bio == JUNGLE { 0.2 } else if bio == SWAMP { 0.15 } else { 0.09 };
                 let r = hash2(x, z, sd ^ 0x77aa);
                 if r < dense {
-                    data[bidx(lx, h + 1, lz)] = tall_grass as u8;
+                    data[bidx(lx, h + 1, lz)] = tall_grass as u16;
                 } else if r < dense + 0.009 {
                     // 花带（0.9%）：非丛林 6 种花切分（盐 0xf70a；蒲公英 32% 最多，
                     // 虞美人 24%，绛紫/矢车菊/淡灰两白花各 12%/10%/10%）——官方 w/Flower 口径。
@@ -156,7 +156,7 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
                         let fr = hash2(x, z, sd ^ 0xf70a);
                         if fr < 0.32 { dandelion } else if fr < 0.56 { poppy } else if fr < 0.68 { allium }
                         else if fr < 0.80 { cornflower } else if fr < 0.90 { azure_bluet } else { oxeye_daisy }
-                    }) as u8;
+                    }) as u16;
                 }
             }
             // 甘蔗（官方 Sugar Cane：沙/草支撑 + 支撑层水平 4 邻有水；高度 2(11/18)/3(5/18)/4(2/18)；
@@ -167,27 +167,27 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
                 if adj_water {
                     let hh = hash2(x, z, sd ^ 0xca1f);
                     let hgt: i32 = if hh < 11.0 / 18.0 { 2 } else if hh < 16.0 / 18.0 { 3 } else { 4 };
-                    for i in 1..=hgt { data[bidx(lx, h + i, lz)] = sugar_cane as u8; }
+                    for i in 1..=hgt { data[bidx(lx, h + i, lz)] = sugar_cane as u16; }
                 }
             }
             // 野生南瓜（官方 Pumpkin：草方块随机 patch，每区块 1/300 → 列概率 0.00015；仅空草面）。
             if hash2(x, z, sd ^ 0xc0f1) < 0.00015
                 && (surface == grass || surface == grass_swamp || surface == grass_jungle)
                 && data[bidx(lx, h + 1, lz)] == 0 && h + 1 < h_total {
-                data[bidx(lx, h + 1, lz)] = pumpkin as u8;
+                data[bidx(lx, h + 1, lz)] = pumpkin as u16;
             }
             // 野生西瓜（官方 Melon 仅 jungle 生成；其余群系不生成 = 官方边界）。
             if bio == JUNGLE && surface == grass_jungle
                 && data[bidx(lx, h + 1, lz)] == 0 && h + 1 < h_total && hash2(x, z, sd ^ 0xc0f2) < 0.0005 {
-                data[bidx(lx, h + 1, lz)] = melon as u8;
+                data[bidx(lx, h + 1, lz)] = melon as u16;
             }
         } }
         // 树木（±3 边缘扫描，树冠跨区块确定性生成）
-        let mut set = |data: &mut [u8], wx: i32, wy: i32, wz: i32, t: i32, only_air: bool| {
+        let mut set = |data: &mut [u16], wx: i32, wy: i32, wz: i32, t: i32, only_air: bool| {
             if (wx >> 4) != cx || (wz >> 4) != cz || wy < 0 || wy >= h_total { return; }
             let i = bidx(wx & 15, wy, wz & 15);
             if only_air && data[i] != 0 { return; }
-            data[i] = t as u8;
+            data[i] = t as u16;
         };
         for tz in (cz * 16 - 3)..(cz * 16 + 19) { for tx in (cx * 16 - 3)..(cx * 16 + 19) {
             let th = tree_at(tx, tz);
@@ -230,7 +230,7 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
                 for s in 0..size {
                     if (wx >> 4) == cx && (wz >> 4) == cz && wy >= 1 && wy < h_total {
                         let i = bidx(wx & 15, wy, wz & 15);
-                        if data[i] == stone as u8 { data[i] = lapis_ore as u8; }
+                        if data[i] == stone as u16 { data[i] = lapis_ore as u16; }
                     }
                     let axis = (hash2(s * 7 + acx, s * 13 + acz + k, sd ^ 0x1a56) * 3.0).floor() as i32;
                     let dir = if hash2(s * 17 + acz, s * 19 + acx - k, sd ^ 0x1a57) < 0.5 { -1 } else { 1 };

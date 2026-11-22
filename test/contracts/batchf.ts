@@ -70,7 +70,7 @@ const STUB_SOURCE: Record<string, string> = {
     'export const chunks = new Map();\nexport const chunkEdits = new Map();\nexport function ckey() { return ""; }\nexport function getChunk() { return null; }',
   player: 'export function isSolid() { return true; }\nexport const keys = {};\nexport const respawnPos = null;\nexport function setRespawnPos() {}\n' +
     'export const player = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, health: 20, hunger: 20, saturation: 5, eatT: 0, air: 10, inWater: false, headInWater: false, onGround: true };\n' +
-    'export function drainFood() {}\nexport function updateSteve() {}',
+    'export function drainFood() {}\nexport function addExhaustion() {}\nexport function updateSteve() {}',
   fx: 'export const dropped = [];\nexport function spawnDrop(x, y, z, type) { dropped.push(type); }\n' +
     'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}',
   render: 'export const scene = { add() {}, remove() {} };\nexport const camera = { position: { x: 0, y: 1.62, z: 0 } };',

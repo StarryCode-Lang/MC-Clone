@@ -9,7 +9,7 @@ import { FANTASY_WORLD } from './config';
  * - genDone 泵的补光+网格上限自适应：按泵调用间隔的帧时长 EMA 在 [1,6] 间缩放（60fps ≈ 基准值）
  * - 传输全部走 transferable（零拷贝移交）
  */
-import { applyChunkEdits, chunks, ckey, chunkEdits, getChunk } from './world';
+import { applyChunkEdits, chunks, ckey, chunkEdits, getChunk, registerChunkExtCells } from './world';
 import { stampWorldgenExt } from './extworldgen';
 import { terrainMeshPoolStats } from './mesh_pool';
 import type { Chunk } from './chunktypes';
@@ -26,12 +26,12 @@ const NUM = Math.min(memoryCap, Math.max(1, hc - 1));
 export const stream = {
   ready: false,
   workers: [] as StreamWorker[],
-  inflightGen: new Set<string>(),
-  meshVer: new Map<string, number>(), // key → 派发时的版本
-  genDone: [] as string[],            // gen 完成、待补光+网格的近景区块
-  meshQueue: [] as string[],          // 网格派发失败（邻域未就绪）的重试队列
-  meshQueued: new Set<string>(),
-  lightPending: new Map<string, { w: StreamWorker, t: number, vers: number[] }>(), // key → 在途 worker 补光请求
+  inflightGen: new Set<number>(),
+  meshVer: new Map<number, number>(), // 数值区块键 → 派发时的版本
+  genDone: [] as number[],            // gen 完成、待补光+网格的近景区块（数值区块键）
+  meshQueue: [] as number[],          // 网格派发失败（邻域未就绪）的重试队列
+  meshQueued: new Set<number>(),
+  lightPending: new Map<number, { w: StreamWorker, t: number, vers: number[] }>(), // 数值区块键 → 在途 worker 补光请求
   stats: {
     gen: 0, mesh: 0, dropped: 0, stale: 0,
     transferBytes: 0, transferBuffers: 0,
@@ -48,7 +48,7 @@ interface StreamRequest {
 }
 type DispatchMessage = StreamRequest & Record<string, unknown>;
 interface StreamWorker extends Worker {
-  _cver: Map<string, number>;
+  _cver: Map<number, number>; // 数值区块键 → worker 本地缓存版本
   _inflight: number;
   _nextRid: number;
   _pending: Map<number, number>;
@@ -58,7 +58,7 @@ interface StreamWorker extends Worker {
 type WorkerMessage =
   | { type: 'ready' }
   | { type: 'initfail'; err?: string }
-  | { type: 'evict'; keys: string[] }
+  | { type: 'evict'; keys: number[] }
   | { type: 'gen'; rid: number; cx: number; cz: number; maxY: number; data: ArrayBuffer; tops: ArrayBuffer; topType: ArrayBuffer; bots: ArrayBuffer; botType: ArrayBuffer }
   | { type: 'mesh'; rid: number; cx: number; cz: number; fail: true; err?: string }
   | { type: 'mesh'; rid: number; cx: number; cz: number; fail?: false; pos: ArrayBuffer; shade: ArrayBuffer; skyl: ArrayBuffer; blockl: ArrayBuffer; uv: ArrayBuffer; ind: ArrayBuffer; wpos: ArrayBuffer; wshade: ArrayBuffer; wskyl: ArrayBuffer; wblockl: ArrayBuffer; wuv: ArrayBuffer; wind: ArrayBuffer }
@@ -144,7 +144,7 @@ export function initStream(seed: number, sea: number): Promise<boolean> {
     const done = () => { if (finished) return; finished = true; stream.ready = readyN > 0; resolve(stream.ready); };
     for (let i = 0; i < NUM; i++) {
       const w = new Worker(new URL('./wasm/worker.ts', import.meta.url), { type: 'module' }) as StreamWorker;
-      w._cver = new Map<string, number>(); // 该 worker 本地缓存已持有的区块版本（key → meshVer）
+      w._cver = new Map<number, number>(); // 该 worker 本地缓存已持有的区块版本（数值区块键 → meshVer）
       w._inflight = 0; w._nextRid = 1; w._pending = new Map<number, number>(); w._requests = new Map<number, StreamRequest>();
       w.onerror = () => { const wasReady = stream.workers.includes(w); retireWorker(w); if (!wasReady) failN++; if (readyN + failN === NUM) done(); }; // worker 出错即视为不可用：清零计数防泄漏
       w.onmessage = (e: MessageEvent<WorkerMessage>) => onWorkerMessage(w, e.data);
@@ -334,14 +334,15 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
     const key = ckey(m.cx, m.cz);
     stream.inflightGen.delete(key);
     if (chunks.has(key)) { stream.stats.dropped++; stream.stats.stale++; return; } // 主线程已同步生成：丢弃过期结果
-    const chunkData = new Uint8Array(m.data);
+    const chunkData = new Uint16Array(m.data); // 第0波：u16 方块数据
     const c: Chunk = { cx: m.cx, cz: m.cz,
       data: chunkData, light: null, mesh: null, wmesh: null,
-      maxY: m.maxY, tops: new Int16Array(m.tops), topType: new Uint8Array(m.topType),
-      bots: new Int16Array(m.bots), botType: new Uint8Array(m.botType),
+      maxY: m.maxY, tops: new Int16Array(m.tops), topType: new Uint16Array(m.topType),
+      bots: new Int16Array(m.bots), botType: new Uint16Array(m.botType),
       lodFar: false, dataFreed: false, meshVer: 0, emitters: [] };
-    // 玩家编辑回放（数据释放重建同路径；ext 感知——>255 方块进旁表，D463）
+    // 玩家编辑回放（数据释放重建同路径；ext 感知——非整格状态件进旁表，整格 ext 落数据区）
     stampWorldgenExt(c); // R18：晶洞等扩展结构
+    registerChunkExtCells(c); // 第0波：旁表增量登记
     applyChunkEdits(c);
     computeTops(c);
     chunks.set(key, c);
@@ -541,7 +542,7 @@ export function runStreamFaultProbe(): StreamFaultProbeResult {
 // Remove all main-thread bookkeeping for a chunk that was fully unloaded.
 // In-flight replies remain harmless because their request IDs are settled by
 // the worker message or timeout path.
-export function dropChunkState(key: string) {
+export function dropChunkState(key: number) { // 数值区块键
   stream.meshVer.delete(key);
   stream.lightPending.delete(key);
   stream.genDone = stream.genDone.filter(k => k !== key);
@@ -551,7 +552,7 @@ export function dropChunkState(key: string) {
 }
 
 // 网格派发失败入重试队列
-export function meshQueuePush(key: string) {
+export function meshQueuePush(key: number) { // 数值区块键
   if (!stream.meshQueued.has(key)) { stream.meshQueued.add(key); stream.meshQueue.push(key); }
 }
 // 每帧重试网格派发（邻域数据到齐后成功）
@@ -559,9 +560,9 @@ export function pumpMeshQueue(maxN: number) {
   let n = 0;
   let scanned = 0;
   const scanMax = Math.max(24, maxN * 6); // 邻域未齐时也限制单帧扫描量，避免队列重试拖慢渲染
-  const keep: string[] = [];
+  const keep: number[] = [];
   while (stream.meshQueue.length && n < maxN && scanned++ < scanMax) {
-    const key = stream.meshQueue.shift() as string;
+    const key = stream.meshQueue.shift() as number;
     stream.meshQueued.delete(key);
     const c = chunks.get(key);
     if (!c || !c.data || c.mesh || c.wmesh) continue; // 已卸载/已建

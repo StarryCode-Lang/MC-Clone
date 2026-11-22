@@ -61,14 +61,16 @@ struct Ctx {
     ll: [i32; 9],
 }
 
+// 第0波：data 区为 u16 方块数据（字节偏移 = idx×2；DATA_SZ 已是字节数 262144）；
+// light 区每区块仍为 DATA_CELLS 字节（u8 4+4 位打包）。
 #[inline]
-unsafe fn data_at(k: usize, idx: usize) -> u8 { *(mem_u8(OFF_DATA + k * DATA_SZ + idx)) }
+unsafe fn data_at(k: usize, idx: usize) -> u16 { *(mem_u8(OFF_DATA + k * DATA_SZ + idx * 2) as *const u16) }
 #[inline]
-unsafe fn light_at(k: usize, idx: usize) -> u8 { *(mem_u8(OFF_LIGHT + k * DATA_SZ + idx)) }
+unsafe fn light_at(k: usize, idx: usize) -> u8 { *(mem_u8(OFF_LIGHT + k * DATA_CELLS + idx)) }
 
 // 与 JS getB 一致（FACES/光照采样最远 ±1，永不越出 3×3；越界按 AIR 兜底）
-unsafe fn get_b(ctx: &Ctx, wx: i32, wy: i32, wz: i32) -> u8 {
-    if wy < 0 { return id(8) as u8; } // BEDROCK
+unsafe fn get_b(ctx: &Ctx, wx: i32, wy: i32, wz: i32) -> u16 {
+    if wy < 0 { return id(8) as u16; } // BEDROCK
     if wy >= H as i32 { return 0; }   // AIR
     let ccx = (wx >> 4) - ctx.cx + 1;
     let ccz = (wz >> 4) - ctx.cz + 1;
@@ -112,10 +114,10 @@ unsafe fn vert_light(ctx: &Ctx, bx: i32, by: i32, bz: i32, o: &[[i32; 3]; 3]) ->
 }
 
 #[inline]
-fn light_blocks_table(t: u8) -> bool { unsafe { LBLOCKS[t as usize] != 0 } }
+fn light_blocks_table(t: u16) -> bool { unsafe { LBLOCKS[t as usize] != 0 } }
 
 #[inline]
-fn uv_rect(t: u8, f: usize) -> (f32, f32, f32, f32) {
+fn uv_rect(t: u16, f: usize) -> (f32, f32, f32, f32) {
     unsafe {
         let base = (t as usize * 6 + f) * 4;
         (UVT[base], UVT[base + 1], UVT[base + 2], UVT[base + 3])
@@ -161,17 +163,18 @@ const SPECIAL_MASK: u32 = 2 | 4 | 64 | 128; // PLANT | TORCH | CANDLE | REDSTONE
 static mut MASK_P: [u64; 16 * 512] = [0; 16 * 512]; // 平面 + 侧（每平面整体重写，无需清零）
 static mut MASK_N: [u64; 16 * 512] = [0; 16 * 512]; // 平面 - 侧
 
+// 类型位 8 → 12 位（KERNEL_ID_COUNT = 2048 需 11 位；取 12 对齐），AO 自 bit12 起。
 #[inline]
-fn pack_key(t: u8, aol: &[i32; 4], sky: &[i32; 4], blk: &[i32; 4]) -> u64 {
+fn pack_key(t: u16, aol: &[i32; 4], sky: &[i32; 4], blk: &[i32; 4]) -> u64 {
     let mut k = t as u64;
-    k |= (((aol[0] & 3) | ((aol[1] & 3) << 2) | ((aol[2] & 3) << 4) | ((aol[3] & 3) << 6)) as u64) << 8;
-    k |= (((sky[0] & 15) as u64) | (((sky[1] & 15) as u64) << 4) | (((sky[2] & 15) as u64) << 8) | (((sky[3] & 15) as u64) << 12)) << 16;
-    k |= (((blk[0] & 15) as u64) | (((blk[1] & 15) as u64) << 4) | (((blk[2] & 15) as u64) << 8) | (((blk[3] & 15) as u64) << 12)) << 32;
+    k |= (((aol[0] & 3) | ((aol[1] & 3) << 2) | ((aol[2] & 3) << 4) | ((aol[3] & 3) << 6)) as u64) << 12;
+    k |= (((sky[0] & 15) as u64) | (((sky[1] & 15) as u64) << 4) | (((sky[2] & 15) as u64) << 8) | (((sky[3] & 15) as u64) << 12)) << 20;
+    k |= (((blk[0] & 15) as u64) | (((blk[1] & 15) as u64) << 4) | (((blk[2] & 15) as u64) << 8) | (((blk[3] & 15) as u64) << 12)) << 36;
     k
 }
 
 // 计算一个已判定存在的面的合并键。bn = 面外侧空气格世界坐标。
-unsafe fn face_key(ctx: &Ctx, t: u8, f: usize, bnx: i32, bny: i32, bnz: i32) -> u64 {
+unsafe fn face_key(ctx: &Ctx, t: u16, f: usize, bnx: i32, bny: i32, bnz: i32) -> u64 {
     let axis = FACE_AXIS[f];
     let t1 = (axis + 1) % 3;
     let t2 = (axis + 2) % 3;
@@ -202,16 +205,16 @@ unsafe fn face_key(ctx: &Ctx, t: u8, f: usize, bnx: i32, bny: i32, bnz: i32) -> 
 // 发射一个合并矩形（切片 s 上，mu0..+mu_w × mv0..+mv_h，面索引 f）
 #[allow(clippy::too_many_arguments)]
 unsafe fn emit_rect(o: &mut MeshOut, f: usize, s: i32,
-                    mu0: i32, mv0: i32, mu_w: i32, mv_h: i32, key: u64, glow_id: u8) -> i32 {
-    let t = (key & 0xFF) as u8;
+                    mu0: i32, mv0: i32, mu_w: i32, mv_h: i32, key: u64, glow_id: u16) -> i32 {
+    let t = (key & 0xFFF) as u16;
     if o.v + 4 > o.vcap || o.f + 1 > o.fcap { return -1; }
     let m: &mut MeshOut = &mut *o;
     let axis = FACE_AXIS[f];
     let mu_ax = FACE_MU[axis];
     let mv_ax = FACE_MV[axis];
-    let aol = [((key >> 8) & 3) as i32, ((key >> 10) & 3) as i32, ((key >> 12) & 3) as i32, ((key >> 14) & 3) as i32];
-    let sky = [((key >> 16) & 15) as i32, ((key >> 20) & 15) as i32, ((key >> 24) & 15) as i32, ((key >> 28) & 15) as i32];
-    let blk = [((key >> 32) & 15) as i32, ((key >> 36) & 15) as i32, ((key >> 40) & 15) as i32, ((key >> 44) & 15) as i32];
+    let aol = [((key >> 12) & 3) as i32, ((key >> 14) & 3) as i32, ((key >> 16) & 3) as i32, ((key >> 18) & 3) as i32];
+    let sky = [((key >> 20) & 15) as i32, ((key >> 24) & 15) as i32, ((key >> 28) & 15) as i32, ((key >> 32) & 15) as i32];
+    let blk = [((key >> 36) & 15) as i32, ((key >> 40) & 15) as i32, ((key >> 44) & 15) as i32, ((key >> 48) & 15) as i32];
     let (u0, v0, _, _) = uv_rect(t, f);
     let vi = m.v;
     for k in 0..4usize {
@@ -237,7 +240,7 @@ unsafe fn emit_rect(o: &mut MeshOut, f: usize, s: i32,
 
 // 在一张掩码上做贪心矩形合并并发射（掩码行主序：mu + mv*16）
 unsafe fn merge_emit(mask: *const u64, o: &mut MeshOut, f: usize, s: i32,
-                     dim_mv: usize, glow_id: u8) -> i32 {
+                     dim_mv: usize, glow_id: u16) -> i32 {
     let mut mv = 0usize;
     while mv < dim_mv {
         let mut mu = 0usize;
@@ -269,8 +272,8 @@ unsafe fn merge_emit(mask: *const u64, o: &mut MeshOut, f: usize, s: i32,
 
 // 非立方体形状逐块输出（植物 / 蜡烛 / 火把 / 床 / 箱子；不参与贪心合并）
 #[allow(clippy::too_many_arguments)]
-unsafe fn emit_special(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32, t: u8,
-                       candle_id: u8, torch_id: u8) -> i32 {
+unsafe fn emit_special(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32, t: u16,
+                       candle_id: u16, torch_id: u16) -> i32 {
     let lv0 = get_l(ctx, wx, y, wz) as i32;
     let sl0 = lc(lv0 >> 4);
     let bl0 = lc(lv0 & 15);
@@ -312,7 +315,7 @@ unsafe fn emit_special(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i
     if is_rs_detail(t) {
         // 红石元件（Day11）：线 = 顶面薄板、拉杆 = 底座+摇杆、按钮 = 底座小件（最多 2 个盒 = 10 面）
         if m.v + 40 > m.vcap || m.f + 10 > m.fcap { return -1; }
-        rs_detail_mesh(m, x, y, z, t, sl0, bl0);
+        rs_detail_mesh(m, ctx, x, y, z, wx, wz, t, sl0, bl0);
     }
     if is_bed_id(t) {
         // 床：整格宽 × 9/16 高盒体（六面；先预留容量再写，与蜡烛同型）
@@ -330,7 +333,7 @@ unsafe fn emit_special(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i
 // 床盒体：六面 + 标准剔除（邻居不透明且非床才剔，床头/床脚相接面照画），
 // 逐顶点 AO/平滑光与立方体面同型（无每块 jit，与 JS 床分支逐值一致）。
 #[allow(clippy::too_many_arguments)]
-unsafe fn bed_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32, t: u8) {
+unsafe fn bed_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32, t: u16) {
     const BED_H: f64 = 0.5625;
     for f in 0..6usize {
         let n = FACE_N[f];
@@ -391,13 +394,13 @@ unsafe fn wlvl_set(rx: i32, rz: i32, y: i32, v: u8) {
 }
 
 // 区域局部坐标 (0..48) 的方块查询（与 get_b 同语义：区域外/越界 = AIR）
-unsafe fn water_region_b(ctx: &Ctx, wx0: i32, wz0: i32, rx: i32, rz: i32, y: i32) -> u8 {
+unsafe fn water_region_b(ctx: &Ctx, wx0: i32, wz0: i32, rx: i32, rz: i32, y: i32) -> u16 {
     if rx < 0 || rx >= 48 || rz < 0 || rz >= 48 || y < 0 || y >= H as i32 { return 0; }
     get_b(ctx, wx0 - 16 + rx, y, wz0 - 16 + rz)
 }
 
 // 重建层图（mesh_chunk 每次调用开头执行一次；只覆盖 y < y_top 的使用范围）
-unsafe fn water_levels_fill(ctx: &Ctx, wx0: i32, wz0: i32, y_top: i32, water_id: u8) {
+unsafe fn water_levels_fill(ctx: &Ctx, wx0: i32, wz0: i32, y_top: i32, water_id: u16) {
     if y_top <= 0 { return; }
     let rc = (RW * RW) as i32;
     core::ptr::write_bytes(mem_u8(OFF_RDATA), 0, (rc * y_top) as usize);
@@ -406,14 +409,14 @@ unsafe fn water_levels_fill(ctx: &Ctx, wx0: i32, wz0: i32, y_top: i32, water_id:
     // 根扫描按 3×3 区块数据扁平直读（热路径免逐格函数调用；idx = x + z*16 + y*256）
     let mut tail = 0usize;
     for k in 0..9usize {
-        let p = mem_u8(OFF_DATA + k * DATA_SZ);
+        let p = mem_u8(OFF_DATA + k * DATA_SZ) as *const u16;
         let rx0 = ((k % 3) as i32) * 16; // 该区块在 48×48 区域内的局部原点（中心区块 = 16）
         let rz0 = ((k / 3) as i32) * 16;
         let n = (y_top * 256) as usize;
         for idx in 0..n {
             if *p.add(idx) != water_id { continue; }
             // y+1 越界（≥512）视为空气（get_b 语义）；idx+256 仍在区块数据内
-            if idx + 256 >= DATA_SZ || *p.add(idx + 256) != water_id { continue; }
+            if idx + 256 >= DATA_CELLS || *p.add(idx + 256) != water_id { continue; }
             let rx = rx0 + (idx & 15) as i32;
             let rz = rz0 + ((idx >> 4) & 15) as i32;
             let y = (idx >> 8) as i32;
@@ -459,14 +462,14 @@ fn water_level_height(l: i32) -> f64 {
 unsafe fn water_cell_h(rx: i32, rz: i32, y: i32) -> f64 { water_level_height(wlvl_at(rx, rz, y) as i32) }
 
 // 角点单格贡献：水格取其水面高，非水格取本格高度 self_h
-unsafe fn water_touch_h(ctx: &Ctx, wx0: i32, wz0: i32, rx: i32, rz: i32, y: i32, self_h: f64, water_id: u8) -> f64 {
+unsafe fn water_touch_h(ctx: &Ctx, wx0: i32, wz0: i32, rx: i32, rz: i32, y: i32, self_h: f64, water_id: u16) -> f64 {
     if water_region_b(ctx, wx0, wz0, rx, rz, y) != water_id { return self_h; }
     water_cell_h(rx, rz, y)
 }
 
 // 角点高（fluid.ts waterCornerHeight 同式）：触角 4 格水面高平均；求和顺序两侧一致
 unsafe fn water_corner_h(ctx: &Ctx, wx0: i32, wz0: i32, rx: i32, rz: i32, y: i32,
-                         dx: i32, dz: i32, self_h: f64, water_id: u8) -> f64 {
+                         dx: i32, dz: i32, self_h: f64, water_id: u16) -> f64 {
     let x0 = rx - 1 + dx; let x1 = rx + dx;
     let z0 = rz - 1 + dz; let z1 = rz + dz;
     (water_touch_h(ctx, wx0, wz0, x0, z0, y, self_h, water_id)
@@ -479,7 +482,7 @@ unsafe fn water_corner_h(ctx: &Ctx, wx0: i32, wz0: i32, rx: i32, rz: i32, y: i32
 // + 相邻水格高度差的竖直条面（只由较高一侧发射）。
 #[allow(clippy::too_many_arguments)]
 unsafe fn water_mesh(w: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32,
-                     water_id: u8, wx0: i32, wz0: i32) -> i32 {
+                     water_id: u16, wx0: i32, wz0: i32) -> i32 {
     let rx = wx - wx0 + 16;
     let rz = wz - wz0 + 16;
     let own = water_cell_h(rx, rz, y);
@@ -544,17 +547,17 @@ unsafe fn water_mesh(w: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32
 ============================================================ */
 // 方块 ID（src/blocktables.ts：CHEST=29、CHEST_PX/NX/NZ=88..90；与 is_bed_id 同风格按值判定）
 #[inline]
-fn is_chest_id(t: u8) -> bool { t == 29 || (88..=90).contains(&t) }
+fn is_chest_id(t: u16) -> bool { t == 29 || (88..=90).contains(&t) }
 
 // 正面朝向（CHEST(29) = +z）
-fn chest_front_dir(t: u8) -> (i32, i32) {
+fn chest_front_dir(t: u16) -> (i32, i32) {
     if t == 88 { (1, 0) } else if t == 89 { (-1, 0) } else if t == 90 { (0, -1) } else { (0, 1) }
 }
 
 // 图块 103 的图集单元格 UV（kernel.ts uv 表同式：cx=t%8、cy=t/8，行 = ROWS−1−cy）。
 // D433 图集由 16 行扩到 20 行后必须按 ATLAS_ROWS 计算（此前写死 [7,3,8,4] 会指到别的图块）。
 const ATLAS_COLS: i32 = 8;
-const ATLAS_ROWS: i32 = 44; // R39 180 条目族 8×44（与 src/tileuv.ts 同步）// D613 红石 V 8×24 // D537 8×23
+const ATLAS_ROWS: i32 = 88; // 第0波：8×44→8×88（704 槽，18 波总容量；与 src/tileuv.ts 同步）// R39 8×44 // D613 8×24 // D537 8×23
 const CHEST_FRONT_LEFT_TILE: i32 = 103;
 #[inline]
 fn chest_front_left_uv() -> (f32, f32, f32, f32) {
@@ -565,7 +568,7 @@ fn chest_front_left_uv() -> (f32, f32, f32, f32) {
 }
 
 // 箱子盒体：六面 + 标准剔除（culls_neighbor），逐顶点 AO/平滑光与立方体面同型
-unsafe fn chest_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32, t: u8) {
+unsafe fn chest_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32, t: u16) {
     let (fx, fz) = chest_front_dir(t);
     let (rx, rz) = (fz, -fx); // 面朝箱子时观察者的右手方向
     let same = |bx: i32, bz: i32| -> bool {
@@ -622,7 +625,7 @@ pub extern "C" fn mesh_chunk(cx: i32, cz: i32, ytop: i32,
         let ctx = Ctx { cx, cz, my: [my0, my1, my2, my3, my4, my5, my6, my7, my8], ll: [ll0, ll1, ll2, ll3, ll4, ll5, ll6, ll7, ll8] };
         let mut o = MeshOut { pos: mem_u8(OFF_OPOS), shade: mem_u8(OFF_OSHADE), skyl: mem_u8(OFF_OSKYL), blockl: mem_u8(OFF_OBLOCKL), uv: mem_u8(OFF_OUV), ind: mem_u8(OFF_OIND), v: 0, f: 0, vcap: MAX_VO, fcap: MAX_FO };
         let mut w = MeshOut { pos: mem_u8(OFF_WPOS), shade: mem_u8(OFF_WSHADE), skyl: mem_u8(OFF_WSKYL), blockl: mem_u8(OFF_WBLOCKL), uv: mem_u8(OFF_WUV), ind: mem_u8(OFF_WIND), v: 0, f: 0, vcap: MAX_VW, fcap: MAX_FW };
-        let (water_id, glow_id, glass_id, candle_id, torch_id, bedrock_id) = (id(6) as u8, id(13) as u8, id(11) as u8, id(23) as u8, id(37) as u8, id(8) as u8);
+        let (water_id, glow_id, glass_id, candle_id, torch_id, bedrock_id) = (id(6) as u16, id(13) as u16, id(11) as u16, id(23) as u16, id(37) as u16, id(8) as u16);
         let wx0 = cx * 16;
         let wz0 = cz * 16;
 
@@ -773,19 +776,19 @@ pub extern "C" fn mesh_chunk(cx: i32, cz: i32, ytop: i32,
 }
 
 #[inline]
-fn is_plant(t: u8) -> bool { flags(t) & 2 != 0 }
+fn is_plant(t: u16) -> bool { flags(t) & 2 != 0 }
 
 // 床（官方 9/16 格高盒体）。ID 为固定常量（src/blocktables.ts：BED=46、
 // BED_HEAD..BED_HEAD_NZ=95..98、BED_PX..BED_NZ=99..101）。FLAGS 表由 kernel.ts 构建
 // 传入且只含 bit0..bit6（本次批次不改 kernel.ts/blocktables.ts），故内核按 ID 直接判定，
 // 不新增 flags 位；区块数据 u8 即方块 ID，判值与 JS isBed 完全一致。
 #[inline]
-fn is_bed_id(t: u8) -> bool { t == 46 || (95..=101).contains(&t) }
+fn is_bed_id(t: u16) -> bool { t == 46 || (95..=101).contains(&t) }
 
 // 与 JS player.ts opaqueCullNeighbor 同语义：邻居不透明且不是床才剔除本面。
 // 床只占下方 9/16、其上 7/16 是空气——邻居是床时必须照画本面，否则床侧上方露洞。
 #[inline]
-fn culls_neighbor(nb: u8) -> bool { is_opaque(nb) && !is_bed_id(nb) }
+fn culls_neighbor(nb: u16) -> bool { is_opaque(nb) && !is_bed_id(nb) }
 
 /* ---- 红石 I（Day11）：非整格元件几何 ----
  * ID 与 src/blocktables.ts 一致：RS_WIRE=221、RS_TORCH=222、RS_TORCH_OFF=223、
@@ -793,13 +796,50 @@ fn culls_neighbor(nb: u8) -> bool { is_opaque(nb) && !is_bed_id(nb) }
  * BUTTON_STONE_ON=231（与 is_bed_id 同风格按值硬判，避免改动 flags ABI）。
  * 与 mesher.ts 的 isRedstoneDetail 分支逐面一致：5 面盒（±x / ±z / 顶），不含底面。 */
 #[inline]
-fn is_rs_detail(t: u8) -> bool { t == 221 || t == 246 || t == 206 || (247..=250).contains(&t) || (226..=231).contains(&t) || (103..=134).contains(&t) || (135..=150).contains(&t) || (151..=166).contains(&t) }
+fn is_rs_detail(t: u16) -> bool { t == 221 || t == 246 || t == 206 || (247..=250).contains(&t) || (226..=231).contains(&t) || (103..=134).contains(&t) || (135..=150).contains(&t) || (151..=166).contains(&t) }
 
 #[inline]
-fn is_rs_torch(t: u8) -> bool { t == 222 || t == 223 }
+fn is_rs_torch(t: u16) -> bool { t == 222 || t == 223 }
 
-unsafe fn rs_detail_mesh(m: &mut MeshOut, x: i32, y: i32, z: i32, t: u8, sl: f32, bl: f32) {
-    let uv = uv_rect(t, 0);
+/* 第14波：红石线连接形状贴图（与 src/blocktables.ts wireShapeMask/wireShapeTile 同式）。
+ * 连接只看相邻红石线（元件端按端点处理）；掩码 bit0=+x 1=-x 2=+z 3=-z。
+ * tile = 609 + 亮度档×16 + 掩码（亮度档 0 = level 0，1-4 = level 1-4/5-8/9-12/13-15）。 */
+#[inline]
+fn is_wire_id(t: u16) -> bool { t == 221 || (151..=166).contains(&t) }
+
+unsafe fn wire_shape_mask(ctx: &Ctx, wx: i32, y: i32, wz: i32) -> u8 {
+    let mut m = 0u8;
+    if is_wire_id(get_b(ctx, wx + 1, y, wz)) { m |= 1; }
+    if is_wire_id(get_b(ctx, wx - 1, y, wz)) { m |= 2; }
+    if is_wire_id(get_b(ctx, wx, y, wz + 1)) { m |= 4; }
+    if is_wire_id(get_b(ctx, wx, y, wz - 1)) { m |= 8; }
+    m
+}
+
+#[inline]
+fn wire_shape_tile(t: u16, mask: u8) -> u16 {
+    let lv: i32 = if t == 221 { 0 } else { (t.saturating_sub(151)).min(15) as i32 };
+    let band: i32 = if lv <= 0 { 0 } else { 1 + ((lv - 1) >> 2).min(3) };
+    609 + (band * 16) as u16 + (mask & 15) as u16
+}
+
+#[inline]
+fn tile_uv(tile: u16) -> (f32, f32, f32, f32) {
+    let cx = (tile as i32) % ATLAS_COLS;
+    let cy = (tile as i32) / ATLAS_COLS;
+    let x0 = (cx * 128 + 32) as f32;
+    let y0 = (cy * 128 + 32) as f32;
+    let aw = (ATLAS_COLS * 128) as f32;
+    let ah = (ATLAS_ROWS * 128) as f32;
+    (x0 / aw + 0.0006, 1.0 - (y0 + 64.0) / ah + 0.0006, (x0 + 64.0) / aw - 0.0006, 1.0 - y0 / ah - 0.0006)
+}
+
+unsafe fn rs_detail_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32, t: u16, sl: f32, bl: f32) {
+    let uv = if t == 221 || (151..=166).contains(&t) {
+        tile_uv(wire_shape_tile(t, wire_shape_mask(ctx, wx, y, wz)))
+    } else {
+        uv_rect(t, 0)
+    };
     if t == 246 {
         // 雪片（Day26）：1/8 格薄板（官方 Snow layer 2px）
         candle_box(m, x, y, z, 0.0, 1.0, 0.0, 0.125, 0.0, 1.0, uv, 1.0, sl, bl);
@@ -874,7 +914,7 @@ unsafe fn candle_box(m: &mut MeshOut, x: i32, y: i32, z: i32,
 
 // 火把（5 种朝向；TORCH_PX/NX/PZ/NZ = TORCH+1..+4，与 JS 常量顺序一致）
 #[allow(clippy::too_many_arguments)]
-unsafe fn torch_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32, t: u8) {
+unsafe fn torch_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32, wz: i32, t: u16) {
     let lv = get_l(ctx, wx, y, wz) as i32;
     let sl2 = lc(lv >> 4);
     let bl2 = lc(lv & 15);
@@ -888,7 +928,7 @@ unsafe fn torch_mesh(m: &mut MeshOut, ctx: &Ctx, x: i32, y: i32, z: i32, wx: i32
     let th = 0.7f64;
     let (sn, cs) = (th.sin(), th.cos());
     let len = 0.625f64; let w2 = 0.0625f64;
-    let base = id(37) as u8;
+    let base = id(37) as u16;
     let (p, d, av, bv): ([f64; 3], [f64; 3], [f64; 3], [f64; 3]) =
         if t == base || is_rs_torch(t) { ([0.4375, 0.0, 0.4375], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]) }
         else {

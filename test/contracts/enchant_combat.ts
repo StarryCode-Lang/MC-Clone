@@ -85,13 +85,13 @@ let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
 
 /* —— 1. 注册表 —— */
-check(E.ENCHANTS.length === 37, 'ENCHANTS registry: 26 + R12 ×5 + R36 ×3 + R39 ×3');
+check(E.ENCHANTS.length === 42, 'ENCHANTS registry: 26 + R12 ×5 + R36 ×3 + R39 ×3 + R79 ×2');
 const def = (id: number) => E.enchantDef(id)!;
 check(def(E.ENCH_FIRE_ASPECT).max === 2 && def(E.ENCH_FIRE_ASPECT).key === 'fireAspect'
-  && JSON.stringify(def(E.ENCH_FIRE_ASPECT).kinds) === JSON.stringify(['sword'])
-  && def(E.ENCH_FIRE_ASPECT).weight === 2, 'Fire Aspect: sword only, max II, weight 2');
+  && JSON.stringify(def(E.ENCH_FIRE_ASPECT).kinds) === JSON.stringify(['sword', 'spear'])
+  && def(E.ENCH_FIRE_ASPECT).weight === 2, 'Fire Aspect: sword+spear（第5波官方矛）, max II, weight 2');
 check(def(E.ENCH_KNOCKBACK).max === 2 && def(E.ENCH_KNOCKBACK).weight === 5
-  && JSON.stringify(def(E.ENCH_KNOCKBACK).kinds) === JSON.stringify(['sword']), 'Knockback: sword only, max II, weight 5');
+  && JSON.stringify(def(E.ENCH_KNOCKBACK).kinds) === JSON.stringify(['sword', 'spear']), 'Knockback: sword+spear（第5波官方矛）, max II, weight 5');
 check(def(E.ENCH_POWER).max === 5 && def(E.ENCH_POWER).weight === 10
   && JSON.stringify(def(E.ENCH_POWER).kinds) === JSON.stringify(['bow']), 'Power: bow only, max V, weight 10');
 check(def(E.ENCH_PUNCH).max === 2 && JSON.stringify(def(E.ENCH_PUNCH).kinds) === JSON.stringify(['bow']), 'Punch: bow only, max II');

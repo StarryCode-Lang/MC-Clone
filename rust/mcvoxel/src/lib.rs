@@ -10,13 +10,16 @@ pub const H: usize = 512;          // 世界高度
 pub const CHUNK: usize = 16;
 pub const RW: usize = 48;          // 3x3 区块光照区域宽
 pub const RC: usize = RW * RW;     // 一层数据量 2304
-pub const DATA_SZ: usize = CHUNK * CHUNK * H; // 131072
+/// 区块数据格数（16×16×512）。第0波架构重构：区块存储 u8 → u16，
+/// data/gen/rdata 按格数 × 2 字节寻址；light/rsky/rblk 仍为每格 1 字节（4+4 位打包）。
+pub const DATA_CELLS: usize = CHUNK * CHUNK * H; // 131072
+pub const DATA_SZ: usize = DATA_CELLS * 2;       // 字节数（u16）：262144
 
 // —— 线性内存布局（JS 通过 offsets() 读取）——
-pub const OFF_DATA: usize = 0;                       // 9 × 区块数据（3×3 邻域）
-pub const OFF_LIGHT: usize = OFF_DATA + 9 * DATA_SZ; // 9 × 区块光照
-pub const OFF_RDATA: usize = OFF_LIGHT + 9 * DATA_SZ;
-pub const OFF_RSKY: usize = OFF_RDATA + RW * RW * H;
+pub const OFF_DATA: usize = 0;                       // 9 × 区块数据（u16，3×3 邻域）
+pub const OFF_LIGHT: usize = OFF_DATA + 9 * DATA_SZ; // 9 × 区块光照（u8）
+pub const OFF_RDATA: usize = OFF_LIGHT + 9 * DATA_CELLS;
+pub const OFF_RSKY: usize = OFF_RDATA + RW * RW * H * 2;
 pub const OFF_RBLK: usize = OFF_RSKY + RW * RW * H;
 pub const OFF_RQUEUE: usize = OFF_RBLK + RW * RW * H; // 2 × (1<<21) × i32（prop/removal 双半区；relight 用整段作单队列）
 pub const OFF_GEN: usize = OFF_RQUEUE + 2 * (1 << 21) * 4;
@@ -35,7 +38,7 @@ pub const OFF_WIND: usize = OFF_WUV + mesher::MAX_VW * 8;
 pub const OFF_COUNTS: usize = OFF_WIND + mesher::MAX_FW * 24;
 pub const OFF_EMIT: usize = OFF_COUNTS + 16;
 pub const EMITTER_STRIDE: usize = 20;
-pub const ABI_VERSION: i32 = 2;
+pub const ABI_VERSION: i32 = 3; // 第0波：u16 数据 + 2048 项内核表 + init 追加 table_n 参数
 pub const OFF_OFFTAB: usize = OFF_EMIT + lighting::MAX_EMIT * EMITTER_STRIDE;
 
 pub const TOTAL: usize = OFF_OFFTAB + 32 * 4;
@@ -51,32 +54,44 @@ pub unsafe fn mem_u8(off: usize) -> *mut u8 {
 }
 
 // —— 初始化表（JS 传入）——
-pub static mut FLAGS: [u32; 256] = [0; 256]; // bit0 OPAQUE bit1 PLANT bit2 TORCH bit3 GLOW bit4 WATER bit5 GLASS bit6 CANDLE bit7 LEAVES
-pub static mut UVT: [f32; 256 * 6 * 4] = [0.0; 256 * 6 * 4]; // 每方块每面 [u0,v0,u1,v1]
-pub static mut LBLOCKS: [u8; 256] = [0; 256];
-pub static mut LEXTRA: [u8; 256] = [0; 256];
-pub static mut EMISSION: [u8; 256] = [0; 256];
+// 第0波：表位宽 256 → TABLE_N（与 src/blocktables.ts KERNEL_ID_COUNT 同步），
+// 方块 ID（u16）全域索引。UVT = TABLE_N × 6 面 × 4 分量。
+pub const TABLE_N: usize = 2048;
+pub static mut FLAGS: [u32; TABLE_N] = [0; TABLE_N]; // bit0 OPAQUE bit1 PLANT bit2 TORCH bit3 GLOW bit4 WATER bit5 GLASS bit6 CANDLE bit7 LEAVES
+pub static mut UVT: [f32; TABLE_N * 6 * 4] = [0.0; TABLE_N * 6 * 4]; // 每方块每面 [u0,v0,u1,v1]
+pub static mut LBLOCKS: [u8; TABLE_N] = [0; TABLE_N];
+pub static mut LEXTRA: [u8; TABLE_N] = [0; TABLE_N];
+pub static mut EMISSION: [u8; TABLE_N] = [0; TABLE_N];
 pub static mut LC_T: [f32; 16] = [0.0; 16];
 pub static mut IDS: [i32; 64] = [0; 64];
 pub static mut SEED: i32 = 1337;
 pub static mut SEA: i32 = 34;
 
 const F_OPAQUE: u32 = 1;
+#[allow(dead_code)]
 const F_PLANT: u32 = 2;
+#[allow(dead_code)]
 const F_TORCH: u32 = 4;
+#[allow(dead_code)]
 const F_GLOW: u32 = 8;
+#[allow(dead_code)]
 const F_WATER: u32 = 16;
+#[allow(dead_code)]
 const F_GLASS: u32 = 32;
+#[allow(dead_code)]
 const F_CANDLE: u32 = 64;
 
-#[inline] pub fn flags(t: u8) -> u32 { unsafe { FLAGS[t as usize] } }
-#[inline] pub fn is_opaque(t: u8) -> bool { flags(t) & F_OPAQUE != 0 }
-#[inline] pub fn is_plant(t: u8) -> bool { flags(t) & F_PLANT != 0 }
-#[inline] pub fn is_torch(t: u8) -> bool { flags(t) & F_TORCH != 0 }
-#[inline] pub fn is_glow(t: u8) -> bool { flags(t) & F_GLOW != 0 }
-#[inline] pub fn is_water(t: u8) -> bool { flags(t) & F_WATER != 0 }
-#[inline] pub fn is_glass(t: u8) -> bool { flags(t) & F_GLASS != 0 }
-#[inline] pub fn is_candle(t: u8) -> bool { flags(t) & F_CANDLE != 0 }
+#[inline] pub fn flags(t: u16) -> u32 { unsafe { FLAGS[t as usize] } }
+#[inline] pub fn is_opaque(t: u16) -> bool { flags(t) & F_OPAQUE != 0 }
+#[inline] pub fn is_plant(t: u16) -> bool { flags(t) & F_PLANT != 0 }
+#[inline] pub fn is_torch(t: u16) -> bool { flags(t) & F_TORCH != 0 }
+#[inline] pub fn is_glow(t: u16) -> bool { flags(t) & F_GLOW != 0 }
+#[allow(dead_code)]
+#[inline] pub fn is_water(t: u16) -> bool { flags(t) & F_WATER != 0 }
+#[allow(dead_code)]
+#[inline] pub fn is_glass(t: u16) -> bool { flags(t) & F_GLASS != 0 }
+#[allow(dead_code)]
+#[inline] pub fn is_candle(t: u16) -> bool { flags(t) & F_CANDLE != 0 }
 #[inline] pub fn id(n: usize) -> i32 { unsafe { IDS[n] } }
 #[inline] pub fn sea() -> i32 { unsafe { SEA } }
 #[inline] pub fn seed() -> i32 { unsafe { SEED } }
@@ -107,17 +122,25 @@ pub extern "C" fn offsets() -> *const i32 {
 ///           GOLD_BLOCK,DIAMOND_BLOCK,QUARTZ,OBSIDIAN,BOOKSHELF,TORCH,
 ///           37..40 = GOLD_ORE(49)/COPPER_ORE(50)/EMERALD_ORE(51)（worldgen.rs 矿石分支）,
 ///           41 = LAPIS_ORE(105)（worldgen.rs 青金石矿脉分支；worldgen.ts 模块作用域追加进 GEN_IDS）]
+/// 第0波：追加第 11 参 table_n = JS 侧表条目数（0 = 兼容旧调用，按 256 条拷贝；
+/// 超出 TABLE_N 截断）。表其余条目清零（ext 整格块的表由 kernel.ts 按 KERNEL_ID_COUNT 全量传入）。
 #[no_mangle]
 pub extern "C" fn init(seed: i32, sea_lvl: i32, ids_ptr: *const i32, ids_len: i32,
                        flags_ptr: *const u32, uv_ptr: *const f32,
-                       lb_ptr: *const u8, le_ptr: *const u8, em_ptr: *const u8, lc_ptr: *const f32) {
+                       lb_ptr: *const u8, le_ptr: *const u8, em_ptr: *const u8, lc_ptr: *const f32,
+                       table_n: i32) {
     unsafe {
         SEED = seed; SEA = sea_lvl;
         for k in 0..ids_len as usize { IDS[k] = *ids_ptr.add(k); }
+        let n = if table_n <= 0 { 256 } else { (table_n as usize).min(TABLE_N) };
         FLAGS = core::array::from_fn(|_| 0);
-        for k in 0..256 { FLAGS[k] = *flags_ptr.add(k); }
-        for k in 0..256 * 6 * 4 { UVT[k] = *uv_ptr.add(k); }
-        for k in 0..256 { LBLOCKS[k] = *lb_ptr.add(k); LEXTRA[k] = *le_ptr.add(k); EMISSION[k] = *em_ptr.add(k); }
+        UVT = core::array::from_fn(|_| 0.0);
+        LBLOCKS = core::array::from_fn(|_| 0);
+        LEXTRA = core::array::from_fn(|_| 0);
+        EMISSION = core::array::from_fn(|_| 0);
+        for k in 0..n { FLAGS[k] = *flags_ptr.add(k); }
+        for k in 0..n * 6 * 4 { UVT[k] = *uv_ptr.add(k); }
+        for k in 0..n { LBLOCKS[k] = *lb_ptr.add(k); LEXTRA[k] = *le_ptr.add(k); EMISSION[k] = *em_ptr.add(k); }
         for k in 0..16 { LC_T[k] = *lc_ptr.add(k); }
     }
 }

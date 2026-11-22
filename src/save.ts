@@ -105,6 +105,12 @@ function buildSave(): SaveData {
     const ser = globalThis.__furnaceSerializer;
     if (ser) furnaces = ser();
   } catch (e) { /* 忽略 */ }
+  let campfires = {};
+  try {
+    // 第17波：营火烹饪槽（campfire.ts 全局钩子；空表落档省略字段）
+    const ser = globalThis.__campfireSerializer;
+    if (ser) campfires = ser();
+  } catch (e) { /* 忽略 */ }
   let brews = {};
   try {
     // 酿造台状态（brew.ts 提供，同型全局钩子；D62）
@@ -123,6 +129,12 @@ function buildSave(): SaveData {
     const ser = globalThis.__hopperSerializer;
     if (ser) hoppers = ser();
   } catch (e) { /* 忽略 */ }
+  let crafters: Record<string, unknown> = {};
+  try {
+    // 合成器（crafter.ts 提供，同型全局钩子；第14波）
+    const ser = globalThis.__crafterSerializer;
+    if (ser) crafters = ser();
+  } catch (e) { /* 忽略 */ }
   let observers: number[][] | undefined;
   try {
     // 观察者朝向（observer.ts 提供，同型全局钩子；D453）
@@ -140,6 +152,12 @@ function buildSave(): SaveData {
     // 展示框旋转档（frames.ts 提供，同型全局钩子；R9-D）
     const ser = globalThis.__frameRotSerializer;
     if (ser) frameRot = ser();
+  } catch (e) { /* 忽略 */ }
+  let signs: SaveData['signs'];
+  try {
+    // 第15波：告示牌文字 + 站立朝向（signs.ts 全局钩子；空表 → 落档省略字段）
+    const ser = globalThis.__signSerializer;
+    if (ser) signs = ser();
   } catch (e) { /* 忽略 */ }
   let paintings: SaveData['paintings'];
   try {
@@ -197,6 +215,15 @@ function buildSave(): SaveData {
     const ser = globalThis.__achvSerializer;
     if (ser) achv = ser();
   } catch (e) { /* 忽略 */ }
+  let raidState: SaveData['raidState'];
+  let gossip: SaveData['gossip'];
+  try {
+    // 第18波：袭击状态 + 村民声望（raid.ts / gossip.ts 全局钩子；空会话省略字段）
+    const rser = (globalThis as Record<string, unknown>).__raidStateSerializer as (() => SaveData['raidState'] | undefined) | undefined;
+    if (rser) raidState = rser();
+    const gser = (globalThis as Record<string, unknown>).__gossipSerializer as (() => SaveData['gossip'] | undefined) | undefined;
+    if (gser) gossip = gser();
+  } catch (e) { /* 忽略 */ }
   let entities: SerializedEntity[] = [];
   try {
     // 实体快照（entities.ts 提供：类型/位置/朝向/血量，上限 64 只取最近）
@@ -230,7 +257,7 @@ function buildSave(): SaveData {
     player: {
       x: player.pos.x, y: player.pos.y, z: player.pos.z,
       yaw: player.yaw, pitch: player.pitch,
-      health: player.health, hunger: player.hunger, saturation: player.saturation, air: player.air,
+      health: player.health, hunger: player.hunger, saturation: player.saturation, exhaustion: player.exhaustion, air: player.air,
       xp: xpTotal,
     },
     inv: serializeSlots(slots),
@@ -244,12 +271,15 @@ function buildSave(): SaveData {
     edits: serializeEdits(chunkEdits),
     chests,
     furnaces,
+    campfires,
     brews,
     dispensers: dispensers as SaveData['dispensers'],
     hoppers: hoppers as SaveData['hoppers'],
+    crafters: crafters as SaveData['crafters'],
     observers,
     frames,
     frameRot,
+    signs,
     paintings,
     leashKnots,
     rest: restT,
@@ -262,6 +292,8 @@ function buildSave(): SaveData {
     stats: statBlock,
     tradeXp,
     tradeState,
+    raidState,
+    gossip,
     achv,
     entities,
     fluid: serializeFluidFlow(),
@@ -439,18 +471,24 @@ export function applySaveData(d: unknown) {
   try { globalThis.__chestRestorer?.(save.chests); } catch (e) { /* 忽略 */ }
   // 熔炉状态（furnace.ts 注册的恢复钩子；ver1 旧档无此字段 → 全部为空，即迁移语义）
   try { globalThis.__furnaceRestorer?.(save.furnaces); } catch (e) { /* 忽略 */ }
+  // 第17波：营火烹饪槽（旧档无字段 → 空表）
+  try { globalThis.__campfireRestorer?.(save.campfires); } catch (e) { /* 忽略 */ }
   // 酿造台状态（brew.ts 注册的恢复钩子；旧档无此字段 → 全部为空）
   try { globalThis.__brewRestorer?.(save.brews); } catch (e) { /* 忽略 */ }
   // 发射器/投掷器（dispenser.ts 注册的恢复钩子；旧档无此字段 → 全部为空）
   try { globalThis.__dispenserRestorer?.(save.dispensers); } catch (e) { /* 忽略 */ }
   // 漏斗（hopper.ts 注册的恢复钩子；旧档无此字段 → 全部为空）
   try { globalThis.__hopperRestorer?.(save.hoppers); } catch (e) { /* 忽略 */ }
+  // 合成器（crafter.ts 注册的恢复钩子；旧档无此字段 → 全部为空）
+  try { globalThis.__crafterRestorer?.(save.crafters); } catch (e) { /* 忽略 */ }
   // 观察者朝向（observer.ts 注册的恢复钩子；旧档无此字段 → 无）
   try { globalThis.__observerRestorer?.(save.observers); } catch (e) { /* 忽略 */ }
   // 展示框内容物（frames.ts 注册的恢复钩子；旧档无此字段 → 全空）
   try { globalThis.__frameRestorer?.(save.frames); } catch (e) { /* 忽略 */ }
   // 展示框旋转档（R9-D；旧档无此字段 → 全部 0 档）
   try { globalThis.__frameRotRestorer?.(save.frameRot); } catch (e) { /* 忽略 */ }
+  // 第15波：告示牌文字 + 站立朝向（signs.ts 钩子；旧档无此字段 → 无记录）
+  try { globalThis.__signRestorer?.(save.signs); } catch (e) { /* 忽略 */ }
   // 画（painting.ts 注册的恢复钩子；旧档无此字段 → 无画）
   try { globalThis.__paintingRestorer?.(save.paintings); } catch (e) { /* 忽略 */ }
   // 空拴绳桩（entities.ts 注册的恢复钩子；被拴生物的桩由实体快照长度 13 恢复）
@@ -474,6 +512,9 @@ export function applySaveData(d: unknown) {
   try { globalThis.__tradeXpRestorer?.(save.tradeXp); } catch (e) { /* 忽略 */ }
   // R9-G 交易状态（uses/demand/补货日；旧档缺省 = 满次数 + 零需求）
   try { globalThis.__tradeStateRestorer?.(save.tradeState); } catch (e) { /* 忽略 */ }
+  // 第18波：袭击状态 + 村民声望（旧档缺省 = 无袭击/零声望）
+  try { ((globalThis as Record<string, unknown>).__raidStateRestorer as ((v: unknown) => void) | undefined)?.(save.raidState); } catch (e) { /* 忽略 */ }
+  try { ((globalThis as Record<string, unknown>).__gossipRestorer as ((v: unknown) => void) | undefined)?.(save.gossip); } catch (e) { /* 忽略 */ }
   // 实体快照（entities.ts 注册的恢复钩子；ver1 旧档无此字段 → 不恢复，按世界规则重新生成）
   try { globalThis.__mobRestorer?.(save.entities); } catch (e) { /* 忽略 */ }
   // 流体流动层级（旧档/无字段 → 空表，重载后此前的流动格按源处理）
@@ -490,6 +531,7 @@ export function applySaveData(d: unknown) {
     player.hunger = save.player.hunger ?? 20;
     // 饱和度：旧档无该字段按原版初始值 5；任何时候不超过饥饿值（官方 Hunger）
     player.saturation = Math.min(player.hunger, save.player.saturation ?? 5);
+    player.exhaustion = Math.max(0, Math.min(100, save.player.exhaustion ?? 0)); // 第17波疲劳值（旧档缺省 0）
     player.air = save.player.air ?? 10;
     // 经验：旧档无该字段 → 0（迁移语义）
     setXpTotal(save.player.xp ?? 0);

@@ -28,7 +28,10 @@ writeFileSync(entryPath, `export * from '../../src/trading';
 export { IT_WHEAT, IT_POTATO, IT_CARROT, IT_BEETROOT, IT_EMERALD, IT_BREAD, IT_PAPER, IT_BOOK,
   IT_ENCH_BOOK, BOOKSHELF, IT_SHEARS, WOOL_WHITE, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, STONE,
   PUMPKIN, IT_PUMPKIN_PIE, IT_APPLE, IT_BONE_MEAL, IT_DYE_GRAY, IT_DYE_BLACK, IT_DYE_LIGHT_BLUE, IT_DYE_LIME,
-  MELON, GLASS, CANDLE, BED, IT_DYE_YELLOW, IT_DYE_BROWN, IT_GOLDEN_CARROT, IT_MELON_SLICE } from '../../src/blocks';
+  MELON, GLASS, CANDLE, BED, IT_DYE_YELLOW, IT_DYE_BROWN, IT_GOLDEN_CARROT, IT_MELON_SLICE,
+  IT_COAL, IT_IRON_INGOT, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_DIAMOND, BELL,
+  IT_SHIELD, IT_CHAINMAIL_HELMET, IT_CHAINMAIL_CHESTPLATE, IT_CHAINMAIL_LEGGINGS, IT_CHAINMAIL_BOOTS,
+  IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS } from '../../src/blocks';
 `);
 
 const BANNER = `
@@ -78,7 +81,7 @@ let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
 
 const { NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MASTER_TRADES, TIERED_TRADES, WANDER_TRADES, pickWanderTrades,
-  pickTrades, professionOf, canTrade, executeTrade, enchantedBookPrice, tradePrice, PRICE_MULTIPLIER,
+  pickTrades, professionOf, canTrade, executeTrade, enchantedBookPrice, tradePrice, PRICE_MULTIPLIER, PRICE_MULTIPLIER_GEAR,
   MAX_TRADE_LEVEL, levelForXp, PROFESSIONS } = M;
 
 /* —— 1. 交易表逐条数值（wiki）—— */
@@ -115,9 +118,47 @@ const { NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MAST
 {
   const seen = new Set<string>();
   for (let seed = 0; seed < 60; seed++) seen.add(professionOf(seed));
-  check(seen.size === 12, 'all twelve professions reachable: ' + [...seen].join(','));
+  check(seen.size === 13, 'all thirteen professions reachable: ' + [...seen].join(','));
   check(PROFESSIONS.every(p => seen.has(p)), 'profession list matches');
   check(professionOf(12345) === professionOf(12345), 'professionOf is deterministic');
+}
+
+/* —— 2b. 第18波 盔甲匠 13 职业与官方交易表 —— */
+{
+  check(PROFESSIONS.length === 13 && (PROFESSIONS as readonly string[]).includes('armorer'), '13 professions incl. armorer');
+  const n = NOVICE_TRADES.armorer;
+  const coal = n.find(t => t.give.type === B.IT_COAL)!;
+  check(!!coal && coal.give.count === 15 && coal.maxUses === 16 && coal.xp === 2, 'armorer novice: 15 coal -> emerald (16/2)');
+  const helm = n.find(t => t.want.type === B.IT_HELMET)!;
+  check(!!helm && helm.give.count === 5 && helm.mult === 0.2, 'armorer novice: 5 emerald -> iron helmet (mult 0.2)');
+  check(n.some(t => t.want.type === B.IT_CHESTPLATE && t.give.count === 9), 'armorer novice: 9 emerald -> iron chestplate');
+  check(n.some(t => t.want.type === B.IT_IRON_LEGGINGS && t.give.count === 7), 'armorer novice: 7 emerald -> iron leggings');
+  check(n.some(t => t.want.type === B.IT_IRON_BOOTS && t.give.count === 4), 'armorer novice: 4 emerald -> iron boots');
+  const a = APPRENTICE_TRADES.armorer;
+  check(a.some(t => t.give.type === B.IT_IRON_INGOT && t.give.count === 4 && t.xp === 10), 'armorer apprentice: 4 iron -> emerald');
+  check(a.some(t => t.want.type === B.BELL && t.give.count === 36 && t.maxUses === 1), 'armorer apprentice: 36 emerald -> bell');
+  check(a.some(t => t.want.type === B.IT_CHAINMAIL_LEGGINGS && t.give.count === 3), 'armorer apprentice: 3 emerald -> chain leggings');
+  check(a.some(t => t.want.type === B.IT_CHAINMAIL_BOOTS && t.give.count === 1), 'armorer apprentice: 1 emerald -> chain boots');
+  const j = JOURNEYMAN_TRADES.armorer;
+  check(j.some(t => t.give.type === B.IT_DIAMOND && t.give.count === 1), 'armorer journeyman: 1 diamond -> emerald');
+  check(j.some(t => t.want.type === B.IT_CHAINMAIL_HELMET && t.give.count === 7), 'armorer journeyman: 7 emerald -> chain helmet');
+  check(j.some(t => t.want.type === B.IT_CHAINMAIL_CHESTPLATE && t.give.count === 4), 'armorer journeyman: 4 emerald -> chain chestplate');
+  check(j.some(t => t.want.type === B.IT_SHIELD && t.give.count === 5), 'armorer journeyman: 5 emerald -> shield');
+  const e = EXPERT_TRADES.armorer;
+  check(e.some(t => t.want.type === B.IT_DIAMOND_LEGGINGS && t.enchGear?.min === 19 && t.enchGear?.max === 33 && t.maxUses === 3),
+    'armorer expert: enchanted diamond leggings 19..33 / 3 uses');
+  check(e.some(t => t.want.type === B.IT_DIAMOND_BOOTS && t.enchGear?.min === 13 && t.enchGear?.max === 27),
+    'armorer expert: enchanted diamond boots 13..27');
+  const m = MASTER_TRADES.armorer;
+  check(m.some(t => t.want.type === B.IT_DIAMOND_HELMET && t.enchGear?.min === 13 && t.enchGear?.max === 27 && t.xp === 30),
+    'armorer master: enchanted diamond helmet 13..27');
+  check(m.some(t => t.want.type === B.IT_DIAMOND_CHESTPLATE && t.enchGear?.min === 21 && t.enchGear?.max === 35),
+    'armorer master: enchanted diamond chestplate 21..35');
+  // 职业覆盖到交易表：pickTrades 按工作站职业返回盔甲匠条目
+  const at = pickTrades(7, 4, 'armorer');
+  check(at.length > 0 && at.every(t => t.level >= 0 && t.level <= 4), 'pickTrades honors workstation profession');
+  const enchTrade = at.find(t => t.outEnch !== undefined);
+  check(!!enchTrade, 'armorer enchanted gear carries a rolled enchant (when its tier is offered)');
 }
 
 /* —— 3. pickTrades 确定性 —— */
@@ -278,6 +319,20 @@ const { NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MAST
   check(tradePrice(20, -5) === 20, 'negative demand never discounts');
   check(tradePrice(20, 1000) === tradePrice(20, 64), 'demand is clamped at 64');
   check(tradePrice(20, 10) > tradePrice(20, 5), 'higher demand is strictly more expensive');
+}
+
+/* —— 7b. 第18波 价格乘数 / 声望 / 英雄折扣公式 —— */
+{
+  check(PRICE_MULTIPLIER === 0.05 && PRICE_MULTIPLIER_GEAR === 0.2, 'official multipliers 0.05 / 0.2');
+  check(tradePrice(20, 10, 0, 0.2) === 60, 'gear multiplier 0.2: 20 demand 10 -> 60');
+  check(tradePrice(20, 0, 0, 0.2, 20) === 16, 'reputation 20 at m=0.2 reduces 20 -> 16');
+  check(tradePrice(20, 0, 0, 0.2, -20) === 24, 'negative reputation raises price (Java semantics)');
+  check(tradePrice(20, 0, 0.3) === 14, 'hero discount I: 20 -> 14 (30%)');
+  check(tradePrice(20, 0, 0.55) === 9, 'hero discount V: 20 -> 9 (55%)');
+  check(tradePrice(1, 0, 0.55) === 1, 'hero discount never below 1');
+  M.setTradeDiscount(0.9);
+  check(M.tradeDiscount() === 0.55, 'setTradeDiscount clamps at 55%');
+  M.setTradeDiscount(0);
 }
 
 /* —— 8. R14-B 流浪商人交易池 —— */

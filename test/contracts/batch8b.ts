@@ -50,7 +50,7 @@ const STUB_SOURCE: Record<string, string> = {
   player: 'export const keys = {};\n' +
     'export const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x: 0, y: 0, z: 0, set(){} }, health: 20, hunger: 20, yaw: 0 };\n' +
     '(globalThis).__stubPlayer = player;\n' +
-    'export function drainFood() {}\nexport const respawnPos = null;\nexport function setRespawnPos() {}',
+    'export function drainFood() {}\nexport function addExhaustion() {}\nexport const respawnPos = null;\nexport function setRespawnPos() {}',
   input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
     'export function lockPointer() {} export function releaseGameInput() {}\n' +
     'export const overlayEl = { style: {} };\nexport const sprintLatch = false;',

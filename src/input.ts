@@ -24,8 +24,9 @@ import { initAudio } from './audio';
 import { debugEl } from './survival';
 import { IS_TOUCH_DEVICE } from './device';
 import { markSaveDirty } from './savedata';
-import { OBSIDIAN_PORTAL_FRAME, END_PORTAL_FRAME } from './blocks';
+import { OBSIDIAN_PORTAL_FRAME, END_PORTAL_FRAME, SOUL_SAND, SOUL_SOIL, SOUL_FIRE } from './blocks';
 import { ignitePortal, activateEndPortal } from './redstone_ext';
+import { getBlock, setBlock } from './world';
 
 
 /* ============================================================
@@ -88,7 +89,8 @@ document.addEventListener('pointerlockchange', () => {
     enterGameInput();
   } else {
     releaseGameInput(false);
-    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || globalThis.__furnaceOpen || globalThis.__brewOpen || enchantingOpen || anvilOpen || grindstoneOpen || smithingOpen || dead || mapOpen) ? 'none' : 'flex';
+    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || globalThis.__furnaceOpen || globalThis.__brewOpen || enchantingOpen || anvilOpen || grindstoneOpen || smithingOpen || dead || mapOpen
+      || (globalThis as Record<string, unknown>).__stonecutterOpen === true) ? 'none' : 'flex';
     if (!invOpen) {
       const bp = document.getElementById('btnPlay');
       if (bp) {
@@ -118,7 +120,15 @@ function tryIgnitePortal(): void {
   const it = heldItem();
   if (!it || it.kind !== 'flintSteel') return;
   const tg = target;
-  if (!tg || tg.b !== OBSIDIAN_PORTAL_FRAME) return;
+  if (!tg) return;
+  // R83 灵魂火：打火石右键灵魂沙/灵魂土顶面 → 上方生成灵魂火（官方 Soul Fire 生成语义）
+  if ((tg.b === SOUL_SAND || tg.b === SOUL_SOIL) && getBlock(tg.x, tg.y + 1, tg.z) === 0) {
+    setBlock(tg.x, tg.y + 1, tg.z, SOUL_FIRE);
+    showToast('灵魂火已点燃');
+    return;
+  }
+  if (tg.b !== OBSIDIAN_PORTAL_FRAME) return;
+  // R83：多格门体——从任一框架格洪水填充 2×3..21×21 内口（见 redstone_ext.ignitePortal）
   if (ignitePortal(tg.x, tg.y, tg.z)) showToast('传送门已激活');
 }
 
@@ -145,6 +155,8 @@ document.addEventListener('keydown', e => {
   const target = e.target as HTMLElement | null;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
   const code = KEY_ALIAS[e.code] || e.code;
+  // 第15波：切石机面板打开时由 stonecutter.ts 自己的监听器处理 E/Esc（避免再触发背包/暂停）
+  if ((globalThis as Record<string, unknown>).__stonecutterOpen === true) return;
   if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ControlLeft'].includes(code)) e.preventDefault();
   if (code === 'F3') { e.preventDefault(); if (debugEl) debugEl.style.display = debugEl.style.display === 'none' ? 'block' : 'none'; return; }
   // 交易界面打开时：E / Esc 关闭（Day13）

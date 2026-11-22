@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview --port 8765 --strictPort",
     "local": "node tools/local_server.mjs --open --port 8765",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --incremental --tsBuildInfoFile node_modules/.tmp/tsc-main.tsbuildinfo --noEmit",
     "test": "node test/run_autotest.mjs",
     "test:contracts": "node test/verify.mjs --contracts-only",
     "test:touch": "node test/touch_audit.mjs",

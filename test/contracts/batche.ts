@@ -46,7 +46,7 @@ const STUB_SOURCE: Record<string, string> = {
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}',
   lighting: 'export function getLightRaw() { return 0; }',
   player: 'export function isSolid() { return false; }\nexport const keys = {};\nexport const respawnPos = null;\nexport function setRespawnPos() {}\n' +
-    'export function drainFood() {}\n' +
+    'export function drainFood() {}\nexport function addExhaustion() {}\n' +
     'export const player = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 } };',
   inventory: 'export const given = [];\nexport const selIdx = 0;\nexport const slots = [null,null,null,null,null,null,null,null,null];\n' +
     'export function addItem() { return true; }\nexport function updateHotbar() {}\nexport function updateHeld() {}\n' +
@@ -57,7 +57,7 @@ const STUB_SOURCE: Record<string, string> = {
     'export function iconFor() { return document.createElement("canvas"); }\nexport const creative = false;\n' +
     'export function setCreative() {}\nexport function openInventory() {}\nexport function closeInventory() {}\n' +
     'export function itemSpriteGeometry() { return {}; }\nexport function itemSpriteMaterial() { return {}; }',
-  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
+  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}\nexport function spawnParticles() {}',
   input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\n' +
     'export function releaseGameInput() {}\nexport const sprintLatch = false;\nexport const overlayEl = null;\nexport const locked = false;',
   interaction: 'export function camDir() { return { x: 0, y: 0, z: 1 }; }',

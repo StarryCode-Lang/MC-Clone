@@ -47,7 +47,7 @@ export function mansionCenter(rx: number, rz: number): StructureCenter | null {
  * （每层 3-4 间房、1×2 门洞）+ 每层宝箱/角灯 + 顶层平台上人字两坡屋顶（脊线沿长轴）。
  * 地下：基座下 2×2 通道井（顶被一楼楼板掩盖）+ 地下室小室 6×6×4（STONE 包层 + CHEST + 四柱）。
  * 全部 y 过 capY、y<1 跳过；材质仅白名单（全 u8 ≤255）。 */
-export function stampMansion(data: Uint8Array, cx: number, cz: number, s: StructureCenter): void {
+export function stampMansion(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void { // 第0波：u16 方块数据
   const set: BlockSetter = makeSet(data, cx, cz);
   const L = mansionLayout(s.x, s.z, s.h);
   const gh = s.h, base = L.base, hw = L.hw, hd = L.hd, fh = L.fh;

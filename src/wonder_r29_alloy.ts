@@ -61,10 +61,10 @@ export const ALLOY_ITEM_ENTRIES: AlloyItemEntry[] = [
   { id: IT_NETHERITE_SCRAP,  def: { name: '下界合金碎片', en: 'Netherite Scrap', kind: 'alloyScrap', col: 0x8a6a52, noMine: true } },
   { id: IT_NETHERITE_INGOT,  def: { name: '下界合金锭', en: 'Netherite Ingot', kind: 'alloyIngot', col: 0x4a3f3a, noMine: true } },
   // 工具（官方：攻击伤害/攻速/采掘速度/耐久 2031；字段风格同 IT_SWORD_D / IT_PICK_D 行）
-  { id: IT_SWORD_N,   def: { name: '下界合金剑', en: 'Netherite Sword', dmg: 6.5, atkSpeed: 1.6, kind: 'sword', col: 0x4a3f3a, noMine: true, maxStack: 1, durability: 2031 } },
+  { id: IT_SWORD_N,   def: { name: '下界合金剑', en: 'Netherite Sword', dmg: 8, atkSpeed: 1.6, kind: 'sword', col: 0x4a3f3a, noMine: true, maxStack: 1, durability: 2031 } }, // 第5波官方口径校准（/w/Sword 信息框）
   { id: IT_PICK_N,    def: { name: '下界合金镐', en: 'Netherite Pickaxe', speed: 9, tier: 4, kind: 'pick', col: 0x4a3f3a, maxStack: 1, durability: 2031 } },
-  { id: IT_AXE_N,     def: { name: '下界合金斧', en: 'Netherite Axe', speed: 9, dmg: 3.5, atkSpeed: 1.0, kind: 'axe', col: 0x4a3f3a, maxStack: 1, durability: 2031 } }, // 钻石斧无 tier 字段，斧不上 tier（同 IT_AXE_D 风格）
-  { id: IT_SHOVEL_N,  def: { name: '下界合金锹', en: 'Netherite Shovel', speed: 9, dmg: 2.5, kind: 'shovel', col: 0x4a3f3a, maxStack: 1, durability: 2031 } },
+  { id: IT_AXE_N,     def: { name: '下界合金斧', en: 'Netherite Axe', speed: 9, dmg: 10, atkSpeed: 1.0, kind: 'axe', col: 0x4a3f3a, maxStack: 1, durability: 2031 } }, // 钻石斧无 tier 字段，斧不上 tier（同 IT_AXE_D 风格）
+  { id: IT_SHOVEL_N,  def: { name: '下界合金锹', en: 'Netherite Shovel', speed: 9, dmg: 5.5, kind: 'shovel', col: 0x4a3f3a, maxStack: 1, durability: 2031 } },
   { id: IT_HOE_N,     def: { name: '下界合金锄', en: 'Netherite Hoe', speed: 9, tier: 4, kind: 'hoe', col: 0x4a3f3a, noMine: true, maxStack: 1, durability: 2031 } }, // IT_HOE_W 风格 + 官方速度/耐久
   // 盔甲（官方：护甲点 3/8/6/3、韧性 3、耐久 407/592/555/481；字段风格同 IT_DIAMOND_* 行）
   { id: IT_HELMET_N,     def: { name: '下界合金头盔', en: 'Netherite Helmet', armor: 3, tough: 3, kind: 'helmet', col: 0x4a3f3a, noMine: true, maxStack: 1, durability: 407 } },

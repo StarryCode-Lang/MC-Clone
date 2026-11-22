@@ -21,7 +21,7 @@ export interface FarGroup {
   hasFar: boolean;
   gx: number;
   gz: number;
-  coveredChunks?: Set<string>;
+  coveredChunks?: Set<number>; // 第0波：数值区块键
 }
 
 export interface FarLodDeps {
@@ -66,12 +66,12 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
     if (oldMesh) recycleTerrainMesh(oldMesh);
     if (oldWaterMesh) recycleTerrainMesh(oldWaterMesh);
     g.mesh = g.wmesh = null;
-    g.coveredChunks = new Set<string>();
+    g.coveredChunks = new Set<number>();
     return; // 全近景：成员由全精细网格负责
   }
   const pos: number[] = [], shade: number[] = [], skyl: number[] = [], blockl: number[] = [], uv: number[] = [], ind: number[] = [];
   const wpos: number[] = [], wshade: number[] = [], wskyl: number[] = [], wblockl: number[] = [], wuv: number[] = [], wind: number[] = [];
-  const nextCoveredChunks = new Set<string>();
+  const nextCoveredChunks = new Set<number>();
   function columns(cx: number, cz: number) {
     const c = chunks.get(ckey(cx, cz));
     if (c?.data && !c.farColumns) c.farColumns = encodeFarColumns(c.data, c.maxY);

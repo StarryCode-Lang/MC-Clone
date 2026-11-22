@@ -115,7 +115,7 @@ for (const fam of FAMILIES) {
     }
   }
 }
-check(ATLAS_COLS * ATLAS_ROWS === 352, '图集 8×44=352 槽（R52 用尽 → 附着变体零新槽，换装先例）');
+check(ATLAS_COLS * ATLAS_ROWS === 704 && ATLAS_ROWS === 88, '图集 8×88=704 槽（第0波扩容 44→88；R57 波次 tile 仍全部复用 ≤351）');
 
 /* ===== 2. 编码数学 ===== */
 for (const fam of FAMILIES) {
@@ -243,7 +243,7 @@ check(isRedstonePart(OBSERVER) && isRedstonePart(OBSERVER_ON),
   '观察者（BUD 等价物）在 isRedstonePart → notifyRedstone 任意更新事件已覆盖其重算登记（BUD_POWER 监听表跳过决策成立）');
 
 /* ===== 7. 红石线连接形状贴图：跳过决策前提 ===== */
-check(ATLAS_COLS * ATLAS_ROWS === 352 && seg(BLOCKS).every(id => BLOCKS[id].tiles.every((t: number) => t <= 351)),
-  '352 槽满且变体零新槽 → 线形状贴图（十字/直线/转角）按任务预案跳过（atlas.ts/redstone_rules.ts 注释留档）');
+check(ATLAS_COLS * ATLAS_ROWS === 704 && seg(BLOCKS).every(id => BLOCKS[id].tiles.every((t: number) => t <= 351)),
+  '第0波前 352 槽满且变体零新槽 → 线形状贴图（十字/直线/转角）按任务预案跳过（atlas.ts/redstone_rules.ts 注释留档；第0波扩容后新内容走槽位账本）');
 
 console.log(`redstone7 PASS: ${checks} checks`);

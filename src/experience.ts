@@ -16,6 +16,7 @@
  * 不 import DOM/world 模块（armor.ts 为纯模块可直接引用；inventory.ts 经注册钩子接入，见上）。
  */
 import { COAL_ORE, DIAMOND_ORE, EMERALD_ORE, GOLD_ORE, IRON_ORE, COPPER_ORE, LAPIS_ORE, REDSTONE_ORE, SAND, COBBLE,
+  NETHER_QUARTZ_ORE, NETHER_GOLD_ORE, GILDED_BLACKSTONE, NETHERRACK, NETHER_BRICKS, BASALT,
   IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER, IT_PORK_RAW, IT_BEEF_RAW, IT_COD,
   IT_MUTTON_RAW, IT_CHICKEN_RAW, IT_POTATO, durabilityFor } from './blocks';
 import { ENCH_MENDING, enchLevelOf } from './enchants';
@@ -74,6 +75,10 @@ export function blockXp(id: number, random: () => number = Math.random): number 
   if (id === DIAMOND_ORE || id === EMERALD_ORE) return 3 + Math.floor(random() * 5);
   if (id === LAPIS_ORE) return 2 + Math.floor(random() * 4);
   if (id === REDSTONE_ORE) return 1 + Math.floor(random() * 5); // 官方 Experience：红石矿石 1–5
+  // R83 下界矿石（官方 /w/Nether_Quartz_Ore 2–5、/w/Nether_Gold_Ore 2–4；鎏金黑石无经验）
+  if (id === NETHER_QUARTZ_ORE) return 2 + Math.floor(random() * 4);
+  if (id === NETHER_GOLD_ORE) return 2 + Math.floor(random() * 3);
+  if (id === GILDED_BLACKSTONE) return 0;
   return 0;
 }
 export const MOB_XP_HOSTILE = 5;
@@ -86,6 +91,13 @@ export function mobXp(type: string, baby = false, random: () => number = Math.ra
   if (type === 'blaze') return 10;    // R39-F 官方 Blaze 10 XP
   if (type === 'magma_cube') return 4; // R39-F 官方大岩浆怪 4
   if (type === 'bat' || type === 'skeleton_horse') return 0; // R39-F 官方不掉
+  // 第10波：远古守卫者 10 XP（官方）；洞穴蜘蛛/蠹虫/末影螨/幻术师/骷髅骑士 5；巨人 0（官方无经验）
+  if (type === 'elder_guardian') return 10;
+  if (type === 'ravager') return 20; // 第18波 官方 /w/Ravager：20 XP
+  if (type === 'zombie_villager') return 5; // 官方僵尸村民 5 XP
+  if (type === 'giant') return 0;
+  if (type === 'cave_spider' || type === 'silverfish' || type === 'endermite' || type === 'illusioner'
+    || type === 'skeleton_horseman') return MOB_XP_HOSTILE;
   if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch'
     || type === 'spider' || type === 'phantom' || type === 'pillager') return MOB_XP_HOSTILE; // D155 官方：全部敌对生物 5 XP
   if (type === 'villager') return 0;
@@ -99,6 +111,7 @@ export const SMELT_XP = new Map<number, number>([
   [SAND, 0.1], [COBBLE, 0.1],
   [IT_PORK_RAW, 0.35], [IT_BEEF_RAW, 0.35], [IT_COD, 0.35],
   [IT_MUTTON_RAW, 0.35], [IT_CHICKEN_RAW, 0.35], [IT_POTATO, 0.35],
+  [NETHERRACK, 0.1], [NETHER_BRICKS, 0.1], [BASALT, 0.1], // R83 下界炉方经验
 ]);
 export function smeltXp(inputType: number): number {
   return SMELT_XP.get(inputType) ?? 0;

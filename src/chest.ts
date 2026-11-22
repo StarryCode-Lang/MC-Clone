@@ -1,15 +1,18 @@
 import { IT_STRING } from './blocks';
-import { biomeAt } from './worldgen';
-import { FANTASY_WORLD } from './config';
+import { biomeAt, heightAt, trialChamberVaultAt } from './worldgen';
+import { FANTASY_WORLD, SEA } from './config';
 import { wonderLoot } from './wonder_r28_loot';
 /* 我的世界 — 网页版
  * 箱子容器：27 格内容物 + 点击取放 / Shift 快速移动 / 世界生成箱子战利品填充
  * 内容物按方块坐标存储（Map "x,y,z" → 27 格数组），由存档系统持久化。
  * 世界生成（巨构/村庄）的宝箱首次打开时按原有战利品表填充。
  */
-import { IT_APPLE, IT_COD, IT_INK_SAC, IT_MELON_SLICE, IT_FEATHER, IT_SNOWBALL, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_EXP_BOTTLE, IT_GAPPLE, IT_GOLD_NUGGET, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SALMON, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isBed, isChest, maxStackFor, OPAQUE } from './blocks';
+import { IT_APPLE, IT_COD, IT_INK_SAC, IT_MELON_SLICE, IT_FEATHER, IT_SNOWBALL, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_EXP_BOTTLE, IT_GAPPLE, IT_GOLD_NUGGET, IT_HEART_OF_THE_SEA, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SALMON, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isBed, isChest, isTrappedChest, trappedChestToggle, trappedChestOn, maxStackFor, OPAQUE, isBarrel } from './blocks';
+import { IT_QUARTZ, IT_NETHER_WART, OBSIDIAN, CRYING_OBSIDIAN, IT_BLAZE_POWDER } from './blocks'; // R83 下界战利品
+import { ENDER_CHEST, IT_CHORUS_FRUIT, IT_ELYTRA, IT_DRAGON_BREATH } from './blocks'; // 第12波：末影箱 / 末地战利品
+import { IT_HEAVY_CORE, IT_POTTERY_SHERD, IT_DIAMOND } from './blocks'; // 第16波：试炼密室宝库 / 考古陶片
 import { sameItem } from './enchants';
-import { getBlock } from './world';
+import { getBlock, setBlock } from './world';
 import { T } from './config';
 import { hideChestLid, showChestLid } from './chest_lid';
 import { slots, updateHeld, updateHotbar } from './inventory';
@@ -28,9 +31,18 @@ import { transferStack } from './stack_ops';
    每个箱子各自持有 27 格；相邻且同朝向的两个箱子在界面上合成 54 格大箱子（官方 Large chest）。
    存两个 27 格数组而不是一个 54 格数组，是为了破坏一半时「只掉该半内容、另一半继续当小箱子」。
 ============================================================ */
-type Stack = { type: number; count: number; dur?: number };
+type Stack = { type: number; count: number; dur?: number; tint?: number }; // R86：染色皮革在容器内保留 tint
 export const chestContents = new Map<string, Array<Stack | null>>(); // "x,y,z" → Array(27)（元素 {type,count}|null）
 const ckeyOf = (x: number, y: number, z: number) => x + ',' + y + ',' + z;
+/* —— 第12波 末影箱：全图共享 27 格（官方 /w/Ender_Chest 的「所有末影箱同一容器」语义）——
+ * 存储挂在 chestContents 的保留键 '@ender' 上：serializeChests/restoreChests 自动持久化，
+ * 破坏方块不掉内容（interaction 只对 isChest 走 dropChestContents，末影箱不是 isChest）。 */
+const ENDER_STORAGE_KEY = '@ender';
+export function getEnderChest(): Array<Stack | null> {
+  let arr = chestContents.get(ENDER_STORAGE_KEY);
+  if (!arr) { arr = new Array(27).fill(null); chestContents.set(ENDER_STORAGE_KEY, arr); markSaveDirty(); }
+  return arr;
+}
 /* —— 潜行放置不合并（官方 Chest：按住潜行放置的箱子不与相邻箱子合成大箱；
  * 官方没有解除方式——标记保持到箱子被破坏）—— */
 const noMerge = new Set<string>(); // 带标记的箱子坐标（永不并入大箱，另一方也不与它合并）
@@ -56,9 +68,12 @@ export function getChest(x: number, y: number, z: number): Array<Stack | null> {
   return arr;
 }
 /** 大箱子的另一半（官方：相邻 + 同朝向才合并；任一侧已有第三个箱子则不合并，避免三连箱）。
- *  潜行放置的不合并标记（noMerge）：任一侧带标记即不合并（官方 Sneak-place 规则）。 */
+ *  潜行放置的不合并标记（noMerge）：任一侧带标记即不合并（官方 Sneak-place 规则）。
+ *  R79：同族判定——普通箱只与普通箱、陷阱箱只与陷阱箱合并（官方两种箱子方块类型不同，
+ *  不可互组成大箱）。 */
 export function chestPartner(x: number, y: number, z: number, blockId: number): [number, number, number] | null {
   if (!isChest(blockId)) return null;
+  const familyTrapped = isTrappedChest(blockId);
   const selfMarked = noMerge.has(ckeyOf(x, y, z));
   const [fx, fz] = chestFrontDir(blockId);
   const px = fz, pz = -fx; // 面朝箱子时玩家的左手方向
@@ -66,7 +81,7 @@ export function chestPartner(x: number, y: number, z: number, blockId: number): 
     const nx = x + px * sgn, nz = z + pz * sgn;
     if (selfMarked || noMerge.has(ckeyOf(nx, y, nz))) continue; // 带标记的箱子永不并入（另一方也不与它合并）
     const nb = getBlock(nx, y, nz);
-    if (!isChest(nb)) continue;
+    if (!isChest(nb) || isTrappedChest(nb) !== familyTrapped) continue; // 同族才合并（R79）
     const [nfx, nfz] = chestFrontDir(nb);
     if (nfx !== fx || nfz !== fz) continue; // 朝向不同不合并
     if (isChest(getBlock(x - px * sgn, y, z - pz * sgn))) continue; // 对面也有箱子：试另一侧
@@ -120,12 +135,47 @@ function genLoot(arr: Array<Stack | null>, bx = 0, bz = 0) {
   // R7-C D208 官方 Shipwreck loot：鳕鱼/鲑鱼/墨囊（官方沉船大量产鱼；共享结构宝箱小件池近似）
   if (Math.random() < 1 / 3) put(Math.random() < 0.6 ? IT_COD : IT_SALMON, 2 + (Math.random() * 3 | 0));
   if (Math.random() < 1 / 4) put(IT_INK_SAC, 1 + (Math.random() * 2 | 0));
+  // 第6波 海洋之心：官方仅埋藏宝藏（海滩带）；项目结构宝箱共用池——海滩带 25% 近似，
+  // 潮涌核心合成材料（鹦鹉螺壳走钓鱼宝藏池，见 fishing.FISHING_TREASURE_WEIGHTS）。
+  {
+    const bh = heightAt(bx, bz);
+    if (bh >= SEA - 1 && bh <= SEA + 2 && Math.random() < 0.25) put(IT_HEART_OF_THE_SEA);
+  }
   // D146 官方结构战利品群系差异：雪原=雪球、丛林=西瓜片（官方雪屋/丛林神庙小件近似）
   const bio = biomeAt(bx, bz);
   if (bio === 'snow') put(IT_SNOWBALL, 2 + (Math.random() * 3 | 0));
   else if (bio === 'jungle') put(IT_MELON_SLICE, 2 + (Math.random() * 3 | 0));
+  else if (bio === 'nether') {
+    // R83：下界要塞/堡垒遗迹/废弃传送门宝箱池（官方 Nether loot 的项目子集）
+    put(IT_QUARTZ, 1 + (Math.random() * 4 | 0));
+    put(IT_NETHER_WART, 1 + (Math.random() * 3 | 0));
+    put(IT_GOLD_NUGGET, 2 + (Math.random() * 5 | 0));
+    if (Math.random() < 0.35) put(OBSIDIAN, 1 + (Math.random() * 3 | 0));
+    if (Math.random() < 0.20) put(CRYING_OBSIDIAN, 1 + (Math.random() * 2 | 0));
+    if (Math.random() < 0.20) put(IT_BLAZE_POWDER, 1 + (Math.random() * 2 | 0));
+  }
+  // 第12波 末地战利品（末地城宝箱 + 末地船宝箱）：珍珠/紫颂果常驻；末地船宝箱必给鞘翅
+  //（官方鞘翅在末地船物品展示框内，本项目简化为船舱宝箱直接给）与龙息小件。
+  else if (bio === 'end') {
+    put(IT_PEARL, 1 + (Math.random() * 3 | 0));
+    put(IT_CHORUS_FRUIT, 2 + (Math.random() * 4 | 0));
+    // 末地船宝箱判定在 worldgen（依赖末地城站点）；经钩子取，契约桩环境无钩子 → 只给基础末地战利品
+    const shipChest = (globalThis as Record<string, unknown>).__mcEndShipChestAt as ((x: number, z: number) => boolean) | undefined;
+    if (shipChest && shipChest(bx, bz)) {
+      put(IT_ELYTRA);
+      put(IT_DRAGON_BREATH, 1 + (Math.random() * 2 | 0));
+    }
+  }
+  // 第16波：试炼密室宝库（trialChamberVaultAt）必给重核（重锤合成材料）+ 陶片/钻石小件。
+  if (trialChamberVaultAt(bx, bz)) {
+    put(IT_HEAVY_CORE);
+    if (Math.random() < 0.5) put(IT_POTTERY_SHERD, 1 + (Math.random() * 2 | 0));
+    if (Math.random() < 0.35) put(IT_DIAMOND, 1 + (Math.random() * 2 | 0));
+  }
   // R28-A 奇观宝藏表：宝箱落在时代巨构场址内时加料专属战利品（hash 确定性）
-  if (FANTASY_WORLD) wonderLoot(arr, bx, bz);
+  // 末地会话借 FANTASY 标志位走 fantasy 缓存命名空间（worldgen 模块头），但群系是 'end'——
+  // 必须排除，否则末地城/末地船宝箱会混入奇观宝藏。
+  if (FANTASY_WORLD && bio !== 'end') wonderLoot(arr, bx, bz);
 }
 /* —— 破坏箱子：内容物全部散落（spawnDrop 一次一个），删除记录（不合并标记一并清除）—— */
 export function dropChestContents(x: number, y: number, z: number) {
@@ -181,11 +231,11 @@ if (!panel || !gridEl || !invRowEl || !cursorCv) throw new Error('Missing chest 
 export let chestOpen = false;
 const SINGLE_SLOTS = 27, LARGE_SLOTS = 54;
 let viewSize = SINGLE_SLOTS; // 当前界面格数：小箱子 27、大箱子 54
-let curChest: Array<{ type: number, count: number } | null> | null = null; // 当前界面视图（27 或 54 格）
+let curChest: Array<Stack | null> | null = null; // 当前界面视图（27 或 54 格）
 let chestHalves: Array<Array<Stack | null>> = []; // 视图对应的实际存储（1 或 2 个 27 格数组）
-let cursorStack: { type: number, count: number } | null = null; // 鼠标手持堆
+let cursorStack: Stack | null = null; // 鼠标手持堆（R86：保留 tint/dur）
 const cursorHooks = globalThis.__containerCursorSerializers || (globalThis.__containerCursorSerializers = []);
-cursorHooks.push(() => cursorStack ? { type: cursorStack.type, count: cursorStack.count } : null);
+cursorHooks.push(() => cursorStack ? { type: cursorStack.type, count: cursorStack.count, dur: cursorStack.dur, tint: cursorStack.tint } : null);
 const cellEls: Array<{ el: HTMLElement, cv: HTMLCanvasElement, cnt: HTMLElement }> = [];
 
 function makeCell(parent: HTMLElement) {
@@ -226,7 +276,7 @@ function drawStack(cv: HTMLCanvasElement, cnt: HTMLElement, s: Stack | null) {
   g.clearRect(0, 0, 48, 48);
   if (s) {
     g.imageSmoothingEnabled = false;
-    g.drawImage(iconFor(s.type), 0, 0);
+    g.drawImage(iconFor(s.type, s.tint), 0, 0); // R86 染色皮革
     cnt.textContent = String(s.count);
   } else cnt.textContent = '';
 }
@@ -246,7 +296,7 @@ function drawCursor() {
   g.clearRect(0, 0, 40, 40);
   if (cursorStack) {
     g.imageSmoothingEnabled = false;
-    g.drawImage(iconFor(cursorStack.type), -4, -4, 48, 48);
+    g.drawImage(iconFor(cursorStack.type, cursorStack.tint), -4, -4, 48, 48); // R86 染色皮革
     g.fillStyle = '#fff';
     g.font = 'bold 13px sans-serif';
     g.fillText(String(cursorStack.count), 22, 38);
@@ -323,15 +373,27 @@ export function chestBlockedAbove(x: number, y: number, z: number): boolean {
   const catBlock = (globalThis as Record<string, unknown>).__catBlockingChest as ((x: number, y: number, z: number) => boolean) | undefined;
   return catBlock ? catBlock(x, y, z) : false;
 }
-export function openChest(x: number, y: number, z: number, blockId = CHEST) {
+/** R79 陷阱箱子：打开中的陷阱箱格（openChest 记录 → closeChest 切回 off 态）。
+ *  官方 /w/Trapped_Chest：打开容器时输出 15 并强充能下方不透明方块——开态直接编码进
+ *  方块 ID（on 占 bit0，trappedChestToggle 同族翻转），setBlock → notifyRedstone 天然
+ *  触发网络重算，无需运行时侧表/模拟强度通道。 */
+const openTrapCells: Array<[number, number, number]> = [];
+function setTrapChestState(x: number, y: number, z: number, open: boolean): void {
+  const t = getBlock(x, y, z);
+  if (!isTrappedChest(t) || trappedChestOn(t) === open) return;
+  setBlock(x, y, z, trappedChestToggle(t)); // 开态落 ID → 红石网络重算（供能 15 + 强充能下方）
+}
+export function openChest(x: number, y: number, z: number, blockId = CHEST, storage?: Array<Stack | null>) {
   if (chestOpen) return;
-  const partner = chestPartner(x, y, z, blockId);
-  if (chestBlockedAbove(x, y, z) || (partner && chestBlockedAbove(partner[0], partner[1], partner[2]))) {
+  const barrel = isBarrel(blockId); // 第15波：木桶单格 27 容器（不合并大箱 / 无开盖动画 / 上方遮挡不阻止）
+  const partner = storage || barrel ? null : chestPartner(x, y, z, blockId);
+  if (!barrel && (chestBlockedAbove(x, y, z) || (partner && chestBlockedAbove(partner[0], partner[1], partner[2])))) {
     showToast('箱子上方有方块，打不开'); // 官方同样拒绝开盖（无 UI）
     sndClick();
     return;
   }
-  const own = getChest(x, y, z);
+  if (barrel && !chestContents.has(ckeyOf(x, y, z))) chestContents.set(ckeyOf(x, y, z), new Array(27).fill(null));
+  const own = storage ?? getChest(x, y, z);
   if (partner) {
     const other = getChest(partner[0], partner[1], partner[2]);
     // 官方 Java 版：上三行 = 面朝箱子时左半，下三行 = 右半。左手方向 = (fz, -fx)。
@@ -346,15 +408,24 @@ export function openChest(x: number, y: number, z: number, blockId = CHEST) {
     viewSize = SINGLE_SLOTS;
   }
   chestOpen = true;
+  // R79 陷阱箱子开态：本体与 partner 各切 on（官方激活时 power = 访问玩家数，单人 = 15）
+  openTrapCells.length = 0;
+  openTrapCells.push([x, y, z]);
+  if (partner && isTrappedChest(getBlock(partner[0], partner[1], partner[2]))) openTrapCells.push([partner[0], partner[1], partner[2]]);
+  for (const [cx2, cy2, cz2] of openTrapCells) setTrapChestState(cx2, cy2, cz2, true);
   sndChest(true); // 开盖闩锁声（替代通用点击声）
   const titleEl = document.getElementById('chestTitleEl');
-  if (titleEl) titleEl.textContent = T(partner ? 'largeChestTitle' : 'chestTitle');
-  showChestLid(x, y, z, blockId, partner); // 开盖动画（独立小网格，与容器状态同步；大箱子用宽盖）
+  if (titleEl) titleEl.textContent = T(storage ? 'enderChestTitle' : barrel ? 'barrelTitle' : partner ? 'largeChestTitle' : 'chestTitle');
+  if (!storage && !barrel) showChestLid(x, y, z, blockId, partner); // 开盖动画（末影箱/木桶无盖——跳过，避免借用普通箱网格）
   releaseGameInput(false);
   panel.classList.add('open');
   _setMouseR(false); _setMouseL(false);
   for (const k in keys) keys[k] = false;
   redraw();
+}
+/** 第12波：打开末影箱（共享 27 格；无大箱合并 / 无开盖动画 / 破坏不掉内容）。 */
+export function openEnderChest(x: number, y: number, z: number) {
+  openChest(x, y, z, ENDER_CHEST, getEnderChest());
 }
 /** 容器视图状态（测试钩子）：界面格数、拼接的半数、已打开坐标 */
 export function chestViewState() {
@@ -363,6 +434,10 @@ export function chestViewState() {
 export function closeChest(backToPause = false) {
   if (!chestOpen) return;
   chestOpen = false;
+  // R79 陷阱箱子关态：开着的陷阱箱全部切回 off（官方 "inactive while not being accessed"）。
+  // 先切态再落容器数据（切态走 setBlock → notifyRedstone，不触碰 chestContents）。
+  for (const [cx2, cy2, cz2] of openTrapCells) setTrapChestState(cx2, cy2, cz2, false);
+  openTrapCells.length = 0;
   sndChest(false);
   hideChestLid();
   // 手里没放回去的堆：先尝试放回箱子/快捷栏，否则就地掉落

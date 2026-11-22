@@ -8,7 +8,8 @@ import * as THREE from 'three';
 import { PointsNodeMaterial } from 'three/webgpu'; // R65 粒子生命周期：PointsNodeMaterial.sizeNode 才支持逐粒子大小（WebGPU/WebGL2 双后端）
 import { attribute } from 'three/tsl';
 import { EYE, PH, PW, curBright, reducedMotion, creative, flying, END_WORLD, _setFallDist } from './config';
-import { AIR, CANDLE, TORCH, TNT, IT_DISC, IT_DISC_CAT, IT_TRIDENT, IT_ARROW, IT_FIREWORK_2, IT_FIREWORK_3, IT_ELYTRA, END_CRYSTAL, ITEMS, isBlockItem, isItem, isTorch, PORTAL_GATE, END_PORTAL_TILE } from './blocks';
+import { AIR, CANDLE, TORCH, TNT, IT_DISC, IT_DISC_CAT, IT_TRIDENT, IT_ARROW, IT_FIREWORK_2, IT_FIREWORK_3, IT_ELYTRA, END_CRYSTAL, ITEMS, isBlockItem, isItem, isTorch, PORTAL_GATE, END_PORTAL_TILE, COBWEB, IT_ENDER_EYE } from './blocks';
+import { EYE_SPEED, EYE_HOVER_SECONDS, EYE_BREAK_CHANCE } from './end_rules'; // 第12波：末影之眼飞行/破碎端点
 import { tileAvg } from './atlas';
 import { hash2 } from './noise'; // R71 传送门粒子确定性相位（禁 Math.random 口径）
 import { chunks, ckey, getBlock, setBlock } from './world';
@@ -19,6 +20,7 @@ import { addItem, blockGeo } from './inventory';
 import { killMob, mobs, spawnMobAt } from './entities';
 import { addEffect, effectRemaining } from './effects';
 import { armorSlots } from './armor';
+import { critArrowBonus } from './enchants'; // 第5波官方暴击箭额外伤害公式（纯函数）
 import { spawnOrbs } from './orbs'; // D113 经验瓶落地（与 entities 同模式：entities→orbs→fx 循环已存在，运行期调用安全）
 import { camDir } from './interaction';
 import { playNoise, playTone, sndHurt, sndMobAt, scheduleThunder } from './audio';
@@ -28,6 +30,7 @@ import { achvChanneling, achvLoyaltyReturn, achvSniper, achvTippedHit } from './
 const AQUATIC_MOBS = new Set(['squid', 'guardian', 'drowned']);
 import { wCur } from './weather';
 import { hitTargetBlock } from './redstone_ext'; // D613 目标方块命中脉冲
+import { GHAST, GHAST_FIREBALL } from './mobrules'; // 第10波：恶魂火球爆炸/反弹口径
 
 
 /* ============================================================
@@ -376,8 +379,14 @@ export function updateDrops(dt: number, now: number) {
 
 /* —— 箭矢/投掷物实体：抛物线飞行；箭造成伤害，雪球/鸡蛋/珍珠带专属效果 ——
  * 几何与材质共享，Mesh 池化（箭与投掷物形状不同，各自一套池）。 */
-type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash' | 'lingering' | 'firework' | 'trident' | 'expBottle' | 'shulkerBullet';
+type ProjectileKind = 'snowball' | 'egg' | 'pearl' | 'potionSplash' | 'lingering' | 'firework' | 'trident' | 'expBottle' | 'shulkerBullet' | 'fireball' | 'enderEye';
 interface Projectile { mesh: THREE.Mesh; vx: number; vy: number; vz: number; dmg: number; life: number; hostile?: boolean; kind?: ProjectileKind; kb?: number; fire?: number;
+  /** 第12波 末影之眼：目标要塞坐标（undefined = 无可定位要塞，只上浮后坠落）。 */
+  tx?: number; tz?: number;
+  /** 第5波官方暴击箭（/w/Arrow crit NBT）：满蓄力弓箭与一切弩箭——命中额外 0 到 ⌊伤害÷2⌋+2 随机伤害。 */
+  crit?: boolean;
+  /** 暴击箭粒子尾迹计时（官方 crit 粒子轨迹）。 */
+  critTrailT?: number;
   /** D89 穿透：剩余可额外穿过的实体数（官方 Piercing：等级 + 1 个实体，命中一个扣 1）。 */
   pierce?: number;
   /** D89：本次射击已命中的生物集合（穿透与多重射击共享；官方：同一支穿透箭不能打同一生物两次，
@@ -412,13 +421,15 @@ const PROJ_MATS: Record<ProjectileKind, THREE.MeshBasicMaterial> = {
   trident: new THREE.MeshBasicMaterial({ color: 0x3e7c56 }),
   expBottle: new THREE.MeshBasicMaterial({ color: 0x8fd44f }),
   shulkerBullet: new THREE.MeshBasicMaterial({ color: 0xc070e8 }), // R53 潜影贝追踪弹（官方紫弹近似）
+  fireball: new THREE.MeshBasicMaterial({ color: 0xff8a2a }), // 第10波 恶魂火球（橙黄；mesh scale 2×）
+  enderEye: new THREE.MeshBasicMaterial({ color: 0x58d0a0 }), // 第12波 末影之眼（青绿）
 };
 const arrowMeshPool: THREE.Mesh[] = [];
 const projMeshPool: THREE.Mesh[] = [];
 const MAX_PROJECTILES = 32;
 function acquireProjMesh(pool: THREE.Mesh[], geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh {
   const pooled = pool.pop();
-  if (pooled) { pooled.geometry = geo; pooled.material = mat; return pooled; }
+  if (pooled) { pooled.geometry = geo; pooled.material = mat; pooled.scale.setScalar(1); return pooled; }
   if (arrows.length >= MAX_PROJECTILES) {
     const oldest = arrows.shift(); // 到上限：接管最早的一发
     if (oldest) { scene.remove(oldest.mesh); oldest.mesh.geometry = geo; oldest.mesh.material = mat; return oldest.mesh; }
@@ -445,7 +456,7 @@ function safeTeleport(x: number, y: number, z: number) {
   return false;
 }
 export function spawnArrow(x: number, y: number, z: number, vx: number, vy: number, vz: number, dmg: number, hostile = false,
-  opts?: { kb?: number; fire?: number; pierce?: number; hits?: Set<unknown>; payload?: number }) {
+  opts?: { kb?: number; fire?: number; pierce?: number; hits?: Set<unknown>; payload?: number; crit?: boolean }) {
   const m = acquireProjMesh(arrowMeshPool, ARROW_GEO, hostile ? ARROW_MAT_HOSTILE : ARROW_MAT_PLAYER);
   m.position.set(x, y, z);
   m.rotation.set(0, 0, 0);
@@ -453,10 +464,12 @@ export function spawnArrow(x: number, y: number, z: number, vx: number, vy: numb
   // kb = 命中击退强度（冲击附魔）；fire = 命中点燃秒数（火矢）。骷髅箭不带。
   // pierce = 穿透余量（D89 官方 Piercing）；hits = 本次射击共享的已命中集合（穿透 / 多重射击去重）。
   // payload = 药水箭携带的药水物品 id（D106，命中按 ITEMS[payload].effects 结算）。
+  // crit = 官方暴击箭（/w/Arrow：满蓄力弓箭 + 一切弩箭——命中额外 0 到 ⌊伤害÷2⌋+2 随机伤害）。
   const p: Projectile = { mesh: m, vx, vy, vz, dmg, life: 12, hostile, kb: opts?.kb, fire: opts?.fire };
   if (opts?.pierce !== undefined && opts.pierce > 0) p.pierce = opts.pierce;
   if (opts?.hits) p.hits = opts.hits;
   if (opts?.payload !== undefined) p.payload = opts.payload;
+  if (opts?.crit) p.crit = true;
   arrows.push(p);
 }
 /** 通用投掷物（D36/D37）：女巫喷溅药水 / 雪傀儡雪球，从任意位置以速度发射。 */
@@ -464,8 +477,38 @@ export function spawnProj(kind: ProjectileKind, x: number, y: number, z: number,
   const m = acquireProjMesh(projMeshPool, PROJ_GEO, PROJ_MATS[kind]);
   m.position.set(x, y, z);
   m.rotation.set(0, 0, 0);
+  if (kind === 'fireball') m.scale.setScalar(2); // 官方火球视觉体积（弹道碰撞仍按点判定）
   scene.add(m);
-  arrows.push({ mesh: m, vx, vy, vz, dmg, life: kind === 'firework' ? fireworkFlight(payload) : 8, hostile, kind, payload });
+  arrows.push({ mesh: m, vx, vy, vz, dmg, life: kind === 'firework' ? fireworkFlight(payload) : kind === 'fireball' ? GHAST_FIREBALL.life : 8, hostile, kind, payload });
+}
+/** 第10波：末影珍珠落点 5% 生成末影螨（官方 /w/Endermite：ender pearl 使用后 5% 概率）。 */
+function spawnEndermiteAt(x: number, y: number, z: number): void {
+  if (Math.random() >= 0.05) return;
+  const em = spawnMobAt(Math.floor(x), Math.floor(z), 'endermite');
+  em.pos.set(x, y + 0.02, z);
+  em.group.position.copy(em.pos);
+  burst(x, y + 0.2, z, 0xc84ad8);
+}
+/** 第10波：玩家近战反打火球（官方 /w/Ghast：火球可被击中反弹）。
+ *  在玩家视线前方 radius 内找敌方火球，改写为玩家阵营并朝瞄准方向飞出；返回反弹数量。 */
+export function deflectFireballsNear(px: number, py: number, pz: number, dx: number, dy: number, dz: number, radius = 3.6): number {
+  let n = 0;
+  for (const a of arrows) {
+    if (a.kind !== 'fireball' || !a.hostile) continue;
+    const p = a.mesh.position;
+    if (Math.hypot(p.x - px, p.y - py, p.z - pz) > radius) continue;
+    const d = Math.max(0.001, Math.hypot(dx, dy, dz));
+    a.vx = dx / d * GHAST_FIREBALL.deflectSpeed;
+    a.vy = dy / d * GHAST_FIREBALL.deflectSpeed;
+    a.vz = dz / d * GHAST_FIREBALL.deflectSpeed;
+    a.hostile = false;
+    a.dmg = GHAST.fireballDmg;
+    a.life = 8;
+    n++;
+    burst(p.x, p.y, p.z, 0xffe08a);
+    playTone(520, 0.08, 'square', 0.08, 220);
+  }
+  return n;
 }
 /** D126 官方烟花飞行时长：火药 1-3 → 1.6/2.4/3.2s（手持与弩弹共用）。 */
 export function fireworkFlight(payload?: number): number {
@@ -491,6 +534,21 @@ export function throwProj(kind: ProjectileKind, payload?: number, loyalty?: numb
   }
   playTone(300, 0.1, 'square', 0.06, 120);
 }
+/** 第12波 末影之眼投掷（官方 /w/Eye_of_Ender）：先上浮，再朝最近要塞水平飞行，
+ *  约 EYE_HOVER_SECONDS + 1.1s 后受重力坠落；落地 80% 掉回物品 / 20% 破碎。
+ *  tx/tz = 要塞坐标（null = 无可定位要塞，只上浮后坠落——末地/奇观世界口径）。 */
+export function throwEnderEye(tx: number | null, tz: number | null) {
+  const d = camDir();
+  const m = acquireProjMesh(projMeshPool, PROJ_GEO, PROJ_MATS.enderEye);
+  m.position.set(player.pos.x + d.x * 0.7, player.pos.y + EYE - 0.05, player.pos.z + d.z * 0.7);
+  m.scale.setScalar(0.75);
+  scene.add(m);
+  const p: Projectile = { mesh: m, vx: d.x * 3, vy: 5.5, vz: d.z * 3, dmg: 0, life: EYE_HOVER_SECONDS + 1.1, kind: 'enderEye' };
+  if (tx !== null && tz !== null) { p.tx = tx; p.tz = tz; }
+  arrows.push(p);
+  playTone(620, 0.14, 'sine', 0.07, 320);
+  burst(m.position.x, m.position.y, m.position.z, 0x58d0a0);
+}
 /** 测试钩子：绕过 camDir 直接种一枚三叉戟弹射物（autotest 用；正常路径走 throwProj）。 */
 export function spawnTridentForTest(x: number, y: number, z: number, vx: number, vy: number, vz: number, loyalty: number) {
   const m = acquireProjMesh(projMeshPool, PROJ_GEO, PROJ_MATS.trident);
@@ -498,6 +556,60 @@ export function spawnTridentForTest(x: number, y: number, z: number, vx: number,
   scene.add(m);
   arrows.push({ mesh: m, vx, vy, vz, dmg: 8, life: 5, kind: 'trident', loyalty });
 }
+/** 第6波 1.21 药水的死亡效果（官方 /w/Effect：盘丝铺蛛网 / 渗浆生 2 只史莱姆 / 蓄风风爆击退 /
+ *  虫蚀生 1-2 只蠹虫——第10波蠹虫实装后补全）。survival.die 经 globalThis.__mcDeathEffect 调用
+ *  （避免 survival→entities/fx 的循环导入）。 */
+export function applyDeathEffect(id: string, x: number, y: number, z: number): void {
+  if (id === 'weaving') {
+    // 官方 "causes cobwebs to be spread upon death"：死亡点与四邻的空气格铺 3 张蛛网（确定性位置）
+    const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+    const spots: ReadonlyArray<readonly [number, number]> = [[0, 0], [1, 0], [0, 1]];
+    for (const [dx, dz] of spots) {
+      if (getBlock(bx + dx, by, bz + dz) === AIR) setBlock(bx + dx, by, bz + dz, COBWEB);
+    }
+    burst(bx + 0.5, by + 0.5, bz + 0.5, 0xe8e8f0);
+    return;
+  }
+  if (id === 'infested') {
+    // 官方 "causes 1–2 silverfish to spawn upon death"（第10波蠹虫实装后补全）
+    const n = 1 + (Math.random() < 0.5 ? 1 : 0);
+    for (let k = 0; k < n; k++) {
+      const m = spawnMobAt(Math.floor(x) + k, Math.floor(z), 'silverfish');
+      m.pos.set(x + (k - 0.5), y + 0.1, z);
+      m.group.position.copy(m.pos);
+    }
+    burst(x, y + 0.5, z, 0x8a8a50);
+    return;
+  }
+  if (id === 'oozing') {
+    // 官方 "spawns 2 slimes upon death"
+    for (let k = 0; k < 2; k++) {
+      const m = spawnMobAt(Math.floor(x) + k, Math.floor(z), 'slime');
+      m.slimeSize = 2; m.health = 4;
+      m.pos.y = y + 0.1;
+      m.group.position.set(m.pos.x, m.pos.y, m.pos.z);
+      m.group.scale.setScalar(0.4);
+    }
+    burst(x, y + 0.5, z, 0x7ac86a);
+    return;
+  }
+  if (id === 'windCharged') {
+    // 官方 "emit a burst of wind upon death"：4 格内生物击退（无伤害——风爆以位移为主）
+    for (const m of mobs) {
+      if (m.dying !== undefined) continue;
+      const dx = m.pos.x - x, dz = m.pos.z - z;
+      const d = Math.hypot(dx, dz);
+      if (d > 4 || d < 0.01) continue;
+      m.kbx = (dx / d) * 9; m.kbz = (dz / d) * 9; m.kbT = 0.45;
+      m.vel.y = Math.max(m.vel.y, 3.5);
+      m.hurtT = 0.2;
+    }
+    for (let k = 0; k < 5; k++) burst(x + (Math.random() - 0.5) * 2, y + 0.5 + Math.random(), z + (Math.random() - 0.5) * 2, 0xb8e8f0);
+    playTone(880, 0.25, 'sine', 0.09, 440);
+  }
+}
+(globalThis as Record<string, unknown>).__mcDeathEffect = applyDeathEffect;
+
 export function updateArrows(dt: number) {
   // —— R53 玩家运动语义（鞘翅滑翔 / 潜影贝漂浮）：main.ts 不在本批白名单，
   // 借 updateArrows 的每模拟帧节拍挂接；速度写入由 player.ts 下一帧物理积分消费。——
@@ -584,8 +696,21 @@ export function updateArrows(dt: number) {
       a.vx += (dx2 / dl2 * sp2 - a.vx) * k2;
       a.vy += (dy2 / dl2 * sp2 - a.vy) * k2;
       a.vz += (dz2 / dl2 * sp2 - a.vz) * k2;
-    } else if (!a.returning) {
+    } else if (kind === 'enderEye') {
+      // 第12波：悬停段朝要塞水平转向（限速转向，官方「先上浮再飞向要塞」近似）；
+      // 悬停结束进入重力段自然坠落。
+      const ep = a.mesh.position;
+      if (a.life > 1.1 && a.tx !== undefined && a.tz !== undefined) {
+        const edx = a.tx - ep.x, edz = a.tz - ep.z;
+        const edl = Math.max(0.001, Math.hypot(edx, edz));
+        const k = Math.min(1, 2.5 * dt);
+        a.vx += (edx / edl * EYE_SPEED - a.vx) * k;
+        a.vz += (edz / edl * EYE_SPEED - a.vz) * k;
+        a.vy += (1.2 - a.vy) * k;
+      } else a.vy -= 20 * dt;
+    } else if (!a.returning && kind !== 'fireball') {
       // 忠诚回飞中不受重力（官方 Loyalty 归位航向）；正常投掷/箭矢保持抛物线
+      // 第10波：火球直线飞行（官方 Fireball 无重力）
       a.vy -= 20 * dt;
     }
     const p = a.mesh.position;
@@ -621,7 +746,7 @@ export function updateArrows(dt: number) {
     if (blockHit) {
       // 目标方块（D613）：弹射物命中 → 1-15 强度脉冲 1s（官方 Target）
       // R47：目标方块弹射物种类全表（官方 Target 被任意弹射物触发——含烟花/经验瓶/喷溅/滞留药水）
-      if (kind === 'arrow' || kind === 'trident' || kind === 'pearl' || kind === 'snowball' || kind === 'egg' || kind === 'firework' || kind === 'expBottle' || kind === 'potionSplash' || kind === 'lingering' || kind === 'shulkerBullet') {
+      if (kind === 'arrow' || kind === 'trident' || kind === 'pearl' || kind === 'snowball' || kind === 'egg' || kind === 'firework' || kind === 'expBottle' || kind === 'potionSplash' || kind === 'lingering' || kind === 'shulkerBullet' || kind === 'fireball') {
         hitTargetBlock(hitBx, hitBy, hitBz, p.x - (hitBx + 0.5), p.y - (hitBy + 0.5), p.z - (hitBz + 0.5));
       }
       // R53 末影水晶：弹射物命中 → 碎裂 + 紫晶粒子（官方 End Crystal 被投射物摧毁；
@@ -637,6 +762,7 @@ export function updateArrows(dt: number) {
         burst(p.x, p.y, p.z, 0x2a8a7a);
         sndHurt(0.35);
         damage(2, 'causeFall');
+        spawnEndermiteAt(p.x, p.y, p.z); // 第10波：5% 末影螨
       } else if (kind === 'egg') { // 鸡蛋：1/8 孵出小鸡
         burst(p.x, p.y, p.z, 0xe8dcc8);
         if (Math.random() < 0.125) spawnMobAt(Math.floor(p.x), Math.floor(p.z), 'chicken');
@@ -646,6 +772,10 @@ export function updateArrows(dt: number) {
         playTone(900, 0.1, 'triangle', 0.06, 300);
       } else if (kind === 'snowball') {
         burst(p.x, p.y, p.z, 0xeef3fa);
+      } else if (kind === 'enderEye') {
+        // 第12波：落地 80% 掉回末影之眼 / 20% 破碎（官方 /w/Eye_of_Ender 20%）
+        if (Math.random() < EYE_BREAK_CHANCE) burst(p.x, p.y + 0.2, p.z, 0x58d0a0);
+        else { spawnDrop(p.x, p.y + 0.25, p.z, IT_ENDER_EYE); burst(p.x, p.y + 0.2, p.z, 0x9ad8b8); }
       } else if (kind === 'firework') {
         // D94 弩射烟花弹：撞方块提前爆裂（视觉 + AoE，与燃尽同语义）
         const colors = [0xf05a5a, 0xf0c040, 0x58c858, 0x58a8f0, 0xd070e8];
@@ -668,6 +798,12 @@ export function updateArrows(dt: number) {
         a.cloudT = 8; a.cloudTick = 0.5; a.vx = 0; a.vy = 0; a.vz = 0; a.life = 99; // 落地成云（R10-D）
       } else if (kind === 'shulkerBullet') {
         burst(p.x, p.y, p.z, 0xc070e8); // R53 追踪弹撞方块：紫弹散裂（无方块效果——官方落地即散）
+      } else if (kind === 'fireball') {
+        // 第10波：火球撞方块/落地 → 爆炸（explosion.ts 经全局钩子注册，避免 fx↔explosion 循环导入）
+        burst(p.x, p.y, p.z, 0xff8a2a);
+        burst(p.x, p.y + 0.3, p.z, 0xffe08a);
+        const boom = (globalThis as Record<string, unknown>).__mcFireballExplode as ((x: number, y: number, z: number) => void) | undefined;
+        boom?.(p.x, p.y, p.z);
       } else if (kind === 'trident') {
         burst(p.x, p.y, p.z, 0x3e7c56);
         if ((a.loyalty ?? 0) > 0) {
@@ -688,11 +824,27 @@ export function updateArrows(dt: number) {
     }
     p.set(nx, ny, nz);
     a.mesh.lookAt(p.x + a.vx, p.y + a.vy, p.z + a.vz);
+    if (a.crit && kind === 'arrow') { // 第5波官方暴击箭粒子尾迹（/w/Arrow "trail of crit particles"）
+      a.critTrailT = (a.critTrailT ?? 0) - dt;
+      if (a.critTrailT <= 0) { a.critTrailT = 0.1; burst(p.x, p.y, p.z, 0xe8e8e8); }
+    }
+    if (kind === 'fireball') { // 第10波：火球尾迹（橙黄粒子）
+      a.trailT = (a.trailT ?? 0) - dt;
+      if (a.trailT <= 0) { a.trailT = GHAST_FIREBALL.trailInterval; burst(p.x, p.y, p.z, a.hostile ? 0xff8a2a : 0x8ad8ff); }
+    }
+    // 第10波：玩家箭矢/投掷物命中火球 → 反弹（官方火球可被击中转向）
+    if (!a.hostile && kind !== 'fireball' && deflectFireballsNear(p.x, p.y, p.z, a.vx, a.vy, a.vz, 1.2) > 0) {
+      releaseProjMesh(a.mesh); arrows.splice(i, 1); continue;
+    }
     // 敌方箭矢命中玩家（骷髅射击；出手 0.2s 后才判定，避免自伤）
     if (a.hostile && a.life < 11.8) {
       const dxp = player.pos.x - p.x, dyp = player.pos.y + 0.9 - p.y, dzp = player.pos.z - p.z;
       if (dxp * dxp + dyp * dyp + dzp * dzp < 0.7) {
-        damage(Math.round(a.dmg), 'causeArrow');
+        damage(Math.round(a.dmg), kind === 'fireball' ? 'causeFireball' : 'causeArrow');
+        if (kind === 'fireball') {
+          const boom = (globalThis as Record<string, unknown>).__mcFireballExplode as ((x: number, y: number, z: number) => void) | undefined;
+          boom?.(p.x, p.y, p.z);
+        }
         if (kind === 'shulkerBullet') addEffect('levitation', 10, 0); // R53 官方 Shulker Bullet：命中漂浮 10s（Levitation I）
         const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));
         player.vel.x += a.vx / dl * 3; player.vel.z += a.vz / dl * 3;
@@ -708,7 +860,9 @@ export function updateArrows(dt: number) {
           // D89 穿透 / 多重射击去重：同一支箭不重复打同一生物；同一次射击对同一生物只结算一次伤害
           if (a.hits && a.hits.has(m)) continue;
           {
-            m.health -= a.dmg; m.hurtT = 0.35; m.flee = 3.5; m.moving = true;
+            // 第5波官方暴击箭（/w/Arrow crit）：命中额外 0 到 ⌊伤害÷2⌋+2 的均匀随机伤害
+            const hitDmg = a.crit ? a.dmg + critArrowBonus(a.dmg) : a.dmg;
+            m.health -= hitDmg; m.hurtT = 0.35; m.flee = 3.5; m.moving = true;
             const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));
             const kb = a.kb ?? 6;
             m.kbx = a.vx / dl * kb; m.kbz = a.vz / dl * kb; m.kbT = 0.4;
@@ -786,6 +940,14 @@ export function updateArrows(dt: number) {
                 if (d2 < 6.25) { o.poisonT = Math.max(o.poisonT ?? 0, 12); o.flee = 2.5; o.moving = true; }
               }
             } else {
+              // 第18波：虚弱喷溅也作用于生物（僵尸村民治愈前置；其余生物只记录 weakT，无行为影响）
+              if (e.id === 'weakness') {
+                for (const o of mobs) {
+                  if (o.dying !== undefined) continue;
+                  const d2m = (o.pos.x - p.x) ** 2 + (o.pos.y + 0.6 - p.y) ** 2 + (o.pos.z - p.z) ** 2;
+                  if (d2m < 6.25) o.weakT = Math.max(o.weakT ?? 0, e.seconds);
+                }
+              }
               const d2p = (player.pos.x - p.x) ** 2 + (player.pos.y + 0.9 - p.y) ** 2 + (player.pos.z - p.z) ** 2;
               if (d2p < 6.25) addEffect(e.id, e.seconds, e.amp ?? 0);
             }
@@ -794,6 +956,18 @@ export function updateArrows(dt: number) {
           sndHurt(0.4);
         } else if (kind === 'shulkerBullet') {
           continue; // R53 追踪弹穿过生物（官方仅追踪目标实体；玩家命中判定在下方 hostile 分支）
+        } else if (kind === 'fireball') {
+          // 第10波：火球命中实体 → 直接 6 点 + 爆炸（官方 Fireball）；反弹火球可伤害恶魂/其他生物
+          if (!a.hostile) {
+            m.health -= a.dmg; m.hurtT = 0.35; m.flee = 3; m.moving = true;
+            if (m.health <= 0 && m.dying === undefined) killMob(m);
+          }
+          burst(p.x, p.y, p.z, 0xff8a2a);
+          const boom = (globalThis as Record<string, unknown>).__mcFireballExplode as ((x: number, y: number, z: number) => void) | undefined;
+          boom?.(p.x, p.y, p.z);
+          hit = true; break;
+        } else if (kind === 'enderEye') {
+          continue; // 第12波：末影之眼穿过生物（官方无实体碰撞）
         } else { // 投掷物：仅击退（雪球重击退，珍珠附带传送）
           const kb = kind === 'snowball' ? 5 : 3;
           const dl = Math.max(0.001, Math.hypot(a.vx, a.vz));
@@ -807,12 +981,18 @@ export function updateArrows(dt: number) {
             burst(p.x, p.y, p.z, 0x2a8a7a);
             sndHurt(0.35);
             damage(2, 'causeFall');
+            spawnEndermiteAt(p.x, p.y, p.z); // 第10波：5% 末影螨
           }
         }
         hit = true; break;
       }
     }
     if (hit) { releaseProjMesh(a.mesh); arrows.splice(i, 1); continue; }
+    if (kind === 'enderEye' && (a.life <= 0 || p.y < -10)) {
+      // 第12波：未撞方块的寿命尽/坠空 → 同样 80% 掉落 / 20% 破碎（官方落地语义）
+      if (Math.random() < EYE_BREAK_CHANCE) burst(p.x, p.y + 0.2, p.z, 0x58d0a0);
+      else spawnDrop(p.x, p.y + 0.25, p.z, IT_ENDER_EYE);
+    }
     if ((a.life <= 0 && !(kind === 'trident' && a.returning)) || p.y < -10) { releaseProjMesh(a.mesh); arrows.splice(i, 1); }
   }
 }

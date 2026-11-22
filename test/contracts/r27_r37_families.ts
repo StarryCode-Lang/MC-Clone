@@ -386,10 +386,10 @@ function runR29(M: any): number {
     check(d.durability === 2031, `工具 ${d.en} durability === 2031（实际 ${d.durability}）`);
     check(TOOL_KINDS.has(d.kind) && d.maxStack === 1, `工具 ${d.en} kind 复用现有 kind 且 maxStack 1`);
   }
-  check(defOf(620).dmg === 6.5 && defOf(620).atkSpeed === 1.6, '合金剑 dmg 6.5 / atkSpeed 1.6（官方）');
+  check(defOf(620).dmg === 8 && defOf(620).atkSpeed === 1.6, '合金剑 dmg 8 / atkSpeed 1.6（第5波官方口径校准 /w/Sword）');
   check(defOf(621).speed === 9 && defOf(621).tier === 4, '合金镐 speed 9 / tier 4');
-  check(defOf(622).speed === 9 && defOf(622).dmg === 3.5 && defOf(622).atkSpeed === 1.0, '合金斧 speed 9 / dmg 3.5 / atkSpeed 1.0');
-  check(defOf(623).speed === 9 && defOf(623).dmg === 2.5, '合金锹 speed 9 / dmg 2.5');
+  check(defOf(622).speed === 9 && defOf(622).dmg === 10 && defOf(622).atkSpeed === 1.0, '合金斧 speed 9 / dmg 10 / atkSpeed 1.0（第5波官方口径校准 /w/Axe）');
+  check(defOf(623).speed === 9 && defOf(623).dmg === 5.5, '合金锹 speed 9 / dmg 5.5（第5波官方口径校准 /w/Shovel）');
   check(defOf(624).speed === 9 && defOf(624).tier === 4, '合金锄 speed 9 / tier 4');
   // 盔甲 4 条：点数/韧性/耐久（官方 Netherite Armor）
   const ARMOR_OF: Array<[number, number, number]> = [[625, 3, 407], [626, 8, 592], [627, 6, 555], [628, 3, 481]];
@@ -479,25 +479,29 @@ function runR30(M: any): number {
   const professions: readonly string[] = PROFESSIONS;
   const inItems = (id: number): boolean => (B as any).ITEMS != null && (B as any).ITEMS[id] != null;
 
-  /* —— 1. WORKSTATIONS：4 键、职业 ∈ PROFESSIONS、逐键数值 —— */
+  /* —— 1. WORKSTATIONS：★第18波 11 个工位（皮匠无炼药锅，边界）、职业 ∈ PROFESSIONS —— */
   const W = A.WORKSTATIONS;
   const wKeys = Object.keys(W);
-  check(W != null && wKeys.length === 4, `WORKSTATIONS 4 键（实际 ${W == null ? 'null' : wKeys.length}）`);
+  check(W != null && wKeys.length === 11, `WORKSTATIONS 11 个工位（实际 ${W == null ? 'null' : wKeys.length}）`);
   check(wKeys.every((k) => professions.includes(W[k])), '每个职业都在 PROFESSIONS 内');
-  check(W[629] === 'farmer' && W[630] === 'shepherd' && W[631] === 'cartographer' && W[632] === 'butcher',
-    `WORKSTATIONS 逐键 629-632（实际 ${W[629]}/${W[630]}/${W[631]}/${W[632]}）`);
+  check(W[629] === 'farmer' && W[630] === 'shepherd' && W[631] === 'cartographer' && W[632] === 'butcher'
+    && W[1662] === 'fisherman' && W[1663] === 'armorer' && W[1664] === 'mason' && W[1665] === 'fletcher'
+    && W[610] === 'toolsmith' && W[254] === 'weaponsmith' && W[206] === 'cleric',
+    `WORKSTATIONS 工位映射（629=farm 1663=armorer 610=tool 254=weapon 206=cleric）`);
 
   /* —— 2. STATION_BLOCKS 与镜像一致 + professionOfStation —— */
   const SB = A.STATION_BLOCKS as readonly number[];
-  check(Array.isArray(A.STATION_BLOCKS) && SB.length === 4, 'STATION_BLOCKS 4 个');
-  check(SB.join(',') === '629,630,631,632', `STATION_BLOCKS = 629-632 连号（实际 ${SB.join(',')}）`);
-  check(new Set(SB).size === 4, 'STATION_BLOCKS 互不重复');
-  check(SB.every((id) => W[id] !== undefined), 'STATION_BLOCKS 与 WORKSTATIONS 键集一致');
+  check(Array.isArray(A.STATION_BLOCKS) && SB.length === 19, `STATION_BLOCKS 19 个（11 工位 + 讲台 8 态；实际 ${SB.length}）`);
+  check(new Set(SB).size === 19, 'STATION_BLOCKS 互不重复');
+  check(Object.keys(W).every((id) => SB.includes(Number(id))), 'STATION_BLOCKS 覆盖 WORKSTATIONS 键集');
+  check(SB.filter(id => id >= 1982 && id <= 1989).length === 8, '讲台 8 个状态全部登记为工作站');
   check(A.professionOfStation(629) === 'farmer' && A.professionOfStation(630) === 'shepherd' &&
-      A.professionOfStation(631) === 'cartographer' && A.professionOfStation(632) === 'butcher',
-    'professionOfStation 四工作站逐个正确');
-  check(A.professionOfStation(0) === null && A.professionOfStation(612) === null && A.professionOfStation(610) === null,
-    'professionOfStation 非工作站（AIR/远古残骸/锻造台）返回 null');
+      A.professionOfStation(631) === 'cartographer' && A.professionOfStation(632) === 'butcher'
+      && A.professionOfStation(1663) === 'armorer' && A.professionOfStation(610) === 'toolsmith'
+      && A.professionOfStation(1982) === 'librarian' && A.professionOfStation(1989) === 'librarian',
+    'professionOfStation 工作站逐个正确（含讲台区间/盔甲匠/工具匠）');
+  check(A.professionOfStation(0) === null && A.professionOfStation(612) === null && A.professionOfStation(1990) === null,
+    'professionOfStation 非工作站（AIR/远古残骸/讲台区间外）返回 null');
 
   /* —— 3. STATION_BLOCK_DEFS：4 条；tiles 6 元素 0-187；drop === 自身；name/en/hard —— */
   const defs = A.STATION_BLOCK_DEFS;
@@ -1221,7 +1225,7 @@ function runR36(M: any): number {
     'riptide exclusive group with loyalty + channeling');
 
   /* 7) 与现有 ENCHANTS 无 id 冲突（挂接前上界守卫：现有最大 id 30；主线程挂接后应把阈值抬到 34） */
-  ok(E.ENCHANTS.every(d => d.id < 37), 'existing ENCHANTS ids all < 31');
+  ok(E.ENCHANTS.every(d => d.id < 42), 'existing ENCHANTS ids all < 42（R79 追加 37/38 后口径顺延）');
   ok(E3.ENCH3_DEFS.every(d => E.ENCHANTS.some(e => e.id === d.id)), 'ench3 defs all present in ENCHANTS (挂接后断言)');
 
   /* 8) 挂接后兼容：当前 31 条（id 0-30）、挂接后 34 条，均放行 */

@@ -159,23 +159,24 @@ const kinds = (id: number) => defOf(id).kinds;
 for (const k of ['pick', 'shovel', 'axe', 'hoe']) {
   check(kinds(ENCH_FORTUNE).includes(k) && kinds(ENCH_SILK_TOUCH).includes(k), `fortune/silk applies to ${k}`);
 }
-check(kinds(ENCH_LOOTING).join() === 'sword', 'looting applies to swords only');
+check(kinds(ENCH_LOOTING).join() === 'sword,spear', 'looting applies to swords (第5波官方矛可附)');
 for (const k of ['sword', 'pick', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'helmet', 'chestplate', 'leggings', 'boots']) {
   check(kinds(ENCH_MENDING).includes(k), `mending applies to durable kind ${k}`);
 }
-check(ENCHANTS.reduce((a, d) => a + d.weight, 0) === 125,
-  'weight pool sums to 125（122 + R39 frost1/swift1/soul1）');
-check(TREASURE_ENCHANTS.has(ENCH_MENDING) && TREASURE_ENCHANTS.size === 3 && TREASURE_ENCHANTS.has(ENCH_BINDING) && TREASURE_ENCHANTS.has(ENCH_VANISHING),
-  'treasure enchants: mending + binding/vanishing curses (R12-E, not receivable from the table)');
+check(ENCHANTS.reduce((a, d) => a + d.weight, 0) === 136,
+  'weight pool sums to 136（128 + 第16波 density5/breach2/windBurst1）');
+check(TREASURE_ENCHANTS.has(ENCH_MENDING) && TREASURE_ENCHANTS.size === 5 && TREASURE_ENCHANTS.has(ENCH_BINDING) && TREASURE_ENCHANTS.has(ENCH_VANISHING)
+  && TREASURE_ENCHANTS.has(35) && TREASURE_ENCHANTS.has(36),
+  'treasure enchants: mending + 2 curses + swift sneak/soul speed (R12-E + 第5波官方校准，not receivable from the table)');
 check(enchantsConflict(ENCH_FORTUNE, ENCH_SILK_TOUCH) && !enchantsConflict(ENCH_FORTUNE, ENCH_LOOTING)
   && !enchantsConflict(ENCH_FORTUNE, ENCH_FORTUNE), 'exclusive group: fortune <-> silk touch only');
-check(ENCH_EXCLUSIVE_GROUPS.length === 5 && // R36 +激流组
+check(ENCH_EXCLUSIVE_GROUPS.length === 7 && // R36 +激流组 / R79 +无限↔修补组
   ENCH_EXCLUSIVE_GROUPS[4].includes(33) /* ENCH_RIPTIDE */ && ENCH_EXCLUSIVE_GROUPS[0].includes(ENCH_FORTUNE)
   && ENCH_EXCLUSIVE_GROUPS[0].includes(ENCH_SILK_TOUCH)
   && ENCH_EXCLUSIVE_GROUPS[1].length === 4
   && ENCH_EXCLUSIVE_GROUPS[2].includes(ENCH_MULTISHOT) && ENCH_EXCLUSIVE_GROUPS[2].includes(ENCH_PIERCING)
   && ENCH_EXCLUSIVE_GROUPS[3].includes(ENCH_SHARPNESS) && ENCH_EXCLUSIVE_GROUPS[3].includes(ENCH_SMITE) && ENCH_EXCLUSIVE_GROUPS[3].includes(ENCH_BANE),
-  'exclusive groups: fortune/silk + protection family + multishot/piercing (D89)');
+  'exclusive groups: fortune/silk + protection family + multishot/piercing (D89) + mace trio (第16波)');
 
 /* —— 花费区间端点（Receivable enchantments 表；注入整数成本覆盖两端）—— */
 check(enchantLevelForCost(ENCH_FORTUNE, 14) === 0 && enchantLevelForCost(ENCH_FORTUNE, 15) === 1

@@ -14,7 +14,7 @@ const RW = 48, RC = RW * RW;                       // 3x3 区块合并区域
 const EMITTER_STRIDE = 20;
 const rsky = new Uint8Array(RW * RW * H);
 const rblk = new Uint8Array(RW * RW * H);
-const rdata = new Uint8Array(RW * RW * H);
+const rdata = new Uint16Array(RW * RW * H); // 第0波：u16 方块数据（与 wasm rdata 视图同型）
 const rqueue = new Int32Array(1 << 22);
 
 // —— 共享：收集 3×3 区块、分配稀疏光照、装配 rdata ——
@@ -30,7 +30,7 @@ function gatherRegion(cx: number, cz: number) {
   }
   return { cls, Hmax };
 }
-function assembleRdata(cls: Chunk[], Hmax: number, target: Uint8Array) {
+function assembleRdata(cls: Chunk[], Hmax: number, target: Uint16Array) {
   for (let ci = 0; ci < 9; ci++) {
     const ch = cls[ci];
     const data = ch.data;
@@ -43,7 +43,7 @@ function assembleRdata(cls: Chunk[], Hmax: number, target: Uint8Array) {
   }
 }
 // —— 共享：写回各区块并检测变化 ——
-function writeBack(cls: Chunk[], Hmax: number, rskyT: Uint8Array<ArrayBufferLike>, rblkT: Uint8Array<ArrayBufferLike>): Set<Chunk> {
+function writeBack(cls: Chunk[], Hmax: number, rskyT: Uint8Array<ArrayBufferLike>, rblkT: Uint8Array<ArrayBufferLike>): Set<Chunk> { // rsky/rblk 仍 u8（4+4 位打包）；rdata 已 u16
   const changedSet = new Set<Chunk>();
   for (let ci = 0; ci < 9; ci++) {
     const ch = cls[ci];

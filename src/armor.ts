@@ -10,8 +10,12 @@
  *
  * 本模块只维护状态与纯函数，不直接碰 DOM / Three.js，便于契约测试直接调用。
  */
-import { ITEMS } from './blocks';
-import { ENCH_BINDING, ENCH_UNBREAKING, ENCH_RESPIRATION, ENCH_DEPTH_STRIDER, enchLevelOf, epfFor, unbreakingSave, type DamageKind } from './enchants';
+import { ITEMS, IT_TURTLE_SHELL } from './blocks';
+import {
+  ENCH_BINDING, ENCH_UNBREAKING, ENCH_RESPIRATION, ENCH_DEPTH_STRIDER, ENCH_AQUA_AFFINITY,
+  ENCH_FROST_WALKER, ENCH_SOUL_SPEED, ENCH_SWIFT_SNEAK, SOUL_SPEED_WEAR_CHANCE,
+  enchLevelOf, epfFor, unbreakingSave, type DamageKind,
+} from './enchants';
 import type { ItemStack } from './types';
 
 export const ARMOR_SLOT_COUNT = 4;
@@ -56,13 +60,13 @@ export function damageAfterArmor(damage: number, points = armorPoints(), toughne
   if (damage <= 0) return 0;
   return Math.max(0, Math.round(damage * (1 - armorReduction(damage, points, toughness)) * 10) / 10);
 }
-/** 这些死因不被护甲减免（官方：护甲不阻挡溺水与饥饿）。 */
+/** 这些死因不被护甲减免（官方：护甲不阻挡溺水/饥饿/虚空）。 */
 export function armorApplies(cause: string): boolean {
-  return cause !== 'causeDrown' && cause !== 'causeStarve';
+  return cause !== 'causeDrown' && cause !== 'causeStarve' && cause !== 'causeVoid' && cause !== 'causeMagma';
 }
 /** survival.damage 的 cause 字符串 → EPF 伤害类别。 */
 export function causeDamageKind(cause: string): DamageKind {
-  if (cause === 'causeFire' || cause === 'causeLava') return 'fire';
+  if (cause === 'causeFire' || cause === 'causeLava' || cause === 'causeMagma') return 'fire';
   if (cause === 'causeExplosion') return 'blast';
   if (cause === 'causeArrow') return 'projectile';
   if (cause === 'causeFall') return 'fall';
@@ -75,7 +79,28 @@ export function enchantProtectionMultiplier(cause = 'generic'): number {
 }
 /** 头盔上的水下呼吸等级（Respiration；0 = 无）。 */
 export const respirationLevel = (): number => enchLevelOf(armorSlots[0], ENCH_RESPIRATION);
+/** 头盔上的水下速掘等级（R79 Aqua Affinity；0 = 无）——>0 时水下挖掘不乘 ×5 惩罚（官方语义）。 */
+export const aquaAffinityLevel = (): number => enchLevelOf(armorSlots[0], ENCH_AQUA_AFFINITY);
 export const depthStriderLevel = (): number => enchLevelOf(armorSlots[3], ENCH_DEPTH_STRIDER); // R36 深海探索者（靴子 = armorSlots[3]）
+// 第5波移动附魔访问器（官方 /w/Frost_Walker 靴子 II / /w/Soul_Speed 靴子 III / /w/Swift_Sneak 护腿 III）：
+// 消费端在 player 移动链（灵魂沙移速替代减速 / 潜行移速 / 水面结冰），数值公式见 enchants 纯函数。
+export const frostWalkerLevel = (): number => enchLevelOf(armorSlots[3], ENCH_FROST_WALKER);
+export const soulSpeedLevel = (): number => enchLevelOf(armorSlots[3], ENCH_SOUL_SPEED);
+export const swiftSneakLevel = (): number => enchLevelOf(armorSlots[2], ENCH_SWIFT_SNEAK); // 护腿 = armorSlots[2]
+/**
+ * 第5波灵魂疾行靴子磨损（官方 /w/Soul_Speed：每踩过一个灵魂沙格 4% 概率 -1 耐久，
+ * unbreaking 按 1/(等级+1) 概率保护）。返回是否实际磨损（含磨毁——磨毁时该槽清空）。
+ * 不做音效/UI —— 调用方（player.ts 移动链）负责 markSaveDirty。
+ */
+export function wearSoulSpeedBoots(random: () => number = Math.random): boolean {
+  const s = armorSlots[3];
+  if (!s || s.dur === undefined) return false;
+  if (random() >= SOUL_SPEED_WEAR_CHANCE) return false;
+  if (unbreakingSave(enchLevelOf(s, ENCH_UNBREAKING), random)) return false;
+  s.dur -= 1;
+  if (s.dur <= 0) armorSlots[3] = null;
+  return true;
+}
 /** 每件护甲应扣的耐久（官方：每 4 点伤害 1 点，向下取整，最低 1）。 */
 export function armorDurabilityCost(damage: number): number {
   return Math.max(1, Math.floor(damage / 4));
@@ -124,3 +149,6 @@ export function armorState() {
     toughness: armorToughness(),
   };
 }
+
+/** 第9波：海龟壳是否戴在头盔槽（官方 Turtle Shell：入水获得 10s 水下呼吸）。 */
+export const turtleShellEquipped = (): boolean => armorSlots[0]?.type === IT_TURTLE_SHELL;

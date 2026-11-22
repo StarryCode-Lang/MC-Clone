@@ -6,9 +6,9 @@
  * - 波次：raidWaveComposition 组成，波间休整 RAID.interWaveSeconds；全部波次清空 → 胜利；
  * - 胜利：获得村庄英雄（等级 = 不祥之兆等级、时长 40 分钟）+ 成就；失败：村庄失守（无村民）；
  * - 袭击者对 3 格内村民近战（简化压力源；官方掠夺者主要以弩攻击）；铁傀儡参战走既有
- *   GOLEM_PREY（pillager/witch 已在 prey 集合内）。
- * 袭击状态为会话内状态，不落档（官方袭击跨存档持久化，本项目边界；不祥之兆/村庄英雄
- * 走效果系统随存档持久化）。
+ *   GOLEM_PREY（pillager/witch/ravager 已在 prey 集合内）。
+ * 第18波：袭击状态落档（SaveData.raidState；官方袭击跨存档持久化），袭击者 raider 标记
+ * 随实体快照 flags bit12 持久化；村庄英雄折扣按官方 30% + 6.25%/级公式（见 mobrules.heroDiscount）。
  */
 import { player, isSolid } from './player';
 import { dead } from './config';
@@ -19,6 +19,7 @@ import { addEffect, effectAmp, effectRemaining, removeEffect } from './effects';
 import { showToast } from './creative';
 import { sndHorn } from './audio';
 import { achvRaidWin } from './achievements';
+import { markSaveDirty } from './savedata';
 import { RAID, heroDiscount, inRaidArea, raidWaveComposition, raidWaveCount, romanLevel } from './mobrules';
 
 /** 袭击进行中的状态（null = 无袭击）。 */
@@ -35,10 +36,34 @@ let raid: RaidState | null = null;
 /** 测试/审计钩子：当前袭击状态快照。 */
 export function raidState(): RaidState | null { return raid ? { ...raid } : null; }
 
+/** 当前村庄英雄等级（无效果 = 0；效果 amp 0 = I 级）。 */
+export function currentHeroLevel(): number {
+  return effectRemaining('heroVillage') > 0 ? effectAmp('heroVillage') + 1 : 0;
+}
 /** 当前村庄英雄交易折扣（trading 面板打开时取值；无效果 = 0）。 */
 export function currentHeroDiscount(): number {
-  return heroDiscount(effectAmp('heroVillage') + 1);
+  return heroDiscount(currentHeroLevel());
 }
+
+/* —— 第18波 袭击状态落档（全局钩子；旧档无该字段 → 无袭击）—— */
+export interface RaidSave { cx: number; cz: number; level: number; wave: number; phase: 'fighting' | 'between'; t: number }
+export function serializeRaidState(): RaidSave | undefined {
+  if (!raid) return undefined;
+  return { cx: Math.round(raid.cx), cz: Math.round(raid.cz), level: raid.level, wave: raid.wave, phase: raid.phase, t: Math.round(raid.t * 100) / 100 };
+}
+export function restoreRaidState(obj: unknown): void {
+  raid = null;
+  if (!obj || typeof obj !== 'object') return;
+  const o = obj as Partial<Record<keyof RaidSave, unknown>>;
+  if (!Number.isFinite(o.cx) || !Number.isFinite(o.cz)) return;
+  const level = Math.max(1, Math.min(RAID.maxLevel, Math.trunc(Number(o.level) || 1)));
+  const wave = Math.max(0, Math.trunc(Number(o.wave) || 0));
+  const phase = o.phase === 'fighting' ? 'fighting' : 'between';
+  const t = Math.max(0, Math.min(3600, Number(o.t) || 0));
+  raid = { cx: Math.round(Number(o.cx)), cz: Math.round(Number(o.cz)), level, wave, phase, t };
+}
+(globalThis as Record<string, unknown>).__raidStateSerializer = serializeRaidState;
+(globalThis as Record<string, unknown>).__raidStateRestorer = restoreRaidState;
 
 /** 击杀巡逻队长 → 不祥之兆 +1（官方 Bad Omen；已有等级则叠加，封顶 V）。 */
 export function addBadOmen(): void {
@@ -119,6 +144,7 @@ export function updateRaid(dt: number): void {
         const level = effectAmp('badOmen') + 1;
         raid = { cx: v.x, cz: v.z, level, wave: 0, phase: 'between', t: 3 };
         removeEffect('badOmen'); // 官方：触发后不祥之兆消失
+        markSaveDirty();
         sndHorn(); // D238 袭击号角
         showToast(`袭击开始！村庄 ${romanLevel(level)}（共 ${raidWaveCount(level)} 波）`);
       }

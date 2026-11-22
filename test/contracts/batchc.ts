@@ -66,11 +66,11 @@ const STUB_SOURCE: Record<string, string> = {
     'export function __resetCells() { cells.clear(); }\n' +
     'export const chunks = new Map();\nexport function ckey() { return ""; }',
   player: 'export function isSolid(t) { return t === 1; } // 桩：1 = 实心（石头）\n' +
-    'export function drainFood() {}\n' +
+    'export function drainFood() {}\nexport function addExhaustion() {}\n' +
     'export const keys = {};\n' +
     'export const player = { pos: { x: 8.5, y: 64, z: 8.5 }, vel: { x: 0, y: 0, z: 0 } };',
   fx: 'export const dropped = [];\nexport function spawnDrop(x, y, z, type) { dropped.push(type); }\n' +
-    'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnProj() {}',
+    'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnProj() {}\nexport function spawnParticles() {}',
   creative: 'export function itemSpriteGeometry(t) { return { t }; }\nexport function itemSpriteMaterial(t) { return { t }; }\n' +
     'export function showToast() {}\nexport function makePixIcon() { return { width: 16, height: 14 }; }',
   render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
@@ -157,7 +157,7 @@ check(FR.frameItem(11, 6, 7) === M.blocks.IT_REDSTONE, 'restoreFrames roundtrip'
 AC.resetAchievements();
 const toast: string[] = [];
 AC.setAchvNotifier((a) => toast.push(a.id));
-check(AC.ACHIEVEMENTS.length === 69, '69 achievements registered (R9-H … R39 追加后口径)');
+check(AC.ACHIEVEMENTS.length === 76, '76 achievements registered (R9-H … R39 追加后口径)');
 check(new Set(AC.ACHIEVEMENTS.map(a => a.id)).size === AC.ACHIEVEMENTS.length,
   'achievement ids unique (no duplicate registry entries — 面板不重复列、分母不为真)');
 check(AC.ACHIEVEMENTS.some(a => a.id === 'gettingWood' && a.en === 'Getting Wood'), 'registry keeps official ids/names');

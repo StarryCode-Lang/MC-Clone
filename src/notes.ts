@@ -6,8 +6,8 @@
  *    旋律为内置短句（本项目无 OGG 资源，用 playTone 序列近似「音乐」—— 边界见 alignment）。
  *  - 纯函数（notePitch / melodyForDisc / jukeboxToggle）可注入测试；副作用仅 playTone。
  */
-import { BOOKSHELF, COBBLE, CRAFTING_TABLE, LOG, PLANKS, STONE, STONE_BRICKS } from './blocks';
 import { playTone } from './audio';
+import { instrumentForBlock } from './note_instruments'; // 第13波：16 种官方乐器音色表（纯函数层）
 
 /** 音高档位（0..24）→ 频率倍率（官方公式 0.5 × 2^(k/12)）。 */
 export function notePitch(step: number): number {
@@ -41,13 +41,17 @@ let melodyTimer: number | null = null;
 let jukeboxPlaying = false;
 
 export function playNoteBlock(hitFy: number, belowType?: number): void {
-  // 官方音符盒基频近似 F#4（366Hz 中值区）；档位偏移直接乘在频率上
-  // D124 乐器音色近似：木类=三角波（贝司）、石类=方波（底鼓）、其余=正弦（竖笛）
-  const wave = belowType === undefined ? 'triangle'
-    : (belowType === PLANKS || belowType === LOG || belowType === CRAFTING_TABLE || belowType === BOOKSHELF) ? 'triangle'
-    : (belowType === STONE || belowType === COBBLE || belowType === STONE_BRICKS) ? 'square'
-    : 'sine';
-  playTone(366 * notePitch(stepFromHit(hitFy)), 0.45, wave as 'triangle' | 'square' | 'sine', 0.22);
+  // 官方音符盒基频近似 F#4（366Hz 中值区）；档位偏移直接乘在频率上。
+  // 第13波：16 种官方乐器按下方方块选取（note_instruments 纯函数表；波形/八度/时长近似）。
+  const inst = instrumentForBlock(belowType);
+  playTone(366 * notePitch(stepFromHit(hitFy)) * inst.octave, inst.dur, inst.wave, inst.gain);
+}
+
+/** 钟右键/红石鸣响（第13波）：基频 660Hz 上滑 + 高八度泛音，空间化到钟格。 */
+export function ringBell(x: number, y: number, z: number): void {
+  const at: [number, number, number] = [x + 0.5, y + 0.5, z + 0.5];
+  playTone(660, 1.2, 'sine', 0.22, 820, at);
+  playTone(990, 0.9, 'sine', 0.10, undefined, at);
 }
 
 /** 放入/弹出唱片机（x,y,z 仅用于将来按坐标记录播放状态；当前全局单播放器）。 */

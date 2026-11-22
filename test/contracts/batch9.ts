@@ -119,9 +119,9 @@ check(total(mobDrops('bee', () => 0.999), IT_HONEY_BOTTLE) === 1 && total(mobDro
 check(ITEMS[IT_HONEY_BOTTLE]?.kind === 'honeyBottle' && ITEMS[IT_HONEY_BOTTLE]?.food === 6,
   'honey bottle: kind honeyBottle, food 6 (official Honey Bottle)');
 
-// 5. R10-D 滞留药水：六对映射、kind lingering、效果继承、不可酿造（无配方）
+// 5. R10-D 滞留药水：映射、kind lingering、效果继承（第6波补齐为 39 对：喷溅 + 龙息可酿造）
 {
-  check(LINGER_OF_SPLASH.length === 6, 'lingering: 6 splash pairs');
+  check(LINGER_OF_SPLASH.length === 42, 'lingering: 42 splash pairs（第6波全量喷溅 + 第9波神龟药水三档 ↔ 滞留）');
   for (const [splash, linger] of LINGER_OF_SPLASH) {
     const sp = ITEMS[splash], li = ITEMS[linger];
     check(!!sp && !!li && typeof li.kind === 'string' && li.kind.startsWith('lingering'), `lingering ${linger} registered with lingering* kind`);

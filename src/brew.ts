@@ -225,7 +225,7 @@ function drawCursor() {
   g.clearRect(0, 0, 40, 40);
   if (cursorStack) {
     g.imageSmoothingEnabled = false;
-    g.drawImage(iconFor(cursorStack.type), -4, -4, 48, 48);
+    g.drawImage(iconFor(cursorStack.type, cursorStack.tint), -4, -4, 48, 48); // R86 染色皮革
     g.fillStyle = '#fff';
     g.font = 'bold 13px sans-serif';
     g.fillText(String(cursorStack.count), 22, 38);

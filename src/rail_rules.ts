@@ -14,7 +14,8 @@ import {
   RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW,
   PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
   DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON,
-  isRailFamily, isRail, isPrail, isDrail, prailOn, drailOn, railAxisOf,
+  ARAIL_X_OFF, ARAIL_X_ON, ARAIL_Z_OFF, ARAIL_Z_ON,
+  isRailFamily, isRail, isPrail, isDrail, isArail, prailOn, drailOn, arailOn, railAxisOf,
 } from './blocks';
 
 export type RsGet = (x: number, y: number, z: number) => number;
@@ -50,20 +51,22 @@ export function railLinksAt(get: RsGet, x: number, y: number, z: number): RailLi
   };
 }
 
-/** 同族基段：铁轨 → RAIL_X；充能/探测铁轨 → 各自 OFF 基段。 */
+/** 同族基段：铁轨 → RAIL_X；充能/探测/激活铁轨 → 各自 OFF 基段。 */
 export function railBaseOf(t: number): number {
   if (isRail(t)) return RAIL_X;
   if (isPrail(t)) return PRAIL_X_OFF;
   if (isDrail(t)) return DRAIL_X_OFF;
+  if (isArail(t)) return ARAIL_X_OFF;
   return RAIL_X;
 }
 
 /** 重排目标 ID：给定当前 id 与新连接，产出同族同通断的新形状/轴向。 */
 export function railRetarget(t: number, links: RailLinks): number {
   if (isRail(t)) return railShapeOf(links, RAIL_X);
-  const on = isPrail(t) ? prailOn(t) : drailOn(t);
+  const on = isPrail(t) ? prailOn(t) : isDrail(t) ? drailOn(t) : arailOn(t);
   const axis: 0 | 1 = links.e || links.w ? 0 : 1;
   if (isPrail(t)) return axis === 0 ? (on ? PRAIL_X_ON : PRAIL_X_OFF) : (on ? PRAIL_Z_ON : PRAIL_Z_OFF);
+  if (isArail(t)) return axis === 0 ? (on ? ARAIL_X_ON : ARAIL_X_OFF) : (on ? ARAIL_Z_ON : ARAIL_Z_OFF);
   return axis === 0 ? (on ? DRAIL_X_ON : DRAIL_X_OFF) : (on ? DRAIL_Z_ON : DRAIL_Z_OFF);
 }
 

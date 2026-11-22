@@ -17,8 +17,8 @@
  */
 import {
   IT_AXE_D, IT_AXE_N, IT_BOOTS_N, IT_CHESTPLATE_N, IT_DIAMOND_BOOTS, IT_DIAMOND_CHESTPLATE,
-  IT_DIAMOND_HELMET, IT_DIAMOND_LEGGINGS, IT_HELMET_N, IT_HOE_N, IT_HOE_W, IT_LEGGINGS_N,
-  IT_NETHERITE_INGOT, IT_PICK_D, IT_PICK_N, IT_SHOVEL_D, IT_SHOVEL_N, IT_SWORD_D, IT_SWORD_N,
+  IT_DIAMOND_HELMET, IT_DIAMOND_LEGGINGS, IT_HELMET_N, IT_HOE_D, IT_HOE_N, IT_LEGGINGS_N,
+  IT_NETHERITE_INGOT, IT_PICK_D, IT_PICK_N, IT_SHOVEL_D, IT_SHOVEL_N, IT_SPEAR_D, IT_SPEAR_N, IT_SWORD_D, IT_SWORD_N,
   SMITHING_TABLE, durabilityFor, nameOf,
 } from './blocks';
 import { drawDurability, selIdx, slots, updateHeld, updateHotbar } from './inventory';
@@ -48,7 +48,7 @@ const cursorHooks = globalThis.__containerCursorSerializers || (globalThis.__con
 for (const get of [() => slotT, () => slotB, () => slotM]) {
   cursorHooks.push(() => {
     const s = get();
-    return s ? { type: s.type, count: s.count, dur: s.dur, ench: s.ench ? s.ench.slice() : undefined } : null;
+    return s ? { type: s.type, count: s.count, dur: s.dur, ench: s.ench ? s.ench.slice() : undefined, name: s.name, pw: s.pw } : null;
   });
 }
 
@@ -62,7 +62,8 @@ export const SMITHING_UPGRADES: readonly SmithingUpgrade[] = [
   { base: IT_PICK_D, material: IT_NETHERITE_INGOT, out: IT_PICK_N },
   { base: IT_AXE_D, material: IT_NETHERITE_INGOT, out: IT_AXE_N },
   { base: IT_SHOVEL_D, material: IT_NETHERITE_INGOT, out: IT_SHOVEL_N },
-  { base: IT_HOE_W, material: IT_NETHERITE_INGOT, out: IT_HOE_N }, // 边界：无钻石锄，木锄为基底（R29 口径）
+  { base: IT_HOE_D, material: IT_NETHERITE_INGOT, out: IT_HOE_N }, // 第5波：钻石锄已补齐 → 基底对齐官方（原木锄）
+  { base: IT_SPEAR_D, material: IT_NETHERITE_INGOT, out: IT_SPEAR_N }, // 第5波官方矛（/w/Spear）：Netherite Upgrade 模板 + 钻石矛 + 合金锭
   { base: IT_DIAMOND_HELMET, material: IT_NETHERITE_INGOT, out: IT_HELMET_N },
   { base: IT_DIAMOND_CHESTPLATE, material: IT_NETHERITE_INGOT, out: IT_CHESTPLATE_N },
   { base: IT_DIAMOND_LEGGINGS, material: IT_NETHERITE_INGOT, out: IT_LEGGINGS_N },
@@ -168,7 +169,7 @@ function drawStack(cv: HTMLCanvasElement, s: ItemStack | null) {
   g.clearRect(0, 0, 48, 48);
   if (!s) return;
   g.imageSmoothingEnabled = false;
-  g.drawImage(iconFor(s.type), 0, 0);
+  g.drawImage(iconFor(s.type, s.tint), 0, 0); // R86 染色皮革
   const maxDur = durabilityFor(s.type);
   if (s.dur !== undefined && maxDur > 0 && s.dur < maxDur) drawDurability(g, s.dur / maxDur);
   if (s.count > 1) {

@@ -43,7 +43,7 @@ export const crackMat = new THREE.MeshBasicMaterial({ map: crackTexs[0], transpa
 export const crack = new THREE.Mesh(new THREE.BoxGeometry(1.002, 1.002, 1.002), crackMat);
 crack.visible = false; scene.add(crack);
 
-export function raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxD: number, includeFluids = false) {
+export function raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxD: number, includeFluids = false, skipStartFluid = false) {
   let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
   const stx = dx > 0 ? 1 : -1, sty = dy > 0 ? 1 : -1, stz = dz > 0 ? 1 : -1;
   const tdx = dx !== 0 ? Math.abs(1 / dx) : Infinity;
@@ -55,7 +55,9 @@ export function raycast(ox: number, oy: number, oz: number, dx: number, dy: numb
   let fx = 0, fy = 0, fz = 0;
   for (let i = 0; i < 200; i++) {
     const b = getBlock(x, y, z);
-    if (b !== AIR && (includeFluids || (b !== WATER && b !== LAVA))) return { x, y, z, b, fx, fy, fz };
+    // skipStartFluid：潮涌核心放置用——玩家在水中时起点格必为 WATER，跳过它才能选中前方水体格
+    const skipThis = skipStartFluid && i === 0 && b === WATER;
+    if (!skipThis && b !== AIR && (includeFluids || (b !== WATER && b !== LAVA))) return { x, y, z, b, fx, fy, fz };
     if (tmx < tmy && tmx < tmz) { if (tmx > maxD) return null; x += stx; fx = -stx; fy = 0; fz = 0; tmx += tdx; }
     else if (tmy < tmz) { if (tmy > maxD) return null; y += sty; fx = 0; fy = -sty; fz = 0; tmy += tdy; }
     else { if (tmz > maxD) return null; z += stz; fx = 0; fy = 0; fz = -stz; tmz += tdz; }

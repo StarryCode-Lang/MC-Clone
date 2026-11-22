@@ -30,7 +30,7 @@ export function transferStack(source: Array<ItemStack | null>, sourceIndex: numb
   if (stack.count > 0) {
     const empty = target.indexOf(null);
     if (empty >= 0) {
-      target[empty] = { type: stack.type, count: stack.count, dur: stack.dur };
+      target[empty] = { type: stack.type, count: stack.count, dur: stack.dur, tint: stack.tint }; // R86 染色皮革转移保留 tint
       stack.count = 0;
     }
   }

@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import { scene } from './render';
 import { creatureModel } from './wonder_r39_fam_creatures';
 import { CAT_VARIANTS, catVariantIndex, HELMET_COLOR_OF_TIER, HELMET_ITEM_OF_TIER, sheepColorIndex, WOLF_VARIANTS } from './mobrules';
-import { ITEMS } from './blocks';
+import { ITEMS, woolColorIndexOfBlock } from './blocks';
+import { endermanCarryColor } from './end_rules'; // 第12波：末影人搬方块展示色
 import type { Mob } from './entities';
 
 /* 生物盒子的面明暗：顶面最亮、侧面略暗、底面最暗。
@@ -57,6 +58,12 @@ interface MobModel {
   helmetMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color }; // 头盔盒材质条目（按档位染色）
   carryMesh?: THREE.Mesh; // R70 狐狸：嘴部叼物盒（默认隐藏，applyFoxCarry 开关；仅 fox 模型带）
   cracks?: THREE.Group[]; // R46 铁傀儡裂纹层（3 层：血量 75/50/25% 档位显隐；材质独立不进 mats 防止压暗污染）
+  horseArmorMesh?: THREE.Mesh; // R86 马铠外观盒（默认隐藏，applyHorseArmor 按材质染色）
+  wolfArmorMesh?: THREE.Mesh; // 第9波狼铠外观盒（默认隐藏，applyWolfArmor 开关/染色）
+  wolfArmorMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color };
+  horseArmorMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color };
+  carpetMesh?: THREE.Mesh; // R86 羊驼地毯盒（默认隐藏，applyLlamaCarpet 按毛色染色）
+  carpetMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color };
 }
 const mobModelPool = new Map<string, MobModel[]>();
 const MOB_POOL_MAX = 8; // 每类型最多缓存 8 个（一个视野里的同类型上限）
@@ -80,6 +87,9 @@ function resetMobModel(model: MobModel) {
   if (model.helmetMesh) model.helmetMesh.visible = false; // D173/D174 头盔：默认隐藏（生成时按概率打开）
   if (model.carryMesh) model.carryMesh.visible = false; // R70 狐狸叼物盒：复位隐藏（applyFoxCarry 打开）
   if (model.cracks) for (const c of model.cracks) c.visible = false; // R46 裂纹层复位
+  if (model.horseArmorMesh) model.horseArmorMesh.visible = false; // R86 马铠：默认隐藏
+  if (model.wolfArmorMesh) model.wolfArmorMesh.visible = false; // 第9波狼铠：默认隐藏
+  if (model.carpetMesh) model.carpetMesh.visible = false; // R86 羊驼地毯：默认隐藏
 }
 export function acquireMobModel(type: string): MobModel {
   const pool = mobModelPool.get(type);
@@ -129,6 +139,9 @@ const VARIANT_MODELS: Readonly<Record<string, { base: string; tint: number }>> =
   husk: { base: 'zombie', tint: 0xc8a05a },    // 官方 /w/Husk 沙褐色
   stray: { base: 'skeleton', tint: 0x8fb6d9 }, // 官方 /w/Stray 淡蓝
   drowned: { base: 'zombie', tint: 0x3f8a72 }, // 官方 /w/Drowned 青绿
+  cave_spider: { base: 'spider', tint: 0x7a8ac8 }, // 第10波：洞穴蜘蛛蓝灰（体型 0.65 在 spawnMobAt 设置）
+  illusioner: { base: 'evoker', tint: 0x8a9ae0 },  // 第10波：幻术师蓝袍（同唤魔者骨架；不自然生成）
+  zombie_villager: { base: 'villager', tint: 0x6a9a5a }, // 第18波：僵尸村民（村民形 + 尸绿染色）
 };
 
 function buildMobModel(type: string): MobModel {
@@ -159,6 +172,19 @@ function buildMobModel(type: string): MobModel {
       const piv = new THREE.Group();
       piv.position.set(lx, 0.42, lz);
       mobBox(mm, piv, 0.16, 0.42, 0.16, 0xcfcfcf, 0, -0.21, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'ravager') {
+    // 第18波 劫掠兽（官方 /w/Ravager 1.95×2.2）：厚重躯干 + 前倾大头 + 双角 + 四条粗腿
+    mobBox(mm, g, 1.45, 1.1, 2.0, 0x6a6a72, 0, 1.05, 0.1);
+    mobBox(mm, g, 1.0, 0.95, 0.9, 0x5a5a62, 0, 1.3, -0.95);
+    mobBox(mm, g, 0.22, 0.55, 0.22, 0xd8d0c0, -0.4, 1.8, -1.15);
+    mobBox(mm, g, 0.22, 0.55, 0.22, 0xd8d0c0, 0.4, 1.8, -1.15);
+    mobBox(mm, g, 0.35, 0.22, 0.35, 0x4a4a52, 0, 0.95, -1.35);
+    for (const [lx, lz] of [[-0.52, -0.6], [0.52, -0.6], [-0.52, 0.7], [0.52, 0.7]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.65, lz);
+      mobBox(mm, piv, 0.32, 0.65, 0.32, 0x5f5f67, 0, -0.32, 0);
       g.add(piv); mm.legs.push(piv);
     }
   } else if (type === 'cow') {
@@ -200,7 +226,39 @@ function buildMobModel(type: string): MobModel {
       mobBox(mm, piv, 0.07, 0.2, 0.07, fur, 0, -0.1, 0);
       g.add(piv); mm.legs.push(piv);
     }
-} else if (type === 'zombie') {
+} else if (type === 'piglin' || type === 'piglin_brute') {
+    // R83 猪灵 / 猪灵蛮兵：人形猪首（皮肤粉褐 / 蛮兵深红）+ 金饰；蛮兵体格略宽
+    const brute = type === 'piglin_brute';
+    const skin = brute ? 0xb06050 : 0xe0a080;
+    const body = brute ? 0x5a2a22 : 0x6a4a36;
+    const cloth = brute ? 0x3e1e18 : 0x8a5a3a;
+    const gold = 0xf2c53d;
+    mobBox(mm, g, brute ? 0.66 : 0.58, 0.78, 0.34, body, 0, 0.9, 0);
+    const head = new THREE.Group();
+    head.position.set(0, 1.42, 0);
+    mobBox(mm, head, 0.44, 0.42, 0.42, skin, 0, 0.2, 0);
+    mobBox(mm, head, 0.2, 0.16, 0.1, brute ? 0xc87868 : 0xe8b090, 0, 0.14, -0.25); // 猪鼻
+    mobBox(mm, head, 0.1, 0.08, 0.02, 0x2a1a14, -0.11, 0.24, -0.215); // 眼
+    mobBox(mm, head, 0.1, 0.08, 0.02, 0x2a1a14, 0.11, 0.24, -0.215);
+    mobBox(mm, head, 0.08, 0.14, 0.05, skin, -0.24, 0.3, 0); // 耳
+    mobBox(mm, head, 0.08, 0.14, 0.05, skin, 0.24, 0.3, 0);
+    mobBox(mm, head, 0.46, 0.1, 0.46, gold, 0, 0.44, 0); // 金冠/额饰
+    g.add(head); mm.head = head;
+    mobBox(mm, g, brute ? 0.7 : 0.62, 0.08, 0.38, gold, 0, 1.28, 0); // 金腰带
+    for (const lx of [-0.32, 0.32]) {
+      const arm = new THREE.Group();
+      arm.position.set(lx, 1.2, 0);
+      mobBox(mm, arm, 0.16, 0.56, 0.16, skin, 0, -0.26, 0);
+      mobBox(mm, arm, 0.18, 0.08, 0.18, gold, 0, -0.04, 0); // 金臂环
+      g.add(arm);
+    }
+    for (const lx of [-0.14, 0.14]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.52, 0);
+      mobBox(mm, piv, brute ? 0.2 : 0.18, 0.52, brute ? 0.2 : 0.18, cloth, 0, -0.26, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'zombie') {
     // 僵尸：绿色人形（双臂前伸）
     mobBox(mm, g, 0.5, 0.72, 0.28, 0x3a7d44, 0, 0.84, 0); // 躯干
     const head = new THREE.Group();
@@ -324,6 +382,10 @@ function buildMobModel(type: string): MobModel {
     mm.head = head;
     mobBox(mm, g, 0.12, 1.3, 0.12, 0x1a1a24, -0.22, 0.65, 0);
     mobBox(mm, g, 0.12, 1.3, 0.12, 0x1a1a24, 0.22, 0.65, 0);
+    // 第12波：搬起方块的展示盒（双臂前方；默认隐藏，applyEndermanCarry 开关并按方块着色）
+    const carry = mobBox(mm, g, 0.5, 0.5, 0.5, 0x8a8a8a, 0, 2.0, -0.42);
+    carry.visible = false;
+    mm.carryMesh = carry;
   } else if (type === 'vex') {
     // 恼鬼（D497）：小型灰身 + 双翼
     mobBox(mm, g, 0.36, 0.42, 0.3, 0x9a9ab2, 0, 0.5, 0);
@@ -361,6 +423,12 @@ function buildMobModel(type: string): MobModel {
       mobBox(mm, piv, 0.14, 0.42, 0.14, 0xa8a8a8, 0, -0.21, 0);
       g.add(piv); mm.legs.push(piv);
     }
+  }
+  if (type === 'wolf') { // 第9波：狼铠外观盒（默认隐藏，applyWolfArmor 开关）
+    mm.wolfArmorMesh = mobBox(mm, g, 0.46, 0.26, 0.82, 0x9a8a6a, 0, 0.62, 0.05);
+    mm.wolfArmorMesh.visible = false;
+    const wm = mm.wolfArmorMesh.material as THREE.MeshBasicMaterial;
+    mm.wolfArmorMat = mm.mats.find(p => p.mat === wm);
   } else if (type === 'cat') {
     // 猫（D72）：小四足（虎斑棕近似）；驯服判定走状态而非外观（官方 11 种花色本项目不做，边界）
     mobBox(mm, g, 0.34, 0.3, 0.58, 0x8a5a2a, 0, 0.36, 0.04);   // 躯干
@@ -437,32 +505,89 @@ function buildMobModel(type: string): MobModel {
       mobBox(mm, piv, 0.14, 0.56, 0.14, 0x7e8792, 0, -0.28, 0);
       g.add(piv); mm.legs.push(piv);
     }
-  } else if (type === 'polarbear') {
-    // 北极熊（R13-C D385）：白色四足大兽 + 黑鼻（官方比例近似）
-    mobBox(mm, g, 0.85, 0.75, 1.6, 0xeef0f2, 0, 1.0, 0.05);  // 躯干
-    mobBox(mm, g, 0.5, 0.45, 0.55, 0xf4f6f8, 0, 1.28, -1.0); // 头
-    mobBox(mm, g, 0.12, 0.1, 0.08, 0x1a1a1a, 0, 1.2, -1.3);  // 黑鼻
-    mobBox(mm, g, 0.26, 0.55, 0.24, 0xe6e8ea, 0, 0.7, 0.86); // 臀
-    for (const [lx, lz] of [[-0.28, -0.55], [0.28, -0.55], [-0.28, 0.6], [0.28, 0.6]]) {
-      const piv = new THREE.Group();
-      piv.position.set(lx, 0.66, lz);
-      mobBox(mm, piv, 0.2, 0.68, 0.2, 0xd8dcd8, 0, -0.34, 0);
-      g.add(piv); mm.legs.push(piv);
-    }
-  } else if (type === 'horse' || type === 'donkey') {
-    // 马/驴（R13-A D375）：四足大模型；马棕鬃黑、驴灰长耳（官方比例近似）
-    const horse = type === 'horse';
-    const bodyC = horse ? 0xa8743a : 0x8a8a84, maneC = horse ? 0x4a3520 : 0x5a5a56, headC = horse ? 0x9a6834 : 0x7e7e78;
+  } else if (type === 'horse' || type === 'donkey' || type === 'mule') {
+    // 马/驴/骡（R13-A D375 + R86）：四足大模型；马棕鬃黑、驴灰长耳、骡棕灰短耳
+    const horse = type === 'horse', mule = type === 'mule';
+    const bodyC = horse ? 0xa8743a : mule ? 0x8a6a4a : 0x8a8a84;
+    const maneC = horse ? 0x4a3520 : mule ? 0x5a4230 : 0x5a5a56;
+    const headC = horse ? 0x9a6834 : mule ? 0x8a6244 : 0x7e7e78;
     mobBox(mm, g, 0.72, 0.72, 1.45, bodyC, 0, 1.05, 0.02);   // 躯干
     mobBox(mm, g, 0.42, 0.52, 0.62, headC, 0, 1.45, -0.95);  // 头颈
     mobBox(mm, g, 0.3, 0.42, 0.14, maneC, 0, 1.62, -0.62);   // 鬃/颈背
     if (horse) mobBox(mm, g, 0.34, 0.3, 0.18, maneC, 0, 1.62, -0.4);
+    else if (mule) { mobBox(mm, g, 0.08, 0.28, 0.06, headC, -0.14, 1.82, -0.95); mobBox(mm, g, 0.08, 0.28, 0.06, headC, 0.14, 1.82, -0.95); } // 骡短耳
     else { mobBox(mm, g, 0.08, 0.34, 0.06, headC, -0.14, 1.86, -0.95); mobBox(mm, g, 0.08, 0.34, 0.06, headC, 0.14, 1.86, -0.95); } // 驴长耳
     mobBox(mm, g, 0.24, 0.5, 0.22, bodyC, 0, 0.62, 0.78);    // 臀尾根
     for (const [lx, lz] of [[-0.24, -0.5], [0.24, -0.5], [-0.24, 0.52], [0.24, 0.52]]) {
       const piv = new THREE.Group();
       piv.position.set(lx, 0.72, lz);
-      mobBox(mm, piv, 0.18, 0.74, 0.18, horse ? 0x8a5e2e : 0x6e6e68, 0, -0.37, 0);
+      mobBox(mm, piv, 0.18, 0.74, 0.18, horse ? 0x8a5e2e : mule ? 0x745840 : 0x6e6e68, 0, -0.37, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+    if (horse) { // 马铠外观盒（默认隐藏；仅成年马可装备，见 entities.equipHorseArmor）
+      mm.horseArmorMesh = mobBox(mm, g, 0.78, 0.46, 1.2, 0x8a5a2a, 0, 1.14, 0.02);
+      mm.horseArmorMesh.visible = false;
+      const am = mm.horseArmorMesh.material as THREE.MeshBasicMaterial;
+      mm.horseArmorMat = mm.mats.find(p => p.mat === am);
+    }
+  } else if (type === 'camel') {
+    // 骆驼（R86 官方 /w/Camel）：高驼峰 + 长颈，hitbox 1.7×2.375（模型按盒近似）
+    const BODY = 0xd8b878, DARK = 0x8a6a3a, SAND = 0xc8a868;
+    mobBox(mm, g, 0.95, 0.85, 1.55, BODY, 0, 1.35, 0.05);       // 躯干
+    mobBox(mm, g, 0.7, 0.45, 0.75, BODY, 0, 1.9, 0.1);          // 驼峰
+    mobBox(mm, g, 0.34, 1.0, 0.34, SAND, 0, 1.95, -0.8);        // 长颈
+    const head = new THREE.Group();
+    head.position.set(0, 2.35, -0.95);
+    mobBox(mm, head, 0.4, 0.34, 0.55, BODY, 0, 0.1, 0);         // 头
+    mobBox(mm, head, 0.12, 0.08, 0.06, 0x2a1e12, -0.13, 0.2, -0.29); // 眼
+    mobBox(mm, head, 0.12, 0.08, 0.06, 0x2a1e12, 0.13, 0.2, -0.29);
+    mobBox(mm, head, 0.08, 0.16, 0.06, DARK, -0.14, 0.36, 0.12); // 耳
+    mobBox(mm, head, 0.08, 0.16, 0.06, DARK, 0.14, 0.36, 0.12);
+    g.add(head); mm.head = head;
+    mobBox(mm, g, 0.18, 0.5, 0.2, DARK, 0, 1.2, 0.9);           // 尾
+    for (const [lx, lz] of [[-0.32, -0.55], [0.32, -0.55], [-0.32, 0.55], [0.32, 0.55]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.85, lz);
+      mobBox(mm, piv, 0.2, 0.85, 0.2, SAND, 0, -0.425, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'parrot') {
+    // 鹦鹉（R86 官方 /w/Parrot）：小型鸟体 + 双翼 + 钩喙 + 长尾
+    mobBox(mm, g, 0.3, 0.34, 0.42, 0x3ac14a, 0, 0.5, 0.02);     // 躯干
+    const head = new THREE.Group();
+    head.position.set(0, 0.72, -0.18);
+    mobBox(mm, head, 0.24, 0.22, 0.24, 0x44d054, 0, 0.1, 0);    // 头
+    mobBox(mm, head, 0.1, 0.12, 0.14, 0xd8c838, 0, 0.02, -0.18); // 喙
+    mobBox(mm, head, 0.06, 0.06, 0.04, 0x1a1a1a, -0.08, 0.14, -0.12); // 眼
+    mobBox(mm, head, 0.06, 0.06, 0.04, 0x1a1a1a, 0.08, 0.14, -0.12);
+    g.add(head); mm.head = head;
+    mobBox(mm, g, 0.08, 0.3, 0.14, 0x2aa83a, -0.24, 0.62, 0.02); // 左翼
+    mobBox(mm, g, 0.08, 0.3, 0.14, 0x2aa83a, 0.24, 0.62, 0.02);  // 右翼
+    mobBox(mm, g, 0.12, 0.1, 0.42, 0xd8c838, 0, 0.42, 0.32);     // 长尾
+    for (const [lx, lz] of [[-0.08, -0.06], [0.08, -0.06]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.28, lz);
+      mobBox(mm, piv, 0.05, 0.24, 0.05, 0xc8a838, 0, -0.12, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'ocelot') {
+    // 豹猫（R86 官方 /w/Ocelot）：黄色猫科 + 斑点纹 + 长尾（比猫略大）
+    mobBox(mm, g, 0.38, 0.32, 0.7, 0xe8c860, 0, 0.4, 0.04);     // 躯干
+    const head = new THREE.Group();
+    head.position.set(0, 0.56, -0.44);
+    mobBox(mm, head, 0.3, 0.26, 0.28, 0xe8c860, 0, 0.1, 0);     // 头
+    mobBox(mm, head, 0.09, 0.1, 0.05, 0x8a6a2a, -0.09, 0.28, 0); // 耳
+    mobBox(mm, head, 0.09, 0.1, 0.05, 0x8a6a2a, 0.09, 0.28, 0);
+    mobBox(mm, head, 0.08, 0.05, 0.02, 0x2a5a2a, -0.07, 0.13, -0.15); // 眼
+    mobBox(mm, head, 0.08, 0.05, 0.02, 0x2a5a2a, 0.07, 0.13, -0.15);
+    g.add(head); mm.head = head;
+    mobBox(mm, g, 0.08, 0.08, 0.46, 0x8a6a2a, 0, 0.48, 0.5);     // 尾
+    mobBox(mm, g, 0.18, 0.12, 0.12, 0x8a6a2a, -0.16, 0.5, -0.1); // 肩部斑点
+    mobBox(mm, g, 0.18, 0.12, 0.12, 0x8a6a2a, 0.16, 0.5, 0.1);
+    for (const [lx, lz] of [[-0.12, -0.24], [0.12, -0.24], [-0.12, 0.26], [0.12, 0.26]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.28, lz);
+      mobBox(mm, piv, 0.11, 0.28, 0.11, 0xd8b850, 0, -0.14, 0);
       g.add(piv); mm.legs.push(piv);
     }
   } else if (type === 'slime') {
@@ -647,6 +772,180 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, head, 0.36, 0.36, 0.36, 0xdcc48a, 0, 0.16, 0); // 探出头
     g.add(head);
     mm.head = head;
+  } else if (type === 'goat') {
+    // 第9波：山羊（官方 0.9×1.3）——白灰四足 + 双角 + 胡须
+    mobBox(mm, g, 0.7, 0.58, 0.95, 0xd8d0c0, 0, 0.92, 0);
+    const head = new THREE.Group();
+    head.position.set(0, 1.18, -0.58);
+    mobBox(mm, head, 0.4, 0.36, 0.45, 0xe0d8c8, 0, 0.12, 0);
+    mobBox(mm, head, 0.08, 0.2, 0.08, 0xc8b898, -0.12, 0.38, 0.02); // 角
+    mobBox(mm, head, 0.08, 0.2, 0.08, 0xc8b898, 0.12, 0.38, 0.02);
+    mobBox(mm, head, 0.08, 0.12, 0.05, 0xc8b898, -0.18, 0.16, -0.1); // 耳
+    mobBox(mm, head, 0.08, 0.12, 0.05, 0xc8b898, 0.18, 0.16, -0.1);
+    mobBox(mm, head, 0.12, 0.16, 0.06, 0xe8e0d4, 0, -0.08, -0.22); // 胡须
+    g.add(head); mm.head = head;
+    for (const [lx, lz] of [[-0.24, -0.3], [0.24, -0.3], [-0.24, 0.34], [0.24, 0.34]]) {
+      const piv = new THREE.Group(); piv.position.set(lx, 0.46, lz); g.add(piv);
+      mobBox(mm, piv, 0.14, 0.46, 0.14, 0xc8bfae, 0, -0.23, 0); mm.legs.push(piv);
+    }
+  } else if (type === 'panda') {
+    // 第9波：熊猫（官方 1.3×1.25）——白身黑肢黑耳黑眼圈
+    mobBox(mm, g, 1.0, 0.8, 1.15, 0xe8e8e8, 0, 0.98, 0);
+    const head = new THREE.Group();
+    head.position.set(0, 1.25, -0.68);
+    mobBox(mm, head, 0.65, 0.58, 0.55, 0xe8e8e8, 0, 0.16, 0);
+    mobBox(mm, head, 0.18, 0.18, 0.06, 0x2a2a2e, -0.16, 0.28, -0.28); // 黑眼圈
+    mobBox(mm, head, 0.18, 0.18, 0.06, 0x2a2a2e, 0.16, 0.28, -0.28);
+    mobBox(mm, head, 0.16, 0.16, 0.08, 0x2a2a2e, -0.22, 0.46, 0.02); // 耳
+    mobBox(mm, head, 0.16, 0.16, 0.08, 0x2a2a2e, 0.22, 0.46, 0.02);
+    mobBox(mm, head, 0.12, 0.1, 0.06, 0x2a2a2e, 0, 0.04, -0.28); // 鼻
+    g.add(head); mm.head = head;
+    for (const [lx, lz] of [[-0.3, -0.34], [0.3, -0.34], [-0.3, 0.38], [0.3, 0.38]]) {
+      const piv = new THREE.Group(); piv.position.set(lx, 0.48, lz); g.add(piv);
+      mobBox(mm, piv, 0.2, 0.48, 0.2, 0x2a2a2e, 0, -0.24, 0); mm.legs.push(piv);
+    }
+  } else if (type === 'axolotl') {
+    // 第9波：美西螈（官方 0.75×0.42）——粉体 + 外鳃三对 + 尾鳍
+    mobBox(mm, g, 0.5, 0.28, 0.8, 0xf0a0b8, 0, 0.3, 0.04);
+    mobBox(mm, g, 0.3, 0.1, 0.5, 0xe890a8, 0, 0.3, 0.6); // 尾
+    const head = new THREE.Group();
+    head.position.set(0, 0.34, -0.5);
+    mobBox(mm, head, 0.4, 0.28, 0.36, 0xf0a0b8, 0, 0.06, 0);
+    for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) {
+      mobBox(mm, head, 0.06, 0.16, 0.06, 0xe86a96, sx * 0.24, 0.1 + i * 0.09, 0.04);
+    }
+    g.add(head); mm.head = head;
+    for (const [lx, lz] of [[-0.2, -0.22], [0.2, -0.22], [-0.2, 0.24], [0.2, 0.24]]) {
+      const piv = new THREE.Group(); piv.position.set(lx, 0.24, lz); g.add(piv);
+      mobBox(mm, piv, 0.1, 0.2, 0.1, 0xe890a8, 0, -0.1, 0); mm.legs.push(piv);
+    }
+  } else if (type === 'frog') {
+    // 第9波：青蛙（官方 0.5×0.5）——矮胖 + 鼓眼 + 四腿
+    mobBox(mm, g, 0.42, 0.2, 0.5, 0x6a8a4a, 0, 0.3, 0.02);
+    const head = new THREE.Group();
+    head.position.set(0, 0.36, -0.28);
+    mobBox(mm, head, 0.42, 0.2, 0.32, 0x7aa05a, 0, 0.02, 0);
+    mobBox(mm, head, 0.1, 0.1, 0.1, 0xe8e8c8, -0.12, 0.16, -0.06);
+    mobBox(mm, head, 0.1, 0.1, 0.1, 0xe8e8c8, 0.12, 0.16, -0.06);
+    mobBox(mm, head, 0.05, 0.05, 0.03, 0x1a1a1a, -0.12, 0.18, -0.12);
+    mobBox(mm, head, 0.05, 0.05, 0.03, 0x1a1a1a, 0.12, 0.18, -0.12);
+    g.add(head); mm.head = head;
+    for (const [lx, lz] of [[-0.16, -0.2], [0.16, -0.2], [-0.18, 0.24], [0.18, 0.24]]) {
+      const piv = new THREE.Group(); piv.position.set(lx, 0.2, lz); g.add(piv);
+      mobBox(mm, piv, 0.1, 0.2, 0.12, 0x5a7a3a, 0, -0.1, 0); mm.legs.push(piv);
+    }
+  } else if (type === 'tadpole') {
+    // 第9波：蝌蚪（官方 0.3×0.2）——圆头 + 长尾，无腿
+    mobBox(mm, g, 0.2, 0.16, 0.3, 0x4a5a3a, 0, 0.18, -0.06);
+    mobBox(mm, g, 0.12, 0.08, 0.4, 0x3a4a2a, 0, 0.18, 0.28); // 尾
+    mobBox(mm, g, 0.05, 0.05, 0.03, 0xe8e8c8, -0.06, 0.22, -0.2);
+    mobBox(mm, g, 0.05, 0.05, 0.03, 0xe8e8c8, 0.06, 0.22, -0.2);
+    mm.head = g;
+  } else if (type === 'sniffer') {
+    // 第9波：嗅探兽（官方 1.9×1.75）——大体 + 长鼻 + 耳 + 四柱腿
+    mobBox(mm, g, 1.4, 0.9, 1.9, 0x6a8a5a, 0, 1.05, 0.1);
+    const head = new THREE.Group();
+    head.position.set(0, 1.35, -1.15);
+    mobBox(mm, head, 0.75, 0.65, 0.75, 0x7a9a6a, 0, 0.1, 0);
+    mobBox(mm, head, 0.5, 0.42, 0.55, 0x8aa87a, 0, -0.08, -0.55); // 长鼻
+    mobBox(mm, head, 0.12, 0.24, 0.08, 0x5a7a4a, -0.38, 0.28, 0); // 耳
+    mobBox(mm, head, 0.12, 0.24, 0.08, 0x5a7a4a, 0.38, 0.28, 0);
+    mobBox(mm, head, 0.1, 0.1, 0.05, 0x1a2a1a, -0.2, 0.22, -0.38);
+    mobBox(mm, head, 0.1, 0.1, 0.05, 0x1a2a1a, 0.2, 0.22, -0.38);
+    g.add(head); mm.head = head;
+    mobBox(mm, g, 0.18, 0.5, 0.18, 0x5a7a4a, 0, 1.0, 1.0); // 尾
+    for (const [lx, lz] of [[-0.5, -0.6], [0.5, -0.6], [-0.5, 0.7], [0.5, 0.7]]) {
+      const piv = new THREE.Group(); piv.position.set(lx, 0.6, lz); g.add(piv);
+      mobBox(mm, piv, 0.26, 0.6, 0.26, 0x5a7a4a, 0, -0.3, 0); mm.legs.push(piv);
+    }
+  } else if (type === 'armadillo') {
+    // 第9波：犰狳（官方 0.7×0.65）——分节甲壳 + 短腿 + 尾
+    mobBox(mm, g, 0.6, 0.38, 0.8, 0x9a7a5a, 0, 0.38, 0.02);
+    mobBox(mm, g, 0.7, 0.3, 0.92, 0x8a6a4a, 0, 0.55, 0.02); // 甲壳
+    for (let i = -1; i <= 1; i++) mobBox(mm, g, 0.72, 0.04, 0.12, 0x6a4a32, 0, 0.7, i * 0.24);
+    const head = new THREE.Group();
+    head.position.set(0, 0.42, -0.55);
+    mobBox(mm, head, 0.3, 0.26, 0.32, 0xaa8a68, 0, 0, 0);
+    mobBox(mm, head, 0.14, 0.1, 0.18, 0x8a6a4a, 0, -0.06, -0.2);
+    g.add(head); mm.head = head;
+    mobBox(mm, g, 0.14, 0.1, 0.3, 0x7a5a3a, 0, 0.42, 0.55); // 尾
+    for (const [lx, lz] of [[-0.22, -0.26], [0.22, -0.26], [-0.22, 0.3], [0.22, 0.3]]) {
+      const piv = new THREE.Group(); piv.position.set(lx, 0.26, lz); g.add(piv);
+      mobBox(mm, piv, 0.12, 0.26, 0.12, 0x7a5a3a, 0, -0.13, 0); mm.legs.push(piv);
+    }
+  } else if (type === 'elder_guardian') {
+    // 第10波：远古守卫者（官方 2×2 大体）——守卫者放大版 + 更深青绿甲壳 + 橙色独眼
+    mobBox(mm, g, 1.7, 1.5, 1.7, 0x527a6a, 0, 1.2, 0);
+    mobBox(mm, g, 1.1, 0.8, 0.6, 0x466a5c, 0, 1.1, -1.1);
+    mobBox(mm, g, 0.32, 0.32, 0.08, 0xe8a13a, 0, 1.24, -1.44);
+    mobBox(mm, g, 1.0, 1.0, 0.36, 0x466a5c, 0, 1.2, 1.1);
+    mobBox(mm, g, 1.4, 1.2, 0.16, 0x3d5c50, 0, 1.2, 1.44);
+    for (const [lx, lz] of [[-0.56, -0.56], [0.56, -0.56], [-0.56, 0.56], [0.56, 0.56]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.6, lz);
+      mobBox(mm, piv, 0.24, 0.6, 0.24, 0x466a5c, 0, -0.3, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'silverfish' || type === 'endermite') {
+    // 第10波：蠹虫（银灰分节）/ 末影螨（紫黑分节）——小体三节 + 短足
+    const silver = type === 'silverfish';
+    const body = silver ? 0x9a9a9a : 0x4a2a5a;
+    const seg = silver ? 0x7a7a7a : 0x3a1e48;
+    const eye = silver ? 0x2a2a2e : 0xe86ae8;
+    mobBox(mm, g, 0.32, 0.2, 0.3, body, 0, 0.14, -0.12);
+    mobBox(mm, g, 0.4, 0.22, 0.28, body, 0, 0.15, 0.14);
+    mobBox(mm, g, 0.28, 0.18, 0.24, seg, 0, 0.14, 0.36);
+    mobBox(mm, g, 0.08, 0.06, 0.03, eye, -0.08, 0.2, -0.28);
+    mobBox(mm, g, 0.08, 0.06, 0.03, eye, 0.08, 0.2, -0.28);
+    for (const [lx, lz] of [[-0.16, -0.12], [0.16, -0.12], [-0.18, 0.08], [0.18, 0.08], [-0.14, 0.28], [0.14, 0.28]]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.1, lz);
+      mobBox(mm, piv, 0.05, 0.12, 0.05, seg, 0, -0.06, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+    mm.head = g;
+  } else if (type === 'giant') {
+    // 第10波：巨人（官方 12 格高、无 AI）——僵尸轮廓放大约 6 倍
+    mobBox(mm, g, 3.2, 6.2, 1.7, 0x4a7d4a, 0, 7.0, 0);
+    const head = new THREE.Group();
+    head.position.set(0, 10.2, 0);
+    mobBox(mm, head, 2.2, 2.2, 2.2, 0x5a9e4a, 0, 0, 0);
+    mobBox(mm, head, 0.42, 0.36, 0.08, 0x1c2e18, -0.52, 0.32, -1.14);
+    mobBox(mm, head, 0.42, 0.36, 0.08, 0x1c2e18, 0.52, 0.32, -1.14);
+    g.add(head); mm.head = head;
+    for (const lx of [-2.1, 2.1]) {
+      mobBox(mm, g, 0.9, 5.2, 0.9, 0x3f6b3f, lx, 7.4, 0);
+    }
+    for (const lx of [-0.8, 0.8]) {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 4.2, 0);
+      mobBox(mm, piv, 1.2, 4.2, 1.2, 0x2a4a8a, 0, -2.1, 0);
+      g.add(piv); mm.legs.push(piv);
+    }
+  } else if (type === 'skeleton_horseman') {
+    // 第10波：骷髅骑士（骷髅马陷阱复合体）——骷髅马骨架 + 骑手骷髅（无独立骑乘实体，边界见 alignment）
+    const spec = creatureModel('skeleton_horse');
+    if (spec) {
+      const legCount = 4, bodyN = Math.max(0, spec.boxes.length - legCount);
+      spec.boxes.forEach((b, i2) => {
+        if (i2 < bodyN) { mobBox(mm, g, b.w, b.h, b.d, b.color, b.x, b.y, b.z); return; }
+        const piv = new THREE.Group(); piv.position.set(b.x, b.y + b.h / 2, b.z);
+        g.add(piv); mobBox(mm, piv, b.w, b.h, b.d, b.color, 0, -b.h / 2, 0); mm.legs.push(piv);
+      });
+      const rider = new THREE.Group();
+      rider.position.set(0, 1.32, 0.02);
+      mobBox(mm, rider, 0.34, 0.56, 0.22, 0xd8d8d0, 0, 0.3, 0); // 躯干
+      const rh = new THREE.Group();
+      rh.position.set(0, 0.64, 0);
+      mobBox(mm, rh, 0.38, 0.36, 0.36, 0xe4e4dc, 0, 0.16, 0);
+      mobBox(mm, rh, 0.09, 0.09, 0.02, 0x222222, -0.09, 0.2, -0.19);
+      mobBox(mm, rh, 0.09, 0.09, 0.02, 0x222222, 0.09, 0.2, -0.19);
+      rider.add(rh); mm.head = rh;
+      for (const lx of [-0.26, 0.26]) {
+        mobBox(mm, rider, 0.1, 0.42, 0.1, 0xd0d0c8, lx, 0.34, -0.08);
+      }
+      g.add(rider);
+    }
   } else {
     // R39-F：12 新生物统一走 creatureModel 参数化构建（盒序 = 身体件在前、腿盒垫底）
     const spec = creatureModel(type);
@@ -664,6 +963,12 @@ function buildMobModel(type: string): MobModel {
       for (const e of spec.eyes) mobBox(mm, g, 0.14, 0.14, 0.08, e.color, e.x, e.y, e.z);
       mm.head = g;
     }
+  }
+  if (type === 'llama') { // R86 羊驼地毯外观（官方 carpet；项目以羊毛块近似，默认隐藏）
+    mm.carpetMesh = mobBox(mm, g, 0.62, 0.06, 0.96, 0xe6e6e6, 0, 1.67, 0.05);
+    mm.carpetMesh.visible = false;
+    const cm = mm.carpetMesh.material as THREE.MeshBasicMaterial;
+    mm.carpetMat = mm.mats.find(p => p.mat === cm);
   }
   return mm;
 }
@@ -740,4 +1045,85 @@ export function applyFoxCarry(m: { type: string; carryMesh?: THREE.Mesh; carryIt
   if (m.type !== 'fox') return;
   m.carryItem = itemId > 0 ? itemId : undefined;
   if (m.carryMesh) m.carryMesh.visible = itemId > 0;
+}
+/** 第12波 末影人搬方块：双臂前方小盒显隐 + 按方块着近似色（通用盒，不按方块形变——同狐狸口径）。
+ *  blockId = 0 隐藏；池化模型复位（resetMobModel）隐藏并恢复灰色。 */
+export function applyEndermanCarry(m: { type: string; carryMesh?: THREE.Mesh }, blockId: number): void {
+  if (m.type !== 'enderman' || !m.carryMesh) return;
+  m.carryMesh.visible = blockId > 0;
+  if (blockId <= 0) return;
+  const mat = m.carryMesh.material as THREE.MeshBasicMaterial;
+  mat.color.setHex(endermanCarryColor(blockId));
+}
+/* —— R86 马铠外观：马躯干上的护甲盒按材质染色（官方 5 材质）；0 = 隐藏。 —— */
+export function applyHorseArmor(m: { type: string; horseArmorMesh?: THREE.Mesh; horseArmorMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color } }, item: number): void {
+  if (m.type !== 'horse' || !m.horseArmorMesh) return;
+  m.horseArmorMesh.visible = item > 0;
+  if (item <= 0) return;
+  const hex = ITEMS[item]?.col ?? 0x8a5a2a;
+  if (m.horseArmorMat) { m.horseArmorMat.base.setHex(hex); m.horseArmorMat.mat.color.setHex(hex); }
+}
+/* —— R86 羊驼地毯外观：羊毛方块 → 对应 16 色（项目以羊毛块近似 carpet）。 —— */
+export function applyLlamaCarpet(m: { type: string; carpetMesh?: THREE.Mesh; carpetMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color } }, woolBlock: number): void {
+  if (m.type !== 'llama' || !m.carpetMesh) return;
+  m.carpetMesh.visible = woolBlock > 0;
+  if (woolBlock <= 0) return;
+  const hex = sheepWoolHex(Math.max(0, woolColorIndexOfBlock(woolBlock)));
+  if (m.carpetMat) { m.carpetMat.base.setHex(hex); m.carpetMat.mat.color.setHex(hex); }
+}
+
+/* —— 第16波：村民群系皮肤（官方 /w/Villager 七群系外观的项目子集）——
+ * 村民模型盒注册序：0 长袍 / 1 肩部 / 2 下摆；头脸/鼻/眉不染色（保持肤色）。
+ * 池化模型按 type 共享，生成/读档时按 spawnMobAt 的 variant 重染。 */
+export function applyVillagerVariant(m: { type: string; variant?: number; mats: Array<{ mat: THREE.MeshBasicMaterial; base: THREE.Color }> }): void {
+  if (m.type !== 'villager') return;
+  const ROBE: ReadonlyArray<readonly [number, number]> = [
+    [0x7a5b3a, 0x5e4428], // 0 平原（旧版棕色）
+    [0x3a5a7a, 0x2a4460], // 1 针叶林（蓝袍）
+    [0x8ab0c8, 0x6a90aa], // 2 雪原（浅蓝）
+    [0x8a6a2a, 0x6a4e1c], // 3 热带草原（赭黄）
+    [0x6a8a3a, 0x4e6a26], // 4 草甸（黄绿）
+    [0x3a7a4a, 0x285e36], // 5 丛林（绿）
+  ];
+  const [robe, trim] = ROBE[(m.variant ?? 0) % ROBE.length]!;
+  for (const [i, hex] of [[0, robe], [1, trim], [2, trim]] as const) {
+    const e = m.mats[i];
+    if (e) { e.base.setHex(hex); e.mat.color.setHex(hex); }
+  }
+}
+
+/* —— 第9波：变体外观（熊猫棕色/美西螈五色/青蛙三色；池化模型按 type 共享，生成/读档时重染）——
+ * 盒注册序见 buildMobModel：panda(0 身/1 头/2-3 黑圈/4-5 耳/6 鼻/7-10 腿)、
+ * axolotl(0 身/1 尾/2 头/3-8 鳃/9-12 腿)、frog(0 身/1 头/2-5 眼/6-9 腿)。 */
+export function applyW9Variant(m: { type: string; color?: number; mats: Array<{ mat: THREE.MeshBasicMaterial; base: THREE.Color }> }): void {
+  const set = (i: number, hex: number) => {
+    const e = m.mats[i];
+    if (e) { e.base.setHex(hex); e.mat.color.setHex(hex); }
+  };
+  const c = m.color ?? 0;
+  if (m.type === 'panda') {
+    const body = c === 6 ? 0x9a6b4a : 0xe8e8e8; // 棕色变体
+    const limb = c === 6 ? 0x4a3220 : 0x2a2a2e;
+    set(0, body); set(1, body); set(2, limb); set(3, limb); set(4, limb); set(5, limb); set(6, limb);
+    for (let i = 7; i <= 10; i++) set(i, limb);
+  } else if (m.type === 'axolotl') {
+    // 0 身 1 尾 2 头 3-8 鳃 9-12 腿
+    const pale = [0xf0a0b8, 0x7a5a3a, 0xe8c040, 0x5ac8c8, 0x4a6ae8];
+    const gill = [0xe86a96, 0xc87a50, 0xf0e070, 0x8ae8e8, 0x8a9af8];
+    const lc = pale[c % pale.length]!;
+    const gc = gill[c % gill.length]!;
+    set(0, lc); set(1, lc); set(2, lc);
+    for (let i = 3; i <= 8; i++) set(i, gc);
+    for (let i = 9; i <= 12; i++) set(i, gc);
+  } else if (m.type === 'frog') {
+    const cols = [0xe08a3a, 0x6a8a4a, 0x4a9a5a];
+    const fc = cols[c % cols.length]!;
+    set(0, fc); set(1, fc);
+    for (let i = 6; i <= 9; i++) set(i, fc);
+  }
+}
+/* —— 第9波：狼铠外观（装备时显示躯干盒；耐久耗尽/卸下时隐藏）。 —— */
+export function applyWolfArmor(m: { type: string; wolfArmorMesh?: THREE.Mesh; wolfArmorMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color }; wolfArmorDur?: number }, equipped: boolean): void {
+  if (m.type !== 'wolf' || !m.wolfArmorMesh) return;
+  m.wolfArmorMesh.visible = equipped;
 }

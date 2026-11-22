@@ -117,7 +117,7 @@ function draw() {
   if (g) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, 48, 48);
-    if (item) { g.imageSmoothingEnabled = false; g.drawImage(iconFor(item.type), 0, 0); }
+    if (item) { g.imageSmoothingEnabled = false; g.drawImage(iconFor(item.type, item.tint), 0, 0); } // R86 染色皮革
   }
   const lv = xpLevel();
   const lapis = lapisCount();

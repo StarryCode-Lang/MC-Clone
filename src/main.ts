@@ -1,10 +1,11 @@
-import { FANTASY_WORLD } from './config';
+import { END_WORLD, FANTASY_WORLD, NETHER_WORLD } from './config';
 /* 我的世界 — 网页版 · 入口
  * 主循环 + 自动化测试 + 演示参数。
  * 由 Vite 从 src/ 的 ES 模块依赖图构建并加载。
  */
 import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, dayTime, dead, flying, hurtT, params, reducedMotion, SEED, settings, sndLPF, walkPhase } from './config';
-import { columnTops, getBlock } from './world';
+import { columnTops, getBlock, chunks, ckey } from './world';
+import { WATER } from './blocks';
 import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
 import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, smaaEnabled, smooth01, stars, sun, sunDir, uGlowAmt, uSkyHor, uSkyTop, uSunDir } from './render';
 import { initWasm } from './wasm/wasm';
@@ -12,18 +13,34 @@ import { initStream } from './stream';
 import { initCache } from './cache';
 import { applySaveData, initSave, loadGame, pendingSavedSelection, takePendingCursorDrops } from './save';
 import { bubbleTick } from './survival';
-import { spawnBubbles, spawnDrop, updateArrows, updateDrops, updateFlames, updateLightUniforms, updateParticles, updateSmoke } from './fx';
+import { spawnBubbles, spawnDrop, updateArrows, updateDrops, updateFlames, updateLightUniforms, updateParticles, updateSmoke, burst } from './fx';
 import { updatePrecip, updateWeather, wCur, setColumnTopSource, setPrecipViewpointSource } from './weather';
 import { isSolid, physicsStep, player, targetFov } from './player';
 import { _setSwingT, handItemModel, heldGroup, heldItemModel, selectSlot, swingT, updateHeld, updateHotbar } from './inventory';
 import { drawHUDCompass, drawMap, mapOpen, markExplored } from './map';
 import { updateSteve } from './steve';
-import { updateMobs } from './entities';
+import { updateMobs, mobs, killMob } from './entities';
 import { beaconBuffAt, BEACON_EFFECTS } from './wonder_r35_beacon';
-import { beaconPlaced } from './interaction';
+import { beaconPlaced, conduitPlaced } from './interaction';
+import { conduitBuffAt, conduitStateAt, conduitFullyPowered } from './conduit_rules';
 import { addEffect } from './effects';
 let beaconTickAcc = 0;
+let conduitTickAcc = 0, conduitAtkAcc = 0;
+/** 潮涌核心 1s/2s 节拍的可用子集：先做距离门控 + 区块加载判定，再调用会 getBlock 的
+ *  conduitStateAt——玩家远离后残留登记不再对 data=null 的区块触发同步重生成。 */
+function nearbyLoadedConduits(): Array<{ x: number; y: number; z: number }> {
+  const out: Array<{ x: number; y: number; z: number }> = [];
+  for (const c of conduitPlaced) {
+    const dx = c.x - player.pos.x, dz = c.z - player.pos.z;
+    if (dx * dx + dz * dz > 128 * 128) continue; // 最大激活半径 96 + 余量
+    const ch = chunks.get(ckey(c.x >> 4, c.z >> 4));
+    if (!ch || !ch.data) continue; // 未加载/已释放：跳过扫描（不触发 getChunk 同步生成）
+    out.push(c);
+  }
+  return out;
+}
 import { updateRaid } from './raid';
+import { updateGossip } from './gossip'; // 第18波：村民声望衰减（20 分钟节拍，O(登记数)）
 import { setAudioListener } from './audio';
 import { locked } from './input';
 import { showToast } from './creative';
@@ -36,21 +53,25 @@ import { updateXpUI } from './experience';
 import { updateChestLid } from './chest_lid';
 import { updateFluid } from './fluid';
 import { updateCrops } from './crops';
+import { updateGeologyGrowth } from './geology_growth'; // 第15波：紫水晶母岩/滴水石锥生长（登记制）
+import { updateChorus } from './chorus'; // 第12波：紫颂花生长（登记制 3s 节拍 + 预算）
 import { updateRedstone } from './redstone';
 import { updateTripwire } from './tripwire';
 import { updateHoppers } from './hopper';
 import { updateObservers } from './observer';
 import { updateRails } from './rails';
-import { updateRedstoneExt } from './redstone_ext';
+import { updateRedstoneExt, ensureArrivalPortal } from './redstone_ext';
 import './sticky_rules'; // R40：注册 globalThis.__mcStickyRules（player.ts 走钩子，不新增 import 打断契约桩）
 import { updateFrames } from './frames';
 import { updatePaintings } from './painting';
 import { updateLightning } from './lightning';
+import { updateFires } from './fire_registry'; // 第16波：落雷引燃火焰限时熄灭 + 站入伤害
+import { updateCampfires } from './campfire'; // 第17波：营火烹饪槽（0.5s 拍 + 预算）
 import { updateCaveAmbience } from './audio';
 import { getLightRaw } from './lighting';
 import { columnTopAt } from './weather';
 import { updateTnt } from './tnt';
-import { setAchvNotifier } from './achievements';
+import { setAchvNotifier, achvNetherEnter, achvEndEnter } from './achievements';
 import { updateDebug, updateStatusUI, setArmorVisualsRefresher, waterOverlayEl } from './survival';
 import { touchPlaying } from './touch';
 import { updateWonderFx } from './wonder_fx';
@@ -175,7 +196,7 @@ function animate() {
   cloudMat.color.setScalar((0.35 + 0.65 * dayF) * (1 - wCur.gray * 0.4));
   cloudMat.opacity = wCur.cloudO * 0.85;
   uTimeUniform.value = now;
-  uNightVision.value = effectRemaining('nightVision') > 0 ? 1 : 0; // D198 夜视地板
+  uNightVision.value = effectRemaining('nightVision') > 0 || effectRemaining('conduitPower') > 0 ? 1 : 0; // D198 夜视地板 + 第6波潮涌能量夜视
   // D196 官方 Nausea：屏幕轻微摇摆（程序化近似；不改移动/判定）
   camera.rotation.z = effectRemaining('nausea') > 0 ? Math.sin(now * 2.2) * 0.035 : 0;
   stars.material.opacity = (1 - dayF) * 0.85;
@@ -197,7 +218,15 @@ function animate() {
   prof('sky', () => {
   const sceneFog = scene.fog;
   if (!sceneFog || !('near' in sceneFog)) throw new Error('Linear scene fog was not initialized');
-  if (player.headInWater) {
+  // 第6波官方 Blindness / Darkness：近距离黑雾（失明更近更实；黑暗带脉动——官方 "pulsating darkening"）
+  const blind = effectRemaining('blindness') > 0;
+  const dark = effectRemaining('darkness') > 0;
+  if (blind || dark) {
+    waterOverlayEl?.style && (waterOverlayEl.style.display = player.headInWater ? 'block' : 'none');
+    sceneFog.color.setHex(0x000000);
+    sceneFog.near = blind ? 1.5 : 3;
+    sceneFog.far = blind ? 9 : 15 + Math.sin(now * 3) * 3;
+  } else if (player.headInWater) {
     waterOverlayEl?.style && (waterOverlayEl.style.display = 'block');
     sceneFog.color.setHex(0x1d4f9c); sceneFog.near = 2; sceneFog.far = 28;
   } else {
@@ -266,12 +295,45 @@ function animate() {
         if (eff) addEffect(eff.id, eff.seconds, eff.amp);
       }
     }
+    // —— 第6波潮涌核心：1s 节拍激活判定 + 增益；完整框架每 2s 电击 8 格内敌对水生生物 4 点 ——
+    conduitTickAcc += dt;
+    if (conduitTickAcc >= 1) {
+      conduitTickAcc = 0;
+      const nearConduits = nearbyLoadedConduits();
+      const cbuff = conduitBuffAt({ x: player.pos.x, y: player.pos.y, z: player.pos.z }, nearConduits, getBlock);
+      // 官方：接触水或雨时生效（项目口径 = 在水中/头在水中/降雨中）
+      if (cbuff && (player.inWater || player.headInWater || wCur.rain > 0.3)) addEffect('conduitPower', 5, 0);
+      conduitAtkAcc += 1;
+      if (conduitAtkAcc >= 2) {
+        conduitAtkAcc = 0;
+        for (const c of nearConduits) {
+          const st = conduitStateAt(c.x, c.y, c.z, getBlock);
+          if (!conduitFullyPowered(st)) continue;
+          let target: (typeof mobs)[number] | null = null, bestD = 64;
+          for (const m of mobs) {
+            if (m.dying !== undefined || !m.hostile) continue;
+            const d2 = (m.pos.x - c.x) ** 2 + (m.pos.y - c.y) ** 2 + (m.pos.z - c.z) ** 2;
+            if (d2 > bestD || getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y + 0.5), Math.floor(m.pos.z)) !== WATER) continue;
+            bestD = d2; target = m;
+          }
+          if (target) { // 官方：4 点魔法伤害（每 2s 单体）
+            target.health -= 4; target.hurtT = 0.3; target.flee = 2.5; target.moving = true;
+            burst(target.pos.x, target.pos.y + 0.8, target.pos.z, 0x58c8e8);
+            if (target.health <= 0 && target.dying === undefined) killMob(target);
+          }
+          break; // 每拍只结算一个完整框架核心（官方单体口径）
+        }
+      }
+    }
     updateRaid(dt); // 袭击系统（R6-C D175-180）：触发/波次/胜利/失败判定
+    updateGossip(dt); // 第18波：声望/八卦衰减计时（1200s 一次；无登记时 O(1)）
     updateFurnaces(dt); // 熔炉实时冶炼（暂停时停止）
     updateBrews(dt);    // 酿造台实时酿造（D62；暂停时停止）
     refreshBrewPanel(); // 酿造面板 10Hz 重绘（未打开时直接返回）
     updateFluid(dt);    // 简化流体 tick（有界队列；仅玩家改动触发，世界生成不受影响）
     updateCrops(dt);    // 耕地湿度 / 作物生长 tick（登记制有界批处理；暂停时停止）
+    updateGeologyGrowth(dt); // 第15波：紫水晶母岩/滴水石锥生长（0.25s 拍 + 预算轮转；暂停时停止）
+    updateChorus(dt);   // 第12波：紫颂花生长（3s 拍 + 64 预算轮转；暂停时停止）
     updateRedstone(dt); // 红石网络重算 + 按钮计时（有界预算；暂停时停止）
     updateTripwire(dt); // 绊线激活轮询 + 钩脉冲到期（D440；暂停时停止）
     updateHoppers(dt);  // 漏斗 0.4s 传输节拍（D448；暂停时停止）
@@ -281,6 +343,8 @@ function animate() {
     updateFrames(dt);   // 展示框 sprite 与区块加载状态对账（0.5s 一次）
     updatePaintings(dt); // 画（Painting）：支撑校验 + 远离时隐藏（0.5s 一次）
     updateLightning(dt); // 雷暴闪电（Day18）：暴雨中随机落雷 + 命中伤害
+    updateFires(dt);     // 第16波：火焰到期熄灭（0.5s 拍 + 64 条预算；暂停时停止）
+    updateCampfires(dt); // 第17波：营火烹饪推进 / 失效方块注销（0.5s 拍 + 32 条预算）
     updateTnt(dt);   // TNT 引信（D31）：白闪脉动与爆炸
     // 洞穴氛围音（D52）：玩家在黑暗地下（头顶列顶下方 ≥3 格且光照 <4）时随机低鸣
     {
@@ -327,6 +391,11 @@ function animate() {
 ============================================================ */
 installDefaultDebugSurface();
 updateHeld(); // 手持模型与护甲外观首帧就位（此时 mesher 的 matOpaque 已初始化）
+// R62 成就接线（R79 落地）：从下界/末地会话直接启动时触发「下界来客/末地行者」
+//（R62 注释的 main.ts 启动分支接线点；unlock 内部幂等——读档已有该成就则静默）。
+// 经传送门进入的路径在 redstone_ext.switchDimension（跨世界传送结算处）触发。
+if (NETHER_WORLD) achvNetherEnter();
+if (END_WORLD) achvEndEnter();
 setColumnTopSource(columnTops); // 降水遮挡用「列最高方块」；只读已加载区块
 // 成就解锁 → 系统提示条（Day17；achievements 不直接依赖 creative，经回调注入避免环）
 setAchvNotifier((a) => showToast(`✔ ${a.zh} · ${a.en}`));
@@ -355,6 +424,9 @@ await refreshSaveMenu();
     const a = wonderSpawnAnchor();
     if (a) { player.pos.set(a.x, a.y, a.z); player.yaw = a.yaw; }
   }
+  // R83：经传送门跨维度到达（?portal=1&px=&pz=）——存档载入后再落到映射坐标旁的安全平台，
+  // 并搭一座回程门体（8:1 坐标映射见 portal_rules/redstone_ext.switchDimension）。
+  ensureArrivalPortal();
 }
 // worker 池：gen/mesh 移出主线程（不可用或失败时自动回退主线程同步路径；pool=0 强制关闭）
 if (params.get('pool') !== '0') await initStream(SEED, SEA);

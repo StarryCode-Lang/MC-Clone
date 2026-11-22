@@ -69,10 +69,12 @@ globalThis.document = { getElementById: () => fakeEl(), createElement: () => fak
  *  末尾 __cropsNotify 晚绑定；ext 方块（>255）同样按 Map 体素存取（真实 world 的旁表细节
  *  不在本契约范围——notifyCrops 靠该晚绑定收到 ext 方块写入）。 */
 const STUB_SOURCE: Record<string, string> = {
+  dripleaf: 'export function updateDripleaf() {} export function resetDripleafRuntime() {}',
   world: `
 const store = new Map();
 export const chunks = new Map();
 export const ckey = (cx, cz) => cx + ',' + cz;
+export const ckeyDecode = () => [0, 0]; // 第0波：数值区块键反解（桩）
 export function getBlock(x, y, z) {
   if (y < 0 || y >= 512) return 0;
   return store.get(x + ',' + y + ',' + z) ?? 0;
@@ -104,7 +106,7 @@ const stubPlugin = {
   resolveId(source: string, importer: string | undefined) {
     if (!importer) return null;
     const norm = importer.replace(/\\/g, '/');
-    const m = /^\.\/(world|fx|lighting|weather|audio|render|atlas|mesher_materials|savedata|player|worldgen)$/.exec(source);
+    const m = /^\.\/(world|fx|lighting|weather|audio|render|atlas|mesher_materials|savedata|player|worldgen|dripleaf)$/.exec(source);
     if (m && (norm.includes('/src/crops') || norm.includes('/src/redstone_ext'))) return 'stub:' + m[1];
     // 入口文件的 world 引入同样指向桩（供行为断言写世界方块）
     if (source === '../../src/world' && norm.includes('r67_r68_entry')) return 'stub:world';

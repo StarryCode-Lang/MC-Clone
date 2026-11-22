@@ -5,7 +5,7 @@
  */
 import { SEED, SEA, T, creative, dayCount, dayTime, dead, flying, lang } from './config';
 import { nameOf } from './blocks';
-import { biomeAt, netherBiomeNameAt } from './worldgen';
+import { biomeAt, overworldBiomeKeyAt, netherBiomeNameAt } from './worldgen';
 import { chunks } from './world';
 import { weather } from './weather';
 import { player } from './player';
@@ -40,6 +40,21 @@ const EFFECT_SPRITES: Record<string, { map: string[]; col: string }> = {
   jumpBoost: { map: ['...X...', '..XXX..', '.XXXXX.', 'XX.X.XX', '...X...', '..XXX..'], col: '#8ac83a' },    // D200 跳跃（上箭头）
   invisibility: { map: ['......', '.XXXX.', 'X.XX.X', 'X.XX.X', '.XXXX.', '......'], col: '#b0b0c8' },      // D201 隐身（空相）
   slowness: { map: ['XXXXXX.', '......X', 'XXXXXX.', '......X', 'XXXXXX.', '......X'], col: '#7a8a9a' },    // D203 缓慢（蜗行）
+  haste: { map: ['..X.X..', '.XXXXX.', 'X.XXX.X', '.XXXXX.', '..XXX..', '...X...'], col: '#d0a23f' },       // 第5波 急迫（镐形）
+  // 第6波缺失效果补全（官方 HUD 效果图标简化——同 D86 像素符口径）
+  fireres: { map: ['...X...', '..XXX..', '.XXXXX.', '.X.X.X.', '..XXX..', '.X...X.'], col: '#f0a020' },     // 抗火（火苗）
+  luck: { map: ['...X...', '..XXX..', '.XXXXX.', '..XXX..', '...X...', '..X.X..'], col: '#3ac14a' },       // 幸运（四叶）
+  blindness: { map: ['.......', '.XXXXX.', 'XX...XX', 'X..X..X', 'XX...XX', '.XXXXX.'], col: '#2a2a30' },  // 失明（闭眼）
+  darkness: { map: ['.XXXXX.', 'XX...XX', 'X.....X', 'X.....X', 'XX...XX', '.XXXXX.'], col: '#20202a' },  // 黑暗（黑幕）
+  saturation: { map: ['...XX..', '..XXXX.', '.XXXXXX', '.XXXXXX', '..XXXX.', '...XX..'], col: '#c07a2a' }, // 饱和（食物）
+  healthBoost: { map: ['.XX.XX.', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..', '...X...'], col: '#e83a3a' }, // 生命提升（心）
+  glowing: { map: ['...X...', '.X...X.', '..XXX..', 'XX.X.XX', '..XXX..', '.X...X.'], col: '#f2f2a0' },    // 发光（光晕）
+  conduitPower: { map: ['..XXX..', '.X...X.', 'X..X..X', 'X..X..X', '.X...X.', '..XXX..'], col: '#2a9ac8' }, // 潮涌能量（导管环）
+  windCharged: { map: ['X......', '.XX....', '..XXX..', '...XXXX', '..XXX..', '.XX....'], col: '#b8e8f0' }, // 蓄风（风纹）
+  weaving: { map: ['X..X..X', '.X.X.X.', '..XXX..', 'XX...XX', '..XXX..', '.X.X.X.'], col: '#e0e0e8' },    // 盘丝（蛛网）
+  oozing: { map: ['..XXX..', '.XXXXX.', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..'], col: '#7ac86a' },     // 渗浆（粘液）
+  infested: { map: ['..X....', '.XXX...', 'XXXXX..', '.XXX.X.', '..X.X.X', '...X...'], col: '#8a8a50' },  // 虫蚀（蠹虫）
+  mining_fatigue: { map: ['..XXX..', '.X...X.', 'X..X..X', 'X.XXX.X', '.X...X.', '..XXX..'], col: '#6a7a8a' }, // 第10波：挖掘疲劳（龟壳/迟缓镐形）
 };
 /** R8-A D226 官方 8 相月循环名（满月 → 新月）；F3 与交互时钟共用。 */
 export const MOON_NAMES = ['满月', '亏凸月', '下弦月', '残月', '新月', '娥眉月', '上弦月', '盈凸月'];
@@ -186,7 +201,7 @@ export function updateDebug(dt: number) {
     // R78 下界群系名细分（map.ts 同口径；自然世界 bioName 表零破坏）
     const bioName = biomeAt(Math.floor(p.x), Math.floor(p.z)) === 'nether'
       ? netherBiomeNameAt(Math.floor(p.x), Math.floor(p.z))
-      : { plains: T('bPlains'), snow: T('bSnow'), swamp: T('bSwamp'), jungle: T('bJungle'), nether: '下界', end: '末地' }[biomeAt(Math.floor(p.x), Math.floor(p.z))];
+      : T(overworldBiomeKeyAt(Math.floor(p.x), Math.floor(p.z)));
     const facing = ['北 N', '西 W', '南 S', '东 E'][((Math.round(player.yaw / (Math.PI / 2)) % 4) + 4) % 4];
     if (!debugEl) return;
     debugEl.textContent =

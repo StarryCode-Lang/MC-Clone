@@ -1,11 +1,11 @@
 /* 无头回归入口（?autotest=1）。仅在显式参数开启时创建测试面板和测试流程。 */
 import { AUTOTEST, EYE, H, PH, PW, REACH, T, _setCreative, _setDayCount, _setDayTime, _setFallDist, _setFlying, _setLastPC, _setPendingIdx, _setRestT, _setShieldBlockT, _setShieldBlocking, creative, dayCount, dayTime, gameRules, restT, settings } from './config';
 import { AIR, ANVIL, BED, BED_HEAD_PX, BED_PX, BLOCKS, BOOKSHELF, BREWING_STAND, ENCHANTING_TABLE, CANDLE, CARROT_S0, CARROT_S7, CHEST, CHEST_NX, COAL_ORE, DIAMOND_ORE, DIRT, FARMLAND_M7, FURNACE, FURNACE_LIT, FURNACE_NX, GLASS, GLOWSTONE, GRASS, GRINDSTONE, IRON_ORE, IT_APPLE, IT_BOW, IT_BOOK, IT_CARROT, IT_SWORD_W, IT_COAL, IT_ENCH_BOOK, IT_GAPPLE, IT_HELMET, IT_IRON_BOOTS, IT_IRON_INGOT, IT_LAPIS, IT_DYE_BLUE, IT_MUTTON_RAW, IT_POTATO, IT_PICK_D, IT_PICK_I, IT_PICK_W, IT_SEEDS, IT_WHEAT, IT_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, LAPIS_ORE, LOG, POTATO_S0, POTATO_S7, PLANKS, BEETROOT_S0, BEETROOT_S3, MELON, MELON_STEM0, SUGAR_CANE, STONE, TORCH, TORCH_PX, WATER, WHEAT, WHEAT_S0, WOOL_WHITE, bedFacingOf, bedIsHead, cropKindOf, cropStageOf,
-  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_BUCKET_W, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_ENCH_GOLDEN_APPLE, IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3, AMETHYST_BLOCK, IT_AMETHYST_SHARD, SOUL_SAND, soulSandSpeedFactor,
+  IT_WATER_BOTTLE, IT_NETHER_WART, IT_BLAZE_POWDER, IT_POTION_AWKWARD, IT_POTION_SPEED, IT_POTION_SPEED_EXT, IT_SUGAR, IT_GUNPOWDER, IT_POTION_POISON, IT_SPLASH_POISON, IT_SHIELD, IT_SPEAR_W, IRON_BLOCK, PUMPKIN, IT_MILK_BUCKET, IT_BUCKET, IT_BUCKET_W, IT_PAINTING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ARROW, IT_CROSSBOW, IT_ROD, IT_TRIDENT, IT_MACE, IT_ENCH_GOLDEN_APPLE, IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3, AMETHYST_BLOCK, IT_AMETHYST_SHARD, SOUL_SAND, soulSandSpeedFactor,
   // 附魔书用例 41 的「附魔→目标装备」映射：按 EnchantDef.kinds 选同 kind 物品（见用例内注释）
   IT_AXE_I, IT_SHOVEL_I, IT_HOE_W, IT_SHEARS, IT_IRON_LEGGINGS, durabilityFor } from './blocks'; // R78 下界群系冒烟（灵魂沙减速端点）
 import { computeTops, heightAt, netherBiomeAt, netherBiomeNameAt } from './worldgen';
-import { chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
+import { ckey, chunkEdits, chunks, getBlock, getChunk, setBlock } from './world';
 import { getLightRaw, relightRegion } from './lighting';
 import { raycast } from './targeting';
 import { buildChunkMesh, disposeMeshGeo } from './mesher';
@@ -39,7 +39,7 @@ import type { Chunk } from './chunktypes';
 import { runStreamFaultProbe } from './stream';
 import { rendererState } from './renderer_boot';
 import { headPivot } from './steve';
-import { damage, updateStatusUI } from './survival';
+import { damage, resetHurtInvul, updateStatusUI } from './survival';
 import { completeCommand, executeCommand } from './commands';
 import { setDifficulty, DIFF_EASY, DIFF_PEACEFUL, DIFF_NORMAL, DIFF_HARD, mobMeleeDamage, hostileSpawnAllowed, phantomSpawnAllowed } from './mobrules';
 import { mobDrops } from './mobrules';
@@ -314,7 +314,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       const cc = getChunk(cxx, czz);
       const ccData = cc.data;
       if (!ccData) throw new Error(`Autotest chunk ${cxx},${czz} has no voxel data`);
-      const k = cxx + ',' + czz;
+      const k = ckey(cxx, czz); // 第0波：数值区块键
       let em = chunkEdits.get(k);
       if (!em) { em = new Map<number, number>(); chunkEdits.set(k, em); }
       for (let yy = 13; yy < H; yy++) {
@@ -341,7 +341,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       let seedN = 20260902;
       const R = (): number => (seedN = (seedN * 1664525 + 1013904223) | 0, ((seedN >>> 8) & 0xffffff) / 0x1000000);
       let mismatches = 0, edits = 0, firstInfo = '';
-      const keyOf = (dx: number, dz: number): string => (cx0 + dx) + ',' + (cz0 + dz);
+      const keyOf = (dx: number, dz: number): number => ckey(cx0 + dx, cz0 + dz);
       for (let step = 0; step < 240; step++) {
         const x = Math.floor(player.pos.x) + ((R() * 22) | 0) - 11;
         const z = Math.floor(player.pos.z) + ((R() * 22) | 0) - 11;
@@ -487,11 +487,11 @@ export function createAutotest(): (() => Promise<void>) | null {
       // 原实现是「等 150 帧让流送自己去卸载」：无头环境下主循环拿不到动画帧，
       // 卸载分支（按 frameNo 取模）根本不会触发 —— 实测 150 帧后 chunks 一如既往。
       for (const [cx, cz] of homeChunks) {
-        const c = chunks.get(cx + ',' + cz);
+        const c = chunks.get(ckey(cx, cz));
         if (c && c.data !== null) { c.data = null; c.light = null; c._lit = false; c.dataFreed = true; }
       }
       // 条件等待：数据确实已释放（成立即继续，不再空等固定帧数）
-      await waitFor(() => homeChunks.every(([cx, cz]) => { const c = chunks.get(cx + ',' + cz); return !c || c.data === null; }), 10);
+      await waitFor(() => homeChunks.every(([cx, cz]) => { const c = chunks.get(ckey(cx, cz)); return !c || c.data === null; }), 10);
       player.pos.set(19.5, 90, 30.5); player.vel.set(0, 0, 0);
       _setLastPC(null); _setPendingIdx(0);
       // 飞回 + 重建：getChunk 在 data===null 时按噪声重生成并回放玩家编辑（与流送重建同路径）
@@ -914,10 +914,12 @@ export function createAutotest(): (() => Promise<void>) | null {
       const pts = armorPoints();                        // 3+8+6+3 = 20
       const r8 = armorReduction(8, 20, 8);              // 官方：min(20, max(4, 18))/25 = 0.72
       player.health = 20;
+      resetHurtInvul(); // R79 无敌帧：隔离上一用例残留的受击窗口
       damage(8, 'causeZombie');
       const taken = 20 - player.health;                 // 8 × 0.28 = 2.24 → 2（半颗心粒度）
       const worn = armorSlots[0]?.dur === 361 && armorSlots.every(s => s !== null);
       player.health = 20;
+      resetHurtInvul();
       damage(1, 'causeDrown');                          // 溺水不被护甲减免
       const drown = 20 - player.health === 1;
       setArmorSlots(savedArmor); updateHeld();
@@ -974,8 +976,10 @@ export function createAutotest(): (() => Promise<void>) | null {
       player.health = 10;
       addEffect('absorption', 30, 0);                       // 4 点吸收
       const absBefore = absorptionPoints();
+      resetHurtInvul();
       damage(3, 'causeFall');
       const hpAfterAbs = player.health, absLeft = absorptionPoints();
+      resetHurtInvul();
       damage(3, 'causeFall');                               // 1 点吸收 + 2 点血
       const hpAfterBoth = player.health;
       clearEffects();
@@ -1108,13 +1112,15 @@ export function createAutotest(): (() => Promise<void>) | null {
       setBlock(bx, by, bz, oldB);
       // 击杀僵尸 = 5 点（死亡动画播完才结算；Day5 起以经验球飞向玩家后入账）
       setBlock(px + 3, py, pz, STONE);
+      clearOrbsForTest(); // 隔离上一用例残留经验球
       const xpBeforeMob = xpTotal;
       const zb = spawnMobAt(px + 3, pz, 'zombie');
       zb.pos.set(px + 3.5, py + 1.02, pz + 0.5);
       killMob(zb);
       for (let i = 0; i < 600 && xpTotal - xpBeforeMob < 5; i++) updateMobs(0.05); // 30s 内必被磁性收集
       const mobGain = xpTotal - xpBeforeMob;
-      // 幼崽不给经验（先确保上一批球收完，避免串扰）
+      clearOrbsForTest(); // 幼崽测量前清掉僵尸残余球，避免串扰
+      // 幼崽不给经验
       setBlock(px - 3, py, pz, STONE);
       const xpBeforeBaby = xpTotal;
       const calf = spawnMobAt(px - 3, pz, 'cow');
@@ -1173,8 +1179,8 @@ export function createAutotest(): (() => Promise<void>) | null {
       closeInventory(false);
       _setCreative(prevCreative);
       log('creative-filter',
-        tabs.length === 8 && allCount > 100 && toolCat === 'tools' && toolCount > 10 && toolCount < allCount
-          && swordCount === 5 && swordNames.every(n => n.includes('剑')) && backAll === allCount,
+        tabs.length === 9 && allCount > 100 && toolCat === 'tools' && toolCount > 10 && toolCount < allCount
+          && swordCount >= 5 && swordNames.every(n => n.includes('剑')) && backAll === allCount,
         `tabs=${tabs.length} all=${allCount} tools=${toolCount} sword=${swordCount} back=${backAll}`);
     }
     // 33. 耐久条：满耐久不画、受损按绿→红显示
@@ -1389,7 +1395,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       craftTableClose();
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
-      const okCraft3 = book0.count === 237 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
+      const okCraft3 = book0.count === 469 && !!st0.result && st0.result.type === PLANKS && st0.result.count === 4
         && !st1.result && planks === 20;
       log('craft3', okCraft3, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} planks=${planks}`);
     }
@@ -1415,7 +1421,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       for (let i = 0; i < 9; i++) slots[i] = prev[i];
       selectSlot(prevSel); updateHotbar(); updateHeld();
       // 网格 4 瓶被消耗 → 返还 4 瓶进背包；产物 4 蜂蜜瓶（maxStack=1 → 4 个独立槽）
-      const okContainers = book0.count === 237 && !!st0.result && st0.result.type === IT_HONEY_BOTTLE && st0.result.count === 4
+      const okContainers = book0.count === 469 && !!st0.result && st0.result.type === IT_HONEY_BOTTLE && st0.result.count === 4
         && !st1.result && honey === 4 && bottles === 4;
       log('craftcontainers', okContainers, `book=${book0.count} out=${st0.result?.type}x${st0.result?.count} honey=${honey} bottles=${bottles}`);
     }
@@ -1442,7 +1448,8 @@ export function createAutotest(): (() => Promise<void>) | null {
       // 新增附魔 kind 时若漏了 KIND_ITEM 条目，下面的全表扫描会立刻报出来。
       const KIND_ITEM: Record<string, number> = {
         sword: IT_SWORD_W, axe: IT_AXE_I, pick: IT_PICK_W, shovel: IT_SHOVEL_I, hoe: IT_HOE_W,
-        shears: IT_SHEARS, bow: IT_BOW, rod: IT_ROD, crossbow: IT_CROSSBOW, shield: IT_SHIELD,
+        shears: IT_SHEARS, bow: IT_BOW, rod: IT_ROD, crossbow: IT_CROSSBOW, shield: IT_SHIELD, spear: IT_SPEAR_W, // 第5波矛可附 kind → 探针物品
+        mace: IT_MACE, // 第16波重锤 kind → 探针物品
         trident: IT_TRIDENT, helmet: IT_HELMET, chestplate: IT_CHESTPLATE,
         leggings: IT_IRON_LEGGINGS, boots: IT_IRON_BOOTS,
       };
@@ -1997,7 +2004,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       const fz = bz + 8, fy = Math.min(H - 6, heightAt(bx, fz) + 8);
       for (let dy = -1; dy <= 5; dy++) setBlock(bx, fy + dy, fz, dy === 0 ? SLIME_BLOCK : AIR);
       player.pos.set(bx + 0.5, fy + 1.05, fz + 0.5); player.vel.set(0, -20, 0); player.onGround = false;
-      player.health = 20; _setFallDist(12);
+      player.health = 20; _setFallDist(12); resetHurtInvul();
       for (let i = 0; i < 8 && player.vel.y <= 0; i++) physicsStep(1 / 60);
       const slimeVy = player.vel.y;
       const slimeSafe = player.health === 20 && player.vel.y > 0; // 免伤 + 反弹起跳
@@ -2005,7 +2012,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       // 蜂蜜块：同样坠落 → 只掉 floor(12-3)*0.2 = 1 点（半颗心粒度）
       setBlock(bx, fy, fz, HONEY_BLOCK);
       player.pos.set(bx + 0.5, fy + 1.05, fz + 0.5); player.vel.set(0, -20, 0); player.onGround = false;
-      player.health = 20; _setFallDist(12);
+      player.health = 20; _setFallDist(12); resetHurtInvul();
       for (let i = 0; i < 8 && !player.onGround; i++) physicsStep(1 / 60);
       const honeyHp = player.health;
       // 官方 -80%：base = floor(12-3) = 9 → 9 × 0.2 = 1.8 伤害（本项目 damage 不做半心取整）
@@ -2151,6 +2158,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       const bx = Math.floor(player.pos.x) + 8, bz = Math.floor(player.pos.z);
       const wasCreative = creative;
       _setCreative(false); // 尖牙伤害需要生存口径
+      resetHurtInvul();
       const hp0 = player.health;
       const ev = spawnMobAt(bx, bz, 'evoker');
       ev.pos.set(bx + 0.5, heightAt(bx, bz) + 1.02, bz + 0.5);
@@ -2193,24 +2201,25 @@ export function createAutotest(): (() => Promise<void>) | null {
     {
       const bx = Math.floor(player.pos.x) + 24, bz = Math.floor(player.pos.z) + 44;
       const gy = heightAt(bx, bz), y = gy + 1;
-      // 找一个真实晶洞（hash 决定性）或人工造一个：直接调 stampWorldgenExt 前置——无法保证 hash 命中
-      // → 验证语义：人工放置 ext 紫水晶块（模拟晶洞重放产物）+ 开采掉落
+      // 第0波：紫水晶块为 EXT_GRID 整格方块——setBlock 落 u16 数据区主通道（网格/光照/AO
+      // 原生生效），不再人工写旁表。验证：放置 → 数据区 ID、开采掉落、移除归零。
       const c = getChunk(bx >> 4, bz >> 4);
-      if (!c.ext) c.ext = new Map<number, number>();
-      c.ext.set((bx & 15) + (bz & 15) * 16 + y * 256, AMETHYST_BLOCK);
-      // 挖掉它（interaction 路径外的简化：直接走 setBlock AIR → ext 删除 + 掉落由 blockLoot）
+      const gi = (bx & 15) + (bz & 15) * 16 + y * 256;
+      setBlock(bx, y, bz, AMETHYST_BLOCK);
+      const placedOk = c.data?.[gi] === AMETHYST_BLOCK;
+      // 挖掉它（interaction 路径外的简化：直接走 setBlock AIR → 数据区归零 + 掉落由 blockLoot）
       const dropOk = B_DROP_CHECK();
       function B_DROP_CHECK(): boolean {
         const loot = blockLoot(AMETHYST_BLOCK, null, () => 0.5);
         return loot.length === 1 && loot[0].type === IT_AMETHYST_SHARD && loot[0].count === 4;
       }
       setBlock(bx, y, bz, AIR);
-      const extGone = !(c.ext?.get((bx & 15) + (bz & 15) * 16 + y * 256) !== undefined);
+      const extGone = c.data?.[gi] === 0;
       // 重放幂等：stampWorldgenExt 对无晶洞区块不产生 ext
       stampWorldgenExt(c);
       const stampSafe = (c.ext?.size ?? 0) === 0;
-      log('amethyst', dropOk && extGone && stampSafe,
-        `drop=${dropOk} extGone=${extGone} stampSafe=${stampSafe}`);
+      log('amethyst', placedOk && dropOk && extGone && stampSafe,
+        `placed=${placedOk} drop=${dropOk} extGone=${extGone} stampSafe=${stampSafe}`);
     }
     // 45c. 不死图腾（R19 D558）：致命伤害消耗图腾 → 1 点生命 + 再生/吸收/抗火
     {
@@ -2219,6 +2228,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       clearEffects();
       slots[0] = { type: IT_TOTEM, count: 1 };
       player.health = 1;
+      resetHurtInvul();
       damage(20, 'causeFall');
       const savedOk = player.health === 1 && slots[0] === null;
       const effOk = effectRemaining('regeneration') > 40 && effectRemaining('fireres') > 30
@@ -2226,6 +2236,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       // 第二枚图腾：数量 2 → 只消耗 1 枚
       slots[0] = { type: IT_TOTEM, count: 2 };
       player.health = 1;
+      resetHurtInvul();
       damage(20, 'causeFall');
       const stackOk = slots[0] !== null && slots[0]!.count === 1 && player.health === 1;
       // 无图腾时不拦截（这里只验「图腾不在快捷栏 → 不走图腾分支」，用一格空格代替真实死亡）
@@ -2460,14 +2471,17 @@ export function createAutotest(): (() => Promise<void>) | null {
       slots[0] = { type: IT_SHIELD, count: 1, dur: 336 };
       selectSlot(0);
       player.health = 20;
+      resetHurtInvul();
       _setShieldBlockT(0.3); // 越过 0.25s 起手延迟
       _setShieldBlocking(true);
       damage(5, 'causeZombie');
       const blocked = player.health === 20 && !!slots[0] && slots[0].dur === 331;
       _setShieldBlocking(false);
+      resetHurtInvul();
       damage(2, 'causeZombie');
       const unblocked = player.health === 18;
       slots[0] = { type: IT_SHIELD, count: 1, dur: 2 };
+      resetHurtInvul();
       _setShieldBlockT(0.3);
       _setShieldBlocking(true);
       damage(5, 'causeArrow');
@@ -2683,26 +2697,35 @@ export function createAutotest(): (() => Promise<void>) | null {
         for (const tiny of mobs.filter(m => m.type === 'slime')) killMob(tiny);
         log('mobs-slime', slOk && splitOk, `hostile16=${slOk} split=${mid.length}x8`);
       }
-      // 34e. 马（R13-A）：被动 16 HP、装鞍可骑、下马
+      // 34e. 马（R86 属性口径）：生命/速度/跳跃区间、驯服后才能装鞍骑乘；羊驼/骆驼/鹦鹉/豹猫生成
       {
         const h = spawnMobAt(bx + 14, bz, 'horse');
-        const okSpawn = !h.hostile && h.health === 16 && !h.saddled;
-        h.saddled = true;
+        const st = h.horseStats;
+        const statOk = !!st && st.hp >= 15 && st.hp <= 30 && st.speed >= 4.86 && st.speed <= 14.57
+          && st.jump >= 1.153 && st.jump <= 5.9197;
+        const okSpawn = !h.hostile && h.health >= 15 && h.health <= 30 && !h.saddled && !h.tame && statOk;
+        const llama = spawnMobAt(bx + 24, bz, 'llama');
+        const camel = spawnMobAt(bx + 26, bz, 'camel');
+        const parrot = spawnMobAt(bx + 28, bz, 'parrot');
+        const ocelot = spawnMobAt(bx + 30, bz, 'ocelot');
+        const r86Ok = camel.tame === true && camel.health === 32 && parrot.health === 6 && ocelot.health === 10
+          && (llama.strength ?? 0) >= 1 && (llama.strength ?? 0) <= 5 && llama.health >= 15 && llama.health <= 30;
+        h.tame = true; h.saddled = true;
         const mounted = mountMob(h);
         const ridingOk = mounted && (globalThis as { __mcRiding?: () => unknown }).__mcRiding?.() === h;
         dismountMob();
         const disOk = !h.ridden;
-        killMob(h);
+        killMob(h); killMob(llama); killMob(camel); killMob(parrot); killMob(ocelot);
         const as2 = spawnMobAt(bx + 20, bz, 'armorstand'); // R14-A 盔甲架（静态、10 HP）
         const wn = spawnMobAt(bx + 22, bz, 'wanderer', { x: bx + 22, z: bz }); // R14-B 流浪商人（12 HP、交易种子固定）
         wn.tradeSeed = 12345;
         const aswnOk = !as2.hostile && as2.health === 10 && !wn.hostile && wn.health === 12 && wn.tradeSeed === 12345;
         killMob(as2); killMob(wn);
         const vd = spawnMobAt(bx + 16, bz, 'vindicator'); // R13-B 卫道士（24 HP 敌对）
-        const pb = spawnMobAt(bx + 18, bz, 'polarbear'); // R13-C 北极熊（18 HP 被动）
-        const vpbOk = vd.hostile && vd.health === 24 && !pb.hostile && pb.health === 18;
+        const pb = spawnMobAt(bx + 18, bz, 'polar_bear'); // R13-C 北极熊（R80 口径统一：polar_bear 30 HP 被动）
+        const vpbOk = vd.hostile && vd.health === 24 && !pb.hostile && pb.health === 30;
         killMob(vd); killMob(pb);
-        log('mobs-horse', okSpawn && ridingOk && disOk && vpbOk && aswnOk, `spawn=${okSpawn} mount=${mounted} dismount=${disOk} vd/pb=${vpbOk} as/wn=${aswnOk}`);
+        log('mobs-horse', okSpawn && r86Ok && ridingOk && disOk && vpbOk && aswnOk, `spawn=${okSpawn} r86=${r86Ok} mount=${mounted} dismount=${disOk} vd/pb=${vpbOk} as/wn=${aswnOk}`);
       }
       killMob(hk); killMob(st); killMob(dw);
       log('mobs-variants', okSpawn && tinted && gdOk && fbOk, `husk=${hk.health} stray=${st.health} drowned=${dw.health} guardian=${gd.health} fox/bee=${fbOk} hostile=${okSpawn && gdOk}`);

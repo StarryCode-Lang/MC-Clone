@@ -30,10 +30,15 @@ import {
   rsSourcePower, leverToggled, buttonPressed, buttonReleased, lampOf,
   isRepeater, repeaterDir, repeaterDelay, repeaterOn, repeaterId, REPEATER_DIRS,
   isComparator, comparatorDir, comparatorSubtract, comparatorId,
-  isPlate, REDSTONE_BLOCK, OPAQUE,
+  isPlate, isWeightedPlate, isTrappedChest, REDSTONE_BLOCK, OPAQUE,
   wireOfLevel,
   SOLID, EXT_SOLID, // R57：支撑判定（u8 SOLID + ext 实心旁表方块）
-  isAttachVariant, attachFaceOf, // R57 附着方向编码（ext 858-887）
+  isAttachVariant, attachFaceOf, attachFaceForDir, // R57 附着方向编码（ext 858-887）
+  isRsTorchWall, rsTorchWallFace, rsTorchWallId, RS_TORCH_WALL_DIRS, torchSupportOf, rsTorchOnOf, rsTorchOffOf, // 第13波：红石火把墙面附着
+  isTrapdoor, trapdoorOpen, trapdoorPowered, // 第13波：活板门红石开闭
+  isFenceGate, fenceGatePowered, // 第13波：栅栏门红石开闭
+  isCopperDoor, copperDoorPowered, // 第14波：铜门红石开闭
+  isPrail, prailPoweredOf, isArail, arailPoweredOf, // 第13波：充能/激活铁轨通断落态
 } from './blocks';
 
 /** R47 QC（准连接性，官方 quasi-connectivity）：线在元件侧下一层（面邻 y-1）且线的指向包含
@@ -103,8 +108,9 @@ export type RsGet = (x: number, y: number, z: number) => number;
 /** 与被改动格连通的红石元件集合（洪泛；不含空气/普通方块）。
  *  连通关系（官方 /w/Redstone_dust「Connectivity」的简化）：
  *    - 元件之间 6 邻直接相连；
- *    - 火把通过其**依附方块**（下方方块）与相邻元件相连：火把 T 的支撑 S = T−(0,1,0)，
- *      S 的 6 邻元件都属于同一网络 —— 否则「拉杆→线→方块→火把」的反相器无法被发现。 */
+ *    - 火把通过其**依附方块**与相邻元件相连：站立式支撑 S = T−(0,1,0)，墙面变体
+ *      S = T + 面方向（第13波 ext 1935-1942），S 的 6 邻元件都属于同一网络 ——
+ *      否则「拉杆→线→方块→火把」的反相器无法被发现。 */
 export function collectNetwork(get: RsGet, sx: number, sy: number, sz: number, limit = NET_LIMIT): RsCell[] {
   const start = get(sx, sy, sz);
   if (!isRedstonePart(start)) return [];
@@ -121,21 +127,33 @@ export function collectNetwork(get: RsGet, sx: number, sy: number, sz: number, l
     out.push({ x, y, z, t, k });
     // 直接相邻
     stack.push([x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1]);
-    // 支撑方块关联：本格的邻居若是某火把的依附方块（火把在其上方）→ 纳入该火把
+    // 支撑方块关联：本格的邻居若是某火把的依附方块（站立式在上方 / 墙面在侧面）→ 纳入该火把
     for (const [dx, dy, dz] of NEIGHBORS) {
-      if (isRedstoneTorch(get(x + dx, y + dy + 1, z + dz))) stack.push([x + dx, y + dy + 1, z + dz]);
+      const bx = x + dx, by = y + dy, bz = z + dz;
+      if (isRedstoneTorch(get(bx, by + 1, bz))) stack.push([bx, by + 1, bz]);
+      // 第13波：邻居是方块时，检查贴附其四个侧面的墙面红石火把
+      if (get(bx, by, bz) > 0) {
+        for (let face = 2; face <= 5; face++) {
+          const [fx, fz] = RS_TORCH_WALL_DIRS[face - 2]!;
+          // face 方向 = 火把格 → 支撑方块；支撑 = 邻居格 → 火把 = 支撑 − face 方向
+          const tx = bx - fx, tz = bz - fz;
+          const wt = get(tx, by, tz);
+          if (isRsTorchWall(wt) && rsTorchWallFace(wt) === attachFaceForDir(fx, 0, fz)) stack.push([tx, by, tz]);
+        }
+      }
     }
     // 本格是火把 → 其依附方块周围的元件也属于同一网络
     if (isRedstoneTorch(t)) {
+      const [tx, ty, tz] = torchSupportOf(t, x, y, z);
       for (const [dx, dy, dz] of NEIGHBORS) {
-        const bx = x + dx, by = y - 1 + dy, bz = z + dz;
+        const bx = tx + dx, by = ty + dy, bz = tz + dz;
         if (isRedstonePart(get(bx, by, bz))) stack.push([bx, by, bz]);
       }
     }
     // R41 官方强充能桥接（/w/Redstone_Block 等）：强充能块（电源邻接的不透明方块）是网络枢纽——
     // 电源 → 块 → 块另一侧元件、元件 → 块 → 块另一侧电源 双向桥接（缺任一方向，线被独立网络
     // 重算时看不到另一侧的强充能而熄灭）。火把为弱充能（官方），不作桥接源。
-    if (t !== RS_TORCH) {
+    if (!isRedstoneTorch(t)) {
       for (const [dx, dy, dz] of NEIGHBORS) {
         const bx = x + dx, by = y + dy, bz = z + dz;
         const bt2 = get(bx, by, bz);
@@ -372,7 +390,10 @@ export function stronglyPoweredBlocks(get: RsGet, cells: readonly RsCell[]): Set
   };
   for (const c of cells) {
     // 压力板（官方 Pressure Plate：激活时强充能下方方块）
-    if (isPlate(c.t) && rsSourcePower(c.t) > 0) addNeighbors(c.x, c.y, c.z, 'below');
+    // R79：测重板（957-960）与开着的陷阱箱（949-956）同官方语义强充能下方不透明方块
+    //（/w/Weighted_Pressure_Plate、/w/Trapped_Chest "strongly powers any full solid opaque
+    // block beneath the trapped chest"）。
+    if ((isPlate(c.t) || isWeightedPlate(c.t) || isTrappedChest(c.t)) && rsSourcePower(c.t) > 0) addNeighbors(c.x, c.y, c.z, 'below');
     // 红石块（官方 Block of Redstone：强充能全部 6 邻方块）
     else if (c.t === REDSTONE_BLOCK) addNeighbors(c.x, c.y, c.z);
     // 拉杆/按钮（官方 Lever/Button：强充能**依附方块**）——R57 附着方向编码后精确化：
@@ -491,7 +512,9 @@ export function repeaterInputPowered(get: RsGet, power: ReadonlyMap<number, numb
 /** 方块是否被充能：任一 6 邻是电源（火把亮/拉杆开/按钮按下/红石块）或带电红石线，
  *  或被「正面朝向本格的有输出比较器」供电（D434）。
  *  exclude 用于排除自身（红石火把不能给自己的依附方块充能，否则会自锁熄灭）。 */
-export function blockPowered(get: RsGet, power: ReadonlyMap<number, number>,
+/** 不含 QC 的「本格直接供能」判定（QC 递归检查上方方块时调用，避免无限递归）。
+ *  语义与原 blockPowered 的 6 邻/强充能/中继器/比较器部分逐条一致。 */
+export function blockPoweredDirect(get: RsGet, power: ReadonlyMap<number, number>,
   x: number, y: number, z: number, exclude: readonly [number, number, number] | null = null,
   compOut: ReadonlyMap<number, number> = EMPTY_COMP_OUT,
   strong: ReadonlySet<number> | null = null): boolean {
@@ -505,8 +528,46 @@ export function blockPowered(get: RsGet, power: ReadonlyMap<number, number>,
     // R41 官方强充能：相邻不透明方块被强充能 → 本格被供能（隔块传电的消费侧）
     if (strong && nk >= 0 && strong.has(nk)) return true;
   }
-  if (qcPoweredByWire(get, power, x, y, z)) return true; // R47 QC：斜下指向线弱供能
   return poweredByRepeater(get, x, y, z) || poweredByComparator(get, compOut, x, y, z);
+}
+/** 方块是否被充能：直接供能（6 邻电源/带电红石线/强充能/中继器/比较器）+ R47 斜下 QC。 */
+export function blockPowered(get: RsGet, power: ReadonlyMap<number, number>,
+  x: number, y: number, z: number, exclude: readonly [number, number, number] | null = null,
+  compOut: ReadonlyMap<number, number> = EMPTY_COMP_OUT,
+  strong: ReadonlySet<number> | null = null): boolean {
+  if (blockPoweredDirect(get, power, x, y, z, exclude, compOut, strong)) return true;
+  if (qcPoweredByWire(get, power, x, y, z)) return true; // R47 QC：斜下指向线弱供能
+  return false;
+}
+
+/** 第14波：活塞准连接性（QC）完整语义——官方把「元件正上方」当作元件自身来读供能：
+ *  元件 P=(x,y,z) 的 QC 成立当且仅当正上方格 A=(x,y+1,z) 被直接充能（不含 QC 递归）：
+ *    - 红石线放在 A 上 / A 侧向指向 A（blockPoweredDirect 的邻线判定）；
+ *    - 火把/拉杆/按钮依附在 A 的侧面或顶部（rsSourcePower 邻接）；
+ *    - 中继器/比较器正面指向 A（poweredByRepeater/poweredByComparator）；
+ *    - A 是强充能方块（strong 集合）。
+ *  另外保留 R47 既有「侧下一层指向线」弱供能（项目先例，r75_r76/redstone.ts 契约锁定）。
+ *  仅活塞/发射器/投掷器使用本函数（官方 QC 只作用于这类 mechanism；灯/门等仍走 blockPowered）。
+ *  边界：QC 供能不反向激活红石线（computeWirePower 不读 QC，官方一致）。 */
+export function mechanismPowered(get: RsGet, power: ReadonlyMap<number, number>,
+  x: number, y: number, z: number, exclude: readonly [number, number, number] | null = null,
+  compOut: ReadonlyMap<number, number> = EMPTY_COMP_OUT,
+  strong: ReadonlySet<number> | null = null): boolean {
+  if (blockPowered(get, power, x, y, z, exclude, compOut, strong)) return true;
+  // 官方 QC：正上方（元件头顶）被直接充能 → 元件被激活。A 本身是红石线的情况已由
+  // blockPowered 的 6 邻分支覆盖（线是元件的邻居），此处只补「A 是被充能的方块/空间」。
+  return blockPoweredDirect(get, power, x, y + 1, z, exclude, compOut, strong);
+}
+
+/** 第13波 活板门铰链侧（0=+x 1=-x 2=+z 3=-z）：取首个水平实心支撑，无支撑回 0=+x。
+ *  开态板面贴该侧，兼作手开/红石开的开门方向。 */
+export function trapdoorHingeDir(get: RsGet, x: number, y: number, z: number): number {
+  const solid = (t: number): boolean => (t > 0 && t <= 255 && SOLID[t] === 1) || EXT_SOLID.has(t);
+  if (solid(get(x + 1, y, z))) return 0;
+  if (solid(get(x - 1, y, z))) return 1;
+  if (solid(get(x, y, z + 1))) return 2;
+  if (solid(get(x, y, z - 1))) return 3;
+  return 0;
 }
 
 /** 元件目标状态（火把反相 / 灯点亮 / 比较器输出态）；返回与当前不同的状态变更列表。
@@ -518,9 +579,28 @@ export function resolveStates(get: RsGet, cells: readonly RsCell[], power: Reado
   const out: Array<{ x: number; y: number; z: number; from: number; to: number }> = [];
   for (const c of cells) {
     if (isRedstoneTorch(c.t)) {
-      // 依附方块 = 下方方块（本项目只支持站立式）；被充能 → 熄灭
-      const supportPowered = blockPowered(get, power, c.x, c.y - 1, c.z, [c.x, c.y, c.z], compOut, strong);
-      const want = supportPowered ? RS_TORCH_OFF : RS_TORCH;
+      // 依附方块：站立式 = 下方；第13波墙面变体 = 编码面方向（torchSupportOf）——被充能 → 熄灭
+      const [sx, sy, sz] = torchSupportOf(c.t, c.x, c.y, c.z);
+      const supportPowered = blockPowered(get, power, sx, sy, sz, [c.x, c.y, c.z], compOut, strong);
+      const want = supportPowered ? rsTorchOffOf(c.t) : rsTorchOnOf(c.t);
+      if (want !== c.t) out.push({ x: c.x, y: c.y, z: c.z, from: c.t, to: want });
+    } else if (isTrapdoor(c.t)) {
+      // 第13波：铁/木/铜活板门——供能 → 开（方向 = 铰链侧）；断电 → 关（官方 /w/Trapdoor）
+      const want = trapdoorPowered(c.t, blockPowered(get, power, c.x, c.y, c.z, null, compOut, strong),
+        trapdoorHingeDir(get, c.x, c.y, c.z));
+      if (want !== c.t) out.push({ x: c.x, y: c.y, z: c.z, from: c.t, to: want });
+    } else if (isFenceGate(c.t)) {
+      // 第13波：栅栏门——供能 → 开；断电 → 关（官方 /w/Fence_Gate；木板门可手开）
+      const want = fenceGatePowered(c.t, blockPowered(get, power, c.x, c.y, c.z, null, compOut, strong));
+      if (want !== c.t) out.push({ x: c.x, y: c.y, z: c.z, from: c.t, to: want });
+    } else if (isCopperDoor(c.t)) {
+      // 第14波：铜门——供能 → 开；断电 → 关（官方 Copper Door，可手开 + 红石）
+      const want = copperDoorPowered(c.t, blockPowered(get, power, c.x, c.y, c.z, null, compOut, strong));
+      if (want !== c.t) out.push({ x: c.x, y: c.y, z: c.z, from: c.t, to: want });
+    } else if (isPrail(c.t) || isArail(c.t)) {
+      // 第13波：充能铁轨/激活铁轨通断落态（此前 PRAIL_*_ON 无运行时落态路径）
+      const powered = blockPowered(get, power, c.x, c.y, c.z, null, compOut, strong);
+      const want = isPrail(c.t) ? prailPoweredOf(c.t, powered) : arailPoweredOf(c.t, powered);
       if (want !== c.t) out.push({ x: c.x, y: c.y, z: c.z, from: c.t, to: want });
     } else if (isRedstoneLamp(c.t)) {
       const lit = blockPowered(get, power, c.x, c.y, c.z, null, compOut, strong);

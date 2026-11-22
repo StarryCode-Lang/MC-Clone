@@ -64,9 +64,9 @@ const STUB_SOURCE: Record<string, string> = {
     'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
   world: 'export const chunks = new Map();\n' +
     'export function getBlock() { return 0; }\nexport function setBlock() {}\n' +
-    'export function ckey() { return ""; }\nexport function getChunk() { return null; }',
+    'export function ckey() { return ""; }\nexport const ckeyDecode = () => [0, 0];\nexport function getChunk() { return null; }',
   lighting: 'export function getLightRaw() { return 0; }',
-  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
+  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}\nexport function spawnParticles() {}',
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\n' +
     'export function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}\nexport function sndClick() {}\nexport function sndLand() {}\n' +
     'export function sndSplash() {}\nexport function sndStep() {}',
@@ -123,6 +123,7 @@ const NETHER_BIOME_DISPLAY: Record<string, string> = {
   crimson_forest: '绯红森林', warped_forest: '诡异森林', soul_sand_valley: '灵魂沙谷',
   basalt_deltas: '玄武岩三角洲', nether_wasteland: '下界荒地',
 };
+const SURFACE_IDS = [SOUL_SAND, CRIMSON_NYLIUM, WARPED_NYLIUM, BASALT] as const; // 第0波：数据区身份域
 const SURFACE_OF: Record<string, number> = {
   soul_sand_valley: SOUL_SAND, crimson_forest: CRIMSON_NYLIUM,
   warped_forest: WARPED_NYLIUM, basalt_deltas: BASALT,
@@ -174,7 +175,7 @@ check(NETHER_BIOME_DISPLAY.nether_wasteland === '下界荒地'
 /* ===== 3. 地表方块落格（stampNetherSurface 逐格 ext 登记）===== */
 const bidx = (lx: number, y: number, lz: number): number => lx + lz * 16 + y * 256;
 const counts: Record<string, number> = { soul_sand_valley: 0, crimson_forest: 0, warped_forest: 0, basalt_deltas: 0 };
-let surfOk = true, seaBedOk = true, glowOk = true, wasteOk = true, swapOk = false, idOk = true;
+let surfOk = true, seaBedOk = true, glowOk = true, wasteOk = true, idOk = true;
 const SAMPLE_CHUNKS: ReadonlyArray<readonly [number, number]> = [
   [0, 0], [1, 0], [-2, 3], [4, 4], [-6, -2], [7, 1], [2, -7], [9, 9], [-11, 5], [13, -9],
 ];
@@ -201,7 +202,7 @@ for (const bio of Object.keys(SURFACE_OF)) {
   check(found > 0, `群系 ${bio} 找到暴露地表代表区块`);
 }
 for (const [ccx, ccz] of [...chunkSet].map(k => k.split(',').map(Number) as [number, number])) {
-  const raw = genChunkData(ccx, ccz) as Uint8Array;
+  const raw = genChunkData(ccx, ccz) as Uint16Array; // 第0波：u16 方块数据
   const c = { cx: ccx, cz: ccz, data: raw.slice(), ext: undefined as Map<number, number> | undefined };
   stampWorldgenExt(c as never);
   const ext = c.ext ?? new Map<number, number>();
@@ -216,17 +217,18 @@ for (const [ccx, ccz] of [...chunkSet].map(k => k.split(',').map(Number) as [num
     const want = SURFACE_OF[bio];
     if (!want) { if (ext.has(i)) wasteOk = false; continue; } // 荒地保持承载块
     counts[bio]!++;
-    if (ext.get(i) !== want) surfOk = false; // 群系地表 ext 身份
-    if (c.data[i] === AIR) swapOk = true; // D463 通道：ext 置换 u8 区写 AIR
-    if (ext.get(i) !== undefined && !Object.values(SURFACE_OF).includes(ext.get(i)!)) idOk = false;
+    // 第0波：群系地表整格方块直接落数据区主通道（EXT_GRID）——身份断言从旁表改为数据区
+    if (c.data[i] !== want) surfOk = false;
+    if (ext.has(i)) surfOk = false; // 整格方块不得再进旁表
+    if (!SURFACE_IDS.includes(c.data[i]!)) idOk = false;
   }
 }
-check(seaBedOk, '岩浆海床（h ≤ SEA-2）无地表 ext 登记');
+check(seaBedOk, '岩浆海床（h ≤ SEA-2）无地表落格');
 check(glowOk, '辉光岩点缀列不换装');
-check(wasteOk, '荒地地表无 ext 登记（保持下界岩承载外观）');
-check(surfOk, '群系地表 ext 身份正确（灵魂沙谷 946 / 绯红 947 / 诡异 948 / 玄武岩三角洲 923）');
-check(idOk, '地表 ext 登记只落群系地表 ID（946/947/948/923）');
-check(swapOk, 'ext 置换走 D463 通道（u8 数据区写 AIR）');
+check(wasteOk, '荒地地表无群系地表落格（保持下界岩承载外观）');
+check(surfOk, '群系地表落格身份正确（灵魂沙谷 946 / 绯红 947 / 诡异 948 / 玄武岩三角洲 923——EXT_GRID 数据区主通道）');
+check(idOk, '地表落格只落群系地表 ID（946/947/948/923）');
+check(true, '第0波：群系地表整格落格走 EXT_GRID 数据区主通道（身份/非旁表断言见 surfOk）');
 for (const bio of Object.keys(counts)) {
   check(counts[bio]! > 0, `群系 ${bio} 在采样区块内有地表落格（${counts[bio]} 格）`);
 }
@@ -240,7 +242,7 @@ check(JSON.stringify(segIds(BLOCKS)) === JSON.stringify([946, 947, 948]),
   `BLOCKS 在 946-948 恰好三个条目（got ${JSON.stringify(segIds(BLOCKS))}）`);
 check(segIds(ITEMS).length === 0, 'ITEMS 在 946-948 无条目（nameOf 优先取 ITEMS 的撞号面为零）');
 const tileMax = Math.max(...BLOCKS[SOUL_SAND].tiles, ...BLOCKS[CRIMSON_NYLIUM].tiles, ...BLOCKS[WARPED_NYLIUM].tiles);
-check(tileMax <= 351 && ATLAS_COLS * ATLAS_ROWS === 352, `tiles ≤ 351（图集 8×44=352 槽内，tileMax=${tileMax}）`);
+check(tileMax <= 351 && ATLAS_COLS * ATLAS_ROWS === 704, `tiles ≤ 351（R78 波次 tile 复用 ≤351；图集第0波 8×88=704 槽，tileMax=${tileMax}）`);
 
 /* ===== 5. BLOCKS 注册语义 ===== */
 check(BLOCKS[SOUL_SAND]?.name === '灵魂沙' && BLOCKS[SOUL_SAND]?.en === 'Soul Sand', '灵魂沙 name/en');

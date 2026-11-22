@@ -1,4 +1,6 @@
 import { IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER } from './blocks';
+import { NETHERRACK, NETHER_BRICKS, CRACKED_NETHER_BRICKS, IT_NETHER_BRICK, BASALT, SMOOTH_BASALT } from './blocks'; // R83 下界炉方
+import { IT_CHORUS_FRUIT, IT_POPPED_CHORUS_FRUIT } from './blocks'; // 第12波：紫颂果 → 爆裂紫颂果
 /* 我的世界 — 网页版
  * 熔炉容器：输入 / 燃料 / 产出 三格 + 进度箭头与火焰余量，实时熔炼。
  * 主循环每帧 tick（updateFurnaces），界面关闭同样继续冶炼；状态按方块坐标存储
@@ -7,7 +9,7 @@ import { IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER } from './blocks';
  * 燃烧中炉口发光并发出 13 级方块光（切换方块 ID，见 syncFurnaceLit）；产出格只取不放。
  */
 import { T } from './config';
-import { BOOKSHELF, CHEST, COBBLE, IT_SALMON, IT_SALMON_COOKED, COPPER_ORE, CRAFTING_TABLE, GLASS, GOLD_ORE, IRON_ORE, furnaceFrontDir, IT_BEEF_RAW, IT_BOW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_CROSSBOW, IT_GOLD_INGOT, IT_HOE_W, IT_IRON_INGOT, IT_PICK_W, IT_PORK_RAW, IT_PORKCHOP, IT_RABBIT_COOKED, IT_RABBIT_RAW, IT_ROD, IT_SHOVEL_W, IT_SWORD_W, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE, IT_POTATO, IT_BAKED_POTATO, IT_MUTTON_RAW, IT_MUTTON_COOKED, IT_CHICKEN_RAW, IT_CHICKEN_COOKED, furnaceLitOf, furnaceUnlitOf, isFurnace, isLitFurnace, isSmoker } from './blocks';
+import { BOOKSHELF, CHEST, COBBLE, IT_SALMON, IT_SALMON_COOKED, COPPER_ORE, CRAFTING_TABLE, GLASS, GOLD_ORE, IRON_ORE, furnaceFrontDir, IT_BEEF_RAW, IT_BOW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_CROSSBOW, IT_GOLD_INGOT, IT_HOE_W, IT_IRON_INGOT, IT_PICK_W, IT_PORK_RAW, IT_PORKCHOP, IT_RABBIT_COOKED, IT_RABBIT_RAW, IT_ROD, IT_SHOVEL_W, IT_SWORD_W, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE, IT_POTATO, IT_BAKED_POTATO, IT_MUTTON_RAW, IT_MUTTON_COOKED, IT_CHICKEN_RAW, IT_CHICKEN_COOKED, furnaceLitOf, furnaceUnlitOf, isFurnace, isLitFurnace, isSmoker, isBlastFurnace, COBBLED_DEEPSLATE, DEEPSLATE, RED_SANDSTONE, SMOOTH_RED_SANDSTONE, SPONGE, WET_SPONGE, IT_KELP, IT_DRIED_KELP, DRIED_KELP_BLOCK, IT_BAMBOO, BAMBOO_BLOCK, SCAFFOLDING } from './blocks'; // R85 海带/竹/干海带块
 import { chunks, ckey, getBlock, setBlock } from './world';
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { iconFor } from './creative';
@@ -35,6 +37,14 @@ const SMELTS = new Map<number, number>([
   [617, 618], // R29：远古残骸 → 下界合金碎片（官方炉方；物品段 616+，勿用常量防循环导入）
   [SAND, GLASS],              // 沙 → 玻璃
   [COBBLE, STONE],            // 圆石 → 石头
+  [COBBLED_DEEPSLATE, DEEPSLATE], // R81 官方炉方：深板岩圆石 → 深板岩（/w/Deepslate smelting）
+  [RED_SANDSTONE, SMOOTH_RED_SANDSTONE], // R81 官方炉方：红砂岩 → 平滑红砂岩（/w/Red_Sandstone smelting）
+  [WET_SPONGE, SPONGE], // R82 官方炉方：湿海绵 → 海绵（/w/Sponge smelting）
+  [IT_KELP, IT_DRIED_KELP], // R85 官方炉方：海带 → 干海带（/w/Kelp smelting）
+  [IT_CHORUS_FRUIT, IT_POPPED_CHORUS_FRUIT], // 第12波 官方炉方：紫颂果 → 爆裂紫颂果（/w/Popped_Chorus_Fruit）
+  [NETHERRACK, IT_NETHER_BRICK], // R83 官方炉方：下界岩 → 下界砖
+  [NETHER_BRICKS, CRACKED_NETHER_BRICKS], // R83 官方炉方：下界砖块 → 裂纹下界砖块
+  [BASALT, SMOOTH_BASALT], // R83 官方炉方：玄武岩 → 平滑玄武岩
   [IT_PORK_RAW, IT_PORKCHOP], // 生猪排 → 熟猪排
   [IT_RABBIT_RAW, IT_RABBIT_COOKED], // D135：生兔肉 → 熟兔肉（官方）
   [IT_BEEF_RAW, IT_STEAK],    // 生牛肉 → 牛排
@@ -54,7 +64,11 @@ const FUELS = new Map<number, number>([
   [CRAFTING_TABLE, 1.5], [CHEST, 1.5], [BOOKSHELF, 1.5],
   [IT_BOW, 1.5], [IT_ROD, 1.5], [IT_CROSSBOW, 1.5],
   [IT_SWORD_W, 1], [IT_PICK_W, 1], [IT_SHOVEL_W, 1], [IT_HOE_W, 1],
+  // R85 官方燃料：干海带块 20 件 / 竹块 1.5 / 竹子 0.5 / 脚手架 0.5
+  [DRIED_KELP_BLOCK, 20], [BAMBOO_BLOCK, 1.5], [IT_BAMBOO, 0.5], [SCAFFOLDING, 0.5],
 ]);
+/** 第15波高炉：官方只熔矿石/金属（本项目 SMELTS 内的矿石/生金属/远古残骸子集）。 */
+const BLAST_INPUTS: ReadonlySet<number> = new Set([IT_RAW_IRON, IT_RAW_GOLD, IT_RAW_COPPER, IRON_ORE, GOLD_ORE, COPPER_ORE, 617]);
 export function isSmeltable(type: number) { return SMELTS.has(type); }
 export function isFuel(type: number) { return FUELS.has(type); }
 
@@ -104,7 +118,7 @@ function syncFurnaceLit(key: string, st: FurnaceSave) {
   if (!chunks.has(ckey(x >> 4, z >> 4))) return;
   const cur = getBlock(x, y, z);
   if (!isFurnace(cur)) return;
-  if (isSmoker(cur)) return; // R74 烟熏炉：无点亮变体（ext 632 单 ID），不切方块 ID 保持身份
+  if (isSmoker(cur) || isBlastFurnace(cur)) return; // R74 烟熏炉 / 第15波高炉：无点亮变体（单 ID），不切方块 ID 保持身份
   const wantLit = st.burn > 0;
   if (wantLit === isLitFurnace(cur)) return;
   setBlock(x, y, z, wantLit ? furnaceLitOf(cur) : furnaceUnlitOf(cur));
@@ -118,9 +132,12 @@ export function updateFurnaces(dt: number) {
     const parts = key.split(',');
     const bx = parts.length === 3 ? +parts[0] : NaN, by = parts.length === 3 ? +parts[1] : NaN, bz = parts.length === 3 ? +parts[2] : NaN;
     // R74：烟熏炉熔炼进度 ×2（官方 Smoker 100 ticks vs 熔炉 200 ticks；SMELTS 全表共用不限定食物——边界记录）
-    const rate = Number.isFinite(bx) && Number.isFinite(by) && Number.isFinite(bz) && isSmoker(getBlock(bx, by, bz)) ? 2 : 1;
+    // 第15波：高炉同样 ×2，但只接受矿石/生金属/远古残骸（BLAST_INPUTS）。
+    const curBlock = Number.isFinite(bx) && Number.isFinite(by) && Number.isFinite(bz) ? getBlock(bx, by, bz) : 0;
+    const blast = isBlastFurnace(curBlock);
+    const rate = isSmoker(curBlock) || blast ? 2 : 1;
     const out = st.i ? SMELTS.get(st.i.type) : undefined;
-    const canSmelt = out !== undefined && (!st.o || (st.o.type === out && st.o.count < 64));
+    const canSmelt = out !== undefined && (!blast || BLAST_INPUTS.has(st.i!.type)) && (!st.o || (st.o.type === out && st.o.count < 64));
     if (st.burn > 0) st.burn = Math.max(0, st.burn - dt);
     if (st.burn <= 0) {
       // 熄火：有可熔物且有燃料 → 点火并消耗 1 份燃料
@@ -296,7 +313,7 @@ function drawCursor() {
   g.clearRect(0, 0, 40, 40);
   if (cursorStack) {
     g.imageSmoothingEnabled = false;
-    g.drawImage(iconFor(cursorStack.type), -4, -4, 48, 48);
+    g.drawImage(iconFor(cursorStack.type, cursorStack.tint), -4, -4, 48, 48); // R86 染色皮革
     g.fillStyle = '#fff';
     g.font = 'bold 13px sans-serif';
     g.fillText(String(cursorStack.count), 22, 38);
@@ -403,8 +420,8 @@ export function openFurnace(x: number, y: number, z: number) {
   curFurnace = getFurnace(x, y, z);
   furnaceOpen = true;
   globalThis.__furnaceOpen = true;
-  titleEl.textContent = T('furnaceTitle');
-  hintEl.textContent = T('furnaceHint');
+  titleEl.textContent = T(isBlastFurnace(getBlock(x, y, z)) ? 'blastFurnaceTitle' : 'furnaceTitle');
+  hintEl.textContent = T(isBlastFurnace(getBlock(x, y, z)) ? 'blastFurnaceHint' : 'furnaceHint');
   panel.style.display = 'flex';
   releaseGameInput(false);
   _setMouseR(false); _setMouseL(false);

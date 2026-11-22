@@ -128,6 +128,7 @@ const WORLDGEN_NULL_FNS = [
   'skycastleCenter', 'skycastleLayout', 'strongholdCenter', 'villageCenter', 'villageNear',
   'wallCenter', 'wallLayout', 'windmillCenter', 'windmillLayout', 'windmillSpec', 'witchHutCenter',
   'wizardCenter', 'wonderCenter', 'wreckCenter', 'zigguratCenter',
+  'bastionCenter', 'fortressCenter', 'netherFossilSite', // R83 下界深化（entities/extworldgen 新导出）
 ];
 const STUB_SOURCE: Record<string, string> = {
   world: `
@@ -143,6 +144,8 @@ export function getBlock(x, y, z) {
 export function setBlock(x, y, z, t) { store.set(x + ',' + y + ',' + z, t); }
 export function getChunk() { return null; }
 export function applyChunkEdits() {}
+export function registerChunkExtCells() {} // 第0波：增量登记钩子（桩为 no-op）
+export const ckeyDecode = () => [0, 0]; // 第0波：数值区块键反解（桩）
 export function flushDirtyMeshes() {}
 export function columnTops() { return new Map(); }
 `,
@@ -272,6 +275,7 @@ export const BED_FALL_DAMAGE_FACTOR = 1;
 export function opaqueCullNeighbor() { return false; }
 export function blockTopHeight() { return 1; }
 export function drainFood() {}
+export function addExhaustion() {}
 export function physicsStep() {}
 export let targetFov = 70;
 export const SPAWN = { x: 0, y: 64, z: 0 };
@@ -285,6 +289,15 @@ export function worldSeed() { return 1337; }
 export function biomeAt() { return 'plains'; }
 export function netherBiomeAt() { return 'nether_wasteland'; }
 export function netherBiomeNameAt() { return 'Nether Wasteland'; }
+export function cherryZone() { return false; }
+export function overworldBiomeAt() { return 'plains'; }
+export function overworldBiomeKeyAt() { return 'bPlains'; }
+export function overworldBiomeNameAt() { return '平原'; }
+export function trialChamberCenter() { return null; }
+export function trialChamberVaultAt() { return false; }
+export function campCenter() { return null; }
+export function oceanRuinCenter() { return null; }
+export function trailRuinsCenter() { return null; }
 export function endCitySites() { return []; }
 export function endObsidianPillars() { return []; }
 export const SPAWN = { x: 0, y: 64, z: 0 };

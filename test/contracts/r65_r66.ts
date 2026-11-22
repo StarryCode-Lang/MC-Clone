@@ -138,7 +138,7 @@ export const pl = player;
     'export const camera = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0 } };\n' +
     'export const sunDir = { x: 0.5, y: 1, z: 0.2 };',
   world: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }',
-  player: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport function setRespawnPos() {}\nexport const keys = {};\n' +
+  player: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport function addExhaustion() {}\nexport function setRespawnPos() {}\nexport const keys = {};\n' +
     'export const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x:0, y:0, z:0, set(){} }, health: 20, hunger: 20, saturation: 5 };',
   fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
   // 实体桩：spawnMobAt 只认 x/z 列（落地生成后由命令层覆写 y）——契约主体是命令层的坐标处理

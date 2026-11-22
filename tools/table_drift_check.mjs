@@ -6,6 +6,8 @@
 //   2. tools/delta_test.mjs —— 静态解析其硬拷贝的 flags / lb / le / em / lc / IDS，逐项比对。
 // 任何漂移 → 明细输出 + 非零退出码。
 import fs from 'node:fs';
+const nlConst = String.fromCharCode(10);
+const slConst = String.fromCharCode(47, 47); // // 行注释前缀
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -78,11 +80,43 @@ const btIds = { AIR: BT.AIR, GRASS: BT.GRASS, DIRT: BT.DIRT, STONE: BT.STONE, LO
   CHEST_PX: BT.CHEST_PX, CHEST_NX: BT.CHEST_NX, CHEST_NZ: BT.CHEST_NZ,
   FURNACE_LIT: BT.FURNACE_LIT, FURNACE_LIT_PX: BT.FURNACE_LIT_PX, FURNACE_LIT_NX: BT.FURNACE_LIT_NX, FURNACE_LIT_NZ: BT.FURNACE_LIT_NZ,
   BED_HEAD: BT.BED_HEAD, BED_HEAD_PX: BT.BED_HEAD_PX, BED_HEAD_NX: BT.BED_HEAD_NX, BED_HEAD_NZ: BT.BED_HEAD_NZ,
-  BED_PX: BT.BED_PX, BED_NX: BT.BED_NX, BED_NZ: BT.BED_NZ };
-const reexportMatch = blocksSrc.match(/export\s*\{([\s\S]*?)\}\s*from\s*['"]\.\/blocktables['"]/);
-if (reexportMatch) {
-  for (const name of reexportMatch[1].split(',').map(s => s.trim()).filter(Boolean)) {
+  BED_PX: BT.BED_PX, BED_NX: BT.BED_NX, BED_NZ: BT.BED_NZ,
+  // 第0波架构重构：整格 ext 方块回归区块网格主通道（OPAQUE 扩容成员，EXT_GRID_IDS）
+  AMETHYST_BLOCK: BT.AMETHYST_BLOCK, ANCIENT_DEBRIS_BLOCK: BT.ANCIENT_DEBRIS_BLOCK,
+  SLIME_BLOCK: BT.SLIME_BLOCK, HONEY_BLOCK: BT.HONEY_BLOCK,
+  NETHERRACK: BT.NETHERRACK, END_STONE: BT.END_STONE, PURPUR: BT.PURPUR, END_STONE_BRICKS: BT.END_STONE_BRICKS,
+  POLISHED_BLACKSTONE: BT.POLISHED_BLACKSTONE, BASALT: BT.BASALT, BLACKSTONE_BRICKS: BT.BLACKSTONE_BRICKS,
+  SMOOTH_STONE: BT.SMOOTH_STONE, SMOOTH_SANDSTONE: BT.SMOOTH_SANDSTONE, CUT_SANDSTONE: BT.CUT_SANDSTONE, CUT_RED_SANDSTONE: BT.CUT_RED_SANDSTONE,
+  CACTUS: BT.CACTUS, SOUL_SAND: BT.SOUL_SAND, CRIMSON_NYLIUM: BT.CRIMSON_NYLIUM, WARPED_NYLIUM: BT.WARPED_NYLIUM, HAY_BLOCK: BT.HAY_BLOCK,
+  // R81 地质本体 33 块（963-995 连续段：深板岩系/深层矿石/凝灰岩/方解石/红沙系/泥土系/海晶石砖/骨块/蛙明灯/疣块/菌光体/黑石）
+  DEEPSLATE: BT.DEEPSLATE, COBBLED_DEEPSLATE: BT.COBBLED_DEEPSLATE, POLISHED_DEEPSLATE: BT.POLISHED_DEEPSLATE,
+  DEEPSLATE_BRICKS: BT.DEEPSLATE_BRICKS, DEEPSLATE_TILES: BT.DEEPSLATE_TILES,
+  DEEPSLATE_COAL_ORE: BT.DEEPSLATE_COAL_ORE, DEEPSLATE_IRON_ORE: BT.DEEPSLATE_IRON_ORE, DEEPSLATE_COPPER_ORE: BT.DEEPSLATE_COPPER_ORE,
+  DEEPSLATE_GOLD_ORE: BT.DEEPSLATE_GOLD_ORE, DEEPSLATE_REDSTONE_ORE: BT.DEEPSLATE_REDSTONE_ORE, DEEPSLATE_LAPIS_ORE: BT.DEEPSLATE_LAPIS_ORE,
+  DEEPSLATE_DIAMOND_ORE: BT.DEEPSLATE_DIAMOND_ORE, DEEPSLATE_EMERALD_ORE: BT.DEEPSLATE_EMERALD_ORE,
+  TUFF: BT.TUFF, CALCITE: BT.CALCITE, RED_SAND: BT.RED_SAND, RED_SANDSTONE: BT.RED_SANDSTONE, SMOOTH_RED_SANDSTONE: BT.SMOOTH_RED_SANDSTONE,
+  COARSE_DIRT: BT.COARSE_DIRT, PODZOL: BT.PODZOL, MYCELIUM: BT.MYCELIUM, ROOTED_DIRT: BT.ROOTED_DIRT, DIRT_PATH: BT.DIRT_PATH,
+  PRISMARINE_BRICKS: BT.PRISMARINE_BRICKS, DARK_PRISMARINE: BT.DARK_PRISMARINE, BONE_BLOCK: BT.BONE_BLOCK,
+  FROGLIGHT_OCHRE: BT.FROGLIGHT_OCHRE, FROGLIGHT_VERDANT: BT.FROGLIGHT_VERDANT, FROGLIGHT_PEARLESCENT: BT.FROGLIGHT_PEARLESCENT,
+  NETHER_WART_BLOCK: BT.NETHER_WART_BLOCK, WARPED_WART_BLOCK: BT.WARPED_WART_BLOCK, SHROOMLIGHT: BT.SHROOMLIGHT, BLACKSTONE: BT.BLACKSTONE,
+  JACK_O_LANTERN: BT.JACK_O_LANTERN, CANDLE_DYE_BASE: BT.CANDLE_DYE_BASE, CONDUIT: BT.CONDUIT, // R82：EMISSION 行解析所需符号（南瓜灯 1329 / 染色蜡烛基址 1139）/ 第6波潮涌核心 1330
+  // R85（第7波）农业方块（EMISSION / 契约追加段解析）
+  MUSHROOM_STEM: BT.MUSHROOM_STEM, MUSHROOM_RED_BLOCK: BT.MUSHROOM_RED_BLOCK, MUSHROOM_BROWN_BLOCK: BT.MUSHROOM_BROWN_BLOCK,
+  BAMBOO_BLOCK: BT.BAMBOO_BLOCK, MUSHROOM_RED: BT.MUSHROOM_RED, MUSHROOM_BROWN: BT.MUSHROOM_BROWN, KELP: BT.KELP,
+  COCOA_BASE: BT.COCOA_BASE, BAMBOO: BT.BAMBOO, BAMBOO_SHOOT: BT.BAMBOO_SHOOT, SCAFFOLDING: BT.SCAFFOLDING,
+  CAKE_BLOCK_BASE: BT.CAKE_BLOCK_BASE, COMPOSTER_LEVEL_BASE: BT.COMPOSTER_LEVEL_BASE,
+  GLOW_VINE: BT.GLOW_VINE, GLOW_VINE_BERRIES: BT.GLOW_VINE_BERRIES, W7_GRID_IDS: BT.W7_GRID_IDS };
+// R85：blocks.ts 出现多个 `export {...} from './blocktables'` 块（主表 + 第7波追加段）——
+// 逐块合并解析，追加段导出的新 ID 也可参与 ID/EMISSION 校验。
+const reexportMatches = [...blocksSrc.matchAll(/export\s*\{([\s\S]*?)\}\s*from\s*['"]\.\/blocktables['"]/g)];
+for (const reexportMatch of reexportMatches) {
+  // 剥离行尾注释后再拆名（CRLF 下「注释行 + 换行 + 名字」会让名字前缀粘上注释文本）
+  const cleanedNames = reexportMatch[1].split(nlConst).map(l => l.slice(0, l.indexOf(slConst) < 0 ? l.length : l.indexOf(slConst))).join(nlConst).split(',').map(sx => sx.trim()).filter(Boolean);
+  for (const name of cleanedNames) {
     if (name in btIds) idsFromBlocks[name] = btIds[name];
+    // 第13波：追加段可能新增 EMISSION 引用的 ext 常量（如 RS_TORCH_WALL_BASE）——
+    // btIds 白名单不再手抄，直接回退到 blocktables 的同名导出。
+    else if (Object.prototype.hasOwnProperty.call(BT, name) && typeof BT[name] === 'number') idsFromBlocks[name] = BT[name];
   }
 }
 console.log('[1] src/blocks.ts ID 常量 vs src/blocktables.ts');
@@ -99,7 +133,14 @@ const opqMatch = blocksSrc.match(/for \(const id of \[([^\]]+)\]\) OPAQUE\[id\] 
 if (!opqMatch) { fail('blocks.ts OPAQUE 列表解析失败'); }
 else {
   const names = opqMatch[1].split(',').map(s => s.trim());
-  const ids = names.map(n => idsFromBlocks[n]);
+  // R81：支持 `...NAME` 展开语法（blocks.ts OPAQUE 数组可引用 blocktables 的 ID 数组常量——
+  // GEO_CUBE_IDS 等号段数组；展开值取自 BT 权威，避免手抄 33 个字面量漂移）
+  const ids = [];
+  for (const n of names) {
+    const spread = /^\.\.\.([A-Z_0-9]+)$/.exec(n);
+    if (spread) ids.push(...(BT[spread[1]] ?? []));
+    else ids.push(idsFromBlocks[n]);
+  }
   const btSet = new Set(BT.OPAQUE_IDS);
   const onlyBlocks = ids.filter(t => !btSet.has(t));
   const onlyBt = [...btSet].filter(t => !ids.includes(t));
@@ -122,6 +163,12 @@ for (const line of blocksSrc.split('\n')) {
   const names = [...line.matchAll(/EMISSION\[([A-Z_0-9]+)\]/g)].map(x => x[1]);
   const val = line.match(/=\s*(\d+)\s*;/);
   if (val) for (const n of names) emBlocks[idsFromBlocks[n]] = +val[1];
+  // R82：循环枚举行（for (let i = 0; i < N; i++) EMISSION[BASE + i] = V;）——btIds 权威展开
+  const loopEm = line.match(/for \(let i = 0; i < (\d+); i\+\+\) EMISSION\[([A-Z_0-9]+) \+ i\] = (\d+);/);
+  if (loopEm) {
+    const base = idsFromBlocks[loopEm[2]];
+    if (base !== undefined) for (let i = 0; i < +loopEm[1]; i++) emBlocks[base + i] = +loopEm[3];
+  }
 }
 console.log('[3] blocks.ts EMISSION vs blocktables EMISSION_TABLE');
 {
@@ -193,11 +240,13 @@ else {
   const deltaEm = {};
   for (const [a, v] of emLines) deltaEm[a] = v;
   for (const chain of emChain) for (const g of [1, 2, 3, 4]) deltaEm[+chain[g]] = +chain[5];
-  let bad = 0;
+  let bad = 0, checked = 0;
   for (const [t, v] of Object.entries(BT.EMISSION_TABLE)) {
+    if (+t >= 256) continue; // delta_test em 表物理位宽 256（Uint8Array(256)）——>255 的 EM 语义由 [5] 段 BT.EM 2048 全域 ABI 对比守护（R81 蛙明灯/菌光体等）
+    checked++;
     if (deltaEm[t] !== v) { fail(`em[${t}] delta=${deltaEm[t]} ≠ blocktables=${v}`); bad++; }
   }
-  if (!bad) ok(`em 一致（${Object.keys(BT.EMISSION_TABLE).length} 项）`);
+  if (!bad) ok(`em 一致（256 位宽内 ${checked} 项；全域由 ABI 段守护）`);
 }
 
 // 2d. lc 曲线（数值比对）
@@ -210,16 +259,18 @@ else {
 if (same) ok('lc 亮度曲线一致（0.8^(15-l)）');
 }
 
-/* ---------- 3. 全部 0..255 ABI 表项 ---------- */
-console.log('[5] blocktables 0..255 flags/lighting ABI domains');
-if (!(BT.FLAGS instanceof Uint32Array) || BT.FLAGS.length !== 256) fail(`FLAGS 长度异常: ${BT.FLAGS?.length}`);
-if (!(BT.LB instanceof Uint8Array) || BT.LB.length !== 256) fail(`LB 长度异常: ${BT.LB?.length}`);
-if (!(BT.LE instanceof Uint8Array) || BT.LE.length !== 256) fail(`LE 长度异常: ${BT.LE?.length}`);
-if (!(BT.EM instanceof Uint8Array) || BT.EM.length !== 256) fail(`EM 长度异常: ${BT.EM?.length}`);
+/* ---------- 3. 全部 0..KERNEL_ID_COUNT ABI 表项（第0波：u16 ID 全域索引） ---------- */
+// 第0波：位宽随 KERNEL_ID_COUNT（u16 方块 ID 全域索引），不再写死 256
+const N = BT.FLAGS?.length;
+console.log('[5] blocktables 0..' + N + ' flags/lighting ABI domains');
+if (!(BT.FLAGS instanceof Uint32Array) || N !== BT.KERNEL_ID_COUNT) fail(`FLAGS 长度异常: ${N}（应为 KERNEL_ID_COUNT=${BT.KERNEL_ID_COUNT}）`);
+if (!(BT.LB instanceof Uint8Array) || BT.LB.length !== N) fail(`LB 长度异常: ${BT.LB?.length}`);
+if (!(BT.LE instanceof Uint8Array) || BT.LE.length !== N) fail(`LE 长度异常: ${BT.LE?.length}`);
+if (!(BT.EM instanceof Uint8Array) || BT.EM.length !== N) fail(`EM 长度异常: ${BT.EM?.length}`);
 let abiBad = 0;
-for (let t = 0; t < 256; t++) {
+for (let t = 0; t < N; t++) {
   const expected = (BT.OPAQUE_SET.has(t) ? BT.FLAG_OPAQUE : 0)
-    | (t >= BT.TALL_GRASS && t <= BT.POPPY || t === BT.SUGAR_CANE || (t >= BT.RS_WIRE && t <= BT.RS_WIRE_END) || t === BT.RS_WIRE_LEGACY || (t >= BT.RS_TORCH && t <= BT.BUTTON_STONE) || t === BT.ITEM_FRAME || t === BT.COBWEB || BT.isCrop(t) || BT.isTripwireHook(t) || BT.isTripwire(t) ? BT.FLAG_CROSS : 0)
+    | (t >= BT.TALL_GRASS && t <= BT.POPPY || t === BT.SUGAR_CANE || (t >= BT.RS_WIRE && t <= BT.RS_WIRE_END) || t === BT.RS_WIRE_LEGACY || (t >= BT.RS_TORCH && t <= BT.BUTTON_STONE) || t === BT.ITEM_FRAME || t === BT.COBWEB || BT.isCrop(t) || BT.isTripwireHook(t) || BT.isTripwire(t) || BT.isGlowVine(t) || BT.isR83Plant(t) || BT.isEndRod(t) || BT.isFireBlock(t) ? BT.FLAG_CROSS : 0)
     | (t >= BT.TORCH && t <= BT.TORCH_NZ ? BT.FLAG_TORCH : 0)
     | (t === BT.GLOWSTONE ? BT.FLAG_LIGHT : 0)
     | (t === BT.WATER ? BT.FLAG_WATER : 0)
@@ -234,7 +285,7 @@ for (let t = 0; t < 256; t++) {
     if (abiBad++ < 5) fail(`lighting table mismatch at ${t}`);
   }
 }
-if (!abiBad) ok('256 项 flags/LB/LE/EM 全部一致');
+if (!abiBad) ok(N + ' 项 flags/LB/LE/EM 全部一致');
 
 console.log(failures === 0 ? 'TABLE DRIFT CHECK: OK' : `TABLE DRIFT CHECK: ${failures} 处漂移（见上）`);
 process.exit(failures === 0 ? 0 : 1);

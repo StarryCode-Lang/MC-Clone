@@ -5,7 +5,7 @@
  *      4 掠夺者 + 1 女巫；level 5 第 3 波 = 7+1；女巫门禁（level < 2 永无女巫、第 1 波无女巫）
  *   2. 总波数 raidWaveCount = 1 + level（钳 1..5；越界入参收敛）
  *   3. inRaidArea 半径边界（triggerRadius 48 / failRadius 64 传入）
- *   4. 村庄英雄折扣 heroDiscount：每级 5%、封顶 20%、负值 0；romanLevel I–V 与钳制
+ *   4. 村庄英雄折扣 heroDiscount：I 级 30%、每多一级 +6.25%、封顶 55%、负值 0；romanLevel I–V 与钳制
  *   5. D181 tradePrice 折扣：显式参数 0.2 → 8 折；setTradeDiscount 注入 → pricedTrade
  *      连带生效；无折扣时零回归（旧两参调用语义不变）；价格下限 1
  *   6. RAID 常量哨兵（heroSeconds 2400 / badOmenSeconds 6000 / maxLevel 5）
@@ -115,9 +115,11 @@ ok(M.inRaidArea(64, 0, 0, 0, 64) && !M.inRaidArea(65, 0, 0, 0, 64), 'failRadius 
 
 /* 4. 折扣与罗马数字 */
 ok(M.heroDiscount(0) === 0, '等级 0 → 无折扣');
-ok(near(M.heroDiscount(1), 0.05), '等级 1 → 5%');
-ok(near(M.heroDiscount(4), 0.2), '等级 4 → 20%');
-ok(near(M.heroDiscount(9), 0.2), '等级越界封顶 20%');
+ok(near(M.heroDiscount(1), 0.3), '等级 1 → 30%（官方）');
+ok(near(M.heroDiscount(3), 0.425), '等级 3 → 42.5%');
+ok(near(M.heroDiscount(4), 0.4875), '等级 4 → 48.75%');
+ok(near(M.heroDiscount(5), 0.55), '等级 5 → 55%（封顶）');
+ok(near(M.heroDiscount(9), 0.55), '等级越界封顶 55%');
 ok(M.heroDiscount(-1) === 0, '负等级 → 0');
 ok(M.romanLevel(1) === 'I' && M.romanLevel(5) === 'V', 'romanLevel I..V');
 ok(M.romanLevel(9) === 'V' && M.romanLevel(0) === 'I', 'romanLevel 越界钳制');
@@ -127,7 +129,7 @@ ok(M.tradePrice(50, 0, 0) === 50, '无折扣零回归（50 → 50；上界 = 绿
 ok(M.tradePrice(50, 0, 0.2) === 40, '折扣 20%（50 → 40）');
 ok(M.tradePrice(3, 0, 0.9) === 1, '价格下限 1（3 × 0.1 → 1）');
 ok(M.tradePrice(20, 2) === 22, '需求浮动保持（20 demand 2 → 22，官方 0.05 乘数）');
-ok(M.tradePrice(20, 2, 0.2) === 17, '需求 + 折扣叠加（floor(20 × 1.1 × 0.8) = 17，官方单次取整口径）');
+ok(M.tradePrice(20, 2, 0.2) === 18, '需求 + 折扣叠加（floor(20 × 1.1) − floor(20 × 0.2) = 18，官方加法口径）');
 {
   M.setTradeDiscount(0.2);
   ok(M.tradePrice(50, 0) === 40, 'setTradeDiscount 注入生效');

@@ -296,6 +296,8 @@ function scheduleCrickets() {
   }, 620);
 }
 export function sndHurt(v?: number) { playTone(180, 0.14, 'square', 0.11 * (v === undefined ? 1 : v), 90); playNoise(0.08, 'lowpass', 500, 0.06); }
+/** 第5波官方暴击音（/w/Critical_hit：跳劈暴击有独立高频碰撞声——高频短音近似）。 */
+export function sndCrit() { playTone(1200, 0.06, 'square', 0.05, 340); playNoise(0.05, 'highpass', 2400, 0.04); }
 /* —— R78 恶魂哭嚎（官方 entity.ghast.hoot 近似：低频颤音）——
  * 双振荡器失谐拍频（130/135.5 Hz ≈ 5.5Hz 颤动）+ 下滑音（哀嚎下探），R60 巨构音色/R69 狐狸
  * chirp 同款双 playTone 风格；参数常量表（零随机，禁 Math.random 口径），ghastVoice 纯函数
@@ -334,6 +336,15 @@ export function sndMob(type: string, v?: number, at?: readonly number[]) {
   else if (type === 'witch') playTone(310, 0.2, 'sawtooth', vol * 0.7, 240, at); // 女巫咯咯
   // —— R70 狐狸叫（官方 Fox 高音急促「kek-kek」近似：上扬 + 回落双 chirp；sndMobAt 位置化后自动 3D）——
   else if (type === 'fox') { playTone(760, 0.12, 'triangle', vol * 0.7, 900, at); setTimeout(() => playTone(980, 0.1, 'triangle', vol * 0.55, 700, at), 110); }
+  // —— 第9波：水陆生物音色（程序化合成近似）——
+  else if (type === 'goat') { playTone(420, 0.18, 'sawtooth', vol * 0.8, 360, at); setTimeout(() => playTone(380, 0.2, 'sawtooth', vol * 0.6, 300, at), 130); } // 山羊咩叫
+  else if (type === 'panda') { playTone(210, 0.24, 'triangle', vol * 0.9, 170, at); setTimeout(() => playTone(190, 0.2, 'triangle', vol * 0.6, 150, at), 160); } // 熊猫低鸣
+  else if (type === 'axolotl') playTone(680, 0.12, 'sine', vol * 0.5, 620, at); // 美西螈轻响
+  else if (type === 'frog') { playTone(180, 0.12, 'square', vol * 0.7, 150, at); setTimeout(() => playTone(200, 0.1, 'square', vol * 0.5, 170, at), 90); } // 蛙鸣
+  else if (type === 'tadpole') playTone(1200, 0.06, 'sine', vol * 0.3, 1100, at);
+  else if (type === 'sniffer') { playTone(120, 0.3, 'sawtooth', vol * 0.8, 100, at); setTimeout(() => playTone(95, 0.35, 'sawtooth', vol * 0.6, 80, at), 180); } // 嗅探兽低吼
+  else if (type === 'armadillo') playTone(300, 0.1, 'triangle', vol * 0.6, 260, at); // 犰狳轻响
+  else if (type === 'sea_turtle') playTone(240, 0.2, 'sine', vol * 0.6, 210, at); // 海龟低鸣
   // —— R78 恶魂哭嚎（低频颤音：双振荡器失谐拍频 + 下滑哀嚎，ghastVoice 常量参数表）——
   else if (type === 'ghast') {
     const gv = ghastVoice();

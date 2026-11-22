@@ -16,12 +16,13 @@ pub extern "C" fn queue_peak_reset() { unsafe { Q_PEAK = 0; } }
 #[inline]
 fn q_note(v: usize) { unsafe { if (v as u32) > Q_PEAK { Q_PEAK = v as u32; } } }
 
+// 第0波：rdata 为 u16 方块数据（u16 ID 全域索引内核表）
 #[inline]
-fn light_blocks(t: u8) -> bool { unsafe { LBLOCKS[t as usize] != 0 } }
+fn light_blocks(t: u16) -> bool { unsafe { LBLOCKS[t as usize] != 0 } }
 #[inline]
-fn light_extra(t: u8) -> i32 { unsafe { LEXTRA[t as usize] as i32 } }
+fn light_extra(t: u16) -> i32 { unsafe { LEXTRA[t as usize] as i32 } }
 #[inline]
-fn emission(t: u8) -> u8 { unsafe { EMISSION[t as usize] } }
+fn emission(t: u16) -> u8 { unsafe { EMISSION[t as usize] } }
 
 /// 增量光照：单个方块编辑后的局部 delta BFS（与全量 relight 结果等价，由差分测试守护）。
 /// 前置：rdata 已按编辑后方块数据装配；rsky/rblk 已装入 3×3 区块当前光照。
@@ -35,7 +36,7 @@ pub extern "C" fn delta_light(cx: i32, cz: i32, hmax: i32, wx: i32, wy: i32, wz:
         // 溢出防御：任何入队失败即放弃增量结果，内部退化为全量 relight（结果与全量重算逐位等价）。
         const QH: usize = 1 << 21;
         let mut ovf = false;
-        let rdata = core::slice::from_raw_parts_mut(mem_u8(OFF_RDATA), RW * RW * H);
+        let rdata = core::slice::from_raw_parts_mut(mem_u8(OFF_RDATA) as *mut u16, RW * RW * H);
         let rsky = core::slice::from_raw_parts_mut(mem_u8(OFF_RSKY), RW * RW * H);
         let rblk = core::slice::from_raw_parts_mut(mem_u8(OFF_RBLK), RW * RW * H);
         let rq = core::slice::from_raw_parts_mut(mem_u8(OFF_RQUEUE) as *mut u32, 2 << 21);
@@ -210,7 +211,7 @@ pub extern "C" fn delta_light(cx: i32, cz: i32, hmax: i32, wx: i32, wy: i32, wz:
 pub extern "C" fn relight(cx: i32, cz: i32, hmax: i32) -> i32 {
     unsafe {
         let total = (hmax as usize) * RC;
-        let rdata = core::slice::from_raw_parts_mut(mem_u8(OFF_RDATA), RW * RW * H);
+        let rdata = core::slice::from_raw_parts_mut(mem_u8(OFF_RDATA) as *mut u16, RW * RW * H);
         let rsky = core::slice::from_raw_parts_mut(mem_u8(OFF_RSKY), RW * RW * H);
         let rblk = core::slice::from_raw_parts_mut(mem_u8(OFF_RBLK), RW * RW * H);
         let rqueue = core::slice::from_raw_parts_mut(mem_u8(OFF_RQUEUE) as *mut i32, 1 << 22);

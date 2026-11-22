@@ -160,10 +160,15 @@ const EXPECTED: Array<[number, number]> = [
   [B.OBSERVER, 1], // D453 观察者
   [B.RAIL_X, 16], [B.PRAIL_X_OFF, 6], [B.DRAIL_X_OFF, 6], // D466 铁轨三件套
   [B.IT_MINECART, 1], // D472 矿车
-  [B.GLASS_PANE, 16], [B.IRON_BARS, 16], [B.LANTERN, 1], [B.IT_COOKIE, 4], // D571 建筑补块
+  [B.GLASS_PANE, 16], [B.IRON_BARS, 16], [B.LANTERN, 1], [B.IT_COOKIE, 8], // D571 建筑补块（R85 曲奇改官方 2 小麦 + 1 可可豆 → 8）
   [B.IT_ENDER_EYE, 1],
   [B.SMITHING_TABLE, 1], // D588 锻造台 // D583 末影之眼
   [B.DAYLIGHT_SENSOR, 1], [B.TARGET_BLOCK, 1], [B.PISTON_BASE, 1], [B.STICKY_PISTON_BASE, 1], // D613 红石 V
+  [431, 4], // R79 碗（3 木板 V 形 → 4）
+  [B.IT_BEETROOT_SOUP, 1], // R79 甜菜汤（6 甜菜根 + 碗）
+  [962, 1], [B.IT_WHEAT, 9], // R79 干草块 9 小麦 → 1 / 1 → 9 小麦
+  [958, 1], [960, 1], // R79 轻质/重质测重压力板
+  [950, 1], // R79 陷阱箱子（箱子+绊线钩）
   [B.IT_STICK, 4], [B.IT_BREAD, 1], [B.IT_ARROW, 4], [B.BOOKSHELF, 1], [B.GLOWSTONE, 1],
   [B.IT_PICK_D, 1], [B.IT_PICK_G, 1], [B.IT_SWORD_D, 1], [B.IT_SWORD_G, 1], [B.IT_AXE_D, 1], [B.IT_SHOVEL_D, 1],
   [B.PLANKS, 4], [B.TORCH, 4], [B.IT_SWORD_W, 1], [B.IT_PICK_W, 1], [B.IT_SWORD_S, 1], [B.IT_PICK_S, 1],
@@ -213,6 +218,62 @@ const EXPECTED: Array<[number, number]> = [
   ...B.TIPPED_OF_SPLASH.map(x => [x[1], 8] as [number, number]),
   // —— R77 建筑装饰 VII（石英砖 831 + 瓷砖三形 939-941 + 末地石砖 945；海晶石无配方创造直取）——
   [831, 4], [939, 4], [940, 6], [941, 6], [945, 4],
+  // —— R81 地质方块批量（深板岩链 3 / 红砂岩 2 / 砂土 1 / 骨块 2 / 下界疣块 2 / 三形 57 条）——
+  [B.POLISHED_DEEPSLATE, 4], [B.DEEPSLATE_BRICKS, 4], [B.DEEPSLATE_TILES, 4],
+  [B.RED_SANDSTONE, 1], [B.CUT_RED_SANDSTONE, 4], [B.COARSE_DIRT, 4],
+  [B.BONE_BLOCK, 1], [B.IT_BONE_MEAL, 9], [B.NETHER_WART_BLOCK, 1], [B.IT_NETHER_WART, 4],
+  ...B.GEO_TRIAD_MATERIALS.flatMap((mat, m) => [
+    [B.geoTriadId(m, 0), 4], [B.geoTriadId(m, 1), 6], [B.geoTriadId(m, 2), 6],
+  ] as Array<[number, number]>),
+  // —— R82（第4波）染色装饰与木族批量（混凝土粉末 16 / 染色蜡烛 16 / 染色床 16 / 木材族 6 / 南瓜灯 1）——
+  ...Array.from({ length: 16 }, (_, i) => [B.CONCRETE_POWDER_BASE + i, 8] as [number, number]), // 4 沙+4 砂砾+染料 → 8 粉末
+  ...Array.from({ length: 16 }, (_, i) => [B.CANDLE_DYE_BASE + i, 1] as [number, number]), // 蜡烛 + 染料
+  ...Array.from({ length: 16 }, (_, c) => [B.extBedOf(0, false, c), 1] as [number, number]), // 床 + 染料（官方 Any bed + dye）
+  ...B.WOOD_PLANK_IDS.map((planks) => [planks, 4] as [number, number]), // 原木 → 4 木板
+  [B.JACK_O_LANTERN, 1], // 雕刻南瓜 + 火把
+  // —— 第5波（2026-11-21）斧/锄缺失材质补全 + 矛（官方 Mounts of Mayhem）——
+  [B.IT_AXE_W, 1], [B.IT_AXE_S, 1], // 木斧/石斧（官方 /w/Axe 五材质补齐）
+  [B.IT_HOE_W, 1], [B.IT_HOE_S, 1], [B.IT_HOE_I, 1], [B.IT_HOE_G, 1], [B.IT_HOE_D, 1], // 锄五材质（官方 /w/Hoe）
+  [B.IT_SPEAR_W, 1], [B.IT_SPEAR_S, 1], [B.IT_SPEAR_I, 1], [B.IT_SPEAR_D, 1], [B.IT_SPEAR_G, 1], [B.IT_SPEAR_C, 1], // 矛 ×6（合金矛走锻造台）
+  // —— 第6波（2026-11-21）岩浆膏（官方烈焰粉 + 粘液球 → 1，抗火药水酿造材料）——
+  [B.IT_MAGMA_CREAM, 1],
+  [B.CONDUIT, 1], // 第6波：潮涌核心（官方 1 鹦鹉螺壳 + 1 海洋之心）
+  // —— R85（第7波）农业作物与食物合成链（+14 条）——
+  [B.IT_MUSHROOM_STEW, 1], // 红+棕蘑菇+碗
+  [B.IT_RABBIT_STEW, 1], [B.IT_RABBIT_STEW, 1], // 兔肉煲（红/棕蘑菇两变体）
+  [B.IT_SUSPICIOUS_STEW_DANDELION, 1], [B.IT_SUSPICIOUS_STEW_POPPY, 1], [B.IT_SUSPICIOUS_STEW_ALLIUM, 1],
+  [B.IT_SUSPICIOUS_STEW_CORNFLOWER, 1], [B.IT_SUSPICIOUS_STEW_AZURE_BLUET, 1], [B.IT_SUSPICIOUS_STEW_OXEYE_DAISY, 1],
+  [B.DRIED_KELP_BLOCK, 1], [B.IT_DRIED_KELP, 9], // 干海带块 9 ⇄ 9
+  [B.BAMBOO_BLOCK, 1], [B.IT_BAMBOO, 9], // 竹块 9 ⇄ 9
+  [B.SCAFFOLDING, 6], // 6 竹 + 1 线 → 6
+  // —— 第8波（2026-11-21）铜质装备 + 皮革马铠 ——
+  [B.IT_SWORD_C, 1], [B.IT_PICK_C, 1], [B.IT_AXE_C, 1], [B.IT_SHOVEL_C, 1], [B.IT_HOE_C, 1],
+  [B.IT_COPPER_HELMET, 1], [B.IT_COPPER_CHESTPLATE, 1], [B.IT_COPPER_LEGGINGS, 1], [B.IT_COPPER_BOOTS, 1],
+  [B.IT_HORSE_ARMOR_LEATHER, 1],
+  // 第9波：海龟壳 / 狼铠 / 火把花→橙染料 / 瓶子草→青染料
+  [B.IT_TURTLE_SHELL, 1], [B.IT_WOLF_ARMOR, 1], [261, 1], [265, 1],
+  // 第13波：活板门 ×3 / 栅栏 / 栅栏门 / 钟 / 避雷针 / 激活铁轨
+  [B.TRAPDOOR_WOOD_BASE, 2], [B.TRAPDOOR_IRON_BASE, 1], [B.TRAPDOOR_COPPER_BASE, 1],
+  [B.OAK_FENCE, 3], [B.FENCE_GATE, 1], [B.BELL, 1], [B.LIGHTNING_ROD, 1], [B.ARAIL_X_OFF, 6],
+  // 第14波：铜族 24（切制/三形/格栅/铜灯 ×4 阶段）+ 铜门 / 讲台 / 合成器 3
+  ...[0, 1, 2, 3].flatMap(s => [
+    [B.cutCopperId(s), 4], [B.copperStairId(s), 4], [B.copperSlabId(s), 6],
+    [B.copperWallId(s), 6], [B.copperGrateId(s), 4], [B.copperBulbId(s, false), 4],
+  ] as Array<[number, number]>),
+  [B.copperDoorId(0, false), 3], [B.lecternId(0, false), 1], [B.crafterId(0, false), 1],
+  // R83 下界深化 9 条：下界砖 / 红砖 / 錾制 / 楼梯 / 台阶 / 灵魂火把 / 灵魂灯笼 / 重生锚 / 磨制玄武岩
+  [B.NETHER_BRICKS, 1], [B.RED_NETHER_BRICKS, 1], [B.CHISELED_NETHER_BRICKS, 1],
+  [B.NETHER_BRICK_STAIRS, 4], [B.NETHER_BRICK_SLAB, 6],
+  [B.SOUL_TORCH, 4], [B.SOUL_LANTERN, 1], [B.RESPAWN_ANCHOR_BASE, 1], [B.POLISHED_BASALT, 4],
+  // 第15波：梯子 / 告示牌 / 木桶 / 高炉 / 切石机 / 制箭台 / 紫水晶块 / 滴水石块
+  [B.LADDER_BASE, 3], [B.SIGN_STAND, 3], [B.BARREL, 1], [B.BLAST_FURNACE, 1],
+  [B.STONECUTTER, 1], [B.FLETCHING_TABLE, 1], [B.AMETHYST_BLOCK, 1], [B.DRIPSTONE_BLOCK, 1],
+  // 第12波 末地深化（同批伙伴）：末地烛 / 紫珀块 / 末影箱
+  [B.END_ROD, 4], [B.PURPUR, 4], [B.ENDER_CHEST, 1],
+  // 第16波：刷子 / 重锤 / 海洋·林地探险家地图
+  [B.IT_BRUSH, 1], [B.IT_MACE, 1], [B.IT_OCEAN_EXPLORER_MAP, 1], [B.IT_WOODLAND_EXPLORER_MAP, 1],
+  // 第17波：营火（3 木棍 + 3 原木 + 1 煤）
+  [B.CAMPFIRE, 1],
 ];
 // 拴绳配方（官方 1.21.90+：线×5）
 {
@@ -283,7 +344,7 @@ const EXPECTED: Array<[number, number]> = [
     && cake[0]!.containers?.[0][0] === B.IT_BUCKET && cake[0]!.containers?.[0][1] === 3,
     '蛋糕配方容器返还 3 空桶（官方语义，R41 通道）');
 }
-check(RECIPES.length === 237, `recipe count preserved: 237（232 + R77 石英砖/瓷砖三形 ×4 + 末地石砖） (got ${RECIPES.length})`);
+check(RECIPES.length === 469, `recipe count preserved: 469（444 + R83 下界深化 +9：下界砖 / 红砖 / 錾制 / 楼梯 / 台阶 / 灵魂火把 / 灵魂灯笼 / 重生锚 / 磨制玄武岩） (got ${RECIPES.length})`);
 {
   const actual = RECIPES.map(r => `${r.out}:${r.n}`).sort();
   const expected = EXPECTED.map(([t, n]) => `${t}:${n}`).sort();
@@ -310,11 +371,16 @@ for (const r of RECIPES) {
   check(r.result.type === r.out && r.result.count === r.n, `result mirrors legacy out/n for out=${r.out}`);
 }
 
-/* —— 3. 全部旧配方在新匹配器下可合成（遍历：构造图案网格 → 命中同一产物）—— */
+/* —— 3. 全部旧配方在新匹配器下可合成（遍历：构造图案网格 → 命中同一产物）——
+ * R79 边界豁免：轻质测重板（1 金锭 shaped 1×1）与「金锭 → 9 金粒 shapeless」输入完全相同
+ * （单格金锭），matcher 按 RECIPES 顺序先命中金粒——原版 JE 注册顺序下金粒同样优先
+ * （1 gold ingot in grid → nuggets），实机经配方书指定合成目标，不影响可获得性。
+ * 轻质板配方的数据级断言在 r79_quick_wins.ts。 */
 for (const r of RECIPES) {
+  if (r.out === 958 /* LIGHT_WEIGHTED_PLATE */) continue; // 输入歧义豁免（见上）
   const g = r.kind === 'shaped' ? gridFromPattern(r.pattern!, r.key!) : gridFromIngredients(r.ingredients!);
   const m = matchRecipe(g);
-  check(!!m && m.out.type === r.out && m.out.count === r.n, `old recipe still crafts under new matcher: out=${r.out} n=${r.n}`);
+  check(!!m && m.out.type === r.out && m.out.count === r.n, `old recipe still crafts under new matcher: out=${r.out} n=${r.n} got=${m?.out.type}:${m?.out.count}`);
 }
 
 /* —— 4. shaped 平移：图案在 3×3 内任意位置 —— */
@@ -457,7 +523,7 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
 /* —— 11. UI 状态钩子烟测（fake DOM 下可求值的部分）—— */
 {
   const book = recipeBookState();
-  check(book.count === RECIPES.length && book.count === 237, 'recipe book lists every recipe (unlock simplified to all-visible; 227 + R40 ×3 + R41 ×1 + R51 ×1 + R77 ×5)');
+  check(book.count === RECIPES.length && book.count === 469, 'recipe book lists every recipe (unlock simplified to all-visible; 469 = 444 + R83 +9 + 第15波 +8）');
   check(book.firstRecipe !== null && book.firstRecipe!.out === B.IT_STICK && book.firstRecipe!.n === 4
     && book.firstRecipe!.cost.length === 1 && book.firstRecipe!.cost[0].type === B.PLANKS && book.firstRecipe!.cost[0].count === 2,
     'recipeBookState.firstRecipe exposes the sticks recipe with its material summary');

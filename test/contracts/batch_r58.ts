@@ -64,7 +64,7 @@ const STUB_SOURCE: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
   player: 'const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0 } };\n' +
-    'export function drainFood() {}\n' +
+    'export function drainFood() {}\nexport function addExhaustion() {}\n' +
     '(globalThis).__r58StubPlayer = player;\n' +
     'export const keys = {};\nexport function isSolid() { return false; }\nexport { player };',
   world: 'const store = new Map();\n' +
@@ -73,7 +73,7 @@ const STUB_SOURCE: Record<string, string> = {
     'export function setBlock(x, y, z, v) { if (v === 0) store.delete(keyOf(x, y, z)); else store.set(keyOf(x, y, z), v); }\n' +
     '(globalThis).__r58world = { getBlock, setBlock };\n' +
     'export const chunks = new Map();',
-  fx: 'export function burst() {} export function emitSmoke() {}\n' +
+  fx: 'export function spawnParticles() {} export function burst() {} export function emitSmoke() {}\n' +
     'export function spawnArrow() {} export function spawnProj() {}\n' +
     '(globalThis).__r58drops = [];\n' +
     'export function spawnDrop(x, y, z, t) { (globalThis).__r58drops.push({ x, y, z, t }); }',

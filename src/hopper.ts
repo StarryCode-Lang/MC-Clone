@@ -48,6 +48,10 @@ export function ensureHopper(x: number, y: number, z: number): HopperState {
 export function deleteHopperRecord(x: number, y: number, z: number): void {
   if (hopperState.delete(hkeyOf(x, y, z))) markSaveDirty();
 }
+/** 比较器读数（第13波）：5 格槽位快照；未登记 = 空漏斗（返回空数组，信号 0）。 */
+export function hopperContentsAt(x: number, y: number, z: number): ReadonlyArray<{ type: number; count: number } | null> {
+  return hopperState.get(hkeyOf(x, y, z))?.slots ?? [];
+}
 /** 破坏散落（breakBlock 调用）。 */
 export function dropHopperContents(x: number, y: number, z: number): Array<Item> {
   const st = hopperState.get(hkeyOf(x, y, z));

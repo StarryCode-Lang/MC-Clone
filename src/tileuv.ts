@@ -1,12 +1,15 @@
 /* 图集 UV 映射（纯函数，worker 安全——atlas.ts 依赖 DOM canvas，worker 不可导入）
- * 图集为 8 列 × 20 行、每格 128px（1024×2560），共 160 个图块槽位；贴图 64px 居中，四周 32px 边距。
- * D433 由 16 行扩到 20 行：原 128 槽已全部占用（红石 II 的红石块/中继器需要 9 个新槽）。
- * 改动此常量必须同步 atlas.ts 画布高度、mesher_materials 的 .div(vec2(COLS,ROWS))、far_lod 行翻转、
- * src/wasm/kernel.ts 的单元格 UV 表与 test/render_audit.mjs 的反解公式。 */
+ * 图集为 8 列 × N 行、每格 128px；贴图 64px 居中，四周 32px 边距。
+ * 第0波架构重构：44 → 88 行一次扩容到 18 波总容量（8×88 = 704 槽；此前 352 槽已被 R52 用尽，
+ * R53 起的内容全靠复用旧槽硬撑）。此后内容波次只允许占用空闲槽位并在槽位账本
+ * （test/contracts/atlas_capacity.ts）登记，不得再改本常量。
+ * 同步点（六处，一次改完）：本文件、atlas.ts 画布高度（ATLAS_ROWS 推导）、mesher_materials 的
+ * .div(vec2(COLS,ROWS))（推导）、far_lod 行翻转（推导）、rust/mcvoxel/src/mesher.rs 的
+ * ATLAS_ROWS、test/render_audit.mjs 的反解公式。 */
 
 export const TILE_PAD = 0.0006;
 export const ATLAS_COLS = 8;
-export const ATLAS_ROWS = 44; // R39 180 条目族：188-305 新方块纹理 → 352 槽（8×44） // D613 红石 V 192 槽（8×24） // D537 8×23 // D434-453 红石 III 8×20→8×22；tileuv 单点定义（mesher.rs ATLAS_ROWS 同步）
+export const ATLAS_ROWS = 88; // 第0波：8×44→8×88（704 槽，18 波总容量；mesher.rs ATLAS_ROWS 同步） // R39 180 条目族 8×44 // D613 红石 V 8×24 // D537 8×23 // D434-453 红石 III 8×20→8×22；tileuv 单点定义
 export const ATLAS_W = ATLAS_COLS * 128;
 export const ATLAS_H = ATLAS_ROWS * 128;
 

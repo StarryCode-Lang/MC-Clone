@@ -107,6 +107,8 @@ export { notifyRedstone, updateRedstone, resetRedstoneRuntime, redstoneStats, co
 export function levelsArr() { return levels; }
 `, {
   world: `const store = new Map();
+export const ckey = (cx, cz) => cx + ',' + cz;
+export const ckeyDecode = () => [0, 0]; // 第0波：数值区块键反解（桩）
 export function getBlock(x, y, z) { return store.get(x + ',' + y + ',' + z) ?? 0; }
 export function setBlock(x, y, z, t) {
   const old = store.get(x + ',' + y + ',' + z) ?? 0;
@@ -116,16 +118,16 @@ export function setBlock(x, y, z, t) {
   if (typeof f === 'function') f(x, y, z, old, t);
 }`,
   tnt: 'export function igniteTnt() {}',
-  notes: 'export function playNoteBlock() {}',
+  notes: 'export function playNoteBlock() {} export function ringBell() {} export function jukeboxIsPlaying() { return false; }',
   achievements: 'export function achvIronDoor() {}',
   player: 'export const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0 } };',
   entities: 'export const mobs = [];',
   chest: 'export const chestContents = new Map();\nexport function chestPartner() { return null; }',
-  frames: 'export const frameContents = new Map();',
+  frames: 'export const frameContents = new Map(); export function frameRotation() { return 0; }',
   furnace: 'export const furnaceState = new Map();',
   brew: 'export const brewState = new Map();',
   dispenser: 'export function notifyDispenserPower() {}',
-  hopper: 'export function notifyHopperPower() {}',
+  hopper: 'export function notifyHopperPower() {} export function hopperContentsAt() { return []; }',
 }, /^(\.\.\/\.\.\/)?\.?\/?(world|tnt|notes|achievements|player|entities|chest|frames|furnace|brew|dispenser|hopper)$/);
 {
   const C = A.comparatorOutputColor as (lv: number) => number;
@@ -191,6 +193,8 @@ export { updateRedstoneExt, resetRedstoneExtRuntime, comparatorLevelState, redst
   savedata: 'export function markSaveDirty() {}',
   worldgen: 'export function heightAt() { return 64; }',
   world: `const store = new Map();
+export const ckey = (cx, cz) => cx + ',' + cz;
+export const ckeyDecode = () => [0, 0]; // 第0波：数值区块键反解（桩）
 export const chunks = new Map();
 export function getBlock(x, y, z) { return store.get(x + ',' + y + ',' + z) ?? 0; }
 export function setBlock(x, y, z, t) { store.set(x + ',' + y + ',' + z, t); }`,
@@ -351,7 +355,7 @@ export { burst, spawnParticles, updateParticles, particleLifeProbe, particlePool
   spawnPortalParticles, PORTAL_BURST_GRAVITY, PORTAL_PUFF_COLOR, PORTAL_PUFF_INTERVAL };
 `, {
   render: 'export const scene = { add() {} };\nexport const camera = { position: { x: 0, y: 0, z: 0 } };',
-  world: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }',
+  world: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }\nexport const ckeyDecode = () => [0, 0];',
   player: 'export function isSolid() { return false; }\nexport const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0 } };',
   atlas: 'export const tileAvg = [];',
   mesher: 'export const matOpaque = {};\nexport const uLightsUniform = {};',

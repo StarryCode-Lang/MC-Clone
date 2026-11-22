@@ -14,8 +14,9 @@ import { clearSave, exportWorldBackup, hasSave, importWorldBackup, restoreFromBa
 import { IS_TOUCH_DEVICE } from './device';
 import { DIFF_EASY, DIFF_HARD, DIFF_NORMAL, DIFF_PEACEFUL, DIFF_LABELS, difficulty, setDifficulty } from './mobrules';
 import { showToast } from './creative';
-import { ACHIEVEMENTS, unlocked } from './achievements';
-import { stats } from './stats';
+import { unlocked } from './achievements';
+import { ADVANCEMENT_TABS, advancementProgress, advancementVisible, allAdvancements, tabProgress } from './advancements';
+import { stats, statsCategories } from './stats';
 
 
 /* ============================================================
@@ -313,14 +314,37 @@ export function heldItem() { const s = slots[selIdx]; return s && isItem(s.type)
 let achvEl: HTMLElement | null = null;
 export let achvOpen = false;
 function renderAchv(): string {
-  const done = ACHIEVEMENTS.filter(a => unlocked.has(a.id)).length;
-  const rows = ACHIEVEMENTS.map(a => {
-    const got = unlocked.has(a.id);
-    const name = lang === 'en' ? a.en : a.zh;
-    return '<div style="opacity:' + (got ? 1 : 0.35) + ';margin:2px 0;">' + (got ? '✔' : '✖') + ' <b>' + name + '</b>' + (got ? '' : ' — ???') + '</div>';
+  const prog = advancementProgress();
+  const nodes = allAdvancements();
+  const frameColor = (f: string) => f === 'challenge' ? '#e878c8' : f === 'goal' ? '#f2c53d' : '#b8c8e8';
+  const sections = ADVANCEMENT_TABS.map(tab => {
+    const tp = tabProgress(tab.id);
+    const label = lang === 'en' ? tab.en : tab.zh;
+    const rows = nodes.filter(n => n.tab === tab.id).map(n => {
+      const got = unlocked.has(n.id);
+      const visible = advancementVisible(n.id);
+      const name = got || visible ? (lang === 'en' ? n.en : n.zh) : '???';
+      const color = frameColor(n.frame);
+      const indent = Math.min(10, n.depth) * 10;
+      return '<div style="opacity:' + (got ? 1 : visible ? 0.45 : 0.22) + ';margin:1px 0;padding-left:' + indent
+        + 'px;border-left:' + (n.depth > 0 ? '1px solid rgba(140,150,180,0.25)' : '0') + ';">'
+        + '<span style="color:' + color + ';">' + (got ? '✔' : visible ? '✖' : '·') + '</span> <b>' + name + '</b>'
+        + (n.frame !== 'task' ? ' <span style="font-size:11px;color:' + color + ';">[' + (n.frame === 'goal' ? '目标' : '挑战') + ']</span>' : '')
+        + '</div>';
+    }).join('');
+    return '<div style="margin-top:8px;font-weight:700;color:#d8d8e8;">' + label + '（' + tp.done + '/' + tp.total + '）</div>' + rows;
   }).join('');
-  const title = lang === 'en' ? ('Achievements (' + done + '/' + ACHIEVEMENTS.length + ')') : ('成就（' + done + '/' + ACHIEVEMENTS.length + '）');
-  return '<div style="font-weight:700;margin-bottom:8px;">' + title + '</div>' + rows +
+  // 第18波分类统计：进度页底部显示最近的分项摘要（方块/物品/生物）
+  const cat = statsCategories(3);
+  const sum = (rows: Array<{key: string | number; count: number}>) => rows.map(r => String(r.key) + '×' + r.count).join('/') || '—';
+  const statLine = '<div style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(140,150,180,0.3);opacity:0.75;">'
+    + (lang === 'en' ? 'Stats · ' : '统计 · ')
+    + (lang === 'en' ? 'mined ' : '挖掘 ') + sum(cat.mined) + ' · '
+    + (lang === 'en' ? 'mobs ' : '击杀 ') + sum(cat.kills) + '</div>';
+  const title = lang === 'en'
+    ? ('Advancements (' + prog.done + '/' + prog.total + ')')
+    : ('进度（' + prog.done + '/' + prog.total + '）');
+  return '<div style="font-weight:700;margin-bottom:8px;">' + title + '</div>' + sections + statLine +
     '<div style="margin-top:8px;opacity:0.6;">' + (lang === 'en' ? 'E / Esc to close' : 'E / Esc 关闭') + '</div>';
 }
 export function openAchvPanel(): void {

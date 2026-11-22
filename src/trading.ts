@@ -22,11 +22,12 @@ import { addXp } from './experience';
 import type { ItemStack } from './types';
 
 // —— 解耦：规则域符号显式导入（面板本地引用）+ 全量 re-export ——
-import { tradePrice, setTradeDiscount, tradeRng, professionOf, pickTrades, countItem, canTrade, executeTrade,
+import { tradePrice, tradeRng, professionOf, pickTrades, countItem, canTrade, executeTrade,
   levelForXp, xpToNextLevel, enchantedBookPrice, TRADE_LEVELS, MAX_TRADE_LEVEL, PROFESSIONS, PROFESSION_NAMES, pickWanderTrades,
   NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MASTER_TRADES, TIERED_TRADES, PRICE_MULTIPLIER,
-  type Trade, type TradeStack, type Profession, type Inv, type TradeResult } from './trading_rules';
+  asProfession, type Trade, type TradeStack, type Profession, type Inv, type TradeResult } from './trading_rules';
 export * from './trading_rules';
+import { addGossip, reputationOf } from './gossip';
 
 const panel = document.getElementById('tradePanel') as HTMLElement | null;
 const listEl = document.getElementById('tradeList') as HTMLElement | null;
@@ -137,9 +138,10 @@ function getUses(i: number): number {
 }
 /** 当前需求值（0 = 原价）。 */
 function getDemand(i: number): number { return demandMap.get(usesKey(i)) ?? 0; }
-/** 应用价格浮动的交易副本（官方：只作用于第一件付出物品）。 */
-export function pricedTrade(t: Trade, demand: number): Trade {
-  const copy: Trade = { ...t, give: { ...t.give, count: tradePrice(t.give.count, demand) } };
+/** 应用价格浮动的交易副本（官方：只作用于第一件付出物品；乘数取条目 mult，声望取 gossip）。
+ *  `reputation` 缺省 = 当前村民的声望（第18波）。 */
+export function pricedTrade(t: Trade, demand: number, reputation = reputationOf(curSeed)): Trade {
+  const copy: Trade = { ...t, give: { ...t.give, count: tradePrice(t.give.count, demand, undefined, t.mult ?? PRICE_MULTIPLIER, reputation) } };
   if (t.give2) copy.give2 = { ...t.give2 };
   return copy;
 }
@@ -191,7 +193,7 @@ function draw() {
     const locked = t.level > curLevel;
     const pt = pricedAt(i); // 价格浮动后的付出（只影响第一件）
     const label = t.kind === 'buy' ? T('tradeBuy') : T('tradeSell');
-    const bookTxt = t.book ? ` · 附魔 ${t.book.level} 级` : '';
+    const bookTxt = t.book ? ` · 附魔 ${t.book.level} 级` : t.outEnch ? ` · 附魔 ${t.outEnch.level} 级` : '';
     const lvTxt = t.level > 0 ? `【${TRADE_LEVELS[t.level].zh}】` : '';
     r.text.textContent = locked
       ? `${lvTxt}${label} · ${stackLabel(t.want)}${bookTxt} · 需${TRADE_LEVELS[t.level].zh}级`
@@ -231,6 +233,7 @@ function doTrade(i: number) {
   usesLeft.set(usesKey(i), left - 1);
   // 需求累积：本次成交让该条交易更贵（补货时减半回落）
   demandMap.set(usesKey(i), Math.min(64, getDemand(i) + 1));
+  addGossip(curSeed, 'trading', 1); // 第18波：成交 +4 trading 声望（官方 Gossip）
   const ups = addVillagerXp(curSeed, t.xp);
   curLevel = levelForXp(villagerXpOf(curSeed));
   // 官方 Trading：每次交易给玩家 3–6 点经验，村民升级时额外 +5
@@ -247,14 +250,15 @@ function doTrade(i: number) {
   draw();
 }
 
-/** 右键村民打开交易面板。seed 由实体按出生锚点推导（见 entities.villagerTradeSeed）。 */
-export function openTrading(seed: number, wander = false) {
+/** 右键村民打开交易面板。seed 由实体按出生锚点推导（见 entities.villagerTradeSeed）。
+ *  `prof` 由工作站认领提供（第18波 POI 决定职业）；缺省按 tradeSeed 推导。 */
+export function openTrading(seed: number, wander = false, prof?: Profession | null) {
   if (tradingOpen || !panel) return;
   syncRestock();
   curSeed = seed | 0;
-  curProfession = professionOf(curSeed);
+  curProfession = asProfession(prof) ?? professionOf(curSeed);
   curLevel = levelForXp(villagerXpOf(curSeed));
-  curTrades = wander ? pickWanderTrades(curSeed) : pickTrades(curSeed); // R14-B 流浪商人走独立交易池
+  curTrades = wander ? pickWanderTrades(curSeed) : pickTrades(curSeed, 4, curProfession); // R14-B 流浪商人走独立交易池
   curWander = wander;
   tradingOpen = true;
   panel.classList.add('open');
@@ -283,6 +287,7 @@ export function tradingState() {
     profession: curProfession,
     level: curLevel,
     xp: villagerXpOf(curSeed),
+    reputation: reputationOf(curSeed),
     xpToNext: xpToNextLevel(villagerXpOf(curSeed)),
     trades: curTrades.map((t, i) => {
       const pt = pricedAt(i);
@@ -291,6 +296,7 @@ export function tradingState() {
         level: t.level,
         locked: t.level > curLevel,
         xp: t.xp,
+        mult: t.mult ?? 0.05,
         give: { ...pt.give },
         baseGive: { ...t.give },
         demand: getDemand(i),
@@ -298,6 +304,7 @@ export function tradingState() {
         want: { ...t.want },
         usesLeft: getUses(i),
         book: t.book ? { ...t.book } : null,
+        outEnch: pt.outEnch ? { ...pt.outEnch } : null,
         can: t.level <= curLevel && canTrade(slots, pt, getUses(i)),
       };
     }),

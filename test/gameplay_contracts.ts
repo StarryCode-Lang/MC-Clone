@@ -441,12 +441,13 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
 // —— D62 酿造：官方酿造树、时长与燃料（D74 起剧毒材料改回官方蜘蛛眼，新增虚弱链）——
 {
   check(BR.BREW_SECONDS === 20 && BR.BREW_FUEL_USES === 20, 'brewing takes 20s and 1 blaze powder fuels 20 brews');
-  // 配方表按结构拆分校验（R7-A/R7-B 扩药水后总数增长到 67：16 基础 + 32 喷溅 + 19 修饰）
+  // 配方表按结构拆分校验（第6波扩药水后总数 132：基础 71 + 喷溅 39 + 红石/荧石桶 22——后者含
+  // 20 条修饰（12 延长 + 8 增强）+ 水瓶+红石→平凡 + 水瓶+荧石→浓稠两条非修饰配方，按材料分桶口径归入）
   const brewBase = BR.BREW_RECIPES.filter(r => r.ing !== B.IT_GUNPOWDER && r.ing !== B.IT_REDSTONE && r.ing !== B.IT_GLOWSTONE_DUST).length;
   const brewSplash = BR.BREW_RECIPES.filter(r => r.ing === B.IT_GUNPOWDER).length;
   const brewMods = BR.BREW_RECIPES.length - brewBase - brewSplash;
-  check(BR.BREW_RECIPES.length === 67 && brewBase === 16 && brewSplash === 32 && brewSplash === BR.SPLASH_OF.size && brewMods === 19,
-    `67 brewing recipes (16 base + 32 splash + 19 modifiers; got ${BR.BREW_RECIPES.length}/${brewBase}/${brewSplash}/${brewMods})`);
+  check(BR.BREW_RECIPES.length === 141 && brewBase === 75 && brewSplash === 42 && brewSplash === BR.SPLASH_OF.size && brewMods === 24,
+    `141 brewing recipes (75 base + 42 splash + 24 redstone/glowstone bucket; got ${BR.BREW_RECIPES.length}/${brewBase}/${brewSplash}/${brewMods})`);
   // D103 官方喷溅链路：任意（含修饰后的）药水 + 火药 → 对应喷溅；修饰只在饮用型阶段进行
   check(BR.brewResultOf(B.IT_POTION_SPEED, B.IT_GUNPOWDER) === B.IT_SPLASH_SPEED, 'speed + gunpowder -> splash speed');
   check(BR.brewResultOf(B.IT_POTION_HEAL, B.IT_GUNPOWDER) === B.IT_SPLASH_HEAL, 'heal + gunpowder -> splash heal');
@@ -459,7 +460,7 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
   check(BR.brewResultOf(B.IT_SPLASH_POISON, B.IT_REDSTONE) === null, 'splash cannot be modified by redstone (official: modify drinkable first)');
   check(BR.brewResultOf(B.IT_SPLASH_POISON, B.IT_GLOWSTONE_DUST) === null, 'splash cannot be enhanced directly (official)');
   check(BR.brewResultOf(B.IT_SPLASH_SPEED, B.IT_GUNPOWDER) === null, 'splash cannot be re-splashed');
-  check(BR.SPLASH_OF.size === 32, `every potion variant has a splash counterpart (got ${BR.SPLASH_OF.size})`);
+  check(BR.SPLASH_OF.size === 42, `every potion variant has a splash counterpart (got ${BR.SPLASH_OF.size})`);
   // 喷溅效果表与饮用型逐项一致（官方：Splash and drinkable forms have the same duration）
   const splashDef = (id: number) => B.ITEMS[id]?.effects?.[0];
   check(splashDef(B.IT_SPLASH_SPEED)?.id === 'speed' && splashDef(B.IT_SPLASH_SPEED)?.seconds === 180, 'splash speed 180s (same as drinkable)');
@@ -484,7 +485,7 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
   }
   check(BR.brewResultOf(B.IT_POTION_AWKWARD, B.IT_FLESH) === null, 'rotten flesh no longer brews poison (official spider eye)');
   check(BR.brewResultOf(B.IT_POTION_POISON, B.IT_GUNPOWDER) === B.IT_SPLASH_POISON, 'poison + gunpowder -> splash poison');
-  check(BR.brewResultOf(B.IT_WATER_BOTTLE, B.IT_SUGAR) === null, 'sugar on plain water bottle does nothing');
+  check(BR.brewResultOf(B.IT_WATER_BOTTLE, B.IT_SUGAR) === B.IT_POTION_MUNDANE, 'water bottle + sugar -> mundane (official)');
   check(BR.brewResultOf(B.IT_POTION_HEAL, B.IT_NETHER_WART) === null, 'nether wart on a finished potion does nothing');
   check(BR.isBrewIngredient(B.IT_NETHER_WART) && !BR.isBrewIngredient(B.IT_BREAD), 'ingredient whitelist');
   check(BR.BOTTLE_ITEMS.has(B.IT_WATER_BOTTLE) && BR.BOTTLE_ITEMS.has(B.IT_POTION_AWKWARD)
@@ -631,7 +632,7 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
     check(!!B.ITEMS[id], `third-round item registered: ${id}`);
   }
   // 成就注册表扩展（+5 = 20 项）
-  check(ACH.ACHIEVEMENTS.length === 69, `69 achievements registered（R9-H … R39 追加后口径） (got ${ACH.ACHIEVEMENTS.length})`);
+  check(ACH.ACHIEVEMENTS.length === 76, `76 achievements registered（R9-H … R39 追加后口径） (got ${ACH.ACHIEVEMENTS.length})`);
   check(new Set(ACH.ACHIEVEMENTS.map(a => a.id)).size === ACH.ACHIEVEMENTS.length, 'achievement ids unique（无重复注册条目）');
   // 统计新键
   ST.bumpStat('arrowsShot', 3); ST.bumpStat('shieldBlocks', 2); ST.bumpStat('fishCaught', 1);
@@ -666,7 +667,7 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
     const dec = SD.deserializeSlot(enc);
     check(!!dec && dec.type === t && dec.count === 1, `slot roundtrip keeps item id ${t} (> 255)`);
   }
-  check(SD.deserializeSlot([1000, 1]) === null, 'ids above the slot bound are still rejected');
+  check(SD.deserializeSlot([2048, 1]) === null, 'ids above the 2047 slot bound are still rejected');
   check(SD.deserializeSlot([1, 0]) === null, 'count 0 rejected');
 }
 // —— D88：画（Painting）纯规则 / 铁傀儡伤害区间 / 有效光照门禁 ——
@@ -763,8 +764,8 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
 {
   // 三叉戟：官方 /w/Trident —— 近战/投掷 8 伤害、耐久 250、攻击速度 1.1、附魔能力 10
   const trident = B.ITEMS[B.IT_TRIDENT];
-  check(!!trident && trident.kind === 'trident' && trident.dmg === 8 && trident.durability === 250
-    && trident.atkSpeed === 1.1 && trident.maxStack === 1, 'trident: dmg 8 / durability 250 / atkSpeed 1.1');
+  check(!!trident && trident.kind === 'trident' && trident.dmg === 9 && trident.durability === 250
+    && trident.atkSpeed === 1.1 && trident.maxStack === 1, 'trident: dmg 9（第5波官方校准）/ durability 250 / atkSpeed 1.1');
   const loy = E.enchantDef(E.ENCH_LOYALTY);
   check(!!loy && loy.max === 3 && loy.weight === 2 && loy.kinds.join() === 'trident', 'loyalty: max III / weight 2 / trident only（官方 /w/Loyalty）');
   check(E.enchantDef(E.ENCH_UNBREAKING)!.kinds.includes('trident')
@@ -790,7 +791,7 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
   check(!!fl && fl.kind === 'flintSteel' && fl.durability === 64, 'flint and steel: durability 64');
   // 钓鱼宝藏池：含三叉戟（溺水尸替代来源）
   check(FISH.FISHING_TREASURE.includes(B.IT_TRIDENT), 'fishing treasure pool includes trident');
-  check(FISH.FISHING_TREASURE.length === 7, 'treasure pool: 6 + trident');
+  check(FISH.FISHING_TREASURE.length === 8, 'treasure pool: 6 + trident + nautilus shell（第6波）');
 }
 
 /* —— 第四轮批次 B（D109-113）：女巫官方掉落池补全 / 经验瓶（官方数值对拍）—— */
@@ -802,8 +803,8 @@ check(!Buffer.from(natural).equals(Buffer.from(genChunkData(cx,cz))),'legacy san
     check(types.has(t), `witch drop pool includes ${t}`);
   // 幻翼膜（D143）：官方 Phantom Drops 0-1
   check(M.mobDrops('phantom', () => 0.999).some(d => d.type === B.IT_PHANTOM_MEMBRANE), 'phantom drops membrane 0-1');
-  // 钓鱼宝藏官方加权（D144）：权重表总和 22、三叉戟权重 2
-  check(FISH.FISHING_TREASURE_WEIGHTS.reduce((a, x) => a + x[1], 0) === 22, 'treasure weights sum 22');
+  // 钓鱼宝藏官方加权（D144）：权重表总和 23（第6波 +鹦鹉螺壳 1）、三叉戟权重 2
+  check(FISH.FISHING_TREASURE_WEIGHTS.reduce((a, x) => a + x[1], 0) === 23, 'treasure weights sum 23 (第6波 +鹦鹉螺壳 1)');
   check(FISH.FISHING_TREASURE_WEIGHTS.find(x => x[0] === B.IT_TRIDENT)?.[1] === 2, 'trident treasure weight 2');
   // 兔子（D135）：官方 /w/Rabbit —— HP 3、生兔肉/皮 0-1、兔脚 10%；胡萝卜繁殖
   check(M.mobBody('rabbit').w === 0.42 && M.mobBody('rabbit').h === 0.6, 'rabbit body 0.42x0.6');
