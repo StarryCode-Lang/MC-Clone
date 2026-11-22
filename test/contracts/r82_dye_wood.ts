@@ -193,7 +193,7 @@ check(BT.KERNEL_ID_COUNT === 2048 && BT.JACK_O_LANTERN < BT.KERNEL_ID_COUNT,
 check(JSON.stringify(segIds(B.ITEMS, 1081, 1329)) === JSON.stringify([]), 'ITEMS 在 1081-1329 无条目（无撞号）');
 check(segIds(B.BLOCKS, 1081, 1329).length === 16 + 16 + 20 + 6 + 16 + 13 + 128 + 30 + 2 + 2,
   `BLOCKS 在 1081-1329 恰好 249 条目（got ${segIds(B.BLOCKS, 1081, 1329).length}）`);
-check(segIds(B.BLOCKS, 963, 1080).length === 33 + 57 + 4, '与既有 R81 段（963-995/1024-1080）无重叠且完整');
+check(segIds(B.BLOCKS, 963, 1080).length === 33 + 57 + 4 + 12, '与既有 R81 段（963-995/1024-1080）无重叠且完整（R92 在 1000-1011 追加 12 块）');
 
 /* ===== 2. 算术谓词 ===== */
 check(BT.isConcretePowder(1081) && BT.isConcretePowder(1096) && !BT.isConcretePowder(1097)
@@ -271,7 +271,7 @@ check((B.BLOCKS as any)[BT.CONCRETE_BASE].hard === 1.8 && (B.BLOCKS as any)[BT.C
 const bedIds = segIds(B.BLOCKS, BT.BED_EXT_BASE, BT.BED_EXT_END);
 check(bedIds.length === 128 && bedIds.every((id: number, i: number) => id === BT.BED_EXT_BASE + i),
   '染色床 128 ID 恰好连续覆盖（16 色 × 4 朝向 × 床头/床脚）');
-check(bedIds.every((id: number) => tilesOf(id).every((t: number) => t >= 0 && t < 704))
+check(bedIds.every((id: number) => tilesOf(id).every((t: number) => t >= 0 && t < 720))
   && tilesOf(BT.extBedOf(0, true, 0))[2] === 61 && tilesOf(BT.extBedOf(0, false, 0))[2] === 73
   && tilesOf(BT.extBedOf(0, false, 0))[3] === 10,
   '染色床 tiles 落账本内（床头枕面 61 / 床脚被面 73 / 底 10 木板，同 u8 床面序）');
@@ -418,7 +418,7 @@ setWorldGenContext(1337, false);
     const land = { cx: reef.x >> 4, cz: reef.z >> 4, data: genChunkData(reef.x >> 4, reef.z >> 4) } as never as { cx: number; cz: number; data: Uint16Array; ext?: Map<number, number> };
     void land; void rx0; void rz0;
   }
-  check(WORLDGEN_VERSION === 38, 'WORLDGEN_VERSION 38（第10波结构刷怪笼缓存命名空间整体失效——预期语义）');
+  check(WORLDGEN_VERSION === 39, 'WORLDGEN_VERSION 39（第10波结构刷怪笼缓存命名空间整体失效——预期语义）');
 }
 
 /* ===== 10b. 混凝土固化（fluid 纯函数端点，桩 world 空邻域） ===== */

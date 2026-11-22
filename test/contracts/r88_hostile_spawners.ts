@@ -11,7 +11,7 @@
  *      GHAST_FIREBALL、ILLUSIONER）。
  *   6. 源码级接线（契约不入 bundle）：entities AI/陷阱/刷怪、fx 火球爆炸反弹/末影螨/虫蚀蠹虫、
  *      explosion 全局钩子、extworldgen 结构刷怪笼、world/mesher 登记与注销、interaction 刷怪蛋配置/
- *      火球反打、creative 创造库、survival_hud 图标、commands /effect、WORLDGEN_VERSION 38 与
+ *      火球反打、creative 创造库、survival_hud 图标、commands /effect、WORLDGEN_VERSION 39 与
  *      parity 基线版本字段。
  *
  * 运行方式：纯 node + rolldown 自打包（REG bundle 走真实 blocks/blocktables/mobrules/mining/
@@ -66,11 +66,12 @@ const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
 const src = (p: string) => readFileSync(path.join(root, 'src', p), 'utf8');
 
 /* ===== 1. 刷怪笼方块注册 ===== */
-check(JSON.stringify(BT.SPAWNER_IDS) === JSON.stringify([2003, 2004, 2005, 2006, 2007, 2047]),
-  '刷怪笼 6 型（2003-2007 + R83 下界要塞烈焰笼 2047，KERNEL_ID_COUNT 2048 内）');
+check(JSON.stringify(BT.SPAWNER_IDS) === JSON.stringify([2003, 2004, 2005, 2006, 2007, 2047, 1011]),
+  '刷怪笼 7 型（2003-2007 + R83 烈焰笼 2047 + R92 凋灵骷髅笼 1011；KERNEL_ID_COUNT 2048 内）');
 check(BT.SPAWNER === 2003 && BT.SPAWNER_SILVERFISH === 2007 && BT.SPAWNER_BLAZE === 2047, 'SPAWNER/SPAWNER_SILVERFISH/SPAWNER_BLAZE 端点');
 for (const [id, mob] of [[BT.SPAWNER, 'zombie'], [BT.SPAWNER_SKELETON, 'skeleton'], [BT.SPAWNER_SPIDER, 'spider'],
-  [BT.SPAWNER_CAVE_SPIDER, 'cave_spider'], [BT.SPAWNER_SILVERFISH, 'silverfish'], [BT.SPAWNER_BLAZE, 'blaze']] as const) {
+  [BT.SPAWNER_CAVE_SPIDER, 'cave_spider'], [BT.SPAWNER_SILVERFISH, 'silverfish'], [BT.SPAWNER_BLAZE, 'blaze'],
+  [BT.SPAWNER_WITHER, 'wither_skeleton']] as const) {
   check(BT.spawnerMobOf(id) === mob, `spawnerMobOf(${id}) = ${mob}`);
   check(BT.spawnerIdOfMob(mob) === id, `spawnerIdOfMob(${mob}) = ${id}`);
   check(BT.isSpawnerBlock(id), `isSpawnerBlock(${id})`);
@@ -199,8 +200,8 @@ check(src('blocks.ts').includes('for (const id of SPAWNER_IDS) BLOCKS[id]'), 'bl
 check(src('survival_hud.ts').includes('mining_fatigue'), 'survival_hud：挖掘疲劳图标');
 check(src('commands.ts').includes("'mining_fatigue'") && src('commands.ts').includes("'elder_guardian'"),
   'commands：/effect mining_fatigue + /summon 新敌对生物入口');
-check(M.WORLDGEN_VERSION === 38, 'WORLDGEN_VERSION = 38（结构刷怪笼可观察输出改变）');
+check(M.WORLDGEN_VERSION === 39, 'WORLDGEN_VERSION = 39（结构刷怪笼可观察输出改变）');
 const baseline = JSON.parse(readFileSync(path.join(root, 'tools/parity_baseline.json'), 'utf8'));
-check(baseline.worldgenVersion === 38, 'parity 基线 worldgenVersion 字段单独更新为 38（第12波末地 + 第15波紫水晶晶洞）');
+check(baseline.worldgenVersion === 39, 'parity 基线 worldgenVersion 字段单独更新为 39（第12波末地 + 第15波紫水晶晶洞）');
 
 console.log(JSON.stringify({ checks, status: 'PASS', spawners: B.SPAWNER_IDS, eggs: eggs.map(e => e[0]) }));

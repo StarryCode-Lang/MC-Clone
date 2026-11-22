@@ -259,12 +259,14 @@ const chestCells: ReturnType<typeof makeCell>[] = [], hotCells: ReturnType<typeo
 for (let i = 0; i < LARGE_SLOTS; i++) { const c = makeCell(gridEl); chestCells.push(c); cellEls.push(c); }
 for (let i = 0; i < 9; i++) { const c = makeCell(invRowEl); hotCells.push(c); }
 
-/** 视图 → 实际存储：容器界面所有改动都经这里落回各自的 27 格数组。 */
+/** 视图 → 实际存储：容器界面所有改动都经这里落回各自的 27 格数组。
+ *  外部容器可能短于 27 格（羊驼 3..15），按存储自身长度提交，绝不把数组撑长。 */
 function commitChestView() {
   if (!curChest || chestHalves.length === 0) return;
   for (let h = 0; h < chestHalves.length; h++) {
     const arr = chestHalves[h];
-    for (let i = 0; i < SINGLE_SLOTS; i++) arr[i] = curChest[h * SINGLE_SLOTS + i];
+    const n = Math.min(SINGLE_SLOTS, arr.length);
+    for (let i = 0; i < n; i++) arr[i] = curChest[h * SINGLE_SLOTS + i];
   }
   markSaveDirty();
 }
@@ -383,14 +385,17 @@ function setTrapChestState(x: number, y: number, z: number, open: boolean): void
   if (!isTrappedChest(t) || trappedChestOn(t) === open) return;
   setBlock(x, y, z, trappedChestToggle(t)); // 开态落 ID → 红石网络重算（供能 15 + 强充能下方）
 }
-export function openChest(x: number, y: number, z: number, blockId = CHEST, storage?: Array<Stack | null>) {
-  if (chestOpen) return;
+export function openChest(x: number, y: number, z: number, blockId = CHEST, storage?: Array<Stack | null>, title?: string): boolean {
+  if (chestOpen) return false;
+  /* 外部容器（末影箱 / 羊驼）：坐标只是界面锚点，不查上方遮挡、不切陷阱箱方块状态、
+   * 绝不回写世界方块（第19波：羊驼储物复用本面板，标题由调用方给出）。 */
+  const external = title !== undefined;
   const barrel = isBarrel(blockId); // 第15波：木桶单格 27 容器（不合并大箱 / 无开盖动画 / 上方遮挡不阻止）
   const partner = storage || barrel ? null : chestPartner(x, y, z, blockId);
-  if (!barrel && (chestBlockedAbove(x, y, z) || (partner && chestBlockedAbove(partner[0], partner[1], partner[2])))) {
+  if (!external && !barrel && (chestBlockedAbove(x, y, z) || (partner && chestBlockedAbove(partner[0], partner[1], partner[2])))) {
     showToast('箱子上方有方块，打不开'); // 官方同样拒绝开盖（无 UI）
     sndClick();
-    return;
+    return false;
   }
   if (barrel && !chestContents.has(ckeyOf(x, y, z))) chestContents.set(ckeyOf(x, y, z), new Array(27).fill(null));
   const own = storage ?? getChest(x, y, z);
@@ -405,23 +410,27 @@ export function openChest(x: number, y: number, z: number, blockId = CHEST, stor
   } else {
     chestHalves = [own];
     curChest = own;
-    viewSize = SINGLE_SLOTS;
+    // 外部容器按实际格数开面板（羊驼 3..15 格；末影箱仍 27）
+    viewSize = external ? Math.max(1, Math.min(SINGLE_SLOTS, own.length)) : SINGLE_SLOTS;
   }
   chestOpen = true;
   // R79 陷阱箱子开态：本体与 partner 各切 on（官方激活时 power = 访问玩家数，单人 = 15）
   openTrapCells.length = 0;
-  openTrapCells.push([x, y, z]);
-  if (partner && isTrappedChest(getBlock(partner[0], partner[1], partner[2]))) openTrapCells.push([partner[0], partner[1], partner[2]]);
-  for (const [cx2, cy2, cz2] of openTrapCells) setTrapChestState(cx2, cy2, cz2, true);
+  if (!external) {
+    openTrapCells.push([x, y, z]);
+    if (partner && isTrappedChest(getBlock(partner[0], partner[1], partner[2]))) openTrapCells.push([partner[0], partner[1], partner[2]]);
+    for (const [cx2, cy2, cz2] of openTrapCells) setTrapChestState(cx2, cy2, cz2, true);
+  }
   sndChest(true); // 开盖闩锁声（替代通用点击声）
   const titleEl = document.getElementById('chestTitleEl');
-  if (titleEl) titleEl.textContent = T(storage ? 'enderChestTitle' : barrel ? 'barrelTitle' : partner ? 'largeChestTitle' : 'chestTitle');
+  if (titleEl) titleEl.textContent = title ?? T(storage ? 'enderChestTitle' : barrel ? 'barrelTitle' : partner ? 'largeChestTitle' : 'chestTitle');
   if (!storage && !barrel) showChestLid(x, y, z, blockId, partner); // 开盖动画（末影箱/木桶无盖——跳过，避免借用普通箱网格）
   releaseGameInput(false);
   panel.classList.add('open');
   _setMouseR(false); _setMouseL(false);
   for (const k in keys) keys[k] = false;
   redraw();
+  return true;
 }
 /** 第12波：打开末影箱（共享 27 格；无大箱合并 / 无开盖动画 / 破坏不掉内容）。 */
 export function openEnderChest(x: number, y: number, z: number) {

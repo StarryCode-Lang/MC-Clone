@@ -2051,6 +2051,59 @@ export const tileAvg: number[] = []; // average color per tile for particles
     return cl2([24, 26, 34], n + glow); // 深色笼内空腔
   });
 
+  /* —— R92 自然生态 / 霜冰 / 试炼密室（tiles [704, 714]，ATLAS_ROWS 88→90 扩容）——
+   * 六树种树叶：基色 + 叶隙暗点 + 叶脉亮线（程序化，不是官方资源包）；
+   * 霜冰：淡蓝冰面 + 细裂纹；试炼刷怪笼：铜框 + 暗腔 + 中心光核（激活态更亮）；
+   * 宝库：铜面 + 钥匙孔（开态中心发光）。 */
+  const leafPaint = (tile: number, base: readonly [number, number, number], accent: readonly [number, number, number]) =>
+    paintTile(tile, (x, y, R) => {
+      const n = (R() - 0.5) * 16;
+      const gap = hash2(x, y, tile * 7 + 1) < 0.17;
+      const vein = (x * 3 + y * 5) % 11 === 0;
+      if (gap) return cl2([base[0] * 0.55, base[1] * 0.6, base[2] * 0.55], n);
+      return cl2(vein ? accent : base, n);
+    });
+  leafPaint(704, [46, 82, 58], [70, 108, 74]);   // 云杉：深冷绿
+  leafPaint(705, [96, 132, 66], [126, 158, 86]); // 白桦：黄绿
+  leafPaint(706, [36, 110, 44], [58, 140, 60]);  // 丛林：浓绿
+  leafPaint(707, [104, 128, 52], [134, 152, 70]); // 金合欢：橄榄
+  leafPaint(708, [40, 72, 34], [62, 96, 48]);    // 深色橡木：暗绿
+  leafPaint(709, [52, 104, 62], [78, 132, 82]);  // 红树：青绿
+  paintTile(710, (x, y, R) => {
+    const n = (R() - 0.5) * 12;
+    const crack = hash2(x * 3 + y, y * 5 - x, 7101) < 0.09;
+    const edge = x === 0 || y === 0 || x === 15 || y === 15 ? 18 : 0;
+    return crack ? cl2([148, 190, 220], n - 16) : cl2([172, 212, 236], n + edge);
+  });
+  const trialPaint = (tile: number, core: readonly [number, number, number], coreGlow: number) =>
+    paintTile(tile, (x, y, R) => {
+      const n = (R() - 0.5) * 12;
+      const frame = x < 2 || y < 2 || x > 13 || y > 13;
+      if (frame) return cl2([132, 96, 62], n + (x === 2 || y === 2 ? 16 : 0)); // 铜框
+      const dx = x - 7.5, dy = y - 7.5;
+      const r = Math.sqrt(dx * dx + dy * dy);
+      if (r < 3.2) return cl2(core, n + coreGlow);
+      if (r < 4.2) return cl2([38, 40, 48], n);
+      return cl2([58, 60, 70], n + (hash2(x >> 1, y >> 1, tile) < 0.2 ? 8 : 0));
+    });
+  trialPaint(711, [86, 74, 52], 4);   // 关：暗核
+  trialPaint(712, [236, 168, 72], 26); // 激活：亮核
+  const vaultPaint = (tile: number, open: boolean) =>
+    paintTile(tile, (x, y, R) => {
+      const n = (R() - 0.5) * 12;
+      const frame = x < 2 || y < 2 || x > 13 || y > 13;
+      if (frame) return cl2([150, 104, 58], n + 10);
+      const keyhole = x >= 7 && x <= 8 && y >= 6 && y <= 10;
+      if (keyhole) return cl2([30, 26, 24], n);
+      if (open) {
+        const glow = Math.max(0, 1 - Math.abs(x - 7.5) / 6) * 26;
+        return cl2([96, 78, 52], n + glow);
+      }
+      return cl2([112, 88, 58], n + (hash2(x >> 1, y >> 1, tile * 3 + 1) < 0.15 ? 10 : 0));
+    });
+  vaultPaint(713, false);
+  vaultPaint(714, true);
+
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风

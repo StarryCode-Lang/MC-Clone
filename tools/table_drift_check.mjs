@@ -217,8 +217,8 @@ const emDelta = {};
 if (!opqSet) fail('delta_test OPAQUE_SET 解析失败（lb 依赖之）');
 else {
   const deltaOpqIds = opqSet[1].split(',').map(s => +s.trim()).filter(t => !Number.isNaN(t));
-  const btLb = new Set(BT.OPAQUE_IDS.filter(t => t !== BT.LEAVES));
-  const deltaLb = new Set(deltaOpqIds.filter(t => t !== BT.LEAVES)); // OPAQUE_SET.forEach(t => { if (t !== 5) lb[t] = 1 })
+  const btLb = new Set(BT.LIGHT_BLOCK_IDS); // R92：树叶族全部透光（衰减 1），不再是单一 LEAVES
+  const deltaLb = new Set(deltaOpqIds.filter(t => !BT.isLeavesBlock(t)));
   const onlyBt = [...btLb].filter(t => !deltaLb.has(t));
   const onlyDelta = [...deltaLb].filter(t => !btLb.has(t));
   if (onlyBt.length || onlyDelta.length) {
@@ -278,8 +278,8 @@ for (let t = 0; t < N; t++) {
     | (t === BT.CANDLE ? BT.FLAG_CANDLE : 0)
     | (BT.isRedstoneDetail(t) || t === BT.SNOW_LAYER || t === BT.BREWING_STAND || BT.isDoor(t) ? BT.FLAG_DETAIL : 0);
   if (BT.FLAGS[t] !== expected) { if (abiBad++ < 5) fail(`FLAGS[${t}]=${BT.FLAGS[t]} ≠ ${expected}`); }
-  const expectedLb = BT.OPAQUE_SET.has(t) && t !== BT.LEAVES ? 1 : 0;
-  const expectedLe = t === BT.LEAVES ? 1 : t === BT.WATER ? 2 : 0;
+  const expectedLb = BT.OPAQUE_SET.has(t) && !BT.isLeavesBlock(t) ? 1 : 0;
+  const expectedLe = BT.isLeavesBlock(t) ? 1 : t === BT.WATER ? 2 : 0; // R92：六树种树叶族同 LEAVES 衰减 1
   const expectedEm = BT.EMISSION_TABLE[t] || 0;
   if (BT.LB[t] !== expectedLb || BT.LE[t] !== expectedLe || BT.EM[t] !== expectedEm) {
     if (abiBad++ < 5) fail(`lighting table mismatch at ${t}`);

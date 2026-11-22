@@ -221,6 +221,26 @@ export function emitFlame(x: number, y: number, z: number) {
       0.26 + Math.random() * 0.2, i === 0 ? 0xffb44a : 0xffe0a0);
   }
 }
+/* —— R19 酿造完成粒子（官方 /w/Brewing_Stand：完成瞬间从台顶冒紫色/品红色微粒）——
+ * 复用 burstPool（容量 240，稳态零分配，不新增池 → particlePoolStats().allocated 保持 4）；
+ * 8 颗沿台顶一圈向外小幅抛散，重力乘数 0.45（burstPool 18 × 0.45 ≈ 8 格/秒²，下坠参与），
+ * 寿命 0.45~0.65s 短促消散。x/y/z = 台顶中心（调用方传方块坐标 + 0.5 / +0.9）。 */
+export const BREW_PARTICLE_COUNT = 8;
+/** 紫色 / 品红（官方外观近似；交替取色，契约断言色相） */
+export const BREW_PARTICLE_COLORS: readonly number[] = [0xb061d9, 0xd24fd2, 0x8e44c8];
+/** 重力乘数（>0 = 下坠；burstPool.gravity = 18） */
+export const BREW_PARTICLE_GRAVITY = 0.45;
+export function spawnBrewParticles(x: number, y: number, z: number): void {
+  for (let i = 0; i < BREW_PARTICLE_COUNT; i++) {
+    const a = (i / BREW_PARTICLE_COUNT) * Math.PI * 2;
+    const r = 0.12 + Math.random() * 0.28;
+    const sp = 0.35 + Math.random() * 0.45;
+    emitParticle(burstPool,
+      x + Math.cos(a) * r, y + Math.random() * 0.32, z + Math.sin(a) * r,
+      Math.cos(a) * sp, 0.9 + Math.random() * 0.7, Math.sin(a) * sp,
+      0.45 + Math.random() * 0.2, BREW_PARTICLE_COLORS[i % BREW_PARTICLE_COLORS.length], BREW_PARTICLE_GRAVITY);
+  }
+}
 /** 特效池总览（测试钩子）：粒子存活/容量、掉落物与箭矢的在场数及池内缓存数 */
 export function fxPoolStats() {
   return {
@@ -246,6 +266,7 @@ export function particleLifeProbe(name: 'burst' | 'eat' | 'bubble' | 'flame') {
     life: pool.life, maxLife: pool.maxLife,
     scale: pool.scale, base: pool.base, col: pool.col,
     vel: pool.vel, gravMul: pool.gravMul, // R71：速度与重力乘数视图（重力积分契约用）
+    pos: pool.pos, // R19：发射位置视图（酿造完成粒子等定点喷射契约用）
     cursor: pool.cursor, poolGravity: pool.gravity,
     hasScaleAttr: !!pool.geo.attributes.aScale,
     sizeFloor: PARTICLE_SIZE_FLOOR, fadeFloor: PARTICLE_FADE_FLOOR,

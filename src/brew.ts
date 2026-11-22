@@ -25,9 +25,9 @@ import { iconFor } from './creative';
 import { keys, player } from './player';
 import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { markSaveDirty, serializeBrews, deserializeBrews } from './savedata';
-import { sndClick } from './audio';
+import { sndBrewDone, sndClick } from './audio';
 import { drawStack, makeCell, mergeInto } from './chest';
-import { spawnDrop } from './fx';
+import { spawnBrewParticles, spawnDrop } from './fx';
 import type { BrewSave, ItemStack } from './types';
 
 export {
@@ -79,7 +79,7 @@ export function dropBrewContents(x: number, y: number, z: number) {
 /** 推进所有酿造台。返回是否有可见状态变化（供面板重绘）；只有离散事件（取燃料/出瓶/中断）才标记存档脏。 */
 export function updateBrews(dt: number): boolean {
   let changed = false, dirty = false;
-  for (const st of brewState.values()) {
+  for (const [bk, st] of brewState) {
     const active = brewActiveSlotsOf(st);
     if (active.length === 0) {
       if (st.prog !== 0) { st.prog = 0; changed = true; dirty = true; }
@@ -117,6 +117,14 @@ export function updateBrews(dt: number): boolean {
       }
       st.uses = Math.max(0, st.uses - 1);
       dirty = true;
+      // R19 酿造完成反馈（官方 Brewing_Stand）：台顶紫色粒子上冒 + 短促上扬双音。
+      // 坐标从状态 Map 的键解析（方块坐标）；无音频设备 / 无渲染时两条路径各自静默降级。
+      const parts = bk.split(',');
+      const bx = +parts[0], by = +parts[1], bz = +parts[2];
+      if (Number.isFinite(bx) && Number.isFinite(by) && Number.isFinite(bz)) {
+        sndBrewDone({ x: bx + 0.5, y: by + 1, z: bz + 0.5 });
+        spawnBrewParticles(bx + 0.5, by + 0.9, bz + 0.5);
+      }
     }
   }
   if (dirty) markSaveDirty();

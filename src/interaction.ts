@@ -8,6 +8,11 @@ import { ENCH_SWEEPING, ENCH_RIPTIDE, isMeleeCrit, MELEE_CRIT_MULTIPLIER, spearC
 import { wonderCompassTarget } from './wonder_r28_compass';
 import { altarCenter, altarBeaconPos } from './wonder_r32_altar';
 import { BEACON_BLOCK, CONDUIT } from './blocks';
+import { beaconBuffAt } from './wonder_r35_beacon';
+import { openBeaconUI } from './beacon_ui';
+import { tryUseLlama } from './llama_inventory';
+import { tryOpenVault } from './trial_chamber';
+import { IT_TRIAL_KEY, isVaultBlock } from './blocks';
 // R85（第7波）农业作物与食物合成链
 import {
   IT_CAKE, CAKE_BLOCK_BASE, CAKE_SLICES, isCakeBlock, cakeBitesOf, cakeBlockOf,
@@ -1624,7 +1629,12 @@ export function updateInteraction(dt: number) {
         }
       }
       // 铁锭修复铁傀儡（官方 Iron Golem：每个铁锭 +25 HP；满血不消耗）
-      if (mobT?.type === 'irongolem' && feedStack?.type === IT_IRON_INGOT) {
+      // R92 羊驼储物：手持箱子装箱 / 已装箱空手或潜行打开容器（地毯交给既有骑乘分支）
+      if (mobT?.type === 'llama' && tryUseLlama(mobT, held, !!(keys.ShiftLeft || keys.ShiftRight))) {
+        if (held && held.type === CHEST && !creative) { consumeSlot(held); updateHotbar(); updateHeld(); }
+        placeTimer = 0.35;
+      }
+      else if (mobT?.type === 'irongolem' && feedStack?.type === IT_IRON_INGOT) {
         if (repairGolem(mobT)) {
           consumeSlot(feedStack);
           spawnParticles(mobT.pos.x + 0.5, mobT.pos.y + 1.2, mobT.pos.z + 0.5, 21); // 矮草绿碎屑近似铁屑
@@ -2209,7 +2219,22 @@ export function updateInteraction(dt: number) {
         showToast('凋灵已苏醒！');
         playTone(80, 1.2, 'sawtooth', 0.3, 40);
         placeTimer = 1.0;
-      }      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ENCHANTING_TABLE) { openEnchanting(target.x, target.y, target.z); placeTimer = 0.35; } // 右键附魔台：开附魔界面
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isVaultBlock(target.b) && held?.type === IT_TRIAL_KEY) {
+        // R92：试炼钥匙开宝库（一次性，方块切 VAULT_OPEN + 喷战利品）
+        if (tryOpenVault(target.x, target.y, target.z, IT_TRIAL_KEY)) {
+          if (!creative) { consumeSlot(held); updateHotbar(); updateHeld(); }
+          showToast('宝库已开启');
+          placeTimer = 0.6;
+        } else { showToast('这座宝库已经开启过了'); placeTimer = 0.4; }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === BEACON_BLOCK) {
+        // R92：右键信标打开增益选择（5 选 1；等级 3+ 双选）。tier 用「以信标自身为查询点」的基座解析。
+        const bf = beaconBuffAt({ x: target.x, y: target.y, z: target.z }, [{ x: target.x, y: target.y, z: target.z }], getBlock);
+        if (bf) { openBeaconUI(target.x, target.y, target.z, bf.level); placeTimer = 0.35; }
+        else { showToast('信标需要完整基座（3×3 起）'); placeTimer = 0.4; }
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ENCHANTING_TABLE) { openEnchanting(target.x, target.y, target.z); placeTimer = 0.35; } // 右键附魔台：开附魔界面
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ANVIL) { openAnvil(target.x, target.y, target.z); placeTimer = 0.35; } // 右键铁砧：开铁砧界面（合并附魔 / 修复耐久）
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isSmithingBlock(target.b)) { openSmithing(target.x, target.y, target.z); placeTimer = 0.35; } // R51 右键锻造台：三槽升级链（钻石装备 + 下界合金锭）
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === GRINDSTONE) { openGrindstone(target.x, target.y, target.z); placeTimer = 0.35; } // 右键砂轮：开砂轮界面（祛魔返经验）

@@ -201,6 +201,29 @@ export function sndDoorAt(open: boolean, x: number, y: number, z: number, v = 1)
   if (spatialGain(x, y, z) <= 0.002) return;
   sndDoor(open, v, [x, y, z]);
 }
+/* —— R19 酿造完成反馈（官方 /w/Brewing_Stand：block.brewing_stand.brew 完成瞬间）——
+ * 短促上扬双音（纯五度起、八度收，总时长 ~0.18s）+ 轻微气泡嘶声。
+ * at 给酿造台坐标时按 sndChestAt/sndDoorAt 口径走 PannerNode：16 格内摆位、16 格外静默；
+ * 无音频设备时 playTone/playNoise 内部 catch 静默降级。
+ * 接线点：src/brew.ts updateBrews 的「一次酿造完成」结算分支（本文件已接线）。 */
+export function sndBrewDone(at?: { x: number; y: number; z: number }): void {
+  let pos: readonly number[] | undefined;
+  if (at) {
+    if (spatialGain(at.x, at.y, at.z) <= 0.002) return;
+    pos = [at.x, at.y, at.z];
+  }
+  playTone(659.25, 0.18, 'sine', 0.055, 987.77, pos);
+  playTone(987.77, 0.16, 'triangle', 0.035, 1318.51, pos);
+  playNoise(0.14, 'bandpass', 900, 0.045, 1.2, 1800, pos);
+}
+/** R19 信标激活（官方 block.beacon.activate 近似：低频起音 + 上扬八度）。
+ *  只提供函数、不做接线——信标集成方（wonder_r35_beacon）激活成功处调用即可；
+ *  at 可选，坐标化时按 sndChestAt 同口径 PannerNode 摆位。 */
+export function sndBeaconActivate(v = 1, at?: { x: number; y: number; z: number }): void {
+  const pos = at ? [at.x, at.y, at.z] as const : undefined;
+  playTone(392, 0.35, 'sine', 0.08 * v, 587.33, pos);
+  playTone(587.33, 0.5, 'triangle', 0.05 * v, 783.99, pos);
+}
 /* —— R71 维度环境音（官方 ambient.nether 低频轰鸣 / ambient.end 虚空回响近似）——
  * 按会话维度切换环境音层：维度切换是 location.href 整页跳转，AudioContext 随页面销毁重建，
  * 会话内维度恒定 → startAmbient 启动时按 NETHER_WORLD/END_WORLD 分支即「切换」语义。

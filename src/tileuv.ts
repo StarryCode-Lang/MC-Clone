@@ -9,7 +9,7 @@
 
 export const TILE_PAD = 0.0006;
 export const ATLAS_COLS = 8;
-export const ATLAS_ROWS = 88; // 第0波：8×44→8×88（704 槽，18 波总容量；mesher.rs ATLAS_ROWS 同步） // R39 180 条目族 8×44 // D613 红石 V 8×24 // D537 8×23 // D434-453 红石 III 8×20→8×22；tileuv 单点定义
+export const ATLAS_ROWS = 90; // R92：8×88→8×90（720 槽；704 已用满，本轮占 [704, 714]，余 715-719 空闲）。mesher.rs ATLAS_ROWS 同步；六处同步点见 atlas_capacity 契约 // 第0波：8×44→8×88（704 槽，18 波总容量） // R39 180 条目族 8×44 // D613 红石 V 8×24 // D537 8×23 // D434-453 红石 III 8×20→8×22；tileuv 单点定义
 export const ATLAS_W = ATLAS_COLS * 128;
 export const ATLAS_H = ATLAS_ROWS * 128;
 

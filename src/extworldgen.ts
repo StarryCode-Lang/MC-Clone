@@ -33,7 +33,10 @@ import {
   // 第16波：群系装饰 / 细雪 / 试炼刷怪笼
   BAMBOO, TALL_GRASS, DANDELION, POPPY, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY,
   GRASS, GRASS_JUNGLE, DIRT, SNOW, SAND, RED_SAND, LEAVES, POWDER_SNOW, SPAWNER, SPAWNER_SKELETON, SPAWNER_SPIDER, isExtGridBlock,
+  LEAVES_SPRUCE, LEAVES_ACACIA, // W19 树种升级：针叶林云杉冠 / 热带草原金合欢冠
 } from './blocks';
+import { stampEcology } from './wave19_ecology';
+import { stampTrialSite } from './trial_site';
 import { woodId } from './blocktables';
 import { heightAt, netherBiomeAt, dungeonCenter, mineshaftCenter, strongholdCenter, fortressCenter, bastionCenter, netherFossilSite, ruinedPortalCenter,
   cherryZone, overworldBiomeAt, trialChamberCenter } from './worldgen';
@@ -658,6 +661,8 @@ export function stampWorldgenExt(c: Chunk): void {
   // 樱花树（D537）：列扫描（树冠跨块 → ±3 列裕量；树干占 1 列）
   stampCherryTrees(c);
   stampBiomeDecor(c); // 第16波：子群系植被/细雪/恶地红沙（自然世界限定）
+  stampEcology(c); // 第19波：自然生态补全（树种升级/蘑菇岛/灰化土/滴水石/海带·可可·发光藤）
+  stampTrialSite(c); // 第19波：试炼密室大厅中央试炼刷怪笼 + 宝库房间宝库（u16 数据区幂等直写）
   // R29 残骸矿脉：96 格区域分组（6 区块/组），±1 邻域（矿脉蛇形 ≤5 块，间隔足够）
   for (let rx = Math.floor((cx * 16) / 96) - 1; rx <= Math.floor((cx * 16) / 96) + 1; rx++) {
     for (let rz = Math.floor((cz * 16) / 96) - 1; rz <= Math.floor((cz * 16) / 96) + 1; rz++) {
@@ -694,6 +699,10 @@ function putWorldBlock(c: Chunk, x: number, y: number, z: number, t: number, onl
 /** 树冠只落空气（不覆盖已盖章结构/玩家方块）。 */
 function putLeaf(c: Chunk, x: number, y: number, z: number): void {
   if (chunkBlockAt(c, x, y, z) === AIR) putWorldBlock(c, x, y, z, LEAVES);
+}
+/** W19：指定叶型的树冠（只落空气；新树叶均为 EXT_GRID 整格 → 数据区主通道）。 */
+function putLeafOf(c: Chunk, x: number, y: number, z: number, leaf: number): void {
+  if (chunkBlockAt(c, x, y, z) === AIR) putWorldBlock(c, x, y, z, leaf);
 }
 /** 探针统计（tools/gen_cost_probe.mjs）：stampBiomeDecor 的累计耗时与调用数。
  *  仅计时，不参与生成决策 —— 生成输出与此前逐块一致。 */
@@ -747,14 +756,15 @@ function stampBiomeDecor(c: Chunk): void {
       if (above !== AIR) continue;
       if (bio === 'savanna' && surf === GRASS) {
         const th = 4 + (hash2(x, z, SEED ^ 0xb1a4) * 3 | 0);
-        const log = woodId(3, 0), planks = woodId(3, 2);
+        const log = woodId(3, 0);
         for (let dy = 1; dy <= th; dy++) putWorldBlock(c, x, h + dy, z, log);
+        // W19：冠层改用金合欢叶（此前橡木 LEAVES + 木板芯的近似已退役）
         for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
           if (Math.abs(dx) + Math.abs(dz) > 3) continue;
-          putLeaf(c, x + dx, h + th, z + dz);
-          if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) putWorldBlock(c, x + dx, h + th, z + dz, planks, true);
+          putLeafOf(c, x + dx, h + th, z + dz, LEAVES_ACACIA);
+          if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) putLeafOf(c, x + dx, h + th, z + dz, LEAVES_ACACIA);
         }
-        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) putLeaf(c, x + dx, h + th + 1, z + dz);
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) putLeafOf(c, x + dx, h + th + 1, z + dz, LEAVES_ACACIA);
       } else if ((bio === 'taiga' || bio === 'snow') && (surf === GRASS || surf === SNOW)) {
         const th = 6 + (hash2(x, z, SEED ^ 0xb1a6) * 4 | 0);
         const log = woodId(0, 0);
@@ -765,10 +775,10 @@ function stampBiomeDecor(c: Chunk): void {
           for (let dx = -rad; dx <= rad; dx++) for (let dz = -rad; dz <= rad; dz++) {
             if (Math.abs(dx) + Math.abs(dz) > rad + 1) continue;
             if (dx === 0 && dz === 0) continue;
-            putLeaf(c, x + dx, ly, z + dz);
+            putLeafOf(c, x + dx, ly, z + dz, LEAVES_SPRUCE);
           }
         }
-        putLeaf(c, x, h + th + 1, z);
+        putLeafOf(c, x, h + th + 1, z, LEAVES_SPRUCE);
       } else if (bio === 'bamboo_jungle' && surf === GRASS_JUNGLE) {
         const n = 2 + (hash2(x, z, SEED ^ 0xb1a8) * 3 | 0);
         for (let dy = 1; dy <= n; dy++) putWorldBlock(c, x, h + dy, z, BAMBOO);

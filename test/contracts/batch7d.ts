@@ -65,7 +65,7 @@ const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FA
 M.setWorldGenContext(1337, false);
 
 /* 1. 版本 */
-ok(M.WORLDGEN_VERSION === 38, 'WORLDGEN_VERSION at 38（第16波探索结构/群系装饰；前序 34→37 顺延）');
+ok(M.WORLDGEN_VERSION === 39, 'WORLDGEN_VERSION at 39（第16波探索结构/群系装饰；前序 34→37 顺延）');
 
 /* 2. dungeonCenter 确定性 */
 {

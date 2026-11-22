@@ -6,23 +6,29 @@
 ## 一、总数
 
 - 扫描范围：src / test / tools 全部 .ts/.mjs/.js；声明来源：`src/**/*.ts`。
-- 导出总数：**4140**（167 个文件）。
-- 外部引用为 0 的导出：**373**（动态钩子 10 + 仅自用 355 + 真死 8）。
-- 另有 **406** 个导出只有 test/tools 引用（src 内无引用，external > 0）。
-- 清单 2.3 记「零引用导出 95 个」，其扫描口径未留记录，本工具无法复现该数字（本口径得 373）；
+- 导出总数：**4232**（174 个文件）。
+- 外部引用为 0 的导出：**383**（动态钩子 10 + 仅自用 362 + 真死 11）。
+- 另有 **436** 个导出只有 test/tools 引用（src 内无引用，external > 0）。
+- 清单 2.3 记「零引用导出 95 个」，其扫描口径未留记录，本工具无法复现该数字（本口径得 383）；
   分类明细见下，如需对账请以本文件为准并说明口径差异。
 
 | 分类 | 数量 | 含义 |
 |---|---:|---|
-| 其他 src 使用 | 3361 | `used` |
-| 仅契约/工具使用 | 406 | `contract-only` |
+| 其他 src 使用 | 3413 | `used` |
+| 仅契约/工具使用 | 436 | `contract-only` |
 | 动态钩子（globalThis） | 10 | `dynamic-hook` |
-| 仅声明文件自用 | 355 | `self-only` |
-| 零引用（疑似死代码） | 8 | `dead` |
+| 仅声明文件自用 | 362 | `self-only` |
+| 零引用（疑似死代码） | 11 | `dead` |
 
 ## 二、疑似真死代码（外部 0 + 自身文件 0）
 
-共 8 项。可直接删除；本轮按任务要求不删。
+共 11 项。可直接删除；本轮按任务要求不删。
+
+### `src/blocktables.ts`
+
+| file:line | 名称 | 类型 | 外部引用 | self | 备注 |
+|---|---|---|---:|---:|---|
+| `src/blocktables.ts:2170` | `LIGHT_EXTRA_ID` | const | 0 | 0 | 无任何引用 |
 
 ### `src/config.ts`
 
@@ -34,7 +40,7 @@
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/enchanting.ts:222` | `isEnchantingTable` | function | 0 | 0 | 无任何引用 |
+| `src/enchanting.ts:230` | `isEnchantingTable` | function | 0 | 0 | 无任何引用 |
 
 ### `src/redstone_ext.ts`
 
@@ -42,6 +48,13 @@
 |---|---|---|---:|---:|---|
 | `src/redstone_ext.ts:1250` | `decoBatchDisposeChunk` | function | 0 | 0 | 无任何引用 |
 | `src/redstone_ext.ts:1260` | `decoBatchState` | function | 0 | 0 | 无任何引用 |
+
+### `src/spawner_registry.ts`
+
+| file:line | 名称 | 类型 | 外部引用 | self | 备注 |
+|---|---|---|---:|---:|---|
+| `src/spawner_registry.ts:112` | `trialSpawnerCount` | function | 0 | 0 | 无任何引用 |
+| `src/spawner_registry.ts:114` | `resetTrialRegistry` | function | 0 | 0 | 无任何引用 |
 
 ### `src/tripwire.ts`
 
@@ -59,7 +72,7 @@
 
 ## 三、仅声明文件自用（外部 0，自身文件有引用）
 
-共 355 项。不是死代码，但可降级为非导出符号（`export` 可去掉），降低公开面。
+共 362 项。不是死代码，但可降级为非导出符号（`export` 可去掉），降低公开面。
 
 ### `src/advancements.ts`
 
@@ -111,11 +124,17 @@
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/audio.ts:211` | `DimensionAmbientKind` | type | 0 | 1 |  |
-| `src/audio.ts:216` | `DimensionAmbientVoice` | type | 0 | 2 |  |
-| `src/audio.ts:306` | `GhastVoice` | type | 0 | 2 |  |
-| `src/audio.ts:504` | `THUNDER_ECHO_NEAR` | const | 0 | 3 |  |
-| `src/audio.ts:505` | `THUNDER_ECHO_FAR` | const | 0 | 2 |  |
+| `src/audio.ts:234` | `DimensionAmbientKind` | type | 0 | 1 |  |
+| `src/audio.ts:239` | `DimensionAmbientVoice` | type | 0 | 2 |  |
+| `src/audio.ts:329` | `GhastVoice` | type | 0 | 2 |  |
+| `src/audio.ts:527` | `THUNDER_ECHO_NEAR` | const | 0 | 3 |  |
+| `src/audio.ts:528` | `THUNDER_ECHO_FAR` | const | 0 | 2 |  |
+
+### `src/beacon_ui.ts`
+
+| file:line | 名称 | 类型 | 外部引用 | self | 备注 |
+|---|---|---|---:|---:|---|
+| `src/beacon_ui.ts:16` | `BeaconUIState` | type | 0 | 1 |  |
 
 ### `src/bench.ts`
 
@@ -127,29 +146,27 @@
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/blocks.ts:415` | `IT_TIPPED_HEAL` | const | 0 | 1 |  |
-| `src/blocks.ts:416` | `IT_TIPPED_SPEED_EXT` | const | 0 | 1 |  |
-| `src/blocks.ts:417` | `IT_TIPPED_HEAL_II` | const | 0 | 1 |  |
-| `src/blocks.ts:526` | `SpawnEggDef` | type | 0 | 2 |  |
-| `src/blocks.ts:692` | `LINGER_EXTRA_BASE` | const | 0 | 2 |  |
-| `src/blocks.ts:888` | `FoodEffect` | type | 0 | 3 |  |
-| `src/blocks.ts:889` | `BlockDefinition` | type | 0 | 1 |  |
-| `src/blocks.ts:1467` | `EXTRA_LINGER_SPLASH` | const | 0 | 1 |  |
-| `src/blocks.ts:2091` | `R82_WOOL_TILE_OF` | const | 0 | 2 |  |
-| `src/blocks.ts:2520` | `PLANT_SET` | const | 0 | 1 |  |
-| `src/blocks.ts:2624` | `WOOL_BLOCK_IDS` | const | 0 | 1 |  |
+| `src/blocks.ts:423` | `IT_TIPPED_HEAL` | const | 0 | 1 |  |
+| `src/blocks.ts:424` | `IT_TIPPED_SPEED_EXT` | const | 0 | 1 |  |
+| `src/blocks.ts:425` | `IT_TIPPED_HEAL_II` | const | 0 | 1 |  |
+| `src/blocks.ts:537` | `SpawnEggDef` | type | 0 | 2 |  |
+| `src/blocks.ts:703` | `LINGER_EXTRA_BASE` | const | 0 | 2 |  |
+| `src/blocks.ts:899` | `FoodEffect` | type | 0 | 3 |  |
+| `src/blocks.ts:900` | `BlockDefinition` | type | 0 | 1 |  |
+| `src/blocks.ts:1479` | `EXTRA_LINGER_SPLASH` | const | 0 | 1 |  |
+| `src/blocks.ts:2119` | `R82_WOOL_TILE_OF` | const | 0 | 2 |  |
+| `src/blocks.ts:2548` | `PLANT_SET` | const | 0 | 1 |  |
+| `src/blocks.ts:2652` | `WOOL_BLOCK_IDS` | const | 0 | 1 |  |
 
 ### `src/blocktables.ts`
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/blocktables.ts:447` | `STAIRS_TERRACOTTA_IDS` | const | 0 | 2 |  |
-| `src/blocktables.ts:451` | `SLAB_TERRACOTTA_IDS` | const | 0 | 4 |  |
-| `src/blocktables.ts:455` | `WALL_TERRACOTTA_IDS` | const | 0 | 2 |  |
-| `src/blocktables.ts:706` | `PATHABLE_SET` | const | 0 | 1 |  |
-| `src/blocktables.ts:723` | `WOOD_TRIAD_BASE` | const | 0 | 4 |  |
-| `src/blocktables.ts:2136` | `LIGHT_BLOCK_IDS` | const | 0 | 1 |  |
-| `src/blocktables.ts:2138` | `LIGHT_EXTRA_ID` | const | 0 | 1 |  |
+| `src/blocktables.ts:474` | `STAIRS_TERRACOTTA_IDS` | const | 0 | 2 |  |
+| `src/blocktables.ts:478` | `SLAB_TERRACOTTA_IDS` | const | 0 | 4 |  |
+| `src/blocktables.ts:482` | `WALL_TERRACOTTA_IDS` | const | 0 | 2 |  |
+| `src/blocktables.ts:733` | `PATHABLE_SET` | const | 0 | 1 |  |
+| `src/blocktables.ts:750` | `WOOD_TRIAD_BASE` | const | 0 | 4 |  |
 
 ### `src/brew_rules.ts`
 
@@ -270,7 +287,7 @@
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/enchanting.ts:77` | `bookshelfCount` | function | 0 | 1 |  |
+| `src/enchanting.ts:79` | `bookshelfCount` | function | 0 | 1 |  |
 
 ### `src/enchants.ts`
 
@@ -310,18 +327,18 @@
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/entities.ts:33` | `releaseVillagerStation` | function | 0 | 1 |  |
-| `src/entities.ts:421` | `NaturalSpawnRule` | type | 0 | 7 |  |
-| `src/entities.ts:481` | `NATURAL_SPAWN_RULES` | const | 0 | 4 |  |
-| `src/entities.ts:744` | `END_SPAWN_TABLE` | const | 0 | 3 |  |
-| `src/entities.ts:745` | `endSpawnPick` | function | 0 | 2 |  |
-| `src/entities.ts:905` | `SheepDyeResult` | type | 0 | 2 |  |
-| `src/entities.ts:1133` | `TameResult` | type | 0 | 3 |  |
-| `src/entities.ts:1161` | `RideTameResult` | type | 0 | 1 |  |
-| `src/entities.ts:1505` | `applyGolemCracks` | function | 0 | 2 |  |
-| `src/entities.ts:1705` | `buildEndExitPool` | function | 0 | 2 |  |
-| `src/entities.ts:3947` | `hiveAddHoney` | function | 0 | 1 |  |
-| `src/entities.ts:3961` | `noteHiveCell` | function | 0 | 1 |  |
+| `src/entities.ts:34` | `releaseVillagerStation` | function | 0 | 1 |  |
+| `src/entities.ts:424` | `NaturalSpawnRule` | type | 0 | 7 |  |
+| `src/entities.ts:484` | `NATURAL_SPAWN_RULES` | const | 0 | 4 |  |
+| `src/entities.ts:747` | `END_SPAWN_TABLE` | const | 0 | 3 |  |
+| `src/entities.ts:748` | `endSpawnPick` | function | 0 | 2 |  |
+| `src/entities.ts:908` | `SheepDyeResult` | type | 0 | 2 |  |
+| `src/entities.ts:1136` | `TameResult` | type | 0 | 3 |  |
+| `src/entities.ts:1164` | `RideTameResult` | type | 0 | 1 |  |
+| `src/entities.ts:1508` | `applyGolemCracks` | function | 0 | 2 |  |
+| `src/entities.ts:1708` | `buildEndExitPool` | function | 0 | 2 |  |
+| `src/entities.ts:3950` | `hiveAddHoney` | function | 0 | 1 |  |
+| `src/entities.ts:3964` | `noteHiveCell` | function | 0 | 1 |  |
 
 ### `src/exhaustion_rules.ts`
 
@@ -388,11 +405,17 @@
 | `src/frames.ts:100` | `refreshFrameSprite` | function | 0 | 3 |  |
 | `src/frames.ts:171` | `restoreFrameRot` | function | 0 | 1 |  |
 
+### `src/frosted_ice.ts`
+
+| file:line | 名称 | 类型 | 外部引用 | self | 备注 |
+|---|---|---|---:|---:|---|
+| `src/frosted_ice.ts:14` | `FROSTED_ICE_MELT_SECONDS` | const | 0 | 1 |  |
+
 ### `src/fx.ts`
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/fx.ts:562` | `applyDeathEffect` | function | 0 | 1 |  |
+| `src/fx.ts:583` | `applyDeathEffect` | function | 0 | 1 |  |
 
 ### `src/geology_registry.ts`
 
@@ -440,7 +463,6 @@
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
 | `src/hopper.ts:26` | `HopperState` | type | 0 | 4 |  |
-| `src/hopper.ts:27` | `hopperState` | const | 0 | 14 |  |
 | `src/hopper.ts:41` | `ensureHopper` | function | 0 | 2 |  |
 
 ### `src/horizon.ts`
@@ -460,9 +482,9 @@
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/interaction.ts:197` | `mineProgress` | const | 0 | 12 |  |
-| `src/interaction.ts:199` | `rodCast` | const | 0 | 7 |  |
-| `src/interaction.ts:2549` | `fireHeldCrossbow` | function | 0 | 1 |  |
+| `src/interaction.ts:202` | `mineProgress` | const | 0 | 12 |  |
+| `src/interaction.ts:204` | `rodCast` | const | 0 | 7 |  |
+| `src/interaction.ts:2574` | `fireHeldCrossbow` | function | 0 | 1 |  |
 
 ### `src/inventory.ts`
 
@@ -691,6 +713,7 @@
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
 | `src/spawner_registry.ts:12` | `SpawnerCell` | type | 0 | 3 |  |
+| `src/spawner_registry.ts:82` | `TrialSite` | type | 0 | 3 |  |
 
 ### `src/spawner.ts`
 
@@ -762,6 +785,14 @@
 | `src/trading.ts:62` | `villagerXpOf` | function | 0 | 7 |  |
 | `src/trading.ts:66` | `addVillagerXp` | function | 0 | 1 |  |
 | `src/trading.ts:103` | `TradeStateSave` | type | 0 | 1 |  |
+
+### `src/trial_chamber.ts`
+
+| file:line | 名称 | 类型 | 外部引用 | self | 备注 |
+|---|---|---|---:|---:|---|
+| `src/trial_chamber.ts:29` | `TRIAL_WAVE_TIMEOUT` | const | 0 | 1 |  |
+| `src/trial_chamber.ts:32` | `TRIAL_CELL_BUDGET` | const | 0 | 1 |  |
+| `src/trial_chamber.ts:65` | `TrialDropSink` | type | 0 | 3 |  |
 
 ### `src/tripwire_rules.ts`
 
@@ -857,6 +888,15 @@
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
 | `src/wonder_r34_wither.ts:27` | `WitherPhase` | type | 0 | 3 |  |
+
+### `src/wonder_r35_beacon.ts`
+
+| file:line | 名称 | 类型 | 外部引用 | self | 备注 |
+|---|---|---|---:|---:|---|
+| `src/wonder_r35_beacon.ts:135` | `BeaconPower` | type | 0 | 1 |  |
+| `src/wonder_r35_beacon.ts:147` | `BEACON_POWER_SECONDS` | const | 0 | 2 |  |
+| `src/wonder_r35_beacon.ts:231` | `BEACON_BEAM_OPACITY_BASE` | const | 0 | 1 |  |
+| `src/wonder_r35_beacon.ts:232` | `BEACON_BEAM_OPACITY_SWING` | const | 0 | 1 |  |
 
 ### `src/wonder_r37_survey.ts`
 
@@ -984,8 +1024,8 @@
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/brew.ts:127` | `serializeBrewMap` | function | 0 | 1 | globalThis.__brewSerializer |
-| `src/brew.ts:128` | `restoreBrews` | function | 0 | 1 | globalThis.__brewRestorer |
+| `src/brew.ts:135` | `serializeBrewMap` | function | 0 | 1 | globalThis.__brewSerializer |
+| `src/brew.ts:136` | `restoreBrews` | function | 0 | 1 | globalThis.__brewRestorer |
 
 ### `src/furnace.ts`
 
@@ -1017,7 +1057,7 @@
 
 ## 五、仅契约 / 工具使用（其他 src 无引用）
 
-共 406 项。保留：`test/contracts/*` 与 `tools/*` 依赖；删前需同步契约。
+共 436 项。保留：`test/contracts/*` 与 `tools/*` 依赖；删前需同步契约。
 
 ### `src/achievements.ts`
 
@@ -1077,23 +1117,31 @@
 |---|---|---|---:|---:|---|
 | `src/audio.ts:181` | `sndDoor` | function | 6 | 6 |  |
 | `src/audio.ts:187` | `sndHarvest` | function | 8 | 2 |  |
-| `src/audio.ts:195` | `sndChestAt` | function | 8 | 4 |  |
-| `src/audio.ts:200` | `sndDoorAt` | function | 7 | 0 |  |
-| `src/audio.ts:213` | `dimensionAmbientKind` | function | 9 | 1 |  |
-| `src/audio.ts:222` | `DIMENSION_AMBIENT_VOICES` | const | 4 | 1 |  |
-| `src/audio.ts:227` | `dimensionAmbientVoice` | function | 4 | 2 |  |
-| `src/audio.ts:314` | `GHAST_VOICE` | const | 1 | 1 |  |
-| `src/audio.ts:364` | `PATROL_HORN_RANGE` | const | 5 | 2 |  |
-| `src/audio.ts:366` | `patrolHornGain` | function | 9 | 1 |  |
-| `src/audio.ts:386` | `EXPLOSION_RANGE` | const | 4 | 3 |  |
-| `src/audio.ts:388` | `explosionGain` | function | 6 | 2 |  |
-| `src/audio.ts:394` | `sndExplosionAt` | function | 5 | 1 |  |
-| `src/audio.ts:431` | `playsoundNames` | function | 6 | 1 |  |
-| `src/audio.ts:476` | `INDOOR_RAIN_GAIN` | const | 2 | 1 |  |
-| `src/audio.ts:477` | `rainIndoorGain` | function | 3 | 1 |  |
-| `src/audio.ts:503` | `SOUND_SPEED` | const | 2 | 1 |  |
-| `src/audio.ts:507` | `thunderDelay` | function | 14 | 2 |  |
-| `src/audio.ts:511` | `thunderEchoGain` | function | 8 | 2 |  |
+| `src/audio.ts:195` | `sndChestAt` | function | 9 | 6 |  |
+| `src/audio.ts:200` | `sndDoorAt` | function | 7 | 1 |  |
+| `src/audio.ts:222` | `sndBeaconActivate` | function | 8 | 0 |  |
+| `src/audio.ts:236` | `dimensionAmbientKind` | function | 9 | 1 |  |
+| `src/audio.ts:245` | `DIMENSION_AMBIENT_VOICES` | const | 4 | 1 |  |
+| `src/audio.ts:250` | `dimensionAmbientVoice` | function | 4 | 2 |  |
+| `src/audio.ts:337` | `GHAST_VOICE` | const | 1 | 1 |  |
+| `src/audio.ts:387` | `PATROL_HORN_RANGE` | const | 5 | 2 |  |
+| `src/audio.ts:389` | `patrolHornGain` | function | 9 | 1 |  |
+| `src/audio.ts:409` | `EXPLOSION_RANGE` | const | 4 | 3 |  |
+| `src/audio.ts:411` | `explosionGain` | function | 6 | 2 |  |
+| `src/audio.ts:417` | `sndExplosionAt` | function | 5 | 1 |  |
+| `src/audio.ts:454` | `playsoundNames` | function | 6 | 1 |  |
+| `src/audio.ts:499` | `INDOOR_RAIN_GAIN` | const | 2 | 1 |  |
+| `src/audio.ts:500` | `rainIndoorGain` | function | 3 | 1 |  |
+| `src/audio.ts:526` | `SOUND_SPEED` | const | 2 | 1 |  |
+| `src/audio.ts:530` | `thunderDelay` | function | 14 | 2 |  |
+| `src/audio.ts:534` | `thunderEchoGain` | function | 8 | 2 |  |
+
+### `src/beacon_ui.ts`
+
+| file:line | 名称 | 类型 | 外部引用 | self | 备注 |
+|---|---|---|---:|---:|---|
+| `src/beacon_ui.ts:43` | `beaconUIState` | function | 11 | 0 |  |
+| `src/beacon_ui.ts:48` | `closeBeaconUI` | function | 4 | 3 |  |
 
 ### `src/bench.ts`
 
@@ -1108,27 +1156,28 @@
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/blocks.ts:601` | `SPAWN_EGG_EXTRA` | const | 2 | 4 |  |
-| `src/blocks.ts:625` | `SPAWN_EGG_OF_MOB` | const | 11 | 0 |  |
-| `src/blocks.ts:2616` | `WOOL_OF_DYE` | const | 3 | 0 |  |
+| `src/blocks.ts:612` | `SPAWN_EGG_EXTRA` | const | 2 | 4 |  |
+| `src/blocks.ts:636` | `SPAWN_EGG_OF_MOB` | const | 11 | 0 |  |
+| `src/blocks.ts:2644` | `WOOL_OF_DYE` | const | 3 | 0 |  |
 
 ### `src/blocktables.ts`
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/blocktables.ts:474` | `ANDESITE_SHAPE_IDS` | const | 1 | 1 |  |
-| `src/blocktables.ts:476` | `DIORITE_SHAPE_IDS` | const | 1 | 1 |  |
-| `src/blocktables.ts:478` | `GRANITE_SHAPE_IDS` | const | 1 | 1 |  |
-| `src/blocktables.ts:494` | `TILE_SHAPE_IDS` | const | 1 | 1 |  |
-| `src/blocktables.ts:496` | `PRISMARINE_SHAPE_IDS` | const | 1 | 1 |  |
-| `src/blocktables.ts:616` | `NETHER2_SOLID_IDS` | const | 5 | 4 |  |
-| `src/blocktables.ts:1728` | `SOUL_SAND_SPEED_FACTOR` | const | 3 | 1 |  |
-| `src/blocktables.ts:2085` | `OPAQUE_IDS` | const | 6 | 2 |  |
-| `src/blocktables.ts:2131` | `OPAQUE_SET` | const | 25 | 2 |  |
-| `src/blocktables.ts:2181` | `FLAG_OPAQUE` | const | 2 | 1 |  |
-| `src/blocktables.ts:2200` | `FLAGS` | const | 14 | 2 |  |
-| `src/blocktables.ts:2204` | `LB` | const | 6 | 3 |  |
-| `src/blocktables.ts:2207` | `LC` | const | 2 | 1 |  |
+| `src/blocktables.ts:501` | `ANDESITE_SHAPE_IDS` | const | 1 | 1 |  |
+| `src/blocktables.ts:503` | `DIORITE_SHAPE_IDS` | const | 1 | 1 |  |
+| `src/blocktables.ts:505` | `GRANITE_SHAPE_IDS` | const | 1 | 1 |  |
+| `src/blocktables.ts:521` | `TILE_SHAPE_IDS` | const | 1 | 1 |  |
+| `src/blocktables.ts:523` | `PRISMARINE_SHAPE_IDS` | const | 1 | 1 |  |
+| `src/blocktables.ts:643` | `NETHER2_SOLID_IDS` | const | 5 | 4 |  |
+| `src/blocktables.ts:1758` | `SOUL_SAND_SPEED_FACTOR` | const | 3 | 1 |  |
+| `src/blocktables.ts:2116` | `OPAQUE_IDS` | const | 5 | 2 |  |
+| `src/blocktables.ts:2163` | `OPAQUE_SET` | const | 24 | 2 |  |
+| `src/blocktables.ts:2168` | `LIGHT_BLOCK_IDS` | const | 1 | 1 |  |
+| `src/blocktables.ts:2214` | `FLAG_OPAQUE` | const | 2 | 1 |  |
+| `src/blocktables.ts:2233` | `FLAGS` | const | 14 | 2 |  |
+| `src/blocktables.ts:2237` | `LB` | const | 6 | 3 |  |
+| `src/blocktables.ts:2240` | `LC` | const | 2 | 1 |  |
 
 ### `src/brew_rules.ts`
 
@@ -1304,9 +1353,9 @@
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/entities.ts:339` | `mobBaseHealth` | function | 5 | 0 |  |
-| `src/entities.ts:906` | `sheepDyeDecision` | function | 9 | 2 |  |
-| `src/entities.ts:990` | `mobBreedState` | function | 2 | 0 |  |
+| `src/entities.ts:342` | `mobBaseHealth` | function | 5 | 0 |  |
+| `src/entities.ts:909` | `sheepDyeDecision` | function | 9 | 2 |  |
+| `src/entities.ts:993` | `mobBreedState` | function | 2 | 0 |  |
 
 ### `src/exhaustion_rules.ts`
 
@@ -1330,10 +1379,10 @@
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/extworldgen.ts:53` | `geodeCenter` | function | 6 | 1 |  |
-| `src/extworldgen.ts:186` | `coralReefCenter` | function | 4 | 1 |  |
-| `src/extworldgen.ts:700` | `extProbeState` | const | 7 | 2 |  |
-| `src/extworldgen.ts:885` | `stampGeodeForTest` | const | 3 | 0 |  |
+| `src/extworldgen.ts:56` | `geodeCenter` | function | 6 | 1 |  |
+| `src/extworldgen.ts:189` | `coralReefCenter` | function | 4 | 1 |  |
+| `src/extworldgen.ts:709` | `extProbeState` | const | 7 | 2 |  |
+| `src/extworldgen.ts:895` | `stampGeodeForTest` | const | 3 | 0 |  |
 
 ### `src/far_columns.ts`
 
@@ -1379,12 +1428,17 @@
 | `src/frames.ts:145` | `resetFramesRuntime` | function | 2 | 0 |  |
 | `src/frames.ts:157` | `restoreFrames` | function | 3 | 1 |  |
 
+### `src/frosted_ice.ts`
+
+| file:line | 名称 | 类型 | 外部引用 | self | 备注 |
+|---|---|---|---:|---:|---|
+| `src/frosted_ice.ts:79` | `frostedIceCells` | function | 7 | 0 |  |
+
 ### `src/furnace.ts`
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
 | `src/furnace.ts:30` | `SMELT_SECONDS` | const | 1 | 3 |  |
-| `src/furnace.ts:73` | `isFuel` | function | 1 | 0 |  |
 
 ### `src/fx.ts`
 
@@ -1396,7 +1450,10 @@
 | `src/fx.ts:191` | `PORTAL_BURST_GRAVITY` | const | 9 | 1 |  |
 | `src/fx.ts:192` | `PORTAL_PUFF_COLOR` | const | 3 | 1 |  |
 | `src/fx.ts:194` | `spawnPortalParticles` | function | 5 | 2 |  |
-| `src/fx.ts:242` | `particleLifeProbe` | function | 10 | 0 |  |
+| `src/fx.ts:228` | `BREW_PARTICLE_COUNT` | const | 8 | 2 |  |
+| `src/fx.ts:230` | `BREW_PARTICLE_COLORS` | const | 4 | 2 |  |
+| `src/fx.ts:232` | `BREW_PARTICLE_GRAVITY` | const | 5 | 1 |  |
+| `src/fx.ts:262` | `particleLifeProbe` | function | 14 | 0 |  |
 
 ### `src/geology_growth.ts`
 
@@ -1432,11 +1489,17 @@
 |---|---|---|---:|---:|---|
 | `src/gui_station.ts:26` | `StationIoOptions` | type | 2 | 1 |  |
 
+### `src/hopper.ts`
+
+| file:line | 名称 | 类型 | 外部引用 | self | 备注 |
+|---|---|---|---:|---:|---|
+| `src/hopper.ts:27` | `hopperState` | const | 4 | 14 |  |
+
 ### `src/interaction.ts`
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/interaction.ts:228` | `powderAdjacentWater` | function | 1 | 1 |  |
+| `src/interaction.ts:233` | `powderAdjacentWater` | function | 1 | 1 |  |
 
 ### `src/lectern.ts`
 
@@ -1459,6 +1522,17 @@
 | `src/lightning.ts:26` | `LIGHTNING_RADIUS` | const | 1 | 2 |  |
 | `src/lightning.ts:31` | `lightningRoll` | function | 6 | 2 |  |
 | `src/lightning.ts:93` | `resetLightningRuntime` | function | 1 | 0 |  |
+
+### `src/llama_inventory.ts`
+
+| file:line | 名称 | 类型 | 外部引用 | self | 备注 |
+|---|---|---|---:|---:|---|
+| `src/llama_inventory.ts:14` | `LLAMA_INVENTORY_TITLE` | const | 3 | 1 |  |
+| `src/llama_inventory.ts:16` | `LLAMA_MAX_SLOTS` | const | 3 | 1 |  |
+| `src/llama_inventory.ts:19` | `llamaSlotCount` | function | 5 | 2 |  |
+| `src/llama_inventory.ts:26` | `llamaStorage` | function | 5 | 1 |  |
+| `src/llama_inventory.ts:34` | `equipLlamaChest` | function | 5 | 1 |  |
+| `src/llama_inventory.ts:42` | `openLlamaInventory` | function | 2 | 1 |  |
 
 ### `src/mesher_materials.ts`
 
@@ -1555,7 +1629,7 @@
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/player.ts:73` | `BED_FALL_DAMAGE_FACTOR` | const | 10 | 1 |  |
+| `src/player.ts:74` | `BED_FALL_DAMAGE_FACTOR` | const | 10 | 1 |  |
 
 ### `src/portal_rules.ts`
 
@@ -1628,7 +1702,7 @@
 | `src/savedata.ts:48` | `MAX_ENCH_ENTRIES` | const | 2 | 1 |  |
 | `src/savedata.ts:92` | `validSlot` | function | 2 | 10 |  |
 | `src/savedata.ts:102` | `deserializeSlot` | function | 16 | 9 |  |
-| `src/savedata.ts:575` | `remapLegacyItemId` | function | 2 | 3 |  |
+| `src/savedata.ts:587` | `remapLegacyItemId` | function | 2 | 3 |  |
 
 ### `src/scaffold_rules.ts`
 
@@ -1668,7 +1742,7 @@
 |---|---|---|---:|---:|---|
 | `src/spawner_registry.ts:68` | `spawnerCellCount` | function | 3 | 0 |  |
 | `src/spawner_registry.ts:69` | `spawnerTypeAt` | function | 5 | 0 |  |
-| `src/spawner_registry.ts:73` | `resetSpawnerRegistry` | function | 2 | 0 |  |
+| `src/spawner_registry.ts:73` | `resetSpawnerRegistry` | function | 2 | 1 |  |
 
 ### `src/stack_ops.ts`
 
@@ -1760,11 +1834,38 @@
 |---|---|---|---:|---:|---|
 | `src/trading.ts:143` | `pricedTrade` | function | 6 | 1 |  |
 
+### `src/trial_chamber.ts`
+
+| file:line | 名称 | 类型 | 外部引用 | self | 备注 |
+|---|---|---|---:|---:|---|
+| `src/trial_chamber.ts:26` | `TRIAL_RANGE` | const | 3 | 1 |  |
+| `src/trial_chamber.ts:27` | `TRIAL_WAVES` | const | 5 | 2 |  |
+| `src/trial_chamber.ts:28` | `TRIAL_WAVE_MOBS` | const | 4 | 1 |  |
+| `src/trial_chamber.ts:30` | `TRIAL_COOLDOWN` | const | 3 | 1 |  |
+| `src/trial_chamber.ts:58` | `trialStats` | const | 4 | 4 |  |
+| `src/trial_chamber.ts:199` | `trialSpawnerState` | function | 6 | 0 |  |
+| `src/trial_chamber.ts:207` | `resetTrialChamberRuntime` | function | 5 | 0 |  |
+
 ### `src/village_rules.ts`
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
 | `src/village_rules.ts:43` | `nutritionOf` | function | 2 | 1 |  |
+
+### `src/wave19_ecology.ts`
+
+| file:line | 名称 | 类型 | 外部引用 | self | 备注 |
+|---|---|---|---:|---:|---|
+| `src/wave19_ecology.ts:203` | `mushroomIslandAt` | function | 5 | 2 |  |
+| `src/wave19_ecology.ts:216` | `isMushroomIslandAt` | function | 6 | 0 |  |
+
+### `src/wave19_light.ts`
+
+| file:line | 名称 | 类型 | 外部引用 | self | 备注 |
+|---|---|---|---:|---:|---|
+| `src/wave19_light.ts:31` | `extLightStats` | const | 7 | 5 |  |
+| `src/wave19_light.ts:117` | `clearExtLightCache` | function | 3 | 1 |  |
+| `src/wave19_light.ts:131` | `frostWalkerTargets` | function | 8 | 1 |  |
 
 ### `src/wonder_fx.ts`
 
@@ -1856,11 +1957,15 @@
 
 | file:line | 名称 | 类型 | 外部引用 | self | 备注 |
 |---|---|---|---:|---:|---|
-| `src/wonder_r35_beacon.ts:27` | `BEACON_BLOCK_DEF` | const | 1 | 0 |  |
-| `src/wonder_r35_beacon.ts:32` | `BEACON_RECIPE` | const | 1 | 0 |  |
-| `src/wonder_r35_beacon.ts:62` | `beaconTier` | function | 3 | 2 |  |
-| `src/wonder_r35_beacon.ts:71` | `beaconRange` | function | 3 | 1 |  |
-| `src/wonder_r35_beacon.ts:134` | `BEACON_ACHIEVEMENT` | const | 4 | 0 |  |
+| `src/wonder_r35_beacon.ts:35` | `BEACON_BLOCK_DEF` | const | 1 | 0 |  |
+| `src/wonder_r35_beacon.ts:40` | `BEACON_RECIPE` | const | 1 | 0 |  |
+| `src/wonder_r35_beacon.ts:70` | `beaconTier` | function | 3 | 2 |  |
+| `src/wonder_r35_beacon.ts:145` | `BEACON_MAX_SLOTS` | const | 1 | 1 |  |
+| `src/wonder_r35_beacon.ts:158` | `beaconRegenAmp` | function | 4 | 2 |  |
+| `src/wonder_r35_beacon.ts:222` | `BEACON_ACHIEVEMENT` | const | 4 | 0 |  |
+| `src/wonder_r35_beacon.ts:226` | `BEACON_BEAM_RADIUS` | const | 2 | 2 |  |
+| `src/wonder_r35_beacon.ts:227` | `BEACON_BEAM_HEIGHT` | const | 2 | 2 |  |
+| `src/wonder_r35_beacon.ts:229` | `BEACON_BEAM_DEFAULT_COLOR` | const | 2 | 2 |  |
 
 ### `src/wonder_r36_ench3.ts`
 

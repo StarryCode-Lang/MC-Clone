@@ -461,8 +461,8 @@ const src = (f: string) => readFileSync(path.join(root, 'src', f), 'utf8');
   check(save.includes('e.length === 15 || e.length === 17 || e.length === 18 || e.length === 20') && save.includes('flags2')
     && save.includes('horseStats') && save.includes('applyHorseArmor') && save.includes('applyLlamaCarpet'),
     'mob_save：15/18 扩展行解析（属性/驯化/鞍/地毯/马铠）');
-  check(src('savedata.ts').includes('e.length <= 14') && src('savedata.ts').includes('15, 17, 18, 20'),
-    'savedata：15/18 长度白名单 + 颜色槽仅 10–14 行');
+  check(src('savedata.ts').includes('body.length <= 14') && src('savedata.ts').includes('15, 17, 18, 20') && src('savedata.ts').includes('16, 18, 19, 21'),
+    'savedata：15/18 扩展行 + R92 羊驼储物 16/19/21 白名单 + 颜色槽仅 10–14 行');
   for (const id of ['IT_SWORD_C', 'IT_PICK_C', 'IT_AXE_C', 'IT_SHOVEL_C', 'IT_HOE_C',
     'IT_COPPER_HELMET', 'IT_COPPER_CHESTPLATE', 'IT_COPPER_LEGGINGS', 'IT_COPPER_BOOTS',
     'IT_CHAINMAIL_HELMET', 'IT_CHAINMAIL_CHESTPLATE', 'IT_CHAINMAIL_LEGGINGS', 'IT_CHAINMAIL_BOOTS',

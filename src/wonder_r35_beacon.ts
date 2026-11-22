@@ -1,6 +1,13 @@
-/* R35 信标：方块镜像 / 官方合成 / 金字塔基座解析 / 增益表 / 图标 / 成就 —— 全部纯逻辑（数据 + 纯函数）。
+/* R35 信标：方块镜像 / 官方合成 / 金字塔基座解析 / 增益表 / 图标 / 成就 —— 主体为纯逻辑（数据 + 纯函数）。
  * 主线程挂接：BLOCKS[637] 条目（荧石面近似发光；EM 光照表仅 0-255 段，真实发光需扩表，见 DEF 注释）、crafting 配方追加、
  * interaction 放置/破坏登记信标列表、player tick 每 1s 节流查增益 addEffect、achievements beaconator。
+ *
+ * 补全（wave19）：官方「5 选 1」增益选择 + 等级 2/4 附赠再生 + 光束渲染。
+ *  - 数据层：BEACON_POWER_LIST / beaconPowerSlots / beaconRegenAmp / setBeaconPower /
+ *    getBeaconPower / beaconEffectsFor —— 不触碰 DOM，契约与主线程均可直接调用；
+ *  - 选择表为**运行时会话内 Map**（不落档：save.ts 未扩字段，重载回落默认 speed，边界见下方注释）；
+ *  - 渲染层：updateBeaconBeams 需要 three.Scene（本文件唯一副作用函数，纯逻辑其余部分不受影响）；
+ *  - DOM 浮层在 beacon_ui.ts（无 document 环境安全降级）。
  * 官方依据（minecraft.wiki/w/Beacon）：
  *  - 合成：下界之星 + 5 玻璃 + 3 黑曜石（顶排玻璃、中排之星居中、底排黑曜石）。
  *  - 金字塔基座：铁/金/钻石/绿宝石块均可作基座（合金块亦可——本项目未注册 netherite 块，
@@ -11,6 +18,7 @@
  * 主线程登记表：interaction 放置 BEACON_BLOCK 时 push、破坏时移除（通常 ≤4 个），本函数只遍历
  * 登记表逐个数基座（每信标 ≤4 层 × ≤81 次 scan ≈ 340 次/秒，可忽略）。scan 由调用方注入
  * （主线程传 getBlock、契约传假世界），本函数不访问任何游戏状态。 */
+import * as THREE from 'three';
 import {
   GLASS, OBSIDIAN, IT_NETHER_STAR,
   IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, COPPER_BLOCK,
@@ -119,9 +127,89 @@ export function beaconBuffAt(
   return best;
 }
 
-/* —— 增益表：tier → 效果（主线程每 1s 节流 addEffect(id, seconds, amp)）。
+/* ==================== 增益选择：官方 5 选 1（等级 3+ 可选第二项） ==================== */
+
+/* 官方信标 5 种主增益（minecraft.wiki/w/Beacon）：id 为「选择项」标识（UI/选择表用），
+ * effectId 为 effects.ts 的真实效果 id（项目内跳跃提升统一为 camelCase 'jumpBoost'），
+ * amp 固定 I（0），color 供 UI 边框与光束取色。 */
+export interface BeaconPower { id: string; name: string; color: string; effectId: string; amp: number }
+export const BEACON_POWER_LIST: readonly BeaconPower[] = [
+  { id: 'speed', name: '速度', color: '#7ad8e8', effectId: 'speed', amp: 0 },
+  { id: 'haste', name: '急迫', color: '#ffd257', effectId: 'haste', amp: 0 },
+  { id: 'resistance', name: '抗性提升', color: '#9be26b', effectId: 'resistance', amp: 0 },
+  { id: 'jump_boost', name: '跳跃提升', color: '#c39bff', effectId: 'jumpBoost', amp: 0 },
+  { id: 'strength', name: '力量', color: '#ff7b6b', effectId: 'strength', amp: 0 },
+] as const;
+
+/* 槽位上限 = 2（完整金字塔：主效果 + 副效果）；setBeaconPower 的越界判据。 */
+export const BEACON_MAX_SLOTS = 2;
+/* 增益持续秒数：主线程每 1s 刷新，8s 覆盖刷新抖动（官方 9s/11s 的近似）。 */
+export const BEACON_POWER_SECONDS = 8;
+
+/* —— 槽位数：0→0、1→1、2→1、3→2、4→2（越界等级按最近端点钳制）。 —— */
+export function beaconPowerSlots(tier: number): number {
+  if (tier >= 3) return 2;
+  if (tier >= 1) return 1;
+  return 0;
+}
+
+/* —— 附赠再生等级：官方二级金字塔（tier 2）= 再生 I，四级（tier 4）= 再生 II，
+ *  其余等级无附赠（返回 0）。 —— */
+export function beaconRegenAmp(tier: number): number {
+  if (tier === 2) return 1;
+  if (tier === 4) return 2;
+  return 0;
+}
+
+/* 运行时选择表：坐标键 → 槽位数组。**不落档**——save.ts 尚无信标字段，重载后回落默认
+ * speed；集成方若需持久化，在存档层另加 [x,y,z] → string[] 字段即可（数据形状即本数组）。 */
+const beaconPowerSel = new Map<string, string[]>();
+const bpKey = (x: number, y: number, z: number): string => `${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`;
+
+/* —— 写入槽位选择：slot 越界（<0 / ≥2 / 非整数）或未知 powerId → false 且不改表；
+ *  同坐标同槽位重复设置覆盖旧值；slot 1 先设时 slot 0 补默认 speed。 —— */
+export function setBeaconPower(x: number, y: number, z: number, slot: number, powerId: string): boolean {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= BEACON_MAX_SLOTS) return false;
+  if (!BEACON_POWER_LIST.some(p => p.id === powerId)) return false;
+  const key = bpKey(x, y, z);
+  const arr = beaconPowerSel.get(key) ?? [];
+  while (arr.length < slot) arr.push('speed'); // 中间缺省槽位补默认
+  arr[slot] = powerId;
+  beaconPowerSel.set(key, arr);
+  return true;
+}
+
+/* —— 读取选择：未设置 → ['speed']（默认速度）；长度 = 已写入的最深槽位 + 1，最多 2。
+ *  UI 展示与 beaconEffectsFor 共用（返回副本，调用方修改不影响表）。 —— */
+export function getBeaconPower(x: number, y: number, z: number): string[] {
+  const arr = beaconPowerSel.get(bpKey(x, y, z));
+  if (!arr || arr.length === 0) return ['speed'];
+  return arr.slice();
+}
+
+/* —— 单个信标当前生效效果：按 tier 截取已选槽位（默认 speed），tier 2/4 追加再生 I/II。
+ *  tier 0 → []（无完整基座，不发光不发增益）。返回 { id, seconds, amp } 供 addEffect 直用。 —— */
+export function beaconEffectsFor(x: number, y: number, z: number, tier: number): Array<{ id: string; seconds: number; amp: number }> {
+  const slots = beaconPowerSlots(tier);
+  const out: Array<{ id: string; seconds: number; amp: number }> = [];
+  if (slots === 0) return out;
+  const sel = getBeaconPower(x, y, z);
+  // 只发「实际已选」的槽位（getBeaconPower 至少含默认 speed）；tier 3+ 未选第二项时不硬塞默认。
+  const count = Math.min(slots, sel.length);
+  for (let i = 0; i < count; i++) {
+    const p = BEACON_POWER_LIST.find(q => q.id === (sel[i] ?? 'speed')) ?? BEACON_POWER_LIST[0];
+    out.push({ id: p.effectId, seconds: BEACON_POWER_SECONDS, amp: p.amp });
+  }
+  const regen = beaconRegenAmp(tier);
+  if (regen > 0) out.push({ id: 'regeneration', seconds: BEACON_POWER_SECONDS, amp: regen });
+  return out;
+}
+
+/* —— 增益表（旧口径：主线程 main.ts 仍在消费，保持导出与数值不变，r27-r37 契约锁定）。
+ *  tier → 效果（主线程每 1s 节流 addEffect(id, seconds, amp)）。
  *  官方信标主增益 speed/haste/resistance/jump boost/strength 按金字塔等级解锁；
- *  项目简化口径：tier 1-2 速度（8/10s）、tier 3-4 急迫（10s I / 12s II）。 —— */
+ *  项目简化口径：tier 1-2 速度（8/10s）、tier 3-4 急迫（10s I / 12s II）。
+ *  集成方切换到选择式后改用 beaconEffectsFor(..., buff.level)，本表仅作旧路径兼容。 —— */
 export const BEACON_EFFECTS: Record<number, { id: string; seconds: number; amp: number }> = {
   1: { id: 'speed', seconds: 8, amp: 0 },
   2: { id: 'speed', seconds: 10, amp: 0 },
@@ -132,3 +220,77 @@ export const BEACON_EFFECTS: Record<number, { id: string; seconds: number; amp: 
 /* —— 成就：官方进度「The Beaconator」（构建满级信标）。主线程在登记/增益查询发现 tier 4
  *  时 unlock('beaconator')（仿 achievements.ts achvWitherKilled 增 achvBeaconator 包装）。 —— */
 export const BEACON_ACHIEVEMENT = { id: 'beaconator', zh: '信标师', en: 'The Beaconator' };
+
+/* ==================== 光束（additive 半透明圆柱，每帧呼吸） ==================== */
+
+export const BEACON_BEAM_RADIUS = 0.35;
+export const BEACON_BEAM_HEIGHT = 320;
+/* 未选择效果时的青白色（官方信标束的默认观感）。 */
+export const BEACON_BEAM_DEFAULT_COLOR = 0xbfefff;
+/* 呼吸包络：opacity = BASE + SWING × (0.5 + 0.5·sin(t·2.1))，落在 [0.22, 0.32]。 */
+export const BEACON_BEAM_OPACITY_BASE = 0.22;
+export const BEACON_BEAM_OPACITY_SWING = 0.1;
+
+/* 已建光束：信标坐标键 → Mesh。信标列表每帧变化时增删（列表通常 ≤4，Map 查找可忽略）。 */
+const beaconBeams = new Map<string, THREE.Mesh>();
+let beamTime = 0;
+
+/* 光束颜色 = 首个已选效果的颜色；未选择（表内无此信标）→ 默认青白。 */
+function beamColorAt(x: number, y: number, z: number): number {
+  const arr = beaconPowerSel.get(bpKey(x, y, z));
+  if (!arr || arr.length === 0) return BEACON_BEAM_DEFAULT_COLOR;
+  const p = BEACON_POWER_LIST.find(q => q.id === arr[0]);
+  return p ? parseInt(p.color.slice(1), 16) : BEACON_BEAM_DEFAULT_COLOR;
+}
+
+/* —— 每帧更新信标光束：每个信标一根 additive 半透明圆柱（半径 0.35 / 高 320），
+ *  颜色取首个已选效果，透明度按 sin 呼吸；depthWrite 关闭避免遮挡场景，frustumCulled
+ *  关闭避免长圆柱被错误剔除。beacons 列表变化时自动增删 Mesh 并释放几何/材质。
+ *  边界：scene 缺失或非对象 → 安全返回（不抛）；dt 非有限值按 0 处理（只重算颜色/透明度）。 —— */
+export function updateBeaconBeams(scene: THREE.Scene, dt: number, beacons: Array<{ x: number; y: number; z: number }>): void {
+  if (!scene || typeof scene.add !== 'function' || !Array.isArray(beacons)) return;
+  beamTime += Number.isFinite(dt) && dt > 0 ? dt : 0;
+  const pulse = 0.5 + 0.5 * Math.sin(beamTime * 2.1);
+  const opacity = BEACON_BEAM_OPACITY_BASE + BEACON_BEAM_OPACITY_SWING * pulse;
+
+  const seen = new Set<string>();
+  for (const b of beacons) {
+    const x = Math.floor(b.x), y = Math.floor(b.y), z = Math.floor(b.z);
+    const key = `${x},${y},${z}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    let mesh = beaconBeams.get(key);
+    if (!mesh) {
+      const geo = new THREE.CylinderGeometry(BEACON_BEAM_RADIUS, BEACON_BEAM_RADIUS, BEACON_BEAM_HEIGHT, 16, 1, true);
+      const mat = new THREE.MeshBasicMaterial({
+        color: beamColorAt(x, y, z),
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        fog: false,
+      });
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.name = 'beaconBeam';
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 900;
+      scene.add(mesh);
+      beaconBeams.set(key, mesh);
+    }
+    mesh.position.set(x + 0.5, y + BEACON_BEAM_HEIGHT / 2, z + 0.5);
+    const mat = mesh.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(beamColorAt(x, y, z));
+    mat.opacity = opacity;
+  }
+
+  for (const [key, mesh] of beaconBeams) {
+    if (seen.has(key)) continue;
+    scene.remove(mesh);
+    mesh.geometry.dispose();
+    (mesh.material as THREE.Material).dispose();
+    beaconBeams.delete(key);
+  }
+}
+

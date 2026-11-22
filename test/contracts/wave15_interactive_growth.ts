@@ -12,7 +12,7 @@
  *      掉落（精准采集体 / 镐 4 碎片 / 徒手 2 / 未成熟无掉落）。
  *   7. 滴水石：石锥 ID 算术、悬垂列湿润判定、生长（尖端→锥部 + 新尖端）、落地伤害公式、
  *      支撑级联判定。
- *   8. 配方：8 条新配方计数 461 + 真实 matchRecipe；WORLDGEN_VERSION 38。
+ *   8. 配方：8 条新配方计数 461 + 真实 matchRecipe；WORLDGEN_VERSION 39。
  *
  * 运行方式：rolldown 自打包 + 桩模块（wave14 模式）。blocks/blocktables/mining/signs/
  * geology/stonecutter/crafting 走真实代码，world/player/fx/render 等重依赖以桩替换。
@@ -108,7 +108,7 @@ export { B, BT, canHarvest, blockLoot, registerSign, setSignText, signTextAt, si
     const def = B.BLOCKS[id];
     if (!def || !Array.isArray(def.tiles) || def.tiles.length !== 6) { missing++; continue; }
     check(B.ITEMS[id] === undefined && B.isBlockItem(id), `BLOCKS[${id}] 无 ITEMS 撞号且可放置`);
-    check(def.tiles.every((t: number) => Number.isInteger(t) && t >= 0 && t < 704), `BLOCKS[${id}] tile 在 704 槽内（第15波新槽 [510,528]）`);
+    check(def.tiles.every((t: number) => Number.isInteger(t) && t >= 0 && t < 720), `BLOCKS[${id}] tile 在 704 槽内（第15波新槽 [510,528]）`);
   }
   check(missing === 0, `1610-1699 全部 90 块 BLOCKS 注册（缺 ${missing}）`);
 
@@ -203,7 +203,7 @@ export { B, BT, canHarvest, blockLoot, registerSign, setSignText, signTextAt, si
   check(!B.w15SupportOk(() => B.AIR, 5, 44, 5, B.dripstonePointId(0, 3)), '石锥悬空 → 支撑不成立');
 
   /* —— 8. 版本 —— */
-  check(A0.WORLDGEN_VERSION === 38, `WORLDGEN_VERSION 38（got ${A0.WORLDGEN_VERSION}）`);
+  check(A0.WORLDGEN_VERSION === 39, `WORLDGEN_VERSION 39（got ${A0.WORLDGEN_VERSION}）`);
 }
 
 /* ==================== Bundle B：生长运行时（桩 world） ==================== */
@@ -283,8 +283,12 @@ export function netherFossilSite() { return null; }
 export function ruinedPortalCenter() { return null; }
 export function cherryZone() { return false; }
 export function overworldBiomeAt() { return 'plains'; }
-export function trialChamberCenter() { return null; }`,
-  spawner_registry: `export function registerSpawner() {}`,
+export function trialChamberCenter() { return null; }
+export function trialChamberVaultAt() { return false; }`,
+  spawner_registry: `export function registerSpawner() {}
+export function registerTrialSpawner() {}
+export function unregisterTrialSpawner() {}
+export function trialSpawnerArray() { return []; }`,
   wonder_r33_buried: `export function stampBuriedTreasure() {}`,
 }, /^(config|worldgen|spawner_registry|wonder_r33_buried)$/);
 {

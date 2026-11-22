@@ -72,13 +72,21 @@ for (let i = 0; i < 3; i++) {
   rows.push({ el, name, cost });
 }
 
-/** 书架提供的附魔之力（官方上限 15）。水平 ±2 格、垂直 0..+1 层；
- *  官方还要求书架与附魔台之间是空气，这里只按方块类型计数（简化，见文档边界）。 */
+/** 书架提供的附魔之力（官方上限 15）。
+ *  官方 /w/Enchanting_Table 口径：书架必须位于附魔台水平 2 格的 5×5 外环（每层 16 位、上下两层共 32 位），
+ *  且书架与附魔台之间（外环内侧的间隙格，同书架高度）必须是空气——否则该书架不计入。
+ *  R92 修正：此前按 5×5 全 24 位（含紧贴附魔台的 dx/dz=±1 内圈）计数且不查间隙，会高估附魔之力。 */
 export function bookshelfCount(x: number, y: number, z: number, get = getBlock): number {
   let n = 0;
   for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
-    if (dx === 0 && dz === 0) continue;
-    for (let dy = 0; dy <= 1; dy++) if (get(x + dx, y + dy, z + dz) === BOOKSHELF) n++;
+    if (Math.abs(dx) !== 2 && Math.abs(dz) !== 2) continue; // 仅 5×5 外环（内圈贴台位官方不计）
+    for (let dy = 0; dy <= 1; dy++) {
+      if (get(x + dx, y + dy, z + dz) !== BOOKSHELF) continue;
+      const gx = Math.abs(dx) === 2 ? Math.sign(dx) : 0;
+      const gz = Math.abs(dz) === 2 ? Math.sign(dz) : 0;
+      if (get(x + gx, y + dy, z + gz) !== 0) continue; // 间隙格必须是空气（官方 one block of air）
+      n++;
+    }
   }
   return bookshelfPower(n);
 }

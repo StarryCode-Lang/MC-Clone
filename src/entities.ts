@@ -3,6 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
+import type { ItemStack } from './types'; // 第19波：羊驼储物格元素类型（仅类型，编译期擦除）
 import { H, SEA, SEED, NETHER_WORLD, END_WORLD, curBright, dead, dayCount, dayTime, restT, _setRestT, _setShieldDisabledT } from './config';
 import { hash2 } from './noise';
 import { gameRules } from './config';
@@ -293,6 +294,8 @@ export interface Mob {
   dashT?: number;                // 骆驼疾冲剩余秒数（疾冲期间按固定速度推进）
   dashYaw?: number;              // 骆驼疾冲方向角（按下瞬间锁定）
   chestSlots?: number;           // 羊驼储物格数缓存（strength×3；UI 未接线时的数据边界）
+  /* —— 第19波 羊驼储物（官方 /w/Llama：装箱后 strength×3 格，右键打开）—— */
+  llamaInv?: Array<ItemStack | null>; // 已装箱羊驼的储物格（长度 3..15 = max(3, strength×3)；惰性创建、随存档扩展行尾部）
   /* —— 第9波：水陆生物运行时状态 —— */
   scuteT?: number;             // 犰狳：距下次自然蜕甲的秒数（5-10 分钟；官方 6000-12000 tick）
   scuteN?: number;             // 犰狳：蜕甲间隔滚动计数（hash2 熵源）

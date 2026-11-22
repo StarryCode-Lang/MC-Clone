@@ -129,7 +129,7 @@ check(BLOCKS[END_STONE].tiles.length === 6 && BLOCKS[END_PORTAL_TILE].tiles.leng
 
 /* ===== 3. 图集槽位 ===== */
 const tileMax = Math.max(...BLOCKS[END_STONE].tiles, ...BLOCKS[END_PORTAL_TILE].tiles, ...BLOCKS[CHORUS_PLANT].tiles);
-check(tileMax === 351 && ATLAS_COLS * ATLAS_ROWS === 704 && ATLAS_ROWS === 88,
+check(tileMax === 351 && ATLAS_COLS * ATLAS_ROWS === 720 && ATLAS_ROWS === 90,
   `图集槽 349-351 在 8×44=352 槽内（tileMax=${tileMax}）`);
 check(tileMax <= 351, 'tiles ≤ 351（图集容量守卫）');
 

@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { gameRules, EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayCount, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setPlayerSprinting, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayCount, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, shieldBlocking, starveT, stepAcc, swimAcc } from './config';
 import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, POWDER_SNOW, isBed, isFarmland, isHayBlock, HAY_FALL_DAMAGE_FACTOR, EXT_SOLID, EXT_TOP_HEIGHTS, SOUL_SAND, soulSandSpeedFactor, isScaffolding, isLadder, LADDER_CLIMB_SPEED, isStalagmiteTip, dripstoneFallDamage } from './blocks'; // R78 灵魂沙减速（追加既有已导出符号，零新 import 链） // R79 干草块摔伤 // R85 脚手架 // 第15波梯子/石笋
+import { freezeWaterAt } from './frosted_ice'; // R92：冰霜行者生成真霜冰
 import { SCAFFOLD_CLIMB_SPEED, SCAFFOLD_SLIDE_SPEED } from './agri_rules'; // R85 脚手架攀爬/缓降
 import { addEffect, effectAmp, effectRemaining, jumpBoostMultiplier, maxHealth, slownessFactor, webSpeedFactor } from './effects';
 import { updateStats } from './stats';
@@ -158,8 +159,9 @@ function moveAxis(axis: 'x' | 'y' | 'z', delta: number) {
 
 /** 第5波冰霜行者结冰（官方 /w/Frost_Walker）：以脚下层为基准、半径 = 等级 + 2 的方形范围内，
  *  把「水源 + 上方空气」的水冻结为冰。只冻结水源（官方 15w43a 起不含流动水，isWaterSource 判定）。
- *  调用频率由移动门控（≥0.5 格才扫一次）——事件驱动，无周期对账；冰近似 Frosted Ice
- *  （无独立方块号段/贴图，不自动融化——边界见 docs/minecraft-alignment.md）。 */
+ *  调用频率由移动门控（≥0.5 格才扫一次）——事件驱动，无周期对账。
+ *  R92：改为真实霜冰 FROSTED_ICE（独立方块 + 图集 710），由 frosted_ice.updateFrostedIce
+ *  在 5s 未再次踩踏后融回 WATER（官方 4-7s 渐融口径的单阶段近似）。 */
 function freezeWaterAround(level: number): void {
   const r = frostWalkerRadius(level);
   const y0 = Math.floor(player.pos.y - 0.1); // 与落地判定同层：脚下这一层的水源
@@ -169,7 +171,7 @@ function freezeWaterAround(level: number): void {
     if (getBlock(bx, y0, bz) !== WATER) continue;
     if (getBlock(bx, y0 + 1, bz) !== AIR) continue; // 官方：水面必须为空气
     if (!isWaterSource(bx, y0, bz)) continue;      // 官方 15w43a：只冻结水源
-    setBlock(bx, y0, bz, ICE);
+    freezeWaterAt(bx, y0, bz); // R92：真霜冰（5s 后融回水）
   }
 }
 

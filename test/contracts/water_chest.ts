@@ -467,7 +467,7 @@ function parityScene(name: string, r: Region, yTop: number) {
 {
   const [cx, cy] = tileCell(103);
   check(cx === 7 && cy === 12, 'tile 103 cell = (7,12)');
-  check(ATLAS_COLS === 8 && ATLAS_ROWS === 88, 'atlas 8x88（第0波扩容 44→88；rust chest_front_left_uv 按 ATLAS_ROWS 计算）');
+  check(ATLAS_COLS === 8 && ATLAS_ROWS === 90, 'atlas 8x88（第0波扩容 44→88；rust chest_front_left_uv 按 ATLAS_ROWS 计算）');
   const [u0, v0, u1, v1] = tileUV(103);
   // cy=12 → 行 ATLAS_ROWS-1-12（行数扩容时自动跟随，不再写死 20/23 行）
   const row = ATLAS_ROWS - 1 - 12;

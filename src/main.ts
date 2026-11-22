@@ -20,10 +20,16 @@ import { _setSwingT, handItemModel, heldGroup, heldItemModel, selectSlot, swingT
 import { drawHUDCompass, drawMap, mapOpen, markExplored } from './map';
 import { updateSteve } from './steve';
 import { updateMobs, mobs, killMob } from './entities';
-import { beaconBuffAt, BEACON_EFFECTS, BEACON_TIERS } from './wonder_r35_beacon';
+import { beaconBuffAt, BEACON_EFFECTS, BEACON_TIERS, beaconEffectsFor, updateBeaconBeams } from './wonder_r35_beacon';
+import { updateTrialSpawners, registerTrialDropSink } from './trial_chamber';
+import { updateFrostedIce } from './frosted_ice';
 import { beaconPlaced, conduitPlaced } from './interaction';
 import { conduitBuffAt, conduitStateAt, conduitFullyPowered } from './conduit_rules';
 import { addEffect } from './effects';
+/* R92：试炼密室掉落出口接 fx.spawnDrop（trial_chamber 不直接 import fx，避免渲染依赖成环）。 */
+registerTrialDropSink((x, y, z, type, count) => {
+  for (let i = 0; i < count; i++) spawnDrop(x, y, z, type);
+});
 let beaconTickAcc = 0;
 let conduitTickAcc = 0, conduitAtkAcc = 0;
 /** 信标 1s 节拍的可用子集：距离/高度门控 + 区块加载判定，只为「必然无增益 / 会触发同步生成」
@@ -306,13 +312,23 @@ function animate() {
   prof('sim', () => {
     if (simulationActive) {
     updateMobs(dt);
+    updateTrialSpawners(dt); // R92：试炼刷怪笼波次（内部 0.5s 节拍 + ≤8 笼/拍预算）
+    updateFrostedIce(dt);    // R92：霜冰 5s 融回水（内部 1s 节拍）
     beaconTickAcc += dt;
     if (beaconTickAcc >= 1) {
       beaconTickAcc = 0;
-      const buff = beaconBuffAt({ x: player.pos.x, y: player.pos.y, z: player.pos.z }, nearbyLoadedBeacons(), getBlock);
+      const nearBeacons = nearbyLoadedBeacons();
+      const buff = beaconBuffAt({ x: player.pos.x, y: player.pos.y, z: player.pos.z }, nearBeacons, getBlock);
       if (buff) {
-        const eff = BEACON_EFFECTS[buff.level];
-        if (eff) addEffect(eff.id, eff.seconds, eff.amp);
+        // R92：增益由「最近的在范围内信标」的已选效果决定（官方取最高等级信标；同等级取最近）。
+        let src: { x: number; y: number; z: number } | null = null;
+        let bestD = Infinity;
+        for (const nb of nearBeacons) {
+          const d = (nb.x - player.pos.x) ** 2 + (nb.z - player.pos.z) ** 2;
+          if (d < bestD) { bestD = d; src = nb; }
+        }
+        const effs = src ? beaconEffectsFor(src.x, src.y, src.z, buff.level) : [];
+        for (const e of effs) addEffect(e.id, e.seconds, e.amp);
       }
     }
     // —— 第6波潮涌核心：1s 节拍激活判定 + 增益；完整框架每 2s 电击 8 格内敌对水生生物 4 点 ——
@@ -401,6 +417,11 @@ function animate() {
   });
 
   prof('render', () => {
+    // R92：信标光束（additive 圆柱；仅渲染玩家 96 格内的登记信标，避免远景开销）
+    if (simulationActive && beaconPlaced.length) {
+      const near = beaconPlaced.filter(b => Math.abs(b.x - player.pos.x) < 96 && Math.abs(b.z - player.pos.z) < 96);
+      updateBeaconBeams(scene, dt, near);
+    }
     const pp = postProcessing.pp;
     if (smaaEnabled && postProcessing.ready && pp) pp.render(); else renderer.render(scene, camera);
   });

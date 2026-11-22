@@ -128,6 +128,10 @@ import {
   isPowderSnow, isSuspiciousBlock, suspiciousRevealedAs, isFireBlock,
   POWDER_FREEZE_DELAY, POWDER_FREEZE_INTERVAL, VOID_DAMAGE, VOID_INTERVAL, VOID_Y,
   W16_GRID_IDS, W16_SOLID_IDS,
+  // R92：自然生态补全 / 霜冰 / 试炼密室（ext 256-267）
+  LEAVES_SPRUCE, LEAVES_BIRCH, LEAVES_JUNGLE, LEAVES_ACACIA, LEAVES_DARK_OAK, LEAVES_MANGROVE,
+  FROSTED_ICE, TRIAL_SPAWNER, TRIAL_SPAWNER_ACTIVE, VAULT, VAULT_OPEN, SPAWNER_WITHER,
+  W19_GRID_IDS, LEAVES_FAMILY, isLeavesBlock, isTrialSpawner, isVaultBlock,
 } from './blocktables';
 /* 第17波（生存核心）：营火点燃/熄灭两态（ext 1700-1701，独立导入/导出保持巨型 import 行零结构改动） */
 import { CAMPFIRE, CAMPFIRE_UNLIT, isCampfire, isLitCampfire, campfireLitOf, campfireUnlitOf, W17_GRID_IDS } from './blocktables';
@@ -241,6 +245,10 @@ export {
   isPowderSnow, isSuspiciousBlock, suspiciousRevealedAs, isFireBlock,
   POWDER_FREEZE_DELAY, POWDER_FREEZE_INTERVAL, VOID_DAMAGE, VOID_INTERVAL, VOID_Y,
   W16_GRID_IDS, W16_SOLID_IDS,
+  // R92：自然生态补全 / 霜冰 / 试炼密室（ext 256-267）
+  LEAVES_SPRUCE, LEAVES_BIRCH, LEAVES_JUNGLE, LEAVES_ACACIA, LEAVES_DARK_OAK, LEAVES_MANGROVE,
+  FROSTED_ICE, TRIAL_SPAWNER, TRIAL_SPAWNER_ACTIVE, VAULT, VAULT_OPEN, SPAWNER_WITHER,
+  W19_GRID_IDS, LEAVES_FAMILY, isLeavesBlock, isTrialSpawner, isVaultBlock,
 } from './blocktables';
 export {
   NETHER_BRICKS, RED_NETHER_BRICKS, CRACKED_NETHER_BRICKS, CHISELED_NETHER_BRICKS,
@@ -490,6 +498,9 @@ export const IT_OMINOUS_BANNER = 1811;
  * 铁链供悬挂式告示牌配方；蜜脾供蜡烛基础配方；铁粒/火焰弹/干燥恶魂为官方以物易物表条目。 */
 export const IT_CHAIN = 1840, IT_HONEYCOMB = 1841, IT_IRON_NUGGET = 1842;
 export const IT_FIRE_CHARGE = 1843, IT_DRIED_GHAST = 1844;
+/** R92 试炼钥匙（官方 Trial Key：开启宝库；/w/Trial_Key）。
+ *  号段核对：1845 为 1840-1844 之后首个空号（运行期 BLOCKS/ITEMS 全库确认无占用）。 */
+export const IT_TRIAL_KEY = 1845;
 /** R67 甜浆果（官方 Sweet Berries：食物 2/0.4 + 可种植甜浆果丛，/w/Sweet_Berries）。
  *  号段核对：429（IT_ELYTRA）之后首个空号；BLOCKS/ITEMS 全库 rg 确认 430 无占用
  *  （500+ 为工具/护甲段、590-603 为铁轨方块段——物品与方块共用数字空间，nameOf 优先 ITEMS）。 */
@@ -934,6 +945,7 @@ export const ITEMS: Record<number, ItemDefinition> = {
   [IT_IRON_NUGGET]: { name: '铁粒', en: 'Iron Nugget', kind: 'ironNugget', col: 0xd8d8d8, noMine: true },
   [IT_FIRE_CHARGE]: { name: '火焰弹', en: 'Fire Charge', kind: 'fireCharge', col: 0xd86a20, noMine: true },
   [IT_DRIED_GHAST]: { name: '干燥恶魂', en: 'Dried Ghast', kind: 'driedGhast', col: 0xd8c8b8, noMine: true },
+  [IT_TRIAL_KEY]: { name: '试炼钥匙', en: 'Trial Key', kind: 'trialKey', col: 0xd8c46a, noMine: true, maxStack: 64 },
   [IT_ARROW]: { name: '箭', en: 'Arrow', kind: 'arrow', col: 0xc7c7c7 },
   // 锄 dmg/攻速（官方 /w/Hoe：伤害 木1/石2/铁3/金1/钻4/合金4；攻速 1/2/3/1/4/4）
   [IT_HOE_W]: { name: '木锄', en: 'Wooden Hoe', dmg: 1, atkSpeed: 1, kind: 'hoe', col: 0x9a6b39, noMine: true, maxStack: 1, durability: 59 },
@@ -1827,6 +1839,22 @@ BLOCKS[POWDER_SNOW] = { name: '细雪', en: 'Powder Snow', tiles: [529, 529, 529
 BLOCKS[SUSPICIOUS_SAND] = { name: '可疑的沙', en: 'Suspicious Sand', tiles: [530, 530, 530, 530, 530, 530], drop: 0, hard: 0.5 };
 BLOCKS[SUSPICIOUS_GRAVEL] = { name: '可疑的沙砾', en: 'Suspicious Gravel', tiles: [531, 531, 531, 531, 531, 531], drop: 0, hard: 0.6 };
 BLOCKS[FIRE_BLOCK] = { name: '火焰', en: 'Fire', tiles: [532, 532, 532, 532, 532, 532], drop: 0, hard: 0 };
+/* —— R92 自然生态 / 霜冰 / 试炼密室（ext 256-267；图集账本 [704, 714]，ATLAS_ROWS 88→90）——
+ * 官方依据：/w/Leaves（橡木 5 既有；六树种各一贴图，四种面同贴）、/w/Frosted_Ice（无掉落、渐融）、
+ * /w/Trial_Spawner（关/激活两态）、/w/Vault（关/开两态）、/w/Monster_Spawner（凋灵骷髅型复用笼状 539）。
+ * 六树叶为整格 EXT_GRID 主通道：面剔除按不透明、方块光按树叶衰减 1（isLeavesBlock/LE 表）。 */
+BLOCKS[LEAVES_SPRUCE] = { name: '云杉树叶', en: 'Spruce Leaves', tiles: [704, 704, 704, 704, 704, 704], drop: LEAVES_SPRUCE, hard: 0.2 };
+BLOCKS[LEAVES_BIRCH] = { name: '白桦树叶', en: 'Birch Leaves', tiles: [705, 705, 705, 705, 705, 705], drop: LEAVES_BIRCH, hard: 0.2 };
+BLOCKS[LEAVES_JUNGLE] = { name: '丛林树叶', en: 'Jungle Leaves', tiles: [706, 706, 706, 706, 706, 706], drop: LEAVES_JUNGLE, hard: 0.2 };
+BLOCKS[LEAVES_ACACIA] = { name: '金合欢树叶', en: 'Acacia Leaves', tiles: [707, 707, 707, 707, 707, 707], drop: LEAVES_ACACIA, hard: 0.2 };
+BLOCKS[LEAVES_DARK_OAK] = { name: '深色橡木树叶', en: 'Dark Oak Leaves', tiles: [708, 708, 708, 708, 708, 708], drop: LEAVES_DARK_OAK, hard: 0.2 };
+BLOCKS[LEAVES_MANGROVE] = { name: '红树树叶', en: 'Mangrove Leaves', tiles: [709, 709, 709, 709, 709, 709], drop: LEAVES_MANGROVE, hard: 0.2 };
+BLOCKS[FROSTED_ICE] = { name: '霜冰', en: 'Frosted Ice', tiles: [710, 710, 710, 710, 710, 710], drop: 0, hard: 0.5 };
+BLOCKS[TRIAL_SPAWNER] = { name: '试炼刷怪笼', en: 'Trial Spawner', tiles: [711, 711, 711, 711, 711, 711], drop: TRIAL_SPAWNER, hard: 50 };
+BLOCKS[TRIAL_SPAWNER_ACTIVE] = { name: '试炼刷怪笼', en: 'Trial Spawner', tiles: [712, 712, 712, 712, 712, 712], drop: TRIAL_SPAWNER, hard: 50 };
+BLOCKS[VAULT] = { name: '宝库', en: 'Vault', tiles: [713, 713, 713, 713, 713, 713], drop: VAULT, hard: 50 };
+BLOCKS[VAULT_OPEN] = { name: '宝库', en: 'Vault', tiles: [714, 714, 714, 714, 714, 714], drop: VAULT, hard: 50 };
+BLOCKS[SPAWNER_WITHER] = { name: '刷怪笼', en: 'Monster Spawner', tiles: [539, 539, 539, 539, 539, 539], drop: SPAWNER_WITHER, hard: 5 };
 /* —— 第17波 营火（ext 1700-1701；图集账本 [533, 533]）——
  * 点燃态整格主通道（亮度 15，必须参与光照 BFS），熄灭态同通道。tile 533 = 原木+火舌，
  * 熄灭态复用木板 tile 10。硬度 2（官方 /w/Campfire）。 */
@@ -2506,7 +2534,7 @@ for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE
   ENDER_CHEST,
   ...SPAWNER_IDS,
   ...NETHER_R83_GRID_IDS,
-  POWDER_SNOW, SUSPICIOUS_SAND, SUSPICIOUS_GRAVEL, ...W17_GRID_IDS]) OPAQUE[id] = 1; // R83：下界整格段（2008-2047 立方体成员） // 第12波：末影箱整格不透明（末地烛/紫颂花/折跃门为非立方件） // 合成器 8 // 音符盒/唱片机 + TNT/酿造台（批 F）+ 发射器/投掷器/漏斗/观察者（R15）+ 第0波整格 ext 块（EXT_GRID）+ R81 地质本体 33 块 + R82 整格段 // 第16波：细雪/可疑沙/可疑砾（火焰为十字面）
+  POWDER_SNOW, SUSPICIOUS_SAND, SUSPICIOUS_GRAVEL, ...W17_GRID_IDS, ...W19_GRID_IDS]) OPAQUE[id] = 1; // R83：下界整格段（2008-2047 立方体成员） // 第12波：末影箱整格不透明（末地烛/紫颂花/折跃门为非立方件） // 合成器 8 // 音符盒/唱片机 + TNT/酿造台（批 F）+ 发射器/投掷器/漏斗/观察者（R15）+ 第0波整格 ext 块（EXT_GRID）+ R81 地质本体 33 块 + R82 整格段 // 第16波：细雪/可疑沙/可疑砾（火焰为十字面）
 for (const id of SPAWNER_IDS) OPAQUE[id] = 1; // 第10波：刷怪笼 5 型（整格不透明）
 export const SOLID = OPAQUE.slice();
 SOLID[LAVA] = 0; // 熔岩是流体，可以进入并受伤
@@ -2700,7 +2728,8 @@ for (let i = 0; i < 4; i++) EMISSION[RESPAWN_ANCHOR_LIT_BASE + i] = 15;
 // 第12波：末地烛 14（/w/End_Rod）/ 末影箱 7（/w/Ender_Chest）——均在数据区主通道，原生参与光照 BFS
 EMISSION[END_ROD] = 14;
 EMISSION[ENDER_CHEST] = 7;
-export const lightBlocks = (t: number): boolean => OPAQUE[t] === 1 && t !== LEAVES; // 树叶透光（衰减）
-export const lightExtra = (t: number): number => (t === WATER ? 2 : t === LEAVES ? 1 : 0);
+EMISSION[BEACON_BLOCK] = 15; // R92：信标真实方块光 15（官方 /w/Beacon Block light 15；旁表光源经 wave19_light.seedExtLights 注入 BFS）
+export const lightBlocks = (t: number): boolean => OPAQUE[t] === 1 && !isLeavesBlock(t); // 树叶族透光（衰减）
+export const lightExtra = (t: number): number => (t === WATER ? 2 : isLeavesBlock(t) ? 1 : 0);
 export const LC_T = new Float32Array(16); // 光照等级 → 亮度曲线（0.8^(15-l)，与官方一致）
 for (let i = 0; i < 16; i++) LC_T[i] = Math.pow(0.8, 15 - i);

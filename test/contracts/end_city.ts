@@ -87,7 +87,7 @@ check(BLOCKS[END_CRYSTAL].tiles.length === 6 && BLOCKS[PURPUR].tiles.length === 
 // 实为 END_PORTAL_TILE/CHORUS_PLANT 占用 → 按任务授权走近似方案；tileuv/mesher.rs/wasm/既有
 // 契约（nether/end/r40/water_chest 的 ATLAS_ROWS===44 断言）零改动。
 const tileMax = Math.max(...BLOCKS[END_CRYSTAL].tiles, ...BLOCKS[PURPUR].tiles);
-check(ATLAS_ROWS === 88 && ATLAS_COLS * ATLAS_ROWS === 704, '图集容量 8×88=704 槽（第0波扩容 44→88；R53 波次水晶/紫珀 tile 仍复用 ≤351）');
+check(ATLAS_ROWS === 90 && ATLAS_COLS * ATLAS_ROWS === 720, '图集容量 8×90=720 槽（第0波扩容 44→88；R53 波次水晶/紫珀 tile 仍复用 ≤351）');
 check(BLOCKS[END_CRYSTAL].tiles[0] === 174 && BLOCKS[PURPUR].tiles[0] === 92, '水晶复用紫水晶 tile 174 / 紫珀复用紫羊毛 tile 92');
 check(tileMax <= 351, `tiles ≤ 351（图集容量守卫，tileMax=${tileMax}）`);
 

@@ -71,3 +71,44 @@ export function spawnerTypeAt(x: number, y: number, z: number): string | undefin
 }
 /** 测试隔离：清空登记表。 */
 export function resetSpawnerRegistry(): void { cells.clear(); version++; mirrorVersion = -1; mirror = []; }
+
+/* —— 第19波（R92）：试炼刷怪笼独立登记表 ——————————————————————————
+ * 为什么单开一张表：TRIAL_SPAWNER / TRIAL_SPAWNER_ACTIVE(1007/1008) 不是 SPAWNER_IDS 成员
+ * （spawnerMobOf 对它们无类型），且波次推进是「整波 3 只 + 冷却 60s」的状态机，与既有 6+1 型
+ * 「每拍逐格尝试生成」语义不同。独立表让 registerSpawner/notifySpawnerBlock 路径零改动。
+ * 表内只存坐标（wave/timer/cd/alive 运行时状态在 trial_chamber.ts）：方块 ID 即状态，
+ * 读档后由 stampTrialSite / setBlock 重新登记，区块卸载无需注销（按坐标惰性读方块）。
+ * 实体表除「登记制」守则：每拍只遍历本表，不扫 chunks。 */
+export interface TrialSite {
+  x: number;
+  y: number;
+  z: number;
+}
+const trialSites = new Map<string, TrialSite>();
+let trialVersion = 0;
+let trialMirror: TrialSite[] = [];
+let trialMirrorVersion = -1;
+
+/** 登记试炼刷怪笼坐标（幂等；不校验方块 ID——关/激活两态都属同一笼）。 */
+export function registerTrialSpawner(x: number, y: number, z: number): void {
+  const k = keyOf(x, y, z);
+  const prev = trialSites.get(k);
+  if (prev) return;
+  trialSites.set(k, { x, y, z });
+  trialVersion++;
+}
+/** 注销试炼刷怪笼（方块被破坏/替换时调用）。 */
+export function unregisterTrialSpawner(x: number, y: number, z: number): void {
+  if (trialSites.delete(keyOf(x, y, z))) trialVersion++;
+}
+/** 登记集合快照（缓存镜像；每拍遍历用，稳态零分配）。 */
+export function trialSpawnerArray(): readonly TrialSite[] {
+  if (trialMirrorVersion !== trialVersion) {
+    trialMirror = Array.from(trialSites.values());
+    trialMirrorVersion = trialVersion;
+  }
+  return trialMirror;
+}
+export function trialSpawnerCount(): number { return trialSites.size; }
+/** 测试隔离：清空试炼笼登记表（与 resetSpawnerRegistry 独立）。 */
+export function resetTrialRegistry(): void { trialSites.clear(); trialVersion++; trialMirrorVersion = -1; trialMirror = []; }

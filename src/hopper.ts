@@ -6,8 +6,8 @@
  *   - 配方：铁锭×5 + 箱子（官方放置默认朝下，潜行放置朝点击面）。
  * 简化（与原版的已知差异，详见 docs/minecraft-alignment.md）：
  *   - 放置朝向：顶面放置 = 朝下，侧面放置 = 视线水平主轴（近似官方潜行放置语义）；
- *   - 容器支持：箱子（大箱两半）、熔炉（可熔炼→输入 / 其余→燃料 / 只拉输出）、
- *     发射器/投掷器、漏斗链；酿造台/展示框不接入（边界）；
+ *   - 容器支持：箱子（大箱两半）、熔炉（上方→输入 / 侧面→燃料 / 只从产物格抽物）、
+ *     发射器/投掷器、漏斗链、堆肥桶（满层抽骨粉 / 投料升层）；酿造台/展示框不接入（边界）；
  *   - 无玩家界面（右键插入手持物品堆，取出靠破坏散落；官方漏斗有 5 格界面，边界）；
  *   - 传输数量 = 每次操作 1 件（官方同）；掉落物吸取为整格判定（官方为漏斗上方区域近似）。
  */
@@ -19,7 +19,7 @@ import { serializeHoppers, deserializeHoppers, markSaveDirty, type HopperLike } 
 import { getBlock, setBlock } from './world';
 import { COMPOST_LEVELS, compostChanceOf, compostUse } from './agri_rules';
 import { chestContents, getChest } from './chest';
-import { furnaceState, isSmeltable } from './furnace';
+import { furnaceState, isFuel, isSmeltable } from './furnace';
 import { dispenserState } from './dispenser';
 import { consumeDropsInCell, spawnDrop } from './fx';
 
@@ -105,7 +105,9 @@ function peekPull(above: number, key: string): Item | null {
   }
   if (isFurnace(above)) {
     const st = furnaceState.get(key);
-    if (st?.o) return { type: st.o.type, count: 1 }; // 官方漏斗只拉熔炉输出格
+    // 官方 /w/Furnace：漏斗只能从产物槽抽物品；产物经验留在炉内，由玩家开界面取出时结算
+    // （furnace.outputClick 按取出比例结算 xp，本路径刻意不碰 st.xp）。
+    if (st?.o) return { type: st.o.type, count: 1 };
     return null;
   }
   if (isComposter(above)) {
@@ -160,7 +162,7 @@ function halfPartner(cx: number, cy: number, cz: number): Array<[number, number,
   }
   return [];
 }
-function pushItem(fx: number, fy: number, fz: number, t: number, item: Item): boolean {
+function pushItem(fx: number, fy: number, fz: number, t: number, item: Item, fromY: number): boolean {
   const key = fx + ',' + fy + ',' + fz;
   if (isChest(t)) {
     for (const [ax, ay, az] of [[fx, fy, fz], ...halfPartner(fx, fy, fz)]) {
@@ -179,11 +181,18 @@ function pushItem(fx: number, fy: number, fz: number, t: number, item: Item): bo
   if (isFurnace(t)) {
     const st = furnaceState.get(key);
     if (!st) return false;
-    if (isSmeltable(item.type)) {
+    // 官方 /w/Furnace#Automation：熔炉的三格按**漏斗相对位置**分派，而不是按物品类型猜：
+    //   · 上方漏斗（炉在下方，fy < fromY）→ 输入槽，只收可熔炼物（燃料必须从侧面进）；
+    //   · 侧面漏斗（同层，fy === fromY）→ 燃料槽，只收官方燃料（furnace.isFuel 判定表）；
+    //   · 下方漏斗（炉在上方，fy > fromY）→ 正对产物槽，只取不放 → 拒收。
+    if (fy > fromY) return false;
+    if (fy < fromY) {
+      if (!isSmeltable(item.type)) return false;
       if (!st.i) { st.i = { ...item }; markSaveDirty(); return true; }
       if (st.i.type === item.type && st.i.count + item.count <= 64) { st.i.count += item.count; markSaveDirty(); return true; }
       return false;
     }
+    if (!isFuel(item.type)) return false;
     if (!st.f) { st.f = { ...item }; markSaveDirty(); return true; }
     if (st.f.type === item.type && st.f.count + item.count <= 64) { st.f.count += item.count; markSaveDirty(); return true; }
     return false;
@@ -219,7 +228,7 @@ export function updateHoppers(dt: number): void {
     const [hx, hy, hz] = k.split(',').map(Number);
     if (getBlock(hx, hy, hz) !== HOPPER) { hopperState.delete(k); continue; }
     st.cool -= dt;
-    if (st.cool > 0) continue;
+    if (st.cool > 1e-6) continue; // 0.4-0.1-0.3 的浮点残差不应吞掉整拍（R92 节拍守卫）
     st.cool = 0.4;
     if (st.locked) continue;
     // 拉取：上方容器（先查容量再取，不丢物）→ 掉落物吸取
@@ -242,7 +251,7 @@ export function updateHoppers(dt: number): void {
     if (idx < 0) continue;
     const item = { type: st.slots[idx]!.type, count: 1 };
     const [fx, fy, fz] = [hx + DIRS6[st.face][0], hy + DIRS6[st.face][1], hz + DIRS6[st.face][2]];
-    if (pushItem(fx, fy, fz, getBlock(fx, fy, fz), item)) {
+    if (pushItem(fx, fy, fz, getBlock(fx, fy, fz), item, hy)) {
       const s = st.slots[idx]!;
       s.count--;
       if (s.count <= 0) st.slots[idx] = null;

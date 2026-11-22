@@ -1322,11 +1322,13 @@ export function createAutotest(): (() => Promise<void>) | null {
       const bx = Math.floor(player.pos.x) + 6, bz = Math.floor(player.pos.z) + 6;
       const by = Math.floor(player.pos.y) + 2;
       setBlock(bx, by, bz, ENCHANTING_TABLE);
-      // 官方布局：水平 ±2 格、0..+1 层（计数上限 15）
+      // R92 官方布局（/w/Enchanting_Table）：仅 5×5 外环 16 位 × 上下两层 = 32 书架（上限 15），
+      // 内圈 dx/dz=±1 必须是空气，否则书架与附魔台之间无 one-block air gap 不计入。
       for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
         if (dx === 0 && dz === 0) continue;
-        setBlock(bx + dx, by, bz + dz, BOOKSHELF);
-        setBlock(bx + dx, by + 1, bz + dz, BOOKSHELF);
+        const outer = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+        setBlock(bx + dx, by, bz + dz, outer ? BOOKSHELF : AIR);
+        setBlock(bx + dx, by + 1, bz + dz, outer ? BOOKSHELF : AIR);
       }
       setXpTotal(0); addXp(xpForLevelCheck(45)); // 45 级：15 书架时第三槽固定 30 级
       slots[8] = { type: IT_LAPIS, count: 8 }; // 官方：附魔还消耗 1/2/3 个青金石（2026-10-26 起）
@@ -2273,9 +2275,12 @@ export function createAutotest(): (() => Promise<void>) | null {
       }
       setBlock(bx, y, bz, AIR);
       const extGone = c.data?.[gi] === 0;
-      // 重放幂等：stampWorldgenExt 对无晶洞区块不产生 ext
+      // R92：生态/试炼后处理可能在本区块写 ext 旁表（可可果等），旧断言「ext 恒为空」已过期。
+      // 改为确定性幂等守卫：连续两次 stampWorldgenExt 的旁表快照逐项一致。
       stampWorldgenExt(c);
-      const stampSafe = (c.ext?.size ?? 0) === 0;
+      const extSnapshot = JSON.stringify([...(c.ext ?? new Map())]);
+      stampWorldgenExt(c);
+      const stampSafe = JSON.stringify([...(c.ext ?? new Map())]) === extSnapshot;
       log('amethyst', placedOk && dropOk && extGone && stampSafe,
         `placed=${placedOk} drop=${dropOk} extGone=${extGone} stampSafe=${stampSafe}`);
     }

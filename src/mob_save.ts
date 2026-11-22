@@ -3,7 +3,8 @@
  * 经 globalThis 钩子被 save.ts 调用（避免 save→entities 循环导入）；
  * 对 entities 的取值导入是设计内的循环（函数调用期才解引用，加载期无副作用）。
  */
-import { deserializeEntities, serializeEntities } from './savedata';
+import { deserializeEntities, serializeEntities, serializeSlots, deserializeSlots } from './savedata';
+import type { ItemStack } from './types';
 import { player } from './player';
 import { BABY_GROW_SECONDS, BABY_SCALE, sheepColorIndex } from './mobrules';
 import { mobs, spawnMobAt, disposeMob, leashKnots, knotKeyOf, type Mob } from './entities';
@@ -34,7 +35,7 @@ export function serializeMobs() {
   const needsExt = mobs.some(m => m.dying === undefined
     && (m.tame || m.sitting || m.leashed || m.leashKnot || m.helmetTier || m.collarColor !== undefined
       || m.horseStats || m.strength !== undefined || m.saddled || m.carpet || m.horseArmor || m.wolfArmor
-      || m.prof !== undefined || m.raider || m.name
+      || m.prof !== undefined || m.raider || m.name || m.llamaInv
       || ((m.type === 'sheep' || m.type === 'wolf' || W9_COLOR_TYPES.has(m.type)) && (m.color ?? 0) !== 0)));
   if (snap.length === 0 || !needsExt) return snap;
   const ref = player.pos;
@@ -43,6 +44,14 @@ export function serializeMobs() {
     .sort((a, b) => a.d2 - b.d2) // 与 savedata.serializeEntities 相同的「近者优先」排序
     .slice(0, snap.length);      // 同一个 64 上限
   const r2 = (v: number) => Math.round(v * 100) / 100;
+  /* 第19波 羊驼储物：行尾追加 JSON 字符串（序列化槽位数组，≤27 格）。
+   * 仅 llamaInv 存在（已装箱）时追加 → 长度 16 / 19（带拴绳桩）/ 18（命名）/ 21（命名 + 桩）。
+   * 行尾类型可判别：数字尾 = 拴绳桩、字符串尾（且非命名行）= 储物。 */
+  const withLlamaInv = (row: Array<string | number>, m: Mob): Array<string | number> => {
+    if (m.type !== 'llama' || !m.llamaInv) return row;
+    row.push(JSON.stringify(serializeSlots(m.llamaInv.slice(0, 27))));
+    return row;
+  };
   const rows: Array<Array<string | number>> = snap.map((e, i) => {
     const m = ordered[i]?.m;
     if (!m || m.dying !== undefined) return [...e];
@@ -88,7 +97,7 @@ export function serializeMobs() {
       ];
       if (m.leashKnot) row.push(Math.round(m.leashKnot.x), Math.round(m.leashKnot.y), Math.round(m.leashKnot.z)); // 长度 18 / 命名时 20
       if (hasName) { row.push(color); row.push(m.name!); } // R90 命名牌：color + 行尾 name（长度 17 / 20）
-      return row;
+      return withLlamaInv(row, m); // 第19波：羊驼储物尾项（长度 16/18/19/21）
     }
     const head = [
       m.type,
@@ -100,8 +109,8 @@ export function serializeMobs() {
     ];
     if (m.leashKnot) head.push(Math.round(m.leashKnot.x), Math.round(m.leashKnot.y), Math.round(m.leashKnot.z)); // 拴绳桩（长度 13）
     if (m.collarColor !== undefined) head.push(m.collarColor); // 项圈染色（R41：长度 11/14）
-    if (head.length > 10) return head;
-    if (extBits || ((m.type === 'sheep' || m.type === 'wolf' || W9_COLOR_TYPES.has(m.type)) && color !== 0)) return head; // 长度 10（羊/狼/第9波变体色）
+    if (head.length > 10) return withLlamaInv(head, m);
+    if (extBits || ((m.type === 'sheep' || m.type === 'wolf' || W9_COLOR_TYPES.has(m.type)) && color !== 0)) return withLlamaInv(head, m); // 长度 10（羊/狼/第9波变体色）
     return [...e]; // 无新状态：旧形状 6/7/8/9 原样透传（savedata 的舍入口径）
   });
   return rows as unknown as ReturnType<typeof serializeEntities>; // 长度 10–18 形状待集成方扩入 SerializedEntity
@@ -116,6 +125,8 @@ export function restoreMobs(arr: unknown) {
   // D68–73 扩位：bit2 = tame、bit3 = sitting、bit4 = leashed。长度 13 追加拴绳桩坐标（3 个整数）。
   // R41：bit7 = 项圈已染色，尾部追加 collarColor（长度 11/14——拴绳桩与项圈色可共存为 14）。
   // R90：bit13 = 有名字；长度 17 = 15 列扩展行 + color + 行尾 name，长度 20 = 15 列 + 拴绳桩 3 + color + name。
+  // 第19波：羊驼储物为「行尾 JSON 字符串」尾项（16/19/21；命名行 18 的字符串尾同样可判），
+  // 剥离后按旧形状（15/17/18/20）解析，旧档完全不受影响。
   const raw = Array.isArray(arr) ? arr as unknown[] : [];
   interface RestoredRow {
     type: string; x: number; y: number; z: number; yaw: number; health: number;
@@ -125,11 +136,29 @@ export function restoreMobs(arr: unknown) {
     horseStats?: { hp: number; speed: number; jump: number }; temper?: number; tameThreshold?: number;
     horseArmor?: number; strength?: number; saddled?: boolean; carpet?: number;
     wolfArmor?: boolean; wolfArmorDur?: number;
+    llamaInv?: Array<ItemStack | null>;
+  }
+  /** 剥掉行尾羊驼储物（JSON 字符串）：数字尾 = 拴绳桩扩展行、字符串尾才是储物。 */
+  const LLAMA_INV_MAX = 27;
+  const stripLlamaInv = (row: unknown[]): { row: unknown[]; inv?: Array<ItemStack | null> } => {
+    const tail = row[row.length - 1];
+    if (typeof tail !== 'string') return { row };
+    if (!(row.length === 16 || row.length === 18 || row.length === 19 || row.length === 21)) return { row };
+    let parsed: unknown;
+    try { parsed = JSON.parse(tail); } catch { return { row }; }
+    if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > LLAMA_INV_MAX) return { row };
+    return { row: row.slice(0, -1), inv: deserializeSlots(parsed, parsed.length) };
+  };
+  const rows: unknown[] = [];
+  const invs: Array<Array<ItemStack | null> | undefined> = [];
+  for (const e of raw) {
+    if (Array.isArray(e)) { const s = stripLlamaInv(e as unknown[]); rows.push(s.row); invs.push(s.inv); }
+    else { rows.push(e); invs.push(undefined); }
   }
   const legacy: unknown[] = [];
   const colored: RestoredRow[] = [];
   const r86: RestoredRow[] = [];
-  for (const e of raw) {
+  for (const e of rows) {
     if (Array.isArray(e) && (e.length === 15 || e.length === 17 || e.length === 18 || e.length === 20)) {
       const type = e[0];
       const nums = e.slice(1, 15).map(Number); // 9 元素基础 + 6 数字尾部（不含 type）
@@ -180,15 +209,16 @@ export function restoreMobs(arr: unknown) {
   }
   const list = deserializeEntities(legacy);
   // 合并保持原数组相对顺序：15/17/18/20 扩展行、10–14 本地解析行、6–9 旧形状依次取各自队列。
-  const merged: RestoredRow[] = [];
+  const merged: Array<{ row: RestoredRow; inv?: Array<ItemStack | null> }> = [];
   let li = 0, ci = 0, ri = 0;
-  for (const e of raw) {
-    if (!Array.isArray(e)) { if (li < list.length) merged.push(list[li++] as RestoredRow); continue; }
-    if (e.length === 15 || e.length === 17 || e.length === 18 || e.length === 20) { if (ri < r86.length) merged.push(r86[ri++]); }
-    else if (e.length >= 10 && e.length <= 14) { if (ci < colored.length) merged.push(colored[ci++]); }
-    else if (li < list.length) merged.push(list[li++] as RestoredRow);
+  for (let i = 0; i < rows.length; i++) {
+    const e = rows[i];
+    if (!Array.isArray(e)) { if (li < list.length) merged.push({ row: list[li++] as RestoredRow, inv: invs[i] }); continue; }
+    if (e.length === 15 || e.length === 17 || e.length === 18 || e.length === 20) { if (ri < r86.length) merged.push({ row: r86[ri++], inv: invs[i] }); }
+    else if (e.length >= 10 && e.length <= 14) { if (ci < colored.length) merged.push({ row: colored[ci++], inv: invs[i] }); }
+    else if (li < list.length) merged.push({ row: list[li++] as RestoredRow, inv: invs[i] });
   }
-  for (const e of merged) {
+  for (const { row: e, inv } of merged) {
     // 先按类型重建模型，再回填存档坐标/朝向/血量（跳过生成时的地表吸附）；村民随档恢复 home（恋家 AI 依赖）
     // R80 北极熊口径迁移：旧档 'polarbear'（18 HP 键）→ 'polar_bear'（官方 30 HP 统一键）
     const spawnType = e.type === 'polarbear' ? 'polar_bear' : e.type;
@@ -234,6 +264,7 @@ export function restoreMobs(arr: unknown) {
     if (e.horseArmor) { m.horseArmor = e.horseArmor; applyHorseArmor(m, e.horseArmor); }
     if (e.wolfArmor) { m.wolfArmor = IT_WOLF_ARMOR; m.wolfArmorDur = Math.max(1, e.wolfArmorDur ?? 64); applyWolfArmor(m, true); } // 第9波：狼铠恢复
     if (m.type === 'llama' && e.strength !== undefined) { m.strength = e.strength; m.chestSlots = llamaChestSlots(e.strength); }
+    if (m.type === 'llama' && inv) m.llamaInv = inv.slice(0, LLAMA_INV_MAX); // 第19波：羊驼储物恢复（空箱也恢复「已装箱」状态）
     if (e.saddled) m.saddled = true;
     if (m.type === 'llama' && e.carpet) { m.carpet = e.carpet; applyLlamaCarpet(m, e.carpet); }
   }

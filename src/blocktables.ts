@@ -267,6 +267,33 @@ export const isAmethystBlock = (t: number): boolean => t === AMETHYST_BLOCK;
 export const CHERRY_LOG = 605, CHERRY_LEAVES = 606;
 /* ---- R19（D571）：交易缺物/建筑补块（ext 段）---- */
 export const GLASS_PANE = 607, IRON_BARS = 608, LANTERN = 609;
+
+/* —— Wave19（R92）：自然生态补全 / 霜冰 / 试炼密室方块（ext 1000-1011）——
+ * 号段核对：运行期 BLOCKS+ITEMS 双表实测空闲段 1000-1023（256-267 与物品染料段撞号，不可用）。全部整格 → EXT_GRID 数据区主通道
+ * （网格/光照/AO/远景 LOD 原生生效）；图集账本 [704, 714]（ATLAS_ROWS 88→90 扩容）。
+ * 官方依据：/w/Leaves（六树种各一贴图）、/w/Frosted_Ice（冰霜行者产物，无掉落）、
+ * /w/Trial_Spawner（试炼刷怪笼 关/激活两态）、/w/Vault（宝库 关/开两态）、/w/Monster_Spawner（凋灵骷髅型）。
+ * 定义位置在 EXT_GRID_IDS / SPAWNER_IDS 之前（模块初始化期展开引用，后置会触发 TDZ）。 */
+export const LEAVES_SPRUCE = 1000, LEAVES_BIRCH = 1001, LEAVES_JUNGLE = 1002;
+export const LEAVES_ACACIA = 1003, LEAVES_DARK_OAK = 1004, LEAVES_MANGROVE = 1005;
+/** 霜冰：冰霜行者冻结水源生成，无掉落、渐融（官方 4-7s 分档融化）。 */
+export const FROSTED_ICE = 1006;
+/** 试炼刷怪笼：关（未触发）/ 激活（波次进行中）。 */
+export const TRIAL_SPAWNER = 1007, TRIAL_SPAWNER_ACTIVE = 1008;
+/** 宝库：关（需试炼钥匙）/ 开（已解锁，喷出战利品）。 */
+export const VAULT = 1009, VAULT_OPEN = 1010;
+/** 凋灵骷髅刷怪笼（第 7 型；KERNEL_ID_COUNT 已满的旧边界改由空闲段 1011 解决）。 */
+export const SPAWNER_WITHER = 1011;
+export const W19_GRID_IDS: readonly number[] = [
+  LEAVES_SPRUCE, LEAVES_BIRCH, LEAVES_JUNGLE, LEAVES_ACACIA, LEAVES_DARK_OAK, LEAVES_MANGROVE,
+  FROSTED_ICE, TRIAL_SPAWNER, TRIAL_SPAWNER_ACTIVE, VAULT, VAULT_OPEN, SPAWNER_WITHER,
+];
+/** 树叶族（含橡木 LEAVES）：面剔除按不透明处理，但方块光穿透并额外衰减 1。 */
+export const LEAVES_FAMILY: readonly number[] = [LEAVES, LEAVES_SPRUCE, LEAVES_BIRCH, LEAVES_JUNGLE, LEAVES_ACACIA, LEAVES_DARK_OAK, LEAVES_MANGROVE];
+export const isLeavesBlock = (t: number): boolean => t === LEAVES || (t >= LEAVES_SPRUCE && t <= LEAVES_MANGROVE);
+export const isTrialSpawner = (t: number): boolean => t === TRIAL_SPAWNER || t === TRIAL_SPAWNER_ACTIVE;
+export const isVaultBlock = (t: number): boolean => t === VAULT || t === VAULT_OPEN;
+
 /* ---- R20（D588）：锻造台 + 末地传送门框架（ext 段）---- */
 export const SMITHING_TABLE = 610, END_PORTAL_FRAME = 611;
 export const ANCIENT_DEBRIS_BLOCK = 612; // R29：远古残骸矿石（ext 段；掉落 IT_ANCIENT_DEBRIS）
@@ -1345,7 +1372,7 @@ export const CRAFTER_IDS: readonly number[] = Array.from({ length: 8 }, (_, i) =
  * R83 追加 2047 烈焰人刷怪笼（下界要塞核心，官方 Blaze Spawner 项目口径）。 */
 export const SPAWNER = 2003, SPAWNER_SKELETON = 2004, SPAWNER_SPIDER = 2005;
 export const SPAWNER_CAVE_SPIDER = 2006, SPAWNER_SILVERFISH = 2007, SPAWNER_BLAZE = 2047;
-export const SPAWNER_IDS: readonly number[] = [SPAWNER, SPAWNER_SKELETON, SPAWNER_SPIDER, SPAWNER_CAVE_SPIDER, SPAWNER_SILVERFISH, SPAWNER_BLAZE];
+export const SPAWNER_IDS: readonly number[] = [SPAWNER, SPAWNER_SKELETON, SPAWNER_SPIDER, SPAWNER_CAVE_SPIDER, SPAWNER_SILVERFISH, SPAWNER_BLAZE, SPAWNER_WITHER];
 /** 刷怪笼方块 → 生成生物类型（非刷怪笼返回 undefined）。 */
 export function spawnerMobOf(t: number): string | undefined {
   switch (t) {
@@ -1355,6 +1382,7 @@ export function spawnerMobOf(t: number): string | undefined {
     case SPAWNER_CAVE_SPIDER: return 'cave_spider';
     case SPAWNER_SILVERFISH: return 'silverfish';
     case SPAWNER_BLAZE: return 'blaze';
+    case SPAWNER_WITHER: return 'wither_skeleton';
     default: return undefined;
   }
 }
@@ -1368,6 +1396,7 @@ export function spawnerIdOfMob(type: string): number {
     case 'cave_spider': return SPAWNER_CAVE_SPIDER;
     case 'silverfish': return SPAWNER_SILVERFISH;
     case 'blaze': return SPAWNER_BLAZE;
+    case 'wither_skeleton': return SPAWNER_WITHER;
     default: return 0;
   }
 }
@@ -1712,6 +1741,7 @@ export const EXT_GRID_IDS: readonly number[] = [
   END_ROD, ENDER_CHEST, // 第12波：末地烛（发光 14 必须走数据区，FLAG_CROSS 十字面）/ 末影箱（整格实心 + 发光 7）
   ...W16_GRID_IDS, // 第16波：细雪/可疑沙/可疑砾/火焰（火焰发光 15 必须走数据区）
   ...W17_GRID_IDS, // 第17波：营火点燃/熄灭两态（点燃态亮度 15，必须走数据区主通道）
+  ...W19_GRID_IDS, // R92：树叶六树种/霜冰/试炼刷怪笼/宝库/凋灵骷髅刷怪笼（整格主通道）
 ];
 /** 整格 ext 方块判别（setBlock/applyChunkEdits/extworldgen 落格分派共用）。 */
 export const EXT_GRID: ReadonlySet<number> = new Set(EXT_GRID_IDS);
@@ -1821,6 +1851,7 @@ export const EXT_SOLID: ReadonlySet<number> = new Set([
   ...W17_GRID_IDS, // 第17波：营火点燃/熄灭两态整格实心（站上/穿行碰撞）
   ...Array.from({ length: SLAB_BOTTOM_IDS.length }, (_, i) => TOP_SLAB_BASE + i), // 第15波：上半台阶 38 材质（碰撞整格，顶面 1）
   ENDER_CHEST, // 第12波：末影箱整格实心（末地烛/紫颂花/折跃门为非实心件——火把/植物/门体同口径）
+  ...W19_GRID_IDS, // R92：树叶/霜冰/试炼刷怪笼/宝库/凋灵骷髅刷怪笼（整格实心）
 ]);
 
 /** R41 ext 方块部分顶面高度（玩家碰撞通道）：探测器官方 3/8 = 0.375（渲染盒 y1=0.375 同高，
@@ -2127,14 +2158,15 @@ export const OPAQUE_IDS = [
   ENDER_CHEST, // 第12波：末影箱整格不透明（末地烛为十字面植物、紫颂花/折跃门为薄件，不入本表）
   POWDER_SNOW, SUSPICIOUS_SAND, SUSPICIOUS_GRAVEL, // 第16波：细雪/可疑沙/可疑砾整格不透明（火焰为十字面不入本表）
   ...W17_GRID_IDS, // 第17波：营火点燃/熄灭两态整格不透明
+  ...W19_GRID_IDS, // R92：树叶六树种/霜冰/试炼刷怪笼两态/宝库两态/凋灵骷髅刷怪笼（整格）
 ];
 export const OPAQUE_SET = new Set(OPAQUE_IDS);
 
 /* ---- 光照参数 ---- */
 // 方块光阻挡表：与 blocks.ts `lightBlocks` 语义一致——不透明且不是树叶
 // 的方块阻挡方块光；树叶/玻璃/水的额外衰减由 LE 单独表达。
-export const LIGHT_BLOCK_IDS = OPAQUE_IDS.filter(t => t !== LEAVES);
-// 额外衰减表：水 2 / 树叶 1（blocks.ts lightExtra）
+export const LIGHT_BLOCK_IDS = OPAQUE_IDS.filter(t => !isLeavesBlock(t));
+// 额外衰减表：水 2 / 树叶族 1（blocks.ts lightExtra）
 export const LIGHT_EXTRA_ID = LEAVES; // le[6]=1
 export const EMISSION_TABLE: Record<number, number> = {
   [GLOWSTONE]: 15,
@@ -2151,6 +2183,7 @@ export const EMISSION_TABLE: Record<number, number> = {
   [JACK_O_LANTERN]: 15,
   // 第6波 潮涌核心：官方亮度 15（激活与否均发光）
   [CONDUIT]: 15,
+  [BEACON_BLOCK]: 15, // R92：信标（旁表件；旁表光源通道 seedExtLights 注入，表值供内核/远景兜底）
   // R85 洞穴藤蔓（有发光浆果）：官方亮度 14
   [GLOW_VINE_BERRIES]: 14,
   // R83：哭泣的黑曜石亮度 10 / 灵魂灯笼 10 / 灵魂火 10 / 灵魂火把 10（旁表，表值供内核/远景兜底）
@@ -2202,7 +2235,7 @@ export const FLAGS: Uint32Array = buildFlags();
 /* ---- 内核辅助表（lb / le / em / lc）—— 与 tools/delta_test.mjs 装配逻辑一致 ----
  * 第0波：位宽 256 → KERNEL_ID_COUNT（u16 方块 ID 全域索引；ext 整格块的 OPAQUE/光照语义原生生效）。 */
 export const LB = new Uint8Array(KERNEL_ID_COUNT); LIGHT_BLOCK_IDS.forEach(t => (LB[t] = 1));
-export const LE = new Uint8Array(KERNEL_ID_COUNT); LE[LIGHT_EXTRA_ID] = 1; LE[WATER] = 2;
+export const LE = new Uint8Array(KERNEL_ID_COUNT); for (const t of LEAVES_FAMILY) LE[t] = 1; LE[WATER] = 2;
 export const EM = new Uint8Array(KERNEL_ID_COUNT); for (const [t, v] of Object.entries(EMISSION_TABLE)) EM[+t] = v;
 export const LC = new Float32Array(16); // 光照等级 → 亮度曲线 0.8^(15-l)
 for (let i = 0; i < 16; i++) LC[i] = Math.pow(0.8, 15 - i);

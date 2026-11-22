@@ -429,20 +429,32 @@ export function validateSaveData(d: unknown): d is SaveData {
     //（knotX/knotY/knotZ，D68–73：驯服/坐下/拴绳 flags bit2-4 + leashKnot）。
     // R41/R86：11/14 = 项圈色尾项（旧形状）；15/18 = R86 扩展行（+6 数字尾部，18 带拴绳桩）。
     // R90：17/20 = 命名行（15 列扩展行 + color + 行尾 name；20 为扩展行 + 拴绳桩 3 + color + name）。
+    // R92：16/19/18/21 = 15/18/17/20 扩展行 + 行尾羊驼储物 JSON 字符串（≤27 格）。
+    // 这些长度**只有行尾是合法 JSON 字符串**时才成立；纯数字的超长行仍然拒绝（旧回归守卫）。
     const ENTITY_LENGTHS = [6, 7, 8, 9, 10, 11, 13, 14, 15, 17, 18, 20];
-    if (!Array.isArray(e) || !ENTITY_LENGTHS.includes(e.length)
-      || typeof e[0] !== 'string' || e[0].length === 0) return true;
+    if (!Array.isArray(e) || typeof e[0] !== 'string' || e[0].length === 0) return true;
+    let body: unknown[] = e;
+    if ([16, 18, 19, 21].includes(body.length) && typeof body[body.length - 1] === 'string') {
+      const tail = body[body.length - 1] as string;
+      if (tail.length > 16384) return true;
+      try {
+        const inv = JSON.parse(tail);
+        if (!Array.isArray(inv) || inv.length === 0 || inv.length > 27) return true;
+      } catch { return true; }
+      body = body.slice(0, -1); // 剥离后按既有 15/17/18/20 行校验
+    }
+    if (!ENTITY_LENGTHS.includes(body.length)) return true;
     // 含 color 槽的行（10/11/13/14）第 10 元素 = 羊/狼色 0..15；15/17/18/20 的第 10 元素是马生命属性，
     // 不再是颜色槽（R86 扩展行以 9 元素基础 + 6 数字尾部构成；命名行末尾另有独立 color 槽）。
-    if (e.length >= 10 && e.length <= 14 && (!Number.isInteger(e[9]) || (e[9] as number) < 0 || (e[9] as number) > 15)) return true;
-    if (e.length === 17 || e.length === 20) {
-      const nm = e[e.length - 1];
-      const col = e[e.length - 2];
+    if (body.length >= 10 && body.length <= 14 && (!Number.isInteger(body[9]) || (body[9] as number) < 0 || (body[9] as number) > 15)) return true;
+    if (body.length === 17 || body.length === 20) {
+      const nm = body[body.length - 1];
+      const col = body[body.length - 2];
       if (typeof nm !== 'string' || nm.length === 0 || nm.length > 32) return true;
       if (!Number.isInteger(col) || (col as number) < 0 || (col as number) > 15) return true;
-      return !e.slice(1, e.length - 2).every(v => Number.isFinite(v));
+      return !body.slice(1, body.length - 2).every(v => Number.isFinite(v));
     }
-    return !e.slice(1).every(v => Number.isFinite(v));
+    return !body.slice(1).every(v => Number.isFinite(v));
   }))) return false;
   // 画（ver 3 可选）：[[x,y,z,f,w,h,motif], ...]；f 0..3、w/h 为官方 9 种画布尺寸之一、motif 0..9
   // 官方尺寸（minecraft.wiki/w/Painting「Canvases」）：1×1、1×2、2×1、2×2、3×3、3×4、4×2、4×3、4×4。

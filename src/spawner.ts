@@ -18,7 +18,12 @@ export const SPAWNER_RANGE = 16;
 export const SPAWNER_GLOBAL_CAP = 36;
 export const SPAWNER_TYPE_CAP = 6;
 export const SPAWNER_COOLDOWN_MIN = 10, SPAWNER_COOLDOWN_MAX = 20;
-const SPAWNER_MOB_TYPES: ReadonlySet<string> = new Set(['zombie', 'skeleton', 'spider', 'cave_spider', 'silverfish', 'blaze']);
+/* 第7型（R92 试炼密室）：凋灵骷髅笼 1011 走 SPAWNER_IDS 的既有 6+1 型通道——类型由
+ * blocktables.spawnerMobOf(1011) === 'wither_skeleton' 推导，MOB_HEALTH 20 / 近战 8 / 模型已就位。
+ * spawnMobAt 本身无维度门槛（位置由 heightAt 决定，不判下界），因此刷怪笼路径无需绕过；
+ * 原生下界要塞仍由 extworldgen 直接写 1011（见 stampNetherFortresses）。此处仅把第 7 型
+ * 纳入同类全局计数上限，既有 6 型语义不变。 */
+const SPAWNER_MOB_TYPES: ReadonlySet<string> = new Set(['zombie', 'skeleton', 'spider', 'cave_spider', 'silverfish', 'blaze', 'wither_skeleton']);
 let spawnerAcc = 0;
 let spawnerCursor = 0;
 

@@ -8,6 +8,7 @@ import { H } from './config';
 import { EMISSION, lightBlocks, lightExtra } from './blocks';
 import { chunks, ckey, getChunk } from './world';
 import { getW } from './wasm/registry';
+import { seedExtLights } from './wave19_light';
 import type { Chunk } from './chunktypes';
 
 const RW = 48, RC = RW * RW;                       // 3x3 区块合并区域
@@ -147,6 +148,9 @@ export function relightRegion(cx: number, cz: number) {
     for (let ci = 0; ci < 9; ci++) ems[ci] = ems2[ci];
     jsBFS(Hmax);
   }
+  // 第19波：ext 旁表光源（灵魂火把/灵魂灯笼/紫水晶芽…）不进 wasm BFS，
+  // 在主通道 BFS 解之上补种 + 衰减扩散（ext 缺失时零开销）
+  seedExtLights(cls, Hmax, rblkT, ox, oz);
   for (let ci = 0; ci < 9; ci++) cls[ci].emitters = ems[ci];
   return writeBack(cls, Hmax, rskyT, rblkT);
 }
@@ -184,6 +188,8 @@ export function relightBlockDelta(cx: number, cz: number, wx: number, wy: number
     }
   }
   W.deltaLight(cx, cz, Hmax, wx, wy, wz);
+  // 第19波：同上——增量路径也要补种 ext 光源（rblk 已装入当前解，取 max 幂等）
+  seedExtLights(cls, Hmax, rblkT, ox, oz);
   // 光源列表：仅中心区块受影响——重扫其 EMISSION
   const chC = cls[4];
   const data = chC.data;

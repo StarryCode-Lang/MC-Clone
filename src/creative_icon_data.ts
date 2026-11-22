@@ -808,6 +808,20 @@ ITEM_MAPS.chain = [
   '...X..X.....',
   '....XX......',
 ];
+ITEM_MAPS.trialKey = [
+  '.....XXX....',
+  '....XxxxX...',
+  '....XxXxX...',
+  '.....XXX....',
+  '.....XxX....',
+  '.....XxX....',
+  '.....XxX....',
+  '.....XxX....',
+  '.....XXX....',
+  '.....XxX....',
+  '.....XXX....',
+  '............',
+];
 ITEM_MAPS.honeycomb = [
   '...XXXX.....',
   '..XxxxxX....',
@@ -1330,6 +1344,7 @@ export const ITEM_TONES: Record<string, Record<string, string>> = {
   ironNugget: { X: '#d8d8d8', x: '#f4f4f4', o: '#9a9a9a' },
   fireCharge: { X: '#d86a20', x: '#f0a040' },
   driedGhast: { X: '#d8c8b8', x: '#f0e8dc', o: '#5a4a3a' },
+  trialKey: { X: '#8a6a2a', x: '#e8c86a' }, // R92 试炼钥匙（铜金钥匙轮廓）
   wonderCompass: { X: '#5a2a8a', x: '#a86ad0', N: '#f0c840', o: '#ffffff' }, // R28
   // 第16波：刷子 / 重锤 / 探险家地图 / 重核
   brush: { X: '#c8a060', x: '#e8d0a0', H: '#8a5a2a' },

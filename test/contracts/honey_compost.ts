@@ -91,7 +91,8 @@ export function markSaveDirty() {}`,
   chest: `export const chestContents = new Map();
 export function getChest() { return []; }`,
   furnace: `export const furnaceState = new Map();
-export function isSmeltable() { return false; }`,
+export function isSmeltable() { return false; }
+export function isFuel() { return false; }`,
   dispenser: `export const dispenserState = new Map();`,
   fx: `export function consumeDropsInCell() { return []; }
 export function spawnDrop() {}`,
