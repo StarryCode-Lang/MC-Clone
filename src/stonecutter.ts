@@ -19,7 +19,7 @@ import {
 import { slots, selIdx, updateHotbar, updateHeld } from './inventory';
 import { iconFor } from './creative';
 import { markSaveDirty } from './savedata';
-import { capacityFor } from './stack_ops';
+import { capacityFor, takeOneOf } from './stack_ops';
 import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { keys } from './player';
 
@@ -95,17 +95,9 @@ function rebuild(): void {
     rowEl.appendChild(btn);
   }
 }
-function takeMaterial(type: number): boolean {
-  for (let i = 0; i < 9; i++) {
-    const s = slots[i];
-    if (!s || s.type !== type || s.count <= 0) continue;
-    s.count--;
-    if (s.count <= 0) slots[i] = null;
-    updateHotbar(); updateHeld();
-    return true;
-  }
-  return false;
-}
+/** 从快捷栏扣 1 件母块（共享实现见 stack_ops.takeOneOf）。 */
+const takeMaterial = (type: number): boolean =>
+  takeOneOf(slots, type, () => { updateHotbar(); updateHeld(); });
 function cut(r: StonecutRecipe): void {
   if (!open) return;
   if (capacityFor(slots, r.out) < r.count) return; // 背包放不下：不消耗

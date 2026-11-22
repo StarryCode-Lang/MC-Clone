@@ -18,6 +18,7 @@ export interface FarGroup {
   wmesh: THREE.Mesh | null;
   tier: number;
   dirty: boolean;
+  urgent?: boolean; // 成员真正进入/离开远景组（结构变化）：绕过去抖立即重建
   dirtyAt?: number; // 首次标脏时间：已有网格的组去抖重建，避免每个成员到达都整组重算
   hasFar: boolean;
   gx: number;
@@ -45,13 +46,30 @@ function markFarDirty(cx: number, cz: number) {
   const k = (cx >> 3) + ',' + (cz >> 3);
   let g = groups.get(k);
   const c: Chunk | undefined = chunks.get(ckey(cx, cz));
+  const nowFar = !!c?.lodFar;
+  /* 成员状态记忆（数值键）：只有「真正进入/离开」远景组（lodFar 翻转）才是结构变化，
+   * 必须绕过 300ms 去抖；单纯的位置抖动/重复标脏仍走去抖。
+   * 首次见到的远景键（prevFar === undefined 且 nowFar）：stream.ts 新生成的远景区块
+   * 直接 set lodFar 后 markFarDirty，若所在组已有已发布网格，必须立即把它纳入。
+   * 首次见到的近景键不制造 urgent（首次流入的近景块不改变组的远景成员集合）。
+   * 组不存在或 tier===0（未发布网格）时下方 g.tier > 0 会挡掉 urgent，仍走新建/立即路径。
+   * 上限只在超长航程下兜底，溢出后最坏退化为「首次见到」即旧行为（仅延迟，不失真）。 */
+  const ck = ckey(cx, cz);
+  const prevFar = lodFarMemo.get(ck);
+  const flipped = prevFar === undefined ? nowFar : prevFar !== nowFar; // 首次见到只有「远景」才算结构变化（近景块首次流入不重建已建组）
+  if (lodFarMemo.size > 1 << 17) lodFarMemo.clear();
+  lodFarMemo.set(ck, nowFar);
   // 纯近景区块无需创建远景组；从远景回到近景时已有组仍必须标脏，
   // 从近景跨到远景时 lodFar=true，会按需创建组。
-  if (!g && !c?.lodFar) return;
+  if (!g && !nowFar) return;
   if (!g) { g = { mesh: null, wmesh: null, tier: -1, dirty: true, dirtyAt: performance.now(), hasFar: false, gx: cx >> 3, gz: cz >> 3 }; groups.set(k, g); }
   if (!g.dirty) g.dirtyAt = performance.now();
   g.dirty = true;
+  // 已发布网格（tier>0）的组才需要立即重建；新建组/空组本来就立即执行。
+  if (flipped && g.tier > 0) g.urgent = true;
 }
+/* lodFar 状态记忆：数值区块键（与 chunks 的 ckey 同式）→ 上次是否远景成员。 */
+const lodFarMemo = new Map<number, boolean>();
 /* 已有网格的远景组去抖：区块流送期间每个成员到达都会整组重算（8×8 列 + 共面合并），
  * 而旧网格在重建完成前始终可见，重复重建只会白烧主线程。首次建组仍然立即执行。 */
 const FAR_REBUILD_DEBOUNCE_MS = 300;
@@ -258,9 +276,10 @@ function rebuild(maxN: number, budgetMs: number) {
     if (g.tier !== -1 && g.tier !== tier) g.dirty = true;
     if (g.dirty || building.has(k)) {
       // 已建过（tier>0 表示上一次构建已发布）且仍在去抖窗口内：本帧不排入
-      // （旧层继续渲染，无交接空档）。
+      // （旧层继续渲染，无交接空档）。成员真正进出组（urgent）例外：结构变化必须立即重建，
+      // 否则新增成员最坏等 300ms+构建时间，离开成员最多残留 300ms 双绘。
       const built = g.tier > 0;
-      if (building.has(k) || !built || nowT - (g.dirtyAt ?? 0) >= FAR_REBUILD_DEBOUNCE_MS) dirty.push([d, k, g]);
+      if (building.has(k) || !built || g.urgent || nowT - (g.dirtyAt ?? 0) >= FAR_REBUILD_DEBOUNCE_MS) dirty.push([d, k, g]);
     }
   }
   const _tSort0 = performance.now();
@@ -272,7 +291,7 @@ function rebuild(maxN: number, budgetMs: number) {
   for (let i = 0; i < Math.min(maxN, dirty.length); i++) {
     const [, key, group] = dirty[i];
     let job = building.get(key);
-    if (!job) { job = buildFarGroup(group); building.set(key, job); }
+    if (!job) { job = buildFarGroup(group); building.set(key, job); group.urgent = false; } // 构建开始：清 urgent
     do {
       if (job.next().done) { building.delete(key); break; }
     } while (performance.now() - t0 < budgetMs);

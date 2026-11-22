@@ -26,6 +26,8 @@ import { _setMouseL, _setMouseR, releaseGameInput } from './input';
 import { keys } from './player';
 import { markSaveDirty } from './savedata';
 import { iconFor, showToast } from './creative';
+import { bindStackPainters, drawItemStack } from './gui_draw';
+import { createStationIo } from './gui_station';
 import type { ItemStack } from './types';
 
 const panel = document.getElementById('smithingPanel') as HTMLElement;
@@ -92,43 +94,26 @@ export function smithingPlan(
 function computePlan(): SmithingPlan | null {
   return smithingPlan(slotT, slotB, slotM);
 }
-function givePlayer(st: ItemStack): boolean {
-  if (!slots[selIdx]) { slots[selIdx] = st; return true; }
-  for (let i = 0; i < slots.length; i++) if (!slots[i]) { slots[i] = st; return true; }
-  return false;
-}
 function slotRef(slot: 0 | 1 | 2): ItemStack | null {
   return slot === 0 ? slotT : slot === 1 ? slotB : slotM;
 }
 function slotSet(slot: 0 | 1 | 2, v: ItemStack | null): void {
   if (slot === 0) slotT = v; else if (slot === 1) slotB = v; else slotM = v;
 }
-/** 点击输入格取回：进快捷栏；放不下留在格内（光标序列化钩子保证不丢）。 */
-function takeBack(slot: 0 | 1 | 2) {
-  const cur = slotRef(slot);
-  if (!cur) return;
-  if (givePlayer(cur)) slotSet(slot, null);
-  updateHotbar(); updateHeld(); markSaveDirty();
-}
-/** 关闭/清空时的强制回收：放不下留在格内（crafting.returnGridToHotbar 同语义）。 */
-function clearSlotToHotbar(slot: 0 | 1 | 2) {
-  const cur = slotRef(slot);
-  if (!cur) return;
-  if (givePlayer(cur)) slotSet(slot, null);
-}
-/** 点击输入格放入：把当前选中的快捷栏格子整堆放进输入格。 */
-function putSelected(slot: 0 | 1 | 2) {
-  const s = slots[selIdx];
-  if (!s) return;
-  slotSet(slot, s);
-  slots[selIdx] = null;
-  updateHotbar(); updateHeld(); markSaveDirty();
-}
-function slotClick(slot: 0 | 1 | 2) {
-  if (slotRef(slot)) takeBack(slot);
-  else putSelected(slot);
-  draw();
-}
+/* ---- 物品进/出快捷栏（共享工厂，语义见 gui_station.ts；三格 0|1|2 适配） ----
+ * dropWhenFull=false：锻造台沿用「关闭时放不下就留在格内」的既有语义（靠光标序列化钩子
+ * 落档，不丢物品），且不需要引 fx（node 契约里 fx→atlas 的重依赖不可用）。 */
+const { givePlayer, clearSlotToHotbar, slotClick } = createStationIo({
+  slotCount: 3,
+  getSlot: (slot) => slotRef(slot as 0 | 1 | 2),
+  setSlot: (slot, v) => slotSet(slot as 0 | 1 | 2, v),
+  getSlots: () => slots,
+  getSelIdx: () => selIdx,
+  pos: () => pos,
+  updateHotbar, updateHeld, markSaveDirty,
+  dropWhenFull: false,
+  redraw: () => draw(),
+});
 
 /* ---- 结果格取出：预检空间 → 消耗 1 装备 + 1 锭 → 产物进快捷栏 ---- */
 function takeResult(shift = false) {
@@ -161,32 +146,14 @@ function takeResult(shift = false) {
   draw();
 }
 
-/* ---- 绘制（与铁砧工作格同一套：图标 + 耐久条 + 右上角数量）---- */
-function drawStack(cv: HTMLCanvasElement, s: ItemStack | null) {
-  const g = cv.getContext('2d');
-  if (!g) return;
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.clearRect(0, 0, 48, 48);
-  if (!s) return;
-  g.imageSmoothingEnabled = false;
-  g.drawImage(iconFor(s.type, s.tint), 0, 0); // R86 染色皮革
-  const maxDur = durabilityFor(s.type);
-  if (s.dur !== undefined && maxDur > 0 && s.dur < maxDur) drawDurability(g, s.dur / maxDur);
-  if (s.count > 1) {
-    g.font = 'bold 13px Consolas,monospace';
-    g.textAlign = 'right'; g.textBaseline = 'alphabetic';
-    g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.85)';
-    g.strokeText(String(s.count), 44, 14);
-    g.fillStyle = '#fff';
-    g.fillText(String(s.count), 44, 14);
-  }
-}
+/* ---- 绘制（共享 48×48 物品堆：图标 + 耐久条 + 右上角数量）---- */
+bindStackPainters({ icon: iconFor, durability: drawDurability });
 function draw() {
-  drawStack(cvT, slotT);
-  drawStack(cvB, slotB);
-  drawStack(cvM, slotM);
+  drawItemStack(cvT, slotT);
+  drawItemStack(cvB, slotB);
+  drawItemStack(cvM, slotM);
   const p = computePlan();
-  drawStack(cvOut, p ? p.result : null);
+  drawItemStack(cvOut, p ? p.result : null);
   if (p) {
     const maxDur = durabilityFor(p.result.type);
     const durTxt = p.result.dur !== undefined && maxDur > 0 ? ` · 耐久 ${p.result.dur}/${maxDur}` : '';

@@ -14,6 +14,8 @@
  *   7. 发射器行为表补全：箭/药水箭/雪球/鸡蛋/珍珠/经验瓶/三叉戟/喷溅·滞留/烟花/剪刀/
  *      水桶/奶桶/TNT/打火石/骨粉/default；投掷器恒 default。
  *   8. 配方：切制铜/三形/格栅/铜灯/铜门/讲台/合成器配方可合成（真实 matchRecipe）。
+ *   9. 合成器 3×3 界面数据层（第14波补 UI）：打开/关闭、点击放取不丢物品、关闭保留内容、
+ *      craftOnce 仍正常；DOM 结构用源码断言（index.html 面板 id + interaction 接线）。
  *
  * 运行方式：rolldown 自打包 + 桩模块（r75_r76 模式）。重依赖（crafting UI/fx/render）以桩替换，
  * blocks/blocktables/redstone_rules/lectern/crafter/dripleaf/dispenser 走真实代码。
@@ -416,6 +418,122 @@ export function unequipArmor() {}`,
   const g2 = agg.map(t => ({ type: t, count: 1 }));
   const m2 = matchRecipe(g2);
   check(m2 && m2.out.type === B.crafterId(0, false) && m2.out.count === 1, 'matchRecipe：合成器材料清单命中');
+}
+
+/* ==================== Bundle F：合成器 3×3 界面数据层（第14波补 UI） ====================
+ * DOM 层不跑运行时断言（node 无真实元素）：这里用假 document 驱动 crafter_ui 的真实点击处理，
+ * 断言「打开状态 / 点击放取不丢物品 / 关闭保留内容 / craftOnce 仍正常」；DOM 结构本身由
+ * 源码结构断言兜底（见本段末尾）。
+ */
+const F = await bundle('w14_crafter_ui', `
+import {
+  openCrafter, closeCrafter, isCrafterOpen, crafterUiState, crafterUiClick,
+  crafterUiSelectHotbar, crafterUiAnchor,
+} from '../../src/crafter_ui';
+import { registerCrafter, resetCrafterRuntime, craftOnce, crafterState } from '../../src/crafter';
+import { slots } from './inventory';
+import * as B from '../../src/blocks';
+export {
+  openCrafter, closeCrafter, isCrafterOpen, crafterUiState, crafterUiClick,
+  crafterUiSelectHotbar, crafterUiAnchor, registerCrafter, resetCrafterRuntime, craftOnce, crafterState,
+  slots, B,
+};
+`, {
+  config: CONFIG_STUB,
+  inventory: `export const slots = new Array(9).fill(null);
+export let selIdx = 0;
+export function selectSlot(i) { selIdx = i; }
+export function updateHotbar() {} export function updateHeld() {} export function drawDurability() {}`,
+  creative: `export function showToast() {} export function iconFor() { return null; }`,
+  input: `export function _setMouseL() {} export function _setMouseR() {}
+export function releaseGameInput() {}`,
+  player: `export const keys = {};`,
+  audio: `export function playNoise() {}`,
+  savedata: `export function markSaveDirty() {}`,
+  redstone: `export function notifyRedstone() {}`,
+  world: `export function getBlock() { return 0; } export function setBlock() {}`,
+  crafting: `export function matchRecipe(grid) {
+  const any = grid.some(s => s && s.count > 0);
+  return any ? { recipe: {}, out: { type: 5, count: 4 } } : null;
+}`,
+  fx: `export function spawnDrop() {}`,
+  comparator_readings: `export function slotsSignal(slots) { return slots.filter(Boolean).length; }`,
+}, /^(config|inventory|creative|input|player|audio|savedata|redstone|world|crafting|fx|comparator_readings)$/);
+{
+  const f = F as unknown as any;
+  f.resetCrafterRuntime();
+  const T0 = f.B.crafterId(2, false);
+  f.registerCrafter(1, 2, 3, T0);
+
+  check(!f.isCrafterOpen() && f.crafterUiAnchor() === null, '合成器界面初始关闭、无锚点');
+  f.crafterUiClick(0); // 未打开时点击必须无副作用
+  check(f.crafterState.size === 1 && f.slots.every((s: any) => s === null), '未打开时点击无副作用');
+
+  f.openCrafter(1, 2, 3, T0);
+  check(f.isCrafterOpen() && f.crafterUiAnchor()?.x === 1 && f.crafterUiAnchor()?.y === 2
+    && f.crafterUiAnchor()?.z === 3, '打开界面并记住方块坐标');
+
+  /* —— 左键：放入 / 取回（整堆）—— */
+  f.slots[3] = { type: 9, count: 8 };
+  f.crafterUiSelectHotbar(3);
+  f.crafterUiClick(4);
+  let st = f.crafterUiState();
+  check(st.slots[4] && st.slots[4].count === 8, '空手点击空格 → 选中快捷栏整堆放入 3×3');
+  check(st.hotbar[3] === null, '放入后快捷栏对应格清空（不复制）');
+  f.crafterUiClick(4);
+  st = f.crafterUiState();
+  check(st.slots[4] === null && st.hotbar[3]?.count === 8, '再次点击 → 整堆取回快捷栏（不丢物品）');
+
+  /* —— 右键：取 1 个 —— */
+  f.crafterUiClick(4); // 8 件放回第 4 格
+  f.crafterUiClick(4, 2);
+  st = f.crafterUiState();
+  check(st.slots[4]?.count === 7 && st.hotbar[3]?.count === 1, '右键格子 → 只取 1 个（9 格减 1、快捷栏加 1）');
+
+  /* —— 关闭：内容留在合成器里，不倒出（官方 Crafter）—— */
+  f.closeCrafter();
+  let raw = f.crafterState.get('1,2,3');
+  check(!f.isCrafterOpen(), '关闭界面');
+  check(raw && raw.slots[4] && raw.slots[4].count === 7, '关闭后 9 格内容保留（不倒出）');
+  check(f.slots[3]?.count === 1, '关闭不改变快捷栏内容');
+  f.openCrafter(1, 2, 3, T0);
+  st = f.crafterUiState();
+  check(st.slots[4]?.count === 7, '重新打开内容仍在（数据层为唯一真源）');
+
+  /* —— 快捷栏满：留在格内（不丢物品）—— */
+  for (let i = 0; i < 9; i++) f.slots[i] = { type: 200 + i, count: 64 };
+  f.crafterUiClick(4);
+  raw = f.crafterState.get('1,2,3');
+  check(raw.slots[4]?.count === 7, '快捷栏已满 → 取回失败时物品留在格内');
+  for (let i = 0; i < 9; i++) f.slots[i] = null;
+
+  /* —— craftOnce 在界面打开期间仍正常（红石上升沿路径）—— */
+  raw = f.crafterState.get('1,2,3');
+  raw.slots[4] = null; // 清掉前序用例残留，聚焦 craftOnce 语义
+  f.slots[0] = { type: 9, count: 1 };
+  f.crafterUiSelectHotbar(0);
+  f.crafterUiClick(0);
+  raw = f.crafterState.get('1,2,3');
+  check(f.craftOnce(raw) === true && raw.output && raw.output.count === 4, '界面打开时 craftOnce 仍按配方合成一次');
+  check(raw.slots.every((s: any) => !s), '合成后 9 格各扣 1（材料耗尽 → 空）');
+  f.closeCrafter();
+  check(f.crafterState.get('1,2,3')?.output?.count === 4, '关闭界面不清输出缓冲（由红石推出流程消费）');
+
+  /* —— DOM 结构：源码结构断言（node 无真实 DOM，不做运行时布局断言）—— */
+  const fs = await import('node:fs');
+  const rootPath = path.resolve(here, '..', '..');
+  const html = fs.readFileSync(path.join(rootPath, 'index.html'), 'utf8');
+  check(html.includes('id="crafterPanel"') && html.includes('id="crafterGrid"')
+    && html.includes('id="crafterHotbar"') && html.includes('id="crafterClose"'),
+    'index.html 提供 #crafterPanel / #crafterGrid / #crafterHotbar / #crafterClose');
+  check(html.includes('#crafterPanel.open') && html.includes('#crafterGrid'), 'index.html 提供合成器面板样式');
+  const uiSrc = fs.readFileSync(path.join(rootPath, 'src', 'crafter_ui.ts'), 'utf8');
+  check(uiSrc.includes('createStationIo') && uiSrc.includes('drawItemStack') && uiSrc.includes('closeCrafterAt'),
+    'crafter_ui 复用 gui_station 物品进出与 gui_draw 绘制，并提供破坏时关闭钩子');
+  const interSrc = fs.readFileSync(path.join(rootPath, 'src', 'interaction.ts'), 'utf8');
+  check(interSrc.includes("from './crafter_ui'") && interSrc.includes('openCrafter(target.x')
+    && interSrc.includes('closeCrafterAt(hit.x'),
+    'interaction 接线：空手右键开界面、方块被破坏时关闭');
 }
 
 console.log(JSON.stringify({ checks, status: 'PASS' }));

@@ -28,13 +28,15 @@
 | 脚本 | 用途 | 用法 |
 | --- | --- | --- |
 | `bench_node.mjs` | 真实时钟基准：JS 实现 vs wasm 内核 | `node tools/bench_node.mjs` |
-| `mesh_stats.mjs` | 5 个结构区域 9 区块样本的顶点/四边形数与耗时、���照 BFS 队列峰值 | `node tools/mesh_stats.mjs` |
+| `mesh_stats.mjs` | 5 个结构区域 9 区块样本的顶点/四边形数与耗时、光照 BFS 队列峰值 | `node tools/mesh_stats.mjs` |
 | `prod_memory_probe.mjs` | 生产构建下的 JS 堆/帧率平台值探针 | `node tools/prod_memory_probe.mjs` |
 | `heap_structure_probe.mjs` | 轻量堆增长诊断（直接统计内部结构与渲染资源，避免整堆快照开销） | `node tools/heap_structure_probe.mjs` |
 | `heap_growth_probe.mjs` | 堆增长取证，产出两个 `.heapsnapshot` | `node tools/heap_growth_probe.mjs` |
 | `heap_snapshot_diff.mjs` | 两个堆快照按构造器聚合对比 | `node tools/heap_snapshot_diff.mjs <a.heapsnapshot> <b.heapsnapshot> [topN]` |
 | `heap_retainers.mjs` | 堆快照 retainer 分析（谁直接持有目标类型对象） | `node tools/heap_retainers.mjs <snap.heapsnapshot> <构造器名> [topN]` |
 | `heap_introspect_probe.mjs` | 深度内省：定位 three.js WebGPU 后端内部 Map 与 stream 账本的持有结构 | `node tools/heap_introspect_probe.mjs --port 8797 --minutes 3` |
+| `gen_cost_probe.mjs` | 世界生成单区块耗时基准：`genChunkData + stampWorldgenExt` 的 p50/p95/max，并单列 stampBiomeDecor 贡献（自然世界 3 区域 × 64 区块） | `node tools/gen_cost_probe.mjs [--n=64 --seed=1337]` |
+| `unused_exports.mjs` | 零引用导出扫描：按 used / contract-only / dynamic-hook / self-only / dead 分类，产出 `docs/dead-exports.md` | `node tools/unused_exports.mjs --md docs/dead-exports.md` |
 
 ## 存档工具
 
@@ -48,3 +50,7 @@
   取代。后者有界并发（默认 6，`MCC_TEST_JOBS` 可调）、按目录发现契约、失败日志按标签分文件落盘；
   旧脚本是无界 spawn，在 Windows 上会打满页面文件导致大批契约假失败。
   只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading`。
+- 契约清单的唯一事实来源是 `test/contracts_manifest.mjs`；`test/contracts/*.ts` 与清单不一致时
+  `verify` 启动即 FATAL（新增契约必须同时登记，`meta_contract_manifest` 再断一次）。
+  临时 bundle 按进程号落在 `node_modules/.tmp-contracts.<pid>`，因此并行跑多个 `verify`
+  不会互相踩文件；浏览器分片与 parity 缓存也各自使用带 pid 的临时名。

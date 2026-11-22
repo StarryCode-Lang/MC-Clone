@@ -75,7 +75,8 @@ import { keys } from './player';
 import { _setMouseL, _setMouseR, lockPointer, overlayEl, releaseGameInput } from './input';
 import { sndClick } from './audio';
 import { markSaveDirty } from './savedata';
-import { capacityFor, craftStacksAtomic } from './stack_ops';
+import { capacityFor, craftStacksAtomic, takeOneOf } from './stack_ops';
+import { bindStackPainters, drawItemStack } from './gui_draw';
 import { ARMOR_SLOT_COUNT, armorSlots, unequipArmor } from './armor';
 import type { ItemStack } from './types';
 
@@ -776,29 +777,11 @@ const resultCv = document.createElement('canvas');
 resultCv.width = 48; resultCv.height = 48;
 resultSlotEl.appendChild(resultCv);
 
-/** 格内堆绘制（与铁砧工作格同一套：图标 + 耐久条 + 右上角数量）。 */
-function drawStack(cv: HTMLCanvasElement, s: ItemStack | null) {
-  const g = cv.getContext('2d');
-  if (!g) return;
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.clearRect(0, 0, 48, 48);
-  if (!s) return;
-  g.imageSmoothingEnabled = false;
-  g.drawImage(iconFor(s.type, s.tint), 0, 0); // R86 染色皮革按 tint
-  const maxDur = durabilityFor(s.type);
-  if (s.dur !== undefined && maxDur > 0 && s.dur < maxDur) drawDurability(g, s.dur / maxDur);
-  if (s.count > 1) {
-    g.font = 'bold 13px Consolas,monospace';
-    g.textAlign = 'right'; g.textBaseline = 'alphabetic';
-    g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.85)';
-    g.strokeText(String(s.count), 44, 14);
-    g.fillStyle = '#fff';
-    g.fillText(String(s.count), 44, 14);
-  }
-}
+/** 格内堆绘制（共享 48×48：图标 + 耐久条 + 右上角数量）。 */
+bindStackPainters({ icon: iconFor, durability: drawDurability });
 function renderGrid() {
   for (let i = 0; i < 9; i++) {
-    drawStack(gridSlots[i].cv, grid3[i]);
+    drawItemStack(gridSlots[i].cv, grid3[i]);
     const s = grid3[i];
     gridSlots[i].el.title = s ? nameOf(s.type) + (s.count > 1 ? ' ×' + s.count : '') : '';
   }
@@ -806,7 +789,7 @@ function renderGrid() {
 /** 结果格 = matchRecipe(grid3) 的实时视图；返回当前匹配（供点击处理复用）。 */
 function renderResult(): RecipeMatch | null {
   const m = matchRecipe(grid3);
-  drawStack(resultCv, m ? m.out : null);
+  drawItemStack(resultCv, m ? m.out : null);
   resultSlotEl.classList.toggle('no', !m);
   resultSlotEl.title = m ? nameOf(m.out.type) + (m.out.count > 1 ? ' ×' + m.out.count : '') : '';
   resultSlotEl.setAttribute('aria-label', resultSlotEl.title);
@@ -886,18 +869,9 @@ export function maxCraftable(r: Recipe): number {
   for (const [t, q] of r.cost) n = Math.min(n, Math.floor(countOf(t) / q));
   return Number.isFinite(n) ? Math.max(0, n) : 0;
 }
-/** 从快捷栏扣 1 件 type（fillRecipe 用）。 */
-function takeOneFromHotbar(type: number): boolean {
-  for (let i = 0; i < 9; i++) {
-    const s = slots[i];
-    if (!s || s.type !== type || s.count <= 0) continue;
-    s.count--;
-    if (s.count <= 0) slots[i] = null;
-    updateHotbar(); updateHeld();
-    return true;
-  }
-  return false;
-}
+/** 从快捷栏扣 1 件 type（fillRecipe 用；共享实现见 stack_ops.takeOneOf）。 */
+const takeOneFromHotbar = (type: number): boolean =>
+  takeOneOf(slots, type, () => { updateHotbar(); updateHeld(); });
 /** 自动摆料：shaped 按图案从左上角锚定、shapeless 逐格；不够料摆到缺为止并 toast（craftMissing）。 */
 function fillRecipe(idx: number) {
   if (!isCraftOpen) return;

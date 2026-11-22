@@ -58,6 +58,7 @@ try {
     await send('Page.navigate',{url:`http://localhost:${port}/?demo=1&fresh=1&rd=6&time=6000&gl2=${label==='auto'?0:1}&smaa=0&${query}`});
     await until(()=>evaluate('!!window.GAME'),60000);await pause(1500); // 精简：4s→1.5s
     await waitCore();
+    console.log(`[audit] ${label}: core converged`);
     const runtime=await evaluate(`(async()=>{const c=await import('/src/config.ts');const s=await import('/src/stream.ts');const w=await import('/src/wasm/wasm.ts');return {requestedRd:new URLSearchParams(location.search).get('rd'),effectiveRd:c.RD,seed:c.SEED,fantasy:c.FANTASY_WORLD,wasm:!!w.W,workerReady:!!s.stream?.workers?.length};})()`);
     const coverage=label==='js'?{skipped:true,backend:'js'}:await evaluate(`(async()=>{
       const {loadKernel}=await import('/src/wasm/kernel.ts');const K=await loadKernel(1337,34);
@@ -71,6 +72,7 @@ try {
       if(actual!==expected)throw Error('missing voxel faces '+actual+' / '+expected);
       return {expected,actual};
     })()`);
+    console.log(`[audit] ${label}: coverage done`);
     const details=await evaluate(`(async()=>{
       const {renderer,scene,camera}=await import('/src/render.ts');
       const {BLOCKS,ITEMS}=await import('/src/blocks.ts');
@@ -124,6 +126,7 @@ try {
     })()`);
     assert.ok(details.chunks>0);
     assert.equal(details.coreMissing,0,`${label}: missing ${details.coreMissing}/49 meshes in 7x7 player core`);
+    console.log(`[audit] ${label}: details done (faces=${details.faces}, covered=${details.covered})`);
     const stability=await evaluate(`(async()=>{
       const {scene}=await import('/src/render.ts');
       const {player}=await import('/src/player.ts');
@@ -151,9 +154,14 @@ try {
     assert.equal(stability.forcedHidden,0,`${label}: terrain was forcibly hidden during camera rotation`);
     assert.equal(stability.handoffGaps,0,`${label}: ${stability.handoffGaps} uncovered LOD handoff frames ${JSON.stringify(stability.gapSamples)}`);
     results.push({label,requested:Object.fromEntries(new URLSearchParams(`rd=6&time=6000&gl2=${label==='auto'?0:1}&smaa=0&${query}`)),runtime,coverage,...details,stability,commitSha,worktreeDirty,wasmSha});
+    console.log(`[audit] ${label}: stability done`);
     const shot=await send('Page.captureScreenshot',{format:'png'});
     await fs.writeFile(path.join(out,`world-${label}.png`),Buffer.from(shot.data,'base64'));
-    if(label==='wasm') {
+    if(label==='wasm' && process.argv.includes('--sheets')) {
+      // 注册表总图是人工排查用的产物：1700+ 图标拼成 ~960×20000 画布再经 CDP 回传 base64，
+      // 在集显/无头 Chrome 上可能卡住数分钟。图标覆盖率已由 details 段逐项断言，
+      // 因此默认不生成；需要看图时显式加 --sheets。
+      console.log(`[audit] ${label}: registry sheet start`);
       const sheet=await evaluate(`(async()=>{
         const {BLOCKS,ITEMS,nameOf}=await import('/src/blocks.ts');const {iconFor}=await import('/src/creative.ts');
         const ids=[...Object.keys(BLOCKS),...Object.keys(ITEMS)];const cv=document.createElement('canvas');cv.width=960;cv.height=Math.ceil(ids.length/10)*96;
@@ -161,6 +169,7 @@ try {
         ids.forEach((id,i)=>{const x=i%10*96,y=Math.floor(i/10)*96;g.drawImage(iconFor(+id),x+24,y+6);g.fillStyle='#eeeeee';g.fillText(nameOf(+id),x+48,y+72,94);g.fillStyle='#87979e';g.fillText(id,x+48,y+88);});return cv.toDataURL('image/png').split(',')[1];
       })()`);
       await fs.writeFile(path.join(out,'registry-icons.png'),Buffer.from(sheet,'base64'));
+      console.log(`[audit] ${label}: registry sheet done`);
     }
   }
   assert.ok(results.some(result=>result.stability.transitioned>0),'LOD handoff was not exercised by any renderer path');

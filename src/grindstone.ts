@@ -22,6 +22,8 @@ import { markSaveDirty } from './savedata';
 import { iconFor, showToast } from './creative';
 import { spawnDrop } from './fx';
 import { playNoise } from './audio';
+import { bindStackPainters, drawItemStack } from './gui_draw';
+import { createStationIo } from './gui_station';
 import { addXp, xpLevel } from './experience';
 import { grindstonePlan } from './enchants';
 import type { ItemStack } from './types';
@@ -71,47 +73,17 @@ function computeUiPlan(): { result: ItemStack; xp: number } | null {
   return { result, xp: p.xp };
 }
 
-/* ---- 物品进/出快捷栏 ---- */
-function givePlayer(st: ItemStack): boolean {
-  if (!slots[selIdx]) { slots[selIdx] = st; return true; }
-  for (let i = 0; i < 9; i++) if (!slots[i]) { slots[i] = st; return true; }
-  return false;
-}
-/** 快捷栏放不下时掉在脚下（掉落实体不保留耐久/附魔 —— 与附魔台 returnItem 的既有边界一致）。 */
-function dropAtFeet(st: ItemStack) {
-  const p = pos;
-  const x = p ? p.x + 0.5 : 0, y = p ? p.y + 1 : 0, z = p ? p.z + 0.5 : 0;
-  for (let i = 0; i < st.count; i++) spawnDrop(x, y, z, st.type, 0, 0, 0.5);
-}
-/** 点击输入格取回：进快捷栏；放不下时留在格里（光标序列化钩子保证不丢）。 */
-function takeBack(slot: 0 | 1) {
-  const cur = slot === 0 ? slotA : slotB;
-  if (!cur) return;
-  if (givePlayer(cur)) {
-    if (slot === 0) slotA = null; else slotB = null;
-  }
-  updateHotbar(); updateHeld(); markSaveDirty();
-}
-/** 关闭界面时的强制回收：放不下就掉在脚下（参考 enchanting.ts 的关闭语义）。 */
-function clearSlotToHotbar(slot: 0 | 1) {
-  const cur = slot === 0 ? slotA : slotB;
-  if (!cur) return;
-  if (!givePlayer(cur)) dropAtFeet(cur);
-  if (slot === 0) slotA = null; else slotB = null;
-}
-/** 点击输入格放入：把当前选中的快捷栏格子整堆放进输入格。 */
-function putSelected(slot: 0 | 1) {
-  const s = slots[selIdx];
-  if (!s) return;
-  if (slot === 0) { slotA = s; slots[selIdx] = null; }
-  else { slotB = s; slots[selIdx] = null; }
-  updateHotbar(); updateHeld(); markSaveDirty();
-}
-function slotClick(slot: 0 | 1) {
-  if (slot === 0 ? slotA : slotB) takeBack(slot);
-  else putSelected(slot);
-  draw();
-}
+/* ---- 物品进/出快捷栏（共享工厂，语义见 gui_station.ts；0|1 适配到 slotA/slotB） ---- */
+const { givePlayer, dropAtFeet, clearSlotToHotbar, slotClick } = createStationIo({
+  slotCount: 2,
+  getSlot: (slot) => (slot === 0 ? slotA : slotB),
+  setSlot: (slot, v) => { if (slot === 0) slotA = v; else slotB = v; },
+  getSlots: () => slots,
+  getSelIdx: () => selIdx,
+  pos: () => pos,
+  updateHotbar, updateHeld, markSaveDirty, spawnDrop,
+  redraw: () => draw(),
+});
 
 /* ---- 结果格点击：祛魔返经验 → 结果进快捷栏（官方全程免费，不耗等级） ---- */
 function takeResult() {
@@ -129,30 +101,12 @@ function takeResult() {
 }
 
 /* ---- 绘制 ---- */
-function drawStack(cv: HTMLCanvasElement, s: ItemStack | null) {
-  const g = cv.getContext('2d');
-  if (!g) return;
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.clearRect(0, 0, 48, 48);
-  if (!s) return;
-  g.imageSmoothingEnabled = false;
-  g.drawImage(iconFor(s.type, s.tint), 0, 0); // R86 染色皮革
-  const maxDur = durabilityFor(s.type);
-  if (s.dur !== undefined && maxDur > 0 && s.dur < maxDur) drawDurability(g, s.dur / maxDur);
-  if (s.count > 1) {
-    g.font = 'bold 13px Consolas,monospace';
-    g.textAlign = 'right'; g.textBaseline = 'alphabetic';
-    g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.85)';
-    g.strokeText(String(s.count), 44, 14);
-    g.fillStyle = '#fff';
-    g.fillText(String(s.count), 44, 14);
-  }
-}
+bindStackPainters({ icon: iconFor, durability: drawDurability });
 function draw() {
-  drawStack(cvA, slotA);
-  drawStack(cvB, slotB);
+  drawItemStack(cvA, slotA);
+  drawItemStack(cvB, slotB);
   const p = computeUiPlan();
-  drawStack(cvOut, p ? p.result : null);
+  drawItemStack(cvOut, p ? p.result : null);
   let info = `等级：${creative ? '创造' : xpLevel()}`;
   let preview = '—';
   if (p) {

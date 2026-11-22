@@ -25,6 +25,7 @@ import { WITHER_STATS, witherNextPhase, witherSteer } from './wonder_r34_wither'
 const stationClaims = new Set<string>();
 const claimedVillagers = new Set<unknown>();
 let mobFrameN = 0;
+let lastPlayerHealth = 20; // 玩家受伤检测（停肩鹦鹉受惊飞离；运行时镜像，不落档）
 let gossipShareT = 20; // 第18波：村民交谈传播八卦（20s 一拍，只扫在场村民，O(v²) 小集）
 /* 第18波 工作站 POI 注销（登记制）：村民死亡/工作站被拆除时按坐标释放，不做周期全表扫描。 */
 const stationKeyOf = (x: number, y: number, z: number): string => `${x},${y},${z}`;
@@ -222,6 +223,8 @@ export interface Mob {
   /* —— D68–73 新生物状态 —— */
   tame?: boolean;               // 狼/猫：已驯服（跟随主人、可坐下）
   sitting?: boolean;            // 狼/猫：坐下（原地不动；坐箱子上的猫阻止开盖）
+  perched?: boolean;            // 鹦鹉：停在玩家肩上（运行时状态，不落档；读档默认 false）
+  perchSide?: number;           // 鹦鹉停肩侧（+1 右肩 / -1 左肩；仅 perched 时有效）
   collar?: THREE.Mesh;          // 狼：红色项圈小盒（驯服时显示；模型池复位为隐藏）
   collarColor?: number;         // R41 狼项圈染色（undefined = 默认红；官方染料右键换色）
   leashed?: boolean;            // 拴绳：被拴住（拴在玩家手上或拴绳桩上）
@@ -409,7 +412,8 @@ export const NATURAL_MOB_CAP = 30;
  * 这里展开为表行消费；不再为单个生物新开独立 if 生成分支。
  * 复合体（行商 + 行商羊驼、骷髅马陷阱 + 4 骑士）按一行登记，伙伴生成同样走总量门。
  * 注：劫掠兽没有自然生成 if 分支，只由 raid.ts 消费 mobrules.raidWaveComposition 的波次表生成，
- * 不在本表重复登记（避免双源）。 */
+ * 不在本表重复登记（避免双源）。袭击是事件驱动通道（不受 2.2s 生成拍限制），但 raid.spawnWave
+ * 同样在每只生成前读 NATURAL_MOB_CAP 统一总量门（2.4），因此袭击无法绕过总量上限。 */
 type NaturalSpawnSiteKind = 'surface' | 'dolphin_water' | 'glow_water' | 'axolotl_water' | 'cave'
   | 'village' | 'village_golem' | 'monument' | 'nether' | 'bastion';
 type NaturalSpawnGround = 'grass' | 'grass_any' | 'sand' | 'snow';
@@ -1244,6 +1248,65 @@ export function togglePetSit(m: Mob): boolean {
   markSaveDirty();
   return true;
 }
+/* —— 鹦鹉停肩 + 曲奇致死（官方 /w/Parrot）——
+ * 停肩：驯服鹦鹉右键 → 站到玩家右肩（右肩已占则左肩）；再右键 / 玩家受伤 / 潜行跳跃 → 离肩。
+ * perched / perchSide 是运行时状态，不进快照（读档后默认未停肩，官方一致）；
+ * 停肩期间 updateMobs 跳过该个体的常规 AI/物理/碰撞，位置直接取玩家肩点（不额外渲染第二只）。
+ * 曲奇：官方 Cookie 对鹦鹉致命（喂食即死），无掉落变化——沿用 killMob 常态结算。 */
+/** 玩家肩点（右手偏移按 yaw 的右向量；右向量 = (cos yaw, -sin yaw)，见 player.physicsStep 输入分解）。 */
+function parrotShoulderPos(side: number): { x: number; y: number; z: number } {
+  const s = Math.sin(player.yaw), c = Math.cos(player.yaw);
+  return {
+    x: player.pos.x + c * 0.32 * side,
+    y: player.pos.y + 1.28, // 肩高（眼高 1.62 下方，鹦鹉模型脚底贴肩）
+    z: player.pos.z - s * 0.32 * side,
+  };
+}
+/** 已停肩鹦鹉落到玩家脚边（离肩/受惊共用；之后交回常规 AI 与物理）。 */
+function dropPerch(m: Mob): void {
+  m.perched = false;
+  m.perchSide = undefined;
+  const s = Math.sin(player.yaw), c = Math.cos(player.yaw);
+  m.pos.set(player.pos.x + c * 0.6, player.pos.y + 0.2, player.pos.z - s * 0.6);
+  m.vel.set(0, 0, 0);
+  m.group.position.copy(m.pos);
+  m.flee = 1.5;
+  m.moving = true;
+  m.aiState = 'flee';
+}
+/** 右键驯服鹦鹉：停肩 ⇄ 离肩。返回 true = 状态切换成功。 */
+export function toggleParrotPerch(m: Mob | null | undefined): boolean {
+  if (!m || m.type !== 'parrot' || m.dying !== undefined) return false;
+  if (m.perched) { dropPerch(m); return true; }
+  if (!m.tame) return false; // 官方：只有驯服鹦鹉会停肩
+  let rightBusy = false, leftBusy = false;
+  for (const o of mobs) {
+    if (o === m || !o.perched || o.dying !== undefined) continue;
+    if ((o.perchSide ?? 1) > 0) rightBusy = true; else leftBusy = true;
+  }
+  if (rightBusy && leftBusy) return false; // 两肩已满
+  m.perched = true;
+  m.perchSide = rightBusy ? -1 : 1;
+  m.moving = false;
+  m.vel.set(0, 0, 0);
+  m.flee = 0;
+  m.aiState = 'idle';
+  m.ridden = false;
+  const sp = parrotShoulderPos(m.perchSide);
+  m.pos.set(sp.x, sp.y, sp.z);
+  m.group.position.copy(m.pos);
+  return true;
+}
+/** 喂曲奇（官方 /w/Parrot：Cookie 对鹦鹉有毒 → 立即死亡）。返回 true = 已生效（调用方负责扣物品）。 */
+export function parrotEatsCookie(m: Mob | null | undefined): boolean {
+  if (!m || m.type !== 'parrot' || m.dying !== undefined) return false;
+  if (m.perched) dropPerch(m);
+  m.health = 0;
+  burst(m.pos.x, m.pos.y + 0.6, m.pos.z, 0x8ad04a); // 死亡粒子（官方 POOF 的绿色近似；项目粒子池 21/23 语义不同，用 burst）
+  sndMobAt('parrot', m.pos.x, m.pos.y + 0.8, m.pos.z, 0.7);
+  killMob(m);
+  return true;
+}
 /** 主人攻击的目标 → 已驯服狼跟随攻击（官方 Wolf：Tamed wolf 协助攻击；interaction 近战结算调用）。 */
 export function setOwnerTarget(prey: Mob): void {
   if (!prey || prey.dying !== undefined) return;
@@ -1358,12 +1421,15 @@ function updateLeashVisual() {
   } else leashLine.visible = false;
 }
 
-/* —— 苦力怕逃离驯服猫（官方 Cat："Creepers run away from cats"，半径 6 格）—— */
-function nearestTamedCat(x: number, z: number, maxD: number): Mob | null {
+/* —— 苦力怕逃离「猫科」（官方 /w/Creeper："Creepers flee from cats and ocelots"，半径 6 格）——
+ * 猫以驯服个体为准（沿用既有口径），豹猫不分信任与否（官方 Creepers run away from ocelots）。 */
+function nearestScaryFeline(x: number, z: number, maxD: number): Mob | null {
   let best: Mob | null = null;
   let bd2 = maxD * maxD;
   for (const o of mobs) {
-    if (o.type !== 'cat' || !o.tame || o.dying !== undefined) continue;
+    if (o.dying !== undefined) continue;
+    const feline = o.type === 'cat' ? o.tame === true : o.type === 'ocelot';
+    if (!feline) continue;
     const d2 = (o.pos.x - x) ** 2 + (o.pos.z - z) ** 2;
     if (d2 < bd2) { best = o; bd2 = d2; }
   }
@@ -1463,6 +1529,7 @@ export function repairGolem(m: Mob | null | undefined): boolean {
 
 export function killMob(m: Mob) {
   if (m.type === 'villager') releaseVillagerStation(m); // 第18波：释放工作站（转职/释放占用）
+  if (m.perched) { m.perched = false; m.perchSide = undefined; } // 停肩鹦鹉死亡：先脱离肩位（死亡动画落在原地）
   m.dying = 0.9; // 倒地死亡动画
   m.deathDir = Math.random() < 0.5 ? 1 : -1;
   if (!m.decoy) achvKill(m.type); // 成就（Day17）：Monster Hunter（敌对击杀；第10波镜像分身不计）
@@ -1768,6 +1835,11 @@ export function updateMobs(dt: number) {
   _setRestT(restT + dt); // 幻翼失眠计时（官方 timeSinceRest）：只在模拟运行时累加，睡觉清零
   updateOrbs(dt); // 经验球：运动 / 磁性 / 收集（与生物同门驱动 —— main.ts 的 simulationActive 门内）
   updateSpawners(dt); // 第10波：刷怪笼 0.5s 节拍（登记集合 + 每拍预算，不扫区块）
+  // 停肩鹦鹉的离肩条件（官方：玩家受伤 / 潜行跳跃）：全局每拍判定一次，供逐个体分支复用。
+  const playerHp = Number.isFinite(player.health) ? player.health : lastPlayerHealth;
+  const playerHurt = playerHp < lastPlayerHealth;
+  lastPlayerHealth = playerHp;
+  const sneakJump = (keys.ShiftLeft === true || keys.ShiftRight === true || touchMove.sneak === true) && keys.Space === true;
   for (let i = mobs.length - 1; i >= 0; i--) {
     const m = mobs[i];
     // 死亡动画：侧倒 + 变红 + 沉入，结束后烟雾消散
@@ -1933,6 +2005,27 @@ export function updateMobs(dt: number) {
       if (keys.ShiftLeft || keys.ShiftRight || touchMove.sneak) dismountMob(); // 潜行下马
       continue;
     }
+    /* 鹦鹉停肩（官方 /w/Parrot）：跳过常规 AI / 物理 / 碰撞，位置直接取玩家肩点。
+     * 离肩条件：玩家受伤 / 潜行跳跃 / 玩家死亡（dead）。离肩后交回常规 AI（下一拍起受重力落地）。 */
+    if (m.perched) {
+      if (m.type !== 'parrot') { m.perched = false; m.perchSide = undefined; }
+      else if (playerHurt || sneakJump || dead) {
+        dropPerch(m);
+        continue;
+      } else {
+        const sp = parrotShoulderPos(m.perchSide ?? 1);
+        m.pos.set(sp.x, sp.y, sp.z);
+        m.group.position.copy(m.pos);
+        m.yaw = player.yaw; // 与玩家同向（模型前向 = -sin/-cos，与 player.yaw 同约定）
+        m.group.rotation.y = m.yaw;
+        m.vel.set(0, 0, 0);
+        m.moving = false;
+        m.aiState = 'idle';
+        m.flee = 0;
+        m.fuseT = undefined;
+        continue;
+      }
+    }
     const d2p = (m.pos.x - player.pos.x) ** 2 + (m.pos.z - player.pos.z) ** 2;
       // R41 官方 despawn（/w/Mob 语义）：>128 格立即消失；32–128 格按随机概率消失（官方
       // random despawn 600-800 ticks ≈ 13s 期望）；驯服/骑乘/拴绳/村民等持久实体豁免。
@@ -2061,8 +2154,8 @@ export function updateMobs(dt: number) {
     // （逃跑通道钳零，提前于通用 flee 分支；受伤红闪照常；trust 为运行时状态不落档——边界）。
     if (m.type === 'fox' && m.trust && (m.flee ?? 0) > 0) { m.flee = 0; m.panicDir = undefined; }
     /* R86 官方 /w/Ocelot："ocelots flee from players"——未建立信任的豹猫在玩家 8 格内逃跑；
-     * 信任（tame 标记）后不再躲避，可喂生鱼繁殖。苦力怕避让（官方 creepers flee from ocelots）
-     * 未实现——边界见 alignment。 */
+     * 信任（tame 标记）后不再躲避，可喂生鱼繁殖。苦力怕避让由苦力怕侧统一处理
+     * （nearestScaryFeline：猫 + 豹猫 6 格内 → flee 通道），豹猫自身逻辑不变。 */
     if (m.type === 'ocelot' && !m.tame && d2p < 64) {
       m.flee = Math.max(m.flee ?? 0, 1.5);
       if (!m.detourT) m.yaw = Math.atan2(m.pos.x - player.pos.x, m.pos.z - player.pos.z);
@@ -2424,8 +2517,8 @@ export function updateMobs(dt: number) {
         endermanAngry = (m.angryT ?? 0) > 0;
         if (endermanAngry) { m.losT = 0; m.seenX = player.pos.x; m.seenZ = player.pos.z; }
       }
-      // 苦力怕逃离驯服猫（官方 Cat："Creepers run away from cats"，6 格内直接逃）
-      const scaredCat = m.type === 'creeper' ? nearestTamedCat(m.pos.x, m.pos.z, CAT.scareDist) : null;
+      // 苦力怕逃离猫科（官方 Creeper："Creepers flee from cats and ocelots"，6 格内直接逃）
+      const scaredCat = m.type === 'creeper' ? nearestScaryFeline(m.pos.x, m.pos.z, CAT.scareDist) : null;
       const range = m.type === 'zombie' || m.type === 'husk' || m.type === 'drowned' || m.type === 'slime' || m.type === 'guardian' || m.type === 'vindicator'
         || m.type === 'wither_skeleton' || m.type === 'cave_spider' || m.type === 'silverfish' || m.type === 'endermite' || m.type === 'elder_guardian'
         || m.type === 'zombie_villager' ? ZOMBIE.follow

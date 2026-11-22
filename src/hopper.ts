@@ -13,9 +13,11 @@
  */
 import {
   HOPPER, isChest, isDispenser, isDropper, isFurnace, isHopper,
+  isComposter, composterLevelOf, composterOfLevel, IT_BONE_MEAL,
 } from './blocks';
 import { serializeHoppers, deserializeHoppers, markSaveDirty, type HopperLike } from './savedata';
-import { getBlock } from './world';
+import { getBlock, setBlock } from './world';
+import { COMPOST_LEVELS, compostChanceOf, compostUse } from './agri_rules';
 import { chestContents, getChest } from './chest';
 import { furnaceState, isSmeltable } from './furnace';
 import { dispenserState } from './dispenser';
@@ -106,6 +108,10 @@ function peekPull(above: number, key: string): Item | null {
     if (st?.o) return { type: st.o.type, count: 1 }; // 官方漏斗只拉熔炉输出格
     return null;
   }
+  if (isComposter(above)) {
+    // R87 官方 /w/Composter：满 7 层的堆肥桶可被下方漏斗抽出 1 骨粉（未满不产出）。
+    return composterLevelOf(above) >= COMPOST_LEVELS ? { type: IT_BONE_MEAL, count: 1 } : null;
+  }
   const arr = slotsOf(key, above);
   if (arr) for (const s of arr) if (s) return { type: s.type, count: 1 };
   return null;
@@ -124,6 +130,14 @@ function takePull(above: number, key: string, type: number): boolean {
     const st = furnaceState.get(key);
     if (st?.o && st.o.type === type) { st.o.count--; if (st.o.count <= 0) st.o = null; markSaveDirty(); return true; }
     return false;
+  }
+  if (isComposter(above)) {
+    // 抽骨粉：等级清零（官方满层取骨粉后回到 0 层）
+    if (type !== IT_BONE_MEAL || composterLevelOf(above) < COMPOST_LEVELS) return false;
+    const [cx, cy, cz] = key.split(',').map(Number);
+    setBlock(cx, cy, cz, composterOfLevel(0));
+    markSaveDirty();
+    return true;
   }
   const arr = slotsOf(key, above);
   if (arr) for (let i = 0; i < arr.length; i++) {
@@ -173,6 +187,19 @@ function pushItem(fx: number, fy: number, fz: number, t: number, item: Item): bo
     if (!st.f) { st.f = { ...item }; markSaveDirty(); return true; }
     if (st.f.type === item.type && st.f.count + item.count <= 64) { st.f.count += item.count; markSaveDirty(); return true; }
     return false;
+  }
+  if (isComposter(t)) {
+    // R87 官方 /w/Composter：漏斗向堆肥桶输入可堆肥物——消耗 1 件并按官方成功率推进一层
+    // （成功率表复用 agri_rules.compostUse；未满层才收，满层/不可堆肥拒收）。
+    // 随机源：漏斗更新走 dt 节拍、项目内既无确定性 hash 口径，故沿用 Math.random（与玩家右键
+    // interaction.ts 的 compostUse 默认随机器一致）。
+    const lv = composterLevelOf(t);
+    if (lv < 0 || lv >= COMPOST_LEVELS || compostChanceOf(item.type) === undefined) return false;
+    const r = compostUse(lv, item.type, Math.random);
+    if (!r.consumed) return false;
+    setBlock(fx, fy, fz, composterOfLevel(r.level));
+    markSaveDirty();
+    return true; // 消耗 1 件（无论是否升层，官方同）
   }
   const arr = slotsOf(key, t);
   if (!arr) return false;

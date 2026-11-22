@@ -1,6 +1,6 @@
 // 契约运行清单（verify / test:contracts 的唯一事实来源）
 //
-// 为什么需要清单：78 个契约如果各自 spawn 一个 node 进程，每文件 ~0.3s 的
+// 为什么需要清单：84 个契约如果各自 spawn 一个 node 进程，每文件 ~0.3s 的
 // node 启动 + rolldown 原生模块加载会占掉总时长的一半。按依赖/耗时把契约分组，
 // 每组一个进程内顺序多路复用，进程数从 79 降到 5；断言与语义完全不变。
 //
@@ -18,30 +18,33 @@ export const CONTRACT_GROUPS = [
     'batch10', 'batch6c', 'batch7d', 'batchd', 'batchf', 'batchg', 'difficulty',
     'meta_contract_manifest', 'r27_r37_families', 'r75_r76', 'r77_deco', 'r80_mobs',
     'r81_geology', 'r83_combat_wave5', 'redstone_ext', 'wave16_fire', 'wave17_survival',
+    'wire_wasm',
   ],
   // load ≈ 2878
   [
     'batch6a', 'batch8a', 'batch_r58', 'batchj', 'bed_geometry', 'dye_sheep', 'orbs',
     'r41_piston_anim', 'r61_deco2', 'r63_r64', 'r69_r70', 'r79_quick_wins',
     'r84_brew_wave6', 'redstone', 'wave13_redstone_base', 'wave16_explore',
+    'lod_urgent',
   ],
   // load ≈ 2878
   [
     'anvil_grindstone', 'batch6b', 'batche', 'enchant_deep', 'end', 'nether', 'nether2',
     'r40_sticky', 'r54_r55', 'r59_deco', 'r62_cmds', 'r65_r66', 'r86_wave8', 'smithing',
-    'wave12_end_deep', 'world3',
+    'wave12_end_deep', 'world3', 'world_far_read',
   ],
   // load ≈ 2879
   [
     'batch9', 'batchi', 'crafting_grid', 'enchant_combat', 'r39_families', 'r67_r68',
     'r71_r72', 'r82_dye_wood', 'r87_wave9', 'r88_hostile_spawners', 'r89_nether_deep',
     'redstone7', 'w7_agri', 'water_chest', 'wave14_copper_automation',
-    'wave15_interactive_growth',
+    'wave15_interactive_growth', 'honey_compost',
   ],
   // load ≈ 2916
   [
     'atlas_capacity', 'batch7a', 'batch7b', 'batch7c', 'batch8b', 'batchc', 'creeper',
     'crops2', 'end_city', 'lapis', 'r60_ambient', 'r73_r74', 'trading', 'village_economy',
+    'scaffolding',
   ],
 ];
 

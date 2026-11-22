@@ -91,12 +91,19 @@ export function opaqueCullNeighbor(nb: number): boolean {
   return OPAQUE[nb] === 1 && !isBed(nb);
 }
 
-// 潜行边缘保护：脚下四角是否有支撑
+/* R90 脚手架顶面单向碰撞：规则在 scaffold_rules.ts（纯函数 scaffoldLanding），经 globalThis
+ * 钩子消费——同 sticky_rules 约定，避免给 player.ts 新增 import 打断 test/contracts 的
+ * STUB_SOURCE 硬拷贝桩。模块未加载时按非实心处理（脚手架仍可穿过，退化为旧语义）。 */
+const SCAFFOLD_LANDING_KEY = '__mcScaffoldLanding';
+type ScaffoldLandingFn = (prevFeetY: number, blockY: number, delta: number) => boolean;
+
+// 潜行边缘保护：脚下四角是否有支撑（脚手架顶面可站立，同样提供支撑）
 function groundBelow() {
   const p = player.pos;
   const y = Math.floor(p.y - 0.6);
   for (const [ox, oz] of [[-PW, -PW], [PW, -PW], [-PW, PW], [PW, PW]]) {
-    if (isSolid(getBlock(Math.floor(p.x + ox), y, Math.floor(p.z + oz)))) return true;
+    const b = getBlock(Math.floor(p.x + ox), y, Math.floor(p.z + oz));
+    if (isSolid(b) || isScaffolding(b)) return true;
   }
   return false;
 }
@@ -104,12 +111,26 @@ function groundBelow() {
 function moveAxis(axis: 'x' | 'y' | 'z', delta: number) {
   if (!delta) return;
   const p = player.pos;
+  const prevFeetY = p.y; // 脚手架落点判定：移动前脚底高度
   p[axis] += delta;
   const x0 = Math.floor(p.x - PW), x1 = Math.floor(p.x + PW - 1e-7);
   const y0 = Math.floor(p.y), y1 = Math.floor(p.y + PH - 1e-7);
   const z0 = Math.floor(p.z - PW), z1 = Math.floor(p.z + PW - 1e-7);
+  // 脚手架钩子只在「向下移动」时查找（向上的内部攀爬/水平穿行不碰撞）
+  const scaffoldLandingFn = axis === 'y' && delta < 0
+    ? (globalThis as Record<string, unknown>)[SCAFFOLD_LANDING_KEY] as ScaffoldLandingFn | undefined
+    : undefined;
   for (let vy = y0; vy <= y1; vy++) for (let vz = z0; vz <= z1; vz++) for (let vx = x0; vx <= x1; vx++) {
     const b = getBlock(vx, vy, vz);
+    if (isScaffolding(b)) {
+      // 官方：脚手架只有顶面碰撞，侧面/下方可穿过（内部攀爬由 physicsStep 的 inScaffold 分支处理）。
+      // 仅当向下移动、且移动前脚底不低于该格顶面时才落地；否则继续穿越。
+      if (scaffoldLandingFn && scaffoldLandingFn(prevFeetY, vy, delta)) {
+        p.y = vy + 1; player.onGround = true; player.vel.y = 0;
+        return;
+      }
+      continue;
+    }
     if (!isSolid(b)) continue;
     const top = vy + blockTopHeight(b); // 顶面高度：床 9/16、其余实心 1
     if (axis === 'y') {

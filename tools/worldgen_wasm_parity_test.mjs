@@ -18,7 +18,12 @@ const built = await rolldown.rolldown({
   transform: { typescript: { onlyRemoveTypeImports: true } },
 });
 const out = await built.generate({ format: 'esm', banner });
-const bundlePath = path.join(here, `.worldgen_wasm_parity.${process.pid}.mjs`);
+/* 临时 bundle 落 node_modules/.tmp（gitignore）：Windows 上删除刚 import 的 .mjs 偶发 EPERM /
+ * 回收站 shim 批量阈值 fail-closed，不能把 `.worldgen_wasm_parity.<pid>.mjs` 泄进仓库
+ * （并发 verify 时曾在 tools/ 留下 7 个残件）。 */
+const tmpDir = path.join(here, '..', 'node_modules', '.tmp');
+fs.mkdirSync(tmpDir, { recursive: true });
+const bundlePath = path.join(tmpDir, `.worldgen_wasm_parity.${process.pid}.mjs`);
 fs.writeFileSync(bundlePath, out.output[0].code);
 try { await import(pathToFileURL(bundlePath).href); }
 finally { try { fs.rmSync(bundlePath, { force: true }); } catch { /* 回收站 shim 批量阈值 fail-closed，不影响结论 */ } }

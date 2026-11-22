@@ -1,129 +1,165 @@
-# 剩余问题总清单（2026-11-22 收官后）
+# 剩余问题总清单（2026-11-22 收口轮）
 
-> 本文档汇总本会话全部工作流执行后的所有遗留问题：两轮 wiki 全量对齐（18 波 + 架构重构）、性能与清洗收官轮（清理/结构违规修复/遗留补齐/测试瘦身/性能画质），以及四条独立复核 lane 的未消化发现。
-> 文中所有「证据」均为当前代码的真实文件:行或实测命令输出（2026-11-22 验证）。
+> 本文档是上一版「收官后遗留清单」的收口版：上一版列出的 **P1 6 条、P2 4 条、工程遗留 5 条已全部关闭**；
+> 内容边界中 **9 项落地**，剩余部分改为「需新系统/新资产的扩展项」并给出明确理由，不再作为缺陷跟踪。
 >
-> **当前基线**：`npm run verify` → VERIFY PASS，98 项，27.7–34.6s（本机 i7-11370H）；`test:contracts` → 84 项 PASS 13.1s；浏览器 autotest 104 用例 2 分片；typecheck 五路合一；配方 488；契约 79；图集 8×88=704 槽；WORLDGEN_VERSION 38。
-> **提交**：`1d6b633`（wiki 对齐检查点）、`e7d0e55`（性能与清洗收官最终提交）。
+> **当前基线（本机 i7-11370H / Intel Iris Xe）**
+> - `npm run verify` → **VERIFY PASS，103 项，26.6s**
+> - `npm run verify:full` → **VERIFY PASS，109 项，176.8s**（含 delta 3000 步 + 双渲染冒烟 + 远景/奇观/视点/触屏）
+> - `npm run test:contracts` → **89 项，18.7s**（84 契约 / 5 组）
+> - `npm run test:all` → **TEST:ALL PASS**（84 契约逐进程 + autotest 104 用例）
+> - 两个 `npm run verify` **并行**实跑均 PASS（26.6s / 32.3s）；两个 `verify:quick` 并行亦 PASS
+> - 浏览器 autotest **104 项**；配方 **488**；契约 **84**；图集 **8×88=704**；`WORLDGEN_VERSION 38`；世界普查 **52 类**
+> - 工作树提交见文末「提交」
+>
+> 上一轮 10 个 workflow run（两轮 wiki 对齐 18 波 + 性能清洗收官 + 清理批 + 两个演示流）的执行记录已复核；
+> 本文只保留与代码现状对应的结论，历史过程见 git log 与 `docs/minecraft-alignment.md`。
 
 ---
 
-## 一、P1：真实性能/稳定性风险（未修，按优先级排序）
+## 一、P1 真实风险：全部关闭
 
-### 1.1 updateChunks 帧预算残余（预存在）
-- **证据**：`src/mesher.ts:815-838`、`src/main.ts:263`
-- **问题**：
-  a) 每 8 帧的释放循环遍历整个 queue，对数据已释放区块同步执行 `encodeFarColumns + cachePut→encodeChunk`，不检查预算（maxY 只省一次 512×256 扫描，RLE/调色板仍 O(体积)），批量释放可单帧数 ms。
-  b) `farBudget`/`horizonBudget` 用 `budgetMs - (performance.now() - _t)` 且 `_t` 紧邻取样（mesher.ts:837-838），实际各只拿到 ~3ms×0.22≈0.66ms，与 3ms 主预算叠加最坏 ~4.3ms，仍越 4ms 红线。
-  c) `buildFarGroup`/`buildHorizonTile`/`buildChunkMesh` 不可抢占；`flushDirtyMeshes` 只在两次 build 之间查预算（world.ts:318-329），单次构建可数 ms，2ms 非硬保证。
-- **建议**：释放编码移入拆帧队列（overBudget 模式，与 pumpGenDone 同型）；far/horizon 预算改为「主预算消耗后剩余时间×比例」而非重新取样；对单次 build 设时长上限并允许跨帧续建。
+### 1.1 updateChunks 帧预算残余 → 释放编码拆帧 + 真实 deadline
+- **修复**：`src/mesher.ts:686-735` 新增两级释放队列：
+  - `scanReleaseCandidates()` 每 8 帧只登记候选（数值键去重，单次 ≤4096 条，游标随 queue 重建归零）；
+  - `processReleaseQueue()` 每帧按「≤0.75ms 或 ≤8 块」执行 `encodeFarColumns + cachePut + data=null + 5 个 unregister`，处理时重新校验距离/数据驻留；
+  - `src/mesher.ts:781` `deadline = t0 + budgetMs`，far/horizon/释放队列统一用 `deadline - now` 求剩余（`src/mesher.ts:884-885`），不再各自重新取样满额预算。
+- **仍保留的边界**：单次 `buildFarGroup/buildHorizonTile/buildChunkMesh` 不可抢占（原 1.1c），`flushDirtyMeshes` 只在两次 build 之间查预算；这是现有网格化 API 的结构约束，未在本轮强行改。
+- **量级**：快速传送「数百区块同时变远」时释放摊到约 1–1.5s，稳态飞行远低于排空速度。
 
-### 1.2 containerComparators 轮询对未加载区块 getBlock（预存在）
-- **证据**：`src/redstone.ts:473-482`（每 0.25s 对每个键直接 `getBlock`）；`src/world.ts` getBlock 对 data=null 区块走同步 `genChunkData`
-- **问题**：玩家远离后，背面读容器的比较器仍留在集合里，每 0.25s 触发一次同步区块重建（重算 tops/作物登记），可重复击穿 4ms。
-- **建议**：轮询前加 loaded 判定（`chunks.get(ckey)?.data !== null`），未加载则跳过并保留条目；或按区块桶注销、加载时由区块重建补登记（参照本轮 bulb/rod 的桶化模式）。
+### 1.2 containerComparators 未加载区块同步生成 → loaded 门控
+- **修复**：`src/world.ts:152` 新增 `isChunkDataLoaded()`（不触发按需生成）；`src/redstone.ts:164-172` 经 `globalThis.__mcChunkDataLoaded` 钩子取用（world 桩契约不识别新命名导出，钩子缺失时退化为旧行为）；`src/redstone.ts:500/506` 对比较器自身格与容器背面格都判，未加载则 `continue` 且**保留**登记。
+- **效果**：玩家远离后残留比较器不再每 0.25s 触发一次同步区块重建；回到附近自动恢复轮询。
 
-### 1.3 beaconBuffAt 每秒全扫 + 未加载区块同步生成（预存在，残桩已缓解）
-- **证据**：`src/main.ts:290-292` 每 1s 调用；`src/wonder_r35_beacon.ts:104-106` 每个登记先 `scan`(=getBlock) 再判距离
-- **问题**：远处/已拆信标会每秒触发同步区块生成；登记表无 loaded 过滤。
-- **本轮已修**：普通破坏路径现在会注销登记（interaction.ts breakBlock）。
-- **剩余**：`beaconBuffAt` 调用前加距离/loaded 门控（或按区块桶注销 + 重载补登记）。
+### 1.3 beaconBuffAt 每秒全扫 → 距离/高度/加载三重门控
+- **修复**：`src/main.ts:32-45` `nearbyLoadedBeacons()`：水平轴距 ≤ `BEACON_TIERS` 末项（33）、`|dy| ≤ 12`、信标所在区块已加载；`src/main.ts:311` 改为传过滤后的列表。真正是否生效仍由 `beaconBuffAt` 逐层数基座决定（只早退必然无增益项）。
+- **保留**：登记表项不删除（信标数量极小），已破坏信标由 `beaconBuffAt` 的 `scan` 读到非 BEACON 后跳过。
 
-### 1.4 红石线形状 JS/Rust 双实现残余（漂移风险）
-- **证据**：`rust/mcvoxel/src/mesher.rs:810-824`（硬编码基址 609、亮度档 688、UVT face1 范围反判）；`src/blocktables.ts:1500-1505`（JS 侧已统一 `wireShapeBaseTile`）
-- **问题**：JS 基址/段宽变更时 Rust 静默退化为 uv_rect；仓库无 wire 的 wasm 契约（wave14 只测 JS，water_chest 不覆盖 wire）。临时脚本实测 tile_uv(674/675) PASS，但无守护。
-- **建议**：段边界经 UVT/参数传入 wasm，或补一条 wire wasm 契约（真实 wasm 网格化 16 形 × 5 档对拍）。
+### 1.4 红石线形状 JS/Rust 双实现 → 472 断言 wasm 契约
+- **修复**：新增 `test/contracts/wire_wasm.ts`（真实 `mcvoxel.wasm`）：
+  - 常量账本（609/688、5 档、80 tile、旧 221 归无电档）；
+  - 17 个红石线 ID 的 UVT face1 反解往返；
+  - 5 亮度档 × 16 邻接掩码真实网格化对拍 + 五档基址间隔 16；
+  - 已用「临时注入 +1 → 契约失败 → 还原重建」验证契约确实守护 wasm，而非空转。
+- **结论**：Rust 侧保持 UVT 参数化，未发现漂移；`node tools/build_wasm.mjs` 重建产物 76,892 bytes 与 HEAD 逐字节一致。
 
-### 1.5 getBlock 远距读语义变更（性能轮引入，需确认口径）
-- **证据**：`src/world.ts:161-169`（距玩家 >8 区块且数据已释放的区块，`getBlock` 直接返回 AIR、跳过 ext）
-- **影响**：远处实体/天气/红石读路径会看到空气。这是有意的性能取舍，但目前只有复核记录、没有正式边界文档与契约锁定。
-- **建议**：写入 `docs/minecraft-alignment.md` 边界段；补契约断言（远距 getBlock 必须返回 AIR 且不得触发 genChunkData）。
+### 1.5 getBlock 远距读语义 → 契约锁定
+- **口径**：已存在但 `data=null` 的区块，距流送锚点 >8 区块 → 返回 AIR，且不得触发 `genChunkData`；锚点内同步重建；从未生成的坐标仍按需生成（既有语义）。
+- **修复**：新增 `test/contracts/world_far_read.ts`（16 断言）锁定上述三态 + 锚点移动反证；`docs/minecraft-alignment.md` 增补边界口径。
+- **注意**：远处实体/天气读路径会看到 AIR，这是有意的性能取舍，契约即文档。
 
-### 1.6 ext 登记表淘汰上限的极端可见性
-- **证据**：`src/ext_registry.ts:58-65`（硬上限 131072 后淘汰最旧）；`src/world.ts:173` 忽略返回的 `evicted`
-- **影响**：极端世界（>131072 条 ext 登记）中被淘汰的仍加载格不可见，直到重载/换块编辑。触发概率极低。
-- **建议**：接受该策略则补诊断告警（eviction 计数已入 `extRegistryStats`），或在淘汰时强制重登记同区块优先级。
+### 1.6 ext 登记表淘汰上限 → 一次性诊断告警
+- **修复**：`src/ext_registry.ts:16-23` 注释明确「硬上限 FIFO 淘汰、被淘汰仍加载格暂不参与对账、消费者忽略 evicted 是既定策略」；`src/ext_registry.ts:42/71-75` 首次淘汰 `console.warn`（带硬上限与被淘汰 key），不改变策略。
 
 ---
 
-## 二、P2：画质/架构/容量
+## 二、P2 画质/架构/容量：全部关闭
 
-### 2.1 LOD/地平线去抖瞬态（画质权衡）
-- **证据**：`src/far_lod.ts:51-57,259-264`、`src/horizon.ts:669-685,714-723`
-- **问题**：300/250ms 去抖对已建组延迟重建——新增远成员最坏等 300ms+构建时间才入远网格；成员转近后旧远网格最多再保留 300ms，瞬态近/远双绘。`far_structure_audit` 只断言稳态（收敛后 600ms），不覆盖瞬态。
-- **建议**：若「代理不入侵交互范围」是硬不变量，改为成员/覆盖变化立即重建、仅对重复标脏去抖。
+### 2.1 LOD/地平线去抖瞬态 → 结构变化立即重建
+- **修复**：
+  - `src/far_lod.ts:21/54-68` 组加 `urgent`；`markFarDirty` 用 `ckey` 记忆上次 `lodFar`，**首次见到且为远景**或真实翻转时置 urgent；`src/far_lod.ts:281` 入队条件加 `g.urgent` 绕过去抖，构建开始清 urgent。
+  - `src/horizon.ts:25/687/706/716` 瓦片加 `urgent`；公开 `markDirtyForChunk/markDirtyForRegion` 置 urgent，内部玩家跨区块 focus 标脏仍走 250ms 去抖。
+- **契约**：`test/contracts/lod_urgent.ts` 22 断言（翻转立即重建、新区块首次以 far 进入已建组立即重建、同状态重复标脏仍去抖、horizon 公开/内部两条路径）。
+- **保留**：urgent 仍受每帧 `maxN`/3 瓦片 + 7ms 预算约束，多组同时翻转会分摊到数帧（毫秒级），不是硬同帧。
 
-### 2.2 stampBiomeDecor 未实测预算风险
-- **证据**：`src/extworldgen.ts:698` 附近（每区块 22×22=484 列，每列 `overworldBiomeAt` 内部再调 biomeAt）
-- **问题**：`stampWorldgenExt` 在 chunk 创建路径同步执行，updateChunks 只在条目间查 4ms 预算，pass 内部未拆帧。未实测是否超限。
-- **建议**：加微基准（单区块耗时 p95）或 pass 内部按列分批。
+### 2.2 stampBiomeDecor 未实测预算 → 探针实测，结论不优化
+- **新增** `tools/gen_cost_probe.mjs`（`npm run probe:gen`）：自然世界 3 区域 × 64 区块，分段计时 `genChunkData / stampWorldgenExt / stampBiomeDecor`，含预热，输出 p50/p95/max。
+- **实测**（稳态，ms/区块）：`stampBiomeDecor p50 0.115 / p95 0.243 / max 0.964`（双种子 p95 0.410），占 ext 总耗时 26–37%，**远低于 1ms**；`stampWorldgenExt` 整体 p95 1.29–1.41ms。
+- **决策**：不做 4×4/8×8 粗格群系缓存——`overworldBiomeAt` 是 fbm 平滑噪声 + 阈值切分，粗格跨阈值会改变树/花/红沙输出，破坏 parity；且触发条件不成立。探针只加计时钩子（`src/extworldgen.ts:700/784`），**生成输出零改动**。
 
-### 2.3 重复实现清单（重构专项，非死代码）
-| 重复内容 | 位置 |
-|---|---|
-| givePlayer/dropAtFeet/takeBack/clearSlotToHotbar/putSelected/slotClick ×6 | src/anvil.ts、src/grindstone.ts |
-| takeOneFromHotbar / takeMaterial | src/crafting.ts、src/stonecutter.ts |
-| drawStack | src/grindstone.ts、src/smithing.ts |
-| poweredByComparator / repeaterLockedBy | src/redstone_rules.ts |
-| hexRgb ×3 | src/wonder_r39_fam_glass_carpet.ts / wonder_r39_fam_stone.ts / wonder_r39_fam_world.ts（族模块「零依赖纯数据」是刻意约束，抽取前先确认保留） |
-| 零引用导出 95 个（扫描总览只给数量，未逐项列出） | 全 src |
+### 2.3 重复实现清单 → 16 文件重构 + 零引用导出可复核
+- **新增** `src/gui_station.ts:66` `createStationIo()`：统一铁砧/砂轮/锻造台的 givePlayer/dropAtFeet/takeBack/clearSlotToHotbar/putSelected/slotClick（9 格惰性 getter，避免 inventory↔creative 循环依赖 TDZ）。
+- **新增** `src/gui_draw.ts:34` `drawItemStack()`：四处 48×48 物品堆绘制逐像素同原实现（chest 的独立 count 元素变体保留）。
+- **新增** `src/stack_ops.ts:88` `takeOneOf()`：合成台/切石机共用扣料。
+- **结果**：anvil −47 行、grindstone −47、smithing −34、crafting −26、stonecutter −8；`poweredByComparator/repeaterLockedBy` 确认为真重复但语义等价，保留双导出（别名会丢文档注释），已在报告中记录。
+- **零引用导出**：新增 `tools/unused_exports.mjs`（`npm run audit:exports`）与 `docs/dead-exports.md`：4140 导出 / 167 文件 → used 3361 / 仅契约·工具 406 / 动态钩子 10 / 仅自用 355 / 真死 8。原「95 个」因旧扫描口径未留档无法复现，已在新报告中写明差异；真死 8 项列在报告第二节，本轮不删（公开面收敛另立一轮）。
 
-### 2.4 ravager 未进统一生成表
-- **证据**：`src/entities.ts:254,324,773` 有数据/HP；唯一生成点是 `src/raid.ts:93-97` 消费 `mobrules.raidWaveComposition`（mobrules.ts:1129）袭击波次表
-- **问题**：统一生成表（NATURAL_MOB_CAP + per-type 上限）未覆盖袭击渠道，袭击 composition 的 ravager 无全局上限检查。
-- **建议**：在 raid 生成入口接统一的 entity 总量门，或在 mobrules 表行加 cap 字段并消费。
-
----
-
-## 三、内容边界（不阻塞，需新系统/群系/资产；均在 docs/minecraft-alignment.md 有记录）
-
-1. **自然生成接入**：灰化土/菌丝体/砂土/红沙（无针叶林/蘑菇岛/恶地群系）；六木材族树叶/树苗/树生成（需群系树更新通道）；菌类方块与绯红/诡异菌自然来源；滴水石锥自然生成（繁茂洞穴）。
-2. **光照/渲染语义**：紫水晶芽簇真实发光（ext 旁表件不参与 wasm BFS）；灵魂火把真实 BFS 点光（EMISSION 仅兜底）；冰霜行者真霜冰（现复用 ICE 近似，零新方块）。
-3. **UI/交互**：羊驼储物 UI（强度→格数已算，容器 UI 未接移动实体）；合成器无 3×3 排布 UI；鹦鹉停肩/曲奇致死、豹猫避苦力怕；马铠非玩家近战减伤。
-4. **进度/结构细节**：试炼波次与宝库钥匙动画（结构/附魔已实现，刷怪笼复用普通 SPAWNER 通道）；下界要塞 /locate 与世界普查注册；刷怪笼第 7 型（凋灵骷髅，KERNEL_ID_COUNT=2048 已满）。
-5. **配方/获取**：蜜脾自然获取（蜂巢剪取）未接线——蜜脾物品/蜡烛链已完成但仅创造库；木墙生存配方（官方无木墙，无标签匹配器会与木门/活板门配方同输入歧义，刻意不做）；悬挂式告示牌已补铁链配方（本轮完成）。
-6. **形状/数值简化**：巨型菌固定 5×5 冠、玄武岩柱固定 3-8 高（项目确定性口径）；蛋糕半格碰撞；脚手架无顶面站立与无支撑掉落；堆肥桶无漏斗自动化；海带食用 1.6s 等——见 alignment 各波边界行。
-7. **契约锁定缺口**：盾牌爆炸格挡/斧禁盾仅浏览器 autotest 覆盖（survival/entities 为浏览器模块，node 侧需 r79 式桩 bundle）。
+### 2.4 ravager 未进统一生成表 → 袭击入口接总量门
+- **修复**：`src/raid.ts:95-120` 每波先算 `room = NATURAL_MOB_CAP - mobs.length`：
+  - `room <= 0` → 不推进 wave、不进入 `fighting`，停在 `between` 重试（避免空波被 `alive===0` 判胜）；
+  - `room > 0` → 只生成可容纳数量（截断 composition 尾部），逐只递减。
+- **取舍**：袭击是事件驱动通道，但仍受统一实体总量上限约束；容量不足时该波截短而非卡死，已在注释记录。
 
 ---
 
-## 四、工程/流程遗留
+## 三、内容边界：本轮落地 9 项
 
-1. **未重跑的审计**：`verify:full`（3000 步 delta 深档 + 双渲染/远景/奇观/视点/触屏）本轮未执行；`test:all` 兼容入口未重跑；`npm run merge:save` 未执行（会写个人存档备份）。
-2. **并发 verify**：临时 bundle 已唯一化并迁移到 `node_modules/.tmp`（Windows EPERM 不再泄漏进仓库），但「同时跑两个 verify」仍不是受支持场景（契约内部还有固定临时名）。
-3. **注释过期**：`src/mob_save.ts:118` 注释写长度 16/19，实际 serializeMobs/savedata.ts:431/types.ts 均为 17/20。
-4. **文档**：`tools/README.md` 旧编排描述需人工核对（本次未匹配到旧文案，但未逐段验证）。
-5. **测试瘦身目标**：1/5 未达（物理下限 15.2s，交付 27.7s）。若要接近下限：把重复 fixture 去重、浏览器分片进一步并行——需在断言零删减前提下再做一轮，预期收益有限。
+| 边界 | 落地内容 | 证据 |
+|---|---|---|
+| 蜜脾自然获取 | 蜜 level 5 蜂巢用剪刀 → 3 蜜脾 + 蜜位归 0 + 剪刀 −1 耐久；未满提示不耗耐久 | `src/interaction.ts:2030`；`test/contracts/honey_compost.ts` |
+| 堆肥桶漏斗自动化 | 上方满 7 层 → 漏斗抽 1 骨粉并清零；朝向下可堆肥物按官方概率消耗 1 件推进一层；满层/不可堆肥拒收 | `src/hopper.ts:111/134/191`；`honey_compost` 18 断言 |
+| 下界要塞 /locate | `/locate fortress` + Tab 补全 + 世界普查第 52 类；自然/奇观世界返回 null，下界放行（NETHER 会话强制 FANTASY，已特判） | `src/worldgen.ts:1409`、`src/commands.ts:538/559`、`src/wonder_r37_survey.ts:64` |
+| 鹦鹉停肩 | 驯服鹦鹉右键停肩/离肩，右肩优先、两肩满拒绝；位置跟随肩点、跳过 AI/物理；玩家受伤/潜行跳跃/死亡离肩 | `src/entities.ts:1278`、`src/interaction.ts:1741`；`r80_mobs` +5 断言 |
+| 曲奇致死 | 喂曲奇给鹦鹉 → health=0 + 绿色粒子 + 音效 + 正常掉落；非鹦鹉无效 | `src/entities.ts:1291`、`src/interaction.ts:1733` |
+| 豹猫避苦力怕 | 苦力怕 6 格内有猫/豹猫 → 复用 flee 通道逃离并复位引信；豹猫自身避玩家不变 | `src/entities.ts:1426/2158` |
+| 盾牌 node 契约 | 爆炸全额格挡/不刷新无敌帧/耐久 −ceil(n)/<3 不磨盾/0.25s 起手/摔落·溺水·饥饿不挡/盾碎清槽/斧禁盾门控 | `test/contracts/r79_quick_wins.ts:456`（97→117 checks） |
+| 脚手架 | 顶面单向碰撞（下方/侧面可穿过）；无支撑（下方非实心/脚手架且四邻无脚手架）→ 移除+掉落；0.5s 拍、±8 格、512 格/拍预算 | `src/scaffold_rules.ts:43/116`、`src/player.ts:125`、`src/main.ts:356`；`test/contracts/scaffolding.ts` 39 断言 |
+| 合成器 3×3 UI | 空手右键打开 9 格面板；左键放/取整堆、右键取 1；关闭保留内容；红石合成时界面跟随刷新；既有手持快投保留 | `src/crafter_ui.ts:209`、`index.html:354`、`wave14_copper_automation` Bundle F |
 
----
-
-## 五、本轮已修复（供追溯，勿重复劳动）
-
-- 铜灯/钟卸载全表扫描 → 按区块桶注销（redstone.ts）
-- 信标破坏不注销 → 移出床分支，任何破坏路径注销（interaction.ts）
-- 潮涌核心 data-release 过度注销 → 保留条目，loaded 过滤（interaction.ts）
-- ext 登记镜像 31.5ms 全量重建 → 增量 mirror O(1)（ext_registry.ts）
-- litGeo 顶点数变化泄漏 → 按顶点数池化复用（redstone_ext.ts）
-- cubeGeo/geoForAnim 面序错位（干草块上下互换）→ tilesBoxOrder（redstone_ext.ts）
-- decoBatchSet 无条件置脏 → prev.t/light 比较后才置脏（redstone_ext.ts:1165-1173）
-- syncSweep 滚动驱逐 → seen 窗口清理 + 登记缺失即摘（redstone_ext.ts:1845-1910）
-- updateSensors 全表扫描 → sensorCells 专用集合 + 预算轮转（redstone_ext.ts:1539+）
-- 并发 verify 假失败 + 临时文件泄漏 → 唯一化 + 落 node_modules/.tmp（test/verify.mjs、tools/structure_parity_check.mjs）
-- ux/prod 探针审计目录自建（test/ux_walkthrough.mjs、tools/prod_memory_bundle.mjs）
-- 干草块/陷阱箱/测重板面序、珊瑚单路径、图集新槽账本、PLANT_SET、生成表统一、fire/campfire/rod/conduit 注销、命名牌持久化、铁链/蜜脾/木板三形、以物易物 19 项等（见 docs/minecraft-alignment.md R90 行与提交 e7d0e55）
+**本轮确认「此前已修、无需重复」**：蛋糕半格碰撞（`EXT_TOP_HEIGHTS` 已含 CAKE_BLOCK_BASE…）、海带 1.6s（`EAT_SECONDS=1.6`）、马铠近战减伤（`damageAfterHorseArmor`）、悬挂式告示牌铁链配方、潮涌/铜灯桶化注销、ext 镜像增量、干草块面序。
 
 ---
 
-## 六、复验方式
+## 四、工程/流程遗留：全部关闭
+
+1. **verify:full**：本轮实跑 **PASS 109 项 / 176.8s**（wasm+auto 与 js+worker 双渲染冒烟、远景结构、奇观、11 视点、触屏全绿）。首次运行曾在「注册表总图」阶段卡住 1h+；定位为 1700+ 图标拼 960×20000 画布经 CDP 回传 base64 在集显无头 Chrome 上挂起。已改为**默认不生成总图**，仅在 `node test/render_audit.mjs --sheets` 时生成；图标覆盖率断言仍在 `details` 段逐项执行（1704 图标），未削弱。
+2. **test:all**：本轮实跑 **TEST:ALL PASS**（84 契约逐进程 + autotest 104 用例）。
+3. **并发 verify / 临时文件**：两个 `npm run verify` / 两个 `verify:quick` 并行实跑均 PASS。临时 bundle 按 pid 落 `node_modules/.tmp-contracts.<pid>`；`tools/worldgen_wasm_parity_test.mjs` 的 bundle 也从 `tools/` 迁到 `node_modules/.tmp`（Windows 上删除刚 import 的 .mjs 偶发 EPERM，并发 verify 曾在 tools/ 留下 7 个残件），parity/tsbuildinfo/bundle 缓存均原子替换。`verify:full` 的浏览器审计仍用固定调试端口，**两个 full 并行不在支持范围**（已写入 `tools/README.md`）。
+4. **注释过期**：`src/mob_save.ts:118` 已改 17/20（15 列 + color + name / 15 列 + 拴绳桩 3 + color + name）。
+5. **文档**：`tools/README.md` 已补 `gen_cost_probe` / `unused_exports`、契约清单/并发说明，并修正乱码；`docs/architecture.md`、`README.md`、`docs/minecraft-alignment.md` 计数同步（84 契约 / 103 项 / 109 full / 52 普查）。
+6. **测试瘦身**：未追 1/5 物理下限。新增 5 个契约后 `verify` 仍 26.6s（基线 27.7s），`test:contracts` 18.7s；进一步压缩需删断言或减覆盖，不做。
+7. **merge:save**：仍未执行——它会写入个人存档备份（IndexedDB `mc-saves`），属于需要用户在场确认的手工操作，**有意不纳入自动门禁**。
+
+---
+
+## 五、仍需新系统/新资产的扩展项（不是回归，不再作为缺陷）
+
+以下条目在 `docs/minecraft-alignment.md` 有逐项边界记录，本轮**不做假实现**：
+
+1. **自然生成扩展**：蘑菇岛/菌丝体、灰化土/砂土斑块、橡木/白桦/丛林/深色橡木树、巨型菌、滴水石锥自然洞穴。需要群系/树生成通道扩展，且会改变 `genChunkData` 输出 → 必须同步 `WORLDGEN_VERSION`、parity 基线与缓存命名空间，属于独立世界生成轮次。
+2. **光照语义**：紫水晶芽簇真实 BFS 点光、灵魂火把真实 BFS 点光、冰霜行者真霜冰。前两者是 `Chunk.ext` 旁表件，不参与 wasm 光照 BFS；要做需给内核增加旁表光源通道（ABI 变更），不是在 JS 侧加表能解决。
+3. **羊驼储物 UI**：强度→格数已算（`chestSlots`），但移动实体容器 UI + 存档 schema 扩展（每只羊驼的物品栏与稳定身份）未接；需要独立 UI/存档轮次。
+4. **试炼波次与宝库钥匙动画**：试炼密室结构与宝库战利品已在（`trialChamberVaultAt`），但波次刷怪与钥匙开锁动画需要新的试炼刷怪笼/宝库状态机。
+5. **刷怪笼第 7 型（凋灵骷髅）**：`KERNEL_ID_COUNT=2048` 已满，需扩内核 ID 位宽或复用通道，属 ABI 级变更。
+6. **刻意简化（by design）**：巨型菌固定 5×5 冠、玄武岩柱固定 3–8 高（确定性口径）；木墙无配方（官方无木墙，且会与木门/活板门配方同输入歧义）；脚手架掉落用「移除+掉落物」近似（无 falling-block 实体）；合成器无输出预览格（官方一致）。
+
+---
+
+## 六、本轮新增/变更契约（84 总）
+
+| 契约 | 断言 | 守护 |
+|---|---:|---|
+| `wire_wasm`（新） | 472 | 红石线 5 档 × 16 掩码 × 真实 wasm UV/tile |
+| `world_far_read`（新） | 16 | getBlock 远距 AIR / 近距重建 / 未生成按需 |
+| `lod_urgent`（新） | 22 | far/horizon 结构变化立即重建、重复标脏去抖 |
+| `honey_compost`（新） | 18 | 蜜脾剪取结构守卫 + 堆肥桶漏斗行为 |
+| `scaffolding`（新） | 39 | 支撑/落点纯函数 + 0.5s 扫描掉落 |
+| `r79_quick_wins`（扩） | 97→117 | 盾牌爆炸格挡/斧禁盾 node 侧 |
+| `r80_mobs`（扩） | 100→105 | 鹦鹉停肩/曲奇致死 |
+| `wave14_copper_automation`（扩） | 432 | 合成器 3×3 UI 数据层 + DOM 结构 |
+| `w7_agri` / `wave15_interactive_growth`（桩同步） | 133 / 490 | `stack_ops.takeOneOf` 桩 |
+
+---
+
+## 七、复验命令
 
 ```bash
-npm run typecheck          # 增量主 tsc（~3s 热态）
-npm run test:contracts     # 84 项 / ~13s
-npm run verify:quick       # 日常门（14 项 / ~5s）
-npm run verify             # 收官门（98 项 / 27.7–34.6s）
-node tools/table_drift_check.mjs        # 内核表一致性
-node tools/delta_test.mjs               # JS↔WASM 光照差分（1000 步）
-node tools/save_roundtrip_test.mjs      # 存档编解码
-npm run test:perf          # fantasy 三视点性能审计（vsync 90Hz 钳制）
-npm run test:long          # 长时探索审计
+npm run typecheck            # 主 tsc（五路已合一）
+npm run test:contracts       # 84 契约 / 5 组 / 89 项（18.7s）
+npm run verify               # 收官门 103 项（26.6s；可并行跑两个）
+npm run verify:full          # 深档 109 项（176.8s；双渲染/远景/奇观/视点/触屏）
+npm run test:all             # 兼容入口（84 契约逐进程 + autotest 104）
+npm run probe:gen            # 世界生成单区块 p50/p95/max（含 stampBiomeDecor）
+npm run audit:exports        # 零引用导出 → docs/dead-exports.md
+node tools/table_drift_check.mjs      # 内核表一致性
+node tools/delta_test.mjs             # JS↔WASM 光照差分（1000 步；--full 3000）
+node tools/save_roundtrip_test.mjs    # 存档编解码
+node test/render_audit.mjs --sheets   # 需要注册表总图时显式加 --sheets
 ```
+
+---
+
+## 提交
+
+- 上一检查点：`2d78aa5`（剩余问题总清单初版）
+- 本轮收口提交：见 `git log -1`（提交信息含 P1/P2/内容/工程四类关闭项与 84 契约/103 项基线）。

@@ -13,7 +13,8 @@
  *      繁殖 → 幼崽 + 双亲冷却；狐狸幼崽信任（trust）、狼幼崽毛色继承；手持繁殖食物吸引
  *      （10 格内走向玩家、贴身 2.5 格停步）；北极熊护崽激怒（幼崽 12 格 + 玩家 16 格 → hostile）；
  *      海豚的恩惠（玩家水中 6 格内 → dolphins_grace 效果）；哞菇剪菇变牛（幼崽不可剪）；
- *      命名牌命名（trim/截断/空名拒绝）与命名免 despawn。
+ *      命名牌命名（trim/截断/空名拒绝）与命名免 despawn；鹦鹉停肩（仅驯服、perchSide ±1、
+ *      再右键离肩）与曲奇致死（health=0 + 进入 dying 流程；非鹦鹉返回 false）。
  *   4. 哞菇掉落（官方同牛：生牛肉 1-3 + 皮革 0-2，mobDrops 真实表）。
  *   5. 源码级接线（契约不入 bundle）：creative 刷怪蛋页/物品、图标像素、语言键、
  *      interaction 命名条/刷怪蛋/剪菇/挤奶、player 海豚恩惠 ×1.75、entities 生成块与
@@ -127,7 +128,7 @@ const E = await bundle('r80_ent', `
 import * as B from '../../src/blocks';
 import {
   mobs, spawnMobAt, updateMobs, feedMob, killMob, shearMooshroom, applyNameTag, mobBreedState,
-  serializeMobs, restoreMobs,
+  serializeMobs, restoreMobs, toggleParrotPerch, parrotEatsCookie,
 } from '../../src/entities';
 import { slots, selIdx } from '../../src/inventory';
 import {
@@ -137,6 +138,7 @@ import {
 import { effectRemaining } from '../../src/effects';
 import { setWorldGenContext } from '../../src/worldgen';
 export { B, mobs, spawnMobAt, updateMobs, feedMob, killMob, shearMooshroom, applyNameTag, mobBreedState, serializeMobs, restoreMobs, slots, selIdx,
+  toggleParrotPerch, parrotEatsCookie,
   BREED_FOOD, BREED_NEEDS_TAME, BREED_HOSTILE_OK, canEnterLove, breedXp, isTemptingItem, temptShouldMove,
   TEMPT_RANGE, TEMPT_STOP_DIST, POLAR_CUB_PROTECT_RANGE, POLAR_AGGRO_RANGE, effectRemaining, setWorldGenContext };
 `, STUB_SOURCE);
@@ -228,6 +230,7 @@ check(R.POLAR_CUB_PROTECT_RANGE === 12 && R.POLAR_AGGRO_RANGE === 16,
 const {
   mobs, spawnMobAt, updateMobs, feedMob, killMob, shearMooshroom, applyNameTag, serializeMobs, restoreMobs,
   breedXp, isTemptingItem, temptShouldMove, effectRemaining, setWorldGenContext,
+  toggleParrotPerch, parrotEatsCookie,
 } = E;
 setWorldGenContext(1337, false);
 const P = (globalThis as Record<string, unknown>).__r80StubPlayer as { pos: { x: number; y: number; z: number }; headInWater: boolean };
@@ -401,6 +404,26 @@ const inMobs = (m: unknown): boolean => mobs.includes(m as never);
   check(bat.health === 6 && bat.hostile === false, '蝙蝠 6 HP 被动（官方）');
   check(gs.health === 10 && gs.hostile === false, '发光鱿鱼 10 HP 被动（官方）');
   killMob(bat); killMob(gs);
+  mobs.length = 0;
+}
+
+/* —— 4k. 鹦鹉停肩 / 曲奇致死（官方 /w/Parrot）—— */
+{
+  mobs.length = 0;
+  // 桩 player 没有 yaw（真实 player 才有）；肩位计算读 yaw，这里补 0 避免 NaN 干扰后续断言
+  (P as unknown as { yaw: number }).yaw = 0;
+  const wild = spawnMobAt(4, 4, 'parrot');
+  check(toggleParrotPerch(wild) === false && wild.perched !== true, '未驯服鹦鹉不能停肩（toggle 返回 false）');
+  wild.tame = true;
+  const mounted = toggleParrotPerch(wild);
+  check(mounted === true && wild.perched === true && (wild.perchSide === 1 || wild.perchSide === -1),
+    `驯服鹦鹉停肩且 perchSide ∈ {+1,-1}（got perched=${wild.perched} side=${wild.perchSide}）`);
+  check(toggleParrotPerch(wild) === true && wild.perched === false, '再右键 → 离肩（perched 回到 false）');
+  const snack = spawnMobAt(5, 4, 'parrot');
+  snack.tame = true;
+  check(parrotEatsCookie(snack) === true && snack.health === 0 && snack.dying !== undefined,
+    '曲奇 → 鹦鹉 health=0 并进入死亡流程（dying 已置）');
+  check(parrotEatsCookie(spawnMobAt(6, 4, 'cow')) === false, '曲奇对非鹦鹉无效（返回 false）');
   mobs.length = 0;
 }
 

@@ -369,7 +369,19 @@ export { stonecutRecipesFor, isStonecutMaterial, B };
   input: `export function _setMouseL() {} export function _setMouseR() {} export function releaseGameInput() {} export function lockPointer() {}`,
   player: `export const keys = {};`,
   savedata: `export function markSaveDirty() {}`,
-  stack_ops: `export function capacityFor() { return 64; }`,
+  stack_ops: `export function capacityFor() { return 64; }
+// stonecutter.cut 经共享实现扣料（与 src/stack_ops.takeOneOf 同语义；桩内保持真实行为）
+export function takeOneOf(slots, type, onChanged) {
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (!s || s.type !== type || s.count <= 0) continue;
+    s.count--;
+    if (s.count <= 0) slots[i] = null;
+    if (onChanged) onChanged();
+    return true;
+  }
+  return false;
+}`,
 }, /^(config|inventory|creative|input|player|savedata|stack_ops)$/);
 {
   const e = E as unknown as any;

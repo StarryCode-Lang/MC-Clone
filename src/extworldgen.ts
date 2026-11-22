@@ -695,8 +695,12 @@ function putWorldBlock(c: Chunk, x: number, y: number, z: number, t: number, onl
 function putLeaf(c: Chunk, x: number, y: number, z: number): void {
   if (chunkBlockAt(c, x, y, z) === AIR) putWorldBlock(c, x, y, z, LEAVES);
 }
+/** 探针统计（tools/gen_cost_probe.mjs）：stampBiomeDecor 的累计耗时与调用数。
+ *  仅计时，不参与生成决策 —— 生成输出与此前逐块一致。 */
+export const extProbeState = { biomeDecorMs: 0, biomeDecorChunks: 0 };
 function stampBiomeDecor(c: Chunk): void {
   if (!c.data || FANTASY_WORLD || NETHER_WORLD || END_WORLD) return;
+  const _tDeco = performance.now();
   const x0 = c.cx * 16 - 3, z0 = c.cz * 16 - 3;
   for (let x = x0; x < x0 + 22; x++) {
     for (let z = z0; z < z0 + 22; z++) {
@@ -777,6 +781,8 @@ function stampBiomeDecor(c: Chunk): void {
       }
     }
   }
+  extProbeState.biomeDecorMs += performance.now() - _tDeco;
+  extProbeState.biomeDecorChunks++;
 }
 
 /** 樱花树重放：树干 4-5 格 CHERRY_LOG + 冠层 CHERRY_LEAVES（球状 3 层）。 */

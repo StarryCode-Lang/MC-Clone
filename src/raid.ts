@@ -9,12 +9,15 @@
  *   GOLEM_PREY（pillager/witch/ravager 已在 prey 集合内）。
  * 第18波：袭击状态落档（SaveData.raidState；官方袭击跨存档持久化），袭击者 raider 标记
  * 随实体快照 flags bit12 持久化；村庄英雄折扣按官方 30% + 6.25%/级公式（见 mobrules.heroDiscount）。
+ * 2.4：袭击是事件驱动通道（不受 2.2s 自然生成拍限制），但波次生成必须过 entities.NATURAL_MOB_CAP
+ * 统一总量门，否则反复袭击可把实体数无限堆高；容量不足时本波只生成可容纳数量，容量为 0 时
+ * 不推进波次（保持 'between' 重试，绝不把空波判成已清空）。
  */
 import { player, isSolid } from './player';
 import { dead } from './config';
 import { heightAt, villageNear } from './worldgen';
 import { getBlock } from './world';
-import { mobs, killMob, spawnMobAt } from './entities';
+import { mobs, killMob, spawnMobAt, NATURAL_MOB_CAP } from './entities';
 import { addEffect, effectAmp, effectRemaining, removeEffect } from './effects';
 import { showToast } from './creative';
 import { sndHorn } from './audio';
@@ -89,13 +92,28 @@ function findSpawnSpot(cx: number, cz: number): { x: number; z: number } | null 
 
 function spawnWave(): void {
   if (!raid) return;
+  /* 2.4 统一总量门：袭击不经过 runNaturalSpawnTable，但同样受 NATURAL_MOB_CAP 约束。
+   * 取舍（最小改动，不改状态机形状）：
+   *  - 容量 0 → 不推进 wave、不进入 'fighting'，而是停在 'between' 并重置休整倒计时，
+   *    下一拍重试。这样 updateRaid 的「alive === 0 → 推进/胜利」判定不会被空波误触发。
+   *  - 容量不足 → wave 照常推进，只生成能容纳的数量（截断 composition 尾部：卫道士/劫掠兽
+   *    等后段条目先被舍弃，保证本波仍有进攻压力，且不会因等待容量而卡死波次）。 */
+  const room = NATURAL_MOB_CAP - mobs.length;
+  if (room <= 0) {
+    raid.phase = 'between';
+    raid.t = RAID.interWaveSeconds; // 复用波间休整作为重试间隔（不新增 mobrules 常量）
+    return;
+  }
   raid.wave++;
   const comp = raidWaveComposition(raid.level, raid.wave);
+  let roomLeft = room;
   for (const kind of comp) {
+    if (roomLeft <= 0) break;
     const spot = findSpawnSpot(raid.cx, raid.cz);
     if (!spot) continue;
     const m = spawnMobAt(spot.x, spot.z, kind);
     m.raider = true; // 袭击者标记（进度统计 / 村庄失守压力）
+    roomLeft--;
   }
   raid.phase = 'fighting';
   showToast(`袭击第 ${raid.wave}/${raidWaveCount(raid.level)} 波（${romanLevel(raid.level)}）`);

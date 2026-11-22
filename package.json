@@ -2,7 +2,7 @@
   "name": "minecraft-clone",
   "private": true,
   "type": "module",
-  "version": "12.1.0",
+  "version": "12.2.0",
   "scripts": {
     "dev": "vite --port 8765 --strictPort",
     "build": "vite build",
@@ -25,7 +25,9 @@
     "test:long": "node test/long_exploration_audit.mjs",
     "verify": "node test/verify.mjs",
     "verify:quick": "node test/verify.mjs --quick",
-    "verify:full": "node test/verify.mjs --full"
+    "verify:full": "node test/verify.mjs --full",
+    "probe:gen": "node tools/gen_cost_probe.mjs",
+    "audit:exports": "node tools/unused_exports.mjs --md docs/dead-exports.md"
   },
   "dependencies": {
     "three": "^0.185.1"

@@ -534,7 +534,8 @@ export function executeCommand(line: string): CmdResult {
       return { ok: true, msg: `${t.kind} @ ${t.x} ${t.z}（${t.dist} 格）` };
     }
     if (kind !== 'village' && kind !== 'igloo' && kind !== 'outpost' && kind !== 'wreck' && kind !== 'dungeon' && kind !== 'mineshaft' && kind !== 'monument' && kind !== 'stronghold' && kind !== 'ruinedPortal'
-      && kind !== 'camp' && kind !== 'oceanRuin' && kind !== 'trailRuins' && kind !== 'trialChamber' && kind !== 'mansion') return { ok: false, msg: T('cmdLocate') }; // R7-D D215 / R9-B 矿井 / 第16波
+      && kind !== 'camp' && kind !== 'oceanRuin' && kind !== 'trailRuins' && kind !== 'trialChamber' && kind !== 'mansion'
+      && kind !== 'fortress') return { ok: false, msg: T('cmdLocate') }; // R7-D D215 / R9-B 矿井 / 第16波 / R83 下界要塞
     const r = num(args[1]) ?? 8;
     if (r < 1 || r > 64) return { ok: false, msg: T('cmdLocate') };
     const hit = locateStructure(kind, Math.floor(player.pos.x), Math.floor(player.pos.z), r);
@@ -555,7 +556,7 @@ const GAMEMODE_ARGS = ['survival', 'creative'];
 const WEATHER_ARGS = ['clear', 'rain', 'thunder'];
 const DIFFICULTY_ARGS = ['peaceful', 'easy', 'normal', 'hard'];
 const LOCATE_ARGS = ['village', 'igloo', 'outpost', 'wreck', 'dungeon', 'mineshaft', 'monument', 'stronghold', 'ruinedPortal', 'wonder', 'buriedTreasure',
-  'camp', 'oceanRuin', 'trailRuins', 'trialChamber', 'mansion']; // R7-D D215 / R9-B 矿井 / R10-A 海底神殿 / 第16波探索结构四类
+  'camp', 'oceanRuin', 'trailRuins', 'trialChamber', 'mansion', 'fortress']; // R7-D D215 / R9-B 矿井 / R10-A 海底神殿 / 第16波探索结构四类 / R83 下界要塞
 const GAMERULE_KEYS = ['keepInventory', 'doDaylightCycle', 'doMobSpawning', 'doMobLoot', 'randomTickSpeed', 'doFireTick']; // R8-B D234 数值型 + R9-E D265 掉落开关 + R62 火蔓延开关
 const BOOL_ARGS = ['true', 'false'];
 

@@ -20,6 +20,10 @@
  *   5. 受击无敌帧（survival 真实模块 + 桩）：0.5s 窗口内「≤ 上次伤害」忽略、
  *      「高于上次」只结算差值（官方 Java Entity.hurt 口径）、窗口到期后全额结算、
  *      lastDamageN 存护甲前原始伤害。
+ *   5b. 盾牌格挡（survival 真实模块 + 桩；官方 /w/Shield）：举盾 ≥0.25s 全额格挡
+ *      爆炸/近战/弹射物（22w43a 起爆炸可挡）且不刷新无敌帧；耐久 −ceil(n)；<3 点不磨耐久；
+ *      起手延迟内不格挡；摔落/溺水/饥饿不格挡；耐久耗尽 → 槽位清空；斧禁盾 5s 计时 +
+ *      interaction wantBlock 门控（源码级）。
  *   6. 创造栏/图标/运行时接线（源码级断言，契约不入 bundle）：CREATIVE_ITEMS 总表与
  *      deco/food/building 分类页收录、ITEM_MAPS.bowl、interaction 水下速掘/弓无限/
  *      紫颂果传送/汤返碗、player 干草块摔伤、chest 开箱切态、redstone 踩踏计数、
@@ -76,11 +80,13 @@ export function _setHurtT() {}
 export let dayCount = 0;
 export let flying = false;
 export let shieldBlockT = 0;
+export function _setShieldBlockT(v) { shieldBlockT = v; }
 export let shieldDisabledT = 0;
-export function _setShieldDisabledT() {}
+export function _setShieldDisabledT(v) { shieldDisabledT = Math.max(0, v); }
 export let playerSprinting = false;
 export function _setPlayerSprinting() {}
 export let shieldBlocking = false;
+export function _setShieldBlocking(v) { shieldBlocking = v; }
 export const gameRules = { keepInventory: true, doDaylightCycle: true, doMobSpawning: true, randomTickSpeed: 3 };
 `;
 const STUB_SOURCE: Record<string, string> = {
@@ -157,6 +163,21 @@ export const WOOL_OF_COLOR = [37, 208, 214, 213, 209, 210, 216, 219, 220, 212, 2
   survival_hud: `export function updateStatusUI() {} export function updateDebug() {} export const debugEl = null; export const waterOverlayEl = null;`,
 };
 
+/* bundle C 专用桩增量（盾牌语义）：config 侧暴露运行时改绑定的句柄，inventory 侧暴露 slots 句柄。
+ * 入口只 export SV，故经 globalThis 桥接；契约组 runner 每契约前后快照/恢复全局，不会泄漏。 */
+const CONFIG_STUB_C = CONFIG_STUB + `
+(globalThis).__mcTestShield = {
+  blocking: (v) => { shieldBlocking = v; },
+  blockT: (v) => { shieldBlockT = v; },
+  disabledT: (v) => { shieldDisabledT = v; },
+  getBlocking: () => shieldBlocking,
+  getBlockT: () => shieldBlockT,
+  getDisabledT: () => shieldDisabledT,
+};
+`;
+const INVENTORY_STUB_C = STUB_SOURCE.inventory + `
+(globalThis).__mcTestInv = slots;`;
+
 async function bundle(name: string, entrySource: string, importerMatch: RegExp, stubs: Record<string, string> = STUB_SOURCE) {
   const entryPath = path.join(tmpDir, name + '_entry.ts');
   writeFileSync(entryPath, entrySource);
@@ -207,11 +228,11 @@ import { RECIPES, matchRecipe } from '../../src/crafting';
 export { B, RECIPES, matchRecipe };
 `, /\/src\/crafting(\.ts)?$/);
 
-/* —— Bundle C：survival 真实（受击无敌帧；creative=false 桩）—— */
+/* —— Bundle C：survival 真实（受击无敌帧 + 盾牌格挡；creative=false 桩）—— */
 const S = await bundle('r79_survival', `
 import * as SV from '../../src/survival';
 export { SV };
-`, /\/src\/survival(\.ts)?$/, { ...STUB_SOURCE, config: CONFIG_STUB });
+`, /\/src\/survival(\.ts)?$/, { ...STUB_SOURCE, config: CONFIG_STUB_C, inventory: INVENTORY_STUB_C });
 
 const { B, BT, blockGeoFor, analogLevelAt, stronglyPoweredBlocks, wirePowerAt, computeAnalog, collectNetwork, rsKey, E } = A;
 const { RECIPES, matchRecipe } = C;
@@ -430,8 +451,100 @@ check(bowlR && bowlR.n === 4 && bowlR.pattern?.join('|') === 'P P| P ', '碗配�
   SV.resetHurtInvul();
 }
 
-/* ===== 6. 创造栏 / 图标 / 运行时接线（源码级断言） ===== */
 const src = (p: string): string => readFileSync(path.join(root, 'src', p), 'utf8');
+
+/* ===== 5b. 盾牌格挡（survival 真实模块；官方 /w/Shield 2026-11-21 实抓口径） =====
+ * 官方依据：
+ *   · 22w43a（1.19.3）起爆炸伤害可被盾 100% 格挡（此前 TNT/苦力怕只挡击退）→ 本契约覆盖 causeExplosion；
+ *   · 不格挡：摔落 / 溺水 / 饥饿 / 闪电 / 唤魔者尖牙 / 药水 / 地面火焰；
+ *   · 举盾 0.25s（5 刻）起手延迟内不生效；仅 ≥3 点伤害磨耐久，消耗 = ceil(攻击力)；
+ *   · 耐久耗尽即损坏消失（快捷栏该格 → null）；
+ *   · 被持斧近战命中后 5s（100 刻）内举盾无效（16w35a 起 100% 触发）。 */
+{
+  const inv = (globalThis as Record<string, unknown>).__mcTestInv as (null | { type: number; count: number; dur?: number })[];
+  const sh = (globalThis as Record<string, unknown>).__mcTestShield as {
+    blocking(v: boolean): void; blockT(v: number): void; disabledT(v: number): void;
+    getBlocking(): boolean; getBlockT(): number; getDisabledT(): number;
+  };
+  const tp = (globalThis as Record<string, unknown>).__mcTestPlayer as { health: number };
+  const hp = (): number => tp.health;
+  const durOf = (): number => (inv[0] as { dur: number } | null)?.dur ?? -1;
+
+  SV.resetHurtInvul();
+  tp.health = 20; // 上一节把血打到 11，本节从满血重开
+  inv[0] = { type: 400, count: 1, dur: 336 }; // 盾牌栈桩（survival 只读 dur 字段）
+  sh.blockT(0.3); sh.blocking(true);
+  SV.damage(4, 'causeExplosion');
+  check(hp() === 20, `举盾 ≥0.25s 全额格挡爆炸伤害（官方 22w43a 起爆炸可挡；got HP ${hp()}）`);
+  check(durOf() === 332, `格挡磨盾 ceil(n)=ceil(4)=4 点耐久（336 → ${durOf()}）`);
+  check(SV.hurtInvulState().invulT === 0 && SV.hurtInvulState().lastDamageN === 0,
+    `格挡不刷新无敌帧（got invulT=${SV.hurtInvulState().invulT} last=${SV.hurtInvulState().lastDamageN}）`);
+  SV.damage(4, 'causeExplosion'); // 无无敌窗口 → 紧接着同额伤害仍 100% 格挡（不按差值折算）
+  check(hp() === 20 && durOf() === 328, `格挡后立刻再受同额伤害仍全额格挡且耐久再 -4（got HP ${hp()} dur ${durOf()}）`);
+  SV.resetHurtInvul();
+  SV.damage(3.5, 'causeArrow');
+  check(hp() === 20 && durOf() === 324, `耐久消耗取 ceil(3.5)=4（got dur ${durOf()}）`);
+
+  /* 官方：只有 ≥3 点伤害才磨耐久（2 点伤害全额挡住但不掉耐久） */
+  SV.resetHurtInvul();
+  SV.damage(2, 'causeZombie');
+  check(hp() === 20 && durOf() === 324, `伤害 <3 不磨盾耐久（got HP ${hp()} dur ${durOf()}）`);
+
+  /* 官方：举盾 0.25s 起手延迟内不生效（shieldBlockT=0.1） */
+  SV.resetHurtInvul();
+  sh.blockT(0.1);
+  SV.damage(4, 'causeZombie');
+  check(hp() === 16 && durOf() === 324, `起手延迟内（shieldBlockT=0.1 < 0.25）不格挡：全额受伤且不磨耐久（got HP ${hp()} dur ${durOf()}）`);
+
+  /* 官方：摔落 / 溺水 / 饥饿不被盾格挡（可挡死因白名单之外） */
+  sh.blockT(0.3);
+  let hpBefore = hp();
+  for (const cause of ['causeFall', 'causeDrown', 'causeStarve']) {
+    SV.resetHurtInvul();
+    hpBefore = hp();
+    SV.damage(4, cause);
+    check(hp() === hpBefore - 4 && durOf() === 324,
+      `${cause} 不被盾格挡（官方白名单外；got HP ${hpBefore} → ${hp()} dur ${durOf()}）`);
+  }
+
+  /* 官方：耐久耗尽 → 盾牌损坏消失（slots[selIdx] = null） */
+  SV.resetHurtInvul();
+  inv[0] = { type: 400, count: 1, dur: 2 };
+  hpBefore = hp();
+  SV.damage(4, 'causeArrow');
+  check(hp() === hpBefore && inv[0] === null, `盾牌耐久耗尽 → slots[selIdx]=null 且该击仍全额格挡（got HP ${hpBefore} → ${hp()} slot ${String(inv[0])}）`);
+
+  /* 官方：被斧命中后 5s（100 刻）禁盾 —— 计时随游戏刻递减（survival 侧；gating 在 interaction） */
+  sh.disabledT(5);
+  SV.difficultySurvivalTick(2);
+  check(Math.abs(sh.getDisabledT() - 3) < 1e-9, `斧禁盾计时递减（5 − 2s → ${sh.getDisabledT()}）`);
+  SV.difficultySurvivalTick(3);
+  check(sh.getDisabledT() === 0, `斧禁盾到期归零不越界（got ${sh.getDisabledT()}）`);
+
+  sh.blocking(false); sh.blockT(0);
+  SV.resetHurtInvul();
+  inv[0] = null;
+
+  /* 源码级：interaction 的 wantBlock 门控（斧禁盾拦截 + 必须持盾 + 非弓） */
+  const interSrc5b = src('interaction.ts');
+  check(interSrc5b.includes("it.kind === 'shield'"), "wantBlock 门控要求手持盾（it.kind === 'shield'）");
+  check(interSrc5b.includes('shieldDisabledT <= 0'), 'wantBlock 门控：shieldDisabledT > 0 时禁止举盾（官方斧禁盾 5s）');
+  check(/const wantBlock = !!\(mouseR && it && it\.kind === 'shield' && !heldIsBow && shieldDisabledT <= 0\);/.test(interSrc5b),
+    'wantBlock 完整合取式（右键 + 盾 + 非弓 + 未被斧禁用）');
+  check(interSrc5b.includes('_setShieldBlocking(wantBlock)') && interSrc5b.includes('_setShieldBlockT(Math.min(1, shieldBlockT + dt))'),
+    '举盾计时：每帧累加 shieldBlockT，wantBlock 为假即清零（0.25s 起手延迟的数据来源）');
+  /* 源码级：survival 的盾牌可挡死因白名单与 0.25s 门槛 */
+  const svSrc = src('survival.ts');
+  const shieldCond = /if \(shieldBlocking && shieldBlockT >= 0\.25 && \(([^)]*)\)\)/.exec(svSrc);
+  check(shieldCond !== null, 'survival 盾牌门控：shieldBlocking && shieldBlockT >= 0.25 && 死因白名单');
+  const allow = shieldCond ? shieldCond[1] : '';
+  check(allow.includes('causeExplosion'),
+    '可挡死因含 causeExplosion（官方 22w43a 起爆炸全额格挡）');
+  check(!allow.includes('causeFall') && !allow.includes('causeDrown') && !allow.includes('causeStarve'),
+    '可挡死因白名单不含摔落/溺水/饥饿（官方不格挡）');
+}
+
+/* ===== 6. 创造栏 / 图标 / 运行时接线（源码级断言） ===== */
 const creativeSrc = src('creative.ts');
 for (const sym of ['TRAPPED_CHEST_BASE', 'LIGHT_WEIGHTED_PLATE', 'HEAVY_WEIGHTED_PLATE', 'HAY_BLOCK', 'IT_BOWL']) {
   check(creativeSrc.includes(sym), `CREATIVE_ITEMS 总表收录 ${sym}`);

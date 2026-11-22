@@ -57,7 +57,19 @@ export const overlayEl = { style: {} };`,
   savedata: `export function markSaveDirty() {}`,
   stats: `export function bumpStat() {}`,
   achievements: `export function achvCraft() {}`,
-  stack_ops: `export function capacityFor() { return 64; } export function craftStacksAtomic() { return true; }`,
+  stack_ops: `export function capacityFor() { return 64; } export function craftStacksAtomic() { return true; }
+// crafting.fillRecipe 经共享实现扣料（与 src/stack_ops.takeOneOf 同语义；桩内保持真实行为）
+export function takeOneOf(slots, type, onChanged) {
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (!s || s.type !== type || s.count <= 0) continue;
+    s.count--;
+    if (s.count <= 0) slots[i] = null;
+    if (onChanged) onChanged();
+    return true;
+  }
+  return false;
+}`,
   armor: `export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];
 export function unequipArmor() {}`,
 };

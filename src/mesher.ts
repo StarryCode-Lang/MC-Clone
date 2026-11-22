@@ -674,6 +674,66 @@ function refreshPending(pcx: number, pcz: number): PendingEntry[] {
 export const NEAR_R = Math.min(FANTASY_WORLD ? 7 : 12, Math.max(2, RD - 1));
 const CORE_R = 4; // 玩家周围 9×9 区块必须优先连续，不能等待异步 worker 队列
 
+/* —— 远景数据释放拆帧队列（1.1a）——
+ * 旧实现每 8 帧在流送扫描内对整队列中数据仍驻留的区块同步执行 encodeFarColumns + cachePut
+ * （cachePut 内部同步 encodeChunk，RLE/调色板仍是 O(体积)）+ 多次登记注销，批量释放可单帧
+ * 数毫秒。现在分两级：
+ *   1) 扫描只登记候选（数值键 ckey 去重），单次扫描有上界；
+ *   2) 编码/落盘/注销在 processReleaseQueue 中按「剩余帧预算」逐块执行（≤0.75ms 或 ≤8 块，
+ *      先到先停），未完成的留到下一帧，不再挤在同一帧。
+ * 候选条件与原实现一致：距离 > (NEAR_R+2)^2 且 data 仍驻留；处理时重新校验（可能已被其他
+ * 路径释放/卸载，或玩家已靠近）。光照释放仍留在扫描阶段（与原顺序一致，且不依赖编码结果）。 */
+const releaseQueue = new Set<number>();
+const RELEASE_SCAN_MAX = 4096; // 单次扫描条目上界：队列异常增长时也不会再整表遍历成尖峰
+const RELEASE_BATCH_MAX = 8;   // 单帧最多释放的区块数
+const RELEASE_MS_MAX = 0.75;   // 单帧释放队列的时间上限
+let releaseScanIdx = 0;        // 扫描游标（跨扫描周期续扫）
+let releaseScanQueue: PendingEntry[] | null = null; // 上次扫描的队列引用：变化即玩家跨区块重建
+
+function scanReleaseCandidates(queue: PendingEntry[]) {
+  if (queue !== releaseScanQueue) { releaseScanQueue = queue; releaseScanIdx = 0; } // 队列整体重建：游标归零
+  const nr2 = (NEAR_R + 2) * (NEAR_R + 2);
+  let scanned = 0;
+  for (; releaseScanIdx < queue.length && scanned < RELEASE_SCAN_MAX; releaseScanIdx++, scanned++) {
+    const entry = queue[releaseScanIdx];
+    if (!entry) continue;
+    const [cx, cz, d2] = entry;
+    if (d2 <= nr2) continue;
+    const c = chunks.get(ckey(cx, cz));
+    if (!c) continue;
+    // 光照数组较大：远景不保留，回到近景时由 relightRegion 重建
+    if (c.light) { c.light = null; c._lit = false; }
+    if (c.data !== null) releaseQueue.add(ckey(cx, cz));
+  }
+  if (releaseScanIdx >= queue.length) releaseScanIdx = 0; // 本轮扫完：下个周期从头覆盖（编辑可能让数据重新驻留）
+}
+
+/** 在剩余帧预算内处理释放队列（每帧调用，不是每 8 帧）。 */
+function processReleaseQueue(deadline: number, pcx: number, pcz: number) {
+  if (releaseQueue.size === 0) return;
+  const _t = PROF_NOW();
+  const nr2 = (NEAR_R + 2) * (NEAR_R + 2);
+  let done = 0;
+  for (const key of releaseQueue) {
+    if (done >= RELEASE_BATCH_MAX || performance.now() - _t >= RELEASE_MS_MAX || performance.now() >= deadline) break;
+    releaseQueue.delete(key);
+    const [cx, cz] = ckeyDecode(key);
+    const dx = cx - pcx, dz = cz - pcz;
+    const c = chunks.get(key);
+    // 重新校验：可能已被其他路径释放/卸载，或玩家已回到附近（数据必须保留）
+    if (!c || c.data === null || dx * dx + dz * dz <= nr2) continue;
+    if (!c.farColumns) c.farColumns = encodeFarColumns(c.data, c.maxY);
+    cachePut(cx, cz, c.data, c.maxY); c.data = null;
+    unregisterChunkSpawners(cx, cz); // 第10波：数据释放 → 刷怪笼登记注销（重载时 stamp/edits 重放）
+    geologyUnregisterChunk(cx, cz); // 第15波：生长件登记注销（重载时 stamp/edits 重放）
+    fireUnregisterChunk(cx, cz); // 第17波：火焰计时注销（重载后由引燃重新登记）
+    campfireUnregisterChunk(cx, cz); // 第17波：营火烹饪槽注销（重载后由放置/点燃重新登记）
+    lightningRodUnregisterChunk(cx, cz); // 第13波：避雷针登记注销（重载后由 syncSweep 补登记）
+    done++;
+  }
+  streamPerf.memGc += PROF_NOW() - _t;
+}
+
 /* Three.js 已按每个几何体的真实包围球执行视锥剔除。旧的方位角扇区逻辑
  * 只看 128/256 格大网格的中心点，会在转身时把仍横跨视野边缘的整块网格
  * 设为 invisible，造成弹出和频闪。保留调用接口，但不再覆盖 mesh.visible；
@@ -716,6 +776,9 @@ export function updateChunks(budgetMs: number, maxN: number) {
   let queue = pending;
   if (!queue || pcKey !== lastPC) { const _tR = PROF_NOW(); queue = refreshPending(pcx, pcz); streamPerf.refreshPending += PROF_NOW() - _tR; _setLastPC(pcKey); }
   const t0 = performance.now();
+  // 帧预算截止时刻：far/地平线/释放队列都按「主扫描消耗后的剩余时间」分配，
+  // 而不是各自重新取样 budgetMs（旧实现 _t 紧邻取样，实际每次都拿到满额预算）。
+  const deadline = t0 + budgetMs;
   let n = 0;
   // 编辑网格共享本帧流送预算；超出这段时间保留在 dirtyMeshes，避免连锁编辑
   // 在一个渲染帧内吞掉全部预算。核心区仍由后续 updateChunks 保底重建。
@@ -810,32 +873,16 @@ export function updateChunks(budgetMs: number, maxN: number) {
     _setPendingIdx(pi + 1);
     n++;
   }
-  // 内存管理（每 8 帧批量执行一次，而非每帧全表扫描）：远于全精细半径 +2 的区块
-  // 释放方块数据与光照数组（组网格/顶点高度/玩家编辑均保留；数据入 IndexedDB 缓存供重访）
-  if ((frameNo & 7) === 0) {
-    const _tM = PROF_NOW();
-    const nr2 = (NEAR_R + 2) * (NEAR_R + 2);
-    for (const [cx, cz, d2] of queue) {
-      if (d2 <= nr2) continue;
-      const c = chunks.get(ckey(cx, cz));
-      if (c && c.data !== null) {
-        if (!c.farColumns) c.farColumns = encodeFarColumns(c.data, c.maxY);
-        cachePut(cx, cz, c.data, c.maxY); c.data = null;
-        unregisterChunkSpawners(cx, cz); // 第10波：数据释放 → 刷怪笼登记注销（重载时 stamp/edits 重放）
-        geologyUnregisterChunk(cx, cz); // 第15波：生长件登记注销（重载时 stamp/edits 重放）
-        fireUnregisterChunk(cx, cz); // 第17波：火焰计时注销（重载后由引燃重新登记）
-        campfireUnregisterChunk(cx, cz); // 第17波：营火烹饪槽注销（重载后由放置/点燃重新登记）
-        lightningRodUnregisterChunk(cx, cz); // 第13波：避雷针登记注销（重载后由 syncSweep 补登记）
-      }
-      if (c && c.light) { c.light = null; c._lit = false; } // 光照数组较大：远景不保留，回到近景时由 relightRegion 重建
-    }
-    streamPerf.memGc += PROF_NOW() - _tM;
-  }
+  // 内存管理（每 8 帧扫描一次）：远于全精细半径 +2 的区块释放方块数据与光照数组
+  // （组网格/顶点高度/玩家编辑均保留；数据入 IndexedDB 缓存供重访）。
+  // 扫描只登记候选，编码/落盘/注销由 processReleaseQueue 在剩余预算内逐块完成（拆帧）。
+  if ((frameNo & 7) === 0) scanReleaseCandidates(queue);
+  processReleaseQueue(deadline, pcx, pcz);
   streamPerf.scan += performance.now() - _tScan;
   }
   // 远景组和地平线共享 updateChunks 的剩余时间，避免三个独立预算叠加超出一帧。
-  { const _t = performance.now(); const farBudget = Math.max(0, budgetMs - (performance.now() - _t)); rebuildFarGroups(maxN, Math.min(3, farBudget * 0.22)); streamPerf.far += performance.now() - _t; }
-  { const _t = performance.now(); const horizonBudget = Math.max(0, budgetMs - (performance.now() - _t)); horizon.rebuild(Math.min(7, horizonBudget * 0.22)); streamPerf.horizon += performance.now() - _t; } // 地平线层：超出区块流送范围的解析高度壳（不生成区块数据）
+  { const _t = performance.now(); const farBudget = Math.max(0, deadline - performance.now()); rebuildFarGroups(maxN, Math.min(3, farBudget * 0.22)); streamPerf.far += performance.now() - _t; }
+  { const _t = performance.now(); const horizonBudget = Math.max(0, deadline - performance.now()); horizon.rebuild(Math.min(7, horizonBudget * 0.22)); streamPerf.horizon += performance.now() - _t; } // 地平线层：超出区块流送范围的解析高度壳（不生成区块数据）
   if ((frameNo & 63) === 0) {
     for (const c of chunks.values()) {
       const d = Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz));

@@ -79,3 +79,20 @@ export function craftStacksAtomic(slots: Array<ItemStack | null>, cost: Readonly
   for (let i = 0; i < slots.length; i++) slots[i] = next[i];
   return true;
 }
+
+/**
+ * 从快捷栏扣 1 件 type（crafting.fillRecipe 与 stonecutter.cut 原为两份逐字重复的实现）。
+ * 按槽序找首个匹配堆 → count-- → 归零置 null → 回调 onChanged（两处界面的 HUD 刷新/存档标记
+ * 各自不同，故用回调而不是直接 import inventory）。返回是否扣到。
+ */
+export function takeOneOf(slots: Array<ItemStack | null>, type: number, onChanged?: () => void): boolean {
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (!s || s.type !== type || s.count <= 0) continue;
+    s.count--;
+    if (s.count <= 0) slots[i] = null;
+    onChanged?.();
+    return true;
+  }
+  return false;
+}

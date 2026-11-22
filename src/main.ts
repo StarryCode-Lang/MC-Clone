@@ -4,7 +4,7 @@ import { END_WORLD, FANTASY_WORLD, NETHER_WORLD } from './config';
  * 由 Vite 从 src/ 的 ES 模块依赖图构建并加载。
  */
 import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, dayTime, dead, flying, hurtT, params, reducedMotion, SEED, settings, sndLPF, walkPhase } from './config';
-import { columnTops, getBlock, chunks, ckey } from './world';
+import { columnTops, getBlock, chunks, ckey, isChunkDataLoaded } from './world';
 import { WATER } from './blocks';
 import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
 import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, smaaEnabled, smooth01, stars, sun, sunDir, uGlowAmt, uSkyHor, uSkyTop, uSunDir } from './render';
@@ -20,12 +20,29 @@ import { _setSwingT, handItemModel, heldGroup, heldItemModel, selectSlot, swingT
 import { drawHUDCompass, drawMap, mapOpen, markExplored } from './map';
 import { updateSteve } from './steve';
 import { updateMobs, mobs, killMob } from './entities';
-import { beaconBuffAt, BEACON_EFFECTS } from './wonder_r35_beacon';
+import { beaconBuffAt, BEACON_EFFECTS, BEACON_TIERS } from './wonder_r35_beacon';
 import { beaconPlaced, conduitPlaced } from './interaction';
 import { conduitBuffAt, conduitStateAt, conduitFullyPowered } from './conduit_rules';
 import { addEffect } from './effects';
 let beaconTickAcc = 0;
 let conduitTickAcc = 0, conduitAtkAcc = 0;
+/** 信标 1s 节拍的可用子集：距离/高度门控 + 区块加载判定，只为「必然无增益 / 会触发同步生成」
+ *  的登记早退。门控口径与 beaconBuffAt 内部判定一致（水平半径取最高等级 = BEACON_TIERS 末项，
+ *  竖直 |dy| ≤ 12）；这里只做早退、不改变判定——是否生效仍由 beaconBuffAt 逐层数基座决定。 */
+const BEACON_MAX_RANGE = BEACON_TIERS[BEACON_TIERS.length - 1];
+const BEACON_V_REACH = 12; // 与 wonder_r35_beacon.BEACON_V_REACH 同口径（该常量未导出）
+function nearbyLoadedBeacons(): Array<{ x: number; y: number; z: number }> {
+  const out: Array<{ x: number; y: number; z: number }> = [];
+  for (const b of beaconPlaced) {
+    const bx = Math.floor(b.x), by = Math.floor(b.y), bz = Math.floor(b.z);
+    if (Math.abs(player.pos.x - bx) > BEACON_MAX_RANGE || Math.abs(player.pos.z - bz) > BEACON_MAX_RANGE) continue;
+    if (Math.abs(player.pos.y - by) > BEACON_V_REACH) continue;
+    // 未加载/已释放区块：跳过（beaconBuffAt 的 scan 会经 getBlock 同步重建区块）
+    if (!isChunkDataLoaded(bx >> 4, bz >> 4)) continue;
+    out.push(b);
+  }
+  return out;
+}
 /** 潮涌核心 1s/2s 节拍的可用子集：先做距离门控 + 区块加载判定，再调用会 getBlock 的
  *  conduitStateAt——玩家远离后残留登记不再对 data=null 的区块触发同步重生成。 */
 function nearbyLoadedConduits(): Array<{ x: number; y: number; z: number }> {
@@ -54,6 +71,7 @@ import { updateChestLid } from './chest_lid';
 import { updateFluid } from './fluid';
 import { updateCrops } from './crops';
 import { updateGeologyGrowth } from './geology_growth'; // 第15波：紫水晶母岩/滴水石锥生长（登记制）
+import { updateScaffolding } from './scaffold_rules'; // R90：脚手架无支撑掉落（0.5s 拍 + 预算轮转）
 import { updateChorus } from './chorus'; // 第12波：紫颂花生长（登记制 3s 节拍 + 预算）
 import { updateRedstone } from './redstone';
 import { updateTripwire } from './tripwire';
@@ -291,7 +309,7 @@ function animate() {
     beaconTickAcc += dt;
     if (beaconTickAcc >= 1) {
       beaconTickAcc = 0;
-      const buff = beaconBuffAt({ x: player.pos.x, y: player.pos.y, z: player.pos.z }, beaconPlaced, getBlock);
+      const buff = beaconBuffAt({ x: player.pos.x, y: player.pos.y, z: player.pos.z }, nearbyLoadedBeacons(), getBlock);
       if (buff) {
         const eff = BEACON_EFFECTS[buff.level];
         if (eff) addEffect(eff.id, eff.seconds, eff.amp);
@@ -335,6 +353,7 @@ function animate() {
     updateFluid(dt);    // 简化流体 tick（有界队列；仅玩家改动触发，世界生成不受影响）
     updateCrops(dt);    // 耕地湿度 / 作物生长 tick（登记制有界批处理；暂停时停止）
     updateGeologyGrowth(dt); // 第15波：紫水晶母岩/滴水石锥生长（0.25s 拍 + 预算轮转；暂停时停止）
+    updateScaffolding(dt); // R90 脚手架：0.5s 拍，每拍 512 格预算轮转扫玩家 ±8 格（无支撑整块掉落；暂停时停止）
     updateChorus(dt);   // 第12波：紫颂花生长（3s 拍 + 64 预算轮转；暂停时停止）
     updateRedstone(dt); // 红石网络重算 + 按钮计时（有界预算；暂停时停止）
     updateTripwire(dt); // 绊线激活轮询 + 钩脉冲到期（D440；暂停时停止）

@@ -115,7 +115,7 @@ export function restoreMobs(arr: unknown) {
   // flags 位与 savedata.deserializeEntities 一致：bit0 = sheared、bit1 = baby；
   // D68–73 扩位：bit2 = tame、bit3 = sitting、bit4 = leashed。长度 13 追加拴绳桩坐标（3 个整数）。
   // R41：bit7 = 项圈已染色，尾部追加 collarColor（长度 11/14——拴绳桩与项圈色可共存为 14）。
-  // R90：bit13 = 有名字；长度 16 = 15 列扩展行 + 行尾 name，长度 19 = 15 列 + 拴绳桩 3 + name。
+  // R90：bit13 = 有名字；长度 17 = 15 列扩展行 + color + 行尾 name，长度 20 = 15 列 + 拴绳桩 3 + color + name。
   const raw = Array.isArray(arr) ? arr as unknown[] : [];
   interface RestoredRow {
     type: string; x: number; y: number; z: number; yaw: number; health: number;

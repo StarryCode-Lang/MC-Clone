@@ -1406,10 +1406,13 @@ export function dungeonNear(x: number, z: number): StructureCenter | null {
   return best;
 }
 export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon' | 'mineshaft' | 'monument' | 'stronghold' | 'ruinedPortal'
-  | 'camp' | 'oceanRuin' | 'trailRuins' | 'trialChamber' | 'mansion', fromX: number, fromZ: number, radius: number): [number, number] | null {
-  if (FANTASY_WORLD) return null; // 自然结构限定（奇观世界无村庄/雪屋/前哨站/沉船）
+  | 'camp' | 'oceanRuin' | 'trailRuins' | 'trialChamber' | 'mansion' | 'fortress', fromX: number, fromZ: number, radius: number): [number, number] | null {
+  // R83 下界要塞：NETHER_WORLD 会话会强制置 FANTASY_WORLD（worldgen 顶部 pool 逻辑），
+  // 故对 fortress 放行该早退；其他 kind 语义不变（奇观世界一律 null）。自然世界
+  // FANTASY_WORLD=false 时继续走扫描，fortressCenter 的 NETHER_WORLD 门控返回 null。
+  if (FANTASY_WORLD && !(NETHER_WORLD && kind === 'fortress')) return null;
   const cell = kind === 'wreck' || kind === 'mineshaft' ? 96
-    : kind === 'monument' || kind === 'trailRuins' ? 160
+    : kind === 'monument' || kind === 'trailRuins' || kind === 'fortress' ? 160
       : kind === 'trialChamber' ? 192
         : kind === 'mansion' ? 384
           : kind === 'dungeon' ? 64
@@ -1427,6 +1430,7 @@ export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' 
     : kind === 'trailRuins' ? (r1: number, r2: number) => trailRuinsCenter(r1, r2)
     : kind === 'trialChamber' ? (r1: number, r2: number) => trialChamberCenter(r1, r2)
     : kind === 'mansion' ? (r1: number, r2: number) => mansionCenter(r1, r2)
+    : kind === 'fortress' ? (r1: number, r2: number) => fortressCenter(r1, r2)
     : (r1: number, r2: number) => wreckCenter(r1, r2);
   let best: [number, number] | null = null;
   let bestD = Infinity;

@@ -184,6 +184,27 @@
   #tradeList { display:flex; flex-direction:column; gap:4px; min-width:420px; max-height:52vh; overflow:auto; }
   #tradeVillagerInfo { color:#9a9aa8; font-size:13px; }
 
+  /* 合成器（第14波补 UI）：3×3 内部库存（无输出预览格，官方 Crafter）+ 底部快捷栏只读展示 */
+  #crafterPanel { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    display:none; flex-direction:column; align-items:center; gap:10px; padding:16px 20px;
+    background:rgba(16,18,26,0.93); border:2px solid #565a6e; border-radius:8px;
+    pointer-events:auto; z-index:21; max-height:86vh; overflow:auto; }
+  #crafterPanel.open { display:flex; }
+  #crafterPanel .invTitle { color:#fff; font-size:15px; font-weight:700; letter-spacing:3px; }
+  #crafterPanel .invHint { color:#9a9aa8; font-size:12px; text-align:center; max-width:320px; }
+  #crafterGrid { display:grid; grid-template-columns:repeat(3,54px); gap:4px; }
+  #crafterGrid .workSlot { width:54px; height:54px; }
+  #crafterHotbar { display:flex; gap:4px; padding:4px 6px; background:rgba(0,0,0,0.35);
+    border:2px solid #3f4152; border-radius:4px; }
+  #crafterHotbar .hotCell { width:44px; height:44px; background:rgba(0,0,0,0.45);
+    border:2px solid #4a4d5e; position:relative; cursor:pointer; }
+  #crafterHotbar .hotCell:hover { border-color:#fff; }
+  #crafterHotbar .hotCell.sel { border-color:#ffe37a; box-shadow:0 0 0 1px #ffe37a inset; }
+  #crafterHotbar .hotCell canvas { width:40px; height:40px; image-rendering:pixelated; }
+  #crafterClose { padding:6px 22px; font:13px monospace; font-weight:700; letter-spacing:3px;
+    color:#fff; background:linear-gradient(#6e6e6e,#5a5a5a); border:2px solid #000; cursor:pointer; }
+  #crafterClose:hover { background:linear-gradient(#9fb2e6,#7286c9); }
+
   /* 入睡黑屏渐隐 */
   #sleepFade { position:absolute; inset:0; background:#000; opacity:0; pointer-events:none;
     transition:opacity 1.2s; z-index:35; }
@@ -329,6 +350,13 @@
     </div>
     <div id="smithingInfo"></div>
     <div class="invHint" id="smithingHintEl">放入钻石装备 + 下界合金锭 → 升级 · E / Esc 关闭</div>
+  </div>
+  <div id="crafterPanel">
+    <div class="invTitle">合 成 器</div>
+    <div id="crafterGrid"></div>
+    <div id="crafterHotbar"></div>
+    <div class="invHint">左键格子：取回 / 放入整堆 · 右键格子：取 1 个 · 点击下方快捷栏切换选中格 · 关闭后内容留在合成器 · E / Esc 关闭</div>
+    <button id="crafterClose">关 闭</button>
   </div>
   <div id="tradePanel">
     <div class="invTitle" id="tradeTitleEl">交 易</div>

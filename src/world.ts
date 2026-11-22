@@ -146,6 +146,15 @@ export function columnTops(cx: number, cz: number): Int16Array | null {
   const c = chunks.get(ckey(cx, cz));
   return c && c.tops ? c.tops : null;
 }
+/** 区块数据是否已加载（不触发按需生成）。周期轮询（红石比较器容器读数、信标增益）在
+ *  调用 getBlock 之前用它门控：getBlock 对 data=null 的区块仍会同步重建（数毫秒/次），
+ *  远处残留登记每拍读一次即可击穿帧预算。 */
+export function isChunkDataLoaded(cx: number, cz: number): boolean {
+  return !!chunks.get(ckey(cx, cz))?.data;
+}
+/* 供「不能新增 world 命名导入」的模块（redstone.ts：node 契约以桩替换 world，缺导出会让
+ * 整批契约打包失败）经 globalThis 取用，模式同 __mcSignRemoved / __mcNotifyPistonPower。 */
+(globalThis as Record<string, unknown>).__mcChunkDataLoaded = isChunkDataLoaded;
 /* —— getBlock 的同步重建边界 ——
  * getBlock 是纯读接口，但过去每次未命中都会走 getChunk：数据已被远景内存管理释放的区块
  * 会被读操作重新生成（噪声 + 结构盖章 + computeTops + 作物扫描，单块数毫秒），远处实体/登记

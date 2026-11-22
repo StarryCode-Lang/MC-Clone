@@ -14,7 +14,10 @@
  *  新登记；扩到硬上限后淘汰最旧条目（登记表是旁表派生索引，权威数据仍在 chunk.ext/编辑
  *  记录中）。消费者可读返回值/`extRegistryStats` 诊断扩容与淘汰。 */
 export const EXT_REGISTRY_MAX = 32768;
-/** 扩容硬上限：避免极端世界无限增长；到顶后淘汰最旧一格。 */
+/** 扩容硬上限：避免极端世界无限增长；到顶后淘汰最旧一格（FIFO，非 LRU）。
+ *  策略口径：硬上限淘汰是既定取舍——被淘汰的仍加载格会暂时不参与渲染对账，直到区块
+ *  重载或该格被再次编辑（届时重新登记）；world.ts 的调用方忽略返回值 `evicted` 属于
+ *  该策略的一部分，不做强制重登记。为让极端世界可观测，首次淘汰打一次 console.warn。 */
 export const EXT_REGISTRY_HARD_MAX = EXT_REGISTRY_MAX * 4;
 
 /** 登记结果（可诊断）：ok 恒为 true（总有空间或已淘汰最旧）；size/capacity 供调用方观测，
@@ -35,6 +38,8 @@ export const extRegistryStats = {
   capacity: EXT_REGISTRY_MAX,
 };
 let capacity = EXT_REGISTRY_MAX;
+/** 首次硬上限淘汰的告警哨兵（每会话仅一次，避免极端世界刷屏）。 */
+let evictWarned = false;
 
 /** cellKey → 方块 ID（全部仍走旁表渲染/查询的 ext 方块；整格方块回归数据区后不登记）。 */
 export const extCells = new Map<string, number>();
@@ -63,6 +68,11 @@ export function extCellRegister(x: number, y: number, z: number, t: number): Ext
         extRegistryStats.evictions++;
         policy = 'evict';
         evicted = oldest;
+        if (!evictWarned) {
+          evictWarned = true;
+          console.warn('[ext_registry] 登记表达到硬上限 ' + EXT_REGISTRY_HARD_MAX + '，开始淘汰最旧条目（本次淘汰 ' + oldest
+            + '）。被淘汰的仍加载格在区块重载/再次编辑前不参与渲染对账（消费者忽略 evicted 为既定策略）。');
+        }
       }
     }
   }

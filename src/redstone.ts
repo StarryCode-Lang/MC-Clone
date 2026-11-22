@@ -161,6 +161,14 @@ const comparatorQueue = new Map<number, number>();
  *  本项目容器变更点分散（箱子/熔炉/酿造台 20+ 处），统一轮询近似，边界见日志。 */
 const containerComparators = new Set<number>();
 let containerPollT = 0;
+/** world.isChunkDataLoaded 经 globalThis 钩子取用（world.ts 注册）。不在此新增 world 命名导入：
+ *  node 契约以桩模块替换 world，多一个导出名就会让整批契约打包失败。
+ *  钩子缺失（桩世界/旧调用方）时按「已加载」处理，退化为引入门控前的行为。 */
+function chunkDataLoaded(cx: number, cz: number): boolean {
+  const fn = (globalThis as Record<string, unknown>).__mcChunkDataLoaded as
+    ((cx: number, cz: number) => boolean) | undefined;
+  return fn ? fn(cx, cz) : true;
+}
 /** 诊断计数（autotest / 长测可读）。 */
 export const redstoneStats = { updates: 0, changes: 0, passes: 0, overflow: 0, oscillations: 0, burnouts: 0 };
 globalThis.__mcRedstone = redstoneStats;
@@ -486,9 +494,16 @@ export function updateRedstone(dt: number): void {
     containerPollT = 0.25;
     for (const k of containerComparators) {
       const [x, y, z] = rsUnkey(k);
+      // 未加载区块：跳过但保留登记（不 delete）。getBlock 对 data=null 的区块会同步重建
+      // （噪声 + 盖章 + computeTops + 作物扫描），远处残留比较器每 0.25s 触发一次即可击穿预算；
+      // 玩家回到附近后区块加载，本条登记自然恢复轮询。
+      if (!chunkDataLoaded(x >> 4, z >> 4)) continue;
       const t = getBlock(x, y, z);
       if (!isComparator(t)) { containerComparators.delete(k); continue; }
       const [bx, by, bz] = comparatorBack(t, x, y, z);
+      // 容器背面格同判（跨区块边界的比较器）：未加载时同样不得读格，否则 containerFillAt
+      // 会读到 AIR 而注销登记。
+      if (!chunkDataLoaded(bx >> 4, bz >> 4)) continue;
       if (containerFillAt(bx, by, bz) < 0) { containerComparators.delete(k); pending.add(k); continue; }
       pending.add(k);
     }

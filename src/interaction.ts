@@ -1,7 +1,7 @@
 import { GLOWSTONE, IT_ARROW, IT_GLASS_BOTTLE, IT_HONEY_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, IT_DISC_CAT, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE, isBeehive, isBanner, isStairBlock } from './blocks';
 import { igniteTnt } from './tnt';
 import { bumpStat, bumpPlacedStat } from './stats';
-import { IT_GAPPLE } from './blocks'; // 第18波：僵尸村民治愈
+import { IT_GAPPLE, IT_COOKIE } from './blocks'; // 第18波：僵尸村民治愈 / 鹦鹉曲奇致死（官方 Cookie）
 import { achvBeaconator, achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvHoney, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
 import { sweepingDamageRatio, riptideLaunch } from './wonder_r36_ench3';
 import { ENCH_SWEEPING, ENCH_RIPTIDE, isMeleeCrit, MELEE_CRIT_MULTIPLIER, spearChargeMultiplier } from './enchants';
@@ -14,6 +14,7 @@ import {
   isComposter, composterLevelOf, composterOfLevel, isMushroomPlant, isBamboo, isBambooShoot,
   isGlowVine, isCocoa, cocoaId, isCocoaLog, isScaffolding, SCAFFOLDING, KELP, isKelp,
   IT_KELP, IT_COCOA_BEANS, IT_GLOW_BERRIES, IT_BAMBOO, IT_BAMBOO_SHOOT, IT_BONE_MEAL,
+  IT_HONEYCOMB,
   GLOW_VINE_BERRIES, BAMBOO, BAMBOO_SHOOT,
   MUSHROOM_RED, MUSHROOM_BROWN, IT_MUSHROOM_RED, IT_MUSHROOM_BROWN, STATION_COMPOSTER,
 } from './blocks';
@@ -114,6 +115,7 @@ import {
 } from './blocks';
 import { lecternPutBook, lecternTakeBook, lecternNextPage, lecternRemoved } from './lectern';
 import { registerCrafter, insertIntoCrafter, takeCrafterContents, dropCrafterContents, deleteCrafterRecord } from './crafter';
+import { closeCrafterAt, openCrafter } from './crafter_ui';
 import { IT_BOOK } from './blocks'; // 第14波：讲台放书/取书
 import { getBlock, setBlock } from './world';
 // （区块卸载注销钩子本文件不再使用：潮涌核心登记表按 loaded 过滤语义保留）
@@ -137,7 +139,8 @@ import { heldItem } from './menus';
 import { applySheepDye, killMob, pickMob, repairGolem, shearDropType, shearMob, feedMob, villagerTradeSeed,
   applyTameCat, applyTameWolf, breakLeashKnot, leashMob, setOwnerTarget, tieLeash, togglePetSit, trySpawnGolem, hasUnfixedLeash, unleashMob,
   applyNameTag, shearMooshroom, equipWolfArmor, repairWolfArmor, removeWolfArmor, disposeMob, startPiglinBarter,
-  tryPlaceEndRespawnCrystal, releaseStationAt, applyCureGoldenApple } from './entities'; // 第12波：末影水晶复活末影龙
+  tryPlaceEndRespawnCrystal, releaseStationAt, applyCureGoldenApple,
+  parrotEatsCookie, toggleParrotPerch } from './entities'; // 第12波：末影水晶复活末影龙
 import { END_CRYSTAL, END_PORTAL_FRAME, isEnderChest } from './blocks'; // 第12波：末地龙复活 / 末影箱
 // 第17波：火焰点燃 / 营火交互
 import { CAMPFIRE, isCampfire } from './blocks';
@@ -301,7 +304,10 @@ export function breakBlock(hit: BreakHit) {
     }
     if (isDispenser(hit.b) || isDropper(hit.b)) deleteDispenserRecord(hit.x, hit.y, hit.z); // 发射器/投掷器：只清记录（创造无掉落）
     if (isHopper(hit.b)) deleteHopperRecord(hit.x, hit.y, hit.z); // 漏斗：只清记录（创造无掉落）
-    if (isCrafter(hit.b)) deleteCrafterRecord(hit.x, hit.y, hit.z); // 第14波：合成器只清记录（创造无掉落）
+    if (isCrafter(hit.b)) { // 第14波：合成器只清记录（创造无掉落）；界面开在该块时一并关闭
+      closeCrafterAt(hit.x, hit.y, hit.z);
+      deleteCrafterRecord(hit.x, hit.y, hit.z);
+    }
     if (isLectern(hit.b)) lecternRemoved(hit.x, hit.y, hit.z); // 第14波：讲台页号侧表
     if (isObserver(hit.b)) breakObserver(hit.x, hit.y, hit.z); // 观察者：清记录（D453）
     if (hit.b === ENCHANTING_TABLE && enchantingOpen) closeEnchanting(); // 附魔台被破坏：关界面并交还物品
@@ -345,7 +351,8 @@ export function breakBlock(hit: BreakHit) {
     }
   }
   if (isCrafter(hit.b)) {
-    // 第14波：合成器 9 格 + 输出缓冲散落（方块本体走 B.drop 通用路径）
+    // 第14波：合成器 9 格 + 输出缓冲散落（方块本体走 B.drop 通用路径）；界面开着先关
+    closeCrafterAt(hit.x, hit.y, hit.z);
     for (const d of dropCrafterContents(hit.x, hit.y, hit.z)) {
       for (let i = 0; i < d.count; i++) spawnDrop(hit.x + 0.5, hit.y + 0.4, hit.z + 0.5, d.type, 0, 0, 0.6);
     }
@@ -1728,6 +1735,19 @@ export function updateInteraction(dt: number) {
         playNoise(0.07, 'lowpass', 800, 0.06);
         updateHotbar(); updateHeld(); placeTimer = 0.4;
       }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT?.type === 'parrot' && mobT.tame && feedStack?.type === IT_COOKIE) {
+        // 官方 /w/Parrot：曲奇对鹦鹉有毒 → 立即死亡（粒子/音效在 entities.parrotEatsCookie 内）
+        if (parrotEatsCookie(mobT)) {
+          if (!creative) consumeSlot(feedStack);
+          updateHotbar(); updateHeld();
+        }
+        placeTimer = 0.5;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && mobT?.type === 'parrot' && mobT.tame) {
+        // 官方 /w/Parrot：驯服鹦鹉右键 → 停肩 / 再右键离肩（perched 为运行时状态，不落档）
+        if (toggleParrotPerch(mobT)) playNoise(0.07, 'lowpass', 900, 0.05);
+        placeTimer = 0.35;
+      }
       else if (!keys.ShiftLeft && !keys.ShiftRight && mobT && it?.kind === 'nameTag') {
         // R80 命名牌（官方 Name Tag）：右键生物弹命名输入条（Enter 确认消耗 1 命名牌 / Esc 取消）；
         // 命名后免 despawn（entities despawn 豁免）；项目无铁砧改名——右键直接命名（边界）。
@@ -2006,6 +2026,22 @@ export function updateInteraction(dt: number) {
           playNoise(0.09, 'lowpass', 800, 0.08);
           updateHotbar();
         }
+        placeTimer = 0.3;
+      }
+      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isBeehive(target.b) && it?.kind === 'shears') {
+        // R87 蜂巢剪蜜脾（官方 /w/Beehive：蜜 level 5 的蜂巢/蜂箱用剪刀 → 3 蜜脾 + 蜂巢回 0，
+        // 剪刀 −1 耐久；未满不剪、不耗耐久，复用玻璃瓶分支的进度提示与音效/粒子语义）。
+        const lv = hiveHoneyLevel(target.x, target.y, target.z);
+        if (lv >= 5 && harvestHiveHoney(target.x, target.y, target.z)) {
+          for (let i = 0; i < 3; i++) {
+            // 创造/生存同口径：快捷栏放不下 → 掉脚下（官方溢出语义）
+            if (!addItem(IT_HONEYCOMB)) spawnDrop(player.pos.x + 0.5, player.pos.y + 0.8, player.pos.z + 0.5, IT_HONEYCOMB);
+          }
+          damageTool(); // 剪刀 −1 耐久（创造模式在 damageTool 内部直接返回）
+          playNoise(0.1, 'bandpass', 1200, 0.08); // 剪取音（比取蜜瓶略高的音色）
+          spawnParticles(target.x, target.y + 1, target.z, 41); // 蜜色碎屑（同取蜜瓶）
+          updateHotbar(); updateHeld();
+        } else showToast(`蜂蜜 ${lv}/5（蜜蜂采花酿蜜中）`);
         placeTimer = 0.3;
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && isBeehive(target.b) && it?.kind === 'bottle') {
@@ -2320,10 +2356,12 @@ export function updateInteraction(dt: number) {
           placeTimer = 0.3;
         }
       }
-      else if (!keys.ShiftLeft && !keys.ShiftRight && target && isCrafter(target.b)) {
-        // 第14波：合成器——手持物品投料（首个同类堆/空位），潜行空手取回全部
+      else if (target && isCrafter(target.b)) {
+        // 第14波：合成器——手持物品快速投料（首个同类堆/空位）；潜行空手取回全部；
+        // 空手非潜行打开 3×3 排布界面（第14波补：官方右键开 9 格 UI，见 crafter_ui.ts）。
         const held = slots[selIdx];
-        if (held) {
+        const sneak = keys.ShiftLeft || keys.ShiftRight;
+        if (held && !sneak) {
           const put = insertIntoCrafter(target.x, target.y, target.z, target.b, held.type, held.count);
           if (put > 0) {
             if (!creative) { held.count -= put; if (held.count <= 0) slots[selIdx] = null; markSaveDirty(); }
@@ -2332,13 +2370,16 @@ export function updateInteraction(dt: number) {
             playNoise(0.05, 'bandpass', 900, 0.04);
           }
           placeTimer = 0.25;
-        } else if (keys.ShiftLeft || keys.ShiftRight) {
+        } else if (!held && sneak) {
           for (const d of takeCrafterContents(target.x, target.y, target.z)) {
             addItems(d.type, d.count);
           }
           notifyRedstone(target.x, target.y, target.z, target.b, target.b); // 9 格容量读数变化
           playNoise(0.07, 'bandpass', 1000, 0.05);
           placeTimer = 0.3;
+        } else {
+          openCrafter(target.x, target.y, target.z, target.b);
+          placeTimer = 0.35;
         }
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === BREWING_STAND) {
