@@ -12,6 +12,8 @@
  *  - 边界：不释放游戏输入（指针锁/按键清理由主线程集成），选择不落档（见 wonder 注释）。
  */
 import { BEACON_POWER_LIST, beaconPowerSlots, beaconRange, getBeaconPower, setBeaconPower } from './wonder_r35_beacon';
+import { T } from './config';
+import { createOverlayPanel, markPanelOpen, registerPanel, setPanelOpen } from './ui/panels';
 
 export interface BeaconUIState {
   open: boolean;
@@ -28,7 +30,7 @@ let uiY = 0;
 let uiZ = 0;
 let uiTier = 0;
 let uiSelected: string[] = [];
-let rootEl: HTMLDivElement | null = null;
+let rootEl: HTMLElement | null = null;
 let keyHandler: ((e: KeyboardEvent) => void) | null = null;
 
 /* #rrggbb → rgba(r,g,b,a)（按钮高亮底色；解析失败退回深色）。 */
@@ -77,32 +79,19 @@ export function openBeaconUI(
   const fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z);
   const selected = getBeaconPower(fx, fy, fz).slice(0, slots);
 
-  const root = document.createElement('div');
+  // 统一面板外观（此前是第五套手写样式）；只保留青色语义色
+  const overlay = createOverlayPanel({
+    id: 'beaconPanel', title: T('beaconTitle'), className: 'beaconPanel',
+    closeLabel: T('uiClose'), onClose: () => closeBeaconUI(),
+  });
+  const root = overlay.el;
   root.dataset.beacon = 'panel';
-  root.style.position = 'fixed';
-  root.style.left = '50%';
-  root.style.top = '50%';
-  root.style.transform = 'translate(-50%, -50%)';
-  root.style.zIndex = '210';
-  root.style.minWidth = slots > 1 ? '360px' : '200px';
-  root.style.padding = '14px 16px 16px';
-  root.style.background = 'rgba(10, 16, 22, 0.94)';
-  root.style.border = '1px solid rgba(122, 216, 232, 0.45)';
-  root.style.borderRadius = '10px';
-  root.style.boxShadow = '0 12px 40px rgba(0,0,0,0.55)';
-  root.style.fontFamily = 'system-ui, "Microsoft YaHei", sans-serif';
-  root.style.color = '#dff3f8';
+  root.style.minWidth = slots > 1 ? 'min(360px,90vw)' : 'min(200px,70vw)';
   root.style.textAlign = 'center';
-  root.style.userSelect = 'none';
 
-  const title = document.createElement('div');
-  title.textContent = '信 标';
+  const title = overlay.titleEl as HTMLElement;
   title.dataset.beacon = 'title';
-  title.style.fontSize = '18px';
-  title.style.fontWeight = '700';
-  title.style.letterSpacing = '2px';
   title.style.color = '#bfefff';
-  root.appendChild(title);
 
   const sub = document.createElement('div');
   sub.textContent = `等级 ${tier} · 射程 ${beaconRange(tier)} 格 · ${slots === 2 ? '可设 2 项增益' : '可设 1 项增益'}`;
@@ -117,7 +106,7 @@ export function openBeaconUI(
   grid.style.gridTemplateColumns = `repeat(${slots}, 1fr)`;
   grid.style.gap = '10px';
   grid.style.marginTop = '12px';
-  root.appendChild(grid);
+  overlay.bodyEl.appendChild(grid);
 
   for (let slot = 0; slot < slots; slot++) {
     const col = document.createElement('div');
@@ -161,7 +150,7 @@ export function openBeaconUI(
   hint.style.marginTop = '10px';
   hint.style.fontSize = '10px';
   hint.style.color = 'rgba(223, 243, 248, 0.5)';
-  root.appendChild(hint);
+  overlay.bodyEl.appendChild(hint);
 
   keyHandler = (e: KeyboardEvent) => {
     if (e.key === 'Escape' || e.key === 'e' || e.key === 'E') {
@@ -170,13 +159,17 @@ export function openBeaconUI(
     }
   };
 
-  document.body.appendChild(root);
   document.addEventListener('keydown', keyHandler);
+  setPanelOpen(root, true);
 
   rootEl = root;
   uiOpen = true;
+  markPanelOpen('beaconPanel');
   uiX = fx; uiY = fy; uiZ = fz;
   uiTier = tier;
   uiSelected = selected;
   return true;
 }
+
+/* —— 面板注册表：E / Esc 与触屏「返回游戏」统一关闭 —— */
+registerPanel({ id: 'beaconPanel', isOpen: () => uiOpen, close: () => closeBeaconUI() });

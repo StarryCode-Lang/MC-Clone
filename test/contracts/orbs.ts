@@ -20,43 +20,14 @@
  * （桩经 globalThis.__orbStubPlayer 暴露玩家位置句柄，供用例移动玩家）；experience/blocks/
  * enchants/armor/config/savedata 全部走真实代码 —— 收集入账、经验修补、创造模式判定都是真实现。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'orbs_contracts_entry.ts');
-writeFileSync(entryPath, `
-import { splitOrbs, orbSizeOf, orbRadiusOf, orbStep, spawnOrbs, updateOrbs, orbStats, clearOrbsForTest,
-  ORB_BASE_VALUES, ORB_ATTRACT_RADIUS, ORB_COLLECT_RADIUS, ORB_LIFETIME, ORB_BOUNCE, ORB_REST, ORB_MERGE_RADIUS } from '../../src/orbs';
-import { xpDeathDrop, setXpTotal, xpTotal, mobXp } from '../../src/experience';
-import { LAVA, WATER } from '../../src/blocks';
-const getXpTotal = () => xpTotal;
-export { splitOrbs, orbSizeOf, orbRadiusOf, orbStep, spawnOrbs, updateOrbs, orbStats, clearOrbsForTest,
-  ORB_BASE_VALUES, ORB_ATTRACT_RADIUS, ORB_COLLECT_RADIUS, ORB_LIFETIME, ORB_BOUNCE, ORB_REST, ORB_MERGE_RADIUS,
-  xpDeathDrop, setXpTotal, getXpTotal, mobXp, LAVA, WATER };
-`);
 
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
 
 /* —— 渲染依赖桩：orbs.ts 的 render/player/world/fx/audio 置空（node 无 WebGL/世界）。
  *  player 桩经 globalThis.__orbStubPlayer 暴露 live 对象，用例可直接移动玩家位置；
- *  camera.position 带 isVector3 标记（three 的 lookAt 走 Vector3.copy 分支，只需 x/y/z）。 —— */
-const STUB_SOURCE: Record<string, string> = {
+ *  camera.position 带 isVector3 标记（three 的 lookAt 走 Vector3.copy 分支，只需 x/y/z）。 —— */const STUB_SOURCE: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
   player: 'const player = { pos: { x: 0, y: 0, z: 0 } };\n' +
@@ -78,19 +49,24 @@ const renderStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { orbs_contracts: entryPath },
-  platform: 'node',
-  plugins: [renderStubs as never],
+const M = await bundleContract('orbs', {
+  entrySource: `
+import { splitOrbs, orbSizeOf, orbRadiusOf, orbStep, spawnOrbs, updateOrbs, orbStats, clearOrbsForTest,
+  ORB_BASE_VALUES, ORB_ATTRACT_RADIUS, ORB_COLLECT_RADIUS, ORB_LIFETIME, ORB_BOUNCE, ORB_REST, ORB_MERGE_RADIUS } from '../../src/orbs';
+import { xpDeathDrop, setXpTotal, xpTotal, mobXp } from '../../src/experience';
+import { LAVA, WATER } from '../../src/blocks';
+const getXpTotal = () => xpTotal;
+export { splitOrbs, orbSizeOf, orbRadiusOf, orbStep, spawnOrbs, updateOrbs, orbStats, clearOrbsForTest,
+  ORB_BASE_VALUES, ORB_ATTRACT_RADIUS, ORB_COLLECT_RADIUS, ORB_LIFETIME, ORB_BOUNCE, ORB_REST, ORB_MERGE_RADIUS,
+  xpDeathDrop, setXpTotal, getXpTotal, mobXp, LAVA, WATER };
+`,
+  banner: BANNER_DOC,
+  inputName: 'orbs_contracts',
+  entryFile: 'orbs_contracts_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [renderStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'orbs_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const { splitOrbs, orbSizeOf, orbRadiusOf, orbStep, spawnOrbs, updateOrbs, orbStats, clearOrbsForTest,
   ORB_BASE_VALUES, ORB_COLLECT_RADIUS, ORB_LIFETIME, ORB_REST, ORB_MERGE_RADIUS, LAVA,
   xpDeathDrop, setXpTotal, getXpTotal } = M as {
@@ -113,8 +89,7 @@ const { splitOrbs, orbSizeOf, orbRadiusOf, orbStep, spawnOrbs, updateOrbs, orbSt
   getXpTotal: () => number;
 };
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 const stubPlayer = (globalThis as { __orbStubPlayer?: { pos: { x: number; y: number; z: number } } }).__orbStubPlayer;
 check(!!stubPlayer, 'player stub exposes a live position handle');
 
@@ -260,5 +235,4 @@ check(xpDeathDrop(0) === 0 && xpDeathDrop(-3) === 0, 'death drop 0 at level 0 / 
 check(JSON.stringify(splitOrbs(xpDeathDrop(20))) === JSON.stringify([73, 17, 7, 3]),
   'death drop of a level-20 player splits into 4 orbs worth 100');
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

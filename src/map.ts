@@ -214,8 +214,12 @@ function returnToSpawn() {
 /* 每帧全量重绘 72×72 画布曾是纯浪费：朝向 / 位置不变时画面逐位相同。
    按「量化朝向 + 量化位置 + 语言」脏检查，静止时零绘制（主菜单背景同样受益）。 */
 let _compassKey = '';
+// 罗盘画布缓存：原先每帧 getElementById（DOM 树查找）
+const compassCanvas = typeof document !== 'undefined'
+  ? document.getElementById('compass') as HTMLCanvasElement | null
+  : null;
 export function drawHUDCompass() {
-  const cv = document.getElementById('compass') as HTMLCanvasElement;
+  const cv = compassCanvas;
   if (!cv) return;
   const key = (Math.round(player.yaw * 120)) + '|' + (Math.round(player.pos.x * 2)) + '|' + (Math.round(player.pos.z * 2)) + '|' + lang;
   if (key === _compassKey) return;

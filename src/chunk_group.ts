@@ -1,0 +1,293 @@
+/* 我的世界 — 网页版
+ * 近景区块合并网格（4×4 区块 = 64×64 格为一组）+ 槽位式增量更新
+ *
+ * 为什么存在：
+ *   three 的 WebGPU 后端每个「绘制对象」有约 9~19µs 的 CPU 提交开销
+ *   （实测：+500 个小立方体 → 渲染段 +4.3ms；隐藏 498 个视锥内区块网格 → 渲染段 -9.6ms）。
+ *   近景按「每区块一个 Mesh」时，视锥内约 500 个区块网格 = 渲染段约 10 ms/帧，
+ *   占 60fps 帧预算的 60%（实测飞行场景 render 段 10.2ms，隐藏区块网格后仅 1.3ms）。
+ *
+ * 做法：
+ *   - 每区块仍保留自己的 Mesh（作为「该区块已有几何」的标记 + 几何来源），
+ *     但**不进场景**（不进场景 = 不会被 three 提交 = 不产生 draw call，也不上传 GPU 缓冲）；
+ *   - 场景里只放「组网格」：组内 4×4 区块的几何合并进同一份缓冲，一次 draw 画完 16 块；
+ *   - **槽位式增量更新**：每个区块在组缓冲里占一个槽位，区块变化时只重写它自己那一段
+ *     （CPU 拷贝与 GPU 上传都只有 1/16），并用 three 的 updateRanges 做**局部上传**。
+ *     早期版本每次重建都整组合并（CPU 2.2MB + GPU 2.2MB/次），实测占 1.7ms/帧。
+ */
+import * as THREE from 'three';
+import { ckey, chunks } from './world';
+import { scene } from './render';
+import { matTerrain, matWater } from './mesher_materials';
+import { quadTileOrigins } from './tileuv';
+import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
+
+const GROUP_SHIFT = 2;                 // 4×4 区块一组
+const GROUP_SPAN = 1 << GROUP_SHIFT;   // 4
+const GROUP_BLOCK = GROUP_SPAN * 16;   // 64 格
+
+interface Slot {
+  vOff: number; vCount: number; vCap: number;
+  iOff: number; iCount: number; iCap: number;
+}
+interface Arr {
+  pos: Float32Array; shade: Float32Array; skyl: Float32Array; blockl: Float32Array;
+  uv: Float32Array; tile: Float32Array; ind: Uint32Array;
+}
+interface Attrs {
+  pos: THREE.BufferAttribute; shade: THREE.BufferAttribute; skyl: THREE.BufferAttribute;
+  blockl: THREE.BufferAttribute; uv: THREE.BufferAttribute; tile: THREE.BufferAttribute; ind: THREE.BufferAttribute;
+}
+interface MeshState {
+  mesh: THREE.Mesh | null;
+  geo: THREE.BufferGeometry | null;
+  attr: Attrs | null;
+  arr: Arr | null;
+  slots: Map<number, Slot>;
+  vUsed: number; iUsed: number; vCap: number; iCap: number;
+  minY: number; maxY: number;
+}
+interface Group { gx: number; gz: number; terrain: MeshState; water: MeshState; }
+
+const groups = new Map<string, Group>();
+/** 待同步的区块：'update' = 几何变了；'remove' = 该区块的近景网格没了（被远景接管/卸载）。 */
+const dirty = new Map<number, 'update' | 'remove'>();
+
+export function groupKeyOf(cx: number, cz: number): string {
+  return (cx >> GROUP_SHIFT) + ',' + (cz >> GROUP_SHIFT);
+}
+
+/** 区块几何变化 → 其所在组需要把该区块的新几何写入组缓冲。 */
+export function markChunkGroupDirty(cx: number, cz: number): void {
+  dirty.set(ckey(cx, cz), 'update');
+}
+
+/** 区块近景网格消失（被远景接管/卸载）→ 组缓冲里要清掉它的索引段。 */
+export function markChunkGroupRemoved(cx: number, cz: number): void {
+  dirty.set(ckey(cx, cz), 'remove');
+}
+
+/** 组网格统计（性能审计用）。 */
+export function chunkGroupStats() {
+  let meshes = 0, members = 0;
+  for (const g of groups.values()) { if (g.terrain.mesh) meshes++; if (g.water.mesh) meshes++; }
+  for (const c of chunks.values()) if (c.mesh || c.wmesh) members++;
+  return { groups: groups.size, meshes, chunkMeshes: members, dirty: dirty.size };
+}
+
+function newMeshState(): MeshState {
+  return {
+    mesh: null, geo: null, attr: null, arr: null, slots: new Map(),
+    vUsed: 0, iUsed: 0, vCap: 0, iCap: 0, minY: Infinity, maxY: -Infinity,
+  };
+}
+
+/** 扩容组缓冲（按需翻倍）。扩容会重建 BufferAttribute（GPU 缓冲重建 → 全量上传，罕见）。 */
+function ensureArena(st: MeshState, needV: number, needI: number): void {
+  if (needV <= st.vCap && needI <= st.iCap) return;
+  const vCap = Math.max(needV, st.vCap * 2, 8192);
+  const iCap = Math.max(needI, st.iCap * 2, 16384);
+  const old = st.arr;
+  const arr: Arr = {
+    pos: new Float32Array(vCap * 3), shade: new Float32Array(vCap), skyl: new Float32Array(vCap),
+    blockl: new Float32Array(vCap), uv: new Float32Array(vCap * 2), tile: new Float32Array(vCap * 2),
+    ind: new Uint32Array(iCap),
+  };
+  if (old) {
+    arr.pos.set(old.pos); arr.shade.set(old.shade); arr.skyl.set(old.skyl);
+    arr.blockl.set(old.blockl); arr.uv.set(old.uv); arr.tile.set(old.tile); arr.ind.set(old.ind);
+  }
+  st.arr = arr; st.vCap = vCap; st.iCap = iCap;
+  buildAttrs(st);
+}
+
+/** 建立/重建 BufferAttribute（几何对象整体替换，GPU 缓冲随之重建）。 */
+function buildAttrs(st: MeshState): void {
+  const arr = st.arr!;
+  const geo = new THREE.BufferGeometry();
+  const attr: Attrs = {
+    pos: new THREE.BufferAttribute(arr.pos, 3),
+    shade: new THREE.BufferAttribute(arr.shade, 1),
+    skyl: new THREE.BufferAttribute(arr.skyl, 1),
+    blockl: new THREE.BufferAttribute(arr.blockl, 1),
+    uv: new THREE.BufferAttribute(arr.uv, 2),
+    tile: new THREE.BufferAttribute(arr.tile, 2),
+    ind: new THREE.BufferAttribute(arr.ind, 1),
+  };
+  geo.setAttribute('position', attr.pos);
+  geo.setAttribute('shade', attr.shade);
+  geo.setAttribute('skyl', attr.skyl);
+  geo.setAttribute('blockl', attr.blockl);
+  geo.setAttribute('uv', attr.uv);
+  geo.setAttribute('tileOrigin', attr.tile);
+  geo.setIndex(attr.ind);
+  const old = st.geo;
+  st.geo = geo; st.attr = attr;
+  if (st.mesh) { st.mesh.geometry = geo; if (old) old.dispose(); }
+}
+
+/** 组网格对象（场景内，位置恒为 0：顶点坐标已是世界坐标）。 */
+function ensureMesh(st: MeshState, mat: THREE.Material, order: number): void {
+  if (st.mesh) return;
+  if (!st.arr) ensureArena(st, 8192, 16384);
+  buildAttrs(st);
+  const m = acquireTerrainMesh(st.geo!, mat, order);
+  m.position.set(0, 0, 0);
+  m.matrixAutoUpdate = false; m.updateMatrix();
+  st.mesh = m;
+}
+
+/** 索引段清零（槽位废弃时用：退化三角形不产生像素）。 */
+function zeroIndexRange(st: MeshState, slot: Slot): void {
+  const arr = st.arr!;
+  arr.ind.fill(0, slot.iOff, slot.iOff + slot.iCount);
+  if (st.attr) {
+    st.attr.ind.addUpdateRange(slot.iOff, slot.iCount);
+    st.attr.ind.needsUpdate = true;
+  }
+}
+
+/** 写入一个区块的几何（只改它自己的槽位 → CPU 拷贝与 GPU 上传都只有 1/16）。 */
+function writeChunk(st: MeshState, key: number, src: THREE.BufferGeometry, ox: number, oz: number): void {
+  const a = src.attributes as unknown as Record<string, THREE.BufferAttribute>;
+  const n = a.position?.count ?? 0;
+  const ic = src.index?.count ?? 0;
+  if (!n || !ic) { removeChunk(st, key); return; }
+  let slot = st.slots.get(key);
+  if (!slot || slot.vCap < n || slot.iCap < ic) {
+    if (slot) { zeroIndexRange(st, slot); st.slots.delete(key); }
+    slot = { vOff: st.vUsed, vCount: 0, vCap: n, iOff: st.iUsed, iCount: 0, iCap: ic };
+    st.vUsed += n; st.iUsed += ic;
+    ensureArena(st, st.vUsed, st.iUsed);
+    st.slots.set(key, slot);
+  }
+  const arr = st.arr!;
+  const p = a.position.array as Float32Array;
+  let minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const y = p[i * 3 + 1];
+    const o = (slot.vOff + i) * 3;
+    arr.pos[o] = p[i * 3] + ox;
+    arr.pos[o + 1] = y;
+    arr.pos[o + 2] = p[i * 3 + 2] + oz;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  arr.shade.set(a.shade.array as Float32Array, slot.vOff);
+  arr.skyl.set(a.skyl.array as Float32Array, slot.vOff);
+  arr.blockl.set(a.blockl.array as Float32Array, slot.vOff);
+  arr.uv.set(a.uv.array as Float32Array, slot.vOff * 2);
+  arr.tile.set(quadTileOrigins(a.uv.array as Float32Array), slot.vOff * 2);
+  const idx = src.index!.array as Uint32Array;
+  for (let i = 0; i < ic; i++) arr.ind[slot.iOff + i] = idx[i] + slot.vOff;
+  slot.vCount = n; slot.iCount = ic;
+  if (minY < st.minY) st.minY = minY;
+  if (maxY > st.maxY) st.maxY = maxY;
+  markRanges(st, slot);
+}
+
+/** 标记局部上传区间（three 上传后会自动清空 → 可安全累积）。 */
+function markRanges(st: MeshState, slot: Slot): void {
+  const at = st.attr;
+  if (!at) return;
+  at.pos.addUpdateRange(slot.vOff * 3, slot.vCount * 3);
+  at.shade.addUpdateRange(slot.vOff, slot.vCount);
+  at.skyl.addUpdateRange(slot.vOff, slot.vCount);
+  at.blockl.addUpdateRange(slot.vOff, slot.vCount);
+  at.uv.addUpdateRange(slot.vOff * 2, slot.vCount * 2);
+  at.tile.addUpdateRange(slot.vOff * 2, slot.vCount * 2);
+  at.ind.addUpdateRange(slot.iOff, slot.iCount);
+  at.pos.needsUpdate = true; at.shade.needsUpdate = true; at.skyl.needsUpdate = true;
+  at.blockl.needsUpdate = true; at.uv.needsUpdate = true; at.tile.needsUpdate = true;
+  at.ind.needsUpdate = true;
+}
+
+/** 移除区块（近景网格没了）→ 清零其索引段（退化三角形），槽位回收。 */
+function removeChunk(st: MeshState, key: number): void {
+  const slot = st.slots.get(key);
+  if (!slot) return;
+  zeroIndexRange(st, slot);
+  st.slots.delete(key);
+}
+
+/** 组包围球：按组覆盖范围 + 实际 y 范围解析求得（避免 O(顶点) 重算）。 */
+function updateBounds(st: MeshState, gx: number, gz: number): void {
+  if (!st.geo) return;
+  const minY = st.minY === Infinity ? 0 : st.minY;
+  const maxY = st.maxY === -Infinity ? 0 : st.maxY;
+  const cx = gx * GROUP_BLOCK + GROUP_BLOCK / 2;
+  const cz = gz * GROUP_BLOCK + GROUP_BLOCK / 2;
+  const cy = (minY + maxY) / 2;
+  const half = Math.max(Math.abs(maxY - minY) / 2, 1);
+  const radius = Math.sqrt(GROUP_BLOCK * GROUP_BLOCK / 2 + half * half) + 2;
+  st.geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), radius);
+}
+
+function getGroup(gx: number, gz: number): Group {
+  const key = gx + ',' + gz;
+  let g = groups.get(key);
+  if (!g) { g = { gx, gz, terrain: newMeshState(), water: newMeshState() }; groups.set(key, g); }
+  return g;
+}
+
+/** 释放空组的网格与缓冲（该组已无近景区块）。 */
+function dropIfEmpty(st: MeshState): void {
+  if (st.slots.size !== 0 || !st.mesh) return;
+  recycleTerrainMesh(st.mesh);
+  st.mesh = null; st.geo = null; st.attr = null; st.arr = null;
+  st.vUsed = 0; st.iUsed = 0; st.vCap = 0; st.iCap = 0;
+  st.minY = Infinity; st.maxY = -Infinity;
+}
+
+/** 把某个区块的当前几何同步进组缓冲（地形 + 水面）。 */
+function syncChunk(g: Group, cx: number, cz: number, remove: boolean): void {
+  const c = chunks.get(ckey(cx, cz));
+  const key = ckey(cx, cz);
+  const ox = cx * 16, oz = cz * 16;
+  const terrainSrc = remove || !c ? null : c.mesh?.geometry ?? null;
+  const waterSrc = remove || !c ? null : c.wmesh?.geometry ?? null;
+  if (terrainSrc) {
+    writeChunk(g.terrain, key, terrainSrc, ox, oz);
+    ensureMesh(g.terrain, matTerrain, 0);
+    updateBounds(g.terrain, g.gx, g.gz);
+  } else {
+    removeChunk(g.terrain, key);
+    dropIfEmpty(g.terrain);
+  }
+  if (waterSrc) {
+    writeChunk(g.water, key, waterSrc, ox, oz);
+    ensureMesh(g.water, matWater, 1);
+    updateBounds(g.water, g.gx, g.gz);
+  } else {
+    removeChunk(g.water, key);
+    dropIfEmpty(g.water);
+  }
+}
+
+/** 在流送预算内同步脏区块（每帧至多 maxChunks 块，超时留到下一帧）。 */
+export function rebuildDirtyGroups(budgetMs: number, maxChunks: number): number {
+  if (!dirty.size) return 0;
+  const t0 = performance.now();
+  let done = 0;
+  for (const [key, mode] of dirty) {
+    if (done >= maxChunks || performance.now() - t0 > budgetMs) break;
+    dirty.delete(key);
+    const cx = key >> 16;
+    const lo = key & 0xffff;
+    const cz = lo >= 0x8000 ? lo - 0x10000 : lo;
+    const g = getGroup(cx >> GROUP_SHIFT, cz >> GROUP_SHIFT);
+    syncChunk(g, cx, cz, mode === 'remove');
+    done++;
+  }
+  return done;
+}
+
+/** 释放全部组网格（世界重置时）。 */
+export function clearChunkGroups(): void {
+  for (const g of groups.values()) {
+    if (g.terrain.mesh) recycleTerrainMesh(g.terrain.mesh);
+    if (g.water.mesh) recycleTerrainMesh(g.water.mesh);
+  }
+  groups.clear();
+  dirty.clear();
+}

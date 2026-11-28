@@ -128,6 +128,28 @@ function drawEffectIcon(cv: HTMLCanvasElement, id: string, seconds: number) {
 function effectRowKey() {
   return activeEffects.map(e => `${e.id}:${e.amp}:${Math.ceil(e.t)}`).join(',');
 }
+/* 效果条「是否需要重绘」的无分配判定：
+   原实现每帧 activeEffects.map(...).join(',') 造一个数组 + 字符串；
+   改为逐项比对 id/amp/秒（无分配、无字符串），效果一变化就立即重绘。 */
+const _effectIds: string[] = [];
+const _effectAmps: number[] = [];
+const _effectSecs: number[] = [];
+function effectRowDirty(): boolean {
+  const list = activeEffects;
+  if (list.length !== _effectIds.length) return true;
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    if (_effectIds[i] !== e.id || _effectAmps[i] !== e.amp || _effectSecs[i] !== Math.ceil(e.t)) return true;
+  }
+  return false;
+}
+function rememberEffectRow(): void {
+  const list = activeEffects;
+  _effectIds.length = list.length; _effectAmps.length = list.length; _effectSecs.length = list.length;
+  for (let i = 0; i < list.length; i++) {
+    _effectIds[i] = list[i].id; _effectAmps[i] = list[i].amp; _effectSecs[i] = Math.ceil(list[i].t);
+  }
+}
 function updateEffectRow() {
   if (!effectRowEl) return;
   const list = activeEffects;
@@ -147,10 +169,15 @@ function updateEffectRow() {
 }
 let _lastStatus = '';
 let _lastEffectKey = '';
+let statusShown = '';        // #status 当前 display（避免每帧写 inline style）
+
 let _tickLast = 0; // 难度生存 tick 的帧间 dt 测量（updateStatusUI 无 dt 入参，主循环每帧调用一次）
 export function updateStatusUI() {
   const show = !creative && !dead;
-  statusEl.style.display = show ? 'block' : 'none';
+  // 每帧写 inline style 会让浏览器重算 #status 下 40 个 canvas 的样式/布局：
+  // 改为「值变化才写」。
+  const wantDisplay = show ? 'block' : 'none';
+  if (statusShown !== wantDisplay) { statusShown = wantDisplay; statusEl.style.display = wantDisplay; }
   if (!show) { _lastStatus = 'hidden'; _tickLast = 0; return; }
   // 难度生存 tick（Day10）：饥饿地板 / 和平回满。dt 自测（上限 0.1s，与主循环节流一致）
   const now = performance.now();
@@ -160,9 +187,9 @@ export function updateStatusUI() {
   // 按需重绘：状态未变化时跳过 40 次画布绘制（每帧节省可观开销）
   const ap = armorPoints();
   const key = player.health + '|' + player.hunger.toFixed(2) + '|' + Math.ceil(player.air) + '|' + (player.headInWater ? 1 : 0) + '|' + ap;
-  // 效果条（D86）：时长按整秒粒度刷新；无效果且上帧也无 → 跳过
-  const ek = effectRowKey();
-  if (ek !== _lastEffectKey) { _lastEffectKey = ek; updateEffectRow(); }
+  // 效果条（D86）：无分配脏检查 —— 效果集/时长变化即刻重绘（不再定时延迟，
+  // 否则「加效果后立刻看 HUD」会慢一拍）。
+  if (effectRowDirty()) { updateEffectRow(); rememberEffectRow(); }
   if (key === _lastStatus) return;
   _lastStatus = key;
   // 官方 HUD：没有护甲时不显示护甲条

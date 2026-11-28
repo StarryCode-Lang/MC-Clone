@@ -909,7 +909,11 @@ function fillRecipe(idx: number) {
   renderGrid();
   renderResult();
 }
+/* 配方书：搜索框与行容器**常驻**（此前 rebuildBook 整块清空 bookEl → 搜索框被销毁重建
+   → 输入一个字符就丢焦点 → 搜索框只能用 1 个字符）。 */
+let bookRowsEl: HTMLElement | null = null;
 function rebuildBook() {
+  if (!bookRowsEl) {
   bookEl.innerHTML = '';
   // 头部：标题 + 清空网格按钮（craftClear）
   const head = document.createElement('div');
@@ -930,16 +934,20 @@ function rebuildBook() {
   bookEl.appendChild(head);
   // D138 配方书搜索：按产物名过滤（dataset.recipe 仍是全局索引，fillRecipe 语义不变）
   const search = document.createElement('input');
+  search.className = 'uiInput'; // 统一输入框 token（此前是第 4 套手写样式）
   search.placeholder = T('invSearch');
   search.value = bookQuery;
-  search.style.cssText = 'margin:2px 2px 4px;width:calc(100% - 10px);background:#161616;color:#e8e8e8;border:1px solid #5a5a5a;font-size:12px;padding:2px 6px;';
+  search.style.cssText = 'margin:2px 2px 4px;font-size:12px;';
   search.addEventListener('input', () => { bookQuery = search.value; rebuildBook(); });
   bookEl.appendChild(search);
+  bookRowsEl = document.createElement('div');
+  bookEl.appendChild(bookRowsEl);
+  }
   // R8-A D223 排序：可合成优先 → 已合成 → 注册表序（搜索过滤后仍按该序）
   const rows = sortCraftables(RECIPES.map((r, idx) => ({ r, idx, out: r.out, max: maxCraftable(r) })));
-  rows.forEach(({ r, idx }) => {
+  rows.forEach(({ r, idx, max }) => {
     if (bookQuery && !nameOf(r.out).toLowerCase().includes(bookQuery.trim().toLowerCase())) return;
-    const ok = maxCraftable(r) > 0;
+    const ok = max > 0; // 复用排序时算好的值（此前每行又算一遍 maxCraftable → 翻倍开销）
     const row = document.createElement('div');
     row.className = 'craftRow' + (ok ? '' : ' no');
     row.setAttribute('role', 'button'); row.tabIndex = 0;
@@ -961,7 +969,7 @@ function rebuildBook() {
     const activate = () => fillRecipe(idx);
     row.addEventListener('click', activate); // 缺料也允许点：摆到缺为止 + toast（官方 Bedrock 行为）
     row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } });
-    bookEl.appendChild(row);
+    bookRowsEl!.appendChild(row);
   });
 }
 

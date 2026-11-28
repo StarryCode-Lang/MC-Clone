@@ -1246,23 +1246,6 @@ function decoLightCheck(b: DecoBatch): boolean {
   if (changed) b.dirty = true;
   return changed;
 }
-/** 测试隔离/卸载：清掉全部批（区块卸载时按区块键调用）。 */
-export function decoBatchDisposeChunk(cx: number, cz: number): void {
-  const k = ckey(cx, cz);
-  const b = DECO_BATCHES.get(k);
-  if (b) {
-    if (b.mesh) { scene.remove(b.mesh); b.mesh.geometry.dispose(); }
-    DECO_BATCHES.delete(k);
-    decoKeysDirty = true;
-  }
-}
-/** 诊断：批数量与批内格总数。 */
-export function decoBatchState(): { batches: number; cells: number } {
-  let cells = 0;
-  for (const b of DECO_BATCHES.values()) cells += b.cells.size;
-  return { batches: DECO_BATCHES.size, cells };
-}
-
 /** 按当前光照刷新一个网格的 skyl/blockl（0.8^(15-l) 曲线，与地形一致）。
  *  只能传 bindMeshGeometry 生成的逐网格几何（或批几何）——共享缓存几何绝不写光照。 */
 function applyLight(geo: THREE.BufferGeometry, x: number, y: number, z: number): void {

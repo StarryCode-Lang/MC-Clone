@@ -22,39 +22,9 @@
  * 替换；blocks/blocktables/redstone_rules/crops/redstone_ext/furnace 全走真实代码
  * （redstone_ext 的 crops 侧表 / R71 redstone_rules comparatorOutputColor 均为纯规则层零 world 依赖）。
  */
+import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC } from '../contracts_harness.ts';
 
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'r73_r74_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import * as BT from '../../src/blocktables';
-import { blockGeoFor, registerStairFacing, resetRedstoneExtRuntime } from '../../src/redstone_ext';
-import * as F from '../../src/furnace';
-import { setBlock as worldSetBlock, getBlock as worldGetBlock, chunks } from '../../src/world';
-export { B, BT, blockGeoFor, registerStairFacing, resetRedstoneExtRuntime, F, worldSetBlock, worldGetBlock, chunks };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, body: fakeEl(), pointerLockElement: null };
-globalThis.performance = globalThis.performance || { now: () => 0 };
-`;
-
-/* —— 桩：redstone_ext.ts（渲染/世界重依赖）与 furnace.ts（容器/UI/音频重依赖）—— */
-const STUB_SOURCE: Record<string, string> = {
+/* —— 桩：redstone_ext.ts（渲染/世界重依赖）与 furnace.ts（容器/UI/音频重依赖）—— */const STUB_SOURCE: Record<string, string> = {
   dripleaf: 'export function updateDripleaf() {} export function resetDripleafRuntime() {}', // R83：redstone_ext 新依赖（叶片状态机）
   world: `
 const store = new Map();
@@ -94,8 +64,10 @@ export const creative = { enabled: false };
   // furnace 专属桩（容器/输入/音频/粒子/经验——行为级熔炼只走 updateFurnaces 数据路径）
   inventory: `export const slots = new Array(9).fill(null);
 export function updateHeld() {}
-export function updateHotbar() {}`,
-  creative: `export function iconFor(t) { return {}; }`,
+export function updateHotbar() {}
+export function swapSelectedWith() {}
+export function returnStackToHotbar() { return false; }`,
+  creative: `export function showToast() {} export function iconFor(t) { return {}; }`,
   input: `export function _setMouseL() {} export function _setMouseR() {}
 export function lockPointer() {} export function releaseGameInput() {}`,
   audio: `export const SND_RANGE = 16;
@@ -114,7 +86,6 @@ export function makeCell(parent) {
   stack_ops: 'export function transferStack() {}',
   experience: `export function addXp(n) {} export function smeltXp(t) { return 0; }`,
 };
-
 const stubPlugin = {
   name: 'r73-r74-contracts-stubs',
   resolveId(source: string, importer: string | undefined) {
@@ -134,25 +105,24 @@ const stubPlugin = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { r73_r74: entryPath },
-  platform: 'node',
-  plugins: [stubPlugin as never],
+const M = await bundleContract('r73_r74', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import * as BT from '../../src/blocktables';
+import { blockGeoFor, registerStairFacing, resetRedstoneExtRuntime } from '../../src/redstone_ext';
+import * as F from '../../src/furnace';
+import { setBlock as worldSetBlock, getBlock as worldGetBlock, chunks } from '../../src/world';
+export { B, BT, blockGeoFor, registerStairFacing, resetRedstoneExtRuntime, F, worldSetBlock, worldGetBlock, chunks };
+`,
+  banner: BANNER_BODY_PERF_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'r73_r74.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
+  plugins: [stubPlugin as never],
+}) as Record<string, any>;
 
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
 
 const { B, BT, blockGeoFor, registerStairFacing, resetRedstoneExtRuntime, F, worldSetBlock, worldGetBlock, chunks } = M;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 /* 几何顶点小工具：盒数 = position.count / 24（boxGeo 每盒 6 面 × 4 顶点）。 */
 type Geo = { attributes: { position: { array: Float32Array; count: number } } };

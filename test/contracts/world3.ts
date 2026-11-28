@@ -10,45 +10,21 @@
  * 运行方式说明：与 test/contracts/lapis.ts 同构 —— rolldown 打包为单文件 ESM 再 import；
  * config.ts 顶层的 location/localStorage 以 banner shim 注入；本契约不引 UI 模块，无需 UI 桩。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'world3_contracts_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('world3', {
+  entrySource: `
 import { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, monumentCenter, witchHutCenter, strongholdCenter, ruinedPortalCenter, locateStructure, biomeAt, heightAt, SPAWN } from '../../src/worldgen';
 import { SEA, WORLDGEN_VERSION } from '../../src/config';
 import { SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND, BOOKSHELF, IRON_BLOCK, STONE_BRICKS, OBSIDIAN } from '../../src/blocks';
 export { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, mineshaftCenter, monumentCenter, witchHutCenter, strongholdCenter, ruinedPortalCenter, locateStructure, biomeAt, heightAt, SPAWN, WORLDGEN_VERSION, SEA, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, AIR, WATER, TORCH, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND, BOOKSHELF, IRON_BLOCK, STONE_BRICKS, OBSIDIAN };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { world3_contracts: entryPath },
-  platform: 'node',
+`,
+  banner: BANNER_DOC,
+  inputName: 'world3_contracts',
+  entryFile: 'world3_contracts_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'world3_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCenter, locateStructure,
   biomeAt, heightAt, SEA, SPAWN, WORLDGEN_VERSION, SNOW, ICE, COBBLE, LOG, PLANKS, CHEST, WOOL_RED, CANDLE, QUARTZ, GOLD_BLOCK, GLOWSTONE, BREWING_STAND, BOOKSHELF, IRON_BLOCK, STONE_BRICKS, OBSIDIAN } = M as {
   genChunkData: typeof import('../../src/worldgen')['genChunkData'];
@@ -64,8 +40,7 @@ const { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCente
   QUARTZ: number; GOLD_BLOCK: number; GLOWSTONE: number; BREWING_STAND: number; BOOKSHELF: number; IRON_BLOCK: number; STONE_BRICKS: number; OBSIDIAN: number;
 };
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 setWorldGenContext(1337, false);
 

@@ -28,6 +28,7 @@ import {
   materializeEnchantedBook, rollOffers, setEnchant, type EnchantOffer,
 } from './enchants';
 import type { ItemStack } from './types';
+import { closePanelAndResume, closePanelsInGroup, markPanelOpen, registerPanel } from './ui/panels';
 
 const panel = document.getElementById('enchantPanel') as HTMLElement;
 const slotEl = document.getElementById('enchantSlot') as HTMLElement;
@@ -134,13 +135,16 @@ function draw() {
   const lv = xpLevel();
   const lapis = lapisCount();
   const ench = item ? itemEnchantLabel(item) : '';
+  const shelfTxt = T('enchShelf').replace('{0}', String(power));
+  const lvTxt = T('enchLevel').replace('{0}', creative ? T('enchCreativeLv') : String(lv));
+  const lapisTxt = T('enchLapis').replace('{0}', creative ? '∞' : String(lapis));
   infoEl.innerHTML = item
-    ? `${nameOf(item.type)}${ench ? `<br><b>${ench}</b>` : ''}<br>书架：${power} / 15 · 等级：${creative ? '创造' : lv} · 青金石：${creative ? '∞' : lapis}`
-    : `把物品放进左侧格子<br>书架：${power} / 15 · 等级：${creative ? '创造' : lv} · 青金石：${creative ? '∞' : lapis}`;
+    ? `${nameOf(item.type)}${ench ? `<br><b>${ench}</b>` : ''}<br>${shelfTxt} · ${lvTxt} · ${lapisTxt}`
+    : `${T('enchEmptySlot')}<br>${shelfTxt} · ${lvTxt} · ${lapisTxt}`;
   for (let i = 0; i < 3; i++) {
     const off = offers[i];
     const row = rows[i];
-    const label = off && off.enchants.length ? enchantLabel(off.enchants) : (item && !isEnchantable(item.type) ? '不可附魔' : '—');
+    const label = off && off.enchants.length ? enchantLabel(off.enchants) : (item && !isEnchantable(item.type) ? T('enchNotEnchantable') : '—');
     row.name.textContent = label;
     row.cost.textContent = off ? `等级 ${off.cost} · ${T('enchantLapisCost').replace('{0}', String(off.lapis))}` : '';
     const usable = !!off && off.enchants.length > 0
@@ -167,7 +171,9 @@ function returnItem() {
 
 function takeOffer(i: number) {
   const off = offers[i];
-  if (!item || !off || off.enchants.length === 0) return;
+  // 空槽 / 占位 offer：给明确提示（此前静默返回 → 「点了没反应」）
+  if (!item) { showToast('先把物品放入附魔台'); return; }
+  if (!off || off.enchants.length === 0) { showToast('该选项暂不可用'); return; }
   // 官方语义：消耗「等级 + 槽位对应数量的青金石」，两者都够才能附魔；创造模式免消耗。
   if (!creative && xpLevel() < off.cost) { showToast(T('enchantNeedLevels')); return; }
   if (!creative && lapisCount() < off.lapis) {
@@ -204,9 +210,11 @@ slotEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === '
 
 export function openEnchanting(x: number, y: number, z: number) {
   if (enchantingOpen) return;
+  closePanelsInGroup('panel', 'enchantPanel'); // 同组面板互斥
   tablePos = { x, y, z };
   power = bookshelfCount(x, y, z);
   enchantingOpen = true;
+  markPanelOpen('enchantPanel');
   refreshOffers();
   panel.classList.add('open');
   releaseGameInput(false);
@@ -216,7 +224,7 @@ export function openEnchanting(x: number, y: number, z: number) {
   draw();
 }
 
-export function closeEnchanting() {
+export function closeEnchanting(backToPause = false) {
   if (!enchantingOpen) return;
   enchantingOpen = false;
   panel.classList.remove('open');
@@ -224,10 +232,11 @@ export function closeEnchanting() {
   offers = [];
   tablePos = null;
   draw();
+  closePanelAndResume({ backToPause });
 }
 
-/** 附魔台被破坏时：界面关闭并交还物品。 */
-export function isEnchantingTable(id: number): boolean { return id === ENCHANTING_TABLE; }
+/* —— 面板注册表：E / Esc 与触屏「返回游戏」统一关闭 —— */
+registerPanel({ id: 'enchantPanel', isOpen: () => enchantingOpen, close: () => closeEnchanting(), group: 'panel' });
 
 /** 测试钩子：当前界面状态（选项、物品、书架之力、青金石库存）。 */
 export function enchantState() {

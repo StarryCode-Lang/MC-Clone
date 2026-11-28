@@ -17,28 +17,15 @@
  * 运行方式：纯 node + rolldown 自打包（REG bundle 走真实 blocks/blocktables/mobrules/mining/
  * spawner_registry；config 由 banner 提供 DOM shim）。
  */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_HTML_BODY_PERF_DOC } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0, innerHTML: '' });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, body: fakeEl(), pointerLockElement: null };
-globalThis.performance = globalThis.performance || { now: () => 0 };
-`;
-
-const entryPath = path.join(tmpDir, 'r88_hostile_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('r88_hostile_spawners', {
+  entrySource: `
 import * as BT from '../../src/blocktables';
 import * as B from '../../src/blocks';
 import * as MR from '../../src/mobrules';
@@ -46,23 +33,16 @@ import * as MIN from '../../src/mining';
 import * as SR from '../../src/spawner_registry';
 import { WORLDGEN_VERSION } from '../../src/config';
 export { BT, B, MR, MIN, SR, WORLDGEN_VERSION };
-`);
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { r88: entryPath },
-  platform: 'node',
+`,
+  banner: BANNER_HTML_BODY_PERF_DOC,
+  inputName: 'r88',
+  entryFile: 'r88_hostile_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'r88_hostile_entry.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
+}) as Record<string, any>;
+
 const { BT, B, MR, MIN, SR } = M;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 const src = (p: string) => readFileSync(path.join(root, 'src', p), 'utf8');
 
 /* ===== 1. 刷怪笼方块注册 ===== */

@@ -99,7 +99,7 @@ for (let i = 0; i < 9; i++) {
   const d = document.createElement('div');
   d.className = 'slot';
   const cv = document.createElement('canvas'); cv.width = 48; cv.height = 48;
-  const cnt = document.createElement('span'); cnt.className = 'count';
+  const cnt = document.createElement('span'); cnt.className = 'count uiCount';
   d.appendChild(cv); d.appendChild(cnt);
   hotbarEl.appendChild(d);
   d.addEventListener('pointerdown', (e) => {

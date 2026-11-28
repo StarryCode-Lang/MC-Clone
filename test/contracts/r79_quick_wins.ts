@@ -34,26 +34,12 @@
  * UI 依赖以桩模块替换；blocks/blocktables/redstone_ext/redstone_rules/crafting/survival 全走
  * 真实代码（bundle A/B/C，各自独立桩集）。
  */
-
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, body: fakeEl(), pointerLockElement: null };
-globalThis.performance = globalThis.performance || { now: () => 0 };
-`;
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /* —— 桩：各 bundle 的重依赖（config 桩按 bundle 分两份：survival 需要 creative=false 原始值）—— */
 const CONFIG_STUB = `
@@ -179,9 +165,7 @@ const INVENTORY_STUB_C = STUB_SOURCE.inventory + `
 (globalThis).__mcTestInv = slots;`;
 
 async function bundle(name: string, entrySource: string, importerMatch: RegExp, stubs: Record<string, string> = STUB_SOURCE) {
-  const entryPath = path.join(tmpDir, name + '_entry.ts');
-  writeFileSync(entryPath, entrySource);
-  const stubPlugin = {
+const stubPlugin = {
     name: name + '-stubs',
     resolveId(source: string, importer: string | undefined) {
       if (!importer) return null;
@@ -195,20 +179,7 @@ async function bundle(name: string, entrySource: string, importerMatch: RegExp, 
       return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
     },
   };
-  const { rolldown } = await import('rolldown');
-  const built = await rolldown({
-    input: { [name]: entryPath },
-    platform: 'node',
-    plugins: [stubPlugin as never],
-    transform: { typescript: { onlyRemoveTypeImports: true } },
-  });
-  const gen = await built.generate({ format: 'esm', banner: BANNER });
-  await built.close();
-  const bundlePath = path.join(tmpDir, name + '.mjs');
-  writeFileSync(bundlePath, gen.output[0].code);
-  const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-  try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
-  return M;
+  return bundleContract(name, { entrySource: entrySource, banner: BANNER_BODY_PERF_DOC, entryFile: name + '_entry', plugins: [stubPlugin as never] });
 }
 
 /* —— Bundle A：blocks/blocktables/redstone_ext/redstone_rules 真实（注册表 + 红石端点）—— */
@@ -238,8 +209,7 @@ const { B, BT, blockGeoFor, analogLevelAt, stronglyPoweredBlocks, wirePowerAt, c
 const { RECIPES, matchRecipe } = C;
 const { SV } = S;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 type Geo = { attributes: { position: { array: Float32Array; count: number } } };
 const vertCount = (g: Geo | null): number => (g ? g.attributes.position.count : -1);

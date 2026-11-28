@@ -17,6 +17,7 @@ import { closeTrading, tradingOpen } from './trading';
 import { closeFurnace, furnaceOpen } from './furnace';
 import { mapOpen, toggleMap } from './map';
 import { markGameStarted } from './save';
+import { closeTopPanel, isAnyPanelOpen } from './ui/panels';
 
 export const IS_TOUCH = IS_TOUCH_DEVICE;
 export let touchPlaying = false;
@@ -35,13 +36,18 @@ if (IS_TOUCH) {
       aspect-ratio:1; border-radius:50%; border:2px solid rgba(255,255,255,.5);
       background:radial-gradient(circle, rgba(255,255,255,.08) 0 42%, rgba(0,0,0,.38) 43% 100%);
       box-shadow:0 2px 10px rgba(0,0,0,.4); pointer-events:auto; touch-action:none; }
+    #joyBase.active { border-color:rgba(255,255,255,.85);
+      background:radial-gradient(circle, rgba(255,255,255,.16) 0 42%, rgba(0,0,0,.5) 43% 100%);
+      box-shadow:0 2px 14px rgba(0,0,0,.55); }
     #joyKnob { position:absolute; left:50%; top:50%; width:42%; aspect-ratio:1; border-radius:50%;
       transform:translate(-50%,-50%); background:rgba(232,238,242,.7); border:2px solid rgba(255,255,255,.8);
       box-shadow:0 2px 8px rgba(0,0,0,.45); pointer-events:none; }
     .tbtn { position:absolute; min-width:58px; height:58px; padding:0 9px; border-radius:16px;
       pointer-events:auto; touch-action:none; background:rgba(20,24,28,.58); border:2px solid rgba(255,255,255,.55);
-      color:#fff; font-size:13px; font-weight:800; display:flex; align-items:center; justify-content:center;
-      text-shadow:1px 2px 0 #000; box-shadow:0 2px 7px rgba(0,0,0,.42); }
+      color:var(--ui-text); font-family:var(--font-ui); font-size:13px; font-weight:800;
+      display:flex; align-items:center; justify-content:center;
+      text-shadow:1px 2px 0 #000; box-shadow:0 2px 7px rgba(0,0,0,.42);
+      transition:background var(--dur-fast) var(--ease-ui), transform var(--dur-fast) var(--ease-ui); }
     .tbtn.active, .tbtn:active { background:rgba(205,218,225,.58); transform:scale(.94); }
     #tBtnMine { right:max(96px, calc(env(safe-area-inset-right) + 96px)); bottom:max(116px, calc(env(safe-area-inset-bottom) + 98px)); }
     #tBtnUse { right:max(20px, env(safe-area-inset-right)); bottom:max(92px, calc(env(safe-area-inset-bottom) + 74px)); }
@@ -54,7 +60,8 @@ if (IS_TOUCH) {
       min-width:clamp(64px, 9vw, 88px); height:clamp(40px, 6vh, 50px); font-size:clamp(11px, 1.4vw, 13px); }
     #touchModalClose { position:fixed; right:max(14px, env(safe-area-inset-right)); top:max(14px, env(safe-area-inset-top));
       z-index:70; display:none; min-height:46px; padding:0 16px; border-radius:8px; border:2px solid #aaa;
-      background:rgba(20,24,28,.92); color:white; font:700 14px inherit; touch-action:manipulation; }
+      background:rgba(20,24,28,.92); color:white; font-weight:700; font-size:14px; font-family:var(--font-ui);
+      touch-action:manipulation; }
     #touchRotate { position:fixed; inset:0; z-index:100; display:none; pointer-events:auto; align-items:center;
       justify-content:center; flex-direction:column; gap:14px; padding:28px; text-align:center;
       background:radial-gradient(circle at 50% 42%, #263442 0, #101820 45%, #05080b 100%); color:#fff; }
@@ -70,12 +77,14 @@ if (IS_TOUCH) {
         bottom:max(46px, calc(env(safe-area-inset-bottom) + 44px)); }
       #status { transform:translateX(-50%) scale(.82); transform-origin:bottom center;
         bottom:max(70px, calc(env(safe-area-inset-bottom) + 66px)); }
-      #invPanel, #chestPanel, #craftPanel, #furnacePanel, #brewPanel, #enchantPanel, #anvilPanel, #grindstonePanel { width:calc(100vw - 12px); max-width:calc(100vw - 12px);
+      :is(#invPanel, #chestPanel, #craftPanel, #furnacePanel, #brewPanel, #enchantPanel, #anvilPanel,
+          #grindstonePanel, #smithingPanel, #tradePanel, #crafterPanel, #stonecutterPanel) {
+        width:calc(100vw - 12px); max-width:calc(100vw - 12px);
         max-height:calc(100vh - 12px); box-sizing:border-box; padding:56px 8px 12px; overflow:auto; }
       #invGrid { grid-template-columns:repeat(6, 42px); gap:3px; }
       #invGrid .invSlot { width:40px; height:40px; }
       #invGrid .invSlot canvas { width:36px; height:36px; }
-      #chestGrid, #chestInvRow, #furnacePanel > div[style*="grid-template-columns"], #brewPanel > div[style*="grid-template-columns"] {
+      #chestGrid, #chestInvRow, #furnaceInvRow, #brewInvRow {
         grid-template-columns:repeat(9, 36px) !important; gap:2px !important; }
       #chestGrid .invSlot, #chestInvRow .invSlot, #furnacePanel .invSlot, #brewPanel .invSlot { width:34px; height:34px; }
       #chestGrid .invSlot canvas, #chestInvRow .invSlot canvas, #furnacePanel .invSlot canvas, #brewPanel .invSlot canvas { width:30px; height:30px; }
@@ -294,7 +303,9 @@ if (IS_TOUCH) {
     for (const el of ui.querySelectorAll('.active')) el.classList.remove('active');
   }
 
-  function anyModalOpen() { return invOpen || isCraftOpen || chestOpen || furnaceOpen || mapOpen; }
+  // 面板清单统一走注册表（此前手写清单漏了交易/锻造/合成器等，触屏打开这些面板时
+  // 摇杆仍叠在面板上、关闭按钮不出现）。
+  function anyModalOpen() { return isAnyPanelOpen(); }
   function isLandscape() { return innerWidth > innerHeight; }
   function refreshTouchUI() {
     const modal = anyModalOpen();
@@ -314,12 +325,7 @@ if (IS_TOUCH) {
   });
 
   modalClose.addEventListener('pointerdown', (e) => {
-    if (tradingOpen) closeTrading();
-    else if (invOpen) closeInventory(false);
-    else if (isCraftOpen) closeCrafting(false);
-    else if (chestOpen) closeChest(false);
-    else if (furnaceOpen) closeFurnace(false);
-    else if (mapOpen) toggleMap();
+    closeTopPanel(); // 统一关闭最近打开的面板（注册表）
     refreshTouchUI();
     e.preventDefault();
   });
@@ -345,10 +351,15 @@ if (IS_TOUCH) {
     if (anyModalOpen()) clearActions();
     refreshTouchUI();
   });
-  for (const id of ['invPanel', 'craftPanel', 'chestPanel', 'furnacePanel', 'brewPanel', 'enchantPanel', 'anvilPanel', 'grindstonePanel', 'mapOverlay']) {
+  // 面板显隐全部走 .open 类 / display 变化：逐个登记，避免漏掉新面板
+  for (const id of ['invPanel', 'craftPanel', 'chestPanel', 'furnacePanel', 'brewPanel', 'enchantPanel',
+    'anvilPanel', 'grindstonePanel', 'smithingPanel', 'tradePanel', 'crafterPanel', 'stonecutterPanel',
+    'mapOverlay']) {
     const el = document.getElementById(id);
     if (el) modalObserver.observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
   }
+  // 动态创建的浮层（信标等）挂在 body 上：监听 body 的直接子节点增删
+  if (document.body) modalObserver.observe(document.body, { childList: true });
 
   document.getElementById('btnPlay')!.addEventListener('click', () => {
     if (touchPlaying) return;

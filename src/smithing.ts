@@ -25,6 +25,8 @@ import { drawDurability, selIdx, slots, updateHeld, updateHotbar } from './inven
 import { _setMouseL, _setMouseR, releaseGameInput } from './input';
 import { keys } from './player';
 import { markSaveDirty } from './savedata';
+import { T } from './config';
+import { closePanelAndResume, closePanelsInGroup, markPanelOpen, registerPanel } from './ui/panels';
 import { iconFor, showToast } from './creative';
 import { bindStackPainters, drawItemStack } from './gui_draw';
 import { createStationIo } from './gui_station';
@@ -120,7 +122,8 @@ function takeResult(shift = false) {
   if (!smithingOpen) return;
   const p = computePlan();
   if (!p) {
-    if (slotB || slotM) showToast('无法升级：放入对应钻石装备 + 下界合金锭');
+    // 两个槽都空时也要给提示（此前完全静默）
+    showToast(slotB || slotM ? '无法升级：放入对应钻石装备 + 下界合金锭' : '放入对应钻石装备 + 下界合金锭才能升级');
     return;
   }
   const base = slotB!, mat = slotM!;
@@ -174,10 +177,10 @@ slotTEl.appendChild(cvT);
 slotBEl.appendChild(cvB);
 slotMEl.appendChild(cvM);
 slotOutEl.appendChild(cvOut);
-slotTEl.title = '升级模板（本项目可留空）';
-slotBEl.title = '装备（钻石工具/护甲）';
-slotMEl.title = '材料（下界合金锭）';
-slotOutEl.title = '结果';
+slotTEl.title = T('smithSlotTemplate');
+slotBEl.title = T('smithSlotArmor');
+slotMEl.title = T('smithSlotMaterial');
+slotOutEl.title = T('smithSlotResult');
 
 slotTEl.addEventListener('click', () => slotClick(0));
 slotBEl.addEventListener('click', () => slotClick(1));
@@ -196,8 +199,10 @@ for (const [el, activate] of [
 ============================================================ */
 export function openSmithing(x?: number, y?: number, z?: number) {
   if (smithingOpen) return;
+  closePanelsInGroup('panel', 'smithingPanel'); // 同组面板互斥
   pos = x !== undefined && y !== undefined && z !== undefined ? { x, y, z } : null;
   smithingOpen = true;
+  markPanelOpen('smithingPanel');
   panel.classList.add('open');
   releaseGameInput(false);
   _setMouseL(false); _setMouseR(false);
@@ -205,7 +210,7 @@ export function openSmithing(x?: number, y?: number, z?: number) {
   if (document.pointerLockElement) document.exitPointerLock();
   draw();
 }
-export function closeSmithing() {
+export function closeSmithing(backToPause = false) {
   if (!smithingOpen) return;
   smithingOpen = false;
   panel.classList.remove('open');
@@ -213,7 +218,11 @@ export function closeSmithing() {
   pos = null;
   updateHotbar(); updateHeld(); markSaveDirty();
   draw();
+  closePanelAndResume({ backToPause });
 }
+
+/* —— 面板注册表：E / Esc 与触屏「返回游戏」统一关闭 —— */
+registerPanel({ id: 'smithingPanel', isOpen: () => smithingOpen, close: () => closeSmithing(), group: 'panel' });
 
 /* ============================================================
    自动化测试钩子（浏览器 autotest 与契约测试共用点击处理）

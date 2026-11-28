@@ -11,42 +11,21 @@
  *      顶部随块（slime/honey 皆可）、非粘液不弹射、收回拉回的 carry
  * 渲染层（redstone_ext 临时网格插值）依赖 three/world，走浏览器 autotest 覆盖。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, makeChecker, BANNER_BODY_DOC } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'r41_piston_anim_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('r41_piston_anim', {
+  entrySource: `
 export * from '../../src/piston_anim';
 export { pistonEntityEffect, SLIME_LAUNCH_SPEED, STICKY_PUSH_LIMIT } from '../../src/sticky_rules';
 export { SLIME_BLOCK, HONEY_BLOCK } from '../../src/blocks';
 export { PISTON_DIRS } from '../../src/blocktables';
-`);
+`,
+  banner: BANNER_BODY_DOC,
+  inputName: 'r41',
+}) as Record<string, any>;
 
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.document = { createElement: () => ({ getContext: () => null, width: 0, height: 0 }), getElementById: () => null, addEventListener() {}, body: { appendChild() {} } };
-`;
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({ input: { r41: entryPath }, platform: 'node' });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'r41_piston_anim.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
-
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 const {
   PISTON_ANIM_SECONDS, beginAnim, animProgress, animDone, animCellPosition, animCellKeys, headAnimCell,
   pistonEntityEffect, SLIME_LAUNCH_SPEED, SLIME_BLOCK, HONEY_BLOCK, STICKY_PUSH_LIMIT, PISTON_DIRS,

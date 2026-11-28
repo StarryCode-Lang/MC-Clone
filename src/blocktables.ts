@@ -2167,7 +2167,6 @@ export const OPAQUE_SET = new Set(OPAQUE_IDS);
 // 的方块阻挡方块光；树叶/玻璃/水的额外衰减由 LE 单独表达。
 export const LIGHT_BLOCK_IDS = OPAQUE_IDS.filter(t => !isLeavesBlock(t));
 // 额外衰减表：水 2 / 树叶族 1（blocks.ts lightExtra）
-export const LIGHT_EXTRA_ID = LEAVES; // le[6]=1
 export const EMISSION_TABLE: Record<number, number> = {
   [GLOWSTONE]: 15,
   [CANDLE]: 3,

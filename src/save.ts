@@ -30,7 +30,13 @@ import { weather, weatherTarget, wCur, _setWeather, _setWeatherT } from './weath
 import { clearSaveDirty, deserializeEdits, deserializeSlots, markSaveDirty, migrateSaveData, saveDirty, saveRevision, serializeEdits, serializeSlot, serializeSlots, validateSaveData } from './savedata';
 import { deserializeFluidFlow, serializeFluidFlow } from './fluid';
 import type { SaveData, SerializedEffect, SerializedEntity, SerializedSlot, ItemStack } from './types';
-import { revisionStillCurrent, saveContentFingerprint, writeIndexedRecord } from './save_transaction';
+import { hashNumberArray, hashStructure, revisionStillCurrent, saveContentFingerprint, writeIndexedBatch } from './save_transaction';
+import { saveStats } from './save_stats';
+import {
+  SAVE_SEGMENT_FORMAT, assembleSave, backupPrefix, editChunkKey, editShardKey, groupEditsByShard,
+  manifestKey, segKey, slotPrefix, splitSave,
+  type EditChunkRecord, type EditShardManifest, type SaveManifest, type SegmentPayload, type SegmentRecord,
+} from './save_segments';
 import { createSaveBackup, parseSaveBackup, type SaveBackup, type WorldSlot } from './save_backup';
 import { setXpTotal, xpTotal } from './experience';
 import { difficulty as currentDifficulty, setDifficulty, DIFF_PEACEFUL } from './mobrules';
@@ -50,7 +56,6 @@ function compatibleWorldStyle(d: Pick<SaveData, 'worldStyle'> | null | undefined
 let db: IDBDatabase | null = null;
 let ready = false;
 let gameStarted = false; // 只有真正开始游玩后才允许写档（防止打开页面不动就覆盖旧档）
-let lastJSON = '';       // 内容未变化时跳过重复序列化（脏标记+快照双保险）
 let saveInFlight = false;
 let pendingCursorDrops: Array<{ type: number, count: number }> = [];
 export function takePendingCursorDrops() { const out = pendingCursorDrops; pendingCursorDrops = []; return out; }
@@ -92,7 +97,7 @@ export function initSave(): Promise<boolean> {
 function persistSeed() { try { localStorage.setItem(SEED_STORAGE_KEY, String(SEED)); } catch (e) { /* 忽略 */ } }
 
 /* —— 收集当前游戏状态为可序列化对象 —— */
-function buildSave(): SaveData {
+export function buildSave(): SaveData {
   const chests = {};
   try {
     // 箱子内容物（chest.ts 提供，避免循环导入：经全局钩子注册）
@@ -303,44 +308,344 @@ function buildSave(): SaveData {
   };
 }
 
+/* ============================================================
+ * 分段落盘（增量落盘）
+ *
+ * 旧路径：整份 SaveData → 一条 IndexedDB 记录（slots 槽），备份轮转再把同一份完整数据
+ *         写进 backups 的 3 个滚动槽之一 → 每次存档 2 次全量写。
+ * 新路径（见 save_segments.ts 的格式说明）：
+ *   - 固定段（meta / player / blocks / world）各一条记录；
+ *   - 区块编辑表按 32 个分片拆分，每个区块一条记录 + 每个分片一条清单；
+ *   - 每次存档只写「内容变了」的段/区块 + 对应清单（段级指纹比对），其余一律跳过；
+ *   - 同一次存档的所有 put 在**同一个事务**里 → 要么整体提交、要么整体回滚，
+ *     不会出现「段数据新、清单旧」的半新半旧状态。
+ * 兼容：读不到分段清单时回退旧版「单条大记录」，旧备份记录同样保留读兼容。
+ * ============================================================ */
+
+/** 分段状态的内存镜像（与磁盘上的清单一致）——用于「这段变了才写」。 */
+interface SegmentState {
+  segs: Record<string, string>;                 // 固定段 id → 指纹
+  shards: Map<number, Record<string, string>>;  // 分片号 → { chunkKey → 指纹 }
+}
+const emptySegmentState = (): SegmentState => ({ segs: {}, shards: new Map() });
+/** 当前世界主槽在磁盘上的分段状态。 */
+let mainState: SegmentState = emptySegmentState();
+/** 最近一次读档读到的分段状态（applySaveData 时并入 mainState → 下次存档只写变化的段）。 */
+let loadedState: SegmentState = emptySegmentState();
+/** 事务内读一条记录（失败/不存在 → undefined）。 */
+function reqGet<T>(store: IDBObjectStore, key: IDBValidKey): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    try {
+      const req = store.get(key);
+      req.onsuccess = () => resolve(req.result as T | undefined);
+      req.onerror = () => resolve(undefined);
+    } catch { resolve(undefined); }
+  });
+}
+
+/** 读一个前缀下的分段存档（总清单 + 固定段 + 分片清单 + 区块记录）。
+ *  清单缺失或指纹不符（数据损坏）→ 返回 null（调用方回退旧版单条大记录）。
+ *  固定段 / 分片清单 / 区块记录都用 **getAll + 键范围**一次性取回（比逐条 get / 游标逐条
+ *  continue 少一个数量级的往返 —— 世界越大差别越明显）。 */
+interface SegmentedRead {
+  manifest: SaveManifest;
+  segs: Record<string, SegmentPayload>;
+  shards: Map<number, Record<string, string>>;
+  edits: Record<string, number[]>;
+}
+/** 事务内按前缀范围一次性取回全部记录（getAll + 键范围：
+ *  比逐条 get / 游标逐条 continue 少一个数量级的往返 —— 世界越大差别越明显）。 */
+function readPrefixRange<T>(store: IDBObjectStore, prefix: string, sub: string): Promise<T[]> {
+  return new Promise((resolve) => {
+    try {
+      const range = IDBKeyRange.bound(prefix + sub, prefix + sub + '\uffff');
+      const req = store.getAll(range);
+      req.onsuccess = () => resolve((req.result || []) as T[]);
+      req.onerror = () => resolve([]);
+    } catch { resolve([]); }
+  });
+}
+async function readSegmented(prefix: string, storeName: string): Promise<SegmentedRead | null> {
+  const database = db;
+  if (!database) return null;
+  let store: IDBObjectStore;
+  try { store = database.transaction(storeName, 'readonly').objectStore(storeName); } catch { return null; }
+  const manifest = await reqGet<SaveManifest>(store, manifestKey(prefix));
+  if (!manifest || manifest.v !== SAVE_SEGMENT_FORMAT || !manifest.segs || !manifest.shards) return null;
+  // 固定段
+  const segRecs = await readPrefixRange<SegmentRecord>(store, prefix, ':seg:');
+  const segs: Record<string, SegmentPayload> = {};
+  for (const rec of segRecs) {
+    if (!rec || !rec.seg || rec.fp !== manifest.segs[rec.seg]) return null; // 指纹不符 = 损坏
+    segs[rec.seg] = rec.data;
+  }
+  for (const id of Object.keys(manifest.segs)) if (!(id in segs)) return null;
+  // 编辑分片清单
+  const shardRecs = await readPrefixRange<EditShardManifest>(store, prefix, ':em:');
+  const shards = new Map<number, Record<string, string>>();
+  for (const rec of shardRecs) {
+    if (!rec || rec.fp !== manifest.shards[String(rec.shard)]) return null;
+    shards.set(rec.shard, rec.segs);
+  }
+  for (const id of Object.keys(manifest.shards)) if (!shards.has(Number(id))) return null;
+  // 区块编辑记录
+  const chunkRecs = await readPrefixRange<EditChunkRecord>(store, prefix, ':ec:');
+  const edits: Record<string, number[]> = {};
+  for (const rec of chunkRecs) {
+    if (!rec) return null;
+    const fp = shards.get(rec.shard)?.[rec.key];
+    if (rec.fp !== fp) return null;
+    edits[rec.key] = rec.data;
+  }
+  for (const [shard, map] of shards) {
+    for (const key of Object.keys(map)) if (!(key in edits)) return null; // 清单里有、记录缺 = 损坏
+  }
+  return { manifest, segs, shards, edits };
+}
+
+/** 一次存档的写入计划：哪些记录要写、哪些要删、清单长什么样。 */
+interface SavePlan {
+  dirty: boolean;
+  puts: Array<{ key: string; value: unknown }>;
+  deletes: string[];
+  segFps: Record<string, string>;
+  shardFps: Record<string, string>;
+  shardManifests: Map<number, Record<string, string>>;
+  /** 切分结果（备份轮转复用，避免二次切分）。 */
+  segPayloads: Record<string, SegmentPayload>;
+  edits: Record<string, number[]>;
+  writtenSegs: string[];
+  writtenChunks: string[];
+  skippedSegs: number;
+  skippedChunks: number;
+}
+
+/** 比对当前存档内容与磁盘状态，算出「这次要写什么」。 */
+function planSegments(data: SaveData, state: SegmentState, prefix: string): SavePlan {
+  const { segs, edits } = splitSave(data);
+  // 固定段指纹
+  const segFps: Record<string, string> = {};
+  for (const id of Object.keys(segs)) segFps[id] = saveContentFingerprint(segs[id]);
+  // 编辑表：按分片归组 + 逐区块指纹
+  const grouped = groupEditsByShard(edits);
+  const chunkFps = new Map<string, string>();
+  for (const key of Object.keys(edits)) chunkFps.set(key, hashNumberArray(edits[key]));
+  const puts: Array<{ key: string; value: unknown }> = [];
+  const deletes: string[] = [];
+  const writtenSegs: string[] = [];
+  const writtenChunks: string[] = [];
+  let skippedSegs = 0, skippedChunks = 0;
+  for (const id of Object.keys(segFps)) {
+    if (state.segs[id] === segFps[id]) { skippedSegs++; continue; } // 未变 → 跳过
+    writtenSegs.push(id);
+    puts.push({ key: segKey(prefix, id), value: { v: SAVE_SEGMENT_FORMAT, seg: id, fp: segFps[id], data: segs[id] } });
+  }
+  const shardManifests = new Map<number, Record<string, string>>();
+  const shardFps: Record<string, string> = {};
+  for (const [shard, bucket] of grouped) {
+    const old = state.shards.get(shard) || {};
+    const next: Record<string, string> = {};
+    let dirty = false;
+    for (const key of Object.keys(bucket)) {
+      const fp = chunkFps.get(key) as string;
+      next[key] = fp;
+      if (old[key] === fp) { skippedChunks++; continue; }
+      dirty = true;
+      writtenChunks.push(key);
+      puts.push({ key: editChunkKey(prefix, shard, key), value: { v: SAVE_SEGMENT_FORMAT, shard, key, fp, data: bucket[key] } });
+    }
+    for (const key of Object.keys(old)) {
+      if (!(key in next)) { dirty = true; deletes.push(editChunkKey(prefix, shard, key)); } // 区块编辑被清掉
+    }
+    shardManifests.set(shard, next);
+    shardFps[String(shard)] = hashStructure(next);
+    if (dirty) puts.push({ key: editShardKey(prefix, shard), value: { v: SAVE_SEGMENT_FORMAT, shard, fp: shardFps[String(shard)], segs: next } });
+  }
+  // 分片整体消失（该片所有区块都没了）→ 删掉它的清单记录
+  for (const shard of state.shards.keys()) {
+    if (!grouped.has(shard)) deletes.push(editShardKey(prefix, shard));
+  }
+  return {
+    dirty: writtenSegs.length > 0 || writtenChunks.length > 0 || deletes.length > 0,
+    puts, deletes, segFps, shardFps, shardManifests, segPayloads: segs, edits,
+    writtenSegs, writtenChunks, skippedSegs, skippedChunks,
+  };
+}
+
+/** 全量写一份存档（分段格式）：所有段 + 所有区块 + 所有清单，一个事务。 */
+async function writeFullSegmented(database: IDBDatabase, slot: string, data: SaveData): Promise<{ ok: boolean; state: SegmentState }> {
+  const prefix = slotPrefix(slot);
+  const { segs, edits } = splitSave(data);
+  const segFps: Record<string, string> = {};
+  for (const id of Object.keys(segs)) segFps[id] = saveContentFingerprint(segs[id]);
+  const grouped = groupEditsByShard(edits);
+  const shardManifests = new Map<number, Record<string, string>>();
+  const shardFps: Record<string, string> = {};
+  const puts: Array<{ key: string; value: unknown }> = [];
+  for (const [shard, bucket] of grouped) {
+    const next: Record<string, string> = {};
+    for (const key of Object.keys(bucket)) next[key] = hashNumberArray(bucket[key]);
+    shardManifests.set(shard, next);
+    shardFps[String(shard)] = hashStructure(next);
+    for (const key of Object.keys(bucket)) {
+      puts.push({ key: editChunkKey(prefix, shard, key), value: { v: SAVE_SEGMENT_FORMAT, shard, key, fp: next[key], data: bucket[key] } });
+    }
+    puts.push({ key: editShardKey(prefix, shard), value: { v: SAVE_SEGMENT_FORMAT, shard, fp: shardFps[String(shard)], segs: next } });
+  }
+  for (const id of Object.keys(segs)) {
+    puts.push({ key: segKey(prefix, id), value: { v: SAVE_SEGMENT_FORMAT, seg: id, fp: segFps[id], data: segs[id] } });
+  }
+  puts.push({
+    key: manifestKey(prefix),
+    value: {
+      v: SAVE_SEGMENT_FORMAT, ver: data.ver, seed: data.seed, worldStyle: data.worldStyle,
+      savedAt: data.savedAt ?? Date.now(), segs: segFps, shards: shardFps,
+    } as SaveManifest,
+  });
+  const ok = await writeIndexedBatch(database, 'slots', puts, [slot]); // [slot] = 删旧版单条大记录（迁移）
+  return { ok, state: { segs: segFps, shards: shardManifests } };
+}
+
 /* —— 写档（sync=true 时为页面卸载兜底，尽力同步 put）—— */
 export function saveGame(sync = false): Promise<SaveResult> {
   if (restorePending) return Promise.resolve('unchanged'); // D120：备份恢复进行中，禁止自动保存覆盖
   if (!ready || !db || !gameStarted) return Promise.resolve('unavailable');
   const database = db;
-  if (!sync && !saveDirty) return Promise.resolve('clean'); // 未变化：跳过序列化与写盘
-  let data: SaveData;
+  if (!sync && !saveDirty) { saveStats.clean++; return Promise.resolve('clean'); } // 未变化：跳过序列化与写盘
   const revision = saveRevision;
-  let fingerprint: string;
+  const prefix = slotPrefix(SLOT_NAME);
+  const t0 = performance.now();
+  let data: SaveData;
+  let plan: SavePlan;
+  let tPrep = t0;
   try {
     data = buildSave();
-    fingerprint = saveContentFingerprint(data);
-    if (fingerprint === lastJSON) { if (revisionStillCurrent(revision, saveRevision)) clearSaveDirty(); return Promise.resolve('unchanged'); }
-  } catch (e) { return Promise.resolve('failed'); }
-  if (saveInFlight) return Promise.resolve('busy');
+    const tBuild = performance.now();
+    plan = planSegments(data, mainState, prefix);
+    tPrep = performance.now();
+    saveStats.buildMsLast = tBuild - t0;
+    saveStats.fpMsLast = tPrep - tBuild;
+  } catch (e) { saveStats.failed++; return Promise.resolve('failed'); }
+  if (!plan.dirty) {
+    // 所有段指纹都没变 → 内容未变化，跳过写盘（与旧版 lastJSON 比对等价）
+    if (revisionStillCurrent(revision, saveRevision)) clearSaveDirty();
+    saveStats.unchanged++;
+    return Promise.resolve('unchanged');
+  }
+  if (saveInFlight) { saveStats.busy++; return Promise.resolve('busy'); }
   saveInFlight = true;
-  return writeIndexedRecord(database, 'slots', SLOT_NAME, data).then((ok): SaveResult => {
+  const manifest: SaveManifest = {
+    v: SAVE_SEGMENT_FORMAT, ver: data.ver, seed: data.seed, worldStyle: data.worldStyle,
+    savedAt: data.savedAt ?? Date.now(), segs: plan.segFps, shards: plan.shardFps,
+  };
+  const puts = [...plan.puts, { key: manifestKey(prefix), value: manifest }];
+  const deletes = [...plan.deletes, SLOT_NAME]; // 迁移：删掉旧版单条大记录（不存在时是空操作）
+  const tPut = performance.now();
+  const putPromise = writeIndexedBatch(database, 'slots', puts, deletes);
+  const putSyncMs = performance.now() - tPut; // 结构化克隆在主线程同步完成（这段是帧尖峰来源）
+  saveStats.putSyncMsLast = putSyncMs;
+  saveStats.recordsLast = puts.length;
+  saveStats.segmentsWrittenLast = plan.writtenSegs.length;
+  saveStats.segmentsSkippedLast = plan.skippedSegs;
+  saveStats.writtenSegments = plan.writtenSegs;
+  saveStats.writtenChunks = plan.writtenChunks;
+  saveStats.format = 'segmented';
+  return putPromise.then((ok): SaveResult => {
     saveInFlight = false;
-    if (!ok) return 'failed'; // Keep dirty and retry on the next autosave.
-    lastJSON = fingerprint;
+    saveStats.putMsLast = performance.now() - tPut;
+    saveStats.mainThreadMsLast = (tPrep - t0) + putSyncMs; // 主线程同步占用：序列化 + 指纹 + 结构化克隆
+    if (!ok) { saveStats.failed++; return 'failed'; } // Keep dirty and retry on the next autosave.
+    saveStats.saves++;
+    mainState = { segs: plan.segFps, shards: plan.shardManifests };
     persistSeed();
-    rotateBackups(database, data); // Day28：主档成功后滚动写一份备份（失败不影响主档）
+    rotateBackups(database, plan, data); // 主档成功后滚动写一份备份（失败不影响主档）
     if (revisionStillCurrent(revision, saveRevision)) clearSaveDirty();
     return 'saved';
   });
 }
 
 /* —— 存档备份轮转（Day28）：3 个滚动槽位 backup_1..3，覆盖最旧的一份。
- *   主档损坏时可用恢复工具从备份找回（restoreBackup 供未来 UI/调试入口调用）。 —— */
+ *   主档损坏时可用恢复工具从备份找回（restoreBackup 供未来 UI/调试入口调用）。
+ *   分段格式下备份同样按段写：只写「与该槽上次快照不同」的段/区块 → 写放大从
+ *   「每次 2 次全量」降到「每次 1 次增量 + 备份槽增量」。 —— */
 export const BACKUP_SLOTS = 3;
 let backupN = 0;
 /** 纯函数：轮转指针 → 下一个要写的槽位（1..3 循环）。 */
 export const nextBackupSlot = (n: number): number => (n % BACKUP_SLOTS) + 1;
-function rotateBackups(database: IDBDatabase, data: SaveData): void {
+/** 读某个备份槽当前持有的分段状态（清单 + 各分片的区块指纹）。 */
+async function readBackupState(database: IDBDatabase, n: number): Promise<{ segs: Record<string, string>; shardFps: Record<string, string>; shards: Map<number, Record<string, string>> } | null> {
+  const prefix = backupPrefix(n);
+  let store: IDBObjectStore;
+  try { store = database.transaction('backups', 'readonly').objectStore('backups'); } catch { return null; }
+  const manifest = await reqGet<SaveManifest>(store, manifestKey(prefix));
+  if (!manifest || manifest.v !== SAVE_SEGMENT_FORMAT || !manifest.segs || !manifest.shards) return null;
+  const shardIds = Object.keys(manifest.shards);
+  const recs = await Promise.all(shardIds.map(id => reqGet<EditShardManifest>(store, editShardKey(prefix, Number(id)))));
+  const shards = new Map<number, Record<string, string>>();
+  for (let i = 0; i < shardIds.length; i++) {
+    const rec = recs[i];
+    if (!rec || rec.fp !== manifest.shards[shardIds[i]]) return null;
+    shards.set(Number(shardIds[i]), rec.segs);
+  }
+  return { segs: manifest.segs, shardFps: manifest.shards, shards };
+}
+function rotateBackups(database: IDBDatabase, plan: SavePlan, data: SaveData): void {
   try {
     if (!database.objectStoreNames.contains('backups')) return;
     backupN = nextBackupSlot(backupN);
-    void writeIndexedRecord(database, 'backups', 'backup_' + backupN, data);
+    const n = backupN;
+    const prefix = backupPrefix(n);
+    const t0 = performance.now();
+    void (async () => {
+      try {
+        const old = await readBackupState(database, n);
+        const segs = plan.segPayloads;
+        const edits = plan.edits;
+        const puts: Array<{ key: string; value: unknown }> = [];
+        const deletes: string[] = [];
+        const writtenSegs: string[] = [];
+        const writtenChunks: string[] = [];
+        // 固定段：与该槽上次快照不同的才写
+        for (const id of Object.keys(plan.segFps)) {
+          if (old && old.segs[id] === plan.segFps[id]) continue;
+          writtenSegs.push(id);
+          puts.push({ key: segKey(prefix, id), value: { v: SAVE_SEGMENT_FORMAT, seg: id, fp: plan.segFps[id], data: segs[id] } });
+        }
+        // 编辑分片：分片指纹没变就整片跳过；变了才逐区块比对
+        for (const [shard, next] of plan.shardManifests) {
+          const shardFp = plan.shardFps[String(shard)];
+          if (old && old.shardFps[String(shard)] === shardFp) continue;
+          const oldMap = (old && old.shards.get(shard)) || {};
+          for (const key of Object.keys(next)) {
+            if (oldMap[key] === next[key]) continue;
+            writtenChunks.push(key);
+            puts.push({ key: editChunkKey(prefix, shard, key), value: { v: SAVE_SEGMENT_FORMAT, shard, key, fp: next[key], data: edits[key] } });
+          }
+          for (const key of Object.keys(oldMap)) {
+            if (!(key in next)) deletes.push(editChunkKey(prefix, shard, key));
+          }
+          puts.push({ key: editShardKey(prefix, shard), value: { v: SAVE_SEGMENT_FORMAT, shard, fp: shardFp, segs: next } });
+        }
+        if (old) {
+          for (const shard of old.shards.keys()) {
+            if (!plan.shardManifests.has(shard)) deletes.push(editShardKey(prefix, shard));
+          }
+        }
+        puts.push({
+          key: manifestKey(prefix),
+          value: {
+            v: SAVE_SEGMENT_FORMAT, ver: data.ver, seed: data.seed, worldStyle: data.worldStyle,
+            savedAt: data.savedAt ?? Date.now(), segs: plan.segFps, shards: plan.shardFps,
+          } as SaveManifest,
+        });
+        deletes.push('backup_' + n); // 旧版完整备份记录（迁移）
+        await writeIndexedBatch(database, 'backups', puts, deletes);
+        saveStats.backupMsLast = performance.now() - t0;
+        saveStats.backupRecordsLast = puts.length;
+        saveStats.backupWrittenSegments = writtenSegs;
+        saveStats.backupWrittenChunks = writtenChunks;
+      } catch { /* 备份失败不影响主存档 */ }
+    })();
   } catch { /* 备份失败不影响主存档 */ }
 }
 /** 读指定槽位的备份（无返回 null）。 */
@@ -351,49 +656,73 @@ export async function restoreFromBackupSlot(slot = 0): Promise<boolean> {
   const d = await restoreBackup(slot);
   if (!d) return false;
   markRestorePending();
-  return writeIndexedRecord(db as IDBDatabase, 'slots', SLOT_NAME, d).then((ok) => ok === true);
+  if (!db) return false;
+  const res = await writeFullSegmented(db, SLOT_NAME, d);
+  if (res.ok) mainState = res.state;
+  return res.ok;
 }
 export function restoreBackup(slot = 0): Promise<SaveData | null> {
-  return new Promise((resolve) => {
-    const s = slot >= 1 && slot <= BACKUP_SLOTS ? slot : backupN;
-    if (!db || s < 1) { resolve(null); return; }
-    try {
-      const req = db.transaction('backups').objectStore('backups').get('backup_' + s);
-      req.onsuccess = () => { resolve(validateSaveData(req.result) ? migrateSaveData(req.result) : null); };
-      req.onerror = () => resolve(null);
-    } catch { resolve(null); }
-  });
+  const s = slot >= 1 && slot <= BACKUP_SLOTS ? slot : backupN;
+  if (!db || s < 1) return Promise.resolve(null);
+  const prefix = backupPrefix(s);
+  return readSegmented(prefix, 'backups').then((seg) => {
+    if (seg) {
+      const d = assembleSave(seg.manifest, seg.segs, seg.edits);
+      return validateSaveData(d) ? migrateSaveData(d) : null;
+    }
+    // 回退旧版完整备份记录（Day28 格式）
+    return reqGet<unknown>(db!.transaction('backups', 'readonly').objectStore('backups'), 'backup_' + s)
+      .then(rec => (validateSaveData(rec) ? migrateSaveData(rec) : null));
+  }).catch(() => null);
 }
 
-/* —— 读档：返回存档对象或 null（ver ≤ 2 先做方块 ID 重编号迁移）—— */
+/* —— 读档：返回存档对象或 null（ver ≤ 2 先做方块 ID 重编号迁移）——
+ * 分段格式优先；读不到分段清单（或分段数据指纹不符 = 损坏）→ 回退旧版单条大记录。 */
 export function loadGame(): Promise<SaveData | null> {
-  return new Promise((resolve) => {
-    if (!db) { resolve(null); return; }
-    try {
-      const req = db.transaction('slots').objectStore('slots').get(SLOT_NAME);
-      req.onsuccess = () => {
-        if (!validateSaveData(req.result)) { resolve(null); return; }
-        const d = migrateSaveData(req.result);
-        resolve(compatibleWorldStyle(d) ? d : null);
-      };
-      req.onerror = () => resolve(null);
-    } catch (e) { resolve(null); }
-  });
+  return readSlotData(SLOT_NAME).then((d) => (d && compatibleWorldStyle(d) ? d : null)).catch(() => null);
+}
+
+/** 读一个槽的存档（分段优先，回退旧版单条大记录）；读档同时记录磁盘上的分段状态。 */
+async function readSlotData(slot: string): Promise<SaveData | null> {
+  const seg = await readSegmented(slotPrefix(slot), 'slots');
+  if (seg) {
+    const d = assembleSave(seg.manifest, seg.segs, seg.edits);
+    if (validateSaveData(d)) {
+      if (slot === SLOT_NAME) loadedState = { segs: { ...seg.manifest.segs }, shards: seg.shards };
+      return migrateSaveData(d);
+    }
+    // 分段存档损坏 → 继续尝试旧版单条大记录
+  }
+  const legacy = await readLegacySlot(slot);
+  if (!legacy) return null;
+  if (slot === SLOT_NAME) loadedState = emptySegmentState();
+  return migrateSaveData(legacy);
+}
+
+/** 读旧版「单条大记录」。 */
+async function readLegacySlot(slot: string): Promise<SaveData | null> {
+  if (!db) return null;
+  try {
+    const rec = await reqGet<unknown>(db.transaction('slots', 'readonly').objectStore('slots'), slot);
+    return validateSaveData(rec) ? rec : null;
+  } catch { return null; }
 }
 
 export function hasSave(): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (!db) { resolve(false); return; }
-    try {
-      // 自然世界和奇观世界共用一个数据库，但使用不同的 slot。只查当前世界，避免错显示“继续游戏”。
-      const req = db.transaction('slots').objectStore('slots').get(SLOT_NAME);
-      req.onsuccess = () => {
-        if (!validateSaveData(req.result)) { resolve(false); return; }
-        resolve(compatibleWorldStyle(migrateSaveData(req.result)));
-      };
-      req.onerror = () => resolve(false);
-    } catch (e) { resolve(false); }
-  });
+  if (!db) return Promise.resolve(false);
+  // 自然世界和奇观世界共用一个数据库，但使用不同的 slot。只查当前世界，避免错显示“继续游戏”。
+  return (async () => {
+    let store: IDBObjectStore;
+    try { store = db!.transaction('slots', 'readonly').objectStore('slots'); } catch { return false; }
+    // 分段格式：只看总清单即可（不必拉全部区块记录）
+    const manifest = await reqGet<SaveManifest>(store, manifestKey(slotPrefix(SLOT_NAME)));
+    if (manifest && manifest.v === SAVE_SEGMENT_FORMAT) {
+      return compatibleWorldStyle({ worldStyle: manifest.worldStyle });
+    }
+    const rec = await reqGet<unknown>(store, SLOT_NAME);
+    if (!validateSaveData(rec)) return false;
+    return compatibleWorldStyle(migrateSaveData(rec));
+  })().catch(() => false);
 }
 
 /* —— 清档（新世界）—— */
@@ -403,30 +732,37 @@ export function clearSave(): Promise<boolean> {
     // lifecycle/autosave writes first so the old world cannot be written back
     // after its slot is deleted.
     gameStarted = false;
-    lastJSON = '';
+    mainState = emptySegmentState();
+    loadedState = emptySegmentState();
     if (!db) { resolve(true); return; }
-    try {
-      const tx = db.transaction('slots', 'readwrite');
-      tx.objectStore('slots').delete(SLOT_NAME);
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
-      tx.onabort = () => resolve(false);
-    } catch (e) { resolve(false); }
+    void (async () => {
+      try {
+        // 旧版单条大记录 + 分段记录（清单 / 固定段 / 分片清单 / 区块记录）全删
+        const prefix = slotPrefix(SLOT_NAME);
+        const seg = await readSegmented(prefix, 'slots');
+        const deletes: IDBValidKey[] = [SLOT_NAME];
+        if (seg) {
+          deletes.push(manifestKey(prefix));
+          for (const id of Object.keys(seg.manifest.segs)) deletes.push(segKey(prefix, id));
+          for (const [shard, map] of seg.shards) {
+            deletes.push(editShardKey(prefix, shard));
+            for (const key of Object.keys(map)) deletes.push(editChunkKey(prefix, shard, key));
+          }
+        }
+        const tx = db!.transaction('slots', 'readwrite');
+        const store = tx.objectStore('slots');
+        for (const key of deletes) store.delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      } catch { resolve(false); }
+    })();
   });
 }
 
+/** 读某个槽的存档（导出备份用；分段优先，回退旧版单条大记录）。 */
 function readSlot(key: string): Promise<SaveData | null> {
-  return new Promise((resolve) => {
-    if (!db) { resolve(null); return; }
-    try {
-      const req = db.transaction('slots').objectStore('slots').get(key);
-      req.onsuccess = () => {
-        if (!validateSaveData(req.result)) { resolve(null); return; }
-        resolve(migrateSaveData(req.result));
-      };
-      req.onerror = () => resolve(null);
-    } catch { resolve(null); }
-  });
+  return readSlotData(key).catch(() => null);
 }
 
 /** 导出同一浏览器来源中的自然与奇观世界，供域名迁移和离线备份。 */
@@ -452,7 +788,9 @@ export async function importWorldBackup(value: unknown): Promise<{ imported: num
   const worlds = parseSaveBackup(value, FANTASY_WORLD ? 'fantasy' : 'natural');
   if (!worlds) return null;
   for (const world of worlds) {
-    if (!await writeIndexedRecord(db, 'slots', SLOT_KEYS[world.slot], world.data)) return null;
+    // 导入的世界同样按分段格式落盘（否则下次读档会优先读到旧的分段数据）
+    const res = await writeFullSegmented(db, SLOT_KEYS[world.slot], world.data);
+    if (!res.ok) return null;
     try { localStorage.setItem(world.slot === 'fantasy' ? 'mc_seed' : 'mc_seed_natural', String(world.data.seed)); } catch { /* 忽略 */ }
   }
   const first = worlds[0];
@@ -594,7 +932,8 @@ export function applySaveData(d: unknown) {
   if (d.weather) { _setWeather(d.weather); _setWeatherT(9999); const tg = weatherTarget(d.weather); if (tg) Object.assign(wCur, tg); }
   if (d.respawn) setRespawnPos({ x: d.respawn.x, y: d.respawn.y, z: d.respawn.z });
   clearSaveDirty();
-  lastJSON = '';
+  // 读档后：磁盘上的分段状态即「已落盘状态」→ 下次自动存档只写变化的段/区块
+  mainState = loadedState;
   return true;
 }
 

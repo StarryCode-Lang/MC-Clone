@@ -22,6 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveSpawnableBrowser } from './browser_path.mjs';
+import { ensureDistBuilt, claimPort } from './_browser_harness.mjs';
 import { REQUIRED_TESTS } from './autotest_manifest.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -63,7 +64,7 @@ async function pickPort(preferred) {
 }
 const explicitUrl = argOf('--url', '');
 const AUTO_PORT = explicitUrl ? 0 : await pickPort(DEFAULT_PORT);
-const BASE = explicitUrl || `http://localhost:${AUTO_PORT}`;
+let BASE = explicitUrl || `http://localhost:${AUTO_PORT}`;
 
 /* ---------- 浏览器发现 ---------- */
 // 统一走 test/browser_path.mjs：会真跑一次探测，跳过存在但无法 spawn 的候选
@@ -108,65 +109,30 @@ function startVite() {
 /* ---------- 生产构建模式 ---------- */
 // 先 vite build 出 dist/，再用 tools/local_server.mjs 静态服务它。
 // 失败（构建报错 / vite 缺失）则回退 dev server —— 绝不因为构建问题让回归跑不起来。
+// 构建与 dist 新鲜度判定已抽到 test/_browser_harness.mjs（ensureDistBuilt）：
+// verify 与本 runner 共用 —— 同一批分片只构建一次，新鲜度结果缓存到 node_modules/.tmp/。
 function buildProd() {
-  const viteBin = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');
-  if (!fs.existsSync(viteBin)) return false;
-  // dist 构建缓存：源码/入口/配置都没比 dist/index.html 新时直接复用（verify 反复跑时省 ~1.3s）。
-  // MCC_FORCE_BUILD=1 可强制重建。
-  const distIndex = path.join(root, 'dist', 'index.html');
-  const distFresh = () => {
-    if (process.env.MCC_FORCE_BUILD === '1') return false;
-    try {
-      const distAt = fs.statSync(distIndex).mtimeMs;
-      let newest = 0;
-      const scan = (p) => {
-        const st = fs.statSync(p);
-        if (st.isDirectory()) { for (const e of fs.readdirSync(p)) scan(path.join(p, e)); }
-        else newest = Math.max(newest, st.mtimeMs);
-      };
-      for (const p of ['src', 'public', 'index.html', 'package.json']) {
-        if (fs.existsSync(path.join(root, p))) scan(path.join(root, p));
-      }
-      for (const f of fs.readdirSync(root)) {
-        if (/^(vite\.config|tsconfig).*\.(?:js|mjs|ts|json)$/.test(f)) scan(path.join(root, f));
-      }
-      return distAt >= newest;
-    } catch { return false; /* dist 缺失/统计失败 → 重建 */ }
-  };
-  if (distFresh()) return true;
-  // 并发 verify 双跑时串行化构建：两个 vite build 同时清空/写入 dist 会让另一路的
-  // Chrome 读到半成品。拿锁后重新检查缓存（等锁期间可能已被另一进程建好）。
-  const lockDir = path.join(root, 'node_modules', '.tmp');
-  const lock = path.join(lockDir, 'dist-build.lock');
-  let held = false;
-  try { fs.mkdirSync(lockDir, { recursive: true }); } catch { /* 忽略 */ }
-  const deadline = Date.now() + 120000;
-  const sleepSync = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
-  while (Date.now() < deadline) {
-    try { fs.writeFileSync(lock, String(process.pid), { flag: 'wx' }); held = true; break; }
-    catch (e) {
-      if (e.code !== 'EEXIST') break;
-      // 持有者崩溃留下的旧锁（>5min）直接回收
-      try { if (Date.now() - fs.statSync(lock).mtimeMs > 300000) fs.rmSync(lock, { force: true }); } catch { /* 忽略 */ }
-      sleepSync(200);
-    }
-  }
-  try {
-    if (distFresh()) return true;
-    const r = spawnSync(process.execPath, [viteBin, 'build'], { cwd: root, stdio: 'ignore', shell: false });
-    return r.status === 0;
-  } finally {
-    if (held) { try { fs.rmSync(lock, { force: true }); } catch { /* 忽略 */ } }
-  }
+  return ensureDistBuilt(root);
 }
-function startStatic() {
-  const child = spawn(process.execPath, [path.join(root, 'tools', 'local_server.mjs'), '--port', String(AUTO_PORT || DEFAULT_PORT)], {
+function startStatic(port) {
+  const child = spawn(process.execPath, [path.join(root, 'tools', 'local_server.mjs'), '--port', String(port)], {
     cwd: root,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stdout.on('data', () => { /* 静默 */ });
   child.stderr.on('data', d => process.stderr.write('[static] ' + d));
   return child;
+}
+/* 静态服务就绪等待：50ms 轮询（改造前主流程是 400ms 轮询，固定多等 ~350ms/分片）。 */
+async function waitStaticUp(port, child, timeout = 30000) {
+  const url = `http://localhost:${port}/index.html`;
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    if (child.exitCode !== null) return false;
+    try { const r = await fetch(url, { signal: AbortSignal.timeout(1500) }); if (r.ok) return true; } catch { /* 还没起来 */ }
+    await new Promise(r => setTimeout(r, 50));
+  }
+  return false;
 }
 
 /* ---------- 页面输出解析（stderr / dump-dom 共用，口径与旧版一致）---------- */
@@ -321,8 +287,20 @@ if (!NO_SERVE) {
     server = startVite();
     serveLabel = '(spawned vite dev)';
   } else if (buildProd()) {
-    server = startStatic();
-    serveLabel = '(spawned static dist/)';
+    // 独占登记端口后再起服务：多进程并发时不会两个分片抢同一个端口
+    // （改造前两个分片都会挑到 8765，后起的那个拿到 EADDRINUSE 直接崩掉）。
+    const claim = await claimPort(AUTO_PORT || DEFAULT_PORT);
+    const st = startStatic(claim.port);
+    if (await waitStaticUp(claim.port, st)) {
+      server = st;
+      BASE = `http://localhost:${claim.port}`;
+      serveLabel = '(spawned static dist/)';
+    } else {
+      try { st.kill(); } catch { /* 忽略 */ }
+      console.error('[runner] 静态服务启动失败，回退 vite dev server');
+      server = startVite();
+      serveLabel = '(spawned vite dev, fallback)';
+    }
   } else {
     console.error('[runner] 生产构建失败，回退 vite dev server');
     server = startVite();

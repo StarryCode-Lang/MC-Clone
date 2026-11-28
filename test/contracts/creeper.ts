@@ -12,51 +12,7 @@
  * 运行方式：同 difficulty.ts —— rolldown 自打包 + 叶子桩（render/world/lighting/fx/audio/
  * input/interaction/inventory/creative/weather/crops/menus 桩，mobrules/entities/experience/blocks 全真实）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'creeper_entry.ts');
-writeFileSync(entryPath, `
-import * as MR from '../../src/mobrules';
-import * as B from '../../src/blocks';
-import { mobXp as mobXpFn } from '../../src/experience';
-import { spawnMobAt as spawnMobAtFn, mobs as mobsRef } from '../../src/entities';
-export const CREEPER = MR.CREEPER;
-export const creeperExplosionDamage = MR.creeperExplosionDamage;
-export const mobDrops = MR.mobDrops;
-export const mobBody = MR.mobBody;
-export const lootingProbe = MR.lootingProbe;
-export const setDifficulty = MR.setDifficulty;
-export const DIFF_EASY = MR.DIFF_EASY;
-export const DIFF_NORMAL = MR.DIFF_NORMAL;
-export const DIFF_HARD = MR.DIFF_HARD;
-export const DIFF_PEACEFUL = MR.DIFF_PEACEFUL;
-export const IT_GUNPOWDER = B.IT_GUNPOWDER;
-export const isItem = B.isItem;
-export const isBlockItem = B.isBlockItem;
-export const ITEMS = B.ITEMS;
-export const mobXp = mobXpFn;
-export const spawnMobAt = spawnMobAtFn;
-export const mobs = mobsRef;
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.requestAnimationFrame = () => 0;
-const fakeCtx = { fillStyle: '', drawImage() {}, clearRect() {}, fillRect() {} };
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => fakeCtx, width: 0, height: 0, textContent: '', title: '', parentNode: null });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null };
-`;
+import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\n' +
@@ -90,22 +46,38 @@ const leafStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { creeper_contracts: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('creeper', {
+  entrySource: `
+import * as MR from '../../src/mobrules';
+import * as B from '../../src/blocks';
+import { mobXp as mobXpFn } from '../../src/experience';
+import { spawnMobAt as spawnMobAtFn, mobs as mobsRef } from '../../src/entities';
+export const CREEPER = MR.CREEPER;
+export const creeperExplosionDamage = MR.creeperExplosionDamage;
+export const mobDrops = MR.mobDrops;
+export const mobBody = MR.mobBody;
+export const lootingProbe = MR.lootingProbe;
+export const setDifficulty = MR.setDifficulty;
+export const DIFF_EASY = MR.DIFF_EASY;
+export const DIFF_NORMAL = MR.DIFF_NORMAL;
+export const DIFF_HARD = MR.DIFF_HARD;
+export const DIFF_PEACEFUL = MR.DIFF_PEACEFUL;
+export const IT_GUNPOWDER = B.IT_GUNPOWDER;
+export const isItem = B.isItem;
+export const isBlockItem = B.isBlockItem;
+export const ITEMS = B.ITEMS;
+export const mobXp = mobXpFn;
+export const spawnMobAt = spawnMobAtFn;
+export const mobs = mobsRef;
+`,
+  banner: BANNER_RAF_CTX_DOC,
+  inputName: 'creeper_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [leafStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'creeper_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 const rnd = () => 0; // 掉落数量下限探针
 
 /* —— 1. CREEPER 常量 —— */
@@ -158,4 +130,3 @@ check(c.legs.length === 4 && !!c.head, 'creeper model: 4 legs + head');
 M.mobs.length = 0;
 
 console.log(JSON.stringify({ checks, status: 'PASS' }));
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }

@@ -20,48 +20,27 @@
  * 再 import。blocks/blocktables 均为纯数据（config + 族数据模块，无 three/DOM 运行时依赖），
  * 仅需浏览器全局 shim。wasm 构建产物用 readFileSync 实例化。
  */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_DOC_3 } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'wire_wasm_entry.ts');
-writeFileSync(entryPath, `
+
+
+const M = await bundleContract('wire_wasm', {
+  entrySource: `
 import * as B from '../../src/blocks';
 import * as BT from '../../src/blocktables';
 import { tileUV, tileCell, ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
 export { B, BT, tileUV, tileCell, ATLAS_COLS, ATLAS_ROWS };
-`);
-
-/* —— 浏览器全局 shim（config.ts 顶层需要 location/localStorage）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null,
-  addEventListener() {}, removeEventListener() {} };
-`;
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { wire_wasm: entryPath },
-  platform: 'node',
+`,
+  banner: BANNER_DOC_3,
   transform: { typescript: { onlyRemoveTypeImports: true } },
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'wire_wasm.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const { B, BT, tileUV, ATLAS_COLS, ATLAS_ROWS } = M as {
   B: typeof import('../../src/blocks');
   BT: typeof import('../../src/blocktables');
@@ -70,8 +49,7 @@ const { B, BT, tileUV, ATLAS_COLS, ATLAS_ROWS } = M as {
   ATLAS_ROWS: number;
 };
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 /* ============================================================
    1. 常量账本与亮度档映射（JS 权威实现）
@@ -302,5 +280,4 @@ for (let mask = 0; mask < 16; mask++) {
     `mask ${mask}: five band bases are 16 apart (${tiles.join(',')})`);
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果 */ }
 console.log(JSON.stringify({ checks, wasmBytes: wasmBytes.length, base: WIRE_BASE, end: WIRE_END, status: 'PASS' }));

@@ -407,9 +407,11 @@ export function executeCommand(line: string): CmdResult {
   if (cmd === 'wonders') {
     // R37 /wonders：全地标图鉴（发现 + 未发现清单）
     const px = Math.floor(player.pos.x), pz = Math.floor(player.pos.z);
-    const found = surveyWorld(px, pz).map(e => e.kind);
-    const unfound = SURVEY_KINDS.filter(k => !found.includes(k));
-    let msg = surveyText(px, pz);
+    // 全量普查此前跑了两遍（surveyWorld + surveyText 内部再来一遍）→ 只算一次并复用
+    const entries = surveyWorld(px, pz);
+    const foundSet = new Set(entries.map(e => e.kind));
+    const unfound = SURVEY_KINDS.filter(k => !foundSet.has(k)); // Set 判定：此前 52×52 次字符串比较
+    let msg = surveyText(px, pz, undefined, entries);
     if (unfound.length) msg += `\n未发现：${unfound.join('、')}`;
     return { ok: true, msg };
   }
@@ -687,9 +689,9 @@ export function openCmdBar(): void {
     bar = document.createElement('input');
     bar.id = 'cmdBar';
     bar.setAttribute('placeholder', T('cmdHint'));
-    bar.style.cssText = 'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:60;display:none;' +
-      'width:min(560px,80vw);padding:8px 12px;font:14px monospace;color:#fff;background:rgba(0,0,0,.72);' +
-      'border:1px solid #666;border-radius:4px;outline:none;';
+    bar.className = 'uiInput'; // 统一输入框外观（此前是第三套手写样式）
+    bar.style.cssText = 'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:var(--z-cursor);display:none;' +
+      'width:min(560px,80vw);font-family:var(--font-mono);font-size:14px;';
     bar.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Tab') {

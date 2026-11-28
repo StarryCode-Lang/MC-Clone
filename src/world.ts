@@ -98,6 +98,8 @@ export function getChunk(cx: number, cz: number): Chunk {
     registerChunkCrops(c.cx, c.cz, data, c.maxY); // 农业登记（世界生成/回放不走 setBlock）
   } else if (wasFreed) {
     // 数据曾被释放（远景内存管理）：优先快照，否则重新生成；再回放玩家编辑
+    // 版本号 +1：让 worker 端缓存的旧数据失效（否则 worker 会用陈旧邻域算网格）
+    c.meshVer = (c.meshVer || 0) + 1;
     const snap = recentChunkData.get(snapKey(cx, cz));
     c.data = snap ? snap.slice() : genChunkData(cx, cz);
     stampWorldgenExt(c);

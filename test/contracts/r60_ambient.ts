@@ -16,36 +16,11 @@
  * achievements/config）以桩模块替换；audio 的 config/blocks/render 同理——config 桩内含
  * fake AudioContext（记录 setTargetAtTime 参数），noise.ts 纯函数走真实代码。
  */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'r60_ambient_entry.ts');
-writeFileSync(entryPath, `
-import * as WF from '../../src/wonder_fx';
-import * as AU from '../../src/audio';
-import { __paramCalls, resetParamCalls } from './r60_stub_config';
-export { WF, AU, __paramCalls, resetParamCalls };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
 
 /* —— config 桩：wonder_fx 与 audio 共用。内含 fake AudioContext：所有 AudioParam 的
- *  setTargetAtTime 调用记录进 __paramCalls（[node 名, 值]），供雨声端到端断言。—— */
-const CONFIG_STUB = `
+ *  setTargetAtTime 调用记录进 __paramCalls（[node 名, 值]），供雨声端到端断言。—— */const CONFIG_STUB = `
 const __paramCalls = [];
 const fakeParam = (name) => ({ value: 0, Q: { value: 0 },
   setTargetAtTime(v, t, tc) { __paramCalls.push([name, v]); },
@@ -80,7 +55,6 @@ export function reducedMotion() { return false; }
 export function resetParamCalls() { __paramCalls.length = 0; }
 export { __paramCalls };
 `;
-
 const STUB_SOURCE: Record<string, string> = {
   config: CONFIG_STUB,
   achievements: 'export function achvWonder() {}',
@@ -95,7 +69,6 @@ const STUB_SOURCE: Record<string, string> = {
       .map(n => `export function ${n}() { return null; }`).join('\n'),
   blocks: `export const BEDROCK = 1, BRICKS = 2, COBBLE = 3, GRAVEL = 4, LOG = 5, PLANKS = 6, SAND = 7, STONE = 8;`,
 };
-
 const stubPlugin = {
   name: 'r60-ambient-contracts-stubs',
   resolveId(source: string, importer: string | undefined) {
@@ -116,36 +89,24 @@ const stubPlugin = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { r60_ambient_contracts: entryPath },
-  platform: 'node',
-  plugins: [stubPlugin as never],
+const M = await bundleContract('r60_ambient', {
+  entrySource: `
+import * as WF from '../../src/wonder_fx';
+import * as AU from '../../src/audio';
+import { __paramCalls, resetParamCalls } from './r60_stub_config';
+export { WF, AU, __paramCalls, resetParamCalls };
+`,
+  banner: BANNER_DOC,
+  inputName: 'r60_ambient_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-// 多分片输出：主入口与 worker 入口（stream 的 new URL('./wasm/worker.ts')）共享 worldgen/three，
-// rolldown 会额外切出共享 chunk，入口 chunk 以相对路径 import 它们。
-// 只落盘入口 chunk 会 ERR_MODULE_NOT_FOUND —— 其余分片必须一并写出（按本契约独立目录，避免并行契约互串）。
-const outDir = path.join(tmpDir, 'r60_ambient_out');
-mkdirSync(outDir, { recursive: true });
-const entryChunk = gen.output.find(c => c.isEntry) ?? gen.output[0];
-for (const c of gen.output) {
-  if (c === entryChunk) continue;
-  writeFileSync(path.join(outDir, c.fileName), c.code);
-}
-const bundlePath = path.join(outDir, 'r60_ambient_contracts.mjs');
-writeFileSync(bundlePath, entryChunk.code);
+  plugins: [stubPlugin as never],
+}) as Record<string, any>;
 
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
 try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete：批量阈值可能 fail-closed */ }
 
 const { WF, AU, __paramCalls, resetParamCalls } = M;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 /* ===== 1. 巨构专属音色映射表 ===== */
 const VOICES = WF.WONDER_DRONE_VOICES as Record<string, [number, number]>;

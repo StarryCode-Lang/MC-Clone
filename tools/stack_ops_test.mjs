@@ -1,6 +1,8 @@
 // 物品转移与合成事务：先用 rolldown 打包 src/stack_ops.ts（含运行时 ./blocks 依赖，
 // 且 blocks→config 顶层引用浏览器全局），再在 shim 环境下执行断言。
-import { rolldown } from 'rolldown';
+// 走 test/contracts_bundle_cache.mjs 的 rolldown 包装（bundle 内容缓存）：
+// 输入（src/stack_ops.ts + src 内容 + rolldown 版本）不变时复用上次 bundle，断言照常执行。
+import { rolldown } from '../test/contracts_bundle_cache.mjs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';

@@ -10,42 +10,7 @@
  * 运行方式说明（自打包）：crafting 链走 inventory/creative/player/input/audio 桩
  * （同 crafting_grid）；crafted 集合经 globalThis.__craftedSerializer 探针。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batch8a_entry.ts');
-writeFileSync(entryPath, `
-import { sortCraftables, craftedCountForTest, RECIPES } from '../../src/crafting';
-import { MOON_NAMES } from '../../src/survival_hud';
-
-import { ACHIEVEMENTS } from '../../src/achievements';
-import { executeCommand } from '../../src/commands';
-const craftedSer = (globalThis as Record<string, unknown>).__craftedSerializer as (() => number[]) | undefined;
-const craftedRes = (globalThis as Record<string, unknown>).__craftedRestorer as ((v: unknown) => void) | undefined;
-export { sortCraftables, craftedCountForTest, RECIPES, MOON_NAMES, ACHIEVEMENTS, craftedSer, craftedRes, executeCommand };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-// 2D 上下文代理：吞掉任意属性读写与方法调用（makePixIcon 的 fillRect/fillStyle 等）
-const ctx2d = new Proxy({}, {
-  get: (t, p) => (p === 'measureText' ? () => ({ width: 0 }) : () => {}),
-  set: () => true,
-});
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => ctx2d, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null, body: { appendChild() {} } };
-globalThis.performance = globalThis.performance ?? { now: () => 0 };
-`;
+import { bundleContract, BANNER_PROXY_BODY_PERF_DOC } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
@@ -81,19 +46,22 @@ const stubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batch8a_contracts: entryPath },
-  platform: 'node',
-  plugins: [stubs as never],
-  transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batch8a_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
+const M = await bundleContract('batch8a', {
+  entrySource: `
+import { sortCraftables, craftedCountForTest, RECIPES } from '../../src/crafting';
+import { MOON_NAMES } from '../../src/survival_hud';
 
-const M = await import(pathToFileURL(bundlePath).href) as {
+import { ACHIEVEMENTS } from '../../src/achievements';
+import { executeCommand } from '../../src/commands';
+const craftedSer = (globalThis as Record<string, unknown>).__craftedSerializer as (() => number[]) | undefined;
+const craftedRes = (globalThis as Record<string, unknown>).__craftedRestorer as ((v: unknown) => void) | undefined;
+export { sortCraftables, craftedCountForTest, RECIPES, MOON_NAMES, ACHIEVEMENTS, craftedSer, craftedRes, executeCommand };
+`,
+  banner: BANNER_PROXY_BODY_PERF_DOC,
+  inputName: 'batch8a_contracts',
+  transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [stubs as never],
+}) as {
   sortCraftables: <T extends { max: number; out: number; idx: number }>(items: readonly T[]) => T[];
   craftedCountForTest: () => number;
   RECIPES: ReadonlyArray<{ out: number }>;
@@ -103,6 +71,7 @@ const M = await import(pathToFileURL(bundlePath).href) as {
   craftedRes: ((v: unknown) => void) | undefined;
   executeCommand: (line: string) => { ok: boolean; msg: string };
 };
+
 
 let n = 0;
 const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };

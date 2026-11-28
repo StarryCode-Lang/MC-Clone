@@ -85,13 +85,20 @@ export function layoutModeButton(): void {
   const debug = rectOf('debug'); // 软约束：默认锚点主动放到它下方（F3 文本可切换）
   const hotbar = rectOf('hotbar');
   const hotbarH = hotbar ? hotbar.bottom - hotbar.top : 62;
-  const hotbarTop = vh - 10 - hotbarH;
-  const statusTop = vh - 94 - 44; // #status: bottom:94px; height:44px
+  const hotbarTop = hotbar ? hotbar.top : vh - 10 - hotbarH;
+  // 状态条 / 经验条：实测优先（CSS 一改不再错位），无实测时回退旧常量。
+  const status = rectOf('status');
+  const statusH = status ? status.bottom - status.top : 44;
+  const statusTop = status ? status.top : vh - 94 - 44; // #status: bottom:94px; height:44px
+  const xpBar = rectOf('xpBar');
 
   const blockers: Rect[] = [];
   if (compass) blockers.push(compass);
-  blockers.push({ left: (vw - 384) / 2, top: statusTop, right: (vw + 384) / 2, bottom: statusTop + 44 });
-  blockers.push({ left: (vw - 494) / 2, top: hotbarTop, right: (vw + 494) / 2, bottom: hotbarTop + hotbarH });
+  if (status) blockers.push(status);
+  else blockers.push({ left: (vw - 384) / 2, top: statusTop, right: (vw + 384) / 2, bottom: statusTop + statusH });
+  if (xpBar) blockers.push(xpBar);
+  if (hotbar) blockers.push(hotbar);
+  else blockers.push({ left: (vw - 494) / 2, top: hotbarTop, right: (vw + 494) / 2, bottom: hotbarTop + hotbarH });
   for (const id of ['tBtnMode', 'tBtnPause', 'tBtnInventory']) {
     const r = rectOf(id);
     if (r) blockers.push(r);
@@ -157,6 +164,10 @@ export function initModeButton(): void {
   document.addEventListener('keydown', (e) => {
     if (e.code !== 'KeyV' || e.repeat) return;
     if (document.pointerLockElement) return; // 锁定态交给 input.ts
+    // 逻辑游玩态（内嵌浏览器拿不到原生指针锁，但 locked=true）也交给 input.ts，
+    // 否则两处监听同时翻转 → 按 V 没反应。
+    const docEl = document.documentElement as HTMLElement | null;
+    if (docEl && docEl.classList && docEl.classList.contains('game-input')) return;
     const ae = document.activeElement;
     if (ae instanceof HTMLInputElement || ae instanceof HTMLTextAreaElement || ae instanceof HTMLSelectElement) return;
     e.preventDefault();

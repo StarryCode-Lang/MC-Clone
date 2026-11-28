@@ -10,42 +10,19 @@
  *
  * 运行方式说明（自打包，同 batch6a）：mobrules 只依赖 blocks，BANNER 注入即可求值。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, BANNER_MIN } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batch6b_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('batch6b', {
+  entrySource: `
 import { mobDrops, regionalDifficulty, rollHelmetTier, HELMET_ITEM_OF_TIER, HELMET_COLOR_OF_TIER } from '../../src/mobrules';
 import { IT_CROSSBOW, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET, IT_ARROW } from '../../src/blocks';
 export { mobDrops, regionalDifficulty, rollHelmetTier, HELMET_ITEM_OF_TIER, HELMET_COLOR_OF_TIER,
   IT_CROSSBOW, IT_HELMET, IT_GOLD_HELMET, IT_DIAMOND_HELMET, IT_ARROW };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-`;
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batch6b_contracts: entryPath },
-  platform: 'node',
+`,
+  banner: BANNER_MIN,
+  inputName: 'batch6b_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batch6b_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-
-const M = await import(pathToFileURL(bundlePath).href) as {
+}) as {
   mobDrops: (type: string, random?: () => number, burned?: boolean, sheared?: boolean, looting?: number, color?: number) => Array<{ type: number; count: number }>;
   regionalDifficulty: (gameDays: number, moonPhase: number, depthBelowSea: number, diff: number) => number;
   rollHelmetTier: (regional: number, random: () => number) => number;
@@ -53,6 +30,7 @@ const M = await import(pathToFileURL(bundlePath).href) as {
   HELMET_COLOR_OF_TIER: readonly number[];
   IT_CROSSBOW: number; IT_HELMET: number; IT_GOLD_HELMET: number; IT_DIAMOND_HELMET: number; IT_ARROW: number;
 };
+
 
 let n = 0;
 const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };

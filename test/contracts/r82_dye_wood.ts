@@ -39,42 +39,14 @@
  * 以桩替换；blocks/blocktables/mining/crafting/redstone_ext/extworldgen/worldgen/config/mobrules
  * 全走真实代码。
  */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-const entryPath = path.join(tmpDir, 'r82_dye_wood_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import * as BT from '../../src/blocktables';
-import { blockGeoFor } from '../../src/redstone_ext';
-import { RECIPES, matchRecipe } from '../../src/crafting';
-import { canHarvest, miningSeconds } from '../../src/mining';
-import { stampWorldgenExt, coralReefCenter } from '../../src/extworldgen';
-import { genChunkData, setWorldGenContext, heightAt } from '../../src/worldgen';
-import { hardenConcreteAround } from '../../src/fluid';
-import { WORLDGEN_VERSION, SEA } from '../../src/config';
-import { SHEEP_COLORS } from '../../src/mobrules';
-export { B, BT, blockGeoFor, RECIPES, matchRecipe, canHarvest, miningSeconds, stampWorldgenExt, coralReefCenter, genChunkData, setWorldGenContext, heightAt, hardenConcreteAround, WORLDGEN_VERSION, SEA, SHEEP_COLORS };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
-
-/* —— 桩（按 importer 分派）：crafting UI 依赖 / redstone_ext 渲染重依赖 / fluid 的 world 存取 —— */
-const STUB_SOURCE: Record<string, string> = {
+/* —— 桩（按 importer 分派）：crafting UI 依赖 / redstone_ext 渲染重依赖 / fluid 的 world 存取 —— */const STUB_SOURCE: Record<string, string> = {
   world: `
 const store = new Map();
 export const chunks = new Map();
@@ -128,7 +100,6 @@ export function unequipArmor() {}`,
   frames: `export function frameItem() { return 0; } export function frameSupportGone() {} export function frameSupportOk() { return true; }
 export function isFrame() { return false; } export function popFrame() {} export function rotateFrame() {} export function setFrameItem() { return false; }`,
 };
-
 const stubPlugin = {
   name: 'r82-dye-wood-stubs',
   resolveId(source: string, importer: string | undefined) {
@@ -153,25 +124,31 @@ const stubPlugin = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { r82_dye_wood: entryPath },
-  platform: 'node',
-  plugins: [stubPlugin as never],
+const M = await bundleContract('r82_dye_wood', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import * as BT from '../../src/blocktables';
+import { blockGeoFor } from '../../src/redstone_ext';
+import { RECIPES, matchRecipe } from '../../src/crafting';
+import { canHarvest, miningSeconds } from '../../src/mining';
+import { stampWorldgenExt, coralReefCenter } from '../../src/extworldgen';
+import { genChunkData, setWorldGenContext, heightAt } from '../../src/worldgen';
+import { hardenConcreteAround } from '../../src/fluid';
+import { WORLDGEN_VERSION, SEA } from '../../src/config';
+import { SHEEP_COLORS } from '../../src/mobrules';
+export { B, BT, blockGeoFor, RECIPES, matchRecipe, canHarvest, miningSeconds, stampWorldgenExt, coralReefCenter, genChunkData, setWorldGenContext, heightAt, hardenConcreteAround, WORLDGEN_VERSION, SEA, SHEEP_COLORS };
+`,
+  banner: BANNER_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-const bundlePath = path.join(tmpDir, 'r82_dye_wood.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
+  plugins: [stubPlugin as never],
+}) as Record<string, any>;
+
 
 const { B, BT, blockGeoFor, RECIPES, matchRecipe, canHarvest, miningSeconds,
   stampWorldgenExt, coralReefCenter, genChunkData, setWorldGenContext, heightAt,
   hardenConcreteAround, WORLDGEN_VERSION, SEA, SHEEP_COLORS } = M;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 type Geo = { attributes: { position: { array: Float32Array; count: number } } };
 
@@ -300,7 +277,7 @@ check((B as any).EMISSION[BT.JACK_O_LANTERN] === 15, '南瓜灯 EMISSION=15（�
 for (let i = 0; i < 16; i++) {
   if ((B as any).EMISSION[BT.CANDLE_DYE_BASE + i] !== 3) { check(false, `染色蜡烛 ${i} EMISSION=3`); break; }
 }
-checks++;
+checks.inc();
 check(true, '染色蜡烛 ×16 EMISSION=3（同 u8 CANDLE，blocks.EMISSION）');
 check(BT.EM[BT.JACK_O_LANTERN] === 15 && BT.EM[BT.CANDLE_DYE_BASE] === 3,
   'blocktables.EM 双表一致（内核光照表）');

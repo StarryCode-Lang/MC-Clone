@@ -28,83 +28,8 @@
  * 供挑战光柱端到端断言（玩家在 720 搜索半径内 → 恰 2 根光柱）。
  * 假 DOM/BANNER 需覆盖整包图的模块作用域 DOM 触碰（详见 BANNER 注释）。
  */
-
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_CTX_HTML_BODY_DOC } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'r61_deco2_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import * as BT from '../../src/blocktables';
-import { blockGeoFor, registerStairFacing, resetRedstoneExtRuntime } from '../../src/redstone_ext';
-import * as WF from '../../src/wonder_fx';
-import { setBlock as worldSetBlock } from '../../src/world';
-export { B, BT, blockGeoFor, registerStairFacing, resetRedstoneExtRuntime, WF, worldSetBlock };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.innerWidth = 1280; globalThis.innerHeight = 720;
-globalThis.devicePixelRatio = 1;
-globalThis.addEventListener = () => {};
-globalThis.removeEventListener = () => {};
-globalThis.getComputedStyle = () => ({ display: 'block', getPropertyValue: () => '' });
-// 契约只走纯逻辑路径，但整包图里仍有模块作用域的 DOM 触碰（menus.ts 的
-// document.querySelector(...).closest(...)、brew/furnace 的 document.body.appendChild、
-// main/input 的 window.addEventListener…）→ 假 DOM 需覆盖这些形状，否则导入即抛。
-// 2D 上下文用 Proxy 兜底：任何未实现的绘制方法一律空转（契约不校验像素）。
-const fakeCtx2d = () => {
-  const known = {
-    createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
-    getImageData: (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
-    createRadialGradient: () => ({ addColorStop() {} }),
-    createLinearGradient: () => ({ addColorStop() {} }),
-    createConicGradient: () => ({ addColorStop() {} }),
-    measureText: () => ({ width: 0 }),
-  };
-  const store = Object.create(null);
-  return new Proxy(store, {
-    get(t, p) {
-      if (p in t) return t[p];
-      if (p in known) return known[p];
-      if (typeof p === 'symbol') return undefined;
-      return () => {};
-    },
-    set(t, p, v) { t[p] = v; return true; },
-  });
-};
-const fakeEl = () => {
-  const el = { appendChild() {}, removeChild() {}, insertBefore() {}, append() {}, remove() {},
-    addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
-    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-    style: {}, dataset: {}, setAttribute() {}, getAttribute: () => null,
-    getContext: (kind) => (kind === '2d' ? fakeCtx2d() : null),
-    width: 0, height: 0, value: '', checked: false, textContent: '', innerHTML: '', title: '',
-    selectedIndex: 0, children: [], childNodes: [], nextSibling: null, parentNode: null,
-    options: [{ textContent: '', value: '' }, { textContent: '', value: '' }],
-    getBoundingClientRect: () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }),
-    closest: () => fakeEl(), querySelector: () => fakeEl(), querySelectorAll: () => [],
-    focus() {}, blur() {}, click() {} };
-  el.parentNode = el; // 元素自引用：parentNode.insertBefore(...) 链可空转
-  return el;
-};
-globalThis.document = {
-  getElementById: () => fakeEl(), createElement: () => fakeEl(),
-  querySelector: () => fakeEl(), querySelectorAll: () => [],
-  body: fakeEl(), documentElement: fakeEl(), pointerLockElement: null,
-  title: '', visibilityState: 'visible',
-  addEventListener() {}, removeEventListener() {}, dispatchEvent() {}, exitPointerLock() {},
-};
-`;
 
 /* —— 桩：redstone_ext.ts（渲染/世界重依赖）与 wonder_fx.ts（config/achievements 重依赖）——
  * config 桩内含 fake AudioContext（updateWonderDrone 的 gain/oscillator 链路空转不抛错）。
@@ -124,10 +49,8 @@ globalThis.document = {
  *   player           ← redstone_ext/wonder_fx/fx(isSolid)/mesher(BED_TOP_HEIGHT,opaqueCullNeighbor)
  *   worldgen         ← redstone_ext(heightAt)/mesher+stream(computeTops)/wasm worker(genChunkData,setWorldGenContext)
  *   main             ← mesher(frameNo)；应用入口含顶层 await + 启动流程，与被测逻辑无关
- */
-/* 图内消费者从 worldgen 导入的地标/布局族（本契约不测世界生成，一律返回 null；
-   citadel/colossus 另有实坐标桩，见 STUB_SOURCE.worldgen）。 */
-const WORLDGEN_NULL_FNS = [
+ *//* 图内消费者从 worldgen 导入的地标/布局族（本契约不测世界生成，一律返回 null；
+   citadel/colossus 另有实坐标桩，见 STUB_SOURCE.worldgen）。 */const WORLDGEN_NULL_FNS = [
   'airshipCenter', 'airshipLayout', 'aqueductCenter', 'aqueductLayout', 'babelCenter', 'babelLayout',
   'bridgeCenter', 'bridgeLayout', 'cathedralCenter', 'cathedralLayout', 'circleCenter',
   'colosseumCenter', 'colosseumLayout', 'continentCenter', 'crystalCenter', 'desertTempleCenter',
@@ -369,36 +292,25 @@ const stubPlugin = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { r61_deco2: entryPath },
-  platform: 'node',
-  plugins: [stubPlugin as never],
+const M = await bundleContract('r61_deco2', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import * as BT from '../../src/blocktables';
+import { blockGeoFor, registerStairFacing, resetRedstoneExtRuntime } from '../../src/redstone_ext';
+import * as WF from '../../src/wonder_fx';
+import { setBlock as worldSetBlock } from '../../src/world';
+export { B, BT, blockGeoFor, registerStairFacing, resetRedstoneExtRuntime, WF, worldSetBlock };
+`,
+  banner: BANNER_CTX_HTML_BODY_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-// 多分片输出：主入口与 worker 入口（stream 的 new URL('./wasm/worker.ts')）共享 worldgen/three，
-// rolldown 会额外切出共享 chunk，入口 chunk 以相对路径 import 它们。
-// 只落盘入口 chunk 会 ERR_MODULE_NOT_FOUND —— 其余分片必须一并写出（按本契约独立目录，避免并行契约互串）。
-const outDir = path.join(tmpDir, 'r61_deco2_out');
-mkdirSync(outDir, { recursive: true });
-const entryChunk = gen.output.find(c => c.isEntry) ?? gen.output[0];
-for (const c of gen.output) {
-  if (c === entryChunk) continue;
-  writeFileSync(path.join(outDir, c.fileName), c.code);
-}
-const bundlePath = path.join(outDir, 'r61_deco2.mjs');
-writeFileSync(bundlePath, entryChunk.code);
+  plugins: [stubPlugin as never],
+}) as Record<string, any>;
 
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
 try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete：批量阈值可能 fail-closed */ }
 
 const { B, BT, blockGeoFor, registerStairFacing, resetRedstoneExtRuntime, WF, worldSetBlock } = M;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 /* 几何顶点小工具：盒数 = position.count / 24（boxGeo 每盒 6 面 × 4 顶点）。 */
 type Geo = { attributes: { position: { array: Float32Array; count: number } } };

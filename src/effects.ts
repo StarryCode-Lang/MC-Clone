@@ -61,6 +61,7 @@ export function addEffect(id: string, seconds: number, amp = 0) {
   } else {
     activeEffects.push({ id, t: seconds, amp });
     tickT[id] = 0;
+    reindexEffects();
   }
   if (id === 'absorption') absorption = Math.max(absorption, absorptionFor(amp));
   markSaveDirty(); // 效果增删要落档（重载不再清空）
@@ -69,13 +70,14 @@ export function addEffect(id: string, seconds: number, amp = 0) {
 /** 移除单个效果（D175 袭击：触发后不祥之兆消失）。不存在时静默。 */
 export function removeEffect(id: string) {
   const i = activeEffects.findIndex(e => e.id === id);
-  if (i >= 0) activeEffects.splice(i, 1);
+  if (i >= 0) { activeEffects.splice(i, 1); reindexEffects(); }
   if (id === 'healthBoost') player.health = Math.min(player.health, maxHealth()); // 第6波：生命上限回落
   markSaveDirty();
 }
 
 export function clearEffects() {
   activeEffects.length = 0;
+  reindexEffects();
   absorption = 0;
   for (const k in tickT) delete tickT[k];
   player.health = Math.min(player.health, maxHealth()); // 生命提升被清除后钳制当前生命
@@ -89,11 +91,19 @@ export function maxHealth(): number {
   return 20 + (e ? healthBoostBonus(e.amp) : 0);
 }
 
+/* 效果查询：activeEffects 线性扫描 + 每次调用新建闭包（主循环每帧 5 次 +
+   每个物理步 ~10 次 + 每个生物若干次 → 每帧数十个短命闭包）。
+   改为模块级 Map 索引 + 直接 get（O(1)、零分配）。 */
+const effectIndex = new Map<string, ActiveEffect>();
+function reindexEffects(): void {
+  effectIndex.clear();
+  for (const e of activeEffects) effectIndex.set(e.id, e);
+}
 export function effectRemaining(id: string) {
-  return activeEffects.find(e => e.id === id)?.t ?? 0;
+  return effectIndex.get(id)?.t ?? 0;
 }
 export function effectAmp(id: string) {
-  return activeEffects.find(e => e.id === id)?.amp ?? 0;
+  return effectIndex.get(id)?.amp ?? 0;
 }
 export function absorptionPoints() { return absorption; }
 
@@ -105,7 +115,7 @@ export function absorbDamage(n: number) {
   if (absorption <= 0) {
     absorption = 0;
     const i = activeEffects.findIndex(e => e.id === 'absorption');
-    if (i >= 0) activeEffects.splice(i, 1);
+    if (i >= 0) { activeEffects.splice(i, 1); reindexEffects(); }
   }
   return n - used;
 }
@@ -119,6 +129,7 @@ export function updateEffects(dt: number) {
     if (e.t <= 0) {
       if (e.id === 'absorption') absorption = 0;
       activeEffects.splice(i, 1);
+      reindexEffects();
       delete tickT[e.id];
       if (e.id === 'healthBoost') player.health = Math.min(player.health, maxHealth()); // 上限回落钳制
       markSaveDirty();

@@ -1194,6 +1194,7 @@ function openNameInput(m: Mob): void {
 }
 /* —— R80 命名生物头衔标签：准星指向已命名生物时显示其名（轻量 DOM 覆盖层，无效果时隐藏）—— */
 let mobNameEl: HTMLDivElement | null = null;
+let mobNameShown = false; // 名牌当前是否显示（避免每帧写 inline style）
 function updateMobNameplate(m: Mob | null): void {
   if (!mobNameEl) {
     mobNameEl = document.createElement('div');
@@ -1202,8 +1203,13 @@ function updateMobNameplate(m: Mob | null): void {
     document.body.appendChild(mobNameEl);
   }
   const nm = m?.name;
-  if (nm) { mobNameEl.textContent = nm; mobNameEl.style.display = 'block'; }
-  else mobNameEl.style.display = 'none';
+  // 每帧 DOM 写改为「值变化才写」：写 inline style 会让浏览器重算该子树样式。
+  if (nm) {
+    if (mobNameEl.textContent !== nm) mobNameEl.textContent = nm;
+    if (mobNameShown !== true) { mobNameShown = true; mobNameEl.style.display = 'block'; }
+  } else if (mobNameShown !== false) {
+    mobNameShown = false; mobNameEl.style.display = 'none';
+  }
 }
 
 export function updateInteraction(dt: number) {

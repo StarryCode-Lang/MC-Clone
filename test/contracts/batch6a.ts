@@ -14,44 +14,21 @@
  * import 无法解析；用项目自带的 rolldown 打包为单文件 ESM 再 import。mobrules 只依赖
  * blocks（无渲染链），BANNER 注入 location/localStorage/document 即可求值。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, BANNER_MIN } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batch6a_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('batch6a', {
+  entrySource: `
 import { shadeSeek, strafeYaw, strafeFlipSeconds, knockbackResist, BABY_ZOMBIE, CAT_VARIANTS,
   catVariantIndex, SHADE_SCAN_INTERVAL, SHADE_SCAN_RADIUS, SHADE_SCAN_DISTANCES,
   SKELETON_STRAFE_FLIP_MIN, SKELETON_STRAFE_FLIP_MAX } from '../../src/mobrules';
 export { shadeSeek, strafeYaw, strafeFlipSeconds, knockbackResist, BABY_ZOMBIE, CAT_VARIANTS,
   catVariantIndex, SHADE_SCAN_INTERVAL, SHADE_SCAN_RADIUS, SHADE_SCAN_DISTANCES,
   SKELETON_STRAFE_FLIP_MIN, SKELETON_STRAFE_FLIP_MAX };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-`;
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batch6a_contracts: entryPath },
-  platform: 'node',
+`,
+  banner: BANNER_MIN,
+  inputName: 'batch6a_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batch6a_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-
-const M = await import(pathToFileURL(bundlePath).href) as {
+}) as {
   shadeSeek: (s: ReadonlyArray<readonly [number, number, number]>) => { yaw: number; dx: number; dz: number } | null;
   strafeYaw: (facingYaw: number, dir: number) => number;
   strafeFlipSeconds: (random?: () => number) => number;
@@ -65,6 +42,7 @@ const M = await import(pathToFileURL(bundlePath).href) as {
   SKELETON_STRAFE_FLIP_MIN: number;
   SKELETON_STRAFE_FLIP_MAX: number;
 };
+
 
 let n = 0;
 const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };

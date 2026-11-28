@@ -9,36 +9,7 @@
  *
  * 运行方式：同 batchc/batchd —— rolldown 自打包；notes/blocks 真实，audio 为桩。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batche_entry.ts');
-writeFileSync(entryPath, `
-import { notePitch, stepFromHit, melodyForDisc, jukeboxToggle, jukeboxIsPlaying, toggleJukebox, resetNotesRuntime } from '../../src/notes';
-import { SNOW_LAYER, BLOCKS, ITEMS, IT_SNOWBALL, isBlockItem, isItem, isPlant } from '../../src/blocks';
-import { nextBackupSlot, BACKUP_SLOTS } from '../../src/save';
-export const notes = { notePitch, stepFromHit, melodyForDisc, jukeboxToggle, jukeboxIsPlaying, toggleJukebox, resetNotesRuntime };
-export const bl = { SNOW_LAYER, BLOCKS, ITEMS, IT_SNOWBALL, isBlockItem, isItem, isPlant };
-export const save = { nextBackupSlot, BACKUP_SLOTS };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.requestAnimationFrame = () => 0;
-const fakeCtx = { fillStyle: '', drawImage() {}, clearRect() {}, fillRect() {} };
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => fakeCtx, width: 0, height: 0, textContent: '', title: '', parentNode: null });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null, body: { appendChild() {} } };
-`;
+import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_DOC } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\nexport const camera = { position: { x: 0, y: 1.62, z: 0 } };',
@@ -84,22 +55,22 @@ const leafStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batche: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('batche', {
+  entrySource: `
+import { notePitch, stepFromHit, melodyForDisc, jukeboxToggle, jukeboxIsPlaying, toggleJukebox, resetNotesRuntime } from '../../src/notes';
+import { SNOW_LAYER, BLOCKS, ITEMS, IT_SNOWBALL, isBlockItem, isItem, isPlant } from '../../src/blocks';
+import { nextBackupSlot, BACKUP_SLOTS } from '../../src/save';
+export const notes = { notePitch, stepFromHit, melodyForDisc, jukeboxToggle, jukeboxIsPlaying, toggleJukebox, resetNotesRuntime };
+export const bl = { SNOW_LAYER, BLOCKS, ITEMS, IT_SNOWBALL, isBlockItem, isItem, isPlant };
+export const save = { nextBackupSlot, BACKUP_SLOTS };
+`,
+  banner: BANNER_RAF_CTX_BODY_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [leafStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batche.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 /* ============ 1. 音符盒（Day25）============ */
 check(Math.abs(M.notes.notePitch(0) - 0.5) < 1e-9, 'notePitch(0) = 0.5 (官方最低档)');
@@ -133,5 +104,4 @@ check(M.save.BACKUP_SLOTS === 3, '3 rolling backup slots');
 check(M.save.nextBackupSlot(0) === 1 && M.save.nextBackupSlot(1) === 2 && M.save.nextBackupSlot(2) === 3 && M.save.nextBackupSlot(3) === 1,
   'nextBackupSlot cycles 1..3');
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

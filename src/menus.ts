@@ -16,6 +16,7 @@ import { showToast } from './creative';
 import { unlocked } from './achievements';
 import { ADVANCEMENT_TABS, advancementProgress, advancementVisible, allAdvancements, tabProgress } from './advancements';
 import { stats, statsCategories } from './stats';
+import { closePanelAndResume, createOverlayPanel, markPanelOpen, registerPanel, setPanelOpen } from './ui/panels';
 
 
 /* ============================================================
@@ -209,6 +210,20 @@ function applyLang() {
   byId('chestHintEl').textContent = T('chestHint');
   byId('craftTitleEl').textContent = T('craftTitle');
   byId('craftHintEl').textContent = T('craftHint');
+  // 各工作台面板的标题 / 提示（此前切英文后仍是中文）
+  byId('enchantTitleEl').textContent = T('enchantTitle');
+  byId('enchantHintEl').textContent = T('enchantHint');
+  byId('anvilTitleEl').textContent = T('anvilTitle');
+  byId('anvilHintEl').textContent = T('anvilHint');
+  byId('grindstoneTitleEl').textContent = T('grindstoneTitle');
+  byId('grindstoneHintEl').textContent = T('grindstoneHint');
+  byId('smithingTitleEl').textContent = T('smithingTitle');
+  byId('smithingHintEl').textContent = T('smithingHint');
+  byId('tradeTitleEl').textContent = T('tradeTitle');
+  byId('tradeHintEl').textContent = T('tradeHint');
+  byId('crafterTitleEl').textContent = T('crafterTitle');
+  byId('crafterHintEl').textContent = T('crafterHint');
+  byId('crafterClose').textContent = T('uiClose');
   byId('btnSettings').textContent = T('settings');
   byId('btnHelp').textContent = T('help');
   byId('btnSetBack').textContent = T('back');
@@ -254,6 +269,7 @@ export function heldItem() { const s = slots[selIdx]; return s && isItem(s.type)
    成就页（D98）：只读面板，L 键开关（E / Esc 关闭）
 ============================================================ */
 let achvEl: HTMLElement | null = null;
+let achvBody: HTMLElement | null = null;
 export let achvOpen = false;
 function renderAchv(): string {
   const prog = advancementProgress();
@@ -292,27 +308,37 @@ function renderAchv(): string {
 export function openAchvPanel(): void {
   if (achvOpen) return;
   if (!achvEl) {
-    achvEl = document.createElement('div');
-    achvEl.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:420px;max-height:70vh;overflow-y:auto;background:rgba(20,20,28,0.92);border:2px solid #6a6a78;border-radius:8px;padding:14px 18px;color:#e8e8f0;font:13px/1.7 sans-serif;z-index:30;display:none;';
-    document.body.appendChild(achvEl);
+    // 统一浮层面板（共享工厂，见 src/ui/panels.ts）
+    const p = createOverlayPanel({
+      id: 'achvPanel', className: 'text',
+      parent: (document.getElementById('hud') || document.body) as HTMLElement,
+    });
+    achvEl = p.el;
+    achvBody = p.bodyEl;
+    achvEl.style.width = 'min(420px,92vw)';
+    achvEl.style.maxHeight = '70vh';
   }
-  achvEl.innerHTML = renderAchv();
-  achvEl.style.display = 'block';
+  if (achvBody) achvBody.innerHTML = renderAchv();
+  setPanelOpen(achvEl, true);
   achvOpen = true;
+  markPanelOpen('achvPanel');
   releaseGameInput(false);
 }
 export function closeAchvPanel(): void {
   if (!achvOpen || !achvEl) return;
-  achvEl.style.display = 'none';
+  setPanelOpen(achvEl, false);
   achvOpen = false;
-  lockPointer();
+  closePanelAndResume();
 }
+/* —— 面板注册表：与其它面板同一套显隐 / 关闭语义 —— */
+registerPanel({ id: 'achvPanel', isOpen: () => achvOpen, close: () => closeAchvPanel(), hotkeys: false });
 export function toggleAchvPanel(): void { if (achvOpen) closeAchvPanel(); else openAchvPanel(); }
 
 /* ============================================================
    统计页（R14-C D419）：只读面板，J 键开关（E / Esc 关闭）
 ============================================================ */
 let statsEl: HTMLElement | null = null;
+let statsBody: HTMLElement | null = null;
 export let statsOpen = false;
 const STATS_ZH: Record<string, string> = {
   mined: '挖掘方块', placed: '放置方块', crafted: '合成物品', kills: '击杀生物', deaths: '死亡次数',
@@ -328,19 +354,26 @@ function renderStats(): string {
 export function openStatsPanel(): void {
   if (statsOpen) return;
   if (!statsEl) {
-    statsEl = document.createElement('div');
-    statsEl.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;max-height:70vh;overflow-y:auto;background:rgba(20,20,28,0.92);border:2px solid #6a6a78;border-radius:8px;padding:14px 18px;color:#e8e8f0;font:13px/1.7 sans-serif;z-index:30;display:none;';
-    document.body.appendChild(statsEl);
+    const p = createOverlayPanel({
+      id: 'statsPanel', className: 'text',
+      parent: (document.getElementById('hud') || document.body) as HTMLElement,
+    });
+    statsEl = p.el;
+    statsBody = p.bodyEl;
+    statsEl.style.width = 'min(380px,92vw)';
+    statsEl.style.maxHeight = '70vh';
   }
-  statsEl.innerHTML = renderStats();
-  statsEl.style.display = 'block';
+  if (statsBody) statsBody.innerHTML = renderStats();
+  setPanelOpen(statsEl, true);
   statsOpen = true;
+  markPanelOpen('statsPanel');
   releaseGameInput(false);
 }
 export function closeStatsPanel(): void {
   if (!statsOpen || !statsEl) return;
-  statsEl.style.display = 'none';
+  setPanelOpen(statsEl, false);
   statsOpen = false;
-  lockPointer();
+  closePanelAndResume();
 }
+registerPanel({ id: 'statsPanel', isOpen: () => statsOpen, close: () => closeStatsPanel(), hotkeys: false });
 export function toggleStatsPanel(): void { if (statsOpen) closeStatsPanel(); else openStatsPanel(); }

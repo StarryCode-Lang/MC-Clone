@@ -99,10 +99,12 @@ const SCAFFOLD_LANDING_KEY = '__mcScaffoldLanding';
 type ScaffoldLandingFn = (prevFeetY: number, blockY: number, delta: number) => boolean;
 
 // 潜行边缘保护：脚下四角是否有支撑（脚手架顶面可站立，同样提供支撑）
+// 四角偏移提为模块常量：原先每次调用都新建嵌套数组（潜行时每物理步 2 次）
+const GROUND_OFFSETS: ReadonlyArray<readonly [number, number]> = [[-PW, -PW], [PW, -PW], [-PW, PW], [PW, PW]];
 function groundBelow() {
   const p = player.pos;
   const y = Math.floor(p.y - 0.6);
-  for (const [ox, oz] of [[-PW, -PW], [PW, -PW], [-PW, PW], [PW, PW]]) {
+  for (const [ox, oz] of GROUND_OFFSETS) {
     const b = getBlock(Math.floor(p.x + ox), y, Math.floor(p.z + oz));
     if (isSolid(b) || isScaffolding(b)) return true;
   }
@@ -267,7 +269,13 @@ export function physicsStep(dt: number) {
     || getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 1.0), Math.floor(player.pos.z)) === POWDER_SNOW;
   // D203 官方 Slowness：移速 ×(1 − 15%/级)（IV −60% 下限 0.4）
   const slowK = effectRemaining('slowness') > 0 ? slownessFactor(effectAmp('slowness')) : 1;
-  const dsMul = depthStriderLevel(); // R36 深海探索者：水下减速保留乘数（0 级 = 现状 3.1）
+  // R36 深海探索者（官方 /w/Depth_Strider：每级减免 30% 水中减速）
+  // 水中速度 = 陆地步速 −（陆地步速 − 现状水中速度 3.1）× 保留乘数
+  // 保留乘数 = 1 − 30%×级（0 级 = 1 → 水速仍为 3.1；III 级 = 0.1 ≈ 陆地步速）
+  // 此前把「等级」直接当乘数：0 级 → 3.1×0 = 0 → 没穿附魔鞋时水下完全无法移动。
+  const dsLv = depthStriderLevel();
+  const dsMul = 1 - 0.3 * Math.max(0, dsLv);
+  const waterSpeed = WALK - (WALK - 3.1) * dsMul;
   // 第5波官方灵魂疾行（/w/Soul_Speed）：灵魂沙上方移速 ×(1.3 + 0.105×等级)，替代灵魂沙减速 ×0.4
   const soulSpeedLv = soulSpeedLevel();
   const soulK = underB === SOUL_SAND && soulSpeedLv > 0 ? soulSpeedFactor(soulSpeedLv) : soulSandSpeedFactor(underB);
@@ -281,7 +289,7 @@ export function physicsStep(dt: number) {
     SLIME_BLOCK: number; HONEY_BLOCK: number; HONEY_SLIDE_MAX_FALL: number;
   } | undefined;
   const groundFactor = SR ? SR.stickyWalkFactor(underB) : 1;
-  const speed = ((sneaking || shieldBlocking) ? 1.3 * sneakK : player.inWater ? 3.1 * dsMul : (sprinting ? SPRINT : WALK)) * (inWeb ? webSpeedFactor(effectRemaining('weaving') > 0) : 1) * useFactor * slowK * groundFactor * soulK * (inPowder ? 0.4 : 1) * (player.inWater && effectRemaining('dolphins_grace') > 0 ? 1.75 : 1); // 第6波盘丝：蛛网减速 -25% // R80 海豚的恩惠：游泳 ×1.75（官方 Dolphin's Grace，effect 由 entities 海豚授予）
+  const speed = ((sneaking || shieldBlocking) ? 1.3 * sneakK : player.inWater ? waterSpeed : (sprinting ? SPRINT : WALK)) * (inWeb ? webSpeedFactor(effectRemaining('weaving') > 0) : 1) * useFactor * slowK * groundFactor * soulK * (inPowder ? 0.4 : 1) * (player.inWater && effectRemaining('dolphins_grace') > 0 ? 1.75 : 1); // 第6波盘丝：蛛网减速 -25% // R80 海豚的恩惠：游泳 ×1.75（官方 Dolphin's Grace，effect 由 entities 海豚授予）
   const accel = player.inWater ? 8 : underB === ICE ? 2.2 : (player.onGround ? 22 : 5.5); // 冰面极滑
   player.vel.x += (wx * speed - player.vel.x) * Math.min(1, accel * dt);
   player.vel.z += (wz * speed - player.vel.z) * Math.min(1, accel * dt);

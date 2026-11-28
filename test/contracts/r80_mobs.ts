@@ -24,25 +24,12 @@
  * survival/inventory/creative/input/armor/weather 以桩模块替换；blocks/mobrules/entities/
  * mob_models/mob_save/effects/worldgen 全走真实代码。
  */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_HTML_BODY_PERF_DOC } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0, innerHTML: '' });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, body: fakeEl(), pointerLockElement: null };
-globalThis.performance = globalThis.performance || { now: () => 0 };
-`;
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /* —— 注册表 bundle（blocks + mobrules 真实；config 走真实模块——banner 提供 DOM shim）—— */
 const REG_STUBS: Record<string, string> = {};
@@ -79,9 +66,7 @@ const STUB_SOURCE: Record<string, string> = {
 };
 
 async function bundle(name: string, entrySource: string, stubs: Record<string, string>) {
-  const entryPath = path.join(tmpDir, name + '_entry.ts');
-  writeFileSync(entryPath, entrySource);
-  const stubPlugin = {
+const stubPlugin = {
     name: name + '-stubs',
     resolveId(source: string, importer: string | undefined) {
       if (!importer) return null;
@@ -94,20 +79,7 @@ async function bundle(name: string, entrySource: string, stubs: Record<string, s
       return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
     },
   };
-  const { rolldown } = await import('rolldown');
-  const built = await rolldown({
-    input: { [name]: entryPath },
-    platform: 'node',
-    plugins: [stubPlugin as never],
-    transform: { typescript: { onlyRemoveTypeImports: true } },
-  });
-  const gen = await built.generate({ format: 'esm', banner: BANNER });
-  await built.close();
-  const bundlePath = path.join(tmpDir, name + '.mjs');
-  writeFileSync(bundlePath, gen.output[0].code);
-  const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-  try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
-  return M;
+  return bundleContract(name, { entrySource: entrySource, banner: BANNER_HTML_BODY_PERF_DOC, entryFile: name + '_entry', plugins: [stubPlugin as never] });
 }
 
 /* —— Bundle R：注册表（blocks + mobrules 真实）—— */
@@ -145,8 +117,7 @@ export { B, mobs, spawnMobAt, updateMobs, feedMob, killMob, shearMooshroom, appl
 
 const { B, isBreedFood } = R;
 void isBreedFood;
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 const segIds = (reg: Record<string, unknown>, lo: number, hi: number): number[] =>
   Object.keys(reg).map(Number).filter(n => Number.isInteger(n) && n >= lo && n <= hi).sort((a, b) => a - b);
 const total = (drops: Array<{ type: number; count: number }>, t: number) =>

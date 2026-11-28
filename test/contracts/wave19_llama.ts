@@ -2,27 +2,15 @@
  * Bundle A：llama_inventory 真实 + chest 桩（DOM 隔离），测装箱/格数/UI/右键优先级。
  * Bundle B：savedata 真实（零依赖），测 16/18/19/21 行校验与旧档兼容。
  * Bundle C：mob_save 真实 + entities/player/mob_models/mobrules/village_rules 桩，测物品往返。 */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_MIN } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-`;
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
 async function bundle(name: string, entry: string, stubs: Record<string, string>, re: RegExp) {
-  const entryPath = path.join(tmpDir, name + '_entry.ts');
-  writeFileSync(entryPath, entry);
-  const { rolldown } = await import('rolldown');
-  const built = await rolldown({
-    input: { [name]: entryPath }, platform: 'node',
-    plugins: [{
+const inlineStub = {
       name: name + '-stubs',
       resolveId(source: string, importer: string | undefined) {
         if (!importer) return null;
@@ -32,19 +20,10 @@ async function bundle(name: string, entry: string, stubs: Record<string, string>
         return m ? 'stub:' + m[1] : null;
       },
       load(id: string) { return id.startsWith('stub:') ? stubs[id.slice(5)] : null; },
-    } as never],
-    transform: { typescript: { onlyRemoveTypeImports: true } },
-  });
-  const gen = await built.generate({ format: 'esm', banner: BANNER });
-  await built.close();
-  const file = path.join(tmpDir, name + '.mjs');
-  writeFileSync(file, gen.output[0].code);
-  const M = await import(pathToFileURL(file).href) as Record<string, any>;
-  try { rmSync(file, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
-  return M;
+    };
+  return bundleContract(name, { entrySource: entry, banner: BANNER_MIN, entryFile: name + '_entry', plugins: [inlineStub as never] });
 }
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 /* ==================== A. 羊驼储物数据层 ==================== */
 const A = await bundle('w19_llama', `

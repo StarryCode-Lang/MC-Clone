@@ -32,6 +32,7 @@ import { playNoise } from './audio';
 import { bindStackPainters, drawItemStack } from './gui_draw';
 import { createStationIo } from './gui_station';
 import { spendLevels, xpLevel } from './experience';
+import { closePanelAndResume, closePanelsInGroup, markPanelOpen } from './ui/panels';
 import {
   anvilEnchantedBookPlan, anvilMaterialPlan, anvilPlan, anvilRenamePlan, enchantLabel, enchantsOf,
   itemEnchantLabel, priorWorkCost, priorWorkNext, repairMaterialOf,
@@ -168,7 +169,8 @@ const { givePlayer, dropAtFeet, clearSlotToHotbar, slotClick } = createStationIo
 /* ---- 结果格点击：扣等级 → 消耗输入 → 结果进快捷栏 ---- */
 function takeResult() {
   const p = computeUiPlan();
-  if (!p) return;
+  // 无可用方案时给明确提示（此前静默返回 → 玩家以为「点了没反应」）
+  if (!p) { showToast('铁砧：放入两件同类物品，或「装备 + 附魔书」'); return; }
   if (p.tooExpensive || !p.result) { showToast(T('anvilTooExpensive')); return; }
   if (!spendLevels(p.cost)) { showToast(T('anvilNeedLevels').replace('{0}', String(p.cost))); return; }
   const target = slotA;
@@ -238,8 +240,10 @@ registerMendingSource('hotbar', {
 
 export function openAnvil(x: number, y: number, z: number) {
   if (anvilOpen) return;
+  closePanelsInGroup('station', 'anvilPanel'); // 同组互斥：先关掉其它工作台面板
   pos = { x, y, z };
   anvilOpen = true;
+  markPanelOpen('anvilPanel');
   panel.classList.add('open');
   releaseGameInput(false);
   _setMouseL(false); _setMouseR(false);
@@ -258,6 +262,7 @@ export function closeAnvil() {
   pos = null;
   updateHotbar(); updateHeld(); markSaveDirty();
   draw();
+  closePanelAndResume(); // 统一收尾：恢复游戏输入（否则关闭后画面像卡死）
 }
 
 slotAEl.addEventListener('click', () => slotClick(0));

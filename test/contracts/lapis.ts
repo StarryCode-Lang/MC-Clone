@@ -15,42 +15,12 @@
  * 只为取得 RECIPES 配方表（配方数据的唯一权威所在）；其余被测模块（worldgen/blocks/mining/
  * experience/enchants/config/stack_ops）全部走真实代码。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'lapis_contracts_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import { blockLoot, canHarvest } from '../../src/mining';
-import { blockXp } from '../../src/experience';
-import { lapisCost } from '../../src/enchants';
-import { genChunkData, setWorldGenContext } from '../../src/worldgen';
-import { WORLDGEN_VERSION } from '../../src/config';
-import { RECIPES } from '../../src/crafting';
-import { craftStacksAtomic } from '../../src/stack_ops';
-export { B, blockLoot, canHarvest, blockXp, lapisCost, genChunkData, setWorldGenContext, WORLDGEN_VERSION, RECIPES, craftStacksAtomic };
-`);
 
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
 
-/* —— UI 桩：crafting.ts 的渲染/输入依赖置空（被测对象只有 RECIPES 数据）—— */
-const STUB_SOURCE: Record<string, string> = {
+/* —— UI 桩：crafting.ts 的渲染/输入依赖置空（被测对象只有 RECIPES 数据）—— */const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
     'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
   creative: 'export function showToast() {} export function iconFor() { return null; }',
@@ -74,19 +44,25 @@ const uiStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { lapis_contracts: entryPath },
-  platform: 'node',
-  plugins: [uiStubs as never],
+const M = await bundleContract('lapis', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import { blockLoot, canHarvest } from '../../src/mining';
+import { blockXp } from '../../src/experience';
+import { lapisCost } from '../../src/enchants';
+import { genChunkData, setWorldGenContext } from '../../src/worldgen';
+import { WORLDGEN_VERSION } from '../../src/config';
+import { RECIPES } from '../../src/crafting';
+import { craftStacksAtomic } from '../../src/stack_ops';
+export { B, blockLoot, canHarvest, blockXp, lapisCost, genChunkData, setWorldGenContext, WORLDGEN_VERSION, RECIPES, craftStacksAtomic };
+`,
+  banner: BANNER_DOC,
+  inputName: 'lapis_contracts',
+  entryFile: 'lapis_contracts_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [uiStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'lapis_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const { B, blockLoot, canHarvest, blockXp, lapisCost, genChunkData, setWorldGenContext,
   WORLDGEN_VERSION, RECIPES, craftStacksAtomic } = M as {
   B: typeof import('../../src/blocks');
@@ -101,8 +77,7 @@ const { B, blockLoot, canHarvest, blockXp, lapisCost, genChunkData, setWorldGenC
   craftStacksAtomic: typeof import('../../src/stack_ops')['craftStacksAtomic'];
 };
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 const tool = (id: number) => B.ITEMS[id];
 const stonePick = tool(B.IT_PICK_S), woodPick = tool(B.IT_PICK_W), ironPick = tool(B.IT_PICK_I);
 
@@ -171,5 +146,4 @@ check(lapisCost(0) === 1 && lapisCost(1) === 2 && lapisCost(2) === 3, 'enchant s
 /* —— 7. 方块表健康：不透明表已含青金石（光照/mesher 依赖）—— */
 check(B.OPAQUE[B.LAPIS_ORE] === 1 && B.OPAQUE[B.LAPIS_BLOCK] === 1, 'lapis blocks are registered opaque');
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, totalLapis: total, lapisYRange: [minY, maxY], status: 'PASS' }));

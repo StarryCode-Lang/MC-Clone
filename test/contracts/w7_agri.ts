@@ -18,26 +18,15 @@
  * 运行方式：rolldown 自打包（src 无扩展名导入 + config/crafting 顶层 DOM 需要 banner shim）。
  * Bundle A = blocks/blocktables/agri_rules/mining/fishing 真实；Bundle B = crafting（UI 桩）。
  */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC } from '../contracts_harness.ts';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
 const src = (p: string): string => readFileSync(path.join(root, 'src', p), 'utf8');
 
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, body: fakeEl(), pointerLockElement: null };
-globalThis.performance = globalThis.performance || { now: () => 0 };
-`;
 
 /* crafting.ts 的 UI 依赖桩（同 r79 契约口径） */
 const STUB_SOURCE: Record<string, string> = {
@@ -75,9 +64,7 @@ export function unequipArmor() {}`,
 };
 
 async function bundle(name: string, entrySource: string, importerMatch: RegExp, stubs: Record<string, string> = {}) {
-  const entryPath = path.join(tmpDir, name + '_entry.ts');
-  writeFileSync(entryPath, entrySource);
-  const stubPlugin = {
+const stubPlugin = {
     name: name + '-stubs',
     resolveId(source: string, importer: string | undefined) {
       if (!importer) return null;
@@ -90,16 +77,7 @@ async function bundle(name: string, entrySource: string, importerMatch: RegExp, 
     },
     load(id: string) { return id.startsWith('stub:') ? stubs[id.slice(5)] : null; },
   };
-  const { rolldown } = await import('rolldown');
-  const built = await rolldown({ input: { [name]: entryPath }, platform: 'node', plugins: [stubPlugin as never],
-    transform: { typescript: { onlyRemoveTypeImports: true } } });
-  const gen = await built.generate({ format: 'esm', banner: BANNER });
-  await built.close();
-  const out = path.join(tmpDir, name + '.mjs');
-  writeFileSync(out, gen.output[0].code);
-  const M = await import(pathToFileURL(out).href) as Record<string, any>;
-  try { rmSync(out, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
-  return M;
+  return bundleContract(name, { entrySource: entrySource, banner: BANNER_BODY_PERF_DOC, entryFile: name + '_entry', plugins: [stubPlugin as never] });
 }
 
 const A = await bundle('w7_agri_a', `
@@ -150,8 +128,7 @@ export { notifyCrops, growGiantMushroom, bonemealWave7Plant, harvestGlowBerries,
 const { B, BT, AR, blockLoot, silkProbe, fortuneProbe, FISHING_JUNK } = A;
 const { RECIPES, matchRecipe } = C;
 (globalThis as Record<string, unknown>).__w7Notify = R.notifyCrops;
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 const emptyGrid = (): Array<null | { type: number; count: number }> => new Array(9).fill(null);
 const grid = (spec: Record<number, string>): Array<null | { type: number; count: number }> => {
   const g = emptyGrid();

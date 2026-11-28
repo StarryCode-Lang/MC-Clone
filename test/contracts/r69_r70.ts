@@ -21,20 +21,10 @@
  *
  * 运行方式说明（同 r65/r62 自打包模式）：重依赖以桩模块替换；rolldown 打包为单文件 ESM 再 import。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+import { bundleContract, makeChecker, BANNER_HTML_DOC } from '../contracts_harness.ts';
 
 async function bundle(name: string, entrySource: string, stubs: Record<string, string>, stubMatch: RegExp) {
-  const entryPath = path.join(tmpDir, name + '_entry.ts');
-  writeFileSync(entryPath, entrySource);
-  const leafStubs = {
+const leafStubs = {
     name: name + '-leaf-stubs',
     resolveId(source: string, importer: string | undefined) {
       if (!importer) return null;
@@ -47,34 +37,12 @@ async function bundle(name: string, entrySource: string, stubs: Record<string, s
       return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
     },
   };
-  const { rolldown } = await import('rolldown');
-  const built = await rolldown({
-    input: { [name]: entryPath },
-    platform: 'node',
-    plugins: [leafStubs as never],
-    transform: { typescript: { onlyRemoveTypeImports: true } },
-  });
-  const gen = await built.generate({ format: 'esm', banner: BANNER });
-  await built.close();
-  const bundlePath = path.join(tmpDir, name + '.mjs');
-  writeFileSync(bundlePath, gen.output[0].code);
-  const M = await import(pathToFileURL(bundlePath).href) as Record<string, unknown>;
-  try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
-  return M;
+  return bundleContract(name, { entrySource: entrySource, banner: BANNER_HTML_DOC, entryFile: name + '_entry', plugins: [leafStubs as never] });
 }
 
 /* —— DOM / 浏览器全局 shim（config.ts 顶层需要；同 batch_r58 banner）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0, innerHTML: '' });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 const approx = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) < eps;
 
 /* ==================== Bundle A：巡逻队 + 狐狸 + 存档兼容（batch_r58 桩模式） ==================== */

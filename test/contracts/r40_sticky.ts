@@ -13,18 +13,10 @@
  *   4. 全局钩子 __mcStickyRules 已注册且字段齐全
  *   配方断言见 crafting_grid.ts（那里已打包 RECIPES，避免把 DOM 链拉进本契约）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, makeChecker, BANNER_BODY_DOC } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'r40_sticky_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('r40_sticky', {
+  entrySource: `
 export * from '../../src/sticky_rules';
 export {
   SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
@@ -35,26 +27,13 @@ export {
 } from '../../src/blocktables';
 export { GLAZED_BASE } from '../../src/wonder_r39_fam_terracotta';
 export { ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
-`);
+`,
+  banner: BANNER_BODY_DOC,
+  inputName: 'r40',
+}) as Record<string, any>;
 
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.document = { createElement: () => ({ getContext: () => null, width: 0, height: 0 }), getElementById: () => null, addEventListener() {}, body: { appendChild() {} } };
-`;
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({ input: { r40: entryPath }, platform: 'node' });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'r40_sticky.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
-
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 const {
   SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
   GLAZED_TERRACOTTA_BASE, GLAZED_TERRACOTTA_END, isGlazedTerracotta, EXT_SOLID,

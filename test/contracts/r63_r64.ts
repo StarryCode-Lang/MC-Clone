@@ -25,65 +25,7 @@
  * blocks/config 真实，render/world/player/fx/audio/survival/weather/inventory/creative/
  * lighting/input/interaction/menus/crops 为可控桩（world 桩支持 setGround 控制地面高度）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'r63_entry.ts');
-writeFileSync(entryPath, `
-import { updateMobs, mobs, spawnMobAt } from '../../src/entities';
-import type { Mob } from '../../src/entities';
-import { gameRules, dayTime, dead } from '../../src/config';
-import { SLIME, slimeHopDelay, slimeHopIndex, strafeYaw, strafeFlipSeconds, SKELETON_STRAFE_FLIP_MIN, SKELETON_STRAFE_FLIP_MAX, PHANTOM, WITCH } from '../../src/mobrules';
-import { brewModifierResult, brewResultOf, SPLASH_OF, POTION_MODIFIERS, BOTTLE_ITEMS, BREW_RECIPES, potionModifierOf } from '../../src/brew_rules';
-import { ITEMS, rollFoodEffects, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_SLOWNESS, IT_SPLASH_HARMING,
-  IT_POTION_SPEED, IT_POTION_SPEED_II, IT_POTION_STRENGTH, IT_POTION_STRENGTH_II, IT_POTION_REGEN, IT_POTION_REGEN_II,
-  IT_POTION_POISON, IT_POTION_POISON_II, IT_POTION_HEAL, IT_POTION_HEAL_II, IT_POTION_LEAPING, IT_POTION_LEAPING_II,
-  IT_POTION_HARMING, IT_POTION_HARMING_II, IT_POTION_SLOWNESS, IT_POTION_SLOWNESS_IV, IT_POTION_WEAKNESS, IT_POTION_WEAKNESS_EXT,
-  IT_POTION_NIGHT_VISION, IT_POTION_NIGHT_VISION_EXT, IT_POTION_WATER_BREATHING, IT_POTION_WATER_BREATHING_EXT,
-  IT_POTION_SLOW_FALLING, IT_POTION_SLOW_FALLING_EXT, IT_POTION_INVIS, IT_POTION_INVIS_EXT,
-  IT_SPLASH_SPEED_II, IT_SPLASH_STRENGTH_II, IT_SPLASH_REGEN_II, IT_SPLASH_POISON_II, IT_SPLASH_NIGHT_VISION,
-  IT_SPLASH_WATER_BREATHING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ENCH_GOLDEN_APPLE, IT_SUGAR, IT_POTION_AWKWARD } from '../../src/blocks';
-import { addEffect, activeEffects, effectRemaining, clearEffects } from '../../src/effects';
-import { ENCH_SOUL_SPEED, ENCH_SWIFT_SNEAK, ENCHANTS, enchantDef, enchantLevelForCost } from '../../src/enchants';
-import { player } from './player';
-import { proj, bursts } from './fx';
-import { hits } from './survival';
-import { setGround } from './world';
-export const ent = { updateMobs, mobs, spawnMobAt, gameRules, dayTime, dead, player };
-export type MobT = Mob;
-export const mr = { SLIME, slimeHopDelay, slimeHopIndex, strafeYaw, strafeFlipSeconds, SKELETON_STRAFE_FLIP_MIN, SKELETON_STRAFE_FLIP_MAX, PHANTOM, WITCH };
-export const brew = { brewModifierResult, brewResultOf, SPLASH_OF, POTION_MODIFIERS, BOTTLE_ITEMS, BREW_RECIPES, potionModifierOf };
-export const bl = { ITEMS, rollFoodEffects, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_SLOWNESS, IT_SPLASH_HARMING,
-  IT_POTION_SPEED, IT_POTION_SPEED_II, IT_POTION_STRENGTH, IT_POTION_STRENGTH_II, IT_POTION_REGEN, IT_POTION_REGEN_II,
-  IT_POTION_POISON, IT_POTION_POISON_II, IT_POTION_HEAL, IT_POTION_HEAL_II, IT_POTION_LEAPING, IT_POTION_LEAPING_II,
-  IT_POTION_HARMING, IT_POTION_HARMING_II, IT_POTION_SLOWNESS, IT_POTION_SLOWNESS_IV, IT_POTION_WEAKNESS, IT_POTION_WEAKNESS_EXT,
-  IT_POTION_NIGHT_VISION, IT_POTION_NIGHT_VISION_EXT, IT_POTION_WATER_BREATHING, IT_POTION_WATER_BREATHING_EXT,
-  IT_POTION_SLOW_FALLING, IT_POTION_SLOW_FALLING_EXT, IT_POTION_INVIS, IT_POTION_INVIS_EXT,
-  IT_SPLASH_SPEED_II, IT_SPLASH_STRENGTH_II, IT_SPLASH_REGEN_II, IT_SPLASH_POISON_II, IT_SPLASH_NIGHT_VISION,
-  IT_SPLASH_WATER_BREATHING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ENCH_GOLDEN_APPLE, IT_SUGAR, IT_POTION_AWKWARD };
-export const eff = { addEffect, activeEffects, effectRemaining, clearEffects };
-export const ench = { ENCH_SOUL_SPEED, ENCH_SWIFT_SNEAK, ENCHANTS, enchantDef, enchantLevelForCost };
-export const stubs = { proj, bursts, hits, setGround };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.requestAnimationFrame = () => 0;
-const fakeCtx = { fillStyle: '', drawImage() {}, clearRect() {}, fillRect() {} };
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => fakeCtx, width: 0, height: 0, textContent: '', title: '', parentNode: null });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null, body: { appendChild() {} } };
-globalThis.performance = globalThis.performance ?? { now: () => Date.now() };
-`;
+import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_PERF_DOC } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
@@ -134,22 +76,51 @@ const leafStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { r63_r64: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('r63_r64', {
+  entrySource: `
+import { updateMobs, mobs, spawnMobAt } from '../../src/entities';
+import type { Mob } from '../../src/entities';
+import { gameRules, dayTime, dead } from '../../src/config';
+import { SLIME, slimeHopDelay, slimeHopIndex, strafeYaw, strafeFlipSeconds, SKELETON_STRAFE_FLIP_MIN, SKELETON_STRAFE_FLIP_MAX, PHANTOM, WITCH } from '../../src/mobrules';
+import { brewModifierResult, brewResultOf, SPLASH_OF, POTION_MODIFIERS, BOTTLE_ITEMS, BREW_RECIPES, potionModifierOf } from '../../src/brew_rules';
+import { ITEMS, rollFoodEffects, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_SLOWNESS, IT_SPLASH_HARMING,
+  IT_POTION_SPEED, IT_POTION_SPEED_II, IT_POTION_STRENGTH, IT_POTION_STRENGTH_II, IT_POTION_REGEN, IT_POTION_REGEN_II,
+  IT_POTION_POISON, IT_POTION_POISON_II, IT_POTION_HEAL, IT_POTION_HEAL_II, IT_POTION_LEAPING, IT_POTION_LEAPING_II,
+  IT_POTION_HARMING, IT_POTION_HARMING_II, IT_POTION_SLOWNESS, IT_POTION_SLOWNESS_IV, IT_POTION_WEAKNESS, IT_POTION_WEAKNESS_EXT,
+  IT_POTION_NIGHT_VISION, IT_POTION_NIGHT_VISION_EXT, IT_POTION_WATER_BREATHING, IT_POTION_WATER_BREATHING_EXT,
+  IT_POTION_SLOW_FALLING, IT_POTION_SLOW_FALLING_EXT, IT_POTION_INVIS, IT_POTION_INVIS_EXT,
+  IT_SPLASH_SPEED_II, IT_SPLASH_STRENGTH_II, IT_SPLASH_REGEN_II, IT_SPLASH_POISON_II, IT_SPLASH_NIGHT_VISION,
+  IT_SPLASH_WATER_BREATHING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ENCH_GOLDEN_APPLE, IT_SUGAR, IT_POTION_AWKWARD } from '../../src/blocks';
+import { addEffect, activeEffects, effectRemaining, clearEffects } from '../../src/effects';
+import { ENCH_SOUL_SPEED, ENCH_SWIFT_SNEAK, ENCHANTS, enchantDef, enchantLevelForCost } from '../../src/enchants';
+import { player } from './player';
+import { proj, bursts } from './fx';
+import { hits } from './survival';
+import { setGround } from './world';
+export const ent = { updateMobs, mobs, spawnMobAt, gameRules, dayTime, dead, player };
+export type MobT = Mob;
+export const mr = { SLIME, slimeHopDelay, slimeHopIndex, strafeYaw, strafeFlipSeconds, SKELETON_STRAFE_FLIP_MIN, SKELETON_STRAFE_FLIP_MAX, PHANTOM, WITCH };
+export const brew = { brewModifierResult, brewResultOf, SPLASH_OF, POTION_MODIFIERS, BOTTLE_ITEMS, BREW_RECIPES, potionModifierOf };
+export const bl = { ITEMS, rollFoodEffects, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_SLOWNESS, IT_SPLASH_HARMING,
+  IT_POTION_SPEED, IT_POTION_SPEED_II, IT_POTION_STRENGTH, IT_POTION_STRENGTH_II, IT_POTION_REGEN, IT_POTION_REGEN_II,
+  IT_POTION_POISON, IT_POTION_POISON_II, IT_POTION_HEAL, IT_POTION_HEAL_II, IT_POTION_LEAPING, IT_POTION_LEAPING_II,
+  IT_POTION_HARMING, IT_POTION_HARMING_II, IT_POTION_SLOWNESS, IT_POTION_SLOWNESS_IV, IT_POTION_WEAKNESS, IT_POTION_WEAKNESS_EXT,
+  IT_POTION_NIGHT_VISION, IT_POTION_NIGHT_VISION_EXT, IT_POTION_WATER_BREATHING, IT_POTION_WATER_BREATHING_EXT,
+  IT_POTION_SLOW_FALLING, IT_POTION_SLOW_FALLING_EXT, IT_POTION_INVIS, IT_POTION_INVIS_EXT,
+  IT_SPLASH_SPEED_II, IT_SPLASH_STRENGTH_II, IT_SPLASH_REGEN_II, IT_SPLASH_POISON_II, IT_SPLASH_NIGHT_VISION,
+  IT_SPLASH_WATER_BREATHING, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_ENCH_GOLDEN_APPLE, IT_SUGAR, IT_POTION_AWKWARD };
+export const eff = { addEffect, activeEffects, effectRemaining, clearEffects };
+export const ench = { ENCH_SOUL_SPEED, ENCH_SWIFT_SNEAK, ENCHANTS, enchantDef, enchantLevelForCost };
+export const stubs = { proj, bursts, hits, setGround };
+`,
+  banner: BANNER_RAF_CTX_BODY_PERF_DOC,
+  entryFile: 'r63_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [leafStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'r63_r64.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 /* 行为级模拟工具：关掉自然生成（防桩世界里随机刷怪污染断言），按 dt 步进 updateMobs。 */
 const ENT = M.ent as {
@@ -447,5 +418,4 @@ const bl = M.bl as Record<string, number | ((it: { effects?: unknown[] }, r?: ()
   check(new Set(EC.ENCHANTS.map(e => e.id)).size === EC.ENCHANTS.length, 'ENCHANTS 全表 id 唯一（35/36 段无撞号）');
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果 */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

@@ -20,39 +20,11 @@
  * crops/config 全走真实代码。交互/渲染层（interaction.ts/entities.ts/redstone_ext.ts）不在
  * 打包范围——其行为由浏览器 autotest 覆盖（禁 Math.random 之外蜜蜂 AI 侧 30% 判定在 entities）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'r54_r55_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import * as BT from '../../src/blocktables';
-import { notifyCrops, forceCropGrowth, resetCrops, pollinateCropAt, pendingFruitBreaks, forceFruitBreaks, bonemealAdvance } from '../../src/crops';
-import { ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
-import { setBlock as stubSetBlock, getBlock as stubGetBlock } from './r54_stub_world';
-export { B, BT, notifyCrops, forceCropGrowth, resetCrops, pollinateCropAt, pendingFruitBreaks, forceFruitBreaks, bonemealAdvance, ATLAS_COLS, ATLAS_ROWS, stubSetBlock, stubGetBlock };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 
 /* —— 桩：crops.ts 的重依赖（world = Map 体素存档；fx = 掉落收集；lighting/audio/weather 置空）——
  *  world 桩复刻真实 world.setBlock 的两行语义（同 crops2.ts）：t===AIR 时上方植物依附递归 +
- *  末尾 __cropsNotify 晚绑定。 */
-const STUB_SOURCE: Record<string, string> = {
+ *  末尾 __cropsNotify 晚绑定。 */const STUB_SOURCE: Record<string, string> = {
   world: `
 const store = new Map();
 export const chunks = new Map();
@@ -92,20 +64,21 @@ const stubPlugin = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { r54_r55_contracts: entryPath },
-  platform: 'node',
-  plugins: [stubPlugin as never],
+const M = await bundleContract('r54_r55', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import * as BT from '../../src/blocktables';
+import { notifyCrops, forceCropGrowth, resetCrops, pollinateCropAt, pendingFruitBreaks, forceFruitBreaks, bonemealAdvance } from '../../src/crops';
+import { ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
+import { setBlock as stubSetBlock, getBlock as stubGetBlock } from './r54_stub_world';
+export { B, BT, notifyCrops, forceCropGrowth, resetCrops, pollinateCropAt, pendingFruitBreaks, forceFruitBreaks, bonemealAdvance, ATLAS_COLS, ATLAS_ROWS, stubSetBlock, stubGetBlock };
+`,
+  banner: BANNER_DOC,
+  inputName: 'r54_r55_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'r54_r55_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
+  plugins: [stubPlugin as never],
+}) as Record<string, any>;
 
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
 
 const {
   B, BT, notifyCrops, forceCropGrowth, resetCrops, pollinateCropAt, pendingFruitBreaks, forceFruitBreaks,
@@ -114,8 +87,7 @@ const {
 (globalThis as Record<string, unknown>).__cropsNotify = notifyCrops;
 (globalThis as Record<string, unknown>).__isPlant = B.isPlant;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 function drops(): Array<{ x: number; y: number; z: number; type: number }> {
   return ((globalThis as Record<string, unknown>).__drops as Array<{ x: number; y: number; z: number; type: number }>) ?? [];
 }

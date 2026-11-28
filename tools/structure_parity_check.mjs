@@ -52,31 +52,56 @@ globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: 
 globalThis.window = globalThis;
 try { globalThis.navigator = globalThis.navigator || { hardwareConcurrency: 4 }; } catch (e) { /* Node 21+ navigator 只读，已有默认值 */ }
 `;
+/* bundle 单飞：5 个区域分片共用同一份 bundle —— bundle 内容与区域无关
+ * （区域在 import 时按 PARITY_REGION 过滤，见下方 PARITY_REGION 赋值）。
+ * 改造前 5 个分片各自 rolldown 打包一次：5 份原生打包在 4 核上互相抢 CPU，
+ * 整项「结构奇偶」实测 12.7s。现在先到者打包并原子发布，其余进程等文件出现后直接
+ * import —— 只打 1 次包，其余 4 个进程立刻开始算指纹。
+ * 打包本身走 test/contracts_bundle_cache.mjs（bundle 内容缓存），跨轮次也能复用。 */
+async function ensureBundle() {
+  const bundlePath = path.join(cacheDir, `${STAMP}.bundle.mjs`);
+  const lockPath = bundlePath + '.lock';
+  const deadline = Date.now() + 120000;
+  fs.mkdirSync(cacheDir, { recursive: true });
+  while (Date.now() < deadline) {
+    if (fs.existsSync(bundlePath)) return bundlePath;
+    let held = false;
+    try { fs.writeFileSync(lockPath, String(process.pid), { flag: 'wx' }); held = true; }
+    catch {
+      // 持有者崩溃留下的旧锁（>120s）直接回收
+      try { if (Date.now() - fs.statSync(lockPath).mtimeMs > 120000) fs.rmSync(lockPath, { force: true }); } catch { /* 忽略 */ }
+    }
+    if (!held) { await new Promise((res) => setTimeout(res, 100)); continue; }
+    try {
+      const cacheMod = await import(pathToFileURL(path.join(here, '..', 'test', 'contracts_bundle_cache.mjs')).href);
+      const built = await cacheMod.rolldown({
+        input: { parity_entry: path.join(here, 'parity_entry_impl.ts') },
+        platform: 'node',
+        transform: { typescript: { onlyRemoveTypeImports: true } },
+      });
+      const out = await built.generate({ format: 'esm', banner: BANNER });
+      const tmp = bundlePath + '.' + process.pid + '.tmp';
+      fs.writeFileSync(tmp, out.output[0].code);
+      fs.renameSync(tmp, bundlePath); // 原子发布，等待方只会看到完整文件
+      return bundlePath;
+    } finally {
+      try { fs.rmSync(lockPath, { force: true }); } catch { /* 忽略 */ }
+    }
+  }
+  throw new Error('parity bundle 等待超时（120s）');
+}
+
 let results = loadCache();
 if (results) {
   console.log(`[parity] cache hit ${scope} (${STAMP.slice(0, 12)})`);
 } else {
-  const rolldownPath = path.join(here, '..', 'node_modules', 'rolldown', 'dist', 'index.mjs');
-  const rolldown = await import(pathToFileURL(rolldownPath).href);
-  const built = await rolldown.rolldown({
-    input: { parity_entry: path.join(here, 'parity_entry_impl.ts') },
-    platform: 'node',
-    transform: { typescript: { onlyRemoveTypeImports: true } },
-  });
-  const out = await built.generate({ format: 'esm', banner: BANNER });
-  // Use a process-specific bundle so two audits can run concurrently without
-  // deleting each other's temporary module. 落在 node_modules/.tmp（gitignore）：
-  // Windows 上删除刚 import 的 .mjs 偶发 EPERM，绝不能把临时文件泄进仓库。
-  const tmpDir = path.join(here, '..', 'node_modules', '.tmp');
-  fs.mkdirSync(tmpDir, { recursive: true });
-  const bundlePath = path.join(tmpDir, `.parity_bundle.${process.pid}.mjs`);
-  fs.writeFileSync(bundlePath, out.output[0].code);
+  const bundlePath = await ensureBundle();
   try {
     // 分片模式：入口模块按 PARITY_REGION 只生成一个区域的指纹（verify 5 路并行）。
     if (onlyRegion) process.env.PARITY_REGION = onlyRegion;
     await import(pathToFileURL(bundlePath).href);
   } finally {
-    try { fs.rmSync(bundlePath, { force: true }); } catch { /* 回收站 shim 批量阈值 fail-closed，不影响结论 */ }
+    // 共享 bundle 留在 node_modules/.tmp/parity-cache（gitignore），按 STAMP 失效，不删除。
   }
   results = globalThis.__PARITY_RESULT;
   if (!results) { console.error('parity entry did not produce results'); process.exit(1); }

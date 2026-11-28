@@ -15,44 +15,12 @@
  * 单文件 ESM 再 import；smithing/crafting 的 UI 依赖（inventory/creative/player/input/
  * audio/armor）以桩模块替换（同 crafting_grid 桩清单，inventory 桩的 slots 为可变数组）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'smithing_contracts_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import {
-  SMITHING_UPGRADES, smithingPlan, smithingState,
-  smithingUiPut, smithingUiTakeResult, smithingUiClear, smithingUiOpen, smithingUiClose,
-} from '../../src/smithing';
-import { RECIPES, matchRecipe, consumeGridOnce } from '../../src/crafting';
-export {
-  B, SMITHING_UPGRADES, smithingPlan, smithingState,
-  smithingUiPut, smithingUiTakeResult, smithingUiClear, smithingUiOpen, smithingUiClose,
-  RECIPES, matchRecipe, consumeGridOnce,
-};
-`);
 
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
 
-/* —— UI 桩：smithing.ts / crafting.ts 的渲染/输入依赖置空（同 crafting_grid.ts 桩清单）—— */
-const STUB_SOURCE: Record<string, string> = {
+/* —— UI 桩：smithing.ts / crafting.ts 的渲染/输入依赖置空（同 crafting_grid.ts 桩清单）—— */const STUB_SOURCE: Record<string, string> = {
   // inventory 桩的 slots 经 globalThis.__stubSlots 暴露给契约断言（crafting/smithing 共享同一数组）。
   inventory: 'export const slots = new Array(9).fill(null);\n' +
     'globalThis.__stubSlots = slots;\n' +
@@ -81,23 +49,29 @@ const uiStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { smithing_contracts: entryPath },
-  platform: 'node',
-  plugins: [uiStubs as never],
+const M = await bundleContract('smithing', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import {
+  SMITHING_UPGRADES, smithingPlan, smithingState,
+  smithingUiPut, smithingUiTakeResult, smithingUiClear, smithingUiOpen, smithingUiClose,
+} from '../../src/smithing';
+import { RECIPES, matchRecipe, consumeGridOnce } from '../../src/crafting';
+export {
+  B, SMITHING_UPGRADES, smithingPlan, smithingState,
+  smithingUiPut, smithingUiTakeResult, smithingUiClear, smithingUiOpen, smithingUiClose,
+  RECIPES, matchRecipe, consumeGridOnce,
+};
+`,
+  banner: BANNER_DOC,
+  inputName: 'smithing_contracts',
+  entryFile: 'smithing_contracts_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'smithing_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
+  plugins: [uiStubs as never],
+}) as Record<string, any>;
 
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 const {
   B, SMITHING_UPGRADES, smithingPlan, smithingState,
   smithingUiPut, smithingUiTakeResult, smithingUiClear, smithingUiOpen, smithingUiClose,

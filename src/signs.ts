@@ -78,9 +78,9 @@ function ensureEditor(): void {
   editor.id = 'signEditor';
   editor.rows = 4;
   editor.maxLength = SIGN_LINES * (SIGN_LINE_CHARS + 1);
-  editor.style.cssText = 'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:60;display:none;' +
-    'width:min(420px,72vw);height:92px;padding:8px 12px;resize:none;font:14px monospace;color:#fff;' +
-    'background:rgba(0,0,0,.78);border:1px solid #8a6a3a;border-radius:4px;outline:none;line-height:1.35;';
+  editor.className = 'uiInput'; // 统一输入框外观（此前是第三套手写样式）
+  editor.style.cssText = 'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:var(--z-cursor);display:none;' +
+    'width:min(420px,72vw);height:92px;resize:none;font-family:var(--font-mono);font-size:14px;line-height:1.35;';
   editor.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); closeSignEditor(); return; }
@@ -88,8 +88,8 @@ function ensureEditor(): void {
   });
   document.body.appendChild(editor);
   hintEl = document.createElement('div');
-  hintEl.style.cssText = 'position:fixed;left:50%;bottom:calc(18% + 96px);transform:translateX(-50%);z-index:60;display:none;' +
-    'font:12px monospace;color:#d8c8a0;text-shadow:0 1px 0 #000;pointer-events:none;';
+  hintEl.style.cssText = 'position:fixed;left:50%;bottom:calc(18% + 96px);transform:translateX(-50%);z-index:var(--z-cursor);display:none;' +
+    'font-family:var(--font-mono);font-size:12px;color:#d8c8a0;text-shadow:0 1px 0 #000;pointer-events:none;';
   hintEl.textContent = T('signHint');
   document.body.appendChild(hintEl);
 }

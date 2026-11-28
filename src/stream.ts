@@ -32,9 +32,33 @@ export const stream = {
   meshQueue: [] as number[],          // 网格派发失败（邻域未就绪）的重试队列
   meshQueued: new Set<number>(),
   lightPending: new Map<number, { w: StreamWorker, t: number, vers: number[] }>(), // 数值区块键 → 在途 worker 补光请求
+  lightOwner: new Map<number, StreamWorker>(), // 数值区块键 → 已持有该区块 3×3 邻域的 worker（网格请求优先复用，避免重发数据）
+  meshFlight: new Map<number, number>(),      // 数值区块键 → 在途网格请求的版本（识别重复派发）
   stats: {
     gen: 0, mesh: 0, dropped: 0, stale: 0,
     transferBytes: 0, transferBuffers: 0,
+    // —— 按消息类型分账（归因：流送段到底是谁在搬字节）——
+    // transferBytes*：主线程 → worker 的 transferable 负载（gen 不带负载，恒为 0）
+    // replyBytes*：worker → 主线程 的回包负载（gen 的地形数据是大头）
+    // stale*Slots：3×3 邻域 9 槽里「必须重发」的槽位数（data=区块数据, light=光照）
+    // fullPayload：9 个数据槽全部重发的派发次数（= 完全没命中 worker 缓存）
+    transferBytesByType: { gen: 0, light: 0, mesh: 0 },
+    transferBuffersByType: { gen: 0, light: 0, mesh: 0 },
+    replyBytesByType: { gen: 0, light: 0, mesh: 0 },
+    replyBuffersByType: { gen: 0, light: 0, mesh: 0 },
+    staleDataSlotsByType: { gen: 0, light: 0, mesh: 0 },
+    staleLightSlotsByType: { gen: 0, light: 0, mesh: 0 },
+    fullPayloadByType: { gen: 0, light: 0, mesh: 0 },
+    // 邻域亲和路由：选中 worker 在派发时已持有的邻域槽位数（合计）/ 命中全部 9 槽的次数
+    affinityHeld: { gen: 0, light: 0, mesh: 0 },   // 选中 worker 已持有的邻域槽位数（合计）
+    affinityPicks: { gen: 0, light: 0, mesh: 0 },   // 亲和选择次数（分母：affinityHeld / affinityPicks = 平均命中槽位）
+    affinityFull: { gen: 0, light: 0, mesh: 0 },    // 命中全部 9 槽（= 本次零重发）的次数
+    meshRedundant: 0,  // 同一版本的网格请求已在途时仍被再次派发的次数（= 被跳过的重复派发）
+    relightFallback: 0,  // 主线程同步补光兜底次数（worker 不可用 / 在途超时）
+    meshFail: 0,   // worker 建网失败（wasm 容量超限）→ 主线程兜底次数
+    meshEmpty: 0,  // worker 返回零面网格 → 主线程用最新邻域重建次数
+    meshRetry: 0,  // worker 缓存失步 → 重派次数
+    lightRetry: 0, // worker 缓存失步（补光）→ 重派次数
     dispatches: { gen: 0, mesh: 0, light: 0 },
   }, // stale = 过期结果丢弃数（getter staleDiscards()）
 };
@@ -48,7 +72,8 @@ interface StreamRequest {
 }
 type DispatchMessage = StreamRequest & Record<string, unknown>;
 interface StreamWorker extends Worker {
-  _cver: Map<number, number>; // 数值区块键 → worker 本地缓存版本
+  _cver: Map<number, number>; // 数值区块键 → worker 本地缓存的数据版本
+  _lver: Map<number, number>; // 数值区块键 → worker 本地缓存的光照版本（与数据版本分开跟踪）
   _inflight: number;
   _nextRid: number;
   _pending: Map<number, number>;
@@ -75,6 +100,7 @@ function requeueRequest(w: StreamWorker, rid: number) {
     stream.inflightGen.delete(ckey(req.cx, req.cz));
   } else if (req.type === 'mesh') {
     const key = ckey(req.cx, req.cz);
+    stream.meshFlight.delete(key);
     const c: Chunk | undefined = chunks.get(key);
     if (c) { c.meshDispatched = undefined; meshQueuePush(key); }
   } else if (req.type === 'light') {
@@ -110,12 +136,24 @@ function dispatch(w: StreamWorker, msg: DispatchMessage, transfer?: ArrayBuffer[
     if (transfer) w.postMessage(payload, transfer); else w.postMessage(payload);
     stream.stats.transferBytes += transferBytes;
     stream.stats.transferBuffers += transfer?.length || 0;
-    if (msg.type === 'gen' || msg.type === 'mesh' || msg.type === 'light') stream.stats.dispatches[msg.type]++;
+    if (msg.type === 'gen' || msg.type === 'mesh' || msg.type === 'light') {
+      stream.stats.dispatches[msg.type]++;
+      // 按类型分账：主线程 → worker 的负载体积（归因 light/mesh 各自占比）
+      stream.stats.transferBytesByType[msg.type] += transferBytes;
+      stream.stats.transferBuffersByType[msg.type] += transfer?.length || 0;
+    }
   } catch (e) {
     releaseInflight(w, rid); // postMessage 失败（序列化异常等）：立即回退计数
     throw e;
   }
   return rid;
+}
+// 回包字节记账（worker → 主线程）：按类型累加 transferable 体积（gen 的地形数据是大头）
+function countReplyBytes(type: 'gen' | 'light' | 'mesh', bufs: ArrayBuffer[]) {
+  let bytes = 0;
+  for (const b of bufs) bytes += b.byteLength;
+  stream.stats.replyBytesByType[type] += bytes;
+  stream.stats.replyBuffersByType[type] += bufs.length;
 }
 function releaseInflight(w: StreamWorker, rid: number) {
   const p = w._pending as Map<number, number> | undefined;
@@ -145,6 +183,7 @@ export function initStream(seed: number, sea: number): Promise<boolean> {
     for (let i = 0; i < NUM; i++) {
       const w = new Worker(new URL('./wasm/worker.ts', import.meta.url), { type: 'module' }) as StreamWorker;
       w._cver = new Map<number, number>(); // 该 worker 本地缓存已持有的区块版本（数值区块键 → meshVer）
+      w._lver = new Map<number, number>(); // 该 worker 本地缓存已持有的光照版本（与数据版本分开）
       w._inflight = 0; w._nextRid = 1; w._pending = new Map<number, number>(); w._requests = new Map<number, StreamRequest>();
       w.onerror = () => { const wasReady = stream.workers.includes(w); retireWorker(w); if (!wasReady) failN++; if (readyN + failN === NUM) done(); }; // worker 出错即视为不可用：清零计数防泄漏
       w.onmessage = (e: MessageEvent<WorkerMessage>) => onWorkerMessage(w, e.data);
@@ -180,6 +219,71 @@ function idleWorker(): StreamWorker | null {
   return best;
 }
 
+// —— 邻域亲和路由（减少邻域数据重发）——
+// 归因实测（fly 4s 窗口净增量）：main→worker 负载 light 14.7MB / mesh 40.0MB，
+// mesh 每派发平均重发 2.2 个数据槽 + 2.0 个光照槽。根因不是「light 被随机打散」，
+// 而是「mesh 请求被派给不持有该邻域的 worker」：lightOwner 只在该 worker 空闲时才
+// 会被选中，否则退回 idleWorker() 随机轮询 → 刚算完补光的 worker 手握邻域数据，
+// 网格却发给别人 → 整片 3×3 邻域重发（数据 ~36KB/块 + 光照 ~18KB/块）。
+// 现按「已持有且版本一致的邻域槽位数」选 worker：命中越多 → 本次需要重发的越少。
+const AFFINY_WEIGHT = 2; // 每个在途请求折算成多少个「已缓存槽位」：缓存命中优先，但不让单个 worker 排长队
+
+interface NbEntry { key: number; ver: number; hasData: boolean; }
+
+/** 3×3 邻域快照（键 + 当前版本 + 是否有数据）：亲和评分用 */
+function neighborhoodSnapshot(cx: number, cz: number): NbEntry[] {
+  const out: NbEntry[] = [];
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const key = ckey(cx + dx, cz + dz);
+    const ch = chunks.get(key);
+    out.push({ key, ver: ch?.meshVer || 0, hasData: !!ch?.data });
+  }
+  return out;
+}
+
+/** worker 在该邻域里「已持有且版本一致」的槽位数（= 本次无需重发的槽位） */
+function heldSlots(w: StreamWorker, nb: NbEntry[]): number {
+  let n = 0;
+  for (const e of nb) {
+    if (!e.hasData) continue;
+    if ((w._cver.get(e.key) ?? -1) === e.ver) n++;
+  }
+  return n;
+}
+
+/** 邻域亲和选择：按「已缓存槽位数 − 队列深度折算」打分选 worker。
+ *  - 缓存命中越多 → 本次需要重发的邻域数据越少（省主线程 memcpy + 传输）
+ *  - 在途请求越多 → 该 worker 排队越久（会拖慢区块上线）→ 按 AFFINY_WEIGHT 折价
+ *  prefer（如 lightOwner：刚做完该区块补光的 worker）同分时优先。 */
+function pickAffinityWorker(c: Chunk, type: 'mesh' | 'light', prefer?: StreamWorker | null): StreamWorker | null {
+  const ws = stream.workers;
+  const n = ws.length;
+  if (!n) return null;
+  for (const w of ws) pruneStale(w); // 剪除悬挂请求（在途计数失真会让打分失真）
+  const nb = neighborhoodSnapshot(c.cx, c.cz);
+  let best: StreamWorker | null = null, bestScore = -Infinity, bestSlots = -1, bestInfl = Infinity;
+  for (let i = 0; i < n; i++) {
+    const w = ws[(rr + i) % n];
+    if (!w) continue;
+    const infl = w._inflight | 0;
+    const slots = heldSlots(w, nb);
+    const score = slots - AFFINY_WEIGHT * infl;
+    let win: boolean;
+    if (best === null) win = true;
+    else if (score !== bestScore) win = score > bestScore;
+    else if (w === prefer && best !== prefer) win = true;
+    else if (w !== prefer && best !== prefer) win = slots > bestSlots || (slots === bestSlots && infl < bestInfl);
+    else win = false;
+    if (win) { best = w; bestScore = score; bestSlots = slots; bestInfl = infl; }
+  }
+  rr++;
+  if (!best) return idleWorker();
+  stream.stats.affinityHeld[type] += bestSlots;
+  stream.stats.affinityPicks[type]++;
+  if (bestSlots >= 9) stream.stats.affinityFull[type]++;
+  return best;
+}
+
 // —— 请求入口（updateChunks 每帧调用；内部限速） ——
 export function requestGen(cx: number, cz: number): boolean {
   const key = ckey(cx, cz);
@@ -194,35 +298,102 @@ export function requestGen(cx: number, cz: number): boolean {
   return false; // 无可用 worker：主线程同步路径兜底
 }
 
-// 组装 3×3 派发负载：仅发送目标 worker 缓存版本过期的槽位（数据/光照切片 + transfer）
-function buildPayload(c: Chunk, w: StreamWorker) {
-  // 原子性：先确认 3×3 数据齐备，再提交版本记录（防止半途失败导致 worker 缓存状态与主线程认知不一致）
+/* —— 邻域物化预算（每帧）——
+   区块数据会被内存回收释放（记录仍在、data === null）。区块网格化需要完整 3×3 邻域，
+   缺失时必须在主线程把邻域「复活」（getChunk 会按种子确定性重建 + 回放编辑）。
+   旧实现里这一步由主线程建网路径顺带完成（meshWasm 内部 getChunk）；
+   近景改走 worker 后若不同步补上，被释放过的邻域会让建网请求永远失败（卡在 mesh 队列）。
+   每帧只物化有限块数，避免单帧尖峰。 */
+let materializeBudget = 1;
+/** 每帧重置物化预算（主循环每帧调用一次）。 */
+export function resetStreamBudget(): void { materializeBudget = 1; }
+
+/** 邻域物化：确保 c 的 3×3 邻域数据都在主线程（记录在但数据已释放的区块在此复活）。
+ *  每帧预算受限（materializeBudget）：预算不足 → false → 调用方下帧重试。 */
+function materializeNeighborhood(c: Chunk): boolean {
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const ch = chunks.get(ckey(c.cx + dx, c.cz + dz));
-    if (!ch || !ch.data) return null;
+    if (ch && ch.data) continue;
+    if (materializeBudget <= 0) return false;
+    materializeBudget--;
+    getChunk(c.cx + dx, c.cz + dz); // 同步重建（数据释放过的区块在此复活）
+    if (!chunks.get(ckey(c.cx + dx, c.cz + dz))?.data) return false;
   }
+  return true;
+}
+
+// 组装 3×3 派发负载：仅发送目标 worker 缓存版本过旧的槽位（数据/光照切片 + transfer）
+// type：消息类型（仅用于按类型统计重发槽位数，不影响负载内容）
+function buildPayload(c: Chunk, w: StreamWorker, type: 'mesh' | 'light') {
+  // 邻域数据齐备（含「记录在但数据已释放」的复活）；预算不足时返回 null → 调用方下帧重试
+  if (!materializeNeighborhood(c)) return null;
   const vers: number[] = [], data: (ArrayBuffer | null)[] = [], light: (ArrayBuffer | null)[] = [], my: number[] = [];
+  const lightSent: boolean[] = [], lightOk: boolean[] = [];
   const transfer: ArrayBuffer[] = [];
+  let staleData = 0, staleLight = 0; // 归因：本次派发里有多少邻域槽位必须重发
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const ch = chunks.get(ckey(c.cx + dx, c.cz + dz));
     if (!ch?.data) return null;
     const k2 = ckey(c.cx + dx, c.cz + dz);
     const cur = ch.meshVer || 0;
     vers.push(cur); my.push(ch.maxY || 0);
-    if ((w._cver.get(k2) ?? -1) !== cur) {
-      const d = ch.data.slice().buffer; // 拷贝后 transfer（主线程保留原件）
+    // 数据：版本不一致才重发（体积大：256KB/块）。
+    // 光照：**每次都发**（体积小：256×Hmax 字节）——worker 端的缓存条目可能
+    // 「有数据但无光照」（主线程当时还没补光），若按版本跳过，光照会永远停在
+    // 旧值/空值，worker 用空光照算出「零面」网格 → 区块永远建不出网格。
+    // 数据与光照**分开按版本跟踪**（w._cver / w._lver）：
+    //   数据 256KB/块 → 版本不一致才重发；
+    //   光照 256×Hmax 字节 → 版本不一致才重发（worker 算完光照后本地就有，
+    //     随后的建网请求无需再带一遍 → 每次建网省 9×18KB 的拷贝）。
+    const dataStale = (w._cver.get(k2) ?? -1) !== cur;
+    const lightStale = (w._lver.get(k2) ?? -1) !== cur;
+    let lBuf: ArrayBuffer | null = null;
+    if (lightStale && ch.light) { lBuf = ch.light.slice().buffer; lightSent.push(true); staleLight++; }
+    else lightSent.push(false);
+    if (dataStale) staleData++;
+    // 派发后 worker 是否持有该槽位的光照：本次发了，或本来就有（版本一致）
+    lightOk.push(!lightStale || (lightStale && !!lBuf));
+    if (dataStale) {
+      // 只发送「用得到的高度」：区块数据是 16×16×512 的 u16（256 KiB），而实际
+      // 有方块的高度只有 maxY+1（典型 ~70 层 ≈ 35 KiB）——整块拷贝有 ~7 倍浪费。
+      // 每次补光请求要发 3×3 共 9 块，浪费被放大 9 倍（实测占流送段约 2ms/帧）。
+      const usedY = Math.min(512, (ch.maxY || 0) + 1);
+      const dLen = 256 * usedY;
+      const d = (dLen > 0 && dLen < ch.data.length ? ch.data.slice(0, dLen) : ch.data.slice()).buffer;
       data.push(d); transfer.push(d);
-      if (ch.light) { const l = ch.light.slice().buffer; light.push(l); transfer.push(l); }
+      if (lBuf) { light.push(lBuf); transfer.push(lBuf); }
       else light.push(null);
-    } else { data.push(null); light.push(null); }
+    } else {
+      data.push(null);
+      if (lBuf) { light.push(lBuf); transfer.push(lBuf); }
+      else light.push(null);
+    }
   }
-  return { vers, data, light, my, transfer };
+  // 归因记账：本次派发的重发槽位数（按类型）
+  stream.stats.staleDataSlotsByType[type] += staleData;
+  stream.stats.staleLightSlotsByType[type] += staleLight;
+  if (staleData >= 9) stream.stats.fullPayloadByType[type]++;
+  return { vers, data, light, my, transfer, lightSent, lightOk };
 }
 
 export function requestMesh(c: Chunk, id: number) {
-  const w = idleWorker();
+  const key0 = ckey(c.cx, c.cz);
+  // 同一版本的网格请求已在途 → 跳过重复派发（省一次 worker 建网 + 一次回包 + 一次主线程几何重建）。
+  // 编辑会把 meshVer 递增 → 版本不同 → 不会误跳过新版本的请求。
+  // 放在最前：跳过路径只花一次 Map 查找 —— 扫描路径每帧会调用本函数很多次。
+  if (stream.meshFlight.get(key0) === (c.meshVer || 0)) {
+    stream.stats.meshRedundant = (stream.stats.meshRedundant ?? 0) + 1;
+    return true; // 已有在途请求在处理它：视为已受理（不入重试队列）
+  }
+  // 邻域物化先做：邻域不齐就不必付「亲和评分」的代价（评分要扫 9 槽 × 每个 worker）。
+  if (!materializeNeighborhood(c)) return false;
+  // 邻域亲和路由：优先复用「已持有该区块 3×3 邻域数据+光照」的 worker（刚做完补光的那个）。
+  // 否则网格请求会被派给没有缓存的 worker → 重发 9 块邻域数据（截断后仍 ~315KB/次）
+  // + 9 份光照（~165KB/次）—— 实测这是流送段最大的一笔传输开销。
+  const owner = stream.lightOwner.get(key0);
+  const w = pickAffinityWorker(c, 'mesh', owner && stream.workers.includes(owner) ? owner : null);
   if (!w) return false;
-  const p = buildPayload(c, w); // 3×3 邻域数据必须已在主线程（缺失则本帧跳过，下帧重试）
+  const p = buildPayload(c, w, 'mesh'); // 3×3 邻域数据必须已在主线程（缺失则本帧跳过，下帧重试）
   if (!p) return false;
   try {
     dispatch(w, { type: 'mesh', id, cx: c.cx, cz: c.cz, ytop: Math.min(512, (c.maxY || 0) + 1),
@@ -230,10 +401,13 @@ export function requestMesh(c: Chunk, id: number) {
   } catch {
     return false;
   }
+  stream.meshFlight.set(key0, c.meshVer || 0);
   stream.meshVer.set(ckey(c.cx, c.cz), id);
   for (let k = 0; k < p.vers.length; k++) {
     const version = p.vers[k];
     if (version !== undefined) w._cver.set(ckey(c.cx + (k % 3) - 1, c.cz + ((k / 3) | 0) - 1), version);
+    // 光照版本单独跟踪：本次带了光照（或 worker 本来就有）→ 记录，后续建网无需再带
+    if (p.lightOk[k]) w._lver.set(ckey(c.cx + (k % 3) - 1, c.cz + ((k / 3) | 0) - 1), version);
   }
   return true;
 }
@@ -242,16 +416,13 @@ export function requestMesh(c: Chunk, id: number) {
 // 'noworker' = 无可用 worker（调用方决定是否同步回退）。
 // R42：邻域物化（getChunk 同步生成）是主线程重活——此前每次调用可能同步生成最多 9 个缺失区块
 // （单块 2-5ms），流送高峰形成帧尖峰。现限：缺失 > materializeBudget 块 → 'missing' 延后重试。
-function requestLight(c: Chunk, w: StreamWorker | null, materializeBudget = 1): 'ok' | 'missing' | 'noworker' {
-  // 与 relightRegion 的 gatherRegion 语义一致：缺失的邻域区块先在主线程物化（getChunk 兜底生成）
-  let missing = 0;
-  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-    if (!chunks.get(ckey(c.cx + dx, c.cz + dz))?.data) missing++;
-  }
-  if (missing > materializeBudget) return 'missing';
+function requestLight(c: Chunk): 'ok' | 'missing' | 'noworker' {
+  if (!stream.workers.length) return 'noworker';
+  // 邻域物化先做（每帧有预算；不足 → 'missing' → 下帧重试），再付「亲和评分」的代价
+  if (!materializeNeighborhood(c)) return 'missing';
+  const w = pickAffinityWorker(c, 'light');
   if (!w) return 'noworker';
-  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) getChunk(c.cx + dx, c.cz + dz);
-  const p = buildPayload(c, w);
+  const p = buildPayload(c, w, 'light');
   if (!p) return 'missing';
   try {
     dispatch(w, { type: 'light', id: 0, cx: c.cx, cz: c.cz, vers: p.vers, my: p.my, data: p.data, light: p.light }, p.transfer);
@@ -262,8 +433,28 @@ function requestLight(c: Chunk, w: StreamWorker | null, materializeBudget = 1): 
   for (let k = 0; k < p.vers.length; k++) {
     const version = p.vers[k];
     if (version !== undefined) w._cver.set(ckey(c.cx + (k % 3) - 1, c.cz + ((k / 3) | 0) - 1), version);
+    if (p.lightOk[k]) w._lver.set(ckey(c.cx + (k % 3) - 1, c.cz + ((k / 3) | 0) - 1), version);
   }
   return 'ok';
+}
+
+/** 近景区块补光（对外入口）：优先 worker；'missing' 时自动为缺失的 3×3 邻域派发生成。
+ *  调用方（mesher.ts 的核心区路径）据此决定「派发 / 延后 / 同步回退」。 */
+export function requestLightFor(c: Chunk): 'ok' | 'missing' | 'noworker' {
+  const r = requestLight(c);
+  if (r === 'missing') {
+    // 邻域不齐 → 把缺失的邻域排进 gen 队列（worker 填充后本区块下帧可重试）
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = c.cx + dx, nz = c.cz + dz;
+      if (!chunks.get(ckey(nx, nz))?.data) requestGen(nx, nz);
+    }
+  }
+  return r;
+}
+
+/** 把「已就绪但未补光」的近景区块接入 worker 补光+建网管线（genDone 队列）。 */
+export function enqueueGenDone(key: number): void {
+  stream.genDone.push(key);
 }
 
 // —— 自适应泵预算：按泵调用间隔的帧时长 EMA（≈帧时间）在 [1,6] 间缩放 ——
@@ -290,10 +481,11 @@ export function pumpGenDone(pcx: number, pcz: number, litMax: number, budgetMs: 
   let lit = 0;
   for (const key of items) {
     const c: Chunk | undefined = chunks.get(key);
-    if (!c || !c.data) continue;
-    if (c.mesh || c.wmesh) continue; // 核心区可能已由主线程保底完成，避免重复派发
+    if (!c) continue;
     const d2c = (c.cx - pcx) * (c.cx - pcx) + (c.cz - pcz) * (c.cz - pcz);
     if (d2c > NEAR_R * NEAR_R) continue; // 玩家已离开：放弃（回近景时 pending 扫描重建）
+    if (c.mesh || c.wmesh) continue; // 核心区可能已由主线程保底完成，避免重复派发
+    if (!c.data) { done.push(key); continue; } // 数据被内存回收释放 → 保留重试（游标 getChunk 会复活）
     if (lit >= cap) { done.push(key); continue; } // 每帧 ≤cap 个补光+派发：防止飞近时补光风暴卡帧
     // —— 全量补光：worker 优先（wasm relight 在 worker 内完成）；在途超时或无 worker 时同步回退 ——
     if (!c.light) {
@@ -303,10 +495,11 @@ export function pumpGenDone(pcx: number, pcz: number, litMax: number, budgetMs: 
           stream.lightPending.delete(key);
           for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) pend.w._cver.delete(ckey(c.cx + dx, c.cz + dz));
           if (overBudget()) { done.push(key); continue; } // R42：同步回退重（全量 BFS）——超预算延后到宽裕帧
+          stream.stats.relightFallback++; // 归因：主线程同步补光兜底（worker 路径失败）
           relightRegion(c.cx, c.cz); // 主线程同步回退
         } else { done.push(key); lit++; continue; } // 光照在途：下帧再试（占预算防消息风暴）
       } else {
-        const lr = requestLight(c, idleWorker());
+        const lr = requestLight(c);
         if (lr === 'ok') { done.push(key); lit++; continue; }
         if (lr === 'missing') {
           // R42：邻域缺失 → 把缺失的邻域排进 gen 队列（worker 填充后本 key 下帧重试），
@@ -318,6 +511,7 @@ export function pumpGenDone(pcx: number, pcz: number, litMax: number, budgetMs: 
           done.push(key); continue;
         }
         if (overBudget()) { done.push(key); continue; } // 'noworker'：同步回退受预算
+        stream.stats.relightFallback++; // 归因：主线程同步补光兜底（无可用 worker）
         relightRegion(c.cx, c.cz); // 无 worker：同步回退（原路径）
       }
     }
@@ -331,6 +525,7 @@ export function pumpGenDone(pcx: number, pcz: number, litMax: number, budgetMs: 
 function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
   if (m.type === 'gen') {
     releaseInflight(w, m.rid); // gen 请求已回复：按 rid 释放占用
+    countReplyBytes('gen', [m.data, m.tops, m.topType, m.bots, m.botType]); // 回包字节归因
     const key = ckey(m.cx, m.cz);
     stream.inflightGen.delete(key);
     if (chunks.has(key)) { stream.stats.dropped++; stream.stats.stale++; return; } // 主线程已同步生成：丢弃过期结果
@@ -359,18 +554,26 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
     return;
   }
   if (m.type === 'evict') {
-    for (const k of m.keys) w._cver.delete(k); // worker 缓存驱逐：下次派发重发该区块
+    for (const k of m.keys) { w._cver.delete(k); w._lver.delete(k); } // worker 缓存驱逐：下次派发重发该区块
     return;
   }
   if (m.type === 'light') {
     releaseInflight(w, m.rid); // light 请求已回复；超时后的迟到回复只会被忽略
+    if (!m.fail) countReplyBytes('light', [...m.light, m.emit]); // 回包字节归因
     const key = ckey(m.cx, m.cz);
     const pend = stream.lightPending.get(key);
     if (!pend) { stream.stats.stale++; return; } // 超时已同步回退：丢弃过期结果
     stream.lightPending.delete(key);
-    if (m.fail) { // worker 补光失败：清版本记录 + 主线程同步回退
-      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) pend.w._cver.delete(ckey(m.cx + dx, m.cz + dz));
+    if (m.fail) { // worker 补光失败：清版本记录 + 重派（缓存失步）或主线程同步回退
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { pend.w._cver.delete(ckey(m.cx + dx, m.cz + dz)); pend.w._lver.delete(ckey(m.cx + dx, m.cz + dz)); }
       const c0: Chunk | undefined = chunks.get(key);
+      // worker 端缓存被 LRU 驱逐 → 本地版本记录失步：重新入队重派（带数据），
+      // 而不是走主线程同步补光（3-8ms 尖峰）。
+      if (m.err && /cache miss/.test(String(m.err))) {
+        stream.stats.lightRetry = (stream.stats.lightRetry ?? 0) + 1;
+        stream.genDone.push(key);
+        return;
+      }
       if (c0 && !c0.light) relightRegion(m.cx, m.cz);
       if (c0 && c0.light && !requestMesh(c0, c0.meshVer || 0)) meshQueuePush(key);
       return;
@@ -408,6 +611,7 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
       ch._lit = true;
       // 该 worker 现持有此区块的当前版数据+光照
       pend.w._cver.set(ckey(m.cx + dx, m.cz + dz), version);
+      pend.w._lver.set(ckey(m.cx + dx, m.cz + dz), version);
     }
     // 光源列表解析（与 lighting.ts wasm 路径相同布局：ci u32, t u32, x/y/z f32）
     const emit = new Uint8Array(m.emit);
@@ -425,17 +629,35 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
       if (ch) ch.emitters = ems[k] ?? [];
     }
     // 光照就绪：接续网格派发（补光派发本身受每帧预算约束，消息量不会风暴）
+    // 记录该区块邻域的持有者 → 随后的网格请求直接复用这个 worker（省一次 3×3 数据重发）
+    stream.lightOwner.set(key, w);
+    // 同一次补光覆盖到的另外 8 个区块，数据+光照也都在这个 worker 手里
+    // → 它们随后的网格请求同样优先发给它（否则退回随机 worker → 重发整片邻域数据）。
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      stream.lightOwner.set(ckey(m.cx + dx, m.cz + dz), w);
+    }
     const c: Chunk | undefined = chunks.get(key);
     if (c && c.data && !requestMesh(c, c.meshVer || 0)) meshQueuePush(key);
     return;
   }
   if (m.type === 'mesh') {
     releaseInflight(w, m.rid); // mesh 请求已回复（成功或失败均算完成）
+    stream.meshFlight.delete(ckey(m.cx, m.cz)); // 该区块不再有在途网格请求
+    if (!m.fail) countReplyBytes('mesh', [m.pos, m.shade, m.skyl, m.blockl, m.uv, m.ind, m.wpos, m.wshade, m.wskyl, m.wblockl, m.wuv, m.wind]); // 回包字节归因
     const c = chunks.get(ckey(m.cx, m.cz));
     if (!c) return;
     if (m.fail) {
       // worker 容量超限时立即回退，不让区块等待 180 帧才补网格。
       c.meshDispatched = undefined;
+      // 缓存失步（worker LRU 驱逐）→ 清本地版本记录并重派（带数据）：
+      // 比重建代价低一个数量级（重发 ~300KB vs 主线程建网 1.3ms）。
+      if (m.err && /cache miss/.test(String(m.err))) {
+        stream.stats.meshRetry = (stream.stats.meshRetry ?? 0) + 1;
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { w._cver.delete(ckey(m.cx + dx, m.cz + dz)); w._lver.delete(ckey(m.cx + dx, m.cz + dz)); }
+        meshQueuePush(ckey(m.cx, m.cz));
+        return;
+      }
+      stream.stats.meshFail = (stream.stats.meshFail ?? 0) + 1;
       if (c.data) buildChunkMesh(c);
       return;
     }
@@ -447,6 +669,13 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
       wpos: new Float32Array(m.wpos), wshade: new Float32Array(m.wshade), wskyl: new Float32Array(m.wskyl),
       wblockl: new Float32Array(m.wblockl), wuv: new Float32Array(m.wuv), wind: new Uint32Array(m.wind),
     });
+    // 兜底：worker 给出「零面网格」但该区块确有地形（maxY > 0）→ 说明 worker 端
+    // 邻域缓存陈旧算出空网格。此时用主线程（数据永远新鲜）重建一次，
+    // 否则该区块会永远没有网格（远景审计曾抓到这种区块）。
+    if (!c.mesh && !c.wmesh && (c.maxY || 0) > 0) {
+      stream.stats.meshEmpty = (stream.stats.meshEmpty ?? 0) + 1;
+      buildChunkMesh(c);
+    }
     stream.stats.mesh++;
   }
 }
@@ -544,7 +773,9 @@ export function runStreamFaultProbe(): StreamFaultProbeResult {
 // the worker message or timeout path.
 export function dropChunkState(key: number) { // 数值区块键
   stream.meshVer.delete(key);
+  stream.meshFlight.delete(key);
   stream.lightPending.delete(key);
+  stream.lightOwner.delete(key);
   stream.genDone = stream.genDone.filter(k => k !== key);
   stream.meshQueue = stream.meshQueue.filter(k => k !== key);
   stream.meshQueued.delete(key);

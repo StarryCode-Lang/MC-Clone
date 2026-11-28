@@ -11,31 +11,17 @@
  *   依赖 85 个 DOM/UI 模块，无既有运行时桩集，故用「分支文本 + 关键调用」守卫剪蜜脾接线
  *   （数量 3 / 耐久 −1 / 未满不动），成本远低于构造完整 interaction 运行时。
  */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_HTML_BODY_DOC } from '../contracts_harness.ts';
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /* —— 浏览器全局 shim（config.ts 顶层需要；blocks.ts 经 config 间接求值）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {},
-  classList: { add() {}, remove() {}, toggle() {} }, style: {}, dataset: {}, setAttribute() {},
-  getContext: () => null, width: 0, height: 0, textContent: '', title: '', parentNode: null, innerHTML: '' });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null, body: { appendChild() {} } };
-`;
 
 async function bundle(name: string, entrySource: string, stubs: Record<string, string>, stubMatch: RegExp) {
-  const entryPath = path.join(tmpDir, name + '_entry.ts');
-  writeFileSync(entryPath, entrySource);
-  const leafStubs = {
+const leafStubs = {
     name: name + '-leaf-stubs',
     resolveId(source: string, importer: string | undefined) {
       if (!importer) return null;
@@ -48,24 +34,10 @@ async function bundle(name: string, entrySource: string, stubs: Record<string, s
       return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
     },
   };
-  const { rolldown } = await import('rolldown');
-  const built = await rolldown({
-    input: { [name]: entryPath },
-    platform: 'node',
-    plugins: [leafStubs as never],
-    transform: { typescript: { onlyRemoveTypeImports: true } },
-  });
-  const gen = await built.generate({ format: 'esm', banner: BANNER });
-  await built.close();
-  const bundlePath = path.join(tmpDir, name + '.mjs');
-  writeFileSync(bundlePath, gen.output[0].code);
-  const M = await import(pathToFileURL(bundlePath).href) as Record<string, unknown>;
-  try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
-  return M;
+  return bundleContract(name, { entrySource: entrySource, banner: BANNER_HTML_BODY_DOC, entryFile: name + '_entry', plugins: [leafStubs as never] });
 }
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 /* ==================== A 段：堆肥桶 ⇄ 漏斗（真实 hopper.ts） ==================== */
 const A = await bundle('honey_compost_hopper', `

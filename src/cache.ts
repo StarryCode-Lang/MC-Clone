@@ -225,6 +225,8 @@ export function cachePut(cx: number, cz: number, data: Uint16Array, maxY?: numbe
   else scheduleFlush();
 }
 
+/* 缓存解码耗时统计（性能审计用）：主线程每次命中缓存都要 RLE 解码 ~131072 格。 */
+export const cacheDecodeStats = { n: 0, ms: 0 };
 export function cacheGet(cx: number, cz: number): Promise<Uint16Array | null> {
   return new Promise((resolve) => {
     if (!db) { resolve(null); return; }
@@ -241,7 +243,9 @@ export function cacheGet(cx: number, cz: number): Promise<Uint16Array | null> {
         if (!req.result) { resolve(null); return; }
         const raw = req.result instanceof Uint8Array ? req.result : new Uint8Array(req.result);
         try {
+          const _td = performance.now();
           const out = decodeChunk(raw);
+          cacheDecodeStats.n++; cacheDecodeStats.ms += performance.now() - _td;
           knownKeys.add(key);
           resolve(out);
         } catch {

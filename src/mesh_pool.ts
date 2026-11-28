@@ -23,8 +23,10 @@ const pool: THREE.Mesh[] = [];
 const POOL_MAX = 2048;
 let reuses = 0, creates = 0;
 
-/** 取一个地形网格（已在场景内、可见）。调用方负责设置 position/矩阵。 */
-export function acquireTerrainMesh(geo: THREE.BufferGeometry, mat: THREE.Material, order: number): THREE.Mesh {
+/** 取一个地形网格。调用方负责设置 position/矩阵。
+ *  addToScene=false：只作为数据载体（区块网格不进场景 —— 近景改由「组网格」
+ *  一次性绘制 16 个区块，避免每区块一次 draw call 的后端提交开销）。 */
+export function acquireTerrainMesh(geo: THREE.BufferGeometry, mat: THREE.Material, order: number, addToScene = true): THREE.Mesh {
   const pooled = pool.pop();
   const m = pooled ?? new THREE.Mesh(EMPTY_GEO);
   if (pooled) reuses++; else creates++;
@@ -35,7 +37,7 @@ export function acquireTerrainMesh(geo: THREE.BufferGeometry, mat: THREE.Materia
   m.position.set(0, 0, 0);
   m.rotation.set(0, 0, 0);
   m.scale.set(1, 1, 1);
-  scene.add(m);
+  if (addToScene) scene.add(m); else scene.remove(m);
   return m;
 }
 

@@ -13,31 +13,7 @@
  * 运行方式说明（自打包）：mobrules 只依赖 blocks；trading 走既有契约同款叶子桩
  * （inventory/input/player/savedata/creative/audio），config 真实加载。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batch6c_entry.ts');
-writeFileSync(entryPath, `
-import { RAID, raidWaveComposition, raidWaveCount, inRaidArea, heroDiscount, romanLevel } from '../../src/mobrules';
-import { tradePrice, setTradeDiscount, pricedTrade } from '../../src/trading';
-export { RAID, raidWaveComposition, raidWaveCount, inRaidArea, heroDiscount, romanLevel, tradePrice, setTradeDiscount, pricedTrade };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
+import { bundleContract, BANNER_DOC } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = [];\nexport function updateHotbar() {}\nexport function updateHeld() {}\n',
@@ -59,19 +35,17 @@ const leafStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batch6c_contracts: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('batch6c', {
+  entrySource: `
+import { RAID, raidWaveComposition, raidWaveCount, inRaidArea, heroDiscount, romanLevel } from '../../src/mobrules';
+import { tradePrice, setTradeDiscount, pricedTrade } from '../../src/trading';
+export { RAID, raidWaveComposition, raidWaveCount, inRaidArea, heroDiscount, romanLevel, tradePrice, setTradeDiscount, pricedTrade };
+`,
+  banner: BANNER_DOC,
+  inputName: 'batch6c_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batch6c_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-
-const M = await import(pathToFileURL(bundlePath).href) as {
+  plugins: [leafStubs as never],
+}) as {
   RAID: { triggerRadius: number; interWaveSeconds: number; waveBase: number; witchFromLevel: number;
     heroSeconds: number; heroDiscountPerLevel: number; maxLevel: number; badOmenSeconds: number };
   raidWaveComposition: (level: number, wave: number) => string[];
@@ -83,6 +57,7 @@ const M = await import(pathToFileURL(bundlePath).href) as {
   setTradeDiscount: (d: number) => void;
   pricedTrade: (t: { give: { count: number }; give2?: unknown }, demand: number) => { give: { count: number } };
 };
+
 
 let n = 0;
 const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };

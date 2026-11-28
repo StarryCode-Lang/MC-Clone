@@ -244,12 +244,17 @@ const xpCanvas = typeof document !== 'undefined'
   ? document.getElementById('xpBar') as HTMLCanvasElement | null
   : null;
 let lastXpKey = '';
+/** 上次写入的 display 值（模块级记忆）。
+ *  原实现每帧读 xpCanvas.style.display 再比较 —— 这是「读-改-写」混合，
+ *  读 inline style 会强制浏览器重算样式（每帧一次 layout thrash 诱因）。 */
+let lastXpDisplay = '';
 function refreshXpUI() { lastXpKey = ''; }
 /** 每帧调用；按「等级 + 进度百分比」脏检查，未变化时零绘制。 */
 export function updateXpUI() {
   if (!xpCanvas) return;
   const show = !creative && !dead;
-  if (xpCanvas.style.display !== (show ? 'block' : 'none')) xpCanvas.style.display = show ? 'block' : 'none';
+  const want = show ? 'block' : 'none';
+  if (lastXpDisplay !== want) { lastXpDisplay = want; xpCanvas.style.display = want; }
   if (!show) { lastXpKey = 'hidden'; return; }
   const { level, into, need } = levelProgress(xpTotal);
   const pct = Math.round((into / need) * 200); // 半像素粒度

@@ -26,48 +26,17 @@
  * 两行语义，fx 桩收集 spawnDrop；crafting.ts 的 UI 桩同 lapis.ts。其余被测模块
  * （blocks/blocktables/mining/crafting/worldgen/config/crops）全部走真实代码。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）。'./crops2_stub_world' 由插件映射到 world 桩，
  *    使测试能像真实 world.ts 一样驱动 setBlock（含依附物递归 + notifyCrops 钩子）。—— */
-const entryPath = path.join(tmpDir, 'crops2_contracts_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import * as BT from '../../src/blocktables';
-import { blockLoot, silkProbe } from '../../src/mining';
-import { ENCH_FORTUNE } from '../../src/enchants';
-import { matchRecipe, RECIPES } from '../../src/crafting';
-import { genChunkData, setWorldGenContext } from '../../src/worldgen';
-import { WORLDGEN_VERSION, _setCreative } from '../../src/config';
-import { notifyCrops, forceCropGrowth, resetCrops } from '../../src/crops';
-import { setBlock as stubSetBlock, getBlock as stubGetBlock } from './crops2_stub_world';
-export { B, BT, blockLoot, silkProbe, ENCH_FORTUNE, matchRecipe, RECIPES, genChunkData, setWorldGenContext, WORLDGEN_VERSION, _setCreative, notifyCrops, forceCropGrowth, resetCrops, stubSetBlock, stubGetBlock };
-`);
 
-/* —— DOM / 浏览器全局 shim（config.ts / crafting.ts 顶层需要；打包 banner 在模块求值前注入）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
 
 /* —— 桩：crops.ts 的重依赖（world = Map 体素存档；fx = 掉落收集；lighting/audio/weather 置空）——
  *  world 桩复刻真实 world.setBlock 与本批相关的两行语义：
  *    1) t===AIR 时上方植物失去依附一并破坏（递归，官方：breaking supporting block uproots）；
  *    2) 每次 setBlock 末尾调用 notifyCrops（经 __cropsNotify 晚绑定注入真实实现，
- *       真实世界里由 world.ts 调用）。 */
-const STUB_SOURCE: Record<string, string> = {
+ *       真实世界里由 world.ts 调用）。 */const STUB_SOURCE: Record<string, string> = {
   world: `
 const store = new Map();
 export const chunks = new Map();
@@ -120,19 +89,26 @@ const uiStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { crops2_contracts: entryPath },
-  platform: 'node',
-  plugins: [uiStubs as never],
+const M = await bundleContract('crops2', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import * as BT from '../../src/blocktables';
+import { blockLoot, silkProbe } from '../../src/mining';
+import { ENCH_FORTUNE } from '../../src/enchants';
+import { matchRecipe, RECIPES } from '../../src/crafting';
+import { genChunkData, setWorldGenContext } from '../../src/worldgen';
+import { WORLDGEN_VERSION, _setCreative } from '../../src/config';
+import { notifyCrops, forceCropGrowth, resetCrops } from '../../src/crops';
+import { setBlock as stubSetBlock, getBlock as stubGetBlock } from './crops2_stub_world';
+export { B, BT, blockLoot, silkProbe, ENCH_FORTUNE, matchRecipe, RECIPES, genChunkData, setWorldGenContext, WORLDGEN_VERSION, _setCreative, notifyCrops, forceCropGrowth, resetCrops, stubSetBlock, stubGetBlock };
+`,
+  banner: BANNER_DOC,
+  inputName: 'crops2_contracts',
+  entryFile: 'crops2_contracts_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [uiStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'crops2_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const { B, BT, blockLoot, silkProbe, ENCH_FORTUNE, matchRecipe, RECIPES, genChunkData, setWorldGenContext,
   WORLDGEN_VERSION, _setCreative, notifyCrops, forceCropGrowth, resetCrops, stubSetBlock, stubGetBlock } = M as {
   B: typeof import('../../src/blocks');
@@ -156,8 +132,7 @@ const { B, BT, blockLoot, silkProbe, ENCH_FORTUNE, matchRecipe, RECIPES, genChun
 (globalThis as Record<string, unknown>).__cropsNotify = notifyCrops;
 (globalThis as Record<string, unknown>).__isPlant = B.isPlant;
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 const stack = (type: number, count = 1) => ({ type, count });
 const grid = (...cells: Array<{ type: number; count: number } | null>) => {
   const g: Array<{ type: number; count: number } | null> = [...cells];
@@ -413,5 +388,4 @@ setWorldGenContext(1337, false);
   check(again1.every((v, i) => v === again2[i]), 'genChunkData is deterministic for the same seed');
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

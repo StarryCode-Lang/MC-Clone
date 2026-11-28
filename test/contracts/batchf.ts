@@ -14,52 +14,7 @@
  * 运行方式：同 batchc —— rolldown 自打包；explosion/tnt/effects/blocks/mining 真实，
  * world/render/player/fx/audio/survival/entities 为可控桩。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batchf_entry.ts');
-writeFileSync(entryPath, `
-import { explodeAt, setTntIgniter } from '../../src/explosion';
-import { igniteTnt, updateTnt, primedCount, resetTntRuntime, TNT_FUSE, TNT_MAX_DAMAGE, TNT_POWER } from '../../src/tnt';
-import { doorIronPowered, isDoor, isIronDoor, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, TNT, COBWEB, BREWING_STAND, STONE, WATER, BEDROCK } from '../../src/blocks';
-import { ITEMS, IT_STRING, IT_POTION_HEAL, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH, IT_SPLASH_POISON, IT_WATER_BOTTLE, IT_GLASS_BOTTLE } from '../../src/blocks';
-import { blockLoot } from '../../src/mining';
-import { addEffect } from '../../src/effects';
-import { __setCell, __resetCells } from './world';
-import { hits } from './survival';
-import { dropped } from './fx';
-import { setDifficulty, DIFF_EASY, DIFF_NORMAL, DIFF_HARD } from '../../src/mobrules';
-import { player } from './player';
-export const ex = { explodeAt, setTntIgniter };
-export const tnt = { igniteTnt, updateTnt, primedCount, resetTntRuntime, TNT_FUSE, TNT_MAX_DAMAGE, TNT_POWER };
-export const bl = { doorIronPowered, isDoor, isIronDoor, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, TNT, COBWEB, BREWING_STAND, STONE, WATER, BEDROCK,
-  ITEMS, IT_STRING, IT_POTION_HEAL, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH, IT_SPLASH_POISON, IT_WATER_BOTTLE, IT_GLASS_BOTTLE };
-export const miningLoot = blockLoot;
-export const eff = { addEffect };
-export const worldStub = { __setCell, __resetCells };
-export const survStub = { hits };
-export const fxStub = { dropped };
-export const playerStub = player;
-export const diff = { setDifficulty, DIFF_EASY, DIFF_NORMAL, DIFF_HARD };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.requestAnimationFrame = () => 0;
-const fakeCtx = { fillStyle: '', drawImage() {}, clearRect() {}, fillRect() {} };
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => fakeCtx, width: 0, height: 0, textContent: '', title: '', parentNode: null });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null, body: { appendChild() {} } };
-`;
+import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_DOC } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   world: 'const cells = new Map();\n' +
@@ -111,22 +66,38 @@ const leafStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batchf: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('batchf', {
+  entrySource: `
+import { explodeAt, setTntIgniter } from '../../src/explosion';
+import { igniteTnt, updateTnt, primedCount, resetTntRuntime, TNT_FUSE, TNT_MAX_DAMAGE, TNT_POWER } from '../../src/tnt';
+import { doorIronPowered, isDoor, isIronDoor, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, TNT, COBWEB, BREWING_STAND, STONE, WATER, BEDROCK } from '../../src/blocks';
+import { ITEMS, IT_STRING, IT_POTION_HEAL, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH, IT_SPLASH_POISON, IT_WATER_BOTTLE, IT_GLASS_BOTTLE } from '../../src/blocks';
+import { blockLoot } from '../../src/mining';
+import { addEffect } from '../../src/effects';
+import { __setCell, __resetCells } from './world';
+import { hits } from './survival';
+import { dropped } from './fx';
+import { setDifficulty, DIFF_EASY, DIFF_NORMAL, DIFF_HARD } from '../../src/mobrules';
+import { player } from './player';
+export const ex = { explodeAt, setTntIgniter };
+export const tnt = { igniteTnt, updateTnt, primedCount, resetTntRuntime, TNT_FUSE, TNT_MAX_DAMAGE, TNT_POWER };
+export const bl = { doorIronPowered, isDoor, isIronDoor, DOOR_WOOD, DOOR_WOOD_OPEN, DOOR_IRON, DOOR_IRON_OPEN, TNT, COBWEB, BREWING_STAND, STONE, WATER, BEDROCK,
+  ITEMS, IT_STRING, IT_POTION_HEAL, IT_POTION_REGEN, IT_POTION_SPEED, IT_POTION_STRENGTH, IT_SPLASH_POISON, IT_WATER_BOTTLE, IT_GLASS_BOTTLE };
+export const miningLoot = blockLoot;
+export const eff = { addEffect };
+export const worldStub = { __setCell, __resetCells };
+export const survStub = { hits };
+export const fxStub = { dropped };
+export const playerStub = player;
+export const diff = { setDifficulty, DIFF_EASY, DIFF_NORMAL, DIFF_HARD };
+`,
+  banner: BANNER_RAF_CTX_BODY_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [leafStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batchf.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 /* ============ 1. 通用爆炸（D31）============ */
 M.diff.setDifficulty(M.diff.DIFF_NORMAL);
@@ -225,5 +196,4 @@ check(lootShears.length === 1 && lootShears[0]!.type === M.bl.COBWEB, 'cobweb wi
     'bottle stacking: water bottle 1, glass bottle 16 (official)');
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

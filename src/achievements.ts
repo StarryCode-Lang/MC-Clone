@@ -103,6 +103,8 @@ export const ACHIEVEMENTS: readonly AchvDef[] = [
   { id: 'biomeExplorer', zh: '群系环游', en: 'Biome Circuit' },
 ];
 const DEF_IDS = new Set(ACHIEVEMENTS.map(a => a.id));
+/** id → 成就定义（解锁时 O(1) 查表，原先每次线性扫 ~90 条） */
+const ACH_BY_ID = new Map(ACHIEVEMENTS.map(a => [a.id, a]));
 
 /** 已解锁集合（存档持久化）。 */
 export const unlocked = new Set<string>();
@@ -116,7 +118,7 @@ function unlock(id: string): boolean {
   if (!DEF_IDS.has(id) || unlocked.has(id)) return false;
   unlocked.add(id);
   markSaveDirty();
-  notify?.(ACHIEVEMENTS.find(a => a.id === id)!);
+  notify?.(ACH_BY_ID.get(id) ?? ACHIEVEMENTS.find(a => a.id === id)!);
   return true;
 }
 

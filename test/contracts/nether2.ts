@@ -15,51 +15,14 @@
  *   9. 灵魂沙减速端点（soulSandSpeedFactor：SOUL_SAND ×0.4，其他方块 ×1）
  * （恶魂音色 GHAST_VOICE 为 audio.ts 常量——audio 在本契约被打桩，纯参数表由 autotest 侧覆盖。）
  */
-
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+import { bundleContract, makeChecker, BANNER_NETHER_RAF_CTX_DOC } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'nether2_entry.ts');
-writeFileSync(entryPath, `
-export { netherBiomeAt, netherBiomeNameAt, genChunkData, heightAt } from '../../src/worldgen';
-export {
-  SOUL_SAND, CRIMSON_NYLIUM, WARPED_NYLIUM, BASALT,
-  BLOCKS, ITEMS, STONE, GLOWSTONE, AIR,
-} from '../../src/blocks';
-export {
-  EXT_SOLID, NETHER2_SOLID_IDS, isNether2Cube, SOUL_SAND_SPEED_FACTOR, soulSandSpeedFactor,
-} from '../../src/blocktables';
-export { ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
-export { NETHER_WORLD, SEA, H } from '../../src/config';
-export { stampWorldgenExt } from '../../src/extworldgen';
-export { NETHER_BIOME_SPAWN_TABLES, netherBiomeSpawnPick, NETHER_STRIDER_WEIGHT } from '../../src/entities';
-export { blockGeoFor } from '../../src/redstone_ext';
-`);
 
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；difficulty.ts 的 entities 打包 banner 同款）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?world=nether&seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.requestAnimationFrame = () => 0;
-const fakeCtx = { fillStyle: '', drawImage() {}, clearRect() {}, fillRect() {} };
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => fakeCtx, width: 0, height: 0, textContent: '', title: '', parentNode: null });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null };
-`;
 
 /* —— 渲染 / 输入 / 音频 / UI 叶子桩（difficulty.ts 同款 + redstone_ext 的 atlas/mesher_materials）——
  *  被测的真实模块（worldgen/entities/extworldgen/redstone_ext/blocks/blocktables）不感知这些
- *  模块的存在细节；world 桩供 entities/redstone_ext 的运行时 import（本契约只走纯表与构造区块）。 */
-const STUB_SOURCE: Record<string, string> = {
+ *  模块的存在细节；world 桩供 entities/redstone_ext 的运行时 import（本契约只走纯表与构造区块）。 */const STUB_SOURCE: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
   world: 'export const chunks = new Map();\n' +
@@ -93,22 +56,29 @@ const leafStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { nether2: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('nether2', {
+  entrySource: `
+export { netherBiomeAt, netherBiomeNameAt, genChunkData, heightAt } from '../../src/worldgen';
+export {
+  SOUL_SAND, CRIMSON_NYLIUM, WARPED_NYLIUM, BASALT,
+  BLOCKS, ITEMS, STONE, GLOWSTONE, AIR,
+} from '../../src/blocks';
+export {
+  EXT_SOLID, NETHER2_SOLID_IDS, isNether2Cube, SOUL_SAND_SPEED_FACTOR, soulSandSpeedFactor,
+} from '../../src/blocktables';
+export { ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
+export { NETHER_WORLD, SEA, H } from '../../src/config';
+export { stampWorldgenExt } from '../../src/extworldgen';
+export { NETHER_BIOME_SPAWN_TABLES, netherBiomeSpawnPick, NETHER_STRIDER_WEIGHT } from '../../src/entities';
+export { blockGeoFor } from '../../src/redstone_ext';
+`,
+  banner: BANNER_NETHER_RAF_CTX_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'nether2.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
+  plugins: [leafStubs as never],
+}) as Record<string, any>;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+
+const { check, checks } = makeChecker();
 const {
   netherBiomeAt, netherBiomeNameAt, genChunkData, heightAt,
   SOUL_SAND, CRIMSON_NYLIUM, WARPED_NYLIUM, BASALT, BLOCKS, ITEMS, STONE, GLOWSTONE, AIR,

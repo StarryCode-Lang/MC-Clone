@@ -17,26 +17,7 @@
  * 运行方式：rolldown 自打包 + 桩模块（wave14 模式）。blocks/blocktables/mining/signs/
  * geology/stonecutter/crafting 走真实代码，world/player/fx/render 等重依赖以桩替换。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.requestAnimationFrame = () => 0;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0, textContent: '', innerHTML: '', title: '' });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, body: fakeEl(), pointerLockElement: null };
-globalThis.performance = globalThis.performance || { now: () => 0 };
-`;
+import { bundleContract, makeChecker, BANNER_RAF_HTML_BODY_PERF_DOC } from '../contracts_harness.ts';
 
 const CONFIG_STUB = `export let lang = 'zh';
 export const NETHER_WORLD = false;
@@ -48,9 +29,7 @@ export const H = 512;
 export function T(k) { return k; }`;
 
 async function bundle(name: string, entrySource: string, stubs: Record<string, string>, stubMatch: RegExp) {
-  const entryPath = path.join(tmpDir, name + '_entry.ts');
-  writeFileSync(entryPath, entrySource);
-  const leafStubs = {
+const leafStubs = {
     name: name + '-stubs',
     resolveId(source: string, importer: string | undefined) {
       if (!importer) return null;
@@ -63,24 +42,10 @@ async function bundle(name: string, entrySource: string, stubs: Record<string, s
       return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
     },
   };
-  const { rolldown } = await import('rolldown');
-  const built = await rolldown({
-    input: { [name]: entryPath },
-    platform: 'node',
-    plugins: [leafStubs as never],
-    transform: { typescript: { onlyRemoveTypeImports: true } },
-  });
-  const gen = await built.generate({ format: 'esm', banner: BANNER });
-  await built.close();
-  const bundlePath = path.join(tmpDir, name + '.mjs');
-  writeFileSync(bundlePath, gen.output[0].code);
-  const M = await import(pathToFileURL(bundlePath).href) as Record<string, unknown>;
-  try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
-  return M;
+  return bundleContract(name, { entrySource: entrySource, banner: BANNER_RAF_HTML_BODY_PERF_DOC, entryFile: name + '_entry', plugins: [leafStubs as never] });
 }
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 /* ==================== Bundle A：注册表 / 告示牌 / 数学 ==================== */
 const A = await bundle('w15_registry', `
@@ -368,8 +333,10 @@ import * as B from '../../src/blocks';
 export { stonecutRecipesFor, isStonecutMaterial, B };
 `, {
   config: CONFIG_STUB,
-  inventory: `export const slots = []; export const selIdx = 0; export function updateHotbar() {} export function updateHeld() {}`,
-  creative: `export function iconFor() { return null; }`,
+  inventory: `export const slots = []; export const selIdx = 0; export function updateHotbar() {} export function updateHeld() {}
+export function swapSelectedWith() {}
+export function returnStackToHotbar() { return false; }`,
+  creative: `export function showToast() {} export function iconFor() { return null; }`,
   input: `export function _setMouseL() {} export function _setMouseR() {} export function releaseGameInput() {} export function lockPointer() {}`,
   player: `export const keys = {};`,
   savedata: `export function markSaveDirty() {}`,

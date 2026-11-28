@@ -21,7 +21,7 @@ import {
 import { T } from './config';
 import { achvBrewer } from './achievements';
 import { slots, updateHeld, updateHotbar } from './inventory';
-import { iconFor } from './creative';
+import { iconFor, showToast } from './creative';
 import { keys, player } from './player';
 import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { markSaveDirty, serializeBrews, deserializeBrews } from './savedata';
@@ -29,6 +29,7 @@ import { sndBrewDone, sndClick } from './audio';
 import { drawStack, makeCell, mergeInto } from './chest';
 import { spawnBrewParticles, spawnDrop } from './fx';
 import type { BrewSave, ItemStack } from './types';
+import { closePanelAndResume, closePanelsInGroup, getSharedStackCursor, markPanelOpen, registerPanel, setPanelOpen } from './ui/panels';
 
 export {
   BOTTLE_ITEMS, BREW_FUEL_USES, BREW_RECIPES, BREW_SECONDS, brewResultOf, isBrewIngredient,
@@ -146,10 +147,9 @@ globalThis.__brewRestorer = restoreBrews;
 ============================================================ */
 const panel = document.createElement('div');
 panel.id = 'brewPanel';
-panel.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;flex-direction:column;align-items:center;gap:10px;padding:16px 20px;background:rgba(16,18,26,0.93);border:2px solid #565a6e;border-radius:8px;pointer-events:auto;z-index:21;max-height:86vh;overflow:auto;';
+panel.className = 'uiPanel'; // 统一面板外观（index.html 的 .uiPanel token）
 const titleEl = document.createElement('div');
-titleEl.className = 'invTitle';
-titleEl.style.cssText = 'color:#fff;font-size:15px;font-weight:700;letter-spacing:3px;';
+titleEl.className = 'invTitle uiTitle';
 panel.appendChild(titleEl);
 
 // 上排：材料格 → 进度箭头 → 燃料格
@@ -175,18 +175,17 @@ fuelText.style.cssText = 'color:#c8a060;font-size:12px;';
 panel.appendChild(fuelText);
 
 const invRowEl = document.createElement('div');
+invRowEl.id = 'brewInvRow'; // 语义 id：触屏窄屏样式不再靠属性子串匹配内联样式
+invRowEl.className = 'uiGrid9';
 invRowEl.style.cssText = 'display:grid;grid-template-columns:repeat(9,54px);gap:4px;margin-top:4px;';
 panel.appendChild(invRowEl);
 const hintEl = document.createElement('div');
-hintEl.className = 'invHint';
-hintEl.style.cssText = 'color:#9a9aa8;font-size:12px;';
+hintEl.className = 'invHint uiHint';
 panel.appendChild(hintEl);
 document.body.appendChild(panel);
 
-const cursorCv = document.createElement('canvas');
-cursorCv.width = 40; cursorCv.height = 40;
-cursorCv.style.cssText = 'position:fixed;width:40px;height:40px;pointer-events:none;z-index:60;image-rendering:pixelated;display:none;';
-document.body.appendChild(cursorCv);
+/* —— 手持堆光标（全局唯一，与箱子界面共用）—— */
+const cursorCv = getSharedStackCursor();
 
 export let brewingOpen = false;
 let curBrew: BrewSave | null = null;
@@ -249,7 +248,8 @@ document.addEventListener('mousemove', (e) => {
 /** 通用取放：accept 过滤该格允许放入的物品（null = 不限）。 */
 function slotClick(get: () => ItemStack | null, set: (v: ItemStack | null) => void, accept?: (type: number) => boolean) {
   const cur = get();
-  if (cursorStack && accept && !accept(cursorStack.type)) return;
+  // 放错物品时给提示（此前静默 → 「点了没反应」）
+  if (cursorStack && accept && !accept(cursorStack.type)) { showToast('这个位置不能放该物品'); return; }
   if (cur && cursorStack && cur.type === cursorStack.type) {
     const rest = mergeInto(cur, cursorStack);
     set(cur);
@@ -333,12 +333,14 @@ for (let i = 0; i < 9; i++) {
 
 export function openBrewing(x: number, y: number, z: number) {
   if (brewingOpen) return;
+  closePanelsInGroup('panel', 'brewPanel'); // 同组面板互斥
   curBrew = getBrew(x, y, z);
   brewingOpen = true;
   globalThis.__brewOpen = true;
   titleEl.textContent = T('brewTitle');
   hintEl.textContent = T('brewHint');
-  panel.style.display = 'flex';
+  setPanelOpen(panel, true);
+  markPanelOpen('brewPanel');
   releaseGameInput(false);
   _setMouseR(false); _setMouseL(false);
   for (const k in keys) keys[k] = false;
@@ -360,19 +362,14 @@ export function closeBrewing(backToPause = false) {
     cursorStack = null;
   }
   curBrew = null;
-  panel.style.display = 'none';
+  setPanelOpen(panel, false);
   drawCursor();
   markSaveDirty();
-  if (backToPause) {
-    const ov = document.getElementById('overlay');
-    if (ov) ov.style.display = 'flex';
-  } else lockPointer();
+  closePanelAndResume({ backToPause });
 }
-document.addEventListener('keydown', (e) => {
-  if (!brewingOpen) return;
-  const code = e.code;
-  if (code === 'KeyE' || code === 'Escape') { e.preventDefault(); closeBrewing(); }
-});
+
+/* —— 面板注册表：统一「当前开着哪些面板」的唯一真源 —— */
+registerPanel({ id: 'brewPanel', isOpen: () => brewingOpen, close: () => closeBrewing(), group: 'panel' });
 
 /* —— 面板刷新（主循环按 10Hz 调用，仅在打开时）—— */
 export function refreshBrewPanel(now = performance.now()) {

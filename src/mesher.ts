@@ -25,7 +25,8 @@ import { scene } from './render';
 import { BED_TOP_HEIGHT, opaqueCullNeighbor, player } from './player';
 import { getW } from './wasm/registry';
 import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
-import { dropChunkState, stream, streamReady, requestGen, requestMesh, inflightGenCount, pumpGenDone, meshQueuePush, pumpMeshQueue } from './stream';
+import { markChunkGroupDirty, markChunkGroupRemoved, rebuildDirtyGroups } from './chunk_group';
+import { dropChunkState, enqueueGenDone, resetStreamBudget, stream, streamReady, requestGen, requestMesh, requestLightFor, inflightGenCount, pumpGenDone, meshQueuePush, pumpMeshQueue } from './stream';
 import { cacheGet, cachePut } from './cache';
 import { computeTops } from './worldgen';
 import { frameNo } from './main';
@@ -179,6 +180,7 @@ export function applyMeshResult(c: Chunk, r: MeshResult) {
   c.wmesh = makeMesh(oldWaterMesh, r.wpos, r.wshade, r.wskyl, r.wblockl, r.wuv, r.wind, matWater, 1);
   if (c.mesh) registerCullMesh(c.mesh, wx0 + 8, wz0 + 8);
   if (c.wmesh) registerCullMesh(c.wmesh, wx0 + 8, wz0 + 8);
+  markChunkGroupDirty(c.cx, c.cz); // 所在组需要把该区块的新几何写入组缓冲
   finishNearHandoff(c);
 }
 
@@ -220,7 +222,9 @@ function reuseOrCreateMesh(existing: THREE.Mesh | null, g: THREE.BufferGeometry,
     releaseGeometry(old);
     return existing;
   }
-  const m = acquireTerrainMesh(g, mat, order);
+  // 区块网格不进场景：近景由「组网格」（4×4 区块合并）统一绘制，
+  // 每区块一次 draw call 的后端提交开销是渲染段的主要成本（实测 ~19µs/对象）。
+  const m = acquireTerrainMesh(g, mat, order, false);
   m.position.set(wx0, 0, wz0);
   m.matrixAutoUpdate = false; m.updateMatrix();
   return m;
@@ -228,10 +232,12 @@ function reuseOrCreateMesh(existing: THREE.Mesh | null, g: THREE.BufferGeometry,
 
 export function buildChunkMesh(c: Chunk) {
   const _tMesh = PROF_NOW(); streamPerf.meshBuildN++;
+  const _tDone = () => { streamPerf.meshBuildMs += PROF_NOW() - _tMesh; };
   const W = getW();
   const r = W ? meshWasm(c) : null;
-  if (!r) { buildChunkMeshJS(c); return; }
+  if (!r) { buildChunkMeshJS(c); _tDone(); return; }
   applyMeshResult(c, r);
+  _tDone();
 }
 
 /* ============================================================
@@ -644,6 +650,7 @@ function buildChunkMeshJS(c: Chunk) {
   c.wmesh = makeMesh(oldWaterMesh, wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
   if (c.mesh) registerCullMesh(c.mesh, wx0 + 8, wz0 + 8);
   if (c.wmesh) registerCullMesh(c.wmesh, wx0 + 8, wz0 + 8);
+  markChunkGroupDirty(c.cx, c.cz); // JS 回退路径同样要同步组缓冲
   finishNearHandoff(c);
 }
 
@@ -651,17 +658,46 @@ function buildChunkMeshJS(c: Chunk) {
    CHUNK STREAMING
 ============================================================ */
 type PendingEntry = [cx: number, cz: number, distanceSq: number, priority: number];
+/** 计数排序的距离桶游标（按 RD 尺寸惰性扩容，跨帧复用）。 */
+let bucketStart = new Int32Array(1024);
 function refreshPending(pcx: number, pcz: number): PendingEntry[] {
-  const next: PendingEntry[] = [];
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  // —— 计数排序（按距离环 d2）+ 桶内按朝向权重插入排序 ——
+  // 原实现用比较排序：RD=48 时约 9400 条 → 12 万次比较 ≈ 2-5ms，
+  // 而队列在每次跨区块时重建 → 每秒 1~3 次的周期性卡顿尖峰。
+  // d2 是 0..2RD² 的整数，计数排序为 O(n + 2RD²)，桶内条目很少（平均 < 10）。
+  // 排序结果与原实现逐位一致（同 d2 按 ahead 升序，ahead 相同保持扫描顺序）。
+  const maxD2 = 2 * RD * RD;
+  const limit2 = (RD + 0.5) * (RD + 0.5);
+  if (bucketStart.length < maxD2 + 2) bucketStart = new Int32Array(maxD2 + 2);
+  bucketStart.fill(0, 0, maxD2 + 2);
   for (let dz = -RD; dz <= RD; dz++) for (let dx = -RD; dx <= RD; dx++) {
-    if (dx * dx + dz * dz > (RD + 0.5) * (RD + 0.5)) continue;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > limit2) continue;
+    bucketStart[d2 + 1]++;
+  }
+  for (let i = 1; i <= maxD2 + 1; i++) bucketStart[i] += bucketStart[i - 1];
+  const total = bucketStart[maxD2 + 1];
+  const next: PendingEntry[] = new Array(total);
+  const cursor = bucketStart.slice(0, maxD2 + 2);
+  for (let dz = -RD; dz <= RD; dz++) for (let dx = -RD; dx <= RD; dx++) {
+    const d2 = dx * dx + dz * dz;
+    if (d2 > limit2) continue;
     // 严格近处优先；只在距离完全相同时用朝向打破平局。
     // 方向权重不能跨距离环，否则会把生成中心推离玩家并在脚下/侧面留下空洞。
-    const d2 = dx * dx + dz * dz, ahead = dx * fx + dz * fz;
-    next.push([pcx + dx, pcz + dz, d2, -ahead]);
+    const ahead = dx * fx + dz * fz;
+    next[cursor[d2]++] = [pcx + dx, pcz + dz, d2, -ahead];
   }
-  next.sort((a, b) => a[2] - b[2] || a[3] - b[3]);
+  for (let d2 = 0; d2 <= maxD2; d2++) {
+    const s = bucketStart[d2], e = bucketStart[d2 + 1];
+    for (let i = s + 1; i < e; i++) {
+      const v = next[i];
+      const key = v[3];
+      let j = i - 1;
+      while (j >= s && next[j][3] > key) { next[j + 1] = next[j]; j--; }
+      next[j + 1] = v;
+    }
+  }
   _setPending(next);
   _setPendingIdx(0); // 玩家跨区块后队列重排，游标归零
   return next;
@@ -749,6 +785,7 @@ let horizon: ReturnType<typeof createHorizon>;
 const farLod = createFarLod({
   disposeMeshGeo,
   registerCullMesh,
+  markGroupRemoved: markChunkGroupRemoved,
   markHorizonDirtyForRegion: (minCx, maxCx, minCz, maxCz) => horizon.markDirtyForRegion(minCx, maxCx, minCz, maxCz),
 });
 const farGroups = farLod.groups;
@@ -761,7 +798,7 @@ const cacheRetry = new Set<number>();
 
 const PROF_NOW = () => performance.now();
 /* R42 流送细分计时（?profile=1 审计口径；snapshot 读取即清零） */
-export const streamPerf = { flushDirty: 0, pumpGen: 0, pumpMesh: 0, scan: 0, far: 0, horizon: 0, refreshPending: 0, memGc: 0,
+export const streamPerf = { flushDirty: 0, pumpGen: 0, pumpMesh: 0, scan: 0, scanRelease: 0, scanNear: 0, scanFar: 0, far: 0, horizon: 0, group: 0, refreshPending: 0, memGc: 0,
   meshBuildMs: 0, meshBuildN: 0, relightMs: 0, relightN: 0, gcMs: 0 };
 export function streamPerfSnapshot() {
   const out: Record<string, number> = {};
@@ -769,7 +806,75 @@ export function streamPerfSnapshot() {
   for (const k of Object.keys(streamPerf) as Array<keyof typeof streamPerf>) (streamPerf[k] as number) = 0;
   return out;
 }
+/* ============================================================
+   增量内存清扫（跨帧游标）
+   —— 旧实现每 64 帧对 chunks（RD=48 时约 1.1 万条）做 3 遍全量扫描，
+      单帧尖峰 2-4ms，是「每 1 秒卡一下」的周期性卡顿主因。
+   改为两级：
+     1) 只有玩家跨区块才需要重扫（距离判定只依赖玩家坐标，没动就没有新结论）；
+     2) 用 Map 迭代器把一轮扫描摊到多帧，每帧最多处理 SWEEP_BATCH 个条目。
+   Map 迭代器在遍历中删除条目是安全的（JS 规范保证迭代器不失效）。
+============================================================ */
+const SWEEP_BATCH = 256;
+let sweepIter: MapIterator<[number, Chunk]> | null = null;
+let sweepPcX = 0, sweepPcZ = 0, sweepHasPc = false;
+
+/** 组网格（远景合并层）超视距释放：一轮扫描结束时做一次（farGroups 体量小）。 */
+function releaseFarGroups(pcx: number, pcz: number): void {
+  for (const [k, g] of farGroups) {
+    const gcx = g.gx * FAR_GROUP + FAR_GROUP / 2, gcz = g.gz * FAR_GROUP + FAR_GROUP / 2;
+    const d = Math.max(Math.abs(gcx - pcx), Math.abs(gcz - pcz));
+    if (d > UNLOAD + 8) {
+      if (g.mesh) { scene.remove(g.mesh); g.mesh.geometry.dispose(); g.mesh = null; }
+      if (g.wmesh) { scene.remove(g.wmesh); g.wmesh.geometry.dispose(); g.wmesh = null; }
+      farGroups.delete(k);
+    }
+  }
+}
+
+function sweepChunks(pcx: number, pcz: number): void {
+  if (!sweepIter) {
+    if (sweepHasPc && sweepPcX === pcx && sweepPcZ === pcz) return; // 玩家未跨区块：结论不变
+    sweepIter = chunks.entries();
+    sweepPcX = pcx; sweepPcZ = pcz; sweepHasPc = true;
+  }
+  const it = sweepIter;
+  for (let i = 0; i < SWEEP_BATCH; i++) {
+    const r = it.next();
+    if (r.done) { sweepIter = null; releaseFarGroups(pcx, pcz); return; }
+    const entry = r.value;
+    const k = entry[0];
+    const c = entry[1];
+    const d = Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz));
+    if (d > UNLOAD) {
+      if (c.mesh) { disposeMeshGeo(c.mesh); c.mesh = null; markChunkGroupRemoved(c.cx, c.cz); }
+      if (c.wmesh) { disposeMeshGeo(c.wmesh); c.wmesh = null; markChunkGroupRemoved(c.cx, c.cz); }
+      if (c.data !== null) {
+        c.data = null;
+        unregisterChunkSpawners(c.cx, c.cz); geologyUnregisterChunk(c.cx, c.cz);
+        fireUnregisterChunk(c.cx, c.cz); campfireUnregisterChunk(c.cx, c.cz); lightningRodUnregisterChunk(c.cx, c.cz);
+      } // 数据一并释放（编辑已记录，可重建；第10/13/15/17波登记同步注销）
+      if (c.light) { c.light = null; c._lit = false; }
+    }
+    // Drop empty chunk records as well as their buffers.  Keeping every
+    // visited coordinate in `chunks` made long flights grow the map forever;
+    // edited chunks remain because their edit map is the authoritative source.
+    const groupKey = (c.cx >> 3) + ',' + (c.cz >> 3);
+    if (d > UNLOAD + 8 && c.data === null && !c.mesh && !c.wmesh && !chunkEdits.has(k) && !farGroups.has(groupKey) && !dirtyMeshes.has(k)) {
+      extCellUnregisterChunk(c.cx, c.cz, c.ext); // 第0波：增量登记注销（对账器按登记表自愈，无泄漏）
+      unregisterChunkSpawners(c.cx, c.cz); // 第10波：刷怪笼登记注销
+      geologyUnregisterChunk(c.cx, c.cz); // 第15波：紫水晶母岩/滴水石锥生长登记注销
+      fireUnregisterChunk(c.cx, c.cz); // 第17波：火焰计时注销
+      campfireUnregisterChunk(c.cx, c.cz); // 第17波：营火登记注销
+      lightningRodUnregisterChunk(c.cx, c.cz); // 第13波：避雷针登记注销
+      dropChunkState(k);
+      chunks.delete(k);
+    }
+  }
+}
+
 export function updateChunks(budgetMs: number, maxN: number) {
+  resetStreamBudget(); // 每帧重置「邻域物化」预算（缺失邻域按帧逐块复活）
   const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
   setSyncGenAnchor(pcx, pcz); // getBlock 远距离读不再同步重建已释放区块（见 world.ts）
   const pcKey = pcx + ',' + pcz;
@@ -780,6 +885,7 @@ export function updateChunks(budgetMs: number, maxN: number) {
   // 而不是各自重新取样 budgetMs（旧实现 _t 紧邻取样，实际每次都拿到满额预算）。
   const deadline = t0 + budgetMs;
   let n = 0;
+  let coreDone = 0; // 本帧已处理的核心区块数（核心区走主线程同步生成/补光/建网，单块可达 10ms+）
   // 编辑网格共享本帧流送预算；超出这段时间保留在 dirtyMeshes，避免连锁编辑
   // 在一个渲染帧内吞掉全部预算。核心区仍由后续 updateChunks 保底重建。
   { const _t = performance.now(); flushDirtyMeshes(Math.max(0.5, Math.min(2, budgetMs * 0.35))); streamPerf.flushDirty += performance.now() - _t; }
@@ -798,9 +904,15 @@ export function updateChunks(budgetMs: number, maxN: number) {
     }
   }
   // 游标扫描：已完成的条目永久跳过（而非每帧从头重扫数万条目），预算中断处续扫
+  // 迭代上限：跳过「已完成条目」原来不计入 n → 循环只靠 3ms 帧预算刹车，
+  // 于是每帧都把预算烧在扫已完成条目上（实测 1.9ms/帧，纯浪费）。
+  // 现在额外限制每帧迭代次数（跳过条目也算），让队列在几帧内快速扫过。
+  const MAX_SCAN_PER_FRAME = 64;
   { const _tScan = performance.now();
+  let scanned = 0;
   for (let pi = pendingIdx; pi < queue.length; pi++) {
-    if (n >= maxN || performance.now() - t0 > budgetMs) break;
+    if (n >= maxN || scanned >= MAX_SCAN_PER_FRAME || performance.now() - t0 > budgetMs) break;
+    scanned++;
     const entry = queue[pi];
     if (!entry) continue;
     const [cx, cz, d2] = entry;
@@ -812,7 +924,16 @@ export function updateChunks(budgetMs: number, maxN: number) {
       if (c.mesh !== null || c.wmesh !== null) { _setPendingIdx(pi + 1); continue; } // 近景已建
     }
     // 无数据区块：缓存命中直接构建，否则 worker 异步生成（主线程同步生成仅作回退——物理到达时 getChunk 兜底）
-    if (!c && sReady && !core) {
+    // 核心区（玩家周围 9×9）此前一律主线程同步生成 —— 流送高峰帧尖峰的主因：
+    // 单块生成 2-5ms，且后续 relightRegion 会再同步物化最多 9 个邻域（各 2-5ms）。
+    // 现核心区同样走 worker；仅「玩家正下方那一块」保留同步保底
+    //（物理需要脚下地面即刻可用，且每次只多 1 块）。
+    // 核心区也走 worker 生成（此前主线程同步生成，单块 2-5ms）。
+    // worker 端邻域缓存失步的问题已修：光照每次都发、数据被回收重建时 meshVer+1、
+    // 零面网格由主线程用最新邻域兜底重建。仅「玩家正下方那一块」保留同步保底
+    //（物理需要脚下地面即刻可用）。
+    const underPlayer = cx === pcx && cz === pcz;
+    if (!c && sReady && !(core && underPlayer)) {
       const key0 = ckey(cx, cz);
       if (cacheLoading.has(key0) || cacheRetry.has(key0)) {
         _setPendingIdx(pi + 1); n++; continue;
@@ -844,31 +965,59 @@ export function updateChunks(budgetMs: number, maxN: number) {
       }
       _setPendingIdx(pi + 1); n++; continue;
     }
-    const cc = getChunk(cx, cz);
+    // 核心区每帧最多处理 1 块：其同步生成+补光+建网单块可达 10ms+，
+    // 一次处理多块会把单帧顶穿（帧预算只有 3ms）。其余核心块下一帧继续。
+    if (core && coreDone >= 1) break;
+    // 取区块：**远景块的数据若已释放且列高编码已在，不需要重建**。
+    // 旧实现无条件 getChunk → 把刚被内存回收释放的远景数据又同步重建一遍
+    // （单块 2-5ms，且建完立刻再被释放），实测每帧白烧约 3ms 帧预算。
+    const _tNear = performance.now();
+    let cc = c;
+    if (!cc) {
+      cc = getChunk(cx, cz);
+    } else if (cc.data === null && !(wantFar && cc.farColumns)) {
+      cc = getChunk(cx, cz); // 近景（或缺列高编码）需要真实数据
+    }
     if (wantFar) {
       // 进入远景：先标记并构建替代层；完整网格必须保留到远景组就绪，
       // 避免快速移动时出现“旧层已删、新层仍在预算队列”的空洞。
+      const _tFar = performance.now();
       cc.lodFar = true;
       if (cc.data && !cc.farColumns) cc.farColumns = encodeFarColumns(cc.data, cc.maxY);
       markFarDirty(cx, cz);
+      streamPerf.scanFar += performance.now() - _tFar;
     } else {
-      if (!cc.light) relightRegion(cx, cz); // 光照先行（近景需要）
-      if (core) {
-        // 核心区直接建网格。每帧仍受 updateChunks 的时间/数量预算限制，
-        // 但不再因 worker 补光、3×3 缓存或队列拥塞留下玩家眼前的空洞。
-        // R42：relight 与 mesh 拆帧——同帧叠加 5-7ms 超出流送预算，拆后每帧一段，
-        // 流送高峰帧时长从 11ms 回到预算内（fps 贴满 vsync 节拍）。
-        if (cc.light && !cc.mesh && !cc.wmesh) buildChunkMesh(cc);
-      } else if (sReady) {
-        // 网格派发 worker；邻域缺失时排队重试；派发后 180 帧仍未建网则同步兜底
-        if (!requestMesh(cc, cc.meshVer || 0)) meshQueuePush(ckey(cx, cz));
-        else if (cc.meshDispatched === undefined) cc.meshDispatched = frameNo;
-        if ((!cc.mesh && !cc.wmesh) && cc.meshDispatched !== undefined && frameNo - cc.meshDispatched > 180) buildChunkMesh(cc);
-      } else if (cc.light) buildChunkMesh(cc); // R42 拆帧：非 core 同步路径同样先光照后网格
+      const key0 = ckey(cx, cz);
+      if (!cc.light) {
+        if (!sReady) {
+          // 无 worker（?pool=0）：只能同步补光（JS 路径）
+          relightRegion(cx, cz);
+        } else if (!stream.lightPending.has(key0)) {
+          const lr = requestLightFor(cc);
+          if (lr === 'noworker') { stream.stats.relightFallback++; relightRegion(cx, cz); } // worker 不可用：同步回退
+          else if (lr === 'missing') enqueueGenDone(key0); // 邻域生成中 → 进补光队列，下帧重试
+        }
+      }
+      // —— 近景网格 ——
+      if (cc.light && !cc.mesh && !cc.wmesh) {
+        if (!sReady) {
+          buildChunkMesh(cc); // 无 worker：主线程建网
+        } else {
+          // 网格派发 worker；邻域缺失时排队重试；派发后 180 帧仍未建网则同步兜底
+          if (!requestMesh(cc, cc.meshVer || 0)) meshQueuePush(key0);
+          else if (cc.meshDispatched === undefined) cc.meshDispatched = frameNo;
+          if ((!cc.mesh && !cc.wmesh) && cc.meshDispatched !== undefined && frameNo - cc.meshDispatched > 180) buildChunkMesh(cc);
+        }
+      } else if (!cc.light && !cc.mesh && !cc.wmesh && sReady) {
+        // 既无光照也无网格：重新入补光队列（游标是一过性的，不登记就没人管）
+        enqueueGenDone(key0);
+      }
+      if (core) coreDone++;
       // Keep the far member until its asynchronous replacement actually exists.
       if (cc.mesh || cc.wmesh) cc.lodFar = false;
       markFarDirty(cx, cz); // 该列从远景组中移除
       horizon.markDirtyForChunk(cx, cz); // 真实近景网格已建成：地平线瓦片才能剔除该列（防止交接空档）
+      streamPerf.scanNear += performance.now() - _tNear;
     }
     _setPendingIdx(pi + 1);
     n++;
@@ -876,55 +1025,16 @@ export function updateChunks(budgetMs: number, maxN: number) {
   // 内存管理（每 8 帧扫描一次）：远于全精细半径 +2 的区块释放方块数据与光照数组
   // （组网格/顶点高度/玩家编辑均保留；数据入 IndexedDB 缓存供重访）。
   // 扫描只登记候选，编码/落盘/注销由 processReleaseQueue 在剩余预算内逐块完成（拆帧）。
-  if ((frameNo & 7) === 0) scanReleaseCandidates(queue);
+  if ((frameNo & 7) === 0) { const _tR = performance.now(); scanReleaseCandidates(queue); streamPerf.scanRelease += performance.now() - _tR; }
   processReleaseQueue(deadline, pcx, pcz);
   streamPerf.scan += performance.now() - _tScan;
   }
   // 远景组和地平线共享 updateChunks 的剩余时间，避免三个独立预算叠加超出一帧。
   { const _t = performance.now(); const farBudget = Math.max(0, deadline - performance.now()); rebuildFarGroups(maxN, Math.min(3, farBudget * 0.22)); streamPerf.far += performance.now() - _t; }
   { const _t = performance.now(); const horizonBudget = Math.max(0, deadline - performance.now()); horizon.rebuild(Math.min(7, horizonBudget * 0.22)); streamPerf.horizon += performance.now() - _t; } // 地平线层：超出区块流送范围的解析高度壳（不生成区块数据）
-  if ((frameNo & 63) === 0) {
-    for (const c of chunks.values()) {
-      const d = Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz));
-      if (d > UNLOAD) {
-        disposeMeshGeo(c.mesh); c.mesh = null;
-        disposeMeshGeo(c.wmesh); c.wmesh = null;
-        if (c.data !== null) {
-          c.data = null;
-          unregisterChunkSpawners(c.cx, c.cz); geologyUnregisterChunk(c.cx, c.cz);
-          fireUnregisterChunk(c.cx, c.cz); campfireUnregisterChunk(c.cx, c.cz); lightningRodUnregisterChunk(c.cx, c.cz);
-        } // 数据一并释放（编辑已记录，可重建；第10/13/15/17波登记同步注销）
-        if (c.light) { c.light = null; c._lit = false; }
-      }
-    }
-    // 组网格超视距释放
-    for (const [k, g] of farGroups) {
-      const gcx = g.gx * FAR_GROUP + FAR_GROUP / 2, gcz = g.gz * FAR_GROUP + FAR_GROUP / 2;
-      const d = Math.max(Math.abs(gcx - pcx), Math.abs(gcz - pcz));
-      if (d > UNLOAD + 8) {
-        if (g.mesh) { scene.remove(g.mesh); g.mesh.geometry.dispose(); g.mesh = null; }
-        if (g.wmesh) { scene.remove(g.wmesh); g.wmesh.geometry.dispose(); g.wmesh = null; }
-        farGroups.delete(k);
-      }
-    }
-    // Drop empty chunk records as well as their buffers.  Keeping every
-    // visited coordinate in `chunks` made long flights grow the map forever;
-    // edited chunks remain because their edit map is the authoritative source.
-    for (const [k, c] of chunks) {
-      const d = Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz));
-      const groupKey = (c.cx >> 3) + ',' + (c.cz >> 3);
-      if (d > UNLOAD + 8 && c.data === null && !c.mesh && !c.wmesh && !chunkEdits.has(k) && !farGroups.has(groupKey) && !dirtyMeshes.has(k)) {
-        extCellUnregisterChunk(c.cx, c.cz, c.ext); // 第0波：增量登记注销（对账器按登记表自愈，无泄漏）
-        unregisterChunkSpawners(c.cx, c.cz); // 第10波：刷怪笼登记注销
-        geologyUnregisterChunk(c.cx, c.cz); // 第15波：紫水晶母岩/滴水石锥生长登记注销
-        fireUnregisterChunk(c.cx, c.cz); // 第17波：火焰计时注销
-        campfireUnregisterChunk(c.cx, c.cz); // 第17波：营火登记注销
-        lightningRodUnregisterChunk(c.cx, c.cz); // 第13波：避雷针登记注销
-        dropChunkState(k);
-        chunks.delete(k);
-      }
-    }
-  }
+  // 组网格重建（近景 4×4 区块合并 → 每组一次 draw）：在流送预算内每帧最多 2 组
+  { const _t = performance.now(); const gBudget = Math.max(0, deadline - performance.now()); rebuildDirtyGroups(gBudget, 4); streamPerf.group += performance.now() - _t; }
+  sweepChunks(pcx, pcz);
 }
 
 function chunkHasRenderedCoverage(cx: number, cz: number) {

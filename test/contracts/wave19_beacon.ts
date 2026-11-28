@@ -20,15 +20,7 @@
  * 方块表真实数值），three 走真实模块。A 包无 banner（验证无 document 降级），B 包注入
  * 迷你 DOM 桩（appendChild/remove/addEventListener/click/dataset/style）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+import { bundleContract, makeChecker } from '../contracts_harness.ts';
 
 /* 迷你 DOM 桩（仅覆盖 beacon_ui 使用的 API）：元素带 style/dataset/children/listeners，
  * addEventListener 记录、click()/dispatch() 触发；document 记录 keydown 监听。 */
@@ -63,9 +55,7 @@ globalThis.window = globalThis;
 `;
 
 async function bundle(name: string, entrySource: string, stubs: Record<string, string>, stubMatch: RegExp, banner: string) {
-  const entryPath = path.join(tmpDir, name + '_entry.ts');
-  writeFileSync(entryPath, entrySource);
-  const leafStubs = {
+const leafStubs = {
     name: name + '-leaf-stubs',
     resolveId(source: string, importer: string | undefined) {
       if (!importer) return null;
@@ -78,7 +68,7 @@ async function bundle(name: string, entrySource: string, stubs: Record<string, s
       return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
     },
   };
-  const wasmUrlStub = {
+const wasmUrlStub = {
     name: name + '-wasm-url-stub',
     resolveId(source: string) {
       return /\.wasm\?url$/.test(source) ? 'stub:wasm-url' : null;
@@ -87,32 +77,10 @@ async function bundle(name: string, entrySource: string, stubs: Record<string, s
       return id === 'stub:wasm-url' ? "export default 'mcvoxel.wasm';" : null;
     },
   };
-  const { rolldown } = await import('rolldown');
-  const built = await rolldown({
-    input: { [name]: entryPath },
-    platform: 'node',
-    plugins: [leafStubs as never, wasmUrlStub as never],
-    transform: { typescript: { onlyRemoveTypeImports: true } },
-  });
-  const gen = await built.generate({ format: 'esm', banner });
-  await built.close();
-  const outDir = path.join(tmpDir, name + '_out');
-  mkdirSync(outDir, { recursive: true });
-  const entryChunk = gen.output.find(c => c.isEntry) ?? gen.output[0];
-  for (const c of gen.output) {
-    if (c === entryChunk) continue;
-    writeFileSync(path.join(outDir, c.fileName), c.code);
-  }
-  const bundlePath = path.join(outDir, name + '.mjs');
-  writeFileSync(bundlePath, entryChunk.code);
-  const M = await import(pathToFileURL(bundlePath).href) as Record<string, unknown>;
-  try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
-  try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete */ }
-  return M;
+  return bundleContract(name, { entrySource: entrySource, banner: banner, entryFile: name + '_entry', plugins: [leafStubs as never, wasmUrlStub as never] });
 }
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 const approx = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) < eps;
 
 /* 信标模块只依赖 blocks 的 7 个常量（基座集合 + 配方），以桩替换避免拉入整张方块表。 */

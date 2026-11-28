@@ -22,64 +22,14 @@
  * （render/world/lighting/fx/audio/input/interaction/inventory/creative/weather/crops/menus）；
  * config/blocks/mobrules/worldgen/pathfind/enchants/armor/experience/savedata/effects/orbs 全真实。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）。难度用 getDifficulty() 闭包读
  *  mobrules 的模块级 let（ESM live binding），不依赖打包器对 namespace 再导出的处理 —— */
-const entryPath = path.join(tmpDir, 'difficulty_contracts_entry.ts');
-writeFileSync(entryPath, `
-import * as MR from '../../src/mobrules';
-import { difficultySurvivalTick, HUNGER_FLOOR } from '../../src/survival';
-import { player, drainFood } from '../../src/player';
-import { spawnMobAt, killMob, clearHostileMobs, mobs } from '../../src/entities';
-import { _setCreative, _setDead, dead, creative } from '../../src/config';
-export const getDifficulty = () => MR.difficulty;
-export const getDead = () => dead;
-export const getCreative = () => creative;
-export const setDifficulty = MR.setDifficulty;
-export const mobMeleeDamage = MR.mobMeleeDamage;
-export const arrowDamage = MR.arrowDamage;
-export const hostileSpawnAllowed = MR.hostileSpawnAllowed;
-export const ARROW_DAMAGE = MR.ARROW_DAMAGE;
-export const DIFF_PEACEFUL = MR.DIFF_PEACEFUL;
-export const DIFF_EASY = MR.DIFF_EASY;
-export const DIFF_NORMAL = MR.DIFF_NORMAL;
-export const DIFF_HARD = MR.DIFF_HARD;
-export const DIFF_LABELS = MR.DIFF_LABELS;
-export const ZOMBIE = MR.ZOMBIE;
-export const SKELETON = MR.SKELETON;
-export const raidWaveComposition = MR.raidWaveComposition;
-export const mobDrops = MR.mobDrops;
-const resetPlayer = (health: number, hunger: number, saturation: number) => {
-  player.health = health; player.hunger = hunger; player.saturation = saturation;
-};
-export { difficultySurvivalTick, HUNGER_FLOOR, player, drainFood, spawnMobAt, killMob, clearHostileMobs,
-  mobs, _setCreative, _setDead, resetPlayer, raidWaveComposition };
-`);
 
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；survival 顶层像素图标需要 2D context 桩）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.requestAnimationFrame = () => 0;
-const fakeCtx = { fillStyle: '', drawImage() {}, clearRect() {}, fillRect() {} };
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => fakeCtx, width: 0, height: 0, textContent: '', title: '', parentNode: null });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null };
-`;
 
 /* —— 渲染 / 输入 / 音频 / UI 叶子桩：被测的真实模块（survival/player/entities/orbs/effects/
- *  experience/armor/enchants/worldgen/pathfind/savedata）不感知这些模块的存在细节。 —— */
-const STUB_SOURCE: Record<string, string> = {
+ *  experience/armor/enchants/worldgen/pathfind/savedata）不感知这些模块的存在细节。 —— */const STUB_SOURCE: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
   world: 'export const chunks = new Map();\n' +
@@ -111,19 +61,43 @@ const leafStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { difficulty_contracts: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('difficulty', {
+  entrySource: `
+import * as MR from '../../src/mobrules';
+import { difficultySurvivalTick, HUNGER_FLOOR } from '../../src/survival';
+import { player, drainFood } from '../../src/player';
+import { spawnMobAt, killMob, clearHostileMobs, mobs } from '../../src/entities';
+import { _setCreative, _setDead, dead, creative } from '../../src/config';
+export const getDifficulty = () => MR.difficulty;
+export const getDead = () => dead;
+export const getCreative = () => creative;
+export const setDifficulty = MR.setDifficulty;
+export const mobMeleeDamage = MR.mobMeleeDamage;
+export const arrowDamage = MR.arrowDamage;
+export const hostileSpawnAllowed = MR.hostileSpawnAllowed;
+export const ARROW_DAMAGE = MR.ARROW_DAMAGE;
+export const DIFF_PEACEFUL = MR.DIFF_PEACEFUL;
+export const DIFF_EASY = MR.DIFF_EASY;
+export const DIFF_NORMAL = MR.DIFF_NORMAL;
+export const DIFF_HARD = MR.DIFF_HARD;
+export const DIFF_LABELS = MR.DIFF_LABELS;
+export const ZOMBIE = MR.ZOMBIE;
+export const SKELETON = MR.SKELETON;
+export const raidWaveComposition = MR.raidWaveComposition;
+export const mobDrops = MR.mobDrops;
+const resetPlayer = (health: number, hunger: number, saturation: number) => {
+  player.health = health; player.hunger = hunger; player.saturation = saturation;
+};
+export { difficultySurvivalTick, HUNGER_FLOOR, player, drainFood, spawnMobAt, killMob, clearHostileMobs,
+  mobs, _setCreative, _setDead, resetPlayer, raidWaveComposition };
+`,
+  banner: BANNER_RAF_CTX_DOC,
+  inputName: 'difficulty_contracts',
+  entryFile: 'difficulty_contracts_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [leafStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'difficulty_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const { difficultySurvivalTick, HUNGER_FLOOR, player, drainFood, spawnMobAt, killMob, clearHostileMobs,
   mobs, _setCreative, _setDead, getDifficulty, getDead, getCreative, resetPlayer,
   setDifficulty, mobMeleeDamage, arrowDamage, hostileSpawnAllowed, ARROW_DAMAGE,
@@ -153,8 +127,7 @@ const { difficultySurvivalTick, HUNGER_FLOOR, player, drainFood, spawnMobAt, kil
   SKELETON: { arrowMin: number; arrowMax: number };
 };
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 /* —— 1. 难度状态与收敛 —— */
 check(DIFF_PEACEFUL === 0 && DIFF_EASY === 1 && DIFF_NORMAL === 2 && DIFF_HARD === 3, 'DIFF_* constants 0..3');
@@ -331,5 +304,4 @@ check(getDifficulty() === DIFF_NORMAL, 'difficulty restored to Normal at end of 
   }
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, difficulty: getDifficulty(), status: 'PASS' }));

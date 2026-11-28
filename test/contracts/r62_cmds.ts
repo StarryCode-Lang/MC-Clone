@@ -22,51 +22,7 @@
  * achievements/entities/effects 真实，player/world/fx/audio/survival/weather/inventory/
  * creative/render/lighting/input/interaction/menus/crops 为可控桩。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'r62_entry.ts');
-writeFileSync(entryPath, `
-import { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates, resolveSelector, relCoord } from '../../src/commands';
-import { RECIPES, craftedCountForTest } from '../../src/crafting';
-import { ITEMS, IT_BREAD, IT_DIAMOND, IT_NETHERITE_INGOT } from '../../src/blocks';
-import { ACHIEVEMENTS, achvNetherEnter, achvEndEnter, achvBeaconMaster, achvBeeFriend, achvPickup, achvCraft, achvHoney, setAchvNotifier, resetAchievements, unlocked } from '../../src/achievements';
-import { xpTotal, xpLevel, xpForLevel } from '../../src/experience';
-import { activeEffects } from '../../src/effects';
-import { mobs } from '../../src/entities';
-import type { Mob } from '../../src/entities';
-import { player } from './player';
-export const cmd = { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates, resolveSelector, relCoord };
-export const recipes = RECIPES;
-export const craftedCount = craftedCountForTest;
-export const blocks = { ITEMS, IT_BREAD, IT_DIAMOND, IT_NETHERITE_INGOT };
-export const achv = { ACHIEVEMENTS, achvNetherEnter, achvEndEnter, achvBeaconMaster, achvBeeFriend, achvPickup, achvCraft, achvHoney, setAchvNotifier, resetAchievements, unlocked };
-export function xpTotalNow(): number { return xpTotal; }
-export function xpLevelNow(): number { return xpLevel(); }
-export const xpFormula = { xpForLevel };
-export const eff = { active: activeEffects };
-export const mobPool = { mobs };
-export const pl = player;
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.requestAnimationFrame = () => 0;
-const fakeCtx = { fillStyle: '', drawImage() {}, clearRect() {}, fillRect() {} };
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => fakeCtx, width: 0, height: 0, textContent: '', title: '', parentNode: null });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null, body: { appendChild() {} } };
-globalThis.performance = globalThis.performance ?? { now: () => Date.now() };
-`;
+import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_PERF_DOC } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
@@ -109,22 +65,37 @@ const leafStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { r62_cmds: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('r62_cmds', {
+  entrySource: `
+import { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates, resolveSelector, relCoord } from '../../src/commands';
+import { RECIPES, craftedCountForTest } from '../../src/crafting';
+import { ITEMS, IT_BREAD, IT_DIAMOND, IT_NETHERITE_INGOT } from '../../src/blocks';
+import { ACHIEVEMENTS, achvNetherEnter, achvEndEnter, achvBeaconMaster, achvBeeFriend, achvPickup, achvCraft, achvHoney, setAchvNotifier, resetAchievements, unlocked } from '../../src/achievements';
+import { xpTotal, xpLevel, xpForLevel } from '../../src/experience';
+import { activeEffects } from '../../src/effects';
+import { mobs } from '../../src/entities';
+import type { Mob } from '../../src/entities';
+import { player } from './player';
+export const cmd = { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates, resolveSelector, relCoord };
+export const recipes = RECIPES;
+export const craftedCount = craftedCountForTest;
+export const blocks = { ITEMS, IT_BREAD, IT_DIAMOND, IT_NETHERITE_INGOT };
+export const achv = { ACHIEVEMENTS, achvNetherEnter, achvEndEnter, achvBeaconMaster, achvBeeFriend, achvPickup, achvCraft, achvHoney, setAchvNotifier, resetAchievements, unlocked };
+export function xpTotalNow(): number { return xpTotal; }
+export function xpLevelNow(): number { return xpLevel(); }
+export const xpFormula = { xpForLevel };
+export const eff = { active: activeEffects };
+export const mobPool = { mobs };
+export const pl = player;
+`,
+  banner: BANNER_RAF_CTX_BODY_PERF_DOC,
+  entryFile: 'r62_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [leafStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'r62_cmds.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 const X = M.cmd.executeCommand as (line: string) => { ok: boolean; msg: string };
 const C = M.cmd.commandCandidates as (line: string) => string[];
@@ -289,5 +260,4 @@ for (const [id, zh] of [['netherVisitor', '下界来客'], ['endWalker', '末地
   M.achv.setAchvNotifier(() => {}); // 还原通知器，避免悬挂引用
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果 */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

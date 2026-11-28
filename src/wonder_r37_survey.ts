@@ -127,12 +127,13 @@ export function surveyWorld(px: number, pz: number, radius = SURVEY_RADIUS): Sur
 }
 
 /** 普查文本（供 /seed 与 /wonders 直接显示）：首行汇总 + 逐类一行。 */
-export function surveyText(px: number, pz: number, radius = SURVEY_RADIUS): string {
-  const entries = surveyWorld(px, pz, radius);
-  if (entries.length === 0) return `世界普查（${radius} 格）：0 处地标`;
-  const total = entries.reduce((s, e) => s + e.count, 0);
-  const best = entries[0]!;
+export function surveyText(px: number, pz: number, radius = SURVEY_RADIUS, entries?: SurveyEntry[]): string {
+  // entries 可复用调用方已算好的普查结果（/wonders 此前把全量普查跑了两遍）
+  const list = entries ?? surveyWorld(px, pz, radius);
+  if (list.length === 0) return `世界普查（${radius} 格）：0 处地标`;
+  const total = list.reduce((s, e) => s + e.count, 0);
+  const best = list[0]!;
   const lines = [`世界普查（${radius} 格）：${total} 处地标 / 最近：${best.kind} ${best.nearest} 格`];
-  for (const e of entries) lines.push(`${e.kind} ×${e.count}（最近 ${e.nearest} 格）`);
+  for (const e of list) lines.push(`${e.kind} ×${e.count}（最近 ${e.nearest} 格）`);
   return lines.join('\n');
 }

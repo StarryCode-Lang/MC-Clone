@@ -2,50 +2,12 @@
  * 一个自打包 bundle：真实 mode_button.ts + config/creative/DOM 桩。
  * 覆盖：模式标签、toggle 翻转、按钮文字与配色同步、点击/未锁定 V/输入框聚焦跳过、
  *       指针锁定交给 input.ts、全局 __syncModeButton 钩子、config._setCreative 自动同步。 */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_RAF_DOC } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {} };
-globalThis.window = globalThis;
-globalThis.innerWidth = 1280; globalThis.innerHeight = 720;
-globalThis.addEventListener = () => {};
-globalThis.requestAnimationFrame = (fn) => { fn(); return 0; };
-class FakeEl {
-  constructor(id) { this.id = id; this.textContent = ''; this.attrs = {}; this.listeners = {};
-    this.style = {}; this.offsetParent = {};
-    this._creative = false; this.classList = { toggle: (_c, on) => { this._creative = !!on; },
-      add() {}, remove() {}, contains: () => this._creative }; }
-  getBoundingClientRect() {
-    const s = this.style || {}, w = 72, h = 30;
-    const num = (v) => typeof v === 'string' && v.endsWith('px') ? parseFloat(v) : null;
-    const left = num(s.left) ?? (num(s.right) !== null ? globalThis.innerWidth - num(s.right) - w : 0);
-    const top = num(s.top) ?? (num(s.bottom) !== null ? globalThis.innerHeight - num(s.bottom) - h : 0);
-    return { left, top, right: left + w, bottom: top + h, width: w, height: h };
-  }
-  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
-  setAttribute(k, v) { this.attrs[k] = v; }
-  getAttribute(k) { return this.attrs[k]; }
-  click() { for (const fn of this.listeners.click || []) fn({ preventDefault() {}, stopPropagation() {} }); }
-}
-globalThis.HTMLInputElement = class HTMLInputElement {};
-globalThis.HTMLTextAreaElement = class HTMLTextAreaElement {};
-globalThis.HTMLSelectElement = class HTMLSelectElement {};
-globalThis.__els = { btnMode: new FakeEl('btnMode'), tBtnMode: new FakeEl('tBtnMode') };
-globalThis.document = {
-  getElementById: (id) => globalThis.__els[id] || null,
-  addEventListener(type, fn) { (globalThis.__docListeners ||= {})[type] = ((globalThis.__docListeners || {})[type] || []).concat(fn); },
-  activeElement: null, pointerLockElement: null,
-};
-`;
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const CONFIG_STUB = `
 export let creative = false;
@@ -64,38 +26,23 @@ export function setCreative(on) { _setCreative(on); }
 export function showToast() {}
 `;
 
-const entryPath = path.join(tmpDir, 'wave19_mode_button_entry.ts');
-writeFileSync(entryPath, `
+
+
+const stubs: Record<string, string> = { config: CONFIG_STUB, creative: CREATIVE_STUB };
+
+const M = await bundleContract('wave19_mode_button', {
+  entrySource: `
 import { initModeButton, toggleGameMode, syncModeButton, modeLabel, layoutModeButton } from '../../src/mode_button';
 export { initModeButton, toggleGameMode, syncModeButton, modeLabel, layoutModeButton };
 export { creative, setCreativeFlag } from './config';
-`);
-const { rolldown } = await import('rolldown');
-const stubs: Record<string, string> = { config: CONFIG_STUB, creative: CREATIVE_STUB };
-const built = await rolldown({
-  input: { wave19_mode_button: entryPath }, platform: 'node',
-  plugins: [{
-    name: 'mode-stubs',
-    resolveId(source: string, importer: string | undefined) {
-      if (!importer) return null;
-      const imp = importer.replace(/\\/g, '/');
-      if (!imp.includes('/src/') && !imp.includes('wave19_mode_button_entry') && !imp.startsWith('stub:')) return null;
-      const m = /^(?:\.\.\/\.\.\/)?\.?\/?(config|creative)$/.exec(source.replace(/^\.\//, ''));
-      return m ? 'stub:' + m[1] : null;
-    },
-    load(id: string) { return id.startsWith('stub:') ? stubs[id.slice(5)] : null; },
-  } as never],
+`,
+  banner: BANNER_RAF_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const file = path.join(tmpDir, 'wave19_mode_button.mjs');
-writeFileSync(file, gen.output[0].code);
-const M = await import(pathToFileURL(file).href) as Record<string, any>;
-try { rmSync(file, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
+  plugins: [{ name: 'mode-stubs', resolveId(source: string, importer: string | undefined) { if (!importer) return null; const imp = importer.replace(/\\/g, '/'); if (!imp.includes('/src/') && !imp.includes('wave19_mode_button_entry') && !imp.startsWith('stub:')) return null; const m = /^(?:\.\.\/\.\.\/)?\.?\/?(config|creative)$/.exec(source.replace(/^\.\//, '')); return m ? 'stub:' + m[1] : null; }, load(id: string) { return id.startsWith('stub:') ? stubs[id.slice(5)] : null; }, } as never],
+}) as Record<string, any>;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+
+const { check, checks } = makeChecker();
 const g = globalThis as any;
 const hud = g.__els.btnMode, touch = g.__els.tBtnMode;
 

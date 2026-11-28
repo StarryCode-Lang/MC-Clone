@@ -34,5 +34,10 @@ export const REQUIRED_TESTS = new Set([
   'armor', 'breed', 'equipment-replace-100', 'redstone2', 'totem', 'redstoneext',
 ]);
 
-/** 分片数：verify 用 2 个 Chrome 并行跑；run_autotest 单独跑默认 1（全量单页）。 */
-export const AUTOTEST_SHARDS = 2;
+/** 分片数：verify 用 4 个 Chrome 并行跑 4 个**成本均衡**的片段；run_autotest 单独跑默认 1（全量单页）。
+ *
+ *  改造前是 2：src/autotest.ts 只有两个真正���分片边界（第 818 行），两段用例数 36 : 68
+ *  （76% 挤在一段）。现在按实测用例耗时把 19.2s 总成本切成 4 段（≈3.7/5.1/4.6/4.9s），
+ *  一个用例也不劈开。SHARDS=2 时片段归属与改造前的两段划分完全一致。
+ *  父进程始终按本清单校验「各分片用例并集 = ALL_TESTS」，分片数变化不影响漏跑检测。 */
+export const AUTOTEST_SHARDS = 4;

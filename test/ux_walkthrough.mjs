@@ -3,13 +3,19 @@
 import { spawn } from 'node:child_process';
 import http from 'node:http';
 import fs from 'node:fs';
+// 浏览器发现统一走 test/browser_path.mjs：会真跑一次可启动性探测，跳过存在但无法
+// spawn 的候选（例如受限环境里系统 chrome.exe 可能 EPERM）。
+// 改造前这里硬编码 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'，
+// 换机器/换路径就完全跑不起来。
+import { resolveSpawnableBrowser } from './browser_path.mjs';
 
 const root = process.cwd();
 fs.mkdirSync(root + '/test/artifacts', { recursive: true });
 const port = 8794, debug = 9235;
 const vite = spawn('node', [`${root}/node_modules/vite/bin/vite.js`, '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore' });
 await new Promise(r => setTimeout(r, 2500));
-const chrome = spawn('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', [
+const chromeExe = await resolveSpawnableBrowser();
+const chrome = spawn(chromeExe, [
   '--headless=new', '--disable-gpu-sandbox', '--no-first-run',
   '--window-size=1280,800',
   '--user-data-dir=' + root + '/node_modules/.tmp/ux-' + Date.now(),

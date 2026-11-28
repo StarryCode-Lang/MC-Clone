@@ -136,8 +136,6 @@ export function resetTripwireRuntime(): void {
   pulseQueue.clear();
   tripwireClock = 0;
 }
-/** 已登记绊线数（诊断）。 */
-export const tripwireCount = (): number => tripwireCells.size;
 /** 供 autotest 读取链接缓存（轴向）。 */
 export function tripwireAxisForTest(x: number, y: number, z: number): number {
   return tripwireCells.get(keyOf(x, y, z))?.axis ?? -1;

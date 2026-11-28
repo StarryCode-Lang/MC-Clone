@@ -112,19 +112,36 @@ export function createAutotest(): (() => Promise<void>) | null {
     }
     return cond();
   };
-  // 分片：verify 用 2 个 Chrome 页面并行跑不同段落（?autotest=1&shard=i&shards=2）。
-  // 不传参时 SHARDS=1，两段都会执行 —— 与原先的单页全量完全一致（便于排障）。
+  // 分片：verify 用 4 个 Chrome 页面并行跑 4 个**成本均衡**的片段
+  // （?autotest=1&shard=i&shards=4）。不传参时 SHARDS=1，四个片段都会执行 ——
+  // 与原先的单页全量完全一致（便于排障）。
+  //
+  // 片段按「实测用例耗时」切（不是按代码行或用例数）。改造前只有 2 段，
+  // 第 818 行是唯一真正的分片边界，两段用例数 36 : 68（76% 挤在一段）。
+  // 现在按实测耗时把 19.2s 的用例总成本切成 4 段（4 分片实测：3.8/5.5/5.2/5.0s）：
+  //   seg0 = 入口 4 例 + wasm-kernel..furnace-smelt ≈ 3.8s
+  //   seg1 = furnace-facing..crops                ≈ 5.5s
+  //   seg2 = mob-save..minecart                   ≈ 5.2s
+  //   seg3 = redstoneext..nether2                 ≈ 5.0s
+  // 用例一个也不劈开（每段都以整条用例为边界）。
+  // SHARDS=2 时 seg0+seg1 / seg2+seg3 的归属与改造前的两段划分完全一致。
   const qp = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
   const SHARD = Math.max(0, Number.parseInt(qp.get('shard') || '0', 10) || 0);
   const SHARDS = Math.max(1, Number.parseInt(qp.get('shards') || '1', 10) || 1);
-  const inPart = (i: number): boolean => SHARDS <= 1 || SHARD === i;
+  const SEG_COUNT = 4;
+  const inSeg = (i: number): boolean => SHARDS <= 1 || Math.floor((i * SHARDS) / SEG_COUNT) === SHARD;
+  // 「本页第一个片段」判定：只有从出生点新开一页的片段才需要先落稳。
+  // 改造前只有后半段（存档/战斗…）有这一步；按片段归属推广后：
+  // 片段 2/3 属于旧的后半段 → 需要落稳；片段 0/1 属于旧的前半段 → 不需要。
+  const firstOwnedSeg = (i: number): boolean => { for (let j = 0; j < i; j++) if (inSeg(j)) return false; return true; };
+  const needsSettle = (i: number): boolean => SHARDS > 1 && i >= 2 && firstOwnedSeg(i);
   log('start', true, 'autotest booted');
   const autoTestFn = async () => {
     if (DIAG) diag(`bootAwait=${(performance.now() - tCreate).toFixed(0)}ms real=${Date.now() - tReal0}ms navReal=${Date.now() - performance.timeOrigin}ms raf=${rafN} t=${performance.now().toFixed(0)}`);
     const playButton = document.getElementById('btnPlay') as HTMLButtonElement;
     playButton.click(); // 无用户手势的无头环境会拒绝 Pointer Lock，必须仍能一次进入
     if (DIAG) diag(`afterClick=${(performance.now() - tCreate).toFixed(0)}ms raf=${rafN}`);
-    if (inPart(0)) {
+    if (inSeg(0)) {
       const gameCanvas = document.getElementById('game') as HTMLCanvasElement;
       const crosshair = document.getElementById('crosshair') as HTMLElement;
       log('single-click-entry', locked && overlayEl.style.display === 'none' && gameCanvas.style.cursor === 'none' && document.documentElement.classList.contains('game-input') && getComputedStyle(crosshair).display !== 'none', `locked=${locked} overlay=${overlayEl.style.display} cursor=${gameCanvas.style.cursor}`);
@@ -188,7 +205,7 @@ export function createAutotest(): (() => Promise<void>) | null {
     // 分片 0：UI / wasm 内核 / 物理 / 早期玩法（到 crops 为止）。分片时另一个页面
     // 从下方「22. 实体存档往返」开始，两段共用上面的 click/warm/工具。缩进保持不变，
     // 让 diff 只体现分片边界。
-    if (inPart(0)) {
+    if (inSeg(0)) {
     { // wasm 内核健康检查：已加载、高度与地形可用、网格化计时
       const hx = heightAt(19, 25);
       const b0 = getBlock(19, hx, 25);
@@ -578,6 +595,10 @@ export function createAutotest(): (() => Promise<void>) | null {
       deleteFurnaceRecord(bx, gy + 1, bz);
       log('furnace-smelt', outOk && burnOk, `out=${st.o ? st.o.type + '×' + st.o.count : 'none'} burn=${st.burn.toFixed(1)}`);
     }
+    } // end seg 0
+    // 分片段 1：熔炉朝向/床/流体/进食/农业（实测 ≈4.8s，与片段 0 的 ≈5.2s 均衡）。
+    // 切点按实测用例耗时选：熔炉冶炼（≈1.3s）留在片段 0，片段 1 以最快的重用例 fluid-flow 为主体。
+    if (inSeg(1)) {
     // 20b. 熔炉朝向：面向 +x 放置 → 炉口朝 -x（朝玩家）；四个朝向共用同一容器记录
     {
       const bx = Math.floor(player.pos.x) + 11, bz = Math.floor(player.pos.z) + 3;
@@ -813,12 +834,12 @@ export function createAutotest(): (() => Promise<void>) | null {
       log('crops', trackedOk && stageOk && matureOk && dropOk && youngOk && uprootOk,
         `track=${trackedOk} stage=${stageOk} mature=${matureOk} drop=${dropOk} young=${youngOk} uproot=${uprootOk}`);
     }
-    } // end part 0
-    // 分片 1：存档/降水/战斗/合成/红石/交易/生物等后半段用例。
-    if (inPart(1)) {
-    // 分片页面从同一出生点开始，先落稳（分片 0 的 walk/fly 用例不在本页执行）。
+    } // end seg 1
+    // 分片段 2：存档/降水/战斗/合成/红石/交易/生物等前半段用例。
+    if (inSeg(2)) {
+    // 分片页面从同一出生点开始，先落稳（其它片段的 walk/fly 用例不在本页执行）。
     // 单页全量（SHARDS=1）不做这一步，保持原有连续状态不变。
-    if (SHARDS > 1) for (let i = 0; i < 300; i++) physicsStep(1 / 60);
+    if (needsSettle(2)) for (let i = 0; i < 300; i++) physicsStep(1 / 60);
     // 22. 实体存档往返：序列化 → 清场 → 恢复（类型集合一致）
     {
       spawnMobAt(Math.floor(player.pos.x) + 2, Math.floor(player.pos.z) + 2, 'sheep');
@@ -1955,6 +1976,11 @@ export function createAutotest(): (() => Promise<void>) | null {
       log('minecart', moveOk && railYOk && spdOk && drailWasOn && lampWasLit && drailResetOk && mountOk && dismountOk,
         `move=${moveOk} railY=${railYOk} spd=${spdOk} dOn=${drailWasOn} lamp=${lampWasLit} dReset=${drailResetOk} mount=${mountOk} dismount=${dismountOk}`);
     }
+    } // end seg 2
+    // 分片段 3：矿车之后的红石/战斗/下界等尾段用例（实测 ≈4.9s）。
+    if (inSeg(3)) {
+    // 同样是新开一页的片段 → 先落稳（与片段 2 同一口径）。
+    if (needsSettle(3)) for (let i = 0; i < 300; i++) physicsStep(1 / 60);
     // 45h2. 红石 V（D613）：阳光探测器 / 目标方块 / 活塞
     {
       const bx = Math.floor(player.pos.x) - 28, bz = Math.floor(player.pos.z) + 52;
@@ -3034,7 +3060,7 @@ export function createAutotest(): (() => Promise<void>) | null {
       log('nether2', detOk && bioOk && wSum && gateOk && pickOk && ghastOk && soulOk,
         `det=${detOk} names=${names.size}/5 wSum=${wSum} gate=${gateOk} pick=${pickOk} ghast=${ghastOk} soul=${soulOk}`);
     }
-    } // end part 1
+    } // end seg 3
     // 耗时汇总（非 TEST: 前缀，runner 不计为用例）：最慢 12 条 + 总计
     {
       const sorted = timings.slice().sort((a, b) => b.ms - a.ms);

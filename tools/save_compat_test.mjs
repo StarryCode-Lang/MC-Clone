@@ -1,0 +1,170 @@
+// 存档分段兼容测试（浏览器内跑真实 IndexedDB）：
+//   node tools/save_compat_test.mjs
+// 覆盖：
+//   1. 旧版「单条大记录」存档仍能被 loadGame() 读出（分段清单缺失 → 回退旧路径）
+//   2. 读档后再存档 → 自动迁移为分段格式（清单出现 + 旧记录删除）
+//   3. 分段格式读档结果与写前一致
+//   4. 备份轮转：备份槽可读（restoreBackup）→ 恢复写回主槽（restoreFromBackupSlot）
+//   5. 清档（clearSave）后 hasSave() 为 false，且分段记录全部删除
+import path from 'node:path';
+import { withBrowser, claimPort, releasePort, ROOT } from '../test/_browser_harness.mjs';
+
+const root = ROOT;
+const claim = await claimPort(8795, root);
+const port = claim.port;
+const debug = 9495;
+
+const PAGE = `(async () => {
+  const out = { steps: [] };
+  const note = (name, ok, detail) => out.steps.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) });
+  try {
+    const s = await import('/src/save.ts');
+    const seg = await import('/src/save_segments.ts');
+
+    const openDb = () => new Promise((resolve, reject) => {
+      const req = indexedDB.open('mc-saves', 2);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(new Error('open fail'));
+    });
+    const db = await openDb();
+    const keys = () => new Promise((resolve) => {
+      const r = db.transaction('slots', 'readonly').objectStore('slots').getAllKeys();
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => resolve([]);
+    });
+    const getRec = (key) => new Promise((resolve) => {
+      const r = db.transaction('slots', 'readonly').objectStore('slots').get(key);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => resolve(undefined);
+    });
+    const delAll = (prefix) => new Promise((resolve) => {
+      const tx = db.transaction('slots', 'readwrite');
+      const store = tx.objectStore('slots');
+      const r = store.getAllKeys();
+      r.onsuccess = () => {
+        for (const k of r.result) if (String(k).startsWith(prefix)) store.delete(k);
+      };
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+    const putRec = (key, value) => new Promise((resolve) => {
+      const tx = db.transaction('slots', 'readwrite');
+      tx.objectStore('slots').put(value, key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+
+    // 槽名 = slots store 里非 mc2: 前缀的键（当前世界的旧版单条大记录）
+    const ks = await keys();
+    const legacyKeys = ks.filter(k => !String(k).startsWith('mc2:'));
+    const slotName = legacyKeys[0] || 'natural-v1';
+    out.slotName = slotName;
+
+    /* —— 1. 造一份旧版单条大记录 —— */
+    await delAll('mc2:');
+    const legacy = {
+      ver: 4, seed: 4242, worldStyle: 'natural-v1', savedAt: 1700000000000,
+      player: { x: 1, y: 2, z: 3, yaw: 0.25, pitch: -0.5, health: 17, hunger: 12, saturation: 4, exhaustion: 1, air: 9, xp: 5 },
+      inv: [[12, 3], 0, 0, 0, 0, 0, 0, 0, [134, 1]], armor: [[168, 1, 55], 0, 0, 0],
+      sel: 3, creative: false, difficulty: 2, dayTime: 4321, weather: 'rain',
+      edits: { '7,9': [10, 5, 11, 6] }, chests: { '1,2,3': [[3, 12], 0] },
+    };
+    await putRec(slotName, legacy);
+    await delAll('mc2:');
+
+    /* —— 2. 旧版存档仍可读（回退旧路径）—— */
+    const legacyLoaded = await s.loadGame();
+    note('旧版单条大记录可读', legacyLoaded && legacyLoaded.seed === 4242 && !!legacyLoaded.edits['7,9'],
+      legacyLoaded ? ('seed=' + legacyLoaded.seed + ' edits=' + Object.keys(legacyLoaded.edits).join('|')) : 'null');
+    note('旧版存档校验通过', !!legacyLoaded && legacyLoaded.player.health === 17 && legacyLoaded.inv[0][0] === 12);
+
+    /* —— 3. 存档 → 自动迁移为分段格式 —— */
+    s.markGameStarted();
+    await s.saveGame();
+    await new Promise(r => setTimeout(r, 400)); // 等备份轮转
+    const afterKeys = await keys();
+    const hasManifest = afterKeys.some(k => String(k).startsWith('mc2:' + slotName + ':manifest'));
+    const legacyGone = !(await keys()).includes(slotName);
+    note('迁移后出现分段清单', hasManifest, afterKeys.filter(k => String(k).startsWith('mc2:')).length + ' 条分段记录');
+    note('迁移后旧版单条大记录已删除', legacyGone);
+
+    /* —— 4. 分段读档结果与写前一致 —— */
+    const segLoaded = await s.loadGame();
+    note('分段读档非空', !!segLoaded);
+    if (segLoaded) {
+      const built = s.buildSave();
+      note('分段读档：ver/seed 一致', segLoaded.ver === built.ver && segLoaded.seed === built.seed,
+        'ver=' + segLoaded.ver + ' seed=' + segLoaded.seed);
+      note('分段读档：编辑表区块数一致',
+        Object.keys(segLoaded.edits || {}).length === Object.keys(built.edits || {}).length,
+        Object.keys(segLoaded.edits || {}).length + ' vs ' + Object.keys(built.edits || {}).length);
+      let same = true;
+      for (const k of Object.keys(built.edits || {})) {
+        if (JSON.stringify(built.edits[k]) !== JSON.stringify((segLoaded.edits || {})[k])) { same = false; break; }
+      }
+      note('分段读档：每个区块的编辑内容一致', same);
+      note('分段读档：玩家状态一致', segLoaded.player.x === built.player.x && segLoaded.player.health === built.player.health);
+      note('分段读档：物品栏一致', JSON.stringify(segLoaded.inv) === JSON.stringify(built.inv));
+      note('分段读档：箱子内容一致', JSON.stringify(segLoaded.chests) === JSON.stringify(built.chests));
+      note('分段读档：字段数一致', Object.keys(segLoaded).length === Object.keys(built).length,
+        Object.keys(segLoaded).length + ' vs ' + Object.keys(built).length);
+    }
+
+    /* —— 5. 备份轮转 + 恢复 —— */
+    const bk = await s.restoreBackup(1);
+    note('备份槽 1 可读', !!bk && bk.ver >= 1 && bk.ver <= 4, bk ? ('ver=' + bk.ver + ' seed=' + bk.seed) : 'null');
+    const restored = await s.restoreFromBackupSlot(1);
+    note('备份恢复写回主槽', restored === true);
+    const afterRestore = await s.loadGame();
+    note('恢复后仍可读档', !!afterRestore, afterRestore ? ('seed=' + afterRestore.seed) : 'null');
+    const hasSaveAfter = await s.hasSave();
+    note('恢复后 hasSave 为真', hasSaveAfter === true);
+
+    /* —— 6. 清档 —— */
+    const cleared = await s.clearSave();
+    note('清档成功', cleared === true);
+    const hasSaveAfterClear = await s.hasSave();
+    note('清档后 hasSave 为假', hasSaveAfterClear === false);
+    const clearKeys = await keys();
+    note('清档后分段记录全部删除', !clearKeys.some(k => String(k).startsWith('mc2:' + slotName)),
+      clearKeys.filter(k => String(k).startsWith('mc2:')).length + ' 条残留');
+  } catch (e) {
+    out.error = String((e && e.stack) || e);
+  }
+  return out;
+})()`;
+
+let failures = 0;
+await withBrowser({
+  root,
+  port,
+  debug,
+  profile: path.join(root, 'node_modules', '.tmp', 'save-compat-' + Date.now()),
+  profilePrefix: 'save-compat-',
+  extraChromeArgs: ['--window-size=1024,768'],
+  untilTimeout: 150000,
+  untilInterval: 250,
+}, async (ctx) => {
+  const { send, evaluate } = ctx;
+  await send('Runtime.enable');
+  await send('Page.enable');
+  await send('Page.navigate', { url: `${ctx.base}/index.html?fresh=1&pool=0` });
+  await ctx.until(async () => {
+    try { return await evaluate('!!globalThis.__mcSaveStats'); } catch { return false; }
+  }, 60000, 200);
+  const res = await evaluate(PAGE);
+  if (!res || res.error) {
+    console.error('COMPAT PROBE ERROR:', res && res.error);
+    failures++;
+  } else {
+    console.log('slot = ' + res.slotName);
+    for (const st of res.steps) {
+      if (!st.ok) failures++;
+      console.log((st.ok ? 'PASS ' : 'FAIL ') + st.name + (st.detail ? ' — ' + st.detail : ''));
+    }
+  }
+});
+
+releasePort(claim);
+console.log(failures ? ('SAVE COMPAT FAILED: ' + failures + ' 项') : 'SAVE COMPAT ALL PASS');
+process.exit(failures ? 1 : 0);

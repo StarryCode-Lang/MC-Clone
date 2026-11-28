@@ -24,15 +24,12 @@
  * 运行方式说明（同 r65_r66 / r73_r74 模式）：1 次 rolldown 打包出全族入口；
  * 多分片输出（主入口 + 共享 chunk）必须一并落盘；`.wasm?url` 为 Vite 专有后缀，预置拦截桩。
  */
+import { bundleContract, TMP_DIR, BANNER_FANTASY_DOC } from '../contracts_harness.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+const tmpDir = TMP_DIR;
 
 /* —— 挂接钩子：模拟主线程 wonder_r39_families.ts 的批 3/批 2 spread（ESM 先于 blocks.ts 求值）。
  * 记录 spread 前后差值（聚合器可能已含其他族，故用增量而非绝对长度断言）—— */
@@ -64,8 +61,20 @@ F.FAMILY_RECIPES.push(...I.ITEMS_FAMILY_RECIPES);
 `);
 
 /* —— 虚拟打包入口：钩子 → blocks（注册时聚合器已含世界族/物品族）→ 族模块与对照表 —— */
-const entryPath = path.join(tmpDir, 'r39_families_entry.ts');
-writeFileSync(entryPath, `
+
+
+/* —— `.wasm?url` 拦截（Vite 专有后缀，裸 rolldown 不认；本族图内未触达，防御性保留）—— */const wasmUrlStub = {
+  name: 'r39-families-wasm-url-stub',
+  resolveId(source: string) {
+    return /\.wasm\?url$/.test(source) ? 'stub:wasm-url' : null;
+  },
+  load(id: string) {
+    return id === 'stub:wasm-url' ? "export default 'mcvoxel.wasm';" : null;
+  },
+};
+
+const M = await bundleContract('r39_families', {
+  entrySource: `
 import './r39_families_world_hook';
 import './r39_families_items_hook';
 import * as B from '../../src/blocks';
@@ -82,52 +91,14 @@ import { ACHIEVEMENTS } from '../../src/achievements';
 // 石族补挂接（原 r39c 契约语义：blocks.ts:1105 同款）
 for (const e of ST.STONE_FAMILY_BLOCKS) (B.BLOCKS as Record<number, unknown>)[e.id] = e.def;
 export { B, T, G, ST, W, I, Q, C, F, ENCHANTS, ACHIEVEMENTS };
-`);
-
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?world=fantasy&seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
-
-/* —— `.wasm?url` 拦截（Vite 专有后缀，裸 rolldown 不认；本族图内未触达，防御性保留）—— */
-const wasmUrlStub = {
-  name: 'r39-families-wasm-url-stub',
-  resolveId(source: string) {
-    return /\.wasm\?url$/.test(source) ? 'stub:wasm-url' : null;
-  },
-  load(id: string) {
-    return id === 'stub:wasm-url' ? "export default 'mcvoxel.wasm';" : null;
-  },
-};
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { r39_families: entryPath },
-  platform: 'node',
-  plugins: [wasmUrlStub as never],
+`,
+  banner: BANNER_FANTASY_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-// 多分片输出：主入口 chunk 之外的共享 chunk 必须一并落盘（只落入口会 ERR_MODULE_NOT_FOUND）。
-const outDir = path.join(tmpDir, 'r39_families_out');
-mkdirSync(outDir, { recursive: true });
-const entryChunk = gen.output.find(c => c.isEntry) ?? gen.output[0];
-for (const c of gen.output) {
-  if (c === entryChunk) continue;
-  writeFileSync(path.join(outDir, c.fileName), c.code);
-}
-const bundlePath = path.join(outDir, 'r39_families.mjs');
-writeFileSync(bundlePath, entryChunk.code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
+  plugins: [wasmUrlStub as never],
+}) as Record<string, any>;
+
 const DELTA_D = (globalThis as { __R39D_DELTA?: { b: number; j: number; r: number; s: number } }).__R39D_DELTA;
 const DELTA_E = (globalThis as { __R39E_DELTA?: { i: number; r: number } }).__R39E_DELTA;
-try { rmSync(entryPath, { force: true }); rmSync(worldHookPath, { force: true }); rmSync(itemsHookPath, { force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
 try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
 
 /* ==================== R39 总验收 manifest ==================== */

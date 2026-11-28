@@ -24,48 +24,14 @@
  * fx/audio/lighting/interaction/survival/inventory/creative/input/armor/player）以桩模块替换；
  * mobrules/blocks/crafting(matchRecipe)/savedata/experience/enchants/worldgen/pathfind/orbs 全走真实代码。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { bundleContract, makeChecker, BANNER_HTML_DOC } from '../contracts_harness.ts';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'dye_sheep_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import { RECIPES, matchRecipe } from '../../src/crafting';
-import {
-  mobDrops, sheepSpawnColor, babySheepColor, SHEEP_COLORS, WOOL_OF_COLOR, DYE_OF_COLOR,
-  sheepColorOfDye, sheepColorIndex,
-} from '../../src/mobrules';
-import {
-  mobs, spawnMobAt, updateMobs, serializeMobs, restoreMobs, shearMob, applySheepDye, sheepDyeDecision,
-  sheepWoolHex, shearDropType, applyShearedLook,
-} from '../../src/entities';
-import { setWorldGenContext } from '../../src/worldgen';
-export { B, RECIPES, matchRecipe, mobDrops, sheepSpawnColor, babySheepColor, SHEEP_COLORS, WOOL_OF_COLOR,
-  DYE_OF_COLOR, sheepColorOfDye, sheepColorIndex, mobs, spawnMobAt, updateMobs, serializeMobs, restoreMobs,
-  shearMob, applySheepDye, sheepDyeDecision, sheepWoolHex, shearDropType, applyShearedLook, setWorldGenContext };
-`);
 
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0, innerHTML: '' });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
 
 /* —— 渲染 / UI 依赖桩：node 无 WebGL 与世界数据。player 桩经 globalThis.__dyeStubPlayer
- *  暴露玩家位置句柄（serializeMobs 按距玩家排序要用）。 —— */
-const STUB_SOURCE: Record<string, string> = {
+ *  暴露玩家位置句柄（serializeMobs 按距玩家排序要用）。 —— */const STUB_SOURCE: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
   player: 'const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0 } };\n' +
@@ -103,19 +69,29 @@ const stubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { dye_sheep_contracts: entryPath },
-  platform: 'node',
-  plugins: [stubs as never],
+const M = await bundleContract('dye_sheep', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import { RECIPES, matchRecipe } from '../../src/crafting';
+import {
+  mobDrops, sheepSpawnColor, babySheepColor, SHEEP_COLORS, WOOL_OF_COLOR, DYE_OF_COLOR,
+  sheepColorOfDye, sheepColorIndex,
+} from '../../src/mobrules';
+import {
+  mobs, spawnMobAt, updateMobs, serializeMobs, restoreMobs, shearMob, applySheepDye, sheepDyeDecision,
+  sheepWoolHex, shearDropType, applyShearedLook,
+} from '../../src/entities';
+import { setWorldGenContext } from '../../src/worldgen';
+export { B, RECIPES, matchRecipe, mobDrops, sheepSpawnColor, babySheepColor, SHEEP_COLORS, WOOL_OF_COLOR,
+  DYE_OF_COLOR, sheepColorOfDye, sheepColorIndex, mobs, spawnMobAt, updateMobs, serializeMobs, restoreMobs,
+  shearMob, applySheepDye, sheepDyeDecision, sheepWoolHex, shearDropType, applyShearedLook, setWorldGenContext };
+`,
+  banner: BANNER_HTML_DOC,
+  inputName: 'dye_sheep_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [stubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'dye_sheep_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const { B, RECIPES, matchRecipe, mobDrops, sheepSpawnColor, babySheepColor, SHEEP_COLORS, WOOL_OF_COLOR,
   DYE_OF_COLOR, sheepColorOfDye, mobs, spawnMobAt, updateMobs, serializeMobs, restoreMobs, shearMob,
   applySheepDye, sheepDyeDecision, sheepWoolHex, shearDropType, applyShearedLook, setWorldGenContext } = M as {
@@ -143,8 +119,7 @@ const { B, RECIPES, matchRecipe, mobDrops, sheepSpawnColor, babySheepColor, SHEE
   setWorldGenContext: typeof import('../../src/worldgen')['setWorldGenContext'];
 };
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 setWorldGenContext(1337, false);
 
@@ -415,5 +390,4 @@ check(sheepWoolHex(14) === 0xb02e26 && sheepWoolHex(-1) === 0xe6e6e6 && sheepWoo
   check(snap2.every(e => e.length === 6), 'white-only snapshot stays legacy shape');
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

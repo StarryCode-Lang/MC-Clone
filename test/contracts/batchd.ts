@@ -13,44 +13,11 @@
  * 运行方式：同 batchc —— rolldown 自打包；commands/experience/crafting/blocks/config 真实，
  * player/weather/fx/audio/survival/inventory/creative/render/world 为可控桩。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_PERF_DOC } from '../contracts_harness.ts';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batchd_entry.ts');
-writeFileSync(entryPath, `
-import { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates } from '../../src/commands';
-import { RECIPES } from '../../src/crafting';
-import { ITEMS, IT_DIAMOND, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_GOLD_NUGGET, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects } from '../../src/blocks';
-import { dayTime } from '../../src/config';
-import { added } from './render';
-import { given } from './inventory';
-import { hits } from './survival';
-import { __setWeather, weather } from './weather';
-export const cmd = { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates };
-export const recipes = RECIPES;
-export const blocks = { ITEMS, IT_DIAMOND, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_GOLD_NUGGET, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects };
-export const cfg = { dayTime: () => dayTime };
-export const stubs = { added, given, hits, __setWeather, weather: () => weather };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.requestAnimationFrame = () => 0;
-const fakeCtx = { fillStyle: '', drawImage() {}, clearRect() {}, fillRect() {} };
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => fakeCtx, width: 0, height: 0, textContent: '', title: '', parentNode: null });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null, body: { appendChild() {} } };
-globalThis.performance = globalThis.performance ?? { now: () => Date.now() };
-`;
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const STUB_SOURCE: Record<string, string> = {
   render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
@@ -93,22 +60,29 @@ const leafStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batchd: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('batchd', {
+  entrySource: `
+import { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates } from '../../src/commands';
+import { RECIPES } from '../../src/crafting';
+import { ITEMS, IT_DIAMOND, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_GOLD_NUGGET, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects } from '../../src/blocks';
+import { dayTime } from '../../src/config';
+import { added } from './render';
+import { given } from './inventory';
+import { hits } from './survival';
+import { __setWeather, weather } from './weather';
+export const cmd = { parseCommand, findItemIdByName, executeCommand, completeCommand, commandCandidates };
+export const recipes = RECIPES;
+export const blocks = { ITEMS, IT_DIAMOND, IT_GOLDEN_CARROT, IT_PUMPKIN_PIE, IT_CAKE, IT_CARROT, IT_GOLD_INGOT, IT_GOLD_NUGGET, IT_SUGAR, IT_EGG, PUMPKIN, IT_WHEAT, rollFoodEffects };
+export const cfg = { dayTime: () => dayTime };
+export const stubs = { added, given, hits, __setWeather, weather: () => weather };
+`,
+  banner: BANNER_RAF_CTX_BODY_PERF_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [leafStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batchd.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 /* ============ 1. 命令（Day21）============ */
 const P = M.cmd.parseCommand;
@@ -208,5 +182,4 @@ const find = (out: number) => R.filter((r: { out: number }) => r.out === out);
   check(ms < 3000, `chunk codec roundtrip floor: 100 chunks < 3s (${ms}ms)`);
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

@@ -2,47 +2,21 @@
  *
  * 运行方式：rolldown 打包为单文件 ESM 再 import（与 batch9 同构；无 DOM 依赖）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batch10_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('batch10', {
+  entrySource: `
 import { mobDrops, mobMeleeDamage, raidWaveComposition } from '../../src/mobrules';
 import { ITEMS, IT_SLIME_BALL, IT_LEATHER, IT_ARMOR_STAND, IT_COD } from '../../src/blocks';
 import { ENCHANTS, enchantDef, ENCH_SMITE, ENCH_BANE, ENCH_IMPALING, ENCH_BINDING, ENCH_VANISHING,
   ENCH_SHARPNESS, ENCH_MENDING, TREASURE_ENCHANTS, ENCH_EXCLUSIVE_GROUPS, enchantsConflict, enchantLevelForCost } from '../../src/enchants';
 export { mobDrops, mobMeleeDamage, raidWaveComposition, ITEMS, IT_SLIME_BALL, IT_LEATHER, IT_ARMOR_STAND, IT_COD, ENCHANTS, enchantDef, ENCH_SMITE, ENCH_BANE, ENCH_IMPALING,
   ENCH_BINDING, ENCH_VANISHING, ENCH_SHARPNESS, ENCH_MENDING, TREASURE_ENCHANTS, ENCH_EXCLUSIVE_GROUPS, enchantsConflict, enchantLevelForCost };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batch10: entryPath },
-  platform: 'node',
+`,
+  banner: BANNER_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batch10.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const { mobDrops, mobMeleeDamage, raidWaveComposition, ITEMS, IT_SLIME_BALL, IT_LEATHER, IT_ARMOR_STAND, IT_COD, ENCHANTS, enchantDef, ENCH_SMITE, ENCH_BANE, ENCH_IMPALING,
   ENCH_BINDING, ENCH_VANISHING, ENCH_SHARPNESS, ENCH_MENDING, TREASURE_ENCHANTS, ENCH_EXCLUSIVE_GROUPS, enchantsConflict, enchantLevelForCost } = M as {
   mobDrops: (type: string, random?: () => number, burned?: boolean, sheared?: boolean, looting?: number, color?: number) => Array<{ type: number; count: number }>;
@@ -60,8 +34,7 @@ const { mobDrops, mobMeleeDamage, raidWaveComposition, ITEMS, IT_SLIME_BALL, IT_
   enchantLevelForCost: (id: number, cost: number) => number;
 };
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 const total = (drops: Array<{ type: number; count: number }>, t: number) => drops.filter(d => d.type === t).reduce((a, d) => a + d.count, 0);
 
 // 1. R12-A 史莱姆：0-2 粘液球 + 大体近战表

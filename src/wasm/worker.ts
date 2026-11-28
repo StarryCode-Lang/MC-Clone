@@ -24,7 +24,9 @@ const RW = 48, RC = RW * RW; // 3×3 区块合并区域（与 lighting.ts 一致
 const EMITTER_STRIDE = 20;
 
 // —— worker 本地区块缓存：key → { data, light, ver }；LRU 上限防内存膨胀 ——
-const CACHE_CAP = 160;
+const CACHE_CAP = 256; // LRU 上限：太小会让主线程的版本记录与 worker 实际缓存频繁失步
+                         // （失步 → worker 抛 cache miss → 整个建网/补光请求作废 → 主线程兜底重建
+                         //   → 1.3ms 级帧尖峰）。缓存条目已按 maxY 截断（~53KB/块）。
 interface WorkerChunkCache {
   data: Uint16Array<ArrayBufferLike>; // 第0波：u16 方块数据
   light: Uint8Array<ArrayBufferLike> | null;
@@ -67,6 +69,8 @@ function applyCacheUpdate(cx: number, cz: number, vers: number[], data: (ArrayBu
       if (!cached || cached.ver !== vers[k]) {
         throw new Error(`worker cache miss at ${cx + dx},${cz + dz}: have ${cached?.ver ?? 'none'}, need ${vers[k]}`);
       }
+      // 只带光照的更新（数据命中缓存）：就地更新缓存条目的光照
+      if (lightBuf) { cached.light = new Uint8Array(lightBuf); cachePut(cx + dx, cz + dz, cached); }
     }
   }
 }
@@ -76,9 +80,14 @@ function fillK(K: VoxelKernel, cx: number, cz: number, ll: number[]) {
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++, k++) {
     const e = cacheGet(cx + dx, cz + dz);
     if (!e) throw new Error(`worker cache unavailable at ${cx + dx},${cz + dz}`);
+    // 缓存条目可能只带「用得到的高度」（主线程按 maxY 截断发送）→ 槽位尾部必须补零，
+    // 否则会残留上一次填充该槽位的数据（面剔除/光照全错）。
     K.data.set(e.data, k * DSZ);
-    if (e.light) K.light.set(e.light, k * DSZ);
-    else K.light.fill(0, k * DSZ, (k + 1) * DSZ);
+    if (e.data.length < DSZ) K.data.fill(0, k * DSZ + e.data.length, (k + 1) * DSZ);
+    if (e.light) {
+      K.light.set(e.light, k * DSZ);
+      if (e.light.length < DSZ) K.light.fill(0, k * DSZ + e.light.length, (k + 1) * DSZ);
+    } else K.light.fill(0, k * DSZ, (k + 1) * DSZ);
     ll[k] = e.light ? e.light.length : 0;
   }
 }
@@ -149,9 +158,19 @@ sw.onmessage = async (e: MessageEvent<WorkerRequest>) => {
         const e = cacheGet(m.cx + dx, m.cz + dz);
         if (!e) throw new Error(`worker cache unavailable at ${m.cx + dx},${m.cz + dz}`);
         const bx = (ci % 3) * 16, bz = ((ci / 3) | 0) * 16;
-        for (let y = 0; y < hmax; y++) for (let z = 0; z < 16; z++) {
+        // 缓存条目只带「用得到的高度」（主线程按 maxY 截断发送）→ 之上必须显式清零，
+        // 否则 rdata 会残留上一次填充该槽位的数据（光照全错 → 网格缺失）。
+        const nY = Math.min(hmax, e.data.length >> 8);
+        for (let y = 0; y < nY; y++) for (let z = 0; z < 16; z++) {
           const s = z * 16 + y * 256;
           K.rdata.set(e.data.subarray(s, s + 16), bx + (bz + z) * RW + y * RC);
+        }
+        for (let y = nY; y < hmax; y++) {
+          const rowBase = y * RC;
+          for (let z = 0; z < 16; z++) {
+            const o = bx + (bz + z) * RW + rowBase;
+            for (let x = 0; x < 16; x++) K.rdata[o + x] = 0; // 空气
+          }
         }
       }
       const n = K.relight(m.cx, m.cz, hmax);

@@ -2,20 +2,12 @@
  * 一个自打包 bundle：真实 blocks/noise/wave19_ecology + config/worldgen 桩。
  * 覆盖：确定性、树种六叶、灰化土/砂土、滴水石洞穴、发光浆果藤、海带、
  *       蘑菇岛纯函数、奇观/下界/末地零写入、genChunkData 零污染（源码守卫）。 */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_MIN } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-`;
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const CONFIG_STUB = `
 export const SEA = 34, H = 512, SEED = 1337, lang = 'zh';
@@ -37,41 +29,25 @@ export function overworldBiomeAt(x, z) {
 }
 `;
 
-const entryPath = path.join(tmpDir, 'wave19_ecology_entry.ts');
-writeFileSync(entryPath, `
+
+
+const stubs: Record<string, string> = { config: CONFIG_STUB, worldgen: WORLDGEN_STUB };
+
+const M = await bundleContract('wave19_ecology', {
+  entrySource: `
 import { stampEcology, mushroomIslandAt, isMushroomIslandAt } from '../../src/wave19_ecology';
 export { stampEcology, mushroomIslandAt, isMushroomIslandAt };
 export * as B from '../../src/blocks';
 export { _setWorld } from './config';
 export { setHeight, setBiome, setNeighborDiff } from './worldgen';
-`);
-const { rolldown } = await import('rolldown');
-const stubs: Record<string, string> = { config: CONFIG_STUB, worldgen: WORLDGEN_STUB };
-const built = await rolldown({
-  input: { wave19_ecology: entryPath },
-  platform: 'node',
-  plugins: [{
-    name: 'ecology-stubs',
-    resolveId(source: string, importer: string | undefined) {
-      if (!importer) return null;
-      const imp = importer.replace(/\\/g, '/');
-      if (!imp.includes('/src/') && !imp.includes('wave19_ecology_entry')) return null;
-      const m = /^(?:\.\.\/\.\.\/)?\.?\/?(config|worldgen)$/.exec(source.replace(/^\.\//, ''));
-      return m ? 'stub:' + m[1] : null;
-    },
-    load(id: string) { return id.startsWith('stub:') ? stubs[id.slice(5)] : null; },
-  } as never],
+`,
+  banner: BANNER_MIN,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'wave19_ecology.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
+  plugins: [{ name: 'ecology-stubs', resolveId(source: string, importer: string | undefined) { if (!importer) return null; const imp = importer.replace(/\\/g, '/'); if (!imp.includes('/src/') && !imp.includes('wave19_ecology_entry')) return null; const m = /^(?:\.\.\/\.\.\/)?\.?\/?(config|worldgen)$/.exec(source.replace(/^\.\//, '')); return m ? 'stub:' + m[1] : null; }, load(id: string) { return id.startsWith('stub:') ? stubs[id.slice(5)] : null; }, } as never],
+}) as Record<string, any>;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+
+const { check, checks } = makeChecker();
 const B = M.B;
 const api = M as { stampEcology: (c: any) => void; mushroomIslandAt: (x: number, z: number) => any; isMushroomIslandAt: (x: number, z: number) => boolean; _setWorld: (k: string) => void; setHeight: (v: number) => void; setBiome: (v: string) => void; setNeighborDiff: (v: boolean) => void };
 

@@ -12,18 +12,10 @@
  *
  * 运行方式说明（自打包）：fishing/brew_rules 只依赖 blocks；blocks 全量加载需 BANNER shim。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, BANNER_MIN } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batch7a_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('batch7a', {
+  entrySource: `
 import { fishingItem, fishingTier, FISH_WEIGHTS } from '../../src/fishing';
 import { BREW_RECIPES, SPLASH_OF, brewResultOf, BOTTLE_ITEMS } from '../../src/brew_rules';
 import { ITEMS, IT_COD, IT_SALMON, IT_SALMON_COOKED, IT_PUFFERFISH, IT_TROPICAL_FISH,
@@ -35,26 +27,11 @@ export { fishingItem, fishingTier, FISH_WEIGHTS, BREW_RECIPES, SPLASH_OF, brewRe
   IT_POTION_WATER_BREATHING, IT_POTION_WATER_BREATHING_EXT, IT_POTION_NIGHT_VISION, IT_POTION_NIGHT_VISION_EXT,
   IT_SPLASH_WATER_BREATHING, IT_SPLASH_WATER_BREATHING_EXT, IT_SPLASH_NIGHT_VISION, IT_SPLASH_NIGHT_VISION_EXT,
   IT_POTION_AWKWARD, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_GUNPOWDER, IT_POTION_SPEED };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-`;
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batch7a_contracts: entryPath },
-  platform: 'node',
+`,
+  banner: BANNER_MIN,
+  inputName: 'batch7a_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batch7a_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-
-const M = await import(pathToFileURL(bundlePath).href) as {
+}) as {
   fishingItem: (tier: 'treasure' | 'junk' | 'fish', random?: () => number) => number;
   fishingTier: (luck: number, random?: () => number) => 'treasure' | 'junk' | 'fish';
   FISH_WEIGHTS: ReadonlyArray<readonly [number, number]>;
@@ -70,6 +47,7 @@ const M = await import(pathToFileURL(bundlePath).href) as {
   IT_SPLASH_NIGHT_VISION: number; IT_SPLASH_NIGHT_VISION_EXT: number;
   IT_POTION_AWKWARD: number; IT_REDSTONE: number; IT_GLOWSTONE_DUST: number; IT_GUNPOWDER: number; IT_POTION_SPEED: number;
 };
+
 
 let n = 0;
 const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };

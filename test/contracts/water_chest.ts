@@ -19,41 +19,18 @@
  * input/audio/fx/player）以桩模块替换；被测符号（fluid 纯函数、chest 合并判定与序列化）走真实代码；
  * WASM 侧加载真实 mcvoxel.wasm（构建产物），内核表由本文件按 src/wasm/kernel.ts 同式构建。
  */
+import { bundleContract, makeChecker, BANNER_DOC_3 } from '../contracts_harness.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'water_chest_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import * as F from '../../src/fluid';
-import * as C from '../../src/chest';
-import { tileCell, tileUV, ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
-import { GEN_IDS } from '../../src/blocktables';
-import { WORLDGEN_VERSION } from '../../src/config';
-export { B, F, C, tileCell, tileUV, ATLAS_COLS, ATLAS_ROWS, GEN_IDS, WORLDGEN_VERSION };
-`);
 
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；chest.ts 顶层取容器 DOM 元素并挂 mousemove）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null,
-  addEventListener() {}, removeEventListener() {} };
-`;
 
-/* —— 浏览器依赖桩：world 用 Map 兜底（chestPartner/序列化可端到端测）；其余置空 —— */
-const STUB_SOURCE: Record<string, string> = {
+/* —— 浏览器依赖桩：world 用 Map 兜底（chestPartner/序列化可端到端测）；其余置空 —— */const STUB_SOURCE: Record<string, string> = {
   world: 'const m = new Map();\n' +
     'globalThis.__contractWorld = m;\n' +
     'export function getBlock(x, y, z) { return m.get(x + "," + y + "," + z) ?? 0; }\n' +
@@ -82,19 +59,21 @@ const uiStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { water_chest: entryPath },
-  platform: 'node',
-  plugins: [uiStubs as never],
+const M = await bundleContract('water_chest', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import * as F from '../../src/fluid';
+import * as C from '../../src/chest';
+import { tileCell, tileUV, ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
+import { GEN_IDS } from '../../src/blocktables';
+import { WORLDGEN_VERSION } from '../../src/config';
+export { B, F, C, tileCell, tileUV, ATLAS_COLS, ATLAS_ROWS, GEN_IDS, WORLDGEN_VERSION };
+`,
+  banner: BANNER_DOC_3,
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [uiStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'water_chest.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const { B, F, C, tileCell, tileUV, ATLAS_COLS, ATLAS_ROWS, GEN_IDS, WORLDGEN_VERSION } = M as {
   B: typeof import('../../src/blocks');
   F: typeof import('../../src/fluid');
@@ -106,8 +85,7 @@ const { B, F, C, tileCell, tileUV, ATLAS_COLS, ATLAS_ROWS, GEN_IDS, WORLDGEN_VER
   WORLDGEN_VERSION: number;
 };
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 
 /* ============================================================
@@ -536,5 +514,4 @@ function parityScene(name: string, r: Region, yTop: number) {
     && restored[2]?.type === B.IT_PICK_D && restored[2]?.dur === 200, 'slots survive round-trip without the marker element');
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, parity, status: 'PASS' }));

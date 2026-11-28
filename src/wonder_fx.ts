@@ -373,7 +373,8 @@ function updateWonderDrone(): void {
   droneGain.gain.setTargetAtTime(target, AC.currentTime, 0.6);
   const wobble = 1 + Math.sin(performance.now() * 0.00021) * 0.04;
   // R60 音色按最近巨构 kind 切换（未知 kind → 默认 43.2/44.5）
-  const [fa, fb] = wonderDroneVoice(bestKind);
+  const voice = wonderDroneVoice(bestKind);
+  const fa = voice[0], fb = voice[1];
   droneOscA.frequency.setTargetAtTime(fa * wobble, AC.currentTime, 1.2);
   droneOscB.frequency.setTargetAtTime(fb * wobble, AC.currentTime, 1.2);
 }

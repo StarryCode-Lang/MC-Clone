@@ -17,10 +17,11 @@ import {
   STONE_BRICKS, SANDSTONE, BRICKS, QUARTZ, NETHER_BRICKS, nameOf,
 } from './blocks';
 import { slots, selIdx, updateHotbar, updateHeld } from './inventory';
-import { iconFor } from './creative';
+import { iconFor, showToast } from './creative';
 import { markSaveDirty } from './savedata';
 import { capacityFor, takeOneOf } from './stack_ops';
-import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
+import { _setMouseL, _setMouseR, releaseGameInput } from './input';
+import { closePanelAndResume, closePanelsInGroup, markPanelOpen, registerPanel, setPanelOpen } from './ui/panels';
 import { keys } from './player';
 
 export interface StonecutRecipe { input: number; out: number; count: number }
@@ -50,20 +51,26 @@ export function isStonecutMaterial(t: number): boolean { return BY_INPUT.has(t);
 /* —— 面板（动态 DOM，复用箱子/熔炉面板风格）—— */
 const panel = document.createElement('div');
 panel.id = 'stonecutterPanel';
-panel.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;flex-direction:column;align-items:center;gap:10px;' +
-  'padding:16px 20px;background:rgba(16,18,26,0.93);border:2px solid #565a6e;border-radius:8px;pointer-events:auto;z-index:21;';
+panel.className = 'uiPanel'; // 统一面板外观（index.html 的 .uiPanel token）
 const titleEl = document.createElement('div');
-titleEl.className = 'invTitle';
-titleEl.style.cssText = 'color:#fff;font-size:15px;font-weight:700;letter-spacing:3px;';
+titleEl.className = 'invTitle uiTitle';
 titleEl.textContent = T('stonecutterTitle');
 panel.appendChild(titleEl);
 const hintEl = document.createElement('div');
-hintEl.className = 'invHint';
-hintEl.style.cssText = 'color:#9a9aa8;font-size:12px;max-width:360px;text-align:center;';
+hintEl.className = 'invHint uiHint';
+hintEl.style.maxWidth = '360px';
+hintEl.style.textAlign = 'center';
 panel.appendChild(hintEl);
 const rowEl = document.createElement('div');
 rowEl.style.cssText = 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;';
 panel.appendChild(rowEl);
+/* 统一关闭按钮：此前切石机面板只认 Esc / E，触屏下根本关不掉 */
+const closeBtn = document.createElement('button');
+closeBtn.type = 'button';
+closeBtn.className = 'uiBtn primary';
+closeBtn.textContent = T('uiClose');
+closeBtn.addEventListener('click', () => closeStonecutter());
+panel.appendChild(closeBtn);
 document.body.appendChild(panel);
 
 let open = false;
@@ -85,7 +92,7 @@ function rebuild(): void {
   for (const r of recs) {
     const btn = document.createElement('button');
     btn.setAttribute('role', 'button');
-    btn.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 8px;background:#2a2d3a;border:1px solid #565a6e;color:#ddd;cursor:pointer;font:12px monospace;';
+    btn.className = 'uiBtn uiRecipe'; // 统一按钮外观（此前是第 5 套手写样式）
     const cv = iconFor(r.out);
     btn.appendChild(cv);
     const label = document.createElement('span');
@@ -100,8 +107,9 @@ const takeMaterial = (type: number): boolean =>
   takeOneOf(slots, type, () => { updateHotbar(); updateHeld(); });
 function cut(r: StonecutRecipe): void {
   if (!open) return;
-  if (capacityFor(slots, r.out) < r.count) return; // 背包放不下：不消耗
-  if (!takeMaterial(r.input)) { rebuild(); return; }
+  // 两个失败分支都给提示（此前静默 → 按钮看起来「坏了」）
+  if (capacityFor(slots, r.out) < r.count) { showToast('快捷栏放不下产物'); return; } // 背包放不下：不消耗
+  if (!takeMaterial(r.input)) { showToast('没有可用的母块'); rebuild(); return; }
   // 原子产出：直接分堆（capacityFor 已预检）。
   let left = r.count;
   for (let i = 0; i < 9 && left > 0; i++) {
@@ -116,11 +124,13 @@ function cut(r: StonecutRecipe): void {
 }
 export function openStonecutter(x: number, y: number, z: number): void {
   if (open) return;
+  closePanelsInGroup('panel', 'stonecutterPanel'); // 同组面板互斥
   anchor = { x, y, z };
   material = currentHeld();
   open = true;
   (globalThis as Record<string, unknown>).__stonecutterOpen = true;
-  panel.style.display = 'flex';
+  setPanelOpen(panel, true);
+  markPanelOpen('stonecutterPanel');
   releaseGameInput(false);
   _setMouseR(false); _setMouseL(false);
   for (const k in keys) keys[k] = false;
@@ -131,13 +141,9 @@ export function closeStonecutter(backToPause = false): void {
   open = false;
   anchor = null;
   (globalThis as Record<string, unknown>).__stonecutterOpen = false;
-  panel.style.display = 'none';
-  if (backToPause) {
-    const ov = document.getElementById('overlay');
-    if (ov) ov.style.display = 'flex';
-  } else lockPointer();
+  setPanelOpen(panel, false);
+  closePanelAndResume({ backToPause });
 }
-document.addEventListener('keydown', (e) => {
-  if (!open) return;
-  if (e.key === 'Escape' || e.code === 'KeyE') { e.preventDefault(); closeStonecutter(); }
-});
+
+/* —— 面板注册表：E / Esc 由 input.ts 的面板栈统一分发 —— */
+registerPanel({ id: 'stonecutterPanel', isOpen: () => open, close: () => closeStonecutter(), group: 'panel' });

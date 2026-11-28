@@ -15,19 +15,10 @@
  *   （配方断言不在此处：RECIPES 在 crafting.ts，其 UI 依赖链由 crafting_grid.ts 契约打包；
  *     末影人生成表在 entities.ts——其 import 链拉 three/mob_models，不在本契约打包范围。）
  */
+import { bundleContract, makeChecker, BANNER_END_BODY_DOC } from '../contracts_harness.ts';
 
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'end_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('end', {
+  entrySource: `
 export { biomeAt, heightAt, genChunkData, endOuterIslandHeight, endOuterIslandAt, nearestOuterIsland, endGatewayDestination } from '../../src/worldgen';
 export {
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndStone, isEndPortalTile, isChorusPlant,
@@ -38,26 +29,12 @@ export {
 export { EXT_SOLID } from '../../src/blocktables';
 export { ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
 export { END_WORLD, SEA, H } from '../../src/config';
-`);
+`,
+  banner: BANNER_END_BODY_DOC,
+}) as Record<string, any>;
 
-const BANNER = `
-globalThis.location = new URL('http://localhost/?world=end&seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.document = { createElement: () => ({ getContext: () => null, width: 0, height: 0 }), getElementById: () => null, addEventListener() {}, body: { appendChild() {} } };
-`;
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({ input: { end: entryPath }, platform: 'node' });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'end.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
-
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 const {
   biomeAt, heightAt, genChunkData,
   END_STONE, END_PORTAL_TILE, CHORUS_PLANT, isEndStone, isEndPortalTile, isChorusPlant,

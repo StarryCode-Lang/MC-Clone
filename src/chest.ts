@@ -24,6 +24,7 @@ import { sndChest, sndClick } from './audio';
 import { spawnDrop } from './fx';
 import type { SerializedSlot } from './types';
 import { transferStack } from './stack_ops';
+import { closePanelAndResume, closePanelsInGroup, getSharedStackCursor, markPanelOpen, registerPanel, setPanelOpen } from './ui/panels';
 
 
 /* ============================================================
@@ -226,8 +227,9 @@ globalThis.__chestRestorer = restoreChests;
 const panel = document.getElementById('chestPanel') as HTMLElement;
 const gridEl = document.getElementById('chestGrid') as HTMLElement;
 const invRowEl = document.getElementById('chestInvRow') as HTMLElement;
-const cursorCv = document.getElementById('chestCursor') as HTMLCanvasElement;
-if (!panel || !gridEl || !invRowEl || !cursorCv) throw new Error('Missing chest UI elements');
+// 手持堆光标：全局唯一（箱子 / 熔炉 / 酿造台共用，见 src/ui/panels.ts）
+const cursorCv = getSharedStackCursor();
+if (!panel || !gridEl || !invRowEl) throw new Error('Missing chest UI elements');
 export let chestOpen = false;
 const SINGLE_SLOTS = 27, LARGE_SLOTS = 54;
 let viewSize = SINGLE_SLOTS; // 当前界面格数：小箱子 27、大箱子 54
@@ -240,13 +242,12 @@ const cellEls: Array<{ el: HTMLElement, cv: HTMLCanvasElement, cnt: HTMLElement 
 
 function makeCell(parent: HTMLElement) {
   const d = document.createElement('div');
-  d.className = 'invSlot';
+  d.className = 'invSlot uiSlot';
   d.setAttribute('role', 'gridcell'); d.tabIndex = 0;
   const cv = document.createElement('canvas');
   cv.width = 48; cv.height = 48;
   const cnt = document.createElement('span');
-  cnt.className = 'count';
-  cnt.style.cssText = 'position:absolute;right:3px;bottom:1px;font-size:13px;font-weight:700;color:#fff;text-shadow:1px 1px 0 #000;';
+  cnt.className = 'count uiCount';
   d.style.position = 'relative';
   d.appendChild(cv); d.appendChild(cnt);
   parent.appendChild(d);
@@ -387,6 +388,7 @@ function setTrapChestState(x: number, y: number, z: number, open: boolean): void
 }
 export function openChest(x: number, y: number, z: number, blockId = CHEST, storage?: Array<Stack | null>, title?: string): boolean {
   if (chestOpen) return false;
+  closePanelsInGroup('panel', 'chestPanel'); // 同组面板互斥：开新面板前先关旧的
   /* 外部容器（末影箱 / 羊驼）：坐标只是界面锚点，不查上方遮挡、不切陷阱箱方块状态、
    * 绝不回写世界方块（第19波：羊驼储物复用本面板，标题由调用方给出）。 */
   const external = title !== undefined;
@@ -414,6 +416,7 @@ export function openChest(x: number, y: number, z: number, blockId = CHEST, stor
     viewSize = external ? Math.max(1, Math.min(SINGLE_SLOTS, own.length)) : SINGLE_SLOTS;
   }
   chestOpen = true;
+  markPanelOpen('chestPanel');
   // R79 陷阱箱子开态：本体与 partner 各切 on（官方激活时 power = 访问玩家数，单人 = 15）
   openTrapCells.length = 0;
   if (!external) {
@@ -465,6 +468,8 @@ export function closeChest(backToPause = false) {
   panel.classList.remove('open');
   drawCursor();
   markSaveDirty();
-  if (backToPause) overlayEl.style.display = 'flex';
-  else lockPointer();
+  closePanelAndResume({ backToPause });
 }
+
+/* —— 面板注册表：统一「当前开着哪些面板」的唯一真源 —— */
+registerPanel({ id: 'chestPanel', isOpen: () => chestOpen, close: () => closeChest(), group: 'panel' });

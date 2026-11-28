@@ -12,53 +12,9 @@
  * 运行方式：同 difficulty.ts —— rolldown 自打包；frames/achievements/lightning 真实代码，
  * world/player/fx/creative/render/audio/survival/weather 为可控桩（stub 内建可观察状态）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batchc_entry.ts');
-writeFileSync(entryPath, `
-import * as FR from '../../src/frames';
-import * as AC from '../../src/achievements';
-import * as LI from '../../src/lightning';
-import * as B from '../../src/blocks';
-import { __setCell, __resetCells } from './world';
-import { dropped } from './fx';
-import { hits } from './survival';
-import { added } from './render';
-import { __setWeather, wCur } from './weather';
-import { player as stubPlayer } from './player';
-export const frames = FR;
-export const achv = AC;
-export const lightning = LI;
-export const blocks = B;
-export const worldStub = { __setCell, __resetCells };
-export const fxStub = { dropped };
-export const survStub = { hits };
-export const sceneStub = { added };
-export const weatherStub = { __setWeather, wCur };
-export const playerStub = stubPlayer;
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.requestAnimationFrame = () => 0;
-const fakeCtx = { fillStyle: '', drawImage() {}, clearRect() {}, fillRect() {} };
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => fakeCtx, width: 0, height: 0, textContent: '', title: '', parentNode: null });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null };
-`;
-
-/* 桩自带可观察状态：world 内存方块表 / fx 掉落捕获 / survival 伤害捕获 / render 场景计数 / weather 可写 */
-const STUB_SOURCE: Record<string, string> = {
+/* 桩自带可观察状态：world 内存方块表 / fx 掉落捕获 / survival 伤害捕获 / render 场景计数 / weather 可写 */const STUB_SOURCE: Record<string, string> = {
   world: 'const cells = new Map();\n' +
     'export function getBlock(x, y, z) { return cells.get(x + "," + y + "," + z) ?? 0; }\n' +
     'export function setBlock(x, y, z, t) { if (t) cells.set(x + "," + y + "," + z, t); else cells.delete(x + "," + y + "," + z); }\n' +
@@ -102,25 +58,39 @@ const leafStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batchc: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('batchc', {
+  entrySource: `
+import * as FR from '../../src/frames';
+import * as AC from '../../src/achievements';
+import * as LI from '../../src/lightning';
+import * as B from '../../src/blocks';
+import { __setCell, __resetCells } from './world';
+import { dropped } from './fx';
+import { hits } from './survival';
+import { added } from './render';
+import { __setWeather, wCur } from './weather';
+import { player as stubPlayer } from './player';
+export const frames = FR;
+export const achv = AC;
+export const lightning = LI;
+export const blocks = B;
+export const worldStub = { __setCell, __resetCells };
+export const fxStub = { dropped };
+export const survStub = { hits };
+export const sceneStub = { added };
+export const weatherStub = { __setWeather, wCur };
+export const playerStub = stubPlayer;
+`,
+  banner: BANNER_RAF_CTX_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [leafStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batchc.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const FR = M.frames as typeof import('../../src/frames');
 const AC = M.achv as typeof import('../../src/achievements');
 const LI = M.lightning as typeof import('../../src/lightning');
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 /* ============ 1. 展示框（Day16）============ */
 M.worldStub.__resetCells();
@@ -226,4 +196,3 @@ M.weatherStub.__setWeather('sunny');
 LI.resetLightningRuntime();
 
 console.log(JSON.stringify({ checks, status: 'PASS' }));
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }

@@ -11,63 +11,7 @@
  *   7. 猪灵/猪灵蛮兵/岩浆怪生成表与数值 + 猪灵以物易物表
  *   8. WORLDGEN_VERSION 39
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'r89_nether_deep_entry.ts');
-writeFileSync(entryPath, `
-export { genChunkData, heightAt, netherBiomeAt, fortressCenter, bastionCenter, netherFossilSite } from '../../src/worldgen';
-export { stampWorldgenExt } from '../../src/extworldgen';
-export {
-  NETHER_BRICKS, RED_NETHER_BRICKS, CRACKED_NETHER_BRICKS, CHISELED_NETHER_BRICKS,
-  NETHER_BRICK_STAIRS, NETHER_BRICK_SLAB, NETHER_QUARTZ_ORE, NETHER_GOLD_ORE,
-  SOUL_SOIL, CRYING_OBSIDIAN, GILDED_BLACKSTONE, RESPAWN_ANCHOR_BASE, RESPAWN_ANCHOR_END,
-  RESPAWN_ANCHOR_LIT_BASE, respawnAnchorOf, respawnAnchorCharge, isRespawnAnchor,
-  SOUL_TORCH, SOUL_TORCH_PX, SOUL_TORCH_NX, SOUL_TORCH_PZ, SOUL_TORCH_NZ, isSoulTorch, soulTorchIdForFace,
-  SOUL_LANTERN, SOUL_FIRE, CRIMSON_STEM, WARPED_STEM, CRIMSON_FUNGUS, WARPED_FUNGUS,
-  TWISTING_VINES, WEEPING_VINES, NETHER_SPROUTS, CRIMSON_ROOTS, WARPED_ROOTS,
-  NETHER_WART_PLANT_BASE, NETHER_WART_PLANT_END, NETHER_WART_MAX_STAGE,
-  netherWartStageOf, isNetherWartPlant, netherWartOfStage,
-  POLISHED_BASALT, SMOOTH_BASALT, MAGMA_BLOCK, SPAWNER_BLAZE, NETHER_R83_GRID_IDS,
-  isNetherR83Cube, isR83Plant, EXT_GRID, EXT_SOLID, EXT_TOP_HEIGHTS, OPAQUE_SET, EMISSION_TABLE,
-  KERNEL_ID_COUNT,
-} from '../../src/blocktables';
-export {
-  BLOCKS, ITEMS, IT_QUARTZ, IT_NETHER_BRICK, IT_SPAWN_EGG_PIGLIN, IT_SPAWN_EGG_PIGLIN_BRUTE, IT_GOLD_NUGGET,
-  SPAWN_EGG_OF_MOB, AIR, STONE, BASALT, LAVA, CHEST, BONE_BLOCK, spawnerMobOf, spawnerIdOfMob,
-} from '../../src/blocks';
-export { blockLoot, canHarvest } from '../../src/mining';
-export { blockXp } from '../../src/experience';
-export { ENCH_SILK_TOUCH } from '../../src/enchants';
-export {
-  BARTER_TABLE, BARTER_SECONDS, barterLoot, MOB_BODY, mobMeleeDamage,
-} from '../../src/mobrules';
-export {
-  PORTAL_SCALE, portalMappedCoord, portalScaleFor, findPortalInterior, collectPortalGates,
-} from '../../src/portal_rules';
-export {
-  NETHER_BIOME_SPAWN_TABLES, netherBiomeSpawnPick, mobBaseHealth,
-} from '../../src/entities';
-export { NETHER_WORLD, WORLDGEN_VERSION } from '../../src/config';
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?world=nether&seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.requestAnimationFrame = () => 0;
-const fakeCtx = { fillStyle: '', drawImage() {}, clearRect() {}, fillRect() {} };
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => fakeCtx, width: 0, height: 0, textContent: '', title: '', parentNode: null });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null };
-`;
+import { bundleContract, makeChecker, BANNER_NETHER_RAF_CTX_DOC } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\n' +
@@ -103,22 +47,50 @@ const leafStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { r89: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('r89_nether_deep', {
+  entrySource: `
+export { genChunkData, heightAt, netherBiomeAt, fortressCenter, bastionCenter, netherFossilSite } from '../../src/worldgen';
+export { stampWorldgenExt } from '../../src/extworldgen';
+export {
+  NETHER_BRICKS, RED_NETHER_BRICKS, CRACKED_NETHER_BRICKS, CHISELED_NETHER_BRICKS,
+  NETHER_BRICK_STAIRS, NETHER_BRICK_SLAB, NETHER_QUARTZ_ORE, NETHER_GOLD_ORE,
+  SOUL_SOIL, CRYING_OBSIDIAN, GILDED_BLACKSTONE, RESPAWN_ANCHOR_BASE, RESPAWN_ANCHOR_END,
+  RESPAWN_ANCHOR_LIT_BASE, respawnAnchorOf, respawnAnchorCharge, isRespawnAnchor,
+  SOUL_TORCH, SOUL_TORCH_PX, SOUL_TORCH_NX, SOUL_TORCH_PZ, SOUL_TORCH_NZ, isSoulTorch, soulTorchIdForFace,
+  SOUL_LANTERN, SOUL_FIRE, CRIMSON_STEM, WARPED_STEM, CRIMSON_FUNGUS, WARPED_FUNGUS,
+  TWISTING_VINES, WEEPING_VINES, NETHER_SPROUTS, CRIMSON_ROOTS, WARPED_ROOTS,
+  NETHER_WART_PLANT_BASE, NETHER_WART_PLANT_END, NETHER_WART_MAX_STAGE,
+  netherWartStageOf, isNetherWartPlant, netherWartOfStage,
+  POLISHED_BASALT, SMOOTH_BASALT, MAGMA_BLOCK, SPAWNER_BLAZE, NETHER_R83_GRID_IDS,
+  isNetherR83Cube, isR83Plant, EXT_GRID, EXT_SOLID, EXT_TOP_HEIGHTS, OPAQUE_SET, EMISSION_TABLE,
+  KERNEL_ID_COUNT,
+} from '../../src/blocktables';
+export {
+  BLOCKS, ITEMS, IT_QUARTZ, IT_NETHER_BRICK, IT_SPAWN_EGG_PIGLIN, IT_SPAWN_EGG_PIGLIN_BRUTE, IT_GOLD_NUGGET,
+  SPAWN_EGG_OF_MOB, AIR, STONE, BASALT, LAVA, CHEST, BONE_BLOCK, spawnerMobOf, spawnerIdOfMob,
+} from '../../src/blocks';
+export { blockLoot, canHarvest } from '../../src/mining';
+export { blockXp } from '../../src/experience';
+export { ENCH_SILK_TOUCH } from '../../src/enchants';
+export {
+  BARTER_TABLE, BARTER_SECONDS, barterLoot, MOB_BODY, mobMeleeDamage,
+} from '../../src/mobrules';
+export {
+  PORTAL_SCALE, portalMappedCoord, portalScaleFor, findPortalInterior, collectPortalGates,
+} from '../../src/portal_rules';
+export {
+  NETHER_BIOME_SPAWN_TABLES, netherBiomeSpawnPick, mobBaseHealth,
+} from '../../src/entities';
+export { NETHER_WORLD, WORLDGEN_VERSION } from '../../src/config';
+`,
+  banner: BANNER_NETHER_RAF_CTX_DOC,
+  inputName: 'r89',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'r89_nether_deep.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); } catch { /* safe-delete */ }
+  plugins: [leafStubs as never],
+}) as Record<string, any>;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+
+const { check, checks } = makeChecker();
 const {
   genChunkData, heightAt, netherBiomeAt, fortressCenter, bastionCenter, netherFossilSite,
   stampWorldgenExt,

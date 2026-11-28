@@ -13,35 +13,7 @@
  * 访问 location/localStorage，Node 原生 import 无法解析；用项目自带的 rolldown 打包，并把
  * inventory/input/player/savedata/creative/audio 这些叶子模块替换为桩（本测试只验证纯函数）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'trading_contracts_entry.ts');
-writeFileSync(entryPath, `export * from '../../src/trading';
-export { IT_WHEAT, IT_POTATO, IT_CARROT, IT_BEETROOT, IT_EMERALD, IT_BREAD, IT_PAPER, IT_BOOK,
-  IT_ENCH_BOOK, BOOKSHELF, IT_SHEARS, WOOL_WHITE, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, STONE,
-  PUMPKIN, IT_PUMPKIN_PIE, IT_APPLE, IT_BONE_MEAL, IT_DYE_GRAY, IT_DYE_BLACK, IT_DYE_LIGHT_BLUE, IT_DYE_LIME,
-  MELON, GLASS, CANDLE, BED, IT_DYE_YELLOW, IT_DYE_BROWN, IT_GOLDEN_CARROT, IT_MELON_SLICE,
-  IT_COAL, IT_IRON_INGOT, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_DIAMOND, BELL,
-  IT_SHIELD, IT_CHAINMAIL_HELMET, IT_CHAINMAIL_CHESTPLATE, IT_CHAINMAIL_LEGGINGS, IT_CHAINMAIL_BOOTS,
-  IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS } from '../../src/blocks';
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, style: {}, classList: { add() {}, remove() {}, toggle() {} },
-  setAttribute() {}, getContext: () => ({ clearRect() {}, setTransform() {}, drawImage() {}, fillRect() {}, fillText() {} }), width: 0, height: 0, textContent: '' });
-globalThis.document = { getElementById: () => null, createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null };
-`;
+import { bundleContract, makeChecker, BANNER_DOC_2 } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = [];\nexport function updateHotbar() {}\nexport function updateHeld() {}\n',
@@ -63,22 +35,26 @@ const leafStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { trading_contracts: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('trading', {
+  entrySource: `export * from '../../src/trading';
+export { IT_WHEAT, IT_POTATO, IT_CARROT, IT_BEETROOT, IT_EMERALD, IT_BREAD, IT_PAPER, IT_BOOK,
+  IT_ENCH_BOOK, BOOKSHELF, IT_SHEARS, WOOL_WHITE, WOOL_BROWN, WOOL_BLACK, WOOL_GRAY, STONE,
+  PUMPKIN, IT_PUMPKIN_PIE, IT_APPLE, IT_BONE_MEAL, IT_DYE_GRAY, IT_DYE_BLACK, IT_DYE_LIGHT_BLUE, IT_DYE_LIME,
+  MELON, GLASS, CANDLE, BED, IT_DYE_YELLOW, IT_DYE_BROWN, IT_GOLDEN_CARROT, IT_MELON_SLICE,
+  IT_COAL, IT_IRON_INGOT, IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS, IT_DIAMOND, BELL,
+  IT_SHIELD, IT_CHAINMAIL_HELMET, IT_CHAINMAIL_CHESTPLATE, IT_CHAINMAIL_LEGGINGS, IT_CHAINMAIL_BOOTS,
+  IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS } from '../../src/blocks';
+`,
+  banner: BANNER_DOC_2,
+  inputName: 'trading_contracts',
+  entryFile: 'trading_contracts_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'trading_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as typeof import('../../src/trading');
+  plugins: [leafStubs as never],
+}) as typeof import('../../src/trading');
+
 const B = M as unknown as Record<string, number>;
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 const { NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MASTER_TRADES, TIERED_TRADES, WANDER_TRADES, pickWanderTrades,
   pickTrades, professionOf, canTrade, executeTrade, enchantedBookPrice, tradePrice, PRICE_MULTIPLIER, PRICE_MULTIPLIER_GEAR,
@@ -346,5 +322,4 @@ const { NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MAST
   check(WANDER_TRADES.length === 8, 'wanderer pool has 8 entries');
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

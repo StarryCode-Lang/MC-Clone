@@ -13,36 +13,12 @@
  * ESM 再 import。player.ts 的 UI 依赖（creative/menus/input/audio/survival/savedata/crops/world）
  * 以桩模块替换；被测符号（blockTopHeight/opaqueCullNeighbor/两常量）是纯函数/常量，走真实代码。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'bed_geometry_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import { blockTopHeight, opaqueCullNeighbor, BED_TOP_HEIGHT, BED_FALL_DAMAGE_FACTOR } from '../../src/player';
-export { B, blockTopHeight, opaqueCullNeighbor, BED_TOP_HEIGHT, BED_FALL_DAMAGE_FACTOR };
-`);
 
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
 
-/* —— UI 桩：player.ts 的渲染/输入/音频/存档依赖置空（被测对象只有纯几何表）—— */
-const STUB_SOURCE: Record<string, string> = {
+/* —— UI 桩：player.ts 的渲染/输入/音频/存档依赖置空（被测对象只有纯几何表）—— */const STUB_SOURCE: Record<string, string> = {
   world: 'export function getBlock() { return 0; }\nexport function setBlock() {}',
   creative: 'export function showToast() {} export function iconFor() { return null; }',
   menus: 'export function heldItem() { return null; }',
@@ -65,19 +41,17 @@ const uiStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { bed_geometry: entryPath },
-  platform: 'node',
-  plugins: [uiStubs as never],
+const M = await bundleContract('bed_geometry', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import { blockTopHeight, opaqueCullNeighbor, BED_TOP_HEIGHT, BED_FALL_DAMAGE_FACTOR } from '../../src/player';
+export { B, blockTopHeight, opaqueCullNeighbor, BED_TOP_HEIGHT, BED_FALL_DAMAGE_FACTOR };
+`,
+  banner: BANNER_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [uiStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'bed_geometry.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const { B, blockTopHeight, opaqueCullNeighbor, BED_TOP_HEIGHT, BED_FALL_DAMAGE_FACTOR } = M as {
   B: typeof import('../../src/blocks');
   blockTopHeight: (b: number) => number;
@@ -86,8 +60,7 @@ const { B, blockTopHeight, opaqueCullNeighbor, BED_TOP_HEIGHT, BED_FALL_DAMAGE_F
   BED_FALL_DAMAGE_FACTOR: number;
 };
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 const BED_IDS = [B.BED, B.BED_HEAD, B.BED_HEAD_PX, B.BED_HEAD_NX, B.BED_HEAD_NZ, B.BED_PX, B.BED_NX, B.BED_NZ];
 
@@ -139,5 +112,4 @@ for (let t = 0; t < 256; t++) {
   check(opaqueCullNeighbor(t) === (B.OPAQUE[t] === 1 && !B.isBed(t)), `id ${t}: cull predicate = opaque && !bed`);
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, bedIds: BED_IDS, topHeight: BED_TOP_HEIGHT, fallFactor: BED_FALL_DAMAGE_FACTOR, status: 'PASS' }));

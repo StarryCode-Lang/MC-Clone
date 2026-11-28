@@ -11,7 +11,9 @@ globalThis.window = globalThis;
 globalThis.__WASM_BYTES = Uint8Array.from(Buffer.from('${wasmBase64}', 'base64'));
 try { globalThis.navigator = globalThis.navigator || { hardwareConcurrency: 4 }; } catch {}
 `;
-const rolldown = await import(pathToFileURL(path.join(here, '..', 'node_modules', 'rolldown', 'dist', 'index.mjs')).href);
+// 走 test/contracts_bundle_cache.mjs 的 rolldown 包装（bundle 内容缓存）：
+// 输入（入口 + src 内容 + wasm banner + rolldown 版本）不变时复用上次 bundle，断言照常执行。
+const rolldown = await import(pathToFileURL(path.join(here, '..', 'test', 'contracts_bundle_cache.mjs')).href);
 const built = await rolldown.rolldown({
   input: { worldgen_wasm_parity: path.join(here, 'worldgen_wasm_parity_entry.ts') },
   platform: 'node',

@@ -17,32 +17,20 @@
  *       wonder_r31_mansion / wonder_r32_altar（剪影函数）。
  *   真实：far_lod / horizon 本体、far_columns、blocks、config、noise、tileuv。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { bundleContract, makeChecker, BANNER_NAV } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', '.tmp', `lod-urgent-${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+/* —— 本契约的入口用 '../../../src/...' 三级相对路径，临时目录需三级深度 —— */
+const lodTmpDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'node_modules', '.tmp', `lod-urgent-${process.pid}`);
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'lod_urgent_entry.ts');
-writeFileSync(entryPath, `
+const ENTRY_SOURCE = `
 import { createFarLod } from '../../../src/far_lod';
 import { createHorizon } from '../../../src/horizon';
 import { chunks, ckey } from '../../../src/world';
 import { player } from '../../../src/player';
 export { createFarLod, createHorizon, chunks, ckey, player };
-`);
-
-/* —— 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-try { globalThis.navigator = globalThis.navigator || { hardwareConcurrency: 4 }; } catch (e) { /* Node 21+ navigator 只读 */ }
 `;
 
 /* ——— 桩模块 ——— */
@@ -116,19 +104,13 @@ const lodStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { lod_urgent: entryPath },
-  platform: 'node',
+const M = await bundleContract('lod_urgent', {
+  entrySource: ENTRY_SOURCE,
+  banner: BANNER_NAV,
+  entryFile: 'lod_urgent_entry',
+  tmpDir: lodTmpDir,
   plugins: [lodStubs as never],
-  transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'lod_urgent.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-
-const M = await import(pathToFileURL(bundlePath).href) as {
+}) as {
   createFarLod: typeof import('../../src/far_lod')['createFarLod'];
   createHorizon: typeof import('../../src/horizon')['createHorizon'];
   chunks: typeof import('../../src/world')['chunks'];
@@ -137,11 +119,7 @@ const M = await import(pathToFileURL(bundlePath).href) as {
 };
 const { createFarLod, createHorizon, chunks, ckey, player } = M;
 
-let checks = 0;
-function check(ok: boolean, message: string) {
-  checks++;
-  assert.ok(ok, message);
-}
+const { check, checks } = makeChecker();
 
 type FakeChunk = import('../../src/chunktypes')['Chunk'];
 /** 最小合法区块：地表 y=10（GRASS），下方 STONE，其余 AIR。 */
@@ -166,6 +144,7 @@ const far = createFarLod({
   disposeMeshGeo(m) { if (m) m.geometry = null as never; },
   registerCullMesh() { farBuilds++; },
   markHorizonDirtyForRegion() {},
+  markGroupDirty() {},
 });
 const GKEY = '0,0'; // 区块 (0..7, 0..7)
 for (let lz = 0; lz < 8; lz++) for (let lx = 0; lx < 8; lx++) {

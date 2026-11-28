@@ -11,35 +11,11 @@
  *
  * 运行方式同 trading.ts：rolldown 打包 + 浏览器全局桩（config.ts 顶层访问 location）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { bundleContract, makeChecker, BANNER_DOC_2 } from '../contracts_harness.ts';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'village_economy_entry.ts');
-writeFileSync(entryPath, `export * from '../../src/gossip';
-export * from '../../src/village_rules';
-export * from '../../src/advancements';
-export * from '../../src/stats';
-export * from '../../src/mobrules';
-export { ACHIEVEMENTS, unlocked, resetAchievements } from '../../src/achievements';
-export { ITEMS, IT_OMINOUS_BANNER, IT_BREAD, IT_CARROT, IT_EMERALD, IT_SADDLE, IT_FLESH, STONE } from '../../src/blocks';
-export { tradePrice, PRICE_MULTIPLIER, PRICE_MULTIPLIER_GEAR, PROFESSIONS } from '../../src/trading_rules';
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, style: {}, classList: { add() {}, remove() {}, toggle() {} },
-  setAttribute() {}, getContext: () => ({ clearRect() {}, setTransform() {}, drawImage() {}, fillRect() {}, fillText() {} }), width: 0, height: 0, textContent: '' });
-globalThis.document = { getElementById: () => null, createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null };
-`;
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = []; export function updateHotbar() {} export function updateHeld() {}',
@@ -61,21 +37,23 @@ const leafStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { village_economy: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('village_economy', {
+  entrySource: `export * from '../../src/gossip';
+export * from '../../src/village_rules';
+export * from '../../src/advancements';
+export * from '../../src/stats';
+export * from '../../src/mobrules';
+export { ACHIEVEMENTS, unlocked, resetAchievements } from '../../src/achievements';
+export { ITEMS, IT_OMINOUS_BANNER, IT_BREAD, IT_CARROT, IT_EMERALD, IT_SADDLE, IT_FLESH, STONE } from '../../src/blocks';
+export { tradePrice, PRICE_MULTIPLIER, PRICE_MULTIPLIER_GEAR, PROFESSIONS } from '../../src/trading_rules';
+`,
+  banner: BANNER_DOC_2,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'village_economy.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, unknown>;
+  plugins: [leafStubs as never],
+}) as Record<string, unknown>;
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+
+const { check, checks } = makeChecker();
 const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) < eps;
 
 const G = M as unknown as typeof import('../../src/gossip');
@@ -244,5 +222,4 @@ const T = M as unknown as {
   check(def.kind === 'ominousBanner' && def.maxStack === 16, 'banner icon kind + stack 16');
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响结果 */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

@@ -17,19 +17,10 @@
  * （运行时行为——弹射物碎裂/追踪弹归航/漂浮/滑翔——在 fx.ts/entities.ts 逐帧逻辑，node 契约
  *   只断言其依赖的纯部分；浏览器侧由 autotest 冒烟覆盖既有项。）
  */
+import { bundleContract, makeChecker, BANNER_END_BODY_DOC } from '../contracts_harness.ts';
 
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'end_city_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('end_city', {
+  entrySource: `
 export { heightAt, genChunkData, endObsidianPillars, endCitySites, endShipSites, endShipChestAt } from '../../src/worldgen';
 export {
   END_CRYSTAL, PURPUR, isEndCrystal, isPurpur,
@@ -41,26 +32,13 @@ export { ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
 export { END_WORLD, H } from '../../src/config';
 export { dragonRegen, DRAGON_REGEN_RATE, DRAGON_REGEN_DIST } from '../../src/wonder_r32_dragon';
 export { armorSlotOf } from '../../src/armor';
-`);
+`,
+  banner: BANNER_END_BODY_DOC,
+  inputName: 'endcity',
+}) as Record<string, any>;
 
-const BANNER = `
-globalThis.location = new URL('http://localhost/?world=end&seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.document = { createElement: () => ({ getContext: () => null, width: 0, height: 0 }), getElementById: () => null, addEventListener() {}, body: { appendChild() {} } };
-`;
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({ input: { endcity: entryPath }, platform: 'node' });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'end_city.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
-
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 const {
   heightAt, genChunkData, endObsidianPillars, endCitySites, endShipSites, endShipChestAt,
   END_CRYSTAL, PURPUR, isEndCrystal, isPurpur,

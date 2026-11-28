@@ -21,37 +21,14 @@
  * 访问 location/localStorage，故用项目 rolldown 打包为单文件 ESM。world/fx/player 以桩替换
  * （Map 世界 + 掉落数组 + 可变玩家坐标），blocks/config/scaffold_rules 走真实代码。
  */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-const entryPath = path.join(tmpDir, 'scaffolding_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import * as W from '../../src/world';
-import * as FX from '../../src/fx';
-import { player } from '../../src/player';
-import * as SR from '../../src/scaffold_rules';
-export { B, W, FX, player, SR };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
-
-/* —— 桩：Map 世界（isChunkDataLoaded 可逐区块关闭）/ 掉落收集 / 可变玩家坐标 —— */
-const STUB_SOURCE: Record<string, string> = {
+/* —— 桩：Map 世界（isChunkDataLoaded 可逐区块关闭）/ 掉落收集 / 可变玩家坐标 —— */const STUB_SOURCE: Record<string, string> = {
   world: `
 const cells = new Map();
 const key = (x, y, z) => x + ',' + y + ',' + z;
@@ -71,7 +48,6 @@ export const player = { pos: { x: 0.5, y: 64, z: 0.5 } };
 export function isSolid(t) { return t === 3; }
 `,
 };
-
 const stubPlugin = {
   name: 'scaffolding-stubs',
   resolveId(source: string, importer: string | undefined) {
@@ -85,30 +61,29 @@ const stubPlugin = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { scaffolding: entryPath },
-  platform: 'node',
-  plugins: [stubPlugin as never],
+const M = await bundleContract('scaffolding', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import * as W from '../../src/world';
+import * as FX from '../../src/fx';
+import { player } from '../../src/player';
+import * as SR from '../../src/scaffold_rules';
+export { B, W, FX, player, SR };
+`,
+  banner: BANNER_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'scaffolding.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-
-const M = await import(pathToFileURL(bundlePath).href) as {
+  plugins: [stubPlugin as never],
+}) as {
   B: typeof import('../../src/blocks');
   W: { getBlock: (x: number, y: number, z: number) => number; setBlock: (x: number, y: number, z: number, t: number) => void; unloaded: Set<string>; __clear: () => void };
   FX: { drops: Array<{ x: number; y: number; z: number; type: number }> };
   player: { pos: { x: number; y: number; z: number } };
   SR: typeof import('../../src/scaffold_rules');
 };
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
+
 
 const { B, W, FX, player, SR } = M;
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 /* ===== 1. scaffoldSupported（纯函数） ===== */
 const isStone = (t: number) => t === B.STONE;

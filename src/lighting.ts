@@ -37,15 +37,20 @@ function assembleRdata(cls: Chunk[], Hmax: number, target: Uint16Array) {
     const data = ch.data;
     if (!data) throw new Error(`chunk data unavailable: ${ch.cx},${ch.cz}`);
     const bx = (ci % 3) * 16, bz = ((ci / 3) | 0) * 16;
+    // 直接逐格拷贝：原先用 data.subarray(s, s+16) 会为每 (y,z) 分配一个临时视图
+    // （一次 relight = 9 × 16 × 512 ≈ 7.4 万个短命对象），改为 16 元素直拷。
     for (let y = 0; y < Hmax; y++) for (let z = 0; z < 16; z++) {
       const s = z * 16 + y * 256;
-      target.set(data.subarray(s, s + 16), bx + (bz + z) * RW + y * RC);
+      const t = bx + (bz + z) * RW + y * RC;
+      for (let x = 0; x < 16; x++) target[t + x] = data[s + x];
     }
   }
 }
 // —— 共享：写回各区块并检测变化 ——
+// 复用模块级 Set：每次 relight 都会分配一个（edit 路径高频调用 → GC 压力）
+const changedChunks = new Set<Chunk>();
 function writeBack(cls: Chunk[], Hmax: number, rskyT: Uint8Array<ArrayBufferLike>, rblkT: Uint8Array<ArrayBufferLike>): Set<Chunk> { // rsky/rblk 仍 u8（4+4 位打包）；rdata 已 u16
-  const changedSet = new Set<Chunk>();
+  changedChunks.clear();
   for (let ci = 0; ci < 9; ci++) {
     const ch = cls[ci];
     const light = ch.light;
@@ -63,10 +68,10 @@ function writeBack(cls: Chunk[], Hmax: number, rskyT: Uint8Array<ArrayBufferLike
         light[dst + x] = v;
       }
     }
-    if (hadOld && diff) changedSet.add(ch);
+    if (hadOld && diff) changedChunks.add(ch);
     ch._lit = true;
   }
-  return changedSet;
+  return changedChunks;
 }
 // —— 共享：JS 回退路径的天空光种子 + 方块光种子（含光源列表）——
 function jsSeeds(cls: Chunk[], Hmax: number, ox: number, oz: number) {
@@ -143,7 +148,8 @@ export function relightRegion(cx: number, cz: number) {
     }
     rskyT = W.rsky; rblkT = W.rblk;
   } else {
-    assembleRdata(cls, Hmax, rdata);
+    // 无 wasm 时 rdataT === rdata，上面 assembleRdata 已装配过一次：
+    // 原实现在此重复装配同一份数据（每次多一轮 9×16×512×16 次拷贝）。
     const ems2 = jsSeeds(cls, Hmax, ox, oz);
     for (let ci = 0; ci < 9; ci++) ems[ci] = ems2[ci];
     jsBFS(Hmax);

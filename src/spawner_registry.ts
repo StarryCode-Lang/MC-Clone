@@ -109,6 +109,3 @@ export function trialSpawnerArray(): readonly TrialSite[] {
   }
   return trialMirror;
 }
-export function trialSpawnerCount(): number { return trialSites.size; }
-/** 测试隔离：清空试炼笼登记表（与 resetSpawnerRegistry 独立）。 */
-export function resetTrialRegistry(): void { trialSites.clear(); trialVersion++; trialMirrorVersion = -1; trialMirror = []; }

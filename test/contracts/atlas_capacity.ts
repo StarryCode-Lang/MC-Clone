@@ -16,26 +16,12 @@
  *      （波次只增不减；本契约固化第0波账本快照，后续波次追列「新占槽位」并抬基线）。
  *   4. tileUV/tileCell 反解与 kernel.ts 表构建同式（ATLAS_ROWS 推导，扩容自动跟随）。
  */
-
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, body: fakeEl(), pointerLockElement: null };
-globalThis.performance = globalThis.performance || { now: () => 0 };
-`;
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const CONFIG_STUB = `
 export const AC = null;
@@ -73,9 +59,7 @@ export function relightBlockDelta() { return new Set(); }`,
 };
 
 async function bundle(name: string, entrySource: string, importerMatch: RegExp, stubs: Record<string, string> = STUB_SOURCE) {
-  const entryPath = path.join(tmpDir, name + '_entry.ts');
-  writeFileSync(entryPath, entrySource);
-  const stubPlugin = {
+const stubPlugin = {
     name: name + '-stubs',
     resolveId(source: string, importer: string | undefined) {
       if (!importer) return null;
@@ -89,20 +73,7 @@ async function bundle(name: string, entrySource: string, importerMatch: RegExp, 
       return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
     },
   };
-  const { rolldown } = await import('rolldown');
-  const built = await rolldown({
-    input: { [name]: entryPath },
-    platform: 'node',
-    plugins: [stubPlugin as never],
-    transform: { typescript: { onlyRemoveTypeImports: true } },
-  });
-  const gen = await built.generate({ format: 'esm', banner: BANNER });
-  await built.close();
-  const bundlePath = path.join(tmpDir, name + '.mjs');
-  writeFileSync(bundlePath, gen.output[0].code);
-  const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-  try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
-  return M;
+  return bundleContract(name, { entrySource: entrySource, banner: BANNER_BODY_PERF_DOC, entryFile: name + '_entry', plugins: [stubPlugin as never] });
 }
 
 /* —— Bundle：tileuv（纯函数）+ blocktables/blocks（注册表，config/atlas 桩）—— */
@@ -115,8 +86,7 @@ export { ATLAS_COLS, ATLAS_ROWS, ATLAS_W, ATLAS_H, tileCell, tileUV, B, BT };
 
 const { ATLAS_COLS, ATLAS_ROWS, ATLAS_W, ATLAS_H, tileCell, tileUV, B, BT } = A;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 /* ===== 1. 容量常量（第0波基线） ===== */
 check(ATLAS_COLS === 16 && ATLAS_ROWS === 45, '图集 16×45（R92：WebGPU 8192 高度限制下的多列布局，720 槽）');

@@ -8,18 +8,10 @@
  *
  * 运行方式：rolldown 打包为单文件 ESM 再 import（与 world3.ts 同构；无 DOM 依赖）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batch9_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('batch9', {
+  entrySource: `
 import { mobDrops, mobMeleeDamage } from '../../src/mobrules';
 import { ENCHANTS, enchantDef, ENCH_THORNS, enchantLevelForCost } from '../../src/enchants';
 export { ENCHANTS, enchantDef, ENCH_THORNS, enchantLevelForCost };
@@ -29,29 +21,11 @@ import { ITEMS, TIPPED_IDS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPE
 export { mobDrops, mobMeleeDamage, ITEMS, TIPPED_IDS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV,
   IT_FLESH, IT_BONE, IT_ARROW, IT_COPPER_INGOT, IT_REDSTONE, LINGER_OF_SPLASH,
   IT_LINGER_HEAL, IT_LINGER_SPEED, IT_LINGER_POISON, IT_SPLASH_HEAL, IT_SPLASH_POISON, IT_HONEY_BOTTLE };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batch9: entryPath },
-  platform: 'node',
+`,
+  banner: BANNER_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batch9.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const { mobDrops, mobMeleeDamage, ITEMS, TIPPED_IDS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT,
   IT_TIPPED_SLOWNESS_IV, IT_FLESH, IT_BONE, IT_ARROW, IT_COPPER_INGOT, IT_REDSTONE,
   LINGER_OF_SPLASH, IT_LINGER_HEAL, IT_LINGER_SPEED, IT_LINGER_POISON, IT_SPLASH_HEAL, IT_SPLASH_POISON, IT_HONEY_BOTTLE,
@@ -70,8 +44,7 @@ const { mobDrops, mobMeleeDamage, ITEMS, TIPPED_IDS, IT_TIPPED_SLOWNESS, IT_TIPP
   enchantLevelForCost: (id: number, cost: number) => number;
 };
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 const total = (drops: Array<{ type: number; count: number }>, t: number) => drops.filter(d => d.type === t).reduce((a, d) => a + d.count, 0);
 
 // 1. 掉落表

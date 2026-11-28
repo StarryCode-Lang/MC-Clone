@@ -11,18 +11,10 @@
  *
  * 运行方式说明（自打包）：brew_rules/effect_rules 只依赖 blocks/config 链，BANNER 即可求值。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, BANNER_MIN } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batch7b_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('batch7b', {
+  entrySource: `
 import { brewResultOf, BREW_RECIPES, POTION_MODIFIERS } from '../../src/brew_rules';
 import { slownessFactor, jumpBoostMultiplier } from '../../src/effect_rules';
 import { ITEMS, IT_POTION_SLOW_FALLING, IT_POTION_SLOW_FALLING_EXT, IT_POTION_LEAPING, IT_POTION_LEAPING_EXT, IT_POTION_LEAPING_II,
@@ -38,26 +30,11 @@ export { brewResultOf, BREW_RECIPES, POTION_MODIFIERS, slownessFactor, jumpBoost
   IT_SPLASH_SLOW_FALLING, IT_SPLASH_LEAPING_II, IT_SPLASH_HARMING, IT_SPLASH_HARMING_II, IT_SPLASH_SLOWNESS_IV,
   IT_POTION_HEAL, IT_POTION_POISON, IT_POTION_SPEED, IT_POTION_NIGHT_VISION,
   IT_FERMENTED_SPIDER_EYE, IT_REDSTONE, IT_GLOWSTONE_DUST, IT_GUNPOWDER };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-`;
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batch7b_contracts: entryPath },
-  platform: 'node',
+`,
+  banner: BANNER_MIN,
+  inputName: 'batch7b_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batch7b_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-
-const M = await import(pathToFileURL(bundlePath).href) as {
+}) as {
   brewResultOf: (from: number, ing: number) => number | null;
   BREW_RECIPES: ReadonlyArray<{ from: number; ing: number; to: number }>;
   POTION_MODIFIERS: ReadonlyArray<{ base: number; extended?: number; enhanced?: number }>;
@@ -73,6 +50,7 @@ const M = await import(pathToFileURL(bundlePath).href) as {
   IT_POTION_HEAL: number; IT_POTION_POISON: number; IT_POTION_SPEED: number; IT_POTION_NIGHT_VISION: number;
   IT_FERMENTED_SPIDER_EYE: number; IT_REDSTONE: number; IT_GLOWSTONE_DUST: number; IT_GUNPOWDER: number;
 };
+
 
 let n = 0;
 const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };

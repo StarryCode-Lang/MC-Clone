@@ -11,16 +11,15 @@
  *   4. 每个契约文件都含至少一条断言调用（防止空壳契约）
  *   5. verify.mjs 确实消费清单并校验 CONTRACT_DONE 哨兵（防止 runner 绕过清单）
  */
-import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALL_CONTRACTS, CONTRACT_GROUPS, MANIFEST_VERSION } from '../contracts_manifest.mjs';
+import { makeChecker } from '../contracts_harness.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 const disk = fs.readdirSync(here)
   .filter((f) => f.endsWith('.ts'))

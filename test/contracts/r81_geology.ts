@@ -31,40 +31,14 @@
  * 运行方式说明（同 crops2/r77 自打包模式）：crafting 的 UI 依赖与 redstone_ext 的渲染重依赖
  * 以桩替换；blocks/blocktables/mining/crafting/redstone_ext/extworldgen/worldgen/config 全走真实代码。
  */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-const entryPath = path.join(tmpDir, 'r81_geology_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import * as BT from '../../src/blocktables';
-import { blockGeoFor } from '../../src/redstone_ext';
-import { RECIPES, matchRecipe } from '../../src/crafting';
-import { blockLoot, canHarvest, miningSeconds, PROBE_PICK } from '../../src/mining';
-import { stampWorldgenExt, geodeCenter } from '../../src/extworldgen';
-import { genChunkData, setWorldGenContext } from '../../src/worldgen';
-import { WORLDGEN_VERSION } from '../../src/config';
-export { B, BT, blockGeoFor, RECIPES, matchRecipe, blockLoot, canHarvest, miningSeconds, PROBE_PICK, stampWorldgenExt, geodeCenter, genChunkData, setWorldGenContext, WORLDGEN_VERSION };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
-
-/* —— 桩（按 importer 分派）：crafting UI 依赖 / redstone_ext 渲染重依赖 —— */
-const STUB_SOURCE: Record<string, string> = {
+/* —— 桩（按 importer 分派）：crafting UI 依赖 / redstone_ext 渲染重依赖 —— */const STUB_SOURCE: Record<string, string> = {
   world: `
 const store = new Map();
 export const chunks = new Map();
@@ -115,7 +89,6 @@ export const overlayEl = { style: {} };`,
   armor: `export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];
 export function unequipArmor() {}`,
 };
-
 const stubPlugin = {
   name: 'r81-geology-stubs',
   resolveId(source: string, importer: string | undefined) {
@@ -140,24 +113,28 @@ const stubPlugin = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { r81_geology: entryPath },
-  platform: 'node',
-  plugins: [stubPlugin as never],
+const M = await bundleContract('r81_geology', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import * as BT from '../../src/blocktables';
+import { blockGeoFor } from '../../src/redstone_ext';
+import { RECIPES, matchRecipe } from '../../src/crafting';
+import { blockLoot, canHarvest, miningSeconds, PROBE_PICK } from '../../src/mining';
+import { stampWorldgenExt, geodeCenter } from '../../src/extworldgen';
+import { genChunkData, setWorldGenContext } from '../../src/worldgen';
+import { WORLDGEN_VERSION } from '../../src/config';
+export { B, BT, blockGeoFor, RECIPES, matchRecipe, blockLoot, canHarvest, miningSeconds, PROBE_PICK, stampWorldgenExt, geodeCenter, genChunkData, setWorldGenContext, WORLDGEN_VERSION };
+`,
+  banner: BANNER_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-const bundlePath = path.join(tmpDir, 'r81_geology.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
+  plugins: [stubPlugin as never],
+}) as Record<string, any>;
+
 
 const { B, BT, blockGeoFor, RECIPES, matchRecipe, blockLoot, canHarvest, miningSeconds, PROBE_PICK,
   stampWorldgenExt, geodeCenter, genChunkData, setWorldGenContext, WORLDGEN_VERSION } = M;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 type Geo = { attributes: { position: { array: Float32Array; count: number } } };
 

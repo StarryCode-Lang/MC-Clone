@@ -8,34 +8,7 @@
  *
  * 运行方式说明（自打包）：mobrules/enchants/crafting 只依赖 blocks/config 链。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batch7c_entry.ts');
-writeFileSync(entryPath, `
-import { mobBody, mobDrops } from '../../src/mobrules';
-import { ENCHANTS, enchantDef, ENCH_CHANNELING, enchLevelOf } from '../../src/enchants';
-import { RECIPES } from '../../src/crafting';
-import { ITEMS, IT_INK_SAC, IT_DYE_BLACK } from '../../src/blocks';
-export { mobBody, mobDrops, ENCHANTS, enchantDef, ENCH_CHANNELING, enchLevelOf, RECIPES, ITEMS, IT_INK_SAC, IT_DYE_BLACK };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-globalThis.performance = globalThis.performance ?? { now: () => 0 };
-`;
+import { bundleContract, BANNER_PERF_DOC } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
@@ -59,19 +32,19 @@ const stubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batch7c_contracts: entryPath },
-  platform: 'node',
-  plugins: [stubs as never],
+const M = await bundleContract('batch7c', {
+  entrySource: `
+import { mobBody, mobDrops } from '../../src/mobrules';
+import { ENCHANTS, enchantDef, ENCH_CHANNELING, enchLevelOf } from '../../src/enchants';
+import { RECIPES } from '../../src/crafting';
+import { ITEMS, IT_INK_SAC, IT_DYE_BLACK } from '../../src/blocks';
+export { mobBody, mobDrops, ENCHANTS, enchantDef, ENCH_CHANNELING, enchLevelOf, RECIPES, ITEMS, IT_INK_SAC, IT_DYE_BLACK };
+`,
+  banner: BANNER_PERF_DOC,
+  inputName: 'batch7c_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batch7c_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-
-const M = await import(pathToFileURL(bundlePath).href) as {
+  plugins: [stubs as never],
+}) as {
   mobBody: (type: string) => { w: number; h: number };
   mobDrops: (type: string, random?: () => number, burned?: boolean, sheared?: boolean, looting?: number, color?: number) => Array<{ type: number; count: number }>;
   ENCHANTS: ReadonlyArray<{ id: number; key: string; max: number; weight: number; kinds: readonly string[] }>;
@@ -82,6 +55,7 @@ const M = await import(pathToFileURL(bundlePath).href) as {
   ITEMS: Record<number, { name: string; kind: string }>;
   IT_INK_SAC: number; IT_DYE_BLACK: number;
 };
+
 
 let n = 0;
 const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };

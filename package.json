@@ -27,6 +27,8 @@
     "verify:quick": "node test/verify.mjs --quick",
     "verify:full": "node test/verify.mjs --full",
     "probe:gen": "node tools/gen_cost_probe.mjs",
+    "perf:probe": "node tools/perf_probe.mjs",
+    "perf:probe:baseline": "node tools/perf_probe.mjs --out test/artifacts/perf/baseline.json",
     "audit:exports": "node tools/unused_exports.mjs --md docs/dead-exports.md"
   },
   "dependencies": {

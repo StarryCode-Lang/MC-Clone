@@ -24,19 +24,14 @@
  * experience.addXp 的快捷栏数据源经 registerMendingSource 注入桩（真实接线在浏览器端由
  * anvil.ts 顶层注册 live 快捷栏，见 src/anvil.ts）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'enchant_deep_contracts_entry.ts');
-writeFileSync(entryPath, `
+
+
+const M = await bundleContract('enchant_deep', {
+  entrySource: `
 import * as B from '../../src/blocks';
 import { blockLoot, canHarvest, fortuneProbe, silkProbe } from '../../src/mining';
 import {
@@ -59,30 +54,13 @@ export {
   minModifiedEnchantLevel, rollOffers,
   lootingProbe, mobDrops, addXp, registerMendingSource, setXpTotal, xpTotal, armorSlots, _setCreative,
 };
-`);
-
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { enchant_deep_contracts: entryPath },
-  platform: 'node',
+`,
+  banner: BANNER_DOC,
+  inputName: 'enchant_deep_contracts',
+  entryFile: 'enchant_deep_contracts_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'enchant_deep_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const {
   B, blockLoot, canHarvest, fortuneProbe, silkProbe,
   ANVIL_BOOK_COST_MULTIPLIER, ANVIL_COST_MULTIPLIER, ENCH_EFFICIENCY, ENCH_EXCLUSIVE_GROUPS,
@@ -125,8 +103,7 @@ const {
   _setCreative: (v: boolean) => void;
 };
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 /** 可注入种子的确定性 PRNG（互斥扫描用）。 */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -479,5 +456,4 @@ check(mobDrops('cow', () => 0, true)[0].type === B.IT_STEAK, 'burned cow still d
 check(mobDrops('villager', () => 0.5).length === 0, 'villager still drops nothing');
 check(!canHarvest(B.DIAMOND_ORE, { kind: 'pick', tier: 2 }), 'harvest tiers unchanged');
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

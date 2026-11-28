@@ -134,6 +134,7 @@ import { keys } from './player';
 import { makeIcon, selIdx, slots, updateHeld, updateHotbar } from './inventory';
 import { _setMouseL, _setMouseR, lockPointer, locked, overlayEl, releaseGameInput } from './input';
 import { sndClick } from './audio';
+import { closePanelAndResume, closePanelsInGroup, markPanelOpen, registerPanel } from './ui/panels';
 import type { ItemDefinition } from './blocks';
 import { ITEM_MAPS, ITEM_TONES } from './creative_icon_data';
 import { achvOpenInventory } from './achievements';
@@ -659,7 +660,7 @@ function creativeSlot(id: number) {
   const cached = slotCache.get(id);
   if (cached) return cached;
   const d = document.createElement('div');
-  d.className = 'invSlot';
+  d.className = 'invSlot uiSlot';
   d.title = nameOf(id);
   d.setAttribute('role', 'button'); d.tabIndex = 0; d.setAttribute('aria-label', nameOf(id));
   const cv = document.createElement('canvas');
@@ -699,17 +700,19 @@ function renderCreativeGrid() {
 }
 function buildCreativeTabs() {
   if (!invTabs) return;
+  invTabs.innerHTML = ''; // 切语言时整体重建（此前标签只在模块加载时建一次）
   const tabs: Array<{ id: string; text: string }> = [{ id: 'all', text: T('catAll') }];
   for (const c of CATEGORIES) tabs.push({ id: c.id, text: T(c.label) });
   for (const t of tabs) {
     const b = document.createElement('div');
     b.className = 'invTab' + (t.id === activeCat ? ' on' : '');
     b.textContent = t.text;
+    b.dataset.cat = t.id; // 用 id 判定选中态：此前按 textContent 比较，两分类同名会同时高亮
     b.setAttribute('role', 'button'); b.tabIndex = 0;
     b.setAttribute('aria-label', t.text);
     const pick = () => {
       activeCat = t.id;
-      for (const el of invTabs.children) el.classList.toggle('on', (el as HTMLElement).textContent === t.text);
+      for (const el of invTabs.children) el.classList.toggle('on', (el as HTMLElement).dataset.cat === t.id);
       renderCreativeGrid();
       sndClick();
     };
@@ -720,6 +723,13 @@ function buildCreativeTabs() {
 }
 buildCreativeTabs();
 renderCreativeGrid();
+// 语言切换：重建分类标签与搜索框占位符（此前切英文后仍是旧语言）
+document.addEventListener('mcc-languagechange', () => {
+  buildCreativeTabs();
+  if (invSearch) invSearch.placeholder = T('invSearch');
+  if (invEmpty) invEmpty.textContent = T('invEmpty');
+  renderCreativeGrid();
+});
 if (invSearch) {
   invSearch.placeholder = T('invSearch');
   if (invEmpty) invEmpty.textContent = T('invEmpty');
@@ -739,7 +749,9 @@ export function creativeFilterState() {
 }
 export function openInventory() {
   if (invOpen) return;
+  closePanelsInGroup('panel', 'invPanel'); // 同组面板互斥（不再两个面板叠在一起）
   invOpen = true;
+  markPanelOpen('invPanel');
   achvOpenInventory(); // 成就（Day17）：Taking Inventory
   releaseGameInput(false);
   invPanel.classList.add('open');
@@ -750,13 +762,12 @@ export function closeInventory(showPause: boolean) {
   if (!invOpen) return;
   invOpen = false;
   invPanel.classList.remove('open');
-  if (showPause) overlayEl.style.display = 'flex';
-  else {
-    lockPointer();
-    // 若指针锁定被浏览器冷却拒绝，则回退到暂停菜单（避免卡在无光标状态）
-    setTimeout(() => { if (!locked && !invOpen && !dead) overlayEl.style.display = 'flex'; }, 350);
-  }
+  // 关面板 → 恢复游戏输入 / 退回暂停层（统一收尾，见 src/ui/panels.ts）
+  closePanelAndResume({ backToPause: showPause });
 }
+
+/* —— 面板注册表：统一「当前开着哪些面板」的唯一真源 —— */
+registerPanel({ id: 'invPanel', isOpen: () => invOpen, close: () => closeInventory(false), group: 'panel' });
 export function setCreative(on: boolean) {
   _setCreative(on);
   if (!creative) _setFlying(false);

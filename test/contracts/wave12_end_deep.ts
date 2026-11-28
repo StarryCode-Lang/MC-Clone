@@ -18,45 +18,15 @@
  *   7. 末影箱共享存储：getEnderChest 返回同一 27 格数组（跨方块共享）、serializeChests 携带 '@ender'
  *      往返、openEnderChest 打开 27 格视图。
  */
-
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?world=end&seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0, textContent: '' });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {},
-  removeEventListener() {}, body: fakeEl(), pointerLockElement: null };
-globalThis.performance = globalThis.performance || { now: () => 0 };
-`;
+import { bundleContract, makeChecker, BANNER_END_BODY_PERF_DOC } from '../contracts_harness.ts';
 
 const { rolldown } = await import('rolldown');
 
-async function bundle(name: string, entrySource: string, plugins: unknown[] = []): Promise<Record<string, any>> {
-  const entryPath = path.join(tmpDir, name + '_entry.ts');
-  writeFileSync(entryPath, entrySource);
-  const built = await rolldown({ input: { [name]: entryPath }, platform: 'node', plugins: plugins as never, transform: { typescript: { onlyRemoveTypeImports: true } } });
-  const gen = await built.generate({ format: 'esm', banner: BANNER });
-  await built.close();
-  const bundlePath = path.join(tmpDir, name + '.mjs');
-  writeFileSync(bundlePath, gen.output[0].code);
-  const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-  try { rmSync(bundlePath, { force: true }); } catch { /* safe-delete */ }
-  return M;
+async function bundle(name: string, entrySource: string, plugins: unknown[] = []) {
+  return bundleContract(name, { entrySource: entrySource, banner: BANNER_END_BODY_PERF_DOC, entryFile: name + '_entry', plugins: plugins as never });
 }
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 /* ===== Bundle A：方块/规则/世界生成（DOM 仅 image 桩） ===== */
 const A = await bundle('wave12_end_deep', `

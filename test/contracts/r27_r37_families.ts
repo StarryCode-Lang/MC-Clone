@@ -27,56 +27,15 @@
  * 多分片输出（主入口 + 共享 chunk）必须一并落盘，否则 import() 抛 ERR_MODULE_NOT_FOUND；
  * `.wasm?url` 是 Vite 专有后缀，裸 rolldown 不认 —— 预置拦截桩（本族图内实际未触发，防御性保留）。
  */
+import { bundleContract, BANNER_FANTASY_DOC } from '../contracts_harness.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
 
 /* —— 虚拟打包入口：聚合 12 组被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'r27_r37_families_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import * as WG from '../../src/worldgen';
-import { WORLDGEN_VERSION, SEA } from '../../src/config';
-import * as WL from '../../src/wonder_r28_loot';
-import * as WC from '../../src/wonder_r28_compass';
-import * as A29 from '../../src/wonder_r29_alloy';
-import * as A30 from '../../src/wonder_r30_station';
-import { PROFESSIONS, TIERED_TRADES } from '../../src/trading_rules';
-import * as A31 from '../../src/wonder_r31_mansion';
-import * as A32 from '../../src/wonder_r32_altar';
-import * as A32D from '../../src/wonder_r32_dragon';
-import * as A33 from '../../src/wonder_r33_buried';
-import * as A34 from '../../src/wonder_r34_wither';
-import * as A35 from '../../src/wonder_r35_beacon';
-import * as E from '../../src/enchants';
-import * as E3 from '../../src/wonder_r36_ench3';
-import * as S37 from '../../src/wonder_r37_survey';
-import { hash2 } from '../../src/noise';
-import * as THREE from 'three';
-export { B, WG, WORLDGEN_VERSION, SEA, WL, WC, A29, A30, PROFESSIONS, TIERED_TRADES,
-  A31, A32, A32D, A33, A34, A35, E, E3, S37, hash2, THREE };
-`);
 
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）——
- * 与 r30_station 原契约同款（含 document 桩：experience.ts 的 xpCanvas 分支依赖它）。 */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?world=fantasy&seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
 
 /* —— UI 桩：trading_rules 的渲染/输入/存档依赖置空（被测对象只有 PROFESSIONS / TIERED_TRADES 纯数据）——
- * 桩集与 r30_station 原契约逐字一致（导入方限定在 /src/ 下的相对说明符）。 */
-const STUB_SOURCE: Record<string, string> = {
+ * 桩集与 r30_station 原契约逐字一致（导入方限定在 /src/ 下的相对说明符）。 */const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
     'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
   creative: 'export function showToast() {} export function iconFor() { return null; }',
@@ -100,12 +59,10 @@ const uiStubs = {
     return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
   },
 };
-
 /* —— `.wasm?url` 拦截：`?url` 是 Vite 专有后缀，裸 rolldown 会当字面文件名去打开（Windows 报
  * ERROR_INVALID_NAME os error 123）。真实打包链里 mesher→stream→`new URL('./wasm/worker.ts')`
  * 会把 wasm/worker→wasm/kernel 一并拉进来，于是 src/wasm/kernel.ts 的
- * `import wasmUrl from './mcvoxel.wasm?url'` 必然炸。本族图内未触达该链，桩为防御性保留。 */
-const wasmUrlStub = {
+ * `import wasmUrl from './mcvoxel.wasm?url'` 必然炸。本族图内未触达该链，桩为防御性保留。 */const wasmUrlStub = {
   name: 'r27-r37-wasm-url-stub',
   resolveId(source: string) {
     return /\.wasm\?url$/.test(source) ? 'stub:wasm-url' : null;
@@ -115,28 +72,35 @@ const wasmUrlStub = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { r27_r37_families: entryPath },
-  platform: 'node',
-  plugins: [uiStubs as never, wasmUrlStub as never],
+const M = await bundleContract('r27_r37_families', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import * as WG from '../../src/worldgen';
+import { WORLDGEN_VERSION, SEA } from '../../src/config';
+import * as WL from '../../src/wonder_r28_loot';
+import * as WC from '../../src/wonder_r28_compass';
+import * as A29 from '../../src/wonder_r29_alloy';
+import * as A30 from '../../src/wonder_r30_station';
+import { PROFESSIONS, TIERED_TRADES } from '../../src/trading_rules';
+import * as A31 from '../../src/wonder_r31_mansion';
+import * as A32 from '../../src/wonder_r32_altar';
+import * as A32D from '../../src/wonder_r32_dragon';
+import * as A33 from '../../src/wonder_r33_buried';
+import * as A34 from '../../src/wonder_r34_wither';
+import * as A35 from '../../src/wonder_r35_beacon';
+import * as E from '../../src/enchants';
+import * as E3 from '../../src/wonder_r36_ench3';
+import * as S37 from '../../src/wonder_r37_survey';
+import { hash2 } from '../../src/noise';
+import * as THREE from 'three';
+export { B, WG, WORLDGEN_VERSION, SEA, WL, WC, A29, A30, PROFESSIONS, TIERED_TRADES,
+  A31, A32, A32D, A33, A34, A35, E, E3, S37, hash2, THREE };
+`,
+  banner: BANNER_FANTASY_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-// 多分片输出：主入口 chunk 之外的共享 chunk 必须一并落盘（只落入口会 ERR_MODULE_NOT_FOUND）。
-// 本 bundle 独立目录，避免并行契约互串。
-const outDir = path.join(tmpDir, 'r27_r37_families_out');
-mkdirSync(outDir, { recursive: true });
-const entryChunk = gen.output.find(c => c.isEntry) ?? gen.output[0];
-for (const c of gen.output) {
-  if (c === entryChunk) continue;
-  writeFileSync(path.join(outDir, c.fileName), c.code);
-}
-const bundlePath = path.join(outDir, 'r27_r37_families.mjs');
-writeFileSync(bundlePath, entryChunk.code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(entryPath, { force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
+  plugins: [uiStubs as never, wasmUrlStub as never],
+}) as Record<string, any>;
+
 try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
 
 /* ==================== R27 巨构内部活化 ==================== */

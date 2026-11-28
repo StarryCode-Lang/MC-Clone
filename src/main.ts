@@ -8,7 +8,7 @@ import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreati
 import { columnTops, getBlock, chunks, ckey, isChunkDataLoaded } from './world';
 import { WATER } from './blocks';
 import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
-import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, smaaEnabled, smooth01, stars, sun, sunDir, uGlowAmt, uSkyHor, uSkyTop, uSunDir } from './render';
+import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, setSmaa, smaaEnabled, smooth01, stars, sun, sunDir, uGlowAmt, uSkyHor, uSkyTop, uSunDir } from './render';
 import { initWasm } from './wasm/wasm';
 import { initStream } from './stream';
 import { initCache } from './cache';
@@ -32,6 +32,18 @@ registerTrialDropSink((x, y, z, type, count) => {
   for (let i = 0; i < count; i++) spawnDrop(x, y, z, type);
 });
 let beaconTickAcc = 0;
+/* —— 画质自适应（帧率优先）——
+ * 实测：SMAA 后处理在 Iris Xe 上单项吃掉约 7 FPS（79.3 → 86.5，p95 22.2ms → 13ms）。
+ * 用户口径「受限时优先保证帧率」→ 帧时间分布尾部持续超出垂直同步预算时关闭抗锯齿。
+ * 判定用 **p90 窗口**（120 帧）而非均值/EMA：均值被加载尖峰污染、EMA 在阈值附近抖动
+ * 会导致反复开关（每次重建后处理管线 = 一次明显卡顿，实测反而更慢）。
+ * 迟滞：关闭阈值 p90 > 周期×1.5，恢复阈值 p90 < 周期×1.02 且连续 3 次判定。 */
+let aaDisplayPeriodMs = 16.7;  // 显示周期（启动期用最小帧间隔校正）
+let aaPeriodSamples = 0;
+const aaWindow: number[] = [];  // 最近 120 帧的帧时间
+let aaCheckTick = 0, aaIdleChecks = 0;
+/** 近景信标筛选的复用数组（每帧重建，避免 filter 的每帧分配） */
+const _nearBeacons: Array<{ x: number; y: number; z: number }> = [];
 let conduitTickAcc = 0, conduitAtkAcc = 0;
 /** 信标 1s 节拍的可用子集：距离/高度门控 + 区块加载判定，只为「必然无增益 / 会触发同步生成」
  *  的登记早退。门控口径与 beaconBuffAt 内部判定一致（水平半径取最高等级 = BEACON_TIERS 末项，
@@ -117,21 +129,34 @@ let _frameAvgMs = 16.7; // 滚动平均帧时长（EMA，供自适应流送预�
  * 每 30 帧把各段平均毫秒 dump 到 window.__frameProfile，供审计工件记录帧预算构成。 */
 const PROFILING = params.get('profile') === '1' || AUTOTEST;
 const profAcc: Record<string, number> = {};
+/** 当前帧在主循环内消耗的 CPU 毫秒（供性能探针区分「CPU 瓶颈」与「GPU 瓶颈」） */
+let frameCpuMs = 0;
+(globalThis as Record<string, unknown>).__mcFrameCpuMs = 0;
+/** 每段的最大单帧耗时（30 帧窗口内的峰值）——用来定位「哪一段把帧顶出预算」。 */
+const profMax: Record<string, number> = {};
 let profN = 0;
 function prof(name: string, fn: () => void): void {
   if (!PROFILING) { fn(); return; }
   const t = performance.now();
   fn();
-  profAcc[name] = (profAcc[name] ?? 0) + (performance.now() - t);
+  const dt = performance.now() - t;
+  frameCpuMs += dt;
+  profAcc[name] = (profAcc[name] ?? 0) + dt;
+  if (dt > (profMax[name] ?? 0)) profMax[name] = dt;
 }
 function profFrameEnd(): void {
   if (!PROFILING) return;
   if (++profN >= 30) {
     const avg: Record<string, number> = { frames: profN };
     for (const k in profAcc) avg[k] = Math.round(profAcc[k] / profN * 100) / 100;
+    // 峰值（窗口内最大单帧耗时）：定位帧尖峰来源
+    const peak: Record<string, number> = {};
+    for (const k in profMax) peak[k] = Math.round(profMax[k] * 100) / 100;
+    avg.peak = peak as unknown as number;
     (window as unknown as Record<string, unknown>).__frameProfile = avg;
     profN = 0;
     for (const k in profAcc) profAcc[k] = 0;
+    for (const k in profMax) profMax[k] = 0;
   }
 }
 function animate() {
@@ -147,8 +172,15 @@ function animate() {
   const simulationActive = locked || AUTOTEST || touchPlaying;
   prof('physics', () => {
     acc += dt;
-    if (simulationActive) while (acc >= STEP) { physicsStep(STEP); acc -= STEP; }
-    else acc = 0; // Pause does not accumulate a burst of simulation steps.
+    if (simulationActive) {
+      // 追帧螺旋防护：dt 上限 0.1s + STEP=1/60 意味着一次卡顿后单帧最多补 6 个
+      // 物理步，每步约 26 次 getBlock —— 越补越慢、越慢越补（死亡螺旋）。
+      // 现限制单帧最多 3 步（50ms 物理时间），多余积压直接丢弃：
+      // 允许轻微「时间膨胀」，换来帧率优先（用户口径：受限时优先保证帧率）。
+      let steps = 0;
+      while (acc >= STEP && steps < 3) { physicsStep(STEP); acc -= STEP; steps++; }
+      if (acc > STEP) acc = 0;
+    } else acc = 0; // Pause does not accumulate a burst of simulation steps.
   });
 
   // camera
@@ -418,14 +450,41 @@ function animate() {
   });
 
   prof('render', () => {
+    // 画质自适应：帧时间分布尾部超出垂直同步预算 → 关掉 SMAA（保住帧率）
+    {
+      const frameMs = dt * 1000;
+      if (aaPeriodSamples < 180 && frameMs > 0) {
+        aaPeriodSamples++;
+        if (frameMs < aaDisplayPeriodMs) aaDisplayPeriodMs = frameMs;
+      }
+      aaWindow.push(frameMs);
+      if (aaWindow.length > 120) aaWindow.shift();
+      if (++aaCheckTick >= 60 && aaWindow.length >= 120) {
+        aaCheckTick = 0;
+        const sorted = aaWindow.slice().sort((a, b) => a - b);
+        const p90 = sorted[Math.floor(sorted.length * 0.9)];
+        if (smaaEnabled) {
+          aaIdleChecks = 0;
+          if (p90 > aaDisplayPeriodMs * 1.5) { setSmaa(false); showToast('性能不足：已关闭抗锯齿以保持帧率'); }
+        } else {
+          if (p90 < aaDisplayPeriodMs * 1.02) { if (++aaIdleChecks >= 3) { aaIdleChecks = 0; setSmaa(true); } }
+          else aaIdleChecks = 0;
+        }
+      }
+    }
     // R92：信标光束（additive 圆柱；仅渲染玩家 96 格内的登记信标，避免远景开销）
     if (simulationActive && beaconPlaced.length) {
-      const near = beaconPlaced.filter(b => Math.abs(b.x - player.pos.x) < 96 && Math.abs(b.z - player.pos.z) < 96);
+      // 复用同一个数组（每帧 filter 会新建数组 → 无谓分配）
+      const near = _nearBeacons;
+      near.length = 0;
+      for (const b of beaconPlaced) if (Math.abs(b.x - player.pos.x) < 96 && Math.abs(b.z - player.pos.z) < 96) near.push(b);
       updateBeaconBeams(scene, dt, near);
     }
     const pp = postProcessing.pp;
     if (smaaEnabled && postProcessing.ready && pp) pp.render(); else renderer.render(scene, camera);
   });
+  (globalThis as Record<string, unknown>).__mcFrameCpuMs = frameCpuMs;
+  frameCpuMs = 0;
   profFrameEnd();
 }
 

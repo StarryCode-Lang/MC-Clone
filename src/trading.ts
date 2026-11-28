@@ -15,6 +15,7 @@ import { slots, updateHeld, updateHotbar } from './inventory';
 import { _setMouseL, _setMouseR, releaseGameInput } from './input';
 import { keys } from './player';
 import { markSaveDirty } from './savedata';
+import { closePanelAndResume, closePanelsInGroup, markPanelOpen, registerPanel } from './ui/panels';
 import { iconFor, showToast } from './creative';
 import { playNoise } from './audio';
 import { rollOffers } from './enchants';
@@ -193,10 +194,11 @@ function draw() {
     const locked = t.level > curLevel;
     const pt = pricedAt(i); // 价格浮动后的付出（只影响第一件）
     const label = t.kind === 'buy' ? T('tradeBuy') : T('tradeSell');
-    const bookTxt = t.book ? ` · 附魔 ${t.book.level} 级` : t.outEnch ? ` · 附魔 ${t.outEnch.level} 级` : '';
-    const lvTxt = t.level > 0 ? `【${TRADE_LEVELS[t.level].zh}】` : '';
+    const bookTxt = t.book ? ' · ' + T('tradeEnchLevel').replace('{0}', String(t.book.level))
+      : t.outEnch ? ' · ' + T('tradeEnchLevel').replace('{0}', String(t.outEnch.level)) : '';
+    const lvTxt = t.level > 0 ? `【${levelName(t.level)}】` : '';
     r.text.textContent = locked
-      ? `${lvTxt}${label} · ${stackLabel(t.want)}${bookTxt} · 需${TRADE_LEVELS[t.level].zh}级`
+      ? `${lvTxt}${label} · ${stackLabel(t.want)}${bookTxt} · ${T('tradeNeedLevel').replace('{0}', levelName(t.level))}`
       : `${lvTxt}${label} · ${stackLabel(t.want)}${bookTxt}`;
     const surge = pt.give.count > t.give.count ? ` ↑${pt.give.count - t.give.count}` : '';
     r.cost.textContent = locked ? '—'
@@ -210,15 +212,15 @@ function draw() {
     const profName = curWander ? (lang === 'en' ? 'Wandering Trader' : '流浪商人') : PROFESSION_NAMES[curProfession]; // R14-B
     const em = countItem(slots, IT_EMERALD);
     const xp = villagerXpOf(curSeed);
-    const nextTxt = curWander || curLevel >= TRADE_LEVELS.length - 1 ? '' : ` · 升级还需 ${xpToNextLevel(xp)} XP`;
-    infoEl.textContent = `${T('tradeVillager')}：${profName}${curWander ? '' : ` · ${TRADE_LEVELS[curLevel].zh}（${xp} XP）${nextTxt}`} · 绿宝石 ${em}`;
+    const nextTxt = curWander || curLevel >= TRADE_LEVELS.length - 1 ? '' : ' · ' + T('tradeNextLevelXp').replace('{0}', String(xpToNextLevel(xp)));
+    infoEl.textContent = `${T('tradeVillager')}：${profName}${curWander ? '' : ` · ${levelName(curLevel)}（${xp} XP）${nextTxt}`} · ${T('tradeEmeraldCount').replace('{0}', String(em))}`;
   }
 }
 
 function doTrade(i: number) {
   const t = curTrades[i];
   if (!t) return;
-  if (t.level > curLevel) { showToast(`需要村民达到${TRADE_LEVELS[t.level].zh}级`); return; }
+  if (t.level > curLevel) { showToast(T('tradeVillagerNeedLevel').replace('{0}', levelName(t.level))); return; }
   const left = getUses(i);
   if (left <= 0) { showToast(T('tradeNoItems')); return; }
   const pt = pricedAt(i); // 需求驱动的价格：付出数量按 demand 上浮
@@ -252,8 +254,16 @@ function doTrade(i: number) {
 
 /** 右键村民打开交易面板。seed 由实体按出生锚点推导（见 entities.villagerTradeSeed）。
  *  `prof` 由工作站认领提供（第18波 POI 决定职业）；缺省按 tradeSeed 推导。 */
+/** 村民等级名（中文 / 英文；此前只写死中文，切英文后仍是中文）。 */
+function levelName(i: number): string {
+  const lv = TRADE_LEVELS[i];
+  if (!lv) return '';
+  return lang === 'en' ? lv.en : lv.zh;
+}
+
 export function openTrading(seed: number, wander = false, prof?: Profession | null) {
   if (tradingOpen || !panel) return;
+  closePanelsInGroup('panel', 'tradePanel'); // 同组面板互斥
   syncRestock();
   curSeed = seed | 0;
   curProfession = asProfession(prof) ?? professionOf(curSeed);
@@ -261,6 +271,7 @@ export function openTrading(seed: number, wander = false, prof?: Profession | nu
   curTrades = wander ? pickWanderTrades(curSeed) : pickTrades(curSeed, 4, curProfession); // R14-B 流浪商人走独立交易池
   curWander = wander;
   tradingOpen = true;
+  markPanelOpen('tradePanel');
   panel.classList.add('open');
   releaseGameInput(false);
   _setMouseL(false); _setMouseR(false);
@@ -269,13 +280,18 @@ export function openTrading(seed: number, wander = false, prof?: Profession | nu
   draw();
 }
 
-export function closeTrading() {
+export function closeTrading(backToPause = false) {
   if (!tradingOpen) return;
   tradingOpen = false;
   panel?.classList.remove('open');
   curTrades = [];
   draw();
+  // 此前关闭交易面板不恢复游戏输入（指针锁没了、面板也没了 → 卡住）
+  closePanelAndResume({ backToPause });
 }
+
+/* —— 面板注册表：E / Esc 与触屏「返回游戏」统一关闭 —— */
+registerPanel({ id: 'tradePanel', isOpen: () => tradingOpen, close: () => closeTrading(), group: 'panel' });
 
 /* ============================================================
    测试钩子（autotest / 契约共用）

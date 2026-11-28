@@ -29,6 +29,7 @@ import { maxStackFor } from './blocks';
 import { notifyRedstone } from './redstone';
 import { playNoise } from './audio';
 import type { ItemStack } from './types';
+import { closePanelAndResume, closePanelsInGroup, markPanelOpen, registerPanel } from './ui/panels';
 
 const panel = document.getElementById('crafterPanel') as HTMLElement;
 const gridEl = document.getElementById('crafterGrid') as HTMLElement;
@@ -58,8 +59,11 @@ for (let i = 0; i < 9; i++) {
   cv.width = 48; cv.height = 48;
   cell.appendChild(cv);
   cell.addEventListener('click', () => clickSlot(i));
-  cell.addEventListener('mousedown', (e) => {
-    if (e.button === 2) { e.preventDefault(); rightClickSlot(i); } // 官方：右键取 1
+  // 右键走 contextmenu：此前同时绑 click 与 mousedown(right)，一次右键会执行
+  // 「取 1 个 + 整堆取回」两步。
+  cell.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    rightClickSlot(i); // 官方：右键取 1
   });
   cell.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); clickSlot(i); }
@@ -208,7 +212,9 @@ function stopTicker() {
 /** 打开合成器界面（facing 触发的方块 id 一并记下，写回 9 格后重算红石用）。 */
 export function openCrafter(x: number, y: number, z: number, t: number): void {
   if (open) return; // 不与箱子/工作台等面板叠加：interaction 只在无面板时右键可达
+  closePanelsInGroup('panel', 'crafterPanel'); // 同组面板互斥
   open = true;
+  markPanelOpen('crafterPanel');
   anchor = { x, y, z, t };
   active = ensureCrafter(x, y, z, t);
   ensureIo(); // 延迟创建快捷栏工厂 + 画笔注册（避免模块求值期访问 inventory.slots）
@@ -222,7 +228,7 @@ export function openCrafter(x: number, y: number, z: number, t: number): void {
   ensureTicker();
 }
 /** 关闭界面：**不倒出** 9 格（官方关闭后内容留在合成器里，存档随 crafter.ts 落档）。 */
-export function closeCrafter(): void {
+export function closeCrafter(backToPause = false): void {
   if (!open) return;
   open = false;
   panel.classList.remove('open');
@@ -231,7 +237,11 @@ export function closeCrafter(): void {
   lastSig = '';
   stopTicker();
   updateHotbar(); updateHeld(); markSaveDirty();
+  closePanelAndResume({ backToPause });
 }
+
+/* —— 面板注册表：E / Esc 与触屏「返回游戏」统一关闭 —— */
+registerPanel({ id: 'crafterPanel', isOpen: () => open, close: () => closeCrafter(), group: 'panel' });
 export function isCrafterOpen(): boolean { return open; }
 /** 破坏方块时的定向关闭：仅当界面开在该坐标才关（内容散落仍由 dropCrafterContents 负责）。 */
 export function closeCrafterAt(x: number, y: number, z: number): boolean {
@@ -240,24 +250,14 @@ export function closeCrafterAt(x: number, y: number, z: number): boolean {
   return true;
 }
 
-/* ---- 暂停层压制（不改 input.ts：打开期间把 #overlay 强制隐藏） ---- */
+/* ---- 暂停层压制 ----
+ * input.ts 的面板清单已改为注册表（见 src/ui/panels.ts），本面板登记后
+ * pointerlockchange 会正确隐藏 #overlay，不再需要 setTimeout 补丁；
+ * E / Esc 也由 input.ts 的面板栈统一分发。 */
 function hideOverlay() {
   const ov = document.getElementById('overlay') as HTMLElement | null;
   if (ov) ov.style.display = 'none';
 }
-document.addEventListener('pointerlockchange', () => {
-  if (!open) return;
-  // input.ts 的监听器先按自己的面板表把 overlay 设成 flex（它不认识本面板），
-  // 用宏任务钩回隐藏，保证本界面始终可见。
-  setTimeout(() => { if (open) hideOverlay(); }, 0);
-});
-document.addEventListener('keydown', (e) => {
-  if (!open) return;
-  if (e.code === 'KeyE' || e.code === 'Escape') {
-    e.preventDefault();
-    closeCrafter();
-  }
-});
 
 /* ==== 自动化测试钩子（浏览器 autotest / 契约测试共用点击处理） ==== */
 const snap = (s: ItemStack | null) => (s

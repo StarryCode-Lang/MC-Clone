@@ -21,39 +21,12 @@
  * 替换（同 lapis.ts 的桩清单）；被测对象 = RECIPES 数据 + matchRecipe/consumeGridOnce/
  * countCraftable 纯函数 + UI 状态钩子（fake DOM 下可求值）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'crafting_grid_contracts_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import {
-  RECIPES, matchRecipe, consumeGridOnce, countCraftable,
-  craftTableState, recipeBookState, craftTableUiPut,
-} from '../../src/crafting';
-export { B, RECIPES, matchRecipe, consumeGridOnce, countCraftable, craftTableState, recipeBookState, craftTableUiPut };
-`);
 
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
 
-/* —— UI 桩：crafting.ts 的渲染/输入依赖置空（同 lapis.ts 桩清单）—— */
-const STUB_SOURCE: Record<string, string> = {
+/* —— UI 桩：crafting.ts 的渲染/输入依赖置空（同 lapis.ts 桩清单）—— */const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
     'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
   creative: 'export function showToast() {} export function iconFor() { return null; }',
@@ -77,19 +50,22 @@ const uiStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { crafting_grid_contracts: entryPath },
-  platform: 'node',
-  plugins: [uiStubs as never],
+const M = await bundleContract('crafting_grid', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import {
+  RECIPES, matchRecipe, consumeGridOnce, countCraftable,
+  craftTableState, recipeBookState, craftTableUiPut,
+} from '../../src/crafting';
+export { B, RECIPES, matchRecipe, consumeGridOnce, countCraftable, craftTableState, recipeBookState, craftTableUiPut };
+`,
+  banner: BANNER_DOC,
+  inputName: 'crafting_grid_contracts',
+  entryFile: 'crafting_grid_contracts_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [uiStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'crafting_grid_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const { B, RECIPES, matchRecipe, consumeGridOnce, countCraftable, craftTableState, recipeBookState, craftTableUiPut } = M as {
   B: typeof import('../../src/blocks');
   RECIPES: import('../../src/crafting').Recipe[];
@@ -101,8 +77,7 @@ const { B, RECIPES, matchRecipe, consumeGridOnce, countCraftable, craftTableStat
   craftTableUiPut: typeof import('../../src/crafting')['craftTableUiPut'];
 };
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 type Grid = Array<{ type: number; count: number } | null>;
 const empty = (): Grid => new Array(9).fill(null);
@@ -545,5 +520,4 @@ check(matchRecipe(empty()) === null, 'empty grid matches nothing');
     'craftTableState.result is the live matchRecipe derivation (sticks)');
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, recipes: RECIPES.length, status: 'PASS' }));

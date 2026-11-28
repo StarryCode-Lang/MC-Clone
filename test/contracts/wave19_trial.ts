@@ -1,19 +1,12 @@
 /* 契约：R92 试炼密室（波次 / 宝库 / 第 7 型刷怪笼）—— node test/contracts/wave19_trial.ts
  * 一个自打包 bundle：真实 blocks/noise/spawner_registry/trial_chamber/trial_site + config/world/player/entities/worldgen 桩。 */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_MIN } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-`;
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
 const CONFIG_STUB = `
 export const SEED = 1337, H = 512, lang = 'zh', NETHER_WORLD = false, END_WORLD = false;
 export let dead = false;
@@ -58,8 +51,12 @@ export function trialChamberCenter(rx, rz) { return (rx === 0 && rz === 0) ? { x
 export function trialChamberVaultAt(x, z) { return x === 20 && z === 9; }
 `;
 
-const entryPath = path.join(tmpDir, 'wave19_trial_entry.ts');
-writeFileSync(entryPath, `
+
+
+const stubs: Record<string, string> = { config: CONFIG_STUB, world: WORLD_STUB, player: PLAYER_STUB, entities: ENTITIES_STUB, 'spawner_registry': REGISTRY_STUB, worldgen: WORLDGEN_STUB };
+
+const M = await bundleContract('wave19_trial', {
+  entrySource: `
 import {
   updateTrialSpawners, tryOpenVault, trialSpawnerState, resetTrialChamberRuntime,
   registerTrialDropSink, trialStats, TRIAL_WAVES, TRIAL_WAVE_MOBS, TRIAL_COOLDOWN, TRIAL_RANGE,
@@ -76,33 +73,14 @@ export const T = { updateTrialSpawners, tryOpenVault, trialSpawnerState, resetTr
 export const B = { SPAWNER_IDS, SPAWNER_WITHER, spawnerMobOf, spawnerIdOfMob,
   TRIAL_SPAWNER, TRIAL_SPAWNER_ACTIVE, VAULT, VAULT_OPEN, IT_TRIAL_KEY, IT_EMERALD, AIR };
 export { getBlock, setBlock, worldReset, allBlocks, player, mobs, clearMobs, setSites, trialSpawnerArray };
-`);
-const { rolldown } = await import('rolldown');
-const stubs: Record<string, string> = { config: CONFIG_STUB, world: WORLD_STUB, player: PLAYER_STUB, entities: ENTITIES_STUB, 'spawner_registry': REGISTRY_STUB, worldgen: WORLDGEN_STUB };
-const built = await rolldown({
-  input: { wave19_trial: entryPath }, platform: 'node',
-  plugins: [{
-    name: 'trial-stubs',
-    resolveId(source: string, importer: string | undefined) {
-      if (!importer) return null;
-      const imp = importer.replace(/\\/g, '/');
-      if (!imp.includes('/src/') && !imp.includes('wave19_trial_entry')) return null;
-      const m = /^(?:\.\.\/\.\.\/)?\.?\/?(config|world|player|entities|spawner_registry|worldgen)$/.exec(source.replace(/^\.\//, ''));
-      return m ? 'stub:' + m[1] : null;
-    },
-    load(id: string) { return id.startsWith('stub:') ? stubs[id.slice(5)] : null; },
-  } as never],
+`,
+  banner: BANNER_MIN,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const file = path.join(tmpDir, 'wave19_trial.mjs');
-writeFileSync(file, gen.output[0].code);
-const M = await import(pathToFileURL(file).href) as Record<string, any>;
-try { rmSync(file, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
+  plugins: [{ name: 'trial-stubs', resolveId(source: string, importer: string | undefined) { if (!importer) return null; const imp = importer.replace(/\\/g, '/'); if (!imp.includes('/src/') && !imp.includes('wave19_trial_entry')) return null; const m = /^(?:\.\.\/\.\.\/)?\.?\/?(config|world|player|entities|spawner_registry|worldgen)$/.exec(source.replace(/^\.\//, '')); return m ? 'stub:' + m[1] : null; }, load(id: string) { return id.startsWith('stub:') ? stubs[id.slice(5)] : null; }, } as never],
+}) as Record<string, any>;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+
+const { check, checks } = makeChecker();
 const T = M.T, B = M.B, W = M;
 
 /* ===== 1. 第 7 型刷怪笼 ===== */

@@ -31,6 +31,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ALL_CONTRACTS, CONTRACT_GROUPS } from './contracts_manifest.mjs';
 import { ALL_TESTS, AUTOTEST_SHARDS } from './autotest_manifest.mjs';
 import { computeParityStamp } from '../tools/parity_stamp.mjs';
+import { ensureDistBuilt, claimPort, releasePort, startSharedStaticServer, startViteServer, launchChrome } from './_browser_harness.mjs';
+import { resolveSpawnableBrowser } from './browser_path.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const tmpDir = path.join(root, 'node_modules', '.tmp');
@@ -210,9 +212,17 @@ function makeParityJob() {
   };
 }
 
-/* 浏览器 autotest 与 node 组并行；自身先构建 dist 再起静态服务。
+/* 浏览器 autotest 与 node 组并行；dist 只构建一次，所有分片共用一个静态服务进程。
  * 104 条用例分成 AUTOTEST_SHARDS 个 Chrome 页面并行执行（每页独立世界/端口/临时目录）；
- * 父进程按 autotest_manifest 的 ALL_TESTS 校验并集，确保没有任何用例被漏跑。 */
+ * 父进程按 autotest_manifest 的 ALL_TESTS 校验并集，确保没有任何用例被漏跑。
+ *
+ * 静态服务共享化（改造点）：
+ *   - 改造前每个分片各自 spawn 一个 tools/local_server.mjs，并且都挑到同一个端口
+ *     （pickPort 先探测后监听，两进程之间有竞态），后起的那个拿到 EADDRINUSE 直接崩掉
+ *     —— 冷缓存下 npm run verify 会因此整轮失败。
+ *   - 现在：父进程先构建一次 dist，再独占登记 N 个端口、起**一个**静态服务进程
+ *     （N 个监听端口共用一份 gzip 预压缩缓存），每个分片指向自己的端口。
+ *     端口不同 → origin 不同 → IndexedDB/localStorage 仍然互相隔离（不能合并 origin）。 */
 function makeBrowserJob() {
   return {
     label: '浏览器 autotest（全量测试）',
@@ -230,10 +240,22 @@ function makeBrowserJob() {
         AUTOTEST_NO_VT: process.env.AUTOTEST_NO_VT ?? '1',
         AUTOTEST_CHROME_FLAGS: [process.env.AUTOTEST_CHROME_FLAGS, '--no-sandbox'].filter(Boolean).join(' '),
       };
+      const claims = [];
+      let sharedServer = null;
+      try {
+        ensureDistBuilt(root);
+        for (let i = 0; i < shards; i++) claims.push(await claimPort(8765 + i));
+        sharedServer = await startSharedStaticServer({ root, ports: claims.map((c) => c.port) });
+      } catch (e) {
+        for (const c of claims) releasePort(c);
+        if (sharedServer) killTree(sharedServer.child);
+        return { ok: false, note: `共享静态服务启动失败: ${e && e.message || e}` };
+      }
       const runs = Array.from({ length: shards }, (_, i) => spawnCollected({
         label: `浏览器分片${i + 1}`,
         cmd: process.execPath,
-        args: ['test/run_autotest.mjs', '--shard', String(i), '--shards', String(shards)],
+        args: ['test/run_autotest.mjs', '--shard', String(i), '--shards', String(shards),
+          '--url', `http://localhost:${claims[i].port}`, '--no-serve'],
         timeout: 300000,
         browser: true,
         env: browserEnv,
@@ -262,6 +284,8 @@ function makeBrowserJob() {
           try { fs.writeFileSync(path.join(tmpDir, `verify-fail-browser-shard-${i + 1}.${process.pid}.log`), r.out); } catch { /* 忽略 */ }
         }
       }
+      if (sharedServer) killTree(sharedServer.child);
+      for (const c of claims) releasePort(c);
       return { ok, note: notes.length ? notes.join(' | ') : `${shards} 分片 / ${seen.size} 用例` };
     },
   };
@@ -463,7 +487,15 @@ for (let i = started; i < jobs.length; i++) {
 }
 console.log(`[verify] 主池完成（${((Date.now() - t0Pool) / 1000).toFixed(1)}s）`);
 
-/* —— 深层档：浏览器类串行收尾（GPU 互抢会假失败；quick/contracts-only 跳过）—— */
+/* —— 深层档：浏览器类串行收尾（GPU 互抢会假失败；quick/contracts-only 跳过）——
+ *
+ * 编排改造：改造前 7 个审计步骤各自 spawn 一个 vite dev server + 一个 Chrome（7 次
+ * 冷启动 + 7 份 vite 模块转换缓存）。现在：**1 个 vite dev server + 1 个 Chrome**，
+ * 审计步骤之间**串行**执行标签页（同一 Chrome 实例不并发 —— 多页面共享 GPU/raster
+ * 线程会互抢导致假失败，所以只消除冷启动与 server 重复拉起，不并行化）。
+ * 每个审计脚本仍是一个独立进程、退出码与产物路径不变，只是浏览器/服务由编排层提供
+ * （test/_browser_harness.mjs 的 withBrowser 支持外部 server/Chrome → 在其中开新标签页）。
+ */
 if (isFull && !quick && !contractsOnly) {
   const fullSteps = [
     ['渲染冒烟（wasm+auto 后端，全断言）', ['test/render_audit.mjs', '--backends=wasm,auto']],
@@ -474,10 +506,37 @@ if (isFull && !quick && !contractsOnly) {
     ['触屏审计', ['test/touch_audit.mjs']],
     ['模式按钮响应式审计', ['test/mode_button_layout_audit.mjs']],
   ];
+  let auditServer = null;
+  let auditBrowser = null;
+  let auditEnv = {};
+  try {
+    const portClaim = await claimPort(8767);
+    const debugClaim = await claimPort(9447);
+    auditServer = await startViteServer({ root, port: portClaim.port });
+    auditBrowser = await launchChrome({
+      chrome: await resolveSpawnableBrowser(),
+      profile: path.join(tmpDir, 'audit-suite-' + Date.now()),
+      debugPort: debugClaim.port,
+    });
+    auditEnv = {
+      MCC_AUDIT_SERVER_PORT: String(portClaim.port),
+    };
+    // 默认「1 个 Chrome + 多标签页」；MCC_AUDIT_SEPARATE_CHROME=1 回退为
+    // 「保留独立 Chrome，但复用同一个 vite dev server」（共享 Chrome 若出现 GPU 互抢
+    // 导致的假失败时使用；两者都只消除冷启动与 server 重复拉起，审计步骤仍串行）。
+    if (process.env.MCC_AUDIT_SEPARATE_CHROME !== '1') {
+      auditEnv.MCC_AUDIT_DEBUG_PORT = String(debugClaim.port);
+    }
+  } catch (e) {
+    console.log(`FAIL 深层审计编排 (0.0s) ${e && e.message || e}`);
+    failed++;
+  }
   for (const [label, args] of fullSteps) {
     if (failed) break; // 短路：主池已失败则不再消耗深层审计
-    await runSpawnJob({ label, cmd: process.execPath, args, timeout: 300000 });
+    await runSpawnJob({ label, cmd: process.execPath, args, timeout: 300000, env: auditEnv });
   }
+  if (auditBrowser) killTree(auditBrowser.child);
+  if (auditServer) killTree(auditServer.child);
 }
 
 const total = ((Date.now() - t0All) / 1000).toFixed(1);

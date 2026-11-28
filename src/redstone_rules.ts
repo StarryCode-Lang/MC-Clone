@@ -47,16 +47,28 @@ import {
  *  QC 只作用于元件接收侧（不传线）——红线语义：QC 供能的活塞不会反过来激活该线。
  *  R75+R76 契约确认：r75_r76.ts 经 blockPowered 行为级锁定（指向覆盖正下格 → 供能、不指向 / 同层常规路径 → 不走 QC）。 */
 const WIRE_CONNECTABLE = (t: number): boolean => isRedstonePart(t) || t === RS_TORCH;
-export function wireDirections(get: RsGet, x: number, y: number, z: number): Set<number> {
-  const dirs = new Set<number>();
-  let any = false;
-  // NEIGHBORS 的水平位 = 索引 0(+x) 1(-x) 4(+z) 5(-z)
-  for (const i of [0, 1, 4, 5]) {
+/** 水平方向的位掩码（NEIGHBORS 索引 0(+x) 1(-x) 4(+z) 5(-z) → 位 0..3）。
+ *  热路径用位掩码代替每次 new Set()（红石密集场景每帧可调用数千次）。 */
+const WIRE_DIR_BITS = [1, 2, 8, 16] as const;
+const WIRE_DIR_IDX = [0, 1, 4, 5] as const;
+
+/** 线指向的位掩码版本（内部热路径用；对外的 Set 版由它派生）。 */
+function wireDirectionsMask(get: RsGet, x: number, y: number, z: number): number {
+  let mask = 0, any = false;
+  for (let b = 0; b < 4; b++) {
+    const i = WIRE_DIR_IDX[b]!;
     const [dx, , dz] = NEIGHBORS[i];
     const nt = get(x + dx, y, z + dz);
-    if (isRedstoneWire(nt) || WIRE_CONNECTABLE(nt)) { dirs.add(i); any = true; }
+    if (isRedstoneWire(nt) || WIRE_CONNECTABLE(nt)) { mask |= WIRE_DIR_BITS[b]!; any = true; }
   }
-  if (!any) for (const i of [0, 1, 4, 5]) dirs.add(i);
+  if (!any) for (let b = 0; b < 4; b++) mask |= WIRE_DIR_BITS[b]!;
+  return mask;
+}
+
+export function wireDirections(get: RsGet, x: number, y: number, z: number): Set<number> {
+  const mask = wireDirectionsMask(get, x, y, z);
+  const dirs = new Set<number>();
+  for (let b = 0; b < 4; b++) if (mask & WIRE_DIR_BITS[b]!) dirs.add(WIRE_DIR_IDX[b]!);
   return dirs;
 }
 export function qcPoweredByWire(get: RsGet, power: ReadonlyMap<number, number>, x: number, y: number, z: number): boolean {
@@ -69,11 +81,12 @@ export function qcPoweredByWire(get: RsGet, power: ReadonlyMap<number, number>, 
     const lk = rsKey(lx, y - 1, lz);
     if (lk < 0 || (power.get(lk) || 0) <= 0) continue;
     // 线指向 P 正下格的方向 = 从线格看向 P 正下格
-    const dirs = wireDirections(get, lx, y - 1, lz);
+    const dirs = wireDirectionsMask(get, lx, y - 1, lz);
     // 方向归一：NEIGHBORS 中找到 (P.x-1 的格) 与线格的差
-    for (const j of [0, 1, 4, 5]) {
+    for (let b = 0; b < 4; b++) {
+      const j = WIRE_DIR_IDX[b]!;
       const [jdx, , jdz] = NEIGHBORS[j];
-      if (lx + jdx === x && lz + jdz === z && dirs.has(j)) return true;
+      if (lx + jdx === x && lz + jdz === z && (dirs & WIRE_DIR_BITS[b]!)) return true;
     }
   }
   return false;
@@ -116,9 +129,10 @@ export function collectNetwork(get: RsGet, sx: number, sy: number, sz: number, l
   if (!isRedstonePart(start)) return [];
   const seen = new Set<number>();
   const out: RsCell[] = [];
-  const stack: number[][] = [[sx, sy, sz]];
+  // 扁平栈（x,y,z 三元一组）：原先每格 push 6 个数组 → 红石密集场景每帧上万短命对象（GC 停顿来源）
+  const stack: number[] = [sx, sy, sz];
   while (stack.length && out.length < limit) {
-    const [x, y, z] = stack.pop()!;
+    const z = stack.pop()!, y = stack.pop()!, x = stack.pop()!;
     const k = rsKey(x, y, z);
     if (k < 0 || seen.has(k)) continue;
     seen.add(k);
@@ -126,11 +140,11 @@ export function collectNetwork(get: RsGet, sx: number, sy: number, sz: number, l
     if (!isRedstonePart(t)) continue;
     out.push({ x, y, z, t, k });
     // 直接相邻
-    stack.push([x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1]);
+    stack.push(x + 1, y, z, x - 1, y, z, x, y + 1, z, x, y - 1, z, x, y, z + 1, x, y, z - 1);
     // 支撑方块关联：本格的邻居若是某火把的依附方块（站立式在上方 / 墙面在侧面）→ 纳入该火把
     for (const [dx, dy, dz] of NEIGHBORS) {
       const bx = x + dx, by = y + dy, bz = z + dz;
-      if (isRedstoneTorch(get(bx, by + 1, bz))) stack.push([bx, by + 1, bz]);
+      if (isRedstoneTorch(get(bx, by + 1, bz))) stack.push(bx, by + 1, bz);
       // 第13波：邻居是方块时，检查贴附其四个侧面的墙面红石火把
       if (get(bx, by, bz) > 0) {
         for (let face = 2; face <= 5; face++) {
@@ -138,7 +152,7 @@ export function collectNetwork(get: RsGet, sx: number, sy: number, sz: number, l
           // face 方向 = 火把格 → 支撑方块；支撑 = 邻居格 → 火把 = 支撑 − face 方向
           const tx = bx - fx, tz = bz - fz;
           const wt = get(tx, by, tz);
-          if (isRsTorchWall(wt) && rsTorchWallFace(wt) === attachFaceForDir(fx, 0, fz)) stack.push([tx, by, tz]);
+          if (isRsTorchWall(wt) && rsTorchWallFace(wt) === attachFaceForDir(fx, 0, fz)) stack.push(tx, by, tz);
         }
       }
     }
@@ -147,7 +161,7 @@ export function collectNetwork(get: RsGet, sx: number, sy: number, sz: number, l
       const [tx, ty, tz] = torchSupportOf(t, x, y, z);
       for (const [dx, dy, dz] of NEIGHBORS) {
         const bx = tx + dx, by = ty + dy, bz = tz + dz;
-        if (isRedstonePart(get(bx, by, bz))) stack.push([bx, by, bz]);
+        if (isRedstonePart(get(bx, by, bz))) stack.push(bx, by, bz);
       }
     }
     // R41 官方强充能桥接（/w/Redstone_Block 等）：强充能块（电源邻接的不透明方块）是网络枢纽——
@@ -166,7 +180,7 @@ export function collectNetwork(get: RsGet, sx: number, sy: number, sz: number, l
         if (!bridged) continue;
         for (const [ex, ey, ez] of NEIGHBORS) {
           const ex2 = bx + ex, ey2 = by + ey, ez2 = bz + ez;
-          if (isRedstonePart(get(ex2, ey2, ez2))) stack.push([ex2, ey2, ez2]);
+          if (isRedstonePart(get(ex2, ey2, ez2))) stack.push(ex2, ey2, ez2);
         }
       }
     }

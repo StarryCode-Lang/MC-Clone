@@ -12,28 +12,15 @@
  *   8. 玩家着火余燃（fire_registry：站入 8s、离火继续掉血、入水熄灭、灵魂火 2 点）。
  *   9. 源码接线抽查（interaction 打火石/营火/雨中钓鱼/攻击/挖掘；survival 接触/窒息；player 气泡柱/疲劳）。
  */
-
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_DOC_4 } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.document = { getElementById: () => null, createElement: () => ({ getContext: () => null }), addEventListener() {} };
-`;
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 async function bundle(name: string, entrySource: string, stubs: Record<string, string>, importerRe: RegExp) {
-  const entryPath = path.join(tmpDir, name + '_entry.ts');
-  writeFileSync(entryPath, entrySource);
-  const stubPlugin = {
+const stubPlugin = {
     name: name + '-stubs',
     resolveId(source: string, importer: string | undefined) {
       if (!importer) return null;
@@ -44,22 +31,10 @@ async function bundle(name: string, entrySource: string, stubs: Record<string, s
     },
     load(id: string) { return id.startsWith('stub:') ? stubs[id.slice(5)] : null; },
   };
-  const { rolldown } = await import('rolldown');
-  const built = await rolldown({
-    input: { [name]: entryPath }, platform: 'node', plugins: [stubPlugin as never],
-    transform: { typescript: { onlyRemoveTypeImports: true } },
-  });
-  const gen = await built.generate({ format: 'esm', banner: BANNER });
-  await built.close();
-  const bundlePath = path.join(tmpDir, name + '.mjs');
-  writeFileSync(bundlePath, gen.output[0].code);
-  const mod = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-  try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
-  return mod;
+  return bundleContract(name, { entrySource: entrySource, banner: BANNER_DOC_4, entryFile: name + '_entry', plugins: [stubPlugin as never] });
 }
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 /* ==================== Bundle A：注册表 + 纯规则（blocks/blocktables 真实） ==================== */
 const A = await bundle('wave17_rules', `

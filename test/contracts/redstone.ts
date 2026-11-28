@@ -15,39 +15,23 @@
  * rolldown 打包为单文件 ESM 再 import。被测模块 redstone_rules.ts 是零 world 依赖的纯规则层
  * （只依赖 blocks → blocktables），因此不需要渲染/输入桩，只需浏览器全局 shim。
  */
+import { bundleContract, makeChecker, BANNER_MIN } from '../contracts_harness.ts';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'redstone_contracts_entry.ts');
-writeFileSync(entryPath, `
+const R = await bundleContract('redstone', {
+  entrySource: `
 export * from '../../src/redstone_rules';
 export * from '../../src/tripwire_rules';
 export * from '../../src/rail_rules';
 export { BLOCKS, REDSTONE_BLOCK, IT_REPEATER, IT_COMPARATOR, IT_REDSTONE } from '../../src/blocks';
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-`;
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({ input: { redstone_contracts: entryPath }, platform: 'node' });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'redstone_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const R = await import(pathToFileURL(bundlePath).href) as typeof import('../../src/redstone_rules') & {
+`,
+  banner: BANNER_MIN,
+  inputName: 'redstone_contracts',
+  entryFile: 'redstone_contracts_entry',
+}) as typeof import('../../src/redstone_rules') & {
   default?: unknown;
 };
+
 
 /* —— 方块 ID（与 src/blocktables.ts 对齐；直接读权威表，避免硬拷贝漂移）—— */
 const bt = await import('../../src/blocktables.ts') as Record<string, number>;
@@ -66,8 +50,7 @@ if (bt) {
   assert.equal(bt.BUTTON_WOOD, ID.BUTTON_W);
   assert.equal(bt.BUTTON_WOOD_ON, ID.BUTTON_W_ON);
 }
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 /** 桩世界：坐标 → 方块（缺省空气）。 */
 function makeWorld() {
@@ -605,5 +588,4 @@ check(R.NEIGHBORS.length === 6, '6-neighbour propagation');
     'R41 探测器 ext 顶面高度表 = 3/8');
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

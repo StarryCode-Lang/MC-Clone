@@ -12,7 +12,7 @@ import { T } from './config';
 import { BOOKSHELF, CHEST, COBBLE, IT_SALMON, IT_SALMON_COOKED, COPPER_ORE, CRAFTING_TABLE, GLASS, GOLD_ORE, IRON_ORE, furnaceFrontDir, IT_BEEF_RAW, IT_BOW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_CROSSBOW, IT_GOLD_INGOT, IT_HOE_W, IT_IRON_INGOT, IT_PICK_W, IT_PORK_RAW, IT_PORKCHOP, IT_RABBIT_COOKED, IT_RABBIT_RAW, IT_ROD, IT_SHOVEL_W, IT_SWORD_W, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE, IT_POTATO, IT_BAKED_POTATO, IT_MUTTON_RAW, IT_MUTTON_COOKED, IT_CHICKEN_RAW, IT_CHICKEN_COOKED, furnaceLitOf, furnaceUnlitOf, isFurnace, isLitFurnace, isSmoker, isBlastFurnace, COBBLED_DEEPSLATE, DEEPSLATE, RED_SANDSTONE, SMOOTH_RED_SANDSTONE, SPONGE, WET_SPONGE, IT_KELP, IT_DRIED_KELP, DRIED_KELP_BLOCK, IT_BAMBOO, BAMBOO_BLOCK, SCAFFOLDING } from './blocks'; // R85 海带/竹/干海带块
 import { chunks, ckey, getBlock, setBlock } from './world';
 import { slots, updateHeld, updateHotbar } from './inventory';
-import { iconFor } from './creative';
+import { iconFor, showToast } from './creative';
 import { keys, player } from './player';
 import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { markSaveDirty, serializeFurnaces, deserializeFurnaces } from './savedata';
@@ -22,6 +22,7 @@ import { drawStack, makeCell, mergeInto } from './chest';
 import type { FurnaceSave, ItemStack } from './types';
 import { transferStack } from './stack_ops';
 import { addXp, smeltXp } from './experience';
+import { closePanelAndResume, closePanelsInGroup, getSharedStackCursor, markPanelOpen, registerPanel, setPanelOpen } from './ui/panels';
 
 
 /* ============================================================
@@ -217,10 +218,9 @@ globalThis.__furnaceRestorer = restoreFurnaces;
 ============================================================ */
 const panel = document.createElement('div');
 panel.id = 'furnacePanel';
-panel.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;flex-direction:column;align-items:center;gap:10px;padding:16px 20px;background:rgba(16,18,26,0.93);border:2px solid #565a6e;border-radius:8px;pointer-events:auto;z-index:21;max-height:86vh;overflow:auto;';
+panel.className = 'uiPanel'; // 统一面板外观（index.html 的 .uiPanel token）
 const titleEl = document.createElement('div');
-titleEl.className = 'invTitle';
-titleEl.style.cssText = 'color:#fff;font-size:15px;font-weight:700;letter-spacing:3px;';
+titleEl.className = 'invTitle uiTitle';
 panel.appendChild(titleEl);
 
 const smeltRow = document.createElement('div');
@@ -241,19 +241,17 @@ flameCv.style.cssText = 'width:28px;height:28px;image-rendering:pixelated;';
 fuelRow.appendChild(flameCv);
 const fuelCell = makeCell(fuelRow);   // 燃料格
 const invRowEl = document.createElement('div');
+invRowEl.id = 'furnaceInvRow'; // 语义类/id：触屏窄屏样式不再靠属性子串匹配内联样式
+invRowEl.className = 'uiGrid9';
 invRowEl.style.cssText = 'display:grid;grid-template-columns:repeat(9,54px);gap:4px;margin-top:4px;';
 panel.appendChild(invRowEl);
 const hintEl = document.createElement('div');
-hintEl.className = 'invHint';
-hintEl.style.cssText = 'color:#9a9aa8;font-size:12px;';
+hintEl.className = 'invHint uiHint';
 panel.appendChild(hintEl);
 document.body.appendChild(panel);
 
-/* —— 鼠标手持堆光标（与箱子界面同款）—— */
-const cursorCv = document.createElement('canvas');
-cursorCv.width = 40; cursorCv.height = 40;
-cursorCv.style.cssText = 'position:fixed;width:40px;height:40px;pointer-events:none;z-index:60;image-rendering:pixelated;display:none;';
-document.body.appendChild(cursorCv);
+/* —— 鼠标手持堆光标（全局唯一，与箱子界面共用）—— */
+const cursorCv = getSharedStackCursor();
 
 export let furnaceOpen = false;
 let curFurnace: ReturnType<typeof getFurnace> | null = null; // 当前打开熔炉的状态对象
@@ -349,7 +347,7 @@ function outputClick(st: FurnaceSave) {
     const move = Math.min(64 - cursorStack.count, st.o.count);
     cursorStack.count += move; st.o.count -= move;
     if (st.o.count <= 0) st.o = null;
-  } else return;
+  } else { showToast('手持物品与产物不同，无法取出'); return; }
   // 取出产物才结算熔炼经验（官方：必须手动从界面取出；本项目没有漏斗，因此等价）
   const taken = before - (st.o ? st.o.count : 0);
   if (taken > 0 && st.xp) {
@@ -367,7 +365,7 @@ function quickMoveHotbar(i: number) {
   const s = slots[i];
   if (!s || !curFurnace) return;
   const dst = SMELTS.has(s.type) ? 'i' : FUELS.has(s.type) ? 'f' : null;
-  if (!dst) return;
+  if (!dst) { showToast('只有可熔物或燃料能放入熔炉'); return; }
   const t = curFurnace[dst];
   if (!t) { curFurnace[dst] = s; slots[i] = null; }
   else if (t.type === s.type) { const rest = mergeInto(t, s); slots[i] = rest; }
@@ -417,12 +415,14 @@ for (let i = 0; i < 9; i++) {
 /* —— 打开 / 关闭（与箱子面板同流程）—— */
 export function openFurnace(x: number, y: number, z: number) {
   if (furnaceOpen) return;
+  closePanelsInGroup('panel', 'furnacePanel'); // 同组面板互斥
   curFurnace = getFurnace(x, y, z);
   furnaceOpen = true;
   globalThis.__furnaceOpen = true;
   titleEl.textContent = T(isBlastFurnace(getBlock(x, y, z)) ? 'blastFurnaceTitle' : 'furnaceTitle');
   hintEl.textContent = T(isBlastFurnace(getBlock(x, y, z)) ? 'blastFurnaceHint' : 'furnaceHint');
-  panel.style.display = 'flex';
+  setPanelOpen(panel, true);
+  markPanelOpen('furnacePanel');
   releaseGameInput(false);
   _setMouseR(false); _setMouseL(false);
   for (const k in keys) keys[k] = false;
@@ -445,18 +445,11 @@ export function closeFurnace(backToPause = false) {
     cursorStack = null;
   }
   curFurnace = null;
-  panel.style.display = 'none';
+  setPanelOpen(panel, false);
   drawCursor();
   markSaveDirty();
-  if (backToPause) {
-    const ov = document.getElementById('overlay');
-    if (ov) ov.style.display = 'flex';
-  } else lockPointer();
+  closePanelAndResume({ backToPause });
 }
-/* —— E / Esc 关闭（input.ts 不感知熔炉面板，这里自行监听）—— */
-document.addEventListener('keydown', (e) => {
-  if (!furnaceOpen) return;
-  const code = e.code;
-  if (code === 'KeyE' || code === 'Escape') { e.preventDefault(); closeFurnace(); }
-  else if (/^Digit[1-9]$/.test(code)) { /* 交由全局快捷栏切换处理 */ }
-});
+
+/* —— 面板注册表：统一「当前开着哪些面板」的唯一真源 —— */
+registerPanel({ id: 'furnacePanel', isOpen: () => furnaceOpen, close: () => closeFurnace(), group: 'panel' });

@@ -29,46 +29,12 @@
  * 全走真实代码。interaction.ts 不在打包范围——种植/骨粉/右键采集接线由浏览器 autotest 覆盖，
  * 契约对拍 crops 层的同名接口（harvestSweetBerries/bonemealBerryBush）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'r67_r68_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import * as BT from '../../src/blocktables';
-import {
-  resetCrops, forceCropGrowth, notifyCrops, bonemealAdvance,
-  bonemealBerryBush, harvestSweetBerries, berryStageOf,
-  pendingCactusBreaks, forceCactusBreaks,
-} from '../../src/crops';
-import { blockGeoFor, resetRedstoneExtRuntime } from '../../src/redstone_ext';
-import { setBlock as stubSetBlock, getBlock as stubGetBlock } from '../../src/world';
-export { B, BT, resetCrops, forceCropGrowth, notifyCrops, bonemealAdvance,
-  bonemealBerryBush, harvestSweetBerries, berryStageOf,
-  pendingCactusBreaks, forceCactusBreaks, blockGeoFor, resetRedstoneExtRuntime, stubSetBlock, stubGetBlock };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 
 /* —— 桩：crops.ts 与 redstone_ext.ts 的重依赖（world 桩双服务）——
  *  world 桩复刻真实 world.setBlock 的两行语义（同 r54_r55.ts）：t===AIR 时上方植物依附递归 +
  *  末尾 __cropsNotify 晚绑定；ext 方块（>255）同样按 Map 体素存取（真实 world 的旁表细节
- *  不在本契约范围——notifyCrops 靠该晚绑定收到 ext 方块写入）。 */
-const STUB_SOURCE: Record<string, string> = {
+ *  不在本契约范围——notifyCrops 靠该晚绑定收到 ext 方块写入）。 */const STUB_SOURCE: Record<string, string> = {
   dripleaf: 'export function updateDripleaf() {} export function resetDripleafRuntime() {}',
   world: `
 const store = new Map();
@@ -117,20 +83,26 @@ const stubPlugin = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { r67_r68: entryPath },
-  platform: 'node',
-  plugins: [stubPlugin as never],
+const M = await bundleContract('r67_r68', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import * as BT from '../../src/blocktables';
+import {
+  resetCrops, forceCropGrowth, notifyCrops, bonemealAdvance,
+  bonemealBerryBush, harvestSweetBerries, berryStageOf,
+  pendingCactusBreaks, forceCactusBreaks,
+} from '../../src/crops';
+import { blockGeoFor, resetRedstoneExtRuntime } from '../../src/redstone_ext';
+import { setBlock as stubSetBlock, getBlock as stubGetBlock } from '../../src/world';
+export { B, BT, resetCrops, forceCropGrowth, notifyCrops, bonemealAdvance,
+  bonemealBerryBush, harvestSweetBerries, berryStageOf,
+  pendingCactusBreaks, forceCactusBreaks, blockGeoFor, resetRedstoneExtRuntime, stubSetBlock, stubGetBlock };
+`,
+  banner: BANNER_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'r67_r68.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
+  plugins: [stubPlugin as never],
+}) as Record<string, any>;
 
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
 
 const {
   B, BT, resetCrops, forceCropGrowth, notifyCrops, bonemealAdvance,
@@ -140,8 +112,7 @@ const {
 (globalThis as Record<string, unknown>).__cropsNotify = notifyCrops;
 (globalThis as Record<string, unknown>).__isPlant = B.isPlant;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 function drops(): Array<{ x: number; y: number; z: number; type: number }> {
   return ((globalThis as Record<string, unknown>).__drops as Array<{ x: number; y: number; z: number; type: number }>) ?? [];
 }

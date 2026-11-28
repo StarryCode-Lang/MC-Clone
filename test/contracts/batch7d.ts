@@ -9,46 +9,19 @@
  *
  * 运行方式说明（自打包）：worldgen 纯函数链；config 走真实模块（BANNER shim）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, BANNER_PERF_DOC } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batch7d_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('batch7d', {
+  entrySource: `
 import { dungeonCenter, dungeonNear, locateStructure, genChunkData, setWorldGenContext } from '../../src/worldgen';
 import { WORLDGEN_VERSION, SEED } from '../../src/config';
 import { ACHIEVEMENTS } from '../../src/achievements';
 export { dungeonCenter, dungeonNear, locateStructure, genChunkData, setWorldGenContext, WORLDGEN_VERSION, SEED, ACHIEVEMENTS };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-globalThis.performance = globalThis.performance ?? { now: () => 0 };
-`;
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batch7d_contracts: entryPath },
-  platform: 'node',
+`,
+  banner: BANNER_PERF_DOC,
+  inputName: 'batch7d_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batch7d_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-
-const M = await import(pathToFileURL(bundlePath).href) as {
+}) as {
   dungeonCenter: (rx: number, rz: number) => { x: number; z: number; y: number } | null;
   dungeonNear: (x: number, z: number) => { x: number; z: number; y: number } | null;
   locateStructure: (kind: 'village' | 'igloo' | 'outpost' | 'wreck' | 'dungeon', x: number, z: number, radius: number) => [number, number] | null;
@@ -58,6 +31,7 @@ const M = await import(pathToFileURL(bundlePath).href) as {
   SEED: number;
   ACHIEVEMENTS: ReadonlyArray<{ id: string }>;
 };
+
 
 let n = 0;
 const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };

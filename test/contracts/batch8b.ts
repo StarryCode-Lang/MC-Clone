@@ -9,38 +9,7 @@
  *
  * 运行方式说明（自打包）：commands 链经 batch8a 同款宽桩（world/entities/lighting/…剪断）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batch8b_entry.ts');
-writeFileSync(entryPath, `
-import { resolveSelector, executeCommand, findBlockIdByName } from '../../src/commands';
-import * as B from '../../src/blocks';
-import { gameRules } from '../../src/config';
-const player = (globalThis as Record<string, unknown>).__stubPlayer as { pos: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void }; vel: { set: () => void } };
-export { resolveSelector, executeCommand, findBlockIdByName, player, gameRules, B };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const ctx2d = new Proxy({}, {
-  get: (t, p) => (p === 'measureText' ? () => ({ width: 0 }) : () => {}),
-  set: () => true,
-});
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => ctx2d, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null, body: { appendChild() {} } };
-globalThis.performance = globalThis.performance ?? { now: () => 0 };
-`;
+import { bundleContract, BANNER_PROXY_BODY_PERF_DOC_2 } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
@@ -77,24 +46,25 @@ const stubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batch8b_contracts: entryPath },
-  platform: 'node',
-  plugins: [stubs as never],
+const M = await bundleContract('batch8b', {
+  entrySource: `
+import { resolveSelector, executeCommand, findBlockIdByName } from '../../src/commands';
+import * as B from '../../src/blocks';
+import { gameRules } from '../../src/config';
+const player = (globalThis as Record<string, unknown>).__stubPlayer as { pos: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void }; vel: { set: () => void } };
+export { resolveSelector, executeCommand, findBlockIdByName, player, gameRules, B };
+`,
+  banner: BANNER_PROXY_BODY_PERF_DOC_2,
+  inputName: 'batch8b_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batch8b_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-
-const M = await import(pathToFileURL(bundlePath).href) as {
+  plugins: [stubs as never],
+}) as {
   resolveSelector: (token: string | undefined) => 'self' | 'entities' | null;
   executeCommand: (line: string) => { ok: boolean; msg: string };
   player: { pos: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void }; vel: { set: () => void } };
   gameRules: Record<string, unknown>;
 };
+
 
 let n = 0;
 const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };

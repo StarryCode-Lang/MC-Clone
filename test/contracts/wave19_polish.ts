@@ -19,44 +19,18 @@
  *      8. 0.4s 节拍：同一漏斗连续两 tick 只搬 1 件（冷却未到不搬）
  *      9. 源码守卫：hopper.ts 用 furnace 导出的 isFuel/isSmeltable，不自建燃料表
  */
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_PERF_DOC_2 } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /* —— 通用 banner（r65_r66 同款）：DOM/location 桩 + createElement 记录 ——
  * fakeCtx 覆盖 2d 常用方法（fx.ts 模块级 flameTex IIFE 会真画布绘制，no-op 化保模块可加载） */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.requestAnimationFrame = () => 0;
-const fakeGradient = () => ({ addColorStop() {} });
-const fakeCtx = {
-  fillStyle: '', strokeStyle: '', globalAlpha: 1, font: '', textAlign: '', textBaseline: '',
-  drawImage() {}, clearRect() {}, fillRect() {}, strokeRect() {}, fillText() {}, strokeText() {},
-  beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, quadraticCurveTo() {}, arc() {}, ellipse() {}, rect() {}, fill() {}, stroke() {}, clip() {},
-  save() {}, restore() {}, translate() {}, rotate() {}, scale() {}, setTransform() {}, setLineDash() {},
-  createRadialGradient: fakeGradient, createLinearGradient: fakeGradient, createPattern() { return null; },
-  getImageData() { return { data: new Uint8ClampedArray(4) }; }, putImageData() {},
-};
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => fakeCtx, width: 0, height: 0, textContent: '', title: '', parentNode: null });
-const __created = [];
-globalThis.__created = __created;
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => { const el = fakeEl(); __created.push(el); return el; }, addEventListener() {}, pointerLockElement: null, body: { appendChild() {} } };
-globalThis.performance = globalThis.performance ?? { now: () => Date.now() };
-`;
 
 async function bundle(name: string, entrySource: string, stubs: Record<string, string>, stubMatch: RegExp) {
-  const entryPath = path.join(tmpDir, name + '_entry.ts');
-  writeFileSync(entryPath, entrySource);
-  const leafStubs = {
+const leafStubs = {
     name: name + '-leaf-stubs',
     resolveId(source: string, importer: string | undefined) {
       if (!importer) return null;
@@ -69,32 +43,10 @@ async function bundle(name: string, entrySource: string, stubs: Record<string, s
       return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
     },
   };
-  const { rolldown } = await import('rolldown');
-  const built = await rolldown({
-    input: { [name]: entryPath },
-    platform: 'node',
-    plugins: [leafStubs as never],
-    transform: { typescript: { onlyRemoveTypeImports: true } },
-  });
-  const gen = await built.generate({ format: 'esm', banner: BANNER });
-  await built.close();
-  const outDir = path.join(tmpDir, name + '_out');
-  mkdirSync(outDir, { recursive: true });
-  const entryChunk = gen.output.find(c => c.isEntry) ?? gen.output[0];
-  for (const c of gen.output) {
-    if (c === entryChunk) continue;
-    writeFileSync(path.join(outDir, c.fileName), c.code);
-  }
-  const bundlePath = path.join(outDir, name + '.mjs');
-  writeFileSync(bundlePath, entryChunk.code);
-  const M = await import(pathToFileURL(bundlePath).href) as Record<string, unknown>;
-  try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
-  try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete */ }
-  return M;
+  return bundleContract(name, { entrySource: entrySource, banner: BANNER_RAF_CTX_BODY_PERF_DOC_2, entryFile: name + '_entry', plugins: [leafStubs as never] });
 }
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 const approx = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) < eps;
 
 /* ==================== Bundle A：sndBrewDone / sndBeaconActivate（fake AC 捕获） ==================== */

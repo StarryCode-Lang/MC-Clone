@@ -24,18 +24,10 @@
  * 打包为单文件 ESM 再 import。被测层 = redstone_rules.ts 纯规则 + blocktables/blocks 注册表
  * （零 world 依赖），只需浏览器全局 shim。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, makeChecker, BANNER_MIN } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'redstone7_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('redstone7', {
+  entrySource: `
 export * from '../../src/redstone_rules';
 export {
   BLOCKS, ITEMS, EXT_SOLID, SOLID,
@@ -48,25 +40,12 @@ export {
   isRedstoneDetail, isRedstonePart, OBSERVER, OBSERVER_ON, NETHERRACK, STONE, AIR, RS_WIRE,
 } from '../../src/blocks';
 export { ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
-`);
+`,
+  banner: BANNER_MIN,
+}) as Record<string, any>;
 
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-`;
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({ input: { redstone7: entryPath }, platform: 'node' });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'redstone7.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
-
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 const {
   BLOCKS, ITEMS, EXT_SOLID, SOLID,
   LEVER, LEVER_ON, BUTTON_WOOD, BUTTON_WOOD_ON, BUTTON_STONE, BUTTON_STONE_ON,

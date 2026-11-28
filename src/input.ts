@@ -27,6 +27,8 @@ import { markSaveDirty } from './savedata';
 import { OBSIDIAN_PORTAL_FRAME, END_PORTAL_FRAME, SOUL_SAND, SOUL_SOIL, SOUL_FIRE } from './blocks';
 import { ignitePortal, activateEndPortal } from './redstone_ext';
 import { getBlock, setBlock } from './world';
+import { isAnyPanelOpen, registerPanel, setResumeHooks, topHotkeyPanel } from './ui/panels';
+import { toggleGameMode } from './mode_button';
 
 
 /* ============================================================
@@ -79,8 +81,29 @@ export function lockPointer() {
   enterGameInput();
   requestNativePointerLock();
 }
+
+/* ============================================================
+   面板注册表接线
+   —— 本文件管不到的模块（合成台 / 铁砧 / 砂轮 / 地图）在此登记；
+      箱子 / 熔炉 / 酿造台 / 附魔 / 锻造 / 交易 / 创造库 / 合成器 / 切石机 /
+      信标 / 成就 / 统计 由各自模块登记自己（见 src/ui/panels.ts）。
+============================================================ */
+registerPanel({ id: 'craftPanel', isOpen: () => isCraftOpen, close: () => closeCrafting(), group: 'station' });
+registerPanel({ id: 'anvilPanel', isOpen: () => anvilOpen, close: () => closeAnvil(), group: 'station' });
+registerPanel({ id: 'grindstonePanel', isOpen: () => grindstoneOpen, close: () => closeGrindstone(), group: 'station' });
+// 地图有自己的 Tab / P 键语义，不参与 E / Esc 面板栈
+registerPanel({ id: 'mapOverlay', isOpen: () => mapOpen, close: () => toggleMap(), hotkeys: false });
+
+// 关闭面板后的统一收尾（恢复游戏输入 / 退回暂停层）
+setResumeHooks({
+  lock: () => lockPointer(),
+  showPause: () => { overlayEl.style.display = 'flex'; },
+  canFallback: () => !locked && !isAnyPanelOpen() && !dead,
+});
 canvas.addEventListener('click', () => {
   if (IS_TOUCH_DEVICE) return;
+  // 面板开着时点画布不再抢输入：此前无条件 lockPointer() 会把面板顶掉还关不掉。
+  if (isAnyPanelOpen()) return;
   if (!locked) lockPointer();
   else if (document.pointerLockElement !== canvas) requestNativePointerLock();
 });
@@ -89,8 +112,9 @@ document.addEventListener('pointerlockchange', () => {
     enterGameInput();
   } else {
     releaseGameInput(false);
-    overlayEl.style.display = (invOpen || chestOpen || isCraftOpen || globalThis.__furnaceOpen || globalThis.__brewOpen || enchantingOpen || anvilOpen || grindstoneOpen || smithingOpen || dead || mapOpen
-      || (globalThis as Record<string, unknown>).__stonecutterOpen === true) ? 'none' : 'flex';
+    // 面板清单统一走注册表（此前手写清单漏了交易/成就/统计/合成器/信标，
+    // 退出指针锁时主菜单会盖在面板上）。
+    overlayEl.style.display = (isAnyPanelOpen() || dead) ? 'none' : 'flex';
     if (!invOpen) {
       const bp = document.getElementById('btnPlay');
       if (bp) {
@@ -155,10 +179,8 @@ document.addEventListener('keydown', e => {
   const target = e.target as HTMLElement | null;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
   const code = KEY_ALIAS[e.code] || e.code;
-  // 第15波：切石机面板打开时由 stonecutter.ts 自己的监听器处理 E/Esc（避免再触发背包/暂停）
-  if ((globalThis as Record<string, unknown>).__stonecutterOpen === true) return;
   if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ControlLeft'].includes(code)) e.preventDefault();
-  if (code === 'F3') { e.preventDefault(); if (debugEl) debugEl.style.display = debugEl.style.display === 'none' ? 'block' : 'none'; return; }
+  if (code === 'F3') { e.preventDefault(); if (debugEl) debugEl.classList.toggle('on'); return; }
   // 交易界面打开时：E / Esc 关闭（Day13）
   if (tradingOpen) {
     if (code === 'KeyE' || code === 'Escape') closeTrading();
@@ -201,6 +223,13 @@ document.addEventListener('keydown', e => {
     // 物品库内：E / Esc 都直接关闭并继续游戏（不回主页）
     if (code === 'KeyE' || code === 'Escape') closeInventory(false);
     else if (/^Digit[1-9]$/.test(code)) selectSlot(parseInt(code[5]) - 1);
+    return;
+  }
+  // 面板栈统一分发：熔炉 / 酿造台 / 合成器 / 切石机 / 信标等由面板注册表登记，
+  // 不再各自注册 document 级 keydown（此前 5 处监听分散、触屏无法关闭）。
+  const stackPanel = topHotkeyPanel();
+  if (stackPanel) {
+    if (code === 'KeyE' || code === 'Escape') { e.preventDefault(); stackPanel.close?.(); }
     return;
   }
   // 无原生 Pointer Lock 的内嵌浏览器用 Escape 退出逻辑游玩状态。
@@ -263,7 +292,7 @@ document.addEventListener('keydown', e => {
   }
   if (/^Digit[1-9]$/.test(code)) { selectSlot(parseInt(code[5]) - 1); return; }
   if (code === 'Slash' && locked && !e.repeat) { e.preventDefault(); openCmdBar(); return; } // 命令条（Day21）
-  if (code === 'KeyV' && locked) { setCreative(!creative); return; }
+  if (code === 'KeyV' && locked) { toggleGameMode(); return; }
   if (code === 'KeyE' && locked) {
     if (creative) openInventory();
     else openCrafting(); // 生存模式：E 打开合成（配方列表）

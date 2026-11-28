@@ -247,13 +247,15 @@ function beamColorAt(x: number, y: number, z: number): number {
  *  颜色取首个已选效果，透明度按 sin 呼吸；depthWrite 关闭避免遮挡场景，frustumCulled
  *  关闭避免长圆柱被错误剔除。beacons 列表变化时自动增删 Mesh 并释放几何/材质。
  *  边界：scene 缺失或非对象 → 安全返回（不抛）；dt 非有限值按 0 处理（只重算颜色/透明度）。 —— */
+const _beamSeen = new Set<string>();
 export function updateBeaconBeams(scene: THREE.Scene, dt: number, beacons: Array<{ x: number; y: number; z: number }>): void {
   if (!scene || typeof scene.add !== 'function' || !Array.isArray(beacons)) return;
   beamTime += Number.isFinite(dt) && dt > 0 ? dt : 0;
   const pulse = 0.5 + 0.5 * Math.sin(beamTime * 2.1);
   const opacity = BEACON_BEAM_OPACITY_BASE + BEACON_BEAM_OPACITY_SWING * pulse;
 
-  const seen = new Set<string>();
+  // 每帧复用同一张去重表（原先每帧 new Set → 无谓分配）
+  const seen = _beamSeen; seen.clear();
   for (const b of beacons) {
     const x = Math.floor(b.x), y = Math.floor(b.y), z = Math.floor(b.z);
     const key = `${x},${y},${z}`;

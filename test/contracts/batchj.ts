@@ -15,47 +15,22 @@
  * blocktables/noise/wasm registry）全部真实无桩（与 tools/structure_parity_check 同构，
  * 仅需 config 顶层 location/localStorage 的 banner shim）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, makeChecker, BANNER_NAV } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'batchj_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('batchj', {
+  entrySource: `
 import { WORLDGEN_VERSION, SEA } from '../../src/config';
 import { jungleTempleCenter, villageCenter, villageSmithyCenter, genChunkData, biomeAt, heightAt, setWorldGenContext, SPAWN } from '../../src/worldgen';
 import { FURNACE, CHEST, MOSS_COBBLE, COBBLE, PLANKS, CANDLE, AIR } from '../../src/blocks';
 export const wg = { WORLDGEN_VERSION, SEA, jungleTempleCenter, villageCenter, villageSmithyCenter, genChunkData, biomeAt, heightAt, setWorldGenContext, SPAWN };
 export const blk = { FURNACE, CHEST, MOSS_COBBLE, COBBLE, PLANKS, CANDLE, AIR };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-try { globalThis.navigator = globalThis.navigator || { hardwareConcurrency: 4 }; } catch (e) { /* Node 21+ navigator 只读 */ }
-`;
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batchj: entryPath },
-  platform: 'node',
+`,
+  banner: BANNER_NAV,
   transform: { typescript: { onlyRemoveTypeImports: true } },
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batchj.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 /* 区块读取助手：genChunkData 按需生成并缓存（与 worldgen.bidx 同式） */
 const chunkCache = new Map<string, Uint8Array>();
@@ -127,7 +102,7 @@ if (plainsPt) {
         check(false, 'non-jungle (verified plains) zone must not produce a temple center');
       }
     }
-  checks++;
+  checks.inc();
 }
 
 /* ============ 3. 丛林神庙盖章 ============ */
@@ -177,5 +152,4 @@ check(villages > 0, 'natural seed 1337 has villages in scan range');
 check(smithies > 0, 'at least one village gets a smithy spot');
 check(smithyVerified > 0, 'at least one smithy fully stamped (furnace + loot chest + door + cobble floor + plank wall)');
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果（回收站/批量阈值等环境限制） */ }
 console.log(JSON.stringify({ checks, temples, villages, smithies, smithyVerified, status: 'PASS' }));

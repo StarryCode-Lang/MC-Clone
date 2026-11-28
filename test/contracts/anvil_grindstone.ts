@@ -19,19 +19,13 @@
  * 解析。这里用项目自带的 rolldown 打包为单文件 ESM 再 import；被测模块只有 blocks.ts 与
  * enchants.ts（两者纯数据、零 DOM），无需任何 UI 桩。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'anvil_grindstone_contracts_entry.ts');
-writeFileSync(entryPath, `
+
+
+const M = await bundleContract('anvil_grindstone', {
+  entrySource: `
 import * as B from '../../src/blocks';
 import {
   ANVIL_COST_MULTIPLIER, ANVIL_MAX_COST, ANVIL_RENAME_LEVELS, ANVIL_REPAIR_LEVELS,
@@ -43,30 +37,13 @@ export { B, ANVIL_COST_MULTIPLIER, ANVIL_MAX_COST, ANVIL_RENAME_LEVELS, ANVIL_RE
   anvilEnchantCost, anvilMaterialPlan, anvilPlan, ENCH_EFFICIENCY, ENCH_PROTECTION,
   ENCH_SHARPNESS, ENCH_UNBREAKING, grindstonePlan, grindstoneXp, minModifiedEnchantLevel,
   repairMaterialOf };
-`);
-
-/* —— 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
-
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { anvil_grindstone_contracts: entryPath },
-  platform: 'node',
+`,
+  banner: BANNER_DOC,
+  inputName: 'anvil_grindstone_contracts',
+  entryFile: 'anvil_grindstone_contracts_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'anvil_grindstone_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const {
   B, ANVIL_COST_MULTIPLIER, ANVIL_MAX_COST, ANVIL_RENAME_LEVELS, ANVIL_REPAIR_LEVELS,
   anvilEnchantCost, anvilMaterialPlan, anvilPlan, ENCH_EFFICIENCY, ENCH_PROTECTION,
@@ -88,8 +65,7 @@ const {
   repairMaterialOf: typeof import('../../src/enchants')['repairMaterialOf'];
 };
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 /** 造一个物品堆（dur/ench 可选，与 ItemStack 形状一致）。 */
 const stack = (type: number, dur?: number, ench?: number[], count = 1) =>

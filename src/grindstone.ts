@@ -25,6 +25,7 @@ import { playNoise } from './audio';
 import { bindStackPainters, drawItemStack } from './gui_draw';
 import { createStationIo } from './gui_station';
 import { addXp, xpLevel } from './experience';
+import { closePanelAndResume, closePanelsInGroup, markPanelOpen } from './ui/panels';
 import { grindstonePlan } from './enchants';
 import type { ItemStack } from './types';
 
@@ -88,7 +89,8 @@ const { givePlayer, dropAtFeet, clearSlotToHotbar, slotClick } = createStationIo
 /* ---- 结果格点击：祛魔返经验 → 结果进快捷栏（官方全程免费，不耗等级） ---- */
 function takeResult() {
   const p = computeUiPlan();
-  if (!p) return;
+  // 无可用方案时给明确提示（此前静默返回 → 玩家以为「点了没反应」）
+  if (!p) { showToast('砂轮：放入一件已附魔的物品'); return; }
   slotA = null; slotB = null;
   // 创造模式 addXp 内部不进账（官方创造取砂轮结果不掉经验）
   const gained = addXp(p.xp);
@@ -127,7 +129,9 @@ function draw() {
 export function openGrindstone(x: number, y: number, z: number) {
   if (grindstoneOpen) return;
   pos = { x, y, z };
+  closePanelsInGroup('station', 'grindstonePanel'); // 同组互斥
   grindstoneOpen = true;
+  markPanelOpen('grindstonePanel');
   panel.classList.add('open');
   releaseGameInput(false);
   _setMouseL(false); _setMouseR(false);
@@ -145,6 +149,7 @@ export function closeGrindstone() {
   pos = null;
   updateHotbar(); updateHeld(); markSaveDirty();
   draw();
+  closePanelAndResume(); // 统一收尾：恢复游戏输入
 }
 
 slotAEl.addEventListener('click', () => slotClick(0));

@@ -16,48 +16,12 @@
  *   7. 群系探索成就：6 条群系成就 + 全收集「群系环游」。
  *   8. 静态接线守卫：crafting/creative/atlas 源码含新内容；WORLDGEN_VERSION=39。
  */
-
-import assert from 'node:assert/strict';
+import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'wave16_entry.ts');
-writeFileSync(entryPath, `
-export {
-  biomeAt, overworldBiomeAt, overworldBiomeKeyAt, overworldBiomeNameAt, cherryZone,
-  villageCenter, campCenter, oceanRuinCenter, trailRuinsCenter, trialChamberCenter, trialChamberVaultAt,
-  setWorldGenContext, VILLAGE_VARIANT_INDEX,
-} from '../../src/worldgen';
-export {
-  BLOCKS, ITEMS, OPAQUE, EXT_SOLID, EMISSION, isPlant, isPowderSnow, isSuspiciousBlock,
-  suspiciousRevealedAs, isFireBlock, POWDER_SNOW, SUSPICIOUS_SAND, SUSPICIOUS_GRAVEL, FIRE_BLOCK,
-  POWDER_FREEZE_DELAY, POWDER_FREEZE_INTERVAL, VOID_DAMAGE, VOID_INTERVAL, VOID_Y,
-  IT_BRUSH, IT_MACE, IT_OCEAN_EXPLORER_MAP, IT_WOODLAND_EXPLORER_MAP, IT_HEAVY_CORE, IT_POTTERY_SHERD,
-} from '../../src/blocks';
-export { EXT_GRID, EXT_GRID_IDS, FLAGS, isExtGridBlock, W16_GRID_IDS, W16_SOLID_IDS, KERNEL_ID_COUNT } from '../../src/blocktables';
-export { ENCHANTS, ENCH_DENSITY, ENCH_BREACH, ENCH_WIND_BURST, enchantabilityOf, enchantsConflict } from '../../src/enchants';
-export { maceSmashBonus, maceBreachArmorFactor, windBurstRadius, windBurstLaunch, MACE_SMASH_MIN_FALL } from '../../src/mace_rules';
-export { brushOnce, brushProgressAt, archaeologyLootAt, resetArchaeology, brushProgressCount, BRUSH_STEPS } from '../../src/archaeology';
-export { ACHIEVEMENTS, achvBiome, resetAchievements, unlocked } from '../../src/achievements';
-export { WORLDGEN_VERSION } from '../../src/config';
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.requestAnimationFrame = () => 0;
-const fakeCtx = { fillStyle: '', drawImage() {}, clearRect() {}, fillRect() {} };
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, removeEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => fakeCtx, width: 0, height: 0, textContent: '', title: '', parentNode: null });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, pointerLockElement: null };
-`;
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const STUB_SOURCE: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\nexport const camera = { position: { x: 0, y: 1.62, z: 0 } };',
@@ -86,22 +50,35 @@ const leafStubs = {
   load(id: string) { return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null; },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { wave16: entryPath },
-  platform: 'node',
-  plugins: [leafStubs as never],
+const M = await bundleContract('wave16_explore', {
+  entrySource: `
+export {
+  biomeAt, overworldBiomeAt, overworldBiomeKeyAt, overworldBiomeNameAt, cherryZone,
+  villageCenter, campCenter, oceanRuinCenter, trailRuinsCenter, trialChamberCenter, trialChamberVaultAt,
+  setWorldGenContext, VILLAGE_VARIANT_INDEX,
+} from '../../src/worldgen';
+export {
+  BLOCKS, ITEMS, OPAQUE, EXT_SOLID, EMISSION, isPlant, isPowderSnow, isSuspiciousBlock,
+  suspiciousRevealedAs, isFireBlock, POWDER_SNOW, SUSPICIOUS_SAND, SUSPICIOUS_GRAVEL, FIRE_BLOCK,
+  POWDER_FREEZE_DELAY, POWDER_FREEZE_INTERVAL, VOID_DAMAGE, VOID_INTERVAL, VOID_Y,
+  IT_BRUSH, IT_MACE, IT_OCEAN_EXPLORER_MAP, IT_WOODLAND_EXPLORER_MAP, IT_HEAVY_CORE, IT_POTTERY_SHERD,
+} from '../../src/blocks';
+export { EXT_GRID, EXT_GRID_IDS, FLAGS, isExtGridBlock, W16_GRID_IDS, W16_SOLID_IDS, KERNEL_ID_COUNT } from '../../src/blocktables';
+export { ENCHANTS, ENCH_DENSITY, ENCH_BREACH, ENCH_WIND_BURST, enchantabilityOf, enchantsConflict } from '../../src/enchants';
+export { maceSmashBonus, maceBreachArmorFactor, windBurstRadius, windBurstLaunch, MACE_SMASH_MIN_FALL } from '../../src/mace_rules';
+export { brushOnce, brushProgressAt, archaeologyLootAt, resetArchaeology, brushProgressCount, BRUSH_STEPS } from '../../src/archaeology';
+export { ACHIEVEMENTS, achvBiome, resetAchievements, unlocked } from '../../src/achievements';
+export { WORLDGEN_VERSION } from '../../src/config';
+`,
+  banner: BANNER_RAF_CTX_DOC,
+  inputName: 'wave16',
+  entryFile: 'wave16_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'wave16.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
+  plugins: [leafStubs as never],
+}) as Record<string, any>;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+
+const { check, checks } = makeChecker();
 
 /* ===== 1. 主世界群系扩展 ===== */
 {

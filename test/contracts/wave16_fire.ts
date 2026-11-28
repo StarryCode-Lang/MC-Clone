@@ -7,28 +7,7 @@
  *   3. 站入火焰：玩家脚下为火焰时每 1s 1 点 causeFire（注入 stub 捕获）。
  *   4. 登记上限/清空测试钩子。
  */
-
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'wave16_fire_entry.ts');
-writeFileSync(entryPath, `
-export { igniteAt, updateFires, fireCount, resetFires, FIRE_TTL, FIRE_TICK_BUDGET } from '../../src/fire_registry';
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.document = { getElementById: () => null, createElement: () => ({ getContext: () => null }), addEventListener() {} };
-`;
+import { bundleContract, makeChecker, BANNER_DOC_4 } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   world: `
@@ -62,22 +41,17 @@ const stubs = {
   load(id: string) { return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null; },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { wave16_fire: entryPath },
-  platform: 'node',
-  plugins: [stubs as never],
+const M = await bundleContract('wave16_fire', {
+  entrySource: `
+export { igniteAt, updateFires, fireCount, resetFires, FIRE_TTL, FIRE_TICK_BUDGET } from '../../src/fire_registry';
+`,
+  banner: BANNER_DOC_4,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'wave16_fire.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* safe-delete */ }
+  plugins: [stubs as never],
+}) as Record<string, any>;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+
+const { check, checks } = makeChecker();
 check(M.FIRE_TTL === 12 && M.FIRE_TICK_BUDGET === 64, 'TTL 12s / 预算 64');
 // getBlock 由 igniteAt 内部调用；失败/成功 + 登记数即可覆盖主要行为。
 M.resetFires();

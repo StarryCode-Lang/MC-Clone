@@ -16,7 +16,8 @@ declare global {
 /* ============================================================
    CONFIG
 ============================================================ */
-export const params = new URLSearchParams(location.search);
+// location 在 worker / node 契约里可能不存在（beacon_ui 等模块按需引入本文件）
+export const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 export let FANTASY_WORLD = params.get('world') === 'fantasy' || params.has('struct');
 export function _setFantasyWorld(value: boolean) { FANTASY_WORLD = value; }
 // R48-D1273 维度基建：下界为第三世界类型（world=nether）——独立 seed 存储与存档槽
@@ -60,7 +61,7 @@ export let dayCount = 0;
 export let restT = 0;
 export let creative = false, flying = false;       // 创造模式 / 飞行
 export let lastSpaceTap = 0, stepAcc = 0, swimAcc = 0, lastCreativeBreak = 0, digStage = 0, hinted = false;
-export let bobPhase = 0, bobAmp = 0; // 行走镜头摆动
+export let bobAmp = 0; // 行走镜头摆动
 export let fpFallback = false;       // 第三人称相机入石时本帧回退第一人称
 export let curBright = 1;           // 当前世界亮度（粒子等使用）
 // 用户设置（localStorage 持久化，设置界面可实时调整）
@@ -84,9 +85,22 @@ export const settings: UserSettings = Object.assign(
     return stored;
   })()
 );
-export function effRes() { return settings.res > 0 ? settings.res : (typeof devicePixelRatio !== 'undefined' ? devicePixelRatio || 1 : 1); }
+export function effRes() {
+  // URL 参数 pr：临时像素比覆盖（DRS 判决实验用；guarded，node/契约环境无 location）
+  if (typeof location !== 'undefined') { const q = Number(new URLSearchParams(location.search).get('pr')); if (q > 0) return q; }
+  return settings.res > 0 ? settings.res : (typeof devicePixelRatio !== 'undefined' ? devicePixelRatio || 1 : 1);
+}
 // 减弱动效（无障碍）：开启时禁用行走镜头摆动、降低降水粒子密度/更新率等屏幕动效
 export function reducedMotion() { return settings.rm === true; }
+/** 减弱动效同时作用到界面：<html> 加 .reduced-motion，全站 transition / animation 关闭
+ *  （此前只作用于镜头摆动与粒子，UI 过渡完全不受控）。 */
+export function applyMotionPreference(): void {
+  if (typeof document === 'undefined') return;
+  const el = document.documentElement;
+  if (!el) return;
+  el.classList.toggle('reduced-motion', reducedMotion());
+}
+if (typeof document !== 'undefined') applyMotionPreference();
 // 触屏视角灵敏度倍率（异常/缺省回退 1，保持原有手感）
 export function touchSens() { return typeof settings.tsens === 'number' && settings.tsens > 0 ? settings.tsens : 1; }
 // v4：撤销旧版强制 96 区块的浏览器默认值；48 区块配合地平线 LOD 能更快形成连续画面。
@@ -131,17 +145,25 @@ const I18N = {
     blastFurnaceTitle: '高 炉', blastFurnaceHint: '只熔矿石/生金属 · 速度 ×2 · 下方放入燃料 · E / Esc 关闭',
     stonecutterTitle: '切 石 机', stonecutterHint: '点击产物消耗 1 个母块',
     stonecutterNeedMaterial: '手持可切石材（石砖/砂岩/砖/石英/海晶石/深板岩等）右键打开',
+    beaconTitle: '信 标',
     fletchingNoUi: '制箭台没有界面（原版同）',
     signHint: '编辑告示牌（Enter 保存 / Shift+Enter 换行 / Esc 取消）',
     enchantTitle: '附 魔 台', enchantHint: '点击物品格放入 / 取回 · 点击选项消耗经验等级 · E / Esc 关闭',
     enchantNeedLevels: '经验等级不足', enchantNotEnchantable: '该物品不能附魔',
     enchantNeedLapis: '青金石不足（需要 {0} 个）', enchantLapisCost: '青金石 ×{0}',
+    enchShelf: '书架：{0} / 15', enchLevel: '等级：{0}', enchLapis: '青金石：{0}',
+    enchEmptySlot: '把物品放进左侧格子', enchNotEnchantable: '不可附魔', enchCreativeLv: '创造',
     anvilTitle: '铁 砧', anvilHint: '放入两件同类物品合并 / 修复 · 消耗经验等级 · E / Esc 关闭',
     anvilNeedLevels: '经验等级不足（需要 {0} 级）', anvilTooExpensive: '过于昂贵！（超过 39 级）',
     anvilCombined: '已合并附魔', anvilRepaired: '已修复', anvilNeedSame: '需要两件同类物品',
     anvilRenamed: '已改名',
     grindstoneTitle: '砂 轮', grindstoneHint: '放入已附魔物品祛魔返还经验 · 两件同类可修理 · E / Esc 关闭',
     grindstoneDone: '祛魔完成，返还 {0} 点经验', grindstoneNoEnchant: '该物品没有可祛除的附魔',
+    smithingTitle: '锻 造 台', smithingHint: '放入钻石装备 + 下界合金锭 → 升级 · E / Esc 关闭',
+    smithSlotTemplate: '升级模板（本项目可留空）', smithSlotArmor: '装备（钻石工具/护甲）',
+    smithSlotMaterial: '材料（下界合金锭）', smithSlotResult: '结果',
+    crafterTitle: '合 成 器', crafterHint: '左键格子：取回 / 放入整堆 · 右键格子：取 1 个 · 点击下方快捷栏切换选中格 · 关闭后内容留在合成器 · E / Esc 关闭',
+    uiClose: '关 闭',
     craftTableTitle: '工 作 台', craftTableHint: '按官方 3×3 形状摆放材料 · 点击结果格取出 · E / Esc 关闭',
     recipeBookL: '配方书', recipeBookHint: '点击配方自动摆料（可合成时）', craftClear: '清空',
     craftShapeNo: '摆放形状不匹配',
@@ -150,6 +172,8 @@ const I18N = {
     tradeTitle: '交 易', tradeHint: '点击交易完成买卖 · 需要材料或绿宝石 · E / Esc 关闭',
     tradeBuy: '购入', tradeSell: '收购', tradeNoItems: '材料不足', tradeNoEmeralds: '绿宝石不足',
     tradeDone: '交易完成', tradeVillager: '村民', tradeStock: '库存 {0}',
+    tradeEnchLevel: '附魔 {0} 级', tradeNeedLevel: '需{0}级', tradeEmeraldCount: '绿宝石 {0}',
+    tradeNextLevelXp: '升级还需 {0} XP', tradeVillagerNeedLevel: '需要村民达到{0}级',
     brewTitle: '酿 造 台', brewHint: '上格放材料 · 左格放烈焰粉燃料 · 下排 3 个瓶位 · E / Esc 关闭',
     brewFuel: '燃料剩余', brewIdle: '无有效配方',
     brewHintEn: 'Brewing: ingredient on top, blaze powder as fuel, 3 bottles below', cmdHint: '输入 / 命令（/help 查看）', cmdUnknown: '未知命令：{0}', cmdDone: '{0}',
@@ -223,17 +247,25 @@ const I18N = {
     blastFurnaceTitle: 'Blast Furnace', blastFurnaceHint: 'Ores/raw metals only · ×2 speed · fuel below · E / Esc to close',
     stonecutterTitle: 'Stonecutter', stonecutterHint: 'Click an output to spend 1 input block',
     stonecutterNeedMaterial: 'Hold a cuttable stone block (stone bricks/sandstone/bricks/quartz/prismarine/deepslate…)',
+    beaconTitle: 'Beacon',
     fletchingNoUi: 'The fletching table has no GUI (same as vanilla)',
     signHint: 'Edit sign (Enter save / Shift+Enter newline / Esc cancel)',
     enchantTitle: 'Enchanting Table', enchantHint: 'Click the slot to place/take · click an option to spend levels · E / Esc to close',
     enchantNeedLevels: 'Not enough experience levels', enchantNotEnchantable: 'This item cannot be enchanted',
     enchantNeedLapis: 'Not enough lapis lazuli (need {0})', enchantLapisCost: 'Lapis ×{0}',
+    enchShelf: 'Shelves: {0} / 15', enchLevel: 'Level: {0}', enchLapis: 'Lapis: {0}',
+    enchEmptySlot: 'Put an item in the left slot', enchNotEnchantable: 'Not enchantable', enchCreativeLv: 'Creative',
     anvilTitle: 'Anvil', anvilHint: 'Place two similar items to merge or repair · costs levels · E / Esc to close',
     anvilNeedLevels: 'Not enough levels (need {0})', anvilTooExpensive: 'Too Expensive! (over 39 levels)',
     anvilCombined: 'Enchants merged', anvilRepaired: 'Repaired', anvilNeedSame: 'Two similar items required',
     anvilRenamed: 'Renamed',
     grindstoneTitle: 'Grindstone', grindstoneHint: 'Disenchant to reclaim XP · two similar items to repair · E / Esc to close',
     grindstoneDone: 'Disenchanted, refunded {0} XP', grindstoneNoEnchant: 'Nothing to disenchant',
+    smithingTitle: 'Smithing Table', smithingHint: 'Put diamond gear + netherite ingot to upgrade · E / Esc to close',
+    smithSlotTemplate: 'Upgrade template (optional here)', smithSlotArmor: 'Gear (diamond tools/armor)',
+    smithSlotMaterial: 'Material (netherite ingot)', smithSlotResult: 'Result',
+    crafterTitle: 'Crafter', crafterHint: 'Left click a cell to take or place a stack · right click to take one · tap the hotbar below to switch slot · contents stay in the crafter · E / Esc to close',
+    uiClose: 'Close',
     craftTableTitle: 'Crafting Table', craftTableHint: 'Arrange materials in the official 3×3 shape · click the result · E / Esc to close',
     recipeBookL: 'Recipe Book', recipeBookHint: 'Click a recipe to auto-fill (when craftable)', craftClear: 'Clear',
     craftShapeNo: 'Pattern does not match',
@@ -242,6 +274,8 @@ const I18N = {
     tradeTitle: 'Trading', tradeHint: 'Click a trade to complete it · needs items or emeralds · E / Esc to close',
     tradeBuy: 'Buy', tradeSell: 'Sell', tradeNoItems: 'Not enough items', tradeNoEmeralds: 'Not enough emeralds',
     tradeDone: 'Trade complete', tradeVillager: 'Villager', tradeStock: 'Stock {0}',
+    tradeEnchLevel: 'Enchantment {0}', tradeNeedLevel: 'Requires {0}', tradeEmeraldCount: 'Emeralds {0}',
+    tradeNextLevelXp: '{0} XP to next level', tradeVillagerNeedLevel: 'Villager must reach {0}',
     brewTitle: 'Brewing Stand', brewHint: 'Ingredient above · blaze powder fuel · 3 bottle slots · E / Esc to close',
     brewFuel: 'Fuel left', brewIdle: 'No valid recipe',
     brewHintEn: 'Brewing: ingredient on top, blaze powder as fuel, 3 bottles below', cmdHint: 'Type / for commands (/help)', cmdUnknown: 'Unknown command: {0}', cmdDone: '{0}',
@@ -317,6 +351,7 @@ export let muted = false;
 export let _noiseBuf: AudioBuffer | null = null; // 音频状态（提前声明避免 TDZ）
 export function saveSettings() { try { localStorage.setItem('mc_settings', JSON.stringify(settings)); } catch (e) { } }
 export function applySettings() {
+  applyMotionPreference();
   if (!_renderer) return;
   _renderer.setPixelRatio(Math.min(3, effRes())); // 与设置中的 300% 上限一致
   if (sndMaster && !muted) sndMaster.gain.value = settings.vol;

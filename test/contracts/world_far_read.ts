@@ -15,39 +15,14 @@
  * 替换；genChunkData 桩计数，用于断言「远距读不重建」。被测符号（getBlock / getChunk /
  * setSyncGenAnchor / isChunkDataLoaded / ckey）走真实代码。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+import { bundleContract, makeChecker, BANNER_DOC_3 } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'world_far_read_entry.ts');
-writeFileSync(entryPath, `
-import * as W from '../../src/world';
-import * as B from '../../src/blocks';
-export { W, B };
-`);
 
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null,
-  addEventListener() {}, removeEventListener() {} };
-`;
 
-/* —— 浏览器依赖桩：worldgen 的 genChunkData 计数 + 在 (0,64,0) 局部格埋可识别标记 —— */
-const GEN_MARK_INDEX = 64 * 256; // 局部 (x=0, y=64, z=0)
-const GEN_MARK_VALUE = 7;        // 非 AIR；断言「返回真实数据」用
-const STUB_SOURCE: Record<string, string> = {
+/* —— 浏览器依赖桩：worldgen 的 genChunkData 计数 + 在 (0,64,0) 局部格埋可识别标记 —— */const GEN_MARK_INDEX = 64 * 256;
+// 局部 (x=0, y=64, z=0)const GEN_MARK_VALUE = 7;
+// 非 AIR；断言「返回真实数据」用const STUB_SOURCE: Record<string, string> = {
   worldgen:
     'globalThis.__contractGenCalls = 0;\n' +
     'export function genChunkData(cx, cz) {\n' +
@@ -88,27 +63,24 @@ const worldStubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { world_far_read: entryPath },
-  platform: 'node',
-  plugins: [worldStubs as never],
+const M = await bundleContract('world_far_read', {
+  entrySource: `
+import * as W from '../../src/world';
+import * as B from '../../src/blocks';
+export { W, B };
+`,
+  banner: BANNER_DOC_3,
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [worldStubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'world_far_read.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const { W, B } = M as {
   W: typeof import('../../src/world');
   B: typeof import('../../src/blocks');
 };
 const genCalls = () => (globalThis as unknown as { __contractGenCalls: number }).__contractGenCalls;
 
-let checks = 0;
-function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }
+const { check, checks } = makeChecker();
 
 /** 造一条「数据已被远景内存管理释放」的区块记录（流送层真实形状）。 */
 function freedChunk(cx: number, cz: number) {
@@ -178,7 +150,6 @@ function freedChunk(cx: number, cz: number) {
   check(t === GEN_MARK_VALUE, 'anchored freed chunk returns the regenerated block (' + t + ')');
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果 */ }
 console.log(JSON.stringify({
   checks,
   scenario: {

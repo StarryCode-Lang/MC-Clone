@@ -30,6 +30,9 @@ export interface FarLodDeps {
   disposeMeshGeo: (mesh: THREE.Mesh | null) => void;
   registerCullMesh: (mesh: THREE.Mesh, wx: number, wz: number) => void;
   markHorizonDirtyForRegion: (minCx: number, maxCx: number, minCz: number, maxCz: number) => void;
+  /** 区块近景网格被远景组接管 → 所在「合并组网格」需移除该区块的几何（否则残留旧几何）。
+   *  可选：独立审计脚本会用自建桩调用 createFarLod，缺省时不做组标记。 */
+  markGroupRemoved?: (cx: number, cz: number) => void;
 }
 
 export function createFarLod(deps: FarLodDeps) {
@@ -239,6 +242,7 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
       if (!c || !c.lodFar || !nextCoveredChunks.has(ckey(c.cx, c.cz))) continue;
       deps.disposeMeshGeo(c.mesh); c.mesh = null;
       deps.disposeMeshGeo(c.wmesh); c.wmesh = null;
+      deps.markGroupRemoved?.(c.cx, c.cz); // 组网格需剔除该区块的几何
     }
   }
   // 远景组网格已建成：其覆盖的地平线瓦片才可剔除重复列（重建在预算内进行，避免交接空档）

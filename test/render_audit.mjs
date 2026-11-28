@@ -1,43 +1,42 @@
 // Real browser/GPU coverage, continuous LOD/rotation stability, screenshots,
 // and complete registry icon coverage.
 // Only the server and browser spawned here are stopped.
-import { spawn } from 'node:child_process';
+//
+// 编排装配抽到 test/_browser_harness.mjs（withBrowser / provenance）：浏览器发现 /
+// vite dev server 起停 / Chrome 启动参数 / CDP 连接 / pause / until / 溯源信息 /
+// 定向收尾都走共享实现；多标签编排时（verify:full 共用一个 Chrome + 一个 vite）
+// 由环境变量传入外部实例，本脚本在其中开一个新标签页。
+// 断言、产物路径、退出码与改造前完全一致。
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { resolveSpawnableBrowser } from './browser_path.mjs';
+import { withBrowser, provenance } from './_browser_harness.mjs';
 const root=path.resolve('.'), out=path.join(root,'test/artifacts');
-const commitSha=(()=>{try{return execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();}catch{return 'unknown';}})();
-const worktreeDirty=(()=>{try{return !!execFileSync('git',['status','--porcelain'],{cwd:root,encoding:'utf8'}).trim();}catch{return true;}})();
-const wasmSha=await fs.readFile(path.join(root,'src/wasm/mcvoxel.wasm')).then(b=>crypto.createHash('sha256').update(b).digest('hex')).catch(()=> 'missing');
+const {commitSha,worktreeDirty,wasmSha}=await provenance(root);
 await fs.mkdir(out,{recursive:true});
 // 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）
 const tmpRoot=path.join(root,'node_modules/.tmp');
 await Promise.all((await fs.readdir(tmpRoot).catch(()=>[])).filter(n=>n.startsWith('render-audit-')).map(n=>fs.rm(path.join(tmpRoot,n),{recursive:true,force:true}).catch(()=>{}))); // 回收站 shim 批量阈值会让清理失败，不阻塞审计
-const profile=path.join(root,'node_modules/.tmp','render-audit-'+Date.now());
-const chrome = await resolveSpawnableBrowser();
-const port=8767, debug=9447;
-const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--port',String(port),'--strictPort'],{stdio:'ignore',windowsHide:true});
-let browser,ws; const errors=[]; const results=[];
-const pause=ms=>new Promise(r=>setTimeout(r,ms));
-async function until(fn,ms=45000) { const end=Date.now()+ms; while(Date.now()<end){try{const r=await fn();if(r)return r;}catch{} await pause(250);}throw Error('timeout'); }
-try {
-  await until(async()=> (await fetch(`http://localhost:${port}`)).ok);
-  browser=spawn(chrome,['--headless=new',
-    '--no-proxy-server',`--user-data-dir=${profile}`,`--remote-debugging-port=${debug}`,'--no-first-run','--enable-unsafe-swiftshader','--window-size=1365,900','about:blank'],{stdio:'ignore',windowsHide:true});
-  const pages=await until(async()=>{const p=await (await fetch(`http://localhost:${debug}/json`)).json(); return p.find(x=>x.type==='page'&&x.url==='about:blank')||p.find(x=>x.type==='page');});
-  ws=new WebSocket(pages.webSocketDebuggerUrl);
-  await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
-  let id=0; const pending=new Map();
-  ws.onmessage=event=>{const m=JSON.parse(event.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p?.reject(Error(JSON.stringify(m.error))):p?.resolve(m.result);}if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails);};
-  const send=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}));});
-  const evaluate=async expression=>{const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
+// 多标签编排：外部已起好 server / Chrome 时用环境变量传入。
+const sharedServerPort=Number.parseInt(process.env.MCC_AUDIT_SERVER_PORT||'',10);
+const sharedDebugPort=Number.parseInt(process.env.MCC_AUDIT_DEBUG_PORT||'',10);
+const port=sharedServerPort||8767, debug=sharedDebugPort||9447;
+await withBrowser({
+  root,
+  port,
+  debug,
+  profile: path.join(root,'node_modules/.tmp','render-audit-'+Date.now()),
+  profilePrefix:'render-audit-',
+  extraChromeArgs:['--window-size=1365,900'],
+  untilTimeout:45000,
+  untilInterval:250,
+  server: sharedServerPort?{child:null,port:sharedServerPort,base:`http://localhost:${sharedServerPort}`}:undefined,
+  browser: sharedDebugPort?{child:null,debugPort:sharedDebugPort,exe:null,profile:null}:undefined,
+}, async (ctx) => {
+  const {send,evaluate,pause,until,errors}=ctx;
+  const results=[];
   await send('Runtime.enable');await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride',{width:1365,height:900,deviceScaleFactor:1,mobile:false});
-  // 软件渲染（SwiftShader / llvmpipe，无 GPU 的 CI）下流送慢一个数量级：
-  // 给核心区更长的收敛时间，但「7×7 核心区必须完整」的断言不放宽。
   const gpuName=await evaluate(`(()=>{const c=document.createElement('canvas');const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return '';const ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)):''})()`).catch(()=> '');
   const software=/swiftshader|llvmpipe|software|basic render/i.test(gpuName);
   console.log('[audit] renderer:',gpuName||'(unknown)');
@@ -176,9 +175,4 @@ try {
   assert.equal(errors.length,0,JSON.stringify(errors));
   await fs.writeFile(path.join(out,'render-audit.json'),JSON.stringify({results,errors,softwareRenderer:software,gpuName},null,2));
   console.log(JSON.stringify({results,errors,softwareRenderer:software,gpuName},null,2));
-} finally {
-  ws?.close();browser?.kill();server.kill();
-  // Chrome may release Crashpad files a moment after kill; cleanup failure must
-  // not turn a successful rendering audit into a false negative.
-  try { await fs.rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:120}); } catch { /* diagnostic temp only */ }
-}
+});

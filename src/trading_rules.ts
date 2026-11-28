@@ -89,11 +89,11 @@ export interface Trade {
  * 每个等级解锁「最多 2 条」新交易（官方：pool 多于 2 条时随机抽 2 条）。
  * 本项目实现新手级（全部条目直接开放，见边界）与学徒级（从池中确定性抽 2 条）；老手及以上未实现。 */
 export const TRADE_LEVELS = [
-  { key: 'novice', zh: '新手', xp: 0 },
-  { key: 'apprentice', zh: '学徒', xp: 10 },
-  { key: 'journeyman', zh: '老手', xp: 70 },
-  { key: 'expert', zh: '专家', xp: 150 },
-  { key: 'master', zh: '大师', xp: 250 },
+  { key: 'novice', zh: '新手', en: 'Novice', xp: 0 },
+  { key: 'apprentice', zh: '学徒', en: 'Apprentice', xp: 10 },
+  { key: 'journeyman', zh: '老手', en: 'Journeyman', xp: 70 },
+  { key: 'expert', zh: '专家', en: 'Expert', xp: 150 },
+  { key: 'master', zh: '大师', en: 'Master', xp: 250 },
 ] as const;
 export const MAX_TRADE_LEVEL = 4; // 已实装的最高等级（大师）；五个等级全部开放
 

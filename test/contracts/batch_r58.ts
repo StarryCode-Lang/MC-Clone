@@ -22,45 +22,13 @@
  * creative/input/armor/weather 以桩模块替换；world 用 Map 存根（可写入草方块驱动吃草判定）、
  * fx 桩记录 spawnDrop 观察鸡蛋；blocks/mobrules/entities/mob_models/worldgen 全走真实代码。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { bundleContract, makeChecker, BANNER_HTML_DOC } from '../contracts_harness.ts';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
-const entryPath = path.join(tmpDir, 'batch_r58_entry.ts');
-writeFileSync(entryPath, `
-import * as B from '../../src/blocks';
-import {
-  mobs, spawnMobAt, updateMobs, feedMob, shearMob, applyShearedLook, killMob, serializeMobs, restoreMobs, sheepWoolHex,
-} from '../../src/entities';
-import {
-  BREED_COOLDOWN, LOVE_SECONDS, PANIC_SECONDS, PANIC_TYPES, panicYaw, EAT_GRASS_MIN, EAT_GRASS_MAX,
-  EGG_DELAY_MIN, EGG_DELAY_MAX, BABY_FOLLOW_RANGE, BABY_FOLLOW_STOP, LOVE_SEEK_RANGE, canPair, eatGrassDelay, eggDelay,
-} from '../../src/mobrules';
-import { setWorldGenContext } from '../../src/worldgen';
-export { B, mobs, spawnMobAt, updateMobs, feedMob, shearMob, applyShearedLook, killMob, serializeMobs, restoreMobs, sheepWoolHex,
-  BREED_COOLDOWN, LOVE_SECONDS, PANIC_SECONDS, PANIC_TYPES, panicYaw, EAT_GRASS_MIN, EAT_GRASS_MAX,
-  EGG_DELAY_MIN, EGG_DELAY_MAX, BABY_FOLLOW_RANGE, BABY_FOLLOW_STOP, LOVE_SEEK_RANGE, canPair, eatGrassDelay, eggDelay, setWorldGenContext };
-`);
 
-/* —— DOM / 浏览器全局 shim（config.ts 顶层需要；打包 banner 在模块求值前注入）—— */
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0, innerHTML: '' });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
 
-/* —— 渲染 / UI 依赖桩（同 dye_sheep 契约；world 换成 Map 存根、fx 记录 spawnDrop）—— */
-const STUB_SOURCE: Record<string, string> = {
+/* —— 渲染 / UI 依赖桩（同 dye_sheep 契约；world 换成 Map 存根、fx 记录 spawnDrop）—— */const STUB_SOURCE: Record<string, string> = {
   render: 'export const scene = { add() {}, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
   player: 'const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0 } };\n' +
@@ -105,19 +73,27 @@ const stubs = {
   },
 };
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({
-  input: { batch_r58_contracts: entryPath },
-  platform: 'node',
-  plugins: [stubs as never],
+const M = await bundleContract('batch_r58', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import {
+  mobs, spawnMobAt, updateMobs, feedMob, shearMob, applyShearedLook, killMob, serializeMobs, restoreMobs, sheepWoolHex,
+} from '../../src/entities';
+import {
+  BREED_COOLDOWN, LOVE_SECONDS, PANIC_SECONDS, PANIC_TYPES, panicYaw, EAT_GRASS_MIN, EAT_GRASS_MAX,
+  EGG_DELAY_MIN, EGG_DELAY_MAX, BABY_FOLLOW_RANGE, BABY_FOLLOW_STOP, LOVE_SEEK_RANGE, canPair, eatGrassDelay, eggDelay,
+} from '../../src/mobrules';
+import { setWorldGenContext } from '../../src/worldgen';
+export { B, mobs, spawnMobAt, updateMobs, feedMob, shearMob, applyShearedLook, killMob, serializeMobs, restoreMobs, sheepWoolHex,
+  BREED_COOLDOWN, LOVE_SECONDS, PANIC_SECONDS, PANIC_TYPES, panicYaw, EAT_GRASS_MIN, EAT_GRASS_MAX,
+  EGG_DELAY_MIN, EGG_DELAY_MAX, BABY_FOLLOW_RANGE, BABY_FOLLOW_STOP, LOVE_SEEK_RANGE, canPair, eatGrassDelay, eggDelay, setWorldGenContext };
+`,
+  banner: BANNER_HTML_DOC,
+  inputName: 'batch_r58_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  plugins: [stubs as never],
 });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'batch_r58_contracts.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
 
-const M = await import(pathToFileURL(bundlePath).href);
 const {
   B, mobs, spawnMobAt, updateMobs, feedMob, shearMob, applyShearedLook, killMob, serializeMobs, restoreMobs, sheepWoolHex,
   BREED_COOLDOWN, LOVE_SECONDS, PANIC_SECONDS, PANIC_TYPES, panicYaw, EAT_GRASS_MIN, EAT_GRASS_MAX,
@@ -150,8 +126,7 @@ const {
   setWorldGenContext: typeof import('../../src/worldgen')['setWorldGenContext'];
 };
 
-let checks = 0;
-const check = (ok: boolean, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 setWorldGenContext(1337, false);
 const W = (globalThis as Record<string, unknown>).__r58world as {
@@ -332,5 +307,4 @@ const TAU = Math.PI * 2;
     'parent reference is runtime-only; baby flag persists via the existing flags bit');
 }
 
-try { rmSync(bundlePath, { force: true }); rmSync(entryPath, { force: true }); } catch { /* 清理失败不影响契约结果 */ }
 console.log(JSON.stringify({ checks, status: 'PASS' }));

@@ -1,4 +1,6 @@
-import { rolldown } from 'rolldown';
+// 走 test/contracts_bundle_cache.mjs 的 rolldown 包装：bundle 输入（契约源码 + 入口 +
+// src 内容 + rolldown 版本）完全确定，未改源码时复用上次的 bundle，断言照常执行。
+import { rolldown } from './contracts_bundle_cache.mjs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';

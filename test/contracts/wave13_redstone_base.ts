@@ -13,18 +13,10 @@
  *
  * 运行方式同 redstone7.ts：rolldown 打包 + 浏览器全局 shim（config.ts 顶层读 location）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, makeChecker, BANNER_MIN } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-const entryPath = path.join(tmpDir, 'wave13_entry.ts');
-writeFileSync(entryPath, `
+const M = await bundleContract('wave13_redstone_base', {
+  entrySource: `
 export * as B from '../../src/blocks';
 export * as BT from '../../src/blocktables';
 export * as RS from '../../src/redstone_rules';
@@ -32,25 +24,14 @@ export * as RR from '../../src/rail_rules';
 export * as CR from '../../src/comparator_readings';
 export * as NI from '../../src/note_instruments';
 export * as LR from '../../src/lightning_rod';
-`);
+`,
+  banner: BANNER_MIN,
+  inputName: 'wave13',
+  entryFile: 'wave13_entry',
+}) as Record<string, any>;
 
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-`;
 
-const { rolldown } = await import('rolldown');
-const built = await rolldown({ input: { wave13: entryPath }, platform: 'node' });
-const gen = await built.generate({ format: 'esm', banner: BANNER });
-await built.close();
-const bundlePath = path.join(tmpDir, 'wave13.mjs');
-writeFileSync(bundlePath, gen.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href) as Record<string, any>;
-try { rmSync(bundlePath, { force: true }); } catch { /* safe-delete */ }
-
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 const { B, BT, RS, RR, CR, NI, LR } = M;
 

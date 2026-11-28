@@ -158,7 +158,6 @@ export const W9_BREED_FOOD: Record<string, readonly number[]> = {
 
 /** 熊猫变体（官方概率）：normal 163/256、aggressive/lazy/worried/playful 各 1/16、
  *  weak 25/256、brown 1/64。 */
-export const PANDA_VARIANTS = ['normal', 'aggressive', 'lazy', 'worried', 'playful', 'weak', 'brown'] as const;
 export function pandaVariantRoll(r: number): number {
   let u = Math.max(0, Math.min(0.9999999, r)) * 256;
   if (u < 163) return 0; u -= 163;               // normal
@@ -171,7 +170,6 @@ export function pandaVariantRoll(r: number): number {
 }
 
 /** 美西螈 5 变体（官方：白化 50%、棕色/金色/青色各约 1/6、蓝色 1/1200 突变）。 */
-export const AXOLOTL_VARIANTS = ['leucistic', 'wild', 'gold', 'cyan', 'blue'] as const;
 const BLUE_CHANCE = 1 / 1200;
 export function axolotlVariantRoll(r: number): number {
   const u = Math.max(0, Math.min(0.9999999, r));
@@ -187,7 +185,6 @@ export function axolotlBreedVariant(a: number, b: number, r: number): number {
 }
 
 /** 青蛙 3 变体：tadpole 成熟时按所在群系决定（官方与亲本无关）。 */
-export const FROG_VARIANTS = ['temperate', 'warm', 'cold'] as const;
 export function frogVariantOfBiome(biome: string): number {
   if (biome === 'snow') return 2; // cold
   if (biome === 'swamp' || biome === 'jungle') return 1; // warm
