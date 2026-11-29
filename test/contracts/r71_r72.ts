@@ -28,21 +28,12 @@
  */
 import { bundleContract, makeChecker, BANNER_RAF_CTX_HTML_BODY_PERF_DOC } from '../contracts_harness.ts';
 
+// 叶子桩委托给 harness 的 stub 机制（leaf 模式语义与原手写插件逐字一致）。
 async function bundle(name: string, entrySource: string, stubs: Record<string, string>, stubMatch: RegExp) {
-const leafStubs = {
-    name: name + '-leaf-stubs',
-    resolveId(source: string, importer: string | undefined) {
-      if (!importer) return null;
-      const imp = importer.replace(/\\/g, '/');
-      if (!imp.includes('/src/') && !imp.includes(name + '_entry')) return null;
-      const m = stubMatch.exec(source.replace(/^\.\//, ''));
-      return m ? 'stub:' + m[2] : null; // 组 1 = 可选 ../.. 前缀，组 2 = 模块名（同 r62 模式）
-    },
-    load(id: string) {
-      return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
-    },
-  };
-  return bundleContract(name, { entrySource: entrySource, banner: BANNER_RAF_CTX_HTML_BODY_PERF_DOC, entryFile: name + '_entry', plugins: [leafStubs as never] });
+  return bundleContract(name, {
+    entrySource, banner: BANNER_RAF_CTX_HTML_BODY_PERF_DOC, entryFile: name + '_entry',
+    stub: { sources: stubs, match: stubMatch, mode: 'leaf' },
+  });
 }
 
 /* —— 通用 banner：DOM/location 桩 + createElement 记录（r65 同款）——

@@ -214,6 +214,11 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
     const onSignRemoved = (globalThis as Record<string, unknown>).__mcSignRemoved as ((x: number, y: number, z: number) => void) | undefined;
     if (onSignRemoved) onSignRemoved(x, y, z);
   }
+  // 楼梯被替换/移除时清理朝向侧表（redstone_ext 注册的全局钩子；对非楼梯格是 delete-miss，无害）
+  if (t !== old) {
+    const onStairDrop = (globalThis as Record<string, unknown>).__mcStairFacingDrop as ((x: number, y: number, z: number) => void) | undefined;
+    if (onStairDrop) onStairDrop(x, y, z);
+  }
   // 记录玩家编辑：区块数据被远景内存管理释放后，重建时会回放这些修改
   let em = chunkEdits.get(k);
   if (!em) { em = new Map<number, number>(); chunkEdits.set(k, em); }

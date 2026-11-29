@@ -79,6 +79,8 @@ for (let i = 0; i < 9; i++) {
   hcv.width = 48; hcv.height = 48;
   hc.appendChild(hcv);
   hc.addEventListener('click', () => selectHotbar(i));
+  // 键盘激活（与 3×3 格同模式；tabIndex=0 但此前只有 click）
+  hc.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectHotbar(i); } });
   hotbarEl.appendChild(hc);
   hotCells.push(hc); hotCv.push(hcv);
 }

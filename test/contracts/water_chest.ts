@@ -19,7 +19,7 @@
  * input/audio/fx/player）以桩模块替换；被测符号（fluid 纯函数、chest 合并判定与序列化）走真实代码；
  * WASM 侧加载真实 mcvoxel.wasm（构建产物），内核表由本文件按 src/wasm/kernel.ts 同式构建。
  */
-import { bundleContract, makeChecker, BANNER_DOC_3 } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_DOC_3, SHARED_STUBS } from '../contracts_harness.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -39,9 +39,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
   inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
     'export function updateHeld() {} export function updateHotbar() {}',
   creative: 'export function iconFor() { return null; }\nexport function showToast() {}',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
+  input: SHARED_STUBS.input,
   audio: 'export function sndChest() {} export function sndClick() {}',
   fx: 'export function spawnDrop() {}',
   player: 'export const keys = {}; export const player = { pos: { x: 0, y: 0, z: 0 } };',

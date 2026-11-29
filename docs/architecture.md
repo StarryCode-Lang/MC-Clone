@@ -76,7 +76,7 @@
 - **深层档按需**：delta 光照差分模糊测试默认 1000 步、深层档 3000 步。两档跑的是同一条确定性编辑序列的前缀（见 `tools/delta_test.mjs` 注释中的前缀性证明），因此深层档不丢任何差分覆盖，只是加长。
 - **浏览器并行与串行**：`verify` 主池把 autotest 104 项分 2 个 Chrome 页面并行执行，与 node 组同时跑；GPU 敏感的深层审计（双渲染冒烟/远景/奇观/视点/触屏）在 `verify:full` 串行收尾，避免互抢导致假失败。
 - **浏览器 autotest 跑生产构建**：`test/run_autotest.mjs` 默认先 `vite build` 再用 `tools/local_server.mjs` 静态服务 `dist/`——省掉 dev server 的逐模块 TS 转换（实测约 6s），且测的就是玩家拿到的产物；`--dev` 可强制走 vite dev server，构建失败自动回退。分片参数 `--shard/--shards` 只改变页面分工，父进程按 `autotest_manifest` 的 `ALL_TESTS` 校验并集；单跑不带分片仍是单页全量。
-- **契约清单以 manifest 为事实源**：`test/contracts_manifest.mjs` 维护 91 个契约的 5 组划分；`verify.mjs` 启动时与 `test/contracts/*.ts` 目录对账，漏登/多登直接 FATAL，`meta_contract_manifest` 再断言一次。`run_all.mjs` 仍按目录扫描（兼容旧每日自动化）。
+- **契约清单以 manifest 为事实源**：`test/contracts_manifest.mjs` 维护 91 个契约的 5 组划分；`verify.mjs` 启动时与 `test/contracts/*.ts` 目录对账，漏登/多登直接 FATAL，`meta_contract_manifest` 再断言一次。
 - **契约分组与隔离**：分组按实测耗时 LPT 贪心（5 组负载约 2.9s），组内顺序 import，跨契约的 `globalThis` 污染由 `contracts_group_runner` 快照/恢复隔离；rolldown bundle 按源码/契约/版本缓存，任一变化即失效，断言照常执行。
 - **typecheck 去重**：data/worldgen/worker/wasm 子配置只额外开启 `noImplicitAny`/`noImplicitReturns`，这两项已并入主 tsconfig 且主配置 include 覆盖全部 `src+tools`；verify 只跑主配置，单独排障仍可用 `npm run typecheck:*`。
 - **失败短路**：任一作业失败即 kill 自己 spawn 的进程树，未启动作业记为 FAIL，输出项数固定；失败日志按作业标签落在 `node_modules/.tmp/verify-fail-*.log`。

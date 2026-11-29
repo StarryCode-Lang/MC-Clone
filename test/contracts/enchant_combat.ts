@@ -13,23 +13,12 @@
  * 运行方式：同 difficulty.ts —— rolldown 自打包 + DOM shim；enchants/armor/blocks/config 全真实，
  * 无渲染/输入依赖，不挂叶子桩（正则拦截器留着以防 import 图扩散）。
  */
-import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
-  render: 'export const scene = { add() {}, remove() {} };',
+  render: SHARED_STUBS.render_scene,
   world: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}',
-  audio: 'export function playNoise() {}',
-};
-const leafStubs = {
-  name: 'enchant-combat-leaf-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/')) return null;
-    const m = /^\.\/(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
+  audio: SHARED_STUBS.audio_playnoise,
 };
 
 const M = await bundleContract('enchant_combat', {
@@ -47,7 +36,7 @@ export const armorSlots = A.armorSlots;
 `,
   banner: BANNER_RAF_CTX_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [leafStubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\/)?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus)$/, mode: 'leaf' },
 });
 
 const E = M.enchants as typeof import('../../src/enchants');

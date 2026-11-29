@@ -26,7 +26,7 @@
  * 两行语义，fx 桩收集 spawnDrop；crafting.ts 的 UI 桩同 lapis.ts。其余被测模块
  * （blocks/blocktables/mining/crafting/worldgen/config/crops）全部走真实代码。
  */
-import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）。'./crops2_stub_world' 由插件映射到 world 桩，
  *    使测试能像真实 world.ts 一样驱动 setBlock（含依附物递归 + notifyCrops 钩子）。—— */
@@ -57,20 +57,16 @@ export function setBlock(x, y, z, t) {
   if (globalThis.__cropsNotify) globalThis.__cropsNotify(x, y, z, old, t);
 }
 `,
-  fx: 'export function spawnDrop(x, y, z, type) { (globalThis.__drops ||= []).push({ x, y, z, type }); }',
-  lighting: 'export function getLightRaw() { return 0xf0; }', // 天空光 15：满足生长光照 ≥ 9
+  fx: SHARED_STUBS.fx_drops,
+  lighting: SHARED_STUBS.lighting_f0, // 天空光 15：满足生长光照 ≥ 9
   audio: 'export function playNoise() {} export function sndClick() {}',
-  weather: 'export const wCur = { rain: 0 };',
+  weather: SHARED_STUBS.weather_wcur,
   // —— crafting.ts 的 UI 桩（同 lapis.ts；被测对象只有 RECIPES/matchRecipe 数据）——
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  player: 'export const keys = {};',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
+  inventory: SHARED_STUBS.inventory,
+  creative: SHARED_STUBS.creative,
+  player: SHARED_STUBS.player_keys,
+  input: SHARED_STUBS.input,
+  armor: SHARED_STUBS.armor,
 };
 const uiStubs = {
   name: 'crops2-contracts-stubs',

@@ -9,13 +9,13 @@
  *
  * 运行方式：同 batchc/batchd —— rolldown 自打包；notes/blocks 真实，audio 为桩。
  */
-import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
-  render: 'export const scene = { add() {}, remove() {} };\nexport const camera = { position: { x: 0, y: 1.62, z: 0 } };',
+  render: SHARED_STUBS.render_cam_simple,
   world: 'export const chunks = new Map();\nexport const chunkEdits = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }\nexport function getChunk() { return null; }',
-  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}',
-  lighting: 'export function getLightRaw() { return 0; }',
+  audio: SHARED_STUBS.audio_full,
+  lighting: SHARED_STUBS.lighting,
   player: 'export function isSolid() { return false; }\nexport const keys = {};\nexport const respawnPos = null;\nexport function setRespawnPos() {}\n' +
     'export function drainFood() {}\nexport function addExhaustion() {}\n' +
     'export const player = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 } };',
@@ -28,31 +28,14 @@ const STUB_SOURCE: Record<string, string> = {
     'export function iconFor() { return document.createElement("canvas"); }\nexport const creative = false;\n' +
     'export function setCreative() {}\nexport function openInventory() {}\nexport function closeInventory() {}\n' +
     'export function itemSpriteGeometry() { return {}; }\nexport function itemSpriteMaterial() { return {}; }',
-  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}\nexport function spawnParticles() {}',
-  input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\n' +
-    'export function releaseGameInput() {}\nexport const sprintLatch = false;\nexport const overlayEl = null;\nexport const locked = false;',
-  interaction: 'export function camDir() { return { x: 0, y: 0, z: 1 }; }',
-  menus: 'export function heldItem() { return null; }',
-  weather: 'export let weather = "clear";\nexport const wCur = { rain: 0, snow: 0 };\nexport function columnTopAt() { return -1; }\n' +
-    'export function weatherTarget() { return { fogN: 10, fogF: 100, dim: 1, rain: 0, snow: 0, gray: 0, cloudO: 0.8 }; }\n' +
-    'export function _setWeather() {}\nexport function _setWeatherT() {}',
-  crops: 'export function trampleFarmland() {}',
-  fluid: 'export function deserializeFluidFlow() {}\nexport function serializeFluidFlow() { return []; }',
-  experience: 'export let xpTotal = 0;\nexport function setXpTotal(v) { xpTotal = v; }\nexport function addXp() {}\n' +
-    'export function xpForLevelCheck() { return 0; }\nexport function levelFromXp() { return 0; }',
-};
-const leafStubs = {
-  name: 'batche-leaf-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer) return null;
-    const imp = importer.replace(/\\/g, '/');
-    if (!imp.includes('/src/') && !imp.includes('batche_entry')) return null;
-    const m = /^(\.\.\/\.\.\/)?\.?\/?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|player|survival)$/.exec(source.replace(/^\.\//, ''));
-    return m ? 'stub:' + m[2] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
+  fx: SHARED_STUBS.fx_all,
+  input: SHARED_STUBS.input_locked,
+  interaction: SHARED_STUBS.interaction_fwd,
+  menus: SHARED_STUBS.menus,
+  weather: SHARED_STUBS.weather_view,
+  crops: SHARED_STUBS.crops_trample,
+  fluid: SHARED_STUBS.fluid_serial,
+  experience: SHARED_STUBS.experience_xp,
 };
 
 const M = await bundleContract('batche', {
@@ -66,7 +49,7 @@ export const save = { nextBackupSlot, BACKUP_SLOTS };
 `,
   banner: BANNER_RAF_CTX_BODY_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [leafStubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\.\/\.\.\/)?\.?\/?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|player|survival)$/, mode: 'leaf' },
 });
 
 

@@ -22,15 +22,14 @@
  * creative/input/armor/weather 以桩模块替换；world 用 Map 存根（可写入草方块驱动吃草判定）、
  * fx 桩记录 spawnDrop 观察鸡蛋；blocks/mobrules/entities/mob_models/worldgen 全走真实代码。
  */
-import { bundleContract, makeChecker, BANNER_HTML_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_HTML_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 import path from 'node:path';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
 
 
 /* —— 渲染 / UI 依赖桩（同 dye_sheep 契约；world 换成 Map 存根、fx 记录 spawnDrop）—— */const STUB_SOURCE: Record<string, string> = {
-  render: 'export const scene = { add() {}, remove() {} };\n' +
-    'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
+  render: SHARED_STUBS.render_cam,
   player: 'const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0 } };\n' +
     'export function drainFood() {}\nexport function addExhaustion() {}\n' +
     '(globalThis).__r58StubPlayer = player;\n' +
@@ -46,31 +45,14 @@ import path from 'node:path';
     '(globalThis).__r58drops = [];\n' +
     'export function spawnDrop(x, y, z, t) { (globalThis).__r58drops.push({ x, y, z, t }); }',
   audio: 'export function playTone() {} export function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {} export function sndClick() {} export function playNoise() {}\nexport function setRainAmbient() {}',
-  weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
-  lighting: 'export function getLightRaw() { return 0; }',
-  interaction: 'export function camDir() { return { x: 0, y: 0, z: -1 }; }',
-  survival: 'export function damage() {}',
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}\n' +
-    'export function returnStackToHotbar() { return false; } export function swapSelectedWith() {}\n' +
-    'export function addStackAtomic() { return false; }',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
-};
-const stubs = {
-  name: 'batch-r58-contracts-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/')) return null;
-    const m = /^\.\/(render|player|world|fx|audio|lighting|interaction|survival|inventory|creative|input|armor)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
+  weather: SHARED_STUBS.weather_arr,
+  lighting: SHARED_STUBS.lighting,
+  interaction: SHARED_STUBS.interaction_back,
+  survival: SHARED_STUBS.survival_damage,
+  inventory: SHARED_STUBS.inventory_return,
+  creative: SHARED_STUBS.creative,
+  input: SHARED_STUBS.input,
+  armor: SHARED_STUBS.armor,
 };
 
 const M = await bundleContract('batch_r58', {
@@ -91,7 +73,7 @@ export { B, mobs, spawnMobAt, updateMobs, feedMob, shearMob, applyShearedLook, k
   banner: BANNER_HTML_DOC,
   inputName: 'batch_r58_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [stubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\/)?(render|player|world|fx|audio|lighting|interaction|survival|inventory|creative|input|armor)$/, mode: 'leaf' },
 });
 
 const {

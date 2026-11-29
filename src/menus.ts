@@ -63,7 +63,7 @@ btnRestoreBackup.addEventListener('click', async () => {
   // D120：把最新备份槽写回主档并整页重载（restorePending 期间自动保存被挂起）
   const ok = await restoreFromBackupSlot(0);
   if (!ok) {
-    alert(lang === 'en' ? 'No usable backup was found.' : '没有可用的备份。');
+    showToast(T('backupNone'));
     return;
   }
   location.reload();
@@ -77,7 +77,7 @@ btnWorldStyle.addEventListener('click', () => {
 btnExportSave.addEventListener('click', async () => {
   const backup = await exportWorldBackup();
   if (!backup) {
-    alert(lang === 'en' ? 'No saved world was found in this browser.' : '当前浏览器中还没有可备份的世界。');
+    showToast(T('backupEmpty'));
     return;
   }
   const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
@@ -93,16 +93,16 @@ importInput.addEventListener('change', async () => {
   const file = importInput.files?.[0];
   importInput.value = '';
   if (!file || file.size > 50 * 1024 * 1024) {
-    if (file) alert(lang === 'en' ? 'The backup file is too large.' : '备份文件过大，无法导入。');
+    if (file) showToast(T('backupTooLarge'));
     return;
   }
   try {
     const result = await importWorldBackup(JSON.parse(await file.text()));
     if (!result) throw new Error('invalid backup');
-    alert(lang === 'en' ? `Imported ${result.imported} world(s).` : `已导入 ${result.imported} 个世界。`);
+    showToast(T('backupImported').replace('{0}', String(result.imported)));
     location.href = `${location.pathname}?${result.slot === 'fantasy' ? 'world=fantasy&' : ''}seed=${result.seed}`;
   } catch {
-    alert(lang === 'en' ? 'This is not a valid MCC world backup.' : '该文件不是有效的 MCC 世界备份。');
+    showToast(T('backupInvalid'));
   }
 });
 export function refreshSaveMenu() {
@@ -377,3 +377,8 @@ export function closeStatsPanel(): void {
 }
 registerPanel({ id: 'statsPanel', isOpen: () => statsOpen, close: () => closeStatsPanel(), hotkeys: false });
 export function toggleStatsPanel(): void { if (statsOpen) closeStatsPanel(); else openStatsPanel(); }
+
+/* 测试就绪信号：menus.ts 顶层的全部 UI 绑定（含设置面板控件）至此已挂完。
+ * test/ux_walkthrough.mjs 用它替代「静态 DOM 存在」判定，消除 dev server
+ * transform 未完成时点击落空的竞态。 */
+(window as { __mcUiReady?: boolean }).__mcUiReady = true;

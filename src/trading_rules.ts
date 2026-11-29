@@ -50,7 +50,6 @@ import { _setMouseL, _setMouseR, releaseGameInput } from './input';
 import { keys } from './player';
 import { markSaveDirty } from './savedata';
 import { EXTRA_TRADES } from './wonder_r30_station';
-import { iconFor, showToast } from './creative';
 import { playNoise } from './audio';
 import { rollOffers } from './enchants';
 import { addXp } from './experience';

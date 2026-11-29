@@ -21,24 +21,7 @@
  *
  * 运行方式说明（同 r65/r62 自打包模式）：重依赖以桩模块替换；rolldown 打包为单文件 ESM 再 import。
  */
-import { bundleContract, makeChecker, BANNER_HTML_DOC } from '../contracts_harness.ts';
-
-async function bundle(name: string, entrySource: string, stubs: Record<string, string>, stubMatch: RegExp) {
-const leafStubs = {
-    name: name + '-leaf-stubs',
-    resolveId(source: string, importer: string | undefined) {
-      if (!importer) return null;
-      const imp = importer.replace(/\\/g, '/');
-      if (!imp.includes('/src/') && !imp.includes(name + '_entry')) return null;
-      const m = stubMatch.exec(source.replace(/^\.\//, ''));
-      return m ? 'stub:' + m[2] : null; // 组 1 = 可选 ../.. 前缀，组 2 = 模块名（同 r62 模式）
-    },
-    load(id: string) {
-      return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
-    },
-  };
-  return bundleContract(name, { entrySource: entrySource, banner: BANNER_HTML_DOC, entryFile: name + '_entry', plugins: [leafStubs as never] });
-}
+import { bundleContract, makeChecker, BANNER_HTML_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 /* —— DOM / 浏览器全局 shim（config.ts 顶层需要；同 batch_r58 banner）—— */
 
@@ -62,8 +45,7 @@ export { B, hash2, SEED, mobs, spawnMobAt, updateMobs, spawnPatrolSquad, killMob
   PATROL_SQUAD_SIZE, PATROL_ROUTE_POINTS, patrolWaypoints, foxAsleep, FOX_CARRY_CHANCE, FOX_CARRY_POOL, foxCarryPick, setWorldGenContext };
 `;
 const STUBS_A: Record<string, string> = {
-  render: 'export const scene = { add() {}, remove() {} };\n' +
-    'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
+  render: SHARED_STUBS.render_cam,
   player: 'const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0 } };\n' +
     'export function drainFood() {}\nexport function addExhaustion() {}\n' +
     '(globalThis).__r69StubPlayer = player;\n' +
@@ -80,23 +62,21 @@ const STUBS_A: Record<string, string> = {
     'export function spawnDrop(x, y, z, t) { (globalThis).__r69drops.push({ x, y, z, t }); }',
   audio: 'export function playTone() {} export function sndMobAt() {}\nexport function sndSquid() {} export function sndClick() {} export function playNoise() {}\n' +
     'export function sndPatrolHorn() {}\nexport function setRainAmbient() {}',
-  weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
-  lighting: 'export function getLightRaw() { return 0; }',
-  interaction: 'export function camDir() { return { x: 0, y: 0, z: -1 }; }',
-  survival: 'export function damage() {}',
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}\n' +
-    'export function returnStackToHotbar() { return false; } export function swapSelectedWith() {}\n' +
-    'export function addStackAtomic() { return false; }',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
+  weather: SHARED_STUBS.weather_arr,
+  lighting: SHARED_STUBS.lighting,
+  interaction: SHARED_STUBS.interaction_back,
+  survival: SHARED_STUBS.survival_damage,
+  inventory: SHARED_STUBS.inventory_return,
+  creative: SHARED_STUBS.creative,
+  input: SHARED_STUBS.input,
+  armor: SHARED_STUBS.armor,
 };
-const A = await bundle('r69_world', entryA, STUBS_A,
-  /^(\.\.\/\.\.\/)?\.?\/?(render|player|world|fx|audio|lighting|interaction|survival|inventory|creative|input|armor|weather)$/);
+const A = await bundleContract('r69_world', {
+  entrySource: entryA,
+  banner: BANNER_HTML_DOC,
+  entryFile: 'r69_world_entry',
+  stub: { sources: STUBS_A, match: /^(\.\.\/\.\.\/)?\.?\/?(render|player|world|fx|audio|lighting|interaction|survival|inventory|creative|input|armor|weather)$/, mode: 'leaf' },
+});
 const {
   B, hash2, SEED, mobs, spawnMobAt, updateMobs, spawnPatrolSquad, killMob, serializeMobs, restoreMobs, applyFoxCarry,
   PATROL_SQUAD_SIZE, PATROL_ROUTE_POINTS, patrolWaypoints, foxAsleep, FOX_CARRY_CHANCE, FOX_CARRY_POOL, foxCarryPick,
@@ -316,16 +296,25 @@ export let NETHER_WORLD = false;
 export let END_WORLD = false;
 export { __paramCalls, __ops, __panners };
 `;
-const Au = await bundle('r69_audio', `
+const Au = await bundleContract('r69_audio', {
+  entrySource: `
 import { sndMobAt, sndMob, sndPatrolHorn, patrolHornGain, PATROL_HORN_RANGE, resetVoices, setAudioListener, SND_RANGE } from '../../src/audio';
 import { __paramCalls, resetParamCalls, __ops, resetOps, __panners } from './config';
 export const AU = { sndMobAt, sndMob, sndPatrolHorn, patrolHornGain, PATROL_HORN_RANGE, resetVoices, setAudioListener, SND_RANGE };
 export { __paramCalls, resetParamCalls, __ops, resetOps, __panners };
-`, {
-  config: CFG_STUB,
-  render: 'export const sunDir = { x: 0.5, y: 1, z: 0.2 };',
-  blocks: 'export const BEDROCK = 1, BRICKS = 2, COBBLE = 3, GRAVEL = 4, LOG = 5, PLANKS = 6, SAND = 7, STONE = 8;',
-}, /^(\.\.\/\.\.\/)?\.?\/?(config|render|blocks)$/);
+`,
+  banner: BANNER_HTML_DOC,
+  entryFile: 'r69_audio_entry',
+  stub: {
+    sources: {
+      config: CFG_STUB,
+      render: 'export const sunDir = { x: 0.5, y: 1, z: 0.2 };',
+      blocks: 'export const BEDROCK = 1, BRICKS = 2, COBBLE = 3, GRAVEL = 4, LOG = 5, PLANKS = 6, SAND = 7, STONE = 8;',
+    },
+    match: /^(\.\.\/\.\.\/)?\.?\/?(config|render|blocks)$/,
+    mode: 'leaf',
+  },
+});
 {
   const AUo = Au as unknown as {
     AU: {

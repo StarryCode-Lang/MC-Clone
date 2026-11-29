@@ -608,3 +608,137 @@ globalThis.document = {
 };
 `;
 
+/* ---- 常用桩库：跨契约逐字重复的桩源码（从 test/contracts/*.ts 的高频版本原样收录） ----
+ * 背景：68 个契约各自手写 STUB_SOURCE，其中大量桩段逐字重复（input/inventory/creative/
+ * armor/savedata/lighting…）。本表按「出现频次最高的逐字版本」收录这些桩源；契约文件里用
+ * `SHARED_STUBS.input` 等引用替换各自的手写副本，打包输入与原文件逐字节一致（CRLF 版本
+ * 以 \r\n 转义原样保留）。
+ * 约定：同名导出但行为不同的变体绝不合并，用后缀区分（input_sprint / input_locked 等）；
+ * 与 SHARED_STUBS 值仅换行符或语句顺序不同的版本也按原值保留（不强行归并）。 */
+export const SHARED_STUBS: Record<string, string> = {
+  /** 19 处逐字共用（batch7c / lapis / smithing / r80_mobs / wave12_end_deep 等） */
+  input: 'export function _setMouseL() {} export function _setMouseR() {}\nexport function lockPointer() {} export function releaseGameInput() {}\nexport const overlayEl = { style: {} };',
+  /** 6 契约共用（batchc / creeper / difficulty / nether2 / r89_nether_deep / wave16_explore） */
+  input_sprint: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\nexport function releaseGameInput() {}\nexport const sprintLatch = false;',
+  /** 6 契约共用（batchd / batche / batchf / batchg / r62_cmds / r63_r64） */
+  input_locked: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\nexport function releaseGameInput() {}\nexport const sprintLatch = false;\nexport const overlayEl = null;\nexport const locked = false;',
+  /** 12 处逐字共用（batch7c / crafting_grid / lapis / r80_mobs / wave12_end_deep 等） */
+  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\nexport function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
+  /** 4 契约共用（difficulty / nether2 / r89_nether_deep / wave16_explore） */
+  inventory_add: 'export const selIdx = 0;\nexport const slots = [];\nexport function updateHotbar() {}\nexport function updateHeld() {}\nexport function addItem() { return true; }',
+  /** 3 契约共用（batchd / r62_cmds / r63_r64；given 记录 addItem 调用） */
+  inventory_given: 'export const given = [];\nexport const selIdx = 0;\nexport const slots = [];\nexport function addItem(type) { given.push(type); return true; }\nexport function updateHotbar() {}\nexport function updateHeld() {}\nexport function drawDurability() {}\nexport function selectSlot() {}\nexport function maxStackFor() { return 64; }\nexport function addItems() {}\nexport function durabilityFor() { return 0; }',
+  /** 3 契约共用（batch_r58 / dye_sheep / r69_r70） */
+  inventory_return: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\nexport function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}\nexport function returnStackToHotbar() { return false; } export function swapSelectedWith() {}\nexport function addStackAtomic() { return false; }',
+  /** 2 契约共用（batchf / batchg） */
+  inventory_swing: 'export const given = [];\nexport const selIdx = 0;\nexport const slots = [null,null,null,null,null,null,null,null,null];\nexport function addItem() { return true; }\nexport function updateHotbar() {}\nexport function updateHeld() {}\nexport function drawDurability() {}\nexport function selectSlot() {}\nexport function maxStackFor() { return 64; }\nexport function addItems() {}\nexport function durabilityFor() { return 0; }\nexport function swing() {}',
+  /** 16 处逐字共用（batch7c / bed_geometry / crafting_grid / lapis / smithing 等） */
+  creative: 'export function showToast() {} export function iconFor() { return null; }',
+  /** 5 契约共用（creeper / difficulty / nether2 / r89_nether_deep / wave16_explore） */
+  creative_pix: 'export function showToast() {}\nexport function makePixIcon() { return { width: 16, height: 14 }; }',
+  /** 6 契约共用（batchd/r62/r63 与 batche/f/g；导出集合一致仅语句顺序不同） */
+  creative_ui: 'export function showToast() {}\nexport function makePixIcon() { return { width: 16, height: 14 }; }\nexport function itemSpriteGeometry() { return {}; }\nexport function itemSpriteMaterial() { return {}; }\nexport function iconFor() { return document.createElement("canvas"); }\nexport const creative = false;\nexport function setCreative() {}\nexport function openInventory() {}\nexport function closeInventory() {}',
+  /** 15 处逐字共用（batch_r58 / crafting_grid / lapis / r80_mobs / wave12_end_deep 等） */
+  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\nexport function unequipArmor() {}',
+  /** 12 处逐字共用（batch7c / crafting_grid / lapis / smithing / w7_agri 等） */
+  player_keys: 'export const keys = {};',
+  /** 3 契约共用（r77_deco / r81_geology / r82_dye_wood） */
+  player_pos: 'export const player = { pos: { x: 0.5, y: 64, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };\r\nexport const keys = {};',
+  /** 2 契约共用（batchd / r62_cmds） */
+  player_phys: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport function addExhaustion() {}\nexport function setRespawnPos() {}\nexport const keys = {};\nexport const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x:0, y:0, z:0, set(){} }, health: 20, hunger: 20, saturation: 5 };',
+  /** 2 契约共用（r59_deco / r61_deco2） */
+  player_full: '\r\nexport const player = { pos: { x: 0.5, y: 64, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };\r\nexport const keys = {};\r\nexport const KEY_ALIAS = {};\r\nexport const respawnPos = { x: 0, y: 64, z: 0 };\r\nexport function setRespawnPos() {}\r\nexport function isSolid() { return false; }\r\nexport const BED_TOP_HEIGHT = 0.5625;\r\nexport const BED_FALL_DAMAGE_FACTOR = 1;\r\nexport function opaqueCullNeighbor() { return false; }\r\nexport function blockTopHeight() { return 1; }\r\nexport function drainFood() {}\r\nexport function addExhaustion() {}\r\nexport function physicsStep() {}\r\nexport let targetFov = 70;\r\nexport const SPAWN = { x: 0, y: 64, z: 0 };\r\n',
+  /** 9 契约共用（atlas_capacity / r27_r37_families / r81_geology / w7_agri / world_far_read 等） */
+  savedata: 'export function markSaveDirty() {}',
+  /** 2 契约共用（r77_deco / r79_quick_wins） */
+  savedata_furnaces: 'export function markSaveDirty() {}\r\nexport function serializeFurnaces(m) { return JSON.stringify([...m]); }\r\nexport function deserializeFurnaces(s) { return new Map(); }',
+  /** 2 契约共用（r59_deco / r61_deco2；整包存档序列化族） */
+  savedata_full: '\r\nexport const saveDirty = false;\r\nexport const saveRevision = 0;\r\nexport function markSaveDirty() {}\r\nexport function clearSaveDirty() {}\r\nexport function serializeEdits() { return []; }\r\nexport function deserializeEdits() {}\r\nexport function serializeSlot() { return null; }\r\nexport function serializeSlots() { return []; }\r\nexport function deserializeSlot() {}\r\nexport function deserializeSlots() {}\r\nexport function serializeEntities() { return []; }\r\nexport function deserializeEntities() {}\r\nexport function serializeEffects() { return []; }\r\nexport function deserializeEffects() {}\r\nexport function serializeFurnaces() { return []; }\r\nexport function deserializeFurnaces() {}\r\nexport function serializeBrews() { return []; }\r\nexport function deserializeBrews() {}\r\nexport function serializeDispensers() { return []; }\r\nexport function deserializeDispensers() {}\r\nexport function serializeHoppers() { return []; }\r\nexport function deserializeHoppers() {}\r\nexport function validateSaveData() { return true; }\r\nexport function migrateSaveData() {}\r\nexport function remapLegacyItemId(t) { return t; }\r\nexport const MAX_ENCH_ENTRIES = 0;\r\nexport function validSlot() { return true; }\r\n',
+  /** 18 契约共用（batchc-e/f/g / creeper / difficulty / r62 / r63_r64 等） */
+  lighting: 'export function getLightRaw() { return 0; }',
+  /** 9 契约共用（crops2 / r54_r55 / r67_r68 / r73_r74 / r77 / r79 / r81 / r82 / w7_agri） */
+  lighting_f0: 'export function getLightRaw() { return 0xf0; }',
+  /** 2 契约共用（r59_deco / r61_deco2） */
+  lighting_relight: '\r\nexport function getLightRaw() { return 0xf0; }\r\nexport function relightRegion() {}\r\nexport function relightBlockDelta() {}\r\n',
+  /** 11 契约共用（batch_r58 / creeper / difficulty / dye_sheep / nether2 / r69_r70 / r80 等） */
+  weather_arr: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
+  /** 3 契约共用（batchd / r62_cmds / r63_r64） */
+  weather_toggle: 'export let weather = "clear";\nexport const wCur = { rain: 0, snow: 0 };\nexport function __setWeather(v) { weather = v; }\nexport function _setWeather(v) { weather = v; }\nexport function _setWeatherT(v) {}\nexport function columnTopAt() { return -1; }',
+  /** 3 契约共用（batche / batchf / batchg） */
+  weather_view: 'export let weather = "clear";\nexport const wCur = { rain: 0, snow: 0 };\nexport function columnTopAt() { return -1; }\nexport function weatherTarget() { return { fogN: 10, fogF: 100, dim: 1, rain: 0, snow: 0, gray: 0, cloudO: 0.8 }; }\nexport function _setWeather() {}\nexport function _setWeatherT() {}',
+  /** 3 契约共用（crops2 / r54_r55 / w7_agri） */
+  weather_wcur: 'export const wCur = { rain: 0 };',
+  /** 2 契约共用（r59_deco / r61_deco2） */
+  weather_full: '\r\nexport let weather = \'clear\';\r\nexport const weatherTarget = \'clear\';\r\nexport const wCur = { fogN: 0, fogF: 0, cloudO: 0, dim: 1, rain: 0, snow: 0, gray: 0 };\r\nexport function updateWeather() {}\r\nexport function setColumnTopSource() {}\r\nexport function setPrecipViewpointSource() {}\r\nexport const precipStats = { drops: 0 };\r\nexport function precipBlocked() { return false; }\r\nexport function columnTopAt() { return 0; }\r\nexport function updatePrecip() {}\r\nexport function _setWeather() {}\r\nexport function _setWeatherT() {}\r\n',
+  /** 8 处逐字共用（atlas_capacity / enchant_combat / r67_r68 / r73_r74 / r77 / r79 / r81 / r82） */
+  render_scene: 'export const scene = { add() {}, remove() {} };',
+  /** 11 处逐字共用（batch_r58 / creeper / difficulty / dye_sheep / nether2 / orbs / r69_r70 / r80 等） */
+  render_cam: 'export const scene = { add() {}, remove() {} };\nexport const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
+  /** 5 契约共用（batche / batchf / batchg / batchi / wave16_explore） */
+  render_cam_simple: 'export const scene = { add() {}, remove() {} };\nexport const camera = { position: { x: 0, y: 1.62, z: 0 } };',
+  /** 3 契约共用（batchd / r62_cmds / r63_r64） */
+  render_added: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\nexport const camera = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0 } };',
+  /** 2 契约共用（r59_deco / r61_deco2；整包渲染面） */
+  render_full: '\r\nexport const scene = { add() {}, remove() {}, traverse() {}, fog: null, background: null };\r\nexport const camera = {\r\n  position: { x: 0, y: 0, z: 0, set() {}, copy() {}, addScaledVector() {} },\r\n  rotation: { order: \'YXZ\', x: 0, y: 0, z: 0 },\r\n  fov: 75, aspect: 1, near: 0.1, far: 1700,\r\n  add() {}, updateProjectionMatrix() {}, lookAt() {}, translateX() {}, translateY() {},\r\n};\r\nexport const renderer = { domElement: {}, setSize() {}, setPixelRatio() {}, render() {} };\r\nexport const canvas = { style: {}, tabIndex: 0, width: 0, height: 0,\r\n  focus() {}, requestPointerLock() {}, addEventListener() {}, removeEventListener() {}, getContext: () => null };\r\nexport const sunDir = { x: 0, y: 1, z: 0 };\r\nexport function ensureSmaa() {}\r\nexport function setSmaa() {}\r\nexport const smaaEnabled = false;\r\nexport const postProcessing = { pp: null };\r\nexport const CLOUD_PERIOD = 64;\r\nexport const DAY_TOP = 1; export const DAY_HOR = 0.2;\r\nexport const NIGHT_TOP = 0.05; export const NIGHT_HOR = 0.02;\r\nexport const SUNSET_TOP = 0.4; export const SUNSET_HOR = 0.15;\r\nexport const _topC = { r: 0, g: 0, b: 0 };\r\nexport const _horC = { r: 0, g: 0, b: 0 };\r\nexport const _grayC = { r: 0, g: 0, b: 0 };\r\nexport const uSkyTop = { value: null }; export const uSkyHor = { value: null };\r\nexport const uSunDir = { value: null }; export const uGlowAmt = { value: 0 };\r\nexport const skyGeo = null; export const skyWeights = null;\r\nexport const stars = null; export const sun = null; export const sunGlow = null; export const moon = null;\r\nexport const cloudTex = null; export const cloudTex2 = null;\r\nexport const cloudMat = null; export const cloudMat2 = null;\r\nexport const clouds = null; export const clouds2 = null;\r\nexport function smooth01(x) { return x; }\r\n',
+  /** 3 契约共用（batchd / batchi / r62_cmds） */
+  world_map: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }',
+  /** 3 契约共用（nether2 / r89_nether_deep / wave16_explore） */
+  world_chunk: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }\nexport const ckeyDecode = () => [0, 0];\nexport function getChunk() { return null; }',
+  /** 2 契约共用（creeper / difficulty） */
+  world_getchunk: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }\nexport function getChunk() { return null; }',
+  /** 2 契约共用（r77_deco / r79_quick_wins） */
+  world_store: '\r\nconst store = new Map();\r\nexport const chunks = new Map();\r\nexport const ckey = (cx, cz) => cx + \',\' + cz;\r\nexport const ckeyDecode = () => [0, 0]; // 第0波：数值区块键反解（桩）\r\nexport function getBlock(x, y, z) {\r\n  if (y < 0 || y >= 512) return 0;\r\n  return store.get(x + \',\' + y + \',\' + z) ?? 0;\r\n}\r\nexport function setBlock(x, y, z, t) { store.set(x + \',\' + y + \',\' + z, t); }\r\n',
+  /** 2 契约共用（r59_deco / r61_deco2） */
+  world_full: '\r\nconst store = new Map();\r\nexport const chunks = new Map();\r\nexport const chunkEdits = new Map();\r\nexport const dirtyMeshes = new Map();\r\nexport const ckey = (cx, cz) => cx + \',\' + cz;\r\nexport function getBlock(x, y, z) {\r\n  if (y < 0 || y >= 512) return 0;\r\n  return store.get(x + \',\' + y + \',\' + z) ?? 0;\r\n}\r\nexport function setBlock(x, y, z, t) { store.set(x + \',\' + y + \',\' + z, t); }\r\nexport function getChunk() { return null; }\r\nexport function applyChunkEdits() {}\r\nexport function registerChunkExtCells() {} // 第0波：增量登记钩子（桩为 no-op）\r\nexport const ckeyDecode = () => [0, 0]; // 第0波：数值区块键反解（桩）\r\nexport function flushDirtyMeshes() {}\r\nexport function columnTops() { return new Map(); }\r\nexport function setSyncGenAnchor() {} // getBlock 同步重建边界锚点（桩为 no-op）\r\n',
+  /** 5 契约共用（batchd / batche / nether2 / r89_nether_deep / wave16_explore） */
+  fx_all: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}\nexport function spawnParticles() {}',
+  /** 3 契约共用（creeper / difficulty / r62_cmds） */
+  fx_particles: 'export function spawnParticles() {} export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
+  /** 3 契约共用（crops2 / r54_r55 / r67_r68；spawnDrop 捕获到 __drops） */
+  fx_drops: 'export function spawnDrop(x, y, z, type) { (globalThis.__drops ||= []).push({ x, y, z, type }); }',
+  /** 2 契约共用（r77_deco / r81_geology） */
+  fx_flame: 'export function spawnDrop() {} export function emitFlame() {} export function emitSmoke() {}',
+  /** 7 契约共用（batch_r58 / bed_geometry / dye_sheep / r69_r70 / r80_mobs 等） */
+  survival_damage: 'export function damage() {}',
+  /** 5 契约共用（batchc / batchd / batchf / r62_cmds / r63_r64） */
+  survival_hits: 'export const hits = [];\nexport function damage(n, cause) { hits.push([n, cause]); }',
+  /** 10 处逐字共用（batch7c / batch8a / crafting_grid / lapis / r83 / smithing / w7_agri 等） */
+  audio_click: 'export function sndClick() {}',
+  /** 3 契约共用（enchant_combat / village_economy / w7_agri） */
+  audio_playnoise: 'export function playNoise() {}',
+  /** 5 契约共用（batchd / batche / batchg / r62_cmds / r63_r64） */
+  audio_full: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}',
+  /** 4 契约共用（creeper / difficulty / nether2 / r89_nether_deep） */
+  audio_mob: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}\nexport function sndClick() {}\nexport function sndLand() {}\nexport function sndSplash() {}\nexport function sndStep() {}',
+  /** 13 契约共用（batchc-e/f/g / bed_geometry / creeper / difficulty / nether2 / r62 / r63_r64 等） */
+  menus: 'export function heldItem() { return null; }',
+  /** 9 契约共用（batchd-e/f/g / bed_geometry / creeper / difficulty / r62 / r63_r64） */
+  crops_trample: 'export function trampleFarmland() {}',
+  /** 3 契约共用（nether2 / r89_nether_deep / wave16_explore；带甜浆果阶段探针） */
+  crops_berry: 'export function trampleFarmland() {}\nexport function berryStageOf() { return 0; }',
+  /** 9 契约共用（nether2 / r67_r68 / r73_r74 / r77 / r79 / r81 / r82 / r89 / wave16_explore） */
+  atlas_tex: 'export const atlasTex = {};',
+  /** 9 契约共用（nether2 / r67_r68 / r73_r74 / r77 / r79 / r81 / r82 / r89 / wave16_explore） */
+  mesher_furniture: 'export const matFurniture = {};',
+  /** 2 契约共用（r59_deco / r61_deco2） */
+  mesher_full: '\r\nexport const uDayUniform = { value: 0 };\r\nexport const uLightsUniform = { value: [] };\r\nexport const uTimeUniform = { value: 0 };\r\nexport const uNightVision = { value: 0 };\r\nexport const matOpaque = {};\r\nexport const matTerrain = {};\r\nexport const matWater = {};\r\nexport const matFarTerrain = {};\r\nexport const matHorizon = {};\r\nexport const matWaterFar = {};\r\nexport const matWaterDirect = {};\r\nexport const matFurniture = {};\r\n',
+  /** 2 契约共用（r59_deco / r61_deco2；tileUV 公式按 src/tileuv.ts 原样实现） */
+  atlas_full: '\r\n// atlas.ts 是 DOM 模块（模块作用域建 canvas + getContext(\'2d\')），必须桩掉。\r\n// tileUV/TILE_PAD 是 atlas.ts 对 ./tileuv 的转出（mesher.ts:12 从 \'./atlas\' 取 tileUV），\r\n// 这里按 src/tileuv.ts 原样实现同一公式（纯函数，数值与真实实现一致）。\r\nexport const TILE_PAD = 0.0006;\r\nexport const ATLAS_COLS = 8;\r\nexport const ATLAS_ROWS = 44;\r\nexport const ATLAS_W = ATLAS_COLS * 128;\r\nexport const ATLAS_H = ATLAS_ROWS * 128;\r\nexport const tileCell = (t) => [t % ATLAS_COLS, (t / ATLAS_COLS) | 0];\r\nexport function tileUV(t) {\r\n  const [cx, cy] = tileCell(t);\r\n  const x0 = cx * 128 + 32, y0 = cy * 128 + 32;\r\n  return [x0 / ATLAS_W + TILE_PAD, 1 - (y0 + 64) / ATLAS_H + TILE_PAD, (x0 + 64) / ATLAS_W - TILE_PAD, 1 - y0 / ATLAS_H - TILE_PAD];\r\n}\r\nexport const atlasTex = {};\r\nexport const atlasCanvas = { width: ATLAS_W, height: ATLAS_H, getContext: () => null };\r\nexport const atlasCanvasW = ATLAS_W, atlasCanvasH = ATLAS_H;\r\nexport const tileAvg = [];\r\n',
+  /** 7 契约共用（batchc-e/f/g / r62 / r63_r64；camDir 朝 +z） */
+  interaction_fwd: 'export function camDir() { return { x: 0, y: 0, z: 1 }; }',
+  /** 5 契约共用（creeper / difficulty / nether2 / r89_nether_deep / wave16_explore；target 可变探针） */
+  interaction_target: 'export let target = null;\nexport function camDir() { return { x: 0, y: 0, z: 1 }; }',
+  /** 6 契约共用（batch_r58 / dye_sheep / r69_r70 / r80_mobs 等；camDir 朝 -z） */
+  interaction_back: 'export function camDir() { return { x: 0, y: 0, z: -1 }; }',
+  /** 3 契约共用（batche / batchf / batchg） */
+  experience_xp: 'export let xpTotal = 0;\nexport function setXpTotal(v) { xpTotal = v; }\nexport function addXp() {}\nexport function xpForLevelCheck() { return 0; }\nexport function levelFromXp() { return 0; }',
+  /** 3 契约共用（batche / batchf / batchg） */
+  fluid_serial: 'export function deserializeFluidFlow() {}\nexport function serializeFluidFlow() { return []; }',
+  /** 4 契约共用（r77_deco / r79_quick_wins / r81_geology / r82_dye_wood） */
+  chorus: 'export function noteChorusFlower() {}',
+  /** 4 契约共用（r77_deco / r79_quick_wins / r81_geology / r82_dye_wood） */
+  end_rules: 'export function endGatewaySite() { return null; }',
+  /** 3 契约共用（r77_deco / r81_geology / r82_dye_wood） */
+  worldgen_gate: 'export function heightAt() { return 64; } export function endGatewayDestination() { return null; }',
+};
+

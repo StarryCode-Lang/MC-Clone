@@ -20,7 +20,7 @@
  * crops/config 全走真实代码。交互/渲染层（interaction.ts/entities.ts/redstone_ext.ts）不在
  * 打包范围——其行为由浏览器 autotest 覆盖（禁 Math.random 之外蜜蜂 AI 侧 30% 判定在 entities）。
  */
-import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 /* —— 桩：crops.ts 的重依赖（world = Map 体素存档；fx = 掉落收集；lighting/audio/weather 置空）——
  *  world 桩复刻真实 world.setBlock 的两行语义（同 crops2.ts）：t===AIR 时上方植物依附递归 +
@@ -44,10 +44,10 @@ export function setBlock(x, y, z, t) {
   if (globalThis.__cropsNotify) globalThis.__cropsNotify(x, y, z, old, t);
 }
 `,
-  fx: 'export function spawnDrop(x, y, z, type) { (globalThis.__drops ||= []).push({ x, y, z, type }); }',
-  lighting: 'export function getLightRaw() { return 0xf0; }', // 天空光 15：满足生长光照 ≥ 9
+  fx: SHARED_STUBS.fx_drops,
+  lighting: SHARED_STUBS.lighting_f0, // 天空光 15：满足生长光照 ≥ 9
   audio: 'export function playNoise() {} export function sndClick() {}',
-  weather: 'export const wCur = { rain: 0 };',
+  weather: SHARED_STUBS.weather_wcur,
 };
 const stubPlugin = {
   name: 'r54-r55-contracts-stubs',

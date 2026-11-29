@@ -215,7 +215,7 @@ function draw() {
     const durText = r.dur !== undefined && maxDur > 0 ? `<span>耐久 ${r.dur}/${maxDur}</span>` : '';
     const ench = itemEnchantLabel(r);
     // 第5波：改名结果显示自定义名（官方斜体青色名样式）
-    const label = r.name ? `<b style="color:#8fe0ff;font-style:italic">${r.name}</b>` : `<b>${nameOf(r.type)}</b>`;
+    const label = r.name ? `<b style="color:var(--ui-text-accent);font-style:italic">${r.name}</b>` : `<b>${nameOf(r.type)}</b>`;
     preview = `${label}${ench ? `<b>${ench}</b>` : ''}${durText}<span>等级花费：${p.cost}</span>`;
   }
   infoEl.innerHTML = info;
@@ -240,7 +240,7 @@ registerMendingSource('hotbar', {
 
 export function openAnvil(x: number, y: number, z: number) {
   if (anvilOpen) return;
-  closePanelsInGroup('station', 'anvilPanel'); // 同组互斥：先关掉其它工作台面板
+  closePanelsInGroup('panel', 'anvilPanel'); // 同组互斥：先关掉其它面板（组名与其余面板统一）
   pos = { x, y, z };
   anvilOpen = true;
   markPanelOpen('anvilPanel');
@@ -268,9 +268,14 @@ export function closeAnvil() {
 slotAEl.addEventListener('click', () => slotClick(0));
 slotBEl.addEventListener('click', () => slotClick(1));
 slotOutEl.addEventListener('click', takeResult);
-// 第5波改名输入条：输入变化即重算方案（官方实时显示花费）；keydown 不冒泡（游戏键位不触发）
+// 第5波改名输入条：输入变化即重算方案（官方实时显示花费）；keydown 不冒泡（游戏键位不触发）。
+// Esc 在输入框内直接关闭面板（提示文案说「E/Esc 关闭」——聚焦时全局 Esc 被 input.ts
+// 的 INPUT 早退拦下，这里补自己的分支，否则 Esc 在改名框里完全失效）。
 nameInput?.addEventListener('input', () => draw());
-nameInput?.addEventListener('keydown', (e) => e.stopPropagation());
+nameInput?.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'Escape') { e.preventDefault(); nameInput!.blur(); closeAnvil(); }
+});
 for (const [el, activate] of [[slotAEl, () => slotClick(0)], [slotBEl, () => slotClick(1)], [slotOutEl, takeResult]] as const) {
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } });
 }

@@ -28,35 +28,20 @@
  * 运行方式说明（同 r62/r60 自打包模式）：重依赖（render/world/mesher/worker）以桩模块替换；
  * 粒子 bundle 用真实 three/webgpu（PointsNodeMaterial.sizeNode 才支持逐粒子大小）。
  */
-import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_PERF_DOC_2 } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_PERF_DOC_2, wasmUrlStubPlugin, SHARED_STUBS } from '../contracts_harness.ts';
 
 /* —— 通用 banner：DOM/location 桩 + createElement 记录（runBench 输出断言用）——
  * fakeCtx 覆盖 2d 常用方法（fx.ts 模块级 flameTex IIFE 会真画布绘制，no-op 化保模块可加载） */
 
+// 叶子桩委托给 harness 的 stub 机制（leaf 模式语义与原手写插件逐字一致）；
+// `?url` 是 Vite 专有后缀，裸 rolldown 不认（Windows os error 123）——契约不测 wasm 内核，
+// 一律替换成占位 URL（wasmUrlStubPlugin，逐字沿用本文件原实现）。
 async function bundle(name: string, entrySource: string, stubs: Record<string, string>, stubMatch: RegExp) {
-const leafStubs = {
-    name: name + '-leaf-stubs',
-    resolveId(source: string, importer: string | undefined) {
-      if (!importer) return null;
-      const imp = importer.replace(/\\/g, '/');
-      if (!imp.includes('/src/') && !imp.includes(name + '_entry')) return null;
-      const m = stubMatch.exec(source.replace(/^\.\//, ''));
-      return m ? 'stub:' + m[2] : null; // 组 1 = 可选 ../.. 前缀，组 2 = 模块名（同 r62 模式）
-    },
-    load(id: string) {
-      return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
-    },
-  };
-// `?url` 是 Vite 专有后缀，裸 rolldown 不认——它把 './x.wasm?url' 当字面文件名去打开，// Windows 报 ERROR_INVALID_NAME（os error 123）。真实打包链里// mesher→stream→`new URL('./wasm/worker.ts', import.meta.url)` 会把 wasm/worker→wasm/kernel// 一并拉进来，于是 src/wasm/kernel.ts 的 `import wasmUrl from './mcvoxel.wasm?url'` 必然炸。// 契约不测 wasm 内核（wasmUrl 只在运行时 fetch），这里替换成占位 URL。const wasmUrlStub = {
-    name: name + '-wasm-url-stub',
-    resolveId(source: string) {
-      return /\.wasm\?url$/.test(source) ? 'stub:wasm-url' : null;
-    },
-    load(id: string) {
-      return id === 'stub:wasm-url' ? "export default 'mcvoxel.wasm';" : null;
-    },
-  };
-  return bundleContract(name, { entrySource: entrySource, banner: BANNER_RAF_CTX_BODY_PERF_DOC_2, entryFile: name + '_entry', plugins: [leafStubs as never, wasmUrlStub as never] });
+  return bundleContract(name, {
+    entrySource, banner: BANNER_RAF_CTX_BODY_PERF_DOC_2, entryFile: name + '_entry',
+    plugins: [wasmUrlStubPlugin(name)],
+    stub: { sources: stubs, match: stubMatch, mode: 'leaf' },
+  });
 }
 
 const { check, checks } = makeChecker();
@@ -76,17 +61,14 @@ export const pl = player;
   render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0 } };\n' +
     'export const sunDir = { x: 0.5, y: 1, z: 0.2 };',
-  world: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }',
-  player: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport function addExhaustion() {}\nexport function setRespawnPos() {}\nexport const keys = {};\n' +
-    'export const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x:0, y:0, z:0, set(){} }, health: 20, hunger: 20, saturation: 5 };',
+  world: SHARED_STUBS.world_map,
+  player: SHARED_STUBS.player_phys,
   fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
   // 实体桩：spawnMobAt 只认 x/z 列（落地生成后由命令层覆写 y）——契约主体是命令层的坐标处理
   entities: 'export const mobs = [];\nexport function killMob() {}\n' +
     'export function spawnMobAt(x, z, type) { const m = { type, pos: { x: x + 0.5, y: 70, z: z + 0.5 } }; mobs.push(m); return m; }',
-  survival: 'export const hits = [];\nexport function damage(n, cause) { hits.push([n, cause]); }',
-  weather: 'export let weather = "clear";\nexport const wCur = { rain: 0, snow: 0 };\n' +
-    'export function __setWeather(v) { weather = v; }\nexport function _setWeather(v) { weather = v; }\nexport function _setWeatherT(v) {}\n' +
-    'export function columnTopAt() { return -1; }',
+  survival: SHARED_STUBS.survival_hits,
+  weather: SHARED_STUBS.weather_toggle,
   inventory: 'export const given = [];\nexport const selIdx = 0;\nexport const slots = [];\n' +
     'export function addItem(type) { given.push(type); return true; }\nexport function updateHotbar() {}\nexport function updateHeld() {}\n' +
     'export function drawDurability() {}\nexport function selectSlot() {}\nexport function maxStackFor() { return 64; }\n' +
@@ -94,16 +76,12 @@ export const pl = player;
     // crafting.ts 经命名空间 import * as invGrid 访问这两个（真实 src/inventory.ts:285,294），
     // 桩缺导出时 rolldown 报 IMPORT_IS_UNDEFINED 警告——补齐保持桩与真实模块一致。
     'export function swapSelectedWith() {}\nexport function returnStackToHotbar() { return false; }',
-  creative: 'export function showToast() {}\nexport function makePixIcon() { return { width: 16, height: 14 }; }\n' +
-    'export function itemSpriteGeometry() { return {}; }\nexport function itemSpriteMaterial() { return {}; }\n' +
-    'export function iconFor() { return document.createElement("canvas"); }\nexport const creative = false;\n' +
-    'export function setCreative() {}\nexport function openInventory() {}\nexport function closeInventory() {}',
-  lighting: 'export function getLightRaw() { return 0; }',
-  input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\n' +
-    'export function releaseGameInput() {}\nexport const sprintLatch = false;\nexport const overlayEl = null;\nexport const locked = false;',
-  interaction: 'export function camDir() { return { x: 0, y: 0, z: 1 }; }',
-  menus: 'export function heldItem() { return null; }',
-  crops: 'export function trampleFarmland() {}',
+  creative: SHARED_STUBS.creative_ui,
+  lighting: SHARED_STUBS.lighting,
+  input: SHARED_STUBS.input_locked,
+  interaction: SHARED_STUBS.interaction_fwd,
+  menus: SHARED_STUBS.menus,
+  crops: SHARED_STUBS.crops_trample,
 }, /^(\.\.\/\.\.\/)?\.?\/?(render|world|lighting|fx|input|interaction|inventory|creative|weather|crops|menus|player|survival|entities)$/);
 {
   const X = A.cmd.executeCommand as (line: string) => { ok: boolean; msg: string };

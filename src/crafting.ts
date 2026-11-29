@@ -73,6 +73,7 @@ import * as invGrid from './inventory';
 import { showToast, iconFor } from './creative';
 import { keys } from './player';
 import { _setMouseL, _setMouseR, lockPointer, overlayEl, releaseGameInput } from './input';
+import { closePanelsInGroup, markPanelOpen } from './ui/panels';
 import { sndClick } from './audio';
 import { markSaveDirty } from './savedata';
 import { capacityFor, craftStacksAtomic, takeOneOf } from './stack_ops';
@@ -939,6 +940,11 @@ function rebuildBook() {
   search.value = bookQuery;
   search.style.cssText = 'margin:2px 2px 4px;font-size:12px;';
   search.addEventListener('input', () => { bookQuery = search.value; rebuildBook(); });
+  // 搜索框内 Esc 关闭合成面板（提示文案说「E/Esc 关闭」；聚焦时全局 Esc 被 input.ts
+  // 的 INPUT 早退拦下，这里补自己的分支，否则 Esc 在搜索框里完全失效）
+  search.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); search.blur(); closeCrafting(); }
+  });
   bookEl.appendChild(search);
   bookRowsEl = document.createElement('div');
   bookEl.appendChild(bookRowsEl);
@@ -1074,8 +1080,10 @@ function returnGridToHotbar(): number {
 ============================================================ */
 function openPanel(pos: { x: number; y: number; z: number } | null) {
   if (isCraftOpen) return;
+  closePanelsInGroup('panel', 'craftPanel'); // 同组面板互斥（与其余 11 个面板一致）
   isCraftOpen = true;
   tablePos = pos;
+  markPanelOpen('craftPanel');
   releaseGameInput(false);
   rebuild();
   rebuildBook();

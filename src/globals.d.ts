@@ -57,6 +57,7 @@ declare global {
     __signSerializer?: () => Record<string, [number, string[]]>;
     __signRestorer?: (value: unknown) => void;
     __mcSignRemoved?: (x: number, y: number, z: number) => void;
+    __mcStairFacingDrop?: (x: number, y: number, z: number) => void;
     __paintingSerializer?: PaintingSerializer;
     __paintingRestorer?: (value: unknown) => void;
     __leashSerializer?: LeashKnotSerializer;
@@ -116,6 +117,7 @@ declare global {
   var __signSerializer: (() => Record<string, [number, string[]]>) | undefined;
   var __signRestorer: ((value: unknown) => void) | undefined;
   var __mcSignRemoved: ((x: number, y: number, z: number) => void) | undefined;
+  var __mcStairFacingDrop: ((x: number, y: number, z: number) => void) | undefined;
   var __paintingSerializer: PaintingSerializer | undefined;
   var __paintingRestorer: ((value: unknown) => void) | undefined;
   var __leashSerializer: LeashKnotSerializer | undefined;

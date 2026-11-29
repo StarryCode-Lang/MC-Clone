@@ -16,7 +16,7 @@
  *      （波次只增不减；本契约固化第0波账本快照，后续波次追列「新占槽位」并抬基线）。
  *   4. tileUV/tileCell 反解与 kernel.ts 表构建同式（ATLAS_ROWS 推导，扩容自动跟随）。
  */
-import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -43,7 +43,7 @@ export function T(k) { return k; }
 
 const STUB_SOURCE: Record<string, string> = {
   config: CONFIG_STUB,
-  render: `export const scene = { add() {}, remove() {} };`,
+  render: SHARED_STUBS.render_scene,
   atlas: `export const atlasTex = {}; export const tileAvg: number[] = [];`,
   mesher_materials: `export const matFurniture = {}; export const matOpaque = {}; export const matTerrain = {}; export const matWater = {}; export const matWaterDirect = {};
 export const uDayUniform = { value: {} }; export const uLightsUniform = { node: {} }; export const uTimeUniform = { value: 0 };
@@ -52,28 +52,18 @@ export const uNightVision = { value: 0 };`,
 export function relightRegion() { return new Set(); }
 export function relightBlockDelta() { return new Set(); }`,
   weather: `export const weather = 'clear';`,
-  savedata: `export function markSaveDirty() {}`,
+  savedata: SHARED_STUBS.savedata,
   player: `export const player = { pos: { x: 0, y: 0, z: 0 } };`,
   worldgen: `export function heightAt() { return 40; }`,
   wasm_registry: `export function getW() { return null; }`,
 };
 
 async function bundle(name: string, entrySource: string, importerMatch: RegExp, stubs: Record<string, string> = STUB_SOURCE) {
-const stubPlugin = {
-    name: name + '-stubs',
-    resolveId(source: string, importer: string | undefined) {
-      if (!importer) return null;
-      const norm = importer.replace(/\\/g, '/');
-      if (!importerMatch.test(norm)) return null;
-      const m = /^\.\/([a-z_]+)$/.exec(source);
-      if (m && stubs[m[1]] !== undefined) return 'stub:' + m[1];
-      return null;
-    },
-    load(id: string) {
-      return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
-    },
-  };
-  return bundleContract(name, { entrySource: entrySource, banner: BANNER_BODY_PERF_DOC, entryFile: name + '_entry', plugins: [stubPlugin as never] });
+  // importer 模式委托给 harness 的 stub 机制（语义与原手写插件逐字一致）。
+  return bundleContract(name, {
+    entrySource, banner: BANNER_BODY_PERF_DOC, entryFile: name + '_entry',
+    stub: { sources: stubs, match: importerMatch, mode: 'importer' },
+  });
 }
 
 /* —— Bundle：tileuv（纯函数）+ blocktables/blocks（注册表，config/atlas 桩）—— */

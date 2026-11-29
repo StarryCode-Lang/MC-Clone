@@ -17,6 +17,8 @@
 | `cache_codec_test.mjs` | 区块调色板+RLE 编解码往返 |
 | `save_roundtrip_test.mjs` | 存档序列化 → 反序列化 → Map 往返 |
 | `save_transaction_test.mjs` | 存档写事务的并发修订与指纹 |
+| `save_segment_test.mjs` | R94 分段存档：段切分/拼回/分片/哈希口径（11 项） |
+| `save_compat_test.mjs` | R94 分段存档浏览器内兼容：旧档回退迁移/备份恢复/清档（19 项，自起 headless Chrome） |
 | `stack_ops_test.mjs` | 物品转移与合成事务 |
 | `worldgen_wasm_parity_test.mjs` | 多种子下 JS / WASM / Worker 世界生成一致性 |
 | `structure_parity_check.mjs` | 结构生成指纹与 `parity_baseline.json` 逐区比对（`parity_entry_impl.ts` 是其打包入口） |
@@ -36,6 +38,7 @@
 | `heap_retainers.mjs` | 堆快照 retainer 分析（谁直接持有目标类型对象） | `node tools/heap_retainers.mjs <snap.heapsnapshot> <构造器名> [topN]` |
 | `heap_introspect_probe.mjs` | 深度内省：定位 three.js WebGPU 后端内部 Map 与 stream 账本的持有结构 | `node tools/heap_introspect_probe.mjs --port 8797 --minutes 3` |
 | `gen_cost_probe.mjs` | 世界生成单区块耗时基准：`genChunkData + stampWorldgenExt` 的 p50/p95/max，并单列 stampBiomeDecor 贡献（自然世界 3 区域 × 64 区块） | `node tools/gen_cost_probe.mjs [--n=64 --seed=1337]` |
+| `perf_probe.mjs` | 帧率/帧分段/长帧归因探针（idle/fly 两场景 + bench + cpuAttr + 流送分账；真实 GPU，R93/R94 性能报告的测量工具） | `npm run perf:probe`（=`node tools/perf_probe.mjs --out test/artifacts/perf/probe.json`；`--pr/--rd` 可选） |
 | `unused_exports.mjs` | 零引用导出扫描：按 used / contract-only / dynamic-hook / self-only / dead 分类，产出 `docs/dead-exports.md` | `node tools/unused_exports.mjs --md docs/dead-exports.md` |
 
 ## 存档工具
@@ -50,6 +53,11 @@
   取代。后者有界并发（默认 6，`MCC_TEST_JOBS` 可调）、按目录发现契约、失败日志按标签分文件落盘；
   旧脚本是无界 spawn，在 Windows 上会打满页面文件导致大批契约假失败。
   只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading`。
+- `long_exploration_audit.mjs`（重复探索长测）：属性能探针而非测试，R94 迁至
+  `tools/long_exploration_probe.mjs`（`npm run test:long` 指向新路径）。
+- R94 清洗移除的一次性探针：`tools/save_write_perf_probe.mjs`（存档分段写入测量，结论已沉淀
+  进 docs/perf-optimization.md）、`tools/stream_attrib.mjs` + `tools/stream_report.mjs`（流送
+  分账归因对，同上）、`test/_narrow_probe.mjs`（被闸门内的 `test/narrow_layout_audit.mjs` 取代）。
 - 契约清单的唯一事实来源是 `test/contracts_manifest.mjs`；`test/contracts/*.ts` 与清单不一致时
   `verify` 启动即 FATAL（新增契约必须同时登记，`meta_contract_manifest` 再断一次）。
   临时 bundle 按进程号落在 `node_modules/.tmp-contracts.<pid>`，因此并行跑多个 `verify`

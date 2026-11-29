@@ -11,6 +11,8 @@ import { T } from './config';
 import { isAnySign, SIGN_LINES, SIGN_LINE_CHARS } from './blocks';
 import { markSaveDirty } from './savedata';
 import { setStandingSignFacing, standingSignFacingOf, clearStandingSignFacing } from './sign_facing';
+import { releaseGameInput } from './input';
+import { closePanelAndResume, markPanelOpen, registerPanel } from './ui/panels';
 
 export interface SignRecord { facing: number; lines: string[] }
 const keyOf = (x: number, y: number, z: number): string => x + ',' + y + ',' + z;
@@ -99,15 +101,24 @@ export function openSignEditor(x: number, y: number, z: number): void {
   // 命令 /setblock 等方式放置的牌没有登记记录：补一条空白记录，保证可编辑/可落档。
   if (!signs.has(keyOf(x, y, z))) registerSign(x, y, z, 0);
   editTarget = { x, y, z };
+  // 打字时不转视角 / WASD 不进文本框（同铁砧 openAnvil 的做法）；触屏摇杆经
+  // 面板注册表（isAnyPanelOpen）由 touch.ts 收起。
+  releaseGameInput(false);
+  markPanelOpen('signEditor');
   if (editor) { editor.style.display = 'block'; editor.value = signTextAt(x, y, z).join('\n'); }
   if (hintEl) hintEl.style.display = 'block';
   setTimeout(() => editor?.focus(), 0);
 }
 function closeSignEditor(): void {
+  const wasOpen = editTarget !== null;
   editTarget = null;
   if (editor) { editor.style.display = 'none'; editor.blur(); }
   if (hintEl) hintEl.style.display = 'none';
+  // 保存 / 取消都走这里：统一收尾恢复游戏输入（同 closeAnvil；未打开时不动输入状态）
+  if (wasOpen) closePanelAndResume();
 }
+/* —— 面板注册表：E / Esc 与触屏「返回游戏」统一关闭 —— */
+registerPanel({ id: 'signEditor', isOpen: () => editTarget !== null, close: () => closeSignEditor(), group: 'panel' });
 function commitSignEditor(): void {
   const tgt = editTarget;
   if (!tgt || !editor) return;
@@ -128,7 +139,7 @@ let labelEl: HTMLDivElement | null = null;
 export function updateSignLabel(target: { x: number; y: number; z: number; b: number } | null): void {
   if (!labelEl) {
     labelEl = document.createElement('div');
-    labelEl.style.cssText = 'position:fixed;left:50%;bottom:27%;transform:translateX(-50%);z-index:40;pointer-events:none;display:none;' +
+    labelEl.style.cssText = 'position:fixed;left:50%;bottom:27%;transform:translateX(-50%);z-index:var(--z-menu);pointer-events:none;display:none;' +
       'white-space:pre;text-align:center;font:bold 14px monospace;color:#fff;text-shadow:1px 1px 0 #202020;opacity:.95;';
     document.body.appendChild(labelEl);
   }

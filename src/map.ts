@@ -9,6 +9,7 @@ import { SPAWN, keys, player } from './player';
 import { invOpen, showToast } from './creative';
 import { _setMouseL, _setMouseR, lockPointer, locked, overlayEl, releaseGameInput } from './input';
 import { markSaveDirty } from './savedata';
+import { markPanelOpen } from './ui/panels';
 
 
 /* ============================================================
@@ -21,14 +22,13 @@ export let mapBase: HTMLCanvasElement | null = null;
 export let mapCenter = { x: 0, z: 0 };
 export let mapIcons: MapIcon[] = [];
 const explored = new Map(); // "cx,cz" → 已探索区块（无限世界）
-let exploredCenter = '';
+let exploredCX = NaN, exploredCZ = NaN;
 let lastMapDrawAt = 0;
 export const mapOverlay = document.getElementById('mapOverlay');
 export function markExplored() {
   const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
-  const center = pcx + ',' + pcz;
-  if (center === exploredCenter) return;
-  exploredCenter = center;
+  if (pcx === exploredCX && pcz === exploredCZ) return; // 数值比较：免每帧字符串拼接
+  exploredCX = pcx; exploredCZ = pcz;
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) explored.set((pcx + dx) + ',' + (pcz + dz), 1);
 }
 export function ensureMapBase(force = false) {
@@ -198,6 +198,7 @@ export function toggleMap() {
     releaseGameInput(false);
     for (const k in keys) keys[k] = false;
     _setMouseR(false); _setMouseL(false);
+    markPanelOpen('mapOverlay'); // 参与「最后打开的先关」顺序（此前从不标记，触屏返回按钮退化为登记序兜底）
     ensureMapBase();
   } else {
     lockPointer();
@@ -213,7 +214,7 @@ function returnToSpawn() {
 /* —— HUD 小罗盘（右上角，指向出生点 + 方位）—— */
 /* 每帧全量重绘 72×72 画布曾是纯浪费：朝向 / 位置不变时画面逐位相同。
    按「量化朝向 + 量化位置 + 语言」脏检查，静止时零绘制（主菜单背景同样受益）。 */
-let _compassKey = '';
+let _compassYaw = NaN, _compassX = NaN, _compassZ = NaN, _compassLang = '';
 // 罗盘画布缓存：原先每帧 getElementById（DOM 树查找）
 const compassCanvas = typeof document !== 'undefined'
   ? document.getElementById('compass') as HTMLCanvasElement | null
@@ -221,9 +222,10 @@ const compassCanvas = typeof document !== 'undefined'
 export function drawHUDCompass() {
   const cv = compassCanvas;
   if (!cv) return;
-  const key = (Math.round(player.yaw * 120)) + '|' + (Math.round(player.pos.x * 2)) + '|' + (Math.round(player.pos.z * 2)) + '|' + lang;
-  if (key === _compassKey) return;
-  _compassKey = key;
+  // 脏检查拆成 4 个数值比较：免每帧 4 次数字转串 + 拼接
+  const yawQ = Math.round(player.yaw * 120), xQ = Math.round(player.pos.x * 2), zQ = Math.round(player.pos.z * 2);
+  if (yawQ === _compassYaw && xQ === _compassX && zQ === _compassZ && lang === _compassLang) return;
+  _compassYaw = yawQ; _compassX = xQ; _compassZ = zQ; _compassLang = lang;
   const g = cv.getContext('2d');
   if (!g) return;
   g.clearRect(0, 0, 72, 72);

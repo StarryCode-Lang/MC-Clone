@@ -80,11 +80,12 @@ const FAR_REBUILD_DEBOUNCE_MS = 300;
 function* buildFarGroup(g: FarGroup): Generator<void> {
   const originX = g.gx * FAR_GROUP * 16, originZ = g.gz * FAR_GROUP * 16;
   const gcx = g.gx * FAR_GROUP + FAR_GROUP / 2, gcz = g.gz * FAR_GROUP + FAR_GROUP / 2;
-  const gd = Math.hypot(gcx - player.pos.x / 16, gcz - player.pos.z / 16);
+  const gdx = gcx - player.pos.x / 16, gdz = gcz - player.pos.z / 16;
+  const gd2 = gdx * gdx + gdz * gdz;
   const hasFarMember = !!g.hasFar;
   // 组中心已进入近景不代表整个 8×8 组都已由完整网格接管。
   // 只要仍有远景成员，就至少保留 tier 1 替代层。
-  const tier = hasFarMember ? (gd > RD + 4 ? 2 : 1) : 0;
+  const tier = hasFarMember ? (gd2 > (RD + 4) * (RD + 4) ? 2 : 1) : 0;
   const oldMesh = g.mesh;
   const oldWaterMesh = g.wmesh;
   g.dirty = false; g.tier = tier;
@@ -251,15 +252,20 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
 }
 const farProbeState = { traverse: 0, sort: 0, build: 0 };
 (window as unknown as Record<string, unknown>).__farProbe = farProbeState;
+/** rebuild 的脏组收集复用数组（每帧 [d2, key, group]，免分配）。 */
+const _farDirty: Array<[number, string, FarGroup]> = [];
 function rebuild(maxN: number, budgetMs: number) {
   const _tA = performance.now();
   const nowT = _tA;
   for (const key of building.keys()) if (!groups.has(key)) building.delete(key);
-  const dirty: Array<[number, string, FarGroup]> = [];
+  _farDirty.length = 0;
+  const dirty = _farDirty;
+  const far8sq = (RD + 8) * (RD + 8), far4sq = (RD + 4) * (RD + 4);
   for (const [k, g] of groups) {
     const gcx = g.gx * FAR_GROUP + FAR_GROUP / 2, gcz = g.gz * FAR_GROUP + FAR_GROUP / 2;
-    const d = Math.hypot(gcx - player.pos.x / 16, gcz - player.pos.z / 16);
-    if (d > RD + 8) { // 组远超视距：释放
+    const ddx = gcx - player.pos.x / 16, ddz = gcz - player.pos.z / 16;
+    const d2 = ddx * ddx + ddz * ddz; // 距离平方：与 hypot 同序（排序/阈值全用平方）
+    if (d2 > far8sq) { // 组远超视距：释放
       if (g.mesh) { recycleTerrainMesh(g.mesh); g.mesh = null; }
       if (g.wmesh) { recycleTerrainMesh(g.wmesh); g.wmesh = null; }
       // A released group is outside the requested radius. Clear its members'
@@ -276,14 +282,14 @@ function rebuild(maxN: number, budgetMs: number) {
     // 成员归类只在 markFarDirty 触发时变化；非脏组复用缓存，避免每帧
     // 对每个 8×8 组执行 64 次 Map 查询。
     if (g.dirty) g.hasFar = farGroupHasMembers(g);
-    const tier = g.hasFar ? (d > RD + 4 ? 2 : 1) : 0;
+    const tier = g.hasFar ? (d2 > far4sq ? 2 : 1) : 0;
     if (g.tier !== -1 && g.tier !== tier) g.dirty = true;
     if (g.dirty || building.has(k)) {
       // 已建过（tier>0 表示上一次构建已发布）且仍在去抖窗口内：本帧不排入
       // （旧层继续渲染，无交接空档）。成员真正进出组（urgent）例外：结构变化必须立即重建，
       // 否则新增成员最坏等 300ms+构建时间，离开成员最多残留 300ms 双绘。
       const built = g.tier > 0;
-      if (building.has(k) || !built || g.urgent || nowT - (g.dirtyAt ?? 0) >= FAR_REBUILD_DEBOUNCE_MS) dirty.push([d, k, g]);
+      if (building.has(k) || !built || g.urgent || nowT - (g.dirtyAt ?? 0) >= FAR_REBUILD_DEBOUNCE_MS) dirty.push([d2, k, g]);
     }
   }
   const _tSort0 = performance.now();

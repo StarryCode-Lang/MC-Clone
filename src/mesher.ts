@@ -657,16 +657,19 @@ function buildChunkMeshJS(c: Chunk) {
 /* ============================================================
    CHUNK STREAMING
 ============================================================ */
-type PendingEntry = [cx: number, cz: number, distanceSq: number, priority: number];
+const PENDING_STRIDE = 4; // 扁平待加载队列的条目步长：[cx, cz, d2, priority]
+/** 桶内插入排序用的 4 槽暂存（跨帧复用，避免排序内层分配）。 */
+const _pendTmp = new Int32Array(PENDING_STRIDE);
 /** 计数排序的距离桶游标（按 RD 尺寸惰性扩容，跨帧复用）。 */
 let bucketStart = new Int32Array(1024);
-function refreshPending(pcx: number, pcz: number): PendingEntry[] {
+function refreshPending(pcx: number, pcz: number): Int32Array {
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
   // —— 计数排序（按距离环 d2）+ 桶内按朝向权重插入排序 ——
   // 原实现用比较排序：RD=48 时约 9400 条 → 12 万次比较 ≈ 2-5ms，
   // 而队列在每次跨区块时重建 → 每秒 1~3 次的周期性卡顿尖峰。
   // d2 是 0..2RD² 的整数，计数排序为 O(n + 2RD²)，桶内条目很少（平均 < 10）。
   // 排序结果与原实现逐位一致（同 d2 按 ahead 升序，ahead 相同保持扫描顺序）。
+  // 队列本体为扁平 Int32Array（1 次分配替代 9400 个元组数组，消重建期 GC 波）。
   const maxD2 = 2 * RD * RD;
   const limit2 = (RD + 0.5) * (RD + 0.5);
   if (bucketStart.length < maxD2 + 2) bucketStart = new Int32Array(maxD2 + 2);
@@ -678,7 +681,7 @@ function refreshPending(pcx: number, pcz: number): PendingEntry[] {
   }
   for (let i = 1; i <= maxD2 + 1; i++) bucketStart[i] += bucketStart[i - 1];
   const total = bucketStart[maxD2 + 1];
-  const next: PendingEntry[] = new Array(total);
+  const next = new Int32Array(total * PENDING_STRIDE);
   const cursor = bucketStart.slice(0, maxD2 + 2);
   for (let dz = -RD; dz <= RD; dz++) for (let dx = -RD; dx <= RD; dx++) {
     const d2 = dx * dx + dz * dz;
@@ -686,16 +689,21 @@ function refreshPending(pcx: number, pcz: number): PendingEntry[] {
     // 严格近处优先；只在距离完全相同时用朝向打破平局。
     // 方向权重不能跨距离环，否则会把生成中心推离玩家并在脚下/侧面留下空洞。
     const ahead = dx * fx + dz * fz;
-    next[cursor[d2]++] = [pcx + dx, pcz + dz, d2, -ahead];
+    const b = cursor[d2]++ * PENDING_STRIDE;
+    next[b] = pcx + dx; next[b + 1] = pcz + dz; next[b + 2] = d2; next[b + 3] = -ahead;
   }
   for (let d2 = 0; d2 <= maxD2; d2++) {
     const s = bucketStart[d2], e = bucketStart[d2 + 1];
     for (let i = s + 1; i < e; i++) {
-      const v = next[i];
-      const key = v[3];
+      const b = i * PENDING_STRIDE;
+      _pendTmp.set(next.subarray(b, b + PENDING_STRIDE));
+      const key = next[b + 3];
       let j = i - 1;
-      while (j >= s && next[j][3] > key) { next[j + 1] = next[j]; j--; }
-      next[j + 1] = v;
+      while (j >= s && next[j * PENDING_STRIDE + 3] > key) {
+        next.copyWithin((j + 1) * PENDING_STRIDE, j * PENDING_STRIDE, (j + 1) * PENDING_STRIDE); // 条目 j → j+1
+        j--;
+      }
+      next.set(_pendTmp, (j + 1) * PENDING_STRIDE);
     }
   }
   _setPending(next);
@@ -724,16 +732,15 @@ const RELEASE_SCAN_MAX = 4096; // 单次扫描条目上界：队列异常增长�
 const RELEASE_BATCH_MAX = 8;   // 单帧最多释放的区块数
 const RELEASE_MS_MAX = 0.75;   // 单帧释放队列的时间上限
 let releaseScanIdx = 0;        // 扫描游标（跨扫描周期续扫）
-let releaseScanQueue: PendingEntry[] | null = null; // 上次扫描的队列引用：变化即玩家跨区块重建
+let releaseScanQueue: Int32Array | null = null; // 上次扫描的队列引用：变化即玩家跨区块重建
 
-function scanReleaseCandidates(queue: PendingEntry[]) {
+function scanReleaseCandidates(queue: Int32Array) {
   if (queue !== releaseScanQueue) { releaseScanQueue = queue; releaseScanIdx = 0; } // 队列整体重建：游标归零
   const nr2 = (NEAR_R + 2) * (NEAR_R + 2);
   let scanned = 0;
-  for (; releaseScanIdx < queue.length && scanned < RELEASE_SCAN_MAX; releaseScanIdx++, scanned++) {
-    const entry = queue[releaseScanIdx];
-    if (!entry) continue;
-    const [cx, cz, d2] = entry;
+  for (; releaseScanIdx < queue.length / PENDING_STRIDE && scanned < RELEASE_SCAN_MAX; releaseScanIdx++, scanned++) {
+    const b = releaseScanIdx * PENDING_STRIDE;
+    const cx = queue[b], cz = queue[b + 1], d2 = queue[b + 2];
     if (d2 <= nr2) continue;
     const c = chunks.get(ckey(cx, cz));
     if (!c) continue;
@@ -741,7 +748,7 @@ function scanReleaseCandidates(queue: PendingEntry[]) {
     if (c.light) { c.light = null; c._lit = false; }
     if (c.data !== null) releaseQueue.add(ckey(cx, cz));
   }
-  if (releaseScanIdx >= queue.length) releaseScanIdx = 0; // 本轮扫完：下个周期从头覆盖（编辑可能让数据重新驻留）
+  if (releaseScanIdx >= queue.length / PENDING_STRIDE) releaseScanIdx = 0; // 本轮扫完：下个周期从头覆盖（编辑可能让数据重新驻留）
 }
 
 /** 在剩余帧预算内处理释放队列（每帧调用，不是每 8 帧）。 */
@@ -895,7 +902,8 @@ export function updateChunks(budgetMs: number, maxN: number) {
     { const _t = performance.now(); pumpGenDone(pcx, pcz, Math.min(6, maxN), Math.max(1.5, budgetMs * 0.5)); streamPerf.pumpGen += performance.now() - _t; } // R42：泵内同步回退受剩余预算约束
     { const _t = performance.now(); pumpMeshQueue(maxN); streamPerf.pumpMesh += performance.now() - _t; }
     if (inflightGenCount() < 16) {
-      for (const key of Array.from(cacheRetry)) {
+      // Set 迭代中 delete 是安全的（JS 规范保证），无需 Array.from 的每帧数组分配
+      for (const key of cacheRetry) {
         const [cx, cz] = ckeyDecode(key);
         if (!Number.isFinite(cx) || !Number.isFinite(cz) || chunks.has(key)) { cacheRetry.delete(key); continue; }
         if (requestGen(cx, cz)) cacheRetry.delete(key);
@@ -910,12 +918,11 @@ export function updateChunks(budgetMs: number, maxN: number) {
   const MAX_SCAN_PER_FRAME = 64;
   { const _tScan = performance.now();
   let scanned = 0;
-  for (let pi = pendingIdx; pi < queue.length; pi++) {
+  for (let pi = pendingIdx; pi * PENDING_STRIDE < queue.length; pi++) {
     if (n >= maxN || scanned >= MAX_SCAN_PER_FRAME || performance.now() - t0 > budgetMs) break;
     scanned++;
-    const entry = queue[pi];
-    if (!entry) continue;
-    const [cx, cz, d2] = entry;
+    const qb = pi * PENDING_STRIDE;
+    const cx = queue[qb], cz = queue[qb + 1], d2 = queue[qb + 2];
     const wantFar = d2 > NEAR_R * NEAR_R;
     const core = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) <= CORE_R;
     const c = chunks.get(ckey(cx, cz));

@@ -13,7 +13,7 @@
  * 访问 location/localStorage，Node 原生 import 无法解析；用项目自带的 rolldown 打包，并把
  * inventory/input/player/savedata/creative/audio 这些叶子模块替换为桩（本测试只验证纯函数）。
  */
-import { bundleContract, makeChecker, BANNER_DOC_2 } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_DOC_2, SHARED_STUBS } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = [];\nexport function updateHotbar() {}\nexport function updateHeld() {}\n',
@@ -23,18 +23,6 @@ const STUB_SOURCE: Record<string, string> = {
   creative: 'export function iconFor() { return { width: 16, height: 16 }; }\nexport function showToast() {}\n',
   audio: 'export function playNoise() {}\n',
 };
-const leafStubs = {
-  name: 'trading-contracts-leaf-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/')) return null;
-    const m = /^\.\/(inventory|input|player|savedata|creative|audio)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
-};
-
 const M = await bundleContract('trading', {
   entrySource: `export * from '../../src/trading';
 export { IT_WHEAT, IT_POTATO, IT_CARROT, IT_BEETROOT, IT_EMERALD, IT_BREAD, IT_PAPER, IT_BOOK,
@@ -49,7 +37,7 @@ export { IT_WHEAT, IT_POTATO, IT_CARROT, IT_BEETROOT, IT_EMERALD, IT_BREAD, IT_P
   inputName: 'trading_contracts',
   entryFile: 'trading_contracts_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [leafStubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\/)?(inventory|input|player|savedata|creative|audio)$/, mode: 'leaf' },
 }) as typeof import('../../src/trading');
 
 const B = M as unknown as Record<string, number>;

@@ -26,7 +26,7 @@ import { keys, player } from './player';
 import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { markSaveDirty, serializeBrews, deserializeBrews } from './savedata';
 import { sndBrewDone, sndClick } from './audio';
-import { drawStack, makeCell, mergeInto } from './chest';
+import { drawSharedStackCursor, drawStack, makeCell, mergeInto, trackStackCursor } from './chest';
 import { spawnBrewParticles, spawnDrop } from './fx';
 import type { BrewSave, ItemStack } from './types';
 import { closePanelAndResume, closePanelsInGroup, getSharedStackCursor, markPanelOpen, registerPanel, setPanelOpen } from './ui/panels';
@@ -171,13 +171,12 @@ const bottleCells = [makeCell(bottleRow), makeCell(bottleRow), makeCell(bottleRo
 
 const fuelText = document.createElement('div');
 fuelText.className = 'invHint';
-fuelText.style.cssText = 'color:#c8a060;font-size:12px;';
+fuelText.style.cssText = 'color:var(--ui-text-gold);font-size:12px;'; // 暗金 → 既有金色语义 token（root 无 #c8a060 档，不新造）
 panel.appendChild(fuelText);
 
 const invRowEl = document.createElement('div');
 invRowEl.id = 'brewInvRow'; // 语义 id：触屏窄屏样式不再靠属性子串匹配内联样式
-invRowEl.className = 'uiGrid9';
-invRowEl.style.cssText = 'display:grid;grid-template-columns:repeat(9,54px);gap:4px;margin-top:4px;';
+invRowEl.style.cssText = 'display:grid;grid-template-columns:repeat(9,var(--ui-slot));gap:4px;margin-top:4px;'; // 列宽走 --ui-slot token（窄屏覆盖在 index.html/touch.ts）
 panel.appendChild(invRowEl);
 const hintEl = document.createElement('div');
 hintEl.className = 'invHint uiHint';
@@ -226,23 +225,10 @@ function redraw() {
 }
 
 function drawCursor() {
-  const g = cursorCv.getContext('2d');
-  if (!g) throw new Error('2D canvas is required for the brewing cursor');
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.clearRect(0, 0, 40, 40);
-  if (cursorStack) {
-    g.imageSmoothingEnabled = false;
-    g.drawImage(iconFor(cursorStack.type, cursorStack.tint), -4, -4, 48, 48); // R86 染色皮革
-    g.fillStyle = '#fff';
-    g.font = 'bold 13px sans-serif';
-    g.fillText(String(cursorStack.count), 22, 38);
-    cursorCv.style.display = 'block';
-  } else cursorCv.style.display = 'none';
+  drawSharedStackCursor(cursorCv, cursorStack); // 与箱子/熔炉共用（chest.ts 导出）
 }
 document.addEventListener('mousemove', (e) => {
-  if (!brewingOpen) return;
-  cursorCv.style.left = (e.clientX - 16) + 'px';
-  cursorCv.style.top = (e.clientY - 16) + 'px';
+  trackStackCursor(cursorCv, brewingOpen, e);
 });
 
 /** 通用取放：accept 过滤该格允许放入的物品（null = 不限）。 */
@@ -321,6 +307,8 @@ for (let k = 0; k < 3; k++) {
     if (e.shiftKey) quickMoveToHotbar(() => st.b[k] ?? null, v => st.b[k] = v);
     else slotClick(() => st.b[k] ?? null, v => st.b[k] = v, t => BOTTLE_ITEMS.has(t));
   });
+  // 键盘激活（与下排 hotCells 同模式；tabIndex 由 makeCell 统一给 0）
+  cell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cell.el.click(); } });
 }
 for (let i = 0; i < 9; i++) {
   hotCells[i].el.addEventListener('click', (e) => {

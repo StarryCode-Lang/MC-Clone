@@ -734,9 +734,11 @@ if (invSearch) {
   invSearch.placeholder = T('invSearch');
   if (invEmpty) invEmpty.textContent = T('invEmpty');
   invSearch.addEventListener('input', () => { invQuery = invSearch.value; renderCreativeGrid(); });
-  // 搜索框内按 Esc / E 直接关闭物品库（避免要先用鼠标移出输入框）
+  // 搜索框内按 Esc 直接关闭物品库（避免要先用鼠标移出输入框）。
+  // 不再拦截 e/E：搜索含 e 的词会把整个物品库关掉；输入框聚焦时全局 E 已被
+  // input.ts 的 INPUT/SELECT/TEXTAREA 早退拦截，无需在这里自建分支。
   invSearch.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' || e.key === 'e' || e.key === 'E') {
+    if (e.key === 'Escape') {
       e.preventDefault(); e.stopPropagation();
       invSearch.blur();
       closeInventory(false);

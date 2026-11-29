@@ -83,7 +83,10 @@ const wasmUrlStub = {
 const { check, checks } = makeChecker();
 const approx = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) < eps;
 
-/* 信标模块只依赖 blocks 的 7 个常量（基座集合 + 配方），以桩替换避免拉入整张方块表。 */
+/* 信标模块只依赖 blocks 的 7 个常量（基座集合 + 配方），以桩替换避免拉入整张方块表。
+ * beacon_ui 的 click 失败提示 import './creative' 的 showToast —— 桩掉避免拉入 DOM 依赖。 */
+const CREATIVE_STUB = `export function showToast() {}`;
+
 const BLOCKS_STUB = `
 export const GLASS = 11, OBSIDIAN = 35, IT_NETHER_STAR = 635;
 export const IRON_BLOCK = 31, GOLD_BLOCK = 32, DIAMOND_BLOCK = 33, EMERALD_BLOCK = 53, COPPER_BLOCK = 52;
@@ -97,7 +100,7 @@ export { B, UI, THREE };
 `;
 
 /* ==================== 包 A：数据层 + 光束（无 document） ==================== */
-const A = await bundle('wave19_beacon', ENTRY, { blocks: BLOCKS_STUB }, /^(\.\.\/\.\.\/)?\.?\/?(blocks)$/, '');
+const A = await bundle('wave19_beacon', ENTRY, { blocks: BLOCKS_STUB, creative: CREATIVE_STUB }, /^(\.\.\/\.\.\/)?\.?\/?(blocks|creative)$/, '');
 {
   const B = A.B as {
     BEACON_POWER_LIST: ReadonlyArray<{ id: string; name: string; color: string; effectId: string; amp: number }>;
@@ -234,7 +237,7 @@ const A = await bundle('wave19_beacon', ENTRY, { blocks: BLOCKS_STUB }, /^(\.\.\
 }
 
 /* ==================== 包 B：DOM 浮层（迷你 fake DOM） ==================== */
-const C = await bundle('wave19_beacon_ui', ENTRY, { blocks: BLOCKS_STUB }, /^(\.\.\/\.\.\/)?\.?\/?(blocks)$/, DOM_BANNER);
+const C = await bundle('wave19_beacon_ui', ENTRY, { blocks: BLOCKS_STUB, creative: CREATIVE_STUB }, /^(\.\.\/\.\.\/)?\.?\/?(blocks|creative)$/, DOM_BANNER);
 {
   type FakeEl = {
     style: Record<string, string>;

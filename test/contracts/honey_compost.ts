@@ -20,27 +20,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 
 /* —— 浏览器全局 shim（config.ts 顶层需要；blocks.ts 经 config 间接求值）—— */
 
-async function bundle(name: string, entrySource: string, stubs: Record<string, string>, stubMatch: RegExp) {
-const leafStubs = {
-    name: name + '-leaf-stubs',
-    resolveId(source: string, importer: string | undefined) {
-      if (!importer) return null;
-      const imp = importer.replace(/\\/g, '/');
-      if (!imp.includes('/src/') && !imp.includes(name + '_entry')) return null;
-      const m = stubMatch.exec(source.replace(/^\.\//, ''));
-      return m ? 'stub:' + m[2] : null;
-    },
-    load(id: string) {
-      return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
-    },
-  };
-  return bundleContract(name, { entrySource: entrySource, banner: BANNER_HTML_BODY_DOC, entryFile: name + '_entry', plugins: [leafStubs as never] });
-}
-
 const { check, checks } = makeChecker();
 
 /* ==================== A 段：堆肥桶 ⇄ 漏斗（真实 hopper.ts） ==================== */
-const A = await bundle('honey_compost_hopper', `
+const A = await bundleContract('honey_compost_hopper', {
+  entrySource: `
 import { registerHopper, deleteHopperRecord, updateHoppers, hopperSlotsForTest } from '../../src/hopper';
 import { HOPPER, STATION_COMPOSTER, IT_WHEAT, IT_STICK, IT_BONE_MEAL, composterOfLevel, composterLevelOf, isComposter } from '../../src/blocks';
 import { getBlock, setBlock } from './world';
@@ -51,24 +35,32 @@ export function resetHoppers() { }
 export { registerHopper, deleteHopperRecord, updateHoppers, hopperSlotsForTest,
   HOPPER, STATION_COMPOSTER, IT_WHEAT, IT_STICK, IT_BONE_MEAL,
   composterOfLevel, composterLevelOf, isComposter, getBlock, setBlock, COMPOST_LEVELS, compostChanceOf };
-`, {
-  world: `const store = new Map();
+`,
+  banner: BANNER_HTML_BODY_DOC,
+  entryFile: 'honey_compost_hopper_entry',
+  stub: {
+    sources: {
+      world: `const store = new Map();
 const k = (x, y, z) => x + ',' + y + ',' + z;
 export function getBlock(x, y, z) { return store.get(k(x, y, z)) ?? 0; }
 export function setBlock(x, y, z, t) { store.set(k(x, y, z), t); }
 export function worldReset() { store.clear(); }`,
-  savedata: `export function serializeHoppers() { return []; }
+      savedata: `export function serializeHoppers() { return []; }
 export function deserializeHoppers() { return new Map(); }
 export function markSaveDirty() {}`,
-  chest: `export const chestContents = new Map();
+      chest: `export const chestContents = new Map();
 export function getChest() { return []; }`,
-  furnace: `export const furnaceState = new Map();
+      furnace: `export const furnaceState = new Map();
 export function isSmeltable() { return false; }
 export function isFuel() { return false; }`,
-  dispenser: `export const dispenserState = new Map();`,
-  fx: `export function consumeDropsInCell() { return []; }
+      dispenser: `export const dispenserState = new Map();`,
+      fx: `export function consumeDropsInCell() { return []; }
 export function spawnDrop() {}`,
-}, /^(\.\.\/\.\.\/)?\.?\/?(world|savedata|chest|furnace|dispenser|fx)$/);
+    },
+    match: /^(\.\.\/\.\.\/)?\.?\/?(world|savedata|chest|furnace|dispenser|fx)$/,
+    mode: 'leaf',
+  },
+});
 
 const H = A as unknown as {
   registerHopper: (x: number, y: number, z: number, hitFy: number, lookX: number, lookZ: number) => void;

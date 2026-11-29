@@ -56,7 +56,7 @@ import { registerSign, setSignText, signTextAt, signFacingAt, serializeSigns, re
 import { standingSignFacingOf, clearStandingSignFacing } from '../../src/sign_facing';
 import { WORLDGEN_VERSION } from '../../src/config';
 export { B, BT, canHarvest, blockLoot, registerSign, setSignText, signTextAt, signFacingAt, serializeSigns, restoreSigns, resetSigns, signCount, standingSignFacingOf, clearStandingSignFacing, WORLDGEN_VERSION };
-`, { config: CONFIG_STUB }, /^(config)$/);
+`, { config: CONFIG_STUB, input: 'export function releaseGameInput(showPause) {}' }, /^(config|input)$/);
 {
   const A0 = A as unknown as any;
   const B = A0.B, BT = A0.BT;

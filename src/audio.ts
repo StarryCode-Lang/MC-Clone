@@ -34,7 +34,7 @@ export function spatialGain(x: number, y: number, z: number): number {
  * 声像由 WebAudio 按 PannerNode 与 listener 的相对方位自动摆位（equalpower，无需 HRTF）。
  * listener 位置每帧由 main 的 setAudioListener 写入本模块，这里同步进 AudioContext.listener。
  * 无音频设备（fake AC 缺 createPanner）或异常时回退直连 master——行为退化为既有距离增益。 */
-function spatialDest(context: AudioContext, master: AudioNode, at: readonly number[]): AudioNode {
+function spatialDest(context: AudioContext, master: AudioNode, at: readonly number[]): { node: AudioNode; panner: AudioNode | null } {
   try {
     const p = context.createPanner();
     p.panningModel = 'equalpower';
@@ -51,8 +51,8 @@ function spatialDest(context: AudioContext, master: AudioNode, at: readonly numb
       else L.setPosition?.(listenerX, listenerY, listenerZ);
     }
     p.connect(master);
-    return p;
-  } catch { return master; }
+    return { node: p, panner: p };
+  } catch { return { node: master, panner: null }; }
 }
 /* 一次性音效并发预算：同时最多 MAX_VOICES 个，超出直接丢弃（雨声等持续音不计入） */
 const voices: number[] = [];
@@ -115,8 +115,14 @@ export function playNoise(dur: number, type: BiquadFilterType = 'lowpass', freq 
     const g = context.createGain();
     g.gain.setValueAtTime(vol, context.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, context.currentTime + dur);
-    src.connect(f); f.connect(g); g.connect(at ? spatialDest(context, master, at) : master);
+    const dest = at ? spatialDest(context, master, at) : { node: master as AudioNode, panner: null as AudioNode | null };
+    src.connect(f); f.connect(g); g.connect(dest.node);
     src.start(); src.stop(context.currentTime + dur + 0.05);
+    // 一次性链用完即拆：onended 里断开 gain/filter/panner，避免长会话节点累积
+    // （Safari 及旧 Chrome 对「仍连主线的静默链」不回收；fakeAC 桩不会触发 onended，赋值无害）
+    src.onended = () => {
+      try { g.disconnect(); f.disconnect(); dest.panner?.disconnect(); } catch { /* 忽略 */ }
+    };
   } catch (e) { /* 忽略音频错误 */ }
 }
 export function playTone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.1, slideTo?: number, at?: readonly number[]) {
@@ -130,8 +136,12 @@ export function playTone(freq: number, dur: number, type: OscillatorType = 'sine
     const g = context.createGain();
     g.gain.setValueAtTime(vol, context.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, context.currentTime + dur);
-    o.connect(g); g.connect(at ? spatialDest(context, master, at) : master);
+    const dest = at ? spatialDest(context, master, at) : { node: master as AudioNode, panner: null as AudioNode | null };
+    o.connect(g); g.connect(dest.node);
     o.start(); o.stop(context.currentTime + dur + 0.05);
+    o.onended = () => {
+      try { g.disconnect(); dest.panner?.disconnect(); } catch { /* 忽略 */ }
+    };
   } catch (e) { /* 忽略音频错误 */ }
 }
 export function sndStep(mat: number) {
@@ -495,6 +505,8 @@ export function sndFurnaceCrackle(level: number) {
 let rainSrc: AudioBufferSourceNode | null = null;
 let rainGainNode: GainNode | null = null;
 let rainLPF: BiquadFilterNode | null = null;
+let rainGainSent = -1;
+let rainLpfMuffled: boolean | null = null;
 /** 室内雨声增益系数：sheltered（头顶有遮挡）×0.4（降 60%），露天 ×1 */
 export const INDOOR_RAIN_GAIN = 0.4;
 export function rainIndoorGain(sheltered: boolean): number { return sheltered ? INDOOR_RAIN_GAIN : 1; }
@@ -515,8 +527,15 @@ export function setRainAmbient(level: number, muffled: boolean) {
   }
   if (!rainGainNode || !rainLPF) return;
   const target = Math.min(0.2, Math.max(0, level) * 0.16 * rainIndoorGain(muffled));
-  rainGainNode.gain.setTargetAtTime(target, context.currentTime, 0.25);
-  rainLPF.frequency.setTargetAtTime(muffled ? 700 : 3200, context.currentTime, 0.2);
+  // 值变化才发：每帧 setTargetAtTime 会让 WebAudio 时间线事件表无谓增长（隐性抖动源）
+  if (Math.abs(target - rainGainSent) > 0.002) {
+    rainGainSent = target;
+    rainGainNode.gain.setTargetAtTime(target, context.currentTime, 0.25);
+  }
+  if (rainLpfMuffled !== muffled) {
+    rainLpfMuffled = muffled;
+    rainLPF.frequency.setTargetAtTime(muffled ? 700 : 3200, context.currentTime, 0.2);
+  }
 }
 
 /* —— R60 雷声距离延迟 ——

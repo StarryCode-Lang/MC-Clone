@@ -1,23 +1,12 @@
 /* 契约测试：成就扩展 II + 音符盒红石触发（D46-47）—— node 直跑：node test/contracts/batchi.ts
  * 覆盖：5 项新成就注册 + 触发函数存在 + 音符盒音高映射（Y 位置 → 档位）。
  */
-import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_DOC_2 } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_DOC_2, SHARED_STUBS } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
-  render: 'export const scene = { add() {}, remove() {} };\nexport const camera = { position: { x: 0, y: 1.62, z: 0 } };',
-  world: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }',
+  render: SHARED_STUBS.render_cam_simple,
+  world: SHARED_STUBS.world_map,
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}',
-};
-const leafStubs = {
-  name: 'batchi-leaf-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer) return null;
-    const imp = importer.replace(/\\/g, '/');
-    if (!imp.includes('/src/') && !imp.includes('batchi_entry')) return null;
-    const m = /^(\.\.\/\.\.\/)?\.?\/?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|player|survival)$/.exec(source.replace(/^\.\//, ''));
-    return m ? 'stub:' + m[2] : null;
-  },
-  load(id: string) { return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null; },
 };
 
 const M = await bundleContract('batchi', {
@@ -29,7 +18,7 @@ export const notes = { stepFromHit, notePitch };
 `,
   banner: BANNER_RAF_CTX_BODY_DOC_2,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [leafStubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\.\/\.\.\/)?\.?\/?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|player|survival)$/, mode: 'leaf' },
 });
 
 const { check, checks } = makeChecker();

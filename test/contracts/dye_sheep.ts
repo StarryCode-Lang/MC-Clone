@@ -24,7 +24,7 @@
  * fx/audio/lighting/interaction/survival/inventory/creative/input/armor/player）以桩模块替换；
  * mobrules/blocks/crafting(matchRecipe)/savedata/experience/enchants/worldgen/pathfind/orbs 全走真实代码。
  */
-import { bundleContract, makeChecker, BANNER_HTML_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_HTML_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 import path from 'node:path';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
@@ -42,31 +42,14 @@ import path from 'node:path';
   fx: 'export function spawnParticles() {} export function burst() {} export function emitSmoke() {}\n' +
     'export function spawnArrow() {} export function spawnDrop() {} export function spawnProj() {}',
   audio: 'export function playTone() {} export function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {} export function sndClick() {} export function playNoise() {}\nexport function setRainAmbient() {}',
-  weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
-  lighting: 'export function getLightRaw() { return 0; }',
-  interaction: 'export function camDir() { return { x: 0, y: 0, z: -1 }; }',
-  survival: 'export function damage() {}',
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}\n' +
-    'export function returnStackToHotbar() { return false; } export function swapSelectedWith() {}\n' +
-    'export function addStackAtomic() { return false; }',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
-};
-const stubs = {
-  name: 'dye-sheep-contracts-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/')) return null;
-    const m = /^\.\/(render|player|world|fx|audio|lighting|interaction|survival|inventory|creative|input|armor)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
+  weather: SHARED_STUBS.weather_arr,
+  lighting: SHARED_STUBS.lighting,
+  interaction: SHARED_STUBS.interaction_back,
+  survival: SHARED_STUBS.survival_damage,
+  inventory: SHARED_STUBS.inventory_return,
+  creative: SHARED_STUBS.creative,
+  input: SHARED_STUBS.input,
+  armor: SHARED_STUBS.armor,
 };
 
 const M = await bundleContract('dye_sheep', {
@@ -89,7 +72,7 @@ export { B, RECIPES, matchRecipe, mobDrops, sheepSpawnColor, babySheepColor, SHE
   banner: BANNER_HTML_DOC,
   inputName: 'dye_sheep_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [stubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\/)?(render|player|world|fx|audio|lighting|interaction|survival|inventory|creative|input|armor)$/, mode: 'leaf' },
 });
 
 const { B, RECIPES, matchRecipe, mobDrops, sheepSpawnColor, babySheepColor, SHEEP_COLORS, WOOL_OF_COLOR,

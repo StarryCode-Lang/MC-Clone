@@ -230,15 +230,18 @@ const AFFINY_WEIGHT = 2; // 每个在途请求折算成多少个「已缓存槽�
 
 interface NbEntry { key: number; ver: number; hasData: boolean; }
 
-/** 3×3 邻域快照（键 + 当前版本 + 是否有数据）：亲和评分用 */
+/** 3×3 邻域快照（键 + 当前版本 + 是否有数据）：亲和评分用。
+ *  复用 9 槽 scratch（主循环单线程；评分消费完即失效，不跨帧持有）。 */
+const _nbScratch: NbEntry[] = Array.from({ length: 9 }, () => ({ key: 0, ver: 0, hasData: false }));
 function neighborhoodSnapshot(cx: number, cz: number): NbEntry[] {
-  const out: NbEntry[] = [];
+  let i = 0;
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const key = ckey(cx + dx, cz + dz);
     const ch = chunks.get(key);
-    out.push({ key, ver: ch?.meshVer || 0, hasData: !!ch?.data });
+    const e = _nbScratch[i++];
+    e.key = key; e.ver = ch?.meshVer || 0; e.hasData = !!ch?.data;
   }
-  return out;
+  return _nbScratch;
 }
 
 /** worker 在该邻域里「已持有且版本一致」的槽位数（= 本次无需重发的槽位） */
@@ -477,6 +480,7 @@ export function pumpGenDone(pcx: number, pcz: number, litMax: number, budgetMs: 
   const overBudget = () => performance.now() - t0 >= budgetMs;
   const cap = adaptiveLitMax(litMax);
   const done = stream.genDone;
+  if (!done.length) return; // 空队列早退：EMA 已更新，省一次空数组分配
   const items = done.slice(); done.length = 0;
   let lit = 0;
   for (const key of items) {
@@ -787,18 +791,20 @@ export function meshQueuePush(key: number) { // 数值区块键
   if (!stream.meshQueued.has(key)) { stream.meshQueued.add(key); stream.meshQueue.push(key); }
 }
 // 每帧重试网格派发（邻域数据到齐后成功）
+/** 本帧未受理的 mesh key 复用数组（模块级：主循环单线程，无重入） */
+const _meshKeep: number[] = [];
 export function pumpMeshQueue(maxN: number) {
   let n = 0;
   let scanned = 0;
   const scanMax = Math.max(24, maxN * 6); // 邻域未齐时也限制单帧扫描量，避免队列重试拖慢渲染
-  const keep: number[] = [];
+  _meshKeep.length = 0;
   while (stream.meshQueue.length && n < maxN && scanned++ < scanMax) {
     const key = stream.meshQueue.shift() as number;
     stream.meshQueued.delete(key);
     const c = chunks.get(key);
     if (!c || !c.data || c.mesh || c.wmesh) continue; // 已卸载/已建
     if (requestMesh(c, c.meshVer || 0)) n++;
-    else keep.push(key);
+    else _meshKeep.push(key);
   }
-  for (const k of keep) { if (!stream.meshQueued.has(k)) { stream.meshQueued.add(k); stream.meshQueue.push(k); } }
+  for (const k of _meshKeep) { if (!stream.meshQueued.has(k)) { stream.meshQueued.add(k); stream.meshQueue.push(k); } }
 }

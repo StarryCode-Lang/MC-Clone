@@ -28,7 +28,7 @@ if (IS_TOUCH) {
     html.touch-capable, html.touch-capable body { overscroll-behavior:none; touch-action:none; }
     html.touch-capable #game, html.touch-capable #hud { touch-action:none; }
     html.touch-input #crosshair { display:block; }
-    #touchUI { position:fixed; inset:0; z-index:15; display:none; pointer-events:none;
+    #touchUI { position:fixed; inset:0; z-index:var(--z-touch); display:none; pointer-events:none;
       padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
     #touchUI button { appearance:none; -webkit-tap-highlight-color:transparent; font-family:inherit; }
     #joyBase { position:absolute; left:max(18px, env(safe-area-inset-left));
@@ -59,10 +59,10 @@ if (IS_TOUCH) {
     #tBtnMode { left:max(14px, env(safe-area-inset-left)); top:max(14px, env(safe-area-inset-top));
       min-width:clamp(64px, 9vw, 88px); height:clamp(40px, 6vh, 50px); font-size:clamp(11px, 1.4vw, 13px); }
     #touchModalClose { position:fixed; right:max(14px, env(safe-area-inset-right)); top:max(14px, env(safe-area-inset-top));
-      z-index:70; display:none; min-height:46px; padding:0 16px; border-radius:8px; border:2px solid #aaa;
+      z-index:var(--z-modal); display:none; min-height:46px; padding:0 16px; border-radius:8px; border:2px solid #aaa;
       background:rgba(20,24,28,.92); color:white; font-weight:700; font-size:14px; font-family:var(--font-ui);
       touch-action:manipulation; }
-    #touchRotate { position:fixed; inset:0; z-index:100; display:none; pointer-events:auto; align-items:center;
+    #touchRotate { position:fixed; inset:0; z-index:var(--z-block); display:none; pointer-events:auto; align-items:center;
       justify-content:center; flex-direction:column; gap:14px; padding:28px; text-align:center;
       background:radial-gradient(circle at 50% 42%, #263442 0, #101820 45%, #05080b 100%); color:#fff; }
     #touchRotate .rotateIcon { width:78px; height:46px; border:4px solid #dce6ec; border-radius:10px;
@@ -127,7 +127,7 @@ if (IS_TOUCH) {
     <button class="tbtn" id="tBtnSneak" aria-label="${T('tSneak')}">▼ ${T('tSneak')}</button>
     <button class="tbtn" id="tBtnInventory" aria-label="${T('tInventory')}">${T('tInventory')}</button>
     <button class="tbtn" id="tBtnPause" aria-label="${T('tPause')}">Ⅱ</button>
-    <button class="tbtn" id="tBtnMode" aria-label="切换生存 / 创造模式">${modeLabel()}</button>
+    <button class="tbtn" id="tBtnMode" aria-label="${T('tModeAria')}">${modeLabel()}</button>
   `;
   document.getElementById('hud')!.appendChild(ui);
 

@@ -8,7 +8,7 @@ import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreati
 import { columnTops, getBlock, chunks, ckey, isChunkDataLoaded } from './world';
 import { WATER } from './blocks';
 import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
-import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, setSmaa, smaaEnabled, smooth01, stars, sun, sunDir, uGlowAmt, uSkyHor, uSkyTop, uSunDir } from './render';
+import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, setSmaa, smaaEnabled, smooth01, stars, sun, sunDir, sunGlow, uGlowAmt, uSkyHor, uSkyTop, uSunDir } from './render';
 import { initWasm } from './wasm/wasm';
 import { initStream } from './stream';
 import { initCache } from './cache';
@@ -19,7 +19,7 @@ import { updatePrecip, updateWeather, wCur, setColumnTopSource, setPrecipViewpoi
 import { isSolid, physicsStep, player, targetFov } from './player';
 import { _setSwingT, handItemModel, heldGroup, heldItemModel, selectSlot, swingT, updateHeld, updateHotbar } from './inventory';
 import { drawHUDCompass, drawMap, mapOpen, markExplored } from './map';
-import { updateSteve } from './steve';
+import { updateSteve, type HeldModels } from './steve';
 import { updateMobs, mobs, killMob } from './entities';
 import { beaconBuffAt, BEACON_EFFECTS, BEACON_TIERS, beaconEffectsFor, updateBeaconBeams } from './wonder_r35_beacon';
 import { updateTrialSpawners, registerTrialDropSink } from './trial_chamber';
@@ -45,6 +45,10 @@ let aaCheckTick = 0, aaIdleChecks = 0;
 /** 近景信标筛选的复用数组（每帧重建，避免 filter 的每帧分配） */
 const _nearBeacons: Array<{ x: number; y: number; z: number }> = [];
 let conduitTickAcc = 0, conduitAtkAcc = 0;
+/** 水下 LPF 当前状态（两态脏检查：值变化才发 setTargetAtTime） */
+let sndLpfUnderwater: boolean | null = null;
+/** updateSteve 的每帧参数：复用对象避免每帧字面量分配（首帧前由 prof('steve') 内赋值） */
+const _steveRefs: HeldModels = { heldGroup: null!, heldItemModel: null, handItemModel: null };
 /** 信标 1s 节拍的可用子集：距离/高度门控 + 区块加载判定，只为「必然无增益 / 会触发同步生成」
  *  的登记早退。门控口径与 beaconBuffAt 内部判定一致（水平半径取最高等级 = BEACON_TIERS 末项，
  *  竖直 |dy| ≤ 12）；这里只做早退、不改变判定——是否生效仍由 beaconBuffAt 逐层数基座决定。 */
@@ -185,7 +189,6 @@ function animate() {
 
   // camera
   prof('camera', () => {
-  camera.rotation.order = 'YXZ';
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
   camera.position.set(player.pos.x, player.pos.y + EYE, player.pos.z);
@@ -265,7 +268,13 @@ function animate() {
   sun.material.color.setRGB(1, 0.95 - 0.35 * duskF, 0.85 - 0.55 * duskF);
   // R42 画质：天空散射辉光同步（uSunDir 每帧、uGlowAmt 按 duskF）
   uSunDir.value.copy(sunDir).normalize();
-  uGlowAmt.value = el > -0.1 ? 0.35 + 0.55 * duskF : 0;
+  const glowAmt = el > -0.1 ? 0.35 + 0.55 * duskF : 0;
+  uGlowAmt.value = glowAmt;
+  // sunGlow 光晕面片跟随太阳（此前为死对象：常驻原点白付一个 additive draw call）
+  sunGlow.position.copy(camera.position).addScaledVector(sunDir, 450);
+  sunGlow.lookAt(camera.position);
+  sunGlow.visible = glowAmt > 0.01;
+  sunGlow.material.opacity = 0.3 * glowAmt;
   moon.position.copy(camera.position).addScaledVector(sunDir, -430);
   moon.lookAt(camera.position);
   moon.visible = el < 0.25;
@@ -290,7 +299,11 @@ function animate() {
     waterOverlayEl?.style && (waterOverlayEl.style.display = 'none');
     sceneFog.color.copy(_horC); sceneFog.near = wCur.fogN; sceneFog.far = wCur.fogF;
   }
-  if (sndLPF && AC) sndLPF.frequency.setTargetAtTime(player.headInWater ? 650 : 20000, AC.currentTime, 0.12);
+  // 两态 LPF：值变化才发 setTargetAtTime（每帧发会让 WebAudio 时间线事件表无谓增长）
+  if (sndLPF && AC && sndLpfUnderwater !== player.headInWater) {
+    sndLpfUnderwater = player.headInWater;
+    sndLPF.frequency.setTargetAtTime(player.headInWater ? 650 : 20000, AC.currentTime, 0.12);
+  }
   // 听者跟随相机：生物叫声按 16 格衰减（未进入游戏时也保持最新位置）
   setAudioListener(camera.position.x, camera.position.y, camera.position.z);
   });
@@ -341,7 +354,7 @@ function animate() {
     drawHUDCompass();
     if (mapOpen) drawMap();
   });
-  prof('steve', () => updateSteve(dt, { heldGroup, heldItemModel, handItemModel }));
+  prof('steve', () => { _steveRefs.heldGroup = heldGroup; _steveRefs.heldItemModel = heldItemModel; _steveRefs.handItemModel = handItemModel; updateSteve(dt, _steveRefs); });
   prof('sim', () => {
     if (simulationActive) {
     updateMobs(dt);

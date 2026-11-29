@@ -76,7 +76,7 @@ try {
   const end = Date.now() + 90000;
   while (Date.now() < end) { try { if (await evaluate('!!window.GAME')) break; } catch { /* retry */ } await pause(500); }
 
-  // 与 long_exploration_audit 完全相同的驱动：半径 1500 圆周 Teleport，创造飞行
+  // 与 long_exploration_probe 完全相同的驱动：半径 1500 圆周 Teleport，创造飞行
   const steps = minutes * 6;
   const pointsPerLap = Math.max(6, Math.floor(steps / 2));
   for (let step = 0; step < steps; step++) {

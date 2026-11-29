@@ -23,18 +23,17 @@
 
 | 指标 | 改造前 | 改造后（3 次中位数） | 改善 |
 |---|---:|---:|---|
-| **fly 场景帧率** | **50.0 FPS** | **81.5 FPS**（81.49 / 81.96 / 81.21） | **1.63×（+63%）** |
-| **fly 场景 render 段（CPU 提交）** | **10.60 ms** | **2.18 ms** | **4.9×（−8.42 ms）** |
-| fly 平均帧间隔 | 20.0 ms | **12.27 ms** | −39% |
-| **fly 帧间隔 p99 / 最长帧** | 44.6 / 55.6 ms | **22.4 / 33.4 ms** | 1.99× / 1.66× |
-| **fly >50ms 长帧数** | 1 | **0** | 清零 |
-| **fly >33ms 帧数** | 20 | **3** | 0.15× |
-| **fly 流送段（streaming）** | 4.83 ms | **4.18 ms** | 1.16×（工作从主线程搬到 worker） |
-| **主循环 CPU（fly 帧内 JS 合计）** | 基线未采集 | **6.9 ms** | 长帧帧内 7.56 ms ≈ 正常帧水平 |
-| idle 场景 render 段 | 2.61 ms | **1.40 ms** | 1.86× |
-| idle 帧率 | 84.3 FPS | **90.0 FPS** | 已贴 90Hz 垂直同步上限 |
-| **场景绘制对象数（idle / fly）** | 582 / 919 | **124 / 135** | **4.7× / 6.8× 减少** |
-| **worker 传输字节（fly / idle，4s）** | **1.09 GB / 518 MB** | **162 MB / 66 MB** | **6.7× / 7.9×（−86% / −87%）** |
+| **fly 场景帧率** | **50.0 FPS** | **87.7 FPS**（86.68 / 87.74 / 87.69） | **1.75×（+75%）** |
+| **fly 场景 render 段（CPU 提交）** | **10.60 ms** | **1.82 ms** | **5.8×（−8.78 ms）** |
+| fly 平均帧间隔 | 20.0 ms | **11.40 ms** | −43% |
+| **fly 帧间隔 p95 / p99 / 最长帧** | 33.4 / 44.6 / 55.6 ms | **11.3 / 22.2 / 22.3 ms** | 2.95× / 2.01× / 2.49× |
+| **fly >33ms 帧数 / >50ms 长帧数** | 20 / 1 | **0 / 0** | 全部清零 |
+| **fly 流送段（streaming）** | 4.83 ms | **3.97 ms** | 1.22×（工作从主线程搬到 worker） |
+| **主循环 CPU（fly 帧内 JS 合计）** | 基线未采集 | **6.07 ms** | >25 ms 帧 **0** 个（上一批次 3 个，且其帧内 CPU 与普通帧同水平） |
+| idle 场景 render 段 | 2.61 ms | **1.01 ms** | 2.58× |
+| idle 帧率 | 84.3 FPS | **90.1 FPS** | 已贴 90Hz 垂直同步上限 |
+| **场景绘制对象数（idle / fly）** | 582 / 919 | **128 / 139** | **4.6× / 6.6× 减少** |
+| **worker 传输字节（fly / idle，4s）** | **1088 MiB / 518 MiB** | **75 MiB / 27 MiB** | **14.6× / 19.4×（−93% / −95%）** |
 | 组网格合并耗时（4s 场景累计） | 494 ms | **65 ms** | 7.6× |
 | 主线程建网次数（4s 场景） | 88 | **0** | 全部下沉到 worker |
 | **npm run verify** | **42.5 s** | **18.0–19.4 s**（连续 4 次全绿） | **−56%（时间减半 ✓）** |
@@ -42,9 +41,9 @@
 \* 扫描耗时为优化过程中的中间态（核心区同步建网 + 游标无迭代上限）；基线未单独采集该项。
 
 > 机器负载会影响绝对值：低负载复测 render 段为 2.09 ms、fly 74.2 FPS（见 `test/artifacts/perf/wave2.json`）；
-> 上一批次同口径为 fly 80.3 FPS / render 2.03 ms。本表取**最新一批 3 次中位数**
-> （`test/artifacts/perf/c1..c3.json`，2026-11-28 15:56）；两批次结论一致
-> （帧率 +61%~+63%、render 段 4.9~5.2×），差异来自机器负载。
+> 中间批次（邻域亲和路由落地前）同口径为 fly 80.3~81.5 FPS / render 2.03~2.18 ms。
+> 本表取**最终一批 3 次中位数**（`test/artifacts/perf/final_a..c.json`，含流送亲和路由与在途去重）；
+> 三批结论一致（帧率 +61%~+75%、render 段 4.9~5.8×），差异来自机器负载与增量优化。
 
 > **关于「每一处执行至少 5 倍」的诚实口径**：5 倍量级出现在**渲染热点**（render 段 10.60 → 2.18 ms）
 > 与 **worker 传输量**（1.09 GB → 162 MB）；并非每条路径都 5 倍 —— 流送段 1.16×（工作已整体搬出主线程，
@@ -168,9 +167,10 @@
     - 手段：`src/main.ts` 在主循环内累计每帧 JS 耗时（`prof()` 分段累加）并暴露
       `__mcFrameCpuMs`；探针 `tools/perf_probe.mjs` 据此输出 `cpuAttr`
       （全帧 CPU 均值 / >25 ms 帧数 / 这些长帧里的 CPU 均值）。
-    - 实测（fly，3 次中位数，`c1..c3.json`）：全帧 CPU 均值 **6.9 ms**、帧间隔 12.27 ms；
-      >25 ms 的长帧仅 **3** 个（4 s 内 342 帧的 0.9%），且这些长帧里的主循环 CPU 为
-      **7.56 ms** —— 与普通帧**同一水平**，没有出现「CPU 吃掉整帧」的形态。
+    - 实测（fly，3 次中位数）：全帧 CPU 均值 **6.07~6.9 ms**、帧间隔 11.40~12.27 ms；
+      中间批次里 >25 ms 的长帧仅 **3** 个（4 s 内 342 帧的 0.9%），且这些长帧里的主循环 CPU 为
+      **7.56 ms** —— 与普通帧**同一水平**，没有出现「CPU 吃掉整帧」的形态；
+      最终批次（补上流送亲和路由后）>25 ms 帧 **0** 个。
     - 结论：剩余的 >33 ms 尾部**不是主循环 JS 造成的**（落在 GPU 提交 / 合成 / 浏览器侧），
       继续压主循环 CPU 的边际收益已很低；下一步应从「减少 GPU 提交量」或「减少合成等待」入手。
       适用前提：本机 GPU 为 Intel Iris Xe（集显）。
@@ -200,6 +200,15 @@
 
 21. **死代码清理**：清理 12 处零引用导出（`tools/unused_exports.mjs` 口径：外部引用 0 + 自身文件引用 0）。
 
+22. **流送邻域亲和路由 + 在途去重**（最后一项，把 worker 传输量再砍一半）
+    - 归因（新增「按消息类型分账」的字节/次数统计，窗口净增量探针）：
+      fly 场景 **mesh 传输 40.0 MB > light 14.7 MB** —— 主导成本不是补光，而是
+      **建网请求被派给没有该区块 3×3 邻域缓存的 worker**，于是每次都重发整份邻域。
+    - 手段 a：**邻域亲和路由** —— 记录「谁持有某区块的邻域」，后续补光/建网优先派给它；
+      手段 b：**在途去重** —— 同一区块已有建网请求在途时不再重复派发（实测冗余派发占 23%）。
+    - 效果（成对实测 + 终检 3 次中位）：worker 传输 **162 MiB → 75 MiB（−54%）**；
+      fly 帧率 81.5 → **87.7 FPS**；**>33 ms 帧 3 → 0**，p95 22.2 → **11.3 ms**（双峰形态消失）。
+
 ### 存档写入：分块增量落盘（新增，实测）
 
 - **问题**：旧实现每次存档把**整份** SaveData 写成一条 IndexedDB 记录，再把同一份**完整拷贝**写进备份槽
@@ -220,7 +229,7 @@
 
 ### 流送载荷：邻域亲和路由（新增，实测）
 
-- **归因**（新增按消息类型分账 `stream.stats.transferBytesByType` + `tools/stream_attrib.mjs` 窗口净增量探针）：
+- **归因**（新增按消息类型分账 `stream.stats.transferBytesByType` + 窗口净增量探针（一次性工具，已在仓库清洗中移除））：
   fly 4s 窗口内主线程→worker 传输里 **mesh 类是大头（68 MB）而非 light（25 MB）**，gen 为 0
   —— 根因是 mesh 请求常被派给**不持有该 3×3 邻域**的 worker，整片邻域数据（~9×35 KB）被迫重发。
 - **做法**（`src/stream.ts`，4 处协同）：
@@ -335,12 +344,99 @@
 
 ## 五、本轮未做 / 需人工确认
 
-- `npm run test:ux` 的「设置菜单打开+关闭正常」失败：`git stash` 基线复测**同样失败**（既有竞态：
-  Vite dev 冷启动 1.5–3.5 s，测试在 ~670 ms 就点击）→ 非本轮回归，未修。
+- ~~`npm run test:ux` 的「设置菜单打开+关闭正常」失败~~ → **R94 已查明并修复**：走查就绪判定只查静态 DOM，
+  而 UI 监听器要等 dev server transform 完 `src/menus.ts`（根因，非「冷启动时长」本身）；
+  `menus.ts` 末尾置 `window.__mcUiReady`，走查轮询该信号后点击 → **test:ux 10/10**（FOV 断言同步改为
+  验证真实数值链：设 95 → `settings.fov===95`）。
 - 模式钮尺寸仍由 JS 内联写：`test/contracts/wave19_mode_button.ts:168` 断言 `style.fontSize/padding`
   非空且 1920 下为 14px，与「尺寸完全交给 CSS」冲突 → 只把避让计算改为实测矩形。
-- 375px 窄屏：**模拟视口已全覆盖**（新增 `test/narrow_layout_audit.mjs`：375×667 / 390×844 / 412×915
-  竖屏 + 667×375 / 844×390 触屏横屏，断言无横向滚动、面板入视口、HUD 不重叠、触控热区 ≥44px，
-  PASS；`mode_button_layout_audit` 从 10 组扩到 **13 组视口** PASS）；**真机触控仍待用户复测**。
+- 375px 窄屏：**模拟视口已全覆盖**（新增 `test/narrow_layout_audit.mjs`：竖屏 375×667 / 390×844 / 412×915 +
+  667×375 / 844×390 触屏横屏，断言无横向滚动、面板入视口、HUD 不重叠、触控热区 ≥44px，PASS；
+  `mode_button_layout_audit` 从 10 组扩到 **13 组视口** PASS）。**真机触控仍待用户复测**（模拟视口 ≠ 真机）。
 - 村民职业名仍在 `src/village_rules.ts` → 英文模式仍显示中文（该文件不在本轮范围）。
 - 「减弱动效」目前只作用镜头摆动/粒子/UI 过渡，未覆盖全部 shader 动效。
+
+---
+
+## 六、R94 收尾轮（2026-11-29，推送 GitHub 前的全量审计 + 修复 + 大清洗）
+
+> 5 路并行只读审计（UI/渲染热路径/遗留缺陷/测试体系/仓库卫生）→ 修复 → 大清洗。行号口径 R93 收官提交 `35bdd1b`。
+
+### 一、交互与体验修复（审计发现 27 项，P0×2 / P1×4 / P2×16 / P3×5 全部落地）
+
+- **P0**：创造库搜索框把字母 `e` 当关闭键（搜 stone/sword 直接关库）→ 只留 Escape；告示牌编辑器不释放
+  游戏输入（打字时鼠标转视角、WASD 进文本框）→ `releaseGameInput` + 面板注册表。
+- **P1**：命令条同样不释放输入 + Esc 被指针锁定拦走后残留可执行（`openCmdBar` 收编进面板注册表）；
+  酿造 3 瓶位 / 合成器快捷栏 9 格 tabIndex=0 却无键盘激活；铁砧改名框 / 配方书搜索框内 Esc 失效。
+- **P2 亮点**：面板组名 `'station'` vs `'panel'` 双源（跨组互斥失效，潜在双面板叠加）→ 统一；
+  注册表分支面板数字键 1-9 被吞 → 放行；craft 面板缺 `closePanelsInGroup`+`markPanelOpen`；
+  信标选效果失败静默 → toast；容器格补物品 tooltip；5 处原生 `alert()` → toast+i18n；
+  内联色/幽灵类/z-index 硬编码全部 token 化（`--z-touch/--z-title` 补档，渲染层级不变）。
+- **P3**：chest/furnace/brew 三份逐字 `drawCursor` 收敛为共享函数；死 `.uiRow` CSS、死导入清理。
+
+### 二、渲染与每帧热路径（渲染审计 Top 3 + 空分配清扫）
+
+- **sunGlow 死对象接线**：150×150 additive 光晕自 R42 创建后从未被主循环引用——常驻原点 (0,0,0)、
+  恒 opacity 0.3（出生点附近凭空光斑 = 视觉 bug）+ 白付 1 个 draw call → 接线跟随太阳
+  （`position = camera + sunDir×450`，opacity 随 duskF 与天空 shader 的 uGlowAmt 同口径）。
+- **待加载队列元组 → 扁平 Int32Array**（`mesher.ts`）：跨区块重建时 ~9400 个 `[cx,cz,d2,priority]`
+  元组分配（每秒 1~3 次、每次 0.5-1.5ms 分配/GC 波）→ 步长 4 的扁平数组 + `copyWithin` 插入排序，
+  消掉移动期最后一块周期尖峰；`pending` 队列本体随迁 `config.ts`。
+- **每帧空分配清扫**：`pumpGenDone` 空队列早退、`pumpMeshQueue` keep 数组复用、`cacheRetry` 去掉
+  `Array.from`（Set 迭代中 delete 本就安全）、`updateSteve` 每帧对象字面量 → 复用、
+  `camera.rotation.order` 每帧重置 → 初始化一次、far_lod `hypot`→距离平方 + 脏组数组复用、
+  罗盘/探索标记字符串键 → 数值脏检查、信标光束颜色按效果 id 缓存。
+- **WebAudio 时间线卫生**：雨声 gain/LPF、水下 LPF 改「值变化才发 `setTargetAtTime`」
+  （每帧发会让事件表无谓增长）；**音频节点泄漏修复**：一次性音效链 `onended` 后断开
+  gain/filter/panner（Safari 对仍连主线的静默链不回收；`fakeAC` 桩不触发 onended → 零桩同步）。
+- **STAIR_FACING 只增不减** → 沿 `__mcSignRemoved` 先例挂 `__mcStairFacingDrop`（setBlock 覆盖路径清理；
+  刻意不挂区块卸载——朝向不入档，会话内靠此表跨区块重载保持）。
+- **记录未做**（收益/风险比不足或需实测）：流送 light 切片缓冲池化（协议改动）、wonder_fx drone 音频节流
+  （会改可感音色）、chunk_group `Sphere` 复用（共享实例会破坏逐几何视锥剔除）、天空 renderOrder 后移 +
+  云层缩幅（GPU overdraw 2-3 屏，留给下一轮配合截图验证）、自动 DRS（手动 `?pr=` 已保留）。
+
+### 三、测试体系与仓库清洗
+
+- **test:ux 竞态根因修复**：走查就绪判定只查静态 DOM（btnPlay 天生在 HTML 里），监听器要等 dev server
+  transform 完 `src/menus.ts` → ~670ms 的点击落在未绑定按钮上（菜单从未打开；旧记录「显示 95 期望 75」
+  方向写反）。`menus.ts` 末尾置 `window.__mcUiReady`，走查轮询后点击 → **test:ux 10/10**。
+- **闸门缺口补齐**：`save_segment_test`（node）+ `save_compat_test`（自起浏览器）接入 `verify` 节点池；
+  `narrow_layout_audit` 接入 `verify:full`（110→**112** / 117→**120 项**）；fantasy_viewpoints /
+  far_structure 的 `waitCore` 轮询 1s→250ms（verify:full 预计 -5~8s）。
+- **大清洗（推送 GitHub 前）**：删除 `test/_narrow_probe.mjs`（57 行，被闸门内 narrow 审计取代）、
+  `tools/save_write_perf_probe.mjs`（274 行，结论已沉淀文档）、`tools/stream_attrib.mjs` +
+  `stream_report.mjs`（291 行归因对）、`test/run_all.mjs` + `test:all` 脚本（僵尸编排器：CI 不引用、
+  标签漂移 101≠104、与 verify.mjs 重复）、`dist.bak/` 与 `node_modules/.tmp.bak/`（旧构建备份）；
+  `long_exploration_audit` 迁为 `tools/long_exploration_probe.mjs`（探针归 tools，`test:long` 同步）；
+  `docs/dead-exports.md`（86KB 生成物）出库改 `npm run audit:exports` 再生；`.gitignore` 补
+  `.zcode/ .idea/ .vscode/ *.swp .DS_Store Thumbs.db`，全局 `*.png` 规则收窄（未来 README 截图不再被静默忽略）。
+- **正规化**：package.json 补 description/keywords、版本 12.3.0→**12.4.0**；CI 注释 75→91 契约；
+  README 全面时效化（新数字/新命令/跨平台说明/4 分片/verify 112·120 项）；tools/README 同步。
+- **契约桩二阶瘦身**（进行中）：68 个契约的逐字重复 stub 前导段（~2,575 行）迁移到 harness
+  已有但未使用的 `stub: StubSpec` 共享桩库，硬不变量为 91 份 checks 输出逐字节一致。
+
+### 四、R94 实测终态（静机 3 次中位数，`test/artifacts/perf/r94q_1..3.json`）
+
+| 指标 | R93 收官 | R94 终态 | 变化 |
+|---|---:|---:|---|
+| **fly 帧率** | 83.4 FPS | **87.0 FPS**（85.7/87.5/87.0） | **+4.3%（较改造前 50.0 = +74%）** |
+| **fly p95** | 22.2 ms | **11.3 ms** | **双峰消除**（错过 vsync 的帧群基本消失） |
+| fly p99 | 22.3 ms | **22.3 ms** | 持平（残余单帧尾） |
+| fly >33ms 帧（3 轮合计） | 1~5 | **1** | 长尾贴零 |
+| fly render 段 | 2.18 ms | **2.15 ms** | 持平 |
+| fly 帧内 CPU（cpuAttr） | 6.53 ms | **6.53 ms** | 持平（本已很低） |
+| idle 帧率 / render 段 | 90.0 / 1.40 ms | **90.1 / 1.32 ms** | 贴 90Hz 上限 |
+
+> p95 的 22.2→11.3 与 Int32Array 待加载队列（消跨区块重建 GC 波）+ 每帧空分配清扫 +
+  sunGlow 接线直接相关——残余的 p99 22.3 ms 单帧尾与 GPU/合成侧相关（见第 15 条归因）。
+
+### 五、R94 回归门禁（全部实测通过）
+
+| 门禁 | 结果 |
+|---|---|
+| `npx tsc --noEmit` | PASS |
+| `npm run test:contracts` | **PASS — 96 项**（桩库迁移后 90/90 checks 输出逐字节一致） |
+| `npm run verify:full` | **PASS — 120 项 / 324~357s**（含 R94 新接入的窄屏布局审计；两次独立全绿） |
+| `npm test` | **104 pass / 0 fail** |
+| `npm run test:ux` | **10 PASS / 0 FAIL**（竞态修复后首次全绿，控制台零错误） |
+| `node test/narrow_layout_audit.mjs` | PASS（5 视口 + 触屏横屏） |

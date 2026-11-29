@@ -9,7 +9,7 @@
  *
  * 运行方式说明（自打包）：commands 链经 batch8a 同款宽桩（world/entities/lighting/…剪断）。
  */
-import { bundleContract, BANNER_PROXY_BODY_PERF_DOC_2 } from '../contracts_harness.ts';
+import { bundleContract, BANNER_PROXY_BODY_PERF_DOC_2, SHARED_STUBS } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
@@ -20,9 +20,7 @@ const STUB_SOURCE: Record<string, string> = {
     'export const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x: 0, y: 0, z: 0, set(){} }, health: 20, hunger: 20, yaw: 0 };\n' +
     '(globalThis).__stubPlayer = player;\n' +
     'export function drainFood() {}\nexport function addExhaustion() {}\nexport const respawnPos = null;\nexport function setRespawnPos() {}',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };\nexport const sprintLatch = false;',
+  input: SHARED_STUBS.input + '\nexport const sprintLatch = false;',
   audio: 'export function sndClick() {}\nexport function playNoise() {}\nexport function sndLand() {}\nexport function sndSplash() {}\nexport function sndStep() {}',
   entities: 'export const mobs = [];\nexport function killMob() {}\nexport function spawnMobAt() { return null; }\nexport function disposeMob() {}\nexport function clearHostileMobs() { return 0; }',
   world: 'export const chunks = new Map();\nexport const chunkEdits = new Map();\nconst __g = new Map();\nconst __k = (x,y,z)=>x+","+y+","+z;\nexport function getBlock(x,y,z){ return __g.get(__k(x,y,z)) ?? 0; }\nexport function setBlock(x,y,z,t){ __g.set(__k(x,y,z), t); }\nexport function ckey() { return ""; }\nexport function __worldGet(x,y,z){ return __g.get(__k(x,y,z)) ?? 0; }\nexport function __worldSet(x,y,z,t){ __g.set(__k(x,y,z), t); }\n(globalThis).__stubWorld = { get: getBlock, set: setBlock };',
@@ -33,17 +31,6 @@ const STUB_SOURCE: Record<string, string> = {
   orbs: 'export function spawnOrbs() {}',
   fx: 'export function burst() {} export function emitSmoke() {} export function spawnDrop() {} export function spawnParticles() {} export function spawnOrbs() {}',
   armor: 'export function armorPoints() { return 0; }\nexport const ARMOR_SLOT_COUNT = 4;\nexport const armorSlots = [null, null, null, null];\nexport function unequipArmor() {}\nexport function respirationLevel() { return 0; }\nexport function setArmorSlots() {}',
-};
-const stubs = {
-  name: 'batch8b-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/')) return null;
-    const m = /^\.\/(inventory|creative|player|input|audio|entities|world|lighting|weather|interaction|survival|fx|armor|orbs)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
 };
 
 const M = await bundleContract('batch8b', {
@@ -57,7 +44,7 @@ export { resolveSelector, executeCommand, findBlockIdByName, player, gameRules, 
   banner: BANNER_PROXY_BODY_PERF_DOC_2,
   inputName: 'batch8b_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [stubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\/)?(inventory|creative|player|input|audio|entities|world|lighting|weather|interaction|survival|fx|armor|orbs)$/, mode: 'leaf' },
 }) as {
   resolveSelector: (token: string | undefined) => 'self' | 'entities' | null;
   executeCommand: (line: string) => { ok: boolean; msg: string };

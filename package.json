@@ -1,8 +1,18 @@
 {
   "name": "minecraft-clone",
+  "description": "MCC — 可直接在浏览器中运行的程序化体素世界（Three.js WebGPU）：自然/奇观双世界、生存与创造、红石、合成熔炼酿造附魔、生物 AI、村庄与存档，键鼠+触屏",
+  "keywords": [
+    "minecraft",
+    "voxel",
+    "threejs",
+    "webgpu",
+    "typescript",
+    "game",
+    "sandbox"
+  ],
   "private": true,
   "type": "module",
-  "version": "12.3.0",
+  "version": "12.4.0",
   "scripts": {
     "dev": "vite --port 8765 --strictPort",
     "build": "vite build",
@@ -14,7 +24,6 @@
     "test:touch": "node test/touch_audit.mjs",
     "test:ux": "node test/ux_walkthrough.mjs",
     "merge:save": "node tools/merge_wonder_save.mjs",
-    "test:all": "node test/run_all.mjs",
     "typecheck:data": "tsc -p tsconfig.data.json",
     "typecheck:worldgen": "tsc -p tsconfig.worldgen.json",
     "typecheck:worker": "tsc -p tsconfig.worker.json",
@@ -22,7 +31,7 @@
     "test:render": "node test/render_audit.mjs",
     "test:perf": "node test/fantasy_audit.mjs",
     "test:viewpoints": "node test/fantasy_viewpoints_audit.mjs",
-    "test:long": "node test/long_exploration_audit.mjs",
+    "test:long": "node tools/long_exploration_probe.mjs",
     "verify": "node test/verify.mjs",
     "verify:quick": "node test/verify.mjs --quick",
     "verify:full": "node test/verify.mjs --full",

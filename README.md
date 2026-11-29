@@ -2,9 +2,9 @@
 
 MCC 是一个可直接在浏览器中运行的程序化体素世界。项目包含自然世界和奇观世界、创造与生存玩法、昼夜天气、村庄与大型奇观、合成与熔炼、农业与流体、经验等级与护甲、生物 AI 与繁殖、方块交互、存档以及键鼠和触屏控制。
 
-当前版本 **v12.3.0**（R92 全边界收口：R91 第五节扩展项全部实现 + 6 项 wiki 语义补齐）。实测口径：配方 **488**、契约 **91**（5 组进程内复用）、浏览器 autotest **104 项**（2 分片）、图集 **16×45 = 720 槽**、`WORLDGEN_VERSION` 39、世界普查 **52 类**；`npm run verify` **110 项（本机 42.5s；高负载 132.5s 亦 PASS）**、`test:contracts` **96 项 / 22.2s**、`verify:quick` **14 项**、`verify:full` **117 项 / 201.2s**。
+当前版本 **v12.4.0**（R93-R94 性能收官 + 仓库清洗：4×4 区块合并组网格、核心区 worker 建网 + 流送邻域亲和路由、存档分块增量落盘、UI token 层与面板注册表统一、音频/流送/网格化每帧分配清扫、契约 harness 两阶瘦身；量化报告见 [docs/perf-optimization.md](docs/perf-optimization.md)）。实测口径：配方 **488**、契约 **91**（5 组进程内复用）、浏览器 autotest **104 项**（4 分片）、图集 **16×45 = 720 槽**、`WORLDGEN_VERSION` 39、世界普查 **52 类**；`npm run verify` **112 项（本机 ~25s）**、`test:contracts` **96 项 / ~10s**、`verify:quick` **14 项 / ~7s**、`verify:full` **120 项**；性能口径（3 次中位数，Intel Iris Xe 集显，R94 终态实测）：fly **87.0 FPS**（改造前 50.0，+74%）、render 段 **2.15 ms**（4.9×）、**p95 11.3 ms**（R93 前 22.2，双峰消除）、idle **90.1 FPS**（贴 90Hz 上限）、绘制对象 582/919 → **124/135**、>50ms 长帧 **0**。
 
-R90 收口（2026-11-22）：内容注册纪律修复（珊瑚块单路径、6 张历史复用槽迁出 [534,539]、isPlant 表化、红石线形状 JS/Rust 单源）；遗留边界补齐（铁链/蜜脾/铁粒/火焰弹/干燥恶魂、木板三形 21 块、蜡烛/悬挂式告示牌/铁粒⇄铁锭/木桶官方材料配方，配方 +19 → 488；命名牌名字落档 17/20 行；猪灵以物易物补全官方 19 项）；结构与性能（getBlock 远距离不再同步重建已释放区块、世界生成巨构逐区块裁剪、自然生成统一表、ext 登记扩容/淘汰、避雷针/铁轨/远景/地平线批处理与去抖、火焰/营火预算轮转、远景侧壁接触阴影）；测试瘦身（79 契约合并 5 组、autotest 104 项 2 分片、typecheck 去重，verify 84→98 项但墙钟 61s→27.7s）。
+R90 收口（2026-11-22）：内容注册纪律修复（珊瑚块单路径、6 张历史复用槽迁出 [534,539]、isPlant 表化、红石线形状 JS/Rust 单源）；遗留边界补齐（铁链/蜜脾/铁粒/火焰弹/干燥恶魂、木板三形 21 块、蜡烛/悬挂式告示牌/铁粒⇄铁锭/木桶官方材料配方，配方 +19 → 488；命名牌名字落档 17/20 行；猪灵以物易物补全官方 19 项）；结构与性能（getBlock 远距离不再同步重建已释放区块、世界生成巨构逐区块裁剪、自然生成统一表、ext 登记扩容/淘汰、避雷针/铁轨/远景/地平线批处理与去抖、火焰/营火预算轮转、远景侧壁接触阴影）；测试瘦身（79 契约合并 5 组、autotest 104 项 2 分片（R93 起 4 分片）、typecheck 去重，verify 84→98 项但墙钟 61s→27.7s）。
 
 以下为 v8.1.0 及更早的历史 changelog（v9-v12 的逐波记录见 docs/minecraft-alignment.md；其中「图集 8×44 / 352 槽」等为当时口径，当前为 16×45 / 720 槽）：
 
@@ -12,7 +12,7 @@ v8.1.0 继续加入（R39 染色方块族 65 条目，官方 /w/Terracotta /w/St
 
 ## 本地运行
 
-长期使用推荐直接双击 `start.bat`。它会更新本地生产版本并打开 `http://127.0.0.1:8765/`；以后每次都使用这个固定地址，浏览器才能持续读取同一份本地存档。站点删除后不影响本地游戏。
+Windows 用户推荐直接双击 `start.bat`（macOS/Linux 用 `npm run local`，效果相同）。它会更新本地生产版本并打开 `http://127.0.0.1:8765/`；以后每次都使用这个固定地址，浏览器才能持续读取同一份本地存档。站点删除后不影响本地游戏。
 
 需要 Node.js 20.19+ 或 22.12+。仓库已经有 `dist/` 时，即使没有安装项目依赖也能直接启动现有版本；需要从源码更新时，启动器会使用现有依赖重新构建。开发模式使用：
 
@@ -72,16 +72,16 @@ npm run local
 
 ## 验证
 
-- **npm run verify**（每波，**110 项（本机 42.5s；高负载 132.5s 亦 PASS）**）：主 typecheck（增量）+ 91 个契约（`test/contracts_manifest.mjs` 分 5 组进程内复用，组内 globalThis 快照/恢复隔离）+ 11 个 node 侧步骤 + 结构奇偶 5 区域分片（并发上限 6，避免 Windows 页面文件耗尽导致假失败）+ 浏览器 autotest 全量（104 项，2 个 Chrome 分片并行，父进程按 `test/autotest_manifest.mjs` 校验用例并集）。契约清单与 `test/contracts/*.ts` 目录对账，漏登/多登直接 FATAL。**两个 verify 可并行**（临时 bundle 按 pid 隔离）。渲染冒烟移入 --full。
-- **npm run verify:full**（提交前）：verify + delta 模糊测试深层档（3000 步）+ 双渲染冒烟 + 远景/奇观/视点审计 + 触屏审计 + 模式按钮 10 视口响应式审计；**117 项 / 201.2s**（wasm+auto 与 js+worker 双后端、11 视点、触屏全绿）。
-- **npm run verify:quick**（**14 项 / 6.7s**）：1 路增量 typecheck + 8 个核心契约抽样 + 3 个 node 工具检查 + 结构奇偶 5 区域分片（跳过 delta 差分与全量契约）。
-- **npm run test:contracts**（**96 项 / 22.2s**）：91 个契约按 5 组进程内复用（纯 node、无浏览器依赖）；CI 的 static job 用这条。只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading`。
-- **npm run test:all**：兼容每日自动化的全量编排（逐契约进程 + 单页 autotest；默认快路径用 verify）。
-- npm run test:long：**2 分钟**重复探索长测（原 20 分钟；改流送/生成时跑，--minutes 可覆盖）。
+- **npm run verify**（每波，**112 项（本机 ~25s）**）：主 typecheck（增量）+ 91 个契约（`test/contracts_manifest.mjs` 分 5 组进程内复用，组内 globalThis 快照/恢复隔离）+ 13 个 node 侧步骤（含 R94 分段存档两个测试）+ 结构奇偶 5 区域分片（并发上限 6，避免 Windows 页面文件耗尽导致假失败）+ 浏览器 autotest 全量（104 项，4 个 Chrome 分片并行，父进程按 `test/autotest_manifest.mjs` 校验用例并集）。契约清单与 `test/contracts/*.ts` 目录对账，漏登/多登直接 FATAL。**两个 verify 可并行**（临时 bundle 按 pid 隔离）。渲染冒烟移入 --full。
+- **npm run verify:full**（提交前）：verify + delta 模糊测试深层档（3000 步）+ 双渲染冒烟 + 远景/奇观/视点审计 + 触屏审计 + 窄屏布局审计 + 模式按钮 13 视口响应式审计；**120 项**（wasm+auto 与 js+worker 双后端、11 视点、触屏全绿）。
+- **npm run verify:quick**（**14 项 / ~7s**）：1 路增量 typecheck + 8 个核心契约抽样 + 3 个 node 工具检查 + 结构奇偶 5 区域分片（跳过 delta 差分与全量契约）。
+- **npm run test:contracts**（**96 项 / ~10s**）：91 个契约按 5 组进程内复用（纯 node、无浏览器依赖）；CI 的 static job 用这条。只跑指定契约：`node test/verify.mjs --contracts-only batch6c trading`。
+- npm run test:long：**2 分钟**重复探索长测（原 20 分钟；改流送/生成时跑，--minutes 可覆盖；探针本体在 `tools/long_exploration_probe.mjs`）。
+- npm run test:ux：真实浏览器 UX 走查（10 步：启动→设置→进游戏→移动→面板→暂停/继续），控制台零错误断言。
 
-> 浏览器 autotest 默认跑**生产构建**（先 `vite build` 再用静态服务跑 `dist/`，省掉 dev server 的逐模块 TS 转换，测的也就是玩家拿到的产物）；`node test/run_autotest.mjs --dev` 可强制走 vite dev server，构建失败会自动回退。`verify` 用 `--shard/--shards` 把 104 项分到 2 个 Chrome 页面并行执行，父进程按 `test/autotest_manifest.mjs` 校验并集，不漏跑；单跑不带分片参数时仍是单页全量。每条用例打印耗时（`TEST:名字:PASS[123ms …]`），末尾汇总一行 `TIMING: total=… top: …` —— 时间花在哪一条用例上一目了然。delta 光照差分模糊测试分档：默认 1000 步、收官档 `verify:full` 走 3000 步（两档是同一条确定性编辑序列的前缀，深层档不额外丢覆盖）。
+> 浏览器 autotest 默认跑**生产构建**（先 `vite build` 再用静态服务跑 `dist/`，省掉 dev server 的逐模块 TS 转换，测的也就是玩家拿到的产物）；`node test/run_autotest.mjs --dev` 可强制走 vite dev server，构建失败会自动回退。`verify` 用 `--shard/--shards` 把 104 项分到 4 个 Chrome 页面并行执行，父进程按 `test/autotest_manifest.mjs` 校验并集，不漏跑；单跑不带分片参数时仍是单页全量。每条用例打印耗时（`TEST:名字:PASS[123ms …]`），末尾汇总一行 `TIMING: total=… top: …` —— 时间花在哪一条用例上一目了然。delta 光照差分模糊测试分档：默认 1000 步、收官档 `verify:full` 走 3000 步（两档是同一条确定性编辑序列的前缀，深层档不额外丢覆盖）。
 
-> 测试体系本轮再次瘦身：契约 91 个文件合并为 5 个进程（组内 `globalThis` 快照/恢复隔离）、typecheck 5→1（子配置的严格项已并入主 tsconfig）、autotest 104 项分 2 个 Chrome 页面并行、rolldown bundle 与 parity 指纹缓存、结构奇偶按区域 5 路分片；R92 收口后 verify 110 项（本机 42.5s；高负载 132.5s 亦 PASS）（新增 7 个守护契约，断言不减）。渲染冒烟仍在 verify:full，长测默认 2 分钟。
+> 测试体系本轮再次瘦身：契约 91 个文件合并为 5 个进程（组内 `globalThis` 快照/恢复隔离）、typecheck 5→1（子配置的严格项已并入主 tsconfig）、autotest 104 项分 4 个 Chrome 页面并行、rolldown bundle 与 parity 指纹缓存、结构奇偶按区域 5 路分片；R94 收口后 verify 112 项（本机 ~25s）（新增分段存档守护测试，断言不减）。渲染冒烟仍在 verify:full，长测默认 2 分钟。
 > 渲染冒烟覆盖 wasm/js/worker/auto 四个后端，触屏审计用真实 Pointer Events 跑手机竖屏/横屏与平板横屏三种设备尺寸。四个浏览器审计分别检查普通世界的多后端完整性、远景结构表面交接、城堡/水晶群/天空巨环的帧率与绘制量，以及五个高空奇观视点的核心区块连续性。`test:long` 默认跑 2 分钟重复探索路线，对比两圈的活动区块、缓存、JS 堆和 GPU 资源是否进入稳定平台。
 
 结构生成版本写入 `src/config.ts` 的 `WORLDGEN_VERSION`，奇观缓存按版本隔离；升级生成算法时应同步更新 `tools/parity_baseline.json`，不能用覆盖旧数据的方式消除差异。

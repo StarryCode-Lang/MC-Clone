@@ -31,7 +31,7 @@
  * 运行方式说明（同 crops2/r77 自打包模式）：crafting 的 UI 依赖与 redstone_ext 的渲染重依赖
  * 以桩替换；blocks/blocktables/mining/crafting/redstone_ext/extworldgen/worldgen/config 全走真实代码。
  */
-import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -50,17 +50,16 @@ export function getBlock(x, y, z) {
 }
 export function setBlock(x, y, z, t) { store.set(x + ',' + y + ',' + z, t); }
 `,
-  chorus: 'export function noteChorusFlower() {}',
-  end_rules: 'export function endGatewaySite() { return null; }',
-  render: 'export const scene = { add() {}, remove() {} };',
-  atlas: 'export const atlasTex = {};',
-  mesher_materials: 'export const matFurniture = {};',
-  lighting: 'export function getLightRaw() { return 0xf0; }',
+  chorus: SHARED_STUBS.chorus,
+  end_rules: SHARED_STUBS.end_rules,
+  render: SHARED_STUBS.render_scene,
+  atlas: SHARED_STUBS.atlas_tex,
+  mesher_materials: SHARED_STUBS.mesher_furniture,
+  lighting: SHARED_STUBS.lighting_f0,
   weather: `export let weather = 'clear'; export const wCur = () => 0;`,
-  savedata: `export function markSaveDirty() {}`,
-  player: `export const player = { pos: { x: 0.5, y: 64, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };
-export const keys = {};`,
-  worldgen: 'export function heightAt() { return 64; } export function endGatewayDestination() { return null; }',
+  savedata: SHARED_STUBS.savedata,
+  player: SHARED_STUBS.player_pos,
+  worldgen: SHARED_STUBS.worldgen_gate,
   config: `
 export const AC = null;
 export const FANTASY_WORLD = false;
@@ -75,19 +74,12 @@ export const END_WORLD = false;
 export function T(k) { return k; }
 export const creative = { enabled: false };
 `,
-  inventory: `export const slots = new Array(9).fill(null);
-export const selIdx = 0;
-export function updateHeld() {}
-export function updateHotbar() {}
-export function drawDurability() {}`,
+  inventory: SHARED_STUBS.inventory,
   creative: `export function showToast() {} export function iconFor(t) { return {}; }`,
-  input: `export function _setMouseL() {} export function _setMouseR() {}
-export function lockPointer() {} export function releaseGameInput() {}
-export const overlayEl = { style: {} };`,
+  input: SHARED_STUBS.input,
   audio: `export function sndClick() {} export function playNoise() {}`,
   fx: `export function spawnDrop() {} export function emitFlame() {} export function emitSmoke() {}`,
-  armor: `export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];
-export function unequipArmor() {}`,
+  armor: SHARED_STUBS.armor,
 };
 const stubPlugin = {
   name: 'r81-geology-stubs',

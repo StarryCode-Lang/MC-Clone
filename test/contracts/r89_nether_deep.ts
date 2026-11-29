@@ -11,40 +11,23 @@
  *   7. 猪灵/猪灵蛮兵/岩浆怪生成表与数值 + 猪灵以物易物表
  *   8. WORLDGEN_VERSION 39
  */
-import { bundleContract, makeChecker, BANNER_NETHER_RAF_CTX_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_NETHER_RAF_CTX_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
-  render: 'export const scene = { add() {}, remove() {} };\n' +
-    'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
-  world: 'export const chunks = new Map();\n' +
-    'export function getBlock() { return 0; }\nexport function setBlock() {}\n' +
-    'export function ckey() { return ""; }\nexport const ckeyDecode = () => [0, 0];\nexport function getChunk() { return null; }',
-  lighting: 'export function getLightRaw() { return 0; }',
-  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}\nexport function spawnParticles() {}',
-  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\n' +
-    'export function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}\nexport function sndClick() {}\nexport function sndLand() {}\n' +
-    'export function sndSplash() {}\nexport function sndStep() {}',
-  input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\n' +
-    'export function releaseGameInput() {}\nexport const sprintLatch = false;',
-  interaction: 'export let target = null;\nexport function camDir() { return { x: 0, y: 0, z: 1 }; }',
-  inventory: 'export const selIdx = 0;\nexport const slots = [];\nexport function updateHotbar() {}\nexport function updateHeld() {}\nexport function addItem() { return true; }',
-  creative: 'export function showToast() {}\nexport function makePixIcon() { return { width: 16, height: 14 }; }',
-  weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
-  crops: 'export function trampleFarmland() {}\nexport function berryStageOf() { return 0; }',
-  menus: 'export function heldItem() { return null; }',
-  atlas: 'export const atlasTex = {};',
-  mesher_materials: 'export const matFurniture = {};',
-};
-const leafStubs = {
-  name: 'r89-nether-deep-leaf-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/')) return null;
-    const m = /^\.\/(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|atlas|mesher_materials)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
+  render: SHARED_STUBS.render_cam,
+  world: SHARED_STUBS.world_chunk,
+  lighting: SHARED_STUBS.lighting,
+  fx: SHARED_STUBS.fx_all,
+  audio: SHARED_STUBS.audio_mob,
+  input: SHARED_STUBS.input_sprint,
+  interaction: SHARED_STUBS.interaction_target,
+  inventory: SHARED_STUBS.inventory_add,
+  creative: SHARED_STUBS.creative_pix,
+  weather: SHARED_STUBS.weather_arr,
+  crops: SHARED_STUBS.crops_berry,
+  menus: SHARED_STUBS.menus,
+  atlas: SHARED_STUBS.atlas_tex,
+  mesher_materials: SHARED_STUBS.mesher_furniture,
 };
 
 const M = await bundleContract('r89_nether_deep', {
@@ -86,7 +69,7 @@ export { NETHER_WORLD, WORLDGEN_VERSION } from '../../src/config';
   banner: BANNER_NETHER_RAF_CTX_DOC,
   inputName: 'r89',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [leafStubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\/)?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|atlas|mesher_materials)$/, mode: 'leaf' },
 }) as Record<string, any>;
 
 

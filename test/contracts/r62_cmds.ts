@@ -22,47 +22,23 @@
  * achievements/entities/effects 真实，player/world/fx/audio/survival/weather/inventory/
  * creative/render/lighting/input/interaction/menus/crops 为可控桩。
  */
-import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_PERF_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
-  render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
-    'export const camera = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0 } };',
-  world: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }',
-  player: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport function addExhaustion() {}\nexport function setRespawnPos() {}\nexport const keys = {};\n' +
-    'export const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x:0, y:0, z:0, set(){} }, health: 20, hunger: 20, saturation: 5 };',
-  fx: 'export function spawnParticles() {} export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
-  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}',
-  survival: 'export const hits = [];\nexport function damage(n, cause) { hits.push([n, cause]); }',
-  weather: 'export let weather = "clear";\nexport const wCur = { rain: 0, snow: 0 };\n' +
-    'export function __setWeather(v) { weather = v; }\nexport function _setWeather(v) { weather = v; }\nexport function _setWeatherT(v) {}\n' +
-    'export function columnTopAt() { return -1; }',
-  inventory: 'export const given = [];\nexport const selIdx = 0;\nexport const slots = [];\n' +
-    'export function addItem(type) { given.push(type); return true; }\nexport function updateHotbar() {}\nexport function updateHeld() {}\n' +
-    'export function drawDurability() {}\nexport function selectSlot() {}\nexport function maxStackFor() { return 64; }\n' +
-    'export function addItems() {}\nexport function durabilityFor() { return 0; }',
-  creative: 'export function showToast() {}\nexport function makePixIcon() { return { width: 16, height: 14 }; }\n' +
-    'export function itemSpriteGeometry() { return {}; }\nexport function itemSpriteMaterial() { return {}; }\n' +
-    'export function iconFor() { return document.createElement("canvas"); }\nexport const creative = false;\n' +
-    'export function setCreative() {}\nexport function openInventory() {}\nexport function closeInventory() {}',
-  lighting: 'export function getLightRaw() { return 0; }',
-  input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\n' +
-    'export function releaseGameInput() {}\nexport const sprintLatch = false;\nexport const overlayEl = null;\nexport const locked = false;',
-  interaction: 'export function camDir() { return { x: 0, y: 0, z: 1 }; }',
-  menus: 'export function heldItem() { return null; }',
-  crops: 'export function trampleFarmland() {}',
-};
-const leafStubs = {
-  name: 'r62-cmds-leaf-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer) return null;
-    const imp = importer.replace(/\\/g, '/');
-    if (!imp.includes('/src/') && !imp.includes('r62_entry')) return null;
-    const m = /^(\.\.\/\.\.\/)?\.?\/?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|player|survival)$/.exec(source.replace(/^\.\//, ''));
-    return m ? 'stub:' + m[2] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
+  render: SHARED_STUBS.render_added,
+  world: SHARED_STUBS.world_map,
+  player: SHARED_STUBS.player_phys,
+  fx: SHARED_STUBS.fx_particles,
+  audio: SHARED_STUBS.audio_full,
+  survival: SHARED_STUBS.survival_hits,
+  weather: SHARED_STUBS.weather_toggle,
+  inventory: SHARED_STUBS.inventory_given,
+  creative: SHARED_STUBS.creative_ui,
+  lighting: SHARED_STUBS.lighting,
+  input: SHARED_STUBS.input_locked,
+  interaction: SHARED_STUBS.interaction_fwd,
+  menus: SHARED_STUBS.menus,
+  crops: SHARED_STUBS.crops_trample,
 };
 
 const M = await bundleContract('r62_cmds', {
@@ -91,7 +67,7 @@ export const pl = player;
   banner: BANNER_RAF_CTX_BODY_PERF_DOC,
   entryFile: 'r62_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [leafStubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\.\/\.\.\/)?\.?\/?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|player|survival)$/, mode: 'leaf' },
 });
 
 

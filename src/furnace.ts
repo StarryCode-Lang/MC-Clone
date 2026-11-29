@@ -18,7 +18,7 @@ import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { markSaveDirty, serializeFurnaces, deserializeFurnaces } from './savedata';
 import { SND_RANGE, attenuationGain, setFurnaceCrackle, sndClick, sndFurnaceCrackle } from './audio';
 import { emitFlame, emitSmoke, spawnDrop } from './fx';
-import { drawStack, makeCell, mergeInto } from './chest';
+import { drawSharedStackCursor, drawStack, makeCell, mergeInto, trackStackCursor } from './chest';
 import type { FurnaceSave, ItemStack } from './types';
 import { transferStack } from './stack_ops';
 import { addXp, smeltXp } from './experience';
@@ -242,8 +242,7 @@ fuelRow.appendChild(flameCv);
 const fuelCell = makeCell(fuelRow);   // 燃料格
 const invRowEl = document.createElement('div');
 invRowEl.id = 'furnaceInvRow'; // 语义类/id：触屏窄屏样式不再靠属性子串匹配内联样式
-invRowEl.className = 'uiGrid9';
-invRowEl.style.cssText = 'display:grid;grid-template-columns:repeat(9,54px);gap:4px;margin-top:4px;';
+invRowEl.style.cssText = 'display:grid;grid-template-columns:repeat(9,var(--ui-slot));gap:4px;margin-top:4px;'; // 列宽走 --ui-slot token（窄屏覆盖在 index.html/touch.ts）
 panel.appendChild(invRowEl);
 const hintEl = document.createElement('div');
 hintEl.className = 'invHint uiHint';
@@ -305,23 +304,10 @@ function redraw() {
   drawCursor();
 }
 function drawCursor() {
-  const g = cursorCv.getContext('2d');
-  if (!g) throw new Error('2D canvas is required for the furnace cursor');
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.clearRect(0, 0, 40, 40);
-  if (cursorStack) {
-    g.imageSmoothingEnabled = false;
-    g.drawImage(iconFor(cursorStack.type, cursorStack.tint), -4, -4, 48, 48); // R86 染色皮革
-    g.fillStyle = '#fff';
-    g.font = 'bold 13px sans-serif';
-    g.fillText(String(cursorStack.count), 22, 38);
-    cursorCv.style.display = 'block';
-  } else cursorCv.style.display = 'none';
+  drawSharedStackCursor(cursorCv, cursorStack); // 与箱子/酿造台共用（chest.ts 导出）
 }
 document.addEventListener('mousemove', (e) => {
-  if (!furnaceOpen) return;
-  cursorCv.style.left = (e.clientX - 16) + 'px';
-  cursorCv.style.top = (e.clientY - 16) + 'px';
+  trackStackCursor(cursorCv, furnaceOpen, e);
 });
 
 /* —— 格子点击：输入/燃料格 = 通用取放（与箱子同规则）；产出格 = 只取不放 —— */

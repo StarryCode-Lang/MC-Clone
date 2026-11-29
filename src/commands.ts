@@ -16,6 +16,8 @@ import { setArmorSlots, armorSlots } from './armor';
 import { addXp, setXpTotal, xpForLevel } from './experience';
 import { damage } from './survival';
 import { showToast } from './creative';
+import { releaseGameInput } from './input';
+import { closePanelAndResume, markPanelOpen, registerPanel } from './ui/panels';
 import { markSaveDirty } from './savedata';
 import { wonderCompassTarget } from './wonder_r28_compass';
 import { buriedLocate } from './wonder_r33_buried';
@@ -658,13 +660,13 @@ let titleT = 0;
 function showTitleOverlay(text: string, subtitle?: string): void {
   if (!titleEl) {
     titleEl = document.createElement('div');
-    titleEl.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:55;pointer-events:none;' +
+    titleEl.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:var(--z-title);pointer-events:none;' +
       'font:bold 28px sans-serif;color:#fff;text-shadow:2px 2px 0 #202020;opacity:0;transition:opacity .4s;';
     document.body.appendChild(titleEl);
   }
   if (!subtitleEl) {
     subtitleEl = document.createElement('div');
-    subtitleEl.style.cssText = 'position:fixed;left:50%;top:25%;transform:translateX(-50%);z-index:55;pointer-events:none;' +
+    subtitleEl.style.cssText = 'position:fixed;left:50%;top:25%;transform:translateX(-50%);z-index:var(--z-title);pointer-events:none;' +
       'font:bold 16px sans-serif;color:#e8e8e8;text-shadow:1px 1px 0 #202020;opacity:0;transition:opacity .4s;';
     document.body.appendChild(subtitleEl);
   }
@@ -684,7 +686,9 @@ export function titleOverlayState(): { title: string; subtitle: string } {
   return { title: titleEl?.textContent ?? '', subtitle: subtitleEl?.textContent ?? '' };
 }
 
+let cmdOpen = false;
 export function openCmdBar(): void {
+  if (cmdOpen) return;
   if (!bar) {
     bar = document.createElement('input');
     bar.id = 'cmdBar';
@@ -723,12 +727,22 @@ export function openCmdBar(): void {
     });
     document.body.appendChild(bar);
   }
+  cmdOpen = true;
+  // 打字时不转视角 / WASD 不误触（同铁砧 / 告示牌编辑框；否则指针锁定下 Esc 被浏览器
+  // 拦走 → 退回暂停层而命令条残留且仍可执行）。
+  releaseGameInput(false);
+  markPanelOpen('cmdBar');
   bar.style.display = 'block';
   bar.value = '/';
   setTimeout(() => bar?.focus(), 0);
 }
 
 export function closeCmdBar(): void {
+  if (!cmdOpen) return;
+  cmdOpen = false;
   if (bar) bar.style.display = 'none';
   bar?.blur();
+  closePanelAndResume(); // 统一收尾：恢复游戏输入（关闭与 Enter 执行共用此路径）
 }
+/* —— 面板注册表：E / Esc 与触屏「返回游戏」统一关闭；暂停层与命令条互斥 —— */
+registerPanel({ id: 'cmdBar', isOpen: () => cmdOpen, close: () => closeCmdBar(), group: 'panel' });

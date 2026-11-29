@@ -35,15 +35,16 @@ export function modeLabel(): string {
 /** 同步 HUD / 触屏按钮文字与样式；config._setCreative 会经全局钩子自动调用。 */
 export function syncModeButton(): void {
   const label = modeLabel();
+  const aria = T('modeToggleAria').replace('{0}', label);
   if (hudBtn) {
     hudBtn.textContent = `${label} · V`;
     hudBtn.classList.toggle('creative', creative);
-    hudBtn.setAttribute('aria-label', `切换生存 / 创造模式（当前${label}）`);
+    hudBtn.setAttribute('aria-label', aria);
   }
   if (touchBtn) {
     touchBtn.textContent = label;
     touchBtn.classList.toggle('active', creative);
-    touchBtn.setAttribute('aria-label', `切换生存 / 创造模式（当前${label}）`);
+    touchBtn.setAttribute('aria-label', aria);
   }
 }
 

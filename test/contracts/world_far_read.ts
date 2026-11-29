@@ -15,7 +15,7 @@
  * 替换；genChunkData 桩计数，用于断言「远距读不重建」。被测符号（getBlock / getChunk /
  * setSyncGenAnchor / isChunkDataLoaded / ckey）走真实代码。
  */
-import { bundleContract, makeChecker, BANNER_DOC_3 } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_DOC_3, SHARED_STUBS } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
 
@@ -47,7 +47,7 @@ import { bundleContract, makeChecker, BANNER_DOC_3 } from '../contracts_harness.
   rails: 'export function notifyRails() {}',
   extworldgen: 'export function stampWorldgenExt() {}',
   geology_registry: 'export function notifyGeology() {}',
-  savedata: 'export function markSaveDirty() {}',
+  savedata: SHARED_STUBS.savedata,
   portal_rules: 'export function collectPortalGates() { return []; }\nexport function isPortalFrameBlock() { return false; }',
 };
 const worldStubs = {

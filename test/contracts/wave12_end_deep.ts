@@ -18,7 +18,7 @@
  *   7. 末影箱共享存储：getEnderChest 返回同一 27 格数组（跨方块共享）、serializeChests 携带 '@ender'
  *      往返、openEnderChest 打开 27 格视图。
  */
-import { bundleContract, makeChecker, BANNER_END_BODY_PERF_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_END_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 const { rolldown } = await import('rolldown');
 
@@ -142,14 +142,11 @@ check(!R.chorusGrowPlan(12, 0.1, 0.1).grow && !R.chorusGrowPlan(5, 0.9, 0.1).gro
 
 /* ===== 6. 配方（crafting 独立 bundle + UI 桩） ===== */
 const CRAFT_STUBS: Record<string, string> = {
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
+  inventory: SHARED_STUBS.inventory,
   creative: 'export function iconFor() { return null; }\nexport function showToast() {}',
-  player: 'export const keys = {};',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  audio: 'export function sndClick() {}',
+  player: SHARED_STUBS.player_keys,
+  input: SHARED_STUBS.input,
+  audio: SHARED_STUBS.audio_click,
   armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
     'export function unequipArmor() {}',
 };
@@ -206,9 +203,7 @@ const CHEST_STUBS: Record<string, string> = {
   inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
     'export function updateHeld() {} export function updateHotbar() {}',
   creative: 'export function iconFor() { return null; }\nexport function showToast() {}',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
+  input: SHARED_STUBS.input,
   audio: 'export function sndChest() {} export function sndClick() {}',
   fx: 'export function spawnDrop() {}',
   player: 'export const keys = {}; export const player = { pos: { x: 0, y: 0, z: 0 } };',

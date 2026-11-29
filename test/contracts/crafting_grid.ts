@@ -21,33 +21,18 @@
  * 替换（同 lapis.ts 的桩清单）；被测对象 = RECIPES 数据 + matchRecipe/consumeGridOnce/
  * countCraftable 纯函数 + UI 状态钩子（fake DOM 下可求值）。
  */
-import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
 
 
 /* —— UI 桩：crafting.ts 的渲染/输入依赖置空（同 lapis.ts 桩清单）—— */const STUB_SOURCE: Record<string, string> = {
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  player: 'export const keys = {};',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  audio: 'export function sndClick() {}',
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
-};
-const uiStubs = {
-  name: 'crafting-grid-contracts-ui-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/crafting')) return null;
-    const m = /^\.\/(inventory|creative|player|input|audio|armor)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
+  inventory: SHARED_STUBS.inventory,
+  creative: SHARED_STUBS.creative,
+  player: SHARED_STUBS.player_keys,
+  input: SHARED_STUBS.input,
+  audio: SHARED_STUBS.audio_click,
+  armor: SHARED_STUBS.armor,
 };
 
 const M = await bundleContract('crafting_grid', {
@@ -63,7 +48,7 @@ export { B, RECIPES, matchRecipe, consumeGridOnce, countCraftable, craftTableSta
   inputName: 'crafting_grid_contracts',
   entryFile: 'crafting_grid_contracts_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [uiStubs as never],
+  stub: { sources: STUB_SOURCE, match: /\/src\/crafting/, mode: 'importer' },
 });
 
 const { B, RECIPES, matchRecipe, consumeGridOnce, countCraftable, craftTableState, recipeBookState, craftTableUiPut } = M as {

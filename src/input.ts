@@ -88,9 +88,9 @@ export function lockPointer() {
       箱子 / 熔炉 / 酿造台 / 附魔 / 锻造 / 交易 / 创造库 / 合成器 / 切石机 /
       信标 / 成就 / 统计 由各自模块登记自己（见 src/ui/panels.ts）。
 ============================================================ */
-registerPanel({ id: 'craftPanel', isOpen: () => isCraftOpen, close: () => closeCrafting(), group: 'station' });
-registerPanel({ id: 'anvilPanel', isOpen: () => anvilOpen, close: () => closeAnvil(), group: 'station' });
-registerPanel({ id: 'grindstonePanel', isOpen: () => grindstoneOpen, close: () => closeGrindstone(), group: 'station' });
+registerPanel({ id: 'craftPanel', isOpen: () => isCraftOpen, close: () => closeCrafting(), group: 'panel' });
+registerPanel({ id: 'anvilPanel', isOpen: () => anvilOpen, close: () => closeAnvil(), group: 'panel' });
+registerPanel({ id: 'grindstonePanel', isOpen: () => grindstoneOpen, close: () => closeGrindstone(), group: 'panel' });
 // 地图有自己的 Tab / P 键语义，不参与 E / Esc 面板栈
 registerPanel({ id: 'mapOverlay', isOpen: () => mapOpen, close: () => toggleMap(), hotkeys: false });
 
@@ -230,6 +230,9 @@ document.addEventListener('keydown', e => {
   const stackPanel = topHotkeyPanel();
   if (stackPanel) {
     if (code === 'KeyE' || code === 'Escape') { e.preventDefault(); stackPanel.close?.(); }
+    // 数字键切快捷栏：与箱子 / 合成 / 物品库分支对齐（此前熔炉 / 酿造台 / 合成器 /
+    // 切石机 / 信标开着时 1-9 被吞）。
+    else if (/^Digit[1-9]$/.test(code)) selectSlot(parseInt(code[5]) - 1);
     return;
   }
   // 无原生 Pointer Lock 的内嵌浏览器用 Escape 退出逻辑游玩状态。

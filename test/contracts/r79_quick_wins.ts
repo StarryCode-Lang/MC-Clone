@@ -34,7 +34,7 @@
  * UI 依赖以桩模块替换；blocks/blocktables/redstone_ext/redstone_rules/crafting/survival 全走
  * 真实代码（bundle A/B/C，各自独立桩集）。
  */
-import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -77,27 +77,15 @@ export const gameRules = { keepInventory: true, doDaylightCycle: true, doMobSpaw
 `;
 const STUB_SOURCE: Record<string, string> = {
   config: CONFIG_STUB,
-  world: `
-const store = new Map();
-export const chunks = new Map();
-export const ckey = (cx, cz) => cx + ',' + cz;
-export const ckeyDecode = () => [0, 0]; // 第0波：数值区块键反解（桩）
-export function getBlock(x, y, z) {
-  if (y < 0 || y >= 512) return 0;
-  return store.get(x + ',' + y + ',' + z) ?? 0;
-}
-export function setBlock(x, y, z, t) { store.set(x + ',' + y + ',' + z, t); }
-`,
-  chorus: 'export function noteChorusFlower() {}',
-  end_rules: 'export function endGatewaySite() { return null; }',
-  render: 'export const scene = { add() {}, remove() {} };',
-  atlas: 'export const atlasTex = {};',
-  mesher_materials: 'export const matFurniture = {};',
-  lighting: 'export function getLightRaw() { return 0xf0; }',
+  world: SHARED_STUBS.world_store,
+  chorus: SHARED_STUBS.chorus,
+  end_rules: SHARED_STUBS.end_rules,
+  render: SHARED_STUBS.render_scene,
+  atlas: SHARED_STUBS.atlas_tex,
+  mesher_materials: SHARED_STUBS.mesher_furniture,
+  lighting: SHARED_STUBS.lighting_f0,
   weather: `export let weather = 'clear'; export const wCur = () => 0;`,
-  savedata: `export function markSaveDirty() {}
-export function serializeFurnaces(m) { return JSON.stringify([...m]); }
-export function deserializeFurnaces(s) { return new Map(); }`,
+  savedata: SHARED_STUBS.savedata_furnaces,
   player: `export const player = { pos: { x: 0.5, y: 64, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, health: 20, hunger: 20, saturation: 5, air: 10, eatT: 0, headInWater: false, inWater: false };
 export const keys = {};
 export const respawnPos = null;
@@ -108,15 +96,9 @@ export function blockTopHeight() { return 0; }
 (globalThis).__mcTestPlayer = player;`,
   worldgen: 'export function heightAt() { return 64; }\nexport function biomeAt() { return "plains"; }\nexport function overworldBiomeAt() { return "plains"; }',
   // crafting UI 依赖桩
-  inventory: `export const slots = new Array(9).fill(null);
-export const selIdx = 0;
-export function updateHeld() {}
-export function updateHotbar() {}
-export function drawDurability() {}`,
+  inventory: SHARED_STUBS.inventory,
   creative: `export function showToast() {} export function iconFor(t) { return {}; } export function makePixIcon() { return {}; }`,
-  input: `export function _setMouseL() {} export function _setMouseR() {}
-export function lockPointer() {} export function releaseGameInput() {}
-export const overlayEl = { style: {} };`,
+  input: SHARED_STUBS.input,
   audio: `export function sndClick() {} export function playNoise() {} export function playTone() {} export function sndHurt() {}`,
   fx: `export function spawnDrop() {} export function emitFlame() {} export function emitSmoke() {} export function burst() {}`,
   armor: `export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];
@@ -165,21 +147,11 @@ const INVENTORY_STUB_C = STUB_SOURCE.inventory + `
 (globalThis).__mcTestInv = slots;`;
 
 async function bundle(name: string, entrySource: string, importerMatch: RegExp, stubs: Record<string, string> = STUB_SOURCE) {
-const stubPlugin = {
-    name: name + '-stubs',
-    resolveId(source: string, importer: string | undefined) {
-      if (!importer) return null;
-      const norm = importer.replace(/\\/g, '/');
-      if (!importerMatch.test(norm)) return null;
-      const m = /^\.\/([a-z_]+)$/.exec(source);
-      if (m && stubs[m[1]] !== undefined) return 'stub:' + m[1];
-      return null;
-    },
-    load(id: string) {
-      return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
-    },
-  };
-  return bundleContract(name, { entrySource: entrySource, banner: BANNER_BODY_PERF_DOC, entryFile: name + '_entry', plugins: [stubPlugin as never] });
+  // importer 模式委托给 harness 的 stub 机制（语义与原手写插件逐字一致）。
+  return bundleContract(name, {
+    entrySource, banner: BANNER_BODY_PERF_DOC, entryFile: name + '_entry',
+    stub: { sources: stubs, match: importerMatch, mode: 'importer' },
+  });
 }
 
 /* —— Bundle A：blocks/blocktables/redstone_ext/redstone_rules 真实（注册表 + 红石端点）—— */

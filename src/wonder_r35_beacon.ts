@@ -235,12 +235,19 @@ export const BEACON_BEAM_OPACITY_SWING = 0.1;
 const beaconBeams = new Map<string, THREE.Mesh>();
 let beamTime = 0;
 
-/* 光束颜色 = 首个已选效果的颜色；未选择（表内无此信标）→ 默认青白。 */
+/* 光束颜色 = 首个已选效果的颜色；未选择（表内无此信标）→ 默认青白。
+ * 颜色按效果 id 缓存：parseInt+find 不随信标数×帧数重复跑。 */
+const _beamColorCache = new Map<string, number>();
 function beamColorAt(x: number, y: number, z: number): number {
   const arr = beaconPowerSel.get(bpKey(x, y, z));
   if (!arr || arr.length === 0) return BEACON_BEAM_DEFAULT_COLOR;
-  const p = BEACON_POWER_LIST.find(q => q.id === arr[0]);
-  return p ? parseInt(p.color.slice(1), 16) : BEACON_BEAM_DEFAULT_COLOR;
+  let c = _beamColorCache.get(arr[0]);
+  if (c === undefined) {
+    const p = BEACON_POWER_LIST.find(q => q.id === arr[0]);
+    c = p ? parseInt(p.color.slice(1), 16) : BEACON_BEAM_DEFAULT_COLOR;
+    _beamColorCache.set(arr[0], c);
+  }
+  return c;
 }
 
 /* —— 每帧更新信标光束：每个信标一根 additive 半透明圆柱（半径 0.35 / 高 320），

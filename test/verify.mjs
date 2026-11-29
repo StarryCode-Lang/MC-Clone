@@ -154,6 +154,8 @@ const nodeToolJobs = [
   { label: '物品转移', args: ['tools/stack_ops_test.mjs'] },
   { label: '存档事务', args: ['tools/save_transaction_test.mjs'] },
   { label: '存档编解码', args: ['tools/save_roundtrip_test.mjs'] },
+  { label: '存档分段', args: ['tools/save_segment_test.mjs'] },
+  { label: '存档兼容', args: ['tools/save_compat_test.mjs'] },
   { label: '生成一致性', args: ['tools/worldgen_wasm_parity_test.mjs'] },
   { label: '渲染恢复', args: ['tools/render_recovery_test.mjs'] },
   { label: 'delta差分', args: ['tools/delta_test.mjs', ...(isFull ? ['--full'] : [])] },
@@ -505,6 +507,7 @@ if (isFull && !quick && !contractsOnly) {
     ['奇观视角审计', ['test/fantasy_viewpoints_audit.mjs']],
     ['触屏审计', ['test/touch_audit.mjs']],
     ['模式按钮响应式审计', ['test/mode_button_layout_audit.mjs']],
+    ['窄屏布局审计', ['test/narrow_layout_audit.mjs']],
   ];
   let auditServer = null;
   let auditBrowser = null;

@@ -12,7 +12,7 @@
  * 运行方式：同 difficulty.ts —— rolldown 自打包；frames/achievements/lightning 真实代码，
  * world/player/fx/creative/render/audio/survival/weather 为可控桩（stub 内建可观察状态）。
  */
-import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 /* 桩自带可观察状态：world 内存方块表 / fx 掉落捕获 / survival 伤害捕获 / render 场景计数 / weather 可写 */const STUB_SOURCE: Record<string, string> = {
   world: 'const cells = new Map();\n' +
@@ -32,30 +32,15 @@ import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC } from '../contracts_ha
   render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
     'export const camera = { position: { x: 0, y: 64, z: 0 } };',
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}',
-  survival: 'export const hits = [];\nexport function damage(n, cause) { hits.push([n, cause]); }',
+  survival: SHARED_STUBS.survival_hits,
   weather: 'export let weather = "sunny";\nexport const wCur = { rain: 0, snow: 0 };\n' +
     'export function __setWeather(v) { weather = v; }\nexport function columnTopAt() { return 64; }\n' +
     'export const wstat = {};',
-  lighting: 'export function getLightRaw() { return 0; }',
-  input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\n' +
-    'export function releaseGameInput() {}\nexport const sprintLatch = false;',
-  interaction: 'export function camDir() { return { x: 0, y: 0, z: 1 }; }',
+  lighting: SHARED_STUBS.lighting,
+  input: SHARED_STUBS.input_sprint,
+  interaction: SHARED_STUBS.interaction_fwd,
   inventory: 'export const selIdx = 0;\nexport const slots = [];',
-  menus: 'export function heldItem() { return null; }',
-};
-const leafStubs = {
-  name: 'batchc-leaf-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer) return null;
-    const imp = importer.replace(/\\/g, '/');
-    // 拦截来自 src/ 与打包入口（node_modules/.tmp/batchc_entry.ts）的叶子模块引用
-    if (!imp.includes('/src/') && !imp.includes('batchc_entry')) return null;
-    const m = /^(\.\.\/\.\.\/)?\.?\/?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|player|survival)$/.exec(source.replace(/^\.\//, ''));
-    return m ? 'stub:' + m[2] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
+  menus: SHARED_STUBS.menus,
 };
 
 const M = await bundleContract('batchc', {
@@ -83,7 +68,7 @@ export const playerStub = stubPlayer;
 `,
   banner: BANNER_RAF_CTX_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [leafStubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\.\/\.\.\/)?\.?\/?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|player|survival)$/, mode: 'leaf' },
 });
 
 const FR = M.frames as typeof import('../../src/frames');

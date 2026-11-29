@@ -21,7 +21,7 @@
  * redstone_ext_rules/sticky_rules/piston_anim/tileuv/three 全走真实代码。
  * 假 DOM/BANNER 需覆盖整包图的模块作用域 DOM 触碰（详见 BANNER 注释）。
  */
-import { bundleContract, makeChecker, BANNER_CTX_HTML_BODY_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_CTX_HTML_BODY_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 
 /* —— 桩：redstone_ext.ts 的渲染/世界重依赖（契约只走 blockGeoFor 纯几何路径，不触模拟/渲染）——
@@ -56,156 +56,14 @@ import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
   'bastionCenter', 'fortressCenter', 'netherFossilSite', // R83 下界深化（entities/extworldgen 新导出）
 ];
 const STUB_SOURCE: Record<string, string> = {
-  world: `
-const store = new Map();
-export const chunks = new Map();
-export const chunkEdits = new Map();
-export const dirtyMeshes = new Map();
-export const ckey = (cx, cz) => cx + ',' + cz;
-export function getBlock(x, y, z) {
-  if (y < 0 || y >= 512) return 0;
-  return store.get(x + ',' + y + ',' + z) ?? 0;
-}
-export function setBlock(x, y, z, t) { store.set(x + ',' + y + ',' + z, t); }
-export function getChunk() { return null; }
-export function applyChunkEdits() {}
-export function registerChunkExtCells() {} // 第0波：增量登记钩子（桩为 no-op）
-export const ckeyDecode = () => [0, 0]; // 第0波：数值区块键反解（桩）
-export function flushDirtyMeshes() {}
-export function columnTops() { return new Map(); }
-export function setSyncGenAnchor() {} // getBlock 同步重建边界锚点（桩为 no-op）
-`,
-  render: `
-export const scene = { add() {}, remove() {}, traverse() {}, fog: null, background: null };
-export const camera = {
-  position: { x: 0, y: 0, z: 0, set() {}, copy() {}, addScaledVector() {} },
-  rotation: { order: 'YXZ', x: 0, y: 0, z: 0 },
-  fov: 75, aspect: 1, near: 0.1, far: 1700,
-  add() {}, updateProjectionMatrix() {}, lookAt() {}, translateX() {}, translateY() {},
-};
-export const renderer = { domElement: {}, setSize() {}, setPixelRatio() {}, render() {} };
-export const canvas = { style: {}, tabIndex: 0, width: 0, height: 0,
-  focus() {}, requestPointerLock() {}, addEventListener() {}, removeEventListener() {}, getContext: () => null };
-export const sunDir = { x: 0, y: 1, z: 0 };
-export function ensureSmaa() {}
-export function setSmaa() {}
-export const smaaEnabled = false;
-export const postProcessing = { pp: null };
-export const CLOUD_PERIOD = 64;
-export const DAY_TOP = 1; export const DAY_HOR = 0.2;
-export const NIGHT_TOP = 0.05; export const NIGHT_HOR = 0.02;
-export const SUNSET_TOP = 0.4; export const SUNSET_HOR = 0.15;
-export const _topC = { r: 0, g: 0, b: 0 };
-export const _horC = { r: 0, g: 0, b: 0 };
-export const _grayC = { r: 0, g: 0, b: 0 };
-export const uSkyTop = { value: null }; export const uSkyHor = { value: null };
-export const uSunDir = { value: null }; export const uGlowAmt = { value: 0 };
-export const skyGeo = null; export const skyWeights = null;
-export const stars = null; export const sun = null; export const sunGlow = null; export const moon = null;
-export const cloudTex = null; export const cloudTex2 = null;
-export const cloudMat = null; export const cloudMat2 = null;
-export const clouds = null; export const clouds2 = null;
-export function smooth01(x) { return x; }
-`,
-  atlas: `
-// atlas.ts 是 DOM 模块（模块作用域建 canvas + getContext('2d')），必须桩掉。
-// tileUV/TILE_PAD 是 atlas.ts 对 ./tileuv 的转出（mesher.ts:12 从 './atlas' 取 tileUV），
-// 这里按 src/tileuv.ts 原样实现同一公式（纯函数，数值与真实实现一致）。
-export const TILE_PAD = 0.0006;
-export const ATLAS_COLS = 8;
-export const ATLAS_ROWS = 44;
-export const ATLAS_W = ATLAS_COLS * 128;
-export const ATLAS_H = ATLAS_ROWS * 128;
-export const tileCell = (t) => [t % ATLAS_COLS, (t / ATLAS_COLS) | 0];
-export function tileUV(t) {
-  const [cx, cy] = tileCell(t);
-  const x0 = cx * 128 + 32, y0 = cy * 128 + 32;
-  return [x0 / ATLAS_W + TILE_PAD, 1 - (y0 + 64) / ATLAS_H + TILE_PAD, (x0 + 64) / ATLAS_W - TILE_PAD, 1 - y0 / ATLAS_H - TILE_PAD];
-}
-export const atlasTex = {};
-export const atlasCanvas = { width: ATLAS_W, height: ATLAS_H, getContext: () => null };
-export const atlasCanvasW = ATLAS_W, atlasCanvasH = ATLAS_H;
-export const tileAvg = [];
-`,
-  mesher_materials: `
-export const uDayUniform = { value: 0 };
-export const uLightsUniform = { value: [] };
-export const uTimeUniform = { value: 0 };
-export const uNightVision = { value: 0 };
-export const matOpaque = {};
-export const matTerrain = {};
-export const matWater = {};
-export const matFarTerrain = {};
-export const matHorizon = {};
-export const matWaterFar = {};
-export const matWaterDirect = {};
-export const matFurniture = {};
-`,
-  lighting: `
-export function getLightRaw() { return 0xf0; }
-export function relightRegion() {}
-export function relightBlockDelta() {}
-`,
-  weather: `
-export let weather = 'clear';
-export const weatherTarget = 'clear';
-export const wCur = { fogN: 0, fogF: 0, cloudO: 0, dim: 1, rain: 0, snow: 0, gray: 0 };
-export function updateWeather() {}
-export function setColumnTopSource() {}
-export function setPrecipViewpointSource() {}
-export const precipStats = { drops: 0 };
-export function precipBlocked() { return false; }
-export function columnTopAt() { return 0; }
-export function updatePrecip() {}
-export function _setWeather() {}
-export function _setWeatherT() {}
-`,
-  savedata: `
-export const saveDirty = false;
-export const saveRevision = 0;
-export function markSaveDirty() {}
-export function clearSaveDirty() {}
-export function serializeEdits() { return []; }
-export function deserializeEdits() {}
-export function serializeSlot() { return null; }
-export function serializeSlots() { return []; }
-export function deserializeSlot() {}
-export function deserializeSlots() {}
-export function serializeEntities() { return []; }
-export function deserializeEntities() {}
-export function serializeEffects() { return []; }
-export function deserializeEffects() {}
-export function serializeFurnaces() { return []; }
-export function deserializeFurnaces() {}
-export function serializeBrews() { return []; }
-export function deserializeBrews() {}
-export function serializeDispensers() { return []; }
-export function deserializeDispensers() {}
-export function serializeHoppers() { return []; }
-export function deserializeHoppers() {}
-export function validateSaveData() { return true; }
-export function migrateSaveData() {}
-export function remapLegacyItemId(t) { return t; }
-export const MAX_ENCH_ENTRIES = 0;
-export function validSlot() { return true; }
-`,
-  player: `
-export const player = { pos: { x: 0.5, y: 64, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };
-export const keys = {};
-export const KEY_ALIAS = {};
-export const respawnPos = { x: 0, y: 64, z: 0 };
-export function setRespawnPos() {}
-export function isSolid() { return false; }
-export const BED_TOP_HEIGHT = 0.5625;
-export const BED_FALL_DAMAGE_FACTOR = 1;
-export function opaqueCullNeighbor() { return false; }
-export function blockTopHeight() { return 1; }
-export function drainFood() {}
-export function addExhaustion() {}
-export function physicsStep() {}
-export let targetFov = 70;
-export const SPAWN = { x: 0, y: 64, z: 0 };
-`,
+  world: SHARED_STUBS.world_full,
+  render: SHARED_STUBS.render_full,
+  atlas: SHARED_STUBS.atlas_full,
+  mesher_materials: SHARED_STUBS.mesher_full,
+  lighting: SHARED_STUBS.lighting_relight,
+  weather: SHARED_STUBS.weather_full,
+  savedata: SHARED_STUBS.savedata_full,
+  player: SHARED_STUBS.player_full,
   worldgen: `
 export function heightAt() { return 64; }
 export function computeTops() {}

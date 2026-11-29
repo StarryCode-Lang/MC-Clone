@@ -55,6 +55,7 @@ export const NIGHT_TOP = new THREE.Color(0x020308), NIGHT_HOR = new THREE.Color(
 export const SUNSET_HOR = new THREE.Color(0xff8c3a), SUNSET_TOP = new THREE.Color(0x3a4470);
 scene.fog = new THREE.Fog(DAY_HOR.clone(), RD * 16 * (FANTASY_WORLD ? 1.38 : 1.15), RD * 16 * 2.3);
 export const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1700);
+camera.rotation.order = 'YXZ'; // 欧拉序初始化一次即可（每帧重置会白付 setter 的 change 回调）
 scene.add(camera);
 // 远裁剪面随视距扩展（地平线层覆盖到 2.25×RD，雾在边缘淡出，需留余量）
 function syncCameraFar() {

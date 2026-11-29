@@ -23,18 +23,6 @@ const STUB_SOURCE: Record<string, string> = {
   creative: 'export function iconFor() { return { width: 16, height: 16 }; }\nexport function showToast() {}\n',
   audio: 'export function playNoise() {}\n',
 };
-const leafStubs = {
-  name: 'batch6c-leaf-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/')) return null;
-    const m = /^\.\/(inventory|input|player|savedata|creative|audio)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
-};
-
 const M = await bundleContract('batch6c', {
   entrySource: `
 import { RAID, raidWaveComposition, raidWaveCount, inRaidArea, heroDiscount, romanLevel } from '../../src/mobrules';
@@ -44,7 +32,7 @@ export { RAID, raidWaveComposition, raidWaveCount, inRaidArea, heroDiscount, rom
   banner: BANNER_DOC,
   inputName: 'batch6c_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [leafStubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\/)?(inventory|input|player|savedata|creative|audio)$/, mode: 'leaf' },
 }) as {
   RAID: { triggerRadius: number; interWaveSeconds: number; waveBase: number; witchFromLevel: number;
     heroSeconds: number; heroDiscountPerLevel: number; maxLevel: number; badOmenSeconds: number };

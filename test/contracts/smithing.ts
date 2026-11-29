@@ -15,7 +15,7 @@
  * 单文件 ESM 再 import；smithing/crafting 的 UI 依赖（inventory/creative/player/input/
  * audio/armor）以桩模块替换（同 crafting_grid 桩清单，inventory 桩的 slots 为可变数组）。
  */
-import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
 
@@ -28,25 +28,11 @@ import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts
     'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}\n' +
     'export function returnStackToHotbar(stack) { const i = slots.indexOf(null); if (i < 0) return false; slots[i] = stack; return true; }\n' +
     'export function swapSelectedWith(target, idx) { const tmp = slots[selIdx]; slots[selIdx] = target[idx]; target[idx] = tmp; }',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  player: 'export const keys = {};',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  audio: 'export function sndClick() {}',
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
-};
-const uiStubs = {
-  name: 'smithing-contracts-ui-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').match(/\/src\/(crafting|smithing)/)) return null;
-    const m = /^\.\/(inventory|creative|player|input|audio|armor)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
+  creative: SHARED_STUBS.creative,
+  player: SHARED_STUBS.player_keys,
+  input: SHARED_STUBS.input,
+  audio: SHARED_STUBS.audio_click,
+  armor: SHARED_STUBS.armor,
 };
 
 const M = await bundleContract('smithing', {
@@ -67,7 +53,7 @@ export {
   inputName: 'smithing_contracts',
   entryFile: 'smithing_contracts_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [uiStubs as never],
+  stub: { sources: STUB_SOURCE, match: /\/src\/(crafting|smithing)/, mode: 'importer' },
 }) as Record<string, any>;
 
 

@@ -11,7 +11,7 @@
  *
  * 运行方式同 trading.ts：rolldown 打包 + 浏览器全局桩（config.ts 顶层访问 location）。
  */
-import { bundleContract, makeChecker, BANNER_DOC_2 } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_DOC_2, SHARED_STUBS } from '../contracts_harness.ts';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -20,10 +20,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = []; export function updateHotbar() {} export function updateHeld() {}',
   input: 'export function _setMouseL() {} export function _setMouseR() {} export function releaseGameInput() {}',
-  player: 'export const keys = {};',
-  savedata: 'export function markSaveDirty() {}',
+  player: SHARED_STUBS.player_keys,
+  savedata: SHARED_STUBS.savedata,
   creative: 'export function iconFor() { return { width: 16, height: 16 }; } export function showToast() {}',
-  audio: 'export function playNoise() {}',
+  audio: SHARED_STUBS.audio_playnoise,
 };
 const STUB_NAMES = new Set(['./inventory', './input', './player', './savedata', './creative', './audio']);
 const leafStubs = {

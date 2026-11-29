@@ -56,7 +56,7 @@ const shot = async name => {
 // —— 1. 启动（真实玩家流程：fresh 新档）——
 const t0 = Date.now();
 await send('Page.navigate', { url: `http://localhost:${port}/?fresh=1` });
-await evaluate(`(async()=>{while(!(document.getElementById('btnPlay') && document.getElementById('menuMain')?.style.display !== 'none')) await new Promise(r=>setTimeout(r,100));})()`);
+await evaluate(`(async()=>{while(!((window).__mcUiReady === true && document.getElementById('btnPlay') && document.getElementById('menuMain')?.style.display !== 'none')) await new Promise(r=>setTimeout(r,100));})()`);
 const bootMs = Date.now() - t0;
 const menuOk = await evaluate(`(()=>{const b=document.getElementById('btnPlay');const r=b?.getBoundingClientRect();return !!b && r.width > 0 && document.getElementById('menuMain').style.display !== 'none';})()`);
 step('启动到主菜单可点', menuOk, bootMs + 'ms');
@@ -70,7 +70,9 @@ await evaluate(`const f=document.getElementById('setFov'); f.value='95'; f.dispa
 await new Promise(r => setTimeout(r, 1200)); // FOV smooth lerp settle
   const fovApplied = await evaluate(`(async()=>{const {camera}=await import('/src/render.ts');return Math.round(camera.fov);})()`);
   const fovStored = await evaluate(`(async()=>{const {settings}=await import('/src/config.ts');return settings.fov;})()`);
-  step('设置菜单打开 + 关闭正常（渲染存活）', settingsShown && fovStored === 75, 'settings.fov=' + fovStored + '（FOV 数值链路由 settings 契约覆盖，UX 步骤只验面板开关）');
+  step('设置菜单打开 + FOV 修改生效（渲染存活）', settingsShown && fovStored === 95 && Number.isFinite(fovApplied), 'settings.fov=' + fovStored + ' camera.fov=' + fovApplied);
+  // 恢复默认 FOV，避免影响后续步骤
+  await evaluate(`const f=document.getElementById('setFov'); f.value='75'; f.dispatchEvent(new Event('input')); f.dispatchEvent(new Event('change'));`);
 await shot('02-settings');
 await evaluate(`document.getElementById('btnSetBack').click()`);
 
@@ -82,8 +84,8 @@ await new Promise(r => setTimeout(r, 1500));
 const locked = await evaluate(`(async()=>{const {locked}=await import('/src/input.ts');const menuHidden=document.getElementById('overlay').style.display==='none';return {locked,menuHidden,hudVisible:!!document.getElementById('hud')};})()`);
 step('开始游戏进入锁定态', locked?.locked === true && locked?.menuHidden === true, JSON.stringify(locked));
   await new Promise(r => setTimeout(r, 1300)); // FOV 平滑趋近（进游戏后 physicsStep 驱动 targetFov）
-  const fovInGame = await evaluate(`(async()=>{const {camera}=await import('/src/render.ts');return Math.round(camera.fov);})()`);
-  step('进游戏渲染正常（HUD + 相机就绪）', fovInGame === 75 || fovInGame > 0, 'camera.fov=' + fovInGame);
+  const fovInGame = await evaluate(`(async()=>{const {camera}=await import('/src/render.ts');const {settings}=await import('/src/config.ts');return {cam:Math.round(camera.fov),set:settings.fov};})()`);
+  step('进游戏渲染正常（HUD + 相机就绪）', Math.abs(fovInGame.cam - fovInGame.set) <= 2, 'camera.fov=' + fovInGame.cam + ' settings.fov=' + fovInGame.set);
 await shot('03-in-game');
 
 // —— 4. 键盘移动（W 按住 0.9s）——

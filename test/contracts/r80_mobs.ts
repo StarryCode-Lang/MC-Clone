@@ -24,7 +24,7 @@
  * survival/inventory/creative/input/armor/weather 以桩模块替换；blocks/mobrules/entities/
  * mob_models/mob_save/effects/worldgen 全走真实代码。
  */
-import { bundleContract, makeChecker, BANNER_HTML_BODY_PERF_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_HTML_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,8 +36,7 @@ const REG_STUBS: Record<string, string> = {};
 
 /* —— 行为 bundle（entities 真实；桩集对齐 batch_r58）—— */
 const STUB_SOURCE: Record<string, string> = {
-  render: 'export const scene = { add() {}, remove() {} };\n' +
-    'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
+  render: SHARED_STUBS.render_cam,
   player: 'const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0 }, health: 20, headInWater: false, inWater: false };\n' +
     '(globalThis).__r80StubPlayer = player;\n' +
     'export const keys = {};\nexport function isSolid() { return false; }\nexport function drainFood() {}\nexport function addExhaustion() {}\nexport { player };',
@@ -51,35 +50,22 @@ const STUB_SOURCE: Record<string, string> = {
     '(globalThis).__r80drops = [];\n' +
     'export function spawnDrop(x, y, z, t) { (globalThis).__r80drops.push({ x, y, z, t }); }',
   audio: 'export function playTone() {} export function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {} export function sndClick() {} export function playNoise() {}',
-  weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
-  lighting: 'export function getLightRaw() { return 0; }',
-  interaction: 'export function camDir() { return { x: 0, y: 0, z: -1 }; }',
-  survival: 'export function damage() {}',
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
+  weather: SHARED_STUBS.weather_arr,
+  lighting: SHARED_STUBS.lighting,
+  interaction: SHARED_STUBS.interaction_back,
+  survival: SHARED_STUBS.survival_damage,
+  inventory: SHARED_STUBS.inventory,
+  creative: SHARED_STUBS.creative,
+  input: SHARED_STUBS.input,
+  armor: SHARED_STUBS.armor,
 };
 
 async function bundle(name: string, entrySource: string, stubs: Record<string, string>) {
-const stubPlugin = {
-    name: name + '-stubs',
-    resolveId(source: string, importer: string | undefined) {
-      if (!importer) return null;
-      // ./x（src 内部相对引用）与 ../../src/x（node_modules/.tmp 虚拟入口直引）统一映射到桩
-      const m = /^(?:\.\.?\/)+(?:src\/)?([a-z_]+)$/.exec(source);
-      if (m && stubs[m[1]] !== undefined) return 'stub:' + m[1];
-      return null;
-    },
-    load(id: string) {
-      return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
-    },
-  };
-  return bundleContract(name, { entrySource: entrySource, banner: BANNER_HTML_BODY_PERF_DOC, entryFile: name + '_entry', plugins: [stubPlugin as never] });
+  // relpath 模式委托给 harness 的 stub 机制（./x 与 ../../src/x 统一映射到桩，语义与原手写插件逐字一致）。
+  return bundleContract(name, {
+    entrySource, banner: BANNER_HTML_BODY_PERF_DOC, entryFile: name + '_entry',
+    stub: { sources: stubs, mode: 'relpath' },
+  });
 }
 
 /* —— Bundle R：注册表（blocks + mobrules 真实）—— */

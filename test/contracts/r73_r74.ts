@@ -22,25 +22,15 @@
  * 替换；blocks/blocktables/redstone_rules/crops/redstone_ext/furnace 全走真实代码
  * （redstone_ext 的 crops 侧表 / R71 redstone_rules comparatorOutputColor 均为纯规则层零 world 依赖）。
  */
-import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 /* —— 桩：redstone_ext.ts（渲染/世界重依赖）与 furnace.ts（容器/UI/音频重依赖）—— */const STUB_SOURCE: Record<string, string> = {
   dripleaf: 'export function updateDripleaf() {} export function resetDripleafRuntime() {}', // R83：redstone_ext 新依赖（叶片状态机）
-  world: `
-const store = new Map();
-export const chunks = new Map();
-export const ckey = (cx, cz) => cx + ',' + cz;
-export const ckeyDecode = () => [0, 0]; // 第0波：数值区块键反解（桩）
-export function getBlock(x, y, z) {
-  if (y < 0 || y >= 512) return 0;
-  return store.get(x + ',' + y + ',' + z) ?? 0;
-}
-export function setBlock(x, y, z, t) { store.set(x + ',' + y + ',' + z, t); }
-`,
-  render: 'export const scene = { add() {}, remove() {} };',
-  atlas: 'export const atlasTex = {};',
-  mesher_materials: 'export const matFurniture = {};',
-  lighting: 'export function getLightRaw() { return 0xf0; }',
+  world: SHARED_STUBS.world_store,
+  render: SHARED_STUBS.render_scene,
+  atlas: SHARED_STUBS.atlas_tex,
+  mesher_materials: SHARED_STUBS.mesher_furniture,
+  lighting: SHARED_STUBS.lighting_f0,
   weather: 'export let weather = \'clear\'; export const wCur = () => 0;',
   savedata: `export function markSaveDirty() {}
 export function serializeFurnaces(m) { return JSON.stringify([...m]); }
@@ -79,6 +69,7 @@ export function playNoise() {}`,
   fx: `export function emitFlame() {} export function emitSmoke() {}
 export function spawnDrop() {}`,
   chest: `export function drawStack() {} export function mergeInto(cur, held) { return held; }
+export function drawSharedStackCursor() {} export function trackStackCursor() {}
 export function makeCell(parent) {
   const el = { appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} }, style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 };
   return { el, cv: el, cnt: el };

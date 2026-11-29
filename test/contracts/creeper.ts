@@ -12,38 +12,21 @@
  * 运行方式：同 difficulty.ts —— rolldown 自打包 + 叶子桩（render/world/lighting/fx/audio/
  * input/interaction/inventory/creative/weather/crops/menus 桩，mobrules/entities/experience/blocks 全真实）。
  */
-import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
-  render: 'export const scene = { add() {}, remove() {} };\n' +
-    'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
-  world: 'export const chunks = new Map();\n' +
-    'export function getBlock() { return 0; }\nexport function setBlock() {}\n' +
-    'export function ckey() { return ""; }\nexport function getChunk() { return null; }',
-  lighting: 'export function getLightRaw() { return 0; }',
-  fx: 'export function spawnParticles() {} export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}',
-  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\n' +
-    'export function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}\nexport function sndClick() {}\nexport function sndLand() {}\n' +
-    'export function sndSplash() {}\nexport function sndStep() {}',
-  input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\n' +
-    'export function releaseGameInput() {}\nexport const sprintLatch = false;',
-  interaction: 'export let target = null;\nexport function camDir() { return { x: 0, y: 0, z: 1 }; }',
+  render: SHARED_STUBS.render_cam,
+  world: SHARED_STUBS.world_getchunk,
+  lighting: SHARED_STUBS.lighting,
+  fx: SHARED_STUBS.fx_particles,
+  audio: SHARED_STUBS.audio_mob,
+  input: SHARED_STUBS.input_sprint,
+  interaction: SHARED_STUBS.interaction_target,
   inventory: 'export const selIdx = 0;\nexport const slots = [];\nexport function updateHotbar() {}',
-  creative: 'export function showToast() {}\nexport function makePixIcon() { return { width: 16, height: 14 }; }',
-  weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
-  crops: 'export function trampleFarmland() {}',
-  menus: 'export function heldItem() { return null; }',
-};
-const leafStubs = {
-  name: 'creeper-contracts-leaf-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/')) return null;
-    const m = /^\.\/(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
+  creative: SHARED_STUBS.creative_pix,
+  weather: SHARED_STUBS.weather_arr,
+  crops: SHARED_STUBS.crops_trample,
+  menus: SHARED_STUBS.menus,
 };
 
 const M = await bundleContract('creeper', {
@@ -73,7 +56,7 @@ export const mobs = mobsRef;
   banner: BANNER_RAF_CTX_DOC,
   inputName: 'creeper_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [leafStubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\/)?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus)$/, mode: 'leaf' },
 });
 
 

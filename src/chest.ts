@@ -7,7 +7,7 @@ import { wonderLoot } from './wonder_r28_loot';
  * 内容物按方块坐标存储（Map "x,y,z" → 27 格数组），由存档系统持久化。
  * 世界生成（巨构/村庄）的宝箱首次打开时按原有战利品表填充。
  */
-import { IT_APPLE, IT_COD, IT_INK_SAC, IT_MELON_SLICE, IT_FEATHER, IT_SNOWBALL, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_EXP_BOTTLE, IT_GAPPLE, IT_GOLD_NUGGET, IT_HEART_OF_THE_SEA, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SALMON, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isBed, isChest, isTrappedChest, trappedChestToggle, trappedChestOn, maxStackFor, OPAQUE, isBarrel } from './blocks';
+import { IT_APPLE, IT_COD, IT_INK_SAC, IT_MELON_SLICE, IT_FEATHER, IT_SNOWBALL, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_EXP_BOTTLE, IT_GAPPLE, IT_GOLD_NUGGET, IT_HEART_OF_THE_SEA, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SALMON, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isBed, isChest, isTrappedChest, trappedChestToggle, trappedChestOn, maxStackFor, nameOf, OPAQUE, isBarrel } from './blocks';
 import { IT_QUARTZ, IT_NETHER_WART, OBSIDIAN, CRYING_OBSIDIAN, IT_BLAZE_POWDER } from './blocks'; // R83 下界战利品
 import { ENDER_CHEST, IT_CHORUS_FRUIT, IT_ELYTRA, IT_DRAGON_BREATH } from './blocks'; // 第12波：末影箱 / 末地战利品
 import { IT_HEAVY_CORE, IT_POTTERY_SHERD, IT_DIAMOND } from './blocks'; // 第16波：试炼密室宝库 / 考古陶片
@@ -254,6 +254,30 @@ function makeCell(parent: HTMLElement) {
   return { el: d, cv, cnt };
 }
 export { makeCell, drawStack, mergeInto }; // 熔炉面板复用（furnace.ts）
+
+/* —— 手持堆光标的共享绘制 / 跟随（箱子 / 熔炉 / 酿造台三份逐字重复收敛到一处；
+ *    光标画布本体经 ui/panels.getSharedStackCursor 全局唯一）—— */
+/** 绘制鼠标手持堆到光标画布（空堆隐藏光标；2D 上下文缺失时静默——契约桩 canvas 无 ctx）。 */
+export function drawSharedStackCursor(cv: HTMLCanvasElement, s: { type: number; count: number; tint?: number } | null): void {
+  const g = cv.getContext('2d');
+  if (!g) return;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, 40, 40);
+  if (s) {
+    g.imageSmoothingEnabled = false;
+    g.drawImage(iconFor(s.type, s.tint), -4, -4, 48, 48); // R86 染色皮革
+    g.fillStyle = '#fff';
+    g.font = 'bold 13px sans-serif';
+    g.fillText(String(s.count), 22, 38);
+    cv.style.display = 'block';
+  } else cv.style.display = 'none';
+}
+/** mousemove 跟随：面板打开时光标贴住鼠标（此前三处监听逐字重复）。 */
+export function trackStackCursor(cv: HTMLCanvasElement, open: boolean, e: MouseEvent): void {
+  if (!open) return;
+  cv.style.left = (e.clientX - 16) + 'px';
+  cv.style.top = (e.clientY - 16) + 'px';
+}
 // 54 格（大箱子用满 6 行，小箱子隐藏后三行）+ 9 格快捷栏
 type ActivationEvent = Event & { shiftKey?: boolean };
 const chestCells: ReturnType<typeof makeCell>[] = [], hotCells: ReturnType<typeof makeCell>[] = [];
@@ -282,6 +306,9 @@ function drawStack(cv: HTMLCanvasElement, cnt: HTMLElement, s: Stack | null) {
     g.drawImage(iconFor(s.type, s.tint), 0, 0); // R86 染色皮革
     cnt.textContent = String(s.count);
   } else cnt.textContent = '';
+  // 格子 tooltip：物品名跟随堆内容（与 crafting.renderGrid 同口径；熔炉/酿造台复用同一实现）
+  const cell = cv.parentElement as HTMLElement | null;
+  if (cell) cell.title = s ? nameOf(s.type) + (s.count > 1 ? ' ×' + s.count : '') : '';
 }
 function redraw() {
   if (!curChest) return;
@@ -293,23 +320,10 @@ function redraw() {
   drawCursor();
 }
 function drawCursor() {
-  const g = cursorCv.getContext('2d');
-  if (!g) return;
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.clearRect(0, 0, 40, 40);
-  if (cursorStack) {
-    g.imageSmoothingEnabled = false;
-    g.drawImage(iconFor(cursorStack.type, cursorStack.tint), -4, -4, 48, 48); // R86 染色皮革
-    g.fillStyle = '#fff';
-    g.font = 'bold 13px sans-serif';
-    g.fillText(String(cursorStack.count), 22, 38);
-    cursorCv.style.display = 'block';
-  } else cursorCv.style.display = 'none';
+  drawSharedStackCursor(cursorCv, cursorStack);
 }
 document.addEventListener('mousemove', (e) => {
-  if (!chestOpen) return;
-  cursorCv.style.left = (e.clientX - 16) + 'px';
-  cursorCv.style.top = (e.clientY - 16) + 'px';
+  trackStackCursor(cursorCv, chestOpen, e);
 });
 
 /* —— 堆叠工具：同类型可合并（上限 64）—— */

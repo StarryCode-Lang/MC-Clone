@@ -115,7 +115,7 @@ function draw() {
     const maxDur = durabilityFor(p.result.type);
     const durText = p.result.dur !== undefined && maxDur > 0 ? `<span>耐久 ${p.result.dur}/${maxDur}</span>` : '';
     const xpText = p.xp > 0 ? `<span>返还经验：${p.xp}</span>` : '';
-    const label = p.result.name ? `<b style="color:#8fe0ff;font-style:italic">${p.result.name}</b>` : `<b>${nameOf(p.result.type)}</b>`;
+    const label = p.result.name ? `<b style="color:var(--ui-text-accent);font-style:italic">${p.result.name}</b>` : `<b>${nameOf(p.result.type)}</b>`;
     preview = `${label}${durText}${xpText}`;
   } else if (slotA) {
     // 单件无附魔/纯诅咒且无第二件：官方显示红叉（无可执行操作）
@@ -129,7 +129,7 @@ function draw() {
 export function openGrindstone(x: number, y: number, z: number) {
   if (grindstoneOpen) return;
   pos = { x, y, z };
-  closePanelsInGroup('station', 'grindstonePanel'); // 同组互斥
+  closePanelsInGroup('panel', 'grindstonePanel'); // 同组互斥（组名与其余面板统一）
   grindstoneOpen = true;
   markPanelOpen('grindstonePanel');
   panel.classList.add('open');

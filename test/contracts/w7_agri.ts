@@ -18,7 +18,7 @@
  * 运行方式：rolldown 自打包（src 无扩展名导入 + config/crafting 顶层 DOM 需要 banner shim）。
  * Bundle A = blocks/blocktables/agri_rules/mining/fishing 真实；Bundle B = crafting（UI 桩）。
  */
-import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -38,12 +38,10 @@ export function drawDurability() {}
 export function returnStackToHotbar() { return true; }
 export function swapSelectedWith() {}`,
   creative: `export function showToast() {} export function iconFor(t) { return {}; }`,
-  player: `export const keys = {};`,
-  input: `export function _setMouseL() {} export function _setMouseR() {}
-export function lockPointer() {} export function releaseGameInput() {}
-export const overlayEl = { style: {} };`,
-  audio: `export function sndClick() {}`,
-  savedata: `export function markSaveDirty() {}`,
+  player: SHARED_STUBS.player_keys,
+  input: SHARED_STUBS.input,
+  audio: SHARED_STUBS.audio_click,
+  savedata: SHARED_STUBS.savedata,
   stats: `export function bumpStat() {}`,
   achievements: `export function achvCraft() {}`,
   stack_ops: `export function capacityFor() { return 64; } export function craftStacksAtomic() { return true; }
@@ -59,8 +57,7 @@ export function takeOneOf(slots, type, onChanged) {
   }
   return false;
 }`,
-  armor: `export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];
-export function unequipArmor() {}`,
+  armor: SHARED_STUBS.armor,
 };
 
 async function bundle(name: string, entrySource: string, importerMatch: RegExp, stubs: Record<string, string> = {}) {

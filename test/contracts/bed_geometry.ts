@@ -13,20 +13,20 @@
  * ESM 再 import。player.ts 的 UI 依赖（creative/menus/input/audio/survival/savedata/crops/world）
  * 以桩模块替换；被测符号（blockTopHeight/opaqueCullNeighbor/两常量）是纯函数/常量，走真实代码。
  */
-import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
 
 
 /* —— UI 桩：player.ts 的渲染/输入/音频/存档依赖置空（被测对象只有纯几何表）—— */const STUB_SOURCE: Record<string, string> = {
   world: 'export function getBlock() { return 0; }\nexport function setBlock() {}',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  menus: 'export function heldItem() { return null; }',
+  creative: SHARED_STUBS.creative,
+  menus: SHARED_STUBS.menus,
   input: 'export let sprintLatch = false;',
   audio: 'export function playNoise() {} export function sndLand() {} export function sndSplash() {} export function sndStep() {}',
-  survival: 'export function damage() {}',
+  survival: SHARED_STUBS.survival_damage,
   savedata: 'export function markSaveDirty() {}\nexport function deserializeEffects() { return []; }\nexport function serializeEffects() { return []; }',
-  crops: 'export function trampleFarmland() {}',
+  crops: SHARED_STUBS.crops_trample,
 };
 const uiStubs = {
   name: 'bed-geometry-ui-stubs',

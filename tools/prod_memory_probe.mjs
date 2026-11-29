@@ -5,7 +5,7 @@
 //   node tools/local_server.mjs --port 8790 &        # dist + gzip
 //   node tools/prod_memory_probe.mjs --url http://127.0.0.1:8790 --minutes 5
 // 审计脚本（long/fantasy 等）依赖页面内 import('/src/*.ts') 只能打 dev server，
-// 因此 prod 复测走本探针；查询参数与 long_exploration_audit 对齐（rd=16/gl2=1/smaa=0）。
+// 因此 prod 复测走本探针；查询参数与 long_exploration_probe 对齐（rd=16/gl2=1/smaa=0）。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -80,7 +80,7 @@ try {
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 682, y: 450, button: 'left', clickCount: 1 });
   await pause(1500);
   const inGame = await evaluate("document.getElementById('overlay')?.style.display === 'none'").catch(() => false);
-  // Teleport 飞行驱动：与 long_exploration_audit 同型（直接设 player.pos），保证 5 分钟内
+  // Teleport 飞行驱动：与 long_exploration_probe 同型（直接设 player.pos），保证 5 分钟内
   // 持续跨区块流送 + 远景卸载 + worker 往返，而不是站在原地只加载初始视野。
   await evaluate(`window.GAME.setCreative(true)`).catch(() => { /* 旧版本无此面 */ });
 
@@ -95,7 +95,7 @@ try {
   const totalMs = minutes * 60000;
   const endT = Date.now() + totalMs;
   let i = 0;
-  // 驱动路线与 long_exploration_audit 一致：半径 1500 圆周，每 10s 传送一点（≈157 格/跳），
+  // 驱动路线与 long_exploration_probe 一致：半径 1500 圆周，每 10s 传送一点（≈157 格/跳），
   // 创造飞行、贴地高度。该路线比早期版本的 +32 格/10s 激进 5 倍，专门压测流送/卸载路径。
   const steps = minutes * 6;
   const pointsPerLap = Math.max(6, Math.floor(steps / 2));

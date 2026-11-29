@@ -16,7 +16,7 @@
  *   7. 群系探索成就：6 条群系成就 + 全收集「群系环游」。
  *   8. 静态接线守卫：crafting/creative/atlas 源码含新内容；WORLDGEN_VERSION=39。
  */
-import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -24,30 +24,21 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const STUB_SOURCE: Record<string, string> = {
-  render: 'export const scene = { add() {}, remove() {} };\nexport const camera = { position: { x: 0, y: 1.62, z: 0 } };',
-  world: 'export const chunks = new Map();\nexport function getBlock() { return 0; }\nexport function setBlock() {}\nexport function ckey() { return ""; }\nexport const ckeyDecode = () => [0, 0];\nexport function getChunk() { return null; }',
-  lighting: 'export function getLightRaw() { return 0; }',
-  fx: 'export function burst() {}\nexport function emitSmoke() {}\nexport function spawnArrow() {}\nexport function spawnDrop() {}\nexport function spawnProj() {}\nexport function spawnParticles() {}',
+  render: SHARED_STUBS.render_cam_simple,
+  world: SHARED_STUBS.world_chunk,
+  lighting: SHARED_STUBS.lighting,
+  fx: SHARED_STUBS.fx_all,
   audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndMobAt() {}\nexport function sndClick() {}\nexport function sndLand() {}\nexport function sndSplash() {}\nexport function sndStep() {}',
-  input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\nexport function releaseGameInput() {}\nexport const sprintLatch = false;',
-  interaction: 'export let target = null;\nexport function camDir() { return { x: 0, y: 0, z: 1 }; }',
-  inventory: 'export const selIdx = 0;\nexport const slots = [];\nexport function updateHotbar() {}\nexport function updateHeld() {}\nexport function addItem() { return true; }',
-  creative: 'export function showToast() {}\nexport function makePixIcon() { return { width: 16, height: 14 }; }',
-  weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
-  crops: 'export function trampleFarmland() {}\nexport function berryStageOf() { return 0; }',
-  menus: 'export function heldItem() { return null; }',
-  atlas: 'export const atlasTex = {};',
-  mesher_materials: 'export const matFurniture = {};',
-  savedata: 'export function markSaveDirty() {}',
-};
-const leafStubs = {
-  name: 'wave16-contracts-leaf-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/')) return null;
-    const m = /^\.\/(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|atlas|mesher_materials|savedata)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) { return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null; },
+  input: SHARED_STUBS.input_sprint,
+  interaction: SHARED_STUBS.interaction_target,
+  inventory: SHARED_STUBS.inventory_add,
+  creative: SHARED_STUBS.creative_pix,
+  weather: SHARED_STUBS.weather_arr,
+  crops: SHARED_STUBS.crops_berry,
+  menus: SHARED_STUBS.menus,
+  atlas: SHARED_STUBS.atlas_tex,
+  mesher_materials: SHARED_STUBS.mesher_furniture,
+  savedata: SHARED_STUBS.savedata,
 };
 
 const M = await bundleContract('wave16_explore', {
@@ -74,7 +65,7 @@ export { WORLDGEN_VERSION } from '../../src/config';
   inputName: 'wave16',
   entryFile: 'wave16_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [leafStubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\/)?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|atlas|mesher_materials|savedata)$/, mode: 'leaf' },
 }) as Record<string, any>;
 
 

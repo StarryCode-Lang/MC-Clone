@@ -43,8 +43,11 @@ export const gameRules = { keepInventory: true, doDaylightCycle: true, doMobSpaw
 const requestedRd = Number.parseInt(params.get('rd') || '', 10);
 export let RD = Math.min(128, Math.max(6, Number.isFinite(requestedRd) ? requestedRd : 48)); // 默认 48 区块 = 768 格，地平线层再向外延伸 50%
 export let UNLOAD = RD + 4;
-type PendingChunk = [cx: number, cz: number, distanceSq: number, priority: number];
-export let pending: PendingChunk[] | null = null, lastPC: string | null = null, pendingIdx = 0; // 区块流送状态（提前声明避免 TDZ）；pendingIdx = 已处理游标（避免每帧全表重扫）
+/** 待加载区块队列：扁平 Int32Array，每 4 槽一条 [cx, cz, distanceSq, priority]
+ *  （此前为 9400+ 个元组数组，跨区块重建时整队分配 = 周期性 GC 尖峰）。
+ *  PendingChunk 类型名保留给 _setPending 签名使用。 */
+type PendingChunk = Int32Array;
+export let pending: Int32Array | null = null, lastPC: string | null = null, pendingIdx = 0; // 区块流送状态（提前声明避免 TDZ）；pendingIdx = 已处理游标（条目序号，非扁平下标）
 export const REACH = 5;                            // mining reach
 export const GRAVITY = 32, JUMP_V = 9.2;
 export const WALK = 4.3, SPRINT = 5.6;
@@ -219,6 +222,11 @@ const I18N = {
     thJump: '跳跃 / 潜行', thJumpD: '飞行时分别上升 / 下降；双击跳跃切换飞行',
     thBar: '快捷栏 / 背包', thBarD: '点按格子切换物品，背包按钮打开物品界面',
     tRotateTitle: '请横屏使用', tRotateHint: '旋转手机或平板后即可开始游戏',
+    beaconSub: '等级 {0} · 射程 {1} 格 · {2}', beaconPowers1: '可设 1 项增益', beaconPowers2: '可设 2 项增益',
+    beaconPrimary: '主效果', beaconSecondary: '副效果', beaconEscHint: 'E / Esc 关闭', beaconPowerFail: '设置失败：槽位或效果无效',
+    modeToggleAria: '切换生存 / 创造模式（当前{0}）', tModeAria: '切换生存 / 创造模式',
+    backupNone: '没有可用的备份。', backupEmpty: '当前浏览器中还没有可备份的世界。', backupTooLarge: '备份文件过大，无法导入。',
+    backupImported: '已导入 {0} 个世界。', backupInvalid: '该文件不是有效的 MCC 世界备份。',
   },
   en: {
     play: 'Play', continueGame: 'Resume', settings: 'Settings', help: 'Help', back: 'Back',
@@ -321,6 +329,11 @@ const I18N = {
     thJump: 'Jump / Sneak', thJumpD: 'Move up/down while flying; double-tap Jump to toggle flight',
     thBar: 'Hotbar / Inventory', thBarD: 'Tap a slot to select it; use Inventory for items',
     tRotateTitle: 'Landscape required', tRotateHint: 'Rotate your phone or tablet to start playing',
+    beaconSub: 'Level {0} · range {1} blocks · {2}', beaconPowers1: '1 effect slot', beaconPowers2: '2 effect slots',
+    beaconPrimary: 'Primary effect', beaconSecondary: 'Secondary effect', beaconEscHint: 'E / Esc to close', beaconPowerFail: 'Failed to set power: invalid slot or effect',
+    modeToggleAria: 'Toggle survival / creative mode (current: {0})', tModeAria: 'Toggle survival / creative mode',
+    backupNone: 'No usable backup was found.', backupEmpty: 'No saved world was found in this browser.', backupTooLarge: 'The backup file is too large.',
+    backupImported: 'Imported {0} world(s).', backupInvalid: 'This is not a valid MCC world backup.',
   }
 };
 type I18nKey = keyof typeof I18N.zh | keyof typeof I18N.en;
@@ -395,7 +408,7 @@ export function _setLastCreativeBreak(v: number) { lastCreativeBreak = v; }
 export function _setLastPC(v: string | null) { lastPC = v; }
 export function _setLastSpaceTap(v: number) { lastSpaceTap = v; }
 export function _setMuted(v: boolean) { muted = v; }
-export function _setPending(v: PendingChunk[] | null) { pending = v; }
+export function _setPending(v: PendingChunk | null) { pending = v; }
 export function _setPendingIdx(v: number) { pendingIdx = v; }
 export function _setRegenT(v: number) { regenT = v; }
 export function _setSndLPF(v: BiquadFilterNode | null) { sndLPF = v; }

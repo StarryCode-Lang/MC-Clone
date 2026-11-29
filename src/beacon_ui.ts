@@ -13,6 +13,7 @@
  */
 import { BEACON_POWER_LIST, beaconPowerSlots, beaconRange, getBeaconPower, setBeaconPower } from './wonder_r35_beacon';
 import { T } from './config';
+import { showToast } from './creative';
 import { createOverlayPanel, markPanelOpen, registerPanel, setPanelOpen } from './ui/panels';
 
 export interface BeaconUIState {
@@ -94,7 +95,8 @@ export function openBeaconUI(
   title.style.color = '#bfefff';
 
   const sub = document.createElement('div');
-  sub.textContent = `等级 ${tier} · 射程 ${beaconRange(tier)} 格 · ${slots === 2 ? '可设 2 项增益' : '可设 1 项增益'}`;
+  sub.textContent = T('beaconSub').replace('{0}', String(tier)).replace('{1}', String(beaconRange(tier)))
+    .replace('{2}', slots === 2 ? T('beaconPowers2') : T('beaconPowers1'));
   sub.dataset.beacon = 'subtitle';
   sub.style.marginTop = '4px';
   sub.style.fontSize = '11px';
@@ -111,7 +113,7 @@ export function openBeaconUI(
   for (let slot = 0; slot < slots; slot++) {
     const col = document.createElement('div');
     const label = document.createElement('div');
-    label.textContent = slot === 0 ? '主效果' : '副效果';
+    label.textContent = slot === 0 ? T('beaconPrimary') : T('beaconSecondary');
     label.style.fontSize = '11px';
     label.style.marginBottom = '4px';
     label.style.color = 'rgba(191, 239, 255, 0.75)';
@@ -135,7 +137,8 @@ export function openBeaconUI(
       btn.style.border = `2px solid ${p.color}`;
       btn.style.background = selected[slot] === p.id ? hexToRgba(p.color, 0.3) : 'rgba(12, 18, 24, 0.85)';
       btn.addEventListener('click', () => {
-        if (!setBeaconPower(fx, fy, fz, slot, p.id)) return;
+        // 写入失败（越界槽位 / 未知效果）给明确提示（此前静默 return → 「点了没反应」）
+        if (!setBeaconPower(fx, fy, fz, slot, p.id)) { showToast(T('beaconPowerFail')); return; }
         uiSelected = getBeaconPower(fx, fy, fz).slice(0, slots);
         onChoose?.(slot, p.id);
         closeBeaconUI();
@@ -146,7 +149,7 @@ export function openBeaconUI(
   }
 
   const hint = document.createElement('div');
-  hint.textContent = 'E / Esc 关闭';
+  hint.textContent = T('beaconEscHint');
   hint.style.marginTop = '10px';
   hint.style.fontSize = '10px';
   hint.style.color = 'rgba(223, 243, 248, 0.5)';

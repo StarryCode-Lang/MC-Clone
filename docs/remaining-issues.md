@@ -87,6 +87,12 @@ node tools/build_wasm.mjs                # 改 mesher.rs 后重建 wasm
 - 本轮提交：见 `git log -1`（R92 全边界收口；91 契约 / 109 项 verify / 图集 16×45 = 720 槽 / WG 39）。
 # R93：性能 / 交互 / 全文件审计（本轮）
 
+> R94（2026-11-29，v12.4.0，推送 GitHub 前收官）已在本清单之上完成：音频节点泄漏修复（onended 断链）、
+> STAIR_FACING 只增不减修复（setBlock 覆盖路径挂 `__mcStairFacingDrop`）、test:ux 就绪竞态修复（10/10）、
+> UI 交互批 27 项（P0：创造库搜索 e 关库 / 告示牌编辑器不释放输入）、流送与网格化每帧分配清扫
+> （待加载队列 Int32Array 化，fly p95 22.2→11.3ms、帧率 83.4→87.0）、契约桩库二阶瘦身（contracts 再 −845 行）、
+> 大清洗与 GitHub 正规化；量化见 docs/perf-optimization.md「R94 收尾轮」。
+
 > 量化报告见 docs/perf-optimization.md；本节只记录**本轮修掉的真实缺陷**。
 
 ## 一、修掉的玩法/交互缺陷（审计发现，均为用户可见）
@@ -119,7 +125,11 @@ node tools/build_wasm.mjs                # 改 mesher.rs 后重建 wasm
 - stampWorldgenExt（含生态盖章，每区块约 576 次噪声采样）仍在主线程 → 下沉到 worker（需拆分主线程登记表）。
 - 红石热路径（redstone_rules.ts）每次调用分配集合/三元组数组 → **已改**：洪泛用扁平栈、线指向用位掩码（对外 Set 版保留，契约不变）。
 - 存档「一格改动 = 全量重写」：指纹已改为 64 位结构哈希（去掉每次自动存档的多余全量 JSON 序列化）；**分块增量落盘** → **已做**：固定段 + 每区块分片两层结构 + 段级指纹，写入量 242,656 B → **72 B**，主线程同步占用 7.8 ms → **1.7~5.2 ms**；旧格式存档可读（读档先读分段清单，缺失/指纹不符则回退旧记录），新增 `tools/save_segment_test.mjs`（11 项）与 `tools/save_compat_test.mjs`（19 项）。
-- npm run test:ux 的「设置菜单开关」失败为**既有竞态**（Vite dev 冷启动 1.5–3.5 s vs 测试 ~670 ms 点击），基线同样失败；同组还有 FOV 断言（开设置面板后 `#setFov` 显示当前值 95，测试期望保持 75）。
+- npm run test:ux 的「设置菜单开关」失败根因已查明并修复：走查的就绪判定只查**静态 DOM**（btnPlay 天生在 index.html 里），而 UI 监听器要等 dev server transform 完 `src/menus.ts` 才挂上 → ~670ms 的点击落在未绑定的按钮上（菜单从未打开、FOV 输入停在 75；旧记录「显示 95 期望 75」方向写反，95 在测试输入侧）。修复：`menus.ts` 末尾置 `window.__mcUiReady`，走查轮询该信号后才点击；FOV 断言改为验证真实数值链（设 95 → settings.fov===95 → camera 趋近）。
 - worker「补光+建网」合并为一次消息：**邻域亲和路由已落地**（见 docs/perf-optimization.md「流送载荷」节，传输 −55%），合并消息的剩余收益降级为省一次轻量回包，风险收益比不成立 → 暂缓。
-- 下一轮候选（审计发现、未本轮处理）：`src/audio.ts` 全文件无 `disconnect()`（PannerNode 长时游玩泄漏）；`redstone_ext.ts` 每格字符串坐标解析 8 处；`STAIR_FACING` 集合只增不减；`stampWorldgenExt` 下沉 worker（见上）。
+- 下一轮候选（R94 审计发现、未本轮处理）：`redstone_ext.ts` 每格字符串坐标解析 8 处（建议「写时缓存坐标」而非全量数字键迁移——cellKey 是 ext_registry/meshes/syncSweep 的共享 ABI）；`stampWorldgenExt` 下沉 worker（见上）；自动 DRS（见下）；天空 renderOrder 后移 + 云层缩幅（GPU overdraw 2-3 屏，需截图验证）；wonder_fx drone 音频节流（会改可感音色）；流送 light 切片缓冲池化（协议改动）。
+- **GPU 侧收尾（下一轮首选）**：fly 帧尾已不来自主循环 JS（>33 ms 帧 0、帧内 CPU 6.07 ms），瓶颈在 GPU/合成侧。
+  ① `src/render.ts` 加 `trackTimestamp: true` → `renderer.resolveTimestampsAsync('render')` 可直接测**真实 GPU 帧时间**（three r185 已支持，缺能力时返回 undefined 需判空）；
+  ② 判决实验：让 `effRes()`（`src/config.ts:88`）临时支持 <1× 像素比，跑 `pr=1 / 0.7 / 0.5` —— 若 fly p95 从 22.2 掉到 11.1 即确认**填充率受限** → 做「帧率优先」的动态分辨率缩放（自动降/升分辨率，宽裕时回到原生）；
+  ③ 若非填充率：查天空+双层云的 2 屏冗余 overdraw、地形 16× aniso 单价、组网格 `writeBuffer` 上传量（`src/chunk_group.ts`）。
 - 动态分辨率自动缩放（DRS）：判决实验已做（见 docs/perf-optimization.md「DRS 判决性实验」节）——RD=48 下 `?pr=0.5` 手动档 +4 FPS / >33ms 帧 5→1 / p99 33→22ms，`pr` 参数已保留；**自动 DRS**（帧时间驱动、RD≥32 启用、SMAA 联动）留作下一轮。

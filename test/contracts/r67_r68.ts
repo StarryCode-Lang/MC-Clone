@@ -29,7 +29,7 @@
  * 全走真实代码。interaction.ts 不在打包范围——种植/骨粉/右键采集接线由浏览器 autotest 覆盖，
  * 契约对拍 crops 层的同名接口（harvestSweetBerries/bonemealBerryBush）。
  */
-import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 /* —— 桩：crops.ts 与 redstone_ext.ts 的重依赖（world 桩双服务）——
  *  world 桩复刻真实 world.setBlock 的两行语义（同 r54_r55.ts）：t===AIR 时上方植物依附递归 +
@@ -56,14 +56,14 @@ export function setBlock(x, y, z, t) {
   if (globalThis.__cropsNotify) globalThis.__cropsNotify(x, y, z, old, t);
 }
 `,
-  fx: 'export function spawnDrop(x, y, z, type) { (globalThis.__drops ||= []).push({ x, y, z, type }); }',
-  lighting: 'export function getLightRaw() { return 0xf0; }', // 天空光 15（作物光照门槛满足）
+  fx: SHARED_STUBS.fx_drops,
+  lighting: SHARED_STUBS.lighting_f0, // 天空光 15（作物光照门槛满足）
   audio: 'export function playNoise() {} export function sndClick() {}',
   weather: 'export const wCur = { rain: 0 }; export let weather = \'clear\';',
-  render: 'export const scene = { add() {}, remove() {} };',
-  atlas: 'export const atlasTex = {};',
-  mesher_materials: 'export const matFurniture = {};',
-  savedata: 'export function markSaveDirty() {}',
+  render: SHARED_STUBS.render_scene,
+  atlas: SHARED_STUBS.atlas_tex,
+  mesher_materials: SHARED_STUBS.mesher_furniture,
+  savedata: SHARED_STUBS.savedata,
   player: 'export const player = { pos: { x: 0.5, y: 64, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };',
   worldgen: 'export function heightAt() { return 64; }',
 };

@@ -325,6 +325,12 @@ function stairFacingOf(x?: number, y?: number, z?: number): number {
   if (x === undefined || y === undefined || z === undefined) return 0;
   return STAIR_FACING.get(x + ',' + y + ',' + z) ?? 0;
 }
+/** 楼梯被替换/移除时清理朝向侧表（world.ts setBlock 覆盖路径经 globalThis 调用，
+ *  模式同 __mcSignRemoved，避免 world ↔ redstone_ext 循环导入；对非楼梯格是无害的 delete-miss）。
+ *  刻意不挂区块卸载：朝向不入档，会话内靠本表跨区块重载保持朝向。 */
+(globalThis as Record<string, unknown>).__mcStairFacingDrop = (x: number, y: number, z: number) => {
+  STAIR_FACING.delete(x + ',' + y + ',' + z);
+};
 /** 上升轴局部区间 [a0,a1]（0=放置面起点 → 0.5=高侧）→ 盒体参数（横轴全宽）。 */
 function stairAxis(dir: number, a0: number, a1: number): BoxOpts {
   if (dir === 0) return { x0: a0, x1: a1 };

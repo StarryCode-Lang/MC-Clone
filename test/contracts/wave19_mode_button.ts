@@ -12,7 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const CONFIG_STUB = `
 export let creative = false;
 export const lang = 'zh';
-export function T(k) { return k === 'modeCreative' ? '创造' : k === 'modeSurvival' ? '生存' : k; }
+export function T(k) { return k === 'modeCreative' ? '创造' : k === 'modeSurvival' ? '生存' : k === 'modeToggleAria' ? '切换生存 / 创造模式（当前{0}）' : k; }
 export function _setCreative(v) {
   creative = v;
   const sync = globalThis.__syncModeButton;

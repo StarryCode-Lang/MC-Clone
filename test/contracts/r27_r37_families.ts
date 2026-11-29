@@ -27,7 +27,7 @@
  * 多分片输出（主入口 + 共享 chunk）必须一并落盘，否则 import() 抛 ERR_MODULE_NOT_FOUND；
  * `.wasm?url` 是 Vite 专有后缀，裸 rolldown 不认 —— 预置拦截桩（本族图内实际未触发，防御性保留）。
  */
-import { bundleContract, BANNER_FANTASY_DOC } from '../contracts_harness.ts';
+import { bundleContract, BANNER_FANTASY_DOC, wasmUrlStubPlugin, SHARED_STUBS } from '../contracts_harness.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 
@@ -36,41 +36,16 @@ import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 
 /* —— UI 桩：trading_rules 的渲染/输入/存档依赖置空（被测对象只有 PROFESSIONS / TIERED_TRADES 纯数据）——
  * 桩集与 r30_station 原契约逐字一致（导入方限定在 /src/ 下的相对说明符）。 */const STUB_SOURCE: Record<string, string> = {
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  player: 'export const keys = {};',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
+  inventory: SHARED_STUBS.inventory,
+  creative: SHARED_STUBS.creative,
+  player: SHARED_STUBS.player_keys,
+  input: SHARED_STUBS.input,
   audio: 'export function sndClick() {} export function playNoise() {}',
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
-  savedata: 'export function markSaveDirty() {}',
+  armor: SHARED_STUBS.armor,
+  savedata: SHARED_STUBS.savedata,
 };
-const uiStubs = {
-  name: 'r27-r37-ui-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/')) return null;
-    const m = /^\.\/(inventory|creative|player|input|audio|armor|savedata)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
-};
-/* —— `.wasm?url` 拦截：`?url` 是 Vite 专有后缀，裸 rolldown 会当字面文件名去打开（Windows 报
- * ERROR_INVALID_NAME os error 123）。真实打包链里 mesher→stream→`new URL('./wasm/worker.ts')`
- * 会把 wasm/worker→wasm/kernel 一并拉进来，于是 src/wasm/kernel.ts 的
- * `import wasmUrl from './mcvoxel.wasm?url'` 必然炸。本族图内未触达该链，桩为防御性保留。 */const wasmUrlStub = {
-  name: 'r27-r37-wasm-url-stub',
-  resolveId(source: string) {
-    return /\.wasm\?url$/.test(source) ? 'stub:wasm-url' : null;
-  },
-  load(id: string) {
-    return id === 'stub:wasm-url' ? "export default 'mcvoxel.wasm';" : null;
-  },
-};
+// `.wasm?url` 拦截为防御性保留（harness 的 wasmUrlStubPlugin 与本文件原实现逐字一致）。
+const wasmUrlStub = wasmUrlStubPlugin('r27_r37_families');
 
 const M = await bundleContract('r27_r37_families', {
   entrySource: `
@@ -98,7 +73,8 @@ export { B, WG, WORLDGEN_VERSION, SEA, WL, WC, A29, A30, PROFESSIONS, TIERED_TRA
 `,
   banner: BANNER_FANTASY_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [uiStubs as never, wasmUrlStub as never],
+  plugins: [wasmUrlStub],
+  stub: { sources: STUB_SOURCE, match: /^(\.\/)?(inventory|creative|player|input|audio|armor|savedata)$/, mode: 'leaf' },
 }) as Record<string, any>;
 
 try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }

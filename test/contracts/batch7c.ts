@@ -8,28 +8,14 @@
  *
  * 运行方式说明（自打包）：mobrules/enchants/crafting 只依赖 blocks/config 链。
  */
-import { bundleContract, BANNER_PERF_DOC } from '../contracts_harness.ts';
+import { bundleContract, BANNER_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  player: 'export const keys = {};',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  audio: 'export function sndClick() {}',
-};
-const stubs = {
-  name: 'batch7c-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/')) return null;
-    const m = /^\.\/(inventory|creative|player|input|audio)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
+  inventory: SHARED_STUBS.inventory,
+  creative: SHARED_STUBS.creative,
+  player: SHARED_STUBS.player_keys,
+  input: SHARED_STUBS.input,
+  audio: SHARED_STUBS.audio_click,
 };
 
 const M = await bundleContract('batch7c', {
@@ -43,7 +29,7 @@ export { mobBody, mobDrops, ENCHANTS, enchantDef, ENCH_CHANNELING, enchLevelOf, 
   banner: BANNER_PERF_DOC,
   inputName: 'batch7c_contracts',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [stubs as never],
+  stub: { sources: STUB_SOURCE, match: /^(\.\/)?(inventory|creative|player|input|audio)$/, mode: 'leaf' },
 }) as {
   mobBody: (type: string) => { w: number; h: number };
   mobDrops: (type: string, random?: () => number, burned?: boolean, sheared?: boolean, looting?: number, color?: number) => Array<{ type: number; count: number }>;
