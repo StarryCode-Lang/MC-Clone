@@ -91,3 +91,7 @@ npm run local
 URL 可使用 `world=fantasy`、`seed=1337`、`rd=18`、`time=6000`、`weather=rain`。`demo=1&struct=citadel` 可直接查看指定奇观；可选值包括 `sky`、`ruin`、`dungeon`、`pyramid`、`wizard`、`circle`、`ring`、`wonder`、`citadel`、`colossus`、`crystal`、`ziggurat` 和 `continent`。
 
 MCC 使用自制的程序化像素材质和简化玩法规则，不包含 Mojang 的原版资源包，也不兼容原版存档、网络协议或世界种子。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 StarryCode-Lang。本项目为独立实现（程序化生成纹理/音效/模型，零官方素材），与 Mojang/Microsoft 无关联。

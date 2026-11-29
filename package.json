@@ -10,6 +10,12 @@
     "game",
     "sandbox"
   ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/StarryCode-Lang/MC-Clone.git"
+  },
+  "author": "StarryCode-Lang",
   "private": true,
   "type": "module",
   "version": "12.4.0",
