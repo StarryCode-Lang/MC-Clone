@@ -56,7 +56,7 @@ node tools/build_wasm.mjs
 
 ## 代码结构
 
-- `src/` 游戏运行时 · `src/wasm/`（WASM 内核 + worker，构建产物入库且可复现）· `rust/mcvoxel/` Rust 源码
+- `src/` 游戏运行时 · `src/wasm/`（WASM 内核 + worker；构建产物入库，CI 用重建产物跑差分与生成一致性校验）· `rust/mcvoxel/` Rust 源码
 - `test/` 契约/浏览器/渲染审计 · `tools/` 构建与诊断探针（见 [tools/README.md](tools/README.md)）· `docs/` 架构与对齐记录
 
 模块关系详见 [docs/architecture.md](docs/architecture.md)。

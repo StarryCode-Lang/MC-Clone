@@ -52,6 +52,9 @@ jobs:
           targets: wasm32-unknown-unknown
       - run: npm ci
       - run: node tools/build_wasm.mjs
-      - run: git diff --exit-code -- src/wasm/mcvoxel.wasm
+      # 重建产物的校验口径是「语义等价」而非字节相等：同一 rustc 下 Windows 与
+      # Linux 的 wasm 输出并非逐字节一致（平台链接差异），因此用重建出的 wasm
+      # 直接跑差分 + 生成一致性，验证「源码 → 产物」的行为正确。
       - run: node tools/delta_test.mjs --full
+      - run: node tools/worldgen_wasm_parity_test.mjs
       - run: npm run typecheck
