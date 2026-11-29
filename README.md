@@ -12,7 +12,7 @@
 
 ## 本地运行
 
-需要 Node.js 20.19+ 或 22.12+。
+需要 Node.js 22.18+（默认开启 TypeScript 类型剥离；CI 与开发均用 26.x）。
 
 - Windows：双击 `start.bat`（更新本地生产版并打开 `http://127.0.0.1:8765/`，固定地址才能持续读取同一份本地存档）
 - macOS/Linux：`npm run local`
