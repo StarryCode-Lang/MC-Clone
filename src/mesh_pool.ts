@@ -37,6 +37,9 @@ export function acquireTerrainMesh(geo: THREE.BufferGeometry, mat: THREE.Materia
   m.position.set(0, 0, 0);
   m.rotation.set(0, 0, 0);
   m.scale.set(1, 1, 1);
+  // 池化网格此前可能 matrixAutoUpdate=false：重置变换后主动刷一次矩阵，
+  // 防止个别调用方漏调 updateMatrix 时沿用上一任对象的旧世界矩阵。
+  m.updateMatrix();
   if (addToScene) scene.add(m); else scene.remove(m);
   return m;
 }

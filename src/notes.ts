@@ -38,7 +38,14 @@ export function jukeboxToggle(state: 0 | 1, holdingDisc: boolean): { action: 'pl
 
 /* —— 副作用（interaction 调用；独立成函数便于将来接红石触发）—— */
 let melodyTimer: number | null = null;
+/** 已排程的逐音符定时器（弹出/重开/重置时一并取消，避免残留音符继续播放或两段旋律叠加）。 */
+let noteTimers: number[] = [];
 let jukeboxPlaying = false;
+
+function clearNoteTimers(): void {
+  for (const t of noteTimers) clearTimeout(t);
+  noteTimers = [];
+}
 
 export function playNoteBlock(hitFy: number, belowType?: number): void {
   // 官方音符盒基频近似 F#4（366Hz 中值区）；档位偏移直接乘在频率上。
@@ -60,13 +67,21 @@ export function toggleJukebox(holdingDisc: boolean, disc = 0): 'play' | 'eject' 
   if (r.action === 'play') {
     jukeboxPlaying = true;
     const melody = melodyForDisc(disc);
-    for (const n of melody) setTimeout(() => playTone(n.f, n.d, 'square', 0.16), n.t * 1000);
+    clearNoteTimers(); // 重开前取消上一轮未播完的音符，避免两段旋律叠加
+    for (const n of melody) {
+      const id = setTimeout(() => {
+        noteTimers = noteTimers.filter(t => t !== id);
+        playTone(n.f, n.d, 'square', 0.16);
+      }, n.t * 1000) as unknown as number;
+      noteTimers.push(id);
+    }
     // 播放周期 = 旋律长度；结束后回到空态（可再次放入）
     if (melodyTimer) clearTimeout(melodyTimer);
     melodyTimer = setTimeout(() => { jukeboxPlaying = false; }, melody.length * 320 + 400) as unknown as number;
   } else if (r.action === 'eject') {
     jukeboxPlaying = false;
     if (melodyTimer) { clearTimeout(melodyTimer); melodyTimer = null; }
+    clearNoteTimers(); // 弹出唱片后取消尚未播放的音符
   }
   return r.action;
 }
@@ -75,6 +90,7 @@ export function toggleJukebox(holdingDisc: boolean, disc = 0): 'play' | 'eject' 
 export function resetNotesRuntime(): void {
   jukeboxPlaying = false;
   if (melodyTimer) { clearTimeout(melodyTimer); melodyTimer = null; }
+  clearNoteTimers();
 }
 /** 当前是否播放中（autotest / 契约）。 */
 export const jukeboxIsPlaying = (): boolean => jukeboxPlaying;

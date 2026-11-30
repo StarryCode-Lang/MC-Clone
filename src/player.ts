@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { gameRules, EYE, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayCount, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setPlayerSprinting, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayCount, dayTime, dead, drownT, fallDist, flying, fovBase, regenT, shieldBlocking, starveT, stepAcc, swimAcc } from './config';
+import { gameRules, EYE, FAST_FLIGHT_MULT, FLY_BOOST_SPEED, FLY_SPEED, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayCount, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setFastFlight, _setPlayerSprinting, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayCount, dayTime, dead, drownT, fallDist, fastFlight, flying, fovBase, regenT, shieldBlocking, starveT, stepAcc, swimAcc } from './config';
 import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, POWDER_SNOW, isBed, isFarmland, isHayBlock, HAY_FALL_DAMAGE_FACTOR, EXT_SOLID, EXT_TOP_HEIGHTS, SOUL_SAND, soulSandSpeedFactor, isScaffolding, isLadder, LADDER_CLIMB_SPEED, isStalagmiteTip, dripstoneFallDamage } from './blocks'; // R78 灵魂沙减速（追加既有已导出符号，零新 import 链） // R79 干草块摔伤 // R85 脚手架 // 第15波梯子/石笋
 import { freezeWaterAt } from './frosted_ice'; // R92：冰霜行者生成真霜冰
 import { SCAFFOLD_CLIMB_SPEED, SCAFFOLD_SLIDE_SPEED } from './agri_rules'; // R85 脚手架攀爬/缓降
@@ -159,6 +159,17 @@ function moveAxis(axis: 'x' | 'y' | 'z', delta: number) {
   }
 }
 
+/** 高速飞行碰撞子步：单步子位移上限 0.35 格（与既有加速飞行 21 m/s × 1/60 ≈ 0.35 格/步同口径）。
+ *  极速飞行 105 m/s 单步位移达 1.75 格，整步只查落点 AABB 会穿透薄墙；
+ *  按上限拆子步后逐子步走同一轴碰撞（moveAxis），避免穿墙，也避免单次大位移造成的贴墙抖动。 */
+const FLIGHT_SUBSTEP_MAX = 0.35;
+function moveAxisSubdivided(axis: 'x' | 'y' | 'z', delta: number): void {
+  if (!delta) return;
+  const n = Math.max(1, Math.ceil(Math.abs(delta) / FLIGHT_SUBSTEP_MAX));
+  const part = delta / n;
+  for (let i = 0; i < n; i++) moveAxis(axis, part);
+}
+
 /** 第5波冰霜行者结冰（官方 /w/Frost_Walker）：以脚下层为基准、半径 = 等级 + 2 的方形范围内，
  *  把「水源 + 上方空气」的水冻结为冰。只冻结水源（官方 15w43a 起不含流动水，isWaterSource 判定）。
  *  调用频率由移动门控（≥0.5 格才扫一次）——事件驱动，无周期对账。
@@ -183,6 +194,8 @@ export function physicsStep(dt: number) {
     if (nextTime < dayTime) _setDayCount(dayCount + 1); // 跨日（村民每日补货）
     _setDayTime(nextTime); // 20 tick / 秒；/gamerule doDaylightCycle 可停
   } else _setDayTime(dayTime);
+  // 极速飞行状态自愈：非创造 / 未飞行 / 死亡时一律复位（退出创造、落地退出飞行、死亡、读档等路径兜底）。
+  if (!creative || !flying || dead) _setFastFlight(false);
   if (dead) return;
   updateStats(dt, player.pos.x, player.pos.z); // 统计（D41）：时长+步行距离
   // 骑乘（D38/D39）：载具物理接管（entities.updateMobs 驱动），玩家位置跟随鞍座
@@ -230,16 +243,21 @@ export function physicsStep(dt: number) {
     // —— 创造飞行：Shift 向前加速，Shift+空格快速上升，Ctrl 保留为下降 ——
     const shift = keys.ShiftLeft || keys.ShiftRight || touchMove.sprint;
     const ctrl = keys.ControlLeft || keys.ControlRight || touchMove.sneak;
-    const fs = shift || ctrl ? 21 : 10.9;
+    const boosted = shift || ctrl;
+    const baseFs = boosted ? FLY_BOOST_SPEED : FLY_SPEED;
+    // 极速飞行（X / 触屏按钮切换）：开启后水平目标速度严格取加速飞行 ×5；
+    // 未开启时普通飞行 / 加速飞行数值与既有实现完全一致。
+    const fs = fastFlight ? FLY_BOOST_SPEED * FAST_FLIGHT_MULT : baseFs;
     player.vel.x += (wx * fs - player.vel.x) * Math.min(1, 8 * dt);
     player.vel.z += (wz * fs - player.vel.z) * Math.min(1, 8 * dt);
-    const vy = keys.Space ? (shift ? 13.5 : 7.5) : (ctrl && !shift ? -7.5 : 0);
+    const vyBase = keys.Space ? (shift ? 13.5 : 7.5) : (ctrl && !shift ? -7.5 : 0);
+    const vy = fastFlight ? vyBase * FAST_FLIGHT_MULT : vyBase;
     player.vel.y += (vy - player.vel.y) * Math.min(1, 8 * dt);
-    moveAxis('x', player.vel.x * dt);
-    moveAxis('z', player.vel.z * dt);
+    moveAxisSubdivided('x', player.vel.x * dt);
+    moveAxisSubdivided('z', player.vel.z * dt);
     player.onGround = false;
     const descending = player.vel.y < 0;
-    moveAxis('y', player.vel.y * dt);
+    moveAxisSubdivided('y', player.vel.y * dt);
     player.inWater = false;
     targetFov = fs > 11 ? 83 : fovBase;
     if (player.onGround && descending) { _setFlying(false); showToast(T('toastFlyLand')); }

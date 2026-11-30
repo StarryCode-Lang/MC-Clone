@@ -5,15 +5,23 @@
  * 7. 导出 mcc-world-backup-v1 备份文件（用户浏览器可导入）  8. 同会话庄园视觉截图 */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { resolveSpawnableBrowser } from '../test/browser_path.mjs';
 
-const root = process.cwd();
-fs.mkdirSync(root + '/test/artifacts', { recursive: true }); // 审计产物目录不入库，首次运行/清理后需自建
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+fs.mkdirSync(path.join(root, 'test/artifacts'), { recursive: true }); // 审计产物目录不入库，首次运行/清理后需自建
 const port = 8796, debug = 9237;
-const vite = spawn('node', [`${root}/node_modules/vite/bin/vite.js`, '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore' });
+const profile = path.join(root, 'node_modules/.tmp', 'merge-' + Date.now());
+let vite = null, chrome = null, ws;
+try {
+// 先解析浏览器，再启动任何子进程：解析抛错时不应有 vite 占用 8796。
+const chromePath = await resolveSpawnableBrowser();
+vite = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore' });
 await new Promise(r => setTimeout(r, 2500));
-const chrome = spawn('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', [
+chrome = spawn(chromePath, [
   '--headless=new', '--disable-gpu-sandbox', '--no-first-run', '--window-size=1280,800',
-  '--user-data-dir=' + root + '/node_modules/.tmp/merge-' + Date.now(),
+  '--user-data-dir=' + profile,
   `--remote-debugging-port=${debug}`, 'about:blank',
 ], { stdio: 'ignore' });
 await new Promise(r => setTimeout(r, 1500));
@@ -21,7 +29,7 @@ const targets = await new Promise((resolve, reject) => {
   import('node:http').then(http => http.get({ host: '127.0.0.1', port: debug, path: '/json/list' }, res => { let d = ''; res.on('data', c => d += c); res.on('end', () => resolve(JSON.parse(d))); }).on('error', reject));
 });
 const page = targets.find(t => t.type === 'page');
-const ws = new WebSocket(page.webSocketDebuggerUrl, { perMessageDeflate: false });
+ws = new WebSocket(page.webSocketDebuggerUrl, { perMessageDeflate: false });
 let rid = 0;
 const pending = new Map();
 const send = (method, params = {}) => new Promise(resolve => { const id = ++rid; pending.set(id, resolve); ws.send(JSON.stringify({ id, method, params })); });
@@ -182,7 +190,7 @@ const mergeExpr = `(async()=>{
   return { ok: written, anchor, hasNatural, migratedBlocks, migratedChests, roadLen: road.length, seed, fantasyHadOld: !!fantasyOld, editsKeys: Object.keys(mergedEdits).length, newSave };
 })()`;
 const mergeResult = await evaluate(mergeExpr);
-if (!mergeResult?.newSave) { console.error('MERGE FAILED:', JSON.stringify(mergeResult)); vite.kill(); chrome.kill(); process.exit(1); }
+if (!mergeResult?.newSave) { console.error('MERGE FAILED:', JSON.stringify(mergeResult)); throw new Error('merge-failed'); }
 fs.writeFileSync(root + '/test/artifacts/r45-newsave.json', JSON.stringify(mergeResult.newSave));
 console.log('MERGE:', JSON.stringify({ ok: mergeResult.ok, anchor: mergeResult.anchor, hasNatural: mergeResult.hasNatural, blocks: mergeResult.migratedBlocks, editsKeys: mergeResult.editsKeys, road: mergeResult.roadLen }));
 
@@ -220,5 +228,10 @@ await new Promise(r => setTimeout(r, 2500));
 const s2 = await send('Page.captureScreenshot', { format: 'png' });
 if (s2?.data) fs.writeFileSync(root + '/test/artifacts/r45-merged-overhead.png', Buffer.from(s2.data, 'base64'));
 console.log('saved r45-merged-ground/overhead.png');
-vite.kill(); chrome.kill();
+} finally {
+  try { ws?.close(); } catch {}
+  try { vite?.kill(); } catch {}
+  try { chrome?.kill(); } catch {}
+  fs.rmSync(profile, { recursive: true, force: true });
+}
 process.exit(0);

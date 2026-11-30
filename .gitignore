@@ -8,6 +8,8 @@ rust/mcvoxel/target/
 *.bak
 *.orig
 *.rej
+# 探针堆快照（诊断产物，体积大、可复算生成，不入库）
+*.heapsnapshot
 .cache/
 tmp/
 .workbuddy-ai/

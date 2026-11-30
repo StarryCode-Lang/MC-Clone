@@ -185,13 +185,13 @@ slotOutEl.title = T('smithSlotResult');
 slotTEl.addEventListener('click', () => slotClick(0));
 slotBEl.addEventListener('click', () => slotClick(1));
 slotMEl.addEventListener('click', () => slotClick(2));
-slotOutEl.addEventListener('click', () => takeResult(false));
+slotOutEl.addEventListener('click', (e) => takeResult(e.shiftKey));
 for (const [el, activate] of [
   [slotTEl, () => slotClick(0)], [slotBEl, () => slotClick(1)], [slotMEl, () => slotClick(2)],
-  [slotOutEl, () => takeResult(false)],
 ] as const) {
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } });
 }
+slotOutEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); takeResult(e.shiftKey); } });
 
 /* ============================================================
    开关（参照 crafting.openPanel / enchanting.openEnchanting）

@@ -11,7 +11,7 @@
  *
  * 运行方式说明（自打包）：brew_rules/effect_rules 只依赖 blocks/config 链，BANNER 即可求值。
  */
-import { bundleContract, BANNER_MIN } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_MIN } from '../contracts_harness.ts';
 
 const M = await bundleContract('batch7b', {
   entrySource: `
@@ -52,51 +52,50 @@ export { brewResultOf, BREW_RECIPES, POTION_MODIFIERS, slownessFactor, jumpBoost
 };
 
 
-let n = 0;
-const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };
+const { check, checks } = makeChecker();
 const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) < eps;
 const eff = (id: number) => M.ITEMS[id].effects?.[0];
 
 /* 1. 修饰端点（官方） */
-ok(M.brewResultOf(M.IT_POTION_SLOW_FALLING, M.IT_REDSTONE) === M.IT_POTION_SLOW_FALLING_EXT, '缓降 + 红石 → 长效（官方 + 4:00）');
-ok(M.brewResultOf(M.IT_POTION_SLOW_FALLING, M.IT_GLOWSTONE_DUST) === null, '缓降 + 荧石 → null（官方不可增强）');
-ok(M.brewResultOf(M.IT_POTION_INVIS, M.IT_REDSTONE) === M.IT_POTION_INVIS_EXT, '隐身 + 红石 → 长效（官方 + 8:00）');
-ok(M.brewResultOf(M.IT_POTION_INVIS, M.IT_GLOWSTONE_DUST) === null, '隐身 + 荧石 → null（官方不可增强）');
-ok(M.brewResultOf(M.IT_POTION_LEAPING, M.IT_GLOWSTONE_DUST) === M.IT_POTION_LEAPING_II, '跳跃 + 荧石 → II（官方 1:30）');
-ok(M.brewResultOf(M.IT_POTION_SLOWNESS, M.IT_REDSTONE) === M.IT_POTION_SLOWNESS_EXT, '缓慢 + 红石 → 长效（官方 + 4:00）');
-ok(M.brewResultOf(M.IT_POTION_SLOWNESS, M.IT_GLOWSTONE_DUST) === M.IT_POTION_SLOWNESS_IV, '缓慢 + 荧石 → IV（官方 0:20）');
-ok(M.brewResultOf(M.IT_POTION_HARMING, M.IT_GLOWSTONE_DUST) === M.IT_POTION_HARMING_II, '伤害 + 荧石 → II');
-ok(M.brewResultOf(M.IT_POTION_HARMING, M.IT_REDSTONE) === null, '伤害 + 红石 → null（官方瞬时不可延长）');
+check(M.brewResultOf(M.IT_POTION_SLOW_FALLING, M.IT_REDSTONE) === M.IT_POTION_SLOW_FALLING_EXT, '缓降 + 红石 → 长效（官方 + 4:00）');
+check(M.brewResultOf(M.IT_POTION_SLOW_FALLING, M.IT_GLOWSTONE_DUST) === null, '缓降 + 荧石 → null（官方不可增强）');
+check(M.brewResultOf(M.IT_POTION_INVIS, M.IT_REDSTONE) === M.IT_POTION_INVIS_EXT, '隐身 + 红石 → 长效（官方 + 8:00）');
+check(M.brewResultOf(M.IT_POTION_INVIS, M.IT_GLOWSTONE_DUST) === null, '隐身 + 荧石 → null（官方不可增强）');
+check(M.brewResultOf(M.IT_POTION_LEAPING, M.IT_GLOWSTONE_DUST) === M.IT_POTION_LEAPING_II, '跳跃 + 荧石 → II（官方 1:30）');
+check(M.brewResultOf(M.IT_POTION_SLOWNESS, M.IT_REDSTONE) === M.IT_POTION_SLOWNESS_EXT, '缓慢 + 红石 → 长效（官方 + 4:00）');
+check(M.brewResultOf(M.IT_POTION_SLOWNESS, M.IT_GLOWSTONE_DUST) === M.IT_POTION_SLOWNESS_IV, '缓慢 + 荧石 → IV（官方 0:20）');
+check(M.brewResultOf(M.IT_POTION_HARMING, M.IT_GLOWSTONE_DUST) === M.IT_POTION_HARMING_II, '伤害 + 荧石 → II');
+check(M.brewResultOf(M.IT_POTION_HARMING, M.IT_REDSTONE) === null, '伤害 + 红石 → null（官方瞬时不可延长）');
 
 /* 2. 官方腐化链（发酵蜘蛛眼） */
-ok(M.brewResultOf(M.IT_POTION_NIGHT_VISION, M.IT_FERMENTED_SPIDER_EYE) !== null
+check(M.brewResultOf(M.IT_POTION_NIGHT_VISION, M.IT_FERMENTED_SPIDER_EYE) !== null
   && M.brewResultOf(M.IT_POTION_NIGHT_VISION, M.IT_FERMENTED_SPIDER_EYE) === M.IT_POTION_INVIS, '夜视 + 发酵蛛眼 → 隐身（官方特例）');
-ok(M.brewResultOf(M.IT_POTION_HEAL, M.IT_FERMENTED_SPIDER_EYE) === M.IT_POTION_HARMING, '治疗 + 发酵蛛眼 → 伤害（官方腐化）');
-ok(M.brewResultOf(M.IT_POTION_POISON, M.IT_FERMENTED_SPIDER_EYE) === M.IT_POTION_HARMING, '剧毒 + 发酵蛛眼 → 伤害（官方腐化）');
-ok(M.brewResultOf(M.IT_POTION_SPEED, M.IT_FERMENTED_SPIDER_EYE) === M.IT_POTION_SLOWNESS, '迅捷 + 发酵蛛眼 → 缓慢（官方腐化）');
-ok(M.brewResultOf(M.IT_SPLASH_HARMING, M.IT_REDSTONE) === null, '喷溅 + 修饰 → null（官方修饰只在饮用型）');
+check(M.brewResultOf(M.IT_POTION_HEAL, M.IT_FERMENTED_SPIDER_EYE) === M.IT_POTION_HARMING, '治疗 + 发酵蛛眼 → 伤害（官方腐化）');
+check(M.brewResultOf(M.IT_POTION_POISON, M.IT_FERMENTED_SPIDER_EYE) === M.IT_POTION_HARMING, '剧毒 + 发酵蛛眼 → 伤害（官方腐化）');
+check(M.brewResultOf(M.IT_POTION_SPEED, M.IT_FERMENTED_SPIDER_EYE) === M.IT_POTION_SLOWNESS, '迅捷 + 发酵蛛眼 → 缓慢（官方腐化）');
+check(M.brewResultOf(M.IT_SPLASH_HARMING, M.IT_REDSTONE) === null, '喷溅 + 修饰 → null（官方修饰只在饮用型）');
 
 /* 3. 效果规则 */
-ok(near(M.slownessFactor(0), 0.85), '缓慢 I → ×0.85（−15%）');
-ok(near(M.slownessFactor(3), 0.4), '缓慢 IV → ×0.4（−60%）');
-ok(near(M.jumpBoostMultiplier(0), 1.21), '跳跃 I → ×1.21（官方 1.83 块）');
-ok(near(M.jumpBoostMultiplier(1), 1.42), '跳跃 II → ×1.42（官方 2.51 块）');
+check(near(M.slownessFactor(0), 0.85), '缓慢 I → ×0.85（−15%）');
+check(near(M.slownessFactor(3), 0.4), '缓慢 IV → ×0.4（−60%）');
+check(near(M.jumpBoostMultiplier(0), 1.21), '跳跃 I → ×1.21（官方 1.83 块）');
+check(near(M.jumpBoostMultiplier(1), 1.42), '跳跃 II → ×1.42（官方 2.51 块）');
 
 /* 4. 物品时长/等级逐条（官方 Potion 表） */
-ok(eff(M.IT_POTION_SLOW_FALLING)?.seconds === 90 && eff(M.IT_POTION_SLOW_FALLING_EXT)?.seconds === 240, '缓降 1:30 / + 4:00');
-ok(eff(M.IT_POTION_LEAPING)?.seconds === 180 && eff(M.IT_POTION_LEAPING_EXT)?.seconds === 480
+check(eff(M.IT_POTION_SLOW_FALLING)?.seconds === 90 && eff(M.IT_POTION_SLOW_FALLING_EXT)?.seconds === 240, '缓降 1:30 / + 4:00');
+check(eff(M.IT_POTION_LEAPING)?.seconds === 180 && eff(M.IT_POTION_LEAPING_EXT)?.seconds === 480
   && eff(M.IT_POTION_LEAPING_II)?.seconds === 90 && eff(M.IT_POTION_LEAPING_II)?.amp === 1, '跳跃 3:00 / + 8:00 / II 1:30');
-ok(eff(M.IT_POTION_INVIS)?.seconds === 180 && eff(M.IT_POTION_INVIS_EXT)?.seconds === 480, '隐身 3:00 / + 8:00');
-ok(eff(M.IT_POTION_HARMING)?.id === 'instantDamage' && eff(M.IT_POTION_HARMING)?.amp === 0
+check(eff(M.IT_POTION_INVIS)?.seconds === 180 && eff(M.IT_POTION_INVIS_EXT)?.seconds === 480, '隐身 3:00 / + 8:00');
+check(eff(M.IT_POTION_HARMING)?.id === 'instantDamage' && eff(M.IT_POTION_HARMING)?.amp === 0
   && eff(M.IT_POTION_HARMING_II)?.amp === 1, '伤害瞬时 I/II');
-ok(eff(M.IT_POTION_SLOWNESS)?.seconds === 90 && eff(M.IT_POTION_SLOWNESS_EXT)?.seconds === 240
+check(eff(M.IT_POTION_SLOWNESS)?.seconds === 90 && eff(M.IT_POTION_SLOWNESS_EXT)?.seconds === 240
   && eff(M.IT_POTION_SLOWNESS_IV)?.seconds === 20 && eff(M.IT_POTION_SLOWNESS_IV)?.amp === 3, '缓慢 1:30 / + 4:00 / IV 0:20');
-ok(eff(M.IT_SPLASH_SLOW_FALLING)?.seconds === 90 && eff(M.IT_SPLASH_LEAPING_II)?.seconds === 90, '喷溅时长与饮用一致');
-ok(eff(M.IT_SPLASH_HARMING)?.amp === 0 && eff(M.IT_SPLASH_HARMING_II)?.amp === 1
+check(eff(M.IT_SPLASH_SLOW_FALLING)?.seconds === 90 && eff(M.IT_SPLASH_LEAPING_II)?.seconds === 90, '喷溅时长与饮用一致');
+check(eff(M.IT_SPLASH_HARMING)?.amp === 0 && eff(M.IT_SPLASH_HARMING_II)?.amp === 1
   && eff(M.IT_SPLASH_SLOWNESS_IV)?.amp === 3, '喷溅等级与饮用一致');
 
 /* 5. 酿造表总数（与 batch7a 口径一致） */
-ok(M.BREW_RECIPES.length === 141, `酿造 141 条（第6波 132 + 第9波神龟药水 9）（got ${M.BREW_RECIPES.length}）`);
-ok(M.POTION_MODIFIERS.length === 15, `修饰表 15 项（第6波抗火延长 + 第9波神龟药水；got ${M.POTION_MODIFIERS.length}）`);
+check(M.BREW_RECIPES.length === 141, `酿造 141 条（第6波 132 + 第9波神龟药水 9）（got ${M.BREW_RECIPES.length}）`);
+check(M.POTION_MODIFIERS.length === 15, `修饰表 15 项（第6波抗火延长 + 第9波神龟药水；got ${M.POTION_MODIFIERS.length}）`);
 
-console.log('batch7b PASS ' + n + ' items');
+console.log('batch7b PASS ' + checks + ' items');

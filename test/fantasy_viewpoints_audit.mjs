@@ -6,13 +6,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { withBrowser, provenance } from './_browser_harness.mjs';
+import { withBrowser, provenance, probeRenderer, cleanupStaleProfiles } from './_browser_harness.mjs';
 const root = path.resolve('.');
 const out = path.join(root, 'test/artifacts/fantasy-viewpoints');
 const { commitSha, worktreeDirty, wasmSha } = await provenance(root);
 // 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）
-const tmpRoot = path.join(root, 'node_modules/.tmp');
-await Promise.all((await fs.readdir(tmpRoot).catch(() => [])).filter(n => n.startsWith('fantasy-viewpoints-')).map(n => fs.rm(path.join(tmpRoot, n), { recursive: true, force: true }).catch(() => {})));
+await cleanupStaleProfiles(root, 'fantasy-viewpoints-');
 // 多标签编排：外部已起好 server / Chrome 时用环境变量传入。
 const sharedServerPort = Number.parseInt(process.env.MCC_AUDIT_SERVER_PORT || '', 10);
 const sharedDebugPort = Number.parseInt(process.env.MCC_AUDIT_DEBUG_PORT || '', 10);
@@ -35,17 +34,17 @@ await withBrowser({
   await send('Emulation.setDeviceMetricsOverride', { width: 1365, height: 900, deviceScaleFactor: 1, mobile: false });
   // 软件渲染（SwiftShader / llvmpipe）下帧率与流送都慢一个数量级：放宽帧率下限、
   // 等 9×9 核心区收敛，但「核心区完整 / 远景代理不侵入交互距离」的断言不放宽。
-  const gpuName = await evaluate(`(()=>{const c=document.createElement('canvas');const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return '';const ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)):''})()`).catch(() => '');
-  const software = /swiftshader|llvmpipe|software|basic render/i.test(gpuName);
-  console.log('[audit] renderer:', gpuName || '(unknown)');
+  const { gpuName, software } = await probeRenderer(evaluate);
+  console.log('[audit] renderer:', gpuName);
+  // 返回 { converged, left }：超时未收敛也要记账，失败信息里能区分「等待超时」与「仍缺区块」。
   const waitCore = async () => {
     const end = Date.now() + (software ? 150000 : 30000);
     while (Date.now() < end) {
       const left = await evaluate(`(async()=>{const {chunks,ckey}=await import('/src/world.ts');const {player}=await import('/src/player.ts');const pcx=Math.floor(player.pos.x/16),pcz=Math.floor(player.pos.z/16);let n=0;for(let dz=-4;dz<=4;dz++)for(let dx=-4;dx<=4;dx++){const c=chunks.get(ckey(pcx+dx,pcz+dz));if(!c||(!c.mesh&&!c.wmesh))n++;}return n})()`);
-      if (left === 0) return true;
+      if (left === 0) return { converged: true, left: 0 };
       await pause(250);
     }
-    return false;
+    return { converged: false, left: -1 };
   };
   await send('Page.navigate', { url: `http://localhost:${port}/?world=fantasy&demo=1&fresh=1&rd=48&time=6000&gl2=1&smaa=0` });
   await until(() => evaluate('!!window.GAME'));
@@ -81,7 +80,7 @@ await withBrowser({
       player.health=20;player.pos.set(${x},${y},${z});player.vel.set(0,0,0);player.yaw=${yaw};player.pitch=-0.16;return true
     })()`);
     await pause(800); // 精简：2s→0.8s
-    await waitCore();
+    const waited = await waitCore();
     await pause(600); // 精简：1.5s→0.6s
     const metrics = await evaluate(`(async()=>{
       const {renderer,scene,camera}=await import('/src/render.ts');
@@ -93,26 +92,26 @@ await withBrowser({
       const {meshPoolStats,meshFallbackStats}=await import('/src/mesher.ts');
       const {getW}=await import('/src/wasm/registry.ts');
       const pcx=Math.floor(player.pos.x/16),pcz=Math.floor(player.pos.z/16);
-      let coreMissing=0;
+      let coreMissing=0; const missing=[];
       for(let dz=-4;dz<=4;dz++)for(let dx=-4;dx<=4;dx++){
-        const c=chunks.get(ckey(pcx+dx,pcz+dz)); if(!c||(!c.mesh&&!c.wmesh))coreMissing++;
+        const c=chunks.get(ckey(pcx+dx,pcz+dz)); if(!c||(!c.mesh&&!c.wmesh)){coreMissing++;missing.push({cx:pcx+dx,cz:pcz+dz,maxY:c?.maxY,lodFar:c?.lodFar});}
       }
       const frame=await new Promise(resolve=>{let count=0,last=performance.now(),worst=0;const start=last,samples=[];
         const tick=now=>{const dt=now-last;samples.push(dt);worst=Math.max(worst,dt);last=now;count++;if(now-start>=2000){const sorted=samples.slice().sort((a,b)=>a-b),q=p=>sorted[Math.min(sorted.length-1,Math.floor(sorted.length*p))]||0;resolve({fps:count*1000/(now-start),p50Ms:q(.50),p95Ms:q(.95),p99Ms:q(.99),longFrames:samples.filter(v=>v>50).length,worstMs:worst});}else requestAnimationFrame(tick)};requestAnimationFrame(tick)});
       renderer.render(scene,camera);
       const mem=performance.memory ? {usedJSHeapSize:performance.memory.usedJSHeapSize,totalJSHeapSize:performance.memory.totalJSHeapSize,jsHeapSizeLimit:performance.memory.jsHeapSizeLimit} : null;
       const w=getW();
-      return {...frame,coreMissing,chunks:chunks.size,proxy:horizonProxyState(4),calls:renderer.info.render.drawCalls,triangles:renderer.info.render.triangles,
+      return {...frame,coreMissing,missing,chunks:chunks.size,proxy:horizonProxyState(4),calls:renderer.info.render.drawCalls,triangles:renderer.info.render.triangles,
         geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,objects:scene.children.length,
         memory:mem,wasmBytes:w?.data?.buffer?.byteLength || 0,stream:streamDiagnostics(),cache:cacheStats(),
         meshPool:{...meshPoolStats},meshFallback:{...meshFallbackStats}};
     })()`);
-    assert.equal(metrics.coreMissing, 0, `${label}: incomplete 9x9 player core`);
+    assert.equal(metrics.coreMissing, 0, `${label}: incomplete 9x9 player core${waited.converged ? '' : ' [core wait timed out]'} missing=${JSON.stringify(metrics.missing)}`);
     assert.equal(metrics.proxy.near, 0, `${label}: visual-only proxy leaked into interaction range`);
     assert.equal(metrics.proxy.overlapsNear, 0, `${label}: far proxy overlaps real geometry in interaction range`);
     // 软件渲染下 rd=48 的远景视点可能低到 2 FPS 左右：只要求渲染没有停摆
     assert.ok(metrics.fps > (software ? 1 : 10), `${label}: browser rendered below ${software ? 1 : 10} FPS`);
-    results.push({ label, x, y, z, ...metrics });
+    results.push({ label, x, y, z, coreWait: waited.converged ? 'converged' : 'timeout', ...metrics });
     const shot = await send('Page.captureScreenshot', { format: 'png' });
     await fs.writeFile(path.join(out, `${label}.png`), Buffer.from(shot.data, 'base64'));
   }

@@ -113,6 +113,57 @@ export function seedExtLights(
   extLightStats.passes += passes;
 }
 
+// —— worker 补光回包后的主线程 ext 补种（与 lighting.ts 全量/增量路径同语义）——
+let extRegionScratch: Uint8Array = new Uint8Array(RW * RW * 16); // 48×48 区域方块光缓冲，按需增长
+
+/**
+ * worker wasm BFS 不装配 ext 旁表光源；light 回包写回各区块 packed light 之后调用本函数：
+ * 把方块光低 4 位装入 48×48 区域缓冲，跑 seedExtLights 补种 + 6 邻衰减，再把低 4 位写回
+ * （天空光高 4 位保持 worker 解不变）。9 槽均无 ext 记录时早退，零区域拷贝。
+ * 衰减语义与 lighting.ts 全量/增量路径共用同一份 seedExtLights（lightBlocks 阻断 / lightExtra 衰减）。
+ * cls 槽序与 writeBack 一致：ci = dz*3 + (dx+1)，dz/dx ∈ [-1,1]。
+ */
+export function applyExtLightPostPass(cls: Chunk[], Hmax: number, ox: number, oz: number): void {
+  let anyExt = false;
+  for (const ch of cls) { if (ch && ch.ext && ch.ext.size > 0) { anyExt = true; break; } }
+  if (!anyExt) return;
+  const need = RW * RW * Hmax;
+  if (extRegionScratch.length < need) extRegionScratch = new Uint8Array(need);
+  const rblk = extRegionScratch;
+  rblk.fill(0, 0, need);
+  for (let ci = 0; ci < 9 && ci < cls.length; ci++) {
+    const ch = cls[ci];
+    if (!ch || !ch.data || !ch.light) continue;
+    const bx = (ci % 3) * 16, bz = ((ci / 3) | 0) * 16;
+    const light = ch.light;
+    const chHmax = Math.min(Hmax, (ch.maxY || 0) + 2);
+    for (let y = 0; y < chHmax; y++) for (let z = 0; z < 16; z++) {
+      const src = bx + (bz + z) * RW + y * RC;
+      const dst = z * 16 + y * 256;
+      for (let x = 0; x < 16; x++) {
+        if (dst + x >= light.length) continue;
+        rblk[src + x] = light[dst + x] & 0x0F;
+      }
+    }
+  }
+  seedExtLights(cls, Hmax, rblk, ox, oz);
+  for (let ci = 0; ci < 9 && ci < cls.length; ci++) {
+    const ch = cls[ci];
+    if (!ch || !ch.data || !ch.light) continue;
+    const bx = (ci % 3) * 16, bz = ((ci / 3) | 0) * 16;
+    const light = ch.light;
+    const chHmax = Math.min(Hmax, (ch.maxY || 0) + 2);
+    for (let y = 0; y < chHmax; y++) for (let z = 0; z < 16; z++) {
+      const src = bx + (bz + z) * RW + y * RC;
+      const dst = z * 16 + y * 256;
+      for (let x = 0; x < 16; x++) {
+        if (dst + x >= light.length) continue;
+        light[dst + x] = (light[dst + x] & 0xF0) | rblk[src + x];
+      }
+    }
+  }
+}
+
 /** 本模块无缓存（seedExtLights 每次都按 ext 现表重算）；保留接口用于清零诊断计数。 */
 export function clearExtLightCache(): void {
   extLightStats.seeded = 0;

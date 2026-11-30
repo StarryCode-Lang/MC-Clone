@@ -26,6 +26,8 @@ import { WITHER_STATS, witherNextPhase, witherSteer } from './wonder_r34_wither'
 const stationClaims = new Set<string>();
 const claimedVillagers = new Set<unknown>();
 let mobFrameN = 0;
+/** 主循环成员判定集合：模块级复用（clear + 重填），避免每帧 new Set 分配内部哈希表。 */
+const liveMobSet = new Set<Mob>();
 let lastPlayerHealth = 20; // 玩家受伤检测（停肩鹦鹉受惊飞离；运行时镜像，不落档）
 let gossipShareT = 20; // 第18波：村民交谈传播八卦（20s 一拍，只扫在场村民，O(v²) 小集）
 /* 第18波 工作站 POI 注销（登记制）：村民死亡/工作站被拆除时按坐标释放，不做周期全表扫描。 */
@@ -53,6 +55,12 @@ export function releaseStationAt(x: number, y: number, z: number): void {
     }
   }
   markSaveDirty();
+}
+/** 存档整体重建前清空工作站认领登记：旧 Mob 对象随 restoreMobs 一并废弃，
+ *  不清空会在集合里留下已释放对象的悬挂引用与过期坐标占用。 */
+export function resetStationClaims(): void {
+  stationClaims.clear();
+  claimedVillagers.clear();
 }
 (globalThis as Record<string, unknown>).__mcReleaseStationAt = releaseStationAt; // explosion/piston 等非玩家拆除路径
 import { getLightRaw } from './lighting';
@@ -1089,6 +1097,10 @@ function tryBreed() {
 }
 export function disposeMob(m: Mob) {
   if (!m) return;
+  // 退出路径统一收口：释放工作站认领（幂等；死亡/转换/捕获/存档重建等都走这里），
+  // 解拴并清理残留桩登记。死亡路径此前已经 breakLeash 掉落拴绳，这里不再重复掉落。
+  releaseVillagerStation(m);
+  if (m.leashed) untieLeash(m);
   // 回收而不是销毁：同类型模型复用，避免反复生成/卸载把 RenderObject 堆在 LightsNode 上
   releaseMobModel(m.type, {
     group: m.group, mats: m.mats, legs: m.legs,
@@ -1341,9 +1353,19 @@ export function unleashMob(m: Mob): void {
 /** 解开拴绳（不消耗/不返还——返还由调用方处理）。 */
 function untieLeash(m: Mob): void {
   if (!m.leashed) return;
+  const knot = m.leashKnot;
   m.leashed = undefined;
   m.leashKnot = undefined;
+  if (knot) pruneLeashKnot(knot); // 没有其他生物仍拴在该桩上时，清掉 Map 里的空桩登记
   markSaveDirty();
+}
+/** 桩坐标已无任何拴绳生物引用时，删除 leashKnots 中的残留登记（避免死桩落档/占用）。 */
+function pruneLeashKnot(k: { x: number; y: number; z: number }): void {
+  for (const o of mobs) {
+    const ok = o.leashKnot;
+    if (o.leashed && ok && ok.x === k.x && ok.y === k.y && ok.z === k.z) return;
+  }
+  leashKnots.delete(knotKeyOf(k.x, k.y, k.z));
 }
 /** 把玩家手上全部拴住的生物拴到方块坐标（interaction 右键实心方块调用）。返回拴上的数量。 */
 export function tieLeash(x: number, y: number, z: number): number {
@@ -1833,7 +1855,9 @@ function endermanIdle(m: Mob, dt: number): void {
 }
 export function updateMobs(dt: number) {
   mobFrameN++;
-  const mobSet = new Set(mobs); // 第0波：O(1) 成员判定（主循环内 mobs.includes 是 O(n²)）
+  liveMobSet.clear(); // 第0波：O(1) 成员判定（主循环内 mobs.includes 是 O(n²)）；集合模块级复用，零逐帧分配
+  for (const o of mobs) liveMobSet.add(o);
+  const mobSet = liveMobSet;
   mobClock += dt;
   _setRestT(restT + dt); // 幻翼失眠计时（官方 timeSinceRest）：只在模拟运行时累加，睡觉清零
   updateOrbs(dt); // 经验球：运动 / 磁性 / 收集（与生物同门驱动 —— main.ts 的 simulationActive 门内）

@@ -37,10 +37,6 @@ const FACE_U: [[[u8; 2]; 4]; 6] = [
     [[0, 0], [1, 0], [1, 1], [0, 1]],
     [[0, 0], [1, 0], [1, 1], [0, 1]],
 ];
-// 贪心掩码的切向轴（按面轴 a）：mu 恒为 16 宽的轴，mv 为高轴（y 或 z）。
-// UV-u 沿 mu 伸展、UV-v 沿 mv 伸展（FACE_U 的 0/1 与 FACES 角点的 mu/mv 分量一致）。
-const FACE_MU: [usize; 3] = [2, 0, 0]; // a=0(X):mu=z  a=1(Y):mu=x  a=2(Z):mu=x
-const FACE_MV: [usize; 3] = [1, 2, 1]; // a=0:mv=y     a=1:mv=z     a=2:mv=y
 
 // init ids 顺序（JS 侧按此数组传入，双方一致）
 // 0 AIR, 1 GRASS, 2 DIRT, 3 STONE, 4 LOG, 5 LEAVES, 6 WATER, 7 SAND, 8 BEDROCK,
@@ -210,8 +206,6 @@ unsafe fn emit_rect(o: &mut MeshOut, f: usize, s: i32,
     if o.v + 4 > o.vcap || o.f + 1 > o.fcap { return -1; }
     let m: &mut MeshOut = &mut *o;
     let axis = FACE_AXIS[f];
-    let mu_ax = FACE_MU[axis];
-    let mv_ax = FACE_MV[axis];
     let aol = [((key >> 12) & 3) as i32, ((key >> 14) & 3) as i32, ((key >> 16) & 3) as i32, ((key >> 18) & 3) as i32];
     let sky = [((key >> 20) & 15) as i32, ((key >> 24) & 15) as i32, ((key >> 28) & 15) as i32, ((key >> 32) & 15) as i32];
     let blk = [((key >> 36) & 15) as i32, ((key >> 40) & 15) as i32, ((key >> 44) & 15) as i32, ((key >> 48) & 15) as i32];

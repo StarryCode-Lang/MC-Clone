@@ -22,9 +22,9 @@
  * （Map 世界 + 掉落数组 + 可变玩家坐标），blocks/config/scaffold_rules 走真实代码。
  */
 import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
-import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 

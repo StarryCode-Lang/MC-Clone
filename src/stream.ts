@@ -15,8 +15,10 @@ import { terrainMeshPoolStats } from './mesh_pool';
 import type { Chunk } from './chunktypes';
 import { buildChunkMesh, markFarDirty, NEAR_R, applyMeshResult } from './mesher';
 import { relightRegion } from './lighting';
+import { applyExtLightPostPass } from './wave19_light';
 import { player } from './player';
 import { computeTops } from './worldgen';
+import { frameNo } from './main';
 
 const hc = navigator.hardwareConcurrency || 4;
 const deviceMemory = Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory) || 0;
@@ -33,7 +35,8 @@ export const stream = {
   meshQueued: new Set<number>(),
   lightPending: new Map<number, { w: StreamWorker, t: number, vers: number[] }>(), // 数值区块键 → 在途 worker 补光请求
   lightOwner: new Map<number, StreamWorker>(), // 数值区块键 → 已持有该区块 3×3 邻域的 worker（网格请求优先复用，避免重发数据）
-  meshFlight: new Map<number, number>(),      // 数值区块键 → 在途网格请求的版本（识别重复派发）
+  meshFlight: new Map<number, MeshFlightEntry>(), // 数值区块键 → 在途网格请求（版本 + 派发时 9 槽邻域版本快照）
+  retiredGen: new Set<number>(), // 已被 sweep 注销成员资格的区块键：迟到 gen 回包不得复活
   stats: {
     gen: 0, mesh: 0, dropped: 0, stale: 0,
     transferBytes: 0, transferBuffers: 0,
@@ -80,6 +83,9 @@ interface StreamWorker extends Worker {
   _requests: Map<number, StreamRequest>;
   _dead?: boolean;
 }
+/** 在途网格请求记账：ver = 派发时目标区块 meshVer；vers = 派发时 3×3 邻域各槽版本快照。
+ *  回包时除目标版本外再校验邻域版本，丢弃邻域已变化的陈旧网格（与 light 回包同语义）。 */
+interface MeshFlightEntry { ver: number; vers: number[]; }
 type WorkerMessage =
   | { type: 'ready' }
   | { type: 'initfail'; err?: string }
@@ -124,6 +130,11 @@ function pruneStale(w: StreamWorker) {
   const p = w._pending as Map<number, number> | undefined;
   if (!p) return;
   for (const [rid, started] of p) if (now - started > INFLIGHT_STALE_MS) expireRequest(w, rid);
+}
+/** 每帧泵入口剪除所有 worker 的悬挂请求：pruneStale 此前只在选 worker 时触发，
+ *  worker 静默丢消息后，inflightGen/meshFlight/lightPending 记账会滞留到下一次派发选工。 */
+function pruneAllStale(): void {
+  for (const w of stream.workers) pruneStale(w);
 }
 function dispatch(w: StreamWorker, msg: DispatchMessage, transfer?: ArrayBuffer[]) {
   const rid = w._nextRid++;
@@ -291,6 +302,7 @@ function pickAffinityWorker(c: Chunk, type: 'mesh' | 'light', prefer?: StreamWor
 export function requestGen(cx: number, cz: number): boolean {
   const key = ckey(cx, cz);
   if (stream.inflightGen.has(key) || chunks.has(key)) return false;
+  stream.retiredGen.delete(key); // 重新纳入活跃成员资格：旧代际迟到回包不再受注销标记拦截
   stream.inflightGen.add(key);
   const w = idleWorker();
   if (w) {
@@ -308,8 +320,19 @@ export function requestGen(cx: number, cz: number): boolean {
    近景改走 worker 后若不同步补上，被释放过的邻域会让建网请求永远失败（卡在 mesh 队列）。
    每帧只物化有限块数，避免单帧尖峰。 */
 let materializeBudget = 1;
-/** 每帧重置物化预算（主循环每帧调用一次）。 */
-export function resetStreamBudget(): void { materializeBudget = 1; }
+let _speedEma = 0; // 水平速度 EMA（格/秒；只读 player.vel，不写 player/config）
+/** 当前水平速度档位因子：1 = 静止/步行，1.25 = 快速移动，1.5 = 极速飞行。 */
+function speedFactor(): number {
+  return _speedEma > 14 ? 1.5 : _speedEma > 7 ? 1.25 : 1;
+}
+/** 每帧重置物化预算（主循环每帧调用一次）。
+ *  预算按实测水平速度自适应：静止/步行 1 块/帧；快速移动放宽到 2；极速飞行放宽到 3（硬上限）。
+ *  邻域物化仍是主线程同步重建，单帧上限封顶防尖峰；墙钟预算由调用方 deadline 另行约束。 */
+export function resetStreamBudget(): void {
+  const inst = Math.hypot(player.vel.x, player.vel.z);
+  _speedEma = _speedEma * 0.85 + inst * 0.15;
+  materializeBudget = _speedEma > 14 ? 3 : _speedEma > 7 ? 2 : 1;
+}
 
 /** 邻域物化：确保 c 的 3×3 邻域数据都在主线程（记录在但数据已释放的区块在此复活）。
  *  每帧预算受限（materializeBudget）：预算不足 → false → 调用方下帧重试。 */
@@ -384,7 +407,8 @@ export function requestMesh(c: Chunk, id: number) {
   // 同一版本的网格请求已在途 → 跳过重复派发（省一次 worker 建网 + 一次回包 + 一次主线程几何重建）。
   // 编辑会把 meshVer 递增 → 版本不同 → 不会误跳过新版本的请求。
   // 放在最前：跳过路径只花一次 Map 查找 —— 扫描路径每帧会调用本函数很多次。
-  if (stream.meshFlight.get(key0) === (c.meshVer || 0)) {
+  const flight0 = stream.meshFlight.get(key0);
+  if (flight0 && flight0.ver === (c.meshVer || 0)) {
     stream.stats.meshRedundant = (stream.stats.meshRedundant ?? 0) + 1;
     return true; // 已有在途请求在处理它：视为已受理（不入重试队列）
   }
@@ -404,8 +428,11 @@ export function requestMesh(c: Chunk, id: number) {
   } catch {
     return false;
   }
-  stream.meshFlight.set(key0, c.meshVer || 0);
+  stream.meshFlight.set(key0, { ver: c.meshVer || 0, vers: p.vers.slice() });
   stream.meshVer.set(ckey(c.cx, c.cz), id);
+  // 统一登记派发帧号：扫描 / pumpGenDone / 补光回包 / mesh 重试四条派发路径都经本函数，
+  // 180 帧主线程兜底与 5s prune 各自独立计时；重派/失败/注销时在对应路径清掉该标记。
+  c.meshDispatched = frameNo;
   for (let k = 0; k < p.vers.length; k++) {
     const version = p.vers[k];
     if (version !== undefined) w._cver.set(ckey(c.cx + (k % 3) - 1, c.cz + ((k / 3) | 0) - 1), version);
@@ -465,7 +492,10 @@ export function enqueueGenDone(key: number): void {
 let _pumpEma = 16.7, _pumpLastT = -1;
 const PUMP_REF_MS = 16.7;
 function adaptiveLitMax(litMax: number): number {
-  return Math.max(1, Math.min(6, Math.round(litMax * PUMP_REF_MS / Math.max(1, _pumpEma))));
+  // 帧时长 EMA 压预算（护帧）；实测速度档位在封顶内放宽并发（高速飞行待处理区块积压更多）。
+  // 墙钟预算仍由 overBudget() 在每个条目之间兜底，本上限只约束泵内条目数。
+  const byFrame = litMax * PUMP_REF_MS / Math.max(1, _pumpEma);
+  return Math.max(1, Math.min(6, Math.round(byFrame * speedFactor())));
 }
 
 // gen 完成队列泵：补光（worker 优先 / 同步回退）→ 网格派发，每帧 ≤ 自适应上限（基准 litMax，1..6）
@@ -477,6 +507,7 @@ export function pumpGenDone(pcx: number, pcz: number, litMax: number, budgetMs: 
   if (_pumpLastT >= 0) _pumpEma = _pumpEma * 0.9 + Math.min(100, nowT - _pumpLastT) * 0.1; // 间隔夹紧：暂停/休眠不冲击 EMA
   _pumpLastT = nowT;
   const t0 = nowT;
+  pruneAllStale(); // 泵入口先剪除悬挂在途请求，避免陈旧记账挡住后续派发
   const overBudget = () => performance.now() - t0 >= budgetMs;
   const cap = adaptiveLitMax(litMax);
   const done = stream.genDone;
@@ -533,6 +564,11 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
     const key = ckey(m.cx, m.cz);
     stream.inflightGen.delete(key);
     if (chunks.has(key)) { stream.stats.dropped++; stream.stats.stale++; return; } // 主线程已同步生成：丢弃过期结果
+    if (stream.retiredGen.has(key)) { // 记录已被 sweep 注销：本回包属被放弃代际，不得复活远景点阵
+      stream.retiredGen.delete(key);
+      stream.stats.dropped++; stream.stats.stale++;
+      return;
+    }
     const chunkData = new Uint16Array(m.data); // 第0波：u16 方块数据
     const c: Chunk = { cx: m.cx, cz: m.cz,
       data: chunkData, light: null, mesh: null, wmesh: null,
@@ -588,7 +624,7 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
     for (let k = 0; k < 9; k++) {
       const ch: Chunk | undefined = chunks.get(ckey(m.cx + (k % 3) - 1, m.cz + ((k / 3) | 0) - 1));
       const version = pend.vers[k];
-      if (!ch || version === undefined || (ch.meshVer || 0) !== version) { current = false; break; }
+      if (!ch || !ch.data || version === undefined || (ch.meshVer || 0) !== version) { current = false; break; }
     }
     if (!current) {
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) pend.w._cver.delete(ckey(m.cx + dx, m.cz + dz));
@@ -632,6 +668,18 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
       const ch: Chunk | undefined = chunks.get(ckey(m.cx + (k % 3) - 1, m.cz + ((k / 3) | 0) - 1));
       if (ch) ch.emitters = ems[k] ?? [];
     }
+    // ext 旁表光源补种：worker wasm BFS 不含旁表件，主线程在回包解之上按与 relightRegion
+    // 同一份 seedExtLights 语义补种 + 衰减；无 ext 记录时 post-pass 早退，零额外拷贝。
+    const clsPost: Chunk[] = [];
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      clsPost.push(chunks.get(ckey(m.cx + dx, m.cz + dz)) as Chunk);
+    }
+    applyExtLightPostPass(clsPost, m.hmax, m.cx * 16 - 16, m.cz * 16 - 16);
+    // 主线程补种改变了方块光：worker 缓存里的光照解已落后 → 清 _lver，下次网格派发重发光照，
+    // 保证 worker 网格顶点明暗与主线程回退路径同解（否则 ext 光源邻面仍偏暗）。
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      pend.w._lver.delete(ckey(m.cx + dx, m.cz + dz));
+    }
     // 光照就绪：接续网格派发（补光派发本身受每帧预算约束，消息量不会风暴）
     // 记录该区块邻域的持有者 → 随后的网格请求直接复用这个 worker（省一次 3×3 数据重发）
     stream.lightOwner.set(key, w);
@@ -646,6 +694,7 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
   }
   if (m.type === 'mesh') {
     releaseInflight(w, m.rid); // mesh 请求已回复（成功或失败均算完成）
+    const flight = stream.meshFlight.get(ckey(m.cx, m.cz));
     stream.meshFlight.delete(ckey(m.cx, m.cz)); // 该区块不再有在途网格请求
     if (!m.fail) countReplyBytes('mesh', [m.pos, m.shade, m.skyl, m.blockl, m.uv, m.ind, m.wpos, m.wshade, m.wskyl, m.wblockl, m.wuv, m.wind]); // 回包字节归因
     const c = chunks.get(ckey(m.cx, m.cz));
@@ -667,6 +716,25 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
     }
     const ver = stream.meshVer.get(ckey(m.cx, m.cz)) || 0;
     if ((c.meshVer || 0) !== ver) { stream.stats.dropped++; stream.stats.stale++; return; } // 编辑已使结果过期：丢弃
+    // 邻域版本校验（与 light 回包同语义）：派发后任一邻域区块被编辑/重建/补光，
+    // worker 基于陈旧邻域算出的边界面不可采用 → 丢弃并清该 worker 邻域版本记录后重派。
+    if (flight && Array.isArray(flight.vers)) {
+      let current = true;
+      for (let k = 0; k < 9; k++) {
+        const ch: Chunk | undefined = chunks.get(ckey(m.cx + (k % 3) - 1, m.cz + ((k / 3) | 0) - 1));
+        const version = flight.vers[k];
+        if (!ch || !ch.data || version === undefined || (ch.meshVer || 0) !== version) { current = false; break; }
+      }
+      if (!current) {
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+          w._cver.delete(ckey(m.cx + dx, m.cz + dz));
+          w._lver.delete(ckey(m.cx + dx, m.cz + dz));
+        }
+        stream.stats.stale++;
+        meshQueuePush(ckey(m.cx, m.cz));
+        return;
+      }
+    }
     applyMeshResult(c, {
       pos: new Float32Array(m.pos), shade: new Float32Array(m.shade), skyl: new Float32Array(m.skyl),
       blockl: new Float32Array(m.blockl), uv: new Float32Array(m.uv), ind: new Uint32Array(m.ind),
@@ -701,6 +769,7 @@ export function streamDiagnostics() {
       meshVer: stream.meshVer.size,
       inflightGen: stream.inflightGen.size,
       meshQueued: stream.meshQueued.size,
+      retiredGen: stream.retiredGen.size,
       cver: stream.workers.map((w) => w._cver?.size ?? 0),
       requests: stream.workers.map((w) => w._requests?.size ?? 0),
       pending: stream.workers.map((w) => w._pending?.size ?? 0),
@@ -784,6 +853,7 @@ export function dropChunkState(key: number) { // 数值区块键
   stream.meshQueue = stream.meshQueue.filter(k => k !== key);
   stream.meshQueued.delete(key);
   stream.inflightGen.delete(key);
+  stream.retiredGen.add(key); // sweep 注销成员资格：迟到 gen 回包不得复活远景点阵
 }
 
 // 网格派发失败入重试队列
@@ -794,6 +864,7 @@ export function meshQueuePush(key: number) { // 数值区块键
 /** 本帧未受理的 mesh key 复用数组（模块级：主循环单线程，无重入） */
 const _meshKeep: number[] = [];
 export function pumpMeshQueue(maxN: number) {
+  pruneAllStale();
   let n = 0;
   let scanned = 0;
   const scanMax = Math.max(24, maxN * 6); // 邻域未齐时也限制单帧扫描量，避免队列重试拖慢渲染

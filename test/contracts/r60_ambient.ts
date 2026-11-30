@@ -17,7 +17,6 @@
  * fake AudioContext（记录 setTargetAtTime 参数），noise.ts 纯函数走真实代码。
  */
 import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 
 /* —— config 桩：wonder_fx 与 audio 共用。内含 fake AudioContext：所有 AudioParam 的
  *  setTargetAtTime 调用记录进 __paramCalls（[node 名, 值]），供雨声端到端断言。—— */const CONFIG_STUB = `
@@ -101,8 +100,6 @@ export { WF, AU, __paramCalls, resetParamCalls };
   transform: { typescript: { onlyRemoveTypeImports: true } },
   plugins: [stubPlugin as never],
 }) as Record<string, any>;
-
-try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete：批量阈值可能 fail-closed */ }
 
 const { WF, AU, __paramCalls, resetParamCalls } = M;
 

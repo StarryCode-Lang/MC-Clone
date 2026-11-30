@@ -437,7 +437,7 @@ const PROJ_MATS: Record<ProjectileKind, THREE.MeshBasicMaterial> = {
   egg: new THREE.MeshBasicMaterial({ color: 0xe8dcc8 }),
   pearl: new THREE.MeshBasicMaterial({ color: 0x2a8a7a }),
   potionSplash: new THREE.MeshBasicMaterial({ color: 0x4e9331 }),
-  lingering: new THREE.MeshBasicMaterial({ color: 0x58a86a, transparent: true, opacity: 0.92 }), // R10-D 滞留
+  lingering: new THREE.MeshBasicMaterial({ color: 0x58a86a, transparent: true, opacity: 0.92, depthWrite: false }), // R10-D 滞留：半透明云标不写深度，避免遮挡其后的透明特效（与烟雾/火苗同型）
   firework: new THREE.MeshBasicMaterial({ color: 0xe8e8f0 }),
   trident: new THREE.MeshBasicMaterial({ color: 0x3e7c56 }),
   expBottle: new THREE.MeshBasicMaterial({ color: 0x8fd44f }),

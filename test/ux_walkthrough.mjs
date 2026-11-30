@@ -8,12 +8,24 @@ import fs from 'node:fs';
 // 改造前这里硬编码 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'，
 // 换机器/换路径就完全跑不起来。
 import { resolveSpawnableBrowser } from './browser_path.mjs';
+import { killTree } from './_browser_harness.mjs';
 
 const root = process.cwd();
 fs.mkdirSync(root + '/test/artifacts', { recursive: true });
 const port = 8794, debug = 9235;
+
+async function waitForReady(fn, timeout = 30000, interval = 100) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    try { if (await fn()) return; } catch { /* 还没就绪 */ }
+    if (Date.now() >= end) throw new Error('等待服务就绪超时');
+    await new Promise(r => setTimeout(r, interval));
+  }
+}
+
 const vite = spawn('node', [`${root}/node_modules/vite/bin/vite.js`, '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore' });
-await new Promise(r => setTimeout(r, 2500));
+// 不再固定睡 2.5s：轮询 index.html 就绪，冷启动快/慢都按真实状态放行。
+await waitForReady(async () => (await fetch(`http://127.0.0.1:${port}/index.html`, { signal: AbortSignal.timeout(1500) })).ok);
 const chromeExe = await resolveSpawnableBrowser();
 const chrome = spawn(chromeExe, [
   '--headless=new', '--disable-gpu-sandbox', '--no-first-run',
@@ -21,7 +33,10 @@ const chrome = spawn(chromeExe, [
   '--user-data-dir=' + root + '/node_modules/.tmp/ux-' + Date.now(),
   `--remote-debugging-port=${debug}`, 'about:blank',
 ], { stdio: 'ignore' });
-await new Promise(r => setTimeout(r, 1500));
+// 轮询 CDP 调试端点就绪，替代固定 1.5s 等待。
+await waitForReady(async () => (await fetch(`http://127.0.0.1:${debug}/json/version`, { signal: AbortSignal.timeout(1500) })).ok);
+// 退出兜底：任何路径下抛错退出都把自己 spawn 的 vite/chrome 进程树收掉，避免残留。
+process.once('exit', () => { try { killTree(chrome); } catch { /* 忽略 */ } try { killTree(vite); } catch { /* 忽略 */ } });
 const targets = await new Promise((resolve, reject) => {
   http.get({ host: '127.0.0.1', port: debug, path: '/json/list' }, res => { let d = ''; res.on('data', c => d += c); res.on('end', () => resolve(JSON.parse(d))); }).on('error', reject);
 });
@@ -153,5 +168,6 @@ console.log('\n===== UX 走查：' + pass + ' PASS / ' + fail + ' FAIL | console
 for (const e of realErrors.slice(0, 12)) console.log('  ', e);
 if (realErrors.length === 0) console.log('   （零控制台错误）');
 fs.writeFileSync(root + '/test/artifacts/ux-walkthrough-report.json', JSON.stringify({ pass, fail, bootMs, consoleErrors: realErrors }, null, 2));
-vite.kill(); chrome.kill();
+try { ws.close(); } catch { /* 忽略 */ }
+killTree(chrome); killTree(vite);
 process.exit(fail > 0 || realErrors.length > 0 ? 1 : 0);

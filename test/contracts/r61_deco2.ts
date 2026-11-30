@@ -29,7 +29,6 @@
  * 假 DOM/BANNER 需覆盖整包图的模块作用域 DOM 触碰（详见 BANNER 注释）。
  */
 import { bundleContract, makeChecker, BANNER_CTX_HTML_BODY_DOC, SHARED_STUBS } from '../contracts_harness.ts';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 
 /* —— 桩：redstone_ext.ts（渲染/世界重依赖）与 wonder_fx.ts（config/achievements 重依赖）——
  * config 桩内含 fake AudioContext（updateWonderDrone 的 gain/oscillator 链路空转不抛错）。
@@ -163,8 +162,6 @@ export { B, BT, blockGeoFor, registerStairFacing, resetRedstoneExtRuntime, WF, w
   transform: { typescript: { onlyRemoveTypeImports: true } },
   plugins: [stubPlugin as never],
 }) as Record<string, any>;
-
-try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete：批量阈值可能 fail-closed */ }
 
 const { B, BT, blockGeoFor, registerStairFacing, resetRedstoneExtRuntime, WF, worldSetBlock } = M;
 

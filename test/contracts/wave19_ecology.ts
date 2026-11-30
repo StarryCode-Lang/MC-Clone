@@ -3,9 +3,9 @@
  * 覆盖：确定性、树种六叶、灰化土/砂土、滴水石洞穴、发光浆果藤、海带、
  *       蘑菇岛纯函数、奇观/下界/末地零写入、genChunkData 零污染（源码守卫）。 */
 import { bundleContract, makeChecker, BANNER_MIN } from '../contracts_harness.ts';
-import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 

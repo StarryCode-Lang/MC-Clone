@@ -19,9 +19,9 @@
  * Bundle A = blocks/blocktables/agri_rules/mining/fishing 真实；Bundle B = crafting（UI 桩）。
  */
 import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 

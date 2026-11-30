@@ -14,20 +14,10 @@ import { bundleContract, makeChecker, BANNER_RAF } from '../contracts_harness.ts
 /* 通用 banner（r65/r71 同款）：config.ts 读 location，blocks.ts 读 lang */
 
 async function bundle(name: string, entrySource: string, stubs: Record<string, string>, stubMatch: RegExp) {
-const leafStubs = {
-    name: name + '-leaf-stubs',
-    resolveId(source: string, importer: string | undefined) {
-      if (!importer) return null;
-      const imp = importer.replace(/\\/g, '/');
-      if (!imp.includes('/src/') && !imp.includes(name + '_entry')) return null;
-      const m = stubMatch.exec(source.replace(/^\.\//, ''));
-      return m ? 'stub:' + m[2] : null;
-    },
-    load(id: string) {
-      return id.startsWith('stub:') ? stubs[id.slice(5)] : null;
-    },
-  };
-  return bundleContract(name, { entrySource: entrySource, banner: BANNER_RAF, entryFile: name + '_entry', plugins: [leafStubs as never] });
+  return bundleContract(name, {
+    entrySource, banner: BANNER_RAF, entryFile: name + '_entry',
+    stub: { sources: stubs, match: stubMatch, mode: 'leaf' },
+  });
 }
 
 const { check, checks } = makeChecker();

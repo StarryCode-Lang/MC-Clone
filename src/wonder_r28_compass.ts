@@ -1,7 +1,7 @@
 /* R28 奇观罗盘（Wonder Compass）——独立数据与定位模块，无 DOM/Three.js/游戏状态依赖。
  *
  * 集成方式（主线程后续挂接，本文件不改任何现有代码）：
- *  - WONDER_COMPASS_ITEM_DEF        → 贴进 blocks.ts 的 ITEMS 表（键 IT_WONDER_COMPASS = 595）
+ *  - WONDER_COMPASS_ITEM_DEF        → 贴进 blocks.ts 的 ITEMS 表（键 IT_WONDER_COMPASS = 616）
  *  - WONDER_COMPASS_ICON_PIXELS/PALETTE → 贴进 creative_icon_data.ts（ITEM_MAPS['wonderCompass'] / ITEM_COLORS['wonderCompass']）
  *  - WONDER_COMPASS_RECIPE          → 贴进 crafting.ts（shapeless([IT_COMPASS, IT_ENDER_EYE], IT_WONDER_COMPASS, 1)）
  *  - wonderCompassTarget            → interaction.ts 右键分支（参考 it.kind === 'compass' 的方向/距离播报）

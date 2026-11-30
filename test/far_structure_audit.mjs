@@ -6,13 +6,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { withBrowser, provenance } from './_browser_harness.mjs';
+import { withBrowser, provenance, probeRenderer, cleanupStaleProfiles } from './_browser_harness.mjs';
 const root = path.resolve('.');
 const out = path.join(root, 'test/artifacts/far-structure-regression');
 const { commitSha, worktreeDirty, wasmSha } = await provenance(root);
 // 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）
-const tmpRoot = path.join(root, 'node_modules/.tmp');
-await Promise.all((await fs.readdir(tmpRoot).catch(() => [])).filter(n => n.startsWith('fantasy-viewpoints-')).map(n => fs.rm(path.join(tmpRoot, n), { recursive: true, force: true }).catch(() => {})));
+await cleanupStaleProfiles(root, 'fantasy-viewpoints-');
 // 多标签编排：外部已起好 server / Chrome 时用环境变量传入。
 const sharedServerPort = Number.parseInt(process.env.MCC_AUDIT_SERVER_PORT || '', 10);
 const sharedDebugPort = Number.parseInt(process.env.MCC_AUDIT_DEBUG_PORT || '', 10);
@@ -38,9 +37,8 @@ await withBrowser({
   // 软件渲染（SwiftShader / llvmpipe，常见于无 GPU 的 CI）帧率极低，流送也慢得多：
   // 此时放宽帧率下限并给核心区更长的收敛时间，但「9×9 核心区必须完整」的断言不放宽。
   // 用独立 canvas 取 GL 厂商串：不依赖游戏 renderer 的内部封装，WebGPU 后端下同样可用。
-  const gpuName = await evaluate(`(()=>{const c=document.createElement('canvas');const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return '';const ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)):''})()`).catch(() => '');
-  const software = /swiftshader|llvmpipe|software|basic render/i.test(gpuName);
-  console.log('[audit] renderer:', gpuName || '(unknown)');
+  const { gpuName, software } = await probeRenderer(evaluate);
+  console.log('[audit] renderer:', gpuName);
   if (software) console.log('[audit] software renderer detected: relaxed fps floor, longer settle window');
 
   const points = [

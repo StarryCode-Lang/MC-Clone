@@ -42,6 +42,17 @@ const { genChunkData, setWorldGenContext, iglooCenter, outpostCenter, wreckCente
 
 const { check, checks } = makeChecker();
 
+/** 区块缓存闭包工厂：每次调用返回独立缓存（与原手写 chunkOf 语义一致，使用点之间不共享缓存）。 */
+const chunkCache = (): ((cx: number, cz: number) => Uint8Array) => {
+  const cache = new Map<string, Uint8Array>();
+  return (cx: number, cz: number): Uint8Array => {
+    const k = cx + ',' + cz;
+    let d = cache.get(k);
+    if (!d) { d = genChunkData(cx, cz); cache.set(k, d); }
+    return d;
+  };
+};
+
 setWorldGenContext(1337, false);
 
 // 1. 版本
@@ -88,13 +99,7 @@ check(wreckBad === 0, `wreck never spawns outside shallow sea floor (bad=${wreck
 
 // 4. genChunkData 集成：结构主体与宝箱（结构可跨区块边缘，按世界坐标跨区块统计）
 function countAround(s: { x: number; z: number; h: number }, ids: number[]): number {
-  const cache = new Map<string, Uint8Array>();
-  const chunkOf = (cx: number, cz: number): Uint8Array => {
-    const k = cx + ',' + cz;
-    let d = cache.get(k);
-    if (!d) { d = genChunkData(cx, cz); cache.set(k, d); }
-    return d;
-  };
+  const chunkOf = chunkCache();
   let n = 0;
   for (let dx = -8; dx <= 8; dx++) for (let dz = -8; dz <= 8; dz++) for (let dy = 0; dy <= 13; dy++) {
     const wx = s.x + dx, wz = s.z + dz, wy = s.h + dy;
@@ -162,13 +167,7 @@ function countAround(s: { x: number; z: number; h: number }, ids: number[]): num
   }
   check(hit !== null, 'seed 1337 has a mineshaft within ±24 regions');
   if (hit) {
-    const cache = new Map<string, Uint8Array>();
-    const chunkOf = (cx: number, cz: number): Uint8Array => {
-      const k = cx + ',' + cz;
-      let d = cache.get(k);
-      if (!d) { d = genChunkData(cx, cz); cache.set(k, d); }
-      return d;
-    };
+    const chunkOf = chunkCache();
     let plankN = 0, logN = 0, torchN = 0, chestN = 0, airN = 0;
     for (let d = -22; d <= 22; d++) for (let w = -1; w <= 1; w++) for (let dy = -1; dy <= 2; dy++) {
       for (const [wx, wz] of [[hit.x + d, hit.z + w], [hit.x + w, hit.z + d]] as const) {
@@ -247,13 +246,7 @@ function countAround(s: { x: number; z: number; h: number }, ids: number[]): num
   }
   check(hit !== null, 'seed 1337 has a stronghold within ±48 regions (y 16-29)');
   if (hit) {
-    const cache = new Map<string, Uint8Array>();
-    const chunkOf = (cx: number, cz: number): Uint8Array => {
-      const k = cx + ',' + cz;
-      let d = cache.get(k);
-      if (!d) { d = genChunkData(cx, cz); cache.set(k, d); }
-      return d;
-    };
+    const chunkOf = chunkCache();
     let brickN = 0, shelfN = 0, chestN = 0, airN = 0;
     for (let d = -20; d <= 20; d++) for (let w = -2; w <= 2; w++) for (let dy = -1; dy <= 3; dy++) {
       for (const [wx, wz] of [[hit.x + d, hit.z + w], [hit.x + w, hit.z + d]] as const) {

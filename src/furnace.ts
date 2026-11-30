@@ -369,33 +369,38 @@ function quickMoveToHotbar(slotRef: { get: () => ItemStack | null; set: (value: 
   markSaveDirty();
   updateHotbar(); updateHeld(); redraw();
 }
-inCell.el.addEventListener('click', (e) => {
+type ActivationEvent = Event & { shiftKey?: boolean };
+const inActivate = (e: ActivationEvent) => {
   const furnace = curFurnace;
   if (!furnace) return;
   if (e.shiftKey) quickMoveToHotbar({ get: () => furnace.i, set: v => furnace.i = v });
   else slotClick(() => furnace.i, v => furnace.i = v);
-});
-inCell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inCell.el.click(); } });
-fuelCell.el.addEventListener('click', (e) => {
+};
+inCell.el.addEventListener('click', inActivate);
+inCell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inActivate(e); } });
+const fuelActivate = (e: ActivationEvent) => {
   const furnace = curFurnace;
   if (!furnace) return;
   if (e.shiftKey) quickMoveToHotbar({ get: () => furnace.f, set: v => furnace.f = v });
   else slotClick(() => furnace.f, v => furnace.f = v);
-});
-fuelCell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fuelCell.el.click(); } });
-outCell.el.addEventListener('click', (e) => {
+};
+fuelCell.el.addEventListener('click', fuelActivate);
+fuelCell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fuelActivate(e); } });
+const outActivate = (e: ActivationEvent) => {
   const furnace = curFurnace;
   if (!furnace) return;
   if (e.shiftKey) quickMoveToHotbar({ get: () => furnace.o, set: v => furnace.o = v });
   else outputClick(furnace);
-});
-outCell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); outCell.el.click(); } });
+};
+outCell.el.addEventListener('click', outActivate);
+outCell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); outActivate(e); } });
 for (let i = 0; i < 9; i++) {
-  hotCells[i].el.addEventListener('click', (e) => {
+  const hotActivate = (e: ActivationEvent) => {
     if (!curFurnace) return;
     if (e.shiftKey) quickMoveHotbar(i); else slotClick(() => slots[i], v => slots[i] = v);
-  });
-  hotCells[i].el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hotCells[i].el.click(); } });
+  };
+  hotCells[i].el.addEventListener('click', hotActivate);
+  hotCells[i].el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hotActivate(e); } });
 }
 
 /* —— 打开 / 关闭（与箱子面板同流程）—— */

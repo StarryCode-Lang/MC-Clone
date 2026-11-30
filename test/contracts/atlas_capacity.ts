@@ -17,9 +17,9 @@
  *   4. tileUV/tileCell 反解与 kernel.ts 表构建同式（ATLAS_ROWS 推导，扩容自动跟随）。
  */
 import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
-import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 

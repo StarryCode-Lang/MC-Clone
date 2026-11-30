@@ -9,12 +9,13 @@
  *    false（node 契约/worker 环境可直接 import 而不抛）。
  *  - 交互：标题「信 标」，按 tier 显示 1-2 列 × 5 个效果按钮（颜色边框 + 中文名），
  *    点击写入对应槽位并关闭；当前选择高亮；E / Esc 关闭。
- *  - 边界：不释放游戏输入（指针锁/按键清理由主线程集成），选择不落档（见 wonder 注释）。
+ *  - 输入：打开后的指针锁 / 鼠标按键 / 残留按键清理由调用方（interaction 右键分支）在
+ *    成功打开后释放；关闭后经 panels 的 closePanelAndResume 钩子恢复游戏输入。
  */
 import { BEACON_POWER_LIST, beaconPowerSlots, beaconRange, getBeaconPower, setBeaconPower } from './wonder_r35_beacon';
 import { T } from './config';
 import { showToast } from './creative';
-import { createOverlayPanel, markPanelOpen, registerPanel, setPanelOpen } from './ui/panels';
+import { closePanelAndResume, createOverlayPanel, markPanelOpen, registerPanel, setPanelOpen } from './ui/panels';
 
 export interface BeaconUIState {
   open: boolean;
@@ -49,6 +50,7 @@ export function beaconUIState(): BeaconUIState {
 
 /* —— 关闭浮层：移除 DOM 与 keydown 监听，状态归零。未打开时静默。 —— */
 export function closeBeaconUI(): void {
+  if (!uiOpen) return; // 幂等守卫：重复调用不重复恢复输入 / 不重复挂兜底定时器
   if (typeof document !== 'undefined' && keyHandler) {
     document.removeEventListener('keydown', keyHandler);
   }
@@ -60,6 +62,7 @@ export function closeBeaconUI(): void {
   uiOpen = false;
   uiX = 0; uiY = 0; uiZ = 0; uiTier = 0;
   uiSelected = [];
+  closePanelAndResume(); // 关闭后恢复游戏输入（与其它站点面板收尾一致；node 契约下钩子为空操作）
 }
 
 /* —— 打开增益选择界面：tier 0（无完整基座）或无 document → false。

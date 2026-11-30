@@ -37,7 +37,7 @@ export const DIRS6: ReadonlyArray<readonly [number, number, number]> =
 
 /** 放置时按视线水平主轴定朝向（官方：正面朝向放置者 = 视线的相反方向）。 */
 export function registerDispenser(x: number, y: number, z: number, type: number, lookX: number, lookZ: number): void {
-  const face = Math.abs(lookX) >= Math.abs(lookZ) ? (lookX > 0 ? 1 : 0) : (lookZ > 0 ? 3 : 4);
+  const face = Math.abs(lookX) >= Math.abs(lookZ) ? (lookX > 0 ? 1 : 0) : (lookZ > 0 ? 5 : 4);
   dispenserState.set(dkeyOf(x, y, z), { face, slots: Array(9).fill(null), edge: false });
   markSaveDirty();
 }

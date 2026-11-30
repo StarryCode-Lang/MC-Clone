@@ -51,6 +51,10 @@ export let pending: Int32Array | null = null, lastPC: string | null = null, pend
 export const REACH = 5;                            // mining reach
 export const GRAVITY = 32, JUMP_V = 9.2;
 export const WALK = 4.3, SPRINT = 5.6;
+// 创造飞行速度（player.ts 飞行分支使用）：普通飞行 / Shift 加速飞行（加速飞行为极速飞行的基准）
+export const FLY_SPEED = 10.9, FLY_BOOST_SPEED = 21;
+/** 极速飞行倍率：开启后水平/垂直目标速度严格为加速飞行的 5 倍（21 → 105 m/s）。 */
+export const FAST_FLIGHT_MULT = 5;
 export const PW = 0.3, PH = 1.8, EYE = 1.62;       // player half-width, height, eye height
 export const STEP = 1 / 60;                        // physics fixed timestep（60Hz：与帧率一致，物理开销减半；最快 21m/s 每步 0.35 格，无穿墙风险）
 // 昼夜交替：与《我的世界》官方一致 —— 1 游戏日 = 24000 tick = 20 现实分钟，20 tick/秒
@@ -63,6 +67,9 @@ export let dayCount = 0;
  *  只在睡觉时清零，随存档 `rest` 字段持久化。 */
 export let restT = 0;
 export let creative = false, flying = false;       // 创造模式 / 飞行
+/** 极速飞行开关（会话态，不落档）：仅创造且已飞行时可由 X / 触屏按钮开启；
+ *  退出创造 / 退出飞行 / 暂停 / 死亡 / 读档一律复位（见 player.ts 自愈守卫与各入口）。 */
+export let fastFlight = false;
 export let lastSpaceTap = 0, stepAcc = 0, swimAcc = 0, lastCreativeBreak = 0, digStage = 0, hinted = false;
 export let bobAmp = 0; // 行走镜头摆动
 export let fpFallback = false;       // 第三人称相机入石时本帧回退第一人称
@@ -124,7 +131,7 @@ const I18N = {
   zh: {
     play: '开始游戏', continueGame: '继续游戏', settings: '设 置', help: '帮 助', back: '返 回',
     menuSub: '— 程序化生成的平原世界，随你自由改造 —',
-    menuHint: 'V 切换生存 / 创造 · Shift 向前加速 · 双击空格飞行 · F5 视角 · M 音效',
+    menuHint: 'V 切换生存 / 创造 · Shift 向前加速 · 双击空格飞行 · X 极速飞行（飞行中）· F5 视角 · M 音效',
     settingsTitle: '设 置', helpTitle: '帮 助',
     setRes: '渲染分辨率', setSens: '视角灵敏度', setFov: '视野 (FOV)', setBob: '镜头摆动', setVol: '音效音量', setLang: '语言 Language', setRdL: '视距（渲染距离）', setSmaa: '清晰度增强 (SMAA)',
     setRm: '减弱动效', setTsens: '触屏视角灵敏度',
@@ -200,12 +207,14 @@ const I18N = {
     hMine: '按住鼠标左键', hMineD: '挖掘方块（创造模式即点即破）', hAtk: '左键（对准动物）', hAtkD: '攻击（动物会逃跑）',
     hPlace: '鼠标右键', hPlaceD: '放置方块 / 手持苹果时食用', hEat: '', hEatD: '',
     hE: 'E', hED: '物品库（创造模式）', hV: 'V', hVD: '切换 生存 / 创造 模式',
+    hX: 'X', hXD: '创造飞行中切换极速飞行（5× 加速飞行速度）',
     hNum: '数字键 1–9 / 滚轮', hNumD: '切换快捷栏', hM: 'M', hMD: '音效开关',
     hF5: 'F5', hF5D: '循环三种视角', hMap: 'Tab / G', hMapD: '打开 / 关闭地图', hSurv: '生存模式', hSurvD: '血量 / 饥饿 / 氧气：摔落与溺水会受伤',
     helpTip: '光线系统：阳光洒向地表，深洞与矿道会变暗；放置荧石或蜡烛可以照亮黑暗。蜡烛火光会随风摇曳。',
     modeSurvival: '生存', modeCreative: '创造',
     toastCreative: '创造模式：按 E 打开物品库 · 双击空格飞行 · 即点即破', toastSurvival: '生存模式：限时挖掘，物品需采集',
     toastFlyOn: '飞行：开（Shift 向前加速 / 空格上升 / Shift+空格快速上升 / Ctrl 下降）', toastFlyOff: '飞行：关', toastFlyLand: '飞行：关（落地）',
+    toastFastFlyOn: '极速飞行：开（5× 加速飞行速度）', toastFastFlyOff: '极速飞行：关',
     toastShiftSprint: '疾跑模式：按住 Shift 加速', toastShiftSlow: '减速模式：按住 Shift 潜行（防坠落）',
     toastInv: '生存模式没有物品库 —— 按 V 切换创造模式', toastSoundOn: '音效：开', toastSoundOff: '音效：关',
     toastHint: '提示：按 V 切换创造模式（物品库 / 飞行）',
@@ -213,9 +222,9 @@ const I18N = {
     wSunny: '天气转晴', wCloudy: '多云', wFog: '起雾了', wHeavyFog: '大雾弥漫', wOvercast: '天色阴沉', wRain: '下雨了', wThunder: '雷暴来袭', wSnow: '下雪了',
     dbgMode: '模式', dbgTime: '时间', dbgLook: '指向', dbgChunks: '区块', dbgMeshed: '已渲染', dbgCached: '已缓存',
     mSurv: '生存', mCreat: '创造', flyTag: '飞行', tOpen: '开',
-    tMine: '攻击', tUse: '使用', tJump: '跳跃', tSneak: '潜行', tSprint: '疾跑',
+    tMine: '攻击', tUse: '使用', tJump: '跳跃', tSneak: '潜行', tSprint: '疾跑', tFast: '⚡极速', tFastD: '极速飞行（5× 加速飞行速度）',
     tInventory: '背包', tPause: '暂停', tClose: '返回游戏',
-    touchMenuHint: '左侧摇杆移动 · 右侧滑动视角 · 满推摇杆疾跑 · 双击跳跃飞行',
+    touchMenuHint: '左侧摇杆移动 · 右侧滑动视角 · 满推摇杆疾跑 · 双击跳跃飞行 · ⚡ 极速按钮超高速飞行',
     thMove: '左侧摇杆', thMoveD: '按方向移动；向前推到底自动疾跑',
     thLook: '滑动右侧画面', thLookD: '转动视角并用中央准星瞄准',
     thAction: '攻击 / 使用', thActionD: '按住攻击挖掘；使用可放置、开箱或拉弓',
@@ -231,7 +240,7 @@ const I18N = {
   en: {
     play: 'Play', continueGame: 'Resume', settings: 'Settings', help: 'Help', back: 'Back',
     menuSub: '— A procedurally generated plains world, yours to reshape —',
-    menuHint: 'V survival/creative · Shift sprint · double-Space fly · F5 view · M sound',
+    menuHint: 'V survival/creative · Shift sprint · double-Space fly · X fast flight (while flying) · F5 view · M sound',
     settingsTitle: 'Settings', helpTitle: 'Help',
     setRes: 'Resolution', setSens: 'Sensitivity', setFov: 'FOV', setBob: 'View Bobbing', setVol: 'Volume', setLang: '语言 Language', setRdL: '视距 Render Distance', setSmaa: 'Clarity boost (SMAA)',
     setRm: 'Reduced Motion', setTsens: 'Touch Look Sensitivity',
@@ -307,12 +316,14 @@ const I18N = {
     hMine: 'Hold Left Click', hMineD: 'Mine block (instant in creative)', hAtk: 'Left click (on animal)', hAtkD: 'Attack (animals flee)',
     hPlace: 'Right Click', hPlaceD: 'Place block / eat apple when held', hEat: '', hEatD: '',
     hE: 'E', hED: 'Item library (creative)', hV: 'V', hVD: 'Toggle survival / creative',
+    hX: 'X', hXD: 'Toggle fast flight in creative flight (5× boosted flight speed)',
     hNum: '1–9 / Scroll', hNumD: 'Hotbar slot', hM: 'M', hMD: 'Toggle sound',
     hF5: 'F5', hF5D: 'Cycle three view modes', hMap: 'Tab / G', hMapD: 'Toggle the map', hSurv: 'Survival', hSurvD: 'Health / hunger / air: falls & drowning hurt',
     helpTip: 'Lighting: sunlight floods the surface; caves and tunnels get dark. Glowstone and candles light up the dark. Candle flames flicker in the wind.',
     modeSurvival: 'Survival', modeCreative: 'Creative',
     toastCreative: 'Creative: E for inventory · double-Space to fly · instant mining', toastSurvival: 'Survival: timed mining, collect your blocks',
     toastFlyOn: 'Flying: ON (Shift sprint / Space up / Shift+Space boost / Ctrl down)', toastFlyOff: 'Flying: OFF', toastFlyLand: 'Flying: OFF (landed)',
+    toastFastFlyOn: 'Fast flight: ON (5× boosted flight speed)', toastFastFlyOff: 'Fast flight: OFF',
     toastShiftSprint: 'Sprint mode: hold Shift to speed up', toastShiftSlow: 'Slow mode: hold Shift to sneak (edge-safe)',
     toastInv: 'No inventory in survival — press V for creative', toastSoundOn: 'Sound: ON', toastSoundOff: 'Sound: OFF',
     toastHint: 'Tip: press V to toggle creative mode (inventory / flying)',
@@ -320,9 +331,9 @@ const I18N = {
     wSunny: 'Clearing up', wCloudy: 'Cloudy', wFog: 'Fog rolling in', wHeavyFog: 'Dense fog', wOvercast: 'Overcast', wRain: 'Raining', wThunder: 'Thunderstorm', wSnow: 'Snowing',
     dbgMode: 'Mode', dbgTime: 'Time', dbgLook: 'Looking at', dbgChunks: 'Chunks', dbgMeshed: 'meshed', dbgCached: 'cached',
     mSurv: 'Survival', mCreat: 'Creative', flyTag: 'flying', tOpen: 'Open',
-    tMine: 'Attack', tUse: 'Use', tJump: 'Jump', tSneak: 'Sneak', tSprint: 'Sprint',
+    tMine: 'Attack', tUse: 'Use', tJump: 'Jump', tSneak: 'Sneak', tSprint: 'Sprint', tFast: '⚡Fast', tFastD: 'Fast flight (5× boosted flight speed)',
     tInventory: 'Inventory', tPause: 'Pause', tClose: 'Back to game',
-    touchMenuHint: 'Left joystick to move · swipe right side to look · full push to sprint · double-jump to fly',
+    touchMenuHint: 'Left joystick to move · swipe right side to look · full push to sprint · double-jump to fly · ⚡ Fast button for super-speed flight',
     thMove: 'Left joystick', thMoveD: 'Move in any direction; push fully forward to sprint',
     thLook: 'Swipe the right side', thLookD: 'Look around and aim with the center crosshair',
     thAction: 'Attack / Use', thActionD: 'Hold Attack to mine; Use places, opens, or draws a bow',
@@ -398,7 +409,8 @@ export function _setRestT(v: number) { restT = Math.max(0, v); }
 export function _setDead(v: boolean) { dead = v; }
 export function _setDrownT(v: number) { drownT = v; }
 export function _setFallDist(v: number) { fallDist = v; }
-export function _setFlying(v: boolean) { flying = v; }
+export function _setFlying(v: boolean) { flying = v; if (!v) _setFastFlight(false); }
+export function _setFastFlight(v: boolean) { fastFlight = v; }
 export function _setFovBase(v: number) { fovBase = v; }
 export function _setFpFallback(v: boolean) { fpFallback = v; }
 export function _setHinted(v: boolean) { hinted = v; }

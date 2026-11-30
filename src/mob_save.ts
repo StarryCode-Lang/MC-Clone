@@ -7,7 +7,7 @@ import { deserializeEntities, serializeEntities, serializeSlots, deserializeSlot
 import type { ItemStack } from './types';
 import { player } from './player';
 import { BABY_GROW_SECONDS, BABY_SCALE, sheepColorIndex } from './mobrules';
-import { mobs, spawnMobAt, disposeMob, leashKnots, knotKeyOf, type Mob } from './entities';
+import { mobs, spawnMobAt, disposeMob, leashKnots, knotKeyOf, resetStationClaims, type Mob } from './entities';
 import { applyCollarColor, applyShearedLook, applyHelmet, applyWolfVariant, applyHorseArmor, applyLlamaCarpet, applyW9Variant, applyWolfArmor } from './mob_models';
 import { woolColorIndexOfBlock, woolBlockOfColorIndex, IT_WOLF_ARMOR } from './blocks';
 import { llamaChestSlots } from './mobrules';
@@ -120,6 +120,7 @@ export function restoreMobs(arr: unknown) {
   // copy of every mob.  Mob geometry/materials are private to each instance.
   for (const m of mobs) disposeMob(m);
   mobs.length = 0;
+  resetStationClaims(); // 旧会话的工作站登记随实体一并废弃，避免悬挂引用与过期坐标占用
   // Day9：长度 10（+color）由 entities 自行解析，其余形状原样交回 savedata（旧档 6/7/8/9 语义不动）。
   // flags 位与 savedata.deserializeEntities 一致：bit0 = sheared、bit1 = baby；
   // D68–73 扩位：bit2 = tame、bit3 = sitting、bit4 = leashed。长度 13 追加拴绳桩坐标（3 个整数）。

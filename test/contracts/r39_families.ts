@@ -24,17 +24,14 @@
  * 运行方式说明（同 r65_r66 / r73_r74 模式）：1 次 rolldown 打包出全族入口；
  * 多分片输出（主入口 + 共享 chunk）必须一并落盘；`.wasm?url` 为 Vite 专有后缀，预置拦截桩。
  */
-import { bundleContract, TMP_DIR, BANNER_FANTASY_DOC } from '../contracts_harness.ts';
+import { bundleContract, BANNER_FANTASY_DOC, wasmUrlStubPlugin } from '../contracts_harness.ts';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-
-const tmpDir = TMP_DIR;
 
 /* —— 挂接钩子：模拟主线程 wonder_r39_families.ts 的批 3/批 2 spread（ESM 先于 blocks.ts 求值）。
- * 记录 spread 前后差值（聚合器可能已含其他族，故用增量而非绝对长度断言）—— */
-const worldHookPath = path.join(tmpDir, 'r39_families_world_hook.ts');
-writeFileSync(worldHookPath, `
+ * 记录 spread 前后差值（聚合器可能已含其他族，故用增量而非绝对长度断言）—— 钩子模块经
+ * bundleContract 的 extraFiles 落同一临时目录，相对深度与原手写入口一致。 */
+const HOOK_FILES: Record<string, string> = {
+  'r39_families_world_hook.ts': `
 import * as W from '../../src/wonder_r39_fam_world';
 import * as F from '../../src/wonder_r39_families';
 const before = { b: F.FAMILY_BLOCKS.length, j: F.FAMILY_TILE_JOBS.length, r: F.FAMILY_RECIPES.length, s: F.FAMILY_SOLID_IDS.length };
@@ -46,10 +43,8 @@ F.FAMILY_SOLID_IDS.push(...W.WORLD_FAMILY_SOLID);
   b: F.FAMILY_BLOCKS.length - before.b, j: F.FAMILY_TILE_JOBS.length - before.j,
   r: F.FAMILY_RECIPES.length - before.r, s: F.FAMILY_SOLID_IDS.length - before.s,
 };
-`);
-
-const itemsHookPath = path.join(tmpDir, 'r39_families_items_hook.ts');
-writeFileSync(itemsHookPath, `
+`,
+  'r39_families_items_hook.ts': `
 import * as I from '../../src/wonder_r39_fam_items';
 import * as F from '../../src/wonder_r39_families';
 const before = { i: F.FAMILY_ITEMS.length, r: F.FAMILY_RECIPES.length };
@@ -58,21 +53,10 @@ F.FAMILY_RECIPES.push(...I.ITEMS_FAMILY_RECIPES);
 (globalThis as any).__R39E_DELTA = {
   i: F.FAMILY_ITEMS.length - before.i, r: F.FAMILY_RECIPES.length - before.r,
 };
-`);
-
-/* —— 虚拟打包入口：钩子 → blocks（注册时聚合器已含世界族/物品族）→ 族模块与对照表 —— */
-
-
-/* —— `.wasm?url` 拦截（Vite 专有后缀，裸 rolldown 不认；本族图内未触达，防御性保留）—— */const wasmUrlStub = {
-  name: 'r39-families-wasm-url-stub',
-  resolveId(source: string) {
-    return /\.wasm\?url$/.test(source) ? 'stub:wasm-url' : null;
-  },
-  load(id: string) {
-    return id === 'stub:wasm-url' ? "export default 'mcvoxel.wasm';" : null;
-  },
+`,
 };
 
+/* —— 虚拟打包入口：钩子 → blocks（注册时聚合器已含世界族/物品族）→ 族模块与对照表 —— */
 const M = await bundleContract('r39_families', {
   entrySource: `
 import './r39_families_world_hook';
@@ -94,12 +78,12 @@ export { B, T, G, ST, W, I, Q, C, F, ENCHANTS, ACHIEVEMENTS };
 `,
   banner: BANNER_FANTASY_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [wasmUrlStub as never],
+  extraFiles: HOOK_FILES,
+  plugins: [wasmUrlStubPlugin('r39-families') as never],
 }) as Record<string, any>;
 
 const DELTA_D = (globalThis as { __R39D_DELTA?: { b: number; j: number; r: number; s: number } }).__R39D_DELTA;
 const DELTA_E = (globalThis as { __R39E_DELTA?: { i: number; r: number } }).__R39E_DELTA;
-try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
 
 /* ==================== R39 总验收 manifest ==================== */
 function runR39Manifest(M: any): number {

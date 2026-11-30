@@ -529,6 +529,10 @@ function buildHorizonTile(t: HorizonGroup) {
     const ccx = t.hx * HZ_CELL + ((ix * step) >> 4), ccz = t.hz * HZ_CELL + ((iz * step) >> 4);
     if (deps.chunkHasRenderedCoverage(ccx, ccz)) cov[ix + iz * NP] = 1;
   }
+  // 邻居高度读取：瓦片边缘（ix/iz = N-1）的右/下邻列越出 gh 数组边界。
+  // 越界列按「高于本列」处理 → 水面条件不成立、侧壁不生成，避免 undefined 比较带来的误判与幻影墙。
+  const hAt = (ix: number, iz: number): number =>
+    (ix >= 0 && ix < NP && iz >= 0 && iz < NP) ? gh[ix + iz * NP] : Infinity;
   const pos: number[] = [], shade: number[] = [], skyl: number[] = [], blockl: number[] = [], uv: number[] = [], ind: number[] = [];
   const wpos: number[] = [], wshade: number[] = [], wskyl: number[] = [], wblockl: number[] = [], wuv: number[] = [], wind: number[] = [];
   const buf = { pos, shade, skyl, blockl, uv, ind };
@@ -540,7 +544,7 @@ function buildHorizonTile(t: HorizonGroup) {
     const lxg = wx - originX, lzg = wz - originZ;
     if (!cov[i]) {
       // 水面（未被剪影抬升的纯地形水域）：比真实水面低 0.375，真实网格覆盖后不闪面
-      if (top < SEA && top === base[i] && gh[i + 1] < SEA && gh[i + NP] < SEA && gh[i + NP + 1] < SEA) {
+      if (top < SEA && top === base[i] && hAt(ix + 1, iz) < SEA && hAt(ix, iz + 1) < SEA && hAt(ix + 1, iz + 1) < SEA) {
         const [u0, v0, u1, v1] = tileUV(8);
         const vi = wpos.length / 3;
         wpos.push(lxg, SEA + 0.5, lzg, lxg + step, SEA + 0.5, lzg, lxg + step, SEA + 0.5, lzg + step, lxg, SEA + 0.5, lzg + step);
@@ -561,10 +565,11 @@ function buildHorizonTile(t: HorizonGroup) {
     // 侧壁：纯解析采样两侧高度一致，可跨全高差（山崖 / 巨构立面完整呈现）。
     // 只要本列或邻列任一侧仍由地平线层渲染就画墙——真实网格接管一侧时接缝依然闭合。
     for (const [dx, dz] of [[1, 0], [0, 1]]) {
-      const ni = (ix + dx) + (iz + dz) * NP;
-      const nTop = gh[ni];
+      const nix = ix + dx, niz = iz + dz;
+      const nTop = hAt(nix, niz);
       if (nTop >= top) continue;
-      if (cov[i] && cov[ni]) continue; // 两列都是真实网格：边界由真实网格负责
+      const ni = nix + niz * NP;
+      if (ni >= 0 && ni < NP * NP && cov[i] && cov[ni]) continue; // 两列都是真实网格：边界由真实网格负责
       const B = BLOCKS[t2] || BLOCKS[GRASS];
       const jit = 0.94 + hash2(wx * 3, wz * 7, SEED) * 0.06;
       const [su0, sv0, su1, sv1] = tileUV(B.tiles[0]);
@@ -582,6 +587,8 @@ function buildHorizonTile(t: HorizonGroup) {
   }
   // 悬浮巨构远景壳：逐采样单元裁切。一个真实区块就绪时只接管自己的 16×16 区域，
   // 不再以中心区块为开关，也不会让不可碰撞的远景壳覆盖玩家附近的真实网格。
+  // 玩家区块坐标在整次瓦片构建内不变，提到采样循环外，避免每个采样格重复取整。
+  const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
   for (const ft of HZ_FLOAT) {
     const r0x = Math.floor((originX - ft.ext) / ft.g), r1x = Math.floor((originX + 256 + ft.ext) / ft.g);
     const r0z = Math.floor((originZ - ft.ext) / ft.g), r1z = Math.floor((originZ + 256 + ft.ext) / ft.g);
@@ -589,7 +596,6 @@ function buildHorizonTile(t: HorizonGroup) {
       const c = ft.fn(rx, rz);
       if (!c || Math.hypot(c.x - SPAWN.x, c.z - SPAWN.z) <= 220) continue;
       for (let z = originZ; z < originZ + 256; z += step) for (let x = originX; x < originX + 256; x += step) {
-        const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
         const ccx = x >> 4, ccz = z >> 4;
         // coreRadius 内的区块由同步优先队列保证真实网格完整；这里绝不允许无碰撞替身进入。
         if (Math.max(Math.abs(ccx - pcx), Math.abs(ccz - pcz)) <= coreRadius || deps.chunkHasRenderedCoverage(ccx, ccz)) continue;

@@ -906,9 +906,6 @@ ITEM_MAPS.clock = [
   '............',
   '............',
 ];
-// D126 烟花层级复用烟花轮廓（golden 色示飞行时长更长）
-ITEM_MAPS.firework2 = ITEM_MAPS.firework;
-ITEM_MAPS.firework3 = ITEM_MAPS.firework;
 // 染料：共用小堆轮廓（14 种配色由 ITEM_TONES 提供；白=骨粉、蓝=青金石合成）
 ITEM_MAPS.dye = [
   '............',
@@ -990,6 +987,9 @@ ITEM_MAPS.firework = [
   '....XX......',
   '............',
 ];
+// D126 烟花层级复用烟花轮廓（golden 色示飞行时长更长）
+ITEM_MAPS.firework2 = ITEM_MAPS.firework;
+ITEM_MAPS.firework3 = ITEM_MAPS.firework;
 ITEM_MAPS.redstone = ITEM_MAPS.glowDust;
 ITEM_MAPS.gunpowder = ITEM_MAPS.glowDust;
 ITEM_MAPS.disc = ITEM_MAPS.gem;

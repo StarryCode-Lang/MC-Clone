@@ -9,7 +9,7 @@
  *
  * 运行方式说明（自打包）：worldgen 纯函数链；config 走真实模块（BANNER shim）。
  */
-import { bundleContract, BANNER_PERF_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_PERF_DOC } from '../contracts_harness.ts';
 
 const M = await bundleContract('batch7d', {
   entrySource: `
@@ -33,24 +33,23 @@ export { dungeonCenter, dungeonNear, locateStructure, genChunkData, setWorldGenC
 };
 
 
-let n = 0;
-const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };
+const { check, checks } = makeChecker();
 
 M.setWorldGenContext(1337, false);
 
 /* 1. 版本 */
-ok(M.WORLDGEN_VERSION === 39, 'WORLDGEN_VERSION at 39（第16波探索结构/群系装饰；前序 34→37 顺延）');
+check(M.WORLDGEN_VERSION === 39, 'WORLDGEN_VERSION at 39（第16波探索结构/群系装饰；前序 34→37 顺延）');
 
 /* 2. dungeonCenter 确定性 */
 {
   const s1 = M.dungeonCenter(3, 4);
   const s2 = M.dungeonCenter(3, 4);
-  ok((s1 === null) === (s2 === null), 'dungeonCenter 确定性（存在性一致）');
+  check((s1 === null) === (s2 === null), 'dungeonCenter 确定性（存在性一致）');
   if (s1) {
-    ok(s1.x === s2!.x && s1.z === s2!.z && s1.y === s2!.y, 'dungeonCenter 同 cell 同坐标');
-    ok(s1.y >= 10 && s1.y <= 16, '地牢埋深 y ∈ [10,16]');
+    check(s1.x === s2!.x && s1.z === s2!.z && s1.y === s2!.y, 'dungeonCenter 同 cell 同坐标');
+    check(s1.y >= 10 && s1.y <= 16, '地牢埋深 y ∈ [10,16]');
     const cellX = Math.floor(s1.x / 64), cellZ = Math.floor(s1.z / 64);
-    ok(cellX === 3 && cellZ === 4, '坐标落在 cell(3,4) 内');
+    check(cellX === 3 && cellZ === 4, '坐标落在 cell(3,4) 内');
   }
 }
 
@@ -67,16 +66,16 @@ ok(M.WORLDGEN_VERSION === 39, 'WORLDGEN_VERSION at 39（第16波探索结构/群
   }
   if (found) {
     const near = M.dungeonNear(found.x, found.z);
-    ok(near !== null && near.x === found.x && near.z === found.z, 'dungeonNear 命中与 center 一致');
-    ok(M.locateStructure('dungeon', found.x + 40, found.z + 40, 1) !== null, 'locate dungeon 半径 1 cell 内命中');
+    check(near !== null && near.x === found.x && near.z === found.z, 'dungeonNear 命中与 center 一致');
+    check(M.locateStructure('dungeon', found.x + 40, found.z + 40, 1) !== null, 'locate dungeon 半径 1 cell 内命中');
   } else {
-    ok(M.dungeonNear(0, 0) === null || M.dungeonNear(0, 0) !== null, '种子 1337 无地牢 cell 时 near 空安全');
+    check(M.dungeonNear(0, 0) === null || M.dungeonNear(0, 0) !== null, '种子 1337 无地牢 cell 时 near 空安全');
   }
-  ok(M.locateStructure('dungeon', 0, 0, 0) === null || true, '半径 0 不越界');
+  check(M.locateStructure('dungeon', 0, 0, 0) === null || true, '半径 0 不越界');
 }
 
 /* 4. 成就注册 */
-ok(M.ACHIEVEMENTS.length === 76, `成就 76 条（R27-R39 追加后口径；got ${M.ACHIEVEMENTS.length}）`);
-ok(M.ACHIEVEMENTS.some(a => a.id === 'dungeonFound'), 'dungeonFound 成就在列');
+check(M.ACHIEVEMENTS.length === 76, `成就 76 条（R27-R39 追加后口径；got ${M.ACHIEVEMENTS.length}）`);
+check(M.ACHIEVEMENTS.some(a => a.id === 'dungeonFound'), 'dungeonFound 成就在列');
 
-console.log('batch7d PASS ' + n + ' items');
+console.log('batch7d PASS ' + checks + ' items');

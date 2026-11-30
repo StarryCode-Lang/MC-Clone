@@ -12,9 +12,9 @@
  *   （数量 3 / 耐久 −1 / 未满不动），成本远低于构造完整 interaction 运行时。
  */
 import { bundleContract, makeChecker, BANNER_HTML_BODY_DOC } from '../contracts_harness.ts';
-import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 

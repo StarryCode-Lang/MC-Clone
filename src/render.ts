@@ -44,8 +44,8 @@ renderer.setPixelRatio(Math.min(3, effRes()));
 renderer.setSize(innerWidth, innerHeight);
 if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
 const rendererCaps = (renderer as unknown as { capabilities?: { getMaxAnisotropy?: () => number } }).capabilities;
-const _maxAniso = rendererCaps?.getMaxAnisotropy?.() ?? 8;
-atlasTex.anisotropy = Math.min(16, _maxAniso);
+const _maxAniso = rendererCaps?.getMaxAnisotropy?.();
+atlasTex.anisotropy = Math.max(1, Math.min(16, _maxAniso || 8));
 atlasTex.needsUpdate = true;
 applySettings();
 export const scene = new THREE.Scene();
@@ -76,13 +76,22 @@ export function ensureSmaa() {
     const pp = new RenderPipeline(renderer);
     const scenePass = tsl.pass(scene, camera);
     pp.outputNode = smaaMod.smaa(scenePass.getTextureNode());
-    postProcessing.pp = pp;
+    // 异步加载期间 SMAA 可能已被关闭（自适应判定 / 设置项）：失活则就地回收，不挂到状态上。
+    if (smaaEnabled) postProcessing.pp = pp; else pp.dispose?.();
   }).then((result) => {
-    if (result !== 'failed') return;
-    // A post-process module is optional; keep the base renderer usable and
-    // allow a later settings change to retry the import.
-    smaaEnabled = false;
-    console.warn('[renderer] SMAA disabled after load failure:', postProcessing.error);
+    if (result === 'failed') {
+      // A post-process module is optional; keep the base renderer usable and
+      // allow a later settings change to retry the import.
+      smaaEnabled = false;
+      console.warn('[renderer] SMAA disabled after load failure:', postProcessing.error);
+      return;
+    }
+    // 在途加载完成但期间已被关闭：回收残留管线并复位 ready 标志，避免对象泄漏与状态不一致。
+    if (!smaaEnabled) {
+      postProcessing.pp?.dispose?.();
+      postProcessing.pp = undefined;
+      postProcessing.ready = false;
+    }
   });
 }
 ensureSmaa();

@@ -28,7 +28,11 @@ export function transferStack(source: Array<ItemStack | null>, sourceIndex: numb
   if (stack.count > 0) {
     const empty = target.indexOf(null);
     if (empty >= 0) {
-      target[empty] = { type: stack.type, count: stack.count, dur: stack.dur, tint: stack.tint }; // R86 染色皮革转移保留 tint
+      // 空槽整堆转移：保留附魔/改名/累积惩罚/弩装填等物品实例字段（浅克隆，与 craftStacksAtomic 同款）；
+      // ench 数组单独切片，避免源槽与目标槽共享可变引用。
+      const clone: ItemStack = { ...stack, count: stack.count };
+      if (clone.ench) clone.ench = clone.ench.slice();
+      target[empty] = clone;
       stack.count = 0;
     }
   }

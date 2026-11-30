@@ -25,7 +25,6 @@
  * mobrules/blocks/crafting(matchRecipe)/savedata/experience/enchants/worldgen/pathfind/orbs 全走真实代码。
  */
 import { bundleContract, makeChecker, BANNER_HTML_DOC, SHARED_STUBS } from '../contracts_harness.ts';
-import path from 'node:path';
 
 /* —— 虚拟打包入口：只聚合被测符号（无顶层逻辑）—— */
 

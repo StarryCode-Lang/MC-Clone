@@ -84,9 +84,11 @@ function probe(exe, timeout = 12000) {
     const profile = path.join(os.tmpdir(), `mc-probe-${process.pid}-${Math.random().toString(36).slice(2)}`);
     let done = false;
     let child;
+    let timer;
     const finish = (ok) => {
       if (done) return;
       done = true;
+      if (timer) clearTimeout(timer);
       try { child?.kill(); } catch { /* 忽略 */ }
       try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* 忽略 */ }
       resolve(ok);
@@ -101,7 +103,7 @@ function probe(exe, timeout = 12000) {
     child.stdout?.on('data', (d) => { out += d; });
     child.on('error', () => finish(false));
     child.on('exit', (code) => finish(code === 0 && /<html/i.test(out)));
-    setTimeout(() => finish(false), timeout);
+    timer = setTimeout(() => finish(false), timeout);
   });
 }
 

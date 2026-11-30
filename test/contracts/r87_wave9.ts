@@ -18,85 +18,26 @@
  * 运行方式（自打包，同 r86）：Bundle A = 纯数据模块（blocks/mobrules/wonder/brew）无桩直跑；
  * Bundle B = crafting（UI 依赖桩）；Bundle E = entities/mob_save（渲染/UI 桩）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { bundleContract, makeChecker, BANNER_HTML_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0, innerHTML: '' });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, body: fakeEl(), pointerLockElement: null };
-globalThis.performance = globalThis.performance || { now: () => 0 };
-`;
-
-const entryA = path.join(tmpDir, 'r87_wave9_a_entry.ts');
-writeFileSync(entryA, `
-import * as B from '../../src/blocks';
-import * as M from '../../src/mobrules';
-import * as W from '../../src/wonder_r87_wave9';
-import * as BR from '../../src/brew_rules';
-export { B, M, W, BR };
-`);
-
-const entryB = path.join(tmpDir, 'r87_wave9_b_entry.ts');
-writeFileSync(entryB, `
-import * as B from '../../src/blocks';
-import { RECIPES, matchRecipe } from '../../src/crafting';
-export { B, RECIPES, matchRecipe };
-`);
-
-const STUB_SOURCE: Record<string, string> = {
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  player: 'export const keys = {};',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  audio: 'export function sndClick() {}',
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
-};
-const uiStubs = {
-  name: 'r87-wave9-ui-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.split(String.fromCharCode(92)).join('/').includes('/src/crafting')) return null;
-    const m = /^\.\/(inventory|creative|player|input|audio|armor)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) { return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null; },
+/* Bundle B 桩：crafting UI 依赖（importer 限定 /src/crafting）。 */
+const B_STUBS: Record<string, string> = {
+  inventory: SHARED_STUBS.inventory,
+  creative: SHARED_STUBS.creative,
+  player: SHARED_STUBS.player_keys,
+  input: SHARED_STUBS.input,
+  audio: SHARED_STUBS.audio_click,
+  armor: SHARED_STUBS.armor,
 };
 
-const { rolldown } = await import('rolldown');
-const builtA = await rolldown({ input: { r87_a: entryA }, platform: 'node', transform: { typescript: { onlyRemoveTypeImports: true } } });
-const genA = await builtA.generate({ format: 'esm', banner: BANNER });
-await builtA.close();
-const pathA = path.join(tmpDir, 'r87_wave9_a.mjs');
-writeFileSync(pathA, genA.output[0].code);
-
-const builtB = await rolldown({ input: { r87_b: entryB }, platform: 'node', plugins: [uiStubs as never], transform: { typescript: { onlyRemoveTypeImports: true } } });
-const genB = await builtB.generate({ format: 'esm', banner: BANNER });
-await builtB.close();
-const pathB = path.join(tmpDir, 'r87_wave9_b.mjs');
-writeFileSync(pathB, genB.output[0].code);
-
-const A = await import(pathToFileURL(pathA).href);
-const C = await import(pathToFileURL(pathB).href);
-const B = A.B, M = A.M, W = A.W, BR = A.BR;
-
-/* —— Bundle E：实体行为（entities/mob_models/mob_save 真实；桩集同 r86）—— */
-const ENT_STUB_SOURCE: Record<string, string> = {
-  render: 'export const scene = { add() {}, remove() {} };\n' +
-    'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
+/* Bundle E 桩：实体行为重依赖（relpath 直引映射；player/world/audio 为项目专属变体，保留本地桩）。 */
+const E_STUBS: Record<string, string> = {
+  render: SHARED_STUBS.render_cam,
   player: 'const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } }, health: 20, headInWater: false, inWater: false };\n' +
     'export const keys = {};\nexport function isSolid() { return false; }\nexport function drainFood() {}\nexport function addExhaustion() {}\nexport function blockTopHeight() { return 0; }\nexport { player };',
   world: 'const store = new Map();\n' +
@@ -104,34 +45,41 @@ const ENT_STUB_SOURCE: Record<string, string> = {
     'export function getBlock(x, y, z) { return store.get(keyOf(x, y, z)) ?? 0; }\n' +
     'export function setBlock(x, y, z, v) { if (v === 0) store.delete(keyOf(x, y, z)); else store.set(keyOf(x, y, z), v); }\n' +
     'export const chunks = new Map();',
-  fx: 'export function spawnParticles() {} export function burst() {} export function emitSmoke() {}\n' +
-    'export function spawnArrow() {} export function spawnProj() {}\n' +
-    'export function spawnDrop() {}',
+  fx: SHARED_STUBS.fx_particles,
   audio: 'export function playTone() {} export function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {} export function sndClick() {} export function playNoise() {}',
-  weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
-  lighting: 'export function getLightRaw() { return 0; }',
-  interaction: 'export function camDir() { return { x: 0, y: 0, z: -1 }; }',
-  survival: 'export function damage() {}',
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
+  weather: SHARED_STUBS.weather_arr,
+  lighting: SHARED_STUBS.lighting,
+  interaction: SHARED_STUBS.interaction_back,
+  survival: SHARED_STUBS.survival_damage,
+  inventory: SHARED_STUBS.inventory,
+  creative: SHARED_STUBS.creative,
+  input: SHARED_STUBS.input,
+  armor: SHARED_STUBS.armor,
 };
-const stubPlugin = {
-  name: 'r87-wave9-entity-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer) return null;
-    const m = /^(?:\.\.?\/)+(?:src\/)?([a-z_]+)$/.exec(source);
-    return m && ENT_STUB_SOURCE[m[1]] !== undefined ? 'stub:' + m[1] : null;
-  },
-  load(id: string) { return id.startsWith('stub:') ? ENT_STUB_SOURCE[id.slice(5)] : null; },
-};
-const entryE = path.join(tmpDir, 'r87_wave9_e_entry.ts');
-writeFileSync(entryE, `
+
+const A = await bundleContract('r87_wave9_a', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import * as M from '../../src/mobrules';
+import * as W from '../../src/wonder_r87_wave9';
+import * as BR from '../../src/brew_rules';
+export { B, M, W, BR };
+`,
+  banner: BANNER_HTML_BODY_PERF_DOC, inputName: 'r87_a', entryFile: 'r87_wave9_a_entry',
+  transform: { typescript: { onlyRemoveTypeImports: true } },
+});
+const C = await bundleContract('r87_wave9_b', {
+  entrySource: `
+import * as B from '../../src/blocks';
+import { RECIPES, matchRecipe } from '../../src/crafting';
+export { B, RECIPES, matchRecipe };
+`,
+  banner: BANNER_HTML_BODY_PERF_DOC, inputName: 'r87_b', entryFile: 'r87_wave9_b_entry',
+  transform: { typescript: { onlyRemoveTypeImports: true } },
+  stub: { sources: B_STUBS, match: /\/src\/crafting(\.ts)?$/, mode: 'importer' },
+});
+const E = await bundleContract('r87_wave9_e', {
+  entrySource: `
 import * as B from '../../src/blocks';
 import {
   mobs, spawnMobAt, damageMob, equipWolfArmor, repairWolfArmor, removeWolfArmor, updateMobs,
@@ -139,16 +87,14 @@ import {
 import { serializeMobs, restoreMobs } from '../../src/mob_save';
 export { B, mobs, spawnMobAt, damageMob, equipWolfArmor, repairWolfArmor, removeWolfArmor, updateMobs,
   serializeMobs, restoreMobs };
-`);
-const builtE = await rolldown({ input: { r87_e: entryE }, platform: 'node', plugins: [stubPlugin as never], transform: { typescript: { onlyRemoveTypeImports: true } } });
-const genE = await builtE.generate({ format: 'esm', banner: BANNER });
-await builtE.close();
-const pathE = path.join(tmpDir, 'r87_wave9_e.mjs');
-writeFileSync(pathE, genE.output[0].code);
-const E = await import(pathToFileURL(pathE).href);
+`,
+  banner: BANNER_HTML_BODY_PERF_DOC, inputName: 'r87_e', entryFile: 'r87_wave9_e_entry',
+  transform: { typescript: { onlyRemoveTypeImports: true } },
+  stub: { sources: E_STUBS, mode: 'relpath' },
+});
+const B = A.B, M = A.M, W = A.W, BR = A.BR;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 const src = (f: string) => readFileSync(path.join(root, 'src', f), 'utf8');
 
 /* ==================== 1. 物品注册（1443-1468 + 滞留 1533-1535） ==================== */

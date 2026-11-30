@@ -243,5 +243,3 @@ hz.rebuild(1000);
 check(hzBuilds > afterUrgent, 'horizon: 去抖窗口过后内部 focus 标脏重建（仅延迟，不丢失）');
 
 console.log(`lod_urgent: ${checks} checks OK (farBuilds=${farBuilds}, hzBuilds=${hzBuilds})`);
-
-try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* Windows 上刚 import 的 mjs 偶发 EPERM，tmp 在 gitignore 内 */ }

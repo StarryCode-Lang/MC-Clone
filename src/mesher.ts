@@ -663,7 +663,13 @@ const _pendTmp = new Int32Array(PENDING_STRIDE);
 /** 计数排序的距离桶游标（按 RD 尺寸惰性扩容，跨帧复用）。 */
 let bucketStart = new Int32Array(1024);
 function refreshPending(pcx: number, pcz: number): Int32Array {
-  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  // 前视方向：高速移动时按实际速度矢量（含侧滑/转向），静止/低速时按视线朝向。
+  // 严格距离环优先的排序不变；朝向权重只在同 d2 环内打破平局，不在环间跨级（避免脚下留洞）。
+  const vx = player.vel.x, vz = player.vel.z;
+  const vmag = Math.hypot(vx, vz);
+  let fx: number, fz: number;
+  if (vmag > 0.5) { fx = vx / vmag; fz = vz / vmag; }
+  else { fx = -Math.sin(player.yaw); fz = -Math.cos(player.yaw); }
   // —— 计数排序（按距离环 d2）+ 桶内按朝向权重插入排序 ——
   // 原实现用比较排序：RD=48 时约 9400 条 → 12 万次比较 ≈ 2-5ms，
   // 而队列在每次跨区块时重建 → 每秒 1~3 次的周期性卡顿尖峰。
@@ -1010,9 +1016,9 @@ export function updateChunks(budgetMs: number, maxN: number) {
         if (!sReady) {
           buildChunkMesh(cc); // 无 worker：主线程建网
         } else {
-          // 网格派发 worker；邻域缺失时排队重试；派发后 180 帧仍未建网则同步兜底
+          // 网格派发 worker；邻域缺失时排队重试；派发后 180 帧仍未建网则同步兜底。
+          // 派发帧号由 requestMesh 统一登记（四条派发路径同一记账点），此处只做兜底判定。
           if (!requestMesh(cc, cc.meshVer || 0)) meshQueuePush(key0);
-          else if (cc.meshDispatched === undefined) cc.meshDispatched = frameNo;
           if ((!cc.mesh && !cc.wmesh) && cc.meshDispatched !== undefined && frameNo - cc.meshDispatched > 180) buildChunkMesh(cc);
         }
       } else if (!cc.light && !cc.mesh && !cc.wmesh && sReady) {

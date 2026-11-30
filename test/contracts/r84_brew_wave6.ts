@@ -21,19 +21,16 @@
  * conduit_rules，BANNER 提供 location/localStorage）；Bundle B = effects（player/savedata 桩，
  * 只验瞬时/最大生命纯行为）；静态接线（HUD/命令/死亡钩子）读源码断言。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { bundleContract, makeChecker, BANNER_PERF } from '../contracts_harness.ts';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /* —— Bundle A：纯数据模块 —— */
-const entryA = path.join(tmpDir, 'r84_wave6_a_entry.ts');
-writeFileSync(entryA, `
+const A = await bundleContract('r84_wave6_a', {
+  entrySource: `
 import * as B from '../../src/blocks';
 import {
   BREW_RECIPES, SPLASH_OF, MUNDANE_MATERIALS, BOTTLE_ITEMS,
@@ -57,15 +54,14 @@ export {
   CONDUIT_FRAME_IDS, CONDUIT_FRAME_OFFSETS, CONDUIT_WATER_OFFSETS,
   conduitFrameCount, conduitWaterShellCount, conduitRange, conduitStateAt, conduitBuffAt, conduitFullyPowered,
 };
-`);
+`,
+  banner: BANNER_PERF,
+  inputName: 'r84_wave6_a',
+  entryFile: 'r84_wave6_a_entry',
+  transform: { typescript: { onlyRemoveTypeImports: true } },
+});
 
 /* —— Bundle B：effects（player / savedata 桩）—— */
-const entryB = path.join(tmpDir, 'r84_wave6_b_entry.ts');
-writeFileSync(entryB, `
-import { addEffect, maxHealth, updateEffects, clearEffects, activeEffects, effectRemaining } from '../../src/effects';
-import { player } from '../../src/player';
-export { addEffect, maxHealth, updateEffects, clearEffects, activeEffects, effectRemaining, player };
-`);
 const STUB_SOURCE: Record<string, string> = {
   player: 'export const player = { health: 20, hunger: 10, saturation: 0 };\n' +
     'export function drainFood(n) { player.hunger = Math.max(0, player.hunger - n); }\nexport function addExhaustion() {}',
@@ -73,56 +69,25 @@ const STUB_SOURCE: Record<string, string> = {
     'export function serializeEffects() { return []; }\n' +
     'export function deserializeEffects() { return []; }',
 };
-const effectStubs = {
-  name: 'r84-wave6-effect-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer) return null;
-    const imp = importer.replace(/\\/g, '/');
-    if (!imp.includes('/src/') && !imp.includes('r84_wave6_b_entry')) return null;
-    const m = /(^|\/)(player|savedata)$/.exec(source);
-    if (m) return 'stub:' + m[2];
-    return null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
-};
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-globalThis.performance = globalThis.performance ?? { now: () => Date.now() };
-`;
-
-const { rolldown } = await import('rolldown');
-const builtA = await rolldown({
-  input: { r84_wave6_a: entryA },
-  platform: 'node',
+const E = await bundleContract('r84_wave6_b', {
+  entrySource: `
+import { addEffect, maxHealth, updateEffects, clearEffects, activeEffects, effectRemaining } from '../../src/effects';
+import { player } from '../../src/player';
+export { addEffect, maxHealth, updateEffects, clearEffects, activeEffects, effectRemaining, player };
+`,
+  banner: BANNER_PERF,
+  inputName: 'r84_wave6_b',
+  entryFile: 'r84_wave6_b_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  stub: {
+    sources: STUB_SOURCE,
+    match: /(^|\/)(player|savedata)$/,
+    mode: 'leaf',
+  },
 });
-const genA = await builtA.generate({ format: 'esm', banner: BANNER });
-await builtA.close();
-const pathA = path.join(tmpDir, 'r84_wave6_a.mjs');
-writeFileSync(pathA, genA.output[0].code);
-
-const builtB = await rolldown({
-  input: { r84_wave6_b: entryB },
-  platform: 'node',
-  plugins: [effectStubs],
-  transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const genB = await builtB.generate({ format: 'esm', banner: BANNER });
-await builtB.close();
-const pathB = path.join(tmpDir, 'r84_wave6_b.mjs');
-writeFileSync(pathB, genB.output[0].code);
-
-const A = await import(pathToFileURL(pathA).href);
-const E = await import(pathToFileURL(pathB).href);
 const { B } = A;
 
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 /* ===== 1. 抗火药水 ===== */
 {

@@ -15,14 +15,14 @@
 //   自动回退旧 dump-dom 路径。
 // 安全约定：只 kill 自己 spawn 的子进程（绝不 taskkill 全局 chrome.exe）；
 //   spawn 的程序与参数数组全部为字面量或本机探测到的可执行文件路径，外部输入不参与构造命令行。
-import { spawn, spawnSync, execFile } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveSpawnableBrowser } from './browser_path.mjs';
-import { ensureDistBuilt, claimPort } from './_browser_harness.mjs';
+import { ensureDistBuilt, claimPort, releasePort, killTree } from './_browser_harness.mjs';
 import { REQUIRED_TESTS } from './autotest_manifest.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -166,14 +166,6 @@ function parseTestlog(seg, errtrapText, { requireAll = true } = {}) {
   return { ok: failN === 0, seen: [...seenTests] };
 }
 
-/* ---------- 定向结束自己 spawn 的 Chrome 进程树 ---------- */
-function killTree(child) {
-  try {
-    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-    else child.kill('SIGKILL');
-  } catch { try { child.kill(); } catch { /* 忽略 */ } }
-}
-
 /* ---------- stderr 日志驱动（主路径）---------- */
 // Chrome 的 --enable-logging=stderr 会把页面 console.log 以 INFO:CONSOLE 实时写到 stderr：
 //   [pid:tid:date:INFO:CONSOLE:101] "TEST:xxx:PASS[...]", source: ...
@@ -210,7 +202,6 @@ async function runLogged(browser, url) {
     try { text = JSON.parse(m[1]); } catch { text = m[1].slice(1, -1); }
     sawConsole = true;
     lines.push(text);
-    if (text.trim() === 'TEST:DONE') sawDone = true;
     if (text.trim() === 'TEST:DONE') sawDone = true;
     // 与 dump-dom 路径的 PAGEERROR/REJECTION 口径对齐：Chrome 把未捕获异常/未处理
     // rejection 以 "Uncaught ..." 打到 console，同样计入失败。
@@ -296,7 +287,8 @@ if (!NO_SERVE) {
       BASE = `http://localhost:${claim.port}`;
       serveLabel = '(spawned static dist/)';
     } else {
-      try { st.kill(); } catch { /* 忽略 */ }
+      try { killTree(st); } catch { /* 忽略 */ }
+      releasePort(claim); // 静态服务没起来：释放独占端口锁，避免残留锁污染下一轮
       console.error('[runner] 静态服务启动失败，回退 vite dev server');
       server = startVite();
       serveLabel = '(spawned vite dev, fallback)';
@@ -348,6 +340,6 @@ try {
   console.error('[runner] ' + (e && e.message || e));
   exitCode = 1;
 } finally {
-  if (server) { try { server.kill(); } catch { /* 忽略 */ } }
+  if (server) { try { killTree(server); } catch { /* 忽略 */ } }
 }
 process.exit(exitCode);

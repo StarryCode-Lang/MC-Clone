@@ -1,9 +1,9 @@
 /* 契约：R92 试炼密室（波次 / 宝库 / 第 7 型刷怪笼）—— node test/contracts/wave19_trial.ts
  * 一个自打包 bundle：真实 blocks/noise/spawner_registry/trial_chamber/trial_site + config/world/player/entities/worldgen 桩。 */
 import { bundleContract, makeChecker, BANNER_MIN } from '../contracts_harness.ts';
-import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 

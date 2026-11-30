@@ -97,11 +97,26 @@ export function acquireMobModel(type: string): MobModel {
   if (pooled) { resetMobModel(pooled); return pooled; }
   return buildMobModel(type);
 }
+/** 释放模型独占的几何与材质（仅用于模型池已满、本模型不再复用的支路）。
+ *  模型内每个盒体的 BoxGeometry / MeshBasicMaterial 均由本模型独占创建（mobBox、裂纹层、眼件），
+ *  不与其他模型或缓存共享；丢弃出池时必须 dispose，否则 GPU 缓冲与材质句柄在长会话中单调累积。
+ *  遍历只触碰本 group 内的 Mesh；入池复用的模型不走这里，资源保留原样。 */
+function disposeMobModel(model: MobModel): void {
+  model.group.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) mesh.geometry.dispose();
+    const mat = mesh.material as THREE.Material | THREE.Material[];
+    if (Array.isArray(mat)) for (const m of mat) m.dispose();
+    else if (mat) mat.dispose();
+  });
+}
 export function releaseMobModel(type: string, model: MobModel) {
   scene.remove(model.group);
   let pool = mobModelPool.get(type);
   if (!pool) { pool = []; mobModelPool.set(type, pool); }
   if (pool.length < MOB_POOL_MAX) pool.push(model);
+  else disposeMobModel(model); // 池满：模型不再复用，释放其独占 GPU 资源
 }
 /** 模型池状态（测试钩子）：已缓存模型数 / 场景中模型对象数 */
 /** 模型池统计（entities.mobModelStats 组合 live 数后对外）。 */

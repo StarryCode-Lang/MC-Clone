@@ -60,7 +60,7 @@ pub extern "C" fn delta_light(cx: i32, cz: i32, hmax: i32, wx: i32, wy: i32, wz:
         for channel in 0..2 {
             let buf: &mut [u8] = if channel == 0 { rsky } else { rblk };
             // 队列布局：rq[0..QH) = prop(idx)，rq[QH..2QH) = removal(idx | level<<21)
-            let (mut p_h, mut p_t) = (0usize, 0usize);
+            let mut p_t = 0usize;
             let (mut r_h, mut r_t) = (0usize, 0usize);
             if channel == 1 {
                 // 方块光：光源变化（荧石/蜡烛/火把的放置与破坏）。

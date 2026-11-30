@@ -31,23 +31,13 @@ export const EXT_SOLID = new Set();
 export function isFireBlock(t) { return t === FIRE_BLOCK; }
 export function isLitCampfire(t) { return t === 1700; }`,
 };
-const stubs = {
-  name: 'wave16-fire-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/')) return null;
-    const m = /^\.\/(world|survival|player|blocks)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) { return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null; },
-};
-
 const M = await bundleContract('wave16_fire', {
   entrySource: `
 export { igniteAt, updateFires, fireCount, resetFires, FIRE_TTL, FIRE_TICK_BUDGET } from '../../src/fire_registry';
 `,
   banner: BANNER_DOC_4,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [stubs as never],
+  stub: { sources: STUB_SOURCE, match: /\/src\//, mode: 'importer' },
 }) as Record<string, any>;
 
 

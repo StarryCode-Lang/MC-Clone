@@ -27,9 +27,7 @@
  * 多分片输出（主入口 + 共享 chunk）必须一并落盘，否则 import() 抛 ERR_MODULE_NOT_FOUND；
  * `.wasm?url` 是 Vite 专有后缀，裸 rolldown 不认 —— 预置拦截桩（本族图内实际未触发，防御性保留）。
  */
-import { bundleContract, BANNER_FANTASY_DOC, wasmUrlStubPlugin, SHARED_STUBS } from '../contracts_harness.ts';
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { bundleContract, makeChecker, BANNER_FANTASY_DOC, wasmUrlStubPlugin, SHARED_STUBS } from '../contracts_harness.ts';
 
 /* —— 虚拟打包入口：聚合 12 组被测符号（无顶层逻辑）—— */
 
@@ -77,12 +75,9 @@ export { B, WG, WORLDGEN_VERSION, SEA, WL, WC, A29, A30, PROFESSIONS, TIERED_TRA
   stub: { sources: STUB_SOURCE, match: /^(\.\/)?(inventory|creative|player|input|audio|armor|savedata)$/, mode: 'leaf' },
 }) as Record<string, any>;
 
-try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete 阈值：残留临时文件无副作用 */ }
-
 /* ==================== R27 巨构内部活化 ==================== */
 function runR27(M: any): number {
-  let checks = 0;
-  const check = (ok: boolean, msg: string): void => { checks++; assert.ok(ok, msg); };
+  const { check, checks } = makeChecker();
 
   M.WG.setWorldGenContext(1337, true); // 奇观世界
   const { genChunkData, gizaCenter, babelCenter, colosseumCenter, cathedralCenter, pantheonCenter } = M.WG;
@@ -173,8 +168,7 @@ function runR27(M: any): number {
 
 /* ==================== R28 奇观探索（宝藏 + 罗盘） ==================== */
 function runR28(M: any): number {
-  let checks = 0;
-  const check = (ok: boolean, msg: string): void => { checks++; assert.ok(ok, msg); };
+  const { check, checks } = makeChecker();
 
   M.WG.setWorldGenContext(1337, true); // 奇观世界
   const wl = M.WL;
@@ -284,8 +278,7 @@ function runR28(M: any): number {
 
 /* ==================== R29 下界合金链 ==================== */
 function runR29(M: any): number {
-  let checks = 0;
-  const check = (ok: boolean, msg: string): void => { checks++; assert.ok(ok, msg); };
+  const { check, checks } = makeChecker();
   const B = M.B, A = M.A29;
 
   /* —— 1. ID 镜像：617-628 连号、无越界、互不重复 —— */
@@ -413,8 +406,7 @@ function runR29(M: any): number {
 
 /* ==================== R30 村民工作站 ==================== */
 function runR30(M: any): number {
-  let checks = 0;
-  const check = (ok: boolean, msg: string): void => { checks++; assert.ok(ok, msg); };
+  const { check, checks } = makeChecker();
   const B = M.B, A = M.A30, PROFESSIONS = M.PROFESSIONS;
   const professions: readonly string[] = PROFESSIONS;
   const inItems = (id: number): boolean => (B as any).ITEMS != null && (B as any).ITEMS[id] != null;
@@ -591,8 +583,7 @@ function runR30(M: any): number {
 
 /* ==================== R31 绿林府邸 ==================== */
 function runR31(M: any): number {
-  let checks = 0;
-  const check = (ok: boolean, msg: string): void => { checks++; assert.ok(ok, msg); };
+  const { check, checks } = makeChecker();
   const A = M.A31, B = M.B;
   const bidx = (lx: number, y: number, lz: number): number => lx + lz * 16 + y * 256; // worldgen bidx 镜像
 
@@ -675,8 +666,7 @@ function runR31(M: any): number {
 
 /* ==================== R32 末地祭坛 ==================== */
 function runR32(M: any): number {
-  let checks = 0;
-  const check = (ok: boolean, msg: string): void => { checks++; assert.ok(ok, msg); };
+  const { check, checks } = makeChecker();
   const A = M.A32, B = M.B;
   const bidx = (lx: number, y: number, lz: number): number => lx + lz * 16 + y * 256; // worldgen bidx 镜像
 
@@ -762,8 +752,7 @@ function runR32(M: any): number {
 
 /* ==================== R32-B 末影龙 Boss 纯逻辑 ==================== */
 function runR32Dragon(M: any): number {
-  let checks = 0;
-  const check = (ok: boolean, msg: string): void => { checks++; assert.ok(ok, msg); };
+  const { check, checks } = makeChecker();
   const A = M.A32D, THREE = M.THREE;
 
   /* —— 1. 属性表 —— */
@@ -833,8 +822,7 @@ function runR32Dragon(M: any): number {
 
 /* ==================== R33 埋藏宝藏 ==================== */
 function runR33(M: any): number {
-  let checks = 0;
-  const check = (ok: boolean, msg: string): void => { checks++; assert.ok(ok, msg); };
+  const { check, checks } = makeChecker();
   const A = M.A33, B = M.B;
   const bidx = (lx: number, y: number, lz: number): number => lx + lz * 16 + y * 256; // worldgen bidx 镜像
 
@@ -907,8 +895,7 @@ function runR33(M: any): number {
 
 /* ==================== R34 凋灵 Boss 纯逻辑 ==================== */
 function runR34(M: any): number {
-  let checks = 0;
-  const check = (ok: boolean, msg: string): void => { checks++; assert.ok(ok, msg); };
+  const { check, checks } = makeChecker();
   const A = M.A34, B = M.B, THREE = M.THREE;
 
   /* —— 1. 属性表 —— */
@@ -999,8 +986,7 @@ function runR34(M: any): number {
 
 /* ==================== R35 信标 ==================== */
 function runR35(M: any): number {
-  let checks = 0;
-  const check = (ok: boolean, msg: string): void => { checks++; assert.ok(ok, msg); };
+  const { check, checks } = makeChecker();
   const A = M.A35, B = M.B;
 
   /* —— 1. ID / 配方 —— */
@@ -1128,8 +1114,7 @@ function runR35(M: any): number {
 
 /* ==================== R36（D1003-1032）附魔 III ==================== */
 function runR36(M: any): number {
-  let checks = 0;
-  const ok = (cond: unknown, msg: string): void => { assert.ok(cond, msg); checks++; };
+  const { check: ok, checks } = makeChecker();
   const near = (a: number, b: number, eps = 1e-9): boolean => Math.abs(a - b) < eps;
   const E = M.E, E3 = M.E3;
 
@@ -1177,8 +1162,7 @@ function runR36(M: any): number {
 
 /* ==================== R37 世界普查 ==================== */
 function runR37(M: any): number {
-  let checks = 0;
-  const check = (ok: boolean, msg: string): void => { checks++; assert.ok(ok, msg); };
+  const { check, checks } = makeChecker();
   const S = M.S37;
 
   /* —— 1. 奇观世界普查：非空 / 计数与最近距离合法 / 升序 —— */

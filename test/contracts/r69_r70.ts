@@ -248,7 +248,12 @@ outer: for (let cxx = 20; cxx <= 96; cxx += 6) for (let czz = 20; czz <= 96; czz
   check(!!rf && (rf.carryItem ?? 0) === (fcar.carryItem ?? 0),
     '叼物读档按生成位置 hash 重推一致（运行时状态，非存档字段）');
   killMob(rp[0]!);
+  // R41 远程 despawn 在 32–128 格按 Math.random < dt/13 概率随机清队；本段断言只看击杀死亡路径，
+  // 固定随机源避免另一名队员被随机 despawn 误删（手法同第 3 段巡逻行走确定性注入，段末恢复）。
+  const realRandom6 = Math.random;
+  Math.random = () => 0.5;
   updateMobs(0.05);
+  Math.random = realRandom6;
   check(mobs.filter(m => m.type === 'pillager' && m.dying === undefined).length === 4, '击杀后队伍余 4（死亡路径不回归）');
 }
 

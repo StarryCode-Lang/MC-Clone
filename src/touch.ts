@@ -3,7 +3,7 @@
  * 布局参考 Minecraft Bedrock 的 Joystick & aim crosshair 操作模型。
  */
 import { keys, player } from './player';
-import { T, _setFlying, creative, flying, touchSens } from './config';
+import { T, _setFastFlight, _setFlying, creative, fastFlight, flying, touchSens } from './config';
 import { IS_TOUCH_DEVICE } from './device';
 import { resetTouchMove, setTouchMove, touchMove } from './touch_state';
 import { _setMouseL, _setMouseR, locked, overlayEl, releaseGameInput } from './input';
@@ -54,6 +54,7 @@ if (IS_TOUCH) {
     #tBtnJump { right:max(22px, env(safe-area-inset-right)); bottom:max(166px, calc(env(safe-area-inset-bottom) + 148px)); }
     #tBtnSneak { right:max(96px, calc(env(safe-area-inset-right) + 96px)); bottom:max(190px, calc(env(safe-area-inset-bottom) + 172px)); }
     #tBtnSprint { left:max(42px, calc(env(safe-area-inset-left) + 42px)); bottom:max(246px, calc(env(safe-area-inset-bottom) + 228px)); min-width:62px; height:46px; }
+    #tBtnFast { left:max(112px, calc(env(safe-area-inset-left) + 112px)); bottom:max(246px, calc(env(safe-area-inset-bottom) + 228px)); min-width:62px; height:46px; }
     #tBtnInventory { right:max(72px, calc(env(safe-area-inset-right) + 72px)); top:max(14px, env(safe-area-inset-top)); }
     #tBtnPause { right:max(14px, env(safe-area-inset-right)); top:max(14px, env(safe-area-inset-top)); min-width:48px; width:48px; }
     #tBtnMode { left:max(14px, env(safe-area-inset-left)); top:max(14px, env(safe-area-inset-top));
@@ -96,16 +97,19 @@ if (IS_TOUCH) {
       #tBtnJump { right:18px; bottom:149px; }
       #tBtnSneak { right:86px; bottom:172px; }
       #tBtnSprint { bottom:210px; }
+      #tBtnFast { bottom:210px; }
     }
     @media (orientation:portrait) and (max-width:560px) {
       #joyBase { width:116px; left:14px; }
       #tBtnSprint { left:40px; }
+      #tBtnFast { left:104px; }
     }
     @media (max-height:500px) {
       #joyBase { width:112px; bottom:58px; }
       #xpBar { bottom:max(38px, calc(env(safe-area-inset-bottom) + 36px)); }
       #status { bottom:max(60px, calc(env(safe-area-inset-bottom) + 56px)); }
       #tBtnSprint { left:40px; bottom:176px; }
+      #tBtnFast { left:104px; bottom:176px; }
       #tBtnMine { right:84px; bottom:78px; }
       #tBtnUse { right:14px; bottom:58px; }
       #tBtnJump { right:14px; bottom:126px; }
@@ -121,6 +125,7 @@ if (IS_TOUCH) {
   ui.innerHTML = `
     <div id="joyBase" role="application" aria-label="${T('hMoveD')}"><div id="joyKnob"></div></div>
     <button class="tbtn" id="tBtnSprint" aria-label="${T('tSprint')}">» ${T('tSprint')}</button>
+    <button class="tbtn" id="tBtnFast" aria-label="${T('tFastD')}">${T('tFast')}</button>
     <button class="tbtn" id="tBtnMine" aria-label="${T('tMine')}">${T('tMine')}</button>
     <button class="tbtn" id="tBtnUse" aria-label="${T('tUse')}">${T('tUse')}</button>
     <button class="tbtn" id="tBtnJump" aria-label="${T('tJump')}">▲ ${T('tJump')}</button>
@@ -144,6 +149,8 @@ if (IS_TOUCH) {
 
   function refreshTouchLabels() {
     button('tBtnSprint').textContent = `» ${T('tSprint')}`;
+    button('tBtnFast').textContent = T('tFast');
+    button('tBtnFast').setAttribute('aria-label', T('tFastD'));
     button('tBtnMine').textContent = T('tMine');
     button('tBtnUse').textContent = T('tUse');
     button('tBtnJump').textContent = `▲ ${T('tJump')}`;
@@ -279,6 +286,7 @@ if (IS_TOUCH) {
       player.vel.y = 0;
       showToast(flying ? T('toastFlyOn') : T('toastFlyOff'));
       lastJumpTap = 0;
+      button('tBtnFast').classList.toggle('active', flying && fastFlight);
     } else lastJumpTap = now;
     keys.Space = true;
   }, () => { keys.Space = false; });
@@ -291,6 +299,17 @@ if (IS_TOUCH) {
     e.preventDefault();
   });
 
+  // 极速飞行触屏开关：与键盘 X 同一状态；仅创造且已飞行时可切换。
+  button('tBtnFast').addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (!touchPlaying) return;
+    if (!creative || !flying) return;
+    const was = fastFlight;
+    _setFastFlight(!was);
+    button('tBtnFast').classList.toggle('active', !was);
+    showToast(was ? T('toastFastFlyOff') : T('toastFastFlyOn'));
+  });
+
   function clearActions() {
     _setMouseL(false);
     _setMouseR(false);
@@ -298,6 +317,7 @@ if (IS_TOUCH) {
     keys.ControlLeft = false;
     resetTouchMove();
     sprintLatched = false;
+    _setFastFlight(false); // 暂停 / 面板 / 失焦 / 页面隐藏统一复位极速飞行
     joyId = lookId = -1;
     joyKnob.style.transform = 'translate(-50%,-50%)';
     for (const el of ui.querySelectorAll('.active')) el.classList.remove('active');
@@ -314,6 +334,7 @@ if (IS_TOUCH) {
     ui.style.display = touchPlaying && !modal && landscape ? 'block' : 'none';
     modalClose.style.display = touchPlaying && modal && landscape ? 'block' : 'none';
     document.documentElement.classList.toggle('touch-input', touchPlaying && !modal && landscape);
+    button('tBtnFast').classList.toggle('active', fastFlight);
   }
 
   button('tBtnInventory').addEventListener('pointerdown', (e) => {
@@ -345,6 +366,7 @@ if (IS_TOUCH) {
   button('tBtnMode').addEventListener('pointerdown', (e) => {
     e.preventDefault(); e.stopPropagation();
     toggleGameMode();
+    button('tBtnFast').classList.toggle('active', fastFlight);
   });
 
   const modalObserver = new MutationObserver(() => {
@@ -384,7 +406,7 @@ if (IS_TOUCH) {
   document.addEventListener('mcc-languagechange', refreshTouchLabels);
 
   window.__MCC_TOUCH__ = {
-    state: () => ({ ...touchMove, touchPlaying, locked, flying }),
+    state: () => ({ ...touchMove, touchPlaying, locked, flying, fastFlight }),
     pause: pauseTouch,
     refresh: refreshTouchUI,
   };

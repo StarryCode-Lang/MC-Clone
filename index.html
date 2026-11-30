@@ -139,7 +139,7 @@
       transform var(--dur-fast) var(--ease-ui); }
   .uiBtn:hover, .mcbtn:hover { background:var(--ui-btn-ghost-hover-bg); border-color:#fff; }
   .uiBtn:active, .mcbtn:active { transform:translateY(1px); }
-  .uiBtn:disabled { opacity:.45; cursor:default; transform:none; }
+  .uiBtn:disabled, .mcbtn:disabled { opacity:.45; cursor:default; transform:none; }
   .uiBtn.primary { background:var(--ui-btn-primary-bg); border-color:var(--ui-btn-primary-border); }
   .uiBtn.primary:hover { background:var(--ui-btn-primary-hover); }
   /* 主菜单按钮：保留 MC 立体灰渐变 + 内凹斜角 */
@@ -299,7 +299,7 @@
   #invPanel { max-height:var(--ui-panel-max-h); }
   #invTabs { display:flex; flex-wrap:wrap; gap:4px; justify-content:center; max-width:480px; }
   #invTabs .invTab { padding:4px 10px; font-size:12px; font-weight:700; color:var(--ui-text-dim);
-    cursor:pointer; background:rgba(0,0,0,0.45); border:2px solid #5a5a5a; letter-spacing:1px;
+    cursor:pointer; background:var(--ui-btn-ghost-bg); border:2px solid var(--ui-btn-ghost-border); letter-spacing:1px;
     transition:border-color var(--dur-fast) var(--ease-ui), background var(--dur-fast) var(--ease-ui),
       color var(--dur-fast) var(--ease-ui); }
   #invTabs .invTab:hover { border-color:#fff; color:#fff; }

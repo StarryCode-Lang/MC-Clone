@@ -158,7 +158,7 @@ import type { Mob } from './entities';
 import { applyCollarColor, collarHexOf } from './mob_models';
 import { isSmithingBlock, openSmithing } from './smithing';
 import { armorSlotOf, equipArmor, aquaAffinityLevel } from './armor';
-import { mouseL, mouseR, pickQueued, _consumePick } from './input';
+import { mouseL, mouseR, pickQueued, _consumePick, releaseGameInput, _setMouseL, _setMouseR } from './input';
 import { chestContents, chestOpen, clearChestNoMerge, closeChest, dropChestContents, markChestNoMerge, openChest, openEnderChest } from './chest';
 import { deleteFurnaceRecord, dropFurnaceContents, furnaceOpen, closeFurnace, openFurnace } from './furnace';
 import { deleteBrewRecord, dropBrewContents, brewingOpen, closeBrewing, openBrewing } from './brew';
@@ -2237,7 +2237,16 @@ export function updateInteraction(dt: number) {
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === BEACON_BLOCK) {
         // R92：右键信标打开增益选择（5 选 1；等级 3+ 双选）。tier 用「以信标自身为查询点」的基座解析。
         const bf = beaconBuffAt({ x: target.x, y: target.y, z: target.z }, [{ x: target.x, y: target.y, z: target.z }], getBlock);
-        if (bf) { openBeaconUI(target.x, target.y, target.z, bf.level); placeTimer = 0.35; }
+        if (bf) {
+          if (openBeaconUI(target.x, target.y, target.z, bf.level)) {
+            // 与箱子/熔炉等站点一致：浮层打开即释放指针锁、清鼠标按键与残留按键，
+            // 否则面板开着时鼠标事件仍回投画布、按键 latch 不归零。
+            releaseGameInput(false);
+            _setMouseL(false); _setMouseR(false);
+            for (const k in keys) keys[k] = false;
+          }
+          placeTimer = 0.35;
+        }
         else { showToast('信标需要完整基座（3×3 起）'); placeTimer = 0.4; }
       }
       else if (!keys.ShiftLeft && !keys.ShiftRight && target && target.b === ENCHANTING_TABLE) { openEnchanting(target.x, target.y, target.z); placeTimer = 0.35; } // 右键附魔台：开附魔界面

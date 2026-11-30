@@ -23,7 +23,7 @@
 //      这两项已并入主 tsconfig，且主配置 include 覆盖全部 src+tools —— 不再重复跑 4 个严格子集。
 //   8. 浏览器分片 ABOVE_NORMAL、tsc ABOVE_NORMAL、其余 node 作业默认优先级。
 //      曾用 Chrome HIGH + node BELOW_NORMAL，node 被饿 3-5 倍，反而拖长总墙钟。
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,7 +31,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ALL_CONTRACTS, CONTRACT_GROUPS } from './contracts_manifest.mjs';
 import { ALL_TESTS, AUTOTEST_SHARDS } from './autotest_manifest.mjs';
 import { computeParityStamp } from '../tools/parity_stamp.mjs';
-import { ensureDistBuilt, claimPort, releasePort, startSharedStaticServer, startViteServer, launchChrome } from './_browser_harness.mjs';
+import { ensureDistBuilt, claimPort, releasePort, startSharedStaticServer, startViteServer, launchChrome, killTree } from './_browser_harness.mjs';
 import { resolveSpawnableBrowser } from './browser_path.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -345,12 +345,6 @@ const concurrency = Math.max(1, Math.min(jobs.length, Number.isFinite(envJobs) &
 
 let aborted = false;
 const running = new Set();
-function killTree(child) {
-  try {
-    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-    else child.kill('SIGKILL');
-  } catch { try { child.kill(); } catch { /* 忽略 */ } }
-}
 function abortAll() {
   aborted = true;
   for (const child of [...running]) killTree(child);
@@ -512,9 +506,11 @@ if (isFull && !quick && !contractsOnly) {
   let auditServer = null;
   let auditBrowser = null;
   let auditEnv = {};
+  let portClaim = null;
+  let debugClaim = null;
   try {
-    const portClaim = await claimPort(8767);
-    const debugClaim = await claimPort(9447);
+    portClaim = await claimPort(8767);
+    debugClaim = await claimPort(9447);
     auditServer = await startViteServer({ root, port: portClaim.port });
     auditBrowser = await launchChrome({
       chrome: await resolveSpawnableBrowser(),
@@ -531,6 +527,11 @@ if (isFull && !quick && !contractsOnly) {
       auditEnv.MCC_AUDIT_DEBUG_PORT = String(debugClaim.port);
     }
   } catch (e) {
+    // 启动失败也要把已起的子进程树收掉、释放独占端口，避免残留进程/锁污染下一轮。
+    if (auditBrowser) killTree(auditBrowser.child);
+    if (auditServer) killTree(auditServer.child);
+    releasePort(portClaim);
+    releasePort(debugClaim);
     console.log(`FAIL 深层审计编排 (0.0s) ${e && e.message || e}`);
     failed++;
   }

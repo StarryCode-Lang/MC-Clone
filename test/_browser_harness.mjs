@@ -65,6 +65,23 @@ export async function provenance(root = ROOT) {
   return { commitSha, worktreeDirty, wasmSha };
 }
 
+/* ---------- 审计脚本共用的小助手 ---------- */
+/** 用独立 canvas 读 GL 厂商串（不依赖游戏 renderer 封装，WebGPU 后端同样可用），
+ *  并判定是否软件渲染（SwiftShader / llvmpipe / basic render）。各浏览器审计口径一致。 */
+export async function probeRenderer(evaluate) {
+  const gpuName = await evaluate(`(()=>{const c=document.createElement('canvas');const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return '';const ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)):''})()`).catch(() => '');
+  const software = /swiftshader|llvmpipe|software|basic render/i.test(gpuName);
+  return { gpuName: gpuName || '(unknown)', software };
+}
+
+/** 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）。各审计脚本共用。 */
+export async function cleanupStaleProfiles(root, prefix) {
+  const tmpRoot = path.join(root, 'node_modules', '.tmp');
+  await Promise.all((await fsp.readdir(tmpRoot).catch(() => []))
+    .filter((n) => n.startsWith(prefix))
+    .map((n) => fsp.rm(path.join(tmpRoot, n), { recursive: true, force: true }).catch(() => {})));
+}
+
 /* ---------- vite dev server ---------- */
 export async function startViteServer({ root = ROOT, port, strictPort = true, untilTimeout = 45000, untilInterval = 250 }) {
   const viteBin = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');
@@ -128,12 +145,13 @@ export async function openPage({ debugPort, mode = 'page', url = 'about:blank', 
     });
     const target = await send('Target.createTarget', { url });
     wsUrl = `ws://localhost:${debugPort}/devtools/page/${target.targetId}`;
-    // 收尾时把这个标签页真正关掉（多标签编排下不让标签页堆积）
+    // 收尾时把这个标签页真正关掉（多标签编排下不让标签页堆积）。
+    // browserWs 必须保留到 closeTarget 执行：在创建目标后立刻关闭会让后续
+    // Target.closeTarget 走已断开的 WebSocket，标签页实际不会被关掉。
     closeTarget = async () => {
       try { await send('Target.closeTarget', { targetId: target.targetId }); } catch { /* 忽略 */ }
       try { browserWs.close(); } catch { /* 忽略 */ }
     };
-    browserWs.close();
   } else {
     const page = await until(async () => {
       const pages = await (await fetch(`http://localhost:${debugPort}/json`)).json();
@@ -310,9 +328,16 @@ export async function startSharedStaticServer({ root = ROOT, ports, tmpDir }) {
   const child = spawn(process.execPath, [path.join(root, 'test', '_browser_harness.mjs'), '--static', '--ports', ports.join(','), '--out', outFile], {
     cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
-  const ready = await until(() => {
-    try { const d = JSON.parse(fs.readFileSync(outFile, 'utf8')); return Array.isArray(d.ports) && d.ports.length ? d : null; } catch { return null; }
-  }, 30000, 100);
+  let ready = null;
+  try {
+    ready = await until(() => {
+      try { const d = JSON.parse(fs.readFileSync(outFile, 'utf8')); return Array.isArray(d.ports) && d.ports.length ? d : null; } catch { return null; }
+    }, 30000, 100);
+  } catch (e) {
+    // 就绪超时/读不到产物时子进程仍在跑：定向收掉，避免泄漏静态服务进程。
+    killTree(child);
+    throw e;
+  }
   return { child, ports: ready.ports, outFile, owned: true };
 }
 

@@ -3,9 +3,9 @@
  * Bundle B：savedata 真实（零依赖），测 16/18/19/21 行校验与旧档兼容。
  * Bundle C：mob_save 真实 + entities/player/mob_models/mobrules/village_rules 桩，测物品往返。 */
 import { bundleContract, makeChecker, BANNER_MIN } from '../contracts_harness.ts';
-import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -113,7 +113,8 @@ export function spawnMobAt(x, z, type) {
     group: { scale: { setScalar() {} }, position: { copy() {}, set() {} }, visible: true }, name: undefined, health: 20 };
   mobs.push(m); return m;
 }
-export function disposeMob() {}`,
+export function disposeMob() {}
+export function resetStationClaims() {}`,
   mob_models: `export function applyCollarColor() {}
 export function applyShearedLook() {}
 export function applyHelmet() {}

@@ -13,7 +13,7 @@
  * 访问 location/localStorage，Node 原生 import 无法解析；用项目自带的 rolldown 打包，并把
  * inventory/input/player/savedata/creative/audio 这些叶子模块替换为桩（本测试只验证纯函数）。
  */
-import { bundleContract, makeChecker, BANNER_DOC_2, SHARED_STUBS } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_DOC_2 } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = [];\nexport function updateHotbar() {}\nexport function updateHeld() {}\n',

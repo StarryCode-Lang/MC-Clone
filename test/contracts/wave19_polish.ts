@@ -20,9 +20,9 @@
  *      9. 源码守卫：hopper.ts 用 furnace 导出的 isFuel/isSmeltable，不自建燃料表
  */
 import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_PERF_DOC_2 } from '../contracts_harness.ts';
-import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 

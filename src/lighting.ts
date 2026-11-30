@@ -185,11 +185,11 @@ export function relightBlockDelta(cx: number, cz: number, wx: number, wy: number
       const s = y * 256 + z * 16;
       if (s >= len) break;
       const n = Math.min(16, len - s);
-      const src = light.subarray(s, s + n);
       const dSky = bx + (bz + z) * RW + y * RC;
       for (let x = 0; x < n; x++) {
-        W.rsky[dSky + x] = src[x] >> 4;
-        W.rblk[dSky + x] = src[x] & 15;
+        const v = light[s + x]; // 直拷索引：不再为每 (y,z) 分配 subarray 视图
+        W.rsky[dSky + x] = v >> 4;
+        W.rblk[dSky + x] = v & 15;
       }
     }
   }

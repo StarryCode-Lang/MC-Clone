@@ -22,7 +22,6 @@
  * 假 DOM/BANNER 需覆盖整包图的模块作用域 DOM 触碰（详见 BANNER 注释）。
  */
 import { bundleContract, makeChecker, BANNER_CTX_HTML_BODY_DOC, SHARED_STUBS } from '../contracts_harness.ts';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 
 /* —— 桩：redstone_ext.ts 的渲染/世界重依赖（契约只走 blockGeoFor 纯几何路径，不触模拟/渲染）——
  * 桩对「所有导入方」生效（不再只限 /src/redstone_ext）：redstone_ext → crops → fx → mesher →
@@ -124,8 +123,6 @@ export { B, BT, blockGeoFor, registerStairFacing, resetRedstoneExtRuntime };
   transform: { typescript: { onlyRemoveTypeImports: true } },
   plugins: [stubPlugin as never],
 }) as Record<string, any>;
-
-try { rmSync(outDir, { recursive: true, force: true }); } catch { /* safe-delete：批量阈值可能 fail-closed */ }
 
 const { B, BT, blockGeoFor, registerStairFacing, resetRedstoneExtRuntime } = M;
 

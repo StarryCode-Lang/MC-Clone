@@ -10,13 +10,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { withBrowser, provenance } from './_browser_harness.mjs';
+import { withBrowser, provenance, probeRenderer, cleanupStaleProfiles } from './_browser_harness.mjs';
 const root=path.resolve('.'), out=path.join(root,'test/artifacts');
 const {commitSha,worktreeDirty,wasmSha}=await provenance(root);
 await fs.mkdir(out,{recursive:true});
 // 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）
-const tmpRoot=path.join(root,'node_modules/.tmp');
-await Promise.all((await fs.readdir(tmpRoot).catch(()=>[])).filter(n=>n.startsWith('render-audit-')).map(n=>fs.rm(path.join(tmpRoot,n),{recursive:true,force:true}).catch(()=>{}))); // 回收站 shim 批量阈值会让清理失败，不阻塞审计
+await cleanupStaleProfiles(root,'render-audit-');
 // 多标签编排：外部已起好 server / Chrome 时用环境变量传入。
 const sharedServerPort=Number.parseInt(process.env.MCC_AUDIT_SERVER_PORT||'',10);
 const sharedDebugPort=Number.parseInt(process.env.MCC_AUDIT_DEBUG_PORT||'',10);
@@ -37,9 +36,8 @@ await withBrowser({
   const results=[];
   await send('Runtime.enable');await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride',{width:1365,height:900,deviceScaleFactor:1,mobile:false});
-  const gpuName=await evaluate(`(()=>{const c=document.createElement('canvas');const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return '';const ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)):''})()`).catch(()=> '');
-  const software=/swiftshader|llvmpipe|software|basic render/i.test(gpuName);
-  console.log('[audit] renderer:',gpuName||'(unknown)');
+  const { gpuName, software } = await probeRenderer(evaluate);
+  console.log('[audit] renderer:',gpuName);
   const waitCore=async()=>{
     const end=Date.now()+(software?120000:25000);
     while(Date.now()<end){

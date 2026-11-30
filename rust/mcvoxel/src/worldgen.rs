@@ -77,7 +77,7 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
         let data = core::slice::from_raw_parts_mut(mem_u8(OFF_GEN) as *mut u16, DATA_CELLS);
         data.fill(0); // GEN 复用：必须清零——地形只写非空格，不清零会把上一区块的方块泄漏进本区块空气格
         // 方块 ID（init 传入顺序，见 mesher.rs 顶部注释）
-        let (air, grass, dirt, stone, log, leaves, water, sand, bedrock) =
+        let (_air, grass, dirt, stone, log, leaves, water, sand, bedrock) =
             (id(0), id(1), id(2), id(3), id(4), id(5), id(6), id(7), id(8));
         let (stone_bricks, sandstone, coal_ore, iron_ore, diamond_ore) =
             (id(15), id(16), id(17), id(18), id(19));
@@ -183,7 +183,7 @@ pub extern "C" fn gen_terrain(cx: i32, cz: i32) {
             }
         } }
         // 树木（±3 边缘扫描，树冠跨区块确定性生成）
-        let mut set = |data: &mut [u16], wx: i32, wy: i32, wz: i32, t: i32, only_air: bool| {
+        let set = |data: &mut [u16], wx: i32, wy: i32, wz: i32, t: i32, only_air: bool| {
             if (wx >> 4) != cx || (wz >> 4) != cz || wy < 0 || wy >= h_total { return; }
             let i = bidx(wx & 15, wy, wz & 15);
             if only_air && data[i] != 0 { return; }

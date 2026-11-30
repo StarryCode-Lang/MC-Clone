@@ -69,9 +69,10 @@ export function updateChorus(dt: number): void {
     if (!plan.grow) continue;
     const upFree = getBlock(e.x, e.y + 1, e.z) === AIR;
     const bx = e.x + plan.dx, bz = e.z + plan.dz;
-    const branchOk = plan.branch && upFree
+    // 分叉只要求侧格与侧上格为空；原列上方是否空闲不影响分叉（官方分叉时原列停止向上）
+    const branchOk = plan.branch
       && getBlock(bx, e.y, bz) === AIR && getBlock(bx, e.y + 1, bz) === AIR;
-    if (!plan.branch && !upFree) continue; // 顶被占：本拍不长（不丢花）
+    if (!upFree && !branchOk) continue; // 上方与侧方都不可长：本拍不长（不丢花）
     // 原花格 → 植株
     setBlock(e.x, e.y, e.z, CHORUS_PLANT);
     if (branchOk) {

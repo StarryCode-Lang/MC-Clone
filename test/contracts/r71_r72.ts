@@ -168,9 +168,9 @@ export function setBlock(x, y, z, t) { store.set(x + ',' + y + ',' + z, t); }`,
   check(!!tick && !!tick.material, '对账建出刻度网格（scene.add）');
   check(tick!.material.color.getHex() === (B.comparatorOutputColor as (n: number) => number)(12),
     '刻度材质 color = comparatorOutputColor(12)（红→绿运行时调制，零新贴图）');
-  approx(tick!.position.x, 3.8, 1e-9);
-  approx(tick!.position.y, 64.138, 1e-9);
-  approx(tick!.position.z, 64.5, 1e-9);
+  check(approx(tick!.position.x, 3.8, 1e-9), `刻度网格 x 定位 3.8（got ${tick!.position.x}）`);
+  check(approx(tick!.position.y, 64.138, 1e-9), `刻度网格 y 定位 64.138（got ${tick!.position.y}）`);
+  check(approx(tick!.position.z, 3.5, 1e-9), `刻度网格 z 定位 3.5（got ${tick!.position.z}）`);
   check((B.redstoneExtState() as { comparatorLevels: number }).comparatorLevels === 1, '诊断态含 comparatorLevels 计数');
 
   // 强度归 0 → 侧表清除 + 网格移除
@@ -253,7 +253,10 @@ export const ac = globalThis.__r71ac;
   const N = await runAudioBundle('r71_audio_nether', true, false);
   check((N.au.dimensionAmbientKind as () => string)() === 'nether', 'nether 会话 dimensionAmbientKind = nether');
   const vn = (N.au.dimensionAmbientVoice as (k: 'nether') => { freqA: number; freqB: number; oscGain: number; noiseGain: number; noiseLPF: number; lfoHz: number })('nether');
-  approx(vn.freqA, 55); approx(vn.freqB, 56.7); approx(vn.oscGain, 0.05); approx(vn.noiseLPF, 140);
+  check(approx(vn.freqA, 55), `nether 声部 freqA = 55Hz（got ${vn.freqA}）`);
+  check(approx(vn.freqB, 56.7), `nether 声部 freqB = 56.7Hz（got ${vn.freqB}）`);
+  check(approx(vn.oscGain, 0.05), `nether 层增益 oscGain = 0.05（got ${vn.oscGain}）`);
+  check(approx(vn.noiseLPF, 140), `nether 噪声垫底低通 noiseLPF = 140Hz（got ${vn.noiseLPF}）`);
   check((N.au.DIMENSION_AMBIENT_VOICES as Record<string, unknown>).nether === vn, 'DIMENSION_AMBIENT_VOICES 表引用一致');
   (N.au.initAudio as () => void)();
   const ac = N.ac as { oscs: Array<{ frequency: { value: number } }>; gains: Array<{ gain: { value: number } }>; filters: Array<{ type: string; frequency: { value: number } }>; sources: unknown[] };
@@ -268,9 +271,9 @@ export const ac = globalThis.__r71ac;
   /* —— 5. 爆炸距离衰减（纯函数端点 + 位置化播放）—— */
   const eg = N.au.explosionGain as (d: number) => number;
   check(eg(0) === 1 && eg(-5) === 1, '爆炸增益端点：0/负距离 = 1');
-  approx(eg(16), 0.5, 1e-9);
+  check(approx(eg(16), 0.5, 1e-9), `爆炸增益 16 格 = 0.5（got ${eg(16)}）`);
   check(eg(32) === 0 && (N.au.EXPLOSION_RANGE as number) === 32, 'EXPLOSION_RANGE 32 格，32 格外 = 0');
-  approx(eg(31), 1 / 32, 1e-9);
+  check(approx(eg(31), 1 / 32, 1e-9), `爆炸增益 31 格 = 1/32（got ${eg(31)}）`);
   (N.au.setAudioListener as (x: number, y: number, z: number) => void)(0, 0, 0);
   const before = ac.gains.length + ac.paramCalls.length;
   (N.au.sndExplosionAt as (x: number, y: number, z: number, v?: number) => void)(4, 0, 0);
@@ -286,7 +289,10 @@ export const ac = globalThis.__r71ac;
   const E = await runAudioBundle('r71_audio_end', false, true);
   check((E.au.dimensionAmbientKind as () => string)() === 'end', 'end 会话 dimensionAmbientKind = end');
   const ve = (E.au.dimensionAmbientVoice as (k: 'end') => { freqA: number; freqB: number; oscGain: number; noiseLPF: number })('end');
-  approx(ve.freqA, 392); approx(ve.freqB, 588.6); approx(ve.oscGain, 0.018); approx(ve.noiseLPF, 220);
+  check(approx(ve.freqA, 392), `end 声部 freqA = 392Hz（got ${ve.freqA}）`);
+  check(approx(ve.freqB, 588.6), `end 声部 freqB = 588.6Hz（got ${ve.freqB}）`);
+  check(approx(ve.oscGain, 0.018), `end 层增益 oscGain = 0.018（got ${ve.oscGain}）`);
+  check(approx(ve.noiseLPF, 220), `end 垫底低通 noiseLPF = 220Hz（got ${ve.noiseLPF}）`);
   (E.au.initAudio as () => void)();
   const acE = E.ac as { oscs: Array<{ frequency: { value: number } }>; gains: Array<{ gain: { value: number } }>; filters: Array<{ type: string; frequency: { value: number } }> };
   const freqsE = acE.oscs.map(o => o.frequency.value);
@@ -350,7 +356,7 @@ export { burst, spawnParticles, updateParticles, particleLifeProbe, particlePool
   const vy0 = p1.vel[s1.j + 1];
   F.updateParticles(0.1);
   const vy1 = P('burst').vel[s1.j + 1];
-  approx(vy1 - vy0, -18 * 2 * 0.1, 1e-6);
+  check(approx(vy1 - vy0, -18 * 2 * 0.1, 1e-6), `g=2 粒子 0.1s vy 积分 = −18×2×0.1（got ${vy1 - vy0}）`);
   check(vy1 - vy0 < -3, `g=2 粒子 0.1s 内 vy 降 3.6（爆炸碎片更坠，got ${(vy1 - vy0).toFixed(3)}）`);
 
   /* —— 默认 1 / spawnParticles 透传 —— */
@@ -375,7 +381,7 @@ export { burst, spawnParticles, updateParticles, particleLifeProbe, particlePool
   const pv0 = q.vel[sq.j + 1];
   F.updateParticles(0.1);
   const pv1 = P('burst').vel[sq.j + 1];
-  approx(pv1 - pv0, -18 * F.PORTAL_BURST_GRAVITY * 0.1, 1e-6);
+  check(approx(pv1 - pv0, -18 * F.PORTAL_BURST_GRAVITY * 0.1, 1e-6), `浮力粒子 0.1s vy 积分 = −18×G×0.1（got ${pv1 - pv0}）`);
   check(pv1 > pv0, `浮力粒子 0.1s 内 vy 上升 ${(-18 * F.PORTAL_BURST_GRAVITY * 0.1).toFixed(2)}（传送门粒子向上）`);
 }
 

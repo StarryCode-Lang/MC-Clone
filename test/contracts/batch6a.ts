@@ -14,7 +14,7 @@
  * import 无法解析；用项目自带的 rolldown 打包为单文件 ESM 再 import。mobrules 只依赖
  * blocks（无渲染链），BANNER 注入 location/localStorage/document 即可求值。
  */
-import { bundleContract, BANNER_MIN } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_MIN } from '../contracts_harness.ts';
 
 const M = await bundleContract('batch6a', {
   entrySource: `
@@ -44,60 +44,59 @@ export { shadeSeek, strafeYaw, strafeFlipSeconds, knockbackResist, BABY_ZOMBIE, 
 };
 
 
-let n = 0;
-const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };
+const { check, checks } = makeChecker();
 
 /* 1. shadeSeek */
-ok(M.shadeSeek([]) === null, '空表 → null');
-ok(M.shadeSeek([[2, 0, 15], [-3, 0, 15], [0, 4, 15]]) === null, '全部照亮 → null');
-ok(M.shadeSeek([[0, 0, 14]]) !== null && M.shadeSeek([[0, 0, 14]])!.dx === 0, '原地暗格 → 目标 dx 0');
+check(M.shadeSeek([]) === null, '空表 → null');
+check(M.shadeSeek([[2, 0, 15], [-3, 0, 15], [0, 4, 15]]) === null, '全部照亮 → null');
+check(M.shadeSeek([[0, 0, 14]]) !== null && M.shadeSeek([[0, 0, 14]])!.dx === 0, '原地暗格 → 目标 dx 0');
 {
   const r = M.shadeSeek([[2, 0, 15], [4, 0, 10]])!;
-  ok(r.dx === 4 && r.dz === 0, '最近暗格胜出（2 格亮、4 格暗 → 选 4 格）');
-  ok(Math.abs(r.yaw - Math.atan2(-4, 0)) < 1e-9, 'yaw = atan2(-dx, -dz)');
+  check(r.dx === 4 && r.dz === 0, '最近暗格胜出（2 格亮、4 格暗 → 选 4 格）');
+  check(Math.abs(r.yaw - Math.atan2(-4, 0)) < 1e-9, 'yaw = atan2(-dx, -dz)');
 }
 {
   // yaw 语义：暗格在 -z（北）→ yaw 0（实体移动 -sin/-cos → 朝 -z）
   const r = M.shadeSeek([[0, -8, 5]])!;
-  ok(Math.abs(r.yaw) < 1e-9, '暗格 -z → yaw 0（实体朝 -z 移动）');
+  check(Math.abs(r.yaw) < 1e-9, '暗格 -z → yaw 0（实体朝 -z 移动）');
 }
 {
   // 同距离并列 → 取先出现的样本
   const a = M.shadeSeek([[0, 3, 10], [3, 0, 10]])!;
-  ok(a.dx === 0 && a.dz === 3, '同距离并列取先到样本');
+  check(a.dx === 0 && a.dz === 3, '同距离并列取先到样本');
 }
 {
   // 天空光 14 vs 0 都算遮荫；更近的 14 胜过更远的 0
   const r = M.shadeSeek([[1, 1, 14], [5, 0, 0]])!;
-  ok(r.dx === 1 && r.dz === 1, '距离优先：近的天蓝 14 胜过远的全暗 0');
+  check(r.dx === 1 && r.dz === 1, '距离优先：近的天蓝 14 胜过远的全暗 0');
 }
 
 /* 2. strafeYaw / strafeFlipSeconds */
-ok(Math.abs(M.strafeYaw(0, 1) - Math.PI / 2) < 1e-9, 'dir>0 → +90°');
-ok(Math.abs(M.strafeYaw(0, -1) + Math.PI / 2) < 1e-9, 'dir<0 → -90°');
-ok(Math.abs(M.strafeYaw(1.0, 0) - (1.0 + Math.PI / 2)) < 1e-9, 'dir 0 按 +1 处理');
-ok(M.strafeFlipSeconds(() => 0) === 1.5, 'flip 下界 1.5');
-ok(M.strafeFlipSeconds(() => 0.999) > 2.99 && M.strafeFlipSeconds(() => 0.999) <= 3.0, 'flip 上界 → 3.0');
-ok(M.SKELETON_STRAFE_FLIP_MIN === 1.5 && M.SKELETON_STRAFE_FLIP_MAX === 3.0, '走位换向区间常量');
+check(Math.abs(M.strafeYaw(0, 1) - Math.PI / 2) < 1e-9, 'dir>0 → +90°');
+check(Math.abs(M.strafeYaw(0, -1) + Math.PI / 2) < 1e-9, 'dir<0 → -90°');
+check(Math.abs(M.strafeYaw(1.0, 0) - (1.0 + Math.PI / 2)) < 1e-9, 'dir 0 按 +1 处理');
+check(M.strafeFlipSeconds(() => 0) === 1.5, 'flip 下界 1.5');
+check(M.strafeFlipSeconds(() => 0.999) > 2.99 && M.strafeFlipSeconds(() => 0.999) <= 3.0, 'flip 上界 → 3.0');
+check(M.SKELETON_STRAFE_FLIP_MIN === 1.5 && M.SKELETON_STRAFE_FLIP_MAX === 3.0, '走位换向区间常量');
 
 /* 3. knockbackResist */
-ok(M.knockbackResist('irongolem') === 1.0, '铁傀儡击退抗性 1.0（官方）');
-ok(M.knockbackResist('zombie') === 0, '僵尸抗性 0');
-ok(M.knockbackResist('pillager') === 0, '掠夺者抗性 0');
-ok(M.knockbackResist('unknown') === 0, '未知类型 0');
+check(M.knockbackResist('irongolem') === 1.0, '铁傀儡击退抗性 1.0（官方）');
+check(M.knockbackResist('zombie') === 0, '僵尸抗性 0');
+check(M.knockbackResist('pillager') === 0, '掠夺者抗性 0');
+check(M.knockbackResist('unknown') === 0, '未知类型 0');
 
 /* 4. BABY_ZOMBIE */
-ok(M.BABY_ZOMBIE.chance === 0.05, '小僵尸生成概率 5%（官方 Baby Zombie）');
-ok(M.BABY_ZOMBIE.speed === 2.0, '小僵尸移速 ×2');
+check(M.BABY_ZOMBIE.chance === 0.05, '小僵尸生成概率 5%（官方 Baby Zombie）');
+check(M.BABY_ZOMBIE.speed === 2.0, '小僵尸移速 ×2');
 {
   // 生成概率端点（注入 random）：0 → 必中、0.999 → 不中
   const roll = (r: number) => r < M.BABY_ZOMBIE.chance;
-  ok(roll(0) === true && roll(0.999) === false, '5% 概率判定端点');
+  check(roll(0) === true && roll(0.999) === false, '5% 概率判定端点');
 }
 
 /* 5. 猫花色 */
-ok(M.CAT_VARIANTS.length === 6, '6 花色（官方 11 花色子集）');
-ok(M.CAT_VARIANTS[0].key === 'tabby' && M.CAT_VARIANTS[0].body === 0x8a5a2a, 'tabby 躯干色保持默认观感');
+check(M.CAT_VARIANTS.length === 6, '6 花色（官方 11 花色子集）');
+check(M.CAT_VARIANTS[0].key === 'tabby' && M.CAT_VARIANTS[0].body === 0x8a5a2a, 'tabby 躯干色保持默认观感');
 {
   const seen = new Set<number>();
   let deterministic = true;
@@ -109,13 +108,13 @@ ok(M.CAT_VARIANTS[0].key === 'tabby' && M.CAT_VARIANTS[0].body === 0x8a5a2a, 'ta
       seen.add(v);
     }
   }
-  ok(deterministic, 'catVariantIndex 确定性');
-  ok(seen.size === 6, '400 个 home 网格覆盖全部 6 变体（均匀可达）');
+  check(deterministic, 'catVariantIndex 确定性');
+  check(seen.size === 6, '400 个 home 网格覆盖全部 6 变体（均匀可达）');
 }
 
 /* 6. 常量 */
-ok(M.SHADE_SCAN_INTERVAL === 1.2, '找荫扫描间隔 1.2s');
-ok(M.SHADE_SCAN_RADIUS === 8, '找荫扫描半径 8 格');
-ok(JSON.stringify(M.SHADE_SCAN_DISTANCES) === '[2,4,6,8]', '采样距离环 [2,4,6,8]');
+check(M.SHADE_SCAN_INTERVAL === 1.2, '找荫扫描间隔 1.2s');
+check(M.SHADE_SCAN_RADIUS === 8, '找荫扫描半径 8 格');
+check(JSON.stringify(M.SHADE_SCAN_DISTANCES) === '[2,4,6,8]', '采样距离环 [2,4,6,8]');
 
-console.log('batch6a PASS ' + n + ' items');
+console.log('batch6a PASS ' + checks + ' items');

@@ -20,8 +20,6 @@
  */
 import { bundleContract, makeChecker, BANNER_END_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
-const { rolldown } = await import('rolldown');
-
 async function bundle(name: string, entrySource: string, plugins: unknown[] = []) {
   return bundleContract(name, { entrySource: entrySource, banner: BANNER_END_BODY_PERF_DOC, entryFile: name + '_entry', plugins: plugins as never });
 }
@@ -147,8 +145,7 @@ const CRAFT_STUBS: Record<string, string> = {
   player: SHARED_STUBS.player_keys,
   input: SHARED_STUBS.input,
   audio: SHARED_STUBS.audio_click,
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
+  armor: SHARED_STUBS.armor,
 };
 const craftStubPlugin = {
   name: 'wave12-crafting-stubs',

@@ -2,7 +2,7 @@
  * 键鼠输入与指针锁定
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { T, _setCamMode, _setFlying, _setHinted, _setLastSpaceTap, _setMuted, camMode, creative, dead, flying, hinted, lastSpaceTap, muted, settings, sndMaster } from './config';
+import { T, _setCamMode, _setFastFlight, _setFlying, _setHinted, _setLastSpaceTap, _setMuted, camMode, creative, dead, fastFlight, flying, hinted, lastSpaceTap, muted, settings, sndMaster } from './config';
 import { camera, canvas, renderer } from './render';
 import { spawnDrop } from './fx';
 import { KEY_ALIAS, keys, player } from './player';
@@ -65,6 +65,7 @@ export function releaseGameInput(showPause = false) {
   pickQueued = false;
   lastWTap = 0;
   sprintLatch = false;
+  _setFastFlight(false); // 暂停 / 退出锁定 / 面板与死亡路径统一复位极速飞行
   _setPlaceTimer(0);
   for (const k in keys) keys[k] = false;
   if (showPause) overlayEl.style.display = 'flex';
@@ -309,6 +310,15 @@ document.addEventListener('keydown', e => {
       showToast(flying ? T('toastFlyOn') : T('toastFlyOff'));
       _setLastSpaceTap(0);
     } else _setLastSpaceTap(now);
+  }
+  // 极速飞行：仅创造且已飞行时按 X 切换；e.repeat 防护长按重复翻转，其余状态忽略不消费。
+  if (code === 'KeyX' && !e.repeat) {
+    if (creative && flying) {
+      const was = fastFlight;
+      _setFastFlight(!was);
+      showToast(was ? T('toastFastFlyOff') : T('toastFastFlyOn'));
+    }
+    return;
   }
   keys[code] = true;
 });

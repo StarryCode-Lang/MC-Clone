@@ -25,21 +25,14 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { BANNER_HTML_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
 const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
 mkdirSync(tmpDir, { recursive: true });
 
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0, innerHTML: '' });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), addEventListener() {}, body: fakeEl(), pointerLockElement: null };
-globalThis.performance = globalThis.performance || { now: () => 0 };
-`;
+const BANNER = BANNER_HTML_BODY_PERF_DOC;
 
 const entryA = path.join(tmpDir, 'r86_wave8_a_entry.ts');
 writeFileSync(entryA, `
@@ -60,16 +53,12 @@ export { B, RECIPES, matchRecipe };
 `);
 
 const STUB_SOURCE: Record<string, string> = {
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  player: 'export const keys = {};',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  audio: 'export function sndClick() {}',
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
+  inventory: SHARED_STUBS.inventory,
+  creative: SHARED_STUBS.creative,
+  player: SHARED_STUBS.player_keys,
+  input: SHARED_STUBS.input,
+  audio: SHARED_STUBS.audio_click,
+  armor: SHARED_STUBS.armor,
 };
 const uiStubs = {
   name: 'r86-wave8-ui-stubs',
@@ -100,8 +89,7 @@ const B = A.B, M = A.M, D = A.D;
 
 /* —— Bundle E：实体行为（entities/mob_models/mob_save 真实；桩集同 r80）—— */
 const ENT_STUB_SOURCE: Record<string, string> = {
-  render: 'export const scene = { add() {}, remove() {} };\n' +
-    'export const camera = { position: { x: 0, y: 1.62, z: 0, isVector3: true } };',
+  render: SHARED_STUBS.render_cam,
   player: 'const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } }, health: 20, headInWater: false, inWater: false };\n' +
     'export const keys = {};\nexport function isSolid() { return false; }\nexport function drainFood() {}\nexport function addExhaustion() {}\nexport function blockTopHeight() { return 0; }\nexport { player };',
   world: 'const store = new Map();\n' +
@@ -113,18 +101,14 @@ const ENT_STUB_SOURCE: Record<string, string> = {
     'export function spawnArrow() {} export function spawnProj() {}\n' +
     'export function spawnDrop() {}',
   audio: 'export function playTone() {} export function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {} export function sndClick() {} export function playNoise() {}',
-  weather: 'export const weather = ["clear"];\nexport const wCur = { rain: 0, snow: 0 };',
-  lighting: 'export function getLightRaw() { return 0; }',
-  interaction: 'export function camDir() { return { x: 0, y: 0, z: -1 }; }',
-  survival: 'export function damage() {}',
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
+  weather: SHARED_STUBS.weather_arr,
+  lighting: SHARED_STUBS.lighting,
+  interaction: SHARED_STUBS.interaction_back,
+  survival: SHARED_STUBS.survival_damage,
+  inventory: SHARED_STUBS.inventory,
+  creative: SHARED_STUBS.creative,
+  input: SHARED_STUBS.input,
+  armor: SHARED_STUBS.armor,
 };
 const stubPlugin = {
   name: 'r86-wave8-entity-stubs',

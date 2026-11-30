@@ -71,6 +71,7 @@ export function addEffect(id: string, seconds: number, amp = 0) {
 export function removeEffect(id: string) {
   const i = activeEffects.findIndex(e => e.id === id);
   if (i >= 0) { activeEffects.splice(i, 1); reindexEffects(); }
+  if (id === 'absorption') absorption = 0; // 吸收效果移除后点数一并归零，避免残留护盾继续挡伤害
   if (id === 'healthBoost') player.health = Math.min(player.health, maxHealth()); // 第6波：生命上限回落
   markSaveDirty();
 }

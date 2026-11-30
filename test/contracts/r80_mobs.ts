@@ -25,9 +25,9 @@
  * mob_models/mob_save/effects/worldgen 全走真实代码。
  */
 import { bundleContract, makeChecker, BANNER_HTML_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
-import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -101,8 +101,7 @@ export { B, mobs, spawnMobAt, updateMobs, feedMob, killMob, shearMooshroom, appl
   TEMPT_RANGE, TEMPT_STOP_DIST, POLAR_CUB_PROTECT_RANGE, POLAR_AGGRO_RANGE, effectRemaining, setWorldGenContext };
 `, STUB_SOURCE);
 
-const { B, isBreedFood } = R;
-void isBreedFood;
+const { B } = R;
 const { check, checks } = makeChecker();
 const segIds = (reg: Record<string, unknown>, lo: number, hi: number): number[] =>
   Object.keys(reg).map(Number).filter(n => Number.isInteger(n) && n >= lo && n <= hi).sort((a, b) => a - b);

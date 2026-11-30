@@ -21,9 +21,9 @@
  * 仅需浏览器全局 shim。wasm 构建产物用 readFileSync 实例化。
  */
 import { bundleContract, makeChecker, BANNER_DOC_3 } from '../contracts_harness.ts';
-import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 

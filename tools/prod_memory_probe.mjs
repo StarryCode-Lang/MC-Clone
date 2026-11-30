@@ -9,13 +9,15 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { resolveSpawnableBrowser } from '../test/browser_path.mjs';
 
-const root = path.resolve('.');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
 const argOf = (name, def) => { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] ? argv[i + 1] : def; };
 const BASE = argOf('--url', 'http://127.0.0.1:8765').replace(/\/+$/, '');
 const minutes = Math.max(1, Number(argOf('--minutes', '5')) | 0);
-const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const chrome = await resolveSpawnableBrowser();
 const debug = 9461;
 // 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）
 const tmpRoot = path.join(root, 'node_modules/.tmp');

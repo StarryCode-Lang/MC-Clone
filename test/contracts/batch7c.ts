@@ -8,7 +8,7 @@
  *
  * 运行方式说明（自打包）：mobrules/enchants/crafting 只依赖 blocks/config 链。
  */
-import { bundleContract, BANNER_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   inventory: SHARED_STUBS.inventory,
@@ -43,37 +43,36 @@ export { mobBody, mobDrops, ENCHANTS, enchantDef, ENCH_CHANNELING, enchLevelOf, 
 };
 
 
-let n = 0;
-const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };
+const { check, checks } = makeChecker();
 
 /* 1. 鱿鱼 */
-ok(M.mobBody('squid').w === 0.8 && M.mobBody('squid').h === 0.8, '鱿鱼体型 0.8×0.8（官方）');
+check(M.mobBody('squid').w === 0.8 && M.mobBody('squid').h === 0.8, '鱿鱼体型 0.8×0.8（官方）');
 {
   // 掉落端点：random=0 → 墨囊 1；random=0.999 → 3（1..3 均匀，无抢夺）
   const lo = M.mobDrops('squid', () => 0);
   const hi = M.mobDrops('squid', () => 0.999);
-  ok(lo.length === 1 && lo[0]!.type === M.IT_INK_SAC && lo[0]!.count === 1, '鱿鱼 0 探针 → 墨囊 ×1');
-  ok(hi.length === 1 && hi[0]!.type === M.IT_INK_SAC && hi[0]!.count === 3, '鱿鱼 0.999 探针 → 墨囊 ×3');
+  check(lo.length === 1 && lo[0]!.type === M.IT_INK_SAC && lo[0]!.count === 1, '鱿鱼 0 探针 → 墨囊 ×1');
+  check(hi.length === 1 && hi[0]!.type === M.IT_INK_SAC && hi[0]!.count === 3, '鱿鱼 0.999 探针 → 墨囊 ×3');
 }
 
 /* 2. 墨囊物品与配方 */
-ok(M.ITEMS[M.IT_INK_SAC]?.name === '墨囊', '墨囊已注册');
+check(M.ITEMS[M.IT_INK_SAC]?.name === '墨囊', '墨囊已注册');
 {
   const r = M.RECIPES.filter(x => x.out === M.IT_DYE_BLACK && x.kind === 'shapeless'
     && x.cost.length === 1 && x.cost[0]![0] === M.IT_INK_SAC && x.cost[0]![1] === 1);
-  ok(r.length === 1, '配方：1 墨囊 → 1 黑染料（项目边界近似）');
+  check(r.length === 1, '配方：1 墨囊 → 1 黑染料（项目边界近似）');
 }
 
 /* 3. 引雷（官方 Channeling） */
 {
   const d = M.enchantDef(M.ENCH_CHANNELING)!;
-  ok(!!d && d.key === 'channeling' && d.max === 1 && d.weight === 1, '引雷 max 1 / weight 1（官方）');
-  ok(d.kinds.includes('trident'), '三叉戟专属');
-  ok(M.ENCHANTS.some(e => e.key === 'loyalty'), '与忠诚可共存（官方无互斥）');
+  check(!!d && d.key === 'channeling' && d.max === 1 && d.weight === 1, '引雷 max 1 / weight 1（官方）');
+  check(d.kinds.includes('trident'), '三叉戟专属');
+  check(M.ENCHANTS.some(e => e.key === 'loyalty'), '与忠诚可共存（官方无互斥）');
 }
 
 /* 4. 注册表口径 */
-ok(M.ENCHANTS.length === 42, `附魔 42 条（26 + R12 ×5 + R36 ×3 + R39 ×3 + R79 ×2；got ${M.ENCHANTS.length}）`);
-ok(M.ENCHANTS.reduce((a, x) => a + x.weight, 0) === 136, '权重池 136（128 + 第16波 density5/breach2/windBurst1；与 enchant_deep 同口径）');
+check(M.ENCHANTS.length === 42, `附魔 42 条（26 + R12 ×5 + R36 ×3 + R39 ×3 + R79 ×2；got ${M.ENCHANTS.length}）`);
+check(M.ENCHANTS.reduce((a, x) => a + x.weight, 0) === 136, '权重池 136（128 + 第16波 density5/breach2/windBurst1；与 enchant_deep 同口径）');
 
-console.log('batch7c PASS ' + n + ' items');
+console.log('batch7c PASS ' + checks + ' items');

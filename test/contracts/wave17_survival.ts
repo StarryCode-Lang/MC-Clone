@@ -13,9 +13,9 @@
  *   9. 源码接线抽查（interaction 打火石/营火/雨中钓鱼/攻击/挖掘；survival 接触/窒息；player 气泡柱/疲劳）。
  */
 import { bundleContract, makeChecker, BANNER_DOC_4 } from '../contracts_harness.ts';
-import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 

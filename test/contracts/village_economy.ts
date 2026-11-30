@@ -13,9 +13,6 @@
  */
 import { bundleContract, makeChecker, BANNER_DOC_2, SHARED_STUBS } from '../contracts_harness.ts';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = []; export function updateHotbar() {} export function updateHeld() {}',

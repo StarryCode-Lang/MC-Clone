@@ -852,8 +852,8 @@ function takeResult(shift = false) {
   renderGrid();
   renderResult();
 }
-resultSlotEl.addEventListener('click', () => takeResult(false));
-resultSlotEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); takeResult(false); } });
+resultSlotEl.addEventListener('click', (e) => takeResult(e.shiftKey));
+resultSlotEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); takeResult(e.shiftKey); } });
 
 /* ============================================================
    配方书：全部配方可见（解锁机制简化为全量，见交付报告边界）
@@ -949,6 +949,8 @@ function rebuildBook() {
   bookRowsEl = document.createElement('div');
   bookEl.appendChild(bookRowsEl);
   }
+  // 重绘前清空旧行：否则再次 rebuildBook（取料合成 / 搜索输入）会在旧行上重复追加，配方行累积翻倍。
+  bookRowsEl!.innerHTML = '';
   // R8-A D223 排序：可合成优先 → 已合成 → 注册表序（搜索过滤后仍按该序）
   const rows = sortCraftables(RECIPES.map((r, idx) => ({ r, idx, out: r.out, max: maxCraftable(r) })));
   rows.forEach(({ r, idx, max }) => {

@@ -25,11 +25,10 @@
  * blocks/config 真实，render/world/player/fx/audio/survival/weather/inventory/creative/
  * lighting/input/interaction/menus/crops 为可控桩（world 桩支持 setGround 控制地面高度）。
  */
-import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_PERF_DOC } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
-  render: 'export const added = [];\nexport const scene = { add(m) { added.push(m); }, remove() {} };\n' +
-    'export const camera = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0 } };',
+  render: SHARED_STUBS.render_added,
   // world 桩：setGround(y) 控制「y ≤ ground 全实心」的平坦地面（默认 -999 = 全空气）
   world: 'let groundY = -999;\nexport function setGround(y) { groundY = y; }\n' +
     'export function getBlock(x, y, z) { return y <= groundY ? 1 : 0; }\n' +
@@ -42,38 +41,16 @@ const STUB_SOURCE: Record<string, string> = {
     'export function burst(x, y, z, col) { bursts.push([x, y, z, col]); }\nexport function emitSmoke() {}\n' +
     'export function spawnArrow() {}\nexport function spawnDrop() {}\n' +
     'export function spawnProj(kind, x, y, z, vx, vy, vz, hostile, payload, tier) { proj.push({ kind, payload, hostile }); }',
-  audio: 'export function playNoise() {}\nexport function playTone() {}\nexport function sndHurt() {}\nexport function sndClick() {}\nexport function sndMobAt() {} export function sndPatrolHorn() {}\nexport function sndSquid() {}',
-  survival: 'export const hits = [];\nexport function damage(n, cause) { hits.push([n, cause]); }',
-  weather: 'export let weather = "clear";\nexport const wCur = { rain: 0, snow: 0 };\n' +
-    'export function __setWeather(v) { weather = v; }\nexport function _setWeather(v) { weather = v; }\nexport function _setWeatherT(v) {}\n' +
-    'export function columnTopAt() { return -1; }',
-  inventory: 'export const given = [];\nexport const selIdx = 0;\nexport const slots = [];\n' +
-    'export function addItem(type) { given.push(type); return true; }\nexport function updateHotbar() {}\nexport function updateHeld() {}\n' +
-    'export function drawDurability() {}\nexport function selectSlot() {}\nexport function maxStackFor() { return 64; }\n' +
-    'export function addItems() {}\nexport function durabilityFor() { return 0; }',
-  creative: 'export function showToast() {}\nexport function makePixIcon() { return { width: 16, height: 14 }; }\n' +
-    'export function itemSpriteGeometry() { return {}; }\nexport function itemSpriteMaterial() { return {}; }\n' +
-    'export function iconFor() { return document.createElement("canvas"); }\nexport const creative = false;\n' +
-    'export function setCreative() {}\nexport function openInventory() {}\nexport function closeInventory() {}',
-  lighting: 'export function getLightRaw() { return 0; }',
-  input: 'export function _setMouseL() {}\nexport function _setMouseR() {}\nexport function lockPointer() {}\n' +
-    'export function releaseGameInput() {}\nexport const sprintLatch = false;\nexport const overlayEl = null;\nexport const locked = false;',
-  interaction: 'export function camDir() { return { x: 0, y: 0, z: 1 }; }',
-  menus: 'export function heldItem() { return null; }',
-  crops: 'export function trampleFarmland() {}',
-};
-const leafStubs = {
-  name: 'r63-leaf-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer) return null;
-    const imp = importer.replace(/\\/g, '/');
-    if (!imp.includes('/src/') && !imp.includes('r63_entry')) return null;
-    const m = /^(\.\.\/\.\.\/)?\.?\/?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|player|survival)$/.exec(source.replace(/^\.\//, ''));
-    return m ? 'stub:' + m[2] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
+  audio: SHARED_STUBS.audio_full,
+  survival: SHARED_STUBS.survival_hits,
+  weather: SHARED_STUBS.weather_toggle,
+  inventory: SHARED_STUBS.inventory_given,
+  creative: SHARED_STUBS.creative_ui,
+  lighting: SHARED_STUBS.lighting,
+  input: SHARED_STUBS.input_locked,
+  interaction: SHARED_STUBS.interaction_fwd,
+  menus: SHARED_STUBS.menus,
+  crops: SHARED_STUBS.crops_trample,
 };
 
 const M = await bundleContract('r63_r64', {
@@ -116,7 +93,11 @@ export const stubs = { proj, bursts, hits, setGround };
   banner: BANNER_RAF_CTX_BODY_PERF_DOC,
   entryFile: 'r63_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [leafStubs as never],
+  stub: {
+    sources: STUB_SOURCE,
+    match: /^(\.\.\/\.\.\/)?\.?\/?(render|world|lighting|fx|audio|input|interaction|inventory|creative|weather|crops|menus|player|survival)$/,
+    mode: 'leaf',
+  },
 });
 
 
@@ -346,20 +327,26 @@ const bl = M.bl as Record<string, number | ((it: { effects?: unknown[] }, r?: ()
   const { brewModifierResult: mod } = BR;
   const G = bl.IT_GLOWSTONE_DUST as number, R = bl.IT_REDSTONE as number;
   // 强效 II（荧石）：迅捷/力量/再生/剧毒（任务口径「产量 II」= 剧毒 II）/治疗/跳跃/伤害 + 缓慢 IV
-  check(mod(bl.IT_POTION_SPEED, G) === bl.IT_POTION_SPEED_II, '迅捷 + 荧石 → 迅捷 II');
-  check(mod(bl.IT_POTION_STRENGTH, G) === bl.IT_POTION_STRENGTH_II, '力量 + 荧石 → 力量 II');
-  check(mod(bl.IT_POTION_REGEN, G) === bl.IT_POTION_REGEN_II, '再生 + 荧石 → 再生 II');
-  check(mod(bl.IT_POTION_POISON, G) === bl.IT_POTION_POISON_II, '剧毒 + 荧石 → 剧毒 II');
-  check(mod(bl.IT_POTION_HEAL, G) === bl.IT_POTION_HEAL_II, '治疗 + 荧石 → 治疗 II');
-  check(mod(bl.IT_POTION_LEAPING, G) === bl.IT_POTION_LEAPING_II, '跳跃 + 荧石 → 跳跃 II');
-  check(mod(bl.IT_POTION_HARMING, G) === bl.IT_POTION_HARMING_II, '伤害 + 荧石 → 伤害 II');
-  check(mod(bl.IT_POTION_SLOWNESS, G) === bl.IT_POTION_SLOWNESS_IV, '缓慢 + 荧石 → 缓慢 IV');
+  const enhanced: Array<[number, number, string]> = [
+    [bl.IT_POTION_SPEED as number, bl.IT_POTION_SPEED_II as number, '迅捷 + 荧石 → 迅捷 II'],
+    [bl.IT_POTION_STRENGTH as number, bl.IT_POTION_STRENGTH_II as number, '力量 + 荧石 → 力量 II'],
+    [bl.IT_POTION_REGEN as number, bl.IT_POTION_REGEN_II as number, '再生 + 荧石 → 再生 II'],
+    [bl.IT_POTION_POISON as number, bl.IT_POTION_POISON_II as number, '剧毒 + 荧石 → 剧毒 II'],
+    [bl.IT_POTION_HEAL as number, bl.IT_POTION_HEAL_II as number, '治疗 + 荧石 → 治疗 II'],
+    [bl.IT_POTION_LEAPING as number, bl.IT_POTION_LEAPING_II as number, '跳跃 + 荧石 → 跳跃 II'],
+    [bl.IT_POTION_HARMING as number, bl.IT_POTION_HARMING_II as number, '伤害 + 荧石 → 伤害 II'],
+    [bl.IT_POTION_SLOWNESS as number, bl.IT_POTION_SLOWNESS_IV as number, '缓慢 + 荧石 → 缓慢 IV'],
+  ];
+  for (const [base, ii, msg] of enhanced) check(mod(base, G) === ii, msg);
   // 长效（红石）：夜视 D198 / 水肺 D197 / 缓降 / 隐身 / 虚弱
-  check(mod(bl.IT_POTION_NIGHT_VISION, R) === bl.IT_POTION_NIGHT_VISION_EXT, '夜视 + 红石 → 长效夜视（D198）');
-  check(mod(bl.IT_POTION_WATER_BREATHING, R) === bl.IT_POTION_WATER_BREATHING_EXT, '水肺 + 红石 → 长效水肺（D197）');
-  check(mod(bl.IT_POTION_SLOW_FALLING, R) === bl.IT_POTION_SLOW_FALLING_EXT, '缓降 + 红石 → 长效缓降');
-  check(mod(bl.IT_POTION_INVIS, R) === bl.IT_POTION_INVIS_EXT, '隐身 + 红石 → 长效隐身');
-  check(mod(bl.IT_POTION_WEAKNESS, R) === bl.IT_POTION_WEAKNESS_EXT, '虚弱 + 红石 → 长效虚弱');
+  const extended: Array<[number, number, string]> = [
+    [bl.IT_POTION_NIGHT_VISION as number, bl.IT_POTION_NIGHT_VISION_EXT as number, '夜视 + 红石 → 长效夜视（D198）'],
+    [bl.IT_POTION_WATER_BREATHING as number, bl.IT_POTION_WATER_BREATHING_EXT as number, '水肺 + 红石 → 长效水肺（D197）'],
+    [bl.IT_POTION_SLOW_FALLING as number, bl.IT_POTION_SLOW_FALLING_EXT as number, '缓降 + 红石 → 长效缓降'],
+    [bl.IT_POTION_INVIS as number, bl.IT_POTION_INVIS_EXT as number, '隐身 + 红石 → 长效隐身'],
+    [bl.IT_POTION_WEAKNESS as number, bl.IT_POTION_WEAKNESS_EXT as number, '虚弱 + 红石 → 长效虚弱'],
+  ];
+  for (const [base, ext, msg] of extended) check(mod(base, R) === ext, msg);
   // 官方互斥边界
   check(mod(bl.IT_POTION_WEAKNESS, G) === null, '官方边界：虚弱不可增强');
   check(mod(bl.IT_POTION_HEAL, R) === null, '官方边界：治疗（瞬间）不可延长');

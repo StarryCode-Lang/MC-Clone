@@ -9,7 +9,7 @@
  *
  * 运行方式说明（自打包）：commands 链经 batch8a 同款宽桩（world/entities/lighting/…剪断）。
  */
-import { bundleContract, BANNER_PROXY_BODY_PERF_DOC_2, SHARED_STUBS } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_PROXY_BODY_PERF_DOC_2, SHARED_STUBS } from '../contracts_harness.ts';
 
 const STUB_SOURCE: Record<string, string> = {
   inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
@@ -53,84 +53,83 @@ export { resolveSelector, executeCommand, findBlockIdByName, player, gameRules, 
 };
 
 
-let n = 0;
-const ok = (cond: unknown, msg: string) => { n++; if (!cond) throw new Error('FAIL #' + n + ': ' + msg); };
+const { check, checks } = makeChecker();
 
 /* 1. 选择器解析（D229 官方近似） */
-ok(M.resolveSelector('@s') === 'self' && M.resolveSelector('@p') === 'self' && M.resolveSelector('@a') === 'self', '@s/@p/@a → self');
-ok(M.resolveSelector('@e') === 'entities', '@e → entities');
-ok(M.resolveSelector('@x') === null && M.resolveSelector(undefined) === null && M.resolveSelector('steve') === null, '无效选择器 → null');
+check(M.resolveSelector('@s') === 'self' && M.resolveSelector('@p') === 'self' && M.resolveSelector('@a') === 'self', '@s/@p/@a → self');
+check(M.resolveSelector('@e') === 'entities', '@e → entities');
+check(M.resolveSelector('@x') === null && M.resolveSelector(undefined) === null && M.resolveSelector('steve') === null, '无效选择器 → null');
 
 /* 2. /tp 相对坐标（D230 官方 ~ 语法） */
 {
   M.player.pos.set(100, 70, 200);
   const r = M.executeCommand('/tp ~ ~5 ~-10');
-  ok(r.ok, '/tp ~ ~5 ~-10 执行成功');
-  ok(M.player.pos.x === 100.5 && Math.abs(M.player.pos.y - 75) < 1e-9 && M.player.pos.z === 190.5, '相对分量：x 不变、y+5、z-10（居中偏移）');
+  check(r.ok, '/tp ~ ~5 ~-10 执行成功');
+  check(M.player.pos.x === 100.5 && Math.abs(M.player.pos.y - 75) < 1e-9 && M.player.pos.z === 190.5, '相对分量：x 不变、y+5、z-10（居中偏移）');
   const r2 = M.executeCommand('/tp ~3 ~ 2');
-  ok(r2.ok && M.player.pos.x === 103.5 && M.player.pos.z === 2.5, '~3 与绝对值混用');
+  check(r2.ok && M.player.pos.x === 103.5 && M.player.pos.z === 2.5, '~3 与绝对值混用');
 }
 
 /* 3. /weather thunder、/time query、/say（D231/232/233） */
-ok(M.executeCommand('/weather thunder').ok, '/weather thunder 档（官方雷暴）');
-ok(!M.executeCommand('/weather storm').ok, '非法天气拒绝');
-ok(M.executeCommand('/time query daytime').ok, '/time query daytime');
-ok(M.executeCommand('/time query day').ok, '/time query day');
-ok(M.executeCommand('/time query gametime').ok, '/time query gametime');
+check(M.executeCommand('/weather thunder').ok, '/weather thunder 档（官方雷暴）');
+check(!M.executeCommand('/weather storm').ok, '非法天气拒绝');
+check(M.executeCommand('/time query daytime').ok, '/time query daytime');
+check(M.executeCommand('/time query day').ok, '/time query day');
+check(M.executeCommand('/time query gametime').ok, '/time query gametime');
 {
   const s = M.executeCommand('/say 你好 世界');
-  ok(s.ok && s.msg === '<You> 你好 世界', '/say 回显 <You> 文本');
-  ok(!M.executeCommand('/say').ok, '/say 空文本拒绝');
+  check(s.ok && s.msg === '<You> 你好 世界', '/say 回显 <You> 文本');
+  check(!M.executeCommand('/say').ok, '/say 空文本拒绝');
 }
 
 /* 4. /gamerule randomTickSpeed（D234 官方） */
-ok(M.executeCommand('/gamerule randomTickSpeed 3').ok, 'randomTickSpeed 3 生效');
-ok(!M.executeCommand('/gamerule randomTickSpeed 5000').ok, '上限 4096 拒绝 5000');
-ok(M.executeCommand('/gamerule randomTickSpeed 0').ok, '0 = 停止生长');
-ok(M.executeCommand('/gamerule randomTickSpeed 1').ok, '复位 1');
+check(M.executeCommand('/gamerule randomTickSpeed 3').ok, 'randomTickSpeed 3 生效');
+check(!M.executeCommand('/gamerule randomTickSpeed 5000').ok, '上限 4096 拒绝 5000');
+check(M.executeCommand('/gamerule randomTickSpeed 0').ok, '0 = 停止生长');
+check(M.executeCommand('/gamerule randomTickSpeed 1').ok, '复位 1');
 
 /* 5. /effect 选择器剥离（D229 单人近似） */
-ok(M.executeCommand('/effect @a speed 5').ok, '/effect @a speed 5（选择器剥离后生效）');
-ok(M.executeCommand('/effect speed 5').ok, '/effect speed 5（无选择器照常）');
-ok(!M.executeCommand('/effect @x speed 5').ok, '无效选择器拒绝');
+check(M.executeCommand('/effect @a speed 5').ok, '/effect @a speed 5（选择器剥离后生效）');
+check(M.executeCommand('/effect speed 5').ok, '/effect speed 5（无选择器照常）');
+check(!M.executeCommand('/effect @x speed 5').ok, '无效选择器拒绝');
 
 /* 6. /setblock /fill /clone（R9-C 建造类命令） */
 {
   const W = (globalThis as Record<string, unknown>).__stubWorld as { get: (x: number, y: number, z: number) => number; set: (x: number, y: number, z: number, t: number) => void };
-  ok(M.findBlockIdByName('石头') === M.B.STONE && M.findBlockIdByName('Stone') === M.B.STONE
+  check(M.findBlockIdByName('石头') === M.B.STONE && M.findBlockIdByName('Stone') === M.B.STONE
     && M.findBlockIdByName(String(M.B.STONE)) === M.B.STONE && M.findBlockIdByName('没有这个方块') === -1,
     '方块名解析：中文 / 英文 / 数字 id，未知返回 -1');
-  ok(M.findBlockIdByName('空气') === 0 && M.findBlockIdByName('air') === 0 && M.findBlockIdByName('0') === 0,
+  check(M.findBlockIdByName('空气') === 0 && M.findBlockIdByName('air') === 0 && M.findBlockIdByName('0') === 0,
     '空气 / air / 0 → 方块 0（无 BLOCKS 条目也要能解析）');
   // setblock：replace / keep / destroy / 相对坐标 / y 越界
-  ok(M.executeCommand('/setblock 4 64 4 stone').ok && W.get(4, 64, 4) === M.B.STONE, 'setblock 放置石头');
-  ok(!M.executeCommand('/setblock 4 64 4 stone keep').ok, 'keep 遇到非空气拒绝');
-  ok(M.executeCommand('/setblock 4 64 4 glass destroy').ok && W.get(4, 64, 4) === M.B.GLASS, 'destroy 覆盖已有方块');
+  check(M.executeCommand('/setblock 4 64 4 stone').ok && W.get(4, 64, 4) === M.B.STONE, 'setblock 放置石头');
+  check(!M.executeCommand('/setblock 4 64 4 stone keep').ok, 'keep 遇到非空气拒绝');
+  check(M.executeCommand('/setblock 4 64 4 glass destroy').ok && W.get(4, 64, 4) === M.B.GLASS, 'destroy 覆盖已有方块');
   M.player.pos.set(8.5, 64, 8.5);
-  ok(M.executeCommand('/setblock ~1 ~ ~-1 stone').ok && W.get(9, 64, 7) === M.B.STONE, 'setblock 相对坐标 ~1 ~ ~-1');
-  ok(!M.executeCommand('/setblock 4 600 4 stone').ok, 'y 越界拒绝');
-  ok(!M.executeCommand('/setblock 4 64 4').ok, '缺方块参数拒绝');
-  ok(M.executeCommand('/setblock 4 64 4 air').ok && W.get(4, 64, 4) === 0, 'setblock air 清空方块');
+  check(M.executeCommand('/setblock ~1 ~ ~-1 stone').ok && W.get(9, 64, 7) === M.B.STONE, 'setblock 相对坐标 ~1 ~ ~-1');
+  check(!M.executeCommand('/setblock 4 600 4 stone').ok, 'y 越界拒绝');
+  check(!M.executeCommand('/setblock 4 64 4').ok, '缺方块参数拒绝');
+  check(M.executeCommand('/setblock 4 64 4 air').ok && W.get(4, 64, 4) === 0, 'setblock air 清空方块');
   W.set(4, 64, 4, M.B.GLASS); // 复原：后面的 clone 用例以这一格为源
   // fill：replace / keep / hollow / outline / 体积上限
-  ok(M.executeCommand('/fill 20 64 20 22 64 22 glass').ok, 'fill 3x1x3');
+  check(M.executeCommand('/fill 20 64 20 22 64 22 glass').ok, 'fill 3x1x3');
   let allGlass = true;
   for (let x = 20; x <= 22; x++) for (let z = 20; z <= 22; z++) if (W.get(x, 64, z) !== M.B.GLASS) allGlass = false;
-  ok(allGlass, 'fill replace 填满 9 格');
-  ok(M.executeCommand('/fill 20 64 20 22 64 22 stone keep').ok && W.get(20, 64, 20) === M.B.GLASS, 'fill keep 不覆盖已有方块');
+  check(allGlass, 'fill replace 填满 9 格');
+  check(M.executeCommand('/fill 20 64 20 22 64 22 stone keep').ok && W.get(20, 64, 20) === M.B.GLASS, 'fill keep 不覆盖已有方块');
   W.set(30, 64, 30, M.B.STONE);
-  ok(M.executeCommand('/fill 30 64 30 32 66 32 glass hollow').ok, 'fill hollow 3x3x3');
-  ok(W.get(30, 64, 30) === M.B.GLASS && W.get(31, 65, 31) === 0, 'hollow：外壳玻璃 / 内部空气');
+  check(M.executeCommand('/fill 30 64 30 32 66 32 glass hollow').ok, 'fill hollow 3x3x3');
+  check(W.get(30, 64, 30) === M.B.GLASS && W.get(31, 65, 31) === 0, 'hollow：外壳玻璃 / 内部空气');
   W.set(40, 64, 40, M.B.STONE); W.set(41, 65, 41, M.B.STONE);
-  ok(M.executeCommand('/fill 40 64 40 42 66 42 glass outline').ok, 'fill outline 3x3x3');
-  ok(W.get(40, 64, 40) === M.B.GLASS && W.get(41, 65, 41) === M.B.STONE, 'outline：只填外壳、内部保留');
-  ok(!M.executeCommand('/fill 0 64 0 40 100 40 glass').ok, '体积超过 32768 拒绝');
+  check(M.executeCommand('/fill 40 64 40 42 66 42 glass outline').ok, 'fill outline 3x3x3');
+  check(W.get(40, 64, 40) === M.B.GLASS && W.get(41, 65, 41) === M.B.STONE, 'outline：只填外壳、内部保留');
+  check(!M.executeCommand('/fill 0 64 0 40 100 40 glass').ok, '体积超过 32768 拒绝');
   // clone：replace / masked / 重叠快照
-  ok(M.executeCommand('/clone 4 64 4 4 64 4 50 64 50').ok && W.get(50, 64, 50) === M.B.GLASS, 'clone 单格到远处');
+  check(M.executeCommand('/clone 4 64 4 4 64 4 50 64 50').ok && W.get(50, 64, 50) === M.B.GLASS, 'clone 单格到远处');
   W.set(51, 64, 50, M.B.STONE);
-  ok(M.executeCommand('/clone 4 64 4 4 64 4 51 64 50 masked').ok && W.get(51, 64, 50) === M.B.STONE, 'clone masked 不覆盖非空气');
-  ok(M.executeCommand('/clone 4 64 4 4 64 4 51 64 50 replace').ok && W.get(51, 64, 50) === M.B.GLASS, 'clone replace 覆盖');
-  ok(!M.executeCommand('/clone 4 64 4 4 64 4').ok, 'clone 缺目标坐标拒绝');
+  check(M.executeCommand('/clone 4 64 4 4 64 4 51 64 50 masked').ok && W.get(51, 64, 50) === M.B.STONE, 'clone masked 不覆盖非空气');
+  check(M.executeCommand('/clone 4 64 4 4 64 4 51 64 50 replace').ok && W.get(51, 64, 50) === M.B.GLASS, 'clone replace 覆盖');
+  check(!M.executeCommand('/clone 4 64 4 4 64 4').ok, 'clone 缺目标坐标拒绝');
 }
 
 /* 7. /clear /spawnpoint /locate mineshaft /gamerule doMobLoot（R9-B/E 命令 III） */
@@ -138,22 +137,22 @@ ok(!M.executeCommand('/effect @x speed 5').ok, '无效选择器拒绝');
   // /clear：给出物品后清空（背包桩走真实 addItem 需要 inventory 桩支持——直接清 world 桩不适用，
   // 这里验证命令通道本身：空背包 /clear 也应成功并返回 0）
   const c0 = M.executeCommand('/clear');
-  ok(c0.ok, '/clear 空背包成功');
+  check(c0.ok, '/clear 空背包成功');
   // /spawnpoint：相对坐标设置重生点（player 桩 setRespawnPos 为空函数，只验证命令通道）
-  ok(M.executeCommand('/spawnpoint').ok, '/spawnpoint 无参成功（当前位置）');
-  ok(M.executeCommand('/spawnpoint ~ ~5 ~').ok, '/spawnpoint 相对坐标成功');
-  ok(!M.executeCommand('/spawnpoint 4 600 4').ok, '/spawnpoint y 越界拒绝');
+  check(M.executeCommand('/spawnpoint').ok, '/spawnpoint 无参成功（当前位置）');
+  check(M.executeCommand('/spawnpoint ~ ~5 ~').ok, '/spawnpoint 相对坐标成功');
+  check(!M.executeCommand('/spawnpoint 4 600 4').ok, '/spawnpoint y 越界拒绝');
   // /locate mineshaft：加入可定位白名单（自然世界下确定性返回）
   const l1 = M.executeCommand('/locate mineshaft 16');
-  ok(l1.ok || l1.msg.includes('未找到'), '/locate mineshaft 走白名单（不再报用法错误）');
-  ok(!M.executeCommand('/locate atlantis').ok, '/locate 未知结构拒绝');
+  check(l1.ok || l1.msg.includes('未找到'), '/locate mineshaft 走白名单（不再报用法错误）');
+  check(!M.executeCommand('/locate atlantis').ok, '/locate 未知结构拒绝');
   // /gamerule doMobLoot（R9-E）
   const g1 = M.executeCommand('/gamerule doMobLoot false');
-  ok(g1.ok && M.gameRules.doMobLoot === false, '/gamerule doMobLoot false 生效');
+  check(g1.ok && M.gameRules.doMobLoot === false, '/gamerule doMobLoot false 生效');
   M.executeCommand('/gamerule doMobLoot true');
-  ok(M.gameRules.doMobLoot === true, 'doMobLoot 复原为 true');
-  ok(M.executeCommand('/gamerule doMobSpawning false').ok, 'doMobSpawning 仍可用');
+  check(M.gameRules.doMobLoot === true, 'doMobLoot 复原为 true');
+  check(M.executeCommand('/gamerule doMobSpawning false').ok, 'doMobSpawning 仍可用');
   M.executeCommand('/gamerule doMobSpawning true');
 }
 
-console.log('batch8b PASS ' + n + ' items');
+console.log('batch8b PASS ' + checks + ' items');

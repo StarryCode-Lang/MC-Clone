@@ -121,9 +121,11 @@ function buildAttrs(st: MeshState): void {
   geo.setAttribute('uv', attr.uv);
   geo.setAttribute('tileOrigin', attr.tile);
   geo.setIndex(attr.ind);
+  geo.setDrawRange(0, st.iUsed); // 绘制区间限于索引高位水位；空洞段索引已清零为退化三角形
   const old = st.geo;
   st.geo = geo; st.attr = attr;
-  if (st.mesh) { st.mesh.geometry = geo; if (old) old.dispose(); }
+  if (st.mesh) st.mesh.geometry = geo;
+  if (old) old.dispose(); // 自有组几何：Mesh 尚未挂接时旧 GPU 缓冲也需释放，避免几何泄漏
 }
 
 /** 组网格对象（场景内，位置恒为 0：顶点坐标已是世界坐标）。 */
@@ -180,9 +182,18 @@ function writeChunk(st: MeshState, key: number, src: THREE.BufferGeometry, ox: n
   arr.tile.set(quadTileOrigins(a.uv.array as Float32Array), slot.vOff * 2);
   const idx = src.index!.array as Uint32Array;
   for (let i = 0; i < ic; i++) arr.ind[slot.iOff + i] = idx[i] + slot.vOff;
+  // 复用槽位缩容：旧索引尾段必须清零。three 按 index.count（= 缓冲容量）全量提交绘制，
+  // 残留的旧索引会把上一版几何的三角形当幽灵面画出来（残影/错贴图/局部闪烁）；
+  // 索引置 0 后退化为零面积三角形，不产生像素。
+  const tailI = slot.iCap - ic;
+  if (tailI > 0) {
+    arr.ind.fill(0, slot.iOff + ic, slot.iOff + slot.iCap);
+    if (st.attr) st.attr.ind.addUpdateRange(slot.iOff + ic, tailI);
+  }
   slot.vCount = n; slot.iCount = ic;
   if (minY < st.minY) st.minY = minY;
   if (maxY > st.maxY) st.maxY = maxY;
+  st.geo?.setDrawRange(0, st.iUsed);
   markRanges(st, slot);
 }
 

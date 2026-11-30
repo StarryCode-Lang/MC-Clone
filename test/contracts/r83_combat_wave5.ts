@@ -27,19 +27,11 @@
  * savedata/armor/effect_rules/mobrules）无桩直跑；Bundle B = crafting.ts（RECIPES 断言），
  * UI 依赖以桩替换（同 crafting_grid.ts 桩清单）。
  */
-import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleContract, makeChecker, BANNER_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..', '..');
-const tmpDir = path.join(root, 'node_modules', `.tmp-contracts.${process.pid}`);
-mkdirSync(tmpDir, { recursive: true });
-
-/* —— Bundle A：纯数据模块（无桩）—— */
-const entryA = path.join(tmpDir, 'r83_wave5_a_entry.ts');
-writeFileSync(entryA, `
+/* Bundle A：纯数据模块（blocks/enchants/savedata/armor/effect_rules/mobrules 真实，无桩）。 */
+const A = await bundleContract('r83_wave5_a', {
+  entrySource: `
 import * as B from '../../src/blocks';
 import {
   ANVIL_MAX_COST, ENCH_BINDING, ENCH_SHARPNESS, ENCH_SWEEPING, ENCH_SWIFT_SNEAK, ENCH_SOUL_SPEED,
@@ -61,76 +53,39 @@ export {
   serializeSlot, deserializeSlot, armorSlots, frostWalkerLevel, soulSpeedLevel, swiftSneakLevel, wearSoulSpeedBoots,
   attackStats,
 };
-`);
+`,
+  banner: BANNER_DOC,
+  inputName: 'r83_wave5_a',
+  entryFile: 'r83_wave5_a_entry',
+  transform: { typescript: { onlyRemoveTypeImports: true } },
+});
 
-/* —— Bundle B：crafting（UI 依赖桩，同 crafting_grid.ts）—— */
-const entryB = path.join(tmpDir, 'r83_wave5_b_entry.ts');
-writeFileSync(entryB, `
+/* Bundle B：crafting（RECIPES 断言），UI 依赖以桩替换（同 crafting_grid.ts 桩清单）。 */
+const BC = await bundleContract('r83_wave5_b', {
+  entrySource: `
 import * as B from '../../src/blocks';
 import { RECIPES } from '../../src/crafting';
 export { B, RECIPES };
-`);
-
-const BANNER = `
-globalThis.location = new URL('http://localhost/?seed=1337');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-const fakeEl = () => ({ appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} },
-  style: {}, dataset: {}, setAttribute() {}, getContext: () => null, width: 0, height: 0 });
-globalThis.document = { getElementById: () => fakeEl(), createElement: () => fakeEl(), pointerLockElement: null };
-`;
-
-const STUB_SOURCE: Record<string, string> = {
-  inventory: 'export const slots = new Array(9).fill(null); export const selIdx = 0;\n' +
-    'export function updateHeld() {} export function updateHotbar() {} export function drawDurability() {}',
-  creative: 'export function showToast() {} export function iconFor() { return null; }',
-  player: 'export const keys = {};',
-  input: 'export function _setMouseL() {} export function _setMouseR() {}\n' +
-    'export function lockPointer() {} export function releaseGameInput() {}\n' +
-    'export const overlayEl = { style: {} };',
-  audio: 'export function sndClick() {}',
-  armor: 'export const ARMOR_SLOT_COUNT = 4; export const armorSlots = [null, null, null, null];\n' +
-    'export function unequipArmor() {}',
-};
-const uiStubs = {
-  name: 'r83-wave5-ui-stubs',
-  resolveId(source: string, importer: string | undefined) {
-    if (!importer || !importer.replace(/\\/g, '/').includes('/src/crafting')) return null;
-    const m = /^\.\/(inventory|creative|player|input|audio|armor)$/.exec(source);
-    return m ? 'stub:' + m[1] : null;
-  },
-  load(id: string) {
-    return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
-  },
-};
-
-const { rolldown } = await import('rolldown');
-const builtA = await rolldown({
-  input: { r83_wave5_a: entryA },
-  platform: 'node',
+`,
+  banner: BANNER_DOC,
+  inputName: 'r83_wave5_b',
+  entryFile: 'r83_wave5_b_entry',
   transform: { typescript: { onlyRemoveTypeImports: true } },
+  stub: {
+    sources: {
+      inventory: SHARED_STUBS.inventory,
+      creative: SHARED_STUBS.creative,
+      player: SHARED_STUBS.player_keys,
+      input: SHARED_STUBS.input,
+      audio: SHARED_STUBS.audio_click,
+      armor: SHARED_STUBS.armor,
+    },
+    match: /\/src\/crafting/,
+    mode: 'importer',
+  },
 });
-const genA = await builtA.generate({ format: 'esm', banner: BANNER });
-await builtA.close();
-const pathA = path.join(tmpDir, 'r83_wave5_a.mjs');
-writeFileSync(pathA, genA.output[0].code);
 
-const builtB = await rolldown({
-  input: { r83_wave5_b: entryB },
-  platform: 'node',
-  plugins: [uiStubs as never],
-  transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const genB = await builtB.generate({ format: 'esm', banner: BANNER });
-await builtB.close();
-const pathB = path.join(tmpDir, 'r83_wave5_b.mjs');
-writeFileSync(pathB, genB.output[0].code);
-
-const A = await import(pathToFileURL(pathA).href);
-const BC = await import(pathToFileURL(pathB).href);
-
-let checks = 0;
-const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
+const { check, checks } = makeChecker();
 
 /* ==================== 1. 译名校准 ==================== */
 {
@@ -333,9 +288,7 @@ const check = (ok: unknown, msg: string) => { checks++; assert.ok(ok, msg); };
     && B.durabilityFor(B.IT_HOE_I) === 250 && B.durabilityFor(B.IT_HOE_D) === 1561,
     'new tool tiers use official durabilities');
   check(B.isItem(B.IT_AXE_W) && B.isItem(B.IT_SPEAR_W), 'new ids live in ITEMS registry');
-  // 附魔能力（官方 enchantability：木 15 / 石 5 / 铁 14 / 金 22 / 钻 10）
-  const ench = (t: number) => A.B;
-  void ench;
+  // 附魔能力（官方 enchantability：木 15 / 石 5 / 铁 14 / 金 22 / 钻 10）——本表在源码 enchantability 侧，契约不重复断言。
 }
 
 /* ==================== 9. 矛 ==================== */

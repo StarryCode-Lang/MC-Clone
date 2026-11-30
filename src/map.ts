@@ -25,6 +25,10 @@ const explored = new Map(); // "cx,cz" → 已探索区块（无限世界）
 let exploredCX = NaN, exploredCZ = NaN;
 let lastMapDrawAt = 0;
 export const mapOverlay = document.getElementById('mapOverlay');
+// 地图画布缓存：与罗盘同口径，避免 drawMap 节流帧内重复 getElementById
+const mapCanvasEl = typeof document !== 'undefined'
+  ? document.getElementById('mapCanvas') as HTMLCanvasElement | null
+  : null;
 export function markExplored() {
   const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
   if (pcx === exploredCX && pcz === exploredCZ) return; // 数值比较：免每帧字符串拼接
@@ -129,7 +133,7 @@ export function drawMap() {
   if (now - lastMapDrawAt < 33) return;
   lastMapDrawAt = now;
   if (Math.hypot(player.pos.x - mapCenter.x, player.pos.z - mapCenter.z) > 48) ensureMapBase(true); // 走远后自动重新取景
-  const cv = document.getElementById('mapCanvas') as HTMLCanvasElement | null;
+  const cv = mapCanvasEl;
   if (!cv) return;
   const g = cv.getContext('2d');
   if (!g) return;

@@ -60,7 +60,7 @@ function playerLeafCell(): [number, number, number] | null {
 export function updateDripleaf(dt: number): void {
   // 1) 已完全倾斜的格：复位倒计时
   if (resetLeft.size) {
-    for (const [k, left] of [...resetLeft]) {
+    for (const [k, left] of resetLeft) {
       const rem = left - dt;
       if (rem > 0) { resetLeft.set(k, rem); continue; }
       resetLeft.delete(k);
@@ -74,7 +74,7 @@ export function updateDripleaf(dt: number): void {
   const cell = playerLeafCell();
   const curKey = cell ? keyOf(cell[0], cell[1], cell[2]) : null;
   // 离开叶片：其余正在累计的格立即回正（官方未完全倾斜离开会复位）
-  for (const [k] of [...tiltHeld]) {
+  for (const [k] of tiltHeld) {
     if (k === curKey) continue;
     tiltHeld.delete(k);
     const [x, y, z] = k.split(',').map(Number);

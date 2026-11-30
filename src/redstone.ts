@@ -224,6 +224,8 @@ function popDetachedVariants(x: number, y: number, z: number): void {
 export function notifyRedstone(x: number, y: number, z: number, old: number, t: number): void {
   // 第14波：铜灯供能边沿表随方块移除清理（避免同坐标重放继承旧边沿/键长期累积）
   if (isCopperBulb(old) && !isCopperBulb(t)) bulbPowered.delete(rsKey(x, y, z));
+  // 第13波：钟供能边沿表同口径清理（否则同坐标重放的新钟继承旧 true 边沿，首个供能沿不响铃）
+  if (isBell(old) && !isBell(t)) bellPowered.delete(rsKey(x, y, z));
   // 第13波：避雷针登记（放置/破坏/ON⇄OFF）；静态 ext 批置脏（栅栏邻接/活板门/钟等几何随状态重建）
   noteLightningRod(x, y, z, t);
   (globalThis as { __mcMarkDecoBatchDirty?: (x: number, y: number, z: number) => void }).__mcMarkDecoBatchDirty?.(x, y, z);

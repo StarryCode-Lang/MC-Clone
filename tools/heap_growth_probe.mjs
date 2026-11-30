@@ -6,15 +6,17 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { resolveSpawnableBrowser } from '../test/browser_path.mjs';
 
-const root = path.resolve('.');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
 const argOf = (name, def) => { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] ? argv[i + 1] : def; };
 const port = Number(argOf('--port', '8799'));
 const debug = Number(argOf('--debug', '9471'));
 const minutes = Number(argOf('--minutes', '8'));
 const outDir = argOf('--out', path.join(root, 'node_modules/.tmp/heapshot'));
-const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const chrome = await resolveSpawnableBrowser();
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
 await fs.mkdir(outDir, { recursive: true });
@@ -23,7 +25,7 @@ const tmpRoot = path.join(root, 'node_modules/.tmp');
 await Promise.all((await fs.readdir(tmpRoot).catch(() => [])).filter(n => n.startsWith('heap-probe-')).map(n => fs.rm(path.join(tmpRoot, n), { recursive: true, force: true })));
 const profile = path.join(root, 'node_modules/.tmp', `heap-probe-${Date.now()}`);
 await fs.mkdir(path.dirname(profile), { recursive: true });
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort'], { stdio: 'ignore', windowsHide: true });
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore', windowsHide: true });
 const browser = spawn(chrome, [
   '--headless=new', '--no-proxy-server', `--user-data-dir=${profile}`,
   `--remote-debugging-port=${debug}`, '--no-first-run', '--enable-unsafe-swiftshader',

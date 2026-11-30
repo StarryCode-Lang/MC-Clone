@@ -44,15 +44,8 @@ import {
 } from './blocks';
 import { PROFESSIONS, PROFESSION_NAMES, asProfession, type Profession } from './village_rules';
 export { PROFESSIONS, PROFESSION_NAMES, asProfession, type Profession };
-import { T, dayCount } from './config';
-import { slots, updateHeld, updateHotbar } from './inventory';
-import { _setMouseL, _setMouseR, releaseGameInput } from './input';
-import { keys } from './player';
-import { markSaveDirty } from './savedata';
 import { EXTRA_TRADES } from './wonder_r30_station';
-import { playNoise } from './audio';
 import { rollOffers } from './enchants';
-import { addXp } from './experience';
 import type { ItemStack } from './types';
 
 /* ============================================================

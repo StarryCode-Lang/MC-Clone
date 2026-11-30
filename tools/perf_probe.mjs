@@ -16,9 +16,10 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { resolveSpawnableBrowser } from '../test/browser_path.mjs';
 
-const root = path.resolve('.');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
 const arg = (name, fallback = null) => {
   const i = argv.indexOf(name);
@@ -123,7 +124,7 @@ let browser, ws, server;
 try {
   await fs.mkdir(path.dirname(path.join(root, outFile)), { recursive: true });
   server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort'], {
-    stdio: 'ignore', windowsHide: true,
+    cwd: root, stdio: 'ignore', windowsHide: true,
   });
   await until(async () => (await fetch(`http://localhost:${port}`)).ok, 60000);
 
@@ -189,7 +190,7 @@ try {
   // —— 场景 2：飞行前进（流送压力）——
   await evaluate(`(async()=>{const {player}=await import('/src/player.ts');const {_setCreative,_setFlying}=await import('/src/config.ts');_setCreative(true);_setFlying(true);player.pos.y+=24;})()`);
   await pause(1500);
-  await evaluate(`(()=>{const w=window; if(!w.__probeMove){w.__probeMove=true; const {player}=w.__mc_probe_mod||{};}})()`);
+  await evaluate(`(()=>{window.__probeMove = true;})()`);
   // 每帧推进玩家：直接驱动 physics 之外的移动 —— 用 config 的 flying + 每帧位移
   await evaluate(`(async()=>{
     const {player}=await import('/src/player.ts');

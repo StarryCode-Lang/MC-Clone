@@ -287,36 +287,42 @@ function quickMoveToHotbar(get: () => ItemStack | null, set: (v: ItemStack | nul
   updateHotbar(); updateHeld(); redraw();
 }
 
-ingCell.el.addEventListener('click', (e) => {
+type ActivationEvent = Event & { shiftKey?: boolean };
+const ingActivate = (e: ActivationEvent) => {
   const st = curBrew;
   if (!st) return;
   if (e.shiftKey) quickMoveToHotbar(() => st.i, v => st.i = v);
   else slotClick(() => st.i, v => st.i = v, isBrewIngredient);
-});
-fuelCell.el.addEventListener('click', (e) => {
+};
+ingCell.el.addEventListener('click', ingActivate);
+ingCell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ingActivate(e); } });
+const fuelActivate = (e: ActivationEvent) => {
   const st = curBrew;
   if (!st) return;
   if (e.shiftKey) quickMoveToHotbar(() => st.f, v => st.f = v);
   else slotClick(() => st.f, v => st.f = v, t => t === IT_BLAZE_POWDER);
-});
+};
+fuelCell.el.addEventListener('click', fuelActivate);
+fuelCell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fuelActivate(e); } });
 for (let k = 0; k < 3; k++) {
   const cell = bottleCells[k];
-  cell.el.addEventListener('click', (e) => {
+  const activate = (e: ActivationEvent) => {
     const st = curBrew;
     if (!st) return;
     if (e.shiftKey) quickMoveToHotbar(() => st.b[k] ?? null, v => st.b[k] = v);
     else slotClick(() => st.b[k] ?? null, v => st.b[k] = v, t => BOTTLE_ITEMS.has(t));
-  });
-  // 键盘激活（与下排 hotCells 同模式；tabIndex 由 makeCell 统一给 0）
-  cell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cell.el.click(); } });
+  };
+  cell.el.addEventListener('click', activate);
+  cell.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(e); } });
 }
 for (let i = 0; i < 9; i++) {
-  hotCells[i].el.addEventListener('click', (e) => {
+  const activate = (e: ActivationEvent) => {
     if (!curBrew) return;
     if (e.shiftKey) quickMoveHotbar(i);
     else slotClick(() => slots[i], v => slots[i] = v);
-  });
-  hotCells[i].el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hotCells[i].el.click(); } });
+  };
+  hotCells[i].el.addEventListener('click', activate);
+  hotCells[i].el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(e); } });
 }
 
 export function openBrewing(x: number, y: number, z: number) {

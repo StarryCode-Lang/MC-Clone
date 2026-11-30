@@ -18,9 +18,9 @@
  * spawner_registry；config 由 banner 提供 DOM shim）。
  */
 import { bundleContract, makeChecker, BANNER_HTML_BODY_PERF_DOC } from '../contracts_harness.ts';
-import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 

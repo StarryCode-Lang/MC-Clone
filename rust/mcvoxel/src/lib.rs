@@ -50,7 +50,7 @@ pub extern "C" fn abi_version() -> i32 { ABI_VERSION }
 
 #[inline(never)]
 pub unsafe fn mem_u8(off: usize) -> *mut u8 {
-    (MEM.as_mut_ptr() as usize + off) as *mut u8
+    core::ptr::addr_of_mut!(MEM).cast::<u8>().add(off)
 }
 
 // —— 初始化表（JS 传入）——
@@ -100,7 +100,7 @@ const F_CANDLE: u32 = 64;
 pub extern "C" fn offsets() -> *const i32 {
     unsafe {
         // 返回绝对线性内存地址（MEM 未必从地址 0 开始；JS 视图必须用绝对地址）
-        let base = MEM.as_mut_ptr() as usize;
+        let base = core::ptr::addr_of_mut!(MEM) as usize;
         let tab = [OFF_DATA as i32, OFF_LIGHT as i32, OFF_RDATA as i32, OFF_RSKY as i32,
             OFF_RBLK as i32, OFF_RQUEUE as i32, OFF_GEN as i32,
             OFF_OPOS as i32, OFF_OSHADE as i32, OFF_OSKYL as i32, OFF_OBLOCKL as i32, OFF_OUV as i32, OFF_OIND as i32,
@@ -131,7 +131,8 @@ pub extern "C" fn init(seed: i32, sea_lvl: i32, ids_ptr: *const i32, ids_len: i3
                        table_n: i32) {
     unsafe {
         SEED = seed; SEA = sea_lvl;
-        for k in 0..ids_len as usize { IDS[k] = *ids_ptr.add(k); }
+        let ids_n = (ids_len as usize).min(64);
+        for k in 0..ids_n { IDS[k] = *ids_ptr.add(k); }
         let n = if table_n <= 0 { 256 } else { (table_n as usize).min(TABLE_N) };
         FLAGS = core::array::from_fn(|_| 0);
         UVT = core::array::from_fn(|_| 0.0);
