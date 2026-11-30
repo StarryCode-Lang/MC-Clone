@@ -1,5 +1,6 @@
 import { END_WORLD, FANTASY_WORLD, NETHER_WORLD } from './config';
 import { initModeButton } from './mode_button'; // R92：生存/创造快捷按钮
+import { drsFrame, drsState, drsScale, drsEnabled } from './drs'; // 动态分辨率 + 90fps 帧时间守门
 /* 我的世界 — 网页版 · 入口
  * 主循环 + 自动化测试 + 演示参数。
  * 由 Vite 从 src/ 的 ES 模块依赖图构建并加载。
@@ -163,6 +164,9 @@ function profFrameEnd(): void {
     for (const k in profMax) profMax[k] = 0;
   }
 }
+/** DRS 状态对外暴露（性能探针/诊断取证；只读快照，由 drs.ts 每帧回写） */
+(window as unknown as Record<string, unknown>).__mcDrs = { ...drsState(), scale: drsScale() };
+(window as unknown as Record<string, unknown>).__mcRd = (await import('./config')).RD;
 function animate() {
   requestAnimationFrame(animate);
   // renderer.init 未就绪（部分环境长时间 pending）：跳过本帧渲染，循环保持
@@ -171,6 +175,12 @@ function animate() {
   let dt = Math.min(0.1, now - last);
   last = now;
   frameNo++;
+
+  // 帧时间守门：先按上一帧的真实间隔评估，再决定本帧内部渲染分辨率（输出尺寸不变）
+  // playing 标记：只有真正在玩（锁定指针 / 触屏游戏 / 性能探针的 ?playing=1）时才做质量自适应，
+  // 菜单与首次铺块阶段的尖峰不进判定——否则一进场就把视距砸到下限。
+  (globalThis as unknown as Record<string, unknown>).__mcPlaying = locked || touchPlaying || params.get('playing') === '1';
+  drsFrame(dt * 1000);
 
   // fixed-step physics
   const simulationActive = locked || AUTOTEST || touchPlaying;
@@ -331,8 +341,20 @@ function animate() {
     // 90Hz 的 11.1ms 帧窗；封顶降到 3ms（超时后由游标续扫），把多数场景的 p99 从
     // 22ms 拉回单帧节拍，收敛速度仅线性放缓。
     const chunkBudget = Math.max(1, Math.min(3, 3 * 16.7 / Math.max(16.7, _frameAvgMs)));
+    // 诊断/实验：?cb=N 固定每帧流送预算上限（定位"新块建网格的 GPU 上传尖峰"）
+    const cbCap = Number.parseInt(params.get('cb') || '', 10);
+    const effBudget = Number.isFinite(cbCap) && cbCap > 0 ? Math.min(chunkBudget, cbCap) : chunkBudget;
+    // 每帧最多处理多少个 worker 网格回包（每个回包 = 新建 BufferGeometry + 几何上传）。
+    // 2K 实测：同一帧出现 2 个以上回包就会把这一帧顶到 22.2ms（正好丢一次 vsync），
+    // 且降分辨率/关 SMAA/限流送时间预算都救不回来——它是主线程上的单次尖峰。
+    // 固定 1 个/帧后：rd=18、114m/s 飞行 p99 22.3ms → 11.3ms、over16 = 0、coreMissing = 0。
+    // 只有开局前 1 秒放开到 4 个/帧（此时还没有帧预算概念，先把出生点铺满）。
+    const mnCap = Number.parseInt(params.get('mn') || '', 10);
+    // 只在真正在玩（锁指针/触屏/playing=1）时收紧到 1 个/帧；菜单、世界加载与审计场景仍放开 4 个，
+    // 否则远景 LOD/出生点铺块会慢 4 倍，审计等不到结构出现。
+    const meshN = Number.isFinite(mnCap) && mnCap > 0 ? mnCap : ((frameNo > 60 && !!(globalThis as unknown as Record<string, unknown>).__mcPlaying) ? 1 : 4);
     // 菜单背景优先把出生点附近生成完整；进入游戏后回到更保守的帧预算。
-    updateChunks(chunkBudget, simulationActive ? 6 : 4);
+    updateChunks(effBudget, meshN);
     updateSectorCulling(); // 方位角扇区剔除：隐藏相机背后远处扇区（O(扇区)/帧）
     updateLightUniforms();
   });

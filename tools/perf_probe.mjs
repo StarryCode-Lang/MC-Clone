@@ -32,6 +32,11 @@ const port = Number(arg('--port', '8771'));
 const debugPort = Number(arg('--debug-port', '9451'));
 const scenarioMs = Number(arg('--ms', '4000'));
 const rd = arg('--rd', '18');
+/** 飞行场景每帧位移（区块边长 16m，外推对角线速度 ≈ d·√2·fps） */
+const flyStep = Number(arg('--fly', '0.9')) || 0.9;
+// 视口尺寸：默认 1280×800；--w/--h 可跑真实 2560×1440（2K）等目标分辨率
+const winW = Math.max(320, Number(arg('--w', '1280')) || 1280);
+const winH = Math.max(240, Number(arg('--h', '800')) || 800);
 const profile = path.join(root, 'node_modules/.tmp', `perf-probe-${Date.now()}`);
 
 const pause = ms => new Promise(r => setTimeout(r, ms));
@@ -54,12 +59,23 @@ const COLLECT = (ms) => `(async () => {
   const {cacheStats} = await import('/src/cache.ts');
   const frames = [];
   const cpu = [];
+  // 逐帧读取流送分段计时（读取即清零）→ 既能得到场景总量，也能把一次越线归因到具体子系统
+  const spSum = {};
+  const longFrames = [];
   let last = performance.now();
   const start = last;
   await new Promise(resolve => {
     const tick = now => {
-      frames.push(now - last); last = now;
-      cpu.push(globalThis.__mcFrameCpuMs || 0);
+      const dt = now - last; last = now;
+      const c = globalThis.__mcFrameCpuMs || 0;
+      const sp = streamPerfSnapshot();
+      for (const k in sp) if (typeof sp[k] === 'number') spSum[k] = (spSum[k] || 0) + sp[k];
+      frames.push(dt); cpu.push(c);
+      if (dt > 15) {
+        const hot = Object.entries(sp).filter(([, v]) => typeof v === 'number' && v > 0.5)
+          .sort((a, b) => b[1] - a[1]).slice(0, 6);
+        longFrames.push({ at: +(now - start).toFixed(0), dt: +dt.toFixed(1), cpu: +c.toFixed(2), hot });
+      }
       if (now - start >= ${ms}) return resolve();
       requestAnimationFrame(tick);
     };
@@ -113,9 +129,11 @@ const COLLECT = (ms) => `(async () => {
     programs: renderer.info.programs?.length ?? null,
     objects: scene.children.length,
     chunks: chunks.size, meshed, withMesh, coreMissing,
-    streamPerf: streamPerfSnapshot(), stream: streamDiagnostics(), cache: cacheStats(),
+    streamPerf: spSum, stream: streamDiagnostics(), cache: cacheStats(),
+    longFrames,
     mem,
     pos: { x: +player.pos.x.toFixed(1), y: +player.pos.y.toFixed(1), z: +player.pos.z.toFixed(1) },
+    drs: (window.__mcDrs ?? null), rd: (window.__mcRd ?? null),
   };
 })()`;
 
@@ -131,7 +149,7 @@ try {
   const chrome = await resolveSpawnableBrowser();
   browser = spawn(chrome, [
     '--headless=new', '--no-proxy-server', `--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`,
-    '--no-first-run', '--enable-unsafe-swiftshader', '--window-size=1280,800', 'about:blank',
+    '--no-first-run', '--enable-unsafe-swiftshader', `--window-size=${winW},${winH}`, 'about:blank',
   ], { stdio: 'ignore', windowsHide: true });
 
   const page = await until(async () => {
@@ -162,19 +180,20 @@ try {
   };
   await send('Runtime.enable');
   await send('Page.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setDeviceMetricsOverride', { width: winW, height: winH, deviceScaleFactor: 1, mobile: false });
 
   results.renderer = await evaluate(`(()=>{const c=document.createElement('canvas');const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return '(no webgl)';const e=gl.getExtension('WEBGL_debug_renderer_info');return e?String(gl.getParameter(e.UNMASKED_RENDERER_WEBGL)):'webgl(unknown)'})()`).catch(() => '(unknown)');
   const software = /swiftshader|llvmpipe|software|basic render/i.test(results.renderer);
   results.meta = {
     renderer: results.renderer, software,
     node: process.version, at: new Date().toISOString(),
-    scenarioMs, rd, pool: 'auto',
+    scenarioMs, rd, pool: 'auto', viewport: `${winW}x${winH}`,
     caveat: software ? '软件渲染（SwiftShader）：render 段数值不代表真实显卡，仅 CPU 段可比' : '真实 GPU',
   };
 
   const pr = arg('--pr', ''); // DRS 判决实验：像素比降采样（需配合 src/config.ts effRes() 的 pr 参数支持）
-  const base = `world=natural&demo=1&fresh=1&rd=${rd}&time=6000&profile=1${pr ? `&pr=${pr}` : ''}`;
+  const q = arg('--q', '');   // 附加实验参数（如 &drs=0 / &cb=1），A/B 归因用
+  const base = `world=natural&demo=1&fresh=1&rd=${rd}&time=6000&profile=1${pr ? `&pr=${pr}` : ''}${q}`;
   // 场景内增量归因：snapshot 读取即清零 → 场景开始时清一次，结束时读到的是「本场景净增」
   const resetStreamPerf = async () => { await evaluate(`(async()=>{const m=await import('/src/mesher.ts'); m.streamPerfSnapshot(); return 1})()`).catch(() => {}); };
   // —— 场景 1：静止（稳定态预算）——
@@ -192,12 +211,14 @@ try {
   await pause(1500);
   await evaluate(`(()=>{window.__probeMove = true;})()`);
   // 每帧推进玩家：直接驱动 physics 之外的移动 —— 用 config 的 flying + 每帧位移
+  // --fly 为每帧位移（对角线速度 = fly × √2 × fps）：0.9 ≈ 114m/s（超速包线），0.83 ≈ 105m/s（目标极速）
   await evaluate(`(async()=>{
     const {player}=await import('/src/player.ts');
     const {params}=await import('/src/config.ts');
     let stop=false;
+    const d=${flyStep};
     window.__probeStop=()=>{stop=true;};
-    const step=()=>{ if(stop) return; player.pos.x+=0.9; player.pos.z+=0.9; requestAnimationFrame(step); };
+    const step=()=>{ if(stop) return; player.pos.x+=d; player.pos.z+=d; requestAnimationFrame(step); };
     requestAnimationFrame(step);
   })()`);
   await pause(1200);

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { withBrowser, provenance, probeRenderer, cleanupStaleProfiles } from './_browser_harness.mjs';
 const root = path.resolve('.');
 const out = path.join(root, 'test/artifacts/fantasy-viewpoints');
+await fs.mkdir(out, { recursive: true }); // 产物目录可能被清理过，缺失时自动重建
 const { commitSha, worktreeDirty, wasmSha } = await provenance(root);
 // 清理上次运行遗留的同前缀浏览器 profile（运行被中断时不会自删）
 await cleanupStaleProfiles(root, 'fantasy-viewpoints-');

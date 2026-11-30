@@ -243,7 +243,7 @@ function fillRegion(cx, cz, target) {
   }
 }
 const jsL = timed('JS   relight   x12 ', 1, () => { for (let k = 0; k < 12; k++) { fillRegion((k - 6) * 4, (k % 5) * 4, rdataJ); jsLightBFS(64); } return 0; });
-const waRdata = new Uint8Array(ex.memory.buffer, O_RDATA, RW * RW * H);
+const waRdata = new Uint16Array(ex.memory.buffer, O_RDATA, RW * RW * H); // 内核 rdata 是 u16：8 位表 id 高字节为 0，用 u8 视图会把相邻字节读成非法 id
 const waL = timed('WASM relight   x12 ', 1, () => { for (let k = 0; k < 12; k++) { fillRegion((k - 6) * 4, (k % 5) * 4, waRdata); ex.relight((k - 6) * 4, (k % 5) * 4, 64); } return 0; });
 // 纯 BFS 对比（rdata 预装配，剔除装配开销）
 fillRegion(0, 0, rdataJ);

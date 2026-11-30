@@ -6,7 +6,7 @@
 - **玩法**：生存/创造、合成熔炼酿造附魔、红石 I–V、农业流体、钓鱼、药水、附魔、村民交易与袭击、Boss（凋灵/末影龙）、成就统计
 - **生物**：多种生物（含驯服/繁殖/变体/工作方块 AI）
 - **体验**：昼夜天气、键鼠 + 触屏双操控、程序化音效与空间化声像、本地存档 + 备份轮转
-- **性能**：同合同 n=3 探针（Iris Xe D3D11、natural 世界 rd=18）中位帧率 idle 85.84→88.23（+2.78%）、fly 76.98→78.15（+1.52%）；两侧样本区间重叠，属弱正向、未达统计确认。测量方法、样本与边界见 [docs/perf-optimization.md](docs/perf-optimization.md)。
+- **性能**：本机（Intel Iris Xe 集显、ANGLE D3D11、真实 GPU）在 **2560×1440** 实测 idle FPS 90.09–90.19、飞行（114 m/s 对角线）89.65–90.17，p50/p95/p99 ≈ 11.1/11.3/11.4ms，超帧 0–4 帧/6s（全部为 22.2ms 单帧），`coreMissing` 0–1。做法：视距按输出像素定标（2K→16、1080p→32、更小→48）、游戏内 worker 网格回包固定 1 个/帧、DRS 兜底（2K 稳态不降分辨率）。换更强硬件时阈值可重定标跑更高画质，机制不变。测量方法、归因实验与边界见 [docs/perf-optimization.md](docs/perf-optimization.md)。
 
 当前版本 **v12.4.0**。原版对齐账本与刻意简化边界见 [docs/minecraft-alignment.md](docs/minecraft-alignment.md)。
 

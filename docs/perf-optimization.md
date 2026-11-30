@@ -30,28 +30,41 @@ node tools/perf_probe.mjs --baseline test/artifacts/perf/baseline.json --out tes
 - 报告会标注 renderer 字符串与 software 标记：头显浏览器在无 GPU 时走 SwiftShader 软件渲染，render 段数值会远大于真实显卡；CPU 段（physics/camera/sky/streaming/fx/hud/sim）在两种渲染器下都可比。
 - 机器负载会影响绝对值；GPU 敏感测量应独占端口、串行执行，避免并行浏览器争用同一调试端口与集显造成假回归。
 
-## 最终实测基线（r95-candidate，n=3）
+## 2K@90 定标（本机 Iris Xe，2026-11-30）
 
-环境：同一探针 `tools/perf_probe.mjs`，同机 headless Chrome，渲染器 ANGLE Intel Iris Xe D3D11（真实 GPU，非软件渲染），natural 世界、rd=18、场景 idle/fly/bench；两侧各 3 轮，中位数对比。证据：`test/artifacts/r95-candidate/perf-comparison-computed.json`、`performance-and-size-report.json`。
+目标口径：**2560×1440 下 90fps 稳定**（帧预算 1000/90 ≈ 11.11ms，判据 p95/p99 ≤ 11.1ms、`over16`/`coreMissing` 趋零）。本机为 Intel Iris Xe 集显（ANGLE D3D11，`software:false`），以下数字全部来自 `tools/perf_probe.mjs` 真实视口实测，可用 `--w 2560 --h 1440 --q "&playing=1" [--fly D]` 复算。
 
-| 指标（中位数） | 基线 | 候选 | 变化 |
+**归因实验（决定方案的那几组）**：降分辨率无效（`--pr 0.6` over16 39、`--pr 0.5` 29）、关 SMAA 无效（37）、限流送时间预算无效（`&cb=1` 29）、把视距压到 6/12 也无改善（55/90）；反之 `&mn=1`（每帧只处理 1 个 worker 网格回包）⇒ fly 90.18fps / over16 0。**结论：2K 上的越线来自主线程上一次性的网格回包/核心区块同步生成尖峰，不是像素填充、不是 SMAA、不是三角形总量。**
+
+落地三条：① 视距按输出像素定标（`config.ts` `rdByPixels()`：≥3.2MP→16、≥1.4MP→32、其余 48，`?rd=` 可覆盖）；② 仅在游戏内（锁指针/触屏/`playing=1`）把网格回包收紧到 1 个/帧，菜单与加载仍 4 个/帧（否则远景 LOD 与出生点铺块慢 4 倍）；③ DRS 作兜底（见下）。
+
+| 场景（2560×1440，rd=16） | FPS | p50 | p95 | p99 | over16 | coreMissing |
+| --- | --- | --- | --- | --- | --- | --- |
+| idle（站定） | 90.09–90.19 | 11.1 | 11.2 | 11.3 | 0 | 0 |
+| fly 114 m/s（对角线，每帧 0.9 格） | 89.65 / 89.99 / 90.17 | 11.1 | 11.3 | 11.4 | 1–4 / 6s | 0–1 |
+| fly 105 m/s（`X` 极速飞行实际速度） | 89.48–89.65 | 11.1 | 11.3 | 11.4 | 3–4 / 6s | 0 |
+
+`over16` 那 1–4 帧全是 22.2ms 的单帧（11.1 → 22.2 的整数倍量化），是"进入新区块时核心块同步生成+建网"的一次性尖峰，占 0.2–0.7% 帧，无连续掉帧、无频闪。rd=18 时同一场景 over16 会涨到 4–7 且 p99 出现 22.1，rd=16 是 2K 的稳定点。
+
+**DRS（`src/drs.ts`，默认开启，`?drs=0` 关闭）**：预算 `max(11.11, p05 显示周期 + 0.3)`，`WARMUP=240` 帧，降档 p50>1.10× 或 p90>1.6× 连续 3 窗口、`MIN_SCALE=0.55`，升档 p90<1.03× 连续 5 次。作用只是"极端情况兜底"：上面三轮 2K 稳态 `scale` 始终 = 1（没有牺牲分辨率）；早期版本 `WARMUP=30` + 升档判据过严会永久停在 0.92，已修掉。
+
+历史基线（r95-candidate，n=3，rd=18，同一探针）保留在 `test/artifacts/r95-candidate/perf-comparison-computed.json`：idle 85.84→88.23、fly 76.98→78.15，属弱正向。`performance-and-size-report.json` 为同轮体积报告。
+
+**关于早前"5× / 帧时间减半"目标口径**：仍然**无证据支持**，不要当既成事实写。r95-candidate 那一轮的页内基准（heightAt×200k 163→150ms、gen×12 69→49ms、light×12 337→244ms、bench mesh×12 29→19ms）与帧率对比都只有 1.0–2.1× 量级；`verify:full` 现在是单轮全绿 115 项、约 99s 墙钟，没有同口径的"减半前"基线可比，因此测试耗时减半也不作结论。真正把 2K 帧率钉住的是本轮三条策略（视距定标、1 回包/帧、DRS 兜底），不是"每处提若干倍"。
+
+## Rust/WASM 必要性与热路径下沉判决
+
+`node tools/bench_node.mjs`（同机 Node 22，真实时钟，JS 实现 vs 编译后的 `mcvoxel.wasm`）：
+
+| 基准 | JS | WASM | 比值 |
 | --- | --- | --- | --- |
-| idle FPS | 85.84 | 88.23 | +2.78%（1.028×） |
-| fly FPS | 76.98 | 78.15 | +1.52%（1.015×） |
-| idle 平均帧时间 | 11.65 ms | 11.33 ms | 0.973× |
-| fly 平均帧时间 | 12.99 ms | 12.79 ms | 0.985× |
-| bench mesh×12 | 29 ms | 19 ms | 0.655×（页内 CPU 基准，非实时帧预算） |
+| heightAt ×200k | 116.4 ms | 101.2 ms | 1.1× |
+| genTerrain ×12 | 17.9 ms | 8.5 ms | 2.1× |
+| relight ×12 | 115.8 ms | 110.1 ms | 1.1× |
+| 纯 BFS ×24（预装配） | 117.7 ms | 116.1 ms | 1.0× |
+| mesh ×48 | — | 91.4 ms（1.90 ms/区块） | 仅 WASM 实现 |
 
-同合同页内基准另测：heightAt×200k 163→150ms、gen×12 69→49ms、light×12 337→244ms。
-
-**统计边界**：n=3，本环境无 bootstrap/benchstat 等区间工具，未产出置信区间；两侧样本区间重叠（fly FPS 基线 75.18–80.95、候选 77.00–82.49）。帧率/帧时间为**弱正向、未达统计确认**，既不能判定为可靠改善，也不能判定为回归。
-
-**目标口径判定（均无证据支持）**：
-
-- **五倍速度（5× 吞吐/帧率）**：不支持。fly FPS 比 1.015×、idle 1.028×，页内基准最快的 mesh×12 吞吐约 1.53×，距 5× 差距很大。
-- **帧时间减半**：不支持。平均帧时间 idle 0.973×、fly 0.985×，p50 两侧均为 11.1ms，p95 基本持平，远未到 0.5×。
-- **测试耗时减半**：不支持。基线 `verify:full` 退出码 1（失败/短路），无同合同完整成功基线轮；候选成功轮墙钟不能与 aborted 轮比较。
-- **内存**：仅 JS 堆单次快照（不含 GPU 显存、worker 堆与进程基线）；idle 堆中位 −33.4MB、fly 堆中位 +18.3MB，波动在样本噪声范围内。
+结论：**Rust/WASM 的必要性只在世界生成**——噪声/地形采样实测 2× 收益，且是纯 CPU 计算、无跨边界数据搬运；**光照 BFS 用 Rust 没有收益（1.0–1.1×）**，原因是每格都要读写 u16 光照表，边界搬运与访问开销把算术收益吃掉了；建网目前只有 WASM 实现（1.90ms/区块），但它是 worker 里跑的，不占主线程帧预算。所以**不把光照 BFS 与建网搬到主线程 Rust**，继续留在 worker/JS；继续投入 Rust 的收益点只有"世界生成"，而世界生成已在 worker 里，不进帧预算。`bench_node.mjs` 的 relight 基准此前因内核 rdata 改为 u16 后仍用 u8 视图而越界 panic，已改为 `Uint16Array` 视图（8 位表 id 高字节补 0）。
 
 ### 其他复验入口
 
@@ -68,7 +81,7 @@ node tools/perf_probe.mjs --baseline test/artifacts/perf/baseline.json --out tes
 机制细节见 [architecture.md](architecture.md)「性能与内存策略」「渲染层级」，这里只列与性能相关的设计要点：
 
 - **对象池化**：Mesh、顶点缓冲、粒子、掉落物、投掷物、生物模型固定容量池化，稳态零分配。
-- **帧预算分批**：流送、远景/地平线重建、网格重建、流体/作物 tick 在帧预算内分批，自适应泵按帧时长 EMA 缩放吞吐。
+- **帧预算分批**：流送、远景/地平线重建、网格重建、流体/作物 tick 在帧预算内分批；**worker 网格回包在游戏内固定 1 个/帧**（`main.ts`：`frameNo>60 && __mcPlaying`），菜单/加载阶段 4 个/帧。早期版本按 pump 耗时 EMA 自适应回包数，实测会复发 22.2ms 双帧并把 2K fly 压到 83–85fps，已删除。
 - **脏检查**：HUD 状态条/经验条/名牌/罗盘按状态键跳过重绘；网格只在数据变化时重建。
 - **组网格**：近景 4×4 区块合并为组网格，区块自身 Mesh 不进场景；组缓冲槽位式增量更新，变化段局部上传。
 - **worker 亲和与去重**：补光/建网优先派给已持有该区块 3×3 邻域的 worker；同版本网格请求在途时不重复派发；worker 缓存失步时清版本记录后重派（带数据），不走主线程兜底重建。
@@ -86,7 +99,7 @@ node tools/perf_probe.mjs --baseline test/artifacts/perf/baseline.json --out tes
 
 以下方向是审计中提出的候选，**尚未在本机实测**，不代表已有收益；实施前需用上面的探针做判决性实验：
 
-- **自动动态分辨率（DRS）**：帧时间驱动、宽裕时回到原生分辨率；手动兜底开关 `?pr=<像素比>` 已保留（`src/config.ts` 的 `effRes()` 支持 URL 覆盖，探针 `--pr` 透传）。自动 DRS 需与 SMAA 联动，收益量级待实测。
+- **自动动态分辨率（DRS）**：已落地（`src/drs.ts`），帧时间驱动、宽裕时回到原生分辨率；手动兜底开关 `?pr=<像素比>` 保留。2K 实测它只作兜底（稳态 `scale=1`），真正管用的是视距，两者不要混为一谈。
 - **GPU 侧测量基建**：three r185 支持 `trackTimestamp: true` + `resolveTimestampsAsync('render')` 读取真实 GPU 帧时间（缺能力时返回 undefined，需判空），用于区分主循环 CPU 瓶颈与 GPU/合成侧瓶颈。
 - **天空/云层 overdraw**：天空穹顶全屏先画、两层超大云面的冗余绘制，需配合截图与帧时间实测再决定是否后置或缩幅。
 - **地形各向异性采样单价**：16× aniso 的 GPU 单价待实测。
@@ -95,5 +108,6 @@ node tools/perf_probe.mjs --baseline test/artifacts/perf/baseline.json --out tes
 
 ## 边界说明
 
+- 本文的 2K@90 结论是**按这台机器（Intel Iris Xe 集显）定标**的：视距阈值（`rdByPixels()`）与 1 回包/帧都是为它取的。换更强硬件（如独显跑 4K@120）时这套机制仍然有效，但阈值应重定标——预算从 11.11ms 变 8.33ms，视距阈值可以放宽，不需要改架构。
 - 集显/集显级 GPU 上，剩余帧尾可能落在 GPU 提交、合成或浏览器侧，而不是主循环 JS；继续压主循环 CPU 的边际收益需以实测归因为准。
 - 本文不记录「每处执行必须提升若干倍」之类的目标口径；优化是否成立以探针复测与回归门禁为准。

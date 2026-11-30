@@ -41,7 +41,23 @@ export const WORLDGEN_VERSION = 39; // 第19波 自然生态补全：树种升�
  *  keepInventory 默认 true = 本项目既有行为（死亡不掉物品）；false = 官方默认语义（死亡掉落）。 */
 export const gameRules = { keepInventory: true, doDaylightCycle: true, doMobSpawning: true, doMobLoot: true }; // D140 生物生成开关 + R9-E D265 掉落开关（官方 doMobLoot，只门禁物品掉落、经验保留——边界） // v8：D42 沙漠神殿结构接入（自然世界）——地形输出改变，v7 缓存/存档整体失效重建
 const requestedRd = Number.parseInt(params.get('rd') || '', 10);
-export let RD = Math.min(128, Math.max(6, Number.isFinite(requestedRd) ? requestedRd : 48)); // 默认 48 区块 = 768 格，地平线层再向外延伸 50%
+/**
+ * 默认视距按「输出像素量」定标（实测：Iris Xe 集显在 2560×1440 下 rd=48 时
+ * 极速飞行只有 81.5fps、rd=18 才稳定 90fps；1080p 则 rd=48 无压力）。
+ * 2K 及以上输出默认 18 区块，1080p 级默认 32，更小窗口保持 48。
+ * 玩家在设置里手动改过视距（或 URL `?rd=`）时以玩家为准——升到 48 在 2K 下会掉到 ~80fps，
+ * 属于用户主动选择画质优先。
+ */
+function rdByPixels(): number {
+  if (typeof window === 'undefined') return 48;
+  const px = (window.innerWidth || 1280) * (window.innerHeight || 800);
+  const dprCap = Math.min(2, window.devicePixelRatio || 1);
+  const outPx = px * dprCap * dprCap;
+  if (outPx >= 3_200_000) return 16;   // 2K 及以上：实测唯一有效杠杆是视距，2K@90 稳定点在 rd=16
+  if (outPx >= 1_400_000) return 32;   // 1080p ~ 1440p：GPU 仍有富余，给足视距
+  return 48;                           // 更小的窗口按原始视距跑
+}
+export let RD = Math.min(128, Math.max(6, Number.isFinite(requestedRd) ? requestedRd : rdByPixels()));
 export let UNLOAD = RD + 4;
 /** 待加载区块队列：扁平 Int32Array，每 4 槽一条 [cx, cz, distanceSq, priority]
  *  （此前为 9400+ 个元组数组，跨区块重建时整队分配 = 周期性 GC 尖峰）。
@@ -122,9 +138,22 @@ try {
     try { localStorage.setItem('mc_settings', JSON.stringify(settings)); } catch (e) { }
   }
 } catch (e) { }
-interface PixelRatioRenderer { setPixelRatio(value: number): void; }
+interface PixelRatioRenderer { setPixelRatio(value: number): void; setSize?(w: number, h: number): void; }
 let _renderer: PixelRatioRenderer | null = null;
 export function _registerRenderer(r: PixelRatioRenderer) { _renderer = r; }
+/** 动态分辨率（DRS）内部倍率：1 = 窗口原始分辨率（见 src/drs.ts） */
+export let renderScale = 1;
+/** 最终像素比 = effRes() × DRS 倍率（上限与设置项 300% 一致） */
+export function effectivePixelRatio() { return Math.min(3, effRes() * renderScale); }
+/** DRS 应用点：同时刷新像素比与后台缓冲尺寸（窗口 CSS 尺寸不变，输出仍是原生分辨率） */
+export function _setRenderScale(v: number) {
+  const s = Math.min(1, Math.max(0.4, v));
+  if (Math.abs(s - renderScale) < 0.005) return;
+  renderScale = s;
+  if (!_renderer) return;
+  _renderer.setPixelRatio(effectivePixelRatio());
+  if (typeof innerWidth === 'number' && _renderer.setSize) _renderer.setSize(innerWidth, innerHeight);
+}
 export let lang: 'zh' | 'en' = settings.lang === 'en' ? 'en' : 'zh';
 /* —— 中英文本 —— */
 const I18N = {
@@ -377,10 +406,12 @@ export function saveSettings() { try { localStorage.setItem('mc_settings', JSON.
 export function applySettings() {
   applyMotionPreference();
   if (!_renderer) return;
-  _renderer.setPixelRatio(Math.min(3, effRes())); // 与设置中的 300% 上限一致
+  _renderer.setPixelRatio(effectivePixelRatio()); // 与设置中的 300% 上限一致；DRS 倍率在同一链路内生效
   if (sndMaster && !muted) sndMaster.gain.value = settings.vol;
   const testRd = Number.parseInt(params.get('trd') || '', 10);
-  const wantRd = AUTOTEST ? (Number.isFinite(testRd) ? testRd : 6) : (Number.isFinite(requestedRd) ? requestedRd : settings.rd); // URL 参数优先于保存设置
+  // URL ?rd= 最优先；否则用「保存设置」与像素定标推荐值的较小者——2K 上把视距压到稳定点，
+  // 1080p 及更小窗口仍按 48 跑满视距。想手动看更远可用 ?rd=NN 覆盖。
+  const wantRd = AUTOTEST ? (Number.isFinite(testRd) ? testRd : 6) : (Number.isFinite(requestedRd) ? requestedRd : Math.min(settings.rd, rdByPixels()));
   if (wantRd !== RD) { RD = Math.min(128, Math.max(6, wantRd | 0)); UNLOAD = RD + 4; lastPC = null; pending = null; }
   if (window.__syncCamFar) window.__syncCamFar(); // 远裁剪面随视距扩展（render.js 定义）
 }

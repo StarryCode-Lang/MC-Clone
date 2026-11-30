@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { dot, float, max, mix, normalize, positionLocal, pow, uniform, vec3 } from 'three/tsl';
-import { FANTASY_WORLD, RD, SEED, applySettings, effRes, settings, _registerRenderer } from './config';
+import { FANTASY_WORLD, RD, SEED, applySettings, effRes, effectivePixelRatio, settings, _registerRenderer } from './config';
 import { fbm } from './noise';
 import { atlasTex } from './atlas';
 import { loadOptionalWithRetry } from './async_recovery';
@@ -40,7 +40,7 @@ export const renderer = new THREE.WebGPURenderer({
   forceWebGL: forceGL2,
 });
 _registerRenderer(renderer);
-renderer.setPixelRatio(Math.min(3, effRes()));
+renderer.setPixelRatio(effectivePixelRatio());
 renderer.setSize(innerWidth, innerHeight);
 if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
 const rendererCaps = (renderer as unknown as { capabilities?: { getMaxAnisotropy?: () => number } }).capabilities;
