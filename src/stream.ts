@@ -715,7 +715,19 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
       return;
     }
     const ver = stream.meshVer.get(ckey(m.cx, m.cz)) || 0;
-    if ((c.meshVer || 0) !== ver) { stream.stats.dropped++; stream.stats.stale++; return; } // 编辑已使结果过期：丢弃
+    if ((c.meshVer || 0) !== ver) { // 编辑已使结果过期：丢弃
+      stream.stats.dropped++; stream.stats.stale++;
+      // 丢弃不等于放弃：派发之后版本被抬高（编辑/补光重建）却没再派发时，这个区块会
+      // 永远停在“有数据、无网格”的悬空态（奇观视角审计偶发抓到过）。清掉该 worker 的
+      // 邻域版本记录（worker 缓存已陈旧）并按当前版本重派，让它重新收敛。
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        w._cver.delete(ckey(m.cx + dx, m.cz + dz));
+        w._lver.delete(ckey(m.cx + dx, m.cz + dz));
+      }
+      stream.stats.meshRetry = (stream.stats.meshRetry ?? 0) + 1;
+      if (!requestMesh(c, c.meshVer || 0)) meshQueuePush(ckey(m.cx, m.cz));
+      return;
+    }
     // 邻域版本校验（与 light 回包同语义）：派发后任一邻域区块被编辑/重建/补光，
     // worker 基于陈旧邻域算出的边界面不可采用 → 丢弃并清该 worker 邻域版本记录后重派。
     if (flight && Array.isArray(flight.vers)) {

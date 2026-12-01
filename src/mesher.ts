@@ -1042,6 +1042,24 @@ export function updateChunks(budgetMs: number, maxN: number) {
   processReleaseQueue(deadline, pcx, pcz);
   streamPerf.scan += performance.now() - _tScan;
   }
+  // 收敛守卫：核心区里「数据+光照都齐、却始终没有网格」的区块，一旦 pending 游标扫过就再没人认领，
+  // 会变成常驻空洞（奇观视角审计偶发抓到：区块在、数据在、光照在，就是不建网；手动 requestMesh 立刻收敛）。
+  // 每帧最多补 2 个，只在剩余预算内做，成本 ≈ 81 次 Map 查表（约 µs 级）。
+  if (sReady) {
+    let fixed = 0;
+    for (let dz = -CORE_R; dz <= CORE_R && fixed < 2; dz++) {
+      for (let dx = -CORE_R; dx <= CORE_R && fixed < 2; dx++) {
+        const key0 = ckey(pcx + dx, pcz + dz);
+        const cc = chunks.get(key0);
+        if (!cc || !cc.data || !cc.light || cc.mesh || cc.wmesh || cc.lodFar) continue;
+        // 刚派发且还在 180 帧兜底窗口内：交给原有兜底逻辑，不重复占用守卫名额
+        if (cc.meshDispatched !== undefined && frameNo - cc.meshDispatched <= 180) continue;
+        if (performance.now() >= deadline) { fixed = 2; break; }
+        if (!requestMesh(cc, cc.meshVer || 0)) meshQueuePush(key0);
+        fixed++;
+      }
+    }
+  }
   // 远景组和地平线共享 updateChunks 的剩余时间，避免三个独立预算叠加超出一帧。
   { const _t = performance.now(); const farBudget = Math.max(0, deadline - performance.now()); rebuildFarGroups(maxN, Math.min(3, farBudget * 0.22)); streamPerf.far += performance.now() - _t; }
   { const _t = performance.now(); const horizonBudget = Math.max(0, deadline - performance.now()); horizon.rebuild(Math.min(7, horizonBudget * 0.22)); streamPerf.horizon += performance.now() - _t; } // 地平线层：超出区块流送范围的解析高度壳（不生成区块数据）

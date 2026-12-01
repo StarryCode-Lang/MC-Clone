@@ -34,6 +34,8 @@ const scenarioMs = Number(arg('--ms', '4000'));
 const rd = arg('--rd', '18');
 /** 飞行场景每帧位移（区块边长 16m，外推对角线速度 ≈ d·√2·fps） */
 const flyStep = Number(arg('--fly', '0.9')) || 0.9;
+/** 快速转镜场景：每帧偏航角增量（度）。0 表示不测转镜。 */
+const turnDeg = Number(arg('--turn', '0'));
 // 视口尺寸：默认 1280×800；--w/--h 可跑真实 2560×1440（2K）等目标分辨率
 const winW = Math.max(320, Number(arg('--w', '1280')) || 1280);
 const winH = Math.max(240, Number(arg('--h', '800')) || 800);
@@ -117,6 +119,7 @@ const COLLECT = (ms) => `(async () => {
     p99Ms: +q(0.99).toFixed(2),
     maxMs: +Math.max(...frames).toFixed(2),
     over16: frames.filter(v => v > 16.7).length,
+    over16Pct: +(frames.filter(v => v > 16.7).length * 100 / frames.length).toFixed(2),
     over33: frames.filter(v => v > 33.3).length,
     over50: frames.filter(v => v > 50).length,
     frameProfile: (window.__frameProfile ?? null),
@@ -187,7 +190,7 @@ try {
   results.meta = {
     renderer: results.renderer, software,
     node: process.version, at: new Date().toISOString(),
-    scenarioMs, rd, pool: 'auto', viewport: `${winW}x${winH}`,
+    scenarioMs, rd, flyStep, turnDeg, pool: 'auto', viewport: `${winW}x${winH}`,
     caveat: software ? '软件渲染（SwiftShader）：render 段数值不代表真实显卡，仅 CPU 段可比' : '真实 GPU',
   };
 
@@ -216,9 +219,9 @@ try {
     const {player}=await import('/src/player.ts');
     const {params}=await import('/src/config.ts');
     let stop=false;
-    const d=${flyStep};
+    const d=${flyStep}, dy=${turnDeg} * Math.PI / 180;
     window.__probeStop=()=>{stop=true;};
-    const step=()=>{ if(stop) return; player.pos.x+=d; player.pos.z+=d; requestAnimationFrame(step); };
+    const step=()=>{ if(stop) return; if(d){player.pos.x+=d;player.pos.z+=d;} if(dy){player.yaw=(player.yaw||0)+dy;} requestAnimationFrame(step); };
     requestAnimationFrame(step);
   })()`);
   await pause(1200);
