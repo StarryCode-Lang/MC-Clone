@@ -102,6 +102,30 @@ node tools/perf_report.mjs --glob "test/artifacts/perf/x-*.json" --out test/arti
 | 生产构建下 JS 堆/帧率平台值 | `node tools/prod_memory_probe.mjs` |
 | 长时探索内存/流送观察 | `npm run test:long`（`tools/long_exploration_probe.mjs`） |
 
+## 画面质量：近景锐度、云层与水面高光（2026-12-01）
+
+在 2K@90 不变的约束下做了三项只看画面的改动，均有同机位截图对照（`test/artifacts/visual/`）：
+
+| 改动 | 内容 | 观感收益 |
+| --- | --- | --- |
+| 地形图集缩小时采样（`src/atlas.ts`） | `minFilter` 由 `LinearMipmapLinear` 改 `NearestMipmapLinear`（`magFilter` 早已 `Nearest`） | 16px 图块在 2K 下不再被三线性摊成一片糊色：草地/原木/石头的像素块边界在中近景回到硬边（`crop-grass2.png` 对 `crop-grass.png`） |
+| 云贴图（`src/render.ts`） | 128×128 二值 alpha → 256×256 的 fbm 软边 + 云体内部明暗，采样改 `LinearFilter` | 云不再是 2K 下的巨大硬边方格，边缘连续、有厚薄层次（`cloud-day.png` / `cloud-night.png`） |
+| 水面太阳高光（`src/mesher_materials.ts`） | 水面分支加 `viewDir → reflectDir → pow(dot(reflectDir, uSunDir), 26) * 0.55` 的镜面项；`uSunDir` 复用每帧已同步的太阳方向 | 水面出现随视角移动的太阳亮斑（`water-glint.png` 对 `water-noglint.png`：6.4% 采样像素变化，单点最大差 501/765） |
+
+代价与复测（同一探针，2560×1440、`rd=16`、串行独占，2 轮 × 3 场景，原始数据 `test/artifacts/perf/2kv-r{1,2}-*.json`）：
+
+| 场景 | FPS（各轮） | p50 / p95 / p99 | over16 | coreMissing |
+| --- | --- | --- | --- | --- |
+| idle（站定） | 90.11 / 90.16 / 90.14 / 90.10 | 11.1 / 11.3 / 11.3–11.5 | 0–2 帧 | 0 |
+| fly 105–114 m/s | 89.58 / 90.11 / 89.46 / 90.19 / 89.83 | 11.1 / 11.3 / 11.3–11.6 | 0–4 帧 | 0–1 |
+| 其中 1 轮 | 86.78 | p99 22.2 | 20 帧（0.77%） | 1 |
+
+结论口径：稳态仍是 90fps（p50 恒 11.1ms），三项改动没有改变稳态；那 1 轮 86.78 与上一轮同因（进入新区域时的一次性 22.2ms 停顿），不是新增像素成本造成的持续掉帧（该轮 `render` 段均值 2.84ms，与未改动画质时同量级）。三项都不是"更高分辨率渲染"，因此不会随像素数放大。
+
+**可视化巡检结论（`test/artifacts/visual/`，2K 实拍）**：方块与贴图映射、树木/草叶、水面与沙滩、生物（pig/sheep/cow/chicken 模型、光照、无破面）、夜晚天空（云/星/月）均正常；地形 AO 与面明暗本来就存在（`mesher.ts` 逐顶点 3 邻采样 + `FACES` 面系数），只是在平坦地面上不触发，不是缺失。
+
+**已知限制（未在本轮改动，写清根因以免误判为"又坏了"）**：远景/地平线层用"该列高度低于海平面"作为"这里应该是海"的判据（`horizon.ts` 水面分支），而世界生成并不给内陆低洼盆地灌水。于是从低于海平面的干燥盆地（含奇观开挖区，如斗兽场中心 `heightAt≈31`、海平面 63）平视时，会在远处看到一条横贯画面的海平面水带——那是远景层按海平面补的水，近景实际是干的。修它需要"真值水判定"（按实际水方块而非高度推断），属世界生成语义改动，未在本轮做。
+
 ## 当前落地的性能策略
 
 机制细节见 [architecture.md](architecture.md)「性能与内存策略」「渲染层级」，这里只列与性能相关的设计要点：

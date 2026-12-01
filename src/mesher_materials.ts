@@ -3,9 +3,10 @@
  */
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
-import { attribute, clamp, float, fract, mix, max, min, positionLocal, positionWorld, sin, cos, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
+import { attribute, cameraPosition, clamp, float, fract, mix, max, min, positionLocal, positionWorld, pow, sin, cos, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
 import { atlasTex } from './atlas';
 import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
+import { uSunDir } from './render';
 
 export const uDayUniform = uniform(new THREE.Color(1, 1, 1));
 const _lightArr = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0));
@@ -62,6 +63,13 @@ function makeTerrainMat(opacity: number, transparent: boolean, side: THREE.Side,
   if (isWater) {
     light = light.mul(float(1.0).add(
       sin(uTimeUniform.mul(2.2).add(positionWorld.x.mul(2.5)).add(positionWorld.z.mul(1.9))).mul(0.06)));
+    // 太阳方向的水面高光：按反射向量与太阳夹角做窄瓣镜面项（只在水面像素上多算几 ALU，
+    // 不增加绘制批次；日落时随 uSunDir 自然转向，水面不再是纯色平板）。
+    const viewDir = cameraPosition.sub(positionWorld).normalize();
+    // 平面法线 +Y 的镜面反射：r = reflect(-viewDir, up) = (-vx, vy, -vz)，与太阳夹角窄瓣出亮斑
+    const reflectDir = vec3(viewDir.x.mul(-1.0), viewDir.y, viewDir.z.mul(-1.0)).normalize();
+    const glint = pow(max(reflectDir.dot(uSunDir), float(0.0)), float(26.0)).mul(0.55);
+    light = light.add(vec3(1.0, 0.96, 0.86).mul(glint));
     const wave = sin(positionWorld.x.mul(1.8).add(uTimeUniform.mul(2.4))).mul(0.035)
       .add(cos(positionWorld.z.mul(1.5).add(uTimeUniform.mul(1.8))).mul(0.035));
     mat.positionNode = positionLocal.add(vec3(0.0, wave, 0.0));

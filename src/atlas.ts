@@ -2107,7 +2107,7 @@ export const tileAvg: number[] = []; // average color per tile for particles
 }
 export const atlasTex = new THREE.CanvasTexture(atlasCanvas);
 atlasTex.magFilter = THREE.NearestFilter;              // 近处保持像素风
-atlasTex.minFilter = THREE.LinearMipmapLinearFilter;   // 远处用 mipmap 抗闪烁
+atlasTex.minFilter = THREE.NearestMipmapLinearFilter;  // 远处：层内最近邻、层间线性——比 LinearMipmapLinear 明显锐利，像素风不被双线性糊平
 atlasTex.generateMipmaps = true;
 atlasTex.anisotropy = 16; // 各向异性过滤拉满，斜视角更清晰（显卡不支持会自动降级）
 atlasTex.colorSpace = THREE.SRGBColorSpace;

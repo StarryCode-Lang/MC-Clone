@@ -168,20 +168,24 @@ export let cloudTex: THREE.CanvasTexture;
 export const CLOUD_SPAN = 9000;
 export const CLOUD_PERIOD = CLOUD_SPAN / 8;
 {
-  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
   const g = cv.getContext('2d');
   if (!g) throw new Error('2D canvas context unavailable for cloud texture');
-  const img = g.createImageData(128, 128);
-  for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
-    const n = (fbm(x * 0.06, y * 0.06, 3, SEED ^ 777) + 1) / 2;
-    const k = (y * 128 + x) * 4;
-    const on = n > 0.58;
-    img.data[k] = img.data[k + 1] = img.data[k + 2] = 255;
-    img.data[k + 3] = on ? 190 : 0;
+  const img = g.createImageData(256, 256);
+  // 2K 下 128px 的硬边二值云会摊成巨大的方形色块：改为 256px + fbm 软边 + 云体内部明暗，
+  // 边缘 alpha 走 0→1 过渡，配 LinearFilter 后是连续的云絮轮廓（只是纹理采样，与帧预算无关）。
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+    const n = (fbm(x * 0.03, y * 0.03, 4, SEED ^ 777) + 1) / 2;
+    const a = Math.min(1, Math.max(0, (n - 0.54) / 0.05));
+    const body = Math.min(1, Math.max(0, (n - 0.58) / 0.30));
+    const k = (y * 256 + x) * 4;
+    const lum = Math.round(255 * (0.84 + 0.16 * body));
+    img.data[k] = img.data[k + 1] = img.data[k + 2] = lum;
+    img.data[k + 3] = Math.round(a * 205);
   }
   g.putImageData(img, 0, 0);
   cloudTex = new THREE.CanvasTexture(cv);
-  cloudTex.magFilter = cloudTex.minFilter = THREE.NearestFilter;
+  cloudTex.magFilter = cloudTex.minFilter = THREE.LinearFilter;
   cloudTex.wrapS = cloudTex.wrapT = THREE.RepeatWrapping;
   cloudTex.repeat.set(8, 8);
 }

@@ -62,6 +62,10 @@ node tools/build_wasm.mjs
 
 最终 release 轮证据（`test/artifacts/r95-candidate/`）：独立 typecheck 与生产 build PASS；`verify:full` 最终有效轮 120/120、0 FAIL、0 aborted（376.3s，浏览器 autotest 4 分片 / 104 例）；真实 Chrome 验收 63/63、0 console error。基线轮 `verify:full` 退出码 1（失败短路），不存在同合同完整成功基线轮，测试耗时不作减半比较。
 
+## 画面
+
+2560×1440 实拍巡检（`test/artifacts/visual/`）确认方块贴图映射、树木草叶、水面沙滩、生物模型与光照、昼夜天空均正常。近景锐度用"图集缩小时最近邻 mip"、天空云层用 256px 软边 fbm 贴图、水面加太阳镜面高光；这三项在 2K `rd=16` 复测下稳态仍是 90fps（p50 恒 11.1ms）。细节与代价见 [docs/perf-optimization.md](docs/perf-optimization.md)「画面质量」一节。
+
 ## 代码结构
 
 - `src/` 游戏运行时 · `src/wasm/`（WASM 内核 + worker；构建产物入库，CI 用重建产物跑差分与生成一致性校验）· `rust/mcvoxel/` Rust 源码
