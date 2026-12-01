@@ -8,12 +8,13 @@ const mode = process.argv[2] || 'fly105';
 const CLIMB = mode === 'climb';
 const LINE = mode === 'line';
 const STILL = mode === 'still';
+const YAWONLY = mode === 'yaw';   // 只转镜不移动：分离「方向变化」与「位移」
 
 await withBrowser({
   root, port: 8803, debug: 9483,
   profile: path.join(root, 'node_modules/.tmp', `mov2-${Date.now()}`),
   profilePrefix: 'mov2-',
-  extraChromeArgs: ['--window-size=1300,800', '--enable-unsafe-swiftshader'],
+  extraChromeArgs: ['--window-size=1300,800', '--enable-unsafe-swiftshader', ...(process.env.JSFLAGS ? ['--js-flags=' + process.env.JSFLAGS] : []), ...(process.env.CARGS ? process.env.CARGS.split(' ') : [])],
   untilTimeout: 90000,
 }, async ({ send, evaluate, until, pause }) => {
   await send('Emulation.setDeviceMetricsOverride', { width: +(process.env.W||2560), height: +(process.env.H||1440), deviceScaleFactor: 1, mobile: false });
@@ -21,12 +22,18 @@ await withBrowser({
   const drsq = process.env.DRS === '0' ? '&drs=0' : '';
   const cbq = process.env.CBU ? '&cbu=' + process.env.CBU : '';
   const extra = process.env.EXTRA ? process.env.EXTRA : '';
-  await send('Page.navigate', { url: `http://localhost:8803/?playing=1&rd=16&fresh=1&time=6000${mn}${drsq}` });
+  await send('Page.navigate', { url: `http://localhost:8803/?playing=1&rd=${process.env.RD || '16'}&fresh=1&time=6000${mn}${drsq}${cbq}${extra}` });
   await until(() => evaluate('!!window.GAME'));
   await pause(6000);
   await evaluate("(()=>{const o=document.getElementById('overlay');if(o)o.style.display='none';return true})()");
   await evaluate(`(async()=>{const p=await import('/src/player.ts');const cfg=await import('/src/config.ts');cfg._setCreative(true);cfg._setFlying(true);cfg._setDead(false);cfg._setFallDist(0);p.player.health=20;p.player.vel.set(0,0,0);return true})()`);
   await pause(4000);
+  // 对照开关：PR=内部渲染倍率（配合 DRS=0 固定），CLOUDS=0 隐藏两层云（测 overdraw）
+  if (process.env.PR) {
+    const pr = Number(process.env.PR);
+    await evaluate(`(async()=>{const c=await import('/src/config.ts');c._setRenderScale(${pr});return true})()`);
+  }
+  if (process.env.CLOUDS === '0') await evaluate("(async()=>{const r=await import('/src/render.ts');r.clouds.visible=false;r.clouds2.visible=false;return true})()");
 
   const res = await evaluate(`(async()=>{
     const {chunks, ckey} = await import('/src/world.ts');
@@ -40,11 +47,13 @@ await withBrowser({
     const CLIMB = ${CLIMB};
     const LINE = ${LINE};
     const STILL = ${STILL};
+    const YAWONLY = ${YAWONLY};
     const t0 = performance.now();
     const {drsScale} = await import('/src/drs.ts');
     const S = { dt: [], un: [], d: [], m: [], nw: [], q: [], sc: [], js: [], ph: [], farReb: [], hzB: [], app: [] };
     const state = new Map(); const flips = { gain: 0, lose: 0, toFar: 0, toNear: 0 }; const worst = new Map();
     const spikes = [];
+    const attrib = {};
     let last = t0, phase = 0;
     let lastD = null, lastM = null;
     await new Promise(res => {
@@ -59,6 +68,9 @@ await withBrowser({
           player.pos.z += Math.cos(ang) * 40 * s;
           player.pos.y += 55 * s;
           if (player.pos.y > 230) player.pos.y = 70;
+        } else if (YAWONLY) {
+          // 原地转镜：位置不动，只有朝向在 ±28° 之间摆 —— 判断抖动是否由「新方向上的可见集合变化」引起。
+          if (player.pos.y < 78) player.pos.y = 78;
         } else if (LINE) {
           // 直线 105m/s 前进 + 左右扫视（±28°，周期 2s）：贴近「一直往前飞还回头看」的真实操作，
           // 不会像小半径绕圈那样让同一圈边界区块反复进出视距（那会污染频闪计数）。
@@ -70,7 +82,7 @@ await withBrowser({
           if (player.pos.y < 78) player.pos.y = 78;
         }
         player.vel.set(0, 0, 0);
-        player.yaw = STILL ? 0.4 : (LINE ? Math.sin(phase / 1000 * Math.PI) * 0.5 : ang);
+        player.yaw = STILL ? 0.4 : (LINE || YAWONLY ? Math.sin(phase / 1000 * Math.PI) * 0.5 : ang);
         const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
         let un = 0;
         for (let dz = -near; dz <= near; dz++) for (let dx = -near; dx <= near; dx++) {
@@ -103,6 +115,24 @@ await withBrowser({
         S.d.push(st.stats.dispatches.mesh - (lastD === null ? st.stats.dispatches.mesh : lastD));
         S.m.push(st.stats.mesh - (lastM === null ? st.stats.mesh : lastM));
         lastD = st.stats.dispatches.mesh; lastM = st.stats.mesh;
+        // 归因分桶：把超帧帧按「本帧发生了什么」分账，判断 22ms 帧集中在哪类活动上
+        {
+          const tags = [];
+          if ((sp.applyN || 0) > 0) tags.push('apply');
+          if (gp.reallocs > 0) tags.push('realloc');
+          if (gp.writes > 0) tags.push('gwrite');
+          if (fp.rebuilds > 0) tags.push('farReb');
+          if (hzp.builds > 0) tags.push('hzBuild');
+          if (sp.nearWork > 0) tags.push('nearWork');
+          if ((sp.pumpGen || 0) > 0) tags.push('gen');
+          if ((sp.scan || 0) > 0) tags.push('scan');
+          if ((sp.pumpMesh || 0) > 0) tags.push('pumpMesh');
+          if (!tags.length) tags.push('idleFrame');
+          for (const t of tags) {
+            const b = attrib[t] || (attrib[t] = { n: 0, over: 0, ms: 0 });
+            b.n++; b.ms += dt; if (dt > 16) b.over++;
+          }
+        }
         if (dt > 15) {
           const pick = {};
           for (const k of ['pumpApply', 'pumpMesh', 'pumpGen', 'scanNear', 'scanFar', 'far', 'horizon', 'group', 'flushDirty', 'refreshPending', 'memGc', 'applyN']) pick[k] = +(sp[k] || 0).toFixed(2);
@@ -130,7 +160,9 @@ await withBrowser({
       jsMs: { p50: +ql(S.js, .5).toFixed(2), p90: +ql(S.js, .9).toFixed(2), p99: +ql(S.js, .99).toFixed(2), avg: +(sum(S.js) / S.js.length).toFixed(2) },
       drs: { min: Math.min(...S.sc), max: Math.max(...S.sc), end: S.sc[S.sc.length-1] },
       flips, worstChunk: [...worst.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6),
+      fps: +(S.dt.length * 1000 / Math.max(1, S.dt.reduce((a, b) => a + b, 0))).toFixed(2),
       spikes: spikes.slice(0, 14),
+      attrib: Object.fromEntries(Object.entries(attrib).map(([k, v]) => [k, { n: v.n, over: v.over, overPct: +(100 * v.over / Math.max(1, v.n)).toFixed(1), avgMs: +(v.ms / Math.max(1, v.n)).toFixed(2) }])),
     };
   })()`);
   console.log(JSON.stringify(res, null, 1));
