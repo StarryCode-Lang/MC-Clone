@@ -86,6 +86,16 @@ interface StreamWorker extends Worker {
 /** 在途网格请求记账：ver = 派发时目标区块 meshVer；vers = 派发时 3×3 邻域各槽版本快照。
  *  回包时除目标版本外再校验邻域版本，丢弃邻域已变化的陈旧网格（与 light 回包同语义）。 */
 interface MeshFlightEntry { ver: number; vers: number[]; }
+
+/* —— 网格回包排队：几何写入按帧时间预算消化 ——
+ * 回包在 worker 消息回调里同步应用时，一帧内涌入多个回包就会把主线程顶穿
+ * （2K 实测同帧 2 个以上回包 → 这一帧 22.2ms，正好丢一次 vsync）。
+ * 改成：回调里只做记账（释放在途、删在途表、字节归因）并入队；
+ * 邻域版本校验 + applyMeshResult 由 pumpMeshReplies 在流送预算内逐条消化。
+ * 这样派发可以放开（飞行时不再整片近景缺网格），而单帧成本仍有上界。 */
+type MeshOkMessage = Extract<WorkerMessage, { type: 'mesh'; fail?: false }>;
+const meshReplies: Array<{ w: StreamWorker; m: MeshOkMessage; vers?: number[] }> = [];
+const MESH_REPLY_MAX = 48;
 type WorkerMessage =
   | { type: 'ready' }
   | { type: 'initfail'; err?: string }
@@ -714,55 +724,81 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
       if (c.data) buildChunkMesh(c);
       return;
     }
-    const ver = stream.meshVer.get(ckey(m.cx, m.cz)) || 0;
-    if ((c.meshVer || 0) !== ver) { // 编辑已使结果过期：丢弃
-      stream.stats.dropped++; stream.stats.stale++;
-      // 丢弃不等于放弃：派发之后版本被抬高（编辑/补光重建）却没再派发时，这个区块会
-      // 永远停在“有数据、无网格”的悬空态（奇观视角审计偶发抓到过）。清掉该 worker 的
-      // 邻域版本记录（worker 缓存已陈旧）并按当前版本重派，让它重新收敛。
+    // 成功回包：入队，由 pumpMeshReplies 在帧预算内应用（见文件头注释）。
+    meshReplies.push({ w, m, vers: flight && Array.isArray(flight.vers) ? flight.vers.slice() : undefined });
+    if (meshReplies.length > MESH_REPLY_MAX) applyMeshReply(meshReplies.shift()!); // 队列溢出：立即消化最旧一条，保持有界
+    return;
+  }
+}
+
+/** 应用一条已排队的网格成功回包（版本校验 + 几何写入）。调用方保证帧预算。 */
+function applyMeshReply(item: { w: StreamWorker; m: MeshOkMessage; vers?: number[] }): void {
+  const { w, m, vers } = item;
+  const key = ckey(m.cx, m.cz);
+  const c = chunks.get(key);
+  if (!c) return;
+  const ver = stream.meshVer.get(key) || 0;
+  if ((c.meshVer || 0) !== ver) { // 编辑已使结果过期：丢弃
+    stream.stats.dropped++; stream.stats.stale++;
+    // 丢弃不等于放弃：派发之后版本被抬高（编辑/补光重建）却没再派发时，这个区块会
+    // 永远停在“有数据、无网格”的悬空态（奇观视角审计偶发抓到过）。清掉该 worker 的
+    // 邻域版本记录（worker 缓存已陈旧）并按当前版本重派，让它重新收敛。
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      w._cver.delete(ckey(m.cx + dx, m.cz + dz));
+      w._lver.delete(ckey(m.cx + dx, m.cz + dz));
+    }
+    stream.stats.meshRetry = (stream.stats.meshRetry ?? 0) + 1;
+    if (!requestMesh(c, c.meshVer || 0)) meshQueuePush(key);
+    return;
+  }
+  // 邻域版本校验（与 light 回包同语义）：派发后任一邻域区块被编辑/重建/补光，
+  // worker 基于陈旧邻域算出的边界面不可采用 → 丢弃并清该 worker 邻域版本记录后重派。
+  if (Array.isArray(vers)) {
+    let current = true;
+    for (let k = 0; k < 9; k++) {
+      const ch: Chunk | undefined = chunks.get(ckey(m.cx + (k % 3) - 1, m.cz + ((k / 3) | 0) - 1));
+      const version = vers[k];
+      if (!ch || !ch.data || version === undefined || (ch.meshVer || 0) !== version) { current = false; break; }
+    }
+    if (!current) {
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
         w._cver.delete(ckey(m.cx + dx, m.cz + dz));
         w._lver.delete(ckey(m.cx + dx, m.cz + dz));
       }
-      stream.stats.meshRetry = (stream.stats.meshRetry ?? 0) + 1;
-      if (!requestMesh(c, c.meshVer || 0)) meshQueuePush(ckey(m.cx, m.cz));
+      stream.stats.stale++;
+      meshQueuePush(key);
       return;
     }
-    // 邻域版本校验（与 light 回包同语义）：派发后任一邻域区块被编辑/重建/补光，
-    // worker 基于陈旧邻域算出的边界面不可采用 → 丢弃并清该 worker 邻域版本记录后重派。
-    if (flight && Array.isArray(flight.vers)) {
-      let current = true;
-      for (let k = 0; k < 9; k++) {
-        const ch: Chunk | undefined = chunks.get(ckey(m.cx + (k % 3) - 1, m.cz + ((k / 3) | 0) - 1));
-        const version = flight.vers[k];
-        if (!ch || !ch.data || version === undefined || (ch.meshVer || 0) !== version) { current = false; break; }
-      }
-      if (!current) {
-        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-          w._cver.delete(ckey(m.cx + dx, m.cz + dz));
-          w._lver.delete(ckey(m.cx + dx, m.cz + dz));
-        }
-        stream.stats.stale++;
-        meshQueuePush(ckey(m.cx, m.cz));
-        return;
-      }
-    }
-    applyMeshResult(c, {
-      pos: new Float32Array(m.pos), shade: new Float32Array(m.shade), skyl: new Float32Array(m.skyl),
-      blockl: new Float32Array(m.blockl), uv: new Float32Array(m.uv), ind: new Uint32Array(m.ind),
-      wpos: new Float32Array(m.wpos), wshade: new Float32Array(m.wshade), wskyl: new Float32Array(m.wskyl),
-      wblockl: new Float32Array(m.wblockl), wuv: new Float32Array(m.wuv), wind: new Uint32Array(m.wind),
-    });
-    // 兜底：worker 给出「零面网格」但该区块确有地形（maxY > 0）→ 说明 worker 端
-    // 邻域缓存陈旧算出空网格。此时用主线程（数据永远新鲜）重建一次，
-    // 否则该区块会永远没有网格（远景审计曾抓到这种区块）。
-    if (!c.mesh && !c.wmesh && (c.maxY || 0) > 0) {
-      stream.stats.meshEmpty = (stream.stats.meshEmpty ?? 0) + 1;
-      buildChunkMesh(c);
-    }
-    stream.stats.mesh++;
   }
+  applyMeshResult(c, {
+    pos: new Float32Array(m.pos), shade: new Float32Array(m.shade), skyl: new Float32Array(m.skyl),
+    blockl: new Float32Array(m.blockl), uv: new Float32Array(m.uv), ind: new Uint32Array(m.ind),
+    wpos: new Float32Array(m.wpos), wshade: new Float32Array(m.wshade), wskyl: new Float32Array(m.wskyl),
+    wblockl: new Float32Array(m.wblockl), wuv: new Float32Array(m.wuv), wind: new Uint32Array(m.wind),
+  });
+  // 兜底：worker 给出「零面网格」但该区块确有地形（maxY > 0）→ 说明 worker 端
+  // 邻域缓存陈旧算出空网格。此时用主线程（数据永远新鲜）重建一次，
+  // 否则该区块会永远没有网格（远景审计曾抓到这种区块）。
+  if (!c.mesh && !c.wmesh && (c.maxY || 0) > 0) {
+    stream.stats.meshEmpty = (stream.stats.meshEmpty ?? 0) + 1;
+    buildChunkMesh(c);
+  }
+  stream.stats.mesh++;
 }
+
+/** 按帧预算消化已排队的网格回包（在 updateChunks 的流送预算内调用）。
+ *  返回本帧应用的条数；队列非空说明 worker 产出快于消化能力，调用方应减少派发。 */
+export function pumpMeshReplies(budgetMs: number, maxN: number): number {
+  if (!meshReplies.length) return 0;
+  const t0 = performance.now();
+  let done = 0;
+  while (meshReplies.length && done < maxN && performance.now() - t0 <= budgetMs) {
+    applyMeshReply(meshReplies.shift()!);
+    done++;
+  }
+  return done;
+}
+export function meshReplyBacklog(): number { return meshReplies.length; }
 
 // 供 updateChunks 的派发决策
 export function streamReady() { return stream.ready; }

@@ -13,6 +13,12 @@ import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
 
 export const FAR_GROUP = 8;
 
+/* 远景组重建诊断（性能审计用，不参与调度）：每组重建 = 一整块新几何 + GPU 全量上传，
+ * 是飞行期「一次掉两三拍」的候选来源（JS 侧耗时很小，上传发生在首次绘制）。 */
+const farPerf = { rebuilds: 0, verts: 0 };
+export function farPerfStats() { return { ...farPerf }; }
+export function resetFarPerfStats() { farPerf.rebuilds = 0; farPerf.verts = 0; }
+
 export interface FarGroup {
   mesh: THREE.Mesh | null;
   wmesh: THREE.Mesh | null;
@@ -20,6 +26,7 @@ export interface FarGroup {
   dirty: boolean;
   urgent?: boolean; // 成员真正进入/离开远景组（结构变化）：绕过去抖立即重建
   dirtyAt?: number; // 首次标脏时间：已有网格的组去抖重建，避免每个成员到达都整组重算
+  builtAt?: number; // 上次发布完成时间（诊断用）
   hasFar: boolean;
   gx: number;
   gz: number;
@@ -76,6 +83,7 @@ const lodFarMemo = new Map<number, boolean>();
 /* 已有网格的远景组去抖：区块流送期间每个成员到达都会整组重算（8×8 列 + 共面合并），
  * 而旧网格在重建完成前始终可见，重复重建只会白烧主线程。首次建组仍然立即执行。 */
 const FAR_REBUILD_DEBOUNCE_MS = 300;
+
 // 全部高度层参与表面构建；简化仅合并共面面片，不再跳过空间采样点。
 function* buildFarGroup(g: FarGroup): Generator<void> {
   const originX = g.gx * FAR_GROUP * 16, originZ = g.gz * FAR_GROUP * 16;
@@ -207,6 +215,7 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
   // 每次新建 Mesh 都会多留一条记录，长时间飞行线性吃内存。
   function mkFar(existing: THREE.Mesh | null, p: number[], sh_: number[], sl_: number[], bl_: number[], u_: number[], i_: number[], mat: THREE.Material, order: number): THREE.Mesh | null {
     if (!i_.length) { if (existing) recycleTerrainMesh(existing); return null; }
+    farPerf.rebuilds++; farPerf.verts += p.length / 3;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
     geo.setAttribute('shade', new THREE.Float32BufferAttribute(sh_, 1));
@@ -236,6 +245,7 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
   if (g.mesh) deps.registerCullMesh(g.mesh, originX + FAR_GROUP * 8, originZ + FAR_GROUP * 8);
   if (g.wmesh) deps.registerCullMesh(g.wmesh, originX + FAR_GROUP * 8, originZ + FAR_GROUP * 8);
   // 远景替代层已经在场景中，至此才释放对应成员的完整网格。
+  g.builtAt = performance.now();
   // 新层先加入、旧层后移除，使每一帧至少存在一份可见几何。
   if (g.mesh || g.wmesh) {
     for (let lx = 0; lx < FAR_GROUP; lx++) for (let lz = 0; lz < FAR_GROUP; lz++) {
@@ -286,8 +296,11 @@ function rebuild(maxN: number, budgetMs: number) {
     if (g.tier !== -1 && g.tier !== tier) g.dirty = true;
     if (g.dirty || building.has(k)) {
       // 已建过（tier>0 表示上一次构建已发布）且仍在去抖窗口内：本帧不排入
-      // （旧层继续渲染，无交接空档）。成员真正进出组（urgent）例外：结构变化必须立即重建，
-      // 否则新增成员最坏等 300ms+构建时间，离开成员最多残留 300ms 双绘。
+      // （旧层继续渲染，无交接空档）。
+      // 成员真实进出（urgent）必须立即重建：把它留在旧组里等于同一列同时存在远景代理
+      // 和近景真网格，两者高度不同会互相穿插闪烁 —— 比「晚 0.1 秒补细节」难看不只一点。
+      // 曾试过给 urgent 加 120ms 合并间隔（远景组重建 12.9 → 11 次/秒），代价正是上述重叠，
+      // 且 test/contracts/lod_urgent.ts 明确要求 urgent 绕过去抖，故保留原语义。
       const built = g.tier > 0;
       if (building.has(k) || !built || g.urgent || nowT - (g.dirtyAt ?? 0) >= FAR_REBUILD_DEBOUNCE_MS) dirty.push([d2, k, g]);
     }

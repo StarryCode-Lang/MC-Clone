@@ -22,7 +22,7 @@ interface HorizonFloatingStructure { g: number; ext: number; fn: (rx: number, rz
 interface CrystalSilhouette { x: number; z: number; mat: number; ph: number; rad: number; base: number; }
 type WonderElement = { t: 'col' | 'tower' | 'dome' | 'wall' | 'mono'; x: number; z: number; mat: number; y0?: number; hh?: number; r2?: number; len?: number; };
 interface WonderSilhouette { floaty: boolean; baseY: number; P: number; els: WonderElement[]; }
-interface HorizonGroup { mesh: THREE.Mesh | null; wmesh: THREE.Mesh | null; hx: number; hz: number; dirty?: boolean; dirtyAt?: number; urgent?: boolean; proxyChunks?: Set<string>; focusCx?: number; focusCz?: number; }
+interface HorizonGroup { mesh: THREE.Mesh | null; wmesh: THREE.Mesh | null; hx: number; hz: number; dirty?: boolean; dirtyAt?: number; urgent?: boolean; builtAt?: number; proxyChunks?: Set<string>; focusCx?: number; focusCz?: number; }
 
 export interface HorizonDeps {
   nearRadius: () => number;
@@ -44,6 +44,13 @@ export function createHorizon(deps: HorizonDeps) {
   const nearRadius = deps.nearRadius();
   const coreRadius = deps.coreRadius;
 const HZ_CELL = 16; // 地平线瓦片：16×16 区块（256×256 格）合并为 1 个 draw call
+/* 地平线瓦片重建诊断：一瓦片是 16×16 区块的整块解析几何（实测可达 5000+ 三角形），
+ * 整块重建 = 一次数 MB 的 GPU 缓冲上传。高速飞行时近景列不断「长出真网格」，
+ * 每列都会给它所在的瓦片标脏 —— 若不合并，就变成每秒上百次整块重建（远处地形一闪一闪）。 */
+const hzPerf = { builds: 0, verts: 0 };
+function hzPerfStats() { return { ...hzPerf }; }
+function resetHzPerfStats() { hzPerf.builds = 0; hzPerf.verts = 0; }
+(window as unknown as Record<string, unknown>).__mcHzPerf = { stats: hzPerfStats, reset: resetHzPerfStats };
 const hzGroups = new Map<string, HorizonGroup>(); // "hx,hz" → { mesh, wmesh, hx, hz }
 /* —— RNG 重放：远景剪影与真实生成器（stampCrystalField / stampWonder）消耗同一随机序列，
    逐元素重放得到精确的位置/材质/高度/半径，因此地平线剪影与飞近后的真实巨构形状一致，
@@ -635,6 +642,7 @@ function buildHorizonTile(t: HorizonGroup) {
     return m;
   }
   const oldMesh = t.mesh, oldWater = t.wmesh;
+  hzPerf.verts += pos.length / 3 + wpos.length / 3;
   t.mesh = mkHz(oldMesh, pos, shade, skyl, blockl, uv, ind, matHorizon, 0);
   t.wmesh = mkHz(oldWater, wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
   t.proxyChunks = proxyChunks;
@@ -690,6 +698,10 @@ function rebuildHorizonTiles(budgetMs = 7) {
       }
     }
     if (!ex) { todo.push([d, hx, hz, null]); continue; }
+    /* 近景列长出真网格 → urgent，必须立即剔除该列的代理几何：留着就等于同一列同时画
+     * 「地平线代理 + 近景真网格」，两层高度不同会互相穿插闪烁。
+     * 曾试过给 urgent 加 150ms 合并间隔（瓦片重建 70 → 32 次/秒），代价正是上述重叠，
+     * 且 test/contracts/lod_urgent.ts 要求 urgent 绕过去抖，故保留原语义。 */
     if (ex.dirty && (ex.urgent || nowH - (ex.dirtyAt ?? 0) >= HZ_DIRTY_DEBOUNCE_MS)) todo.push([d, hx, hz, ex]);
   }
   if (wantChanged && wantSet) {
@@ -708,6 +720,7 @@ function rebuildHorizonTiles(budgetMs = 7) {
     if (ex ? nDirty >= 3 : nNew >= 4) continue;
     if (performance.now() - t0 > budgetMs) break;
     const t = ex || { hx, hz, mesh: null, wmesh: null };
+    hzPerf.builds++;
     buildHorizonTile(t);
     t.dirty = false; t.dirtyAt = undefined; t.urgent = false;
     hzGroups.set(hx + ',' + hz, t);

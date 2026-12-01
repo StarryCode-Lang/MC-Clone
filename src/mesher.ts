@@ -26,7 +26,7 @@ import { BED_TOP_HEIGHT, opaqueCullNeighbor, player } from './player';
 import { getW } from './wasm/registry';
 import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
 import { markChunkGroupDirty, markChunkGroupRemoved, rebuildDirtyGroups } from './chunk_group';
-import { dropChunkState, enqueueGenDone, resetStreamBudget, stream, streamReady, requestGen, requestMesh, requestLightFor, inflightGenCount, pumpGenDone, meshQueuePush, pumpMeshQueue } from './stream';
+import { dropChunkState, enqueueGenDone, resetStreamBudget, stream, streamReady, requestGen, requestMesh, requestLightFor, inflightGenCount, pumpGenDone, meshQueuePush, pumpMeshQueue, pumpMeshReplies, meshReplyBacklog } from './stream';
 import { cacheGet, cachePut } from './cache';
 import { computeTops } from './worldgen';
 import { frameNo } from './main';
@@ -677,29 +677,39 @@ function refreshPending(pcx: number, pcz: number): Int32Array {
   // 排序结果与原实现逐位一致（同 d2 按 ahead 升序，ahead 相同保持扫描顺序）。
   // 队列本体为扁平 Int32Array（1 次分配替代 9400 个元组数组，消重建期 GC 波）。
   const maxD2 = 2 * RD * RD;
+  /* 「背后」降权：高速前进/转头时，速度反方向那一半近景看不到，却和正前方抢同一份派发预算。
+   * 只对 d ≥ 6 格、且与移动/视线的夹角超过约 110° 的条目加固定环数惩罚（约 3 圈），
+   * 让它排在"看得到的那一圈"之后，但仍排在自己的远端：转回头时只需补几帧，不会留洞。
+   * 近处（<6 格）不加惩罚——脚下方块必须最先到位。 */
+  const BEHIND_PEN = 14;
+  const BEHIND_D2_MIN = 36;
+  const BEHIND_COS2 = 0.1225; // cos(110°)²
+  const keyMax = maxD2 + BEHIND_PEN;
   const limit2 = (RD + 0.5) * (RD + 0.5);
-  if (bucketStart.length < maxD2 + 2) bucketStart = new Int32Array(maxD2 + 2);
-  bucketStart.fill(0, 0, maxD2 + 2);
+  if (bucketStart.length < keyMax + 2) bucketStart = new Int32Array(keyMax + 2);
+  bucketStart.fill(0, 0, keyMax + 2);
   for (let dz = -RD; dz <= RD; dz++) for (let dx = -RD; dx <= RD; dx++) {
     const d2 = dx * dx + dz * dz;
     if (d2 > limit2) continue;
-    bucketStart[d2 + 1]++;
-  }
-  for (let i = 1; i <= maxD2 + 1; i++) bucketStart[i] += bucketStart[i - 1];
-  const total = bucketStart[maxD2 + 1];
-  const next = new Int32Array(total * PENDING_STRIDE);
-  const cursor = bucketStart.slice(0, maxD2 + 2);
-  for (let dz = -RD; dz <= RD; dz++) for (let dx = -RD; dx <= RD; dx++) {
-    const d2 = dx * dx + dz * dz;
-    if (d2 > limit2) continue;
-    // 严格近处优先；只在距离完全相同时用朝向打破平局。
-    // 方向权重不能跨距离环，否则会把生成中心推离玩家并在脚下/侧面留下空洞。
     const ahead = dx * fx + dz * fz;
-    const b = cursor[d2]++ * PENDING_STRIDE;
+    const pen = (d2 >= BEHIND_D2_MIN && ahead < 0 && ahead * ahead > d2 * BEHIND_COS2) ? BEHIND_PEN : 0;
+    bucketStart[d2 + pen + 1]++;
+  }
+  for (let i = 1; i <= keyMax + 1; i++) bucketStart[i] += bucketStart[i - 1];
+  const total = bucketStart[keyMax + 1];
+  const next = new Int32Array(total * PENDING_STRIDE);
+  const cursor = bucketStart.slice(0, keyMax + 2);
+  for (let dz = -RD; dz <= RD; dz++) for (let dx = -RD; dx <= RD; dx++) {
+    const d2 = dx * dx + dz * dz;
+    if (d2 > limit2) continue;
+    // 同一桶内按朝向打破平局（不跨环重排，脚下方块永远最先）。
+    const ahead = dx * fx + dz * fz;
+    const pen = (d2 >= BEHIND_D2_MIN && ahead < 0 && ahead * ahead > d2 * BEHIND_COS2) ? BEHIND_PEN : 0;
+    const b = cursor[d2 + pen]++ * PENDING_STRIDE;
     next[b] = pcx + dx; next[b + 1] = pcz + dz; next[b + 2] = d2; next[b + 3] = -ahead;
   }
-  for (let d2 = 0; d2 <= maxD2; d2++) {
-    const s = bucketStart[d2], e = bucketStart[d2 + 1];
+  for (let k = 0; k <= keyMax; k++) {
+    const s = bucketStart[k], e = bucketStart[k + 1];
     for (let i = s + 1; i < e; i++) {
       const b = i * PENDING_STRIDE;
       _pendTmp.set(next.subarray(b, b + PENDING_STRIDE));
@@ -713,7 +723,13 @@ function refreshPending(pcx: number, pcz: number): Int32Array {
     }
   }
   _setPending(next);
-  _setPendingIdx(0); // 玩家跨区块后队列重排，游标归零
+  // 旧实现每次跨区块都从这里把游标归零：队列按距离排序，而每帧扫描受「帧时间预算 +
+  // 每帧迭代上限」约束，高速移动时每 0.1-0.2s 就重置一次，游标永远扫不到队列尾部
+  // （也就是近景最外圈 11-12 格）——那几圈区块有数据、有光照，却永远等不到建网派发，
+  // 于是整片视野长期停在远景低模（实测这类「卡住」的区块稳定占用近景 1-10%）。
+  // 改为保序续扫 + 到尾部回绕，保证每个待办条目都会在一个完整巡回内被处理。
+  const len = next.length / PENDING_STRIDE;
+  if (pendingIdx >= len) _setPendingIdx(0);
   return next;
 }
 // 奇观世界的大型建筑会让单区块网格的面数和 draw call 显著增加。
@@ -737,12 +753,24 @@ const releaseQueue = new Set<number>();
 const RELEASE_SCAN_MAX = 4096; // 单次扫描条目上界：队列异常增长时也不会再整表遍历成尖峰
 const RELEASE_BATCH_MAX = 8;   // 单帧最多释放的区块数
 const RELEASE_MS_MAX = 0.75;   // 单帧释放队列的时间上限
+/* 数据释放半径 = NEAR_R + RELEASE_MARGIN。必须大于 NEAR_R + 1：
+ * 建网需要 3×3 邻域，若邻域刚被释放，主线程就要同步 getChunk 把它「复活」（单块 2-5ms），
+ * 而复活额度只有 1-3 块/帧 —— 高速飞行/转镜时这正是「新区域半天没有细节」和偶发
+ * 22ms 顿挫的来源。留 6 格余量后，近景区块的所有邻域都必然驻留，复活路径在正常游玩中
+ * 基本不再触发（内存代价是半径 14→18 的一圈区块数据，约 20-40MB）。 */
+const RELEASE_MARGIN = 6;
+/* 每帧「落地」的网格数上限（落地 = 新建 BufferGeometry 并写入所在组缓冲）。
+ * worker 回包先入队（stream.ts meshReplies），主线程按帧预算抽取落地；上限只是防单帧爆量。 */
+const APPLY_PER_FRAME = 4;
+/* 回包积压上限：积压到这个数就不再派发新网格（游标停在原条目等下一帧），
+ * 避免「派发跑得比落地快 → 回包队列溢出丢件 → 同一块反复重建」的空转。 */
+const MESH_BACKLOG_GATE = 8;
 let releaseScanIdx = 0;        // 扫描游标（跨扫描周期续扫）
 let releaseScanQueue: Int32Array | null = null; // 上次扫描的队列引用：变化即玩家跨区块重建
 
 function scanReleaseCandidates(queue: Int32Array) {
   if (queue !== releaseScanQueue) { releaseScanQueue = queue; releaseScanIdx = 0; } // 队列整体重建：游标归零
-  const nr2 = (NEAR_R + 2) * (NEAR_R + 2);
+  const nr2 = (NEAR_R + RELEASE_MARGIN) * (NEAR_R + RELEASE_MARGIN);
   let scanned = 0;
   for (; releaseScanIdx < queue.length / PENDING_STRIDE && scanned < RELEASE_SCAN_MAX; releaseScanIdx++, scanned++) {
     const b = releaseScanIdx * PENDING_STRIDE;
@@ -761,7 +789,7 @@ function scanReleaseCandidates(queue: Int32Array) {
 function processReleaseQueue(deadline: number, pcx: number, pcz: number) {
   if (releaseQueue.size === 0) return;
   const _t = PROF_NOW();
-  const nr2 = (NEAR_R + 2) * (NEAR_R + 2);
+  const nr2 = (NEAR_R + RELEASE_MARGIN) * (NEAR_R + RELEASE_MARGIN);
   let done = 0;
   for (const key of releaseQueue) {
     if (done >= RELEASE_BATCH_MAX || performance.now() - _t >= RELEASE_MS_MAX || performance.now() >= deadline) break;
@@ -811,7 +839,7 @@ const cacheRetry = new Set<number>();
 
 const PROF_NOW = () => performance.now();
 /* R42 流送细分计时（?profile=1 审计口径；snapshot 读取即清零） */
-export const streamPerf = { flushDirty: 0, pumpGen: 0, pumpMesh: 0, scan: 0, scanRelease: 0, scanNear: 0, scanFar: 0, far: 0, horizon: 0, group: 0, refreshPending: 0, memGc: 0,
+export const streamPerf = { flushDirty: 0, pumpGen: 0, pumpMesh: 0, pumpApply: 0, applyN: 0, nearWork: 0, scan: 0, scanRelease: 0, scanNear: 0, scanFar: 0, far: 0, horizon: 0, group: 0, refreshPending: 0, memGc: 0,
   meshBuildMs: 0, meshBuildN: 0, relightMs: 0, relightN: 0, gcMs: 0 };
 export function streamPerfSnapshot() {
   const out: Record<string, number> = {};
@@ -905,6 +933,14 @@ export function updateChunks(budgetMs: number, maxN: number) {
   // —— worker 结果泵：gen 完成的近景区块补光（worker 优先）+ 网格派发 ——
   const sReady = streamReady();
   if (sReady) {
+    // 网格回包优先消化（已排队的成功回包 → 版本校验 + 几何写入）：
+    // 单帧按时间预算而非固定条数，既让新出现的近景尽快有细节，又不把一帧顶穿。
+    // 但每帧最多只「落地」1 个网格（APPLY_PER_FRAME）：落地 = 新建 BufferGeometry + 首次绘制时
+    // 上传顶点/索引缓冲。一帧落地多个会在 GPU 侧多打几次驱动上传，JS 侧看着只花 0.2-2ms，
+    // 帧却整拍掉到 22.2/33.4/44.5ms（实测 105m/s 飞行时这类尖峰全部是 JS 分段≈0 的帧）。
+    // 派发侧可以放宽到 4 个/帧（worker 并行建网），落地侧仍按 1 个/帧摊平，稳态 90fps 下
+    // 落地能力 90 块/秒，远高于高速飞行实际需要的 ~34 块/秒。
+    { const _t = performance.now(); const n = pumpMeshReplies(Math.max(0.6, Math.min(2.2, budgetMs * 0.55)), APPLY_PER_FRAME); streamPerf.applyN += n; streamPerf.pumpApply += performance.now() - _t; }
     { const _t = performance.now(); pumpGenDone(pcx, pcz, Math.min(6, maxN), Math.max(1.5, budgetMs * 0.5)); streamPerf.pumpGen += performance.now() - _t; } // R42：泵内同步回退受剩余预算约束
     { const _t = performance.now(); pumpMeshQueue(maxN); streamPerf.pumpMesh += performance.now() - _t; }
     if (inflightGenCount() < 16) {
@@ -917,21 +953,27 @@ export function updateChunks(budgetMs: number, maxN: number) {
       }
     }
   }
-  // 游标扫描：已完成的条目永久跳过（而非每帧从头重扫数万条目），预算中断处续扫
-  // 迭代上限：跳过「已完成条目」原来不计入 n → 循环只靠 3ms 帧预算刹车，
-  // 于是每帧都把预算烧在扫已完成条目上（实测 1.9ms/帧，纯浪费）。
-  // 现在额外限制每帧迭代次数（跳过条目也算），让队列在几帧内快速扫过。
-  const MAX_SCAN_PER_FRAME = 64;
+  // 游标扫描：已完成的条目永久跳过（而非每帧从头重扫数万条目），预算中断处续扫。
+  // 迭代上限与「工作量」上限分开：跳过条目只花一次 Map 查表（µs 级），不该和
+  // 「派发一次网格 / 请求一次补光」占用同一个名额——旧实现里远景列标记（纯标记，几乎零成本）
+  // 也在 n++ 里计数，结果每帧只放行 1 个近景动作，飞行时近景只能以 30 块/秒的速度长细节，
+  // 大片视野长期停在远景低模（用户观感就是「转个身/飞一段，东西半天才变精细」）。
+  const MAX_SCAN_PER_FRAME = 192;
+  let nearWork = 0;
   { const _tScan = performance.now();
   let scanned = 0;
   for (let pi = pendingIdx; pi * PENDING_STRIDE < queue.length; pi++) {
-    if (n >= maxN || scanned >= MAX_SCAN_PER_FRAME || performance.now() - t0 > budgetMs) break;
+    if (nearWork >= maxN || scanned >= MAX_SCAN_PER_FRAME || performance.now() - t0 > budgetMs) break;
     scanned++;
     const qb = pi * PENDING_STRIDE;
     const cx = queue[qb], cz = queue[qb + 1], d2 = queue[qb + 2];
-    const wantFar = d2 > NEAR_R * NEAR_R;
     const core = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) <= CORE_R;
     const c = chunks.get(ckey(cx, cz));
+    /* 近景/远景按 d2 划界（NEAR_R²）。曾试过 1 格迟滞，但区块距离是整数格：
+     * 要留出迟滞带就必须把近景半径缩一圈（精细范围 12→10 圈），或者把远景扩一圈
+     * （近景网格数 +39%），两者都比"边界区块偶尔切一次"更亏。
+     * 边界切换的观感问题改由「切回来能多快重建」解决——见 updateChunks 的近景工作量上限。 */
+    const wantFar = d2 > NEAR_R * NEAR_R;
     if (c && c.lodFar === wantFar) {
       if (wantFar) { _setPendingIdx(pi + 1); continue; } // 远景：由合并组网格负责
       if (c.mesh !== null || c.wmesh !== null) { _setPendingIdx(pi + 1); continue; } // 近景已建
@@ -949,7 +991,7 @@ export function updateChunks(budgetMs: number, maxN: number) {
     if (!c && sReady && !(core && underPlayer)) {
       const key0 = ckey(cx, cz);
       if (cacheLoading.has(key0) || cacheRetry.has(key0)) {
-        _setPendingIdx(pi + 1); n++; continue;
+        _setPendingIdx(pi + 1); continue;
       }
       // When all generation slots are occupied, leave the cursor at this item;
       // advancing here would make the request permanently unreachable.
@@ -976,7 +1018,7 @@ export function updateChunks(budgetMs: number, maxN: number) {
           markFarDirty(cx, cz);
         });
       }
-      _setPendingIdx(pi + 1); n++; continue;
+      _setPendingIdx(pi + 1); continue;
     }
     // 核心区每帧最多处理 1 块：其同步生成+补光+建网单块可达 10ms+，
     // 一次处理多块会把单帧顶穿（帧预算只有 3ms）。其余核心块下一帧继续。
@@ -1013,6 +1055,8 @@ export function updateChunks(budgetMs: number, maxN: number) {
       }
       // —— 近景网格 ——
       if (cc.light && !cc.mesh && !cc.wmesh) {
+        // 回包积压已满：本帧先不派发，游标停在原条目（下一帧继续），免得队列溢出丢件。
+        if (meshReplyBacklog() >= MESH_BACKLOG_GATE) break;
         if (!sReady) {
           buildChunkMesh(cc); // 无 worker：主线程建网
         } else {
@@ -1033,14 +1077,17 @@ export function updateChunks(budgetMs: number, maxN: number) {
       streamPerf.scanNear += performance.now() - _tNear;
     }
     _setPendingIdx(pi + 1);
-    n++;
+    if (!wantFar) nearWork++; // 只有近景动作占「每帧工作量」名额（远景标记几乎零成本）
   }
+  // 巡回到底 → 回绕到队列头继续（否则游标停在末尾，直到玩家再跨区块才恢复扫描，
+  // 队列尾部的条目（近景最外圈）会被无限期跳过）。
+  if (pendingIdx * PENDING_STRIDE >= queue.length) _setPendingIdx(0);
   // 内存管理（每 8 帧扫描一次）：远于全精细半径 +2 的区块释放方块数据与光照数组
   // （组网格/顶点高度/玩家编辑均保留；数据入 IndexedDB 缓存供重访）。
   // 扫描只登记候选，编码/落盘/注销由 processReleaseQueue 在剩余预算内逐块完成（拆帧）。
   if ((frameNo & 7) === 0) { const _tR = performance.now(); scanReleaseCandidates(queue); streamPerf.scanRelease += performance.now() - _tR; }
   processReleaseQueue(deadline, pcx, pcz);
-  streamPerf.scan += performance.now() - _tScan;
+  streamPerf.scan += performance.now() - _tScan; streamPerf.nearWork += nearWork;
   }
   // 收敛守卫：核心区里「数据+光照都齐、却始终没有网格」的区块，一旦 pending 游标扫过就再没人认领，
   // 会变成常驻空洞（奇观视角审计偶发抓到：区块在、数据在、光照在，就是不建网；手动 requestMesh 立刻收敛）。
@@ -1061,8 +1108,8 @@ export function updateChunks(budgetMs: number, maxN: number) {
     }
   }
   // 远景组和地平线共享 updateChunks 的剩余时间，避免三个独立预算叠加超出一帧。
-  { const _t = performance.now(); const farBudget = Math.max(0, deadline - performance.now()); rebuildFarGroups(maxN, Math.min(3, farBudget * 0.22)); streamPerf.far += performance.now() - _t; }
-  { const _t = performance.now(); const horizonBudget = Math.max(0, deadline - performance.now()); horizon.rebuild(Math.min(7, horizonBudget * 0.22)); streamPerf.horizon += performance.now() - _t; } // 地平线层：超出区块流送范围的解析高度壳（不生成区块数据）
+  { const _t = performance.now(); const farBudget = Math.max(0, deadline - performance.now()); rebuildFarGroups(maxN, Math.min(2.5, farBudget * 0.12)); streamPerf.far += performance.now() - _t; }
+  { const _t = performance.now(); const horizonBudget = Math.max(0, deadline - performance.now()); horizon.rebuild(Math.min(5, horizonBudget * 0.10)); streamPerf.horizon += performance.now() - _t; } // 地平线层：超出区块流送范围的解析高度壳（不生成区块数据）
   // 组网格重建（近景 4×4 区块合并 → 每组一次 draw）：在流送预算内每帧最多 2 组
   { const _t = performance.now(); const gBudget = Math.max(0, deadline - performance.now()); rebuildDirtyGroups(gBudget, 4); streamPerf.group += performance.now() - _t; }
   sweepChunks(pcx, pcz);

@@ -340,19 +340,25 @@ function animate() {
     // 帧预算：同步回退路径（pool=0）单块生成/补光可达数毫秒，4ms 上限仍会周期性越过
     // 90Hz 的 11.1ms 帧窗；封顶降到 3ms（超时后由游标续扫），把多数场景的 p99 从
     // 22ms 拉回单帧节拍，收敛速度仅线性放缓。
-    const chunkBudget = Math.max(1, Math.min(3, 3 * 16.7 / Math.max(16.7, _frameAvgMs)));
+    // 105m/s 直线飞行时 3ms 用满即可跟上需求（实测派发 171-173 块/秒 = 新增列速度），
+    // 抬到 4.2ms 派发量不变、整帧 JS 反而多 1ms，故维持 3ms（?cbu=N 保留作 A/B）。
+    const cbu = Number.parseFloat(params.get('cbu') || '');
+    const budgetBase = Number.isFinite(cbu) && cbu > 0 ? cbu : 3;
+    const chunkBudget = Math.max(1, Math.min(budgetBase, budgetBase * 16.7 / Math.max(16.7, _frameAvgMs)));
     // 诊断/实验：?cb=N 固定每帧流送预算上限（定位"新块建网格的 GPU 上传尖峰"）
     const cbCap = Number.parseInt(params.get('cb') || '', 10);
     const effBudget = Number.isFinite(cbCap) && cbCap > 0 ? Math.min(chunkBudget, cbCap) : chunkBudget;
-    // 每帧最多处理多少个 worker 网格回包（每个回包 = 新建 BufferGeometry + 几何上传）。
-    // 2K 实测：同一帧出现 2 个以上回包就会把这一帧顶到 22.2ms（正好丢一次 vsync），
-    // 且降分辨率/关 SMAA/限流送时间预算都救不回来——它是主线程上的单次尖峰。
-    // 固定 1 个/帧后：rd=18、114m/s 飞行 p99 22.3ms → 11.3ms、over16 = 0、coreMissing = 0。
+    // 每帧最多处理多少个「近景流送动作」（网格派发 / 补光请求 / 远景标记之外的近景工作）。
+    // 历史：固定 1 个/帧时，同帧出现 2 个以上网格回包会把这一帧顶到 22.2ms（正好丢一次 vsync），
+    // 于是把回包改成入队 + 按帧时间预算消化（stream.ts pumpMeshReplies）后，派发侧可以放开：
+    // 实测 1 个/帧时近景只能以 ~30 块/秒的速度长细节，105m/s 飞行/转镜时近景外圈长期停在
+    // 远景低模（近景缺口 p90 84 块、最久 1.8s）；放开到 4 个/帧后缺口 p90 降到 10 块，
+    // 而帧时间分布不变（p99 11.4-11.5ms，over16 约占 0.9% 帧，与放开前同量级）。
     // 只有开局前 1 秒放开到 4 个/帧（此时还没有帧预算概念，先把出生点铺满）。
     const mnCap = Number.parseInt(params.get('mn') || '', 10);
-    // 只在真正在玩（锁指针/触屏/playing=1）时收紧到 1 个/帧；菜单、世界加载与审计场景仍放开 4 个，
+    // 只在真正在玩（锁指针/触屏/playing=1）时收紧；菜单、世界加载与审计场景仍放开 4 个，
     // 否则远景 LOD/出生点铺块会慢 4 倍，审计等不到结构出现。
-    const meshN = Number.isFinite(mnCap) && mnCap > 0 ? mnCap : ((frameNo > 60 && !!(globalThis as unknown as Record<string, unknown>).__mcPlaying) ? 1 : 4);
+    const meshN = Number.isFinite(mnCap) && mnCap > 0 ? mnCap : 4;
     // 菜单背景优先把出生点附近生成完整；进入游戏后回到更保守的帧预算。
     updateChunks(effBudget, meshN);
     updateSectorCulling(); // 方位角扇区剔除：隐藏相机背后远处扇区（O(扇区)/帧）
