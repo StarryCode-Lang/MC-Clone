@@ -149,7 +149,13 @@
 
 ---
 
-## 七、复验命令
+## 八、待用户决策（1 条，历史会话遗留）
+
+| ID | 事项 | 现状与为什么不能自行做 |
+| --- | --- | --- |
+| **U1** | GitHub 公开历史邮箱处理范围 | 仓库 30 条历史提交作者邮箱均为 `ruibofan@outlook.com`，已公开在 GitHub。要清理必须 `git filter-repo` 改写全部 commit hash 并 `force push`：会作废所有已有克隆、PR 引用和 release 指向，属不可逆的共享历史变更。只能由用户确认「改 / 不改 / 只在新提交用 noreply」后执行，本轮不动 |
+
+## 九、复验命令
 
 ```powershell
 cd "C:\Users\Saturn\Desktop\Minecraft Clone"
