@@ -37,8 +37,10 @@
 - 红石 ext 热路径的字符串坐标解析：可考虑写时缓存坐标（`cellKey` 是 ext_registry/meshes/syncSweep 的共享 ABI，迁移前需评估）。
 - 自动动态分辨率（DRS）、天空/云层 overdraw、地形 aniso 单价、流送 light 切片缓冲池化：详见 perf 文档「候选方向」。
 - 真机触控：模拟视口已覆盖多组窄屏与横屏断言，真机触控手感仍待用户复测（模拟视口 ≠ 真机）。
-- 村民职业名在英文模式下仍可能残留中文（相关文件不在本轮改动范围）。
-- 「减弱动效」目前只作用镜头摆动/粒子/UI 过渡，未覆盖全部 shader 动效。
+- ~~村民职业名英文模式残留中文~~ **第 12 轮已修**：`PROFESSION_NAMES_EN` + 交易面板按 `lang` 取值（`src/village_rules.ts`、`src/trading.ts:212`）。
+- 「减弱动效」目前只作用镜头摆动/粒子/雨雪/光柱/UI 过渡（`fx.ts:1097`、`weather.ts:180`、`wonder_fx.ts:299`），未覆盖贴图 UV 滚动等低幅 shader 动效。
+
+> 第 12 轮总账（每条编号、状态与证据）见 [open-work-ledger.md](open-work-ledger.md)。
 
 ## 五、复验命令
 

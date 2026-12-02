@@ -259,7 +259,8 @@ export function physicsStep(dt: number) {
     const descending = player.vel.y < 0;
     moveAxisSubdivided('y', player.vel.y * dt);
     player.inWater = false;
-    targetFov = fs > 11 ? 83 : fovBase;
+    // 极速飞行：视场比基准再放大 4°（速度感 + 前方更远），但不进入 90°+ 的鱼眼区。
+    targetFov = fs > 11 ? Math.min(88, fovBase + 4) : fovBase;
     if (player.onGround && descending) { _setFlying(false); showToast(T('toastFlyLand')); }
     markSaveDirty();
     return;
@@ -505,9 +506,11 @@ export function physicsStep(dt: number) {
 
   const eyeB = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + EYE), Math.floor(player.pos.z));
   player.headInWater = eyeB === WATER;
-  targetFov = sprinting && !player.inWater ? fovBase + 8 : fovBase;
+  // 疾跑视场只加 6°（80 → 86）：基准已抬到人眼舒适视野，再叠加旧的 +8 会到 88+，
+  // 16:9 下水平超过 120°，边缘拉伸明显、反而降低远处可读性。
+  targetFov = sprinting && !player.inWater ? Math.min(88, fovBase + 6) : fovBase;
   // Movement, hunger and air are part of the save snapshot. Mark once per
   // simulation step so autosave cannot clear a snapshot while it is changing.
   markSaveDirty();
 }
-export let targetFov = 75;
+export let targetFov = fovBase;

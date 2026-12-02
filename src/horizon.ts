@@ -1,7 +1,7 @@
 /* 地平线层（HORIZON LOD）：解析高度壳、结构剪影与交接状态。 */
 import * as THREE from 'three';
 import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
-import { H, RD, SEA, SEED } from './config';
+import { H, RD, SEA, SEED, params } from './config';
 import { BLOCKS, BRICKS, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, GLASS, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LAPIS_BLOCK, MOSS_COBBLE, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
 import { hash2, mulberry32 } from './noise';
 import { tileUV } from './atlas';
@@ -492,9 +492,10 @@ function hzBox(x0: number, y0: number, z0: number, x1: number, y1: number, z1: n
 }
 
 function buildHorizonTile(t: HorizonGroup) {
-  // 自适应步长：中距离带（最显眼、真实网格尚未流送到）用 8 格细采样，更远用 16 格
+  // 自适应步长：中远距离带（最显眼、真实网格尚未流送的 1.0–1.5×RD）用 8 格细采样，更远才降到 16 格。
+  // 细采样带从 RD+4 扩到 RD+8：人眼视野抬到 80° 后中景占比更大，粗采样在这个距离上已经能看出棱角。
   const gd = Math.hypot(t.hx * HZ_CELL + HZ_CELL / 2 - player.pos.x / 16, t.hz * HZ_CELL + HZ_CELL / 2 - player.pos.z / 16);
-  const step = (gd > nearRadius + 4 && gd < RD + 4) ? 8 : 16;
+  const step = (gd > nearRadius + 4 && gd < RD + 8) ? 8 : 16;
   const N = 256 / step;
   const originX = t.hx * HZ_CELL * 16, originZ = t.hz * HZ_CELL * 16;
   const NP = N + 1;
@@ -657,8 +658,19 @@ function buildHorizonTile(t: HorizonGroup) {
 const wantKeys: string[] = [], wantHx: number[] = [], wantHz: number[] = [];
 let wantSet: Set<string> | null = null;
 let wantKeyCache = '';
+/**
+ * 地平线解析层覆盖半径（×RD）。与晴天全雾距离（weather.ts `clearFogFar` = 2.85×RD）一致：
+ * 旧值 2.25×RD 会在雾尚未散尽处就断成天空色，平视时表现为「地平线很近」。
+ * 2.85×RD 在 2K/rd16 下约 730 格，瓦片数 25→49，单瓦片仍是解析采样（无区块生成成本），
+ * 按 4 新瓦片/帧、3 脏瓦片/帧 + 7ms 预算分批，不会挤占流送预算。
+ * URL `?hz=` 可覆盖（A/B 对照用）。
+ */
+const HZ_COVER = (() => {
+  const q = Number.parseFloat(params.get('hz') || '');
+  return Number.isFinite(q) && q >= 1.5 && q <= 4 ? q : 2.85;
+})();
 function rebuildHorizonTiles(budgetMs = 7) {
-  const hr = RD * 2.25; // 地平线覆盖 2.25×RD（解析层无区块生成成本，铺满整个远景）
+  const hr = RD * HZ_COVER; // 地平线覆盖 2.85×RD（解析层无区块生成成本，铺满整个远景）
   const pcx = player.pos.x / 16, pcz = player.pos.z / 16;
   const pcxI = Math.floor(pcx), pczI = Math.floor(pcz);
   const wantKey = pcxI + ',' + pczI + ',' + RD;

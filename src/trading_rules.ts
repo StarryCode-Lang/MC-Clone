@@ -42,8 +42,8 @@ import {
   IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS, IT_SHIELD, BELL,
   WOOL_BLACK, WOOL_BROWN, WOOL_GRAY, WOOL_WHITE, maxStackFor, nameOf,
 } from './blocks';
-import { PROFESSIONS, PROFESSION_NAMES, asProfession, type Profession } from './village_rules';
-export { PROFESSIONS, PROFESSION_NAMES, asProfession, type Profession };
+import { PROFESSIONS, PROFESSION_NAMES, PROFESSION_NAMES_EN, asProfession, type Profession } from './village_rules';
+export { PROFESSIONS, PROFESSION_NAMES, PROFESSION_NAMES_EN, asProfession, type Profession };
 import { EXTRA_TRADES } from './wonder_r30_station';
 import { rollOffers } from './enchants';
 import type { ItemStack } from './types';

@@ -19,8 +19,12 @@ import { setRainAmbient } from './audio';
 export type WeatherName = 'sunny' | 'cloudy' | 'fog' | 'heavyfog' | 'overcast' | 'rain' | 'thunder' | 'snow';
 type WeatherState = { fogN: number; fogF: number; cloudO: number; dim: number; rain: number; snow: number; gray: number };
 export let weather: WeatherName = 'sunny', weatherT = 40;
-const clearFogNear = () => RD * 16 * (FANTASY_WORLD ? 1.38 : 1.15);
-const clearFogFar = () => RD * 16 * 2.3;
+/* 晴天能见度按人眼大气透视重新定标：近雾起点 1.15×RD → 1.65×RD、全雾 2.3×RD → 2.85×RD。
+ * 旧值在 2K 下从 294 格就开始把中景混成天空色，观感就是「远处一片灰、看得近」；
+ * 新值让 294 格处几乎无衰减、690 格左右才淡出到天空色（地平线层同步覆盖到 2.85×RD）。
+ * 坏天气（雨/雷/雾/雪）仍保留近距离压制，不影响氛围与生存可读性。 */
+const clearFogNear = () => RD * 16 * (FANTASY_WORLD ? 1.8 : 1.65);
+const clearFogFar = () => RD * 16 * (FANTASY_WORLD ? 3.0 : 2.85);
 export const wCur: WeatherState = { fogN: clearFogNear(), fogF: clearFogFar(), cloudO: FANTASY_WORLD ? 0.72 : 0.85, dim: 1, rain: 0, snow: 0, gray: 0 };
 /* 天气目标状态只由 (天气名, 视距) 决定，两种输入都极少变化。
    这里做记忆化：每帧的插值循环复用同一目标对象，不再分配。 */
@@ -36,14 +40,14 @@ export function weatherTarget(w: string): WeatherState {
 }
 function computeWeatherTarget(w: string): WeatherState {
   switch (w) {
-    case 'cloudy': return { fogN: RD * 16 * (FANTASY_WORLD ? 1.18 : 1.05), fogF: RD * 16 * 2.05, cloudO: 0.95, dim: 0.9, rain: 0, snow: 0, gray: 0.3 };
+    case 'cloudy': return { fogN: RD * 16 * (FANTASY_WORLD ? 1.6 : 1.55), fogF: RD * 16 * 2.6, cloudO: 0.95, dim: 0.9, rain: 0, snow: 0, gray: 0.3 };
     case 'fog': return { fogN: 10, fogF: 60, cloudO: 0.9, dim: 0.85, rain: 0, snow: 0, gray: 0.55 };
     case 'heavyfog': return { fogN: 2, fogF: 26, cloudO: 0.95, dim: 0.8, rain: 0, snow: 0, gray: 0.75 };
-    case 'overcast': return { fogN: RD * 16 * 0.9, fogF: RD * 16 * 1.75, cloudO: 1, dim: 0.72, rain: 0, snow: 0, gray: 0.55 };
-    case 'rain': return { fogN: RD * 16 * 0.8, fogF: RD * 16 * 1.5, cloudO: 1, dim: 0.66, rain: 1, snow: 0, gray: 0.55 };
+    case 'overcast': return { fogN: RD * 16 * 1.4, fogF: RD * 16 * 2.2, cloudO: 1, dim: 0.72, rain: 0, snow: 0, gray: 0.55 };
+    case 'rain': return { fogN: RD * 16 * 1.25, fogF: RD * 16 * 1.9, cloudO: 1, dim: 0.66, rain: 1, snow: 0, gray: 0.55 };
     // 第16波：雷暴是独立天气态（降雨 + 更暗天光 + 高频落雷；官方 Thunderstorm）。
-    case 'thunder': return { fogN: RD * 16 * 0.72, fogF: RD * 16 * 1.42, cloudO: 1, dim: 0.52, rain: 1, snow: 0, gray: 0.74 };
-    case 'snow': return { fogN: RD * 16 * 0.85, fogF: RD * 16 * 1.55, cloudO: 1, dim: 0.82, rain: 0, snow: 1, gray: 0.5 };
+    case 'thunder': return { fogN: RD * 16 * 1.1, fogF: RD * 16 * 1.7, cloudO: 1, dim: 0.52, rain: 1, snow: 0, gray: 0.74 };
+    case 'snow': return { fogN: RD * 16 * 1.3, fogF: RD * 16 * 2.0, cloudO: 1, dim: 0.82, rain: 0, snow: 1, gray: 0.5 };
     default: return { fogN: clearFogNear(), fogF: clearFogFar(), cloudO: FANTASY_WORLD ? 0.68 : 0.8, dim: 1, rain: 0, snow: 0, gray: 0 }; // 晴天：淡出只发生在地平线层边缘
   }
 }

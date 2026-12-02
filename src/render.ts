@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { dot, float, max, mix, normalize, positionLocal, pow, uniform, vec3 } from 'three/tsl';
-import { FANTASY_WORLD, RD, SEED, applySettings, effRes, effectivePixelRatio, settings, _registerRenderer } from './config';
+import { FANTASY_WORLD, RD, SEED, applySettings, effRes, effectivePixelRatio, fovBase, settings, _registerRenderer } from './config';
 import { fbm } from './noise';
 import { atlasTex } from './atlas';
 import { loadOptionalWithRetry } from './async_recovery';
@@ -53,11 +53,13 @@ export const DAY_TOP = new THREE.Color(FANTASY_WORLD ? 0x356bd8 : 0x3d6fe0);
 export const DAY_HOR = new THREE.Color(FANTASY_WORLD ? 0xc4ddf7 : 0xaecdf5);
 export const NIGHT_TOP = new THREE.Color(0x020308), NIGHT_HOR = new THREE.Color(0x070b18);
 export const SUNSET_HOR = new THREE.Color(0xff8c3a), SUNSET_TOP = new THREE.Color(0x3a4470);
-scene.fog = new THREE.Fog(DAY_HOR.clone(), RD * 16 * (FANTASY_WORLD ? 1.38 : 1.15), RD * 16 * 2.3);
-export const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1700);
+// 初始雾按人眼大气透视距离取（晴天的最终值由 weather.ts 统一驱动）：
+// near 抬到 1.65×RD、far 到 2.85×RD —— 中景不再从 1.15×RD 就开始蒙灰，远处才淡出。
+scene.fog = new THREE.Fog(DAY_HOR.clone(), RD * 16 * 1.65, RD * 16 * 2.85);
+export const camera = new THREE.PerspectiveCamera(fovBase, innerWidth / innerHeight, 0.1, 1700);
 camera.rotation.order = 'YXZ'; // 欧拉序初始化一次即可（每帧重置会白付 setter 的 change 回调）
 scene.add(camera);
-// 远裁剪面随视距扩展（地平线层覆盖到 2.25×RD，雾在边缘淡出，需留余量）
+// 远裁剪面随视距扩展（地平线层覆盖到 2.85×RD，雾在边缘淡出，需留余量）
 function syncCameraFar() {
   camera.far = Math.max(1900, RD * 16 * 2.6);
   camera.updateProjectionMatrix();

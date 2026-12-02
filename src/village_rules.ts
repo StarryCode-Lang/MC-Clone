@@ -22,6 +22,13 @@ export const PROFESSION_NAMES: Record<Profession, string> = {
   fisherman: '渔夫', leatherworker: '皮匠', fletcher: '制箭师', toolsmith: '工具匠', weaponsmith: '武器匠',
   armorer: '盔甲匠',
 };
+/** 英文模式的职业名（官方译名）。此前英文 UI 直接取中文表，出现「Villager · 农民」的中英混排。 */
+export const PROFESSION_NAMES_EN: Record<Profession, string> = {
+  farmer: 'Farmer', librarian: 'Librarian', shepherd: 'Shepherd', cartographer: 'Cartographer',
+  butcher: 'Butcher', cleric: 'Cleric', mason: 'Mason',
+  fisherman: 'Fisherman', leatherworker: 'Leatherworker', fletcher: 'Fletcher', toolsmith: 'Toolsmith', weaponsmith: 'Weaponsmith',
+  armorer: 'Armorer',
+};
 /** 职业名闸口（工作站/存档来的字符串 → 合法职业；非法返回 null）。 */
 export function asProfession(value: string | null | undefined): Profession | null {
   return value && (PROFESSIONS as readonly string[]).includes(value) ? value as Profession : null;

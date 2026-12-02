@@ -97,7 +97,12 @@ export interface UserSettings {
   res: number; sens: number; tsens: number; fov: number; bob: number; vol: number;
   lang: 'zh' | 'en'; rd: number; smaa: boolean; rm: boolean;
 }
-const settingsDefaults: UserSettings = { res: 0, sens: 1, tsens: 1, fov: 75, bob: 1, vol: 0.55, lang: 'zh', rd: 48, smaa: true, rm: false };
+/* FOV 默认 80°（垂直）：2560×1440（16:9）下水平视场约 113.5°，落在人眼双眼重叠视野
+ * （约 114–120°）的下沿——比旧的 75°（水平 107.4°）明显更宽，又不像 84°（116.6°）那样把
+ * 视锥外扩到几何量 +20%、105 m/s 长途飞行掉到 61 fps。80° 是本机（Iris Xe / 2K）实测
+ * 既能「看得更远更宽」又保住帧率的折中点：line 压测 82.64 fps（旧 75°/2.25×RD 为 77.35）。
+ * URL `?fov=` 与设置滑杆仍可覆盖；用户主动调过的值优先。 */
+const settingsDefaults: UserSettings = { res: 0, sens: 1, tsens: 1, fov: 80, bob: 1, vol: 0.55, lang: 'zh', rd: 48, smaa: true, rm: false };
 export const settings: UserSettings = Object.assign(
   settingsDefaults,
   (() => {
@@ -131,10 +136,13 @@ if (typeof document !== 'undefined') applyMotionPreference();
 export function touchSens() { return typeof settings.tsens === 'number' && settings.tsens > 0 ? settings.tsens : 1; }
 // v4：撤销旧版强制 96 区块的浏览器默认值；48 区块配合地平线 LOD 能更快形成连续画面。
 try {
-  if (localStorage.getItem('mc_setver') !== '4') {
+  if (localStorage.getItem('mc_setver') !== '6') {
     if ((settings.rd | 0) >= 96) settings.rd = 48;
     if (settings.res === 1.5 || settings.res === 2) settings.res = 0;
-    localStorage.setItem('mc_setver', '4');
+    // 人眼视野升级：历史默认 75°、以及本轮曾试用的 84°（都是「没被人改过」的默认值）
+    // → 统一落到实测折中的 80°；用户自定义过的其它值保留，不覆盖个人偏好。
+    if (settings.fov === 75 || settings.fov === 84) settings.fov = 80;
+    localStorage.setItem('mc_setver', '6');
     try { localStorage.setItem('mc_settings', JSON.stringify(settings)); } catch (e) { }
   }
 } catch (e) { }
@@ -383,7 +391,10 @@ export function T(k: string): string {
   const fallback = I18N.zh as Partial<Record<I18nKey, string>>;
   return current[key] || fallback[key] || k;
 }
-export let fovBase = settings.fov;
+/** 视野基准角（垂直，度）：URL `?fov=N` 可覆盖（诊断 / A/B 对照用），否则用设置值。 */
+const requestedFov = Number.parseFloat(params.get('fov') || '');
+export let fovBase = Number.isFinite(requestedFov) && requestedFov >= 60 && requestedFov <= 110
+  ? requestedFov : settings.fov;
 export let camMode = 0;                    // 0 第一人称 / 1 第三人称
 export let dead = false, hurtT = 0;        // 死亡 / 受伤闪红
 export let fallDist = 0, regenT = 0, starveT = 0, drownT = 0, attackT = 0, attackCd = 0, walkPhase = 0;

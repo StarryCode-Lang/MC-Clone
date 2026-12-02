@@ -24,7 +24,7 @@ import type { ItemStack } from './types';
 
 // —— 解耦：规则域符号显式导入（面板本地引用）+ 全量 re-export ——
 import { tradePrice, tradeRng, professionOf, pickTrades, countItem, canTrade, executeTrade,
-  levelForXp, xpToNextLevel, enchantedBookPrice, TRADE_LEVELS, MAX_TRADE_LEVEL, PROFESSIONS, PROFESSION_NAMES, pickWanderTrades,
+  levelForXp, xpToNextLevel, enchantedBookPrice, TRADE_LEVELS, MAX_TRADE_LEVEL, PROFESSIONS, PROFESSION_NAMES, PROFESSION_NAMES_EN, pickWanderTrades,
   NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MASTER_TRADES, TIERED_TRADES, PRICE_MULTIPLIER,
   asProfession, type Trade, type TradeStack, type Profession, type Inv, type TradeResult } from './trading_rules';
 export * from './trading_rules';
@@ -209,7 +209,9 @@ function draw() {
   if (titleEl) titleEl.textContent = T('tradeTitle');
   if (hintEl) hintEl.textContent = T('tradeHint');
   if (infoEl) {
-    const profName = curWander ? (lang === 'en' ? 'Wandering Trader' : '流浪商人') : PROFESSION_NAMES[curProfession]; // R14-B
+    // 英文模式走官方英文职业名；旧版这里直接取中文表，会显示「Villager · 农民」的中英混排。
+    const profName = curWander ? (lang === 'en' ? 'Wandering Trader' : '流浪商人')
+      : (lang === 'en' ? PROFESSION_NAMES_EN[curProfession] : PROFESSION_NAMES[curProfession]); // R14-B
     const em = countItem(slots, IT_EMERALD);
     const xp = villagerXpOf(curSeed);
     const nextTxt = curWander || curLevel >= TRADE_LEVELS.length - 1 ? '' : ' · ' + T('tradeNextLevelXp').replace('{0}', String(xpToNextLevel(xp)));

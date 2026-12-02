@@ -450,7 +450,7 @@ export function validateSaveData(d: unknown): d is SaveData {
     if (body.length === 17 || body.length === 20) {
       const nm = body[body.length - 1];
       const col = body[body.length - 2];
-      if (typeof nm !== 'string' || nm.length === 0 || nm.length > 32) return true;
+      if (typeof nm !== 'string' || nm.length === 0 || nm.length > 50) return true;
       if (!Number.isInteger(col) || (col as number) < 0 || (col as number) > 15) return true;
       return !body.slice(1, body.length - 2).every(v => Number.isFinite(v));
     }

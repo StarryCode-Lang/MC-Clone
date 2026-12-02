@@ -324,8 +324,8 @@ const inMobs = (m: unknown): boolean => mobs.includes(m as never);
   const named = spawnMobAt(0, 0, 'cow');
   check(applyNameTag(named, '  小白  ') === '小白' && named.name === '小白', '命名牌命名（trim 收敛）');
   check(applyNameTag(named, '') === null, '空名拒绝（不消耗语义由 interaction 侧处理）');
-  const long = applyNameTag(named, 'x'.repeat(40));
-  check(!!long && long.length === 32, `长名截断到 32（got ${long?.length}）`);
+  const long = applyNameTag(named, 'x'.repeat(60));
+  check(!!long && long.length === 50, `长名截断到 50（官方铁砧上限；got ${long?.length}）`);
   // 命名免 despawn：玩家拉远 → 未命名个体消失、命名个体保留（官方 Named mobs do not despawn）
   const plain = spawnMobAt(1, 1, 'cow');
   P.pos.x = 600; P.pos.y = 64; P.pos.z = 600;

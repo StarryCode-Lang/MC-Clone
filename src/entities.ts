@@ -883,10 +883,10 @@ export function shearDropType(m: Mob): number {
   return m && m.type === 'sheep' ? WOOL_OF_COLOR[sheepColorIndex(m.color ?? 0)] : 0;
 }
 /** R80 命名牌（官方 Name Tag）：给生物命名（>0 时免 despawn，见 updateMobs despawn 豁免）。
- *  名字收敛为非空 ≤32 字符（官方 1.11+ Anvil 上限 44 → 项目口径 32）；随存档持久化。 */
+ *  名字收敛为非空 ≤50 字符（官方铁砧/命名牌上限 50）；随存档持久化。 */
 export function applyNameTag(m: Mob | null | undefined, rawName: string): string | null {
   if (!m || m.dying !== undefined) return null;
-  const name = rawName.trim().slice(0, 32);
+  const name = rawName.trim().slice(0, 50);
   if (!name) return null;
   m.name = name;
   markSaveDirty();
