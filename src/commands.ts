@@ -5,10 +5,16 @@
  *  - 命令条是模块自建 DOM（不进 index.html），Esc / 失焦关闭；执行结果走 showToast。
  *  - 仅单人本地：无权限体系（官方 Cheat Switch 语义省略）。
  */
-import { T, SEED, _setDayTime, creative, _setCreative, dead, dayTime, dayCount } from './config';
+import { T, SEED, _setDayTime, creative, _setCreative, dead, dayTime, dayCount, params } from './config';
 import { player } from './player';
 import { ITEMS, BLOCKS, BLOCK_EN, isItem, nameOf } from './blocks';
 import { getBlock, setBlock } from './world';
+// 命名空间导入：批量 API 只在真实 world 存在；契约桩（stub）里没有这两个导出也不会崩。
+import * as worldBatch from './world';
+/** R9 A/B 开关：?fillbatch=0 关闭批量语义，用于对照实测（默认开）。 */
+const FILL_BATCH = params.get('fillbatch') !== '0' && typeof worldBatch.beginBlockBatch === 'function';
+const batchBegin = () => { if (FILL_BATCH) worldBatch.beginBlockBatch!(); };
+const batchEnd = () => { if (FILL_BATCH) worldBatch.endBlockBatch!(); };
 import { spawnDrop } from './fx';
 import { addItem, selIdx, slots, updateHotbar } from './inventory';
 import { setRespawnPos } from './player';
@@ -297,20 +303,23 @@ export function executeCommand(line: string): CmdResult {
     const vol = (bx - ax + 1) * (by - ay + 1) * (bz - az + 1);
     if (vol > BUILD_LIMIT) return { ok: false, msg: `fill: 体积 ${vol} 超过上限 ${BUILD_LIMIT}` };
     let changed = 0;
-    for (let y = ay; y <= by; y++) for (let z = az; z <= bz; z++) for (let x = ax; x <= bx; x++) {
-      const edge = x === ax || x === bx || y === ay || y === by || z === az || z === bz;
-      const old = getBlock(x, y, z);
-      if (mode === 'hollow') {
-        // 官方 hollow：外壳填目标方块、内部清空
-        if (edge) { if (old !== id) { setBlock(x, y, z, id); changed++; } }
-        else if (old !== 0) { setBlock(x, y, z, 0); changed++; }
-        continue;
+    batchBegin(); // R9：批量会话——列摘要/光照按区块各算一次，其余语义逐格保留
+    try {
+      for (let y = ay; y <= by; y++) for (let z = az; z <= bz; z++) for (let x = ax; x <= bx; x++) {
+        const edge = x === ax || x === bx || y === ay || y === by || z === az || z === bz;
+        const old = getBlock(x, y, z);
+        if (mode === 'hollow') {
+          // 官方 hollow：外壳填目标方块、内部清空
+          if (edge) { if (old !== id) { setBlock(x, y, z, id); changed++; } }
+          else if (old !== 0) { setBlock(x, y, z, 0); changed++; }
+          continue;
+        }
+        if (mode === 'outline' && !edge) continue;       // 官方 outline：只填外壳、内部不动
+        if (mode === 'keep' && old !== 0) continue;      // 官方 keep：只填空气
+        if (mode === 'destroy' && old !== 0 && old !== id) spawnDrop(x + 0.5, y + 0.5, z + 0.5, old);
+        if (old !== id) { setBlock(x, y, z, id); changed++; }
       }
-      if (mode === 'outline' && !edge) continue;       // 官方 outline：只填外壳、内部不动
-      if (mode === 'keep' && old !== 0) continue;      // 官方 keep：只填空气
-      if (mode === 'destroy' && old !== 0 && old !== id) spawnDrop(x + 0.5, y + 0.5, z + 0.5, old);
-      if (old !== id) { setBlock(x, y, z, id); changed++; }
-    }
+    } finally { batchEnd(); }
     markSaveDirty();
     return { ok: true, msg: `fill ${vol} 格（改动 ${changed}）` };
   }
@@ -334,13 +343,16 @@ export function executeCommand(line: string): CmdResult {
     for (let y = ay; y <= by; y++) for (let z = az; z <= bz; z++) for (let x = ax; x <= bx; x++) snap[n++] = getBlock(x, y, z);
     let changed = 0;
     n = 0;
-    for (let y = ay; y <= by; y++) for (let z = az; z <= bz; z++) for (let x = ax; x <= bx; x++) {
-      const t = snap[n++];
-      const tx = x + dx, ty = y + dy, tz = z + dz;
-      if (ty < 1 || ty >= 512) continue;
-      if (mode === 'masked' && getBlock(tx, ty, tz) !== 0) continue;
-      if (getBlock(tx, ty, tz) !== t) { setBlock(tx, ty, tz, t); changed++; }
-    }
+    batchBegin(); // R9：clone 与 fill 同一批量语义（先快照后写，源目标可重叠）
+    try {
+      for (let y = ay; y <= by; y++) for (let z = az; z <= bz; z++) for (let x = ax; x <= bx; x++) {
+        const t = snap[n++];
+        const tx = x + dx, ty = y + dy, tz = z + dz;
+        if (ty < 1 || ty >= 512) continue;
+        if (mode === 'masked' && getBlock(tx, ty, tz) !== 0) continue;
+        if (getBlock(tx, ty, tz) !== t) { setBlock(tx, ty, tz, t); changed++; }
+      }
+    } finally { batchEnd(); }
     markSaveDirty();
     return { ok: true, msg: `clone ${vol} 格 → ${dx >= 0 ? '+' : ''}${dx} ${dy >= 0 ? '+' : ''}${dy} ${dz >= 0 ? '+' : ''}${dz}（改动 ${changed}）` };
   }
@@ -746,3 +758,4 @@ export function closeCmdBar(): void {
 }
 /* —— 面板注册表：E / Esc 与触屏「返回游戏」统一关闭；暂停层与命令条互斥 —— */
 registerPanel({ id: 'cmdBar', isOpen: () => cmdOpen, close: () => closeCmdBar(), group: 'panel' });
+

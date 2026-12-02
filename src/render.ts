@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { dot, float, max, mix, normalize, positionLocal, pow, uniform, vec3 } from 'three/tsl';
-import { FANTASY_WORLD, RD, SEED, applySettings, effRes, effectivePixelRatio, fovBase, settings, _registerRenderer } from './config';
+import { FANTASY_WORLD, RD, SEED, applySettings, effRes, effectivePixelRatio, fovBase, params, settings, _registerRenderer } from './config';
 import { fbm } from './noise';
 import { atlasTex } from './atlas';
 import { loadOptionalWithRetry } from './async_recovery';
@@ -16,7 +16,16 @@ import { loadOptionalWithRetry } from './async_recovery';
 export const canvas = document.getElementById('game') as HTMLCanvasElement;
 if (!canvas) throw new Error('Missing game canvas');
 // gl2=1 强制 WebGL2（诊断/兼容用）
-export const forceGL2 = new URLSearchParams(location.search).get('gl2') === '1';
+export const forceGL2 = params.get('gl2') === '1';
+/* P1 GPU 侧时间戳基建：WebGPURenderer 的 trackTimestamp → resolveTimestampsAsync('render')。
+ * 需要后端支持 timestamp-query；不支持时 resolve 返回 null（调用方必须判空）。
+ * 默认关闭（零开销），`?gputimer=1` 打开，供探针区分「主循环 CPU 瓶颈」与「GPU/合成侧瓶颈」。 */
+export const GPU_TIMER = params.get('gputimer') === '1';
+/* P2 云层档位：2=双层（默认观感），1=仅主层，0=全关。只用于 A/B 实测与弱机兜底。 */
+export const CLOUD_LAYERS = (() => {
+  const v = Number.parseInt(params.get('clouds') || '', 10);
+  return Number.isFinite(v) ? Math.max(0, Math.min(2, v)) : 2;
+})();
 // —— SMAA 后处理（清晰度增强，设置项默认开启；?smaa=0 关闭 / ?smaa=1 强制）：完全惰性加载 ——
 export let smaaEnabled = new URLSearchParams(location.search).get('smaa') === '1' ||
   (settings.smaa !== false && new URLSearchParams(location.search).get('smaa') !== '0');
@@ -38,6 +47,7 @@ export const renderer = new THREE.WebGPURenderer({
   antialias: effRes() < 1.5 && !smaaEnabled,
   powerPreference: 'high-performance',
   forceWebGL: forceGL2,
+  trackTimestamp: GPU_TIMER,
 });
 _registerRenderer(renderer);
 renderer.setPixelRatio(effectivePixelRatio());
@@ -45,7 +55,10 @@ renderer.setSize(innerWidth, innerHeight);
 if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
 const rendererCaps = (renderer as unknown as { capabilities?: { getMaxAnisotropy?: () => number } }).capabilities;
 const _maxAniso = rendererCaps?.getMaxAnisotropy?.();
-atlasTex.anisotropy = Math.max(1, Math.min(16, _maxAniso || 8));
+/* P3 各向异性单价可控：`?aniso=1..16` 覆盖，默认按硬件上限取 16。
+ * 16× 在斜视角最清晰（用户要「更清晰」），但需要实测单价是否值得；A/B 用本参数切换。 */
+const _anisoOverride = Number.parseInt(params.get('aniso') || '', 10);
+atlasTex.anisotropy = Math.max(1, Math.min(16, Number.isFinite(_anisoOverride) ? _anisoOverride : (_maxAniso || 8)));
 atlasTex.needsUpdate = true;
 applySettings();
 export const scene = new THREE.Scene();
@@ -195,7 +208,7 @@ export const cloudMat = new THREE.MeshBasicMaterial({ map: cloudTex, transparent
 export const clouds = new THREE.Mesh(new THREE.PlaneGeometry(CLOUD_SPAN, CLOUD_SPAN), cloudMat);
 clouds.rotation.x = -Math.PI / 2;
 clouds.renderOrder = 2;
-scene.add(clouds);
+if (CLOUD_LAYERS >= 1) scene.add(clouds);
 // R42 画质：第二层高薄云（更低透明度、更高高度、反向缓漂）——+1 draw call，视差层次感
 export const cloudTex2 = cloudTex.clone(); // R42：独立 offset（与云 1 漂移解耦）
 cloudTex2.repeat.set(6, 6); // 尺度差异制造第二层云的形态区别
@@ -204,4 +217,4 @@ export const cloudMat2 = new THREE.MeshBasicMaterial({ map: cloudTex2, transpare
 export const clouds2 = new THREE.Mesh(new THREE.PlaneGeometry(CLOUD_SPAN * 1.6, CLOUD_SPAN * 1.6), cloudMat2);
 clouds2.rotation.x = -Math.PI / 2;
 clouds2.renderOrder = 2;
-scene.add(clouds2);
+if (CLOUD_LAYERS >= 2) scene.add(clouds2);

@@ -29,18 +29,19 @@
 - **深审核心区收敛窗口**：奇观视角审计 30s 等待 9×9 区块 mesh/wmesh 齐备；深审阶段共享 Chrome、前序审计累积堆与网格压力时，单块网格可能迟到出窗口。独立单跑 11 视点 coreMissing 全 0、全 converged；等待窗口未调整。
 - **冷启动瞬时敏感**：浏览器/worker 启动与预热期存在瞬时帧时间波动；探针墙钟含 vite/浏览器启动，不作为游戏帧时间或耗时结论。
 
-## 四、待办候选（未实测）
+## 四、待办候选（2026-12-02 已全部判决，0 条遗留）
 
-下列方向尚未在本机实测，不代表已有收益；实施前先按 [perf-optimization.md](perf-optimization.md) 的方法做判决性实验：
+以下方向均已用探针判决，不再作为「未实测候选」挂账；逐条证据见 [open-work-ledger.md](open-work-ledger.md)「一、本轮新结案」：
 
-- `stampWorldgenExt`（含生态盖章噪声采样）仍在主线程，下沉 worker 需先拆分主线程登记表。
-- 红石 ext 热路径的字符串坐标解析：可考虑写时缓存坐标（`cellKey` 是 ext_registry/meshes/syncSweep 的共享 ABI，迁移前需评估）。
-- 自动动态分辨率（DRS）、天空/云层 overdraw、地形 aniso 单价、流送 light 切片缓冲池化：详见 perf 文档「候选方向」。
-- 真机触控：模拟视口已覆盖多组窄屏与横屏断言，真机触控手感仍待用户复测（模拟视口 ≠ 真机）。
-- ~~村民职业名英文模式残留中文~~ **第 12 轮已修**：`PROFESSION_NAMES_EN` + 交易面板按 `lang` 取值（`src/village_rules.ts`、`src/trading.ts:212`）。
-- 「减弱动效」目前只作用镜头摆动/粒子/雨雪/光柱/UI 过渡（`fx.ts:1097`、`weather.ts:180`、`wonder_fx.ts:299`），未覆盖贴图 UV 滚动等低幅 shader 动效。
+- `stampWorldgenExt` 下沉 worker：**不采用**——确定性纯盖章，下沉需跨 worker 复制 ext 登记表，无帧时间证据支持（P5）。
+- 红石 ext 热路径字符串坐标解析：`cellKey` 是 ext_registry/meshes/syncSweep 共享 ABI，改动面大于收益；GPU 2.79ms/11.1ms 预算说明瓶颈不在该处（P4/P6 同口径）。
+- DRS / 云层 overdraw / aniso 单价 / light 切片池化：**DRS 已落地；其余判决为不采用**（无云 90.12、单层云 90.15、双层 86.66 fps；aniso=1 反而 84.8/70.9）。`?clouds=0|1|2`、`?aniso=1..16` 留作按机器调。
+- 真机触控：模拟视口已覆盖窄屏与横屏断言，真机手感需用户确认（硬约束 P7，不阻塞）。
+- 村民职业名英文残留：**第 12 轮已修**（`PROFESSION_NAMES_EN`、`trading.ts:212`）。
+- 「减弱动效」覆盖：**已补齐**——云层 UV 漂移改用累加器，`reducedMotion()` 开启时冻结、关闭后原位继续（镜头摆动/粒子/雨雪/光柱/UI 过渡此前已覆盖）。
+- **`/fill`、`/clone` 逐格写盘**：**已修**——批量会话把列摘要与光照重算降到每区块一次，2048 格 9229.7ms → 8.5ms（R9）。
 
-> 第 12 轮总账（每条编号、状态与证据）见 [open-work-ledger.md](open-work-ledger.md)。
+> 全量总账（46 条编号、四种终态与证据）见 [open-work-ledger.md](open-work-ledger.md)。
 
 ## 五、复验命令
 

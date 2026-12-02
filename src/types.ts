@@ -294,4 +294,8 @@ export interface GameDebugSurface {
   readonly creative: boolean;
   readonly flying: boolean;
   readonly dayTime: number;
+  /** R9 自动化：执行一条命令（/fill 等实测用）；批量会话由 beginBatch/endBatch 包住。 */
+  command?: (cmd: string) => { ok: boolean; msg?: string };
+  beginBatch?: () => void;
+  endBatch?: () => void;
 }

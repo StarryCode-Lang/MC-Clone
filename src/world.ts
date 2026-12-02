@@ -10,7 +10,7 @@
  */
 import { H, SEED } from './config';
 import { AIR, BEDROCK, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, TORCH_NZ, PORTAL_GATE, SOUL_FIRE, isFarmland, isPlant, isRedstoneDetail, isExtGridBlock,
-  isWave7AttachedPlant, attachedPlantSupportOk, isGlowVine, isW15Attached, w15SupportOk, isAnySign, isEndRod } from './blocks';
+  isWave7AttachedPlant, attachedPlantSupportOk, isGlowVine, isW15Attached, w15SupportOk, isAnySign, isEndRod, lightBlocks, EMISSION } from './blocks';
 import { collectPortalGates, isPortalFrameBlock } from './portal_rules';
 import { computeTops, genChunkData } from './worldgen';
 import { relightRegion, relightBlockDelta } from './lighting';
@@ -185,6 +185,40 @@ export function getBlock(x: number, y: number, z: number): number {
   if (ex) { const e = ex.get(i); if (e !== undefined) return e; } // 非整格 ext 状态件（旁表，D463）
   return requireChunkData(c)[i];
 }
+/* —— R9：批量建造会话（/fill、/clone）——
+ * 逐格 setBlock 的两笔重复开销是「整列列顶/列底重算」与「3×3 区域光照重算」：
+ * 前者每次编辑都要从格位向下扫到列底，后者每次编辑要装配 9 个区块的数据。
+ * 批量期间把这两项推迟到收尾：每个被碰区块只算一次列摘要，只有「非光照中性」的区块才重算光照
+ * （光照中性 = 旧格与新格都是整格不透明、且都不发光 → 天空光/方块光分布逐位不变）。
+ * 其余语义逐格保留：ext 旁表、依附级联、chunkEdits 回放、存档脏标记、刷怪笼/地质/告示牌/楼梯/轨道/流体/作物/红石登记。 */
+let batchDepth = 0;
+const batchChunks = new Set<Chunk>();
+const batchLightChunks = new Set<number>();
+const lightNeutralEdit = (a: number, b: number): boolean => lightBlocks(a) && lightBlocks(b) && EMISSION[a] === 0 && EMISSION[b] === 0;
+
+export function beginBlockBatch(): void {
+  if (batchDepth++ === 0) { batchChunks.clear(); batchLightChunks.clear(); }
+}
+export function endBlockBatch(): void {
+  if (batchDepth === 0) return;
+  if (--batchDepth > 0) return;
+  // 1) 每个被碰区块的列顶/列底一次性重算（原先每格扫全列）
+  for (const ch of batchChunks) computeTops(ch);
+  // 2) 非光照中性区块：整区重算一次（relightRegion 自身覆盖 3×3，跨区块边界一并修正）
+  for (const k of batchLightChunks) {
+    const [cx, cz] = ckeyDecode(k);
+    const changed = relightRegion(cx, cz);
+    for (const ch of changed) {
+      ch.meshVer = (ch.meshVer || 0) + 1;
+      if (!batchChunks.has(ch)) markChunkDirty(ch.cx, ch.cz, false);
+    }
+  }
+  // 3) 被碰区块统一标脏（强制：即使尚未建网格也要在下次建网格时带上新数据）
+  for (const ch of batchChunks) markChunkDirty(ch.cx, ch.cz, true);
+  batchChunks.clear();
+  batchLightChunks.clear();
+}
+
 export function setBlock(x: number, y: number, z: number, t: number): void {
   if (y < 1 || y >= H) return;
   const cx = x >> 4, cz = z >> 4;
@@ -227,32 +261,37 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
   snapshotChunkData(cx, cz, data); // 同步回退侧缓存同步更新（有界，见 recentChunkData 注释）
   // 维护每列最高方块（远景 LOD 依赖）
   const ti = (x & 15) + (z & 15) * 16;
-  if (!c.tops || !c.topType || !c.bots || !c.botType) computeTops(c);
-  const tops = c.tops;
-  const topType = c.topType;
-  const bots = c.bots;
-  const botType = c.botType;
-  if (!tops || !topType || !bots || !botType) throw new Error('chunk summary unavailable');
-  if (t !== AIR && y >= tops[ti]) {
-    // Replacing a block at the current top must update topType as well; the
-    // old strict comparison left the far LOD showing the removed material.
-    tops[ti] = y; topType[ti] = t;
-    if (y > c.maxY) c.maxY = y;
+  if (batchDepth > 0) {
+    // 批量：列摘要推迟到 endBlockBatch 统一重算（逐格扫全列是 O(列高)，占 fill 的主要成本）
+    batchChunks.add(c);
+  } else {
+    if (!c.tops || !c.topType || !c.bots || !c.botType) computeTops(c);
+    const tops = c.tops;
+    const topType = c.topType;
+    const bots = c.bots;
+    const botType = c.botType;
+    if (!tops || !topType || !bots || !botType) throw new Error('chunk summary unavailable');
+    if (t !== AIR && y >= tops[ti]) {
+      // Replacing a block at the current top must update topType as well; the
+      // old strict comparison left the far LOD showing the removed material.
+      tops[ti] = y; topType[ti] = t;
+      if (y > c.maxY) c.maxY = y;
+    }
+    else if (t === AIR && y === tops[ti]) {
+      let yy = y - 1;
+      while (yy > 0 && data[(x & 15) + (z & 15) * 16 + yy * 256] === AIR) yy--;
+      tops[ti] = yy; topType[ti] = data[(x & 15) + (z & 15) * 16 + yy * 256];
+      c.maxY = 0;
+      for (let q = 0; q < tops.length; q++) if (tops[q] > c.maxY) c.maxY = tops[q];
+    }
+    // 维护列底（远景悬浮巨构侧壁/底面依赖）
+    if (tops[ti] > 0) {
+      let yb = tops[ti] - 1;
+      while (yb > 0 && data[(x & 15) + (z & 15) * 16 + yb * 256] !== 0) yb--;
+      bots[ti] = (yb > 0 && data[(x & 15) + (z & 15) * 16 + yb * 256] === 0) ? yb + 1 : 0;
+      botType[ti] = bots[ti] > 0 ? (data[(x & 15) + (z & 15) * 16 + bots[ti] * 256] || topType[ti]) : 0;
+    } else { bots[ti] = 0; botType[ti] = 0; }
   }
-  else if (t === AIR && y === tops[ti]) {
-    let yy = y - 1;
-    while (yy > 0 && data[(x & 15) + (z & 15) * 16 + yy * 256] === AIR) yy--;
-    tops[ti] = yy; topType[ti] = data[(x & 15) + (z & 15) * 16 + yy * 256];
-    c.maxY = 0;
-    for (let q = 0; q < tops.length; q++) if (tops[q] > c.maxY) c.maxY = tops[q];
-  }
-  // 维护列底（远景悬浮巨构侧壁/底面依赖）
-  if (tops[ti] > 0) {
-    let yb = tops[ti] - 1;
-    while (yb > 0 && data[(x & 15) + (z & 15) * 16 + yb * 256] !== 0) yb--;
-    bots[ti] = (yb > 0 && data[(x & 15) + (z & 15) * 16 + yb * 256] === 0) ? yb + 1 : 0;
-    botType[ti] = bots[ti] > 0 ? (data[(x & 15) + (z & 15) * 16 + bots[ti] * 256] || topType[ti]) : 0;
-  } else { bots[ti] = 0; botType[ti] = 0; }
   // 放置方块抬高区块最高点时，扩容稀疏光照数组（保留旧内容——增量光照需要编辑前解）
   if (t !== AIR && y >= c.maxY) {
     const need = 256 * Math.min(H, c.maxY + 2);
@@ -293,28 +332,36 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
   }
   // 纯植物变动不影响光照；耕地湿度变化（同为不透明块）也不影响；其余情况更新 3x3 区域光照
   // 增量路径（wasm + 区块已有光照解）：局部 delta BFS；否则全量重算
-  const lightInert = ((isPlant(t) && (old === AIR || isPlant(old))) || (t === AIR && isPlant(old)) || (isFarmland(t) && isFarmland(old)))
-    && !isGlowVine(t) && !isGlowVine(old) && t !== SOUL_FIRE && old !== SOUL_FIRE
-    && !isEndRod(t) && !isEndRod(old); // R85 洞穴藤蔓 14 / R83 灵魂火 10 / 第12波末地烛 14——发光植物例外，必须重算光照
-  let changed: Set<Chunk> | null = null;
-  if (!lightInert || !c.light) {
-    const W = getW();
-    if (W && c._lit === true) changed = relightBlockDelta(cx, cz, x, y, z);
-    else changed = relightRegion(cx, cz);
-  }
   const lx = x & 15, lz = z & 15;
   c.meshVer = (c.meshVer || 0) + 1; // worker 网格结果版本号：编辑使在途结果过期（亦是 worker 数据缓存版本）
-  // —— 重建批处理：标记脏区块，帧末（updateChunks 开头）统一 flush ——
-  // 同帧多次编辑（挖放连击/依附物连锁/爆炸）每个受影响区块只重建一次
-  markChunkDirty(cx, cz, true);
-  if (changed) {
-    for (const ch of changed) {
-      ch.meshVer = (ch.meshVer || 0) + 1; // 光照被增量更新波及：worker 缓存同步失效
-      if (ch !== c && (ch.mesh || ch.wmesh)) markChunkDirty(ch.cx, ch.cz, false);
-    }
+  if (batchDepth > 0) {
+    // 批量：光照推迟到 endBlockBatch（按区块重算一次）。只有非光照中性的编辑才需要重算。
+    batchChunks.add(c);
+    if (!lightNeutralEdit(old, t)) batchLightChunks.add(k);
   } else {
-    if (lx === 0) markChunkDirty(cx - 1, cz, false); if (lx === 15) markChunkDirty(cx + 1, cz, false);
-    if (lz === 0) markChunkDirty(cx, cz - 1, false); if (lz === 15) markChunkDirty(cx, cz + 1, false);
+    // 纯植物变动不影响光照；耕地湿度变化（同为不透明块）也不影响；其余情况更新 3x3 区域光照
+    // 增量路径（wasm + 区块已有光照解）：局部 delta BFS；否则全量重算
+    const lightInert = ((isPlant(t) && (old === AIR || isPlant(old))) || (t === AIR && isPlant(old)) || (isFarmland(t) && isFarmland(old)))
+      && !isGlowVine(t) && !isGlowVine(old) && t !== SOUL_FIRE && old !== SOUL_FIRE
+      && !isEndRod(t) && !isEndRod(old); // R85 洞穴藤蔓 14 / R83 灵魂火 10 / 第12波末地烛 14——发光植物例外，必须重算光照
+    let changed: Set<Chunk> | null = null;
+    if (!lightInert || !c.light) {
+      const W = getW();
+      if (W && c._lit === true) changed = relightBlockDelta(cx, cz, x, y, z);
+      else changed = relightRegion(cx, cz);
+    }
+    // —— 重建批处理：标记脏区块，帧末（updateChunks 开头）统一 flush ——
+    // 同帧多次编辑（挖放连击/依附物连锁/爆炸）每个受影响区块只重建一次
+    markChunkDirty(cx, cz, true);
+    if (changed) {
+      for (const ch of changed) {
+        ch.meshVer = (ch.meshVer || 0) + 1; // 光照被增量更新波及：worker 缓存同步失效
+        if (ch !== c && (ch.mesh || ch.wmesh)) markChunkDirty(ch.cx, ch.cz, false);
+      }
+    } else {
+      if (lx === 0) markChunkDirty(cx - 1, cz, false); if (lx === 15) markChunkDirty(cx + 1, cz, false);
+      if (lz === 0) markChunkDirty(cx, cz - 1, false); if (lz === 15) markChunkDirty(cx, cz + 1, false);
+    }
   }
   notifyRails(x, y, z, old, t); // 轨道形状重排（D466：自身与四邻按新连接重排；早退防级联）
   // 简化流体调度：玩家改动波及液体时入队（帧末 updateFluid 按预算处理，仍走本函数的脏网格批处理）

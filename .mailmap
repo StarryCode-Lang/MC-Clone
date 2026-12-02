@@ -1,0 +1,6 @@
+# 作者归一：把测试/基线提交的临时身份并入仓库主身份，方便 shortlog / blame 统计。
+# 注意：GitHub 网页不读取 .mailmap，历史上已公开的邮箱无法通过本文件收回；
+# 彻底脱敏只能改写历史（git filter-repo + force push），本项目决定不做（见 docs/open-work-ledger.md U1）。
+StarryCode-Lang <ruibofan@outlook.com> dev <dev@local>
+StarryCode-Lang <ruibofan@outlook.com> baseline <baseline@local>
+</content>

@@ -9,7 +9,7 @@ import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreati
 import { columnTops, getBlock, chunks, ckey, isChunkDataLoaded } from './world';
 import { WATER } from './blocks';
 import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
-import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, setSmaa, smaaEnabled, smooth01, stars, sun, sunDir, sunGlow, uGlowAmt, uSkyHor, uSkyTop, uSunDir } from './render';
+import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, GPU_TIMER, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, setSmaa, smaaEnabled, smooth01, stars, sun, sunDir, sunGlow, uGlowAmt, uSkyHor, uSkyTop, uSunDir } from './render';
 import { initWasm } from './wasm/wasm';
 import { initStream } from './stream';
 import { initCache } from './cache';
@@ -42,6 +42,8 @@ let beaconTickAcc = 0;
 let aaDisplayPeriodMs = 16.7;  // 显示周期（启动期用最小帧间隔校正）
 let aaPeriodSamples = 0;
 const aaWindow: number[] = [];  // 最近 120 帧的帧时间
+// 云层漂移累加器（秒×速率）：减弱动效开启时停止累加，关闭后从原位继续，不产生突跳。
+let cloudDrift1X = 0, cloudDrift1Y = 0, cloudDrift2X = 0, cloudDrift2Y = 0;
 let aaCheckTick = 0, aaIdleChecks = 0;
 /** 近景信标筛选的复用数组（每帧重建，避免 filter 的每帧分配） */
 const _nearBeacons: Array<{ x: number; y: number; z: number }> = [];
@@ -482,12 +484,17 @@ function animate() {
     const cloudZ = Math.round(camera.position.z / CLOUD_PERIOD) * CLOUD_PERIOD;
     clouds.position.set(cloudX, 192, cloudZ);
     // 贴图偏移与云平面的网格锚定同步，跨越周期时无突跳；风向漂移保持缓慢。
-    cloudTex.offset.x = (cloudX / CLOUD_PERIOD + now * 0.0035) % 1;
-    cloudTex.offset.y = (-cloudZ / CLOUD_PERIOD + now * 0.002) % 1;
+    // 「减弱动效」开启时冻结漂移（用累加器而非把 now 置零，切换开关不会产生位置突跳）。
+    if (!reducedMotion()) {
+      cloudDrift1X += dt * 0.0035; cloudDrift1Y += dt * 0.002;
+      cloudDrift2X += dt * -0.002; cloudDrift2Y += dt * 0.0014;
+    }
+    cloudTex.offset.x = (cloudX / CLOUD_PERIOD + cloudDrift1X) % 1;
+    cloudTex.offset.y = (-cloudZ / CLOUD_PERIOD + cloudDrift1Y) % 1;
     // R42 画质：第二层高薄云反向缓漂（clouds2 尺寸 1.6×，锚定减幅制造视差层次）
     clouds2.position.set(cloudX * 0.4, 240, cloudZ * 0.4);
-    cloudTex2.offset.x = (cloudX / CLOUD_PERIOD + now * -0.002) % 1;
-    cloudTex2.offset.y = (-cloudZ / CLOUD_PERIOD + now * 0.0014) % 1;
+    cloudTex2.offset.x = (cloudX / CLOUD_PERIOD + cloudDrift2X) % 1;
+    cloudTex2.offset.y = (-cloudZ / CLOUD_PERIOD + cloudDrift2Y) % 1;
   });
 
   prof('render', () => {
@@ -523,6 +530,13 @@ function animate() {
     }
     const pp = postProcessing.pp;
     if (smaaEnabled && postProcessing.ready && pp) pp.render(); else renderer.render(scene, camera);
+    // P1：GPU 时间戳（?gputimer=1）。后端不支持时 resolve 返回 null，不写字段。
+    if (GPU_TIMER) {
+      const resolve = (renderer as unknown as { resolveTimestampsAsync?: (t?: string) => Promise<number | null> }).resolveTimestampsAsync;
+      if (resolve) void resolve.call(renderer, 'render').then((ms) => {
+        if (ms != null && Number.isFinite(ms)) (window as unknown as Record<string, unknown>).__mcGpuMs = Math.round(ms * 1000) / 1000;
+      }).catch(() => { /* 能力缺失：静默 */ });
+    }
   });
   (globalThis as Record<string, unknown>).__mcFrameCpuMs = frameCpuMs;
   frameCpuMs = 0;
