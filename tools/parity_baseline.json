@@ -40,7 +40,7 @@
     {
       "name": "citadel",
       "cols": 5329,
-      "hash": "c05509b0"
+      "hash": "ec6054e0"
     },
     {
       "name": "ziggurat",
@@ -50,7 +50,8 @@
     {
       "name": "continent",
       "cols": 5329,
-      "hash": "b33f330c"
+      "hash": "ad461d3c"
     }
-  ]
+  ],
+  "stamp": "637ea06859267d1061ce5028908d7ba845255d2c"
 }
