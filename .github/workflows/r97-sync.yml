@@ -1,0 +1,26 @@
+name: r97-sync
+on:
+  push:
+    paths:
+      - '.github/workflows/r97-sync.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch final R97 sources
+        run: |
+          curl -fsSL 'https://aka.doubaocdn.com/s/BFEFZnJ1Xw' -o src/wonder_civ.ts
+          curl -fsSL 'https://aka.doubaocdn.com/s/Uvb6WEWZxj' -o src/worldgen.ts
+          curl -fsSL 'https://aka.doubaocdn.com/s/UvCyUdQrh6' -o tools/parity_baseline.json
+      - name: Commit and push
+        run: |
+          git config user.name 'doubao-agent'
+          git config user.email 'agent@doubao.local'
+          git add src/wonder_civ.ts src/worldgen.ts tools/parity_baseline.json
+          git commit -m 'feat(wonder): R97 八文明巨构精细化与云海净空' || true
+          git push
