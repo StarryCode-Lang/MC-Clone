@@ -18,7 +18,7 @@
  *   - 每个结构尽量用「壳 + 环 + 窗 + 鳍 + 雕像」而非实心体，控制三角面。
  */
 import { FANTASY_WORLD, H } from './config';
-import { heightAt, makeSet, worldSeed, type StructureCenter } from './worldgen';
+import { heightAt, makeSet, worldSeed, STRUCTURES, type StructureCenter } from './worldgen';
 import { hash2, mulberry32 } from './noise';
 import {
   AIR, QUARTZ, STONE_BRICKS, SANDSTONE, OBSIDIAN, GLOWSTONE, GOLD_BLOCK,
@@ -45,11 +45,67 @@ const inside = (k: Kit, x: number, z: number): boolean => x >= k.x0 && x <= k.x1
 /** 文明巨构只落在低地/海面之上：避免嵌进高山或浮空大陆，保证“云层之上”的观感。
  *  同时在出生点 760 格内留空：不让 8 类巨构挤在默认 RD=48 的加载圈里，
  *  既保留出生地稳定 2K@90 的基线，也让玩家起飞后才有“进入另一个世界”的冲击。 */
-function civSpot(x: number, z: number, sd: number, maxH = 96): StructureCenter | null {
+const CIV_MIN_SEP = 400;
+let sepDepth = 0;
+const CENTER_CACHE = new Map<string, StructureCenter | null>();
+function cachedCenter(kind: string, rx: number, rz: number, make: () => StructureCenter | null): StructureCenter | null {
+  // 只在顶层查询时缓存；互斥扫描里的嵌套查询不缓存，否则会把“未裁决”的站点写死。
+  if (sepDepth > 0) return make();
+  const key = kind + ':' + rx + ':' + rz;
+  if (CENTER_CACHE.has(key)) return CENTER_CACHE.get(key)!;
+  const v = make();
+  CENTER_CACHE.set(key, v);
+  return v;
+}
+function cellPriority(cell: number, x: number, z: number, kind: number): number {
+  const cx = Math.floor(x / cell) + 4096, cz = Math.floor(z / cell) + 4096;
+  return cz * 100000 + cx * 10 + kind;
+}
+/** 跨文明互斥：每个文明站点先看周围 620 格内有没有更高优先级的候选；
+ *  高优先级先占位，低优先级退让。这样同一片空域只会立起一座巨构，
+ *  不会出现两座文明互相穿模、截图里“旁边是谁”的干扰。 */
+function civSpot(x: number, z: number, sd: number, self: string, maxH = 96): StructureCenter | null {
   if (Math.hypot(x - 8.5, z - 8.5) < 760) return null;
   const h = heightAt(x, z);
   if (h > maxH) return null;
-  return { x, z, h, sd };
+  const basic: StructureCenter = { x, z, h, sd };
+  if (sepDepth > 0) return basic;
+  const selfDesc = CIV_STRUCTURES.find((d) => d.name === self);
+  if (!selfDesc) return basic;
+  // 也要避开既有 28 类奇观：否则会出现截图里的灰色巨墙 / 米色角状物把主体挡住。
+  const civNames = new Set(CIV_STRUCTURES.map((d) => d.name));
+  const tallNames = new Set(['elevator', 'airship', 'orbital']);
+  for (const d of STRUCTURES) {
+    if (civNames.has(d.name)) continue;
+    if (d.ext < 160 && !tallNames.has(d.name)) continue; // 小遗迹可共存；高塔/大平台会切断巨构剪影，必须避让
+    const lim = tallNames.has(d.name) ? 180 : 80; // 只避开“中心压在巨构里”，块级遮挡交给 civAirspaceAt 净空
+    const rad = Math.ceil(lim / d.cell) + 1;
+    const mx = Math.floor(x / d.cell), mz = Math.floor(z / d.cell);
+    for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
+      const c = d.center(mx + dx, mz + dz);
+      if (!c) continue;
+      if (Math.hypot(c.x - x, c.z - z) < lim) return null;
+    }
+  }
+  const selfKey = cellPriority(selfDesc.cell, x, z, CIV_STRUCTURES.indexOf(selfDesc));
+  sepDepth++;
+  try {
+    for (const d of CIV_STRUCTURES) {
+      const rad = Math.ceil(CIV_MIN_SEP / d.cell) + 1;
+      const mx = Math.floor(x / d.cell), mz = Math.floor(z / d.cell);
+      for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
+        const c = d.center(mx + dx, mz + dz);
+        if (!c) continue;
+        if (d.name === self && c.x === x && c.z === z) continue;
+        if (Math.hypot(c.x - x, c.z - z) >= CIV_MIN_SEP) continue;
+        const otherKey = cellPriority(d.cell, c.x, c.z, CIV_STRUCTURES.indexOf(d));
+        if (otherKey < selfKey) return null;
+      }
+    }
+  } finally {
+    sepDepth--;
+  }
+  return basic;
 }
 
 /* ============================ 通用几何原语 ============================ */
@@ -218,53 +274,6 @@ function fin(k: Kit, x: number, z: number, y0: number, h: number, len: number, d
     }
   }
 }
-/** 巨像：腿/躯干/肩/头/冠，全部壳式。 */
-function colossusStatue(k: Kit, cx: number, cz: number, y0: number, h: number, t: number, trim: number, glow: number): void {
-  const legH = Math.round(h * 0.4), torH = Math.round(h * 0.3), headY = y0 + legH + torH + 4;
-  for (const sx of [-1, 1]) {
-    const lx = cx + sx * Math.round(h * 0.09);
-    for (let dy = 0; dy <= legH; dy++) {
-      const rr = 4.2 - dy / legH * 1.2;
-      for (let dx = -5; dx <= 5; dx++) for (let dz = -5; dz <= 5; dz++) {
-        if (dx * dx + dz * dz > rr * rr) continue;
-        if (dx * dx + dz * dz < (rr - 1.5) * (rr - 1.5)) continue;
-        k.set(lx + dx, k.capY(y0 + dy), cz + dz, dy % 10 === 0 ? trim : t, false);
-      }
-    }
-  }
-  const tw = Math.round(h * 0.1);
-  for (let dy = 0; dy <= torH; dy++) {
-    const shrink = dy / torH * 3;
-    for (let dx = -tw; dx <= tw; dx++) for (let dz = -Math.round(tw * 0.55); dz <= Math.round(tw * 0.55); dz++) {
-      if (Math.abs(dx) > tw - shrink) continue;
-      if (Math.abs(dx) < tw - shrink - 2 && Math.abs(dz) < tw * 0.55 - 2) continue;
-      k.set(cx + dx, k.capY(y0 + legH + dy), cz + dz, dy % 11 === 0 ? trim : t, false);
-    }
-  }
-  // 双臂
-  for (const sx of [-1, 1]) {
-    for (let dy = 0; dy <= Math.round(h * 0.26); dy++) {
-      const ax = cx + sx * Math.round(tw * 0.85 + dy * 0.16);
-      for (let dz = -3; dz <= 3; dz++) for (let d2 = -3; d2 <= 3; d2++) {
-        if (dz * dz + d2 * d2 > 10) continue;
-        k.set(ax, k.capY(y0 + legH + Math.round(h * 0.18) + dy), cz + dz + d2, dy % 8 === 0 ? trim : t, false);
-      }
-    }
-  }
-  // 头 + 冠
-  const hr = Math.max(4, Math.round(h * 0.05));
-  for (let dx = -hr; dx <= hr; dx++) for (let dz = -hr; dz <= hr; dz++) for (let dy = 0; dy <= hr * 2; dy++) {
-    const q = dx * dx + dz * dz + (dy - hr) * (dy - hr);
-    if (q > hr * hr || q < (hr - 1.4) * (hr - 1.4)) continue;
-    k.set(cx + dx, k.capY(headY + dy), cz + dz, q < (hr - 2.2) * (hr - 2.2) ? glow : t, false);
-  }
-  for (let i = -3; i <= 3; i++) {
-    const hx2 = cx + i * 3, hz2 = cz - hr + 1;
-    for (let dy = 1; dy <= 8 + (3 - Math.abs(i)) * 3; dy++) k.set(hx2, k.capY(headY + hr * 2 + dy), hz2, dy === 1 ? trim : glow, false);
-  }
-  // 脚前平台
-  disc(k, cx, cz, y0 - 1, Math.round(h * 0.16), trim, glow);
-}
 /** 竖直齿轮（轴 = Z）。 */
 function gear(k: Kit, cx: number, cy: number, cz: number, R: number, teeth: number, t: number, band: number): void {
   const dx0 = Math.max(-R - teeth, k.x0 - cx), dx1 = Math.min(R + teeth, k.x1 - cx);
@@ -295,16 +304,305 @@ function chain(k: Kit, x: number, z: number, y0: number, y1: number, t: number, 
   }
 }
 
+/* ============================ 精细化原语 ============================ */
+
+/** 3D 直线（含可选节律灯）。 */
+function line3(k: Kit, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, t: number, band = 0, every = 0): void {
+  const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0));
+  for (let i = 0; i <= steps; i++) {
+    const f = steps === 0 ? 0 : i / steps;
+    const px = Math.round(x0 + (x1 - x0) * f);
+    const pz = Math.round(z0 + (z1 - z0) * f);
+    if (!inside(k, px, pz)) continue;
+    k.set(px, k.capY(Math.round(y0 + (y1 - y0) * f)), pz, every > 0 && i % every === 0 ? band : t, false);
+  }
+}
+/** 有垂度的缆索。 */
+function cable(k: Kit, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, sag: number, t: number, glow: number): void {
+  const steps = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0));
+  for (let i = 0; i <= steps; i++) {
+    const f = steps === 0 ? 0 : i / steps;
+    const px = Math.round(x0 + (x1 - x0) * f);
+    const pz = Math.round(z0 + (z1 - z0) * f);
+    if (!inside(k, px, pz)) continue;
+    const py = Math.round(y0 + (y1 - y0) * f - Math.sin(f * Math.PI) * sag);
+    k.set(px, k.capY(py), pz, i % 6 === 0 ? glow : t, false);
+  }
+}
+/** 实心球（关节、铆钉、配重）。 */
+function sphereSolid(k: Kit, cx: number, cy: number, cz: number, r: number, t: number, band = 0): void {
+  const dx0 = Math.max(-r, k.x0 - cx), dx1 = Math.min(r, k.x1 - cx);
+  const dz0 = Math.max(-r, k.z0 - cz), dz1 = Math.min(r, k.z1 - cz);
+  for (let dx = dx0; dx <= dx1; dx++) for (let dz = dz0; dz <= dz1; dz++) {
+    const d2 = dx * dx + dz * dz; if (d2 > r * r) continue;
+    const hh = Math.sqrt(Math.max(0, r * r - d2));
+    for (let dy = -Math.floor(hh); dy <= Math.floor(hh); dy++) {
+      const q = Math.sqrt(d2 + dy * dy);
+      if (q > r) continue;
+      k.set(cx + dx, k.capY(cy + dy), cz + dz, band && q > r - 1.2 ? band : t, false);
+    }
+  }
+}
+/** 胶囊体：沿 A→B 以半径 r 连成实体（手臂/腿/管道）。 */
+function capsule(k: Kit, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r: number, t: number, band = 0): void {
+  const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0));
+  for (let i = 0; i <= steps; i += Math.max(1, Math.round(r * 0.7))) {
+    const f = steps === 0 ? 0 : i / steps;
+    sphereSolid(k, Math.round(x0 + (x1 - x0) * f), Math.round(y0 + (y1 - y0) * f), Math.round(z0 + (z1 - z0) * f), r, t, band);
+  }
+}
+/** 布幔/裙摆：上小下大的锥壳，带竖向褶皱。 */
+function robe(k: Kit, cx: number, y0: number, cz: number, rTop: number, rBot: number, h: number, t: number, fold: number, trim: number, open = 0): void {
+  for (let dy = 0; dy <= h; dy++) {
+    const f = dy / h;
+    const rr = rTop + (rBot - rTop) * f;
+    const y = k.capY(y0 + dy);
+    const n = Math.max(18, Math.round(rr * 3));
+    for (let a = 0; a < n; a++) {
+      const ang = a / n * Math.PI * 2;
+      const rib = Math.sin(ang * 14) > 0.65 || Math.cos(ang * 9) > 0.75;
+      const px = cx + Math.round(Math.cos(ang) * rr), pz = cz + Math.round(Math.sin(ang) * rr);
+      if (!inside(k, px, pz)) continue;
+      // 正面开衩：露出双腿，避免整座像变成一条金裙
+      if (open > 0 && f > 0.35 && Math.sin(ang) > 0.78 && Math.abs(Math.cos(ang)) < 0.6) continue;
+      k.set(px, y, pz, rib ? fold : (dy === h || dy === 0 ? trim : t), false);
+    }
+  }
+}
+/** 云海团块：多层不规则云盘 + 边缘垂云，带大量镂空。 */
+function cloudBank(k: Kit, cx: number, cz: number, y: number, r: number, seed: number, layers = 3, holes = 0.38): void {
+  for (let L = 0; L < layers; L++) {
+    const rr = r * (1 - L * 0.16) * (0.86 + hash2(seed + L, 7, 11) * 0.26);
+    const yy = y + L * 4;
+    for (let dx = -Math.ceil(rr); dx <= Math.ceil(rr); dx++) for (let dz = -Math.ceil(rr); dz <= Math.ceil(rr); dz++) {
+      const d = Math.hypot(dx, dz);
+      if (d > rr) continue;
+      if (hash2(cx + dx + L * 13, cz + dz - L * 7, seed) < holes) continue;
+      const edge = d > rr - 2.2;
+      k.set(cx + dx, k.capY(yy + (hash2(dx, dz, seed + 5) > 0.8 ? 1 : 0)), cz + dz,
+        edge ? (L % 2 ? GLASS : ICE) : (L === 0 && hash2(dx, dz, seed + 9) > 0.92 ? QUARTZ : WOOL_WHITE), false);
+    }
+    // 边缘垂云
+    for (let i = 0; i < Math.max(10, Math.round(rr / 7)); i++) {
+      const a = hash2(seed + i, L, 3) * Math.PI * 2;
+      const px = cx + Math.round(Math.cos(a) * rr), pz = cz + Math.round(Math.sin(a) * rr);
+      const len = 4 + (hash2(i, seed, L) * 18 | 0);
+      for (let d = 1; d <= len; d++) k.set(px, k.capY(yy - d), pz, d === len ? GLOWSTONE : WOOL_WHITE, false);
+    }
+  }
+}
+/** 收分尖塔。 */
+function spire(k: Kit, cx: number, cz: number, y0: number, h: number, r: number, t: number, edge: number): void {
+  for (let dy = 0; dy <= h; dy++) {
+    const rr = Math.max(1, r * (1 - dy / h));
+    disc(k, cx, cz, k.capY(y0 + dy), rr, t, edge, 0, 0);
+  }
+}
+/** 厚甲板环：顶面 + 底肋 + 外缘桁架，不是一张薄纸。 */
+function ringDeck(k: Kit, cx: number, cz: number, y: number, r0: number, r1: number, t: number, edge: number, ribs: number, depth: number): void {
+  annulus(k, cx, cz, y, r0, r1, t, edge, 0, 0);
+  annulus(k, cx, cz, y - 1, r0 + 1, r1 - 1, edge, t, 0, 0);
+  for (let i = 0; i < ribs; i++) {
+    const a = i / ribs * Math.PI * 2;
+    const x0 = cx + Math.round(Math.cos(a) * r0), z0 = cz + Math.round(Math.sin(a) * r0);
+    const x1 = cx + Math.round(Math.cos(a) * r1), z1 = cz + Math.round(Math.sin(a) * r1);
+    line3(k, x0, y - 1, z0, x1, y - 1, z1, edge, GLOWSTONE, 7);
+    line3(k, x0, y - depth, z0, x1, y - 1, z1, edge);
+  }
+}
+
+/* ============================ 人类巨像（重写） ============================ */
+
+/** 巨像：脚/膝/髋/袍/胸/肩/臂/手/颈/头/冠，四翼与光环；正面朝 +z。 */
+function colossusStatue(k: Kit, cx: number, cz: number, y0: number, h: number, t: number, trim: number, glow: number): void {
+  const footY = y0 + 2;
+  const hipY = y0 + Math.round(h * 0.42);
+  const shoulderY = y0 + Math.round(h * 0.68);
+  const headY = y0 + Math.round(h * 0.78);
+  const legX = Math.round(h * 0.10);
+  // 脚 + 脚趾
+  for (const sx of [-1, 1]) {
+    const fx = cx + sx * legX;
+    for (let dx = -6; dx <= 6; dx++) for (let dz = -9; dz <= 5; dz++) {
+      const edge = Math.abs(dx) === 6 || dz === -9 || dz === 5;
+      k.set(fx + dx, k.capY(footY + (edge ? 0 : 1)), cz + dz, edge ? trim : t, false);
+    }
+    for (let i = -2; i <= 2; i++) k.set(fx + i * 2, k.capY(footY), cz + 6, trim, false);
+    // 腿（膝部有球关节）
+    capsule(k, fx, footY + 2, cz, cx + sx * Math.round(h * 0.075), hipY, cz, 7, t, 0);
+    sphereSolid(k, cx + sx * Math.round(h * 0.075), hipY - Math.round(h * 0.02), cz, 8, trim);
+  }
+  // 袍摆（覆盖双腿，前开衩露出脚）
+  robe(k, cx, hipY - Math.round(h * 0.10), cz, Math.round(h * 0.10), Math.round(h * 0.15), Math.round(h * 0.22), t, trim, glow, 1);
+  // 腰带
+  for (let dx = -Math.round(h * 0.12); dx <= Math.round(h * 0.12); dx++) for (let dz = -Math.round(h * 0.07); dz <= Math.round(h * 0.07); dz++) {
+    if (Math.abs(dx) < Math.round(h * 0.08) && Math.abs(dz) < Math.round(h * 0.04)) continue;
+    k.set(cx + dx, k.capY(hipY + 4), cz + dz, trim, false);
+  }
+  // 胸甲：锥台壳 + 胸口中线
+  const waist = Math.round(h * 0.12), chest = Math.round(h * 0.16);
+  for (let dy = 0; dy <= shoulderY - hipY; dy++) {
+    const f = dy / Math.max(1, shoulderY - hipY);
+    const w = Math.round(waist + (chest - waist) * f);
+    const dpt = Math.round(w * 0.52);
+    for (let dx = -w; dx <= w; dx++) for (let dz = -dpt; dz <= dpt; dz++) {
+      const shell = Math.abs(dx) >= w - 1 || Math.abs(dz) >= dpt - 1 || (dx === 0 && dz > 0);
+      if (!shell) continue;
+      k.set(cx + dx, k.capY(hipY + 6 + dy), cz + dz,
+        dy % 9 === 0 ? trim : (dx === 0 && dz > 0 ? glow : t), false);
+    }
+  }
+  // 肩甲 + 臂
+  for (const sx of [-1, 1]) {
+    const sx0 = cx + sx * (chest - 3);
+    sphereSolid(k, sx0, shoulderY, cz, 9, trim);
+    const elbowX = sx0 + sx * Math.round(h * 0.12), elbowY = shoulderY - Math.round(h * 0.10);
+    const handX = sx0 + sx * Math.round(h * 0.16), handY = shoulderY - Math.round(h * 0.24);
+    capsule(k, sx0, shoulderY, cz, elbowX, elbowY, cz + 4, 6, t, 0);
+    capsule(k, elbowX, elbowY, cz + 4, handX, handY, cz + 8, 5, t, 0);
+    sphereSolid(k, elbowX, elbowY, cz + 4, 5, trim);
+    // 手掌 + 五指
+    for (let dx = -4; dx <= 4; dx++) for (let dz = -3; dz <= 3; dz++) k.set(handX + dx, k.capY(handY), cz + 8 + dz, trim, false);
+    for (let i = -2; i <= 2; i++) for (let d = 1; d <= 4; d++) k.set(handX + i, k.capY(handY - d), cz + 10, trim, false);
+    // 权杖（右手）+ 下垂左手
+    if (sx === 1) {
+      line3(k, handX, handY - 6, cz + 9, handX, y0 + Math.round(h * 1.0), cz + 9, GOLD_BLOCK, GLOWSTONE, 9);
+      for (let dy = 0; dy <= 18; dy++) disc(k, handX, cz + 9, k.capY(y0 + Math.round(h * 1.0) + dy), Math.max(1, 7 - dy / 3), dy === 18 ? GLOWSTONE : GOLD_BLOCK, GOLD_BLOCK, 0, 0);
+    }
+  }
+  // 颈 + 头（壳 + 面孔）
+  const neckY = shoulderY + Math.round(h * 0.06);
+  for (let dx = -5; dx <= 5; dx++) for (let dz = -5; dz <= 5; dz++) {
+    if (Math.hypot(dx, dz) > 5) continue;
+    for (let dy = 0; dy < Math.max(2, headY - shoulderY - 6); dy++) k.set(cx + dx, k.capY(shoulderY + dy), cz + dz, dy % 6 === 0 ? trim : t, false);
+  }
+  const hr = Math.max(6, Math.round(h * 0.055));
+  for (let dx = -hr; dx <= hr; dx++) for (let dz = -hr; dz <= hr; dz++) {
+    const d2 = dx * dx + dz * dz; if (d2 > hr * hr) continue;
+    const hh = Math.round(Math.sqrt(Math.max(0, hr * hr - d2)));
+    for (let dy = -hh; dy <= hh; dy++) {
+      const q = Math.sqrt(d2 + dy * dy);
+      if (q > hr - 1.2) k.set(cx + dx, k.capY(headY + dy), cz + dz, dy > 0 && dz > 0 ? trim : t, false);
+      else if (q < 2 && dz > 0) k.set(cx + dx, k.capY(headY + dy), cz + dz, glow, false);
+    }
+  }
+  // 面部：发光双眼 + 鼻梁 + 唇线
+  for (const sx of [-1, 1]) {
+    for (let dx = 0; dx < 2; dx++) for (let dy = 0; dy < 2; dy++) k.set(cx + sx * (hr - 3) + dx, k.capY(headY + 3 + dy), cz + hr, glow, false);
+  }
+  for (let dy = -3; dy <= 2; dy++) k.set(cx, k.capY(headY + dy), cz + hr, trim, false);
+  for (let dx = -3; dx <= 3; dx++) k.set(cx + dx, k.capY(headY - 4), cz + hr - 1, trim, false);
+  // 冠：7 根尖刺
+  for (let i = -3; i <= 3; i++) {
+    const hh = 8 + (3 - Math.abs(i)) * 4;
+    for (let dy = 1; dy <= hh; dy++) k.set(cx + i * 2, k.capY(headY + hr + dy), cz - 2, dy === hh ? GLOWSTONE : trim, false);
+  }
+  // 四翼：两对大型羽翼，从肩胛骨向后上方展开（正面看是两侧的巨大剪影）
+  for (const [sx, scale, lift, zoff] of [[-1, 1, 1, -8], [1, 1, 1, -8], [-1, 0.62, 0.55, -3], [1, 0.62, 0.55, -3]] as const) {
+    const bx = cx + sx * Math.round(h * 0.11), by = shoulderY + Math.round(h * 0.02), bz = cz + zoff;
+    sphereSolid(k, bx, by, bz, 6, trim);
+    const feathers = 9;
+    for (let f = 0; f < feathers; f++) {
+      const fAng = (0.02 + f / (feathers - 1) * 0.66) * Math.PI; // 从外平举到上方，形成两片上扬的翼
+      const len = Math.round(h * (0.30 + 0.17 * Math.sin(f / (feathers - 1) * Math.PI)) * scale);
+      for (let d = 0; d <= len; d++) {
+        const px = bx + Math.round(sx * Math.cos(fAng) * d);
+        const py = by + Math.round(Math.sin(fAng) * d * lift + Math.sin(d / len * Math.PI) * 6);
+        const pz = bz - Math.round(d * 0.16);
+        if (!inside(k, px, pz)) continue;
+        for (let w = -1; w <= 1; w++) {
+          k.set(px, k.capY(py + w), pz, (w === 0 && (d % 7 === 0 || d === len)) ? trim : (d === len ? trim : t), false);
+        }
+      }
+      // 羽轴
+      line3(k, bx, by, bz, bx + Math.round(sx * Math.cos(fAng) * len), by + Math.round(Math.sin(fAng) * len * lift), bz - Math.round(len * 0.16), trim, GLOWSTONE, 9);
+    }
+    // 翼膜：几根弧形张力索
+    for (let f = 1; f < 5; f++) {
+      const a = (-0.18 + f / 4 * 0.98) * Math.PI;
+      const len = Math.round(h * 0.34 * scale);
+      cable(k, bx, by, bz, bx + Math.round(sx * Math.cos(a) * len), by + Math.round(Math.sin(a) * len * lift), bz - Math.round(len * 0.16), 4, GLASS, trim);
+    }
+  }
+  // 光环（竖直圆环，位于头后）+ 12 道光芒
+  torusXY(k, cx, headY + 4, cz - hr - 2, Math.round(h * 0.16), 2.2, GOLD_BLOCK, GLOWSTONE);
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
+    const rr = h * 0.16 + 2;
+    for (let d = 0; d < 8; d++) k.set(cx + Math.round(Math.cos(a) * (rr + d)), k.capY(headY + 4 + Math.round(Math.sin(a) * (rr + d))), cz - hr - 2 - 1, d === 7 ? GLOWSTONE : GOLD_BLOCK, false);
+  }
+  // 脚下平台与朝圣者
+  disc(k, cx, cz, y0 - 1, Math.round(h * 0.2), trim, glow);
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2;
+    const px = cx + Math.round(Math.cos(a) * h * 0.19), pz = cz + Math.round(Math.sin(a) * h * 0.19);
+    for (let dy = 0; dy <= 5; dy++) k.set(px, k.capY(y0 + dy), pz, dy === 5 ? glow : trim, false);
+    k.set(px, k.capY(y0 + 6), pz, GLOWSTONE, false);
+  }
+}
+
+/** 扁平蘑菇伞盖：宽檐、浅穹顶、厚边缘与菌褶，不是半球。 */
+function mushroomCap(k: Kit, cx: number, cz: number, y: number, R: number, t: number, edge: number, glow: number, seed: number): void {
+  for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
+    const d = Math.hypot(dx, dz);
+    if (d > R) continue;
+    const lift = Math.round(Math.sqrt(Math.max(0, R * R - d * d)) * 0.42);
+    const top = y + lift;
+    const rim = d > R - 3;
+    k.set(cx + dx, k.capY(top), cz + dz, rim ? edge : (lift % 7 === 0 && d > 8 ? glow : t), false);
+    // 厚檐：边缘向下 3 层
+    if (rim) for (let dy = 1; dy <= 3; dy++) k.set(cx + dx, k.capY(top - dy), cz + dz, dy === 3 ? glow : edge, false);
+    // 底面孔隙：只留外圈与放射菌褶
+    if (d > R * 0.28 && d < R - 4) {
+      const aa = Math.atan2(dz, dx);
+      if (Math.floor((aa + Math.PI) / (Math.PI * 2) * 48) % 4 === 0 || d > R - 10) {
+        k.set(cx + dx, k.capY(y + 1 - (Math.round(d) % 3)), cz + dz, d > R - 10 ? edge : glow, false);
+      }
+    }
+  }
+  // 盖面稀疏疣点
+  for (let i = 0; i < 22; i++) {
+    const a = hash2(i, seed, 6) * Math.PI * 2, rr = 6 + hash2(i, seed, 7) * (R - 8);
+    const lift = Math.round(Math.sqrt(Math.max(0, R * R - rr * rr)) * 0.42);
+    for (let dy = 1; dy <= 2; dy++) k.set(cx + Math.round(Math.cos(a) * rr), k.capY(y + lift + dy), cz + Math.round(Math.sin(a) * rr), dy === 2 ? glow : QUARTZ, false);
+  }
+}
+
+/** 六棱晶柱：竖向棱面 + 透明柱体 + 紫晶尖端，不做横向条纹。 */
+function crystalColumn(k: Kit, cx: number, cz: number, y0: number, h: number, r0: number, r1: number, t: number, edge: number, glow: number): void {
+  for (let dy = 0; dy <= h; dy++) {
+    const f = dy / h;
+    const rr = r0 + (r1 - r0) * f;
+    const y = k.capY(y0 + dy);
+    const n = Math.max(10, Math.round(rr * 4));
+    for (let a = 0; a < n; a++) {
+      const ang = a / n * Math.PI * 2;
+      const px = cx + Math.round(Math.cos(ang) * rr), pz = cz + Math.round(Math.sin(ang) * rr);
+      if (!inside(k, px, pz)) continue;
+      // 六个棱角更亮，其余是半透明晶面
+      const facet = Math.round((ang + Math.PI) / (Math.PI * 2) * 6) % 6 === 0;
+      k.set(px, y, pz, facet ? edge : (dy % 18 === 0 ? glow : t), false);
+    }
+    // 柱心光带
+    if (dy % 6 === 0) for (let d = 1; d < Math.round(rr); d += 2) k.set(cx, y, cz + d, glow, false);
+  }
+  // 晶簇尖端
+  for (let dy = 0; dy <= Math.round(r1 * 2.2); dy++) {
+    const rr = Math.max(0.6, r1 * (1 - dy / Math.round(r1 * 2.2)));
+    disc(k, cx, cz, k.capY(y0 + h + dy), rr, dy === Math.round(r1 * 2.2) ? GLOWSTONE : edge, edge, 0, 0);
+  }
+}
+
 /* ============================ 文明布局与 stamp ============================ */
 
 /** 极光圣环：戴森环 + 太阳晶核。 */
-export function aurelianCenter(rx: number, rz: number): StructureCenter | null {
+function aurelianCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 211 + 71, rz * 211 + 72, worldSeed() ^ 0xa041);
   if (r > 0.10) return null;
   const x = rx * 512 + 150 + ((r * 6413) | 0) % 160;
   const z = rz * 512 + 150 + ((r * 5651) | 0) % 160;
-  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 37 + z));
+  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 37 + z), 'aurelian');
 }
 export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const k = kitOf(data, cx, cz, s);
@@ -350,16 +648,89 @@ export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: Stru
     const n = 1 + (R0() * 4 | 0);
     for (let d = 0; d < n; d++) k.set(px + d, k.capY(py + (d & 1)), pz + (d >> 1), d === n - 1 ? GLOWSTONE : QUARTZ, false);
   }
+  // —— 精细化：把“圆环”做成可读的戴森环基础设施 ——
+  // 48 根辐条：晶核 → 主环，带节点灯
+  for (let i = 0; i < 48; i++) {
+    const a = i / 48 * Math.PI * 2;
+    const x1 = s.x + Math.round(Math.cos(a) * (RR - 3)), z1 = s.z + Math.round(Math.sin(a) * (RR - 3));
+    line3(k, s.x, cy, s.z, x1, cy, z1, IRON_BLOCK, GLOWSTONE, 7);
+  }
+  // 主环外缘：24 段散热鳍 + 12 座环上城邦的立体街区
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * (RR + 8)), pz = s.z + Math.round(Math.sin(a) * (RR + 8));
+    for (let dy = -14; dy <= 14; dy += 2) {
+      for (let d = 0; d < 5; d++) k.set(px + Math.round(Math.cos(a) * d), k.capY(cy + dy), pz + Math.round(Math.sin(a) * d), dy === 0 ? GLOWSTONE : QUARTZ, false);
+    }
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2 + 0.1;
+    const px = s.x + Math.round(Math.cos(a) * RR), pz = s.z + Math.round(Math.sin(a) * RR);
+    const nx = Math.round(Math.cos(a)), nz = Math.round(Math.sin(a));
+    // 立体街区：沿环切向展开 3 排小楼
+    for (let row = -1; row <= 1; row++) for (let col = -8; col <= 8; col += 3) {
+      const bx = px + Math.round(Math.cos(a + Math.PI / 2) * col + nx * row * 4);
+      const bz = pz + Math.round(Math.sin(a + Math.PI / 2) * col + nz * row * 4);
+      const bh = 8 + ((i * 7 + col + 20) % 18);
+      for (let dy = 0; dy <= bh; dy++) {
+        k.set(bx, k.capY(cy + 6 + dy), bz, dy === bh ? GOLD_BLOCK : (dy % 6 === 0 ? GLOWSTONE : QUARTZ), false);
+      }
+      k.set(bx, k.capY(cy + 7 + bh), bz, GLOWSTONE, false);
+    }
+    // 城邦穹顶 + 空港环
+    dome(k, px, pz, cy + 50 + (i % 3) * 8, 10, GLASS, GOLD_BLOCK);
+    torusXZ(k, px, cy + 52 + (i % 3) * 8, pz, 13, 1.4, GOLD_BLOCK, GLOWSTONE);
+    // 环上步道：城邦之间的细桥
+    const a2 = (i + 1) / 12 * Math.PI * 2 + 0.1;
+    const qx = s.x + Math.round(Math.cos(a2) * RR), qz = s.z + Math.round(Math.sin(a2) * RR);
+    cable(k, px, cy + 7, pz, qx, cy + 7, qz, 8, QUARTZ, GLOWSTONE);
+  }
+  // 24 片太阳帆：给薄鳍加金色边框与索具
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * (RR + 6)), pz = s.z + Math.round(Math.sin(a) * (RR + 6));
+    const ex = px + Math.round(Math.cos(a) * 24), ez = pz + Math.round(Math.sin(a) * 24);
+    line3(k, px, cy + 24, pz, ex, cy + 30, ez, GOLD_BLOCK, GLOWSTONE, 6);
+    line3(k, ex, cy + 30, ez, ex, cy - 18, ez, GOLD_BLOCK, GLOWSTONE, 6);
+    line3(k, ex, cy - 18, ez, px, cy - 10, pz, GOLD_BLOCK, GLOWSTONE, 6);
+  }
+  // 太阳晶核：日冕尖刺 + 6 道能量束射向主环
+  for (let i = 0; i < 36; i++) {
+    const a = i / 36 * Math.PI * 2, el = (i % 5 - 2) * 0.22;
+    const rr = 28 + (i % 3) * 4;
+    for (let d = 0; d < 26; d++) {
+      const px = s.x + Math.round(Math.cos(a) * Math.cos(el) * (rr + d));
+      const pz = s.z + Math.round(Math.sin(a) * Math.cos(el) * (rr + d));
+      const py = cy + Math.round(Math.sin(el) * (rr + d));
+      k.set(px, k.capY(py), pz, d > 20 ? GLOWSTONE : (d % 4 === 0 ? GOLD_BLOCK : QUARTZ), false);
+    }
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2;
+    line3(k, s.x, cy, s.z, s.x + Math.round(Math.cos(a) * (RR - 6)), cy, s.z + Math.round(Math.sin(a) * (RR - 6)), GLOWSTONE, GOLD_BLOCK, 4);
+  }
+  // 8 座对接臂 + 停泊的帆船
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2 + 0.3;
+    const px = s.x + Math.round(Math.cos(a) * (RR - 20)), pz = s.z + Math.round(Math.sin(a) * (RR - 20));
+    const qx = s.x + Math.round(Math.cos(a) * (RR + 18)), qz = s.z + Math.round(Math.sin(a) * (RR + 18));
+    line3(k, px, cy, pz, qx, cy, qz, IRON_BLOCK, GLOWSTONE, 5);
+    for (let d = 0; d < 10; d++) k.set(qx, k.capY(cy + 2 - d), qz, d === 9 ? GLOWSTONE : QUARTZ, false);
+    for (let d = 0; d < 7; d++) k.set(qx + d, k.capY(cy), qz, d === 6 ? GOLD_BLOCK : QUARTZ, false);
+  }
+  // 木星云海：环与晶核不落在地面上，而是从云层里长出来
+  cloudBank(k, s.x, s.z, cy - 92, RR + 78, 0xc10, 4, 0.36);
+  cloudBank(k, s.x, s.z, cy - 120, RR + 52, 0xc11, 3, 0.42);
 }
 
 /** 虚空圣咏：倒悬黑曜大教堂。 */
-export function voidchoirCenter(rx: number, rz: number): StructureCenter | null {
+function voidchoirCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 223 + 73, rz * 223 + 74, worldSeed() ^ 0xb052);
   if (r > 0.09) return null;
   const x = rx * 512 + 160 + ((r * 6521) | 0) % 140;
   const z = rz * 512 + 160 + ((r * 5743) | 0) % 140;
-  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 41 + z));
+  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 41 + z), 'voidchoir');
 }
 export function stampVoidchoir(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const k = kitOf(data, cx, cz, s);
@@ -372,6 +743,24 @@ export function stampVoidchoir(data: Uint16Array, cx: number, cz: number, s: Str
   undersideCone(k, s.x, s.z, y0 - 2, R * 0.62, 26, OBSIDIAN, AMETHYST_BLOCK);
   // 中央倒悬大教堂（方壳）
   boxShell(k, s.x, s.z, y0 - 178, y0 - 8, 28, 24, OBSIDIAN, AMETHYST_BLOCK, GLOWSTONE, 12);
+  // 十字耳堂：让俯影像一座教堂，而不是一根黑柱
+  boxShell(k, s.x, s.z, y0 - 132, y0 - 88, 46, 16, OBSIDIAN, AMETHYST_BLOCK, GLOWSTONE, 10);
+  for (const sx of [-1, 1]) {
+    // 耳堂端墙的尖拱窗
+    for (let dy = 0; dy <= 22; dy++) k.set(s.x + sx * 46, k.capY(y0 - 128 + dy), s.z, dy % 6 === 0 ? GLOWSTONE : AMETHYST_BLOCK, false);
+    for (let dz = -10; dz <= 10; dz += 2) k.set(s.x + sx * 44, k.capY(y0 - 120), s.z + dz, AMETHYST_BLOCK, false);
+  }
+  // 正面五扇尖拱长窗（+z）
+  for (let w = 0; w < 5; w++) {
+    const wx = s.x - 20 + w * 10;
+    for (let dy = 0; dy <= 44; dy++) {
+      const half = Math.max(1, Math.round(3.2 * Math.sin((dy + 4) / 48 * Math.PI)));
+      for (let dx = -half; dx <= half; dx++) {
+        const edge = Math.abs(dx) === half;
+        k.set(wx + dx, k.capY(y0 - 150 + dy), s.z + 25, edge ? AMETHYST_BLOCK : (dy % 8 === 0 ? GLOWSTONE : OBSIDIAN), false);
+      }
+    }
+  }
   // 内部横向肋
   for (let y = y0 - 168; y < y0 - 10; y += 14) {
     for (let dx = -28; dx <= 28; dx++) for (let dz = -24; dz <= 24; dz++) {
@@ -409,16 +798,87 @@ export function stampVoidchoir(data: Uint16Array, cx: number, cz: number, s: Str
     const py = y0 - 160 + Math.round(R0() * 150);
     for (let d = 0; d < 3; d++) k.set(px + d, k.capY(py), pz + ((d * 7) % 3), d === 2 ? AMETHYST_BLOCK : OBSIDIAN, false);
   }
+  // —— 精细化：哥特结构 + 悬挂城市 ——
+  // 四角倒悬钟塔：方形塔身 + 尖顶 + 钟
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+    const px = s.x + sx * 26, pz = s.z + sz * 22;
+    for (let dy = 0; dy < 64; dy++) {
+      const half = 6 - Math.round(dy / 24);
+      for (let dx = -half; dx <= half; dx++) for (let dz = -half; dz <= half; dz++) {
+        if (Math.abs(dx) !== half && Math.abs(dz) !== half) continue;
+        k.set(px + dx, k.capY(y0 - 10 - dy), pz + dz,
+          dy % 12 === 0 ? GLOWSTONE : (Math.abs(dx) === half && Math.abs(dz) === half ? AMETHYST_BLOCK : OBSIDIAN), false);
+      }
+    }
+    // 尖顶
+    for (let dy = 0; dy < 20; dy++) {
+      const rr = Math.max(1, 6 * (1 - dy / 20));
+      disc(k, px, pz, k.capY(y0 - 76 - dy), rr, dy % 6 === 0 ? GLOWSTONE : AMETHYST_BLOCK, OBSIDIAN, 0, 0);
+    }
+    sphereSolid(k, px, y0 - 82, pz, 4, AMETHYST_BLOCK, GLOWSTONE);
+  }
+  // 八道飞扶壁：云环 → 教堂侧墙
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * (R - 4)), pz = s.z + Math.round(Math.sin(a) * (R - 4));
+    const tx = s.x + Math.round(Math.cos(a) * 28), tz = s.z + Math.round(Math.sin(a) * 24);
+    cable(k, px, y0 + 2, pz, tx, y0 - 42, tz, 10, OBSIDIAN, AMETHYST_BLOCK);
+    cable(k, px, y0 - 2, pz, tx, y0 - 96, tz, 6, OBSIDIAN, GLOWSTONE);
+    // 扶壁墩
+    for (let dy = 0; dy < 18; dy += 2) k.set(px, k.capY(y0 - dy), pz, dy % 6 === 0 ? GLOWSTONE : OBSIDIAN, false);
+  }
+  // 正面玫瑰窗（+z）：三重同心环 + 12 瓣
+  const roseY = y0 - 62;
+  for (let ring = 0; ring < 3; ring++) {
+    const rr = 16 - ring * 4;
+    for (let a = 0; a < 72; a++) {
+      const ang = a / 72 * Math.PI * 2;
+      k.set(s.x + Math.round(Math.cos(ang) * rr), k.capY(roseY + Math.round(Math.sin(ang) * rr)), s.z + 26,
+        ring === 1 ? GLOWSTONE : AMETHYST_BLOCK, false);
+    }
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
+    line3(k, s.x, roseY, s.z + 26, s.x + Math.round(Math.cos(a) * 14), roseY + Math.round(Math.sin(a) * 14), s.z + 26, AMETHYST_BLOCK, GLOWSTONE, 4);
+  }
+  // 三座悬挂钟塔 + 钟
+  for (let i = 0; i < 3; i++) {
+    const a = (i + 0.5) / 3 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * 44), pz = s.z + Math.round(Math.sin(a) * 44);
+    for (let dy = 0; dy < 52; dy++) {
+      const rr = 5 - dy / 18;
+      if (rr < 1.2) break;
+      disc(k, px, pz, k.capY(y0 - 8 - dy), rr, dy % 8 === 0 ? AMETHYST_BLOCK : OBSIDIAN, GLOWSTONE, 0, 0);
+    }
+    sphereSolid(k, px, y0 - 62, pz, 7, AMETHYST_BLOCK, GLOWSTONE);
+    chain(k, px, pz, y0 - 8, y0 - 56, IRON_BLOCK, GLOWSTONE);
+  }
+  // 管风琴：教堂底部长短不一的黑曜/紫晶管
+  for (let i = 0; i < 18; i++) {
+    const px = s.x - 24 + i * 3, pz = s.z - 2 + (i % 2) * 3;
+    const h = 18 + ((i * 13) % 42);
+    for (let dy = 0; dy < h; dy++) k.set(px, k.capY(y0 - 172 + dy), pz, dy === h - 1 ? GLOWSTONE : (i % 3 === 0 ? AMETHYST_BLOCK : OBSIDIAN), false);
+  }
+  // 垂链灯笼
+  for (let i = 0; i < 20; i++) {
+    const a = i / 20 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * (R - 14)), pz = s.z + Math.round(Math.sin(a) * (R - 14));
+    const len = 12 + (i % 5) * 7;
+    for (let d = 0; d < len; d++) k.set(px, k.capY(y0 - 4 - d), pz, d === len - 1 ? GLOWSTONE : IRON_BLOCK, false);
+    sphereShell(k, px, y0 - 4 - len, pz, 2, GLOWSTONE, AMETHYST_BLOCK, 0);
+  }
+  // 云海：倒悬教堂悬在木星云层之上
+  cloudBank(k, s.x, s.z, y0 - 34, R + 78, 0x95, 4, 0.42);
 }
 
 /** 菌丝王朝：巨型菌盖梯田。 */
-export function myceliaCenter(rx: number, rz: number): StructureCenter | null {
+function myceliaCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 227 + 75, rz * 227 + 76, worldSeed() ^ 0xc063);
   if (r > 0.10) return null;
   const x = rx * 512 + 170 + ((r * 6673) | 0) % 130;
   const z = rz * 512 + 170 + ((r * 5861) | 0) % 130;
-  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 43 + z));
+  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 43 + z), 'mycelia');
 }
 export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const k = kitOf(data, cx, cz, s);
@@ -448,8 +908,8 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
   ];
   caps.forEach(([ox, oz, y, R], ci) => {
     const px = s.x + ox, pz = s.z + oz;
-    // 菌盖穹顶
-    dome(k, px, pz, y, R, WOOL_RED, GLOWSTONE);
+    // 扁平蘑菇伞盖（宽檐）
+    mushroomCap(k, px, pz, y, R, WOOL_RED, QUARTZ, GLOWSTONE, 0xa0 + ci);
     annulus(k, px, pz, y - 1, R - 7, R - 1, SANDSTONE, GLOWSTONE, 0xaa + ci, 0.16);
     // 底面菌褶
     for (let r = 5; r < R - 4; r += 4) {
@@ -487,16 +947,86 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
     const len = 10 + (R0() * 34 | 0);
     for (let d = 0; d < len; d++) k.set(px, k.capY(baseY + 72 - d), pz, d === len - 1 ? GLOWSTONE : CHERRY_LEAVES, false);
   }
+  // —— 精细化：菌盖纹理 / 梯田栏杆 / 菌根 / 云海 ——
+  caps.forEach(([ox, oz, y, R], ci) => {
+    const px = s.x + ox, pz = s.z + oz;
+    // 32 条放射菌褶（盖顶） + 6 圈同心环
+    for (let i = 0; i < 32; i++) {
+      const a = i / 32 * Math.PI * 2;
+      for (let r = 6; r <= R - 2; r += 2) {
+        const yy = y + Math.round(Math.sqrt(Math.max(0, R * R - r * r)));
+        k.set(px + Math.round(Math.cos(a) * r), k.capY(yy), pz + Math.round(Math.sin(a) * r), i % 4 === 0 ? GLOWSTONE : SANDSTONE, false);
+      }
+    }
+    for (let ring = 1; ring <= 6; ring++) {
+      const rr = ring / 6 * (R - 3);
+      for (let a = 0; a < 96; a++) {
+        const ang = a / 96 * Math.PI * 2;
+        const yy = y + Math.round(Math.sqrt(Math.max(0, R * R - rr * rr)));
+        k.set(px + Math.round(Math.cos(ang) * rr), k.capY(yy), pz + Math.round(Math.sin(ang) * rr), ring % 2 ? SANDSTONE : GLOWSTONE, false);
+      }
+    }
+    // 盖面疣点 / 孢子囊
+    for (let i = 0; i < 44; i++) {
+      const a = hash2(i, ci, 4) * Math.PI * 2, rr = 4 + hash2(i, ci, 5) * (R - 6);
+      const yy = y + Math.round(Math.sqrt(Math.max(0, R * R - rr * rr)));
+      const h = 1 + (i % 3);
+      for (let d = 0; d < h; d++) k.set(px + Math.round(Math.cos(a) * rr), k.capY(yy + d), pz + Math.round(Math.sin(a) * rr), d === h - 1 ? GLOWSTONE : WOOL_WHITE, false);
+    }
+    // 盖下放射状菌褶片
+    for (let i = 0; i < 24; i++) {
+      const a = i / 24 * Math.PI * 2;
+      for (let r = 6; r < R - 5; r += 1) {
+        const py = y - 3 - (r % 7);
+        k.set(px + Math.round(Math.cos(a) * r), k.capY(py), pz + Math.round(Math.sin(a) * r), i % 3 === 0 ? GLOWSTONE : SANDSTONE, false);
+      }
+    }
+    // 菌根：从盖缘垂下的发光菌丝
+    for (let i = 0; i < 18; i++) {
+      const a = i / 18 * Math.PI * 2 + ci;
+      const qx = px + Math.round(Math.cos(a) * (R - 2)), qz = pz + Math.round(Math.sin(a) * (R - 2));
+      const len = 18 + ((i * 11) % 54);
+      for (let d = 0; d < len; d++) k.set(qx, k.capY(y - 4 - d), qz, d === len - 1 ? GLOWSTONE : (d % 9 === 0 ? CHERRY_LEAVES : WOOL_WHITE), false);
+    }
+  });
+  // 梯田栏杆与拱撑（每层沿弧线加栏杆，缺口做门）
+  for (let i = 0; i < 11; i++) {
+    const y = baseY + 10 + i * 17, rr = 38 - i * 2.2, a0 = i * 0.8;
+    for (let a = 0; a < 110; a += 2) {
+      const ang = a0 + a / 110 * Math.PI * 1.4;
+      if (a % 18 === 0) continue;
+      const px = s.x + Math.round(Math.cos(ang) * rr), pz = s.z + Math.round(Math.sin(ang) * rr);
+      for (let dy = 1; dy <= 4; dy++) k.set(px, k.capY(y + dy), pz, dy === 4 ? GLOWSTONE : SANDSTONE, false);
+      // 拱撑
+      line3(k, px, y - 1, pz, px, y - 7, pz, SANDSTONE, GLOWSTONE, 3);
+    }
+  }
+  // 菌丝桥：加栏杆、灯柱、垂须
+  for (let i = 0; i < 3; i++) {
+    const a = i / 3 * Math.PI * 2;
+    const x1 = s.x + Math.round(Math.cos(a) * 46), z1 = s.z + Math.round(Math.sin(a) * 46);
+    const x2 = s.x + Math.round(Math.cos(a + 2.1) * 46), z2 = s.z + Math.round(Math.sin(a + 2.1) * 46);
+    for (let t = 0; t <= 24; t++) {
+      const px = Math.round(x1 + (x2 - x1) * t / 24), pz = Math.round(z1 + (z2 - z1) * t / 24);
+      const y = baseY + 96 + Math.round(Math.sin(t / 24 * Math.PI) * 20);
+      if (t % 4 === 0) {
+        for (let dy = 1; dy <= 4; dy++) k.set(px, k.capY(y + dy), pz, dy === 4 ? GLOWSTONE : WOOL_WHITE, false);
+      }
+      for (let d = 1; d <= 5; d += 2) k.set(px, k.capY(y - d), pz, WOOL_WHITE, false);
+    }
+  }
+  // 云海：菌丝王朝扎根在云层里
+  cloudBank(k, s.x, s.z, baseY - 46, 150, 0xc06, 4, 0.42);
 }
 
 /** 棱镜档案：晶柱阵列 + 玻璃档案立方。 */
-export function prismCenter(rx: number, rz: number): StructureCenter | null {
+function prismCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 229 + 77, rz * 229 + 78, worldSeed() ^ 0xd074);
   if (r > 0.09) return null;
   const x = rx * 512 + 160 + ((r * 6737) | 0) % 150;
   const z = rz * 512 + 160 + ((r * 6733) | 0) % 150;
-  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 47 + z));
+  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 47 + z), 'prism');
 }
 export function stampPrism(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const k = kitOf(data, cx, cz, s);
@@ -505,26 +1035,18 @@ export function stampPrism(data: Uint16Array, cx: number, cz: number, s: Structu
   const R = 72 + ((R0() * 18) | 0);
   annulus(k, s.x, s.z, baseY, R - 10, R, ICE, AMETHYST_BLOCK, 0xc1, 0.25);
   undersideCone(k, s.x, s.z, baseY - 1, R - 8, 30, ICE, AMETHYST_BLOCK);
-  // 9 根六棱晶柱
+  // 9 根六棱晶柱（竖向棱面，无横向条纹）
   for (let i = 0; i < 9; i++) {
     const a = i / 9 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * 46), pz = s.z + Math.round(Math.sin(a) * 46);
-    const h = 80 + ((R0() * 120) | 0);
-    const r = 5 + (i % 3);
-    cylinder(k, px, pz, baseY, baseY + h, r, r * 0.7, ICE, DIAMOND_BLOCK, GLOWSTONE, 12);
-    // 晶面棱线
-    for (let d = 0; d < 6; d++) {
-      const aa = d / 6 * Math.PI * 2;
-      for (let dy = 0; dy <= h; dy += 2) {
-        const rr = r + (r * 0.7 - r) * (dy / h);
-        k.set(px + Math.round(Math.cos(aa) * (rr + 0.8)), k.capY(baseY + dy), pz + Math.round(Math.sin(aa) * (rr + 0.8)), dy % 14 === 0 ? GLOWSTONE : AMETHYST_BLOCK, false);
-      }
-    }
-    sphereShell(k, px, baseY + h, pz, 4, AMETHYST_BLOCK, GLOWSTONE, 1);
+    const h = 90 + ((R0() * 110) | 0);
+    const r = 6 + (i % 3) * 1.5;
+    crystalColumn(k, px, pz, baseY, h, r, r * 0.72, ICE, AMETHYST_BLOCK, GLOWSTONE);
+    sphereShell(k, px, baseY + h + 4, pz, 4, AMETHYST_BLOCK, GLOWSTONE, 1);
   }
-  // 中央档案立方（玻璃壳 + 内部环）
+  // 中央档案立方：石英框架 + 玻璃窗 + 金色楼层线
   const cy = baseY + 108;
-  boxShell(k, s.x, s.z, cy - 24, cy + 24, 22, 22, GLASS, QUARTZ, GLOWSTONE, 8);
+  boxShell(k, s.x, s.z, cy - 24, cy + 24, 22, 22, QUARTZ, GOLD_BLOCK, GLASS, 6);
   for (let y = cy - 18; y <= cy + 18; y += 9) torusXZ(k, s.x, y, s.z, 15, 1.3, AMETHYST_BLOCK, GLOWSTONE);
   sphereShell(k, s.x, cy, s.z, 7, QUARTZ, GLOWSTONE, 3);
   // 底部倒悬晶刺
@@ -541,39 +1063,90 @@ export function stampPrism(data: Uint16Array, cx: number, cz: number, s: Structu
     const py = baseY + 40 + Math.round(R0() * 120);
     for (let d = 0; d < 4; d++) k.set(px + d, k.capY(py + (d % 2)), pz, d === 3 ? GLOWSTONE : AMETHYST_BLOCK, false);
   }
+  // —— 精细化：档案立方 / 数据环 / 棱镜阵列 ——
+  // 基座厚甲板 + 外缘刻度
+  ringDeck(k, s.x, s.z, baseY, R - 16, R, ICE, AMETHYST_BLOCK, 36, 5);
+  for (let i = 0; i < 72; i++) {
+    const a = i / 72 * Math.PI * 2;
+    k.set(s.x + Math.round(Math.cos(a) * (R + 1)), k.capY(baseY), s.z + Math.round(Math.sin(a) * (R + 1)), i % 6 === 0 ? GLOWSTONE : DIAMOND_BLOCK, false);
+  }
+  // 档案立方：六层楼板 + 角柱 + 顶部透镜
+  for (let fy = cy - 18; fy <= cy + 18; fy += 6) {
+    for (let dx = -20; dx <= 20; dx++) for (let dz = -20; dz <= 20; dz++) {
+      if (Math.abs(dx) === 20 || Math.abs(dz) === 20) k.set(s.x + dx, k.capY(fy), s.z + dz, fy === cy + 18 ? GLOWSTONE : QUARTZ, false);
+    }
+  }
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+    for (let dy = -26; dy <= 26; dy++) k.set(s.x + sx * 23, k.capY(cy + dy), s.z + sz * 23, dy % 8 === 0 ? GLOWSTONE : GOLD_BLOCK, false);
+  }
+  // 立方外部的三层数据环（不同高度、不同半径）
+  for (let i = 0; i < 3; i++) {
+    const yy = cy - 30 + i * 30, rr = 34 + i * 3;
+    for (let a = 0; a < 120; a++) {
+      const ang = a / 120 * Math.PI * 2;
+      if (i === 1 && (a / 120) % 0.25 < 0.06) continue;
+      const px = s.x + Math.round(Math.cos(ang) * rr), pz = s.z + Math.round(Math.sin(ang) * rr);
+      k.set(px, k.capY(yy), pz, a % 8 === 0 ? GLOWSTONE : (i === 0 ? AMETHYST_BLOCK : QUARTZ), false);
+      if (a % 6 === 0) k.set(px, k.capY(yy + 1), pz, GLOWSTONE, false);
+    }
+    for (let a = 0; a < 12; a++) {
+      const ang = a / 12 * Math.PI * 2;
+      line3(k, s.x, yy, s.z, s.x + Math.round(Math.cos(ang) * rr), yy, s.z + Math.round(Math.sin(ang) * rr), AMETHYST_BLOCK, GLOWSTONE, 5);
+    }
+  }
+  // 两枚正交竖直数据环
+  torusXY(k, s.x, cy, s.z, 38, 1.4, GLOWSTONE, AMETHYST_BLOCK);
+  torusYZ(k, s.x, cy, s.z, 32, 1.2, QUARTZ, GLOWSTONE);
+  // 六座晶柱之间的光桥
+  for (let i = 0; i < 9; i++) {
+    const a = i / 9 * Math.PI * 2, b = (i + 1) / 9 * Math.PI * 2;
+    const x1 = s.x + Math.round(Math.cos(a) * 46), z1 = s.z + Math.round(Math.sin(a) * 46);
+    const x2 = s.x + Math.round(Math.cos(b) * 46), z2 = s.z + Math.round(Math.sin(b) * 46);
+    line3(k, x1, baseY + 70, z1, x2, baseY + 70, z2, GLOWSTONE, AMETHYST_BLOCK, 4);
+  }
+  // 浮空镜面板（把木星条带折射进档案城）
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2 + 0.2;
+    const px = s.x + Math.round(Math.cos(a) * (R + 24)), pz = s.z + Math.round(Math.sin(a) * (R + 24));
+    for (let dy = -18; dy <= 18; dy++) for (let d = 0; d < 6; d++) {
+      k.set(px + Math.round(Math.cos(a + Math.PI / 2) * d), k.capY(baseY + 80 + dy), pz + Math.round(Math.sin(a + Math.PI / 2) * d), d === 5 ? GOLD_BLOCK : GLASS, false);
+    }
+  }
+  // 底部云海
+  cloudBank(k, s.x, s.z, baseY - 56, 138, 0xc2b, 4, 0.42);
 }
 
 /** 泰坦锻炉：行星发动机。 */
-export function titanCenter(rx: number, rz: number): StructureCenter | null {
+function titanCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 233 + 79, rz * 233 + 80, worldSeed() ^ 0xe085);
   if (r > 0.09) return null;
   const x = rx * 512 + 160 + ((r * 6841) | 0) % 150;
   const z = rz * 512 + 160 + ((r * 6791) | 0) % 150;
-  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 53 + z));
+  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 53 + z), 'titan');
 }
 export function stampTitan(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const k = kitOf(data, cx, cz, s);
   const R0 = k.rnd;
   const y0 = 270 + ((R0() * 40) | 0);
-  const R = 88 + ((R0() * 14) | 0);
+  const R = 100 + ((R0() * 14) | 0);
   annulus(k, s.x, s.z, y0, R - 18, R, IRON_BLOCK, COPPER_BLOCK, 0xd1, 0.22);
   annulus(k, s.x, s.z, y0 - 5, R - 22, R - 8, DEEPSLATE_BRICKS, GLOWSTONE, 0xd2, 0.18);
   undersideCone(k, s.x, s.z, y0 - 1, R - 18, 40, DEEPSLATE_BRICKS, IRON_BLOCK);
   // 中央发动机
-  cylinder(k, s.x, s.z, y0 + 4, y0 + 80, 22, 18, IRON_BLOCK, COPPER_BLOCK, GLOWSTONE, 7);
-  torusXZ(k, s.x, y0 + 16, s.z, 26, 2.5, COPPER_BLOCK, GLOWSTONE);
-  torusXZ(k, s.x, y0 + 54, s.z, 24, 2.5, IRON_BLOCK, GLOWSTONE);
-  dome(k, s.x, s.z, y0 + 78, 20, IRON_BLOCK, GLOWSTONE);
+  cylinder(k, s.x, s.z, y0 + 4, y0 + 122, 26, 21, IRON_BLOCK, COPPER_BLOCK, GLOWSTONE, 7);
+  torusXZ(k, s.x, y0 + 18, s.z, 30, 3, COPPER_BLOCK, GLOWSTONE);
+  torusXZ(k, s.x, y0 + 82, s.z, 28, 3, IRON_BLOCK, GLOWSTONE);
+  dome(k, s.x, s.z, y0 + 120, 24, IRON_BLOCK, GLOWSTONE);
   // 两侧巨齿轮
   gear(k, s.x - 62, y0 + 52, s.z, 38, 16, IRON_BLOCK, COPPER_BLOCK);
   gear(k, s.x + 62, y0 + 38, s.z, 30, 12, COPPER_BLOCK, IRON_BLOCK);
   // 四座烟囱
   for (const [ox, oz] of [[-58, -44], [58, -44], [-58, 44], [58, 44]]) {
     const px = s.x + ox, pz = s.z + oz;
-    cylinder(k, px, pz, y0 + 4, y0 + 96, 5, 4, COPPER_BLOCK, IRON_BLOCK, GLOWSTONE, 9);
-    for (let dy = 0; dy < 8; dy++) k.set(px, k.capY(y0 + 96 + dy), pz, dy === 0 ? GLOWSTONE : COPPER_BLOCK, false);
-    for (let dy = 0; dy < 5; dy++) k.set(px + 1, k.capY(y0 + 100 + dy), pz, dy % 2 === 0 ? IRON_BLOCK : AIR, false);
+    cylinder(k, px, pz, y0 + 4, y0 + 132, 6, 4.5, COPPER_BLOCK, IRON_BLOCK, GLOWSTONE, 9);
+    for (let dy = 0; dy < 8; dy++) k.set(px, k.capY(y0 + 132 + dy), pz, dy === 0 ? GLOWSTONE : COPPER_BLOCK, false);
+    for (let dy = 0; dy < 5; dy++) k.set(px + 1, k.capY(y0 + 136 + dy), pz, dy % 2 === 0 ? IRON_BLOCK : AIR, false);
   }
   // 活塞群
   for (let i = 0; i < 8; i++) {
@@ -597,16 +1170,126 @@ export function stampTitan(data: Uint16Array, cx: number, cz: number, s: Structu
     const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
     for (let dy = 0; dy < 3; dy++) k.set(px, k.capY(y0 + 1 + dy), pz, GLOWSTONE, false);
   }
+  // —— 精细化：工业甲板 / 侧引擎 / 管道 / 吊车 / 冷却塔 ——
+  // 甲板网格 + 外缘栏杆 + 警示灯
+  for (let g = -R; g <= R; g += 9) {
+    line3(k, s.x + g, y0 + 1, s.z - R + 18, s.x + g, y0 + 1, s.z + R - 18, DEEPSLATE_BRICKS, GLOWSTONE, 8);
+    line3(k, s.x - R + 18, y0 + 1, s.z + g, s.x + R - 18, y0 + 1, s.z + g, DEEPSLATE_BRICKS, GLOWSTONE, 8);
+  }
+  for (let a = 0; a < 96; a++) {
+    const ang = a / 96 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(ang) * (R - 2)), pz = s.z + Math.round(Math.sin(ang) * (R - 2));
+    for (let dy = 1; dy <= 5; dy++) k.set(px, k.capY(y0 + dy), pz, dy === 5 ? GLOWSTONE : IRON_BLOCK, false);
+  }
+  // 四台侧挂发动机：喷口朝下
+  for (let i = 0; i < 4; i++) {
+    const a = (i + 0.5) / 4 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * (R - 34)), pz = s.z + Math.round(Math.sin(a) * (R - 34));
+    for (let dy = 0; dy < 42; dy++) {
+      const rr = 10 + dy * 0.12;
+      for (let da = 0; da < 20; da++) {
+        const aa = da / 20 * Math.PI * 2;
+        k.set(px + Math.round(Math.cos(aa) * rr), k.capY(y0 - 4 - dy), pz + Math.round(Math.sin(aa) * rr), dy % 8 === 0 ? COPPER_BLOCK : IRON_BLOCK, false);
+      }
+    }
+    for (let dy = 0; dy < 16; dy++) {
+      const rr = 8 + dy * 0.7;
+      for (let da = 0; da < 16; da++) {
+        const aa = da / 16 * Math.PI * 2;
+        k.set(px + Math.round(Math.cos(aa) * rr), k.capY(y0 - 48 - dy), pz + Math.round(Math.sin(aa) * rr), dy > 10 ? GLOWSTONE : COPPER_BLOCK, false);
+      }
+    }
+  }
+  // 管道网络：发动机 → 烟囱 / 冷却塔
+  for (const [ox, oz] of [[-58, -44], [58, -44], [-58, 44], [58, 44]] as const) {
+    cable(k, s.x, y0 + 64, s.z, s.x + ox, y0 + 88, s.z + oz, 6, COPPER_BLOCK, GLOWSTONE);
+  }
+  // 冷却塔：双曲线轮廓 + 顶部蒸汽
+  for (const [ox, oz] of [[-78, 0], [0, -78], [0, 78]] as const) {
+    const px = s.x + ox, pz = s.z + oz;
+    for (let dy = 0; dy < 54; dy++) {
+      const rr = 9 + Math.sin(dy / 54 * Math.PI) * 5 - (dy > 40 ? (dy - 40) * 0.25 : 0);
+      annulus(k, px, pz, k.capY(y0 + 4 + dy), Math.max(0.5, rr - 1.4), rr, dy % 7 === 0 ? IRON_BLOCK : QUARTZ, COPPER_BLOCK, 0, 0);
+    }
+    for (let dy = 0; dy < 22; dy++) cloudBank(k, px, pz, y0 + 58 + dy * 2, 10 + dy * 0.5, 0xd1 + dy, 1, 0.45);
+  }
+  // 两台巨型吊车：桅杆 + 横臂 + 吊钩
+  for (let i = 0; i < 2; i++) {
+    const a = i * Math.PI + 0.3;
+    const px = s.x + Math.round(Math.cos(a) * (R - 20)), pz = s.z + Math.round(Math.sin(a) * (R - 20));
+    for (let dy = 0; dy <= 92; dy += 2) k.set(px, k.capY(y0 + dy), pz, dy % 8 === 0 ? GLOWSTONE : IRON_BLOCK, false);
+    for (let d = 0; d <= 52; d++) {
+      const qx = px + Math.round(Math.cos(a + 0.4) * d), qz = pz + Math.round(Math.sin(a + 0.4) * d);
+      k.set(qx, k.capY(y0 + 92 - Math.round(d * 0.12)), qz, d % 5 === 0 ? GLOWSTONE : COPPER_BLOCK, false);
+    }
+    cable(k, px + Math.round(Math.cos(a + 0.4) * 48), y0 + 86, pz + Math.round(Math.sin(a + 0.4) * 48), px + Math.round(Math.cos(a + 0.4) * 48), y0 + 28, pz + Math.round(Math.sin(a + 0.4) * 48), 4, IRON_BLOCK, GLOWSTONE);
+  }
+  // 传送带 + 矿车 + 储料罐
+  for (let i = 0; i < 3; i++) {
+    const a = i / 3 * Math.PI * 2 + 0.7;
+    const x1 = s.x + Math.round(Math.cos(a) * 26), z1 = s.z + Math.round(Math.sin(a) * 26);
+    const x2 = s.x + Math.round(Math.cos(a) * (R - 20)), z2 = s.z + Math.round(Math.sin(a) * (R - 20));
+    line3(k, x1, y0 + 8, z1, x2, y0 + 8, z2, COPPER_BLOCK, GLOWSTONE, 6);
+    for (let d = 0; d < 4; d++) {
+      const f = d / 3;
+      const px = Math.round(x1 + (x2 - x1) * f), pz = Math.round(z1 + (z2 - z1) * f);
+      for (let dx = 0; dx < 4; dx++) for (let dz = 0; dz < 3; dz++) k.set(px + dx, k.capY(y0 + 10), pz + dz, d === 1 ? GLOWSTONE : IRON_BLOCK, false);
+    }
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * (R - 26)), pz = s.z + Math.round(Math.sin(a) * (R - 26));
+    cylinder(k, px, pz, y0 + 4, y0 + 26, 4, 4, IRON_BLOCK, COPPER_BLOCK, GLOWSTONE, 7);
+    dome(k, px, pz, y0 + 26, 4, COPPER_BLOCK, GLOWSTONE);
+  }
+  // 甲板上的小型运输车（给巨构一个尺度参照）
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI * 2, rr = R - 18;
+    const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -2; dz <= 2; dz++) k.set(px + dx, k.capY(y0 + 2), pz + dz, dx === 0 ? GLOWSTONE : IRON_BLOCK, false);
+  }
+  // 底部脚手架与云海
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * (R - 14)), pz = s.z + Math.round(Math.sin(a) * (R - 14));
+    cable(k, px, y0 - 12, pz, px, y0 - 76, pz, 4, IRON_BLOCK, GLOWSTONE);
+  }
+  // 中央行星发动机喷口：铜壳收束 + 蓝色等离子焰
+  for (let dy = 0; dy < 64; dy++) {
+    const rr = 30 - dy * 0.28;
+    for (let a = 0; a < 28; a++) {
+      const aa = a / 28 * Math.PI * 2;
+      k.set(s.x + Math.round(Math.cos(aa) * rr), k.capY(y0 - 6 - dy), s.z + Math.round(Math.sin(aa) * rr),
+        dy % 10 === 0 ? GLOWSTONE : (dy > 50 ? COPPER_BLOCK : DEEPSLATE_BRICKS), false);
+    }
+  }
+  for (let dy = 0; dy < 46; dy++) {
+    const rr = 9 + dy * 0.35;
+    for (let a = 0; a < 24; a++) {
+      const aa = a / 24 * Math.PI * 2;
+      k.set(s.x + Math.round(Math.cos(aa) * rr), k.capY(y0 - 72 - dy), s.z + Math.round(Math.sin(aa) * rr),
+        dy > 30 ? GLOWSTONE : DIAMOND_BLOCK, false);
+    }
+  }
+  // 六座高炉：砖砌炉体 + 炉顶烟道 + 出铁口
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2 + 0.2;
+    const px = s.x + Math.round(Math.cos(a) * 62), pz = s.z + Math.round(Math.sin(a) * 62);
+    boxShell(k, px, pz, y0 + 4, y0 + 34, 7, 7, DEEPSLATE_BRICKS, COPPER_BLOCK, GLOWSTONE, 6);
+    for (let dy = 0; dy < 26; dy++) k.set(px, k.capY(y0 + 36 + dy), pz, dy % 8 === 0 ? GLOWSTONE : COPPER_BLOCK, false);
+    for (let d = -4; d <= 4; d++) k.set(px + d, k.capY(y0 + 8), pz + 8, d === 0 ? GLOWSTONE : IRON_BLOCK, false);
+  }
+  cloudBank(k, s.x, s.z, y0 - 96, 190, 0xd2c, 4, 0.40);
 }
 
 /** 朱庇特云宫：三层云环 + 云上宫殿 + 天梯。 */
-export function jovianCenter(rx: number, rz: number): StructureCenter | null {
+function jovianCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 239 + 81, rz * 239 + 82, worldSeed() ^ 0xf096);
   if (r > 0.10) return null;
   const x = rx * 512 + 150 + ((r * 6917) | 0) % 160;
   const z = rz * 512 + 150 + ((r * 6971) | 0) % 160;
-  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 59 + z));
+  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 59 + z), 'jovian');
 }
 export function stampJovian(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const k = kitOf(data, cx, cz, s);
@@ -664,65 +1347,191 @@ export function stampJovian(data: Uint16Array, cx: number, cz: number, s: Struct
     disc(k, px, pz, py2, 3 + (R0() * 7 | 0), WOOL_WHITE, GLASS, 0xe7 + i, 0.3);
     for (let d = 0; d < 6; d++) k.set(px, k.capY(py2 - 1 - d), pz, d === 5 ? GLOWSTONE : WOOL_WHITE, false);
   }
+  // —— 精细化：真正的云海 + 可读的云上宫殿 ——
+  // 巨型云海底座：把草地彻底藏到云下
+  cloudBank(k, s.x, s.z, baseY - 46, 180, 0xe8, 5, 0.40);
+  // 云环做成厚甲板，边缘有拱廊与灯塔
+  ringDeck(k, s.x, s.z, baseY + 2, R1 - 52, R1 - 2, WOOL_WHITE, GLASS, 48, 6);
+  for (let i = 0; i < 48; i++) {
+    const a = i / 48 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * (R1 - 10)), pz = s.z + Math.round(Math.sin(a) * (R1 - 10));
+    for (let dy = 1; dy <= 8; dy++) k.set(px, k.capY(baseY + dy), pz, dy === 8 ? GLOWSTONE : QUARTZ, false);
+    if (i % 6 === 0) spire(k, px, pz, baseY + 8, 26, 2.2, QUARTZ, GLOWSTONE);
+  }
+  // 宫殿：外环柱廊 + 三层阳台 + 屋顶脊线
+  ringDeck(k, s.x, s.z, py + 2, 34, 42, QUARTZ, GOLD_BLOCK, 36, 3);
+  for (let i = 0; i < 36; i++) {
+    const a = i / 36 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * 42), pz = s.z + Math.round(Math.sin(a) * 42);
+    for (let dy = 0; dy <= 14; dy++) k.set(px, k.capY(py + 3 + dy), pz, dy === 14 ? GOLD_BLOCK : QUARTZ, false);
+    if (i % 3 === 0) k.set(px, k.capY(py + 18), pz, GLOWSTONE, false);
+  }
+  for (let i = 0; i < 3; i++) {
+    const rr = 38 - i * 5;
+    annulus(k, s.x, s.z, py + 18 + i * 6, rr - 3, rr, GOLD_BLOCK, GLOWSTONE, 0xe9 + i, 0);
+  }
+  // 12 座塔：洋葱顶 + 尖刺 + 窗带 + 阳台
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2 + 0.1;
+    const rr = i % 3 === 0 ? 38 : 27;
+    const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
+    const hh = 40 + (i % 4) * 12;
+    cylinder(k, px, pz, py + 6, py + hh, 3.2, 2.8, QUARTZ, GLASS, GLOWSTONE, 8);
+    sphereSolid(k, px, py + hh + 3, pz, 4, GLASS, GOLD_BLOCK);
+    spire(k, px, pz, py + hh + 5, 14 + (i % 3) * 6, 1.8, GOLD_BLOCK, GLOWSTONE);
+    for (let b = 0; b < 4; b++) {
+      const ba = b / 4 * Math.PI * 2;
+      for (let d = 0; d < 4; d++) k.set(px + Math.round(Math.cos(ba) * (d + 4)), k.capY(py + 20), pz + Math.round(Math.sin(ba) * (d + 4)), d === 3 ? GLOWSTONE : QUARTZ, false);
+    }
+  }
+  // 中央穹顶的采光亭
+  spire(k, s.x, s.z, py + 24, 24, 3, GOLD_BLOCK, GLOWSTONE);
+  // 垂落的花园与云瀑
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * 37), pz = s.z + Math.round(Math.sin(a) * 37);
+    const len = 10 + (i % 4) * 8;
+    for (let d = 0; d < len; d++) k.set(px, k.capY(py - d), pz, d % 3 === 0 ? CHERRY_LEAVES : WOOL_WHITE, false);
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * 60), pz = s.z + Math.round(Math.sin(a) * 60);
+    for (let d = 0; d < 70; d++) k.set(px, k.capY(baseY + 10 - d), pz, d % 12 === 0 ? GLOWSTONE : GLASS, false);
+  }
+  // 天桥：主殿 → 云海碎岛
+  for (let i = 0; i < 2; i++) {
+    const a = i * Math.PI + 0.5;
+    const x1 = s.x + Math.round(Math.cos(a) * 40), z1 = s.z + Math.round(Math.sin(a) * 40);
+    const x2 = s.x + Math.round(Math.cos(a) * 112), z2 = s.z + Math.round(Math.sin(a) * 112);
+    for (let t = 0; t <= 40; t++) {
+      const px = Math.round(x1 + (x2 - x1) * t / 40), pz = Math.round(z1 + (z2 - z1) * t / 40);
+      const yy = py + 10 + Math.round(Math.sin(t / 40 * Math.PI) * 8);
+      for (let w = -2; w <= 2; w++) k.set(px, k.capY(yy), pz + w, Math.abs(w) === 2 ? GLOWSTONE : QUARTZ, false);
+    }
+  }
+  // 无底云海：三层巨型云团把草地压到视野之外
+  cloudBank(k, s.x, s.z, baseY - 92, 205, 0xea, 5, 0.42);
+  cloudBank(k, s.x, s.z, baseY - 54, 180, 0xeb, 4, 0.38);
+  cloudBank(k, s.x, s.z, baseY - 22, 160, 0xec, 3, 0.40);
+  // 云海边缘的雷暴云塔与闪电
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * (R1 + 56)), pz = s.z + Math.round(Math.sin(a) * (R1 + 56));
+    cloudBank(k, px, pz, baseY - 40 + (i % 3) * 18, 18 + (i % 4) * 6, 0xed + i, 3, 0.38);
+    for (let dy = 0; dy < 60; dy += 2) k.set(px, k.capY(baseY + 10 + dy), pz, dy % 12 === 0 ? GLOWSTONE : GLASS, false);
+  }
+  // 云海上的浮空岛城：岛体 + 塔群 + 垂云根
+  for (let i = 0; i < 4; i++) {
+    const a = i / 4 * Math.PI * 2 + 0.6;
+    const px = s.x + Math.round(Math.cos(a) * (R1 + 74)), pz = s.z + Math.round(Math.sin(a) * (R1 + 74));
+    const iy = baseY - 18 + (i % 2) * 22;
+    disc(k, px, pz, iy, 20, WOOL_WHITE, GLASS, 0xee + i, 0.20);
+    for (let dy = 1; dy < 16; dy++) {
+      const rr = Math.max(1, 16 * (1 - dy / 16));
+      disc(k, px, pz, k.capY(iy - dy), rr, dy % 4 === 0 ? GLOWSTONE : WOOL_WHITE, QUARTZ, 0, 0);
+    }
+    for (let t = 0; t < 5; t++) {
+      const ta = t / 5 * Math.PI * 2;
+      const tx = px + Math.round(Math.cos(ta) * 12), tz = pz + Math.round(Math.sin(ta) * 12);
+      const th = 14 + (t % 2) * 10;
+      for (let dy = 0; dy <= th; dy++) k.set(tx, k.capY(iy + dy), tz, dy === th ? GLOWSTONE : QUARTZ, false);
+      dome(k, tx, tz, iy + th, 4, GLASS, GOLD_BLOCK);
+    }
+  }
+  // 云海瀑布：从云环边缘垂下的白色/玻璃水帘
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * (R1 - 8)), pz = s.z + Math.round(Math.sin(a) * (R1 - 8));
+    for (let dy = 0; dy < 80; dy++) {
+      const w = 1 + (dy / 20 | 0);
+      for (let d = -w; d <= w; d++) k.set(px + Math.round(Math.cos(a + Math.PI / 2) * d), k.capY(baseY + 4 - dy), pz + Math.round(Math.sin(a + Math.PI / 2) * d), dy % 10 === 0 ? GLOWSTONE : GLASS, false);
+    }
+  }
 }
 
 /** 炽天使座：巨像、光环与翼。 */
-export function seraphCenter(rx: number, rz: number): StructureCenter | null {
+function seraphCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 241 + 83, rz * 241 + 84, worldSeed() ^ 0x10a7);
   if (r > 0.09) return null;
   const x = rx * 512 + 160 + ((r * 7013) | 0) % 140;
   const z = rz * 512 + 160 + ((r * 7057) | 0) % 140;
-  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 61 + z));
+  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 61 + z), 'seraph');
 }
 export function stampSeraph(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const k = kitOf(data, cx, cz, s);
   const R0 = k.rnd;
-  const y0 = 250 + ((R0() * 40) | 0);
-  const R = 64 + ((R0() * 12) | 0);
-  // 浮空圣台
-  disc(k, s.x, s.z, y0, R, QUARTZ, GOLD_BLOCK, 0xf1, 0.10);
-  annulus(k, s.x, s.z, y0 + 1, R - 8, R - 2, GOLD_BLOCK, GLOWSTONE, 0xf2, 0.08);
-  undersideCone(k, s.x, s.z, y0 - 1, R, 36, QUARTZ, GOLD_BLOCK);
+  const y0 = 264 + ((R0() * 30) | 0);
+  const R = 74 + ((R0() * 10) | 0);
+  // 浮空圣台：三层厚甲板 + 底肋
+  ringDeck(k, s.x, s.z, y0, R - 20, R, QUARTZ, GOLD_BLOCK, 24, 4);
+  annulus(k, s.x, s.z, y0 + 1, R - 10, R - 4, GOLD_BLOCK, GLOWSTONE, 0xf2, 0.08);
+  undersideCone(k, s.x, s.z, y0 - 2, R, 42, QUARTZ, GOLD_BLOCK);
   // 台阶
-  for (let i = 0; i < 4; i++) disc(k, s.x, s.z, y0 + 2 + i, R - 14 - i * 3, QUARTZ, GOLD_BLOCK, 0xf3 + i, 0);
-  // 巨像
-  colossusStatue(k, s.x, s.z, y0 + 6, 172, QUARTZ, GOLD_BLOCK, GLOWSTONE);
-  // 光环（竖直圆环，位于头后）
-  torusXY(k, s.x, y0 + 6 + 172 * 0.86, s.z - 12, 36, 2.2, GOLD_BLOCK, GLOWSTONE);
-  // 四翼
-  for (const [sx, sz, len] of [[-1, 0, 46], [1, 0, 46], [-0.7, 1, 34], [0.7, 1, 34]] as const) {
-    fin(k, s.x + sx * 14, s.z + sz * 8, y0 + 70, 54, len, sx * 0.8, sz * 0.4, GLASS, GOLD_BLOCK);
+  for (let i = 0; i < 5; i++) disc(k, s.x, s.z, y0 + 2 + i, R - 16 - i * 3, QUARTZ, GOLD_BLOCK, 0xf3 + i, 0);
+  // 主巨像（200 格，正面朝 +z）
+  colossusStatue(k, s.x, s.z, y0 + 6, 200, DEEPSLATE_BRICKS, GOLD_BLOCK, GLOWSTONE);
+  // 六翼：三层羽翼从肩后展开，翼展约 230 格，形成可读的天使剪影
+  const wingY = y0 + 150;
+  for (const sx of [-1, 1]) {
+    for (let layer = 0; layer < 3; layer++) {
+      const span = 112 + layer * 22;
+      for (let i = 0; i < span; i++) {
+        const t = i / span;
+        const px = s.x + sx * (30 + i);
+        const py = wingY + layer * 10 + Math.round(72 * Math.sin(t * Math.PI));
+        const pz = s.z - 14 - layer * 6 - Math.round(10 * Math.sin(t * Math.PI));
+        const edge = i > span - 6 || i % 14 === 0;
+        k.set(px, k.capY(py), pz, edge ? GOLD_BLOCK : DEEPSLATE_BRICKS, false);
+        if (i % 2 === 0) k.set(px, k.capY(py - 2), pz, DEEPSLATE_BRICKS, false);
+        if (i % 5 === 0) k.set(px, k.capY(py + 1), pz, GOLD_BLOCK, false);
+      }
+    }
   }
-  // 环台柱廊
-  for (let i = 0; i < 24; i++) {
-    const a = i / 24 * Math.PI * 2;
+  // 头后金色日轮：36 格半径的发光圆环
+  for (let a = 0; a < 360; a += 2) {
+    const ra = a * Math.PI / 180;
+    k.set(s.x + Math.round(Math.cos(ra) * 38), k.capY(y0 + 196 + Math.round(Math.sin(ra) * 38)), s.z - 18, a % 10 === 0 ? GLOWSTONE : GOLD_BLOCK, false);
+  }
+  // 环台柱廊（柱头 + 灯）
+  for (let i = 0; i < 28; i++) {
+    const a = i / 28 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * (R - 5)), pz = s.z + Math.round(Math.sin(a) * (R - 5));
-    for (let dy = 0; dy <= 10; dy++) k.set(px, k.capY(y0 + 2 + dy), pz, dy === 10 ? GOLD_BLOCK : QUARTZ, false);
-    k.set(px, k.capY(y0 + 13), pz, GLOWSTONE, false);
+    for (let dy = 0; dy <= 12; dy++) k.set(px, k.capY(y0 + 2 + dy), pz, dy === 12 ? GOLD_BLOCK : QUARTZ, false);
+    k.set(px, k.capY(y0 + 14), pz, GLOWSTONE, false);
   }
-  // 六座小像
-  for (let i = 0; i < 6; i++) {
-    const a = i / 6 * Math.PI * 2;
-    const px = s.x + Math.round(Math.cos(a) * (R - 20)), pz = s.z + Math.round(Math.sin(a) * (R - 20));
-    colossusStatue(k, px, pz, y0 + 2, 34, QUARTZ, GOLD_BLOCK, GLOWSTONE);
+  // 四座小像（衬托 200 格主像）
+  for (let i = 0; i < 4; i++) {
+    const a = (i + 0.5) / 4 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * (R - 22)), pz = s.z + Math.round(Math.sin(a) * (R - 22));
+    colossusStatue(k, px, pz, y0 + 2, 34, DEEPSLATE_BRICKS, GOLD_BLOCK, GLOWSTONE);
   }
-  // 云海
-  for (let i = 0; i < 24; i++) {
-    const a = R0() * Math.PI * 2, rr = R + 8 + R0() * 40;
+  // 云海：圣台漂浮在木星云层里，而不是站在草地上
+  cloudBank(k, s.x, s.z, y0 - 52, R + 92, 0xf4, 4, 0.40);
+  // 更外圈的云海：把圣台与脚下的绿色地表隔开
+  cloudBank(k, s.x, s.z, y0 - 70, R + 280, 0xf5, 3, 0.55);
+  // [cloud test off]   cloudBank(k, s.x, s.z, y0 - 58, R + 360, 0xf6, 4, 0.50);
+  for (let i = 0; i < 30; i++) {
+    const a = R0() * Math.PI * 2, rr = R + 10 + R0() * 70;
     const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
-    disc(k, px, pz, y0 - 12 + Math.round(R0() * 20), 4 + (R0() * 6 | 0), WOOL_WHITE, GLASS, 0xf4 + i, 0.35);
+    disc(k, px, pz, y0 - 26 + Math.round(R0() * 30), 4 + (R0() * 7 | 0), WOOL_WHITE, GLASS, 0xf4 + i, 0.35);
+  }
+  // 云上光柱：从圣台向木星打出 4 道探照
+  for (let i = 0; i < 4; i++) {
+    const a = (i + 0.5) / 4 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * (R - 30)), pz = s.z + Math.round(Math.sin(a) * (R - 30));
+    for (let dy = 0; dy < 90; dy += 2) k.set(px, k.capY(y0 - 20 - dy), pz, dy % 10 === 0 ? GLOWSTONE : GLASS, false);
   }
 }
 
 /** 云海礁：镂空云层平台（大气层建筑）。 */
-export function cloudreefCenter(rx: number, rz: number): StructureCenter | null {
+function cloudreefCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 251 + 85, rz * 251 + 86, worldSeed() ^ 0x20b8);
   if (r > 0.22) return null;
   const x = rx * 256 + 60 + ((r * 7121) | 0) % 130;
   const z = rz * 256 + 60 + ((r * 7211) | 0) % 130;
-  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 67 + z), 112);
+  return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 67 + z), 'cloudreef', 112);
 }
 export function stampCloudReef(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const k = kitOf(data, cx, cz, s);
@@ -757,7 +1566,85 @@ export function stampCloudReef(data: Uint16Array, cx: number, cz: number, s: Str
     const px = s.x + Math.round(Math.cos(a) * R * 0.7), pz = s.z + Math.round(Math.sin(a) * R * 0.7);
     for (let dy = 0; dy < 10; dy++) k.set(px, k.capY(y0 + 4 + dy), pz, dy === 9 ? GLOWSTONE : QUARTZ, false);
   }
+  // —— 精细化：真正三叠的厚云甲板 + 支撑 + 飞艇 ——
+  // 第二、第三层云甲板抬高，形成可读的三层空中城市
+  ringDeck(k, s.x, s.z, y0 + 24, R * 0.50, R - 12, WOOL_WHITE, GLASS, 40, 4);
+  ringDeck(k, s.x, s.z, y0 + 48, R * 0.42, R - 24, WOOL_WHITE, ICE, 32, 4);
+  // 六根云柱支撑上层甲板
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2 + 0.2;
+    const px = s.x + Math.round(Math.cos(a) * (R - 20)), pz = s.z + Math.round(Math.sin(a) * (R - 20));
+    for (let dy = 4; dy <= 48; dy += 2) k.set(px, k.capY(y0 + dy), pz, dy % 8 === 0 ? GLOWSTONE : QUARTZ, false);
+  }
+  // 之字形云梯：底层 → 顶层
+  for (let i = 0; i < 3; i++) {
+    const a = i / 3 * Math.PI * 2;
+    for (let step = 0; step < 46; step++) {
+      const px = s.x + Math.round(Math.cos(a) * (R - 10) + Math.cos(a + Math.PI / 2) * ((step % 8) - 4));
+      const pz = s.z + Math.round(Math.sin(a) * (R - 10) + Math.sin(a + Math.PI / 2) * ((step % 8) - 4));
+      k.set(px, k.capY(y0 + 2 + step), pz, step % 4 === 0 ? GLOWSTONE : QUARTZ, false);
+    }
+  }
+  // 主灯塔：60 格高，带灯室与旋转光臂
+  const lx = s.x + Math.round(R - 14), lz = s.z + Math.round(R - 14);
+  for (let dy = 0; dy < 60; dy++) {
+    const rr = 4 - dy * 0.03;
+    disc(k, lx, lz, k.capY(y0 + 2 + dy), Math.max(1.4, rr), dy % 10 === 0 ? GLOWSTONE : QUARTZ, GOLD_BLOCK, 0, 0);
+  }
+  sphereSolid(k, lx, y0 + 64, lz, 6, GLASS, GOLD_BLOCK);
+  for (let i = 0; i < 4; i++) {
+    const a = i / 4 * Math.PI * 2;
+    line3(k, lx, y0 + 64, lz, lx + Math.round(Math.cos(a) * 18), y0 + 64, lz + Math.round(Math.sin(a) * 18), GLOWSTONE, GLASS, 3);
+  }
+  // 四座风力机：塔 + 三叶
+  for (let i = 0; i < 4; i++) {
+    const a = (i + 0.5) / 4 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * (R * 0.58)), pz = s.z + Math.round(Math.sin(a) * (R * 0.58));
+    for (let dy = 0; dy < 34; dy++) k.set(px, k.capY(y0 + 4 + dy), pz, dy % 8 === 0 ? GLOWSTONE : QUARTZ, false);
+    for (let b = 0; b < 3; b++) {
+      const ba = b / 3 * Math.PI * 2 + i;
+      for (let d = 0; d < 14; d++) k.set(px + Math.round(Math.cos(ba) * d), k.capY(y0 + 36 + Math.round(Math.sin(ba) * d)), pz, d === 13 ? GLOWSTONE : QUARTZ, false);
+    }
+  }
+  // 三艘停泊飞艇：气囊 + 吊舱 + 缆
+  for (let i = 0; i < 3; i++) {
+    const a = i / 3 * Math.PI * 2 + 0.4;
+    const px = s.x + Math.round(Math.cos(a) * (R + 4)), pz = s.z + Math.round(Math.sin(a) * (R + 4));
+    const py = y0 + 34 + i * 10;
+    for (let dx = -10; dx <= 10; dx++) for (let dz = -4; dz <= 4; dz++) {
+      if (Math.hypot(dx / 10, dz / 4) > 0.95) continue;
+      k.set(px + dx, k.capY(py + Math.round(Math.cos(dx / 10 * Math.PI) * 4)), pz + dz, dx % 6 === 0 ? GLOWSTONE : WOOL_WHITE, false);
+    }
+    for (let dx = -4; dx <= 4; dx++) k.set(px + dx, k.capY(py - 6), pz, dx % 4 === 0 ? GLOWSTONE : IRON_BLOCK, false);
+    cable(k, px, py - 6, pz, s.x + Math.round(Math.cos(a) * (R - 8)), y0 + 2, s.z + Math.round(Math.sin(a) * (R - 8)), 8, IRON_BLOCK, GLOWSTONE);
+  }
+  // 云海
+  cloudBank(k, s.x, s.z, y0 - 38, R + 54, 0x1a, 4, 0.44);
 }
+
+/** 该点是否落在某座文明巨构的净空区（给 worldgen 跳过附近小结构用）。 */
+export function civAirspaceAt(x: number, z: number): boolean {
+  for (const d of CIV_STRUCTURES) {
+    const pad = Math.min(900, d.ext + 720);
+    const rad = Math.ceil(pad / d.cell) + 1;
+    const mx = Math.floor(x / d.cell), mz = Math.floor(z / d.cell);
+    for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
+      const c = d.center(mx + dx, mz + dz);
+      if (c && Math.hypot(c.x - x, c.z - z) < pad) return true;
+    }
+  }
+  return false;
+}
+
+/* 中心查询带缓存：跨文明互斥要扫周边 8 类候选，worldgen 会反复问同一格。 */
+export const aurelianCenter = (rx: number, rz: number): StructureCenter | null => cachedCenter('aurelian', rx, rz, () => aurelianCenterRaw(rx, rz));
+export const voidchoirCenter = (rx: number, rz: number): StructureCenter | null => cachedCenter('voidchoir', rx, rz, () => voidchoirCenterRaw(rx, rz));
+export const myceliaCenter = (rx: number, rz: number): StructureCenter | null => cachedCenter('mycelia', rx, rz, () => myceliaCenterRaw(rx, rz));
+export const prismCenter = (rx: number, rz: number): StructureCenter | null => cachedCenter('prism', rx, rz, () => prismCenterRaw(rx, rz));
+export const titanCenter = (rx: number, rz: number): StructureCenter | null => cachedCenter('titan', rx, rz, () => titanCenterRaw(rx, rz));
+export const jovianCenter = (rx: number, rz: number): StructureCenter | null => cachedCenter('jovian', rx, rz, () => jovianCenterRaw(rx, rz));
+export const seraphCenter = (rx: number, rz: number): StructureCenter | null => cachedCenter('seraph', rx, rz, () => seraphCenterRaw(rx, rz));
+export const cloudreefCenter = (rx: number, rz: number): StructureCenter | null => cachedCenter('cloudreef', rx, rz, () => cloudreefCenterRaw(rx, rz));
 
 /** 审计用：结构目录（worldgen 的 STRUCTURES 会展开这张表）。 */
 export interface CivStructureDesc {
@@ -773,8 +1660,8 @@ export const CIV_STRUCTURES: CivStructureDesc[] = [
   { name: 'voidchoir', cell: 512, ext: 190, margin: [-194, 210, -194, 210], center: voidchoirCenter, stamp: stampVoidchoir },
   { name: 'mycelia', cell: 512, ext: 150, margin: [-154, 170, -154, 170], center: myceliaCenter, stamp: stampMycelia },
   { name: 'prism', cell: 512, ext: 150, margin: [-154, 170, -154, 170], center: prismCenter, stamp: stampPrism },
-  { name: 'titan', cell: 512, ext: 150, margin: [-154, 170, -154, 170], center: titanCenter, stamp: stampTitan },
-  { name: 'jovian', cell: 512, ext: 150, margin: [-154, 170, -154, 170], center: jovianCenter, stamp: stampJovian },
-  { name: 'seraph', cell: 512, ext: 140, margin: [-144, 160, -144, 160], center: seraphCenter, stamp: stampSeraph },
-  { name: 'cloudreef', cell: 256, ext: 100, margin: [-104, 120, -104, 120], center: cloudreefCenter, stamp: stampCloudReef },
+  { name: 'titan', cell: 512, ext: 205, margin: [-210, 225, -210, 225], center: titanCenter, stamp: stampTitan },
+  { name: 'jovian', cell: 512, ext: 225, margin: [-229, 245, -229, 245], center: jovianCenter, stamp: stampJovian },
+  { name: 'seraph', cell: 512, ext: 180, margin: [-184, 198, -184, 198], center: seraphCenter, stamp: stampSeraph },
+  { name: 'cloudreef', cell: 256, ext: 145, margin: [-149, 164, -149, 164], center: cloudreefCenter, stamp: stampCloudReef },
 ];

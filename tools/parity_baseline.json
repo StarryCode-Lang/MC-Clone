@@ -30,28 +30,27 @@
     {
       "name": "spawn",
       "cols": 5329,
-      "hash": "e8028e80"
+      "hash": "af50bf40"
     },
     {
       "name": "crystal",
       "cols": 5329,
-      "hash": "bf17ec50"
+      "hash": "30ec7790"
     },
     {
       "name": "citadel",
       "cols": 5329,
-      "hash": "ec6054e0"
+      "hash": "ee06bfc0"
     },
     {
       "name": "ziggurat",
       "cols": 5329,
-      "hash": "a4abfe8c"
+      "hash": "1cb3acbc"
     },
     {
       "name": "continent",
       "cols": 5329,
-      "hash": "ad461d3c"
+      "hash": "abde0d9c"
     }
-  ],
-  "stamp": "637ea06859267d1061ce5028908d7ba845255d2c"
+  ]
 }

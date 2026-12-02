@@ -11,7 +11,7 @@ import {
   CUT_COPPER_BASE, CRAFTING_TABLE,
 } from './blocks';
 import { stampGizaCrypt, stampBabelChambers } from './wonder_r27_a';
-import { CIV_STRUCTURES } from './wonder_civ'; // R96 多文明宇宙巨构
+import { CIV_STRUCTURES, civAirspaceAt } from './wonder_civ'; // R96 多文明宇宙巨构
 export { aurelianCenter, voidchoirCenter, myceliaCenter, prismCenter, titanCenter, jovianCenter, seraphCenter, cloudreefCenter } from './wonder_civ';
 import { stampColosseumHypogeum, stampCathedralCrypt, stampPantheonSanctum } from './wonder_r27_b';
 import { mansionCenter, stampMansion } from './wonder_r31_mansion';
@@ -1548,9 +1548,13 @@ function stampScaleCue(data: Uint16Array, cx: number, cz: number, s: StructureCe
     set(px, capY(gh2 + 7), pz, GLOWSTONE, false);
   }
 }
+const AIRSPACE_KEEP = new Set(['giza', 'babel', 'cathedral', 'pantheon', 'colosseum']); // 地下墓室/宝室：净空不得抹掉既有契约
 function stampStructures(data: Uint16Array, cx: number, cz: number): void {
   const bx0 = cx * 16, bz0 = cz * 16;
+  const civClear = !CIV_DISABLED && civAirspaceAt(bx0 + 8, bz0 + 8);
+  const civSet = new Set(CIV_STRUCTURES);
   for (const d of STRUCTURES) {
+    if (civClear && !civSet.has(d) && !AIRSPACE_KEEP.has(d.name)) continue;
     const r0x = Math.floor((bx0 - d.ext) / d.cell), r1x = Math.floor((bx0 + 16 + d.ext) / d.cell);
     const r0z = Math.floor((bz0 - d.ext) / d.cell), r1z = Math.floor((bz0 + 16 + d.ext) / d.cell);
     for (let rz2 = r0z; rz2 <= r1z; rz2++) for (let rx2 = r0x; rx2 <= r1x; rx2++) {
