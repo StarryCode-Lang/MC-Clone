@@ -41,7 +41,7 @@
 - 「减弱动效」覆盖：**已补齐**——云层 UV 漂移改用累加器，`reducedMotion()` 开启时冻结、关闭后原位继续（镜头摆动/粒子/雨雪/光柱/UI 过渡此前已覆盖）。
 - **`/fill`、`/clone` 逐格写盘**：**已修**——批量会话把列摘要与光照重算降到每区块一次，2048 格 9229.7ms → 8.5ms（R9）。
 
-> 全量总账（46 条编号、四种终态与证据）见 [open-work-ledger.md](open-work-ledger.md)。
+> 全量总账（56 条编号、四种终态与证据）见 [open-work-ledger.md](open-work-ledger.md)。
 
 ## 五、复验命令
 
@@ -62,3 +62,4 @@ node tools/build_wasm.mjs                 # 改 mesher.rs 后重建 wasm
 契约清单的事实源是 `test/contracts_manifest.mjs`；浏览器用例事实源是 `test/autotest_manifest.mjs`。
 
 既有遗留（沿用前序报告，不在本轮范围）：`tools/mesh_stats.mjs` 中心坐标待复算；跨探针 CDP 样板未抽公共 helper；ws 异常关闭时在途 CDP Promise 未统一 reject。浏览器验收与探针均使用隔离临时 profile，真实日常 profile 的存档合并链路未单独压测。
+
