@@ -11,6 +11,8 @@ import {
   CUT_COPPER_BASE, CRAFTING_TABLE,
 } from './blocks';
 import { stampGizaCrypt, stampBabelChambers } from './wonder_r27_a';
+import { CIV_STRUCTURES } from './wonder_civ'; // R96 多文明宇宙巨构
+export { aurelianCenter, voidchoirCenter, myceliaCenter, prismCenter, titanCenter, jovianCenter, seraphCenter, cloudreefCenter } from './wonder_civ';
 import { stampColosseumHypogeum, stampCathedralCrypt, stampPantheonSanctum } from './wonder_r27_b';
 import { mansionCenter, stampMansion } from './wonder_r31_mansion';
 import { altarCenter, stampAltar } from './wonder_r32_altar';
@@ -1449,7 +1451,9 @@ export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' 
  *    stampStructures 统一扫描。世界输出与旧版逐 scan() 写法逐位一致（确定性：噪声与哈希不动）。
  *    群系/高度等生成门控内嵌于各 *Center 函数（与旧版一致，保证逐种子确定性）。 —— */
 type StructDesc = { name: string, cell: number, ext: number, margin: [number, number, number, number], center: (rx: number, rz: number) => StructureCenter | null, stamp: (data: Uint16Array, cx: number, cz: number, s: StructureCenter) => void };
-const STRUCTURES: StructDesc[] = [
+/** 性能 A/B 开关：?civ=0 时跳过 8 类文明巨构，用于隔离“新增结构 / 环境噪声”。 */
+const CIV_DISABLED = typeof location !== 'undefined' && /(?:^|[?&])civ=0(?:&|$)/.test(location.search);
+export const STRUCTURES: StructDesc[] = [
   { name: 'ruins',     cell: 72,  ext: 24,  margin: [-26, 42, -26, 42],      center: ruinCenter,      stamp: stampRuins },
   { name: 'sky',       cell: 160, ext: 48,  margin: [-48, 64, -48, 64],      center: skyCenter,       stamp: stampSky },
   { name: 'dungeon',   cell: 64,  ext: 22,  margin: [-24, 40, -24, 40],      center: dungeonCenter,   stamp: stampDungeon },
@@ -1501,6 +1505,7 @@ const STRUCTURES: StructDesc[] = [
   { name: 'inverted',  cell: 512, ext: 62,  margin: [-64, 80, -64, 80],     center: invertedCenter,  stamp: stampInverted },
   { name: 'mansion',   cell: 384, ext: 44,  margin: [-46, 62, -46, 62],     center: mansionCenter,   stamp: stampMansion }, // R31 自然世界限定
   { name: 'altar',     cell: 384, ext: 14,  margin: [-16, 32, -16, 32],     center: altarCenter,     stamp: stampAltar }, // R32 两世界通用（极稀有 0.008）
+  ...(CIV_DISABLED ? [] : CIV_STRUCTURES), // R96 多文明宇宙巨构（8 类；全部奇观世界限定；?civ=0 可关）
 ]
 /* —— R26 体量参照装置：巨型造物脚下的人类尺度小屋 + 灯柱（巨物恐惧的尺度锚点）—— */
 const SCALE_CUE_KINDS = new Set([
@@ -1508,6 +1513,7 @@ const SCALE_CUE_KINDS = new Set([
   'giza', 'babel', 'gardens', 'obelisk', 'parthenon', 'pantheon', 'colosseum', 'aqueduct', 'helios',
   'cathedral', 'greatwall', 'skycastle', 'windmills', 'lighthouse', 'factory', 'bridge', 'airship',
   'megatower', 'elevator', 'orbital', 'inverted',
+  'aurelian', 'voidchoir', 'mycelia', 'prism', 'titan', 'jovian', 'seraph', // R96 文明巨构尺度锚点
 ]);
 function stampScaleCue(data: Uint16Array, cx: number, cz: number, s: StructureCenter, ext: number): void {
   const set = makeSet(data, cx, cz);
@@ -3991,6 +3997,7 @@ export function wonderSpawnAnchor(px = 8.5, pz = 8.5): { x: number; y: number; z
   scan(448, 62, megatowerCenter); scan(448, 70, elevatorCenter); scan(512, 200, orbitalCenter); scan(512, 62, invertedCenter);
   scan(384, 44, mansionCenter);
   scan(384, 14, altarCenter);
+  for (const d of CIV_STRUCTURES) scan(d.cell, d.ext, d.center); // R96：出生点优先锚定最近的文明巨构
   if (!Number.isFinite(best.d2)) return null;
   const off = Math.min(best.ext + 24, 160); // 巨型结构（神庙/巨陆/水晶群）也最多站到 160 格外，保证在地标近旁
   // 东西南北四个候选站位：取第一个不在水里的（地表高于海面 +1）

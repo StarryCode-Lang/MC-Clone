@@ -145,6 +145,71 @@ export let skyWeights: Float32Array;
   scene.add(sky);
   window.__sky = sky;
 }
+/* —— 奇观世界：木星式气态巨行星悬在天空，给“建在木星大气层”一个无法误读的视觉锚点。
+   一张 1024×512 的程序化条带纹理贴在低垂的巨大球体上，外加稀薄环带；只 +2 draw call。 —— */
+export let jovianPlanet: THREE.Mesh | null = null;
+if (FANTASY_WORLD) {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512;
+  const g = cv.getContext('2d');
+  if (g) {
+    const img = g.createImageData(1024, 512);
+    const bands = [
+      [236, 219, 190], [212, 175, 132], [176, 121, 82], [126, 79, 58], [232, 213, 181],
+      [198, 149, 104], [154, 96, 66], [224, 202, 168],
+    ];
+    for (let y = 0; y < 512; y++) {
+      const lat = y / 512;
+      const warp = fbm(31.7, lat * 9.2, 3, SEED ^ 0x6a71) * 2.6;
+      for (let x = 0; x < 1024; x++) {
+        const u = x / 1024;
+        const flow = fbm(u * 7.3 + warp, lat * 11.5 + warp * 0.7, 4, SEED ^ 0x6a72);
+        const band = 0.5 + 0.5 * Math.sin(lat * 26.0 + flow * 2.4 + warp);
+        const pick = bands[(Math.floor(band * bands.length) + bands.length) % bands.length];
+        const shade = 0.86 + 0.14 * Math.sin(u * 21.0 + flow * 5.0);
+        const k = (y * 1024 + x) * 4;
+        img.data[k] = Math.min(255, pick[0] * shade);
+        img.data[k + 1] = Math.min(255, pick[1] * shade);
+        img.data[k + 2] = Math.min(255, pick[2] * shade);
+        img.data[k + 3] = 255;
+      }
+    }
+    // 大红斑：椭圆涡旋 + 内侧亮边，位于可见半球中下部
+    for (let y = 250; y < 390; y++) for (let x = 250; x < 480; x++) {
+      const dx = (x - 365) / 105, dy = (y - 320) / 52;
+      const r2 = dx * dx + dy * dy;
+      if (r2 > 1) continue;
+      const swirl = 0.5 + 0.5 * Math.sin(Math.atan2(dy, dx) * 3 + r2 * 9);
+      const k = (y * 1024 + x) * 4;
+      const mixv = (1 - r2) * 0.85;
+      img.data[k] = img.data[k] * (1 - mixv) + (176 + 34 * swirl) * mixv;
+      img.data[k + 1] = img.data[k + 1] * (1 - mixv) + (86 + 22 * swirl) * mixv;
+      img.data[k + 2] = img.data[k + 2] * (1 - mixv) + (62 + 18 * swirl) * mixv;
+    }
+    g.putImageData(img, 0, 0);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  const planet = new THREE.Mesh(
+    new THREE.SphereGeometry(168, 64, 48),
+    new THREE.MeshBasicMaterial({ map: tex, fog: false, depthWrite: false }),
+  );
+  planet.position.set(-24, 24, -300);
+  planet.rotation.set(0.08, 1.42, 0.16);
+  planet.renderOrder = -9;
+  const skyRoot = window.__sky as THREE.Object3D | undefined;
+  (skyRoot ?? scene).add(planet);
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(208, 232, 96),
+    new THREE.MeshBasicMaterial({ color: 0xd9b58a, side: THREE.DoubleSide, transparent: true, opacity: 0.26, depthWrite: false, fog: false }),
+  );
+  ring.rotation.x = 1.16;
+  ring.rotation.z = 0.1;
+  ring.renderOrder = -8;
+  planet.add(ring);
+  jovianPlanet = planet;
+}
 // 夜空星辰
 export const stars = (() => {
   const n = 380;
@@ -177,6 +242,9 @@ export const moon = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.Me
 moon.renderOrder = -9; scene.add(moon);
 export const sunDir = new THREE.Vector3(0, 1, 0); // 每帧按 dayTime 计算
 export const _topC = new THREE.Color(), _horC = new THREE.Color(), _grayC = new THREE.Color(0x8a939c);
+/** 奇观世界天空调色：把蓝天空压成木星云带的暖褐/奶油色，同时保留昼夜与天气明暗。 */
+export const JUPITER_TOP = new THREE.Color(0x6b4a31);
+export const JUPITER_HOR = new THREE.Color(0xdca36b);
 export const smooth01 = (x: number) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
 // clouds
 export let cloudTex: THREE.CanvasTexture;
@@ -205,6 +273,7 @@ export const CLOUD_PERIOD = CLOUD_SPAN / 8;
   cloudTex.repeat.set(8, 8);
 }
 export const cloudMat = new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.85, depthWrite: false, fog: false, side: THREE.DoubleSide });
+if (FANTASY_WORLD) cloudMat.color.set(0xf1cda6);
 export const clouds = new THREE.Mesh(new THREE.PlaneGeometry(CLOUD_SPAN, CLOUD_SPAN), cloudMat);
 clouds.rotation.x = -Math.PI / 2;
 clouds.renderOrder = 2;
@@ -214,6 +283,7 @@ export const cloudTex2 = cloudTex.clone(); // R42：独立 offset（与云 1 漂
 cloudTex2.repeat.set(6, 6); // 尺度差异制造第二层云的形态区别
 cloudTex2.needsUpdate = true;
 export const cloudMat2 = new THREE.MeshBasicMaterial({ map: cloudTex2, transparent: true, opacity: 0.22, depthWrite: false, fog: false, side: THREE.DoubleSide });
+if (FANTASY_WORLD) cloudMat2.color.set(0xffd7ad);
 export const clouds2 = new THREE.Mesh(new THREE.PlaneGeometry(CLOUD_SPAN * 1.6, CLOUD_SPAN * 1.6), cloudMat2);
 clouds2.rotation.x = -Math.PI / 2;
 clouds2.renderOrder = 2;

@@ -9,7 +9,7 @@ import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreati
 import { columnTops, getBlock, chunks, ckey, isChunkDataLoaded } from './world';
 import { WATER } from './blocks';
 import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
-import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, GPU_TIMER, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, setSmaa, smaaEnabled, smooth01, stars, sun, sunDir, sunGlow, uGlowAmt, uSkyHor, uSkyTop, uSunDir } from './render';
+import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, GPU_TIMER, JUPITER_HOR, JUPITER_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, setSmaa, smaaEnabled, smooth01, stars, sun, sunDir, sunGlow, uGlowAmt, uSkyHor, uSkyTop, uSunDir } from './render';
 import { initWasm } from './wasm/wasm';
 import { initStream } from './stream';
 import { initCache } from './cache';
@@ -258,6 +258,11 @@ function animate() {
   _topC.copy(NIGHT_TOP).lerp(DAY_TOP, dayF).lerp(SUNSET_TOP, duskF * 0.5).lerp(_grayC, wCur.gray * 0.8);
   _horC.copy(NIGHT_HOR).lerp(DAY_HOR, dayF).lerp(SUNSET_HOR, duskF * 0.85);
   _horC.lerp(_grayC, wCur.gray * 0.85);
+  // 奇观世界：天空压成木星云带的暖褐/奶油色调（昼夜与天气仍由上面计算）
+  if (FANTASY_WORLD) {
+    _topC.lerp(JUPITER_TOP, 0.46);
+    _horC.lerp(JUPITER_HOR, 0.34);
+  }
   // 天空渐变改为 GPU 端混合：只上传顶部/地平线两个 vec3 uniform（与原顶点色公式一致）
   uSkyTop.value.set(_topC.r, _topC.g, _topC.b);
   uSkyHor.value.set(_horC.r, _horC.g, _horC.b);
@@ -385,6 +390,8 @@ function animate() {
     if (mapOpen) drawMap();
   });
   prof('steve', () => { _steveRefs.heldGroup = heldGroup; _steveRefs.heldItemModel = heldItemModel; _steveRefs.handItemModel = handItemModel; updateSteve(dt, _steveRefs); });
+  // 截图/演示：?hand=0 隐藏第一人称手持方块（updateSteve 每帧会重置 visible，因此在其后覆盖）
+  if (params.get('hand') === '0') heldGroup.visible = false;
   prof('sim', () => {
     if (simulationActive) {
     updateMobs(dt);

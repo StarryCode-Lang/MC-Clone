@@ -69,16 +69,33 @@ await withBrowser({
     };
     scan(352,172,wg.gizaCenter,'giza');scan(448,64,wg.babelCenter,'babel');scan(384,70,wg.parthenonCenter,'parthenon');
     scan(448,88,wg.colosseumCenter,'colosseum');scan(400,62,wg.cathedralCenter,'cathedral');scan(448,62,wg.megatowerCenter,'megatower');
+    // R96 多文明巨构：8 类各取一个场址，镜头抬到 400 左右俯瞰
+    const civScan=(cell,ext,fn,label,camY,pitch=-0.24)=>{
+      for(let rz=-8;rz<=8;rz++)for(let rx=-8;rx<=8;rx++){
+        const c=fn(rx,rz);
+        if(c){const d=ext*1.9+80;const px=c.x+d*0.7071,pz=c.z+d*0.7071;
+          found.push([label,px,camY,pz,Math.atan2(-(c.x-px),-(c.z-pz)),pitch]);return;}
+      }
+    };
+    civScan(512,190,wg.aurelianCenter,'aurelian',355,-0.02);
+    civScan(512,190,wg.voidchoirCenter,'voidchoir',205,0.18);
+    civScan(512,150,wg.myceliaCenter,'mycelia',430,-0.20);
+    civScan(512,150,wg.prismCenter,'prism',390,-0.15);
+    civScan(512,150,wg.titanCenter,'titan',400,-0.15);
+    civScan(512,150,wg.jovianCenter,'jovian',365,-0.10);
+    civScan(512,140,wg.seraphCenter,'seraph',455,-0.18);
+    civScan(256,100,wg.cloudreefCenter,'cloudreef',300,-0.12);
     return found;
   })()`).catch(() => []);
   for (const p of (dynPoints || [])) points.push(p);
   console.log('[audit] dynamic wonder viewpoints:', (dynPoints || []).map(p => p[0]).join(',') || '(none)');
-  for (const [label, x, y, z, yaw] of points) {
+  for (const [label, x, y, z, yaw, pitchIn] of points) {
+    const pitch = typeof pitchIn === 'number' ? pitchIn : -0.16;
     await evaluate(`(async()=>{
       const {player}=await import('/src/player.ts');
       const {_setCreative,_setFlying,_setDead,_setFallDist}=await import('/src/config.ts');
       _setCreative(true);_setFlying(true);_setDead(false);_setFallDist(0);
-      player.health=20;player.pos.set(${x},${y},${z});player.vel.set(0,0,0);player.yaw=${yaw};player.pitch=-0.16;return true
+      player.health=20;player.pos.set(${x},${y},${z});player.vel.set(0,0,0);player.yaw=${yaw};player.pitch=${pitch};return true
     })()`);
     await pause(800); // 精简：2s→0.8s
     const waited = await waitCore();

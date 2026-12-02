@@ -8,6 +8,7 @@ import {
   dungeonCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter,
   villageCenter, wizardCenter, wonderCenter, zigguratCenter,
 } from './worldgen';
+import { aurelianCenter, voidchoirCenter, myceliaCenter, prismCenter, titanCenter, jovianCenter, seraphCenter, cloudreefCenter } from './wonder_civ';
 import { setBlock } from './world';
 import { player, SPAWN } from './player';
 import { addItem, selectSlot } from './inventory';
@@ -95,7 +96,8 @@ export function runDemo(): void {
       player.yaw = Math.atan2(-(target[0] + 0.5 - player.pos.x), -(target[1] + 0.5 - player.pos.z));
     }
   } else if (st) {
-    const cfgMap: Record<string, [number, StructureCenter]> = { sky: [224, skyCenter], ruin: [104, ruinCenter], dungeon: [88, dungeonCenter], pyramid: [152, pyramidCenter], wizard: [136, wizardCenter], circle: [104, circleCenter], ring: [408, ringCenter], wonder: [240, wonderCenter], citadel: [368, citadelCenter], colossus: [368, colossusCenter], crystal: [560, crystalCenter], ziggurat: [450, zigguratCenter], continent: [600, continentCenter] };
+    const cfgMap: Record<string, [number, StructureCenter]> = { sky: [224, skyCenter], ruin: [104, ruinCenter], dungeon: [88, dungeonCenter], pyramid: [152, pyramidCenter], wizard: [136, wizardCenter], circle: [104, circleCenter], ring: [408, ringCenter], wonder: [240, wonderCenter], citadel: [368, citadelCenter], colossus: [368, colossusCenter], crystal: [560, crystalCenter], ziggurat: [450, zigguratCenter], continent: [600, continentCenter],
+      aurelian: [512, aurelianCenter], voidchoir: [512, voidchoirCenter], mycelia: [512, myceliaCenter], prism: [512, prismCenter], titan: [512, titanCenter], jovian: [512, jovianCenter], seraph: [512, seraphCenter], cloudreef: [256, cloudreefCenter] };
     const cfg = cfgMap[st];
     if (cfg) {
       let f: StructureLocation | null = null;
@@ -137,6 +139,14 @@ export function runDemo(): void {
           const px = f.x + cd * 0.7071, pz = f.z + cd * 0.7071;
           player.pos.set(px, Math.min(H - 20, f.topY + cd * 0.18), pz); player.vel.set(0, 0, 0);
           player.pitch = -0.18; player.yaw = Math.atan2(-(f.x - px), -(f.z - pz));
+        }
+        else if (['aurelian', 'voidchoir', 'mycelia', 'prism', 'titan', 'jovian', 'seraph', 'cloudreef'].includes(st)) {
+          _setCreative(true); _setFlying(true);
+          const cd = Math.min(1200, Math.max(160, parseFloat(params.get('cdist') || '') || 260));
+          const px = f.x + cd * 0.7071, pz = f.z + cd * 0.7071;
+          const camY = st === 'cloudreef' ? 300 : st === 'voidchoir' ? 420 : st === 'seraph' ? 430 : 400;
+          player.pos.set(px, camY, pz); player.vel.set(0, 0, 0);
+          player.pitch = -0.16; player.yaw = Math.atan2(-(f.x - px), -(f.z - pz));
         }
         else { player.pos.set(f.x + 0.5, f.y + 1.05, f.z + 0.5); player.vel.set(0, 0, 0); player.pitch = -0.05; }
       }
