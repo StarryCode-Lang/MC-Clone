@@ -33,3 +33,7 @@
 - `wonder_site_census --radii=4096,8192,16384,24576`：22,115 / 81,881 / 323,956 / 725,947，与本地结果逐位一致。
 
 说明：云主机为软件 WebGL，渲染帧率不可用于性能结论；计数只依赖 CPU，结果可复算。
+
+## 参数修正
+
+定点演示参数是 `?struct=aurelian|voidchoir|mycelia|prism|titan|jovian|seraph|cloudreef`，不是 `?structure=`；`?struct=` 会跳过出生点锚定，直接把相机放到对应文明。
