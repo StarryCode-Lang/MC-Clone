@@ -143,7 +143,8 @@ cd "C:\Users\Saturn\Desktop\Minecraft Clone"
 npm run typecheck
 npm run test:contracts                 # 96 项 / 5 组
 npm run verify:full                    # 120 项深档（串行独占端口）
-node tools/move_stress_probe.mjs line   # 2K/rd16/105 m/s，14s
+# 旧 FOV 一次性探针已归档到 node_modules/.tmp/project-artifacts-archive-20261203/scripts/；
+# 常规 2K 复现改用：node tools/perf_visual_quality.mjs --headless --width=2560 --height=1440 --rd=16
 node tools/perf_probe.mjs --w 2560 --h 1440 --rd 16 --ms 6000 --q "&playing=1" --out test/artifacts/perf/<name>.json --port 878x --debug-port 946x
 ```
 

@@ -32,11 +32,36 @@ interface Kit {
   x0: number; x1: number; z0: number; z1: number;
   rnd: () => number;
 }
-function kitOf(data: Uint16Array, cx: number, cz: number, s: StructureCenter): Kit {
+
+/* R97 最终口径：八类文明巨构统一按最高标准生成。
+ * 通过更密的候选网格、更高的中标率、更小的互斥半径提高文明密度；
+ * 几何围绕站点中心与地表高度统一放大，保留薄壳/镂空纪律，不把世界改成实心体。 */
+const CIV_CELL = 448;
+const CIV_CELL_SMALL = 224;
+const CIV_GEOMETRY_SCALE = 1.28;
+const CIV_MIN_SEP = 320;
+const CIV_SPAWN_CLEAR = 720;
+
+function kitOf(data: Uint16Array, cx: number, cz: number, s: StructureCenter, scale = CIV_GEOMETRY_SCALE): Kit {
+  const write = makeSet(data, cx, cz);
+  const sx = s.x, sz = s.z, sy = s.h;
+  // 原语仍在“设计坐标”里裁剪；写入时映射回真实区块。这样放大后每个区块的循环边界
+  // 与实际像素覆盖一致，不会出现环断裂、柱身缺段或只在中心区块出现主体。
+  const x0 = Math.ceil(sx + (cx * 16 - sx) / scale);
+  const x1 = Math.floor(sx + (cx * 16 + 15 - sx) / scale);
+  const z0 = Math.ceil(sz + (cz * 16 - sz) / scale);
+  const z1 = Math.floor(sz + (cz * 16 + 15 - sz) / scale);
+  const y0 = Math.ceil(sy + (0 - sy) / scale);
+  const y1 = Math.floor(sy + (H - 2 - sy) / scale);
   return {
-    set: makeSet(data, cx, cz),
-    capY: (y) => Math.max(0, Math.min(H - 2, y)),
-    x0: cx * 16, x1: cx * 16 + 15, z0: cz * 16, z1: cz * 16 + 15,
+    set: (x, y, z, t, onlyAir) => write(
+      Math.round(sx + (x - sx) * scale),
+      Math.round(sy + (y - sy) * scale),
+      Math.round(sz + (z - sz) * scale),
+      t, onlyAir,
+    ),
+    capY: (y) => Math.max(y0, Math.min(y1, y)),
+    x0, x1, z0, z1,
     rnd: mulberry32(s.sd | 0),
   };
 }
@@ -45,7 +70,6 @@ const inside = (k: Kit, x: number, z: number): boolean => x >= k.x0 && x <= k.x1
 /** 文明巨构只落在低地/海面之上：避免嵌进高山或浮空大陆，保证“云层之上”的观感。
  *  同时在出生点 760 格内留空：不让 8 类巨构挤在默认 RD=48 的加载圈里，
  *  既保留出生地稳定 2K@90 的基线，也让玩家起飞后才有“进入另一个世界”的冲击。 */
-const CIV_MIN_SEP = 400;
 let sepDepth = 0;
 const CENTER_CACHE = new Map<string, StructureCenter | null>();
 function cachedCenter(kind: string, rx: number, rz: number, make: () => StructureCenter | null): StructureCenter | null {
@@ -54,6 +78,8 @@ function cachedCenter(kind: string, rx: number, rz: number, make: () => Structur
   const key = kind + ':' + rx + ':' + rz;
   if (CENTER_CACHE.has(key)) return CENTER_CACHE.get(key)!;
   const v = make();
+  // 无限探索时避免中心缓存无界增长；清空只会触发局部重算，不改变确定性。
+  if (CENTER_CACHE.size >= 200000) CENTER_CACHE.clear();
   CENTER_CACHE.set(key, v);
   return v;
 }
@@ -61,11 +87,11 @@ function cellPriority(cell: number, x: number, z: number, kind: number): number 
   const cx = Math.floor(x / cell) + 4096, cz = Math.floor(z / cell) + 4096;
   return cz * 100000 + cx * 10 + kind;
 }
-/** 跨文明互斥：每个文明站点先看周围 620 格内有没有更高优先级的候选；
+/** 跨文明互斥：每个文明站点先看周围 CIV_MIN_SEP 格内有没有更高优先级的候选；
  *  高优先级先占位，低优先级退让。这样同一片空域只会立起一座巨构，
  *  不会出现两座文明互相穿模、截图里“旁边是谁”的干扰。 */
 function civSpot(x: number, z: number, sd: number, self: string, maxH = 96): StructureCenter | null {
-  if (Math.hypot(x - 8.5, z - 8.5) < 760) return null;
+  if (Math.hypot(x - 8.5, z - 8.5) < CIV_SPAWN_CLEAR) return null;
   const h = heightAt(x, z);
   if (h > maxH) return null;
   const basic: StructureCenter = { x, z, h, sd };
@@ -374,7 +400,9 @@ function cloudBank(k: Kit, cx: number, cz: number, y: number, r: number, seed: n
   for (let L = 0; L < layers; L++) {
     const rr = r * (1 - L * 0.16) * (0.86 + hash2(seed + L, 7, 11) * 0.26);
     const yy = y + L * 4;
-    for (let dx = -Math.ceil(rr); dx <= Math.ceil(rr); dx++) for (let dz = -Math.ceil(rr); dz <= Math.ceil(rr); dz++) {
+    const dx0 = Math.max(-Math.ceil(rr), k.x0 - cx), dx1 = Math.min(Math.ceil(rr), k.x1 - cx);
+    const dz0 = Math.max(-Math.ceil(rr), k.z0 - cz), dz1 = Math.min(Math.ceil(rr), k.z1 - cz);
+    for (let dx = dx0; dx <= dx1; dx++) for (let dz = dz0; dz <= dz1; dz++) {
       const d = Math.hypot(dx, dz);
       if (d > rr) continue;
       if (hash2(cx + dx + L * 13, cz + dz - L * 7, seed) < holes) continue;
@@ -543,7 +571,9 @@ function colossusStatue(k: Kit, cx: number, cz: number, y0: number, h: number, t
 
 /** 扁平蘑菇伞盖：宽檐、浅穹顶、厚边缘与菌褶，不是半球。 */
 function mushroomCap(k: Kit, cx: number, cz: number, y: number, R: number, t: number, edge: number, glow: number, seed: number): void {
-  for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
+  const dx0 = Math.max(-R, k.x0 - cx), dx1 = Math.min(R, k.x1 - cx);
+  const dz0 = Math.max(-R, k.z0 - cz), dz1 = Math.min(R, k.z1 - cz);
+  for (let dx = dx0; dx <= dx1; dx++) for (let dz = dz0; dz <= dz1; dz++) {
     const d = Math.hypot(dx, dz);
     if (d > R) continue;
     const lift = Math.round(Math.sqrt(Math.max(0, R * R - d * d)) * 0.42);
@@ -599,9 +629,9 @@ function crystalColumn(k: Kit, cx: number, cz: number, y0: number, h: number, r0
 function aurelianCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 211 + 71, rz * 211 + 72, worldSeed() ^ 0xa041);
-  if (r > 0.10) return null;
-  const x = rx * 512 + 150 + ((r * 6413) | 0) % 160;
-  const z = rz * 512 + 150 + ((r * 5651) | 0) % 160;
+  if (r > 0.20) return null;
+  const x = rx * CIV_CELL + 150 + ((r * 6413) | 0) % 160;
+  const z = rz * CIV_CELL + 150 + ((r * 5651) | 0) % 160;
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 37 + z), 'aurelian');
 }
 export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
@@ -624,24 +654,24 @@ export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: Stru
       k.set(px, k.capY(cy + (d % 4) - 2), pz, d > 10 ? GOLD_BLOCK : QUARTZ, false);
     }
   }
-  // 环上 12 座城邦：基座 + 塔 + 穹顶 + 天线
-  for (let i = 0; i < 12; i++) {
-    const a = i / 12 * Math.PI * 2 + 0.1;
+  // 环上 16 座城邦：基座 + 塔 + 穹顶 + 天线
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2 + 0.1;
     const px = s.x + Math.round(Math.cos(a) * RR), pz = s.z + Math.round(Math.sin(a) * RR);
     disc(k, px, pz, cy + 5, 12, QUARTZ, GOLD_BLOCK, 0x77 + i, 0);
     cylinder(k, px, pz, cy + 6, cy + 44 + (i % 3) * 8, 5, 4, QUARTZ, GLOWSTONE, GLOWSTONE, 7);
     dome(k, px, pz, cy + 45 + (i % 3) * 8, 8, GLASS, GOLD_BLOCK);
     for (let dy = 1; dy <= 18; dy++) k.set(px, k.capY(cy + 54 + (i % 3) * 8 + dy), pz, dy % 5 === 0 ? GLOWSTONE : IRON_BLOCK, false);
   }
-  // 24 片太阳帆（薄鳍）
-  for (let i = 0; i < 24; i++) {
-    const a = i / 24 * Math.PI * 2;
+  // 32 片太阳帆（薄鳍）
+  for (let i = 0; i < 32; i++) {
+    const a = i / 32 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * (RR + 6));
     const pz = s.z + Math.round(Math.sin(a) * (RR + 6));
     fin(k, px, pz, cy - 10, 30 + (i % 4) * 6, 24, Math.cos(a), Math.sin(a), GLASS, GOLD_BLOCK);
   }
   // 环外悬浮碎块
-  for (let i = 0; i < 48; i++) {
+  for (let i = 0; i < 72; i++) {
     const a = R0() * Math.PI * 2, rr = RR + 18 + R0() * 54;
     const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
     const py = cy - 40 + Math.round(R0() * 80);
@@ -649,22 +679,22 @@ export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: Stru
     for (let d = 0; d < n; d++) k.set(px + d, k.capY(py + (d & 1)), pz + (d >> 1), d === n - 1 ? GLOWSTONE : QUARTZ, false);
   }
   // —— 精细化：把“圆环”做成可读的戴森环基础设施 ——
-  // 48 根辐条：晶核 → 主环，带节点灯
-  for (let i = 0; i < 48; i++) {
-    const a = i / 48 * Math.PI * 2;
+  // 64 根辐条：晶核 → 主环，带节点灯
+  for (let i = 0; i < 64; i++) {
+    const a = i / 64 * Math.PI * 2;
     const x1 = s.x + Math.round(Math.cos(a) * (RR - 3)), z1 = s.z + Math.round(Math.sin(a) * (RR - 3));
     line3(k, s.x, cy, s.z, x1, cy, z1, IRON_BLOCK, GLOWSTONE, 7);
   }
-  // 主环外缘：24 段散热鳍 + 12 座环上城邦的立体街区
-  for (let i = 0; i < 24; i++) {
-    const a = i / 24 * Math.PI * 2;
+  // 主环外缘：32 段散热鳍 + 16 座环上城邦的立体街区
+  for (let i = 0; i < 32; i++) {
+    const a = i / 32 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * (RR + 8)), pz = s.z + Math.round(Math.sin(a) * (RR + 8));
     for (let dy = -14; dy <= 14; dy += 2) {
       for (let d = 0; d < 5; d++) k.set(px + Math.round(Math.cos(a) * d), k.capY(cy + dy), pz + Math.round(Math.sin(a) * d), dy === 0 ? GLOWSTONE : QUARTZ, false);
     }
   }
-  for (let i = 0; i < 12; i++) {
-    const a = i / 12 * Math.PI * 2 + 0.1;
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2 + 0.1;
     const px = s.x + Math.round(Math.cos(a) * RR), pz = s.z + Math.round(Math.sin(a) * RR);
     const nx = Math.round(Math.cos(a)), nz = Math.round(Math.sin(a));
     // 立体街区：沿环切向展开 3 排小楼
@@ -681,13 +711,13 @@ export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: Stru
     dome(k, px, pz, cy + 50 + (i % 3) * 8, 10, GLASS, GOLD_BLOCK);
     torusXZ(k, px, cy + 52 + (i % 3) * 8, pz, 13, 1.4, GOLD_BLOCK, GLOWSTONE);
     // 环上步道：城邦之间的细桥
-    const a2 = (i + 1) / 12 * Math.PI * 2 + 0.1;
+    const a2 = (i + 1) / 16 * Math.PI * 2 + 0.1;
     const qx = s.x + Math.round(Math.cos(a2) * RR), qz = s.z + Math.round(Math.sin(a2) * RR);
     cable(k, px, cy + 7, pz, qx, cy + 7, qz, 8, QUARTZ, GLOWSTONE);
   }
-  // 24 片太阳帆：给薄鳍加金色边框与索具
-  for (let i = 0; i < 24; i++) {
-    const a = i / 24 * Math.PI * 2;
+  // 32 片太阳帆：给薄鳍加金色边框与索具
+  for (let i = 0; i < 32; i++) {
+    const a = i / 32 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * (RR + 6)), pz = s.z + Math.round(Math.sin(a) * (RR + 6));
     const ex = px + Math.round(Math.cos(a) * 24), ez = pz + Math.round(Math.sin(a) * 24);
     line3(k, px, cy + 24, pz, ex, cy + 30, ez, GOLD_BLOCK, GLOWSTONE, 6);
@@ -695,8 +725,8 @@ export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: Stru
     line3(k, ex, cy - 18, ez, px, cy - 10, pz, GOLD_BLOCK, GLOWSTONE, 6);
   }
   // 太阳晶核：日冕尖刺 + 6 道能量束射向主环
-  for (let i = 0; i < 36; i++) {
-    const a = i / 36 * Math.PI * 2, el = (i % 5 - 2) * 0.22;
+  for (let i = 0; i < 48; i++) {
+    const a = i / 48 * Math.PI * 2, el = (i % 5 - 2) * 0.22;
     const rr = 28 + (i % 3) * 4;
     for (let d = 0; d < 26; d++) {
       const px = s.x + Math.round(Math.cos(a) * Math.cos(el) * (rr + d));
@@ -705,13 +735,13 @@ export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: Stru
       k.set(px, k.capY(py), pz, d > 20 ? GLOWSTONE : (d % 4 === 0 ? GOLD_BLOCK : QUARTZ), false);
     }
   }
-  for (let i = 0; i < 6; i++) {
-    const a = i / 6 * Math.PI * 2;
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2;
     line3(k, s.x, cy, s.z, s.x + Math.round(Math.cos(a) * (RR - 6)), cy, s.z + Math.round(Math.sin(a) * (RR - 6)), GLOWSTONE, GOLD_BLOCK, 4);
   }
-  // 8 座对接臂 + 停泊的帆船
-  for (let i = 0; i < 8; i++) {
-    const a = i / 8 * Math.PI * 2 + 0.3;
+  // 12 座对接臂 + 停泊的帆船
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2 + 0.3;
     const px = s.x + Math.round(Math.cos(a) * (RR - 20)), pz = s.z + Math.round(Math.sin(a) * (RR - 20));
     const qx = s.x + Math.round(Math.cos(a) * (RR + 18)), qz = s.z + Math.round(Math.sin(a) * (RR + 18));
     line3(k, px, cy, pz, qx, cy, qz, IRON_BLOCK, GLOWSTONE, 5);
@@ -719,17 +749,17 @@ export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: Stru
     for (let d = 0; d < 7; d++) k.set(qx + d, k.capY(cy), qz, d === 6 ? GOLD_BLOCK : QUARTZ, false);
   }
   // 木星云海：环与晶核不落在地面上，而是从云层里长出来
-  cloudBank(k, s.x, s.z, cy - 92, RR + 78, 0xc10, 4, 0.36);
-  cloudBank(k, s.x, s.z, cy - 120, RR + 52, 0xc11, 3, 0.42);
+  cloudBank(k, s.x, s.z, cy - RR - 55, RR + 78, 0xc10, 4, 0.36);
+  cloudBank(k, s.x, s.z, cy - RR - 85, RR + 52, 0xc11, 3, 0.42);
 }
 
 /** 虚空圣咏：倒悬黑曜大教堂。 */
 function voidchoirCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 223 + 73, rz * 223 + 74, worldSeed() ^ 0xb052);
-  if (r > 0.09) return null;
-  const x = rx * 512 + 160 + ((r * 6521) | 0) % 140;
-  const z = rz * 512 + 160 + ((r * 5743) | 0) % 140;
+  if (r > 0.20) return null;
+  const x = rx * CIV_CELL + 160 + ((r * 6521) | 0) % 140;
+  const z = rz * CIV_CELL + 160 + ((r * 5743) | 0) % 140;
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 41 + z), 'voidchoir');
 }
 export function stampVoidchoir(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
@@ -767,9 +797,9 @@ export function stampVoidchoir(data: Uint16Array, cx: number, cz: number, s: Str
       if (Math.abs(dx) === 28 || Math.abs(dz) === 24) k.set(s.x + dx, k.capY(y), s.z + dz, AMETHYST_BLOCK, false);
     }
   }
-  // 七座倒悬尖塔
-  for (let i = 0; i < 7; i++) {
-    const a = i / 7 * Math.PI * 2;
+  // 九座倒悬尖塔
+  for (let i = 0; i < 9; i++) {
+    const a = i / 9 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * (R - 18));
     const pz = s.z + Math.round(Math.sin(a) * (R - 18));
     const h = 90 + (i % 3) * 24;
@@ -817,9 +847,9 @@ export function stampVoidchoir(data: Uint16Array, cx: number, cz: number, s: Str
     }
     sphereSolid(k, px, y0 - 82, pz, 4, AMETHYST_BLOCK, GLOWSTONE);
   }
-  // 八道飞扶壁：云环 → 教堂侧墙
-  for (let i = 0; i < 8; i++) {
-    const a = i / 8 * Math.PI * 2;
+  // 十二道飞扶壁：云环 → 教堂侧墙
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * (R - 4)), pz = s.z + Math.round(Math.sin(a) * (R - 4));
     const tx = s.x + Math.round(Math.cos(a) * 28), tz = s.z + Math.round(Math.sin(a) * 24);
     cable(k, px, y0 + 2, pz, tx, y0 - 42, tz, 10, OBSIDIAN, AMETHYST_BLOCK);
@@ -837,8 +867,8 @@ export function stampVoidchoir(data: Uint16Array, cx: number, cz: number, s: Str
         ring === 1 ? GLOWSTONE : AMETHYST_BLOCK, false);
     }
   }
-  for (let i = 0; i < 12; i++) {
-    const a = i / 12 * Math.PI * 2;
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2;
     line3(k, s.x, roseY, s.z + 26, s.x + Math.round(Math.cos(a) * 14), roseY + Math.round(Math.sin(a) * 14), s.z + 26, AMETHYST_BLOCK, GLOWSTONE, 4);
   }
   // 三座悬挂钟塔 + 钟
@@ -854,30 +884,30 @@ export function stampVoidchoir(data: Uint16Array, cx: number, cz: number, s: Str
     chain(k, px, pz, y0 - 8, y0 - 56, IRON_BLOCK, GLOWSTONE);
   }
   // 管风琴：教堂底部长短不一的黑曜/紫晶管
-  for (let i = 0; i < 18; i++) {
-    const px = s.x - 24 + i * 3, pz = s.z - 2 + (i % 2) * 3;
+  for (let i = 0; i < 24; i++) {
+    const px = s.x - 24 + i * 2, pz = s.z - 2 + (i % 2) * 3;
     const h = 18 + ((i * 13) % 42);
     for (let dy = 0; dy < h; dy++) k.set(px, k.capY(y0 - 172 + dy), pz, dy === h - 1 ? GLOWSTONE : (i % 3 === 0 ? AMETHYST_BLOCK : OBSIDIAN), false);
   }
   // 垂链灯笼
-  for (let i = 0; i < 20; i++) {
-    const a = i / 20 * Math.PI * 2;
+  for (let i = 0; i < 28; i++) {
+    const a = i / 28 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * (R - 14)), pz = s.z + Math.round(Math.sin(a) * (R - 14));
     const len = 12 + (i % 5) * 7;
     for (let d = 0; d < len; d++) k.set(px, k.capY(y0 - 4 - d), pz, d === len - 1 ? GLOWSTONE : IRON_BLOCK, false);
     sphereShell(k, px, y0 - 4 - len, pz, 2, GLOWSTONE, AMETHYST_BLOCK, 0);
   }
   // 云海：倒悬教堂悬在木星云层之上
-  cloudBank(k, s.x, s.z, y0 - 34, R + 78, 0x95, 4, 0.42);
+  cloudBank(k, s.x, s.z, y0 - 210, R + 78, 0x95, 4, 0.42);
 }
 
 /** 菌丝王朝：巨型菌盖梯田。 */
 function myceliaCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 227 + 75, rz * 227 + 76, worldSeed() ^ 0xc063);
-  if (r > 0.10) return null;
-  const x = rx * 512 + 170 + ((r * 6673) | 0) % 130;
-  const z = rz * 512 + 170 + ((r * 5861) | 0) % 130;
+  if (r > 0.20) return null;
+  const x = rx * CIV_CELL + 170 + ((r * 6673) | 0) % 130;
+  const z = rz * CIV_CELL + 170 + ((r * 5861) | 0) % 130;
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 43 + z), 'mycelia');
 }
 export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
@@ -887,9 +917,9 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
   const centerH = 190 + ((R0() * 50) | 0);
   // 中央菌柄 + 螺旋梯田
   cylinder(k, s.x, s.z, baseY, baseY + centerH, 14, 17, WOOL_WHITE, SANDSTONE, GLOWSTONE, 10);
-  for (let i = 0; i < 11; i++) {
-    const y = baseY + 10 + i * 17;
-    const rr = 38 - i * 2.2;
+  for (let i = 0; i < 14; i++) {
+    const y = baseY + 8 + i * 14;
+    const rr = 38 - i * 1.7;
     const a0 = i * 0.8;
     for (let a = 0; a < 110; a++) {
       const ang = a0 + a / 110 * Math.PI * 1.4;
@@ -898,13 +928,15 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
       for (let w = -4; w <= 4; w++) k.set(px + w, k.capY(y), pz, w === 0 ? GLOWSTONE : SANDSTONE, false);
     }
   }
-  // 5 个菌盖（中央菌盖半径 64，卫星菌盖 38–48）
+  // 7 个菌盖（中央菌盖半径 64，卫星菌盖 36–48）
   const caps: Array<[number, number, number, number]> = [
     [0, 0, baseY + centerH + 8, 64],
     [58, -34, baseY + 116, 42],
     [-54, -48, baseY + 142, 38],
     [62, 46, baseY + 82, 36],
     [-66, 52, baseY + 104, 40],
+    [18, 78, baseY + 128, 34],
+    [-84, -4, baseY + 92, 36],
   ];
   caps.forEach(([ox, oz, y, R], ci) => {
     const px = s.x + ox, pz = s.z + oz;
@@ -918,8 +950,8 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
     // 菌柄
     cylinder(k, px, pz, y - Math.round(R * 2.2), y - 2, 6, 10, WOOL_WHITE, SANDSTONE, GLOWSTONE, 8);
     // 盖上小村
-    for (let h = 0; h < 10; h++) {
-      const a = h / 10 * Math.PI * 2 + ci;
+    for (let h = 0; h < 14; h++) {
+      const a = h / 14 * Math.PI * 2 + ci;
       const hx = px + Math.round(Math.cos(a) * (R - 12)), hz = pz + Math.round(Math.sin(a) * (R - 12));
       for (let dy = 0; dy <= 7; dy++) for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
         if (Math.abs(dx) === 2 || Math.abs(dz) === 2) k.set(hx + dx, k.capY(y + 1 + dy), hz + dz, dy === 7 ? GLOWSTONE : SANDSTONE, false);
@@ -928,8 +960,8 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
     }
   });
   // 菌丝桥
-  for (let i = 0; i < 3; i++) {
-    const a = i / 3 * Math.PI * 2;
+  for (let i = 0; i < 4; i++) {
+    const a = i / 4 * Math.PI * 2;
     const x1 = s.x + Math.round(Math.cos(a) * 46), z1 = s.z + Math.round(Math.sin(a) * 46);
     const x2 = s.x + Math.round(Math.cos(a + 2.1) * 46), z2 = s.z + Math.round(Math.sin(a + 2.1) * 46);
     const steps = 24;
@@ -941,7 +973,7 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
     }
   }
   // 悬挂孢子灯
-  for (let i = 0; i < 34; i++) {
+  for (let i = 0; i < 48; i++) {
     const a = R0() * Math.PI * 2, rr = 24 + R0() * 60;
     const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
     const len = 10 + (R0() * 34 | 0);
@@ -950,9 +982,9 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
   // —— 精细化：菌盖纹理 / 梯田栏杆 / 菌根 / 云海 ——
   caps.forEach(([ox, oz, y, R], ci) => {
     const px = s.x + ox, pz = s.z + oz;
-    // 32 条放射菌褶（盖顶） + 6 圈同心环
-    for (let i = 0; i < 32; i++) {
-      const a = i / 32 * Math.PI * 2;
+    // 40 条放射菌褶（盖顶） + 6 圈同心环
+    for (let i = 0; i < 40; i++) {
+      const a = i / 40 * Math.PI * 2;
       for (let r = 6; r <= R - 2; r += 2) {
         const yy = y + Math.round(Math.sqrt(Math.max(0, R * R - r * r)));
         k.set(px + Math.round(Math.cos(a) * r), k.capY(yy), pz + Math.round(Math.sin(a) * r), i % 4 === 0 ? GLOWSTONE : SANDSTONE, false);
@@ -967,31 +999,31 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
       }
     }
     // 盖面疣点 / 孢子囊
-    for (let i = 0; i < 44; i++) {
+    for (let i = 0; i < 64; i++) {
       const a = hash2(i, ci, 4) * Math.PI * 2, rr = 4 + hash2(i, ci, 5) * (R - 6);
       const yy = y + Math.round(Math.sqrt(Math.max(0, R * R - rr * rr)));
       const h = 1 + (i % 3);
       for (let d = 0; d < h; d++) k.set(px + Math.round(Math.cos(a) * rr), k.capY(yy + d), pz + Math.round(Math.sin(a) * rr), d === h - 1 ? GLOWSTONE : WOOL_WHITE, false);
     }
     // 盖下放射状菌褶片
-    for (let i = 0; i < 24; i++) {
-      const a = i / 24 * Math.PI * 2;
+    for (let i = 0; i < 32; i++) {
+      const a = i / 32 * Math.PI * 2;
       for (let r = 6; r < R - 5; r += 1) {
         const py = y - 3 - (r % 7);
         k.set(px + Math.round(Math.cos(a) * r), k.capY(py), pz + Math.round(Math.sin(a) * r), i % 3 === 0 ? GLOWSTONE : SANDSTONE, false);
       }
     }
     // 菌根：从盖缘垂下的发光菌丝
-    for (let i = 0; i < 18; i++) {
-      const a = i / 18 * Math.PI * 2 + ci;
+    for (let i = 0; i < 24; i++) {
+      const a = i / 24 * Math.PI * 2 + ci;
       const qx = px + Math.round(Math.cos(a) * (R - 2)), qz = pz + Math.round(Math.sin(a) * (R - 2));
       const len = 18 + ((i * 11) % 54);
       for (let d = 0; d < len; d++) k.set(qx, k.capY(y - 4 - d), qz, d === len - 1 ? GLOWSTONE : (d % 9 === 0 ? CHERRY_LEAVES : WOOL_WHITE), false);
     }
   });
   // 梯田栏杆与拱撑（每层沿弧线加栏杆，缺口做门）
-  for (let i = 0; i < 11; i++) {
-    const y = baseY + 10 + i * 17, rr = 38 - i * 2.2, a0 = i * 0.8;
+  for (let i = 0; i < 14; i++) {
+    const y = baseY + 8 + i * 14, rr = 38 - i * 1.7, a0 = i * 0.8;
     for (let a = 0; a < 110; a += 2) {
       const ang = a0 + a / 110 * Math.PI * 1.4;
       if (a % 18 === 0) continue;
@@ -1002,8 +1034,8 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
     }
   }
   // 菌丝桥：加栏杆、灯柱、垂须
-  for (let i = 0; i < 3; i++) {
-    const a = i / 3 * Math.PI * 2;
+  for (let i = 0; i < 4; i++) {
+    const a = i / 4 * Math.PI * 2;
     const x1 = s.x + Math.round(Math.cos(a) * 46), z1 = s.z + Math.round(Math.sin(a) * 46);
     const x2 = s.x + Math.round(Math.cos(a + 2.1) * 46), z2 = s.z + Math.round(Math.sin(a + 2.1) * 46);
     for (let t = 0; t <= 24; t++) {
@@ -1016,16 +1048,16 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
     }
   }
   // 云海：菌丝王朝扎根在云层里
-  cloudBank(k, s.x, s.z, baseY - 46, 150, 0xc06, 4, 0.42);
+  cloudBank(k, s.x, s.z, baseY - 72, 150, 0xc06, 4, 0.42);
 }
 
 /** 棱镜档案：晶柱阵列 + 玻璃档案立方。 */
 function prismCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 229 + 77, rz * 229 + 78, worldSeed() ^ 0xd074);
-  if (r > 0.09) return null;
-  const x = rx * 512 + 160 + ((r * 6737) | 0) % 150;
-  const z = rz * 512 + 160 + ((r * 6733) | 0) % 150;
+  if (r > 0.20) return null;
+  const x = rx * CIV_CELL + 160 + ((r * 6737) | 0) % 150;
+  const z = rz * CIV_CELL + 160 + ((r * 6733) | 0) % 150;
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 47 + z), 'prism');
 }
 export function stampPrism(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
@@ -1035,9 +1067,9 @@ export function stampPrism(data: Uint16Array, cx: number, cz: number, s: Structu
   const R = 72 + ((R0() * 18) | 0);
   annulus(k, s.x, s.z, baseY, R - 10, R, ICE, AMETHYST_BLOCK, 0xc1, 0.25);
   undersideCone(k, s.x, s.z, baseY - 1, R - 8, 30, ICE, AMETHYST_BLOCK);
-  // 9 根六棱晶柱（竖向棱面，无横向条纹）
-  for (let i = 0; i < 9; i++) {
-    const a = i / 9 * Math.PI * 2;
+  // 12 根六棱晶柱（竖向棱面，无横向条纹）
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * 46), pz = s.z + Math.round(Math.sin(a) * 46);
     const h = 90 + ((R0() * 110) | 0);
     const r = 6 + (i % 3) * 1.5;
@@ -1050,14 +1082,14 @@ export function stampPrism(data: Uint16Array, cx: number, cz: number, s: Structu
   for (let y = cy - 18; y <= cy + 18; y += 9) torusXZ(k, s.x, y, s.z, 15, 1.3, AMETHYST_BLOCK, GLOWSTONE);
   sphereShell(k, s.x, cy, s.z, 7, QUARTZ, GLOWSTONE, 3);
   // 底部倒悬晶刺
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 26; i++) {
     const a = R0() * Math.PI * 2, rr = 10 + R0() * (R - 20);
     const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
     const len = 14 + (R0() * 40 | 0);
     for (let d = 0; d < len; d++) k.set(px, k.capY(baseY - 2 - d), pz, d > len - 3 ? GLOWSTONE : ICE, false);
   }
   // 悬浮棱镜
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 40; i++) {
     const a = R0() * Math.PI * 2, rr = R + 8 + R0() * 40;
     const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
     const py = baseY + 40 + Math.round(R0() * 120);
@@ -1079,9 +1111,9 @@ export function stampPrism(data: Uint16Array, cx: number, cz: number, s: Structu
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
     for (let dy = -26; dy <= 26; dy++) k.set(s.x + sx * 23, k.capY(cy + dy), s.z + sz * 23, dy % 8 === 0 ? GLOWSTONE : GOLD_BLOCK, false);
   }
-  // 立方外部的三层数据环（不同高度、不同半径）
-  for (let i = 0; i < 3; i++) {
-    const yy = cy - 30 + i * 30, rr = 34 + i * 3;
+  // 立方外部的四层数据环（不同高度、不同半径）
+  for (let i = 0; i < 4; i++) {
+    const yy = cy - 36 + i * 24, rr = 34 + i * 3;
     for (let a = 0; a < 120; a++) {
       const ang = a / 120 * Math.PI * 2;
       if (i === 1 && (a / 120) % 0.25 < 0.06) continue;
@@ -1097,16 +1129,16 @@ export function stampPrism(data: Uint16Array, cx: number, cz: number, s: Structu
   // 两枚正交竖直数据环
   torusXY(k, s.x, cy, s.z, 38, 1.4, GLOWSTONE, AMETHYST_BLOCK);
   torusYZ(k, s.x, cy, s.z, 32, 1.2, QUARTZ, GLOWSTONE);
-  // 六座晶柱之间的光桥
-  for (let i = 0; i < 9; i++) {
-    const a = i / 9 * Math.PI * 2, b = (i + 1) / 9 * Math.PI * 2;
+  // 十二座晶柱之间的光桥
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2, b = (i + 1) / 12 * Math.PI * 2;
     const x1 = s.x + Math.round(Math.cos(a) * 46), z1 = s.z + Math.round(Math.sin(a) * 46);
     const x2 = s.x + Math.round(Math.cos(b) * 46), z2 = s.z + Math.round(Math.sin(b) * 46);
     line3(k, x1, baseY + 70, z1, x2, baseY + 70, z2, GLOWSTONE, AMETHYST_BLOCK, 4);
   }
   // 浮空镜面板（把木星条带折射进档案城）
-  for (let i = 0; i < 12; i++) {
-    const a = i / 12 * Math.PI * 2 + 0.2;
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2 + 0.2;
     const px = s.x + Math.round(Math.cos(a) * (R + 24)), pz = s.z + Math.round(Math.sin(a) * (R + 24));
     for (let dy = -18; dy <= 18; dy++) for (let d = 0; d < 6; d++) {
       k.set(px + Math.round(Math.cos(a + Math.PI / 2) * d), k.capY(baseY + 80 + dy), pz + Math.round(Math.sin(a + Math.PI / 2) * d), d === 5 ? GOLD_BLOCK : GLASS, false);
@@ -1120,9 +1152,9 @@ export function stampPrism(data: Uint16Array, cx: number, cz: number, s: Structu
 function titanCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 233 + 79, rz * 233 + 80, worldSeed() ^ 0xe085);
-  if (r > 0.09) return null;
-  const x = rx * 512 + 160 + ((r * 6841) | 0) % 150;
-  const z = rz * 512 + 160 + ((r * 6791) | 0) % 150;
+  if (r > 0.20) return null;
+  const x = rx * CIV_CELL + 160 + ((r * 6841) | 0) % 150;
+  const z = rz * CIV_CELL + 160 + ((r * 6791) | 0) % 150;
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 53 + z), 'titan');
 }
 export function stampTitan(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
@@ -1141,16 +1173,16 @@ export function stampTitan(data: Uint16Array, cx: number, cz: number, s: Structu
   // 两侧巨齿轮
   gear(k, s.x - 62, y0 + 52, s.z, 38, 16, IRON_BLOCK, COPPER_BLOCK);
   gear(k, s.x + 62, y0 + 38, s.z, 30, 12, COPPER_BLOCK, IRON_BLOCK);
-  // 四座烟囱
-  for (const [ox, oz] of [[-58, -44], [58, -44], [-58, 44], [58, 44]]) {
+  // 六座烟囱
+  for (const [ox, oz] of [[-58, -44], [58, -44], [-58, 44], [58, 44], [0, -58], [0, 58]]) {
     const px = s.x + ox, pz = s.z + oz;
     cylinder(k, px, pz, y0 + 4, y0 + 132, 6, 4.5, COPPER_BLOCK, IRON_BLOCK, GLOWSTONE, 9);
     for (let dy = 0; dy < 8; dy++) k.set(px, k.capY(y0 + 132 + dy), pz, dy === 0 ? GLOWSTONE : COPPER_BLOCK, false);
     for (let dy = 0; dy < 5; dy++) k.set(px + 1, k.capY(y0 + 136 + dy), pz, dy % 2 === 0 ? IRON_BLOCK : AIR, false);
   }
   // 活塞群
-  for (let i = 0; i < 8; i++) {
-    const a = i / 8 * Math.PI * 2;
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * (R - 32)), pz = s.z + Math.round(Math.sin(a) * (R - 32));
     cylinder(k, px, pz, y0 + 4, y0 + 34 + (i % 3) * 10, 3, 2.5, IRON_BLOCK, COPPER_BLOCK, GLOWSTONE, 6);
     sphereShell(k, px, y0 + 38 + (i % 3) * 10, pz, 4, COPPER_BLOCK, GLOWSTONE, 1);
@@ -1213,9 +1245,9 @@ export function stampTitan(data: Uint16Array, cx: number, cz: number, s: Structu
     }
     for (let dy = 0; dy < 22; dy++) cloudBank(k, px, pz, y0 + 58 + dy * 2, 10 + dy * 0.5, 0xd1 + dy, 1, 0.45);
   }
-  // 两台巨型吊车：桅杆 + 横臂 + 吊钩
-  for (let i = 0; i < 2; i++) {
-    const a = i * Math.PI + 0.3;
+  // 四台巨型吊车：桅杆 + 横臂 + 吊钩
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + 0.3;
     const px = s.x + Math.round(Math.cos(a) * (R - 20)), pz = s.z + Math.round(Math.sin(a) * (R - 20));
     for (let dy = 0; dy <= 92; dy += 2) k.set(px, k.capY(y0 + dy), pz, dy % 8 === 0 ? GLOWSTONE : IRON_BLOCK, false);
     for (let d = 0; d <= 52; d++) {
@@ -1243,8 +1275,8 @@ export function stampTitan(data: Uint16Array, cx: number, cz: number, s: Structu
     dome(k, px, pz, y0 + 26, 4, COPPER_BLOCK, GLOWSTONE);
   }
   // 甲板上的小型运输车（给巨构一个尺度参照）
-  for (let i = 0; i < 10; i++) {
-    const a = i / 10 * Math.PI * 2, rr = R - 18;
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2, rr = R - 18;
     const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
     for (let dx = -1; dx <= 1; dx++) for (let dz = -2; dz <= 2; dz++) k.set(px + dx, k.capY(y0 + 2), pz + dz, dx === 0 ? GLOWSTONE : IRON_BLOCK, false);
   }
@@ -1271,9 +1303,9 @@ export function stampTitan(data: Uint16Array, cx: number, cz: number, s: Structu
         dy > 30 ? GLOWSTONE : DIAMOND_BLOCK, false);
     }
   }
-  // 六座高炉：砖砌炉体 + 炉顶烟道 + 出铁口
-  for (let i = 0; i < 6; i++) {
-    const a = i / 6 * Math.PI * 2 + 0.2;
+  // 八座高炉：砖砌炉体 + 炉顶烟道 + 出铁口
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2 + 0.2;
     const px = s.x + Math.round(Math.cos(a) * 62), pz = s.z + Math.round(Math.sin(a) * 62);
     boxShell(k, px, pz, y0 + 4, y0 + 34, 7, 7, DEEPSLATE_BRICKS, COPPER_BLOCK, GLOWSTONE, 6);
     for (let dy = 0; dy < 26; dy++) k.set(px, k.capY(y0 + 36 + dy), pz, dy % 8 === 0 ? GLOWSTONE : COPPER_BLOCK, false);
@@ -1286,9 +1318,9 @@ export function stampTitan(data: Uint16Array, cx: number, cz: number, s: Structu
 function jovianCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 239 + 81, rz * 239 + 82, worldSeed() ^ 0xf096);
-  if (r > 0.10) return null;
-  const x = rx * 512 + 150 + ((r * 6917) | 0) % 160;
-  const z = rz * 512 + 150 + ((r * 6971) | 0) % 160;
+  if (r > 0.20) return null;
+  const x = rx * CIV_CELL + 150 + ((r * 6917) | 0) % 160;
+  const z = rz * CIV_CELL + 150 + ((r * 6971) | 0) % 160;
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 59 + z), 'jovian');
 }
 export function stampJovian(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
@@ -1315,17 +1347,17 @@ export function stampJovian(data: Uint16Array, cx: number, cz: number, s: Struct
   disc(k, s.x, s.z, py, 34, QUARTZ, GOLD_BLOCK, 0xe5, 0.12);
   disc(k, s.x, s.z, py + 4, 26, GLASS, QUARTZ, 0xe6, 0.15);
   dome(k, s.x, s.z, py + 5, 20, QUARTZ, GLOWSTONE);
-  // 六座塔
-  for (let i = 0; i < 6; i++) {
-    const a = i / 6 * Math.PI * 2;
+  // 八座塔
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * 28), pz = s.z + Math.round(Math.sin(a) * 28);
     cylinder(k, px, pz, py + 5, py + 46 + (i % 2) * 14, 4, 3, QUARTZ, GLASS, GLOWSTONE, 8);
     dome(k, px, pz, py + 47 + (i % 2) * 14, 6, GLASS, GOLD_BLOCK);
     for (let dy = 0; dy < 12; dy++) k.set(px, k.capY(py + 53 + (i % 2) * 14 + dy), pz, dy === 11 ? GLOWSTONE : IRON_BLOCK, false);
   }
   // 环形柱廊
-  for (let i = 0; i < 18; i++) {
-    const a = i / 18 * Math.PI * 2;
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * 33), pz = s.z + Math.round(Math.sin(a) * 33);
     for (let dy = 0; dy <= 12; dy++) k.set(px, k.capY(py + dy), pz, dy === 12 ? GOLD_BLOCK : QUARTZ, false);
     k.set(px, k.capY(py + 13), pz, GLOWSTONE, false);
@@ -1370,9 +1402,9 @@ export function stampJovian(data: Uint16Array, cx: number, cz: number, s: Struct
     const rr = 38 - i * 5;
     annulus(k, s.x, s.z, py + 18 + i * 6, rr - 3, rr, GOLD_BLOCK, GLOWSTONE, 0xe9 + i, 0);
   }
-  // 12 座塔：洋葱顶 + 尖刺 + 窗带 + 阳台
-  for (let i = 0; i < 12; i++) {
-    const a = i / 12 * Math.PI * 2 + 0.1;
+  // 16 座塔：洋葱顶 + 尖刺 + 窗带 + 阳台
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2 + 0.1;
     const rr = i % 3 === 0 ? 38 : 27;
     const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
     const hh = 40 + (i % 4) * 12;
@@ -1421,8 +1453,8 @@ export function stampJovian(data: Uint16Array, cx: number, cz: number, s: Struct
     for (let dy = 0; dy < 60; dy += 2) k.set(px, k.capY(baseY + 10 + dy), pz, dy % 12 === 0 ? GLOWSTONE : GLASS, false);
   }
   // 云海上的浮空岛城：岛体 + 塔群 + 垂云根
-  for (let i = 0; i < 4; i++) {
-    const a = i / 4 * Math.PI * 2 + 0.6;
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2 + 0.6;
     const px = s.x + Math.round(Math.cos(a) * (R1 + 74)), pz = s.z + Math.round(Math.sin(a) * (R1 + 74));
     const iy = baseY - 18 + (i % 2) * 22;
     disc(k, px, pz, iy, 20, WOOL_WHITE, GLASS, 0xee + i, 0.20);
@@ -1439,8 +1471,8 @@ export function stampJovian(data: Uint16Array, cx: number, cz: number, s: Struct
     }
   }
   // 云海瀑布：从云环边缘垂下的白色/玻璃水帘
-  for (let i = 0; i < 8; i++) {
-    const a = i / 8 * Math.PI * 2;
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * (R1 - 8)), pz = s.z + Math.round(Math.sin(a) * (R1 - 8));
     for (let dy = 0; dy < 80; dy++) {
       const w = 1 + (dy / 20 | 0);
@@ -1453,9 +1485,9 @@ export function stampJovian(data: Uint16Array, cx: number, cz: number, s: Struct
 function seraphCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 241 + 83, rz * 241 + 84, worldSeed() ^ 0x10a7);
-  if (r > 0.09) return null;
-  const x = rx * 512 + 160 + ((r * 7013) | 0) % 140;
-  const z = rz * 512 + 160 + ((r * 7057) | 0) % 140;
+  if (r > 0.20) return null;
+  const x = rx * CIV_CELL + 160 + ((r * 7013) | 0) % 140;
+  const z = rz * CIV_CELL + 160 + ((r * 7057) | 0) % 140;
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 61 + z), 'seraph');
 }
 export function stampSeraph(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
@@ -1464,7 +1496,7 @@ export function stampSeraph(data: Uint16Array, cx: number, cz: number, s: Struct
   const y0 = 264 + ((R0() * 30) | 0);
   const R = 74 + ((R0() * 10) | 0);
   // 浮空圣台：三层厚甲板 + 底肋
-  ringDeck(k, s.x, s.z, y0, R - 20, R, QUARTZ, GOLD_BLOCK, 24, 4);
+  ringDeck(k, s.x, s.z, y0, R - 20, R, QUARTZ, GOLD_BLOCK, 32, 4);
   annulus(k, s.x, s.z, y0 + 1, R - 10, R - 4, GOLD_BLOCK, GLOWSTONE, 0xf2, 0.08);
   undersideCone(k, s.x, s.z, y0 - 2, R, 42, QUARTZ, GOLD_BLOCK);
   // 台阶
@@ -1494,24 +1526,24 @@ export function stampSeraph(data: Uint16Array, cx: number, cz: number, s: Struct
     k.set(s.x + Math.round(Math.cos(ra) * 38), k.capY(y0 + 196 + Math.round(Math.sin(ra) * 38)), s.z - 18, a % 10 === 0 ? GLOWSTONE : GOLD_BLOCK, false);
   }
   // 环台柱廊（柱头 + 灯）
-  for (let i = 0; i < 28; i++) {
-    const a = i / 28 * Math.PI * 2;
+  for (let i = 0; i < 36; i++) {
+    const a = i / 36 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * (R - 5)), pz = s.z + Math.round(Math.sin(a) * (R - 5));
     for (let dy = 0; dy <= 12; dy++) k.set(px, k.capY(y0 + 2 + dy), pz, dy === 12 ? GOLD_BLOCK : QUARTZ, false);
     k.set(px, k.capY(y0 + 14), pz, GLOWSTONE, false);
   }
-  // 四座小像（衬托 200 格主像）
-  for (let i = 0; i < 4; i++) {
-    const a = (i + 0.5) / 4 * Math.PI * 2;
+  // 八座小像（衬托 200 格主像）
+  for (let i = 0; i < 8; i++) {
+    const a = (i + 0.5) / 8 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * (R - 22)), pz = s.z + Math.round(Math.sin(a) * (R - 22));
     colossusStatue(k, px, pz, y0 + 2, 34, DEEPSLATE_BRICKS, GOLD_BLOCK, GLOWSTONE);
   }
   // 云海：圣台漂浮在木星云层里，而不是站在草地上
-  cloudBank(k, s.x, s.z, y0 - 52, R + 92, 0xf4, 4, 0.40);
+  cloudBank(k, s.x, s.z, y0 - 90, R + 92, 0xf4, 4, 0.40);
   // 更外圈的云海：把圣台与脚下的绿色地表隔开
-  cloudBank(k, s.x, s.z, y0 - 70, R + 280, 0xf5, 3, 0.55);
+  cloudBank(k, s.x, s.z, y0 - 112, R + 280, 0xf5, 3, 0.55);
   // [cloud test off]   cloudBank(k, s.x, s.z, y0 - 58, R + 360, 0xf6, 4, 0.50);
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 44; i++) {
     const a = R0() * Math.PI * 2, rr = R + 10 + R0() * 70;
     const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
     disc(k, px, pz, y0 - 26 + Math.round(R0() * 30), 4 + (R0() * 7 | 0), WOOL_WHITE, GLASS, 0xf4 + i, 0.35);
@@ -1528,23 +1560,23 @@ export function stampSeraph(data: Uint16Array, cx: number, cz: number, s: Struct
 function cloudreefCenterRaw(rx: number, rz: number): StructureCenter | null {
   if (!FANTASY_WORLD) return null;
   const r = hash2(rx * 251 + 85, rz * 251 + 86, worldSeed() ^ 0x20b8);
-  if (r > 0.22) return null;
-  const x = rx * 256 + 60 + ((r * 7121) | 0) % 130;
-  const z = rz * 256 + 60 + ((r * 7211) | 0) % 130;
+  if (r > 0.34) return null;
+  const x = rx * CIV_CELL_SMALL + 60 + ((r * 7121) | 0) % 130;
+  const z = rz * CIV_CELL_SMALL + 60 + ((r * 7211) | 0) % 130;
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 67 + z), 'cloudreef', 112);
 }
 export function stampCloudReef(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   const k = kitOf(data, cx, cz, s);
   const R0 = k.rnd;
-  const y0 = 160 + ((R0() * 70) | 0);
+  const y0 = 260 + ((R0() * 50) | 0);
   const R = 56 + ((R0() * 30) | 0);
   // 三叠云环，每层都大量镂空
   annulus(k, s.x, s.z, y0, R * 0.35, R, WOOL_WHITE, QUARTZ, 0x11, 0.42);
   annulus(k, s.x, s.z, y0 + 2, R * 0.45, R - 8, GLASS, WOOL_WHITE, 0x12, 0.38);
   annulus(k, s.x, s.z, y0 + 4, R * 0.55, R - 16, WOOL_WHITE, ICE, 0x13, 0.36);
   // 云塔与云柱
-  for (let i = 0; i < 14; i++) {
-    const a = i / 14 * Math.PI * 2 + R0() * 0.4;
+  for (let i = 0; i < 20; i++) {
+    const a = i / 20 * Math.PI * 2 + R0() * 0.4;
     const rr = R * 0.55 + R0() * R * 0.35;
     const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
     const h = 8 + (R0() * 26 | 0);
@@ -1554,15 +1586,15 @@ export function stampCloudReef(data: Uint16Array, cx: number, cz: number, s: Str
     }
   }
   // 下垂云根
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 56; i++) {
     const a = R0() * Math.PI * 2, rr = R * 0.4 + R0() * R * 0.55;
     const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
     const len = 6 + (R0() * 34 | 0);
     for (let d = 0; d < len; d++) k.set(px, k.capY(y0 - 1 - d), pz, d === len - 1 ? GLOWSTONE : WOOL_WHITE, false);
   }
   // 云海上的小灯塔
-  for (let i = 0; i < 5; i++) {
-    const a = i / 5 * Math.PI * 2;
+  for (let i = 0; i < 7; i++) {
+    const a = i / 7 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * R * 0.7), pz = s.z + Math.round(Math.sin(a) * R * 0.7);
     for (let dy = 0; dy < 10; dy++) k.set(px, k.capY(y0 + 4 + dy), pz, dy === 9 ? GLOWSTONE : QUARTZ, false);
   }
@@ -1596,9 +1628,9 @@ export function stampCloudReef(data: Uint16Array, cx: number, cz: number, s: Str
     const a = i / 4 * Math.PI * 2;
     line3(k, lx, y0 + 64, lz, lx + Math.round(Math.cos(a) * 18), y0 + 64, lz + Math.round(Math.sin(a) * 18), GLOWSTONE, GLASS, 3);
   }
-  // 四座风力机：塔 + 三叶
-  for (let i = 0; i < 4; i++) {
-    const a = (i + 0.5) / 4 * Math.PI * 2;
+  // 六座风力机：塔 + 三叶
+  for (let i = 0; i < 6; i++) {
+    const a = (i + 0.5) / 6 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * (R * 0.58)), pz = s.z + Math.round(Math.sin(a) * (R * 0.58));
     for (let dy = 0; dy < 34; dy++) k.set(px, k.capY(y0 + 4 + dy), pz, dy % 8 === 0 ? GLOWSTONE : QUARTZ, false);
     for (let b = 0; b < 3; b++) {
@@ -1606,9 +1638,9 @@ export function stampCloudReef(data: Uint16Array, cx: number, cz: number, s: Str
       for (let d = 0; d < 14; d++) k.set(px + Math.round(Math.cos(ba) * d), k.capY(y0 + 36 + Math.round(Math.sin(ba) * d)), pz, d === 13 ? GLOWSTONE : QUARTZ, false);
     }
   }
-  // 三艘停泊飞艇：气囊 + 吊舱 + 缆
-  for (let i = 0; i < 3; i++) {
-    const a = i / 3 * Math.PI * 2 + 0.4;
+  // 五艘停泊飞艇：气囊 + 吊舱 + 缆
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2 + 0.4;
     const px = s.x + Math.round(Math.cos(a) * (R + 4)), pz = s.z + Math.round(Math.sin(a) * (R + 4));
     const py = y0 + 34 + i * 10;
     for (let dx = -10; dx <= 10; dx++) for (let dz = -4; dz <= 4; dz++) {
@@ -1619,7 +1651,7 @@ export function stampCloudReef(data: Uint16Array, cx: number, cz: number, s: Str
     cable(k, px, py - 6, pz, s.x + Math.round(Math.cos(a) * (R - 8)), y0 + 2, s.z + Math.round(Math.sin(a) * (R - 8)), 8, IRON_BLOCK, GLOWSTONE);
   }
   // 云海
-  cloudBank(k, s.x, s.z, y0 - 38, R + 54, 0x1a, 4, 0.44);
+  cloudBank(k, s.x, s.z, y0 - 62, R + 54, 0x1a, 4, 0.44);
 }
 
 /** 该点是否落在某座文明巨构的净空区（给 worldgen 跳过附近小结构用）。 */
@@ -1655,13 +1687,25 @@ export interface CivStructureDesc {
   center: (rx: number, rz: number) => StructureCenter | null;
   stamp: (data: Uint16Array, cx: number, cz: number, s: StructureCenter) => void;
 }
-export const CIV_STRUCTURES: CivStructureDesc[] = [
-  { name: 'aurelian', cell: 512, ext: 230, margin: [-234, 250, -234, 250], center: aurelianCenter, stamp: stampAurelian },
-  { name: 'voidchoir', cell: 512, ext: 190, margin: [-194, 210, -194, 210], center: voidchoirCenter, stamp: stampVoidchoir },
-  { name: 'mycelia', cell: 512, ext: 150, margin: [-154, 170, -154, 170], center: myceliaCenter, stamp: stampMycelia },
-  { name: 'prism', cell: 512, ext: 150, margin: [-154, 170, -154, 170], center: prismCenter, stamp: stampPrism },
-  { name: 'titan', cell: 512, ext: 205, margin: [-210, 225, -210, 225], center: titanCenter, stamp: stampTitan },
-  { name: 'jovian', cell: 512, ext: 225, margin: [-229, 245, -229, 245], center: jovianCenter, stamp: stampJovian },
-  { name: 'seraph', cell: 512, ext: 180, margin: [-184, 198, -184, 198], center: seraphCenter, stamp: stampSeraph },
-  { name: 'cloudreef', cell: 256, ext: 145, margin: [-149, 164, -149, 164], center: cloudreefCenter, stamp: stampCloudReef },
-];
+function scaledCivDesc(d: CivStructureDesc): CivStructureDesc {
+  const s = CIV_GEOMETRY_SCALE;
+  return {
+    ...d,
+    ext: Math.ceil(d.ext * s),
+    margin: [
+      Math.floor(d.margin[0] * s), Math.ceil(d.margin[1] * s),
+      Math.floor(d.margin[2] * s), Math.ceil(d.margin[3] * s),
+    ],
+  };
+}
+
+export const CIV_STRUCTURES: CivStructureDesc[] = ([
+  { name: 'aurelian', cell: CIV_CELL, ext: 230, margin: [-234, 250, -234, 250], center: aurelianCenter, stamp: stampAurelian },
+  { name: 'voidchoir', cell: CIV_CELL, ext: 190, margin: [-194, 210, -194, 210], center: voidchoirCenter, stamp: stampVoidchoir },
+  { name: 'mycelia', cell: CIV_CELL, ext: 150, margin: [-154, 170, -154, 170], center: myceliaCenter, stamp: stampMycelia },
+  { name: 'prism', cell: CIV_CELL, ext: 150, margin: [-154, 170, -154, 170], center: prismCenter, stamp: stampPrism },
+  { name: 'titan', cell: CIV_CELL, ext: 205, margin: [-210, 225, -210, 225], center: titanCenter, stamp: stampTitan },
+  { name: 'jovian', cell: CIV_CELL, ext: 225, margin: [-229, 245, -229, 245], center: jovianCenter, stamp: stampJovian },
+  { name: 'seraph', cell: CIV_CELL, ext: 370, margin: [-374, 390, -374, 390], center: seraphCenter, stamp: stampSeraph },
+  { name: 'cloudreef', cell: CIV_CELL_SMALL, ext: 145, margin: [-149, 164, -149, 164], center: cloudreefCenter, stamp: stampCloudReef },
+] satisfies CivStructureDesc[]).map(scaledCivDesc);

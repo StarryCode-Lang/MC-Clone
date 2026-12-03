@@ -227,9 +227,9 @@ if (IS_TOUCH) {
     lookY = clientY;
   }
   document.addEventListener('pointerdown', (e) => {
-    if (!touchPlaying || lookId !== -1 || e.pointerType === 'mouse') return;
+    if (!touchPlaying || anyModalOpen() || lookId !== -1 || e.pointerType === 'mouse') return;
     const target = e.target as HTMLElement;
-    if (target.closest('#joyBase, .tbtn, #touchModalClose') || e.clientX < innerWidth * .34) return;
+    if (target.closest('#joyBase, .tbtn, #touchModalClose, #miniMapButton, #mapOverlay, button, input, select, textarea') || e.clientX < innerWidth * .34) return;
     lookId = e.pointerId;
     lookX = e.clientX;
     lookY = e.clientY;

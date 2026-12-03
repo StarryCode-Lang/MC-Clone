@@ -1452,7 +1452,7 @@ export function locateStructure(kind: 'village' | 'igloo' | 'outpost' | 'wreck' 
  *    群系/高度等生成门控内嵌于各 *Center 函数（与旧版一致，保证逐种子确定性）。 —— */
 type StructDesc = { name: string, cell: number, ext: number, margin: [number, number, number, number], center: (rx: number, rz: number) => StructureCenter | null, stamp: (data: Uint16Array, cx: number, cz: number, s: StructureCenter) => void };
 /** 性能 A/B 开关：?civ=0 时跳过 8 类文明巨构，用于隔离“新增结构 / 环境噪声”。 */
-const CIV_DISABLED = typeof location !== 'undefined' && /(?:^|[?&])civ=0(?:&|$)/.test(location.search);
+export const CIV_DISABLED = typeof location !== 'undefined' && /(?:^|[?&])civ=0(?:&|$)/.test(location.search);
 export const STRUCTURES: StructDesc[] = [
   { name: 'ruins',     cell: 72,  ext: 24,  margin: [-26, 42, -26, 42],      center: ruinCenter,      stamp: stampRuins },
   { name: 'sky',       cell: 160, ext: 48,  margin: [-48, 64, -48, 64],      center: skyCenter,       stamp: stampSky },

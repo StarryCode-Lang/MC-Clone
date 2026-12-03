@@ -179,7 +179,7 @@ node tools/perf_report.mjs --glob "test/artifacts/perf/x-*.json" --out test/arti
 
 **剩余代价（写清，不粉饰）**：2K 下持续 105 m/s 飞行时探针 fps 78–84、over16 6–13%，低于站定时的 90。原因是细节补得快必然带来更多几何：探针同一场景可见区块网格 373 → 761、三角面 58 万 → 106 万，GPU 侧（draw call / 顶点）压力翻倍；这也解释了为什么继续降分辨率几乎无效（`chunkMeshes` 763 档下 0.55× 与 0.92× 相当）。再往下要走「减少 draw call / 合并近景网格」的方向，属架构改动，本轮未做、也未给收益背书。上升/下降场景（55 m/s 垂直 + 40 m/s 水平）over16 2/1259，基本无掉帧。2026-12-02 已补 GPU 计时（`?gputimer=1` → `window.__mcGpuMs`）：2K 站定 **2.79ms（max 3.93）/ 11.1ms 预算**，说明空闲态 GPU 仍有余量；飞行段可用同一开关复测，用来判定掉帧是几何提交还是 CPU 流送。
 
-复现入口：`node tools/move_stress_probe.mjs line|climb|still|yaw`（默认 2560×1440、`rd=16`、`playing=1`、6s 采样；`MN`/`DRS=0`/`CBU`/`W`/`H`/`PR`/`RD`/`CLOUDS=0`/`JSFLAGS`/`CARGS` 可注入对照），输出 dt 分位与 over16、按「本帧发生了什么」分桶的归因表（apply / realloc / gwrite / farReb / hzBuild / nearWork / gen / scan / pumpMesh / idleFrame 各自的帧数与 over16 率）、缺口分位、派发/落地速率、分段 JS 均值、远景/地平线重建速率、DRS 区间、区块状态翻转计数，以及 >15ms 帧的 14 条明细。官方 2K 口径仍用 `perf_probe` + `perf_report`。
+复现入口：旧 `move_stress_probe` 已归档到 `node_modules/.tmp/project-artifacts-archive-20261203/scripts/`；当前三档写实光影用 `npm run perf:visual-quality`（默认 2560×1440、`rd=16`、5s 采样、15s 预热，输出 p50/p90/p99、DRS、切档尖峰与地图缩放），原有长时性能基线仍用 `perf_probe` + `perf_report`。
 
 **第二轮继续追查（全部为否证，方向已排除）**
 

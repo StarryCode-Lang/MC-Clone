@@ -95,6 +95,8 @@ export function layoutModeButton(): void {
 
   const blockers: Rect[] = [];
   if (compass) blockers.push(compass);
+  const nav = rectOf('navWrap');
+  if (nav) blockers.push(nav);
   if (status) blockers.push(status);
   else blockers.push({ left: (vw - 384) / 2, top: statusTop, right: (vw + 384) / 2, bottom: statusTop + statusH });
   if (xpBar) blockers.push(xpBar);

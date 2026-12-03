@@ -3,11 +3,15 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three/webgpu';
+import type { Node } from 'three/webgpu';
 import { dot, float, max, mix, normalize, positionLocal, pow, uniform, vec3 } from 'three/tsl';
 import { FANTASY_WORLD, RD, SEED, applySettings, effRes, effectivePixelRatio, fovBase, params, settings, _registerRenderer } from './config';
 import { fbm } from './noise';
 import { atlasTex } from './atlas';
 import { loadOptionalWithRetry } from './async_recovery';
+import { applyVisualQuality, visualFeatures, visualQuality, type VisualQuality } from './lighting_quality';
+import { drsResetForQuality } from './drs';
+
 
 
 /* ============================================================
@@ -32,13 +36,7 @@ export let smaaEnabled = new URLSearchParams(location.search).get('smaa') === '1
 export function setSmaa(v: boolean) {
   smaaEnabled = v;
   settings.smaa = v;
-  if (!v && postProcessing.pp) {
-    postProcessing.pp.dispose?.();
-    postProcessing.pp = undefined;
-    postProcessing.ready = false;
-  } else if (v) {
-    ensureSmaa();
-  }
+  ensurePostProcessing();
 }
 // WebGPURenderer：WebGPU 不可用时自动回退 WebGL2 后端（NodeMaterial 双后端通用）
 // SMAA 启用时关掉 MSAA（后处理路径不会用到画布 MSAA，只白白多 4 倍带宽）；仅当用户关闭 SMAA 时才用 MSAA 补锯齿
@@ -52,7 +50,40 @@ export const renderer = new THREE.WebGPURenderer({
 _registerRenderer(renderer);
 renderer.setPixelRatio(effectivePixelRatio());
 renderer.setSize(innerWidth, innerHeight);
+// Three r185 的 WebGPU CanvasTarget 在 DRS resize 后可能保留旧默认深度附件。
+// resize 回调里主动销毁并按当前 drawing buffer 重建，避免颜色/深度尺寸不一致。
+interface CanvasTargetDepthLike { image?: { width?: number; height?: number }; }
+interface CanvasTargetLike {
+  depthTexture: CanvasTargetDepthLike;
+  addEventListener(type: 'resize', listener: () => void): void;
+}
+interface WebGPUTextureUtilsLike {
+  destroyTexture(texture: unknown): void;
+  getDepthBuffer(depth?: boolean, stencil?: boolean): unknown;
+}
+interface WebGPURendererInternalsLike {
+  backend?: { textureUtils?: WebGPUTextureUtilsLike };
+  getCanvasTarget(): CanvasTargetLike;
+}
+const rendererInternals = renderer as unknown as WebGPURendererInternalsLike;
+const canvasTarget = rendererInternals.getCanvasTarget();
+canvasTarget.addEventListener('resize', () => {
+  const utils = rendererInternals.backend?.textureUtils;
+  if (!utils) return;
+  utils.destroyTexture(canvasTarget.depthTexture);
+  if (canvasTarget.depthTexture.image) {
+    canvasTarget.depthTexture.image.width = 0;
+    canvasTarget.depthTexture.image.height = 0;
+  }
+  utils.getDepthBuffer(renderer.depth, renderer.stencil);
+});
 if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = visualQuality >= 1 ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+renderer.toneMappingExposure = visualQuality === 2 ? 1.08 : 1.0;
+// 阴影由 TSL ShadowNode 显式更新；关闭渲染器内置阴影通道，避免同一 ShadowDepthTexture
+// 在同一同步作用域内既被写入又被采样。
+renderer.shadowMap.enabled = false;
+renderer.shadowMap.type = THREE.BasicShadowMap;
 const rendererCaps = (renderer as unknown as { capabilities?: { getMaxAnisotropy?: () => number } }).capabilities;
 const _maxAniso = rendererCaps?.getMaxAnisotropy?.();
 /* P3 各向异性单价可控：`?aniso=1..16` 覆盖，默认按硬件上限取 16。
@@ -80,36 +111,144 @@ function syncCameraFar() {
 syncCameraFar();
 window.__syncCamFar = syncCameraFar;
 
-// —— SMAA 惰性加载（首次渲染前或设置开启时触发）——
+// —— 惰性后处理：SMAA / GTAO / Bloom / SSR / ACES ——
 interface RenderPipelineLike { outputNode: unknown; render(): void; dispose?(): void; }
-interface PostProcessingState { ready: boolean; loading?: boolean; pp?: RenderPipelineLike; error?: string; }
-export const postProcessing: PostProcessingState = { ready: false };
-export function ensureSmaa() {
-  void loadOptionalWithRetry(postProcessing, smaaEnabled, async () => {
-    const [tsl, smaaMod] = await Promise.all([import('three/tsl'), import('three/addons/tsl/display/SMAANode.js')]);
+interface PostProcessingState {
+  ready: boolean; loading?: boolean; pp?: RenderPipelineLike; error?: string;
+  quality?: VisualQuality; features?: ReturnType<typeof visualFeatures>;
+}
+export const postProcessing: PostProcessingState = { ready: false, quality: visualQuality };
+let pipelineGeneration = 0;
+let pipelineRequestKey = '';
+let pipelineRetryScheduled = false;
+let activePipelineDisposers: Array<() => void> = [];
+
+function disposePipeline(pp: RenderPipelineLike | undefined, disposers: Array<() => void>): void {
+  pp?.dispose?.();
+  for (const dispose of disposers) dispose();
+}
+
+function disposePostProcessing(): void {
+  disposePipeline(postProcessing.pp, activePipelineDisposers);
+  activePipelineDisposers = [];
+  postProcessing.pp = undefined;
+  postProcessing.ready = false;
+}
+
+function schedulePostProcessingRetry(): void {
+  if (pipelineRetryScheduled) return;
+  pipelineRetryScheduled = true;
+  setTimeout(() => { pipelineRetryScheduled = false; ensurePostProcessing(); }, 30);
+}
+
+/** 切换画质或 SMAA 时重建可选管线；失败时保留直接渲染回退。 */
+export function ensurePostProcessing(): void {
+  const requestKey = `${visualQuality}:${smaaEnabled ? 1 : 0}`;
+  if (requestKey !== pipelineRequestKey) {
+    pipelineRequestKey = requestKey;
+    pipelineGeneration++;
+  }
+  const generation = pipelineGeneration;
+  const quality = visualQuality;
+  // 需要后处理时使用离屏 scenePass，避免默认深度附件参与最终合成；经典档关闭 SMAA 时仍走原始直接渲染路径。
+  if (postProcessing.loading) { schedulePostProcessingRetry(); return; }
+  void loadOptionalWithRetry(postProcessing, true, async () => {
+    const [tsl, smaaMod, gtaoMod, bloomMod, ssrMod] = await Promise.all([
+      import('three/tsl'),
+      import('three/addons/tsl/display/SMAANode.js'),
+      quality >= 1 ? import('three/addons/tsl/display/GTAONode.js') : Promise.resolve(null),
+      quality >= 1 ? import('three/addons/tsl/display/BloomNode.js') : Promise.resolve(null),
+      quality === 2 ? import('three/addons/tsl/display/SSRNode.js') : Promise.resolve(null),
+    ]);
     const RenderPipeline = (THREE as unknown as { RenderPipeline: new (renderer: unknown) => RenderPipelineLike }).RenderPipeline;
     const pp = new RenderPipeline(renderer);
-    const scenePass = tsl.pass(scene, camera);
-    pp.outputNode = smaaMod.smaa(scenePass.getTextureNode());
-    // 异步加载期间 SMAA 可能已被关闭（自适应判定 / 设置项）：失活则就地回收，不挂到状态上。
-    if (smaaEnabled) postProcessing.pp = pp; else pp.dispose?.();
+    const disposers: Array<() => void> = [];
+    try {
+    // 后处理链自己负责最终输出；离屏场景Pass禁用MSAA，保证深度是可采样的单采样纹理。
+    const scenePass = tsl.pass(scene, camera, { samples: 0 });
+    let color: Node<'vec4'> = scenePass.getTextureNode();
+    const depth = scenePass.getTextureNode('depth');
+    // 单独渲染视空间法线靶，避免 MRT 与 ShadowMaterial 的 WebGPU pipeline 输出布局冲突。
+    const normalPass = quality === 2 ? tsl.pass(scene, camera, { samples: 0 }) : null;
+    if (normalPass) {
+      const normalMaterial = new THREE.MeshNormalMaterial();
+      normalPass.overrideMaterial = normalMaterial;
+      disposers.push(() => normalMaterial.dispose());
+    }
+    const normal = normalPass?.getTextureNode() || null;
+    // 电影档：屏幕空间反射是当前 WebGPU/WebGL2 管线可落地的近似光追，不冒充硬件光追。
+    if (quality === 2 && ssrMod) {
+      const ssr = ssrMod.ssr(color, depth, normal as unknown as Parameters<typeof ssrMod.ssr>[2], {
+        camera, reflectNonMetals: true, binaryRefine: true,
+        roughnessNode: tsl.float(0.52), metalnessNode: tsl.float(0.12),
+      });
+      ssr.resolutionScale = 0.5;
+      ssr.maxDistance.value = 48;
+      ssr.thickness.value = 0.5;
+      ssr.quality.value = 0.35;
+      ssr.intensity.value = 0.45;
+      const reflection = ssr.getTextureNode();
+      color = color.add(tsl.vec4(reflection.rgb.mul(0.22), 0));
+    }
+    // GTAO 从深度重建法线，无需额外 MRT；均衡档半分辨率 8 采样，电影档 16 采样。
+    if (quality >= 1 && gtaoMod) {
+      // GTAONode 运行时明确支持 null 以从深度重建法线；@types/three 的函数签名漏了可空类型。
+      const ao = gtaoMod.ao(depth, null as unknown as Parameters<typeof gtaoMod.ao>[1], camera);
+      ao.resolutionScale = quality === 2 ? 0.65 : 0.5;
+      ao.radius.value = 1.4;
+      ao.thickness.value = 1.8;
+      ao.samples.value = quality === 2 ? 16 : 8;
+      ao.distanceExponent.value = 1.2;
+      const occlusion = tsl.mix(tsl.float(1), ao, quality === 2 ? 0.62 : 0.42);
+      color = color.mul(tsl.vec4(tsl.vec3(occlusion), 1));
+    }
+    if (quality >= 1 && bloomMod) {
+      const bloom = bloomMod.bloom(color, quality === 2 ? 0.2 : 0.12, 0.35, quality === 2 ? 0.95 : 1.05);
+      color = color.add(bloom);
+    }
+    pp.outputNode = smaaEnabled ? smaaMod.smaa(color) : color;
+    // 异步导入期间用户可能已切档：旧代管线立即回收，绝不覆盖新代。
+    if (generation !== pipelineGeneration) { disposePipeline(pp, disposers); return; }
+    const previous = postProcessing.pp;
+    const previousDisposers = activePipelineDisposers;
+    postProcessing.pp = pp;
+    activePipelineDisposers = disposers;
+    postProcessing.quality = quality;
+    postProcessing.features = visualFeatures(quality);
+    disposePipeline(previous, previousDisposers);
+    drsResetForQuality();
+    } catch (error) {
+      disposePipeline(pp, disposers);
+      throw error;
+    }
   }).then((result) => {
-    if (result === 'failed') {
-      // A post-process module is optional; keep the base renderer usable and
-      // allow a later settings change to retry the import.
-      smaaEnabled = false;
-      console.warn('[renderer] SMAA disabled after load failure:', postProcessing.error);
+    if (generation !== pipelineGeneration) {
+      postProcessing.ready = !!postProcessing.pp;
+      schedulePostProcessingRetry();
       return;
     }
-    // 在途加载完成但期间已被关闭：回收残留管线并复位 ready 标志，避免对象泄漏与状态不一致。
-    if (!smaaEnabled) {
-      postProcessing.pp?.dispose?.();
-      postProcessing.pp = undefined;
-      postProcessing.ready = false;
+    if (result === 'failed') {
+      console.warn('[renderer] post-processing disabled after load failure:', postProcessing.error);
+      return;
     }
+    if (!smaaEnabled && visualQuality === 0) disposePostProcessing();
   });
 }
-ensureSmaa();
+
+/** 设置页入口：同步 uniform / 色调映射 / 阴影开关，再重建可选后处理。 */
+export function setVisualQuality(quality: VisualQuality): void {
+  applyVisualQuality(quality);
+  renderer.toneMapping = quality >= 1 ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+  renderer.toneMappingExposure = quality === 2 ? 1.08 : 1.0;
+  renderer.shadowMap.enabled = false;
+  drsResetForQuality();
+  window.dispatchEvent(new CustomEvent('mc-visual-quality', { detail: quality }));
+  ensurePostProcessing();
+}
+
+/** 兼容旧调用名；现在启用的是完整画质管线而非仅 SMAA。 */
+export function ensureSmaa() { ensurePostProcessing(); }
+ensurePostProcessing();
 
 // 天空穹顶（TSL 渐变：每帧仅更新 uSkyTop / uSkyHor 两个 uniform，不再 CPU 逐顶点刷色）
 // 用 vec3 uniform 直传线性数值，与旧版顶点色路径的数值语义完全一致（不做颜色空间转换）

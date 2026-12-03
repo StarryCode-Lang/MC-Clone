@@ -11,7 +11,7 @@
  *      GHAST_FIREBALL、ILLUSIONER）。
  *   6. 源码级接线（契约不入 bundle）：entities AI/陷阱/刷怪、fx 火球爆炸反弹/末影螨/虫蚀蠹虫、
  *      explosion 全局钩子、extworldgen 结构刷怪笼、world/mesher 登记与注销、interaction 刷怪蛋配置/
- *      火球反打、creative 创造库、survival_hud 图标、commands /effect、WORLDGEN_VERSION 39 与
+ *      火球反打、creative 创造库、survival_hud 图标、commands /effect、WORLDGEN_VERSION 40 与
  *      parity 基线版本字段。
  *
  * 运行方式：纯 node + rolldown 自打包（REG bundle 走真实 blocks/blocktables/mobrules/mining/
@@ -180,8 +180,8 @@ check(src('blocks.ts').includes('for (const id of SPAWNER_IDS) BLOCKS[id]'), 'bl
 check(src('survival_hud.ts').includes('mining_fatigue'), 'survival_hud：挖掘疲劳图标');
 check(src('commands.ts').includes("'mining_fatigue'") && src('commands.ts').includes("'elder_guardian'"),
   'commands：/effect mining_fatigue + /summon 新敌对生物入口');
-check(M.WORLDGEN_VERSION === 39, 'WORLDGEN_VERSION = 39（结构刷怪笼可观察输出改变）');
+check(M.WORLDGEN_VERSION === 40, 'WORLDGEN_VERSION = 40（R97 八文明巨构升级）');
 const baseline = JSON.parse(readFileSync(path.join(root, 'tools/parity_baseline.json'), 'utf8'));
-check(baseline.worldgenVersion === 39, 'parity 基线 worldgenVersion 字段单独更新为 39（第12波末地 + 第15波紫水晶晶洞）');
+check(baseline.worldgenVersion === 40, 'parity 基线 worldgenVersion 字段同步为 40（R97 八文明巨构升级）');
 
 console.log(JSON.stringify({ checks, status: 'PASS', spawners: B.SPAWNER_IDS, eggs: eggs.map(e => e[0]) }));

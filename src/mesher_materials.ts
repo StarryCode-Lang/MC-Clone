@@ -3,10 +3,11 @@
  */
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
-import { attribute, cameraPosition, clamp, float, fract, mix, max, min, positionLocal, positionWorld, pow, sin, cos, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
+import { attribute, cameraPosition, cameraViewMatrix, clamp, float, fract, mix, max, min, normalFlat, normalize, positionLocal, positionWorld, pow, sin, cos, smoothstep, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
 import { atlasTex } from './atlas';
 import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
 import { uSunDir } from './render';
+import { uLightingQuality, visualQuality } from './lighting_quality';
 
 export const uDayUniform = uniform(new THREE.Color(1, 1, 1));
 const _lightArr = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0));
@@ -15,13 +16,13 @@ export const uTimeUniform = uniform(0);
 /** R7-A D198 夜视：生效时把地形最低亮度地板从 0.045 抬到 0.62（官方「light level 15」的近似）。 */
 export const uNightVision = uniform(0);
 
-const shadeA = attribute('shade');
-const skylA = attribute('skyl');
-const blocklA = attribute('blockl');
+const shadeA = attribute('shade') as unknown as ReturnType<typeof vec3>;
+const skylA = attribute('skyl') as unknown as ReturnType<typeof vec3>;
+const blocklA = attribute('blockl') as unknown as ReturnType<typeof vec3>;
 
 type LightNode = ReturnType<typeof vec3>;
 
-function terrainLight(skyv: LightNode, blockv: LightNode, dynLights: boolean) {
+function terrainTorch(blockv: LightNode, dynLights: boolean) {
   let torch = vec3(1.0, 0.84, 0.58).mul(blockv);
   if (dynLights) {
     for (let i = 0; i < 8; i++) {
@@ -33,11 +34,53 @@ function terrainLight(skyv: LightNode, blockv: LightNode, dynLights: boolean) {
       torch = torch.add(vec3(1.0, 0.62, 0.30).mul(a.mul(a)));
     }
   }
-  let light = max(skyv, torch);
-  // D198 夜视：地板按 uNightVision 在 0.045 → 0.62 之间抬升（不改变方块光/天空光本身）
-  light = max(light, mix(vec3(0.045), vec3(0.62), uNightVision));
-  light = min(light, vec3(1.22));
-  return light;
+  return torch;
+}
+
+/** 写实方向光 + 屏幕导数表面细节 + 高光；经典档在构图期直接返回原路径。 */
+function realisticLighting(uvMap: ReturnType<typeof terrainUV>, isWater: boolean, dynLights: boolean) {
+  const sky = skylA.mul(uDayUniform);
+  const torch = terrainTorch(blocklA, dynLights);
+  let base = max(sky, torch);
+  base = max(base, mix(vec3(0.045), vec3(0.62), uNightVision));
+  base = min(base, vec3(1.22));
+  // 经典档不创建方向光、细节采样或 ShadowNode，保持原有材质与帧率路径。
+  if (visualQuality === 0) return { light: base, spec: vec3(0.0) };
+
+  const amount = clamp(uLightingQuality.mul(0.45), 0.0, 0.9);
+  let n = normalFlat;
+  // 均衡档优先守帧：方向光/高光仍生效，但跳过 4 次图集高度采样；电影档才开屏幕导数凹凸。
+  if (!isWater && visualQuality === 2) {
+    const tx = float(1.0 / ATLAS_COLS), ty = float(1.0 / ATLAS_ROWS);
+    const hL = texture(atlasTex, uvMap.sub(vec2(tx, 0))).rgb.dot(vec3(0.299, 0.587, 0.114));
+    const hR = texture(atlasTex, uvMap.add(vec2(tx, 0))).rgb.dot(vec3(0.299, 0.587, 0.114));
+    const hD = texture(atlasTex, uvMap.sub(vec2(0, ty))).rgb.dot(vec3(0.299, 0.587, 0.114));
+    const hU = texture(atlasTex, uvMap.add(vec2(0, ty))).rgb.dot(vec3(0.299, 0.587, 0.114));
+    const dx = positionWorld.dFdx(), dy = positionWorld.dFdy();
+    const dhx = hR.sub(hL), dhy = hU.sub(hD);
+    // 将高度梯度投到屏幕切线；强度受控，避免像素贴图变成噪点。
+    const bump = dx.mul(dhy).sub(dy.mul(dhx)).mul(0.006);
+    n = normalize(n.add(bump));
+  }
+  const l = uSunDir.transformDirection(cameraViewMatrix).normalize();
+  const v = cameraPosition.sub(positionWorld).normalize().transformDirection(cameraViewMatrix);
+  const noL = max(n.dot(l), 0.0);
+  const dayGate = smoothstep(-0.08, 0.18, uSunDir.y);
+  // three r185 的 ShadowNode 与自定义 TSL 材质直接组合会生成错误节点类型；
+  // 电影档改用 GTAO 接触阴影 + 方向光高光，不在材质图里手插 ShadowNode。
+  const visibility = float(1.0);
+  const directSky = sky.mul(float(0.12).add(noL.mul(1.38))).mul(visibility);
+  const realistic = min(
+    max(max(directSky, torch), mix(vec3(0.045), vec3(0.62), uNightVision)),
+    vec3(1.25),
+  );
+  const light = mix(base, realistic, amount);
+  const h = normalize(l.add(v));
+  const fresnel = float(0.04).add(pow(float(1.0).sub(max(v.dot(h), 0.0)), 5.0).mul(0.96));
+  const exponent = mix(float(72.0), float(12.0), amount);
+  const specStrength = mix(float(0.025), float(0.16), amount);
+  const spec = vec3(1.0, 0.93, 0.8).mul(pow(max(n.dot(h), 0.0), exponent)).mul(fresnel).mul(specStrength).mul(dayGate).mul(visibility);
+  return { light, spec };
 }
 
 function terrainUV(isWater: boolean) {
@@ -50,35 +93,38 @@ function terrainUV(isWater: boolean) {
     cos(uTimeUniform.mul(1.1).add(positionWorld.z)).mul(0.0012)));
 }
 
+const terrainMaterialRebuilders: Array<() => void> = [];
+
 function makeTerrainMat(opacity: number, transparent: boolean, side: THREE.Side, isWater: boolean, opts: { dynLights: boolean; cellUV: boolean }) {
   const mat = new MeshBasicNodeMaterial();
   mat.transparent = transparent;
   mat.side = side;
   mat.depthWrite = !transparent;
   mat.fog = true;
-  const uv2 = opts.cellUV ? terrainUV(isWater) : uvAttr();
-  const texN = texture(atlasTex, uv2);
-  // @ts-expect-error @types/three loses the vec3 type of custom attributes; the mesh attributes are defined by mesher.ts.
-  let light = terrainLight(skylA.mul(uDayUniform), blocklA, opts.dynLights);
-  if (isWater) {
-    light = light.mul(float(1.0).add(
-      sin(uTimeUniform.mul(2.2).add(positionWorld.x.mul(2.5)).add(positionWorld.z.mul(1.9))).mul(0.06)));
-    // 太阳方向的水面高光：按反射向量与太阳夹角做窄瓣镜面项（只在水面像素上多算几 ALU，
-    // 不增加绘制批次；日落时随 uSunDir 自然转向，水面不再是纯色平板）。
-    const viewDir = cameraPosition.sub(positionWorld).normalize();
-    // 平面法线 +Y 的镜面反射：r = reflect(-viewDir, up) = (-vx, vy, -vz)，与太阳夹角窄瓣出亮斑
-    const reflectDir = vec3(viewDir.x.mul(-1.0), viewDir.y, viewDir.z.mul(-1.0)).normalize();
-    const glint = pow(max(reflectDir.dot(uSunDir), float(0.0)), float(26.0)).mul(0.55);
-    light = light.add(vec3(1.0, 0.96, 0.86).mul(glint));
-    const wave = sin(positionWorld.x.mul(1.8).add(uTimeUniform.mul(2.4))).mul(0.035)
-      .add(cos(positionWorld.z.mul(1.5).add(uTimeUniform.mul(1.8))).mul(0.035));
-    mat.positionNode = positionLocal.add(vec3(0.0, wave, 0.0));
-  }
-  // @ts-expect-error @types/three loses the custom shade attribute type in this valid TSL color expression.
-  mat.colorNode = texN.rgb.mul(shadeA).mul(light);
-  mat.opacityNode = texN.a.mul(opacity);
-  // @ts-expect-error Three accepts a numeric alpha-test node and converts it with nodeObject at runtime.
-  mat.alphaTestNode = 0.5;
+  const rebuild = () => {
+    const uv2 = opts.cellUV ? terrainUV(isWater) : uvAttr();
+    const texN = texture(atlasTex, uv2);
+    let { light, spec } = realisticLighting(uv2, isWater, opts.dynLights);
+    if (isWater) {
+      // 保留原有水面波动与太阳窄瓣高光，写实档再叠加菲涅耳/微表面项。
+      light = light.mul(float(1.0).add(
+        sin(uTimeUniform.mul(2.2).add(positionWorld.x.mul(2.5)).add(positionWorld.z.mul(1.9))).mul(0.06)));
+      const viewDir = cameraPosition.sub(positionWorld).normalize();
+      const reflectDir = vec3(viewDir.x.mul(-1.0), viewDir.y, viewDir.z.mul(-1.0)).normalize();
+      const glint = pow(max(reflectDir.dot(uSunDir), float(0.0)), float(26.0)).mul(0.55);
+      light = light.add(vec3(1.0, 0.96, 0.86).mul(glint));
+      const wave = sin(positionWorld.x.mul(1.8).add(uTimeUniform.mul(2.4))).mul(0.035)
+        .add(cos(positionWorld.z.mul(1.5).add(uTimeUniform.mul(1.8))).mul(0.035));
+      mat.positionNode = positionLocal.add(vec3(0.0, wave, 0.0));
+    }
+    mat.colorNode = texN.rgb.mul(shadeA).mul(light).add(spec);
+    mat.opacityNode = texN.a.mul(opacity);
+    // @ts-expect-error Three accepts a numeric alpha-test node and converts it with nodeObject at runtime.
+    mat.alphaTestNode = 0.5;
+    mat.needsUpdate = true;
+  };
+  terrainMaterialRebuilders.push(rebuild);
+  rebuild();
   return mat;
 }
 
@@ -105,10 +151,18 @@ for (const mat of [matHorizon, matWaterDirect]) {
  * 与地形共用图集、光照曲线与昼夜 uniform，几何需自带 shade/skyl/blockl/uv 属性。 */
 export const matFurniture = (() => {
   const mat = new MeshBasicNodeMaterial();
-  const texN = texture(atlasTex, uvAttr());
-  // @ts-expect-error @types/three loses the vec3 type of custom attributes; the mesh attributes are defined by the caller.
-  let light = terrainLight(skylA.mul(uDayUniform), blocklA, false);
-  // @ts-expect-error @types/three loses the custom shade attribute type in this valid TSL color expression.
-  mat.colorNode = texN.rgb.mul(shadeA).mul(light);
+  const rebuild = () => {
+    const texN = texture(atlasTex, uvAttr());
+    const { light, spec } = realisticLighting(uvAttr(), false, false);
+    mat.colorNode = texN.rgb.mul(shadeA).mul(light).add(spec);
+    mat.needsUpdate = true;
+  };
+  terrainMaterialRebuilders.push(rebuild);
+  rebuild();
   return mat;
 })();
+
+if (typeof window !== 'undefined') window.addEventListener('mc-visual-quality', () => {
+  // 电影档才创建 ShadowNode；切档必须替换节点图，不能只翻 needsUpdate。
+  for (const rebuild of terrainMaterialRebuilders) rebuild();
+});

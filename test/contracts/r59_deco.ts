@@ -85,6 +85,8 @@ export function endCitySites() { return []; }
 export function endObsidianPillars() { return []; }
 export const SPAWN = { x: 0, y: 64, z: 0 };
 export const StructureCenter = null;
+export const CIV_DISABLED = false;
+export const STRUCTURES = [];
 ` + WORLDGEN_NULL_FNS.map(n => `export function ${n}() { return null; }`).join('\n') + '\n',
   // main.ts 是应用入口（模块作用域 installDefaultDebugSurface() + 顶层 await initWasm/initCache/initSave
   // + animate 循环），只因 mesher.ts:24 `import { frameNo } from './main'` 被拉进契约图——

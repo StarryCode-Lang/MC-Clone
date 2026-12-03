@@ -1,0 +1,3549 @@
+{
+  "startedAt": "2026-12-03T05:54:43.172Z",
+  "source": {
+    "commitSha": "33a89a0165cf64e14b5100d6e9dbb31e2d0062e5",
+    "worktreeDirty": true,
+    "wasmSha": "66374205f98d8f7b07af4dfe18e6f1c3511ad7ccd17e70f453f4f8348fee1976"
+  },
+  "harness": "test/_browser_harness.mjs",
+  "browser": "local Chrome headless=new",
+  "performanceClaim": "功能回归；SwiftShader/软件渲染结果不代表硬件 GPU 性能",
+  "resolutions": [
+    {
+      "label": "1280x720",
+      "renderer": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "software": false,
+      "startedAt": "2026-12-03T05:54:45.673Z",
+      "boot": {
+        "pos": {
+          "x": 102.5,
+          "y": 41.02,
+          "z": -50.5
+        },
+        "vel": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "yaw": 1.5707963267948966,
+        "pitch": -0.12,
+        "creative": false,
+        "flying": false,
+        "fastFlight": false,
+        "dayTime": 6000,
+        "curBright": 1,
+        "locked": false,
+        "nativeLocked": false,
+        "active": "BODY",
+        "mapOpen": false,
+        "mapCenter": {
+          "x": 0,
+          "z": 0
+        },
+        "mapBase": false,
+        "miniCoords": "X 102.5 Y 41.0 Z -50.5",
+        "miniTarget": "云海礁 · 688 格 北",
+        "miniMapVisible": true,
+        "landmarks": [
+          {
+            "text": "云海礁688 格 北",
+            "aria": "云海礁, 688 格, 北",
+            "active": false
+          },
+          {
+            "text": "泰坦锻炉709 格 东南",
+            "aria": "泰坦锻炉, 709 格, 东南",
+            "active": false
+          },
+          {
+            "text": "泰坦锻炉810 格 南",
+            "aria": "泰坦锻炉, 810 格, 南",
+            "active": false
+          },
+          {
+            "text": "云海礁848 格 东北",
+            "aria": "云海礁, 848 格, 东北",
+            "active": false
+          },
+          {
+            "text": "虚空圣咏968 格 东",
+            "aria": "虚空圣咏, 968 格, 东",
+            "active": false
+          },
+          {
+            "text": "棱镜档案1.01k 格 东南",
+            "aria": "棱镜档案, 1.01k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "棱镜档案1.19k 格 东北",
+            "aria": "棱镜档案, 1.19k 格, 东北",
+            "active": false
+          },
+          {
+            "text": "菌丝王朝1.32k 格 东南",
+            "aria": "菌丝王朝, 1.32k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "极光圣环1.38k 格 西南",
+            "aria": "极光圣环, 1.38k 格, 西南",
+            "active": false
+          },
+          {
+            "text": "极光圣环1.40k 格 东南",
+            "aria": "极光圣环, 1.40k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "朱庇特云宫1.41k 格 西南",
+            "aria": "朱庇特云宫, 1.41k 格, 西南",
+            "active": false
+          },
+          {
+            "text": "菌丝王朝1.56k 格 东",
+            "aria": "菌丝王朝, 1.56k 格, 东",
+            "active": false
+          },
+          {
+            "text": "炽天使座1.65k 格 西北",
+            "aria": "炽天使座, 1.65k 格, 西北",
+            "active": false
+          },
+          {
+            "text": "朱庇特云宫1.80k 格 西南",
+            "aria": "朱庇特云宫, 1.80k 格, 西南",
+            "active": false
+          },
+          {
+            "text": "虚空圣咏2.37k 格 东",
+            "aria": "虚空圣咏, 2.37k 格, 东",
+            "active": false
+          },
+          {
+            "text": "炽天使座2.64k 格 南",
+            "aria": "炽天使座, 2.64k 格, 南",
+            "active": false
+          }
+        ],
+        "sites": [
+          {
+            "id": "cloudreef:0:-4",
+            "kind": "cloudreef",
+            "zh": "云海礁",
+            "en": "Cloud Reef",
+            "x": 128,
+            "z": -738,
+            "distance": 687.9727465532338,
+            "bearing": 2.124178803561506
+          },
+          {
+            "id": "titan:1:0",
+            "kind": "titan",
+            "zh": "泰坦锻炉",
+            "en": "Titan Forge",
+            "x": 730,
+            "z": 280,
+            "distance": 709.2154115640749,
+            "bearing": 117.77547253343914
+          },
+          {
+            "id": "titan:-1:1",
+            "kind": "titan",
+            "zh": "泰坦锻炉",
+            "en": "Titan Forge",
+            "x": -180,
+            "z": 709,
+            "distance": 810.3372754600396,
+            "bearing": 200.40294788466537
+          },
+          {
+            "id": "cloudreef:2:-4",
+            "kind": "cloudreef",
+            "zh": "云海礁",
+            "en": "Cloud Reef",
+            "x": 560,
+            "z": -764,
+            "distance": 847.578020007598,
+            "bearing": 32.66820894457561
+          },
+          {
+            "id": "voidchoir:2:-1",
+            "kind": "voidchoir",
+            "zh": "虚空圣咏",
+            "en": "Void Choir",
+            "x": 1065,
+            "z": -157,
+            "distance": 968.3741528975253,
+            "bearing": 83.68594385702733
+          },
+          {
+            "id": "prism:1:1",
+            "kind": "prism",
+            "zh": "棱镜档案",
+            "en": "Prism Archive",
+            "x": 738,
+            "z": 738,
+            "distance": 1012.7154091846336,
+            "bearing": 141.13255123021315
+          },
+          {
+            "id": "prism:2:-2",
+            "kind": "prism",
+            "zh": "棱镜档案",
+            "en": "Prism Archive",
+            "x": 1107,
+            "z": -686,
+            "distance": 1188.6464991745866,
+            "bearing": 57.68038349181984
+          },
+          {
+            "id": "mycelia:2:1",
+            "kind": "mycelia",
+            "zh": "菌丝王朝",
+            "en": "Mycelia",
+            "x": 1161,
+            "z": 736,
+            "distance": 1318.7131985386359,
+            "bearing": 126.61355212105667
+          },
+          {
+            "id": "aurelian:-2:2",
+            "kind": "aurelian",
+            "zh": "极光圣环",
+            "en": "Aurelian Ring",
+            "x": -702,
+            "z": 1066,
+            "distance": 1376.151336154567,
+            "bearing": 215.77483585605916
+          },
+          {
+            "id": "aurelian:1:2",
+            "kind": "aurelian",
+            "zh": "极光圣环",
+            "en": "Aurelian Ring",
+            "x": 722,
+            "z": 1201,
+            "distance": 1396.4356411951107,
+            "bearing": 153.664314209027
+          },
+          {
+            "id": "jovian:-3:1",
+            "kind": "jovian",
+            "zh": "朱庇特云宫",
+            "en": "Jovian Palace",
+            "x": -1059,
+            "z": 741,
+            "distance": 1405.5442006568132,
+            "bearing": 235.72766684702003
+          },
+          {
+            "id": "mycelia:3:-2",
+            "kind": "mycelia",
+            "zh": "菌丝王朝",
+            "en": "Mycelia",
+            "x": 1557,
+            "z": -621,
+            "distance": 1562.3829556161959,
+            "bearing": 68.58334868580346
+          },
+          {
+            "id": "seraph:-3:-3",
+            "kind": "seraph",
+            "zh": "炽天使座",
+            "en": "Seraph Throne",
+            "x": -1137,
+            "z": -1137,
+            "distance": 1648.284714483514,
+            "bearing": 311.2366105722554
+          },
+          {
+            "id": "jovian:-2:3",
+            "kind": "jovian",
+            "zh": "朱庇特云宫",
+            "en": "Jovian Palace",
+            "x": -670,
+            "z": 1573,
+            "distance": 1797.9178234835986,
+            "bearing": 205.44621873685796
+          },
+          {
+            "id": "voidchoir:5:0",
+            "kind": "voidchoir",
+            "zh": "虚空圣咏",
+            "en": "Void Choir",
+            "x": 2449,
+            "z": 293,
+            "distance": 2371.508907847491,
+            "bearing": 98.3282740972636
+          },
+          {
+            "id": "seraph:-2:5",
+            "kind": "seraph",
+            "zh": "炽天使座",
+            "en": "Seraph Throne",
+            "x": -670,
+            "z": 2473,
+            "distance": 2639.0923629157055,
+            "bearing": 197.02052561151984
+          }
+        ],
+        "skyTop": [
+          0.086857252613641,
+          0.11089468202819058,
+          0.3849382528262267
+        ],
+        "skyHor": [
+          0.6076633151624649,
+          0.6017422675847218,
+          0.6638624371325487
+        ],
+        "sunDir": [
+          5.452107381372714e-17,
+          0.9678225067882721,
+          0.25163385176495073
+        ],
+        "sunVisible": true,
+        "moonVisible": false,
+        "cloudColor": [
+          1,
+          1,
+          1
+        ],
+        "cloudOpacity": 0.612,
+        "cloudVisible": true,
+        "waterColor": [
+          1,
+          1,
+          1
+        ],
+        "waterTime": 2.8595999999046327,
+        "visualQuality": 2,
+        "lightingUniform": 2,
+        "shadowUniform": null,
+        "sunCastShadow": false,
+        "rendererShadowMap": false,
+        "post": {
+          "ready": true,
+          "loading": false,
+          "quality": 2,
+          "features": {
+            "directionalLighting": true,
+            "surfaceDetail": true,
+            "ambientOcclusion": true,
+            "bloom": true,
+            "screenSpaceReflections": true,
+            "directionalShadows": false,
+            "toneMapping": true
+          },
+          "hasPipeline": true
+        },
+        "drs": {
+          "scale": 1,
+          "budgetMs": 11.11111111111111,
+          "displayMs": 16.7,
+          "p50": 0,
+          "p90": 0,
+          "p99": 0,
+          "clipRatio": 0,
+          "ceiling": 1,
+          "enabled": true
+        },
+        "renderReady": true,
+        "drawCalls": 0,
+        "triangles": 0,
+        "geometries": 15,
+        "textures": 30,
+        "backend": "webgpu",
+        "viewport": [
+          1280,
+          720
+        ],
+        "canvas": [
+          1280,
+          720
+        ],
+        "frame": null,
+        "touch": null
+      },
+      "flightEntry": {
+        "pos": {
+          "x": 102.5,
+          "y": 41,
+          "z": -50.5
+        },
+        "vel": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "yaw": 1.5707963267948966,
+        "pitch": -0.12,
+        "creative": true,
+        "flying": true,
+        "fastFlight": true,
+        "dayTime": 6006.666666666661,
+        "curBright": 1,
+        "locked": true,
+        "nativeLocked": false,
+        "active": "game",
+        "mapOpen": false,
+        "mapCenter": {
+          "x": 0,
+          "z": 0
+        },
+        "mapBase": false,
+        "miniCoords": "X 102.5 Y 41.0 Z -50.5",
+        "miniTarget": "云海礁 · 688 格 北",
+        "miniMapVisible": true,
+        "landmarks": [
+          {
+            "text": "云海礁688 格 北",
+            "aria": "云海礁, 688 格, 北",
+            "active": false
+          },
+          {
+            "text": "泰坦锻炉709 格 东南",
+            "aria": "泰坦锻炉, 709 格, 东南",
+            "active": false
+          },
+          {
+            "text": "泰坦锻炉810 格 南",
+            "aria": "泰坦锻炉, 810 格, 南",
+            "active": false
+          },
+          {
+            "text": "云海礁848 格 东北",
+            "aria": "云海礁, 848 格, 东北",
+            "active": false
+          },
+          {
+            "text": "虚空圣咏968 格 东",
+            "aria": "虚空圣咏, 968 格, 东",
+            "active": false
+          },
+          {
+            "text": "棱镜档案1.01k 格 东南",
+            "aria": "棱镜档案, 1.01k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "棱镜档案1.19k 格 东北",
+            "aria": "棱镜档案, 1.19k 格, 东北",
+            "active": false
+          },
+          {
+            "text": "菌丝王朝1.32k 格 东南",
+            "aria": "菌丝王朝, 1.32k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "极光圣环1.38k 格 西南",
+            "aria": "极光圣环, 1.38k 格, 西南",
+            "active": false
+          },
+          {
+            "text": "极光圣环1.40k 格 东南",
+            "aria": "极光圣环, 1.40k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "朱庇特云宫1.41k 格 西南",
+            "aria": "朱庇特云宫, 1.41k 格, 西南",
+            "active": false
+          },
+          {
+            "text": "菌丝王朝1.56k 格 东",
+            "aria": "菌丝王朝, 1.56k 格, 东",
+            "active": false
+          },
+          {
+            "text": "炽天使座1.65k 格 西北",
+            "aria": "炽天使座, 1.65k 格, 西北",
+            "active": false
+          },
+          {
+            "text": "朱庇特云宫1.80k 格 西南",
+            "aria": "朱庇特云宫, 1.80k 格, 西南",
+            "active": false
+          },
+          {
+            "text": "虚空圣咏2.37k 格 东",
+            "aria": "虚空圣咏, 2.37k 格, 东",
+            "active": false
+          },
+          {
+            "text": "炽天使座2.64k 格 南",
+            "aria": "炽天使座, 2.64k 格, 南",
+            "active": false
+          }
+        ],
+        "sites": [
+          {
+            "id": "cloudreef:0:-4",
+            "kind": "cloudreef",
+            "zh": "云海礁",
+            "en": "Cloud Reef",
+            "x": 128,
+            "z": -738,
+            "distance": 687.9727465532338,
+            "bearing": 2.124178803561506
+          },
+          {
+            "id": "titan:1:0",
+            "kind": "titan",
+            "zh": "泰坦锻炉",
+            "en": "Titan Forge",
+            "x": 730,
+            "z": 280,
+            "distance": 709.2154115640749,
+            "bearing": 117.77547253343914
+          },
+          {
+            "id": "titan:-1:1",
+            "kind": "titan",
+            "zh": "泰坦锻炉",
+            "en": "Titan Forge",
+            "x": -180,
+            "z": 709,
+            "distance": 810.3372754600396,
+            "bearing": 200.40294788466537
+          },
+          {
+            "id": "cloudreef:2:-4",
+            "kind": "cloudreef",
+            "zh": "云海礁",
+            "en": "Cloud Reef",
+            "x": 560,
+            "z": -764,
+            "distance": 847.578020007598,
+            "bearing": 32.66820894457561
+          },
+          {
+            "id": "voidchoir:2:-1",
+            "kind": "voidchoir",
+            "zh": "虚空圣咏",
+            "en": "Void Choir",
+            "x": 1065,
+            "z": -157,
+            "distance": 968.3741528975253,
+            "bearing": 83.68594385702733
+          },
+          {
+            "id": "prism:1:1",
+            "kind": "prism",
+            "zh": "棱镜档案",
+            "en": "Prism Archive",
+            "x": 738,
+            "z": 738,
+            "distance": 1012.7154091846336,
+            "bearing": 141.13255123021315
+          },
+          {
+            "id": "prism:2:-2",
+            "kind": "prism",
+            "zh": "棱镜档案",
+            "en": "Prism Archive",
+            "x": 1107,
+            "z": -686,
+            "distance": 1188.6464991745866,
+            "bearing": 57.68038349181984
+          },
+          {
+            "id": "mycelia:2:1",
+            "kind": "mycelia",
+            "zh": "菌丝王朝",
+            "en": "Mycelia",
+            "x": 1161,
+            "z": 736,
+            "distance": 1318.7131985386359,
+            "bearing": 126.61355212105667
+          },
+          {
+            "id": "aurelian:-2:2",
+            "kind": "aurelian",
+            "zh": "极光圣环",
+            "en": "Aurelian Ring",
+            "x": -702,
+            "z": 1066,
+            "distance": 1376.151336154567,
+            "bearing": 215.77483585605916
+          },
+          {
+            "id": "aurelian:1:2",
+            "kind": "aurelian",
+            "zh": "极光圣环",
+            "en": "Aurelian Ring",
+            "x": 722,
+            "z": 1201,
+            "distance": 1396.4356411951107,
+            "bearing": 153.664314209027
+          },
+          {
+            "id": "jovian:-3:1",
+            "kind": "jovian",
+            "zh": "朱庇特云宫",
+            "en": "Jovian Palace",
+            "x": -1059,
+            "z": 741,
+            "distance": 1405.5442006568132,
+            "bearing": 235.72766684702003
+          },
+          {
+            "id": "mycelia:3:-2",
+            "kind": "mycelia",
+            "zh": "菌丝王朝",
+            "en": "Mycelia",
+            "x": 1557,
+            "z": -621,
+            "distance": 1562.3829556161959,
+            "bearing": 68.58334868580346
+          },
+          {
+            "id": "seraph:-3:-3",
+            "kind": "seraph",
+            "zh": "炽天使座",
+            "en": "Seraph Throne",
+            "x": -1137,
+            "z": -1137,
+            "distance": 1648.284714483514,
+            "bearing": 311.2366105722554
+          },
+          {
+            "id": "jovian:-2:3",
+            "kind": "jovian",
+            "zh": "朱庇特云宫",
+            "en": "Jovian Palace",
+            "x": -670,
+            "z": 1573,
+            "distance": 1797.9178234835986,
+            "bearing": 205.44621873685796
+          },
+          {
+            "id": "voidchoir:5:0",
+            "kind": "voidchoir",
+            "zh": "虚空圣咏",
+            "en": "Void Choir",
+            "x": 2449,
+            "z": 293,
+            "distance": 2371.508907847491,
+            "bearing": 98.3282740972636
+          },
+          {
+            "id": "seraph:-2:5",
+            "kind": "seraph",
+            "zh": "炽天使座",
+            "en": "Seraph Throne",
+            "x": -670,
+            "z": 2473,
+            "distance": 2639.0923629157055,
+            "bearing": 197.02052561151984
+          }
+        ],
+        "skyTop": [
+          0.086857252613641,
+          0.11089468202819058,
+          0.3849382528262267
+        ],
+        "skyHor": [
+          0.6076633151624649,
+          0.6017422675847218,
+          0.6638624371325487
+        ],
+        "sunDir": [
+          -0.0015540349688505787,
+          0.96782124479186,
+          0.25163390690614357
+        ],
+        "sunVisible": true,
+        "moonVisible": false,
+        "cloudColor": [
+          1,
+          1,
+          1
+        ],
+        "cloudOpacity": 0.6059610592970651,
+        "cloudVisible": true,
+        "waterColor": [
+          1,
+          1,
+          1
+        ],
+        "waterTime": 5.148699999809265,
+        "visualQuality": 2,
+        "lightingUniform": 2,
+        "shadowUniform": null,
+        "sunCastShadow": false,
+        "rendererShadowMap": false,
+        "post": {
+          "ready": true,
+          "loading": false,
+          "quality": 2,
+          "features": {
+            "directionalLighting": true,
+            "surfaceDetail": true,
+            "ambientOcclusion": true,
+            "bloom": true,
+            "screenSpaceReflections": true,
+            "directionalShadows": false,
+            "toneMapping": true
+          },
+          "hasPipeline": true
+        },
+        "drs": {
+          "scale": 1,
+          "budgetMs": 11.11111111111111,
+          "displayMs": 16.7,
+          "p50": 0,
+          "p90": 0,
+          "p99": 0,
+          "clipRatio": 0,
+          "ceiling": 1,
+          "enabled": true
+        },
+        "renderReady": true,
+        "drawCalls": 0,
+        "triangles": 0,
+        "geometries": 33,
+        "textures": 30,
+        "backend": "webgpu",
+        "viewport": [
+          1280,
+          720
+        ],
+        "canvas": [
+          1280,
+          720
+        ],
+        "frame": {
+          "frames": 30,
+          "physics": 0.07,
+          "camera": 0.03,
+          "sky": 0.22,
+          "interaction": 0.12,
+          "streaming": 9.03,
+          "fx": 0.25,
+          "hud": 0.79,
+          "steve": 0.02,
+          "sim": 0.48,
+          "debug": 0.08,
+          "render": 12.82,
+          "peak": {
+            "camera": 0.3,
+            "sky": 0.9,
+            "streaming": 33.3,
+            "hud": 21.2,
+            "steve": 0.2,
+            "sim": 12.4,
+            "debug": 1.5,
+            "render": 154,
+            "physics": 1.4,
+            "interaction": 2.7,
+            "fx": 5.7
+          }
+        },
+        "touch": null
+      },
+      "qualityTransitions": [
+        {
+          "requested": 0,
+          "quality": 0,
+          "post": {
+            "ready": true,
+            "loading": false,
+            "quality": 0,
+            "features": {
+              "directionalLighting": false,
+              "surfaceDetail": false,
+              "ambientOcclusion": false,
+              "bloom": false,
+              "screenSpaceReflections": false,
+              "directionalShadows": false,
+              "toneMapping": false
+            },
+            "hasPipeline": true
+          },
+          "memory": {
+            "geometries": 114,
+            "textures": 37
+          }
+        },
+        {
+          "requested": 1,
+          "quality": 1,
+          "post": {
+            "ready": true,
+            "loading": false,
+            "quality": 1,
+            "features": {
+              "directionalLighting": true,
+              "surfaceDetail": true,
+              "ambientOcclusion": true,
+              "bloom": true,
+              "screenSpaceReflections": false,
+              "directionalShadows": false,
+              "toneMapping": true
+            },
+            "hasPipeline": true
+          },
+          "memory": {
+            "geometries": 114,
+            "textures": 59
+          }
+        },
+        {
+          "requested": 2,
+          "quality": 2,
+          "post": {
+            "ready": true,
+            "loading": false,
+            "quality": 2,
+            "features": {
+              "directionalLighting": true,
+              "surfaceDetail": true,
+              "ambientOcclusion": true,
+              "bloom": true,
+              "screenSpaceReflections": true,
+              "directionalShadows": false,
+              "toneMapping": true
+            },
+            "hasPipeline": true
+          },
+          "memory": {
+            "geometries": 114,
+            "textures": 85
+          }
+        },
+        {
+          "requested": 0,
+          "quality": 0,
+          "post": {
+            "ready": false,
+            "loading": false,
+            "quality": 0,
+            "features": {
+              "directionalLighting": false,
+              "surfaceDetail": false,
+              "ambientOcclusion": false,
+              "bloom": false,
+              "screenSpaceReflections": false,
+              "directionalShadows": false,
+              "toneMapping": false
+            },
+            "hasPipeline": false
+          },
+          "memory": {
+            "geometries": 114,
+            "textures": 94
+          }
+        },
+        {
+          "requested": 2,
+          "quality": 2,
+          "post": {
+            "ready": true,
+            "loading": false,
+            "quality": 2,
+            "features": {
+              "directionalLighting": true,
+              "surfaceDetail": true,
+              "ambientOcclusion": true,
+              "bloom": true,
+              "screenSpaceReflections": true,
+              "directionalShadows": false,
+              "toneMapping": true
+            },
+            "hasPipeline": true
+          },
+          "memory": {
+            "geometries": 134,
+            "textures": 113
+          }
+        }
+      ],
+      "drs": {
+        "snapshot": {
+          "scale": 0.92,
+          "budgetMs": 11.203026514560754,
+          "displayMs": 10.903026514560754,
+          "p50": 11.099999904633506,
+          "p90": 11.299999952317563,
+          "p99": 11.900000095366181,
+          "clipRatio": 0.008333333333333333,
+          "ceiling": 0.7899990000000001,
+          "enabled": true
+        },
+        "live": {
+          "scale": 0.92,
+          "budgetMs": 11.203026514560754,
+          "displayMs": 10.903026514560754,
+          "p50": 11.099999904633506,
+          "p90": 11.299999952317563,
+          "p99": 11.900000095366181,
+          "clipRatio": 0,
+          "ceiling": 1,
+          "enabled": true
+        },
+        "canvas": [
+          1177,
+          662
+        ]
+      },
+      "finishedAt": "2026-12-03T05:55:16.956Z"
+    },
+    {
+      "label": "2560x1440",
+      "renderer": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "software": false,
+      "startedAt": "2026-12-03T05:55:16.956Z",
+      "boot": {
+        "pos": {
+          "x": 102.5,
+          "y": 41.02,
+          "z": -50.5
+        },
+        "vel": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "yaw": 1.5707963267948966,
+        "pitch": -0.12,
+        "creative": false,
+        "flying": false,
+        "fastFlight": false,
+        "dayTime": 6000,
+        "curBright": 1,
+        "locked": false,
+        "nativeLocked": false,
+        "active": "BODY",
+        "mapOpen": false,
+        "mapCenter": {
+          "x": 0,
+          "z": 0
+        },
+        "mapBase": false,
+        "miniCoords": "X 102.5 Y 41.0 Z -50.5",
+        "miniTarget": "云海礁 · 688 格 北",
+        "miniMapVisible": true,
+        "landmarks": [
+          {
+            "text": "云海礁688 格 北",
+            "aria": "云海礁, 688 格, 北",
+            "active": false
+          },
+          {
+            "text": "泰坦锻炉709 格 东南",
+            "aria": "泰坦锻炉, 709 格, 东南",
+            "active": false
+          },
+          {
+            "text": "泰坦锻炉810 格 南",
+            "aria": "泰坦锻炉, 810 格, 南",
+            "active": false
+          },
+          {
+            "text": "云海礁848 格 东北",
+            "aria": "云海礁, 848 格, 东北",
+            "active": false
+          },
+          {
+            "text": "虚空圣咏968 格 东",
+            "aria": "虚空圣咏, 968 格, 东",
+            "active": false
+          },
+          {
+            "text": "棱镜档案1.01k 格 东南",
+            "aria": "棱镜档案, 1.01k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "棱镜档案1.19k 格 东北",
+            "aria": "棱镜档案, 1.19k 格, 东北",
+            "active": false
+          },
+          {
+            "text": "菌丝王朝1.32k 格 东南",
+            "aria": "菌丝王朝, 1.32k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "极光圣环1.38k 格 西南",
+            "aria": "极光圣环, 1.38k 格, 西南",
+            "active": false
+          },
+          {
+            "text": "极光圣环1.40k 格 东南",
+            "aria": "极光圣环, 1.40k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "朱庇特云宫1.41k 格 西南",
+            "aria": "朱庇特云宫, 1.41k 格, 西南",
+            "active": false
+          },
+          {
+            "text": "菌丝王朝1.56k 格 东",
+            "aria": "菌丝王朝, 1.56k 格, 东",
+            "active": false
+          },
+          {
+            "text": "炽天使座1.65k 格 西北",
+            "aria": "炽天使座, 1.65k 格, 西北",
+            "active": false
+          },
+          {
+            "text": "朱庇特云宫1.80k 格 西南",
+            "aria": "朱庇特云宫, 1.80k 格, 西南",
+            "active": false
+          },
+          {
+            "text": "虚空圣咏2.37k 格 东",
+            "aria": "虚空圣咏, 2.37k 格, 东",
+            "active": false
+          },
+          {
+            "text": "炽天使座2.64k 格 南",
+            "aria": "炽天使座, 2.64k 格, 南",
+            "active": false
+          }
+        ],
+        "sites": [
+          {
+            "id": "cloudreef:0:-4",
+            "kind": "cloudreef",
+            "zh": "云海礁",
+            "en": "Cloud Reef",
+            "x": 128,
+            "z": -738,
+            "distance": 687.9727465532338,
+            "bearing": 2.124178803561506
+          },
+          {
+            "id": "titan:1:0",
+            "kind": "titan",
+            "zh": "泰坦锻炉",
+            "en": "Titan Forge",
+            "x": 730,
+            "z": 280,
+            "distance": 709.2154115640749,
+            "bearing": 117.77547253343914
+          },
+          {
+            "id": "titan:-1:1",
+            "kind": "titan",
+            "zh": "泰坦锻炉",
+            "en": "Titan Forge",
+            "x": -180,
+            "z": 709,
+            "distance": 810.3372754600396,
+            "bearing": 200.40294788466537
+          },
+          {
+            "id": "cloudreef:2:-4",
+            "kind": "cloudreef",
+            "zh": "云海礁",
+            "en": "Cloud Reef",
+            "x": 560,
+            "z": -764,
+            "distance": 847.578020007598,
+            "bearing": 32.66820894457561
+          },
+          {
+            "id": "voidchoir:2:-1",
+            "kind": "voidchoir",
+            "zh": "虚空圣咏",
+            "en": "Void Choir",
+            "x": 1065,
+            "z": -157,
+            "distance": 968.3741528975253,
+            "bearing": 83.68594385702733
+          },
+          {
+            "id": "prism:1:1",
+            "kind": "prism",
+            "zh": "棱镜档案",
+            "en": "Prism Archive",
+            "x": 738,
+            "z": 738,
+            "distance": 1012.7154091846336,
+            "bearing": 141.13255123021315
+          },
+          {
+            "id": "prism:2:-2",
+            "kind": "prism",
+            "zh": "棱镜档案",
+            "en": "Prism Archive",
+            "x": 1107,
+            "z": -686,
+            "distance": 1188.6464991745866,
+            "bearing": 57.68038349181984
+          },
+          {
+            "id": "mycelia:2:1",
+            "kind": "mycelia",
+            "zh": "菌丝王朝",
+            "en": "Mycelia",
+            "x": 1161,
+            "z": 736,
+            "distance": 1318.7131985386359,
+            "bearing": 126.61355212105667
+          },
+          {
+            "id": "aurelian:-2:2",
+            "kind": "aurelian",
+            "zh": "极光圣环",
+            "en": "Aurelian Ring",
+            "x": -702,
+            "z": 1066,
+            "distance": 1376.151336154567,
+            "bearing": 215.77483585605916
+          },
+          {
+            "id": "aurelian:1:2",
+            "kind": "aurelian",
+            "zh": "极光圣环",
+            "en": "Aurelian Ring",
+            "x": 722,
+            "z": 1201,
+            "distance": 1396.4356411951107,
+            "bearing": 153.664314209027
+          },
+          {
+            "id": "jovian:-3:1",
+            "kind": "jovian",
+            "zh": "朱庇特云宫",
+            "en": "Jovian Palace",
+            "x": -1059,
+            "z": 741,
+            "distance": 1405.5442006568132,
+            "bearing": 235.72766684702003
+          },
+          {
+            "id": "mycelia:3:-2",
+            "kind": "mycelia",
+            "zh": "菌丝王朝",
+            "en": "Mycelia",
+            "x": 1557,
+            "z": -621,
+            "distance": 1562.3829556161959,
+            "bearing": 68.58334868580346
+          },
+          {
+            "id": "seraph:-3:-3",
+            "kind": "seraph",
+            "zh": "炽天使座",
+            "en": "Seraph Throne",
+            "x": -1137,
+            "z": -1137,
+            "distance": 1648.284714483514,
+            "bearing": 311.2366105722554
+          },
+          {
+            "id": "jovian:-2:3",
+            "kind": "jovian",
+            "zh": "朱庇特云宫",
+            "en": "Jovian Palace",
+            "x": -670,
+            "z": 1573,
+            "distance": 1797.9178234835986,
+            "bearing": 205.44621873685796
+          },
+          {
+            "id": "voidchoir:5:0",
+            "kind": "voidchoir",
+            "zh": "虚空圣咏",
+            "en": "Void Choir",
+            "x": 2449,
+            "z": 293,
+            "distance": 2371.508907847491,
+            "bearing": 98.3282740972636
+          },
+          {
+            "id": "seraph:-2:5",
+            "kind": "seraph",
+            "zh": "炽天使座",
+            "en": "Seraph Throne",
+            "x": -670,
+            "z": 2473,
+            "distance": 2639.0923629157055,
+            "bearing": 197.02052561151984
+          }
+        ],
+        "skyTop": [
+          0.086857252613641,
+          0.11089468202819058,
+          0.3849382528262267
+        ],
+        "skyHor": [
+          0.6076633151624649,
+          0.6017422675847218,
+          0.6638624371325487
+        ],
+        "sunDir": [
+          5.452107381372714e-17,
+          0.9678225067882721,
+          0.25163385176495073
+        ],
+        "sunVisible": true,
+        "moonVisible": false,
+        "cloudColor": [
+          1,
+          1,
+          1
+        ],
+        "cloudOpacity": 0.612,
+        "cloudVisible": true,
+        "waterColor": [
+          1,
+          1,
+          1
+        ],
+        "waterTime": 3.7570999999046326,
+        "visualQuality": 2,
+        "lightingUniform": 2,
+        "shadowUniform": null,
+        "sunCastShadow": false,
+        "rendererShadowMap": false,
+        "post": {
+          "ready": true,
+          "loading": false,
+          "quality": 2,
+          "features": {
+            "directionalLighting": true,
+            "surfaceDetail": true,
+            "ambientOcclusion": true,
+            "bloom": true,
+            "screenSpaceReflections": true,
+            "directionalShadows": false,
+            "toneMapping": true
+          },
+          "hasPipeline": true
+        },
+        "drs": {
+          "scale": 1,
+          "budgetMs": 11.11111111111111,
+          "displayMs": 16.7,
+          "p50": 0,
+          "p90": 0,
+          "p99": 0,
+          "clipRatio": 0,
+          "ceiling": 1,
+          "enabled": true
+        },
+        "renderReady": true,
+        "drawCalls": 0,
+        "triangles": 0,
+        "geometries": 29,
+        "textures": 30,
+        "backend": "webgpu",
+        "viewport": [
+          2560,
+          1440
+        ],
+        "canvas": [
+          2560,
+          1440
+        ],
+        "frame": {
+          "frames": 30,
+          "physics": 0,
+          "camera": 0.02,
+          "sky": 0.12,
+          "interaction": 0,
+          "streaming": 9.99,
+          "fx": 0,
+          "hud": 0.32,
+          "steve": 0.01,
+          "sim": 0,
+          "debug": 0.04,
+          "render": 13.94,
+          "peak": {
+            "camera": 0.2,
+            "sky": 0.2,
+            "streaming": 52.2,
+            "hud": 6.8,
+            "steve": 0.1,
+            "debug": 0.5,
+            "render": 171.2,
+            "sim": 0.1,
+            "physics": 0.1
+          }
+        },
+        "touch": null
+      },
+      "flightEntry": {
+        "pos": {
+          "x": 102.5,
+          "y": 41.78666666666667,
+          "z": -50.5
+        },
+        "vel": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "yaw": 1.5707963267948966,
+        "pitch": -0.12,
+        "creative": true,
+        "flying": true,
+        "fastFlight": true,
+        "dayTime": 6006.999999999994,
+        "curBright": 1,
+        "locked": true,
+        "nativeLocked": false,
+        "active": "game",
+        "mapOpen": false,
+        "mapCenter": {
+          "x": 0,
+          "z": 0
+        },
+        "mapBase": false,
+        "miniCoords": "X 102.5 Y 41.8 Z -50.5",
+        "miniTarget": "云海礁 · 688 格 北",
+        "miniMapVisible": true,
+        "landmarks": [
+          {
+            "text": "云海礁688 格 北",
+            "aria": "云海礁, 688 格, 北",
+            "active": false
+          },
+          {
+            "text": "泰坦锻炉709 格 东南",
+            "aria": "泰坦锻炉, 709 格, 东南",
+            "active": false
+          },
+          {
+            "text": "泰坦锻炉810 格 南",
+            "aria": "泰坦锻炉, 810 格, 南",
+            "active": false
+          },
+          {
+            "text": "云海礁848 格 东北",
+            "aria": "云海礁, 848 格, 东北",
+            "active": false
+          },
+          {
+            "text": "虚空圣咏968 格 东",
+            "aria": "虚空圣咏, 968 格, 东",
+            "active": false
+          },
+          {
+            "text": "棱镜档案1.01k 格 东南",
+            "aria": "棱镜档案, 1.01k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "棱镜档案1.19k 格 东北",
+            "aria": "棱镜档案, 1.19k 格, 东北",
+            "active": false
+          },
+          {
+            "text": "菌丝王朝1.32k 格 东南",
+            "aria": "菌丝王朝, 1.32k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "极光圣环1.38k 格 西南",
+            "aria": "极光圣环, 1.38k 格, 西南",
+            "active": false
+          },
+          {
+            "text": "极光圣环1.40k 格 东南",
+            "aria": "极光圣环, 1.40k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "朱庇特云宫1.41k 格 西南",
+            "aria": "朱庇特云宫, 1.41k 格, 西南",
+            "active": false
+          },
+          {
+            "text": "菌丝王朝1.56k 格 东",
+            "aria": "菌丝王朝, 1.56k 格, 东",
+            "active": false
+          },
+          {
+            "text": "炽天使座1.65k 格 西北",
+            "aria": "炽天使座, 1.65k 格, 西北",
+            "active": false
+          },
+          {
+            "text": "朱庇特云宫1.80k 格 西南",
+            "aria": "朱庇特云宫, 1.80k 格, 西南",
+            "active": false
+          },
+          {
+            "text": "虚空圣咏2.37k 格 东",
+            "aria": "虚空圣咏, 2.37k 格, 东",
+            "active": false
+          },
+          {
+            "text": "炽天使座2.64k 格 南",
+            "aria": "炽天使座, 2.64k 格, 南",
+            "active": false
+          }
+        ],
+        "sites": [
+          {
+            "id": "cloudreef:0:-4",
+            "kind": "cloudreef",
+            "zh": "云海礁",
+            "en": "Cloud Reef",
+            "x": 128,
+            "z": -738,
+            "distance": 687.9727465532338,
+            "bearing": 2.124178803561506
+          },
+          {
+            "id": "titan:1:0",
+            "kind": "titan",
+            "zh": "泰坦锻炉",
+            "en": "Titan Forge",
+            "x": 730,
+            "z": 280,
+            "distance": 709.2154115640749,
+            "bearing": 117.77547253343914
+          },
+          {
+            "id": "titan:-1:1",
+            "kind": "titan",
+            "zh": "泰坦锻炉",
+            "en": "Titan Forge",
+            "x": -180,
+            "z": 709,
+            "distance": 810.3372754600396,
+            "bearing": 200.40294788466537
+          },
+          {
+            "id": "cloudreef:2:-4",
+            "kind": "cloudreef",
+            "zh": "云海礁",
+            "en": "Cloud Reef",
+            "x": 560,
+            "z": -764,
+            "distance": 847.578020007598,
+            "bearing": 32.66820894457561
+          },
+          {
+            "id": "voidchoir:2:-1",
+            "kind": "voidchoir",
+            "zh": "虚空圣咏",
+            "en": "Void Choir",
+            "x": 1065,
+            "z": -157,
+            "distance": 968.3741528975253,
+            "bearing": 83.68594385702733
+          },
+          {
+            "id": "prism:1:1",
+            "kind": "prism",
+            "zh": "棱镜档案",
+            "en": "Prism Archive",
+            "x": 738,
+            "z": 738,
+            "distance": 1012.7154091846336,
+            "bearing": 141.13255123021315
+          },
+          {
+            "id": "prism:2:-2",
+            "kind": "prism",
+            "zh": "棱镜档案",
+            "en": "Prism Archive",
+            "x": 1107,
+            "z": -686,
+            "distance": 1188.6464991745866,
+            "bearing": 57.68038349181984
+          },
+          {
+            "id": "mycelia:2:1",
+            "kind": "mycelia",
+            "zh": "菌丝王朝",
+            "en": "Mycelia",
+            "x": 1161,
+            "z": 736,
+            "distance": 1318.7131985386359,
+            "bearing": 126.61355212105667
+          },
+          {
+            "id": "aurelian:-2:2",
+            "kind": "aurelian",
+            "zh": "极光圣环",
+            "en": "Aurelian Ring",
+            "x": -702,
+            "z": 1066,
+            "distance": 1376.151336154567,
+            "bearing": 215.77483585605916
+          },
+          {
+            "id": "aurelian:1:2",
+            "kind": "aurelian",
+            "zh": "极光圣环",
+            "en": "Aurelian Ring",
+            "x": 722,
+            "z": 1201,
+            "distance": 1396.4356411951107,
+            "bearing": 153.664314209027
+          },
+          {
+            "id": "jovian:-3:1",
+            "kind": "jovian",
+            "zh": "朱庇特云宫",
+            "en": "Jovian Palace",
+            "x": -1059,
+            "z": 741,
+            "distance": 1405.5442006568132,
+            "bearing": 235.72766684702003
+          },
+          {
+            "id": "mycelia:3:-2",
+            "kind": "mycelia",
+            "zh": "菌丝王朝",
+            "en": "Mycelia",
+            "x": 1557,
+            "z": -621,
+            "distance": 1562.3829556161959,
+            "bearing": 68.58334868580346
+          },
+          {
+            "id": "seraph:-3:-3",
+            "kind": "seraph",
+            "zh": "炽天使座",
+            "en": "Seraph Throne",
+            "x": -1137,
+            "z": -1137,
+            "distance": 1648.284714483514,
+            "bearing": 311.2366105722554
+          },
+          {
+            "id": "jovian:-2:3",
+            "kind": "jovian",
+            "zh": "朱庇特云宫",
+            "en": "Jovian Palace",
+            "x": -670,
+            "z": 1573,
+            "distance": 1797.9178234835986,
+            "bearing": 205.44621873685796
+          },
+          {
+            "id": "voidchoir:5:0",
+            "kind": "voidchoir",
+            "zh": "虚空圣咏",
+            "en": "Void Choir",
+            "x": 2449,
+            "z": 293,
+            "distance": 2371.508907847491,
+            "bearing": 98.3282740972636
+          },
+          {
+            "id": "seraph:-2:5",
+            "kind": "seraph",
+            "zh": "炽天使座",
+            "en": "Seraph Throne",
+            "x": -670,
+            "z": 2473,
+            "distance": 2639.0923629157055,
+            "bearing": 197.02052561151984
+          }
+        ],
+        "skyTop": [
+          0.086857252613641,
+          0.11089468202819058,
+          0.3849382528262267
+        ],
+        "skyHor": [
+          0.6076633151624649,
+          0.6017422675847218,
+          0.6638624371325487
+        ],
+        "sunDir": [
+          -0.001631736669029879,
+          0.9678211154372172,
+          0.25163391255811157
+        ],
+        "sunVisible": true,
+        "moonVisible": false,
+        "cloudColor": [
+          1,
+          1,
+          1
+        ],
+        "cloudOpacity": 0.6047736628373216,
+        "cloudVisible": true,
+        "waterColor": [
+          1,
+          1,
+          1
+        ],
+        "waterTime": 5.364700000047684,
+        "visualQuality": 2,
+        "lightingUniform": 2,
+        "shadowUniform": null,
+        "sunCastShadow": false,
+        "rendererShadowMap": false,
+        "post": {
+          "ready": true,
+          "loading": false,
+          "quality": 2,
+          "features": {
+            "directionalLighting": true,
+            "surfaceDetail": true,
+            "ambientOcclusion": true,
+            "bloom": true,
+            "screenSpaceReflections": true,
+            "directionalShadows": false,
+            "toneMapping": true
+          },
+          "hasPipeline": true
+        },
+        "drs": {
+          "scale": 1,
+          "budgetMs": 11.11111111111111,
+          "displayMs": 16.7,
+          "p50": 0,
+          "p90": 0,
+          "p99": 0,
+          "clipRatio": 0,
+          "ceiling": 1,
+          "enabled": true
+        },
+        "renderReady": true,
+        "drawCalls": 0,
+        "triangles": 0,
+        "geometries": 34,
+        "textures": 30,
+        "backend": "webgpu",
+        "viewport": [
+          2560,
+          1440
+        ],
+        "canvas": [
+          2560,
+          1440
+        ],
+        "frame": {
+          "frames": 30,
+          "physics": 0,
+          "camera": 0.01,
+          "sky": 0.08,
+          "interaction": 0,
+          "streaming": 3.74,
+          "fx": 0,
+          "hud": 0.12,
+          "steve": 0.01,
+          "sim": 0,
+          "debug": 0.03,
+          "render": 3.02,
+          "peak": {
+            "camera": 0.1,
+            "sky": 0.2,
+            "streaming": 14.9,
+            "hud": 0.6,
+            "steve": 0.1,
+            "debug": 0.2,
+            "render": 5.2,
+            "sim": 0,
+            "physics": 0.1
+          }
+        },
+        "touch": null
+      },
+      "qualityTransitions": [
+        {
+          "requested": 0,
+          "quality": 0,
+          "post": {
+            "ready": true,
+            "loading": false,
+            "quality": 0,
+            "features": {
+              "directionalLighting": false,
+              "surfaceDetail": false,
+              "ambientOcclusion": false,
+              "bloom": false,
+              "screenSpaceReflections": false,
+              "directionalShadows": false,
+              "toneMapping": false
+            },
+            "hasPipeline": true
+          },
+          "memory": {
+            "geometries": 160,
+            "textures": 37
+          }
+        },
+        {
+          "requested": 1,
+          "quality": 1,
+          "post": {
+            "ready": true,
+            "loading": false,
+            "quality": 1,
+            "features": {
+              "directionalLighting": true,
+              "surfaceDetail": true,
+              "ambientOcclusion": true,
+              "bloom": true,
+              "screenSpaceReflections": false,
+              "directionalShadows": false,
+              "toneMapping": true
+            },
+            "hasPipeline": true
+          },
+          "memory": {
+            "geometries": 160,
+            "textures": 59
+          }
+        },
+        {
+          "requested": 2,
+          "quality": 2,
+          "post": {
+            "ready": true,
+            "loading": false,
+            "quality": 2,
+            "features": {
+              "directionalLighting": true,
+              "surfaceDetail": true,
+              "ambientOcclusion": true,
+              "bloom": true,
+              "screenSpaceReflections": true,
+              "directionalShadows": false,
+              "toneMapping": true
+            },
+            "hasPipeline": true
+          },
+          "memory": {
+            "geometries": 160,
+            "textures": 85
+          }
+        },
+        {
+          "requested": 0,
+          "quality": 0,
+          "post": {
+            "ready": false,
+            "loading": false,
+            "quality": 0,
+            "features": {
+              "directionalLighting": false,
+              "surfaceDetail": false,
+              "ambientOcclusion": false,
+              "bloom": false,
+              "screenSpaceReflections": false,
+              "directionalShadows": false,
+              "toneMapping": false
+            },
+            "hasPipeline": false
+          },
+          "memory": {
+            "geometries": 160,
+            "textures": 94
+          }
+        },
+        {
+          "requested": 2,
+          "quality": 2,
+          "post": {
+            "ready": true,
+            "loading": false,
+            "quality": 2,
+            "features": {
+              "directionalLighting": true,
+              "surfaceDetail": true,
+              "ambientOcclusion": true,
+              "bloom": true,
+              "screenSpaceReflections": true,
+              "directionalShadows": false,
+              "toneMapping": true
+            },
+            "hasPipeline": true
+          },
+          "memory": {
+            "geometries": 160,
+            "textures": 113
+          }
+        }
+      ],
+      "drs": {
+        "snapshot": {
+          "scale": 0.92,
+          "budgetMs": 11.11111111111111,
+          "displayMs": 9.221211546866076,
+          "p50": 15.799999952314181,
+          "p90": 27.20000004768508,
+          "p99": 42.39999985694709,
+          "clipRatio": 0.5416666666666666,
+          "ceiling": 1,
+          "enabled": true
+        },
+        "live": {
+          "scale": 0.92,
+          "budgetMs": 11.11111111111111,
+          "displayMs": 9.221211546866076,
+          "p50": 15.799999952314181,
+          "p90": 27.20000004768508,
+          "p99": 42.39999985694709,
+          "clipRatio": 0,
+          "ceiling": 1,
+          "enabled": true
+        },
+        "canvas": [
+          2355,
+          1324
+        ]
+      },
+      "finishedAt": "2026-12-03T05:55:53.489Z"
+    }
+  ],
+  "touch": {
+    "renderer": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "software": false,
+    "note": "真实 CDP touch 序列，非 PointerEvent 手工桩"
+  },
+  "checks": [
+    {
+      "resolution": "1280x720",
+      "name": "两种分辨率画布/视口正确",
+      "status": "PASS",
+      "evidence": {
+        "viewport": [
+          1280,
+          720
+        ],
+        "canvas": [
+          1280,
+          720
+        ],
+        "drs": {
+          "scale": 1,
+          "budgetMs": 11.11111111111111,
+          "displayMs": 16.7,
+          "p50": 0,
+          "p90": 0,
+          "p99": 0,
+          "clipRatio": 0,
+          "ceiling": 1,
+          "enabled": true
+        }
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "截图非黑屏/非纯色 01-world-entry",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-01-world-entry.png",
+        "bytes": 420143,
+        "min": 0,
+        "max": 255,
+        "mean": 55.16925925925912,
+        "variance": 1349.0912895748243,
+        "quantizedColors": 70
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "创造模式双击空格飞行 + X 极速飞行",
+      "status": "PASS",
+      "evidence": {
+        "creative": true,
+        "flying": true,
+        "fastFlight": true
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "极速飞行 W 位移",
+      "status": "PASS",
+      "evidence": {
+        "from": {
+          "x": 102.5,
+          "y": 41,
+          "z": -50.5
+        },
+        "to": {
+          "x": 93.301,
+          "y": 41,
+          "z": -50.5
+        },
+        "meters": 9.198999999999998
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "截图非黑屏/非纯色 02-fast-flight",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-02-fast-flight.png",
+        "bytes": 78842,
+        "min": 1.6666666666666667,
+        "max": 177.66666666666666,
+        "mean": 9.102314814814719,
+        "variance": 361.29777241941554,
+        "quantizedColors": 46
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "高速飞行后区块流送与远景 LOD 仍存在",
+      "status": "PASS",
+      "evidence": {
+        "chunks": 349,
+        "meshed": 149,
+        "farData": 112,
+        "stream": {
+          "workers": 4,
+          "workerInflight": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "queues": {
+            "gen": 0,
+            "mesh": 0,
+            "light": 0
+          },
+          "maps": {
+            "meshVer": 149,
+            "inflightGen": 0,
+            "meshQueued": 0,
+            "retiredGen": 0,
+            "cver": [
+              28,
+              0,
+              41,
+              201
+            ],
+            "requests": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "pending": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "stats": {
+            "gen": 237,
+            "mesh": 150,
+            "dropped": 3,
+            "stale": 3,
+            "transferBytes": 12039168,
+            "transferBuffers": 662,
+            "transferBytesByType": {
+              "gen": 0,
+              "light": 2249216,
+              "mesh": 9789952
+            },
+            "transferBuffersByType": {
+              "gen": 0,
+              "light": 93,
+              "mesh": 569
+            },
+            "replyBytesByType": {
+              "gen": 63406080,
+              "light": 4622164,
+              "mesh": 12060544
+            },
+            "replyBuffersByType": {
+              "gen": 1200,
+              "light": 380,
+              "mesh": 1800
+            },
+            "staleDataSlotsByType": {
+              "gen": 0,
+              "light": 88,
+              "mesh": 182
+            },
+            "staleLightSlotsByType": {
+              "gen": 0,
+              "light": 5,
+              "mesh": 387
+            },
+            "fullPayloadByType": {
+              "gen": 0,
+              "light": 1,
+              "mesh": 4
+            },
+            "affinityHeld": {
+              "gen": 0,
+              "light": 254,
+              "mesh": 1168
+            },
+            "affinityPicks": {
+              "gen": 0,
+              "light": 38,
+              "mesh": 150
+            },
+            "affinityFull": {
+              "gen": 0,
+              "light": 1,
+              "mesh": 57
+            },
+            "meshRedundant": 58,
+            "relightFallback": 0,
+            "meshFail": 0,
+            "meshEmpty": 0,
+            "meshRetry": 0,
+            "lightRetry": 0,
+            "dispatches": {
+              "gen": 240,
+              "mesh": 150,
+              "light": 38
+            }
+          },
+          "terrainMeshes": {
+            "pooled": 0,
+            "reuses": 0,
+            "creates": 194
+          }
+        },
+        "farPerf": {
+          "rebuilds": 1,
+          "verts": 37452
+        },
+        "farProbe": {
+          "traverse": 3.299999952316284,
+          "sort": 0.6999998092651367,
+          "build": 0
+        }
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "截图非黑屏/非纯色 03-streaming",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-03-streaming.png",
+        "bytes": 74404,
+        "min": 1.6666666666666667,
+        "max": 177.66666666666666,
+        "mean": 9.03768518518509,
+        "variance": 360.301018098428,
+        "quantizedColors": 45
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "鼠标镜头转向",
+      "status": "PASS",
+      "evidence": {
+        "yaw0": 1.5707963267948966,
+        "yaw1": 1.4299963267948965
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "截图非黑屏/非纯色 04-map-open",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-04-map-open.png",
+        "bytes": 163220,
+        "min": 5.666666666666667,
+        "max": 235.66666666666666,
+        "mean": 24.586296296295927,
+        "variance": 399.68094801101904,
+        "quantizedColors": 47
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "地图打开 WASD 不穿透",
+      "status": "PASS",
+      "evidence": {
+        "before": {
+          "x": 93.301,
+          "y": 41,
+          "z": -50.5
+        },
+        "after": {
+          "x": 93.301,
+          "y": 41,
+          "z": -50.5
+        }
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "地图打开鼠标不穿透",
+      "status": "PASS",
+      "evidence": {
+        "before": [
+          1.4299963267948965,
+          -0.4456
+        ],
+        "after": [
+          1.4299963267948965,
+          -0.4456
+        ]
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "地图打开指针锁定释放",
+      "status": "PASS",
+      "evidence": {
+        "locked": false,
+        "nativeLocked": false
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "G 关闭地图后逻辑锁定/焦点恢复",
+      "status": "PASS",
+      "evidence": {
+        "locked": true,
+        "nativeLocked": false,
+        "focus": "game",
+        "overlay": "none"
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "八类文明地标名称/距离/方位",
+      "status": "PASS",
+      "evidence": {
+        "kinds": [
+          "cloudreef",
+          "titan",
+          "voidchoir",
+          "prism",
+          "mycelia",
+          "aurelian",
+          "jovian",
+          "seraph"
+        ],
+        "rows": [
+          {
+            "text": "云海礁688 格 北",
+            "aria": "云海礁, 688 格, 北",
+            "active": false
+          },
+          {
+            "text": "泰坦锻炉717 格 东南",
+            "aria": "泰坦锻炉, 717 格, 东南",
+            "active": false
+          },
+          {
+            "text": "泰坦锻炉807 格 南",
+            "aria": "泰坦锻炉, 807 格, 南",
+            "active": false
+          },
+          {
+            "text": "云海礁853 格 东北",
+            "aria": "云海礁, 853 格, 东北",
+            "active": false
+          },
+          {
+            "text": "虚空圣咏978 格 东",
+            "aria": "虚空圣咏, 978 格, 东",
+            "active": false
+          },
+          {
+            "text": "棱镜档案1.02k 格 东南",
+            "aria": "棱镜档案, 1.02k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "棱镜档案1.20k 格 东北",
+            "aria": "棱镜档案, 1.20k 格, 东北",
+            "active": false
+          },
+          {
+            "text": "菌丝王朝1.33k 格 东南",
+            "aria": "菌丝王朝, 1.33k 格, 东南",
+            "active": false
+          }
+        ]
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "小地图与精确 XYZ 可见",
+      "status": "PASS",
+      "evidence": {
+        "coords": "X 93.3 Y 41.0 Z -50.5",
+        "target": "云海礁 · 688 格 北"
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "点击地标锁定导航线/范围",
+      "status": "PASS",
+      "evidence": {
+        "button": "云海礁688 格 北",
+        "center": {
+          "x": 128,
+          "z": -736
+        },
+        "target": "云海礁 · 688 格 北"
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "截图非黑屏/非纯色 05-navigation-locked",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-05-navigation-locked.png",
+        "bytes": 160717,
+        "min": 5.666666666666667,
+        "max": 235.66666666666666,
+        "mean": 24.47435185185144,
+        "variance": 418.07347797501507,
+        "quantizedColors": 51
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "地图多级缩放",
+      "status": "PASS",
+      "evidence": {
+        "zoom1": "缩放：8192 格",
+        "zoom2": "缩放：32768 格"
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "回到玩家清除锁定地图中心",
+      "status": "PASS",
+      "evidence": {
+        "center": {
+          "x": 128,
+          "z": 0
+        },
+        "player": {
+          "x": 93.301,
+          "y": 41,
+          "z": -50.5
+        }
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "截图非黑屏/非纯色 06-map-follow-zoom",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-06-map-follow-zoom.png",
+        "bytes": 159851,
+        "min": 5.666666666666667,
+        "max": 235.66666666666666,
+        "mean": 24.56611111111072,
+        "variance": 423.6900120370848,
+        "quantizedColors": 52
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "截图非黑屏/非纯色 07-day-quality2",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-07-day-quality2.png",
+        "bytes": 202871,
+        "min": 1.6666666666666667,
+        "max": 178.66666666666666,
+        "mean": 17.229629629629674,
+        "variance": 994.2419615912147,
+        "quantizedColors": 65
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "截图非黑屏/非纯色 08-night-quality2",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-08-night-quality2.png",
+        "bytes": 94212,
+        "min": 0,
+        "max": 177.66666666666666,
+        "mean": 4.9193518518518315,
+        "variance": 235.9994526663411,
+        "quantizedColors": 26
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "昼夜天空/太阳/月亮/云同步",
+      "status": "PASS",
+      "evidence": {
+        "day": {
+          "sky": [
+            0.086857252613641,
+            0.11089468202819058,
+            0.3849382528262267
+          ],
+          "sun": true,
+          "moon": false,
+          "dir": [
+            -0.003341171690420797,
+            0.9678166732082767,
+            0.2516341066544809
+          ],
+          "cloud": [
+            1,
+            1,
+            1
+          ],
+          "bright": 1
+        },
+        "night": {
+          "sky": [
+            0.06796035172654002,
+            0.03199167183816635,
+            0.015439420683475069
+          ],
+          "sun": false,
+          "moon": true,
+          "dir": [
+            0.004273588071396794,
+            -0.9678129629357202,
+            0.25163426876834294
+          ],
+          "cloud": [
+            0.35,
+            0.35,
+            0.35
+          ],
+          "bright": 0.22
+        }
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "昼夜水/方块光照 uniform 同步",
+      "status": "PASS",
+      "evidence": {
+        "dayBright": 1,
+        "nightBright": 0.22,
+        "waterColor": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "截图非黑屏/非纯色 09-quality-0-1",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-09-quality-0-1.png",
+        "bytes": 105400,
+        "min": 8.666666666666666,
+        "max": 179,
+        "mean": 25.309351851851883,
+        "variance": 216.47482612311114,
+        "quantizedColors": 42
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "画质 0 切档材质/后处理/阴影一致",
+      "status": "PASS",
+      "evidence": {
+        "quality": 0,
+        "uniforms": [
+          0,
+          null
+        ],
+        "post": {
+          "ready": true,
+          "loading": false,
+          "quality": 0,
+          "features": {
+            "directionalLighting": false,
+            "surfaceDetail": false,
+            "ambientOcclusion": false,
+            "bloom": false,
+            "screenSpaceReflections": false,
+            "directionalShadows": false,
+            "toneMapping": false
+          },
+          "hasPipeline": true
+        },
+        "renderReady": true
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "截图非黑屏/非纯色 09-quality-1-2",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-09-quality-1-2.png",
+        "bytes": 111805,
+        "min": 0.6666666666666666,
+        "max": 178,
+        "mean": 7.316111111111139,
+        "variance": 242.1351354938261,
+        "quantizedColors": 31
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "画质 1 切档材质/后处理/阴影一致",
+      "status": "PASS",
+      "evidence": {
+        "quality": 1,
+        "uniforms": [
+          1,
+          null
+        ],
+        "post": {
+          "ready": true,
+          "loading": false,
+          "quality": 1,
+          "features": {
+            "directionalLighting": true,
+            "surfaceDetail": true,
+            "ambientOcclusion": true,
+            "bloom": true,
+            "screenSpaceReflections": false,
+            "directionalShadows": false,
+            "toneMapping": true
+          },
+          "hasPipeline": true
+        },
+        "renderReady": true
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "截图非黑屏/非纯色 09-quality-2-3",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-09-quality-2-3.png",
+        "bytes": 96381,
+        "min": 0.3333333333333333,
+        "max": 178,
+        "mean": 4.945925925925894,
+        "variance": 236.05645871057985,
+        "quantizedColors": 26
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "画质 2 切档材质/后处理/阴影一致",
+      "status": "PASS",
+      "evidence": {
+        "quality": 2,
+        "uniforms": [
+          2,
+          null
+        ],
+        "post": {
+          "ready": true,
+          "loading": false,
+          "quality": 2,
+          "features": {
+            "directionalLighting": true,
+            "surfaceDetail": true,
+            "ambientOcclusion": true,
+            "bloom": true,
+            "screenSpaceReflections": true,
+            "directionalShadows": false,
+            "toneMapping": true
+          },
+          "hasPipeline": true
+        },
+        "renderReady": true
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "截图非黑屏/非纯色 09-quality-0-4",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-09-quality-0-4.png",
+        "bytes": 115004,
+        "min": 8.666666666666666,
+        "max": 239.33333333333334,
+        "mean": 25.892870370370414,
+        "variance": 326.3542948473935,
+        "quantizedColors": 49
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "画质 0 切档材质/后处理/阴影一致",
+      "status": "PASS",
+      "evidence": {
+        "quality": 0,
+        "uniforms": [
+          0,
+          null
+        ],
+        "post": {
+          "ready": false,
+          "loading": false,
+          "quality": 0,
+          "features": {
+            "directionalLighting": false,
+            "surfaceDetail": false,
+            "ambientOcclusion": false,
+            "bloom": false,
+            "screenSpaceReflections": false,
+            "directionalShadows": false,
+            "toneMapping": false
+          },
+          "hasPipeline": false
+        },
+        "renderReady": true
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "截图非黑屏/非纯色 09-quality-2-5",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-09-quality-2-5.png",
+        "bytes": 103605,
+        "min": 0.3333333333333333,
+        "max": 249,
+        "mean": 5.710740740740669,
+        "variance": 381.73163772289786,
+        "quantizedColors": 35
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "画质 2 切档材质/后处理/阴影一致",
+      "status": "PASS",
+      "evidence": {
+        "quality": 2,
+        "uniforms": [
+          2,
+          null
+        ],
+        "post": {
+          "ready": true,
+          "loading": false,
+          "quality": 2,
+          "features": {
+            "directionalLighting": true,
+            "surfaceDetail": true,
+            "ambientOcclusion": true,
+            "bloom": true,
+            "screenSpaceReflections": true,
+            "directionalShadows": false,
+            "toneMapping": true
+          },
+          "hasPipeline": true
+        },
+        "renderReady": true
+      }
+    },
+    {
+      "resolution": "1280x720",
+      "name": "DRS 切档后仍可调低并回写",
+      "status": "PASS",
+      "evidence": {
+        "before": 1,
+        "after": {
+          "snapshot": {
+            "scale": 0.92,
+            "budgetMs": 11.203026514560754,
+            "displayMs": 10.903026514560754,
+            "p50": 11.099999904633506,
+            "p90": 11.299999952317563,
+            "p99": 11.900000095366181,
+            "clipRatio": 0.008333333333333333,
+            "ceiling": 0.7899990000000001,
+            "enabled": true
+          },
+          "live": {
+            "scale": 0.92,
+            "budgetMs": 11.203026514560754,
+            "displayMs": 10.903026514560754,
+            "p50": 11.099999904633506,
+            "p90": 11.299999952317563,
+            "p99": 11.900000095366181,
+            "clipRatio": 0,
+            "ceiling": 1,
+            "enabled": true
+          },
+          "canvas": [
+            1177,
+            662
+          ]
+        }
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "两种分辨率画布/视口正确",
+      "status": "PASS",
+      "evidence": {
+        "viewport": [
+          2560,
+          1440
+        ],
+        "canvas": [
+          2560,
+          1440
+        ],
+        "drs": {
+          "scale": 1,
+          "budgetMs": 11.11111111111111,
+          "displayMs": 16.7,
+          "p50": 0,
+          "p90": 0,
+          "p99": 0,
+          "clipRatio": 0,
+          "ceiling": 1,
+          "enabled": true
+        }
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "截图非黑屏/非纯色 01-world-entry",
+      "status": "PASS",
+      "evidence": {
+        "file": "2560x1440-01-world-entry.png",
+        "bytes": 1598249,
+        "min": 5,
+        "max": 255,
+        "mean": 38.74185185185201,
+        "variance": 772.6949644718534,
+        "quantizedColors": 50
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "创造模式双击空格飞行 + X 极速飞行",
+      "status": "PASS",
+      "evidence": {
+        "creative": true,
+        "flying": true,
+        "fastFlight": true
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "极速飞行 W 位移",
+      "status": "PASS",
+      "evidence": {
+        "from": {
+          "x": 102.5,
+          "y": 41.78666666666667,
+          "z": -50.5
+        },
+        "to": {
+          "x": 93.301,
+          "y": 41.78666666666667,
+          "z": -50.5
+        },
+        "meters": 9.198999999999998
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "截图非黑屏/非纯色 02-fast-flight",
+      "status": "PASS",
+      "evidence": {
+        "file": "2560x1440-02-fast-flight.png",
+        "bytes": 169801,
+        "min": 2.3333333333333335,
+        "max": 123.66666666666667,
+        "mean": 6.080092592592601,
+        "variance": 185.35083826303395,
+        "quantizedColors": 28
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "高速飞行后区块流送与远景 LOD 仍存在",
+      "status": "PASS",
+      "evidence": {
+        "chunks": 205,
+        "meshed": 135,
+        "farData": 18,
+        "stream": {
+          "workers": 4,
+          "workerInflight": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "queues": {
+            "gen": 1,
+            "mesh": 0,
+            "light": 0
+          },
+          "maps": {
+            "meshVer": 136,
+            "inflightGen": 0,
+            "meshQueued": 0,
+            "retiredGen": 0,
+            "cver": [
+              0,
+              78,
+              0,
+              165
+            ],
+            "requests": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "pending": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "stats": {
+            "gen": 56,
+            "mesh": 139,
+            "dropped": 0,
+            "stale": 0,
+            "transferBytes": 10662656,
+            "transferBuffers": 583,
+            "transferBytesByType": {
+              "gen": 0,
+              "light": 1996032,
+              "mesh": 8666624
+            },
+            "transferBuffersByType": {
+              "gen": 0,
+              "light": 82,
+              "mesh": 501
+            },
+            "replyBytesByType": {
+              "gen": 14794752,
+              "light": 4246492,
+              "mesh": 11367328
+            },
+            "replyBuffersByType": {
+              "gen": 280,
+              "light": 350,
+              "mesh": 1680
+            },
+            "staleDataSlotsByType": {
+              "gen": 0,
+              "light": 77,
+              "mesh": 166
+            },
+            "staleLightSlotsByType": {
+              "gen": 0,
+              "light": 5,
+              "mesh": 335
+            },
+            "fullPayloadByType": {
+              "gen": 0,
+              "light": 1,
+              "mesh": 1
+            },
+            "affinityHeld": {
+              "gen": 0,
+              "light": 238,
+              "mesh": 1094
+            },
+            "affinityPicks": {
+              "gen": 0,
+              "light": 35,
+              "mesh": 140
+            },
+            "affinityFull": {
+              "gen": 0,
+              "light": 0,
+              "mesh": 46
+            },
+            "meshRedundant": 6,
+            "relightFallback": 0,
+            "meshFail": 0,
+            "meshEmpty": 0,
+            "meshRetry": 0,
+            "lightRetry": 0,
+            "dispatches": {
+              "gen": 56,
+              "mesh": 140,
+              "light": 35
+            }
+          },
+          "terrainMeshes": {
+            "pooled": 0,
+            "reuses": 0,
+            "creates": 178
+          }
+        },
+        "farPerf": {
+          "rebuilds": 0,
+          "verts": 0
+        },
+        "farProbe": {
+          "traverse": 1.200000524520874,
+          "sort": 0.09999990463256836,
+          "build": 0
+        }
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "截图非黑屏/非纯色 03-streaming",
+      "status": "PASS",
+      "evidence": {
+        "file": "2560x1440-03-streaming.png",
+        "bytes": 169615,
+        "min": 2.3333333333333335,
+        "max": 123.66666666666667,
+        "mean": 6.080000000000008,
+        "variance": 185.37032839506415,
+        "quantizedColors": 28
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "鼠标镜头转向",
+      "status": "PASS",
+      "evidence": {
+        "yaw0": 1.5707963267948966,
+        "yaw1": 1.2891963267948965
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "截图非黑屏/非纯色 04-map-open",
+      "status": "PASS",
+      "evidence": {
+        "file": "2560x1440-04-map-open.png",
+        "bytes": 601250,
+        "min": 9,
+        "max": 201,
+        "mean": 16.745925925925647,
+        "variance": 206.16174266119413,
+        "quantizedColors": 41
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "地图打开 WASD 不穿透",
+      "status": "PASS",
+      "evidence": {
+        "before": {
+          "x": 93.301,
+          "y": 41.78666666666667,
+          "z": -50.5
+        },
+        "after": {
+          "x": 93.301,
+          "y": 41.78666666666667,
+          "z": -50.5
+        }
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "地图打开鼠标不穿透",
+      "status": "PASS",
+      "evidence": {
+        "before": [
+          1.2891963267948965,
+          -0.38180000000000003
+        ],
+        "after": [
+          1.2891963267948965,
+          -0.38180000000000003
+        ]
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "地图打开指针锁定释放",
+      "status": "PASS",
+      "evidence": {
+        "locked": false,
+        "nativeLocked": false
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "G 关闭地图后逻辑锁定/焦点恢复",
+      "status": "PASS",
+      "evidence": {
+        "locked": true,
+        "nativeLocked": false,
+        "focus": "game",
+        "overlay": "none"
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "八类文明地标名称/距离/方位",
+      "status": "PASS",
+      "evidence": {
+        "kinds": [
+          "cloudreef",
+          "titan",
+          "voidchoir",
+          "prism",
+          "mycelia",
+          "aurelian",
+          "jovian",
+          "seraph"
+        ],
+        "rows": [
+          {
+            "text": "云海礁688 格 北",
+            "aria": "云海礁, 688 格, 北",
+            "active": false
+          },
+          {
+            "text": "泰坦锻炉717 格 东南",
+            "aria": "泰坦锻炉, 717 格, 东南",
+            "active": false
+          },
+          {
+            "text": "泰坦锻炉807 格 南",
+            "aria": "泰坦锻炉, 807 格, 南",
+            "active": false
+          },
+          {
+            "text": "云海礁853 格 东北",
+            "aria": "云海礁, 853 格, 东北",
+            "active": false
+          },
+          {
+            "text": "虚空圣咏978 格 东",
+            "aria": "虚空圣咏, 978 格, 东",
+            "active": false
+          },
+          {
+            "text": "棱镜档案1.02k 格 东南",
+            "aria": "棱镜档案, 1.02k 格, 东南",
+            "active": false
+          },
+          {
+            "text": "棱镜档案1.20k 格 东北",
+            "aria": "棱镜档案, 1.20k 格, 东北",
+            "active": false
+          },
+          {
+            "text": "菌丝王朝1.33k 格 东南",
+            "aria": "菌丝王朝, 1.33k 格, 东南",
+            "active": false
+          }
+        ]
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "小地图与精确 XYZ 可见",
+      "status": "PASS",
+      "evidence": {
+        "coords": "X 93.3 Y 41.8 Z -50.5",
+        "target": "云海礁 · 688 格 北"
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "点击地标锁定导航线/范围",
+      "status": "PASS",
+      "evidence": {
+        "button": "云海礁688 格 北",
+        "center": {
+          "x": 128,
+          "z": -736
+        },
+        "target": "云海礁 · 688 格 北"
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "截图非黑屏/非纯色 05-navigation-locked",
+      "status": "PASS",
+      "evidence": {
+        "file": "2560x1440-05-navigation-locked.png",
+        "bytes": 556551,
+        "min": 9,
+        "max": 193,
+        "mean": 16.403333333333038,
+        "variance": 200.74454444446042,
+        "quantizedColors": 34
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "地图多级缩放",
+      "status": "PASS",
+      "evidence": {
+        "zoom1": "缩放：8192 格",
+        "zoom2": "缩放：32768 格"
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "回到玩家清除锁定地图中心",
+      "status": "PASS",
+      "evidence": {
+        "center": {
+          "x": 128,
+          "z": 0
+        },
+        "player": {
+          "x": 93.301,
+          "y": 41.78666666666667,
+          "z": -50.5
+        }
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "截图非黑屏/非纯色 06-map-follow-zoom",
+      "status": "PASS",
+      "evidence": {
+        "file": "2560x1440-06-map-follow-zoom.png",
+        "bytes": 557388,
+        "min": 9,
+        "max": 212.33333333333334,
+        "mean": 16.426851851851556,
+        "variance": 206.29563700275946,
+        "quantizedColors": 36
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "截图非黑屏/非纯色 07-day-quality2",
+      "status": "PASS",
+      "evidence": {
+        "file": "2560x1440-07-day-quality2.png",
+        "bytes": 858847,
+        "min": 0.3333333333333333,
+        "max": 185.66666666666666,
+        "mean": 18.466759259259206,
+        "variance": 1173.5713641889467,
+        "quantizedColors": 70
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "截图非黑屏/非纯色 08-night-quality2",
+      "status": "PASS",
+      "evidence": {
+        "file": "2560x1440-08-night-quality2.png",
+        "bytes": 341803,
+        "min": 0,
+        "max": 184.33333333333334,
+        "mean": 2.701111111111147,
+        "variance": 119.74344320987613,
+        "quantizedColors": 31
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "昼夜天空/太阳/月亮/云同步",
+      "status": "PASS",
+      "evidence": {
+        "day": {
+          "sky": [
+            0.086857252613641,
+            0.11089468202819058,
+            0.3849382528262267
+          ],
+          "sun": true,
+          "moon": false,
+          "dir": [
+            -0.0034965745809035654,
+            0.9678161179294946,
+            0.2516341309164611
+          ],
+          "cloud": [
+            1,
+            1,
+            1
+          ],
+          "bright": 1
+        },
+        "night": {
+          "sky": [
+            0.06796035172654002,
+            0.03199167183816635,
+            0.015439420683475069
+          ],
+          "sun": false,
+          "moon": true,
+          "dir": [
+            0.004351289324256644,
+            -0.9678126127313381,
+            0.2516342840698726
+          ],
+          "cloud": [
+            0.35,
+            0.35,
+            0.35
+          ],
+          "bright": 0.22
+        }
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "昼夜水/方块光照 uniform 同步",
+      "status": "PASS",
+      "evidence": {
+        "dayBright": 1,
+        "nightBright": 0.22,
+        "waterColor": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "截图非黑屏/非纯色 09-quality-0-1",
+      "status": "PASS",
+      "evidence": {
+        "file": "2560x1440-09-quality-0-1.png",
+        "bytes": 489240,
+        "min": 9,
+        "max": 186,
+        "mean": 24.992314814814698,
+        "variance": 199.33731748114496,
+        "quantizedColors": 41
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "画质 0 切档材质/后处理/阴影一致",
+      "status": "PASS",
+      "evidence": {
+        "quality": 0,
+        "uniforms": [
+          0,
+          null
+        ],
+        "post": {
+          "ready": true,
+          "loading": false,
+          "quality": 0,
+          "features": {
+            "directionalLighting": false,
+            "surfaceDetail": false,
+            "ambientOcclusion": false,
+            "bloom": false,
+            "screenSpaceReflections": false,
+            "directionalShadows": false,
+            "toneMapping": false
+          },
+          "hasPipeline": true
+        },
+        "renderReady": true
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "截图非黑屏/非纯色 09-quality-1-2",
+      "status": "PASS",
+      "evidence": {
+        "file": "2560x1440-09-quality-1-2.png",
+        "bytes": 492703,
+        "min": 0.3333333333333333,
+        "max": 184,
+        "mean": 5.536666666666651,
+        "variance": 148.36044567900856,
+        "quantizedColors": 30
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "画质 1 切档材质/后处理/阴影一致",
+      "status": "PASS",
+      "evidence": {
+        "quality": 1,
+        "uniforms": [
+          1,
+          null
+        ],
+        "post": {
+          "ready": true,
+          "loading": false,
+          "quality": 1,
+          "features": {
+            "directionalLighting": true,
+            "surfaceDetail": true,
+            "ambientOcclusion": true,
+            "bloom": true,
+            "screenSpaceReflections": false,
+            "directionalShadows": false,
+            "toneMapping": true
+          },
+          "hasPipeline": true
+        },
+        "renderReady": true
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "截图非黑屏/非纯色 09-quality-2-3",
+      "status": "PASS",
+      "evidence": {
+        "file": "2560x1440-09-quality-2-3.png",
+        "bytes": 403757,
+        "min": 0,
+        "max": 183.66666666666666,
+        "mean": 2.696666666666705,
+        "variance": 117.6241617283944,
+        "quantizedColors": 28
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "画质 2 切档材质/后处理/阴影一致",
+      "status": "PASS",
+      "evidence": {
+        "quality": 2,
+        "uniforms": [
+          2,
+          null
+        ],
+        "post": {
+          "ready": true,
+          "loading": false,
+          "quality": 2,
+          "features": {
+            "directionalLighting": true,
+            "surfaceDetail": true,
+            "ambientOcclusion": true,
+            "bloom": true,
+            "screenSpaceReflections": true,
+            "directionalShadows": false,
+            "toneMapping": true
+          },
+          "hasPipeline": true
+        },
+        "renderReady": true
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "截图非黑屏/非纯色 09-quality-0-4",
+      "status": "PASS",
+      "evidence": {
+        "file": "2560x1440-09-quality-0-4.png",
+        "bytes": 494794,
+        "min": 7.666666666666667,
+        "max": 186,
+        "mean": 25.043425925925817,
+        "variance": 209.8940092506915,
+        "quantizedColors": 43
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "画质 0 切档材质/后处理/阴影一致",
+      "status": "PASS",
+      "evidence": {
+        "quality": 0,
+        "uniforms": [
+          0,
+          null
+        ],
+        "post": {
+          "ready": false,
+          "loading": false,
+          "quality": 0,
+          "features": {
+            "directionalLighting": false,
+            "surfaceDetail": false,
+            "ambientOcclusion": false,
+            "bloom": false,
+            "screenSpaceReflections": false,
+            "directionalShadows": false,
+            "toneMapping": false
+          },
+          "hasPipeline": false
+        },
+        "renderReady": true
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "截图非黑屏/非纯色 09-quality-2-5",
+      "status": "PASS",
+      "evidence": {
+        "file": "2560x1440-09-quality-2-5.png",
+        "bytes": 409136,
+        "min": 0,
+        "max": 183.66666666666666,
+        "mean": 2.785555555555594,
+        "variance": 129.11012469135744,
+        "quantizedColors": 25
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "画质 2 切档材质/后处理/阴影一致",
+      "status": "PASS",
+      "evidence": {
+        "quality": 2,
+        "uniforms": [
+          2,
+          null
+        ],
+        "post": {
+          "ready": true,
+          "loading": false,
+          "quality": 2,
+          "features": {
+            "directionalLighting": true,
+            "surfaceDetail": true,
+            "ambientOcclusion": true,
+            "bloom": true,
+            "screenSpaceReflections": true,
+            "directionalShadows": false,
+            "toneMapping": true
+          },
+          "hasPipeline": true
+        },
+        "renderReady": true
+      }
+    },
+    {
+      "resolution": "2560x1440",
+      "name": "DRS 切档后仍可调低并回写",
+      "status": "PASS",
+      "evidence": {
+        "before": 1,
+        "after": {
+          "snapshot": {
+            "scale": 0.92,
+            "budgetMs": 11.11111111111111,
+            "displayMs": 9.221211546866076,
+            "p50": 15.799999952314181,
+            "p90": 27.20000004768508,
+            "p99": 42.39999985694709,
+            "clipRatio": 0.5416666666666666,
+            "ceiling": 1,
+            "enabled": true
+          },
+          "live": {
+            "scale": 0.92,
+            "budgetMs": 11.11111111111111,
+            "displayMs": 9.221211546866076,
+            "p50": 15.799999952314181,
+            "p90": 27.20000004768508,
+            "p99": 42.39999985694709,
+            "clipRatio": 0,
+            "ceiling": 1,
+            "enabled": true
+          },
+          "canvas": [
+            2355,
+            1324
+          ]
+        }
+      }
+    },
+    {
+      "resolution": "1280x720-touch",
+      "name": "触屏进入游戏",
+      "status": "PASS",
+      "evidence": {
+        "strafe": 0,
+        "forward": 0,
+        "sprint": false,
+        "sneak": false,
+        "touchPlaying": true,
+        "locked": false,
+        "flying": false,
+        "fastFlight": false
+      }
+    },
+    {
+      "resolution": "1280x720-touch",
+      "name": "触屏地图打开摇杆输入不穿透",
+      "status": "PASS",
+      "evidence": {
+        "before": {
+          "x": 102.5,
+          "y": 41,
+          "z": -50.5
+        },
+        "after": {
+          "x": 102.5,
+          "y": 41,
+          "z": -50.5
+        },
+        "touch": {
+          "strafe": 0,
+          "forward": 0,
+          "sprint": false,
+          "sneak": false,
+          "touchPlaying": true,
+          "locked": false,
+          "flying": false,
+          "fastFlight": false
+        }
+      }
+    },
+    {
+      "resolution": "1280x720-touch",
+      "name": "触屏地图模态层隐藏游戏控件",
+      "status": "PASS",
+      "evidence": null
+    },
+    {
+      "resolution": "1280x720-touch",
+      "name": "截图非黑屏/非纯色 10-touch-map-open",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-touch-10-touch-map-open.png",
+        "bytes": 259907,
+        "min": 3.3333333333333335,
+        "max": 254,
+        "mean": 27.10712962962958,
+        "variance": 411.72207262519635,
+        "quantizedColors": 55
+      }
+    },
+    {
+      "resolution": "1280x720-touch",
+      "name": "触屏关闭地图恢复游戏控件",
+      "status": "PASS",
+      "evidence": {
+        "strafe": 0,
+        "forward": 0,
+        "sprint": false,
+        "sneak": false,
+        "touchPlaying": true,
+        "locked": true,
+        "flying": false,
+        "fastFlight": false
+      }
+    },
+    {
+      "resolution": "1280x720-touch",
+      "name": "截图非黑屏/非纯色 11-touch-map-closed",
+      "status": "PASS",
+      "evidence": {
+        "file": "1280x720-touch-11-touch-map-closed.png",
+        "bytes": 811419,
+        "min": 0.3333333333333333,
+        "max": 250,
+        "mean": 68.24814814814813,
+        "variance": 2992.8327434842004,
+        "quantizedColors": 191
+      }
+    },
+    {
+      "resolution": "1280x720-touch",
+      "name": "console/Runtime/Log 零错误（忽略 favicon）",
+      "status": "PASS",
+      "evidence": []
+    },
+    {
+      "resolution": "1280x720-touch",
+      "name": "零 WGSL/Invalid/Shader/管线诊断",
+      "status": "PASS",
+      "evidence": []
+    },
+    {
+      "resolution": "1280x720-touch",
+      "name": "CDP 事件通道无解析错误",
+      "status": "PASS",
+      "evidence": []
+    }
+  ],
+  "consoleErrors": [],
+  "shaderDiagnostics": [],
+  "renderer": {
+    "gpuName": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "software": false,
+    "executable": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "note": "硬件/非软件渲染标识，性能仍需专项基准"
+  },
+  "browserVersion": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "logEvents": [
+    {
+      "resolution": "1280x720-touch",
+      "source": "console",
+      "level": "debug",
+      "text": "[vite] connecting..."
+    },
+    {
+      "resolution": "1280x720-touch",
+      "source": "console",
+      "level": "debug",
+      "text": "[vite] connected."
+    },
+    {
+      "resolution": "1280x720-touch",
+      "source": "Log.entryAdded",
+      "level": "warning",
+      "text": "rendering The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127 http://localhost:8798/node_modules/.vite/deps/three_webgpu.js?v=01b3fc50"
+    },
+    {
+      "resolution": "1280x720-touch",
+      "source": "Log.entryAdded",
+      "level": "warning",
+      "text": "rendering Calling [RenderPassEncoder (unlabeled)].Draw with a vertex count of 0 is unusual. http://localhost:8798/?fresh=1&rd=10&quality=2&smaa=1&drs=1&time=6000&profile=1&world=fantasy"
+    },
+    {
+      "resolution": "1280x720-touch",
+      "source": "console",
+      "level": "debug",
+      "text": "[vite] connecting..."
+    },
+    {
+      "resolution": "1280x720-touch",
+      "source": "console",
+      "level": "debug",
+      "text": "[vite] connected."
+    },
+    {
+      "resolution": "1280x720-touch",
+      "source": "Log.entryAdded",
+      "level": "warning",
+      "text": "rendering The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127 http://localhost:8798/node_modules/.vite/deps/three_webgpu.js?v=01b3fc50"
+    },
+    {
+      "resolution": "1280x720-touch",
+      "source": "Log.entryAdded",
+      "level": "warning",
+      "text": "rendering Calling [RenderPassEncoder (unlabeled)].Draw with a vertex count of 0 is unusual. http://localhost:8798/?fresh=1&rd=10&quality=2&smaa=1&drs=1&time=6000&profile=1&world=fantasy"
+    },
+    {
+      "resolution": "1280x720-touch",
+      "source": "console",
+      "level": "debug",
+      "text": "[vite] connecting..."
+    },
+    {
+      "resolution": "1280x720-touch",
+      "source": "console",
+      "level": "debug",
+      "text": "[vite] connected."
+    },
+    {
+      "resolution": "1280x720-touch",
+      "source": "Log.entryAdded",
+      "level": "warning",
+      "text": "rendering The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127 http://localhost:8798/node_modules/.vite/deps/three_webgpu.js?v=01b3fc50"
+    },
+    {
+      "resolution": "1280x720-touch",
+      "source": "Log.entryAdded",
+      "level": "warning",
+      "text": "rendering Calling [RenderPassEncoder (unlabeled)].Draw with a vertex count of 0 is unusual. http://localhost:8798/?fresh=1&rd=10&quality=2&smaa=1&drs=1&time=6000&profile=1&world=fantasy&touch=1"
+    }
+  ],
+  "finishedAt": "2026-12-03T05:56:01.477Z",
+  "summary": {
+    "total": 79,
+    "pass": 79,
+    "fail": 0,
+    "consoleErrors": 0,
+    "shaderDiagnostics": 0,
+    "softwareRenderer": false
+  }
+}

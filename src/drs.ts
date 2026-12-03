@@ -60,6 +60,16 @@ export function drsRequestLower(steps = 1): void {
   for (let i = 0; i < steps; i++) _apply(Math.max(MIN_SCALE, renderScale - STEP_DOWN));
 }
 
+/** 切换画质/后处理重建后重开自适应窗口：着色器编译尖峰不应把倍率永久钉在 0.55×。 */
+export function drsResetForQuality(): void {
+  if (!drsEnabled) return;
+  _ring.length = 0;
+  _bad = 0; _good = 0; _clipN = 0; _clipSteps = 0;
+  _upCeiling = 1; _ceilAt = -1e9; _lastChange = -1e9;
+  _warm = WARMUP;
+  _apply(1);
+}
+
 /** 每帧调用：frameMs = 本帧实际帧时间（毫秒） */
 export function drsFrame(frameMs: number): void {
   if (!drsEnabled) return;

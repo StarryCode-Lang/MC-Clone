@@ -157,8 +157,8 @@ api._setWorld('natural');
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   check(!/Math\.random\s*\(/.test(code), '生态后处理代码禁用 Math.random（注释声明不算）');
   check(/stampEcology\(c\)/.test(readFileSync(path.join(root, 'src', 'extworldgen.ts'), 'utf8')), 'extworldgen 已接线 stampEcology');
-  check(readFileSync(path.join(root, 'src', 'config.ts'), 'utf8').includes('WORLDGEN_VERSION = 39'), 'WORLDGEN_VERSION 39（缓存命名空间失效）');
-  check(JSON.parse(readFileSync(path.join(root, 'tools', 'parity_baseline.json'), 'utf8')).worldgenVersion === 39, 'parity 基线版本字段同步 39');
+  check(readFileSync(path.join(root, 'src', 'config.ts'), 'utf8').includes('WORLDGEN_VERSION = 40'), 'WORLDGEN_VERSION 40（R97 缓存命名空间失效）');
+  check(JSON.parse(readFileSync(path.join(root, 'tools', 'parity_baseline.json'), 'utf8')).worldgenVersion === 40, 'parity 基线版本字段同步 40');
 }
 
 console.log(JSON.stringify({ checks, status: 'PASS' }));

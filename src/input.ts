@@ -169,7 +169,11 @@ function tryActivateEndPortal(): void {
 }
 document.addEventListener('mouseup', e => {
   if (e.button === 0) mouseL = false;
-  if (e.button === 2) { mouseR = false; if (typeof fireHeldBow === 'function') fireHeldBow(); }
+  if (e.button === 2) {
+    const shouldFire = locked && mouseR;
+    mouseR = false;
+    if (shouldFire && typeof fireHeldBow === 'function') fireHeldBow();
+  }
 });
 document.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('wheel', e => {
@@ -242,9 +246,9 @@ document.addEventListener('keydown', e => {
     releaseGameInput(true);
     return;
   }
-  if (code === 'Tab' && (locked || mapOpen)) { e.preventDefault(); toggleMap(); return; }
+  if (!e.repeat && (code === 'Tab' || code === 'KeyG') && (locked || mapOpen)) { e.preventDefault(); toggleMap(); return; }
   // 地图标记（D50）：地图打开时 P 在玩家位置加标记 / Shift+P 撤销最后一个
-  if (mapOpen && code === 'KeyP') {
+  if (!e.repeat && mapOpen && code === 'KeyP') {
     if (e.shiftKey) {
       const n = mapMarkers().length;
       if (n > 0) { removeMapMarker(n - 1); showToast('已撤销最后一个标记'); }
@@ -254,7 +258,6 @@ document.addEventListener('keydown', e => {
     if (mk >= 0) showToast(mk === 0 ? '已放置第 1 个标记' : '已放置第 ' + (mk + 1) + ' 个标记');
     return;
   }
-  if (code === 'KeyG' && locked) { e.preventDefault(); toggleMap(); return; }
   // 成就页（D98）：L 键开关（面板打开时 E / Esc 关闭）
   if (achvOpen) {
     if (code === 'KeyE' || code === 'Escape') closeAchvPanel();

@@ -244,6 +244,17 @@
   #compassWrap { position:absolute; top:10px; right:10px; pointer-events:none; }
   #compass { width:72px; height:72px; }
 
+  /* 奇观世界导航：右上角常驻小地图 + 精确坐标，不遮挡 F3 调试区。 */
+  #navWrap { position:absolute; top:92px; right:10px; width:184px; z-index:var(--z-hud); }
+  #miniMapButton { display:block; width:184px; padding:0; color:#eaf2ff; background:rgba(8,13,22,.78);
+    border:1px solid rgba(190,215,255,.55); border-radius:6px; box-shadow:0 4px 18px rgba(0,0,0,.28);
+    cursor:pointer; pointer-events:auto; font:inherit; text-align:left; }
+  #miniMapButton:hover { background:rgba(16,26,42,.9); border-color:#9ec7ff; }
+  #miniMapButton:focus-visible { outline:2px solid #9ec7ff; outline-offset:2px; }
+  #miniMap { display:block; width:176px; height:176px; margin:3px; image-rendering:pixelated; }
+  #miniCoords { display:block; padding:2px 7px 0; font:11px/1.45 var(--font-mono); white-space:nowrap; }
+  #miniTarget { display:block; padding:2px 7px 6px; color:#9fc8ff; font-size:10px; line-height:1.35; }
+
   /* F3 调试文本：此前完全没有样式，白字直接压在天空上 */
   #debug { position:absolute; top:4px; left:6px; display:none; z-index:var(--z-hud);
     font-family:var(--font-mono); font-size:12px; line-height:1.35; color:#e8f0ff;
@@ -283,7 +294,29 @@
   #mapTitleEl { color:#fff; font-size:15px; font-weight:700; letter-spacing:3px; }
   #mapCanvas { width:min(512px,88vw); aspect-ratio:1; height:auto; image-rendering:pixelated;
     border:2px solid var(--ui-panel-border); background:#0a0e16; }
-  #mapHintEl { color:var(--ui-text-mute); font-size:12px; }
+  #mapPanel.nav { width:min(940px,95vw); align-items:stretch; padding:14px; gap:10px; }
+  #mapLayout { display:flex; align-items:stretch; gap:14px; min-height:0; }
+  #mapPanel.nav #mapCanvas { width:min(512px,56vw,62vh); flex:0 0 auto; }
+  #mapSidebar { display:none; flex:1 1 250px; min-width:220px; max-height:min(512px,62vh); overflow:auto;
+    padding:10px; background:rgba(5,9,16,.48); border:1px solid rgba(180,205,240,.22); border-radius:5px; }
+  #mapPanel.nav #mapSidebar { display:block; }
+  #mapReadout { color:#dceaff; font:12px/1.5 var(--font-mono); text-align:center; }
+  #mapToolbar { display:none; justify-content:center; gap:8px; }
+  #mapPanel.nav #mapToolbar { display:flex; }
+  #mapToolbar button, .landmarkBtn { color:#eaf2ff; background:#18263b; border:1px solid #486489;
+    border-radius:4px; cursor:pointer; font:inherit; }
+  #mapToolbar button { padding:6px 12px; font-size:12px; }
+  #mapToolbar button:hover, .landmarkBtn:hover { background:#24466f; border-color:#8bb8f2; }
+  #mapToolbar button:focus-visible, .landmarkBtn:focus-visible { outline:2px solid #9ec7ff; outline-offset:1px; }
+  #landmarkList { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+  .landmarkBtn { display:grid; grid-template-columns:10px 1fr auto; gap:7px; align-items:center;
+    width:100%; padding:8px; text-align:left; font-size:12px; }
+  .landmarkBtn.active { background:#274d78; border-color:#9ec7ff; }
+  .landmarkDot { width:8px; height:8px; transform:rotate(45deg); }
+  .landmarkName { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .landmarkDist { color:#a9c8f5; font:11px var(--font-mono); }
+  #landmarkEmpty { color:#9fb0c8; font-size:12px; line-height:1.6; }
+  #mapHintEl { color:var(--ui-text-mute); font-size:12px; text-align:center; }
 
   /* 受伤红闪 / 死亡界面 */
   #hurtFlash { position:absolute; inset:0; opacity:0; transition:opacity var(--dur-base) var(--ease-ui);
@@ -419,6 +452,11 @@
       max-height:calc(100vh - 12px); box-sizing:border-box; padding:56px 8px 12px; overflow:auto; }
     #mapOverlay { padding:12px 0; }
     #mapCanvas { width:min(512px,88vw); }
+    #mapPanel.nav { width:min(560px,96vw); padding:10px; }
+    #mapLayout { flex-direction:column; align-items:center; gap:8px; }
+    #mapPanel.nav #mapCanvas { width:min(86vw,52vh); }
+    #mapSidebar { width:min(86vw,52vh); max-height:24vh; flex-basis:auto; }
+    #navWrap { top:86px; right:6px; transform:scale(.86); transform-origin:top right; }
     #deathScreen h1 { font-size:38px; letter-spacing:4px; }
     .menuView h1 { font-size:42px; letter-spacing:8px; }
     .menuView h2 { font-size:26px; letter-spacing:6px; }
@@ -476,6 +514,13 @@
   <div id="crosshair"></div>
   <div id="debug"></div>
   <div id="compassWrap"><canvas id="compass" width="72" height="72"></canvas></div>
+  <div id="navWrap" hidden>
+    <button id="miniMapButton" type="button" aria-label="打开奇观世界导航地图">
+      <canvas id="miniMap" width="176" height="176"></canvas>
+      <span id="miniCoords">X 0  Y 0  Z 0</span>
+      <span id="miniTarget">正在扫描文明地标…</span>
+    </button>
+  </div>
   <button id="btnMode" type="button" aria-label="切换生存 / 创造模式">生存 · V</button>
   <div id="tooltip"></div>
   <div id="hotbar"></div>
@@ -491,7 +536,19 @@
   <div id="mapOverlay">
     <div id="mapPanel" class="uiPanel embed">
       <div id="mapTitleEl">地 图</div>
-      <canvas id="mapCanvas" width="512" height="512"></canvas>
+      <div id="mapReadout">X 0  Y 0  Z 0</div>
+      <div id="mapLayout">
+        <canvas id="mapCanvas" width="512" height="512"></canvas>
+        <aside id="mapSidebar" aria-label="文明巨构地标">
+          <div id="landmarkHeading">附近文明巨构</div>
+          <div id="landmarkList"></div>
+          <div id="landmarkEmpty">正在扫描…</div>
+        </aside>
+      </div>
+      <div id="mapToolbar">
+        <button id="mapFollowBtn" type="button">回到玩家</button>
+        <button id="mapScaleBtn" type="button">缩放：512 格</button>
+      </div>
       <div id="mapHintEl">Tab 关闭 · 白箭头 = 你 · 红点 = 出生点 · 黄 = 村庄 · 白块 = 天空之城</div>
     </div>
   </div>

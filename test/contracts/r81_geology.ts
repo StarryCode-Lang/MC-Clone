@@ -360,7 +360,7 @@ check(B.canTill(BT.PODZOL) && B.canTill(BT.MYCELIUM) && !B.canTill(BT.COARSE_DIR
   'canTill 扩展灰化土/菌丝体（官方 hoe → farmland）；砂土官方不可直接耕（需先转泥土）');
 
 /* ===== 9. 世界生成：深板岩层 / 凝灰岩带 / 晶洞换装（真实 genChunkData + stampWorldgenExt） ===== */
-check(WORLDGEN_VERSION === 39, 'WORLDGEN_VERSION = 39（第12波末地外岛/末地城/末地船 + 第15波紫水晶晶洞；缓存命名空间失效重建）');
+check(WORLDGEN_VERSION === 40, 'WORLDGEN_VERSION = 40（R97 八文明巨构密度/尺度/细节升级；缓存命名空间失效重建）');
 setWorldGenContext(1337, false);
 {
   const cx = 4, cz = -3;

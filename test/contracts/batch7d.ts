@@ -38,7 +38,7 @@ const { check, checks } = makeChecker();
 M.setWorldGenContext(1337, false);
 
 /* 1. 版本 */
-check(M.WORLDGEN_VERSION === 39, 'WORLDGEN_VERSION at 39（第16波探索结构/群系装饰；前序 34→37 顺延）');
+check(M.WORLDGEN_VERSION === 40, 'WORLDGEN_VERSION at 40（R97 八文明巨构密度/尺度/细节升级）');
 
 /* 2. dungeonCenter 确定性 */
 {

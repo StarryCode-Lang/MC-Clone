@@ -1,0 +1,965 @@
+{
+  "seed": 1337,
+  "center": {
+    "x": 102.5,
+    "z": -50.5
+  },
+  "reports": [
+    {
+      "radius": 2048,
+      "sites": 5048,
+      "civSites": 47,
+      "rows": [
+        {
+          "kind": "ruins",
+          "sites": 1104
+        },
+        {
+          "kind": "sky",
+          "sites": 28
+        },
+        {
+          "kind": "dungeon",
+          "sites": 1420
+        },
+        {
+          "kind": "mineshaft",
+          "sites": 654
+        },
+        {
+          "kind": "monument",
+          "sites": 0
+        },
+        {
+          "kind": "witchHut",
+          "sites": 37
+        },
+        {
+          "kind": "stronghold",
+          "sites": 333
+        },
+        {
+          "kind": "ruinedPortal",
+          "sites": 296
+        },
+        {
+          "kind": "pyramid",
+          "sites": 165
+        },
+        {
+          "kind": "desertTemple",
+          "sites": 0
+        },
+        {
+          "kind": "jungleTemple",
+          "sites": 0
+        },
+        {
+          "kind": "igloo",
+          "sites": 0
+        },
+        {
+          "kind": "outpost",
+          "sites": 0
+        },
+        {
+          "kind": "wreck",
+          "sites": 0
+        },
+        {
+          "kind": "camp",
+          "sites": 0
+        },
+        {
+          "kind": "oceanRuin",
+          "sites": 0
+        },
+        {
+          "kind": "trailRuins",
+          "sites": 0
+        },
+        {
+          "kind": "trialChamber",
+          "sites": 0
+        },
+        {
+          "kind": "circle",
+          "sites": 565
+        },
+        {
+          "kind": "wizard",
+          "sites": 274
+        },
+        {
+          "kind": "citadel",
+          "sites": 3
+        },
+        {
+          "kind": "colossus",
+          "sites": 2
+        },
+        {
+          "kind": "ring",
+          "sites": 4
+        },
+        {
+          "kind": "wonder",
+          "sites": 22
+        },
+        {
+          "kind": "ziggurat",
+          "sites": 11
+        },
+        {
+          "kind": "continent",
+          "sites": 4
+        },
+        {
+          "kind": "crystal",
+          "sites": 6
+        },
+        {
+          "kind": "giza",
+          "sites": 2
+        },
+        {
+          "kind": "babel",
+          "sites": 5
+        },
+        {
+          "kind": "gardens",
+          "sites": 3
+        },
+        {
+          "kind": "obelisk",
+          "sites": 9
+        },
+        {
+          "kind": "parthenon",
+          "sites": 2
+        },
+        {
+          "kind": "pantheon",
+          "sites": 2
+        },
+        {
+          "kind": "colosseum",
+          "sites": 3
+        },
+        {
+          "kind": "aqueduct",
+          "sites": 6
+        },
+        {
+          "kind": "helios",
+          "sites": 0
+        },
+        {
+          "kind": "cathedral",
+          "sites": 3
+        },
+        {
+          "kind": "greatwall",
+          "sites": 8
+        },
+        {
+          "kind": "skycastle",
+          "sites": 2
+        },
+        {
+          "kind": "windmills",
+          "sites": 4
+        },
+        {
+          "kind": "lighthouse",
+          "sites": 8
+        },
+        {
+          "kind": "factory",
+          "sites": 2
+        },
+        {
+          "kind": "bridge",
+          "sites": 1
+        },
+        {
+          "kind": "airship",
+          "sites": 2
+        },
+        {
+          "kind": "megatower",
+          "sites": 3
+        },
+        {
+          "kind": "elevator",
+          "sites": 3
+        },
+        {
+          "kind": "orbital",
+          "sites": 3
+        },
+        {
+          "kind": "inverted",
+          "sites": 1
+        },
+        {
+          "kind": "mansion",
+          "sites": 0
+        },
+        {
+          "kind": "altar",
+          "sites": 1
+        },
+        {
+          "kind": "aurelian",
+          "sites": 5
+        },
+        {
+          "kind": "voidchoir",
+          "sites": 1
+        },
+        {
+          "kind": "mycelia",
+          "sites": 5
+        },
+        {
+          "kind": "prism",
+          "sites": 5
+        },
+        {
+          "kind": "titan",
+          "sites": 5
+        },
+        {
+          "kind": "jovian",
+          "sites": 2
+        },
+        {
+          "kind": "seraph",
+          "sites": 1
+        },
+        {
+          "kind": "cloudreef",
+          "sites": 23
+        }
+      ]
+    },
+    {
+      "radius": 4096,
+      "sites": 22022,
+      "civSites": 148,
+      "rows": [
+        {
+          "kind": "ruins",
+          "sites": 4917
+        },
+        {
+          "kind": "sky",
+          "sites": 127
+        },
+        {
+          "kind": "dungeon",
+          "sites": 6551
+        },
+        {
+          "kind": "mineshaft",
+          "sites": 2659
+        },
+        {
+          "kind": "monument",
+          "sites": 1
+        },
+        {
+          "kind": "witchHut",
+          "sites": 158
+        },
+        {
+          "kind": "stronghold",
+          "sites": 1322
+        },
+        {
+          "kind": "ruinedPortal",
+          "sites": 1226
+        },
+        {
+          "kind": "pyramid",
+          "sites": 456
+        },
+        {
+          "kind": "desertTemple",
+          "sites": 0
+        },
+        {
+          "kind": "jungleTemple",
+          "sites": 0
+        },
+        {
+          "kind": "igloo",
+          "sites": 0
+        },
+        {
+          "kind": "outpost",
+          "sites": 0
+        },
+        {
+          "kind": "wreck",
+          "sites": 0
+        },
+        {
+          "kind": "camp",
+          "sites": 0
+        },
+        {
+          "kind": "oceanRuin",
+          "sites": 0
+        },
+        {
+          "kind": "trailRuins",
+          "sites": 0
+        },
+        {
+          "kind": "trialChamber",
+          "sites": 0
+        },
+        {
+          "kind": "circle",
+          "sites": 2631
+        },
+        {
+          "kind": "wizard",
+          "sites": 1310
+        },
+        {
+          "kind": "citadel",
+          "sites": 3
+        },
+        {
+          "kind": "colossus",
+          "sites": 15
+        },
+        {
+          "kind": "ring",
+          "sites": 27
+        },
+        {
+          "kind": "wonder",
+          "sites": 92
+        },
+        {
+          "kind": "ziggurat",
+          "sites": 29
+        },
+        {
+          "kind": "continent",
+          "sites": 15
+        },
+        {
+          "kind": "crystal",
+          "sites": 18
+        },
+        {
+          "kind": "giza",
+          "sites": 11
+        },
+        {
+          "kind": "babel",
+          "sites": 8
+        },
+        {
+          "kind": "gardens",
+          "sites": 18
+        },
+        {
+          "kind": "obelisk",
+          "sites": 37
+        },
+        {
+          "kind": "parthenon",
+          "sites": 11
+        },
+        {
+          "kind": "pantheon",
+          "sites": 8
+        },
+        {
+          "kind": "colosseum",
+          "sites": 7
+        },
+        {
+          "kind": "aqueduct",
+          "sites": 32
+        },
+        {
+          "kind": "helios",
+          "sites": 9
+        },
+        {
+          "kind": "cathedral",
+          "sites": 11
+        },
+        {
+          "kind": "greatwall",
+          "sites": 22
+        },
+        {
+          "kind": "skycastle",
+          "sites": 16
+        },
+        {
+          "kind": "windmills",
+          "sites": 28
+        },
+        {
+          "kind": "lighthouse",
+          "sites": 28
+        },
+        {
+          "kind": "factory",
+          "sites": 11
+        },
+        {
+          "kind": "bridge",
+          "sites": 14
+        },
+        {
+          "kind": "airship",
+          "sites": 9
+        },
+        {
+          "kind": "megatower",
+          "sites": 7
+        },
+        {
+          "kind": "elevator",
+          "sites": 7
+        },
+        {
+          "kind": "orbital",
+          "sites": 10
+        },
+        {
+          "kind": "inverted",
+          "sites": 9
+        },
+        {
+          "kind": "mansion",
+          "sites": 0
+        },
+        {
+          "kind": "altar",
+          "sites": 4
+        },
+        {
+          "kind": "aurelian",
+          "sites": 15
+        },
+        {
+          "kind": "voidchoir",
+          "sites": 13
+        },
+        {
+          "kind": "mycelia",
+          "sites": 16
+        },
+        {
+          "kind": "prism",
+          "sites": 13
+        },
+        {
+          "kind": "titan",
+          "sites": 7
+        },
+        {
+          "kind": "jovian",
+          "sites": 7
+        },
+        {
+          "kind": "seraph",
+          "sites": 5
+        },
+        {
+          "kind": "cloudreef",
+          "sites": 72
+        }
+      ]
+    },
+    {
+      "radius": 8192,
+      "sites": 81420,
+      "civSites": 593,
+      "rows": [
+        {
+          "kind": "ruins",
+          "sites": 17884
+        },
+        {
+          "kind": "sky",
+          "sites": 512
+        },
+        {
+          "kind": "dungeon",
+          "sites": 23029
+        },
+        {
+          "kind": "mineshaft",
+          "sites": 10480
+        },
+        {
+          "kind": "monument",
+          "sites": 22
+        },
+        {
+          "kind": "witchHut",
+          "sites": 541
+        },
+        {
+          "kind": "stronghold",
+          "sites": 5390
+        },
+        {
+          "kind": "ruinedPortal",
+          "sites": 4715
+        },
+        {
+          "kind": "pyramid",
+          "sites": 2123
+        },
+        {
+          "kind": "desertTemple",
+          "sites": 0
+        },
+        {
+          "kind": "jungleTemple",
+          "sites": 0
+        },
+        {
+          "kind": "igloo",
+          "sites": 0
+        },
+        {
+          "kind": "outpost",
+          "sites": 0
+        },
+        {
+          "kind": "wreck",
+          "sites": 0
+        },
+        {
+          "kind": "camp",
+          "sites": 0
+        },
+        {
+          "kind": "oceanRuin",
+          "sites": 0
+        },
+        {
+          "kind": "trailRuins",
+          "sites": 0
+        },
+        {
+          "kind": "trialChamber",
+          "sites": 0
+        },
+        {
+          "kind": "circle",
+          "sites": 9367
+        },
+        {
+          "kind": "wizard",
+          "sites": 4835
+        },
+        {
+          "kind": "citadel",
+          "sites": 21
+        },
+        {
+          "kind": "colossus",
+          "sites": 54
+        },
+        {
+          "kind": "ring",
+          "sites": 99
+        },
+        {
+          "kind": "wonder",
+          "sites": 349
+        },
+        {
+          "kind": "ziggurat",
+          "sites": 118
+        },
+        {
+          "kind": "continent",
+          "sites": 44
+        },
+        {
+          "kind": "crystal",
+          "sites": 45
+        },
+        {
+          "kind": "giza",
+          "sites": 61
+        },
+        {
+          "kind": "babel",
+          "sites": 39
+        },
+        {
+          "kind": "gardens",
+          "sites": 53
+        },
+        {
+          "kind": "obelisk",
+          "sites": 141
+        },
+        {
+          "kind": "parthenon",
+          "sites": 55
+        },
+        {
+          "kind": "pantheon",
+          "sites": 38
+        },
+        {
+          "kind": "colosseum",
+          "sites": 18
+        },
+        {
+          "kind": "aqueduct",
+          "sites": 105
+        },
+        {
+          "kind": "helios",
+          "sites": 31
+        },
+        {
+          "kind": "cathedral",
+          "sites": 47
+        },
+        {
+          "kind": "greatwall",
+          "sites": 61
+        },
+        {
+          "kind": "skycastle",
+          "sites": 65
+        },
+        {
+          "kind": "windmills",
+          "sites": 109
+        },
+        {
+          "kind": "lighthouse",
+          "sites": 84
+        },
+        {
+          "kind": "factory",
+          "sites": 43
+        },
+        {
+          "kind": "bridge",
+          "sites": 56
+        },
+        {
+          "kind": "airship",
+          "sites": 46
+        },
+        {
+          "kind": "megatower",
+          "sites": 30
+        },
+        {
+          "kind": "elevator",
+          "sites": 22
+        },
+        {
+          "kind": "orbital",
+          "sites": 47
+        },
+        {
+          "kind": "inverted",
+          "sites": 38
+        },
+        {
+          "kind": "mansion",
+          "sites": 0
+        },
+        {
+          "kind": "altar",
+          "sites": 10
+        },
+        {
+          "kind": "aurelian",
+          "sites": 100
+        },
+        {
+          "kind": "voidchoir",
+          "sites": 56
+        },
+        {
+          "kind": "mycelia",
+          "sites": 57
+        },
+        {
+          "kind": "prism",
+          "sites": 42
+        },
+        {
+          "kind": "titan",
+          "sites": 30
+        },
+        {
+          "kind": "jovian",
+          "sites": 24
+        },
+        {
+          "kind": "seraph",
+          "sites": 28
+        },
+        {
+          "kind": "cloudreef",
+          "sites": 256
+        }
+      ]
+    },
+    {
+      "radius": 16384,
+      "sites": 321887,
+      "civSites": 2289,
+      "rows": [
+        {
+          "kind": "ruins",
+          "sites": 70998
+        },
+        {
+          "kind": "sky",
+          "sites": 1993
+        },
+        {
+          "kind": "dungeon",
+          "sites": 90696
+        },
+        {
+          "kind": "mineshaft",
+          "sites": 41229
+        },
+        {
+          "kind": "monument",
+          "sites": 66
+        },
+        {
+          "kind": "witchHut",
+          "sites": 2157
+        },
+        {
+          "kind": "stronghold",
+          "sites": 21719
+        },
+        {
+          "kind": "ruinedPortal",
+          "sites": 18948
+        },
+        {
+          "kind": "pyramid",
+          "sites": 8572
+        },
+        {
+          "kind": "desertTemple",
+          "sites": 0
+        },
+        {
+          "kind": "jungleTemple",
+          "sites": 0
+        },
+        {
+          "kind": "igloo",
+          "sites": 0
+        },
+        {
+          "kind": "outpost",
+          "sites": 0
+        },
+        {
+          "kind": "wreck",
+          "sites": 0
+        },
+        {
+          "kind": "camp",
+          "sites": 0
+        },
+        {
+          "kind": "oceanRuin",
+          "sites": 0
+        },
+        {
+          "kind": "trailRuins",
+          "sites": 0
+        },
+        {
+          "kind": "trialChamber",
+          "sites": 0
+        },
+        {
+          "kind": "circle",
+          "sites": 36603
+        },
+        {
+          "kind": "wizard",
+          "sites": 19120
+        },
+        {
+          "kind": "citadel",
+          "sites": 110
+        },
+        {
+          "kind": "colossus",
+          "sites": 216
+        },
+        {
+          "kind": "ring",
+          "sites": 418
+        },
+        {
+          "kind": "wonder",
+          "sites": 1334
+        },
+        {
+          "kind": "ziggurat",
+          "sites": 432
+        },
+        {
+          "kind": "continent",
+          "sites": 188
+        },
+        {
+          "kind": "crystal",
+          "sites": 172
+        },
+        {
+          "kind": "giza",
+          "sites": 253
+        },
+        {
+          "kind": "babel",
+          "sites": 135
+        },
+        {
+          "kind": "gardens",
+          "sites": 249
+        },
+        {
+          "kind": "obelisk",
+          "sites": 516
+        },
+        {
+          "kind": "parthenon",
+          "sites": 196
+        },
+        {
+          "kind": "pantheon",
+          "sites": 148
+        },
+        {
+          "kind": "colosseum",
+          "sites": 131
+        },
+        {
+          "kind": "aqueduct",
+          "sites": 368
+        },
+        {
+          "kind": "helios",
+          "sites": 101
+        },
+        {
+          "kind": "cathedral",
+          "sites": 168
+        },
+        {
+          "kind": "greatwall",
+          "sites": 227
+        },
+        {
+          "kind": "skycastle",
+          "sites": 280
+        },
+        {
+          "kind": "windmills",
+          "sites": 495
+        },
+        {
+          "kind": "lighthouse",
+          "sites": 278
+        },
+        {
+          "kind": "factory",
+          "sites": 165
+        },
+        {
+          "kind": "bridge",
+          "sites": 213
+        },
+        {
+          "kind": "airship",
+          "sites": 160
+        },
+        {
+          "kind": "megatower",
+          "sites": 118
+        },
+        {
+          "kind": "elevator",
+          "sites": 108
+        },
+        {
+          "kind": "orbital",
+          "sites": 144
+        },
+        {
+          "kind": "inverted",
+          "sites": 132
+        },
+        {
+          "kind": "mansion",
+          "sites": 0
+        },
+        {
+          "kind": "altar",
+          "sites": 42
+        },
+        {
+          "kind": "aurelian",
+          "sites": 335
+        },
+        {
+          "kind": "voidchoir",
+          "sites": 248
+        },
+        {
+          "kind": "mycelia",
+          "sites": 222
+        },
+        {
+          "kind": "prism",
+          "sites": 175
+        },
+        {
+          "kind": "titan",
+          "sites": 123
+        },
+        {
+          "kind": "jovian",
+          "sites": 104
+        },
+        {
+          "kind": "seraph",
+          "sites": 112
+        },
+        {
+          "kind": "cloudreef",
+          "sites": 970
+        }
+      ]
+    }
+  ]
+}

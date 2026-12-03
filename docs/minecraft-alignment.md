@@ -46,7 +46,7 @@
 
 ## 计数与基线口径
 
-- `WORLDGEN_VERSION`（`src/config.ts`）当前为 39；版本升级使旧缓存命名空间失效重建，`tools/parity_baseline.json` 只保证本项目内 JS/WASM/worker 一致。
+- `WORLDGEN_VERSION`（`src/config.ts`）当前为 40；版本升级使旧缓存命名空间失效重建，`tools/parity_baseline.json` 只保证本项目内 JS/WASM/worker 一致。
 - 契约清单事实源 `test/contracts_manifest.mjs`（91 个契约 / 5 组）；浏览器用例事实源 `test/autotest_manifest.mjs`（104 例）。
 - 历史各轮次的配方/图集槽位增减、旧轮次性能对比数字不在本账本保留；r95-candidate 最终实测基线与统计边界见 [perf-optimization.md](perf-optimization.md)。
 

@@ -2,8 +2,10 @@
  * 地图系统与罗盘（探索迷雾 / 地标 / 出生点）
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { SEA, T, _setFallDist, dead, lang } from './config';
-import { biomeAt, overworldBiomeAt, overworldBiomeKeyAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter, netherBiomeNameAt } from './worldgen';
+import { SEA, T, FANTASY_WORLD, NETHER_WORLD, END_WORLD, _setFallDist, dead, lang } from './config';
+import { biomeAt, overworldBiomeAt, overworldBiomeKeyAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter, netherBiomeNameAt, CIV_DISABLED } from './worldgen';
+import { CIV_STRUCTURES } from './wonder_civ';
+import { navCompass, navDistanceText, navEdgePosition, navPoint, type NavPoint } from './nav_math';
 import { weather } from './weather';
 import { SPAWN, keys, player } from './player';
 import { invOpen, showToast } from './creative';
@@ -17,10 +19,33 @@ import { markPanelOpen } from './ui/panels';
 ============================================================ */
 type MapIcon = { x: number; z: number; c: string; s: number };
 type StructurePoint = { x: number; z: number };
+interface CivMeta { zh: string; en: string; color: string; }
+interface CivSite extends NavPoint { kind: string; zh: string; en: string; color: string; }
+const CIV_META: Record<string, CivMeta> = {
+  aurelian: { zh: '极光圣环', en: 'Aurelian Ring', color: '#67e8f9' },
+  voidchoir: { zh: '虚空圣咏', en: 'Void Choir', color: '#c4a7ff' },
+  mycelia: { zh: '菌丝王朝', en: 'Mycelia', color: '#ff8fb3' },
+  prism: { zh: '棱镜档案', en: 'Prism Archive', color: '#7dd3fc' },
+  titan: { zh: '泰坦锻炉', en: 'Titan Forge', color: '#fb923c' },
+  jovian: { zh: '朱庇特云宫', en: 'Jovian Palace', color: '#fcd34d' },
+  seraph: { zh: '炽天使座', en: 'Seraph Throne', color: '#fca5a5' },
+  cloudreef: { zh: '云海礁', en: 'Cloud Reef', color: '#a7f3d0' },
+};
+const NAV_ENABLED = FANTASY_WORLD && !NETHER_WORLD && !END_WORLD && !CIV_DISABLED;
+const MAP_STEPS = [2, 8, 32, 128];
+const MAP_SPANS = MAP_STEPS.map(step => step * 256);
 export let mapOpen = false;
 export let mapBase: HTMLCanvasElement | null = null;
 export let mapCenter = { x: 0, z: 0 };
 export let mapIcons: MapIcon[] = [];
+let mapScaleIndex = 0;
+let mapFocus: StructurePoint | null = null;
+let selectedCivId: string | null = null;
+let lockedCivSite: CivSite | null = null;
+let civSites: CivSite[] = [];
+let civScanAt = -1e9, civScanX = NaN, civScanZ = NaN, civScanScheduled = false;
+const civCenterCache = new Map<string, StructurePoint | null>();
+const mapStep = () => NAV_ENABLED ? MAP_STEPS[mapScaleIndex] : 2;
 const explored = new Map(); // "cx,cz" → 已探索区块（无限世界）
 let exploredCX = NaN, exploredCZ = NaN;
 let lastMapDrawAt = 0;
@@ -29,31 +54,162 @@ export const mapOverlay = document.getElementById('mapOverlay');
 const mapCanvasEl = typeof document !== 'undefined'
   ? document.getElementById('mapCanvas') as HTMLCanvasElement | null
   : null;
+const mapPanelEl = typeof document !== 'undefined' ? document.getElementById('mapPanel') : null;
+const mapReadoutEl = typeof document !== 'undefined' ? document.getElementById('mapReadout') : null;
+const mapHintEl = typeof document !== 'undefined' ? document.getElementById('mapHintEl') : null;
+const mapScaleBtn = typeof document !== 'undefined' ? document.getElementById('mapScaleBtn') as HTMLButtonElement | null : null;
+const mapFollowBtn = typeof document !== 'undefined' ? document.getElementById('mapFollowBtn') as HTMLButtonElement | null : null;
+const landmarkListEl = typeof document !== 'undefined' ? document.getElementById('landmarkList') : null;
+const landmarkEmptyEl = typeof document !== 'undefined' ? document.getElementById('landmarkEmpty') : null;
+const landmarkHeadingEl = typeof document !== 'undefined' ? document.getElementById('landmarkHeading') : null;
+const navWrapEl = typeof document !== 'undefined' ? document.getElementById('navWrap') : null;
+const miniMapEl = typeof document !== 'undefined' ? document.getElementById('miniMap') as HTMLCanvasElement | null : null;
+const miniCoordsEl = typeof document !== 'undefined' ? document.getElementById('miniCoords') : null;
+const miniTargetEl = typeof document !== 'undefined' ? document.getElementById('miniTarget') : null;
+const miniMapButton = typeof document !== 'undefined' ? document.getElementById('miniMapButton') as HTMLButtonElement | null : null;
+const miniTerrainCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+const MINI_TERRAIN_SIZE = 64;
+if (miniTerrainCanvas) { miniTerrainCanvas.width = MINI_TERRAIN_SIZE; miniTerrainCanvas.height = MINI_TERRAIN_SIZE; }
+let miniTerrainX = NaN, miniTerrainZ = NaN;
+const MINI_TERRAIN_SPAN = 512, MINI_TERRAIN_STEP = MINI_TERRAIN_SPAN / MINI_TERRAIN_SIZE;
+function refreshMiniTerrain(): void {
+  if (!miniTerrainCanvas || !NAV_ENABLED) return;
+  if (Number.isFinite(miniTerrainX) && Math.hypot(player.pos.x - miniTerrainX, player.pos.z - miniTerrainZ) < 64) return;
+  miniTerrainX = player.pos.x; miniTerrainZ = player.pos.z;
+  const g = miniTerrainCanvas.getContext('2d');
+  if (!g) return;
+  const img = g.createImageData(MINI_TERRAIN_SIZE, MINI_TERRAIN_SIZE);
+  const x0 = player.pos.x - MINI_TERRAIN_SPAN / 2, z0 = player.pos.z - MINI_TERRAIN_SPAN / 2;
+  for (let py = 0; py < MINI_TERRAIN_SIZE; py++) for (let px = 0; px < MINI_TERRAIN_SIZE; px++) {
+    const wx = x0 + px * MINI_TERRAIN_STEP, wz = z0 + py * MINI_TERRAIN_STEP;
+    const h = heightAt(wx, wz);
+    let c: number[];
+    if (h <= SEA) c = [58, 104, 168];
+    else {
+      const ob = overworldBiomeAt(wx, wz);
+      if (ob === 'snow' || ob === 'taiga') c = [218, 228, 238];
+      else if (ob === 'swamp') c = [78, 102, 66];
+      else if (ob === 'jungle' || ob === 'bamboo_jungle') c = [66, 126, 48];
+      else if (ob === 'desert' || ob === 'badlands') c = [196, 164, 104];
+      else if (h >= 47) c = [138, 142, 150];
+      else c = [92, 148, 62];
+    }
+    const k = (py * MINI_TERRAIN_SIZE + px) * 4;
+    img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+if (navWrapEl) navWrapEl.hidden = !NAV_ENABLED;
+if (mapPanelEl) mapPanelEl.classList.toggle('nav', NAV_ENABLED);
+if (mapReadoutEl) mapReadoutEl.hidden = !NAV_ENABLED;
 export function markExplored() {
   const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
   if (pcx === exploredCX && pcz === exploredCZ) return; // 数值比较：免每帧字符串拼接
   exploredCX = pcx; exploredCZ = pcz;
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) explored.set((pcx + dx) + ',' + (pcz + dz), 1);
 }
+function cachedCivCenter(kind: string, rx: number, rz: number): StructurePoint | null {
+  const key = `${kind}:${rx}:${rz}`;
+  if (civCenterCache.has(key)) return civCenterCache.get(key)!;
+  const def = CIV_STRUCTURES.find(d => d.name === kind);
+  const p = def ? def.center(rx, rz) : null;
+  if (civCenterCache.size > 32768) civCenterCache.clear();
+  civCenterCache.set(key, p ? { x: p.x, z: p.z } : null);
+  return p;
+}
+
+/** 每类从近到远搜索，找到 2 座后停止；结果按玩家真实距离排序，跨类型不会重复。 */
+function scanCivSites(): CivSite[] {
+  const found: CivSite[] = [];
+  const maxRadius = 16384;
+  for (const def of CIV_STRUCTURES) {
+    const kind = def.name;
+    const meta = CIV_META[kind];
+    if (!meta) continue;
+    const cell = def.cell;
+    const nearest: CivSite[] = [];
+    const maxRing = Math.ceil(maxRadius / cell);
+    const pcx = Math.floor(player.pos.x / cell), pcz = Math.floor(player.pos.z / cell);
+    for (let ring = 0; ring <= maxRing; ring++) {
+      for (let dz = -ring; dz <= ring; dz++) for (let dx = -ring; dx <= ring; dx++) {
+        if (ring > 0 && Math.abs(dx) !== ring && Math.abs(dz) !== ring) continue;
+        const rx = pcx + dx, rz = pcz + dz;
+        const p = cachedCivCenter(kind, rx, rz);
+        if (!p) continue;
+        const point = navPoint(`${kind}:${rx}:${rz}`, p.x, p.z, player.pos.x, player.pos.z);
+        if (point.distance > maxRadius) continue;
+        nearest.push({ ...point, kind, ...meta });
+        nearest.sort((a, b) => a.distance - b.distance);
+        if (nearest.length > 2) nearest.pop();
+      }
+      if (nearest.length >= 2 && ring * cell > nearest[nearest.length - 1].distance + cell) break;
+    }
+    found.push(...nearest);
+  }
+  found.sort((a, b) => a.distance - b.distance);
+  return found.slice(0, 16);
+}
+
+function refreshCivSites(force = false): void {
+  if (!NAV_ENABLED) return;
+  const now = performance.now();
+  if (!force && now - civScanAt < 4000 && Math.hypot(player.pos.x - civScanX, player.pos.z - civScanZ) < 1024) return;
+  civScanAt = now; civScanX = player.pos.x; civScanZ = player.pos.z;
+  civSites = scanCivSites();
+  if (lockedCivSite) {
+    lockedCivSite = { ...lockedCivSite, ...navPoint(lockedCivSite.id, lockedCivSite.x, lockedCivSite.z, player.pos.x, player.pos.z) };
+    if (!civSites.some(site => site.id === lockedCivSite!.id)) civSites.unshift(lockedCivSite);
+  }
+  updateLandmarkList();
+  drawHUDNavigation(now, true);
+}
+
+function scheduleCivScan(): void {
+  if (!NAV_ENABLED || civScanScheduled) return;
+  civScanScheduled = true;
+  setTimeout(() => { civScanScheduled = false; refreshCivSites(true); }, 80);
+}
+
+export function getCivSites(): readonly CivSite[] { return civSites; }
+
+function selectCivSite(site: CivSite): void {
+  selectedCivId = site.id;
+  lockedCivSite = site;
+  mapFocus = { x: site.x, z: site.z };
+  const point = navPoint(site.id, site.x, site.z, player.pos.x, player.pos.z);
+  const need = point.distance * 1.35;
+  while (mapScaleIndex < MAP_SPANS.length - 1 && MAP_SPANS[mapScaleIndex] < need) mapScaleIndex++;
+  ensureMapBase(true);
+  updateLandmarkList();
+  drawMap();
+}
+
 export function ensureMapBase(force = false) {
-  // 以玩家为中心绘制 512×512 范围的基图（2 块/像素）；移动超过 80 格才重绘
-  if (!force && mapBase && Math.hypot(player.pos.x - mapCenter.x, player.pos.z - mapCenter.z) < 80) return;
-  mapCenter = { x: Math.round(player.pos.x / 2) * 2, z: Math.round(player.pos.z / 2) * 2 };
+  const step = mapStep();
+  const target = mapFocus || player.pos;
+  const cx = Math.round(target.x / step) * step;
+  const cz = Math.round(target.z / step) * step;
+  const panThreshold = Math.max(80, step * 16);
+  if (!force && mapBase && !mapFocus && Math.hypot(player.pos.x - cx, player.pos.z - cz) < panThreshold) return;
+  mapCenter = { x: cx, z: cz };
   const base = document.createElement('canvas');
   base.width = 256; base.height = 256;
-  mapBase = base;
   const g = base.getContext('2d');
   if (!g) throw new Error('2D canvas context unavailable for map');
   const img = g.createImageData(256, 256);
   const hgrid = new Float32Array(256 * 256);
   for (let py = 0; py < 256; py++) for (let px = 0; px < 256; px++) {
-    hgrid[py * 256 + px] = heightAt(mapCenter.x - 256 + px * 2, mapCenter.z - 256 + py * 2);
+    hgrid[py * 256 + px] = heightAt(cx - 128 * step + px * step, cz - 128 * step + py * step);
   }
+  const fog = dead ? 0.15 : (NETHER_WORLD ? 0.7 : END_WORLD ? 0.7 : NAV_ENABLED ? 0.92 : 1.0);
   for (let py = 0; py < 256; py++) for (let px = 0; px < 256; px++) {
-    const wx = mapCenter.x - 256 + px * 2, wz = mapCenter.z - 256 + py * 2;
+    const wx = cx - 128 * step + px * step, wz = cz - 128 * step + py * step;
     const h = hgrid[py * 256 + px];
-    let c;
-    if (h <= SEA) {
+    let c: number[];
+    if (NETHER_WORLD) {
+      const nb = netherBiomeNameAt(wx, wz);
+      c = nb === 'crimson_forest' ? [115, 29, 42] : nb === 'warped_forest' ? [24, 100, 91] : nb === 'soul_sand_valley' ? [68, 51, 62] : [94, 34, 30];
+    } else if (h <= SEA) {
       const d2 = Math.min(1, (SEA - h) / 10);
       c = [Math.round(74 - 42 * d2), Math.round(124 - 54 * d2), Math.round(200 - 62 * d2)];
     } else {
@@ -73,23 +229,27 @@ export function ensureMapBase(force = false) {
     }
     const hx = hgrid[py * 256 + Math.max(0, px - 1)], hz = hgrid[Math.max(0, py - 1) * 256 + px];
     const shade = Math.max(-26, Math.min(26, (h - (hx + hz) / 2) * 4));
+    const contour = NAV_ENABLED && step <= 2 && Math.floor(h / 4) % 3 === 0 ? -6 : 0;
     const k = (py * 256 + px) * 4;
-    img.data[k] = Math.max(0, Math.min(255, c[0] + shade));
-    img.data[k + 1] = Math.max(0, Math.min(255, c[1] + shade));
-    img.data[k + 2] = Math.max(0, Math.min(255, c[2] + shade));
+    img.data[k] = Math.max(0, Math.min(255, (c[0] + shade + contour) * fog));
+    img.data[k + 1] = Math.max(0, Math.min(255, (c[1] + shade + contour) * fog));
+    img.data[k + 2] = Math.max(0, Math.min(255, (c[2] + shade + contour) * fog));
     img.data[k + 3] = 255;
   }
   g.putImageData(img, 0, 0);
-  mapIcons = gatherMapIcons();
+  mapBase = base;
+  mapIcons = gatherMapIcons({ x: cx, z: cz });
+  if (NAV_ENABLED) refreshCivSites(true);
 }
-function gatherMapIcons(): MapIcon[] {
+function gatherMapIcons(center = mapCenter): MapIcon[] {
   const list: MapIcon[] = [];
   const scan = (size: number, fn: (x: number, z: number) => StructurePoint | null, c: string, s: number) => {
-    const r0x = Math.floor((player.pos.x - 300) / size), r1x = Math.floor((player.pos.x + 300) / size);
-    const r0z = Math.floor((player.pos.z - 300) / size), r1z = Math.floor((player.pos.z + 300) / size);
+    const radius = NAV_ENABLED ? Math.min(300, MAP_SPANS[mapScaleIndex] / 2) : 300;
+    const r0x = Math.floor((center.x - radius) / size), r1x = Math.floor((center.x + radius) / size);
+    const r0z = Math.floor((center.z - radius) / size), r1z = Math.floor((center.z + radius) / size);
     for (let rz2 = r0z; rz2 <= r1z; rz2++) for (let rx2 = r0x; rx2 <= r1x; rx2++) {
       const st = fn(rx2, rz2);
-      if (st && Math.abs(st.x - player.pos.x) < 300 && Math.abs(st.z - player.pos.z) < 300) list.push({ x: st.x, z: st.z, c, s });
+      if (st && Math.abs(st.x - center.x) < radius && Math.abs(st.z - center.z) < radius) list.push({ x: st.x, z: st.z, c, s });
     }
   };
   scan(128, villageCenter, '#ffd75e', 7);
@@ -132,41 +292,74 @@ export function drawMap() {
   const now = performance.now();
   if (now - lastMapDrawAt < 33) return;
   lastMapDrawAt = now;
-  if (Math.hypot(player.pos.x - mapCenter.x, player.pos.z - mapCenter.z) > 48) ensureMapBase(true); // 走远后自动重新取景
   const cv = mapCanvasEl;
   if (!cv) return;
   const g = cv.getContext('2d');
   if (!g) return;
-  if (!mapBase) { ensureMapBase(true); if (!mapBase) return; }
+  const step = mapStep();
+  if (!mapBase) ensureMapBase(true);
+  else if (!mapFocus && Math.hypot(player.pos.x - mapCenter.x, player.pos.z - mapCenter.z) > Math.max(80, step * 16)) ensureMapBase(true);
+  if (!mapBase) return;
+  if (NAV_ENABLED) refreshCivSites();
+  const unit = 2 / step;
+  const sx = (x: number) => (x - mapCenter.x) * unit + 256;
+  const sz = (z: number) => (z - mapCenter.z) * unit + 256;
   g.imageSmoothingEnabled = false;
   g.drawImage(mapBase, 0, 0, 512, 512);
-  // 探索迷雾（未走过的区块变暗）
-  g.fillStyle = 'rgba(8, 11, 18, 0.93)';
-  const c0x = Math.floor((mapCenter.x - 256) / 16), c1x = Math.floor((mapCenter.x + 255) / 16);
-  const c0z = Math.floor((mapCenter.z - 256) / 16), c1z = Math.floor((mapCenter.z + 255) / 16);
-  for (let cz = c0z; cz <= c1z; cz++) for (let cx = c0x; cx <= c1x; cx++) {
-    if (explored.has(cx + ',' + cz)) continue;
-    g.fillRect(cx * 16 - mapCenter.x + 256, cz * 16 - mapCenter.z + 256, 16, 16);
+  // 探索迷雾（未走过的区块变暗；缩放后按真实世界尺寸换算）
+  g.fillStyle = 'rgba(8, 11, 18, 0.9)';
+  const half = 128 * step, chunkPx = 16 * unit;
+  const c0x = Math.floor((mapCenter.x - half) / 16), c1x = Math.floor((mapCenter.x + half) / 16);
+  const c0z = Math.floor((mapCenter.z - half) / 16), c1z = Math.floor((mapCenter.z + half) / 16);
+  // 高缩放档按粗格缓存迷雾，避免数万次 subpixel fillRect 卡死主线程；自然世界保持原粒度。
+  const fogCellChunks = !NAV_ENABLED || step <= 2 ? 1 : step <= 8 ? 4 : step <= 32 ? 16 : 32;
+  for (let cz = c0z; cz <= c1z; cz += fogCellChunks) for (let cx = c0x; cx <= c1x; cx += fogCellChunks) {
+    const sampleX = cx + Math.floor(fogCellChunks / 2), sampleZ = cz + Math.floor(fogCellChunks / 2);
+    if (explored.has(sampleX + ',' + sampleZ)) continue;
+    g.fillRect(sx(cx * 16), sz(cz * 16), chunkPx * fogCellChunks + 0.5, chunkPx * fogCellChunks + 0.5);
   }
-  // 地标
+  const selected = lockedCivSite || undefined;
+  // 导航线：玩家 → 选中巨构；锁定地标时即使玩家在图外也保留方向关系。
+  if (selected) {
+    g.save(); g.strokeStyle = selected.color; g.lineWidth = 2; g.setLineDash([7, 6]);
+    g.beginPath(); g.moveTo(sx(player.pos.x), sz(player.pos.z)); g.lineTo(sx(selected.x), sz(selected.z)); g.stroke(); g.restore();
+    const def = CIV_STRUCTURES.find(d => d.name === selected.kind);
+    const extent = Math.max(6, Math.min(90, (def?.ext || 256) * unit));
+    g.beginPath(); g.arc(sx(selected.x), sz(selected.z), extent, 0, Math.PI * 2);
+    g.fillStyle = selected.color + '22'; g.fill(); g.lineWidth = 2; g.strokeStyle = selected.color; g.stroke();
+  }
   for (const ic of mapIcons) {
-    const sx = ic.x - mapCenter.x + 256, sz = ic.z - mapCenter.z + 256;
-    if (sx < -8 || sx > 520 || sz < -8 || sz > 520) continue;
+    const px = sx(ic.x), pz = sz(ic.z);
+    if (px < -8 || px > 520 || pz < -8 || pz > 520) continue;
     g.fillStyle = ic.c; g.globalAlpha = 0.95;
-    g.fillRect(sx - ic.s / 2, sz - ic.s / 2, ic.s, ic.s);
+    g.fillRect(px - ic.s / 2, pz - ic.s / 2, ic.s, ic.s);
     g.globalAlpha = 1;
   }
-  // 出生点
-  const sxp = SPAWN.x - mapCenter.x + 256, szp = SPAWN.z - mapCenter.z + 256;
+  // 八类文明巨构：远景也保留地标，不依赖 300 格旧结构扫描半径。
+  for (let i = 0; i < civSites.length; i++) {
+    const site = civSites[i], px = sx(site.x), pz = sz(site.z);
+    if (px < -20 || px > 532 || pz < -20 || pz > 532) continue;
+    const isSelected = site.id === selectedCivId;
+    g.save(); g.translate(px, pz); g.rotate(Math.PI / 4);
+    g.fillStyle = site.color; g.strokeStyle = '#07111f'; g.lineWidth = 2;
+    const size = isSelected ? 10 : 6;
+    g.fillRect(-size / 2, -size / 2, size, size); g.strokeRect(-size / 2, -size / 2, size, size); g.restore();
+    if (isSelected || i < 2 || MAP_SPANS[mapScaleIndex] <= 2048) {
+      const name = lang === 'en' ? site.en : site.zh;
+      g.font = isSelected ? 'bold 12px sans-serif' : '10px sans-serif'; g.textAlign = 'center';
+      g.lineWidth = 3; g.strokeStyle = 'rgba(3,8,15,.95)'; g.strokeText(name, px, pz - 10);
+      g.fillStyle = isSelected ? '#fff' : site.color; g.fillText(name, px, pz - 10);
+    }
+  }
+  const sxp = sx(SPAWN.x), szp = sz(SPAWN.z);
   if (sxp > -10 && sxp < 522 && szp > -10 && szp < 522) {
     g.fillStyle = '#ff4d4d';
     g.beginPath(); g.arc(sxp, szp, 5, 0, 7); g.fill();
     g.fillStyle = '#fff'; g.font = 'bold 10px sans-serif'; g.textAlign = 'center';
     g.fillText(lang === 'en' ? 'SPAWN' : '出生点', sxp, szp - 9);
   }
-  // 地图标记（玩家自标：红点黑描边 + 可选 8px 白字黑描边名字；无编辑 UI，仅经 API/存档维护）
   for (const mk of mapMarkerList) {
-    const mx = mk.x - mapCenter.x + 256, mz = mk.z - mapCenter.z + 256;
+    const mx = sx(mk.x), mz = sz(mk.z);
     if (mx < -8 || mx > 520 || mz < -8 || mz > 520) continue;
     g.beginPath(); g.arc(mx, mz, 3.5, 0, 7);
     g.fillStyle = '#ff3b30'; g.fill();
@@ -175,24 +368,171 @@ export function drawMap() {
       g.font = '8px sans-serif'; g.textAlign = 'center';
       g.lineWidth = 2; g.strokeStyle = '#000';
       g.strokeText(mk.name, mx, mz - 6);
-      g.fillStyle = '#fff';
-      g.fillText(mk.name, mx, mz - 6);
+      g.fillStyle = '#fff'; g.fillText(mk.name, mx, mz - 6);
     }
   }
-  // 玩家箭头（地图以玩家为中心）
-  const ppx = player.pos.x - mapCenter.x + 256, ppz = player.pos.z - mapCenter.z + 256;
-  g.save(); g.translate(ppx, ppz); g.rotate(-player.yaw);
-  g.fillStyle = '#ffffff'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
-  g.beginPath(); g.moveTo(0, -9); g.lineTo(6, 7); g.lineTo(0, 3.5); g.lineTo(-6, 7); g.closePath(); g.fill(); g.stroke();
-  g.restore();
+  // 玩家箭头：图内显示真实朝向；锁定巨构而玩家在图外时显示边缘方向箭头。
+  const ppx = sx(player.pos.x), ppz = sz(player.pos.z);
+  if (ppx >= 0 && ppx <= 512 && ppz >= 0 && ppz <= 512) {
+    g.save(); g.translate(ppx, ppz); g.rotate(-player.yaw);
+    g.fillStyle = '#ffffff'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(0, -9); g.lineTo(6, 7); g.lineTo(0, 3.5); g.lineTo(-6, 7); g.closePath(); g.fill(); g.stroke();
+    g.restore();
+  } else {
+    const edge = navEdgePosition((ppx - 256) / 236, (ppz - 256) / 236);
+    g.save(); g.translate(256 + edge.x * 236, 256 + edge.y * 236); g.rotate(Math.atan2(edge.y, edge.x) + Math.PI / 2);
+    g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 7); g.lineTo(-7, 7); g.closePath(); g.fill(); g.stroke(); g.restore();
+  }
   drawCompassRose(g, 448, 64, 42, true);
-  g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, 492, 512, 20);
-  g.fillStyle = '#fff'; g.font = '12px monospace'; g.textAlign = 'left';
-  // R78 下界群系名：nether 会话按 netherBiomeNameAt 细分（绯红森林/诡异森林/灵魂沙谷/玄武岩三角洲/下界荒地），
-  // 自然世界群系名走既有 bioName 表零破坏。
   const _bioX = Math.floor(player.pos.x), _bioZ = Math.floor(player.pos.z), _bio = biomeAt(_bioX, _bioZ);
   const bioName = _bio === 'nether' ? netherBiomeNameAt(_bioX, _bioZ) : T(overworldBiomeKeyAt(_bioX, _bioZ));
-  g.fillText(`X ${player.pos.x.toFixed(0)}   Z ${player.pos.z.toFixed(0)}   ${T('biomeL')}: ${bioName}   ${T('weatherL')}: ${T('w' + weather[0].toUpperCase() + weather.slice(1))}`, 8, 506);
+  g.fillStyle = '#fff'; g.font = '12px monospace'; g.textAlign = 'left';
+  if (NAV_ENABLED) {
+    g.fillStyle = 'rgba(0,0,0,0.66)'; g.fillRect(0, 490, 512, 22);
+    g.fillStyle = '#fff';
+    g.fillText(`X ${player.pos.x.toFixed(1)}  Y ${player.pos.y.toFixed(1)}  Z ${player.pos.z.toFixed(1)}  ${T('biomeL')}: ${bioName}`, 8, 505);
+  } else {
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, 492, 512, 20);
+    g.fillStyle = '#fff';
+    g.fillText(`X ${player.pos.x.toFixed(0)}   Z ${player.pos.z.toFixed(0)}   ${T('biomeL')}: ${bioName}   ${T('weatherL')}: ${T('w' + weather[0].toUpperCase() + weather.slice(1))}`, 8, 506);
+  }
+  updateMapChrome();
+}
+function updateMapChrome(): void {
+  const coords = `X ${player.pos.x.toFixed(1)}   Y ${player.pos.y.toFixed(1)}   Z ${player.pos.z.toFixed(1)}`;
+  if (mapReadoutEl) mapReadoutEl.textContent = coords;
+  if (mapScaleBtn) mapScaleBtn.textContent = `${lang === 'en' ? 'Zoom' : '缩放'}：${MAP_SPANS[mapScaleIndex]} ${lang === 'en' ? 'm' : '格'}`;
+  if (mapFollowBtn) {
+    mapFollowBtn.textContent = mapFocus ? (lang === 'en' ? 'Follow player' : '跟随玩家') : (lang === 'en' ? 'Player centered' : '已跟随玩家');
+    mapFollowBtn.disabled = !mapFocus;
+  }
+  if (mapHintEl) mapHintEl.textContent = NAV_ENABLED
+    ? (lang === 'en'
+      ? 'Tab close · white arrow = you · diamonds = civilization landmarks · click a landmark to navigate'
+      : 'Tab 关闭 · 白箭头 = 你 · 菱形 = 文明巨构 · 点击地标显示距离与方位')
+    : T('mapHint');
+}
+
+const landmarkButtons = new Map<string, { button: HTMLButtonElement; dist: HTMLSpanElement }>();
+function updateLandmarkList(): void {
+  if (!NAV_ENABLED || !landmarkListEl) return;
+  if (landmarkEmptyEl) landmarkEmptyEl.hidden = civSites.length > 0;
+  if (landmarkHeadingEl) landmarkHeadingEl.textContent = lang === 'en' ? 'Nearby civilization landmarks' : '附近文明巨构';
+  const live = new Set(civSites.map(site => site.id));
+  for (const [id, refs] of landmarkButtons) {
+    if (live.has(id)) continue;
+    refs.button.remove();
+    landmarkButtons.delete(id);
+  }
+  for (const site of civSites) {
+    const point = navPoint(site.id, site.x, site.z, player.pos.x, player.pos.z);
+    let refs = landmarkButtons.get(site.id);
+    if (!refs) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.site = site.id;
+      const dot = document.createElement('span'); dot.className = 'landmarkDot'; dot.style.background = site.color;
+      const name = document.createElement('span'); name.className = 'landmarkName'; name.textContent = lang === 'en' ? site.en : site.zh;
+      const dist = document.createElement('span'); dist.className = 'landmarkDist';
+      button.append(dot, name, dist);
+      button.addEventListener('click', () => selectCivSite(site));
+      refs = { button, dist };
+      landmarkButtons.set(site.id, refs);
+    }
+    refs.button.className = 'landmarkBtn' + (site.id === selectedCivId ? ' active' : '');
+    refs.button.setAttribute('aria-label', `${lang === 'en' ? site.en : site.zh}, ${navDistanceText(point.distance, lang)}, ${navCompass(point.bearing, lang)}`);
+    refs.dist.textContent = `${navDistanceText(point.distance, lang)} ${navCompass(point.bearing, lang)}`;
+    landmarkListEl.appendChild(refs.button);
+  }
+}
+
+let lastNavDrawAt = 0;
+export function drawHUDNavigation(now = performance.now(), force = false): void {
+  if (!NAV_ENABLED || !miniMapEl) return;
+  if (!force && now - lastNavDrawAt < 100) return;
+  lastNavDrawAt = now;
+  if (!Number.isFinite(civScanAt) || civScanAt < 0) scheduleCivScan();
+  else refreshCivSites();
+  const coords = `X ${player.pos.x.toFixed(1)} Y ${player.pos.y.toFixed(1)} Z ${player.pos.z.toFixed(1)}`;
+  if (miniCoordsEl) miniCoordsEl.textContent = coords;
+  const selected = lockedCivSite || undefined;
+  const target = selected || civSites[0];
+  if (miniTargetEl) {
+    if (!target) miniTargetEl.textContent = lang === 'en' ? 'Scanning civilization landmarks…' : '正在扫描文明地标…';
+    else {
+      const point = navPoint(target.id, target.x, target.z, player.pos.x, player.pos.z);
+      miniTargetEl.textContent = `${lang === 'en' ? target.en : target.zh} · ${navDistanceText(point.distance, lang)} ${navCompass(point.bearing, lang)}`;
+    }
+  }
+  const g = miniMapEl.getContext('2d');
+  if (!g) return;
+  g.clearRect(0, 0, 176, 176);
+  g.fillStyle = '#0b1421'; g.fillRect(0, 0, 176, 176);
+  refreshMiniTerrain();
+  if (miniTerrainCanvas) {
+    g.globalAlpha = 0.62;
+    g.drawImage(miniTerrainCanvas, 0, 0, 176, 176);
+    g.globalAlpha = 1;
+  }
+  // 768×768 格雷达，正北向上；等高环让距离可读。
+  g.strokeStyle = 'rgba(150,190,235,.2)'; g.lineWidth = 1;
+  for (const r of [28, 56, 84]) { g.beginPath(); g.arc(88, 88, r, 0, Math.PI * 2); g.stroke(); }
+  g.beginPath(); g.moveTo(88, 4); g.lineTo(88, 172); g.moveTo(4, 88); g.lineTo(172, 88); g.stroke();
+  g.fillStyle = '#9fc8ff'; g.font = 'bold 10px sans-serif'; g.textAlign = 'center'; g.fillText('N', 88, 12);
+  const scale = 80 / 256;
+  for (const site of civSites) {
+    const dx = (site.x - player.pos.x) * scale, dz = (site.z - player.pos.z) * scale;
+    if (Math.hypot(dx, dz) > 80) continue;
+    g.save(); g.translate(88 + dx, 88 + dz); g.rotate(Math.PI / 4);
+    g.fillStyle = site.color; g.fillRect(-2.5, -2.5, 5, 5); g.restore();
+  }
+  if (target) {
+    const dx = (target.x - player.pos.x) * scale, dz = (target.z - player.pos.z) * scale;
+    if (Math.hypot(dx, dz) <= 80) {
+      g.strokeStyle = target.color; g.lineWidth = 2;
+      g.beginPath(); g.arc(88 + dx, 88 + dz, 6, 0, Math.PI * 2); g.stroke();
+    } else {
+      const edge = navEdgePosition(dx, dz);
+      g.save(); g.translate(88 + edge.x * 73, 88 + edge.y * 73); g.rotate(Math.atan2(edge.y, edge.x) + Math.PI / 2);
+      g.fillStyle = target.color; g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 5); g.lineTo(-5, 5); g.closePath(); g.fill(); g.restore();
+    }
+  }
+  g.save(); g.translate(88, 88); g.rotate(-player.yaw);
+  g.fillStyle = '#fff'; g.strokeStyle = '#02060b'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(0, -8); g.lineTo(5, 6); g.lineTo(0, 3); g.lineTo(-5, 6); g.closePath(); g.fill(); g.stroke(); g.restore();
+}
+
+if (miniMapButton) miniMapButton.addEventListener('click', () => toggleMap());
+if (mapScaleBtn) mapScaleBtn.addEventListener('click', () => {
+  mapScaleIndex = (mapScaleIndex + 1) % MAP_STEPS.length;
+  ensureMapBase(true); drawMap();
+});
+if (mapFollowBtn) mapFollowBtn.addEventListener('click', () => {
+  mapFocus = null; ensureMapBase(true); drawMap();
+});
+if (mapCanvasEl) mapCanvasEl.addEventListener('click', (e) => {
+  if (!NAV_ENABLED || !mapOpen) return;
+  const rect = mapCanvasEl.getBoundingClientRect();
+  const px = (e.clientX - rect.left) * 512 / rect.width;
+  const pz = (e.clientY - rect.top) * 512 / rect.height;
+  let nearest: CivSite | null = null, nearestDistance = 18;
+  for (const site of civSites) {
+    const sx = (site.x - mapCenter.x) * (2 / mapStep()) + 256;
+    const sz = (site.z - mapCenter.z) * (2 / mapStep()) + 256;
+    const distance = Math.hypot(sx - px, sz - pz);
+    if (distance < nearestDistance) { nearest = site; nearestDistance = distance; }
+  }
+  if (nearest) selectCivSite(nearest);
+});
+
+export function openMap(): void {
+  if (dead || mapOpen) return;
+  toggleMap();
+}
+export function closeMap(): void {
+  if (!mapOpen) return;
+  toggleMap();
 }
 export function toggleMap() {
   if (dead) return;
@@ -202,7 +542,7 @@ export function toggleMap() {
     releaseGameInput(false);
     for (const k in keys) keys[k] = false;
     _setMouseR(false); _setMouseL(false);
-    markPanelOpen('mapOverlay'); // 参与「最后打开的先关」顺序（此前从不标记，触屏返回按钮退化为登记序兜底）
+    markPanelOpen('mapOverlay'); // 参与「最后打开的先关」顺序（触屏返回按钮退化为登记序兜底）
     ensureMapBase();
   } else {
     lockPointer();

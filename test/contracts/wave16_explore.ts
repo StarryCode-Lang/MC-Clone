@@ -14,7 +14,7 @@
  *      ENCHANTS 三条新附魔 + mace kind + 互斥组。
  *   6. 考古：战利品确定性 / 3 步刷净 / 进度登记清零。
  *   7. 群系探索成就：6 条群系成就 + 全收集「群系环游」。
- *   8. 静态接线守卫：crafting/creative/atlas 源码含新内容；WORLDGEN_VERSION=39。
+ *   8. 静态接线守卫：crafting/creative/atlas 源码含新内容；WORLDGEN_VERSION=40。
  */
 import { bundleContract, makeChecker, BANNER_RAF_CTX_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 import { readFileSync } from 'node:fs';
@@ -253,7 +253,7 @@ const { check, checks } = makeChecker();
   check(/IT_BRUSH/.test(craftingSrc) && /IT_OCEAN_EXPLORER_MAP/.test(craftingSrc) && /IT_WOODLAND_EXPLORER_MAP/.test(craftingSrc), '刷子/两种探险家地图配方已接线');
   check(/IT_BRUSH/.test(creativeSrc) && /IT_MACE/.test(creativeSrc) && /POWDER_SNOW/.test(creativeSrc), '创造库收录新方块/物品');
   check(/paintTile\(529/.test(atlasSrc) && /paintTile\(532/.test(atlasSrc), '图集 529-532 已绘制');
-  check(M.WORLDGEN_VERSION === 39, `WORLDGEN_VERSION=39（got ${M.WORLDGEN_VERSION}）`);
+  check(M.WORLDGEN_VERSION === 40, `WORLDGEN_VERSION=40（got ${M.WORLDGEN_VERSION}）`);
 }
 
 console.log(JSON.stringify({ checks, status: 'PASS' }));

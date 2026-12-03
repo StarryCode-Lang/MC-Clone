@@ -86,6 +86,19 @@ for (const d of STRUCTURES) {
   perType.set(d.name, { sites: count, blocks: 0 });
 }
 
+// 每两个 u16 合成一个 u32 读取，减少全高区块扫描的循环次数；逐半字判断，口径不变。
+function countNonAir(data) {
+  const words = new Uint32Array(data.buffer, data.byteOffset, data.byteLength >>> 2);
+  let n = 0;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === 0) continue;
+    if ((w & 0xffff) !== 0) n++;
+    if ((w >>> 16) !== 0) n++;
+  }
+  return n;
+}
+
 // 逐区块重放：一张空白 u16 区块，多个结构按 stamp 顺序叠加；只统计非空气。
 const data = new Uint16Array(CELL * H * CELL);
 let total = 0;
@@ -101,8 +114,7 @@ for (const [key, jobs] of chunkJobs) {
     seen.add(sig);
     d.stamp(data, cx, cz, s);
   }
-  let n = 0;
-  for (let i = 0; i < data.length; i++) if (data[i] !== 0) n++;
+  const n = countNonAir(data);
   total += n;
   // 把本区块数量摊回各结构类型：按结构包围盒粗分，避免重复计数时的归属争议，
   // 这里只做展示用估算；总量以逐区块去重后的 total 为准。
@@ -128,7 +140,7 @@ for (const d of STRUCTURES) {
     for (let cz = bz0; cz <= bz1; cz++) for (let cx = bx0; cx <= bx1; cx++) {
       local.fill(0);
       d.stamp(local, cx, cz, s);
-      for (let i = 0; i < local.length; i++) if (local[i] !== 0) blocks++;
+      blocks += countNonAir(local);
     }
   }
   solo.set(d.name, { sites: nSites, blocks });

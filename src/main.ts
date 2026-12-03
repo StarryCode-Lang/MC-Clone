@@ -11,6 +11,7 @@ import { WATER } from './blocks';
 import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
 import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, GPU_TIMER, JUPITER_HOR, JUPITER_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, setSmaa, smaaEnabled, smooth01, stars, sun, sunDir, sunGlow, uGlowAmt, uSkyHor, uSkyTop, uSunDir } from './render';
 import { initWasm } from './wasm/wasm';
+import { visualQuality } from './lighting_quality';
 import { initStream } from './stream';
 import { initCache } from './cache';
 import { applySaveData, initSave, loadGame, pendingSavedSelection, takePendingCursorDrops } from './save';
@@ -19,7 +20,7 @@ import { spawnBubbles, spawnDrop, updateArrows, updateDrops, updateFlames, updat
 import { updatePrecip, updateWeather, wCur, setColumnTopSource, setPrecipViewpointSource } from './weather';
 import { isSolid, physicsStep, player, targetFov } from './player';
 import { _setSwingT, handItemModel, heldGroup, heldItemModel, selectSlot, swingT, updateHeld, updateHotbar } from './inventory';
-import { drawHUDCompass, drawMap, mapOpen, markExplored } from './map';
+import { drawHUDCompass, drawHUDNavigation, drawMap, mapOpen, markExplored } from './map';
 import { updateSteve, type HeldModels } from './steve';
 import { updateMobs, mobs, killMob } from './entities';
 import { beaconBuffAt, BEACON_EFFECTS, BEACON_TIERS, beaconEffectsFor, updateBeaconBeams } from './wonder_r35_beacon';
@@ -387,6 +388,7 @@ function animate() {
   prof('hud', () => {
     markExplored();
     drawHUDCompass();
+    drawHUDNavigation();
     if (mapOpen) drawMap();
   });
   prof('steve', () => { _steveRefs.heldGroup = heldGroup; _steveRefs.heldItemModel = heldItemModel; _steveRefs.handItemModel = handItemModel; updateSteve(dt, _steveRefs); });
@@ -505,8 +507,8 @@ function animate() {
   });
 
   prof('render', () => {
-    // 画质自适应：帧时间分布尾部超出垂直同步预算 → 关掉 SMAA（保住帧率）
-    {
+    // 画质自适应：经典档可关闭 SMAA；写实档由 DRS 调整分辨率，避免反复重建后处理。
+    if (visualQuality === 0) {
       const frameMs = dt * 1000;
       if (aaPeriodSamples < 180 && frameMs > 0) {
         aaPeriodSamples++;
@@ -536,7 +538,7 @@ function animate() {
       updateBeaconBeams(scene, dt, near);
     }
     const pp = postProcessing.pp;
-    if (smaaEnabled && postProcessing.ready && pp) pp.render(); else renderer.render(scene, camera);
+    if (postProcessing.ready && pp) pp.render(); else renderer.render(scene, camera);
     // P1：GPU 时间戳（?gputimer=1）。后端不支持时 resolve 返回 null，不写字段。
     if (GPU_TIMER) {
       const resolve = (renderer as unknown as { resolveTimestampsAsync?: (t?: string) => Promise<number | null> }).resolveTimestampsAsync;

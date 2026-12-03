@@ -25,6 +25,14 @@
 | `delta_test.mjs` | `delta_light` 增量光照 vs 全量 `relight` 差分模糊测试。**分档**：默认 1000 步（~8s），`--full` 3000 步（~26s），`--steps=N` 自定义；位置参数是随机种子 | `node tools/delta_test.mjs [--full] [--steps=N] [seed]` |
 | `render_recovery_test.mjs` | 渲染初始化失败时的降级恢复 |
 
+## 写实光影与 R97 验收
+
+| 脚本 | 用途 | 用法 |
+| --- | --- | --- |
+| `perf_visual_quality.mjs` | 2K 三档画质性能：静止/步行/高速飞行、切档尖峰、地图缩放，输出原始帧时间与 DRS | `npm run perf:visual-quality -- --headless --width=2560 --height=1440 --rd=16 --ms=5000 --warm-ms=15000` |
+| `wonder_civ_count.mjs` | 指定半径的结构方块计数与分项，输出原始 JSON | `node tools/wonder_civ_count.mjs --radius=2048 --min=100000 --seed=1337 --out=test/artifacts/wonder-count-2048-r97-final.json` |
+| `wonder_site_census.mjs` | 多半径 58 类结构站点普查与八类文明分项 | `node tools/wonder_site_census.mjs --radii=2048,4096,8192,16384 --seed=1337 --out=test/artifacts/wonder-site-census-r97-final.json` |
+
 ## 诊断探针（排障用，不参与任何闸门）
 
 | 脚本 | 用途 | 用法 |
@@ -58,6 +66,9 @@
 - R94 清洗移除的一次性探针：`tools/save_write_perf_probe.mjs`（存档分段写入测量，结论已沉淀
   进 docs/perf-optimization.md）、`tools/stream_attrib.mjs` + `tools/stream_report.mjs`（流送
   分账归因对，同上）、`test/_narrow_probe.mjs`（被闸门内的 `test/narrow_layout_audit.mjs` 取代）。
+- R97 收尾归档的一次性脚本：`test/browser_acceptance.mjs`（R95 固定输出）与
+  `tools/move_stress_probe.mjs`（临时 FOV 探针）。原件保存在
+  `node_modules/.tmp/project-artifacts-archive-20261203/scripts/`，不属于当前闸门。
 - 契约清单的唯一事实来源是 `test/contracts_manifest.mjs`；`test/contracts/*.ts` 与清单不一致时
   `verify` 启动即 FATAL（新增契约必须同时登记，`meta_contract_manifest` 再断一次）。
   临时 bundle 按进程号落在 `node_modules/.tmp-contracts.<pid>`，因此并行跑多个 `verify`

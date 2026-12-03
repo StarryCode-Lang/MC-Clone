@@ -12,7 +12,7 @@
  *      掉落（精准采集体 / 镐 4 碎片 / 徒手 2 / 未成熟无掉落）。
  *   7. 滴水石：石锥 ID 算术、悬垂列湿润判定、生长（尖端→锥部 + 新尖端）、落地伤害公式、
  *      支撑级联判定。
- *   8. 配方：8 条新配方计数 461 + 真实 matchRecipe；WORLDGEN_VERSION 39。
+ *   8. 配方：8 条新配方计数 461 + 真实 matchRecipe；WORLDGEN_VERSION 40。
  *
  * 运行方式：rolldown 自打包 + 桩模块（wave14 模式）。blocks/blocktables/mining/signs/
  * geology/stonecutter/crafting 走真实代码，world/player/fx/render 等重依赖以桩替换。
@@ -168,7 +168,7 @@ export { B, BT, canHarvest, blockLoot, registerSign, setSignText, signTextAt, si
   check(!B.w15SupportOk(() => B.AIR, 5, 44, 5, B.dripstonePointId(0, 3)), '石锥悬空 → 支撑不成立');
 
   /* —— 8. 版本 —— */
-  check(A0.WORLDGEN_VERSION === 39, `WORLDGEN_VERSION 39（got ${A0.WORLDGEN_VERSION}）`);
+  check(A0.WORLDGEN_VERSION === 40, `WORLDGEN_VERSION 40（got ${A0.WORLDGEN_VERSION}）`);
 }
 
 /* ==================== Bundle B：生长运行时（桩 world） ==================== */

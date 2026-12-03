@@ -150,6 +150,9 @@ function ensureMesh(st: MeshState, mat: THREE.Material, order: number): void {
   const m = acquireTerrainMesh(st.geo!, mat, order);
   m.position.set(0, 0, 0);
   m.matrixAutoUpdate = false; m.updateMatrix();
+  // 本轮不启用渲染器阴影贴图；接触阴影由 GTAO 提供，避免自定义 TSL 与 ShadowNode 冲突。
+  m.castShadow = false;
+  m.receiveShadow = false;
   st.mesh = m;
 }
 

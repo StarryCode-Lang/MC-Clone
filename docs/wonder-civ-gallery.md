@@ -1,16 +1,21 @@
-# 奇观世界 · 第二纪元：截图、参考图与跨主机复算
+# 奇观世界 · 第二纪元：R97 截图与本地复算
 
 ## 截图清单
 
-- `test/artifacts/wonder-civ/jupiter-sky.png`：木星巨行星 + 环带 + 浮空巨构
-- `test/artifacts/wonder-civ/mycelia.png`：菌丝王朝巨型菌盖群
-- `test/artifacts/wonder-civ/aurelian.png`：极光圣环戴森环与环上城邦
-- `test/artifacts/wonder-civ/jovian.png`：朱庇特云宫塔群
-- `test/artifacts/wonder-civ/prism.png`：棱镜档案晶柱群
-- `test/artifacts/wonder-civ/seraph.png`：炽天使座圣台巨像
-- `test/artifacts/wonder-civ/titan.png`：泰坦锻炉浮空工业平台
-- `test/artifacts/wonder-civ/voidchoir.png`：虚空圣咏倒悬大教堂
-- `test/artifacts/wonder-civ/cloudreef.png`：云海礁三叠云环
+R97 八类近景统一使用仓库内相对路径，均由本地 Intel Iris Xe 硬件 GPU 的 headless Chrome 强制网格后拍摄；不使用旧外链替代。
+
+| 图像 | 本地路径 | 内容 |
+| --- | --- | --- |
+| 极光圣环 | `docs/assets/wonder-r97/aurelian-close.png` | 戴森环与环上城邦 |
+| 虚空圣咏 | `docs/assets/wonder-r97/voidchoir-close.png` | 倒悬大教堂 |
+| 菌丝王朝 | `docs/assets/wonder-r97/mycelia-close.png` | 巨型菌盖群 |
+| 棱镜档案 | `docs/assets/wonder-r97/prism-close.png` | 晶柱阵列与档案立方 |
+| 泰坦锻炉 | `docs/assets/wonder-r97/titan-close.png` | 浮空工业平台与发动机 |
+| 朱庇特云宫 | `docs/assets/wonder-r97/jovian-close.png` | 三层云环与塔群 |
+| 炽天使座 | `docs/assets/wonder-r97/seraph-close.png` | 圣台巨像与翼 |
+| 云海礁 | `docs/assets/wonder-r97/cloudreef-close.png` | 三叠云环与云塔 |
+
+`test/artifacts/wonder-civ/*-close.json` 保存每类的中心、相机、强制网格统计与 renderer；旧全景图仅作历史文件名，不替代本轮近景证据。
 
 ## 参考图（设计灵感）
 
@@ -23,16 +28,23 @@
 - [气态巨行星上的环形浮空城](https://aka.doubaocdn.com/l/VwrkJiD5i0)
 - [深空圆盘城市](https://aka.doubaocdn.com/l/8f3mihSsjU)
 
-## 云主机复算
+## 本地原始 JSON 复算
 
-在 Linux 云主机重新 clone `67391aa` 后：
+R97 以当前本地源码和以下原始 JSON 为准，不依赖云主机：
 
-- `npm run typecheck` 通过。
-- `wonder_civ_count --radius=2048`：70,654,273 方块 / 5,072 站点 / 71 文明站点 / 58,140 区块，`passed=true`。
-- `wonder_civ_count --radius=4096`：238,397,564 方块 / 22,115 站点 / 241 文明站点 / 210,251 区块，`passed=true`。
-- `wonder_site_census --radii=4096,8192,16384,24576`：22,115 / 81,881 / 323,956 / 725,947，与本地结果逐位一致。
+- `docs/assets/wonder-r97/data/wonder-site-census-r97-final.json`：2048 / 4096 / 8192 / 16384 半径分别为 5,048 / 22,022 / 81,420 / 321,887 个 `sites`，文明站点分别为 47 / 148 / 593 / 2,289。
+- `docs/assets/wonder-r97/data/wonder-count-2048-r97-final.json`：2048 半径非自然方块、去重区块与 `passed` 的最终值以该文件为准。
+- 每个 census 报告的 `sites` 与 58 行 `rows[].sites` 之和一致，`civSites` 与八类文明分项之和一致。
+- 4096、8192、16384 当前只有站点普查 JSON，不得外推其非自然方块数、去重区块数或 `passed`。
 
-说明：云主机为软件 WebGL，渲染帧率不可用于性能结论；计数只依赖 CPU，结果可复算。
+复现命令：
+
+```powershell
+node tools/wonder_civ_count.mjs --radius=2048 --min=100000 --seed=1337 --out=test/artifacts/wonder-count-2048-r97-final.json
+node tools/wonder_site_census.mjs --radii=2048,4096,8192,16384 --seed=1337 --out=test/artifacts/wonder-site-census-r97-final.json
+```
+
+字段定义、`radius + ext` 边界及验收限制见 `docs/wonder-r97-acceptance.md`。旧版计数与云主机结论均不作为 R97 证据。
 
 ## 参数修正
 

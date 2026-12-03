@@ -96,6 +96,8 @@ export function endCitySites() { return []; }
 export function endObsidianPillars() { return []; }
 export const SPAWN = { x: 0, y: 64, z: 0 };
 export const StructureCenter = null;
+export const CIV_DISABLED = false;
+export const STRUCTURES = [];
 // 挑战光柱端到端：仅 citadel/colossus 两中心在 (0,0) 单元返回坐标（其余一律 null）
 export function citadelCenter(rx, rz) { return rx === 0 && rz === 0 ? { x: 40, z: -20, y: 64 } : null; }
 export function colossusCenter(rx, rz) { return rx === 0 && rz === 0 ? { x: -30, z: 10, y: 64 } : null; }

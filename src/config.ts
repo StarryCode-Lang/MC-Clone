@@ -36,7 +36,7 @@ export const CHUNK = 16, H = 512, SEA = 34;        // chunk size, world height (
 // 旧版本生成的区块不含青金石，必须递增以避免新旧生成器混淆。
 // v6（2026-10-26）：方块 ID 重编号（青金石矿 105→251、附魔台 102→255 等，让位给物品 ID
 // 空间）——v5 缓存里以 105 存储的青金石在 v6 语义下无效，必须整体失效重建。
-export const WORLDGEN_VERSION = 39; // 第19波 自然生态补全：树种升级/白桦·丛林巨树·深色橡木·红树/蘑菇岛/灰化土·砂土/滴水石洞穴/海带·可可·发光浆果藤/竹林边缘（extworldgen 确定性后处理——genChunkData 指纹不变，可观察输出改变 → 缓存命名空间整体失效重建） // 第16波 探索结构与群系：自然世界新增废弃营地/海底废墟/古迹废墟/试炼密室 + 村庄群系变体材料 + 子群系植被/细雪装饰（genChunkData 自然分支输出改变；奇观世界分支与 parity 指纹不变，基线版本字段单独更新；natural 缓存命名空间改按版本隔离） // 第15波 交互方块与生长系：紫水晶晶洞改「空心腔 + 母岩 + 芽/簇」（extworldgen 确定性后处理，genChunkData 指纹不变；缓存命名空间整体失效重建） // 第12波 末地深化：外岛 cell 群岛（heightAt END 分支扩展）+ 末地城多层/末地船 stamp（genChunkData END 分支输出改变 → 缓存命名空间整体失效重建；自然/奇观/下界分支与 parity 指纹不变，基线版本字段单独更新） // R83 下界深化：矿石/要塞/堡垒/化石/废弃传送门/巨型菌/玄武岩柱/群系过渡（extworldgen 确定性后处理；genChunkData 下界分支外的 parity 指纹不变，缓存命名空间整体失效重建——预期语义） // 第10波：地牢/废弃矿井/要塞自然刷怪笼（extworldgen 确定性后处理直写 u16 数据区——genChunkData 指纹不变，可观察输出改变 → 缓存命名空间整体失效重建） // R82（第4波）：珊瑚礁（extworldgen 确定性后处理，setExt 旁表通道——genChunkData 数据区不变、parity 指纹零漂移，缓存命名空间整体失效重建——预期语义） // R81：深板岩层/凝灰岩带 + 晶洞真玄武岩·方解石换装（extworldgen 确定性后处理，缓存命名空间整体失效重建——预期语义） // 第0波架构重构：区块存储 u8→u16（数据宽度变化 + 群系地表落格主通道，u8 时代缓存/存档回放整体失效重建） // R78：下界群系（netherBiomeAt 分流 + 群系地表） // R43：奇观美学装饰层 // R32-I：末地祭坛接入 + R31 府邸
+export const WORLDGEN_VERSION = 40; // 第19波 自然生态补全：树种升级/白桦·丛林巨树·深色橡木·红树/蘑菇岛/灰化土·砂土/滴水石洞穴/海带·可可·发光浆果藤/竹林边缘（extworldgen 确定性后处理——genChunkData 指纹不变，可观察输出改变 → 缓存命名空间整体失效重建） // 第16波 探索结构与群系：自然世界新增废弃营地/海底废墟/古迹废墟/试炼密室 + 村庄群系变体材料 + 子群系植被/细雪装饰（genChunkData 自然分支输出改变；奇观世界分支与 parity 指纹不变，基线版本字段单独更新；natural 缓存命名空间改按版本隔离） // 第15波 交互方块与生长系：紫水晶晶洞改「空心腔 + 母岩 + 芽/簇」（extworldgen 确定性后处理，genChunkData 指纹不变；缓存命名空间整体失效重建） // 第12波 末地深化：外岛 cell 群岛（heightAt END 分支扩展）+ 末地城多层/末地船 stamp（genChunkData END 分支输出改变 → 缓存命名空间整体失效重建；自然/奇观/下界分支与 parity 指纹不变，基线版本字段单独更新） // R83 下界深化：矿石/要塞/堡垒/化石/废弃传送门/巨型菌/玄武岩柱/群系过渡（extworldgen 确定性后处理；genChunkData 下界分支外的 parity 指纹不变，缓存命名空间整体失效重建——预期语义） // 第10波：地牢/废弃矿井/要塞自然刷怪笼（extworldgen 确定性后处理直写 u16 数据区——genChunkData 指纹不变，可观察输出改变 → 缓存命名空间整体失效重建） // R82（第4波）：珊瑚礁（extworldgen 确定性后处理，setExt 旁表通道——genChunkData 数据区不变、parity 指纹零漂移，缓存命名空间整体失效重建——预期语义） // R81：深板岩层/凝灰岩带 + 晶洞真玄武岩·方解石换装（extworldgen 确定性后处理，缓存命名空间整体失效重建——预期语义） // 第0波架构重构：区块存储 u8→u16（数据宽度变化 + 群系地表落格主通道，u8 时代缓存/存档回放整体失效重建） // R78：下界群系（netherBiomeAt 分流 + 群系地表） // R43：奇观美学装饰层 // R32-I：末地祭坛接入 + R31 府邸
 /** 游戏规则（/gamerule；会话内状态，不随存档持久化——边界）。
  *  keepInventory 默认 true = 本项目既有行为（死亡不掉物品）；false = 官方默认语义（死亡掉落）。 */
 export const gameRules = { keepInventory: true, doDaylightCycle: true, doMobSpawning: true, doMobLoot: true }; // D140 生物生成开关 + R9-E D265 掉落开关（官方 doMobLoot，只门禁物品掉落、经验保留——边界） // v8：D42 沙漠神殿结构接入（自然世界）——地形输出改变，v7 缓存/存档整体失效重建
@@ -96,13 +96,15 @@ export let curBright = 1;           // 当前世界亮度（粒子等使用）
 export interface UserSettings {
   res: number; sens: number; tsens: number; fov: number; bob: number; vol: number;
   lang: 'zh' | 'en'; rd: number; smaa: boolean; rm: boolean;
+  /** 0=经典，1=均衡写实，2=电影写实（SSR 近似反射 + GTAO 接触阴影）。 */
+  visuals: 0 | 1 | 2;
 }
 /* FOV 默认 80°（垂直）：2560×1440（16:9）下水平视场约 113.5°，落在人眼双眼重叠视野
  * （约 114–120°）的下沿——比旧的 75°（水平 107.4°）明显更宽，又不像 84°（116.6°）那样把
  * 视锥外扩到几何量 +20%、105 m/s 长途飞行掉到 61 fps。80° 是本机（Iris Xe / 2K）实测
  * 既能「看得更远更宽」又保住帧率的折中点：line 压测 82.64 fps（旧 75°/2.25×RD 为 77.35）。
  * URL `?fov=` 与设置滑杆仍可覆盖；用户主动调过的值优先。 */
-const settingsDefaults: UserSettings = { res: 0, sens: 1, tsens: 1, fov: 80, bob: 1, vol: 0.55, lang: 'zh', rd: 48, smaa: true, rm: false };
+const settingsDefaults: UserSettings = { res: 0, sens: 1, tsens: 1, fov: 80, bob: 1, vol: 0.55, lang: 'zh', rd: 48, smaa: true, rm: false, visuals: 1 };
 export const settings: UserSettings = Object.assign(
   settingsDefaults,
   (() => {
@@ -113,6 +115,8 @@ export const settings: UserSettings = Object.assign(
     } catch (e) { stored = {}; }
     // 减弱动效：首次运行（从未保存过该偏好）时跟随系统 prefers-reduced-motion 自动开启
     if (stored.rm === undefined && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) stored.rm = true;
+    // 旧存档没有 visuals 字段时使用均衡写实；非法历史值回退到均衡档。
+    if (stored.visuals !== 0 && stored.visuals !== 1 && stored.visuals !== 2) stored.visuals = 1;
     return stored;
   })()
 );
@@ -159,8 +163,8 @@ export function _setRenderScale(v: number) {
   if (Math.abs(s - renderScale) < 0.005) return;
   renderScale = s;
   if (!_renderer) return;
+  // setPixelRatio() 本身会按当前逻辑尺寸重算画布；再调用 setSize() 会重复触发 WebGPU resize。
   _renderer.setPixelRatio(effectivePixelRatio());
-  if (typeof innerWidth === 'number' && _renderer.setSize) _renderer.setSize(innerWidth, innerHeight);
 }
 export let lang: 'zh' | 'en' = settings.lang === 'en' ? 'en' : 'zh';
 /* —— 中英文本 —— */
@@ -171,7 +175,8 @@ const I18N = {
     menuHint: 'V 切换生存 / 创造 · Shift 向前加速 · 双击空格飞行 · X 极速飞行（飞行中）· F5 视角 · M 音效',
     settingsTitle: '设 置', helpTitle: '帮 助',
     setRes: '渲染分辨率', setSens: '视角灵敏度', setFov: '视野 (FOV)', setBob: '镜头摆动', setVol: '音效音量', setLang: '语言 Language', setRdL: '视距（渲染距离）', setSmaa: '清晰度增强 (SMAA)',
-    setRm: '减弱动效', setTsens: '触屏视角灵敏度',
+    setRm: '减弱动效', setTsens: '触屏视角灵敏度', setVisuals: '画面风格',
+    visuals0: '经典（原帧率）', visuals1: '均衡写实（推荐）', visuals2: '电影写实（SSR 反射 + 接触阴影）',
     res0: '原生分辨率（推荐）', res1: '标准（100%，最快）', res15: '高清（150% 超采样）', res2: '超清（200% 超采样）', res3: '极致（300% 超采样，需强显卡）',
     rd8: '近（8 区块）', rd12: '中等（12 区块）', rd16: '远（16 区块）', rd24: '超远（24 区块）', rd32: '极远（32 区块）', rd48: '无尽（48 区块）', rd64: '天际（64 区块 = 1024 格）', rd96: '苍穹（96 区块 = 1536 格，推荐）', rd128: '无穷（128 区块 = 2048 格，需强机）',
     on: '开', off: '关',
@@ -280,7 +285,8 @@ const I18N = {
     menuHint: 'V survival/creative · Shift sprint · double-Space fly · X fast flight (while flying) · F5 view · M sound',
     settingsTitle: 'Settings', helpTitle: 'Help',
     setRes: 'Resolution', setSens: 'Sensitivity', setFov: 'FOV', setBob: 'View Bobbing', setVol: 'Volume', setLang: '语言 Language', setRdL: '视距 Render Distance', setSmaa: 'Clarity boost (SMAA)',
-    setRm: 'Reduced Motion', setTsens: 'Touch Look Sensitivity',
+    setRm: 'Reduced Motion', setTsens: 'Touch Look Sensitivity', setVisuals: 'Visual Style',
+    visuals0: 'Classic (original FPS)', visuals1: 'Balanced realism (recommended)', visuals2: 'Cinematic (SSR + contact shadows)',
     res0: 'Native resolution (recommended)', res1: 'Standard (100%, fastest)', res15: 'High (150% supersample)', res2: 'Ultra (200% supersample)', res3: 'Extreme (300%)',
     rd8: 'Near (8 chunks)', rd12: 'Medium (12 chunks)', rd16: 'Far (16 chunks)', rd24: 'Ultra (24 chunks)', rd32: 'Extreme (32 chunks)', rd48: 'Endless (48 chunks)', rd64: 'Horizon (64 chunks = 1024 blocks)', rd96: 'Skyline (96 chunks = 1536 blocks, recommended)', rd128: 'Boundless (128 chunks = 2048 blocks)',
     on: 'On', off: 'Off',

@@ -9,7 +9,7 @@
  *   5. 多格传送门：2×3 内口识别、框架一圈校验、门体级联收集、8:1 坐标映射
  *   6. 重生锚充能/发光/重生消耗规则；哭泣黑曜石/灵魂火/灵魂灯笼/岩浆块发光
  *   7. 猪灵/猪灵蛮兵/岩浆怪生成表与数值 + 猪灵以物易物表
- *   8. WORLDGEN_VERSION 39
+ *   8. WORLDGEN_VERSION 40
  */
 import { bundleContract, makeChecker, BANNER_NETHER_RAF_CTX_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
@@ -100,7 +100,7 @@ const {
 
 /* ===== 1. 注册完整性 ===== */
 check(NETHER_WORLD === true, '?world=nether → NETHER_WORLD');
-check(WORLDGEN_VERSION === 39, `WORLDGEN_VERSION 39（got ${WORLDGEN_VERSION}）`);
+check(WORLDGEN_VERSION === 40, `WORLDGEN_VERSION 40（got ${WORLDGEN_VERSION}）`);
 check(KERNEL_ID_COUNT === 2048 && SPAWNER_BLAZE === 2047, '内核表 2048 且段尾 2047 = 烈焰刷怪笼');
 const R83_IDS = [
   NETHER_BRICKS, RED_NETHER_BRICKS, CRACKED_NETHER_BRICKS, CHISELED_NETHER_BRICKS, NETHER_BRICK_STAIRS, NETHER_BRICK_SLAB,

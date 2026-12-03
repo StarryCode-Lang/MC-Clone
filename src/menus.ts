@@ -4,7 +4,8 @@ import { SEED_STORAGE_KEY } from './config';
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { T, _setFovBase, _setLang, applySettings, effRes, lang, muted, saveSettings, settings, sndMaster, touchSens } from './config';
-import { ensureSmaa, setSmaa } from './render';
+import { ensureSmaa, setSmaa, setVisualQuality } from './render';
+import { visualQuality } from './lighting_quality';
 import { ITEMS, isBlockItem, isItem } from './blocks';
 import { selIdx, slots } from './inventory';
 import { lockPointer, releaseGameInput } from './input';
@@ -148,12 +149,17 @@ const elTsensRow = addSetRow(document.querySelector('#setSens')!.closest('.setRo
 const elRm = document.createElement('select') as HTMLSelectElement;
 elRm.id = 'setRm'; elRm.innerHTML = '<option value="1">开</option><option value="0">关</option>';
 const elRmRow = addSetRow(elTsensRow, 'setRmL', elRm, 'setRmV');
+// 写实画质分档：经典保留原帧率，均衡默认开启 AO/泛光/ACES，电影档追加 SSR 近似反射与更高质量 GTAO。
+const elVisuals = document.createElement('select') as HTMLSelectElement;
+elVisuals.id = 'setVisuals';
+elVisuals.innerHTML = '<option value="0"></option><option value="1"></option><option value="2"></option>';
+const elVisualsRow = addSetRow(elRmRow, 'setVisualsL', elVisuals, 'setVisualsV');
 /* —— 难度下拉（Day10）：4 档（0 和平 / 1 简单 / 2 普通 / 3 困难，默认普通），会话内状态即时生效；
  *    存档接线（SaveData.difficulty / localStorage）由集成者后续处理，本行不写 settings —— */
 const elDiff = document.createElement('select') as HTMLSelectElement;
 elDiff.id = 'setDiff';
 elDiff.innerHTML = [DIFF_PEACEFUL, DIFF_EASY, DIFF_NORMAL, DIFF_HARD].map(v => `<option value="${v}"></option>`).join('');
-addSetRow(elRmRow, 'setDiffL', elDiff, 'setDiffV');
+addSetRow(elVisualsRow, 'setDiffL', elDiff, 'setDiffV');
 function refreshDifficultyUI() {
   elDiff.value = String(difficulty);
   byId('setDiffV').textContent = T(DIFF_LABELS[difficulty] ?? 'diffNormal');
@@ -178,6 +184,8 @@ function refreshSettingsUI() {
   byId('setTsensV').textContent = touchSens().toFixed(1) + 'x';
   elRm.value = settings.rm ? '1' : '0';
   byId('setRmV').textContent = settings.rm ? T('on') : T('off');
+  elVisuals.value = String(visualQuality);
+  byId('setVisualsV').textContent = T('visuals' + visualQuality);
   elFov.value = String(settings.fov);
   byId('setFovV').textContent = settings.fov + '°';
   elBob.value = String(settings.bob);
@@ -191,6 +199,14 @@ elRd.addEventListener('change', () => { settings.rd = parseInt(elRd.value, 10); 
 elSens.addEventListener('input', () => { settings.sens = parseFloat(elSens.value); saveSettings(); refreshSettingsUI(); });
 elTsens.addEventListener('input', () => { settings.tsens = parseFloat(elTsens.value) || 1; saveSettings(); refreshSettingsUI(); });
 elRm.addEventListener('change', () => { settings.rm = elRm.value === '1'; saveSettings(); refreshSettingsUI(); });
+elVisuals.addEventListener('change', () => {
+  const quality = parseInt(elVisuals.value, 10);
+  if (quality !== 0 && quality !== 1 && quality !== 2) return;
+  setVisualQuality(quality);
+  saveSettings();
+  refreshSettingsUI();
+  showToast(T('visuals' + quality));
+});
 elFov.addEventListener('input', () => { settings.fov = parseInt(elFov.value); _setFovBase(settings.fov); saveSettings(); refreshSettingsUI(); });
 elBob.addEventListener('change', () => { settings.bob = parseFloat(elBob.value); saveSettings(); refreshSettingsUI(); });
 elVol.addEventListener('input', () => { settings.vol = parseFloat(elVol.value); if (sndMaster && !muted) sndMaster.gain.value = settings.vol; saveSettings(); refreshSettingsUI(); });
@@ -241,13 +257,14 @@ function applyLang() {
   byId('invTitleEl').textContent = T('invTitle');
   byId('invHintEl').textContent = T('invHint');
   byId('helpTipEl').textContent = T('helpTip');
-  for (const [id, k] of [['setResL', 'setRes'], ['setSmaaL', 'setSmaa'], ['setRdL', 'setRdL'], ['setSensL', 'setSens'], ['setTsensL', 'setTsens'], ['setRmL', 'setRm'], ['setDiffL', 'diffL'], ['setFovL', 'setFov'], ['setBobL', 'setBob'], ['setVolL', 'setVol'], ['setLangL', 'setLang']]) {
+  for (const [id, k] of [['setResL', 'setRes'], ['setSmaaL', 'setSmaa'], ['setRdL', 'setRdL'], ['setSensL', 'setSens'], ['setTsensL', 'setTsens'], ['setRmL', 'setRm'], ['setVisualsL', 'setVisuals'], ['setDiffL', 'diffL'], ['setFovL', 'setFov'], ['setBobL', 'setBob'], ['setVolL', 'setVol'], ['setLangL', 'setLang']]) {
     byId(id).textContent = T(k);
   }
   const resOpts = ['res0', 'res1', 'res15', 'res2', 'res3'];
   [...elRes.options].forEach((o, i) => { o.textContent = T(resOpts[i]); });
   const rdOpts = ['rd8', 'rd16', 'rd24', 'rd32', 'rd48', 'rd64', 'rd96', 'rd128'];
   [...elRd.options].forEach((o, i) => { o.textContent = T(rdOpts[i]); });
+  [...elVisuals.options].forEach((o, i) => { o.textContent = T('visuals' + i); });
   elBob.options[0].textContent = T('on');
   elBob.options[1].textContent = T('off');
   elRm.options[0].textContent = T('on');
