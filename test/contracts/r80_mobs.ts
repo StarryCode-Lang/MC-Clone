@@ -404,7 +404,7 @@ check(interSrc.includes('shearMooshroom(mobT)') && interSrc.includes("mobT?.type
 check(interSrc.includes('updateMobNameplate(mobT'), 'interaction：准星指向命名生物显示名字标签');
 const playerSrc = src('player.ts');
 check(playerSrc.includes("effectRemaining('dolphins_grace') > 0 ? 1.75 : 1"), 'player：海豚的恩惠游泳 ×1.75（官方 Dolphin%27s Grace）');
-const entSrc = src('entities.ts');
+const entSrc = src('entities.ts') + src('entities_spawn.ts') + src('entities_social.ts'); // R41：entities 已拆三模块，源码级接线按整体面判定
 check(entSrc.includes('spawnOrbs(mx, baby.pos.y + 0.3, mz, breedXp())'), 'entities：繁殖经验球（官方 1-7）');
 check(entSrc.includes('baby.trust = true') && entSrc.includes('applyWolfVariant(baby)'), 'entities：狐狸幼崽信任 + 狼色继承');
 check(entSrc.includes('isTemptingItem(m.type, slots[selIdx]!.type)') && entSrc.includes('temptShouldMove(tpd)'), 'entities：Tempt 消费端（纯函数判定）');

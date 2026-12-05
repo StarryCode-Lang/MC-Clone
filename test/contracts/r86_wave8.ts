@@ -424,7 +424,7 @@ const src = (f: string) => readFileSync(path.join(root, 'src', f), 'utf8');
 
 /* ==================== 10. 源码级接线 ==================== */
 {
-  const ent = src('entities.ts');
+  const ent = src('entities.ts') + src('entities_spawn.ts') + src('entities_social.ts'); // R41：entities 已拆三模块，源码级接线按整体面判定
   const inter = src('interaction.ts');
   const models = src('mob_models.ts');
   const save = src('mob_save.ts');

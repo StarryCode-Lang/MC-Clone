@@ -20,7 +20,8 @@
 - `mesher_materials.ts`：地形/水/家具 TSL 材质与写实方向光、表面细节、高光。
 - `drs.ts`：动态分辨率与 90fps 帧时间保护；切档时重置自适应窗口。
 - `map.ts` / `nav_math.ts`：小地图、全屏地图、八类文明地标、导航与缩放。
-- `wonder_civ.ts` / `worldgen.ts`：八类文明巨构中心、互斥与 stamp。
+- `wonder_civ.ts` / `worldgen.ts` / `worldgen_wonders.ts`：八类文明巨构中心、互斥与 stamp；奇观（吉萨/巴别/空中花园/方尖碑/帕特农/万神殿/斗兽场/高架渠/太阳神像/大教堂/长城/天城/风车/灯塔/工厂/大桥/飞艇/巨塔/升降机/轨道环/倒悬城）的 Layout + Center + stamp 在 `worldgen_wonders.ts`，由 `worldgen.ts` 全量再导出。
+- `entities.ts` / `entities_spawn.ts` / `entities_social.ts`：生物逐帧 AI（`updateMobs`）与模型侧留在 `entities.ts`；自然生成表与 2.2s 生成拍在 `entities_spawn.ts`；剪毛/染色/名牌/喂食/繁殖/治疗/驯服/骑乘/装备/拴绳等互动 API 在 `entities_social.ts`，两者均由 `entities.ts` 全量再导出。
 - `world.ts` / `stream.ts` / `chunk_group.ts` / `far_lod.ts`：区块数据、流送、组网格与远景 LOD。
 
 ## test 活跃入口

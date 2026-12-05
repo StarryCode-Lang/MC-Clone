@@ -303,7 +303,7 @@ const src = (f: string) => readFileSync(path.join(root, 'src', f), 'utf8');
 
 /* ==================== 8. 源码级接线 ==================== */
 {
-  const ent = src('entities.ts');
+  const ent = src('entities.ts') + src('entities_spawn.ts') + src('entities_social.ts'); // R41：entities 已拆三模块，源码级接线按整体面判定
   check(ent.includes('W9_SPAWN_RULES') && ent.includes('froglightOfVariant') && ent.includes('applyW9Variant'),
     'entities：声明式生成表 / 蛙明灯掉落 / 变体接线');
   check(ent.includes("m.type === 'goat'") && ent.includes("m.type === 'armadillo'") && ent.includes("m.type === 'sniffer'")

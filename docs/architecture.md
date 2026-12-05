@@ -11,13 +11,13 @@
 | 配置与注册表 | `config.ts`、`blocks.ts`、`blocktables.ts` | 世界参数、设置、方块与物品定义 |
 | 生态后处理 | `extworldgen.ts`、`wave19_ecology.ts`、`trial_site.ts` | 确定性树种/蘑菇岛/洞穴装饰与试炼密室盖章（genChunkData 指纹不变） |
 | 旁表光照与试炼运行 | `wave19_light.ts`、`frosted_ice.ts`、`trial_chamber.ts`、`llama_inventory.ts` | ext 发光件 BFS 补种、霜冰渐融、试炼波次/宝库、羊驼储物 |
-| 世界生成 | `noise.ts`、`worldgen.ts`、`world.ts` | 地形、群系、结构、区块数据与玩家编辑 |
+| 世界生成 | `noise.ts`、`worldgen.ts`、`worldgen_wonders.ts`、`world.ts` | 地形、群系、结构、区块数据与玩家编辑；奇观布局/中心/盖章段独立成 `worldgen_wonders.ts`（`worldgen.ts` 再导出，API 不变） |
 | 光照与网格 | `lighting.ts`、`mesher.ts`、`mesher_materials.ts`、`mesh_pool.ts`、`far_columns.ts`、`far_lod.ts`、`horizon.ts`、`tileuv.ts` | 方块光、面剔除、AO、近景网格、网格与几何对象池、远景列区间编码与合并 LOD、解析地平线 |
 | 流送与缓存 | `stream.ts`、`cache.ts`、`chunkcodec.ts` | worker 调度、IndexedDB 缓存和调色板+RLE 压缩 |
 | 渲染与画面 | `render.ts`、`weather.ts`、`fx.ts`、`wonder_fx.ts` | 天空、天气、材质、粒子与奇观微光 |
 | 玩家与交互 | `player.ts`、`input.ts`、`interaction.ts`、`targeting.ts`、`mining.ts` | 移动、碰撞、飞行、准星、方块交互与采集规则 |
 | 玩法系统 | `inventory.ts`、`crafting.ts`、`furnace.ts`、`chest.ts`、`chest_lid.ts`、`fluid.ts`、`crops.ts`、`experience.ts` | 物品、合成、熔炼、容器与开盖动画、流体、农业与经验等级 |
-| 生物与状态 | `entities.ts`、`mobrules.ts`、`pathfind.ts`、`survival.ts`、`armor.ts`、`effects.ts` | 生物与 AI、规则常量、A* 寻路、生命饥饿、护甲与状态效果 |
+| 生物与状态 | `entities.ts`、`entities_spawn.ts`、`entities_social.ts`、`mobrules.ts`、`pathfind.ts`、`survival.ts`、`armor.ts`、`effects.ts` | 生物与 AI（`updateMobs` 逐帧循环）、自然生成表与生成拍、互动 API（剪毛/染色/名牌/繁殖/驯服/骑乘/拴绳）、规则常量、A* 寻路、生命饥饿、护甲与状态效果 |
 | 存档 | `save.ts`、`savedata.ts`、`save_segments.ts`、`save_transaction.ts`、`save_backup.ts` | 存档槽、编解码与校验、写事务与指纹、跨世界备份 |
 | 界面与设备 | `creative.ts`、`creative_icon_data.ts`、`menus.ts`、`map.ts`、`touch.ts`、`touch_state.ts`、`device.ts`、`audio.ts` | 物品库 UI、静态像素图标数据、菜单、地图、触屏、设备判断和声音 |
 | 启动与审计入口 | `main.ts`、`renderer_boot.ts`、`async_recovery.ts`、`debug_boot.ts`、`debug_surface.ts`、`autotest.ts`、`bench.ts`、`demo.ts` | 启动协调、渲染失败处理、可选模块重试、调试面、浏览器回归、基准和演示场景 |

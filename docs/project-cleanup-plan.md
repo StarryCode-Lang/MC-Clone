@@ -25,8 +25,24 @@
 >   浏览器 autotest（104 项）全部通过，与清理前一致。`verify:full` 114 项中 113 项通过：
 >   唯一失败是"渲染冒烟（js+worker）"在与其他浏览器审计并行时 30s 内 `chunks` 未就绪；
 >   单跑 `node test/render_audit.mjs --backends=js,worker` 退出码 0，判定为并行负载抖动。
-> - 环境备注：本机 Chrome 158 headless 当前启动即报 `Invalid file descriptor to ICU data`，
->   浏览器闸门改用 Edge（`CHROME_PATH` 指向 `msedge.exe`）；这与代码改动无关。
+> **执行结果（2026-12-05，R41 第二批：结构拆分 + 浏览器修复）**：
+> - `src` 拆分（行为与导出面不变，`export *` 全量再导出，调用方零改动）：
+>   `worldgen.ts` 3964 → 2601 行 + `worldgen_wonders.ts` 1453 行（奇观 Layout/Center/stamp 段）；
+>   `entities.ts` 4184 → 3298 行 + `entities_spawn.ts` 368 行（自然生成表 + 生成拍）+
+>   `entities_social.ts` 574 行（剪毛/染色/名牌/繁殖/治疗/驯服/骑乘/装备/拴绳）。
+>   两处环依赖均为"函数体内调用"型受控 ESM 环（`runtimeSeed` 活绑定 / `mobs`、`spawnMobAt`、
+>   `killMob` 回调），求值期无 TDZ 风险；`updateMobs`（约 2100 行的逐帧 AI 主循环）仍在
+>   `entities.ts`，按物种分支拆分需单独验收，本轮未动。
+> - 源码级契约同步：`r80_mobs`/`r86_wave8`/`r87_wave9`/`r88_hostile_spawners` 的
+>   `src('entities.ts')` 改为三模块拼接读取（断言口径不变）。
+> - 浏览器闸门：Chrome 158 的 `Invalid file descriptor to ICU data` 根因是自动更新只把
+>   `chrome.exe` 留在 `C:\Program Files\Google\Chrome\Application\`，而 `icudtl.dat` 只在
+>   版本子目录 `158.0.8127.108\` 内。改为启动时按 exe 同目录探测缺 `icudtl.dat` 的版本目录并
+>   追加官方参数 `--icu-data-dir=<版本目录>`（`test/browser_path.mjs` 的 `browserArgs()`），
+>   11 个浏览器启动点全部接入；**Edge 候选已从 `browserCandidates()` 删除**，
+>   `npm test` 在纯 Chrome（不设 `CHROME_PATH`）下 104/104 通过。GUI 本体仍需管理员重装才能修好。
+> - 闸门复跑：`typecheck` / `build` / `verify:quick`（14）/ `test:contracts`（96）/
+>   浏览器 autotest（104）/ `render_audit --backends=js,worker`（errors: []）全绿。
 
 
 > 只读盘点快照；逐文件清单及引用证据见

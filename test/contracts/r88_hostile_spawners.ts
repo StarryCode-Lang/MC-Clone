@@ -113,7 +113,7 @@ check(dropTypes('silverfish').length === 0 && dropTypes('endermite').length === 
   '蠹虫/末影螨/巨人无掉落');
 check(dropTypes('skeleton_horseman').includes(B.IT_BONE) && dropTypes('skeleton_horseman').includes(B.IT_ARROW),
   '骷髅骑士掉骨/箭');
-const entSrc = src('entities.ts');
+const entSrc = src('entities.ts') + src('entities_spawn.ts') + src('entities_social.ts'); // R41：entities 已拆三模块，源码级接线按整体面判定
 for (const [type, hp] of [['elder_guardian', 80], ['cave_spider', 12], ['silverfish', 8], ['endermite', 8],
   ['illusioner', 32], ['giant', 100], ['skeleton_horseman', 15]] as const) {
   check(new RegExp(`${type}: ${hp}`).test(entSrc), `MOB_HEALTH.${type} = ${hp}（entities 源级）`);
