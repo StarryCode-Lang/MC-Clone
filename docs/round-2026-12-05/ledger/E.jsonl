@@ -1,0 +1,22 @@
+{"path":"src/player.ts","commit":"9f2ec0f","agent":"E","totalLines":516,"ranges":[[1,516]],"mode":"read","status":"full","findings":["FND-E-007","FND-E-008"],"note":"玩家物理/碰撞/游泳/飞行/骑乘跟随全段通读；复活复位字段对照见 survival.ts"}
+{"path":"src/input.ts","commit":"9f2ec0f","agent":"E","totalLines":342,"ranges":[[1,342]],"mode":"read","status":"full","findings":["FND-E-004","FND-E-006"],"note":"键鼠/指针锁/快捷键/visibilitychange 释放全段通读；无 gamepad 调用"}
+{"path":"src/map.ts","commit":"9f2ec0f","agent":"E","totalLines":645,"ranges":[[1,645]],"mode":"read","status":"full","findings":["FND-E-003"],"note":"底图/小地图/文明地标/罗盘扫描点全段通读；同步全量采样与节流口径已核"}
+{"path":"src/steve.ts","commit":"9f2ec0f","agent":"E","totalLines":195,"ranges":[[1,181]],"mode":"read","status":"partial","findings":["FND-E-002","FND-E-007"],"note":"姿态段通读；182-195 未读；游泳腿部不划水、rm 未门控肢体"}
+{"path":"src/menus.ts","commit":"9f2ec0f","agent":"E","totalLines":401,"ranges":[[1,401]],"mode":"read","status":"full","findings":[],"note":"主菜单/设置/成就/统计面板绑定通读；无 E 域缺陷条目"}
+{"path":"src/touch.ts","commit":"9f2ec0f","agent":"E","totalLines":502,"ranges":[[1,502]],"mode":"read","status":"full","findings":["FND-E-004"],"note":"触屏动作/双跳飞行/失焦清理全段通读"}
+{"path":"src/touch_state.ts","commit":"9f2ec0f","agent":"E","totalLines":20,"ranges":[[1,20]],"mode":"read","status":"full","findings":[],"note":"触屏移动状态单例通读"}
+{"path":"src/entities.ts","commit":"9f2ec0f","agent":"E","totalLines":3298,"ranges":[[133,332],[776,815],[1155,1214],[2600,2735]],"mode":"read","status":"partial","findings":["FND-E-002","FND-E-004","FND-E-005"],"note":"Mob 接口/骑乘/停肩/寻路回退/姿态段分段通读；其余经 grep 定位；Math.random 热点计数见 lifecycle-audit.json"}
+{"path":"src/entities_spawn.ts","commit":"9f2ec0f","agent":"E","totalLines":368,"ranges":[],"mode":"grep","status":"none","findings":[],"note":"仅检索生成类型表与 cap/chance，未整段阅读"}
+{"path":"src/entities_social.ts","commit":"9f2ec0f","agent":"E","totalLines":574,"ranges":[],"mode":"grep","status":"none","findings":[],"note":"仅定位狼铠/驯服相关符号，未整段阅读"}
+{"path":"src/mob_models.ts","commit":"9f2ec0f","agent":"E","totalLines":1181,"ranges":[[1,80]],"mode":"read","status":"partial","findings":[],"note":"模型池接口与复位逻辑通读；各类型盒体构建段未逐项读"}
+{"path":"src/pathfind.ts","commit":"9f2ec0f","agent":"E","totalLines":131,"ranges":[[1,131]],"mode":"read","status":"full","findings":[],"note":"A* 纯函数/堆/预算全段通读；未发现主线程卡死证据"}
+{"path":"src/fx.ts","commit":"9f2ec0f","agent":"E","totalLines":1166,"ranges":[[38,187]],"mode":"read","status":"partial","findings":["FND-E-005"],"note":"粒子池/发射/更新段通读；其余粒子类型未逐项读"}
+{"path":"src/survival.ts","commit":"9f2ec0f","agent":"E","totalLines":341,"ranges":[[120,245]],"mode":"read","status":"partial","findings":["FND-E-001","FND-E-008"],"note":"die/respawn/无敌帧段通读；死亡与重生均未调 clearEffects，瞬时累加器未复位"}
+{"path":"src/effects.ts","commit":"9f2ec0f","agent":"E","totalLines":178,"ranges":[[30,84],[165,178]],"mode":"read","status":"partial","findings":["FND-E-001"],"note":"addEffect/clearEffects/序列化恢复段通读"}
+{"path":"src/main.ts","commit":"9f2ec0f","agent":"E","totalLines":619,"ranges":[[125,260]],"mode":"read","status":"partial","findings":["FND-E-002"],"note":"帧循环/镜头摆动/第三人称回退/计时衰减段通读；其余经 grep 钩子定位"}
+{"path":"src/config.ts","commit":"9f2ec0f","agent":"E","totalLines":490,"ranges":[[118,151]],"mode":"read","status":"partial","findings":[],"note":"settings/reducedMotion/touchSens 段通读；状态累加器声明经 grep 核对"}
+{"path":"src/ui/panels.ts","commit":"9f2ec0f","agent":"E","totalLines":233,"ranges":[],"mode":"grep","status":"none","findings":[],"note":"仅核对注册表/同组互斥/关闭顶层面板函数，未整段阅读"}
+{"path":"src/wonder_r32_dragon.ts","commit":"9f2ec0f","agent":"E","totalLines":106,"ranges":[[1,106]],"mode":"read","status":"full","findings":["FND-E-004"],"note":"龙属性/状态机/ steer/盒体模型/仪式段通读；Boss 行为与姿态无运行时取证"}
+{"path":"src/inventory.ts","commit":"9f2ec0f","agent":"E","totalLines":311,"ranges":[],"mode":"grep","status":"none","findings":[],"note":"仅定位 heldGroup/heldItemModel/updateHeld，未整段阅读"}
+{"path":"index.html","commit":"9f2ec0f","agent":"E","totalLines":726,"ranges":[[1,60],[511,727]],"mode":"read","status":"partial","findings":[],"note":"head token 与 HUD/面板 DOM/脚本入口通读；61-510 样式段未逐行读；改动前已 grep 引用 ID"}
+{"path":"test/_browser_harness.mjs","commit":"9f2ec0f","agent":"E","totalLines":489,"ranges":[[1,489]],"mode":"read","status":"full","findings":[],"note":"浏览器/静态服务/端口登记/hook 出口通读，供增量探针对齐口径"}
