@@ -17,15 +17,20 @@
 - **回归**：重跑 jovian 三段物理回放；重跑 parity 五区与 r2048 计数；若改动几何必须递增 WORLDGEN_VERSION 并重跑 bbox/普查/录像基线。
 - **分类**：真缺陷候选（A* 可达 ≠ 物理可走，本轮状态由「待回放」升级为「物理不通」）。
 
-## FND-D-002　aurelian a1 / a2 径向连廊 A* 不可达（真缺陷候选）
+## FND-D-002　aurelian a1 / a2 径向连廊：设计契约为地面可走，v41 未兑现（真缺陷候选，第二轮复核）
 
 - **位置**：aurelian 文明，段 a1/a2；a1 最近未达点 `(-579,312,1063)` 高差 54，a2 最近未达点 `(-575,312,1055)` 高差 46；净宽 9/9；生成侧 `src/wonder_civ.ts:831-965`。
-- **条件**：fantasy / seed 1337；代码声明径向连廊可走，离线 A* 探索 15,552 / 19,000 节点均未连通。
-- **影响**：环甲板通往城邦平台的两条径向路径步行不可达；本轮未做物理回放，结论基于网格 A*。
-- **复现**：`node tools/civ_walk.mjs --mode=astar --dry`（退出 0），`D\civ-astar-dry.log`；历史 F1 对照 `test\artifacts\civ-design\walk-connectivity.json`（历史原件，哈希见 o1-o8.md 末节）。
-- **最小修复（候选）**：检查连廊中段立柱/缺口是否留了可落脚面；补连续走道或拆除悬空段装饰；若连廊为视觉装饰则改声明。
-- **回归**：A* 复跑两节点连通；物理回放补闭环；parity/计数回归同 FND-D-001。
-- **分类**：真缺陷候选（网格不可达；物理三态未本轮复核）。
+- **定性（第二轮，详见 `D/aurelian-route.md` §1）**：walkDeck 环形步道（桥面 + 内外护栏立柱 + 顶扶手环）与 walkway 径向连廊（3 宽桥面 + 双侧灯柱）是步行原语；源码注释「环与 16 座城邦真连通，步道可站立可走」「径向连通到城邦平台，3 宽可走进去」，设计表 `civ_walk.mjs` 标 `expect: walkable`。对照纯装饰段在表内显式标注壳体/立柱/拱环。**结论：设计契约属地面可走，不是飞行观赏段；v41 未兑现契约，属实现缺陷候选。**
+- **第二轮离线复核**：
+  - 站点 `(-702,1066)`，cy=338、RR=130；离线体素 A* 甲板→城邦平台 7 个采样城全部可达（修前/修复稿对照数值一致），说明甲板↔城邦段桥面在 v41 已局部连通。
+  - 历史锚点复核：a1 起点 `(-594,311,1063)` 实心层 298..310，落在内环结构壁/晶簇表面，非甲板面；终点 `(-579,366,1063)` 落塔冠薄壳，非 disc 平台面；a2 同类。F1「被竖向墙面卡住、原地踏步」的具体卡点（环管内侧 / 城邦楼壳 / 连廊口净空）离线 A* 不能复现，需浏览器物理回放定位。
+  - 分量洪泛显示环甲板可站立面存在碎化（站点周边 2324 个分量，甲板 annulus 未形成单一大分量），线索待复核。
+- **条件**：fantasy / seed 1337；用历史锚点复跑离线 A*（`D/civ-astar-dry-post.log`）：a1 探索 15,552 不可达、a2 探索 19,000 不可达，与 F1 一致；该不可达与锚点落位偏差相关，不能单独作为桥面断裂证据。
+- **影响**：环甲板通往城邦平台的两条径向路径在自动 walker 下未闭环；物理三态本轮因设备锁被 C 持有（ttl 5400s）未回放。
+- **复现**：`node tools/civ_walk.mjs --mode=astar --dry`；探针 `D/probes/diag_aurelian_astar.mjs`、`diag_aurelian_components.mjs`；日志 `D/diag-aurelian-astar-pre.log`、`diag-aurelian-astar-post.log`、`diag-aurelian-components.log`；历史 F1 对照 `test\artifacts\civ-design\walk-connectivity.json`（原件未覆盖）。
+- **最小修复（候选，未落地）**：`wonder_civ.ts` 拟新增 `walkRamp`（3 宽坡道桥面 + 双侧立柱 + 顶扶手），城邦循环入口连廊两端搭接进环甲板与城邦平台；草案见 `aurelian-route.md` §5。落地前需物理回放确认修前不通、修后可达；若卡点在登板处（内环壁→甲板面缺坡道/台阶），另补登坡道并并入同一波次。
+- **回归（条件触发）**：物理回放闭环后递增 WORLDGEN_VERSION 41→42；parity 基线另存 v42 新文件（旧 v41 保留）；重跑 r2048 计数、四档普查、八族 bbox、wonder_civ_count，逐项归因到 aurelian 几何改动、无旁溢。详见 `aurelian-route.md` §4。
+- **分类**：真缺陷候选（设计可走契约；缺陷卡点待物理回放定位，本轮未改生成源码、未递增版本）。
 
 ## FND-D-003　jovian j3 上环→中央天梯不可达且物理不通（真缺陷候选）
 
@@ -132,5 +137,7 @@
 |---|---|---|
 | `src/worldgen.ts:61-66`、`69-71` | 两条过时注释：旧「initCache 命名空间只有 natural/fantasy 二值 / fantasy-v29 命名空间」改为现状「世界家族 4 分支 + WORLDGEN_VERSION 41 + 种子，键形如 `mc2:nether-v41:1337:7:9`，CACHE_FORMAT=2，sweepStale 整体失效不迁移；FANTASY 标志位仅复用为非自然系门控」 | 纯注释，不改行为；生成指纹与 parity 基线不变 |
 
-- 提交前复核：D 路径 `git status` 边界（不带入 A/E 域脏文件）；历史产物哈希未变；R97 原件未触碰。
+- 第二轮（aurelian 专项）：D 域生成源码相对 HEAD **零改动**；诊断稿加固已回退，未递增 WORLDGEN_VERSION，未生成 v42 基线。定性与证据链见 `D/aurelian-route.md`。
+- 提交前复核：D 路径 `git status` 边界（不带入他域在途脏文件）；历史产物哈希未变；R97 原件未触碰。
 - 未决决策项：FND-D-001/002/003/004 是否重修几何；FND-D-005 人工定性；FND-D-008/009 可达性取舍；FND-D-011 总量口径。动几何须递增 WORLDGEN_VERSION 并重跑 parity/bbox/普查/计数/录像。
+- 其余候选修复代价（版本号/基线重跑范围/影响面）汇总见 `aurelian-route.md` §7。
