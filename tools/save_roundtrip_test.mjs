@@ -601,5 +601,31 @@ else console.log('PASS full save snapshot (JSON-stable, ver 2)');
   else console.log('PASS tradeState schema (valid accepted, malformed rejected)');
 }
 
+// ---- S5 边界：槽位 ID 上限 / 坏数据容错 / 旧档缺家族字段 ----
+{
+  const maxIdSave = { ...validCursorSave, ver: 4, inv: [[2047, 1], 0, 0, 0, 0, 0, 0, 0, 0] };
+  const overIdSave = { ...validCursorSave, ver: 4, inv: [[2048, 1], 0, 0, 0, 0, 0, 0, 0, 0] };
+  if (!validateSaveData(maxIdSave)) fail('合法高位槽位 ID 2047 被拒');
+  if (validateSaveData(overIdSave)) fail('越界槽位 ID 2048 被放行');
+  else console.log('PASS slot id bound (2047 accepted, 2048 rejected)');
+
+  // 旧档无 family 字段：校验层不拒绝（家族由槽位 / 存储键推断；跨家族写回拒绝在导入层）
+  const legacyNoFamily = { ...validCursorSave, ver: 2, worldStyle: 'natural-v1' };
+  if (!validateSaveData(legacyNoFamily)) fail('旧档缺 family 字段被拒');
+  else console.log('PASS legacy save without family field accepted at validation layer');
+
+  const { encodeChunk, decodeChunk } = await import('../src/chunkcodec.ts');
+  const data = new Uint16Array(16 * 16 * 512);
+  data[0] = 3; data[1000] = 13;
+  const packed = encodeChunk(data);
+  const back = decodeChunk(packed);
+  if (!back || back[0] !== 3 || back[1000] !== 13) fail('codec roundtrip mismatch');
+  // 坏 / 截断包由解码层拒绝（抛错）；cacheGet 两处调用点均捕获并清除坏行，生成回退兜底。
+  let rejected = false;
+  try { decodeChunk(packed.slice(0, Math.max(1, packed.length - 4))); } catch { rejected = true; }
+  if (!rejected) fail('truncated codec blob should be rejected');
+  else console.log('PASS codec corrupt/truncated blob rejected by decoder (caller evicts row)');
+}
+
 if (!ok) process.exit(1);
 console.log('ALL PASS');
