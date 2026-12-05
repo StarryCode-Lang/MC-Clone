@@ -1,5 +1,5 @@
 // ============================================================================
-// E 包 2K@90 性能矩阵 —— 第二批：24 格量测编排（断点续跑 + 自洽性护栏）
+// E 包 2K@90 性能矩阵 —— 24 格量测编排（断点续跑 + 自洽性护栏 + 产物可校验）
 //
 // 矩阵：4 世界 × 2 模式 × 3 画质 = 24 格；每格 3 轮，每轮 idle/walk/fly，
 //   --ms 30000 --warm-ms 12000；轮间独立子进程（页面重启）。
@@ -9,18 +9,30 @@
 //     采样窗口兜底命中 → 记入 health.badRounds，不静默并入聚合。
 //   - 同一格各运动 p50（帧时间）三轮最大/最小偏差 >15% 判受干扰；重跑该格最多
 //     2 轮（round 4/5）；仍不稳标 interference="yes"，保留全部原始轮次，不取中间值糊。
-//   - 每格跑完立即落 cells/<key>.json 并更新 _progress.json；离线恢复后续跑，
-//     已完成格不重跑。
+//
+// 产物可信度（1.1.0）：
+//   - 每次运行独立输出目录 `perf-matrix/runs/<runId>/`；历史 `perf-matrix/cells/`
+//     只读保留，本运行器不删除、不覆写、不从中复用旧产物。
+//   - 每个格产物带 identity：runner 版本、commit、工作区 diff 指纹、世界参数、
+//     采样时长、模式、后端/设备、Node 版本；每轮记 artifactHash（results.json 哈希）
+//     与 roundContentHash（抽取指标内容指纹）。
+//   - 续跑复用规则：仅当历史记录 exit=0、参数指纹一致、产物哈希与内容指纹都匹配
+//     才复用；任一不符 → 整格重跑，不混入旧产物。
+//   - 所有 JSON 落盘走临时文件 + rename 原子替换。
 //
 // 用法：
 //   node tools/perf_matrix_run.mjs                      # 全量（断点续跑）
 //   node tools/perf_matrix_run.mjs --only natural       # 只跑某世界
 //   node tools/perf_matrix_run.mjs --cell natural__creative__q1
 //   node tools/perf_matrix_run.mjs --headless          # 无头口径（默认有头）
+//   node tools/perf_matrix_run.mjs --smoke            # 1 格 1 轮短采样，产物隔离到 F/perf-smoke
 // ============================================================================
 import { spawn } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { buildCells, FIXED } from './perf_matrix_manifest.mjs';
 
@@ -34,20 +46,84 @@ const arg = (name, fallback = null) => {
 };
 const has = n => argv.includes(n);
 
+const RUNNER_VERSION = 'perf_matrix_run/1.1.0';
+const SMOKE = has('--smoke');
+
 const MATRIX_DIR = path.join(root, 'test', 'artifacts', 'perf-matrix');
-const CELL_DIR = path.join(MATRIX_DIR, 'cells');
-const PROGRESS_FILE = path.join(MATRIX_DIR, '_progress.json');
+// 历史产物目录（只读保留，禁止写入/删除/复用）。
+const LEGACY_CELL_DIR = path.join(MATRIX_DIR, 'cells');
+// 本轮运行独立输出目录；smoke 产物落到 F 域临时证据区，不进正式 runs 目录。
+const OUT_ROOT = SMOKE
+  ? path.join(root, 'test', 'artifacts', 'round-2026-12-05', 'F', 'perf-smoke')
+  : path.join(MATRIX_DIR, 'runs', runId());
+const CELL_DIR = path.join(OUT_ROOT, 'cells');
+const PROGRESS_FILE = path.join(OUT_ROOT, '_progress.json');
+const MANIFEST_FILE = path.join(OUT_ROOT, 'manifest.json');
+
 const PORT = 8796;
 const DEBUG_PORT = 9466;
-const ROUNDS = Number(arg('--rounds', '3'));
-const SAMPLE_MS = Number(arg('--ms', String(FIXED.sampleMs)));
-const WARM_MS = Number(arg('--warm-ms', String(FIXED.warmMs)));
+const ROUNDS = Number(arg('--rounds', SMOKE ? '1' : '3'));
+const SAMPLE_MS = Number(arg('--ms', SMOKE ? '2000' : String(FIXED.sampleMs)));
+const WARM_MS = Number(arg('--warm-ms', SMOKE ? '1000' : String(FIXED.warmMs)));
 const SMOKE_MODES = arg('--modes');
 const MAX_RERUN = 2;
 const P50_SPREAD_PCT = 15;
 const ONLY_WORLD = arg('--only');
 const ONLY_CELL = arg('--cell');
 const HEADLESS = has('--headless');
+
+function sha256(text) { return createHash('sha256').update(String(text)).digest('hex'); }
+
+function gitHead() {
+  try { return execSync('git rev-parse HEAD', { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); }
+  catch { return null; }
+}
+function gitDiffFingerprint() {
+  try {
+    const status = execSync('git status --porcelain', { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+    const stat = execSync('git diff HEAD --stat', { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+    return sha256(status + stat).slice(0, 12);
+  } catch { return null; }
+}
+
+/** 本轮运行身份参数（格级别复用校验的基准）。 */
+function paramsFor(cell) {
+  return {
+    world: cell.world, gamemode: cell.gamemode, quality: cell.quality,
+    motions: cell.motions, sampleMs: SAMPLE_MS, warmMs: WARM_MS,
+    rd: FIXED.rd, fov: FIXED.fov, seed: FIXED.seed, width: FIXED.width, height: FIXED.height,
+    modes: SMOKE_MODES || 'idle,walk,fly', headless: HEADLESS,
+  };
+}
+
+function identityFor(cell) {
+  return {
+    runnerVersion: RUNNER_VERSION,
+    commit: gitHead(),
+    dirty: (() => { try { return execSync('git status --porcelain', { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim().length > 0; } catch { return null; } })(),
+    diffFingerprint: gitDiffFingerprint(),
+    params: paramsFor(cell),
+    node: process.version,
+    platform: process.platform,
+    arch: process.arch,
+    cpu: os.cpus()[0]?.model ?? null,
+    sampledAt: new Date().toISOString(),
+  };
+}
+
+function runId() {
+  // runId 由 runner 版本 + HEAD + 固定口径参数决定；同口径续跑落同一目录。
+  const seed = JSON.stringify({ v: RUNNER_VERSION, head: gitHead(), fixed: { rd: FIXED.rd, fov: FIXED.fov, seed: FIXED.seed, width: FIXED.width, height: FIXED.height } });
+  return sha256(seed).slice(0, 12);
+}
+
+/** 原子写 JSON：临时文件 + rename，避免中途断电留下半写产物。 */
+async function writeJsonAtomic(file, obj) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(obj, null, 2));
+  await fs.rename(tmp, file);
+}
 
 const median = arr => {
   const a = arr.filter(v => typeof v === 'number').slice().sort((x, y) => x - y);
@@ -60,6 +136,35 @@ const maxOf = arr => { const a = arr.filter(v => typeof v === 'number'); return 
 const spreadPct = (min, max, med) => (min == null || max == null || !med) ? null : (max - min) / med * 100;
 const cleanRoundsOf = rounds => rounds.filter(r => !r.healthIssues?.length);
 
+/** 单轮内容指纹：只抽取可比对的指标子集（不含时间戳/路径等易变字段）。 */
+function contentHashOf(round) {
+  const subset = { backend: round.backend, renderer: round.renderer, motions: round.motions, gamemodeApplied: round.gamemodeApplied };
+  return sha256(JSON.stringify(subset));
+}
+
+/** 校验存量格产物是否可复用：参数指纹一致 + 每轮 exit=0 + 产物哈希/内容指纹匹配。 */
+async function validateStoredCell(cell, key) {
+  const cellFile = path.join(CELL_DIR, `${key}.json`);
+  let stored;
+  try { stored = JSON.parse(await fs.readFile(cellFile, 'utf8')); }
+  catch { return { ok: false, reason: '格产物缺失' }; }
+  if (!stored.identity || JSON.stringify(stored.identity.params) !== JSON.stringify(paramsFor(cell))) {
+    return { ok: false, reason: '身份参数不匹配' };
+  }
+  for (const r of stored.rounds ?? []) {
+    if (r.probeExitCode !== 0) return { ok: false, reason: `round ${r.round} 非零退出` };
+    const rf = path.join(CELL_DIR, key, `round${r.round}`, 'results.json');
+    let raw;
+    try { raw = await fs.readFile(rf, 'utf8'); }
+    catch { return { ok: false, reason: `round ${r.round} 原始产物缺失` }; }
+    if (r.artifactHash && sha256(raw) !== r.artifactHash) return { ok: false, reason: `round ${r.round} 产物哈希不匹配` };
+    if (r.roundContentHash && contentHashOf(extractRound(JSON.parse(raw))) !== r.roundContentHash) {
+      return { ok: false, reason: `round ${r.round} 内容指纹不匹配` };
+    }
+  }
+  return { ok: true };
+}
+
 // ----------------------------------------------------------------------------
 // 进度读写
 // ----------------------------------------------------------------------------
@@ -69,8 +174,7 @@ async function loadProgress() {
 }
 async function saveProgress(p) {
   p.updatedAt = new Date().toISOString();
-  await fs.mkdir(MATRIX_DIR, { recursive: true });
-  await fs.writeFile(PROGRESS_FILE, JSON.stringify(p, null, 2));
+  await writeJsonAtomic(PROGRESS_FILE, p);
 }
 
 // ----------------------------------------------------------------------------
@@ -223,6 +327,9 @@ async function runCell(cell, progress) {
   let roundNo = 0;
   const totalPlanned = baseRounds + MAX_RERUN;
 
+  let prior = null;
+  try { prior = JSON.parse(await fs.readFile(cellFile, 'utf8')); } catch { /* 冷启动无存量 */ }
+
   while (roundNo < totalPlanned) {
     roundNo += 1;
     const outDir = path.join(CELL_DIR, key, `round${roundNo}`);
@@ -230,9 +337,25 @@ async function runCell(cell, progress) {
     await saveProgress(progress);
     console.log(`[matrix] ${key} round ${roundNo}/${totalPlanned}`);
 
-    const run = await runRound(cell, roundNo, outDir);
+    const resultsPath = path.join(outDir, 'results.json');
+    const priorRound = prior?.rounds?.find(r => r.round === roundNo);
+    let run;
+    let reused = false;
+    // 轮次级复用：仅当历史轮 exit=0 且产物哈希、内容指纹都匹配时跳过子进程。
+    if (priorRound && priorRound.probeExitCode === 0 && priorRound.artifactHash) {
+      let raw = null;
+      try { raw = await fs.readFile(resultsPath, 'utf8'); } catch { /* 产物缺失 → 重跑 */ }
+      if (raw && sha256(raw) === priorRound.artifactHash &&
+          priorRound.roundContentHash === contentHashOf(extractRound(JSON.parse(raw)))) {
+        reused = true;
+        run = { code: 0, stdout: '', stderr: '', reused: true };
+      }
+    }
+    if (!reused) run = await runRound(cell, roundNo, outDir);
+
     let results = null;
-    try { results = JSON.parse(await fs.readFile(path.join(outDir, 'results.json'), 'utf8')); }
+    let rawResults = '';
+    try { rawResults = await fs.readFile(resultsPath, 'utf8'); results = JSON.parse(rawResults); }
     catch { results = { errors: [`results.json 缺失或解析失败: ${run.stderr.slice(0, 160)}`] }; }
     const round = extractRound(results);
     round.round = roundNo;
@@ -240,12 +363,14 @@ async function runCell(cell, progress) {
     round.finishedAt = new Date().toISOString();
     round.probeExitCode = run.code;
     round.healthIssues = healthCheck(round, cell);
+    if (rawResults) round.artifactHash = sha256(rawResults);
+    round.roundContentHash = contentHashOf(round);
+    if (reused) round.reused = true;
     rounds.push(round);
 
-    // 落盘中间轮次，防离线丢数据。
-    const partial = { key, ...cell, rounds, aggregate: aggregate(cleanRoundsOf(rounds)), guardrail: { interference, reruns, unstableMotions } };
-    await fs.mkdir(CELL_DIR, { recursive: true });
-    await fs.writeFile(cellFile, JSON.stringify(partial, null, 2));
+    // 落盘中间轮次，防离线丢数据（原子替换）。
+    const partial = { key, ...cell, identity: identityFor(cell), rounds, aggregate: aggregate(cleanRoundsOf(rounds)), guardrail: { interference, reruns, unstableMotions } };
+    await writeJsonAtomic(cellFile, partial);
 
     const clean = cleanRoundsOf(rounds);
     // 健康轮次不足基线 → 继续重跑补轮（受总轮次上限约束）。
@@ -277,6 +402,7 @@ async function runCell(cell, progress) {
   const cellResult = {
     key, ...cell,
     caliber: HEADLESS ? 'headless-emulation-2560x1440' : 'headed-emulation-2560x1440',
+    identity: identityFor(cell),
     backend: rounds[0]?.backend ?? null,
     renderer: rounds[0]?.renderer ?? null,
     environment: rounds[0]?.environment ?? null,
@@ -293,7 +419,7 @@ async function runCell(cell, progress) {
     },
     health: { badRounds, clean: badRounds.length === 0 },
   };
-  await fs.writeFile(cellFile, JSON.stringify(cellResult, null, 2));
+  await writeJsonAtomic(cellFile, cellResult);
   progress.completed[key] = { ...cell, rounds: rounds.length, interference, cellFile, finishedAt: new Date().toISOString(), badRounds: badRounds.length };
   progress.current = null;
   await saveProgress(progress);
@@ -305,19 +431,23 @@ async function runCell(cell, progress) {
 // 主流程
 // ----------------------------------------------------------------------------
 const allCells = buildCells();
-const cells = allCells.filter(c =>
+let cells = allCells.filter(c =>
   (!ONLY_WORLD || c.world === ONLY_WORLD) &&
   (!ONLY_CELL || cellKey(c) === ONLY_CELL));
+// smoke 口径：未指定格时只跑第一格，短采样验证编排链路，不污染正式产物目录。
+if (SMOKE && !ONLY_WORLD && !ONLY_CELL) cells = cells.slice(0, 1);
 
 const progress = await loadProgress();
-const stageByWorld = {};
 
 for (const cell of cells) {
   const key = cellKey(cell);
-  if (progress.completed[key]) { console.log(`[matrix] 跳过已完成 ${key}`); continue; }
+  if (progress.completed[key]) {
+    const v = await validateStoredCell(cell, key);
+    if (v.ok) { console.log(`[matrix] 复用已校验 ${key}`); continue; }
+    console.warn(`[matrix] ${key} 存量产物未通过校验（${v.reason}），整格重跑`);
+  }
   try {
-    const result = await runCell(cell, progress);
-    (stageByWorld[cell.world] ??= []).push(result.key);
+    await runCell(cell, progress);
   } catch (error) {
     progress.failed[key] = String(error?.stack ?? error).slice(0, 500);
     await saveProgress(progress);
@@ -325,15 +455,33 @@ for (const cell of cells) {
   }
 }
 
-// 分世界阶段 JSON（每世界跑完即落；续跑时按已有 cells 重建）
+// 分世界阶段 JSON（每世界跑完即落；写入本轮独立输出目录，不碰历史 stage-*.json）
 for (const world of [...new Set(cells.map(c => c.world))]) {
   const worldCells = (await fs.readdir(CELL_DIR, { withFileTypes: true }).catch(() => []))
     .filter(d => d.isFile() && d.name.endsWith('.json'))
     .map(d => d.name.replace(/\.json$/, ''))
     .filter(k => k.startsWith(`${world}__`));
-  await fs.writeFile(path.join(MATRIX_DIR, `stage-${world}.json`), JSON.stringify({
+  await writeJsonAtomic(path.join(OUT_ROOT, `stage-${world}.json`), {
     world, updatedAt: new Date().toISOString(), cells: worldCells, count: worldCells.length,
-  }, null, 2));
+  });
 }
 
-console.log('[matrix] 本轮结束。已完成:', Object.keys(progress.completed).length, '/', allCells.length);
+await writeJsonAtomic(MANIFEST_FILE, {
+  runnerVersion: RUNNER_VERSION,
+  outRoot: OUT_ROOT,
+  smoke: SMOKE,
+  createdAt: new Date().toISOString(),
+  plannedCells: allCells.length,
+  runCells: cells.length,
+  completed: Object.keys(progress.completed).length,
+  identity: {
+    commit: gitHead(),
+    diffFingerprint: gitDiffFingerprint(),
+    node: process.version,
+    platform: process.platform,
+    arch: process.arch,
+    cpu: os.cpus()[0]?.model ?? null,
+  },
+});
+
+console.log('[matrix] 本轮结束。已完成:', Object.keys(progress.completed).length, '/', cells.length);
