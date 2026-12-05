@@ -58,16 +58,20 @@ if (!GEN_IDS.includes(LAPIS_ORE)) GEN_IDS.push(LAPIS_ORE);
  * pool 置 0 → 整个世界走主线程同步生成/网格化，保证一致为下界。下界地形无结构盖章、
  * 列公式简单，同步路径可承受（worker 关闭是既有受支持的回退路径）。显式传 pool 参数时
  * 尊重用户选择（此时远景混合为已知边界）。
- * 同时置 FANTASY_WORLD：initCache 的命名空间只有 natural/fantasy 二值（cache.ts 的
- * natural 参数来自 main.ts 的 !FANTASY_WORLD），下界若落 natural-v1 会与同 seed 的
- * 自然世界缓存串世界（默认 seed 都是 1337）；复用 fantasy-v29 命名空间 + 下界独立 seed
- * 存储（mc_seed_nether），把残余撞号面缩到「下界与奇观世界同 seed」这一情形。
+ * 同时置 FANTASY_WORLD：历史上 initCache 命名空间只有 natural/fantasy 二值，下界会落
+ * natural-v1 与同 seed 自然世界串缓存。S4 之后缓存命名空间为「世界家族(4: natural/fantasy/
+ * nether/end) + 生成版本(WORLDGEN_VERSION) + 种子」，键形如 `mc2:nether-v41:1337:7:9`
+ * （CACHE_FORMAT=2，见 cache.ts；家族由 worldFamily() 权威取值），旧代/跨世界混用记录由
+ * sweepStale 整体删除、不迁移。此处保留 _setFantasyWorld(true) 仅为复用「非自然系」标志位
+ * 门控（奇观装饰/巨构 stamp 跳过等），不再承担缓存隔离职责；下界另走独立 seed 存储
+ * （mc_seed_nether）。
  * 副作用面（cosmetic）：雾色/天顶色/微粒取奇观值、NEAR_R 7（奇观值）、世界切换按钮文案；
  * wonderSpawnAnchor 已加 NETHER 守卫（下界出生不走奇观锚点）。 */
 if (NETHER_WORLD && !params.has('pool')) params.set('pool', '0');
 if (NETHER_WORLD && !FANTASY_WORLD) _setFantasyWorld(true);
-/* R52-D1432 末地：同 R48 下界的 worker 侧隔离与缓存命名空间处理（pool=0 主线程同步生成 +
- * 借 FANTASY 标志位走 fantasy-v29 缓存命名空间，seed 走独立存储 mc_seed_end）。
+/* R52-D1432 末地：同 R48 下界的 worker 侧隔离（pool=0 主线程同步生成）；缓存命名空间由
+ * worldFamily() 取 'end' 家族隔离（`mc2:end-v41:<seed>:<cx>:<cz>`），seed 走独立存储
+ * mc_seed_end；FANTASY 标志位仅复用为非自然系门控，不承担缓存隔离。
  * 副作用面（cosmetic）同下界：雾色/天顶色取奇观值；wonderSpawnAnchor 已加 END 守卫（末地出生不走奇观锚点）。 */
 if (END_WORLD && !params.has('pool')) params.set('pool', '0');
 if (END_WORLD && !FANTASY_WORLD) _setFantasyWorld(true);
