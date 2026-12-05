@@ -29,7 +29,7 @@ import { markChunkGroupDirty, markChunkGroupRemoved, rebuildDirtyGroups } from '
 import { dropChunkState, enqueueGenDone, resetStreamBudget, stream, streamReady, requestGen, requestMesh, requestLightFor, inflightGenCount, pumpGenDone, meshQueuePush, pumpMeshQueue, pumpMeshReplies, meshReplyBacklog } from './stream';
 import { cacheGet, cachePut } from './cache';
 import { computeTops } from './worldgen';
-import { frameNo } from './main';
+import { frameNo } from './frame_clock';
 import type { Chunk } from './chunktypes';
 import { matOpaque, matTerrain, matWater, matWaterDirect } from './mesher_materials';
 import { createHorizon } from './horizon';
@@ -800,7 +800,10 @@ function processReleaseQueue(deadline: number, pcx: number, pcz: number) {
     // 重新校验：可能已被其他路径释放/卸载，或玩家已回到附近（数据必须保留）
     if (!c || c.data === null || dx * dx + dz * dz <= nr2) continue;
     if (!c.farColumns) c.farColumns = encodeFarColumns(c.data, c.maxY);
-    cachePut(cx, cz, c.data, c.maxY); c.data = null;
+    // CR-02：入 IndexedDB 缓存的是首次编辑前的纯生成底图（baseData）；实时编辑不进可丢弃缓存，
+    // 重载时由 chunkEdits 统一回放。避免旧行为把已编辑底图入缓存、命中后再回放一次造成脏底图/重复落格。
+    cachePut(cx, cz, c.baseData ?? c.data, c.maxY);
+    c.baseData = null; c.data = null;
     unregisterChunkSpawners(cx, cz); // 第10波：数据释放 → 刷怪笼登记注销（重载时 stamp/edits 重放）
     geologyUnregisterChunk(cx, cz); // 第15波：生长件登记注销（重载时 stamp/edits 重放）
     fireUnregisterChunk(cx, cz); // 第17波：火焰计时注销（重载后由引燃重新登记）

@@ -15,7 +15,7 @@
 export const CONTRACT_GROUPS = [
   // load ≈ 2889
   [
-    'batch10', 'batch6c', 'batch7d', 'batchd', 'batchf', 'batchg', 'difficulty',
+    'batch10', 'batch6c', 'batch7d', 'batchd', 'batchf', 'batchg', 'cr02_cache_base', 'difficulty',
     'meta_contract_manifest', 'r27_r37_families', 'r75_r76', 'r77_deco', 'r80_mobs',
     'r81_geology', 'r83_combat_wave5', 'redstone_ext', 'wave16_fire', 'wave17_survival',
     'wire_wasm', 'wave19_light', 'wave19_ecology',

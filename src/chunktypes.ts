@@ -10,6 +10,10 @@ export interface Chunk {
   /** 方块数据 16*16*H（第0波：u16 方块 ID 全域——整格 ext 方块与 u8 方块同语义落格，
    *  见 blocktables.EXT_GRID_IDS）；被远景内存管理释放后为 null（编辑记录保留在 chunkEdits） */
   data: Uint16Array | null;
+  /** CR-02：首次玩家编辑前的纯生成底图快照（含存档层 chunkEdits 回放、不含本会话实时编辑）。
+   *  释放入 IndexedDB 缓存时只缓存这份未编辑底图；实时编辑永远由 chunkEdits 回放，避免
+   *  「缓存底图已含编辑 + 命中后再回放一次」的脏底图 / 重复落格。从未被编辑过的区块为 undefined。 */
+  baseData?: Uint16Array | null;
   /** 扩展方块旁表（D463 → 第0波收窄）：cellIdx → 方块 ID（仅 >255 且非整格的状态件：
    *  楼梯/台阶/墙三形、活塞/门/陷阱箱、蜂巢、旗帜/玻璃板、轨道、压力板等——整格方块
    *  已回归数据区网格主通道）。不进区块网格（专用池化渲染，同画/箱盖模式）；

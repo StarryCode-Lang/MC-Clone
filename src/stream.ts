@@ -18,7 +18,7 @@ import { relightRegion } from './lighting';
 import { applyExtLightPostPass } from './wave19_light';
 import { player } from './player';
 import { computeTops } from './worldgen';
-import { frameNo } from './main';
+import { frameNo } from './frame_clock';
 
 const hc = navigator.hardwareConcurrency || 4;
 const deviceMemory = Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory) || 0;

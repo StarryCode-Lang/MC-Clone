@@ -108,6 +108,7 @@ export function getChunk(cx: number, cz: number): Chunk {
     computeTops(c);
     registerChunkCrops(c.cx, c.cz, c.data, c.maxY); // 重新登记（卸载期间被 tick 清除）
     c.dataFreed = false;
+    c.baseData = undefined; // CR-02：重建后底图待下次实时编辑前重新快照
   }
   // 新生成/重建的区块若在远景带，标记其所在组需要重建（markFarDirty 自带近景过滤）
   if ((isNewChunk || wasFreed) && typeof markFarDirty === 'function') markFarDirty(cx, cz);
@@ -229,6 +230,8 @@ export function setBlock(x: number, y: number, z: number, t: number): void {
   const oldExt = c.ext ? c.ext.get(i) : undefined;
   const old = oldExt !== undefined ? oldExt : data[i];
   if (old === t) return;
+  // CR-02：首次实时编辑前留一份纯生成底图（含存档层回放、不含本次改动）；释放入缓存只缓存这份底图。
+  if (c.baseData === undefined) c.baseData = data.slice();
   if (t > 255 && !isExtGridBlock(t)) {
     // 非整格 ext 状态件：旁表记录；数据区写 AIR（不进区块网格/光照/wasm，边界见日志）
     if (!c.ext) c.ext = new Map<number, number>();
