@@ -84,7 +84,7 @@
 
 ---
 
-## 3. 存档迁移与回滚
+### 2.7 存档迁移与回滚
 
 本轮动了三处会碰老数据的结构，逐条给迁移与回滚路径（细节见 `docs/round-2026-12-05/A/migration.md`）：
 
@@ -98,7 +98,7 @@
 
 ---
 
-## 3b. 逐文件逐行覆盖账本（诚实口径）
+## 3. 逐文件逐行覆盖账本（诚实口径）
 
 工具 `tools/review_ledger.mjs`（`--init` / `--merge`），记录为 JSONL，每条形如 `{path, commit, agent, totalLines, ranges, mode, status, findings}`。
 
