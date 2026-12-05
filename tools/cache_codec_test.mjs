@@ -82,4 +82,34 @@ for (const [name, chunk] of cases) {
 if (CHUNK_BYTES !== CHUNK_CELLS * 2 || CHUNK_U8_BYTES !== CHUNK_CELLS) { ok = false; console.log('FAIL size constants'); }
 
 if (!ok) process.exit(1);
+// ---- S4 缓存键家族/版本/种子隔离 ----
+const { initCache, cacheKey } = await import('../src/cache.ts');
+
+await initCache(1337, 'natural');
+const kNat = cacheKey(7, 9);
+await initCache(1337, 'nether');
+const kNet = cacheKey(7, 9);
+await initCache(1337, 'end');
+const kEnd = cacheKey(7, 9);
+await initCache(1337, 'fantasy');
+const kFan = cacheKey(7, 9);
+
+if (kNat === kNet || kNat === kEnd || kNet === kEnd) throw new Error('同种子同坐标：自然/下界/末地缓存键不得相同');
+if (kFan === kNat) throw new Error('奇观与自然缓存键不得相同');
+if (!kNat.includes('natural-v41:1337')) throw new Error('自然键缺家族/版本/种子段: ' + kNat);
+if (!kNet.includes('nether-v41:1337')) throw new Error('下界键缺家族/版本/种子段: ' + kNet);
+if (!kEnd.includes('end-v41:1337')) throw new Error('末地键缺家族/版本/种子段: ' + kEnd);
+console.log('PASS family-isolated keys:', kNat, '|', kNet, '|', kEnd, '|', kFan);
+
+await initCache(1337, 'natural');
+if (cacheKey(7, 9) !== kNat) throw new Error('同家族同种子同坐标键必须稳定');
+await initCache(1338, 'natural');
+if (cacheKey(7, 9) === kNat) throw new Error('不同种子键必须不同');
+
+// 旧布尔签名 shim：true→natural，false→fantasy（旧 main.ts 调用口径，过渡用）
+await initCache(1337, true);
+if (!cacheKey(0, 0).includes('natural-v41:1337')) throw new Error('布尔 shim true 应映射 natural');
+await initCache(1337, false);
+if (!cacheKey(0, 0).includes('fantasy-v41:1337')) throw new Error('布尔 shim false 应映射 fantasy');
+
 console.log('ALL PASS');

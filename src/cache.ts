@@ -8,16 +8,53 @@
  * 首次失败 console.warn 一次（不刷屏），统计经 cacheStats() 暴露。
  */
 import { encodeChunk, decodeChunk, CHUNK_BYTES } from './chunkcodec.ts';
-import { WORLDGEN_VERSION } from './config';
+import { WORLDGEN_VERSION, worldFamily, type WorldFamily } from './config.ts';
 
 let db: IDBDatabase | null = null;
 let seedV = 0;
 let worldNamespace = '';
 
+/**
+ * 家族参数解析。新调用传 WorldFamily；旧布尔签名（true=自然系 / false=奇观）保留为 shim，
+ * 由主控在 main.ts 接线改为 WORLD_FAMILY 后移除。缺省读会话世界家族。
+ */
+function resolveFamily(arg?: WorldFamily | boolean): WorldFamily {
+  if (typeof arg === 'string') return arg;
+  if (arg === true) return 'natural';
+  if (arg === false) return 'fantasy';
+  return worldFamily();
+}
+
+/** 安全失效：删除不属于当前命名空间的旧代 / 跨世界混用记录（不迁移混用数据）。 */
+function sweepStale(database: IDBDatabase, currentNs: string): Promise<void> {
+  return new Promise((resolve) => {
+    let keys: IDBValidKey[] = [];
+    let ro: IDBObjectStore;
+    try { ro = database.transaction('chunks', 'readonly').objectStore('chunks'); } catch { return resolve(); }
+    const req = ro.getAllKeys();
+    req.onsuccess = () => {
+      keys = (req.result || []) as IDBValidKey[];
+      const stale = keys.filter(k => typeof k === 'string' && !k.startsWith(currentNs));
+      if (stale.length === 0) return resolve();
+      try {
+        const tx = database.transaction('chunks', 'readwrite');
+        const store = tx.objectStore('chunks');
+        for (const k of stale) store.delete(k);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      } catch { resolve(); }
+    };
+    req.onerror = () => resolve();
+  });
+}
+
 const MAX_ENTRIES = 20000;      // 条目上限（约 20000 × 16KB ≈ 320MB 原始）
 const FLUSH_INTERVAL = 500;     // ms
 const FLUSH_BATCH = 32;         // pending 上限
 const EVICT_BATCH = 512;
+/** 缓存键格式代际：S4 起家族 + 种子入键；旧 shared 命名空间（自然/下界/末地混用）记录整体失效，不迁移。 */
+const CACHE_FORMAT = 2;
 
 // ---- LRU 记账 ----
 const lastAccess = new Map<string, number>();
@@ -159,13 +196,12 @@ function onPageHide() { flushPending(); }
 
 // ---- 对外 API（签名/语义与旧版完全兼容）----
 
-export function initCache(seed: number, natural = false): Promise<boolean> {
-  seedV = seed;
-  // 奇观世界按 WORLDGEN_VERSION 隔离远景交接与巨构随机流变更；使用新命名空间，
-  // 防止旧缓存把已经修复的截断结构重新带回画面。玩家编辑仍由存档层独立回放。
-  // 第16波：自然世界也按 WORLDGEN_VERSION 隔离——新增自然结构/群系装饰会改变区块输出，
-// 旧缓存（natural-v2）必须整体失效重建；此后自然生成变更只递增版本即可。
-  worldNamespace = natural ? `natural-v${WORLDGEN_VERSION}:` : `fantasy-v${WORLDGEN_VERSION}:`;
+export function initCache(seed: number, familyArg?: WorldFamily | boolean): Promise<boolean> {
+  seedV = seed >>> 0;
+  const family = resolveFamily(familyArg);
+  // 命名空间 = 家族 + 生成版本 + 种子：自然 / 奇观 / 下界 / 末地同种子同坐标互不串档；
+  // 生成器升级递增 WORLDGEN_VERSION 后旧版本记录整体失效重建。
+  worldNamespace = `mc${CACHE_FORMAT}:${family}-v${WORLDGEN_VERSION}:${seedV}:`;
   return new Promise((resolve) => {
     if (typeof indexedDB === 'undefined') { resolve(false); return; }
     try {
@@ -181,7 +217,10 @@ export function initCache(seed: number, natural = false): Promise<boolean> {
           window.addEventListener('pagehide', onPageHide);
           window.addEventListener('beforeunload', onPageHide);
         }
-        estimateCount().then((n) => { storedCount = n; maybeEvictProactive(); resolve(true); });
+        // 先安全失效旧代 / 跨世界混用记录，再清点当前命名空间库存。
+        sweepStale(db, worldNamespace).then(() => estimateCount().then((n) => {
+          storedCount = n; maybeEvictProactive(); resolve(true);
+        }));
       };
       req.onerror = () => resolve(false);
       setTimeout(() => { if (!db) resolve(false); else resolve(true); }, 2000); // 兜底
@@ -211,7 +250,7 @@ function estimateCount(): Promise<number> {
   });
 }
 
-export function cacheKey(cx: number, cz: number) { return worldNamespace + seedV + ':' + cx + ':' + cz; }
+export function cacheKey(cx: number, cz: number) { return worldNamespace + cx + ':' + cz; }
 
 /** 入队一条压缩写入；~500ms 或 32 条时合批落盘（后写覆盖先写）。
  *  maxY 可选：由区块摘要直接给出最高方块高度，免去编码器的全列扫描。 */
