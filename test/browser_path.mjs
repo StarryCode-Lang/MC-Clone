@@ -1,6 +1,7 @@
 // 统一浏览器发现：所有浏览器审计脚本共用，避免每份脚本各写一套路径。
-// 顺序：CHROME_PATH 环境变量 → 系统 Chrome → Edge → Chromium →
+// 顺序：CHROME_PATH 环境变量 → 系统 Chrome → Chromium →
 //       Playwright 自带的 chrome-headless-shell → Playwright 的完整 chromium。
+// 只用 Chrome 系内核（不再回退 Edge：Edge 的扩展页会污染 CDP 首个 target）。
 //
 // 为什么要「探测可执行性」：受限环境里系统 chrome.exe 存在但 spawn 会返回
 // `spawn UNKNOWN`（EPERM），仅靠 fs.existsSync 判断会挑到一个跑不起来的浏览器。
@@ -45,8 +46,7 @@ function playwrightCandidates() {
 }
 
 /** 所有存在的候选（按偏好顺序），供需要逐个探测的调用方使用。
- *  Edge 排在最后：它会自带扩展页（chrome-extension://），审计脚本按「第一个 page」
- *  取调试目标时会抓错页面，只有在没有其它 Chromium 时才用。 */
+ *  只收 Chrome 系内核；Edge 已从候选里移除（它的扩展页会干扰 CDP 首个 target）。 */
 export function browserCandidates() {
   const out = [];
   const env = process.env.CHROME_PATH;
@@ -59,10 +59,25 @@ export function browserCandidates() {
     out.push(path.join(base, 'Chromium', 'Application', 'chrome.exe'));
   }
   out.push(...playwrightCandidates());
-  for (const base of [pf, pf86, local]) {
-    out.push(path.join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe'));
-  }
   return [...new Set(out)].filter(exists);
+}
+
+/** Chrome 自动更新残留时，chrome.exe 会只留在 Application 根目录、版本子目录里缺 exe，
+ *  于是进程按「exe 所在目录」找 icudtl.dat 失败，headless 直接以 -2147483645 退出并报
+ *  `Invalid file descriptor to ICU data received`。可用官方开关显式指定 ICU 数据目录。 */
+export function browserArgs(exe) {
+  try {
+    const dir = path.dirname(exe);
+    if (exists(path.join(dir, 'icudtl.dat'))) return [];
+    let best = '';
+    for (const name of fs.readdirSync(dir)) {
+      if (!/^\d+\.\d+\.\d+\.\d+$/.test(name)) continue;
+      if (exists(path.join(dir, name, 'icudtl.dat')) && name.localeCompare(best, 'en', { numeric: true }) > 0) {
+        best = name;
+      }
+    }
+    return best ? [`--icu-data-dir=${path.join(dir, best)}`] : [];
+  } catch { return []; }
 }
 
 /** 返回第一个真实存在的浏览器可执行文件；找不到时返回 null。 */
@@ -95,6 +110,7 @@ function probe(exe, timeout = 12000) {
     };
     try {
       child = spawn(exe, [
+        ...browserArgs(exe),
         '--headless=new', '--no-proxy-server', `--user-data-dir=${profile}`,
         '--no-first-run', '--disable-gpu', '--dump-dom', 'about:blank',
       ], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });

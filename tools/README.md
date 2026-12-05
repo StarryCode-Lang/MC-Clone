@@ -71,8 +71,10 @@
   `node_modules/.tmp/project-artifacts-archive-20261203/scripts/`，不属于当前闸门。
 - R41 减量清理（2026-12-05）：删除已被取代、且结论/证据已入档的一次性脚本 ——
   `civ_walk_refine.mjs` / `civ_walk_normalize.mjs` / `civ_walk_refine_closeout.mjs`
-  （中间迭代算法；最终连通性判定以 `civ_walk_astar.mjs` + `civ_walk_segments.mjs` 为准）、
+  （中间迭代算法；最终连通性判定统一到 `tools/civ_walk.mjs`）、
   `civ_walk_connectivity.mjs`（浏览器物理步走查，结论已被 A* 取代）、
+  `civ_walk_astar.mjs` / `civ_walk_segments.mjs`（已合并为单入口 `tools/civ_walk.mjs`：
+  `--mode=segments|astar|all`，默认先走段再补 A*）、
   `anim_rootcause_probe.mjs` / `anim_piston_probe.mjs` / `anim_browser_audit.mjs`
   （一次性动画取证；正式读数由 `anim_series_probe.mjs` 复现）、
   `floating_cols_annotate.mjs`（标注图已入档）、`natural_trail_audit.mjs`（一次性密度审计）、

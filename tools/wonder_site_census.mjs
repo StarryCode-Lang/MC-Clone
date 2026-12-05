@@ -11,7 +11,8 @@
 //     正常覆盖；正确性只依赖「枚举窗口半径 = 过滤阈值 = radius + d.ext」，与 ext/cell 大小无关。
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { loadWorldgen } from './_wonder_bundle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -24,30 +25,7 @@ const RADII = arg('radii', '4096,8192,16384').split(',').map((s) => Math.max(256
 const SEED = Number(arg('seed', '1337')) | 0;
 const OUT = path.resolve(root, arg('out', 'test/artifacts/wonder-site-census.json'));
 
-const tmpDir = path.join(root, 'node_modules', '.tmp');
-fs.mkdirSync(tmpDir, { recursive: true });
-const entry = path.join(tmpDir, `.wonder_site_entry.${process.pid}.ts`);
-fs.writeFileSync(entry, `
-import { STRUCTURES, wonderSpawnAnchor } from '../../src/worldgen';
-export { STRUCTURES, wonderSpawnAnchor };
-`);
-const rolldownPath = path.join(root, 'node_modules', 'rolldown', 'dist', 'index.mjs');
-const rolldown = await import(pathToFileURL(rolldownPath).href);
-const built = await rolldown.rolldown({
-  input: { wonder_site: entry },
-  platform: 'node',
-  transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const banner = `
-globalThis.location = new URL('http://localhost/?world=fantasy&seed=${SEED}');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-try { globalThis.navigator = globalThis.navigator || { hardwareConcurrency: 4 }; } catch (e) { /* Node 21+ */ }
-`;
-const out = await built.generate({ format: 'esm', banner });
-const bundlePath = path.join(tmpDir, `.wonder_site.${process.pid}.mjs`);
-fs.writeFileSync(bundlePath, out.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href);
+const M = await loadWorldgen({ root, seed: SEED, name: 'wonder_site' });
 const { STRUCTURES } = M;
 const anchor = M.wonderSpawnAnchor(8.5, 8.5);
 const cx = anchor ? anchor.x : 0, cz = anchor ? anchor.z : 0;

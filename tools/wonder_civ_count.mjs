@@ -23,7 +23,8 @@
 //   * 只统计奇观世界（banner world=fantasy）；不含玩家手改、宝箱/实体等非方块内容。
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { loadWorldgen } from './_wonder_bundle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -38,30 +39,7 @@ const SEED = Number(arg('seed', '1337')) | 0;
 const OUT = path.resolve(root, arg('out', 'test/artifacts/wonder-count.json'));
 const CELL = 16, H = 512;
 
-const tmpDir = path.join(root, 'node_modules', '.tmp');
-fs.mkdirSync(tmpDir, { recursive: true });
-const entry = path.join(tmpDir, `.wonder_count_entry.${process.pid}.ts`);
-fs.writeFileSync(entry, `
-import { STRUCTURES, wonderSpawnAnchor } from '../../src/worldgen';
-export { STRUCTURES, wonderSpawnAnchor };
-`);
-const rolldownPath = path.join(root, 'node_modules', 'rolldown', 'dist', 'index.mjs');
-const rolldown = await import(pathToFileURL(rolldownPath).href);
-const built = await rolldown.rolldown({
-  input: { wonder_count: entry },
-  platform: 'node',
-  transform: { typescript: { onlyRemoveTypeImports: true } },
-});
-const banner = `
-globalThis.location = new URL('http://localhost/?world=fantasy&seed=${SEED}');
-globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-globalThis.window = globalThis;
-try { globalThis.navigator = globalThis.navigator || { hardwareConcurrency: 4 }; } catch (e) { /* Node 21+ */ }
-`;
-const out = await built.generate({ format: 'esm', banner });
-const bundlePath = path.join(tmpDir, `.wonder_count.${process.pid}.mjs`);
-fs.writeFileSync(bundlePath, out.output[0].code);
-const M = await import(pathToFileURL(bundlePath).href);
+const M = await loadWorldgen({ root, seed: SEED, name: 'wonder_count' });
 const { STRUCTURES } = M;
 if (!Array.isArray(STRUCTURES)) throw new Error('STRUCTURES 导出失败');
 

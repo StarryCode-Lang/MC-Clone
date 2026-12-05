@@ -18,7 +18,7 @@ import zlib from 'node:zlib';
 import http from 'node:http';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { resolveSpawnableBrowser } from './browser_path.mjs';
+import { browserArgs, resolveSpawnableBrowser } from './browser_path.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -103,6 +103,7 @@ export async function startViteServer({ root = ROOT, port, strictPort = true, un
 export async function launchChrome({ chrome, profile, debugPort, extraArgs = [] }) {
   const exe = chrome || await resolveSpawnableBrowser();
   const child = spawn(exe, [
+    ...browserArgs(exe),
     '--headless=new',
     '--no-proxy-server',
     `--user-data-dir=${profile}`,

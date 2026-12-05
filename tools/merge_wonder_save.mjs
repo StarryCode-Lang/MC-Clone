@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveSpawnableBrowser } from '../test/browser_path.mjs';
+import { browserArgs, resolveSpawnableBrowser } from '../test/browser_path.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 fs.mkdirSync(path.join(root, 'test/artifacts'), { recursive: true }); // 审计产物目录不入库，首次运行/清理后需自建
@@ -20,6 +20,7 @@ const chromePath = await resolveSpawnableBrowser();
 vite = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore' });
 await new Promise(r => setTimeout(r, 2500));
 chrome = spawn(chromePath, [
+  ...browserArgs(chromePath),
   '--headless=new', '--disable-gpu-sandbox', '--no-first-run', '--window-size=1280,800',
   '--user-data-dir=' + profile,
   `--remote-debugging-port=${debug}`, 'about:blank',

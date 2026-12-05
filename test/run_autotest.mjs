@@ -21,7 +21,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveSpawnableBrowser } from './browser_path.mjs';
+import { browserArgs, resolveSpawnableBrowser } from './browser_path.mjs';
 import { ensureDistBuilt, claimPort, releasePort, killTree } from './_browser_harness.mjs';
 import { REQUIRED_TESTS } from './autotest_manifest.mjs';
 
@@ -186,6 +186,7 @@ async function runLogged(browser, url) {
   const profile = path.join(os.tmpdir(), `mc-autotest-log-${process.pid}-${Date.now()}`);
   fs.rmSync(profile, { recursive: true, force: true });
   const child = spawn(browser, [
+    ...browserArgs(browser),
     '--headless=new',
     '--no-proxy-server',
     `--user-data-dir=${profile}`,
@@ -257,6 +258,7 @@ async function runDumpDom(browser, url) {
   try {
     const out = await new Promise((resolve, reject) => {
       execFile(browser, [
+        ...browserArgs(browser),
         '--headless=new',
         '--no-proxy-server',
         `--user-data-dir=${profile}`,

@@ -77,7 +77,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveSpawnableBrowser } from '../test/browser_path.mjs';
+import { browserArgs, resolveSpawnableBrowser } from '../test/browser_path.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -575,6 +575,7 @@ try {
 
   const chrome = await resolveSpawnableBrowser();
   const launchArgs = [
+    ...browserArgs(chrome),
     '--no-proxy-server', `--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`,
     '--no-first-run', '--enable-gpu', '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader',
     // 自动化 headed 窗口可能被系统判定为后台/遮挡而暂停 rAF；探针依赖真实呈现帧，

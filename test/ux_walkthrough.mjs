@@ -7,7 +7,7 @@ import fs from 'node:fs';
 // spawn 的候选（例如受限环境里系统 chrome.exe 可能 EPERM）。
 // 改造前这里硬编码 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'，
 // 换机器/换路径就完全跑不起来。
-import { resolveSpawnableBrowser } from './browser_path.mjs';
+import { browserArgs, resolveSpawnableBrowser } from './browser_path.mjs';
 import { killTree } from './_browser_harness.mjs';
 
 const root = process.cwd();
@@ -28,6 +28,7 @@ const vite = spawn('node', [`${root}/node_modules/vite/bin/vite.js`, '--port', S
 await waitForReady(async () => (await fetch(`http://127.0.0.1:${port}/index.html`, { signal: AbortSignal.timeout(1500) })).ok);
 const chromeExe = await resolveSpawnableBrowser();
 const chrome = spawn(chromeExe, [
+  ...browserArgs(chromeExe),
   '--headless=new', '--disable-gpu-sandbox', '--no-first-run',
   '--window-size=1280,800',
   '--user-data-dir=' + root + '/node_modules/.tmp/ux-' + Date.now(),

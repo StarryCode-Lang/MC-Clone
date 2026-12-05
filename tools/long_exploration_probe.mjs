@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveSpawnableBrowser } from '../test/browser_path.mjs';
+import { browserArgs, resolveSpawnableBrowser } from '../test/browser_path.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'test/artifacts/long-exploration.json');
@@ -41,6 +41,7 @@ try {
   await fs.mkdir(path.dirname(out), { recursive: true });
   await until(async () => (await fetch(`http://localhost:${port}`)).ok);
   browser = spawn(chrome, [
+    ...browserArgs(chrome),
     '--headless=new',
     '--no-proxy-server', `--user-data-dir=${profile}`, `--remote-debugging-port=${debug}`,
     '--no-first-run', '--enable-unsafe-swiftshader', '--window-size=1365,900', 'about:blank',
