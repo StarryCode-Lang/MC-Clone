@@ -12,13 +12,17 @@ export function writeIndexedRecord(
       settled = true;
       resolve(ok);
     };
+    let tx: IDBTransaction | null = null;
     try {
-      const tx = database.transaction(storeName, 'readwrite');
+      tx = database.transaction(storeName, 'readwrite');
       tx.objectStore(storeName).put(value, key);
       tx.oncomplete = () => finish(true);
       tx.onerror = () => finish(false);
       tx.onabort = () => finish(false);
-    } catch {
+    } catch (e) {
+      // 同步异常（结构化克隆失败 / 无效键 / 配额）时事务从未提交；主动 abort，
+      // 确保已经排队的前置操作不会随事务后续提交落盘，调用方按失败回滚处理。
+      try { tx?.abort(); } catch { /* 忽略 */ }
       finish(false);
     }
   });
@@ -100,15 +104,19 @@ export function writeIndexedBatch(
       settled = true;
       resolve(ok);
     };
+    let tx: IDBTransaction | null = null;
     try {
-      const tx = database.transaction(storeName, 'readwrite');
+      tx = database.transaction(storeName, 'readwrite');
       const store = tx.objectStore(storeName);
       for (const entry of puts) store.put(entry.value, entry.key);
       for (const key of deletes) store.delete(key);
       tx.oncomplete = () => finish(true);
       tx.onerror = () => finish(false);
       tx.onabort = () => finish(false);
-    } catch {
+    } catch (e) {
+      // 同步异常：主动 abort 整个事务，已排队的前置 put/delete 一并回滚，
+      // 不会出现「第二项抛错、第一项却提交」的半提交态。
+      try { tx?.abort(); } catch { /* 忽略 */ }
       finish(false);
     }
   });
