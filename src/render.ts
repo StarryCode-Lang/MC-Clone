@@ -342,10 +342,19 @@ if (FANTASY_WORLD) {
       const warp = fbm(31.7, lat * 9.2, 3, SEED ^ 0x6a71) * 2.6;
       for (let x = 0; x < 1024; x++) {
         const u = x / 1024;
-        const flow = fbm(u * 7.3 + warp, lat * 11.5 + warp * 0.7, 4, SEED ^ 0x6a72);
+        // 经度周期连续：噪声域用 sin/cos 环面映射（θ=2πu），u=0 与 u=1 取到同一组环面坐标；
+        // 明暗波纹取 3 个整数周期，避免非 2π 倍频率在闭环处留下纵向接缝。
+        const th = Math.PI * 2 * u;
+        const cx = Math.cos(th) * 1.5, sx = Math.sin(th) * 1.5;
+        const flow = fbm(cx + warp, sx + (lat * 11.5 + warp * 0.7), 4, SEED ^ 0x6a72);
         const band = 0.5 + 0.5 * Math.sin(lat * 26.0 + flow * 2.4 + warp);
-        const pick = bands[(Math.floor(band * bands.length) + bands.length) % bands.length];
-        const shade = 0.86 + 0.14 * Math.sin(u * 21.0 + flow * 5.0);
+        // 相邻色带按分数位置混合，消除硬阈值边界在纹理上的成组跳变
+        const bf = band * bands.length;
+        const bi = Math.floor(bf), fz = bf - bi;
+        const bandA = bands[((bi % bands.length) + bands.length) % bands.length];
+        const bandB = bands[(((bi + 1) % bands.length) + bands.length) % bands.length];
+        const pick = [0, 1, 2].map((c) => bandA[c] * (1 - fz) + bandB[c] * fz);
+        const shade = 0.86 + 0.14 * Math.sin(th * 3 + flow * 5.0);
         const k = (y * 1024 + x) * 4;
         img.data[k] = Math.min(255, pick[0] * shade);
         img.data[k + 1] = Math.min(255, pick[1] * shade);
