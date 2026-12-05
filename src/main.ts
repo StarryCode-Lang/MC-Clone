@@ -125,13 +125,19 @@ import { installDefaultDebugSurface } from './debug_boot';
 import { runBench } from './bench';
 import { runDemo } from './demo';
 import { rendererState, startRenderer } from './renderer_boot';
+import { bumpFrameNo as frameNoBump } from './frame_clock';
 import { createAutotest } from './autotest';
 
 
 /* ============================================================
    MAIN LOOP
 ============================================================ */
-export let last = performance.now() / 1000, acc = 0, frameNo = 0;
+export let last = performance.now() / 1000, acc = 0;
+/* 帧号迁到叶子模块 src/frame_clock.ts：mesher.ts 与 stream.ts 反向 import 它，
+ * 若仍从 main 导出就会形成 main → mesher/stream → main 的模块环，堵死入口模块的
+ * 动态分包（见 frame_clock.ts 顶部说明）。此处转出保持既有导入方暂时可用，
+ * 待 mesher/stream 改指向 frame_clock 后即可删除这一行。 */
+export { frameNo } from './frame_clock';
 let _frameAvgMs = 16.7; // 滚动平均帧时长（EMA，供自适应流送预算）
 /* R42 帧分段计时（?profile=1 或 AUTOTEST 开启；默认零开销直调）：
  * 每 30 帧把各段平均毫秒 dump 到 window.__frameProfile，供审计工件记录帧预算构成。 */
@@ -181,7 +187,7 @@ function animate() {
   const now = performance.now() / 1000;
   let dt = Math.min(0.1, now - last);
   last = now;
-  frameNo++;
+  frameNoBump();
 
   // 帧时间守门：先按上一帧的真实间隔评估，再决定本帧内部渲染分辨率（输出尺寸不变）
   // playing 标记：只有真正在玩（锁定指针 / 触屏游戏 / 性能探针的 ?playing=1）时才做质量自适应，
