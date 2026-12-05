@@ -25,6 +25,17 @@ export let NETHER_WORLD = params.get('world') === 'nether';
 // R52-D1432 维度基建：末地为第四世界类型（world=end）——独立 seed 存储与存档槽
 export let END_WORLD = params.get('world') === 'end';
 export const SEED_STORAGE_KEY = END_WORLD ? 'mc_seed_end' : NETHER_WORLD ? 'mc_seed_nether' : FANTASY_WORLD ? 'mc_seed' : 'mc_seed_natural';
+/* 世界家族规范化取值（本轮新增，会话内恒定）。
+ * 为什么需要它：世界身份此前只用三个互斥布尔表达，凡是「按世界区分」的调用点都得自己
+ * 重写一遍三元表达式，漏写一处就会把不同世界的数据混到同一个命名空间——区块缓存键
+ * （src/cache.ts）就是这样把自然/下界/末地压成同一个 natural 的。此处给出唯一权威取值，
+ * 缓存、存档槽、备份轮转、导出封装一律用它，不再各自推导。
+ * 取值与 SEED_STORAGE_KEY 的四分支一一对应，顺序也必须一致（下界 > 末地 > 奇观 > 自然）。 */
+export type WorldFamily = 'natural' | 'fantasy' | 'nether' | 'end';
+export function worldFamily(): WorldFamily {
+  return NETHER_WORLD ? 'nether' : END_WORLD ? 'end' : FANTASY_WORLD ? 'fantasy' : 'natural';
+}
+export const WORLD_FAMILY: WorldFamily = worldFamily();
 const requestedSeed = Number.parseInt(params.get('seed') || '', 10);
 const storedSeed = (() => { try { return Number.parseInt(localStorage.getItem(SEED_STORAGE_KEY) || '', 10); } catch { return NaN; } })();
 export const SEED = (Number.isFinite(requestedSeed) ? requestedSeed : Number.isFinite(storedSeed) ? storedSeed : 1337) >>> 0;
