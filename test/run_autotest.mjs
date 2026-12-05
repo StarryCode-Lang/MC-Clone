@@ -183,7 +183,7 @@ function parseTestlog(seg, errtrapText, { requireAll = true } = {}) {
 //   [pid:tid:date:INFO:CONSOLE:101] "TEST:xxx:PASS[...]", source: ...
 // 读到 "TEST:DONE" 立即结束，省掉 dump-dom 等虚拟时间预算的 ~8-12s。
 async function runLogged(browser, url) {
-  const profile = path.join(os.tmpdir(), `mc-autotest-log-${process.pid}-${Date.now()}`);
+  const profile = path.join(os.tmpdir(), `mc-autotest-log-${process.pid}-${SHARD}-${Math.random().toString(36).slice(2, 8)}`);
   fs.rmSync(profile, { recursive: true, force: true });
   const child = spawn(browser, [
     ...browserArgs(browser),
@@ -251,9 +251,102 @@ async function runLogged(browser, url) {
   }
 }
 
+/* ---------- CDP 事件驱动（主路径，直连 DevTools 协议）----------
+ * 不依赖 --enable-logging=stderr 的日志路由：通过 --remote-debugging-port 连到页面
+ * target 的 WebSocket，订阅 Runtime.consoleAPICalled / Runtime.exceptionThrown。
+ * 相比 stderr 快路径：走协议接口，不经过浏览器/渲染进程的日志继承链；
+ * 也不挂 --virtual-time-budget，真实时间驱动，后续动态分包（import()）不会被虚拟时间锁住。
+ */
+function argText(a) {
+  if (a.value !== undefined) return typeof a.value === 'string' ? a.value : JSON.stringify(a.value);
+  return a.description || '';
+}
+
+async function runCdp(browser, url) {
+  const profile = path.join(os.tmpdir(), `mc-autotest-cdp-${process.pid}-${SHARD}-${Math.random().toString(36).slice(2, 8)}`);
+  fs.rmSync(profile, { recursive: true, force: true });
+  const debugPort = await pickPort(9440);
+  const child = spawn(browser, [
+    ...browserArgs(browser),
+    '--headless=new',
+    '--no-proxy-server',
+    `--user-data-dir=${profile}`,
+    '--no-first-run',
+    '--enable-unsafe-swiftshader',
+    `--remote-debugging-port=${debugPort}`,
+    ...EXTRA_FLAGS,
+    url,
+  ], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  try { os.setPriority(child.pid, os.constants.priority.PRIORITY_ABOVE_NORMAL); } catch { /* 忽略 */ }
+
+  const lines = [];
+  let sawDone = false;
+  let sawConsole = false;
+  let pageError = '';
+  let spawnErr = null;
+  child.on('error', (e) => { spawnErr = e; });
+
+  // 等待页面 target 出现（/json 列表里挑 page 类型）。
+  const target = await new Promise((resolve, reject) => {
+    const t0 = Date.now();
+    const poll = setInterval(async () => {
+      if (spawnErr) { clearInterval(poll); reject(spawnErr); return; }
+      try {
+        const list = await (await fetch(`http://localhost:${debugPort}/json`)).json();
+        const page = list.find((t) => t.type === 'page' && /index\.html|about:blank/.test(t.url));
+        if (page) { clearInterval(poll); resolve(page); return; }
+      } catch { /* 端口未起，重试 */ }
+      if (Date.now() - t0 > 15000) { clearInterval(poll); reject(new Error('页面 target 15s 内未出现')); }
+    }, 150);
+  });
+
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error('CDP WebSocket 连接失败')); });
+
+  let id = 0;
+  const pending = new Map();
+  ws.onmessage = (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.id) { pending.get(m.id)?.resolve(m.result); pending.delete(m.id); return; }
+    if (m.method === 'Runtime.consoleAPICalled') {
+      sawConsole = true;
+      const text = (m.params.args || []).map(argText).join(' ');
+      lines.push(text);
+      if (text.trim() === 'TEST:DONE') sawDone = true;
+      if (!pageError && /^(?:Uncaught\b|PAGEERROR:|REJECTION:)/.test(text.trim())) pageError = text.trim();
+    } else if (m.method === 'Runtime.exceptionThrown' && m.params) {
+      const d = m.params.exceptionDetails;
+      if (!pageError) pageError = `Uncaught ${d.exception?.description || d.text || ''}`;
+    }
+  };
+  const send = (method, params = {}) => new Promise((resolve) => {
+    const n = ++id; pending.set(n, { resolve });
+    ws.send(JSON.stringify({ id: n, method, params }));
+  });
+  await send('Runtime.enable');
+
+  await new Promise((resolve) => {
+    const poll = setInterval(() => {
+      if (sawDone || child.exitCode !== null) { clearInterval(poll); clearTimeout(timer); resolve(); }
+    }, 50);
+    const timer = setTimeout(() => { clearInterval(poll); resolve(); }, BUDGET + 15000);
+  });
+
+  killTree(child);
+  await new Promise((resolve) => {
+    if (child.exitCode !== null) return resolve();
+    const t = setTimeout(resolve, 3000);
+    child.once('exit', () => { clearTimeout(t); resolve(); });
+  });
+  try { ws.close(); } catch { /* 忽略 */ }
+  try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* Chrome 可能仍持有锁 */ }
+  if (!sawConsole) throw new Error('CDP 未捕获到页面 console 输出');
+  return { seg: lines.join('\n') + (pageError ? '\nPAGEERROR: ' + pageError : ''), errtrap: '', channel: 'cdp' };
+}
+
 /* ---------- dump-dom 回退路径（旧实现）---------- */
 async function runDumpDom(browser, url) {
-  const profile = path.join(os.tmpdir(), `mc-autotest-prof-${process.pid}-${Date.now()}`);
+  const profile = path.join(os.tmpdir(), `mc-autotest-prof-${process.pid}-${SHARD}-${Math.random().toString(36).slice(2, 8)}`);
   fs.rmSync(profile, { recursive: true, force: true });
   try {
     const out = await new Promise((resolve, reject) => {
@@ -335,18 +428,25 @@ try {
   const url = `${BASE}/index.html?autotest=1&rd=6&shard=${SHARD}&shards=${SHARDS}${process.env.AUTOTEST_DIAG ? '&diag=1' : ''}`;
   if (SHARDS > 1) console.log(`[runner] shard ${SHARD}/${SHARDS}`);
   let result;
-  if (USE_STDERR) {
+  // 通道链：CDP 事件驱动（主）→ stderr 日志路由（旧快路径兜底）→ dump-dom（最终兜底）。
+  // AUTOTEST_STDERR=0 时跳过前两条，直接 dump-dom（排障用）。
+  const channels = USE_STDERR ? ['cdp', 'stderr', 'dumpdom'] : ['dumpdom'];
+  let lastErr = null;
+  for (const ch of channels) {
     try {
-      result = await runLogged(browser, url);
+      if (ch === 'cdp') result = await runCdp(browser, url);
+      else if (ch === 'stderr') result = await runLogged(browser, url);
+      else result = await runDumpDom(browser, url);
+      result.channel = result.channel || ch;
+      break;
     } catch (e) {
-      console.error('[runner] stderr 日志驱动失败，回退 dump-dom: ' + (e && e.message || e));
-      result = await runDumpDom(browser, url);
+      lastErr = e;
+      console.error(`[runner] 通道 ${ch} 失败: ${e && e.message || e}`);
     }
-  } else {
-    result = await runDumpDom(browser, url);
   }
+  if (!result) throw lastErr || new Error('所有日志通道均失败');
   const tRun = Date.now();
-  console.log(`[runner] phases: serve=${tServe - tStart}ms browserFind=${tBrowser - tServe}ms pageRun=${tRun - tBrowser}ms`);
+  console.log(`[runner] phases: serve=${tServe - tStart}ms browserFind=${tBrowser - tServe}ms pageRun=${tRun - tBrowser}ms channel=${result.channel}`);
   const parsed = parseTestlog(result.seg, result.errtrap, { requireAll: SHARDS <= 1 });
   console.log(`TESTS_SEEN:${parsed.seen.join(',')}`);
   exitCode = parsed.ok ? 0 : 1;
