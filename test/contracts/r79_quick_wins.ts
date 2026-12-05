@@ -93,6 +93,13 @@ export const SPAWN = { x: 8, y: 64, z: 8 };
 export function isSolid() { return false; }
 export function addExhaustion() {}
 export function blockTopHeight() { return 0; }
+// 与 src/player.ts:70-92 语义对齐：复位无返回；快照返回 14 项瞬态累加器。
+export function resetPlayerTransient() { player.onGround = false; player.inWater = false; player.headInWater = false; player.eatT = 0; }
+export function playerTransientSnapshot() {
+  return { eatT: player.eatT, onGround: player.onGround, inWater: player.inWater, headInWater: player.headInWater,
+    lavaT: 0, stepAcc: 0, swimAcc: 0, drownT: 0, regenT: 0, starveT: 0, hurtT: 0, attackT: 0,
+    shieldBlocking: false, shieldBlockT: 0 };
+}
 (globalThis).__mcTestPlayer = player;`,
   worldgen: 'export function heightAt() { return 64; }\nexport function biomeAt() { return "plains"; }\nexport function overworldBiomeAt() { return "plains"; }',
   // crafting UI 依赖桩
@@ -113,6 +120,7 @@ export function addEffect() {}
 export function effectAmp() { return 0; }
 export function effectRemaining() { return 0; }
 export function effectSummary() { return ''; }
+export function clearEffects() {}
 export const activeEffects = [];`,
   experience: `export let xpTotal = 0;
 export function levelFromXp() { return 0; }

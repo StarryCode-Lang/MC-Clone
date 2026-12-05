@@ -131,14 +131,25 @@ export async function bundleContract(name: string, opts: BundleOptions): Promise
   const plugins = [...(opts.plugins ?? [])];
   if (opts.stub) plugins.push(makeStubPlugin(name, opts.stub, opts.entryFile ?? name + '_entry') as never);
   const { rolldown } = await import('rolldown');
-  const built = await rolldown({
-    input: { [opts.inputName ?? name]: entryPath },
-    platform: opts.platform ?? 'node',
-    ...(opts.transform === undefined ? {} : { transform: opts.transform }),
-    ...(plugins.length ? { plugins } : {}),
-  });
+  let built;
+  try {
+    built = await rolldown({
+      input: { [opts.inputName ?? name]: entryPath },
+      platform: opts.platform ?? 'node',
+      ...(opts.transform === undefined ? {} : { transform: opts.transform }),
+      ...(plugins.length ? { plugins } : {}),
+    });
+  } catch (err) {
+    // 打包期错误（如桩缺导出 MISSING_EXPORT）带上契约名，便于成组运行时定位。
+    throw new Error(`[契约 ${name}] 打包失败: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+  }
   const banner = opts.banner ?? '';
-  const gen = await built.generate({ format: 'esm', banner });
+  let gen;
+  try {
+    gen = await built.generate({ format: 'esm', banner });
+  } catch (err) {
+    throw new Error(`[契约 ${name}] 产物生成失败: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+  }
   await built.close();
   // 多分片输出：主入口与 worker 入口共享模块时 rolldown 会额外切出共享 chunk，
   // 入口 chunk 以相对路径 import 它们 —— 只落盘入口 chunk 会 ERR_MODULE_NOT_FOUND，
@@ -647,7 +658,7 @@ export const SHARED_STUBS: Record<string, string> = {
   /** 2 契约共用（batchd / r62_cmds） */
   player_phys: 'export function isSolid() { return false; }\nexport function drainFood() {}\nexport function addExhaustion() {}\nexport function setRespawnPos() {}\nexport const keys = {};\nexport const player = { pos: { x: 8.5, y: 64, z: 8.5, set(x,y,z){ this.x=x; this.y=y; this.z=z; } }, vel: { x:0, y:0, z:0, set(){} }, health: 20, hunger: 20, saturation: 5 };',
   /** 2 契约共用（r59_deco / r61_deco2） */
-  player_full: '\r\nexport const player = { pos: { x: 0.5, y: 64, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };\r\nexport const keys = {};\r\nexport const KEY_ALIAS = {};\r\nexport const respawnPos = { x: 0, y: 64, z: 0 };\r\nexport function setRespawnPos() {}\r\nexport function isSolid() { return false; }\r\nexport const BED_TOP_HEIGHT = 0.5625;\r\nexport const BED_FALL_DAMAGE_FACTOR = 1;\r\nexport function opaqueCullNeighbor() { return false; }\r\nexport function blockTopHeight() { return 1; }\r\nexport function drainFood() {}\r\nexport function addExhaustion() {}\r\nexport function physicsStep() {}\r\nexport let targetFov = 70;\r\nexport const SPAWN = { x: 0, y: 64, z: 0 };\r\n',
+  player_full: '\r\nexport const player = { pos: { x: 0.5, y: 64, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };\r\nexport const keys = {};\r\nexport const KEY_ALIAS = {};\r\nexport const respawnPos = { x: 0, y: 64, z: 0 };\r\nexport function setRespawnPos() {}\r\nexport function isSolid() { return false; }\r\nexport const BED_TOP_HEIGHT = 0.5625;\r\nexport const BED_FALL_DAMAGE_FACTOR = 1;\r\nexport function opaqueCullNeighbor() { return false; }\r\nexport function blockTopHeight() { return 1; }\r\nexport function drainFood() {}\r\nexport function addExhaustion() {}\r\nexport function physicsStep() {}\r\nexport let targetFov = 70;\r\nexport const SPAWN = { x: 0, y: 64, z: 0 };\r\n// 与 src/player.ts:70-92 语义对齐：复位无返回；快照返回 14 项瞬态累加器（桩值归零/ false）。\r\nexport function resetPlayerTransient() {\r\n  player.onGround = false; player.inWater = false; player.headInWater = false; player.eatT = 0;\r\n}\r\nexport function playerTransientSnapshot() {\r\n  return { eatT: player.eatT, onGround: player.onGround, inWater: player.inWater, headInWater: player.headInWater,\r\n    lavaT: 0, stepAcc: 0, swimAcc: 0, drownT: 0, regenT: 0, starveT: 0, hurtT: 0, attackT: 0,\r\n    shieldBlocking: false, shieldBlockT: 0 };\r\n}\r\n',
   /** 9 契约共用（atlas_capacity / r27_r37_families / r81_geology / w7_agri / world_far_read 等） */
   savedata: 'export function markSaveDirty() {}',
   /** 2 契约共用（r77_deco / r79_quick_wins） */
