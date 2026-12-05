@@ -106,6 +106,8 @@ export interface SaveManifest {
   ver: SaveData['ver'];
   seed: number;
   worldStyle?: string;
+  /** 世界家族（natural/fantasy/nether/end）；旧分段清单缺省 → 读档按槽位推断。 */
+  family?: string;
   savedAt: number;
   segs: Record<string, string>;
   shards: Record<string, string>;
@@ -113,7 +115,8 @@ export interface SaveManifest {
 
 /* —— 键名（带版本前缀，避开旧版单条大记录的键） —— */
 export const slotPrefix = (slot: string): string => `mc2:${slot}`;
-export const backupPrefix = (n: number): string => `mc2b:${n}`;
+/** 备份前缀按世界家族隔离：自然 / 奇观 / 下界 / 末地的滚动备份互不覆盖。 */
+export const backupPrefix = (family: string, n: number): string => `mc2b:${family}:${n}`;
 export const manifestKey = (prefix: string): string => `${prefix}:manifest`;
 export const segKey = (prefix: string, segId: string): string => `${prefix}:seg:${segId}`;
 export const editShardKey = (prefix: string, shard: number): string => `${prefix}:em:${shard}`;
