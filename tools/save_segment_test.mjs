@@ -78,7 +78,8 @@ else pass('字段集合一致（' + keyCount + ' 个字段全部保留）');
   else if (!manifestKey(prefix).startsWith('mc2:')) fail('清单键缺版本前缀');
   else if (!segKey(prefix, 'meta').includes(':seg:')) fail('段键格式错');
   else if (!editChunkKey(prefix, 3, '1,2').includes(':ec:3:')) fail('区块键格式错');
-  else if (backupPrefix(2) !== 'mc2b:2') fail('备份前缀错');
+  else if (backupPrefix('natural', 2) !== 'mc2b:natural:2') fail('备份前缀错');
+  else if (backupPrefix('nether', 1) === backupPrefix('natural', 1)) fail('不同家族备份前缀不能相同');
   else pass('键名带版本前缀：' + manifestKey(prefix) + ' / ' + editShardKey(prefix, 0) + ' / ' + editChunkKey(prefix, 0, '1,2'));
 }
 

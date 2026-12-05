@@ -1,4 +1,4 @@
-import { SEED_STORAGE_KEY, WORLDGEN_VERSION, NETHER_WORLD, END_WORLD } from './config';
+import { SEED_STORAGE_KEY, WORLDGEN_VERSION, NETHER_WORLD, END_WORLD, WORLD_FAMILY, worldFamily, type WorldFamily } from './config';
 /* 我的世界 — 网页版
  * 存档系统：IndexedDB（库名 mc-saves，store slots，键 = 存档名，默认 "default"）
  * 持久化：玩家状态（位置/朝向/血量/饥饿/氧气/物品栏/创造标记/重生点）+ 昼夜时间 + 天气
@@ -37,7 +37,7 @@ import {
   manifestKey, segKey, slotPrefix, splitSave,
   type EditChunkRecord, type EditShardManifest, type SaveManifest, type SegmentPayload, type SegmentRecord,
 } from './save_segments';
-import { createSaveBackup, parseSaveBackup, type SaveBackup, type WorldSlot } from './save_backup';
+import { createSaveBackup, parseSaveBackup, familyOfStyle, WORLD_SLOTS, type BackupWorld, type SaveBackup, type WorldSlot } from './save_backup';
 import { setXpTotal, xpTotal } from './experience';
 import { difficulty as currentDifficulty, setDifficulty, DIFF_PEACEFUL } from './mobrules';
 import { clearHostileMobs } from './entities';
@@ -368,6 +368,8 @@ interface SegmentedRead {
   segs: Record<string, SegmentPayload>;
   shards: Map<number, Record<string, string>>;
   edits: Record<string, number[]>;
+  /** 清单未引用的孤儿记录键（上次覆盖/异常中断残留），供调用方在同一清理事务里删除。 */
+  orphans: string[];
 }
 /** 事务内按前缀范围一次性取回全部记录（getAll + 键范围：
  *  比逐条 get / 游标逐条 continue 少一个数量级的往返 —— 世界越大差别越明显）。 */
@@ -381,6 +383,18 @@ function readPrefixRange<T>(store: IDBObjectStore, prefix: string, sub: string):
     } catch { resolve([]); }
   });
 }
+
+/** 事务内按前缀范围取回全部键（清档 / 覆盖写清理孤儿记录用；不依赖清单可读）。 */
+function readPrefixKeys(store: IDBObjectStore, prefix: string, sub: string): Promise<IDBValidKey[]> {
+  return new Promise((resolve) => {
+    try {
+      const range = IDBKeyRange.bound(prefix + sub, prefix + sub + '\uffff');
+      const req = store.getAllKeys(range);
+      req.onsuccess = () => resolve((req.result || []) as IDBValidKey[]);
+      req.onerror = () => resolve([]);
+    } catch { resolve([]); }
+  });
+}
 async function readSegmented(prefix: string, storeName: string): Promise<SegmentedRead | null> {
   const database = db;
   if (!database) return null;
@@ -388,11 +402,14 @@ async function readSegmented(prefix: string, storeName: string): Promise<Segment
   try { store = database.transaction(storeName, 'readonly').objectStore(storeName); } catch { return null; }
   const manifest = await reqGet<SaveManifest>(store, manifestKey(prefix));
   if (!manifest || manifest.v !== SAVE_SEGMENT_FORMAT || !manifest.segs || !manifest.shards) return null;
-  // 固定段
+  const orphans: string[] = [];
+  // 固定段：清单引用的记录指纹不符 = 损坏；清单未引用的旧记录 = 孤儿（跳过并收集）。
   const segRecs = await readPrefixRange<SegmentRecord>(store, prefix, ':seg:');
   const segs: Record<string, SegmentPayload> = {};
   for (const rec of segRecs) {
-    if (!rec || !rec.seg || rec.fp !== manifest.segs[rec.seg]) return null; // 指纹不符 = 损坏
+    if (!rec || !rec.seg) { orphans.push(segKey(prefix, '')); continue; }
+    if (!(rec.seg in manifest.segs)) { orphans.push(segKey(prefix, rec.seg)); continue; }
+    if (rec.fp !== manifest.segs[rec.seg]) return null; // 被引用的段指纹不符 = 损坏
     segs[rec.seg] = rec.data;
   }
   for (const id of Object.keys(manifest.segs)) if (!(id in segs)) return null;
@@ -400,7 +417,9 @@ async function readSegmented(prefix: string, storeName: string): Promise<Segment
   const shardRecs = await readPrefixRange<EditShardManifest>(store, prefix, ':em:');
   const shards = new Map<number, Record<string, string>>();
   for (const rec of shardRecs) {
-    if (!rec || rec.fp !== manifest.shards[String(rec.shard)]) return null;
+    if (!rec) continue;
+    if (!(String(rec.shard) in manifest.shards)) { orphans.push(editShardKey(prefix, rec.shard)); continue; }
+    if (rec.fp !== manifest.shards[String(rec.shard)]) return null;
     shards.set(rec.shard, rec.segs);
   }
   for (const id of Object.keys(manifest.shards)) if (!shards.has(Number(id))) return null;
@@ -408,15 +427,16 @@ async function readSegmented(prefix: string, storeName: string): Promise<Segment
   const chunkRecs = await readPrefixRange<EditChunkRecord>(store, prefix, ':ec:');
   const edits: Record<string, number[]> = {};
   for (const rec of chunkRecs) {
-    if (!rec) return null;
+    if (!rec) continue;
     const fp = shards.get(rec.shard)?.[rec.key];
-    if (rec.fp !== fp) return null;
+    if (fp === undefined) { orphans.push(editChunkKey(prefix, rec.shard, rec.key)); continue; } // 孤儿区块记录
+    if (rec.fp !== fp) return null; // 被引用的区块记录指纹不符 = 损坏
     edits[rec.key] = rec.data;
   }
   for (const [shard, map] of shards) {
     for (const key of Object.keys(map)) if (!(key in edits)) return null; // 清单里有、记录缺 = 损坏
   }
-  return { manifest, segs, shards, edits };
+  return { manifest, segs, shards, edits, orphans };
 }
 
 /** 一次存档的写入计划：哪些记录要写、哪些要删、清单长什么样。 */
@@ -477,9 +497,14 @@ function planSegments(data: SaveData, state: SegmentState, prefix: string): Save
     shardFps[String(shard)] = hashStructure(next);
     if (dirty) puts.push({ key: editShardKey(prefix, shard), value: { v: SAVE_SEGMENT_FORMAT, shard, fp: shardFps[String(shard)], segs: next } });
   }
-  // 分片整体消失（该片所有区块都没了）→ 删掉它的清单记录
+  // 分片整体消失（该片所有区块都没了）→ 删掉它的清单记录与该片全部区块记录，
+  // 否则旧 `:ec:` 记录成为孤儿：下次读档按清单指纹比对时会把整份分段存档判成损坏。
   for (const shard of state.shards.keys()) {
-    if (!grouped.has(shard)) deletes.push(editShardKey(prefix, shard));
+    if (!grouped.has(shard)) {
+      const oldMap = state.shards.get(shard);
+      if (oldMap) for (const key of Object.keys(oldMap)) deletes.push(editChunkKey(prefix, shard, key));
+      deletes.push(editShardKey(prefix, shard));
+    }
   }
   return {
     dirty: writtenSegs.length > 0 || writtenChunks.length > 0 || deletes.length > 0,
@@ -515,10 +540,24 @@ async function writeFullSegmented(database: IDBDatabase, slot: string, data: Sav
     key: manifestKey(prefix),
     value: {
       v: SAVE_SEGMENT_FORMAT, ver: data.ver, seed: data.seed, worldStyle: data.worldStyle,
+      family: WORLD_FAMILY,
       savedAt: data.savedAt ?? Date.now(), segs: segFps, shards: shardFps,
     } as SaveManifest,
   });
-  const ok = await writeIndexedBatch(database, 'slots', puts, [slot]); // [slot] = 删旧版单条大记录（迁移）
+  // 覆盖写（导入 / 备份恢复）：新计划不含的旧段 / 分片清单 / 区块记录必须一并删除，
+  // 与本次 puts 放在同一事务里 —— 否则残留的旧记录成为孤儿，下次读档被指纹比对判成整档损坏。
+  const newKeys = new Set(puts.map(p => String(p.key)));
+  const deletes: IDBValidKey[] = [slot]; // [slot] = 删旧版单条大记录（迁移）
+  try {
+    let store: IDBObjectStore;
+    store = database.transaction('slots', 'readonly').objectStore('slots');
+    for (const sub of [':seg:', ':em:', ':ec:']) {
+      for (const k of await readPrefixKeys(store, prefix, sub)) {
+        if (!newKeys.has(String(k))) deletes.push(k);
+      }
+    }
+  } catch { /* 枚举失败不阻断主写；残留孤儿由下次容错读档清理 */ }
+  const ok = await writeIndexedBatch(database, 'slots', puts, deletes);
   return { ok, state: { segs: segFps, shards: shardManifests } };
 }
 
@@ -552,6 +591,7 @@ export function saveGame(sync = false): Promise<SaveResult> {
   saveInFlight = true;
   const manifest: SaveManifest = {
     v: SAVE_SEGMENT_FORMAT, ver: data.ver, seed: data.seed, worldStyle: data.worldStyle,
+    family: WORLD_FAMILY,
     savedAt: data.savedAt ?? Date.now(), segs: plan.segFps, shards: plan.shardFps,
   };
   const puts = [...plan.puts, { key: manifestKey(prefix), value: manifest }];
@@ -566,7 +606,7 @@ export function saveGame(sync = false): Promise<SaveResult> {
   saveStats.writtenSegments = plan.writtenSegs;
   saveStats.writtenChunks = plan.writtenChunks;
   saveStats.format = 'segmented';
-  return putPromise.then((ok): SaveResult => {
+  const settle = (ok: boolean): SaveResult => {
     saveInFlight = false;
     saveStats.putMsLast = performance.now() - tPut;
     saveStats.mainThreadMsLast = (tPrep - t0) + putSyncMs; // 主线程同步占用：序列化 + 指纹 + 结构化克隆
@@ -577,7 +617,8 @@ export function saveGame(sync = false): Promise<SaveResult> {
     rotateBackups(database, plan, data); // 主档成功后滚动写一份备份（失败不影响主档）
     if (revisionStillCurrent(revision, saveRevision)) clearSaveDirty();
     return 'saved';
-  });
+  };
+  return putPromise.then(settle, () => { saveInFlight = false; saveStats.failed++; return 'failed' as SaveResult; });
 }
 
 /* —— 存档备份轮转（Day28）：3 个滚动槽位 backup_1..3，覆盖最旧的一份。
@@ -585,12 +626,22 @@ export function saveGame(sync = false): Promise<SaveResult> {
  *   分段格式下备份同样按段写：只写「与该槽上次快照不同」的段/区块 → 写放大从
  *   「每次 2 次全量」降到「每次 1 次增量 + 备份槽增量」。 —— */
 export const BACKUP_SLOTS = 3;
-let backupN = 0;
 /** 纯函数：轮转指针 → 下一个要写的槽位（1..3 循环）。 */
 export const nextBackupSlot = (n: number): number => (n % BACKUP_SLOTS) + 1;
+/** 轮转指针按世界家族持久化；冷启动从 localStorage 恢复，缺失时从备份清单最晚记录推断。 */
+const backupPointerKey = (family: WorldFamily) => `mc_backup_n_${family}`;
+function loadBackupN(family: WorldFamily): number {
+  try {
+    const v = Number(localStorage.getItem(backupPointerKey(family)));
+    return Number.isInteger(v) && v >= 0 && v <= BACKUP_SLOTS ? v : 0;
+  } catch { return 0; }
+}
+function saveBackupN(family: WorldFamily, n: number): void {
+  try { localStorage.setItem(backupPointerKey(family), String(n)); } catch { /* 忽略 */ }
+}
 /** 读某个备份槽当前持有的分段状态（清单 + 各分片的区块指纹）。 */
-async function readBackupState(database: IDBDatabase, n: number): Promise<{ segs: Record<string, string>; shardFps: Record<string, string>; shards: Map<number, Record<string, string>> } | null> {
-  const prefix = backupPrefix(n);
+async function readBackupState(database: IDBDatabase, family: WorldFamily, n: number): Promise<{ segs: Record<string, string>; shardFps: Record<string, string>; shards: Map<number, Record<string, string>> } | null> {
+  const prefix = backupPrefix(family, n);
   let store: IDBObjectStore;
   try { store = database.transaction('backups', 'readonly').objectStore('backups'); } catch { return null; }
   const manifest = await reqGet<SaveManifest>(store, manifestKey(prefix));
@@ -605,16 +656,33 @@ async function readBackupState(database: IDBDatabase, n: number): Promise<{ segs
   }
   return { segs: manifest.segs, shardFps: manifest.shards, shards };
 }
+/** 冷启动指针恢复：扫三个备份槽清单，取 savedAt 最晚的槽作为当前指针；无备份返回 0。 */
+async function recoverBackupPointer(database: IDBDatabase, family: WorldFamily): Promise<number> {
+  let latest = 0;
+  let latestAt = -1;
+  for (let n = 1; n <= BACKUP_SLOTS; n++) {
+    const prefix = backupPrefix(family, n);
+    let store: IDBObjectStore;
+    try { store = database.transaction('backups', 'readonly').objectStore('backups'); } catch { return 0; }
+    const m = await reqGet<SaveManifest>(store, manifestKey(prefix));
+    if (m && typeof m.savedAt === 'number' && m.savedAt > latestAt) { latestAt = m.savedAt; latest = n; }
+  }
+  return latest;
+}
+
 function rotateBackups(database: IDBDatabase, plan: SavePlan, data: SaveData): void {
   try {
     if (!database.objectStoreNames.contains('backups')) return;
-    backupN = nextBackupSlot(backupN);
-    const n = backupN;
-    const prefix = backupPrefix(n);
+    const family = WORLD_FAMILY;
     const t0 = performance.now();
     void (async () => {
       try {
-        const old = await readBackupState(database, n);
+        let n = loadBackupN(family);
+        if (n === 0) n = await recoverBackupPointer(database, family);
+        n = nextBackupSlot(n);
+        saveBackupN(family, n);
+        const prefix = backupPrefix(family, n);
+        const old = await readBackupState(database, family, n);
         const segs = plan.segPayloads;
         const edits = plan.edits;
         const puts: Array<{ key: string; value: unknown }> = [];
@@ -644,7 +712,12 @@ function rotateBackups(database: IDBDatabase, plan: SavePlan, data: SaveData): v
         }
         if (old) {
           for (const shard of old.shards.keys()) {
-            if (!plan.shardManifests.has(shard)) deletes.push(editShardKey(prefix, shard));
+            if (!plan.shardManifests.has(shard)) {
+              // 整片消失：清单与该片全部区块记录一并删，避免孤儿 `:ec:` 残留
+              const oldMap = old.shards.get(shard);
+              if (oldMap) for (const key of Object.keys(oldMap)) deletes.push(editChunkKey(prefix, shard, key));
+              deletes.push(editShardKey(prefix, shard));
+            }
           }
         }
         puts.push({
@@ -678,17 +751,26 @@ export async function restoreFromBackupSlot(slot = 0): Promise<boolean> {
   return res.ok;
 }
 export function restoreBackup(slot = 0): Promise<SaveData | null> {
-  const s = slot >= 1 && slot <= BACKUP_SLOTS ? slot : backupN;
+  const s = slot >= 1 && slot <= BACKUP_SLOTS ? slot : loadBackupN(WORLD_FAMILY);
   if (!db || s < 1) return Promise.resolve(null);
-  const prefix = backupPrefix(s);
+  const prefix = backupPrefix(WORLD_FAMILY, s);
+  const familyOk = (d: SaveData) => {
+    // 家族校验：跨家族备份（如下界档写进自然槽）一律拒绝，避免换装语义被静默读错后回写污染。
+    const family = familyOfStyle(d.worldStyle);
+    return family === null ? false : family === worldFamily();
+  };
   return readSegmented(prefix, 'backups').then((seg) => {
     if (seg) {
       const d = assembleSave(seg.manifest, seg.segs, seg.edits);
-      return validateSaveData(d) ? migrateSaveData(d) : null;
+      if (!validateSaveData(d) || !familyOk(d)) return null;
+      return migrateSaveData(d);
     }
     // 回退旧版完整备份记录（Day28 格式）
     return reqGet<unknown>(db!.transaction('backups', 'readonly').objectStore('backups'), 'backup_' + s)
-      .then(rec => (validateSaveData(rec) ? migrateSaveData(rec) : null));
+      .then(rec => {
+        if (!validateSaveData(rec) || !familyOk(rec)) return null;
+        return migrateSaveData(rec);
+      });
   }).catch(() => null);
 }
 
@@ -698,12 +780,25 @@ export function loadGame(): Promise<SaveData | null> {
   return readSlotData(SLOT_NAME).then((d) => (d && compatibleWorldStyle(d) ? d : null)).catch(() => null);
 }
 
+/** 删除清单未引用的孤儿记录（容错读档后调用；单事务，失败不影响已读出的存档）。 */
+function cleanupOrphans(storeName: string, prefix: string, orphans: string[]): void {
+  if (!db || orphans.length === 0) return;
+  try {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    for (const key of orphans) store.delete(key);
+    tx.onerror = () => { /* 残留孤儿下次读档再清 */ };
+    tx.onabort = () => { /* 同上 */ };
+  } catch { /* 忽略 */ }
+}
+
 /** 读一个槽的存档（分段优先，回退旧版单条大记录）；读档同时记录磁盘上的分段状态。 */
 async function readSlotData(slot: string): Promise<SaveData | null> {
   const seg = await readSegmented(slotPrefix(slot), 'slots');
   if (seg) {
     const d = assembleSave(seg.manifest, seg.segs, seg.edits);
     if (validateSaveData(d)) {
+      cleanupOrphans('slots', slotPrefix(slot), seg.orphans);
       if (slot === SLOT_NAME) loadedState = { segs: { ...seg.manifest.segs }, shards: seg.shards };
       return migrateSaveData(d);
     }
@@ -753,17 +848,14 @@ export function clearSave(): Promise<boolean> {
     if (!db) { resolve(true); return; }
     void (async () => {
       try {
-        // 旧版单条大记录 + 分段记录（清单 / 固定段 / 分片清单 / 区块记录）全删
+        // 旧版单条大记录 + 分段记录（清单 / 固定段 / 分片清单 / 区块记录）全删。
+        // 不能依赖清单可读：清单损坏 / 缺失时分段孤儿仍须按前缀枚举删净。
         const prefix = slotPrefix(SLOT_NAME);
-        const seg = await readSegmented(prefix, 'slots');
         const deletes: IDBValidKey[] = [SLOT_NAME];
-        if (seg) {
-          deletes.push(manifestKey(prefix));
-          for (const id of Object.keys(seg.manifest.segs)) deletes.push(segKey(prefix, id));
-          for (const [shard, map] of seg.shards) {
-            deletes.push(editShardKey(prefix, shard));
-            for (const key of Object.keys(map)) deletes.push(editChunkKey(prefix, shard, key));
-          }
+        let roStore: IDBObjectStore;
+        roStore = db!.transaction('slots', 'readonly').objectStore('slots');
+        for (const sub of [':seg:', ':em:', ':ec:', ':manifest']) {
+          for (const k of await readPrefixKeys(roStore, prefix, sub)) deletes.push(k);
         }
         const tx = db!.transaction('slots', 'readwrite');
         const store = tx.objectStore('slots');
@@ -782,6 +874,11 @@ function readSlot(key: string): Promise<SaveData | null> {
 }
 
 /** 导出同一浏览器来源中的自然与奇观世界，供域名迁移和离线备份。 */
+/** 四世界种子在 localStorage 里的分键（与 config.SEED_STORAGE_KEY 四分支一致）。 */
+const SEED_KEY_BY_SLOT: Record<WorldSlot, string> = {
+  fantasy: 'mc_seed', natural: 'mc_seed_natural', nether: 'mc_seed_nether', end: 'mc_seed_end',
+};
+
 export async function exportWorldBackup(): Promise<SaveBackup | null> {
   if (!db) return null;
   if (gameStarted) {
@@ -791,23 +888,44 @@ export async function exportWorldBackup(): Promise<SaveBackup | null> {
       await saveGame(true);
     }
   }
-  const [fantasy, natural] = await Promise.all([readSlot(SLOT_KEYS.fantasy), readSlot(SLOT_KEYS.natural)]);
-  const worlds = [];
-  if (fantasy) worlds.push({ slot: 'fantasy' as const, data: fantasy });
-  if (natural) worlds.push({ slot: 'natural' as const, data: natural });
+  // 自然 / 奇观 / 下界 / 末地四槽全部读出（旧实现只覆盖自然与奇观）。
+  const worlds: BackupWorld[] = [];
+  for (const slot of WORLD_SLOTS) {
+    const data = await readSlot(SLOT_KEYS[slot]);
+    if (data) worlds.push({ slot, data });
+  }
   return worlds.length ? createSaveBackup(worlds) : null;
 }
 
 /** 校验完整文件后才覆盖对应 slot；返回首个世界，供页面切换到已导入世界。 */
 export async function importWorldBackup(value: unknown): Promise<{ imported: number; slot: WorldSlot; seed: number } | null> {
   if (!db) return null;
-  const worlds = parseSaveBackup(value, FANTASY_WORLD ? 'fantasy' : 'natural');
+  const worlds = parseSaveBackup(value, WORLD_FAMILY);
   if (!worlds) return null;
+  // 写回前预校验：家族 / 同家族旧版本 / 未来版本不兼容的条目整批拒绝，不落任何槽。
   for (const world of worlds) {
-    // 导入的世界同样按分段格式落盘（否则下次读档会优先读到旧的分段数据）
-    const res = await writeFullSegmented(db, SLOT_KEYS[world.slot], world.data);
-    if (!res.ok) return null;
-    try { localStorage.setItem(world.slot === 'fantasy' ? 'mc_seed' : 'mc_seed_natural', String(world.data.seed)); } catch { /* 忽略 */ }
+    if (!compatibleWorldStyle(world.data)) return null;
+  }
+  // 快照被覆盖的原档：任一步写入失败，回滚本次已写槽位，避免半导入态残留。
+  const snapshots = new Map<WorldSlot, SaveData | null>();
+  for (const world of worlds) snapshots.set(world.slot, await readSlotData(SLOT_KEYS[world.slot]));
+  const written: WorldSlot[] = [];
+  try {
+    for (const world of worlds) {
+      // 导入的世界同样按分段格式落盘（否则下次读档会优先读到旧的分段数据）
+      const res = await writeFullSegmented(db, SLOT_KEYS[world.slot], world.data);
+      if (!res.ok) throw new Error('segmented write failed');
+      written.push(world.slot);
+    }
+  } catch {
+    for (const slot of written) {
+      const snap = snapshots.get(slot);
+      if (snap) await writeFullSegmented(db, SLOT_KEYS[slot], snap);
+    }
+    return null;
+  }
+  for (const world of worlds) {
+    try { localStorage.setItem(SEED_KEY_BY_SLOT[world.slot], String(world.data.seed)); } catch { /* 忽略 */ }
   }
   const first = worlds[0];
   return { imported: worlds.length, slot: first.slot, seed: first.data.seed };
