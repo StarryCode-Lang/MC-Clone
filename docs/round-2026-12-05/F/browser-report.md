@@ -84,11 +84,12 @@
 | 改造前基线（HEAD 9235144） | stderr 快路径失败 → dump-dom 兜底（挂 `--virtual-time-budget`） | 12702ms | 7010ms（**虚拟时间口径**） | 104 pass / 0 fail / TEST:DONE=true | `baseline-npm-test.log` |
 | 改造后回归 r1 | CDP 事件驱动（`channel=cdp`） | 12120ms | 10410ms（**真实时间口径**） | 104 pass / 0 fail / TEST:DONE=true | `after-cdp-npm-test.log` |
 | 改造后回归 r2 | CDP 事件驱动（`channel=cdp`） | 13750ms | 12018ms（**真实时间口径**） | 104 pass / 0 fail / TEST:DONE=true | `after-cdp-npm-test-2.log` |
+| 改造后回归 r3 | CDP 事件驱动（`channel=cdp`） | 11914ms | 10144ms（**真实时间口径**） | 104 pass / 0 fail / TEST:DONE=true | `after-cdp-npm-test-3.log` |
 
 ### 4.2 计时口径说明（避免误读为变慢）
 
 - `TIMING total` 7010ms → 10410ms **不是性能回退**：基线挂虚拟时间预算，页内计时器被 Chrome 快进；改造后摘除 `--virtual-time-budget`，计时器走真实墙钟，两个 total 口径不同，不可直接比大小。
-- 墙钟口径看 `pageRun`：12.702s → 12.120s（r1）/ 13.750s（r2），没有增加固定等待；旧 dump-dom 路径要等虚拟时间预算耗尽才退出，CDP 通道读到 `TEST:DONE` 即结束进程树。
+- 墙钟口径看 `pageRun`：12.702s → 12.120s（r1）/ 13.750s（r2）/ 11.914s（r3），没有增加固定等待；旧 dump-dom 路径要等虚拟时间预算耗尽才退出，CDP 通道读到 `TEST:DONE` 即结束进程树。
 
 ### 4.3 Chrome 158 上日志开关到底走哪条路
 
