@@ -1,4 +1,4 @@
-import { END_WORLD, FANTASY_WORLD, NETHER_WORLD } from './config';
+import { END_WORLD, FANTASY_WORLD, NETHER_WORLD, WORLD_FAMILY } from './config';
 import { initModeButton } from './mode_button'; // R92：生存/创造快捷按钮
 import { drsFrame, drsState, drsScale, drsEnabled } from './drs'; // 动态分辨率 + 90fps 帧时间守门
 /* 我的世界 — 网页版 · 入口
@@ -576,7 +576,10 @@ const autoTestFn = createAutotest();
 runDemo();
 // wasm 体素内核就绪后继续（失败回退 JS 实现）；随后 IndexedDB 缓存与 worker 池异步就绪
 await initWasm();
-await initCache(SEED, !FANTASY_WORLD);
+// 缓存命名空间按「世界家族 + 生成版本 + 种子」隔离（CR-01）。
+// 旧调用传的是 `!FANTASY_WORLD` 布尔：自然/下界/末地三世界都落到 natural 命名空间，
+// 同种子同坐标会互相串档（S4 已复现）。这里改传规范化的 WORLD_FAMILY。
+await initCache(SEED, WORLD_FAMILY);
 // —— 存档：启动时自动应用（在区块大量生成前回放 chunkEdits），主菜单「开始游戏」即继续 ——
 await initSave();
 await refreshSaveMenu();
