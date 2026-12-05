@@ -117,6 +117,46 @@ autotest 清单 104 例中，与 E 域直接相关或经 E 模块落地的用例
 
 ---
 
+## 第二轮修复回填（2026-12-05，commit `549becd`）
+
+> 回归基线：`npm test` = **104 pass / 0 fail / TEST:DONE=true**，退出码 0（日志 `test/artifacts/round-2026-12-05/E/post-change-npm-test-r2.log`）；`npm run typecheck` 退出码 0（`typecheck-round2.log`）。
+> 探针：`node tools/ux_lifecycle_audit.mjs`（静态接线核查）；`node tools/ux_lifecycle_audit.mjs --browser`（隔离 profile 真实浏览器探针，7 PASS / 0 FAIL，报告 `lifecycle-browser.json`）。本轮未持 DUT 锁，未做帧耗时/性能采样。
+
+### FND-E-001 · 死亡/重生残留持续效果 —— 已修复
+
+| 栏位 | 内容 |
+| --- | --- |
+| 修复 commit | `549becd`（`src/survival.ts` `respawn()`） |
+| 修复前复现 | 静态核实 `die()`/`respawn()` 两函数体均无 `clearEffects(` 调用；运行时旧路径：`/effect poison 30` → 致命伤害进死亡屏 → 点 `#btnRespawn` → `effectRemaining('poison')` 残留 >0。第一轮证据：`lifecycle-audit.json` 旧版 `clearEffects.callers.survival=false`。 |
+| 修复后断言 | 隔离浏览器探针：`addEffect('poison',30,0)` + `addEffect('regeneration',10,0)` → `effectCount()=2`；`damage(999)` 进死亡态（死亡时计数仍为 2，死亡特效读取 `activeEffects` 的路径未受影响）；`respawn()` 后 `effectCount()=0`。静态 LIFE-001 `callsClearEffects=true`。证据：`lifecycle-browser.json`（「施加效果后计数=2」「重生后效果计数=0」）。 |
+| 代价 | `respawn()` 入口一次 `clearEffects()`：清 `activeEffects`/吸收点数/剩余计时并钳制生命；无新内存分配。清理放在重生入口而非 `die()`，以保留死亡屏特效对 `activeEffects` 的读数。除持续效果外，生命/饥饿/饱和/疲劳/氧气/速度的既有复位口径不变。 |
+
+### FND-E-008 · 重生未复位瞬态累加器 —— 已修复
+
+| 栏位 | 内容 |
+| --- | --- |
+| 修复 commit | `549becd`（`src/player.ts` 新增 `resetPlayerTransient()` / `playerTransientSnapshot()`；`src/survival.ts` `respawn()` 调用） |
+| 修复前复现 | 静态核实重生路径未复位 14 项瞬态/环境累加器：`eatT`、`onGround`、`inWater`、`headInWater`、`lavaT`、`stepAcc`、`swimAcc`、`drownT`、`regenT`、`starveT`、`hurtT`、`attackT`、`shieldBlocking`、`shieldBlockT`；修复前在死亡前置脏这些字段，重生后下一帧仍读得到残留。第一轮证据：旧版 `lifecycle-audit.json` LIFE-003 清单。 |
+| 修复后断言 | 探针 A2 弄脏累加器（`stepAcc=2`、`swimAcc=1.5`、`drownT=2`、`regenT=1`、`starveT=1`、`hurtT=0.4`、`attackT=0.3`、`shieldBlocking=true`、`shieldBlockT=0.3`、`eatT=0.5`、`inWater/onGround=true`）；A4 `respawn()` 后快照 14 项全部归零 / 置 `false`。静态 LIFE-003 覆盖 14/14，`missing=[]`。证据：`lifecycle-browser.json`（「重生前累加器可被弄脏」「重生后累加器归零/举盾态清除」）。 |
+| 代价 | 新增一个纯复位函数与一个只读快照（诊断/测试钩子，正常游戏流程不读取）；配置级计时经既有 `_setXxx(0|false)` setter 复位。不触碰生命/饥饿/氧气/速度/跌落距离（仍由 `survival.respawn` 复位），与 FND-E-001 同批处理。 |
+
+### FND-E-003 · 地图底图同步全量扫描 —— 最小可行改进落地（按列分片 + 帧预算开关）
+
+| 栏位 | 内容 |
+| --- | --- |
+| 修复 commit | `549becd`（`src/map.ts` `ensureMapBase()` 重构为分片续作） |
+| 修复前复现 | `ensureMapBase` 在主循环内单次同步遍历 256×256=65536 格：先 `heightAt()` 取高，着色通道再查 `overworldBiomeAt()` / `netherBiomeNameAt()`，末尾嵌套触发 `refreshCivSites(true)`；无 Worker、无分片让出、无取消令牌。第一轮证据：`map-scan-audit.json`（`worker=false`、`cancelToken=false`）。本轮未持锁，未给帧耗时数字。 |
+| 修复后断言 | 方案选择「按列分片 + 帧预算常量」（代价小、可回退；未做瓦片缓存）。常量 `MAP_BASE_COLS_PER_FRAME = 64`：每帧最多填 64 列，256 列约 4 帧续作；目标中心 / 缩放档位变化则丢弃旧 `pendingBase`；填满 256 列才 `swap` `mapBase`、收集图标、触发文明扫描；渐进期间保留旧底图，`drawMap` 不擦除。着色邻域（左格 `hx`、上格 `hz`）在列流式采样下仍可取到。开关：把 `MAP_BASE_COLS_PER_FRAME` 置 `0` 即退回旧的单帧同步构建，供 A/B 对照。静态接线核查见 `lifecycle-audit.json`；地图扫点复跑 `tools/ux_map_scan_audit.mjs` 更新 `map-scan-audit.json`。 |
+| 预期收益 | 把单次 65536 格的同步采样拆到约 4 帧，消除单帧长尾阻塞；采样口径、配色与阴影计算不变。 |
+| 代价 | 首开地图约 4 帧内底图为旧/空；`pendingBase` 额外持有一份 256×256 `hgrid`（Float32Array）+ 一份 `ImageData`；续作期间每次 `ensureMapBase` 按预算推进。实测 P50/P95/峰值帧耗时留给 B/C 持 DUT 锁窗口，本轮不测量、不臆造。 |
+
+### 设计约定项：本轮不改默认行为
+
+- **FND-E-002（rm 不抑制肢体动画）**：维持既有范围限定，未改默认行为。候选的 rm 肢体门控需要在设置 schema（`src/config.ts`，属本轮禁改域）新增可选开关；实现成本虽低，但属跨域协同，本轮不擅自加 schema。留待配置域协同后做成「可选设置项 + 默认关闭」。若后续开启，影响面：仅冻结/钳制腿/臂/翅/尾振幅，攻击挥臂、受击红闪等反馈类必要动效保留。
+- **FND-E-006（无 Gamepad 支持）**：维持边界缺口记录，本轮不实现手柄轮询；输入路径仍为键鼠 + 触屏。
+
+---
+
 ## 已核对、本轮不报缺陷的项
 
 - 指针锁释放/恢复：`input.ts:338` 在 `visibilitychange` hidden 时 `releaseGameInput(false)` 清空 keys 与鼠标键；`touch.ts:401-405` blur/hidden 清触屏动作。回到页面后需点击画布重新锁指针（浏览器指针锁要求用户手势），无自动重锁属合规边界，非缺陷。

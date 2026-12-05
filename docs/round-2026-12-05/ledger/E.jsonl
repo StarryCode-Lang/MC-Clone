@@ -20,3 +20,6 @@
 {"path":"src/inventory.ts","commit":"9f2ec0f","agent":"E","totalLines":311,"ranges":[],"mode":"grep","status":"none","findings":[],"note":"仅定位 heldGroup/heldItemModel/updateHeld，未整段阅读"}
 {"path":"index.html","commit":"9f2ec0f","agent":"E","totalLines":726,"ranges":[[1,60],[511,727]],"mode":"read","status":"partial","findings":[],"note":"head token 与 HUD/面板 DOM/脚本入口通读；61-510 样式段未逐行读；改动前已 grep 引用 ID"}
 {"path":"test/_browser_harness.mjs","commit":"9f2ec0f","agent":"E","totalLines":489,"ranges":[[1,489]],"mode":"read","status":"full","findings":[],"note":"浏览器/静态服务/端口登记/hook 出口通读，供增量探针对齐口径"}
+{"path":"src/player.ts","commit":"549becd","agent":"E","totalLines":544,"ranges":[[70,92]],"mode":"write","status":"full","findings":["FND-E-008"],"note":"第二轮：新增 resetPlayerTransient() 复位 14 项瞬态累加器，playerTransientSnapshot() 只读快照供探针断言"}
+{"path":"src/survival.ts","commit":"549becd","agent":"E","totalLines":357,"ranges":[[38,46],[223,255]],"mode":"write","status":"full","findings":["FND-E-001","FND-E-008"],"note":"第二轮：respawn() 入口调 clearEffects() + resetPlayerTransient()；挂 __mcLifeCycleProbe 诊断钩子（正常流程不读取）"}
+{"path":"src/map.ts","commit":"549becd","agent":"E","totalLines":665,"ranges":[[38,55],[195,263]],"mode":"write","status":"full","findings":["FND-E-003"],"note":"第二轮：ensureMapBase 改按列分片续作，MAP_BASE_COLS_PER_FRAME=64 帧预算；置 0 退回旧同步构建（A/B 开关）"}
