@@ -137,8 +137,12 @@ for (const [p, v] of byPath) {
 merged.sort((a, b) => a.pct - b.pct || a.path.localeCompare(b.path));
 
 const unclaimed = targets.files.filter((f) => f.lines > 0 && !byPath.has(f.path)).map((f) => f.path);
-const totals = merged.reduce((s, m) => s + Math.max(m.totalLines, 0), 0);
+// 分母必须是「全部受控文本行」，而不是「有账本记录的文件行数」——否则没被任何域读过的文件
+// 根本不进分母，覆盖率会虚高。未认领文件的行数按 0 覆盖计入。
+const totalTextLines = targets.files.reduce((s, f) => s + Math.max(f.lines, 0), 0);
+const unclaimedLines = targets.files.filter((f) => f.lines > 0 && !byPath.has(f.path)).reduce((s, f) => s + f.lines, 0);
 const covered = merged.reduce((s, m) => s + m.covered, 0);
+const totals = totalTextLines;
 
 const md = [];
 md.push('# 全文件逐行覆盖报告');
@@ -147,7 +151,8 @@ md.push(`- 生成时间：${new Date().toISOString()}`);
 md.push(`- 目标快照：${lineOf.size} 个受控文件`);
 md.push(`- 账本记录：${records} 条，来自 ${shards.length} 个分片`);
 md.push(`- 已覆盖行：${covered} / ${totals}（${totals ? ((covered / totals) * 100).toFixed(1) : '0'}%）`);
-md.push(`- 未认领文件（无人写账本）：${unclaimed.length}`);
+md.push(`- 未认领文件（无人写账本）：${unclaimed.length} 个，合计 ${unclaimedLines} 行（按 0 覆盖计入分母）`);
+md.push(`- 已认领但仍有缺口的文件：${merged.filter((m) => m.gaps.length).length} 个`);
 md.push('');
 if (bad.length) { md.push('## 账本格式错误'); bad.forEach((b) => md.push(`- ${b}`)); md.push(''); }
 md.push('## 覆盖最低的 40 个文件');

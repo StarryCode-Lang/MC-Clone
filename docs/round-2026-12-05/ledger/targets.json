@@ -1,27 +1,67 @@
 {
  "summary": {
-  "commit": "9235144",
-  "totalFiles": 417,
-  "textFiles": 408,
-  "textLines": 125326,
-  "sourceFiles": 372,
-  "sourceLines": 114201,
+  "commit": "86a93d9",
+  "totalFiles": 456,
+  "textFiles": 447,
+  "textLines": 132101,
+  "sourceFiles": 384,
+  "sourceLines": 116634,
   "binaryFiles": 9
  },
  "files": [
   {
-   "path": "docs/round-2026-12-05/00-plan.md",
-   "lines": 99,
+   "path": "docs/round-2026-12-05/B/findings.md",
+   "lines": 147,
    "binary": false
   },
   {
-   "path": "tools/dut_lock.mjs",
-   "lines": 99,
+   "path": "docs/round-2026-12-05/C/change-requests.md",
+   "lines": 30,
    "binary": false
   },
   {
-   "path": "tools/review_ledger.mjs",
-   "lines": 170,
+   "path": "docs/round-2026-12-05/C/effects-cost.md",
+   "lines": 93,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/C/findings.md",
+   "lines": 112,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/C/materials-coverage.md",
+   "lines": 117,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/ledger/B.jsonl",
+   "lines": 17,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/ledger/C.jsonl",
+   "lines": 15,
+   "binary": false
+  },
+  {
+   "path": "test/.locks/dut/owner.json",
+   "lines": 7,
+   "binary": false
+  },
+  {
+   "path": "test/c_bundle_bench.mjs",
+   "lines": 57,
+   "binary": false
+  },
+  {
+   "path": "test/c_jupiter_seam_probe.mjs",
+   "lines": 172,
+   "binary": false
+  },
+  {
+   "path": "test/c_render_evidence.mjs",
+   "lines": 156,
    "binary": false
   },
   {
@@ -155,6 +195,106 @@
    "binary": false
   },
   {
+   "path": "docs/round-2026-12-05/00-plan.md",
+   "lines": 99,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/A/change-requests.md",
+   "lines": 38,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/A/findings.md",
+   "lines": 175,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/A/migration.md",
+   "lines": 66,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/D/aurelian-route.md",
+   "lines": 232,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/D/change-requests.md",
+   "lines": 57,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/D/civ-coverage.md",
+   "lines": 115,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/D/findings.md",
+   "lines": 143,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/D/o1-o8.md",
+   "lines": 60,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/E/animation-matrix.md",
+   "lines": 66,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/E/findings.md",
+   "lines": 166,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/F/browser-report.md",
+   "lines": 117,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/F/findings.md",
+   "lines": 122,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/F/inventory.md",
+   "lines": 129,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/ledger/A.jsonl",
+   "lines": 13,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/ledger/D.jsonl",
+   "lines": 22,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/ledger/E.jsonl",
+   "lines": 25,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/ledger/F.jsonl",
+   "lines": 10,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/ledger/targets.json",
+   "lines": 2193,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/main/findings.md",
+   "lines": 55,
+   "binary": false
+  },
+  {
    "path": "docs/visual-quality-performance.md",
    "lines": 73,
    "binary": false
@@ -191,7 +331,7 @@
   },
   {
    "path": "public/sw.js",
-   "lines": 68,
+   "lines": 86,
    "binary": false
   },
   {
@@ -321,7 +461,7 @@
   },
   {
    "path": "src/cache.ts",
-   "lines": 266,
+   "lines": 305,
    "binary": false
   },
   {
@@ -361,7 +501,7 @@
   },
   {
    "path": "src/chunktypes.ts",
-   "lines": 44,
+   "lines": 48,
    "binary": false
   },
   {
@@ -381,7 +521,7 @@
   },
   {
    "path": "src/config.ts",
-   "lines": 479,
+   "lines": 490,
    "binary": false
   },
   {
@@ -540,6 +680,11 @@
    "binary": false
   },
   {
+   "path": "src/frame_clock.ts",
+   "lines": 23,
+   "binary": false
+  },
+  {
    "path": "src/frames.ts",
    "lines": 178,
    "binary": false
@@ -661,12 +806,12 @@
   },
   {
    "path": "src/main.ts",
-   "lines": 619,
+   "lines": 628,
    "binary": false
   },
   {
    "path": "src/map.ts",
-   "lines": 645,
+   "lines": 665,
    "binary": false
   },
   {
@@ -681,7 +826,7 @@
   },
   {
    "path": "src/mesher.ts",
-   "lines": 1152,
+   "lines": 1155,
    "binary": false
   },
   {
@@ -766,7 +911,7 @@
   },
   {
    "path": "src/player.ts",
-   "lines": 516,
+   "lines": 544,
    "binary": false
   },
   {
@@ -811,7 +956,7 @@
   },
   {
    "path": "src/render.ts",
-   "lines": 470,
+   "lines": 479,
    "binary": false
   },
   {
@@ -821,17 +966,17 @@
   },
   {
    "path": "src/save.ts",
-   "lines": 965,
+   "lines": 1083,
    "binary": false
   },
   {
    "path": "src/save_backup.ts",
-   "lines": 48,
+   "lines": 67,
    "binary": false
   },
   {
    "path": "src/save_segments.ts",
-   "lines": 196,
+   "lines": 199,
    "binary": false
   },
   {
@@ -841,7 +986,7 @@
   },
   {
    "path": "src/save_transaction.ts",
-   "lines": 135,
+   "lines": 143,
    "binary": false
   },
   {
@@ -911,7 +1056,7 @@
   },
   {
    "path": "src/survival.ts",
-   "lines": 341,
+   "lines": 357,
    "binary": false
   },
   {
@@ -1166,12 +1311,12 @@
   },
   {
    "path": "src/world.ts",
-   "lines": 392,
+   "lines": 395,
    "binary": false
   },
   {
    "path": "src/worldgen.ts",
-   "lines": 2601,
+   "lines": 2605,
    "binary": false
   },
   {
@@ -1196,7 +1341,7 @@
   },
   {
    "path": "test/browser_path.mjs",
-   "lines": 156,
+   "lines": 272,
    "binary": false
   },
   {
@@ -1217,6 +1362,11 @@
   {
    "path": "test/compass_check.mjs",
    "lines": 41,
+   "binary": false
+  },
+  {
+   "path": "test/contract_stub_surface_check.mjs",
+   "lines": 155,
    "binary": false
   },
   {
@@ -1327,6 +1477,11 @@
   {
    "path": "test/contracts/bed_geometry.ts",
    "lines": 115,
+   "binary": false
+  },
+  {
+   "path": "test/contracts/cr02_cache_base.ts",
+   "lines": 151,
    "binary": false
   },
   {
@@ -1496,7 +1651,7 @@
   },
   {
    "path": "test/contracts/r79_quick_wins.ts",
-   "lines": 525,
+   "lines": 533,
    "binary": false
   },
   {
@@ -1686,7 +1841,7 @@
   },
   {
    "path": "test/contracts_harness.ts",
-   "lines": 744,
+   "lines": 755,
    "binary": false
   },
   {
@@ -1776,12 +1931,17 @@
   },
   {
    "path": "test/run_autotest.mjs",
-   "lines": 359,
+   "lines": 459,
    "binary": false
   },
   {
    "path": "test/run_contracts.mjs",
    "lines": 22,
+   "binary": false
+  },
+  {
+   "path": "test/sw_policy_test.mjs",
+   "lines": 122,
    "binary": false
   },
   {
@@ -1796,7 +1956,7 @@
   },
   {
    "path": "test/verify.mjs",
-   "lines": 548,
+   "lines": 596,
    "binary": false
   },
   {
@@ -1830,13 +1990,18 @@
    "binary": false
   },
   {
+   "path": "tools/browser_capability_probe.mjs",
+   "lines": 258,
+   "binary": false
+  },
+  {
    "path": "tools/build_wasm.mjs",
    "lines": 18,
    "binary": false
   },
   {
    "path": "tools/cache_codec_test.mjs",
-   "lines": 85,
+   "lines": 115,
    "binary": false
   },
   {
@@ -1862,6 +2027,11 @@
   {
    "path": "tools/delta_test.mjs",
    "lines": 233,
+   "binary": false
+  },
+  {
+   "path": "tools/dut_lock.mjs",
+   "lines": 100,
    "binary": false
   },
   {
@@ -1951,7 +2121,7 @@
   },
   {
    "path": "tools/perf_matrix_run.mjs",
-   "lines": 339,
+   "lines": 487,
    "binary": false
   },
   {
@@ -1985,23 +2155,33 @@
    "binary": false
   },
   {
+   "path": "tools/review_ledger.mjs",
+   "lines": 170,
+   "binary": false
+  },
+  {
    "path": "tools/save_compat_test.mjs",
    "lines": 217,
    "binary": false
   },
   {
+   "path": "tools/save_idb_probe.mjs",
+   "lines": 168,
+   "binary": false
+  },
+  {
    "path": "tools/save_roundtrip_test.mjs",
-   "lines": 605,
+   "lines": 631,
    "binary": false
   },
   {
    "path": "tools/save_segment_test.mjs",
-   "lines": 120,
+   "lines": 121,
    "binary": false
   },
   {
    "path": "tools/save_transaction_test.mjs",
-   "lines": 51,
+   "lines": 77,
    "binary": false
   },
   {
@@ -2037,6 +2217,21 @@
   {
    "path": "tools/unused_exports.mjs",
    "lines": 250,
+   "binary": false
+  },
+  {
+   "path": "tools/ux_lifecycle_audit.mjs",
+   "lines": 156,
+   "binary": false
+  },
+  {
+   "path": "tools/ux_lifecycle_browser.mjs",
+   "lines": 89,
+   "binary": false
+  },
+  {
+   "path": "tools/ux_map_scan_audit.mjs",
+   "lines": 99,
    "binary": false
   },
   {
