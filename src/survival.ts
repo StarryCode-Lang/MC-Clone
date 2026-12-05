@@ -9,7 +9,7 @@ import { IT_TOTEM, IT_LEATHER_BOOTS, nameOf, isRespawnAnchor, respawnAnchorCharg
 import { biomeAt, overworldBiomeAt } from './worldgen';
 import { chunks, getBlock, setBlock } from './world';
 import { weather } from './weather';
-import { SPAWN, addExhaustion, blockTopHeight, isSolid, keys, player, respawnPos } from './player';
+import { SPAWN, addExhaustion, blockTopHeight, isSolid, keys, player, playerTransientSnapshot, resetPlayerTransient, respawnPos } from './player';
 import { contactCause, contactDamage, contactHazard, CONTACT_INTERVAL, SUFFOCATION_DAMAGE } from './hazard_rules'; // 第17波：接触/窒息伤害
 import { DAMAGE_EXHAUSTION } from './exhaustion_rules'; // 第17波：受伤疲劳值
 import { gameRules } from './config';
@@ -21,7 +21,7 @@ import { _setMouseL, _setMouseR, lockPointer, releaseGameInput } from './input';
 import { target } from './interaction';
 import { playNoise, playTone, sndHurt } from './audio';
 import { markSaveDirty } from './savedata';
-import { absorbDamage, addEffect, effectAmp, effectRemaining, effectSummary, activeEffects } from './effects';
+import { absorbDamage, addEffect, clearEffects, effectAmp, effectRemaining, effectSummary, activeEffects } from './effects';
 import { armorApplies, armorPoints, armorSlots, damageAfterArmor, enchantProtectionMultiplier, wearArmor } from './armor';
 import { ENCH_UNBREAKING, ENCH_VANISHING, enchLevelOf, unbreakingSave } from './enchants';
 import { levelFromXp, resetXp, xpDeathDrop, xpTotal } from './experience';
@@ -32,6 +32,18 @@ import { DIFF_HARD, DIFF_PEACEFUL, difficulty } from './mobrules';
 
 // R7-B D202：Instant Damage 经钩子走正常伤害链（护甲减伤 / 死亡结算），避免 effects→survival 循环导入
 (globalThis as Record<string, unknown>).__instantDamageApply = (n: number) => damage(n, 'causeMagic');
+
+// FND-E-001/008 回归诊断钩子：暴露效果计数、伤害入口、重生入口与瞬态累加器快照，供隔离浏览器
+// 探针断言「施加效果 → 死亡 → 重生 → 效果清零且累加器归零」。正常游戏流程不读取此钩子。
+(globalThis as Record<string, unknown>).__mcLifeCycleProbe = {
+  addEffect,
+  damage,
+  effectCount: () => activeEffects.length,
+  effectRemaining,
+  respawn: () => respawn(),
+  transient: playerTransientSnapshot,
+  isDead: () => dead,
+};
 
 
 let bubbleT = 1; // D145 水下呼出气泡计时
@@ -229,6 +241,10 @@ function respawn() {
     }
   } else player.pos.set(SPAWN.x, SPAWN.y + 0.02, SPAWN.z);
   player.vel.set(0, 0, 0);
+  // FND-E-001：官方口径死亡清除持续效果（特定增益除外）；上一世的中毒/凋零/再生/吸收/抗火不跨复活残留。
+  clearEffects();
+  // FND-E-008：复位玩家侧瞬时/环境累加器（红闪/攻击摆臂/举盾/进食/涉水/熔岩/步频划水）。
+  resetPlayerTransient();
   player.health = 20; player.hunger = 20; player.saturation = 5; player.exhaustion = 0; player.air = 10; // 官方 Hunger：重生后饥饿 20 / 饱和度 5 / 疲劳 0
   resetHurtInvul(); // R79：重生清无敌帧（死亡残留窗口不清会吞掉复活后的第一下伤害）
   markSaveDirty();

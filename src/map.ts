@@ -36,6 +36,8 @@ const MAP_STEPS = [2, 8, 32, 128];
 const MAP_SPANS = MAP_STEPS.map(step => step * 256);
 export let mapOpen = false;
 export let mapBase: HTMLCanvasElement | null = null;
+interface PendingBase { cx: number; cz: number; step: number; col: number; hgrid: Float32Array; img: ImageData; base: HTMLCanvasElement; g: CanvasRenderingContext2D; }
+let pendingBase: PendingBase | null = null;
 export let mapCenter = { x: 0, z: 0 };
 export let mapIcons: MapIcon[] = [];
 let mapScaleIndex = 0;
@@ -45,6 +47,12 @@ let lockedCivSite: CivSite | null = null;
 let civSites: CivSite[] = [];
 let civScanAt = -1e9, civScanX = NaN, civScanZ = NaN, civScanScheduled = false;
 const civCenterCache = new Map<string, StructurePoint | null>();
+/**
+ * 地图底图按列分片填充预算（FND-E-003）：每帧最多采样的列数，把 256×256 全量扫描
+ * 拆到若干帧，避免单次同步 65536 格采样阻塞主线程。设为 0 关闭分片，退回一次性同步
+ * 构建（旧行为，A/B 对照用）。64 列 × 256 行 ≈ 1.6 万格/帧，4 帧填满。
+ */
+const MAP_BASE_COLS_PER_FRAME = 64;
 const mapStep = () => NAV_ENABLED ? MAP_STEPS[mapScaleIndex] : 2;
 const explored = new Map(); // "cx,cz" → 已探索区块（无限世界）
 let exploredCX = NaN, exploredCZ = NaN;
@@ -191,54 +199,66 @@ export function ensureMapBase(force = false) {
   const cz = Math.round(target.z / step) * step;
   const panThreshold = Math.max(80, step * 16);
   if (!force && mapBase && !mapFocus && Math.hypot(player.pos.x - cx, player.pos.z - cz) < panThreshold) return;
-  mapCenter = { x: cx, z: cz };
-  const base = document.createElement('canvas');
-  base.width = 256; base.height = 256;
-  const g = base.getContext('2d');
-  if (!g) throw new Error('2D canvas context unavailable for map');
-  const img = g.createImageData(256, 256);
-  const hgrid = new Float32Array(256 * 256);
-  for (let py = 0; py < 256; py++) for (let px = 0; px < 256; px++) {
-    hgrid[py * 256 + px] = heightAt(cx - 128 * step + px * step, cz - 128 * step + py * step);
+
+  // 分片续作：目标中心 / 缩放档位变化则丢弃旧待建底图
+  if (pendingBase && (pendingBase.cx !== cx || pendingBase.cz !== cz || pendingBase.step !== step)) pendingBase = null;
+  if (!pendingBase) {
+    mapCenter = { x: cx, z: cz };
+    const base = document.createElement('canvas');
+    base.width = 256; base.height = 256;
+    const g = base.getContext('2d');
+    if (!g) throw new Error('2D canvas context unavailable for map');
+    pendingBase = { cx, cz, step, col: 0, hgrid: new Float32Array(256 * 256), img: g.createImageData(256, 256), base, g };
   }
-  const fog = dead ? 0.15 : (NETHER_WORLD ? 0.7 : END_WORLD ? 0.7 : NAV_ENABLED ? 0.92 : 1.0);
-  for (let py = 0; py < 256; py++) for (let px = 0; px < 256; px++) {
-    const wx = cx - 128 * step + px * step, wz = cz - 128 * step + py * step;
-    const h = hgrid[py * 256 + px];
-    let c: number[];
-    if (NETHER_WORLD) {
-      const nb = netherBiomeNameAt(wx, wz);
-      c = nb === 'crimson_forest' ? [115, 29, 42] : nb === 'warped_forest' ? [24, 100, 91] : nb === 'soul_sand_valley' ? [68, 51, 62] : [94, 34, 30];
-    } else if (h <= SEA) {
-      const d2 = Math.min(1, (SEA - h) / 10);
-      c = [Math.round(74 - 42 * d2), Math.round(124 - 54 * d2), Math.round(200 - 62 * d2)];
-    } else {
-      // overworldBiomeAt 已含 biomeAt 基群系细分：只用它一次，避免每像素双倍 WASM 群系调用
-      const ob = overworldBiomeAt(wx, wz);
-      if (h >= 47) c = [154, 154, 160];
-      else if (ob === 'snow' || ob === 'taiga') c = [236, 240, 246];
-      else if (ob === 'swamp') c = [88, 112, 72];
-      else if (ob === 'jungle' || ob === 'bamboo_jungle') c = ob === 'bamboo_jungle' ? [94, 158, 62] : [80, 142, 54];
-      else if (h <= SEA + 2) c = [218, 206, 162];
-      else if (ob === 'savanna') c = [156, 170, 76];
-      else if (ob === 'badlands') c = [184, 112, 70];
-      else if (ob === 'desert') c = [226, 208, 152];
-      else if (ob === 'meadow') c = [124, 182, 82];
-      else if (ob === 'cherry_grove') c = [150, 182, 112];
-      else c = [108, 166, 70];
+
+  const p = pendingBase;
+  // 预算 ≤0 时单帧填满 256 列（旧同步行为，A/B 开关）；否则每帧只填预算列数。
+  const budget = MAP_BASE_COLS_PER_FRAME > 0 ? MAP_BASE_COLS_PER_FRAME : 256;
+  const colEnd = Math.min(256, p.col + budget);
+  for (; p.col < colEnd; p.col++) {
+    const px = p.col;
+    for (let py = 0; py < 256; py++) {
+      const wx = p.cx - 128 * step + px * step, wz = p.cz - 128 * step + py * step;
+      const h = heightAt(wx, wz);
+      p.hgrid[py * 256 + px] = h;
+      const fog = dead ? 0.15 : (NETHER_WORLD ? 0.7 : END_WORLD ? 0.7 : NAV_ENABLED ? 0.92 : 1.0);
+      let c: number[];
+      if (NETHER_WORLD) {
+        const nb = netherBiomeNameAt(wx, wz);
+        c = nb === 'crimson_forest' ? [115, 29, 42] : nb === 'warped_forest' ? [24, 100, 91] : nb === 'soul_sand_valley' ? [68, 51, 62] : [94, 34, 30];
+      } else if (h <= SEA) {
+        const d2 = Math.min(1, (SEA - h) / 10);
+        c = [Math.round(74 - 42 * d2), Math.round(124 - 54 * d2), Math.round(200 - 62 * d2)];
+      } else {
+        // overworldBiomeAt 已含 biomeAt 基群系细分：只用它一次，避免每像素双倍 WASM 群系调用
+        const ob = overworldBiomeAt(wx, wz);
+        if (h >= 47) c = [154, 154, 160];
+        else if (ob === 'snow' || ob === 'taiga') c = [236, 240, 246];
+        else if (ob === 'swamp') c = [88, 112, 72];
+        else if (ob === 'jungle' || ob === 'bamboo_jungle') c = ob === 'bamboo_jungle' ? [94, 158, 62] : [80, 142, 54];
+        else if (h <= SEA + 2) c = [218, 206, 162];
+        else if (ob === 'savanna') c = [156, 170, 76];
+        else if (ob === 'badlands') c = [184, 112, 70];
+        else if (ob === 'desert') c = [226, 208, 152];
+        else if (ob === 'meadow') c = [124, 182, 82];
+        else if (ob === 'cherry_grove') c = [150, 182, 112];
+        else c = [108, 166, 70];
+      }
+      const hx = p.hgrid[py * 256 + Math.max(0, px - 1)], hz = p.hgrid[Math.max(0, py - 1) * 256 + px];
+      const shade = Math.max(-26, Math.min(26, (h - (hx + hz) / 2) * 4));
+      const contour = NAV_ENABLED && step <= 2 && Math.floor(h / 4) % 3 === 0 ? -6 : 0;
+      const k = (py * 256 + px) * 4;
+      p.img.data[k] = Math.max(0, Math.min(255, (c[0] + shade + contour) * fog));
+      p.img.data[k + 1] = Math.max(0, Math.min(255, (c[1] + shade + contour) * fog));
+      p.img.data[k + 2] = Math.max(0, Math.min(255, (c[2] + shade + contour) * fog));
+      p.img.data[k + 3] = 255;
     }
-    const hx = hgrid[py * 256 + Math.max(0, px - 1)], hz = hgrid[Math.max(0, py - 1) * 256 + px];
-    const shade = Math.max(-26, Math.min(26, (h - (hx + hz) / 2) * 4));
-    const contour = NAV_ENABLED && step <= 2 && Math.floor(h / 4) % 3 === 0 ? -6 : 0;
-    const k = (py * 256 + px) * 4;
-    img.data[k] = Math.max(0, Math.min(255, (c[0] + shade + contour) * fog));
-    img.data[k + 1] = Math.max(0, Math.min(255, (c[1] + shade + contour) * fog));
-    img.data[k + 2] = Math.max(0, Math.min(255, (c[2] + shade + contour) * fog));
-    img.data[k + 3] = 255;
   }
-  g.putImageData(img, 0, 0);
-  mapBase = base;
-  mapIcons = gatherMapIcons({ x: cx, z: cz });
+  if (p.col < 256) return; // 未填满：保留旧 mapBase，下一帧 drawMap 继续续作
+  p.g.putImageData(p.img, 0, 0);
+  mapBase = p.base;
+  mapIcons = gatherMapIcons({ x: p.cx, z: p.cz });
+  pendingBase = null;
   if (NAV_ENABLED) refreshCivSites(true);
 }
 function gatherMapIcons(center = mapCenter): MapIcon[] {

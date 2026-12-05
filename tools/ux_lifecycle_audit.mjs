@@ -1,11 +1,16 @@
 #!/usr/bin/env node
-// E 域增量审计 · 生命周期 / 状态隔离 / 输入恢复静态核查（tools/ux_lifecycle_audit.mjs）
+// E 域增量审计 · 生命周期 / 状态隔离 / 输入恢复（tools/ux_lifecycle_audit.mjs）
 //
-// 覆盖：死亡→复活状态清理、进出世界/切档的全局与随机状态、失焦/后台恢复、
-// 面板交错关闭。本脚本只读源码做 wiring 核查，不启动浏览器、不跑性能测量。
+// 覆盖：死亡→复活状态清理、进出世界/切档的全局与随机状态、失焦/后台恢复、面板交错关闭。
 //
-// 用法：node tools/ux_lifecycle_audit.mjs
-// 产物：test/artifacts/round-2026-12-05/E/lifecycle-audit.json
+// 用法：
+//   node tools/ux_lifecycle_audit.mjs            # 仅 Node 侧静态 wiring 核查（不启动浏览器）
+//   node tools/ux_lifecycle_audit.mjs --browser # 额外起隔离浏览器探针，走真实入口断言
+//                                                # 「施加效果 → 死亡 → 重生 → 效果清零且累加器归零」
+//
+// 产物：
+//   test/artifacts/round-2026-12-05/E/lifecycle-audit.json      静态核查
+//   test/artifacts/round-2026-12-05/E/lifecycle-browser.json     浏览器探针（--browser 时）
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,29 +40,55 @@ function body(src, fnName) {
 
 const dieBody = body(survival, 'die');
 const respawnBody = body(survival, 'respawn');
+const resetBody = body(player, 'resetPlayerTransient');
+
+// resetPlayerTransient 必须覆盖的瞬态累加器（FND-E-008 清单）；
+// 配置级计时经 _setXxx(0)  setter 复位，玩家字段直接赋值，匹配两种形式。
+const SETTER = {
+  stepAcc: '_setStepAcc', swimAcc: '_setSwimAcc', drownT: '_setDrownT', regenT: '_setRegenT',
+  starveT: '_setStarveT', hurtT: '_setHurtT', attackT: '_setAttackT',
+  shieldBlocking: '_setShieldBlocking', shieldBlockT: '_setShieldBlockT',
+};
+const RESET_KEYS = ['eatT', 'onGround', 'inWater', 'headInWater', 'lavaT', 'stepAcc', 'swimAcc', 'drownT', 'regenT', 'starveT', 'hurtT', 'attackT', 'shieldBlocking', 'shieldBlockT'];
+const keyPresent = (k) => {
+  const setter = SETTER[k];
+  if (resetBody.includes(k)) return true;
+  if (setter === undefined) return false;
+  const re = new RegExp(`${setter}\\((0|false)\\)`);
+  return re.test(resetBody);
+};
+const resetKeysPresent = RESET_KEYS.filter(keyPresent);
 
 const checks = [
   {
     id: 'LIFE-001',
-    topic: '死亡路径是否清理状态效果',
-    location: 'src/survival.ts die()',
-    callsClearEffects: /clearEffects\(/.test(dieBody),
-    note: '官方口径死亡清除持续效果（特定增益除外）；die() 内未调用 clearEffects()。',
+    topic: '复活路径清理状态效果（FND-E-001）',
+    location: 'src/survival.ts respawn()',
+    callsClearEffects: /clearEffects\(/.test(respawnBody),
+    note: '死亡结算的死亡特效先读 activeEffects 播粒子；效果在重生入口 clearEffects() 清空，不跨复活残留。die() 本身不清（保留死亡特效读数）。',
   },
   {
     id: 'LIFE-002',
-    topic: '复活路径是否清理状态效果',
-    location: 'src/survival.ts respawn()',
-    callsClearEffects: /clearEffects\(/.test(respawnBody),
-    note: 'respawn() 重置生命/饥饿/饱和/疲劳/空气/速度/跌落距离，但未清 activeEffects。',
+    topic: '复活路径复位玩家瞬态累加器（FND-E-008）',
+    location: 'src/survival.ts respawn() → src/player.ts resetPlayerTransient()',
+    callsReset: /resetPlayerTransient\(\)/.test(respawnBody),
+    note: '红闪/攻击摆臂/举盾/进食/着地/涉水/熔岩/步频划水计时随重生复位。',
   },
   {
     id: 'LIFE-003',
-    topic: '复活复位的玩家字段',
-    location: 'src/survival.ts respawn() + src/player.ts:36',
-    resets: ['health', 'hunger', 'saturation', 'exhaustion', 'air', 'vel', 'fallDist'],
-    notResetInRespawn: ['eatT', 'onGround', 'inWater', 'headInWater', 'lavaT', 'stepAcc', 'swimAcc'],
-    note: '瞬时移动/环境累加器在复活后未显式复位；需运行时确认是否残留红闪/划水态。',
+    topic: 'resetPlayerTransient 覆盖字段清单',
+    location: 'src/player.ts resetPlayerTransient()',
+    expected: RESET_KEYS,
+    present: resetKeysPresent,
+    missing: RESET_KEYS.filter((k) => !resetKeysPresent.includes(k)),
+  },
+  {
+    id: 'LIFE-006',
+    topic: '生命周期诊断钩子暴露（浏览器探针入口）',
+    location: 'src/survival.ts __mcLifeCycleProbe',
+    seamPresent: /__mcLifeCycleProbe/.test(survival),
+    exposes: ['addEffect', 'damage', 'effectCount', 'effectRemaining', 'respawn', 'transient', 'isDead'].filter((k) => survival.includes(k)),
+    note: '正常流程不读取此钩子；仅隔离浏览器探针断言用。',
   },
   {
     id: 'LIFE-004',
@@ -76,8 +107,6 @@ const checks = [
   },
 ];
 
-// clearEffects 调用方统计（排除定义行与 autotest）
-const allSrc = [survival, effects, input, touch, panels].join('\n');
 const clearEffectsDefined = /export function clearEffects/.test(effects);
 const clearEffectsCallers = {
   survival: /clearEffects\(/.test(survival),
@@ -101,18 +130,27 @@ const randomHotspots = {
 const report = {
   domain: 'E 玩法/动画/体验',
   checkedAt: new Date().toISOString(),
+  mode: process.argv.includes('--browser') ? 'static+browser' : 'static',
   checks,
   clearEffects: { defined: clearEffectsDefined, callers: clearEffectsCallers },
   randomHotspots,
   gaps: [
-    'autotest 104 例无死亡→死亡屏→重生全流程用例；无 visibilitychange/blur 恢复用例。',
+    'autotest 104 例无死亡→死亡屏→重生全流程用例；无 visibilitychange/blur 恢复用例（浏览器探针覆盖见 lifecycle-browser.json）。',
     '无全局可注入的固定随机种子入口；回归比对只能容忍阈值级断言。',
   ],
 };
 
 const outDir = path.join(root, 'test', 'artifacts', 'round-2026-12-05', 'E');
 fs.mkdirSync(outDir, { recursive: true });
-const outFile = path.join(outDir, 'lifecycle-audit.json');
-fs.writeFileSync(outFile, JSON.stringify(report, null, 2));
-console.log(`[ux-lifecycle-audit] wrote ${path.relative(root, outFile)}`);
-for (const c of checks) console.log(`- ${c.id} ${c.topic}: ${JSON.stringify(c).slice(0, 120)}`);
+fs.writeFileSync(path.join(outDir, 'lifecycle-audit.json'), JSON.stringify(report, null, 2));
+console.log(`[ux-lifecycle-audit] wrote lifecycle-audit.json (mode=${report.mode})`);
+for (const c of checks) console.log(`- ${c.id} ${c.topic}: ${JSON.stringify(c).slice(0, 140)}`);
+
+// —— 可选：真实浏览器探针（隔离 profile，不走性能采样）——
+if (process.argv.includes('--browser')) {
+  const { runBrowserProbe } = await import('./ux_lifecycle_browser.mjs');
+  const browserReport = await runBrowserProbe({ root, outDir });
+  fs.writeFileSync(path.join(outDir, 'lifecycle-browser.json'), JSON.stringify(browserReport, null, 2));
+  console.log(`[ux-lifecycle-audit] browser probe: ${browserReport.pass} PASS / ${browserReport.fail} FAIL`);
+  if (browserReport.fail > 0) process.exit(1);
+}

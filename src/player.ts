@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { gameRules, EYE, FAST_FLIGHT_MULT, FLY_BOOST_SPEED, FLY_SPEED, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setDayCount, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setFastFlight, _setPlayerSprinting, _setRegenT, _setStarveT, _setStepAcc, _setSwimAcc, creative, dayCount, dayTime, dead, drownT, fallDist, fastFlight, flying, fovBase, regenT, shieldBlocking, starveT, stepAcc, swimAcc } from './config';
+import { gameRules, EYE, FAST_FLIGHT_MULT, FLY_BOOST_SPEED, FLY_SPEED, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setAttackT, _setDayCount, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setFastFlight, _setHurtT, _setPlayerSprinting, _setRegenT, _setShieldBlocking, _setShieldBlockT, _setStarveT, _setStepAcc, _setSwimAcc, attackT, creative, dayCount, dayTime, dead, drownT, fallDist, fastFlight, flying, fovBase, hurtT, regenT, shieldBlockT, shieldBlocking, starveT, stepAcc, swimAcc } from './config';
 import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, POWDER_SNOW, isBed, isFarmland, isHayBlock, HAY_FALL_DAMAGE_FACTOR, EXT_SOLID, EXT_TOP_HEIGHTS, SOUL_SAND, soulSandSpeedFactor, isScaffolding, isLadder, LADDER_CLIMB_SPEED, isStalagmiteTip, dripstoneFallDamage } from './blocks'; // R78 灵魂沙减速（追加既有已导出符号，零新 import 链） // R79 干草块摔伤 // R85 脚手架 // 第15波梯子/石笋
 import { freezeWaterAt } from './frosted_ice'; // R92：冰霜行者生成真霜冰
 import { SCAFFOLD_CLIMB_SPEED, SCAFFOLD_SLIDE_SPEED } from './agri_rules'; // R85 脚手架攀爬/缓降
@@ -62,6 +62,34 @@ export const KEY_ALIAS: Record<string, string> = { ArrowUp: 'KeyW', ArrowDown: '
 let lavaT = 0; // 熔岩灼烧计时（与 drownT 同类的模块内累计器）
 let bubbleDir: BubbleDirection = null; // 第17波：当前气泡柱方向（0.25s 缓存）
 let bubbleCacheT = 0;
+/**
+ * 重生时复位玩家侧瞬时 / 环境累加器（FND-E-001 / FND-E-008）：
+ * 避免上一世的受伤红闪、攻击摆臂、举盾态、进食/着地/涉水/熔岩灼烧/步频划水计时残留到复活后。
+ * 生命 / 饥饿 / 饱和 / 疲劳 / 氧气 / 速度 / 跌落距离由 survival.respawn 另行重置。
+ */
+export function resetPlayerTransient(): void {
+  player.onGround = false;
+  player.inWater = false;
+  player.headInWater = false;
+  player.eatT = 0;
+  lavaT = 0;
+  _setStepAcc(0);
+  _setSwimAcc(0);
+  _setDrownT(0);
+  _setRegenT(0);
+  _setStarveT(0);
+  _setHurtT(0);
+  _setAttackT(0);
+  _setShieldBlocking(false);
+  _setShieldBlockT(0);
+}
+/** 诊断/测试钩子：读取玩家侧瞬态累加器快照（FND-E-001/008 回归断言用，正常流程不依赖）。 */
+export function playerTransientSnapshot() {
+  return {
+    eatT: player.eatT, onGround: player.onGround, inWater: player.inWater, headInWater: player.headInWater,
+    lavaT, stepAcc, swimAcc, drownT, regenT, starveT, hurtT, attackT, shieldBlocking, shieldBlockT,
+  };
+}
 player.pos.set(SPAWN.x, SPAWN.y + 0.02, SPAWN.z);
 
 export function isSolid(b: number) { return b > 255 ? EXT_SOLID.has(b) : SOLID[b] === 1; } // ext 旁表方块（D463）
