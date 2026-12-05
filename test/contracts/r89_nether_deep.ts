@@ -100,7 +100,7 @@ const {
 
 /* ===== 1. 注册完整性 ===== */
 check(NETHER_WORLD === true, '?world=nether → NETHER_WORLD');
-check(WORLDGEN_VERSION === 40, `WORLDGEN_VERSION 40（got ${WORLDGEN_VERSION}）`);
+check(typeof WORLDGEN_VERSION === 'number' && WORLDGEN_VERSION >= 40, '版本 ≥ R97 波次下限 40（不写死等值）');
 check(KERNEL_ID_COUNT === 2048 && SPAWNER_BLAZE === 2047, '内核表 2048 且段尾 2047 = 烈焰刷怪笼');
 const R83_IDS = [
   NETHER_BRICKS, RED_NETHER_BRICKS, CRACKED_NETHER_BRICKS, CHISELED_NETHER_BRICKS, NETHER_BRICK_STAIRS, NETHER_BRICK_SLAB,

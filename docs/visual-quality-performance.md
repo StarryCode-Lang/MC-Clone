@@ -1,5 +1,7 @@
 # 写实光影三档性能回归（2K）
 
+> **口径标注（2026-12-05）**：下文 p50/p90/p99、DRS 与切档尖峰均为 **2026-12-03 natural 世界基线**（headless Chrome 158，Iris Xe D3D11）。v41 四世界（natural/fantasy/nether/end）三档复测待 E 24 格矩阵回填；在 E 交数前不把本文件数字外推为 fantasy 巨构场景或 v41 整体性能结论。矩阵骨架：`test/artifacts/perf-matrix/PERF-MATRIX.md`；验收挂账：`test/artifacts/acceptance-matrix.md` §K。
+
 ## 结论
 
 - 本轮最终运行无 TSL / WGSL / shader / 控制台错误。

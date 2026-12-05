@@ -50,6 +50,9 @@ interface MobModel {
   group: THREE.Group;
   mats: Array<{ mat: THREE.MeshBasicMaterial; base: THREE.Color }>;
   legs: THREE.Group[];
+  arms?: THREE.Group[];   // 人形手臂枢轴（攻击挥臂 / 行走摆臂；无臂生物缺省）
+  wings?: THREE.Group[];  // 飞行体翅膀枢轴（扇翅动画；贴盒静态翅缺省）
+  tail?: THREE.Group;      // 水生/长尾生物尾部枢轴（摆尾划鳍）
   head?: THREE.Group;
   woolMesh?: THREE.Mesh;
   woolMat?: { mat: THREE.MeshBasicMaterial; base: THREE.Color };
@@ -72,6 +75,9 @@ function resetMobModel(model: MobModel) {
   model.group.rotation.set(0, 0, 0);
   model.group.scale.setScalar(1);
   for (const leg of model.legs) leg.rotation.x = 0;
+  if (model.arms) for (const a of model.arms) a.rotation.set(0, 0, 0);
+  if (model.wings) for (const w of model.wings) w.rotation.set(0, 0, 0);
+  if (model.tail) model.tail.rotation.set(0, 0, 0);
   model.head?.rotation.set(0, 0, 0);
   for (const pm of model.mats) { pm.mat.opacity = 1; pm.mat.color.copy(pm.base); }
   if (model.woolMesh) model.woolMesh.scale.set(WOOL_SCALE[0], WOOL_SCALE[1], WOOL_SCALE[2]);
@@ -260,12 +266,13 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, head, 0.46, 0.1, 0.46, gold, 0, 0.44, 0); // 金冠/额饰
     g.add(head); mm.head = head;
     mobBox(mm, g, brute ? 0.7 : 0.62, 0.08, 0.38, gold, 0, 1.28, 0); // 金腰带
+    mm.arms = [];
     for (const lx of [-0.32, 0.32]) {
       const arm = new THREE.Group();
       arm.position.set(lx, 1.2, 0);
       mobBox(mm, arm, 0.16, 0.56, 0.16, skin, 0, -0.26, 0);
       mobBox(mm, arm, 0.18, 0.08, 0.18, gold, 0, -0.04, 0); // 金臂环
-      g.add(arm);
+      g.add(arm); mm.arms.push(arm);
     }
     for (const lx of [-0.14, 0.14]) {
       const piv = new THREE.Group();
@@ -286,11 +293,12 @@ function buildMobModel(type: string): MobModel {
     mm.helmetMat = mm.mats[mm.mats.length - 1];
     g.add(head);
     mm.head = head;
+    mm.arms = [];
     for (const lx of [-0.33, 0.33]) { // 前伸手臂
       const arm = new THREE.Group();
       arm.position.set(lx, 1.14, -0.1);
       mobBox(mm, arm, 0.18, 0.18, 0.62, 0x356e3c, 0, -0.02, -0.28);
-      g.add(arm);
+      g.add(arm); mm.arms.push(arm);
     }
     for (const lx of [-0.13, 0.13]) {
       const piv = new THREE.Group();
@@ -312,11 +320,12 @@ function buildMobModel(type: string): MobModel {
     mm.helmetMat = mm.mats[mm.mats.length - 1];
     g.add(head);
     mm.head = head;
+    mm.arms = [];
     for (const lx of [-0.28, 0.28]) {
       const arm = new THREE.Group();
       arm.position.set(lx, 1.16, 0);
       mobBox(mm, arm, 0.13, 0.5, 0.13, 0xd0d0c8, 0, -0.22, -0.12);
-      g.add(arm);
+      g.add(arm); mm.arms.push(arm);
     }
     for (const lx of [-0.11, 0.11]) {
       const piv = new THREE.Group();
@@ -370,7 +379,9 @@ function buildMobModel(type: string): MobModel {
     // 鱼类（D509）：扁身 + 尾鳍（鳕鱼灰绿 / 鲑鱼银红 / 热带鱼黄蓝）
     const col = type === 'cod' ? 0x8aa8c8 : type === 'salmon' ? 0xc05050 : 0xe8d05a;
     mobBox(mm, g, 0.24, 0.24, 0.5, col, 0, 0.28, 0);
-    mobBox(mm, g, 0.06, 0.18, 0.14, col, 0, 0.3, 0.3);
+    mm.tail = new THREE.Group(); mm.tail.position.set(0, 0.3, 0.18);
+    mobBox(mm, mm.tail, 0.06, 0.18, 0.14, col, 0, 0, 0.12);
+    g.add(mm.tail);
     mobBox(mm, g, 0.05, 0.12, 0.1, col, 0, 0.4, -0.1);
   } else if (type === 'pufferfish') {
     // 河豚（D509）：鼓圆身 + 短刺
@@ -404,8 +415,12 @@ function buildMobModel(type: string): MobModel {
   } else if (type === 'vex') {
     // 恼鬼（D497）：小型灰身 + 双翼
     mobBox(mm, g, 0.36, 0.42, 0.3, 0x9a9ab2, 0, 0.5, 0);
-    mobBox(mm, g, 0.42, 0.08, 0.14, 0xd8d8e8, -0.3, 0.66, 0);
-    mobBox(mm, g, 0.42, 0.08, 0.14, 0xd8d8e8, 0.3, 0.66, 0);
+    mm.wings = [];
+    for (const sx of [-1, 1]) {
+      const wing = new THREE.Group(); wing.position.set(sx * 0.12, 0.66, 0);
+      mobBox(mm, wing, 0.42, 0.08, 0.14, 0xd8d8e8, sx * 0.18, 0, 0);
+      g.add(wing); mm.wings.push(wing);
+    }
   } else if (type === 'minecart') {
     // 矿车（D472）：车斗 + 两对轮（近似官方 Minecart）
     mobBox(mm, g, 0.9, 0.4, 0.62, 0x9a9aa2, 0, 0.36, 0);
@@ -488,8 +503,12 @@ function buildMobModel(type: string): MobModel {
     g.add(head);
     mm.head = head;
     mobBox(mm, g, 0.24, 0.18, 0.55, 0x40505e, 0, 0.3, 0.78);   // 尾
-    mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, -0.56, 0.34, 0.1); // 左翼
-    mobBox(mm, g, 0.7, 0.06, 0.5, 0x45566a, 0.56, 0.34, 0.1);  // 右翼
+    mm.wings = [];
+    for (const sx of [-1, 1]) {
+      const wing = new THREE.Group(); wing.position.set(sx * 0.18, 0.34, 0.1);
+      mobBox(mm, wing, 0.7, 0.06, 0.5, 0x45566a, sx * 0.38, 0, 0);
+      g.add(wing); mm.wings.push(wing);
+    }
   } else if (type === 'ghast') {
     // 恶魂（R77，官方 /w/Ghast）：4 格大白立方体 + 9 条触手 + 红眼缝（官方默认闭眼为竖缝）。
     // 身体 3.6 立方（hitbox 4×4 略缩防贴脸穿模）、中心 y=2.4（视觉 ~4.2 格贴合 hitbox）。
@@ -512,8 +531,10 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, g, 0.34, 0.34, 0.3, 0x8a929c, 0, 1.6, -0.05); // 头
     mobBox(mm, g, 0.1, 0.06, 0.02, 0x2a3a2a, -0.08, 1.66, -0.21); // 左眼（暗绿）
     mobBox(mm, g, 0.1, 0.06, 0.02, 0x2a3a2a, 0.08, 1.66, -0.21);
-    mobBox(mm, g, 0.08, 0.5, 0.08, 0xb0b8c0, 0.34, 1.05, -0.18);  // 持斧臂
-    mobBox(mm, g, 0.1, 0.34, 0.14, 0xd8dde2, 0.4, 1.28, -0.24);   // 铁斧
+    const vArmR = new THREE.Group(); vArmR.position.set(0.34, 1.25, -0.18); // 持斧臂枢轴
+    mobBox(mm, vArmR, 0.08, 0.5, 0.08, 0xb0b8c0, 0, -0.2, 0);
+    mobBox(mm, vArmR, 0.1, 0.34, 0.14, 0xd8dde2, 0.06, 0.03, -0.06);   // 铁斧
+    g.add(vArmR); mm.arms = [vArmR];
     for (const [lx, lz] of [[-0.12, -0.1], [0.12, -0.1], [-0.12, 0.1], [0.12, 0.1]]) {
       const piv = new THREE.Group();
       piv.position.set(lx, 0.55, lz);
@@ -576,8 +597,12 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, head, 0.06, 0.06, 0.04, 0x1a1a1a, -0.08, 0.14, -0.12); // 眼
     mobBox(mm, head, 0.06, 0.06, 0.04, 0x1a1a1a, 0.08, 0.14, -0.12);
     g.add(head); mm.head = head;
-    mobBox(mm, g, 0.08, 0.3, 0.14, 0x2aa83a, -0.24, 0.62, 0.02); // 左翼
-    mobBox(mm, g, 0.08, 0.3, 0.14, 0x2aa83a, 0.24, 0.62, 0.02);  // 右翼
+    mm.wings = [];
+    for (const sx of [-1, 1]) {
+      const wing = new THREE.Group(); wing.position.set(sx * 0.1, 0.62, 0.02);
+      mobBox(mm, wing, 0.08, 0.3, 0.14, 0x2aa83a, sx * 0.14, 0, 0);
+      g.add(wing); mm.wings.push(wing);
+    }
     mobBox(mm, g, 0.12, 0.1, 0.42, 0xd8c838, 0, 0.42, 0.32);     // 长尾
     for (const [lx, lz] of [[-0.08, -0.06], [0.08, -0.06]]) {
       const piv = new THREE.Group();
@@ -639,17 +664,22 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, g, 0.57, 0.12, 0.12, 0x3a3226, 0, 0.58, 0.08);  // 纹2
     mobBox(mm, g, 0.1, 0.1, 0.05, 0x2a2a2a, -0.12, 0.62, -0.34); // 眼
     mobBox(mm, g, 0.1, 0.1, 0.05, 0x2a2a2a, 0.12, 0.62, -0.34);
-    const wingL = mobBox(mm, g, 0.34, 0.03, 0.2, 0xd8e8f0, -0.4, 0.82, -0.05);
-    const wingR = mobBox(mm, g, 0.34, 0.03, 0.2, 0xd8e8f0, 0.4, 0.82, -0.05);
-    (wingL.material as THREE.MeshBasicMaterial).transparent = true; (wingL.material as THREE.MeshBasicMaterial).opacity = 0.65;
-    (wingR.material as THREE.MeshBasicMaterial).transparent = true; (wingR.material as THREE.MeshBasicMaterial).opacity = 0.65;
+    mm.wings = [];
+    for (const sx of [-1, 1]) {
+      const wing = new THREE.Group(); wing.position.set(sx * 0.16, 0.82, -0.05);
+      const wMesh = mobBox(mm, wing, 0.34, 0.03, 0.2, 0xd8e8f0, sx * 0.24, 0, 0);
+      (wMesh.material as THREE.MeshBasicMaterial).transparent = true; (wMesh.material as THREE.MeshBasicMaterial).opacity = 0.65;
+      g.add(wing); mm.wings.push(wing);
+    }
   } else if (type === 'guardian') {
     // 守卫者（R10-B D287）：青绿独眼方块体 + 尾鳍（官方比例近似；激光用 near-attack 通道复用）
     mobBox(mm, g, 0.85, 0.75, 0.85, 0x5a8d7a, 0, 0.6, 0);    // 主体
     mobBox(mm, g, 0.55, 0.4, 0.3, 0x4d7d6b, 0, 0.55, -0.55); // 头部前伸
     mobBox(mm, g, 0.16, 0.16, 0.06, 0xe8a13a, 0, 0.62, -0.72); // 中央独眼（橙）
-    mobBox(mm, g, 0.5, 0.5, 0.18, 0x4d7d6b, 0, 0.6, 0.55);   // 尾鳍根
-    mobBox(mm, g, 0.7, 0.6, 0.08, 0x43705f, 0, 0.6, 0.72);   // 尾鳍
+    mm.tail = new THREE.Group(); mm.tail.position.set(0, 0.6, 0.45);
+    mobBox(mm, mm.tail, 0.5, 0.5, 0.18, 0x4d7d6b, 0, 0, 0.1);   // 尾鳍根
+    mobBox(mm, mm.tail, 0.7, 0.6, 0.08, 0x43705f, 0, 0, 0.27);  // 尾鳍
+    g.add(mm.tail);
     for (const [lx, lz] of [[-0.28, -0.28], [0.28, -0.28], [-0.28, 0.28], [0.28, 0.28]]) {
       const piv = new THREE.Group();
       piv.position.set(lx, 0.3, lz);
@@ -679,8 +709,11 @@ function buildMobModel(type: string): MobModel {
     mobBox(mm, head, 0.3, 0.06, 0.02, 0x4a3a2e, 0, 0.32, -0.205);     // 连眉（官方 unibrow）
     g.add(head);
     mm.head = head;
-    mobBox(mm, g, 0.13, 0.5, 0.13, 0x514f48, -0.28, 1.06, -0.1); // 左臂（持弩前伸）
-    mobBox(mm, g, 0.13, 0.5, 0.13, 0x514f48, 0.28, 1.06, -0.1);  // 右臂
+    const pArmL = new THREE.Group(); pArmL.position.set(-0.28, 1.16, -0.1);
+    const pArmR = new THREE.Group(); pArmR.position.set(0.28, 1.16, -0.1);
+    mobBox(mm, pArmL, 0.13, 0.5, 0.13, 0x514f48, 0, -0.1, 0); // 左臂（持弩前伸）
+    mobBox(mm, pArmR, 0.13, 0.5, 0.13, 0x514f48, 0, -0.1, 0);  // 右臂
+    g.add(pArmL); g.add(pArmR); mm.arms = [pArmL, pArmR];
     mobBox(mm, g, 0.09, 0.09, 0.5, 0x6a4a2a, 0, 1.0, -0.38);     // 弩身
     mobBox(mm, g, 0.36, 0.06, 0.08, 0x4a4a44, 0, 1.0, -0.6);     // 弩臂
     for (const lx of [-0.12, 0.12]) {
@@ -822,7 +855,9 @@ function buildMobModel(type: string): MobModel {
   } else if (type === 'axolotl') {
     // 第9波：美西螈（官方 0.75×0.42）——粉体 + 外鳃三对 + 尾鳍
     mobBox(mm, g, 0.5, 0.28, 0.8, 0xf0a0b8, 0, 0.3, 0.04);
-    mobBox(mm, g, 0.3, 0.1, 0.5, 0xe890a8, 0, 0.3, 0.6); // 尾
+    mm.tail = new THREE.Group(); mm.tail.position.set(0, 0.3, 0.42);
+    mobBox(mm, mm.tail, 0.3, 0.1, 0.5, 0xe890a8, 0, 0, 0.18); // 尾
+    g.add(mm.tail);
     const head = new THREE.Group();
     head.position.set(0, 0.34, -0.5);
     mobBox(mm, head, 0.4, 0.28, 0.36, 0xf0a0b8, 0, 0.06, 0);
@@ -852,7 +887,9 @@ function buildMobModel(type: string): MobModel {
   } else if (type === 'tadpole') {
     // 第9波：蝌蚪（官方 0.3×0.2）——圆头 + 长尾，无腿
     mobBox(mm, g, 0.2, 0.16, 0.3, 0x4a5a3a, 0, 0.18, -0.06);
-    mobBox(mm, g, 0.12, 0.08, 0.4, 0x3a4a2a, 0, 0.18, 0.28); // 尾
+    mm.tail = new THREE.Group(); mm.tail.position.set(0, 0.18, 0.12);
+    mobBox(mm, mm.tail, 0.12, 0.08, 0.4, 0x3a4a2a, 0, 0, 0.16); // 尾
+    g.add(mm.tail);
     mobBox(mm, g, 0.05, 0.05, 0.03, 0xe8e8c8, -0.06, 0.22, -0.2);
     mobBox(mm, g, 0.05, 0.05, 0.03, 0xe8e8c8, 0.06, 0.22, -0.2);
     mm.head = g;

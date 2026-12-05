@@ -37,8 +37,8 @@ const { check, checks } = makeChecker();
 
 M.setWorldGenContext(1337, false);
 
-/* 1. 版本 */
-check(M.WORLDGEN_VERSION === 40, 'WORLDGEN_VERSION at 40（R97 八文明巨构密度/尺度/细节升级）');
+/* 1. 版本：bundle 导出版本 ≥ R97 波次下限，不做等值断言（后续 bump 自动跟进，不随升版全炸） */
+check(typeof M.WORLDGEN_VERSION === 'number' && M.WORLDGEN_VERSION >= 40, '版本 ≥ R97 波次下限 40（不写死等值）');
 
 /* 2. dungeonCenter 确定性 */
 {

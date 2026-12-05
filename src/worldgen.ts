@@ -1515,7 +1515,7 @@ const SCALE_CUE_KINDS = new Set([
   'megatower', 'elevator', 'orbital', 'inverted',
   'aurelian', 'voidchoir', 'mycelia', 'prism', 'titan', 'jovian', 'seraph', // R96 文明巨构尺度锚点
 ]);
-function stampScaleCue(data: Uint16Array, cx: number, cz: number, s: StructureCenter, ext: number): void {
+export function stampScaleCue(data: Uint16Array, cx: number, cz: number, s: StructureCenter, ext: number): void {
   const set = makeSet(data, cx, cz);
   const capY = (y: number): number => Math.min(H - 2, y);
   // 参照小屋位置：结构中心朝出生点方向偏移（站在屋前仰望巨构）
@@ -1555,8 +1555,12 @@ function stampStructures(data: Uint16Array, cx: number, cz: number): void {
   const civSet = new Set(CIV_STRUCTURES);
   for (const d of STRUCTURES) {
     if (civClear && !civSet.has(d) && !AIRSPACE_KEEP.has(d.name)) continue;
-    const r0x = Math.floor((bx0 - d.ext) / d.cell), r1x = Math.floor((bx0 + 16 + d.ext) / d.cell);
-    const r0z = Math.floor((bz0 - d.ext) / d.cell), r1z = Math.floor((bz0 + 16 + d.ext) / d.cell);
+    // 可达半径按轴取 reach：负向 max(ext, -margin[0/2])，正向 max(ext, margin[1/3])。
+    // margin 为 ±不等值四元组，x/z 各轴独立，严禁写成对称环；下方 margin 门控不变。
+    const rxNeg = Math.max(d.ext, -d.margin[0]), rxPos = Math.max(d.ext, d.margin[1]);
+    const rzNeg = Math.max(d.ext, -d.margin[2]), rzPos = Math.max(d.ext, d.margin[3]);
+    const r0x = Math.floor((bx0 - rxNeg) / d.cell), r1x = Math.floor((bx0 + 16 + rxPos) / d.cell);
+    const r0z = Math.floor((bz0 - rzNeg) / d.cell), r1z = Math.floor((bz0 + 16 + rzPos) / d.cell);
     for (let rz2 = r0z; rz2 <= r1z; rz2++) for (let rx2 = r0x; rx2 <= r1x; rx2++) {
       const s = d.center(rx2, rz2);
       if (!s) continue;

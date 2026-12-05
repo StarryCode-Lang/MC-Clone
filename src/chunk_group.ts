@@ -87,6 +87,27 @@ export function chunkGroupStats() {
   return { groups: groups.size, meshes, chunkMeshes: members, dirty: dirty.size };
 }
 
+/** 只读观测钩子（性能探针/审计用；不参与任何调度决策，不改写场景图状态）。
+ *  返回某区块的几何是否已进入其近景组网格的可见提交：
+ *   - meshExists：组网格对象是否存在；
+ *   - meshInScene：是否挂在场景图上（场景外的池化对象不会被提交绘制）；
+ *   - visible：mesh.visible 标记；
+ *   - slotPresent：该区块几何是否已写入组缓冲槽位（已建几何但槽位缺失 = 尚未同步进可见集）。
+ *  探针关闭/无人调用时本函数零开销；正常玩法路径不调用它。 */
+export function chunkGroupDiagnostics(cx: number, cz: number) {
+  const g = groups.get((cx >> GROUP_SHIFT) + ',' + (cz >> GROUP_SHIFT));
+  const key = ckey(cx, cz);
+  const diag = (st: MeshState) => ({
+    meshExists: !!st.mesh,
+    meshInScene: !!st.mesh && st.mesh.parent === scene,
+    visible: !!st.mesh && st.mesh.visible,
+    slotPresent: st.slots.has(key),
+  });
+  return g
+    ? { groupKnown: true, terrain: diag(g.terrain), water: diag(g.water) }
+    : { groupKnown: false, terrain: null, water: null };
+}
+
 function newMeshState(): MeshState {
   return {
     mesh: null, geo: null, attr: null, arr: null, slots: new Map(),

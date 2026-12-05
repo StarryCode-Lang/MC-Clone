@@ -40,13 +40,13 @@
 
 ## 字段精确定义
 
-- `sites`：结构中心通过筛选的实例数。对 `STRUCTURES` 中每个描述符，先按 `floor((center ± radius) / cell)` 枚举候选网格，再要求 `d.center(rx, rz)` 返回非空，且 `hypot(site.x - center.x, site.z - center.z) <= radius + d.ext`。它是“筛查后的结构实例数”，不是玩家到访数，也不保证整个结构包围盒都落在半径内。两个工具都用未取整的出生锚点 `(102.5, -50.5)` 做筛选；计数报告中的 `center` 另显示为取整后的 `(103, -51)`，不参与距离计算。
+- `sites`：结构中心通过筛选的实例数。对 `STRUCTURES` 中每个描述符，先按世界窗口 `[center ± (radius + d.ext)]` 反推 `floor((center ± (radius + d.ext)) / cell)` 枚举候选网格，再要求 `d.center(rx, rz)` 返回非空，且 `hypot(site.x - center.x, site.z - center.z) <= radius + d.ext`；枚举窗口与过滤阈值使用同一 reach，保证枚举集 ⊇ 入选集。它是“筛查后的结构实例数”，不是玩家到访数，也不保证整个结构包围盒都落在半径内。两个工具都用未取整的出生锚点 `(102.5, -50.5)` 做筛选；计数报告中的 `center` 另显示为取整后的 `(103, -51)`，不参与距离计算。
 - `civSites`：上述 `sites` 中类型属于 `aurelian`、`voidchoir`、`mycelia`、`prism`、`titan`、`jovian`、`seraph`、`cloudreef` 的实例数之和。
 - `uniqueNonNaturalBlocks`：在空白区块中按结构 stamp 顺序重放所有已筛查实例后，按 16×512×16 区块合并，统计值不为 0 的方块位置数。同一区块内跨类型、跨站点重叠只算一次；不含地形、空气、实体或宝箱内容。
 - `independentStampBlocks`：每个已筛查实例单独 stamp 后统计的非空气方块数之和。不同实例之间不去重，因此与 `uniqueNonNaturalBlocks` 使用不同口径，不能互相替代。
-- `rows`：`wonder_civ_count` 中按 `kind` 去重、每类一行的分项数组，包含 `sites` 与 `blocks`，按 `blocks` 降序排列；`blocks` 是该类型的独立 stamp 量。站点普查的 `rows` 则列出每个结构描述符的 `{ kind, sites }`。本次 JSON 中两者均为 58 个不同类型，总数已与 `rows` 求和核对。
+- `rows`：`wonder_civ_count` 中按 `kind` 去重、每类一行的分项数组，包含 `sites`、`blocks` 与 `generated`（该类型入选实例中独立 stamp 后留下非空气方块的实例数），按 `blocks` 降序排列；`blocks` 是该类型的独立 stamp 量。站点普查的 `rows` 则列出每个结构描述符的 `{ kind, sites }`。本次 JSON 中两者均为 58 个不同类型，总数已与 `rows` 求和核对。
 - `uniqueChunks`：至少与一个已筛查实例的 `[site.x ± ext, site.z ± ext]` 水平包围盒相交的区块数。它统计登记的重放任务区块，不保证每个区块最终都有非空气写入。
-- `radius + ext` 边界：站点是否入选按“中心到普查圆心的水平欧氏距离 ≤ radius + 该类型 ext”判定；ext 仅参与站点筛选和区块任务包围盒，不把站点中心限制在 radius 内。候选 cell 枚举仍使用 radius，因此该边界成立的前提是各类型 `ext <= cell`。当前 R97 JSON 对应类型满足此前提。
+- `radius + ext` 边界：站点是否入选按“中心到普查圆心的水平欧氏距离 ≤ radius + 该类型 ext”判定；ext 仅参与站点筛选和区块任务包围盒，不把站点中心限制在 radius 内。枚举候选 cell 窗口同样按 `radius + d.ext` 展开；旧版只按 radius 展开，会漏掉环带 `(radius, radius + d.ext]` 内的站点，R97 历史 JSON 即受此缺陷影响。该口径不要求 `ext <= cell`：正确性只依赖枚举 reach 与过滤阈值相等，与 ext/cell 大小无关。实测 seraph 的 `cell=448`、`ext=474`（设计 ext 370 × 几何放大 1.28 后向上取整），属于 `ext > cell` 类型；加宽枚举窗口后仍被正确覆盖。
 - `passed`：`uniqueNonNaturalBlocks >= minRequired` 的布尔结果；本次 `minRequired = 100000`。
 
 复现命令：
@@ -83,3 +83,9 @@ node tools/wonder_site_census.mjs --radii=2048,4096,8192,16384 --seed=1337 --out
 - 2048 方块计数来自完整退出并落盘的 JSON；中断运行与旧版数字不构成验收证据。
 - 4096/8192/16384 的本地 JSON 只提供站点普查，不提供这些半径的 `uniqueNonNaturalBlocks`、`uniqueChunks` 或 `passed`，不得据 2048 结果外推。
 - 本报告不宣称远端或云主机复算通过；所有数字均来自本地原始 JSON。
+
+## 附记：v41 复跑与本报告的关系（2026-12-05）
+
+- 本报告正文的 R97 计数、字段定义（含 `radius + ext` 枚举/过滤同 reach 口径、`ext > cell` 正确性只依赖枚举 reach 与阈值相等）与验收边界，均为 **R97 只读基线**，不随 v41 源码复跑结果回改；两份历史 JSON 哈希已复核未变。
+- v41 源码在新 reach 口径下的复跑结果（sites 5,051 / generatedInstances 5,051 / uniqueNonNaturalBlocks 103,695,735，及四档站点、八类增量）另见 `test/artifacts/regression/` 与 `test/artifacts/acceptance-matrix.md` §C，不作为本 R97 报告的验收数字。
+- 枚举规则与 `ext > cell` 更正维持本报告「字段精确定义」一节原文：正确性只依赖枚举 reach 与过滤阈值相等，与 `ext/cell` 大小无关。

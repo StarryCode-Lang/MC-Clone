@@ -30,6 +30,9 @@ interface Kit {
   set: (x: number, y: number, z: number, t: number, onlyAir: boolean) => void;
   capY: (y: number) => number;
   x0: number; x1: number; z0: number; z1: number;
+  /** 设计空间里仍能落进世界的最高/最低 y（含 1.28 倍放大）。 */
+  topY: number;
+  botY: number;
   rnd: () => number;
 }
 
@@ -41,31 +44,157 @@ const CIV_CELL_SMALL = 224;
 const CIV_GEOMETRY_SCALE = 1.28;
 const CIV_MIN_SEP = 320;
 const CIV_SPAWN_CLEAR = 720;
+/** 巨构允许到达的世界最高 y。世界顶（H=512）再留 26 格：巨构不贴天花板，
+ *  否则世界边界雾、远裁剪和 sky dome 会在最高处切出一条平顶。 */
+const CIV_TOP_Y = H - 26;
+/** 纵向拟合的目标顶（比硬顶再低 16 格）。留给「探测通道与正式通道的少量高度差」：
+ *  同一 build 函数在两趟里可能相差几行（裁剪分支/取整边界），若拟合目标正好压在 CIV_TOP_Y，
+ *  这几行就会被 clamp 到同一世界行，重新长出小平顶。留 16 格安全余量后不再发生截断，
+ *  代价是最高点比硬顶低 16 格（相对 486 只有 3%）。 */
+const CIV_FIT_Y = CIV_TOP_Y - 16;
+/** 世界最低 y（结构可以挂到 2 格高，不允许负坐标）。 */
+const CIV_BOTTOM_Y = 2;
 
-function kitOf(data: Uint16Array, cx: number, cz: number, s: StructureCenter, scale = CIV_GEOMETRY_SCALE): Kit {
+/* 巨构自检计数器：只在真正发生「顶部裁剪」时累加，供 tools/wonder_civ_bbox.mjs 断言
+ * 所有文明巨构都完整落在世界高度内（没有平切、没有越界）。零成本：仅整数自增。 */
+export const civStats = { topClip: 0, floorClip: 0, capHit: 0, designTop: 0, rawTop: 0, worldTop: 0, shift: 0, kY: 1, mappedBot: 0, botWorld: 0, topWorld: 0 };
+/** 清空计数器（探针在每座结构前后调用）。 */
+export function resetCivStats(): void {
+  civStats.topClip = 0; civStats.floorClip = 0; civStats.capHit = 0;
+  civStats.designTop = 0; civStats.rawTop = 0; civStats.worldTop = 0; civStats.shift = 0; civStats.kY = 1;
+  civStats.mappedBot = 0; civStats.botWorld = 0; civStats.topWorld = 0;
+}
+
+function kitOf(
+  data: Uint16Array, cx: number, cz: number, s: StructureCenter,
+  scale = CIV_GEOMETRY_SCALE, kY = 1, mappedBot = 0, botWorld = 0,
+): Kit {
   const write = makeSet(data, cx, cz);
   const sx = s.x, sz = s.z, sy = s.h;
-  // 原语仍在“设计坐标”里裁剪；写入时映射回真实区块。这样放大后每个区块的循环边界
-  // 与实际像素覆盖一致，不会出现环断裂、柱身缺段或只在中心区块出现主体。
-  const x0 = Math.ceil(sx + (cx * 16 - sx) / scale);
-  const x1 = Math.floor(sx + (cx * 16 + 15 - sx) / scale);
-  const z0 = Math.ceil(sz + (cz * 16 - sz) / scale);
-  const z1 = Math.floor(sz + (cz * 16 + 15 - sz) / scale);
-  const y0 = Math.ceil(sy + (0 - sy) / scale);
-  const y1 = Math.floor(sy + (H - 2 - sy) / scale);
+  /* R98 体素化口径（替代 round()）：
+   * 设计格点 d 占据设计区间 [d-0.5, d+0.5)，映射到世界后为
+   *   [o + (d-0.5-o)*scale, o + (d+0.5-o)*scale)。
+   * 凡是「中心落在该区间」的世界格点都归 d 所有，于是：
+   *   - 每个世界格点恰好属于一个设计格点 → 无重叠、无重复写；
+   *   - 1.28 倍放大时每个设计格点覆盖 1–2 个世界格点 → 完备铺满，不会像 round() 那样
+   *     周期性地跳过 1 格（旧实现把 0,1,2,3… 映射成 0,1,3,4,5,6,8…，薄壳/桥面/环/斜线
+   *     因此出现规则漏块）；
+   *   - 设计上的「开口」= 空的设计格点，它独占自己的世界格点 → 开口至少保留 1 格宽，
+   *     不会被邻格取整挤掉（语义明确：开口在设计空间是几格，世界空间就至少几格）。
+   * 例：scale=1 时 lo=d, hi=d，逐格精确复现设计；scale=1.28 时 d=0 覆盖世界 0..1。 */
+  /* y 通道不是简单的 1:1 放大：巨构可能比「世界顶预算」还高，此时先按 kY 做整体纵向压缩
+   * （≤1，通常只有百分之几），再把底边放到 mappedBot，使顶端正好落在 CIV_TOP_Y。
+   * 这样不会用 clamp 把整圈光环压成一排方块（旧实现 capY(H-2) 造成的平切）。 */
+  const ymap = (d: number, half: number): number =>
+    mappedBot + (sy + (d + half - sy) * scale - botWorld) * kY;
+  const lo = (d: number, o: number): number => Math.ceil(o + (d - 0.5 - o) * scale);
+  const hi = (d: number, o: number): number => Math.ceil(o + (d + 0.5 - o) * scale) - 1;
+  const ylo = (d: number): number => Math.ceil(ymap(d, -0.5));
+  const yhi = (d: number): number => Math.ceil(ymap(d, 0.5)) - 1;
+  /* 原语仍在“设计坐标”里裁剪；范围按「可能覆盖本区块」反解，外扩 1 格吸收取整边界，
+   * 这样每个区块的循环边界与实际覆盖一致，不会出现环断裂、柱身缺段或只在中心区块出现主体。 */
+  const x0 = Math.floor(sx + (cx * 16 - 0.5 - sx) / scale) - 1;
+  const x1 = Math.ceil(sx + (cx * 16 + 15.5 - sx) / scale) + 1;
+  const z0 = Math.floor(sz + (cz * 16 - 0.5 - sz) / scale) - 1;
+  const z1 = Math.ceil(sz + (cz * 16 + 15.5 - sz) / scale) + 1;
+  /* 设计空间里的上下限：超过它就会被世界顶/底裁掉，所以 capY 与各原语的循环上界都用它。 */
+  /* 硬裁剪线用 CIV_TOP_Y（不是拟合目标 CIV_FIT_Y）：拟合把「探测到的顶点」落在 470，
+   *  正式通道可能因裁剪分支/取整边界再多出几行，这段余量（≤16 格）必须放行，
+   *  否则又会把最后几行折进同一世界行、长出小平顶。 */
+  const yTop = sy + (botWorld + (CIV_TOP_Y - mappedBot) / kY - sy) / scale;
+  const yBot = sy + (botWorld - sy) / scale;
   return {
-    set: (x, y, z, t, onlyAir) => write(
-      Math.round(sx + (x - sx) * scale),
-      Math.round(sy + (y - sy) * scale),
-      Math.round(sz + (z - sz) * scale),
-      t, onlyAir,
-    ),
-    capY: (y) => Math.max(y0, Math.min(y1, y)),
+    set: (x, y, z, t, onlyAir) => {
+      const fy0 = ylo(y > yTop ? yTop : (y < yBot ? yBot : y));
+      const fy1 = yhi(y > yTop ? yTop : (y < yBot ? yBot : y));
+      if (y > yTop || y < yBot) civStats.capHit++;
+      if (y > civStats.rawTop) civStats.rawTop = y;
+      if (fy1 >= H) civStats.topClip++;
+      if (fy0 < 0) civStats.floorClip++;
+      if (fy1 > civStats.worldTop) civStats.worldTop = fy1;
+      const fx0 = lo(x, sx), fx1 = hi(x, sx);
+      const fz0 = lo(z, sz), fz1 = hi(z, sz);
+      for (let wy = fy0; wy <= fy1; wy++) {
+        for (let wz = fz0; wz <= fz1; wz++) {
+          for (let wx = fx0; wx <= fx1; wx++) write(wx, wy, wz, t, onlyAir);
+        }
+      }
+    },
+    capY: (y) => {
+      if (y > civStats.rawTop) civStats.rawTop = y;
+      if (y > yTop || y < yBot) civStats.capHit++;
+      return y > yTop ? yTop : (y < yBot ? yBot : y);
+    },
     x0, x1, z0, z1,
+    /* 作者可见的上下界必须是「与拟合结果无关」的固定设计预算：否则原语用 k.topY 当高度上限时，
+     *  拟合下移会让设计空间的上限变高 → 结构在正式通道里比探测通道长得更高（自激循环），
+     *  探测与正式生成不一致，顶端又会被压平。固定成 designTopY(s) 后两条通道完全一致。 */
+    topY: Math.floor(designTopY(s, scale)),
+    botY: Math.ceil(designBotY(s, scale)),
     rnd: mulberry32(s.sd | 0),
   };
 }
 const inside = (k: Kit, x: number, z: number): boolean => x >= k.x0 && x <= k.x1 && z >= k.z0 && z <= k.z1;
+
+/** 设计空间里「按 1:1 纵向放大」时映射到世界顶预算 CIV_TOP_Y 的那个 y。
+ *  作者可以把 k.topY 当循环上界：写到它为止都不会被世界顶裁掉。 */
+function designTopY(s: StructureCenter, scale = CIV_GEOMETRY_SCALE): number {
+  return s.h + (CIV_FIT_Y - s.h) / scale;
+}
+/** 设计空间里映射到世界底 CIV_BOTTOM_Y 的那个 y。 */
+function designBotY(s: StructureCenter, scale = CIV_GEOMETRY_SCALE): number {
+  return s.h + (CIV_BOTTOM_Y - s.h) / scale;
+}
+
+/** 竖直跨度探测用的「无裁剪」kit：不做区块裁剪、不写方块、不压顶，只记录设计空间 y 的极值。
+ *  这样得到的是结构真实的设计高度，与区块/顺序无关（同一站点所有区块得到同一个位移）。 */
+const PROBE_REACH = 460;
+function probeExtentY(s: StructureCenter, run: (k: Kit, s: StructureCenter) => void): { top: number; bottom: number } {
+  let top = -Infinity, bottom = Infinity;
+  const k: Kit = {
+    set: (_x, y) => { if (y > top) top = y; if (y < bottom) bottom = y; },
+    capY: (y) => y,
+    x0: -PROBE_REACH, x1: PROBE_REACH, z0: -PROBE_REACH, z1: PROBE_REACH,
+    topY: designTopY(s), botY: designBotY(s),
+    rnd: mulberry32(s.sd | 0),
+  };
+  run(k, s);
+  return { top, bottom };
+}
+
+/** 每座巨构只测一次竖直跨度，再解出「纵向压缩 kY + 底边落点」，保证整座建筑落在预算内。 */
+const FIT_CACHE = new Map<string, { kY: number; mappedBot: number; botWorld: number; topWorld: number }>();
+function stampFitted(
+  data: Uint16Array, cx: number, cz: number, s: StructureCenter,
+  kind: string, run: (k: Kit, s: StructureCenter) => void,
+): void {
+  const key = kind + '|' + s.x + ',' + s.z + ',' + s.sd;
+  let fit = FIT_CACHE.get(key);
+  if (!fit) {
+    const ext = probeExtentY(s, run);
+    let kY = 1, mappedBot = 0, botWorld = 0, topWorld = 0;
+    if (Number.isFinite(ext.top) && Number.isFinite(ext.bottom)) {
+      botWorld = s.h + (ext.bottom - s.h) * CIV_GEOMETRY_SCALE;
+      topWorld = s.h + (ext.top - s.h) * CIV_GEOMETRY_SCALE;
+      // 底边最低只允许下沉到地表以上 8 格（原本已埋在地里的结构维持原位，不额外抬高）
+      const minBot = Math.max(CIV_BOTTOM_Y, Math.min(botWorld, s.h + 8));
+      const span0 = Math.max(1, topWorld - botWorld);
+      const avail = Math.max(1, CIV_FIT_Y - minBot);
+      if (span0 > avail) kY = avail / span0;
+      const span = span0 * kY;
+      mappedBot = Math.min(botWorld, CIV_FIT_Y - span);
+    }
+    fit = { kY, mappedBot, botWorld, topWorld };
+    if (FIT_CACHE.size > 50000) FIT_CACHE.clear();
+    FIT_CACHE.set(key, fit);
+  }
+  civStats.kY = fit.kY;
+  civStats.shift = Math.round(fit.botWorld - fit.mappedBot);
+  civStats.mappedBot = fit.mappedBot;
+  civStats.botWorld = fit.botWorld;
+  civStats.topWorld = fit.topWorld;
+  run(kitOf(data, cx, cz, s, CIV_GEOMETRY_SCALE, fit.kY, fit.mappedBot, fit.botWorld), s);
+}
 
 /** 文明巨构只落在低地/海面之上：避免嵌进高山或浮空大陆，保证“云层之上”的观感。
  *  同时在出生点 760 格内留空：不让 8 类巨构挤在默认 RD=48 的加载圈里，
@@ -245,7 +374,7 @@ function torusXZ(k: Kit, cx: number, cy: number, cz: number, R: number, tube: nu
 function torusXY(k: Kit, cx: number, cy: number, cz: number, R: number, tube: number, t: number, band: number): void {
   const rr = R + tube + 1;
   const dx0 = Math.max(-rr, k.x0 - cx), dx1 = Math.min(rr, k.x1 - cx);
-  const dy0 = Math.max(-rr, k.capY(0) - cy), dy1 = Math.min(rr, k.capY(H - 2) - cy);
+  const dy0 = Math.max(-rr, k.botY - cy), dy1 = Math.min(rr, k.topY - cy);
   for (let dx = dx0; dx <= dx1; dx++) for (let dy = dy0; dy <= dy1; dy++) {
     const d = Math.hypot(dx, dy);
     if (Math.abs(d - R) > tube + 0.7) continue;
@@ -260,7 +389,7 @@ function torusXY(k: Kit, cx: number, cy: number, cz: number, R: number, tube: nu
 function torusYZ(k: Kit, cx: number, cy: number, cz: number, R: number, tube: number, t: number, band: number): void {
   const dx0 = Math.max(-tube, k.x0 - cx), dx1 = Math.min(tube, k.x1 - cx);
   const dz0 = Math.max(-R - tube, k.z0 - cz), dz1 = Math.min(R + tube, k.z1 - cz);
-  const dy0 = Math.max(-R - tube, 0 - cy), dy1 = Math.min(R + tube, k.capY(H - 2) - cy);
+  const dy0 = Math.max(-R - tube, k.botY - cy), dy1 = Math.min(R + tube, k.topY - cy);
   for (let dz = dz0; dz <= dz1; dz++) for (let dy = dy0; dy <= dy1; dy++) {
     const d = Math.hypot(dz, dy);
     if (Math.abs(d - R) > tube + 0.7) continue;
@@ -303,7 +432,7 @@ function fin(k: Kit, x: number, z: number, y0: number, h: number, len: number, d
 /** 竖直齿轮（轴 = Z）。 */
 function gear(k: Kit, cx: number, cy: number, cz: number, R: number, teeth: number, t: number, band: number): void {
   const dx0 = Math.max(-R - teeth, k.x0 - cx), dx1 = Math.min(R + teeth, k.x1 - cx);
-  const dy0 = Math.max(-R - teeth, 0 - cy), dy1 = Math.min(R + teeth, k.capY(H - 2) - cy);
+  const dy0 = Math.max(-R - teeth, k.botY - cy), dy1 = Math.min(R + teeth, k.topY - cy);
   for (let dx = dx0; dx <= dx1; dx++) for (let dy = dy0; dy <= dy1; dy++) {
     const d = Math.hypot(dx, dy);
     const ang = Math.atan2(dy, dx);
@@ -322,7 +451,7 @@ function gear(k: Kit, cx: number, cy: number, cz: number, R: number, teeth: numb
 }
 /** 垂链（2×2 交替节）。 */
 function chain(k: Kit, x: number, z: number, y0: number, y1: number, t: number, glow: number): void {
-  for (let y = Math.max(1, y1); y <= k.capY(y0); y++) {
+  for (let y = Math.max(k.botY, y1); y <= k.capY(y0); y++) {
     const on = (y - y1) % 6;
     const dx = on < 3 ? 1 : -1;
     k.set(x, y, z, on === 0 ? glow : t, false);
@@ -436,6 +565,69 @@ function ringDeck(k: Kit, cx: number, cz: number, y: number, r0: number, r1: num
     const x1 = cx + Math.round(Math.cos(a) * r1), z1 = cz + Math.round(Math.sin(a) * r1);
     line3(k, x0, y - 1, z0, x1, y - 1, z1, edge, GLOWSTONE, 7);
     line3(k, x0, y - depth, z0, x1, y - 1, z1, edge);
+  }
+}
+
+/** 实心环形步道（可站立/可走）：甲板面 + 内外缘护栏立柱 + 顶部扶手环。 */
+function walkDeck(k: Kit, cx: number, cz: number, y: number, r0: number, r1: number, floorT: number, railT: number): void {
+  annulus(k, cx, cz, y, r0, r1, floorT, railT, 0, 0);
+  const posts = Math.max(16, Math.round(r1 * 1.6));
+  for (let i = 0; i < posts; i++) {
+    const a = i / posts * Math.PI * 2;
+    for (const rr of [r1, r0]) {
+      const px = cx + Math.round(Math.cos(a) * rr), pz = cz + Math.round(Math.sin(a) * rr);
+      k.set(px, k.capY(y + 1), pz, railT, false);
+      k.set(px, k.capY(y + 2), pz, railT, false);
+    }
+  }
+  annulus(k, cx, cz, y + 2, r0, r1, railT, railT, 0, 0);
+}
+
+/** 实体直连步道（2w+1 宽），两侧灯柱；A→B 可走可进。 */
+function walkway(k: Kit, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, w: number, floorT: number, railT: number, glow: number): void {
+  const steps = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0), Math.abs(y1 - y0), 1);
+  const nx = -(z1 - z0) / steps, nz = (x1 - x0) / steps;
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps;
+    const px = Math.round(x0 + (x1 - x0) * f), pz = Math.round(z0 + (z1 - z0) * f);
+    const py = Math.round(y0 + (y1 - y0) * f);
+    for (let o = -w; o <= w; o++) {
+      k.set(px + Math.round(nx * o), k.capY(py), pz + Math.round(nz * o), floorT, false);
+    }
+    if (i % 6 === 0) {
+      k.set(px + Math.round(nx * (w + 1)), k.capY(py + 1), pz + Math.round(nz * (w + 1)), glow, false);
+      k.set(px - Math.round(nx * (w + 1)), k.capY(py + 1), pz - Math.round(nz * (w + 1)), glow, false);
+    }
+  }
+}
+
+/** 单侧羽翼：肩点展开的羽状翼。mode: 1 上挑 / 0 平展 / -1 下掠；side: -1/1 镜像。 */
+function wingFan(k: Kit, bx: number, by: number, bz: number, side: number, mode: number, span: number, layer: number, t: number, edge: number, glow: number): void {
+  const feathers = 11;
+  for (let f = 0; f < feathers; f++) {
+    const tt = f / (feathers - 1);
+    const ang = mode > 0 ? 0.18 + tt * 0.82 : mode < 0 ? Math.PI - 0.18 - tt * 0.82 : 0.4 + tt * 0.5;
+    const len = Math.round(span * (0.55 + 0.45 * Math.sin(tt * Math.PI)));
+    for (let d = 0; d <= len; d++) {
+      const px = bx + side * Math.round(Math.cos(ang) * d);
+      const py = by + Math.round(Math.sin(ang) * d * (mode === 0 ? 0.8 : 1));
+      const pz = bz - layer * 5 - Math.round(d * 0.12);
+      if (!inside(k, px, pz)) continue;
+      k.set(px, k.capY(py), pz, d === len || d % 7 === 0 ? edge : t, false);
+      if (d % 3 === 0) k.set(px, k.capY(py + 1), pz, glow, false);
+    }
+  }
+}
+
+/** 可见航线：发光缆索 + 航标浮球，可被跟随。 */
+function routeLine(k: Kit, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, t: number, buoy: number): void {
+  cable(k, x0, y0, z0, x1, y1, z1, 2, t, buoy);
+  const steps = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0), 1);
+  for (let i = 0; i <= steps; i += 8) {
+    const f = i / steps;
+    const px = Math.round(x0 + (x1 - x0) * f), pz = Math.round(z0 + (z1 - z0) * f);
+    const py = Math.round(y0 + (y1 - y0) * f);
+    sphereSolid(k, px, py, pz, 2, buoy, t);
   }
 }
 
@@ -599,27 +791,29 @@ function mushroomCap(k: Kit, cx: number, cz: number, y: number, R: number, t: nu
 }
 
 /** 六棱晶柱：竖向棱面 + 透明柱体 + 紫晶尖端，不做横向条纹。 */
-function crystalColumn(k: Kit, cx: number, cz: number, y0: number, h: number, r0: number, r1: number, t: number, edge: number, glow: number): void {
+function crystalColumn(k: Kit, cx: number, cz: number, y0: number, h: number, r0: number, r1: number, t: number, edge: number, glow: number, leanX = 0, leanZ = 0): void {
   for (let dy = 0; dy <= h; dy++) {
     const f = dy / h;
     const rr = r0 + (r1 - r0) * f;
+    const ox = Math.round(leanX * f), oz = Math.round(leanZ * f);
     const y = k.capY(y0 + dy);
     const n = Math.max(10, Math.round(rr * 4));
     for (let a = 0; a < n; a++) {
       const ang = a / n * Math.PI * 2;
-      const px = cx + Math.round(Math.cos(ang) * rr), pz = cz + Math.round(Math.sin(ang) * rr);
+      const px = cx + ox + Math.round(Math.cos(ang) * rr), pz = cz + oz + Math.round(Math.sin(ang) * rr);
       if (!inside(k, px, pz)) continue;
       // 六个棱角更亮，其余是半透明晶面
       const facet = Math.round((ang + Math.PI) / (Math.PI * 2) * 6) % 6 === 0;
       k.set(px, y, pz, facet ? edge : (dy % 18 === 0 ? glow : t), false);
     }
     // 柱心光带
-    if (dy % 6 === 0) for (let d = 1; d < Math.round(rr); d += 2) k.set(cx, y, cz + d, glow, false);
+    if (dy % 6 === 0) for (let d = 1; d < Math.round(rr); d += 2) k.set(cx + ox, y, cz + oz + d, glow, false);
   }
   // 晶簇尖端
+  const tx = cx + leanX, tz = cz + leanZ;
   for (let dy = 0; dy <= Math.round(r1 * 2.2); dy++) {
     const rr = Math.max(0.6, r1 * (1 - dy / Math.round(r1 * 2.2)));
-    disc(k, cx, cz, k.capY(y0 + h + dy), rr, dy === Math.round(r1 * 2.2) ? GLOWSTONE : edge, edge, 0, 0);
+    disc(k, tx, tz, k.capY(y0 + h + dy), rr, dy === Math.round(r1 * 2.2) ? GLOWSTONE : edge, edge, 0, 0);
   }
 }
 
@@ -635,7 +829,9 @@ function aurelianCenterRaw(rx: number, rz: number): StructureCenter | null {
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 37 + z), 'aurelian');
 }
 export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
-  const k = kitOf(data, cx, cz, s);
+  stampFitted(data, cx, cz, s, 'aurelian', buildAurelian);
+}
+function buildAurelian(k: Kit, s: StructureCenter): void {
   const R0 = k.rnd;
   const cy = 300 + ((R0() * 70) | 0);
   const RR = 118 + ((R0() * 28) | 0);
@@ -643,6 +839,8 @@ export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: Stru
   torusXZ(k, s.x, cy, s.z, RR, 4.4, IRON_BLOCK, QUARTZ);
   torusXY(k, s.x, cy, s.z, Math.round(RR * 0.72), 3.0, QUARTZ, GLOWSTONE);
   torusYZ(k, s.x, cy, s.z, Math.round(RR * 0.58), 2.6, IRON_BLOCK, GOLD_BLOCK);
+  // 连续环上步道：环与 16 座城邦真连通，步道可站立可走
+  walkDeck(k, s.x, s.z, cy + 1, RR - 7, RR + 7, QUARTZ, GOLD_BLOCK);
   // 太阳晶核：三层壳 + 晶簇
   sphereShell(k, s.x, cy, s.z, 24, GLASS, GLOWSTONE, 11);
   for (let i = 0; i < 24; i++) {
@@ -654,11 +852,14 @@ export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: Stru
       k.set(px, k.capY(cy + (d % 4) - 2), pz, d > 10 ? GOLD_BLOCK : QUARTZ, false);
     }
   }
-  // 环上 16 座城邦：基座 + 塔 + 穹顶 + 天线
+  // 环上 16 座城邦：基座 + 径向入口连廊 + 塔 + 穹顶 + 天线
   for (let i = 0; i < 16; i++) {
     const a = i / 16 * Math.PI * 2 + 0.1;
     const px = s.x + Math.round(Math.cos(a) * RR), pz = s.z + Math.round(Math.sin(a) * RR);
-    disc(k, px, pz, cy + 5, 12, QUARTZ, GOLD_BLOCK, 0x77 + i, 0);
+    const nx = Math.round(Math.cos(a)), nz = Math.round(Math.sin(a));
+    disc(k, px, pz, cy + 5, 13, QUARTZ, GOLD_BLOCK, 0x77 + i, 0);
+    // 街道入口：环上步道径向连通到城邦平台，3 宽可走进去
+    walkway(k, s.x + nx * (RR - 7), cy + 2, s.z + nz * (RR - 7), px, cy + 6, pz, 1, QUARTZ, GOLD_BLOCK, GLOWSTONE);
     cylinder(k, px, pz, cy + 6, cy + 44 + (i % 3) * 8, 5, 4, QUARTZ, GLOWSTONE, GLOWSTONE, 7);
     dome(k, px, pz, cy + 45 + (i % 3) * 8, 8, GLASS, GOLD_BLOCK);
     for (let dy = 1; dy <= 18; dy++) k.set(px, k.capY(cy + 54 + (i % 3) * 8 + dy), pz, dy % 5 === 0 ? GLOWSTONE : IRON_BLOCK, false);
@@ -670,13 +871,14 @@ export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: Stru
     const pz = s.z + Math.round(Math.sin(a) * (RR + 6));
     fin(k, px, pz, cy - 10, 30 + (i % 4) * 6, 24, Math.cos(a), Math.sin(a), GLASS, GOLD_BLOCK);
   }
-  // 环外悬浮碎块
-  for (let i = 0; i < 72; i++) {
-    const a = R0() * Math.PI * 2, rr = RR + 18 + R0() * 54;
+  // 环外碎块：数量收敛，每块带垂挂短根，避免孤立漂浮
+  for (let i = 0; i < 26; i++) {
+    const a = R0() * Math.PI * 2, rr = RR + 18 + R0() * 40;
     const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
-    const py = cy - 40 + Math.round(R0() * 80);
-    const n = 1 + (R0() * 4 | 0);
+    const py = cy - 20 + Math.round(R0() * 50);
+    const n = 1 + (R0() * 3 | 0);
     for (let d = 0; d < n; d++) k.set(px + d, k.capY(py + (d & 1)), pz + (d >> 1), d === n - 1 ? GLOWSTONE : QUARTZ, false);
+    for (let d = 1; d <= 6; d++) k.set(px, k.capY(py - d), pz, d === 6 ? GLOWSTONE : QUARTZ, false);
   }
   // —— 精细化：把“圆环”做成可读的戴森环基础设施 ——
   // 64 根辐条：晶核 → 主环，带节点灯
@@ -697,14 +899,13 @@ export function stampAurelian(data: Uint16Array, cx: number, cz: number, s: Stru
     const a = i / 16 * Math.PI * 2 + 0.1;
     const px = s.x + Math.round(Math.cos(a) * RR), pz = s.z + Math.round(Math.sin(a) * RR);
     const nx = Math.round(Math.cos(a)), nz = Math.round(Math.sin(a));
-    // 立体街区：沿环切向展开 3 排小楼
+    // 立体街区：沿环切向展开 3 排小楼壳（带楼板与屋顶，不是孤立立柱）
     for (let row = -1; row <= 1; row++) for (let col = -8; col <= 8; col += 3) {
       const bx = px + Math.round(Math.cos(a + Math.PI / 2) * col + nx * row * 4);
       const bz = pz + Math.round(Math.sin(a + Math.PI / 2) * col + nz * row * 4);
       const bh = 8 + ((i * 7 + col + 20) % 18);
-      for (let dy = 0; dy <= bh; dy++) {
-        k.set(bx, k.capY(cy + 6 + dy), bz, dy === bh ? GOLD_BLOCK : (dy % 6 === 0 ? GLOWSTONE : QUARTZ), false);
-      }
+      boxShell(k, bx, bz, cy + 6, cy + 6 + bh, 2, 2, QUARTZ, GOLD_BLOCK, GLOWSTONE, 6);
+      disc(k, bx, bz, cy + 6, 2.4, QUARTZ, GOLD_BLOCK, 0, 0);
       k.set(bx, k.capY(cy + 7 + bh), bz, GLOWSTONE, false);
     }
     // 城邦穹顶 + 空港环
@@ -763,7 +964,9 @@ function voidchoirCenterRaw(rx: number, rz: number): StructureCenter | null {
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 41 + z), 'voidchoir');
 }
 export function stampVoidchoir(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
-  const k = kitOf(data, cx, cz, s);
+  stampFitted(data, cx, cz, s, 'voidchoir', buildVoidchoir);
+}
+function buildVoidchoir(k: Kit, s: StructureCenter): void {
   const R0 = k.rnd;
   const y0 = 360 + ((R0() * 70) | 0);
   const R = 78 + ((R0() * 14) | 0);
@@ -773,6 +976,10 @@ export function stampVoidchoir(data: Uint16Array, cx: number, cz: number, s: Str
   undersideCone(k, s.x, s.z, y0 - 2, R * 0.62, 26, OBSIDIAN, AMETHYST_BLOCK);
   // 中央倒悬大教堂（方壳）
   boxShell(k, s.x, s.z, y0 - 178, y0 - 8, 28, 24, OBSIDIAN, AMETHYST_BLOCK, GLOWSTONE, 12);
+  // 教堂内地板：壳内可站立，不是空悬的墙框
+  for (let dx = -27; dx <= 27; dx++) for (let dz = -23; dz <= 23; dz++) {
+    k.set(s.x + dx, k.capY(y0 - 178), s.z + dz, AMETHYST_BLOCK, false);
+  }
   // 十字耳堂：让俯影像一座教堂，而不是一根黑柱
   boxShell(k, s.x, s.z, y0 - 132, y0 - 88, 46, 16, OBSIDIAN, AMETHYST_BLOCK, GLOWSTONE, 10);
   for (const sx of [-1, 1]) {
@@ -806,11 +1013,19 @@ export function stampVoidchoir(data: Uint16Array, cx: number, cz: number, s: Str
     cylinder(k, px, pz, y0 - h, y0 - 6, 2.5, 6, OBSIDIAN, AMETHYST_BLOCK, GLOWSTONE, 9);
     sphereShell(k, px, y0 - h - 2, pz, 5, AMETHYST_BLOCK, GLOWSTONE, 2);
   }
-  // 中央钟室 + 垂链
+  // 中央钟室 + 拱券框 + 垂链
   sphereShell(k, s.x, y0 - 196, s.z, 18, OBSIDIAN, AMETHYST_BLOCK, 6);
   torusXZ(k, s.x, y0 - 214, s.z, 20, 2, GLOWSTONE, AMETHYST_BLOCK);
+  // 拱券钟室：四柱 + 两道正交拱环托住钟室，钟不是裸球飘着
+  for (const [ax, az] of [[-18, -14], [18, -14], [-18, 14], [18, 14]]) {
+    for (let y = y0 - 178; y <= y0 - 150; y++) k.set(s.x + ax, k.capY(y), s.z + az, AMETHYST_BLOCK, false);
+  }
+  torusXY(k, s.x, y0 - 176, s.z, 20, 1.6, AMETHYST_BLOCK, GLOWSTONE);
+  torusYZ(k, s.x, y0 - 176, s.z, 20, 1.6, AMETHYST_BLOCK, GLOWSTONE);
+  // 垂链：顶端锚到云环底面，纵向连续不中断
   for (const [dx, dz] of [[-18, -18], [18, -18], [-18, 18], [18, 18]]) {
-    chain(k, s.x + dx, s.z + dz, y0 - 30, y0 - 176, IRON_BLOCK, AMETHYST_BLOCK);
+    k.set(s.x + dx, k.capY(y0 - 3), s.z + dz, AMETHYST_BLOCK, false);
+    chain(k, s.x + dx, s.z + dz, y0 - 4, y0 - 176, IRON_BLOCK, AMETHYST_BLOCK);
   }
   // 教堂正门（朝 +z）与玫瑰窗
   for (let dx = -10; dx <= 10; dx++) for (let dy = 0; dy <= 26; dy++) {
@@ -821,12 +1036,13 @@ export function stampVoidchoir(data: Uint16Array, cx: number, cz: number, s: Str
     const aa = a / 12 * Math.PI * 2;
     k.set(s.x + Math.round(Math.cos(aa) * 8), k.capY(y0 - 40 + Math.round(Math.sin(aa) * 8)), s.z + 25, AMETHYST_BLOCK, false);
   }
-  // 悬浮黑曜碎块
-  for (let i = 0; i < 36; i++) {
-    const a = R0() * Math.PI * 2, rr = R + 10 + R0() * 50;
+  // 悬浮黑曜碎块：收敛数量并带短根，避免孤立漂浮
+  for (let i = 0; i < 20; i++) {
+    const a = R0() * Math.PI * 2, rr = R + 10 + R0() * 44;
     const px = s.x + Math.round(Math.cos(a) * rr), pz = s.z + Math.round(Math.sin(a) * rr);
-    const py = y0 - 160 + Math.round(R0() * 150);
+    const py = y0 - 150 + Math.round(R0() * 130);
     for (let d = 0; d < 3; d++) k.set(px + d, k.capY(py), pz + ((d * 7) % 3), d === 2 ? AMETHYST_BLOCK : OBSIDIAN, false);
+    for (let d = 1; d <= 5; d++) k.set(px, k.capY(py - d), pz, d === 5 ? AMETHYST_BLOCK : OBSIDIAN, false);
   }
   // —— 精细化：哥特结构 + 悬挂城市 ——
   // 四角倒悬钟塔：方形塔身 + 尖顶 + 钟
@@ -911,7 +1127,9 @@ function myceliaCenterRaw(rx: number, rz: number): StructureCenter | null {
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 43 + z), 'mycelia');
 }
 export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
-  const k = kitOf(data, cx, cz, s);
+  stampFitted(data, cx, cz, s, 'mycelia', buildMycelia);
+}
+function buildMycelia(k: Kit, s: StructureCenter): void {
   const R0 = k.rnd;
   const baseY = 180 + ((R0() * 24) | 0);
   const centerH = 190 + ((R0() * 50) | 0);
@@ -947,8 +1165,11 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
     for (let r = 5; r < R - 4; r += 4) {
       annulus(k, px, pz, y - 3 - (r % 5), r, r + 1.2, GLOWSTONE, SANDSTONE, 0xbb + ci + r, 0.18);
     }
-    // 菌柄
+    // 盖内底板：内圈填实，菌盖不镂空
+    disc(k, px, pz, y - 1, Math.round(R * 0.55), SANDSTONE, GLOWSTONE, 0, 0);
+    // 菌柄（壳 + 内芯，不是空心笼）
     cylinder(k, px, pz, y - Math.round(R * 2.2), y - 2, 6, 10, WOOL_WHITE, SANDSTONE, GLOWSTONE, 8);
+    for (let sy = y - Math.round(R * 2.2); sy <= y - 2; sy++) k.set(px, k.capY(sy), pz, WOOL_WHITE, false);
     // 盖上小村
     for (let h = 0; h < 14; h++) {
       const a = h / 14 * Math.PI * 2 + ci;
@@ -959,18 +1180,13 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
       k.set(hx, k.capY(y + 9), hz, CHERRY_LEAVES, false);
     }
   });
-  // 菌丝桥
-  for (let i = 0; i < 4; i++) {
-    const a = i / 4 * Math.PI * 2;
-    const x1 = s.x + Math.round(Math.cos(a) * 46), z1 = s.z + Math.round(Math.sin(a) * 46);
-    const x2 = s.x + Math.round(Math.cos(a + 2.1) * 46), z2 = s.z + Math.round(Math.sin(a + 2.1) * 46);
-    const steps = 24;
-    for (let t = 0; t <= steps; t++) {
-      const px = Math.round(x1 + (x2 - x1) * t / steps);
-      const pz = Math.round(z1 + (z2 - z1) * t / steps);
-      const y = baseY + 96 + Math.round(Math.sin(t / steps * Math.PI) * 20);
-      k.set(px, k.capY(y), pz, t % 4 === 0 ? GLOWSTONE : WOOL_WHITE, false);
-    }
+  // 菌丝桥：中央菌柄 → 四颗卫星菌盖菌柄，端点搭接在菌柄上
+  for (const ci of [1, 2, 3, 4]) {
+    const [ox, oz, capY] = caps[ci];
+    const tx = s.x + ox, tz = s.z + oz, ty = capY - 2;
+    const ang = Math.atan2(oz, ox);
+    const x1 = s.x + Math.round(Math.cos(ang) * 16), z1 = s.z + Math.round(Math.sin(ang) * 16);
+    walkway(k, x1, baseY + centerH - 6, z1, tx, ty, tz, 1, WOOL_WHITE, SANDSTONE, GLOWSTONE);
   }
   // 悬挂孢子灯
   for (let i = 0; i < 48; i++) {
@@ -1033,20 +1249,6 @@ export function stampMycelia(data: Uint16Array, cx: number, cz: number, s: Struc
       line3(k, px, y - 1, pz, px, y - 7, pz, SANDSTONE, GLOWSTONE, 3);
     }
   }
-  // 菌丝桥：加栏杆、灯柱、垂须
-  for (let i = 0; i < 4; i++) {
-    const a = i / 4 * Math.PI * 2;
-    const x1 = s.x + Math.round(Math.cos(a) * 46), z1 = s.z + Math.round(Math.sin(a) * 46);
-    const x2 = s.x + Math.round(Math.cos(a + 2.1) * 46), z2 = s.z + Math.round(Math.sin(a + 2.1) * 46);
-    for (let t = 0; t <= 24; t++) {
-      const px = Math.round(x1 + (x2 - x1) * t / 24), pz = Math.round(z1 + (z2 - z1) * t / 24);
-      const y = baseY + 96 + Math.round(Math.sin(t / 24 * Math.PI) * 20);
-      if (t % 4 === 0) {
-        for (let dy = 1; dy <= 4; dy++) k.set(px, k.capY(y + dy), pz, dy === 4 ? GLOWSTONE : WOOL_WHITE, false);
-      }
-      for (let d = 1; d <= 5; d += 2) k.set(px, k.capY(y - d), pz, WOOL_WHITE, false);
-    }
-  }
   // 云海：菌丝王朝扎根在云层里
   cloudBank(k, s.x, s.z, baseY - 72, 150, 0xc06, 4, 0.42);
 }
@@ -1061,20 +1263,24 @@ function prismCenterRaw(rx: number, rz: number): StructureCenter | null {
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 47 + z), 'prism');
 }
 export function stampPrism(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
-  const k = kitOf(data, cx, cz, s);
+  stampFitted(data, cx, cz, s, 'prism', buildPrism);
+}
+function buildPrism(k: Kit, s: StructureCenter): void {
   const R0 = k.rnd;
   const baseY = 210 + ((R0() * 30) | 0);
   const R = 72 + ((R0() * 18) | 0);
   annulus(k, s.x, s.z, baseY, R - 10, R, ICE, AMETHYST_BLOCK, 0xc1, 0.25);
   undersideCone(k, s.x, s.z, baseY - 1, R - 8, 30, ICE, AMETHYST_BLOCK);
-  // 12 根六棱晶柱（竖向棱面，无横向条纹）
+  // 12 根六棱晶柱（竖向棱面，轻微外倾的生长方向）
   for (let i = 0; i < 12; i++) {
     const a = i / 12 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(a) * 46), pz = s.z + Math.round(Math.sin(a) * 46);
     const h = 90 + ((R0() * 110) | 0);
     const r = 6 + (i % 3) * 1.5;
-    crystalColumn(k, px, pz, baseY, h, r, r * 0.72, ICE, AMETHYST_BLOCK, GLOWSTONE);
-    sphereShell(k, px, baseY + h + 4, pz, 4, AMETHYST_BLOCK, GLOWSTONE, 1);
+    const lean = Math.round(h * 0.06);
+    const lx = Math.round(Math.cos(a) * lean), lz = Math.round(Math.sin(a) * lean);
+    crystalColumn(k, px, pz, baseY, h, r, r * 0.72, ICE, AMETHYST_BLOCK, GLOWSTONE, lx, lz);
+    sphereShell(k, px + lx, baseY + h + 4, pz + lz, 4, AMETHYST_BLOCK, GLOWSTONE, 1);
   }
   // 中央档案立方：石英框架 + 玻璃窗 + 金色楼层线
   const cy = baseY + 108;
@@ -1108,6 +1314,8 @@ export function stampPrism(data: Uint16Array, cx: number, cz: number, s: Structu
       if (Math.abs(dx) === 20 || Math.abs(dz) === 20) k.set(s.x + dx, k.capY(fy), s.z + dz, fy === cy + 18 ? GLOWSTONE : QUARTZ, false);
     }
   }
+  // 档案立方分层楼板：层内可站立
+  for (const fy of [cy - 18, cy, cy + 18]) disc(k, s.x, s.z, fy, 20, QUARTZ, GOLD_BLOCK, 0, 0);
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
     for (let dy = -26; dy <= 26; dy++) k.set(s.x + sx * 23, k.capY(cy + dy), s.z + sz * 23, dy % 8 === 0 ? GLOWSTONE : GOLD_BLOCK, false);
   }
@@ -1158,7 +1366,9 @@ function titanCenterRaw(rx: number, rz: number): StructureCenter | null {
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 53 + z), 'titan');
 }
 export function stampTitan(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
-  const k = kitOf(data, cx, cz, s);
+  stampFitted(data, cx, cz, s, 'titan', buildTitan);
+}
+function buildTitan(k: Kit, s: StructureCenter): void {
   const R0 = k.rnd;
   const y0 = 270 + ((R0() * 40) | 0);
   const R = 100 + ((R0() * 14) | 0);
@@ -1170,9 +1380,11 @@ export function stampTitan(data: Uint16Array, cx: number, cz: number, s: Structu
   torusXZ(k, s.x, y0 + 18, s.z, 30, 3, COPPER_BLOCK, GLOWSTONE);
   torusXZ(k, s.x, y0 + 82, s.z, 28, 3, IRON_BLOCK, GLOWSTONE);
   dome(k, s.x, s.z, y0 + 120, 24, IRON_BLOCK, GLOWSTONE);
-  // 两侧巨齿轮
+  // 两侧巨齿轮 + 传动轴（齿轮不是孤立挂着）
   gear(k, s.x - 62, y0 + 52, s.z, 38, 16, IRON_BLOCK, COPPER_BLOCK);
   gear(k, s.x + 62, y0 + 38, s.z, 30, 12, COPPER_BLOCK, IRON_BLOCK);
+  line3(k, s.x - 62, y0 + 52, s.z, s.x - 26, y0 + 52, s.z, IRON_BLOCK, GLOWSTONE, 5);
+  line3(k, s.x + 62, y0 + 38, s.z, s.x + 26, y0 + 38, s.z, IRON_BLOCK, GLOWSTONE, 5);
   // 六座烟囱
   for (const [ox, oz] of [[-58, -44], [58, -44], [-58, 44], [58, 44], [0, -58], [0, 58]]) {
     const px = s.x + ox, pz = s.z + oz;
@@ -1203,11 +1415,15 @@ export function stampTitan(data: Uint16Array, cx: number, cz: number, s: Structu
     for (let dy = 0; dy < 3; dy++) k.set(px, k.capY(y0 + 1 + dy), pz, GLOWSTONE, false);
   }
   // —— 精细化：工业甲板 / 侧引擎 / 管道 / 吊车 / 冷却塔 ——
-  // 甲板网格 + 外缘栏杆 + 警示灯
-  for (let g = -R; g <= R; g += 9) {
-    line3(k, s.x + g, y0 + 1, s.z - R + 18, s.x + g, y0 + 1, s.z + R - 18, DEEPSLATE_BRICKS, GLOWSTONE, 8);
-    line3(k, s.x - R + 18, y0 + 1, s.z + g, s.x + R - 18, y0 + 1, s.z + g, DEEPSLATE_BRICKS, GLOWSTONE, 8);
+  // 实心主甲板（可走）+ 底肋 + 外缘栏杆 + 警示灯
+  annulus(k, s.x, s.z, y0 + 1, R - 18, R - 2, DEEPSLATE_BRICKS, IRON_BLOCK, 0, 0);
+  for (let g = -R; g <= R; g += 12) {
+    line3(k, s.x + g, y0, s.z - R + 18, s.x + g, y0, s.z + R - 18, IRON_BLOCK, GLOWSTONE, 8);
+    line3(k, s.x - R + 18, y0, s.z + g, s.x + R - 18, y0, s.z + g, IRON_BLOCK, GLOWSTONE, 8);
   }
+  // 发动机两层环形维护甲板：齿轮 / 活塞旁可站立检修
+  ringDeck(k, s.x, s.z, y0 + 40, 30, 40, IRON_BLOCK, COPPER_BLOCK, 24, 4);
+  ringDeck(k, s.x, s.z, y0 + 82, 28, 36, IRON_BLOCK, COPPER_BLOCK, 24, 4);
   for (let a = 0; a < 96; a++) {
     const ang = a / 96 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(ang) * (R - 2)), pz = s.z + Math.round(Math.sin(ang) * (R - 2));
@@ -1324,7 +1540,9 @@ function jovianCenterRaw(rx: number, rz: number): StructureCenter | null {
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 59 + z), 'jovian');
 }
 export function stampJovian(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
-  const k = kitOf(data, cx, cz, s);
+  stampFitted(data, cx, cz, s, 'jovian', buildJovian);
+}
+function buildJovian(k: Kit, s: StructureCenter): void {
   const R0 = k.rnd;
   const baseY = 230 + ((R0() * 40) | 0);
   const R1 = 92 + ((R0() * 12) | 0);
@@ -1332,6 +1550,18 @@ export function stampJovian(data: Uint16Array, cx: number, cz: number, s: Struct
   annulus(k, s.x, s.z, baseY, R1 - 46, R1, WOOL_WHITE, QUARTZ, 0xe1, 0.38);
   annulus(k, s.x, s.z, baseY + 18, R1 - 34, R1 - 14, GLASS, WOOL_WHITE, 0xe2, 0.34);
   annulus(k, s.x, s.z, baseY + 36, R1 - 56, R1 - 32, WOOL_WHITE, ICE, 0xe3, 0.32);
+  // 中上两层补成可读环形步道，三层竖向分层不塌成一片
+  ringDeck(k, s.x, s.z, baseY + 18, R1 - 34, R1 - 14, QUARTZ, GOLD_BLOCK, 32, 4);
+  ringDeck(k, s.x, s.z, baseY + 36, R1 - 56, R1 - 32, QUARTZ, GOLD_BLOCK, 28, 4);
+  // 层间斜梯：下环 → 中环 → 上环，径向连通
+  for (let i = 0; i < 3; i++) {
+    const a = i / 3 * Math.PI * 2 + 0.4;
+    const x0 = s.x + Math.round(Math.cos(a) * (R1 - 20)), z0 = s.z + Math.round(Math.sin(a) * (R1 - 20));
+    const x1 = s.x + Math.round(Math.cos(a) * (R1 - 24)), z1 = s.z + Math.round(Math.sin(a) * (R1 - 24));
+    const x2 = s.x + Math.round(Math.cos(a) * (R1 - 44)), z2 = s.z + Math.round(Math.sin(a) * (R1 - 44));
+    walkway(k, x0, baseY + 1, z0, x1, baseY + 18, z1, 1, QUARTZ, GOLD_BLOCK, GLOWSTONE);
+    walkway(k, x1, baseY + 18, z1, x2, baseY + 36, z2, 1, QUARTZ, GOLD_BLOCK, GLOWSTONE);
+  }
   // 云环边缘的垂云
   for (let i = 0; i < 80; i++) {
     const a = i / 80 * Math.PI * 2;
@@ -1362,15 +1592,16 @@ export function stampJovian(data: Uint16Array, cx: number, cz: number, s: Struct
     for (let dy = 0; dy <= 12; dy++) k.set(px, k.capY(py + dy), pz, dy === 12 ? GOLD_BLOCK : QUARTZ, false);
     k.set(px, k.capY(py + 13), pz, GLOWSTONE, false);
   }
-  // 天梯主缆
-  for (let y = py + 4; y < H - 8; y++) {
+  // 天梯塔：3 宽十字截面，竖向连续；三层环处设平台，不贴天花板被裁平
+  for (let y = py + 4; y < k.topY - 8; y++) {
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-      if (dx !== 0 && dz !== 0) continue;
-      k.set(s.x + dx, k.capY(y), s.z + dz, y % 18 === 0 ? GLOWSTONE : IRON_BLOCK, false);
+      if (Math.abs(dx) === 1 && Math.abs(dz) === 1) continue;
+      k.set(s.x + dx, k.capY(y), s.z + dz, y % 18 === 0 ? GLOWSTONE : QUARTZ, false);
     }
   }
+  for (const ly of [baseY, baseY + 18, baseY + 36, py]) disc(k, s.x, s.z, ly, 5, QUARTZ, GOLD_BLOCK, 0, 0);
   // 天梯环
-  for (let y = py + 40; y < H - 20; y += 60) torusXZ(k, s.x, y, s.z, 8, 1.2, QUARTZ, GLOWSTONE);
+  for (let y = py + 40; y < k.topY - 18; y += 60) torusXZ(k, s.x, y, s.z, 8, 1.2, QUARTZ, GLOWSTONE);
   // 云海碎岛
   for (let i = 0; i < 30; i++) {
     const a = R0() * Math.PI * 2, rr = R1 + 10 + R0() * 50;
@@ -1491,7 +1722,9 @@ function seraphCenterRaw(rx: number, rz: number): StructureCenter | null {
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 61 + z), 'seraph');
 }
 export function stampSeraph(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
-  const k = kitOf(data, cx, cz, s);
+  stampFitted(data, cx, cz, s, 'seraph', buildSeraph);
+}
+function buildSeraph(k: Kit, s: StructureCenter): void {
   const R0 = k.rnd;
   const y0 = 264 + ((R0() * 30) | 0);
   const R = 74 + ((R0() * 10) | 0);
@@ -1503,22 +1736,12 @@ export function stampSeraph(data: Uint16Array, cx: number, cz: number, s: Struct
   for (let i = 0; i < 5; i++) disc(k, s.x, s.z, y0 + 2 + i, R - 16 - i * 3, QUARTZ, GOLD_BLOCK, 0xf3 + i, 0);
   // 主巨像（200 格，正面朝 +z）
   colossusStatue(k, s.x, s.z, y0 + 6, 200, DEEPSLATE_BRICKS, GOLD_BLOCK, GLOWSTONE);
-  // 六翼：三层羽翼从肩后展开，翼展约 230 格，形成可读的天使剪影
-  const wingY = y0 + 150;
+  // 六翼：上挑 / 平展 / 下掠三对羽状翼，左右镜像对称，翼展与展开角可读
+  const wingRootY = y0 + 140;
   for (const sx of [-1, 1]) {
-    for (let layer = 0; layer < 3; layer++) {
-      const span = 112 + layer * 22;
-      for (let i = 0; i < span; i++) {
-        const t = i / span;
-        const px = s.x + sx * (30 + i);
-        const py = wingY + layer * 10 + Math.round(72 * Math.sin(t * Math.PI));
-        const pz = s.z - 14 - layer * 6 - Math.round(10 * Math.sin(t * Math.PI));
-        const edge = i > span - 6 || i % 14 === 0;
-        k.set(px, k.capY(py), pz, edge ? GOLD_BLOCK : DEEPSLATE_BRICKS, false);
-        if (i % 2 === 0) k.set(px, k.capY(py - 2), pz, DEEPSLATE_BRICKS, false);
-        if (i % 5 === 0) k.set(px, k.capY(py + 1), pz, GOLD_BLOCK, false);
-      }
-    }
+    wingFan(k, s.x + sx * 14, wingRootY, s.z - 12, sx, 1, 78, 0, DEEPSLATE_BRICKS, GOLD_BLOCK, GLOWSTONE);
+    wingFan(k, s.x + sx * 14, wingRootY - 6, s.z - 16, sx, 0, 96, 1, DEEPSLATE_BRICKS, GOLD_BLOCK, GLOWSTONE);
+    wingFan(k, s.x + sx * 14, wingRootY - 14, s.z - 20, sx, -1, 66, 2, DEEPSLATE_BRICKS, GOLD_BLOCK, GLOWSTONE);
   }
   // 头后金色日轮：36 格半径的发光圆环
   for (let a = 0; a < 360; a += 2) {
@@ -1566,7 +1789,9 @@ function cloudreefCenterRaw(rx: number, rz: number): StructureCenter | null {
   return civSpot(x, z, ((r * 1e9) | 0) ^ (x * 67 + z), 'cloudreef', 112);
 }
 export function stampCloudReef(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
-  const k = kitOf(data, cx, cz, s);
+  stampFitted(data, cx, cz, s, 'cloudreef', buildCloudReef);
+}
+function buildCloudReef(k: Kit, s: StructureCenter): void {
   const R0 = k.rnd;
   const y0 = 260 + ((R0() * 50) | 0);
   const R = 56 + ((R0() * 30) | 0);
@@ -1649,6 +1874,17 @@ export function stampCloudReef(data: Uint16Array, cx: number, cz: number, s: Str
     }
     for (let dx = -4; dx <= 4; dx++) k.set(px + dx, k.capY(py - 6), pz, dx % 4 === 0 ? GLOWSTONE : IRON_BLOCK, false);
     cable(k, px, py - 6, pz, s.x + Math.round(Math.cos(a) * (R - 8)), y0 + 2, s.z + Math.round(Math.sin(a) * (R - 8)), 8, IRON_BLOCK, GLOWSTONE);
+  }
+  // 可见航线：主灯塔 → 七座小灯塔 → 五艘飞艇，发光缆索 + 航标浮球，可被跟随
+  for (let i = 0; i < 7; i++) {
+    const a = i / 7 * Math.PI * 2;
+    const px = s.x + Math.round(Math.cos(a) * R * 0.7), pz = s.z + Math.round(Math.sin(a) * R * 0.7);
+    routeLine(k, lx, y0 + 40, lz, px, y0 + 14, pz, QUARTZ, GLOWSTONE);
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2 + 0.4;
+    const px = s.x + Math.round(Math.cos(a) * (R + 4)), pz = s.z + Math.round(Math.sin(a) * (R + 4));
+    routeLine(k, lx, y0 + 50, lz, px, y0 + 34 + i * 10, pz, QUARTZ, GLOWSTONE);
   }
   // 云海
   cloudBank(k, s.x, s.z, y0 - 62, R + 54, 0x1a, 4, 0.44);

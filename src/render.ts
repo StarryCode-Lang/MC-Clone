@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three/webgpu';
 import type { Node } from 'three/webgpu';
-import { dot, float, max, mix, normalize, positionLocal, pow, uniform, vec3 } from 'three/tsl';
+import { dot, float, hash, max, mix, normalize, positionLocal, pow, screenUV, uniform, vec3 } from 'three/tsl';
 import { FANTASY_WORLD, RD, SEED, applySettings, effRes, effectivePixelRatio, fovBase, params, settings, _registerRenderer } from './config';
 import { fbm } from './noise';
 import { atlasTex } from './atlas';
@@ -68,14 +68,16 @@ interface WebGPURendererInternalsLike {
 const rendererInternals = renderer as unknown as WebGPURendererInternalsLike;
 const canvasTarget = rendererInternals.getCanvasTarget();
 canvasTarget.addEventListener('resize', () => {
-  const utils = rendererInternals.backend?.textureUtils;
-  if (!utils) return;
-  utils.destroyTexture(canvasTarget.depthTexture);
-  if (canvasTarget.depthTexture.image) {
+  const utils = rendererInternals.backend?.textureUtils as Partial<WebGPUTextureUtilsLike> | undefined;
+  // WebGL2 回退后端的 textureUtils 是 WebGLTextureUtils：没有 destroyTexture / getDepthBuffer，
+  // 深度附件由原生上下文管理，不需要也不允许在这里重建（旧代码因此抛
+  // "utils.getDepthBuffer is not a function"）。逐项探测能力，缺哪个跳哪个。
+  if (typeof utils?.destroyTexture === 'function') utils.destroyTexture(canvasTarget.depthTexture);
+  if (canvasTarget.depthTexture?.image) {
     canvasTarget.depthTexture.image.width = 0;
     canvasTarget.depthTexture.image.height = 0;
   }
-  utils.getDepthBuffer(renderer.depth, renderer.stencil);
+  if (typeof utils?.getDepthBuffer === 'function') utils.getDepthBuffer(renderer.depth, renderer.stencil);
 });
 if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = visualQuality >= 1 ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
@@ -100,6 +102,10 @@ export const SUNSET_HOR = new THREE.Color(0xff8c3a), SUNSET_TOP = new THREE.Colo
 // 初始雾按人眼大气透视距离取（晴天的最终值由 weather.ts 统一驱动）：
 // near 抬到 1.65×RD、far 到 2.85×RD —— 中景不再从 1.15×RD 就开始蒙灰，远处才淡出。
 scene.fog = new THREE.Fog(DAY_HOR.clone(), RD * 16 * 1.65, RD * 16 * 2.85);
+/** 远景雾色相对地平线天空压暗/轻微去饱和（大气透视），避免远山剪影被雾糊成天空色而丢失层次。 */
+export function applyFogAtmosphereTint(c: THREE.Color): THREE.Color {
+  return c.multiplyScalar(0.92).lerp(new THREE.Color(0x8a939c), 0.07);
+}
 export const camera = new THREE.PerspectiveCamera(fovBase, innerWidth / innerHeight, 0.1, 1700);
 camera.rotation.order = 'YXZ'; // 欧拉序初始化一次即可（每帧重置会白付 setter 的 change 回调）
 scene.add(camera);
@@ -158,7 +164,9 @@ export function ensurePostProcessing(): void {
       import('three/addons/tsl/display/SMAANode.js'),
       quality >= 1 ? import('three/addons/tsl/display/GTAONode.js') : Promise.resolve(null),
       quality >= 1 ? import('three/addons/tsl/display/BloomNode.js') : Promise.resolve(null),
-      quality === 2 ? import('three/addons/tsl/display/SSRNode.js') : Promise.resolve(null),
+      // SSRNode 使用本地复刻补丁版（src/tsl/SSRNode.patched.js）：仅修正步长计数的 int/float 混型，
+      // 其余逻辑与 three 0.185.1 addon 保持一致；辅助依赖仍由 addon 提供。
+      quality === 2 ? import('./tsl/SSRNode.patched.js') : Promise.resolve(null),
     ]);
     const RenderPipeline = (THREE as unknown as { RenderPipeline: new (renderer: unknown) => RenderPipelineLike }).RenderPipeline;
     const pp = new RenderPipeline(renderer);
@@ -170,25 +178,32 @@ export function ensurePostProcessing(): void {
     const depth = scenePass.getTextureNode('depth');
     // 单独渲染视空间法线靶，避免 MRT 与 ShadowMaterial 的 WebGPU pipeline 输出布局冲突。
     const normalPass = quality === 2 ? tsl.pass(scene, camera, { samples: 0 }) : null;
+    let normalMaterial: THREE.MeshNormalMaterial | null = null;
     if (normalPass) {
-      const normalMaterial = new THREE.MeshNormalMaterial();
+      normalMaterial = new THREE.MeshNormalMaterial();
       normalPass.overrideMaterial = normalMaterial;
-      disposers.push(() => normalMaterial.dispose());
     }
     const normal = normalPass?.getTextureNode() || null;
+    // 各后处理节点引用：管线重建/卸载时需要逐个释放自有 RT 与材质。
+    let ssrNode: { dispose?: () => void } | null = null;
+    let aoNode: { dispose?: () => void } | null = null;
+    let bloomNode: { dispose?: () => void } | null = null;
     // 电影档：屏幕空间反射是当前 WebGPU/WebGL2 管线可落地的近似光追，不冒充硬件光追。
     if (quality === 2 && ssrMod) {
       const ssr = ssrMod.ssr(color, depth, normal as unknown as Parameters<typeof ssrMod.ssr>[2], {
         camera, reflectNonMetals: true, binaryRefine: true,
-        roughnessNode: tsl.float(0.52), metalnessNode: tsl.float(0.12),
+        roughnessNode: tsl.float(0.55), metalnessNode: tsl.float(0.15),
       });
       ssr.resolutionScale = 0.5;
       ssr.maxDistance.value = 48;
       ssr.thickness.value = 0.5;
       ssr.quality.value = 0.35;
-      ssr.intensity.value = 0.45;
+      ssr.intensity.value = 0.3;
+      // 屏幕边缘采样回退到黑场，不把天空/背景环境反射带进主体（非随机路径 miss 本身写 0）。
+      ssr.screenEdgeFadeBlack = true;
       const reflection = ssr.getTextureNode();
-      color = color.add(tsl.vec4(reflection.rgb.mul(0.22), 0));
+      color = color.add(tsl.vec4(reflection.rgb.mul(0.16), 0));
+      ssrNode = ssr;
     }
     // GTAO 从深度重建法线，无需额外 MRT；均衡档半分辨率 8 采样，电影档 16 采样。
     if (quality >= 1 && gtaoMod) {
@@ -201,12 +216,36 @@ export function ensurePostProcessing(): void {
       ao.distanceExponent.value = 1.2;
       const occlusion = tsl.mix(tsl.float(1), ao, quality === 2 ? 0.62 : 0.42);
       color = color.mul(tsl.vec4(tsl.vec3(occlusion), 1));
+      aoNode = ao;
     }
     if (quality >= 1 && bloomMod) {
-      const bloom = bloomMod.bloom(color, quality === 2 ? 0.2 : 0.12, 0.35, quality === 2 ? 0.95 : 1.05);
+      const bloom = bloomMod.bloom(color, quality === 2 ? 0.16 : 0.12, 0.35, quality === 2 ? 0.95 : 1.05);
       color = color.add(bloom);
+      bloomNode = bloom;
     }
-    pp.outputNode = smaaEnabled ? smaaMod.smaa(color) : color;
+    let smaaNode: unknown = null;
+    if (smaaEnabled) smaaNode = smaaMod.smaa(color);
+    pp.outputNode = smaaNode ?? color;
+
+    // —— 资源释放注册 ——
+    // three r185 的 RenderPipeline.dispose() 只释放自身 quad 材质（src/renderers/common/
+    // RenderPipeline.js:168），节点图里的 PassNode、SSR/GTAO/Bloom/SMAA 自有 RenderTarget 与
+    // NodeMaterial 不会随 JS GC 回收；旧管线重建后这些 GPU 纹理滞留（基线实测 10 次切档纹理 +210）。
+    // 这里逐个登记显式释放，管线重建/卸载时由 disposePipeline 统一执行。
+    disposers.push(() => scenePass.dispose?.());
+    if (normalPass) disposers.push(() => normalPass.dispose?.());
+    if (normalMaterial) disposers.push(() => normalMaterial.dispose());
+    if (ssrNode) disposers.push(() => ssrNode.dispose?.());
+    if (aoNode) disposers.push(() => aoNode.dispose?.());
+    if (bloomNode) disposers.push(() => bloomNode.dispose?.());
+    if (smaaNode) {
+      const sm = smaaNode as Record<string, { dispose?: () => void } | undefined>;
+      disposers.push(() => {
+        for (const k of ['_renderTargetEdges', '_renderTargetWeights', '_renderTargetBlend']) sm[k]?.dispose?.();
+        for (const k of ['_materialEdges', '_materialWeights', '_materialBlend']) sm[k]?.dispose?.();
+        for (const k of ['_areaTexture', '_searchTexture']) sm[k]?.dispose?.();
+      });
+    }
     // 异步导入期间用户可能已切档：旧代管线立即回收，绝不覆盖新代。
     if (generation !== pipelineGeneration) { disposePipeline(pp, disposers); return; }
     const previous = postProcessing.pp;
@@ -278,7 +317,9 @@ export let skyWeights: Float32Array;
   const d = max(dot(normalize(positionLocal), uSunDir), 0);
   const glow = pow(d, 24).mul(0.55).mul(uGlowAmt);
   const glowColor = vec3(1.0, 0.86, 0.62); // 暖金（日落时主循环已把天空调暖，辉光取中间色）
-  skyMat.colorNode = mix(uSkyHor, uSkyTop, wY).add(glowColor.mul(glow));
+  // LDR 8-bit 输出下平滑竖直渐变容易出色带（banding）；按片元屏幕 UV 取 hash 做 ±1/255 抖动去色带。
+  const dither = hash(screenUV.x.mul(12.9898).add(screenUV.y.mul(78.233))).sub(0.5).mul(float(2.0 / 255));
+  skyMat.colorNode = mix(uSkyHor, uSkyTop, wY).add(glowColor.mul(glow)).add(dither);
   const sky = new THREE.Mesh(skyGeo, skyMat);
   sky.renderOrder = -10; sky.frustumCulled = false;
   scene.add(sky);
@@ -374,7 +415,7 @@ sun.renderOrder = -9; scene.add(sun);
 // R42 画质：太阳光晕（additive 大面片，日落时主循环加强）——+1 draw call，无后处理成本
 export const sunGlow = new THREE.Mesh(
   new THREE.PlaneGeometry(150, 150),
-  new THREE.MeshBasicMaterial({ color: 0xffdf9e, fog: false, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }),
+  new THREE.MeshBasicMaterial({ color: 0xffdf9e, fog: false, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }),
 );
 sunGlow.renderOrder = -9; scene.add(sunGlow);
 export const moon = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ color: 0xdde6ff, fog: false, transparent: true, opacity: 0.95 }));

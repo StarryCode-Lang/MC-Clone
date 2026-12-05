@@ -387,7 +387,7 @@ setWorldGenContext(1337, false);
     const land = { cx: reef.x >> 4, cz: reef.z >> 4, data: genChunkData(reef.x >> 4, reef.z >> 4) } as never as { cx: number; cz: number; data: Uint16Array; ext?: Map<number, number> };
     void land; void rx0; void rz0;
   }
-  check(WORLDGEN_VERSION === 40, 'WORLDGEN_VERSION 40（R97 八文明巨构升级使缓存命名空间整体失效——预期语义）');
+  check(typeof WORLDGEN_VERSION === 'number' && WORLDGEN_VERSION >= 40, '版本 ≥ R97 波次下限 40（不写死等值）');
 }
 
 /* ===== 10b. 混凝土固化（fluid 纯函数端点，桩 world 空邻域） ===== */

@@ -161,4 +161,20 @@ node tools/perf_probe.mjs --w 2560 --h 1440 --rd 16 --ms 6000 --q "&playing=1" -
 | `/fill` 2048 格 批量 / 逐格 | 8.5 ms / 9229.7 ms | — | 校验和逐位相同 |
 
 **判据**：本表 0 条「未做」。若以后新增缺口，必须同时新增编号、终态与证据，不允许留空。
-</content>
+
+---
+
+## 七、跨执行体在途挂账（2026-12-05，非终态判决）
+
+下列事项由并行执行体 / 后续阶段收口，**不属于上文四种终态的已判决欠账**；在各自收口前不写收益结论、不回填 fps 数字。证据骨架见 `test/artifacts/acceptance-matrix.md`。
+
+| 挂账 | 事项 | 当前状态 | 收口归属 |
+| --- | --- | --- | --- |
+| **O1** | 八文明步行连通性 | **F1 已收口**：17 段 = 5 通 / 1 候选缺陷（mycelia m2）/ 4 未闭环（经离线 A* 定性：3 不可达 + 1 可达）/ 7 设计不连；原「8 不通」结论作废。遗留项见 O6/O7；逐段证据 `acceptance-matrix.md` §I | F1 |
+| **O2** | 动画根因 | **F2 已收口**：四条根因假设（dt=0 / 提前 continue / AI 位移 / 模块实例不一致）全部证伪，归因为上一轮取证脚本按类型重找个体导致句柄错位；游戏内表现正常，未改玩法。遗留悬空列对账见 O8 | F2 |
+| **O3** | E 24 格性能矩阵 + ≥20 分钟长途探索 | 待 E 独占窗口（24 格：4 世界 × 2 模式 × 3 画质；长途只报趋势与最差 1 分钟）；骨架与口径 `test/artifacts/perf-matrix/PERF-MATRIX.md`；矩阵挂账 `acceptance-matrix.md` §K | E |
+| **O4** | G phase2 浏览器段 | 4 分片 autotest 104 例 + 8 个深层审计 + 四存档槽旧档导入-保存-重启；本轮按裁决未启动，待指令；清单 `acceptance-matrix.md` §J | G |
+| **O5** | 四类世界方块总量口径缺口 | natural/fantasy/nether/end 总量无现成 Node 脚本；未新造口径，先定脚本口径再统计 | Phase2 评审 |
+| **O6** | jovian j2 物理回放 | A* 规划可达（83 格/长 84.8/2 跳/最大上升 1），待真实物理步闭环；回放走通则确认连通，卡点再按坐标定位；挂账 `acceptance-matrix.md` L3 | F1 / G |
+| **O7** | 三段 A* 不可达缺口是否重修 | aurelian a1（54 格）/ a2（46 格）/ jovian j3（32 格）；方案与粗估方块（320–430 / 275–370 / 120–160）见 `CIV-REPAIR-OPTIONS.md`；是否重修待用户/主控决策，落定会连带 parity/bbox/PNG/webm/普查/E fantasy 格重跑；挂账 `acceptance-matrix.md` L4 | 决策项 |
+| **O8** | 悬空列 9 站 25 块坐标对账 | 8 块运行时复现、5 块附近有地形、12 块高空空带未复现；疑与未提交 `worldgen.ts` 改动导致的坐标/层位漂移有关，待 worldgen 对账；本轮未改结构生成逻辑；证据 `structures-audit/natural-trail/floating-evidence.json` | Phase2 评审 |

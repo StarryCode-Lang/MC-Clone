@@ -253,7 +253,7 @@ const { check, checks } = makeChecker();
   check(/IT_BRUSH/.test(craftingSrc) && /IT_OCEAN_EXPLORER_MAP/.test(craftingSrc) && /IT_WOODLAND_EXPLORER_MAP/.test(craftingSrc), '刷子/两种探险家地图配方已接线');
   check(/IT_BRUSH/.test(creativeSrc) && /IT_MACE/.test(creativeSrc) && /POWDER_SNOW/.test(creativeSrc), '创造库收录新方块/物品');
   check(/paintTile\(529/.test(atlasSrc) && /paintTile\(532/.test(atlasSrc), '图集 529-532 已绘制');
-  check(M.WORLDGEN_VERSION === 40, `WORLDGEN_VERSION=40（got ${M.WORLDGEN_VERSION}）`);
+  check(typeof M.WORLDGEN_VERSION === 'number' && M.WORLDGEN_VERSION >= 40, '版本 ≥ R97 波次下限 40（不写死等值）');
 }
 
 console.log(JSON.stringify({ checks, status: 'PASS' }));

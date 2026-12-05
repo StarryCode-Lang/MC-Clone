@@ -168,7 +168,7 @@ export { B, BT, canHarvest, blockLoot, registerSign, setSignText, signTextAt, si
   check(!B.w15SupportOk(() => B.AIR, 5, 44, 5, B.dripstonePointId(0, 3)), '石锥悬空 → 支撑不成立');
 
   /* —— 8. 版本 —— */
-  check(A0.WORLDGEN_VERSION === 40, `WORLDGEN_VERSION 40（got ${A0.WORLDGEN_VERSION}）`);
+  check(typeof A0.WORLDGEN_VERSION === 'number' && A0.WORLDGEN_VERSION >= 40, '版本 ≥ R97 波次下限 40（不写死等值）');
 }
 
 /* ==================== Bundle B：生长运行时（桩 world） ==================== */

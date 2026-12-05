@@ -9,7 +9,7 @@ import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreati
 import { columnTops, getBlock, chunks, ckey, isChunkDataLoaded } from './world';
 import { WATER } from './blocks';
 import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
-import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, GPU_TIMER, JUPITER_HOR, JUPITER_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, setSmaa, smaaEnabled, smooth01, stars, sun, sunDir, sunGlow, uGlowAmt, uSkyHor, uSkyTop, uSunDir } from './render';
+import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, GPU_TIMER, JUPITER_HOR, JUPITER_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, setSmaa, smaaEnabled, smooth01, stars, sun, sunDir, sunGlow, uGlowAmt, uSkyHor, uSkyTop, uSunDir, applyFogAtmosphereTint } from './render';
 import { initWasm } from './wasm/wasm';
 import { visualQuality } from './lighting_quality';
 import { initStream } from './stream';
@@ -136,6 +136,10 @@ let _frameAvgMs = 16.7; // 滚动平均帧时长（EMA，供自适应流送预�
 /* R42 帧分段计时（?profile=1 或 AUTOTEST 开启；默认零开销直调）：
  * 每 30 帧把各段平均毫秒 dump 到 window.__frameProfile，供审计工件记录帧预算构成。 */
 const PROFILING = params.get('profile') === '1' || AUTOTEST;
+/* 性能探针只读观测开关（?probe=1）：仅 perf 探针在没有指针锁定/触屏的环境下，
+ * 让主循环按「游玩中」推进物理/交互/生物/天气/流送——探针本身只注入输入并观测，
+ * 不另起物理循环。缺省（无此参数）时本标记恒为 false，玩法与性能行为零变化。 */
+const probeDrive = params.get('probe') === '1';
 const profAcc: Record<string, number> = {};
 /** 当前帧在主循环内消耗的 CPU 毫秒（供性能探针区分「CPU 瓶颈」与「GPU 瓶颈」） */
 let frameCpuMs = 0;
@@ -182,11 +186,11 @@ function animate() {
   // 帧时间守门：先按上一帧的真实间隔评估，再决定本帧内部渲染分辨率（输出尺寸不变）
   // playing 标记：只有真正在玩（锁定指针 / 触屏游戏 / 性能探针的 ?playing=1）时才做质量自适应，
   // 菜单与首次铺块阶段的尖峰不进判定——否则一进场就把视距砸到下限。
-  (globalThis as unknown as Record<string, unknown>).__mcPlaying = locked || touchPlaying || params.get('playing') === '1';
+  (globalThis as unknown as Record<string, unknown>).__mcPlaying = locked || touchPlaying || params.get('playing') === '1' || probeDrive;
   drsFrame(dt * 1000);
 
   // fixed-step physics
-  const simulationActive = locked || AUTOTEST || touchPlaying;
+  const simulationActive = locked || AUTOTEST || touchPlaying || probeDrive;
   prof('physics', () => {
     acc += dt;
     if (simulationActive) {
@@ -315,7 +319,7 @@ function animate() {
     sceneFog.color.setHex(0x1d4f9c); sceneFog.near = 2; sceneFog.far = 28;
   } else {
     waterOverlayEl?.style && (waterOverlayEl.style.display = 'none');
-    sceneFog.color.copy(_horC); sceneFog.near = wCur.fogN; sceneFog.far = wCur.fogF;
+    sceneFog.color.copy(_horC); applyFogAtmosphereTint(sceneFog.color); sceneFog.near = wCur.fogN; sceneFog.far = wCur.fogF;
   }
   // 两态 LPF：值变化才发 setTargetAtTime（每帧发会让 WebAudio 时间线事件表无谓增长）
   if (sndLPF && AC && sndLpfUnderwater !== player.headInWater) {
@@ -327,7 +331,7 @@ function animate() {
   });
 
   prof('interaction', () => {
-    if (locked || AUTOTEST || touchPlaying) updateInteraction(dt);
+    if (locked || AUTOTEST || touchPlaying || probeDrive) updateInteraction(dt);
   });
 
   // held item swing

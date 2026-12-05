@@ -57,13 +57,15 @@ const PAGE = `(async () => {
     // 槽名 = slots store 里非 mc2: 前缀的键（当前世界的旧版单条大记录）
     const ks = await keys();
     const legacyKeys = ks.filter(k => !String(k).startsWith('mc2:'));
-    const slotName = legacyKeys[0] || 'natural-v1';
+    const slotName = legacyKeys[0] || (location.search.includes('world=fantasy') ? 'default' : 'natural-v1');
     out.slotName = slotName;
 
-    /* —— 1. 造一份旧版单条大记录 —— */
+    /* —— 1. 造一份旧版单条大记录（worldStyle 用当前页真实风格，否则会被家族校验正确拒绝）—— */
+    const curStyle = String(s.buildSave().worldStyle || '');
+    out.style = curStyle;
     await delAll('mc2:');
     const legacy = {
-      ver: 4, seed: 4242, worldStyle: 'natural-v1', savedAt: 1700000000000,
+      ver: 4, seed: 4242, worldStyle: curStyle, savedAt: 1700000000000,
       player: { x: 1, y: 2, z: 3, yaw: 0.25, pitch: -0.5, health: 17, hunger: 12, saturation: 4, exhaustion: 1, air: 9, xp: 5 },
       inv: [[12, 3], 0, 0, 0, 0, 0, 0, 0, [134, 1]], armor: [[168, 1, 55], 0, 0, 0],
       sel: 3, creative: false, difficulty: 2, dayTime: 4321, weather: 'rain',
@@ -77,6 +79,39 @@ const PAGE = `(async () => {
     note('旧版单条大记录可读', legacyLoaded && legacyLoaded.seed === 4242 && !!legacyLoaded.edits['7,9'],
       legacyLoaded ? ('seed=' + legacyLoaded.seed + ' edits=' + Object.keys(legacyLoaded.edits).join('|')) : 'null');
     note('旧版存档校验通过', !!legacyLoaded && legacyLoaded.player.health === 17 && legacyLoaded.inv[0][0] === 12);
+
+    /* —— 2b. 版本漂移：同家族旧版本必须接纳，跨家族/未来版本必须拒绝 ——
+     * WORLDGEN_VERSION 升到 41 后，旧档里写着 fantasy-v40。若仍按精确匹配判断，
+     * 旧档会在"继续游戏"里直接消失（等于旧档不可用）。这里锁死该契约。 */
+    const builtStyle = curStyle;
+    const mStyle = /^(.*)-v(\\d+)$/.exec(builtStyle);
+    if (!mStyle) {
+      note('版本漂移用例前置：当前风格可解析', false, builtStyle);
+    } else {
+      const family = mStyle[1], verNow = Number(mStyle[2]);
+      if (verNow <= 1) {
+        note('同家族旧版本用例不适用（该世界风格版本固定）', true, builtStyle);
+      } else {
+        const olderStyle = family + '-v' + (verNow - 1);
+        await putRec(slotName, { ...legacy, worldStyle: olderStyle });
+        await delAll('mc2:');
+        note('同家族旧版本被 hasSave 接纳', (await s.hasSave()) === true, olderStyle);
+        const skewLoaded = await s.loadGame();
+        note('同家族旧版本可正常读档', !!skewLoaded && skewLoaded.seed === 4242, skewLoaded ? ('seed=' + skewLoaded.seed) : 'null');
+      }
+
+      const otherFamily = family === 'nether' ? 'end' : 'nether';
+      await putRec(slotName, { ...legacy, worldStyle: otherFamily + '-v' + verNow });
+      await delAll('mc2:');
+      note('跨家族存档被拒绝', (await s.hasSave()) === false, otherFamily + '-v' + verNow);
+
+      await putRec(slotName, { ...legacy, worldStyle: family + '-v' + (verNow + 1) });
+      await delAll('mc2:');
+      note('未来版本存档被拒绝', (await s.hasSave()) === false, family + '-v' + (verNow + 1));
+
+      await putRec(slotName, legacy);
+      await delAll('mc2:');
+    }
 
     /* —— 3. 存档 → 自动迁移为分段格式 —— */
     s.markGameStarted();
@@ -135,35 +170,47 @@ const PAGE = `(async () => {
 })()`;
 
 let failures = 0;
-await withBrowser({
-  root,
-  port,
-  debug,
-  profile: path.join(root, 'node_modules', '.tmp', 'save-compat-' + Date.now()),
-  profilePrefix: 'save-compat-',
-  extraChromeArgs: ['--window-size=1024,768'],
-  untilTimeout: 150000,
-  untilInterval: 250,
-}, async (ctx) => {
-  const { send, evaluate } = ctx;
-  await send('Runtime.enable');
-  await send('Page.enable');
-  await send('Page.navigate', { url: `${ctx.base}/index.html?fresh=1&pool=0` });
-  await ctx.until(async () => {
-    try { return await evaluate('!!globalThis.__mcSaveStats'); } catch { return false; }
-  }, 60000, 200);
-  const res = await evaluate(PAGE);
-  if (!res || res.error) {
-    console.error('COMPAT PROBE ERROR:', res && res.error);
-    failures++;
-  } else {
-    console.log('slot = ' + res.slotName);
-    for (const st of res.steps) {
-      if (!st.ok) failures++;
-      console.log((st.ok ? 'PASS ' : 'FAIL ') + st.name + (st.detail ? ' — ' + st.detail : ''));
+/* 两趟：自然页（natural-v1，版本固定）与奇观页（fantasy-vNN，会随 WORLDGEN_VERSION 变）。
+ * 版本漂移契约必须在奇观页验证，因为只有它的风格串带生成版本号。 */
+const PASSES = [
+  { label: 'natural', query: '&fresh=1&pool=0' },
+  { label: 'fantasy', query: '&world=fantasy&fresh=1&pool=0' },
+];
+for (const pass of PASSES) {
+  const dbg = debug + (pass.label === 'fantasy' ? 1 : 0);
+  const claim2 = pass === PASSES[0] ? claim : await claimPort(8795, root);
+  await withBrowser({
+    root,
+    port: claim2.port,
+    debug: dbg,
+    profile: path.join(root, 'node_modules', '.tmp', 'save-compat-' + pass.label + '-' + Date.now()),
+    profilePrefix: 'save-compat-' + pass.label + '-',
+    extraChromeArgs: ['--window-size=1024,768'],
+    untilTimeout: 150000,
+    untilInterval: 250,
+  }, async (ctx) => {
+    const { send, evaluate } = ctx;
+    await send('Runtime.enable');
+    await send('Page.enable');
+    await send('Page.navigate', { url: `${ctx.base}/index.html?${pass.query}` });
+    await ctx.until(async () => {
+      try { return await evaluate('!!globalThis.__mcSaveStats'); } catch { return false; }
+    }, 60000, 200);
+    const res = await evaluate(PAGE);
+    console.log('--- ' + pass.label + ' ---');
+    if (!res || res.error) {
+      console.error('COMPAT PROBE ERROR:', res && res.error);
+      failures++;
+    } else {
+      console.log('slot = ' + res.slotName + ' style = ' + (res.style || '(未测)'));
+      for (const st of res.steps) {
+        if (!st.ok) failures++;
+        console.log((st.ok ? 'PASS ' : 'FAIL ') + st.name + (st.detail ? ' — ' + st.detail : ''));
+      }
     }
-  }
-});
+  });
+  if (pass !== PASSES[0]) releasePort(claim2);
+}
 
 releasePort(claim);
 console.log(failures ? ('SAVE COMPAT FAILED: ' + failures + ' 项') : 'SAVE COMPAT ALL PASS');

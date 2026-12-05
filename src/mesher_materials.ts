@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
-import { attribute, cameraPosition, cameraViewMatrix, clamp, float, fract, mix, max, min, normalFlat, normalize, positionLocal, positionWorld, pow, sin, cos, smoothstep, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
+import { attribute, cameraPosition, cameraViewMatrix, clamp, float, floor, fract, mix, max, min, normalFlat, normalize, positionLocal, positionWorld, pow, sin, cos, smoothstep, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
 import { atlasTex } from './atlas';
 import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
 import { uSunDir } from './render';
@@ -51,11 +51,28 @@ function realisticLighting(uvMap: ReturnType<typeof terrainUV>, isWater: boolean
   let n = normalFlat;
   // 均衡档优先守帧：方向光/高光仍生效，但跳过 4 次图集高度采样；电影档才开屏幕导数凹凸。
   if (!isWater && visualQuality === 2) {
-    const tx = float(1.0 / ATLAS_COLS), ty = float(1.0 / ATLAS_ROWS);
-    const hL = texture(atlasTex, uvMap.sub(vec2(tx, 0))).rgb.dot(vec3(0.299, 0.587, 0.114));
-    const hR = texture(atlasTex, uvMap.add(vec2(tx, 0))).rgb.dot(vec3(0.299, 0.587, 0.114));
-    const hD = texture(atlasTex, uvMap.sub(vec2(0, ty))).rgb.dot(vec3(0.299, 0.587, 0.114));
-    const hU = texture(atlasTex, uvMap.add(vec2(0, ty))).rgb.dot(vec3(0.299, 0.587, 0.114));
+    // —— 凹凸高度采样（tile 内归一化，禁止跨 tile 取样）——
+    // 旧实现按整格图集偏移 (1/COLS, 1/ROWS) 采左右/上下邻居高度；在 tile 边缘，偏移后的 UV 落到
+    // 相邻 tile 的纹理上（跨图块串味），表现为块面边缘脏边/接缝。这里先把图集 UV 还原成
+    // 「tile 索引 + tile 内归一化坐标」，在 tile 内做小偏移并 clamp 回 [0,1]，再折回图集 UV。
+    const colAtlas = uvMap.x.mul(ATLAS_COLS);
+    const rowAtlas = uvMap.y.mul(ATLAS_ROWS);
+    const tileCol = floor(colAtlas);
+    const tileRow = floor(rowAtlas);
+    const lu = fract(colAtlas);
+    const lv = fract(rowAtlas);
+    const d = float(0.08); // 偏移量（tile 内分数），clamp 后不会越出当前 tile
+    const luL = clamp(lu.sub(d), 0.0, 1.0);
+    const luR = clamp(lu.add(d), 0.0, 1.0);
+    const lvD = clamp(lv.sub(d), 0.0, 1.0);
+    const lvU = clamp(lv.add(d), 0.0, 1.0);
+    // TSL 复合节点类型在 @types/three 下推断过严；运行时按 vec2 图集 UV 取值。
+    const tileUV = (lcx: unknown, lcy: unknown) =>
+      vec2(tileCol.add(lcx as never), tileRow.add(lcy as never)).div(vec2(ATLAS_COLS, ATLAS_ROWS));
+    const hL = texture(atlasTex, tileUV(luL, lv) as never).rgb.dot(vec3(0.299, 0.587, 0.114));
+    const hR = texture(atlasTex, tileUV(luR, lv) as never).rgb.dot(vec3(0.299, 0.587, 0.114));
+    const hD = texture(atlasTex, tileUV(lu, lvD) as never).rgb.dot(vec3(0.299, 0.587, 0.114));
+    const hU = texture(atlasTex, tileUV(lu, lvU) as never).rgb.dot(vec3(0.299, 0.587, 0.114));
     const dx = positionWorld.dFdx(), dy = positionWorld.dFdy();
     const dhx = hR.sub(hL), dhy = hU.sub(hD);
     // 将高度梯度投到屏幕切线；强度受控，避免像素贴图变成噪点。
@@ -66,8 +83,9 @@ function realisticLighting(uvMap: ReturnType<typeof terrainUV>, isWater: boolean
   const v = cameraPosition.sub(positionWorld).normalize().transformDirection(cameraViewMatrix);
   const noL = max(n.dot(l), 0.0);
   const dayGate = smoothstep(-0.08, 0.18, uSunDir.y);
-  // three r185 的 ShadowNode 与自定义 TSL 材质直接组合会生成错误节点类型；
-  // 电影档改用 GTAO 接触阴影 + 方向光高光，不在材质图里手插 ShadowNode。
+  // 方向性阴影（shadow map）可行性：本机 WebGPU 复现见 test/artifacts/materials-render/shadow/report.json——
+  // 内置 shadowMap、NodeMaterial 参与内置阴影、手插 tsl.shadow(light) 三用例均未抛异常/无 shader 编译错误；
+  // 本轮仍维持 GTAO 接触阴影近似，未在材质图里接入 ShadowNode（投影像素正确性尚未做亮度级测量）。
   const visibility = float(1.0);
   const directSky = sky.mul(float(0.12).add(noL.mul(1.38))).mul(visibility);
   const realistic = min(

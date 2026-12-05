@@ -151,6 +151,14 @@ export interface Mob {
   hostile: boolean;
   group: THREE.Group;
   head?: THREE.Group;
+  arms?: THREE.Group[];      // 人形手臂枢轴（攻击挥臂 / 行走摆臂；由模型池注入）
+  wings?: THREE.Group[];      // 飞行体翅膀枢轴（扇翅动画）
+  tail?: THREE.Group;         // 水生/长尾生物尾部枢轴（摆尾划鳍）
+  atkAnimT?: number;         // 攻击挥臂动画剩余秒数（>0 时播放下劈挥臂）
+  runGait?: boolean;          // 本帧为奔跑步态（步频/摆幅高于行走；速度阈值见姿态段）
+  probeHold?: boolean;        // R3 取证冻结（探针专用，缺省关闭）：AI 链后还原探针设定的 moving/flee
+  probeMoving?: boolean;      // 取证冻结目标 moving
+  probeFlee?: number;         // 取证冻结目标 flee
   dying?: number;
   deathDir?: number;
   magT?: number;
@@ -323,6 +331,43 @@ export interface Mob {
   barterN?: number;            // 猪灵易物滚动计数（hash2 熵源）
 }
 export const mobs: Mob[] = [];
+/* 步态/挥臂动画常量（R3 姿态修复；纯数值，与 mobrules 口径一致） */
+const MOB_WALK_FREQ = 4.5;      // 行走步频（rad/s 相位推进系数）
+const MOB_RUN_FREQ = 6.2;       // 奔跑步频（×1.38）
+const MOB_RUN_SPEED = 2.2;      // 跑/走速度阈值（格/s）：常规步行 ≤1.9，逃跑/冲撞 ≥3.4
+const MOB_WALK_SWING = 0.55;    // 行走腿摆幅（rad）
+const MOB_RUN_SWING = 0.78;     // 奔跑腿摆幅（rad）
+const ATK_ANIM_SECONDS = 0.32;  // 攻击挥臂单次时长（s）
+const ATK_ARM_LIFT = 1.9;       // 攻击挥臂抬臂幅度（rad）
+
+/* —— R3 动画取证诊断面（临时调试开关；enabled=false 时每帧仅一次布尔判定，零业务影响）——
+ * 浏览器探针置 globalThis.__mcAnimDiag.enabled=true 后逐帧记录 dt 序列 / 帧号 / 分支命中；
+ * 开关缺省关闭，业务路径不依赖它。 */
+interface AnimDiagState {
+  enabled: boolean;
+  frames: number;
+  dtSeq: number[];
+  dtZero: number;
+  branchHits: Record<string, number>;
+  lastDt: number;
+  mobClock: number;
+  mobCount: number;
+}
+function animDiag(): AnimDiagState {
+  const g = globalThis as Record<string, unknown>;
+  let d = g.__mcAnimDiag as AnimDiagState | undefined;
+  if (!d) {
+    d = { enabled: false, frames: 0, dtSeq: [], dtZero: 0, branchHits: {}, lastDt: 0, mobClock: 0, mobCount: 0 };
+    g.__mcAnimDiag = d;
+  }
+  return d;
+}
+function diagBranch(m: Mob, key: string): void {
+  const d = animDiag();
+  if (!d.enabled) return; // 开关缺省关闭：关闭路径不写 mob 字段、不计数
+  (m as unknown as Record<string, unknown>).__diagBranch = key;
+  d.branchHits[key] = (d.branchHits[key] ?? 0) + 1;
+}
 let mobSpawnT = 2;
 let netherSpawnAttempt = 0; // R48-D1274 下界生成尝试序号（hash2 确定性决策的熵源，无 Math.random）
 let breedTick = 0;
@@ -787,7 +832,7 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
       || type === 'illusioner' || type === 'giant' || type === 'skeleton_horseman'
       || type === 'ravager' || type === 'zombie_villager' // 第18波：劫掠兽 / 僵尸村民
       || type === 'piglin_brute', // R83：猪灵蛮兵敌对（猪灵中立——以物易物交互见 interaction；边界记录） // 第10波：六种未实现敌对生物补全 + 骷髅骑士（巨人官方无 AI，但属敌对） // R52：末影人走敌对 AI（官方为「注视触发」中立——简化为主动敌对，边界） // R53：潜影贝敌对（官方 lying-in-wait 主动射击玩家近似） // R77：恶魂敌对（官方 /w/Ghast 主动攻击）
-    group: model.group, head: model.head, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, carryMesh: model.carryMesh,
+    group: model.group, head: model.head, arms: model.arms, wings: model.wings, tail: model.tail, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, carryMesh: model.carryMesh,
     horseArmorMesh: model.horseArmorMesh, horseArmorMat: model.horseArmorMat, carpetMesh: model.carpetMesh, carpetMat: model.carpetMat,
     wolfArmorMesh: model.wolfArmorMesh, wolfArmorMat: model.wolfArmorMat, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {
@@ -1855,6 +1900,15 @@ function endermanIdle(m: Mob, dt: number): void {
 }
 export function updateMobs(dt: number) {
   mobFrameN++;
+  const D = animDiag();
+  if (D.enabled) {
+    D.frames++;
+    D.lastDt = dt;
+    D.mobClock = mobClock;
+    D.mobCount = mobs.length;
+    if (dt === 0) D.dtZero++;
+    if (D.dtSeq.length < 600) D.dtSeq.push(+dt.toFixed(5));
+  }
   liveMobSet.clear(); // 第0波：O(1) 成员判定（主循环内 mobs.includes 是 O(n²)）；集合模块级复用，零逐帧分配
   for (const o of mobs) liveMobSet.add(o);
   const mobSet = liveMobSet;
@@ -1869,8 +1923,10 @@ export function updateMobs(dt: number) {
   const sneakJump = (keys.ShiftLeft === true || keys.ShiftRight === true || touchMove.sneak === true) && keys.Space === true;
   for (let i = mobs.length - 1; i >= 0; i--) {
     const m = mobs[i];
+    diagBranch(m, 'ai');
     // 死亡动画：侧倒 + 变红 + 沉入，结束后烟雾消散
     if (m.dying !== undefined) {
+      diagBranch(m, 'dying');
       m.dying -= dt;
       const k = 1 - Math.max(0, m.dying) / 1.2;
       m.group.rotation.z = k * 1.5 * (m.deathDir || 1);
@@ -1950,6 +2006,7 @@ export function updateMobs(dt: number) {
      * 玩家进入 10 格：落雷（视觉/伤害复用全局闪电钩子）、陷阱马消失、生成 4 名骷髅骑士
      * （skeleton_horseman 复合体；一半戴铁盔——官方附魔弓/铁盔口径的近似）。 */
     if (m.trap && m.dying === undefined) {
+      diagBranch(m, 'trap');
       const td = Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z);
       // 复合体总量门：陷阱马移除后需一次容纳 4 名骑士，避免绕过 NATURAL_MOB_CAP（否则保留陷阱马待下次触发）。
       if (!dead && skeletonTrapTriggers(td) && mobs.length - 1 + SKELETON_TRAP.horsemen <= NATURAL_MOB_CAP) {
@@ -1973,6 +2030,7 @@ export function updateMobs(dt: number) {
     }
     // 被骑乘（D38/D39）：玩家输入驱动载具，跳过常规 AI
     if (m.ridden) {
+      diagBranch(m, 'ridden');
       const f2 = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
       const st2 = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
       const len2 = Math.min(1, Math.hypot(f2, st2));
@@ -2035,6 +2093,7 @@ export function updateMobs(dt: number) {
     /* 鹦鹉停肩（官方 /w/Parrot）：跳过常规 AI / 物理 / 碰撞，位置直接取玩家肩点。
      * 离肩条件：玩家受伤 / 潜行跳跃 / 玩家死亡（dead）。离肩后交回常规 AI（下一拍起受重力落地）。 */
     if (m.perched) {
+      diagBranch(m, 'perched');
       if (m.type !== 'parrot') { m.perched = false; m.perchSide = undefined; }
       else if (playerHurt || sneakJump || dead) {
         dropPerch(m);
@@ -2059,8 +2118,8 @@ export function updateMobs(dt: number) {
       // 此前 80 格直接销毁（比官方更激进且无随机段）。BOSS 与结构实体豁免。
       // R80：命名牌命名的生物免 despawn（官方 Named mobs do not despawn）。
       if (!m.ridden && !m.tame && !m.leashed && !m.name && m.type !== 'villager' && m.type !== 'dragon' && m.type !== 'wither' && m.type !== 'armor_stand' && m.type !== 'boat') {
-        if (d2p > 128 * 128) { disposeMob(m); mobs.splice(i, 1); continue; }
-        if (d2p > 32 * 32 && Math.random() < dt / 13) { disposeMob(m); mobs.splice(i, 1); continue; }
+        if (d2p > 128 * 128) { diagBranch(m, 'despawn'); disposeMob(m); mobs.splice(i, 1); continue; }
+        if (d2p > 32 * 32 && Math.random() < dt / 13) { diagBranch(m, 'despawn'); disposeMob(m); mobs.splice(i, 1); continue; }
       }
     m.timer -= dt;
     m.hurtT = Math.max(0, m.hurtT - dt);
@@ -2078,7 +2137,7 @@ export function updateMobs(dt: number) {
     if (m.weakT !== undefined && m.weakT > 0) m.weakT = Math.max(0, m.weakT - dt);
     if (m.cureT !== undefined) {
       m.cureT -= dt;
-      if (m.cureT <= 0) { completeCure(m); continue; }
+      if (m.cureT <= 0) { diagBranch(m, 'cure'); completeCure(m); continue; }
     }
     // 繁殖计时：求爱期 / 冷却 / 幼崽成长（官方 20 分钟，喂食可加速 10%）
     if (m.loveT !== undefined && m.loveT > 0) m.loveT = Math.max(0, m.loveT - dt);
@@ -2098,6 +2157,7 @@ export function updateMobs(dt: number) {
           mobs.splice(i, 1);
           continue;
         }
+        diagBranch(m, 'babygrow');
         m.baby = false; m.growT = undefined;
         m.parent = undefined; // R58 成年后不再跟随父母
         m.group.scale.setScalar(1);
@@ -3326,6 +3386,12 @@ export function updateMobs(dt: number) {
       if (m.aiState === 'idle') { m.moving = false; m.timer = 1.5 + Math.random() * 2.5; }
       else { m.moving = true; m.yaw = Math.random() * Math.PI * 2; m.timer = 1 + Math.random() * 2.5; }
     }
+    // R3 取证冻结（探针专用，缺省关闭）：AI 状态机跑完后还原探针设定的 moving/flee，物理与姿态段按探针状态计算；
+    // 正常游戏流程 probeHold 恒 undefined，此分支为 no-op。
+    if (m.probeHold) {
+      if (m.probeMoving !== undefined) m.moving = m.probeMoving;
+      if (m.probeFlee !== undefined) m.flee = m.probeFlee;
+    }
     let grounded = false;
     // 水中判定（脚部格）：被动生物上浮、敌对生物下沉（官方近似：动物漂浮，僵尸/骷髅在水底行走）
     const inWaterMob = mobWaterAt(m.pos.x, m.pos.y + 0.1, m.pos.z); // R48 nether 无水语义：下界恒 false
@@ -3485,7 +3551,15 @@ export function updateMobs(dt: number) {
         if (m.detourT <= 0) { m.detourT = undefined; m.detourYaw = undefined; }
         else m.yaw = m.detourYaw ?? m.yaw; // 绕行期间保持绕行朝向（不被追击朝向覆盖）
       }
-      m.phase += dt * sp * 4.5;
+      // 跑/走分态（R3 步态修复）：常规步行 sp ∈ [1.0,1.9]，逃跑/冲撞 sp ≥ 3.4；
+      // 阈值取 2.2（两段之间），高于阈值按奔跑步态：步频 ×1.38、摆幅 0.78；否则行走 4.5 rad/s、摆幅 0.55。
+      const runGait = sp >= MOB_RUN_SPEED;
+      m.runGait = runGait;
+      m.phase += dt * sp * (runGait ? MOB_RUN_FREQ : MOB_WALK_FREQ);
+    } else {
+      m.runGait = false;
+      // 悬停/待机仍缓慢推进相位：翅膀悬停扇翅、尾部待机轻摆；腿/臂摆幅由 gaitAmp=0 归零，不受影响
+      m.phase += dt * 1.2;
     }
     if (m.type === 'villager' && m.head) m.head.rotation.x = Math.sin(m.phase * 0.5) * 0.08;
     if (m.type === 'sheep' && m.head) { // R58 低头吃草动画（SheepEatGrass 视觉；每帧覆写，空闲回正）
@@ -3504,10 +3578,39 @@ export function updateMobs(dt: number) {
       if (!mobBlockedAt(m, m.pos.x, nz2)) m.pos.z = nz2;
       m.kbx *= Math.max(0, 1 - 5 * dt); m.kbz *= Math.max(0, 1 - 5 * dt);
     }
+    diagBranch(m, 'pose');
     m.group.position.set(m.pos.x, m.pos.y, m.pos.z);
     m.group.rotation.y = m.yaw;
-    const swing = m.moving ? Math.sin(m.phase) * 0.55 : 0;
+    const gaitAmp = !m.moving ? 0 : (m.runGait ? MOB_RUN_SWING : MOB_WALK_SWING);
+    const swing = Math.sin(m.phase) * gaitAmp;
     for (let li = 0; li < m.legs.length; li++) m.legs[li].rotation.x = swing * (li % 2 === 0 ? 1 : -1);
+    // 攻击挥臂（R3 修复①）：进入 attack 状态起播 0.32s 下劈；其余帧手臂随步态反向轻摆
+    if (m.aiState === 'attack' && (m.atkAnimT ?? 0) <= 0) m.atkAnimT = ATK_ANIM_SECONDS;
+    if ((m.atkAnimT ?? 0) > 0) m.atkAnimT = Math.max(0, (m.atkAnimT ?? 0) - dt);
+    const atkP = m.atkAnimT !== undefined && m.atkAnimT > 0 ? 1 - m.atkAnimT / ATK_ANIM_SECONDS : 0;
+    const atkWave = Math.sin(Math.PI * atkP);
+    if (m.arms) {
+      const armSwing = swing * 0.6;
+      for (let ai = 0; ai < m.arms.length; ai++) {
+        const arm = m.arms[ai];
+        const side = ai % 2 === 0 ? 1 : -1; // 构建顺序 0=左臂 1=右臂
+        arm.rotation.x = side * armSwing;
+        if (ai === m.arms.length - 1) arm.rotation.x -= ATK_ARM_LIFT * atkWave; // 右臂下劈抬臂
+      }
+    }
+    // 扇翅（R3 修复②）：振幅随移动状态；蜜蜂高频小振，幻翼/恼鬼/鹦鹉低频大幅
+    if (m.wings) {
+      const fastFlap = m.type === 'bee';
+      const flapAmp = (m.moving ? 0.5 : 0.26) * (fastFlap ? 0.8 : 1);
+      const flap = Math.sin(m.phase * (fastFlap ? 3.0 : 1.6)) * flapAmp;
+      m.wings[0].rotation.z = -flap;
+      if (m.wings[1]) m.wings[1].rotation.z = flap;
+    }
+    // 水生摆尾/划鳍（R3 修复③）：尾枢轴左右摇摆，身体轻微俯仰
+    if (m.tail) {
+      m.tail.rotation.y = Math.sin(m.phase * 2.0) * 0.35 * (m.moving ? 1 : 0.45);
+      m.group.rotation.x = Math.sin(m.phase * 2.0) * 0.06;
+    }
     for (const pm of m.mats) {
       pm.mat.color.copy(pm.base).multiplyScalar(Math.max(0.3, curBright));
       if (m.hurtT > 0) pm.mat.color.lerp(MOB_RED, 0.5);

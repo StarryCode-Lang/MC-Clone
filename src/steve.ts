@@ -31,7 +31,7 @@ function steveTex(w: number, h: number, painter: (g: CanvasRenderingContext2D) =
 }
 
 function steveBox(parent: THREE.Group, w: number, h: number, d: number, color: THREE.ColorRepresentation, x: number, y: number, z: number) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color }));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color, transparent: true }));
   steveMats.push({ mat: m.material, base: new THREE.Color(color) });
   m.position.set(x, y, z);
   parent.add(m);
@@ -75,7 +75,7 @@ steveGroup.add(legL); steveGroup.add(legR);
       new THREE.MeshBasicMaterial({ color: SHIRT }), new THREE.MeshBasicMaterial({ map: bodyTex }),
     ]
   );
-  bodyMesh.material.forEach(m => steveMats.push({ mat: m, base: new THREE.Color(m.color ? m.color.getHex() : 0xffffff) }));
+  bodyMesh.material.forEach(m => { m.transparent = true; steveMats.push({ mat: m, base: new THREE.Color(m.color ? m.color.getHex() : 0xffffff) }); });
   bodyMesh.position.set(0, 1.125, 0);
   steveGroup.add(bodyMesh);
 }
@@ -93,7 +93,7 @@ steveBox(headPivot, 0.5, 0.5, 0.5, SKIN, 0, 0.25, 0);
 steveBox(headPivot, 0.52, 0.14, 0.52, HAIR, 0, 0.44, 0);
 steveBox(headPivot, 0.52, 0.3, 0.1, HAIR, 0, 0.28, 0.24);
 {
-  const faceMat = new THREE.MeshBasicMaterial({ map: faceTex });
+  const faceMat = new THREE.MeshBasicMaterial({ map: faceTex, transparent: true });
   steveMats.push({ mat: faceMat, base: new THREE.Color(0xffffff) });
   const face = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), faceMat);
   face.position.set(0, 0.25, -0.253);
@@ -136,17 +136,42 @@ export function setArmorVisual(slot: number, color: number | null) {
   }
 }
 
-export function updateSteve(_dt: number, held: HeldModels) {
+/* 玩家死亡姿态时钟（R3 修复⑥）：死亡后 0.8s 内侧倒 + 下沉 + 渐隐；重生（dead=false）立即复位，不触碰存档/复活流程 */
+let deathT = 0;
+let wasDead = false;
+
+/** 取证诊断钩子（只读，不参与业务）：读取玩家死亡姿态当前值。 */
+export function steveDeathPose() {
+  return {
+    deathT: +deathT.toFixed(3),
+    dk: +Math.min(1, deathT / 0.8).toFixed(3),
+    rotZ: +steveGroup.rotation.z.toFixed(3),
+    posY: +steveGroup.position.y.toFixed(3),
+    baseY: +player.pos.y.toFixed(3),
+    sink: +(player.pos.y - steveGroup.position.y).toFixed(3),
+    opacity: steveMats.length ? +steveMats[0].mat.opacity.toFixed(3) : 1,
+    visible: steveGroup.visible,
+  };
+}
+
+export function updateSteve(dt: number, held: HeldModels) {
   const hb = Math.max(0.35, Math.min(1, curBright * 1.15));
   const heldItemModel = held.heldItemModel as THREE.Mesh | null;
   const handItemModel = held.handItemModel as THREE.Mesh | null;
   if (heldItemModel?.material instanceof THREE.MeshBasicMaterial) heldItemModel.material.color.setScalar(hb);
   if (handItemModel?.material instanceof THREE.MeshBasicMaterial) handItemModel.material.color.setScalar(hb);
-  steveGroup.visible = camMode !== 0 && !fpFallback && !dead;
+  if (dead && !wasDead) deathT = 0;
+  if (!dead) deathT = 0;
+  wasDead = dead;
+  if (dead) deathT += dt;
+  const dk = Math.min(1, deathT / 0.8);
+  steveGroup.visible = camMode !== 0 && !fpFallback && (!dead || deathT < 1.2);
   held.heldGroup.visible = camMode === 0 || fpFallback;
   if (!steveGroup.visible) return;
   steveGroup.position.copy(player.pos);
+  steveGroup.position.y = player.pos.y - dk * 0.15;
   steveGroup.rotation.y = player.yaw;
+  steveGroup.rotation.z = dk * 1.35;
   const hsp = Math.hypot(player.vel.x, player.vel.z);
   // 划水（Day27）：水中移动时手臂做划水摆动（官方游泳姿态的近似 —— 交替大摆臂）
   const swim = player.inWater && hsp > 0.4 ? Math.sin(walkPhase * 1.5) * 1.1 : 0;
@@ -156,12 +181,15 @@ export function updateSteve(_dt: number, held: HeldModels) {
   legL.rotation.x = -swing;
   legR.rotation.x = swing;
   headPivot.rotation.x = -player.pitch * 0.85;
+  const deathOpacity = dead ? 1 - dk * 0.75 : 1;
   for (const s of steveMats) {
     s.mat.color.copy(s.base).multiplyScalar(Math.max(0.3, curBright));
     if (hurtT > 0) s.mat.color.lerp(STEVE_RED, 0.55);
+    s.mat.opacity = deathOpacity;
   }
   for (const a of armorMats) {
     a.mat.color.copy(a.base).multiplyScalar(Math.max(0.3, curBright));
     if (hurtT > 0) a.mat.color.lerp(STEVE_RED, 0.55);
+    a.mat.opacity = deathOpacity;
   }
 }

@@ -77,6 +77,16 @@ R97 密度与尺度升级：七类主文明网格由 512 收紧为 448（缩减 
 
 `sites` 是结构中心通过 `radius + ext` 筛选后的实例数；`civSites` 仅合计上述八类。`rows[].sites` 求和已与每个半径的总数核对一致。旧版计数属于旧源码，不再作为 R97 结果。
 
+### v41 复跑附记（2026-12-05，新 reach 口径）
+
+在 v41 源码上以 `reach = radius + d.ext` 新口径重跑（seed 1337，radius 2048），结果与上文 R97 历史基线分属不同快照，上表 R97 数字保持冻结、不回改：
+
+- 三项核心指标：`sites` **5,051**、`generatedInstances` **5,051**、`uniqueNonNaturalBlocks` **103,695,735**。
+- 归因分解（对历史基线）：口径修复（枚举 reach 修正）`uniqueNonNaturalBlocks` +7,762,868；八文明几何定稿 +1,305,857（独立 stamp 口径 +1,308,030，与八类增量合计闭合）。
+- 四档站点：2048 5,051/47；4096 22,024/148；8192 81,423/594；16384 321,893/2,292（sites / civSites）。
+- 证据：`test/artifacts/regression/wonder-count-seed1337-r2048-v41.json`、`wonder-site-census-seed1337-v41.json`、`census-comparison-v41.json`；汇总 `test/artifacts/regression/phase1-report.md` §4–5。
+- 旧中间值 102.39M 已作废，不作结论。
+
 ## 验收
 
 - `npm run typecheck` 通过。

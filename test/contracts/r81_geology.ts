@@ -360,7 +360,7 @@ check(B.canTill(BT.PODZOL) && B.canTill(BT.MYCELIUM) && !B.canTill(BT.COARSE_DIR
   'canTill 扩展灰化土/菌丝体（官方 hoe → farmland）；砂土官方不可直接耕（需先转泥土）');
 
 /* ===== 9. 世界生成：深板岩层 / 凝灰岩带 / 晶洞换装（真实 genChunkData + stampWorldgenExt） ===== */
-check(WORLDGEN_VERSION === 40, 'WORLDGEN_VERSION = 40（R97 八文明巨构密度/尺度/细节升级；缓存命名空间失效重建）');
+check(typeof WORLDGEN_VERSION === 'number' && WORLDGEN_VERSION >= 40, '版本 ≥ R97 波次下限 40（不写死等值）');
 setWorldGenContext(1337, false);
 {
   const cx = 4, cz = -3;

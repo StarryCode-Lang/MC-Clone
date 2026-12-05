@@ -47,10 +47,26 @@ const SLOT_NAME = END_WORLD ? 'end-v1' : NETHER_WORLD ? 'nether-v1' : FANTASY_WO
 const SLOT_KEYS: Record<WorldSlot, string> = { fantasy: 'default', natural: 'natural-v1', nether: 'nether-v1', end: 'end-v1' };
 const AUTOSAVE_MS = 30000;
 
+/** 把 `fantasy-v41` 这类存档风格串拆成「家族 + 生成版本」。 */
+function styleFamilyVersion(style: string): { family: string; version: number } | null {
+  const m = /^(natural|fantasy|nether|end)-v(\d+)$/.exec(style);
+  return m ? { family: m[1], version: Number(m[2]) } : null;
+}
+
 function compatibleWorldStyle(d: Pick<SaveData, 'worldStyle'> | null | undefined) {
   if (!d || d.worldStyle === undefined) return true; // ver 1 legacy saves
   const expected = END_WORLD ? `end-v${WORLDGEN_VERSION}` : NETHER_WORLD ? `nether-v${WORLDGEN_VERSION}` : FANTASY_WORLD ? `fantasy-v${WORLDGEN_VERSION}` : 'natural-v1';
-  return d.worldStyle === expected || (FANTASY_WORLD && d.worldStyle === 'fantasy');
+  if (d.worldStyle === expected || (FANTASY_WORLD && d.worldStyle === 'fantasy')) return true;
+  /* 同家族旧版本必须放行，否则每次 WORLDGEN_VERSION 升级都会把旧档判成"不兼容"、
+   * 在继续游戏里直接消失（等于旧档不可用，违反存档兼容要求）。
+   * 安全性依据：存档只保存玩家侧状态（edits / 物品栏 / 实体快照 / 流体），地形与结构
+   * 全部由 seed + 当前版本重新生成，所以接纳 fantasy-v40 不会把旧几何带回来；
+   * 下一步写档就会把它升到当前版本。跨家族（下界档在自然页面打开）与未来版本
+   * （比当前代码更新的档，可能是回滚后打开）仍然拒绝，避免读到不认识的格式。 */
+  const got = styleFamilyVersion(d.worldStyle);
+  const want = styleFamilyVersion(expected);
+  if (got && want && got.family === want.family && got.version <= want.version) return true;
+  return false;
 }
 
 let db: IDBDatabase | null = null;
