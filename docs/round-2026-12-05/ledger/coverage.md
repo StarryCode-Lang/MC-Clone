@@ -1,16 +1,20 @@
 # 全文件逐行覆盖报告
 
-- 生成时间：2026-12-05T12:58:57.914Z
-- 目标快照：456 个受控文件
-- 账本记录：120 条，来自 7 个分片
-- 已覆盖行：21489 / 132101（16.3%）
-- 未认领文件（无人写账本）：344 个，合计 89211 行（按 0 覆盖计入分母）
-- 已认领但仍有缺口的文件：76 个
+- 生成时间：2026-12-05T13:54:22.493Z
+- 目标快照：462 个受控文件
+- 账本记录：126 条，来自 7 个分片
+- 已覆盖行：21717 / 136453（15.9%）
+- 未认领文件（无人写账本）：344 个，合计 92976 行（按 0 覆盖计入分母）
+- 已认领但仍有缺口的文件：79 个
 
 ## 覆盖最低的 40 个文件
 
 | 文件 | 行数 | 覆盖 | 域 | 缺口行段 |
 | --- | ---: | ---: | --- | --- |
+| docs/round-2026-12-05/B/ab-results.md | 60 | 0% | B | 1-60 |
+| docs/round-2026-12-05/B/findings.md | 171 | 0% | B | 1-171 |
+| docs/round-2026-12-05/B/longrun.md | 63 | 0% | B | 1-63 |
+| docs/round-2026-12-05/B/matrix-2026-12-05.md | 71 | 0% | B | 1-71 |
 | docs/round-2026-12-05/C/change-requests.md | 30 | 0% | C | 1-30 |
 | docs/round-2026-12-05/C/effects-cost.md | 93 | 0% | C | 1-93 |
 | docs/round-2026-12-05/C/findings.md | 112 | 0% | C | 1-112 |
@@ -44,22 +48,19 @@
 | index.html | 726 | 38% | E | 61-510 |
 | src/effects.ts | 178 | 38.8% | E | 1-29, 85-164 |
 | src/survival.ts | 357 | 40.6% | E | 1-37, 47-119, 256-357 |
-| src/main.ts | 628 | 48.9% | E/M | 1-109, 261-329, 413-539, 613-628 |
+| src/main.ts | 632 | 48.6% | E/M | 1-109, 261-329, 413-539, 613-632 |
 | src/extworldgen.ts | 896 | 50.6% | D | 1-55, 96-163, 166-186, 228-259, 302-352, 499-528 …共9段 |
 | tools/wonder_site_census.mjs | 77 | 51.9% | D | 41-77 |
-| src/wonder_r28_loot.ts | 112 | 53.6% | D | 61-112 |
-| tools/civ_walk.mjs | 800 | 56.3% | D | 121-195, 326-599, 800 |
-| tools/structure_parity_check.mjs | 149 | 57.7% | D | 87-149 |
-| tools/wonder_civ_bbox.mjs | 171 | 60.2% | D | 1-68 |
 
 ## 未被认领的文件（按行数排序，取前 60）
 
+- docs/round-2026-12-05/ledger/merged.json（3729 行）
 - docs/assets/wonder-r97/data/visual-quality-browser-report.json（3549 行）
 - src/autotest.ts（3085 行）
 - docs/assets/wonder-r97/data/visual-quality-performance-results.json（2746 行）
 - src/interaction.ts（2633 行）
+- docs/round-2026-12-05/ledger/targets.json（2293 行）
 - src/blocktables.ts（2240 行）
-- docs/round-2026-12-05/ledger/targets.json（2193 行）
 - src/redstone_ext.ts（1988 行）
 - src/creative_icon_data.ts（1756 行）
 - src/mobrules.ts（1227 行）
@@ -113,4 +114,3 @@
 - tools/stamp_seam_probe.mjs（367 行）
 - src/rails.ts（361 行）
 - src/fluid.ts（354 行）
-- test/contracts/r89_nether_deep.ts（351 行）

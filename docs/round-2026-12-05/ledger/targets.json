@@ -1,67 +1,17 @@
 {
  "summary": {
-  "commit": "86a93d9",
-  "totalFiles": 456,
-  "textFiles": 447,
-  "textLines": 132101,
+  "commit": "8becc76",
+  "totalFiles": 462,
+  "textFiles": 453,
+  "textLines": 136453,
   "sourceFiles": 384,
-  "sourceLines": 116634,
+  "sourceLines": 116643,
   "binaryFiles": 9
  },
  "files": [
   {
-   "path": "docs/round-2026-12-05/B/findings.md",
-   "lines": 147,
-   "binary": false
-  },
-  {
-   "path": "docs/round-2026-12-05/C/change-requests.md",
-   "lines": 30,
-   "binary": false
-  },
-  {
-   "path": "docs/round-2026-12-05/C/effects-cost.md",
-   "lines": 93,
-   "binary": false
-  },
-  {
-   "path": "docs/round-2026-12-05/C/findings.md",
-   "lines": 112,
-   "binary": false
-  },
-  {
-   "path": "docs/round-2026-12-05/C/materials-coverage.md",
-   "lines": 117,
-   "binary": false
-  },
-  {
-   "path": "docs/round-2026-12-05/ledger/B.jsonl",
-   "lines": 17,
-   "binary": false
-  },
-  {
-   "path": "docs/round-2026-12-05/ledger/C.jsonl",
-   "lines": 15,
-   "binary": false
-  },
-  {
-   "path": "test/.locks/dut/owner.json",
-   "lines": 7,
-   "binary": false
-  },
-  {
-   "path": "test/c_bundle_bench.mjs",
-   "lines": 57,
-   "binary": false
-  },
-  {
-   "path": "test/c_jupiter_seam_probe.mjs",
-   "lines": 172,
-   "binary": false
-  },
-  {
-   "path": "test/c_render_evidence.mjs",
-   "lines": 156,
+   "path": "docs/round-2026-12-05/REPORT.md",
+   "lines": 163,
    "binary": false
   },
   {
@@ -215,6 +165,46 @@
    "binary": false
   },
   {
+   "path": "docs/round-2026-12-05/B/ab-results.md",
+   "lines": 60,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/B/findings.md",
+   "lines": 171,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/B/longrun.md",
+   "lines": 63,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/B/matrix-2026-12-05.md",
+   "lines": 71,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/C/change-requests.md",
+   "lines": 30,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/C/effects-cost.md",
+   "lines": 93,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/C/findings.md",
+   "lines": 112,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/C/materials-coverage.md",
+   "lines": 117,
+   "binary": false
+  },
+  {
    "path": "docs/round-2026-12-05/D/aurelian-route.md",
    "lines": 232,
    "binary": false
@@ -270,6 +260,16 @@
    "binary": false
   },
   {
+   "path": "docs/round-2026-12-05/ledger/B.jsonl",
+   "lines": 27,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/ledger/C.jsonl",
+   "lines": 17,
+   "binary": false
+  },
+  {
    "path": "docs/round-2026-12-05/ledger/D.jsonl",
    "lines": 22,
    "binary": false
@@ -285,8 +285,23 @@
    "binary": false
   },
   {
+   "path": "docs/round-2026-12-05/ledger/M.jsonl",
+   "lines": 12,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/ledger/coverage.md",
+   "lines": 116,
+   "binary": false
+  },
+  {
+   "path": "docs/round-2026-12-05/ledger/merged.json",
+   "lines": 3729,
+   "binary": false
+  },
+  {
    "path": "docs/round-2026-12-05/ledger/targets.json",
-   "lines": 2193,
+   "lines": 2293,
    "binary": false
   },
   {
@@ -806,7 +821,7 @@
   },
   {
    "path": "src/main.ts",
-   "lines": 628,
+   "lines": 632,
    "binary": false
   },
   {
@@ -1347,6 +1362,21 @@
   {
    "path": "test/bump_uv_evidence.mjs",
    "lines": 57,
+   "binary": false
+  },
+  {
+   "path": "test/c_bundle_bench.mjs",
+   "lines": 57,
+   "binary": false
+  },
+  {
+   "path": "test/c_jupiter_seam_probe.mjs",
+   "lines": 172,
+   "binary": false
+  },
+  {
+   "path": "test/c_render_evidence.mjs",
+   "lines": 156,
    "binary": false
   },
   {
@@ -2156,7 +2186,7 @@
   },
   {
    "path": "tools/review_ledger.mjs",
-   "lines": 170,
+   "lines": 175,
    "binary": false
   },
   {

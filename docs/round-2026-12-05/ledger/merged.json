@@ -1,14 +1,9 @@
 {
- "generatedAt": "2026-12-05T12:58:57.914Z",
- "totals": 132101,
- "covered": 21489,
+ "generatedAt": "2026-12-05T13:54:22.494Z",
+ "totals": 136453,
+ "covered": 21717,
  "unclaimed": [
-  "docs/round-2026-12-05/B/findings.md",
-  "docs/round-2026-12-05/ledger/B.jsonl",
-  "docs/round-2026-12-05/ledger/C.jsonl",
-  "test/.locks/dut/owner.json",
-  "test/c_bundle_bench.mjs",
-  "test/c_render_evidence.mjs",
+  "docs/round-2026-12-05/REPORT.md",
   ".github/workflows/verify.yml",
   ".gitignore",
   ".mailmap",
@@ -35,9 +30,14 @@
   "docs/round-2026-12-05/E/animation-matrix.md",
   "docs/round-2026-12-05/E/findings.md",
   "docs/round-2026-12-05/ledger/A.jsonl",
+  "docs/round-2026-12-05/ledger/B.jsonl",
+  "docs/round-2026-12-05/ledger/C.jsonl",
   "docs/round-2026-12-05/ledger/D.jsonl",
   "docs/round-2026-12-05/ledger/E.jsonl",
   "docs/round-2026-12-05/ledger/F.jsonl",
+  "docs/round-2026-12-05/ledger/M.jsonl",
+  "docs/round-2026-12-05/ledger/coverage.md",
+  "docs/round-2026-12-05/ledger/merged.json",
   "docs/round-2026-12-05/ledger/targets.json",
   "docs/visual-quality-performance.md",
   "docs/wonder-civ-era2.md",
@@ -349,6 +349,108 @@
   "vite.config.ts"
  ],
  "files": [
+  {
+   "path": "docs/round-2026-12-05/B/ab-results.md",
+   "totalLines": 60,
+   "agents": [
+    "B"
+   ],
+   "modes": [
+    "add"
+   ],
+   "ranges": [],
+   "covered": 0,
+   "pct": 0,
+   "gaps": [
+    [
+     1,
+     60
+    ]
+   ],
+   "findings": [
+    "FND-B-009"
+   ],
+   "notes": [
+    "mn=4 vs mn=1 配对对照：CPU p50 15.2→12.1ms；未改默认源码，待多轮复核。"
+   ]
+  },
+  {
+   "path": "docs/round-2026-12-05/B/findings.md",
+   "totalLines": 171,
+   "agents": [
+    "B"
+   ],
+   "modes": [
+    "edit"
+   ],
+   "ranges": [],
+   "covered": 0,
+   "pct": 0,
+   "gaps": [
+    [
+     1,
+     171
+    ]
+   ],
+   "findings": [
+    "FND-B-008",
+    "FND-B-009",
+    "FND-B-010"
+   ],
+   "notes": [
+    "阶段二结论：分档瓶颈归因、mn 落地节流 A/B、长跑堆保留候选。"
+   ]
+  },
+  {
+   "path": "docs/round-2026-12-05/B/longrun.md",
+   "totalLines": 63,
+   "agents": [
+    "B"
+   ],
+   "modes": [
+    "add"
+   ],
+   "ranges": [],
+   "covered": 0,
+   "pct": 0,
+   "gaps": [
+    [
+     1,
+     63
+    ]
+   ],
+   "findings": [
+    "FND-B-010"
+   ],
+   "notes": [
+    "20 分钟长跑：堆趋平断言未过（+559.5MB/圈），块/几何/缺口/wasmFail 守卫通过；序列 longrun-series.json 本地留存。"
+   ]
+  },
+  {
+   "path": "docs/round-2026-12-05/B/matrix-2026-12-05.md",
+   "totalLines": 71,
+   "agents": [
+    "B"
+   ],
+   "modes": [
+    "add"
+   ],
+   "ranges": [],
+   "covered": 0,
+   "pct": 0,
+   "gaps": [
+    [
+     1,
+     71
+    ]
+   ],
+   "findings": [
+    "FND-B-008"
+   ],
+   "notes": [
+    "本轮 8 采样行 + 24 格覆盖矩阵（实测/历史参照/未测标注）；原始 results.json 在 gitignored test/artifacts。"
+   ]
+  },
   {
    "path": "docs/round-2026-12-05/C/change-requests.md",
    "totalLines": 30,
@@ -1518,7 +1620,7 @@
   },
   {
    "path": "src/main.ts",
-   "totalLines": 628,
+   "totalLines": 632,
    "agents": [
     "E",
     "M"
@@ -1541,7 +1643,7 @@
     ]
    ],
    "covered": 307,
-   "pct": 48.9,
+   "pct": 48.6,
    "gaps": [
     [
      1,
@@ -1557,7 +1659,7 @@
     ],
     [
      613,
-     628
+     632
     ]
    ],
    "findings": [
@@ -2531,36 +2633,6 @@
    ],
    "notes": [
     "DRS 预算/迟滞/暖启动/下限 0.55；内部无 playing/locked 门禁判定。"
-   ]
-  },
-  {
-   "path": "test/c_jupiter_seam_probe.mjs",
-   "totalLines": 172,
-   "agents": [
-    "C"
-   ],
-   "modes": [
-    "write"
-   ],
-   "ranges": [
-    [
-     1,
-     162
-    ]
-   ],
-   "covered": 162,
-   "pct": 94.2,
-   "gaps": [
-    [
-     163,
-     172
-    ]
-   ],
-   "findings": [
-    "FND-C-001"
-   ],
-   "notes": [
-    "确定性接缝探针：复刻 hash2/vnoise/fbm，输出 pre/post 闭环差、域内邻差、>20 行数、极点行标准差与逐行差值 JSON。"
    ]
   },
   {
@@ -3652,6 +3724,79 @@
    ]
   },
   {
+   "path": "test/c_bundle_bench.mjs",
+   "totalLines": 57,
+   "agents": [
+    "C"
+   ],
+   "modes": [
+    "write"
+   ],
+   "ranges": [
+    [
+     1,
+     57
+    ]
+   ],
+   "covered": 57,
+   "pct": 100,
+   "gaps": [],
+   "findings": [],
+   "notes": [
+    "画质档 bundle 对照探针：同会话 q0/q1/q2 各 150 帧 GPU/CPU p50/p90；输出 c-bundle-<world>.json。"
+   ]
+  },
+  {
+   "path": "test/c_jupiter_seam_probe.mjs",
+   "totalLines": 172,
+   "agents": [
+    "C"
+   ],
+   "modes": [
+    "write"
+   ],
+   "ranges": [
+    [
+     1,
+     172
+    ]
+   ],
+   "covered": 172,
+   "pct": 100,
+   "gaps": [],
+   "findings": [
+    "FND-C-001"
+   ],
+   "notes": [
+    "确定性接缝探针：复刻 hash2/vnoise/fbm，输出 pre/post 闭环差、域内邻差、>20 行数、极点行标准差与逐行差值 JSON。"
+   ]
+  },
+  {
+   "path": "test/c_render_evidence.mjs",
+   "totalLines": 156,
+   "agents": [
+    "C"
+   ],
+   "modes": [
+    "write"
+   ],
+   "ranges": [
+    [
+     1,
+     156
+    ]
+   ],
+   "covered": 156,
+   "pct": 100,
+   "gaps": [],
+   "findings": [
+    "FND-C-009"
+   ],
+   "notes": [
+    "浏览器整帧取证探针：四世界 entry/horizon/ground-close/planet/sky-up 截图、backend/viewport 探针、200 帧 GPU/CPU p50、10 轮切档 cycleResource 计数；输出 c-evidence-<world>.json。复用 test/_browser_harness.mjs（只读未改）。"
+   ]
+  },
+  {
    "path": "tools/civ_design_shots.mjs",
    "totalLines": 271,
    "agents": [
@@ -3679,7 +3824,7 @@
   },
   {
    "path": "tools/review_ledger.mjs",
-   "totalLines": 170,
+   "totalLines": 175,
    "agents": [
     "M"
    ],
@@ -3689,10 +3834,10 @@
    "ranges": [
     [
      1,
-     170
+     175
     ]
    ],
-   "covered": 170,
+   "covered": 175,
    "pct": 100,
    "gaps": [],
    "findings": [],
