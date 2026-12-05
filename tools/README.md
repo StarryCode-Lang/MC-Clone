@@ -69,6 +69,14 @@
 - R97 收尾归档的一次性脚本：`test/browser_acceptance.mjs`（R95 固定输出）与
   `tools/move_stress_probe.mjs`（临时 FOV 探针）。原件保存在
   `node_modules/.tmp/project-artifacts-archive-20261203/scripts/`，不属于当前闸门。
+- R41 减量清理（2026-12-05）：删除已被取代、且结论/证据已入档的一次性脚本 ——
+  `civ_walk_refine.mjs` / `civ_walk_normalize.mjs` / `civ_walk_refine_closeout.mjs`
+  （中间迭代算法；最终连通性判定以 `civ_walk_astar.mjs` + `civ_walk_segments.mjs` 为准）、
+  `civ_walk_connectivity.mjs`（浏览器物理步走查，结论已被 A* 取代）、
+  `anim_rootcause_probe.mjs` / `anim_piston_probe.mjs` / `anim_browser_audit.mjs`
+  （一次性动画取证；正式读数由 `anim_series_probe.mjs` 复现）、
+  `floating_cols_annotate.mjs`（标注图已入档）、`natural_trail_audit.mjs`（一次性密度审计）、
+  `test/shadow_repro.mjs`（方向性阴影前提已证否）。闸门脚本与共享 harness 未动。
 - 契约清单的唯一事实来源是 `test/contracts_manifest.mjs`；`test/contracts/*.ts` 与清单不一致时
   `verify` 启动即 FATAL（新增契约必须同时登记，`meta_contract_manifest` 再断一次）。
   临时 bundle 按进程号落在 `node_modules/.tmp-contracts.<pid>`，因此并行跑多个 `verify`

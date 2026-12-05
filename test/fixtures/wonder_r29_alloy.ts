@@ -34,8 +34,8 @@
 import {
   IT_GOLD_INGOT, IT_SWORD_D, IT_PICK_D, IT_AXE_D, IT_SHOVEL_D,
   IT_HOE_W, IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS,
-} from './blocks';
-import type { ItemDefinition } from './blocks';
+} from '../../src/blocks';
+import type { ItemDefinition } from '../../src/blocks';
 
 /* 主线程将在 blocks.ts 定义以下常量；本文件用本地镜像常量避免循环依赖，
  * 值必须与 blocks.ts 保持一致（契约里有一致性断言，见 test/contracts/r27_r37_families.ts 的 R29 组）。 */

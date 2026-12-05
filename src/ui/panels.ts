@@ -45,11 +45,6 @@ export function markPanelOpen(id: string): void {
   openSerial.set(id, ++serial);
 }
 
-export function isPanelOpen(id: string): boolean {
-  const r = registry.get(id);
-  return !!r && r.isOpen();
-}
-
 /** 是否有任何面板打开（主菜单显隐 / 画布点击是否恢复游戏输入的唯一判据）。 */
 export function isAnyPanelOpen(): boolean {
   for (const r of registry.values()) {

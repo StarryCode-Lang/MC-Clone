@@ -17,7 +17,6 @@ export const FAR_GROUP = 8;
  * 是飞行期「一次掉两三拍」的候选来源（JS 侧耗时很小，上传发生在首次绘制）。 */
 const farPerf = { rebuilds: 0, verts: 0 };
 export function farPerfStats() { return { ...farPerf }; }
-export function resetFarPerfStats() { farPerf.rebuilds = 0; farPerf.verts = 0; }
 
 export interface FarGroup {
   mesh: THREE.Mesh | null;

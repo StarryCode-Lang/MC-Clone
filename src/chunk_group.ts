@@ -53,22 +53,6 @@ const groups = new Map<string, Group>();
 /** 待同步的区块：'update' = 几何变了；'remove' = 该区块的近景网格没了（被远景接管/卸载）。 */
 const dirty = new Map<number, 'update' | 'remove'>();
 
-/* —— 组缓冲扩容记账（诊断用）——
- * 扩容会重建 BufferAttribute → GPU 侧整块缓冲重建 + 全量上传，是飞行期一次性停顿的候选来源。
- * 这里只累计计数与字节，不参与调度决策。 */
-const groupStats = { reallocs: 0, reallocBytes: 0, writes: 0, writeBytes: 0 };
-
-export function groupPerfStats() {
-  return { ...groupStats, groups: groups.size };
-}
-export function resetGroupPerfStats() {
-  groupStats.reallocs = 0; groupStats.reallocBytes = 0; groupStats.writes = 0; groupStats.writeBytes = 0;
-}
-
-export function groupKeyOf(cx: number, cz: number): string {
-  return (cx >> GROUP_SHIFT) + ',' + (cz >> GROUP_SHIFT);
-}
-
 /** 区块几何变化 → 其所在组需要把该区块的新几何写入组缓冲。 */
 export function markChunkGroupDirty(cx: number, cz: number): void {
   dirty.set(ckey(cx, cz), 'update');
@@ -131,8 +115,6 @@ function ensureArena(st: MeshState, needV: number, needI: number): void {
     arr.blockl.set(old.blockl); arr.uv.set(old.uv); arr.tile.set(old.tile); arr.ind.set(old.ind);
   }
   st.arr = arr; st.vCap = vCap; st.iCap = iCap;
-  groupStats.reallocs++;
-  groupStats.reallocBytes += vCap * 44 + iCap * 4; // 顶点属性 44B/顶点 + 索引 4B
   buildAttrs(st);
 }
 
@@ -229,8 +211,6 @@ function writeChunk(st: MeshState, key: number, src: THREE.BufferGeometry, ox: n
     if (st.attr) st.attr.ind.addUpdateRange(slot.iOff + ic, tailI);
   }
   slot.vCount = n; slot.iCount = ic;
-  groupStats.writes++;
-  groupStats.writeBytes += n * 44 + ic * 4;
   if (minY < st.minY) st.minY = minY;
   if (maxY > st.maxY) st.maxY = maxY;
   st.geo?.setDrawRange(0, st.iUsed);
@@ -331,14 +311,4 @@ export function rebuildDirtyGroups(budgetMs: number, maxChunks: number): number 
     done++;
   }
   return done;
-}
-
-/** 释放全部组网格（世界重置时）。 */
-export function clearChunkGroups(): void {
-  for (const g of groups.values()) {
-    if (g.terrain.mesh) recycleTerrainMesh(g.terrain.mesh);
-    if (g.water.mesh) recycleTerrainMesh(g.water.mesh);
-  }
-  groups.clear();
-  dirty.clear();
 }

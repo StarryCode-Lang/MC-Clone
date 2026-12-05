@@ -49,6 +49,18 @@ const VT_FLAGS = process.env.AUTOTEST_NO_VT === '1' ? [] : [`--virtual-time-budg
 const DEFAULT_FLAGS = process.platform === 'win32' ? ['--use-angle=d3d11'] : [];
 const EXTRA_FLAGS = [...DEFAULT_FLAGS, ...(process.env.AUTOTEST_CHROME_FLAGS || '').split(/\s+/).filter(Boolean)];
 
+// 清理 2h 前的本 runner 残留 profile：Windows 上 Chrome 退出后仍可能短暂持有文件句柄，
+// 本次 finally 里的 rmSync 常常删不掉，逐次累积会让 TEMP 涨到 GB 级。尽力而为，失败忽略。
+try {
+  const cutoff = Date.now() - 2 * 3600 * 1000;
+  for (const name of fs.readdirSync(os.tmpdir())) {
+    if (!name.startsWith('mc-autotest-log-')) continue;
+    const p = path.join(os.tmpdir(), name);
+    try { if (fs.statSync(p).mtimeMs < cutoff) fs.rmSync(p, { recursive: true, force: true }); } catch { /* 忽略 */ }
+  }
+} catch { /* 忽略 */ }
+
+
 // 端口：默认 8765；被占用（开发者自开/上次运行残留）时顺延，绝不与既有服务抢端口，
 // 也避免复用旧服务时 dist 正被并发重写导致页面加载到半成品。
 async function pickPort(preferred) {

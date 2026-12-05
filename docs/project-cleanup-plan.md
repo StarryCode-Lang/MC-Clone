@@ -7,6 +7,28 @@
 > `perf/visual-quality/run-2026-12-03-clean/`。`test/contracts/*.ts`、共享 harness、
 > parity 入口与基线均未删除。下文是执行前快照，用于追溯判断依据。
 
+> **执行结果（2026-12-05，R41 减量）**：
+> - 脚本：`.mjs` 88 → 78 个、831.6KB → 750.9KB；删除 10 个一次性/被取代探针，
+>   清单见 `tools/README.md` "已移除"。闸门脚本（`test/verify.mjs` 及全部 job、
+>   96 项契约、共享 harness）零改动。
+> - 死代码：删除 `src/ui/controls.ts`、`src/ui/theme.ts`、`src/wonder_r29_alloy.ts`
+>   （合计 324 行），以及 `chunk_group.ts` 的
+>   `groupPerfStats/resetGroupPerfStats/groupKeyOf/clearChunkGroups` + 热路径计数、
+>   `far_lod.ts` 的 `resetFarPerfStats`、`ui/panels.ts` 的 `isPanelOpen`；
+>   `src/` 净减 360 行（`git diff --numstat -- src`）。`wonder_r29_alloy` 是契约夹具，
+>   已迁至 `test/fixtures/`（不进生产包），不是直接删除。
+> - 本机临时目录：`node_modules/.tmp` 14,007MB → ~0MB（按 pid 的 Chrome profile、
+>   截图与 bundle 缓存，均为可重建产物；`tsc-main.tsbuildinfo` 保留）；
+>   另清掉 `%TEMP%` 下历史 `mc-autotest-log-*` / `mc-probe-*`，并在
+>   `test/run_autotest.mjs` 增加 2 小时残留自动清理，避免再次累积。
+> - 闸门复跑：`typecheck`、`build`、`verify:quick`（14 项）、`test:contracts`（96 项）、
+>   浏览器 autotest（104 项）全部通过，与清理前一致。`verify:full` 114 项中 113 项通过：
+>   唯一失败是"渲染冒烟（js+worker）"在与其他浏览器审计并行时 30s 内 `chunks` 未就绪；
+>   单跑 `node test/render_audit.mjs --backends=js,worker` 退出码 0，判定为并行负载抖动。
+> - 环境备注：本机 Chrome 158 headless 当前启动即报 `Invalid file descriptor to ICU data`，
+>   浏览器闸门改用 Edge（`CHROME_PATH` 指向 `msedge.exe`）；这与代码改动无关。
+
+
 > 只读盘点快照；逐文件清单及引用证据见
 > `test/artifacts/project-cleanup/inventory.json`（该目录已被 `.gitignore` 忽略）。
 

@@ -52,7 +52,7 @@ import * as WG from '../../src/worldgen';
 import { WORLDGEN_VERSION, SEA } from '../../src/config';
 import * as WL from '../../src/wonder_r28_loot';
 import * as WC from '../../src/wonder_r28_compass';
-import * as A29 from '../../src/wonder_r29_alloy';
+import * as A29 from '../../test/fixtures/wonder_r29_alloy';
 import * as A30 from '../../src/wonder_r30_station';
 import { PROFESSIONS, TIERED_TRADES } from '../../src/trading_rules';
 import * as A31 from '../../src/wonder_r31_mansion';
