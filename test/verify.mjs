@@ -38,12 +38,18 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const tmpDir = path.join(root, 'node_modules', '.tmp');
 fs.mkdirSync(tmpDir, { recursive: true });
 
-let failed = 0;
+let nodeFailed = 0;
+let browserFailed = 0;
 const results = [];
-function record(label, ms, ok, note = '') {
-  results.push({ label, ms, ok, note });
-  if (!ok) failed++;
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${label} (${(ms / 1000).toFixed(1)}s)${note ? ' ' + note : ''}`);
+const blockedLabels = [];
+function record(label, ms, ok, note = '', meta = {}) {
+  results.push({ label, ms, ok, note, ...meta });
+  const tag = meta.blocked ? 'BLOCKED' : (ok ? 'PASS' : 'FAIL');
+  console.log(`${tag} ${label} (${(ms / 1000).toFixed(1)}s)${note ? ' ' + note : ''}`);
+  if (meta.blocked) { blockedLabels.push(label); return; }
+  if (!ok) {
+    if (meta.segment === 'browser') browserFailed++; else nodeFailed++;
+  }
 }
 function tailLines(s, n = 3, w = 200) {
   return s.split('\n').map((x) => x.trim()).filter(Boolean).slice(-n)
@@ -68,7 +74,27 @@ function discoverContracts() {
 const quick = process.argv.includes('--quick');
 const contractsOnly = process.argv.includes('--contracts-only');
 const isFull = process.argv.includes('--full');
+const nodeOnly = process.argv.includes('--node-only');
+const browserOnly = process.argv.includes('--browser-only');
+const showHelp = process.argv.includes('--help') || process.argv.includes('-h');
 const onlyContracts = process.argv.slice(2).filter(a => !a.startsWith('--'));
+
+const HELP = [
+  '用法: node test/verify.mjs [选项]',
+  '',
+  '  （无参数）         全量：Node 契约/工具 + 浏览器 autotest 并行',
+  '  --quick           抽样快验：typecheck + 8 契约 + 3 工具 + 结构奇偶',
+  '  --full            全量 + 深层浏览器审计（渲染/远景/奇观/触屏/布局）',
+  '  --contracts-only  仅契约组（纯 Node）',
+  '  --node-only       仅 Node 分段：typecheck + 契约 + 结构奇偶 + 纯 Node 工具',
+  '  --browser-only    仅浏览器分段：autotest 分片 + 浏览器依赖的存档兼容用例',
+  '  --help, -h        显示本帮助',
+  '',
+  '退出码：0 = 所跑分段全部通过；1 = 所跑分段存在真实失败。',
+  '被分段排除的用例记为 BLOCKED，不计入失败；浏览器分段失败不会短路 Node 分段，反之亦然。',
+].join('\n');
+
+if (showHelp) { console.log(HELP); process.exit(0); }
 const t0All = Date.now();
 
 let diskContracts;
@@ -162,7 +188,18 @@ const nodeToolJobs = [
   { label: '表漂移', args: ['tools/table_drift_check.mjs'] },
   { label: '缓存编解码', args: ['tools/cache_codec_test.mjs'] },
   { label: '罗盘', args: ['test/compass_check.mjs'] },
+  { label: 'SW 策略', args: ['test/sw_policy_test.mjs'] },
+  { label: 'UX 地图扫点审计', args: ['tools/ux_map_scan_audit.mjs'] },
+  { label: 'UX 生命周期静态核查', args: ['tools/ux_lifecycle_audit.mjs'] },
 ].map((j) => ({ label: j.label, cmd: process.execPath, args: j.args, timeout: 180000 }));
+
+// 浏览器依赖的工具用例：save_compat_test.mjs 在真实浏览器页面里跑 IndexedDB，
+// 归入浏览器分段；其余为纯 Node（无浏览器/GPU 依赖）。
+const BROWSER_BACKED_LABELS = new Set(['存档兼容']);
+const pureNodeToolJobs = nodeToolJobs.filter((j) => !BROWSER_BACKED_LABELS.has(j.label));
+const browserBackedToolJobs = nodeToolJobs
+  .filter((j) => BROWSER_BACKED_LABELS.has(j.label))
+  .map((j) => ({ ...j, browser: true }));
 
 const quickToolJobs = ['表漂移', '物品转移', '生成一致性'].map((label) => {
   const found = nodeToolJobs.find((j) => j.label === label);
@@ -230,7 +267,7 @@ function makeBrowserJob() {
     label: '浏览器 autotest（全量测试）',
     browser: true,
     timeout: 300000,
-    async run() {
+    async run(_ctx, pool) {
       const shards = AUTOTEST_SHARDS;
       // 分片实测提速（与 node 组并行时）：
       // - AUTOTEST_NO_VT=1：页内等待早已改为 MessageChannel 让出宏任务（不依赖虚拟时钟），
@@ -261,7 +298,7 @@ function makeBrowserJob() {
         timeout: 300000,
         browser: true,
         env: browserEnv,
-      }).then((r) => ({ i, r })));
+      }, pool).then((r) => ({ i, r })));
       const results = await Promise.all(runs);
       const seen = new Set();
       let ok = true;
@@ -319,40 +356,48 @@ if (onlyContracts.length) {
 }
 const contractJobs = groups.map((g, i) => contractGroupJob(g, i));
 
-let jobs, preJobs;
+// 分段归属：browser 标记的作业进浏览器池，其余进 Node 池。
+const runNode = !browserOnly;
+const runBrowser = !nodeOnly;
+
+let nodePoolJobs = [];
+let browserPoolJobs = [];
 if (quick) {
-  preJobs = [];
-  jobs = [
+  nodePoolJobs = [
     tscJobs[0],
     ...(quickContractNames.length ? [contractGroupJob(quickContractNames, 0)] : []),
     ...quickToolJobs,
     makeParityJob(),
   ];
 } else if (contractsOnly) {
-  preJobs = [];
-  jobs = [...contractJobs];
+  nodePoolJobs = [...contractJobs];
 } else {
-  // 浏览器优先起跑：先让它完成构建 + Chrome 冷启动，再启动 node 组，减少启动期争抢。
-  preJobs = [makeBrowserJob()];
-  jobs = [...tscJobs, ...contractJobs, makeParityJob(), ...nodeToolJobs];
+  nodePoolJobs = [...tscJobs, ...contractJobs, makeParityJob(), ...pureNodeToolJobs];
+  browserPoolJobs = [makeBrowserJob(), ...browserBackedToolJobs];
 }
 
-/* ---- 有界并发 + 失败短路 ---- */
+/* ---- 有界并发 + 分段内失败短路 ---- */
 // 默认 6：与 Chrome autotest 并行时实测优于 4（4 组 A/B：6 → 18.0/20.1/21.1s，
 // 4 → 22.7/21.1/18.2s）；MCC_TEST_JOBS 可覆盖。
 const envJobs = Number.parseInt(process.env.MCC_TEST_JOBS || '', 10);
-const concurrency = Math.max(1, Math.min(jobs.length, Number.isFinite(envJobs) && envJobs > 0 ? envJobs : 6));
+const concurrency = Math.max(1, Math.min(Math.max(nodePoolJobs.length, browserPoolJobs.length, 1),
+  Number.isFinite(envJobs) && envJobs > 0 ? envJobs : 6));
 
-let aborted = false;
-const running = new Set();
-function abortAll() {
-  aborted = true;
-  for (const child of [...running]) killTree(child);
+function makePool(segment) {
+  return {
+    segment,
+    aborted: false,
+    running: new Set(),
+    abort() { this.aborted = true; for (const child of [...this.running]) killTree(child); },
+  };
 }
-function spawnCollected(job) {
+const nodePool = makePool('node');
+const browserPool = makePool('browser');
+const poolOf = (job) => (job.browser ? browserPool : nodePool);
+function spawnCollected(job, pool) {
   return new Promise((resolve) => {
     const child = spawn(job.cmd, job.args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], shell: false, env: job.env ? { ...process.env, ...job.env } : undefined });
-    running.add(child);
+    pool.running.add(child);
     // 优先级：Chrome 与 node 作业默认保持默认（曾用 Chrome HIGH + node BELOW_NORMAL，
     // 渲染/GPU/raster 线程继承高优先级后把契约/tsc 饿慢 3-5 倍）。仅短作业（tsc）按
     // job.priority 提到 ABOVE_NORMAL，尽早退出让核。
@@ -365,7 +410,7 @@ function spawnCollected(job) {
     const settle = (code, timedOut) => {
       if (done) return;
       done = true;
-      running.delete(child);
+      pool.running.delete(child);
       resolve({ code, out, timedOut: !!timedOut });
     };
     const timer = setTimeout(() => { killTree(child); settle(-1, true); }, job.timeout ?? 180000);
@@ -373,9 +418,9 @@ function spawnCollected(job) {
     child.on('error', (e) => { clearTimeout(timer); settle(-1, false); out += `\nspawn error: ${e.message}`; });
   });
 }
-async function runSpawnJob(job) {
+async function runSpawnJob(job, pool) {
   const t0 = Date.now();
-  const r = await spawnCollected(job);
+  const r = await spawnCollected(job, pool);
   const ok = r.code === 0 && !r.timedOut;
   if (job.promote) {
     const [from, to] = job.promote;
@@ -390,16 +435,16 @@ async function runSpawnJob(job) {
   }
   if (!ok) {
     try { fs.writeFileSync(path.join(tmpDir, `verify-fail-${safeName(job.label)}.log`), r.out); } catch { /* 忽略 */ }
-    if (!aborted) abortAll();
-    record(job.label, Date.now() - t0, false, r.timedOut ? 'timeout' : tailLines(r.out));
+    if (!pool.aborted) pool.abort();
+    record(job.label, Date.now() - t0, false, r.timedOut ? 'timeout' : tailLines(r.out), { segment: pool.segment });
   } else {
-    record(job.label, Date.now() - t0, true);
+    record(job.label, Date.now() - t0, true, '', { segment: pool.segment });
   }
   return ok;
 }
-async function runContractGroup(job) {
+async function runContractGroup(job, pool) {
   const t0 = Date.now();
-  const r = await spawnCollected(job);
+  const r = await spawnCollected(job, pool);
   const done = new Map();
   for (const line of r.out.split(/\r?\n/)) {
     const m = /^CONTRACT_DONE (\S+) (\d+) (PASS|FAIL)$/.exec(line.trim());
@@ -411,77 +456,79 @@ async function runContractGroup(job) {
   for (const name of job.names) {
     const d = done.get(name);
     if (!d) {
-      record(`契约:${name}`, Date.now() - t0, false, aborted ? 'aborted after earlier failure' : tailLines(r.out || 'no output', 2));
+      record(`契约:${name}`, Date.now() - t0, false, pool.aborted ? 'aborted after earlier failure' : tailLines(r.out || 'no output', 2), { segment: pool.segment });
       allOk = false;
     } else {
-      record(`契约:${name}`, d.ms, d.ok, d.ok ? '' : tailLines(r.out, 3));
+      record(`契约:${name}`, d.ms, d.ok, d.ok ? '' : tailLines(r.out, 3), { segment: pool.segment });
       if (!d.ok) allOk = false;
     }
   }
   if (!allOk) {
     try { fs.writeFileSync(path.join(tmpDir, `verify-fail-${safeName(job.label)}.log`), r.out); } catch { /* 忽略 */ }
-    if (!aborted) abortAll();
-    record(job.label, Date.now() - t0, false, r.timedOut ? 'timeout' : `exit ${r.code}`);
+    if (!pool.aborted) pool.abort();
+    record(job.label, Date.now() - t0, false, r.timedOut ? 'timeout' : `exit ${r.code}`, { segment: pool.segment });
   } else {
-    record(job.label, Date.now() - t0, true);
+    record(job.label, Date.now() - t0, true, '', { segment: pool.segment });
   }
   return allOk;
 }
-async function runFunctionJob(job) {
+async function runFunctionJob(job, pool) {
   const t0 = Date.now();
   const local = new Set();
   const ctx = {
-    register(child) { local.add(child); running.add(child); },
-    unregister(child) { local.delete(child); running.delete(child); },
+    register(child) { local.add(child); pool.running.add(child); },
+    unregister(child) { local.delete(child); pool.running.delete(child); },
     killTree,
   };
   let res;
-  try { res = await job.run(ctx); } catch (e) { res = { ok: false, note: String(e && e.message || e) }; }
-  for (const child of local) { running.delete(child); killTree(child); }
-  if (aborted) { record(job.label, Date.now() - t0, false, 'aborted after earlier failure'); return false; }
-  if (!res.ok) abortAll();
-  record(job.label, Date.now() - t0, res.ok, res.note || '');
+  try { res = await job.run(ctx, pool); } catch (e) { res = { ok: false, note: String(e && e.message || e) }; }
+  for (const child of local) { pool.running.delete(child); killTree(child); }
+  if (pool.aborted) { record(job.label, Date.now() - t0, false, 'aborted after earlier failure', { segment: pool.segment }); return false; }
+  // 分段隔离：本池失败只中止本池排队中的作业，不短路另一分段。
+  if (!res.ok) pool.abort();
+  record(job.label, Date.now() - t0, res.ok, res.note || '', { segment: pool.segment });
   return res.ok;
 }
 
-async function runJob(job) {
-  if (aborted) { record(job.label, 0, false, 'aborted after earlier failure'); return false; }
-  if (job.kind === 'contractGroup') return runContractGroup(job);
-  if (job.run) return runFunctionJob(job);
-  return runSpawnJob(job);
+async function runJob(job, pool) {
+  if (pool.aborted) { record(job.label, 0, false, 'aborted after earlier failure', { segment: pool.segment }); return false; }
+  if (job.kind === 'contractGroup') return runContractGroup(job, pool);
+  if (job.run) return runFunctionJob(job, pool);
+  return runSpawnJob(job, pool);
 }
 
-console.log(`[verify] 作业 ${jobs.length + preJobs.length} 项｜并发度 ${concurrency}${quick ? '｜quick 抽样' : ''}${contractsOnly ? '｜仅契约模式' : ''}`);
+async function runPool(pool, list) {
+  let cursor = 0;
+  let started = 0;
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (!pool.aborted && cursor < list.length) {
+      const job = list[cursor++];
+      started++;
+      await runJob(job, pool);
+    }
+  }));
+  // 短路后未启动的作业也记录为 FAIL（明确它没跑），让 N 项固定。
+  for (let i = started; i < list.length; i++) {
+    const job = list[i];
+    if (job.kind === 'contractGroup') {
+      for (const name of job.names) record(`契约:${name}`, 0, false, 'aborted after earlier failure', { segment: pool.segment });
+      record(job.label, 0, false, 'aborted after earlier failure', { segment: pool.segment });
+    } else {
+      record(job.label, 0, false, 'aborted after earlier failure', { segment: pool.segment });
+    }
+  }
+}
+
+const nodeList = runNode ? nodePoolJobs : [];
+const browserList = runBrowser ? browserPoolJobs : [];
+const modeTags = [quick ? 'quick 抽样' : '', contractsOnly ? '仅契约模式' : '', nodeOnly ? '仅 Node' : '', browserOnly ? '仅浏览器' : ''].filter(Boolean).join('｜');
+console.log(`[verify] 作业 ${nodeList.length + browserList.length} 项｜并发度 ${concurrency}${modeTags ? '｜' + modeTags : ''}`);
 const t0Pool = Date.now();
-const prePromises = preJobs.map((job) => runJob(job));
-if (preJobs.length) {
-  // 浏览器与 node 组同时起跑：NO_VT 后 Chrome 页启动只剩 ~1.5s，node 池才是长尾
-  // （契约组 + delta + tsc）；再给浏览器独跑 0.8s 只会把 node 池整体推迟同样的时间。
-  // 实测 head=0 优于 head=800（12.2-12.5s vs 12.5-15.7s）。可用 MCC_BROWSER_HEADSTART 覆盖（毫秒）。
-  const headStart = Number.parseInt(process.env.MCC_BROWSER_HEADSTART || '', 10);
-  await new Promise((r) => setTimeout(r, Number.isFinite(headStart) && headStart >= 0 ? headStart : 0));
-}
-let cursor = 0;
-let started = 0;
-await Promise.all(Array.from({ length: concurrency }, async () => {
-  while (!aborted && cursor < jobs.length) {
-    const job = jobs[cursor++];
-    started++;
-    await runJob(job);
-  }
-}));
-await Promise.all(prePromises);
-// 短路后未启动的作业也记录为 FAIL（明确它没跑），让 N 项固定。
-for (let i = started; i < jobs.length; i++) {
-  const job = jobs[i];
-  if (job.kind === 'contractGroup') {
-    for (const name of job.names) record(`契约:${name}`, 0, false, 'aborted after earlier failure');
-    record(job.label, 0, false, 'aborted after earlier failure');
-  } else {
-    record(job.label, 0, false, 'aborted after earlier failure');
-  }
-}
+await Promise.all([runPool(browserPool, browserList), runPool(nodePool, nodeList)]);
 console.log(`[verify] 主池完成（${((Date.now() - t0Pool) / 1000).toFixed(1)}s）`);
+
+if (!runNode) record('Node 分段', 0, null, '--browser-only：未运行纯 Node 契约/工具', { blocked: true, segment: 'node' });
+if (!runBrowser) record('浏览器分段', 0, null, '--node-only：未运行浏览器 autotest 与存档兼容用例', { blocked: true, segment: 'browser' });
 
 /* —— 深层档：浏览器类串行收尾（GPU 互抢会假失败；quick/contracts-only 跳过）——
  *
@@ -492,7 +539,7 @@ console.log(`[verify] 主池完成（${((Date.now() - t0Pool) / 1000).toFixed(1)
  * 每个审计脚本仍是一个独立进程、退出码与产物路径不变，只是浏览器/服务由编排层提供
  * （test/_browser_harness.mjs 的 withBrowser 支持外部 server/Chrome → 在其中开新标签页）。
  */
-if (isFull && !quick && !contractsOnly) {
+if (isFull && !quick && !contractsOnly && !nodeOnly) {
   const fullSteps = [
     ['渲染冒烟（wasm+auto 后端，全断言）', ['test/render_audit.mjs', '--backends=wasm,auto']],
     ['渲染冒烟（js+worker 后端）', ['test/render_audit.mjs', '--backends=js,worker']],
@@ -533,16 +580,17 @@ if (isFull && !quick && !contractsOnly) {
     releasePort(portClaim);
     releasePort(debugClaim);
     console.log(`FAIL 深层审计编排 (0.0s) ${e && e.message || e}`);
-    failed++;
+    browserFailed++;
   }
   for (const [label, args] of fullSteps) {
-    if (failed) break; // 短路：主池已失败则不再消耗深层审计
-    await runSpawnJob({ label, cmd: process.execPath, args, timeout: 300000, env: auditEnv });
+    if (nodeFailed + browserFailed) break; // 短路：主池已失败则不再消耗深层审计
+    await runSpawnJob({ label, cmd: process.execPath, args, timeout: 300000, env: auditEnv }, browserPool);
   }
   if (auditBrowser) killTree(auditBrowser.child);
   if (auditServer) killTree(auditServer.child);
 }
 
+const totalFailed = nodeFailed + browserFailed;
 const total = ((Date.now() - t0All) / 1000).toFixed(1);
-console.log(`\nVERIFY ${failed === 0 ? 'PASS' : `FAILED (${failed})`} — ${total}s（${results.length} 项）`);
-process.exit(failed === 0 ? 0 : 1);
+console.log(`\nVERIFY ${totalFailed === 0 ? 'PASS' : `FAILED (${totalFailed})`} — ${total}s（${results.length} 项）`);
+process.exit(totalFailed === 0 ? 0 : 1);
