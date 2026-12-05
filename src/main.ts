@@ -126,18 +126,15 @@ import { runBench } from './bench';
 import { runDemo } from './demo';
 import { rendererState, startRenderer } from './renderer_boot';
 import { bumpFrameNo as frameNoBump } from './frame_clock';
-import { createAutotest } from './autotest';
 
 
 /* ============================================================
    MAIN LOOP
 ============================================================ */
 export let last = performance.now() / 1000, acc = 0;
-/* 帧号迁到叶子模块 src/frame_clock.ts：mesher.ts 与 stream.ts 反向 import 它，
- * 若仍从 main 导出就会形成 main → mesher/stream → main 的模块环，堵死入口模块的
- * 动态分包（见 frame_clock.ts 顶部说明）。此处转出保持既有导入方暂时可用，
- * 待 mesher/stream 改指向 frame_clock 后即可删除这一行。 */
-export { frameNo } from './frame_clock';
+/* 帧号在叶子模块 src/frame_clock.ts：mesher.ts 与 stream.ts 反向 import 它，若仍从 main
+ * 导出就会形成 main → mesher/stream → main 的模块环，堵死入口模块的动态分包。
+ * 本轮 mesher/stream 已改指叶子模块，main 侧的兼容转出随之删除。 */
 let _frameAvgMs = 16.7; // 滚动平均帧时长（EMA，供自适应流送预算）
 /* R42 帧分段计时（?profile=1 或 AUTOTEST 开启；默认零开销直调）：
  * 每 30 帧把各段平均毫秒 dump 到 window.__frameProfile，供审计工件记录帧预算构成。 */
@@ -578,7 +575,14 @@ setAchvNotifier((a) => showToast(`✔ ${a.zh} · ${a.en}`));
 setPrecipViewpointSource(() => player.pos); // 遮挡/雨声以玩家眼位为锚点（相机在无头环境不跟随）
 // 护甲碎掉后刷新第三人称外观（survival → inventory 的注入点，避免模块环）
 setArmorVisualsRefresher(() => { updateHeld(); });
-const autoTestFn = createAutotest();
+// autotest.ts（3085 行）只在 ?autotest=1 时需要，静态引入会把它压进首屏包。
+// 上一轮同一实验 0/104 全红，根因是 main ↔ mesher/stream 的模块环（动态块等 main 求值、
+// main 又 await 该块，互等死锁），不是 dump-dom 取不到分包——环已在本轮拆掉，故可重放。
+let autoTestFn: (() => Promise<void>) | null = null;
+if (AUTOTEST) {
+  const { createAutotest } = await import('./autotest');
+  autoTestFn = createAutotest();
+}
 runDemo();
 // wasm 体素内核就绪后继续（失败回退 JS 实现）；随后 IndexedDB 缓存与 worker 池异步就绪
 await initWasm();
