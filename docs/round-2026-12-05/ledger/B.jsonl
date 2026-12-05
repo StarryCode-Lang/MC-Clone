@@ -21,3 +21,7 @@
 {"path":"src/stream.ts","commit":"17b41e8","agent":"B","mode":"edit","status":"committed","findings":["FND-B-007"],"note":"frameNo 导入由 ./main 改指 ./frame_clock。"}
 {"path":"test/contracts/cr02_cache_base.ts","commit":"17b41e8","agent":"B","mode":"add","status":"committed","findings":["FND-B-001"],"note":"CR-02 回归契约：生成→两处落格→卸载→同步重建回放→二次回放幂等→与纯底图差异格数==编辑条数(2)；16 断言 PASS。"}
 {"path":"test/contracts_manifest.mjs","commit":"17b41e8","agent":"B","mode":"edit","status":"committed","findings":["FND-B-001"],"note":"第 1 组登记 cr02_cache_base（batchg 与 difficulty 之间）。"}
+{"path":"docs/round-2026-12-05/B/findings.md","agent":"B","mode":"edit","status":"uncommitted","findings":["FND-B-008","FND-B-009","FND-B-010"],"note":"阶段二结论：分档瓶颈归因、mn 落地节流 A/B、长跑堆保留候选。"}
+{"path":"docs/round-2026-12-05/B/matrix-2026-12-05.md","agent":"B","mode":"add","status":"uncommitted","findings":["FND-B-008"],"note":"本轮 8 采样行 + 24 格覆盖矩阵（实测/历史参照/未测标注）；原始 results.json 在 gitignored test/artifacts。"}
+{"path":"docs/round-2026-12-05/B/ab-results.md","agent":"B","mode":"add","status":"uncommitted","findings":["FND-B-009"],"note":"mn=4 vs mn=1 配对对照：CPU p50 15.2→12.1ms；未改默认源码，待多轮复核。"}
+{"path":"docs/round-2026-12-05/B/longrun.md","agent":"B","mode":"add","status":"uncommitted","findings":["FND-B-010"],"note":"20 分钟长跑：堆趋平断言未过（+559.5MB/圈），块/几何/缺口/wasmFail 守卫通过；序列 longrun-series.json 本地留存。"}
