@@ -7,6 +7,16 @@
 // `spawn UNKNOWN`（EPERM），仅靠 fs.existsSync 判断会挑到一个跑不起来的浏览器。
 // 因此提供 resolveSpawnableBrowser()：逐个候选真跑一次 `--dump-dom about:blank`，
 // 第一个成功的才返回。同步的 findBrowser() 仍保留给不需要探测的场景。
+//
+// 探测分类（probeCandidate 返回 verdict）：
+//   ok             —— 退出码 0 且 DOM 含 <html>，可被子进程启动；
+//   missing-exe    —— 路径下没有可执行文件（安装目录名/版本号未命中）；
+//   spawn-eperm    —— spawn 抛 EPERM/EACCES（受限环境常见）；
+//   spawn-error    —— 其它 spawn 错误（ENOENT 归 missing-exe）；
+//   icu-data       —— ICU 数据目录缺失（Invalid file descriptor to ICU data / -2147483645）；
+//   crashpad       —— 崩溃报告器 / Crashpad 相关失败；
+//   nonzero-exit   —— 非零退出且未匹配以上类别；
+//   timeout        —— 超过探测超时仍未退出。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -34,10 +44,13 @@ function playwrightCandidates() {
   const out = [];
   for (const d of pick('chromium_headless_shell-')) {
     out.push(path.join(d, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe'));
+    out.push(path.join(d, 'chrome-headless-shell-win32', 'chrome-headless-shell.exe'));
     out.push(path.join(d, 'chrome-headless-shell-mac-arm64', 'chrome-headless-shell'));
     out.push(path.join(d, 'chrome-linux', 'headless_shell'));
   }
   for (const d of pick('chromium-')) {
+    // Windows 1234 构建实际目录是 chrome-win64；保留 chrome-win 以兼容旧版本安装。
+    out.push(path.join(d, 'chrome-win64', 'chrome.exe'));
     out.push(path.join(d, 'chrome-win', 'chrome.exe'));
     out.push(path.join(d, 'chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'));
     out.push(path.join(d, 'chrome-linux', 'chrome'));
@@ -50,7 +63,7 @@ function playwrightCandidates() {
 export function browserCandidates() {
   const out = [];
   const env = process.env.CHROME_PATH;
-  if (exists(env)) out.push(env);
+  if (env) out.push(env); // 环境变量候选即使不存在也保留，便于探测归类为 missing-exe
   const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
   const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
   const local = process.env['LocalAppData'] || path.join(os.homedir(), 'AppData', 'Local');
@@ -59,7 +72,7 @@ export function browserCandidates() {
     out.push(path.join(base, 'Chromium', 'Application', 'chrome.exe'));
   }
   out.push(...playwrightCandidates());
-  return [...new Set(out)].filter(exists);
+  return [...new Set(out)];
 }
 
 /** Chrome 自动更新残留时，chrome.exe 会只留在 Application 根目录、版本子目录里缺 exe，
@@ -82,7 +95,7 @@ export function browserArgs(exe) {
 
 /** 返回第一个真实存在的浏览器可执行文件；找不到时返回 null。 */
 export function findBrowser() {
-  const list = browserCandidates();
+  const list = browserCandidates().filter(exists);
   return list.length ? list[0] : null;
 }
 
@@ -93,34 +106,137 @@ export function requireBrowser() {
   return b;
 }
 
-/** 真跑一次 `--dump-dom about:blank`，确认该可执行文件能被子进程启动。 */
-function probe(exe, timeout = 12000) {
+const TAIL = 400;
+function tail(s, n = TAIL) {
+  const t = String(s || '').trim();
+  return t.length > n ? t.slice(-n) : t;
+}
+
+/** 真跑一次 `--dump-dom about:blank`，返回结构化探测记录（不抛错）。 */
+export async function probeCandidate(exe, opts = {}) {
+  const timeoutMs = opts.timeoutMs ?? 12000;
+  const rec = {
+    exe,
+    exists: exists(exe),
+    args: [],
+    exitCode: null,
+    timedOut: false,
+    durationMs: 0,
+    ok: false,
+    verdict: 'missing-exe',
+    reason: '',
+    stdoutTail: '',
+    stderrTail: '',
+    spawnError: null,
+  };
+  if (!rec.exists) {
+    rec.reason = '可执行文件不存在（路径未命中实际安装目录名/版本号）';
+    return rec;
+  }
+  rec.args = [...browserArgs(exe), '--headless=new', '--no-proxy-server', '--user-data-dir=<probe-profile>',
+    '--no-first-run', '--disable-gpu', '--dump-dom', 'about:blank'];
+
+  const profile = path.join(os.tmpdir(), `mc-probe-${process.pid}-${Math.random().toString(36).slice(2)}`);
+  const realArgs = [...browserArgs(exe), '--headless=new', '--no-proxy-server', `--user-data-dir=${profile}`,
+    '--no-first-run', '--disable-gpu', '--dump-dom', 'about:blank'];
+  const t0 = Date.now();
   return new Promise((resolve) => {
-    const profile = path.join(os.tmpdir(), `mc-probe-${process.pid}-${Math.random().toString(36).slice(2)}`);
     let done = false;
-    let child;
+    let child = null;
     let timer;
-    const finish = (ok) => {
+    let stdout = '';
+    let stderr = '';
+    const finalize = () => {
+      if (rec.verdict === 'ok' || rec.verdict.startsWith('spawn-')) return;
+      if (rec.timedOut) { rec.verdict = 'timeout'; rec.reason = `超过 ${timeoutMs}ms 未退出`; }
+      else if (rec.exitCode !== 0) { rec.verdict = 'nonzero-exit'; rec.reason = `非零退出码 ${rec.exitCode}`; }
+    };
+    const finish = () => {
       if (done) return;
       done = true;
-      if (timer) clearTimeout(timer);
+      rec.durationMs = Date.now() - t0;
+      clearTimeout(timer);
       try { child?.kill(); } catch { /* 忽略 */ }
       try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* 忽略 */ }
-      resolve(ok);
+      finalize();
+      resolve(rec);
+    };
+    const classifyExit = (code) => {
+      const text = `${stdout}\n${stderr}`;
+      if (rec.timedOut) { rec.verdict = 'timeout'; rec.reason = `超过 ${timeoutMs}ms 未退出`; return; }
+      if (/Invalid file descriptor to ICU data|icudtl\.dat|ICU data/i.test(text) || code === -2147483645) {
+        rec.verdict = 'icu-data'; rec.reason = 'ICU 数据目录缺失，进程在初始化 ICU 时退出'; return;
+      }
+      if (/crashpad/i.test(text)) {
+        rec.verdict = 'crashpad'; rec.reason = '崩溃报告器（Crashpad）相关失败'; return;
+      }
+      if (code === 0 && /<html/i.test(stdout)) {
+        rec.verdict = 'ok'; rec.ok = true; rec.reason = '退出码 0 且成功输出 about:blank DOM'; return;
+      }
+      rec.verdict = 'nonzero-exit';
+      rec.reason = code === 0 ? '退出码 0 但未输出 DOM' : `非零退出码 ${code}`;
     };
     try {
-      child = spawn(exe, [
-        ...browserArgs(exe),
-        '--headless=new', '--no-proxy-server', `--user-data-dir=${profile}`,
-        '--no-first-run', '--disable-gpu', '--dump-dom', 'about:blank',
-      ], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-    } catch { return finish(false); }
-    let out = '';
-    child.stdout?.on('data', (d) => { out += d; });
-    child.on('error', () => finish(false));
-    child.on('exit', (code) => finish(code === 0 && /<html/i.test(out)));
-    timer = setTimeout(() => finish(false), timeout);
+      child = spawn(exe, realArgs, {
+        stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+      });
+    } catch (e) {
+      rec.spawnError = `${e.code || e.name}: ${e.message}`;
+      if (e.code === 'EPERM' || e.code === 'EACCES') rec.verdict = 'spawn-eperm';
+      else if (e.code === 'ENOENT') rec.verdict = 'missing-exe';
+      else rec.verdict = 'spawn-error';
+      rec.reason = `spawn 阶段失败：${rec.spawnError}`;
+      finish();
+      return;
+    }
+    child.stdout?.on('data', (d) => { stdout += d; });
+    child.stderr?.on('data', (d) => { stderr += d; });
+    child.on('error', (e) => {
+      rec.spawnError = `${e.code || e.name}: ${e.message}`;
+      if (e.code === 'EPERM' || e.code === 'EACCES') rec.verdict = 'spawn-eperm';
+      else if (e.code === 'ENOENT') rec.verdict = 'missing-exe';
+      else rec.verdict = 'spawn-error';
+      rec.reason = `子进程错误：${rec.spawnError}`;
+      finish();
+    });
+    child.on('exit', (code) => {
+      rec.exitCode = code;
+      classifyExit(code);
+      rec.stdoutTail = tail(stdout);
+      rec.stderrTail = tail(stderr);
+      finish();
+    });
+    timer = setTimeout(() => { rec.timedOut = true; finish(); }, timeoutMs);
   });
+}
+
+/** 逐个探测全部候选，返回结构化记录数组；可选写人读日志与 JSON 原始记录。
+ *  opts.logPath  人读日志路径；opts.jsonPath 原始记录 JSON 路径。 */
+export async function probeAllBrowsers(opts = {}) {
+  const records = [];
+  for (const exe of browserCandidates()) {
+    records.push(await probeCandidate(exe, { timeoutMs: opts.timeoutMs }));
+  }
+  if (opts.logPath || opts.jsonPath) {
+    const stamp = new Date().toISOString();
+    if (opts.jsonPath) {
+      fs.mkdirSync(path.dirname(opts.jsonPath), { recursive: true });
+      fs.writeFileSync(opts.jsonPath, JSON.stringify({ at: stamp, records }, null, 2));
+    }
+    if (opts.logPath) {
+      fs.mkdirSync(path.dirname(opts.logPath), { recursive: true });
+      const lines = [`# 浏览器候选探测日志 ${stamp}`, ''];
+      for (const r of records) {
+        lines.push(`[${r.verdict}] ${r.exe}`);
+        lines.push(`    存在=${r.exists} 退出码=${r.exitCode} 超时=${r.timedOut} 耗时=${r.durationMs}ms`);
+        lines.push(`    参数: ${r.args.join(' ')}`);
+        lines.push(`    判定: ${r.reason}`);
+        if (r.stderrTail) lines.push(`    stderr: ${r.stderrTail.replace(/\n/g, ' / ')}`);
+      }
+      fs.writeFileSync(opts.logPath, lines.join('\n') + '\n', 'utf8');
+    }
+  }
+  return records;
 }
 
 let cached = null;
@@ -137,15 +253,15 @@ export async function resolveSpawnableBrowser() {
       return cached;
     }
   } catch { /* 无缓存 */ }
-  const list = browserCandidates();
-  for (const exe of list) {
-    if (await probe(exe)) {
-      cached = exe;
-      try { fs.writeFileSync(cacheFile, JSON.stringify({ exe, at: Date.now() })); } catch { /* 忽略 */ }
-      return exe;
-    }
+  const records = await probeAllBrowsers();
+  const first = records.find((r) => r.ok);
+  if (!first) {
+    const summary = records.map((r) => `${path.basename(r.exe)}=${r.verdict}`).join(', ');
+    throw new Error(`没有可启动的浏览器（候选 ${records.length} 个均失败：${summary}）—— 用 CHROME_PATH 指定后重试`);
   }
-  throw new Error(`没有可启动的浏览器（候选 ${list.length} 个均失败）—— 用 CHROME_PATH 指定后重试`);
+  cached = first.exe;
+  try { fs.writeFileSync(cacheFile, JSON.stringify({ exe: cached, at: Date.now() })); } catch { /* 忽略 */ }
+  return cached;
 }
 
 function projectKey() {
