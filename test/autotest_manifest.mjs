@@ -39,5 +39,13 @@ export const REQUIRED_TESTS = new Set([
  *  改造前是 2：src/autotest.ts 只有两个真正���分片边界（第 818 行），两段用例数 36 : 68
  *  （76% 挤在一段）。现在按实测用例耗时把 19.2s 总成本切成 4 段（≈3.7/5.1/4.6/4.9s），
  *  一个用例也不劈开。SHARDS=2 时片段归属与改造前的两段划分完全一致。
- *  父进程始终按本清单校验「各分片用例并集 = ALL_TESTS」，分片数变化不影响漏跑检测。 */
-export const AUTOTEST_SHARDS = 4;
+ *  父进程始终按本清单校验「各分片用例并集 = ALL_TESTS」，分片数变化不影响漏跑检测。
+ *
+ *  分片数是**可标定的**，且本机实测的结论是「不要分片」：
+ *  tools/autotest_shard_bench.mjs 在 4C8T 上跑同一套 104 用例（各 2 轮，中位数）——
+ *    1 分片 20.6s；2 分片 26.1s；4 分片 28.8s（每轮并集都完整）。
+ *  4 分片各自页内 3.7~5.5s 的前提是独占核；4 个 Chrome 同时跑时每个都被饿到 28s 级，
+ *  而且 verify 里还与 2 个存档兼容 Chrome + 契约组抢核，实测 4 分片整段 43.3s、
+ *  单分片 28.6s。所以默认 1；要复现分片收益请在独占机器上用 MCC_AUTOTEST_SHARDS 标定。 */
+export const AUTOTEST_SHARDS = Math.max(1, Math.min(4,
+  Number.parseInt(process.env.MCC_AUTOTEST_SHARDS || '', 10) || 1));

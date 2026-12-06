@@ -265,7 +265,14 @@ function argText(a) {
 async function runCdp(browser, url) {
   const profile = path.join(os.tmpdir(), `mc-autotest-cdp-${process.pid}-${SHARD}-${Math.random().toString(36).slice(2, 8)}`);
   fs.rmSync(profile, { recursive: true, force: true });
-  const debugPort = await pickPort(9440);
+  // 调试端口必须**独占登记**：pickPort 是「探测→关闭→返回」三步，两个分片同时探测会
+  // 拿到同一个端口。后启动的 Chrome 绑定失败，但它的 CDP 客户端仍会连上先启动的那个
+  // ——四个分片读到同一页输出、同一段用例（实测四个 shard 全部报 seg1、计时逐毫秒相同），
+  // 父进程按并集校验就报「缺少用例 76」。与 verify 的静态服务端口同一类竞态，
+  // 复用 _browser_harness 的原子登记；收尾必须释放，否则下一次运行顺延端口。
+  const debugClaim = await claimPort(9440, root);
+  const debugPort = debugClaim.port;
+  process.once('exit', () => releasePort(debugClaim)); // 所有退出路径（含异常）都归还端口
   const child = spawn(browser, [
     ...browserArgs(browser),
     '--headless=new',
@@ -286,15 +293,24 @@ async function runCdp(browser, url) {
   let spawnErr = null;
   child.on('error', (e) => { spawnErr = e; });
 
-  // 等待页面 target 出现（/json 列表里挑 page 类型）。
+  // 等待**本页**（url 已带 ?autotest=1&shard=…）出现；不再接受 about:blank ——
+  // 认错页面会让分片读到别人的输出（端口竞态的次生灾害），宁可直接失败。
   const target = await new Promise((resolve, reject) => {
     const t0 = Date.now();
     const poll = setInterval(async () => {
       if (spawnErr) { clearInterval(poll); reject(spawnErr); return; }
       try {
         const list = await (await fetch(`http://localhost:${debugPort}/json`)).json();
-        const page = list.find((t) => t.type === 'page' && /index\.html|about:blank/.test(t.url));
-        if (page) { clearInterval(poll); resolve(page); return; }
+        const page = list.find((t) => t.type === 'page' && /index\.html/.test(t.url));
+        if (page) {
+          // 身份校验：页面 URL 里的 shard 必须是自己请求的那个，否则说明连到了别的 Chrome。
+          if (SHARDS > 1 && !new RegExp(`[?&]shard=${SHARD}(?:&|$)`).test(page.url)) {
+            clearInterval(poll);
+            reject(new Error(`CDP 目标 shard 不匹配（期望 ${SHARD}，实际 ${page.url}）——调试端口被别的分片复用`));
+            return;
+          }
+          clearInterval(poll); resolve(page); return;
+        }
       } catch { /* 端口未起，重试 */ }
       if (Date.now() - t0 > 15000) { clearInterval(poll); reject(new Error('页面 target 15s 内未出现')); }
     }, 150);
@@ -426,7 +442,7 @@ try {
 
   // ?diag=1：让页面把逐段耗时诊断写进 testlog（默认关闭，不影响用例与计时口径）
   const url = `${BASE}/index.html?autotest=1&rd=6&shard=${SHARD}&shards=${SHARDS}${process.env.AUTOTEST_DIAG ? '&diag=1' : ''}`;
-  if (SHARDS > 1) console.log(`[runner] shard ${SHARD}/${SHARDS}`);
+  if (SHARDS > 1) console.log(`[runner] shard ${SHARD}/${SHARDS} url=${url}`);
   let result;
   // 通道链：CDP 事件驱动（主）→ stderr 日志路由（旧快路径兜底）→ dump-dom（最终兜底）。
   // AUTOTEST_STDERR=0 时跳过前两条，直接 dump-dom（排障用）。

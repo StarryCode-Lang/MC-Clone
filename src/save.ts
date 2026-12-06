@@ -78,10 +78,15 @@ export function takePendingCursorDrops() { const out = pendingCursorDrops; pendi
 
 export type SaveResult = 'saved' | 'unchanged' | 'clean' | 'busy' | 'unavailable' | 'failed';
 
-/* —— IndexedDB 就绪（失败静默降级：游戏照常运行，只是不存档）—— */
+/* —— IndexedDB 就绪（失败静默降级：游戏照常运行，只是不存档）——
+ * `__mcSaveReady` 是给测试的**就绪信号**：`__mcSaveStats` 在模块加载时就存在，
+ * 探针若以它为准会在 initSave 完成前开库 —— 存档层此时 db=null，loadGame 返回 null，
+ * 整组存档用例假失败（实测：与 4 个 autotest 分片并发时 12 项失败、单独跑全绿）。
+ * 语义：true = 库已就绪可读写；false = 明确降级；undefined = 还没结束。 */
 export function initSave(): Promise<boolean> {
+  const mark = (state: boolean) => { try { (globalThis as Record<string, unknown>).__mcSaveReady = state; } catch { /* 忽略 */ } };
   return new Promise((resolve) => {
-    if (typeof indexedDB === 'undefined') { resolve(false); return; }
+    if (typeof indexedDB === 'undefined') { mark(false); resolve(false); return; }
     try {
       const req = indexedDB.open('mc-saves', 2);
       req.onupgradeneeded = () => {
@@ -101,11 +106,12 @@ export function initSave(): Promise<boolean> {
           window.addEventListener('beforeunload', () => saveGame(true));
         }
         setInterval(() => { if (gameStarted) saveGame(); }, AUTOSAVE_MS);
+        mark(true);
         resolve(true);
       };
-      req.onerror = () => resolve(false);
-      setTimeout(() => { if (!ready) resolve(false); }, 2000);
-    } catch (e) { resolve(false); }
+      req.onerror = () => { mark(false); resolve(false); };
+      setTimeout(() => { if (!ready) { mark(false); resolve(false); } }, 2000);
+    } catch (e) { mark(false); resolve(false); }
   });
 }
 
