@@ -105,6 +105,7 @@ function kitOf(
   const yBot = sy + (botWorld - sy) / scale;
   return {
     set: (x, y, z, t, onlyAir) => {
+      if (x < x0 || x > x1 || z < z0 || z > z1) return;
       const fy0 = ylo(y > yTop ? yTop : (y < yBot ? yBot : y));
       const fy1 = yhi(y > yTop ? yTop : (y < yBot ? yBot : y));
       if (y > yTop || y < yBot) civStats.capHit++;
@@ -154,7 +155,8 @@ function probeExtentY(s: StructureCenter, run: (k: Kit, s: StructureCenter) => v
   const k: Kit = {
     set: (_x, y) => { if (y > top) top = y; if (y < bottom) bottom = y; },
     capY: (y) => y,
-    x0: -PROBE_REACH, x1: PROBE_REACH, z0: -PROBE_REACH, z1: PROBE_REACH,
+    x0: s.x - PROBE_REACH, x1: s.x + PROBE_REACH,
+    z0: s.z - PROBE_REACH, z1: s.z + PROBE_REACH,
     topY: designTopY(s), botY: designBotY(s),
     rnd: mulberry32(s.sd | 0),
   };
@@ -164,11 +166,8 @@ function probeExtentY(s: StructureCenter, run: (k: Kit, s: StructureCenter) => v
 
 /** 每座巨构只测一次竖直跨度，再解出「纵向压缩 kY + 底边落点」，保证整座建筑落在预算内。 */
 const FIT_CACHE = new Map<string, { kY: number; mappedBot: number; botWorld: number; topWorld: number }>();
-function stampFitted(
-  data: Uint16Array, cx: number, cz: number, s: StructureCenter,
-  kind: string, run: (k: Kit, s: StructureCenter) => void,
-): void {
-  const key = kind + '|' + s.x + ',' + s.z + ',' + s.sd;
+function structureFit(s: StructureCenter, kind: string, run: (k: Kit, s: StructureCenter) => void) {
+  const key = kind + '|' + s.x + ',' + s.z + ',' + s.h + ',' + s.sd;
   let fit = FIT_CACHE.get(key);
   if (!fit) {
     const ext = probeExtentY(s, run);
@@ -188,6 +187,14 @@ function stampFitted(
     if (FIT_CACHE.size > 50000) FIT_CACHE.clear();
     FIT_CACHE.set(key, fit);
   }
+  return fit;
+}
+
+function stampFitted(
+  data: Uint16Array, cx: number, cz: number, s: StructureCenter,
+  kind: string, run: (k: Kit, s: StructureCenter) => void,
+): void {
+  const fit = structureFit(s, kind, run);
   civStats.kY = fit.kY;
   civStats.shift = Math.round(fit.botWorld - fit.mappedBot);
   civStats.mappedBot = fit.mappedBot;
@@ -202,9 +209,10 @@ function stampFitted(
 let sepDepth = 0;
 const CENTER_CACHE = new Map<string, StructureCenter | null>();
 function cachedCenter(kind: string, rx: number, rz: number, make: () => StructureCenter | null): StructureCenter | null {
+  if (!FANTASY_WORLD) return null;
   // 只在顶层查询时缓存；互斥扫描里的嵌套查询不缓存，否则会把“未裁决”的站点写死。
   if (sepDepth > 0) return make();
-  const key = kind + ':' + rx + ':' + rz;
+  const key = worldSeed() + ':' + kind + ':' + rx + ':' + rz;
   if (CENTER_CACHE.has(key)) return CENTER_CACHE.get(key)!;
   const v = make();
   // 无限探索时避免中心缓存无界增长；清空只会触发局部重算，不改变确定性。
@@ -463,6 +471,8 @@ function chain(k: Kit, x: number, z: number, y0: number, y1: number, t: number, 
 
 /** 3D 直线（含可选节律灯）。 */
 function line3(k: Kit, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, t: number, band = 0, every = 0): void {
+  if (Math.round(Math.max(x0, x1)) < k.x0 || Math.round(Math.min(x0, x1)) > k.x1
+    || Math.round(Math.max(z0, z1)) < k.z0 || Math.round(Math.min(z0, z1)) > k.z1) return;
   const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0));
   for (let i = 0; i <= steps; i++) {
     const f = steps === 0 ? 0 : i / steps;
@@ -474,6 +484,8 @@ function line3(k: Kit, x0: number, y0: number, z0: number, x1: number, y1: numbe
 }
 /** 有垂度的缆索。 */
 function cable(k: Kit, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, sag: number, t: number, glow: number): void {
+  if (Math.round(Math.max(x0, x1)) < k.x0 || Math.round(Math.min(x0, x1)) > k.x1
+    || Math.round(Math.max(z0, z1)) < k.z0 || Math.round(Math.min(z0, z1)) > k.z1) return;
   const steps = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0));
   for (let i = 0; i <= steps; i++) {
     const f = steps === 0 ? 0 : i / steps;
@@ -1368,10 +1380,41 @@ function titanCenterRaw(rx: number, rz: number): StructureCenter | null {
 export function stampTitan(data: Uint16Array, cx: number, cz: number, s: StructureCenter): void {
   stampFitted(data, cx, cz, s, 'titan', buildTitan);
 }
+const TITAN_STACKS = [[-58, -44], [58, -44], [-58, 44], [58, 44], [0, -58], [0, 58]] as const;
+function titanLayout(rng: () => number) {
+  return { y0: 270 + Math.floor(rng() * 40), R: 100 + Math.floor(rng() * 14) };
+}
+
+const titanProfiles = new WeakMap<StructureCenter, ReturnType<typeof titanProfile>>();
+function titanProfile(s: StructureCenter) {
+  const { R, y0 } = titanLayout(mulberry32(s.sd | 0));
+  const fit = structureFit(s, 'titan', buildTitan);
+  const y = (offset: number) => fit.mappedBot + (s.h + (y0 + offset - s.h) * CIV_GEOMETRY_SCALE - fit.botWorld) * fit.kY;
+  return { R, deck: y(1), upperDeck: y(6), base: y(-40), nozzle: y(-69),
+    cap: y(142), stacks: y(140), innerRing: y(82), ringTop: y(86) };
+}
+
+export function sampleTitanHorizon(s: StructureCenter, wx: number, wz: number, step: number): Array<[number, number, number, number]> {
+  const x = (wx - s.x) / CIV_GEOMETRY_SCALE, z = (wz - s.z) / CIV_GEOMETRY_SCALE;
+  const radius = Math.hypot(x, z), half = step * 0.42 / CIV_GEOMETRY_SCALE;
+  if (radius > 115 + half) return [];
+  let p = titanProfiles.get(s);
+  if (!p) { p = titanProfile(s); titanProfiles.set(s, p); }
+  const spans: Array<[number, number, number, number]> = [];
+  if (radius >= p.R - 21 - half && radius <= p.R + half) spans.push([p.deck, p.upperDeck, COPPER_BLOCK, DEEPSLATE_BRICKS]);
+  if (radius < 25 + half) spans.push([p.nozzle, p.cap, IRON_BLOCK, COPPER_BLOCK]);
+  if (radius >= 28 - half && radius <= 36 + half && radius >= 25 + half) spans.push([p.innerRing, p.ringTop, IRON_BLOCK, COPPER_BLOCK]);
+  for (const [dx, dz] of TITAN_STACKS) {
+    if (Math.hypot(x - dx, z - dz) <= 5 + half) {
+      spans.push([p.base, p.stacks, COPPER_BLOCK, IRON_BLOCK]);
+      break;
+    }
+  }
+  return spans;
+}
 function buildTitan(k: Kit, s: StructureCenter): void {
   const R0 = k.rnd;
-  const y0 = 270 + ((R0() * 40) | 0);
-  const R = 100 + ((R0() * 14) | 0);
+  const { y0, R } = titanLayout(R0);
   annulus(k, s.x, s.z, y0, R - 18, R, IRON_BLOCK, COPPER_BLOCK, 0xd1, 0.22);
   annulus(k, s.x, s.z, y0 - 5, R - 22, R - 8, DEEPSLATE_BRICKS, GLOWSTONE, 0xd2, 0.18);
   undersideCone(k, s.x, s.z, y0 - 1, R - 18, 40, DEEPSLATE_BRICKS, IRON_BLOCK);
@@ -1386,7 +1429,7 @@ function buildTitan(k: Kit, s: StructureCenter): void {
   line3(k, s.x - 62, y0 + 52, s.z, s.x - 26, y0 + 52, s.z, IRON_BLOCK, GLOWSTONE, 5);
   line3(k, s.x + 62, y0 + 38, s.z, s.x + 26, y0 + 38, s.z, IRON_BLOCK, GLOWSTONE, 5);
   // 六座烟囱
-  for (const [ox, oz] of [[-58, -44], [58, -44], [-58, 44], [58, 44], [0, -58], [0, 58]]) {
+  for (const [ox, oz] of TITAN_STACKS) {
     const px = s.x + ox, pz = s.z + oz;
     cylinder(k, px, pz, y0 + 4, y0 + 132, 6, 4.5, COPPER_BLOCK, IRON_BLOCK, GLOWSTONE, 9);
     for (let dy = 0; dy < 8; dy++) k.set(px, k.capY(y0 + 132 + dy), pz, dy === 0 ? GLOWSTONE : COPPER_BLOCK, false);
@@ -1424,6 +1467,24 @@ function buildTitan(k: Kit, s: StructureCenter): void {
   // 发动机两层环形维护甲板：齿轮 / 活塞旁可站立检修
   ringDeck(k, s.x, s.z, y0 + 40, 30, 40, IRON_BLOCK, COPPER_BLOCK, 24, 4);
   ringDeck(k, s.x, s.z, y0 + 82, 28, 36, IRON_BLOCK, COPPER_BLOCK, 24, 4);
+  // 四座桁架把维护环、主甲板和发动机连成整体，每一级都能看到斜撑和检修走道。
+  for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+    const tx = -dz, tz = dx;
+    const px = s.x + dx * 45, pz = s.z + dz * 45;
+    for (const side of [-4, 4]) {
+      const x = px + tx * side, z = pz + tz * side;
+      line3(k, x + dx * 11, y0 + 2, z + dz * 11, x, y0 + 94, z, DEEPSLATE_BRICKS, COPPER_BLOCK, 8);
+      line3(k, x - dx * 4, y0 + 12, z - dz * 4, x - dx * 4, y0 + 94, z - dz * 4, IRON_BLOCK, COPPER_BLOCK, 8);
+    }
+    for (let y = y0 + 14; y <= y0 + 78; y += 16) {
+      line3(k, px - tx * 4, y, pz - tz * 4, px + tx * 4, y + 16, pz + tz * 4, COPPER_BLOCK);
+      line3(k, px + tx * 4, y, pz + tz * 4, px - tx * 4, y + 16, pz - tz * 4, IRON_BLOCK);
+      line3(k, px - tx * 4, y, pz - tz * 4, px + tx * 4, y, pz + tz * 4, IRON_BLOCK, GLOWSTONE, 4);
+    }
+    walkway(k, px, y0 + 1, pz, s.x + dx * (R - 10), y0 + 1, s.z + dz * (R - 10), 2, DEEPSLATE_BRICKS, IRON_BLOCK, GLOWSTONE);
+    walkway(k, s.x + dx * 33, y0 + 40, s.z + dz * 33, px, y0 + 40, pz, 2, IRON_BLOCK, COPPER_BLOCK, GLOWSTONE);
+    walkway(k, s.x + dx * 31, y0 + 82, s.z + dz * 31, px, y0 + 82, pz, 2, IRON_BLOCK, COPPER_BLOCK, GLOWSTONE);
+  }
   for (let a = 0; a < 96; a++) {
     const ang = a / 96 * Math.PI * 2;
     const px = s.x + Math.round(Math.cos(ang) * (R - 2)), pz = s.z + Math.round(Math.sin(ang) * (R - 2));

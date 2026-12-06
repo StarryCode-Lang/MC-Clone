@@ -41,13 +41,8 @@ const storedSeed = (() => { try { return Number.parseInt(localStorage.getItem(SE
 export const SEED = (Number.isFinite(requestedSeed) ? requestedSeed : Number.isFinite(storedSeed) ? storedSeed : 1337) >>> 0;
 export const AUTOTEST = params.get('autotest') === '1';
 export const CHUNK = 16, H = 512, SEA = 34;        // chunk size, world height (512 格以容纳直插云端的巨构), sea level
-// World generation changes that alter terrain/structure output must advance this
-// value so persisted chunks can never be mistaken for a newer generator.
-// v5：新增青金石矿脉生成（官方批次/大小，见 worldgen.ts stampLapisVeins）——地形输出改变，
-// 旧版本生成的区块不含青金石，必须递增以避免新旧生成器混淆。
-// v6（2026-10-26）：方块 ID 重编号（青金石矿 105→251、附魔台 102→255 等，让位给物品 ID
-// 空间）——v5 缓存里以 105 存储的青金石在 v6 语义下无效，必须整体失效重建。
-export const WORLDGEN_VERSION = 41; // 第20波 奇观世界八文明巨构几何修复与形制升级（wonder_civ.ts stamp 输出改变）：aurelian 环上连续步道+城邦实体平台与径向入口连廊；voidchoir 壳内地板/钟室四柱双拱环/垂链锚块；mycelia 菌盖底板/菌柄内芯/中央→卫星菌丝桥；prism 晶柱径向外倾/档案立方三层楼板；titan 填实环形主甲板/双层维护甲板/齿轮传动轴；jovian 中上层环步道/环间斜梯连廊/3 宽十字天梯；seraph 三对羽状翼；cloudreef 发光航线与航标浮球。parity 基线在 fantasy 世界取指纹（tools/structure_parity_check.mjs 的 banner 为 world=fantasy），巨构几何改变使 crystal/citadel/ziggurat/continent 四区 hash 变化、spawn 区不变，基线已整体重生成（旧基线留档 test/artifacts/parity/）；fantasy 缓存命名空间按版本隔离重建 // 第19波 自然生态补全：树种升级/白桦·丛林巨树·深色橡木·红树/蘑菇岛/灰化土·砂土/滴水石洞穴/海带·可可·发光浆果藤/竹林边缘（extworldgen 确定性后处理——genChunkData 指纹不变，可观察输出改变 → 缓存命名空间整体失效重建） // 第16波 探索结构与群系：自然世界新增废弃营地/海底废墟/古迹废墟/试炼密室 + 村庄群系变体材料 + 子群系植被/细雪装饰（genChunkData 自然分支输出改变；奇观世界分支与 parity 指纹不变，基线版本字段单独更新；natural 缓存命名空间改按版本隔离） // 第15波 交互方块与生长系：紫水晶晶洞改「空心腔 + 母岩 + 芽/簇」（extworldgen 确定性后处理，genChunkData 指纹不变；缓存命名空间整体失效重建） // 第12波 末地深化：外岛 cell 群岛（heightAt END 分支扩展）+ 末地城多层/末地船 stamp（genChunkData END 分支输出改变 → 缓存命名空间整体失效重建；自然/奇观/下界分支与 parity 指纹不变，基线版本字段单独更新） // R83 下界深化：矿石/要塞/堡垒/化石/废弃传送门/巨型菌/玄武岩柱/群系过渡（extworldgen 确定性后处理；genChunkData 下界分支外的 parity 指纹不变，缓存命名空间整体失效重建——预期语义） // 第10波：地牢/废弃矿井/要塞自然刷怪笼（extworldgen 确定性后处理直写 u16 数据区——genChunkData 指纹不变，可观察输出改变 → 缓存命名空间整体失效重建） // R82（第4波）：珊瑚礁（extworldgen 确定性后处理，setExt 旁表通道——genChunkData 数据区不变、parity 指纹零漂移，缓存命名空间整体失效重建——预期语义） // R81：深板岩层/凝灰岩带 + 晶洞真玄武岩·方解石换装（extworldgen 确定性后处理，缓存命名空间整体失效重建——预期语义） // 第0波架构重构：区块存储 u8→u16（数据宽度变化 + 群系地表落格主通道，u8 时代缓存/存档回放整体失效重建） // R78：下界群系（netherBiomeAt 分流 + 群系地表） // R43：奇观美学装饰层 // R32-I：末地祭坛接入 + R31 府邸
+// 更新区块生成后递增版本，避免复用旧版地形缓存。
+export const WORLDGEN_VERSION = 42;
 /** 游戏规则（/gamerule；会话内状态，不随存档持久化——边界）。
  *  keepInventory 默认 true = 本项目既有行为（死亡不掉物品）；false = 官方默认语义（死亡掉落）。 */
 export const gameRules = { keepInventory: true, doDaylightCycle: true, doMobSpawning: true, doMobLoot: true }; // D140 生物生成开关 + R9-E D265 掉落开关（官方 doMobLoot，只门禁物品掉落、经验保留——边界） // v8：D42 沙漠神殿结构接入（自然世界）——地形输出改变，v7 缓存/存档整体失效重建
@@ -70,6 +65,12 @@ function rdByPixels(): number {
 }
 export let RD = Math.min(128, Math.max(6, Number.isFinite(requestedRd) ? requestedRd : rdByPixels()));
 export let UNLOAD = RD + 4;
+const requestedHorizon = Number.parseFloat(params.get('hz') || '');
+export function horizonDistanceChunks(): number {
+  const scale = requestedHorizon >= 1.5 && requestedHorizon <= 4
+    ? requestedHorizon : FANTASY_WORLD ? 3.45 : 3.2;
+  return RD * scale;
+}
 /** 待加载区块队列：扁平 Int32Array，每 4 槽一条 [cx, cz, distanceSq, priority]
  *  （此前为 9400+ 个元组数组，跨区块重建时整队分配 = 周期性 GC 尖峰）。
  *  PendingChunk 类型名保留给 _setPending 签名使用。 */
@@ -115,7 +116,10 @@ export interface UserSettings {
  * 视锥外扩到几何量 +20%、105 m/s 长途飞行掉到 61 fps。80° 是本机（Iris Xe / 2K）实测
  * 既能「看得更远更宽」又保住帧率的折中点：line 压测 82.64 fps（旧 75°/2.25×RD 为 77.35）。
  * URL `?fov=` 与设置滑杆仍可覆盖；用户主动调过的值优先。 */
-const settingsDefaults: UserSettings = { res: 0, sens: 1, tsens: 1, fov: 80, bob: 1, vol: 0.55, lang: 'zh', rd: 48, smaa: true, rm: false, visuals: 1 };
+const settingsDefaults: UserSettings = { res: 0, sens: 1, tsens: 1, fov: 80, bob: 1, vol: 0.55, lang: 'zh', rd: 0, smaa: true, rm: false, visuals: 1 };
+function localStorageSafe(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
 export const settings: UserSettings = Object.assign(
   settingsDefaults,
   (() => {
@@ -127,6 +131,9 @@ export const settings: UserSettings = Object.assign(
     // 减弱动效：首次运行（从未保存过该偏好）时跟随系统 prefers-reduced-motion 自动开启
     if (stored.rm === undefined && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) stored.rm = true;
     // 旧存档没有 visuals 字段时使用均衡写实；非法历史值回退到均衡档。
+    // 48 是旧版保存的默认值，实际上一直受输出分辨率上限约束。
+    if (localStorageSafe('mc_rd_auto_v1') !== '1' && stored.rd === 48) stored.rd = 0;
+    if (!Number.isInteger(stored.rd) || (stored.rd !== 0 && (stored.rd! < 6 || stored.rd! > 128))) stored.rd = 0;
     if (stored.visuals !== 0 && stored.visuals !== 1 && stored.visuals !== 2) stored.visuals = 1;
     return stored;
   })()
@@ -151,8 +158,12 @@ if (typeof document !== 'undefined') applyMotionPreference();
 export function touchSens() { return typeof settings.tsens === 'number' && settings.tsens > 0 ? settings.tsens : 1; }
 // v4：撤销旧版强制 96 区块的浏览器默认值；48 区块配合地平线 LOD 能更快形成连续画面。
 try {
+  if (localStorage.getItem('mc_rd_auto_v1') !== '1') {
+    localStorage.setItem('mc_settings', JSON.stringify(settings));
+    localStorage.setItem('mc_rd_auto_v1', '1');
+  }
   if (localStorage.getItem('mc_setver') !== '6') {
-    if ((settings.rd | 0) >= 96) settings.rd = 48;
+
     if (settings.res === 1.5 || settings.res === 2) settings.res = 0;
     // 人眼视野升级：历史默认 75°、以及本轮曾试用的 84°（都是「没被人改过」的默认值）
     // → 统一落到实测折中的 80°；用户自定义过的其它值保留，不覆盖个人偏好。
@@ -182,14 +193,14 @@ export let lang: 'zh' | 'en' = settings.lang === 'en' ? 'en' : 'zh';
 const I18N = {
   zh: {
     play: '开始游戏', continueGame: '继续游戏', settings: '设 置', help: '帮 助', back: '返 回',
-    menuSub: '— 程序化生成的平原世界，随你自由改造 —',
+    menuSub: '自然世界', menuFantasy: '奇观世界', menuNether: '下界', menuEnd: '末地',
     menuHint: 'V 切换生存 / 创造 · Shift 向前加速 · 双击空格飞行 · X 极速飞行（飞行中）· F5 视角 · M 音效',
     settingsTitle: '设 置', helpTitle: '帮 助',
-    setRes: '渲染分辨率', setSens: '视角灵敏度', setFov: '视野 (FOV)', setBob: '镜头摆动', setVol: '音效音量', setLang: '语言 Language', setRdL: '视距（渲染距离）', setSmaa: '清晰度增强 (SMAA)',
+    setRes: '渲染分辨率', setSens: '视角灵敏度', setFov: '视野 (FOV)', setBob: '镜头摆动', setVol: '音效音量', setLang: '语言 Language', setRdL: '视距（渲染距离）', setSmaa: '边缘抗锯齿',
     setRm: '减弱动效', setTsens: '触屏视角灵敏度', setVisuals: '画面风格',
     visuals0: '经典（原帧率）', visuals1: '均衡写实（推荐）', visuals2: '电影写实（SSR 反射 + 接触阴影）',
     res0: '原生分辨率（推荐）', res1: '标准（100%，最快）', res15: '高清（150% 超采样）', res2: '超清（200% 超采样）', res3: '极致（300% 超采样，需强显卡）',
-    rd8: '近（8 区块）', rd12: '中等（12 区块）', rd16: '远（16 区块）', rd24: '超远（24 区块）', rd32: '极远（32 区块）', rd48: '无尽（48 区块）', rd64: '天际（64 区块 = 1024 格）', rd96: '苍穹（96 区块 = 1536 格，推荐）', rd128: '无穷（128 区块 = 2048 格，需强机）',
+    rd0: '自动', rd8: '近（8 区块）', rd12: '中等（12 区块）', rd16: '远（16 区块）', rd24: '超远（24 区块）', rd32: '极远（32 区块）', rd48: '无尽（48 区块）', rd64: '天际（64 区块 = 1024 格）', rd96: '苍穹（96 区块 = 1536 格）', rd128: '无穷（128 区块 = 2048 格，需强机）',
     on: '开', off: '关',
     death: '你死了！', respawn: '重 生',
     invTitle: '创造模式物品库',
@@ -292,14 +303,14 @@ const I18N = {
   },
   en: {
     play: 'Play', continueGame: 'Resume', settings: 'Settings', help: 'Help', back: 'Back',
-    menuSub: '— A procedurally generated plains world, yours to reshape —',
+    menuSub: 'Natural world', menuFantasy: 'Wonder world', menuNether: 'Nether', menuEnd: 'End',
     menuHint: 'V survival/creative · Shift sprint · double-Space fly · X fast flight (while flying) · F5 view · M sound',
     settingsTitle: 'Settings', helpTitle: 'Help',
-    setRes: 'Resolution', setSens: 'Sensitivity', setFov: 'FOV', setBob: 'View Bobbing', setVol: 'Volume', setLang: '语言 Language', setRdL: '视距 Render Distance', setSmaa: 'Clarity boost (SMAA)',
+    setRes: 'Resolution', setSens: 'Sensitivity', setFov: 'FOV', setBob: 'View Bobbing', setVol: 'Volume', setLang: '语言 Language', setRdL: '视距 Render Distance', setSmaa: 'Edge antialiasing',
     setRm: 'Reduced Motion', setTsens: 'Touch Look Sensitivity', setVisuals: 'Visual Style',
     visuals0: 'Classic (original FPS)', visuals1: 'Balanced realism (recommended)', visuals2: 'Cinematic (SSR + contact shadows)',
     res0: 'Native resolution (recommended)', res1: 'Standard (100%, fastest)', res15: 'High (150% supersample)', res2: 'Ultra (200% supersample)', res3: 'Extreme (300%)',
-    rd8: 'Near (8 chunks)', rd12: 'Medium (12 chunks)', rd16: 'Far (16 chunks)', rd24: 'Ultra (24 chunks)', rd32: 'Extreme (32 chunks)', rd48: 'Endless (48 chunks)', rd64: 'Horizon (64 chunks = 1024 blocks)', rd96: 'Skyline (96 chunks = 1536 blocks, recommended)', rd128: 'Boundless (128 chunks = 2048 blocks)',
+    rd0: 'Automatic', rd8: 'Near (8 chunks)', rd12: 'Medium (12 chunks)', rd16: 'Far (16 chunks)', rd24: 'Ultra (24 chunks)', rd32: 'Extreme (32 chunks)', rd48: 'Endless (48 chunks)', rd64: 'Horizon (64 chunks = 1024 blocks)', rd96: 'Skyline (96 chunks = 1536 blocks, recommended)', rd128: 'Boundless (128 chunks = 2048 blocks)',
     on: 'On', off: 'Off',
     death: 'You Died!', respawn: 'Respawn',
     invTitle: 'Creative Inventory',
@@ -437,9 +448,8 @@ export function applySettings() {
   _renderer.setPixelRatio(effectivePixelRatio()); // 与设置中的 300% 上限一致；DRS 倍率在同一链路内生效
   if (sndMaster && !muted) sndMaster.gain.value = settings.vol;
   const testRd = Number.parseInt(params.get('trd') || '', 10);
-  // URL ?rd= 最优先；否则用「保存设置」与像素定标推荐值的较小者——2K 上把视距压到稳定点，
-  // 1080p 及更小窗口仍按 48 跑满视距。想手动看更远可用 ?rd=NN 覆盖。
-  const wantRd = AUTOTEST ? (Number.isFinite(testRd) ? testRd : 6) : (Number.isFinite(requestedRd) ? requestedRd : Math.min(settings.rd, rdByPixels()));
+  const wantRd = AUTOTEST ? (Number.isFinite(testRd) ? testRd : 6)
+    : Number.isFinite(requestedRd) ? requestedRd : settings.rd || rdByPixels();
   if (wantRd !== RD) { RD = Math.min(128, Math.max(6, wantRd | 0)); UNLOAD = RD + 4; lastPC = null; pending = null; }
   if (window.__syncCamFar) window.__syncCamFar(); // 远裁剪面随视距扩展（render.js 定义）
 }

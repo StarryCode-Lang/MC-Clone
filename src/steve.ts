@@ -154,7 +154,7 @@ export function steveDeathPose() {
   };
 }
 
-export function updateSteve(dt: number, held: HeldModels) {
+export function updateSteve(dt: number, held: HeldModels, renderPosition: THREE.Vector3) {
   const hb = Math.max(0.35, Math.min(1, curBright * 1.15));
   const heldItemModel = held.heldItemModel as THREE.Mesh | null;
   const handItemModel = held.handItemModel as THREE.Mesh | null;
@@ -168,8 +168,8 @@ export function updateSteve(dt: number, held: HeldModels) {
   steveGroup.visible = camMode !== 0 && !fpFallback && (!dead || deathT < 1.2);
   held.heldGroup.visible = camMode === 0 || fpFallback;
   if (!steveGroup.visible) return;
-  steveGroup.position.copy(player.pos);
-  steveGroup.position.y = player.pos.y - dk * 0.15;
+  steveGroup.position.copy(renderPosition);
+  steveGroup.position.y -= dk * 0.15;
   steveGroup.rotation.y = player.yaw;
   steveGroup.rotation.z = dk * 1.35;
   const hsp = Math.hypot(player.vel.x, player.vel.z);

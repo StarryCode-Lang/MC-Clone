@@ -9,7 +9,7 @@ import { FANTASY_WORLD } from './config';
  * - genDone 泵的补光+网格上限自适应：按泵调用间隔的帧时长 EMA 在 [1,6] 间缩放（60fps ≈ 基准值）
  * - 传输全部走 transferable（零拷贝移交）
  */
-import { applyChunkEdits, chunks, ckey, chunkEdits, getChunk, registerChunkExtCells } from './world';
+import { applyChunkEdits, chunks, ckey, getChunk, registerChunkExtCells } from './world';
 import { stampWorldgenExt } from './extworldgen';
 import { terrainMeshPoolStats } from './mesh_pool';
 import type { Chunk } from './chunktypes';

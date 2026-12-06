@@ -82,6 +82,9 @@ for (let cz = 0; cz < 8; cz++) for (let cx = 0; cx < 8; cx++) {
   chunks.push(c);
 }
 const newLeaves = [B.LEAVES_BIRCH, B.LEAVES_JUNGLE, B.LEAVES_DARK_OAK, B.LEAVES_MANGROVE, B.LEAVES_SPRUCE, B.LEAVES_ACACIA];
+check(B.isExtGridBlock(B.CHERRY_LOG) && B.isExtGridBlock(B.CHERRY_LEAVES), '樱花原木和树叶进入合并区块网格');
+check(B.lightBlocks(B.CHERRY_LOG) && !B.lightBlocks(B.CHERRY_LEAVES) && B.lightExtra(B.CHERRY_LEAVES) === 1,
+  '樱花树冠透光衰减，树干遮光');
 check(countAll(chunks, newLeaves) > 0, `六树种新树叶至少出现 1 块（got ${countAll(chunks, newLeaves)}）`);
 check(newLeaves.filter(id => countAll(chunks, [id]) > 0).length >= 3,
   `至少 3 种新树叶实际落地（got ${newLeaves.filter(id => countAll(chunks, [id]) > 0).length}）`);

@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import { CHUNK, H, SEA, SEED as CONFIG_SEED, WORLDGEN_VERSION, FANTASY_WORLD, NETHER_WORLD, END_WORLD, _setFantasyWorld, params } from './config';
-import { AIR, AMETHYST_BLOCK, CHERRY_LEAVES, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_BLOCK, LAPIS_ORE, LAVA, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_BLUE, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
+import { AIR, AMETHYST_BLOCK, BEDROCK, BOOKSHELF, BREWING_STAND, BRICKS, CANDLE, CHEST, COAL_ORE, COBBLE, COBWEB, COPPER_BLOCK, COPPER_ORE, DANDELION, DIAMOND_BLOCK, DIAMOND_ORE, DIRT, EMERALD_ORE, FURNACE, GLASS, GLOWSTONE, GOLD_BLOCK, GOLD_ORE, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LAVA, LEAVES, LOG, MELON, MOSS_COBBLE, OBSIDIAN, PLANKS, POPPY, CARROT_S7, POTATO_S7, PUMPKIN, QUARTZ, REDSTONE_ORE, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS, SUGAR_CANE, TALL_GRASS, TORCH, WATER, WHEAT, WOOL_RED, WOOL_ORANGE, TNT, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY } from './blocks';
 // 第16波：新结构材料（废弃营地 / 海底废墟 / 古迹废墟 / 试炼密室）
 import {
   COARSE_DIRT, FIRE_BLOCK, SUSPICIOUS_SAND, SUSPICIOUS_GRAVEL, PRISMARINE_BRICKS, DARK_PRISMARINE,
@@ -22,7 +22,7 @@ import { getW } from './wasm/registry';
 import type { TopSummary, WorldContext } from './types';
 import { GLAZED_BASE } from './wonder_r39_fam_terracotta';
 import type { StyleCtx } from './wonder_style';
-import { STYLES, lampBand, bannerRun, cornice, pinnacles, windowCol, buttress, colonnade, floatShards, corniceRound, mosaicBandRound, spire, crystalSpikes, icicles, archRow, mosaicBand } from './wonder_style';
+import { STYLES, lampBand, bannerRun, cornice, pinnacles, windowCol, buttress, colonnade, floatShards, corniceRound, mosaicBandRound, spire, crystalSpikes } from './wonder_style';
 
 // The worker receives its world context after this module is evaluated. Keep
 // the generation helpers mutable so seed/structure decisions use the same

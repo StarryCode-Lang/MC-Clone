@@ -57,7 +57,7 @@ function _apply(next: number): void {
 /** 降档请求（外部可直接触发，如切图/读档后已知会掉帧） */
 export function drsRequestLower(steps = 1): void {
   if (!drsEnabled) return;
-  for (let i = 0; i < steps; i++) _apply(Math.max(MIN_SCALE, renderScale - STEP_DOWN));
+  _apply(Math.max(MIN_SCALE, renderScale - STEP_DOWN * steps));
 }
 
 /** 切换画质/后处理重建后重开自适应窗口：着色器编译尖峰不应把倍率永久钉在 0.55×。 */
@@ -66,6 +66,7 @@ export function drsResetForQuality(): void {
   _ring.length = 0;
   _bad = 0; _good = 0; _clipN = 0; _clipSteps = 0;
   _upCeiling = 1; _ceilAt = -1e9; _lastChange = -1e9;
+  _lastUpFrame = -1e9;
   _warm = WARMUP;
   _apply(1);
 }

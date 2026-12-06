@@ -118,6 +118,7 @@ const port = Number(arg('--port', '8792'));          // 独立端口（≥8791�
 const debugPort = Number(arg('--debug-port', '9462'));
 const qualities = (arg('--qualities', '1')).split(',').map(Number);
 const modes = (arg('--modes', 'idle,walk,fly')).split(',').filter(Boolean);
+const supportedModes = ['idle', 'walk', 'sprint', 'jump', 'cruise', 'fly'];
 const headless = has('--headless');
 const withAudit = has('--with-audit'); // 默认只跑场景帧采样；加此开关才执行切档尖峰与地图审计
 const coreRadius = Number(arg('--core-radius', '2')); // 缺口判定近景区块半径（±R）
@@ -146,7 +147,7 @@ if (has('--help') || has('-h')) {
     '  --ms <n>               采样毫秒（默认 10000） --warm-ms <n> 预热毫秒（默认 12000）',
     '  --port <n>             Vite 端口（默认 8792） --debug-port <n> 调试端口（默认 9462）',
     '  --qualities <list>     画质档 0,1,2（默认 1，逗号分隔）',
-    '  --modes <list>         运动 idle,walk,fly（默认 idle,walk,fly）',
+    '  --modes <list>         运动 idle,walk,sprint,jump,cruise,fly（默认 idle,walk,fly）',
     '  --headless             无头模式（软件渲染诊断，结论不可外推）',
     '  --with-audit           切档尖峰 + 地图审计（默认只跑场景帧采样）',
     '  --core-radius <n>      缺口判定近景半径（默认 2）',
@@ -155,6 +156,9 @@ if (has('--help') || has('-h')) {
 }
 if (!['natural', 'fantasy', 'nether', 'end'].includes(world)) {
   throw new Error(`--world 必须是 natural|fantasy|nether|end，收到 ${world}`);
+}
+if (modes.length === 0 || modes.some(mode => !supportedModes.includes(mode))) {
+  throw new Error(`--modes 支持 ${supportedModes.join(',')}`);
 }
 if (!GAMEMODES.includes(gamemode)) {
   throw new Error(`--gamemode 必须是 ${GAMEMODES.join('|')}，收到 ${gamemode}`);
@@ -222,7 +226,8 @@ async function pageCollect(kind, start, opts) {
   // 优先走页面内真实命令路径（/gamemode → executeCommand，与玩家手动切模式同一条代码路径，
   // HUD/触屏按钮经全局门面同步）；命令模块导入失败时退回 config setter + __setGameMode 门面。
   const GM = opts.gamemode || 'auto';
-  const wantCreative = GM === 'creative' ? true : GM === 'survival' ? false : kind !== 'walk';
+  const flight = kind === 'fly' || kind === 'cruise';
+  const wantCreative = GM === 'creative' || (GM === 'auto' && (flight || kind === 'idle'));
   let cmdResult = null, cmdFallback = false;
   try {
     const cmds = await import('/src/commands.ts');
@@ -232,7 +237,7 @@ async function pageCollect(kind, start, opts) {
   }
   c._setCreative(wantCreative);
   (globalThis).__setGameMode?.(wantCreative);
-  c._setFlying(kind === 'fly');
+  c._setFlying(flight && wantCreative);
   c._setFastFlight(kind === 'fly');
   c._setFovBase(FOV);
   c._setDayTime(6000);
@@ -248,11 +253,11 @@ async function pageCollect(kind, start, opts) {
     if (treeAt(cx, cz) || treeAt(cx + 3, cz) || treeAt(cx - 3, cz) || treeAt(cx, cz + 3) || treeAt(cx, cz - 3)) continue;
     x = cx + 0.5; z = cz + 0.5; ground = hs[0]; break outer;
   }
-  const y = kind === 'fly' ? Math.max(ground + 56, SEA + 52) : ground + 1;
+  const y = flight ? Math.max(ground + 56, SEA + 52) : ground + 1;
   player.pos.set(x, y, z);
   player.vel.set(0, 0, 0);
-  player.yaw = 0.65; player.pitch = kind === 'fly' ? 0 : -0.08;
-  player.onGround = kind === 'walk'; player.inWater = false; player.headInWater = false;
+  player.yaw = 0.65; player.pitch = flight ? 0 : -0.08;
+  player.onGround = !flight; player.inWater = false; player.headInWater = false;
   c._setBobAmp(0); c._setWalkPhase(0);
   r.camera.fov = FOV; r.camera.updateProjectionMatrix();
 
@@ -273,6 +278,8 @@ async function pageCollect(kind, start, opts) {
 
   // 注入前进输入（只改输入状态；物理由主循环消费）。idle 不注入。
   keys.KeyW = kind !== 'idle';
+  keys.ShiftLeft = kind === 'sprint';
+  keys.Space = kind === 'jump';
 
   // ---- 采样窗口：探针 rAF 仅做只读观测 ----
   // 兜底：rAF 被浏览器后台节流/窗口遮挡停摆时，墙钟到期也必须收口，
@@ -351,7 +358,7 @@ async function pageCollect(kind, start, opts) {
   });
 
   const endSnap = snap();
-  keys.KeyW = false;
+  keys.KeyW = keys.ShiftLeft = keys.Space = false;
 
   // ---- 窗口内聚合 ----
   const elapsedMs = endSnap.t - startSnap.t;
@@ -428,7 +435,7 @@ async function pageCollect(kind, start, opts) {
     note: 'WebGPU 后端逐帧 triangles/drawCalls 在只读采样时点已被异步编码后清零；callsCumulative 为累计渲染调用旁证。该后端下逐帧几何批次数不可分。',
   };
 
-  const requested = kind === 'idle' ? 0 : kind === 'walk' ? 4.3 : 105;
+  const requested = { idle: 0, walk: c.WALK, jump: c.WALK, sprint: c.SPRINT, cruise: c.FLY_SPEED, fly: c.FLY_BOOST_SPEED * c.FAST_FLIGHT_MULT }[kind];
   const states = {};
   for (const f of frames) {
     const key = \`\${f.smaaEnabled}:\${f.ppReady}:\${f.ppQuality}\`;
@@ -457,9 +464,12 @@ async function pageCollect(kind, start, opts) {
     targetFovMin: Math.min(...frames.map(f => f.targetFov)), targetFovMax: Math.max(...frames.map(f => f.targetFov)),
     gpuMsP50: gpuP50 == null ? null : +gpuP50.toFixed(4),
     cpuMsP50: +cpuP50.toFixed(4),
+    frameProfile: window.__frameProfile ?? null,
+    sceneObjects: r.scene.children.length,
+    mobs: (await import('/src/entities.ts')).mobs.length,
     gfx,
     postProcessing: { ready: r.postProcessing.ready, quality: r.postProcessing.quality, features: r.postProcessing.features },
-    gamemode: { requested: GM, appliedCreative: wantCreative, actualCreative: c.creative, command: cmdResult, fallback: cmdFallback, flying: kind === 'fly' },
+    gamemode: { requested: GM, appliedCreative: wantCreative, actualCreative: c.creative, command: cmdResult, fallback: cmdFallback, flying: c.flying },
     frames,
 
     // ---- v2 新增字段 ----
@@ -516,7 +526,7 @@ async function pageSwitch(from, to, repeat) {
   const r = await import('/src/render.ts');
   const c = await import('/src/config.ts');
   const { player, keys } = await import('/src/player.ts');
-  keys.KeyW = false;
+  keys.KeyW = keys.ShiftLeft = keys.Space = false;
   player.vel.set(0, 0, 0); player.onGround = true;
   c._setDayTime(6000);
   r.camera.fov = 80; r.camera.updateProjectionMatrix();
@@ -586,7 +596,7 @@ const results = {
     at: new Date().toISOString(), node: process.version,
     viewport: { width, height, deviceScaleFactor: 1 },
     rd, fov, seed, sampleMs, warmupMs: warmMs, qualities, modes, headless, coreRadius,
-    world, gamemode, demo, drsDisabled: true,
+    world, gamemode, demo, drsDisabled: (queryOverrides.get('drs') ?? '0') === '0',
     customQuery: Object.fromEntries(queryOverrides),
     method: '真实 main.ts 玩法循环（?probe=1 驱动）；探针只注入输入与只读观测；预热后同一窗口采样；位置速度与速度矢量/引擎帧与呈现帧交叉核对',
     targetFrameMs: TARGET_FRAME_MS_90, caveat: null,
@@ -657,8 +667,12 @@ try {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         // 看门狗：页面侧 Promise 因 rAF 节流/挂起未决时，Node 侧 90s 收口，避免整轮永久挂起。
-        const watchdog = new Promise((_, rej) => setTimeout(() => rej(new Error(`probe watchdog: ${fn} exceeded 90000ms`)), 90000));
-        return await Promise.race([evaluate(expression), watchdog]);
+        let deadline;
+        const watchdog = new Promise((_, reject) => {
+          deadline = setTimeout(() => reject(new Error(`probe watchdog: ${fn} exceeded 90000ms`)), 90000);
+        });
+        try { return await Promise.race([evaluate(expression), watchdog]); }
+        finally { clearTimeout(deadline); }
       }
       catch (error) {
         lastError = error;

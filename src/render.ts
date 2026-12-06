@@ -5,7 +5,7 @@
 import * as THREE from 'three/webgpu';
 import type { Node } from 'three/webgpu';
 import { dot, float, hash, max, mix, normalize, positionLocal, pow, screenUV, uniform, vec3 } from 'three/tsl';
-import { FANTASY_WORLD, RD, SEED, applySettings, effRes, effectivePixelRatio, fovBase, params, settings, _registerRenderer } from './config';
+import { FANTASY_WORLD, SEED, applySettings, effRes, effectivePixelRatio, fovBase, horizonDistanceChunks, params, settings, _registerRenderer } from './config';
 import { fbm } from './noise';
 import { atlasTex } from './atlas';
 import { loadOptionalWithRetry } from './async_recovery';
@@ -34,6 +34,7 @@ export const CLOUD_LAYERS = (() => {
 export let smaaEnabled = new URLSearchParams(location.search).get('smaa') === '1' ||
   (settings.smaa !== false && new URLSearchParams(location.search).get('smaa') !== '0');
 export function setSmaa(v: boolean) {
+  if (smaaEnabled === v) return;
   smaaEnabled = v;
   settings.smaa = v;
   ensurePostProcessing();
@@ -101,17 +102,19 @@ export const NIGHT_TOP = new THREE.Color(0x020308), NIGHT_HOR = new THREE.Color(
 export const SUNSET_HOR = new THREE.Color(0xff8c3a), SUNSET_TOP = new THREE.Color(0x3a4470);
 // 初始雾按人眼大气透视距离取（晴天的最终值由 weather.ts 统一驱动）：
 // near 抬到 1.65×RD、far 到 2.85×RD —— 中景不再从 1.15×RD 就开始蒙灰，远处才淡出。
-scene.fog = new THREE.Fog(DAY_HOR.clone(), RD * 16 * 1.65, RD * 16 * 2.85);
+const initialFogFar = horizonDistanceChunks() * 16;
+scene.fog = new THREE.Fog(DAY_HOR.clone(), initialFogFar * 0.62, initialFogFar);
 /** 远景雾色相对地平线天空压暗/轻微去饱和（大气透视），避免远山剪影被雾糊成天空色而丢失层次。 */
 export function applyFogAtmosphereTint(c: THREE.Color): THREE.Color {
-  return c.multiplyScalar(0.92).lerp(new THREE.Color(0x8a939c), 0.07);
+  return c.multiplyScalar(0.92).lerp(atmosphereTint, 0.07);
 }
+const atmosphereTint = new THREE.Color(0x8a939c);
 export const camera = new THREE.PerspectiveCamera(fovBase, innerWidth / innerHeight, 0.1, 1700);
 camera.rotation.order = 'YXZ'; // 欧拉序初始化一次即可（每帧重置会白付 setter 的 change 回调）
 scene.add(camera);
 // 远裁剪面随视距扩展（地平线层覆盖到 2.85×RD，雾在边缘淡出，需留余量）
 function syncCameraFar() {
-  camera.far = Math.max(1900, RD * 16 * 2.6);
+  camera.far = Math.max(1900, horizonDistanceChunks() * 16 + 256);
   camera.updateProjectionMatrix();
 }
 syncCameraFar();
@@ -156,14 +159,22 @@ export function ensurePostProcessing(): void {
   }
   const generation = pipelineGeneration;
   const quality = visualQuality;
-  // 需要后处理时使用离屏 scenePass，避免默认深度附件参与最终合成；经典档关闭 SMAA 时仍走原始直接渲染路径。
+  const antialias = smaaEnabled;
   if (postProcessing.loading) { schedulePostProcessingRetry(); return; }
+  if (!antialias && quality === 0) {
+    disposePostProcessing();
+    postProcessing.quality = quality;
+    postProcessing.features = visualFeatures(quality);
+    return;
+  }
+  const fastEdges = antialias && quality === 1 && params.get('smaa') !== '1';
   void loadOptionalWithRetry(postProcessing, true, async () => {
-    const [tsl, smaaMod, gtaoMod, bloomMod, ssrMod] = await Promise.all([
+    const [tsl, smaaMod, fxaaMod, gtaoMod, bloomMod, ssrMod] = await Promise.all([
       import('three/tsl'),
-      import('three/addons/tsl/display/SMAANode.js'),
+      antialias && !fastEdges ? import('three/addons/tsl/display/SMAANode.js') : Promise.resolve(null),
+      fastEdges ? import('three/addons/tsl/display/FXAANode.js') : Promise.resolve(null),
       quality >= 1 ? import('three/addons/tsl/display/GTAONode.js') : Promise.resolve(null),
-      quality >= 1 ? import('three/addons/tsl/display/BloomNode.js') : Promise.resolve(null),
+      quality === 2 ? import('three/addons/tsl/display/BloomNode.js') : Promise.resolve(null),
       // SSRNode 使用本地复刻补丁版（src/tsl/SSRNode.patched.js）：仅修正步长计数的 int/float 混型，
       // 其余逻辑与 three 0.185.1 addon 保持一致；辅助依赖仍由 addon 提供。
       quality === 2 ? import('./tsl/SSRNode.patched.js') : Promise.resolve(null),
@@ -174,7 +185,8 @@ export function ensurePostProcessing(): void {
     try {
     // 后处理链自己负责最终输出；离屏场景Pass禁用MSAA，保证深度是可采样的单采样纹理。
     const scenePass = tsl.pass(scene, camera, { samples: 0 });
-    let color: Node<'vec4'> = scenePass.getTextureNode();
+    const sceneColor = scenePass.getTextureNode();
+    let color: Node<'vec4'> = fxaaMod ? fxaaMod.fxaa(sceneColor) as unknown as Node<'vec4'> : sceneColor;
     const depth = scenePass.getTextureNode('depth');
     // 单独渲染视空间法线靶，避免 MRT 与 ShadowMaterial 的 WebGPU pipeline 输出布局冲突。
     const normalPass = quality === 2 ? tsl.pass(scene, camera, { samples: 0 }) : null;
@@ -209,22 +221,36 @@ export function ensurePostProcessing(): void {
     if (quality >= 1 && gtaoMod) {
       // GTAONode 运行时明确支持 null 以从深度重建法线；@types/three 的函数签名漏了可空类型。
       const ao = gtaoMod.ao(depth, null as unknown as Parameters<typeof gtaoMod.ao>[1], camera);
-      ao.resolutionScale = quality === 2 ? 0.65 : 0.5;
+      ao.resolutionScale = quality === 2 ? 0.65 : 0.375;
       ao.radius.value = 1.4;
       ao.thickness.value = 1.8;
-      ao.samples.value = quality === 2 ? 16 : 8;
+      ao.samples.value = quality === 2 ? 16 : 6;
       ao.distanceExponent.value = 1.2;
       const occlusion = tsl.mix(tsl.float(1), ao, quality === 2 ? 0.62 : 0.42);
       color = color.mul(tsl.vec4(tsl.vec3(occlusion), 1));
       aoNode = ao;
     }
-    if (quality >= 1 && bloomMod) {
-      const bloom = bloomMod.bloom(color, quality === 2 ? 0.16 : 0.12, 0.35, quality === 2 ? 0.95 : 1.05);
+    if (quality === 1) {
+      // 低分辨率亮部扩散，同时采样中心和四个角，合成与抗锯齿共用最后一遍绘制。
+      let glow: Node<'vec3'> = tsl.vec3(0);
+      for (const [x, y] of [[0, 0], [-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+        const texel = sceneColor.sample(tsl.screenUV.add(tsl.vec2(x, y).mul(1.45).div(tsl.screenSize))).rgb;
+        const luminance = texel.dot(tsl.vec3(0.2126, 0.7152, 0.0722));
+        glow = glow.add(texel.mul(tsl.smoothstep(0.98, 1.48, luminance)));
+      }
+      const bloom = tsl.rtt(tsl.vec4(glow.mul(0.028), 0)).setResolutionScale(0.25);
+      disposers.push(() => bloom.renderTarget?.dispose());
+      color = color.add(bloom);
+    } else if (bloomMod) {
+      const bloom = bloomMod.bloom(color, 0.16, 0.35, 0.95);
       color = color.add(bloom);
       bloomNode = bloom;
     }
-    let smaaNode: unknown = null;
-    if (smaaEnabled) smaaNode = smaaMod.smaa(color);
+    // 均衡档用一遍边缘滤波；电影档保留 SMAA 的亚像素边缘质量。
+    // 控制中间纹理的生命周期，切档时随管线一并释放。
+    const aaInput = smaaMod ? tsl.convertToTexture(color) : null;
+    if (aaInput?.isRTTNode) disposers.push(() => aaInput.renderTarget?.dispose());
+    const smaaNode = aaInput ? smaaMod?.smaa(aaInput) : null;
     pp.outputNode = smaaNode ?? color;
 
     // —— 资源释放注册 ——
@@ -246,7 +272,7 @@ export function ensurePostProcessing(): void {
     });
     if (bloomNode) disposers.push(() => bloomNode.dispose?.());
     if (smaaNode) {
-      const sm = smaaNode as Record<string, { dispose?: () => void } | undefined>;
+      const sm = smaaNode as unknown as Record<string, { dispose?: () => void } | undefined>;
       disposers.push(() => {
         for (const k of ['_renderTargetEdges', '_renderTargetWeights', '_renderTargetBlend']) sm[k]?.dispose?.();
         for (const k of ['_materialEdges', '_materialWeights', '_materialBlend']) sm[k]?.dispose?.();

@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { FANTASY_WORLD, H, RD, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
-import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, RS_WIRE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks, isRepeater,
+import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks, isRepeater,
   isRedstoneTorch, isRedstoneDetail, isRedstoneWire, isRedstonePart, isLever, LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON, isFlatDecor, SNOW_LAYER,
   isDoor, DOOR_WOOD, DOOR_IRON, BREWING_STAND, isComparator,
   wireShapeMask, wireShapeTile } from './blocks'; // 第14波：红石线连接形状贴图（四邻掩码 → 图集 tile）
@@ -25,7 +25,7 @@ import { scene } from './render';
 import { BED_TOP_HEIGHT, opaqueCullNeighbor, player } from './player';
 import { getW } from './wasm/registry';
 import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
-import { markChunkGroupDirty, markChunkGroupRemoved, rebuildDirtyGroups } from './chunk_group';
+import { chunkGroupHasCoverage, markChunkGroupDirty, markChunkGroupRemoved, rebuildDirtyGroups } from './chunk_group';
 import { dropChunkState, enqueueGenDone, resetStreamBudget, stream, streamReady, requestGen, requestMesh, requestLightFor, inflightGenCount, pumpGenDone, meshQueuePush, pumpMeshQueue, pumpMeshReplies, meshReplyBacklog } from './stream';
 import { cacheGet, cachePut } from './cache';
 import { computeTops } from './worldgen';
@@ -1122,19 +1122,17 @@ export function updateChunks(budgetMs: number, maxN: number) {
   }
   // 远景组和地平线共享 updateChunks 的剩余时间，避免三个独立预算叠加超出一帧。
   { const _t = performance.now(); const farBudget = Math.max(0, deadline - performance.now()); rebuildFarGroups(maxN, Math.min(2.5, farBudget * 0.12)); streamPerf.far += performance.now() - _t; }
-  { const _t = performance.now(); const horizonBudget = Math.max(0, deadline - performance.now()); horizon.rebuild(Math.min(5, horizonBudget * 0.10)); streamPerf.horizon += performance.now() - _t; } // 地平线层：超出区块流送范围的解析高度壳（不生成区块数据）
   // 组网格重建（近景 4×4 区块合并 → 每组一次 draw）：在流送预算内每帧最多 2 组
-  { const _t = performance.now(); const gBudget = Math.max(0, deadline - performance.now()); rebuildDirtyGroups(gBudget, 4); streamPerf.group += performance.now() - _t; }
+  { const _t = performance.now(); const gBudget = Math.max(0, deadline - _t); rebuildDirtyGroups(gBudget, 4, horizon.markDirtyForChunk); streamPerf.group += performance.now() - _t; }
+  { const _t = performance.now(); const horizonBudget = Math.max(0, deadline - _t); horizon.rebuild(Math.min(5, horizonBudget * 0.10)); streamPerf.horizon += performance.now() - _t; }
   sweepChunks(pcx, pcz);
 }
 
 function chunkHasRenderedCoverage(cx: number, cz: number) {
-  const cc: Chunk | undefined = chunks.get(ckey(cx, cz));
-  if (!cc || !cc.tops) return false;
-  if (!cc.lodFar) return !!(cc.mesh || cc.wmesh);
+  if (chunkGroupHasCoverage(cx, cz)) return true;
   const g: FarGroup | undefined = farGroups.get((cx >> 3) + ',' + (cz >> 3));
   // dirty 只表示下一版待建；原子交换期间旧网格仍在场景内，仍算有效覆盖。
-  return !!(cc.mesh || cc.wmesh || (g && (g.mesh || g.wmesh) && g.coveredChunks?.has(ckey(cx, cz))));
+  return !!(g && (g.mesh || g.wmesh) && g.coveredChunks?.has(ckey(cx, cz)));
 }
 
 horizon = createHorizon({
@@ -1148,7 +1146,7 @@ horizon = createHorizon({
     return {
       loaded: !!c,
       lodFar: !!c?.lodFar,
-      local: !!(c?.mesh || c?.wmesh),
+      local: chunkGroupHasCoverage(cx, cz),
       far: !!(g && (g.mesh || g.wmesh) && g.coveredChunks?.has(ckey(cx, cz))),
     };
   },

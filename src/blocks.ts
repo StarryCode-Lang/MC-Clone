@@ -134,7 +134,7 @@ import {
   W19_GRID_IDS, LEAVES_FAMILY, isLeavesBlock, isTrialSpawner, isVaultBlock,
 } from './blocktables';
 /* 第17波（生存核心）：营火点燃/熄灭两态（ext 1700-1701，独立导入/导出保持巨型 import 行零结构改动） */
-import { CAMPFIRE, CAMPFIRE_UNLIT, isCampfire, isLitCampfire, campfireLitOf, campfireUnlitOf, W17_GRID_IDS } from './blocktables';
+import { CAMPFIRE, CAMPFIRE_UNLIT, W17_GRID_IDS } from './blocktables';
 export {
   CAMPFIRE, CAMPFIRE_UNLIT, isCampfire, isLitCampfire, campfireLitOf, campfireUnlitOf, W17_GRID_IDS,
   AIR, GRASS, DIRT, STONE, LOG, LEAVES, WATER, SAND, BEDROCK,
@@ -267,19 +267,8 @@ export {
 } from './blocktables';
 /* —— 第15波（交互方块与生长系）：独立导入/导出块，保持既有巨型 import 行零结构改动 —— */
 import {
-  LADDER_BASE, LADDER_END, isLadder, ladderFaceOf, ladderId, LADDER_DIRS, LADDER_CLIMB_SPEED,
-  SIGN_STAND, SIGN_WALL_BASE, SIGN_WALL_END, HANGING_SIGN_CEIL, HANGING_SIGN_WALL_BASE, HANGING_SIGN_WALL_END,
-  isSignStand, isSignWall, isHangingSignCeil, isHangingSignWall, isSign, isHangingSign, isAnySign,
-  signWallFaceOf, signWallId, hangingSignWallFaceOf, hangingSignWallId, signItemOf, SIGN_LINES, SIGN_LINE_CHARS,
-  SLAB_BOTTOM_IDS, TOP_SLAB_BASE, TOP_SLAB_END, isTopSlab, topSlabIdOf, bottomSlabOfTop, isSlabLike,
-  BARREL, BLAST_FURNACE, STONECUTTER, FLETCHING_TABLE, isBarrel, isBlastFurnace, isStonecutter, isFletchingTable, W15_STATION_IDS,
-  BUDDING_AMETHYST, AMETHYST_BUD_BASE, AMETHYST_BUD_END, AMETHYST_STAGES, AMETHYST_FACES,
-  amethystBudId, isAmethystBud, amethystBudFaceOf, amethystBudStageOf, isAmethystCluster, isBuddingAmethyst,
-  AMETHYST_FACE_DIRS, AMETHYST_STAGE_LIGHT, BUDDING_GROWTH_CHANCE,
-  DRIPSTONE_BLOCK, DRIPSTONE_POINT_BASE, DRIPSTONE_POINT_END, DRIPSTONE_ITEM, DRIPSTONE_MAX_LENGTH,
-  dripstonePointId, isPointedDripstone, dripstoneOrientOf, dripstoneThicknessOf, isStalactite, isStalagmite,
-  isStalagmiteTip, dripstoneFallDamage, DRIPSTONE_GROWTH_CHANCE,
-  W15_GRID_IDS, isW15Cube, W15_DECO_IDS,
+  LADDER_BASE, isLadder, ladderFaceOf, ladderId, SIGN_STAND, HANGING_SIGN_CEIL, isSignStand, isSignWall, isHangingSignCeil, isHangingSignWall, signWallFaceOf, signWallId, hangingSignWallFaceOf, hangingSignWallId, SLAB_BOTTOM_IDS, TOP_SLAB_BASE, BARREL, BLAST_FURNACE, STONECUTTER, FLETCHING_TABLE, BUDDING_AMETHYST, AMETHYST_STAGES, AMETHYST_FACES,
+  amethystBudId, DRIPSTONE_BLOCK, DRIPSTONE_ITEM, dripstonePointId, isPointedDripstone, dripstoneOrientOf, W15_GRID_IDS,
 } from './blocktables';
 export {
   LADDER_BASE, LADDER_END, isLadder, ladderFaceOf, ladderId, LADDER_DIRS, LADDER_CLIMB_SPEED,
@@ -299,7 +288,7 @@ export {
 /* —— 第12波（末地深化）：独立导入/导出块，保持既有巨型 import 行零结构改动 —— */
 import {
   CHORUS_FLOWER, END_ROD, ENDER_CHEST, END_GATEWAY,
-  isChorusFlower, isEndRod, isEnderChest, isEndGateway,
+  isChorusFlower, isEndRod,
 } from './blocktables';
 export {
   CHORUS_FLOWER, END_ROD, ENDER_CHEST, END_GATEWAY,
@@ -744,16 +733,8 @@ export {
 } from './blocktables';
 /* —— 第13波 红石基础件补齐（ext 1900-1942）—— */
 import {
-  TRAPDOOR_WOOD_BASE, TRAPDOOR_IRON_BASE, TRAPDOOR_COPPER_BASE, trapdoorBaseOf, isTrapdoor,
-  isTrapdoorWood, isTrapdoorIron, isTrapdoorCopper, trapdoorStateOf, trapdoorOpen, trapdoorClosedId,
-  trapdoorOpenId, trapdoorHandOpenable, trapdoorPowered, trapdoorHandToggle, trapdoorOpenDir,
-  OAK_FENCE, NETHER_BRICK_FENCE, FENCE_GATE, FENCE_GATE_OPEN, isFence, isFenceGate, fenceGateOpen,
-  fenceGatePowered, fenceGateToggle, BELL, isBell, LIGHTNING_ROD, LIGHTNING_ROD_ON, isLightningRod,
-  lightningRodLit, lightningRodOnOf, lightningRodOffOf,
-  ARAIL_X_OFF, ARAIL_X_ON, ARAIL_Z_OFF, ARAIL_Z_ON, isArail, arailOn, arailId, arailPoweredOf, prailPoweredOf,
-  RS_TORCH_WALL_BASE, RS_TORCH_WALL_END, isRsTorchWall, rsTorchWallFace, rsTorchWallOn, rsTorchWallId,
-  RS_TORCH_WALL_DIRS, rsTorchLit, rsTorchOnOf, rsTorchOffOf, torchSupportOf,
-  TRAPDOOR_CLOSED_IDS, FENCE_SOLID_IDS,
+  TRAPDOOR_WOOD_BASE, TRAPDOOR_IRON_BASE, TRAPDOOR_COPPER_BASE, OAK_FENCE, NETHER_BRICK_FENCE, FENCE_GATE, FENCE_GATE_OPEN, BELL, LIGHTNING_ROD, LIGHTNING_ROD_ON, ARAIL_X_OFF, RS_TORCH_WALL_BASE, rsTorchWallId,
+  RS_TORCH_WALL_DIRS,
 } from './blocktables';
 export {
   TRAPDOOR_WOOD_BASE, TRAPDOOR_IRON_BASE, TRAPDOOR_COPPER_BASE, trapdoorBaseOf, isTrapdoor,
@@ -769,19 +750,11 @@ export {
 } from './blocktables';
 /* —— 第14波 铜族方块 + 讲台 / 垂滴叶 / 合成器 + 红石线连接形状 —— */
 import {
-  COPPER_OXIDIZED_BLOCK_BASE, CUT_COPPER_BASE, CUT_COPPER_STAIRS_BASE, CUT_COPPER_SLAB_BASE,
-  CUT_COPPER_WALL_BASE, COPPER_GRATE_BASE, COPPER_BULB_BASE, COPPER_DOOR_BASE,
-  LECTERN_BASE, LECTERN_END, BIG_DRIPLEAF_BASE, BIG_DRIPLEAF_END, SMALL_DRIPLEAF, CRAFTER_BASE, CRAFTER_END,
-  copperBlockId, isCopperBlockStage, isCutCopper, cutCopperId, isCopperStair, copperStairId,
-  isCopperSlab, copperSlabId, isCopperWall, copperWallId, isCopperGrate, copperGrateId,
-  isCopperBulb, copperBulbId, copperBulbStageOf, copperBulbLit, copperBulbToggled, COPPER_BULB_LIT_BASE,
+  SMALL_DRIPLEAF, copperBlockId, cutCopperId, copperStairId,
+  copperSlabId, copperWallId, copperGrateId,
+  copperBulbId, COPPER_BULB_LIT_BASE,
   COPPER_GRID_IDS, CRAFTER_IDS,
-  isCopperDoor, copperDoorId, copperDoorStageOf, copperDoorOpen, copperDoorPowered, copperDoorToggled,
-  isCopperFamily, copperOxidationStageOf, copperScraped, COPPER_SHAPE_IDS, COPPER_DOOR_CLOSED_IDS,
-  isLectern, lecternId, lecternFacingOf, lecternHasBook, LECTERN_DIRS,
-  isBigDripleaf, bigDripleafId, bigDripleafTiltOf, bigDripleafSolid, isSmallDripleaf, BIG_DRIPLEAF_SOLID_IDS,
-  isCrafter, crafterId, crafterFacingOf, crafterTriggered, crafterTriggeredId, CRAFTER_DIRS,
-  wireShapeMask, wireShapeBandOf, wireShapeTile, WIRE_SHAPE_TILE_BASE, WIRE_SHAPE_TILE_END, WIRE_SHAPE_BANDS,
+  copperDoorId, lecternId, bigDripleafId, crafterId,
 } from './blocktables';
 export {
   COPPER_OXIDIZED_BLOCK_BASE, CUT_COPPER_BASE, CUT_COPPER_STAIRS_BASE, CUT_COPPER_SLAB_BASE,
@@ -2521,7 +2494,7 @@ for (const id of [GRASS, DIRT, STONE, LOG, LEAVES, SAND, BEDROCK, PLANKS, COBBLE
   FARMLAND, FARMLAND_M1, FARMLAND_M2, FARMLAND_M3, FARMLAND_M4, FARMLAND_M5, FARMLAND_M6, FARMLAND_M7,
   MELON, RS_LAMP, RS_LAMP_LIT, NOTE_BLOCK, JUKEBOX, TNT, BREWING_STAND, REDSTONE_BLOCK,
   DISPENSER, DROPPER, HOPPER, OBSERVER, OBSERVER_ON,
-  AMETHYST_BLOCK, ANCIENT_DEBRIS_BLOCK, SLIME_BLOCK, HONEY_BLOCK, NETHERRACK, END_STONE, PURPUR, END_STONE_BRICKS,
+  AMETHYST_BLOCK, ANCIENT_DEBRIS_BLOCK, CHERRY_LOG, CHERRY_LEAVES, SLIME_BLOCK, HONEY_BLOCK, NETHERRACK, END_STONE, PURPUR, END_STONE_BRICKS,
   POLISHED_BLACKSTONE, BASALT, BLACKSTONE_BRICKS, SMOOTH_STONE, SMOOTH_SANDSTONE, CUT_SANDSTONE, CUT_RED_SANDSTONE, CACTUS,
   SOUL_SAND, CRIMSON_NYLIUM, WARPED_NYLIUM, HAY_BLOCK,
   CONDUIT,

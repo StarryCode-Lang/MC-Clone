@@ -8,10 +8,10 @@ import { CIV_STRUCTURES } from './wonder_civ';
 import { navCompass, navDistanceText, navEdgePosition, navPoint, type NavPoint } from './nav_math';
 import { weather } from './weather';
 import { SPAWN, keys, player } from './player';
-import { invOpen, showToast } from './creative';
-import { _setMouseL, _setMouseR, lockPointer, locked, overlayEl, releaseGameInput } from './input';
+import { showToast } from './creative';
+import { _setMouseL, _setMouseR, releaseGameInput } from './input';
 import { markSaveDirty } from './savedata';
-import { markPanelOpen } from './ui/panels';
+import { closePanelAndResume, markPanelOpen } from './ui/panels';
 
 
 /* ============================================================
@@ -565,8 +565,7 @@ export function toggleMap() {
     markPanelOpen('mapOverlay'); // 参与「最后打开的先关」顺序（触屏返回按钮退化为登记序兜底）
     ensureMapBase();
   } else {
-    lockPointer();
-    setTimeout(() => { if (!locked && !invOpen && !mapOpen && !dead && overlayEl) overlayEl.style.display = 'flex'; }, 350);
+    closePanelAndResume();
   }
 }
 function returnToSpawn() {

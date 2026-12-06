@@ -167,7 +167,7 @@ function updateEffectRow() {
     } else cv.style.display = 'none';
   }
 }
-let _lastStatus = '';
+let shownHealth = -1, shownFood = -1, shownAir = -1, shownArmor = -1;
 let _lastEffectKey = '';
 let statusShown = '';        // #status 当前 display（避免每帧写 inline style）
 
@@ -178,32 +178,41 @@ export function updateStatusUI() {
   // 改为「值变化才写」。
   const wantDisplay = show ? 'block' : 'none';
   if (statusShown !== wantDisplay) { statusShown = wantDisplay; statusEl.style.display = wantDisplay; }
-  if (!show) { _lastStatus = 'hidden'; _tickLast = 0; return; }
+  if (!show) { _tickLast = 0; return; }
   // 难度生存 tick（Day10）：饥饿地板 / 和平回满。dt 自测（上限 0.1s，与主循环节流一致）
   const now = performance.now();
   const tickDt = _tickLast > 0 ? Math.min(0.1, (now - _tickLast) / 1000) : 0;
   _tickLast = now;
   difficultySurvivalTick(tickDt);
-  // 按需重绘：状态未变化时跳过 40 次画布绘制（每帧节省可观开销）
-  const ap = armorPoints();
-  const key = player.health + '|' + player.hunger.toFixed(2) + '|' + Math.ceil(player.air) + '|' + (player.headInWater ? 1 : 0) + '|' + ap;
+  const health = Math.ceil(player.health);
+  const food = Math.floor(player.hunger);
+  const air = player.headInWater || player.air < 10 ? Math.ceil(player.air) : 0;
+  const armor = armorPoints();
   // 效果条（D86）：无分配脏检查 —— 效果集/时长变化即刻重绘（不再定时延迟，
   // 否则「加效果后立刻看 HUD」会慢一拍）。
   if (effectRowDirty()) { updateEffectRow(); rememberEffectRow(); }
-  if (key === _lastStatus) return;
-  _lastStatus = key;
-  // 官方 HUD：没有护甲时不显示护甲条
-  armorRowEl.style.display = ap > 0 ? 'flex' : 'none';
-  for (let i = 0; i < 10; i++) {
-    const v = player.health - i * 2;
-    drawStat(heartCvs[i], v >= 2 ? heartFull : v === 1 ? heartHalf : heartEmpty);
-    const f = player.hunger - i * 2;
-    drawStat(foodCvs[i], f >= 1 ? foodFull : foodEmpty);
-    const a = Math.ceil(player.air) - i;
-    drawStat(airCvs[i], (player.headInWater || player.air < 10) && a > 0 ? bubbleIcon : null);
-    if (ap > 0) {
-      const av = ap - i * 2;
-      drawStat(armorCvs[i], av >= 2 ? armorFull : av === 1 ? armorHalf : armorEmpty);
+  // 按图标实际可见的等级更新每一行。跑步的小数饥饿值变化不会刷新生命或护甲。
+  if (health !== shownHealth) {
+    shownHealth = health;
+    for (let i = 0; i < 10; i++) {
+      const value = health - i * 2;
+      drawStat(heartCvs[i], value >= 2 ? heartFull : value === 1 ? heartHalf : heartEmpty);
+    }
+  }
+  if (food !== shownFood) {
+    shownFood = food;
+    for (let i = 0; i < 10; i++) drawStat(foodCvs[i], food > i * 2 ? foodFull : foodEmpty);
+  }
+  if (air !== shownAir) {
+    shownAir = air;
+    for (let i = 0; i < 10; i++) drawStat(airCvs[i], air > i ? bubbleIcon : null);
+  }
+  if (armor !== shownArmor) {
+    shownArmor = armor;
+    armorRowEl.style.display = armor > 0 ? 'flex' : 'none';
+    for (let i = 0; i < 10 && armor > 0; i++) {
+      const value = armor - i * 2;
+      drawStat(armorCvs[i], value >= 2 ? armorFull : value === 1 ? armorHalf : armorEmpty);
     }
   }
 }

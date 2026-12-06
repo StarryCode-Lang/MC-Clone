@@ -142,13 +142,10 @@
   .uiBtn:disabled, .mcbtn:disabled { opacity:.45; cursor:default; transform:none; }
   .uiBtn.primary { background:var(--ui-btn-primary-bg); border-color:var(--ui-btn-primary-border); }
   .uiBtn.primary:hover { background:var(--ui-btn-primary-hover); }
-  /* 主菜单按钮：保留 MC 立体灰渐变 + 内凹斜角 */
-  .mcbtn { width:min(280px,86vw); padding:11px 0; font-size:17px; letter-spacing:6px;
-    background:var(--ui-btn-bg); border-color:var(--ui-btn-border);
-    box-shadow:inset 2px 2px 0 rgba(255,255,255,.45), inset -2px -2px 0 rgba(0,0,0,.45);
-    text-shadow:2px 2px 0 rgba(0,0,0,.7); }
-  .mcbtn:hover { background:var(--ui-btn-bg-hover); }
-  .mcbtn:active { background:var(--ui-btn-bg-active); }
+  .mcbtn { width:min(268px,100%); min-height:44px; padding:10px 14px; font-size:14px;
+    background:#18252e; border:1px solid #3c5261; border-radius:7px; }
+  .mcbtn:hover { background:#243c49; border-color:#79adbb; }
+  .mcbtn:active { background:#20333f; }
 
   /* 输入：统一底色 / 描边 / 聚焦态 */
   .uiInput { width:100%; padding:var(--ui-input-pad); font-family:var(--font-ui);
@@ -156,6 +153,7 @@
     border:2px solid var(--ui-input-border); border-radius:4px; outline:none;
     transition:border-color var(--dur-fast) var(--ease-ui), box-shadow var(--dur-fast) var(--ease-ui); }
   .uiInput::placeholder { color:var(--ui-input-placeholder); }
+  select.uiInput { color-scheme:dark; }
   .uiInput:focus { border-color:var(--ui-input-border-focus); box-shadow:0 0 0 2px rgba(143,224,255,.35); }
 
   /* 格子：所有物品格统一外观（尺寸用修饰类 .sm 覆盖） */
@@ -418,31 +416,40 @@
 
   /* ===== 主菜单 / 设置 / 帮助 ===== */
   #overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
-    background:rgba(8,12,24,0.62); cursor:default; pointer-events:auto; z-index:var(--z-overlay);
-    overflow:auto; }
-  /* margin:auto（而不是只靠 align-items:center）：内容高于视口时不再把顶部裁掉 */
-  .menuView { display:flex; flex-direction:column; align-items:center; gap:14px; margin:auto; }
-  .menuView h1 { font-size:64px; letter-spacing:14px; color:#fff; padding-left:14px;
-    text-shadow:4px 4px 0 #3a3a3a, 6px 6px 0 rgba(0,0,0,0.6); font-weight:800; }
-  .menuView h2 { font-size:34px; letter-spacing:10px; color:#fff; padding-left:10px;
-    text-shadow:3px 3px 0 rgba(0,0,0,0.6); font-weight:800; margin-bottom:6px; }
-  .menuView .sub { color:var(--ui-text-gold); font-size:16px; font-weight:600;
-    text-shadow:2px 2px 0 rgba(0,0,0,0.8); animation:pulse 2.4s infinite; }
-  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.45} }
-  .btns { display:flex; flex-direction:column; gap:10px; margin-top:8px; }
-  .menuView .controls { display:grid; grid-template-columns:auto auto; gap:4px 22px;
-    color:#cfcfcf; font-size:14px; text-shadow:1px 1px 0 #000;
-    background:rgba(0,0,0,0.35); padding:14px 22px; border-radius:6px; }
+    --menu-gutter:clamp(8px,3vw,28px);
+    background:radial-gradient(ellipse at 50% 25%,#10202b42,#060b12c9);
+    cursor:default; pointer-events:auto; z-index:var(--z-overlay);
+    padding:var(--menu-gutter); }
+  .menuView { display:flex; flex-direction:column; align-items:center; gap:14px; margin:auto;
+    width:min(600px,100%); padding:clamp(14px,4vw,32px); color:#edf7f8;
+    max-height:calc(100dvh - 2 * var(--menu-gutter)); overflow:auto; overscroll-behavior:contain;
+    background:#101b25f5; border:1px solid #476070; border-radius:14px;
+    box-shadow:0 20px 64px #030a128c; }
+  .menuView > * { flex-shrink:0; }
+  .menuHead { display:flex; width:100%; align-items:center; justify-content:space-between; gap:12px; }
+  .menuHead .mcbtn { width:auto; }
+  #menuMain { width:min(440px,100%); }
+  .menuView h1 { font-size:clamp(44px,7vw,72px); line-height:1; letter-spacing:-.06em;
+    font-weight:800; color:#e4fbff; }
+  .menuView h2 { font-size:clamp(23px,4vw,34px); line-height:1.2; font-weight:750; }
+  .menuView .sub { color:#a0d6df; font-size:14px; font-weight:650; }
+  .btns { display:grid; width:100%; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:6px; }
+  .btns .mcbtn { width:100%; }
+  #btnPlay { grid-column:1/-1; min-height:52px; color:#07272c; background:#a9e2d7;
+    border-color:#c1f3ea; font-size:17px; }
+  #btnPlay:hover { background:#cbf1e9; }
+  .menuView .controls { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:5px 16px;
+    width:100%; color:#bdcdd5; font-size:14px; padding:12px 14px; background:#0b141d; border-radius:7px; }
   .menuView .controls b { color:#fff; }
-  .menuView .hint { color:#8a8a8a; font-size:13px; }
-  /* 设置界面 */
-  .setRows { display:flex; flex-direction:column; gap:12px; background:rgba(0,0,0,0.35);
-    padding:18px 26px; border-radius:6px; min-width:min(460px,92vw); }
-  .setRow { display:grid; grid-template-columns:110px 1fr 64px; align-items:center; gap:12px;
-    color:#ddd; font-size:14px; text-shadow:1px 1px 0 #000; }
-  .setRow select { width:100%; }
-  .setRow input[type=range] { width:100%; accent-color:#8fb1ff; }
-  .setRow .val { text-align:right; color:var(--ui-text-gold); font-weight:700; }
+  .menuView .hint { color:#b2c2cd; font-size:12px; text-align:center; line-height:1.55; }
+  .setRows { display:flex; flex-direction:column; width:100%; gap:8px; }
+  .setRow { display:grid; grid-template-columns:minmax(94px,1fr) minmax(0,2fr); align-items:center;
+    gap:6px 12px; padding:5px 0; color:#dde8ed; font-size:14px; border-bottom:1px solid #253745; }
+  .setRow :is(select,input) { width:100%; min-width:0; accent-color:#a9e2d7; }
+  .setRow .val { grid-column:2; color:#a0d6df; font-size:12px; font-variant-numeric:tabular-nums; }
+  .setRow .val:empty { display:none; }
+  .setRow:has(input[type=range]) { grid-template-columns:minmax(94px,1fr) minmax(0,2fr) 40px; }
+  .setRow input[type=range] + .val { grid-column:3; text-align:right; }
 
   /* ===== 窄屏适配（375px 等）：所有面板都要能收进视口 ===== */
   @media (max-width:560px) {
@@ -458,10 +465,7 @@
     #mapSidebar { width:min(86vw,52vh); max-height:24vh; flex-basis:auto; }
     #navWrap { top:86px; right:6px; transform:scale(.86); transform-origin:top right; }
     #deathScreen h1 { font-size:38px; letter-spacing:4px; }
-    .menuView h1 { font-size:42px; letter-spacing:8px; }
-    .menuView h2 { font-size:26px; letter-spacing:6px; }
-    .setRows { min-width:min(460px,92vw); padding:14px 16px; }
-    .setRow { grid-template-columns:86px 1fr 48px; gap:8px; font-size:13px; }
+    .setRow { font-size:13px; }
     #invTabs .invTab { padding:6px 10px; min-height:30px; }
     #invGrid { grid-template-columns:repeat(6,42px); gap:3px; }
     #crafterGrid { grid-template-columns:repeat(3,42px); }
@@ -653,19 +657,22 @@
     <!-- 主菜单 -->
     <div id="menuMain" class="menuView">
       <h1 id="menuTitle">MCC</h1>
-      <div class="sub" id="menuSub">— 程序化生成的平原世界，随你自由改造 —</div>
+      <div class="sub" id="menuSub">自然世界</div>
       <div class="btns">
-        <button id="btnNewWorld" class="mcbtn" style="display:none">新世界</button>
         <button id="btnPlay" class="mcbtn">开始游戏</button>
-        <button id="btnSpawn" class="mcbtn">回到出生点</button>
+        <button id="btnNewWorld" class="mcbtn" style="display:none">新世界</button>
         <button id="btnSettings" class="mcbtn">设 置</button>
         <button id="btnHelp" class="mcbtn">帮 助</button>
+        <button id="btnSpawn" class="mcbtn">回到出生点</button>
       </div>
       <div class="hint" id="menuHint">V 切换生存 / 创造 · E 物品库 · 双击空格飞行 · F5 视角 · M 音效</div>
     </div>
     <!-- 设置 -->
     <div id="menuSettings" class="menuView" style="display:none">
-      <h2 id="settingsTitle">设 置</h2>
+      <div class="menuHead">
+        <h2 id="settingsTitle">设 置</h2>
+        <button id="btnSetBack" class="mcbtn">返 回</button>
+      </div>
       <div class="setRows">
         <div class="setRow"><label id="setResL" for="setRes">渲染分辨率</label>
           <select id="setRes" class="uiInput">
@@ -675,17 +682,18 @@
             <option value="2">超清（200% 超采样）</option>
             <option value="3">极致（300% 超采样，需强显卡）</option>
           </select><span class="val" id="setResV"></span></div>
-        <div class="setRow"><label id="setSmaaL" for="setSmaa">清晰度增强 (SMAA)</label>
+        <div class="setRow"><label id="setSmaaL" for="setSmaa">边缘抗锯齿</label>
           <select id="setSmaa" class="uiInput"><option value="1">开</option><option value="0">关</option></select><span class="val" id="setSmaaV"></span></div>
         <div class="setRow"><label id="setRdL" for="setRd">视距（渲染距离）</label>
           <select id="setRd" class="uiInput">
+            <option value="0">自动</option>
             <option value="8">近（8 区块）</option>
             <option value="16">远（16 区块）</option>
             <option value="24">超远（24 区块）</option>
             <option value="32">极远（32 区块）</option>
             <option value="48">无尽（48 区块）</option>
             <option value="64">天际（64 区块 = 1024 格）</option>
-            <option value="96" selected>苍穹（96 区块 = 1536 格，推荐）</option>
+            <option value="96">苍穹（96 区块 = 1536 格）</option>
             <option value="128">无穷（128 区块 = 2048 格，需强机）</option>
           </select><span class="val" id="setRdV"></span></div>
         <div class="setRow"><label id="setSensL" for="setSens">视角灵敏度</label>
@@ -699,14 +707,15 @@
         <div class="setRow"><label id="setLangL" for="setLang">语言 Language</label>
           <select id="setLang" class="uiInput"><option value="zh">中文</option><option value="en">English</option></select><span class="val"></span></div>
       </div>
-      <button id="btnSetBack" class="mcbtn">返 回</button>
     </div>
     <!-- 帮助 -->
     <div id="menuHelp" class="menuView" style="display:none">
-      <h2 id="helpTitle">帮 助</h2>
+      <div class="menuHead">
+        <h2 id="helpTitle">帮 助</h2>
+        <button id="btnHelpBack" class="mcbtn">返 回</button>
+      </div>
       <div class="controls" id="helpGrid"></div>
       <div class="hint" id="helpTipEl">光线系统：阳光洒向地表，深洞与矿道会变暗；放置荧石或蜡烛可以照亮黑暗。</div>
-      <button id="btnHelpBack" class="mcbtn">返 回</button>
     </div>
   </div>
 </div>

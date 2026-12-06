@@ -1,7 +1,7 @@
 /* 地平线层（HORIZON LOD）：解析高度壳、结构剪影与交接状态。 */
 import * as THREE from 'three';
 import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
-import { H, RD, SEA, SEED, params } from './config';
+import { H, RD, SEA, SEED, horizonDistanceChunks } from './config';
 import { BLOCKS, BRICKS, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, GLASS, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LAPIS_BLOCK, MOSS_COBBLE, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
 import { hash2, mulberry32 } from './noise';
 import { tileUV } from './atlas';
@@ -11,6 +11,7 @@ import { airshipCenter, airshipLayout, aqueductCenter, aqueductLayout, babelCent
 import { scene } from './render';
 import { SPAWN, player } from './player';
 import { matHorizon, matWaterDirect } from './mesher_materials';
+import { sampleTitanHorizon, titanCenter } from './wonder_civ';
 import type { StructureCenter } from './worldgen';
 
 type SilhouetteCenter = StructureCenter;
@@ -18,11 +19,18 @@ type HorizonSegment = [number, number, number, number];
 type HorizonStamp = [number, number] | null;
 interface HorizonBuffers { pos: number[]; shade: number[]; skyl: number[]; blockl: number[]; uv: number[]; ind: number[]; }
 interface HorizonStructure { g: number; fn: (rx: number, rz: number) => SilhouetteCenter | null; stamp: (c: SilhouetteCenter, wx: number, wz: number) => HorizonStamp; }
-interface HorizonFloatingStructure { g: number; ext: number; fn: (rx: number, rz: number) => SilhouetteCenter | null; sample: (c: SilhouetteCenter, wx: number, wz: number, step: number) => HorizonSegment[]; }
+interface HorizonFloatingStructure {
+  g: number; ext: number;
+  fn: (rx: number, rz: number) => SilhouetteCenter | null;
+  sample: (c: SilhouetteCenter, wx: number, wz: number, step: number) => HorizonSegment[];
+  outsideStream?: boolean;
+}
+const HORIZON_EDGES = [[1, 0], [0, 1]] as const;
 interface CrystalSilhouette { x: number; z: number; mat: number; ph: number; rad: number; base: number; }
 type WonderElement = { t: 'col' | 'tower' | 'dome' | 'wall' | 'mono'; x: number; z: number; mat: number; y0?: number; hh?: number; r2?: number; len?: number; };
 interface WonderSilhouette { floaty: boolean; baseY: number; P: number; els: WonderElement[]; }
-interface HorizonGroup { mesh: THREE.Mesh | null; wmesh: THREE.Mesh | null; hx: number; hz: number; dirty?: boolean; dirtyAt?: number; urgent?: boolean; builtAt?: number; proxyChunks?: Set<string>; focusCx?: number; focusCz?: number; }
+interface HorizonSurface { step: number; gh: Float64Array; base: Float64Array; gt: Uint8Array; }
+interface HorizonGroup { surface?: HorizonSurface; mesh: THREE.Mesh | null; wmesh: THREE.Mesh | null; hx: number; hz: number; dirty?: boolean; dirtyAt?: number; urgent?: boolean; builtAt?: number; proxyChunks?: Set<string>; focusCx?: number; focusCz?: number; }
 
 export interface HorizonDeps {
   nearRadius: () => number;
@@ -383,6 +391,7 @@ const HZ_STRUCTS: HorizonStructure[] = [
 // 悬浮巨构：按地平线采样单元重放真实轮廓。每个单元独立让位给真实网格，
 // 避免以结构中心区块为开关造成整座巨构同时消失，也禁止巨大包围盒冒充圆形结构。
 const HZ_FLOAT: HorizonFloatingStructure[] = [
+  { g: 448, ext: 154, fn: titanCenter, sample: sampleTitanHorizon, outsideStream: true },
   { g: 512, ext: 202, fn: orbitalCenter, sample: (c, wx, wz, step) => { // R25 轨道巨环（倾斜浮空巨环）
       const L = orbitalLayout(c.x, c.z, c.h);
       const dx = wx - c.x, dz = wz - c.z;
@@ -491,14 +500,7 @@ function hzBox(x0: number, y0: number, z0: number, x1: number, y1: number, z1: n
   }
 }
 
-function buildHorizonTile(t: HorizonGroup) {
-  // 自适应步长：中远距离带（最显眼、真实网格尚未流送的 1.0–1.5×RD）用 8 格细采样，更远才降到 16 格。
-  // 细采样带从 RD+4 扩到 RD+8：人眼视野抬到 80° 后中景占比更大，粗采样在这个距离上已经能看出棱角。
-  const gd = Math.hypot(t.hx * HZ_CELL + HZ_CELL / 2 - player.pos.x / 16, t.hz * HZ_CELL + HZ_CELL / 2 - player.pos.z / 16);
-  const step = (gd > nearRadius + 4 && gd < RD + 8) ? 8 : 16;
-  const N = 256 / step;
-  const originX = t.hx * HZ_CELL * 16, originZ = t.hz * HZ_CELL * 16;
-  const NP = N + 1;
+function sampleHorizonSurface(originX: number, originZ: number, step: number, NP: number): HorizonSurface {
   const gh = new Float64Array(NP * NP);   // 最终高度（含剪影）
   const base = new Float64Array(NP * NP); // 纯地形高度
   const gt = new Uint8Array(NP * NP);     // 表面材质
@@ -530,13 +532,27 @@ function buildHorizonTile(t: HorizonGroup) {
       }
     }
   }
+  return { step, gh, base, gt };
+}
+
+function buildHorizonTile(t: HorizonGroup) {
+  // 自适应步长：中远距离带（最显眼、真实网格尚未流送的 1.0–1.5×RD）用 8 格细采样，更远才降到 16 格。
+  // 细采样带从 RD+4 扩到 RD+8：人眼视野抬到 80° 后中景占比更大，粗采样在这个距离上已经能看出棱角。
+  const gd = Math.hypot(t.hx * HZ_CELL + HZ_CELL / 2 - player.pos.x / 16, t.hz * HZ_CELL + HZ_CELL / 2 - player.pos.z / 16);
+  const step = (gd > nearRadius + 4 && gd < RD + 8) ? 8 : 16;
+  const N = 256 / step;
+  const originX = t.hx * HZ_CELL * 16, originZ = t.hz * HZ_CELL * 16;
+  const NP = N + 1;
+  if (t.surface?.step !== step) t.surface = sampleHorizonSurface(originX, originZ, step, NP);
+  const { gh, base, gt } = t.surface;
   // 覆盖图：该采样列是否已由真实网格（近景网格 / 已建成的远景组）渲染。
   // 仅当真实网格确实存在时才让位，杜绝"数据已生成、网格未建"的交接空档（中间空白带）。
-  const cov = new Uint8Array(NP * NP);
-  for (let iz = 0; iz < NP; iz++) for (let ix = 0; ix < NP; ix++) {
-    const ccx = t.hx * HZ_CELL + ((ix * step) >> 4), ccz = t.hz * HZ_CELL + ((iz * step) >> 4);
-    if (deps.chunkHasRenderedCoverage(ccx, ccz)) cov[ix + iz * NP] = 1;
+  const coverageStride = HZ_CELL + 1;
+  const coverage = new Uint8Array(coverageStride * coverageStride);
+  for (let z = 0; z <= HZ_CELL; z++) for (let x = 0; x <= HZ_CELL; x++) {
+    coverage[x + z * coverageStride] = +deps.chunkHasRenderedCoverage(t.hx * HZ_CELL + x, t.hz * HZ_CELL + z);
   }
+  const coverageAt = (ix: number, iz: number) => coverage[((ix * step) >> 4) + ((iz * step) >> 4) * coverageStride];
   // 邻居高度读取：瓦片边缘（ix/iz = N-1）的右/下邻列越出 gh 数组边界。
   // 越界列按「高于本列」处理 → 水面条件不成立、侧壁不生成，避免 undefined 比较带来的误判与幻影墙。
   const hAt = (ix: number, iz: number): number =>
@@ -550,7 +566,7 @@ function buildHorizonTile(t: HorizonGroup) {
     const top = gh[i], t2 = gt[i];
     const wx = originX + ix * step, wz = originZ + iz * step;
     const lxg = wx - originX, lzg = wz - originZ;
-    if (!cov[i]) {
+    if (!coverageAt(ix, iz)) {
       // 水面（未被剪影抬升的纯地形水域）：比真实水面低 0.375，真实网格覆盖后不闪面
       if (top < SEA && top === base[i] && hAt(ix + 1, iz) < SEA && hAt(ix, iz + 1) < SEA && hAt(ix + 1, iz + 1) < SEA) {
         const [u0, v0, u1, v1] = tileUV(8);
@@ -572,17 +588,17 @@ function buildHorizonTile(t: HorizonGroup) {
     }
     // 侧壁：纯解析采样两侧高度一致，可跨全高差（山崖 / 巨构立面完整呈现）。
     // 只要本列或邻列任一侧仍由地平线层渲染就画墙——真实网格接管一侧时接缝依然闭合。
-    for (const [dx, dz] of [[1, 0], [0, 1]]) {
+    for (const [dx, dz] of HORIZON_EDGES) {
       const nix = ix + dx, niz = iz + dz;
       const nTop = hAt(nix, niz);
-      if (nTop >= top) continue;
-      const ni = nix + niz * NP;
-      if (ni >= 0 && ni < NP * NP && cov[i] && cov[ni]) continue; // 两列都是真实网格：边界由真实网格负责
-      const B = BLOCKS[t2] || BLOCKS[GRASS];
+      if (nTop === top) continue;
+      if (coverageAt(ix, iz) && coverageAt(nix, niz)) continue; // 两列都是真实网格：边界由真实网格负责
+      const neighborHigher = nTop > top;
+      const B = BLOCKS[neighborHigher ? gt[nix + niz * NP] : t2] || BLOCKS[GRASS];
       const jit = 0.94 + hash2(wx * 3, wz * 7, SEED) * 0.06;
       const [su0, sv0, su1, sv1] = tileUV(B.tiles[0]);
       const vi2 = pos.length / 3;
-      const yLo = nTop + 0.5, yHi = top + 0.5;
+      const yLo = Math.min(nTop, top) + 0.5, yHi = Math.max(nTop, top) + 0.5;
       if (dx === 1) {
         pos.push(lxg + step, yLo, lzg, lxg + step, yLo, lzg + step, lxg + step, yHi, lzg + step, lxg + step, yHi, lzg);
       } else {
@@ -590,7 +606,8 @@ function buildHorizonTile(t: HorizonGroup) {
       }
       for (let k = 0; k < 4; k++) { shade.push(0.72 * jit); skyl.push(1); blockl.push(0); }
       uv.push(su0, sv0, su1, sv0, su1, sv1, su0, sv1);
-      ind.push(vi2, vi2 + 1, vi2 + 2, vi2, vi2 + 2, vi2 + 3);
+      if (neighborHigher) ind.push(vi2, vi2 + 2, vi2 + 1, vi2, vi2 + 3, vi2 + 2);
+      else ind.push(vi2, vi2 + 1, vi2 + 2, vi2, vi2 + 2, vi2 + 3);
     }
   }
   // 悬浮巨构远景壳：逐采样单元裁切。一个真实区块就绪时只接管自己的 16×16 区域，
@@ -603,10 +620,14 @@ function buildHorizonTile(t: HorizonGroup) {
     for (let rz = r0z; rz <= r1z; rz++) for (let rx = r0x; rx <= r1x; rx++) {
       const c = ft.fn(rx, rz);
       if (!c || Math.hypot(c.x - SPAWN.x, c.z - SPAWN.z) <= 220) continue;
-      for (let z = originZ; z < originZ + 256; z += step) for (let x = originX; x < originX + 256; x += step) {
+      // 整座锻炉进入区块流送范围后，由真实区块与远景组接管。
+      // 避免解析模型的整面铜墙在邻列遮住已经出现的检修架和齿轮。
+      if (ft.outsideStream && Math.hypot(c.x - player.pos.x, c.z - player.pos.z) <= (RD + 4) * 16 + ft.ext) continue;
+      for (let iz = 0; iz < N; iz++) for (let ix = 0; ix < N; ix++) {
+        const x = originX + ix * step, z = originZ + iz * step;
         const ccx = x >> 4, ccz = z >> 4;
         // coreRadius 内的区块由同步优先队列保证真实网格完整；这里绝不允许无碰撞替身进入。
-        if (Math.max(Math.abs(ccx - pcx), Math.abs(ccz - pcz)) <= coreRadius || deps.chunkHasRenderedCoverage(ccx, ccz)) continue;
+        if (Math.max(Math.abs(ccx - pcx), Math.abs(ccz - pcz)) <= coreRadius || coverageAt(ix, iz)) continue;
         const segs = ft.sample(c, x + step / 2, z + step / 2, step);
         for (const s of segs) {
           if (s[1] <= s[0]) continue;
@@ -658,19 +679,8 @@ function buildHorizonTile(t: HorizonGroup) {
 const wantKeys: string[] = [], wantHx: number[] = [], wantHz: number[] = [];
 let wantSet: Set<string> | null = null;
 let wantKeyCache = '';
-/**
- * 地平线解析层覆盖半径（×RD）。与晴天全雾距离（weather.ts `clearFogFar` = 2.85×RD）一致：
- * 旧值 2.25×RD 会在雾尚未散尽处就断成天空色，平视时表现为「地平线很近」。
- * 2.85×RD 在 2K/rd16 下约 730 格，瓦片数 25→49，单瓦片仍是解析采样（无区块生成成本），
- * 按 4 新瓦片/帧、3 脏瓦片/帧 + 7ms 预算分批，不会挤占流送预算。
- * URL `?hz=` 可覆盖（A/B 对照用）。
- */
-const HZ_COVER = (() => {
-  const q = Number.parseFloat(params.get('hz') || '');
-  return Number.isFinite(q) && q >= 1.5 && q <= 4 ? q : 2.85;
-})();
 function rebuildHorizonTiles(budgetMs = 7) {
-  const hr = RD * HZ_COVER; // 地平线覆盖 2.85×RD（解析层无区块生成成本，铺满整个远景）
+  const hr = horizonDistanceChunks();
   const pcx = player.pos.x / 16, pcz = player.pos.z / 16;
   const pcxI = Math.floor(pcx), pczI = Math.floor(pcz);
   const wantKey = pcxI + ',' + pczI + ',' + RD;

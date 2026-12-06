@@ -8,12 +8,10 @@ import { H, SEA, SEED, NETHER_WORLD, END_WORLD, curBright, dead, dayCount, dayTi
 import { hash2 } from './noise';
 import { gameRules } from './config';
 import { weather, wCur } from './weather';
-import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_EMERALD, IT_LEAD, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, LAVA, BLOCKS, SNOW_LAYER, SNOW, SAND , IT_PEARL, IT_DRAGON_EGG, IT_NETHER_STAR, IT_COD, IT_INK_SAC, IT_BONE, IT_COAL, IT_BLAZE_POWDER, IT_GOLD_NUGGET, IT_FLESH, IT_STRING, IT_ELYTRA, END_CRYSTAL, IT_DRAGON_BREATH, IT_OMINOUS_BANNER,
+import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BLOCK, IT_EGG, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_HARMING, IT_SPLASH_SLOWNESS, IT_TIPPED_SLOWNESS, IT_TIPPED_SLOWNESS_EXT, IT_TIPPED_SLOWNESS_IV, ITEMS, AIR, DOOR_WOOD, PUMPKIN, WATER, SNOW_LAYER, SAND , IT_DRAGON_EGG, IT_NETHER_STAR, IT_ELYTRA, END_CRYSTAL, IT_DRAGON_BREATH, IT_OMINOUS_BANNER,
   BEEHIVE, isBeehive, LOG, DANDELION, POPPY, ALLIUM, CORNFLOWER, AZURE_BLUET, OXEYE_DAISY, IT_SADDLE,
-  IT_TURTLE_SCUTE, IT_GOAT_HORN, IT_ARMADILLO_SCUTE, IT_WOLF_ARMOR,
-  IT_SLIME_BALL, FROGLIGHT_OCHRE, FROGLIGHT_VERDANT, FROGLIGHT_PEARLESCENT,
-  BEDROCK, END_PORTAL_TILE, END_GATEWAY, CHORUS_FLOWER, CHORUS_PLANT, TALL_GRASS } from './blocks'; // 第9波产物/蛙明灯 + 第12波末地深化方块
-import { biomeAt, overworldBiomeAt, citadelCenter, dungeonNear, heightAt, monumentCenter, outpostCenter, villageNear, witchHutCenter, locateStructure, endCitySites, endObsidianPillars, netherBiomeAt, bastionCenter, type NetherBiome } from './worldgen';
+  IT_TURTLE_SCUTE, IT_GOAT_HORN, IT_ARMADILLO_SCUTE, IT_SLIME_BALL, BEDROCK, END_PORTAL_TILE, END_GATEWAY, CHORUS_FLOWER, CHORUS_PLANT, TALL_GRASS } from './blocks'; // 第9波产物/蛙明灯 + 第12波末地深化方块
+import { biomeAt, overworldBiomeAt, citadelCenter, dungeonNear, heightAt, outpostCenter, villageNear, witchHutCenter, locateStructure, endCitySites, endObsidianPillars, netherBiomeAt } from './worldgen';
 import { endPoolLayout, endPoolCrystalSpots, isEndRespawnCrystalStand, dragonRespawnReady, cagedPillarIndices, endGatewaySite,
   endermanStareHit, endermanTeleportOffset, endermanCanCarry, ENDERMAN_ANGRY_SECONDS, ENDERMAN_WATER_DAMAGE, ENDERMAN_WATER_INTERVAL } from './end_rules'; // 第12波末地深化纯规则
 import { getBlock, setBlock } from './world';
@@ -70,9 +68,9 @@ import { touchMove } from './touch_state';
 import { isSolid, player, keys } from './player';
 import { camDir } from './interaction';
 import { damage } from './survival';
-import { deserializeEntities, serializeEntities, markSaveDirty } from './savedata';
+import { markSaveDirty } from './savedata';
 import { addEffect, effectRemaining } from './effects';
-import { playNoise, playTone, sndMobAt, sndPatrolHorn, sndSquid } from './audio';
+import { playTone, sndMobAt, sndPatrolHorn, sndSquid } from './audio';
 import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM, WITCH, WOLF, ZOMBIE, BABY_FEED_SPEEDUP, BABY_GROW_SECONDS, BABY_SCALE, BREED_COOLDOWN, DIFF_PEACEFUL, LOVE_SECONDS,
   WOOL_OF_COLOR, arrowDamage, babySheepColor, canEnterLove, canPair, canShoot, difficulty, golemAttackDamage, grazeDelay, hostileSpawnAllowed,
   isBreedFood, meleeHitAllowed, mobDrops, mobMeleeDamage, onDifficultyChanged, phantomSpawnAllowed, sheepColorIndex, sheepColorOfDye, wolfSpawnColor,
@@ -89,16 +87,14 @@ import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM,
   R86_SPAWN_RULES, W9_SPAWN_RULES, type HorseStats,
   SKELETON_TRAP, skeletonTrapTriggers, ILLUSIONER, barterLoot, BARTER_SECONDS, RAVAGER, ZOMBIE_VILLAGER } from './mobrules'; // 第10波：骷髅马陷阱/幻术师 // R83 猪灵以物易物
 import { updateSpawners } from './spawner'; // 第10波：刷怪笼运行时（登记制节拍）
-import { W9_MOB_HEALTH, W9_AI, goatColorByte, goatScreamingOf, goatHornsOf, goatRamDamage, goatScreamingRoll, goatBreedScreaming,
-  armadilloRolledDamage, armadilloScuteDelay, axolotlPlayDeadRoll, axolotlBreedVariant, axolotlVariantRoll, pandaVariantRoll, frogVariantOfBiome,
-  froglightOfVariant, snifferDigLoot, snifferDigDelay, frogTadpoleCount, wolfArmorAbsorb, wolfArmorRepair, WOLF_ARMOR_MAX_DURABILITY,
-  AXOLOTL_SPAWN_CAP } from './wonder_r87_wave9.ts';
+import { W9_MOB_HEALTH, W9_AI, goatColorByte, goatScreamingOf, goatHornsOf, goatRamDamage, goatScreamingRoll, armadilloScuteDelay, axolotlPlayDeadRoll, axolotlVariantRoll, pandaVariantRoll, frogVariantOfBiome,
+  froglightOfVariant, snifferDigLoot, snifferDigDelay } from './wonder_r87_wave9.ts';
 import { mobBody as mobBodyBase, villagerVariantOfBiome } from './mobrules';
 /** R53 潜影贝碰撞体旁表（mobrules.MOB_BODY 无条目——默认 0.6×1.2 与官方 1×1 壳体不符；
  *  mobrules 不在本批白名单，entities 侧包一层旁查，调用方语义不变）。 */
 const MOB_BODY_OVERRIDE: Record<string, { w: number; h: number }> = { shulker: { w: 1, h: 1 } };
 function mobBody(type: string) { return MOB_BODY_OVERRIDE[type] ?? mobBodyBase(type); }
-import { acquireMobModel, releaseMobModel, applyShearedLook, applyCatVariant, applyHelmet, applyWolfVariant, applyFoxCarry, applyHorseArmor, applyLlamaCarpet, applyW9Variant, applyWolfArmor, applyVillagerVariant, modelPoolStats, sheepWoolHex, applyEndermanCarry } from './mob_models';
+import { acquireMobModel, applyShearedLook, applyCatVariant, applyHelmet, applyWolfVariant, applyFoxCarry, applyW9Variant, applyVillagerVariant, modelPoolStats, sheepWoolHex, applyEndermanCarry } from './mob_models';
 import { serializeMobs, restoreMobs } from './mob_save';
 
 /** 模型池状态（测试钩子）：已缓存模型数 / 场景中模型对象数。 */
@@ -109,7 +105,7 @@ export function mobModelStats() {
 // —— 解耦 re-export：既有导入路径（'./entities'）保持不变 ——
 export { sheepWoolHex, applyShearedLook, serializeMobs, restoreMobs };
 import { blockLoot } from './mining';
-import { achvBreed, achvDungeonFound, achvKill, achvGolemBuilt, achvPhantomKilled, achvTameWolf, achvDragonKilled, achvWitherKilled } from './achievements';
+import { achvDungeonFound, achvKill, achvGolemBuilt, achvPhantomKilled, achvDragonKilled, achvWitherKilled } from './achievements';
 import { explodeAt } from './explosion';
 import { bumpStat } from './stats';
 import { achvRide } from './achievements';
@@ -120,11 +116,9 @@ import { findPath } from './pathfind';
 import type { Vec3i } from './pathfind';
 import { mobXp } from './experience';
 import { spawnOrbs, updateOrbs } from './orbs';
-import { VILLAGER_BREED_COOLDOWN, VILLAGER_BABY_GROW_SECONDS, isVillagerFood, villagerFeed, canVillageBreed,
-  villagePopulationCap, villageKeyOf, countVillagePopulation, cureSeconds, TRADER_DESPAWN_SECONDS,
-  TRADER_LLAMA_COUNT, traderShouldTurnInvisible, TRADER_VISIBILITY_TICK, golemSpawnAllowed, GOLEM_SPAWN_CHANCE,
-  VILLAGE_SPAWN_RULES, ZOMBIE_VILLAGER_HEALTH } from './village_rules';
-import { addGossip, shareGossip, GOSSIP_WITNESS_RADIUS, GOSSIP_CURE_SPREAD_RADIUS } from './gossip';
+import { villagePopulationCap, TRADER_DESPAWN_SECONDS,
+  traderShouldTurnInvisible, TRADER_VISIBILITY_TICK, ZOMBIE_VILLAGER_HEALTH } from './village_rules';
+import { shareGossip } from './gossip';
 
 
 /* ============================================================
@@ -462,7 +456,7 @@ export function mobBlockedAt(m: Mob, nx: number, nz: number) {
  * NATURAL_MOB_CAP / NATURAL_SPAWN_RULES / nether·end 权重表 + runNaturalSpawnTable 生成拍；
  * 该模块仅在函数体内引用本模块的 mobs / spawnMobAt（受控 ESM 环，无求值期依赖）。 */
 export * from './entities_spawn';
-import { NATURAL_MOB_CAP, NATURAL_SPAWN_RULES, NETHER_STRIDER_WEIGHT, netherBiomeSpawnPick, endSpawnPick, runNaturalSpawnTable, nextNetherSpawnAttempt } from './entities_spawn';
+import { NATURAL_MOB_CAP, NETHER_STRIDER_WEIGHT, netherBiomeSpawnPick, endSpawnPick, runNaturalSpawnTable, nextNetherSpawnAttempt } from './entities_spawn';
 
 let endSpawnAttempt = 0; // R52 末地生成尝试序号（hash2 确定性决策的熵源）
 let citySpawnAttempt = 0; // R53 末地城潜影贝生成尝试序号（同上，hash2 熵源）

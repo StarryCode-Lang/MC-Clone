@@ -105,6 +105,14 @@ export function chunkGroupDiagnostics(cx: number, cz: number) {
     : { groupKnown: false, terrain: null, water: null };
 }
 
+export function chunkGroupHasCoverage(cx: number, cz: number): boolean {
+  const group = groups.get((cx >> GROUP_SHIFT) + ',' + (cz >> GROUP_SHIFT));
+  if (!group) return false;
+  const key = ckey(cx, cz);
+  return (group.terrain.mesh?.parent === scene && group.terrain.slots.has(key))
+    || (group.water.mesh?.parent === scene && group.water.slots.has(key));
+}
+
 function newMeshState(): MeshState {
   return {
     mesh: null, geo: null, attr: null, arr: null, slots: new Map(),
@@ -321,7 +329,7 @@ function syncChunk(g: Group, cx: number, cz: number, remove: boolean): void {
 }
 
 /** 在流送预算内同步脏区块（每帧至多 maxChunks 块，超时留到下一帧）。 */
-export function rebuildDirtyGroups(budgetMs: number, maxChunks: number): number {
+export function rebuildDirtyGroups(budgetMs: number, maxChunks: number, onSync?: (cx: number, cz: number) => void): number {
   if (!dirty.size) return 0;
   const t0 = performance.now();
   let done = 0;
@@ -333,6 +341,7 @@ export function rebuildDirtyGroups(budgetMs: number, maxChunks: number): number 
     const cz = lo >= 0x8000 ? lo - 0x10000 : lo;
     const g = getGroup(cx >> GROUP_SHIFT, cz >> GROUP_SHIFT);
     syncChunk(g, cx, cz, mode === 'remove');
+    onSync?.(cx, cz);
     done++;
   }
   return done;

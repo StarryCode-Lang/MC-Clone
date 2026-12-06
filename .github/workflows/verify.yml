@@ -33,8 +33,7 @@ jobs:
       - run: node tools/delta_test.mjs --full
       - run: mkdir -p node_modules/.tmp
       - run: node tools/structure_parity_check.mjs node_modules/.tmp/parity-ci.json --baseline tools/parity_baseline.json
-      # 全部 91 个契约（纯 node，无浏览器/GPU 依赖）。此前 CI 不跑契约，
-      # 且 verify 的清单是硬编码的（只跑 32 个）→ 契约长期漂移无人发现。
+      # 纯 Node 契约以 test/contracts_manifest.mjs 为准。
       - run: npm run test:contracts
 
   wasm:

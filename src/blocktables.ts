@@ -289,8 +289,8 @@ export const W19_GRID_IDS: readonly number[] = [
   FROSTED_ICE, TRIAL_SPAWNER, TRIAL_SPAWNER_ACTIVE, VAULT, VAULT_OPEN, SPAWNER_WITHER,
 ];
 /** 树叶族（含橡木 LEAVES）：面剔除按不透明处理，但方块光穿透并额外衰减 1。 */
-export const LEAVES_FAMILY: readonly number[] = [LEAVES, LEAVES_SPRUCE, LEAVES_BIRCH, LEAVES_JUNGLE, LEAVES_ACACIA, LEAVES_DARK_OAK, LEAVES_MANGROVE];
-export const isLeavesBlock = (t: number): boolean => t === LEAVES || (t >= LEAVES_SPRUCE && t <= LEAVES_MANGROVE);
+export const LEAVES_FAMILY: readonly number[] = [LEAVES, CHERRY_LEAVES, LEAVES_SPRUCE, LEAVES_BIRCH, LEAVES_JUNGLE, LEAVES_ACACIA, LEAVES_DARK_OAK, LEAVES_MANGROVE];
+export const isLeavesBlock = (t: number): boolean => t === LEAVES || t === CHERRY_LEAVES || (t >= LEAVES_SPRUCE && t <= LEAVES_MANGROVE);
 export const isTrialSpawner = (t: number): boolean => t === TRIAL_SPAWNER || t === TRIAL_SPAWNER_ACTIVE;
 export const isVaultBlock = (t: number): boolean => t === VAULT || t === VAULT_OPEN;
 
@@ -1710,11 +1710,11 @@ export const W15_DECO_IDS: readonly number[] = [
  * 16 位 ID 索引）、远景 LOD topType 全部原生生效。
  * 入选标准：单一整格盒体（无逐格状态机 / 无邻接形状 / 无运行时侧表）。
  * 仍留旁表的：楼梯/台阶/墙三形（blockGeoFor 多盒）、活塞/门/陷阱箱（状态机）、
- * 蜂巢（蜜位侧表）、旗帜/玻璃板（邻接轴向）、轨道/紫水晶渲染外的樱花树（专用池化渲染已高效）等。
+ * 蜂巢（蜜位侧表）、旗帜/玻璃板（邻接轴向）、铁轨等。
  * 旁表语义此后只剩真正的运行时侧表（朝向/阶段/开关态等不进 ID 的状态）。
  * 存档迁移：旧档 edits 里这些 ID 仍按格索引记录，applyChunkEdits 读取时按本表写回数据区（零迁移成本）。 */
 export const EXT_GRID_IDS: readonly number[] = [
-  AMETHYST_BLOCK, ANCIENT_DEBRIS_BLOCK,
+  AMETHYST_BLOCK, ANCIENT_DEBRIS_BLOCK, CHERRY_LOG, CHERRY_LEAVES,
   SLIME_BLOCK, HONEY_BLOCK,
   NETHERRACK, END_STONE, PURPUR,
   END_STONE_BRICKS,
@@ -2140,7 +2140,7 @@ export const OPAQUE_IDS = [
   HOPPER, // 漏斗（D448 实心整格简化；官方为顶面实心底带漏口，边界见日志）
   OBSERVER, OBSERVER_ON, // 观察者（D453 实心整格；朝向侧表）
   // —— 第0波架构重构：整格 ext 方块回归区块网格主通道（EXT_GRID_IDS 成员；两表必须同步，table_drift 守护）——
-  AMETHYST_BLOCK, ANCIENT_DEBRIS_BLOCK, SLIME_BLOCK, HONEY_BLOCK,
+  AMETHYST_BLOCK, ANCIENT_DEBRIS_BLOCK, CHERRY_LOG, CHERRY_LEAVES, SLIME_BLOCK, HONEY_BLOCK,
   NETHERRACK, END_STONE, PURPUR, END_STONE_BRICKS,
   POLISHED_BLACKSTONE, BASALT, BLACKSTONE_BRICKS,
   SMOOTH_STONE, SMOOTH_SANDSTONE, CUT_SANDSTONE, CUT_RED_SANDSTONE, CACTUS,

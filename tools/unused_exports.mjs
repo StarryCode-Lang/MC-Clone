@@ -40,6 +40,7 @@ const mdIdx = argv.indexOf('--md');
 const mdPath = mdIdx >= 0 ? argv[mdIdx + 1] : null;
 
 const CODE_EXT = new Set(['.ts', '.mjs', '.js']);
+const artifactsDir = path.join(root, 'test', 'artifacts');
 
 function walk(dir, out = []) {
   let entries;
@@ -47,6 +48,7 @@ function walk(dir, out = []) {
   for (const name of entries) {
     if (name === 'node_modules' || name.startsWith('.')) continue;
     const full = path.join(dir, name);
+    if (full === artifactsDir) continue;
     const st = statSync(full);
     if (st.isDirectory()) walk(full, out);
     else if (CODE_EXT.has(path.extname(name))) out.push(full);
@@ -204,7 +206,7 @@ if (mdPath) {
   out.push('## 一、总数', '');
   out.push(`- 扫描范围：src / test / tools 全部 .ts/.mjs/.js；声明来源：\`src/**/*.ts\`。`);
   out.push(`- 导出总数：**${rows.length}**（${new Set(rows.map(r => r.file)).size} 个文件）。`);
-  out.push(`- 外部引用为 0 的导出：**${zeroExternal.length}**（动态钩子 ${(byCategory['dynamic-hook'] ?? []).length} + 仅自用 ${(byCategory['self-only'] ?? []).length} + 真死 ${(byCategory.dead ?? []).length}）。`);
+  out.push(`- 外部引用为 0 的导出：**${zeroExternal.length}**（动态钩子 ${(byCategory['dynamic-hook'] ?? []).length} + 仅自用 ${(byCategory['self-only'] ?? []).length} + 待核查 ${(byCategory.dead ?? []).length}）。`);
   out.push(`- 另有 **${(byCategory['contract-only'] ?? []).length}** 个导出只有 test/tools 引用（src 内无引用，external > 0）。`);
   out.push(`- 清单 2.3 记「零引用导出 95 个」，其扫描口径未留记录，本工具无法复现该数字（本口径得 ${zeroExternal.length}）；`);
   out.push(`  分类明细见下，如需对账请以本文件为准并说明口径差异。`, '');
@@ -212,7 +214,7 @@ if (mdPath) {
   for (const k of Object.keys(CATEGORY_LABEL)) out.push(`| ${CATEGORY_LABEL[k]} | ${(byCategory[k] ?? []).length} | \`${k}\` |`);
   out.push('');
   const groups = [
-    ['dead', '二、疑似真死代码（外部 0 + 自身文件 0）', '可直接删除；本轮按任务要求不删。'],
+    ['dead', '二、疑似未使用导出（外部 0 + 自身文件 0）', '删除前核查动态调用、脚本入口和模块初始化副作用。'],
     ['self-only', '三、仅声明文件自用（外部 0，自身文件有引用）', '不是死代码，但可降级为非导出符号（`export` 可去掉），降低公开面。'],
     ['dynamic-hook', '四、动态钩子（外部 0，但被 `globalThis.X = name` 赋值）', '保留：由字符串钩子/存档往返等动态路径使用，静态扫描不可见调用点。'],
     ['contract-only', '五、仅契约 / 工具使用（其他 src 无引用）', '保留：`test/contracts/*` 与 `tools/*` 依赖；删前需同步契约。'],
@@ -236,7 +238,7 @@ if (mdPath) {
   out.push('## 六、扫描口径与已知局限', '');
   out.push('1. 引用计数按标识符 token 统计（`/[^A-Za-z0-9_$]+/` 切分），因此 `import * as ns` 后的 `ns.name`、');
   out.push('   `typeof import(\'./x\')[\'name\']`、模板字符串里的名字都能命中；反过来，**注释与文档里的提及也计入**，');
-  out.push('   所以本清单偏保守（可能把真死代码算成 used，不会把活代码算成 dead）。');
+  out.push('   所以 token 命中或缺失都需要结合实际调用路径核查。');
   out.push('2. 声明自身不计入引用：按 `(file, name)` 统计声明记录条数，从该文件词频里等量扣除');
   out.push('   （不是整行剔除——否则「只在另一条声明行里被引用的类型」，如 `createStationIo(o: StationIoOptions)`，会被误判零引用）。');
   out.push('3. 同名导出分属多个模块时无法区分（同一名字互相「洗白」），故 dead 清单里若出现与热点同名的条目，');

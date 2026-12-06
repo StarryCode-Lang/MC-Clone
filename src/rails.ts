@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import {
-  AIR, RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW, AMETHYST_BLOCK, CHERRY_LOG, CHERRY_LEAVES, isAmethystBlock, isCherryLog, isCherryLeaves,
+  RAIL_X, RAIL_Z, RAIL_NX, RAIL_NW, RAIL_SX, RAIL_SW,
   PRAIL_X_OFF, PRAIL_X_ON, PRAIL_Z_OFF, PRAIL_Z_ON,
   DRAIL_X_OFF, DRAIL_X_ON, DRAIL_Z_OFF, DRAIL_Z_ON,
   ARAIL_X_OFF, ARAIL_X_ON, ARAIL_Z_OFF, ARAIL_Z_ON,
@@ -16,7 +16,7 @@ import { chunks, ckey, getBlock, setBlock } from './world';
 import { extCellsArray } from './ext_registry'; // 第0波：登记制对账（此前 0.5s 全扫 chunks.values()）
 import { scene } from './render';
 import { railLinksAt, railRetarget } from './rail_rules';
-import { atlasTex, tileAvg } from './atlas';
+import { atlasTex } from './atlas';
 import { tileUV } from './tileuv';
 import { markSaveDirty } from './savedata';
 import { mobs } from './entities';
@@ -72,7 +72,6 @@ interface RailBatch { mesh: THREE.Mesh | null; cells: Map<string, RailCell>; dir
 const railCells = new Map<string, RailCell>();
 const railBatches = new Map<string, RailBatch>();
 const railMat = new THREE.MeshBasicMaterial({ map: atlasTex, alphaTest: 0.5, side: THREE.DoubleSide });
-const amWantSet = new Set<string>();
 const RAIL_LIFE = 0.5;
 /** 单拍登记遍历预算（登记上限 32768；超出时轮转覆盖）。 */
 const RAIL_SWEEP_BUDGET = 4096;
@@ -186,25 +185,11 @@ export function updateRails(dt: number): void {
   railT -= dt;
   if (railT > 0) { tickDetectors(); return; }
   railT = RAIL_LIFE;
-  const seen = new Set<string>();
   const registry = extCellsArray();
   const n = registry.length;
   const scanned = Math.min(n, RAIL_SWEEP_BUDGET);
   for (let i = 0; i < scanned; i++) {
     const [cellKey, t] = registry[(railCursor + i) % n]!;
-    seen.add(cellKey);
-    if (isAmethystBlock(t)) {
-      const [wx, y, wz] = cellKey.split(',').map(Number);
-      syncAmethystAt(wx, y, wz);
-      amWantSet.add(wx + ',' + y + ',' + wz);
-      continue;
-    }
-    if (isCherryLog(t) || isCherryLeaves(t)) {
-      const [wx, y, wz] = cellKey.split(',').map(Number);
-      syncCherryAt(wx, y, wz, t);
-      amWantSet.add(wx + ',' + y + ',' + wz);
-      continue;
-    }
     if (!isRailFamily(t)) continue;
     const [wx, y, wz] = cellKey.split(',').map(Number);
     noteRailCell(wx, y, wz, t);
@@ -212,14 +197,6 @@ export function updateRails(dt: number): void {
   railCursor = n ? (railCursor + scanned) % n : 0;
   syncRailBatches();
   railStats.cells = railCells.size;
-  // 紫水晶块（D532）+ 樱花树（D537）：本帧扫描窗口收集 amWantSet → 统一 sweep → 清空
-  for (const [k, m] of cherryMeshes) {
-    if (amWantSet.has(k) || !seen.has(k)) continue;
-    scene.remove(m);
-    cherryMeshes.delete(k);
-  }
-  amSweep(amWantSet, seen);
-  amWantSet.clear();
 }
 
 /* —— 探测铁轨：矿车脚部格重合 → 通电（官方：矿车经过 → 信号 15；离开 → 熄灭）—— */
@@ -246,51 +223,6 @@ function cartInCell(x: number, y: number, z: number): boolean {
     if (Math.floor(m.pos.x) === x && Math.floor(m.pos.y) === y && Math.floor(m.pos.z) === z) return true; // pos.y 即格底也算（同绊线/压力板修正）
   }
   return false;
-}
-/** 紫水晶块渲染（D532）：共享 BoxGeometry + 紫晶材质，cell 定位（与轨道同一对账循环）。 */
-const amGeo = new THREE.BoxGeometry(1, 1, 1);
-const amMat = new THREE.MeshBasicMaterial({ color: 0x8a5ac8 });
-const amMeshes = new Map<string, THREE.Mesh>();
-const amPool: THREE.Mesh[] = [];
-/** 紫水晶块渲染对账（第0波：登记表坐标直达；此前 amKey/格索引反解走区块对象）。 */
-function syncAmethystAt(wx: number, y: number, wz: number): void {
-  const k = wx + ',' + y + ',' + wz;
-  let m = amMeshes.get(k);
-  if (!m) {
-    m = amPool.pop() ?? new THREE.Mesh(amGeo, amMat);
-    m.position.set(wx + 0.5, y + 0.5, wz + 0.5);
-    scene.add(m);
-    amMeshes.set(k, m);
-  }
-}
-/** 樱花原木/树叶渲染（D537）：树干竖盒、树叶粉盒（材质分色）。 */
-const cherryLogMat = new THREE.MeshBasicMaterial({ color: 0x9a6a78 });
-const cherryLeafMat = new THREE.MeshBasicMaterial({ color: 0xf4b8d0 });
-const cherryMeshes = new Map<string, THREE.Mesh>();
-/** 樱花原木/树叶渲染对账（第0波：登记表坐标直达）。 */
-function syncCherryAt(wx: number, y: number, wz: number, t: number): void {
-  const k = wx + ',' + y + ',' + wz;
-  let m = cherryMeshes.get(k);
-  const mat = isCherryLog(t) ? cherryLogMat : cherryLeafMat;
-  if (!m) {
-    const geo = isCherryLog(t) ? new THREE.BoxGeometry(0.6, 1, 0.6) : new THREE.BoxGeometry(1, 1, 1);
-    m = new THREE.Mesh(geo, mat);
-    m.position.set(wx + 0.5, y + 0.5, wz + 0.5);
-    scene.add(m);
-    cherryMeshes.set(k, m);
-  } else if (m.material !== mat) {
-    m.material = mat;
-    m.position.set(wx + 0.5, y + 0.5, wz + 0.5);
-  }
-}
-/** 对账末尾：清掉不再是紫水晶的 Mesh（seen 传入时只清理本拍扫描窗口内的格）。 */
-export function amSweep(want: Set<string>, seen?: Set<string>): void {
-  for (const [k, m] of amMeshes) {
-    if (want.has(k) || (seen && !seen.has(k))) continue;
-    scene.remove(m);
-    amPool.push(m);
-    amMeshes.delete(k);
-  }
 }
 /** 供矿车物理读取：本格是否有通电充能铁轨（加速）。 */
 export function prailPoweredAt(x: number, y: number, z: number): boolean {
@@ -357,5 +289,3 @@ export function resetRailsRuntime(): void {
   railT = 0;
   railCursor = 0;
 }
-// tileAvg 仅供粒子取色（轨道不产粒子）；保留引用防未用告警
-void tileAvg; void AIR; void DRAIL_X_OFF; void DRAIL_Z_OFF;

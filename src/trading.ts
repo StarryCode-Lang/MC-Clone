@@ -3,12 +3,7 @@
  * 本文件经 re-export 保持既有导入路径（'./trading'）不变（契约与 interaction 均从 './trading' 导入）。
  */
 import {
-  BED, BOOKSHELF, CANDLE, GLASS, IT_APPLE, IT_BEETROOT, IT_BOOK, IT_BONE_MEAL, IT_BREAD, IT_CAKE, IT_CARROT, IT_DYE_BLACK,
-  IT_DYE_BLUE, IT_DYE_BROWN, IT_DYE_CYAN, IT_DYE_GRAY, IT_DYE_GREEN, IT_DYE_LIGHT_BLUE, IT_DYE_LIGHT_GRAY, IT_DYE_LIME,
-  IT_DYE_MAGENTA, IT_DYE_ORANGE, IT_DYE_PINK, IT_DYE_PURPLE, IT_DYE_RED, IT_DYE_YELLOW, IT_EMERALD, IT_ENCH_BOOK,
-  IT_GOLDEN_CARROT, IT_EXPLORER_MAP, IT_MELON_SLICE, IT_PAPER, IT_POTATO, IT_PUMPKIN_PIE, IT_RABBIT_RAW, IT_SHEARS, IT_WHEAT, MELON, PUMPKIN, STONE, IT_COMPASS, IT_CLOCK,
-  IT_CHICKEN_RAW, IT_COAL, IT_FLESH, IT_GLASS_BOTTLE, IT_PORK_RAW, IT_REDSTONE, STONE_BRICKS, COBBLE,
-  WOOL_BLACK, WOOL_BROWN, WOOL_GRAY, WOOL_WHITE, maxStackFor, nameOf,
+  IT_EMERALD, nameOf,
 } from './blocks';
 import { T, dayCount, lang } from './config';
 import { slots, updateHeld, updateHotbar } from './inventory';
@@ -23,10 +18,10 @@ import { addXp } from './experience';
 import type { ItemStack } from './types';
 
 // —— 解耦：规则域符号显式导入（面板本地引用）+ 全量 re-export ——
-import { tradePrice, tradeRng, professionOf, pickTrades, countItem, canTrade, executeTrade,
-  levelForXp, xpToNextLevel, enchantedBookPrice, TRADE_LEVELS, MAX_TRADE_LEVEL, PROFESSIONS, PROFESSION_NAMES, PROFESSION_NAMES_EN, pickWanderTrades,
-  NOVICE_TRADES, APPRENTICE_TRADES, JOURNEYMAN_TRADES, EXPERT_TRADES, MASTER_TRADES, TIERED_TRADES, PRICE_MULTIPLIER,
-  asProfession, type Trade, type TradeStack, type Profession, type Inv, type TradeResult } from './trading_rules';
+import { tradePrice, professionOf, pickTrades, countItem, canTrade, executeTrade,
+  levelForXp, xpToNextLevel, TRADE_LEVELS, PROFESSION_NAMES, PROFESSION_NAMES_EN, pickWanderTrades,
+  PRICE_MULTIPLIER,
+  asProfession, type Trade, type TradeStack, type Profession } from './trading_rules';
 export * from './trading_rules';
 import { addGossip, reputationOf } from './gossip';
 

@@ -1,6 +1,6 @@
 import { GLOWSTONE, IT_ARROW, IT_GLASS_BOTTLE, IT_HONEY_BOTTLE, IRON_BLOCK, IT_LEAD, IT_MILK_BUCKET, SOLID, LAVA, ITEM_FRAME, PUMPKIN, SNOW_LAYER, NOTE_BLOCK, JUKEBOX, IT_DISC, IT_DISC_CAT, TNT, DOOR_WOOD, DOOR_WOOD_OPEN, BREWING_STAND, IT_WATER_BOTTLE, IT_SADDLE, TIPPED_IDS, TIPPED_OF_SPLASH, IT_FEATHER, IT_STRING, IT_FIREWORK_2, IT_FIREWORK_3, IT_RABBIT_FOOT, IT_RABBIT_HIDE, isBeehive, isBanner, isStairBlock } from './blocks';
 import { igniteTnt } from './tnt';
-import { bumpStat, bumpPlacedStat } from './stats';
+import { bumpStat } from './stats';
 import { IT_GAPPLE, IT_COOKIE } from './blocks'; // 第18波：僵尸村民治愈 / 鹦鹉曲奇致死（官方 Cookie）
 import { achvBeaconator, achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvHoney, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
 import { sweepingDamageRatio, riptideLaunch } from './wonder_r36_ench3';
@@ -16,8 +16,7 @@ import { IT_TRIAL_KEY, isVaultBlock } from './blocks';
 // R85（第7波）农业作物与食物合成链
 import {
   IT_CAKE, CAKE_BLOCK_BASE, CAKE_SLICES, isCakeBlock, cakeBitesOf, cakeBlockOf,
-  isComposter, composterLevelOf, composterOfLevel, isMushroomPlant, isBamboo, isBambooShoot,
-  isGlowVine, isCocoa, cocoaId, isCocoaLog, isScaffolding, SCAFFOLDING, KELP, isKelp,
+  isComposter, composterLevelOf, composterOfLevel, isMushroomPlant, isBamboo, isGlowVine, isCocoa, cocoaId, isCocoaLog, isScaffolding, KELP, isKelp,
   IT_KELP, IT_COCOA_BEANS, IT_GLOW_BERRIES, IT_BAMBOO, IT_BAMBOO_SHOOT, IT_BONE_MEAL,
   IT_HONEYCOMB,
   GLOW_VINE_BERRIES, BAMBOO, BAMBOO_SHOOT,
@@ -32,13 +31,12 @@ import {
 /** 第15波：梯子 / 告示牌 / 悬挂牌 / 上半台阶 / 木桶 / 切石机 / 制箭台 / 芽簇 / 石锥 */
 import {
   isLadder, ladderId, isSignWall, signWallId, isSignStand, isHangingSignCeil, isHangingSignWall,
-  hangingSignWallId, isAnySign, signItemOf, SIGN_STAND, HANGING_SIGN_CEIL,
-  isSlabLike, isTopSlab, topSlabIdOf, bottomSlabOfTop,
+  hangingSignWallId, isAnySign, signItemOf, isSlabLike, isTopSlab, topSlabIdOf, bottomSlabOfTop,
   isBarrel, BARREL, isBlastFurnace, BLAST_FURNACE, isStonecutter, isFletchingTable,
   isPointedDripstone, dripstoneOrientOf, dripstoneThicknessOf, dripstonePointId, DRIPSTONE_ITEM,
   isAmethystBud, amethystBudId, amethystBudStageOf,
 } from './blocks';
-import { registerSign, openSignEditor, updateSignLabel, signFacingAt } from './signs';
+import { registerSign, openSignEditor, updateSignLabel } from './signs';
 import { openStonecutter, closeStonecutter } from './stonecutter';
 
 // R35 信标登记表（放置/破坏增删；beaconBuffAt 消费——避免 ±33 全网格扫描）
@@ -106,17 +104,16 @@ import { AIR, ANVIL, BED, BLOCKS, CANDLE, CHEST, IT_FIREWORK_ROCKET, CRAFTING_TA
   } from './blocks';
 /* —— R83 下界深化（灵魂火把/下界疣/重生锚/灵魂火）—— */
 import {
-  SOUL_SAND, SOUL_SOIL, SOUL_TORCH, SOUL_FIRE, isSoulTorch, soulTorchIdForFace,
-  isRespawnAnchor, respawnAnchorOf, respawnAnchorCharge, RESPAWN_ANCHOR_BASE,
-  isNetherWartPlant, netherWartStageOf, netherWartOfStage, NETHER_WART_MAX_STAGE,
-  IT_NETHER_WART, IT_GLOWSTONE_DUST, IT_GOLD_INGOT,
+  SOUL_SAND, SOUL_SOIL, SOUL_FIRE, isSoulTorch, soulTorchIdForFace,
+  isRespawnAnchor, respawnAnchorOf, respawnAnchorCharge, isNetherWartPlant, netherWartStageOf, netherWartOfStage, NETHER_WART_MAX_STAGE,
+  IT_NETHER_WART, IT_GOLD_INGOT,
 } from './blocks';
 /* —— 第14波：铜族 / 讲台 / 垂滴叶 / 合成器 —— */
 import {
   isCopperFamily, copperScraped, isCopperDoor, copperDoorToggled, copperOxidationStageOf,
   copperDoorId, copperBulbId, isCopperBulb,
   isLectern, lecternId, lecternFacingOf, lecternHasBook, isCrafter, crafterId, crafterFacingOf,
-  isBigDripleaf, isSmallDripleaf, bigDripleafId, LECTERN_DIRS,
+  isBigDripleaf, isSmallDripleaf, bigDripleafId,
 } from './blocks';
 import { lecternPutBook, lecternTakeBook, lecternNextPage, lecternRemoved } from './lectern';
 import { registerCrafter, insertIntoCrafter, takeCrafterContents, dropCrafterContents, deleteCrafterRecord } from './crafter';
@@ -144,7 +141,7 @@ import { heldItem } from './menus';
 import { applySheepDye, killMob, pickMob, repairGolem, shearDropType, shearMob, feedMob, villagerTradeSeed,
   applyTameCat, applyTameWolf, breakLeashKnot, leashMob, setOwnerTarget, tieLeash, togglePetSit, trySpawnGolem, hasUnfixedLeash, unleashMob,
   applyNameTag, shearMooshroom, equipWolfArmor, repairWolfArmor, removeWolfArmor, disposeMob, startPiglinBarter,
-  tryPlaceEndRespawnCrystal, releaseStationAt, applyCureGoldenApple,
+  tryPlaceEndRespawnCrystal, applyCureGoldenApple,
   parrotEatsCookie, toggleParrotPerch } from './entities'; // 第12波：末影水晶复活末影龙
 import { END_CRYSTAL, END_PORTAL_FRAME, isEnderChest } from './blocks'; // 第12波：末地龙复活 / 末影箱
 // 第17波：火焰点燃 / 营火交互

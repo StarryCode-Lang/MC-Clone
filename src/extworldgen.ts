@@ -702,7 +702,9 @@ function putLeaf(c: Chunk, x: number, y: number, z: number): void {
 }
 /** W19：指定叶型的树冠（只落空气；新树叶均为 EXT_GRID 整格 → 数据区主通道）。 */
 function putLeafOf(c: Chunk, x: number, y: number, z: number, leaf: number): void {
-  if (chunkBlockAt(c, x, y, z) === AIR) putWorldBlock(c, x, y, z, leaf);
+  if (chunkBlockAt(c, x, y, z) !== AIR) return;
+  const index = (x & 15) + (z & 15) * 16 + y * 256;
+  if (!c.ext?.has(index)) putWorldBlock(c, x, y, z, leaf);
 }
 /** 探针统计（tools/gen_cost_probe.mjs）：stampBiomeDecor 的累计耗时与调用数。
  *  仅计时，不参与生成决策 —— 生成输出与此前逐块一致。 */
@@ -804,7 +806,7 @@ function stampCherryTrees(c: Chunk): void {
       const h = heightAt(x, z);
       const trunk = 4 + (hash2(x, z, GEODE_SALT ^ 0xc403) % 2);
       // 树干（只落位在原为草/泥/空气的列——覆盖既有植被可以接受，简化）
-      for (let dy = 1; dy <= trunk; dy++) setExt(c, x, h + dy, z, CHERRY_LOG);
+      for (let dy = 1; dy <= trunk; dy++) putWorldBlock(c, x, h + dy, z, CHERRY_LOG);
       // 冠层：3 层球状粉叶
       for (let dy = 0; dy <= 2; dy++) {
         const ly = h + trunk + dy - 1;
@@ -813,7 +815,7 @@ function stampCherryTrees(c: Chunk): void {
           for (let dz = -rad; dz <= rad; dz++) {
             if (dx * dx + dz * dz > rad * rad + 1) continue;
             if (dx === 0 && dz === 0 && dy < 2) continue; // 树干穿冠
-            setExtLeaf(c, x + dx, ly, z + dz);
+            putLeafOf(c, x + dx, ly, z + dz, CHERRY_LEAVES);
           }
         }
       }
@@ -826,17 +828,6 @@ function setExt(c: Chunk, x: number, y: number, z: number, t: number): void {
   if (!c.data) return;
   if (!c.ext) c.ext = new Map<number, number>();
   c.ext.set(i, t);
-  c.data[i] = AIR;
-}
-function setExtLeaf(c: Chunk, x: number, y: number, z: number): void {
-  if ((x >> 4) !== c.cx || (z >> 4) !== c.cz || y < 1 || y >= 256) return;
-  const i = (x & 15) + (z & 15) * 16 + y * 256;
-  if (!c.data) return;
-  const cur = c.data[i];
-  if (cur !== AIR) return; // 树叶只落空格
-  if (!c.ext) c.ext = new Map<number, number>();
-  if (c.ext.has(i)) return;
-  c.ext.set(i, CHERRY_LEAVES);
   c.data[i] = AIR;
 }
 function stampGeode(c: Chunk, g: { x: number; y: number; z: number; r: number }): void {

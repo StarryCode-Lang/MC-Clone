@@ -1,10 +1,9 @@
-import { SEED_STORAGE_KEY } from './config';
 /* 我的世界 — 网页版
  * 主菜单 / 设置 / 帮助界面与中英文切换
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { T, _setFovBase, _setLang, applySettings, effRes, lang, muted, saveSettings, settings, sndMaster, touchSens } from './config';
-import { ensureSmaa, setSmaa, setVisualQuality } from './render';
+import { RD, SEED_STORAGE_KEY, WORLD_FAMILY, T, _setFovBase, _setLang, applySettings, effRes, lang, muted, saveSettings, settings, sndMaster, touchSens } from './config';
+import { setSmaa, setVisualQuality } from './render';
 import { visualQuality } from './lighting_quality';
 import { ITEMS, isBlockItem, isItem } from './blocks';
 import { selIdx, slots } from './inventory';
@@ -34,9 +33,25 @@ const menuViews = {
   help: byId('menuHelp'),
 };
 type MenuView = keyof typeof menuViews;
+let currentMenu: MenuView = 'main';
 function showMenu(v: MenuView) {
+  const lastMenu = currentMenu;
+  currentMenu = v;
   for (const k of Object.keys(menuViews) as MenuView[]) menuViews[k].style.display = k === v ? 'flex' : 'none';
+  const focus = v === 'main' ? (lastMenu === 'settings' ? byId('btnSettings') : byId('btnHelp'))
+    : menuViews[v].querySelector<HTMLElement>('h2');
+  if (focus) {
+    if (v !== 'main') focus.tabIndex = -1;
+    focus.focus({ preventScroll: true });
+  }
+  menuViews[v].scrollTo(0, 0);
 }
+byId('overlay').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && currentMenu !== 'main' && !(event.target instanceof HTMLSelectElement)) {
+    event.preventDefault();
+    showMenu('main');
+  }
+});
 // “开始”和“继续”统一走入场路径，不需要先进设置界面。
 const btnPlay = byId<HTMLButtonElement>('btnPlay');
 btnPlay.addEventListener('click', () => {
@@ -120,7 +135,7 @@ export function refreshSaveMenu() {
 btnNewWorld.addEventListener('click', async () => {
   if (!await clearSave()) return;
   try { localStorage.setItem(SEED_STORAGE_KEY, String((Math.random() * 4294967296) >>> 0)); } catch (e) { }
-  location.href = location.pathname + (FANTASY_WORLD ? '?world=fantasy' : '');
+  location.href = location.pathname + '?world=' + WORLD_FAMILY;
 });
 byId('btnSettings').addEventListener('click', () => showMenu('settings'));
 byId('btnHelp').addEventListener('click', () => showMenu('help'));
@@ -132,12 +147,17 @@ const elFov = byId<HTMLInputElement>('setFov'), elBob = byId<HTMLSelectElement>(
 const elRd = byId<HTMLSelectElement>('setRd'), elLang = byId<HTMLSelectElement>('setLang');
 const elSmaa = byId<HTMLSelectElement>('setSmaa');
 /* —— 新增设置行（动态注入，不改 index.html）：触屏视角灵敏度 + 减弱动效 —— */
-function addSetRow(after: HTMLElement, labelId: string, control: HTMLElement, valId: string): HTMLElement {
+function addSetRow(after: HTMLElement, labelId: string, control: HTMLElement, valId?: string): HTMLElement {
   const row = document.createElement('div');
-  row.className = 'setRow'; // 复用现有 .setRow 网格样式（110px 标签 / 控件 / 64px 值）
+  row.className = 'setRow';
   const lb = document.createElement('label'); lb.id = labelId; lb.htmlFor = control.id;
-  const val = document.createElement('span'); val.className = 'val'; val.id = valId;
-  row.append(lb, control, val);
+  if (control.tagName === 'SELECT') control.className = 'uiInput';
+  row.append(lb, control);
+  if (valId) {
+    const val = document.createElement('span');
+    val.className = 'val'; val.id = valId;
+    row.append(val);
+  }
   after.parentNode!.insertBefore(row, after.nextSibling);
   return row;
 }
@@ -148,23 +168,20 @@ const elTsensRow = addSetRow(document.querySelector('#setSens')!.closest('.setRo
 // 减弱动效开关：开/关下拉（复用 setBob 的选项文案），排在触屏灵敏度之后
 const elRm = document.createElement('select') as HTMLSelectElement;
 elRm.id = 'setRm'; elRm.innerHTML = '<option value="1">开</option><option value="0">关</option>';
-const elRmRow = addSetRow(elTsensRow, 'setRmL', elRm, 'setRmV');
+const elRmRow = addSetRow(elTsensRow, 'setRmL', elRm);
 // 写实画质分档：经典保留原帧率，均衡默认开启 AO/泛光/ACES，电影档追加 SSR 近似反射与更高质量 GTAO。
 const elVisuals = document.createElement('select') as HTMLSelectElement;
 elVisuals.id = 'setVisuals';
 elVisuals.innerHTML = '<option value="0"></option><option value="1"></option><option value="2"></option>';
-const elVisualsRow = addSetRow(elRmRow, 'setVisualsL', elVisuals, 'setVisualsV');
+const elVisualsRow = addSetRow(elRmRow, 'setVisualsL', elVisuals);
 /* —— 难度下拉（Day10）：4 档（0 和平 / 1 简单 / 2 普通 / 3 困难，默认普通），会话内状态即时生效；
  *    存档接线（SaveData.difficulty / localStorage）由集成者后续处理，本行不写 settings —— */
 const elDiff = document.createElement('select') as HTMLSelectElement;
 elDiff.id = 'setDiff';
 elDiff.innerHTML = [DIFF_PEACEFUL, DIFF_EASY, DIFF_NORMAL, DIFF_HARD].map(v => `<option value="${v}"></option>`).join('');
-addSetRow(elVisualsRow, 'setDiffL', elDiff, 'setDiffV');
+addSetRow(elVisualsRow, 'setDiffL', elDiff);
 function refreshDifficultyUI() {
   elDiff.value = String(difficulty);
-  byId('setDiffV').textContent = T(DIFF_LABELS[difficulty] ?? 'diffNormal');
-  // 和平档在值列补充官方语义提示（diffPeacefulHint）
-  byId('setDiffV').title = difficulty === DIFF_PEACEFUL ? T('diffPeacefulHint') : '';
   elDiff.title = difficulty === DIFF_PEACEFUL ? T('diffPeacefulHint') : '';
 }
 elDiff.addEventListener('change', () => {
@@ -177,15 +194,13 @@ function refreshSettingsUI() {
   byId('setResV').textContent = settings.res > 0 ? Math.round(settings.res * 100) + '%' : '原生 ' + Math.round(effRes() * 100) + '%';
   elSmaa.value = settings.smaa === false ? '0' : '1';
   elRd.value = String(settings.rd);
-  byId('setRdV').textContent = settings.rd + ' 区块';
+  byId('setRdV').textContent = RD + (lang === 'en' ? ' chunks' : ' 区块');
   elSens.value = String(settings.sens);
   byId('setSensV').textContent = settings.sens.toFixed(1) + 'x';
   elTsens.value = String(touchSens());
   byId('setTsensV').textContent = touchSens().toFixed(1) + 'x';
   elRm.value = settings.rm ? '1' : '0';
-  byId('setRmV').textContent = settings.rm ? T('on') : T('off');
   elVisuals.value = String(visualQuality);
-  byId('setVisualsV').textContent = T('visuals' + visualQuality);
   elFov.value = String(settings.fov);
   byId('setFovV').textContent = settings.fov + '°';
   elBob.value = String(settings.bob);
@@ -194,7 +209,7 @@ function refreshSettingsUI() {
   refreshDifficultyUI();
 }
 elRes.addEventListener('change', () => { settings.res = parseFloat(elRes.value); saveSettings(); applySettings(); refreshSettingsUI(); });
-elSmaa.addEventListener('change', () => { setSmaa(elSmaa.value === '1'); ensureSmaa(); saveSettings(); refreshSettingsUI(); });
+elSmaa.addEventListener('change', () => { setSmaa(elSmaa.value === '1'); saveSettings(); refreshSettingsUI(); });
 elRd.addEventListener('change', () => { settings.rd = parseInt(elRd.value, 10); saveSettings(); applySettings(); refreshSettingsUI(); });
 elSens.addEventListener('input', () => { settings.sens = parseFloat(elSens.value); saveSettings(); refreshSettingsUI(); });
 elTsens.addEventListener('input', () => { settings.tsens = parseFloat(elTsens.value) || 1; saveSettings(); refreshSettingsUI(); });
@@ -250,7 +265,7 @@ function applyLang() {
   byId('mapTitleEl').textContent = T('mapTitle');
   byId('mapHintEl').textContent = T('mapHint');
   byId('menuTitle').textContent = 'MCC';
-  byId('menuSub').textContent = T('menuSub');
+  byId('menuSub').textContent = T({ natural: 'menuSub', fantasy: 'menuFantasy', nether: 'menuNether', end: 'menuEnd' }[WORLD_FAMILY]);
   byId('menuHint').textContent = T(IS_TOUCH_DEVICE ? 'touchMenuHint' : 'menuHint');
   byId('settingsTitle').textContent = T('settingsTitle');
   byId('helpTitle').textContent = T('helpTitle');
@@ -262,8 +277,7 @@ function applyLang() {
   }
   const resOpts = ['res0', 'res1', 'res15', 'res2', 'res3'];
   [...elRes.options].forEach((o, i) => { o.textContent = T(resOpts[i]); });
-  const rdOpts = ['rd8', 'rd16', 'rd24', 'rd32', 'rd48', 'rd64', 'rd96', 'rd128'];
-  [...elRd.options].forEach((o, i) => { o.textContent = T(rdOpts[i]); });
+  for (const option of elRd.options) option.textContent = T('rd' + option.value);
   [...elVisuals.options].forEach((o, i) => { o.textContent = T('visuals' + i); });
   elBob.options[0].textContent = T('on');
   elBob.options[1].textContent = T('off');

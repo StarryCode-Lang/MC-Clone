@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
-import { attribute, cameraPosition, cameraViewMatrix, clamp, float, floor, fract, mix, max, min, normalFlat, normalize, positionLocal, positionWorld, pow, sin, cos, smoothstep, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
+import { attribute, cameraPosition, cameraViewMatrix, clamp, float, floor, fract, mix, max, min, normalFlat, normalize, positionLocal, positionView, positionWorld, pow, sin, cos, smoothstep, texture, uniform, uniformArray, uv as uvAttr, vec2, vec3 } from 'three/tsl';
 import { atlasTex } from './atlas';
 import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
 import { uSunDir } from './render';
@@ -15,6 +15,7 @@ export const uLightsUniform = { value: _lightArr, node: uniformArray(_lightArr, 
 export const uTimeUniform = uniform(0);
 /** R7-A D198 夜视：生效时把地形最低亮度地板从 0.045 抬到 0.62（官方「light level 15」的近似）。 */
 export const uNightVision = uniform(0);
+export const uSunVisibility = uniform(1);
 
 const shadeA = attribute('shade') as unknown as ReturnType<typeof vec3>;
 const skylA = attribute('skyl') as unknown as ReturnType<typeof vec3>;
@@ -80,14 +81,11 @@ function realisticLighting(uvMap: ReturnType<typeof terrainUV>, isWater: boolean
     n = normalize(n.add(bump));
   }
   const l = uSunDir.transformDirection(cameraViewMatrix).normalize();
-  const v = cameraPosition.sub(positionWorld).normalize().transformDirection(cameraViewMatrix);
+  const v = positionView.negate().normalize();
   const noL = max(n.dot(l), 0.0);
   const dayGate = smoothstep(-0.08, 0.18, uSunDir.y);
-  // 方向性阴影（shadow map）可行性：本机 WebGPU 复现见 test/artifacts/materials-render/shadow/report.json——
-  // 内置 shadowMap、NodeMaterial 参与内置阴影、手插 tsl.shadow(light) 三用例均未抛异常/无 shader 编译错误；
-  // 本轮仍维持 GTAO 接触阴影近似，未在材质图里接入 ShadowNode（投影像素正确性尚未做亮度级测量）。
-  const visibility = float(1.0);
-  const directSky = sky.mul(float(0.12).add(noL.mul(1.38))).mul(visibility);
+  const sunlight = dayGate.mul(uSunVisibility);
+  const directSky = sky.mul(mix(float(0.76), float(0.26).add(noL.mul(1.2)), sunlight));
   const realistic = min(
     max(max(directSky, torch), mix(vec3(0.045), vec3(0.62), uNightVision)),
     vec3(1.25),
@@ -97,7 +95,8 @@ function realisticLighting(uvMap: ReturnType<typeof terrainUV>, isWater: boolean
   const fresnel = float(0.04).add(pow(float(1.0).sub(max(v.dot(h), 0.0)), 5.0).mul(0.96));
   const exponent = mix(float(72.0), float(12.0), amount);
   const specStrength = mix(float(0.025), float(0.16), amount);
-  const spec = vec3(1.0, 0.93, 0.8).mul(pow(max(n.dot(h), 0.0), exponent)).mul(fresnel).mul(specStrength).mul(dayGate).mul(visibility);
+  const spec = vec3(1.0, 0.93, 0.8).mul(pow(max(n.dot(h), 0.0), exponent))
+    .mul(fresnel).mul(specStrength).mul(sunlight).mul(skylA).mul(noL);
   return { light, spec };
 }
 
@@ -129,7 +128,8 @@ function makeTerrainMat(opacity: number, transparent: boolean, side: THREE.Side,
         sin(uTimeUniform.mul(2.2).add(positionWorld.x.mul(2.5)).add(positionWorld.z.mul(1.9))).mul(0.06)));
       const viewDir = cameraPosition.sub(positionWorld).normalize();
       const reflectDir = vec3(viewDir.x.mul(-1.0), viewDir.y, viewDir.z.mul(-1.0)).normalize();
-      const glint = pow(max(reflectDir.dot(uSunDir), float(0.0)), float(26.0)).mul(0.55);
+      const glint = pow(max(reflectDir.dot(uSunDir), float(0.0)), float(26.0))
+        .mul(smoothstep(0, 0.12, uSunDir.y)).mul(uSunVisibility).mul(skylA).mul(0.55);
       light = light.add(vec3(1.0, 0.96, 0.86).mul(glint));
       const wave = sin(positionWorld.x.mul(1.8).add(uTimeUniform.mul(2.4))).mul(0.035)
         .add(cos(positionWorld.z.mul(1.5).add(uTimeUniform.mul(1.8))).mul(0.035));

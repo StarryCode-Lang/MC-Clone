@@ -345,10 +345,9 @@ if (IS_TOUCH) {
     e.preventDefault();
   });
 
-  modalClose.addEventListener('pointerdown', (e) => {
+  modalClose.addEventListener('click', () => {
     closeTopPanel(); // 统一关闭最近打开的面板（注册表）
     refreshTouchUI();
-    e.preventDefault();
   });
 
   function pauseTouch() {
@@ -487,7 +486,7 @@ if (IS_TOUCH) {
     const inventory = button('tBtnInventory');
     pe('pointerdown', inventory, 16, 0, 0);
     check('mobile-inventory', anyModalOpen() && ui.style.display === 'none' && modalClose.style.display === 'block');
-    pe('pointerdown', modalClose, 17, 0, 0);
+    modalClose.click();
     check('mobile-inventory-close', !anyModalOpen() && ui.style.display === 'block');
 
     const pause = button('tBtnPause');

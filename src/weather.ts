@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { EYE, FANTASY_WORLD, RD, SEA, T, reducedMotion } from './config';
+import { EYE, FANTASY_WORLD, RD, SEA, T, horizonDistanceChunks, reducedMotion } from './config';
 import { biomeAt } from './worldgen';
 import { getBlock, setBlock } from './world';
 import { AIR, ICE, SNOW_LAYER, SOLID, WATER } from './blocks';
@@ -19,12 +19,8 @@ import { setRainAmbient } from './audio';
 export type WeatherName = 'sunny' | 'cloudy' | 'fog' | 'heavyfog' | 'overcast' | 'rain' | 'thunder' | 'snow';
 type WeatherState = { fogN: number; fogF: number; cloudO: number; dim: number; rain: number; snow: number; gray: number };
 export let weather: WeatherName = 'sunny', weatherT = 40;
-/* 晴天能见度按人眼大气透视重新定标：近雾起点 1.15×RD → 1.65×RD、全雾 2.3×RD → 2.85×RD。
- * 旧值在 2K 下从 294 格就开始把中景混成天空色，观感就是「远处一片灰、看得近」；
- * 新值让 294 格处几乎无衰减、690 格左右才淡出到天空色（地平线层同步覆盖到 2.85×RD）。
- * 坏天气（雨/雷/雾/雪）仍保留近距离压制，不影响氛围与生存可读性。 */
-const clearFogNear = () => RD * 16 * (FANTASY_WORLD ? 1.8 : 1.65);
-const clearFogFar = () => RD * 16 * (FANTASY_WORLD ? 3.0 : 2.85);
+const clearFogFar = () => horizonDistanceChunks() * 16;
+const clearFogNear = () => clearFogFar() * (FANTASY_WORLD ? 0.65 : 0.62);
 export const wCur: WeatherState = { fogN: clearFogNear(), fogF: clearFogFar(), cloudO: FANTASY_WORLD ? 0.72 : 0.85, dim: 1, rain: 0, snow: 0, gray: 0 };
 /* 天气目标状态只由 (天气名, 视距) 决定，两种输入都极少变化。
    这里做记忆化：每帧的插值循环复用同一目标对象，不再分配。 */

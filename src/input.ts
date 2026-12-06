@@ -79,6 +79,10 @@ function requestNativePointerLock() {
   } catch (e) { /* 忽略 */ }
 }
 export function lockPointer() {
+  if (IS_TOUCH_DEVICE) {
+    overlayEl.style.display = 'none';
+    return;
+  }
   enterGameInput();
   requestNativePointerLock();
 }
@@ -99,7 +103,7 @@ registerPanel({ id: 'mapOverlay', isOpen: () => mapOpen, close: () => toggleMap(
 setResumeHooks({
   lock: () => lockPointer(),
   showPause: () => { overlayEl.style.display = 'flex'; },
-  canFallback: () => !locked && !isAnyPanelOpen() && !dead,
+  canFallback: () => !IS_TOUCH_DEVICE && !locked && !isAnyPanelOpen() && !dead,
 });
 canvas.addEventListener('click', () => {
   if (IS_TOUCH_DEVICE) return;
@@ -184,7 +188,8 @@ document.addEventListener('keydown', e => {
   const target = e.target as HTMLElement | null;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
   const code = KEY_ALIAS[e.code] || e.code;
-  if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ControlLeft'].includes(code)) e.preventDefault();
+  if (locked && (code !== 'Space' || !(target instanceof HTMLButtonElement))
+    && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ControlLeft'].includes(code)) e.preventDefault();
   if (code === 'F3') { e.preventDefault(); if (debugEl) debugEl.classList.toggle('on'); return; }
   // 交易界面打开时：E / Esc 关闭（Day13）
   if (tradingOpen) {

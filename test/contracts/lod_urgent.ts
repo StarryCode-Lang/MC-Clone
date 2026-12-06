@@ -71,6 +71,8 @@ const STUB_SOURCE: Record<string, string> = {
     'export function mansionSilTop() { return null; }\nexport function stampMansion() {}\n',
   wonder_r32_altar: 'export function altarCenter() { return null; }\n' +
     'export function altarSilTop() { return null; }\nexport function stampAltar() {}\n',
+  wonder_civ: 'export function titanCenter() { return null; }\n' +
+    'export function sampleTitanHorizon() { return []; }\n',
 };
 
 /* 只对被测模块（及其入口）的直接依赖做替换；其余（blocks/config/noise/far_columns 等）走真实代码。 */
@@ -86,6 +88,7 @@ const STUB_SPECIFIERS: Record<string, string> = {
   './worldgen': 'stub:worldgen',
   './wonder_r31_mansion': 'stub:wonder_r31_mansion',
   './wonder_r32_altar': 'stub:wonder_r32_altar',
+  './wonder_civ': 'stub:wonder_civ',
 };
 function isSubject(importer: string | undefined): boolean {
   if (!importer) return false;
@@ -209,11 +212,15 @@ check(!!gNew && gNew.coveredChunks?.has(ckey(16, 16)), 'far_lod: 重建后覆盖
    C. horizon：公开标脏立即重建；内部 focus 标脏仍去抖
 ============================================================ */
 let hzBuilds = 0;
+let focusTileBuilds = 0;
 const hz = createHorizon({
   nearRadius: () => 2,
   coreRadius: 2,
   chunkHasRenderedCoverage: () => false,
-  registerCullMesh() { hzBuilds++; },
+  registerCullMesh(_mesh, x, z) {
+    hzBuilds++;
+    if (x === 128 && z === 128) focusTileBuilds++;
+  },
   getTerrainCoverage: () => ({ loaded: false, lodFar: false, local: false, far: false }),
 });
 function drainHz() {
@@ -225,21 +232,21 @@ function drainHz() {
 }
 drainHz();
 check(hzBuilds > 0, 'horizon: 初始瓦片构建产生了 mesh 注册');
-const baseBuilds = hzBuilds;
+const baseBuilds = focusTileBuilds;
 
 /* c) 公开标脏（真实网格覆盖面变化）→ 立即重建，即使距上次构建 < 250ms */
 hz.markDirtyForChunk(0, 0); // 瓦片 "0,0" 覆盖区块 0..15，已建
 hz.rebuild(1000);
-check(hzBuilds > baseBuilds, 'horizon: markDirtyForChunk 立即重建（绕过去抖）');
-const afterUrgent = hzBuilds;
+check(focusTileBuilds > baseBuilds, 'horizon: markDirtyForChunk 立即重建（绕过去抖）');
+const afterUrgent = focusTileBuilds;
 
 /* c) 玩家跨区块 → 内部 focus 标脏仍走 250ms 去抖 */
-player.pos.x += 16; // 跨 1 个区块（瓦片窗口不变 → 无新瓦片噪声）
+player.pos.x += 16; // 跨一个区块，仅统计当前瓦片，新增地平线边缘瓦片不影响断言。
 hz.rebuild(1000);
-check(hzBuilds === afterUrgent, 'horizon: 内部 focus 标脏在去抖窗口内不重建');
+check(focusTileBuilds === afterUrgent, 'horizon: 内部 focus 标脏在去抖窗口内不重建');
 /* 非空断言：窗口过后同一标脏必须自然释放（证明它只是去抖，没有被丢弃） */
 await new Promise((r) => setTimeout(r, 260));
 hz.rebuild(1000);
-check(hzBuilds > afterUrgent, 'horizon: 去抖窗口过后内部 focus 标脏重建（仅延迟，不丢失）');
+check(focusTileBuilds > afterUrgent, 'horizon: 去抖窗口过后内部 focus 标脏重建（仅延迟，不丢失）');
 
 console.log(`lod_urgent: ${checks} checks OK (farBuilds=${farBuilds}, hzBuilds=${hzBuilds})`);

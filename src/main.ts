@@ -5,13 +5,12 @@ import { drsFrame, drsState, drsScale } from './drs'; // 动态分辨率 + 90fps
  * 主循环 + 自动化测试 + 演示参数。
  * 由 Vite 从 src/ 的 ES 模块依赖图构建并加载。
  */
-import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, dayTime, dead, flying, hurtT, params, reducedMotion, SEED, settings, sndLPF, walkPhase } from './config';
+import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, dayTime, dead, flying, fovBase, hurtT, params, reducedMotion, SEED, settings, sndLPF, walkPhase } from './config';
 import { columnTops, getBlock, chunks, ckey, isChunkDataLoaded } from './world';
 import { WATER } from './blocks';
 import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
-import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, GPU_TIMER, JUPITER_HOR, JUPITER_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, setSmaa, smaaEnabled, smooth01, stars, sun, sunDir, sunGlow, uGlowAmt, uSkyHor, uSkyTop, uSunDir, applyFogAtmosphereTint } from './render';
+import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, GPU_TIMER, JUPITER_HOR, JUPITER_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, smooth01, stars, sun, sunDir, sunGlow, uGlowAmt, uSkyHor, uSkyTop, uSunDir, applyFogAtmosphereTint } from './render';
 import { initWasm } from './wasm/wasm';
-import { visualQuality } from './lighting_quality';
 import { initStream } from './stream';
 import { initCache } from './cache';
 import { applySaveData, initSave, loadGame, pendingSavedSelection, takePendingCursorDrops } from './save';
@@ -34,18 +33,8 @@ registerTrialDropSink((x, y, z, type, count) => {
   for (let i = 0; i < count; i++) spawnDrop(x, y, z, type);
 });
 let beaconTickAcc = 0;
-/* —— 画质自适应（帧率优先）——
- * 实测：SMAA 后处理在 Iris Xe 上单项吃掉约 7 FPS（79.3 → 86.5，p95 22.2ms → 13ms）。
- * 用户口径「受限时优先保证帧率」→ 帧时间分布尾部持续超出垂直同步预算时关闭抗锯齿。
- * 判定用 **p90 窗口**（120 帧）而非均值/EMA：均值被加载尖峰污染、EMA 在阈值附近抖动
- * 会导致反复开关（每次重建后处理管线 = 一次明显卡顿，实测反而更慢）。
- * 迟滞：关闭阈值 p90 > 周期×1.5，恢复阈值 p90 < 周期×1.02 且连续 3 次判定。 */
-let aaDisplayPeriodMs = 16.7;  // 显示周期（启动期用最小帧间隔校正）
-let aaPeriodSamples = 0;
-const aaWindow: number[] = [];  // 最近 120 帧的帧时间
 // 云层漂移累加器（秒×速率）：减弱动效开启时停止累加，关闭后从原位继续，不产生突跳。
 let cloudDrift1X = 0, cloudDrift1Y = 0, cloudDrift2X = 0, cloudDrift2Y = 0;
-let aaCheckTick = 0, aaIdleChecks = 0;
 /** 近景信标筛选的复用数组（每帧重建，避免 filter 的每帧分配） */
 const _nearBeacons: Array<{ x: number; y: number; z: number }> = [];
 let conduitTickAcc = 0, conduitAtkAcc = 0;
@@ -92,7 +81,8 @@ import { camDir, updateInteraction } from './interaction';
 import { updateFurnaces } from './furnace';
 import { updateBrews, refreshBrewPanel } from './brew';
 import { effectRemaining, updateEffects } from './effects';
-import { uNightVision } from './mesher_materials';
+import { uNightVision, uSunVisibility } from './mesher_materials';
+import { isAnyPanelOpen } from './ui/panels';
 import { updateXpUI } from './experience';
 import { updateChestLid } from './chest_lid';
 import { updateFluid } from './fluid';
@@ -131,7 +121,11 @@ import { bumpFrameNo as frameNoBump } from './frame_clock';
 /* ============================================================
    MAIN LOOP
 ============================================================ */
-export let last = performance.now() / 1000, acc = 0;
+let last = performance.now() / 1000, acc = 0;
+const previousPhysicsPos = player.pos.clone();
+const lastPhysicsPos = player.pos.clone();
+const renderPlayerPos = player.pos.clone();
+let gpuTimingPending = false;
 /* 帧号在叶子模块 src/frame_clock.ts：mesher.ts 与 stream.ts 反向 import 它，若仍从 main
  * 导出就会形成 main → mesher/stream → main 的模块环，堵死入口模块的动态分包。
  * 本轮 mesher/stream 已改指叶子模块，main 侧的兼容转出随之删除。 */
@@ -143,6 +137,12 @@ const PROFILING = params.get('profile') === '1' || AUTOTEST;
  * 让主循环按「游玩中」推进物理/交互/生物/天气/流送——探针本身只注入输入并观测，
  * 不另起物理循环。缺省（无此参数）时本标记恒为 false，玩法与性能行为零变化。 */
 const probeDrive = params.get('probe') === '1';
+const forcePlaying = params.get('playing') === '1';
+const requestedChunkBudget = Number.parseFloat(params.get('cbu') || '');
+const chunkBudgetBase = requestedChunkBudget > 0 && Number.isFinite(requestedChunkBudget) ? requestedChunkBudget : 3;
+const requestedBudgetCap = Number.parseInt(params.get('cb') || '', 10);
+const requestedMeshCount = Number.parseInt(params.get('mn') || '', 10);
+const meshCount = requestedMeshCount > 0 ? requestedMeshCount : 4;
 const profAcc: Record<string, number> = {};
 /** 当前帧在主循环内消耗的 CPU 毫秒（供性能探针区分「CPU 瓶颈」与「GPU 瓶颈」） */
 let frameCpuMs = 0;
@@ -182,38 +182,50 @@ function animate() {
   // renderer.init 未就绪（部分环境长时间 pending）：跳过本帧渲染，循环保持
   if (!rendererState.ready) return;
   const now = performance.now() / 1000;
-  let dt = Math.min(0.1, now - last);
+  const elapsed = now - last;
+  const dt = Math.min(0.1, elapsed);
   last = now;
   frameNoBump();
 
   // 帧时间守门：先按上一帧的真实间隔评估，再决定本帧内部渲染分辨率（输出尺寸不变）
   // playing 标记：只有真正在玩（锁定指针 / 触屏游戏 / 性能探针的 ?playing=1）时才做质量自适应，
   // 菜单与首次铺块阶段的尖峰不进判定——否则一进场就把视距砸到下限。
-  (globalThis as unknown as Record<string, unknown>).__mcPlaying = locked || touchPlaying || params.get('playing') === '1' || probeDrive;
-  drsFrame(dt * 1000);
+  const activeInput = locked || (touchPlaying && !isAnyPanelOpen());
+  const playing = activeInput || forcePlaying || probeDrive;
+  (globalThis as Record<string, unknown>).__mcPlaying = playing;
+  if (playing && !document.hidden && elapsed <= 0.25) drsFrame(elapsed * 1000);
 
   // fixed-step physics
-  const simulationActive = locked || AUTOTEST || touchPlaying || probeDrive;
+  const simulationActive = activeInput || AUTOTEST || probeDrive;
   prof('physics', () => {
-    acc += dt;
+    // 读档、传送和暂停直接同步位置，避免插值跨越两个场景。
+    if (!simulationActive || !lastPhysicsPos.equals(player.pos)) {
+      previousPhysicsPos.copy(player.pos);
+      acc = 0;
+    }
     if (simulationActive) {
-      // 追帧螺旋防护：dt 上限 0.1s + STEP=1/60 意味着一次卡顿后单帧最多补 6 个
-      // 物理步，每步约 26 次 getBlock —— 越补越慢、越慢越补（死亡螺旋）。
-      // 现限制单帧最多 3 步（50ms 物理时间），多余积压直接丢弃：
-      // 允许轻微「时间膨胀」，换来帧率优先（用户口径：受限时优先保证帧率）。
-      let steps = 0;
-      while (acc >= STEP && steps < 3) { physicsStep(STEP); acc -= STEP; steps++; }
-      if (acc > STEP) acc = 0;
-    } else acc = 0; // Pause does not accumulate a burst of simulation steps.
+      acc = Math.min(acc + dt, STEP * 3);
+      while (acc >= STEP) {
+        previousPhysicsPos.copy(player.pos);
+        physicsStep(STEP);
+        // 极速飞行每步移动不到 2 格，超过该范围是重生等位置跳变。
+        if (previousPhysicsPos.distanceToSquared(player.pos) > 9) previousPhysicsPos.copy(player.pos);
+        acc -= STEP;
+      }
+    }
+    lastPhysicsPos.copy(player.pos);
+    renderPlayerPos.lerpVectors(previousPhysicsPos, player.pos, acc / STEP);
   });
 
   // camera
   prof('camera', () => {
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
-  camera.position.set(player.pos.x, player.pos.y + EYE, player.pos.z);
-  if (Math.abs(camera.fov - targetFov) > 0.05) {
-    camera.fov += (targetFov - camera.fov) * Math.min(1, 10 * dt);
+  camera.position.copy(renderPlayerPos);
+  camera.position.y += EYE;
+  const viewFov = simulationActive ? targetFov : fovBase;
+  if (Math.abs(camera.fov - viewFov) > 0.05) {
+    camera.fov += (viewFov - camera.fov) * Math.min(1, 10 * dt);
     camera.updateProjectionMatrix();
   }
 
@@ -222,7 +234,9 @@ function animate() {
   const hsp = Math.hypot(player.vel.x, player.vel.z);
   const bobTarget = (player.onGround && !flying && hsp > 0.4 && !reducedMotion()) ? Math.min(1, hsp / WALK) * settings.bob : 0;
   _setBobAmp(bobAmp + (bobTarget - bobAmp) * Math.min(1, 9 * dt));
-  if (hsp > 0.4 && player.onGround && !flying) _setWalkPhase(walkPhase + dt * (5 + hsp * 2.2));
+  if (hsp > 0.4 && !flying && (player.onGround || player.inWater)) {
+    _setWalkPhase(walkPhase + dt * (5 + hsp * 2.2));
+  }
   if (bobAmp > 0.005 && settings.bob > 0) {
     camera.translateY(Math.sin(walkPhase) * 0.048 * bobAmp);
     camera.translateX(Math.cos(walkPhase * 0.5) * 0.026 * bobAmp);
@@ -292,7 +306,8 @@ function animate() {
   sun.visible = el > -0.25;
   sun.material.color.setRGB(1, 0.95 - 0.35 * duskF, 0.85 - 0.55 * duskF);
   // R42 画质：天空散射辉光同步（uSunDir 每帧、uGlowAmt 按 duskF）
-  uSunDir.value.copy(sunDir).normalize();
+  uSunDir.value.copy(sunDir);
+  uSunVisibility.value = 1 - wCur.gray * 0.9;
   const glowAmt = el > -0.1 ? 0.35 + 0.55 * duskF : 0;
   uGlowAmt.value = glowAmt;
   // sunGlow 光晕面片跟随太阳（此前为死对象：常驻原点白付一个 additive draw call）
@@ -334,7 +349,7 @@ function animate() {
   });
 
   prof('interaction', () => {
-    if (locked || AUTOTEST || touchPlaying || probeDrive) updateInteraction(dt);
+    if (simulationActive) updateInteraction(dt);
   });
 
   // held item swing
@@ -351,31 +366,10 @@ function animate() {
   // 自适应流送预算：按近期平均帧时长缩放（EMA），帧耗时长时压低预算、宽裕时提高
   prof('streaming', () => {
     _frameAvgMs = _frameAvgMs * 0.95 + dt * 1000 * 0.05;
-    // R42：旧公式封顶 8ms 且在 EMA≤16.7 时恒为 8——流送高峰预算顶格把帧吃穿到 11ms+。
-    // 帧预算：同步回退路径（pool=0）单块生成/补光可达数毫秒，4ms 上限仍会周期性越过
-    // 90Hz 的 11.1ms 帧窗；封顶降到 3ms（超时后由游标续扫），把多数场景的 p99 从
-    // 22ms 拉回单帧节拍，收敛速度仅线性放缓。
-    // 105m/s 直线飞行时 3ms 用满即可跟上需求（实测派发 171-173 块/秒 = 新增列速度），
-    // 抬到 4.2ms 派发量不变、整帧 JS 反而多 1ms，故维持 3ms（?cbu=N 保留作 A/B）。
-    const cbu = Number.parseFloat(params.get('cbu') || '');
-    const budgetBase = Number.isFinite(cbu) && cbu > 0 ? cbu : 3;
-    const chunkBudget = Math.max(1, Math.min(budgetBase, budgetBase * 16.7 / Math.max(16.7, _frameAvgMs)));
-    // 诊断/实验：?cb=N 固定每帧流送预算上限（定位"新块建网格的 GPU 上传尖峰"）
-    const cbCap = Number.parseInt(params.get('cb') || '', 10);
-    const effBudget = Number.isFinite(cbCap) && cbCap > 0 ? Math.min(chunkBudget, cbCap) : chunkBudget;
-    // 每帧最多处理多少个「近景流送动作」（网格派发 / 补光请求 / 远景标记之外的近景工作）。
-    // 历史：固定 1 个/帧时，同帧出现 2 个以上网格回包会把这一帧顶到 22.2ms（正好丢一次 vsync），
-    // 于是把回包改成入队 + 按帧时间预算消化（stream.ts pumpMeshReplies）后，派发侧可以放开：
-    // 实测 1 个/帧时近景只能以 ~30 块/秒的速度长细节，105m/s 飞行/转镜时近景外圈长期停在
-    // 远景低模（近景缺口 p90 84 块、最久 1.8s）；放开到 4 个/帧后缺口 p90 降到 10 块，
-    // 而帧时间分布不变（p99 11.4-11.5ms，over16 约占 0.9% 帧，与放开前同量级）。
-    // 只有开局前 1 秒放开到 4 个/帧（此时还没有帧预算概念，先把出生点铺满）。
-    const mnCap = Number.parseInt(params.get('mn') || '', 10);
-    // 只在真正在玩（锁指针/触屏/playing=1）时收紧；菜单、世界加载与审计场景仍放开 4 个，
-    // 否则远景 LOD/出生点铺块会慢 4 倍，审计等不到结构出现。
-    const meshN = Number.isFinite(mnCap) && mnCap > 0 ? mnCap : 4;
-    // 菜单背景优先把出生点附近生成完整；进入游戏后回到更保守的帧预算。
-    updateChunks(effBudget, meshN);
+    const budgetFloor = Math.min(1.5, chunkBudgetBase);
+    const chunkBudget = Math.max(budgetFloor, chunkBudgetBase * Math.min(1, 11.11 / _frameAvgMs));
+    const budget = requestedBudgetCap > 0 ? Math.min(chunkBudget, requestedBudgetCap) : chunkBudget;
+    updateChunks(budget, meshCount);
     updateSectorCulling(); // 方位角扇区剔除：隐藏相机背后远处扇区（O(扇区)/帧）
     updateLightUniforms();
   });
@@ -398,7 +392,7 @@ function animate() {
     drawHUDNavigation();
     if (mapOpen) drawMap();
   });
-  prof('steve', () => { _steveRefs.heldGroup = heldGroup; _steveRefs.heldItemModel = heldItemModel; _steveRefs.handItemModel = handItemModel; updateSteve(dt, _steveRefs); });
+  prof('steve', () => { _steveRefs.heldGroup = heldGroup; _steveRefs.heldItemModel = heldItemModel; _steveRefs.handItemModel = handItemModel; updateSteve(dt, _steveRefs, renderPlayerPos); });
   // 截图/演示：?hand=0 隐藏第一人称手持方块（updateSteve 每帧会重置 visible，因此在其后覆盖）
   if (params.get('hand') === '0') heldGroup.visible = false;
   prof('sim', () => {
@@ -514,28 +508,6 @@ function animate() {
   });
 
   prof('render', () => {
-    // 画质自适应：经典档可关闭 SMAA；写实档由 DRS 调整分辨率，避免反复重建后处理。
-    if (visualQuality === 0) {
-      const frameMs = dt * 1000;
-      if (aaPeriodSamples < 180 && frameMs > 0) {
-        aaPeriodSamples++;
-        if (frameMs < aaDisplayPeriodMs) aaDisplayPeriodMs = frameMs;
-      }
-      aaWindow.push(frameMs);
-      if (aaWindow.length > 120) aaWindow.shift();
-      if (++aaCheckTick >= 60 && aaWindow.length >= 120) {
-        aaCheckTick = 0;
-        const sorted = aaWindow.slice().sort((a, b) => a - b);
-        const p90 = sorted[Math.floor(sorted.length * 0.9)];
-        if (smaaEnabled) {
-          aaIdleChecks = 0;
-          if (p90 > aaDisplayPeriodMs * 1.5) { setSmaa(false); showToast('性能不足：已关闭抗锯齿以保持帧率'); }
-        } else {
-          if (p90 < aaDisplayPeriodMs * 1.02) { if (++aaIdleChecks >= 3) { aaIdleChecks = 0; setSmaa(true); } }
-          else aaIdleChecks = 0;
-        }
-      }
-    }
     // R92：信标光束（additive 圆柱；仅渲染玩家 96 格内的登记信标，避免远景开销）
     if (simulationActive && beaconPlaced.length) {
       // 复用同一个数组（每帧 filter 会新建数组 → 无谓分配）
@@ -547,11 +519,14 @@ function animate() {
     const pp = postProcessing.pp;
     if (postProcessing.ready && pp) pp.render(); else renderer.render(scene, camera);
     // P1：GPU 时间戳（?gputimer=1）。后端不支持时 resolve 返回 null，不写字段。
-    if (GPU_TIMER) {
+    if (GPU_TIMER && !gpuTimingPending) {
       const resolve = (renderer as unknown as { resolveTimestampsAsync?: (t?: string) => Promise<number | null> }).resolveTimestampsAsync;
-      if (resolve) void resolve.call(renderer, 'render').then((ms) => {
-        if (ms != null && Number.isFinite(ms)) (window as unknown as Record<string, unknown>).__mcGpuMs = Math.round(ms * 1000) / 1000;
-      }).catch(() => { /* 能力缺失：静默 */ });
+      if (resolve) {
+        gpuTimingPending = true;
+        void resolve.call(renderer, 'render').then((ms) => {
+          if (ms != null && Number.isFinite(ms)) (window as unknown as Record<string, unknown>).__mcGpuMs = Math.round(ms * 1000) / 1000;
+        }).catch(() => {}).finally(() => { gpuTimingPending = false; });
+      }
     }
   });
   (globalThis as Record<string, unknown>).__mcFrameCpuMs = frameCpuMs;

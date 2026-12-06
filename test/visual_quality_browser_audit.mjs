@@ -160,7 +160,10 @@ await withBrowser({
     check('极速飞行 W 位移', moved > (current.software ? 5 : 8), { from: p0, to: p1, meters: moved });
     await shot('02-fast-flight');
     await attempt('飞行中区块流送/远景加载', async () => {
-      const stream = await streamSnapshot();
+      const stream = await ctx.until(async () => {
+        const snapshot = await streamSnapshot();
+        return snapshot.meshed > 0 && snapshot.farData > 0 && snapshot;
+      }, 12000);
       check('高速飞行后区块流送与远景 LOD 仍存在', stream.meshed > 0 && stream.farData > 0, stream);
       await shot('03-streaming');
     });
