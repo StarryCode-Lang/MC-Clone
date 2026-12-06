@@ -1,6 +1,6 @@
 import { END_WORLD, FANTASY_WORLD, NETHER_WORLD, WORLD_FAMILY } from './config';
 import { initModeButton } from './mode_button'; // R92：生存/创造快捷按钮
-import { drsFrame, drsState, drsScale, drsEnabled } from './drs'; // 动态分辨率 + 90fps 帧时间守门
+import { drsFrame, drsState, drsScale } from './drs'; // 动态分辨率 + 90fps 帧时间守门
 /* 我的世界 — 网页版 · 入口
  * 主循环 + 自动化测试 + 演示参数。
  * 由 Vite 从 src/ 的 ES 模块依赖图构建并加载。
@@ -9,7 +9,7 @@ import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreati
 import { columnTops, getBlock, chunks, ckey, isChunkDataLoaded } from './world';
 import { WATER } from './blocks';
 import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
-import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, GPU_TIMER, JUPITER_HOR, JUPITER_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudMat2, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, setSmaa, smaaEnabled, smooth01, stars, sun, sunDir, sunGlow, uGlowAmt, uSkyHor, uSkyTop, uSunDir, applyFogAtmosphereTint } from './render';
+import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, GPU_TIMER, JUPITER_HOR, JUPITER_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, setSmaa, smaaEnabled, smooth01, stars, sun, sunDir, sunGlow, uGlowAmt, uSkyHor, uSkyTop, uSunDir, applyFogAtmosphereTint } from './render';
 import { initWasm } from './wasm/wasm';
 import { visualQuality } from './lighting_quality';
 import { initStream } from './stream';
@@ -23,7 +23,7 @@ import { _setSwingT, handItemModel, heldGroup, heldItemModel, selectSlot, swingT
 import { drawHUDCompass, drawHUDNavigation, drawMap, mapOpen, markExplored } from './map';
 import { updateSteve, type HeldModels } from './steve';
 import { updateMobs, mobs, killMob } from './entities';
-import { beaconBuffAt, BEACON_EFFECTS, BEACON_TIERS, beaconEffectsFor, updateBeaconBeams } from './wonder_r35_beacon';
+import { beaconBuffAt, BEACON_TIERS, beaconEffectsFor, updateBeaconBeams } from './wonder_r35_beacon';
 import { updateTrialSpawners, registerTrialDropSink } from './trial_chamber';
 import { updateFrostedIce } from './frosted_ice';
 import { beaconPlaced, conduitPlaced } from './interaction';
@@ -584,6 +584,11 @@ if (AUTOTEST) {
   autoTestFn = createAutotest();
 }
 runDemo();
+/* —— 启动等待并行化（本轮）：GPU 设备/管线初始化与下面的 wasm→缓存→存档链互不依赖，
+ * 原来串行执行 = 首帧白白多等一整段渲染器初始化。这里先把 renderer.init 起起来，
+ * 让它在存储链执行期间完成；帧循环仍由 rendererState.ready 把关，行为不变。
+ * 实测口径见 tools/boot_attrib_probe.mjs（renderer_ready - saveReady 就是被叠掉的那段）。 */
+startRenderer();
 // wasm 体素内核就绪后继续（失败回退 JS 实现）；随后 IndexedDB 缓存与 worker 池异步就绪
 await initWasm();
 // 缓存命名空间按「世界家族 + 生成版本 + 种子」隔离（CR-01）。
@@ -602,7 +607,7 @@ await refreshSaveMenu();
   } else if (FANTASY_WORLD && !params.get('struct')) {
     // 奇观世界新档：出生在最近的奇观地标旁、面朝它（第一眼就是奇观而不是普通地形）。
     // R43：struct 参数（demo 定点传送）优先——wonderSpawnAnchor 会覆盖 demo 的位置设置。
-    // 动态 import：worldgen 只在此分支加载，不进主包（生成常规走 worker/wasm）。
+    // 只在这个分支查找奇观出生锚点。worldgen 还有静态调用方，会参与首屏构建。
     const { wonderSpawnAnchor } = await import('./worldgen');
     const a = wonderSpawnAnchor();
     if (a) { player.pos.set(a.x, a.y, a.z); player.yaw = a.yaw; }
@@ -616,9 +621,9 @@ if (params.get('pool') !== '0') await initStream(SEED, SEA);
 // ?bench=1：实时 CPU 基准（墙钟计时），输出 #bench 节点供无头读取。
 runBench();
 // renderer.init 在部分环境（虚拟时间/慢 GPU）下长时间 pending——
-// 非阻塞初始化，就绪前 animate 跳过渲染（requestAnimationFrame 保持循环）
+// 非阻塞初始化，就绪前 animate 跳过渲染（requestAnimationFrame 保持循环）。
+// 本轮起渲染器初始化已前移到启动链开头（见 runDemo() 之后的 startRenderer），这里不再重复调用。
 initModeButton(); // R92：HUD 模式按钮（DOM 已就绪）
-startRenderer();
 animate();
 if (AUTOTEST && autoTestFn) autoTestFn();
 

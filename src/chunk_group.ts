@@ -63,12 +63,25 @@ export function markChunkGroupRemoved(cx: number, cz: number): void {
   dirty.set(ckey(cx, cz), 'remove');
 }
 
-/** 组网格统计（性能审计用）。 */
+/** 组网格统计（性能审计用）。arenaBytes = 组缓冲 CPU 侧 TypedArray 字节合计；
+ *  empty = 地形/水面两态均无槽位无网格的空组条目（FND-B-010 持有链记账用）。 */
 export function chunkGroupStats() {
-  let meshes = 0, members = 0;
-  for (const g of groups.values()) { if (g.terrain.mesh) meshes++; if (g.water.mesh) meshes++; }
+  let meshes = 0, members = 0, slots = 0, arenaBytes = 0, empty = 0;
+  for (const g of groups.values()) {
+    let nonEmpty = false;
+    for (const st of [g.terrain, g.water]) {
+      if (st.mesh) meshes++;
+      slots += st.slots.size;
+      if (st.arr) {
+        arenaBytes += st.arr.pos.byteLength + st.arr.shade.byteLength + st.arr.skyl.byteLength
+          + st.arr.blockl.byteLength + st.arr.uv.byteLength + st.arr.tile.byteLength + st.arr.ind.byteLength;
+      }
+      if (st.slots.size > 0 || st.mesh) nonEmpty = true;
+    }
+    if (!nonEmpty) empty++;
+  }
   for (const c of chunks.values()) if (c.mesh || c.wmesh) members++;
-  return { groups: groups.size, meshes, chunkMeshes: members, dirty: dirty.size };
+  return { groups: groups.size, meshes, chunkMeshes: members, dirty: dirty.size, slots, arenaBytes, empty };
 }
 
 /** 只读观测钩子（性能探针/审计用；不参与任何调度决策，不改写场景图状态）。
@@ -270,6 +283,17 @@ function dropIfEmpty(st: MeshState): void {
   st.minY = Infinity; st.maxY = -Infinity;
 }
 
+/** 组内地形/水面两态均无槽位、无网格 → 从 groups 表摘除条目。
+ *  旧实现只回收 Mesh 与缓冲，Group 条目和两个空 slots Map 永久留在 Map 里：
+ *  每到访一个 4×4 组就留一条，条目数随历史访问区域单调增长（FND-B-010 修前实测 22→544）。
+ *  下次该组有区块进入近景时 getGroup 按需重建，摘除本身不丢任何状态。 */
+function pruneIfEmpty(g: Group): void {
+  const t = g.terrain, w = g.water;
+  if ((t.slots.size === 0 && !t.mesh) && (w.slots.size === 0 && !w.mesh)) {
+    groups.delete(`${g.gx},${g.gz}`);
+  }
+}
+
 /** 把某个区块的当前几何同步进组缓冲（地形 + 水面）。 */
 function syncChunk(g: Group, cx: number, cz: number, remove: boolean): void {
   const c = chunks.get(ckey(cx, cz));
@@ -293,6 +317,7 @@ function syncChunk(g: Group, cx: number, cz: number, remove: boolean): void {
     removeChunk(g.water, key);
     dropIfEmpty(g.water);
   }
+  pruneIfEmpty(g);
 }
 
 /** 在流送预算内同步脏区块（每帧至多 maxChunks 块，超时留到下一帧）。 */

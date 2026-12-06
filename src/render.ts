@@ -236,7 +236,14 @@ export function ensurePostProcessing(): void {
     if (normalPass) disposers.push(() => normalPass.dispose?.());
     if (normalMaterial) disposers.push(() => normalMaterial.dispose());
     if (ssrNode) disposers.push(() => ssrNode.dispose?.());
-    if (aoNode) disposers.push(() => aoNode.dispose?.());
+    if (aoNode) disposers.push(() => {
+      aoNode.dispose?.();
+      // GTAONode.dispose()（three 0.185.1 addon）只释放 AO RenderTarget 与材质，未释放
+      // `_noiseNode` 包裹的 5×5 噪声 DataTexture；旧代管线重建后该 GPU 纹理滞留
+      // （c-cycle-fantasy.json 实测每次 GTAO 重建 +1 DataTexture，5×5 未命名）。在此补释放。
+      const noiseTex = (aoNode as Record<string, { value?: { dispose?: () => void } } | null>)._noiseNode?.value;
+      noiseTex?.dispose?.();
+    });
     if (bloomNode) disposers.push(() => bloomNode.dispose?.());
     if (smaaNode) {
       const sm = smaaNode as Record<string, { dispose?: () => void } | undefined>;

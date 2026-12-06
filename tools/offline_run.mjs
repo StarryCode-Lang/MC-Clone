@@ -111,16 +111,30 @@ const STEPS = [
   {
     name: 'matrix', est: 78, timeout: 110, need: ['browser', 'gpu'],
     cmd: process.execPath, args: ['tools/perf_matrix_run.mjs', '--rounds=3'],
-    marker: 'MATRIX', needOutput: 'gpu',
-    note: '24 格 × 3 轮；2560×1440 CDP 仿真，非原生面板',
+    marker: '[matrix] 本轮结束', needOutput: 'gpu',
+    note: '24 格 × 3 轮；2560×1440 CDP 仿真，非原生面板；缺格/失败由矩阵运行器非零退出',
   },
   {
+    // 接线证明步骤：只证明 --query 旋钮真的落到页面 URL（PAGE_URL 行可核），
+    // 不是性能结论；位移速度/外圈追平等正式口径属于离线独占窗口的正式 A/B 采集。
     name: 'ab-mn', est: 12, timeout: 25, need: ['browser', 'gpu'],
     cmd: process.execPath, args: ['tools/perf_visual_quality.mjs', '--world', 'natural', '--gamemode', 'creative', '--qualities', '0',
-      '--modes', 'fly', '--mn', '1', '--ms', '30000', '--warm-ms', '12000', '--width', '2560', '--height', '1440',
-      '--out', 'test/artifacts/perf/ab-mn1.json'],
-    marker: 'PERF', needOutput: 'gpu',
-    note: 'mn=1 单变量（对照 mn=4 用同参数无 --mn）',
+      '--modes', 'fly', '--query', 'mn=1', '--ms', '30000', '--warm-ms', '12000', '--width', '2560', '--height', '1440',
+      '--port', '8781', '--debug-port', '9441',
+      '--out', 'test/artifacts/round-2026-12-06/A/ab-mn1'],
+    outputs: ['test/artifacts/round-2026-12-06/A/ab-mn1/result.json'],
+    marker: 'PERF_RESULT', pageUrlQuery: 'mn=1', needOutput: 'gpu',
+    note: 'mn=1 单变量接线证明（非性能结论）；产物独立目录 ab-mn1，不与 apply/矩阵/证据互覆',
+  },
+  {
+    name: 'ab-apply', est: 12, timeout: 25, need: ['browser', 'gpu'],
+    cmd: process.execPath, args: ['tools/perf_visual_quality.mjs', '--world', 'natural', '--gamemode', 'creative', '--qualities', '0',
+      '--modes', 'fly', '--query', 'apply=1', '--ms', '30000', '--warm-ms', '12000', '--width', '2560', '--height', '1440',
+      '--port', '8782', '--debug-port', '9442',
+      '--out', 'test/artifacts/round-2026-12-06/A/ab-apply1'],
+    outputs: ['test/artifacts/round-2026-12-06/A/ab-apply1/result.json'],
+    marker: 'PERF_RESULT', pageUrlQuery: 'apply=1', needOutput: 'gpu',
+    note: 'apply=1 单变量接线证明（非性能结论）；产物独立目录 ab-apply1，不与 mn/矩阵/证据互覆',
   },
   {
     name: 'long-20m', est: 22, timeout: 32, need: ['browser', 'gpu'],
@@ -164,9 +178,28 @@ function readLatestRun() {
   } catch { return null; }
 }
 
+/* 定向结束自己 spawn 的进程树（Windows taskkill /T /F 连子进程一起收）。 */
+function killTree(child) {
+  if (!child) return;
+  if (process.platform === 'win32') {
+    try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 10000 }); } catch { /* 忽略 */ }
+  }
+  try { child.kill(); } catch { /* 忽略 */ }
+}
+
+/* PAGE_URL 判据：日志必须有 PAGE_URL 行，且该行 href 真的带本步要求的查询旋钮。
+ * 纯函数，便于 self-test 直接钉断言。返回 '' 成立，否则给失败原因。 */
+function checkPageUrlQuery(step, text) {
+  if (!step.pageUrlQuery) return '';
+  const lines = String(text || '').split(/\r?\n/).filter((l) => l.includes('PAGE_URL'));
+  if (!lines.length) return '日志缺少 PAGE_URL 行';
+  if (!lines.some((l) => l.includes(step.pageUrlQuery))) return `PAGE_URL 行未含 ${step.pageUrlQuery}`;
+  return '';
+}
+
 /* ---------- 单步执行 ---------- */
 function runStep(step, opts = {}) {
-  const { cwd = root, env = process.env, timeoutMs, runDir, logBase } = opts;
+  const { cwd = root, env = process.env, timeoutMs, runDir, logBase, childHolder } = opts;
   const started = Date.now();
   const outPath = logBase + '.out.log';
   const errPath = logBase + '.err.log';
@@ -175,20 +208,18 @@ function runStep(step, opts = {}) {
   let child;
   try {
     child = spawn(step.cmd, step.args, { cwd, env, stdio: ['ignore', out, err], windowsHide: true });
+    if (childHolder) childHolder.child = child;
   } finally { fs.closeSync(out); fs.closeSync(err); }
 
   return new Promise((resolve) => {
     let timedOut = false;
     let spawnErr = null;
-    const kill = () => {
-      if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
-      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 10000 });
-      try { child.kill(); } catch { /* 忽略 */ }
-    };
+    const kill = () => killTree(child);
     const timer = setTimeout(() => { timedOut = true; kill(); }, timeoutMs);
     child.once('error', (e) => { spawnErr = e; });
     child.once('close', (code, signal) => {
       clearTimeout(timer);
+      if (childHolder) childHolder.child = null;
       const elapsedMs = Date.now() - started;
       const text = readLog(outPath) + readLog(errPath);
       // 判据一：退出码。timedOut → TIMEOUT；spawn 失败 → FAIL；code===0 → 继续查产物；
@@ -201,11 +232,15 @@ function runStep(step, opts = {}) {
       else if (typeof code === 'number') { status = 'FAIL'; reason = `exit ${code}`; }
       else { status = 'UNKNOWN'; reason = `exit 为空（signal=${signal || 'none'}）`; }
 
-      // 判据二：产物 / 日志标记（仅当进程自身成功时才要求，避免把断言失败吞成通过）。
+      // 判据二：产物 / 日志标记 / PAGE_URL（仅当进程自身成功时才要求，避免把断言失败吞成通过）。
       if (status === 'PASS') {
         const bad = checkOutputs(step);
         if (bad) { status = 'FAIL'; reason = bad; }
         else if (step.marker && !text.includes(step.marker)) { status = 'FAIL'; reason = `日志缺少标记 ${step.marker}`; }
+        else {
+          const urlBad = checkPageUrlQuery(step, text);
+          if (urlBad) { status = 'FAIL'; reason = urlBad; }
+        }
       }
       resolve({ status, code: typeof code === 'number' ? code : null, signal: signal || null, timedOut, elapsedMs, reason, outPath, errPath });
     });
@@ -224,15 +259,23 @@ function checkOutputs(step) {
   return '';
 }
 
-/* ---------- 身份指纹：HEAD + 源码 + 依赖锁 + 脚本内容 + 参数 ---------- */
+/* ---------- 身份指纹：HEAD + 源码 + 依赖锁 + 脚本内容 + 参数 + 产物清单 + 编排器自身 ---------- */
 function stepFingerprint(step) {
   const h = createHash('sha1');
   h.update(headSha()); h.update(srcSnapshot()); h.update(lockHash());
   h.update(step.name); h.update(step.cmd); h.update(JSON.stringify(step.args));
+  h.update(JSON.stringify(step.outputs || []));
   // 脚本自身内容参与指纹：脚本改了口径就不能复用上轮结果
   const scriptArg = step.args.find((a) => /\.(mjs|js|ts)$/.test(a));
   if (scriptArg) h.update(sha256File(path.join(root, scriptArg)));
+  // 编排器判据口径变了，旧 PASS 也不得复用
+  h.update(sha256File(fileURLToPath(import.meta.url)));
   return h.digest('hex').slice(0, 16);
+}
+
+/* 复用判定：仅当上轮 PASS、身份指纹一致、产物仍完好才复用；FAIL/UNKNOWN/BLOCKED/NOT_RUN 一律不复用。 */
+function isReusable(step, prior, fp) {
+  return !!(prior && prior.status === 'PASS' && prior.fingerprint === fp && !checkOutputs(step));
 }
 function readJournal(dir) {
   const p = path.join(dir, 'steps.jsonl');
@@ -263,7 +306,12 @@ async function main() {
   const deadline = Date.now() + hours * 3600000;
   const results = [];
   let interrupted = false;
-  const onSig = () => { interrupted = true; };
+  const childHolder = { child: null };
+  const onSig = () => {
+    interrupted = true;
+    // 中断立即收掉在途子进程树；未启动的步骤记 NOT_RUN，已落盘日志/部分 JSONL 保留。
+    killTree(childHolder.child);
+  };
   process.on('SIGINT', onSig);
   process.on('SIGTERM', onSig);
 
@@ -276,7 +324,7 @@ async function main() {
   for (const step of STEPS) {
     const fp = stepFingerprint(step);
     const prior = journal.get(step.name);
-    const reused = prior && prior.status === 'PASS' && prior.fingerprint === fp && !checkOutputs(step);
+    const reused = isReusable(step, prior, fp);
     if (reused) {
       statusOf.set(step.name, 'REUSED');
       results.push({ name: step.name, status: 'REUSED', elapsedMs: 0, reason: '', fingerprint: fp, log: prior.log || '' });
@@ -315,7 +363,7 @@ async function main() {
 
     const logBase = path.join(runDir, 'logs', `${String(results.length + 1).padStart(2, '0')}-${step.name}`);
     console.log(`Running ${step.name} ...`);
-    const r = await runStep(step, { timeoutMs, runDir, logBase });
+    const r = await runStep(step, { timeoutMs, runDir, logBase, childHolder });
     statusOf.set(step.name, r.status);
     if (step.name === 'browser-preflight') caps.browser = r.status === 'PASS';
     results.push({ name: step.name, status: r.status, elapsedMs: r.elapsedMs, code: r.code, reason: r.reason, fingerprint: fp, log: logBase });
@@ -379,11 +427,29 @@ async function selfTest() {
   checks.push({ label: '被杀/空退出码 → 不得记 PASS', ok: rSilent.status !== 'PASS' });
   console.log(`${rSilent.status !== 'PASS' ? 'PASS' : 'FAIL'} 被杀/空退出码 → ${rSilent.status}（不得记 PASS）`);
 
-  // 产物校验：截断的 JSON 必须失效
+  // 产物校验三类坏态：缺失 / 0 字节 / JSON 不可解析，都必须被判无效。
+  const missingRel = path.relative(root, path.join(dir, 'never-written.json'));
+  const missingBad = checkOutputs({ outputs: [missingRel] });
+  checks.push({ label: '缺失产物判为无效', ok: !!missingBad });
+  console.log(`${missingBad ? 'PASS' : 'FAIL'} 缺失产物判为无效: ${missingBad}`);
+
+  fs.writeFileSync(artifact, '');
+  const emptyBad = checkOutputs({ outputs: [path.relative(root, artifact)] });
+  checks.push({ label: '空产物判为无效', ok: !!emptyBad });
+  console.log(`${emptyBad ? 'PASS' : 'FAIL'} 空产物判为无效: ${emptyBad}`);
+
   fs.writeFileSync(artifact, '{"ok":');
   const badOut = checkOutputs({ outputs: [path.relative(root, artifact)] });
   checks.push({ label: '截断产物判为无效', ok: !!badOut });
   console.log(`${badOut ? 'PASS' : 'FAIL'} 截断产物判为无效: ${badOut}`);
+
+  // 端到端：退出码 0 但产物缺失 → runStep 必须判 FAIL（不能被退出码放过去）。
+  const noopScript = path.join(dir, 'noop.mjs');
+  fs.writeFileSync(noopScript, "console.log('NOOP');\n");
+  const rNoop = await runStep({ name: 'noop', cmd: process.execPath, args: [noopScript], outputs: [missingRel] },
+    { timeoutMs: 20000, logBase: path.join(dir, 'noop') });
+  checks.push({ label: '退出码 0 但缺产物 → FAIL', ok: rNoop.status === 'FAIL' });
+  console.log(`${rNoop.status === 'FAIL' ? 'PASS' : 'FAIL'} 退出码 0 但缺产物 → ${rNoop.status}（reason=${rNoop.reason}）`);
 
   // 续跑复用 + 参数/脚本变更失效（复用要求产物完好，所以先把上一步截断的产物写回有效内容）
   fs.writeFileSync(artifact, JSON.stringify({ ok: true }));
@@ -392,13 +458,39 @@ async function selfTest() {
   fs.mkdirSync(runDir, { recursive: true });
   appendJournal(runDir, { name: step.name, status: 'PASS', fingerprint: stepFingerprint(step), head: headSha() });
   const j = readJournal(runDir);
-  const reuseOk = j.get(step.name).fingerprint === stepFingerprint(step) && !checkOutputs(step);
+  const reuseOk = isReusable(step, j.get(step.name), stepFingerprint(step));
   checks.push({ label: '同身份已完成 → 可复用', ok: reuseOk });
   console.log(`${reuseOk ? 'PASS' : 'FAIL'} 同身份已完成 → 可复用`);
   const changed = { ...step, args: [...step.args, '--extra=1'] };
-  const invalidated = stepFingerprint(changed) !== stepFingerprint(step);
-  checks.push({ label: '参数变化 → 指纹失效', ok: invalidated });
-  console.log(`${invalidated ? 'PASS' : 'FAIL'} 参数变化 → 指纹失效`);
+  const invalidatedArgs = stepFingerprint(changed) !== stepFingerprint(step);
+  checks.push({ label: '参数变化 → 指纹失效', ok: invalidatedArgs });
+  console.log(`${invalidatedArgs ? 'PASS' : 'FAIL'} 参数变化 → 指纹失效`);
+
+  // 脚本内容改了（同参数同路径形状）→ 指纹必须失效。
+  const okScript2 = path.join(dir, 'ok2.mjs');
+  fs.writeFileSync(okScript2, "import fs from 'node:fs';fs.writeFileSync(process.argv[2],JSON.stringify({v:2}));console.log('SELFTEST_OK2');\n");
+  const changedScript = { ...step, args: [okScript2, artifact] };
+  const invalidatedScript = stepFingerprint(changedScript) !== stepFingerprint(step);
+  checks.push({ label: '脚本内容变化 → 指纹失效', ok: invalidatedScript });
+  console.log(`${invalidatedScript ? 'PASS' : 'FAIL'} 脚本内容变化 → 指纹失效`);
+
+  // 上轮 FAIL（即便产物看起来在）→ 不得复用。
+  const failPrior = { status: 'FAIL', fingerprint: stepFingerprint(step) };
+  const failReused = isReusable(step, failPrior, stepFingerprint(step));
+  checks.push({ label: '上轮 FAIL → 不复用', ok: failReused === false });
+  console.log(`${failReused === false ? 'PASS' : 'FAIL'} 上轮 FAIL → 不复用`);
+
+  // PAGE_URL 判据：缺行 / 行内无旋钮 / 命中，三种口径。
+  const urlStep = { pageUrlQuery: 'mn=1' };
+  const urlMissing = checkPageUrlQuery(urlStep, 'PERF_RESULT ok=1');
+  const urlWrong = checkPageUrlQuery(urlStep, 'PAGE_URL http://localhost/?apply=1');
+  const urlHit = checkPageUrlQuery(urlStep, 'PAGE_URL http://localhost/?fresh=1&mn=1');
+  checks.push({ label: '缺 PAGE_URL 行 → 判失败', ok: !!urlMissing });
+  checks.push({ label: 'PAGE_URL 无目标旋钮 → 判失败', ok: !!urlWrong });
+  checks.push({ label: 'PAGE_URL 命中旋钮 → 成立', ok: urlHit === '' });
+  console.log(`${urlMissing ? 'PASS' : 'FAIL'} 缺 PAGE_URL 行 → ${urlMissing}`);
+  console.log(`${urlWrong ? 'PASS' : 'FAIL'} PAGE_URL 无目标旋钮 → ${urlWrong}`);
+  console.log(`${urlHit === '' ? 'PASS' : 'FAIL'} PAGE_URL 命中旋钮 → 成立`);
 
   const allOk = checks.every((c) => c.ok);
   fs.writeFileSync(path.join(root, 'test', 'artifacts', 'perf', 'offline-selftest.json'), JSON.stringify({ at: new Date().toISOString(), checks }, null, 2));

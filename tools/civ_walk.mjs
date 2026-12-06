@@ -56,10 +56,13 @@ const CHANNELS = {
   aurelian: {
     label: '环上步道 ↔ 城邦实体平台（径向 3 宽入口连廊）',
     segments: [
+      // 锚点口径（round-2026-12-06 D 域复核）：v41 真实步行层统一在世界 y=358（地板实心层 357）；
+      // r=111…123 为内环晶簇/填实壁/斜坡壳，不是步面。设计半径按实测步面落在 r≈122…132，
+      // yHint 偏置 96（bbox 中值 262 + 96 = 358），避免解析器落到壁面/塔冠薄壳。
       { id: 'a1', label: '环上步道 → 连廊口', link: 'walkDeck 环形步道', expect: 'walkable',
-        from: { r: 111, ang: 0 }, to: { r: 124, ang: 0 }, yHint: 0 },
+        from: { r: 122, ang: 0 }, to: { r: 127, ang: 0 }, yHint: 96 },
       { id: 'a2', label: '连廊中点 → 城邦平台', link: 'walkway 3 宽连廊', expect: 'walkable',
-        from: { r: 124, ang: 0 }, to: { r: 140, ang: 0 }, yHint: 4 },
+        from: { r: 127, ang: 0 }, to: { r: 132, ang: 0 }, yHint: 96 },
     ],
   },
   voidchoir: {
@@ -653,20 +656,58 @@ function dumpSlice(label, x0, x1, z) {
   }
 }
 // DEBUG 由 runOfflineAstar 头部统一声明
-const report = JSON.parse(fsSync.readFileSync(jsonPath, 'utf8'));
-const TARGETS = ['aurelian/a1', 'aurelian/a2', 'jovian/j2', 'jovian/j3'];
+
+// 离线锚点注册表：坐标取自 round-2026-12-06 D 域在当前磁盘体素上的实测步面
+// （aurelian 为 y=358 真实步行层；jovian/mycelia 为 stamp 设计锚点，standable 已复核）。
+// 离线 A* 以本表为锚点权威来源；浏览器产物 walk-connectivity.json 仅在存在时补充段元数据，
+// 不再作为起步前提（清理提交移除该 JSON 后离线探针不应 ENOENT 崩溃）。
+const OFFLINE_TARGETS = [
+  { key: 'aurelian/a1', kind: 'aurelian', seg: 'a1', expect: 'walkable', label: '环上步道 → 连廊口', link: 'walkDeck 环形步道',
+    start: { x: -581, y: 358, z: 1078 }, goal: { x: -576, y: 358, z: 1078 } },
+  { key: 'aurelian/a2', kind: 'aurelian', seg: 'a2', expect: 'walkable', label: '连廊中点 → 城邦平台', link: 'walkway 3 宽连廊',
+    start: { x: -576, y: 358, z: 1078 }, goal: { x: -571, y: 358, z: 1079 } },
+  { key: 'jovian/j1', kind: 'jovian', seg: 'j1', expect: 'walkable', label: '中环步道 → 环间斜梯口', link: 'walkway 斜梯',
+    start: { x: -990, y: 369, z: 741 }, goal: { x: -999, y: 369, z: 741 } },
+  { key: 'jovian/j2', kind: 'jovian', seg: 'j2', expect: 'walkable', label: '斜梯 → 上环步道', link: 'walkway 斜梯',
+    start: { x: -999, y: 369, z: 735 }, goal: { x: -1017, y: 371, z: 735 } },
+  { key: 'jovian/j3', kind: 'jovian', seg: 'j3', expect: 'walkable', label: '上环步道 → 中央十字天梯', link: '3 宽十字天梯塔',
+    start: { x: -1017, y: 371, z: 747 }, goal: { x: -1056, y: 403, z: 738 } },
+  { key: 'mycelia/m1', kind: 'mycelia', seg: 'm1', expect: 'decorative', label: '内圈梯田 → 中央菌柄基座', link: '梯田/菌柄（壳体）',
+    start: { x: 1191, y: 423, z: 736 }, goal: { x: 1176, y: 424, z: 730 } },
+  { key: 'mycelia/m2', kind: 'mycelia', seg: 'm2', expect: 'walkable', label: '菌柄基座 → 菌丝桥中点', link: 'walkway 菌丝桥',
+    start: { x: 1176, y: 424, z: 742 }, goal: { x: 1203, y: 421, z: 736 } },
+  { key: 'mycelia/m3', kind: 'mycelia', seg: 'm3', expect: 'walkable', label: '菌丝桥中点 → 卫星菌柄', link: 'walkway 菌丝桥',
+    start: { x: 1242, y: 261, z: 751 }, goal: { x: 1242, y: 264, z: 757 } },
+];
+
+// 既有浏览器报告（可选）：缺失时不崩溃，离线结果以注册表为准。
+let report = { civs: [] };
+let jsonSource = 'missing';
+if (fsSync.existsSync(jsonPath)) {
+  report = JSON.parse(fsSync.readFileSync(jsonPath, 'utf8'));
+  jsonSource = 'present';
+}
+const segMeta = new Map();
+for (const civ of report.civs) for (const seg of civ.segments) {
+  segMeta.set(`${civ.kind}/${seg.id}`, seg);
+}
 
 const results = [];
-for (const civ of report.civs) {
-  for (const seg of civ.segments) {
-    const key = `${civ.kind}/${seg.id}`;
-    if (!TARGETS.includes(key)) continue;
-    if (ONLY.length && !ONLY.includes(key)) continue;
+// --kinds 在离线路径同样生效；--seg 可进一步收窄到具体段。过滤后为空时显式告警，不静默空跑。
+const evaluated = OFFLINE_TARGETS.filter(
+  (t) => (!KINDS.length || KINDS.includes(t.kind)) && (!ONLY.length || ONLY.includes(t.key)),
+);
+console.log(`[astar] jsonSource=${jsonSource} evaluated=[${evaluated.map((e) => e.key).join(', ')}]`);
+if (!evaluated.length) {
+  console.log('[astar] 无评估对象：当前 --kinds / --seg 过滤后结果为空（未静默跳过）。');
+  return;
+}
 
-    // 新版 segments 报告只写 from/to（无 chain）；旧报告才有 chain。两者都接受。
-    const chain = seg.chain || [];
-    const startAnchor = chain[0] ?? seg.from;
-    const goalAnchor = chain[chain.length - 1] ?? seg.to;
+for (const t of evaluated) {
+    const key = t.key;
+    const seg = segMeta.get(key);
+    const startAnchor = t.start;
+    const goalAnchor = t.goal;
     const astar = {
       engine: 'node-voxel-astar',
       seed: SEED,
@@ -676,8 +717,9 @@ for (const civ of report.civs) {
         fluidsBlocked: ['water', 'lava'],
       },
       anchors: { start: startAnchor, goal: goalAnchor },
-      declaredLink: seg.refine?.declaredNote ?? null,
-      codeDeclaresConnection: seg.refine?.declared === true,
+      anchorSource: 'offline-registry-walk-layer',
+      declaredLink: seg?.refine?.declaredNote ?? t.label ?? null,
+      codeDeclaresConnection: t.expect === 'walkable',
       voxelSource: 'genChunkData 确定性重放（Node 离线；地形走 JS 回退分支，文明 stamp 与生产同一函数同种子）',
     };
 
@@ -763,20 +805,23 @@ for (const civ of report.civs) {
       console.log(`[astar] ${key}: 不可达 探索=${res.closed.size} 最近点=${JSON.stringify(near)} 缺口=${JSON.stringify(astar.gap)}`);
     }
     results.push({ key, astar });
-  }
 }
 
 // ---------- 5. 回写 JSON（仅追加 astar 字段，其余原样） ----------
 if (!DRY) {
-  const byKey = new Map(results.map((r) => [r.key, r.astar]));
-  for (const civ of report.civs) {
-    for (const seg of civ.segments) {
-      const key = `${civ.kind}/${seg.id}`;
-      if (byKey.has(key)) seg.astar = byKey.get(key);
+  if (jsonSource === 'present') {
+    const byKey = new Map(results.map((r) => [r.key, r.astar]));
+    for (const civ of report.civs) {
+      for (const seg of civ.segments) {
+        const key = `${civ.kind}/${seg.id}`;
+        if (byKey.has(key)) seg.astar = byKey.get(key);
+      }
     }
+    fsSync.writeFileSync(jsonPath, JSON.stringify(report, null, 2));
+    console.log(`[astar] wrote ${path.relative(root, jsonPath)}`);
+  } else {
+    console.log('[astar] 源 walk-connectivity.json 不存在：离线结果仅入日志，不回写新 JSON');
   }
-  fsSync.writeFileSync(jsonPath, JSON.stringify(report, null, 2));
-  console.log(`[astar] wrote ${path.relative(root, jsonPath)}`);
 } else {
   console.log('[astar] dry run, JSON not written');
 }

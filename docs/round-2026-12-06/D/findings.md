@@ -236,3 +236,89 @@ A 必须跟着升 15 条（`src/config.ts:50` 定义、cache 命名空间、pari
 | aurelian 取证 | `...\test\artifacts\round-2026-12-06\D\aurelian\diag-aurelian-*.log\|.json` |
 | 探针源码 | `...\test\artifacts\round-2026-12-06\D\probes\`（7 个） |
 | 历史原件备份 | `...\test\artifacts\round-2026-12-06\D\backup\walk-connectivity.pre.json` / `.post.json` |
+
+---
+
+## 9. round2 切片（2026-12-06 追加；不覆盖 §1–§8）
+
+### 9.1 本轮范围与边界
+- 只做可验证切片：探针取证口径修正 + 奇观工具三缺陷修复 + 世界生成秒级诊断；未做大重构。
+- 未升 `WORLDGEN_VERSION`（仍 41）；未跑 24 格矩阵 / 多轮 A/B；未启动浏览器 / WebGPU / GPU；全部走 Node 离线，未占用 9460-9469 端口。
+- 基线：HEAD `008146f`，Node v22.23.2，seed 1337，fantasy。D 域独立缓存 typecheck 退出 0（13.530 s，日志 `round2/logs/tsc-D.meta.txt`）。
+
+### 9.2 改了什么（文件 + 行段）
+| # | 文件 | 行段 | 改动 |
+|---|---|---|---|
+| 1 | `tools/civ_walk.mjs` | 59–65 | CHANNELS aurelian 设计锚点：a1 起点 r 111→122、a2 终点 r 140→132；yHint 0/4→96（bbox 中值 262 + 96 = 358），对齐实测步行层 |
+| 2 | `tools/civ_walk.mjs` | 664–683 | 新增 `OFFLINE_TARGETS` 离线锚点注册表（8 段；坐标经 standable 复核），作为离线锚点权威来源 |
+| 3 | `tools/civ_walk.mjs` | 685–695 | 浏览器产物 `walk-connectivity.json` 改为可选加载：缺失不崩溃，存在时仅补段元数据 |
+| 4 | `tools/civ_walk.mjs` | 697–704 | 离线路径接通 `--kinds` 过滤；显式打印评估集；过滤后空集告警，不静默空跑 |
+| 5 | `tools/civ_walk.mjs` | 706–720 | 循环以注册表锚点为准；新增 `anchorSource` 标注；`codeDeclaresConnection` 由注册表 `expect` 判定 |
+| 6 | `tools/civ_walk.mjs` | 812–824 | 回写守卫：源 JSON 缺失时只出日志，不新建 / 覆盖产物 JSON |
+
+### 9.3 三缺陷修复对照（修前不成立判据 vs 修后成立判据）
+
+**缺陷 1：aurelian 探针锚点落位偏差（非几何缺陷）**
+- 修前判据（不成立为几何缺陷）：历史壳层锚点 A* 不可达 15552（a1）/19000（a2）；旧锚点 `(-594,311,1063)` 落内环壁石英块、`(-579,366,1063)` 落塔冠薄壳荧石；上轮已判为锚点口径问题。
+- 修后判据（成立）：注册表锚点落在 y=358 真实步行层——a1 可达 5 格 / 长 4.00 / 6 节点；a2 可达 5 格 / 长 4.41 / 9 节点；full 10 格 / 9.41 / 17 节点；ang0 名义线 16 格 / 15.00 / 17 节点。独立基线探针与修后 stock 工具互证同值。
+- 几何未改：`src/wonder_civ.ts` 相对 HEAD 零 diff。
+- 证据：`test/artifacts/round-2026-12-06/D/round2/data/walk-layer-verify.json`、`.../data/baseline-astar.json`、`.../data/pre-post-comparison.json`、`.../logs/post-astar-all.stdout.log`。
+
+**缺陷 2：`--kinds` 在离线路径被忽略**
+- 修前：`KINDS` 仅浏览器段路径使用；`--mode=astar` 路径无过滤。
+- 修后：astar 路径按 `--kinds` 过滤。分族实测：`mycelia`→m1/m2/m3；`jovian`→j1/j2/j3；`aurelian`→a1/a2；`prism`→评估集为空并显式告警（退出 0，非静默空跑）。
+- 证据：`.../round2/logs/post-astar-kinds-{mycelia,jovian,aurelian,prism}.stdout.log`。
+
+**缺陷 3：m2 漏评（白名单硬编码 4 段）**
+- 修前：`TARGETS` 硬编码 aurelian/a1,a2 + jovian/j2,j3；mycelia 整族不进评估，stock 日志无 m2 结论。
+- 修后：m2 进入评估集并真正跑 A*：不可达 28188 节点，`verticalGap=3`，frontier 最近点 `(1203,424,736)`；结论类别「规划不可达；代码声明有可走连接，候选缺陷线索（待回放复核）」。基线复算同值 28188，回归无旁溢。
+- 证据：`.../round2/logs/post-astar-seg-m2.stdout.log`、`.../data/baseline-astar.json`。
+
+**附带取证口径修复**：离线 A* 原硬依赖浏览器产物 `test/artifacts/civ-design/walk-connectivity.json`；清理提交移除该 JSON 后，修前 `node tools/civ_walk.mjs --mode=astar --dry` 直接 ENOENT 崩溃（退出 1，413 ms，`.../round2/logs/pre-astar-dry.stdout.log`）。修后离线起步不依赖该文件；源缺失时不回写新 JSON。
+
+### 9.4 回归对账（修后 stock 工具 vs 独立基线探针，当前磁盘）
+| 段 | 基线探针 | 修后 stock | 对账 |
+|---|---|---|---|
+| jovian/j2 | 可达 83 格 / 84.80 | 可达 83 格 / 84.80 | ✓ 一致 |
+| jovian/j3 | 不可达 10800，缺口 32 | 不可达 10800，缺口 32 | ✓ 一致 |
+| mycelia/m2 | 不可达 28188，缺口 3 | 不可达 28188，缺口 3 | ✓ 一致 |
+| mycelia/m1 | 可达 15 格 / 16.90 | 可达 15 格 / 16.90 | ✓ 一致 |
+| mycelia/m3 | 可达 6 格 / 6.24 | 可达 6 格 / 6.24 | ✓ 一致 |
+| aurelian/a1、a2 | 历史锚点不可达 15552 / 19000 | 真实步面锚点可达 6 / 9 节点 | 预期翻转（修复项，非回归） |
+| jovian/j1 | 本轮注册表新增评估 | 可达 9 格 / 8.00 | 无上轮基线，不作回归判定 |
+
+### 9.5 世界生成秒级诊断（纯 Node，最小样本）
+- 问题与样本：Q1 确定性（同种子同区块两遍逐位哈希）；Q2 单区块耗时量级（fantasy / natural 各 5×5=25 区块，以区块 (8,8) 为中心）；Q3 版本口径只读复算；Q4 样本落块统计。跨种子对照取 1 区块。
+- 结果：
+  - 确定性：两族 25/25 区块两遍哈希一致；跨种子（1337 vs 7777）哈希不同 ✓。
+  - 单区块耗时（JS 回退分支，ms）：fantasy p50 1.935 / p95 6.712 / max 12.651；natural p50 1.067 / p95 1.352 / max 1.594；整探针 0.842 s。
+  - 版本：`WORLDGEN_VERSION=41`，缓存键前缀 `mc2:fantasy-v41:1337:`，CACHE_FORMAT=2（只读复算，未改）。
+  - 样本落块：非空气 250833 块/族；实心非流体 249536（口径未细分岩土 / 木料）。
+- 诚实边界：本样本窗内 fantasy 与 natural 25/25 区块哈希完全相同（0 差异），说明该窗无家族门控 stamp 落点；**本切片不验证家族隔离 / 奇观 stamp 落位 parity**，需更大样本或浏览器阶段另测。
+- 证据：`.../round2/data/worldgen-quick-diag.json`、`.../round2/logs/worldgen-quick-diag.stdout.log`。
+
+### 9.6 既有结论承接状态
+- **O8 十二点逐点复现：本轮未复跑**，沿用 §1 与 `sections/01-repro.md` 的 13:39 结论及 `d1-repro-probe.json`；未改 O8 判定。
+- **v41→v42 版本升级：本轮未实施，版本号未动（仍 41）**。协议核对维持既有结论；6 项触发门槛中「物理回放证明修前不通」一项本轮不成立——a1/a2 修后在离线 A* 已可达，j3/m2 仍为规划线索待物理回放。是否升级几何与版本号列为决策项交主控；本切片未改 `src/config.ts`、未碰缓存键口径。
+
+### 9.7 仍缺的正式样本
+- 物理三态回放（j2/j3/m2、a1/a2 修后步面）：需主控计时窗口的浏览器 / 物理回放，本轮硬约束未做。
+- 家族隔离与奇观 stamp 大范围 parity 指纹：本轮 5×5 样本窗不足以覆盖。
+- 浏览器 segments 路径的 waypoint 解析未在本轮浏览器阶段复验；CHANNELS 半径 / yHint 为前瞻修正，离线注册表锚点已独立实测。
+- O8 站点近景定性截图：未补。
+
+### 9.8 共享文件触碰核对
+- 本轮改动源码工具仅 `tools/civ_walk.mjs`（+69/−24）；未触碰 `index.html`、`vite.config.ts`、`src/main.ts`、`test/contracts_manifest.mjs`、`tools/offline_run.mjs`、`test/verify.mjs`。
+- 工作树中其余 M 文件（含 `src/main.ts`、`test/contracts_manifest.mjs`、`tools/offline_run.mjs` 等）为他方在途改动，本轮未读改、未 revert、未删除。
+- 产物全部追加于 `test/artifacts/round-2026-12-06/D/round2/`，未覆盖既有备份与上轮产物。
+
+### 9.9 本轮产物索引（round2）
+| 类别 | 绝对路径 |
+|---|---|
+| 走层复核探针 / 结果 | `.../round2/probes/verify_walk_layer.mjs`、`.../round2/data/walk-layer-verify.json` |
+| 基线 A* 探针 / 结果 | `.../round2/probes/baseline_astar.mjs`、`.../round2/data/baseline-astar.json` |
+| 世界生成诊断探针 / 结果 | `.../round2/probes/worldgen_quick_diag.mjs`、`.../round2/data/worldgen-quick-diag.json` |
+| 对照表构建器 / 结果 | `.../round2/probes/build_comparison.mjs`、`.../round2/data/pre-post-comparison.json` |
+| 修前崩溃日志 | `.../round2/logs/pre-astar-dry.stdout.log`、`.../round2/logs/pre-astar-dry.meta.txt` |
+| 修后全量 / 分族 / 分段日志 | `.../round2/logs/post-astar-all.*`、`post-astar-kinds-*`、`post-astar-seg-m2.stdout.log` |
+| typecheck / 诊断日志 | `.../round2/logs/tsc-D.*`、`worldgen-quick-diag.*`、`walk-layer-verify.*`、`baseline-astar.*` |

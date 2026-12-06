@@ -25,7 +25,7 @@
 //       速度分子，事件写入 speed.teleportJumps（时点/幅度/上下文：onGround/inWater/
 //       dead/health/riding/速度矢量）供归因。剔除只影响位置速度，不剔除帧本身的
 //       帧间隔/FPS/缺口统计；不靠加大预热时间掩盖跳变。
-//   引擎帧 engine frame：src/main.ts animate() 实际执行次数（main.frameNo 增量）。
+//   引擎帧 engine frame：src/frame_clock.ts frameNo 增量（animate() 实际执行次数）。
 //   呈现帧 presented frame：探针观测 rAF 回调次数（≈浏览器上屏帧数）。两者交叉核对，
 //     正常差值应 ≤1；差值过大会说明观测循环与主循环脱节。
 //   位置速度：水平 speedH = hypot(Δx,Δz)/Δt；3D speed3 = hypot(Δx,Δy,Δz)/Δt。
@@ -89,6 +89,23 @@ const arg = (name, fallback = null) => {
 };
 const has = name => argv.includes(name);
 
+// --query "k=v,k=v"：拼进页面 URL 的自定义旋钮（同名 key 覆盖内置默认，含 ?drs=0）。
+// --mn N 是等价糖（内部追加 mn=N）；显式 --query mn=… 优先，便于把糖当默认值用。
+const queryOverrides = (() => {
+  const out = new Map();
+  const raw = arg('--query', '') || '';
+  for (const piece of String(raw).split(',')) {
+    const s = piece.trim();
+    if (!s) continue;
+    const i = s.indexOf('=');
+    if (i <= 0) throw new Error(`--query 片段必须是 k=v，收到 ${JSON.stringify(s)}`);
+    out.set(s.slice(0, i).trim(), s.slice(i + 1).trim());
+  }
+  const mn = arg('--mn', null);
+  if (mn != null && !out.has('mn')) out.set('mn', String(mn));
+  return out;
+})();
+
 const outDir = path.resolve(root, arg('--out', 'test/artifacts/perf-probe'));
 const width = Number(arg('--width', '2560'));
 const height = Number(arg('--height', '1440'));
@@ -118,6 +135,8 @@ if (has('--help') || has('-h')) {
     '  --world natural|fantasy|nether|end   世界类型（默认 natural）',
     '  --gamemode auto|survival|creative     模式轴（默认 auto：walk=生存，idle/fly=创造）',
     '  --demo                                 显式挂 ?demo=1 定点落位（默认关，矩阵量测不用）',
+    '  --query "k=v,k=v"                       追加/覆盖页面 URL 旋钮（同名 key 以它为准，含 drs）',
+    '  --mn <n>                                --query mn=<n> 的等价糖（mn/apply 单变量 A/B 用）',
     '',
     '既有参数:',
     '  --out <dir>            产物目录（默认 test/artifacts/perf-probe）',
@@ -142,6 +161,11 @@ if (!GAMEMODES.includes(gamemode)) {
 }
 
 // URL 装配：矩阵口径固定 ?drs=0（DRS 关闭，renderScale=1）；demo=1 仅在 --demo 显式打开时挂。
+// --query / --mn 的覆盖统一走 applyQuery，保证「同名 key 以 --query 为准」在所有导航点一致。
+function applyQuery(p) {
+  for (const [k, v] of queryOverrides) p.set(k, v);
+  return p;
+}
 function buildUrl(quality) {
   const p = new URLSearchParams({
     world, fresh: '1', seed: String(seed), rd: String(rd), fov: String(fov),
@@ -149,7 +173,7 @@ function buildUrl(quality) {
     profile: '1', gputimer: '1', hand: '0', drs: '0',
   });
   if (demo) p.set('demo', '1');
-  return `http://localhost:${port}/?${p.toString()}`;
+  return `http://localhost:${port}/?${applyQuery(p).toString()}`;
 }
 
 const TARGET_FRAME_MS_90 = 1000 / 90;  // 11.11ms
@@ -180,7 +204,9 @@ async function pageCollect(kind, start, opts) {
   const { chunkGroupDiagnostics } = await import('/src/chunk_group.ts');
   const { WATER } = await import('/src/blocks.ts');
   const w = await import('/src/weather.ts');
-  const mainMod = await import('/src/main.ts');
+  // frameNo 在上一轮拆到了叶子模块 src/frame_clock.ts（main.ts 反向导出会让
+  // main ↔ mesher/stream 成环，堵死动态分包）。探针跟着改指，否则 engineFrame 恒 undefined。
+  const clockMod = await import('/src/frame_clock.ts');
   const { heightAt, treeAt } = await import('/src/worldgen.ts');
   const SEA = c.SEA;
 
@@ -240,7 +266,7 @@ async function pageCollect(kind, start, opts) {
     yaw: player.yaw, pitch: player.pitch,
     keys: { KeyW: !!keys.KeyW, KeyS: !!keys.KeyS, KeyA: !!keys.KeyA, KeyD: !!keys.KeyD,
              ShiftLeft: !!(keys.ShiftLeft || keys.ShiftRight), ControlLeft: !!(keys.ControlLeft || keys.ControlRight), Space: !!keys.Space },
-    engineFrame: mainMod.frameNo,
+    engineFrame: clockMod.frameNo,
     dead: !!c.dead, health: player.health, onGround: player.onGround, inWater: player.inWater,
     riding: !!(globalThis.__mcRiding && globalThis.__mcRiding()),
   });
@@ -561,10 +587,11 @@ const results = {
     viewport: { width, height, deviceScaleFactor: 1 },
     rd, fov, seed, sampleMs, warmupMs: warmMs, qualities, modes, headless, coreRadius,
     world, gamemode, demo, drsDisabled: true,
+    customQuery: Object.fromEntries(queryOverrides),
     method: '真实 main.ts 玩法循环（?probe=1 驱动）；探针只注入输入与只读观测；预热后同一窗口采样；位置速度与速度矢量/引擎帧与呈现帧交叉核对',
     targetFrameMs: TARGET_FRAME_MS_90, caveat: null,
   },
-  renderer: null, scenarios: {}, switches: [], map: {}, errors: [],
+  renderer: null, scenarios: {}, switches: [], map: {}, errors: [], pageUrls: [],
 };
 
 let browser, server, ws;
@@ -613,6 +640,12 @@ try {
     if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails).slice(0, 700));
     return response.result.value;
   };
+  // PAGE_URL：编排器据此断言 --query / --mn 旋钮真的出现在了页面 URL 上（而不是只进了日志）。
+  const printPageUrl = async tag => {
+    const href = await evaluate('location.href');
+    console.log(`PAGE_URL ${href}`);
+    results.pageUrls.push({ tag, url: href });
+  };
   const screenshot = async name => {
     await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,250)))))`);
     const shot = await send('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false });
@@ -642,6 +675,7 @@ try {
 
   await send('Page.navigate', { url: buildUrl(1) });
   await until(() => evaluate('location.origin === "http://localhost:' + port + '" && !!document.querySelector("#game")'), 60000);
+  await printPageUrl('boot');
 
   results.renderer = await evaluate(`(async()=>{
     let adapter=null, adapterError=null;
@@ -663,9 +697,10 @@ try {
     await until(() => evaluate('!!window.GAME'), 90000);
     await until(() => evaluate(`(async()=>{const r=await import('/src/render.ts');const q=${quality};return !r.postProcessing.loading&&(r.postProcessing.quality===q)&&(q===0?(!r.postProcessing.pp||r.postProcessing.ready):r.postProcessing.ready)})()`), 90000);
     await until(() => evaluate(`(async()=>{const {chunks,ckey}=await import('/src/world.ts');const {player}=await import('/src/player.ts');const x=Math.floor(player.pos.x/16),z=Math.floor(player.pos.z/16);for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){const c=chunks.get(ckey(x+dx,z+dz));if(!c||(!c.mesh&&!c.wmesh))return false;}return true})()`), 90000).catch(() => results.errors.push(`quality=${quality}: 核心区预热未完全收敛`));
+    await printPageUrl(`quality=${quality}`);
 
     // rAF 活性自检：主循环帧计数必须在 600ms 内推进，否则说明呈现帧被系统节流/挂起，直接报错而不是死等。
-    const alive = await evaluate(`(async()=>{const m=await import('/src/main.ts');const a=m.frameNo;await new Promise(r=>setTimeout(r,600));return {before:a,after:m.frameNo,alive:m.frameNo>a}})()`);
+    const alive = await evaluate(`(async()=>{const m=await import('/src/frame_clock.ts');const a=m.frameNo;await new Promise(r=>setTimeout(r,600));return {before:a,after:m.frameNo,alive:m.frameNo>a}})()`);
     if (!alive?.alive) throw new Error(`主循环 rAF 未推进（frameNo ${alive?.before}→${alive?.after}），呈现帧被节流或挂起`);
 
     const environment = await until(() => evaluate(`(async()=>{const c=await import('/src/config.ts');const r=await import('/src/render.ts');const l=await import('/src/lighting_quality.ts');const {SPAWN}=await import('/src/worldgen.ts');const d=await import('/src/drs.ts');const db=r.canvas.getContext('webgl2')||r.canvas.getContext('webgl');return {quality:l.visualQuality,backend:r.renderer.backend?.isWebGPUBackend?'webgpu':'webgl2',pixelRatio:r.renderer.getPixelRatio(),url:location.href,viewport:{clientWidth:document.documentElement.clientWidth,clientHeight:document.documentElement.clientHeight,innerWidth:window.innerWidth,innerHeight:window.innerHeight,devicePixelRatio:window.devicePixelRatio},canvas:{width:r.canvas.width,height:r.canvas.height},drawingBuffer:db?{width:db.drawingBufferWidth,height:db.drawingBufferHeight}:null,world:{fantasy:c.FANTASY_WORLD,nether:c.NETHER_WORLD,end:c.END_WORLD,natural:!c.FANTASY_WORLD&&!c.NETHER_WORLD&&!c.END_WORLD},gamemode:{creative:c.creative,flying:c.flying},rd:c.RD,fovBase:c.fovBase,seed:c.SEED,spawn:SPAWN,drs:d.drsState(),drsScale:d.drsScale(),features:r.postProcessing.features,smaa:r.smaaEnabled}})()`), 15000);
@@ -707,9 +742,10 @@ try {
     for (const w0 of ['natural', 'fantasy']) {
       const mp = new URLSearchParams({ world: w0, fresh: '1', seed: String(seed), rd: String(rd), fov: String(fov), time: '6000', quality: '1', playing: '1', probe: '1', profile: '1' });
       if (demo) mp.set('demo', '1');
-      await send('Page.navigate', { url: `http://localhost:${port}/?${mp.toString()}` });
+      await send('Page.navigate', { url: `http://localhost:${port}/?${applyQuery(mp).toString()}` });
       await until(() => evaluate('!!window.GAME'), 90000);
       await until(() => evaluate(`(async()=>{const r=await import('/src/render.ts');return r.postProcessing.ready&&!r.postProcessing.loading})()`), 90000);
+      await printPageUrl(`map=${w0}`);
       await pause(1500);
       results.map.worlds[w0] = await runPage(PAGE_MAP, 'pageMap', [w0]);
       await screenshot(`map-${w0}-zoom4.png`);
@@ -726,6 +762,9 @@ try {
   ws?.close(); browser?.kill(); server?.kill();
   await fs.rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 }).catch(() => {});
   await fs.writeFile(path.join(outDir, 'results.json'), JSON.stringify(results, null, 2));
+  // 契约：--out 是「目录」。result.json 是该目录的稳定入口（供离线编排器断言可解析）；
+  // results.json 继续写，因为 perf_matrix_run / perf_matrix_smoke 按旧名读取。
+  await fs.writeFile(path.join(outDir, 'result.json'), JSON.stringify(results, null, 2));
 }
 const summaryScenarios = {};
 for (const [q, s] of Object.entries(results.scenarios)) {
@@ -738,3 +777,6 @@ for (const [q, s] of Object.entries(results.scenarios)) {
   }
 }
 console.log(JSON.stringify({ meta: results.meta, renderer: results.renderer, error: results.error, output: outDir, scenarios: summaryScenarios }, null, 2));
+// 稳定的末行标记：编排器用 exitCode + result.json + 本行三件套判定，不再猜自由文本。
+// ok 只表达「没有致命错误」；errors[] 里的非致命条目（如核心区预热未收敛）仍然计入信号。
+console.log(`PERF_RESULT out=${path.join(outDir, 'result.json')} ok=${results.error ? 0 : 1} scenarios=${Object.keys(results.scenarios).join(',') || '-'} errors=${results.errors.length}`);

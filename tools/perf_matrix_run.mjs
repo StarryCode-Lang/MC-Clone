@@ -466,6 +466,27 @@ for (const world of [...new Set(cells.map(c => c.world))]) {
   });
 }
 
+// 收尾闸门：任一计划格缺失/失败都必须非零退出，并明确列出缺哪格——不许静默当成功。
+const plannedKeys = cells.map(cellKey);
+const failedKeys = Object.keys(progress.failed);
+const missingKeys = [];
+for (const key of plannedKeys) {
+  if (failedKeys.includes(key)) continue;
+  const cellFile = path.join(CELL_DIR, `${key}.json`);
+  let ok = false;
+  try {
+    const c = JSON.parse(await fs.readFile(cellFile, 'utf8'));
+    ok = Array.isArray(c.rounds) && c.rounds.length > 0;
+  } catch { ok = false; }
+  if (!ok) missingKeys.push(key);
+}
+const badKeys = [...failedKeys, ...missingKeys];
+if (badKeys.length) {
+  console.error(`[matrix] 未完成格 ${badKeys.length}/${plannedKeys.length}：`);
+  for (const k of failedKeys) console.error(`  - 失败: ${k} — ${String(progress.failed[k]).slice(0, 200)}`);
+  for (const k of missingKeys) console.error(`  - 缺产物: ${k}`);
+}
+
 await writeJsonAtomic(MANIFEST_FILE, {
   runnerVersion: RUNNER_VERSION,
   outRoot: OUT_ROOT,
@@ -473,7 +494,8 @@ await writeJsonAtomic(MANIFEST_FILE, {
   createdAt: new Date().toISOString(),
   plannedCells: allCells.length,
   runCells: cells.length,
-  completed: Object.keys(progress.completed).length,
+  completed: plannedKeys.length - badKeys.length,
+  incomplete: badKeys,
   identity: {
     commit: gitHead(),
     diffFingerprint: gitDiffFingerprint(),
@@ -484,4 +506,5 @@ await writeJsonAtomic(MANIFEST_FILE, {
   },
 });
 
-console.log('[matrix] 本轮结束。已完成:', Object.keys(progress.completed).length, '/', cells.length);
+console.log('[matrix] 本轮结束。已完成:', plannedKeys.length - badKeys.length, '/', plannedKeys.length);
+process.exit(badKeys.length ? 1 : 0);
