@@ -760,8 +760,18 @@ const RELEASE_MS_MAX = 0.75;   // 单帧释放队列的时间上限
  * 基本不再触发（内存代价是半径 14→18 的一圈区块数据，约 20-40MB）。 */
 const RELEASE_MARGIN = 6;
 /* 每帧「落地」的网格数上限（落地 = 新建 BufferGeometry 并写入所在组缓冲）。
- * worker 回包先入队（stream.ts meshReplies），主线程按帧预算抽取落地；上限只是防单帧爆量。 */
-const APPLY_PER_FRAME = 4;
+ * worker 回包先入队（stream.ts meshReplies），主线程按帧预算抽取落地；上限只是防单帧爆量。
+ * `?apply=N` 只用于单变量 A/B（默认 4 不变）：与 `mn`（派发/近景工作预算）是两个独立
+ * 旋钮——mn 改的是「一帧派发多少建网任务」，apply 改的是「一帧落地多少回包」。 */
+const APPLY_PER_FRAME = (() => {
+  const base = 4;
+  try {
+    const q = (globalThis as unknown as { location?: { search?: string } }).location?.search;
+    if (!q) return base;
+    const v = Number.parseInt(new URLSearchParams(q).get('apply') || '', 10);
+    return Number.isFinite(v) && v >= 1 && v <= 32 ? v : base;
+  } catch { return base; }
+})();
 /* 回包积压上限：积压到这个数就不再派发新网格（游标停在原条目等下一帧），
  * 避免「派发跑得比落地快 → 回包队列溢出丢件 → 同一块反复重建」的空转。 */
 const MESH_BACKLOG_GATE = 8;
