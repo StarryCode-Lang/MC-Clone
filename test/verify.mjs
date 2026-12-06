@@ -306,6 +306,14 @@ function makeBrowserJob() {
       for (const { i, r } of results) {
         const failed = r.code !== 0 || r.timedOut;
         if (failed) { ok = false; notes.push(`shard${i + 1} exit=${r.code}${r.timedOut ? ' timeout' : ''}`); }
+        // 分片身份自证：每个 runner 都会打印自己实际驱动的 shard 编号。
+        // 调试端口被复用时分片会读到同一页（并集校验只报「缺用例」，看不出根因），
+        // 所以这里直接对编号，编号不对就是编排错，不是用例失败。
+        const shardTag = /\[runner\] shard (\d+)\/(\d+)/.exec(r.out);
+        if (shards > 1 && (!shardTag || Number(shardTag[1]) !== i || Number(shardTag[2]) !== shards)) {
+          ok = false;
+          notes.push(`shard${i + 1} 自报 ${shardTag ? `${shardTag[1]}/${shardTag[2]}` : '无 shard 标记'}`);
+        }
         // run_autotest 输出协议：TESTS_SEEN:name1,name2,...（页面 TEST: 行被 runner 加了 pass/FAIL 前缀）
         const seenLine = /^TESTS_SEEN:(.*)$/m.exec(r.out);
         if (seenLine) for (const n of seenLine[1].split(',').filter(Boolean)) seen.add(n);
@@ -356,6 +364,18 @@ if (onlyContracts.length) {
 }
 const contractJobs = groups.map((g, i) => contractGroupJob(g, i));
 
+/* 时序下限契约（组内含 wall-clock 断言）必须独占核：
+ *   batchd               100 块 chunk codec 往返 < 3s
+ *   r27_r37_families     surveyWorld < 200ms
+ * 实测：src 改动后的首次全量（契约包缓存失效、5 组重建并发）这两条在 6 并发下分别
+ * 跑出 16.2s / 超 200ms，整组失败并短路掉同组 21 条与后续组 —— 是编排把「慢」判成了
+ * 「错」。它们改到主池之后串行跑（此时 Chrome 与其余契约都已退出），
+ * 不改任何阈值，绝对秒数仍然可比。 */
+const PERF_FLOOR_CONTRACTS = new Set(['batchd', 'r27_r37_families']);
+const isPerfFloorGroup = (g) => g.some((n) => PERF_FLOOR_CONTRACTS.has(n));
+const lateContractJobs = contractJobs.filter((j) => isPerfFloorGroup(j.names));
+const mainContractJobs = contractJobs.filter((j) => !isPerfFloorGroup(j.names));
+
 // 分段归属：browser 标记的作业进浏览器池，其余进 Node 池。
 const runNode = !browserOnly;
 const runBrowser = !nodeOnly;
@@ -371,6 +391,11 @@ if (quick) {
   ];
 } else if (contractsOnly) {
   nodePoolJobs = [...contractJobs];
+} else if (isFull) {
+  // 全量才拆「时序下限组」：只有全量会同时跑 Chrome + 5 组契约，才会把 3s/200ms 的
+  // 绝对下限饿穿。纯 Node 档没有浏览器抢核，保持原排布（不额外串行，省 ~5s）。
+  nodePoolJobs = [...tscJobs, ...mainContractJobs, makeParityJob(), ...pureNodeToolJobs];
+  browserPoolJobs = [makeBrowserJob(), ...browserBackedToolJobs];
 } else {
   nodePoolJobs = [...tscJobs, ...contractJobs, makeParityJob(), ...pureNodeToolJobs];
   browserPoolJobs = [makeBrowserJob(), ...browserBackedToolJobs];
@@ -526,6 +551,18 @@ console.log(`[verify] 作业 ${nodeList.length + browserList.length} 项｜并�
 const t0Pool = Date.now();
 await Promise.all([runPool(browserPool, browserList), runPool(nodePool, nodeList)]);
 console.log(`[verify] 主池完成（${((Date.now() - t0Pool) / 1000).toFixed(1)}s）`);
+
+/* 时序下限契约串行收尾：主池（含 Chrome）全部退出后再跑，机器是安静的，
+ * 绝对秒数才有意义。主池已失败短路时 runJob 会一致地记 aborted。 */
+if (runNode && isFull && lateContractJobs.length) {
+  const tLate = Date.now();
+  const abortedBefore = nodePool.aborted;
+  // 用独立池：主池若已 abort，不应让这两组「看起来像被同组连坐」——它们的失败要独立可见。
+  const latePool = makePool('node');
+  latePool.aborted = abortedBefore;
+  for (const job of lateContractJobs) await runJob(job, latePool);
+  console.log(`[verify] 时序下限契约（串行 ${lateContractJobs.length} 组）完成（${((Date.now() - tLate) / 1000).toFixed(1)}s）`);
+}
 
 if (!runNode) record('Node 分段', 0, null, '--browser-only：未运行纯 Node 契约/工具', { blocked: true, segment: 'node' });
 if (!runBrowser) record('浏览器分段', 0, null, '--node-only：未运行浏览器 autotest 与存档兼容用例', { blocked: true, segment: 'browser' });

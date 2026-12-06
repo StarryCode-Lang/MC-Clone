@@ -23,6 +23,16 @@ const PAGE = `(async () => {
 
     const openDb = () => new Promise((resolve, reject) => {
       const req = indexedDB.open('mc-saves', 2);
+      // 页面自己的 initSave() 也在开同一个库（版本 2、建 slots/backups）。
+      // 两个 open 并发时谁先提交谁决定库结构：探针先到就会建出一个**没有 object store**
+      // 的空库，随后页面按版本 2 打开不再触发 upgrade —— 探针拿到 NotFoundError，
+      // 页面存档也一起坏掉。探针自己补齐 store（幂等）即可消除这个竞态，
+      // 不影响页面路径（store 已存在时 contains() 为真，不重复创建）。
+      req.onupgradeneeded = () => {
+        const d = req.result;
+        if (!d.objectStoreNames.contains('slots')) d.createObjectStore('slots');
+        if (!d.objectStoreNames.contains('backups')) d.createObjectStore('backups');
+      };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(new Error('open fail'));
     });
@@ -171,46 +181,67 @@ const PAGE = `(async () => {
 
 let failures = 0;
 /* 两趟：自然页（natural-v1，版本固定）与奇观页（fantasy-vNN，会随 WORLDGEN_VERSION 变）。
- * 版本漂移契约必须在奇观页验证，因为只有它的风格串带生成版本号。 */
+ * 版本漂移契约必须在奇观页验证，因为只有它的风格串带生成版本号。
+ *
+ * 两趟**并行**：每趟各自的端口 = 各自的 origin = IndexedDB 天然隔离；探针只碰本页
+ * 自己的库存档，不共享状态。串行时两趟的墙钟是相加（boot 11s + 6s + 两次 Chrome 冷启），
+ * 实测 55s；并行后整步墙钟 = 较慢那一趟，是浏览器分段的关键路径。 */
 const PASSES = [
   { label: 'natural', query: '&fresh=1&pool=0' },
   { label: 'fantasy', query: '&world=fantasy&fresh=1&pool=0' },
 ];
-for (const pass of PASSES) {
-  const dbg = debug + (pass.label === 'fantasy' ? 1 : 0);
-  const claim2 = pass === PASSES[0] ? claim : await claimPort(8795, root);
-  await withBrowser({
-    root,
-    port: claim2.port,
-    debug: dbg,
-    profile: path.join(root, 'node_modules', '.tmp', 'save-compat-' + pass.label + '-' + Date.now()),
-    profilePrefix: 'save-compat-' + pass.label + '-',
-    extraChromeArgs: ['--window-size=1024,768'],
-    untilTimeout: 150000,
-    untilInterval: 250,
-  }, async (ctx) => {
-    const { send, evaluate } = ctx;
-    await send('Runtime.enable');
-    await send('Page.enable');
-    await send('Page.navigate', { url: `${ctx.base}/index.html?${pass.query}` });
-    await ctx.until(async () => {
-      try { return await evaluate('!!globalThis.__mcSaveStats'); } catch { return false; }
-    }, 60000, 200);
-    const res = await evaluate(PAGE);
-    console.log('--- ' + pass.label + ' ---');
-    if (!res || res.error) {
-      console.error('COMPAT PROBE ERROR:', res && res.error);
-      failures++;
-    } else {
-      console.log('slot = ' + res.slotName + ' style = ' + (res.style || '(未测)'));
-      for (const st of res.steps) {
-        if (!st.ok) failures++;
-        console.log((st.ok ? 'PASS ' : 'FAIL ') + st.name + (st.detail ? ' — ' + st.detail : ''));
+const passResults = await Promise.all(PASSES.map(async (pass, idx) => {
+  const dbg = debug + idx;
+  const claim2 = idx === 0 ? claim : await claimPort(8795, root);
+  let localFailures = 0;
+  try {
+    await withBrowser({
+      root,
+      port: claim2.port,
+      debug: dbg,
+      profile: path.join(root, 'node_modules', '.tmp', 'save-compat-' + pass.label + '-' + Date.now()),
+      profilePrefix: 'save-compat-' + pass.label + '-',
+      extraChromeArgs: ['--window-size=1024,768'],
+      untilTimeout: 150000,
+      untilInterval: 250,
+    }, async (ctx) => {
+      const { send, evaluate } = ctx;
+      const t0 = Date.now();
+      await send('Runtime.enable');
+      await send('Page.enable');
+      await send('Page.navigate', { url: `${ctx.base}/index.html?${pass.query}` });
+      // 就绪信号用 __mcSaveReady（initSave 完成），不是 __mcSaveStats（模块加载即存在）。
+      // 两者之差就是「与 4 个 autotest 分片并发时整组假失败」的根因。
+      await ctx.until(async () => {
+        try { return await evaluate('globalThis.__mcSaveReady === true'); } catch { return false; }
+      }, 60000, 200);
+      const readyState = await evaluate('globalThis.__mcSaveReady');
+      if (readyState !== true) throw new Error('存档层未就绪（__mcSaveReady=' + readyState + '）');
+      const tBoot = Date.now();
+      const res = await evaluate(PAGE);
+      const tProbe = Date.now();
+      console.log(`[compat] ${pass.label} boot=${tBoot - t0}ms probe=${tProbe - tBoot}ms`);
+      console.log('--- ' + pass.label + ' ---');
+      if (!res || res.error) {
+        console.error('COMPAT PROBE ERROR:', res && res.error);
+        localFailures++;
+      } else {
+        console.log('slot = ' + res.slotName + ' style = ' + (res.style || '(未测)'));
+        for (const st of res.steps) {
+          if (!st.ok) localFailures++;
+          console.log((st.ok ? 'PASS ' : 'FAIL ') + st.name + (st.detail ? ' — ' + st.detail : ''));
+        }
       }
-    }
-  });
-  if (pass !== PASSES[0]) releasePort(claim2);
-}
+    });
+  } catch (e) {
+    console.error(`COMPAT PASS ERROR (${pass.label}): ${e && e.message || e}`);
+    localFailures += 1;
+  } finally {
+    if (idx !== 0) releasePort(claim2);
+  }
+  return localFailures;
+}));
+failures = passResults.reduce((a, b) => a + b, 0);
 
 releasePort(claim);
 console.log(failures ? ('SAVE COMPAT FAILED: ' + failures + ' 项') : 'SAVE COMPAT ALL PASS');
