@@ -31,8 +31,14 @@ import { fileURLToPath } from 'node:url';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const argv = process.argv.slice(2);
 const cmd = argv[0] || 'plan';
-const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : d; };
-const has = (n) => argv.includes(n);
+const flag = (n, d) => {
+  const i = argv.indexOf(n);
+  if (i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--')) return argv[i + 1];
+  const pre = n + '=';
+  const hit = argv.find((a) => a.startsWith(pre));
+  return hit ? hit.slice(pre.length) : d;   // 同时支持 --hours 8 与 --hours=8
+};
+const has = (n) => argv.includes(n) || argv.some((a) => a.startsWith(n + '='));
 const hours = Number(flag('--hours', '8'));
 const RUNS = path.join(root, 'test', 'artifacts', 'offline-runs');
 
@@ -131,7 +137,7 @@ const STEPS = [
   {
     name: 'wonder-census', est: 2, timeout: 15, need: [],
     cmd: process.execPath, args: ['tools/wonder_site_census.mjs'],
-    outputs: ['test/artifacts/wonder-sites.json'], marker: 'census',
+    outputs: ['test/artifacts/wonder-site-census.json'], marker: 'wrote',
     note: '四档半径站点普查（纯 CPU）',
   },
   {
@@ -410,3 +416,4 @@ else if (cmd === 'status') {
 }
 else if (cmd === 'self-test') { await selfTest(); }
 else { console.error('用法: node tools/offline_run.mjs plan|run|status|self-test [--hours=8] [--resume[=dir]]'); process.exit(2); }
+
