@@ -10,7 +10,7 @@
  *
  * 运行方式说明（为什么自打包）：src 的业务模块互相以无扩展名说明符引用，且 config.ts
  * 顶层访问 location/localStorage —— Node 原生 import 无法解析。与 test/run_contracts.mjs、
- * tools/structure_parity_check.mjs 同构，这里用项目自带的 rolldown 打包为单文件 ESM 再 import。
+ * tools/checks/structure_parity_check.mjs 同构，这里用项目自带的 rolldown 打包为单文件 ESM 再 import。
  * crafting.ts 的 UI 依赖（inventory/creative/player/input/audio/armor）以桩模块替换，
  * 只为取得 RECIPES 配方表（配方数据的唯一权威所在）；其余被测模块（worldgen/blocks/mining/
  * experience/enchants/config/stack_ops）全部走真实代码。

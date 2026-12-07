@@ -3,7 +3,7 @@
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
 import * as THREE from 'three';
-import { FANTASY_WORLD, H, RD, SEED, UNLOAD, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
+import { CHUNK, CONTINUOUS_VOXELS, H, RD, SEED, UNLOAD, detailedMeshRadius, voxelViewLimit, _setLastPC, _setPending, _setPendingIdx, lastPC, pending, pendingIdx } from './config';
 import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, TORCH, TORCH_NX, TORCH_PX, TORCH_PZ, WATER, isBed, isChest, isPlant, isTorch, chestFrontDir, lightBlocks, isRepeater,
   isRedstoneTorch, isRedstoneDetail, isRedstoneWire, isRedstonePart, isLever, LEVER_ON, BUTTON_WOOD_ON, BUTTON_STONE_ON, isFlatDecor, SNOW_LAYER,
   isDoor, DOOR_WOOD, DOOR_IRON, BREWING_STAND, isComparator,
@@ -194,7 +194,7 @@ export function applyMeshResult(c: Chunk, r: MeshResult) {
 
 function finishNearHandoff(c: Chunk) {
   const dx = c.cx - Math.floor(player.pos.x / 16), dz = c.cz - Math.floor(player.pos.z / 16);
-  if (c.lodFar && dx * dx + dz * dz <= NEAR_R * NEAR_R && (c.mesh || c.wmesh)) {
+  if (c.lodFar && dx * dx + dz * dz <= detailedMeshRadius() ** 2 && (c.mesh || c.wmesh)) {
     c.lodFar = false;
     markFarDirty(c.cx, c.cz);
   }
@@ -745,12 +745,6 @@ function refreshPending(pcx: number, pcz: number): Int32Array {
   if (pendingIdx >= len) _setPendingIdx(0);
   return next;
 }
-// 奇观世界的大型建筑会让单区块网格的面数和 draw call 显著增加。
-// 112 格内保持完整体素细节，更远处转为 8×8 区块合并网格；自然世界保持原有 192 格精细半径。
-// Keep a usable far band even when an audit or low-end device requests a very
-// small render distance.  The normal defaults remain 7/12; only RD values
-// below that shrink the detailed radius instead of eliminating LOD entirely.
-export const NEAR_R = Math.min(FANTASY_WORLD ? 7 : 12, Math.max(2, RD - 1));
 const CORE_R = 4; // 玩家周围 9×9 区块必须优先连续，不能等待异步 worker 队列
 /** 组网格提交（已建几何 → 可见）的每帧时间下限（毫秒）。
  *  流送扫描吃光帧预算时 deadline 已过，若不给下限，rebuildDirtyGroups 会整帧零提交，
@@ -797,7 +791,7 @@ let releaseScanQueue: Int32Array | null = null; // 上次扫描的队列引用�
 
 function scanReleaseCandidates(queue: Int32Array) {
   if (queue !== releaseScanQueue) { releaseScanQueue = queue; releaseScanIdx = 0; } // 队列整体重建：游标归零
-  const nr2 = (NEAR_R + RELEASE_MARGIN) * (NEAR_R + RELEASE_MARGIN);
+  const nr2 = (detailedMeshRadius() + RELEASE_MARGIN) ** 2;
   let scanned = 0;
   for (; releaseScanIdx < queue.length / PENDING_STRIDE && scanned < RELEASE_SCAN_MAX; releaseScanIdx++, scanned++) {
     const b = releaseScanIdx * PENDING_STRIDE;
@@ -816,7 +810,7 @@ function scanReleaseCandidates(queue: Int32Array) {
 function processReleaseQueue(deadline: number, pcx: number, pcz: number) {
   if (releaseQueue.size === 0) return;
   const _t = PROF_NOW();
-  const nr2 = (NEAR_R + RELEASE_MARGIN) * (NEAR_R + RELEASE_MARGIN);
+  const nr2 = (detailedMeshRadius() + RELEASE_MARGIN) ** 2;
   let done = 0;
   for (const key of releaseQueue) {
     if (done >= RELEASE_BATCH_MAX || performance.now() - _t >= RELEASE_MS_MAX || performance.now() >= deadline) break;
@@ -947,6 +941,7 @@ function sweepChunks(pcx: number, pcz: number): void {
 export function updateChunks(budgetMs: number, maxN: number) {
   resetStreamBudget(); // 每帧重置「邻域物化」预算（缺失邻域按帧逐块复活）
   const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
+  const detailedRadiusSq = detailedMeshRadius() ** 2;
   setSyncGenAnchor(pcx, pcz); // getBlock 远距离读不再同步重建已释放区块（见 world.ts）
   const pcKey = pcx + ',' + pcz;
   let queue = pending;
@@ -1003,7 +998,7 @@ export function updateChunks(budgetMs: number, maxN: number) {
      * 要留出迟滞带就必须把近景半径缩一圈（精细范围 12→10 圈），或者把远景扩一圈
      * （近景网格数 +39%），两者都比"边界区块偶尔切一次"更亏。
      * 边界切换的观感问题改由「切回来能多快重建」解决——见 updateChunks 的近景工作量上限。 */
-    const wantFar = d2 > NEAR_R * NEAR_R;
+    const wantFar = d2 > detailedRadiusSq;
     if (c && c.lodFar === wantFar) {
       if (wantFar) { _setPendingIdx(pi + 1); continue; } // 远景：由合并组网格负责
       if (c.mesh !== null || c.wmesh !== null) { _setPendingIdx(pi + 1); continue; } // 近景已建
@@ -1033,9 +1028,10 @@ export function updateChunks(budgetMs: number, maxN: number) {
           if (chunks.has(key0) || !streamReady()) return;
           if (!hit) { if (!requestGen(cx, cz)) cacheRetry.add(key0); return; } // 未命中 → worker 生成
           const cachedData = hit;
+          const dx = cx - Math.floor(player.pos.x / 16), dz = cz - Math.floor(player.pos.z / 16);
           const c2: Chunk = { cx, cz, data: cachedData, light: null, mesh: null, wmesh: null,
             maxY: 0, tops: null, topType: null, bots: null, botType: null,
-            lodFar: Math.max(Math.abs(cx - Math.floor(player.pos.x / 16)), Math.abs(cz - Math.floor(player.pos.z / 16))) > NEAR_R,
+            lodFar: dx * dx + dz * dz > detailedMeshRadius() ** 2,
             dataFreed: false, meshVer: 0, emitters: [] };
           // 编辑回放（ext 感知——非整格状态件进旁表，整格 ext 落数据区；与 stream gen 路径同语义）
           stampWorldgenExt(c2); // R18：晶洞等扩展结构
@@ -1043,7 +1039,6 @@ export function updateChunks(budgetMs: number, maxN: number) {
           applyChunkEdits(c2);
           computeTops(c2);
           chunks.set(key0, c2);
-          const pcx2 = Math.floor(player.pos.x / 16), pcz2 = Math.floor(player.pos.z / 16);
           if (!c2.lodFar) stream.genDone.push(key0);
           markFarDirty(cx, cz);
         });
@@ -1138,7 +1133,12 @@ export function updateChunks(budgetMs: number, maxN: number) {
     }
   }
   // 远景组和地平线共享 updateChunks 的剩余时间，避免三个独立预算叠加超出一帧。
-  { const _t = performance.now(); const farBudget = Math.max(0, deadline - performance.now()); rebuildFarGroups(maxN, Math.min(2.5, farBudget * 0.12)); streamPerf.far += performance.now() - _t; }
+  if (!CONTINUOUS_VOXELS) {
+    const _t = performance.now();
+    const farBudget = Math.max(0, deadline - _t);
+    rebuildFarGroups(maxN, Math.min(2.5, farBudget * 0.12));
+    streamPerf.far += performance.now() - _t;
+  }
   // 组网格重建（近景 4×4 区块合并 → 每组一次 draw）：在流送预算内每帧最多 4 块。
   // 这一步是「已建几何 → 可见提交」的最后一公里：区块网格建好后自身不进场景，只调
   // markChunkGroupDirty；槽位不写就永远不可见（审计里 76.4% 的 fly 帧有核心缺口、峰值 25）。
@@ -1149,7 +1149,11 @@ export function updateChunks(budgetMs: number, maxN: number) {
     rebuildDirtyGroups(gBudget, 4, horizon.markDirtyForChunk, pcx, pcz, CORE_R);
     streamPerf.group += performance.now() - _t;
   }
-  { const _t = performance.now(); const horizonBudget = Math.max(0, deadline - _t); horizon.rebuild(Math.min(5, horizonBudget * 0.10)); streamPerf.horizon += performance.now() - _t; }
+  if (!CONTINUOUS_VOXELS) {
+    const _t = performance.now();
+    horizon.rebuild(Math.min(5, Math.max(0, deadline - _t) * 0.10));
+    streamPerf.horizon += performance.now() - _t;
+  }
   sweepChunks(pcx, pcz);
 }
 
@@ -1160,8 +1164,28 @@ function chunkHasRenderedCoverage(cx: number, cz: number) {
   return !!(g && (g.mesh || g.wmesh) && g.coveredChunks?.has(ckey(cx, cz)));
 }
 
+/** 到最近一个尚未提交网格的区块边缘的水平距离，限制在预留缓冲带以内。 */
+export function readyVoxelDistance(x: number, z: number): number {
+  const limit = voxelViewLimit();
+  let safeSq = limit * limit;
+  const minCx = Math.floor((x - limit) / CHUNK), maxCx = Math.floor((x + limit) / CHUNK);
+  const minCz = Math.floor((z - limit) / CHUNK), maxCz = Math.floor((z + limit) / CHUNK);
+  for (let cz = minCz; cz <= maxCz; cz++) {
+    const dz = Math.max(cz * CHUNK - z, z - (cz + 1) * CHUNK, 0);
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      const dx = Math.max(cx * CHUNK - x, x - (cx + 1) * CHUNK, 0);
+      const d2 = dx * dx + dz * dz;
+      if (d2 < safeSq && !chunkGroupHasCoverage(cx, cz)) {
+        if (d2 === 0) return 0;
+        safeSq = d2;
+      }
+    }
+  }
+  return Math.sqrt(safeSq);
+}
+
 horizon = createHorizon({
-  nearRadius: () => NEAR_R,
+  nearRadius: detailedMeshRadius,
   coreRadius: CORE_R,
   chunkHasRenderedCoverage,
   registerCullMesh,

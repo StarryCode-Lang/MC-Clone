@@ -13,8 +13,8 @@ import { spawnOrbs } from './orbs';
 import { player } from './player';
 import { markSaveDirty } from './savedata';
 import { damage } from './survival';
-import { VILLAGER_BABY_GROW_SECONDS, canVillageBreed, countVillagePopulation, cureSeconds, isVillagerFood, villageKeyOf, villagerFeed } from './village_rules';
-import { W9_AI, WOLF_ARMOR_MAX_DURABILITY, armadilloRolledDamage, axolotlBreedVariant, frogTadpoleCount, goatBreedScreaming, goatColorByte, goatScreamingOf, pandaVariantRoll, wolfArmorAbsorb, wolfArmorRepair } from './wonder_r87_wave9.ts';
+import { VILLAGER_BABY_GROW_SECONDS, canVillageBreed, countVillagePopulation, cureSeconds, isVillagerFood, villageKeyOf, villagerFeed } from './rules/village_rules';
+import { W9_AI, WOLF_ARMOR_MAX_DURABILITY, armadilloRolledDamage, axolotlBreedVariant, frogTadpoleCount, goatBreedScreaming, goatColorByte, goatScreamingOf, pandaVariantRoll, wolfArmorAbsorb, wolfArmorRepair } from './wonders/wonder_r87_wave9.ts';
 import { villageNear } from './worldgen';
 import type { Group } from 'three'; // D-2.10：仅类型用途（把 Mob.cracks 收窄成模型池的 Group[]）
 import { mobs, spawnMobAt, killMob, mobBlockedAt, releaseVillagerStation, baseHealth, villagerTradeSeed } from './entities';

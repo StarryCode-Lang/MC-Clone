@@ -67,7 +67,7 @@ import {
   pistonReplaceable, pistonImmovable,
 } from './redstone_ext_rules';
 import { comparatorOutputColor } from './redstone_rules'; // R71 刻度色（纯规则层零 world 依赖，无环）
-import { stickyGroupPlan, pistonEntityEffect } from './sticky_rules';
+import { stickyGroupPlan, pistonEntityEffect } from './rules/sticky_rules';
 import {
   beginAnim, animCellPosition, animCellKeys, animDone, headAnimCell,
   type PistonAnimCell, type PistonAnimJob,

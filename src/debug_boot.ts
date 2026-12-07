@@ -1,6 +1,4 @@
-/* 自动化调试面初始化。
- * debug_surface.ts 只定义接口；这里集中绑定运行时对象，避免主循环承担测试桥接依赖。
- */
+/* 为自动化和诊断集中挂载运行时接口。 */
 import { creative, dayTime, flying } from './config';
 import { beginBlockBatch, chunks, endBlockBatch, getBlock, setBlock } from './world';
 import { heightAt } from './worldgen';
@@ -14,11 +12,10 @@ import { closeInventory, openInventory, setCreative, showToast } from './creativ
 import { getFurnace, updateFurnaces } from './furnace';
 import { updateFluid } from './fluid';
 import { restoreMobs, serializeMobs } from './entities';
-import { installGameDebugSurface } from './debug_surface';
 import { executeCommand } from './commands';
 
 export function installDefaultDebugSurface(): void {
-  installGameDebugSurface({
+  window.GAME = {
     player, keys, slots, selIdx, getBlock, setBlock, heightAt,
     chunkCount: () => chunks.size,
     breakBlock, tryPlace, selectSlot: (i: number) => selectSlot(i), addItem, totalItems,
@@ -30,5 +27,5 @@ export function installDefaultDebugSurface(): void {
     command: (cmd: string) => executeCommand(cmd),
     beginBatch: () => beginBlockBatch(),
     endBatch: () => endBlockBatch(),
-  });
+  };
 }

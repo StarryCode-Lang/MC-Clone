@@ -21,7 +21,7 @@
  * 访问 location/localStorage，故用项目 rolldown 打包为单文件 ESM。world/fx/player 以桩替换
  * （Map 世界 + 掉落数组 + 可变玩家坐标），blocks/config/scaffold_rules 走真实代码。
  */
-import { bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
+import { relativeStubName, bundleContract, makeChecker, BANNER_DOC } from '../contracts_harness.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,8 +52,8 @@ const stubPlugin = {
   name: 'scaffolding-stubs',
   resolveId(source: string, importer: string | undefined) {
     if (!importer) return null;
-    const m = /^(?:\.\.\/\.\.\/src\/|\.\/)([a-z_]+)$/.exec(source);
-    if (m && STUB_SOURCE[m[1]] !== undefined) return 'stub:' + m[1];
+    const module = relativeStubName(source);
+    if (module && STUB_SOURCE[module] !== undefined) return 'stub:' + module;
     return null;
   },
   load(id: string) {
@@ -67,7 +67,7 @@ import * as B from '../../src/blocks';
 import * as W from '../../src/world';
 import * as FX from '../../src/fx';
 import { player } from '../../src/player';
-import * as SR from '../../src/scaffold_rules';
+import * as SR from '../../src/rules/scaffold_rules';
 export { B, W, FX, player, SR };
 `,
   banner: BANNER_DOC,
@@ -78,7 +78,7 @@ export { B, W, FX, player, SR };
   W: { getBlock: (x: number, y: number, z: number) => number; setBlock: (x: number, y: number, z: number, t: number) => void; unloaded: Set<string>; __clear: () => void };
   FX: { drops: Array<{ x: number; y: number; z: number; type: number }> };
   player: { pos: { x: number; y: number; z: number } };
-  SR: typeof import('../../src/scaffold_rules');
+  SR: typeof import('../../src/rules/scaffold_rules');
 };
 
 

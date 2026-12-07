@@ -32,8 +32,8 @@ import { sndPaintingBreak } from './audio';
 import {
   PAINTING_FACINGS, PAINTING_MAX_SPAN, PAINTING_MOTIF_COUNT, PAINTING_MOTIF_SIZE, PAINTING_SIZES,
   paintingAnchors, paintingBox, paintingCells, paintingFacingOf, paintingMaxSizes, paintingWallCells, rayPainting,
-} from './painting_rules';
-import type { PaintingSpace } from './painting_rules';
+} from './rules/painting_rules';
+import type { PaintingSpace } from './rules/painting_rules';
 
 export interface Painting {
   x: number; y: number; z: number;   // 占据体积最小角

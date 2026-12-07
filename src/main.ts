@@ -1,5 +1,5 @@
-import { END_WORLD, FANTASY_WORLD, NETHER_WORLD, WORLD_FAMILY } from './config';
-import { initModeButton } from './mode_button'; // R92：生存/创造快捷按钮
+import { CONTINUOUS_VOXELS, END_WORLD, FANTASY_WORLD, NETHER_WORLD, WORLD_FAMILY } from './config';
+import { initModeButton } from './ui/mode_button'; // R92：生存/创造快捷按钮
 import { drsFrame, drsState, drsScale } from './drs'; // 动态分辨率 + 90fps 帧时间守门
 /* 我的世界 — 网页版 · 入口
  * 主循环 + 自动化测试 + 演示参数。
@@ -8,7 +8,8 @@ import { drsFrame, drsState, drsScale } from './drs'; // 动态分辨率 + 90fps
 import { AC, AUTOTEST, EYE, SEA, STEP, WALK, _setAttackT, _setBobAmp, _setCreative, _setCurBright, _setFlying, _setFpFallback, _setHurtT, _setLastPC, _setPendingIdx, _setWalkPhase, attackT, bobAmp, camMode, dayTime, dead, flying, fovBase, hurtT, params, reducedMotion, SEED, settings, sndLPF, walkPhase } from './config';
 import { columnTops, getBlock, chunks, ckey, isChunkDataLoaded } from './world';
 import { WATER } from './blocks';
-import { uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
+import { syncVoxelFog } from './render';
+import { readyVoxelDistance, uDayUniform, uTimeUniform, updateChunks, updateSectorCulling } from './mesher';
 import { CLOUD_PERIOD, DAY_HOR, DAY_TOP, GPU_TIMER, JUPITER_HOR, JUPITER_TOP, NIGHT_HOR, NIGHT_TOP, SUNSET_HOR, SUNSET_TOP, _grayC, _horC, _topC, camera, cloudMat, cloudTex, cloudTex2, clouds, clouds2, moon, postProcessing, renderer, scene, smooth01, stars, sun, sunDir, sunGlow, uGlowAmt, uSkyHor, uSkyTop, uSunDir, applyFogAtmosphereTint } from './render';
 import { initWasm } from './wasm/wasm';
 import { initStream } from './stream';
@@ -22,11 +23,11 @@ import { _setSwingT, handItemModel, heldGroup, heldItemModel, selectSlot, swingT
 import { drawHUDCompass, drawHUDNavigation, drawMap, mapOpen, markExplored } from './map';
 import { updateSteve, type HeldModels } from './steve';
 import { updateMobs, mobs, killMob } from './entities';
-import { beaconBuffAt, BEACON_TIERS, beaconEffectsFor, updateBeaconBeams } from './wonder_r35_beacon';
+import { beaconBuffAt, BEACON_TIERS, beaconEffectsFor, updateBeaconBeams } from './wonders/wonder_r35_beacon';
 import { updateTrialSpawners, registerTrialDropSink } from './trial_chamber';
 import { updateFrostedIce } from './frosted_ice';
 import { beaconPlaced, conduitPlaced } from './interaction';
-import { conduitBuffAt, conduitStateAt, conduitFullyPowered } from './conduit_rules';
+import { conduitBuffAt, conduitStateAt, conduitFullyPowered } from './rules/conduit_rules';
 import { addEffect } from './effects';
 /* R92：试炼密室掉落出口接 fx.spawnDrop（trial_chamber 不直接 import fx，避免渲染依赖成环）。 */
 registerTrialDropSink((x, y, z, type, count) => {
@@ -40,6 +41,7 @@ const _nearBeacons: Array<{ x: number; y: number; z: number }> = [];
 let conduitTickAcc = 0, conduitAtkAcc = 0;
 /** 水下 LPF 当前状态（两态脏检查：值变化才发 setTargetAtTime） */
 let sndLpfUnderwater: boolean | null = null;
+let visibleVoxelDistance = 0;
 /** updateSteve 的每帧参数：复用对象避免每帧字面量分配（首帧前由 prof('steve') 内赋值） */
 const _steveRefs: HeldModels = { heldGroup: null!, heldItemModel: null, handItemModel: null };
 /** 信标 1s 节拍的可用子集：距离/高度门控 + 区块加载判定，只为「必然无增益 / 会触发同步生成」
@@ -88,7 +90,7 @@ import { updateChestLid } from './chest_lid';
 import { updateFluid } from './fluid';
 import { updateCrops } from './crops';
 import { updateGeologyGrowth } from './geology_growth'; // 第15波：紫水晶母岩/滴水石锥生长（登记制）
-import { updateScaffolding } from './scaffold_rules'; // R90：脚手架无支撑掉落（0.5s 拍 + 预算轮转）
+import { updateScaffolding } from './rules/scaffold_rules'; // R90：脚手架无支撑掉落（0.5s 拍 + 预算轮转）
 import { updateChorus } from './chorus'; // 第12波：紫颂花生长（登记制 3s 节拍 + 预算）
 import { updateRedstone } from './redstone';
 import { updateTripwire } from './tripwire';
@@ -96,8 +98,8 @@ import { updateHoppers } from './hopper';
 import { updateObservers } from './observer';
 import { updateRails } from './rails';
 import { updateRedstoneExt, ensureArrivalPortal } from './redstone_ext';
-import './sticky_rules'; // R40：注册 globalThis.__mcStickyRules（player.ts 走钩子，不新增 import 打断契约桩）
-import './backpack_ui'; // 27+9 背包视图（E 面板内；数据在 inventory.ts 的 backpack）
+import './rules/sticky_rules'; // R40：注册 globalThis.__mcStickyRules（player.ts 走钩子，不新增 import 打断契约桩）
+import './ui/backpack_ui'; // 27+9 背包视图（E 面板内；数据在 inventory.ts 的 backpack）
 import { updateFrames } from './frames';
 import { updatePaintings } from './painting';
 import { updateLightning } from './lightning';
@@ -371,6 +373,14 @@ function animate() {
     const chunkBudget = Math.max(budgetFloor, chunkBudgetBase * Math.min(1, 11.11 / _frameAvgMs));
     const budget = requestedBudgetCap > 0 ? Math.min(chunkBudget, requestedBudgetCap) : chunkBudget;
     updateChunks(budget, meshCount);
+    if (CONTINUOUS_VOXELS && scene.fog && 'near' in scene.fog) {
+      const ready = readyVoxelDistance(camera.position.x, camera.position.z);
+      // 落后时立即守住网格边界，赶上后让可见距离连续扩张。
+      visibleVoxelDistance = Math.min(ready, visibleVoxelDistance + dt * 72);
+      scene.fog.far = Math.max(0.05, Math.min(scene.fog.far, visibleVoxelDistance));
+      scene.fog.near = Math.min(scene.fog.near, scene.fog.far * 0.70);
+      syncVoxelFog();
+    }
     updateSectorCulling(); // 方位角扇区剔除：隐藏相机背后远处扇区（O(扇区)/帧）
     updateLightUniforms();
   });
@@ -563,7 +573,7 @@ runDemo();
 /* —— 启动等待并行化（本轮）：GPU 设备/管线初始化与下面的 wasm→缓存→存档链互不依赖，
  * 原来串行执行 = 首帧白白多等一整段渲染器初始化。这里先把 renderer.init 起起来，
  * 让它在存储链执行期间完成；帧循环仍由 rendererState.ready 把关，行为不变。
- * 实测口径见 tools/boot_attrib_probe.mjs（renderer_ready - saveReady 就是被叠掉的那段）。 */
+ * 实测口径见 tools/perf/boot_attrib_probe.mjs（renderer_ready - saveReady 就是被叠掉的那段）。 */
 startRenderer();
 // wasm 体素内核就绪后继续（失败回退 JS 实现）；随后 IndexedDB 缓存与 worker 池异步就绪
 await initWasm();

@@ -2,7 +2,7 @@
  * 一个自打包 bundle：真实 mode_button.ts + config/creative/DOM 桩。
  * 覆盖：模式标签、toggle 翻转、按钮文字与配色同步、点击/未锁定 V/输入框聚焦跳过、
  *       指针锁定交给 input.ts、全局 __syncModeButton 钩子、config._setCreative 自动同步。 */
-import { bundleContract, makeChecker, BANNER_RAF_DOC } from '../contracts_harness.ts';
+import { relativeStubName, bundleContract, makeChecker, BANNER_RAF_DOC } from '../contracts_harness.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,13 +32,13 @@ const stubs: Record<string, string> = { config: CONFIG_STUB, creative: CREATIVE_
 
 const M = await bundleContract('wave19_mode_button', {
   entrySource: `
-import { initModeButton, toggleGameMode, syncModeButton, modeLabel, layoutModeButton } from '../../src/mode_button';
+import { initModeButton, toggleGameMode, syncModeButton, modeLabel, layoutModeButton } from '../../src/ui/mode_button';
 export { initModeButton, toggleGameMode, syncModeButton, modeLabel, layoutModeButton };
 export { creative, setCreativeFlag } from './config';
 `,
   banner: BANNER_RAF_DOC,
   transform: { typescript: { onlyRemoveTypeImports: true } },
-  plugins: [{ name: 'mode-stubs', resolveId(source: string, importer: string | undefined) { if (!importer) return null; const imp = importer.replace(/\\/g, '/'); if (!imp.includes('/src/') && !imp.includes('wave19_mode_button_entry') && !imp.startsWith('stub:')) return null; const m = /^(?:\.\.\/\.\.\/)?\.?\/?(config|creative)$/.exec(source.replace(/^\.\//, '')); return m ? 'stub:' + m[1] : null; }, load(id: string) { return id.startsWith('stub:') ? stubs[id.slice(5)] : null; }, } as never],
+  plugins: [{ name: 'mode-stubs', resolveId(source: string, importer: string | undefined) { if (!importer) return null; const imp = importer.replace(/\\/g, '/'); if (!imp.includes('/src/') && !imp.includes('wave19_mode_button_entry') && !imp.startsWith('stub:')) return null; const m = /^(?:\.\.\/\.\.\/)?\.?\/?(config|creative)$/.exec(relativeStubName(source) ?? source); return m ? 'stub:' + m[1] : null; }, load(id: string) { return id.startsWith('stub:') ? stubs[id.slice(5)] : null; }, } as never],
 }) as Record<string, any>;
 
 
@@ -114,7 +114,7 @@ check(hud.style.top === '98px' && hud.style.fontSize === '14px', '放大窗口�
 
 /* ===== 7. 源码守卫 ===== */
 {
-  const src = readFileSync(path.join(root, 'src', 'mode_button.ts'), 'utf8');
+  const src = readFileSync(path.join(root, 'src', 'ui/mode_button.ts'), 'utf8');
   const html = readFileSync(path.join(root, 'index.html'), 'utf8');
   const touch = readFileSync(path.join(root, 'src', 'touch.ts'), 'utf8');
   check(/addEventListener\('resize'/.test(src) && /ResizeObserver/.test(src), '监听 resize + HUD 元素 ResizeObserver');

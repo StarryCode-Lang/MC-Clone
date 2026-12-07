@@ -16,7 +16,8 @@
  * 以上是对官方 Java 版 EnchantmentMenu 的等价形状实现，权重表只覆盖本项目已有的 4 种附魔。
  */
 import type { ItemStack } from './types';
-import { MAX_ENCH_ENTRIES } from './ench_limits.ts';
+import { MAX_ENCH_ENTRIES } from './item_stack.ts';
+export { sameItem } from './item_stack.ts';
 import {
   COBBLE, durabilityFor, ITEMS, IT_AXE_D, IT_AXE_G, IT_AXE_I, IT_AXE_S, IT_AXE_W, IT_BOW, IT_BOOK, IT_CHESTPLATE,
   IT_DIAMOND, IT_COPPER_INGOT, IT_SPEAR_C, IT_SPEAR_D, IT_SPEAR_G, IT_SPEAR_I, IT_SPEAR_N, IT_SPEAR_S, IT_SPEAR_W,
@@ -353,18 +354,6 @@ export function setEnchant(s: ItemStack, id: number, level: number): boolean {
   if (!replaced && list.length >= MAX_ENCH_ENTRIES) return false;
   if (!replaced) list.push(id, lv);
   s.ench = list;
-  return true;
-}
-/** 两件物品能否合并成同一堆：类型相同、附魔相同、自定义名相同（官方 Anvil：
- *  "renamed items do not stack with unnamed ones"——改名后与无名/异名不再同堆）。 */
-export function sameItem(a: ItemStack | null | undefined, b: ItemStack | null | undefined): boolean {
-  if (!a || !b) return a === b;
-  if (a.type !== b.type) return false;
-  if ((a.name ?? '') !== (b.name ?? '')) return false;
-  if ((a.tint ?? -1) !== (b.tint ?? -1)) return false; // R86 皮革盔甲：不同染色不同堆（官方同语义）
-  const ea = a.ench ?? [], eb = b.ench ?? [];
-  if (ea.length !== eb.length) return false;
-  for (let i = 0; i < ea.length; i++) if (ea[i] !== eb[i]) return false;
   return true;
 }
 

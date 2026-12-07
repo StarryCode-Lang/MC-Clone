@@ -21,8 +21,8 @@ import type { ItemStack } from './types';
 import { tradePrice, professionOf, pickTrades, countItem, canTrade, executeTrade,
   levelForXp, xpToNextLevel, TRADE_LEVELS, PROFESSION_NAMES, PROFESSION_NAMES_EN, pickWanderTrades,
   PRICE_MULTIPLIER,
-  asProfession, type Trade, type TradeStack, type Profession } from './trading_rules';
-export * from './trading_rules';
+  asProfession, type Trade, type TradeStack, type Profession } from './rules/trading_rules';
+export * from './rules/trading_rules';
 import { addGossip, reputationOf } from './gossip';
 
 const panel = document.getElementById('tradePanel') as HTMLElement | null;

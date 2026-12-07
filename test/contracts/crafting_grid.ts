@@ -154,7 +154,7 @@ const EXPECTED: Array<[number, number]> = [
   // —— Day22 食物深度 3 条（南瓜派/蛋糕/金胡萝卜）——
   [B.IT_PUMPKIN_PIE, 1], [B.IT_CAKE, 1], [B.IT_GOLDEN_CARROT, 1],
   // —— 批 F（D31-34）：TNT/木门×3/铁门/酿造台/玻璃瓶×3 ——
-  // D62：5 条药水快捷配方移出工作台（改由酿造台产出，见 src/brew_rules.ts）
+  // D62：5 条药水快捷配方移出工作台（改由酿造台产出，见 src/rules/brew_rules.ts）
   [B.TNT, 1], [B.DOOR_WOOD, 3], [B.DOOR_IRON, 1], [B.BREWING_STAND, 1],
   [B.IT_GLASS_BOTTLE, 3],
   [B.IT_SADDLE, 1], // 批 G：鞍（皮革×3）

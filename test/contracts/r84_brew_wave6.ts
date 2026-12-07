@@ -35,16 +35,16 @@ import * as B from '../../src/blocks';
 import {
   BREW_RECIPES, SPLASH_OF, MUNDANE_MATERIALS, BOTTLE_ITEMS,
   POTION_MODIFIERS, brewResultOf, potionModifierOf,
-} from '../../src/brew_rules';
+} from '../../src/rules/brew_rules';
 import {
   saturationRestore, healthBoostBonus, luckFishingBonus, webSpeedFactor, effectiveHasteAmp, WEAVING_WEB_SPEED_FACTOR,
-} from '../../src/effect_rules';
+} from '../../src/rules/effect_rules';
 import { mobDrops } from '../../src/mobrules';
 import { FISHING_TREASURE_WEIGHTS } from '../../src/fishing';
 import {
   CONDUIT_FRAME_IDS, CONDUIT_FRAME_OFFSETS, CONDUIT_WATER_OFFSETS,
   conduitFrameCount, conduitWaterShellCount, conduitRange, conduitStateAt, conduitBuffAt, conduitFullyPowered,
-} from '../../src/conduit_rules';
+} from '../../src/rules/conduit_rules';
 export {
   B, BREW_RECIPES, SPLASH_OF, MUNDANE_MATERIALS, BOTTLE_ITEMS,
   POTION_MODIFIERS, brewResultOf, potionModifierOf,
@@ -182,7 +182,7 @@ const { check, checks } = makeChecker();
   check(E.player.health === 20, '到期后当前生命钳制到 20');
   check(E.activeEffects.length === 0, '到期效果出清');
   // 静态接线：HUD 图标 / /effect id / 死亡钩子 / 失明消费
-  const hud = readFileSync(path.join(root, 'src', 'survival_hud.ts'), 'utf8');
+  const hud = readFileSync(path.join(root, 'src', 'ui/survival_hud.ts'), 'utf8');
   for (const id of ['fireres', 'luck', 'blindness', 'darkness', 'saturation', 'healthBoost', 'glowing', 'conduitPower', 'windCharged', 'weaving', 'oozing', 'infested'])
     check(hud.includes(id + ':'), `HUD 效果图标 ${id}`);
   const cmdSrc = readFileSync(path.join(root, 'src', 'commands.ts'), 'utf8');

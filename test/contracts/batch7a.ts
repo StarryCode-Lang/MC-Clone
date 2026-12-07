@@ -17,7 +17,7 @@ import { bundleContract, BANNER_MIN } from '../contracts_harness.ts';
 const M = await bundleContract('batch7a', {
   entrySource: `
 import { fishingItem, fishingTier, FISH_WEIGHTS } from '../../src/fishing';
-import { BREW_RECIPES, SPLASH_OF, brewResultOf, BOTTLE_ITEMS } from '../../src/brew_rules';
+import { BREW_RECIPES, SPLASH_OF, brewResultOf, BOTTLE_ITEMS } from '../../src/rules/brew_rules';
 import { ITEMS, IT_COD, IT_SALMON, IT_SALMON_COOKED, IT_PUFFERFISH, IT_TROPICAL_FISH,
   IT_POTION_WATER_BREATHING, IT_POTION_WATER_BREATHING_EXT, IT_POTION_NIGHT_VISION, IT_POTION_NIGHT_VISION_EXT,
   IT_SPLASH_WATER_BREATHING, IT_SPLASH_WATER_BREATHING_EXT, IT_SPLASH_NIGHT_VISION, IT_SPLASH_NIGHT_VISION_EXT,

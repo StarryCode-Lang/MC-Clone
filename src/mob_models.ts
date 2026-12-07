@@ -5,10 +5,10 @@
  */
 import * as THREE from 'three';
 import { scene } from './render';
-import { creatureModel } from './wonder_r39_fam_creatures';
+import { creatureModel } from './content/wonder_r39_fam_creatures';
 import { CAT_VARIANTS, catVariantIndex, HELMET_COLOR_OF_TIER, HELMET_ITEM_OF_TIER, sheepColorIndex, WOLF_VARIANTS } from './mobrules';
 import { ITEMS, woolColorIndexOfBlock } from './blocks';
-import { endermanCarryColor } from './end_rules'; // 第12波：末影人搬方块展示色
+import { endermanCarryColor } from './rules/end_rules'; // 第12波：末影人搬方块展示色
 import type { Mob } from './entities';
 
 /* 生物盒子的面明暗：顶面最亮、侧面略暗、底面最暗。

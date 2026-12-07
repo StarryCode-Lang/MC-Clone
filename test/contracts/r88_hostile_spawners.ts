@@ -177,11 +177,11 @@ for (const type of ['elder_guardian', 'silverfish', 'endermite', 'giant', 'skele
   check(modelSrc.includes(`type === '${type}'`) || modelSrc.includes(`${type}: { base:`), `mob_models：${type} 模型/变体`);
 }
 check(src('blocks.ts').includes('for (const id of SPAWNER_IDS) BLOCKS[id]'), 'blocks：刷怪笼 BLOCKS 注册');
-check(src('survival_hud.ts').includes('mining_fatigue'), 'survival_hud：挖掘疲劳图标');
+check(src('ui/survival_hud.ts').includes('mining_fatigue'), 'survival_hud：挖掘疲劳图标');
 check(src('commands.ts').includes("'mining_fatigue'") && src('commands.ts').includes("'elder_guardian'"),
   'commands：/effect mining_fatigue + /summon 新敌对生物入口');
 check(typeof M.WORLDGEN_VERSION === 'number' && M.WORLDGEN_VERSION >= 40, '版本 ≥ R97 波次下限 40（不写死等值）');
-const baseline = JSON.parse(readFileSync(path.join(root, 'tools/parity_baseline.json'), 'utf8'));
+const baseline = JSON.parse(readFileSync(path.join(root, 'tools/checks/parity_baseline.json'), 'utf8'));
 check(baseline.worldgenVersion === M.WORLDGEN_VERSION, 'parity 基线 worldgenVersion 与 bundle/config 版本一致（不写死字面量）');
 
 console.log(JSON.stringify({ checks, status: 'PASS', spawners: B.SPAWNER_IDS, eggs: eggs.map(e => e[0]) }));

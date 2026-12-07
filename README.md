@@ -20,6 +20,8 @@
 
 视距默认根据输出像素自动选择。也可以在设置中指定真实区块视距。地平线使用独立的地形和结构远景。均衡档使用轻量抗锯齿、接触阴影和泛光，电影档提高采样并加入屏幕空间反射。
 
+奇观世界在可见区内持续使用同一套完整体素网格，建筑和地形都来自真实区块。区块在视野边缘外提前生成，雾线只向已经提交网格的区域扩张。默认流送 16 个区块，设置可手动调整。飞得超过流送速度时，雾线会暂时收近，直到前方区块就绪。
+
 可用地址参数 `?world=fantasy&demo=1&struct=titan` 查看泰坦锻炉。`?rd=16` 覆盖区块视距，`?drs=0` 固定分辨率用于对照测量。
 
 2560×1440 下，飞行时区块生成和网格更新仍会带来帧时间尖峰。现有实测尚未达到原生 2K 全场景稳定 90 FPS。
@@ -27,9 +29,13 @@
 ## 开发与验证
 
 - `src/` 存放游戏代码，`rust/mcvoxel/` 存放 WASM 内核源码，`public/sw.js` 定义生产版离线缓存。游戏构建自带 WASM，日常运行只需 Node.js 工具链。
+- `src/wonders/` 存放奇观生成和内部结构，`src/content/` 存放扩展方块、物品和生物数据，`src/rules/` 存放玩法规则，`src/storage/` 存放存档与缓存编解码，`src/ui/` 存放界面组件和交互状态。
+- `test/` 顶层是回归入口与共用编排。`test/contracts/` 存放玩法用例，`test/browser/` 存放浏览器交互与画面审计，`test/checks/` 存放游戏模块和离线策略的直接检查。
+- `tools/` 顶层提供本地服务、WASM 构建和导出扫描。数据与内核校验在 `tools/checks/`，性能探针在 `tools/perf/`，奇观统计在 `tools/world/`。
+- 截图与报告默认写入 `test/artifacts/`。契约打包缓存位于 `node_modules/.tmp/contract-bundle-cache/`，每次 Node 回归后保留至多 128 MiB。
 - `npm run verify` 检查类型、玩法契约和浏览器行为。可用 `npm run verify:quick` 抽查核心契约，或用 `npm run verify:full` 扩大覆盖。浏览器验证使用本机 Chrome、Edge 或 Chromium，也可通过 `CHROME_PATH` 指定。
 - `npm test` 运行自动玩法检查，`npm run test:ux` 验证交互流程，`npm run test:backpack` 检查背包拖拽、分堆、回收和存档兼容。
 - `npm run perf:visual-quality -- --world fantasy` 采样 2560×1440 下的静止、移动和飞行。对照测量时，固定分辨率、视距、画质和路径，并记录多轮帧时间。
-- 修改 Rust 内核后，安装 `wasm32-unknown-unknown` 目标并运行 `node tools/build_wasm.mjs` 更新 WASM，再执行 `node tools/delta_test.mjs --full` 和 `node tools/worldgen_wasm_parity_test.mjs`。修改世界生成后，更新生成版本并重新比对区块指纹。
+- 修改 Rust 内核后，安装 `wasm32-unknown-unknown` 目标并运行 `node tools/build_wasm.mjs` 更新 WASM，再执行 `node tools/checks/delta_test.mjs --full` 和 `node tools/checks/worldgen_wasm_parity_test.mjs`。修改世界生成后，更新生成版本并重新比对区块指纹。
 
 [MIT](LICENSE) © 2026 StarryCode-Lang

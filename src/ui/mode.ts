@@ -23,15 +23,11 @@ export type UiMode = 'boot' | 'menu' | 'playing' | 'paused' | 'panel' | 'map';
 let mode: UiMode = 'boot';
 /** 本次会话是否进入过游戏（区分 menu 与 paused）。 */
 let enteredGame = false;
-const listeners = new Set<(next: UiMode, prev: UiMode) => void>();
 
 export function getUiMode(): UiMode { return mode; }
 
 /** HUD 外设（血条 / 饥饿 / 经验 / 指南针 / 模式按钮 / 小地图 / 准星）是否应显示：仅游玩态。 */
 export function isHudChromeVisible(): boolean { return mode === 'playing'; }
-
-/** 快捷栏是否应显示：游玩态 + 面板态（面板态下它是玩家唯一的物品栏）。 */
-export function isHotbarVisible(): boolean { return mode === 'playing' || mode === 'panel'; }
 
 /** 进入过游戏后调用（enterGameInput）：之后的 overlay 归为 paused 而不是 menu。 */
 export function markEnteredGame(): void { enteredGame = true; }
@@ -41,21 +37,11 @@ export function overlayMode(): UiMode { return enteredGame ? 'paused' : 'menu'; 
 
 export function setUiMode(next: UiMode): void {
   if (next === mode) return;
-  const prev = mode;
   mode = next;
   if (typeof document !== 'undefined') {
     const el = document.documentElement;
     if (el) el.setAttribute('data-ui-mode', next);
   }
-  for (const fn of listeners) {
-    try { fn(next, prev); } catch { /* 单个监听失败不影响其它 */ }
-  }
-}
-
-/** 订阅模式变化；返回退订函数。 */
-export function onUiMode(fn: (next: UiMode, prev: UiMode) => void): () => void {
-  listeners.add(fn);
-  return () => { listeners.delete(fn); };
 }
 
 /** 监听 #overlay 的 display，自动推导 menu / paused / playing。

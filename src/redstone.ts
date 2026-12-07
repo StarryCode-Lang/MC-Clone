@@ -43,7 +43,7 @@ import { furnaceState } from './furnace';
 import { brewState } from './brew';
 import { notifyDispenserPower } from './dispenser';
 import { notifyHopperPower } from './hopper';
-import { composterComparatorSignal } from './agri_rules';
+import { composterComparatorSignal } from './rules/agri_rules';
 
 const pending = new Set<number>();
 /** 已登记的压力板（放置/重算时发现 → 实体检测集合）。 */

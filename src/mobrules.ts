@@ -46,8 +46,8 @@ import {
 import { IT_ENCH_BOOK, IT_IRON_BOOTS, IT_SPLASH_FIRE_RES, IT_WATER_BOTTLE,
   IT_IRON_NUGGET, IT_FIRE_CHARGE, IT_DRIED_GHAST, IT_NETHER_BRICK,
   SOUL_SAND, GRAVEL, BLACKSTONE } from './blocks';
-import { W9_MOB_BODY, W9_MELEE, W9_BREED_FOOD } from './wonder_r87_wave9.ts'; // 第9波水陆生物数据
-export { W9_SPAWN_RULES } from './wonder_r87_wave9.ts'; // 第9波声明式生成表（entities 消费；契约直测）
+import { W9_MOB_BODY, W9_MELEE, W9_BREED_FOOD } from './wonders/wonder_r87_wave9.ts'; // 第9波水陆生物数据
+export { W9_SPAWN_RULES } from './wonders/wonder_r87_wave9.ts'; // 第9波声明式生成表（entities 消费；契约直测）
 import type { ItemDefinition } from './blocks';
 
 export interface Drop { type: number; count: number }

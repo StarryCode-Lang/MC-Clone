@@ -12,7 +12,7 @@
  *   8. 玩家着火余燃（fire_registry：站入 8s、离火继续掉血、入水熄灭、灵魂火 2 点）。
  *   9. 源码接线抽查（interaction 打火石/营火/雨中钓鱼/攻击/挖掘；survival 接触/窒息；player 气泡柱/疲劳）。
  */
-import { bundleContract, makeChecker, BANNER_DOC_4 } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_DOC_4, relativeStubName } from '../contracts_harness.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +26,8 @@ const stubPlugin = {
       if (!importer) return null;
       const norm = importer.replace(/\\/g, '/');
       if (!norm.includes('/src/') && !norm.includes('/.tmp/')) return null;
-      const m = importerRe.exec(source);
+      const name = relativeStubName(source);
+      const m = importerRe.exec(source) ?? (name && norm.includes('/src/') ? importerRe.exec('./' + name) : null);
       return m ? 'stub:' + m[1] : null;
     },
     load(id: string) { return id.startsWith('stub:') ? stubs[id.slice(5)] : null; },
@@ -40,10 +41,10 @@ const { check, checks } = makeChecker();
 const A = await bundle('wave17_rules', `
 import * as BT from '../../src/blocktables';
 import * as B from '../../src/blocks';
-import * as EX from '../../src/exhaustion_rules';
-import * as BU from '../../src/bubble_rules';
-import * as HZ from '../../src/hazard_rules';
-import * as CR from '../../src/campfire_rules';
+import * as EX from '../../src/rules/exhaustion_rules';
+import * as BU from '../../src/rules/bubble_rules';
+import * as HZ from '../../src/rules/hazard_rules';
+import * as CR from '../../src/rules/campfire_rules';
 import * as FI from '../../src/fishing';
 export { BT, B, EX, BU, HZ, CR, FI };
 `, {

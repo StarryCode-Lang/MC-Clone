@@ -1,7 +1,7 @@
 // CI-portable autotest runner（替代旧版 test/autotest_full.js 的硬编码路径 + taskkill 方案）
 //   node test/run_autotest.mjs [--url BASE] [--no-serve] [--budget MS] [--dev]
 // 行为：
-//   1. 发现浏览器：见 test/browser_path.mjs（CHROME_PATH → 系统 Chrome/Edge/Chromium →
+//   1. 发现浏览器：见 test/browser/browser_path.mjs（CHROME_PATH → 系统 Chrome/Edge/Chromium →
 //      Playwright 自带 chrome-headless-shell）。受限环境里系统 chrome.exe 可能 EPERM，兜底仍可跑。
 //   2. 服务：默认自动拉起 vite dev server（项目内 node_modules，端口 8765 strictPort）；
 //      若 8765 已有服务（开发者自开）则直接复用。--no-serve 跳过自启，只打既有服务。
@@ -21,8 +21,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { browserArgs, resolveSpawnableBrowser } from './browser_path.mjs';
-import { ensureDistBuilt, claimPort, releasePort, killTree } from './_browser_harness.mjs';
+import { browserArgs, resolveSpawnableBrowser } from './browser/browser_path.mjs';
+import { ensureDistBuilt, claimPort, releasePort, killTree } from './browser/_browser_harness.mjs';
 import { REQUIRED_TESTS } from './autotest_manifest.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -79,7 +79,7 @@ const AUTO_PORT = explicitUrl ? 0 : await pickPort(DEFAULT_PORT);
 let BASE = explicitUrl || `http://localhost:${AUTO_PORT}`;
 
 /* ---------- 浏览器发现 ---------- */
-// 统一走 test/browser_path.mjs：会真跑一次探测，跳过存在但无法 spawn 的候选
+// 统一走 test/browser/browser_path.mjs：会真跑一次探测，跳过存在但无法 spawn 的候选
 // （受限环境里系统 chrome.exe 可能 EPERM）。再退到 `where chrome / msedge`。
 async function findBrowserAsync() {
   try { return await resolveSpawnableBrowser(); } catch { /* PATH 回退 */ }
@@ -121,7 +121,7 @@ function startVite() {
 /* ---------- 生产构建模式 ---------- */
 // 先 vite build 出 dist/，再用 tools/local_server.mjs 静态服务它。
 // 失败（构建报错 / vite 缺失）则回退 dev server —— 绝不因为构建问题让回归跑不起来。
-// 构建与 dist 新鲜度判定已抽到 test/_browser_harness.mjs（ensureDistBuilt）：
+// 构建与 dist 新鲜度判定已抽到 test/browser/_browser_harness.mjs（ensureDistBuilt）：
 // verify 与本 runner 共用 —— 同一批分片只构建一次，新鲜度结果缓存到 node_modules/.tmp/。
 function buildProd() {
   return ensureDistBuilt(root);

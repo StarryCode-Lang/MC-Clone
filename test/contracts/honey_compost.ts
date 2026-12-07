@@ -28,7 +28,7 @@ const A = await bundleContract('honey_compost_hopper', {
 import { registerHopper, deleteHopperRecord, updateHoppers, hopperSlotsForTest } from '../../src/hopper';
 import { HOPPER, STATION_COMPOSTER, IT_WHEAT, IT_STICK, IT_BONE_MEAL, composterOfLevel, composterLevelOf, isComposter } from '../../src/blocks';
 import { getBlock, setBlock } from './world';
-import { COMPOST_LEVELS, compostChanceOf } from '../../src/agri_rules';
+import { COMPOST_LEVELS, compostChanceOf } from '../../src/rules/agri_rules';
 const realRandom = Math.random;
 export function setRandom(v: number | null) { Math.random = v === null ? realRandom : () => v; }
 export function resetHoppers() { }

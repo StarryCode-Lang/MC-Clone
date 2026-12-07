@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { updateSourceStamp } from '../tools/checks/parity_stamp.mjs';
 
 const root = process.cwd();
 const CACHE_VERSION = 2;
@@ -25,25 +26,10 @@ let rolldownVersion = 'unknown';
 try { rolldownVersion = JSON.parse(fs.readFileSync(path.join(root, 'node_modules', 'rolldown', 'package.json'), 'utf8')).version; } catch { /* 忽略 */ }
 
 let srcStampCache = null;
-function walk(dir, out) {
-  let entries;
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-  for (const e of entries) {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) walk(p, out);
-    else out.push(p);
-  }
-}
 function srcStamp() {
   if (srcStampCache) return srcStampCache;
-  const files = [];
-  walk(path.join(root, 'src'), files);
-  files.sort();
   const h = createHash('sha1');
-  for (const f of files) {
-    h.update(path.relative(root, f));
-    try { h.update(fs.readFileSync(f)); } catch { /* 文件在扫描期间消失：按名字参与哈希 */ }
-  }
+  updateSourceStamp(h, root);
   srcStampCache = h.digest('hex');
   return srcStampCache;
 }

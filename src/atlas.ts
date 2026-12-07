@@ -7,7 +7,7 @@ const TEXTURE_SEED = 1337;
 import { hash2, mulberry32, vnoise } from './noise';
 import { TALL_GRASS } from './blocktables'; // R52：末地承载块粒子取色（TALL_GRASS 承载紫颂植物）
 import { ATLAS_COLS, ATLAS_ROWS } from './tileuv';
-import { FAMILY_TILE_JOBS } from './wonder_r39_families';
+import { FAMILY_TILE_JOBS } from './content/wonder_r39_families';
 import { NETHER_WORLD, END_WORLD } from './config';
 
 

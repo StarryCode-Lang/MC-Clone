@@ -1,36 +1,26 @@
 /* 地平线层（HORIZON LOD）：解析高度壳、结构剪影与交接状态。 */
 import * as THREE from 'three';
 import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
-import { H, RD, SEA, SEED, horizonDistanceChunks } from './config';
+import { FANTASY_WORLD, H, RD, SEA, SEED, horizonDistanceChunks } from './config';
 import { BLOCKS, BRICKS, COBBLE, COPPER_BLOCK, DIAMOND_BLOCK, GLASS, GLOWSTONE, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, ICE, IRON_BLOCK, LAPIS_BLOCK, MOSS_COBBLE, OBSIDIAN, PLANKS, QUARTZ, SAND, SANDSTONE, SNOW, STONE, STONE_BRICKS } from './blocks';
 import { hash2, mulberry32 } from './noise';
 import { tileUV } from './atlas';
-import { mansionCenter as mansionCenterDirect, mansionSilTop } from './wonder_r31_mansion';
-import { altarCenter as altarCenterDirect, altarSilTop } from './wonder_r32_altar';
-import { airshipCenter, airshipLayout, aqueductCenter, aqueductLayout, babelCenter, babelLayout, biomeAt, bridgeCenter, bridgeLayout, cathedralCenter, cathedralLayout, circleCenter, citadelCenter, colossusCenter, colosseumCenter, colosseumLayout, continentCenter, crystalCenter, elevatorCenter, elevatorLayout, factoryCenter, factoryLayout, gardensCenter, gardensLayout, gizaCenter, gizaLayout, heightAt, heliosCenter, heliosLayout, invertedCenter, invertedLayout, lighthouseCenter, lighthouseLayout, megatowerCenter, megatowerLayout, obeliskCenter, obeliskLayout, obeliskSpec, orbitalCenter, orbitalLayout, pantheonCenter, pantheonLayout, parthenonCenter, parthenonLayout, pyramidCenter, ringCenter, ruinCenter, skycastleCenter, skycastleLayout, skyCenter, villageCenter, wallCenter, wallLayout, windmillCenter, windmillLayout, windmillSpec, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
-import { scene } from './render';
+import { mansionCenter as mansionCenterDirect, mansionSilTop } from './wonders/wonder_r31_mansion';
+import { altarCenter as altarCenterDirect, altarSilTop } from './wonders/wonder_r32_altar';
+import { airshipCenter, airshipLayout, aqueductCenter, aqueductLayout, babelCenter, babelLayout, biomeAt, bridgeCenter, bridgeLayout, cathedralCenter, cathedralLayout, circleCenter, citadelCenter, colossusCenter, colosseumCenter, colosseumLayout, crystalCenter, elevatorCenter, elevatorLayout, factoryCenter, factoryLayout, gardensCenter, gardensLayout, gizaCenter, gizaLayout, heightAt, heliosCenter, heliosLayout, lighthouseCenter, lighthouseLayout, megatowerCenter, megatowerLayout, obeliskCenter, obeliskLayout, obeliskSpec, pantheonCenter, pantheonLayout, parthenonCenter, parthenonLayout, pyramidCenter, ruinCenter, villageCenter, wallCenter, wallLayout, windmillCenter, windmillLayout, windmillSpec, wizardCenter, wonderCenter, zigguratCenter } from './worldgen';
 import { SPAWN, player } from './player';
 import { matHorizon, matWaterDirect } from './mesher_materials';
-import { sampleTitanHorizon, titanCenter } from './wonder_civ';
 import type { StructureCenter } from './worldgen';
 
 type SilhouetteCenter = StructureCenter;
-type HorizonSegment = [number, number, number, number];
 type HorizonStamp = [number, number] | null;
-interface HorizonBuffers { pos: number[]; shade: number[]; skyl: number[]; blockl: number[]; uv: number[]; ind: number[]; }
 interface HorizonStructure { g: number; fn: (rx: number, rz: number) => SilhouetteCenter | null; stamp: (c: SilhouetteCenter, wx: number, wz: number) => HorizonStamp; }
-interface HorizonFloatingStructure {
-  g: number; ext: number;
-  fn: (rx: number, rz: number) => SilhouetteCenter | null;
-  sample: (c: SilhouetteCenter, wx: number, wz: number, step: number) => HorizonSegment[];
-  outsideStream?: boolean;
-}
 const HORIZON_EDGES = [[1, 0], [0, 1]] as const;
 interface CrystalSilhouette { x: number; z: number; mat: number; ph: number; rad: number; base: number; }
 type WonderElement = { t: 'col' | 'tower' | 'dome' | 'wall' | 'mono'; x: number; z: number; mat: number; y0?: number; hh?: number; r2?: number; len?: number; };
 interface WonderSilhouette { floaty: boolean; baseY: number; P: number; els: WonderElement[]; }
-interface HorizonSurface { step: number; gh: Float64Array; base: Float64Array; gt: Uint8Array; }
-interface HorizonGroup { surface?: HorizonSurface; mesh: THREE.Mesh | null; wmesh: THREE.Mesh | null; hx: number; hz: number; dirty?: boolean; dirtyAt?: number; urgent?: boolean; builtAt?: number; proxyChunks?: Set<string>; focusCx?: number; focusCz?: number; }
+interface HorizonSurface { step: number; terrainOnly: boolean; gh: Float64Array; base: Float64Array; gt: Uint8Array; }
+interface HorizonGroup { surface?: HorizonSurface; mesh: THREE.Mesh | null; wmesh: THREE.Mesh | null; hx: number; hz: number; dirty?: boolean; dirtyAt?: number; urgent?: boolean; builtAt?: number; proxyChunks?: Set<string>; }
 
 export interface HorizonDeps {
   nearRadius: () => number;
@@ -388,119 +378,7 @@ const HZ_STRUCTS: HorizonStructure[] = [
       return null;
     } },
 ];
-// 悬浮巨构：按地平线采样单元重放真实轮廓。每个单元独立让位给真实网格，
-// 避免以结构中心区块为开关造成整座巨构同时消失，也禁止巨大包围盒冒充圆形结构。
-const HZ_FLOAT: HorizonFloatingStructure[] = [
-  { g: 448, ext: 154, fn: titanCenter, sample: sampleTitanHorizon, outsideStream: true },
-  { g: 512, ext: 202, fn: orbitalCenter, sample: (c, wx, wz, step) => { // R25 轨道巨环（倾斜浮空巨环）
-      const L = orbitalLayout(c.x, c.z, c.h);
-      const dx = wx - c.x, dz = wz - c.z;
-      const d = Math.hypot(dx, dz);
-      if (Math.abs(d - L.R) > L.tube / 2 + step * 0.5) return [];
-      const ringY = L.y0 + dx * L.tilt;
-      return [[ringY - L.tube / 2 - step * 0.2, ringY + L.tube / 2 + step * 0.2, IRON_BLOCK, QUARTZ]];
-    } },
-  { g: 512, ext: 64, fn: invertedCenter, sample: (c, wx, wz, step) => { // R25 倒悬深渊城（浮岩盘 + 倒锥塔群）
-      const L = invertedLayout(c.x, c.z, c.h);
-      const dx = wx - c.x, dz = wz - c.z;
-      const d = Math.hypot(dx, dz);
-      if (d > L.R + step * 0.5) return [];
-      const segs: HorizonSegment[] = [];
-      if (d <= L.R + step * 0.4) segs.push([L.y0 - Math.max(1, (L.R - d) * 0.4), L.y0 + 7, STONE, GRASS]); // 岩盘
-      if (d <= 12 + step * 0.3) segs.push([L.y0 - 200, L.y0 - 6, OBSIDIAN, OBSIDIAN]); // 中央倒塔
-      for (let k = 0; k < 4; k++) { // 四塔剪影（径向 15 格窗口）
-        const ang = k * Math.PI / 2 + Math.PI / 4;
-        const tx = c.x + Math.round(Math.cos(ang) * L.R * 0.5), tz = c.z + Math.round(Math.sin(ang) * L.R * 0.5);
-        if (Math.abs(wx - tx) <= 15 + step * 0.3 && Math.abs(wz - tz) <= 15 + step * 0.3)
-          segs.push([L.y0 - L.depths[k], L.y0 - 6, OBSIDIAN, GLASS]);
-      }
-      return segs;
-    } },
-  { g: 352, ext: 54, fn: skycastleCenter, sample: (c, wx, wz, step) => { // R23 浮空城堡：浮盘 + 主堡 + 四角塔
-      const L = skycastleLayout(c.x, c.z, c.h);
-      const dx = wx - c.x, dz = wz - c.z;
-      const d = Math.hypot(dx, dz);
-      if (d > L.R + step * 0.5) return [];
-      const segs: HorizonSegment[] = [];
-      if (d <= L.R + step * 0.4) segs.push([L.floatY - Math.max(1, (L.R - d) * 0.55), L.floatY + 8, STONE_BRICKS, GRASS]); // 浮盘+倒锥
-      const adx = Math.abs(dx), adz = Math.abs(dz);
-      if (adx <= 10 + step * 0.3 && adz <= 10 + step * 0.3) segs.push([L.floatY + 8, L.floatY + 8 + L.keepH, STONE_BRICKS, STONE_BRICKS]); // 主堡
-      for (const [cx2, cz2] of [[-L.R + 8, -L.R + 8], [L.R - 8, -L.R + 8], [-L.R + 8, L.R - 8], [L.R - 8, L.R - 8]]) {
-        if (Math.abs(wx - (c.x + cx2)) <= 5 + step * 0.3 && Math.abs(wz - (c.z + cz2)) <= 5 + step * 0.3)
-          segs.push([L.floatY + 8, L.floatY + 63, STONE_BRICKS, STONE_BRICKS]); // 角塔
-      }
-      return segs;
-    } },
-  { g: 160, ext: 48, fn: skyCenter, sample: (c, wx, wz, step) => {
-      const dx = wx - c.x, dz = wz - c.z;
-      if (Math.abs(dx) > 32 + step / 2 || Math.abs(dz) > 32 + step / 2
-        || Math.abs(dx) + Math.abs(dz) > 52 + step * 0.72) return [];
-      const segs: HorizonSegment[] = [[c.iy - 1, c.iy + 0.5, QUARTZ, QUARTZ]];
-      if (Math.abs(dx) <= step / 2 + 1 && Math.abs(dz) <= step / 2 + 1)
-        segs.push([c.gy, c.iy, QUARTZ, QUARTZ]);
-      return segs;
-    } },
-  { g: 448, ext: 400, fn: continentCenter, sample: (c, wx, wz, step) => {
-      const dx = wx - c.x, dz = wz - c.z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 > (c.R + step * 0.55) * (c.R + step * 0.55)) return [];
-      const edge = Math.min(1, d2 / (c.R * c.R));
-      const depth = 4 + ((hash2(Math.round(wx), Math.round(wz), SEED ^ 0xc0a1) * 6) | 0) + edge * 34;
-      return [[c.topY - depth, c.topY + 0.5, GRASS, STONE]];
-    } },
-  { g: 400, ext: 142, fn: ringCenter, sample: (c, wx, wz, step) => {
-      const dx = wx - c.x, dz = wz - c.z;
-      const half = step * 0.72;
-      const d = Math.hypot(dx, dz);
-      const segs: HorizonSegment[] = [];
-      if (d + half >= 102 && d - half <= 110) segs.push([c.y - 0.5, c.y + 0.5, QUARTZ, QUARTZ]);
-      const cardinal = (Math.abs(Math.abs(dx) - 102) <= half && Math.abs(dz) <= half)
-        || (Math.abs(Math.abs(dz) - 102) <= half && Math.abs(dx) <= half);
-      if (cardinal) segs.push([heightAt(Math.round(wx), Math.round(wz)), c.y, QUARTZ, QUARTZ]);
-      return segs;
-    } },
-  { g: 192, ext: 184, fn: wonderCenter, sample: (c, wx, wz, step) => { // 悬浮奇观：圆盘、倒锥、主塔和支柱
-      const sil = wonderSil(c);
-      if (!sil.floaty) return [];
-      const out: HorizonSegment[] = [];
-      const dc = Math.hypot(wx - c.x, wz - c.z);
-      if (dc <= 48 + step * 0.55) {
-        const depth = Math.max(1, Math.min(14, Math.floor((48 - Math.min(48, dc)) / 3.4) + 1));
-        out.push([sil.baseY - depth, sil.baseY + 0.5, sil.P, sil.P]);
-      }
-      for (const el of sil.els) {
-        if (el.t === 'tower') {
-          const d = Math.hypot(wx - el.x, wz - el.z);
-          const r2 = el.r2 ?? 0, y0 = el.y0 ?? sil.baseY, hh = el.hh ?? 0;
-          if (d <= r2 + step * 0.55) out.push([y0, taperTop(Math.max(0, d - step * 0.4), y0, hh, r2), el.mat, el.mat]);
-        } else if (el.t === 'col') {
-          if (Math.abs(wx - el.x) <= step * 0.55 && Math.abs(wz - el.z) <= step * 0.55)
-            out.push([heightAt(el.x, el.z), sil.baseY, el.mat, el.mat]);
-        }
-      }
-      return out;
-    } },
-];
-function hzBox(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, topTile: number, sideTile: number, buf: HorizonBuffers) {
-  const { pos, shade, skyl, blockl, uv, ind } = buf;
-  const quads = [
-    [x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, 1.0],   // 顶
-    [x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, 0.6],
-    [x0, y0, z1, x0, y0, z0, x0, y1, z0, x0, y1, z1, 0.6],
-    [x1, y0, z1, x0, y0, z1, x0, y1, z1, x1, y1, z1, 0.8],
-    [x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, 0.8],
-    [x0, y0, z1, x1, y0, z1, x1, y0, z0, x0, y0, z0, 0.5],   // 底
-  ];
-  for (const q of quads) {
-    const [u0, v0, u1, v1] = tileUV(q[12] === 1.0 ? topTile : sideTile);
-    const vi = pos.length / 3;
-    for (let k = 0; k < 4; k++) { pos.push(q[k * 3], q[k * 3 + 1], q[k * 3 + 2]); shade.push(q[12] * (0.94 + hash2(q[0] | 0, q[2] | 0, SEED) * 0.06)); skyl.push(1); blockl.push(0); }
-    uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
-    ind.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
-  }
-}
-
-function sampleHorizonSurface(originX: number, originZ: number, step: number, NP: number): HorizonSurface {
+function sampleHorizonSurface(originX: number, originZ: number, step: number, NP: number, terrainOnly: boolean): HorizonSurface {
   const gh = new Float64Array(NP * NP);   // 最终高度（含剪影）
   const base = new Float64Array(NP * NP); // 纯地形高度
   const gt = new Uint8Array(NP * NP);     // 表面材质
@@ -517,7 +395,9 @@ function sampleHorizonSurface(originX: number, originZ: number, step: number, NP
       gt[i] = b === 'snow' ? SNOW : b === 'swamp' ? GRASS_SWAMP : b === 'jungle' ? GRASS_JUNGLE : GRASS;
     }
   }
-  // 巨构剪影（地面型）：与真实生成器同源定位，同步 220 格出生点保护区
+  // 奇观世界只从区块数据画建筑；地平线只补远处地形和水面。
+  if (terrainOnly) return { step, terrainOnly, gh, base, gt };
+  // 其余世界保留原有地面剪影。
   for (const st of HZ_STRUCTS) {
     const r0x = Math.floor((originX - 420) / st.g), r1x = Math.floor((originX + 256 + 420) / st.g);
     const r0z = Math.floor((originZ - 420) / st.g), r1z = Math.floor((originZ + 256 + 420) / st.g);
@@ -532,7 +412,7 @@ function sampleHorizonSurface(originX: number, originZ: number, step: number, NP
       }
     }
   }
-  return { step, gh, base, gt };
+  return { step, terrainOnly, gh, base, gt };
 }
 
 function buildHorizonTile(t: HorizonGroup) {
@@ -543,7 +423,9 @@ function buildHorizonTile(t: HorizonGroup) {
   const N = 256 / step;
   const originX = t.hx * HZ_CELL * 16, originZ = t.hz * HZ_CELL * 16;
   const NP = N + 1;
-  if (t.surface?.step !== step) t.surface = sampleHorizonSurface(originX, originZ, step, NP);
+  if (t.surface?.step !== step || t.surface.terrainOnly !== FANTASY_WORLD) {
+    t.surface = sampleHorizonSurface(originX, originZ, step, NP, FANTASY_WORLD);
+  }
   const { gh, base, gt } = t.surface;
   // 覆盖图：该采样列是否已由真实网格（近景网格 / 已建成的远景组）渲染。
   // 仅当真实网格确实存在时才让位，杜绝"数据已生成、网格未建"的交接空档（中间空白带）。
@@ -559,7 +441,6 @@ function buildHorizonTile(t: HorizonGroup) {
     (ix >= 0 && ix < NP && iz >= 0 && iz < NP) ? gh[ix + iz * NP] : Infinity;
   const pos: number[] = [], shade: number[] = [], skyl: number[] = [], blockl: number[] = [], uv: number[] = [], ind: number[] = [];
   const wpos: number[] = [], wshade: number[] = [], wskyl: number[] = [], wblockl: number[] = [], wuv: number[] = [], wind: number[] = [];
-  const buf = { pos, shade, skyl, blockl, uv, ind };
   const proxyChunks = new Set<string>();
   for (let iz = 0; iz < N; iz++) for (let ix = 0; ix < N; ix++) {
     const i = ix + iz * NP;
@@ -567,6 +448,7 @@ function buildHorizonTile(t: HorizonGroup) {
     const wx = originX + ix * step, wz = originZ + iz * step;
     const lxg = wx - originX, lzg = wz - originZ;
     if (!coverageAt(ix, iz)) {
+      if (top > base[i]) proxyChunks.add((wx >> 4) + ',' + (wz >> 4));
       // 水面（未被剪影抬升的纯地形水域）：比真实水面低 0.375，真实网格覆盖后不闪面
       if (top < SEA && top === base[i] && hAt(ix + 1, iz) < SEA && hAt(ix, iz + 1) < SEA && hAt(ix + 1, iz + 1) < SEA) {
         const [u0, v0, u1, v1] = tileUV(8);
@@ -610,33 +492,6 @@ function buildHorizonTile(t: HorizonGroup) {
       else ind.push(vi2, vi2 + 1, vi2 + 2, vi2, vi2 + 2, vi2 + 3);
     }
   }
-  // 悬浮巨构远景壳：逐采样单元裁切。一个真实区块就绪时只接管自己的 16×16 区域，
-  // 不再以中心区块为开关，也不会让不可碰撞的远景壳覆盖玩家附近的真实网格。
-  // 玩家区块坐标在整次瓦片构建内不变，提到采样循环外，避免每个采样格重复取整。
-  const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
-  for (const ft of HZ_FLOAT) {
-    const r0x = Math.floor((originX - ft.ext) / ft.g), r1x = Math.floor((originX + 256 + ft.ext) / ft.g);
-    const r0z = Math.floor((originZ - ft.ext) / ft.g), r1z = Math.floor((originZ + 256 + ft.ext) / ft.g);
-    for (let rz = r0z; rz <= r1z; rz++) for (let rx = r0x; rx <= r1x; rx++) {
-      const c = ft.fn(rx, rz);
-      if (!c || Math.hypot(c.x - SPAWN.x, c.z - SPAWN.z) <= 220) continue;
-      // 整座锻炉进入区块流送范围后，由真实区块与远景组接管。
-      // 避免解析模型的整面铜墙在邻列遮住已经出现的检修架和齿轮。
-      if (ft.outsideStream && Math.hypot(c.x - player.pos.x, c.z - player.pos.z) <= (RD + 4) * 16 + ft.ext) continue;
-      for (let iz = 0; iz < N; iz++) for (let ix = 0; ix < N; ix++) {
-        const x = originX + ix * step, z = originZ + iz * step;
-        const ccx = x >> 4, ccz = z >> 4;
-        // coreRadius 内的区块由同步优先队列保证真实网格完整；这里绝不允许无碰撞替身进入。
-        if (Math.max(Math.abs(ccx - pcx), Math.abs(ccz - pcz)) <= coreRadius || coverageAt(ix, iz)) continue;
-        const segs = ft.sample(c, x + step / 2, z + step / 2, step);
-        for (const s of segs) {
-          if (s[1] <= s[0]) continue;
-          proxyChunks.add((x >> 4) + ',' + (z >> 4));
-          hzBox(x - originX, s[0], z - originZ, x + step - originX, s[1], z + step - originZ, s[2], s[3], buf);
-        }
-      }
-    }
-  }
   // 重建时复用已有 Mesh（只换 geometry）：WebGPURenderer 的 RenderObject 按 Object3D 缓存，
   // 每次新建 Mesh 都会在 LightsNode 上多留一条记录，长时间飞行会线性吃内存。
   function mkHz(existing: THREE.Mesh | null, p: number[], sh_: number[], sl_: number[], bl_: number[], u_: number[], i_: number[], mat: THREE.Material, order: number) {
@@ -668,8 +523,6 @@ function buildHorizonTile(t: HorizonGroup) {
   t.mesh = mkHz(oldMesh, pos, shade, skyl, blockl, uv, ind, matHorizon, 0);
   t.wmesh = mkHz(oldWater, wpos, wshade, wskyl, wblockl, wuv, wind, matWaterDirect, 1);
   t.proxyChunks = proxyChunks;
-  t.focusCx = Math.floor(player.pos.x / 16);
-  t.focusCz = Math.floor(player.pos.z / 16);
   if (t.mesh) deps.registerCullMesh(t.mesh, originX + 128, originZ + 128);
   if (t.wmesh) deps.registerCullMesh(t.wmesh, originX + 128, originZ + 128);
 }
@@ -718,28 +571,18 @@ function rebuildHorizonTiles(budgetMs = 7) {
    * 同一瓦片会被反复整块重建（解析高度 + 结构剪影采样）。旧瓦片在重建前始终可见，
    * 延迟 250ms 合并多次标脏即可，新瓦片仍然立即构建。
    * 例外（urgent）：公开 markDirtyForChunk / markDirtyForRegion 表示真实网格覆盖面变化
-   * （结构变化），必须立即重建；玩家跨区块导致的内部 focus 标脏仍走去抖。 */
+   * （结构变化），需要立即排队重建。 */
   const HZ_DIRTY_DEBOUNCE_MS = 250;
   for (let i = 0; i < wantKeys.length; i++) {
     const k = wantKeys[i], hx = wantHx[i], hz = wantHz[i];
     const d = Math.hypot(hx * HZ_CELL + HZ_CELL / 2 - pcx, hz * HZ_CELL + HZ_CELL / 2 - pcz);
     const ex = hzGroups.get(k);
-    // 玩家跨区块移动后，核心范围内的旧替身遮罩必须重算；只标记与 9×9 核心相交的瓦片。
-    if (ex && (ex.focusCx !== pcxI || ex.focusCz !== pczI)) {
-      const minCx = hx * HZ_CELL, minCz = hz * HZ_CELL;
-      const maxCx = minCx + HZ_CELL - 1, maxCz = minCz + HZ_CELL - 1;
-      if (maxCx >= pcxI - coreRadius && minCx <= pcxI + coreRadius
-        && maxCz >= pczI - coreRadius && minCz <= pczI + coreRadius) {
-        if (!ex.dirty) ex.dirtyAt = nowH;
-        ex.dirty = true;
-      }
-    }
     if (!ex) { pushTodo(d, hx, hz, null); continue; }
     /* 近景列长出真网格 → urgent，必须立即剔除该列的代理几何：留着就等于同一列同时画
      * 「地平线代理 + 近景真网格」，两层高度不同会互相穿插闪烁。
      * 曾试过给 urgent 加 150ms 合并间隔（瓦片重建 70 → 32 次/秒），代价正是上述重叠，
      * 且 test/contracts/lod_urgent.ts 要求 urgent 绕过去抖，故保留原语义。 */
-    if (ex.dirty && (ex.urgent || nowH - (ex.dirtyAt ?? 0) >= HZ_DIRTY_DEBOUNCE_MS)) pushTodo(d, hx, hz, ex);
+    if (ex.surface?.terrainOnly !== FANTASY_WORLD || (ex.dirty && (ex.urgent || nowH - (ex.dirtyAt ?? 0) >= HZ_DIRTY_DEBOUNCE_MS))) pushTodo(d, hx, hz, ex);
   }
   if (wantChanged && wantSet) {
     for (const [k, t] of hzGroups) { // 移出范围的瓦片释放

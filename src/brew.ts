@@ -18,7 +18,7 @@ import { IT_BLAZE_POWDER, BREWING_STAND } from './blocks';
 import { registerBlockDestroyHook } from './block_destroy_hooks';
 import {
   BOTTLE_ITEMS, BREW_FUEL_USES, BREW_RECIPES, BREW_SECONDS, brewActiveSlots, brewResultOf, isBrewIngredient,
-} from './brew_rules';
+} from './rules/brew_rules';
 import { T } from './config';
 import { achvBrewer } from './achievements';
 import { slots, updateHeld, updateHotbar } from './inventory';

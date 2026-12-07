@@ -12,7 +12,7 @@ import { fireHeldBow, _setPlaceTimer } from './interaction';
 import { initAudio } from './audio';
 import { closeCrafting, isCraftOpen, openCrafting } from './crafting';
 import { closeInventory, invOpen, openInventory, showToast } from './creative';
-import { toggleGameMode, modeLabel } from './mode_button'; // R92：生存/创造快捷按钮
+import { toggleGameMode, modeLabel } from './ui/mode_button'; // R92：生存/创造快捷按钮
 import { chestOpen, closeChest } from './chest';
 import { closeTrading, tradingOpen } from './trading';
 import { closeFurnace, furnaceOpen } from './furnace';

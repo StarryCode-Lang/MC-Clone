@@ -61,7 +61,7 @@ import { AIR, DIRT, GRASS, GRASS_JUNGLE, GRASS_SWAMP, MELON, PUMPKIN, SAND, SUGA
   attachedPlantSupportOk, IT_KELP, IT_COCOA_BEANS, IT_BAMBOO, IT_BAMBOO_SHOOT, IT_GLOW_BERRIES,
   IT_MUSHROOM_RED, IT_MUSHROOM_BROWN,
   isNetherWartPlant, netherWartStageOf, netherWartOfStage, NETHER_WART_MAX_STAGE, SOUL_SAND } from './blocks'; // R83 下界疣
-import { cocoaDropCount, glowBerryDropCount, sweetBerryDropCount, giantMushroomLayout, giantMushroomAirCells } from './agri_rules';
+import { cocoaDropCount, glowBerryDropCount, sweetBerryDropCount, giantMushroomLayout, giantMushroomAirCells } from './rules/agri_rules';
 import { creative } from './config';
 import { chunks, ckey, getBlock, setBlock } from './world';
 import { extCellsArray } from './ext_registry'; // 第0波：ext 作物重登记走增量登记表

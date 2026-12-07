@@ -30,14 +30,14 @@ import { weather, weatherTarget, wCur, _setWeather, _setWeatherT } from './weath
 import { clearSaveDirty, deserializeEdits, deserializeSlots, markSaveDirty, migrateSaveData, saveDirty, saveRevision, serializeEdits, serializeSlot, serializeSlots, validateSaveData } from './savedata';
 import { deserializeFluidFlow, serializeFluidFlow } from './fluid';
 import type { SaveData, SerializedEffect, SerializedEntity, SerializedSlot, ItemStack } from './types';
-import { hashNumberArray, hashStructure, revisionStillCurrent, saveContentFingerprint, writeIndexedBatch } from './save_transaction';
-import { saveStats } from './save_stats';
+import { hashNumberArray, hashStructure, revisionStillCurrent, saveContentFingerprint, writeIndexedBatch } from './storage/save_transaction';
+import { saveStats } from './storage/save_stats';
 import {
   SAVE_SEGMENT_FORMAT, assembleSave, backupPrefix, editChunkKey, editShardKey, groupEditsByShard,
   manifestKey, segKey, slotPrefix, splitSave,
   type EditChunkRecord, type EditShardManifest, type SaveManifest, type SegmentPayload, type SegmentRecord,
-} from './save_segments';
-import { createSaveBackup, parseSaveBackup, familyOfStyle, WORLD_SLOTS, type BackupWorld, type SaveBackup, type WorldSlot } from './save_backup';
+} from './storage/save_segments';
+import { createSaveBackup, parseSaveBackup, familyOfStyle, WORLD_SLOTS, type BackupWorld, type SaveBackup, type WorldSlot } from './storage/save_backup';
 import { setXpTotal, xpTotal } from './experience';
 import { difficulty as currentDifficulty, setDifficulty, DIFF_PEACEFUL } from './mobrules';
 import { clearHostileMobs } from './entities';

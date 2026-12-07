@@ -13,9 +13,9 @@
  */
 import { creative, dead } from './config';
 import { addExhaustion, player } from './player';
-import { EXHAUSTION_PER_FOOD } from './exhaustion_rules';
+import { EXHAUSTION_PER_FOOD } from './rules/exhaustion_rules';
 import { deserializeEffects, markSaveDirty, serializeEffects } from './savedata';
-import { absorptionFor, hungerDrainPerSecond, poisonInterval, regenInterval, weaknessMeleePenalty, slownessFactor, jumpBoostMultiplier, hasteMiningMultiplier, miningFatigueMultiplier, saturationRestore, healthBoostBonus, effectiveHasteAmp, webSpeedFactor, luckFishingBonus, WEAVING_WEB_SPEED_FACTOR } from './effect_rules';
+import { absorptionFor, hungerDrainPerSecond, poisonInterval, regenInterval, weaknessMeleePenalty, slownessFactor, jumpBoostMultiplier, hasteMiningMultiplier, miningFatigueMultiplier, saturationRestore, healthBoostBonus, effectiveHasteAmp, webSpeedFactor, luckFishingBonus, WEAVING_WEB_SPEED_FACTOR } from './rules/effect_rules';
 
 /* 纯数值规则在 effect_rules.ts（node 契约测试可直接加载，不拉 DOM 链）；此处原样重导出，
    既有 `from './effects'` 的调用方（survival / player / autotest / 契约桩）零改动。 */

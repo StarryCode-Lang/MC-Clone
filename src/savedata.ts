@@ -3,7 +3,7 @@
  * chunkEdits: Map("cx,cz" → Map(格索引→方块ID)) ⇄ 紧凑 JSON（扁平 [i0,t0,i1,t1,...] 省键名）
  */
 import type { EntityLike, EntitySave, BrewSave, FurnaceSave, ItemStack, SaveData, SerializedBrew, SerializedDispenser, SerializedEffect, SerializedEntity, SerializedFurnace, SerializedSlot } from './types';
-import { MAX_ENCH_ENTRIES } from './ench_limits.ts';
+import { MAX_ENCH_ENTRIES } from './item_stack.ts';
 
 /* —— 玩家编辑记录（写档）——
  * 第0波：chunkEdits 键为数值区块键（ckey：cx/cz 低 16 位打包）——存档边界还原为
@@ -46,7 +46,7 @@ export function deserializeEdits(obj: unknown): Map<number, Map<number, number>>
  *     形状 [name, pw]，第5波官方 Anvil 改名/累积惩罚落档）——
  * 旧档的 2/3/4 长度形状不变（向后兼容）。
  * 全部容器（物品栏 / 装备槽 / 快捷栏光标 / 箱子 / 熔炉）共用这里的编解码。 */
-// 上限见 src/ench_limits.ts（单一来源）：24 个数 = 12 条附魔。
+// 上限见 src/item_stack.ts（单一来源）：24 个数 = 12 条附魔。
 // 写入侧 serializeSlot 按同一上限截断 —— 写出的存档一定能被 validEnch 读回（此前 >=5 条附魔即整档被拒）。
 export { MAX_ENCH_ENTRIES };
 export const MAX_CUSTOM_NAME = 50; // 官方 Anvil：Java 名字上限 50 字符（/w/Anvil）

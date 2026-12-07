@@ -8,7 +8,7 @@ import {
   dungeonCenter, heightAt, pyramidCenter, ringCenter, ruinCenter, skyCenter,
   villageCenter, wizardCenter, wonderCenter, zigguratCenter,
 } from './worldgen';
-import { aurelianCenter, voidchoirCenter, myceliaCenter, prismCenter, titanCenter, jovianCenter, seraphCenter, cloudreefCenter } from './wonder_civ';
+import { aurelianCenter, voidchoirCenter, myceliaCenter, prismCenter, titanCenter, jovianCenter, seraphCenter, cloudreefCenter } from './wonders/wonder_civ';
 import { setBlock } from './world';
 import { player, SPAWN } from './player';
 import { addItem, selectSlot } from './inventory';

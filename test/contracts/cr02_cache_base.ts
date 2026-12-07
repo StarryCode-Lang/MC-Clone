@@ -69,6 +69,7 @@ const M = await bundleContract('cr02_cache_base', {
   entrySource: `
 import * as W from '../../src/world';
 import * as B from '../../src/blocks';
+export { registerTimedBlockRehydrator } from '../../src/timed_blocks';
 export { W, B };
 `,
   banner: BANNER_DOC_3,
@@ -76,9 +77,9 @@ export { W, B };
   plugins: [worldStubs as never],
 });
 
-const { W, B } = M as {
+const { W, registerTimedBlockRehydrator } = M as {
   W: typeof import('../../src/world');
-  B: typeof import('../../src/blocks');
+  registerTimedBlockRehydrator: typeof import('../../src/timed_blocks').registerTimedBlockRehydrator;
 };
 
 const { check, checks } = makeChecker();
@@ -121,9 +122,16 @@ const k = W.ckey(0, 0);
 {
   const cBefore = W.chunks.get(k) as unknown as { data: Uint16Array; baseData?: Uint16Array | null };
   const base = cBefore.baseData!;
+  let replays = 0;
+  registerTimedBlockRehydrator((cx, cz, edits) => {
+    if (cx !== 0 || cz !== 0) return;
+    check(edits.get(iA) === 3 && edits.get(iB) === 4, 'timer rehydration receives the replayed edit table');
+    replays++;
+  });
   cBefore.data = null; // 模拟远景内存管理释放（编辑表 chunkEdits 保留）
 
   const c1 = W.getChunk(0, 0);
+  check(replays === 1, 'chunk rebuild invokes timer rehydration once');
   check(c1.data !== null, 'freed chunk rebuilds in place');
   check(c1.data[iA] === 3, 'rebuild replay restores first edit once');
   check(c1.data[iB] === 4, 'rebuild replay restores second edit once');

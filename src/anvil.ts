@@ -29,8 +29,8 @@ import { markSaveDirty } from './savedata';
 import { iconFor, showToast } from './creative';
 import { spawnDrop } from './fx';
 import { playNoise } from './audio';
-import { bindStackPainters, drawItemStack } from './gui_draw';
-import { createStationIo } from './gui_station';
+import { bindStackPainters, drawItemStack } from './ui/gui_draw';
+import { createStationIo } from './ui/gui_station';
 import { spendLevels, xpLevel } from './experience';
 import { closePanelAndResume, closePanelsInGroup, markPanelOpen } from './ui/panels';
 import {

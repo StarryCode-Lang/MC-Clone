@@ -20,7 +20,7 @@
  * 方块表真实数值），three 走真实模块。A 包无 banner（验证无 document 降级），B 包注入
  * 迷你 DOM 桩（appendChild/remove/addEventListener/click/dataset/style）。
  */
-import { bundleContract, makeChecker } from '../contracts_harness.ts';
+import { relativeStubName, bundleContract, makeChecker } from '../contracts_harness.ts';
 
 /* 迷你 DOM 桩（仅覆盖 beacon_ui 使用的 API）：元素带 style/dataset/children/listeners，
  * addEventListener 记录、click()/dispatch() 触发；document 记录 keydown 监听。 */
@@ -61,7 +61,7 @@ const leafStubs = {
       if (!importer) return null;
       const imp = importer.replace(/\\/g, '/');
       if (!imp.includes('/src/') && !imp.includes(name + '_entry')) return null;
-      const m = stubMatch.exec(source.replace(/^\.\//, ''));
+      const m = stubMatch.exec(source.replace(/^\.\//, '')) ?? (imp.includes('/src/') ? stubMatch.exec(relativeStubName(source) ?? '') : null);
       return m ? 'stub:' + m[2] : null;
     },
     load(id: string) {
@@ -93,8 +93,8 @@ export const IRON_BLOCK = 31, GOLD_BLOCK = 32, DIAMOND_BLOCK = 33, EMERALD_BLOCK
 `;
 
 const ENTRY = `
-import * as B from '../../src/wonder_r35_beacon';
-import * as UI from '../../src/beacon_ui';
+import * as B from '../../src/wonders/wonder_r35_beacon';
+import * as UI from '../../src/ui/beacon_ui';
 import * as THREE from 'three';
 export { B, UI, THREE };
 `;

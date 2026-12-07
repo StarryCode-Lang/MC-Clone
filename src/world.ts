@@ -26,6 +26,7 @@ import { stampWorldgenExt } from './extworldgen'; // R18 扩展方块世界生�
 import { extCellRegister, extCellUnregister } from './ext_registry';
 import { notifyGeology } from './geology_registry';
 import type { Chunk } from './chunktypes';
+import { decodeEditCell, rehydrateTimedBlocks } from './timed_blocks';
 
 
 /* ============================================================
@@ -121,27 +122,22 @@ export function applyChunkEdits(c: Chunk): void {
   if (!em) return;
   const data = requireChunkData(c);
   for (const [i, t] of em) {
-    const ey = (i / 256) | 0, erest = i - ey * 256, elz = (erest / 16) | 0, elx = erest - elz * 16;
-    notifySpawnerEdit(c.cx * 16 + elx, ey, c.cz * 16 + elz, t); // 第10波：编辑回放登记/注销
-    notifyGeology(c.cx * 16 + elx, ey, c.cz * 16 + elz, AIR, t); // 第15波：生长件读档回放登记
+    const [x, y, z] = decodeEditCell(c.cx, c.cz, i);
+    notifySpawnerEdit(x, y, z, t);
+    notifyGeology(x, y, z, AIR, t);
     if (t > 255 && !isExtGridBlock(t)) {
       // 非整格 ext 状态件（楼梯/活塞/轨道等）：旁表记录（D463 既有语义收窄后的保留段）
       if (!c.ext) c.ext = new Map<number, number>();
       c.ext.set(i, t);
       data[i] = 0;
-      const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
-      extCellRegister(c.cx * 16 + lx, y, c.cz * 16 + lz, t);
+      extCellRegister(x, y, z, t);
     } else {
       // u8 方块与整格 ext 方块（EXT_GRID）：直接落数据区（第0波主通道）
-      if (c.ext) {
-        if (c.ext.delete(i)) {
-          const y = (i / 256) | 0, rest = i - y * 256, lz = (rest / 16) | 0, lx = rest - lz * 16;
-          extCellUnregister(c.cx * 16 + lx, y, c.cz * 16 + lz);
-        }
-      }
+      if (c.ext?.delete(i)) extCellUnregister(x, y, z);
       data[i] = t;
     }
   }
+  rehydrateTimedBlocks(c.cx, c.cz, em);
 }
 /** 已加载区块的每列最高方块表；未加载返回 null（不触发按需生成）。
  *  降水遮挡等只读查询用这个入口，避免为远处列提前生成区块。 */

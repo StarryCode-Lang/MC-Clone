@@ -436,6 +436,6 @@ registerPanel({ id: 'statsPanel', isOpen: () => statsOpen, close: () => closeSta
 export function toggleStatsPanel(): void { if (statsOpen) closeStatsPanel(); else openStatsPanel(); }
 
 /* 测试就绪信号：menus.ts 顶层的全部 UI 绑定（含设置面板控件）至此已挂完。
- * test/ux_walkthrough.mjs 用它替代「静态 DOM 存在」判定，消除 dev server
+ * test/browser/ux_walkthrough.mjs 用它替代「静态 DOM 存在」判定，消除 dev server
  * transform 未完成时点击落空的竞态。 */
 (window as { __mcUiReady?: boolean }).__mcUiReady = true;

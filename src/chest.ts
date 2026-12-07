@@ -2,7 +2,7 @@ import { IT_STRING } from './blocks';
 import { registerBlockDestroyHook } from './block_destroy_hooks';
 import { biomeAt, heightAt, trialChamberVaultAt } from './worldgen';
 import { FANTASY_WORLD, SEA } from './config';
-import { wonderLoot } from './wonder_r28_loot';
+import { wonderLoot } from './wonders/wonder_r28_loot';
 /* 我的世界 — 网页版
  * 箱子容器：27 格内容物 + 点击取放 / Shift 快速移动 / 世界生成箱子战利品填充
  * 内容物按方块坐标存储（Map "x,y,z" → 27 格数组），由存档系统持久化。

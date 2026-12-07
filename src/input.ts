@@ -29,7 +29,7 @@ import { ignitePortal, activateEndPortal } from './redstone_ext';
 import { getBlock, setBlock } from './world';
 import { isAnyPanelOpen, registerPanel, setResumeHooks, topHotkeyPanel } from './ui/panels';
 import { markEnteredGame, overlayMode, setUiMode } from './ui/mode';
-import { toggleGameMode } from './mode_button';
+import { toggleGameMode } from './ui/mode_button';
 
 
 /* ============================================================

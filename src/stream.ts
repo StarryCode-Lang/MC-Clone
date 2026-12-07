@@ -1,4 +1,4 @@
-import { FANTASY_WORLD } from './config';
+import { FANTASY_WORLD, detailedMeshRadius } from './config';
 /* Worker 池与流送调度：gen（地形+结构+tops）与 mesh（网格属性）移出主线程
  * - 主线程保留同步回退（getChunk / buildChunkMesh）：worker 未就绪或结果未及时到达时照旧工作
  * - 网格结果带版本号：编辑使版本变化时丢弃过期结果
@@ -13,7 +13,7 @@ import { applyChunkEdits, chunks, ckey, getChunk, registerChunkExtCells } from '
 import { stampWorldgenExt } from './extworldgen';
 import { terrainMeshPoolStats } from './mesh_pool';
 import type { Chunk } from './chunktypes';
-import { buildChunkMesh, markFarDirty, NEAR_R, applyMeshResult } from './mesher';
+import { buildChunkMesh, markFarDirty, applyMeshResult } from './mesher';
 import { relightRegion } from './lighting';
 import { applyExtLightPostPass } from './wave19_light';
 import { player } from './player';
@@ -523,12 +523,13 @@ export function pumpGenDone(pcx: number, pcz: number, litMax: number, budgetMs: 
   const done = stream.genDone;
   if (!done.length) return; // 空队列早退：EMA 已更新，省一次空数组分配
   const items = done.slice(); done.length = 0;
+  const detailedRadiusSq = detailedMeshRadius() ** 2;
   let lit = 0;
   for (const key of items) {
     const c: Chunk | undefined = chunks.get(key);
     if (!c) continue;
     const d2c = (c.cx - pcx) * (c.cx - pcx) + (c.cz - pcz) * (c.cz - pcz);
-    if (d2c > NEAR_R * NEAR_R) continue; // 玩家已离开：放弃（回近景时 pending 扫描重建）
+    if (d2c > detailedRadiusSq) continue; // 玩家已离开：回到范围时由 pending 扫描重建。
     if (c.mesh || c.wmesh) continue; // 核心区可能已由主线程保底完成，避免重复派发
     if (!c.data) { done.push(key); continue; } // 数据被内存回收释放 → 保留重试（游标 getChunk 会复活）
     if (lit >= cap) { done.push(key); continue; } // 每帧 ≤cap 个补光+派发：防止飞近时补光风暴卡帧
@@ -599,7 +600,7 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
     // 原先用切比雪夫，会把 (NEAR_R, NEAR_R) 这类「切比雪夫近、欧氏远」的对角区块归为近景并
     // 推进 genDone，随后在 processGenDone 里被欧氏判定 continue 掉 —— 永久丢弃。
     const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
-    const near = (m.cx - pcx) * (m.cx - pcx) + (m.cz - pcz) * (m.cz - pcz) <= NEAR_R * NEAR_R;
+    const near = (m.cx - pcx) ** 2 + (m.cz - pcz) ** 2 <= detailedMeshRadius() ** 2;
     c.lodFar = !near;
     stream.stats.gen++;
     if (near) stream.genDone.push(key);

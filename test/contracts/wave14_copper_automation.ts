@@ -20,7 +20,7 @@
  * 运行方式：rolldown 自打包 + 桩模块（r75_r76 模式）。重依赖（crafting UI/fx/render）以桩替换，
  * blocks/blocktables/redstone_rules/lectern/crafter/dripleaf/dispenser 走真实代码。
  */
-import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC } from '../contracts_harness.ts';
+import { relativeStubName, bundleContract, makeChecker, BANNER_BODY_PERF_DOC } from '../contracts_harness.ts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,7 +33,7 @@ const leafStubs = {
       if (!importer) return null;
       const imp = importer.replace(/\\/g, '/');
       if (!imp.includes('/src/') && !imp.includes(name + '_entry')) return null;
-      const m = stubMatch.exec(source.replace(/^\.\//, ''));
+      const m = stubMatch.exec(source.replace(/^\.\//, '')) ?? (imp.includes('/src/') ? stubMatch.exec(relativeStubName(source) ?? '') : null);
       return m ? 'stub:' + m[1] : null;
     },
     load(id: string) {
@@ -399,7 +399,7 @@ const F = await bundle('w14_crafter_ui', `
 import {
   openCrafter, closeCrafter, isCrafterOpen, crafterUiState, crafterUiClick,
   crafterUiSelectHotbar, crafterUiAnchor,
-} from '../../src/crafter_ui';
+} from '../../src/ui/crafter_ui';
 import { registerCrafter, resetCrafterRuntime, craftOnce, crafterState } from '../../src/crafter';
 import { slots } from './inventory';
 import * as B from '../../src/blocks';
@@ -497,11 +497,11 @@ export function releaseGameInput() {}`,
     && html.includes('id="crafterHotbar"') && html.includes('id="crafterClose"'),
     'index.html 提供 #crafterPanel / #crafterGrid / #crafterHotbar / #crafterClose');
   check(html.includes('#crafterPanel.open') && html.includes('#crafterGrid'), 'index.html 提供合成器面板样式');
-  const uiSrc = fs.readFileSync(path.join(rootPath, 'src', 'crafter_ui.ts'), 'utf8');
+  const uiSrc = fs.readFileSync(path.join(rootPath, 'src', 'ui/crafter_ui.ts'), 'utf8');
   check(uiSrc.includes('createStationIo') && uiSrc.includes('drawItemStack') && uiSrc.includes('closeCrafterAt'),
     'crafter_ui 复用 gui_station 物品进出与 gui_draw 绘制，并提供破坏时关闭钩子');
   const interSrc = fs.readFileSync(path.join(rootPath, 'src', 'interaction.ts'), 'utf8');
-  check(interSrc.includes("from './crafter_ui'") && interSrc.includes('openCrafter(target.x')
+  check(interSrc.includes("from './ui/crafter_ui'") && interSrc.includes('openCrafter(target.x')
     && interSrc.includes('closeCrafterAt(hit.x'),
     'interaction 接线：空手右键开界面、方块被破坏时关闭');
 }

@@ -771,8 +771,8 @@ export {
   isCrafter, crafterId, crafterFacingOf, crafterTriggered, crafterTriggeredId, CRAFTER_DIRS,
   wireShapeMask, wireShapeBandOf, wireShapeTile, WIRE_SHAPE_TILE_BASE, WIRE_SHAPE_TILE_END, WIRE_SHAPE_BANDS,
 } from './blocktables';
-import { FAMILY_BLOCKS, FAMILY_ITEMS } from './wonder_r39_families.ts'; // R39 族批量（.ts 扩展名：Node 直连要求）
-import { W9_ITEMS, W9_ITEM_IDS } from './wonder_r87_wave9.ts'; // 第9波：水陆生物产物链（纯数据）
+import { FAMILY_BLOCKS, FAMILY_ITEMS } from './content/wonder_r39_families.ts'; // R39 族批量（.ts 扩展名：Node 直连要求）
+import { W9_ITEMS, W9_ITEM_IDS } from './wonders/wonder_r87_wave9.ts'; // 第9波：水陆生物产物链（纯数据）
 /** 物品判据：注册表成员判定（旧实现是 `id >= 100` 的数值粗判，D433 物品段迁到 500-583 后
  *  100-183 让位给方块，粗判会把方块误判成物品，故改为查 ITEMS）。 */
 export const isItem = (id: number): boolean => ITEMS[id] !== undefined;

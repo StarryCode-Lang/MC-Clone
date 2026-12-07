@@ -18,7 +18,7 @@
  * 运行方式：rolldown 自打包（src 无扩展名导入 + config/crafting 顶层 DOM 需要 banner shim）。
  * Bundle A = blocks/blocktables/agri_rules/mining/fishing 真实；Bundle B = crafting（UI 桩）。
  */
-import { bundleContract, makeChecker, BANNER_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
+import { relativeStubName, bundleContract, makeChecker, BANNER_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,8 +67,8 @@ const stubPlugin = {
       if (!importer) return null;
       const norm = importer.replace(/\\/g, '/');
       // 先处理显式桩名（entry 也可直接 import ../../src/world 等），再按 importer 范围兜底
-      const m = /^(?:\.\.\/\.\.\/src\/|\.\/)([a-z_]+)$/.exec(source);
-      if (m && stubs[m[1]] !== undefined) return 'stub:' + m[1];
+      const module = relativeStubName(source);
+      if (module && stubs[module] !== undefined) return 'stub:' + module;
       if (!importerMatch.test(norm)) return null;
       return null;
     },
@@ -80,7 +80,7 @@ const stubPlugin = {
 const A = await bundle('w7_agri_a', `
 import * as B from '../../src/blocks';
 import * as BT from '../../src/blocktables';
-import * as AR from '../../src/agri_rules';
+import * as AR from '../../src/rules/agri_rules';
 import { blockLoot, silkProbe, fortuneProbe } from '../../src/mining';
 import { FISHING_JUNK } from '../../src/fishing';
 export { B, BT, AR, blockLoot, silkProbe, fortuneProbe, FISHING_JUNK };

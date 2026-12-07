@@ -25,7 +25,7 @@ import { achvPickup } from './achievements';
 ============================================================ */
 export const slots: Array<ItemStack | null> = new Array<ItemStack | null>(9).fill(null);
 /** 背包主区（官方 27 格）：下标 0..26 与快捷栏 0..8 分离，快捷栏语义完全不变。
- *  落档字段 `bp`（可选，旧档缺省为空）；UI 见 src/backpack_ui.ts。 */
+ *  落档字段 `bp`（可选，旧档缺省为空）；UI 见 src/ui/backpack_ui.ts。 */
 export const BACKPACK_SLOTS = 27;
 export const backpack: Array<ItemStack | null> = new Array<ItemStack | null>(BACKPACK_SLOTS).fill(null);
 export let selIdx = 0;

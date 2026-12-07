@@ -42,7 +42,7 @@ import {
 } from '../../src/enchants';
 import { serializeSlot, deserializeSlot } from '../../src/savedata';
 import { armorSlots, frostWalkerLevel, soulSpeedLevel, swiftSneakLevel, wearSoulSpeedBoots } from '../../src/armor';
-import { hasteMiningMultiplier as hasteFromRules } from '../../src/effect_rules';
+import { hasteMiningMultiplier as hasteFromRules } from '../../src/rules/effect_rules';
 import { attackStats } from '../../src/mobrules';
 export {
   B, ANVIL_MAX_COST, ENCH_BINDING, ENCH_SHARPNESS, ENCH_SWEEPING, ENCH_SWIFT_SNEAK, ENCH_SOUL_SPEED,

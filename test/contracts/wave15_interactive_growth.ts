@@ -17,7 +17,7 @@
  * 运行方式：rolldown 自打包 + 桩模块（wave14 模式）。blocks/blocktables/mining/signs/
  * geology/stonecutter/crafting 走真实代码，world/player/fx/render 等重依赖以桩替换。
  */
-import { bundleContract, makeChecker, BANNER_RAF_HTML_BODY_PERF_DOC } from '../contracts_harness.ts';
+import { relativeStubName, bundleContract, makeChecker, BANNER_RAF_HTML_BODY_PERF_DOC } from '../contracts_harness.ts';
 
 const CONFIG_STUB = `export let lang = 'zh';
 export const NETHER_WORLD = false;
@@ -35,7 +35,7 @@ const leafStubs = {
       if (!importer) return null;
       const imp = importer.replace(/\\/g, '/');
       if (!imp.includes('/src/') && !imp.includes(name + '_entry')) return null;
-      const m = stubMatch.exec(source.replace(/^\.\//, ''));
+      const m = stubMatch.exec(source.replace(/^\.\//, '')) ?? (imp.includes('/src/') ? stubMatch.exec(relativeStubName(source) ?? '') : null);
       return m ? 'stub:' + m[1] : null;
     },
     load(id: string) {

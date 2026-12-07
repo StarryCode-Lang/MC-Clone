@@ -67,29 +67,32 @@ export interface BundleOptions {
 }
 
 /** 构造桩插件：三种匹配语义逐字沿用原契约的 resolveId/load 实现。 */
+export function relativeStubName(source: string): string | undefined {
+  return /^(?:\.\.?\/)+(?:[a-z_][\w]*\/)*([a-z_][\w]*)(?:\.ts)?$/.exec(source)?.[1];
+}
+
 function makeStubPlugin(name: string, spec: StubSpec, entryBase: string) {
   const mode = spec.mode ?? 'leaf';
   const sources = spec.sources;
   return {
     name: name + '-leaf-stubs',
     resolveId(source: string, importer: string | undefined) {
+      const relativeModule = relativeStubName(source);
       if (mode === 'relpath') {
-        // ./x（src 内部相对引用）与 ../../src/x（虚拟入口直引）统一映射到桩
-        const m = /^(?:\.\.?\/)+(?:src\/)?([a-z_]+)$/.exec(source);
-        if (m && sources[m[1]] !== undefined) return 'stub:' + m[1];
+        if (relativeModule && sources[relativeModule] !== undefined) return 'stub:' + relativeModule;
         return null;
       }
       if (!importer) return null;
       const imp = importer.replace(/\\/g, '/');
       if (mode === 'leaf') {
         if (!imp.includes('/src/') && !imp.includes(entryBase)) return null;
-        const m = spec.match!.exec(source.replace(/^\.\//, ''));
+        const m = spec.match!.exec(source.replace(/^\.\//, '')) ??
+          (relativeModule ? spec.match!.exec(relativeModule) : null);
         return m ? 'stub:' + m[2] : null;
       }
       // importer
       if (!spec.match!.test(imp)) return null;
-      const m = /^\.\/([a-z_]+)$/.exec(source);
-      if (m && sources[m[1]] !== undefined) return 'stub:' + m[1];
+      if (relativeModule && sources[relativeModule] !== undefined) return 'stub:' + relativeModule;
       return null;
     },
     load(id: string) {

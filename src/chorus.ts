@@ -15,7 +15,7 @@ import { H, SEED } from './config';
 import { hash2 } from './noise';
 import { chunks, ckey, getBlock, setBlock } from './world';
 import { AIR, CHORUS_PLANT, CHORUS_FLOWER, isChorusFlower } from './blocks';
-import { chorusGrowPlan, CHORUS_TICK_SECONDS } from './end_rules';
+import { chorusGrowPlan, CHORUS_TICK_SECONDS } from './rules/end_rules';
 
 /** 登记上限（与 crops MAX_TRACKED 同风格；超出丢弃新花——只影响生长，不丢世界数据）。 */
 export const CHORUS_MAX_TRACKED = 4096;

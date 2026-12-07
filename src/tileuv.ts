@@ -5,7 +5,7 @@
  * （test/contracts/atlas_capacity.ts）登记，不得再改本常量。
  * 同步点（六处，一次改完）：本文件、atlas.ts 画布高度（ATLAS_ROWS 推导）、mesher_materials 的
  * .div(vec2(COLS,ROWS))（推导）、far_lod 行翻转（推导）、rust/mcvoxel/src/mesher.rs 的
- * ATLAS_ROWS、test/render_audit.mjs 的反解公式。 */
+ * ATLAS_ROWS、test/browser/render_audit.mjs 的反解公式。 */
 
 export const TILE_PAD = 0.0006;
 /* R92 修复（WebGPU Device Lost）：原 8×90 画布高 11264/11520 px 超过 WebGPU 的

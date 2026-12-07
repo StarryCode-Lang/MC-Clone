@@ -26,7 +26,7 @@ const BUILD_ID = '__BUILD_ID__';
  * 源码里字面量 '__BUILD_ID__' 不匹配哈希格式，仍是 'mcc-dev'。 */
 const IS_BUILD_HASH = /^[0-9a-f]{8,}$/.test(BUILD_ID);
 const CACHE = APP_PREFIX + (IS_BUILD_HASH ? 'v' + BUILD_ID : 'dev');
-/* 当前版本缓存名对测试可见（test/sw_policy_test.mjs 不再写死 'mcc-v1'）：
+/* 当前版本缓存名对测试可见（test/checks/sw_policy_test.mjs 不再写死 'mcc-v1'）：
  * 命名方案随构建注入变化时，测试跟着真实值走，而不是把旧名字固化进断言。 */
 self.__MCC_CACHE = CACHE;
 const CORE = ['./', './index.html'];

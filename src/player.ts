@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { gameRules, EYE, FAST_FLIGHT_MULT, FLY_BOOST_SPEED, FLY_SPEED, GRAVITY, JUMP_V, PH, PW, SPRINT, T, WALK, _setAttackT, _setDayCount, _setDayTime, _setDrownT, _setFallDist, _setFlying, _setFastFlight, _setHurtT, _setPlayerSprinting, _setRegenT, _setShieldBlocking, _setShieldBlockT, _setStarveT, _setStepAcc, _setSwimAcc, attackT, creative, dayCount, dayTime, dead, drownT, fallDist, fastFlight, flying, fovBase, hurtT, regenT, shieldBlockT, shieldBlocking, starveT, stepAcc, swimAcc } from './config';
 import { AIR, COBWEB, ICE, LAVA, OPAQUE, SOLID, WATER, POWDER_SNOW, isBed, isFarmland, isHayBlock, HAY_FALL_DAMAGE_FACTOR, EXT_SOLID, EXT_TOP_HEIGHTS, SOUL_SAND, soulSandSpeedFactor, isScaffolding, isLadder, LADDER_CLIMB_SPEED, isStalagmiteTip, dripstoneFallDamage } from './blocks'; // R78 灵魂沙减速（追加既有已导出符号，零新 import 链） // R79 干草块摔伤 // R85 脚手架 // 第15波梯子/石笋
 import { freezeWaterAt } from './frosted_ice'; // R92：冰霜行者生成真霜冰
-import { SCAFFOLD_CLIMB_SPEED, SCAFFOLD_SLIDE_SPEED } from './agri_rules'; // R85 脚手架攀爬/缓降
+import { SCAFFOLD_CLIMB_SPEED, SCAFFOLD_SLIDE_SPEED } from './rules/agri_rules'; // R85 脚手架攀爬/缓降
 import { addEffect, effectAmp, effectRemaining, jumpBoostMultiplier, maxHealth, slownessFactor, webSpeedFactor } from './effects';
 import { updateStats } from './stats';
 import { SPAWN } from './worldgen';
@@ -24,8 +24,8 @@ import { damage } from './survival';
 import { markSaveDirty } from './savedata';
 import { trampleFarmland } from './crops';
 import { rideSeatOffset } from './mobrules'; // R86：坐骑鞍座高度（马/骆驼/羊驼）
-import { BUBBLE_CACHE_SECONDS, BUBBLE_DOWN_SPEED, BUBBLE_UP_SPEED, bubbleColumnAt, type BubbleDirection } from './bubble_rules'; // 第17波：气泡柱
-import { EXHAUSTION_PER_FOOD, jumpExhaustion, movementExhaustion, REGEN_EXHAUSTION_PER_HP } from './exhaustion_rules'; // 第17波：疲劳值完整模型
+import { BUBBLE_CACHE_SECONDS, BUBBLE_DOWN_SPEED, BUBBLE_UP_SPEED, bubbleColumnAt, type BubbleDirection } from './rules/bubble_rules'; // 第17波：气泡柱
+import { EXHAUSTION_PER_FOOD, jumpExhaustion, movementExhaustion, REGEN_EXHAUSTION_PER_HP } from './rules/exhaustion_rules'; // 第17波：疲劳值完整模型
 
 export { SPAWN };
 

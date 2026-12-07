@@ -25,7 +25,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { BANNER_HTML_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
+import { relativeStubName, BANNER_HTML_BODY_PERF_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -114,8 +114,8 @@ const stubPlugin = {
   name: 'r86-wave8-entity-stubs',
   resolveId(source: string, importer: string | undefined) {
     if (!importer) return null;
-    const m = /^(?:\.\.?\/)+(?:src\/)?([a-z_]+)$/.exec(source);
-    return m && ENT_STUB_SOURCE[m[1]] !== undefined ? 'stub:' + m[1] : null;
+    const name = relativeStubName(source);
+    return name && ENT_STUB_SOURCE[name] !== undefined ? 'stub:' + name : null;
   },
   load(id: string) { return id.startsWith('stub:') ? ENT_STUB_SOURCE[id.slice(5)] : null; },
 };
@@ -126,7 +126,7 @@ import {
   mobs, spawnMobAt, applyRideTame, equipHorseArmor, equipLlamaCarpet, damageMob,
   mountMob, dismountMob, getRiding, killMob, updateMobs,
 } from '../../src/entities';
-import { serializeMobs, restoreMobs } from '../../src/mob_save';
+import { serializeMobs, restoreMobs } from '../../src/storage/mob_save';
 export { B, mobs, spawnMobAt, applyRideTame, equipHorseArmor, equipLlamaCarpet, damageMob,
   mountMob, dismountMob, getRiding, killMob, updateMobs, serializeMobs, restoreMobs };
 `);
@@ -427,7 +427,7 @@ const src = (f: string) => readFileSync(path.join(root, 'src', f), 'utf8');
   const ent = src('entities.ts') + src('entities_spawn.ts') + src('entities_social.ts'); // R41：entities 已拆三模块，源码级接线按整体面判定
   const inter = src('interaction.ts');
   const models = src('mob_models.ts');
-  const save = src('mob_save.ts');
+  const save = src('storage/mob_save.ts');
   const creative = src('creative.ts');
   check(ent.includes('R86_SPAWN_RULES') && ent.includes('applyRideTame') && ent.includes('equipHorseArmor')
     && ent.includes('horseJumpVelocity') && ent.includes('CAMEL_DASH'), 'entities：生成表/驯化/马铠/骑乘属性接线');

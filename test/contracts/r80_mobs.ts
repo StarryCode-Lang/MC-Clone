@@ -389,7 +389,7 @@ const creativeSrc = src('creative.ts');
 check(creativeSrc.includes('IT_NAME_TAG, IT_CRIMSON_FUNGUS, IT_WARPED_FUNGUS, ...SPAWN_EGGS.map')
   && creativeSrc.includes("id: 'eggs', label: 'catEggs'"), '创造库：R80 物品入总表 + 刷怪蛋独立分类页');
 check(creativeSrc.includes("it.kind === 'spawnEgg'") && creativeSrc.includes('it.col2'), 'itemTone 刷怪蛋分支（蛋体 col / 斑点 col2）');
-const iconSrc = src('creative_icon_data.ts');
+const iconSrc = src('ui/creative_icon_data.ts');
 check(iconSrc.includes('ITEM_MAPS.spawnEgg') && iconSrc.includes('ITEM_MAPS.nameTag')
   && iconSrc.includes('ITEM_MAPS.fungusCrimson') && iconSrc.includes('fungusWarped: { X'), '像素图标：蛋形/吊牌/菌类（双色斑）');
 const configSrc = src('config.ts');
@@ -416,7 +416,7 @@ check(entSrc.includes("m.type === 'squid' || m.type === 'glow_squid'"), 'entitie
 check(entSrc.includes("spawnMobAt(x, z, 'bat')") && entSrc.includes("spawnMobAt(x, z, 'mooshroom')") && entSrc.includes("spawnMobAt(x, z, 'glow_squid')") && entSrc.includes("spawnMobAt(x, z, 'dolphin')"),
   'entities：蝙蝠/哞菇/发光鱿鱼/海豚声明式生成块（带 spawnCount 上限）');
 check(entSrc.includes("'polar_bear', undefined, true)") && !entSrc.includes("spawnMobAt(x, z, 'polarbear')"), 'entities：北极熊生成统一 polar_bear 键 + 护崽幼崽');
-const saveSrc = src('mob_save.ts');
+const saveSrc = src('storage/mob_save.ts');
 check(saveSrc.includes("e.type === 'polarbear' ? 'polar_bear'"), 'mob_save：旧档 polarbear → polar_bear 迁移');
 const cmdSrc = src('commands.ts');
 check(cmdSrc.includes("'polar_bear'") && cmdSrc.includes("'bat', 'mooshroom', 'glow_squid', 'dolphin'"), 'commands：/summon 口径统一 + 新生物可召唤');

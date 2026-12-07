@@ -32,8 +32,8 @@ import assert from 'node:assert/strict';
  * bundleContract 的 extraFiles 落同一临时目录，相对深度与原手写入口一致。 */
 const HOOK_FILES: Record<string, string> = {
   'r39_families_world_hook.ts': `
-import * as W from '../../src/wonder_r39_fam_world';
-import * as F from '../../src/wonder_r39_families';
+import * as W from '../../src/content/wonder_r39_fam_world';
+import * as F from '../../src/content/wonder_r39_families';
 const before = { b: F.FAMILY_BLOCKS.length, j: F.FAMILY_TILE_JOBS.length, r: F.FAMILY_RECIPES.length, s: F.FAMILY_SOLID_IDS.length };
 F.FAMILY_BLOCKS.push(...W.WORLD_FAMILY_BLOCKS);
 F.FAMILY_TILE_JOBS.push(...W.WORLD_TILE_JOBS);
@@ -45,8 +45,8 @@ F.FAMILY_SOLID_IDS.push(...W.WORLD_FAMILY_SOLID);
 };
 `,
   'r39_families_items_hook.ts': `
-import * as I from '../../src/wonder_r39_fam_items';
-import * as F from '../../src/wonder_r39_families';
+import * as I from '../../src/content/wonder_r39_fam_items';
+import * as F from '../../src/content/wonder_r39_families';
 const before = { i: F.FAMILY_ITEMS.length, r: F.FAMILY_RECIPES.length };
 F.FAMILY_ITEMS.push(...I.DYE_FAMILY_ITEMS, ...I.MISC_FAMILY_ITEMS);
 F.FAMILY_RECIPES.push(...I.ITEMS_FAMILY_RECIPES);
@@ -62,14 +62,14 @@ const M = await bundleContract('r39_families', {
 import './r39_families_world_hook';
 import './r39_families_items_hook';
 import * as B from '../../src/blocks';
-import * as T from '../../src/wonder_r39_fam_terracotta';
-import * as G from '../../src/wonder_r39_fam_glass_carpet';
-import * as ST from '../../src/wonder_r39_fam_stone';
-import * as W from '../../src/wonder_r39_fam_world';
-import * as I from '../../src/wonder_r39_fam_items';
-import * as Q from '../../src/wonder_r39_fam_quartz';
-import * as C from '../../src/wonder_r39_fam_creatures';
-import * as F from '../../src/wonder_r39_families';
+import * as T from '../../src/content/wonder_r39_fam_terracotta';
+import * as G from '../../src/content/wonder_r39_fam_glass_carpet';
+import * as ST from '../../src/content/wonder_r39_fam_stone';
+import * as W from '../../src/content/wonder_r39_fam_world';
+import * as I from '../../src/content/wonder_r39_fam_items';
+import * as Q from '../../src/content/wonder_r39_fam_quartz';
+import * as C from '../../src/content/wonder_r39_fam_creatures';
+import * as F from '../../src/content/wonder_r39_families';
 import { ENCHANTS } from '../../src/enchants';
 import { ACHIEVEMENTS } from '../../src/achievements';
 // 石族补挂接（原 r39c 契约语义：blocks.ts:1105 同款）

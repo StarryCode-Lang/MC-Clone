@@ -1,5 +1,6 @@
 import type { ItemStack } from './types';
 import { maxStackFor, durabilityFor } from './blocks';
+import { cloneItem } from './item_stack';
 
 export function stackTotal(slots: ReadonlyArray<ItemStack | null>): number {
   return slots.reduce((sum, stack) => sum + (stack?.count ?? 0), 0);
@@ -30,9 +31,7 @@ export function transferStack(source: Array<ItemStack | null>, sourceIndex: numb
     if (empty >= 0) {
       // 空槽整堆转移：保留附魔/改名/累积惩罚/弩装填等物品实例字段（浅克隆，与 craftStacksAtomic 同款）；
       // ench 数组单独切片，避免源槽与目标槽共享可变引用。
-      const clone: ItemStack = { ...stack, count: stack.count };
-      if (clone.ench) clone.ench = clone.ench.slice();
-      target[empty] = clone;
+      target[empty] = cloneItem(stack);
       stack.count = 0;
     }
   }

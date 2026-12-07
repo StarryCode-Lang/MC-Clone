@@ -39,7 +39,7 @@
  * 以桩替换；blocks/blocktables/mining/crafting/redstone_ext/extworldgen/worldgen/config/mobrules
  * 全走真实代码。
  */
-import { bundleContract, makeChecker, BANNER_DOC, SHARED_STUBS } from '../contracts_harness.ts';
+import { relativeStubName, bundleContract, makeChecker, BANNER_DOC, SHARED_STUBS } from '../contracts_harness.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -100,8 +100,8 @@ const stubPlugin = {
     // redstone_ext / crops / fluid 发起的重依赖导入 → 桩（r81 同款按 importer 分派；
     // interaction 的 import 链过重不入 bundle——放置侧接线以源码级断言覆盖）
     if (/(redstone_ext|crops|fluid|dripleaf)\.ts$/.test(norm)) {
-      const m = /^\.\/([a-z_]+)$/.exec(source);
-      if (m && STUB_SOURCE[m[1]] !== undefined) return 'stub:' + m[1];
+      const module = relativeStubName(source);
+      if (module && STUB_SOURCE[module] !== undefined) return 'stub:' + module;
       return null;
     }
     // crafting 发起的 UI 依赖导入 → 桩（crops2 同款）

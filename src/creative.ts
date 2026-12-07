@@ -136,7 +136,7 @@ import { _setMouseL, _setMouseR, lockPointer, locked, overlayEl, releaseGameInpu
 import { sndClick } from './audio';
 import { closePanelAndResume, closePanelsInGroup, markPanelOpen, registerPanel } from './ui/panels';
 import type { ItemDefinition } from './blocks';
-import { ITEM_MAPS, ITEM_TONES } from './creative_icon_data';
+import { ITEM_MAPS, ITEM_TONES } from './ui/creative_icon_data';
 import { achvOpenInventory } from './achievements';
 // 第16波：细雪 / 可疑沙砾 / 火焰 + 刷子 / 重锤 / 探险家地图 / 重核 / 陶片
 import {

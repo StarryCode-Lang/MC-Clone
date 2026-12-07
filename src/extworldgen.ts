@@ -42,7 +42,7 @@ import { heightAt, netherBiomeAt, dungeonCenter, mineshaftCenter, strongholdCent
   cherryZone, overworldBiomeAt, trialChamberCenter } from './worldgen';
 import { registerSpawner } from './spawner_registry';
 import { registerBuddingAmethyst } from './geology_registry';
-import { stampBuriedTreasure } from './wonder_r33_buried';
+import { stampBuriedTreasure } from './wonders/wonder_r33_buried';
 import { hash2 } from './noise';
 import type { Chunk } from './chunktypes';
 
@@ -706,7 +706,7 @@ function putLeafOf(c: Chunk, x: number, y: number, z: number, leaf: number): voi
   const index = (x & 15) + (z & 15) * 16 + y * 256;
   if (!c.ext?.has(index)) putWorldBlock(c, x, y, z, leaf);
 }
-/** 探针统计（tools/gen_cost_probe.mjs）：stampBiomeDecor 的累计耗时与调用数。
+/** 探针统计（tools/perf/gen_cost_probe.mjs）：stampBiomeDecor 的累计耗时与调用数。
  *  仅计时，不参与生成决策 —— 生成输出与此前逐块一致。 */
 export const extProbeState = { biomeDecorMs: 0, biomeDecorChunks: 0 };
 function stampBiomeDecor(c: Chunk): void {

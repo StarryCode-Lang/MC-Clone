@@ -1,10 +1,10 @@
-import { FAMILY_SOLID_IDS } from './wonder_r39_families.ts'; // 带 .ts：table_drift 的 Node 直连（strip-types）要求可解析扩展名
+import { FAMILY_SOLID_IDS } from './content/wonder_r39_families.ts'; // 带 .ts：table_drift 的 Node 直连（strip-types）要求可解析扩展名
 
 /* 方块注册表 —— 单一权威数据源（wasm 内核表 / 光照表 / 块 ID）
- * 设计约束：纯 TS、零依赖、零 DOM —— Node 24 类型剥离可直接 import（tools/table_drift_check.mjs）。
+ * 设计约束：纯 TS、零依赖、零 DOM —— Node 24 类型剥离可直接 import（tools/checks/table_drift_check.mjs）。
  *
  * 与 src/blocks.ts 的关系：blocks.ts 直接重导出这里的方块 ID，运行时名称、贴图、掉落和交互语义
- * 仍由 blocks.ts 维护；OPAQUE/EMISSION 的语义由 tools/table_drift_check.mjs 与本表逐项校验。
+ * 仍由 blocks.ts 维护；OPAQUE/EMISSION 的语义由 tools/checks/table_drift_check.mjs 与本表逐项校验。
  */
 
 /* ---- 块 ID（权威定义；blocks.ts 的 export const 与此一一对应） ---- */
@@ -2230,7 +2230,7 @@ export function buildFlags(): Uint32Array {
 }
 export const FLAGS: Uint32Array = buildFlags();
 
-/* ---- 内核辅助表（lb / le / em / lc）—— 与 tools/delta_test.mjs 装配逻辑一致 ----
+/* ---- 内核辅助表（lb / le / em / lc）—— 与 tools/checks/delta_test.mjs 装配逻辑一致 ----
  * 第0波：位宽 256 → KERNEL_ID_COUNT（u16 方块 ID 全域索引；ext 整格块的 OPAQUE/光照语义原生生效）。 */
 export const LB = new Uint8Array(KERNEL_ID_COUNT); LIGHT_BLOCK_IDS.forEach(t => (LB[t] = 1));
 export const LE = new Uint8Array(KERNEL_ID_COUNT); for (const t of LEAVES_FAMILY) LE[t] = 1; LE[WATER] = 2;

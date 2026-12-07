@@ -31,7 +31,7 @@ const A = await bundle('wave12_end_deep', `
 import * as B from '../../src/blocks';
 import * as BT from '../../src/blocktables';
 import * as WG from '../../src/worldgen';
-import * as R from '../../src/end_rules';
+import * as R from '../../src/rules/end_rules';
 export { B, BT, WG, R };
 import { IT_POPPED_CHORUS_FRUIT } from '../../src/blocks';
 export { IT_POPPED_CHORUS_FRUIT };

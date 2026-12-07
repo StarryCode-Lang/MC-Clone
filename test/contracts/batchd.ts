@@ -141,7 +141,7 @@ const find = (out: number) => R.filter((r: { out: number }) => r.out === out);
   }
 }
 {
-  const { encodeChunk, decodeChunk, CHUNK_CELLS } = await import(pathToFileURL(path.join(root, 'src', 'chunkcodec.ts')).href); // 第0波：u16 编解码（CHUNK_CELLS = 格数）
+  const { encodeChunk, decodeChunk, CHUNK_CELLS } = await import(pathToFileURL(path.join(root, 'src', 'storage/chunkcodec.ts')).href); // 第0波：u16 编解码（CHUNK_CELLS = 格数）
   const mk = (seed: number) => {
     const a = new Uint16Array(CHUNK_CELLS);
     for (let y = 0; y < 100; y++) for (let i = 0; i < 256; i += 7) a[y * 256 + (i + seed) % 256] = 1 + ((i + seed) % 3);

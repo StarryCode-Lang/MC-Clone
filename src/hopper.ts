@@ -19,12 +19,13 @@ import * as BLOCKS from './blocks'; // D-2.11：maxStackFor 经命名空间取�
 import { serializeHoppers, deserializeHoppers, markSaveDirty, type HopperLike } from './savedata';
 import { getBlock, setBlock } from './world';
 import { registerBlockDestroyHook } from './block_destroy_hooks';
-import { COMPOST_LEVELS, compostChanceOf, compostUse } from './agri_rules';
+import { COMPOST_LEVELS, compostChanceOf, compostUse } from './rules/agri_rules';
 import { chestContents, getChest } from './chest';
 import { furnaceState, isFuel, isSmeltable } from './furnace';
 import { dispenserState } from './dispenser';
 import { consumeDropsInCell, spawnDrop } from './fx';
 import type { ItemStack } from './types';
+import { cloneItem, sameItem } from './item_stack';
 
 export interface HopperState extends HopperLike { cool: number; locked: boolean }
 export const hopperState = new Map<string, HopperState>();
@@ -46,26 +47,6 @@ function maxStackOf(type: number): number {
   const key = 'maxStackFor';
   const fn = ns[key];
   return typeof fn === 'function' ? (fn as (t: number) => number)(type) : 64;
-}
-
-/** 同一物品实例判定（类型 / 改名 / 染色 / 附魔都相同才可并堆）——与 enchants.sameItem 同口径；
- *  这里就地实现：漏斗契约桩环境不提供 enchants 模块（引入会连带真实 blocks 依赖，桩缺导出）。 */
-function sameItem(a: Item | null, b: Item | null): boolean {
-  if (!a || !b) return a === b;
-  if (a.type !== b.type) return false;
-  if ((a.name ?? '') !== (b.name ?? '')) return false;
-  if ((a.tint ?? -1) !== (b.tint ?? -1)) return false;
-  const ea = a.ench ?? [], eb = b.ench ?? [];
-  if (ea.length !== eb.length) return false;
-  for (let i = 0; i < ea.length; i++) if (ea[i] !== eb[i]) return false;
-  return true;
-}
-
-/** 克隆一件物品实例（附魔数组单独切片，避免源槽与目标槽共享可变引用）。 */
-function cloneItem(s: Item): Item {
-  const out: Item = { ...s };
-  if (out.ench) out.ench = out.ench.slice();
-  return out;
 }
 
 /** 放置登记：顶面放置 = 朝下；侧面放置 = 视线水平主轴（官方潜行放置语义近似）。 */

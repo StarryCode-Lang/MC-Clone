@@ -16,7 +16,7 @@ import { bundleContract, makeChecker, BANNER_BODY_DOC } from '../contracts_harne
 const M = await bundleContract('r41_piston_anim', {
   entrySource: `
 export * from '../../src/piston_anim';
-export { pistonEntityEffect, SLIME_LAUNCH_SPEED, STICKY_PUSH_LIMIT } from '../../src/sticky_rules';
+export { pistonEntityEffect, SLIME_LAUNCH_SPEED, STICKY_PUSH_LIMIT } from '../../src/rules/sticky_rules';
 export { SLIME_BLOCK, HONEY_BLOCK } from '../../src/blocks';
 export { PISTON_DIRS } from '../../src/blocktables';
 `,

@@ -9,13 +9,13 @@ import * as P from '../src/pathfind';
 import * as A from '../src/armor';
 import * as X from '../src/experience';
 import * as E from '../src/enchants';
-import * as BR from '../src/brew_rules';
+import * as BR from '../src/rules/brew_rules';
 import * as SD from '../src/savedata';
 import * as ACH from '../src/achievements';
 import * as ST from '../src/stats';
-import * as EFX from '../src/effect_rules';
+import * as EFX from '../src/rules/effect_rules';
 import * as FISH from '../src/fishing';
-import * as PR from '../src/painting_rules';
+import * as PR from '../src/rules/painting_rules';
 
 let checks = 0;
 function check(ok: boolean, message: string) { checks++; assert.ok(ok, message); }

@@ -140,20 +140,6 @@ export function setArmorVisual(slot: number, color: number | null) {
 let deathT = 0;
 let wasDead = false;
 
-/** 取证诊断钩子（只读，不参与业务）：读取玩家死亡姿态当前值。 */
-export function steveDeathPose() {
-  return {
-    deathT: +deathT.toFixed(3),
-    dk: +Math.min(1, deathT / 0.8).toFixed(3),
-    rotZ: +steveGroup.rotation.z.toFixed(3),
-    posY: +steveGroup.position.y.toFixed(3),
-    baseY: +player.pos.y.toFixed(3),
-    sink: +(player.pos.y - steveGroup.position.y).toFixed(3),
-    opacity: steveMats.length ? +steveMats[0].mat.opacity.toFixed(3) : 1,
-    visible: steveGroup.visible,
-  };
-}
-
 export function updateSteve(dt: number, held: HeldModels, renderPosition: THREE.Vector3) {
   const hb = Math.max(0.35, Math.min(1, curBright * 1.15));
   const heldItemModel = held.heldItemModel as THREE.Mesh | null;

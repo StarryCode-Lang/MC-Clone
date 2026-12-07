@@ -7,7 +7,7 @@ import {
   AIR, IT_TRIPWIRE_HOOK, isTripwire, isTripwireHook, tripwireHookDir, tripwireHookId, tripwireHookOn, tripwireActive,
 } from './blocks';
 import { rsKey, rsUnkey } from './redstone_rules';
-import { tripwireLinkScan, tripwireTargetId } from './tripwire_rules';
+import { tripwireLinkScan, tripwireTargetId } from './rules/tripwire_rules';
 import { getBlock, setBlock } from './world';
 import { player } from './player';
 import { mobs } from './entities';

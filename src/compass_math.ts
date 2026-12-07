@@ -1,6 +1,6 @@
 /* 罗盘角度数学 —— 纯函数、零依赖（无 DOM / 无 three / 无运行时模块）。
  *
- * 背景（缺陷 6.5）：此前 test/compass_check.mjs 把这套公式**重实现**了一份（全文无 import），
+ * 背景（缺陷 6.5）：此前 test/checks/compass_check.mjs 把这套公式**重实现**了一份（全文无 import），
  * 却仍被 verify.mjs 计入「有效 PASS」→ 生产公式改了、测试照旧绿，校验形同虚设。
  * 修法：把公式抽到本模块，生产（src/map.ts 的 drawHUDCompass）与测试引用同一份实现。
  *

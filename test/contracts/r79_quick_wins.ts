@@ -501,7 +501,7 @@ for (const sym of ['TRAPPED_CHEST_BASE', 'LIGHT_WEIGHTED_PLATE', 'HEAVY_WEIGHTED
 }
 check(creativeSrc.includes('IT_BOWL, // R79：碗'), 'food 分类页收录碗');
 check(creativeSrc.includes('TRAPPED_CHEST_BASE, LIGHT_WEIGHTED_PLATE, HEAVY_WEIGHTED_PLATE, // R79'), 'deco 分类页收录陷阱箱/测重板');
-const iconSrc = src('creative_icon_data.ts');
+const iconSrc = src('ui/creative_icon_data.ts');
 check(iconSrc.includes('ITEM_MAPS.bowl') && iconSrc.includes("bowl: { X: '#9a6b39'"), '碗像素图标（ITEM_MAPS.bowl + 调色）');
 const interSrc = src('interaction.ts');
 check(interSrc.includes('aquaAffinityLevel() <= 0'), '水下速掘接线：头盔附魔时水下不乘 ×5 惩罚');

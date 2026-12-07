@@ -28,8 +28,8 @@ import { markSaveDirty } from './savedata';
 import { T } from './config';
 import { closePanelAndResume, closePanelsInGroup, markPanelOpen, registerPanel } from './ui/panels';
 import { iconFor, showToast } from './creative';
-import { bindStackPainters, drawItemStack } from './gui_draw';
-import { createStationIo } from './gui_station';
+import { bindStackPainters, drawItemStack } from './ui/gui_draw';
+import { createStationIo } from './ui/gui_station';
 import type { ItemStack } from './types';
 
 const panel = document.getElementById('smithingPanel') as HTMLElement;

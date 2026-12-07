@@ -30,7 +30,7 @@ export {
 export { EXT_SOLID } from '../../src/blocktables';
 export { ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
 export { END_WORLD, H } from '../../src/config';
-export { dragonRegen, DRAGON_REGEN_RATE, DRAGON_REGEN_DIST } from '../../src/wonder_r32_dragon';
+export { dragonRegen, DRAGON_REGEN_RATE, DRAGON_REGEN_DIST } from '../../src/wonders/wonder_r32_dragon';
 export { armorSlotOf } from '../../src/armor';
 `,
   banner: BANNER_END_BODY_DOC,

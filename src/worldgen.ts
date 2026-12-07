@@ -10,19 +10,18 @@ import {
   DEEPSLATE_BRICKS, POLISHED_DEEPSLATE, TUFF, COPPER_GRATE_BASE, copperBulbId, GRAVEL, WOOL_WHITE,
   CUT_COPPER_BASE, CRAFTING_TABLE,
 } from './blocks';
-import { stampGizaCrypt, stampBabelChambers } from './wonder_r27_a';
-import { CIV_STRUCTURES, civAirspaceAt } from './wonder_civ'; // R96 多文明宇宙巨构
-export { aurelianCenter, voidchoirCenter, myceliaCenter, prismCenter, titanCenter, jovianCenter, seraphCenter, cloudreefCenter } from './wonder_civ';
-import { stampColosseumHypogeum, stampCathedralCrypt, stampPantheonSanctum } from './wonder_r27_b';
-import { mansionCenter, stampMansion } from './wonder_r31_mansion';
-import { altarCenter, stampAltar } from './wonder_r32_altar';
+import { stampGizaCrypt, stampBabelChambers, stampColosseumHypogeum, stampCathedralCrypt, stampPantheonSanctum } from './wonders/interiors';
+import { CIV_STRUCTURES, civAirspaceAt } from './wonders/wonder_civ'; // R96 多文明宇宙巨构
+export { aurelianCenter, voidchoirCenter, myceliaCenter, prismCenter, titanCenter, jovianCenter, seraphCenter, cloudreefCenter } from './wonders/wonder_civ';
+import { mansionCenter, stampMansion } from './wonders/wonder_r31_mansion';
+import { altarCenter, stampAltar } from './wonders/wonder_r32_altar';
 import { GEN_IDS, woodId } from './blocktables';
 import { fbm, hash2, mulberry32, vnoise } from './noise';
 import { getW } from './wasm/registry';
 import type { TopSummary, WorldContext } from './types';
-import { GLAZED_BASE } from './wonder_r39_fam_terracotta';
-import type { StyleCtx } from './wonder_style';
-import { STYLES, lampBand, bannerRun, cornice, pinnacles, windowCol, buttress, colonnade, floatShards, corniceRound, mosaicBandRound, spire, crystalSpikes } from './wonder_style';
+import { GLAZED_BASE } from './content/wonder_r39_fam_terracotta';
+import type { StyleCtx } from './wonders/wonder_style';
+import { STYLES, lampBand, bannerRun, cornice, pinnacles, windowCol, buttress, colonnade, floatShards, corniceRound, mosaicBandRound, spire, crystalSpikes } from './wonders/wonder_style';
 
 // The worker receives its world context after this module is evaluated. Keep
 // the generation helpers mutable so seed/structure decisions use the same
@@ -65,7 +64,7 @@ if (!GEN_IDS.includes(LAPIS_ORE)) GEN_IDS.push(LAPIS_ORE);
  * sweepStale 整体删除、不迁移。此处保留 _setFantasyWorld(true) 仅为复用「非自然系」标志位
  * 门控（奇观装饰/巨构 stamp 跳过等），不再承担缓存隔离职责；下界另走独立 seed 存储
  * （mc_seed_nether）。
- * 副作用面（cosmetic）：雾色/天顶色/微粒取奇观值、NEAR_R 7（奇观值）、世界切换按钮文案；
+ * 界面与画面：雾色、天顶色、微粒与世界切换按钮采用奇观配置；
  * wonderSpawnAnchor 已加 NETHER 守卫（下界出生不走奇观锚点）。 */
 if (NETHER_WORLD && !params.has('pool')) params.set('pool', '0');
 if (NETHER_WORLD && !FANTASY_WORLD) _setFantasyWorld(true);
@@ -2171,10 +2170,10 @@ function stampLapisVeins(data: Uint16Array, cx: number, cz: number): void {
 /* ==== 奇观布局段已拆至 worldgen_wonders.ts（R41；导出与行为不变） ====
  * 该模块含 giza/babel/gardens/obelisk/parthenon/…/inverted 的 Layout + Center + stamp*；
  * 依赖本模块 runtimeSeed 活绑定与 heightAt/makeSet（仅函数体内使用，无求值期依赖）。 */
-export * from './worldgen_wonders';
+export * from './wonders/worldgen_wonders';
 import {
   airshipCenter, aqueductCenter, babelCenter, bridgeCenter, cathedralCenter, colosseumCenter, elevatorCenter, factoryCenter, gardensCenter, gizaCenter, heliosCenter, invertedCenter, lighthouseCenter, megatowerCenter, obeliskCenter, orbitalCenter, pantheonCenter, parthenonCenter, skycastleCenter, stampAirship, stampAqueduct, stampBabel, stampBridge, stampCathedral, stampColosseum, stampElevator, stampFactory, stampGardens, stampGiza, stampGreatWall, stampHelios, stampInverted, stampLighthouse, stampMegaTower, stampObelisk, stampOrbital, stampPantheon, stampParthenon, stampSkyCastle, stampWindmills, wallCenter, windmillCenter,
-} from './worldgen_wonders';
+} from './wonders/worldgen_wonders';
 
 /* —— R48-D1273 下界落格（genChunkData 的 NETHER_WORLD 分支）——
  * u8 数据区承载：区块网格（wasm/JS 双路径）/ 光照 BFS / 碰撞 SOLID 表都只认 u8（0-255 号段已满），

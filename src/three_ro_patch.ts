@@ -32,7 +32,7 @@
  *   ?ropatch=0  完全不安装（= 基线行为）
  *   ?ropatch=1  只迁移监听器
  *   ?ropatch=2  监听器迁移 + 几何释放时摘除 RenderObject（默认）
- * 验证口径：tools/long_exploration_probe.mjs 的 20 分钟 GC 后堆曲线 + 堆快照差分
+ * 验证口径：tools/perf/long_exploration_probe.mjs 的 20 分钟 GC 后堆曲线 + 堆快照差分
  * （RenderObject / JSArrayBufferData / NodeUniformsGroup 计数）。
  *
  * ── 为什么用运行时补丁而不是改 node_modules ─────────────────────────────

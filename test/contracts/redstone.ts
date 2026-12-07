@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 const R = await bundleContract('redstone', {
   entrySource: `
 export * from '../../src/redstone_rules';
-export * from '../../src/tripwire_rules';
+export * from '../../src/rules/tripwire_rules';
 export * from '../../src/rail_rules';
 export { BLOCKS, REDSTONE_BLOCK, IT_REPEATER, IT_COMPARATOR, IT_REDSTONE } from '../../src/blocks';
 `,

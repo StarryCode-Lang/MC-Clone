@@ -10,8 +10,8 @@ import { biomeAt, overworldBiomeAt } from './worldgen';
 import { chunks, getBlock, setBlock } from './world';
 import { weather } from './weather';
 import { SPAWN, addExhaustion, blockTopHeight, isSolid, keys, player, playerTransientSnapshot, resetPlayerTransient, respawnPos } from './player';
-import { contactCause, contactDamage, contactHazard, CONTACT_INTERVAL, SUFFOCATION_DAMAGE } from './hazard_rules'; // 第17波：接触/窒息伤害
-import { DAMAGE_EXHAUSTION } from './exhaustion_rules'; // 第17波：受伤疲劳值
+import { contactCause, contactDamage, contactHazard, CONTACT_INTERVAL, SUFFOCATION_DAMAGE } from './rules/hazard_rules'; // 第17波：接触/窒息伤害
+import { DAMAGE_EXHAUSTION } from './rules/exhaustion_rules'; // 第17波：受伤疲劳值
 import { gameRules } from './config';
 import { getLightRaw } from './lighting'; // D122 F3 光照显示（lighting 不依赖 survival，无环）
 import { makePixIcon, showToast } from './creative';
@@ -354,4 +354,4 @@ export function difficultySurvivalTick(dt: number) {
 ============================================================ */
 
 // —— 解耦 re-export：既有导入路径（'./survival'）保持不变 ——
-export { updateStatusUI, updateDebug, debugEl, waterOverlayEl } from './survival_hud';
+export { updateStatusUI, updateDebug, debugEl, waterOverlayEl } from './ui/survival_hud';

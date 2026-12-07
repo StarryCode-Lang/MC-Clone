@@ -3,13 +3,13 @@ import { igniteTnt } from './tnt';
 import { bumpStat } from './stats';
 import { IT_GAPPLE, IT_COOKIE } from './blocks'; // 第18波：僵尸村民治愈 / 鹦鹉曲奇致死（官方 Cookie）
 import { achvBeaconator, achvDrinkPotion, achvEnchApple, achvExplorerMap, achvFisherman, achvHoney, achvMilkDrunk, achvOverkill, achvTnt } from './achievements';
-import { sweepingDamageRatio, riptideLaunch } from './wonder_r36_ench3';
+import { sweepingDamageRatio, riptideLaunch } from './wonders/wonder_r36_ench3';
 import { ENCH_SWEEPING, ENCH_RIPTIDE, isMeleeCrit, MELEE_CRIT_MULTIPLIER, spearChargeMultiplier } from './enchants';
-import { wonderCompassTarget } from './wonder_r28_compass';
-import { altarCenter, altarBeaconPos } from './wonder_r32_altar';
+import { wonderCompassTarget } from './wonders/wonder_r28_compass';
+import { altarCenter, altarBeaconPos } from './wonders/wonder_r32_altar';
 import { BEACON_BLOCK, CONDUIT } from './blocks';
-import { beaconBuffAt } from './wonder_r35_beacon';
-import { openBeaconUI } from './beacon_ui';
+import { beaconBuffAt } from './wonders/wonder_r35_beacon';
+import { openBeaconUI } from './ui/beacon_ui';
 import { tryUseLlama } from './llama_inventory';
 import { tryOpenVault } from './trial_chamber';
 import { IT_TRIAL_KEY, isVaultBlock } from './blocks';
@@ -22,7 +22,7 @@ import {
   GLOW_VINE_BERRIES, BAMBOO, BAMBOO_SHOOT,
   MUSHROOM_RED, MUSHROOM_BROWN, IT_MUSHROOM_RED, IT_MUSHROOM_BROWN, STATION_COMPOSTER,
 } from './blocks';
-import { compostUse, composterExtract, compostChanceOf, CAKE_SLICE_FOOD_VALUE, CAKE_SLICE_SAT_VALUE } from './agri_rules';
+import { compostUse, composterExtract, compostChanceOf, CAKE_SLICE_FOOD_VALUE, CAKE_SLICE_SAT_VALUE } from './rules/agri_rules';
 // 第13波 红石基础件：活板门/栅栏门手开、钟鸣响、红石火把墙面放置
 import {
   isTrapdoor, trapdoorHandOpenable, trapdoorHandToggle, trapdoorClosedId, isFenceGate, fenceGateToggle,
@@ -117,7 +117,7 @@ import {
 } from './blocks';
 import { lecternPutBook, lecternTakeBook, lecternNextPage, lecternRemoved } from './lectern';
 import { registerCrafter, insertIntoCrafter, takeCrafterContents, dropCrafterContents, deleteCrafterRecord } from './crafter';
-import { closeCrafterAt, openCrafter } from './crafter_ui';
+import { closeCrafterAt, openCrafter } from './ui/crafter_ui';
 import { IT_BOOK } from './blocks'; // 第14波：讲台放书/取书
 import { getBlock, setBlock } from './world';
 // （区块卸载注销钩子本文件不再使用：潮涌核心登记表按 loaded 过滤语义保留）
@@ -148,8 +148,8 @@ import { END_CRYSTAL, END_PORTAL_FRAME, isEnderChest } from './blocks'; // 第12
 import { CAMPFIRE, isCampfire } from './blocks';
 import { igniteAt } from './fire_registry';
 import { campfireAddFood, campfireExtinguish, campfireLight, dropCampfireContents, registerCampfire } from './campfire';
-import { campfireCookedOf } from './campfire_rules';
-import { ATTACK_EXHAUSTION, MINE_EXHAUSTION } from './exhaustion_rules';
+import { campfireCookedOf } from './rules/campfire_rules';
+import { ATTACK_EXHAUSTION, MINE_EXHAUSTION } from './rules/exhaustion_rules';
 import { explodeAt } from './explosion';
 import type { Mob } from './entities';
 import { applyCollarColor, collarHexOf } from './mob_models';
@@ -170,7 +170,7 @@ import { locateStructure } from './worldgen';
 import { weather } from './weather';
 import { ENCH_BANE, ENCH_CHANNELING, ENCH_EFFICIENCY, ENCH_FIRE_ASPECT, ENCH_FLAME, ENCH_FORTUNE, ENCH_IMPALING, ENCH_INFINITY, ENCH_KNOCKBACK, ENCH_LOYALTY, ENCH_LUCK_OF_SEA, ENCH_LURE, ENCH_MULTISHOT, ENCH_PIERCING, ENCH_POWER, ENCH_PUNCH, ENCH_QUICK_CHARGE, ENCH_SILK_TOUCH, ENCH_SHARPNESS, ENCH_SMITE, ENCH_UNBREAKING, crossbowArrowDamage, crossbowChargeTime, enchLevelOf, enchListLevel, efficiencyMultiplier, fireAspectSeconds, FLAME_SECONDS, knockbackBonus, MULTISHOT_ARROWS, MULTISHOT_SPREAD_DEG, powerMultiplier, punchBonus, sharpnessBonus, unbreakingSave } from './enchants';
 // 第16波：重锤重击 / 破甲 / 风爆 + 考古刷子
-import { MACE_SMASH_MIN_FALL, maceSmashBonus, maceEnchantsOf, windBurstRadius, windBurstLaunch } from './mace_rules';
+import { MACE_SMASH_MIN_FALL, maceSmashBonus, maceEnchantsOf, windBurstRadius, windBurstLaunch } from './rules/mace_rules';
 import { brushOnce } from './archaeology';
 import { playNoise, playTone, sndBreak, sndCrit, sndDig, sndHurt, sndMobAt, sndPaintingPlace, sndPlace } from './audio';
 import { fishingItem, fishingTier, fishingWaitSeconds, isFishingRain } from './fishing'; // 第17波：雨中钓鱼加成

@@ -19,16 +19,16 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
-      - run: node tools/table_drift_check.mjs
-      - run: node tools/cache_codec_test.mjs
-      - run: node tools/save_roundtrip_test.mjs
-      - run: node tools/save_transaction_test.mjs
-      - run: node tools/stack_ops_test.mjs
-      - run: node tools/worldgen_wasm_parity_test.mjs
-      - run: node tools/render_recovery_test.mjs
-      - run: node tools/delta_test.mjs --full
+      - run: node tools/checks/table_drift_check.mjs
+      - run: node tools/checks/cache_codec_test.mjs
+      - run: node tools/checks/save_roundtrip_test.mjs
+      - run: node tools/checks/save_transaction_test.mjs
+      - run: node tools/checks/stack_ops_test.mjs
+      - run: node tools/checks/worldgen_wasm_parity_test.mjs
+      - run: node tools/checks/render_recovery_test.mjs
+      - run: node tools/checks/delta_test.mjs --full
       - run: mkdir -p node_modules/.tmp
-      - run: node tools/structure_parity_check.mjs node_modules/.tmp/parity-ci.json --baseline tools/parity_baseline.json
+      - run: node tools/checks/structure_parity_check.mjs node_modules/.tmp/parity-ci.json --baseline tools/checks/parity_baseline.json
       # 纯 Node 契约以 test/contracts_manifest.mjs 为准。
       - run: npm run test:contracts
 
@@ -47,6 +47,6 @@ jobs:
       - run: npm ci
       - run: node tools/build_wasm.mjs
       # 差分与世界生成测试验证重建产物的行为，兼容平台链接差异。
-      - run: node tools/delta_test.mjs --full
-      - run: node tools/worldgen_wasm_parity_test.mjs
+      - run: node tools/checks/delta_test.mjs --full
+      - run: node tools/checks/worldgen_wasm_parity_test.mjs
       - run: npm run typecheck

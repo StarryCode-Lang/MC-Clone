@@ -4,8 +4,8 @@
  */
 import * as THREE from 'three/webgpu';
 import type { Node } from 'three/webgpu';
-import { dot, float, hash, max, mix, normalize, positionLocal, pow, screenUV, uniform, vec3 } from 'three/tsl';
-import { FANTASY_WORLD, SEED, applySettings, effRes, effectivePixelRatio, fovBase, horizonDistanceChunks, params, settings, _registerRenderer } from './config';
+import { cameraPosition, dot, float, fog, hash, max, mix, normalize, positionLocal, positionWorld, pow, renderGroup, screenUV, smoothstep, uniform, vec3 } from 'three/tsl';
+import { CONTINUOUS_VOXELS, FANTASY_WORLD, SEED, applySettings, effRes, effectivePixelRatio, fovBase, horizonDistanceChunks, params, settings, _registerRenderer } from './config';
 import { fbm } from './noise';
 import { atlasTex } from './atlas';
 import { loadOptionalWithRetry } from './async_recovery';
@@ -102,8 +102,21 @@ export const NIGHT_TOP = new THREE.Color(0x020308), NIGHT_HOR = new THREE.Color(
 export const SUNSET_HOR = new THREE.Color(0xff8c3a), SUNSET_TOP = new THREE.Color(0x3a4470);
 // 初始雾按人眼大气透视距离取（晴天的最终值由 weather.ts 统一驱动）：
 // near 抬到 1.65×RD、far 到 2.85×RD —— 中景不再从 1.15×RD 就开始蒙灰，远处才淡出。
-const initialFogFar = horizonDistanceChunks() * 16;
-scene.fog = new THREE.Fog(DAY_HOR.clone(), initialFogFar * 0.62, initialFogFar);
+const initialFogFar = CONTINUOUS_VOXELS ? 0.1 : horizonDistanceChunks() * 16;
+const linearFog = new THREE.Fog(DAY_HOR.clone(), initialFogFar * 0.62, initialFogFar);
+scene.fog = linearFog;
+const radialNear = uniform(linearFog.near).setGroup(renderGroup);
+const radialFar = uniform(linearFog.far).setGroup(renderGroup);
+if (CONTINUOUS_VOXELS) {
+  // 水平距离与区块就绪范围一致，斜看或俯瞰时仍能遮住尚未提交的区块边缘。
+  const color = uniform(linearFog.color).setGroup(renderGroup);
+  const distance = positionWorld.sub(cameraPosition).xz.length();
+  (scene as THREE.Scene & { fogNode: Node }).fogNode = fog(color, smoothstep(radialNear, radialFar, distance));
+}
+export function syncVoxelFog() {
+  radialNear.value = linearFog.near;
+  radialFar.value = linearFog.far;
+}
 /** 远景雾色相对地平线天空压暗/轻微去饱和（大气透视），避免远山剪影被雾糊成天空色而丢失层次。 */
 export function applyFogAtmosphereTint(c: THREE.Color): THREE.Color {
   return c.multiplyScalar(0.92).lerp(atmosphereTint, 0.07);

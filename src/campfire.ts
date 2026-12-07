@@ -12,7 +12,7 @@ import { chunks, ckey, getBlock, setBlock } from './world';
 import { registerBlockDestroyHook } from './block_destroy_hooks';
 import { spawnDrop } from './fx';
 import { markSaveDirty } from './savedata';
-import { CAMPFIRE_COOK_SECONDS, CAMPFIRE_SLOTS, campfireCookedOf } from './campfire_rules';
+import { CAMPFIRE_COOK_SECONDS, CAMPFIRE_SLOTS, campfireCookedOf } from './rules/campfire_rules';
 
 export const CAMPFIRE_MAX = 128;
 export const CAMPFIRE_TICK_BUDGET = 32;

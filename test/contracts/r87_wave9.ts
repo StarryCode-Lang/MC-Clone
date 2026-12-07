@@ -61,8 +61,8 @@ const A = await bundleContract('r87_wave9_a', {
   entrySource: `
 import * as B from '../../src/blocks';
 import * as M from '../../src/mobrules';
-import * as W from '../../src/wonder_r87_wave9';
-import * as BR from '../../src/brew_rules';
+import * as W from '../../src/wonders/wonder_r87_wave9';
+import * as BR from '../../src/rules/brew_rules';
 export { B, M, W, BR };
 `,
   banner: BANNER_HTML_BODY_PERF_DOC, inputName: 'r87_a', entryFile: 'r87_wave9_a_entry',
@@ -84,7 +84,7 @@ import * as B from '../../src/blocks';
 import {
   mobs, spawnMobAt, damageMob, equipWolfArmor, repairWolfArmor, removeWolfArmor, updateMobs,
 } from '../../src/entities';
-import { serializeMobs, restoreMobs } from '../../src/mob_save';
+import { serializeMobs, restoreMobs } from '../../src/storage/mob_save';
 export { B, mobs, spawnMobAt, damageMob, equipWolfArmor, repairWolfArmor, removeWolfArmor, updateMobs,
   serializeMobs, restoreMobs };
 `,
@@ -319,7 +319,7 @@ const src = (f: string) => readFileSync(path.join(root, 'src', f), 'utf8');
   check(mm.includes('applyW9Variant') && mm.includes('applyWolfArmor') && mm.includes("type === 'goat'")
     && mm.includes("type === 'sniffer'") && mm.includes("type === 'armadillo'"),
     'mob_models：7 类模型 + 变体染色 + 狼铠外观盒');
-  const ms = src('mob_save.ts');
+  const ms = src('storage/mob_save.ts');
   check(ms.includes('W9_COLOR_TYPES') && ms.includes('wolfArmorDur') && ms.includes('applyW9Variant'),
     'mob_save：变体 color 槽与狼铠耐久持久化');
   const cr = src('creative.ts');

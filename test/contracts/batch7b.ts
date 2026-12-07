@@ -15,8 +15,8 @@ import { bundleContract, makeChecker, BANNER_MIN } from '../contracts_harness.ts
 
 const M = await bundleContract('batch7b', {
   entrySource: `
-import { brewResultOf, BREW_RECIPES, POTION_MODIFIERS } from '../../src/brew_rules';
-import { slownessFactor, jumpBoostMultiplier } from '../../src/effect_rules';
+import { brewResultOf, BREW_RECIPES, POTION_MODIFIERS } from '../../src/rules/brew_rules';
+import { slownessFactor, jumpBoostMultiplier } from '../../src/rules/effect_rules';
 import { ITEMS, IT_POTION_SLOW_FALLING, IT_POTION_SLOW_FALLING_EXT, IT_POTION_LEAPING, IT_POTION_LEAPING_EXT, IT_POTION_LEAPING_II,
   IT_POTION_INVIS, IT_POTION_INVIS_EXT, IT_POTION_HARMING, IT_POTION_HARMING_II,
   IT_POTION_SLOWNESS, IT_POTION_SLOWNESS_EXT, IT_POTION_SLOWNESS_IV,

@@ -17,7 +17,7 @@ import { bundleContract, makeChecker, BANNER_BODY_DOC } from '../contracts_harne
 
 const M = await bundleContract('r40_sticky', {
   entrySource: `
-export * from '../../src/sticky_rules';
+export * from '../../src/rules/sticky_rules';
 export {
   SLIME_BLOCK, HONEY_BLOCK, isSlimeBlock, isHoneyBlock, isStickyStructureBlock,
   IT_SLIME_BALL, IT_HONEY_BOTTLE, BLOCKS, ITEMS,
@@ -25,7 +25,7 @@ export {
 export {
   GLAZED_TERRACOTTA_BASE, GLAZED_TERRACOTTA_END, isGlazedTerracotta, EXT_SOLID,
 } from '../../src/blocktables';
-export { GLAZED_BASE } from '../../src/wonder_r39_fam_terracotta';
+export { GLAZED_BASE } from '../../src/content/wonder_r39_fam_terracotta';
 export { ATLAS_COLS, ATLAS_ROWS } from '../../src/tileuv';
 `,
   banner: BANNER_BODY_DOC,

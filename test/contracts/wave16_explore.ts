@@ -56,7 +56,7 @@ export {
 } from '../../src/blocks';
 export { EXT_GRID, EXT_GRID_IDS, FLAGS, isExtGridBlock, W16_GRID_IDS, W16_SOLID_IDS, KERNEL_ID_COUNT } from '../../src/blocktables';
 export { ENCHANTS, ENCH_DENSITY, ENCH_BREACH, ENCH_WIND_BURST, enchantabilityOf, enchantsConflict } from '../../src/enchants';
-export { maceSmashBonus, maceBreachArmorFactor, windBurstRadius, windBurstLaunch, MACE_SMASH_MIN_FALL } from '../../src/mace_rules';
+export { maceSmashBonus, maceBreachArmorFactor, windBurstRadius, windBurstLaunch, MACE_SMASH_MIN_FALL } from '../../src/rules/mace_rules';
 export { brushOnce, brushProgressAt, archaeologyLootAt, resetArchaeology, brushProgressCount, BRUSH_STEPS } from '../../src/archaeology';
 export { ACHIEVEMENTS, achvBiome, resetAchievements, unlocked } from '../../src/achievements';
 export { WORLDGEN_VERSION } from '../../src/config';

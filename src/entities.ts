@@ -13,12 +13,12 @@ import { IT_TRIDENT, DIRT, GOLD_BLOCK, GRASS, GRASS_JUNGLE, GRASS_SWAMP, IRON_BL
   IT_TURTLE_SCUTE, IT_GOAT_HORN, IT_ARMADILLO_SCUTE, IT_SLIME_BALL, BEDROCK, END_PORTAL_TILE, END_GATEWAY, CHORUS_FLOWER, CHORUS_PLANT, TALL_GRASS } from './blocks'; // 第9波产物/蛙明灯 + 第12波末地深化方块
 import { biomeAt, overworldBiomeAt, citadelCenter, dungeonNear, heightAt, outpostCenter, villageNear, witchHutCenter, locateStructure, endCitySites, endObsidianPillars, netherBiomeAt } from './worldgen';
 import { endPoolLayout, endPoolCrystalSpots, isEndRespawnCrystalStand, dragonRespawnReady, cagedPillarIndices, endGatewaySite,
-  endermanStareHit, endermanTeleportOffset, endermanCanCarry, ENDERMAN_ANGRY_SECONDS, ENDERMAN_WATER_DAMAGE, ENDERMAN_WATER_INTERVAL } from './end_rules'; // 第12波末地深化纯规则
+  endermanStareHit, endermanTeleportOffset, endermanCanCarry, ENDERMAN_ANGRY_SECONDS, ENDERMAN_WATER_DAMAGE, ENDERMAN_WATER_INTERVAL } from './rules/end_rules'; // 第12波末地深化纯规则
 import { getBlock, setBlock } from './world';
 import { extCells } from './ext_registry'; // 第0波：蜂巢查询走增量登记表（此前每只蜂全扫 chunks.values() × ext）
-import { claimWorkstation } from './wonder_r30_station';
-import { DRAGON_STATS, DRAGON_REGEN_DIST, dragonNextPhase, dragonRegen, dragonSteer } from './wonder_r32_dragon';
-import { WITHER_STATS, witherNextPhase, witherSteer } from './wonder_r34_wither';
+import { claimWorkstation } from './wonders/wonder_r30_station';
+import { DRAGON_STATS, DRAGON_REGEN_DIST, dragonNextPhase, dragonRegen, dragonSteer } from './wonders/wonder_r32_dragon';
+import { WITHER_STATS, witherNextPhase, witherSteer } from './wonders/wonder_r34_wither';
 
 // R30 工作站认领状态（模块级；stationClaims 存工作站坐标 key，claimedVillagers 存已认领村民）
 const stationClaims = new Set<string>();
@@ -88,14 +88,14 @@ import { CAT, CREEPER, IRONGOLEM, LEASH, PHANTOM, PILLAGER, SKELETON, SNOWGOLEM,
   SKELETON_TRAP, skeletonTrapTriggers, ILLUSIONER, barterLoot, BARTER_SECONDS, RAVAGER, ZOMBIE_VILLAGER } from './mobrules'; // 第10波：骷髅马陷阱/幻术师 // R83 猪灵以物易物
 import { updateSpawners } from './spawner'; // 第10波：刷怪笼运行时（登记制节拍）
 import { W9_MOB_HEALTH, W9_AI, goatColorByte, goatScreamingOf, goatHornsOf, goatRamDamage, goatScreamingRoll, armadilloScuteDelay, axolotlPlayDeadRoll, axolotlVariantRoll, pandaVariantRoll, frogVariantOfBiome,
-  froglightOfVariant, snifferDigLoot, snifferDigDelay } from './wonder_r87_wave9.ts';
+  froglightOfVariant, snifferDigLoot, snifferDigDelay } from './wonders/wonder_r87_wave9.ts';
 import { mobBody as mobBodyBase, villagerVariantOfBiome } from './mobrules';
 /** R53 潜影贝碰撞体旁表（mobrules.MOB_BODY 无条目——默认 0.6×1.2 与官方 1×1 壳体不符；
  *  mobrules 不在本批白名单，entities 侧包一层旁查，调用方语义不变）。 */
 const MOB_BODY_OVERRIDE: Record<string, { w: number; h: number }> = { shulker: { w: 1, h: 1 } };
 function mobBody(type: string) { return MOB_BODY_OVERRIDE[type] ?? mobBodyBase(type); }
 import { acquireMobModel, applyShearedLook, applyCatVariant, applyHelmet, applyWolfVariant, applyFoxCarry, applyW9Variant, applyVillagerVariant, modelPoolStats, sheepWoolHex, applyEndermanCarry } from './mob_models';
-import { serializeMobs, restoreMobs } from './mob_save';
+import { serializeMobs, restoreMobs } from './storage/mob_save';
 
 /** 模型池状态（测试钩子）：已缓存模型数 / 场景中模型对象数。 */
 export function mobModelStats() {
@@ -117,7 +117,7 @@ import type { Vec3i } from './pathfind';
 import { mobXp } from './experience';
 import { spawnOrbs, updateOrbs } from './orbs';
 import { villagePopulationCap, TRADER_DESPAWN_SECONDS,
-  traderShouldTurnInvisible, TRADER_VISIBILITY_TICK, ZOMBIE_VILLAGER_HEALTH } from './village_rules';
+  traderShouldTurnInvisible, TRADER_VISIBILITY_TICK, ZOMBIE_VILLAGER_HEALTH } from './rules/village_rules';
 import { shareGossip } from './gossip';
 
 

@@ -18,6 +18,3 @@ export { frameNo };
 
 /** 主循环每帧调用一次。 */
 export function bumpFrameNo(): void { frameNo++; }
-
-/** 测试与探针用：把帧号归零或指到指定值，避免跨用例残留。 */
-export function setFrameNo(n: number): void { frameNo = n; }

@@ -9,7 +9,7 @@ import { PointsNodeMaterial } from 'three/webgpu'; // R65 粒子生命周期：P
 import { attribute } from 'three/tsl';
 import { EYE, PH, PW, curBright, reducedMotion, creative, flying, END_WORLD, _setFallDist } from './config';
 import { AIR, CANDLE, TORCH, TNT, IT_DISC, IT_DISC_CAT, IT_TRIDENT, IT_ARROW, IT_FIREWORK_2, IT_FIREWORK_3, IT_ELYTRA, END_CRYSTAL, ITEMS, isBlockItem, isItem, isTorch, PORTAL_GATE, END_PORTAL_TILE, COBWEB, IT_ENDER_EYE } from './blocks';
-import { EYE_SPEED, EYE_HOVER_SECONDS, EYE_BREAK_CHANCE } from './end_rules'; // 第12波：末影之眼飞行/破碎端点
+import { EYE_SPEED, EYE_HOVER_SECONDS, EYE_BREAK_CHANCE } from './rules/end_rules'; // 第12波：末影之眼飞行/破碎端点
 import { tileAvg } from './atlas';
 import { hash2 } from './noise'; // R71 传送门粒子确定性相位（禁 Math.random 口径）
 import { chunks, ckey, getBlock, setBlock } from './world';

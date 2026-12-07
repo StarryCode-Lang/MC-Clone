@@ -19,6 +19,8 @@ declare global {
 // location 在 worker / node 契约里可能不存在（beacon_ui 等模块按需引入本文件）
 export const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 export let FANTASY_WORLD = params.get('world') === 'fantasy' || params.has('struct');
+/** 奇观默认只使用完整网格。lod=1 供远近交接回归和性能对照。 */
+export const CONTINUOUS_VOXELS = FANTASY_WORLD && params.get('lod') !== '1';
 export function _setFantasyWorld(value: boolean) { FANTASY_WORLD = value; }
 // R48-D1273 维度基建：下界为第三世界类型（world=nether）——独立 seed 存储与存档槽
 export let NETHER_WORLD = params.get('world') === 'nether';
@@ -60,6 +62,7 @@ const requestedRd = Number.parseInt(params.get('rd') || '', 10);
  * 属于用户主动选择画质优先。
  */
 function rdByPixels(): number {
+  if (CONTINUOUS_VOXELS) return 16;
   if (typeof window === 'undefined') return 48;
   const px = (window.innerWidth || 1280) * (window.innerHeight || 800);
   const dprCap = Math.min(2, window.devicePixelRatio || 1);
@@ -70,8 +73,16 @@ function rdByPixels(): number {
 }
 export let RD = Math.min(128, Math.max(6, Number.isFinite(requestedRd) ? requestedRd : rdByPixels()));
 export let UNLOAD = RD + 4;
+export function detailedMeshRadius(): number {
+  return CONTINUOUS_VOXELS ? RD + 0.5 : Math.min(FANTASY_WORLD ? 7 : 12, Math.max(2, RD - 1));
+}
+/** 视野边缘后方保留两圈流送余量。 */
+export function voxelViewLimit(): number {
+  return (RD - 2) * CHUNK;
+}
 const requestedHorizon = Number.parseFloat(params.get('hz') || '');
 export function horizonDistanceChunks(): number {
+  if (CONTINUOUS_VOXELS) return RD;
   const scale = requestedHorizon >= 1.5 && requestedHorizon <= 4
     ? requestedHorizon : FANTASY_WORLD ? 3.45 : 3.2;
   return RD * scale;

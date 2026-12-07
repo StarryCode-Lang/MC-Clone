@@ -36,7 +36,7 @@ const STUB_SOURCE: Record<string, string> = {
 const M = await bundleContract('batch8a', {
   entrySource: `
 import { sortCraftables, craftedCountForTest, RECIPES } from '../../src/crafting';
-import { MOON_NAMES } from '../../src/survival_hud';
+import { MOON_NAMES } from '../../src/ui/survival_hud';
 
 import { ACHIEVEMENTS } from '../../src/achievements';
 import { executeCommand } from '../../src/commands';

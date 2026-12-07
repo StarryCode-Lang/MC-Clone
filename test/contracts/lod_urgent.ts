@@ -4,13 +4,13 @@
  *   a) far_lod：已建组后成员 lodFar 翻转（真正进入/离开远景组）必须立即重建，
  *      不受 300ms 去抖窗口约束；
  *   b) far_lod：同状态重复 markFarDirty（仅位置抖动）仍走 300ms 去抖，窗口内不重建；
- *   c) horizon：公开 markDirtyForChunk（真实网格覆盖面变化）立即重建；
- *      玩家跨区块导致的内部 focus 标脏仍走 250ms 去抖。
+ *   c) horizon：真实网格覆盖变化时立即重建；跨区块移动独自不触发重建。
+ *   d) 奇观世界只保留地形地平线，不绘制程序化建筑剪影。
  *   附：首次见到的键不得制造 urgent。
  *
  * 运行方式说明：src 业务模块以无扩展名说明符互相引用、config.ts 顶层访问
  * location/localStorage、render/atlas/mesher_materials 依赖 DOM/WebGPU —— Node
- * 原生 import 无法解析。与 test/contracts/lapis.ts、tools/structure_parity_check.mjs
+ * 原生 import 无法解析。与 test/contracts/lapis.ts、tools/checks/structure_parity_check.mjs
  * 同构：用项目自带的 rolldown 打包为单文件 ESM，重依赖以桩模块替换。
  *   桩：world（chunks/ckey）、player、render（scene）、mesh_pool、mesher_materials、
  *       atlas（tileUV）、worldgen（heightAt/biomeAt + 全部中心/布局函数）、
@@ -30,6 +30,7 @@ import { createFarLod } from '../../../src/far_lod';
 import { createHorizon } from '../../../src/horizon';
 import { chunks, ckey } from '../../../src/world';
 import { player } from '../../../src/player';
+export { _setFantasyWorld } from '../../../src/config';
 export { createFarLod, createHorizon, chunks, ckey, player };
 `;
 
@@ -42,7 +43,7 @@ const WORLDGEN_CENTERS = [
   'gizaCenter', 'gizaLayout', 'heliosCenter', 'heliosLayout', 'invertedCenter', 'invertedLayout',
   'lighthouseCenter', 'lighthouseLayout', 'megatowerCenter', 'megatowerLayout', 'obeliskCenter',
   'obeliskLayout', 'obeliskSpec', 'orbitalCenter', 'orbitalLayout', 'pantheonCenter', 'pantheonLayout',
-  'parthenonCenter', 'parthenonLayout', 'pyramidCenter', 'ringCenter', 'ruinCenter', 'skycastleCenter',
+  'parthenonCenter', 'parthenonLayout', 'pyramidCenter', 'ringCenter', 'skycastleCenter',
   'skycastleLayout', 'skyCenter', 'villageCenter', 'wallCenter', 'wallLayout', 'windmillCenter',
   'windmillLayout', 'windmillSpec', 'wizardCenter', 'wonderCenter', 'zigguratCenter',
 ];
@@ -66,13 +67,12 @@ const STUB_SOURCE: Record<string, string> = {
   worldgen: 'export function heightAt() { return 40; }\n' +
     'export function biomeAt() { return "plains"; }\n' +
     'export function overworldBiomeAt() { return "plains"; }\n' +
+    'export function ruinCenter(rx, rz) { return rx === 4 && rz === 0 ? { x: 384, z: 0, h: 40 } : null; }\n' +
     WORLDGEN_CENTERS.map((n) => `export function ${n}() { return null; }`).join('\n') + '\n',
   wonder_r31_mansion: 'export function mansionCenter() { return null; }\n' +
     'export function mansionSilTop() { return null; }\nexport function stampMansion() {}\n',
   wonder_r32_altar: 'export function altarCenter() { return null; }\n' +
     'export function altarSilTop() { return null; }\nexport function stampAltar() {}\n',
-  wonder_civ: 'export function titanCenter() { return null; }\n' +
-    'export function sampleTitanHorizon() { return []; }\n',
 };
 
 /* 只对被测模块（及其入口）的直接依赖做替换；其余（blocks/config/noise/far_columns 等）走真实代码。 */
@@ -86,9 +86,8 @@ const STUB_SPECIFIERS: Record<string, string> = {
   './mesher_materials': 'stub:mesher_materials',
   './atlas': 'stub:atlas',
   './worldgen': 'stub:worldgen',
-  './wonder_r31_mansion': 'stub:wonder_r31_mansion',
-  './wonder_r32_altar': 'stub:wonder_r32_altar',
-  './wonder_civ': 'stub:wonder_civ',
+  './wonders/wonder_r31_mansion': 'stub:wonder_r31_mansion',
+  './wonders/wonder_r32_altar': 'stub:wonder_r32_altar',
 };
 function isSubject(importer: string | undefined): boolean {
   if (!importer) return false;
@@ -119,8 +118,9 @@ const M = await bundleContract('lod_urgent', {
   chunks: typeof import('../../src/world')['chunks'];
   ckey: typeof import('../../src/world')['ckey'];
   player: typeof import('../../src/player')['player'];
+  _setFantasyWorld: typeof import('../../src/config')['_setFantasyWorld'];
 };
-const { createFarLod, createHorizon, chunks, ckey, player } = M;
+const { createFarLod, createHorizon, chunks, ckey, player, _setFantasyWorld } = M;
 
 const { check, checks } = makeChecker();
 
@@ -216,7 +216,7 @@ check(farBuilds > firstFarBuilds, 'far_lod: 首次 far 成员加入绕过去抖�
 check(!!gNew && gNew.coveredChunks?.has(ckey(16, 16)), 'far_lod: 重建后覆盖新成员 (16,16)');
 
 /* ============================================================
-   C. horizon：公开标脏立即重建；内部 focus 标脏仍去抖
+   C. horizon：公开标脏立即重建；玩家跨区块不重建旧地平线
 ============================================================ */
 let hzBuilds = 0;
 let focusTileBuilds = 0;
@@ -247,13 +247,14 @@ hz.rebuild(1000);
 check(focusTileBuilds > baseBuilds, 'horizon: markDirtyForChunk 立即重建（绕过去抖）');
 const afterUrgent = focusTileBuilds;
 
-/* c) 玩家跨区块 → 内部 focus 标脏仍走 250ms 去抖 */
+/* 玩家移动时，仍在范围内且未发生覆盖变化的瓦片保持原网格。 */
 player.pos.x += 16; // 跨一个区块，仅统计当前瓦片，新增地平线边缘瓦片不影响断言。
 hz.rebuild(1000);
-check(focusTileBuilds === afterUrgent, 'horizon: 内部 focus 标脏在去抖窗口内不重建');
-/* 非空断言：窗口过后同一标脏必须自然释放（证明它只是去抖，没有被丢弃） */
-await new Promise((r) => setTimeout(r, 260));
-hz.rebuild(1000);
-check(focusTileBuilds > afterUrgent, 'horizon: 去抖窗口过后内部 focus 标脏重建（仅延迟，不丢失）');
+check(focusTileBuilds === afterUrgent, 'horizon: 单纯跨区块不重建旧瓦片');
+check(hz.horizonProxyState().total > 0, 'horizon: 自然世界描绘测试遗迹');
+_setFantasyWorld(true);
+drainHz();
+check(hz.horizonProxyState().total === 0, 'horizon: 奇观世界不绘制仅由地平线推算的建筑');
+check(hz.terrainCoverageState(24, 0).horizon, 'horizon: 移除建筑剪影后地形仍存在');
 
 console.log(`lod_urgent: ${checks} checks OK (farBuilds=${farBuilds}, hzBuilds=${hzBuilds})`);

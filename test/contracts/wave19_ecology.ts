@@ -162,7 +162,7 @@ api._setWorld('natural');
   check(/stampEcology\(c\)/.test(readFileSync(path.join(root, 'src', 'extworldgen.ts'), 'utf8')), 'extworldgen 已接线 stampEcology');
   const cfgVer = Number(/WORLDGEN_VERSION\s*=\s*(\d+)/.exec(readFileSync(path.join(root, 'src', 'config.ts'), 'utf8'))?.[1]);
   check(Number.isFinite(cfgVer) && cfgVer >= 40, 'config 版本 ≥ R97 波次下限（不 grep 字面量、不写死等值）');
-  check(JSON.parse(readFileSync(path.join(root, 'tools', 'parity_baseline.json'), 'utf8')).worldgenVersion === cfgVer, 'parity 基线 worldgenVersion 与 config 版本一致');
+  check(JSON.parse(readFileSync(path.join(root, 'tools', 'checks', 'parity_baseline.json'), 'utf8')).worldgenVersion === cfgVer, 'parity 基线 worldgenVersion 与 config 版本一致');
 }
 
 console.log(JSON.stringify({ checks, status: 'PASS' }));

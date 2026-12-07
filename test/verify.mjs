@@ -14,7 +14,7 @@
 //      源码/契约/rolldown 版本任一变化即失效，断言照常执行。
 //   3. 浏览器 autotest 与 node 组并行（互不依赖）；104 条用例分 2 个 Chrome 页面
 //      并行执行（test/autotest_manifest.mjs），父进程校验用例并集 = 全量，不漏跑。
-//   4. 结构奇偶按区域 5 路并行分片（tools/structure_parity_check.mjs --region）；
+//   4. 结构奇偶按区域 5 路并行分片（tools/checks/structure_parity_check.mjs --region）；
 //      世界生成指纹按 src 内容缓存，指纹未变时复用（基线比对仍每次执行）。
 //   5. 统一有界并发 + 单项超时 + 首次失败短路（kill 自己 spawn 的进程树）。
 //   6. meta 契约 meta_contract_manifest 断言「契约清单完整」；verify 启动时也与目录对账，
@@ -30,9 +30,9 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ALL_CONTRACTS, CONTRACT_GROUPS } from './contracts_manifest.mjs';
 import { ALL_TESTS, AUTOTEST_SHARDS } from './autotest_manifest.mjs';
-import { computeParityStamp } from '../tools/parity_stamp.mjs';
-import { ensureDistBuilt, claimPort, releasePort, startSharedStaticServer, startViteServer, launchChrome, killTree } from './_browser_harness.mjs';
-import { resolveSpawnableBrowser } from './browser_path.mjs';
+import { computeParityStamp } from '../tools/checks/parity_stamp.mjs';
+import { ensureDistBuilt, claimPort, releasePort, startSharedStaticServer, startViteServer, launchChrome, closeOwnedBrowser, killTree } from './browser/_browser_harness.mjs';
+import { resolveSpawnableBrowser } from './browser/browser_path.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const tmpDir = path.join(root, 'node_modules', '.tmp');
@@ -122,15 +122,26 @@ if (onlyContracts.length) {
   }
 }
 
-// 清理 7 天未访问的 bundle 缓存（只做一次，避免 5 个组进程竞争）。
-try {
+// 多轮源码改动会产生多套 bundle。只保留最近生成、且总计不超过 128 MiB 的缓存。
+function pruneContractCache() {
   const cacheDir = path.join(tmpDir, 'contract-bundle-cache');
-  const now = Date.now();
-  for (const name of fs.readdirSync(cacheDir)) {
-    const p = path.join(cacheDir, name);
-    try { if (now - fs.statSync(p).mtimeMs > 7 * 24 * 60 * 60 * 1000) fs.rmSync(p, { force: true }); } catch { /* 忽略 */ }
-  }
-} catch { /* 缓存目录不存在或清理失败不影响验证 */ }
+  const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  let budget = 128 * 1024 * 1024;
+  try {
+    const entries = fs.readdirSync(cacheDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && /^[0-9a-f]{40}\.json$/.test(entry.name))
+      .flatMap((entry) => {
+        const file = path.join(cacheDir, entry.name);
+        const stat = fs.statSync(file, { throwIfNoEntry: false });
+        return stat ? [{ file, stat }] : [];
+      })
+      .sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs);
+    for (const { file, stat } of entries) {
+      if (stat.mtimeMs >= cutoff && stat.size <= budget) budget -= stat.size;
+      else fs.rmSync(file, { force: true });
+    }
+  } catch { /* 缓存可重建，清理失败不影响验证。 */ }
+}
 // 清理 7 天未访问的结构奇偶指纹缓存（按 src 内容指纹分文件）。
 try {
   const pcDir = path.join(tmpDir, 'parity-cache');
@@ -172,22 +183,22 @@ const tscJobs = [{
 }];
 
 const nodeToolJobs = [
-  { label: '远景列', args: ['test/far_columns_test.mjs'] },
+  { label: '远景列', args: ['test/checks/far_columns_test.mjs'] },
   { label: 'gameplay主契约', args: ['test/run_contracts.mjs'] },
-  { label: '物品转移', args: ['tools/stack_ops_test.mjs'] },
-  { label: '存档事务', args: ['tools/save_transaction_test.mjs'] },
-  { label: '存档编解码', args: ['tools/save_roundtrip_test.mjs'] },
-  { label: '存档分段', args: ['tools/save_segment_test.mjs'] },
-  { label: '存档兼容', args: ['tools/save_compat_test.mjs'] },
-  { label: '生成一致性', args: ['tools/worldgen_wasm_parity_test.mjs'] },
-  { label: '渲染恢复', args: ['tools/render_recovery_test.mjs'] },
-  { label: 'delta差分', args: ['tools/delta_test.mjs', ...(isFull ? ['--full'] : [])] },
-  { label: '表漂移', args: ['tools/table_drift_check.mjs'] },
-  { label: '缓存编解码', args: ['tools/cache_codec_test.mjs'] },
-  { label: '罗盘', args: ['test/compass_check.mjs'] },
-  { label: 'SW 策略', args: ['test/sw_policy_test.mjs'] },
-  { label: 'UX 地图扫点审计', args: ['tools/ux_map_scan_audit.mjs'] },
-  { label: 'UX 生命周期静态核查', args: ['tools/ux_lifecycle_audit.mjs'] },
+  { label: '物品转移', args: ['tools/checks/stack_ops_test.mjs'] },
+  { label: '存档事务', args: ['tools/checks/save_transaction_test.mjs'] },
+  { label: '存档编解码', args: ['tools/checks/save_roundtrip_test.mjs'] },
+  { label: '存档分段', args: ['tools/checks/save_segment_test.mjs'] },
+  { label: '存档兼容', args: ['tools/checks/save_compat_test.mjs'] },
+  { label: '生成一致性', args: ['tools/checks/worldgen_wasm_parity_test.mjs'] },
+  { label: '渲染恢复', args: ['tools/checks/render_recovery_test.mjs'] },
+  { label: 'delta差分', args: ['tools/checks/delta_test.mjs', ...(isFull ? ['--full'] : [])] },
+  { label: '表漂移', args: ['tools/checks/table_drift_check.mjs'] },
+  { label: '缓存编解码', args: ['tools/checks/cache_codec_test.mjs'] },
+  { label: '罗盘', args: ['test/checks/compass_check.mjs'] },
+  { label: 'SW 策略', args: ['test/checks/sw_policy_test.mjs'] },
+  { label: 'UX 地图扫点审计', args: ['tools/checks/ux_map_scan_audit.mjs'] },
+  { label: 'UX 生命周期静态核查', args: ['tools/checks/ux_lifecycle_audit.mjs'] },
 ].map((j) => ({ label: j.label, cmd: process.execPath, args: j.args, timeout: 180000 }));
 
 // 浏览器依赖的工具用例：save_compat_test.mjs 在真实浏览器页面里跑 IndexedDB，
@@ -210,7 +221,7 @@ function makeParityJob() {
     label: '结构奇偶',
     timeout: 180000,
     async run(ctx) {
-      const baselinePath = path.join(root, 'tools', 'parity_baseline.json');
+      const baselinePath = path.join(root, 'tools', 'checks', 'parity_baseline.json');
       let regions;
       try { regions = JSON.parse(fs.readFileSync(baselinePath, 'utf8')).regions.map((r) => r.name); }
       catch (e) { return { ok: false, note: `baseline 不可读: ${e.message}` }; }
@@ -219,8 +230,8 @@ function makeParityJob() {
       const parityStamp = process.env.PARITY_STAMP || computeParityStamp(root);
       const runs = regions.map((region) => new Promise((resolve) => {
         const child = spawn(process.execPath, [
-          'tools/structure_parity_check.mjs', path.join(tmpDir, `parity_verify_${process.pid}_${region}.json`),
-          '--baseline', 'tools/parity_baseline.json', '--region', region,
+          'tools/checks/structure_parity_check.mjs', path.join(tmpDir, `parity_verify_${process.pid}_${region}.json`),
+          '--baseline', 'tools/checks/parity_baseline.json', '--region', region,
         ], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], shell: false, env: { ...process.env, PARITY_STAMP: parityStamp } });
         ctx.register(child);
         let out = '';
@@ -571,18 +582,19 @@ if (!runBrowser) record('浏览器分段', 0, null, '--node-only：未运行浏�
  * 审计步骤之间**串行**执行标签页（同一 Chrome 实例不并发 —— 多页面共享 GPU/raster
  * 线程会互抢导致假失败，所以只消除冷启动与 server 重复拉起，不并行化）。
  * 每个审计脚本仍是一个独立进程、退出码与产物路径不变，只是浏览器/服务由编排层提供
- * （test/_browser_harness.mjs 的 withBrowser 支持外部 server/Chrome → 在其中开新标签页）。
+ * （test/browser/_browser_harness.mjs 的 withBrowser 支持外部 server/Chrome → 在其中开新标签页）。
  */
 if (isFull && !quick && !contractsOnly && !nodeOnly) {
   const fullSteps = [
-    ['渲染冒烟（wasm+auto 后端，全断言）', ['test/render_audit.mjs', '--backends=wasm,auto']],
-    ['渲染冒烟（js+worker 后端）', ['test/render_audit.mjs', '--backends=js,worker']],
-    ['远景结构审计', ['test/far_structure_audit.mjs']],
-    ['奇观审计', ['test/fantasy_audit.mjs']],
-    ['奇观视角审计', ['test/fantasy_viewpoints_audit.mjs']],
-    ['触屏审计', ['test/touch_audit.mjs']],
-    ['模式按钮响应式审计', ['test/mode_button_layout_audit.mjs']],
-    ['窄屏布局审计', ['test/narrow_layout_audit.mjs']],
+    ['渲染冒烟（wasm+auto 后端，全断言）', ['test/browser/render_audit.mjs', '--backends=wasm,auto']],
+    ['渲染冒烟（js+worker 后端）', ['test/browser/render_audit.mjs', '--backends=js,worker']],
+    ['远景结构审计', ['test/browser/far_structure_audit.mjs']],
+    ['奇观连续体素网格', ['test/browser/continuous_voxels_audit.mjs']],
+    ['奇观审计', ['test/browser/fantasy_audit.mjs']],
+    ['奇观视角审计', ['test/browser/fantasy_viewpoints_audit.mjs']],
+    ['触屏审计', ['test/browser/touch_audit.mjs']],
+    ['模式按钮响应式审计', ['test/browser/mode_button_layout_audit.mjs']],
+    ['窄屏布局审计', ['test/browser/narrow_layout_audit.mjs']],
   ];
   let auditServer = null;
   let auditBrowser = null;
@@ -609,21 +621,23 @@ if (isFull && !quick && !contractsOnly && !nodeOnly) {
     }
   } catch (e) {
     // 启动失败也要把已起的子进程树收掉、释放独占端口，避免残留进程/锁污染下一轮。
-    if (auditBrowser) killTree(auditBrowser.child);
-    if (auditServer) killTree(auditServer.child);
-    releasePort(portClaim);
-    releasePort(debugClaim);
     console.log(`FAIL 深层审计编排 (0.0s) ${e && e.message || e}`);
     browserFailed++;
   }
-  for (const [label, args] of fullSteps) {
-    if (nodeFailed + browserFailed) break; // 短路：主池已失败则不再消耗深层审计
-    await runSpawnJob({ label, cmd: process.execPath, args, timeout: 300000, env: auditEnv }, browserPool);
+  try {
+    for (const [label, args] of fullSteps) {
+      if (nodeFailed + browserFailed) break;
+      await runSpawnJob({ label, cmd: process.execPath, args, timeout: 300000, env: auditEnv }, browserPool);
+    }
+  } finally {
+    if (auditServer) killTree(auditServer.child);
+    releasePort(portClaim);
+    await closeOwnedBrowser(auditBrowser);
+    releasePort(debugClaim);
   }
-  if (auditBrowser) killTree(auditBrowser.child);
-  if (auditServer) killTree(auditServer.child);
 }
 
+if (runNode) pruneContractCache();
 const totalFailed = nodeFailed + browserFailed;
 const total = ((Date.now() - t0All) / 1000).toFixed(1);
 console.log(`\nVERIFY ${totalFailed === 0 ? 'PASS' : `FAILED (${totalFailed})`} — ${total}s（${results.length} 项）`);

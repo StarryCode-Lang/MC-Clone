@@ -4,7 +4,7 @@
  */
 import { SEA, T, FANTASY_WORLD, NETHER_WORLD, END_WORLD, _setFallDist, dead, lang } from './config';
 import { biomeAt, overworldBiomeAt, overworldBiomeKeyAt, circleCenter, citadelCenter, colossusCenter, continentCenter, crystalCenter, heightAt, pyramidCenter, ringCenter, skyCenter, villageCenter, wizardCenter, wonderCenter, zigguratCenter, netherBiomeNameAt, CIV_DISABLED } from './worldgen';
-import { CIV_STRUCTURES } from './wonder_civ';
+import { CIV_STRUCTURES } from './wonders/wonder_civ';
 import { navCompass, navDistanceText, navEdgePosition, navPoint, type NavPoint } from './nav_math';
 import { weather } from './weather';
 import { SPAWN, keys, player } from './player';
@@ -13,7 +13,7 @@ import { _setMouseL, _setMouseR, releaseGameInput } from './input';
 import { markSaveDirty } from './savedata';
 import { closePanelAndResume, markPanelOpen } from './ui/panels';
 import { setUiMode } from './ui/mode';
-// 缺陷 6.5：罗盘角度公式抽到零依赖纯函数模块，生产与 test/compass_check.mjs 共用同一份实现
+// 缺陷 6.5：罗盘角度公式抽到零依赖纯函数模块，生产与 test/checks/compass_check.mjs 共用同一份实现
 // （此前测试侧另抄了一份 → 生产公式改了测试仍绿，校验形同虚设）。
 import { compassLetterAngle, compassNeedleAngle } from './compass_math';
 

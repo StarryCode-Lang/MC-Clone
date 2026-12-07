@@ -11,7 +11,7 @@
  *
  * 运行方式同 trading.ts：rolldown 打包 + 浏览器全局桩（config.ts 顶层访问 location）。
  */
-import { bundleContract, makeChecker, BANNER_DOC_2, SHARED_STUBS } from '../contracts_harness.ts';
+import { relativeStubName, bundleContract, makeChecker, BANNER_DOC_2, SHARED_STUBS } from '../contracts_harness.ts';
 import path from 'node:path';
 
 const STUB_SOURCE: Record<string, string> = {
@@ -26,8 +26,9 @@ const STUB_NAMES = new Set(['./inventory', './input', './player', './savedata', 
 const leafStubs = {
   name: 'village-economy-leaf-stubs',
   resolveId(source: string, importer: string | undefined) {
-    if (!importer || !(importer.includes('/src/') || importer.includes(path.sep + 'src' + path.sep)) || !STUB_NAMES.has(source)) return null;
-    return 'stub:' + source.slice(2);
+    const name = relativeStubName(source);
+    if (!importer || !(importer.includes('/src/') || importer.includes(path.sep + 'src' + path.sep)) || !name || !STUB_NAMES.has('./' + name)) return null;
+    return 'stub:' + name;
   },
   load(id: string) {
     return id.startsWith('stub:') ? STUB_SOURCE[id.slice(5)] : null;
@@ -36,13 +37,13 @@ const leafStubs = {
 
 const M = await bundleContract('village_economy', {
   entrySource: `export * from '../../src/gossip';
-export * from '../../src/village_rules';
+export * from '../../src/rules/village_rules';
 export * from '../../src/advancements';
 export * from '../../src/stats';
 export * from '../../src/mobrules';
 export { ACHIEVEMENTS, unlocked, resetAchievements } from '../../src/achievements';
 export { ITEMS, IT_OMINOUS_BANNER, IT_BREAD, IT_CARROT, IT_EMERALD, IT_SADDLE, IT_FLESH, STONE } from '../../src/blocks';
-export { tradePrice, PRICE_MULTIPLIER, PRICE_MULTIPLIER_GEAR, PROFESSIONS } from '../../src/trading_rules';
+export { tradePrice, PRICE_MULTIPLIER, PRICE_MULTIPLIER_GEAR, PROFESSIONS } from '../../src/rules/trading_rules';
 `,
   banner: BANNER_DOC_2,
   transform: { typescript: { onlyRemoveTypeImports: true } },
@@ -54,7 +55,7 @@ const { check, checks } = makeChecker();
 const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) < eps;
 
 const G = M as unknown as typeof import('../../src/gossip');
-const V = M as unknown as typeof import('../../src/village_rules');
+const V = M as unknown as typeof import('../../src/rules/village_rules');
 const A = M as unknown as typeof import('../../src/advancements');
 const S = M as unknown as typeof import('../../src/stats');
 const R = M as unknown as typeof import('../../src/mobrules');

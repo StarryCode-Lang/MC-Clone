@@ -2,7 +2,7 @@
  * Bundle A：llama_inventory 真实 + chest 桩（DOM 隔离），测装箱/格数/UI/右键优先级。
  * Bundle B：savedata 真实（零依赖），测 16/18/19/21 行校验与旧档兼容。
  * Bundle C：mob_save 真实 + entities/player/mob_models/mobrules/village_rules 桩，测物品往返。 */
-import { bundleContract, makeChecker, BANNER_MIN } from '../contracts_harness.ts';
+import { bundleContract, makeChecker, BANNER_MIN, relativeStubName } from '../contracts_harness.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,8 @@ const inlineStub = {
         if (!importer) return null;
         const imp = importer.replace(/\\/g, '/');
         if (!imp.includes('/src/') && !imp.includes(name + '_entry')) return null;
-        const m = re.exec(source.replace(/^\.\//, ''));
+        const m = re.exec(source.replace(/^\.\//, '')) ??
+          (imp.includes('/src/') ? re.exec(relativeStubName(source) ?? '') : null);
         return m ? 'stub:' + m[1] : null;
       },
       load(id: string) { return id.startsWith('stub:') ? stubs[id.slice(5)] : null; },
@@ -98,7 +99,7 @@ export { serializeSlots, deserializeSlots } from '../../src/savedata';
 
 /* ==================== C. mob_save 往返 ==================== */
 const C = await bundle('w19_mobsave', `
-import { serializeMobs, restoreMobs } from '../../src/mob_save';
+import { serializeMobs, restoreMobs } from '../../src/storage/mob_save';
 import { mobs, setMobs } from './entities';
 export { serializeMobs, restoreMobs, setMobs };
 export { mobs };
@@ -156,6 +157,6 @@ export const IT_WOLF_ARMOR = 1846;`,
   check(restoreMobs(legacy as any) === 1 && mobs[0].llamaInv === undefined, '旧档读取无储物字段且零异常');
 }
 
-const saveSrc = readFileSync(path.join(root, 'src', 'mob_save.ts'), 'utf8');
+const saveSrc = readFileSync(path.join(root, 'src', 'storage/mob_save.ts'), 'utf8');
 check(/withLlamaInv|stripLlamaInv/.test(saveSrc), 'mob_save 含羊驼储物序列化/恢复通道');
 console.log(JSON.stringify({ checks, status: 'PASS' }));

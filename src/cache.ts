@@ -3,11 +3,11 @@
  *
  * 写入合批：cachePut 先入 pending 队列，每 ~500ms 或满 32 条用一个事务刷盘；
  * visibilitychange/pagehide/beforeunload 时立即 flush，防止关闭标签页丢编辑。
- * 压缩：存入前经 src/chunkcodec.ts 调色板+RLE 压缩，读取时解压，cacheGet 语义不变。
+ * 压缩：存入前经 src/storage/chunkcodec.ts 调色板+RLE 压缩，读取时解压，cacheGet 语义不变。
  * LRU/配额：记录最近访问时间；配额错误或条目超上限时按最久未访问分批剔除，
  * 首次失败 console.warn 一次（不刷屏），统计经 cacheStats() 暴露。
  */
-import { encodeChunk, decodeChunk, CHUNK_BYTES } from './chunkcodec.ts';
+import { encodeChunk, decodeChunk, CHUNK_BYTES } from './storage/chunkcodec.ts';
 import { WORLDGEN_VERSION, worldFamily, type WorldFamily } from './config.ts';
 
 let db: IDBDatabase | null = null;

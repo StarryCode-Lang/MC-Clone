@@ -42,7 +42,7 @@ export const REQUIRED_TESTS = new Set([
  *  父进程始终按本清单校验「各分片用例并集 = ALL_TESTS」，分片数变化不影响漏跑检测。
  *
  *  分片数是**可标定的**，且本机实测的结论是「不要分片」：
- *  tools/autotest_shard_bench.mjs 在 4C8T 上跑同一套 104 用例（各 2 轮，中位数）——
+ *  tools/perf/autotest_shard_bench.mjs 在 4C8T 上跑同一套 104 用例（各 2 轮，中位数）——
  *    1 分片 20.6s；2 分片 26.1s；4 分片 28.8s（每轮并集都完整）。
  *  4 分片各自页内 3.7~5.5s 的前提是独占核；4 个 Chrome 同时跑时每个都被饿到 28s 级，
  *  而且 verify 里还与 2 个存档兼容 Chrome + 契约组抢核，实测 4 分片整段 43.3s、

@@ -59,7 +59,7 @@ import { updateMobs, mobs, spawnMobAt } from '../../src/entities';
 import type { Mob } from '../../src/entities';
 import { gameRules, dayTime, dead } from '../../src/config';
 import { SLIME, slimeHopDelay, slimeHopIndex, strafeYaw, strafeFlipSeconds, SKELETON_STRAFE_FLIP_MIN, SKELETON_STRAFE_FLIP_MAX, PHANTOM, WITCH } from '../../src/mobrules';
-import { brewModifierResult, brewResultOf, SPLASH_OF, POTION_MODIFIERS, BOTTLE_ITEMS, BREW_RECIPES, potionModifierOf } from '../../src/brew_rules';
+import { brewModifierResult, brewResultOf, SPLASH_OF, POTION_MODIFIERS, BOTTLE_ITEMS, BREW_RECIPES, potionModifierOf } from '../../src/rules/brew_rules';
 import { ITEMS, rollFoodEffects, IT_SPLASH_POISON, IT_SPLASH_WEAKNESS, IT_SPLASH_SLOWNESS, IT_SPLASH_HARMING,
   IT_POTION_SPEED, IT_POTION_SPEED_II, IT_POTION_STRENGTH, IT_POTION_STRENGTH_II, IT_POTION_REGEN, IT_POTION_REGEN_II,
   IT_POTION_POISON, IT_POTION_POISON_II, IT_POTION_HEAL, IT_POTION_HEAL_II, IT_POTION_LEAPING, IT_POTION_LEAPING_II,

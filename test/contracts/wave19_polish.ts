@@ -19,7 +19,7 @@
  *      8. 0.4s 节拍：同一漏斗连续两 tick 只搬 1 件（冷却未到不搬）
  *      9. 源码守卫：hopper.ts 用 furnace 导出的 isFuel/isSmeltable，不自建燃料表
  */
-import { bundleContract, makeChecker, BANNER_RAF_CTX_BODY_PERF_DOC_2 } from '../contracts_harness.ts';
+import { relativeStubName, bundleContract, makeChecker, BANNER_RAF_CTX_BODY_PERF_DOC_2 } from '../contracts_harness.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +36,7 @@ const leafStubs = {
       if (!importer) return null;
       const imp = importer.replace(/\\/g, '/');
       if (!imp.includes('/src/') && !imp.includes(name + '_entry')) return null;
-      const m = stubMatch.exec(source.replace(/^\.\//, ''));
+      const m = stubMatch.exec(source.replace(/^\.\//, '')) ?? (imp.includes('/src/') ? stubMatch.exec(relativeStubName(source) ?? '') : null);
       return m ? 'stub:' + m[2] : null; // 组 1 = 可选 ../.. 前缀，组 2 = 模块名（同 r62/r65 模式）
     },
     load(id: string) {
