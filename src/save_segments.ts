@@ -61,7 +61,7 @@ export const SAVE_SEGMENTS: readonly SegmentDef[] = [
       'tradeState', 'raidState', 'gossip', 'achv',
     ],
   },
-  { id: 'player', keys: ['player', 'inv', 'armor', 'cursorStack', 'heldOverflow'] },
+  { id: 'player', keys: ['player', 'inv', 'bp', 'armor', 'cursorStack', 'heldOverflow'] },
   {
     id: 'blocks',
     keys: [

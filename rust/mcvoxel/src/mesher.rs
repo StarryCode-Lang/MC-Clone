@@ -10,6 +10,7 @@
 // 水面（Day7 逐格角高：源 0.875、流动 (8−层)/9、满柱 1.0，见 water_levels_fill）
 // 不参与贪心合并，随 a=1 扫描逐格输出。
 use crate::*;
+use core::sync::atomic::{AtomicI32, Ordering};
 
 pub const MAX_VO: usize = 300_000; // 不透明顶点上限（超出 → JS 回退路径）
 pub const MAX_VW: usize = 65_536;
@@ -550,14 +551,43 @@ fn chest_front_dir(t: u16) -> (i32, i32) {
 
 // 图块 103 的图集单元格 UV（kernel.ts uv 表同式：cx=t%8、cy=t/8，行 = ROWS−1−cy）。
 // D433 图集由 16 行扩到 20 行后必须按 ATLAS_ROWS 计算（此前写死 [7,3,8,4] 会指到别的图块）。
-const ATLAS_COLS: i32 = 16; // R92：16×45 布局（画布 2048×5760 < WebGPU 8192 上限）
-const ATLAS_ROWS: i32 = 45; // 与 src/tileuv.ts 同步；槽位仍 720 // 第0波 8×88（704 槽）// R39 8×44 // D613 8×24 // D537 8×23
+// 图集布局（列/行）——权威在 JS 侧 src/tileuv.ts（ATLAS_COLS / ATLAS_ROWS）。
+// Rust 侧不再自带第二份常量：内核装载时 JS 调用 set_atlas_layout() 传入并回读校验
+// （见 src/wasm/kernel.ts），因此「改布局漏改一侧」不再可能静默错块——
+// 改 tileuv.ts 即两侧同步生效。下面的初值只服务于未调用 set_atlas_layout 的
+// 直接调用方（契约测试等），生产路径一律由 JS 覆盖。
+pub static ATLAS_COLS: AtomicI32 = AtomicI32::new(16);
+pub static ATLAS_ROWS: AtomicI32 = AtomicI32::new(45);
+
+/// 生效中的图集列数（运行时值，非编译期常量）。
+#[inline]
+pub fn atlas_cols() -> i32 { ATLAS_COLS.load(Ordering::Relaxed) }
+/// 生效中的图集行数（运行时值，非编译期常量）。
+#[inline]
+pub fn atlas_rows() -> i32 { ATLAS_ROWS.load(Ordering::Relaxed) }
+
+/// 设置图集布局（列/行）：由 JS 在内核装载时调用（权威 = src/tileuv.ts）。
+/// 返回 0 = 成功；负值 = 参数非法（拒绝写入，避免半截布局导致静默错块）。
+#[no_mangle]
+pub extern "C" fn set_atlas_layout(cols: i32, rows: i32) -> i32 {
+    if cols <= 0 || rows <= 0 || cols > 1024 || rows > 1024 { return -1; }
+    ATLAS_COLS.store(cols, Ordering::Relaxed);
+    ATLAS_ROWS.store(rows, Ordering::Relaxed);
+    0
+}
+
+/// 回报当前生效的图集布局（打包：cols << 16 | rows），供 JS 侧启动自检。
+#[no_mangle]
+pub extern "C" fn atlas_layout() -> i32 {
+    (atlas_cols() << 16) | atlas_rows()
+}
 const CHEST_FRONT_LEFT_TILE: i32 = 103;
 #[inline]
 fn chest_front_left_uv() -> (f32, f32, f32, f32) {
-    let cx = CHEST_FRONT_LEFT_TILE % ATLAS_COLS;
-    let cy = CHEST_FRONT_LEFT_TILE / ATLAS_COLS;
-    let row = ATLAS_ROWS - 1 - cy;
+    let (ac, ar) = (atlas_cols(), atlas_rows());
+    let cx = CHEST_FRONT_LEFT_TILE % ac;
+    let cy = CHEST_FRONT_LEFT_TILE / ac;
+    let row = ar - 1 - cy;
     (cx as f32, row as f32, (cx + 1) as f32, (row + 1) as f32)
 }
 
@@ -808,9 +838,9 @@ const WIRE_SHAPE_TILE_END: u16 = WIRE_SHAPE_TILE_BASE + 5 * 16 - 1;
 unsafe fn wire_shape_base(t: u16) -> Option<u16> {
     let b = (t as usize) * 6 * 4 + 4; // face 1（-x）：[cx, ATLAS_ROWS-1-cy, cx+1, ATLAS_ROWS-cy]
     let cx = UVT[b] as i32;
-    let cy = ATLAS_ROWS - 1 - UVT[b + 1] as i32;
+    let cy = atlas_rows() - 1 - UVT[b + 1] as i32;
     if cx < 0 || cy < 0 { return None; }
-    let tile = (cy * ATLAS_COLS + cx) as u16;
+    let tile = (cy * atlas_cols() + cx) as u16;
     if (WIRE_SHAPE_TILE_BASE..=WIRE_SHAPE_TILE_END).contains(&tile) { Some(tile) } else { None }
 }
 
@@ -833,12 +863,13 @@ fn wire_shape_tile(t: u16, mask: u8) -> u16 {
 
 #[inline]
 fn tile_uv(tile: u16) -> (f32, f32, f32, f32) {
-    let cx = (tile as i32) % ATLAS_COLS;
-    let cy = (tile as i32) / ATLAS_COLS;
+    let (ac, ar) = (atlas_cols(), atlas_rows());
+    let cx = (tile as i32) % ac;
+    let cy = (tile as i32) / ac;
     let x0 = (cx * 128 + 32) as f32;
     let y0 = (cy * 128 + 32) as f32;
-    let aw = (ATLAS_COLS * 128) as f32;
-    let ah = (ATLAS_ROWS * 128) as f32;
+    let aw = (ac * 128) as f32;
+    let ah = (ar * 128) as f32;
     (x0 / aw + 0.0006, 1.0 - (y0 + 64.0) / ah + 0.0006, (x0 + 64.0) / aw - 0.0006, 1.0 - y0 / ah - 0.0006)
 }
 

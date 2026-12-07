@@ -8,8 +8,7 @@
  *   bell 金块 / flute 黏土（本项目以砖块近似）/ chime 冰 / guitar 羊毛 /
  *   xylophone 骨块 / iron_xylophone 铁块 / cow_bell 灵魂沙 / didgeridoo 南瓜 /
  *   bit 绿宝石块 / banjo 干草块 / pling 荧石。
- * 合成简化：WebAudio 振荡器只有 4 种波形，以 waveform + 八度 + 时长/音量近似音色差异
- * （官方采样音源不下载，边界见 docs/minecraft-alignment.md）。 */
+ * 合成简化：WebAudio 振荡器只有 4 种波形，以 waveform + 八度 + 时长/音量近似音色差异。 */
 import {
   AIR, PLANKS, LOG, BOOKSHELF, CRAFTING_TABLE, OAK_STRIPPED, CHERRY_STRIPPED,
   isWoodAny, isWoolBlock, GLASS, ICE, SAND, GRAVEL, isConcretePowder,

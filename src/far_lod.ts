@@ -66,7 +66,12 @@ function markFarDirty(cx: number, cz: number) {
   const ck = ckey(cx, cz);
   const prevFar = lodFarMemo.get(ck);
   const flipped = prevFar === undefined ? nowFar : prevFar !== nowFar; // 首次见到只有「远景」才算结构变化（近景块首次流入不重建已建组）
-  if (lodFarMemo.size > 1 << 17) lodFarMemo.clear();
+  if (lodFarMemo.size > 1 << 17) {
+    // 逐出最旧的一半，而不是整体 clear()：Map 保持插入序，整体清空会让所有键都变成
+    // 「首次见到」→ 全部置 urgent → 绕开 300ms 去抖 → 一串整组 8×8 重建 + 全量上传的帧尖峰。
+    let drop = lodFarMemo.size >> 1;
+    for (const k of lodFarMemo.keys()) { lodFarMemo.delete(k); if (--drop <= 0) break; }
+  }
   lodFarMemo.set(ck, nowFar);
   // 纯近景区块无需创建远景组；从远景回到近景时已有组仍必须标脏，
   // 从近景跨到远景时 lodFar=true，会按需创建组。
@@ -91,8 +96,11 @@ function* buildFarGroup(g: FarGroup): Generator<void> {
   const gd2 = gdx * gdx + gdz * gdz;
   const hasFarMember = !!g.hasFar;
   // 组中心已进入近景不代表整个 8×8 组都已由完整网格接管。
-  // 只要仍有远景成员，就至少保留 tier 1 替代层。
-  const tier = hasFarMember ? (gd2 > (RD + 4) * (RD + 4) ? 2 : 1) : 0;
+  // 只要仍有远景成员，就保留替代层。
+  // tier 只有 0/1 两态：1 与 2 的几何构建完全相同（见本函数上方注释「全部高度层参与表面构建」），
+  // 原来的 1/2 之分只会在组跨过 RD+4 边界时触发一次整组 8×8 重建 + 全量上传，换来零几何收益。
+  const tier = hasFarMember ? 1 : 0;
+  void gd2; // 保留变量以免误删：tier 不再依赖距离
   const oldMesh = g.mesh;
   const oldWaterMesh = g.wmesh;
   g.dirty = false; g.tier = tier;
@@ -263,13 +271,15 @@ const farProbeState = { traverse: 0, sort: 0, build: 0 };
 (window as unknown as Record<string, unknown>).__farProbe = farProbeState;
 /** rebuild 的脏组收集复用数组（每帧 [d2, key, group]，免分配）。 */
 const _farDirty: Array<[number, string, FarGroup]> = [];
+/** 脏组四元组对象池：原来每次 `dirty.push([d2, k, g])` 都新建一个三元组。 */
+const _dirtyTuplePool: Array<[number, string, FarGroup]> = [];
 function rebuild(maxN: number, budgetMs: number) {
   const _tA = performance.now();
   const nowT = _tA;
   for (const key of building.keys()) if (!groups.has(key)) building.delete(key);
   _farDirty.length = 0;
   const dirty = _farDirty;
-  const far8sq = (RD + 8) * (RD + 8), far4sq = (RD + 4) * (RD + 4);
+  const far8sq = (RD + 8) * (RD + 8);
   for (const [k, g] of groups) {
     const gcx = g.gx * FAR_GROUP + FAR_GROUP / 2, gcz = g.gz * FAR_GROUP + FAR_GROUP / 2;
     const ddx = gcx - player.pos.x / 16, ddz = gcz - player.pos.z / 16;
@@ -291,7 +301,10 @@ function rebuild(maxN: number, budgetMs: number) {
     // 成员归类只在 markFarDirty 触发时变化；非脏组复用缓存，避免每帧
     // 对每个 8×8 组执行 64 次 Map 查询。
     if (g.dirty) g.hasFar = farGroupHasMembers(g);
-    const tier = g.hasFar ? (d2 > far4sq ? 2 : 1) : 0;
+    // 与 buildFarGroup 一致：tier 只有 0（无远景成员）/1（有）两态。
+    // 去掉原来的「跨 RD+4 边界即 1→2」重建触发 —— 两档几何相同，重建是纯浪费
+    // （离线审计 fly 30s 实测 rebuilds 528→761、verts +907k）。
+    const tier = g.hasFar ? 1 : 0;
     if (g.tier !== -1 && g.tier !== tier) g.dirty = true;
     if (g.dirty || building.has(k)) {
       // 已建过（tier>0 表示上一次构建已发布）且仍在去抖窗口内：本帧不排入
@@ -301,7 +314,11 @@ function rebuild(maxN: number, budgetMs: number) {
       // 曾试过给 urgent 加 120ms 合并间隔（远景组重建 12.9 → 11 次/秒），代价正是上述重叠，
       // 且 test/contracts/lod_urgent.ts 明确要求 urgent 绕过去抖，故保留原语义。
       const built = g.tier > 0;
-      if (building.has(k) || !built || g.urgent || nowT - (g.dirtyAt ?? 0) >= FAR_REBUILD_DEBOUNCE_MS) dirty.push([d2, k, g]);
+      if (building.has(k) || !built || g.urgent || nowT - (g.dirtyAt ?? 0) >= FAR_REBUILD_DEBOUNCE_MS) {
+        const t = _dirtyTuplePool.pop() ?? [0, '', null as unknown as FarGroup];
+        t[0] = d2; t[1] = k; t[2] = g;
+        dirty.push(t);
+      }
     }
   }
   const _tSort0 = performance.now();
@@ -309,8 +326,12 @@ function rebuild(maxN: number, budgetMs: number) {
   const _w = (window as unknown as Record<string, unknown>).__farProbe as { traverse: number; sort: number } | undefined;
   if (_w) { _w.traverse += _tSort0 - _tA; _w.sort += performance.now() - _tSort0; }
   const t0 = performance.now();
-  if (budgetMs <= 0) { farProbeState.traverse += 0; return; }
-  for (let i = 0; i < Math.min(maxN, dirty.length); i++) {
+  /* 预算为 0 时不能整帧零进展：这与 chunk_group.rebuildDirtyGroups 修掉的是同一型缺陷
+   * —— 组已标脏却永远不排入重建，远景代理会长期停在旧成员集合上。
+   * 与近景同理，改为「至少推进 1 组」（generator 的一步，代价有界）。 */
+  const limit = Math.min(maxN, dirty.length);
+  for (let i = 0; i < limit; i++) {
+    if (i > 0 && budgetMs <= 0) break;
     const [, key, group] = dirty[i];
     let job = building.get(key);
     if (!job) { job = buildFarGroup(group); building.set(key, job); group.urgent = false; } // 构建开始：清 urgent
@@ -319,6 +340,7 @@ function rebuild(maxN: number, budgetMs: number) {
     } while (performance.now() - t0 < budgetMs);
     if (performance.now() - t0 >= budgetMs) break;
   }
+  for (let i = 0; i < dirty.length; i++) _dirtyTuplePool.push(dirty[i]!);
 }
 
 

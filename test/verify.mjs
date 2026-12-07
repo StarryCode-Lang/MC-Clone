@@ -153,10 +153,7 @@ try {
 } catch { /* 忽略 */ }
 
 /* ---- 作业定义 ---- */
-/* 类型检查：主 tsconfig 已含 data/worldgen/worker/wasm 四个子配置额外开启的
- * noImplicitAny / noImplicitReturns，且 include 覆盖全部 src+tools —— 子配置只是
- * 同一批文件的严格子集，逐个再跑一遍不增加任何断言，只多烧 4 个 tsc 进程。
- * 保留 package.json 的 typecheck:* 脚本供单独排障，verify 只跑主配置。 */
+/* 主 tsconfig 对 src 和 tools 启用 noImplicitAny 与 noImplicitReturns。 */
 // 增量 buildinfo 不能两个 verify 进程同时写：启动时复制一份共享缓存到本进程专属
 // 文件，tsc 读/写自己的副本；成功后原子回写共享缓存，后续运行仍能命中增量。
 // 并发双跑时两个进程各自基于同一份旧缓存重算，互不覆盖。

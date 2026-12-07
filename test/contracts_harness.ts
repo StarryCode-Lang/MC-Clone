@@ -93,7 +93,15 @@ function makeStubPlugin(name: string, spec: StubSpec, entryBase: string) {
       return null;
     },
     load(id: string) {
-      return id.startsWith('stub:') ? sources[id.slice(5)] : null;
+      if (!id.startsWith('stub:')) return null;
+      const mod = id.slice(5);
+      const src = sources[mod];
+      // 27+9 背包：src/save.ts 直接 import 了 inventory 的 backpack/BACKPACK_SLOTS/refreshStorageUI。
+      // 各契约的 inventory 桩不逐字维护这三个新增导出，这里统一补齐（桩只为满足链接，不参与断言）。
+      if (mod === 'inventory' && src !== undefined && !/BACKPACK_SLOTS/.test(src)) {
+        return src + '\nexport const BACKPACK_SLOTS = 27;\nexport const backpack = new Array(27).fill(null);\nexport function refreshStorageUI() {}';
+      }
+      return src;
     },
   };
 }

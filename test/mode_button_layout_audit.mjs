@@ -44,8 +44,14 @@ try {
       [375, 667], [390, 844], [412, 915],
     ];
     const rects = [];
+    let touchBranchRuns = 0; // 触屏分支实际执行次数（此前 13 视口全 mobile:false → 该分支一次都没跑过）
     for (const [w, h] of sizes) {
-      await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+      // 触屏视口必须真的模拟触屏：mobile:true + 触摸事件开启，CSS 的 (pointer: coarse) 才会命中，
+      // 触屏按钮组才会显示 —— 否则下面的 touchCapable 分支永远走不到。
+      const touch = h <= 480 || w <= 480;
+      await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: touch });
+      await send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: touch ? 5 : 0 });
+      await send('Emulation.setEmitTouchEventsForMouse', { enabled: touch, configuration: touch ? 'mobile' : 'desktop' });
       await pause(220);                       // 让 resize 事件 + rAF 布局跑完
       await evaluate('globalThis.__mcLayoutModeButton?.()');
       const d = await evaluate(`(()=>{
@@ -69,9 +75,12 @@ try {
       assert.equal(d.dbg.vw, w, `${w}x${h} resize 触发了重排（非陈旧尺寸）`);
       const touchCapable = d.hidden; // 触屏下 HUD 按钮由 CSS 隐藏，改查触屏按钮
       if (touchCapable) {
+        touchBranchRuns++;
         const t = await evaluate(`(()=>{const e=document.getElementById('tBtnMode');if(!e)return null;const b=e.getBoundingClientRect();
           return {l:b.left,t:b.top,r:b.right,b:b.bottom}})()`);
-        assert.ok(t && t.l >= 0 && t.t >= 0 && t.r <= w && t.b <= h, `${w}x${h} 触屏按钮在视口内`);
+        // 触屏按钮必须存在（此前 !null 恒真 → 元素缺失也算通过）
+        assert.ok(t, `${w}x${h} 触屏模式按钮存在`);
+        assert.ok(t.l >= 0 && t.t >= 0 && t.r <= w && t.b <= h, `${w}x${h} 触屏按钮在视口内`);
       } else {
         assert.ok(d.inView, `${w}x${h} 按钮完全在视口内 ${JSON.stringify(d.mode)}`);
         assert.ok(!d.compass, `${w}x${h} 不遮挡指南针`);
@@ -85,6 +94,8 @@ try {
       rects.push({ w, h, top: d.mode?.t, left: d.mode?.l, width: d.mode?.w, chosen: d.dbg.chosen });
       console.log(`  ${w}x${h}: anchor=${d.dbg.chosen} pos=(${Math.round(d.mode?.l ?? -1)},${Math.round(d.mode?.t ?? -1)}) size=${Math.round(d.mode?.w ?? 0)}x${Math.round(d.mode?.h ?? 0)} OK`);
     }
+    // 触屏分支必须真的被执行过（否则触屏布局等于零覆盖）
+    assert.ok(touchBranchRuns > 0, `触屏视口分支至少执行一次（实际 ${touchBranchRuns} 次）`);
     // 布局确实随窗口变化（不是写死一个位置）
     assert.notDeepEqual(
       { top: rects[0].top, left: rects[0].left, width: rects[0].width },

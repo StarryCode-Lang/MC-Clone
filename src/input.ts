@@ -2,7 +2,7 @@
  * 键鼠输入与指针锁定
  * 加载顺序见 index.html（依赖前序模块的全局符号）
  */
-import { T, _setCamMode, _setFastFlight, _setFlying, _setHinted, _setLastSpaceTap, _setMuted, camMode, creative, dead, fastFlight, flying, hinted, lastSpaceTap, muted, settings, sndMaster } from './config';
+import { T, _setCamMode, _setFastFlight, _setFlying, _setHinted, _setLastSpaceTap, _setMuted, camMode, creative, dead, effectivePixelRatio, fastFlight, flying, hinted, lastSpaceTap, muted, settings, sndMaster } from './config';
 import { camera, canvas, renderer } from './render';
 import { spawnDrop } from './fx';
 import { KEY_ALIAS, keys, player } from './player';
@@ -28,6 +28,7 @@ import { OBSIDIAN_PORTAL_FRAME, END_PORTAL_FRAME, SOUL_SAND, SOUL_SOIL, SOUL_FIR
 import { ignitePortal, activateEndPortal } from './redstone_ext';
 import { getBlock, setBlock } from './world';
 import { isAnyPanelOpen, registerPanel, setResumeHooks, topHotkeyPanel } from './ui/panels';
+import { markEnteredGame, overlayMode, setUiMode } from './ui/mode';
 import { toggleGameMode } from './mode_button';
 
 
@@ -51,6 +52,8 @@ function enterGameInput() {
   // 即使锁定失败，一次点击也必须关闭菜单并启用键盘/普通鼠标移动。
   locked = true;
   overlayEl.style.display = 'none';
+  markEnteredGame();
+  setUiMode('playing');
   setGameCursor(true);
   canvas.tabIndex = 0;
   canvas.focus({ preventScroll: true });
@@ -68,7 +71,10 @@ export function releaseGameInput(showPause = false) {
   _setFastFlight(false); // 暂停 / 退出锁定 / 面板与死亡路径统一复位极速飞行
   _setPlaceTimer(0);
   for (const k in keys) keys[k] = false;
-  if (showPause) overlayEl.style.display = 'flex';
+  if (showPause) {
+    overlayEl.style.display = 'flex';
+    setUiMode(overlayMode());
+  }
   if (document.pointerLockElement === canvas) document.exitPointerLock();
 }
 function requestNativePointerLock() {
@@ -81,10 +87,23 @@ function requestNativePointerLock() {
 export function lockPointer() {
   if (IS_TOUCH_DEVICE) {
     overlayEl.style.display = 'none';
+    setUiMode('playing');
     return;
   }
   enterGameInput();
   requestNativePointerLock();
+}
+/** 暂停层 Esc 继续游戏：只进逻辑游玩态，**不**请求原生指针锁。
+ *  Chrome 会把同一个 Esc 键当成「退出指针锁」：先 requestPointerLock() 拿到锁，
+ *  紧接着 pointerlockchange 又把它退掉，回到暂停层（实测复现：mode 卡在 paused、
+ *  overlay 回到 flex，而 canvas 已拿到焦点）。用户点一下画布即可重新拿到原生锁。 */
+export function resumeGameInput() {
+  if (IS_TOUCH_DEVICE) {
+    overlayEl.style.display = 'none';
+    setUiMode('playing');
+    return;
+  }
+  enterGameInput();
 }
 
 /* ============================================================
@@ -102,7 +121,7 @@ registerPanel({ id: 'mapOverlay', isOpen: () => mapOpen, close: () => toggleMap(
 // 关闭面板后的统一收尾（恢复游戏输入 / 退回暂停层）
 setResumeHooks({
   lock: () => lockPointer(),
-  showPause: () => { overlayEl.style.display = 'flex'; },
+  showPause: () => { overlayEl.style.display = 'flex'; setUiMode(overlayMode()); },
   canFallback: () => !IS_TOUCH_DEVICE && !locked && !isAnyPanelOpen() && !dead,
 });
 canvas.addEventListener('click', () => {
@@ -119,7 +138,10 @@ document.addEventListener('pointerlockchange', () => {
     releaseGameInput(false);
     // 面板清单统一走注册表（此前手写清单漏了交易/成就/统计/合成器/信标，
     // 退出指针锁时主菜单会盖在面板上）。
-    overlayEl.style.display = (isAnyPanelOpen() || dead) ? 'none' : 'flex';
+    const showOverlay = !(isAnyPanelOpen() || dead);
+    overlayEl.style.display = showOverlay ? 'flex' : 'none';
+    // 面板 / 地图 / 死亡态保持当前模式；否则退回暂停层（或标题菜单）。
+    if (showOverlay) setUiMode(overlayMode());
     if (!invOpen) {
       const bp = document.getElementById('btnPlay');
       if (bp) {
@@ -245,8 +267,15 @@ document.addEventListener('keydown', e => {
     else if (/^Digit[1-9]$/.test(code)) selectSlot(parseInt(code[5]) - 1);
     return;
   }
+  // 地图：Esc 关闭（mapOverlay 以 hotkeys:false 登记，不参与上面的面板栈；
+  // 此前地图只有 Tab/G 能关，鼠标用户无任何关闭途径）。
+  if (mapOpen && code === 'Escape') { e.preventDefault(); toggleMap(); return; }
   // 无原生 Pointer Lock 的内嵌浏览器用 Escape 退出逻辑游玩状态。
-  if (code === 'Escape' && locked && document.pointerLockElement !== canvas) {
+  // 必须尊重 defaultPrevented：menus.ts ↔ input.ts 是循环导入，menus.ts 的 document
+  // keydown 监听器可能先于本监听器注册并先执行 —— 暂停层按 Esc 时它会 preventDefault()
+  // 并把 locked 置 true（继续游戏），本分支若不看 defaultPrevented 就会把刚恢复的
+  // 游玩态立刻又退回暂停层（实测复现：同一 keydown 内 resume → pause 往返）。
+  if (code === 'Escape' && locked && document.pointerLockElement !== canvas && !e.defaultPrevented) {
     e.preventDefault();
     releaseGameInput(true);
     return;
@@ -335,11 +364,36 @@ document.addEventListener('keyup', e => {
   keys[code] = false;
   if (code === 'KeyW') sprintLatch = false; // 松开 W 结束双击疾跑
 });
-window.addEventListener('resize', () => {
+/* —— resize / DPR 变化都要重算像素比 ——
+ * 此前 resize 只调 setSize：页面以 DPR=2 初始化后若 DPR 变 1（浏览器缩放 / 跨显示器移动），
+ * 画布后备缓冲会停留在 2× 尺寸（1080p 下 14.7M 像素），帧时间从 13ms 恶化到 44ms。
+ * setPixelRatio 会按当前逻辑尺寸重算后备缓冲，故必须先于 setSize 调用。 */
+function applyRendererSize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(effectivePixelRatio());
   renderer.setSize(innerWidth, innerHeight);
-});
+}
+window.addEventListener('resize', applyRendererSize);
+/* DPR 变化不触发 resize：单独用 matchMedia('(resolution: Xdppx)') 的 change 事件监听。
+ * 该查询只匹配一个具体值，故每次变化后按新 DPR 重新挂载。 */
+let dprMql: MediaQueryList | null = null;
+function onDprChange() {
+  if (dprMql) {
+    if (dprMql.removeEventListener) dprMql.removeEventListener('change', onDprChange);
+    else if (dprMql.removeListener) dprMql.removeListener(onDprChange);
+    dprMql = null;
+  }
+  applyRendererSize();
+  armDprWatch();
+}
+function armDprWatch() {
+  if (typeof matchMedia !== 'function' || typeof devicePixelRatio === 'undefined') return;
+  dprMql = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+  if (dprMql.addEventListener) dprMql.addEventListener('change', onDprChange);
+  else if (dprMql.addListener) dprMql.addListener(onDprChange);
+}
+armDprWatch();
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseGameInput(false); });
 
 /* ==== 跨模块可写状态 setter（模块化改造自动生成） ==== */

@@ -48,10 +48,15 @@ export const WORLDGEN_VERSION = 42;
 export const gameRules = { keepInventory: true, doDaylightCycle: true, doMobSpawning: true, doMobLoot: true }; // D140 生物生成开关 + R9-E D265 掉落开关（官方 doMobLoot，只门禁物品掉落、经验保留——边界） // v8：D42 沙漠神殿结构接入（自然世界）——地形输出改变，v7 缓存/存档整体失效重建
 const requestedRd = Number.parseInt(params.get('rd') || '', 10);
 /**
- * 默认视距按「输出像素量」定标（实测：Iris Xe 集显在 2560×1440 下 rd=48 时
- * 极速飞行只有 81.5fps、rd=18 才稳定 90fps；1080p 则 rd=48 无压力）。
- * 2K 及以上输出默认 18 区块，1080p 级默认 32，更小窗口保持 48。
- * 玩家在设置里手动改过视距（或 URL `?rd=`）时以玩家为准——升到 48 在 2K 下会掉到 ~80fps，
+ * 默认视距按「输出像素量」定标。
+ *
+ * 实测口径（原生 2560×1440、均衡档 quality=1、像素比 1、关闭 DRS，Iris Xe 集显）：
+ *   - 视距是 2K 下唯一有效的杠杆：rd=48 时极速飞行明显掉帧，降到 16 后各场景明显好转；
+ *   - 但即使 rd=16 也**没有**稳定 90fps：最好一组为自然·静止 87.72fps（p95 11.3ms），
+ *     移动类动作（步行/飞行/跳跃）实测在 62–87fps 区间，p95 22–33ms。
+ * 因此这里的取值是「在 2K 下保住可玩帧率」的折中，不是「90fps 达标点」；
+ * 1080p 级输出默认 32，更小窗口保持 48。
+ * 玩家在设置里手动改过视距（或 URL `?rd=`）时以玩家为准——升到 48 在 2K 下会掉帧，
  * 属于用户主动选择画质优先。
  */
 function rdByPixels(): number {
@@ -59,7 +64,7 @@ function rdByPixels(): number {
   const px = (window.innerWidth || 1280) * (window.innerHeight || 800);
   const dprCap = Math.min(2, window.devicePixelRatio || 1);
   const outPx = px * dprCap * dprCap;
-  if (outPx >= 3_200_000) return 16;   // 2K 及以上：实测唯一有效杠杆是视距，2K@90 稳定点在 rd=16
+  if (outPx >= 3_200_000) return 16;   // 2K 及以上：实测唯一有效杠杆是视距（rd=16 可保住可玩帧率，非 90fps 达标点）
   if (outPx >= 1_400_000) return 32;   // 1080p ~ 1440p：GPU 仍有富余，给足视距
   return 48;                           // 更小的窗口按原始视距跑
 }
@@ -239,6 +244,7 @@ const I18N = {
     crafterTitle: '合 成 器', crafterHint: '左键格子：取回 / 放入整堆 · 右键格子：取 1 个 · 点击下方快捷栏切换选中格 · 关闭后内容留在合成器 · E / Esc 关闭',
     uiClose: '关 闭',
     craftTableTitle: '工 作 台', craftTableHint: '按官方 3×3 形状摆放材料 · 点击结果格取出 · E / Esc 关闭',
+    craftHint2: '把材料放进 2×2 格（随身合成）· 点击结果格取出 · E / Esc 关闭',
     recipeBookL: '配方书', recipeBookHint: '点击配方自动摆料（可合成时）', craftClear: '清空',
     craftShapeNo: '摆放形状不匹配',
     diffL: '难度', diffPeaceful: '和平', diffEasy: '简单', diffNormal: '普通', diffHard: '困难',
@@ -349,6 +355,7 @@ const I18N = {
     crafterTitle: 'Crafter', crafterHint: 'Left click a cell to take or place a stack · right click to take one · tap the hotbar below to switch slot · contents stay in the crafter · E / Esc to close',
     uiClose: 'Close',
     craftTableTitle: 'Crafting Table', craftTableHint: 'Arrange materials in the official 3×3 shape · click the result · E / Esc to close',
+    craftHint2: 'Place materials in the 2×2 grid (inventory crafting) · click the result · E / Esc to close',
     recipeBookL: 'Recipe Book', recipeBookHint: 'Click a recipe to auto-fill (when craftable)', craftClear: 'Clear',
     craftShapeNo: 'Pattern does not match',
     diffL: 'Difficulty', diffPeaceful: 'Peaceful', diffEasy: 'Easy', diffNormal: 'Normal', diffHard: 'Hard',

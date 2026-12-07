@@ -16,6 +16,7 @@
  * 以上是对官方 Java 版 EnchantmentMenu 的等价形状实现，权重表只覆盖本项目已有的 4 种附魔。
  */
 import type { ItemStack } from './types';
+import { MAX_ENCH_ENTRIES } from './ench_limits.ts';
 import {
   COBBLE, durabilityFor, ITEMS, IT_AXE_D, IT_AXE_G, IT_AXE_I, IT_AXE_S, IT_AXE_W, IT_BOW, IT_BOOK, IT_CHESTPLATE,
   IT_DIAMOND, IT_COPPER_INGOT, IT_SPEAR_C, IT_SPEAR_D, IT_SPEAR_G, IT_SPEAR_I, IT_SPEAR_N, IT_SPEAR_S, IT_SPEAR_W,
@@ -347,6 +348,9 @@ export function setEnchant(s: ItemStack, id: number, level: number): boolean {
   const list = s.ench ? s.ench.slice() : [];
   let replaced = false;
   for (let i = 0; i + 1 < list.length; i += 2) if (list[i] === id) { list[i + 1] = lv; replaced = true; break; }
+  // 变更侧闸门：条目已满时不再新增（升级已有条目仍允许）。
+  // 此前无上限 → 物品可带 >=5 条附魔 → serializeSlot 写出超限数组 → 读档时 validEnch 判损坏 → 整份存档被拒。
+  if (!replaced && list.length >= MAX_ENCH_ENTRIES) return false;
   if (!replaced) list.push(id, lv);
   s.ench = list;
   return true;
@@ -585,7 +589,7 @@ export type AnvilPlan =
  *  - 总花费 > 39 → { tooExpensive: true }（官方 "Too Expensive!"，创造模式由 UI 免检）；
  *  - 返回 null = 无可执行操作（类型不同 / 无耐久物品 / 目标满耐久且无附魔可并 —— 官方显示红叉）；
  *  - priorWork：官方 prior work penalty（每用一次铁砧指数累计）；本项目未在 ItemStack 上实现
- *    该字段，默认 0，参数预留给后续批次（见 docs/minecraft-alignment.md 边界）。 */
+ *    该字段，默认 0，参数预留给后续批次。 */
 export function anvilPlan(
   target: ItemStack | null | undefined,
   sacrifice: ItemStack | null | undefined,

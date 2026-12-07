@@ -11,6 +11,7 @@
  */
 import { AIR, EXT_SOLID, FIRE_BLOCK, SOLID, SOUL_FIRE, SOUL_SAND, SOUL_SOIL, isFireBlock, isLitCampfire } from './blocks';
 import { chunks, ckey, getBlock, setBlock } from './world';
+import { decodeEditCell, registerTimedBlockRehydrator } from './timed_blocks';
 import { damage } from './survival';
 import { player } from './player';
 
@@ -46,6 +47,18 @@ export function igniteAt(x: number, y: number, z: number, ttl = FIRE_TTL): boole
   fires.set(keyOf(x, y, z), { x, y, z, ttl });
   return true;
 }
+
+/* 补登记（D2.6）：火焰方块随 chunkEdits 落档，但 TTL 侧表是纯内存 → 区块重建/读档后
+ * 火焰块还在、计时没了 → 永不熄灭（永久火焰）。这里在区块编辑回放时按方块 ID 补登记，
+ * 计时从默认时长重新开始（剩余 TTL 不跨档保留是已知近似）。 */
+registerTimedBlockRehydrator((cx, cz, edits) => {
+  for (const [i, t] of edits) {
+    if (t !== FIRE_BLOCK && t !== SOUL_FIRE) continue;
+    const [x, y, z] = decodeEditCell(cx, cz, i);
+    const k = keyOf(x, y, z);
+    if (!fires.has(k)) fires.set(k, { x, y, z, ttl: FIRE_TTL });
+  }
+});
 
 /** 区块数据释放/卸载时批量注销（mesher.updateChunks 调用；重载后由再次引燃重新登记）。 */
 export function fireUnregisterChunk(cx: number, cz: number): void {

@@ -7,6 +7,7 @@ import { T, _setFastFlight, _setFlying, creative, fastFlight, flying, touchSens 
 import { IS_TOUCH_DEVICE } from './device';
 import { resetTouchMove, setTouchMove, touchMove } from './touch_state';
 import { _setMouseL, _setMouseR, locked, overlayEl, releaseGameInput } from './input';
+import { setUiMode } from './ui/mode';
 import { fireHeldBow, _setPlaceTimer } from './interaction';
 import { initAudio } from './audio';
 import { closeCrafting, isCraftOpen, openCrafting } from './crafting';
@@ -55,8 +56,11 @@ if (IS_TOUCH) {
     #tBtnSneak { right:max(96px, calc(env(safe-area-inset-right) + 96px)); bottom:max(190px, calc(env(safe-area-inset-bottom) + 172px)); }
     #tBtnSprint { left:max(42px, calc(env(safe-area-inset-left) + 42px)); bottom:max(246px, calc(env(safe-area-inset-bottom) + 228px)); min-width:62px; height:46px; }
     #tBtnFast { left:max(112px, calc(env(safe-area-inset-left) + 112px)); bottom:max(246px, calc(env(safe-area-inset-bottom) + 228px)); min-width:62px; height:46px; }
-    #tBtnInventory { right:max(72px, calc(env(safe-area-inset-right) + 72px)); top:max(14px, env(safe-area-inset-top)); }
-    #tBtnPause { right:max(14px, env(safe-area-inset-right)); top:max(14px, env(safe-area-inset-top)); min-width:48px; width:48px; }
+    /* 右上角按钮组：排在指南针（#compassWrap：right 10u + 72u 见方）左侧。指南针左边缘
+       距右 = max(14px,env) + 82u，所以暂停键的右边缘还要再让 8px 间距；物品键再让出
+       暂停键自身 48px + 8px。此前写成 +82u（漏了暂停键宽度）导致暂停键仍压在指南针上。 */
+    #tBtnInventory { right:calc(max(14px, env(safe-area-inset-right)) + 82 * var(--u) + 64px); top:max(14px, env(safe-area-inset-top)); }
+    #tBtnPause { right:calc(max(14px, env(safe-area-inset-right)) + 82 * var(--u) + 8px); top:max(14px, env(safe-area-inset-top)); min-width:48px; width:48px; }
     #tBtnMode { left:max(14px, env(safe-area-inset-left)); top:max(14px, env(safe-area-inset-top));
       min-width:clamp(64px, 9vw, 88px); height:clamp(40px, 6vh, 50px); font-size:clamp(11px, 1.4vw, 13px); }
     #touchModalClose { position:fixed; right:max(14px, env(safe-area-inset-right)); top:max(14px, env(safe-area-inset-top));
@@ -355,6 +359,7 @@ if (IS_TOUCH) {
     touchPlaying = false;
     releaseGameInput(false);
     overlayEl.style.display = 'flex';
+    setUiMode('paused'); // 与入口同因：不依赖异步 MutationObserver
     const play = document.getElementById('btnPlay') as HTMLButtonElement;
     play.dataset.started = '1';
     play.textContent = T('continueGame');
@@ -388,6 +393,11 @@ if (IS_TOUCH) {
     initAudio();
     markGameStarted();
     overlayEl.style.display = 'none';
+    // 同步切到 playing：overlay 的 MutationObserver 是异步回调，而触屏自检 / 玩家在
+    // 同一帧内就会去取 #joyBase 的 rect。此前这里只写 inline display，data-ui-mode
+    // 仍是 boot/menu → `html[data-ui-mode="menu"] #touchUI{display:none!important}`
+    // 让 #touchUI 计算宽度为 0，摇杆半径 0 → forward 变 NaN（TOUCH:analog-joystick:FAIL）。
+    setUiMode('playing');
     const orientation = screen.orientation as ScreenOrientation & { lock?: (mode: 'landscape') => Promise<void> };
     try { orientation.lock?.('landscape').catch(() => {}); } catch { /* 浏览器不支持时由旋转提示兜底 */ }
     refreshTouchUI();
@@ -480,6 +490,16 @@ if (IS_TOUCH) {
       return `${id}=${Math.round(r.left)},${Math.round(r.right)}`;
     }).join(';');
     check('responsive-bounds', within, `${innerWidth}x${innerHeight};${actionRects}`);
+    // 右上角：暂停 / 物品键必须在指南针左侧且彼此不重叠（此前只查「在屏内」，重叠也能过）
+    {
+      const rect = (id: string) => document.getElementById(id)!.getBoundingClientRect();
+      const overlap = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const cp = document.getElementById('compassWrap');
+      const pauseR = rect('tBtnPause');
+      const invR = rect('tBtnInventory');
+      const clear = (!cp || !overlap(pauseR, cp.getBoundingClientRect())) && !overlap(pauseR, invR);
+      check('topright-no-overlap', clear, `pause=${Math.round(pauseR.left)},${Math.round(pauseR.right)} inv=${Math.round(invR.left)},${Math.round(invR.right)}`);
+    }
     check('crosshair', document.documentElement.classList.contains('touch-input') && getComputedStyle(document.getElementById('crosshair')!).display !== 'none');
     check('desktop-isolation', !locked && document.pointerLockElement == null);
 

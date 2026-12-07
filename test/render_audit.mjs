@@ -78,7 +78,10 @@ await withBrowser({
       const {ckey}=await import('/src/world.ts');
       let covered=0;
       for(const id of [...Object.keys(BLOCKS),...Object.keys(ITEMS)]){
-        const cv=iconFor(+id),px=cv.getContext('2d').getImageData(0,0,48,48).data;
+        const cv=iconFor(+id);
+        // 画布尺寸取 iconFor 实际返回的 canvas（此前硬编码 48×48：若生产改了图标尺寸，
+        // 这里仍按 48×48 取像素 → 断言失真）。
+        const px=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data;
         if(!px.some((v,i)=>i%4===3&&v>0))throw Error('blank icon '+id);
         if(ITEMS[id] && !itemSpriteGeometry(+id).attributes.position.count)throw Error('empty model '+id);
         covered++;

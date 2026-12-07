@@ -7,7 +7,7 @@ import { setSmaa, setVisualQuality } from './render';
 import { visualQuality } from './lighting_quality';
 import { ITEMS, isBlockItem, isItem } from './blocks';
 import { selIdx, slots } from './inventory';
-import { lockPointer, releaseGameInput } from './input';
+import { lockPointer, releaseGameInput, resumeGameInput } from './input';
 import { FANTASY_WORLD } from './config';
 import { clearSave, exportWorldBackup, hasSave, importWorldBackup, restoreFromBackupSlot } from './save';
 import { IS_TOUCH_DEVICE } from './device';
@@ -17,6 +17,8 @@ import { unlocked } from './achievements';
 import { ADVANCEMENT_TABS, advancementProgress, advancementVisible, allAdvancements, tabProgress } from './advancements';
 import { stats, statsCategories } from './stats';
 import { closePanelAndResume, createOverlayPanel, markPanelOpen, registerPanel, setPanelOpen } from './ui/panels';
+import { getUiMode, watchOverlayMode } from './ui/mode';
+import { initGuiScale } from './ui/scale';
 
 
 /* ============================================================
@@ -38,7 +40,9 @@ function showMenu(v: MenuView) {
   const lastMenu = currentMenu;
   currentMenu = v;
   for (const k of Object.keys(menuViews) as MenuView[]) menuViews[k].style.display = k === v ? 'flex' : 'none';
-  const focus = v === 'main' ? (lastMenu === 'settings' ? byId('btnSettings') : byId('btnHelp'))
+  // 返回主菜单时把焦点还给「刚才进来的那个按钮」；从启动直接进主菜单时聚焦主操作。
+  const focus = v === 'main'
+    ? (lastMenu === 'settings' ? byId('btnSettings') : lastMenu === 'help' ? byId('btnHelp') : byId('btnPlay'))
     : menuViews[v].querySelector<HTMLElement>('h2');
   if (focus) {
     if (v !== 'main') focus.tabIndex = -1;
@@ -46,12 +50,30 @@ function showMenu(v: MenuView) {
   }
   menuViews[v].scrollTo(0, 0);
 }
-byId('overlay').addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && currentMenu !== 'main' && !(event.target instanceof HTMLSelectElement)) {
-    event.preventDefault();
-    showMenu('main');
-  }
+/* Esc 派发：监听提到 document。此前挂在 #overlay 上 —— 点一下遮罩空白处焦点落到 body，
+ * Esc 就完全失效（实拍验证：设置面板里点空白后按 Esc 无反应）。按 UI 模式派发：
+ *   设置 / 帮助 → 返回主菜单；暂停层 → 回到游戏；标题菜单 → 无操作。
+ * 面板 / 地图的 Esc 仍由 input.ts 的面板栈与地图分支处理（此处早退，避免重复关闭）。 */
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  const t = event.target;
+  // 输入控件内的 Esc 归控件自己（配方书搜索框 / 铁砧改名 / 下拉 / 滑条）
+  if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement
+    || t instanceof HTMLTextAreaElement) return;
+  const mode = getUiMode();
+  if (mode !== 'menu' && mode !== 'paused') return;
+  event.preventDefault();
+  if (currentMenu !== 'main') { showMenu('main'); return; }
+  // 暂停层 Esc = 继续游戏。用 resumeGameInput 而不是 lockPointer：Chrome 会把
+  // 同一个 Esc 当成「退出指针锁」，请求原生锁会被立刻退回来。
+  if (mode === 'paused') resumeGameInput();
 });
+/* overlay 的 display 变化 → UI 模式（menu / paused / playing）。用 MutationObserver 收敛
+ * 五处直接写 overlayEl.style.display 的调用点（input.ts / ui/panels.ts / touch.ts /
+ * crafting.ts / crafter_ui.ts），避免再制造一处真源分裂。 */
+watchOverlayMode(byId('overlay'));
+/* 图标尺寸吸附到图集 16px 逻辑像素网格的整数倍（设备像素）。 */
+initGuiScale();
 // “开始”和“继续”统一走入场路径，不需要先进设置界面。
 const btnPlay = byId<HTMLButtonElement>('btnPlay');
 btnPlay.addEventListener('click', () => {
@@ -59,6 +81,10 @@ btnPlay.addEventListener('click', () => {
   btnPlay.textContent = T('continueGame');
   if (!IS_TOUCH_DEVICE) lockPointer();
 });
+/* 启动时把焦点放到主操作上：此前启动后从不调用 showMenu('main')，主菜单没有初始焦点，
+ * 键盘用户按 Tab 的第一个可聚焦元素是 #btnMode（HUD 模式按钮，按 Enter 会直接改游戏模式）。
+ * node 契约的迷你 DOM 元素没有 focus：守卫掉，别在模块求值期炸。 */
+if (typeof btnPlay.focus === 'function') btnPlay.focus({ preventScroll: true });
 /* —— 存档菜单：有存档时「开始游戏」变为「继续游戏」（存档已在启动时自动应用），并显示「新世界」—— */
 const btnNewWorld = byId('btnNewWorld');
 const btnWorldStyle = document.createElement('button');
@@ -240,7 +266,7 @@ function applyLang() {
   byId('chestTitleEl').textContent = T('chestTitle');
   byId('chestHintEl').textContent = T('chestHint');
   byId('craftTitleEl').textContent = T('craftTitle');
-  byId('craftHintEl').textContent = T('craftHint');
+  byId('craftHintEl').textContent = T(byId('craftPanel').dataset.span === '2' ? 'craftHint2' : 'craftHint');
   // 各工作台面板的标题 / 提示（此前切英文后仍是中文）
   byId('enchantTitleEl').textContent = T('enchantTitle');
   byId('enchantHintEl').textContent = T('enchantHint');

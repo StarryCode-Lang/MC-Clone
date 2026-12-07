@@ -16,7 +16,7 @@ import { chunks, ckey, getBlock, setBlock } from './world';
 import { matOpaque, uLightsUniform } from './mesher';
 import { camera, scene } from './render';
 import { isSolid, player } from './player';
-import { addItem, blockGeo } from './inventory';
+import { addItem, addItemsPartial, blockGeo, freeCapacityFor } from './inventory';
 import { killMob, mobs, spawnMobAt } from './entities';
 import { addEffect, effectRemaining } from './effects';
 import { armorSlots } from './armor';
@@ -334,7 +334,11 @@ function releaseDropMesh(mesh: THREE.Mesh) {
   scene.remove(mesh);
   if (dropMeshPool.length < 64) dropMeshPool.push(mesh); // 几何/材质共享，只回收 Mesh
 }
-export function spawnDrop(x: number, y: number, z: number, type: number, vx = 0, vz = 0, hold = 0.4) {
+/**
+ * 生成一个掉落物实体。
+ * count：堆叠数量（缺陷 2.9：合并后的堆要按整堆拾取，默认 1 保持既有调用方行为不变）。
+ */
+export function spawnDrop(x: number, y: number, z: number, type: number, vx = 0, vz = 0, hold = 0.4, count = 1) {
   const mesh = acquireDropMesh();
   if ((isItem(type) && !isBlockItem(type)) || isPlant(type) || isTorch(type)) {
     mesh.geometry = itemSpriteGeometry(type)!;
@@ -348,7 +352,7 @@ export function spawnDrop(x: number, y: number, z: number, type: number, vx = 0,
   mesh.rotation.set(0, 0, 0);
   mesh.position.set(x, y, z);
   scene.add(mesh);
-  drops.push({ mesh, type, vy: 3.2, vx, vz, hold, age: 0 });
+  drops.push({ mesh, type, count, vy: 3.2, vx, vz, hold, age: 0 });
 }
 let dropMergeT = 0;
 export function updateDrops(dt: number, now: number) {
@@ -387,7 +391,17 @@ export function updateDrops(dt: number, now: number) {
       const sp = Math.min(15, 3 + d.age * 8);
       p.x += dx / dl * sp * dt; p.y += dy / dl * sp * dt; p.z += dz / dl * sp * dt;
       if (dl < 0.55) {
-        addItem(d.type);
+        // 缺陷 2.9：按整堆拾取。旧实现走 addItem(d.type)（每次只 +1），
+        // 合并后的堆（N 件）只进 1 件，实体随即被 remove → N-1 件静默丢失。
+        const total = d.count ?? 1;
+        // 快捷栏完全装不下时不吸收：官方行为是物品留在地上（不消失）。
+        // 也避免「吸收失败 → 放回 → 下一帧再吸收」的无尽循环。
+        if (freeCapacityFor(d.type) <= 0) continue;
+        const left = addItemsPartial(d.type, total);
+        if (left > 0) {
+          // 装不下的部分放回地上（官方行为：物品不会凭空消失）。
+          spawnDrop(p.x, p.y, p.z, d.type, 0, 0, 0.3, left);
+        }
         playTone(760, 0.06, 'square', 0.05, 980);
         releaseDropMesh(d.mesh);
         drops.splice(i, 1);

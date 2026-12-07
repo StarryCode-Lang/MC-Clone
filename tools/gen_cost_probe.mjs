@@ -1,4 +1,4 @@
-// 世界生成成本探针（docs/remaining-issues.md 2.2）：实测 genChunkData + stampWorldgenExt
+// 世界生成成本探针：实测 genChunkData + stampWorldgenExt
 // 的自然世界单区块耗时，并单独统计 stampBiomeDecor 的贡献。
 //
 // 用法：

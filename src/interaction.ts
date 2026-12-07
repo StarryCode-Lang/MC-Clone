@@ -501,7 +501,7 @@ export function tryPlace(hit: PlaceHit | null) {
     return;
   }
   /* —— 第9波：火把花/瓶子草种植（种子/荚果/成株均可直接成株；官方 4 阶段在本项目按
-   * 「嗅探兽→种子→成株」链简化，边界见 docs/minecraft-alignment.md）——
+   * 「嗅探兽→种子→成株」链简化）——
    *  支撑只要求实心顶面（耕地/泥土/草方块均实心）。 */
   if (hit && (s.type === IT_TORCHFLOWER_SEEDS || s.type === IT_TORCHFLOWER) && hit.fy === 1 && isSolid(hit.b)
     && py >= 1 && py < H && getBlock(px, py, pz) === AIR) {

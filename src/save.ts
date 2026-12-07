@@ -23,7 +23,7 @@ import { SEED_STORAGE_KEY, WORLDGEN_VERSION, NETHER_WORLD, END_WORLD, WORLD_FAMI
 import { SEED, FANTASY_WORLD, _setCreative, _setDayTime, _setRestT, creative, dayTime, restT, gameRules } from './config';
 import { chunkEdits } from './world';
 import { player, respawnPos, setRespawnPos } from './player';
-import { slots, selIdx } from './inventory';
+import { slots, selIdx, backpack, BACKPACK_SLOTS, refreshStorageUI } from './inventory';
 import { armorSlots, setArmorSlots } from './armor';
 import { maxStackFor, durabilityFor } from './blocks';
 import { weather, weatherTarget, wCur, _setWeather, _setWeatherT } from './weather';
@@ -73,6 +73,10 @@ let db: IDBDatabase | null = null;
 let ready = false;
 let gameStarted = false; // 只有真正开始游玩后才允许写档（防止打开页面不动就覆盖旧档）
 let saveInFlight = false;
+/* 存档代号：clearSave（清档/换世界）时递增。在飞写入捕获代号，
+ * 若写入期间代号变了，说明期间发生了清档 → 该写入的结果已过期（残留 manifest 会让
+ * 新世界 hasSave() 仍为 true），落定后必须把刚写的记录再删一次。 */
+let saveEpoch = 0;
 let pendingCursorDrops: Array<{ type: number, count: number }> = [];
 export function takePendingCursorDrops() { const out = pendingCursorDrops; pendingCursorDrops = []; return out; }
 
@@ -288,6 +292,7 @@ export function buildSave(): SaveData {
       xp: xpTotal,
     },
     inv: serializeSlots(slots),
+    bp: serializeSlots(backpack),
     armor: serializeSlots(armorSlots),
     sel: selIdx,
     creative,
@@ -401,13 +406,21 @@ function readPrefixKeys(store: IDBObjectStore, prefix: string, sub: string): Pro
     } catch { resolve([]); }
   });
 }
-async function readSegmented(prefix: string, storeName: string): Promise<SegmentedRead | null> {
+/** 分段读结果的三态：ok=完整读到；missing=无清单（全新档）；corrupt=清单存在但指纹不符（损坏）。
+ *  区分 missing 与 corrupt 是 P0 修复的前提：损坏时不能再回退到「已删除的旧版单条记录」
+ *  （那条记录在首次分段写入成功后就被删了 → 回退必然读不到 → 整档静默消失）。 */
+type SegmentedReadResult =
+  | { status: 'ok'; read: SegmentedRead }
+  | { status: 'missing' }
+  | { status: 'corrupt' };
+
+async function readSegmented(prefix: string, storeName: string): Promise<SegmentedReadResult> {
   const database = db;
-  if (!database) return null;
+  if (!database) return { status: 'missing' };
   let store: IDBObjectStore;
-  try { store = database.transaction(storeName, 'readonly').objectStore(storeName); } catch { return null; }
+  try { store = database.transaction(storeName, 'readonly').objectStore(storeName); } catch { return { status: 'missing' }; }
   const manifest = await reqGet<SaveManifest>(store, manifestKey(prefix));
-  if (!manifest || manifest.v !== SAVE_SEGMENT_FORMAT || !manifest.segs || !manifest.shards) return null;
+  if (!manifest || manifest.v !== SAVE_SEGMENT_FORMAT || !manifest.segs || !manifest.shards) return { status: 'missing' };
   const orphans: string[] = [];
   // 固定段：清单引用的记录指纹不符 = 损坏；清单未引用的旧记录 = 孤儿（跳过并收集）。
   const segRecs = await readPrefixRange<SegmentRecord>(store, prefix, ':seg:');
@@ -415,20 +428,20 @@ async function readSegmented(prefix: string, storeName: string): Promise<Segment
   for (const rec of segRecs) {
     if (!rec || !rec.seg) { orphans.push(segKey(prefix, '')); continue; }
     if (!(rec.seg in manifest.segs)) { orphans.push(segKey(prefix, rec.seg)); continue; }
-    if (rec.fp !== manifest.segs[rec.seg]) return null; // 被引用的段指纹不符 = 损坏
+    if (rec.fp !== manifest.segs[rec.seg]) return { status: 'corrupt' }; // 被引用的段指纹不符 = 损坏
     segs[rec.seg] = rec.data;
   }
-  for (const id of Object.keys(manifest.segs)) if (!(id in segs)) return null;
+  for (const id of Object.keys(manifest.segs)) if (!(id in segs)) return { status: 'corrupt' };
   // 编辑分片清单
   const shardRecs = await readPrefixRange<EditShardManifest>(store, prefix, ':em:');
   const shards = new Map<number, Record<string, string>>();
   for (const rec of shardRecs) {
     if (!rec) continue;
     if (!(String(rec.shard) in manifest.shards)) { orphans.push(editShardKey(prefix, rec.shard)); continue; }
-    if (rec.fp !== manifest.shards[String(rec.shard)]) return null;
+    if (rec.fp !== manifest.shards[String(rec.shard)]) return { status: 'corrupt' };
     shards.set(rec.shard, rec.segs);
   }
-  for (const id of Object.keys(manifest.shards)) if (!shards.has(Number(id))) return null;
+  for (const id of Object.keys(manifest.shards)) if (!shards.has(Number(id))) return { status: 'corrupt' };
   // 区块编辑记录
   const chunkRecs = await readPrefixRange<EditChunkRecord>(store, prefix, ':ec:');
   const edits: Record<string, number[]> = {};
@@ -436,13 +449,13 @@ async function readSegmented(prefix: string, storeName: string): Promise<Segment
     if (!rec) continue;
     const fp = shards.get(rec.shard)?.[rec.key];
     if (fp === undefined) { orphans.push(editChunkKey(prefix, rec.shard, rec.key)); continue; } // 孤儿区块记录
-    if (rec.fp !== fp) return null; // 被引用的区块记录指纹不符 = 损坏
+    if (rec.fp !== fp) return { status: 'corrupt' }; // 被引用的区块记录指纹不符 = 损坏
     edits[rec.key] = rec.data;
   }
   for (const [shard, map] of shards) {
-    for (const key of Object.keys(map)) if (!(key in edits)) return null; // 清单里有、记录缺 = 损坏
+    for (const key of Object.keys(map)) if (!(key in edits)) return { status: 'corrupt' }; // 清单里有、记录缺 = 损坏
   }
-  return { manifest, segs, shards, edits, orphans };
+  return { status: 'ok', read: { manifest, segs, shards, edits, orphans } };
 }
 
 /** 一次存档的写入计划：哪些记录要写、哪些要删、清单长什么样。 */
@@ -571,9 +584,15 @@ async function writeFullSegmented(database: IDBDatabase, slot: string, data: Sav
 export function saveGame(sync = false): Promise<SaveResult> {
   if (restorePending) return Promise.resolve('unchanged'); // D120：备份恢复进行中，禁止自动保存覆盖
   if (!ready || !db || !gameStarted) return Promise.resolve('unavailable');
+  /* 并发闸门前置（P0）：原先这个判断在 buildSave()+planSegments() 之后，
+   * 而关闭标签页时 pagehide / beforeunload / visibilitychange 三个事件会连发三次
+   * saveGame(true) → 每次都白做一遍全量序列化 + 指纹比对才发现自己忙。
+   * 前置后：第一次进入写入，其余两次立刻返回 busy（不改写盘语义）。 */
+  if (saveInFlight) { saveStats.busy++; return Promise.resolve('busy'); }
   const database = db;
   if (!sync && !saveDirty) { saveStats.clean++; return Promise.resolve('clean'); } // 未变化：跳过序列化与写盘
   const revision = saveRevision;
+  const epoch = saveEpoch; // 捕获存档代号（清档期间本写入失效）
   const prefix = slotPrefix(SLOT_NAME);
   const t0 = performance.now();
   let data: SaveData;
@@ -587,13 +606,14 @@ export function saveGame(sync = false): Promise<SaveResult> {
     saveStats.buildMsLast = tBuild - t0;
     saveStats.fpMsLast = tPrep - tBuild;
   } catch (e) { saveStats.failed++; return Promise.resolve('failed'); }
+  /* 序列化期间发生了清档 → 本次快照已过期，不落盘（否则会用旧世界的段覆盖新世界）。 */
+  if (epoch !== saveEpoch) { saveStats.unchanged++; return Promise.resolve('unchanged'); }
   if (!plan.dirty) {
     // 所有段指纹都没变 → 内容未变化，跳过写盘（与旧版 lastJSON 比对等价）
     if (revisionStillCurrent(revision, saveRevision)) clearSaveDirty();
     saveStats.unchanged++;
     return Promise.resolve('unchanged');
   }
-  if (saveInFlight) { saveStats.busy++; return Promise.resolve('busy'); }
   saveInFlight = true;
   const manifest: SaveManifest = {
     v: SAVE_SEGMENT_FORMAT, ver: data.ver, seed: data.seed, worldStyle: data.worldStyle,
@@ -617,6 +637,9 @@ export function saveGame(sync = false): Promise<SaveResult> {
     saveStats.putMsLast = performance.now() - tPut;
     saveStats.mainThreadMsLast = (tPrep - t0) + putSyncMs; // 主线程同步占用：序列化 + 指纹 + 结构化克隆
     if (!ok) { saveStats.failed++; return 'failed'; } // Keep dirty and retry on the next autosave.
+    /* 写入期间发生了清档（P0）：本次落盘的是已被清掉的旧世界 → 把刚写的记录再删一次。
+     * 否则残留 manifest 会让新世界的 hasSave() 仍为 true（菜单显示「继续游戏」但档已不存在）。 */
+    if (epoch !== saveEpoch) { void purgeSlotRecords(prefix); saveStats.failed++; return 'failed'; }
     saveStats.saves++;
     mainState = { segs: plan.segFps, shards: plan.shardManifests };
     persistSeed();
@@ -766,11 +789,13 @@ export function restoreBackup(slot = 0): Promise<SaveData | null> {
     return family === null ? false : family === worldFamily();
   };
   return readSegmented(prefix, 'backups').then((seg) => {
-    if (seg) {
-      const d = assembleSave(seg.manifest, seg.segs, seg.edits);
+    if (seg.status === 'ok') {
+      const s = seg.read;
+      const d = assembleSave(s.manifest, s.segs, s.edits);
       if (!validateSaveData(d) || !familyOk(d)) return null;
       return migrateSaveData(d);
     }
+    // missing/corrupt 都回退旧版完整备份记录（Day28 格式）
     // 回退旧版完整备份记录（Day28 格式）
     return reqGet<unknown>(db!.transaction('backups', 'readonly').objectStore('backups'), 'backup_' + s)
       .then(rec => {
@@ -801,19 +826,44 @@ function cleanupOrphans(storeName: string, prefix: string, orphans: string[]): v
 /** 读一个槽的存档（分段优先，回退旧版单条大记录）；读档同时记录磁盘上的分段状态。 */
 async function readSlotData(slot: string): Promise<SaveData | null> {
   const seg = await readSegmented(slotPrefix(slot), 'slots');
-  if (seg) {
-    const d = assembleSave(seg.manifest, seg.segs, seg.edits);
+  if (seg.status === 'ok') {
+    const s = seg.read;
+    const d = assembleSave(s.manifest, s.segs, s.edits);
     if (validateSaveData(d)) {
-      cleanupOrphans('slots', slotPrefix(slot), seg.orphans);
-      if (slot === SLOT_NAME) loadedState = { segs: { ...seg.manifest.segs }, shards: seg.shards };
+      cleanupOrphans('slots', slotPrefix(slot), s.orphans);
+      if (slot === SLOT_NAME) loadedState = { segs: { ...s.manifest.segs }, shards: s.shards };
       return migrateSaveData(d);
     }
-    // 分段存档损坏 → 继续尝试旧版单条大记录
+    // 拼装结果不合法 → 同样按损坏处理（走备份回退）
+  } else if (seg.status === 'corrupt') {
+    // P0：分段损坏时不再回退到「已删除的旧版单条记录」（首次分段写入成功后那条记录已被删 →
+    // 回退必然读不到 → 整档静默消失）。改为依次尝试 3 个滚动备份槽（backup_1..3），
+    // 取最新的可用备份恢复；备份也全坏才返回 null（此时「继续游戏」按钮消失，属真实无数据）。
+    const recovered = await recoverFromBackupSlots();
+    if (recovered) {
+      if (slot === SLOT_NAME) loadedState = emptySegmentState();
+      return recovered;
+    }
+    return null;
   }
+  // missing：全新档或旧版单条大记录格式 → 尝试旧版记录
   const legacy = await readLegacySlot(slot);
   if (!legacy) return null;
   if (slot === SLOT_NAME) loadedState = emptySegmentState();
   return migrateSaveData(legacy);
+}
+
+/** 主档分段损坏时的恢复：依次读 3 个滚动备份槽，取 savedAt 最新且校验通过的一份。 */
+async function recoverFromBackupSlots(): Promise<SaveData | null> {
+  let best: SaveData | null = null;
+  let bestAt = -1;
+  for (let n = 1; n <= BACKUP_SLOTS; n++) {
+    const d = await restoreBackup(n);
+    if (!d) continue;
+    const at = typeof d.savedAt === 'number' ? d.savedAt : 0;
+    if (at > bestAt) { best = d; bestAt = at; }
+  }
+  return best;
 }
 
 /** 读旧版「单条大记录」。 */
@@ -842,6 +892,28 @@ export function hasSave(): Promise<boolean> {
   })().catch(() => false);
 }
 
+/** 删除一个槽位下的全部记录（旧版单条大记录 + 分段清单 / 固定段 / 分片清单 / 区块记录）。
+ *  不依赖清单可读：清单损坏 / 缺失时分段孤儿仍须按前缀枚举删净。
+ *  返回是否成功提交。 */
+async function purgeSlotRecords(prefix: string): Promise<boolean> {
+  if (!db) return true;
+  try {
+    const deletes: IDBValidKey[] = [SLOT_NAME];
+    const roStore = db.transaction('slots', 'readonly').objectStore('slots');
+    for (const sub of [':seg:', ':em:', ':ec:', ':manifest']) {
+      for (const k of await readPrefixKeys(roStore, prefix, sub)) deletes.push(k);
+    }
+    const tx = db.transaction('slots', 'readwrite');
+    const store = tx.objectStore('slots');
+    for (const key of deletes) store.delete(key);
+    return await new Promise<boolean>((resolve) => {
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    });
+  } catch { return false; }
+}
+
 /* —— 清档（新世界）—— */
 export function clearSave(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -849,6 +921,9 @@ export function clearSave(): Promise<boolean> {
     // lifecycle/autosave writes first so the old world cannot be written back
     // after its slot is deleted.
     gameStarted = false;
+    /* 代号递增（P0）：让此刻在飞的写入失效 —— 它的落定回调会发现代号已变，
+     * 从而把刚写的记录再删一次。否则「清档后残留 manifest」会让新世界 hasSave() 仍为 true。 */
+    saveEpoch++;
     mainState = emptySegmentState();
     loadedState = emptySegmentState();
     if (!db) { resolve(true); return; }
@@ -856,19 +931,8 @@ export function clearSave(): Promise<boolean> {
       try {
         // 旧版单条大记录 + 分段记录（清单 / 固定段 / 分片清单 / 区块记录）全删。
         // 不能依赖清单可读：清单损坏 / 缺失时分段孤儿仍须按前缀枚举删净。
-        const prefix = slotPrefix(SLOT_NAME);
-        const deletes: IDBValidKey[] = [SLOT_NAME];
-        let roStore: IDBObjectStore;
-        roStore = db!.transaction('slots', 'readonly').objectStore('slots');
-        for (const sub of [':seg:', ':em:', ':ec:', ':manifest']) {
-          for (const k of await readPrefixKeys(roStore, prefix, sub)) deletes.push(k);
-        }
-        const tx = db!.transaction('slots', 'readwrite');
-        const store = tx.objectStore('slots');
-        for (const key of deletes) store.delete(key);
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
-        tx.onabort = () => resolve(false);
+        const ok = await purgeSlotRecords(slotPrefix(SLOT_NAME));
+        resolve(ok);
       } catch { resolve(false); }
     })();
   });
@@ -1024,6 +1088,14 @@ export function applySaveData(d: unknown) {
       if (dur > 0) s.dur = dur;
     }
   }
+  // 背包主区（可选字段 bp；旧档缺省 → 全空）
+  const bp = deserializeSlots(save.bp, BACKPACK_SLOTS);
+  for (let i = 0; i < BACKPACK_SLOTS; i++) {
+    backpack[i] = bp[i];
+    const s = backpack[i];
+    if (s && s.dur === undefined) { const dur = durabilityFor(s.type); if (dur > 0) s.dur = dur; }
+  }
+  refreshStorageUI();
   // 装备槽（旧档无该字段 → 全部为空；缺 dur 的护甲按最大耐久补）
   const armorInv = deserializeSlots(save.armor, 4);
   for (const s of armorInv) {

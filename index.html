@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-ui-mode="boot">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -11,13 +11,21 @@
      JS 侧读取同名 token 见 src/ui/theme.ts。
   ============================================================ */
   :root {
+    /* —— GUI 缩放单位 ——
+       1u = 参考视口 1254×700 下的 1px。随视口等比放大（1280×720≈1.02、
+       1920×1080≈1.53、2560×1440≈2.04），窄窗口下限 1px（继续由下方
+       @media(max-width:560px) 的 vw 规则收缩），超大屏上限 2.2px（4K 下不过大）。
+       此前全部 token 是固定 px：主菜单在 1254×700 与 2560×1440 下都是 439px 宽，
+       1440p 仅占屏宽 17%。 */
+    --u: clamp(1px, min(100vw / 1254, 100vh / 700), 2.2px);
     /* —— 面板 —— */
     --ui-panel-bg: rgba(16,18,26,.93);
-    --ui-panel-border: #565a6e;
-    --ui-panel-radius: 8px;
-    --ui-panel-pad: 16px 20px;
-    --ui-panel-gap: 10px;
-    --ui-panel-shadow: 0 10px 30px rgba(0,0,0,.55);
+    --ui-panel-border: #1e1e1e;
+    --ui-panel-radius: 0;
+    --ui-panel-pad: calc(16 * var(--u)) calc(20 * var(--u));
+    --ui-panel-gap: calc(10 * var(--u));
+    --ui-panel-shadow: inset 0 0 0 calc(2 * var(--u)) #b9b9b9, inset 0 0 0 calc(3 * var(--u)) #4a4a4a,
+      0 calc(10 * var(--u)) calc(30 * var(--u)) rgba(0,0,0,.55);
     --ui-panel-max-h: 86vh;
     /* —— 按钮 —— */
     --ui-btn-bg: linear-gradient(#8a8a8a,#6e6e6e);
@@ -25,9 +33,9 @@
     --ui-btn-bg-active: linear-gradient(#7286c9,#5f74b4);
     --ui-btn-border: #000;
     --ui-btn-text: #fff;
-    --ui-btn-radius: 4px;
-    --ui-btn-pad: 8px 14px;
-    --ui-btn-font: 13px;
+    --ui-btn-radius: calc(4 * var(--u));
+    --ui-btn-pad: calc(8 * var(--u)) calc(14 * var(--u));
+    --ui-btn-font: calc(13 * var(--u));
     --ui-btn-ghost-bg: rgba(0,0,0,.45);
     --ui-btn-ghost-border: #5a5a5a;
     --ui-btn-ghost-hover-bg: rgba(255,255,255,.14);
@@ -40,11 +48,15 @@
     --ui-input-border-focus: #fff;
     --ui-input-text: #fff;
     --ui-input-placeholder: #7d7d8a;
-    --ui-input-pad: 6px 10px;
-    --ui-input-font: 13px;
+    --ui-input-pad: calc(6 * var(--u)) calc(10 * var(--u));
+    --ui-input-font: calc(13 * var(--u));
     /* —— 格子 —— */
-    --ui-slot: 54px;
-    --ui-slot-sm: 44px;
+    /* 槽位尺寸统一为一个 token：此前面板 54px / 快捷栏 52px / 合成器 44px 三套硬编码，
+       且图标源 48px 被 CSS 拉到 50/48/38/36px 产生非整数缩放。 */
+    --ui-slot: calc(52 * var(--u));
+    /* 图标绘制尺寸：默认填满槽内区；src/ui/scale.ts 会把它吸附到图集逻辑像素
+       网格（16px）的整数倍（设备像素），消除 pixelated 下的粗细不均。 */
+    --ui-icon: calc(var(--ui-slot) - 4 * var(--u));
     --ui-slot-bg: rgba(0,0,0,.45);
     --ui-slot-border: #5a5a5a;
     --ui-slot-hover-bg: rgba(255,255,255,.12);
@@ -60,7 +72,8 @@
     /* —— 字体 —— */
     --font-ui: "Microsoft YaHei","Segoe UI",Arial,sans-serif;
     --font-mono: Consolas,"Courier New",monospace;
-    --ui-fs-xs: 11px; --ui-fs-sm: 12px; --ui-fs-md: 13px; --ui-fs-lg: 15px;
+    --ui-fs-xs: calc(11 * var(--u)); --ui-fs-sm: calc(12 * var(--u));
+    --ui-fs-md: calc(13 * var(--u)); --ui-fs-lg: calc(15 * var(--u));
     /* —— 动效 —— */
     --dur-fast: .15s;
     --dur-base: .25s;
@@ -87,6 +100,26 @@
     font-family:var(--font-ui); font-size:var(--ui-fs-md); user-select:none; }
   #game { display:block; width:100vw; height:100vh; cursor:default; }
   #hud { position:absolute; inset:0; pointer-events:none; }
+
+  /* ===== UI 模式驱动的 HUD 显隐（真源见 src/ui/mode.ts）=====
+     此前主菜单 / 暂停层面板后面快捷栏、血条、指南针、模式按钮全部透出
+     （实拍 ux-01-menu / ux-08-paused），面板打开时也与 HUD 争夺同一屏幕区域。 */
+  /* boot / menu / paused / map：隐藏全部游戏 HUD 外设与快捷栏。 */
+  html[data-ui-mode="boot"] :is(#waterOverlay,#debug,#compassWrap,#navWrap,#btnMode,
+      #tooltip,#hotbar,#xpBar,#status),
+  html[data-ui-mode="menu"] :is(#waterOverlay,#debug,#compassWrap,#navWrap,#btnMode,
+      #tooltip,#hotbar,#xpBar,#status),
+  html[data-ui-mode="paused"] :is(#waterOverlay,#debug,#compassWrap,#navWrap,#btnMode,
+      #tooltip,#hotbar,#xpBar,#status),
+  html[data-ui-mode="map"] :is(#waterOverlay,#debug,#compassWrap,#navWrap,#btnMode,
+      #tooltip,#hotbar,#xpBar,#status) { display:none !important; }
+  /* panel：只保留快捷栏（玩家唯一的物品栏：合成 3×3 的整堆交换、物品库投放都依赖它）。 */
+  html[data-ui-mode="panel"] :is(#waterOverlay,#debug,#compassWrap,#navWrap,#btnMode,
+      #tooltip,#xpBar,#status) { display:none !important; }
+  /* 菜单态下触屏按钮组也要收起（touch.ts 另按 touchPlaying 管理，这里兜底）。 */
+  html[data-ui-mode="boot"] #touchUI,
+  html[data-ui-mode="menu"] #touchUI,
+  html[data-ui-mode="paused"] #touchUI { display:none !important; }
 
   /* 游玩时全页面隐藏系统指针，只保留中央游戏准星。暂停或打开界面时恢复。 */
   html.game-input, html.game-input body, html.game-input body * { cursor:none !important; }
@@ -142,7 +175,8 @@
   .uiBtn:disabled, .mcbtn:disabled { opacity:.45; cursor:default; transform:none; }
   .uiBtn.primary { background:var(--ui-btn-primary-bg); border-color:var(--ui-btn-primary-border); }
   .uiBtn.primary:hover { background:var(--ui-btn-primary-hover); }
-  .mcbtn { width:min(268px,100%); min-height:44px; padding:10px 14px; font-size:14px;
+  .mcbtn { width:min(calc(268 * var(--u)),100%); min-height:calc(44 * var(--u));
+    padding:calc(10 * var(--u)) calc(14 * var(--u)); font-size:calc(14 * var(--u));
     background:#18252e; border:1px solid #3c5261; border-radius:7px; }
   .mcbtn:hover { background:#243c49; border-color:#79adbb; }
   .mcbtn:active { background:#20333f; }
@@ -156,7 +190,7 @@
   select.uiInput { color-scheme:dark; }
   .uiInput:focus { border-color:var(--ui-input-border-focus); box-shadow:0 0 0 2px rgba(143,224,255,.35); }
 
-  /* 格子：所有物品格统一外观（尺寸用修饰类 .sm 覆盖） */
+  /* 格子：所有物品格统一外观与尺寸（--ui-slot 单一 token；图标用 --ui-icon） */
   :is(.uiSlot,.invSlot,.workSlot,.armorSlot,.hotCell,#enchantSlot,#craftResultSlot) {
     position:relative; width:var(--ui-slot); height:var(--ui-slot); background:var(--ui-slot-bg);
     border:2px solid var(--ui-slot-border); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);
@@ -168,15 +202,12 @@
   :is(.uiSlot,.invSlot,.workSlot,.armorSlot,.hotCell,#enchantSlot,#craftResultSlot):active {
     transform:translateY(1px); }
   :is(.uiSlot,.invSlot,.workSlot,.armorSlot,.hotCell,#enchantSlot,#craftResultSlot) > canvas {
-    width:calc(var(--ui-slot) - 4px); height:calc(var(--ui-slot) - 4px); image-rendering:pixelated; }
-  :is(.uiSlot,.invSlot,.workSlot,.armorSlot,.hotCell).sm { --ui-slot:var(--ui-slot-sm); }
-  /* 合成器底部快捷栏：只读小格（44px），与其它格子区分 */
-  #crafterHotbar .hotCell { --ui-slot:var(--ui-slot-sm); }
+    width:var(--ui-icon); height:var(--ui-icon); image-rendering:pixelated; }
   .uiSlot.sel, .hotCell.sel { border-color:var(--ui-slot-sel-border);
     box-shadow:0 0 6px rgba(255,255,255,.7), inset 0 0 0 1px #fff; }
   .hotCell.sel { border-color:var(--ui-text-gold); box-shadow:0 0 0 1px var(--ui-text-gold) inset; }
   /* 数量角标 */
-  .uiCount, .slot .count { position:absolute; right:3px; bottom:1px; font-size:13px;
+  .uiCount, .slot .count { position:absolute; right:3px; bottom:1px; font-size:calc(13 * var(--u));
     font-weight:700; color:#fff; text-shadow:1px 1px 0 #000, 2px 2px 0 rgba(0,0,0,.5);
     pointer-events:none; font-family:var(--font-ui); }
 
@@ -198,64 +229,75 @@
   ::-webkit-scrollbar-thumb:hover { background:#5f6377; }
 
   /* 准星 */
-  #crosshair { display:none; position:absolute; left:50%; top:50%; width:22px; height:22px;
+  #crosshair { display:none; position:absolute; left:50%; top:50%;
+    width:calc(22 * var(--u)); height:calc(22 * var(--u));
     transform:translate(-50%,-50%); mix-blend-mode:difference; }
   html.game-input #crosshair { display:block; }
   #crosshair::before, #crosshair::after { content:""; position:absolute; background:#ddd; }
   #crosshair::before { left:50%; top:0; width:2px; height:100%; transform:translateX(-50%); }
   #crosshair::after { top:50%; left:0; height:2px; width:100%; transform:translateY(-50%); }
 
-  /* 快捷栏 */
-  #hotbar { position:absolute; left:50%; bottom:10px; transform:translateX(-50%);
+  /* 快捷栏（格子尺寸与面板共用 --ui-slot，图标共用 --ui-icon） */
+  #hotbar { position:absolute; left:50%; bottom:calc(10 * var(--u)); transform:translateX(-50%);
     display:flex; gap:2px; padding:3px; background:rgba(0,0,0,0.35);
     border:2px solid rgba(0,0,0,0.45); border-radius:4px; }
-  .slot { position:relative; width:52px; height:52px; background:rgba(30,30,30,0.55);
+  .slot { position:relative; width:var(--ui-slot); height:var(--ui-slot);
+    background:rgba(30,30,30,0.55);
     border:2px solid #6f6f6f; box-shadow:inset 0 0 0 1px rgba(255,255,255,0.08);
     transition:border-color var(--dur-fast) var(--ease-ui), transform var(--dur-fast) var(--ease-ui); }
   .slot.sel { border-color:#fff; box-shadow:0 0 6px rgba(255,255,255,0.7), inset 0 0 0 1px #fff; }
   .slot:active { transform:translateY(1px); }
-  .slot canvas { position:absolute; left:0; top:0; width:48px; height:48px;
+  .slot canvas { position:absolute; left:0; top:0; width:var(--ui-icon); height:var(--ui-icon);
     image-rendering:pixelated; }
   /* 触屏：快捷栏格需要接收指针事件（#hud 整体 pointer-events:none） */
   html.touch-capable .slot { pointer-events:auto; }
 
-  #tooltip { position:absolute; left:50%; bottom:138px; transform:translateX(-50%);
-    font-size:16px; font-weight:600; color:#fff; text-shadow:2px 2px 0 rgba(0,0,0,0.7);
+  #tooltip { position:absolute; left:50%; bottom:calc(138 * var(--u)); transform:translateX(-50%);
+    font-size:calc(16 * var(--u)); font-weight:600; color:#fff;
+    text-shadow:2px 2px 0 rgba(0,0,0,0.7);
     opacity:0; transition:opacity var(--dur-base) var(--ease-ui); }
 
   /* 经验条 + 等级数字（官方位置：快捷栏正上方、血量行下方） */
-  #xpBar { position:absolute; left:50%; bottom:72px; transform:translateX(-50%);
-    width:384px; max-width:calc(100vw - 12px); height:20px; display:none; pointer-events:none; }
+  #xpBar { position:absolute; left:50%; bottom:calc(72 * var(--u)); transform:translateX(-50%);
+    width:calc(384 * var(--u)); max-width:calc(100vw - 12px); height:calc(20 * var(--u));
+    display:none; pointer-events:none; }
 
   /* 生存状态条（血量 / 饥饿 / 氧气） */
-  #status { position:absolute; left:50%; bottom:94px; transform:translateX(-50%);
-    width:384px; max-width:calc(100vw - 12px); height:44px; pointer-events:none; }
+  #status { position:absolute; left:50%; bottom:calc(94 * var(--u)); transform:translateX(-50%);
+    width:calc(384 * var(--u)); max-width:calc(100vw - 12px); height:calc(44 * var(--u));
+    pointer-events:none; }
   .statRow { position:absolute; display:flex; gap:1px; }
   #hearts { left:0; bottom:0; }
-  #armorRow { left:0; bottom:24px; }
-  #effectRow { left:0; bottom:48px; }
+  #armorRow { left:0; bottom:calc(24 * var(--u)); }
+  #effectRow { left:0; bottom:calc(48 * var(--u)); }
   #hunger { right:0; bottom:0; flex-direction:row-reverse; }
-  #airRow { right:0; bottom:24px; flex-direction:row-reverse; }
-  .statRow canvas { width:18px; height:16px; image-rendering:pixelated; }
-  #effectRow canvas { width:26px; height:16px; }
+  #airRow { right:0; bottom:calc(24 * var(--u)); flex-direction:row-reverse; }
+  .statRow canvas { width:calc(18 * var(--u)); height:calc(16 * var(--u));
+    image-rendering:pixelated; }
+  #effectRow canvas { width:calc(26 * var(--u)); height:calc(16 * var(--u)); }
 
-  #compassWrap { position:absolute; top:10px; right:10px; pointer-events:none; }
-  #compass { width:72px; height:72px; }
+  #compassWrap { position:absolute; top:calc(10 * var(--u)); right:calc(10 * var(--u));
+    pointer-events:none; }
+  #compass { width:calc(72 * var(--u)); height:calc(72 * var(--u)); }
 
   /* 奇观世界导航：右上角常驻小地图 + 精确坐标，不遮挡 F3 调试区。 */
-  #navWrap { position:absolute; top:92px; right:10px; width:184px; z-index:var(--z-hud); }
-  #miniMapButton { display:block; width:184px; padding:0; color:#eaf2ff; background:rgba(8,13,22,.78);
+  #navWrap { position:absolute; top:calc(92 * var(--u)); right:calc(10 * var(--u));
+    width:calc(184 * var(--u)); z-index:var(--z-hud); }
+  #miniMapButton { display:block; width:100%; padding:0; color:#eaf2ff; background:rgba(8,13,22,.78);
     border:1px solid rgba(190,215,255,.55); border-radius:6px; box-shadow:0 4px 18px rgba(0,0,0,.28);
     cursor:pointer; pointer-events:auto; font:inherit; text-align:left; }
   #miniMapButton:hover { background:rgba(16,26,42,.9); border-color:#9ec7ff; }
   #miniMapButton:focus-visible { outline:2px solid #9ec7ff; outline-offset:2px; }
-  #miniMap { display:block; width:176px; height:176px; margin:3px; image-rendering:pixelated; }
-  #miniCoords { display:block; padding:2px 7px 0; font:11px/1.45 var(--font-mono); white-space:nowrap; }
-  #miniTarget { display:block; padding:2px 7px 6px; color:#9fc8ff; font-size:10px; line-height:1.35; }
+  #miniMap { display:block; width:calc(100% - 6px); aspect-ratio:1; height:auto; margin:3px;
+    image-rendering:pixelated; }
+  #miniCoords { display:block; padding:2px 7px 0;
+    font:calc(11 * var(--u))/1.45 var(--font-mono); white-space:nowrap; }
+  #miniTarget { display:block; padding:2px 7px 6px; color:#9fc8ff;
+    font-size:calc(10 * var(--u)); line-height:1.35; }
 
   /* F3 调试文本：此前完全没有样式，白字直接压在天空上 */
   #debug { position:absolute; top:4px; left:6px; display:none; z-index:var(--z-hud);
-    font-family:var(--font-mono); font-size:12px; line-height:1.35; color:#e8f0ff;
+    font-family:var(--font-mono); font-size:calc(12 * var(--u)); line-height:1.35; color:#e8f0ff;
     text-shadow:1px 1px 0 rgba(0,0,0,.85); background:rgba(0,0,0,.42);
     padding:4px 8px; border-radius:4px; pointer-events:none;
     white-space:pre-wrap; overflow-wrap:anywhere; max-width:calc(100vw - 96px); }
@@ -287,117 +329,181 @@
 
   /* 地图界面 */
   #mapOverlay { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
-    flex-direction:column; gap:10px; background:rgba(6,10,18,0.8); pointer-events:auto;
+    flex-direction:column; gap:calc(10 * var(--u)); background:rgba(6,10,18,0.8); pointer-events:auto;
     z-index:var(--z-panel); }
-  #mapTitleEl { color:#fff; font-size:15px; font-weight:700; letter-spacing:3px; }
-  #mapCanvas { width:min(512px,88vw); aspect-ratio:1; height:auto; image-rendering:pixelated;
+  #mapTitleEl { color:#fff; font-size:calc(15 * var(--u)); font-weight:700; letter-spacing:3px; }
+  #mapCanvas { width:min(calc(512 * var(--u)),88vw); aspect-ratio:1; height:auto;
+    image-rendering:pixelated;
     border:2px solid var(--ui-panel-border); background:#0a0e16; }
-  #mapPanel.nav { width:min(940px,95vw); align-items:stretch; padding:14px; gap:10px; }
-  #mapLayout { display:flex; align-items:stretch; gap:14px; min-height:0; }
-  #mapPanel.nav #mapCanvas { width:min(512px,56vw,62vh); flex:0 0 auto; }
-  #mapSidebar { display:none; flex:1 1 250px; min-width:220px; max-height:min(512px,62vh); overflow:auto;
-    padding:10px; background:rgba(5,9,16,.48); border:1px solid rgba(180,205,240,.22); border-radius:5px; }
+  #mapPanel.nav { width:min(calc(940 * var(--u)),95vw); align-items:stretch;
+    padding:calc(14 * var(--u)); gap:calc(10 * var(--u)); }
+  #mapLayout { display:flex; align-items:stretch; gap:calc(14 * var(--u)); min-height:0; }
+  #mapPanel.nav #mapCanvas { width:min(calc(512 * var(--u)),56vw,62vh); flex:0 0 auto; }
+  #mapSidebar { display:none; flex:1 1 calc(250 * var(--u)); min-width:calc(220 * var(--u));
+    max-height:min(calc(512 * var(--u)),62vh); overflow:auto;
+    padding:calc(10 * var(--u)); background:rgba(5,9,16,.48);
+    border:1px solid rgba(180,205,240,.22); border-radius:5px; }
   #mapPanel.nav #mapSidebar { display:block; }
-  #mapReadout { color:#dceaff; font:12px/1.5 var(--font-mono); text-align:center; }
-  #mapToolbar { display:none; justify-content:center; gap:8px; }
+  #mapReadout { color:#dceaff; font:calc(12 * var(--u))/1.5 var(--font-mono); text-align:center; }
+  #mapToolbar { display:none; justify-content:center; gap:calc(8 * var(--u)); }
   #mapPanel.nav #mapToolbar { display:flex; }
-  #mapToolbar button, .landmarkBtn { color:#eaf2ff; background:#18263b; border:1px solid #486489;
+  /* 关闭按钮行始终可见（不依赖 .nav）：此前地图没有任何指针可点的关闭途径。 */
+  #mapCloseRow { display:flex; justify-content:center; }
+  #mapToolbar button, #mapCloseBtn, .landmarkBtn { color:#eaf2ff; background:#18263b;
+    border:1px solid #486489;
     border-radius:4px; cursor:pointer; font:inherit; }
-  #mapToolbar button { padding:6px 12px; font-size:12px; }
+  #mapCloseBtn { padding:calc(6 * var(--u)) calc(18 * var(--u));
+    font-size:calc(12 * var(--u)); font-weight:700; }
+  #mapToolbar button { padding:calc(6 * var(--u)) calc(12 * var(--u)); font-size:calc(12 * var(--u)); }
   #mapToolbar button:hover, .landmarkBtn:hover { background:#24466f; border-color:#8bb8f2; }
   #mapToolbar button:focus-visible, .landmarkBtn:focus-visible { outline:2px solid #9ec7ff; outline-offset:1px; }
-  #landmarkList { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
-  .landmarkBtn { display:grid; grid-template-columns:10px 1fr auto; gap:7px; align-items:center;
-    width:100%; padding:8px; text-align:left; font-size:12px; }
+  #landmarkList { display:flex; flex-direction:column; gap:calc(6 * var(--u));
+    margin-top:calc(8 * var(--u)); }
+  /* 地标按 kind 分组：每组一个标题行 + 组内按钮（此前 12 类结构平铺，同名重复 6 组）。 */
+  .landmarkGroup { display:flex; flex-direction:column; gap:calc(4 * var(--u)); }
+  .landmarkGroupHead { display:flex; align-items:center; gap:calc(6 * var(--u));
+    margin-top:calc(6 * var(--u)); color:var(--ui-text-dim); font-size:calc(11 * var(--u));
+    font-weight:700; letter-spacing:1px; }
+  .landmarkGroupHead:first-child { margin-top:0; }
+  .landmarkBtn { display:grid; grid-template-columns:10px 1fr auto; gap:calc(7 * var(--u));
+    align-items:center;
+    width:100%; padding:calc(8 * var(--u)); text-align:left; font-size:calc(12 * var(--u)); }
   .landmarkBtn.active { background:#274d78; border-color:#9ec7ff; }
   .landmarkDot { width:8px; height:8px; transform:rotate(45deg); }
   .landmarkName { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .landmarkDist { color:#a9c8f5; font:11px var(--font-mono); }
-  #landmarkEmpty { color:#9fb0c8; font-size:12px; line-height:1.6; }
-  #mapHintEl { color:var(--ui-text-mute); font-size:12px; text-align:center; }
+  .landmarkDist { color:#a9c8f5; font:calc(11 * var(--u)) var(--font-mono); }
+  #landmarkEmpty { color:#9fb0c8; font-size:calc(12 * var(--u)); line-height:1.6; }
+  #landmarkHeading { color:var(--ui-text); font-size:calc(12 * var(--u)); font-weight:700; }
+  #mapHintEl { color:var(--ui-text-mute); font-size:calc(12 * var(--u)); text-align:center; }
+  /* 地图重建进度（ensureMapBase 分片后显示；此前 65536 格同步采样会卡住主线程且无反馈） */
+  #mapProgress { display:none; align-items:center; gap:calc(8 * var(--u));
+    color:var(--ui-text-dim); font-size:calc(12 * var(--u)); }
+  #mapProgress.on { display:flex; }
+  #mapProgressBar { width:calc(160 * var(--u)); height:calc(6 * var(--u));
+    background:rgba(255,255,255,.14); border-radius:3px; overflow:hidden; }
+  #mapProgressBar > i { display:block; height:100%; width:0; background:var(--ui-text-accent); }
 
   /* 受伤红闪 / 死亡界面 */
   #hurtFlash { position:absolute; inset:0; opacity:0; transition:opacity var(--dur-base) var(--ease-ui);
     background:radial-gradient(rgba(255,30,30,0.4), rgba(130,0,0,0.55)); pointer-events:none; }
   #deathScreen { position:absolute; inset:0; display:none; flex-direction:column;
-    align-items:center; justify-content:center; gap:24px;
+    align-items:center; justify-content:center; gap:calc(24 * var(--u));
     background:rgba(110,0,0,0.55); pointer-events:auto; z-index:var(--z-menu); }
-  #deathScreen h1 { font-size:58px; color:#fff; letter-spacing:8px;
+  #deathScreen h1 { font-size:calc(58 * var(--u)); color:#fff; letter-spacing:8px;
     text-shadow:4px 4px 0 rgba(0,0,0,0.6); }
-  #deathCause { color:#ffd7d7; font-size:16px; text-shadow:1px 1px 0 #000; }
+  #deathCause { color:#ffd7d7; font-size:calc(16 * var(--u)); text-shadow:1px 1px 0 #000; }
 
   /* 创造模式物品库 */
   #invPanel { max-height:var(--ui-panel-max-h); }
-  #invTabs { display:flex; flex-wrap:wrap; gap:4px; justify-content:center; max-width:480px; }
-  #invTabs .invTab { padding:4px 10px; font-size:12px; font-weight:700; color:var(--ui-text-dim);
+  #invTabs { display:flex; flex-wrap:wrap; gap:calc(4 * var(--u)); justify-content:center;
+    max-width:calc(480 * var(--u)); }
+  #invTabs .invTab { padding:calc(4 * var(--u)) calc(10 * var(--u)); font-size:calc(12 * var(--u));
+    font-weight:700; color:var(--ui-text-dim);
     cursor:pointer; background:var(--ui-btn-ghost-bg); border:2px solid var(--ui-btn-ghost-border); letter-spacing:1px;
     transition:border-color var(--dur-fast) var(--ease-ui), background var(--dur-fast) var(--ease-ui),
       color var(--dur-fast) var(--ease-ui); }
   #invTabs .invTab:hover { border-color:#fff; color:#fff; }
   #invTabs .invTab:active { transform:translateY(1px); }
   #invTabs .invTab.on { background:rgba(255,255,255,0.16); border-color:#fff; color:#fff; }
-  #invSearch { width:480px; max-width:80vw; }
-  #invGrid { display:grid; grid-template-columns:repeat(8,54px); gap:4px; max-height:58vh; overflow:auto; }
-  #invEmpty { color:var(--ui-text-mute); font-size:13px; padding:12px 0; }
+  #invSearch { width:calc(480 * var(--u)); max-width:80vw; }
+  #invGrid { display:grid; grid-template-columns:repeat(8,var(--ui-slot)); gap:calc(4 * var(--u));
+    max-height:58vh; overflow:auto; }
+  #invEmpty { color:var(--ui-text-mute); font-size:calc(13 * var(--u)); padding:calc(12 * var(--u)) 0; }
 
   /* 箱子容器界面 / 合成界面 */
-  #chestGrid { display:grid; grid-template-columns:repeat(9,var(--ui-slot)); gap:4px; }
-  #chestInvRow { display:grid; grid-template-columns:repeat(9,var(--ui-slot)); gap:4px; margin-top:4px; }
-  /* 手持堆光标：全局唯一（箱子 / 熔炉 / 酿造台共用同一个 canvas） */
+  #chestGrid { display:grid; grid-template-columns:repeat(9,var(--ui-slot)); gap:calc(4 * var(--u)); }
+  #chestInvRow { display:grid; grid-template-columns:repeat(9,var(--ui-slot)); gap:calc(4 * var(--u));
+    margin-top:calc(4 * var(--u)); }
+  /* 手持堆光标：全局唯一（箱子 / 熔炉 / 酿造台共用同一个 canvas）。
+     保持 40px 固定：chest.drawSharedStackCursor 用固定坐标绘制，改 CSS 尺寸会被重采样。 */
   #stackCursor, .uiCursor { position:fixed; width:40px; height:40px; pointer-events:none;
     z-index:var(--z-cursor); image-rendering:pixelated; display:none; }
-  #craftList { display:flex; flex-direction:column; gap:4px; min-width:min(360px,86vw); max-height:52vh; overflow:auto; }
-  #armorSlots { display:grid; grid-template-columns:repeat(4,var(--ui-slot)); gap:4px; }
-  #armorSlots .armorSlot.empty::after { content:attr(data-hint); position:absolute; inset:0; display:flex;
-    align-items:center; justify-content:center; color:#6a6a7a; font-size:11px; }
-  .craftRow { display:flex; align-items:center; gap:10px; padding:6px 10px;
+  #craftList { display:flex; flex-direction:column; gap:calc(4 * var(--u));
+    min-width:min(calc(360 * var(--u)),86vw); max-height:22vh; overflow:auto; }
+  #armorSlots { display:grid; grid-template-columns:repeat(4,var(--ui-slot)); gap:calc(4 * var(--u)); }
+  /* 背包主区 27 格 + 快捷栏镜像 9 格（官方 3×9 + 1×9；格距与快捷栏一致） */
+  #bpWrap { display:flex; flex-direction:column; align-items:center; gap:calc(2 * var(--u));
+    width:100%; padding-top:calc(4 * var(--u)); border-top:2px solid rgba(255,255,255,0.12); }
+  #bpLabel { color:var(--ui-text-mute); font-size:calc(11 * var(--u)); font-weight:700;
+    letter-spacing:2px; align-self:flex-start; padding-left:calc(2 * var(--u)); }
+  #bpGrid, #bpHotRow { display:grid; grid-template-columns:repeat(9,var(--ui-slot));
+    gap:calc(4 * var(--u)); }
+  #bpHotRow { margin-top:calc(4 * var(--u)); }
+  #bpGrid .slot, #bpHotRow .slot { cursor:pointer; }
+  #bpGrid .slot.held, #bpHotRow .slot.held { border-color:#ffd86a; }
+  #armorSlots .armorSlot.empty::after { content:none; }
+  .craftRow { display:flex; align-items:center; gap:calc(10 * var(--u));
+    padding:calc(6 * var(--u)) calc(10 * var(--u));
     background:rgba(0,0,0,0.4); border:2px solid #5a5a5a; cursor:pointer; }
   .craftRow:not(.no):hover { border-color:#fff; background:rgba(255,255,255,0.12); }
   .craftRow:not(.no):active { transform:translateY(1px); }
   .craftRow.no { opacity:0.4; cursor:default; }
-  .craftRow canvas { width:36px; height:36px; image-rendering:pixelated; }
-  .craftRow .cName { color:#fff; font-size:14px; font-weight:600; min-width:96px; }
-  .craftRow .cCost { color:var(--ui-text-mute); font-size:12px; }
+  .craftRow canvas { width:calc(36 * var(--u)); height:calc(36 * var(--u)); flex:0 0 auto;
+    image-rendering:pixelated; }
+  /* 名称列可收缩（min-width:0）+ 成本列不换行（nowrap）。
+     此前 .cName min-width:96px 不可收缩、.cCost 无 nowrap：配方书只有 216px 宽时
+     .cCost 的 flex min-width:auto 退化成「一个 CJK 字宽」，成本文本被压成逐字竖排
+     （实拍 ux-05/ux-06：「南瓜×1 + 糖×1 + 鸡蛋」竖成 6 行，行高 ~145px）。 */
+  .craftRow .cName { color:#fff; font-size:calc(14 * var(--u)); font-weight:600; min-width:0;
+    flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .craftRow .cCost { color:var(--ui-text-mute); font-size:calc(12 * var(--u));
+    flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   /* 附魔台：物品格 + 书架信息 + 3 个附魔选项 */
-  #enchantTop { display:flex; align-items:center; gap:14px; }
-  #enchantInfo { color:var(--ui-text-dim); font-size:13px; line-height:1.6; min-width:180px; }
+  #enchantTop { display:flex; align-items:center; gap:calc(14 * var(--u)); }
+  #enchantInfo { color:var(--ui-text-dim); font-size:calc(13 * var(--u)); line-height:1.6;
+    min-width:calc(180 * var(--u)); }
   #enchantInfo b { color:var(--ui-text-accent); }
-  #enchantOffers { display:flex; flex-direction:column; gap:6px; }
-  .enchantRow { display:flex; align-items:center; justify-content:space-between; gap:16px;
-    min-width:min(360px,86vw); padding:8px 12px; background:rgba(0,0,0,0.42);
-    border:2px solid #5a5a5a; color:#fff; font-size:14px; cursor:pointer; }
+  #enchantOffers { display:flex; flex-direction:column; gap:calc(6 * var(--u)); }
+  .enchantRow { display:flex; align-items:center; justify-content:space-between; gap:calc(16 * var(--u));
+    min-width:min(calc(360 * var(--u)),86vw); padding:calc(8 * var(--u)) calc(12 * var(--u));
+    background:rgba(0,0,0,0.42);
+    border:2px solid #5a5a5a; color:#fff; font-size:calc(14 * var(--u)); cursor:pointer; }
   .enchantRow:not(.no):hover { border-color:#fff; background:rgba(255,255,255,0.12); }
   .enchantRow:not(.no):active { transform:translateY(1px); }
   .enchantRow.no { opacity:0.4; cursor:default; }
   .enchantRow .eName { font-weight:600; }
-  .enchantRow .eCost { color:var(--ui-text-accent); font-size:13px; white-space:nowrap; }
+  .enchantRow .eCost { color:var(--ui-text-accent); font-size:calc(13 * var(--u)); white-space:nowrap; }
 
   /* 铁砧：两件输入 + 结果 + 等级花费；砂轮：两件输入 + 结果 + 返还经验；锻造台：三件输入 + 结果 */
-  #anvilTop, #grindstoneTop, #smithingTop { display:flex; align-items:center; gap:12px; }
-  .workArrow { color:var(--ui-text-accent); font-size:22px; font-weight:700; padding:0 4px; }
-  #anvilInfo, #grindstoneInfo, #smithingInfo { color:var(--ui-text-dim); font-size:13px;
-    line-height:1.6; min-width:200px; text-align:center; }
+  #anvilTop, #grindstoneTop, #smithingTop { display:flex; align-items:center; gap:calc(12 * var(--u)); }
+  .workArrow { color:var(--ui-text-accent); font-size:calc(22 * var(--u)); font-weight:700;
+    padding:0 calc(4 * var(--u)); }
+  #anvilInfo, #grindstoneInfo, #smithingInfo { color:var(--ui-text-dim); font-size:calc(13 * var(--u));
+    line-height:1.6; min-width:calc(200 * var(--u)); text-align:center; }
   #anvilInfo b, #grindstoneInfo b, #smithingInfo b { color:var(--ui-text-accent); }
   #anvilInfo .bad, #grindstoneInfo .bad, #smithingInfo .bad { color:var(--ui-text-danger); }
-  #anvilPreview, #grindstonePreview { display:flex; flex-direction:column; align-items:center; gap:2px;
-    color:var(--ui-text-mute); font-size:12px; }
+  #anvilPreview, #grindstonePreview { display:flex; flex-direction:column; align-items:center;
+    gap:calc(2 * var(--u));
+    color:var(--ui-text-mute); font-size:calc(12 * var(--u)); }
   /* 3×3 形状合成（Day4）：配方书 + 3×3 网格 + 结果格 */
-  #craftTop { display:flex; align-items:center; gap:12px; }
-  #craftBody { display:flex; align-items:center; gap:12px; }
-  #recipeBook { display:flex; flex-direction:column; gap:4px; max-height:52vh; overflow:auto;
-    padding:6px; background:rgba(0,0,0,0.35); border:2px solid #3f4152; max-width:216px; }
-  #recipeBook:empty::after { content:"配方书为空"; color:#6a6a7a; font-size:12px; }
-  #craftGrid3 { display:grid; grid-template-columns:repeat(3,var(--ui-slot)); gap:4px; }
+  #craftTop { display:flex; align-items:center; gap:calc(12 * var(--u)); }
+  #craftBody { display:flex; align-items:center; gap:calc(12 * var(--u)); }
+  /* 配方书宽度从 216px 提到 min(320u, 40vw)：216px 装不下「图标+名称+成本」三列。 */
+  #recipeBook { display:flex; flex-direction:column; gap:calc(4 * var(--u)); max-height:52vh;
+    overflow:auto; padding:calc(6 * var(--u)); background:rgba(0,0,0,0.35); border:2px solid #3f4152;
+    width:min(calc(320 * var(--u)), 40vw); flex:0 0 auto; }
+  #recipeBook:empty::after { content:"配方书为空"; color:#6a6a7a; font-size:calc(12 * var(--u)); }
+  /* 800px 级窗口：压缩配方书与背包格，让 27+9 与合成区同屏（需在 #recipeBook 之后，覆盖 52vh） */
+  @media (max-height:900px) {
+    #recipeBook { max-height:30vh; }
+    #craftList { max-height:12vh; }
+    #bpGrid, #bpHotRow { --ui-slot:40px; --ui-icon:30px; gap:calc(3 * var(--u)); }
+    #bpWrap { gap:calc(1 * var(--u)); padding-top:calc(3 * var(--u)); }
+  }
+  #craftGrid3 { display:grid; grid-template-columns:repeat(3,var(--ui-slot)); gap:calc(4 * var(--u)); }
   #craftResultSlot.no { opacity:0.4; cursor:default; }
   /* 村民交易（Day13）：交易行列表 + 村民信息 */
-  #tradeList { display:flex; flex-direction:column; gap:4px; min-width:min(420px,90vw); max-height:52vh; overflow:auto; }
-  #tradeVillagerInfo { color:var(--ui-text-mute); font-size:13px; }
+  #tradeList { display:flex; flex-direction:column; gap:calc(4 * var(--u));
+    min-width:min(calc(420 * var(--u)),90vw); max-height:52vh; overflow:auto; }
+  #tradeVillagerInfo { color:var(--ui-text-mute); font-size:calc(13 * var(--u)); }
   /* 合成器（第14波补 UI）：3×3 内部库存 + 底部快捷栏只读展示 */
-  #crafterHint { text-align:center; max-width:320px; }
-  #crafterGrid { display:grid; grid-template-columns:repeat(3,var(--ui-slot)); gap:4px; }
-  #crafterHotbar { display:flex; gap:4px; padding:4px 6px; background:rgba(0,0,0,0.35);
+  #crafterHint { text-align:center; max-width:calc(320 * var(--u)); }
+  #crafterGrid { display:grid; grid-template-columns:repeat(3,var(--ui-slot)); gap:calc(4 * var(--u)); }
+  #crafterHotbar { display:flex; gap:calc(4 * var(--u)); padding:calc(4 * var(--u)) calc(6 * var(--u));
+    background:rgba(0,0,0,0.35);
     border:2px solid #3f4152; border-radius:4px; }
-  #crafterClose { padding:6px 22px; font-family:var(--font-mono); font-size:13px; font-weight:700;
+  #crafterClose { padding:calc(6 * var(--u)) calc(22 * var(--u)); font-family:var(--font-mono);
+    font-size:calc(13 * var(--u)); font-weight:700;
     letter-spacing:3px; }
   /* 合成器面板显隐（与 .uiPanel.open 同规则；契约 wave14 断言该选择器存在） */
   #crafterPanel.open { opacity:1; visibility:visible; transform:translate(-50%,-50%) scale(1); }
@@ -408,50 +514,81 @@
   #sleepFade.on { opacity:1; }
 
   /* 提示气泡 */
-  #toast { position:absolute; left:50%; top:16%; transform:translateX(-50%); font-size:17px;
+  #toast { position:absolute; left:50%; top:16%; transform:translateX(-50%);
+    font-size:calc(17 * var(--u));
     font-weight:700; color:#fff; text-shadow:2px 2px 0 rgba(0,0,0,0.7);
-    background:rgba(0,0,0,0.45); padding:8px 22px; border-radius:6px;
+    background:rgba(0,0,0,0.45); padding:calc(8 * var(--u)) calc(22 * var(--u)); border-radius:6px;
     opacity:0; transition:opacity var(--dur-base) var(--ease-ui); white-space:nowrap;
     z-index:var(--z-toast); }
 
   /* ===== 主菜单 / 设置 / 帮助 ===== */
   #overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
-    --menu-gutter:clamp(8px,3vw,28px);
+    --menu-gutter:clamp(calc(8 * var(--u)),3vw,calc(28 * var(--u)));
     background:radial-gradient(ellipse at 50% 25%,#10202b42,#060b12c9);
     cursor:default; pointer-events:auto; z-index:var(--z-overlay);
     padding:var(--menu-gutter); }
-  .menuView { display:flex; flex-direction:column; align-items:center; gap:14px; margin:auto;
-    width:min(600px,100%); padding:clamp(14px,4vw,32px); color:#edf7f8;
+  .menuView { display:flex; flex-direction:column; align-items:center; gap:calc(14 * var(--u));
+    margin:auto;
+    width:min(calc(600 * var(--u)),100%);
+    padding:clamp(calc(14 * var(--u)),4vw,calc(32 * var(--u))); color:#edf7f8;
     max-height:calc(100dvh - 2 * var(--menu-gutter)); overflow:auto; overscroll-behavior:contain;
     background:#101b25f5; border:1px solid #476070; border-radius:14px;
     box-shadow:0 20px 64px #030a128c; }
   .menuView > * { flex-shrink:0; }
-  .menuHead { display:flex; width:100%; align-items:center; justify-content:space-between; gap:12px; }
+  .menuHead { display:flex; width:100%; align-items:center; justify-content:space-between;
+    gap:calc(12 * var(--u)); }
   .menuHead .mcbtn { width:auto; }
-  #menuMain { width:min(440px,100%); }
-  .menuView h1 { font-size:clamp(44px,7vw,72px); line-height:1; letter-spacing:-.06em;
+  /* 主菜单/暂停：不再用带边框的圆角卡片包住按钮组，直接浮在压暗的世界之上
+   * （Minecraft 的菜单就是一层暗色遮罩 + 单列按钮 + 底部小字，没有「网页弹窗」容器）。
+   * 设置/帮助仍用 .menuView 卡片，因为它们有大量表单需要承载。 */
+  #menuMain { width:min(calc(420 * var(--u)),100%); background:none; border:none;
+    border-radius:0; box-shadow:none; overflow:visible; padding:calc(10 * var(--u)); }
+  .menuView h1 { font-size:clamp(calc(44 * var(--u)),7vw,calc(72 * var(--u))); line-height:1;
+    letter-spacing:-.06em;
     font-weight:800; color:#e4fbff; }
-  .menuView h2 { font-size:clamp(23px,4vw,34px); line-height:1.2; font-weight:750; }
-  .menuView .sub { color:#a0d6df; font-size:14px; font-weight:650; }
-  .btns { display:grid; width:100%; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:6px; }
+  .menuView h2 { font-size:clamp(calc(23 * var(--u)),4vw,calc(34 * var(--u))); line-height:1.2;
+    font-weight:750; }
+  .menuView .sub { color:#a0d6df; font-size:calc(14 * var(--u)); font-weight:650; }
+  /* 菜单结构对齐 Minecraft：标题居中，按钮单列竖排（宽 400 逻辑像素、灰色石质渐变），
+   * 底部只留一行小字。旧实现是 2 列网页面板 + 居中长提示段，与游戏内操作习惯脱节。 */
+  .btns { display:flex; flex-direction:column; width:100%; gap:calc(8 * var(--u));
+    margin-top:calc(4 * var(--u)); }
   .btns .mcbtn { width:100%; }
-  #btnPlay { grid-column:1/-1; min-height:52px; color:#07272c; background:#a9e2d7;
-    border-color:#c1f3ea; font-size:17px; }
-  #btnPlay:hover { background:#cbf1e9; }
-  .menuView .controls { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:5px 16px;
-    width:100%; color:#bdcdd5; font-size:14px; padding:12px 14px; background:#0b141d; border-radius:7px; }
+  #menuMain .btns .mcbtn, .menuHead .mcbtn {
+    min-height:calc(40 * var(--u)); padding:calc(7 * var(--u)) calc(12 * var(--u));
+    color:var(--ui-btn-text); background:var(--ui-btn-bg); border:2px solid var(--ui-btn-border);
+    border-radius:calc(3 * var(--u)); box-shadow:inset 0 2px 0 #ffffff26, inset 0 -3px 0 #00000045;
+    font-size:calc(15 * var(--u)); font-weight:700; letter-spacing:.02em; }
+  #menuMain .btns .mcbtn:hover, .menuHead .mcbtn:hover {
+    background:var(--ui-btn-bg-hover); border-color:#000; }
+  #btnPlay { min-height:calc(44 * var(--u)); color:var(--ui-btn-text); background:var(--ui-btn-bg);
+    border-color:var(--ui-btn-border); font-size:calc(16 * var(--u)); }
+  #btnPlay:hover { background:var(--ui-btn-bg-hover); }
+  .menuView .controls { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr);
+    gap:calc(5 * var(--u)) calc(16 * var(--u));
+    width:100%; color:#bdcdd5; font-size:calc(14 * var(--u));
+    padding:calc(12 * var(--u)) calc(14 * var(--u)); background:#0b141d; border-radius:7px; }
   .menuView .controls b { color:#fff; }
-  .menuView .hint { color:#b2c2cd; font-size:12px; text-align:center; line-height:1.55; }
-  .setRows { display:flex; flex-direction:column; width:100%; gap:8px; }
-  .setRow { display:grid; grid-template-columns:minmax(94px,1fr) minmax(0,2fr); align-items:center;
-    gap:6px 12px; padding:5px 0; color:#dde8ed; font-size:14px; border-bottom:1px solid #253745; }
+  .menuView .hint { width:100%; color:#93a6b2; font-size:calc(11 * var(--u)); text-align:left;
+    line-height:1.5; margin-top:calc(2 * var(--u)); }
+  /* 暂停态不展示操作提示：Minecraft 的暂停菜单只有按钮，玩法提示属于主菜单/首次进入。 */
+  html[data-ui-mode="paused"] #menuHint { display:none; }
+  .setRows { display:flex; flex-direction:column; width:100%; gap:calc(8 * var(--u)); }
+  .setRow { display:grid; grid-template-columns:minmax(calc(94 * var(--u)),1fr) minmax(0,2fr);
+    align-items:center;
+    gap:calc(6 * var(--u)) calc(12 * var(--u)); padding:calc(5 * var(--u)) 0; color:#dde8ed;
+    font-size:calc(14 * var(--u)); border-bottom:1px solid #253745; }
   .setRow :is(select,input) { width:100%; min-width:0; accent-color:#a9e2d7; }
-  .setRow .val { grid-column:2; color:#a0d6df; font-size:12px; font-variant-numeric:tabular-nums; }
+  .setRow .val { grid-column:2; color:#a0d6df; font-size:calc(12 * var(--u));
+    font-variant-numeric:tabular-nums; }
   .setRow .val:empty { display:none; }
-  .setRow:has(input[type=range]) { grid-template-columns:minmax(94px,1fr) minmax(0,2fr) 40px; }
+  .setRow:has(input[type=range]) {
+    grid-template-columns:minmax(calc(94 * var(--u)),1fr) minmax(0,2fr) calc(40 * var(--u)); }
   .setRow input[type=range] + .val { grid-column:3; text-align:right; }
 
-  /* ===== 窄屏适配（375px 等）：所有面板都要能收进视口 ===== */
+  /* ===== 窄屏适配（375px 等）：所有面板都要能收进视口 =====
+     此断点下 --u 恒为 1px（1254px 以下被 clamp 下限夹住），故这里的绝对 px 与改造前等价；
+     槽位仍走 --ui-slot / --ui-icon token，避免出现「列宽 42px 但格子 54px」的错配。 */
   @media (max-width:560px) {
     :is(#invPanel,#chestPanel,#craftPanel,#enchantPanel,#anvilPanel,#grindstonePanel,
         #smithingPanel,#tradePanel,#crafterPanel,#stonecutterPanel,#furnacePanel,#brewPanel) {
@@ -467,8 +604,9 @@
     #deathScreen h1 { font-size:38px; letter-spacing:4px; }
     .setRow { font-size:13px; }
     #invTabs .invTab { padding:6px 10px; min-height:30px; }
-    #invGrid { grid-template-columns:repeat(6,42px); gap:3px; }
-    #crafterGrid { grid-template-columns:repeat(3,42px); }
+    /* 物品库：6 列 × 42px。此前只改列宽没改格子尺寸，.invSlot 仍是 54px → 溢出列宽。 */
+    #invGrid { grid-template-columns:repeat(6,42px); gap:3px; --ui-slot:42px; --ui-icon:32px; }
+    #crafterGrid { grid-template-columns:repeat(3,42px); --ui-slot:42px; --ui-icon:32px; }
     #crafterGrid .workSlot { width:42px; height:42px; }
     /* 快捷栏 9 格（桌面窄窗）：格宽按视口均分，保证整体不出视口
        （9×S + 间隙 16 + 内边距 6 + 边框 4 ≤ 100vw-8 → S ≤ (100vw-34)/9）。
@@ -476,17 +614,20 @@
     html:not(.touch-capable) #hotbar .slot {
       width:clamp(30px, calc((100vw - 34px) / 9), 52px);
       height:clamp(30px, calc((100vw - 34px) / 9), 52px); }
-    html:not(.touch-capable) #hotbar .slot canvas { width:calc(100% - 4px); height:calc(100% - 4px); }
+    html:not(.touch-capable) #hotbar .slot canvas { width:32px; height:32px; }
     /* 9 列容器（箱子 / 熔炉 / 酿造台）：列宽改走 --ui-slot token；窄屏按视口宽均分
        （9×S + 间隙 16 ≤ 面板内容宽 100vw-28 → S ≤ (100vw-44)/9） */
-    #chestGrid, #chestInvRow { --ui-slot:clamp(24px, calc((100vw - 44px) / 9), 36px); gap:2px; }
+    #chestGrid, #chestInvRow { --ui-slot:clamp(24px, calc((100vw - 44px) / 9), 36px);
+      --ui-icon:32px; gap:2px; }
     #furnaceInvRow, #brewInvRow { --ui-slot:clamp(24px, calc((100vw - 44px) / 9), 36px);
+      --ui-icon:32px;
       grid-template-columns:repeat(9,var(--ui-slot)) !important; gap:2px !important; }
     /* 工作台：配方书 + 3×3 + 结果格 横排放不下 → 竖排堆叠 */
     #craftTop, #craftBody { flex-direction:column; }
     #recipeBook { width:100%; max-width:100%; }
     /* 合成器底部快捷栏：9 格等宽缩（9×S + 间隙 16 + 内边距 16 ≤ 100vw-28） */
-    #crafterHotbar .hotCell { --ui-slot:clamp(24px, calc((100vw - 60px) / 9), 32px); }
+    #crafterHotbar .hotCell { --ui-slot:clamp(24px, calc((100vw - 60px) / 9), 32px);
+      --ui-icon:16px; }
     #crafterHotbar { gap:2px; }
     /* 帮助面板 20 行：窄屏压缩字号与行距，保证整屏放得下 */
     .menuView .controls { font-size:12px; line-height:1.4; padding:10px 12px; gap:2px 12px; }
@@ -503,10 +644,16 @@
     #hud #status { bottom:94px; }
     #hud #xpBar { bottom:72px; }
   }
-  /* 触屏热区：分类标签与行按钮放大到 ≥44px */
+  /* 触屏热区：所有可交互控件 ≥44×44（此前只覆盖 .uiBtn/.mcbtn/#invTabs .invTab，
+     配方书「✕清空」实测约 18px、.craftRow/.landmarkBtn/#mapToolbar button/格子均漏检）。 */
   @media (pointer:coarse) {
     #invTabs .invTab { min-height:44px; display:inline-flex; align-items:center; padding:0 12px; }
     .uiBtn, .mcbtn { min-height:44px; }
+    :is(.uiRow,.craftRow,.enchantRow,.landmarkBtn,#mapToolbar button,.uiSlot,.invSlot,
+        .workSlot,.armorSlot,.hotCell,#enchantSlot,#craftResultSlot) {
+      min-height:44px; min-width:44px; }
+    :is(.uiRow,.craftRow,.enchantRow,.landmarkBtn,#mapToolbar button) {
+      display:flex; align-items:center; }
   }
 
 </style>
@@ -538,9 +685,14 @@
   </div>
   <div id="hurtFlash"></div>
   <div id="mapOverlay">
-    <div id="mapPanel" class="uiPanel embed">
+    <div id="mapPanel" class="uiPanel embed" role="dialog" aria-modal="true"
+         aria-labelledby="mapTitleEl">
       <div id="mapTitleEl">地 图</div>
       <div id="mapReadout">X 0  Y 0  Z 0</div>
+      <div id="mapProgress" role="status" aria-live="polite">
+        <span id="mapProgressText">正在生成地图…</span>
+        <span id="mapProgressBar"><i></i></span>
+      </div>
       <div id="mapLayout">
         <canvas id="mapCanvas" width="512" height="512"></canvas>
         <aside id="mapSidebar" aria-label="文明巨构地标">
@@ -553,23 +705,28 @@
         <button id="mapFollowBtn" type="button">回到玩家</button>
         <button id="mapScaleBtn" type="button">缩放：512 格</button>
       </div>
-      <div id="mapHintEl">Tab 关闭 · 白箭头 = 你 · 红点 = 出生点 · 黄 = 村庄 · 白块 = 天空之城</div>
+      <!-- 关闭按钮放在 #mapToolbar 之外：非奇观世界（NAV_ENABLED=false）没有 .nav 类，
+           工具栏整体 display:none，此前那种「只有 Tab/G 能关地图」的状态必须消除。 -->
+      <div id="mapCloseRow">
+        <button id="mapCloseBtn" type="button">关闭地图</button>
+      </div>
+      <div id="mapHintEl">Esc / Tab 关闭 · 白箭头 = 你 · 红点 = 出生点 · 黄 = 村庄 · 白块 = 天空之城</div>
     </div>
   </div>
-  <div id="deathScreen">
+  <div id="deathScreen" role="dialog" aria-modal="true" aria-labelledby="deathTitle">
     <h1 id="deathTitle">你死了！</h1>
     <div id="deathCause"></div>
     <button id="btnRespawn" class="mcbtn">重 生</button>
   </div>
   <div id="toast"></div>
   <div id="sleepFade"></div>
-  <div id="chestPanel" class="uiPanel">
+  <div id="chestPanel" class="uiPanel" role="dialog" aria-modal="true" aria-labelledby="chestTitleEl">
     <div class="invTitle" id="chestTitleEl">箱 子</div>
     <div id="chestGrid"></div>
     <div id="chestInvRow"></div>
     <div class="invHint" id="chestHintEl">点击取放 · Shift+点击 快速移动 · E / Esc 关闭</div>
   </div>
-  <div id="enchantPanel" class="uiPanel">
+  <div id="enchantPanel" class="uiPanel" role="dialog" aria-modal="true" aria-labelledby="enchantTitleEl">
     <div class="invTitle" id="enchantTitleEl">附 魔 台</div>
     <div id="enchantTop">
       <div id="enchantSlot" role="button" tabindex="0"></div>
@@ -578,7 +735,7 @@
     <div id="enchantOffers"></div>
     <div class="invHint" id="enchantHintEl">点击物品格放入 / 取回 · 点击选项消耗经验等级 · E / Esc 关闭</div>
   </div>
-  <div id="craftPanel" class="uiPanel">
+  <div id="craftPanel" class="uiPanel" role="dialog" aria-modal="true" aria-labelledby="craftTitleEl">
     <div class="invTitle" id="craftTitleEl">合 成</div>
     <div id="craftTop">
       <div id="craftBody">
@@ -589,10 +746,15 @@
       <div class="workSlot" id="craftResultSlot" role="button" tabindex="0"></div>
     </div>
     <div id="armorSlots"></div>
+    <div id="bpWrap">
+      <div id="bpLabel">背 包 · 物品栏</div>
+      <div id="bpGrid" role="group" aria-label="背包主区 27 格"></div>
+      <div id="bpHotRow" role="group" aria-label="快捷栏 9 格"></div>
+    </div>
     <div id="craftList"></div>
     <div class="invHint" id="craftHintEl"></div>
   </div>
-  <div id="anvilPanel" class="uiPanel">
+  <div id="anvilPanel" class="uiPanel" role="dialog" aria-modal="true" aria-labelledby="anvilTitleEl">
     <div class="invTitle" id="anvilTitleEl">铁 砧</div>
     <div id="anvilTop">
       <div class="workSlot" id="anvilSlotA" role="button" tabindex="0"></div>
@@ -607,7 +769,7 @@
     <div id="anvilInfo"></div>
     <div class="invHint" id="anvilHintEl">放入两件同类物品合并 / 修复 · 改名字段输入新名（改名 1 级）· 消耗经验等级 · E / Esc 关闭</div>
   </div>
-  <div id="grindstonePanel" class="uiPanel">
+  <div id="grindstonePanel" class="uiPanel" role="dialog" aria-modal="true" aria-labelledby="grindstoneTitleEl">
     <div class="invTitle" id="grindstoneTitleEl">砂 轮</div>
     <div id="grindstoneTop">
       <div class="workSlot" id="grindstoneSlotA" role="button" tabindex="0"></div>
@@ -619,7 +781,7 @@
     <div id="grindstoneInfo"></div>
     <div class="invHint" id="grindstoneHintEl">放入已附魔物品祛魔返还经验 · 两件同类可修理 · E / Esc 关闭</div>
   </div>
-  <div id="smithingPanel" class="uiPanel">
+  <div id="smithingPanel" class="uiPanel" role="dialog" aria-modal="true" aria-labelledby="smithingTitleEl">
     <div class="invTitle" id="smithingTitleEl">锻 造 台</div>
     <div id="smithingTop">
       <div class="workSlot" id="smithingSlotT" role="button" tabindex="0"></div>
@@ -631,20 +793,20 @@
     <div id="smithingInfo"></div>
     <div class="invHint" id="smithingHintEl">放入钻石装备 + 下界合金锭 → 升级 · E / Esc 关闭</div>
   </div>
-  <div id="crafterPanel" class="uiPanel">
+  <div id="crafterPanel" class="uiPanel" role="dialog" aria-modal="true" aria-labelledby="crafterTitleEl">
     <div class="invTitle uiTitle" id="crafterTitleEl">合 成 器</div>
     <div id="crafterGrid"></div>
     <div id="crafterHotbar"></div>
     <div class="invHint uiHint" id="crafterHintEl">左键格子：取回 / 放入整堆 · 右键格子：取 1 个 · 点击下方快捷栏切换选中格 · 关闭后内容留在合成器 · E / Esc 关闭</div>
     <button id="crafterClose" class="uiBtn primary">关 闭</button>
   </div>
-  <div id="tradePanel" class="uiPanel">
+  <div id="tradePanel" class="uiPanel" role="dialog" aria-modal="true" aria-labelledby="tradeTitleEl">
     <div class="invTitle" id="tradeTitleEl">交 易</div>
     <div id="tradeList"></div>
     <div id="tradeVillagerInfo"></div>
     <div class="invHint" id="tradeHintEl">点击交易完成买卖 · 需要材料或绿宝石 · E / Esc 关闭</div>
   </div>
-  <div id="invPanel" class="uiPanel">
+  <div id="invPanel" class="uiPanel" role="dialog" aria-modal="true" aria-labelledby="invTitleEl">
     <div class="invTitle" id="invTitleEl">创造模式物品库</div>
     <div id="invTabs"></div>
     <input id="invSearch" class="uiInput" type="text" autocomplete="off" spellcheck="false" placeholder="搜索物品…">
@@ -653,9 +815,9 @@
     <div class="invHint" id="invHintEl">点击物品 → 放入当前选中的快捷栏格子（数字键 / 滚轮切换格子） · 按 E 关闭</div>
   </div>
 
-  <div id="overlay">
+  <div id="overlay" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
     <!-- 主菜单 -->
-    <div id="menuMain" class="menuView">
+    <div id="menuMain" class="menuView" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
       <h1 id="menuTitle">MCC</h1>
       <div class="sub" id="menuSub">自然世界</div>
       <div class="btns">
@@ -668,7 +830,7 @@
       <div class="hint" id="menuHint">V 切换生存 / 创造 · E 物品库 · 双击空格飞行 · F5 视角 · M 音效</div>
     </div>
     <!-- 设置 -->
-    <div id="menuSettings" class="menuView" style="display:none">
+    <div id="menuSettings" class="menuView" style="display:none" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
       <div class="menuHead">
         <h2 id="settingsTitle">设 置</h2>
         <button id="btnSetBack" class="mcbtn">返 回</button>
@@ -709,7 +871,7 @@
       </div>
     </div>
     <!-- 帮助 -->
-    <div id="menuHelp" class="menuView" style="display:none">
+    <div id="menuHelp" class="menuView" style="display:none" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
       <div class="menuHead">
         <h2 id="helpTitle">帮 助</h2>
         <button id="btnHelpBack" class="mcbtn">返 回</button>

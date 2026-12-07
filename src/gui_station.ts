@@ -2,8 +2,7 @@
  * 工作格（铁砧 / 砂轮 / 锻造台）共用的「物品进/出快捷栏」逻辑。
  *
  * 背景：铁砧、砂轮、锻造台三块界面不做鼠标手持堆，点击输入格 = 放入当前选中的快捷栏格 /
- * 取回到快捷栏；关闭界面时强制回收。六个函数的实现此前在三处逐字重复（docs/remaining-issues.md
- * 2.3），语义完全一致（锻造台多一格，其余逐行相同），故抽成本工厂。
+ * 取回到快捷栏；关闭界面时强制回收。三种界面共享同一套交互，锻造台多一个输入格。
  *
  * 依赖注入而非直接 import：这些界面在 node 契约里以桩模块替换 inventory/creative/input 等
  * （见 test/contracts/smithing.ts 的 uiStubs —— 桩只按「引用方路径」生效），本模块若直接
@@ -95,10 +94,11 @@ export function createStationIo(o: StationIoOptions): StationIo {
     if (!inRange(slot)) return;
     const cur = o.getSlot(slot);
     if (!cur) return;
-    if (givePlayer(cur)) { o.setSlot(slot, null); return; }
+    if (givePlayer(cur)) { o.setSlot(slot, null); o.markSaveDirty(); return; }
     if (o.dropWhenFull === false) return; // 留在格内，等光标序列化钩子落档
     dropAtFeet(cur);
     o.setSlot(slot, null);
+    o.markSaveDirty();
   }
 
   function putSelected(slot: number): void {

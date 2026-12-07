@@ -2179,7 +2179,7 @@ import {
 /* —— R48-D1273 下界落格（genChunkData 的 NETHER_WORLD 分支）——
  * u8 数据区承载：区块网格（wasm/JS 双路径）/ 光照 BFS / 碰撞 SOLID 表都只认 u8（0-255 号段已满），
  * NETHERRACK(ext 842) 是注册表/物品身份（创造库放置 → Chunk.ext 旁表 + 池化渲染），
- * 地形落格用 STONE 承载网格语义（不透明、可支撑，与下界岩等价；边界见 docs/minecraft-alignment.md）。
+ * 地形落格用 STONE 承载网格语义（不透明、可支撑，与下界岩等价）。
  * 布局：y ≤ heightAt → 下界岩承载块；h < y ≤ SEA-2 → 岩浆海（LAVA 15 级自发光）；
  * 顶部 4 层基岩顶盖（H-4..H-1，官方下界顶基岩近似——天空光被顶盖阻断，下界以岩浆海与
  * 地表辉光岩照明）；地表随机辉光岩点缀（MAGMA_BLOCK 语义近似：发光 + 嵌在地表；

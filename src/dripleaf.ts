@@ -14,6 +14,7 @@
  * 性能：每帧只查玩家所在 1-2 格 + 侧表里正在倾斜的少量格（登记制），无区块遍历。
  */
 import { getBlock, setBlock } from './world';
+import { decodeEditCell, registerTimedBlockRehydrator } from './timed_blocks';
 import { player } from './player';
 import { isBigDripleaf, bigDripleafId, bigDripleafTiltOf } from './blocks';
 
@@ -39,6 +40,20 @@ export function dripleafStep(tilt: number, standing: boolean, held: number, dt: 
 const tiltHeld = new Map<string, number>();
 const resetLeft = new Map<string, number>();
 const keyOf = (x: number, y: number, z: number): string => x + ',' + y + ',' + z;
+
+/* 补登记（D2.6 / D2.18）：垂滴叶的倾斜档位编码在方块 ID 里（1990-1993，随 chunkEdits 落档），
+ * 但「复位倒计时」与「站立累计」是纯内存侧表 → 区块重建/读档后叶片停在完全倾斜档
+ * （非碰撞、玩家下坠）且永不复位。这里在区块编辑回放时补登记复位计时。 */
+registerTimedBlockRehydrator((cx, cz, edits) => {
+  for (const [i, t] of edits) {
+    if (!isBigDripleaf(t)) continue;
+    const tilt = bigDripleafTiltOf(t);
+    if (tilt < 3) continue; // 仅完全倾斜档需要复位计时
+    const [x, y, z] = decodeEditCell(cx, cz, i);
+    const k = keyOf(x, y, z);
+    if (!resetLeft.has(k)) resetLeft.set(k, DRIPLEAF_RESET_SECONDS);
+  }
+});
 
 /** 玩家脚下的大型垂滴叶格（脚在 y+1 顶面时返回 y；完全倾斜下坠后仍命中同格）。 */
 function playerLeafCell(): [number, number, number] | null {

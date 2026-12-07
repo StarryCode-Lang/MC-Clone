@@ -12,6 +12,10 @@ import { showToast } from './creative';
 import { _setMouseL, _setMouseR, releaseGameInput } from './input';
 import { markSaveDirty } from './savedata';
 import { closePanelAndResume, markPanelOpen } from './ui/panels';
+import { setUiMode } from './ui/mode';
+// 缺陷 6.5：罗盘角度公式抽到零依赖纯函数模块，生产与 test/compass_check.mjs 共用同一份实现
+// （此前测试侧另抄了一份 → 生产公式改了测试仍绿，校验形同虚设）。
+import { compassLetterAngle, compassNeedleAngle } from './compass_math';
 
 
 /* ============================================================
@@ -67,6 +71,11 @@ const mapReadoutEl = typeof document !== 'undefined' ? document.getElementById('
 const mapHintEl = typeof document !== 'undefined' ? document.getElementById('mapHintEl') : null;
 const mapScaleBtn = typeof document !== 'undefined' ? document.getElementById('mapScaleBtn') as HTMLButtonElement | null : null;
 const mapFollowBtn = typeof document !== 'undefined' ? document.getElementById('mapFollowBtn') as HTMLButtonElement | null : null;
+/* 关闭按钮与底图重建进度条：此前地图没有任何指针可点的关闭途径（只有 Tab/G），
+   且 ensureMapBase 分片重建期间没有任何反馈。 */
+const mapCloseBtn = typeof document !== 'undefined' ? document.getElementById('mapCloseBtn') as HTMLButtonElement | null : null;
+const mapProgressEl = typeof document !== 'undefined' ? document.getElementById('mapProgress') : null;
+const mapProgressBarEl = typeof document !== 'undefined' ? document.getElementById('mapProgressBar') : null;
 const landmarkListEl = typeof document !== 'undefined' ? document.getElementById('landmarkList') : null;
 const landmarkEmptyEl = typeof document !== 'undefined' ? document.getElementById('landmarkEmpty') : null;
 const landmarkHeadingEl = typeof document !== 'undefined' ? document.getElementById('landmarkHeading') : null;
@@ -429,41 +438,87 @@ function updateMapChrome(): void {
   }
   if (mapHintEl) mapHintEl.textContent = NAV_ENABLED
     ? (lang === 'en'
-      ? 'Tab close · white arrow = you · diamonds = civilization landmarks · click a landmark to navigate'
-      : 'Tab 关闭 · 白箭头 = 你 · 菱形 = 文明巨构 · 点击地标显示距离与方位')
+      ? 'Esc / Tab close · white arrow = you · diamonds = civilization landmarks · click a landmark to navigate'
+      : 'Esc / Tab 关闭 · 白箭头 = 你 · 菱形 = 文明巨构 · 点击地标显示距离与方位')
     : T('mapHint');
+  // 底图分片重建进度：ensureMapBase 每帧只填 64 列（4 帧填满），期间显示进度条。
+  const prog = mapBaseProgress();
+  setMapProgress(prog >= 0 && prog < 1, prog < 0 ? 1 : prog);
+  if (mapScaleBtn) mapScaleBtn.disabled = prog >= 0 && prog < 1;
 }
 
-const landmarkButtons = new Map<string, { button: HTMLButtonElement; dist: HTMLSpanElement }>();
+const landmarkButtons = new Map<string, { button: HTMLButtonElement; dist: HTMLSpanElement; name: HTMLSpanElement }>();
+/** kind → 分组容器（含一个 .landmarkGroupHead 标题行）。 */
+const landmarkGroups = new Map<string, { root: HTMLElement; head: HTMLElement }>();
+/** 上次渲染的「kind 顺序 + 组内 site id 顺序」签名：不变则只刷距离文本，不重排 DOM。 */
+let landmarkOrderSig = '';
+function createLandmarkButton(site: CivSite): { button: HTMLButtonElement; dist: HTMLSpanElement; name: HTMLSpanElement } {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.site = site.id;
+  const dot = document.createElement('span'); dot.className = 'landmarkDot'; dot.style.background = site.color;
+  const name = document.createElement('span'); name.className = 'landmarkName';
+  const dist = document.createElement('span'); dist.className = 'landmarkDist';
+  button.append(dot, name, dist);
+  button.addEventListener('click', () => selectCivSite(site));
+  return { button, dist, name };
+}
 function updateLandmarkList(): void {
   if (!NAV_ENABLED || !landmarkListEl) return;
   if (landmarkEmptyEl) landmarkEmptyEl.hidden = civSites.length > 0;
   if (landmarkHeadingEl) landmarkHeadingEl.textContent = lang === 'en' ? 'Nearby civilization landmarks' : '附近文明巨构';
+  // 按 kind 分组：此前 12 类结构平铺，同名重复 6 组（泰坦锻炉 ×2、云海礁 ×2 …），
+  // 只有距离能区分。分组后每组一个标题行 + 组内按距离排序。
+  const groups = new Map<string, CivSite[]>();
+  for (const site of civSites) {
+    const list = groups.get(site.kind);
+    if (list) list.push(site); else groups.set(site.kind, [site]);
+  }
+  const sig = [...groups.entries()].map(([k, v]) => `${k}:${v.map(s => s.id).join(',')}`).join('|');
   const live = new Set(civSites.map(site => site.id));
   for (const [id, refs] of landmarkButtons) {
     if (live.has(id)) continue;
     refs.button.remove();
     landmarkButtons.delete(id);
   }
-  for (const site of civSites) {
-    const point = navPoint(site.id, site.x, site.z, player.pos.x, player.pos.z);
-    let refs = landmarkButtons.get(site.id);
-    if (!refs) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.site = site.id;
-      const dot = document.createElement('span'); dot.className = 'landmarkDot'; dot.style.background = site.color;
-      const name = document.createElement('span'); name.className = 'landmarkName'; name.textContent = lang === 'en' ? site.en : site.zh;
-      const dist = document.createElement('span'); dist.className = 'landmarkDist';
-      button.append(dot, name, dist);
-      button.addEventListener('click', () => selectCivSite(site));
-      refs = { button, dist };
-      landmarkButtons.set(site.id, refs);
+  for (const [kind, g] of landmarkGroups) {
+    if (groups.has(kind)) continue;
+    g.root.remove();
+    landmarkGroups.delete(kind);
+  }
+  if (sig !== landmarkOrderSig) {
+    landmarkOrderSig = sig;
+    for (const [kind, sites] of groups) {
+      let g = landmarkGroups.get(kind);
+      if (!g) {
+        const root = document.createElement('div');
+        root.className = 'landmarkGroup';
+        root.dataset.kind = kind;
+        const head = document.createElement('div');
+        head.className = 'landmarkGroupHead';
+        root.appendChild(head);
+        g = { root, head };
+        landmarkGroups.set(kind, g);
+        landmarkListEl.appendChild(root);
+      }
+      g.head.textContent = `${lang === 'en' ? sites[0].en : sites[0].zh}${sites.length > 1 ? ' ×' + sites.length : ''}`;
+      for (const site of sites) {
+        let refs = landmarkButtons.get(site.id);
+        if (!refs) { refs = createLandmarkButton(site); landmarkButtons.set(site.id, refs); }
+        if (refs.button.parentElement !== g.root) g.root.appendChild(refs.button);
+      }
     }
+  }
+  // 距离 / 方位 / 选中态 / 名称每轮刷新（不触发 DOM 重排）
+  for (const site of civSites) {
+    const refs = landmarkButtons.get(site.id);
+    if (!refs) continue;
+    const point = navPoint(site.id, site.x, site.z, player.pos.x, player.pos.z);
+    const label = lang === 'en' ? site.en : site.zh;
+    refs.name.textContent = `${label} (${Math.round(site.x)}, ${Math.round(site.z)})`;
     refs.button.className = 'landmarkBtn' + (site.id === selectedCivId ? ' active' : '');
-    refs.button.setAttribute('aria-label', `${lang === 'en' ? site.en : site.zh}, ${navDistanceText(point.distance, lang)}, ${navCompass(point.bearing, lang)}`);
+    refs.button.setAttribute('aria-label', `${label}, ${navDistanceText(point.distance, lang)}, ${navCompass(point.bearing, lang)}`);
     refs.dist.textContent = `${navDistanceText(point.distance, lang)} ${navCompass(point.bearing, lang)}`;
-    landmarkListEl.appendChild(refs.button);
   }
 }
 
@@ -563,11 +618,24 @@ export function toggleMap() {
     for (const k in keys) keys[k] = false;
     _setMouseR(false); _setMouseL(false);
     markPanelOpen('mapOverlay'); // 参与「最后打开的先关」顺序（触屏返回按钮退化为登记序兜底）
+    // 地图态：HUD 全隐（此前遮罩下快捷栏 / 右上角小地图仍透出，小地图还被面板遮住一半）。
+    setUiMode('map');
     ensureMapBase();
   } else {
     closePanelAndResume();
   }
 }
+/** 地图底图分片重建的进度（0..1）；未在重建时返回 -1。 */
+export function mapBaseProgress(): number {
+  return pendingBase ? pendingBase.col / 256 : -1;
+}
+function setMapProgress(on: boolean, ratio: number): void {
+  if (!mapProgressEl) return;
+  mapProgressEl.classList.toggle('on', on);
+  const bar = mapProgressBarEl?.firstElementChild as HTMLElement | null;
+  if (bar) bar.style.width = Math.round(Math.max(0, Math.min(1, ratio)) * 100) + '%';
+}
+if (mapCloseBtn) mapCloseBtn.addEventListener('click', () => { if (mapOpen) toggleMap(); });
 function returnToSpawn() {
   player.pos.set(SPAWN.x, SPAWN.y + 0.02, SPAWN.z);
   player.vel.set(0, 0, 0);
@@ -599,17 +667,16 @@ export function drawHUDCompass() {
   g.font = 'bold 11px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   const dirs = lang === 'en' ? ['N', 'W', 'S', 'E'] : ['北', '西', '南', '东'];
   for (let i = 0; i < 4; i++) {
-    // 字母方位：北=0，西=-90°，南=180°，东=+90°（顺时针），随视角反向旋转
-    const a = -Math.PI / 2 - i * Math.PI / 2 + player.yaw;
+    // 字母方位：北=0，西=-90°，南=180°，东=+90°（顺时针），随视角反向旋转（共享纯函数）
+    const a = compassLetterAngle(i, player.yaw);
     g.fillStyle = i === 0 ? '#ff6b6b' : '#dfe6f2';
     g.fillText(dirs[i], Math.cos(a) * 22, Math.sin(a) * 22);
   }
   // 红针指向出生点：正前方的出生点 → 针朝正上；西侧的出生点（面向北）→ 针朝左
   const ddx = SPAWN.x - player.pos.x, ddz = SPAWN.z - player.pos.z;
   const dist = Math.hypot(ddx, ddz);
-  const b = Math.atan2(ddx, -ddz); // 出生点的罗盘方位（北=0，东=+90°，顺时针）
   const near = dist < 6;
-  const a = b + player.yaw;
+  const a = compassNeedleAngle(ddx, ddz, player.yaw);
   g.save(); g.rotate(a);
   g.globalAlpha = near ? 0.35 : 1;
   g.fillStyle = '#ff4d4d';

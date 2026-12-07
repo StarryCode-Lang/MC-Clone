@@ -97,6 +97,7 @@ import { updateObservers } from './observer';
 import { updateRails } from './rails';
 import { updateRedstoneExt, ensureArrivalPortal } from './redstone_ext';
 import './sticky_rules'; // R40：注册 globalThis.__mcStickyRules（player.ts 走钩子，不新增 import 打断契约桩）
+import './backpack_ui'; // 27+9 背包视图（E 面板内；数据在 inventory.ts 的 backpack）
 import { updateFrames } from './frames';
 import { updatePaintings } from './painting';
 import { updateLightning } from './lightning';

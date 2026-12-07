@@ -679,6 +679,20 @@ function buildHorizonTile(t: HorizonGroup) {
 const wantKeys: string[] = [], wantHx: number[] = [], wantHz: number[] = [];
 let wantSet: Set<string> | null = null;
 let wantKeyCache = '';
+/* 待重建瓦片队列：模块级复用数组 + 四元组对象池。
+ * 原实现每帧 `const todo = []`，并对每个待建/待重瓦片 `todo.push([d, hx, hz, ex])`：
+ * 首次铺满视距时 ~700 个四元组同时分配，是渲染侧最稳定的每帧分配源。 */
+const _todo: Array<[number, number, number, HorizonGroup | null]> = [];
+const _todoPool: Array<[number, number, number, HorizonGroup | null]> = [];
+function pushTodo(d: number, hx: number, hz: number, ex: HorizonGroup | null) {
+  const t = _todoPool.pop() ?? [0, 0, 0, null];
+  t[0] = d; t[1] = hx; t[2] = hz; t[3] = ex;
+  _todo.push(t);
+}
+function recycleTodo() {
+  for (let i = 0; i < _todo.length; i++) _todoPool.push(_todo[i]!);
+  _todo.length = 0;
+}
 function rebuildHorizonTiles(budgetMs = 7) {
   const hr = horizonDistanceChunks();
   const pcx = player.pos.x / 16, pcz = player.pos.z / 16;
@@ -697,7 +711,8 @@ function rebuildHorizonTiles(budgetMs = 7) {
     }
     wantSet = new Set(wantKeys);
   }
-  const todo: Array<[number, number, number, HorizonGroup | null]> = []; // [距离, hx, hz, 已建瓦片或 null]
+  const todo = _todo; // [距离, hx, hz, 已建瓦片或 null]；模块级复用，见上方对象池
+  todo.length = 0;
   const nowH = performance.now();
   /* 已有瓦片的脏标记去抖：近景网格每建成一块都会标脏其 16×16 区块瓦片，流送高峰
    * 同一瓦片会被反复整块重建（解析高度 + 结构剪影采样）。旧瓦片在重建前始终可见，
@@ -719,12 +734,12 @@ function rebuildHorizonTiles(budgetMs = 7) {
         ex.dirty = true;
       }
     }
-    if (!ex) { todo.push([d, hx, hz, null]); continue; }
+    if (!ex) { pushTodo(d, hx, hz, null); continue; }
     /* 近景列长出真网格 → urgent，必须立即剔除该列的代理几何：留着就等于同一列同时画
      * 「地平线代理 + 近景真网格」，两层高度不同会互相穿插闪烁。
      * 曾试过给 urgent 加 150ms 合并间隔（瓦片重建 70 → 32 次/秒），代价正是上述重叠，
      * 且 test/contracts/lod_urgent.ts 要求 urgent 绕过去抖，故保留原语义。 */
-    if (ex.dirty && (ex.urgent || nowH - (ex.dirtyAt ?? 0) >= HZ_DIRTY_DEBOUNCE_MS)) todo.push([d, hx, hz, ex]);
+    if (ex.dirty && (ex.urgent || nowH - (ex.dirtyAt ?? 0) >= HZ_DIRTY_DEBOUNCE_MS)) pushTodo(d, hx, hz, ex);
   }
   if (wantChanged && wantSet) {
     for (const [k, t] of hzGroups) { // 移出范围的瓦片释放
@@ -748,6 +763,7 @@ function rebuildHorizonTiles(budgetMs = 7) {
     hzGroups.set(hx + ',' + hz, t);
     if (ex) nDirty++; else nNew++;
   }
+  recycleTodo();
 }
 
 

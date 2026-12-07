@@ -16,6 +16,7 @@ import { armorPoints } from './armor';
 import { target } from './interaction';
 import { difficultySurvivalTick } from './survival';
 import { difficulty, regionalDifficulty } from './mobrules';
+import { isHudChromeVisible } from './ui/mode';
 
 const HEART_MAP = ['.XX.XX.', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..', '...X...'];
 const FOOD_MAP = ['...MMMM', '..MMMMM', '..MMMM.', '.BMMM..', 'BB.....', 'B......'];
@@ -124,10 +125,6 @@ function drawEffectIcon(cv: HTMLCanvasElement, id: string, seconds: number) {
   g.font = '7px monospace';
   g.fillText(String(Math.ceil(seconds)), 14, 14);
 }
-/** 效果条状态键（时长取整秒粒度，避免每帧重绘）。 */
-function effectRowKey() {
-  return activeEffects.map(e => `${e.id}:${e.amp}:${Math.ceil(e.t)}`).join(',');
-}
 /* 效果条「是否需要重绘」的无分配判定：
    原实现每帧 activeEffects.map(...).join(',') 造一个数组 + 字符串；
    改为逐项比对 id/amp/秒（无分配、无字符串），效果一变化就立即重绘。 */
@@ -168,12 +165,13 @@ function updateEffectRow() {
   }
 }
 let shownHealth = -1, shownFood = -1, shownAir = -1, shownArmor = -1;
-let _lastEffectKey = '';
 let statusShown = '';        // #status 当前 display（避免每帧写 inline style）
 
 let _tickLast = 0; // 难度生存 tick 的帧间 dt 测量（updateStatusUI 无 dt 入参，主循环每帧调用一次）
 export function updateStatusUI() {
-  const show = !creative && !dead;
+  // 只在游玩态显示：此前只判 !creative && !dead，主菜单 / 暂停层面板后面血条与饥饿条
+  // 完全透出（实拍 ux-01-menu / ux-08-paused）。CSS 侧另有 data-ui-mode 的 !important 兜底。
+  const show = !creative && !dead && isHudChromeVisible();
   // 每帧写 inline style 会让浏览器重算 #status 下 40 个 canvas 的样式/布局：
   // 改为「值变化才写」。
   const wantDisplay = show ? 'block' : 'none';

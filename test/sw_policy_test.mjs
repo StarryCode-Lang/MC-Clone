@@ -47,6 +47,9 @@ const sandbox = {
 };
 const fn = new Function(...Object.keys(sandbox), `${src}\n;`);
 fn(...Object.values(sandbox));
+// 当前版本缓存名由 sw.js 注入（构建哈希 / dev），测试读取真实值，不再写死 'mcc-v1'。
+const CACHE_NAME = swSelf.__MCC_CACHE;
+if (!CACHE_NAME) { console.error('sw.js 未暴露 __MCC_CACHE'); process.exit(1); }
 
 let failures = 0;
 function check(name, cond, detail = '') {
@@ -69,41 +72,41 @@ function runFetch(req) {
   cacheStore.clear();
   cacheStore.set('mcc-old|./index.html', {});
   cacheStore.set('other-app|./shell.html', {});
-  cacheStore.set('mcc-v1|./index.html', {});
+  cacheStore.set(CACHE_NAME + '|./index.html', {});
   for (const h of listeners.activate ?? []) await h({ waitUntil: (p) => p });
   const keys = await fakeCaches.keys();
   check('activate 清理 mcc- 旧版本', !keys.includes('mcc-old'), `keys=${keys.join(',')}`);
   check('activate 保留他人缓存', keys.includes('other-app'), `keys=${keys.join(',')}`);
-  check('activate 保留当前版本', keys.includes('mcc-v1'), `keys=${keys.join(',')}`);
+  check('activate 保留当前版本', keys.includes(CACHE_NAME), `keys=${keys.join(',')}`);
 
   // 2. 导航 2xx：写入离线 shell。
-  cacheStore.delete('mcc-v1|./index.html');
+  cacheStore.delete(CACHE_NAME + '|./index.html');
   globalThis.__fetchImpl = async () => ({ ok: true, status: 200, clone() { return this; } });
   let p = runFetch(makeReq({ mode: 'navigate', url: 'http://mc.local/' }));
   await p;
-  check('导航 2xx 写入 index.html', cacheStore.has('mcc-v1|./index.html'));
+  check('导航 2xx 写入 index.html', cacheStore.has(CACHE_NAME + '|./index.html'));
 
   // 3. 导航 500：不写缓存，直接透传响应。
-  cacheStore.delete('mcc-v1|./index.html');
+  cacheStore.delete(CACHE_NAME + '|./index.html');
   globalThis.__fetchImpl = async () => ({ ok: false, status: 500, clone() { return this; } });
   p = runFetch(makeReq({ mode: 'navigate', url: 'http://mc.local/' }));
   const res500 = await p;
-  check('导航非 2xx 不污染 shell', !cacheStore.has('mcc-v1|./index.html'));
+  check('导航非 2xx 不污染 shell', !cacheStore.has(CACHE_NAME + '|./index.html'));
   check('导航非 2xx 透传响应', res500 && res500.status === 500);
 
   // 4. 导航离线：回退已存 shell。
-  cacheStore.set('mcc-v1|./index.html', { offline: true });
+  cacheStore.set(CACHE_NAME + '|./index.html', { offline: true });
   globalThis.__fetchImpl = async () => { throw new Error('network down'); };
   p = runFetch(makeReq({ mode: 'navigate', url: 'http://mc.local/' }));
   const fallback = await p;
   check('离线导航回退缓存 shell', fallback && fallback.offline === true);
 
   // 5. 静态资源命中：后台刷新仅在 2xx 时写回。
-  cacheStore.set('mcc-v1|/assets/app.js', { cached: true });
+  cacheStore.set(CACHE_NAME + '|/assets/app.js', { cached: true });
   globalThis.__fetchImpl = async () => ({ ok: true, status: 200, clone() { return this; } });
   p = runFetch(makeReq({ url: 'http://mc.local/assets/app.js' }));
   await p;
-  check('静态命中返回缓存', cacheStore.get('mcc-v1|/assets/app.js')?.cached === true);
+  check('静态命中返回缓存', cacheStore.get(CACHE_NAME + '|/assets/app.js')?.cached === true);
 
   // 6. 开发 origin 直连：SW 不拦截。
   p = runFetch(makeReq({ mode: 'navigate', url: 'http://localhost:5173/' }));

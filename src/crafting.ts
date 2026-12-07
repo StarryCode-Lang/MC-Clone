@@ -708,6 +708,7 @@ for (let i = 0; i < 9; i++) {
    穿装备走「手持护甲右键」（interaction.tryPlace），这里只负责查看与脱下。
 ============================================================ */
 const ARMOR_SLOT_HINT = ['armorHelmet', 'armorChestplate', 'armorLeggings', 'armorBoots'];
+const ARMOR_SLOT_GHOST = [IT_HELMET, IT_CHESTPLATE, IT_IRON_LEGGINGS, IT_IRON_BOOTS]; // 空槽剪影
 const armorSlotEls: Array<{ el: HTMLDivElement; cv: HTMLCanvasElement }> = [];
 for (let i = 0; i < ARMOR_SLOT_COUNT; i++) {
   const d = document.createElement('div');
@@ -753,6 +754,12 @@ export function renderArmorSlots() {
         const maxDur = durabilityFor(s.type);
         if (maxDur > 0 && s.dur < maxDur) drawDurability(g, s.dur / maxDur);
       }
+    } else {
+      // 空格画对应部位的半透明剪影（Minecraft 装备槽的观感），替代此前的「头/胸/腿/脚」文字
+      g.imageSmoothingEnabled = false;
+      g.globalAlpha = 0.32;
+      g.drawImage(iconFor(ARMOR_SLOT_GHOST[i]), 0, 0);
+      g.globalAlpha = 1;
     }
   }
 }
@@ -787,6 +794,34 @@ function renderGrid() {
     gridSlots[i].el.title = s ? nameOf(s.type) + (s.count > 1 ? ' ×' + s.count : '') : '';
   }
 }
+/* —— 2×2 / 3×3 工作格 ——
+ * Minecraft 的随身合成是 2×2（背包内），只有工作台才是 3×3。此前 E 打开也铺 3×3，
+ * 和玩家习惯不一致，也让「合成」面板看起来像工作台。这里用显示/占位切换实现两种规格：
+ * 2×2 使用 3×3 数组的 [0,1,3,4] 四格（左上角窗口），其余 5 格隐藏。
+ * 切到 2×2 前先把隐藏格里的材料退回快捷栏；退不下（背包满）就保持 3×3 可见，
+ * 绝不让物品留在隐藏格里变成「看不见也拿不回」。 */
+let gridSpan: 2 | 3 = 3;
+const SPAN2_CELLS = [0, 1, 3, 4];
+const isCellActive = (i: number) => gridSpan === 3 || SPAN2_CELLS.includes(i);
+function setGridSpan(span: 2 | 3): boolean {
+  if (span === 2) {
+    for (let i = 0; i < 9; i++) {
+      if (SPAN2_CELLS.includes(i)) continue;
+      const s = grid3[i];
+      if (!s) continue;
+      const free = slots.findIndex(v => !v);
+      if (free < 0) return false; // 背包满：保持在 3×3，材料仍然可见可取
+      slots[free] = s;
+      grid3[i] = null;
+    }
+  }
+  gridSpan = span;
+  panel.dataset.span = String(span); // 供 menus.ts 切语言时刷新提示（避免 menus→crafting 的循环依赖）
+  for (let i = 0; i < 9; i++) gridSlots[i].el.style.display = isCellActive(i) ? '' : 'none';
+  gridEl.style.gridTemplateColumns = `repeat(${span}, var(--ui-slot))`;
+  updateHotbar();
+  return true;
+}
 /** 结果格 = matchRecipe(grid3) 的实时视图；返回当前匹配（供点击处理复用）。 */
 function renderResult(): RecipeMatch | null {
   const m = matchRecipe(grid3);
@@ -798,6 +833,7 @@ function renderResult(): RecipeMatch | null {
 }
 function gridClick(i: number) {
   if (!isCraftOpen) return;
+  if (!isCellActive(i)) return; // 2×2 模式下隐藏格不可放料
   invGrid.swapSelectedWith(grid3, i); // 左键整堆交换（含 HUD 刷新与存档标记）
   renderGrid();
   renderResult();
@@ -862,6 +898,7 @@ resultSlotEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key
 function countOf(type: number): number {
   let n = 0;
   for (const s of slots) if (s && s.type === type) n += s.count;
+  for (const s of invGrid.backpack) if (s && s.type === type) n += s.count;
   return n;
 }
 /** 该配方按背包材料最多能合成几次（既有导出，列表 UI 与配方书共用）。 */
@@ -871,8 +908,10 @@ export function maxCraftable(r: Recipe): number {
   return Number.isFinite(n) ? Math.max(0, n) : 0;
 }
 /** 从快捷栏扣 1 件 type（fillRecipe 用；共享实现见 stack_ops.takeOneOf）。 */
-const takeOneFromHotbar = (type: number): boolean =>
-  takeOneOf(slots, type, () => { updateHotbar(); updateHeld(); });
+const takeOneFromHotbar = (type: number): boolean => {
+  if (takeOneOf(slots, type, () => { updateHotbar(); updateHeld(); })) return true;
+  return takeOneOf(invGrid.backpack, type, () => { updateHotbar(); updateHeld(); invGrid.refreshStorageUI(); });
+};
 /** 自动摆料：shaped 按图案从左上角锚定、shapeless 逐格；不够料摆到缺为止并 toast（craftMissing）。 */
 function fillRecipe(idx: number) {
   if (!isCraftOpen) return;
@@ -1087,21 +1126,27 @@ function openPanel(pos: { x: number; y: number; z: number } | null) {
   tablePos = pos;
   markPanelOpen('craftPanel');
   releaseGameInput(false);
+  // 工作台（右键）= 3×3；随身（E）= 2×2（Minecraft 背包内合成规格）
+  setGridSpan(pos ? 3 : 2);
   rebuild();
   rebuildBook();
   renderGrid();
   renderResult();
   renderArmorSlots();
   titleEl.textContent = T(pos ? 'craftTableTitle' : 'craftTitle');
-  hintEl.textContent = T(pos ? 'craftTableHint' : 'craftHint');
+  hintEl.textContent = T(craftHintKey());
   panel.classList.add('open');
   for (const k in keys) keys[k] = false;
   _setMouseR(false); _setMouseL(false);
   if (pos && document.pointerLockElement) document.exitPointerLock(); // 右键打开时与附魔台/铁砧同一处理
 }
-/** E 键打开（随身合成界面；本面板直接提供 3×3 + 配方书，玩家 2×2 随身合成不做）。 */
+/** E 键打开（随身合成 = 2×2 格 + 配方书；工作台才是 3×3）。 */
 export function openCrafting() {
   openPanel(null);
+}
+/** 当前界面提示对应的 i18n key（切语言时 menus.ts 用它刷新，避免把 2×2 界面写成 3×3 文案）。 */
+export function craftHintKey(): 'craftTableHint' | 'craftHint2' {
+  return gridSpan === 3 ? 'craftTableHint' : 'craftHint2';
 }
 /** 右键工作台打开（interaction 接线；锚点用于后续「工作台被破坏时关界面」的定位）。 */
 export function openCraftTable(x: number, y: number, z: number) {

@@ -1,4 +1,4 @@
-/* 契约测试：红石线形状贴图的 JS↔WASM 双实现守护（docs/remaining-issues.md §1.4）
+/* 契约测试：红石线形状贴图的 JS↔WASM 双实现守护
  *
  * 背景：红石线连接形状由 (亮度档 5 × 邻接掩码 16) = 80 张图集 tile 表达，账本 [609, 688]。
  *   JS 唯一实现：src/blocktables.ts 的 wireShapeBandOf / wireShapeBaseTile / wireShapeTile；

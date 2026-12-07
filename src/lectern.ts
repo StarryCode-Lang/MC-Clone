@@ -11,6 +11,7 @@
  *   - 朝向编码在 ID（4 朝向 × 2 书态），几何为底座 + 台面 [+ 书页盒]。
  */
 import { getBlock, setBlock } from './world';
+import { registerBlockDestroyHook } from './block_destroy_hooks';
 import { isLectern, lecternFacingOf, lecternHasBook, lecternId } from './blocks';
 
 /** 讲台页号（横向 0-14；比较器输出 page+1）。 */
@@ -63,6 +64,12 @@ export function lecternTakeBook(x: number, y: number, z: number): boolean {
 export function lecternRemoved(x: number, y: number, z: number): void {
   pages.delete(keyOf(x, y, z));
 }
+/** 测试隔离。 */
+/* 方块销毁钩子（D2.3）：爆炸路径绕过 breakBlock → 讲台页号侧表只增不减。 */
+registerBlockDestroyHook((x, y, z, id) => {
+  if (!isLectern(id)) return;
+  lecternRemoved(x, y, z);
+});
 /** 测试隔离。 */
 export function resetLecternRuntime(): void {
   pages.clear();

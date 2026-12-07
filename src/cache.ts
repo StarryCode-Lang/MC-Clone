@@ -103,6 +103,9 @@ function flushPending(): Promise<void> {
         flushing = false;
         commitBatch(batch);
         if (pending.size) scheduleFlush();
+        // 主动淘汰：正常写入路径此前从不调用 maybeEvictProactive()，
+        // MAX_ENTRIES=20000 只在撞配额（handleQuota）时才被动生效。
+        maybeEvictProactive();
         resolve();
       };
       let failed = false;
@@ -176,6 +179,9 @@ function evictOldest(count: number): Promise<void> {
           const n = storedSizes.get(k);
           if (n !== undefined) bytesStored = Math.max(0, bytesStored - n);
           storedSizes.delete(k);
+          // LRU 记账同步收缩：否则 lastAccess 只增不减，已淘汰的键下次仍排在最前，
+          // 真正该淘汰的活记录反而排不上，evictions 也会虚高。
+          lastAccess.delete(k);
         }
         storedCount = knownKeys.size || Math.max(0, storedCount - keys.length);
         resolve();

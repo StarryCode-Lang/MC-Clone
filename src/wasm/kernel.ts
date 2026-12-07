@@ -21,6 +21,9 @@ interface KernelExports {
   delta_light(cx: number, cz: number, hmax: number, wx: number, wy: number, wz: number): number;
   mesh_chunk(...args: number[]): number;
   init(...args: number[]): void;
+  // 图集布局下发/回读（Rust 侧不再自带第二份 ATLAS_COLS/ROWS 常量）
+  set_atlas_layout?(cols: number, rows: number): number;
+  atlas_layout?(): number;
 }
 interface KernelViews {
   buffer: ArrayBuffer;
@@ -50,6 +53,17 @@ export async function loadKernel(seed: number, sea: number): Promise<VoxelKernel
   const offPtr = ex.offsets() * 1;
   const off = new Int32Array(ex.memory.buffer, offPtr, 22);
   if (typeof ex.abi_version === 'function' && ex.abi_version() !== ABI_VERSION) throw new Error('wasm ABI version mismatch');
+  // 图集布局的权威只有 src/tileuv.ts 一处：装载时下发并回读校验，改布局漏同步 Rust 会在此立刻失败，
+  // 而不是在远处图块上静默错块。旧内核（无此导出）沿用其编译期常量，保持向后兼容。
+  if (typeof ex.set_atlas_layout === 'function' && typeof ex.atlas_layout === 'function') {
+    if (ex.set_atlas_layout(ATLAS_COLS, ATLAS_ROWS) !== 0) {
+      throw new Error('wasm set_atlas_layout rejected ' + ATLAS_COLS + 'x' + ATLAS_ROWS);
+    }
+    const packed = ex.atlas_layout() >>> 0;
+    if ((packed >>> 16) !== ATLAS_COLS || (packed & 0xffff) !== ATLAS_ROWS) {
+      throw new Error(`wasm atlas layout mismatch: ${packed >>> 16}x${packed & 0xffff} != ${ATLAS_COLS}x${ATLAS_ROWS}`);
+    }
+  }
   const [O_DATA, O_LIGHT, O_RDATA, O_RSKY, O_RBLK, , O_GEN,
     O_OPOS, O_OSHADE, O_OSKYL, O_OBLOCKL, O_OUV, O_OIND,
     O_WPOS, O_WSHADE, O_WSKYL, O_WBLOCKL, O_WUV, O_WIND,

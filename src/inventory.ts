@@ -16,7 +16,7 @@ import { setArmorVisual } from './steve';
 import { ARMOR_SLOT_COUNT, armorSlots } from './armor';
 import { markSaveDirty } from './savedata';
 import type { ItemStack } from './types';
-import { addStackAtomic } from './stack_ops';
+import { addStackAtomic, capacityFor } from './stack_ops';
 import { achvPickup } from './achievements';
 
 
@@ -24,15 +24,25 @@ import { achvPickup } from './achievements';
    INVENTORY + HOTBAR UI
 ============================================================ */
 export const slots: Array<ItemStack | null> = new Array<ItemStack | null>(9).fill(null);
+/** 背包主区（官方 27 格）：下标 0..26 与快捷栏 0..8 分离，快捷栏语义完全不变。
+ *  落档字段 `bp`（可选，旧档缺省为空）；UI 见 src/backpack_ui.ts。 */
+export const BACKPACK_SLOTS = 27;
+export const backpack: Array<ItemStack | null> = new Array<ItemStack | null>(BACKPACK_SLOTS).fill(null);
 export let selIdx = 0;
 export function addItem(type: number) {
   const limit = maxStackFor(type);
   achvPickup(type); // 成就（Day17）：木头/铁锭/钻石/皮革
   for (const s of slots) if (s && s.type === type && s.count < limit) { s.count++; updateHotbar(); markSaveDirty(); return true; }
+  for (const s of backpack) if (s && s.type === type && s.count < limit) { s.count++; refreshStorageUI(); markSaveDirty(); return true; }
   for (let i = 0; i < 9; i++) if (!slots[i]) {
     const dur = durabilityFor(type);
     slots[i] = dur > 0 ? { type, count: 1, dur } : { type, count: 1 };
     updateHotbar(); markSaveDirty(); return true;
+  }
+  for (let i = 0; i < BACKPACK_SLOTS; i++) if (!backpack[i]) {
+    const dur = durabilityFor(type);
+    backpack[i] = dur > 0 ? { type, count: 1, dur } : { type, count: 1 };
+    refreshStorageUI(); markSaveDirty(); return true;
   }
   return false;
 }
@@ -41,12 +51,54 @@ export function addItem(type: number) {
  * deduct their inputs until the complete output fits in the hotbar.
  */
 export function addItems(type: number, count: number) {
-  if (!addStackAtomic(slots, type, count)) return false;
+  if (capacityFor(slots, type) + capacityFor(backpack, type) < count) return false;
+  const first = Math.min(count, capacityFor(slots, type));
+  if (first > 0 && !addStackAtomic(slots, type, first)) return false;
+  if (count - first > 0 && !addStackAtomic(backpack, type, count - first)) return false;
   updateHotbar();
+  refreshStorageUI();
   markSaveDirty();
   return true;
 }
-export function totalItems() { return slots.reduce((a, s) => a + (s ? s.count : 0), 0); }
+/**
+ * 整堆入库，但只放入「快捷栏当前装得下」的那部分，返回**未放入的数量**（0 = 全部放入）。
+ *
+ * 缺陷 2.9（掉落物合并后拾取只 +1）：
+ *   src/fx.ts 的掉落物合并会把同种两堆并成 count=N 的一堆，但吸收时走的是
+ *   addItem(type)（每次只 +1）→ 实体被 remove，N-1 个物品静默消失。
+ *   本函数按整堆处理：能装多少装多少，装不下的由调用方作为掉落物留在地上
+ *   （官方行为：物品不会凭空消失）。
+ *
+ * 为什么复用 addStackAtomic 而不是逐个累加：
+ *   addStackAtomic 是原子的（要么整批写入成功、要么完全不写），容量算式与
+ *   capacityFor 完全一致 → 先算容量再整批写入不会留半截堆；
+ *   逐个累加的循环在快捷栏中途满时会写一半就停，剩余数量还得额外回滚。
+ */
+export function addItemsPartial(type: number, count: number): number {
+  if (count <= 0) return 0;
+  achvPickup(type); // 成就语义与 addItem 一致：拾取即触发（unlock 幂等，重复调用无副作用）
+  const fit = Math.min(count, capacityFor(slots, type));
+  if (fit > 0 && !addStackAtomic(slots, type, fit)) return count; // 防御：容量算式与写入不一致时整批不写
+  let left = count - fit;
+  const fitBp = Math.min(left, capacityFor(backpack, type)); // 快捷栏满 → 溢出进 27 格背包（官方行为）
+  if (fitBp > 0 && !addStackAtomic(backpack, type, fitBp)) left = count - fit;
+  else left -= fitBp;
+  updateHotbar();
+  refreshStorageUI();
+  markSaveDirty();
+  return left;
+}
+/** 快捷栏还能再装多少个该类型的物品（0 = 装不下）。掉落物磁吸据此判断是否值得吸过来。 */
+export function freeCapacityFor(type: number): number {
+  return capacityFor(slots, type) + capacityFor(backpack, type);
+}
+export function totalItems() { return slots.reduce((a, s) => a + (s ? s.count : 0), 0) + backpack.reduce((a, s) => a + (s ? s.count : 0), 0); }
+
+/* 背包 UI 刷新钩子：UI 模块（backpack_ui.ts）注册监听，storage 数据模块不反向 import 它（避免循环依赖）。 */
+type StorageUIListener = () => void;
+let storageUIListener: StorageUIListener | null = null;
+export function setStorageUIListener(fn: StorageUIListener | null) { storageUIListener = fn; }
+export function refreshStorageUI() { storageUIListener?.(); }
 
 const hotbarEl = document.getElementById('hotbar') as HTMLElement;
 const tooltipEl = document.getElementById('tooltip') as HTMLElement;
@@ -305,6 +357,17 @@ export function returnStackToHotbar(stack: ItemStack): boolean {
   if (empty >= 0) {
     slots[empty] = stack;
     updateHotbar(); updateHeld(); markSaveDirty();
+    return true;
+  }
+  // 27 格背包兜底：快捷栏满时先合并、再进背包空格（官方物品栏行为）
+  if (limit > 1 && addStackAtomic(backpack, stack.type, stack.count)) {
+    updateHotbar(); updateHeld(); refreshStorageUI(); markSaveDirty();
+    return true;
+  }
+  const bpEmpty = backpack.indexOf(null);
+  if (bpEmpty >= 0) {
+    backpack[bpEmpty] = stack;
+    updateHotbar(); updateHeld(); refreshStorageUI(); markSaveDirty();
     return true;
   }
   return false;

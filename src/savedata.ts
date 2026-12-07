@@ -3,6 +3,7 @@
  * chunkEdits: Map("cx,cz" → Map(格索引→方块ID)) ⇄ 紧凑 JSON（扁平 [i0,t0,i1,t1,...] 省键名）
  */
 import type { EntityLike, EntitySave, BrewSave, FurnaceSave, ItemStack, SaveData, SerializedBrew, SerializedDispenser, SerializedEffect, SerializedEntity, SerializedFurnace, SerializedSlot } from './types';
+import { MAX_ENCH_ENTRIES } from './ench_limits.ts';
 
 /* —— 玩家编辑记录（写档）——
  * 第0波：chunkEdits 键为数值区块键（ckey：cx/cz 低 16 位打包）——存档边界还原为
@@ -45,7 +46,9 @@ export function deserializeEdits(obj: unknown): Map<number, Map<number, number>>
  *     形状 [name, pw]，第5波官方 Anvil 改名/累积惩罚落档）——
  * 旧档的 2/3/4 长度形状不变（向后兼容）。
  * 全部容器（物品栏 / 装备槽 / 快捷栏光标 / 箱子 / 熔炉）共用这里的编解码。 */
-export const MAX_ENCH_ENTRIES = 8; // 最多 4 条附魔（扁平数组 8 个数）
+// 上限见 src/ench_limits.ts（单一来源）：24 个数 = 12 条附魔。
+// 写入侧 serializeSlot 按同一上限截断 —— 写出的存档一定能被 validEnch 读回（此前 >=5 条附魔即整档被拒）。
+export { MAX_ENCH_ENTRIES };
 export const MAX_CUSTOM_NAME = 50; // 官方 Anvil：Java 名字上限 50 字符（/w/Anvil）
 export const MAX_PRIOR_WORK = 63;  // 累积惩罚上界（39 级上限下惩罚 ≥ 63 已必然过于昂贵）
 const MAX_TINT = 0xffffff;         // R86 皮革盔甲染色：24 位 RGB
@@ -76,8 +79,11 @@ export function serializeSlot(s: ItemStack | null): SerializedSlot {
         : [s.name ?? '', Math.max(0, Math.min(MAX_PRIOR_WORK, Math.round(s.pw ?? 0)))])
       : null;
   if (s.ench && s.ench.length) {
-    if (extras) return [s.type, s.count, s.dur === undefined ? null : s.dur, s.ench.slice(), extras] as SerializedSlot;
-    return [s.type, s.count, s.dur === undefined ? null : s.dur, s.ench.slice()] as SerializedSlot;
+    // 截断到校验上限：即便运行期出现超限附魔（外部导入的旧档 / 未来新增附魔源），
+    // 写出的存档也不会被自己的 validEnch 判为损坏（此前 >=5 条附魔即整档被拒）。
+    const ench = s.ench.length > MAX_ENCH_ENTRIES ? s.ench.slice(0, MAX_ENCH_ENTRIES) : s.ench;
+    if (extras) return [s.type, s.count, s.dur === undefined ? null : s.dur, ench.slice(), extras] as SerializedSlot;
+    return [s.type, s.count, s.dur === undefined ? null : s.dur, ench.slice()] as SerializedSlot;
   }
   if (extras) return [s.type, s.count, s.dur === undefined ? null : s.dur, null, extras] as SerializedSlot;
   return s.dur !== undefined ? [s.type, s.count, s.dur] : [s.type, s.count];
@@ -312,6 +318,7 @@ export function validateSaveData(d: unknown): d is SaveData {
   const slotsValid = (value: unknown, max: number) => Array.isArray(value) && value.length <= max
     && value.every((e: unknown) => e === 0 || validSlot(e));
   if (!slotsValid(x.inv, 9)) return false;
+  if (x.bp !== undefined && !slotsValid(x.bp, 27)) return false; // 背包主区（可选，最多 27 格）
   if (x.armor !== undefined && !slotsValid(x.armor, 4)) return false;
   if (x.cursorStack !== undefined && x.cursorStack !== null && !validSlot(x.cursorStack)) return false;
   // 界面暂存物品溢出（ver 3 可选）：最多 8 格（铁砧/砂轮/附魔台输入格合计）
@@ -599,6 +606,7 @@ function remapSlotList(list: unknown): unknown {
 function migrateItemIds(d: SaveData): SaveData {
   const out = { ...d } as SaveData & Record<string, unknown>;
   if (d.inv) out.inv = remapSlotList(d.inv) as SaveData['inv'];
+  if (d.bp) out.bp = remapSlotList(d.bp) as SaveData['bp'];
   if (d.armor) out.armor = remapSlotList(d.armor) as SaveData['armor'];
   if (d.cursorStack) out.cursorStack = remapSlot(d.cursorStack) as SaveData['cursorStack'];
   if (d.heldOverflow) out.heldOverflow = remapSlotList(d.heldOverflow) as SaveData['heldOverflow'];

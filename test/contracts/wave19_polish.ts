@@ -164,7 +164,7 @@ export const FX = { spawnBrewParticles, particleLifeProbe, updateParticles, BREW
   player: 'export function isSolid() { return false; }\nexport const player = { pos: { x: 0, y: 64, z: 0 }, vel: { x: 0, y: 0, z: 0 } };',
   atlas: 'export const tileAvg = [];',
   mesher: 'export const matOpaque = {};\nexport const uLightsUniform = {};',
-  inventory: 'export function addItem() { return false; }\nexport function blockGeo() { return null; }',
+  inventory: 'export function addItem() { return false; }\nexport function addItemsPartial() { return 0; }\nexport function freeCapacityFor() { return 0; }\nexport function blockGeo() { return null; }',
   entities: 'export const mobs = [];\nexport function killMob() {}\nexport function spawnMobAt() { return null; }',
   effects: 'export function addEffect() {}\nexport function effectRemaining() { return 0; }',
   armor: 'export const armorSlots = [null, null, null, null];',

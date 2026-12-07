@@ -14,6 +14,8 @@
 /* ============================================================
    面板注册表
 ============================================================ */
+import { setUiMode } from './mode';
+
 export interface PanelRegistration {
   /** 面板 id（与 DOM id 对应，便于调试与契约断言）。 */
   id: string;
@@ -43,6 +45,8 @@ export function registerPanel(reg: PanelRegistration): () => void {
 /** 面板打开时调用：记录打开顺序（E / Esc 与触屏关闭按钮按「最后打开的先关」）。 */
 export function markPanelOpen(id: string): void {
   openSerial.set(id, ++serial);
+  // 地图有自己的模式（data-ui-mode="map"），由 map.ts 显式设置。
+  if (id !== 'mapOverlay') setUiMode('panel');
 }
 
 /** 是否有任何面板打开（主菜单显隐 / 画布点击是否恢复游戏输入的唯一判据）。 */

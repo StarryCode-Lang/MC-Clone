@@ -16,6 +16,7 @@ import {
   isCrafter, crafterFacingOf, crafterTriggeredId, crafterTriggered, CRAFTER_DIRS, maxStackFor,
 } from './blocks';
 import { getBlock, setBlock } from './world';
+import { registerBlockDestroyHook } from './block_destroy_hooks';
 import { matchRecipe } from './crafting';
 import { spawnDrop } from './fx';
 import { markSaveDirty } from './savedata';
@@ -184,6 +185,13 @@ function deserializeCrafters(obj: unknown): void {
 }
 (globalThis as Record<string, unknown>).__crafterSerializer = serializeCrafters;
 (globalThis as Record<string, unknown>).__crafterRestorer = deserializeCrafters;
+/* 方块销毁钩子（D2.3）：爆炸路径绕过 breakBlock → 合成器侧表只增不减，内容物凭空消失。 */
+registerBlockDestroyHook((x, y, z, id) => {
+  if (!isCrafter(id)) return;
+  for (const d of dropCrafterContents(x, y, z)) {
+    for (let i = 0; i < d.count; i++) spawnDrop(x + 0.5, y + 0.4, z + 0.5, d.type, 0, 0, 0.6);
+  }
+});
 // 红石钩子（redstone.ts 消费者通知 / 比较器读数；同活塞/发射器全局钩子模式）
 (globalThis as Record<string, unknown>).__mcNotifyCrafterPower = notifyCrafterPower;
 (globalThis as Record<string, unknown>).__mcCrafterFill = crafterFillSignal;

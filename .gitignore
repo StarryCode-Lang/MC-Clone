@@ -32,5 +32,5 @@ test/artifacts/
 # 本地审计/发布报告与工具运行产物（工作证据，不入库）
 /artifacts/
 
-# 存档备份产物（tools/merge_wonder_save.mjs 在仓库根生成；属个人存档数据，不入库）
+# 旧版工具留在项目根目录的个人存档备份
 wonder-merged-backup.json

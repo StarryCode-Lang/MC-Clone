@@ -488,6 +488,9 @@ export function spawnMobAt(x: number, z: number, type: string, home?: { x: numbe
       || type === 'ravager' || type === 'zombie_villager' // 第18波：劫掠兽 / 僵尸村民
       || type === 'piglin_brute', // R83：猪灵蛮兵敌对（猪灵中立——以物易物交互见 interaction；边界记录） // 第10波：六种未实现敌对生物补全 + 骷髅骑士（巨人官方无 AI，但属敌对） // R52：末影人走敌对 AI（官方为「注视触发」中立——简化为主动敌对，边界） // R53：潜影贝敌对（官方 lying-in-wait 主动射击玩家近似） // R77：恶魂敌对（官方 /w/Ghast 主动攻击）
     group: model.group, head: model.head, arms: model.arms, wings: model.wings, tail: model.tail, woolMesh: model.woolMesh, woolMat: model.woolMat, collar: model.collar, helmetMesh: model.helmetMesh, carryMesh: model.carryMesh,
+    // 铁傀儡裂纹层与头盔材质条目也要带进 Mob：此前只复制了 helmetMesh，
+    // → applyGolemCracks 的真裂纹层显隐与 applyHelmet 的档位染色拿不到对象，永久失效。
+    cracks: model.cracks, helmetMat: model.helmetMat,
     horseArmorMesh: model.horseArmorMesh, horseArmorMat: model.horseArmorMat, carpetMesh: model.carpetMesh, carpetMat: model.carpetMat,
     wolfArmorMesh: model.wolfArmorMesh, wolfArmorMat: model.wolfArmorMat, aiState: 'idle', losT: 99 };
   if (type === 'sheep') {

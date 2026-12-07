@@ -4,13 +4,14 @@
  *   - 观察背面方块：放置/破坏/状态变化（方块 ID 变化）→ 输出 2 游戏刻（0.1s）脉冲；
  *   - 脉冲从正面（输出面）发出，背面即观察面；
  *   - 配方 6 圆石 + 2 红石粉 + 下界石英。
- * 简化（与原版的已知差异，详见 docs/minecraft-alignment.md）：
+ * 简化：
  *   - 朝向走运行时侧表（存档 observers [[x,y,z,face]]），贴图六面对称（无方向箭头，边界）；
  *   - 只检测方块 ID 变化（官方含 tile/entity 变化与更细的 block state，边界）；
  *   - 实体移动不触发（官方通过方块更新间接覆盖，边界）。
  */
 import { OBSERVER, OBSERVER_ON, isObserver } from './blocks';
 import { getBlock, setBlock } from './world';
+import { registerBlockDestroyHook } from './block_destroy_hooks';
 import { markSaveDirty } from './savedata';
 
 export interface ObserverState { face: number; last: number; pulseT: number }
@@ -77,3 +78,8 @@ function restoreObservers(obj: unknown): void {
   }
 }
 globalThis.__observerRestorer = restoreObservers;
+/* 方块销毁钩子（D2.3）：爆炸路径绕过 breakBlock → 观察者侧表只增不减（随存档序列化）。 */
+registerBlockDestroyHook((x, y, z, id) => {
+  if (!isObserver(id)) return;
+  breakObserver(x, y, z);
+});

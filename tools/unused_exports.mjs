@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-/* 零引用导出扫描（docs/remaining-issues.md 2.3「零引用导出 95 个」的可复核实现）
+/* 零引用导出扫描
  *
  * 用法：
  *   node tools/unused_exports.mjs             # 全部导出，按 file:line 排序（含外部引用数）
  *   node tools/unused_exports.mjs --json      # 机器可读
- *   node tools/unused_exports.mjs --md docs/dead-exports.md   # 生成分组报告
+ *   node tools/unused_exports.mjs --md test/artifacts/dead-exports.md   # 生成分组报告
  *   node tools/unused_exports.mjs --quiet     # 只打印统计摘要
  *
  * 口径：
@@ -20,7 +20,7 @@
  *       contract-only 仅 test/tools 用到（契约/工具专用）
  *       dynamic-hook  仅被 `globalThis.X = name` 形式的动态钩子引用
  *       self-only     只有声明文件自己用（可降级为内部符号）
- *       dead          零引用（疑似死代码；本轮不删，见 docs/dead-exports.md）
+ *       dead          零引用（疑似死代码）
  *
  * 已知局限（写进报告，不静默）：
  *   - 同名导出分属不同模块时无法区分（同一名字互相「洗白」），列出时按名字聚合到各自模块。
@@ -201,7 +201,7 @@ if (mdPath) {
   const out = [];
   const zeroExternal = rows.filter(r => r.external === 0);
   out.push('# 零引用导出清单（自动生成）', '');
-  out.push('> 生成命令：`node tools/unused_exports.mjs --md docs/dead-exports.md`。');
+  out.push('> 生成命令：`node tools/unused_exports.mjs --md test/artifacts/dead-exports.md`。');
   out.push('> 口径与局限见文件末尾「扫描口径」，或 `node tools/unused_exports.mjs --json`。', '');
   out.push('## 一、总数', '');
   out.push(`- 扫描范围：src / test / tools 全部 .ts/.mjs/.js；声明来源：\`src/**/*.ts\`。`);
@@ -244,7 +244,7 @@ if (mdPath) {
   out.push('3. 同名导出分属多个模块时无法区分（同一名字互相「洗白」），故 dead 清单里若出现与热点同名的条目，');
   out.push('   需要按 file:line 人工复核。');
   out.push('4. `export { a, b as c }` 这类再导出按 exported 名（c）计入，kind = `re-export`。');
-  out.push('5. 未纳入语料：`index.html` 内联脚本、`docs/*` 中的示例代码。');
+  out.push('5. 未纳入语料：`index.html` 内联脚本。');
   out.push('');
   mkdirSync(path.dirname(path.join(root, mdPath)), { recursive: true });
   writeFileSync(path.join(root, mdPath), out.join('\n'), 'utf8');

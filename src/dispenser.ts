@@ -5,7 +5,7 @@
  *   - 红石信号上升沿触发一次（本项目 blockPowered 边沿检测）；
  *   - 发射器行为表：箭 / 喷溅药水 / 水桶放水 / TNT 点燃 / 默认弹射；
  *   - 投掷器只弹射物品。
- * 简化（与原版的已知差异，详见 docs/minecraft-alignment.md）：
+ * 简化：
  *   - 朝向不进方块 ID（号段仅剩 5 个空号）：运行时侧表 + 存档 dispensers；贴图六面对称；
  *   - 官方发射器无玩家界面（物品经漏斗进入）：本项目右键手持物品插入（无漏斗前的可用性妥协）；
  *   - 弹射槽位取首个非空格（官方按 slot 轮转位移）；
@@ -17,12 +17,13 @@ import {
   IT_FIREWORK_ROCKET, IT_FIREWORK_2, IT_FIREWORK_3, IT_SHEARS,
   IT_SNOWBALL, IT_EGG, IT_PEARL, IT_EXP_BOTTLE, IT_TRIDENT, IT_MILK_BUCKET, IT_FLINT_AND_STEEL,
   IT_BONE_MEAL, TIPPED_OF_SPLASH, PUMPKIN, CARVED_PUMPKIN,
-  isDispenser, isSmallDripleaf, isCrop, cropKindOf, cropStageOf, cropOfStage, cropMaxStageOf,
+  isDispenser, isDropper, isSmallDripleaf, isCrop, cropKindOf, cropStageOf, cropOfStage, cropMaxStageOf,
   bigDripleafId,
 } from './blocks';
 import { mobs, shearMob } from './entities';
 import { serializeDispensers, deserializeDispensers, markSaveDirty, type DispenserLike } from './savedata';
 import { getBlock, setBlock } from './world';
+import { registerBlockDestroyHook } from './block_destroy_hooks';
 import { igniteTnt } from './tnt';
 import { spawnArrow, spawnDrop, spawnProj } from './fx';
 
@@ -245,6 +246,13 @@ function restoreDispensers(obj: unknown): void {
   for (const [k, st] of m) dispenserState.set(k, { ...st, edge: false });
 }
 globalThis.__dispenserRestorer = restoreDispensers;
+/* 方块销毁钩子（D2.3）：爆炸路径绕过 breakBlock → 发射器侧表只增不减，内容物凭空消失。 */
+registerBlockDestroyHook((x, y, z, id) => {
+  if (!isDispenser(id) && !isDropper(id)) return;
+  for (const d of dropDispenserContents(x, y, z)) {
+    for (let i = 0; i < d.count; i++) spawnDrop(x + 0.5, y + 0.4, z + 0.5, d.type, 0, 0, 0.6);
+  }
+});
 /** 供 autotest 读取内容槽。 */
 export function dispenserSlotsForTest(x: number, y: number, z: number): Array<{ type: number; count: number } | null> {
   return dispenserState.get(dkeyOf(x, y, z))?.slots ?? [];

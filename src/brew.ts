@@ -1,7 +1,7 @@
 /* 我的世界 — 网页版
  * 酿造台（D62）：3 个瓶位 + 材料格 + 燃料格，官方 20 秒 / 400 tick 一次酿造。
  *
- * 官方依据（minecraft.wiki，D62 抓取，见 docs/minecraft-alignment.md 参考段）：
+ * 规则参考（minecraft.wiki）：
  *   /w/Brewing —— 水瓶 + 下界疣 = 粗制的药水；粗制 + 材料 = 效果药水
  *     （糖→迅捷、闪烁的西瓜片→治疗、恶魂之泪→再生、烈焰粉→力量、蜘蛛眼→剧毒）；
  *     任意药水 + 火药 = 对应喷溅药水；单次酿造 20 秒（400 tick）。
@@ -14,7 +14,8 @@
  * 状态按方块坐标存储（Map "x,y,z" → { b[3], i, f, uses, prog }），随存档 brews 字段持久化；
  * 界面关闭后继续酿造（与熔炉同语义）。面板 DOM 动态创建，复用 chest.ts 的格子工具。
  */
-import { IT_BLAZE_POWDER } from './blocks';
+import { IT_BLAZE_POWDER, BREWING_STAND } from './blocks';
+import { registerBlockDestroyHook } from './block_destroy_hooks';
 import {
   BOTTLE_ITEMS, BREW_FUEL_USES, BREW_RECIPES, BREW_SECONDS, brewActiveSlots, brewResultOf, isBrewIngredient,
 } from './brew_rules';
@@ -141,6 +142,11 @@ export function restoreBrews(obj: unknown) {
 }
 globalThis.__brewSerializer = serializeBrewMap;
 globalThis.__brewRestorer = restoreBrews;
+/* 方块销毁钩子（D2.3）：爆炸路径绕过 breakBlock → 酿造台侧表只增不减，内容物凭空消失。 */
+registerBlockDestroyHook((x, y, z, id) => {
+  if (id !== BREWING_STAND) return;
+  dropBrewContents(x, y, z);
+});
 
 /* ============================================================
    界面（动态 DOM，样式与熔炉面板一致）

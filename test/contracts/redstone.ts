@@ -34,7 +34,9 @@ export { BLOCKS, REDSTONE_BLOCK, IT_REPEATER, IT_COMPARATOR, IT_REDSTONE } from 
 
 
 /* —— 方块 ID（与 src/blocktables.ts 对齐；直接读权威表，避免硬拷贝漂移）—— */
-const bt = await import('../../src/blocktables.ts') as Record<string, number>;
+// 直接用模块自身的类型（此前强转成 Record<string, number>，把其中的函数一并视作 number
+// → TS2349「不可调用」×89；TS2352 转换警告）。
+const bt = await import('../../src/blocktables.ts');
 const ID = {
   AIR: 0, STONE: 3, WIRE: 151, TORCH: 222, TORCH_OFF: 223, LAMP: 224, LAMP_LIT: 225,
   LEVER: 226, LEVER_ON: 229, BUTTON_W: 227, BUTTON_W_ON: 230,

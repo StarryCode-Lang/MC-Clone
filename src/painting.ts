@@ -369,7 +369,12 @@ function measureSpace(cx: number, cy: number, cz: number, f: number): PaintingSp
   return { left, right, down, up };
 }
 
-function addPainting(x: number, y: number, z: number, f: number, w: number, h: number, motif: number): Painting {
+/** 画作总数上限（与 savedata.validateSaveData 的 256 口径一致）。 */
+export const PAINTING_MAX_COUNT = 256;
+
+function addPainting(x: number, y: number, z: number, f: number, w: number, h: number, motif: number): Painting | null {
+  // 放置侧闸门：超过上限则不再新增（否则序列化出的画数 >256 → 读档时整档被判损坏）。
+  if (paintings.length >= PAINTING_MAX_COUNT) return null;
   const p: Painting = { x, y, z, f, w, h, motif };
   paintings.push(p);
   acquireMesh(p);
@@ -404,7 +409,7 @@ export function tryPlacePainting(hit: { x: number; y: number; z: number; fx: num
     for (const [ax, ay, az] of paintingAnchors(cx, cy, cz, f, size.w, size.h)) {
       if (!fits(ax, ay, az, f, size.w, size.h)) continue;
       if (overlaps(ax, ay, az, f, size.w, size.h)) continue;
-      addPainting(ax, ay, az, f, size.w, size.h, motif);
+      if (!addPainting(ax, ay, az, f, size.w, size.h, motif)) return false;
       return true;
     }
   }
@@ -485,7 +490,9 @@ export function updatePaintings(dt: number): void {
 ============================================================ */
 function serializePaintings(): number[][] | undefined {
   if (paintings.length === 0) return undefined;
-  return paintings.map(p => [p.x, p.y, p.z, p.f, p.w, p.h, p.motif]);
+  // 序列化侧兜底截断：即使内存里超过上限（异常路径），写出的存档也不会被判损坏。
+  const list = paintings.length > PAINTING_MAX_COUNT ? paintings.slice(0, PAINTING_MAX_COUNT) : paintings;
+  return list.map(p => [p.x, p.y, p.z, p.f, p.w, p.h, p.motif]);
 }
 
 export function restorePaintings(obj: unknown): void {
@@ -499,7 +506,7 @@ export function restorePaintings(obj: unknown): void {
     if (f < 0 || f > 3 || w < 1 || w > PAINTING_MAX_SPAN || h < 1 || h > PAINTING_MAX_SPAN) continue;
     if (motif < 0 || motif >= PAINTING_MOTIF_COUNT) continue;
     if (y < 1 || y + h > H) continue;
-    if (paintings.length >= 256) break;
+    if (paintings.length >= PAINTING_MAX_COUNT) break;
     const p: Painting = { x: Math.round(x), y: Math.round(y), z: Math.round(z), f, w, h, motif };
     paintings.push(p);
     acquireMesh(p);

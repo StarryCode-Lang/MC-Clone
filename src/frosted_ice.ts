@@ -9,6 +9,7 @@
 import { H } from './config';
 import { FROSTED_ICE, WATER } from './blocks';
 import { getBlock, setBlock } from './world';
+import { decodeEditCell, registerTimedBlockRehydrator } from './timed_blocks';
 
 /** 每格霜冰的存活时长（秒，确定性——不掷随机骰）。 */
 export const FROSTED_ICE_MELT_SECONDS = 5;
@@ -25,6 +26,18 @@ const cells = new Map<string, FrostCell>();
 let acc = 0;
 
 const keyOf = (x: number, y: number, z: number): string => `${x},${y},${z}`;
+
+/* 补登记（D2.6）：霜冰方块随 chunkEdits 落档，但融化计时侧表是纯内存 → 区块重建/读档后
+ * 霜冰块还在、计时没了 → 永不融化（永久霜冰）。这里在区块编辑回放时补登记，
+ * 计时从 0 重新开始（剩余融化时间不跨档保留是已知近似）。 */
+registerTimedBlockRehydrator((cx, cz, edits) => {
+  for (const [i, t] of edits) {
+    if (t !== FROSTED_ICE) continue;
+    const [x, y, z] = decodeEditCell(cx, cz, i);
+    const k = keyOf(x, y, z);
+    if (!cells.has(k)) cells.set(k, { x, y, z, age: 0 });
+  }
+});
 
 /**
  * 把 (x,y,z) 的水源冻成霜冰并登记 5 秒计时。返回是否真的冻结。

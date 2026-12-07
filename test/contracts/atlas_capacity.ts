@@ -1,7 +1,7 @@
 /* 契约测试：图集槽位账本（第0波架构重构交付物）—— node 直跑：
  * node test/contracts/atlas_capacity.ts
  *
- * 背景与守则（docs/minecraft-alignment.md / 重构审查第 3 条）：
+ * 图集容量与同步约束：
  *   - 第0波 8×44=352 → 8×88=704 槽；R92 先扩到 8×90 后因 WebGPU 8192 高度限制改为 16×45=720 槽（6 处同步点一次改完：
  *     tileuv.ts / atlas.ts 画布 / mesher_materials 行除法 / far_lod 行翻转 / mesher.rs ATLAS_ROWS /
  *     render_audit 反解公式——render_audit 与 tileuv 动态取值，其余静态同步）。

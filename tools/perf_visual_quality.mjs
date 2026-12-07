@@ -120,6 +120,8 @@ const qualities = (arg('--qualities', '1')).split(',').map(Number);
 const modes = (arg('--modes', 'idle,walk,fly')).split(',').filter(Boolean);
 const supportedModes = ['idle', 'walk', 'sprint', 'jump', 'cruise', 'fly'];
 const headless = has('--headless');
+// --software：强制 ANGLE/SwiftShader 软件光栅（诊断口径，结果不可外推真实显卡）。
+const softwareGL = has('--software');
 const withAudit = has('--with-audit'); // 默认只跑场景帧采样；加此开关才执行切档尖峰与地图审计
 const coreRadius = Number(arg('--core-radius', '2')); // 缺口判定近景区块半径（±R）
 const world = (arg('--world', 'natural') || 'natural').toLowerCase();
@@ -614,7 +616,8 @@ try {
   const launchArgs = [
     ...browserArgs(chrome),
     '--no-proxy-server', `--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`,
-    '--no-first-run', '--enable-gpu', '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader',
+    '--no-first-run', '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader',
+    ...(softwareGL ? ['--use-gl=angle', '--use-angle=swiftshader', '--disable-gpu-compositing'] : ['--enable-gpu']),
     // 自动化 headed 窗口可能被系统判定为后台/遮挡而暂停 rAF；探针依赖真实呈现帧，
     // 关闭后台定时器节流、窗口遮挡后台化与渲染器后台化（仅影响本自动化实例）。
     '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows',

@@ -5,7 +5,7 @@
  *  - 落点：玩家周围 ±20 格随机水平偏移，高度取天气模块登记的列顶（topsSource）。
  *  - 表现：白色柱状 mesh 闪现 0.25s + 低频轰鸣；命中玩家 2 格内 5 点伤害
  *    （causeLightning，generic 类别 —— 官方闪电伤害可被护甲与保护附魔减免）。
- *  - 边界：第16波起非避雷针落点会引燃（fire_registry 12s 熄灭）；不改变降雨状态（见 docs/minecraft-alignment.md）。
+ *  - 边界：第16波起非避雷针落点会引燃（fire_registry 12s 熄灭）；不改变降雨状态。
  */
 import * as THREE from 'three';
 import { weather, wCur, columnTopAt } from './weather';

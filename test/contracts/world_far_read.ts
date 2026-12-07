@@ -1,6 +1,6 @@
 /* 契约测试：getBlock 远距读语义（P1 1.5 边界锁定）—— node 直跑：node test/contracts/world_far_read.ts
  *
- * 背景（docs/remaining-issues.md 1.5）：getBlock 是纯读接口，但历史上每次未命中都会走 getChunk，
+ * 背景：getBlock 是纯读接口，但历史上每次未命中都会走 getChunk，
  * 于是「数据已被远景内存管理释放」的区块会被一次远处读取重新生成（噪声 + 结构盖章 + computeTops
  * + 作物扫描，单块数毫秒），一次实体/天气查询即可在渲染帧里触发链式同步重建。
  * 现行口径（src/world.ts setSyncGenAnchor / SYNC_REBUILD_RADIUS = 8）：

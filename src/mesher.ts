@@ -11,7 +11,7 @@ import { AIR, BEDROCK, BLOCKS, CANDLE, GLASS, GLOWSTONE, LC_T, OPAQUE, TORCH, TO
 import { waterHeightAt, waterCornerHeight, reconstructFlowLevels } from './fluid';
 import { hash2 } from './noise';
 import { tileUV } from './atlas';
-import { quadTileOrigins } from './tileuv';
+import { writeQuadTileOrigins } from './tileuv';
 import { applyChunkEdits, chunkEdits, chunks, ckey, ckeyDecode, dirtyMeshes, flushDirtyMeshes, getBlock, getChunk, registerChunkExtCells, setSyncGenAnchor } from './world';
 import { stampWorldgenExt } from './extworldgen';
 import { extCellUnregisterChunk } from './ext_registry'; // 第0波：区块卸载 → ext 登记批量注销（渲染对账与批释放由各消费者自愈）
@@ -112,6 +112,14 @@ function pooledFrom(src: Float32Array | Uint32Array, n: number, kind: 'f32' | 'u
   a.view.set(src.subarray(0, n));
   return a.view;
 }
+/** tileOrigin 属性走缓冲池（与其它 11 个属性一致）。
+ *  原实现直接用 tileuv.quadTileOrigins(u_) 的新分配数组：既不入池（releaseBuf 因
+ *  pooledBufs.has() 为 false 直接 return），最大 2.4MB/网格也全靠 GC。 */
+function pooledTileOrigins(u_: Float32Array): Float32Array {
+  const a = acquireBuf('f32', u_.length);
+  writeQuadTileOrigins(u_, a.view as Float32Array, 0);
+  return a.view as Float32Array;
+}
 /* —— wasm 网格化路径：3×3 数据/光照拷入 wasm 内存，结果拷回池视图 ——
    与 JS 路径逐步等价；容量超限或异常时返回 null 回退 JS（回退可见：警告一次 + 计数器） */
 export const meshFallbackStats = { wasmFail: 0, jsFallback: 0, warned: false };
@@ -168,7 +176,7 @@ export function applyMeshResult(c: Chunk, r: MeshResult) {
     g.setAttribute('skyl', new THREE.BufferAttribute(sl_ as Float32Array, 1));
     g.setAttribute('blockl', new THREE.BufferAttribute(bl_ as Float32Array, 1));
     g.setAttribute('uv', new THREE.BufferAttribute(u_ as Float32Array, 2));
-    g.setAttribute('tileOrigin', new THREE.BufferAttribute(quadTileOrigins(u_), 2));
+    g.setAttribute('tileOrigin', new THREE.BufferAttribute(pooledTileOrigins(u_), 2));
     // wasm 路径 i_ 是 Uint32Array：three 的 setIndex 对 TypedArray 只存不包，渲染端 attribute.array 会是 undefined
     g.setIndex(new THREE.BufferAttribute(i_, 1));
     g.computeBoundingSphere();
@@ -195,13 +203,18 @@ function finishNearHandoff(c: Chunk) {
 // 只释放几何（归还池 buffer + GPU 资源），不动 Mesh 对象本身 —— 重建时复用 Mesh
 function releaseGeometry(g: THREE.BufferGeometry | null | undefined) {
   if (!g) return;
+  // 顺序要求：先 dispose 再归还缓冲。
+  // dispose 会派发 three 的 onGeometryDispose（清理 RenderObject.attributes 与 GPU 缓冲）。
+  // 若先归还池，RenderObject 仍持有这些 ArrayBuffer 的 BufferAttribute 视图：池缓冲被钉住，
+  // 且下次 acquireBuf 复用同一 buffer 时会与旧视图别名共享（画面错乱风险）。
+  // BufferGeometry.dispose() 只派发事件，不清空 attributes，因此之后仍可安全读取。
+  g.dispose();
   const attrs = g.attributes as Record<string, THREE.BufferAttribute>;
   for (const k in attrs) {
     const arr = attrs[k] && attrs[k].array;
     if (arr && arr.buffer) releaseBuf(arr.buffer as ArrayBuffer);
   }
   if (g.index) releaseBuf((g.index as THREE.BufferAttribute).array.buffer as ArrayBuffer);
-  g.dispose();
 }
 // 网格释放（几何还给缓冲池 + Mesh 回收进池；不再丢弃 Mesh 对象，见 mesh_pool.ts）
 export function disposeMeshGeo(m: THREE.Mesh | null) {
@@ -739,6 +752,10 @@ function refreshPending(pcx: number, pcz: number): Int32Array {
 // below that shrink the detailed radius instead of eliminating LOD entirely.
 export const NEAR_R = Math.min(FANTASY_WORLD ? 7 : 12, Math.max(2, RD - 1));
 const CORE_R = 4; // 玩家周围 9×9 区块必须优先连续，不能等待异步 worker 队列
+/** 组网格提交（已建几何 → 可见）的每帧时间下限（毫秒）。
+ *  流送扫描吃光帧预算时 deadline 已过，若不给下限，rebuildDirtyGroups 会整帧零提交，
+ *  近景几何「已建但不可见」。0.6ms 约可提交 1–3 块（单块 = 一次 CPU 拷贝 + 局部 GPU 上传）。 */
+const GROUP_COMMIT_FLOOR_MS = 0.6;
 
 /* —— 远景数据释放拆帧队列（1.1a）——
  * 旧实现每 8 帧在流送扫描内对整队列中数据仍驻留的区块同步执行 encodeFarColumns + cachePut
@@ -1122,8 +1139,16 @@ export function updateChunks(budgetMs: number, maxN: number) {
   }
   // 远景组和地平线共享 updateChunks 的剩余时间，避免三个独立预算叠加超出一帧。
   { const _t = performance.now(); const farBudget = Math.max(0, deadline - performance.now()); rebuildFarGroups(maxN, Math.min(2.5, farBudget * 0.12)); streamPerf.far += performance.now() - _t; }
-  // 组网格重建（近景 4×4 区块合并 → 每组一次 draw）：在流送预算内每帧最多 2 组
-  { const _t = performance.now(); const gBudget = Math.max(0, deadline - _t); rebuildDirtyGroups(gBudget, 4, horizon.markDirtyForChunk); streamPerf.group += performance.now() - _t; }
+  // 组网格重建（近景 4×4 区块合并 → 每组一次 draw）：在流送预算内每帧最多 4 块。
+  // 这一步是「已建几何 → 可见提交」的最后一公里：区块网格建好后自身不进场景，只调
+  // markChunkGroupDirty；槽位不写就永远不可见（审计里 76.4% 的 fly 帧有核心缺口、峰值 25）。
+  // 因此给一个独立下限，不与流送扫描抢预算；核心区优先提交。
+  {
+    const _t = performance.now();
+    const gBudget = Math.max(GROUP_COMMIT_FLOOR_MS, deadline - _t);
+    rebuildDirtyGroups(gBudget, 4, horizon.markDirtyForChunk, pcx, pcz, CORE_R);
+    streamPerf.group += performance.now() - _t;
+  }
   { const _t = performance.now(); const horizonBudget = Math.max(0, deadline - _t); horizon.rebuild(Math.min(5, horizonBudget * 0.10)); streamPerf.horizon += performance.now() - _t; }
   sweepChunks(pcx, pcz);
 }

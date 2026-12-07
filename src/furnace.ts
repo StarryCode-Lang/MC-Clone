@@ -11,6 +11,7 @@ import { IT_CHORUS_FRUIT, IT_POPPED_CHORUS_FRUIT } from './blocks'; // 第12波�
 import { T } from './config';
 import { BOOKSHELF, CHEST, COBBLE, IT_SALMON, IT_SALMON_COOKED, COPPER_ORE, CRAFTING_TABLE, GLASS, GOLD_ORE, IRON_ORE, furnaceFrontDir, IT_BEEF_RAW, IT_BOW, IT_COD, IT_COD_COOKED, IT_COAL, IT_COPPER_INGOT, IT_CROSSBOW, IT_GOLD_INGOT, IT_HOE_W, IT_IRON_INGOT, IT_PICK_W, IT_PORK_RAW, IT_PORKCHOP, IT_RABBIT_COOKED, IT_RABBIT_RAW, IT_ROD, IT_SHOVEL_W, IT_SWORD_W, IT_STEAK, IT_STICK, LOG, PLANKS, SAND, STONE, IT_POTATO, IT_BAKED_POTATO, IT_MUTTON_RAW, IT_MUTTON_COOKED, IT_CHICKEN_RAW, IT_CHICKEN_COOKED, furnaceLitOf, furnaceUnlitOf, isFurnace, isLitFurnace, isSmoker, isBlastFurnace, COBBLED_DEEPSLATE, DEEPSLATE, RED_SANDSTONE, SMOOTH_RED_SANDSTONE, SPONGE, WET_SPONGE, IT_KELP, IT_DRIED_KELP, DRIED_KELP_BLOCK, IT_BAMBOO, BAMBOO_BLOCK, SCAFFOLDING } from './blocks'; // R85 海带/竹/干海带块
 import { chunks, ckey, getBlock, setBlock } from './world';
+import { registerBlockDestroyHook } from './block_destroy_hooks';
 import { slots, updateHeld, updateHotbar } from './inventory';
 import { iconFor, showToast } from './creative';
 import { keys, player } from './player';
@@ -211,6 +212,11 @@ export function restoreFurnaces(obj: unknown) {
 }
 globalThis.__furnaceSerializer = serializeFurnaceMap;
 globalThis.__furnaceRestorer = restoreFurnaces;
+/* 方块销毁钩子（D2.3）：爆炸路径绕过 breakBlock → 熔炉侧表只增不减，内容物凭空消失。 */
+registerBlockDestroyHook((x, y, z, id) => {
+  if (!isFurnace(id)) return;
+  dropFurnaceContents(x, y, z);
+});
 
 
 /* ============================================================

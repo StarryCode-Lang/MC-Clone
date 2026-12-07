@@ -1,6 +1,6 @@
 /* 契约测试：LOD / 地平线「去抖瞬态」—— node 直跑：node test/contracts/lod_urgent.ts
  *
- * 覆盖（docs/remaining-issues.md 2.1）：
+ * 覆盖：
  *   a) far_lod：已建组后成员 lodFar 翻转（真正进入/离开远景组）必须立即重建，
  *      不受 300ms 去抖窗口约束；
  *   b) far_lod：同状态重复 markFarDirty（仅位置抖动）仍走 300ms 去抖，窗口内不重建；
@@ -143,11 +143,14 @@ function makeChunk(cx: number, cz: number, lodFar: boolean): FakeChunk {
    A. far_lod：成员状态翻转 → urgent 立即重建；同状态重复标脏 → 去抖
 ============================================================ */
 let farBuilds = 0;
+// 组网格移除回调：生产字段名是 markGroupRemoved（src/far_lod.ts:41）。
+// 此处此前误传 markGroupDirty（生产代码里根本不读这个键）→ 移除链路零覆盖。
+let groupRemoved = 0;
 const far = createFarLod({
   disposeMeshGeo(m) { if (m) m.geometry = null as never; },
   registerCullMesh() { farBuilds++; },
   markHorizonDirtyForRegion() {},
-  markGroupDirty() {},
+  markGroupRemoved() { groupRemoved++; },
 });
 const GKEY = '0,0'; // 区块 (0..7, 0..7)
 for (let lz = 0; lz < 8; lz++) for (let lx = 0; lx < 8; lx++) {
@@ -179,6 +182,7 @@ check(!!g0 && g0.dirty, 'far_lod: 去抖期间保持 dirty（旧网格继续可�
 
 /* a) 成员真正离开远景组（lodFar true→false）：立即重建，绕过去抖 */
 const flipBuilds = farBuilds;
+const removedBefore = groupRemoved;
 const c55 = chunks.get(ckey(5, 5))!;
 c55.lodFar = false;
 far.markFarDirty(5, 5);
@@ -187,6 +191,9 @@ far.rebuild(1, 1000);
 check(farBuilds > flipBuilds, 'far_lod: urgent 绕过去抖立即重建');
 check(!!g0 && g0.urgent !== true, 'far_lod: 构建开始后清 urgent');
 check(!!g0 && !g0.coveredChunks?.has(ckey(5, 5)), 'far_lod: 重建后移除离开的成员 (5,5)');
+// 移除链路断言：生产代码在成员离开远景组时必须回调 markGroupRemoved（组网格要剔除该区块几何）。
+// 此前 deps 里误传 markGroupDirty（生产根本不读该键）→ 这条链路零覆盖。
+check(groupRemoved > removedBefore, `far_lod: 成员离开远景组时回调 markGroupRemoved（${groupRemoved - removedBefore} 次）`);
 
 /* 首次见到的键不制造 urgent（新组走新建路径） */
 far.markFarDirty(20, 20); // 无 chunk、无组、无历史

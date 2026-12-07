@@ -1,6 +1,6 @@
 /* 契约测试：CR-02 缓存底图编辑代际隔离 —— node 直跑：node test/contracts/cr02_cache_base.ts
  *
- * 背景（docs/round-2026-12-05/A/change-requests.md CR-02）：
+ * 缓存回归背景：
  *   旧实现释放入 IndexedDB 缓存的是「已被玩家编辑落格」的区块数据；缓存命中后又
  *   applyChunkEdits 回放一次编辑 → 脏底图 + 重复落格风险。编码层无法区分纯生成与含编辑。
  *

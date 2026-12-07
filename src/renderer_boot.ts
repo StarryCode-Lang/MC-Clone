@@ -3,6 +3,7 @@
  */
 import { renderer } from './render';
 import { initializeWithRecovery } from './async_recovery';
+import { installRenderObjectPatch, renderObjectPatchLevel } from './three_ro_patch';
 
 export const rendererState = { ready: false };
 
@@ -30,7 +31,15 @@ function showRendererError(): void {
 }
 
 export function startRenderer(): void {
-  void initializeWithRecovery(rendererState, () => renderer.init(), (status) => { globalThis.__rendererState = status; }, (e) => {
+  void initializeWithRecovery(rendererState, () => renderer.init(), (status) => {
+    globalThis.__rendererState = status;
+    if (status !== 'ready') return;
+    // init 之后、首次渲染之前安装 three RenderObject 生命周期补丁（见 three_ro_patch.ts）。
+    // ?ropatch=0 关闭（= 基线行为），1 只迁移 dispose 监听器，2（默认）额外在几何释放时摘除 RenderObject。
+    const level = renderObjectPatchLevel(new URLSearchParams(location.search).get('ropatch'));
+    const installed = installRenderObjectPatch(renderer, level);
+    (globalThis as Record<string, unknown>).__mcRoPatch = { level, installed };
+  }, (e) => {
     console.warn('[renderer] init 失败:', e);
     showRendererError();
   });

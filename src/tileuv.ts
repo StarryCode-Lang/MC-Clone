@@ -20,13 +20,23 @@ export const ATLAS_H = ATLAS_ROWS * 128;
 
 // WASM emits four independent vertices per quad. Keep its tile origin separate
 // from the repeated local UV: floor(interpolated UV) changes tiles on long faces.
-export function quadTileOrigins(uv: ArrayLike<number>): Float32Array {
-  const origins = new Float32Array(uv.length);
+/** 就地写入 quad 的 tile 原点（零分配）。
+ *  原 quadTileOrigins 每次调用都 `new Float32Array(uv.length)`：
+ *   - chunk_group.ts:223 每同步一个区块就调一次，结果立即 `.set()` 进组缓冲后丢弃 —— 纯临时；
+ *   - mesher.ts:171 把它挂成 BufferAttribute，且 releaseBuf 因 `pooledBufs.has()` 为 false
+ *     直接 return，从不归还缓冲池（最大 2.4MB/网格，全靠 GC）。
+ *  这里提供写入版，两处调用点都改为零分配。 */
+export function writeQuadTileOrigins(uv: ArrayLike<number>, dst: Float32Array, dstOffset = 0): void {
   for (let q = 0; q < uv.length; q += 8) {
     const x = Math.floor(Math.min(uv[q], uv[q + 2], uv[q + 4], uv[q + 6]));
     const y = Math.floor(Math.min(uv[q + 1], uv[q + 3], uv[q + 5], uv[q + 7]));
-    for (let k = 0; k < 8; k += 2) { origins[q + k] = x; origins[q + k + 1] = y; }
+    const o = dstOffset + q;
+    for (let k = 0; k < 8; k += 2) { dst[o + k] = x; dst[o + k + 1] = y; }
   }
+}
+export function quadTileOrigins(uv: ArrayLike<number>): Float32Array {
+  const origins = new Float32Array(uv.length);
+  writeQuadTileOrigins(uv, origins, 0);
   return origins;
 }
 

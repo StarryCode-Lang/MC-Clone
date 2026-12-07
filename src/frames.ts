@@ -1,7 +1,7 @@
 /* 我的世界 — 网页版
  * 展示框（Day16；官方 Item Frame）：ITEM_FRAME=238，贴在实心方块任一面放置。
  *  - 框体几何 = 十字面（FLAG_CROSS，JS/Rust mesher 同型渲染贴图 127 木框+透明中心）；
- *    官方是贴面方框，这里以十字面近似（边界见 docs/minecraft-alignment.md）。
+ *    官方是贴面方框，这里以十字面近似。
  *  - 内容物 frameContents Map<'x,y,z', 物品ID>（每框至多 1 件，官方一次只展示 1 个），
  *    与箱子同型走 save.ts 全局钩子序列化。
  *  - 显示 = 独立 sprite 网格（creative.itemSpriteGeometry），每 0.5s 与区块加载状态对账，
@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { ITEM_FRAME, isItem } from './blocks';
 import { getBlock, setBlock } from './world';
+import { registerBlockDestroyHook } from './block_destroy_hooks';
 import { scene } from './render';
 import { itemSpriteGeometry, itemSpriteMaterial } from './creative';
 import { isSolid } from './player';
@@ -176,3 +177,9 @@ export function restoreFrameRot(obj: unknown): void {
   }
 }
 (globalThis as Record<string, unknown>).__frameRotRestorer = restoreFrameRot;
+/* 方块销毁钩子（D2.3）：爆炸路径绕过 breakBlock → 展示框内容物侧表只增不减。 */
+registerBlockDestroyHook((x, y, z, id) => {
+  if (id !== ITEM_FRAME) return;
+  const inner = popFrame(x, y, z);
+  if (inner) spawnDrop(x + 0.5, y + 0.4, z + 0.5, inner);
+});

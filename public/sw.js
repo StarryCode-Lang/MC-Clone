@@ -1,6 +1,6 @@
 /* 我的世界 — 网页版：离线缓存 Service Worker
  *
- * 策略（对应 docs/minecraft-alignment.md 的「PWA 离线」边界）：
+ * 缓存策略：
  * - 导航请求（HTML）：**网络优先**，失败时回退缓存的 index.html —— 保证拿到最新构建的
  *   hashed 资源名，不会出现「旧 HTML + 新资源」或反向的混用。
  * - 带 hash 的静态资源（/assets/*.js、*.wasm、图片）：缓存优先 + 后台刷新。
@@ -15,7 +15,20 @@
  * 存档在 IndexedDB（按域名隔离），不经过这里。
  */
 const APP_PREFIX = 'mcc-';
-const CACHE = APP_PREFIX + 'v1';
+/* 缓存名按构建产物哈希隔离（__BUILD_ID__ 由 vite 插件在 closeBundle 阶段注入）。
+ * 此前固定为 'mcc-v1'：每次部署的资源名都带 hash → 旧资源永久滞留，缓存单调增长。
+ * 改为按构建隔离后，activate 阶段的「清理同前缀旧缓存」能真正回收上一版资源。
+ * 未被注入时（直接跑源码、未走 vite build）回退到 'dev'，保证 SW 仍可用。 */
+const BUILD_ID = '__BUILD_ID__';
+/* 用「看起来像构建哈希」判定，而不是与占位符字面量比较：
+ * 注入脚本按字符串替换，若把两处 '__BUILD_ID__' 都替换掉，比较式会退化成
+ * `BUILD_ID === '<hash>'` → 恒真 → 缓存名永远是 'mcc-dev'，按构建隔离失效。
+ * 源码里字面量 '__BUILD_ID__' 不匹配哈希格式，仍是 'mcc-dev'。 */
+const IS_BUILD_HASH = /^[0-9a-f]{8,}$/.test(BUILD_ID);
+const CACHE = APP_PREFIX + (IS_BUILD_HASH ? 'v' + BUILD_ID : 'dev');
+/* 当前版本缓存名对测试可见（test/sw_policy_test.mjs 不再写死 'mcc-v1'）：
+ * 命名方案随构建注入变化时，测试跟着真实值走，而不是把旧名字固化进断言。 */
+self.__MCC_CACHE = CACHE;
 const CORE = ['./', './index.html'];
 
 self.addEventListener('install', (e) => {

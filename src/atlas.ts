@@ -1114,7 +1114,7 @@ export const tileAvg: number[] = []; // average color per tile for particles
   // 末地会话挖掘承载块（STONE=3 / TALL_GRASS=17）的粒子取色跟随末地石 / 紫颂植物贴图。
   if (END_WORLD) { tileAvg[3] = tileAvg[349]; tileAvg[TALL_GRASS] = tileAvg[351]; }
   // —— R81 地质方块贴图（tiles 352-389，38 张；第0波扩容账本段 [352,704) 首批占用，
-  // 见 test/contracts/atlas_capacity.ts 账本追列与 docs/minecraft-alignment.md 槽位登记）——
+  // 容量验证见 test/contracts/atlas_capacity.ts）——
   // 352 深板岩：深灰横层理（官方 Deepslate #43434E 基色 + 层带明暗）
   paintTile(352, (x, y, R) => {
     const band = (y % 8 < 4) ? 1 : 0.88;

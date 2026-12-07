@@ -16,6 +16,7 @@ import { difficulty, GHAST_FIREBALL } from './mobrules';
 import { blockLoot } from './mining';
 import { killMob, mobs, type Mob } from './entities';
 import { destroyOrbsInRadius } from './orbs';
+import { runBlockDestroyHooks } from './block_destroy_hooks';
 
 export interface ExplosionSpec {
   /** 破坏半径（官方 TNT 威力 4、苦力怕 3）。 */
@@ -62,6 +63,10 @@ export function explodeAt(cx: number, cy: number, cz: number, spec: ExplosionSpe
     if (b === TNT) { setBlock(bx, by, bz, AIR); tntIgniter?.(bx, by, bz, 0.5 + Math.random()); continue; } // 链式：先移除本体再转引爆
     const def = BLOCKS[b];
     if (!def || def.hard === Infinity) continue;
+    /* 容器侧表清理（D2.3）：爆炸直接 setBlock(AIR)，绕过 interaction.breakBlock 的清理路径
+     * → 箱子/熔炉/漏斗等侧表只增不减（随存档序列化），且内容物凭空消失。
+     * 在移除方块前触发钩子，让各容器模块自行清记录并散落内容物。 */
+    runBlockDestroyHooks(bx, by, bz, b);
     if (Math.random() < spec.dropChance) {
       for (const d of blockLoot(b, { kind: 'pick', tier: 9 })) {
         for (let k = 0; k < d.count; k++) spawnDrop(bx + 0.5, by + 0.5, bz + 0.5, d.type);

@@ -42,6 +42,9 @@ const samples = [];
  * 由 meshPool/stream 诊断间接反映，需 worker 侧采样器才能直接给数。 */
 const sampleSink = out.replace(/\.json$/i, '') + '.samples.jsonl';
 const partialOut = out.replace(/\.json$/i, '') + '.partial.json';
+// 输出目录必须先建：干净工作区上 test/artifacts 不存在，
+// 原来的顺序（先 writeFile 再 mkdir）会让长测在第一行就 ENOENT 退出。
+await fs.mkdir(path.dirname(out), { recursive: true });
 await fs.writeFile(sampleSink, '');
 const sinkRow = (row) => appendFileSync(sampleSink, JSON.stringify(row) + '\n');
 console.log('[long] 采样流式落盘 →', sampleSink);

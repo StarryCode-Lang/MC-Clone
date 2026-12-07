@@ -334,7 +334,7 @@ export const PISTON_BASE = 670, STICKY_PISTON_BASE = 682, PISTON_HEAD_BASE = 694
  * 依据 https://minecraft.wiki/w/Slime_Block 与 /w/Honey_Block ：
  *   两者均为整格可推方块、硬度 0、瞬时破坏；被活塞移动时会带动相邻方块（12 格上限），
  *   但 slime 与 honey **永不互相粘连**；釉陶瓦被忽略。碰撞箱官方 honey 为 14×15 px，
- *   本项目 ext 旁表无部分高度通道 → 按整格近似（边界见 docs/minecraft-alignment.md）。 */
+ *   本项目 ext 旁表无部分高度通道 → 按整格近似。 */
 export const SLIME_BLOCK = 840, HONEY_BLOCK = 841;
 export const isSlimeBlock = (t: number): boolean => t === SLIME_BLOCK;
 export const isHoneyBlock = (t: number): boolean => t === HONEY_BLOCK;
@@ -344,7 +344,7 @@ export const isStickyStructureBlock = (t: number): boolean => t === SLIME_BLOCK 
  * 号段核对：832-860 全空（R40 已 rg 全量确认），840/841 粘液/蜂蜜之后取 842 起。
  *   NETHERRACK(842)：下界地形方块。u8 号段 0-255 已满且下界岩必须可网格化/光照/碰撞——
  *   三者都只认 u8 数据区，故 genChunkData 落格用 u8 承载块（STONE）承载网格语义，
- *   ext 842 是注册表/物品身份（创造库放置 → 旁表 + 池化渲染），边界见 docs/minecraft-alignment.md。
+ *   ext 842 是注册表/物品身份（创造库放置 → 旁表 + 池化渲染）。
  * OBSIDIAN_PORTAL_FRAME(843)：下界传送门框架（黑曜石 + 紫镶边贴图）；打火石右键框架顶部
  *   → 门洞生成单格 PORTAL_GATE（简化：单格传送门，边界见 alignment）。
  * PORTAL_GATE(844)：紫色门体（非实心——玩家站入 1.5s 触发维度切换，
@@ -989,8 +989,7 @@ export const GLOW_VINE = 1367, GLOW_VINE_BERRIES = 1368;
 /* 第9波（2026-11-21）火把花/瓶子草：ext 段 1369-1370。
  * 号段核对：R85 段顶 1368 之后首个空号；BLOCKS/ITEMS 全表扫描确认 1369/1370 无占用。
  * 两者为十字面植物（非实心、不碰撞），走 redstone_ext.blockGeoFor 的 crossGeo 旁表出盒；
- * 种子/荚果种植后直接成株（官方 4 阶段生长在本项目按「嗅探兽→种子→成株」链简化，
- * 边界见 docs/minecraft-alignment.md）。图集账本槽 508/509。 */
+ * 种子/荚果种植后直接成株（官方 4 阶段生长在本项目按「嗅探兽→种子→成株」链简化）。图集账本槽 508/509。 */
 export const TORCHFLOWER = 1369, PITCHER_PLANT = 1370;
 export const isW9Plant = (t: number): boolean => t === TORCHFLOWER || t === PITCHER_PLANT;
 /** R85 整格主通道 4 块（EXT_GRID/OPAQUE 展开 + 活塞动画兜底分派共用）。 */
@@ -1188,7 +1187,7 @@ export const FENCE_SOLID_IDS: readonly number[] = [OAK_FENCE, NETHER_BRICK_FENCE
  * 官方依据（minecraft.wiki，2026-11-21 抓取）：
  *   /w/Block_of_Copper /w/Cut_Copper /w/Copper_Grate /w/Copper_Bulb /w/Copper_Door /
  *   /w/Copper_Stairs /w/Copper_Slab /w/Copper_Wall /w/Lectern /w/Big_Dripleaf /
- *   /w/Small_Dripleaf /w/Crafter —— 行为口径与简化边界见 docs/minecraft-alignment.md 第14波行。
+ *   /w/Small_Dripleaf /w/Crafter。
  *
  * 铜氧化阶段（0=普通 1=斑驳 2=风化 3=氧化；与官方 oxidation 四级同名）：
  *   - 铜块阶段 0 = 既有 u8 COPPER_BLOCK(52)；阶段 1-3 = ext 1943-1945（整格）。

@@ -91,6 +91,10 @@ function realisticLighting(uvMap: ReturnType<typeof terrainUV>, isWater: boolean
     vec3(1.25),
   );
   const light = mix(base, realistic, amount);
+  // 均衡档去掉高光：Blinn-Phong 的两次 pow（fresnel^5 + 变指数 specular）在 2K 下是每像素固定成本。
+  // 2026-12-07 A/B：同一机位、同一路线，均衡档 idle p95 22.3ms → 去掉高光后接近 p95 11.5ms（见
+  // PERFORMANCE.md「均衡档高光 A/B」）。电影档保留完整高光，均衡档优先守帧与体素轮廓稳定。
+  if (visualQuality === 1) return { light, spec: vec3(0.0) };
   const h = normalize(l.add(v));
   const fresnel = float(0.04).add(pow(float(1.0).sub(max(v.dot(h), 0.0)), 5.0).mul(0.96));
   const exponent = mix(float(72.0), float(12.0), amount);

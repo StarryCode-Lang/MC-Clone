@@ -391,7 +391,7 @@ export const IT_POTION_POISON_EXT = 320, IT_POTION_WEAKNESS_EXT = 321;
 export const IT_POTION_HEAL_II = 322, IT_POTION_SPEED_II = 323, IT_POTION_STRENGTH_II = 324;
 export const IT_POTION_REGEN_II = 325, IT_POTION_POISON_II = 326;
 // —— D89 弩 + 绊线钩（官方 Crossbow / Tripwire Hook；弩耐久 465、蓄力 1.25s）——
-// 绊线钩本批只做「物品 + 配方」（官方是方块，绊线电路未实现 —— 边界见 docs/minecraft-alignment.md）。
+// 绊线钩本批只做「物品 + 配方」（官方是方块，绊线电路未实现）。
 export const IT_CROSSBOW = 327, IT_TRIPWIRE_HOOK = 328;
 // —— D93 酿造 III（官方 Splash Potion 全链）+ 烟花火箭（官方 Firework Rocket）——
 // 喷溅版与对应饮用型同效果（官方 Splash 页效果表）；喷溅剧毒走修饰链（延长/强效），

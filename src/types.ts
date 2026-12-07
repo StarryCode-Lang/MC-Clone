@@ -130,6 +130,8 @@ export interface SaveData {
   savedAt?: number;
   player: PlayerSave;
   inv: SerializedSlot[];
+  /** 背包主区 27 格（可选字段：旧档缺省 = 全空；长度 ≤ 27，索引 0..26 与快捷栏分离）。 */
+  bp?: SerializedSlot[];
   /** 装备槽（ver 2 可选字段：头/胸/腿/脚 4 格；缺省 = 旧档，全部为空） */
   armor?: SerializedSlot[];
   sel?: number;

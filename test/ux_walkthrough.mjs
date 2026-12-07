@@ -78,8 +78,9 @@ const ok = await withBrowser({ root, port: 8794, debug: 9235, profilePrefix: 'ux
   // —— 5. E 开合成面板（生存模式 E=配方合成）——
   await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 69, code: 'KeyE', key: 'e' });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', windowsVirtualKeyCode: 69, code: 'KeyE', key: 'e' });
-  await until(() => evaluate(`(async()=>{const {isCraftOpen}=await import('/src/crafting.ts');return isCraftOpen;})()`), 5000);
-  step('E 开合成面板（生存）', true);
+  const craftOpened = await until(() => evaluate(`(async()=>{const {isCraftOpen}=await import('/src/crafting.ts');return isCraftOpen;})()`), 5000);
+  // 断言值必须是 until() 的实际结果（此前写死 true → 该步恒 PASS，失去校验意义）。
+  step('E 开合成面板（生存）', craftOpened === true, 'isCraftOpen=' + craftOpened);
   await shot('05-crafting-2x2');
   await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 69, code: 'KeyE', key: 'e' });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', windowsVirtualKeyCode: 69, code: 'KeyE', key: 'e' });
@@ -88,9 +89,15 @@ const ok = await withBrowser({ root, port: 8794, debug: 9235, profilePrefix: 'ux
   // —— 6. 合成面板（工作台 UI 路径：craftTableOpen 3×3）——
   await evaluate(`(async()=>{const {craftTableOpen}=await import('/src/crafting.ts');const {player}=await import('/src/player.ts');const {getBlock}=await import('/src/world.ts');const bx=Math.floor(player.pos.x)+2,bz=Math.floor(player.pos.z)+2;craftTableOpen(bx,Math.floor(player.pos.y),bz);})()`);
   await new Promise(r => setTimeout(r, 500));
-  const craftShown = await evaluate(`(()=>{const p=document.getElementById('craftPanel');return p && p.style.display!=='none';})()`);
+  // 面板显隐由 .open 类控制（见 src/ui/panels.ts），查 style.display 恒为真 → 断言失效。
+  // 改为查类名 + 实际可见性（getClientRects 非空），两者都要成立才算面板真的打开。
+  const craftShown = await evaluate(`(()=>{const p=document.getElementById('craftPanel');
+    if(!p) return false;
+    const openByClass = p.classList.contains('open');
+    const visible = p.getClientRects().length > 0 && getComputedStyle(p).display !== 'none';
+    return openByClass && visible;})()`);
   const craftBook = await evaluate(`(()=>{const b=document.getElementById('recipeBook');return b ? b.children.length : -1;})()`);
-  step('合成面板 3×3 + 配方书', !!craftShown && craftBook > 0, 'book=' + craftBook);
+  step('合成面板 3×3 + 配方书', craftShown === true && craftBook > 0, 'shown=' + craftShown + ' book=' + craftBook);
   await shot('06-crafting');
   await evaluate(`(async()=>{const {craftTableClose}=await import('/src/crafting.ts');craftTableClose();})()`);
   await new Promise(r => setTimeout(r, 300));
@@ -124,9 +131,11 @@ const ok = await withBrowser({ root, port: 8794, debug: 9235, profilePrefix: 'ux
     if (method === 'Runtime.consoleAPICalled' && params.type === 'error') {
       return [params.args.map(arg => arg.value ?? arg.description ?? '').join(' ')];
     }
-    if (method === 'Log.entryAdded' && params.entry.level === 'error') return [params.entry.text];
+    if (method === 'Log.entryAdded' && params.entry.level === 'error') return [`${params.entry.text}${params.entry.url ? ' @ ' + params.entry.url : ''}`];
     return [];
-  }).filter(error => !error.includes('favicon') && !error.includes('net::ERR') && !error.includes('404'));
+    // 只放行 favicon（浏览器固定请求图标，404 属环境噪声）。此前还过滤了 net::ERR / 404，
+    // 会把真实的资源加载失败与网络错误一起吞掉 → 错误汇总恒为空，失去校验意义。
+  }).filter(error => !error.includes('favicon'));
   console.log(`UX 走查：${pass} PASS / ${fail} FAIL | console 错误 ${realErrors.length} 条`);
   for (const error of realErrors.slice(0, 12)) console.log(error);
   fs.writeFileSync(path.join(root, 'test', 'artifacts', 'ux-walkthrough-report.json'),

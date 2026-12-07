@@ -594,9 +594,12 @@ function onWorkerMessage(w: StreamWorker, m: WorkerMessage) {
     // gen 的 transferable 已移交主线程，worker 缓存并没有这份数据。
     // 首次 mesh/light 必须通过 payload 重新发送，因此不要标记 _cver。
     w._cver.delete(key);
-    // 远/近归类：远景区块由合并组网格负责（lodFar 置位），近景进入补光+网格队列
+    // 远/近归类：远景区块由合并组网格负责（lodFar 置位），近景进入补光+网格队列。
+    // 度量必须与 processGenDone（stream.ts:530 的欧氏平方）和 mesher.finishNearHandoff 一致：
+    // 原先用切比雪夫，会把 (NEAR_R, NEAR_R) 这类「切比雪夫近、欧氏远」的对角区块归为近景并
+    // 推进 genDone，随后在 processGenDone 里被欧氏判定 continue 掉 —— 永久丢弃。
     const pcx = Math.floor(player.pos.x / 16), pcz = Math.floor(player.pos.z / 16);
-    const near = Math.max(Math.abs(m.cx - pcx), Math.abs(m.cz - pcz)) <= NEAR_R;
+    const near = (m.cx - pcx) * (m.cx - pcx) + (m.cz - pcz) * (m.cz - pcz) <= NEAR_R * NEAR_R;
     c.lodFar = !near;
     stream.stats.gen++;
     if (near) stream.genDone.push(key);

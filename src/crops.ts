@@ -1,7 +1,7 @@
 /* 我的世界 — 网页版
  * 耕地湿度与作物生长模拟（C04 农业循环：小麦 / 胡萝卜 / 马铃薯 + Day8：甜菜根 / 西瓜茎 / 南瓜茎 / 甘蔗）
  *
- * 官方规则（2026-10-18 抓取 minecraft.wiki 词条，见 docs/minecraft-alignment.md 参考节；
+ * 官方规则（2026-10-18 抓取 minecraft.wiki 词条；
  * Day8 增补 2026-10-26 抓取 /w/Beetroot_Seeds、/w/Melon_Seeds、/w/Pumpkin_Seeds、/w/Sugar_Cane）：
  *   - 耕地：锄头翻耕泥土/草方块得到；湿度 0-7；水平 4 格内（含对角）、与耕地同层或
  *     高一层的水（流动/静止均可，中间方块无影响）使耕地湿润（湿度 7）；下雨同样湿润。

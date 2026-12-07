@@ -1,4 +1,5 @@
 import { IT_STRING } from './blocks';
+import { registerBlockDestroyHook } from './block_destroy_hooks';
 import { biomeAt, heightAt, trialChamberVaultAt } from './worldgen';
 import { FANTASY_WORLD, SEA } from './config';
 import { wonderLoot } from './wonder_r28_loot';
@@ -9,7 +10,7 @@ import { wonderLoot } from './wonder_r28_loot';
  */
 import { IT_APPLE, IT_COD, IT_INK_SAC, IT_MELON_SLICE, IT_FEATHER, IT_SNOWBALL, IT_BREAD, IT_BUCKET, IT_CHESTPLATE, IT_EXP_BOTTLE, IT_GAPPLE, IT_GOLD_NUGGET, IT_HEART_OF_THE_SEA, IT_HELMET, IT_PEARL, IT_PICK_D, IT_PICK_G, IT_ROD, IT_SALMON, IT_SHEARS, IT_SWORD_D, IT_SWORD_G, CHEST, chestFrontDir, isBed, isChest, isTrappedChest, trappedChestToggle, trappedChestOn, maxStackFor, nameOf, OPAQUE, isBarrel } from './blocks';
 import { IT_QUARTZ, IT_NETHER_WART, OBSIDIAN, CRYING_OBSIDIAN, IT_BLAZE_POWDER } from './blocks'; // R83 下界战利品
-import { ENDER_CHEST, IT_CHORUS_FRUIT, IT_ELYTRA, IT_DRAGON_BREATH } from './blocks'; // 第12波：末影箱 / 末地战利品
+import { ENDER_CHEST, isEnderChest, IT_CHORUS_FRUIT, IT_ELYTRA, IT_DRAGON_BREATH } from './blocks'; // 第12波：末影箱 / 末地战利品
 import { IT_HEAVY_CORE, IT_POTTERY_SHERD, IT_DIAMOND } from './blocks'; // 第16波：试炼密室宝库 / 考古陶片
 import { sameItem } from './enchants';
 import { getBlock, setBlock } from './world';
@@ -219,6 +220,13 @@ export function restoreChests(obj: unknown) {
 }
 globalThis.__chestSerializer = serializeChests;
 globalThis.__chestRestorer = restoreChests;
+/* 方块销毁钩子（D2.3）：爆炸路径绕过 breakBlock → 箱子侧表只增不减（随存档序列化），
+ * 且内容物凭空消失。这里在被摧毁时散落内容物并清掉侧表。 */
+registerBlockDestroyHook((x, y, z, id) => {
+  if (!isChest(id) && !isBarrel(id)) return;
+  if (isEnderChest(id)) return; // 末影箱共享存储：不散落、不清侧表
+  dropChestContents(x, y, z);
+});
 
 
 /* ============================================================

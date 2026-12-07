@@ -29,7 +29,7 @@
     "test:contracts": "node test/verify.mjs --contracts-only",
     "test:touch": "node test/touch_audit.mjs",
     "test:ux": "node test/ux_walkthrough.mjs",
-    "merge:save": "node tools/merge_wonder_save.mjs",
+    "test:backpack": "node test/backpack_audit.mjs",
     "test:render": "node test/render_audit.mjs",
     "test:visual-quality": "node test/visual_quality_browser_audit.mjs",
     "test:wonder-close": "node test/civ_close_shot.mjs",

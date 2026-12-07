@@ -2,7 +2,7 @@
  * 生物互动 API：剪毛/染色/名牌/喂食/繁殖/治疗/驯服/骑乘驯化/装备/拴绳
  * （自 entities.ts 拆出，R41 减量；纯状态机 + 事件副作用，不含逐帧 AI 循环）
  * 与 entities.ts 构成受控 ESM 环：本模块只在函数体内回调 spawnMobAt/mobs/killMob。 */
-import { achvBreed, achvTameWolf } from './achievements';
+import { achvBreed, achvCatTame, achvShear, achvTameWolf } from './achievements';
 import { sndMobAt } from './audio';
 import { IT_LEAD, IT_WOLF_ARMOR } from './blocks';
 import { burst, spawnDrop } from './fx';
@@ -16,6 +16,7 @@ import { damage } from './survival';
 import { VILLAGER_BABY_GROW_SECONDS, canVillageBreed, countVillagePopulation, cureSeconds, isVillagerFood, villageKeyOf, villagerFeed } from './village_rules';
 import { W9_AI, WOLF_ARMOR_MAX_DURABILITY, armadilloRolledDamage, axolotlBreedVariant, frogTadpoleCount, goatBreedScreaming, goatColorByte, goatScreamingOf, pandaVariantRoll, wolfArmorAbsorb, wolfArmorRepair } from './wonder_r87_wave9.ts';
 import { villageNear } from './worldgen';
+import type { Group } from 'three'; // D-2.10：仅类型用途（把 Mob.cracks 收窄成模型池的 Group[]）
 import { mobs, spawnMobAt, killMob, mobBlockedAt, releaseVillagerStation, baseHealth, villagerTradeSeed } from './entities';
 import type { Mob } from './entities';
 
@@ -31,6 +32,7 @@ export function shearMob(m: Mob, random: () => number = Math.random): number {
   m.sheared = true;
   m.grazeT = grazeDelay(random); // 剪毛后隔几秒才开始找草吃
   applyShearedLook(m);
+  achvShear(); // D-2.14 成就：剪羊毛（官方 Shear Brilliance）
   return shearWool(random);
 }
 /** 剪毛掉落物类型（官方：剪对应色羊毛 1–3 个；interaction 剪毛路径与测试共用）。 */
@@ -256,10 +258,18 @@ export function disposeMob(m: Mob) {
   // 解拴并清理残留桩登记。死亡路径此前已经 breakLeash 掉落拴绳，这里不再重复掉落。
   releaseVillagerStation(m);
   if (m.leashed) untieLeash(m);
-  // 回收而不是销毁：同类型模型复用，避免反复生成/卸载把 RenderObject 堆在 LightsNode 上
+  // 回收而不是销毁：同类型模型复用，避免反复生成/卸载把 RenderObject 堆在 LightsNode 上。
+  // D-2.10：模型池存的就是下面这个对象，复用时 acquireMobModel 会对它做 resetMobModel，
+  // spawnMobAt 也从它身上取各部件——漏传 arms/wings/tail/helmetMesh/helmetMat/carryMesh/cracks 会导致：
+  //   ① 复用出的生物没有手臂/翅膀/尾巴（挥臂、扇翅、摆尾全部失效）；
+  //   ② 头盔/叼物盒/裂纹层保持上一只生物的可见状态（残留上一只的外挂）。
+  // 故此处把模型的全部部件一并交回池中。
   releaseMobModel(m.type, {
     group: m.group, mats: m.mats, legs: m.legs,
-    head: m.head, woolMesh: m.woolMesh, woolMat: m.woolMat, collar: m.collar,
+    head: m.head, arms: m.arms, wings: m.wings, tail: m.tail,
+    woolMesh: m.woolMesh, woolMat: m.woolMat, collar: m.collar,
+    helmetMesh: m.helmetMesh, helmetMat: m.helmetMat, carryMesh: m.carryMesh,
+    cracks: m.cracks as Group[] | undefined, // 铁傀儡裂纹层（模型池注入的 Group[3]）
     horseArmorMesh: m.horseArmorMesh, horseArmorMat: m.horseArmorMat, carpetMesh: m.carpetMesh, carpetMat: m.carpetMat,
     wolfArmorMesh: m.wolfArmorMesh, wolfArmorMat: m.wolfArmorMat,
   });
@@ -324,6 +334,7 @@ export function applyTameCat(m: Mob | null | undefined, random: () => number = M
   m.tame = true;
   m.aiState = 'idle';
   achvTameWolf(); // 官方同属驯服成就（The Parrots and the Bats 系简化——本项目只有 tameWolf 一档）
+  achvCatTame(); // D-2.14 成就：驯服猫（官方 The Cutest Predator）
   return r;
 }
 /* —— R86 骑乘驯化（官方 /w/Horse：反复骑乘，temper 每次 +5，超过首次骑乘掷出的 0–99 阈值即驯服；

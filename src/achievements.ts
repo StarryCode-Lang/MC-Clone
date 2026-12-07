@@ -6,9 +6,13 @@
  *  - 不 import creative/inventory（经 notifier 回调解耦，避免环形依赖）。
  */
 import { markSaveDirty } from './savedata';
+import { stats } from './stats';
 import {
-  BOOKSHELF, CRAFTING_TABLE, FURNACE, IT_AXE_I, IT_BREAD, IT_CAKE, IT_DIAMOND, IT_IRON_INGOT, IT_LEATHER,
-  IT_NETHERITE_INGOT, IT_PICK_I, IT_PICK_S, IT_SHOVEL_I, LOG,
+  BED, BEACON_BLOCK, BOOKSHELF, COBBLE, COBBLED_DEEPSLATE, CRAFTING_TABLE, DEEPSLATE, FURNACE, GRINDSTONE, ICE,
+  ITEMS, IT_AXE_I, IT_AXE_S, IT_BEETROOT_SEEDS, IT_BREAD, IT_CAKE, IT_COD, IT_CROSSBOW, IT_DIAMOND,
+  IT_DIAMOND_BOOTS, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_HELMET, IT_DIAMOND_LEGGINGS, IT_HONEYCOMB, IT_HONEY_BOTTLE,
+  IT_IRON_INGOT, IT_LEATHER, IT_MELON_SEEDS, IT_NETHERITE_INGOT, IT_PICK_I, IT_PICK_S, IT_PUFFERFISH, IT_PUMPKIN_SEEDS,
+  IT_SALMON, IT_SEEDS, IT_SHOVEL_I, IT_SHOVEL_S, IT_TROPICAL_FISH, LOG,
 } from './blocks';
 
 export interface AchvDef { id: string; zh: string; en: string }
@@ -122,6 +126,35 @@ function unlock(id: string): boolean {
   return true;
 }
 
+/* ============================================================
+   D-2.14：R39-F 家族（19 条）+ beaconMaster / beeFriend 此前只有注册、没有任何事件触发，
+   成就面板上永远是 ???。这里把每条接到项目里真实存在的信号上：
+     · 拾取类（inventory.addItem → achvPickup）：方块掉落与战利品都走这一条；
+     · 合成类（crafting → achvCraft）；
+     · 击杀类（entities.killMob → achvKill）；
+     · 骑乘类（entities.mountMob → achvRide）；
+     · 生物互动（entities_social.ts 剪毛 / 驯服猫，见同批修复）；
+     · 进度类（本模块唯一的 0.5s 常驻拍 achvBiome → achvTick）。
+   官方口径与本项目可达信号的差异逐条写在触发处注释里（项目缺对应事件信号时按「可通过正常游戏行为达成」
+   的最近口径接线，而不是留一条永远不触发的定义）。
+============================================================= */
+/** 盔甲部件 kind（blocks.ITEMS 的 kind 字段；官方 Suit Up/Cover Me with Diamonds 同为「获得盔甲」口径）。 */
+const ARMOR_KINDS: ReadonlySet<string> = new Set(['helmet', 'chestplate', 'leggings', 'boots']);
+const DIAMOND_ARMOR: ReadonlySet<number> = new Set([IT_DIAMOND_HELMET, IT_DIAMOND_CHESTPLATE, IT_DIAMOND_LEGGINGS, IT_DIAMOND_BOOTS]);
+/** 生鱼四件（官方 Fishy Business = 钓到鱼；项目内鱼只来自钓鱼战利品）。 */
+const FISH_ITEMS: ReadonlySet<number> = new Set([IT_COD, IT_SALMON, IT_PUFFERFISH, IT_TROPICAL_FISH]);
+/** 四种种子（官方 A Seedy Place = 播种；项目播种结算无成就信号，退化为「拿到种子」）。 */
+const SEED_ITEMS: ReadonlySet<number> = new Set([IT_SEEDS, IT_BEETROOT_SEEDS, IT_MELON_SEEDS, IT_PUMPKIN_SEEDS]);
+/** 「吃 5 种食物」的去重集合（运行时累计；解锁后随存档持久化）。 */
+const eatenFoods = new Set<number>();
+/** 物品是否为可食物品（blocks.ITEMS.food 有值）。 */
+function isFoodItem(type: number): boolean { return ITEMS[type]?.food !== undefined; }
+/** 记一次「获得食物」并按去重种数解锁均衡饮食。 */
+function noteFood(type: number): void {
+  unlock('delicious');
+  eatenFoods.add(type);
+  if (eatenFoods.size >= 5) unlock('balancedDiet');
+}
 /** 拾取物品（inventory.addItem 调用）。 */
 export function achvPickup(type: number): void {
   if (type === LOG) unlock('gettingWood');
@@ -129,6 +162,24 @@ export function achvPickup(type: number): void {
   else if (type === IT_DIAMOND) unlock('diamonds');
   else if (type === IT_LEATHER) unlock('cowTipper');
   else if (type === IT_NETHERITE_INGOT) unlock('alloyAge'); // R62 合金时代：获得下界合金锭（拾取/给予/锻造产出均走 inventory.addItem → achvPickup）
+  // —— D-2.14：R39-F 拾取类接线（与上面互不排斥：一次拾取可同时命中多条）——
+  if (type === COBBLE) unlock('stoneAge');                      // 石器时代：首次挖到圆石
+  if (type === IT_IRON_INGOT) unlock('ironBelly');             // 钢铁肚皮：拿到铁锭（项目内铁锭只有熔炼产出）
+  if (type === ICE) unlock('iceBucketChallenge');              // 冰桶挑战：获得冰
+  if (type === COBBLED_DEEPSLATE || type === DEEPSLATE) unlock('weNeedToGoDeeper'); // 更深处见：挖到深板岩
+  if (type === BED) unlock('sweetDreams');                     // 甜梦：备好床（官方为入睡，项目入睡结算无成就信号）
+  if (type === GRINDSTONE) unlock('disenchanted');              // 祛魔：备好砂轮（官方为砂轮祛魔，项目无祛魔事件信号）
+  if (type === IT_CROSSBOW) unlock('takeAim');                 // 瞄准：拿到弩（官方为弩击杀，项目无弩命中信号）
+  if (type === BEACON_BLOCK) unlock('beaconMaster');           // 信标大师：拿到信标（官方同口径「获得信标」）
+  if (type === IT_HONEYCOMB || type === IT_HONEY_BOTTLE) unlock('beeFriend'); // 蜜蜂朋友：从蜂巢收获蜂蜜
+  const kind = ITEMS[type]?.kind;
+  if (kind !== undefined && ARMOR_KINDS.has(kind)) {
+    unlock('suitUp');                                          // 整装待发：获得任意盔甲
+    if (DIAMOND_ARMOR.has(type)) unlock('coverMeWithDiamonds'); // 钻石护体：获得钻石盔甲
+  }
+  if (FISH_ITEMS.has(type)) unlock('fishyBusiness');           // 腥味生意：钓到鱼
+  if (SEED_ITEMS.has(type)) unlock('aSeedyPlace');             // 播种：拿到种子（官方为播种）
+  if (isFoodItem(type)) noteFood(type);                        // 美味 / 均衡饮食（官方为「吃」，项目进食结算无成就信号）
 }
 /** 合成产物（crafting 结算调用）。 */
 export function achvCraft(type: number): void {
@@ -141,6 +192,16 @@ export function achvCraft(type: number): void {
   else if (type === IT_CAKE) unlock('theLie');
   else if (type === BOOKSHELF) unlock('librarian'); // R10-I D303 官方 Librarian：合成书架
   else if (type === IT_NETHERITE_INGOT) unlock('alloyAge'); // R62：合成/锻造产出入账（crafting achvCraft 调用）
+  // —— D-2.14：R39-F 合成类接线 ——
+  // 升级啦：石镐（IT_PICK_S）已被既有成就 timeToMine 占用，故取同族的石斧/石锹（官方 Getting an Upgrade 同属石质工具档）。
+  if (type === IT_AXE_S || type === IT_SHOVEL_S) unlock('gettingAnUpgrade');
+  if (type === BED) unlock('sweetDreams');                     // 甜梦：合成床
+  const kind = ITEMS[type]?.kind;
+  if (kind !== undefined && ARMOR_KINDS.has(kind)) {
+    unlock('suitUp');
+    if (DIAMOND_ARMOR.has(type)) unlock('coverMeWithDiamonds');
+  }
+  if (isFoodItem(type)) noteFood(type);                        // 美味 / 均衡饮食（烤面包等合成食物同样计入）
 }
 /** R9-H D273 狙击手对决：50 格外一箭击杀骷髅（fx 箭命中致死处调用）。 */
 export function achvSniper(): void { unlock('sniperDuel'); }
@@ -160,10 +221,14 @@ const WONDER_ERA: Record<string, string> = {
 export function achvWonder(kind: string): void { const id = WONDER_ERA[kind]; if (id) unlock(id); }
 export function achvDragonKilled(): void { unlock('freeTheEnd'); } // R32 末影龙击杀
 export function achvWitherKilled(): void { unlock('theBeginning'); } // R34 凋灵击杀
-export function achvBeaconator(): void { unlock('beaconator'); } // R35 信标师
+export function achvBeaconator(): void {
+  unlock('beaconator'); // R35 信标师
+  unlock('beaconMaster'); // D-2.14 信标大师：信标登记（放置/激活）处一并达成（官方同属信标两枚）
+}
 /** 击杀生物（entities.killMob 调用）。 */
 export function achvKill(type: string): void {
   if (type === 'zombie' || type === 'skeleton' || type === 'creeper' || type === 'witch') unlock('monsterHunter');
+  if (type === 'glow_squid') unlock('glowAndBehold'); // D-2.14 发光致知：击杀发光鱿鱼（官方同口径）
 }
 /** 附魔一次（enchanting.takeOffer 调用）。 */
 export function achvEnchant(): void { unlock('enchanter'); }
@@ -173,8 +238,14 @@ export function achvOpenInventory(): void { unlock('takingInventory'); }
 export function achvTnt(): void { unlock('tntIgnited'); }
 /** 喝下药水（进食结算）。 */
 export function achvDrinkPotion(): void { unlock('potionDrinker'); }
-/** 骑上鞍猪 / 乘船（mountMob 调用）。 */
-export function achvRide(kind: string): void { unlock(kind === 'boat' ? 'boatRider' : 'pigRider'); }
+/** 骑乘载具/坐骑（entities.mountMob 调用，kind = 生物类型）。
+ *  D-2.14：原先「非船即算猪」——坐矿车会误开 pigRider，且马/驴等也会误开；
+ *  按官方三条各归各的：坐骑猪 → pigRider，乘船 → boatRider，坐矿车 → onARail（在轨道上）。 */
+export function achvRide(kind: string): void {
+  if (kind === 'boat') unlock('boatRider');
+  else if (kind === 'pig') unlock('pigRider');
+  else if (kind === 'minecart') unlock('onARail');
+}
 /** 红石开启铁门（redstone 变更应用时）。 */
 export function achvIronDoor(): void { unlock('ironDoorOpened'); }
 /* —— 第三轮 30 天（D63+）触发函数（entities/interaction/survival 接线）—— */
@@ -230,13 +301,27 @@ const BIOME_ACHV: Record<string, string> = {
 const BIOME_ALL = ['biomeMeadow', 'biomeTaiga', 'biomeSavanna', 'biomeBadlands', 'biomeCherryGrove', 'biomeBambooJungle'] as const;
 export function achvBiome(biome: string): void {
   const id = BIOME_ACHV[biome];
-  if (!id) return;
-  unlock(id);
-  if (BIOME_ALL.every(x => unlocked.has(x))) unlock('biomeExplorer');
+  if (id) {
+    unlock(id);
+    if (BIOME_ALL.every(x => unlocked.has(x))) unlock('biomeExplorer');
+  }
+  achvTick(); // D-2.14：进度型成就巡检（本模块唯一的 0.5s 常驻拍入口，与群系无关也照常推进）
 }
 
-/** 测试钩子：清空解锁状态。 */
-export function resetAchievements(): void { unlocked.clear(); }
+/** D-2.14 进度型成就巡检：随 achvBiome 的 0.5s 拍推进（survival.difficultySurvivalTick 每 0.5s 调一次 achvBiome）。
+ *  官方「Sneak 100」= 潜行 100 格；项目内没有潜行位移计数（player.ts 只累计步行距离 stats.distance），
+ *  故按「累计移动 100 格」这一可通过正常游戏行为达成的口径接线。 */
+export function achvTick(): void {
+  if (stats.distance >= 100) unlock('sneak100');
+}
+
+/** D-2.14 剪羊毛（官方 Shear Brilliance）：entities_social.shearMob 调用（玩家剪刀/发射器剪毛）。 */
+export function achvShear(): void { unlock('shearBrilliance'); }
+/** D-2.14 驯服猫（官方 The Cutest Predator）：entities_social.applyTameCat 调用。 */
+export function achvCatTame(): void { unlock('cutestPredator'); }
+
+/** 测试钩子：清空解锁状态（连带清空运行时累计的「吃过的食物种类」集合）。 */
+export function resetAchievements(): void { unlocked.clear(); eatenFoods.clear(); }
 
 /* —— 存档钩子（save.ts 全局钩子模式）—— */
 (globalThis as Record<string, unknown>).__achvSerializer = () => Array.from(unlocked);

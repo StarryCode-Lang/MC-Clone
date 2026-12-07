@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import { ckey, chunks } from './world';
 import { scene } from './render';
 import { matTerrain, matWater } from './mesher_materials';
-import { quadTileOrigins } from './tileuv';
+import { writeQuadTileOrigins } from './tileuv';
 import { acquireTerrainMesh, recycleTerrainMesh } from './mesh_pool';
 
 const GROUP_SHIFT = 2;                 // 4×4 区块一组
@@ -220,7 +220,7 @@ function writeChunk(st: MeshState, key: number, src: THREE.BufferGeometry, ox: n
   arr.skyl.set(a.skyl.array as Float32Array, slot.vOff);
   arr.blockl.set(a.blockl.array as Float32Array, slot.vOff);
   arr.uv.set(a.uv.array as Float32Array, slot.vOff * 2);
-  arr.tile.set(quadTileOrigins(a.uv.array as Float32Array), slot.vOff * 2);
+  writeQuadTileOrigins(a.uv.array as Float32Array, arr.tile, slot.vOff * 2);
   const idx = src.index!.array as Uint32Array;
   for (let i = 0; i < ic; i++) arr.ind[slot.iOff + i] = idx[i] + slot.vOff;
   // 复用槽位缩容：旧索引尾段必须清零。three 按 index.count（= 缓冲容量）全量提交绘制，
@@ -328,21 +328,44 @@ function syncChunk(g: Group, cx: number, cz: number, remove: boolean): void {
   pruneIfEmpty(g);
 }
 
-/** 在流送预算内同步脏区块（每帧至多 maxChunks 块，超时留到下一帧）。 */
-export function rebuildDirtyGroups(budgetMs: number, maxChunks: number, onSync?: (cx: number, cz: number) => void): number {
+/** 在流送预算内同步脏区块（每帧至多 maxChunks 块，超时留到下一帧）。
+ *
+ * 两条保证（离线审计 native-natural-q1 fly 实测：76.4% 的帧存在核心缺口、coreGap 峰值 25，
+ * 分类为 dataPending=0 / meshPending=25 / meshBuiltNotShown=22 —— 几何已建好但没进可见集）：
+ *
+ * 1) **每帧至少提交 1 块**。原实现的 break 条件 `performance.now() - t0 > budgetMs` 在
+ *    budgetMs 为 0（流送扫描已把帧预算吃光）时，第一轮就成立（0.0001 > 0），于是整帧
+ *    零提交 —— 区块网格建好后自身不进场景，只调 markChunkGroupDirty，槽位不写就永远不可见。
+ *    改为「已完成 ≥1 块后才允许超时退出」。
+ *
+ * 2) **近核心优先**。dirty 是插入序的 Map，玩家周围的核心区会被远景脏项挤掉名额。
+ *    传入 pcx/pcz/coreR 后先扫核心区，再扫其余。
+ */
+export function rebuildDirtyGroups(
+  budgetMs: number, maxChunks: number, onSync?: (cx: number, cz: number) => void,
+  pcx = 0, pcz = 0, coreR = 0,
+): number {
   if (!dirty.size) return 0;
   const t0 = performance.now();
   let done = 0;
-  for (const [key, mode] of dirty) {
-    if (done >= maxChunks || performance.now() - t0 > budgetMs) break;
-    dirty.delete(key);
-    const cx = key >> 16;
-    const lo = key & 0xffff;
-    const cz = lo >= 0x8000 ? lo - 0x10000 : lo;
-    const g = getGroup(cx >> GROUP_SHIFT, cz >> GROUP_SHIFT);
-    syncChunk(g, cx, cz, mode === 'remove');
-    onSync?.(cx, cz);
-    done++;
-  }
+  const pass = (near: boolean) => {
+    for (const [key, mode] of dirty) {
+      if (done >= maxChunks) return;
+      if (done > 0 && performance.now() - t0 > budgetMs) return;
+      const cx = key >> 16;
+      const lo = key & 0xffff;
+      const cz = lo >= 0x8000 ? lo - 0x10000 : lo;
+      if (coreR > 0) {
+        const isNear = Math.abs(cx - pcx) <= coreR && Math.abs(cz - pcz) <= coreR;
+        if (isNear !== near) continue;
+      }
+      dirty.delete(key);
+      const g = getGroup(cx >> GROUP_SHIFT, cz >> GROUP_SHIFT);
+      syncChunk(g, cx, cz, mode === 'remove');
+      onSync?.(cx, cz);
+      done++;
+    }
+  };
+  if (coreR > 0) { pass(true); if (done < maxChunks) pass(false); } else pass(false);
   return done;
 }

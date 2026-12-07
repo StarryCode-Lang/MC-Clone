@@ -9,6 +9,7 @@
  */
 import { CAMPFIRE, CAMPFIRE_UNLIT, isCampfire, isLitCampfire } from './blocks';
 import { chunks, ckey, getBlock, setBlock } from './world';
+import { registerBlockDestroyHook } from './block_destroy_hooks';
 import { spawnDrop } from './fx';
 import { markSaveDirty } from './savedata';
 import { CAMPFIRE_COOK_SECONDS, CAMPFIRE_SLOTS, campfireCookedOf } from './campfire_rules';
@@ -28,10 +29,22 @@ function ensureEntry(x: number, y: number, z: number): CampfireEntry | null {
   const k = keyOf(x, y, z);
   let e = fires.get(k);
   if (e) return e;
-  if (fires.size >= CAMPFIRE_MAX) return null;
+  // D-2.12：登记表额度满时，优先回收「无内容物」的条目（多为已卸载的旧空营火），
+  // 保证玩家仍能新建/继续使用营火；有食物的条目不回收（数据不可丢）。
+  if (fires.size >= CAMPFIRE_MAX && !evictEmptyEntry()) return null;
   e = { x, y, z, slots: new Array(CAMPFIRE_SLOTS).fill(null) };
   fires.set(k, e);
   return e;
+}
+
+/** 回收一条没有食物的营火条目（额度满时的腾位手段）。成功返回 true。 */
+function evictEmptyEntry(): boolean {
+  for (const [k, e] of fires) {
+    if (e.slots.some(Boolean)) continue; // 有食物 → 不动
+    fires.delete(k);
+    return true;
+  }
+  return false;
 }
 
 /** 登记营火（放置/点燃时调用；重复登记幂等）。 */
@@ -45,11 +58,17 @@ export function unregisterCampfire(x: number, y: number, z: number): void {
   fires.delete(keyOf(x, y, z));
 }
 
-/** 区块数据释放/卸载时批量注销（mesher.updateChunks 调用）。不散落槽内物品——
- *  卸载不是破坏；重载后玩家再放置/点燃时重新登记。避免滞留条目长期占用 CAMPFIRE_MAX。 */
+/** 区块数据释放/卸载时批量注销（mesher.updateChunks 调用）。
+ *  D-2.12：卸载不是破坏。原实现无条件删条目 → 槽内食物随条目一起从内存和存档同时消失
+ *  （读档后营火空空，食物凭空蒸发）。改为：
+ *   · 槽内仍有食物的条目一律保留——存档序列化（serializeCampfires）走同一张表，food 随之落档；
+ *     区块未加载期间 updateCampfires 按 chunk.data 判定跳过，烹饪自动暂停，重新加载后接着煮。
+ *   · 只有「空营火」条目在此注销，避免空条目长期占用 CAMPFIRE_MAX（空营火无数据可丢）。 */
 export function campfireUnregisterChunk(cx: number, cz: number): void {
   for (const [k, e] of fires) {
-    if ((e.x >> 4) === cx && (e.z >> 4) === cz) fires.delete(k);
+    if ((e.x >> 4) !== cx || (e.z >> 4) !== cz) continue;
+    if (e.slots.some(Boolean)) continue; // 有食物 → 保留（随存档落盘，重载后接着煮）
+    fires.delete(k);
   }
 }
 
@@ -182,3 +201,8 @@ export function resetCampfires(): void { fires.clear(); acc = 0; tickCursor = 0;
 
 (globalThis as Record<string, unknown>).__campfireSerializer = serializeCampfires;
 (globalThis as Record<string, unknown>).__campfireRestorer = restoreCampfires;
+/* 方块销毁钩子（D2.3）：爆炸路径绕过 breakBlock → 营火侧表只增不减，槽内食物凭空消失。 */
+registerBlockDestroyHook((x, y, z, id) => {
+  if (!isCampfire(id)) return;
+  dropCampfireContents(x, y, z);
+});
